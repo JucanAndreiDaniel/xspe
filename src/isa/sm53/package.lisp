@@ -6,6 +6,7 @@
   (:export
     ;; the state (state.lisp)
     #:sm53 #:make-sm53 #:sm53-p #:copy-sm53 #:sm53-r #:sm53-p8 #:sm53-cc #:sm53-cb
+    #:sm53-shared #:sm53-local #:sm53-lane #:sm53-mask #:+warp+
     #:sm53-pc #:sm53-npc #:sm53-exc #:+exc-none+ #:+exc-illegal+
     ;; the encodings (defsm.lisp, gen/enc.lisp)
     #:defsm53enc #:defsm53 #:sm53-encoding #:sm53-encodings

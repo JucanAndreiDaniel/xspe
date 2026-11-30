@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SM86 field names for sailscaf (docs/a64-from-sail.md): "KEY lo:n name", "+KEY lo:n name" for a field the Sail
+# does not read. The manual's names (scarletnx.github.io/manual/sm86, an instruction's Fields: Rd, Ra, pred,
+# pred.not, p, q, x), with '-' for '.'; the operands' fields (rb, rc, imm, cbuf-*, ub, uc, a-neg ...) are sailscaf's,
+# by the form at 9-11; the others are the words of the Sail's comments.
+* 16:8 rd
+* 24:8 ra
+# IADD3 and UIADD3: the carries out to p and q, .X with two carries in (the predicates at 87 and 77)
+IADD3 81:3 p
+IADD3 84:3 q
+IADD3 74:1 x
+IADD3 87:3 carry-1
+IADD3 90:1 carry-1-not
+IADD3 77:3 carry-0
+IADD3 80:1 carry-0-not
+# IMAD: .X (74) with the carry predicate at 87-90
+IMAD 74:1 x
+IMAD 87:3 carry-1
+IMAD 90:1 carry-1-not
+# FADD, FMUL and FFMA (FArith): saturate, the rounding mode, FTZ, FMUL's scale
+FADD 77:1 sat
+FADD 78:2 rnd
+FADD 80:1 ftz
+FADD 84:3 scale
+FMUL 77:1 sat
+FMUL 78:2 rnd
+FMUL 80:1 ftz
+FMUL 84:3 scale
+FFMA 77:1 sat
+FFMA 78:2 rnd
+FFMA 80:1 ftz
+FFMA 84:3 scale
+# LOP3 and ULOP3: the truth table at 72, the predicate of a result not zero at 81
+LOP3 72:8 lut
+LOP3 81:3 pred-d
+# ISETP and UISETP: the comparison (76-78, signed 73), combined (74) with the predicate at 87 into 81, its negation into 84
+ISETP 76:3 cmp
+ISETP 73:1 signed
+ISETP 74:2 bop
+ISETP 87:3 pred-s
+ISETP 90:1 pred-s-not
+ISETP 81:3 pred-d
+ISETP 84:3 pred-dn
+ISETP 72:1 ex
+# FSETP: the comparison 76-79, combined (74) with the predicate at 87 into 81, its negation into 84
+FSETP 76:4 cmp
+FSETP 74:2 bop
+FSETP 87:3 pred-s
+FSETP 90:1 pred-s-not
+FSETP 81:3 pred-d
+FSETP 84:3 pred-dn
+# SEL and USEL: the predicate at 87
+SEL 87:3 pred-s
+SEL 90:1 pred-s-not

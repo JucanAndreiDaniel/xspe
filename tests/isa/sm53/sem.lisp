@@ -1,6 +1,7 @@
 ;; SM53 semantics on sample values: each instruction run once through the
-;; executor, the results checked against what ScarletNX's translator emits
-;; for it (emit_int.c, registers.c) and the decoder's encodings
+;; executor for lane 0, the results checked against the operation that the
+;; manual gives (scarletnx.github.io/manual/sm53, <OP>.html: the Sail and the
+;; translator functions it names), and the guard and the mask of a warp step
 (in-package :isa.sm53)
 
 (defvar *fails* 0)
@@ -16,52 +17,116 @@
 
 (let ((cpu (make-sm53)))
   (flet ((r (n) (aref (sm53-r cpu) n))
-         (setr (n v) (setf (aref (sm53-r cpu) n) v)))
+         (setr (n v) (setf (aref (sm53-r cpu) n) v))
+         (p (n) (aref (sm53-p8 cpu) n))
+         (cc () (aref (sm53-cc cpu) 0)))
     (setr 1 #xFFFFFFFF) (setr 2 5) (setr 3 #x7FFFFFFF)
-    ;; the decoder finds each form by its opcode
-    (want "decode iadd-r = index" (sm53-decode (isa-encode 'sm53 'iadd-r :rd 4 :ra 1 :rb 2))
-          (insn-index (find 'iadd-r (isa-insns (find-isa 'sm53)) :key #'insn-name)))
-    ;; IADD: a + b, a - b, b - a, a + b + 1, wrapping at 32 bits
+    ;; IADD.html: a + b, a - b, b - a, a + b + 1, wrapping at 32 bits
     (run1 cpu 'iadd-r :rd 4 :ra 1 :rb 2) (want "iadd -1 + 5" (r 4) 4)
-    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 1 :f48w2 1) (want "iadd 5 - -1" (r 4) 6)
-    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 1 :f48w2 2) (want "iadd -1 - 5" (r 4) #xFFFFFFFA)
-    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 2 :f48w2 3) (want "iadd.po 5 + 5 + 1" (r 4) 11)
+    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 1 :avg 1) (want "iadd 5 - -1" (r 4) 6)
+    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 1 :avg 2) (want "iadd -1 - 5" (r 4) #xFFFFFFFA)
+    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 2 :avg 3) (want "iadd.po 5 + 5 + 1" (r 4) 11)
     ;; .CC: -1 + 5 carries; 0x7FFFFFFF + 1 overflows and is negative
-    (run1 cpu 'iadd-r :rd 4 :ra 1 :rb 2 :b47 1) (want "iadd.cc -1 + 5: CC" (sm53-cc cpu) #b0100)
-    (run1 cpu 'iadd-i :rd 4 :ra 3 :imm19 1 :b47 1) (want "iadd.cc max + 1: CC" (sm53-cc cpu) #b1010)
-    ;; .X adds CC.C (now 0), then one with C set: -1 + 5 sets C, then 5 + 5 + C
-    (run1 cpu 'iadd-r :rd 4 :ra 1 :rb 2 :b47 1)
-    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 2 :b43 1) (want "iadd.x 5 + 5 + C" (r 4) 11)
-    ;; the immediate's sign at 56, the constant buffer at c[bank][offset * 4]
-    (run1 cpu 'iadd-i :rd 4 :ra 2 :imm19 #x7FFFF :ineg 1) (want "iadd 5 + -1 (imm)" (r 4) 4)
+    (run1 cpu 'iadd-r :rd 4 :ra 1 :rb 2 :cc 1) (want "iadd.cc -1 + 5: CC" (cc) #b0100)
+    (run1 cpu 'iadd-i :rd 4 :ra 3 :imm 1 :cc 1) (want "iadd.cc max + 1: CC" (cc) #b1010)
+    (run1 cpu 'iadd-r :rd 4 :ra 1 :rb 2 :cc 1)
+    (run1 cpu 'iadd-r :rd 4 :ra 2 :rb 2 :x 1) (want "iadd.x 5 + 5 + C" (r 4) 11)
+    (run1 cpu 'iadd-i :rd 4 :ra 2 :imm #x7FFFF :imm-sign 1) (want "iadd 5 + -1 (imm)" (r 4) 4)
     (setf (aref (sm53-cb cpu) (+ (* 3 16384) 2)) 100)
-    (run1 cpu 'iadd-c :rd 4 :ra 2 :cbb 3 :cbo 2) (want "iadd 5 + c[3][8]" (r 4) 105)
-    ;; RZ reads 0 and drops writes
+    (run1 cpu 'iadd-c :rd 4 :ra 2 :cbuf-bank 3 :cbuf-offset 2) (want "iadd 5 + c[3][8]" (r 4) 105)
+    (run1 cpu 'iadd32i :rd 4 :ra 2 :imm32 #xFFFFFFFE) (want "iadd32i 5 + -2" (r 4) 3)
     (run1 cpu 'iadd-r :rd 255 :ra 2 :rb 2) (want "iadd to RZ" (r 255) 0)
     (run1 cpu 'iadd-r :rd 4 :ra 255 :rb 2) (want "iadd RZ + 5" (r 4) 5)
-    ;; LOP: and, or, xor, b, with the inversions; its predicate
-    (run1 cpu 'lop-r :rd 5 :ra 1 :rb 2 :f41w2 0 :f48w3 7) (want "lop.and" (r 5) 5)
-    (run1 cpu 'lop-r :rd 5 :ra 3 :rb 1 :f41w2 2 :f48w3 7) (want "lop.xor" (r 5) #x80000000)
-    (run1 cpu 'lop-r :rd 5 :ra 2 :rb 2 :f41w2 0 :b40 1 :f48w3 0 :f44w2 2)
+    ;; IADD3.html: a + b - c, and the register form's halves and shift
+    (setr 5 #x00030001)
+    (run1 cpu 'iadd3-r :rd 4 :ra 2 :rb 2 :rc 2 :neg-c 1) (want "iadd3 5 + 5 - 5" (r 4) 5)
+    (run1 cpu 'iadd3-r :rd 4 :ra 5 :rb 5 :rc 255 :half-a 2 :half-b 1) (want "iadd3 hi(a) + lo(b)" (r 4) 4)
+    (run1 cpu 'iadd3-r :rd 4 :ra 5 :rb 255 :rc 2 :shift 2) (want "iadd3 (a << 16) + c" (r 4) #x00010005)
+    ;; LOP.html, LOP32I.html, LOP3.html
+    (run1 cpu 'lop-r :rd 5 :ra 1 :rb 2 :op 0 :pred-d 7) (want "lop.and" (r 5) 5)
+    (run1 cpu 'lop-r :rd 5 :ra 3 :rb 1 :op 2 :pred-d 7) (want "lop.xor" (r 5) #x80000000)
+    (run1 cpu 'lop-r :rd 5 :ra 2 :rb 2 :op 0 :inv-b 1 :pred-d 0 :pred-mode 2)
     (want "lop.and a & ~b" (r 5) 0)
-    (want "lop p0 = zero" (aref (sm53-p8 cpu) 0) 1)
-    (run1 cpu 'lop-i :rd 5 :ra 255 :imm19 #x1234 :f41w2 3 :f48w3 7) (want "lop.pass_b imm" (r 5) #x1234)
-    (run1 cpu 'lop-r :rd 5 :ra 3 :rb 1 :f41w2 2 :b47 1 :f48w3 7) (want "lop.cc: Z and S, C kept" (sm53-cc cpu) #b0110)
-    ;; MOV32I
-    (run1 cpu 'mov32i :rd 6 :f20w32 #xDEADBEEF) (want "mov32i" (r 6) #xDEADBEEF)
-    ;; STG and LDG: little-endian, a signed 24-bit offset
-    (setr 7 #x2010) (setr 8 #x11223344)
-    (run1 cpu 'stg :rd 8 :ra 7 :f20w24 #xFFFFF0 :f48w3 4)
+    (want "lop p0 = zero" (p 0) 1)
+    (run1 cpu 'lop-i :rd 5 :ra 255 :imm #x1234 :op 3 :pred-d 7) (want "lop.pass_b imm" (r 5) #x1234)
+    (run1 cpu 'lop32i :rd 5 :ra 2 :imm32 #xF0 :op 1) (want "lop32i.or" (r 5) #xF5)
+    (setr 6 #xF0F0F0F0) (setr 7 #xCCCCCCCC) (setr 8 #xAAAAAAAA)
+    (run1 cpu 'lop3-r :rd 5 :ra 6 :rb 7 :rc 8 :lut #x96 :pred-d 7) (want "lop3 0x96 = a ^ b ^ c" (r 5) #x96969696)
+    (run1 cpu 'lop3-r :rd 5 :ra 6 :rb 7 :rc 8 :lut #xE8 :pred-d 7) (want "lop3 0xE8 = majority" (r 5) #xE8E8E8E8)
+    ;; MOV.html, MOV32I.html, SEL.html
+    (run1 cpu 'mov32i :rd 9 :imm32 #xDEADBEEF) (want "mov32i" (r 9) #xDEADBEEF)
+    (run1 cpu 'mov-r :rd 9 :rb 2 :mask 15) (want "mov mask 15" (r 9) 5)
+    (run1 cpu 'mov-r :rd 9 :rb 1 :mask 3) (want "mov mask 3: not written" (r 9) 5)
+    (run1 cpu 'sel-r :rd 9 :ra 1 :rb 2 :pred-s 7) (want "sel PT: a" (r 9) #xFFFFFFFF)
+    (run1 cpu 'sel-r :rd 9 :ra 1 :rb 2 :pred-s 7 :pred-s-not 1) (want "sel !PT: b" (r 9) 5)
+    ;; ISETP.html, ISET.html: lt signed and not, the negated result
+    (run1 cpu 'isetp-r :ra 1 :rb 2 :cmp 1 :signed 1 :pred-s 7 :pred-d 1 :pred-dn 2)
+    (want "isetp.lt.s32 -1 < 5" (p 1) 1) (want "isetp: the negation" (p 2) 0)
+    (run1 cpu 'isetp-r :ra 1 :rb 2 :cmp 1 :signed 0 :pred-s 7 :pred-d 1 :pred-dn 2)
+    (want "isetp.lt.u32 0xFFFFFFFF < 5" (p 1) 0)
+    (run1 cpu 'iset-r :rd 9 :ra 2 :rb 2 :cmp 2 :bf 1 :pred-s 7) (want "iset.eq.bf 1.0" (r 9) #x3F800000)
+    ;; IMNMX.html
+    (run1 cpu 'imnmx-r :rd 9 :ra 1 :rb 2 :signed 1 :pred-s 7) (want "imnmx min.s32 -1 5" (r 9) #xFFFFFFFF)
+    (run1 cpu 'imnmx-r :rd 9 :ra 1 :rb 2 :signed 0 :pred-s 7) (want "imnmx min.u32 -1 5" (r 9) 5)
+    (run1 cpu 'imnmx-r :rd 9 :ra 1 :rb 2 :signed 1 :pred-s 7 :pred-s-not 1) (want "imnmx max.s32" (r 9) 5)
+    ;; SHL.html, SHR.html
+    (setr 10 40)
+    (run1 cpu 'shl-r :rd 9 :ra 2 :rb 10) (want "shl by 40: 0" (r 9) 0)
+    (run1 cpu 'shl-r :rd 9 :ra 2 :rb 10 :w 1) (want "shl.w by 40 = 8" (r 9) #x500)
+    (run1 cpu 'shr-r :rd 9 :ra 1 :rb 10 :signed 1) (want "shr.s32 -1 by 40" (r 9) #xFFFFFFFF)
+    (run1 cpu 'shr-i :rd 9 :ra 3 :imm 4) (want "shr.u32 0x7FFFFFFF by 4" (r 9) #x07FFFFFF)
+    (run1 cpu 'shr-i :rd 9 :ra 2 :imm 0 :rev 1) (want "shr.brev 5" (r 9) #xA0000000)
+    ;; BFE.html, BFI.html: the packed operand is width << 8 | offset
+    (setr 11 #x12345678)
+    (run1 cpu 'bfe-i :rd 9 :ra 11 :imm #x0804) (want "bfe.u32 8 bits at 4" (r 9) #x67)
+    (run1 cpu 'bfe-i :rd 9 :ra 11 :imm #x0804 :signed 1) (want "bfe.s32 8 bits at 4" (r 9) #x67)
+    (run1 cpu 'bfe-i :rd 9 :ra 11 :imm #x0408 :signed 1) (want "bfe.s32 4 bits at 8 (6)" (r 9) 6)
+    (run1 cpu 'bfe-i :rd 9 :ra 11 :imm #x041C :signed 1) (want "bfe.s32 1 at 28" (r 9) 1)
+    (run1 cpu 'bfe-i :rd 9 :ra 1 :imm #x0400 :signed 1) (want "bfe.s32 4 ones" (r 9) #xFFFFFFFF)
+    (run1 cpu 'bfi-i :rd 9 :ra 2 :rc 11 :imm #x0408) (want "bfi 5 into 4 bits at 8" (r 9) #x12345578)
+    (run1 cpu 'bfi-i :rd 9 :ra 2 :rc 11 :imm #x0420) (want "bfi at 32: the base" (r 9) #x12345678)
+    ;; ISCADD.html
+    (run1 cpu 'iscadd-r :rd 9 :ra 2 :rb 2 :shift 4) (want "iscadd (5 << 4) + 5" (r 9) 85)
+    (run1 cpu 'iscadd32i :rd 9 :ra 2 :imm32 1 :shift 1) (want "iscadd32i (5 << 1) + 1" (r 9) 11)
+    ;; POPC.html, FLO.html
+    (run1 cpu 'popc-r :rd 9 :rb 11) (want "popc 0x12345678" (r 9) 13)
+    (run1 cpu 'flo-r :rd 9 :rb 11) (want "flo 0x12345678" (r 9) 28)
+    (run1 cpu 'flo-r :rd 9 :rb 11 :sh 1) (want "flo.sh 0x12345678" (r 9) 3)
+    (run1 cpu 'flo-r :rd 9 :rb 255) (want "flo 0: none" (r 9) #xFFFFFFFF)
+    (run1 cpu 'flo-r :rd 9 :rb 1 :signed 1) (want "flo.s32 -1: none" (r 9) #xFFFFFFFF)
+    ;; LDG.html, STG.html: little-endian, a signed 24-bit offset
+    (setr 12 #x2010) (setr 13 #x11223344)
+    (run1 cpu 'stg :rd 13 :ra 12 :offset #xFFFFF0 :size 4)
     (want "stg: byte at #x2000" (mem-read 8 #x2000) #x44)
-    (run1 cpu 'ldg :rd 9 :ra 7 :f20w24 #xFFFFF0 :f48w3 4) (want "ldg 32" (r 9) #x11223344)
-    (run1 cpu 'ldg :rd 9 :ra 7 :f20w24 #xFFFFF3 :f48w3 1) (want "ldg s8 of #x11" (r 9) #x11)
-    (setr 8 #x80) (run1 cpu 'stg :rd 8 :ra 7 :f20w24 #xFFFFF0 :f48w3 0)
-    (run1 cpu 'ldg :rd 9 :ra 7 :f20w24 #xFFFFF0 :f48w3 1) (want "ldg s8 of #x80" (r 9) #xFFFFFF80)
-    ;; the guard: @!PT never runs
-    (setf (sm53-pc cpu) #x3000)
-    (gl-store 64 #x3000 (isa-encode 'sm53 'mov32i :rd 6 :f20w32 1 :pg 7 :pgn 1))
-    (sm53-step cpu) (want "@!PT mov32i is skipped" (r 6) #xDEADBEEF)
-    (want "step moves pc" (sm53-pc cpu) #x3008)))
+    (run1 cpu 'ldg :rd 14 :ra 12 :offset #xFFFFF0 :size 4) (want "ldg 32" (r 14) #x11223344)
+    (run1 cpu 'ldg :rd 14 :ra 12 :offset #xFFFFF3 :size 1) (want "ldg s8 of #x11" (r 14) #x11)
+    (setr 13 #x80) (run1 cpu 'stg :rd 13 :ra 12 :offset #xFFFFF0 :size 0)
+    (run1 cpu 'ldg :rd 14 :ra 12 :offset #xFFFFF0 :size 1) (want "ldg s8 of #x80" (r 14) #xFFFFFF80)
+    ;; LDS.html, LDL.html, LDC.html
+    (setr 13 #xABCD)
+    (run1 cpu 'sts :rd 13 :ra 255 :offset 6 :size 2)
+    (run1 cpu 'lds :rd 14 :ra 255 :offset 4 :size 4) (want "sts.u16 at 6, lds 32 at 4" (r 14) #xABCD0000)
+    (run1 cpu 'lds :rd 14 :ra 255 :offset 6 :size 3) (want "lds.s16 at 6" (r 14) #xFFFFABCD)
+    (setr 15 7) (setr 16 9)
+    (run1 cpu 'stl :rd 15 :ra 255 :offset 8 :size 5)
+    (run1 cpu 'ldl :rd 17 :ra 255 :offset 12 :size 4) (want "stl.64, ldl the high word" (r 17) 9)
+    (setf (aref (sm53-cb cpu) (+ (* 3 16384) 3)) #x8899AABB)
+    (setr 18 (+ (ash 1 16) 8))
+    (run1 cpu 'ldc :rd 17 :ra 18 :bank 2 :dyn 1 :offset 4 :size 4) (want "ldc.dyn c[2 + 1][8 + 4]" (r 17) #x8899AABB)
+    (run1 cpu 'ldc :rd 17 :ra 255 :bank 3 :offset 15 :size 1) (want "ldc.s8 c[3][15]" (r 17) #xFFFFFF88)
+    ;; the warp: lane 1's registers apart; the mask and the guard
+    (setf (sm53-pc cpu) #x3000 (sm53-mask cpu) #b11)
+    (gl-store 64 #x3000 (isa-encode 'sm53 'mov32i :rd 20 :imm32 1 :pred 0))
+    (setf (aref (sm53-p8 cpu) 0) 1 (aref (sm53-p8 cpu) 8) 0)
+    (sm53-step cpu)
+    (want "@P0 lane 0 (P0 true) runs" (r 20) 1)
+    (want "@P0 lane 1 (P0 false) does not" (aref (sm53-r cpu) (+ 256 20)) 0)
+    (want "step moves pc" (sm53-pc cpu) #x3008)
+    (setf (sm53-mask cpu) #b10 (aref (sm53-p8 cpu) 8) 1)
+    (gl-store 64 #x3008 (isa-encode 'sm53 'mov32i :rd 20 :imm32 2 :pred 7))
+    (sm53-step cpu)
+    (want "mask: lane 0 inactive" (r 20) 1)
+    (want "mask: lane 1 runs" (aref (sm53-r cpu) (+ 256 20)) 2)))
 
 (format t "~D encodings, ~D with semantics~%" (length (sm53-encodings)) (length (isa-insns (find-isa 'sm53))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

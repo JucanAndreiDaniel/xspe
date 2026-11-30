@@ -41,19 +41,21 @@ Sail sources, so it reads them as they are.
 On the parse, sailscaf walks each root's function once per encoding:
 
 * The roots file (`sm53.roots`: `op FN OPCODE...`) gives each `execute_FN`
-  and its encodings; `Form()` is the encoding's place on that line.
+  and its encodings; `Form()` is the encoding's place on that line (SM53),
+  or the ALU form at bits 9-11 (SM86, as its Sail defines it).
 * The walk keeps the constants it knows: literals, `Form()`, and the
   arguments of a function the Sail defines, which it walks with them bound.
   An `if` on a constant keeps one branch. So `RightOf(Form())` of the
   register form names only `rb`.
 * Each `Field(lo, n)` with constant arguments is a field. `Dst`, `RegA`,
-  `RegB` and `Right(kind)` are fields with names (`rd`, `ra`, `rb`, `cbo`
-  and `cbb`, `imm19` and `ineg`), as ScarletNX's decoder reads them.
+  `RegB` and `Right(kind)` are the operand fields, as ScarletNX's decoder
+  reads them; SM86's `SrcBits(A|B|C|Second)` and its modifiers are the
+  operand fields of the form (`sm86_decode.c`). The names file names them.
 * A function with no body (a `val`) is a primitive of the translator. The
   stub lists the ones each encoding reaches.
 
 The encoding string is the decode file's fixed opcode bits, the guard
-predicate (`pg:3 pgn:1` at 16), then the fields, first come first served; a
+predicate (`pred:3 pred-not:1`, at 16 on SM53 and 12 on SM86), then the fields, first come first served; a
 field that overlaps one already placed stays unnamed, and the stub says
 `(bit-field insn lo n)` for it. Bits no one reads are `.`.
 
@@ -111,32 +113,60 @@ For A64 (the Switch 2's CPU: ARMv8.2-A and later features that it has):
 EL0 system registers (TPIDR_EL0, TPIDRRO_EL0, FPCR, FPSR, DCZID_EL0,
 CTR_EL0, CNTFRQ_EL0) are state slots, not primitives.
 
+## Decisions (the contributor's answers)
+
+* **No pin.** The description goes its own way from ScarletNX's Sail after
+  the scaffold. `gen/enc.lisp` and `gen/stubs.lisp` are committed; a rerun
+  of sailscaf (`LPS3_SCARLETNX_DIR`, targets `sm53-regen`, `sm86-regen`)
+  rewrites the encodings and writes stubs only where no stubs file is.
+* **Readable fields.** The names files (`tools/sailscaf/sm53.names`,
+  `sm86.names`) give the manual's names (scarletnx.github.io/manual: Rd,
+  Ra, Rb, pred, pred.not, cbuf.bank, cbuf.offset, imm, imm.sign, p, q, x,
+  with `-` for `.`), else the word of the Sail's comment (`.CC (47)` is
+  `cc`). A line `+KEY lo:n name` adds a field that the Sail does not read
+  and the translator's C does (LDG's `.E` at 45).
+* **One warp.** SM53's and SM86's state is one warp of 32 lanes
+  (`+WARP+`). A body is one lane's semantics; the step runs it for each
+  active lane (exec.lisp); only the warp instructions read other lanes.
+  Each `state.lisp` says where the width is used.
+* **FP.** ISA-local soft float in the style of `src/isa/ppc/sfp.lisp`,
+  which the transpiler lowers to host floats where they agree. The FP rows
+  of the table above stay needs of the ISAs, not core forms.
+* **A64 scope.** Everything the Switch 2's CPU has.
+
 ## The prototype
 
-`src/isa/sm53` on branch `a64-from-sail`: 252 encodings in `gen/enc.lisp`,
-and IADD (R, C, I), LOP (R, C, I), MOV32I, LDG and STG written by hand.
-`tests/isa/sm53/sem.lisp` (`sm53_sem`) checks them on sample values.
+Branch `a64-from-sail`:
+
+* `src/isa/sm53`: 252 encodings, 60 forms written by hand: the integer
+  group (IADD, IADD32I, IADD3, LOP, LOP32I, LOP3, ISETP, ISET, IMNMX, SHL,
+  SHR, BFE, BFI, ISCADD, ISCADD32I, POPC, FLO), the moves (MOV, MOV32I,
+  SEL) and the loads and stores (LDG, STG, LDS, STS, LDL, STL, LDC).
+  `sm53_sem` checks them on values from the manual's operations, and the
+  warp step's mask and guard.
+* `src/isa/sm86`: 355 encodings (each ALU instruction once for each of its
+  operand forms), the warp's state and step; no semantics. `sm86_enc`
+  checks that the scaffold loads and each encoding fixes its opcode.
 
 What the prototype showed:
 
-* The Sail names only the bits the translator reads. LDG's `.E` (bit 45) is
-  read by C, not by the Sail, so the scaffold does not name it.
-* Two FFMA-family `Field`s (`sm53_float.sail` 375 and 378) have a place
-  that is not constant for a form; sailscaf reports them.
+* The Sail names only the bits the translator reads; the names file adds
+  the ones its C reads (LDG's `.E`, ISETP's comparison at 49).
+* Some `Field`s have a place that is not constant for a form
+  (`sm53_float.sail` 375 and 378, `sm86.sail` 490); sailscaf reports them.
+* A `match` on an enum (SM86's `FArith(OpFADD)`) is walked in every case,
+  so FADD's scaffold names FMUL's scale too. Folding enum constants would
+  remove it.
+* The core's `sext` takes a constant width; BFE's run-time width is
+  written out (`bits-s`, src/isa/sm53/int.lisp).
 * The register forms leave the constant forms' bits as `.`, so a field the
-  manual gives but the Sail ignores is invisible: the decoder then accepts
-  words that the hardware treats differently. The Maxwell manual
-  (`scarletnx.github.io/manual`) is the check.
+  manual gives but the Sail ignores is invisible to the decoder. The
+  manual is the check.
 
 ## Open questions
 
-1. sailscaf reads a ScarletNX checkout (`LPS3_SCARLETNX_DIR`). Pin it in
-   `cpmfile.json` as a commit with a hash, as riscv-opcodes is?
-2. Field names: bit positions (`f48w2`) or names from the manual
-   (`avg`, `x`, `cc`)? Names need a table per ISA in sailscaf.
-3. SM53's state for one thread or for a warp of 32? Warp operations need
-   the warp.
-4. A64's FP: a core FP primitive with an environment argument (rounding
-   mode, FZ, DN) and flag outputs, or ISA-local soft float as the PowerPC's?
-5. A64's scope: the Switch 2's CPU feature list (which FEAT_* exactly) is
-   needed for the profile that filters the decode clauses.
+1. SM53 bodies that wait on another part: FP (soft float, sfp.lisp's
+   style), MUFU (no exact meaning), textures (the graphics state), warp
+   instructions and divergence (SSY, SYNC, BRA in a warp).
+2. A64: the exact FEAT_* list of the Switch 2's CPU, for the filter of the
+   decode clauses.

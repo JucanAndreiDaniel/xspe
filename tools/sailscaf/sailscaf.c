@@ -21,8 +21,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define WORD 64
-#define OPBITS 16 /* the decode file gives bits 63..48 */
+#define MAXWORD 128
+#define OPBITS 16 /* the decode file gives 16 bits: SM53's 63..48, SM86's 15..0 */
+
+/* the ISA's shape (--width, --opcode-at, --guard): SM53 64, 48, 16; SM86 128, 0, 12 */
+static int g_width = 64, g_opcode_at = 48, g_guard = 16;
+/* SM86: an ALU instruction's operands A, B, C by the form at 9-11 (sm86_decode.c); --operands sm86 */
+static int g_sm86;
 
 typedef struct {
     int lo, n;
@@ -32,6 +37,8 @@ typedef struct {
 /* what the walk of one form found */
 static struct {
     Field fields[64];
+    int operands;  /* SM86: bit 0 A, 1 B, 2 C, 3 Second read */
+    int modifiers; /* SM86: bit 0 + operand: its neg read; bit 4 + operand: its abs */
     int count;
     Field dropped[32]; /* overlaps: read with (bit-field insn lo n) */
     int dropped_count;
@@ -89,6 +96,12 @@ static int ceval(unsigned n, long long* v) {
                 *v = g_env[i].value;
                 return g_env[i].known;
             }
+        /* SM86's operands (enum Operand = {A, B, C, Second}) as the constants 1000 to 1003 */
+        if (g_sm86) {
+            static const char* operand[4] = {"A", "B", "C", "Second"};
+            for (int k = 0; k < 4; ++k)
+                if (!strcmp(sg_str(NODE(n).name), operand[k])) return *v = 1000 + k, 1;
+        }
         return 0;
     case N_TYPED:
         return ceval(NODE(n).a, v);
@@ -164,17 +177,41 @@ static void walk_call(unsigned n, int depth) {
     }
     /* the operand fields sm53.sail names (decode.c: d at 0, a at 8, b at 20) */
     if (!strcmp(name, "Form")) return;
-    if (!strcmp(name, "Dst")) return add_field(0, 8, "rd");
-    if (!strcmp(name, "RegA")) return add_field(8, 8, "ra");
-    if (!strcmp(name, "RegB")) return add_field(20, 8, "rb");
+    if (g_sm86 && (!strncmp(name, "Src", 3) || !strncmp(name, "IsZero", 6) || !strncmp(name, "IsRegZero", 9))) {
+        /* an operand's value or modifier: the last argument names it (SrcBitsAt(k, B)) */
+        unsigned a = NODE(n).a;
+        while (a && NODE(a).next) a = NODE(a).next;
+        long long ov;
+        if (a && ceval(a, &ov) && ov >= 1000 && ov <= 1003) {
+            int k = (int)(ov - 1000);
+            {
+                g_walk.operands |= 1 << k;
+                /* SrcF and SrcF64 apply both (sm86.sail: "with its absolute value and negation") */
+                int f = !strcmp(name, "SrcF") || !strcmp(name, "SrcF64");
+                if (f || strstr(name, "Neg")) g_walk.modifiers |= 1 << k;
+                if (f || strstr(name, "Abs")) g_walk.modifiers |= 16 << k;
+            }
+        }
+        add_prim(NODE(n).name);
+        return;
+    }
+    if (g_sm86 && (!strcmp(name, "Dst") || !strncmp(name, "D_write", 7))) {
+        add_field(16, 8, NULL);
+        walk_list(NODE(n).a, depth);
+        add_prim(NODE(n).name);
+        return;
+    }
+    if (!strcmp(name, "Dst")) return add_field(0, 8, NULL);
+    if (!strcmp(name, "RegA")) return add_field(8, 8, NULL);
+    if (!strcmp(name, "RegB")) return add_field(20, 8, NULL);
     if (!strcmp(name, "Right") || !strcmp(name, "CbufWord")) {
         /* the second operand by its kind (emit_int.c shader_integer_right, emit_memory.c cbuf_entry): 0 register b,
            1 the constant buffer word c[34..38][20..33 * 4], 2 a 19-bit immediate with its sign at 56 */
         long long kind = 1;
         if (!strcmp(name, "Right") && !ceval(NODE(n).a, &kind)) kind = -1;
-        if (kind == 0 || kind == -1) add_field(20, 8, "rb");
-        if (kind == 1 || kind == -1) add_field(20, 14, "cbo"), add_field(34, 5, "cbb");
-        if (kind == 2 || kind == -1) add_field(20, 19, "imm19"), add_field(56, 1, "ineg");
+        if (kind == 0 || kind == -1) add_field(20, 8, NULL);
+        if (kind == 1 || kind == -1) add_field(20, 14, NULL), add_field(34, 5, NULL);
+        if (kind == 2 || kind == -1) add_field(20, 19, NULL), add_field(56, 1, NULL);
         return;
     }
     walk_list(NODE(n).a, depth);
@@ -256,6 +293,100 @@ static void walk(unsigned n, int depth) {
     }
 }
 
+/* ---- the names file: "KEY lo:n name" names a field the Sail reads, "+KEY lo:n name" adds one it does not read
+   (a bit the translator's C reads). KEY is an opcode (LOP3_C), a roots function (LOP3) or * for every one; the
+   opcode's line wins over the function's, the function's over *'s. The names are the manual's where it has them
+   (scarletnx.github.io/manual/sm53: Rd, Ra, Rb, pred, cbuf, imm), else the Sail's comments' words ---- */
+
+typedef struct {
+    char key[32];
+    int lo, n, add;
+    char name[24];
+} Name;
+static Name g_names[1024];
+static int g_name_count;
+
+static void read_names(const char* path) {
+    size_t size;
+    char* text = sg_read(path, &size);
+    char* save = NULL;
+    for (char* line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        Name nm = {0};
+        char key[40];
+        if (line[0] == '#' || g_name_count >= 1024) continue;
+        if (sscanf(line, "%39s %d:%d %23s", key, &nm.lo, &nm.n, nm.name) != 4) continue;
+        nm.add = key[0] == '+';
+        snprintf(nm.key, sizeof nm.key, "%s", key + nm.add);
+        g_names[g_name_count++] = nm;
+    }
+    free(text);
+}
+
+/* SM86: the fields of the operands the Sail read, by the ALU form at 9-11 (sm86_decode.c: A at 24 with neg 72 and
+   abs 73; the register at 64 with neg 75 and abs 74; B's register at 32 with neg 63 and abs 62; an immediate at 32;
+   a constant buffer's offset at 38 and bank at 54, its abs 62 and neg 63; a uniform register at 32). Second is C in
+   the forms 2, 3 and 7, else B. A field the Sail reads by its place first keeps its bits (IADD3's x at 74) */
+static void sm86_operand(int which, int kind, int neg, int abs) {
+    /* kind: 0 register at 32, 1 register at 64, 2 immediate, 3 constant buffer, 4 uniform register at 32 */
+    static const char* reg[3] = {"rb", "rb", "rc"};
+    char nm[24];
+    const char* who = which == 1 ? "b" : "c";
+    switch (kind) {
+    case 0: add_field(32, 8, reg[which]); break;
+    case 1: add_field(64, 8, reg[which]); break;
+    case 2: add_field(32, 32, "imm"); return;
+    case 3: add_field(38, 16, "cbuf-offset"), add_field(54, 5, "cbuf-bank"); break;
+    default: add_field(32, 6, which == 1 ? "ub" : "uc"); break;
+    }
+    int at64 = kind == 1;
+    snprintf(nm, sizeof nm, "%s-neg", who);
+    if (neg) add_field(at64 ? 75 : 63, 1, nm);
+    snprintf(nm, sizeof nm, "%s-abs", who);
+    if (abs) add_field(at64 ? 74 : 62, 1, nm);
+}
+
+static void sm86_operands(int form) {
+    int ops = g_walk.operands, mods = g_walk.modifiers;
+    if (!ops || form < 1) return;
+    /* the kinds of B and C by form */
+    static const int bk[8] = {0, 0, 1, 1, 2, 3, 4, 1}, ck[8] = {0, 1, 2, 3, 1, 1, 1, 4};
+    int second_c = form == 2 || form == 3 || form == 7;
+    int use_b = (ops & 2) || ((ops & 8) && !second_c), use_c = (ops & 4) || ((ops & 8) && second_c);
+    int neg_b = (mods & 2) || ((mods & 8) && !second_c), neg_c = (mods & 4) || ((mods & 8) && second_c);
+    int abs_b = (mods & 32) || ((mods & 128) && !second_c), abs_c = (mods & 64) || ((mods & 128) && second_c);
+    if (ops & 1) {
+        add_field(24, 8, "ra");
+        if (mods & 1) add_field(72, 1, "a-neg");
+        if (mods & 16) add_field(73, 1, "a-abs");
+    }
+    if (use_b) sm86_operand(1, bk[form], neg_b, abs_b);
+    if (use_c) sm86_operand(2, ck[form], neg_c, abs_c);
+}
+
+/* the fields of this form get their names, and the added ones are put in */
+static void apply_names(const char* opname, const char* fn) {
+    for (int i = 0; i < g_name_count; ++i)
+        if (g_names[i].add && (!strcmp(g_names[i].key, opname) || !strcmp(g_names[i].key, fn)))
+            add_field(g_names[i].lo, g_names[i].n, NULL);
+    for (int f = 0; f < g_walk.count; ++f) {
+        int best = -1, rank = 0;
+        for (int i = 0; i < g_name_count; ++i) {
+            const Name* nm = &g_names[i];
+            if (nm->lo != g_walk.fields[f].lo || nm->n != g_walk.fields[f].n) continue;
+            int r = !strcmp(nm->key, opname) ? 3 : !strcmp(nm->key, fn) ? 2 : !strcmp(nm->key, "*") ? 1 : 0;
+            if (r > rank) rank = r, best = i;
+        }
+        if (best >= 0) snprintf(g_walk.fields[f].name, sizeof g_walk.fields[f].name, "%s", g_names[best].name);
+        /* a name twice in one encoding takes its place as a suffix */
+        for (int e = 0; e < f; ++e)
+            if (!strcmp(g_walk.fields[e].name, g_walk.fields[f].name)) {
+                char tmp[24];
+                snprintf(tmp, sizeof tmp, "%.15s-%d", g_walk.fields[f].name, g_walk.fields[f].lo);
+                snprintf(g_walk.fields[f].name, sizeof g_walk.fields[f].name, "%s", tmp);
+            }
+    }
+}
+
 /* ---- the decode file: NAME then 16 opcode bits (0, 1, -) ---- */
 
 typedef struct {
@@ -283,11 +414,6 @@ static void read_decode(const char* path) {
     }
 }
 
-static const Opcode* find_op(const char* name) {
-    for (int i = 0; i < g_op_count; ++i)
-        if (!strcmp(g_ops[i].name, name)) return &g_ops[i];
-    return NULL;
-}
 
 /* ---- output ---- */
 
@@ -299,22 +425,22 @@ static void lisp_name(char* out, size_t size, const char* name) {
 
 /* the encoding string, MSB first: the opcode's fixed bits, then the named fields; the rest '.' */
 static void encoding(char* out, const Opcode* op) {
-    char owner[WORD]; /* field index + 1 that owns a bit, 0 none, -1 the opcode */
+    char owner[MAXWORD]; /* field index + 1 that owns a bit, 0 none, -1 the opcode */
     memset(owner, 0, sizeof owner);
     for (int i = 0; i < OPBITS; ++i)
-        if (op->bits[i] != '-') owner[WORD - 1 - i] = -1;
+        if (op->bits[i] != '-') owner[g_opcode_at + OPBITS - 1 - i] = -1;
     g_walk.dropped_count = 0;
     /* the guard predicate of every instruction (forms.c: bits 16-18, negated by 19) */
-    Field all[66];
+    Field all[68];
     int count = 0;
-    all[count++] = (Field){16, 3, "pg"};
-    all[count++] = (Field){19, 1, "pgn"};
+    all[count++] = (Field){g_guard, 3, "pred"};
+    all[count++] = (Field){g_guard + 3, 1, "pred-not"};
     for (int i = 0; i < g_walk.count; ++i) all[count++] = g_walk.fields[i];
-    int kept[66] = {0};
+    int kept[68] = {0};
     for (int f = 0; f < count; ++f) {
         int free_bits = 1;
         for (int b = all[f].lo; b < all[f].lo + all[f].n; ++b)
-            if (b >= WORD || owner[b]) free_bits = 0;
+            if (b >= g_width || owner[b]) free_bits = 0;
         if (!free_bits) {
             if (g_walk.dropped_count < 32) g_walk.dropped[g_walk.dropped_count++] = all[f];
             continue;
@@ -324,15 +450,15 @@ static void encoding(char* out, const Opcode* op) {
     }
     size_t at = 0;
     int last = 0;
-    for (int b = WORD - 1; b >= 0;) {
-        if (b < WORD - 1 && (owner[b] > 0 || last > 0)) out[at++] = ' ';
+    for (int b = g_width - 1; b >= 0;) {
+        if (b < g_width - 1 && (owner[b] > 0 || last > 0)) out[at++] = ' ';
         if (owner[b] > 0) {
             Field* f = &all[owner[b] - 1];
             at += (size_t)sprintf(out + at, "%s:%d", f->name, f->n);
             last = 1;
             b = f->lo - 1;
         } else {
-            out[at++] = owner[b] < 0 ? op->bits[WORD - 1 - b] : '.';
+            out[at++] = owner[b] < 0 ? op->bits[g_opcode_at + OPBITS - 1 - b] : '.';
             last = 0;
             --b;
         }
@@ -342,6 +468,7 @@ static void encoding(char* out, const Opcode* op) {
 }
 
 int main(int argc, char** argv) {
+    const char* names_path = NULL;
     const char *isa = NULL, *decode = NULL, *roots = NULL, *enc_path = NULL, *stubs_path = NULL;
     int i = 1;
     for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
@@ -350,17 +477,30 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--roots")) roots = argv[i + 1];
         else if (!strcmp(argv[i], "--enc")) enc_path = argv[i + 1];
         else if (!strcmp(argv[i], "--stubs")) stubs_path = argv[i + 1];
+        else if (!strcmp(argv[i], "--names")) names_path = argv[i + 1];
+        else if (!strcmp(argv[i], "--width")) g_width = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--opcode-at")) g_opcode_at = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--guard")) g_guard = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--operands")) g_sm86 = !strcmp(argv[i + 1], "sm86");
         else break;
     }
     if (!isa || !decode || !roots || !enc_path || !stubs_path || i >= argc) {
-        fputs("usage: sailscaf --isa NAME --decode FILE --roots FILE --enc OUT --stubs OUT SAIL...\n", stderr);
+        fputs("usage: sailscaf --isa NAME --decode FILE --roots FILE [--names FILE] --enc OUT --stubs OUT SAIL...\n", stderr);
         return 2;
     }
     for (; i < argc; ++i) sg_parse_file(argv[i], 0);
+    if (names_path) read_names(names_path);
     read_decode(decode);
 
     FILE* enc = fopen(enc_path, "w");
-    FILE* stubs = fopen(stubs_path, "w");
+    /* the stubs are people's work once written: a new file only where none is */
+    FILE* stubs = fopen(stubs_path, "r");
+    if (stubs) {
+        fclose(stubs);
+        fprintf(stderr, "sailscaf: %s exists, its stubs go to /dev/null\n", stubs_path);
+        stubs_path = "/dev/null";
+    }
+    stubs = fopen(stubs_path, "w");
     if (!enc || !stubs) return fprintf(stderr, "sailscaf: cannot write the output\n"), 1;
     fprintf(enc, ";;;; enc.lisp - %s encodings (generated by tools/sailscaf, do not edit).\n"
                  ";;;; SPDX-License-Identifier: GPL-3.0-or-later\n;;;;\n"
@@ -446,19 +586,36 @@ int main(int argc, char** argv) {
         fputc('\n', stubs);
         long long k = 0;
         for (char* o = strtok_r(NULL, " ", &save); o; o = strtok_r(NULL, " ", &save), ++k) {
-            const char* opname = !strncmp(o, "O_", 2) ? o + 2 : o;
-            const Opcode* op = find_op(opname);
-            if (!op) {
+            const char* opname = !strncmp(o, "O_", 2) ? o + 2 : !strncmp(o, "SM86_", 5) ? o + 5 : o;
+            int lines = 0;
+            for (int x = 0; x < g_op_count; ++x) lines += !strcmp(g_ops[x].name, opname);
+            if (!lines) {
                 fprintf(stderr, "sailscaf: %s is not in the decode file\n", opname);
                 continue;
             }
+            for (int line = 0; line < g_op_count; ++line) {
+            const Opcode* op = &g_ops[line];
+            if (strcmp(op->name, opname)) continue;
             memset(&g_walk, 0, sizeof g_walk);
             g_env_count = 0;
-            g_form = k;
+            /* SM86's ALU form: bits 9-11 of the pattern (its 16 characters run from bit 15), which is the Sail's
+               Form() there (sm86.sail); SM53's Form() is the opcode's place on the roots line */
+            int form = -1;
+            if (g_sm86 && lines > 1) {
+                form = 0;
+                for (int b = 0; b < 3; ++b) form = form * 2 + (op->bits[4 + b] == '1');
+            }
+            g_form = g_sm86 ? form : k;
             walk(def->body, 0);
-            char enc_text[512], name[40];
+            if (form >= 1) sm86_operands(form);
+            apply_names(opname, fn);
+            char enc_text[640], name[48];
             encoding(enc_text, op);
             lisp_name(name, sizeof name, opname);
+            if (form >= 1) {
+                static const char* suffix[8] = {"", "-rr", "-ri", "-rc", "-ir", "-cr", "-ur", "-ru"};
+                strncat(name, suffix[form], sizeof name - strlen(name) - 1);
+            }
             fprintf(enc, "(def%senc %s \"%s\" :sail \"%s\" :form %lld)\n", isa, name, enc_text, exec, k);
             fprintf(stubs, "(def%s %s (:doc \"%s\")\n", isa, name, opname);
             for (int x = 0; x < g_walk.dropped_count; ++x)
@@ -471,6 +628,7 @@ int main(int argc, char** argv) {
             }
             fputs("  (todo))\n", stubs);
             ++forms;
+            }
         }
     }
     fclose(enc);

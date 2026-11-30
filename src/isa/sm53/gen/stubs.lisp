@@ -161,15 +161,15 @@
 ;;                 else 0xffffffff)
 ;; }
 (defsm53 cal (:doc "CAL")
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: HasCallStack CallPtr UInt NextInsn to_bits CallStackRead CallStackWrite CallPtrWrite not_bool ZeroExtend CbufReadDynamic InsnIndex BraTarget PcWrite
   (todo))
 (defsm53 jcal (:doc "JCAL")
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: HasCallStack CallPtr UInt NextInsn to_bits CallStackRead CallStackWrite CallPtrWrite not_bool ZeroExtend CbufReadDynamic FlowBase PcWrite
   (todo))
 (defsm53 pret (:doc "PRET")
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: HasCallStack CallPtr UInt BraTarget to_bits CallStackRead CallStackWrite CallPtrWrite not_bool ZeroExtend CbufReadDynamic FlowBase PcWrite
   (todo))
 
@@ -244,11 +244,11 @@
 ;;; ---- execute_JMP (sm53_flow.sail:129) ----
 ;; function execute_JMP() -> unit = PcWrite(IndirectTarget(false, Form() == 1))
 (defsm53 jmp (:doc "JMP")
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: ZeroExtend UInt CbufReadDynamic FlowBase to_bits PcWrite
   (todo))
 (defsm53 jmx (:doc "JMX")
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: ZeroExtend UInt R_read CbufReadDynamic FlowBase to_bits PcWrite
   (todo))
 
@@ -407,17 +407,17 @@
 ;;     R_write(Dst(), 0x00000000)
 ;; }
 (defsm53 out-r (:doc "OUT_R")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
   ;; unnamed: (bit-field insn 20 8), the Sail's rb
   ;; the translator's primitives it calls: ZeroExtend R_read Bits32 StreamMask DIV MOD StreamSelect VertexEnd XfbCapture EmitVertex HasPointSize PointSizeUsed not_bool DefaultPointSize EndPrimitive StreamEnd R_write
   (todo))
 (defsm53 out-c (:doc "OUT_C")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
   ;; unnamed: (bit-field insn 20 8), the Sail's rb
   ;; the translator's primitives it calls: ZeroExtend R_read Bits32 StreamMask DIV MOD StreamSelect VertexEnd XfbCapture EmitVertex HasPointSize PointSizeUsed not_bool DefaultPointSize EndPrimitive StreamEnd R_write
   (todo))
 (defsm53 out-i (:doc "OUT_I")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
   ;; unnamed: (bit-field insn 20 8), the Sail's rb
   ;; the translator's primitives it calls: ZeroExtend R_read Bits32 StreamMask DIV MOD StreamSelect VertexEnd XfbCapture EmitVertex HasPointSize PointSizeUsed not_bool DefaultPointSize EndPrimitive StreamEnd R_write
   (todo))
@@ -934,11 +934,11 @@
   ;; the translator's primitives it calls: R_read UInt not_vec EOR R_write FlagsLogicExtended PredWrite
   (todo))
 (defsm53 lop3-c (:doc "LOP3_C")
-  ;; unnamed: (bit-field insn 48 3), the Sail's f48w3
+  ;; unnamed: (bit-field insn 48 3), the Sail's pred-d
   ;; the translator's primitives it calls: R_read UInt not_vec EOR R_write FlagsLogicExtended
   (todo))
 (defsm53 lop3-i (:doc "LOP3_I")
-  ;; unnamed: (bit-field insn 48 3), the Sail's f48w3
+  ;; unnamed: (bit-field insn 48 3), the Sail's pred-d
   ;; the translator's primitives it calls: R_read UInt not_vec EOR R_write FlagsLogicExtended
   (todo))
 
@@ -1174,7 +1174,7 @@
   ;; the translator's primitives it calls: FlagRead PredRead to_bits RawSelect UInt Bits32 R_read not_vec R_write
   (todo))
 (defsm53 p2r-i (:doc "P2R_I")
-  ;; unnamed: (bit-field insn 56 1), the Sail's ineg
+  ;; unnamed: (bit-field insn 56 1), the Sail's imm-sign
   ;; the translator's primitives it calls: FlagRead PredRead to_bits RawSelect UInt Bits32 R_read not_vec R_write
   (todo))
 
@@ -2087,48 +2087,48 @@
 ;;     R_write(Dst(), HalfPairResult(pair, R_read(Dst()), if imm32 then 0 else UInt(Field(49, 2)), saturate))
 ;; }
 (defsm53 hadd2-r (:doc "HADD2_R")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; unnamed: (bit-field insn 54 1), the Sail's b54
   ;; unnamed: (bit-field insn 52 1), the Sail's b52
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2AddNC HalfPairResult R_write
   (todo))
 (defsm53 hadd2-c (:doc "HADD2_C")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2AddNC HalfPairResult R_write
   (todo))
 (defsm53 hadd2-i (:doc "HADD2_I")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2AddNC HalfPairResult R_write
   (todo))
 (defsm53 hadd2-32i (:doc "HADD2_32I")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; unnamed: (bit-field insn 53 2), the Sail's f53w2
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2AddNC HalfPairResult R_write
   (todo))
 (defsm53 hmul2-r (:doc "HMUL2_R")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; unnamed: (bit-field insn 54 1), the Sail's b54
   ;; unnamed: (bit-field insn 52 1), the Sail's b52
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2MulNC HalfFmz HalfPairResult R_write
   (todo))
 (defsm53 hmul2-c (:doc "HMUL2_C")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2MulNC HalfFmz HalfPairResult R_write
   (todo))
 (defsm53 hmul2-i (:doc "HMUL2_I")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2MulNC HalfFmz HalfPairResult R_write
   (todo))
 (defsm53 hmul2-32i (:doc "HMUL2_32I")
-  ;; unnamed: (bit-field insn 20 14), the Sail's cbo
-  ;; unnamed: (bit-field insn 20 32), the Sail's f20w32
+  ;; unnamed: (bit-field insn 20 14), the Sail's cbuf-offset
+  ;; unnamed: (bit-field insn 20 32), the Sail's imm32
   ;; unnamed: (bit-field insn 53 2), the Sail's f53w2
   ;; the translator's primitives it calls: MOD R_read HalfImmediate Bits32 UInt not_bool HalfPairOf HalfPairMod Half2MulNC HalfFmz HalfPairResult R_write
   (todo))
