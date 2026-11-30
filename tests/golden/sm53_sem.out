@@ -1,0 +1,28 @@
+decode iadd-r = index            00000000
+iadd -1 + 5                      00000004
+iadd 5 - -1                      00000006
+iadd -1 - 5                      FFFFFFFA
+iadd.po 5 + 5 + 1                0000000B
+iadd.cc -1 + 5: CC               00000004
+iadd.cc max + 1: CC              0000000A
+iadd.x 5 + 5 + C                 0000000B
+iadd 5 + -1 (imm)                00000004
+iadd 5 + c[3][8]                 00000069
+iadd to RZ                       00000000
+iadd RZ + 5                      00000005
+lop.and                          00000005
+lop.xor                          80000000
+lop.and a & ~b                   00000000
+lop p0 = zero                    00000001
+lop.pass_b imm                   00001234
+lop.cc: Z and S, C kept          00000006
+mov32i                           DEADBEEF
+stg: byte at #x2000              00000044
+ldg 32                           11223344
+ldg s8 of #x11                   00000011
+ldg s8 of #x80                   FFFFFF80
+@!PT mov32i is skipped           DEADBEEF
+step moves pc                    00003008
+252 encodings, 9 with semantics
+PASS
+[exit 0]
