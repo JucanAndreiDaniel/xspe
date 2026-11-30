@@ -4,24 +4,57 @@ addi hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) add.r/m64.
 addis: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem]
 addis hot r4->11 r3->12: mov.r/m64.r64(11,12) add.r/m64.imm32(0,12)
 addis hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) add.r/m64.imm32(0,13)
+addic: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+addic hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) add.r/m64.r64(1,2) cmp.r/m64.r64(11,2) setb.r/m8(0,1) movzx.r32.r/m8(1,1) sal.r/m64.imm8(4,1) or.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64[mem] mov.r/m64.r64(2,12)
+addic hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64(1,13)
+addic.: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r32.r/m32[mem] mov.r64.imm64(0,6) and.r/m64.r64(6,2) mov.r64.r/m64[mem] mov.r64.imm64(0,7) add.r/m64.r64(7,6) cmp.r/m64.imm32(7,6) setl.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) add.r/m64.r64(8,6) cmp.r/m64.imm32(7,6) setg.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) add.r/m64.r64(8,6) cmp.r/m64.imm32(7,6) sete.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) and.r/m64.r64(8,6) mov.r64.r/m64[mem] mov.r64.imm64(0,3) add.r/m64.r64(3,8) mov.r64.r/m64[mem] cmp.r/m64.r64(3,8) setb.r/m8(0,5) movzx.r32.r/m8(5,5) sal.r/m64.imm8(4,5) or.r/m64.r64(5,6) bt.r/m64.imm8(4,6) setb.r/m8(0,8) movzx.r32.r/m8(8,8) or.r/m32.r32(8,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,2) mov.r/m64.r64[mem] mov.r/m64.r64[mem] mov.r/m32.r32[mem]
+addic. hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) add.r/m64.r64(1,2) cmp.r/m64.r64(11,2) setb.r/m8(0,1) movzx.r32.r/m8(1,1) sal.r/m64.imm8(4,1) or.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r32.r/m32[mem] mov.r64.imm64(0,6) and.r/m64.r64(6,1) mov.r64.imm64(0,6) mov.r/m64.r64(11,7) add.r/m64.r64(6,7) cmp.r/m64.imm32(7,7) setl.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.imm64(0,7) mov.r/m64.r64(11,8) add.r/m64.r64(7,8) cmp.r/m64.imm32(7,8) setg.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.imm64(0,7) mov.r/m64.r64(11,8) add.r/m64.r64(7,8) cmp.r/m64.imm32(7,8) sete.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] mov.r64.imm64(0,8) and.r/m64.r64(8,7) mov.r64.imm64(0,8) mov.r/m64.r64(11,3) add.r/m64.r64(8,3) cmp.r/m64.r64(11,3) setb.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m64.r64(8,7) bt.r/m64.imm8(4,7) setb.r/m8(0,8) movzx.r32.r/m8(8,8) or.r/m32.r32(8,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,1) mov.r/m64.r64[mem] mov.r/m64.r64(2,12) mov.r/m32.r32[mem]
+addic. hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) add.r/m64.r64(2,1) mov.r32.r/m32[mem] mov.r64.imm64(0,6) and.r/m64.r64(6,2) mov.r64.r/m64[mem] mov.r64.imm64(0,7) add.r/m64.r64(7,6) cmp.r/m64.imm32(7,6) setl.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) add.r/m64.r64(8,6) cmp.r/m64.imm32(7,6) setg.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) add.r/m64.r64(8,6) cmp.r/m64.imm32(7,6) sete.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] mov.r64.imm64(0,8) and.r/m64.r64(8,6) mov.r64.r/m64[mem] mov.r64.imm64(0,3) add.r/m64.r64(3,8) mov.r64.r/m64[mem] cmp.r/m64.r64(3,8) setb.r/m8(0,5) movzx.r32.r/m8(5,5) sal.r/m64.imm8(4,5) or.r/m64.r64(5,6) bt.r/m64.imm8(4,6) setb.r/m8(0,8) movzx.r32.r/m8(8,8) or.r/m32.r32(8,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,2) mov.r/m64.r64[mem] mov.r/m64.r64(1,13) mov.r/m32.r32[mem]
+subfic: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) cmp.r/m64.r64(2,1) setbe.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.imm64(0,1) mov.r64.r/m64[mem] sub.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+subfic hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.imm64(0,1) cmp.r/m64.r64(1,11) setbe.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m64.r64(2,0) mov.r64.imm64(0,1) sub.r/m64.r64(11,1) mov.r/m64.r64[mem] mov.r/m64.r64(1,12)
+subfic hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) cmp.r/m64.r64(2,1) setbe.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.imm64(0,1) mov.r64.r/m64[mem] sub.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64(1,13)
 add: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r/m64.r64[mem]
 add hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,12) add.r/m64.r64(0,12)
 add hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) add.r/m64.r64(14,13)
+addc: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+addc hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) cmp.r/m64.r64(11,2) setb.r/m8(0,1) movzx.r32.r/m8(1,1) sal.r/m64.imm8(4,1) or.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64[mem] mov.r/m64.r64(2,12)
+addc hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] add.r/m64.r64(14,1) mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] add.r/m64.r64(14,1) mov.r/m64.r64[mem] mov.r/m64.r64(1,13)
 subf: mov.r64.r/m64[mem] mov.r64.r/m64[mem] sub.r/m64.r64(1,0) mov.r/m64.r64[mem]
 subf hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(0,12) sub.r/m64.r64(11,12)
 subf hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(14,13) sub.r/m64.r64(0,13)
+subfc: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m64.r64(2,1) setbe.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m64.r64(6,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] sub.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+subfc hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m64.r64(1,11) setbe.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m64.r64(2,0) mov.r64.r/m64[mem] sub.r/m64.r64(11,1) mov.r/m64.r64[mem] mov.r/m64.r64(1,12)
+subfc hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m64.r64(14,1) setbe.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m64.r64(2,0) mov.r64.r/m64[mem] mov.r/m64.r64(14,2) sub.r/m64.r64(1,2) mov.r/m64.r64[mem] mov.r/m64.r64(2,13)
 neg: mov.r64.r/m64[mem] neg.r/m64(3,0) mov.r/m64.r64[mem]
 neg hot r4->11 r3->12: mov.r/m64.r64(11,12) neg.r/m64(3,12)
 neg hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) neg.r/m64(3,13)
 mulli: mov.r64.r/m64[mem] imul.r64.r/m64.imm32(1,0) mov.r/m64.r64[mem]
 mulli hot r4->11 r3->12: imul.r64.r/m64.imm32(12,11)
 mulli hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] imul.r64.r/m64.imm32(13,0)
-mullw: mov.r64.r/m64[mem] movsxd.r64.r/m32(1,0) mov.r64.r/m64[mem] movsxd.r64.r/m32(6,2) imul.r64.r/m64(1,6) mov.r/m64.r64[mem]
+mullw: mov.r64.r/m64[mem] movsxd.r64.r/m32(1,0) mov.r64.r/m64[mem] movsxd.r64.r/m32(2,0) imul.r64.r/m64(1,2) mov.r/m64.r64[mem]
 mullw hot r4->11 r3->12: movsxd.r64.r/m32(0,11) mov.r64.r/m64[mem] movsxd.r64.r/m32(2,1) mov.r/m64.r64(0,12) imul.r64.r/m64(12,2)
-mullw hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] movsxd.r64.r/m32(1,0) movsxd.r64.r/m32(2,14) mov.r/m64.r64(1,13) imul.r64.r/m64(13,2)
+mullw hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] movsxd.r64.r/m32(1,0) movsxd.r64.r/m32(0,14) mov.r/m64.r64(1,13) imul.r64.r/m64(13,0)
 mulld: mov.r64.r/m64[mem] mov.r64.r/m64[mem] imul.r64.r/m64(0,1) mov.r/m64.r64[mem]
 mulld hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,12) imul.r64.r/m64(12,0)
 mulld hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13) imul.r64.r/m64(13,14)
+cmpi: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setl.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmpi hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) cmp.r/m32.imm32(7,11) setl.r/m8(0,1) movzx.r32.r/m8(1,1) sal.r/m64.imm8(4,1) cmp.r/m32.imm32(7,11) setg.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,1) cmp.r/m32.imm32(7,11) sete.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,1) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,1) sal.r/m64.imm8(4,1) or.r/m32.r32(1,0) mov.r/m32.r32[mem]
+cmpi hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setl.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmp: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) setl.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) setg.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) sete.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) or.r/m32.r32(2,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,0) mov.r/m32.r32[mem]
+cmp hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) setl.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmp hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) setl.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmpli: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) seta.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmpli hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) cmp.r/m32.imm32(7,11) setb.r/m8(0,1) movzx.r32.r/m8(1,1) sal.r/m64.imm8(4,1) cmp.r/m32.imm32(7,11) seta.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,1) cmp.r/m32.imm32(7,11) sete.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,1) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,1) sal.r/m64.imm8(4,1) or.r/m32.r32(1,0) mov.r/m32.r32[mem]
+cmpli hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) seta.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.imm32(7,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmpl: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) seta.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] mov.r64.r/m64[mem] cmp.r/m32.r32(2,1) sete.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) or.r/m32.r32(2,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,0) mov.r/m32.r32[mem]
+cmpl hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) setb.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) seta.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.r32(1,11) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cmpl hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) seta.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] cmp.r/m32.r32(14,1) sete.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+andi.: mov.r64.r/m64[mem] and.r/m64.imm32(4,0) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) mov.r64.r/m64[mem] test.r/m64.imm32(0,2) setl.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.r/m64[mem] and.r/m64.imm32(4,2) cmp.r/m64.imm32(7,2) setg.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] test.r/m64.imm32(0,2) setbe.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,7) movzx.r32.r/m8(7,7) or.r/m32.r32(7,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,1) mov.r/m64.r64[mem] mov.r/m32.r32[mem]
+andi. hot r4->11 r3->12: mov.r64.r/m64[mem] and.r/m64.imm32(4,0) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) mov.r64.r/m64[mem] test.r/m64.imm32(0,2) setl.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.r/m64[mem] and.r/m64.imm32(4,2) cmp.r/m64.imm32(7,2) setg.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] test.r/m64.imm32(0,2) setbe.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,7) movzx.r32.r/m8(7,7) or.r/m32.r32(7,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,1) mov.r/m64.r64(0,11) mov.r/m32.r32[mem]
+andi. hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) and.r/m64.imm32(4,0) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) test.r/m64.imm32(0,15) setl.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) mov.r/m64.r64(15,6) and.r/m64.imm32(4,6) cmp.r/m64.imm32(7,6) setg.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,2) test.r/m64.imm32(0,15) setbe.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,2) mov.r64.r/m64[mem] bt.r/m64.imm8(4,6) setb.r/m8(0,7) movzx.r32.r/m8(7,7) or.r/m32.r32(7,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,1) mov.r/m64.r64[mem] mov.r/m32.r32[mem]
+andis.: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) mov.r64.r/m64[mem] mov.r64.imm64(0,6) test.r/m64.r64(6,2) setl.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) mov.r64.r/m64[mem] mov.r64.imm64(0,6) and.r/m64.r64(6,2) cmp.r/m64.imm32(7,2) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,7) mov.r64.r/m64[mem] mov.r64.imm64(0,6) test.r/m64.r64(6,2) setbe.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,1) mov.r/m64.r64[mem] mov.r/m32.r32[mem]
+andis. hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) mov.r64.r/m64[mem] mov.r64.imm64(0,6) test.r/m64.r64(6,2) setl.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) mov.r64.r/m64[mem] mov.r64.imm64(0,6) and.r/m64.r64(6,2) cmp.r/m64.imm32(7,2) setg.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,7) mov.r64.r/m64[mem] mov.r64.imm64(0,6) test.r/m64.r64(6,2) setbe.r/m8(0,8) movzx.r32.r/m8(8,8) sal.r/m64.imm8(4,8) or.r/m32.r32(8,7) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,1) mov.r/m64.r64(0,11) mov.r/m32.r32[mem]
+andis. hot r3->13 r5->14 r6->15: mov.r64.imm64(0,0) mov.r/m64.r64(15,1) and.r/m64.r64(0,1) mov.r32.r/m32[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,0) mov.r64.imm64(0,2) test.r/m64.r64(2,15) setl.r/m8(0,6) movzx.r32.r/m8(6,6) sal.r/m64.imm8(4,6) mov.r64.imm64(0,2) mov.r/m64.r64(15,7) and.r/m64.r64(2,7) cmp.r/m64.imm32(7,7) setg.r/m8(0,2) movzx.r32.r/m8(2,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,6) mov.r64.imm64(0,2) test.r/m64.r64(2,15) setbe.r/m8(0,7) movzx.r32.r/m8(7,7) sal.r/m64.imm8(4,7) or.r/m32.r32(7,6) mov.r64.r/m64[mem] bt.r/m64.imm8(4,2) setb.r/m8(0,7) movzx.r32.r/m8(7,7) or.r/m32.r32(7,6) sal.r/m64.imm8(4,6) or.r/m32.r32(6,0) mov.r/m64.r64[mem] mov.r/m32.r32[mem]
 ori: mov.r64.r/m64[mem] or.r/m64.imm32(1,0) mov.r/m64.r64[mem]
 ori hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(0,11) or.r/m64.imm32(1,11)
 ori hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) or.r/m64.imm32(1,0) mov.r/m64.r64[mem]
@@ -73,6 +106,9 @@ cntlzd hot r3->13 r5->14 r6->15: lzcnt.r64.r/m64(0,15) mov.r/m64.r64[mem]
 rlwinm: mov.r64.r/m64[mem] rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
 rlwinm hot r4->11 r3->12: mov.r64.r/m64[mem] rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) mov.r/m64.r64(0,11) and.r/m64.r64(1,11)
 rlwinm hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+rlwimi: mov.r64.r/m64[mem] rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
+rlwimi hot r4->11 r3->12: mov.r64.r/m64[mem] rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) and.r/m64.r64(1,2) mov.r/m64.r64(0,11) or.r/m64.r64(2,11)
+rlwimi hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m32.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
 rldicl: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
 rldicl hot r4->11 r3->12: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) mov.r/m64.r64(0,11) and.r/m64.r64(1,11)
 rldicl hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
@@ -82,9 +118,36 @@ rldicr hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m64.imm8(0,0) mov.r64
 rldic: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
 rldic hot r4->11 r3->12: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) mov.r/m64.r64(0,11) and.r/m64.r64(1,11)
 rldic hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+rldimi: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
+rldimi hot r4->11 r3->12: mov.r64.r/m64[mem] rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.imm64(0,1) mov.r/m64.r64(11,2) and.r/m64.r64(1,2) mov.r/m64.r64(0,11) or.r/m64.r64(2,11)
+rldimi hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) rol.r/m64.imm8(0,0) mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.imm64(0,2) and.r/m64.r64(2,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
+slw: mov.r64.r/m64[mem] mov.r/m32.r32(0,1) mov.r64.r/m64[mem] shlx.r64a.r/m64.r64b(2,1) mov.r/m32.r32(2,0) mov.r/m64.r64[mem]
+slw hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m32.r32(0,1) mov.r64.r/m64[mem] shlx.r64a.r/m64.r64b(2,1) mov.r/m32.r32(2,11)
+slw hot r3->13 r5->14 r6->15: mov.r/m32.r32(15,0) shlx.r64a.r/m64.r64b(1,0) mov.r/m32.r32(1,0) mov.r/m64.r64[mem]
+srw: mov.r64.r/m64[mem] mov.r/m32.r32(0,1) mov.r64.r/m64[mem] shrx.r64a.r/m64.r64b(2,1) mov.r/m64.r64[mem]
+srw hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m32.r32(0,1) mov.r64.r/m64[mem] shrx.r64a.r/m64.r64b(11,1)
+srw hot r3->13 r5->14 r6->15: mov.r/m32.r32(15,0) shrx.r64a.r/m64.r64b(1,0) mov.r/m64.r64[mem]
 b: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
 b hot r4->11 r3->12: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
 b hot r3->13 r5->14 r6->15: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
+bc: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
+bc hot r4->11 r3->12: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
+bc hot r3->13 r5->14 r6->15: mov.r64.imm64(0,0) mov.r/m64.r64[mem]
+bclr: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+bclr hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+bclr hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+bcctr: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+bcctr hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+bcctr hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+crand: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) and.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+crand hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) and.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+crand hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) and.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cror: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cror hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+cror hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) or.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+crxor: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) xor.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+crxor hot r4->11 r3->12: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) xor.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
+crxor hot r3->13 r5->14 r6->15: mov.r32.r/m32[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,2) movzx.r32.r/m8(2,2) mov.r32.r/m32[mem] bt.r/m32.imm8(4,1) setb.r/m8(0,6) movzx.r32.r/m8(6,6) xor.r/m32.r32(6,2) sal.r/m64.imm8(4,2) or.r/m32.r32(2,0) mov.r/m32.r32[mem]
 mfspr: mov.r64.r/m64[mem] mov.r/m64.r64[mem]
 mfspr hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(0,12)
 mfspr hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64(0,13)
@@ -127,39 +190,63 @@ dss hot r3->13 r5->14 r6->15:
 lbz: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r/m64.r64[mem]
 lbz hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m8[mem]
 lbz hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem]
-lbzu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-lbzu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r/m64.r64(11,2) add.r/m64.imm32(0,2) mov.r/m64.r64(1,12) mov.r/m64.r64(2,11)
-lbzu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lbzu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lbzu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r/m64.r64(1,12) mov.r/m64.r64(0,11)
+lbzu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
 lbzx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m8[mem] mov.r/m64.r64[mem]
 lbzx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m8[mem]
 lbzx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m8[mem]
-lbzux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(7,6) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-lbzux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m64.r64(6,7) mov.r/m64.r64(2,12) mov.r/m64.r64(7,11)
-lbzux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lbzux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lbzux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64(0,12) mov.r/m64.r64(2,11)
+lbzux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m8[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lhz: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r/m64.r64[mem]
+lhz hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) mov.r/m64.r64(1,12) shr.r/m64.imm8(5,12)
+lhz hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) mov.r/m64.r64(1,13) shr.r/m64.imm8(5,13)
+lhzu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lhzu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r/m64.r64(1,12) mov.r/m64.r64(0,11)
+lhzu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lhzx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r/m64.r64[mem]
+lhzx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m16[mem] bswap.r32(0,0) mov.r/m64.r64(0,12) shr.r/m64.imm8(5,12)
+lhzx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m16[mem] bswap.r32(0,1) mov.r/m64.r64(1,13) shr.r/m64.imm8(5,13)
+lhzux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lhzux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m16[mem] bswap.r32(0,0) shr.r/m64.imm8(5,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64(0,12) mov.r/m64.r64(2,11)
+lhzux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lha: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r/m64.r64[mem]
+lha hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(12,1)
+lha hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(13,1)
+lhau: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r64.r/m64[mem] add.r/m64.imm32(0,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lhau hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r/m64.r64(11,1) add.r/m64.imm32(0,1) mov.r/m64.r64(0,12) mov.r/m64.r64(1,11)
+lhau hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r64.r/m64[mem] add.r/m64.imm32(0,1) mov.r/m64.r64(0,13) mov.r/m64.r64[mem]
+lhax: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r/m64.r64[mem]
+lhax hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m16[mem] bswap.r32(0,0) shr.r/m64.imm8(5,0) movsx.r64.r/m16(12,0)
+lhax hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(13,1)
+lhaux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lhaux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m16[mem] bswap.r32(0,0) shr.r/m64.imm8(5,0) movsx.r64.r/m16(1,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(0,2) mov.r/m64.r64(1,12) mov.r/m64.r64(2,11)
+lhaux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movzx.r32.r/m16[mem] bswap.r32(0,1) shr.r/m64.imm8(5,1) movsx.r64.r/m16(0,1) mov.r64.r/m64[mem] add.r/m64.r64(14,1) mov.r/m64.r64(0,13) mov.r/m64.r64[mem]
 lwz: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r/m64.r64[mem]
 lwz hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r32.m32[mem]
 lwz hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem]
-lwzu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-lwzu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r/m64.r64(11,2) add.r/m64.imm32(0,2) mov.r/m64.r64(1,12) mov.r/m64.r64(2,11)
-lwzu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lwzu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lwzu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r/m64.r64(1,12) mov.r/m64.r64(0,11)
+lwzu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
 lwzx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] mov.r/m64.r64[mem]
 lwzx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem]
 lwzx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem]
-lwzux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(7,6) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-lwzux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m64.r64(6,7) mov.r/m64.r64(2,12) mov.r/m64.r64(7,11)
-lwzux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
-lwax: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] movsxd.r64.r/m32(6,2) mov.r/m64.r64[mem]
-lwax hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] movsxd.r64.r/m32(12,2)
+lwzux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lwzux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64(0,12) mov.r/m64.r64(2,11)
+lwzux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lwax: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] movsxd.r64.r/m32(0,1) mov.r/m64.r64[mem]
+lwax hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] movsxd.r64.r/m32(12,0)
 lwax hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem] movsxd.r64.r/m32(13,1)
-lwaux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] movsxd.r64.r/m32(6,2) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(8,7) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-lwaux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] movsxd.r64.r/m32(6,2) mov.r64.r/m64[mem] mov.r/m64.r64(11,8) add.r/m64.r64(7,8) mov.r/m64.r64(6,12) mov.r/m64.r64(8,11)
-lwaux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem] movsxd.r64.r/m32(2,1) mov.r64.r/m64[mem] add.r/m64.r64(14,6) mov.r/m64.r64(2,13) mov.r/m64.r64[mem]
+lwaux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r32.m32[mem] movsxd.r64.r/m32(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,1) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lwaux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r32.m32[mem] movsxd.r64.r/m32(1,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(0,2) mov.r/m64.r64(1,12) mov.r/m64.r64(2,11)
+lwaux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r32.m32[mem] movsxd.r64.r/m32(0,1) mov.r64.r/m64[mem] add.r/m64.r64(14,1) mov.r/m64.r64(0,13) mov.r/m64.r64[mem]
 ldx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
 ldx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r64.m64[mem]
 ldx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r64.m64[mem]
-ldux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(7,6) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-ldux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m64.r64(6,7) mov.r/m64.r64(2,12) mov.r/m64.r64(7,11)
-ldux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+ldux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+ldux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64(0,12) mov.r/m64.r64(2,11)
+ldux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
 stb: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) mov.r/m8.r8[mem]
 stb hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.imm32(0,1) mov.r/m8.r8[mem]
 stb hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) mov.r/m8.r8[mem]
@@ -169,8 +256,8 @@ stbu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r
 stbx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) mov.r/m8.r8[mem]
 stbx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) mov.r/m8.r8[mem]
 stbx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) mov.r/m8.r8[mem]
-stbux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(7,6) mov.r/m8.r8[mem] mov.r/m64.r64[mem]
-stbux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m32.r32(6,7) mov.r/m8.r8[mem] mov.r/m64.r64(1,11)
+stbux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(6,2) mov.r/m8.r8[mem] mov.r/m64.r64[mem]
+stbux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,6) add.r/m32.r32(2,6) mov.r/m8.r8[mem] mov.r/m64.r64(1,11)
 stbux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r64.r/m64[mem] add.r/m32.r32(14,1) mov.r/m8.r8[mem] mov.r/m64.r64[mem]
 sth: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) movbe.m16.r16[mem]
 sth hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.imm32(0,1) movbe.m16.r16[mem]
@@ -181,8 +268,8 @@ sthu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r
 sthx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) movbe.m16.r16[mem]
 sthx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) movbe.m16.r16[mem]
 sthx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.m16.r16[mem]
-sthux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(7,6) movbe.m16.r16[mem] mov.r/m64.r64[mem]
-sthux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m32.r32(6,7) movbe.m16.r16[mem] mov.r/m64.r64(1,11)
+sthux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(6,2) movbe.m16.r16[mem] mov.r/m64.r64[mem]
+sthux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,6) add.r/m32.r32(2,6) movbe.m16.r16[mem] mov.r/m64.r64(1,11)
 sthux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r64.r/m64[mem] add.r/m32.r32(14,1) movbe.m16.r16[mem] mov.r/m64.r64[mem]
 stw: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) movbe.m32.r32[mem]
 stw hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.imm32(0,1) movbe.m32.r32[mem]
@@ -193,16 +280,16 @@ stwu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r
 stwx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) movbe.m32.r32[mem]
 stwx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) movbe.m32.r32[mem]
 stwx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.m32.r32[mem]
-stwux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(7,6) movbe.m32.r32[mem] mov.r/m64.r64[mem]
-stwux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m32.r32(6,7) movbe.m32.r32[mem] mov.r/m64.r64(1,11)
+stwux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(6,2) movbe.m32.r32[mem] mov.r/m64.r64[mem]
+stwux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,6) add.r/m32.r32(2,6) movbe.m32.r32[mem] mov.r/m64.r64(1,11)
 stwux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r64.r/m64[mem] add.r/m32.r32(14,1) movbe.m32.r32[mem] mov.r/m64.r64[mem]
 ld: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
 ld hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r64.m64[mem]
 ld hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem]
-ldu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
-ldu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64(11,2) add.r/m64.imm32(0,2) mov.r/m64.r64(1,12) mov.r/m64.r64(2,11)
-ldu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,2) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
-lwa: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] movsxd.r64.r/m32(2,1) mov.r/m64.r64[mem]
+ldu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+ldu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r/m64.r64(1,12) mov.r/m64.r64(0,11)
+ldu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64(1,13) mov.r/m64.r64[mem]
+lwa: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] movsxd.r64.r/m32(0,1) mov.r/m64.r64[mem]
 lwa hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r32.m32[mem] movsxd.r64.r/m32(12,1)
 lwa hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r32.m32[mem] movsxd.r64.r/m32(13,1)
 std: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) movbe.m64.r64[mem]
@@ -214,8 +301,8 @@ stdu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r
 stdx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) movbe.m64.r64[mem]
 stdx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) movbe.m64.r64[mem]
 stdx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.m64.r64[mem]
-stdux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(7,6) movbe.m64.r64[mem] mov.r/m64.r64[mem]
-stdux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,7) add.r/m32.r32(6,7) movbe.m64.r64[mem] mov.r/m64.r64(1,11)
+stdux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(6,2) movbe.m64.r64[mem] mov.r/m64.r64[mem]
+stdux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,6) add.r/m32.r32(2,6) movbe.m64.r64[mem] mov.r/m64.r64(1,11)
 stdux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r64.r/m64[mem] add.r/m32.r32(14,1) movbe.m64.r64[mem] mov.r/m64.r64[mem]
 lhbrx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movzx.r32.r/m16[mem] mov.r/m64.r64[mem]
 lhbrx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movzx.r32.r/m16[mem]
@@ -235,14 +322,53 @@ stwbrx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) mov.r/m3
 stdbrx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) mov.r/m64.r64[mem]
 stdbrx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) mov.r/m64.r64[mem]
 stdbrx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) mov.r/m64.r64[mem]
+lfd: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfd hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfd hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfdu: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lfdu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64(0,11)
+lfdu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.imm32(0,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lfdx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfdx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfdx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r64.m64[mem] mov.r/m64.r64[mem]
+lfdux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(1,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(2,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+lfdux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.r32(0,1) movbe.r64.m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m64.r64(1,2) mov.r/m64.r64[mem] mov.r/m64.r64(2,11)
+lfdux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m32.r32(14,0) movbe.r64.m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r/m64.r64[mem] mov.r/m64.r64[mem]
+stfd: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) movbe.m64.r64[mem]
+stfd hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m32.imm32(0,1) movbe.m64.r64[mem]
+stfd hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,1) movbe.m64.r64[mem]
+stfdu: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,2) movbe.m64.r64[mem] mov.r/m64.r64[mem]
+stfdu hot r4->11 r3->12: mov.r/m64.r64(11,0) add.r/m64.imm32(0,0) mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.imm32(0,2) movbe.m64.r64[mem] mov.r/m64.r64(0,11)
+stfdu hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.imm32(0,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.imm32(0,2) movbe.m64.r64[mem] mov.r/m64.r64[mem]
+stfdx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) movbe.m64.r64[mem]
+stfdx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) movbe.m64.r64[mem]
+stfdx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(14,1) movbe.m64.r64[mem]
+stfdux: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m64.r64(1,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(6,2) movbe.m64.r64[mem] mov.r/m64.r64[mem]
+stfdux hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64(11,1) add.r/m64.r64(0,1) mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,6) add.r/m32.r32(2,6) movbe.m64.r64[mem] mov.r/m64.r64(1,11)
+stfdux hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] add.r/m64.r64(14,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(14,2) movbe.m64.r64[mem] mov.r/m64.r64[mem]
+stfiwx: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(2,1) movbe.m32.r32[mem]
+stfiwx hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] mov.r/m64.r64(11,2) add.r/m32.r32(1,2) movbe.m32.r32[mem]
+stfiwx hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.r/m64[mem] add.r/m32.r32(14,1) movbe.m32.r32[mem]
+fmr: mov.r64.r/m64[mem] mov.r/m64.r64[mem]
+fmr hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r/m64.r64[mem]
+fmr hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r/m64.r64[mem]
+fneg: mov.r64.r/m64[mem] mov.r64.imm64(0,1) xor.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fneg hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) xor.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fneg hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) xor.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fabs: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fabs hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fabs hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fnabs: mov.r64.r/m64[mem] mov.r64.imm64(0,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fnabs hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.imm64(0,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
+fnabs hot r3->13 r5->14 r6->15: mov.r64.r/m64[mem] mov.r64.imm64(0,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
 subf r4,r3,r4: sub.r/m64.r64(11,12)
 add r3,r3,r3: add.r/m64.r64(11,11)
 mullw r3,r4,r3: movsxd.r64.r/m32(0,12) movsxd.r64.r/m32(1,11) mov.r/m64.r64(0,11) imul.r64.r/m64(11,1)
 addi r3,0,5: native yes, ends block no
 addi r3,r4,5: native yes, ends block no
-add. r3,r4,r5: native no, ends block no
+add. r3,r4,r5: native yes, ends block no
 addo r3,r4,r5: native no, ends block no
-and. r3,r4,r5: native no, ends block no
+and. r3,r4,r5: native yes, ends block no
 b +8: native yes, ends block yes
 lwz r3,0(r4): native yes, ends block no
 hot: r3->12 r4->11
@@ -250,5 +376,5 @@ exit: pop.r64(0,12) ret(0,12)
 entry: push.r64(0,12) mov.r/m64.r64(7,10) mov.r/m64.r64(6,9) mov.r64.r/m64[mem] mov.r64.r/m64[mem]
 fallback: mov.r/m64.r64[mem] mov.r64.imm64(0,0) mov.r/m64.r64[mem] push.r64(0,9) push.r64(0,10) mov.r/m64.r64(10,7) mov.r32.imm32(0,6) mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) test.r/m8.r8(0,0) je.rel8(0,0) mov.r32.imm32(0,0) jmp.rel32(0,0) mov.r64.r/m64[mem] mov.r64.r/m64[mem]
 end: mov.r64.imm64(0,0) mov.r/m64.r64[mem] mov.r64.imm64(0,0) mov.r/m64.r64[mem] mov.r32.imm32(0,0) pop.r64(0,12) ret(0,12)
-79 emitters, 0 mismatches
+121 emitters, 0 mismatches
 [exit 0]

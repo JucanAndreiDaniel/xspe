@@ -9,7 +9,7 @@
     #:pr-frames #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why #:pr-open
     ;; textures (texture.lisp): the shader translation's interface
     #:present-texture-kind #:present-texture-control #:present-prepare-textures #:present-bind-textures
-    #:present-texture-view #:present-texture-sampler #:*texcache* #:tc-uploads #:tc-hits #:tc-rtt
+    #:present-texture-view #:present-texture-sampler #:*texcache* #:tc-uploads #:tc-hits #:tc-rtt #:tc-full
     ;; surfaces (surface.lisp)
     #:*present-write-back* #:present-surface-vk-format
     ;; the translated programs (program.lisp)

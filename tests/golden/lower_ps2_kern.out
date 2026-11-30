@@ -1,0 +1,12 @@
+ok stopped at the exit
+ok the thread ran first: 6 * 7
+ok the thread's id
+ok WaitSema returned the semaphore
+ok the handler's id
+ok the handler ran three times
+ok custom syscall: v0
+ok custom syscall: ra kept
+ok GetThreadId in main
+ok the thread exited: dormant
+ok nothing todo or unknown
+instructions 2315 syscalls 18 cycles 4630

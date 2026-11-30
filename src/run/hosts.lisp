@@ -61,10 +61,31 @@
 ;; the control mode's next command, read from the platform's input (unix:
 ;; stdin) at FRAME; pad commands are applied by the platform and logged
 ;; (the setting CONTROL_LOG) -> 0 quit, 1 run (HOST-CONTROL-ARG frames),
-;; 2 a pad command done, 3 shot, 4 status, 5 not a command. Reference: quit.
+;; 2 a pad command done, 3 shot, 4 status, 5 not a command, 6 save and 7
+;; load a state (below), 8 trace the draws of HOST-CONTROL-ARG frames.
+;; Reference: quit.
 (defhost host-control-read ((frame u64)) u32
   0)
 
 ;; the argument of the last command (run: frames)
 (defhost host-control-arg () u64
   0)
+
+;;; ---- save states (docs/run.md, "Save states")
+;;;
+;;; The file is the last save or load command's (codes 6 and 7 of
+;;; host-control-read), else the setting LOAD_STATE. A state holds the globals
+;;; of the description's DEFINE-STATE, the platform's share of the machine
+;;; (pad 0, the guest's open host files) and guest memory. The references
+;;; have no files: nothing to save or load.
+
+;; save the machine's state -> 0, or negative: no file or state (-1), the file
+;; cannot be written (-2), guest memory cannot be read (-3)
+(defhost host-state-save () s32
+  -1)
+
+;; load the machine's state -> 0, 1 when there is no file to load, or
+;; negative: no state in this build (-1), no such file (-2), not a state of
+;; this machine (-3; nothing changed but the guest's open host files)
+(defhost host-state-load () s32
+  1)

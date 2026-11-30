@@ -434,6 +434,11 @@
   (carry-out w a b)
   (b2i (< (wrap w (+ a b)) a)))
 
+;; the carry of a subtraction b - a as ~a + b + 1: b >= a, unsigned
+(defrewrite carry-out-sub (w a b)
+  (carry-out w (wrap w (lognot a)) b 1)
+  (b2i (<= (wrap w a) (wrap w b))))
+
 ;; subtract-from: ~a + b + 1 = b - a (modulo 2^w, for any a)
 (defrewrite complement-add-is-sub (w a b)
   (wrap w (+ (lognot a) b 1))

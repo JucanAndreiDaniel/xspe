@@ -53,6 +53,7 @@ SELF, or a plain PPU ELF.
 | `--pad-script FILE` | pad 0 from a script (below, "Scripted input") |
 | `--control` | wait for commands on stdin between runs (below, "Scripted input") |
 | `--control-log FILE` | log the control mode's pad commands with their frames: a pad script |
+| `--load-state FILE` | start from a save state (below, "Save states") |
 | `--peek ADDR` | at the end: 64 guest words from ADDR, for a disassembler |
 | `--dkey KEY` | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
 | `--keys DIR` | where `<image name>.dkey` is looked for |
@@ -205,6 +206,8 @@ on stdin, one per line, each answered by one line starting with `ok` or
 | `press B`, `release B`, `stick L\|R X Y`, `neutral` | change pad 0 now |
 | `shot` | the shown frame (headless) to `kit-shot.ppm` in the working directory |
 | `status` | frame, instructions, threads, the current thread's pc, draws, skipped draws, shader modules made, failed translations, untranslated instructions |
+| `save FILE`, `load FILE` | write the machine's state to FILE, or go on from the one in FILE (below) |
+| `trace N` | print a line per draw of the next N frames: programs, counts, the state that decides where it lands, whether the presenter skipped it (`src/sys/ps3/present.lisp`) |
 | `quit` | end the run (so does the end of input) |
 
 `--control-log FILE` (setting `CONTROL_LOG`) writes every pad command with
@@ -221,6 +224,43 @@ release cross
 shot
 ```
 
+## Save states
+
+A save state is the machine at a frame: `save FILE` in the control mode
+writes it, `load FILE` or `--load-state FILE` (setting `LOAD_STATE`) goes on
+from it. The image is booted first either way (the loader's state is the
+image's), then the state replaces the machine's:
+
+```sh
+# once: boot to the bike ride without the GPU (about 5 minutes), keeping states
+printf 'run 2850\nsave st/f2850.st\nrun 550\nsave st/f3400.st\nquit\n' |
+  build/kit --no-gpu --deterministic --control --pad-script bike.pad game.iso
+# then, as often as needed: 60 frames from the ride in 25 s
+build/kit --headless --deterministic --control --pad-script bike.pad --load-state st/f3400.st game.iso
+```
+
+What a state holds is declared by the machine (`define-state` in
+`src/sys/ps3/main.lisp`): every global of the HLE (the scheduler, threads,
+kernel objects, the RSX and its registers), the boot thread's PPU and the
+run's counters. ctil lists those globals for the platform
+(`<prefix>_state[]`: C name, address, size), which writes them with the
+platform's share of the machine (pad 0, the guest's open host files and
+their positions) and guest memory (the resident pages that are not all
+zero; about 150 MB for GTA San Andreas in play). Not in it: the presenter
+(host objects: surfaces and textures are made again from the RSX state and
+guest memory, so a texture rendered before the save and sampled after it
+is black until drawn again), the recompiler (it starts empty) and the
+options (they apply again after a load).
+
+A state is for the build that wrote it and the ones whose machine is the
+same: loading checks each global by name and size, refuses a state whose
+globals changed size, and reports (keeping the booted value) a global that
+is only on one side. Changes to the presenter, the shaders or the
+recompiler keep states valid; a changed HLE structure does not. With
+`--deterministic`, a run from a state goes on as the run that wrote it (the
+frame at 3460 from `f3400.st` is the full run's): a pad script's lines up to the state's frame apply at once (the state holds the
+pad already), the rest as usual.
+
 ## Dumps for debugging
 
 * `--dump-frames DIR`: each flip, as the presenter showed it, as a 1280x720 PPM.
@@ -230,13 +270,55 @@ shot
   by its words (4 per instruction) up to the instruction with the end
   bit. A fragment program's header is `fp address <guest address>`,
   followed by its words as they are stored (big-endian, 16-bit halves
-  swapped) up to the end bit, constant slots included.
+  swapped) up to the end bit, constant slots included. And `tx-NNNN.txt`,
+  one for each texture an enabled fragment unit holds at a draw (by
+  address, format and size): `tx unit <u> address <guest address>`, then
+  the unit's nine registers (OFFSET FORMAT ADDRESS CONTROL0 CONTROL1
+  FILTER IMAGE_RECT BORDER_COLOR CONTROL3).
 * `--profile`: `calls N module::function` / `calls N syscall S` for every
   HLE function and syscall called at least once per million instructions,
   then `slices N pc ADDR thread ID` for the guest addresses where at least
   50 scheduler slices ended. A thread that spins (polling a label,
   retrying a lock) shows at the top.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
+
+## The PS2
+
+A build with `-DLPS3_MACHINE=ps2` makes the PS2's binary
+(src/sys/ps2/README.md); it interprets the EE (no recompiler for MIPS
+yet). Its command line follows the PS3's:
+
+```
+kit [options] IMAGE
+```
+
+`IMAGE` is a disc image (a DVD's `.iso` of 2048-byte sectors, or a CD's
+`.bin` of 2352-byte sectors: give the `.bin`, not the `.cue`) whose
+SYSTEM.CNF's BOOT2 is booted, or a PS2 ELF executable.
+
+| Option | |
+|---|---|
+| `--headless`, `--no-gpu` | as the PS3's (the GS draws in software either way) |
+| `--frames N` | stop after N vertical blanks (59.94 a virtual second) |
+| `--insns N` | stop after N EE instructions |
+| `--dump-frames DIR` | headless: each new picture as `DIR/frame-NNNNN.ppm` (a vertical blank whose picture could have changed) |
+| `--frame-hashes` | say each new picture's size and 64-bit hash (what test `ps2_disc` checks) |
+| `--deterministic` | the virtual clock alone: the same run every time |
+| `--log N` | 0 quiet, 1 boot, modules, binds and the summary, 2 every syscall and RPC call |
+| `--pad-script FILE` | pad 0 from a script, as the PS3's ("Scripted input"); frames are vertical blanks |
+| `--peek ADDR` | at the end: 64 words of EE memory from ADDR |
+
+```sh
+cmake -S . -B build-ps2 -G Ninja -DLPS3_MACHINE=ps2 && ninja -C build-ps2 kit
+build-ps2/kit --headless --deterministic --frames 1800 --dump-frames /tmp/frames "Vib-Ripple (Japan).bin"
+```
+
+The summary: instructions, vertical blanks, pictures, threads, syscalls;
+the GS's primitives, pixels and transfers, DMA quadwords, VU programs;
+syscalls without a body (*todo*) or unknown, RPC calls and those to
+servers without HLE; virtual and real time. Exit status 0 at a limit or
+the program's exit, 1 when the image did not boot, 2 for bad options, 3
+for an exception or a deadlock.
 
 ## Profiling the binary
 
@@ -256,4 +338,72 @@ The functions of the lowered description keep their names
 | Test | |
 |---|---|
 | `auto_<name>` (label `auto`) | each ps3autotests program (`-DLPS3_AUTOTESTS`, default `~/ps3autotests`) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
+| `ps2_disc` (label `disc`) | a PS2 build: `LPS3_TEST_PS2_DISC` (default Vib-Ripple's image on the server) with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
 | `kit_disc` (label `disc`) | the disc image `LPS3_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
+
+## The PS1
+
+A build with `-DLPS3_MACHINE=ps1` makes the PlayStation's binary
+(src/sys/ps1/README.md): the R3000A interpreted, the HLE BIOS, the GPU's
+picture through Vulkan.
+
+```sh
+cmake -S . -B build-ps1 -DLPS3_MACHINE=ps1 && cmake --build build-ps1 --target kit
+build-ps1/kit [options] IMAGE
+```
+
+`IMAGE` is a CUE sheet with its BIN tracks (`.cue`), a raw single-track
+`.bin`, an `.iso` of 2048-byte sectors, or with `--exe` a PS-X EXE. The
+disc boots through SYSTEM.CNF's BOOT. The options the PS3's binary has
+mean the same where they exist (`--headless`, `--no-gpu`, `--frames`,
+`--insns`, `--dump-frames`, `--deterministic`, `--log`, `--pad-script`,
+`--control`, `--control-log`, `--fs-root`, `--peek`); its own:
+
+| Option | |
+|---|---|
+| `--frames N` | stop after N frames: vblanks (50 a second in PAL, 60 in NTSC) |
+| `--log N` | as the PS3's, and 3 the CD-ROM's commands and BIOS calls, 4 every I/O port access, 5 every GP0 command |
+| `--exe` | IMAGE is a PS-X EXE, side-loaded with the HLE BIOS |
+| `--bios FILE` | a BIOS image (512 KiB) in the ROM instead of the HLE BIOS |
+| `--cards` | memory cards in both slots: `FS-ROOT/ps1/card1.mcd` and `card2.mcd`, made blank when absent (without: no cards) |
+| `--frame-hash N` | print `frame F hash H size WxH draws D` every N frames: an FNV-1a hash of the displayed picture's RGB (what the tests compare; needs no GPU) |
+| `--present-every N` | show one frame in N (headless: write one PPM in N) |
+| `--show-vram` | show all of VRAM (1024 x 512) instead of the display area |
+| `--width N`, `--height N` | the presenter's size (default 640 x 480); the display area is scaled to it, so with its own size (`--width 320 --height 240`, say) the PPMs are its exact pixels |
+| `--cpi N` | the CPU cycles an instruction counts (default 2) |
+
+Time is the machine's clock, CPU cycles (33.8688 MHz): a run is the same
+for the same image and input whether paced or not; paced (the default),
+it never gets ahead of real time. The pad (pad 0, port 1) is a digital
+pad: the keyboard and gamepad of the PS3's table, or a pad script; the
+PS3's L3, R3 and sticks are not used. The audio (CD-DA, XA-ADPCM and the
+SPU) goes to SDL, or raw 48 kHz stereo s16le to `KIT_AUDIO_OUT`.
+
+The summary:
+
+```
+run: instructions 1017944986, frames 3000, draws 675883, pixels 405485782, flips 2412
+run: bios calls 123019, unknown calls 0, pc 800595E4
+run: virtual 60.11 s, real 15.34 s; fps emulated 49.90, real 195.56; 66 M instructions/s
+```
+
+*flips* counts changes of the display start (a game's buffer flips),
+*draws* the primitives drawn, *pixels* those written; *unknown calls*
+counts calls of BIOS functions the HLE does not have (each logged with
+`--log 2`). The exit status is 0 for a limit or the program's end, 1 when
+the image did not boot, 2 for bad options.
+
+```sh
+# Vib-Ribbon headless, every 100th frame as an exact 512 x 240 PPM
+build-ps1/kit --headless --deterministic --frames 3000 --present-every 100 \
+    --width 512 --height 240 --dump-frames /tmp/vib \
+    "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
+# into its first stage with a pad script (tests/sys/ps1/game.pad), sound to a file
+KIT_AUDIO_OUT=/tmp/vib.raw build-ps1/kit --no-gpu --deterministic --frames 3000 \
+    --pad-script tests/sys/ps1/game.pad "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
+```
+
+Its tests (in a ps1 build): `ps1_dev`, `ps1_mdecdiff`, and with the disc
+(`LPS3_TEST_PS1_CUE`, label `disc`) `ps1_disc` (1000 frames of boot) and
+`ps1_game` (3000 frames into the first stage), frame hashes against
+golden files (tests/sys/ps1/tests.cmake).

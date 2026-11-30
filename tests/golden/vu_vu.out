@@ -1,0 +1,153 @@
+ok upper addbc
+ok upper subbc
+ok upper maddbc
+ok upper msubbc
+ok upper maxbc
+ok upper minibc
+ok upper mulbc
+ok upper mulq
+ok upper maxi
+ok upper muli
+ok upper minii
+ok upper addq
+ok upper maddq
+ok upper addi
+ok upper maddi
+ok upper subq
+ok upper msubq
+ok upper subi
+ok upper msubi
+ok upper add
+ok upper madd
+ok upper mul
+ok upper max
+ok upper sub
+ok upper msub
+ok upper opmsub
+ok upper mini
+ok upper addabc
+ok upper subabc
+ok upper maddabc
+ok upper msubabc
+ok upper itof
+ok upper ftoi
+ok upper mulabc
+ok upper mulaq
+ok upper abs
+ok upper mulai
+ok upper clip
+ok upper addaq
+ok upper maddaq
+ok upper addai
+ok upper maddai
+ok upper subaq
+ok upper msubaq
+ok upper subai
+ok upper msubai
+ok upper adda
+ok upper madda
+ok upper mula
+ok upper suba
+ok upper msuba
+ok upper opmula
+ok upper nop
+ok upper op 48 illegal
+ok upper special 10/3 illegal
+ok lower lq
+ok lower sq
+ok lower ilw
+ok lower isw
+ok lower iaddiu
+ok lower isubiu
+ok lower fceq
+ok lower fcset
+ok lower fcand
+ok lower fcor
+ok lower fseq
+ok lower fsset
+ok lower fsand
+ok lower fsor
+ok lower fmeq
+ok lower fmand
+ok lower fmor
+ok lower fcget
+ok lower b
+ok lower bal
+ok lower jr
+ok lower jalr
+ok lower ibeq
+ok lower ibne
+ok lower ibltz
+ok lower ibgtz
+ok lower iblez
+ok lower ibgez
+ok lower iadd
+ok lower isub
+ok lower iaddi
+ok lower iand
+ok lower ior
+ok lower move
+ok lower mr32
+ok lower lqi
+ok lower sqi
+ok lower lqd
+ok lower sqd
+ok lower div
+ok lower sqrt
+ok lower rsqrt
+ok lower waitq
+ok lower mtir
+ok lower mfir
+ok lower ilwr
+ok lower iswr
+ok lower rnext
+ok lower rget
+ok lower rinit
+ok lower rxor
+ok lower mfp
+ok lower xtop
+ok lower xitop
+ok lower xgkick
+ok lower esadd
+ok lower ersadd
+ok lower eleng
+ok lower erleng
+ok lower eatanxy
+ok lower eatanxz
+ok lower esum
+ok lower esqrt
+ok lower ersqrt
+ok lower ercpr
+ok lower waitp
+ok lower esin
+ok lower eatan
+ok lower eexp
+ok lower op 2 illegal
+ok lower T3 17 illegal
+ok vf3 = vf1 + vf2.w
+ok loop: vf4 = 3 vf3
+ok loop counter, delay slots
+ok pair: lower reads the old vf5
+ok I and MULi.x
+ok sq
+ok E delay slot ran: Q
+ok after E: not run
+ok MAC flags of the last FMAC (MULi.x: x positive, nonzero)
+ok steps
+ok MAC Z.x S.y
+ok status Z S sticky
+ok unpack v4-32
+ok unpack v2-16 signed
+ok unpack s-8 unsigned
+ok unpack v4-5
+ok skipping
+ok filling masked
+ok mode offset
+ok mode difference
+ok mpg + mscal
+ok vu1 programs
+ok vif unpacks
+ok top, tops after mscal
+ok unpack flg + tops
+vu steps 4 vif codes 24
+[exit 0]

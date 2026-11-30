@@ -50,6 +50,8 @@ uint32_t CTIL_N(host_pad_axes)(uint32_t port);
 void CTIL_N(host_pad_script_step)(uint64_t frame);
 uint32_t CTIL_N(host_control_read)(uint64_t frame);
 uint64_t CTIL_N(host_control_arg)(void);
+int32_t CTIL_N(host_state_save)(void);
+int32_t CTIL_N(host_state_load)(void);
 int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags);
 int32_t CTIL_N(host_fs_close)(uint32_t h);
 int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n);

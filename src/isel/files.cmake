@@ -17,7 +17,9 @@ set(LPS3_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/match.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/symexec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/prove.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/synth.lisp)
 list(APPEND LPS3_LISP ${LPS3_ISEL_CORE})
 
 function(lps3_pair_name isa out)

@@ -24,6 +24,16 @@
                                 (remove ',name *ctil-entries* :key #'car)))
      (defun ,name ,lambda-list ,@body)))
 
+(defvar *ctil-state* nil
+  "The machine's state, for save states: package names (strings) and symbols.")
+
+;; (define-state :packages (pkg ...) :variables (sym ...)): the globals that
+;; are the machine's state, every global of the packages and the variables
+;; named. ctil lists them for the resolute (<prefix>_state[], name, address
+;; and size each), which saves and loads them with guest memory.
+(defmacro define-state (&key packages variables)
+  `(setq *ctil-state* (append ',(mapcar #'string packages) ',variables)))
+
 ;; (defhost name ((param type) ...) result-type body...)
 ;; result-type NIL: the host function returns nothing.
 (defmacro defhost (name params result &body reference)

@@ -68,8 +68,9 @@
   (:setting "--tty" "TTY_OUT" "FILE" "append the guest's TTY to FILE instead of stdout")
   (:flag "--profile" *opt-profile* "at the end: HLE calls and where threads spend their slices")
   (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE: lines \"FRAME press|release BUTTON\", \"FRAME stick L|R X Y\"")
-  (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, stick L|R X Y, shot, status, quit")
+  (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, stick L|R X Y, shot, status, save F, load F, trace N, quit")
   (:setting "--control-log" "CONTROL_LOG" "FILE" "log the pad commands with their frames: a pad script")
+  (:setting "--load-state" "LOAD_STATE" "FILE" "start from a save state (written by the control mode's save)")
   (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
   (:flag "--help" *opt-help* "this text"))
 
@@ -78,8 +79,15 @@
 ;;; --control: the binary waits for commands on its input between runs (the
 ;;; platform reads and parses them, host-control-read): run N frames, pad
 ;;; commands (logged with their frame: the log replays as a --pad-script),
-;;; shot (the shown frame to kit-shot.ppm), status, quit. Each command's
-;;; answer is one line starting with "ok" or "error".
+;;; shot (the shown frame to kit-shot.ppm), status, save and load a state,
+;;; quit. Each command's answer is one line starting with "ok" or "error".
+;;;
+;;; Save states (docs/run.md): the machine is the HLE's globals (the
+;;; scheduler, threads, kernel objects, the RSX), the boot thread's PPU and
+;;; the run's counters, with guest memory and the platform's share (pad 0,
+;;; open host files). The loader's globals are not in it (the same image
+;;; boots to the same ones, and they hold keys), nor the presenter's and
+;;; the recompiler's (host objects; the recompiler starts empty).
 
 (defconstant run-chunk 2000000)        ; instructions per sched-run call at most
 
@@ -91,6 +99,25 @@
 (defparameter *run-todo* 0)            ; calls of HLE functions and syscalls without a body
 (defparameter *run-unknown* 0)         ; calls of unknown imports and syscalls
 (defparameter *run-status* 0)          ; what the binary exits with
+
+(define-state :packages (:sys.ps3.lv2) :variables (*cpu* *run-total* *run-todo* *run-unknown*))
+
+(defun apply-options ()
+  "the options that set the HLE's globals (again after a state is loaded)"
+  (setq *fmt-verbose* (min *opt-log* 2)
+        *sched-log* (if (>= *opt-log* 3) 1 0)
+        *sched-profile* (if (= *opt-profile* 1) 1 0)
+        rec:*rec-enabled* (if (= *opt-interp* 1) 0 1))
+  (unless (= *opt-quantum* 0)
+    (setq *sched-quantum* *opt-quantum*)))
+
+(defun load-state ()
+  "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error"
+  (let ((r (host-state-load)))
+    (when (= r 0)
+      (rec:rec-reset)
+      (apply-options))
+    r))
 
 (defun flips ()
   "the flips the RSX has done"
@@ -151,7 +178,9 @@
          " pipeline " (udec (aref (present:pr-skip-why present:*present*) 4)) ")"
          " modules " (udec (present:psh-made present:*present-shaders*))
          " failed " (udec (present:psh-failed present:*present-shaders*))
-         " untranslated " (udec (present:psh-untranslated present:*present-shaders*)))))
+         " untranslated " (udec (present:psh-untranslated present:*present-shaders*))
+         " textures " (udec (present:tc-uploads present:*texcache*))
+         " full " (udec (present:tc-full present:*texcache*)))))
 
 (defun control-loop ()
   "commands from the platform until quit or the end of the run -> the scheduler's last stop code"
@@ -169,6 +198,16 @@
         (3 (present:host-vkp-dump "kit-shot.ppm")
            (say 0 "ok shot kit-shot.ppm frame " (udec (flips))))
         (4 (control-status))
+        (6 (let ((r (host-state-save)))
+             (if (= r 0)
+                 (say 0 "ok saved frame " (udec (flips)))
+                 (say 0 "error: the state was not saved (" (dec r) ")"))))
+        (8 (setq present::*trace-until* (+ (flips) (host-control-arg)))
+           (say 0 "ok trace to frame " (udec present::*trace-until*)))
+        (7 (let ((r (load-state)))
+             (if (= r 0)
+                 (say 0 "ok loaded frame " (udec (flips)))
+                 (say 0 "error: the state was not loaded (" (dec r) ")"))))
         (otherwise (say 0 "error: not a command"))))))
 
 (defun ratio100 (n d)
@@ -214,12 +253,7 @@
     (usage)
     (host-exit-status (if (= *opt-help* 1) 0 2))
     (return-from main nil))
-  (setq *fmt-verbose* (min *opt-log* 2)
-        *sched-log* (if (>= *opt-log* 3) 1 0)
-        rec:*rec-enabled* (if (= *opt-interp* 1) 0 1))
-  (setq *sched-profile* (if (= *opt-profile* 1) 1 0))
-  (unless (= *opt-quantum* 0)
-    (setq *sched-quantum* *opt-quantum*))
+  (apply-options)
   (let ((r (ldr-boot-arg *cpu* *opt-image*)))
     (unless (= r 0)
       (say 0 "run: the image did not boot (" (dec r) ")")
@@ -228,6 +262,13 @@
   (let ((r (if (= *opt-no-gpu* 1) 0 (present:present-open *opt-width* *opt-height* (if (= *opt-headless* 1) 2 0)))))
     (unless (= r 0)
       (say 0 "run: no presenter (" (dec r) "): frames are not shown")))
+  (let ((r (load-state)))
+    (cond ((= r 0) (say 1 "run: state loaded at frame " (udec (flips))))
+          ((< r 0)
+           (say 0 "run: the state was not loaded (" (dec r) ")")
+           (present:present-close)
+           (host-exit-status 1)
+           (return-from main nil))))
   (let* ((t0 (host-real-usec))
          (stop (if (= *opt-control* 1) (control-loop) (run-loop)))
          (real (wrap 64 (- (host-real-usec) t0))))

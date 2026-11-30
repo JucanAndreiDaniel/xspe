@@ -20,7 +20,8 @@ golden files in `tests/`; `-DLPS3_ACCEPT=ON` rewrites them. ECL, the
 reference Common Lisp, is an optional oracle (`-DLPS3_ECL_ORACLE=ON`)
 ([docs/tests.md](docs/tests.md)).
 
-A build picks a machine, a CPU host and a GPU host, and the CPU models:
+A build picks a machine (`ps3`, or `ps1`: [src/sys/ps1/README.md](src/sys/ps1/README.md)),
+a CPU host and a GPU host, and the CPU models:
 `-DLPS3_MACHINE=ps3 -DLPS3_HOST=x86 -DLPS3_GPU=vk -DLPS3_PPC_MODEL=cell
 -DLPS3_COST_CPU=znver4` are the defaults ([docs/design.md](docs/design.md)).
 
@@ -72,6 +73,7 @@ where it is used. Anything known only from memory is marked
 | [docs/tests.md](docs/tests.md) | Tests: golden files, accepting output, the ECL oracle, generated files |
 | [docs/refs.md](docs/refs.md) | References: specifications, papers and projects the description relies on |
 | `src/isa/*/README.md`, `src/sys/ps3/*/README.md`, `src/present/README.md` | Each ISA, the PS3's firmware and loader, the presenter |
+| [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DLPS3_MACHINE=ps1`): its hardware, its HLE BIOS, its state |
 | [.claude/skills/](.claude/skills/) | Claude Code skills for the RSX (`ps3-rsx`), the PPU (`ps3-ppc`) and LV2/HLE (`ps3-kernel`) |
 
 Licence: GPL-3.0-or-later ([COPYING](COPYING)).

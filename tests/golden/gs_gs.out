@@ -1,0 +1,49 @@
+ok addr32 (2,1)
+ok addr32 block (1,1)
+ok addr32 page 1
+ok addr32 z xor
+ok addr16 (8,0)
+ok addr16s block (2,0)
+ok addr8 (4,2)
+ok addr8 (0,4)
+ok addr4 (8,0)
+ok addr4 (4,2)
+ok page psmct32
+ok page psmct16
+ok page psmct16s
+ok page psmt8
+ok page psmt4
+ok round trip psm 00
+ok round trip psm 01
+ok round trip psm 02
+ok round trip psm 0A
+ok round trip psm 13
+ok round trip psm 14
+ok round trip psm 1B
+ok round trip psm 24
+ok round trip psm 2C
+ok round trip psm 30
+ok round trip psm 31
+ok round trip psm 32
+ok round trip psm 3A
+ok gif idle after eop
+ok frame stored
+ok abstract scissor
+ok sprite pixels
+ok sprite colour
+ok sprite right edge out
+ok triangles once
+ok image texel
+ok transfer done
+ok clut texel (3,1)
+ok clut texel (7,0)
+ok local copy
+ok read back
+ok alpha pass, z written
+ok depth fail keeps
+ok display size
+ok display pixel
+ok vsync interrupt
+ok vsync cleared
+draws 6 pixels 416
+[exit 0]

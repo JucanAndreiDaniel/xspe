@@ -1,0 +1,188 @@
+;;;; main.lisp - the PS1 as a program: boot a disc with the HLE BIOS, run it, show its frames.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The entry of the emulator binary of a PS1 build (LPS3_MACHINE=ps1,
+;;;; docs/run.md, "The PS1"). It reads the command line (src/run/cli.lisp),
+;;;; opens the disc image (a .cue with its .bin tracks, a .bin, an .iso; or
+;;;; a PS-X EXE with --exe), boots it with the HLE BIOS (src/sys/ps1/bios),
+;;;; opens the presenter (a window, or offscreen with --headless) and runs
+;;;; the machine a frame (a vblank) at a time until a limit (--frames,
+;;;; --insns), the program's end or the window's close.
+;;;;
+;;;; Time is the machine's cycle count (src/sys/ps1/sched.lisp): a run is
+;;;; the same for the same image and input. Paced (the default), the run
+;;;; never gets ahead of real time (src/run/pace.lisp); --deterministic
+;;;; runs as fast as the host goes. The summary's lines start with "run:".
+
+(defpackage :sys.ps1.main
+  (:use :cl :core :lib :isa.mips :isa.psxgpu :sys.ps1 :sys.ps1.bios :run))
+
+(in-package :sys.ps1.main)
+
+(declaim (type u32 *opt-image* *opt-width* *opt-height*)
+         (type u64 *opt-frames* *opt-insns* *opt-log* *opt-headless* *opt-deterministic* *opt-help*
+               *opt-no-gpu* *opt-exe* *opt-hash* *opt-cpi* *opt-peek*))
+(defparameter *opt-peek* 0)
+(declaim (type u64 *opt-every*))
+(defparameter *opt-every* 1)
+(declaim (type u32 *opt-bios*) (type u64 *opt-cards* *opt-control*))
+(defparameter *opt-bios* arg-none)
+(defparameter *opt-cards* 0)
+(defparameter *opt-control* 0)
+(declaim (type u64 *opt-vram*))
+(defparameter *opt-vram* 0)
+(defparameter *opt-image* arg-none)
+(defparameter *opt-headless* 0)
+(defparameter *opt-no-gpu* 0)
+(defparameter *opt-frames* 0)
+(defparameter *opt-insns* 0)
+(defparameter *opt-deterministic* 0)
+(defparameter *opt-log* 1)
+(defparameter *opt-help* 0)
+(defparameter *opt-exe* 0)
+(defparameter *opt-hash* 0)
+(defparameter *opt-cpi* 2)
+(defparameter *opt-width* 640)
+(defparameter *opt-height* 480)
+
+(define-options parse-args usage
+  (:arg *opt-image* "IMAGE" "a disc image (.cue with its .bin tracks, .bin, .iso), or a PS-X EXE with --exe")
+  (:flag "--headless" *opt-headless* "render offscreen, no window")
+  (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws into VRAM, nothing is shown")
+  (:number "--frames" *opt-frames* "N" "stop after N frames (vblanks)")
+  (:number "--insns" *opt-insns* "N" "stop after N guest instructions")
+  (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "write each frame as DIR/frame-NNNNN.ppm (headless)")
+  (:flag "--deterministic" *opt-deterministic* "as fast as possible (the machine's own clock only)")
+  (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary, 2 BIOS calls not done, 3 devices")
+  (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE: lines \"FRAME press|release BUTTON\"")
+  (:flag "--exe" *opt-exe* "IMAGE is a PS-X EXE, side-loaded")
+  (:path "--bios" *opt-bios* "FILE" "a BIOS image (512 KiB) instead of the HLE BIOS")
+  (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps1/card1.mcd, card2.mcd")
+  (:setting "--fs-root" "FS_ROOT" "DIR" "the platform's file system root (memory cards; default ./kit-fs)")
+  (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, shot, status, quit")
+  (:setting "--control-log" "CONTROL_LOG" "FILE" "log the pad commands with their frames: a pad script")
+  (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames")
+  (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N)")
+  (:flag "--show-vram" *opt-vram* "show all of VRAM instead of the display area")
+  (:number "--width" *opt-width* "N" "the presenter's width (default 640)")
+  (:number "--height" *opt-height* "N" "the presenter's height (default 480)")
+  (:number "--cpi" *opt-cpi* "N" "CPU cycles an instruction takes (default 2)")
+  (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
+  (:flag "--help" *opt-help* "this text"))
+
+(defun ratio100 (n d)
+  (declare (type u64 n d))
+  (if (= d 0) 0 (floor (* n 100) d)))
+
+(defun say-hundredths (x)
+  (declare (type u64 x))
+  (host-write-udec (floor x 100))
+  (host-write-string ".")
+  (host-write-udec (floor (mod x 100) 10))
+  (host-write-udec (mod x 10)))
+
+(defun virtual-usec ()
+  "the machine's time in microseconds"
+  (floor (* *now* 10000) 338688))
+
+(defun summary (real-us)
+  (declare (type u64 real-us))
+  (let ((virtual (virtual-usec)))
+    (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", draws " (udec (gpu-draws *gpu*))
+         ", pixels " (udec (gpu-pixels *gpu*)) ", flips " (udec (gpu-flips *gpu*)))
+    (say 0 "run: bios calls " (udec *bios-calls*) ", unknown calls " (udec *bios-unknown*)
+         ", pc " (hex (mips-pc *cpu*) 8))
+    (host-write-string "run: virtual ")
+    (say-hundredths (ratio100 virtual 1000000))
+    (host-write-string " s, real ")
+    (say-hundredths (ratio100 real-us 1000000))
+    (host-write-string " s; fps emulated ")
+    (say-hundredths (ratio100 (* *frames* 1000000) virtual))
+    (host-write-string ", real ")
+    (say-hundredths (ratio100 (* *frames* 1000000) real-us))
+    (host-write-string "; ")
+    (host-write-udec (if (= real-us 0) 0 (floor *insns* real-us)))
+    (host-write-string " M instructions/s")
+    (host-newline)))
+
+(defun run-loop ()
+  "a frame at a time until a limit or the end -> 0, or 3 for a fault"
+  (pace-reset (virtual-usec))
+  (loop
+    (when (and (/= *opt-frames* 0) (>= *frames* *opt-frames*)) (return 0))
+    (when (and (/= *opt-insns* 0) (>= *insns* *opt-insns*)) (return 0))
+    (host-pad-script-step *frames*)
+    (setq *frame-limit* (+ *frames* 1) *insn-limit* *opt-insns* *ps1-stop* 0)
+    (ps1-run)
+    (when (= *ps1-stop* 2)
+      (say 1 "run: the program ended")
+      (return 0))
+    (when (= *opt-deterministic* 0)
+      (pace-wait (virtual-usec)))
+    (when (= (ps1-present-poll) 1) (return 0))))
+
+(defun control-loop ()
+  "commands from the platform (stdin) until quit: run N frames, pad commands, shot, status"
+  (loop
+    (let ((code (host-control-read *frames*)))
+      (case code
+        (0 (return 0))
+        (1 (setq *opt-frames* (+ *frames* (host-control-arg)))
+           (run-loop)
+           (when (= *ps1-stop* 2) (say 0 "ok the program ended") (return 0))
+           (say 0 "ok frame " (udec *frames*)))
+        (2 (say 0 "ok"))
+        (3 (host-vkp-dump "kit-shot.ppm")
+           (say 0 "ok shot kit-shot.ppm frame " (udec *frames*)))
+        (4 (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " pc " (hex (mips-pc *cpu*) 8)
+                " draws " (udec (gpu-draws *gpu*)) " bios calls " (udec *bios-calls*)))
+        (otherwise (say 0 "error: not a command"))))))
+
+(define-entry main "main" ()
+  (when (or (/= (parse-args) 0) (= *opt-help* 1) (= *opt-image* arg-none))
+    (host-write-string "usage: kit [options] IMAGE")
+    (host-newline)
+    (usage)
+    (host-exit-status (if (= *opt-help* 1) 0 2))
+    (return-from main nil))
+  (setq *fmt-verbose* (min *opt-log* 3) *bios-log* (min *opt-log* 3)
+        *hash-every* *opt-hash* *cpi* (max 1 (min 64 *opt-cpi*)) *present-every* (max 1 *opt-every*))
+  (setq sys.ps1::*io-trace* (if (>= *opt-log* 4) 1 0) sys.ps1::*show-vram* (if (= *opt-vram* 1) 1 0)
+        *gp0-trace* (if (>= *opt-log* 5) 1 0))
+  (ps1-reset)
+  (let ((r (cond ((= *opt-exe* 1) (bios-boot-exe *opt-image*))
+                 (t (let ((d (disc-open *opt-image*)))
+                      (unless (= d 0) (say 0 "run: cannot open the disc image (" (dec d) ")"))
+                      (cond ((/= d 0) d)
+                            ((/= *opt-bios* arg-none)
+                             ;; a real BIOS boots the disc itself, from the reset vector
+                             (let ((b (ps1-load-rom *opt-bios*)))
+                               (unless (= b 0) (say 0 "run: cannot read the BIOS image (" (dec b) ")"))
+                               (ps1-reset)
+                               b))
+                            (t (ps1-reset) (bios-boot))))))))
+    (unless (= r 0)
+      (say 0 "run: the image did not boot (" (dec r) ")")
+      (host-exit-status 1)
+      (return-from main nil)))
+  (when (= *opt-cards* 1)
+    (card-open 0)
+    (card-open 1))
+  (unless (= *opt-no-gpu* 1)
+    (let ((r (ps1-present-open *opt-width* *opt-height* (if (= *opt-headless* 1) 2 0))))
+      (unless (= r 0)
+        (say 0 "run: no presenter (" (dec r) "): frames are not shown"))))
+  (let* ((t0 (host-real-usec))
+         (status (if (= *opt-control* 1) (control-loop) (run-loop)))
+         (real (wrap 64 (- (host-real-usec) t0))))
+    (summary real)
+    (unless (= *opt-peek* 0)
+      (dotimes (i 64)
+        (let ((a (wrap 32 (+ *opt-peek* (* 4 i)))))
+          (say 0 "peek " (hex a 8) " " (hex (ram-read32 (logand a #x1FFFFC)) 8)))))
+    (say 2 "run: regs " (hex (wrap 32 (aref (mips-gpr *cpu*) 2)) 8) " " (hex (wrap 32 (aref (mips-gpr *cpu*) 4)) 8)
+         " ra " (hex (wrap 32 (aref (mips-gpr *cpu*) 31)) 8) " sr " (hex (aref (mips-cop0 *cpu*) 12) 8)
+         " istat " (hex *i-stat* 4) " imask " (hex *i-mask* 4))
+    (ps1-present-close)
+    (host-exit-status status))
+  nil)

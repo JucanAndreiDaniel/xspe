@@ -92,6 +92,11 @@
   (declare (type u8 g))
   (+ (slot-offset ppu gpr) (* 8 g)))
 
+(defun rec-fpr-off (f)
+  "the offset of guest FPR F (its double's bits) in the PPU state"
+  (declare (type u8 f))
+  (+ (slot-offset ppu fpr) (* 8 f)))
+
 (defun rec-pc-off () (slot-offset ppu pc))
 (defun rec-npc-off () (slot-offset ppu npc))
 ;; the interpreter for one instruction, called from recompiled code: one

@@ -271,7 +271,23 @@
     (serial u32) (aspects u4)                           ; bit 0 colour, 1 depth, 2 stencil
     (write-mask u4 #xF)                                 ; colour channels written (RSX), bits R G B A
     (attachment u8) (r f32) (g f32) (b f32) (a f32) (depth f32) (stencil u32)
-    (x s32) (y s32) (width u32) (height u32)))
+    (x s32) (y s32) (width u32) (height u32))
+  ;; ---- a 2D rasterizer drawing into its own frame buffer: the PS1's GPU
+  ;; (src/isa/psxgpu, [PSXSPX] "GPU Rendering Attributes"). Added for it;
+  ;; what the groups above have no field for. Its drawing area is scissor
+  ;; 0 and its semi-transparency also sets blend 0; the rest is here. A
+  ;; draw's vertices are moved by OFFSET; DITHER (a 4x4 matrix) applies to
+  ;; shaded and modulated pixels; MASK-SET forces bit 15 of every pixel
+  ;; written, MASK-CHECK keeps pixels whose bit 15 is set; SEMI-MODE is the
+  ;; PS1's blend (0 B/2+F/2, 1 B+F, 2 B-F, 3 B+F/4); the texture page is
+  ;; PAGE-X, PAGE-Y (frame buffer pixels) and DEPTH (0 4-bit CLUT, 1 8-bit
+  ;; CLUT, 2 15-bit direct); a texture coordinate c becomes
+  ;; (c AND NOT WINDOW-MASK) OR (WINDOW-OFFSET AND WINDOW-MASK), in texels.
+  ;; Held by a presenter per draw, never by a pipeline (like a binding).
+  (raster2d (:binding t)
+    (offset-x s32) (offset-y s32) (dither u1) (mask-set u1) (mask-check u1) (semi-mode u8)
+    (page-x u16) (page-y u16) (depth u8) (texture-disable u1) (draw-to-display u1)
+    (window-mask-x u8) (window-mask-y u8) (window-offset-x u8) (window-offset-y u8)))
 
 ;;; ---- events ----------------------------------------------------------------------------------------
 

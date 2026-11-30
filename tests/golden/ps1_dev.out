@@ -1,0 +1,24 @@
+I_STAT after IRQ0, Cause.IP2 masked: 1 0
+I_MASK 1: Cause.IP2: 1
+acknowledged: I_STAT, Cause.IP2: 0 0
+timer 2 after 60 cycles: 3C
+after 110: count (110 - 101), IRQ6, mode bits 10-12: 9 1 3
+mode read again: bit 11 cleared by the read: 1
+timer 2 / 8 after 800 cycles: 64
+OTC at 1000h, FFCh, FE4h: FFC FF8 FFFFFF
+CHCR busy until done: 1
+CHCR after; DICR flag 30 and 31; IRQ3: 0 3 1
+HSTS while busy (bit 7): 1
+HINTSTS INT3, IRQ2: 3 1
+response stat (no motor): 0
+Setloc without a disc: INT5, stat, error: 5 1 80
+pad answers (nothing pressed: switches FFFFh): FF415AFFFF
+SIO IRQ7 raised by the acknowledgements, SR.9: 1 1
+card read frame 0: FLAG ID1 ID2, ack, the data's first bytes, end byte: 8 5A 5D 5C 5D 4D 43 47
+card write frame 5: ack, end byte (47h good): 5C 5D 47
+read back frame 5: FLAG (no longer new), data 1 2, checksum: 0 7 E 85
+SPU RAM at 1000h: 0 3 87
+voice 0's ENVX after 40 samples, ENDX: 7FFF 1
+decoded samples 0 1 (7 << 12, -8 << 12): 7000 8000
+reverb: work area bytes written (non-zero), output non-zero: 1 1
+[exit 0]

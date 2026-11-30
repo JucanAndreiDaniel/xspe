@@ -84,7 +84,12 @@ a register holds, and each repack is code generated for its format pair.
 * **Linear** (`LN`, and DXT always): block rows `pitch` bytes apart (the
   packed width when the pitch is 0), the same pitch at every level, levels
   one after another; with border texels a level has one more texel on each
-  side.
+  side. A DXT texture without `LN` is **packed**: its pitch register is
+  ignored (the abstract state's pitch is 0), so each level's rows are as
+  long as its blocks, and cube faces are aligned to 128 bytes [RPCS3].
+  GTA San Andreas's DXT textures are all packed with a pitch register of
+  the level 0 row: reading the smaller levels at that pitch made them
+  noise (its roads and trees in the distance).
 * **Swizzled** (Morton, Z order): x, y (and z) bits interleaved from bit 0,
   x first, while the smaller dimension has bits, then the larger's alone
   (`texfmt-morton-2d`, `texfmt-morton-3d`); power-of-two sizes; levels
@@ -121,14 +126,17 @@ anisotropy, compare, border colour (custom where the device has it).
 ## The texture cache (`src/present/texture.lisp`)
 
 * **Images**: per guest address and shape (format, size, levels, kind,
-  layout, pitch, border); 256 entries, a round-robin slot not used in the
-  frame is replaced. When an entry is used in a frame its guest bytes are
-  hashed once (all of them up to 64 KiB, else 256 bytes of every 4 KiB) and
-  a change re-uploads it.
+  layout, pitch, border); 1024 entries (a GTA San Andreas frame samples
+  about 400), a round-robin slot not used in the frame is replaced. When
+  an entry is used in a frame its guest bytes are hashed once (all of them
+  up to 64 KiB, else 256 bytes of every 4 KiB) and a change re-uploads it.
+  An upload that does not fit in the frame's upload buffer is made again
+  by the next frame that uses the texture (`status` counts them as
+  `full`).
 * **Render to texture**: a unit whose address is a render target's samples
   the target's image (moved to a sampled layout, back to an attachment when
   rendered to), never a stale upload.
-* **Views** (512) and **samplers** (128) are cached by their parameters.
+* **Views** (2048) and **samplers** (128) are cached by their parameters.
 * **Bindings**: set 0 of the pipeline layout, 20 combined image samplers
   pushed per draw (binding u = unit u: 0..15 fragment, 16..19 vertex); an
   unset unit gets a 1 x 1 (0, 0, 0, 0) dummy of its kind.

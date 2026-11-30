@@ -47,6 +47,14 @@ void CTIL_N(trap)(const char *what, const char *where);
 #define CTIL_CHECK(cond, what, where) ((cond) ? (void)0 : CTIL_N(trap)(what, where))
 #endif
 
+/* a global of the description's state (core's define-state): the generated
+ * C lists them as CTIL_N(state)[], ended by a null name, for save states */
+struct ctil_state_var {
+	const char *name;
+	void *at;
+	size_t size;
+};
+
 #if defined(__GNUC__)
 #define CTIL_INLINE static inline __attribute__((always_inline, unused))
 #else
@@ -152,7 +160,7 @@ CTIL_INLINE int64_t CTIL_N(ash_s)(int64_t x, int64_t n, const char *w)
 {
 	if (n <= 0)
 		return CTIL_N(sar)(x, (uint64_t)-n);
-	CTIL_CHECK(n < 63 && CTIL_N(sar)((int64_t)((uint64_t)x << n), (uint64_t)n) == x, "integer overflow", w);
+	CTIL_CHECK(x == 0 || (n < 64 && CTIL_N(sar)((int64_t)((uint64_t)x << n), (uint64_t)n) == x), "integer overflow", w);
 	return (int64_t)((uint64_t)x << n);
 }
 
@@ -160,7 +168,7 @@ CTIL_INLINE uint64_t CTIL_N(ash_u)(uint64_t x, int64_t n, const char *w)
 {
 	if (n <= 0)
 		return CTIL_N(shr)(x, (uint64_t)-n);
-	CTIL_CHECK(n < 64 && (x << n) >> n == x, "integer overflow", w);
+	CTIL_CHECK(x == 0 || (n < 64 && (x << n) >> n == x), "integer overflow", w);
 	return x << n;
 }
 
@@ -365,8 +373,9 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(shr128)(CTIL_N(u128) a, uint64_t n)
 CTIL_INLINE CTIL_N(u128) CTIL_N(shl128_chk)(CTIL_N(u128) a, uint64_t s, unsigned n, const char *w)
 {
 	(void)n;
-	CTIL_CHECK(s == 0 || (s < 128 && CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).hi == a.hi &&
-			      CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).lo == a.lo),
+	CTIL_CHECK(s == 0 || (a.hi == 0 && a.lo == 0) ||
+			   (s < 128 && CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).hi == a.hi &&
+			    CTIL_N(shr128)(CTIL_N(shl128)(a, s), s).lo == a.lo),
 		   "integer overflow", w);
 	return CTIL_N(shl128)(a, s);
 }
@@ -448,6 +457,18 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(sar128)(CTIL_N(u128) a, uint64_t n)
 	if (n == 0)
 		return a;
 	return CTIL_N(mk128)((uint64_t)((int64_t)a.hi >> n), a.lo >> n | a.hi << (64 - n));
+}
+
+/* an exact left shift of a signed (two's complement) 128-bit value that
+   must stay within 128 bits: undone by an arithmetic shift, so a negative
+   value keeps its sign bits */
+CTIL_INLINE CTIL_N(u128) CTIL_N(shl128s_chk)(CTIL_N(u128) a, uint64_t s, const char *w)
+{
+	CTIL_CHECK(s == 0 || (a.hi == 0 && a.lo == 0) ||
+			   (s < 128 && CTIL_N(sar128)(CTIL_N(shl128)(a, s), s).hi == a.hi &&
+			    CTIL_N(sar128)(CTIL_N(shl128)(a, s), s).lo == a.lo),
+		   "integer overflow", w);
+	return CTIL_N(shl128)(a, s);
 }
 
 CTIL_INLINE int CTIL_N(lts128)(CTIL_N(u128) a, CTIL_N(u128) b)

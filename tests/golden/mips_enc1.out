@@ -1,0 +1,3 @@
+r3000a: 41 MIPS I words as LLVM's, decoded back; not in the model: 
+r5900: 40 MIPS I words as LLVM's, decoded back; not in the model: rfe
+[exit 0]

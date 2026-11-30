@@ -1,0 +1,177 @@
+;;;; gs.lisp - tests of the GS: local memory layouts, GIF packets, transfers, primitives, the CLUT, the picture.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Self-checking (an error is a failure): known addresses of the swizzled
+;;;; layouts ([GSUM] tables, as PCSX2's GSTables.cpp [PCSX2] gives them),
+;;;; every format's page being a permutation of its bytes, round trips;
+;;;; GIF PACKED, REGLIST and IMAGE packets; transfers each way; a sprite, two
+;;;; triangles sharing an edge (each pixel drawn once, counted by additive
+;;;; blending), a CLUT texture, alpha and depth tests; the display picture.
+
+(in-package :isa.gs)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defvar *g* (make-gsm))
+(defvar *f* (make-gif))
+(gs-reset *g*)
+
+;;; ---- layouts --------------------------------------------------------------------------------
+
+;; known positions: columnTable32 (2, 1) = 6, blockTable32 block (1, 1) = 3, columnTable8 (4, 2) = 1
+(check "addr32 (2,1)" (gs-addr32 0 1 2 1 0) 6)
+(check "addr32 block (1,1)" (gs-addr32 0 1 8 8 0) (* 3 64))
+(check "addr32 page 1" (gs-addr32 0 2 64 0 0) (* 32 64))
+(check "addr32 z xor" (gs-addr32 0 1 0 0 1) (* #x18 64))
+(check "addr16 (8,0)" (gs-addr16 0 1 8 0 0 0) 1)
+(check "addr16s block (2,0)" (gs-addr16 0 1 32 0 1 0) (* 16 128))
+(check "addr8 (4,2)" (gs-addr8 0 2 4 2) 1)
+(check "addr8 (0,4)" (gs-addr8 0 2 0 4) 96)
+(check "addr4 (8,0)" (gs-addr4 0 2 8 0) 2)
+(check "addr4 (4,2)" (gs-addr4 0 2 4 2) 1)
+
+;; a page of each format covers its 8 KiB exactly once (UNIT: twice the bytes of an address)
+(defun page-permutation-p (w h unit fn)
+  (let ((seen (make-hash-table)))
+    (dotimes (y h) (dotimes (x w) (setf (gethash (funcall fn x y) seen) t)))
+    (and (= (hash-table-count seen) (* w h))
+         (loop for k being the hash-keys of seen always (< k (floor (* 8192 2) unit))))))
+(check "page psmct32" (page-permutation-p 64 32 8 (lambda (x y) (gs-addr32 0 1 x y 0))) t)
+(check "page psmct16" (page-permutation-p 64 64 4 (lambda (x y) (gs-addr16 0 1 x y 0 0))) t)
+(check "page psmct16s" (page-permutation-p 64 64 4 (lambda (x y) (gs-addr16 0 1 x y 1 0))) t)
+(check "page psmt8" (page-permutation-p 128 64 2 (lambda (x y) (gs-addr8 0 2 x y))) t)
+(check "page psmt4" (page-permutation-p 128 128 1 (lambda (x y) (gs-addr4 0 2 x y))) t)
+
+;; round trips of every format over a 40 x 40 rectangle at block 64
+(dolist (psm (list +psmct32+ +psmct24+ +psmct16+ +psmct16s+ +psmt8+ +psmt4+ +psmt8h+ +psmt4hl+ +psmt4hh+
+                   +psmz32+ +psmz24+ +psmz16+ +psmz16s+))
+  (let ((mask (1- (ash 1 (gs-psm-bits psm)))) (ok t))
+    (dotimes (y 40) (dotimes (x 40) (gs-write-pixel *g* psm 64 2 x y (logand (+ (* x 7919) (* y 104729)) mask))))
+    (dotimes (y 40) (dotimes (x 40)
+      (unless (= (gs-read-pixel *g* psm 64 2 x y) (logand (+ (* x 7919) (* y 104729)) mask)) (setq ok nil))))
+    (check (format nil "round trip psm ~2,'0X" psm) ok t)))
+
+;;; ---- GIF packets ------------------------------------------------------------------------------
+
+(defun gif-tag (nloop eop flg nreg regs &key (pre 0) (prim 0))
+  (values (logior nloop (ash eop 15) (ash pre 46) (ash prim 47) (ash flg 58) (ash nreg 60)) regs))
+
+(defun send (lo hi) (gif-qword *f* *g* lo hi))
+(defun send-tag (&rest args) (multiple-value-bind (lo hi) (apply #'gif-tag args) (send lo hi)))
+(defun ad (reg value) (send value reg))
+
+;; a 64 x 64 PSMCT32 frame buffer at page 0 (FBW 1), scissor all, no tests, context 1
+(defun setup-frame (&key (psm 0))
+  (send-tag 6 1 0 1 #xE)
+  (ad #x4C (logior 0 (ash 1 16) (ash psm 24)))          ; FRAME_1: FBP 0, FBW 1
+  (ad #x40 (logior 0 (ash 63 16) (ash 0 32) (ash 63 48)))  ; SCISSOR_1
+  (ad #x18 0)                                            ; XYOFFSET_1
+  (ad #x47 (ash 1 1))                                    ; TEST_1: ATE 0, ZTE 0
+  (ad #x46 1)                                            ; COLCLAMP
+  (ad #x1A 1))                                           ; PRMODECONT: PRIM's attributes
+
+(defun fb (x y) (gs-read-pixel *g* +psmct32+ 0 1 x y))
+(defun clear-fb () (dotimes (y 64) (dotimes (x 64) (gs-write-pixel *g* +psmct32+ 0 1 x y 0))))
+
+(setup-frame)
+(check "gif idle after eop" (gif-idle-p *f*) t)
+(check "frame stored" (ldb (byte 6 16) (aref (gsm-reg *g*) #x4C)) 1)
+(check "abstract scissor" (aref (gfx-scissor-width (gsm-gfx *g*)) 0) 64)
+
+;; a sprite (PACKED: PRIM via PRE, RGBAQ, XYZ2, XYZ2) from (4, 4) to (20, 12): 16 x 8 pixels
+(clear-fb)
+(send-tag 1 1 0 3 #x551 :pre 1 :prim 6)
+(send (logior #x10 (ash #x20 32)) (logior #x30 (ash #x80 32)))     ; RGBAQ: R 10 G 20 B 30 A 80
+(send (logior (* 4 16) (ash (* 4 16) 32)) 0)                       ; XYZ2
+(send (logior (* 20 16) (ash (* 12 16) 32)) 0)
+(let ((n 0)) (dotimes (y 64) (dotimes (x 64) (unless (= (fb x y) 0) (incf n))))
+  (check "sprite pixels" n 128))
+(check "sprite colour" (fb 4 4) #x80302010)
+(check "sprite right edge out" (fb 20 4) 0)
+
+;; two triangles sharing the diagonal of a 16 x 16 square, blended Cs + Cd: every pixel once
+(clear-fb)
+(send-tag 2 1 0 1 #xE)
+(ad #x42 (logior 0 (ash 2 2) (ash 2 4) (ash 1 6) (ash #x80 32)))   ; ALPHA_1: (Cs - 0) * FIX >> 7 + Cd
+(ad #x01 #x80000001)                                                ; RGBAQ: R 1
+(send-tag 1 1 1 6 #x555555 :pre 1 :prim (logior 3 (ash 1 6)))      ; REGLIST: 6 XYZ2, triangles with ABE
+(send (logior 0 (ash 0 16)) (logior (* 16 16) (ash 0 16)))
+(send (logior (* 16 16) (ash (* 16 16) 16)) (logior 0 (ash 0 16)))
+(send (logior (* 16 16) (ash (* 16 16) 16)) (logior 0 (ash (* 16 16) 16)))
+(let ((once 0) (twice 0))
+  (dotimes (y 64) (dotimes (x 64) (case (logand (fb x y) 255) (1 (incf once)) (2 (incf twice)))))
+  (check "triangles once" (list once twice) (list 256 0)))
+
+;; IMAGE: an 8 x 2 PSMT8 texture of indices 0..15, a 16-entry ... 256-entry CLUT (PSMCT32,
+;; CSM1) at block 200 whose entry i is i * #x010101 + alpha #x80
+(send-tag 4 0 0 1 #xE)
+(ad #x50 (logior (ash 100 32) (ash 2 48) (ash +psmt8+ 56)))        ; BITBLTBUF: DBP 100, DBW 2, PSMT8
+(ad #x51 0)                                                         ; TRXPOS
+(ad #x52 (logior 8 (ash 2 32)))                                     ; TRXREG 8 x 2
+(ad #x53 0)                                                         ; TRXDIR host -> local
+(send-tag 1 1 2 0 0)                                                ; IMAGE, 1 quadword: 16 bytes
+(send #x0706050403020100 #x0F0E0D0C0B0A0908)
+(check "image texel" (gs-read-pixel *g* +psmt8+ 100 2 3 1) 11)
+(check "transfer done" (gsm-xfer-dir *g*) 3)
+(dotimes (i 256)
+  (let* ((j (logior (logand i #xE7) (ash (logand i 8) 1) (ash (logand i 16) -1))))
+    (gs-write-pixel *g* +psmct32+ 200 1 (logand j 15) (ash j -4) (logior #x80000000 (* i #x010101)))))
+(clear-fb)
+(send-tag 4 1 0 1 #xE)
+(ad #x06 (logior 100 (ash 2 14) (ash +psmt8+ 20) (ash 3 26) (ash 1 30) (ash 1 34) (ash 1 35)
+                 (ash 200 37) (ash 0 51) (ash 1 61)))              ; TEX0_1: 8 x 2, decal, CLUT at 200, CLD 1
+(ad #x00 (logior 6 (ash 1 4) (ash 1 8)))                           ; PRIM: sprite, TME, FST
+(ad #x03 0)                                                         ; UV (0, 0)
+(ad #x05 0)                                                         ; XYZ2 (0, 0)
+(send-tag 2 1 0 1 #xE)
+(ad #x03 (logior (* 8 16) (ash (* 2 16) 16)))
+(ad #x05 (logior (* 8 16) (ash (* 2 16) 16)))
+(check "clut texel (3,1)" (fb 3 1) (logior #x80000000 (* 11 #x010101)))
+(check "clut texel (7,0)" (fb 7 0) (logior #x80000000 (* 7 #x010101)))
+
+;; local -> local copy and local -> host read back
+(send-tag 4 1 0 1 #xE)
+(ad #x50 (logior 0 (ash 1 16) (ash 0 24) (ash 512 32) (ash 1 48) (ash 0 56)))
+(ad #x51 (logior 0 (ash 0 16) (ash 1 32) (ash 1 48)))
+(ad #x52 (logior 8 (ash 2 32)))
+(ad #x53 2)
+(check "local copy" (gs-read-pixel *g* +psmct32+ 512 1 4 2) (fb 3 1))
+(gs-write *g* #x50 (logior 512 (ash 1 16)))
+(gs-write *g* #x51 (logior 1 (ash 1 16)))
+(gs-write *g* #x52 (logior 2 (ash 1 32)))
+(gs-write *g* #x53 1)
+(check "read back" (gs-xfer-read *g*) (logior (fb 0 0) (ash (fb 1 0) 32)))
+
+;; alpha test (ATST LESS 0x40, AFAIL KEEP) and depth test (Z32, GEQUAL)
+(clear-fb)
+(send-tag 5 1 0 1 #xE)
+(ad #x4E (logior 64 (ash 0 24)))                                    ; ZBUF_1: ZBP 64 (pages), Z32
+(ad #x47 (logior 1 (ash 2 1) (ash #x40 4) (ash 1 16) (ash 2 17)))  ; TEST_1
+(ad #x00 6)                                                         ; PRIM: sprite
+(ad #x01 #x30FFFFFF)                                                ; A 0x30 passes
+(ad #x05 (logior 0 (ash 0 16) (ash 100 32)))
+(send-tag 1 1 0 1 #xE)
+(ad #x05 (logior (* 4 16) (ash (* 4 16) 16) (ash 100 32)))
+(check "alpha pass, z written" (list (fb 0 0) (gs-read-pixel *g* +psmz32+ (* 64 32) 1 0 0)) (list #x30FFFFFF 100))
+(send-tag 3 1 0 1 #xE)
+(ad #x01 #x10000001)
+(ad #x05 (logior 0 (ash 0 16) (ash 50 32)))
+(ad #x05 (logior (* 4 16) (ash (* 4 16) 16) (ash 50 32)))
+(check "depth fail keeps" (fb 1 1) #x30FFFFFF)
+
+;;; ---- the picture -------------------------------------------------------------------------------
+
+(gs-priv-write *g* #x0000 2 64)                                    ; PMODE: EN2
+(gs-priv-write *g* #x0090 (logior 0 (ash 1 9) (ash 0 15)) 64)     ; DISPFB2: FBP 0, FBW 1, PSMCT32
+(gs-priv-write *g* #x00A0 (logior (ash 3 23) (ash 255 32) (ash 31 44)) 64) ; DISPLAY2: MAGH 3, DW 255, DH 31
+(check "display size" (gs-display-size *g*) (logior 64 (ash 32 16)))
+(check "display pixel" (gs-display-pixel *g* 1 1) #x30FFFFFF)
+(gs-vsync *g*)
+(gs-priv-write *g* #x1010 (lognot (ash 1 11)) 32)                  ; IMR: VSYNC unmasked
+(check "vsync interrupt" (gs-interrupt-p *g*) t)
+(gs-priv-write *g* #x1000 +gs-csr-vsint+ 32)
+(check "vsync cleared" (gs-interrupt-p *g*) nil)
+(format t "draws ~D pixels ~D~%" (gsm-draws *g*) (gsm-pixels *g*))

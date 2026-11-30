@@ -1,0 +1,5 @@
+# Vib-Ripple: decline the network set-up (cross), then acknowledge (circle)
+1800 press cross
+1806 release cross
+2400 press circle
+2406 release circle

@@ -1,0 +1,132 @@
+daddu 2^63-1 + 1 wraps               8000000000000000
+dadd overflows                       4
+dadd: rd unwritten                   0
+dadd -1 + 1                          0
+daddi overflows                      4
+daddiu -1                            123456789ABCDEEF
+dsub -1 - (2^63-1)                   8000000000000000
+dsub 1 - -1                          2
+dsub -2^63 - 1 overflows             4
+dsubu 1 - -1                         2
+dsll 4                               23456789ABCDEF00
+dsrl -1 4                            FFFFFFFFFFFFFFF
+dsra -2^63 4                         F800000000000000
+dsll32 4 (36)                        ABCDEF0000000000
+dsrl32 0 (32)                        12345678
+dsra32 31 (63)                       FFFFFFFFFFFFFFFF
+dsllv by 68 = 4                      23456789ABCDEF00
+dsrlv by 68 = 4                      123456789ABCDEF
+dsrav by 68 = 4                      F800000000000000
+movn: rt = 0, no move                9
+movn: rt /= 0                        123456789ABCDEF0
+movz: rt = 0                         1
+sd: byte at #x2008                   F0
+sd: byte at #x200F                   12
+ld                                   123456789ABCDEF0
+ld misaligned                        5
+sd misaligned                        6
+lwu zero-extends                     12345678
+lwr #x200C (whole word)              12345678
+lwr #x200D keeps the high half       AAAAAAAABB123456
+ldr #x200B (bytes B..F)              FFFFFF123456789A
+ldl #x2012 (bytes 10..12)            332211123456789A
+sdl #x2011                           201334455667788
+sdr #x2016                           201334455660807
+beql taken                           1014
+beql taken: slot runs                1004
+beql not taken: slot skipped         1008
+bnel taken, back                     1000
+blezl -1 taken                       1008
+bgtzl -1 nullified                   1008
+bltzl -2^63 taken                    1008
+bgezl 0 taken                        1008
+bltzall not taken: nullified         1008
+bltzall links anyway                 1008
+bgezall reads rs before the link     1008
+teq traps                            7
+tne does not                         0
+tge -1 >= 1 signed: no               0
+tgeu -1 >= 1 unsigned: trap          7
+tlt -1 < 1 traps                     7
+tltu: no                             0
+teqi -1 traps                        7
+tnei -1: no                          0
+tgei 1 >= -32768 traps               7
+tgeiu 1 >= 2^64-32768: no            0
+tlti -1 < 0 traps                    7
+tltiu 1 < 2^64-1 traps               7
+sync: nothing pending                0
+mult lo                              FFFFFFFF80000000
+mult hi                              FFFFFFFFFFFFFFFE
+mult rd = lo                         FFFFFFFF80000000
+multu lo (sign-extended)             FFFFFFFF80000000
+multu hi                             1
+div -7 / 3 lo                        FFFFFFFFFFFFFFFE
+div -7 / 3 hi                        FFFFFFFFFFFFFFFF
+div by 0: lo +1 (negative)           1
+div by 0: hi = rs                    FFFFFFFFFFFFFFF9
+div by 0: lo -1                      FFFFFFFFFFFFFFFF
+div -2^31 / -1 lo                    FFFFFFFF80000000
+div -2^31 / -1 hi                    0
+divu lo                              55555553
+divu by 0 lo                         FFFFFFFFFFFFFFFF
+divu by 0 hi = rs (sign-extended)    FFFFFFFF80000000
+madd lo                              8
+madd hi                              1
+madd rd                              8
+maddu lo                             1
+maddu hi                             2
+mult1 lo1                            FFFFFFFFFFFFFFEB
+mult1 hi1                            FFFFFFFFFFFFFFFF
+mult1 leaves lo                      0
+multu1 hi1                           1
+div1 lo1                             FFFFFFFFFFFFFFFE
+divu1 lo1                            1
+madd1 lo1                            A
+maddu1 lo1                           13
+mthi1/mfhi1                          123456789ABCDEF0
+mtlo1/mflo1                          FFFFFFFFFFFFFFFF
+mtsab (15 xor 3) bytes               C
+mtsah (7 xor 1) * 2                  C
+mfsa                                 C
+mtsa                                 1
+sq: byte at #x3000                   F0
+sq: byte at #x300F                   F
+lq                                   F0E0D0C0B0A0908123456789ABCDEF0
+lq r0 stays 0                        0
+mfc0 PRId                            2E20
+mtc0 Status: writable bits           F0C78C1F
+mtc0 PRId is read-only               2E20
+mfc0 sign-extends                    FFFFFFFFF0C78C1F
+mtc0 Compare clears IP7              0
+mtpc/mfpc PCR1                       FFFFFFFF9ABCDEF0
+mtps = PCCR = cop0 25                1
+mtdab/mfdab                          3
+ei in supervisor mode: nothing       10
+ei with EDI                          30010
+di with EXL                          13
+eret: next is EPC                    4000
+eret: EXL cleared                    0
+eret with ERL: ErrorEPC              5000
+eret: ERL cleared, EXL kept          2
+bc0t taken                           100C
+bc0fl nullified                      1008
+tlbr EntryHi                         70000012
+tlbr EntryLo0                        101
+tlbp finds entry 5 (global)          5
+tlbp: no match                       80000000
+exception: pc at the common vector   80000180
+exception: EPC is the branch         1000
+exception: Cause BD, ExcCode 8       80000020
+exception: EXL set                   10003
+nested: common vector                80000180
+nested: EPC kept                     1000
+TLB refill, BEV: #xBFC00200          BFC00200
+interrupt pending                    T
+interrupt vector                     80000200
+interrupt: no longer (EXL)           NIL
+debug exception vector               80000100
+ErrorEPC                             3000
+ERL                                  4
+0 wrong
+[exit 0]

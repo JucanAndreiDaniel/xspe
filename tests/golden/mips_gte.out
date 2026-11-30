@@ -1,0 +1,116 @@
+mfc2 $4,$5                                   48042800
+mtc2 $6,$7                                   48863800
+lwc2 $10,8($11)                              C96A0008
+swc2 $12,-4($13)                             E9ACFFFC
+cfc2 $8,$31                                  4848F800
+ctc2 $9,$30                                  48C9F000
+assembled rtps 1 1 (fake number 0)           4A080401
+assembled mvmva 1 0 3 3 0                    4A09E012
+unr_table[0]                                 000000FF
+unr_table[1]                                 000000FD
+unr_table[3F]                                0000009A
+unr_table[40]                                00000099
+unr_table[76]                                0000005D
+unr_table[77]                                0000005D
+unr_table[80]                                00000054
+unr_table[C0]                                00000024
+unr_table[FE]                                00000000
+unr_table[FF]                                00000000
+unr_table[100]                               00000000
+VZ0 sign-extends                             FFFF8765
+IR1 sign-extends                             00007FFF
+OTZ zero-extends                             00005678
+SZ3 zero-extends                             00008000
+H reads sign-extended                        FFFF8000
+RT33 sign-extends                            FFFF8000
+TRX: 32 bits                                 12345678
+RES1 reads back                              CAFEBABE
+SXYP push: SXY0                              00000002
+SXYP push: SXY1                              00000003
+SXYP push: SXY2                              00000004
+SXYP reads SXY2                              00000004
+a write to SXY2 moves nothing                00000003
+IRGB -> IR1                                  00000F80
+IRGB -> IR2                                  00000000
+IRGB -> IR3                                  00000F80
+ORGB                                         00007C1F
+IRGB reads as ORGB                           00007C1F
+ORGB saturates: -1 -> 0, 7FFFh -> 1Fh        00000BE0
+ORGB is read only                            00000BE0
+LZCS 00000000: LZCR                          00000020
+LZCS 00000001: LZCR                          0000001F
+LZCS 7FFFFFFF: LZCR                          00000001
+LZCS 80000000: LZCR                          00000001
+LZCS F0000000: LZCR                          00000004
+LZCS FFFFFFFF: LZCR                          00000020
+LZCS 00012345: LZCR                          0000000F
+LZCR is read only                            0000000F
+FLAG all set                                 FFFFF000
+FLAG bits 22, 12: no error bit               00401000
+FLAG bit 18: error bit                       80040000
+mtc2 VXY0                                    11112222
+ctc2 TRX                                     11112222
+mfc2: the next instruction sees the old      00000009
+mfc2: then the new                           11112222
+lwc2 IR1 (sign-extends)                      FFFFABCD
+swc2 IR1                                     FFFFABCD
+cfc2 TRX                                     11112222
+mfc2 without CU2: CpU                        00000008
+mfc2 without CU2: CE 2                       20000000
+rtps without CU2: CpU                        00000008
+bc2f: taken                                  00001014
+bc2t: not taken                              00001008
+RTPS: MAC1                                   00000010
+RTPS: MAC3                                   00000200
+RTPS: IR2                                    00000020
+RTPS: SZ FIFO SZ0 <- SZ1                     00000002
+RTPS: SZ3                                    00000200
+RTPS: SXY FIFO SXY0 <- SXY1                  00000022
+RTPS: SXY1 <- SXY2                           00000033
+RTPS: SXY2                                   009800B0
+RTPS: MAC0 = DQB                             01000000
+RTPS: IR0                                    00001000
+RTPS: FLAG                                   00000000
+RTPS near: SZ3                               00000010
+RTPS near: FLAG 17 and 31                    80020000
+RTPS near: SX2 = 1FFFFh * 10h / 10000h + A0h 00B700BF
+RTPS behind: SZ3                             00000000
+RTPS behind, lm: IR3                         00000000
+RTPS behind: FLAG 18, 17 (and 31)            80060000
+RTPT: SZ1                                    00000200
+RTPT: SZ2                                    00000400
+RTPT: SZ3                                    00000800
+RTPT: SXY0                                   007800A0
+NCLIP counter-clockwise                      00000064
+NCLIP clockwise                              FFFFFF9C
+AVSZ3: MAC0                                  005FFA00
+AVSZ3: OTZ                                   000005FF
+AVSZ4, ZSF4 < 0: MAC0                        FFFFDE00
+AVSZ4, ZSF4 < 0: OTZ saturates               00000000
+AVSZ4: FLAG 18 (and 31)                      80040000
+SQR: MAC2                                    00000400
+SQR: MAC3                                    0003FFF0
+SQR: IR3 saturated                           00007FFF
+SQR: FLAG 22, not an error bit               00400000
+OP: MAC1                                     FFFFFFFD
+OP: MAC2                                     00000006
+OP: IR1 (lm)                                 00000000
+OP: FLAG 24, 22 (and 31)                     81400000
+GPF: MAC3                                    00001800
+GPF: colour FIFO RGB0 <- RGB1                00000002
+GPF: RGB2 = CODE, FFh, FFh, 80h              ABFFFF80
+GPF: FLAG 20, 19                             00180000
+GPL: MAC1 = 100h + 100h * 0.5                00000180
+MVMVA RT*V0+TR: MAC1 = 5 + 1 + 2*2 + 3*3     00000013
+MVMVA RT*V0: MAC1                            0000000E
+MVMVA cv=FC (bugged): MAC1 = 2*2 + 3*3       0000000D
+MVMVA cv=FC: the IR1 flag of FC*1000h + RT11*VX 81000000
+MVMVA RT*IR: MAC2 = RT21 * IR1               00000015
+DPCS IR0 = 0: RGB2 = RGBC                    12403080
+DPCS IR0 = 1000h: RGB2 = FC / 10h            12104080
+interrupt on SQR: executed                   00000100
+interrupt on SQR: EPC at it                  00001000
+interrupt on SQR: at the vector              80000080
+command 3Ch: FLAG unchanged                  00001000
+0 wrong
+[exit 0]

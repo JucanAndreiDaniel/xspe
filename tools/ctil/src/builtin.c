@@ -1446,13 +1446,18 @@ void hash_put(L h, L key, L val)
 {
 	int found;
 	size_t i;
-	if ((h->u.h.count + 1) * 2 > h->u.h.cap) {
+	/* removed slots count as used: a table full of them would never end a
+	   probe for a missing key. Rehash, doubling only when the live keys
+	   need it */
+	if ((h->u.h.count + h->u.h.tombs + 1) * 2 > h->u.h.cap) {
 		L *ok = h->u.h.keys, *ov = h->u.h.vals;
 		size_t oc = h->u.h.cap, j;
-		h->u.h.cap *= 2;
+		if ((h->u.h.count + 1) * 4 > h->u.h.cap)
+			h->u.h.cap *= 2;
 		h->u.h.keys = calloc(h->u.h.cap, sizeof(L));
 		h->u.h.vals = calloc(h->u.h.cap, sizeof(L));
 		h->u.h.count = 0;
+		h->u.h.tombs = 0;
 		for (j = 0; j < oc; j++)
 			if (ok[j] && ok[j] != TOMB)
 				hash_put(h, ok[j], ov[j]);
@@ -1460,8 +1465,11 @@ void hash_put(L h, L key, L val)
 		free(ov);
 	}
 	i = hash_slot(h, key, &found);
-	if (!found)
+	if (!found) {
 		h->u.h.count++;
+		if (h->u.h.keys[i] == TOMB)
+			h->u.h.tombs--;
+	}
 	h->u.h.keys[i] = key;
 	h->u.h.vals[i] = val;
 }
@@ -1473,6 +1481,7 @@ int hash_rem(L h, L key)
 	if (found) {
 		h->u.h.keys[i] = TOMB;
 		h->u.h.count--;
+		h->u.h.tombs++;
 	}
 	return found;
 }
@@ -1513,6 +1522,7 @@ DEF(p_clrhash)
 {
 	memset(A0->u.h.keys, 0, A0->u.h.cap * sizeof(L));
 	A0->u.h.count = 0;
+	A0->u.h.tombs = 0;
 	return A0;
 }
 

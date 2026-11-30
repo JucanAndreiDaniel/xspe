@@ -1,0 +1,227 @@
+;; R5900 semantics on sample values: MIPS III ([MIPSIV]), the EE's own
+;; non-multimedia instructions and its COP0 ([EECORE], [EEUM]), the cases the
+;; manuals leave open as PCSX2 [PCSX2] (commit 2d5faa6) computes them. Each
+;; instruction runs once through R5900-EXECUTE; the results are checked
+;; against the manual's operation.
+(in-package :isa.mips)
+
+(defvar *ee-fails* 0)
+
+(defun ee-run (cpu name &rest fields)
+  "run R5900 instruction NAME with FIELDS (a plist) on CPU at pc #x1000"
+  (mips-reset cpu #x1000)
+  (r5900-execute cpu (apply #'isa-encode 'r5900 name fields))
+  cpu)
+
+(defun ee-want (what got expected)
+  (format t "~36A ~X~:[  WRONG, want ~X~;~]~%" what got (eql got expected) expected)
+  (unless (eql got expected) (incf *ee-fails*)))
+
+(defun s64 (v) (ldb (byte 64 0) v))
+
+(let ((cpu (make-mips)))
+  (flet ((r (n) (aref (mips-gpr cpu) n))
+         (setr (n v) (setf (aref (mips-gpr cpu) n) (s64 v)))
+         (rq (n) (logior (ash (aref (mips-gprhi cpu) n) 64) (aref (mips-gpr cpu) n))))
+    ;; ---- MIPS III arithmetic
+    (setr 1 #x7FFFFFFFFFFFFFFF) (setr 2 1) (setr 3 -1) (setr 4 #x123456789ABCDEF0)
+    (ee-run cpu 'daddu :rd 5 :rs 1 :rt 2) (ee-want "daddu 2^63-1 + 1 wraps" (r 5) #x8000000000000000)
+    (setr 5 0)
+    (ee-run cpu 'dadd :rd 5 :rs 1 :rt 2) (ee-want "dadd overflows" (mips-exc cpu) +exc-overflow+)
+    (ee-want "dadd: rd unwritten" (r 5) 0)
+    (ee-run cpu 'dadd :rd 5 :rs 3 :rt 2) (ee-want "dadd -1 + 1" (r 5) 0)
+    (ee-run cpu 'daddi :rt 5 :rs 1 :imm 1) (ee-want "daddi overflows" (mips-exc cpu) +exc-overflow+)
+    (ee-run cpu 'daddiu :rt 5 :rs 4 :imm #xFFFF) (ee-want "daddiu -1" (r 5) #x123456789ABCDEEF)
+    (ee-run cpu 'dsub :rd 5 :rs 3 :rt 1) (ee-want "dsub -1 - (2^63-1)" (r 5) #x8000000000000000)
+    (ee-run cpu 'dsub :rd 5 :rs 2 :rt 3) (ee-want "dsub 1 - -1" (r 5) 2)
+    (setr 6 (- (ash 1 63)))
+    (ee-run cpu 'dsub :rd 5 :rs 6 :rt 2) (ee-want "dsub -2^63 - 1 overflows" (mips-exc cpu) +exc-overflow+)
+    (ee-run cpu 'dsubu :rd 5 :rs 2 :rt 3) (ee-want "dsubu 1 - -1" (r 5) 2)
+    ;; ---- 64-bit shifts
+    (ee-run cpu 'dsll :rd 5 :rt 4 :sa 4) (ee-want "dsll 4" (r 5) #x23456789ABCDEF00)
+    (ee-run cpu 'dsrl :rd 5 :rt 3 :sa 4) (ee-want "dsrl -1 4" (r 5) #x0FFFFFFFFFFFFFFF)
+    (ee-run cpu 'dsra :rd 5 :rt 6 :sa 4) (ee-want "dsra -2^63 4" (r 5) #xF800000000000000)
+    (ee-run cpu 'dsll32 :rd 5 :rt 4 :sa 4) (ee-want "dsll32 4 (36)" (r 5) #xABCDEF0000000000)
+    (ee-run cpu 'dsrl32 :rd 5 :rt 4 :sa 0) (ee-want "dsrl32 0 (32)" (r 5) #x12345678)
+    (ee-run cpu 'dsra32 :rd 5 :rt 6 :sa 31) (ee-want "dsra32 31 (63)" (r 5) #xFFFFFFFFFFFFFFFF)
+    (setr 7 #x44)                          ; 68: only the low 6 bits, 4
+    (ee-run cpu 'dsllv :rd 5 :rt 4 :rs 7) (ee-want "dsllv by 68 = 4" (r 5) #x23456789ABCDEF00)
+    (ee-run cpu 'dsrlv :rd 5 :rt 4 :rs 7) (ee-want "dsrlv by 68 = 4" (r 5) #x0123456789ABCDEF)
+    (ee-run cpu 'dsrav :rd 5 :rt 6 :rs 7) (ee-want "dsrav by 68 = 4" (r 5) #xF800000000000000)
+    ;; ---- conditional moves
+    (setr 5 9)
+    (ee-run cpu 'movn :rd 5 :rs 4 :rt 0) (ee-want "movn: rt = 0, no move" (r 5) 9)
+    (ee-run cpu 'movn :rd 5 :rs 4 :rt 2) (ee-want "movn: rt /= 0" (r 5) #x123456789ABCDEF0)
+    (ee-run cpu 'movz :rd 5 :rs 2 :rt 0) (ee-want "movz: rt = 0" (r 5) 1)
+    ;; ---- doubleword memory, little-endian
+    (setr 8 #x2000)
+    (ee-run cpu 'sd :rs 8 :rt 4 :imm 8) (ee-want "sd: byte at #x2008" (mem-read 8 #x2008) #xF0)
+    (ee-want "sd: byte at #x200F" (mem-read 8 #x200F) #x12)
+    (ee-run cpu 'ld :rs 8 :rt 9 :imm 8) (ee-want "ld" (r 9) #x123456789ABCDEF0)
+    (ee-run cpu 'ld :rs 8 :rt 9 :imm 4) (ee-want "ld misaligned" (mips-exc cpu) +exc-adel+)
+    (ee-run cpu 'sd :rs 8 :rt 4 :imm 4) (ee-want "sd misaligned" (mips-exc cpu) +exc-ades+)
+    (ee-run cpu 'lwu :rs 8 :rt 9 :imm 12) (ee-want "lwu zero-extends" (r 9) #x12345678)
+    ;; lwr: the whole word sign-extended at byte 0, else the high 32 bits kept
+    (setr 9 #x-5555555544444445)            ; #xAAAAAAAABBBBBBBB
+    (ee-run cpu 'lwr :rs 8 :rt 9 :imm 12) (ee-want "lwr #x200C (whole word)" (r 9) #x12345678)
+    (setr 9 #x-5555555544444445)
+    (ee-run cpu 'lwr :rs 8 :rt 9 :imm 13) (ee-want "lwr #x200D keeps the high half" (r 9) #xAAAAAAAABB123456)
+    ;; ldl/ldr: the unaligned doubleword at #x200B = bytes 0B..12 (#x2010 is zero)
+    (mem-write 64 #x2010 #x1122334455667788)  ; big-endian write: byte #x2010 = #x11
+    (setr 9 -1)
+    (ee-run cpu 'ldr :rs 8 :rt 9 :imm #xB)
+    (ee-want "ldr #x200B (bytes B..F)" (r 9) #xFFFFFF123456789A)
+    (ee-run cpu 'ldl :rs 8 :rt 9 :imm #x12)
+    (ee-want "ldl #x2012 (bytes 10..12)" (r 9) #x332211123456789A)
+    (setr 10 #x0102030405060708)
+    (ee-run cpu 'sdl :rs 8 :rt 10 :imm #x11)  ; top 2 bytes to #x2010, #x2011
+    (ee-want "sdl #x2011" (mem-read 64 #x2010) #x0201334455667788)
+    (ee-run cpu 'sdr :rs 8 :rt 10 :imm #x16)  ; low 2 bytes to #x2016, #x2017
+    (ee-want "sdr #x2016" (mem-read 64 #x2010) #x0201334455660807)
+    ;; ---- branch likely: taken or nullified
+    (ee-run cpu 'beql :rs 2 :rt 2 :offset 4) (ee-want "beql taken" (mips-nnpc cpu) #x1014)
+    (ee-want "beql taken: slot runs" (mips-npc cpu) #x1004)
+    (ee-run cpu 'beql :rs 2 :rt 3 :offset 4) (ee-want "beql not taken: slot skipped" (mips-npc cpu) #x1008)
+    (ee-run cpu 'bnel :rs 2 :rt 3 :offset #xFFFF) (ee-want "bnel taken, back" (mips-nnpc cpu) #x1000)
+    (ee-run cpu 'blezl :rs 3 :offset 1) (ee-want "blezl -1 taken" (mips-nnpc cpu) #x1008)
+    (ee-run cpu 'bgtzl :rs 3 :offset 1) (ee-want "bgtzl -1 nullified" (mips-npc cpu) #x1008)
+    (ee-run cpu 'bltzl :rs 6 :offset 1) (ee-want "bltzl -2^63 taken" (mips-nnpc cpu) #x1008)
+    (ee-run cpu 'bgezl :rs 0 :offset 1) (ee-want "bgezl 0 taken" (mips-nnpc cpu) #x1008)
+    (setr 31 0)
+    (ee-run cpu 'bltzall :rs 2 :offset 1) (ee-want "bltzall not taken: nullified" (mips-npc cpu) #x1008)
+    (ee-want "bltzall links anyway" (r 31) #x1008)
+    (ee-run cpu 'bgezall :rs 31 :offset 1) (ee-want "bgezall reads rs before the link" (mips-nnpc cpu) #x1008)
+    ;; ---- traps
+    (ee-run cpu 'teq :rs 2 :rt 2) (ee-want "teq traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tne :rs 2 :rt 2) (ee-want "tne does not" (mips-exc cpu) 0)
+    (ee-run cpu 'tge :rs 3 :rt 2) (ee-want "tge -1 >= 1 signed: no" (mips-exc cpu) 0)
+    (ee-run cpu 'tgeu :rs 3 :rt 2) (ee-want "tgeu -1 >= 1 unsigned: trap" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tlt :rs 3 :rt 2) (ee-want "tlt -1 < 1 traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tltu :rs 3 :rt 2) (ee-want "tltu: no" (mips-exc cpu) 0)
+    (ee-run cpu 'teqi :rs 3 :imm #xFFFF) (ee-want "teqi -1 traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tnei :rs 3 :imm #xFFFF) (ee-want "tnei -1: no" (mips-exc cpu) 0)
+    (ee-run cpu 'tgei :rs 2 :imm #x8000) (ee-want "tgei 1 >= -32768 traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tgeiu :rs 2 :imm #x8000) (ee-want "tgeiu 1 >= 2^64-32768: no" (mips-exc cpu) 0)
+    (ee-run cpu 'tlti :rs 3 :imm 0) (ee-want "tlti -1 < 0 traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'tltiu :rs 2 :imm #xFFFF) (ee-want "tltiu 1 < 2^64-1 traps" (mips-exc cpu) +exc-trap+)
+    (ee-run cpu 'sync) (ee-want "sync: nothing pending" (mips-exc cpu) 0)
+    ;; ---- multiply and divide: 3-operand, sign-extended halves
+    (setr 11 #x80000000) (setr 12 3) (setr 13 -7)
+    (ee-run cpu 'mult :rd 14 :rs 11 :rt 12)   ; -2^31 * 3 = -6442450944 = #xFFFFFFFE80000000
+    (ee-want "mult lo" (mips-lo cpu) #xFFFFFFFF80000000)
+    (ee-want "mult hi" (mips-hi cpu) #xFFFFFFFFFFFFFFFE)
+    (ee-want "mult rd = lo" (r 14) #xFFFFFFFF80000000)
+    (ee-run cpu 'multu :rd 14 :rs 11 :rt 12)  ; 2^31 * 3 = #x180000000
+    (ee-want "multu lo (sign-extended)" (mips-lo cpu) #xFFFFFFFF80000000)
+    (ee-want "multu hi" (mips-hi cpu) 1)
+    (ee-run cpu 'div :rs 13 :rt 12) (ee-want "div -7 / 3 lo" (mips-lo cpu) (s64 -2))
+    (ee-want "div -7 / 3 hi" (mips-hi cpu) (s64 -1))
+    (ee-run cpu 'div :rs 13 :rt 0) (ee-want "div by 0: lo +1 (negative)" (mips-lo cpu) 1)
+    (ee-want "div by 0: hi = rs" (mips-hi cpu) (s64 -7))
+    (ee-run cpu 'div :rs 12 :rt 0) (ee-want "div by 0: lo -1" (mips-lo cpu) (s64 -1))
+    (ee-run cpu 'div :rs 11 :rt 3) (ee-want "div -2^31 / -1 lo" (mips-lo cpu) #xFFFFFFFF80000000)
+    (ee-want "div -2^31 / -1 hi" (mips-hi cpu) 0)
+    (ee-run cpu 'divu :rs 13 :rt 12)  ; #xFFFFFFF9 / 3 = #x55555553 r 0
+    (ee-want "divu lo" (mips-lo cpu) #x55555553)
+    (ee-run cpu 'divu :rs 11 :rt 0) (ee-want "divu by 0 lo" (mips-lo cpu) (s64 -1))
+    (ee-want "divu by 0 hi = rs (sign-extended)" (mips-hi cpu) #xFFFFFFFF80000000)
+    ;; madd: (hi31..0 || lo31..0) + rs * rt
+    (setf (mips-hi cpu) 0 (mips-lo cpu) #xFFFFFFFFFFFFFFFF)  ; 64-bit #x00000000FFFFFFFF
+    (ee-run cpu 'madd :rd 14 :rs 12 :rt 12) ; + 9 = #x100000008
+    (ee-want "madd lo" (mips-lo cpu) 8) (ee-want "madd hi" (mips-hi cpu) 1) (ee-want "madd rd" (r 14) 8)
+    (ee-run cpu 'maddu :rd 14 :rs 13 :rt 2)  ; + #xFFFFFFF9 = #x200000001
+    (ee-want "maddu lo" (mips-lo cpu) 1) (ee-want "maddu hi" (mips-hi cpu) 2)
+    ;; pipeline 1: hi1/lo1 only
+    (setf (mips-hi cpu) 0 (mips-lo cpu) 0)
+    (ee-run cpu 'mult1 :rd 14 :rs 13 :rt 12)
+    (ee-want "mult1 lo1" (mips-lo1 cpu) (s64 -21)) (ee-want "mult1 hi1" (mips-hi1 cpu) (s64 -1))
+    (ee-want "mult1 leaves lo" (mips-lo cpu) 0)
+    (ee-run cpu 'multu1 :rd 14 :rs 11 :rt 12) (ee-want "multu1 hi1" (mips-hi1 cpu) 1)
+    (ee-run cpu 'div1 :rs 13 :rt 12) (ee-want "div1 lo1" (mips-lo1 cpu) (s64 -2))
+    (ee-run cpu 'divu1 :rs 12 :rt 12) (ee-want "divu1 lo1" (mips-lo1 cpu) 1)
+    (ee-run cpu 'madd1 :rd 14 :rs 12 :rt 12) (ee-want "madd1 lo1" (mips-lo1 cpu) 10)
+    (ee-run cpu 'maddu1 :rd 14 :rs 12 :rt 12) (ee-want "maddu1 lo1" (mips-lo1 cpu) 19)
+    (ee-run cpu 'mthi1 :rs 4) (ee-run cpu 'mfhi1 :rd 15) (ee-want "mthi1/mfhi1" (r 15) #x123456789ABCDEF0)
+    (ee-run cpu 'mtlo1 :rs 3) (ee-run cpu 'mflo1 :rd 15) (ee-want "mtlo1/mflo1" (r 15) (s64 -1))
+    ;; ---- SA
+    (setr 16 #x1F)
+    (ee-run cpu 'mtsab :rs 16 :imm 3) (ee-want "mtsab (15 xor 3) bytes" (mips-sa cpu) 12)
+    (ee-run cpu 'mtsah :rs 16 :imm 1) (ee-want "mtsah (7 xor 1) * 2" (mips-sa cpu) 12)
+    (ee-run cpu 'mfsa :rd 17) (ee-want "mfsa" (r 17) 12)
+    (ee-run cpu 'mtsa :rs 2) (ee-want "mtsa" (mips-sa cpu) 1)
+    ;; ---- lq/sq: 128 bits, the low 4 address bits ignored
+    (setr 18 #x3000)
+    (setf (aref (mips-gprhi cpu) 4) #x0F0E0D0C0B0A0908)
+    (ee-run cpu 'sq :rs 18 :rt 4 :imm 7)
+    (ee-want "sq: byte at #x3000" (mem-read 8 #x3000) #xF0)
+    (ee-want "sq: byte at #x300F" (mem-read 8 #x300F) #x0F)
+    (ee-run cpu 'lq :rs 18 :rt 19 :imm #xF)
+    (ee-want "lq" (rq 19) (logior (ash #x0F0E0D0C0B0A0908 64) #x123456789ABCDEF0))
+    (ee-run cpu 'lq :rs 18 :rt 0 :imm 0) (ee-want "lq r0 stays 0" (rq 0) 0)
+    ;; ---- COP0
+    (r5900-reset-cop0 cpu)
+    (ee-run cpu 'mfc0 :rt 20 :rd 15) (ee-want "mfc0 PRId" (r 20) #x2E20)
+    (setr 21 #xFFFFFFFF)
+    (ee-run cpu 'mtc0 :rt 21 :rd 12) (ee-want "mtc0 Status: writable bits" (aref (mips-cop0 cpu) 12) #xF0C78C1F)
+    (ee-run cpu 'mtc0 :rt 21 :rd 15) (ee-want "mtc0 PRId is read-only" (aref (mips-cop0 cpu) 15) #x2E20)
+    (ee-run cpu 'mfc0 :rt 20 :rd 12) (ee-want "mfc0 sign-extends" (r 20) #xFFFFFFFFF0C78C1F)
+    (setf (aref (mips-cop0 cpu) 13) +cause-ip7+)
+    (ee-run cpu 'mtc0 :rt 2 :rd 11) (ee-want "mtc0 Compare clears IP7" (aref (mips-cop0 cpu) 13) 0)
+    (ee-run cpu 'mtpc :rt 4 :f1_5 1) (ee-run cpu 'mfpc :rt 20 :f1_5 1) (ee-want "mtpc/mfpc PCR1" (r 20) #xFFFFFFFF9ABCDEF0)
+    (ee-run cpu 'mtps :rt 2 :f1_5 0) (ee-run cpu 'mfc0 :rt 20 :rd 25) (ee-want "mtps = PCCR = cop0 25" (r 20) 1)
+    (ee-run cpu 'mtdab :rt 12) (ee-run cpu 'mfdab :rt 20) (ee-want "mtdab/mfdab" (r 20) 3)
+    ;; EI/DI: in kernel mode (KSU 0) or with EDI
+    (setf (aref (mips-cop0 cpu) 12) #x10)  ; supervisor, EDI clear
+    (ee-run cpu 'ei) (ee-want "ei in supervisor mode: nothing" (aref (mips-cop0 cpu) 12) #x10)
+    (setf (aref (mips-cop0 cpu) 12) #x20010)
+    (ee-run cpu 'ei) (ee-want "ei with EDI" (aref (mips-cop0 cpu) 12) #x30010)
+    (setf (aref (mips-cop0 cpu) 12) #x10013)  ; EXL: kernel
+    (ee-run cpu 'di) (ee-want "di with EXL" (aref (mips-cop0 cpu) 12) #x13)
+    ;; ERET: to EPC (no delay slot), EXL cleared; with ERL to ErrorEPC
+    (setf (aref (mips-cop0 cpu) 14) #x4000 (aref (mips-cop0 cpu) 30) #x5000 (aref (mips-cop0 cpu) 12) #x2)
+    (ee-run cpu 'eret) (ee-want "eret: next is EPC" (mips-npc cpu) #x4000)
+    (ee-want "eret: EXL cleared" (aref (mips-cop0 cpu) 12) 0)
+    (setf (aref (mips-cop0 cpu) 12) #x6)
+    (ee-run cpu 'eret) (ee-want "eret with ERL: ErrorEPC" (mips-npc cpu) #x5000)
+    (ee-want "eret: ERL cleared, EXL kept" (aref (mips-cop0 cpu) 12) #x2)
+    ;; BC0 on CPCOND0
+    (setf (mips-cpcond0 cpu) 1)
+    (ee-run cpu 'bc0t :offset 2) (ee-want "bc0t taken" (mips-nnpc cpu) #x100C)
+    (ee-run cpu 'bc0fl :offset 2) (ee-want "bc0fl nullified" (mips-npc cpu) #x1008)
+    ;; the TLB: write entry 5, read it back, probe
+    (setf (aref (mips-cop0 cpu) 0) 5 (aref (mips-cop0 cpu) 5) #x6000 (aref (mips-cop0 cpu) 10) #x70000012
+          (aref (mips-cop0 cpu) 2) #x101 (aref (mips-cop0 cpu) 3) #x103)
+    (ee-run cpu 'tlbwi)
+    (setf (aref (mips-cop0 cpu) 10) 0 (aref (mips-cop0 cpu) 2) 0)
+    (ee-run cpu 'tlbr) (ee-want "tlbr EntryHi" (aref (mips-cop0 cpu) 10) #x70000012)
+    (ee-want "tlbr EntryLo0" (aref (mips-cop0 cpu) 2) #x101)
+    (setf (aref (mips-cop0 cpu) 10) #x70006034)  ; same VPN2 under the mask, other ASID, G set
+    (ee-run cpu 'tlbp) (ee-want "tlbp finds entry 5 (global)" (aref (mips-cop0 cpu) 0) 5)
+    (setf (aref (mips-cop0 cpu) 10) #x70008034)
+    (ee-run cpu 'tlbp) (ee-want "tlbp: no match" (aref (mips-cop0 cpu) 0) #x80000000)
+    ;; exception entry: a syscall in a delay slot, BEV clear
+    (mips-reset cpu #x1004) (setf (mips-bd cpu) 1 (aref (mips-cop0 cpu) 12) #x10001 (aref (mips-cop0 cpu) 13) 0)
+    (r5900-take-exception cpu (r5900-exc-code +exc-syscall+))
+    (ee-want "exception: pc at the common vector" (mips-pc cpu) #x80000180)
+    (ee-want "exception: EPC is the branch" (aref (mips-cop0 cpu) 14) #x1000)
+    (ee-want "exception: Cause BD, ExcCode 8" (aref (mips-cop0 cpu) 13) #x80000020)
+    (ee-want "exception: EXL set" (aref (mips-cop0 cpu) 12) #x10003)
+    (mips-reset cpu #x2000)
+    (r5900-take-exception cpu 2)  ; TLBL with EXL set: common vector, EPC kept
+    (ee-want "nested: common vector" (mips-pc cpu) #x80000180)
+    (ee-want "nested: EPC kept" (aref (mips-cop0 cpu) 14) #x1000)
+    (setf (aref (mips-cop0 cpu) 12) #x400000)
+    (r5900-take-exception cpu 2) (ee-want "TLB refill, BEV: #xBFC00200" (mips-pc cpu) #xBFC00200)
+    ;; interrupts: IE, EIE, IM2 and IP2
+    (setf (aref (mips-cop0 cpu) 12) #x10401 (aref (mips-cop0 cpu) 13) #x400)
+    (ee-want "interrupt pending" (r5900-interrupt-p cpu) t)
+    (r5900-take-interrupt cpu) (ee-want "interrupt vector" (mips-pc cpu) #x80000200)
+    (ee-want "interrupt: no longer (EXL)" (r5900-interrupt-p cpu) nil)
+    (mips-reset cpu #x3000) (setf (mips-bd cpu) 0 (aref (mips-cop0 cpu) 12) 0)
+    (r5900-take-level2 cpu 3)
+    (ee-want "debug exception vector" (mips-pc cpu) #x80000100)
+    (ee-want "ErrorEPC" (aref (mips-cop0 cpu) 30) #x3000)
+    (ee-want "ERL" (aref (mips-cop0 cpu) 12) 4)))
+
+(format t "~D wrong~%" *ee-fails*)
+(unless (= *ee-fails* 0) (error "R5900 semantics differ from the manual"))

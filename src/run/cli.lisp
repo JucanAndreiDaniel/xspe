@@ -14,6 +14,10 @@
 ;;;;                                            platform setting SETTING
 ;;;;                                            (host-arg-setting: unix's
 ;;;;                                            environment variable KIT_SETTING)
+;;;;   (:path "--name" var "X" "what")          VAR becomes the index of the next
+;;;;                                            argument (a host path the machine
+;;;;                                            reads with host-arg), arg-none
+;;;;                                            when the option is not given
 ;;;;   (:arg var "X" "what")                    VAR becomes the index of an
 ;;;;                                            argument that is not an option
 ;;;;                                            (the last one given wins)
@@ -101,6 +105,7 @@
                                 (:flag (usage-line (second o) nil (fourth o)))
                                 (:number (usage-line (second o) (fourth o) (fifth o)))
                                 (:setting (usage-line (second o) (fourth o) (fifth o)))
+                                (:path (usage-line (second o) (fourth o) (fifth o)))
                                 (:arg (usage-line (third o) nil (fourth o)))))))
     (let ((positional (find :arg options :key #'first)))
       `(progn
@@ -127,6 +132,12 @@
                                     (host-newline)
                                     (return -1))
                                   (setq ,(third o) n ,i (+ ,i 2)))))
+                             (:path
+                              `((arg-is ,i ,(second o))
+                                (when (= (host-arg-byte (+ ,i 1) 0) -2)
+                                  (host-write-string ,(format nil "~A needs a value~%" (second o)))
+                                  (return -1))
+                                (setq ,(third o) (+ ,i 1) ,i (+ ,i 2))))
                              (:setting
                               `((arg-is ,i ,(second o))
                                 (when (/= (host-arg-setting ,(third o) (+ ,i 1)) 0)

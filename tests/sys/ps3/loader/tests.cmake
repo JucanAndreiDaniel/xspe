@@ -12,7 +12,7 @@ endforeach()
 # and runs it to its frame loop (kit_disc: disc.cmake). -DLPS3_TEST_DISC=<image>
 set(LPS3_TEST_DISC "/tank/ps3/Grand Theft Auto - San Andreas (Europe) (En,Fr,De,Es,It,Ru).iso"
     CACHE FILEPATH "a PS3 disc image the kit_disc test boots")
-if(TARGET ${LPS3_PREFIX})
+if(TARGET ${LPS3_PREFIX} AND LPS3_MACHINE STREQUAL "ps3")
     add_test(NAME kit_disc
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${LPS3_PREFIX}> "-DDISC=${LPS3_TEST_DISC}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/kit_disc -DFRAMES=120 -DMIN_FLIPS=100

@@ -87,11 +87,100 @@ they belong to.
   rv64_f,rv_d,rv64_d,rv_zicsr,rv_zifencei}`. Every encoding in
   src/isa/rv64/gen/opcodes.lisp (tools/rvgen; cpmfile `riscv-opcodes`).
 
+### MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900)
+
+- **[BINUTILS]** GNU binutils 2.44, `opcodes/mips-opc.c` (the MIPS opcode
+  table of the GNU assembler and disassembler), GPL-3.0-or-later;
+  `binutils-2.44.tar.xz` from https://ftp.gnu.org/gnu/binutils/, SHA-512 in
+  cpmfile.json (`binutils`). Every encoding in src/isa/mips/gen/opcodes.lisp
+  (tools/mipsgen), with each instruction's membership of MIPS I, MIPS III
+  and the R5900 (`INSN_5900`).
+- **[MIPSIV]** C. Price. *MIPS IV Instruction Set*, revision 3.2, MIPS
+  Technologies, September 1995. The instruction descriptions (operation
+  pseudo-code) of MIPS I-IV for 32- and 64-bit processors: the semantics in
+  src/isa/mips/mips1.lisp, quoted there; the delay slots and the 32-bit
+  results sign-extended in 64-bit registers (state.lisp).
+- **[R3000]** Integrated Device Technology. *IDT R30xx Family Software
+  Reference Manual*, revision 1.0, 1994. The R3000A's load delay slot and
+  coprocessor 0 (src/isa/mips/model/r3000a.lisp, exec.lisp).
+- **[PSXSPX]** M. Korth (nocash) and contributors. *Nocash PSX
+  Specifications* (psx-spx), the community-maintained edition,
+  https://github.com/psx-spx/psx-spx.github.io, commit
+  `6d7d1bc106a7e0b616b0330fe58401ab1ba57f0f` (2026-10-08), chapters
+  "CPU Specifications" (`docs/cpuspecifications.md`) and "Geometry
+  Transformation Engine (GTE)" (`docs/geometrytransformationenginegte.md`).
+  The PS1's R3000A as measured on the hardware: values MIPS leaves
+  undefined (division by zero, bltzal/bgezal linking), the load delay and
+  lwl/lwr's merge with a load in flight (src/isa/mips/mips1.lisp,
+  exec.lisp); coprocessor 0, the exception entry, the interrupt quirk of
+  GTE commands (cop0r3k.lisp); the GTE's registers, every command's
+  formulas, its saturation, FLAG and the UNR division table (gte.lisp);
+  the PS-X EXE header (tests/isa/mips/psexe.c). The PS1 machine
+  (src/sys/ps1, src/isa/psxgpu) relies on the chapters "Memory Map",
+  "I/O Map", "Interrupts", "DMA Channels", "Timers", "Graphics Processing
+  Unit (GPU)" (commands, rendering attributes, masking, wrapping, GPUSTAT,
+  GP1, timings, dithering), "Sound Processing Unit (SPU)" (ADPCM, pitch,
+  the Gaussian table, envelopes, voice flags, noise, transfers, IRQ),
+  "CDROM Drive" (ports, commands, responses, delays, stat, GetID, sector
+  delivery) and "CDROM Format", "Serial Interfaces (SIO)", "Controllers and
+  Memory Cards" (the pad's sequence), "Kernel (BIOS)" (the function tables,
+  memory map, events, threads, exceptions), "CDROM File Formats" (SYSTEM.CNF,
+  PS-X EXE), each cited where used (`docs/<chapter>.md` of the same commit).
+- **[EECORE]** Sony Computer Entertainment Inc. *EE Core Instruction Set
+  Manual* (PlayStation 2 developer documentation). The R5900's own
+  instructions (MULT with rd, MADD, pipeline 1, SA, LQ/SQ, MMI, COP0, the
+  FPU, the COP2 moves) in src/isa/mips/ee.lisp, cop0.lisp, mmi.lisp,
+  fpu.lisp, vu0.lisp. *Version not pinned: no copy was at hand while the
+  files were written; the operations quoted were checked against
+  [PCSX2].*
+- **[EEUM]** Sony Computer Entertainment Inc. *EE Core User's Manual*
+  (PlayStation 2 developer documentation). The 128-bit GPRs, HI/LO and
+  pipeline 1 (ch. 3), exception processing and COP0 (ch. 4, 5), the FPU's
+  non-IEEE arithmetic and flags (ch. 8). *Version not pinned, as
+  [EECORE].*
+- **[VUUM]** Sony Computer Entertainment Inc. *VU User's Manual*
+  (PlayStation 2 developer documentation). VU0's macro mode, its
+  registers, flags (MAC, Status, Clipping) and arithmetic
+  (src/isa/mips/vu0.lisp, eefloat.lisp). *Version not pinned, as
+  [EECORE].*
+- **[PCSX2]** PCSX2, https://github.com/PCSX2/pcsx2, commit
+  `2d5faa627ff54f3fb2a69a43286181bee071a1c3` (tag v2.2.0),
+  GPL-3.0-or-later; the files `pcsx2/R5900OpcodeTables.cpp` (SHA-256
+  `b2ca3198b76b5bb152dfab9e46e049c0eaef9b9d94584c122af98726e6c05af0`),
+  `R5900OpcodeImpl.cpp`, `MMI.cpp`, `FPU.cpp`, `R5900.cpp`, `COP2.cpp`,
+  `VU0.cpp`, `VUops.cpp`, `VUflags.cpp`, `DebugTools/DisR5900asm.cpp`
+  (read, not copied, except the decode tables). An EE implementation
+  written apart from binutils: its decode tables are the independent
+  reference of the R5900's encodings (tests/isa/mips/pcsx2.lisp,
+  `mips_eeenc`), and its interpreter settles what the manuals leave open
+  (division by zero, SA's unit, the odd words of PHMADH/PHMSBH, VRNEXT's
+  LFSR, CTC2's writable bits, CPCOND[2], the operand of SQRT.S), each
+  cited where used. For the PS2 machine (src/sys/ps2, src/isa/gs,
+  src/isa/vu) also, of the same commit and read the same way: the GS's
+  local memory tables `pcsx2/GS/GSTables.cpp` and `GSLocalMemory.h`
+  (the layouts of src/isa/gs/lmem.lisp were checked against them),
+  `GS/GSRegs.h`, `GS/GSState.cpp` (the vertex queue, PACKED registers),
+  `Gif*.cpp`, `Vif_Codes.cpp`, `Vif_Unpack.cpp` (UNPACK's V2/V3 writes,
+  filling, MODE 3), `VUops.cpp` (the micro decode tables), `Dmac.h`,
+  `Hw.h`, `Counters.cpp`.
+- **[GSUM]** Sony Computer Entertainment Inc. *GS User's Manual*
+  (PlayStation 2 developer documentation): the GS's registers, local
+  memory, drawing and transfers. *Version not pinned (not on the
+  server); every fact taken from it was checked against [PCSX2] or
+  [PS2TEK].*
+- **[PS2TEK]** psi-rockin, *ps2tek*, https://github.com/psi-rockin/ps2tek,
+  commit `1c9166066c3ab9ad089a4d12088acaa9476df4b6` (`index.html`):
+  the PS2's memory maps (EE, IOP), registers, DMAC, GIF, VIF, SIF.
+
 ### File formats and algorithms
 
 - **[ECMA119]** Ecma International. *ECMA-119, Volume and File Structure of
   CDROM for Information Interchange* (= ISO 9660). Disc images, directory
   records, multi-extent files (src/lib/iso.lisp). *Edition not pinned.*
+- **[ECMA130]** Ecma International. *ECMA-130, Data interchange on read-only
+  120 mm optical data disks (CD-ROM)*, 2nd edition, June 1996. The 2352-byte
+  raw sector (sync, header, the Mode 2 subheader before 2048 bytes of user
+  data) of a PS1 disc's data track (tests/isa/mips/psexe.c).
 - **[ELF]** *System V Application Binary Interface*, ELF generic ABI (gABI).
   Headers, program headers, TLS (src/lib/elf.lisp). *Edition not pinned.*
 - **[RFC1950]** P. Deutsch, J-L. Gailly. *ZLIB Compressed Data Format
@@ -224,7 +313,24 @@ code is never translated or copied. Cite the file and the commit.
   (`VK/VKVertexProgram.cpp`, `Program/GLSLCommon.cpp`, `rsx_decode.h`,
   `gcm_enums.h`). The area a clear covers, the scissor region
   (`rpcs3/Emu/RSX/VK/VKGSRender.cpp`, `VKGSRender::clear`), for
-  NV4097_CLEAR_SURFACE in src/isa/rsx/nv4097.lisp.
+  NV4097_CLEAR_SURFACE in src/isa/rsx/nv4097.lisp. Where a texture's
+  levels lie: a DXT texture without the LN bit is packed, its pitch
+  register ignored, faces aligned to 128 bytes; with LN every level has
+  the register's pitch (`rpcs3/Emu/RSX/Common/TextureUtils.cpp`,
+  `get_subresources_layout_impl`), for src/isa/rsx/texture.lisp.
+- **[PLAY]** Play!, https://github.com/jpd002/Play-, commit
+  `1f27232772e484bfb79364b751b84f41f4c87481` (2026-10-24), BSD-2-Clause.
+  An emulator whose PS2 kernel and IOP modules are HLE, read for that HLE's
+  behaviour (src/sys/ps2): `Source/ee/PS2OS.cpp` (the syscalls, the
+  interrupt dispatch, the custom syscall table at #x10000), `SIF.cpp`,
+  `Source/SifDefs.h` (the SIF command protocol), `Source/iop/Iop_Cdvdfsv.cpp`,
+  `Iop_FileIoHandler1000.cpp`, `Iop_Loadcore.cpp` (the RPC servers).
+- **[PS2SDK]** ps2sdk, https://github.com/ps2dev/ps2sdk, commit
+  `ed66925bd24ad521c3e5b2ccf94e968867a4e5a6` (AFL-2.0 / BSD): headers
+  and sources read for facts: `ee/kernel/include/syscallnr.h` (syscall
+  numbers), `sifcmd.h`, `sifdma.h`, `ee/kernel/src/sifcmd.c` (the EE's
+  side of the command protocol), `iop/system/msifrpc/src/msifrpc.c` (the
+  multi-threaded RPC's packets), `common/include/sifcmd-common.h`.
 - **[PS3AUTO]** RPCS3's PS3 autotests, https://github.com/RPCS3/ps3autotests,
   commit `b5cff063354cbfaa8027621f39561e4a2a1543dc` (2022-01-16). Expected
   outputs from real hardware (tests/sys/ps3/auto).
@@ -244,9 +350,31 @@ code is never translated or copied. Cite the file and the commit.
   (https://github.com/envytools/envytools), for the NV40-family 3D class the
   RSX derives from. *Commit not pinned yet.*
 
+- **[XPS1EMU]** xps1emu, the PS1 emulator of the xpos project (its emulation
+  core derived from psxe, https://github.com/allkern/psxe, by L. Alarcón,
+  MIT), `src/bin/xps1emu/cpu.c` and `gte.c` at xpos commit
+  `89713b2de6f94e28d82ccd916d6e63490983a03c` (2026-11-18). Not copied: the
+  differential tests mips_gtediff and mips_cpudiff build them on the host
+  from `LPS3_XPS1EMU_DIR` and compare the R3000A and GTE descriptions with
+  them on random cases (tests/isa/mips/gtediff.c, cpudiff.c). Where it
+  differs from [PSXSPX] (tests/isa/mips/cpudiff.c lists it), the
+  description follows [PSXSPX]. Its GPU (`gpu.c`, `gpu_raster.c`,
+  `gpu_defer.c`) is likewise built by tests/isa/psxgpu/rastdiff.c
+  (psxgpu_rastdiff); its HLE BIOS (`hle.c`, after psx-spx and psxhlebios)
+  and its machine (bus, timers, CD-ROM, video timing) were read for
+  behaviour by src/sys/ps1 (no code taken; MIT, see its `LICENSE.psxe`),
+  and the whole emulator built on the host gives the reference frames the
+  PS1 machine's were compared with (src/sys/ps1/README.md, "State").
 - **[LLVMMC]** LLVM 23.1.2, `llvm-mc --triple=riscv64 -show-encoding` (the
   FreeBSD package `llvm23`): the RV64 words that tests/isa/rv64/enc.lisp
-  expects, an assembler written apart from riscv-opcodes.
+  expects, an assembler written apart from riscv-opcodes. Likewise
+  `--triple=mipsel -mcpu=mips1` and `--triple=mips64el -mcpu=r5900` for the
+  MIPS words of tests/isa/mips/enc.lisp, enc1.lisp, gte.lisp and eeenc.lisp,
+  apart from binutils (the R5900's MIPS III; movn/movz with `-mcpu=mips4`,
+  which LLVM's r5900 does not enable). LLVM's r5900 has MIPS III but not the
+  EE's own instructions: those are checked against [PCSX2]'s decode tables;
+  its mips1 has no rfe, cfc2, ctc2, bc2f, bc2t: those are checked against
+  [PSXSPX]'s encoding table.
 
 ## Measurements
 

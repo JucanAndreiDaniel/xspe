@@ -37,7 +37,14 @@
                           (remove-if-not (lambda (w) (eq (caar w) :store)) writes)))))
 
 (defun plan-forms (name)
-  (mapcar (lambda (op) (if (consp op) (second op) op))
+  (mapcan (lambda (op)
+            (cond ((and (consp op) (eq (car op) :cc))
+                   ;; a flags pair: the producer, the consumer, a SETcc's MOVZX
+                   (if (string= (subseq (isa.x86::x86-mnemonic (find-x86-form (third op))) 0 3) "set")
+                       (list (second op) (third op) 'isa.x86::movzx.r32.r/m8)
+                       (list (second op) (third op))))
+                  ((consp op) (list (second op)))
+                  (t (list op))))
           (mapcan #'isel::plan-ops (variant-plans name))))
 
 (defun static-plans-p (name)
@@ -60,7 +67,8 @@
 
 (defun sample (name &rest overrides)
   (apply #'isa-encode 'ppu name
-         (append overrides '(:rt 3 :ra 4 :rb 5 :rs 6 :si #xFFFB :ui #x1234 :spr #x100))))
+         ;; bo 20: branch always (bc, bclr: plans need BO's bit 2, no CTR decrement)
+         (append overrides '(:rt 3 :ra 4 :rb 5 :rs 6 :si #xFFFB :ui #x1234 :spr #x100 :bo 20 :bi 6 :bf 2))))
 
 (defun hot (&rest pairs)
   "guest GPR, host register, ...: the block's aliases"

@@ -1,0 +1,166 @@
+r3000a addi 2^31-1 + 1 overflows          0000000000000004
+r3000a addi: rt unwritten                 0000000000000000
+r3000a addi 5 + -6                        00000000FFFFFFFF
+r3000a sub -2^31 - 5 overflows            0000000000000004
+r3000a sub 5 - -2^31 overflows            0000000000000004
+r3000a sub -1 - -2^31                     000000007FFFFFFF
+r3000a sub 5 - -1                         0000000000000006
+r3000a xori zero-extends                  000000001234A987
+r3000a srl #x80000000 >> 4                0000000008000000
+r3000a srl -1 >> 0 (sign-extends)         00000000FFFFFFFF
+r3000a sra #x80000000 >> 4                00000000F8000000
+r3000a sllv << 3                          0000000091A2B3C0
+r3000a sllv << 35 = << 3                  0000000091A2B3C0
+r3000a srlv >> 35 = >> 3                  0000000010000000
+r3000a srav >> 3                          00000000F0000000
+r3000a slti -1 < 0                        0000000000000001
+r3000a slti 5 < -1                        0000000000000000
+r3000a sltiu 5 < max                      0000000000000001
+r3000a sltiu max < max                    0000000000000000
+r3000a mult -1 * 5: lo                    00000000FFFFFFFB
+r3000a mult -1 * 5: hi                    00000000FFFFFFFF
+r3000a mult -2^31 * -2^31: hi             0000000040000000
+r3000a mult -2^31 * -2^31: lo             0000000000000000
+r3000a multu #xFFFFFFFF * 5: lo           00000000FFFFFFFB
+r3000a multu #xFFFFFFFF * 5: hi           0000000000000004
+r3000a div -7 / 5: lo                     00000000FFFFFFFF
+r3000a div -7 / 5: hi                     00000000FFFFFFFE
+r3000a div 5 / 0: lo = -1                 00000000FFFFFFFF
+r3000a div 5 / 0: hi = rs                 0000000000000005
+r3000a div -1 / 0: lo = +1                0000000000000001
+r3000a div -1 / 0: hi = rs                00000000FFFFFFFF
+r3000a div -2^31 / -1: lo                 0000000080000000
+r3000a div -2^31 / -1: hi                 0000000000000000
+r3000a divu #xFFFFFFFF / 5: lo            0000000033333333
+r3000a divu #xFFFFFFFF / 5: hi            0000000000000000
+r3000a divu / 0: lo = #xFFFFFFFF          00000000FFFFFFFF
+r3000a divu / 0: hi = rs                  0000000012345678
+r3000a mthi, mfhi                         0000000012345678
+r3000a mtlo, mflo                         00000000FFFFFFF9
+r3000a lb #x80                            00000000FFFFFF80
+r3000a lbu #x80                           0000000000000080
+r3000a lh #x0180                          0000000000000180
+r3000a lh #x4433                          0000000000004433
+r3000a lh #x8000                          00000000FFFF8000
+r3000a lhu #x8000                         0000000000008000
+r3000a lh misaligned                      0000000000000005
+r3000a lh misaligned: BadVAddr            0000000000003001
+r3000a lh misaligned: rt unwritten        000000000000004D
+r3000a lhu misaligned                     0000000000000005
+r3000a lw misaligned: BadVAddr            0000000000003002
+r3000a lwl +0: upper 8 bits               0000000080BBCCDD
+r3000a lwl +2: upper 24 bits              00000000FF0180DD
+r3000a lwl +3: whole word                 000000007FFF0180
+r3000a lwr +0: whole word                 000000007FFF0180
+r3000a lwr +1: lower 24 bits              00000000AA7FFF01
+r3000a lwr +7: lower 8 bits               00000000AABBCC44
+r3000a sb: the low byte                   0000000000000078
+r3000a sh: little-endian                  0000000000007856
+r3000a sh misaligned                      0000000000000006
+r3000a sh misaligned: BadVAddr            0000000000003013
+r3000a sh misaligned: nothing stored      0000000000000000
+r3000a swr+swl: the 8 bytes               0078563412000000
+r3000a swl +1: upper 16 bits              000000003412CCDD
+r3000a swr +3: lower 8 bits               000000003412CC78
+r3000a blez 5: not taken                  0000000000001008
+r3000a blez 0: taken                      0000000000000FFC
+r3000a bgtz 5: taken                      0000000000001014
+r3000a bgtz -2^31: not taken              0000000000001008
+r3000a bltz -1: taken                     0000000000001014
+r3000a bgez -1: not taken                 0000000000001008
+r3000a bgez 0: taken                      0000000000001014
+r3000a bgezal -1: not taken               0000000000001008
+r3000a bgezal -1: linked anyway           0000000000001008
+r3000a bltzal -1: taken                   0000000000001014
+r3000a bltzal r31 < 0 (before the link)   0000000000001014
+r3000a bltzal r31: linked                 0000000000001008
+r3000a jalr target                        0000000000005000
+r3000a jalr link                          0000000000001008
+r3000a jalr rd = rs: old target           0000000000006000
+r3000a jalr rd = rs: linked               0000000000001008
+r3000a syscall                            0000000000000002
+r3000a break                              0000000000000003
+r5900  addi 2^31-1 + 1 overflows          0000000000000004
+r5900  addi: rt unwritten                 0000000000000000
+r5900  addi 5 + -6                        FFFFFFFFFFFFFFFF
+r5900  sub -2^31 - 5 overflows            0000000000000004
+r5900  sub 5 - -2^31 overflows            0000000000000004
+r5900  sub -1 - -2^31                     000000007FFFFFFF
+r5900  sub 5 - -1                         0000000000000006
+r5900  xori zero-extends                  000000001234A987
+r5900  srl #x80000000 >> 4                0000000008000000
+r5900  srl -1 >> 0 (sign-extends)         FFFFFFFFFFFFFFFF
+r5900  sra #x80000000 >> 4                FFFFFFFFF8000000
+r5900  sllv << 3                          FFFFFFFF91A2B3C0
+r5900  sllv << 35 = << 3                  FFFFFFFF91A2B3C0
+r5900  srlv >> 35 = >> 3                  0000000010000000
+r5900  srav >> 3                          FFFFFFFFF0000000
+r5900  slti -1 < 0                        0000000000000001
+r5900  slti 5 < -1                        0000000000000000
+r5900  sltiu 5 < max                      0000000000000001
+r5900  sltiu max < max                    0000000000000000
+r5900  mult -1 * 5: lo                    FFFFFFFFFFFFFFFB
+r5900  mult -1 * 5: hi                    FFFFFFFFFFFFFFFF
+r5900  mult -2^31 * -2^31: hi             0000000040000000
+r5900  mult -2^31 * -2^31: lo             0000000000000000
+r5900  multu #xFFFFFFFF * 5: lo           FFFFFFFFFFFFFFFB
+r5900  multu #xFFFFFFFF * 5: hi           0000000000000004
+r5900  div -7 / 5: lo                     FFFFFFFFFFFFFFFF
+r5900  div -7 / 5: hi                     FFFFFFFFFFFFFFFE
+r5900  div 5 / 0: lo = -1                 FFFFFFFFFFFFFFFF
+r5900  div 5 / 0: hi = rs                 0000000000000005
+r5900  div -1 / 0: lo = +1                0000000000000001
+r5900  div -1 / 0: hi = rs                FFFFFFFFFFFFFFFF
+r5900  div -2^31 / -1: lo                 FFFFFFFF80000000
+r5900  div -2^31 / -1: hi                 0000000000000000
+r5900  divu #xFFFFFFFF / 5: lo            0000000033333333
+r5900  divu #xFFFFFFFF / 5: hi            0000000000000000
+r5900  divu / 0: lo = #xFFFFFFFF          FFFFFFFFFFFFFFFF
+r5900  divu / 0: hi = rs                  0000000012345678
+r5900  mthi, mfhi                         0000000012345678
+r5900  mtlo, mflo                         FFFFFFFFFFFFFFF9
+r5900  lb #x80                            FFFFFFFFFFFFFF80
+r5900  lbu #x80                           0000000000000080
+r5900  lh #x0180                          0000000000000180
+r5900  lh #x4433                          0000000000004433
+r5900  lh #x8000                          FFFFFFFFFFFF8000
+r5900  lhu #x8000                         0000000000008000
+r5900  lh misaligned                      0000000000000005
+r5900  lh misaligned: BadVAddr            0000000000003001
+r5900  lh misaligned: rt unwritten        000000000000004D
+r5900  lhu misaligned                     0000000000000005
+r5900  lw misaligned: BadVAddr            0000000000003002
+r5900  lwl +0: upper 8 bits               FFFFFFFF80BBCCDD
+r5900  lwl +2: upper 24 bits              FFFFFFFFFF0180DD
+r5900  lwl +3: whole word                 000000007FFF0180
+r5900  lwr +0: whole word                 000000007FFF0180
+r5900  lwr +1: lower 24 bits              FFFFFFFFAA7FFF01
+r5900  lwr +7: lower 8 bits               FFFFFFFFAABBCC44
+r5900  sb: the low byte                   0000000000000078
+r5900  sh: little-endian                  0000000000007856
+r5900  sh misaligned                      0000000000000006
+r5900  sh misaligned: BadVAddr            0000000000003013
+r5900  sh misaligned: nothing stored      0000000000000000
+r5900  swr+swl: the 8 bytes               0078563412000000
+r5900  swl +1: upper 16 bits              000000003412CCDD
+r5900  swr +3: lower 8 bits               000000003412CC78
+r5900  blez 5: not taken                  0000000000001008
+r5900  blez 0: taken                      0000000000000FFC
+r5900  bgtz 5: taken                      0000000000001014
+r5900  bgtz -2^31: not taken              0000000000001008
+r5900  bltz -1: taken                     0000000000001014
+r5900  bgez -1: not taken                 0000000000001008
+r5900  bgez 0: taken                      0000000000001014
+r5900  bgezal -1: not taken               0000000000001008
+r5900  bgezal -1: linked anyway           0000000000001008
+r5900  bltzal -1: taken                   0000000000001014
+r5900  bltzal r31 < 0 (before the link)   0000000000001014
+r5900  bltzal r31: linked                 0000000000001008
+r5900  jalr target                        0000000000005000
+r5900  jalr link                          0000000000001008
+r5900  jalr rd = rs: old target           0000000000006000
+r5900  jalr rd = rs: linked               0000000000001008
+r5900  syscall                            0000000000000002
+r5900  break                              0000000000000003
+0 wrong
+[exit 0]

@@ -1,0 +1,51 @@
+r3000a addu -1 + 5                  0000000000000004
+r3000a addu 2^31-1 + 5              0000000080000004
+r3000a add overflows                0000000000000004
+r3000a add: rd unwritten            0000000000000000
+r3000a add -1 + 5                   0000000000000004
+r3000a subu 0 - 5                   00000000FFFFFFFB
+r3000a addiu 5 + -32768             00000000FFFF8005
+r3000a andi zero-extends            0000000000008001
+r3000a ori                          0000000000008005
+r3000a lui #x8001                   0000000080010000
+r3000a nor 0 5                      00000000FFFFFFFA
+r3000a sll 2^31-1 << 1              00000000FFFFFFFE
+r3000a slt -1 < 5                   0000000000000001
+r3000a sltu #xFFFFFFFF < 5          0000000000000000
+r3000a addiu r0 is dropped          0000000000000000
+r3000a sw: byte at #x1FFC           0000000000000004
+r3000a sw: byte at #x1FFF           0000000000000081
+r3000a lw: in its delay slot        0000000000000011
+r3000a lw: the value in flight      0000000081020304
+r3000a lw misaligned                0000000000000005
+r3000a bne taken, -8                0000000000000FFC
+r3000a bne not taken                0000000000001008
+r3000a jal target                   0000000000400010
+r3000a jal link                     0000000000001008
+r3000a jalx is illegal              0000000000000001
+r5900  addu -1 + 5                  0000000000000004
+r5900  addu 2^31-1 + 5              FFFFFFFF80000004
+r5900  add overflows                0000000000000004
+r5900  add: rd unwritten            0000000000000000
+r5900  add -1 + 5                   0000000000000004
+r5900  subu 0 - 5                   FFFFFFFFFFFFFFFB
+r5900  addiu 5 + -32768             FFFFFFFFFFFF8005
+r5900  andi zero-extends            0000000000008001
+r5900  ori                          0000000000008005
+r5900  lui #x8001                   FFFFFFFF80010000
+r5900  nor 0 5                      FFFFFFFFFFFFFFFA
+r5900  sll 2^31-1 << 1              FFFFFFFFFFFFFFFE
+r5900  slt -1 < 5                   0000000000000001
+r5900  sltu #xFFFFFFFF < 5          0000000000000000
+r5900  addiu r0 is dropped          0000000000000000
+r5900  sw: byte at #x1FFC           0000000000000004
+r5900  sw: byte at #x1FFF           0000000000000081
+r5900  lw -4(r6)                    FFFFFFFF81020304
+r5900  lw misaligned                0000000000000005
+r5900  bne taken, -8                0000000000000FFC
+r5900  bne not taken                0000000000001008
+r5900  jal target                   0000000000400010
+r5900  jal link                     0000000000001008
+r5900  jalx is illegal              0000000000000001
+0 wrong
+[exit 0]

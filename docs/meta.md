@@ -278,13 +278,22 @@ and are "not proved" in this sense.
 
 | Pair | Coverings | Proved | Refuted | Unsupported | Solver and blasting time |
 |---|---|---|---|---|---|
-| PowerPC → x86-64 (`ppcx86p.lisp`) | 45 | 45 | 0 | 0 | 1.1 s (mulli, mullw, mulld: 0.2 s each) |
+| PowerPC → x86-64 (`ppcx86p.lisp`) | 146 variants of 93 instructions | 146 | 0 | 0 | 11 s (mulld, mullw with oe = 1: 0.9–1.1 s each) |
 | SPU → SPIR-V (`spuspvp.lisp`) | 24 | 24 | 0 | 0 | 0.15 s |
 | RV64 → RV64 (`rv64rv64p.lisp`) | 9 | 9 | 0 | 0 | 0.12 s |
 
+A PPU variant is proved write by write (each GPR, state slot and store)
+under its guards, with the register fields free: two register fields
+with equal values name one register (Ackermann's constraints on the
+register file, as on memory), so guards such as `(/= ra rt)` and the
+`(RA|0)` forms are proved, not assumed. A static choice of a plan is an
+`if` on fields. The variant's own register numbers are never needed
+(the report counts variants that would need them as "pinned": none).
+
 `tests/isel/prove.lisp` also checks the bit-blaster against CL on 164
-operation instances, and proves or refutes a set of identities
-(isel_prove, isel_prove_rv64).
+operation instances, proves or refutes a set of identities, and refutes
+wrong plans (add's for subf, rlwinm's for rlwimi) (isel_prove,
+isel_prove_rv64).
 
 ### Rule cache
 

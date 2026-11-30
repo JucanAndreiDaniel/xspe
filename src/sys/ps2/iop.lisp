@@ -1,0 +1,404 @@
+;;;; iop.lisp - the IOP as HLE at the SIF level: the SIF command protocol, RPC servers of the IOP's modules (fileio, cdvd, loadfile, heap, pad, mc, sound).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; No IOP code runs: the EE's SIF libraries (sifcmd, sifrpc, in the
+;;;; game) talk to this description. What the EE sends with SifSetDma
+;;;; (sys.lisp) arrives at SIF-DMA; what the IOP would send back is queued
+;;;; and delivered one packet at a time into the EE's command buffer, with
+;;;; DMA channel 5 (SIF0)'s interrupt, the EE's handler taking it and
+;;;; calling isceSifSetDChain when done. As Play!'s SIF [PLAY]
+;;;; (Source/ee/SIF.cpp, SifDefs.h; ps2sdk's sifcmd.c, sifrpc.c [PS2SDK]):
+;;;;
+;;;;   header (16 bytes): psize 0-7, dsize 8-31; dest; cid; opt
+;;;;   #x80000002 INIT    opt 0: the EE's receive buffer at +16; opt 1:
+;;;;                      answered by SET_SREG (#x80000001) index 0 value 1
+;;;;   #x80000009 BIND    recordId packetAddr rpcId clientDataAddr serverId
+;;;;   #x8000000A CALL    ... rpcNumber sendSize recv recvSize recvMode serverDataAddr
+;;;;   #x8000000C RDATA   ... receiveDataAddr srcPtr dstPtr size (IOP -> EE)
+;;;;   #x80000008 the answer (RPC_END): recordId packetAddr rpcId
+;;;;                      clientDataAddr cid serverDataAddr buffer cbuffer
+;;;;
+;;;; Every bind succeeds (a server's data is its id xor #xACACACAC, its
+;;;; receive buffer the token #xDEADBEF0: data sent there stays in EE
+;;;; memory, where the call's server reads it). A call runs the server's
+;;;; function at once and writes its answer into the EE's receive buffer;
+;;;; a server that answers later (the cdvd callback server) does not
+;;;; answer. SMFLG reads as initialised, SUBADDR is the IOP's command
+;;;; buffer. The modules' interfaces follow Play!'s HLE modules (Iop_*.cpp)
+;;;; and ps2sdk's headers, cited per server.
+
+(in-package :sys.ps2)
+
+(defconstant +sif-cmd-buf+ #x0001F000)    ; the IOP's command buffer (SUBADDR)
+(defconstant +rpc-recv+ #xDEADBEF0)
+(defconstant +rpc-xor+ #xACACACAC)
+
+(declaim (type (unsigned-byte 32) *sif-ee-recv* *sif-data* *sif-data-size* *sif-mainaddr* *sifq-head*
+               *sifq-tail* *sif-busy* *iop-heap* *iop-modules* *iop-calls* *iop-unknown*)
+         (type (simple-array (unsigned-byte 32) (1024)) *sifq*)
+         (type (simple-array (unsigned-byte 32) (8)) *sif-sreg*))
+(defparameter *sif-ee-recv* 0)            ; the EE's command buffer (physical)
+(defparameter *sif-data* 0)               ; where the last RPC's data were sent from (physical)
+(defparameter *sif-data-size* 0)
+(defparameter *sif-mainaddr* 0)
+(defparameter *sifq* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)) ; 64 packets of 16 words
+(defparameter *sifq-head* 0)
+(defparameter *sifq-tail* 0)
+(defparameter *sif-busy* 0)               ; 1: a packet delivered and not yet taken
+(defparameter *sif-sreg* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-heap* #x00100000)      ; the IOP heap's next block (sceSifAllocIopHeap)
+(defparameter *iop-modules* 0)            ; modules "loaded"
+(defparameter *iop-calls* 0)
+(defparameter *iop-unknown* 0)
+
+(defun sif-get-reg (r)
+  (declare (type (unsigned-byte 32) r))
+  (case r
+    (1 *sif-mainaddr*) (2 +sif-cmd-buf+) (3 0) (4 +sif-smflg+)
+    (#x80000000 0) (#x80000002 1)
+    (t 0)))
+
+(defun sif-set-reg (r v)
+  (declare (type (unsigned-byte 32) r v))
+  (when (= r 1) (setq *sif-mainaddr* v))
+  nil)
+
+;;; ---- packets to the EE ----------------------------------------------------------------------
+
+(declaim (type (simple-array (unsigned-byte 32) (16)) *sifq-stage*))
+(defparameter *sifq-stage* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun sifq-push (words)
+  "queue a packet of WORDS words (in *SIFQ-STAGE*)"
+  (declare (type (unsigned-byte 32) words))
+  (let ((slot (* 16 (logand *sifq-tail* 63))))
+    (dotimes (i 16) (setf (aref *sifq* (+ slot i)) (if (< i words) (aref *sifq-stage* i) 0)))
+    (setq *sifq-tail* (wrap 32 (+ *sifq-tail* 1))))
+  nil)
+
+
+(defun sif-rend (req cid server buffer)
+  "queue the RPC_END answer to the request at flat REQ (of command CID)"
+  (declare (type (unsigned-byte 32) req cid server buffer))
+  (let ((s *sifq-stage*))
+    (setf (aref s 0) 48 (aref s 1) (ram-read32 (+ req 4)) (aref s 2) #x80000008 (aref s 3) 0
+          (aref s 4) (ram-read32 (+ req 16)) (aref s 5) (ram-read32 (+ req 20)) (aref s 6) (ram-read32 (+ req 24))
+          (aref s 7) (ram-read32 (+ req 28)) (aref s 8) cid (aref s 9) server (aref s 10) buffer
+          (aref s 11) (if (= cid #x80000009) #xDEADCAFE 0))
+    (sifq-push 12))
+  nil)
+
+(defun sif-deliver ()
+  "the next queued packet into the EE's command buffer, with SIF0's interrupt, when the last one
+   was taken (isceSifSetDChain, or the handler cleared its header's size)"
+  (when (and (= *sif-busy* 1) (/= *sif-ee-recv* 0) (= (ram-read8 *sif-ee-recv*) 0))
+    (setq *sif-busy* 0))
+  (when (and (= *sif-busy* 0) (/= *sifq-head* *sifq-tail*) (/= *sif-ee-recv* 0))
+    (let ((slot (* 16 (logand *sifq-head* 63))) (words (ceiling (logand (aref *sifq* (* 16 (logand *sifq-head* 63))) #xFF) 4)))
+      (dotimes (i words) (ram-write32 (+ *sif-ee-recv* (* 4 i)) (aref *sifq* (+ slot i))))
+      (setq *sifq-head* (wrap 32 (+ *sifq-head* 1)) *sif-busy* 1)
+      (setf (d-stat) (logior (d-stat) (ash 1 5)))))
+  nil)
+
+(defun sif-packet-processed ()
+  (setq *sif-busy* 0)
+  nil)
+
+;;; ---- packets from the EE ---------------------------------------------------------------------
+
+(defun sif-dma (src dst size attr)
+  "one transfer of SifSetDma: SIZE bytes from the EE's SRC to the IOP's DST"
+  (declare (type (unsigned-byte 32) src dst size attr) (ignore attr))
+  (let ((s (ee-addr src)))
+    (cond ((= dst +rpc-recv+) (setq *sif-data* s *sif-data-size* size))
+          ((= dst +sif-cmd-buf+) (sif-command s))
+          ((= dst 0) (when (>= *kern-log* 1) (say 0 "sif: IOP reset requested")))
+          (t (guest-move (+ +iop-flat+ (logand dst (- +iop-size+ 1))) s (min size +iop-size+)))))
+  nil)
+
+(defun sif-command (p)
+  "a command packet at flat P"
+  (declare (type (unsigned-byte 32) p))
+  (let ((cid (ram-read32 (+ p 8))))
+    (case cid
+      (#x80000002
+       (if (= (ram-read32 (+ p 12)) 0)
+           (setq *sif-ee-recv* (ee-addr (ram-read32 (+ p 16))))
+           (let ((s *sifq-stage*))
+             (setf (aref s 0) 24 (aref s 1) 0 (aref s 2) #x80000001 (aref s 3) 0 (aref s 4) 0 (aref s 5) 1)
+             (sifq-push 6))))
+      (#x80000009
+       (let ((sid (ram-read32 (+ p 32))))
+         (when (>= *kern-log* 1) (say 0 "sif: bind " (hex sid 8)))
+         (sif-rend p cid (logxor sid +rpc-xor+) +rpc-recv+)))
+      (#x8000000A
+       (let* ((sid (logxor (ram-read32 (+ p 52)) +rpc-xor+)) (fn (ram-read32 (+ p 32)))
+              (send (ram-read32 (+ p 36))) (recv (ram-read32 (+ p 40))) (recv-size (ram-read32 (+ p 44))))
+         (setq *iop-calls* (+ *iop-calls* 1))
+         (when (>= *kern-log* 2)
+           (say 0 "sif: call " (hex sid 8) " fn " (hex fn 4) " send " (udec send) " recv " (hex recv 8) " "
+                (udec recv-size)))
+         (when (= (iop-rpc sid fn *sif-data* send (if (= recv 0) 0 (ee-addr recv)) recv-size) 1)
+           (sif-rend p cid 0 0))))
+      (#x8000000C
+       (let ((dst (ee-addr (ram-read32 (+ p 36)))) (src (ram-read32 (+ p 32))) (size (ram-read32 (+ p 40))))
+         (guest-move dst (+ +iop-flat+ (logand src (- +iop-size+ 1))) size)
+         (let ((s *sifq-stage*))
+           (setf (aref s 0) 48 (aref s 1) (ram-read32 (+ p 4)) (aref s 2) #x80000008 (aref s 3) 0
+                 (aref s 4) (ram-read32 (+ p 16)) (aref s 5) (ram-read32 (+ p 20)) (aref s 6) (ram-read32 (+ p 24))
+                 (aref s 7) (ram-read32 (+ p 28)) (aref s 8) cid (aref s 9) 0 (aref s 10) 0 (aref s 11) 0)
+           (sifq-push 12))))
+      ;; SET_SREG from the EE: the IOP's register; the EE waits for the same in its own
+      ;; (a handshake of the msifrpc/network start-up: answered with SET_SREG back, TODO: the
+      ;; module that really does)
+      (#x80000001
+       (let ((s *sifq-stage*))
+         (setf (aref s 0) 24 (aref s 1) 0 (aref s 2) #x80000001 (aref s 3) 0
+               (aref s 4) (ram-read32 (+ p 16)) (aref s 5) (ram-read32 (+ p 20)))
+         (sifq-push 6)))
+      ;; MSIFRPC (multi-threaded RPC, ps2sdk's iop/system/msifrpc [PS2SDK]), answered with
+      ;; #x80000018 packets as that module's server threads answer: a bind (#x80000019) with the
+      ;; request's packet address and client, a server (its id xor #xACACACAC) and a receive
+      ;; buffer, as if every server existed (the network modules' are not HLE: the games' network
+      ;; libraries wait for them); a call (#x8000001A) at once, its answer's first word 0; an
+      ;; unbind (#x8000001D)
+      ((#x80000019 #x8000001A #x8000001D)
+       (let ((s *sifq-stage*))
+         (dotimes (i 16) (setf (aref s i) 0))
+         (setf (aref s 0) 64 (aref s 2) #x80000018 (aref s 5) (ram-read32 (+ p 20)) (aref s 7) (ram-read32 (+ p 28))
+               (aref s 8) cid)
+         (when (= cid #x80000019)
+           (setf (aref s 9) (logxor (ram-read32 (+ p 32)) +rpc-xor+) (aref s 10) +rpc-recv+)
+           (when (>= *kern-log* 1) (say 0 "sif: mbind " (hex (ram-read32 (+ p 32)) 8))))
+         (when (= cid #x8000001A)
+           (setq *iop-calls* (+ *iop-calls* 1) *iop-unknown* (+ *iop-unknown* 1))
+           (let ((recv (ram-read32 (+ p 40))))
+             (unless (or (= recv 0) (< (ram-read32 (+ p 44)) 4)) (ram-write32 (ee-addr recv) 0))))
+         (sifq-push 16)))
+      ((#x80000000 #x80000003) nil)
+      (otherwise
+       (say 0 "sif: command " (hex cid 8) " not handled"))))
+  nil)
+
+;;; ---- the RPC servers --------------------------------------------------------------------------
+
+(defmacro a32 (i) `(ram-read32 (+ args (* 4 ,i))))
+(defmacro r32 (i v) `(unless (or (= ret 0) (< ret-size (* 4 (+ ,i 1)))) (ram-write32 (+ ret (* 4 ,i)) (wrap 32 ,v))))
+
+;; open files of fileio: their disc sector, size and position
+(declaim (type (simple-array (unsigned-byte 32) (32)) *fd-lba* *fd-size* *fd-pos*)
+         (type (simple-array (unsigned-byte 8) (32)) *fd-used*))
+(defparameter *fd-lba* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fd-size* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fd-pos* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fd-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun iop-fileio (fn args ret ret-size)
+  "FILEIO (#x80000001), the old protocol (Play!'s FileIoHandler1000): 0 open(flags, name), 1
+   close(fd), 2 read(fd, ee buffer, size), 3 write, 4 lseek(fd, offset, whence), 12 getstat
+   (stat, name) -> 1 (answered)"
+  (declare (type (unsigned-byte 32) fn args ret ret-size))
+  (case fn
+    (0 (let ((name (+ args 4)))
+         (if (and (= (ram-read8 name) 99) (= (cd-lookup name (cstr-len name 256)) 0))   ; "c"drom0:
+             (let ((fd 0))
+               (declare (type (unsigned-byte 32) fd))
+               (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
+               (if (= fd 0)
+                   (r32 0 -24)
+                   (progn (setf (aref *fd-used* fd) 1 (aref *fd-lba* fd) *iso-file-lba* (aref *fd-size* fd) *iso-file-size*
+                                (aref *fd-pos* fd) 0)
+                          (when (>= *kern-log* 1) (say 0 "fileio: open " (text name (cstr-len name 256)) " -> " (udec fd)))
+                          (r32 0 fd))))
+             (progn
+               (when (>= *kern-log* 1) (say 0 "fileio: cannot open " (text name (cstr-len name 256))))
+               (r32 0 -2)))))
+    (1 (let ((fd (logand (a32 0) 31))) (setf (aref *fd-used* fd) 0) (r32 0 0)))
+    (2 (let* ((fd (logand (a32 0) 31)) (buf (ee-addr (a32 1))) (size (a32 2)))
+         (if (= (aref *fd-used* fd) 0)
+             (r32 0 -9)
+             (let ((n (min size (- (aref *fd-size* fd) (min (aref *fd-pos* fd) (aref *fd-size* fd))))))
+               (cd-read-bytes (aref *fd-lba* fd) (aref *fd-pos* fd) n buf)
+               (setf (aref *fd-pos* fd) (+ (aref *fd-pos* fd) n))
+               (r32 0 n)))))
+    (3 (r32 0 (a32 2)))
+    (4 (let* ((fd (logand (a32 0) 31)) (off (sext 32 (a32 1))) (whence (a32 2))
+              (base (case whence (0 0) (1 (aref *fd-pos* fd)) (t (aref *fd-size* fd)))))
+         (setf (aref *fd-pos* fd) (wrap 32 (max 0 (+ base off))))
+         (r32 0 (aref *fd-pos* fd))))
+    (12 (let ((name (+ args 4)))
+          (if (= (cd-lookup name (cstr-len name 256)) 0)
+              (let ((st (ee-addr (a32 0))))
+                (guest-zero st 64)
+                (ram-write32 st #x2124) (ram-write32 (+ st 4) 0) (ram-write32 (+ st 8) *iso-file-size*)
+                (r32 0 0))
+              (r32 0 -2))))
+    (t (r32 0 0)))
+  1)
+
+(defun iop-cdvd (sid fn args args-size ret ret-size)
+  "CDVDFSV (Play!'s Iop_Cdvdfsv.cpp): #x592 init, #x593 S-commands, #x595 N-commands (1 read),
+   #x596 callbacks (never answered), #x597 search file, #x59A/#x59C disk ready -> 1 to answer"
+  (declare (type (unsigned-byte 32) sid fn args args-size ret ret-size))
+  (case sid
+    (#x80000592 (r32 3 #xFF) 1)
+    (#x80000593
+     (case fn
+       (1 (r32 0 1) (r32 1 0) (r32 2 #x01010000))                      ; read the clock
+       (3 (r32 0 *disc-type*))                                         ; disk type
+       (4 (r32 0 0))                                                   ; error
+       (5 (r32 0 1) (r32 1 0))                                         ; tray
+       (#x0C (r32 0 10))                                               ; status: paused
+       ((#x16 #x22) (r32 0 1))
+       (#x27 (r32 0 1) (r32 1 0) (r32 2 0))
+       (t (r32 0 0)))
+     1)
+    (#x80000595
+     (case fn
+       (1 (let ((lsn (a32 0)) (count (a32 1)) (dst (ee-addr (a32 2))))
+            (when (>= *kern-log* 2) (say 0 "cdvd: read " (udec count) " from " (udec lsn) " to " (hex dst 8)))
+            (cd-read lsn count dst)
+            (r32 0 0)))
+       (4 (r32 0 1))
+       (#x0E (r32 0 2))
+       (t (r32 0 1)))
+     1)
+    (#x80000596 0)
+    (#x80000597
+     (let* ((path (+ args (if (= args-size #x124) #x20 #x24))))
+       (if (= (cd-lookup path (cstr-len path 256)) 0)
+           (progn (ram-write32 args *iso-file-lba*) (ram-write32 (+ args 4) *iso-file-size*)
+                  (when (>= *kern-log* 1) (say 0 "cdvd: search " (text path (cstr-len path 256)) " lsn " (udec *iso-file-lba*)))
+                  (r32 0 1))
+           (progn (when (>= *kern-log* 1) (say 0 "cdvd: search " (text path (cstr-len path 256)) " not found"))
+                  (r32 0 0))))
+     1)
+    ((#x8000059A #x8000059C) (r32 0 2) 1)
+    (t (r32 0 0) 1)))
+
+;;; ---- MCSERV (#x80000400): a formatted, empty card in each port ------------------------------------
+;;; Play!'s Iop_McServ.cpp [PLAY]: functions by id (the newer ids #x70-#x7C alike); answers at once.
+;;; GetInfo: type 2 (PS2 card), #x2000 free clusters, formatted, -1 for a new card then 0 (the
+;;; same card). Files: none (TODO: a card on the host, as the PS3's save data).
+
+(declaim (type (unsigned-byte 8) *mc-known*))
+(defparameter *mc-known* 0)               ; ports whose card was seen (bits)
+
+(defun iop-mcserv (fn args ret ret-size)
+  (declare (type (unsigned-byte 32) fn args ret ret-size))
+  (case fn
+    ((#xFE #x70) (r32 0 0) (r32 1 #x20A) (r32 2 #x20E))                  ; init: mcserv, mcman versions
+    ((#x01 #x78)                                                          ; GetInfo(port, slot, format, free, type, -, buffer)
+     (let ((port (logand (a32 1) 1)) (buf (ee-addr (a32 7))))
+       (unless (= buf 0)
+         (unless (= (a32 5) 0) (ram-write32 buf 2))
+         (unless (= (a32 4) 0) (ram-write32 (+ buf 4) #x2000))
+         (unless (= (a32 3) 0) (ram-write32 (+ buf #x90) 1)))
+       (r32 0 (if (logbitp port *mc-known*) 0 -1))
+       (setq *mc-known* (logior *mc-known* (ash 1 port)))))
+    ((#x02 #x71 #x0F #x79) (r32 0 -4))                                    ; open, delete: no such file
+    ((#x0D #x76) (r32 0 0))                                               ; getdir: no entries
+    ((#x05 #x73 #x06 #x74) (r32 0 -5))                                    ; read, write: no file
+    (#x15 (r32 0 1))                                                      ; slots
+    (#x12 (r32 0 #x2000))                                                 ; free entries
+    (t (r32 0 0)))
+  1)
+
+;;; ---- PADMAN (#x80000100 #x80000101 #x8000010F #x8000011F) -----------------------------------
+;;; Play!'s Iop_PadMan.cpp [PLAY]: the call's first word is the command (#x80000100 or 1 open,
+;;; #x80000105 set main mode, #x8000010D close, #x10 init, #x12 version, 8 actuator align); an
+;;; open names the EE's pad area, two frames of PADDATA (64 bytes: frame, state, request state,
+;;; ok, data[32] at 8, length at 40), PADDATA80 (the same, 128 bytes) or PADDATAEX (data at 0,
+;;; mode table #x50, frame #x58, length #x60, modes #x64-#x69, state #x70, ok #x72), told apart
+;;; by the #xFF its initial contents carry. At each vertical blank the open pads' frames get the
+;;; state "stable" (6), DualShock mode (#x70), and the buttons (data 2-3, active low) and sticks
+;;; (data 4-7, #x7F centred) of the platform's pad (HOST-PAD-STATE: the PS3's CELL_PAD digital
+;;; bytes, which have the DualShock's bit order, active high).
+
+(declaim (type (simple-array (unsigned-byte 32) (2)) *pad-addr*)
+         (type (simple-array (unsigned-byte 8) (2)) *pad-type*))
+(defparameter *pad-addr* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *pad-type* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)) ; 0 STD 1 STD80 2 EX
+
+(defun pad-frame-write (a type frame buttons axes)
+  "write a frame of pad data at flat A"
+  (declare (type (unsigned-byte 32) a frame buttons axes) (type (unsigned-byte 8) type))
+  (let ((d (if (= type 2) a (+ a 8))))
+    (if (= type 2)
+        (progn (ram-write32 (+ a #x58) frame) (ram-write32 (+ a #x60) 32)
+               (ram-write8 (+ a #x70) 6) (ram-write8 (+ a #x71) 0) (ram-write8 (+ a #x72) 1)
+               (ram-write8 (+ a #x64) 1) (ram-write8 (+ a #x65) #x70) (ram-write8 (+ a #x68) 4)
+               (ram-write8 (+ a #x69) 0) (ram-write16 (+ a #x50) 7))
+        (progn (ram-write32 a frame) (ram-write8 (+ a 4) 6) (ram-write8 (+ a 5) 0) (ram-write8 (+ a 6) 1)
+               (ram-write32 (+ a 40) 32)))
+    (ram-write8 d 0) (ram-write8 (+ d 1) #x70)
+    (ram-write8 (+ d 2) (logand (lognot (ldb (byte 8 0) buttons)) #xFF))
+    (ram-write8 (+ d 3) (logand (lognot (ldb (byte 8 8) buttons)) #xFF))
+    ;; the sticks: right x, right y, left x, left y (host: the same order from the top byte)
+    (ram-write8 (+ d 4) (ldb (byte 8 24) axes)) (ram-write8 (+ d 5) (ldb (byte 8 16) axes))
+    (ram-write8 (+ d 6) (ldb (byte 8 8) axes)) (ram-write8 (+ d 7) (ldb (byte 8 0) axes)))
+  nil)
+
+(defun pad-update (frame)
+  "the open pads' areas, at a vertical blank"
+  (declare (type (unsigned-byte 32) frame))
+  (dotimes (port 2)
+    (let ((a (aref *pad-addr* port)))
+      (unless (= a 0)
+        (let* ((st (host-pad-state port)) (buttons (if (logbitp 32 st) (ldb (byte 16 0) st) 0))
+               (axes (if (logbitp 32 st) (host-pad-axes port) #x80808080))
+               (type (aref *pad-type* port)) (size (if (= type 0) 64 128)))
+          (pad-frame-write a type frame buttons axes)
+          (pad-frame-write (+ a size) type (+ frame 1) buttons axes)))))
+  nil)
+
+(defun iop-padman (args ret ret-size)
+  (declare (type (unsigned-byte 32) args ret ret-size))
+  (let ((cmd (a32 0)) (port (logand (a32 1) 1)))
+    (case cmd
+      ((1 #x80000100)
+       (let ((a (ee-addr (a32 4))))
+         (setf (aref *pad-addr* port) a
+               (aref *pad-type* port) (cond ((and (= (ram-read8 a) #xFF) (= (ram-read8 (+ a #x80)) #xFF)) 2)
+                                            ((and (= (ram-read8 (+ a 8)) #xFF) (= (ram-read8 (+ a #x88)) #xFF)) 1)
+                                            (t 0)))
+         (when (>= *kern-log* 1) (say 0 "pad: open port " (udec port) " area " (hex a 8) " type " (udec (aref *pad-type* port))))
+         (pad-update 0)
+         (r32 3 1)))
+      (#x8000010D (setf (aref *pad-addr* port) 0) (r32 3 1))
+      (#x12 (r32 3 #x400))
+      (8 (r32 5 1))
+      (t (r32 3 1))))
+  1)
+
+(defun iop-rpc (sid fn args args-size ret ret-size)
+  "server SID's function FN, its data at flat ARGS, its answer to flat RET -> 1 to answer now"
+  (declare (type (unsigned-byte 32) sid fn args args-size ret ret-size))
+  (cond
+    ((= sid #x80000001) (iop-fileio fn args ret ret-size))
+    ((= sid #x80000003)                                    ; the IOP heap: 1 alloc(size), 2 free
+     (if (= fn 1)
+         (let ((p *iop-heap*)) (setq *iop-heap* (+ *iop-heap* (* 256 (ceiling (a32 0) 256)))) (r32 0 p))
+         (r32 0 0))
+     1)
+    ((= sid #x80000006)                                    ; LOADFILE: 0 load module (Play!'s Loadcore)
+     (if (= fn #xFF)
+         ;; its initialisation answers the module's version, which the EE's library compares
+         ;; with its own (Play!'s CLoadcore::Initialize answers "2020" or "2000" by game): here
+         ;; "2710", the release of Vib-Ripple's libraries (TODO: chosen by the game)
+         (r32 0 #x30313732)
+         (progn
+           (when (= fn 0)
+             (setq *iop-modules* (+ *iop-modules* 1))
+             (when (>= *kern-log* 1) (say 0 "iop: load module " (text (+ args 8) (cstr-len (+ args 8) 252)))))
+           (r32 0 (+ 1 *iop-modules*)) (r32 1 0)))
+     1)
+    ((and (>= sid #x80000592) (<= sid #x8000059C)) (iop-cdvd sid fn args args-size ret ret-size))
+    ((= sid #x80000400) (iop-mcserv fn args ret ret-size))
+    ((or (= sid #x80000100) (= sid #x80000101) (= sid #x8000010F) (= sid #x8000011F)) (iop-padman args ret ret-size))
+    ;; a server without HLE (a game's own module: Vib-Ripple's ISND.IRX is #x8027): its answer's
+    ;; first word 0, what such modules return for done, idle, no error (TODO: their protocols)
+    (t (setq *iop-unknown* (+ *iop-unknown* 1))
+       (when (>= *kern-log* 2) (say 0 "iop: server " (hex sid 8) " fn " (hex fn 4) " has no HLE"))
+       (r32 0 0)
+       1)))

@@ -63,7 +63,12 @@ by what things are, not by the PS3:
   host's `LPS3_COST_CPU`.
 * **Machines.** `src/sys/<machine>` is a machine: the guest ISAs it needs,
   its firmware (HLE) and its loader. `src/lib` has the formats any machine
-  may use (ELF, ISO 9660, AES, inflate, SHA-1).
+  may use (ELF, ISO 9660, AES, inflate, SHA-1). The PS3 is the first; the
+  PS1 (`-DLPS3_MACHINE=ps1`, src/sys/ps1/README.md) the second: its
+  `machine.cmake` routes the R3000A's memory accesses through its memory
+  map (`LPS3_MIPS_BUS`), runs its guests interpreted
+  (`LPS3_MACHINE_INTERP`) and shows its frames with its own glue
+  (`LPS3_MACHINE_PRESENTER OFF`).
 * **Pairs.** A guest/host pair that the translators cover has its own
   front-end, named for the pair (`src/isel/ppcx86.lisp`,
   `src/isel/spuspv.lisp`, `src/rec/ppcx86.lisp`); the matcher and the
@@ -101,12 +106,21 @@ src/isa/rsx       the RSX (GPU): methods on the abstract graphics state, the FIF
 src/isa/x86       x86-64: encodings and semantics (gen/ from the SDM), cost models
 src/isa/spirv     SPIR-V: encodings and semantics (gen/ from the grammar), cost models
 src/isa/rv64      RISC-V RV64: the skeleton of a new ISA in both roles (gen/ from riscv-opcodes; isa.md)
+src/isa/mips      MIPS: the PS1's R3000A and the PS2's R5900 as models of one description (gen/ from binutils)
+src/isa/psxgpu    the PS1's GPU: GP0/GP1 commands on the abstract graphics state and VRAM, its reference rasterizer
+src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, a reference rasterizer
+src/isa/vu        the PS2's vector units in micro mode (upper and lower ISAs) and the VIF
 src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler, the sce libraries, by NID
 src/sys/ps3/loader  its loader: SELF/NPDRM, keys, PARAM.SFO, the disc, boot
+src/sys/ps1       the PlayStation: memory map, clock and interrupts, timers, DMA, CD-ROM, SIO
+                  (pads, memory cards), SPU, MDEC, its picture through Vulkan; main.lisp
+src/sys/ps1/bios  its BIOS, high-level emulated: the A/B/C tables, kernel, events, threads, boot
+src/sys/ps2       the PlayStation 2: the EE's bus and devices (DMAC, INTC, timers, GIF, VIF), the EE
+                  kernel and the IOP's modules as HLE, the loader, main.lisp (docs/run.md, "The PS2")
 src/present       the presenter: the abstract graphics state as Vulkan commands, shown
 src/isel          instruction selection: the generic matcher, pair front-ends
 src/rec           the recompiler (x86-64 host): the core, pair glue
@@ -114,7 +128,7 @@ src/run           around a machine in the emulator binary: the command line, set
                   pacing to real time; the machine's entry is src/sys/<machine>/main.lisp
 tools/ctil        the transpiler (C99): src/, lisp/prelude.lisp, resolute/
 tools/*gen        the generators of committed Lisp (sdmgen, spvgen, vkgen, rvgen, costgen)
-tests             ctest, mirroring src/ (tests/isa/ppc, tests/sys/ps3/lv2, ...)
+tests             ctest, mirroring src/ (tests/isa/ppc, tests/sys/ps3/lv2, tests/sys/ps1, ...)
 cmake             cpmutil, the dependency glue, the build's Vulkan limits (vklimits, vkdevice),
                   kit.cmake (the emulator binary)
 docs              this documentation

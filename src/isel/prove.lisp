@@ -293,6 +293,7 @@
 
   (defvar *prove-fields* nil "alist: field symbol -> width (an unsigned input)")
   (defvar *prove-reg-width* 64 "the width of a guest register (:reg r)")
+  (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
   (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): memory reads, for Ackermann's constraints")
   (defvar *prove-budget* 200000 "conflicts before a question is :unknown")
@@ -310,8 +311,9 @@
     "X as a constant integer when it is one (a number or a constant
      expression without leaves), else nil"
     (cond ((integerp x) x)
-          ((and (consp x) (member (car x) '(+ - * ash)) (every #'integerp (cdr x)) (null env))
-           (eval x))
+          ((and (consp x) (member (car x) '(+ - * ash)) (null env))
+           (let ((args (mapcar (lambda (a) (const-int a nil)) (cdr x))))
+             (and (every #'integerp args) (apply (symbol-function (car x)) args))))
           (t nil)))
 
   (defun mem-byte (addr)
@@ -345,9 +347,14 @@
        (let ((b (assoc x env)))
          (cond (b (cdr b))
                ((assoc x *prove-fields*) (leaf-input x (cdr (assoc x *prove-fields*))))
+               ((and (constantp x) (boundp x) (integerp (symbol-value x))) (bv-const (symbol-value x)))
                (t (unprovable "a free variable" x)))))
       ((atom x) (unprovable "not an integer" x))
       ((eq (car x) :reg) (leaf-input x *prove-reg-width*))
+      ((eq (car x) :slot)
+       (let ((w (cdr (assoc (second x) *prove-slots*))))
+         (unless w (unprovable "a state slot of unknown width" x))
+         (leaf-input x w)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
       (t (blast-form x env need))))
 
@@ -400,7 +407,14 @@
          (let ((spec (second args)))
            (let ((s (and (consp spec) (const-int (second spec) nil)))
                  (p (and (consp spec) (const-int (third spec) nil))))
-             (unless (and s p) (unprovable "a variable byte specifier" spec))
+             (unless s (unprovable "a variable field size" spec))
+             (unless p
+               ;; at a variable place: mask, shift and or
+               (let ((m (1- (ash 1 s))))
+                 (return-from blast-form
+                   (blast `(logior (logand ,(third args) (lognot (ash ,m ,(third spec))))
+                                   (ash (logand ,(first args) ,m) ,(third spec)))
+                          env need))))
              (let ((v (blast (first args) env s)) (old (blast (third args) env need)))
                (bv-make (bv-width (max (length old) (+ s p 1)) need)
                         (lambda (i) (if (and (>= i p) (< i (+ s p))) (bv-bit v (- i p)) (bv-bit old i))))))))
@@ -539,14 +553,25 @@
 
   ;; ---- the questions -------------------------------------------------------------
 
+  (defun register-number (x)
+    "the vector of register (:reg x)'s number: a field's value, or a constant"
+    (cond ((integerp x) (bv-const x))
+          ((and (symbolp x) (assoc x *prove-fields*)) (leaf-input x (cdr (assoc x *prove-fields*))))
+          (t nil)))
+
   (defun ackermann ()
-    "the literal: equal addresses read equal bytes (memory is a function)"
-    (let ((r 1))
-      (loop for (b1 . rest) on *prove-bytes*
-            do (dolist (b2 rest)
-                 (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
-                                            (bv-eq (cdr b1) (cdr b2)))))))
-      r))
+    "the literal: equal addresses read equal bytes (memory is a function),
+     and registers whose numbers are equal hold equal values (the register
+     file is one too: (:reg ra) and (:reg rb) are one register when ra = rb)"
+    (let ((r 1)
+          (regs (loop for (k . v) in *prove-inputs*
+                      when (and (consp k) (eq (car k) :reg) (register-number (second k)))
+                        collect (cons (register-number (second k)) v))))
+      (dolist (bytes (list *prove-bytes* regs) r)
+        (loop for (b1 . rest) on bytes
+              do (dolist (b2 rest)
+                   (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
+                                              (bv-eq (cdr b1) (cdr b2))))))))))
 
   (defun bv-value (v)
     "V's value in the last model"
@@ -570,25 +595,26 @@
         (:sat (list :refuted (counterexample)))
         (t (list :unknown)))))
 
-  (defmacro with-prover ((fields reg-width) &body body)
-    `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width)
+  (defmacro with-prover ((fields reg-width slots) &body body)
+    `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
            (*prove-inputs* nil) (*prove-bytes* nil))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
-  (defun prove-same (a b &key fields (reg-width 64) assume)
+  (defun prove-same (a b &key fields (reg-width 64) slots assume)
     "-> (:proved), (:refuted counterexample), (:unknown) or (:unsupported
      why): is integer expression A equal to B for every value of the guest
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
-     and of memory, where ASSUME (a test, or nil) holds?"
-    (with-prover (fields reg-width)
+     of the state SLOTS ((name . width) ...: (:slot name) leaves) and of
+     memory, where ASSUME (a test, or nil) holds?"
+    (with-prover (fields reg-width slots)
       (let* ((va (blast a nil nil)) (vb (blast b nil nil))
              (pre (if assume (blast-bool assume nil) 1)))
         (miter (logxor 1 (bv-eq va vb)) pre))))
 
-  (defun prove-store-same (a b &key fields (reg-width 64) assume)
+  (defun prove-store-same (a b &key fields (reg-width 64) slots assume)
     "as PROVE-SAME for two stores: the same bytes at the same addresses"
-    (with-prover (fields reg-width)
+    (with-prover (fields reg-width slots)
       (let ((sa (blast-store a nil)) (sb (blast-store b nil))
             (pre (if assume (blast-bool assume nil) 1)))
         (if (/= (length sa) (length sb))
@@ -604,16 +630,22 @@
     "the expression a PLAN (tile.lisp) computes: each tile's body with its
      operands LET-bound to what its children compute, as the machine sees
      them: (OPERAND kind expr) (a register holds (wrap 64 x), an immediate
-     its encoded bits...). TILES: the tile set the plan was made from."
-    (if (eq (car plan) :leaf)
-        (second plan)
-        (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
-          (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
-          `(let ,(loop for p in (getf tile :params)
-                       for k in (fourth plan)
-                       for c in (cddddr plan)
-                       collect (list p (funcall operand k (plan-expr c tiles operand))))
-             ,(getf tile :body)))))
+     its encoded bits...). TILES: the tile set the plan was made from. A
+     static choice (:static test a b) is (if test a b); a branch with no
+     cover (nil) is 0, the guards excluding it."
+    (cond
+      ((null plan) 0)
+      ((eq (car plan) :leaf) (second plan))
+      ((eq (car plan) :static)
+       `(if ,(second plan) ,(plan-expr (third plan) tiles operand) ,(plan-expr (fourth plan) tiles operand)))
+      (t
+       (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
+         (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
+         `(let ,(loop for p in (getf tile :params)
+                      for k in (fourth plan)
+                      for c in (cddddr plan)
+                      collect (list p (funcall operand k (plan-expr c tiles operand))))
+            ,(getf tile :body))))))
 
   ;; ---- reports ---------------------------------------------------------------------
 

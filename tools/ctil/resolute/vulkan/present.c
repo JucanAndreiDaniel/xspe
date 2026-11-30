@@ -42,7 +42,7 @@
 
 extern VkDevice CTIL_N(vk_device);    /* vulkan.c: extension commands are looked up through it */
 
-#define MAX_IMAGES 1024
+#define MAX_IMAGES 2048
 #define UPLOAD_SIZE (64u << 20)
 #define WRITEBACK_SIZE (16u << 20)
 #define TEXTURE_BINDINGS 20

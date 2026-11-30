@@ -161,7 +161,10 @@
           (gs texture u layout) (if (or (logbitp 5 f) (<= #x86 (logand f #x9F) #x88))
                                     (gfx-code texture-layout linear)
                                     (gfx-code texture-layout morton))
-          (gs texture u pitch) (ldb (byte 20 0) control3)
+          ;; a DXT texture without LN is packed, its pitch register ignored [RPCS3]
+          (gs texture u pitch) (if (and (<= #x86 (logand f #x9F) #x88) (not (logbitp 5 f)))
+                                   0
+                                   (ldb (byte 20 0) control3))
           (gs texture u width) width
           (gs texture u height) height
           (gs texture u depth) (if (= dim 3) (max 1 (ldb (byte 12 20) control3)) 1)
@@ -240,7 +243,10 @@
 ;; border texels (only linear textures here) a level has a texel more on
 ;; every side. A swizzled level is a Morton-ordered power-of-two block
 ;; array. Cube faces follow each other, a swizzled cube's aligned to 128
-;; bytes. DXT blocks are 4 x 4 texels, always linear.
+;; bytes. DXT blocks are 4 x 4 texels, always in rows: with LN at the
+;; pitch, without it packed (pitch 0 in the abstract state: each level's
+;; rows as long as its blocks, faces aligned to 128 bytes as a swizzled
+;; texture's) [RPCS3] (docs/refs.md).
 
 (defmacro define-rsx-format-block-side ()
   `(defun rsx-format-block-side (code)
@@ -283,7 +289,9 @@
     (declare (type u32 n))
     (dotimes (l levels)
       (setq n (+ n (rsx-texture-level-bytes code layout width height depth pitch border l))))
-    (if (= layout (gfx-code texture-layout morton)) (logand (+ n 127) (lognot 127)) n)))
+    (if (or (= layout (gfx-code texture-layout morton)) (and (= pitch 0) (= (rsx-format-block-side code) 4)))
+        (logand (+ n 127) (lognot 127))
+        n)))
 
 (defun rsx-texture-level-offset (code layout width height depth pitch border level)
   "where LEVEL starts in a face"

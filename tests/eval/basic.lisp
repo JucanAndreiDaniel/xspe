@@ -112,3 +112,7 @@
 ;; EVAL inside a block keeps the caller's exit frames (a RETURN after it)
 (defun eval-then-return () (dolist (c '(1 2 3) :none) (let ((g (eval 5))) (when (= c 2) (return (+ c g))))))
 (format t "eval then return ~A~%" (eval-then-return))
+;; removed keys do not fill a hash table: a missing key's probe ends
+(let ((h (make-hash-table :test 'equal)))
+  (dotimes (i 1000) (setf (gethash (list 'k i) h) i) (remhash (list 'k i) h))
+  (format t "after removals ~A ~A~%" (hash-table-count h) (gethash (list 'k -1) h)))

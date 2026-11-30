@@ -63,8 +63,16 @@ foreach(isa ${LPS3_GUESTS} ${LPS3_HOST} ${LPS3_GPU_ISAS})
     list(APPEND lps3_areas isa/${isa})
 endforeach()
 list(REMOVE_DUPLICATES lps3_areas)
-# isel before the presenter: the presenter runs the shader translator (isel/rsxspvt.lisp)
-list(APPEND lps3_areas isel present sys/${LPS3_MACHINE} ${LPS3_MACHINE_AREAS} rec run)
+# isel before the presenter: the presenter runs the shader translator (isel/rsxspvt.lisp).
+# src/present presents the RSX; a machine whose GPU it does not present sets
+# LPS3_MACHINE_PRESENTER OFF in its machine.cmake and shows its frames with
+# its own glue (the PS1: src/sys/ps1/present.lisp)
+if(NOT DEFINED LPS3_MACHINE_PRESENTER OR LPS3_MACHINE_PRESENTER)
+    set(lps3_presenter present)
+else()
+    set(lps3_presenter)
+endif()
+list(APPEND lps3_areas isel ${lps3_presenter} sys/${LPS3_MACHINE} ${LPS3_MACHINE_AREAS} rec run)
 foreach(area ${lps3_areas})
     get_filename_component(name ${area} NAME)
     string(TOUPPER ${name} AREA)
@@ -89,12 +97,16 @@ file(GLOB lps3_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${LPS3_HOST}/cost/*.lisp
 if(NOT lps3_host_costs)
     list(APPEND LPS3_HOST_MISSING "a cost model (src/isa/${LPS3_HOST}/cost/<model>.lisp, docs/cost.md)")
 endif()
-if(NOT lps3_isel_host_pairs)
+# A machine whose guests the build runs in their interpreters only sets
+# LPS3_MACHINE_INTERP in its machine.cmake (a new machine, before its pairs
+# and recompiler exist: the PS1, the PS2): its binary needs no isel pair and
+# no recompiler onto the CPU host.
+if(NOT lps3_isel_host_pairs AND NOT LPS3_MACHINE_INTERP)
     string(REPLACE ";" " " lps3_guest_names "${LPS3_GUESTS}")
     list(APPEND LPS3_HOST_MISSING
         "an isel pair for a guest of ${LPS3_MACHINE} (src/isel/<guest>${LPS3_HOST}.lisp, guests: ${lps3_guest_names}, docs/isel.md)")
 endif()
-if(NOT LPS3_REC)
+if(NOT LPS3_REC AND NOT LPS3_MACHINE_INTERP)
     list(APPEND LPS3_HOST_MISSING
         "a recompiler (its host layer, and src/rec/<guest>${LPS3_HOST}m.lisp and <guest>${LPS3_HOST}.lisp, docs/rec.md)")
 endif()

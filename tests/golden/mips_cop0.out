@@ -1,0 +1,48 @@
+reset: pc                                BFC00000
+reset: SR (BEV)                          00400000
+reset: PRId                              00000002
+mtc0 SR: the unused bits stay 0          F27FFF3F
+mtc0 Cause: only Sw (bits 8-9)           00000300
+mtc0 EPC: read only                      00001234
+mtc0 DCIC                                FF80F03F
+mfc0: the next instruction sees the old  00000007
+mfc0: then the new                       F27FFF3F
+rfe #x2D                                 0000002B
+syscall: ExcCode 8                       00000020
+syscall: EPC                             00001004
+syscall: SR mode stack pushed            0000040C
+syscall: pc at 80000080h                 80000080
+syscall: npc                             80000084
+break: ExcCode 9                         00000024
+break with BEV: pc at BFC00180h          BFC00180
+slot of a taken branch: Cause BD BT      C0000020
+slot of a taken branch: EPC              00001000
+slot of a taken branch: TAR              0000100C
+slot of a branch not taken: Cause BD     80000020
+slot of a branch not taken: EPC          00001000
+overflow: ExcCode 12                     00000030
+overflow: EPC                            00001008
+overflow: the load in flight landed      0000CAFE
+fetch at 1102h: ExcCode 4 (AdEL), no BD  00000010
+fetch at 1102h: EPC                      00001102
+fetch at 1102h: BadVaddr                 00001102
+sw at 2001h: ExcCode 5 (AdES)            00000014
+sw at 2001h: BadVaddr                    00002001
+interrupt: taken before the instruction  00000000
+interrupt: ExcCode 0, IP kept            00000400
+interrupt: EPC at the instruction        00001000
+interrupt: IEc cleared, pushed           00000404
+IEc clear: no interrupt                  00000001
+software interrupt (Sw0, Im0)            00001000
+user mode: mfc0 r16 (garbage) is allowed 00001004
+user mode: mfc0 SR: CpU, CE 0            0000002C
+user mode with CU0: mfc0 SR              10000002
+mfc0 r4: RI                              00000028
+tlbr: RI                                 00000028
+mfc1 (CU1 set): CpU, CE 1                1000002C
+cop3 command: CpU, CE 3                  3000002C
+lwc0: CpU, CE 0                          0000002C
+jr k0 / rfe: pc                          00001004
+jr k0 / rfe: SR popped                   00000003
+0 wrong
+[exit 0]

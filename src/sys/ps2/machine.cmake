@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The PlayStation 2: the Emotion Engine's R5900 core (MIPS, model r5900),
+# its vector units (src/isa/vu), the GS (src/isa/gs); the EE kernel and the
+# IOP's modules as HLE (src/sys/ps2/README.md). The binary interprets the
+# guests: there is no MIPS -> x86-64 recompiler yet.
+set(LPS3_GUESTS mips gs vu)
+set(LPS3_MACHINE_INTERP ON)
+set(LPS3_MACHINE_AREAS)
+# the EE's loads, stores and fetches go through its memory map (mem.lisp
+# defines src/isa/mips/bus.lisp's functions again); its picture is shown
+# by its own glue (present.lisp, hosts.lisp), not by src/present (the RSX's)
+set(LPS3_MIPS_BUS ON)
+set(LPS3_MACHINE_PRESENTER OFF)
+# the entry of the emulator binary
+set(LPS3_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

@@ -35,10 +35,28 @@
 ;; a machine defines ISO-READ again (encrypted sectors): no direct calls
 (declaim (notinline iso-read))
 
+;; Raw images. A CD image of whole sectors (a .bin of 2352-byte sectors,
+;; CD-ROM XA mode 2 form 1: 12 bytes sync, 4 header, 8 subheader, then
+;; the 2048 bytes of user data [ECMA130] 14.3) keeps each sector's data
+;; *ISO-RAW-SKIP* bytes into its *ISO-RAW-SIZE*; set both before
+;; ISO-ATTACH. The default is a plain image of 2048-byte sectors.
+(declaim (type u32 *iso-raw-size* *iso-raw-skip*))
+(defparameter *iso-raw-size* iso-sector)
+(defparameter *iso-raw-skip* 0)
+
 (defun iso-read-raw (lba n ea)
   "read N bytes from sector LBA on, as they lie on the image -> 0 or an error"
   (declare (type u32 lba n ea))
-  (if (= (host-file-read *iso-handle* (* lba iso-sector) ea n) n) 0 fmt-e-io))
+  (if (= *iso-raw-size* iso-sector)
+      (if (= (host-file-read *iso-handle* (* lba iso-sector) ea n) n) 0 fmt-e-io)
+      (let ((done 0) (s lba))
+        (declare (type u32 done s))
+        (loop while (< done n) do
+          (let ((k (min iso-sector (- n done))))
+            (unless (= (host-file-read *iso-handle* (+ (* s *iso-raw-size*) *iso-raw-skip*) (+ ea done) k) k)
+              (return-from iso-read-raw fmt-e-io))
+            (setq done (+ done k) s (+ s 1))))
+        0)))
 
 (defun iso-read (lba n ea)
   "read N bytes from sector LBA on to EA, whole sectors"
@@ -127,7 +145,7 @@
   "take the image open as host file H, with a 4 KiB staging buffer"
   (declare (type s32 h))
   (setq *iso-handle* h
-        *iso-sectors* (floor (max 0 (host-file-size h)) iso-sector)
+        *iso-sectors* (floor (max 0 (host-file-size h)) *iso-raw-size*)
         *iso-buf* (stage-alloc 4096))
   nil)
 

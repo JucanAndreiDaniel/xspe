@@ -106,3 +106,12 @@ cross-checks, with the label `oracle`:
 
 The autotests and `kit_disc` run the `kit` target ([run.md](run.md)),
 which `cmake --build build` builds with everything else.
+
+* **Another machine's build** (`-DLPS3_MACHINE=ps1`) runs its own tests
+  besides the ISAs' and the core's: tests/sys/ps1 (`ps1_dev`, the MDEC
+  against xps1emu's `ps1_mdecdiff`, and with the disc `ps1_disc` and
+  `ps1_game`, which boot Vib-Ribbon in that build's binary and compare
+  frame hashes; label `disc`). The PS3's machine tests (lv2, loader,
+  `kit_disc`, the autotests) and the presenter's are left out of it. The
+  GPU's tests (`psxgpu_cmd`, `psxgpu_rastdiff` against xps1emu's
+  rasterizer) are an ISA's and run in every build.

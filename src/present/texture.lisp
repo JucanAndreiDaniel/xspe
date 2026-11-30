@@ -7,7 +7,7 @@
 ;;;; fragment, 16..19 vertex), a combined image sampler.
 ;;;;
 ;;;;   images    guest texture -> image, keyed by address, format, size,
-;;;;             levels, kind, layout, pitch and border (256 entries,
+;;;;             levels, kind, layout, pitch and border (1024 entries,
 ;;;;             round-robin replacement of an entry not used in the frame).
 ;;;;             An entry is checked against guest memory once per frame when
 ;;;;             used: a hash of its bytes (all of them up to 64 KiB, else 256
@@ -21,7 +21,7 @@
 ;;;;             are or with bytes swapped by the device layer, or repacked
 ;;;;             block by block by code generated per format; swizzled
 ;;;;             (Morton) textures are read texel by texel in Z order
-;;;;   views     per image, format and component mapping (512 entries): the
+;;;;   views     per image, format and component mapping (2048 entries): the
 ;;;;             plan's mapping composed with the unit's remap; an _SRGB view
 ;;;;             format when gamma covers the colour channels and the host
 ;;;;             has one, else the shader decodes (control bits 8..11)
@@ -40,35 +40,35 @@
 
 (in-package :present)
 
-(defmacro present-textures () 256)
-(defmacro present-views () 512)
+(defmacro present-textures () 1024)
+(defmacro present-views () 2048)
 (defmacro present-samplers () 128)
 (defmacro present-units () 20)
-(defmacro present-max-images () 1024)
+(defmacro present-max-images () 2048)
 
 (defstruct (texcache (:conc-name tc-))
   ;; images: guest texture -> image
-  (address (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (256)))
-  (key (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)   ; the rest of the key, hashed
-   :type (simple-array (unsigned-byte 64) (256)))
-  (hash (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (256)))
-  (image (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256)))
-  (vkformat (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256)))
-  (checked (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0) ; frame + 1 of the last check
-   :type (simple-array (unsigned-byte 32) (256)))
+  (address (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (key (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)   ; the rest of the key, hashed
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (hash (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (image (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (vkformat (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (checked (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0) ; frame + 1 of the last check
+   :type (simple-array (unsigned-byte 32) (1024)))
   (count 0 :type u32)
   (next 0 :type u32)
   ;; views: (image, format, mapping, type) -> view
-  (view-image (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (512)))
-  (view-key (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (view-handle (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
+  (view-image (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (2048)))
+  (view-key (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2048)))
+  (view-handle (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (2048)))
   (view-count 0 :type u32)
   (view-next 0 :type u32)
   ;; samplers: hash of the sampler fields -> sampler
@@ -79,8 +79,8 @@
   (sampler-count 0 :type u32)
   (sampler-next 0 :type u32)
   ;; images used as attachments that were since sampled (render to texture), by image number
-  (sampled (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (1024)))
+  (sampled (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (2048)))
   ;; the dummy images per texture kind (d2 d3 cube d2-shadow cube-shadow), made on first use
   (dummy (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (6)))
@@ -96,7 +96,8 @@
   ;; counters
   (uploads 0 :type u32)
   (hits 0 :type u32)
-  (rtt 0 :type u32))
+  (rtt 0 :type u32)
+  (full 0 :type u32))                   ; uploads that did not fit in the frame's upload buffer
 
 (declaim (type texcache *texcache*))
 (defvar *texcache* (make-texcache))
@@ -106,7 +107,7 @@
   (declare (type texcache c))
   (setf (tc-count c) 0 (tc-next c) 0 (tc-view-count c) 0 (tc-view-next c) 0 (tc-sampler-count c) 0
         (tc-sampler-next c) 0 (tc-uploads c) 0 (tc-hits c) 0 (tc-rtt c) 0)
-  (dotimes (i 1024) (setf (aref (tc-sampled c) i) 0))
+  (dotimes (i (present-max-images)) (setf (aref (tc-sampled c) i) 0))
   (dotimes (i 6) (setf (aref (tc-dummy c) i) 0))
   nil)
 
@@ -283,6 +284,17 @@
     (setf (tc-uploads *texcache*) (+ (tc-uploads *texcache*) 1))
     0))
 
+(defun present-upload-entry (p g u use slot)
+  "upload unit U's texture into cache entry SLOT; one that does not fit in this frame's upload
+   buffer is uploaded again by the next frame that uses it"
+  (declare (type present p) (type gfx g) (type u8 u use) (type u32 slot))
+  (let ((c *texcache*))
+    (present-end-pass p)
+    (unless (= (present-upload-texture p g u use (aref (tc-image c) slot)) 0)
+      (setf (aref (tc-hash c) slot) 0
+            (tc-full c) (+ (tc-full c) 1)))
+    nil))
+
 (defun present-texture-image (p g u use)
   "the image of unit U's texture from guest memory, uploaded when new or changed -> its cache
    entry + 1, 0 when it cannot be made"
@@ -301,7 +313,7 @@
                (unless (= h (aref (tc-hash c) slot))
                  (setf (aref (tc-hash c) slot) h)
                  (present-end-pass p)
-                 (present-upload-texture p g u use (aref (tc-image c) slot)))))
+                 (present-upload-entry p g u use slot))))
            (setf (tc-hits c) (+ (tc-hits c) 1))
            (+ slot 1))
           (t
@@ -339,8 +351,7 @@
                (when (= image 0)
                  (setf (aref (tc-address c) slot) 0 (aref (tc-key c) slot) 0)
                  (return-from present-texture-image 0))
-               (present-end-pass p)
-               (present-upload-texture p g u use image)
+               (present-upload-entry p g u use slot)
                (+ slot 1)))))))
 
 ;;; ---- views and samplers ----------------------------------------------------------------------------

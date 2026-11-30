@@ -1,0 +1,93 @@
+# src/sys/ps2: the PlayStation 2
+
+`LPS3_MACHINE=ps2`. Package `SYS.PS2` (the machine, its HLE kernel and
+IOP; one package for the area's files) and `SYS.PS2.MAIN` (the binary's
+entry). Guests: `mips` (the EE's R5900; the R3000A model is loaded for a
+later IOP), `gs` (`src/isa/gs`), `vu` (`src/isa/vu`). The binary
+interprets the EE (`LPS3_MACHINE_INTERP`: no MIPS -> x86-64 recompiler
+yet). Firmware is HLE, as everywhere in the kit: no PS2 boot ROM is
+needed or read.
+
+| File | What |
+|---|---|
+| `machine.cmake`, `files.cmake` | the guests, `LPS3_MACHINE_INTERP`, the bus file, the entry |
+| `bus0.lisp` | loaded before the ISAs: the EE's loads, stores and fetches go through the bus (`src/isa/mips/state.lisp`, "A machine's bus") |
+| `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions |
+| `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |
+| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths |
+| `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts, VU0 shared with the EE's COP2 (VCALLMS) |
+| `kern.lisp` | the EE kernel: threads, the scheduler, semaphores, interrupt handlers and their dispatch, alarms |
+| `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
+| `load.lisp` | disc images (2048 or raw 2352-byte sectors), `cdrom0:` paths, SYSTEM.CNF's BOOT2, ELF32 |
+| `iop.lisp` | the IOP at the SIF level: the command protocol, RPC servers (fileio, cdvdfsv, loadfile, the IOP heap, mcserv, padman), MSIFRPC |
+| `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
+| `run.lisp` | the loop: EE slices, syscalls, interrupts, vertical blanks, timers, the IOP's answers |
+| `main.lisp` | the binary's entry (docs/run.md, "The PS2") |
+
+## Time
+
+A virtual clock in EE cycles (294.912 MHz), each instruction 2 cycles
+(an approximation). NTSC vertical blanks every 4 920 115 cycles (59.94
+Hz): VBLANK start (INTC 2), the GS's VSINT, the picture, the pads;
+VBLANK end 22 lines later (INTC 3). Timers count from the cycle they were
+set at. The EE runs in slices of at most 2000 instructions that end at
+the next event, at a syscall or an exception; between them the IOP's
+answers are delivered and interrupts taken. Transfers (DMA, GIF, VIF, VU
+programs) run to their end when started. With no thread ready the clock
+jumps to the next event.
+
+## The kernel (`kern.lisp`, `sys.lisp`)
+
+What Play!'s HLE kernel [PLAY] does, in Lisp: threads with priorities
+and the kernel's scheduling rules (no time slices; preemption at a
+syscall or after the interrupt handlers), semaphores, SleepThread /
+WakeupThread, Suspend/Resume, AddIntcHandler / AddDmacHandler chains
+(called until one returns a negative value), Enable/Disable Intc/Dmac,
+alarms (in H-blanks), SetGsCrt, GsPutIMR/GsGetIMR, SetVSyncFlag,
+SetSyscall (a table in RAM at `#x10000`, where Play!'s is, so that
+libkernel's FindAddress finds and patches it), SetupThread / SetupHeap,
+the SIF syscalls, GetOsdConfigParam (Japanese, 4:3). Handlers return to
+`addiu v1, zero, -#x1000; syscall` at `#x1000`, threads' functions to
+ExitThread at `#x1010`, custom syscalls to `#x1020`. Not done: event
+flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
+
+## The IOP (`iop.lisp`)
+
+No IOP code runs (the R3000A is there for an IOP in LLE later). The EE's
+SIF libraries, in the game, talk to the description: SifSetDma's
+transfers to the IOP's command buffer are commands (INIT, BIND, CALL,
+RDATA, SET_SREG, MSIFRPC's); data to other IOP addresses lands in the
+IOP's RAM; answers are queued and delivered one at a time with SIF0's
+DMA interrupt. Every bind succeeds. Servers:
+
+| Server | What |
+|---|---|
+| `#x80000001` FILEIO | open/close/read/lseek/getstat of `cdrom0:` files (the old protocol, Play!'s FileIoHandler1000) |
+| `#x80000003` | the IOP heap: allocations |
+| `#x80000006` LOADFILE | modules "load" (logged; their servers are HLE or answer 0); its init answers the version `2710` |
+| `#x80000592`-`#x8000059C` CDVDFSV | init, disk type (CD or DVD from the image), status, reads to EE memory, SearchFile, disk ready |
+| `#x80000400` MCSERV | a formatted, empty card in each port |
+| `#x80000100` ... PADMAN | the pad areas, written at each vertical blank from the platform's pad (`--pad-script`) |
+| MSIFRPC | binds and calls answered (the network modules are not HLE) |
+| any other | answered at once, the answer's first word 0 (a game's own IRX, as Vib-Ripple's ISND) |
+
+## Vib-Ripple (SCPS-11032)
+
+A CD image (`MODE2/2352`), BOOT2 `cdrom0:\SCPS_110.32;1`. With
+`--frames 1800` (30 s virtual) the game loads its modules, reads
+`VIBRI.DAT`, draws through VIF1 and VU1 (XGKICK to PATH1): the memory
+card check screen, then the network settings question (no provider
+settings: set them up here? circle / cross). Test `ps2_disc`. With
+`tests/sys/ps2/intro.pad` (cross, then circle) it goes on to "the
+network functions cannot be used" and, by frame 4300 (72 s virtual), to
+the intro's 3D scene: textured, Gouraud-shaded geometry transformed by
+VU1 programs. Test `ps2_disc_3d`. The interpreter runs the EE at 40-50
+million instructions a second: about a third of real time.
+
+## Not done yet
+
+The GS drawn through Vulkan (the software rasterizer is the reference;
+the picture is uploaded), bilinear filtering and mipmaps, IPU (MPEG-2
+video), SPU2 and sound (libsd answers 0), the CDVD's timing, memory card
+files on the host, event flags, VU pipelines and VIF stalls, DMAC stall
+control and MFIFO, bus timing, the IOP in LLE.

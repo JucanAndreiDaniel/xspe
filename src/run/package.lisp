@@ -7,7 +7,7 @@
     ;; the host interfaces (hosts.lisp)
     #:host-arg-byte #:host-arg-setting #:host-write-char #:host-real-usec #:host-sleep-usec #:host-exit-status
     #:*ref-host-settings* #:*ref-exit-status*
-    #:host-pad-script-step #:host-control-read #:host-control-arg
+    #:host-pad-script-step #:host-control-read #:host-control-arg #:host-state-save #:host-state-load
     ;; the command line (cli.lisp)
     #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg
     ;; pacing to real time (pace.lisp)

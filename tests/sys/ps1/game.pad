@@ -1,0 +1,18 @@
+# Vib-Ribbon (Europe): through the title (start), the language (cross), the
+# title menu's GAME (cross: the game program loads), the game menu's "Play
+# with the vib-ribbon disc" (cross), Bronze (cross): the first stage plays
+# from about frame 2350 (test ps1_game). Frames are vblanks.
+700 press start
+710 release start
+900 press cross
+910 release cross
+1100 press cross
+1110 release cross
+2000 press cross
+2010 release cross
+2300 press cross
+2310 release cross
+2600 press cross
+2610 release cross
+2900 press cross
+2910 release cross

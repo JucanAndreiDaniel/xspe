@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The PS1 GPU (src/isa/psxgpu): its commands on hand-made cases against
+# what [PSXSPX] says (psxgpu_cmd), and random command streams against an
+# independent GPU, xps1emu's (psxgpu_rastdiff, evaluated and lowered: every
+# polygon, line and rectangle flag, the environment commands, fills and
+# copies, VRAM compared at checkpoints).
+set(psxgpu_t ${CMAKE_CURRENT_LIST_DIR})
+lps3_eval_test(psxgpu_cmd ${LPS3_CORE} ${LPS3_PSXGPU} ${psxgpu_t}/cmd.lisp)
+
+# rastdiff.c builds against xps1emu's gpu.c, gpu_raster.c and gpu_defer.c
+# (LPS3_XPS1EMU_DIR, tests/isa/mips/tests.cmake) and writes the cases
+if(EXISTS ${LPS3_XPS1EMU_DIR}/gpu_raster.c)
+    set(cases ${CMAKE_CURRENT_BINARY_DIR}/psxgpu/rastcases.lisp)
+    set(srcs ${psxgpu_t}/rastdiff.c ${LPS3_XPS1EMU_DIR}/gpu.c ${LPS3_XPS1EMU_DIR}/gpu_raster.c
+        ${LPS3_XPS1EMU_DIR}/gpu_defer.c)
+    add_test(NAME psxgpu_rastdiff_cases
+        COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DXPS1EMU=${LPS3_XPS1EMU_DIR}
+            "-DSRCS=${srcs}" "-DARGS=100;1;25" -DOUT=${cases} -P ${PROJECT_SOURCE_DIR}/tests/isa/mips/refcases.cmake)
+    set_tests_properties(psxgpu_rastdiff_cases PROPERTIES FIXTURES_SETUP psxgpu_rastcases)
+    lps3_eval_test(psxgpu_rastdiff ${LPS3_CORE} ${LPS3_PSXGPU} ${cases} ${psxgpu_t}/rastdiff.lisp ${psxgpu_t}/run.lisp)
+    lps3_lower_test(psxgpu_rastdiff ${LPS3_CORE} ${LPS3_PSXGPU} ${cases} ${psxgpu_t}/rastdiff.lisp)
+    set_tests_properties(psxgpu_rastdiff lower_psxgpu_rastdiff PROPERTIES FIXTURES_REQUIRED psxgpu_rastcases)
+endif()

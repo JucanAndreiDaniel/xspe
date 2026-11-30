@@ -1,0 +1,78 @@
+vadd                               3FC00000 3F800000 7FFFFFFF 40C00000
+  MAC, Status                      00000000 00000000
+vmul (z overflows to MAX)          3F000000 C0000000 7FFFFFFF 41000000
+  MAC (y S, z O)                   00002040
+  Status S O, sticky               0000028A
+vsubx dest x only                  3F000000 C0000000 7FFFFFFF 41000000
+  MAC of x only; sticky kept       00000000 00000280
+vsubw dest y: 2 - 2 = 0            3F000000 00000000 7FFFFFFF 41000000
+  MAC Z of y                       00000004
+vmove vf0                          00000000 00000000 00000000 3F800000
+vadd to vf0 is dropped             00000000 00000000 00000000 3F800000
+vmulax (ACC = vf1 * 0.5)           3F000000 3F800000 3FC00000 40000000
+vmaddw ACC + vf1 * 4               40900000 41100000 41580000 41900000
+vmsuba ACC - vf1 * vf1             BF000000 C0400000 C0F00000 C1600000
+vmuli by I = 2                     40000000 40800000 40C00000 41000000
+vdiv Q = vf1.w / vf2.x = 8         41000000
+  Status I D clear                 00000000
+vaddq                              41100000 41200000 41300000 41400000
+vdiv 1 / vf0.x = MAX               7FFFFFFF
+  Status D, sticky DS              00000820
+vsqrt 4                            40000000
+  D cleared                        00000000
+vrsqrt 1 / sqrt(4)                 3F000000
+vrsqrt 0 / sqrt(0)                 00000000
+  Status D I                       00000030
+vmax                               3F800000 40000000 7FFFFFFF 40800000
+vminiy (by -1)                     BF800000 BF800000 BF800000 BF800000
+vabs                               3F000000 3F800000 7FFFFFFF 40000000
+vmr32                              40000000 40400000 40800000 3F800000
+vmr32 in place                     40000000 40400000 40800000 3F800000
+vftoi0                             00000001 FFFFFFFE 7FFFFFFF 00000000
+vftoi4                             00000018 FFFFFFD8 7FFFFFFF FFFFFFF4
+vitof4                             3F800000 C0000000 4CFFFFFF 3D800000
+vitof0 (2^31-1 truncated)          41800000 C2000000 4EFFFFFF 3F800000
+vitof15 w: 2^-15                   38000000
+vclipw: +x -y                      00000009
+vclipw: shifted                    00000249
+vopmula ACC                        41400000 41400000 40A00000
+vopmsub: the cross product         C0400000 40C00000 C0400000
+viaddi vi1 = 0 + -1                0000FFFF
+viaddi vi2 = 5                     00000005
+viadd wraps 16 bits                00000004
+visub 5 - -1                       00000006
+viand                              00000005
+vior with vi0                      00000005
+vi0 stays 0                        00000000
+vmfir sign-extends                 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
+vmtir vf1.y low 16                 00000000
+vmtir vf8.y                        0000FFE0
+vsqi: vi2 incremented              00000006
+vsqi: x at #x11004050              0000803F
+vlqd: vi2 decremented              00000005
+vlqd                               3F800000 40000000 40400000 40800000
+vlqi dest yz                       00000000 40000000 40400000 00000000
+vsqd: back to 5, w stored          00000040
+viswr.z                            05000000
+vilwr.z                            00000005
+vrinit from 1.0: R = 1.0           3F800000
+vrnext: bit 4 -> bit 0             3F800021
+  ft gets R                        3F800021 3F800021 3F800021 3F800021
+vrxor with 2.0's fraction 0        3F800021
+vrget x                            3F800021
+qmfc2: x in bits 31..0             400000003F800000 4080000040400000
+qmtc2                              3F800000 40000000 40400000 40800000
+ctc2 vi5: 16 bits                  00000123
+cfc2 vi5                           00000123
+ctc2 I                             80000123
+cfc2.i I sign-extends              FFFFFFFF80000123
+ctc2 MAC is read-only              000000A0
+cfc2 R: 23 bits                    00000021
+sqc2 (aligned)                     0000803F
+lqc2                               3F800000 40000000 40400000 40800000
+vcallms: TPC, VU0 busy             00000040 00000001
+bc2t: VU1 idle, not taken          00001008
+bc2t: VU1 busy, taken              00001010
+bc2fl nullified                    00001008
+0 wrong
+[exit 0]

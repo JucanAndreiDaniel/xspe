@@ -1,0 +1,15 @@
+SCES_028.73;1: 6656 words of text at 80010000, entry 80011F2C
+decoded as 48 instructions:
+ addi       35 addiu     755 addu      349 and        21 andi       84 beq       171
+ bgez        2 bgtz       20 blez       13 bltz        2 bne       121 break       1
+ c1          5 c3          4 j          70 jal       226 jalr       18 jr        100
+ lb         74 lbu       101 lh          1 lhu        28 lui       488 lw        523
+ lwl         4 lwr         4 mfhi        5 mult        5 nor         3 or         10
+ ori        22 sb        100 sh         25 sll      2366 sllv        6 slt        19
+ slti       35 sltiu      30 sltu       11 sra        13 srl        11 subu       21
+ sw        352 swl         4 swr         4 syscall     2 xor         2 xori       20
+
+decoded as none: 370, by primary opcode: 00h:134 0Fh:3 10h:1 11h:2 12h:1 13h:2 14h:19 15h:1 17h:1 18h:22 19h:56 1Ah:19 1Bh:51 1Ch:28 1Dh:21 1Eh:8 3Fh:1
+ran 11629 steps from the entry, 14 different instructions; left the text at 000000A0 (r9 39, ra 80011FBC)
+SR 40000000 Cause 00000000 EPC 00000000
+[exit 0]

@@ -136,7 +136,7 @@ struct obj {
 		} st;
 		struct {
 			L *keys, *vals;
-			size_t cap, count;
+			size_t cap, count, tombs; /* tombs: removed slots, still probed */
 			int test; /* 0 eq, 1 eql, 2 equal, 3 equalp */
 		} h;
 		struct {

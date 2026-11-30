@@ -38,7 +38,7 @@ set(auto_tests
 #  - methods_sce_driver: four flip-flags reads where the console's vblank
 #    on head 1 raced the test and cleared the queued bit (timing).
 set(auto_xfail ppu_float_arithmetic ppu_float_conversion sys_process methods_sce_driver)
-if(TARGET ${LPS3_PREFIX})
+if(TARGET ${LPS3_PREFIX} AND LPS3_MACHINE STREQUAL "ps3")
     foreach(t ${auto_tests})
         string(REPLACE ":" ";" t ${t})
         list(GET t 0 dir)

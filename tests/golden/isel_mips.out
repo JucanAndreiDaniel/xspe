@@ -1,0 +1,101 @@
+r5900 -> r5900: 61 r5900 tiles (no MIPS cost model: each costs 1, 2 if it can trap)
+add [1] (%1 addu (reg rs) (reg rt)) when (/= rd 0) unless (= (add-overflow 32 (reg rs) (reg rt)) 1) verified 50/50
+addi [1] (%1 addiu (reg rs) imm) when (/= rt 0) unless (= (add-overflow 32 (reg rs) (sext 16 imm)) 1) verified 50/50
+addu [1] (%1 addu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+addiu [1] (%1 addiu (reg rs) imm) when (/= rt 0) verified 50/50
+sub [1] (%1 subu (reg rs) (reg rt)) when (/= rd 0) unless (/= (- (sext 32 (reg rs)) (sext 32 (reg rt))) (sext 32 (- (reg rs) (reg rt)))) verified 50/50
+subu [1] (%1 subu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+and [1] (%1 and (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+or [1] (%1 or (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+xor [1] (%1 xor (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+nor [1] (%1 nor (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+andi [1] (%1 andi (reg rs) imm) when (/= rt 0) verified 50/50
+ori [1] (%1 ori (reg rs) imm) when (/= rt 0) verified 50/50
+xori [1] (%1 xori (reg rs) imm) when (/= rt 0) verified 50/50
+lui [1] (%1 lui imm) when (/= rt 0) verified 50/50
+sll [1] (%1 sll (reg rt) sa) when (/= rd 0) verified 50/50
+srl [1] (%1 srl (reg rt) sa) when (/= rd 0) verified 50/50
+sra [1] (%1 sra (reg rt) sa) when (/= rd 0) verified 50/50
+sllv [1] (%1 sllv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+srlv [1] (%1 srlv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+srav [1] (%1 srav (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+slt [1] (%1 slt (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+sltu [1] (%1 sltu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+slti [1] (%1 slti (reg rs) imm) when (/= rt 0) verified 50/50
+sltiu [1] (%1 sltiu (reg rs) imm) when (/= rt 0) verified 50/50
+lb [1] (%1 lb (reg rs) imm) when (/= rt 0) verified 50/50
+lbu [1] (%1 lbu (reg rs) imm) when (/= rt 0) verified 50/50
+lh [2] (%1 lh (reg rs) imm) when (/= rt 0) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+lhu [2] (%1 lhu (reg rs) imm) when (/= rt 0) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+lw [2] (%1 lw (reg rs) imm) when (/= rt 0) unless (/= (wrap 2 (+ (reg rs) imm)) 0) verified 50/50
+lwl [1] (%1 lwl (reg rs) (reg rt) imm) when (/= rt 0) verified 50/50
+lwr [1] (%1 lwr (reg rs) (reg rt) imm) when (/= rt 0) verified 50/50
+sb [1] (%1 sb (reg rs) (reg rt) imm) verified 50/50
+sh [2] (%1 sh (reg rs) (reg rt) imm) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+sw [2] (%1 sw (reg rs) (reg rt) imm) unless (/= (wrap 2 (+ (reg rs) imm)) 0) verified 50/50
+swl [1] (%1 swl (reg rs) (reg rt) imm) verified 50/50
+swr [1] (%1 swr (reg rs) (reg rt) imm) verified 50/50
+dadd [1] (%1 daddu (reg rs) (reg rt)) when (/= rd 0) unless (= (add-overflow 64 (reg rs) (reg rt)) 1) verified 50/50
+daddu [1] (%1 daddu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+daddi [1] (%1 daddiu (reg rs) imm) when (/= rt 0) unless (= (add-overflow 64 (reg rs) (sext 16 imm)) 1) verified 50/50
+daddiu [1] (%1 daddiu (reg rs) imm) when (/= rt 0) verified 50/50
+dsub [1] (%1 dsubu (reg rs) (reg rt)) when (/= rd 0) unless (= (add-overflow 64 (reg rs) (wrap 64 (lognot (reg rt))) 1) 1) verified 50/50
+dsubu [1] (%1 dsubu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+dsll [1] (%1 dsll (reg rt) sa) when (/= rd 0) verified 50/50
+dsrl [1] (%1 dsrl (reg rt) sa) when (/= rd 0) verified 50/50
+dsra [1] (%1 dsra (reg rt) sa) when (/= rd 0) verified 50/50
+dsll32 [1] (%1 dsll32 (reg rt) sa) when (/= rd 0) verified 50/50
+dsrl32 [1] (%1 dsrl32 (reg rt) sa) when (/= rd 0) verified 50/50
+dsra32 [1] (%1 dsra32 (reg rt) sa) when (/= rd 0) verified 50/50
+dsllv [1] (%1 dsllv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+dsrlv [1] (%1 dsrlv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+dsrav [1] (%1 dsrav (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+movn [1] (%1 movn (reg rs) (reg rt) (reg rd)) when (/= rd 0) verified 50/50
+movz [1] (%1 movz (reg rs) (reg rt) (reg rd)) when (/= rd 0) verified 50/50
+ld [2] (%1 ld (reg rs) imm) when (/= rt 0) unless (/= (wrap 3 (+ (reg rs) imm)) 0) verified 50/50
+sd [2] (%1 sd (reg rs) (reg rt) imm) unless (/= (wrap 3 (+ (reg rs) imm)) 0) verified 50/50
+lwu [2] (%1 lwu (reg rs) imm) when (/= rt 0) unless (/= (wrap 2 (+ (reg rs) imm)) 0) verified 50/50
+ldl [1] (%1 ldl (reg rs) (reg rt) imm) when (/= rt 0) verified 50/50
+ldr [1] (%1 ldr (reg rs) (reg rt) imm) when (/= rt 0) verified 50/50
+sdl [1] (%1 sdl (reg rs) (reg rt) imm) verified 50/50
+sdr [1] (%1 sdr (reg rs) (reg rt) imm) verified 50/50
+plzcw [1] (%1 plzcw (reg rs)) when (/= rd 0) verified 50/50
+r5900: 61 instructions with one GPR result or a store, 61 covered
+not covered:
+no result to cover (control flow, other state...): mfhi mflo mthi mtlo beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr syscall break beql bnel blezl bgtzl bltzl bgezl bltzall bgezall teq tne tge tgeu tlt tltu teqi tnei tgei tgeiu tlti tltiu sync sync.p pref cache mult multu div divu madd maddu mult1 multu1 div1 divu1 madd1 maddu1 mfhi1 mflo1 mthi1 mtlo1 mfsa mtsa mtsab mtsah lq sq mfc0 mtc0 mfiab mfiabm mfdab mfdabm mfdvb mfdvbm mtiab mtiabm mtdab mtdabm mtdvb mtdvbm mfps mtps mfpc mtpc eret ei di bc0f bc0t bc0fl bc0tl tlbwi tlbwr tlbr tlbp paddw paddh paddb psubw psubh psubb paddsw paddsh paddsb psubsw psubsh psubsb padduw padduh paddub psubuw psubuh psubub padsbh pceqw pceqh pceqb pcgtw pcgth pcgtb pmaxw pmaxh pminw pminh pabsw pabsh pand por pxor pnor psllh psrlh psrah psllw psrlw psraw psllvw psrlvw psravw qfsrv pextlw pextuw pextlh pextuh pextlb pextub ppacw ppach ppacb pinth pinteh pcpyld pcpyud pcpyh pexch pexcw pexeh pexew prevh prot3w pext5 ppac5 pmfhi pmflo pmthi pmtlo pmfhl.lw pmfhl.uw pmfhl.slw pmfhl.lh pmfhl.sh pmthl.lw pmultw pmultuw pmaddw pmadduw pmsubw pdivw pdivuw pdivbw pmulth pmaddh pmsubh phmadh phmsbh mfc1 mtc1 cfc1 ctc1 lwc1 swc1 mov.s add.s sub.s mul.s div.s sqrt.s rsqrt.s abs.s neg.s adda.s suba.s mula.s madd.s msub.s madda.s msuba.s max.s min.s cvt.s.w trunc.w.s c.f.s c.eq.s c.lt.s c.le.s bc1f bc1t bc1fl bc1tl vadd vaddi vaddq vaddx vaddy vaddz vaddw vadda vaddai vaddaq vaddax vadday vaddaz vaddaw vsub vsubi vsubq vsubx vsuby vsubz vsubw vsuba vsubai vsubaq vsubax vsubay vsubaz vsubaw vmul vmuli vmulq vmulx vmuly vmulz vmulw vmula vmulai vmulaq vmulax vmulay vmulaz vmulaw vmadd vmaddi vmaddq vmaddx vmaddy vmaddz vmaddw vmadda vmaddai vmaddaq vmaddax vmadday vmaddaz vmaddaw vmsub vmsubi vmsubq vmsubx vmsuby vmsubz vmsubw vmsuba vmsubai vmsubaq vmsubax vmsubay vmsubaz vmsubaw vopmula.xyz vopmsub.xyz vmax vmaxi vmaxx vmaxy vmaxz vmaxw vmini vminii vminix vminiy vminiz vminiw vabs vmove vmr32 vftoi0 vftoi4 vftoi12 vftoi15 vitof0 vitof4 vitof12 vitof15 vclipw.xyz vdiv vsqrt vrsqrt vwaitq vnop viadd visub viaddi viand vior vmfir vmtir vlqi vlqd vsqi vsqd vilwr.x vilwr.y vilwr.z vilwr.w viswr.x viswr.y viswr.z viswr.w vrinit vrxor vrget vrnext vcallms vcallmsr qmfc2 qmfc2.i qmtc2 qmtc2.i cfc2 cfc2.i ctc2 ctc2.i lqc2 sqc2 bc2f bc2t bc2fl bc2tl
+r3000a -> r5900: 61 r5900 tiles (no MIPS cost model: each costs 1, 2 if it can trap)
+add [1] (%1 addu (reg rs) (reg rt)) when (/= rd 0) unless (= (add-overflow 32 (wrap 32 (reg rs)) (wrap 32 (reg rt))) 1) verified 50/50
+addi [1] (%1 addiu (reg rs) imm) when (/= rt 0) unless (= (add-overflow 32 (wrap 32 (reg rs)) (sext 16 imm)) 1) verified 50/50
+addu [1] (%1 addu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+addiu [1] (%1 addiu (reg rs) imm) when (/= rt 0) verified 50/50
+sub [1] (%1 subu (reg rs) (reg rt)) when (/= rd 0) unless (/= (- (sext 64 (reg rs)) (sext 64 (reg rt))) (sext 32 (- (reg rs) (reg rt)))) verified 50/50
+subu [1] (%1 subu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+and [1] (%1 and (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+or [1] (%1 or (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+xor [1] (%1 xor (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+nor [1] (%1 nor (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+andi [1] (%1 andi (reg rs) imm) when (/= rt 0) verified 50/50
+ori [1] (%1 ori (reg rs) imm) when (/= rt 0) verified 50/50
+xori [1] (%1 xori (reg rs) imm) when (/= rt 0) verified 50/50
+lui [1] (%1 lui imm) when (/= rt 0) verified 50/50
+sll [1] (%1 sll (reg rt) sa) when (/= rd 0) verified 50/50
+srl [1] (%1 srl (reg rt) sa) when (/= rd 0) verified 50/50
+sllv [1] (%1 sllv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+srlv [1] (%1 srlv (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+slt [1] (%1 slt (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+sltu [1] (%1 sltu (reg rs) (reg rt)) when (/= rd 0) verified 50/50
+slti [1] (%1 slti (reg rs) imm) when (/= rt 0) verified 50/50
+sltiu [1] (%1 sltiu (reg rs) imm) when (/= rt 0) verified 50/50
+lb [1] (%1 lb (reg rs) imm) when (/= rt 0) verified 50/50
+lbu [1] (%1 lbu (reg rs) imm) when (/= rt 0) verified 50/50
+lh [2] (%1 lh (reg rs) imm) when (/= rt 0) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+lhu [2] (%1 lhu (reg rs) imm) when (/= rt 0) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+lw [2] (%1 lw (reg rs) imm) when (/= rt 0) unless (/= (wrap 2 (+ (reg rs) imm)) 0) verified 50/50
+sb [1] (%1 sb (reg rs) (reg rt) imm) verified 50/50
+sh [2] (%1 sh (reg rs) (reg rt) imm) unless (/= (wrap 1 (+ (reg rs) imm)) 0) verified 50/50
+sw [2] (%1 sw (reg rs) (reg rt) imm) unless (/= (wrap 2 (+ (reg rs) imm)) 0) verified 50/50
+swl [1] (%1 swl (reg rs) (reg rt) imm) verified 50/50
+r3000a: 34 instructions with one GPR result or a store, 31 covered
+not covered: sra srav swr
+no result to cover (control flow, other state...): mult multu div divu mfhi mflo mthi mtlo lwl lwr beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr syscall break mfc0 mtc0 rfe lwc0 swc0 bc0f bc0t mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 mtc2 ctc2 lwc2 swc2 bc2f bc2t rtps rtpt nclip avsz3 avsz4 mvmva sqr op gpf gpl dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp c2
+[exit 0]

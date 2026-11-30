@@ -45,7 +45,7 @@
      (:imm width :sext/:zext) for an immediate, nil for anything else"
     (destructuring-bind (name role class width access &rest opts) o
       (declare (ignore name access))
-      (cond ((and (eq class 'isa.x86::gpr) (member width '(8 16 32 64)) (member role '(:reg :rm :vvvv))) :i64)
+      (cond ((and (eq class 'isa.x86::gpr) (member width '(8 16 32 64)) (member role '(:reg :rm :vvvv :opreg))) :i64)
             ((and (eq class 'isa.x86::imm) (<= width 32))
              (list :imm width (if (member :sext opts) :sext :zext)))
             (t nil))))
@@ -299,10 +299,31 @@
     (or *x86-tiles*
         (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles)))))
 
+  ;; The tiles a build's plans use, saved with the plans (the pair's dump,
+  ;; cmake/isplans.cmake): the kit's emitters read a tile's operands from
+  ;; here instead of making every tile again (the flag pairs' sampling).
+  (defvar *x86-plan-tiles* nil "((op . tile) ...) of the plans of this build")
+
+  (defun x86-tile-of (op)
+    "the tile named OP (a form name, (:mem name), (:cc producer consumer))"
+    (or (cdr (assoc op *x86-plan-tiles* :test #'equal))
+        (find op (x86-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
+
+  (defun x86-plan-ops (plan)
+    "the tile names a plan uses"
+    (cond ((or (null plan) (eq (car plan) :leaf)) nil)
+          ((eq (car plan) :static) (append (x86-plan-ops (third plan)) (x86-plan-ops (fourth plan))))
+          (t (cons (second plan) (mapcan #'x86-plan-ops (cddddr plan))))))
+
+  (defun x86-plan-tiles (plans)
+    "((op . tile) ...) for every tile PLANS use"
+    (let ((ops (remove-duplicates (mapcan #'x86-plan-ops plans) :test #'equal)))
+      (mapcar (lambda (op) (cons op (x86-tile-of op))) ops)))
+
   (defun x86-leaf-p (expr kind leaves)
     (declare (ignore leaves))
     (cond ((eq kind :i64)
-           (or (and (consp expr) (member (car expr) '(:reg :slot)))
+           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
                (static-p expr)))
           ((consp kind)
            (and (static-p expr)
@@ -351,10 +372,17 @@
     (cond ((consp kind)
            ;; an immediate the tile only uses modulo 2^w (w its width): any
            ;; value, as its low w bits
-           (let ((m (modular-width var (getf tile :body))))
-             (if (and m (<= m (second kind)) (not (x86-leaf-p sub kind nil)))
-                 (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub)))
-                 sub)))
+           (let ((m (modular-width var (getf tile :body))) (w (second kind)))
+             (cond ((and m (<= m w) (not (x86-leaf-p sub kind nil)))
+                    (simp (if (eq (third kind) :sext) `(sext ,m (wrap ,m ,sub)) `(wrap ,m ,sub))))
+                   ;; a zero-extended immediate the tile reads only as (sext w
+                   ;; imm) (CMP r/m32, imm32): a negative value is its low w bits
+                   ((and (eq (third kind) :zext) (signed-only-p var w (getf tile :body))
+                         (static-p sub) (not (x86-leaf-p sub kind nil))
+                         (multiple-value-bind (lo hi) (const-range sub)
+                           (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 (1- w))))))
+                    `(wrap ,w ,sub))
+                   (t sub))))
           ((not (eq kind :i64)) sub)
           ;; a memory operand's address: a register holding a 32-bit value
           ((eq var 'addr) (let ((w (uwidth sub))) (if (and w (<= w 32)) sub :reject)))
@@ -369,12 +397,14 @@
            (simp `(wrap 64 ,sub)))
           (t :reject)))
 
-  (defun signed-64-only-p (var form)
-    "is every use of VAR in FORM as (sext 64 VAR)?"
+  (defun signed-only-p (var w form)
+    "is every use of VAR in FORM as (sext W VAR)?"
     (cond ((eq form var) nil)
           ((atom form) t)
-          ((and (eq (car form) 'sext) (eql (second form) 64) (eq (third form) var)) t)
-          (t (every (lambda (y) (signed-64-only-p var y)) (cdr form)))))
+          ((and (eq (car form) 'sext) (eql (second form) w) (eq (third form) var)) t)
+          (t (every (lambda (y) (signed-only-p var w y)) (cdr form)))))
+
+  (defun signed-64-only-p (var form) (signed-only-p var 64 form))
 
   (defun x86-alternatives (expr kind)
     "other spellings of EXPR, identities of the core vocabulary in the shapes
@@ -386,7 +416,7 @@
      swapped one"
     (when (and (eq kind :i64) (consp expr))
       (let ((out nil))
-        (when (and (not (member (car expr) '(wrap :reg :slot))) (uwidth expr) (<= (uwidth expr) 64))
+        (when (and (not (member (car expr) '(wrap :reg :slot :fpr))) (uwidth expr) (<= (uwidth expr) 64))
           (push `(wrap 64 ,expr) out)
           (when (< (uwidth expr) 64) (push `(wrap ,(uwidth expr) ,expr) out)))
         (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3))
@@ -399,6 +429,15 @@
             (when (and (consp hi) (eq (car hi) 'ash) (eql (third hi) 32) (equal (second hi) lo)
                        (eql (uwidth lo) 32))
               (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) ,expr) out))))
+        ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded)
+        (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
+                   (not (static-p (third expr))) (uwidth (third expr)) (<= (uwidth (third expr)) 64)
+                   (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
+          (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
+        ;; a halfword byte swap: the word's, shifted down (MOVZX, BSWAP r32, SHR)
+        (when (and (eq (car expr) 'bswap) (eql (second expr) 16)
+                   (uwidth (third expr)) (<= (uwidth (third expr)) 16))
+          (push `(ash (bswap 32 ,(third expr)) -16) out))
         (when (and (eq (car expr) 'bit-at) (static-p (third expr)))
           (push `(b2i (= ,expr 1)) out))
         (when (and (eq (car expr) 'dpb) (consp (third expr)) (eq (car (third expr)) 'byte)
@@ -436,14 +475,20 @@
     "do VIEWS (outermost first), applied to every value of [L, H], give
      exactly [LO, HI] (each one the identity or, for a wrap, a shift by its
      modulus)?"
-    (dolist (v (reverse views) (and (= l lo) (= h hi)))
-      (destructuring-bind (op k) v
-        (case op
-          (sext (unless (and (>= l (- (ash 1 (1- k)))) (< h (ash 1 (1- k)))) (return nil)))
-          (logand (unless (and (>= l 0) (<= h k)) (return nil)))
-          (wrap (cond ((and (>= l 0) (< h (ash 1 k))))
-                      ((and (< h 0) (>= l (- (ash 1 k)))) (incf l (ash 1 k)) (incf h (ash 1 k)))
-                      (t (return nil))))))))
+    (let ((vs (reverse views)))
+      (loop
+        (when (null vs) (return (and (= l lo) (= h hi))))
+        (let ((op (first (car vs))) (k (second (car vs))))
+          ;; (sext k (wrap k x)) is x on the signed k-bit range
+          (when (and (eq op 'wrap) (equal (second vs) (list 'sext k)))
+            (setq op 'sext vs (cdr vs)))
+          (case op
+            (sext (unless (and (>= l (- (ash 1 (1- k)))) (< h (ash 1 (1- k)))) (return nil)))
+            (logand (unless (and (>= l 0) (<= h k)) (return nil)))
+            (wrap (cond ((and (>= l 0) (< h (ash 1 k))))
+                        ((and (< h 0) (>= l (- (ash 1 k)))) (incf l (ash 1 k)) (incf h (ash 1 k)))
+                        (t (return nil)))))
+          (setq vs (cdr vs))))))
 
   (defun x86-unify-hook (pattern subject vars bindings)
     "an operand under views ((sext 32 v), (wrap 5 v), (logand v 31) ...)
@@ -451,10 +496,26 @@
      or a static value the views give back (a negative immediate for a
      wrapped one: (wrap 64 (sext 8 v)) binds 2^64 - 4 as -4)"
     (multiple-value-bind (views var) (view-chain pattern vars)
-      (cond ((or (null views) (assoc var bindings)) :none)
+      (cond ((and (consp pattern) (eq (car pattern) '-) (= (length pattern) 2) (static-p subject))
+             ;; a negated operand ((- (logand count 31)), a right shift)
+             ;; binds the negated value
+             (x86-unify-hook (second pattern) (simp `(- ,subject)) vars bindings))
+            ((or (null views) (assoc var bindings)) :none)
             ((and (= (length views) 1) (eq (car (first views)) 'wrap) (not (static-p subject))
                   (uwidth subject) (<= (uwidth subject) (second (first views))))
              (acons var subject bindings))
+            ;; (logand v 2^k-1) (a shift count read modulo 2^k): a value of k
+            ;; bits, or the register whose low k bits the subject is
+            ((and (= (length views) 1) (eq (car (first views)) 'logand) (not (static-p subject)))
+             (let ((k (integer-length (second (first views)))))
+               (cond ((and (consp subject) (eq (car subject) 'wrap) (eql (second subject) k)
+                           (uwidth (third subject)) (<= (uwidth (third subject)) 64))
+                      (acons var (third subject) bindings))
+                     ((and (consp subject) (eq (car subject) 'bit-field) (eql (third subject) 0)
+                           (eql (fourth subject) k) (uwidth (second subject)) (<= (uwidth (second subject)) 64))
+                      (acons var (second subject) bindings))
+                     ((and (uwidth subject) (<= (uwidth subject) k)) (acons var subject bindings))
+                     (t :none))))
             ((static-p subject)
              (multiple-value-bind (lo hi) (const-range subject)
                (cond ((null lo) :none)
@@ -468,11 +529,12 @@
 
   (defun x86-leaf-cost (expr kind)
     "a constant as a 64-bit register operand is loaded first (MOV r64, imm64),
-     a state slot from the state (MOV r64, m64); guest registers and
+     a state slot or a register held in the state (:fpr, the bits of a
+     float register) from the state (MOV r64, m64); guest registers and
      immediates are free"
     (cond ((not (eq kind :i64)) 0)
           ((and (consp expr) (eq (car expr) :reg)) 0)
-          ((and (consp expr) (eq (car expr) :slot)) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
+          ((and (consp expr) (member (car expr) '(:slot :fpr))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
           (t (x86-cost 'isa.x86::mov.r64.imm64 kind))))
 
   (defun x86-cost (op kind)

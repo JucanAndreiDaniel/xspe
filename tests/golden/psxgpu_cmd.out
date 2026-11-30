@@ -1,0 +1,28 @@
+reset GPUSTAT (14802000h, plus the ready bits 26 and 28): 14802000
+upload (1022,511) (1023,511) (0,511): 1 2 3
+upload (1022,0) (1023,0) (0,0): 4 5 6
+GPUSTAT.27 during a download: 1
+download: 20001 40003 60005
+GPUSTAT.27 after: 0
+fill (32,10) (63,11) (64,10) colour: 7E08 7E08 0
+fill (31,10) (32,12): 0 0
+copy with mask set (100,20) (101,20): FE08 FE08
+copy with mask check onto masked pixels: unchanged: FE08 FE08
+GPUSTAT mask bits (11, 12) after E6h 0: 0
+GPUSTAT 0-10 after E1h 6FFh: 6FF
+GP1(10h) 2 texture window: ABCDE
+GP1(10h) 3 area top left: 12345
+GP1(10h) 4 area bottom right: 67890
+GP1(10h) 5 offset: 123456
+GP1(10h) 7 version: 2
+GPUSTAT 14-22 after GP1(08h) 37h: 1B8
+display 640x480 PAL 24-bit: 280 1E0 0 1
+display on (GPUSTAT.23 0): 0
+DMA direction 2: GPUSTAT 29-30, 25 = 28: 2 1
+display start (100, 256), flips: 64 100 1
+GPUSTAT.24 after GP0(1Fh): 1
+after GP1(02h): 0
+words of 20h 24h 28h 2Ch 30h 34h 38h 3Ch: 4 7 5 9 6 9 8 C
+words of 40h 48h 50h 58h 60h 64h 68h 70h 7Ch: 3 2 4 2 3 4 2 2 3
+words of 00h 01h 02h 1Fh 80h A0h C0h E1h E7h: 1 1 3 1 4 3 3 1 1
+[exit 0]

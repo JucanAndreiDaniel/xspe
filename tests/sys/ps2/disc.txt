@@ -1,0 +1,5 @@
+# Vib-Ripple (Japan), SCPS-11032: what test ps2_disc requires of its boot
+frames 1800
+# "checking: do not remove the memory card (PS2) in slot 1" (both frames of its double buffer)
+3C2EF99D835182FF
+733D00CD0672DF51

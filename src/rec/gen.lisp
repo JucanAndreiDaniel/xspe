@@ -24,6 +24,8 @@
 ;;;;   leaf, 64-bit const  (rec-const-in value)     MOV r64, imm64
 ;;;;   leaf, immediate     the value, as the form's imm
 ;;;;   leaf, state slot    (rec-state-in off width) loaded from the state
+;;;;   leaf, float reg     (rec-state-in (rec-fpr-off f) 64): its bits, from
+;;;;                       the state
 ;;;;   form                (rec-dest want rwin o1 o2), then x86-emit
 ;;;;                       (255: no register)
 ;;;;   static choice       (if test ...): decided when the instruction is
@@ -42,8 +44,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun tile-of (op)
-    (or (find op (isel::x86-tiles) :key (lambda (x) (getf x :op)) :test #'equal)
-        (error "no x86 tile ~S" op)))
+    (or (isel::x86-tile-of op) (error "no x86 tile ~S" op)))
 
   (defun gen-plan (plan kind want)
     "-> the forms emitting PLAN (a value of KIND), the variable holding its
@@ -59,6 +60,10 @@
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-gpr-in ,(second x))) forms)
                           v))
+                       ((and (consp x) (eq (car x) :fpr))
+                        (let ((v (new-var 'u8)))
+                          (push `(setq ,v (rec-state-in (rec-fpr-off ,(second x)) 64)) forms)
+                          v))
                        ((and (consp x) (eq (car x) :slot))
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-state-in (rec-state-off ,(second x)) (rec-state-width ,(second x))))
@@ -72,6 +77,42 @@
                         (let ((v (new-var 'u64)))
                           (push `(setq ,v (wrap 64 ,x)) forms)
                           v))))
+               (form-call (name vals)
+                 "FORM NAME with its operands (in the form's order) VALS"
+                 (let* ((form (if (x86-form-host-p name)
+                                  (find-x86-form name)
+                                  (error "the build CPU cannot run ~S" name)))
+                        (ops (x86f-operands form)))
+                   (flet ((role (role)
+                            (let ((i (or (position role ops :key #'second)
+                                         (and (eq role :rm) (position :opreg ops :key #'second)))))
+                              (if i (nth i vals) 0))))
+                     `(rec-x86 (x86-form-index ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm)))))
+               (cc-node (p want)
+                 "a flags pair (:cc producer consumer): the producer (CMP, TEST,
+                  BT) on the first two operands, then SETcc and MOVZX r32,
+                  r/m8 (operands pa pb), or CMOVcc (pa pb src dest: the
+                  result is dest, then src when the condition holds)"
+                 (destructuring-bind ((cc producer consumer) rkind okinds &rest children) (cdr p)
+                   (declare (ignore cc rkind))
+                   (let* ((args (loop for c in children for k in okinds collect (node c k 255)))
+                          (pa (first args))
+                          (pb (if (eq (second okinds) :i64) (second args) 255))
+                          (r (new-var 'u8)))
+                     (if (= (length args) 2)
+                         (progn
+                           (push `(setq ,r (rec-dest ,want 255 ,pa ,pb)) forms)
+                           (push (form-call producer (list pa (second args))) forms)
+                           (push (form-call consumer (list r)) forms)
+                           (push (form-call 'isa.x86::movzx.r32.r/m8 (list r r)) forms))
+                         (progn
+                           (push `(setq ,r (rec-dest-cmov ,want ,(fourth args) ,pa ,pb ,(third args))) forms)
+                           (push (form-call producer (list pa (second args))) forms)
+                           (push (form-call consumer (list r (third args))) forms)))
+                     (loop for a in args for k in okinds
+                           when (eq k :i64)
+                             do (push `(rec-temp-free ,a ,r) forms))
+                     r)))
                (branch (p kind want)
                  "-> the forms of P (nil: none, a guard excludes it) and its result"
                  (let ((saved forms))
@@ -91,6 +132,8 @@
                                      (progn ,@fb ,@(and r rb `((setq ,r ,rb)))))
                                 forms)))
                       r))
+                   ((and (consp (second p)) (eq (car (second p)) :cc))
+                    (cc-node p want))
                    (t
                     (destructuring-bind (op rkind okinds &rest children) (cdr p)
                       (declare (ignore rkind))
@@ -121,7 +164,9 @@
                                                     ,(or (second regargs) 255)))
                                 forms))
                         (flet ((role (role)
-                                 (let ((o (find role ops :key #'second)))
+                                 (let ((o (or (find role ops :key #'second)
+                                              ;; a register in the opcode (BSWAP r32) is the r/m's
+                                              (and (eq role :rm) (find :opreg ops :key #'second)))))
                                    (cond ((null o) 0)
                                          ((eq o dest) (or r 0))
                                          (t (let ((i (position (first o) params)))
@@ -133,6 +178,10 @@
                                     `(rec-x86 (x86-form-index ,name) ,(role :reg) ,(role :rm)
                                               ,(role :vvvv) ,(role :imm)))
                                 forms))
+                        ;; the operands' temporaries are free again
+                        (loop for a in args for k in okinds
+                              when (eq k :i64)
+                                do (push `(rec-temp-free ,a ,(or r 255)) forms))
                         r))))))
         (let ((root (node plan kind want)))
           (values (nreverse forms) root (nreverse vars))))))
@@ -144,18 +193,42 @@
            (let ((x (second plan))) (and (consp x) (eq (car x) :reg) (list (second x)))))
           (t (remove-duplicates (mapcan #'plan-gprs (isel::plan-children plan))))))
 
-  (defun plan-size (plan)
-    "the most scratch registers PLAN may take: one per form and leaf"
-    (cond ((null plan) 0)
-          ((eq (car plan) :leaf) 1)
-          ((eq (car plan) :static) (max (plan-size (third plan)) (plan-size (fourth plan))))
-          (t (+ 1 (reduce #'+ (mapcar #'plan-size (cddddr plan)))))))
+  (defun plan-temps (plan kind)
+    "-> the most scratch registers PLAN (a value of KIND) holds at once, and
+     how many its result holds (0 or 1). A form's operands are computed in
+     order, each holding its register until the form reads it (then
+     rec-temp-free); the result is taken after them"
+    (cond ((null plan) (values 0 0))
+          ((eq (car plan) :leaf) (if (eq kind :i64) (values 1 1) (values 0 0)))
+          ((eq (car plan) :static)
+           (let ((a (plan-temps (third plan) kind)) (b (plan-temps (fourth plan) kind)))
+             (values (max a b) (if (eq kind :effect) 0 1))))
+          (t
+           (let ((need 0) (held 0))
+             (loop for c in (cddddr plan) for k in (fourth plan)
+                   do (multiple-value-bind (n h) (plan-temps c k)
+                        (setq need (max need (+ held n)) held (+ held h))))
+             (if (eq kind :effect)
+                 (values (max need held) 0)
+                 (values (max need (+ held 1)) 1))))))
+
+  (defun writes-temps (writes)
+    "the most scratch registers a variant's WRITES hold at once: each plan's
+     result is held until the commits"
+    (let ((need 0) (held 0))
+      (dolist (w (append (remove :store writes :key #'caar)
+                         (remove-if-not (lambda (w) (eq (caar w) :store)) writes))
+                 need)
+        (let ((effect (eq (caar w) :store)))
+          (multiple-value-bind (n h) (plan-temps (cdr w) (if effect :effect :i64))
+            (setq need (max need (+ held n)) held (+ held h)))))))
 
   (defun target-leaf (target)
     "the leaf that reads TARGET's own value"
     (case (car target)
       (:gpr (list :reg (second target)))
       (:slot (list :slot (second target)))
+      (:fpr (list :fpr (second target)))
       (t nil)))
 
   (defun plan-same (plan target)
@@ -191,6 +264,7 @@
               (let ((out (case (car target)
                            (:gpr `((rec-gpr-out ,(second target) ,root)))
                            (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
+                           (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
                            (t nil))))
                 (push (if same `(unless ,same ,@forms) `(progn ,@forms)) emit)
                 (when out (push (if same `(unless ,same ,@out) `(progn ,@out)) commit)))))))
@@ -198,13 +272,13 @@
                    (append (loop for w in writes when (eq (caar w) :gpr) collect (second (car w)))
                            (mapcan (lambda (w) (plan-gprs (cdr w))) writes)))))
         (values (append (nreverse emit) (nreverse commit))
-                `((rec-need-temps ,(reduce #'+ (mapcar (lambda (w) (plan-size (cdr w))) writes)))
+                `((rec-need-temps ,(writes-temps writes))
                   ,@(mapcar (lambda (g) `(rec-count ,g)) gprs))
                 vars))))
 
   (defun variant-fits-p (variant)
     "do the variant's plans fit in the scratch registers?"
-    (<= (reduce #'+ (mapcar (lambda (w) (plan-size (cdr w))) (third variant))) +rec-nscratch+))
+    (<= (writes-temps (third variant)) +rec-nscratch+))
 
   (defun gen-emitter (fn insn variants)
     "(FN insn emit) for INSN's VARIANTS ((cost guards writes assume) ...):

@@ -401,8 +401,10 @@ void CTIL_N(host_pad_script_step)(uint64_t frame)
 /* the control mode's next command from stdin. Pad commands are applied here
    and logged with FRAME (the log, $KIT_CONTROL_LOG, is a pad script).
    -> 0 quit (or the end of input), 1 run ARG frames, 2 a pad command done,
-   3 shot, 4 status, 5 not a command */
+   3 shot, 4 status, 5 not a command, 6 save, 7 load (a state: the file in
+   control_path), 8 trace ARG frames' draws */
 static uint64_t control_arg;
+static char control_path[4096]; /* the last save or load command's file */
 
 uint32_t CTIL_N(host_control_read)(uint64_t frame)
 {
@@ -418,12 +420,20 @@ uint32_t CTIL_N(host_control_read)(uint64_t frame)
 			control_arg = 1;
 		return 1;
 	}
+	if (!strncmp(line, "trace", 5)) {
+		control_arg = strtoull(line + 5, NULL, 10);
+		return 8;
+	}
 	if (!strcmp(line, "quit"))
 		return 0;
 	if (!strcmp(line, "shot"))
 		return 3;
 	if (!strcmp(line, "status"))
 		return 4;
+	if ((!strncmp(line, "save ", 5) || !strncmp(line, "load ", 5)) && line[5]) {
+		snprintf(control_path, sizeof control_path, "%s", line + 5);
+		return line[0] == 's' ? 6 : 7;
+	}
 	if (pad_command(line) == 0) {
 		pad_logged(frame, line);
 		return 2;
@@ -532,6 +542,7 @@ static char *fs_path(uint32_t ea, uint32_t len, char *buf, size_t size)
 static int fs_fd[FS_MAX];
 static int fs_fd_used[FS_MAX];
 static uint32_t fs_fd_flags[FS_MAX];
+static char *fs_fd_path[FS_MAX]; /* the host path: save states reopen it */
 
 static int fs_handle(uint32_t h) { return h < FS_MAX && fs_fd_used[h] ? fs_fd[h] : -1; }
 
@@ -563,6 +574,8 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 	fs_fd[h] = fd;
 	fs_fd_used[h] = 1;
 	fs_fd_flags[h] = flags;
+	free(fs_fd_path[h]);
+	fs_fd_path[h] = strdup(p);
 	return h;
 }
 
@@ -849,6 +862,237 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 #endif
 }
 
+/* ---- save states (src/run/hosts.lisp; docs/run.md, "Save states") ----
+ *
+ * A state file holds the description's state globals (CTIL_N(state)[],
+ * which ctil generates from core's define-state, empty without one), the
+ * platform's share of the machine (pad 0, the guest's open host files) and
+ * the guest memory's resident pages that are not all zero
+ * (mincore: a page swapped out would be missed; the servers this runs on
+ * have no swap, and a build for one that does should save every page the
+ * guest mapped instead). Layout, host byte order (a state is for the
+ * building system, like the binary):
+ *
+ *   "KITSTAT1" | pad digital u32, axes u32 | files u32, each: handle u32,
+ *   flags u32, position s64, path length u32, path | globals u32, each: name
+ *   length u32, name, size u64, bytes | pages: index u32 and 4096 bytes each,
+ *   then index 0xFFFFFFFF
+ *
+ * Loading checks the globals first (a size that differs is an error: the
+ * build's machine changed; a global missing on either side is reported and
+ * keeps its value), then replaces guest memory with a fresh zero mapping
+ * and the saved pages. */
+
+#define STATE_PAGE 4096u
+
+static const char *state_path(void)
+{
+	const char *p = getenv(CTIL_ENV("LOAD_STATE"));
+	return control_path[0] ? control_path : p && *p ? p : NULL;
+}
+
+static int state_put(FILE *f, const void *p, size_t n) { return fwrite(p, 1, n, f) == n ? 0 : -1; }
+static int state_get(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n ? 0 : -1; }
+
+extern const struct ctil_state_var CTIL_N(state)[];
+
+int32_t CTIL_N(host_state_save)(void)
+{
+	const char *path = state_path();
+	const struct ctil_state_var *v;
+	uint32_t n, h, page, end = 0xFFFFFFFFu;
+	size_t host_page = (size_t)sysconf(_SC_PAGESIZE), i;
+	char *resident;
+	FILE *f;
+	int err = 0;
+	if (!path || !CTIL_N(state)[0].name)
+		return -1;
+	f = fopen(path, "wb");
+	if (!f)
+		return -2;
+	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
+	err |= state_put(f, "KITSTAT1", 8);
+	err |= state_put(f, &pad_digital, 4);
+	err |= state_put(f, &pad_axes, 4);
+	for (n = 0, h = 0; h < FS_MAX; h++)
+		n += (uint32_t)fs_fd_used[h];
+	err |= state_put(f, &n, 4);
+	for (h = 0; h < FS_MAX; h++)
+		if (fs_fd_used[h]) {
+			int64_t pos = (int64_t)lseek(fs_fd[h], 0, SEEK_CUR);
+			uint32_t len = (uint32_t)strlen(fs_fd_path[h]);
+			err |= state_put(f, &h, 4);
+			err |= state_put(f, &fs_fd_flags[h], 4);
+			err |= state_put(f, &pos, 8);
+			err |= state_put(f, &len, 4);
+			err |= state_put(f, fs_fd_path[h], len);
+		}
+	for (n = 0, v = CTIL_N(state); v->name; v++)
+		n++;
+	err |= state_put(f, &n, 4);
+	for (v = CTIL_N(state); v->name; v++) {
+		uint32_t len = (uint32_t)strlen(v->name);
+		uint64_t size = v->size;
+		err |= state_put(f, &len, 4);
+		err |= state_put(f, v->name, len);
+		err |= state_put(f, &size, 8);
+		err |= state_put(f, v->at, v->size);
+	}
+	/* the resident pages that are not all zero */
+	resident = malloc(((size_t)1 << 32) / host_page);
+	if (!resident || mincore(CTIL_N(mem), (size_t)1 << 32, (void *)resident) != 0) {
+		free(resident);
+		fclose(f);
+		return -3;
+	}
+	for (i = 0; i < ((size_t)1 << 32) / host_page; i++) {
+		if (!(resident[i] & 1))
+			continue;
+		for (page = (uint32_t)(i * host_page / STATE_PAGE); page < (i + 1) * host_page / STATE_PAGE; page++) {
+			const uint64_t *w = (const uint64_t *)(CTIL_N(mem) + (size_t)page * STATE_PAGE);
+			size_t k;
+			for (k = 0; k < STATE_PAGE / 8 && !w[k]; k++)
+				;
+			if (k == STATE_PAGE / 8)
+				continue;
+			err |= state_put(f, &page, 4);
+			err |= state_put(f, w, STATE_PAGE);
+		}
+	}
+	free(resident);
+	err |= state_put(f, &end, 4);
+	if (fclose(f) != 0 || err)
+		return -2;
+	return 0;
+}
+
+int32_t CTIL_N(host_state_load)(void)
+{
+	const char *path = state_path();
+	const struct ctil_state_var *v;
+	char magic[8], name[256];
+	uint32_t n, i, h, page;
+	uint8_t *saved;
+	size_t at, cap, k;
+	FILE *f;
+	if (!path)
+		return 1;
+	if (!CTIL_N(state)[0].name)
+		return -1;
+	f = fopen(path, "rb");
+	if (!f)
+		return -2;
+	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
+	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT1", 8) || state_get(f, &pad_digital, 4) ||
+	    state_get(f, &pad_axes, 4) || state_get(f, &n, 4))
+		goto bad;
+	for (h = 0; h < FS_MAX; h++)
+		if (fs_fd_used[h]) {
+			close(fs_fd[h]);
+			fs_fd_used[h] = 0;
+		}
+	for (i = 0; i < n; i++) {
+		uint32_t flags, len;
+		int64_t pos;
+		char p[4096];
+		int of, fd;
+		if (state_get(f, &h, 4) || state_get(f, &flags, 4) || state_get(f, &pos, 8) || state_get(f, &len, 4) ||
+		    h >= FS_MAX || len >= sizeof p || state_get(f, p, len))
+			goto bad;
+		p[len] = 0;
+		of = (flags & 3) == 0 ? O_RDONLY : (flags & 3) == 1 ? O_WRONLY : O_RDWR;
+		fd = open(p, of | ((flags & 02000) ? O_APPEND : 0));
+		if (fd < 0) {
+			fprintf(stderr, "state: cannot reopen %s\n", p);
+			continue;
+		}
+		lseek(fd, (off_t)pos, SEEK_SET);
+		fs_fd[h] = fd;
+		fs_fd_used[h] = 1;
+		fs_fd_flags[h] = flags;
+		free(fs_fd_path[h]);
+		fs_fd_path[h] = strdup(p);
+	}
+	/* the globals: read and checked before anything changes */
+	if (state_get(f, &n, 4))
+		goto bad;
+	saved = NULL;
+	at = cap = 0;
+	for (i = 0; i < n; i++) {
+		uint32_t len;
+		uint64_t size;
+		if (state_get(f, &len, 4) || len >= sizeof name || state_get(f, name, len) || state_get(f, &size, 8))
+			goto bad_saved;
+		name[len] = 0;
+		if (cap < at + len + 1 + 8 + size) {
+			cap = (at + len + 1 + 8 + size) * 2;
+			uint8_t *grown = realloc(saved, cap);
+			if (!grown)
+				goto bad_saved;
+			saved = grown;
+		}
+		memcpy(saved + at, name, len + 1);
+		memcpy(saved + at + len + 1, &size, 8);
+		if (state_get(f, saved + at + len + 1 + 8, size))
+			goto bad_saved;
+		for (v = CTIL_N(state); v->name && strcmp(v->name, name); v++)
+			;
+		if (v->name && v->size != size) {
+			fprintf(stderr, "state: %s has %" PRIu64 " bytes, this build %zu: not this machine's\n", name, size,
+				v->size);
+			goto bad_saved;
+		}
+		at += len + 1 + 8 + size;
+	}
+	for (v = CTIL_N(state); v->name; v++) {
+		for (k = 0; k < at; ) {
+			size_t len = strlen((char *)saved + k);
+			uint64_t size;
+			memcpy(&size, saved + k + len + 1, 8);
+			if (!strcmp((char *)saved + k, v->name))
+				break;
+			k += len + 1 + 8 + size;
+		}
+		if (k < at)
+			memcpy(v->at, saved + k + strlen(v->name) + 1 + 8, v->size);
+		else
+			fprintf(stderr, "state: %s is not in the file: it keeps its value\n", v->name);
+	}
+	for (k = 0; k < at; ) {
+		size_t len = strlen((char *)saved + k);
+		uint64_t size;
+		memcpy(&size, saved + k + len + 1, 8);
+		for (v = CTIL_N(state); v->name && strcmp(v->name, (char *)saved + k); v++)
+			;
+		if (!v->name)
+			fprintf(stderr, "state: %s is not in this build: dropped\n", (char *)saved + k);
+		k += len + 1 + 8 + size;
+	}
+	free(saved);
+	/* guest memory: a fresh zero mapping, then the saved pages */
+	if (mmap(CTIL_N(mem), (size_t)1 << 32, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) ==
+	    MAP_FAILED)
+		CTIL_N(trap)("mmap of guest memory failed", "CTIL_N(host_state_load)");
+	for (;;) {
+		/* the globals are in: a short file now leaves a machine that cannot go on */
+		if (state_get(f, &page, 4))
+			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
+		if (page == 0xFFFFFFFFu)
+			break;
+		if (page >= ((size_t)1 << 32) / STATE_PAGE ||
+		    state_get(f, CTIL_N(mem) + (size_t)page * STATE_PAGE, STATE_PAGE))
+			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
+	}
+	fclose(f);
+	control_path[0] = 0;
+	return 0;
+bad_saved:
+	free(saved);
+bad:
+	fclose(f);
+	return -3;
+}
+
 /* ---- the recompiler's code cache (src/rec/hosts.lisp) ---- */
 
 #define CODE_SIZE ((size_t)64 << 20) /* +code-size+ */
@@ -899,7 +1143,7 @@ uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
 /* ---- dumping RSX programs (src/sys/ps3/present.lisp): $KIT_RSX_DUMP/vp-NNNN.txt, fp-NNNN.txt ---- */
 
 static FILE *dump_file;
-static unsigned dump_words, dump_count[2];
+static unsigned dump_words, dump_count[4];
 
 int32_t CTIL_N(host_rsx_dump_open)(uint32_t kind, uint64_t id)
 {
@@ -907,14 +1151,16 @@ int32_t CTIL_N(host_rsx_dump_open)(uint32_t kind, uint64_t id)
 	char path[4096];
 	if (!dir || !*dir)
 		return -1;
-	if (kind > 1)
+	if (kind == 2 || kind > 3)
 		return 0;
 	mkdir(dir, 0777);
-	snprintf(path, sizeof path, "%s/%s-%04u.txt", dir, kind ? "fp" : "vp", dump_count[kind]++);
+	snprintf(path, sizeof path, "%s/%s-%04u.txt", dir, kind == 3 ? "tx" : kind ? "fp" : "vp", dump_count[kind]++);
 	dump_file = fopen(path, "w");
 	if (!dump_file)
 		return -1;
-	if (kind)
+	if (kind == 3)
+		fprintf(dump_file, "tx unit %u address %08" PRIX64 "\n", (unsigned)(id >> 32), id & 0xFFFFFFFFu);
+	else if (kind)
 		fprintf(dump_file, "fp address %08" PRIX64 "\n", id);
 	else
 		fprintf(dump_file, "vp id %016" PRIX64 " start %u uploads %u\n", id, (unsigned)(id & 0xFFFF),

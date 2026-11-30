@@ -111,13 +111,34 @@
 
 ;;; ---- guest registers in host registers ----------------------------------------------------------
 
-(defun rec-begin-insn () (setq *rec-ntemp* 0) nil)
+(declaim (type u32 *rec-tfree*))
+(defparameter *rec-tfree* 0 "a bit per scratch register (by its index in *rec-scratch*) that is free")
+
+(defun rec-begin-insn ()
+  (setq *rec-ntemp* 0 *rec-tfree* (- (ash 1 +rec-nscratch+) 1))
+  nil)
 
 (defun rec-temp ()
-  "a scratch register for the current guest instruction"
-  (let ((r (aref *rec-scratch* *rec-ntemp*)))
-    (setq *rec-ntemp* (+ *rec-ntemp* 1))
-    r))
+  "a scratch register for the current guest instruction: the free one
+   first in *rec-scratch*. A plan's temporaries are freed by the form that
+   reads them (rec-temp-free), so an instruction never takes more than the
+   most it holds at once (gen.lisp's plan-temps), counted from the first"
+  (let ((i 0))
+    (declare (type u8 i))
+    (loop (when (or (logbitp i *rec-tfree*) (>= i +rec-nscratch+)) (return)) (setq i (+ i 1)))
+    (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
+    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
+    (aref *rec-scratch* i)))
+
+(defun rec-temp-free (r keep)
+  "register R, read by a form whose result is KEEP, holds nothing now: a
+   temporary is free again (an alias or the result itself stays)"
+  (declare (type u8 r keep))
+  (when (and (/= r keep) (rec-temp-p r))
+    (dotimes (i +rec-nscratch+)
+      (when (= (aref *rec-scratch* i) r)
+        (setq *rec-tfree* (logior *rec-tfree* (ash 1 i))))))
+  nil)
 
 (defun rec-temp-p (r)
   (declare (type u8 r))
@@ -172,6 +193,17 @@
                  ((and (/= rwin +no-reg+) (rec-temp-p rwin) (/= rwin o1) (/= rwin o2)) rwin)
                  (t (rec-temp)))))
     (when (/= rwin +no-reg+) (rec-mov r rwin))
+    r))
+
+(defun rec-dest-cmov (want dest a b src)
+  "the register CMOVcc writes: DEST copied in first (a move keeps the
+   flags), so it may not be A, B (the producer's) or SRC; WANT preferred"
+  (declare (type u8 want dest a b src))
+  (let ((r (cond ((and (/= want +no-reg+) (or (= want dest) (and (/= want a) (/= want b) (/= want src))))
+                  want)
+                 ((and (rec-temp-p dest) (/= dest a) (/= dest b) (/= dest src)) dest)
+                 (t (rec-temp)))))
+    (rec-mov r dest)
     r))
 
 (defun rec-gpr-out (g r)

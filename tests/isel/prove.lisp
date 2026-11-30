@@ -1,6 +1,6 @@
 ;; The prover (src/isel/prove.lisp): the bit-blaster against CL's own
 ;; arithmetic, identities proved and refuted, then every covering of the
-;; SPU -> SPIR-V pair proved (no samples).
+;; SPU -> SPIR-V and PowerPC -> x86-64 pairs proved (no samples).
 (in-package :isel)
 
 ;; 1. Each operation, blasted with symbolic inputs pinned to random values by
@@ -62,7 +62,16 @@
 (show "under an assumption: x << k = x * 2^k for k < 8"
       (prove-same '(wrap 64 (ash (:reg a) k)) '(wrap 64 (* (:reg a) (ash 1 k))) :fields '((k . 3))))
 
-;; 3. every covering of the pairs. PowerPC -> x86-64 (print-ppu-x86-proofs,
-;;    ppcx86p.lisp) is off until ppcx86p.lisp follows the native merge's x86
-;;    host layer (variants, slots, x86.lisp): docs/meta.md, "Proofs"
+;; 3. every covering of the pairs: SPU -> SPIR-V, then PowerPC -> x86-64, each
+;;    variant of each PPU instruction under its guards, every write it makes
+;;    (ppcx86p.lisp)
 (print-spu-spv-proofs)
+(print-ppu-x86-proofs)
+
+;; 4. a wrong plan is refuted: add's plans for subf, rlwinm's for rlwimi
+(flet ((swap (good bad)
+         (let ((v (second (assoc good (ppu-x86-tilings)))))
+           (show (format nil "~(~A~)'s plan for ~(~A~) (false)" good bad)
+                 (list (car (prove-ppu-variant bad v)))))))
+  (swap 'isa.ppc::add 'isa.ppc::subf)
+  (swap 'isa.ppc::rlwinm 'isa.ppc::rlwimi))

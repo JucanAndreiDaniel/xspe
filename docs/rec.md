@@ -62,6 +62,15 @@ generated code walks it in post order:
 | immediate leaf | the value, as the form's immediate |
 | form | `(rec-dest want rwin o1 o2)` picks the result register, then the form is emitted with each operand in its encoding role (reg, r/m, vvvv, imm) |
 | memory form | the r/m is `[r9 + addr]`, the address register a child |
+| flags pair `(:cc producer consumer)` | the producer (CMP, TEST, BT) on the first two children, then SETcc and MOVZX r32, r/m8, or CMOVcc into a copy of `dest` (`rec-dest-cmov`: the copy is a move, which keeps the flags) |
+
+A form's operands are computed in order and each holds its scratch register
+until the form has read it; then it is free again (`rec-temp-free`), and
+`rec-temp` takes the first free one. So an instruction takes at most the
+most registers its plans hold at once (`plan-temps`, `writes-temps`: every
+write's result is held until the commits), not one per node: a compare
+into a CR field (four CMP + SETcc, the field put in CR) takes 5 of the 8,
+where counting one per node made it 27, and it was never emitted.
 
 The form's operand list (from the SDM) says which role each plan child has.
 Two-address forms (`ADD dest, src` reads `dest`) get their first input copied

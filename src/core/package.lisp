@@ -15,9 +15,9 @@
     #:cost-class-entry #:cost-model-classes #:cost-units
     #:copy-gfx-field #:gff-group #:gff-name #:gff-slot #:gff-type #:gff-index #:gff-count #:gff-binding #:gff-event #:gff-part #:gff-default #:gfx-field #:gfx-field-p #:gfx-lisp-type #:gfx-slot-spec #:gfx-sym #:make-gfx-field
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128
-    #:*ctil-entries* #:*ctil-hosts* #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
+    #:*ctil-entries* #:*ctil-hosts* #:*ctil-state* #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
-    #:cpu #:ctz #:decode-tree #:defhost #:define-decoder #:define-entry #:define-executor #:definsn
+    #:cpu #:ctz #:decode-tree #:defhost #:define-decoder #:define-entry #:define-executor #:define-state #:definsn
     #:defisa #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128
     #:host-mem-read16 #:host-mem-read32 #:host-mem-read64 #:host-mem-read8 #:host-mem-write128
     #:host-mem-hash #:host-mem-write16 #:host-mem-write32 #:host-mem-write64 #:host-mem-write8 #:host-newline

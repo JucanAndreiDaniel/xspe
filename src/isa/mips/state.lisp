@@ -1,0 +1,190 @@
+;;;; state.lisp - the one MIPS state every model runs on, and the accessors every semantics body uses.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; One abstract machine for every MIPS model (model.lisp): the state is the
+;;;; union of what the models architect, and a model uses the part it has.
+;;;; [MIPSIV] ch. 1 and [R3000] ch. 2: 32 general registers with r0 hard-wired
+;;;; to 0, HI and LO, the pc; coprocessor 0 (system control), 1 (the FPU), 2
+;;;; (a coprocessor of the implementation: the PS1's GTE, the PS2's VU0).
+;;;;
+;;;;  - gpr:   the 32 GPRs, 64 bits. In a model of :xlen 32 (R3000A) each
+;;;;           holds a 32-bit value zero-extended (its high half is always 0);
+;;;;           in a model of :xlen 64 (R5900) the full register. A 32-bit
+;;;;           result is written through SET-GPR32, which in a 64-bit model
+;;;;           sign-extends it ([MIPSIV] 1.4: "32-bit operations ... sign-
+;;;;           extend"), so a MIPS I program computes the same 32-bit values on
+;;;;           both: the PS1's code runs on the PS2's EE.
+;;;;  - gprhi: the high 64 bits of each GPR of the R5900, which are 128 bits
+;;;;           wide for its multimedia instructions (MMI, lq/sq) [EEUM].
+;;;;  - hi lo: the multiply/divide results; hi1 lo1 the R5900's second
+;;;;           pipeline's (mult1, div1 ...); sa the R5900's shift amount
+;;;;           register (mtsa, qfsrv).
+;;;;  - pc npc nnpc: the instruction executing, the next one (its delay slot
+;;;;           when it is a branch) and the one after. A step moves npc to pc
+;;;;           and nnpc to npc; a taken branch writes nnpc (BRANCH-TO), so the
+;;;;           delay slot runs first; a branch-likely not taken skips its slot
+;;;;           (NULLIFY). jmp: 1 if the instruction wrote nnpc; bd: 1 while
+;;;;           the instruction executing is in a delay slot (Cause.BD).
+;;;;  - ldr ldv: a load in flight in its load delay slot (the R3000A's: the
+;;;;           next instruction still sees the old value) [R3000] 2.5.
+;;;;  - cop0:  the coprocessor 0 registers (32 bits each).
+;;;;  - fpr fcr31 facc: the R5900's single-precision FPU registers, its
+;;;;           control/status register and its accumulator [EEUM] ch. 8.
+;;;;  - cop2d cop2c: coprocessor 2's data and control registers as mfc2/cfc2
+;;;;           number them (the GTE's [PSXSPX]; the VU0's integer and special
+;;;;           registers vi0-vi15, status, MAC, clip, R, I, Q ... [VUUM]).
+;;;;  - vf:    VU0's 32 floating-point vectors, lanes x y z w at 4r+0 ... 4r+3.
+;;;;  - exc:   an exception left for the run loop (codes below).
+;;;;  - lfr lfv: in a model with :load-delay, the load in flight while the
+;;;;           instruction executes (ldr ldv as the step found them):
+;;;;           lwl/lwr merge with it (mips1.lisp GPR-INFLIGHT). 0 outside a step.
+;;;;  - bt:    1 while the instruction executing is in the delay slot of a
+;;;;           branch that was taken (Cause.BT, [PSXSPX] "cop0r13"); in a
+;;;;           model with :load-delay bd is then 1 for the slot of any branch,
+;;;;           taken or not, as Cause.BD is (exec.lisp).
+;;;;  - cpcond0: the R5900's coprocessor 0 condition (BC0F/BC0T), which its
+;;;;           machine sets from the DMAC [EEUM] (cop0.lisp).
+;;;;  - cop0x: the R5900's COP0 registers with their own moves: 1 IAB, 2
+;;;;           IABM, 3 DAB, 4 DABM, 5 DVB, 6 DVBM, 8 PCR0, 9 PCR1 (cop0.lisp).
+;;;;  - tlb:   the R5900's 48 TLB entries, 4 words each: PageMask, EntryHi,
+;;;;           EntryLo0, EntryLo1 (cop0.lisp).
+;;;;  - vacc:  VU0's accumulator ACC, lanes x y z w (vu0.lisp).
+;;;;
+;;;; Slots may be added, never renamed (the recompiler addresses them by
+;;;; offset, other areas read them by name).
+;;;;
+;;;; Memory: both CPUs are used little-endian; the core's guest memory
+;;;; (src/core/mem.lisp) is big-endian, so an access is the byte swap of the
+;;;; core's (MIPS-LOAD, MIPS-STORE), as RV64's. Addresses are 32 bits (the
+;;;; R5900 runs in 32-bit address mode). Mapping segments (kuseg, kseg0,
+;;;; kseg1) and devices to memory is the machine's (src/sys).
+
+(in-package :isa.mips)
+
+(defstruct (mips (:conc-name mips-))
+  (gpr (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (gprhi (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (hi 0 :type (unsigned-byte 64))
+  (lo 0 :type (unsigned-byte 64))
+  (hi1 0 :type (unsigned-byte 64))
+  (lo1 0 :type (unsigned-byte 64))
+  (sa 0 :type (unsigned-byte 32))
+  (pc 0 :type (unsigned-byte 32))
+  (npc 4 :type (unsigned-byte 32))
+  (nnpc 8 :type (unsigned-byte 32))
+  (bd 0 :type (unsigned-byte 8))
+  (jmp 0 :type (unsigned-byte 8))
+  (ldr 0 :type (unsigned-byte 8))
+  (ldv 0 :type (unsigned-byte 64))
+  (cop0 (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (fpr (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (fcr31 0 :type (unsigned-byte 32))
+  (facc 0 :type (unsigned-byte 32))
+  (cop2d (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (cop2c (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (vf (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (128)))
+  (exc 0 :type (unsigned-byte 8))
+  (lfr 0 :type (unsigned-byte 8))
+  (lfv 0 :type (unsigned-byte 64))
+  (bt 0 :type (unsigned-byte 8))
+  ;; the R5900's (cop0.lisp, vu0.lisp)
+  (cpcond0 0 :type (unsigned-byte 8))
+  (cop0x (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (tlb (make-array 192 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (192)))
+  (vacc (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4))))
+
+;;; pending exceptions (mips-exc): the ExcCode of Cause [MIPSIV] 5.2, plus 1
+;;; for "illegal" (reserved instruction: no instruction of the model has
+;;; this encoding), so that 0 stays "none"
+(defconstant +exc-none+ 0)
+(defconstant +exc-illegal+ 1)           ; RI, ExcCode 10
+(defconstant +exc-syscall+ 2)           ; Sys, 8
+(defconstant +exc-break+ 3)             ; Bp, 9
+(defconstant +exc-overflow+ 4)          ; Ov, 12
+(defconstant +exc-adel+ 5)              ; AdEL, 4: a misaligned load or fetch
+(defconstant +exc-ades+ 6)              ; AdES, 5: a misaligned store
+(defconstant +exc-trap+ 7)              ; Tr, 13 (MIPS II on)
+(defconstant +exc-cpu+ 8)               ; CpU, 11: a coprocessor unusable
+(defconstant +exc-interrupt+ 9)         ; Int, 0: taken by a model's interrupt check
+(defconstant +exc-ibe+ 10)              ; IBE, 6: a bus error on a fetch (raised by a machine's bus, bus.lisp)
+(defconstant +exc-dbe+ 11)              ; DBE, 7: a bus error on a load or store (the same)
+
+;;; ---- registers -------------------------------------------------------------------
+
+;; (gpr n) reads GPR n (all 64 bits stored); (set-gpr n v) writes it unless n
+;; is 0. isel reads (gpr n) as the register operand (:reg n) (CANON,
+;; src/isel/match.lisp), so every register read is spelled so.
+(defmacro gpr (n) `(aref (mips-gpr cpu) ,n))
+(defmacro set-gpr (n v) `(unless (= ,n 0) (setf (gpr ,n) ,v)))
+
+;; the XLEN-bit register value: (wrap 32 ...) of a 32-bit model's, a 64-bit model's whole
+(defmipsmacro xgpr (n)
+  (if (= (mips-model-prop :xlen) 32) `(wrap 32 (gpr ,n)) `(wrap 64 (gpr ,n))))
+
+;; the register's value read as a signed XLEN-bit integer (slt, branches on sign)
+(defmipsmacro sgpr (n) `(sext ,(mips-model-prop :xlen) (gpr ,n)))
+
+;; write V's low 32 bits as a 32-bit result: as it is in a 32-bit model,
+;; sign-extended to 64 bits in a 64-bit model [MIPSIV] 1.4
+(defmipsmacro set-gpr32 (n v)
+  (if (= (mips-model-prop :xlen) 32)
+      `(set-gpr ,n (wrap 32 ,v))
+      `(set-gpr ,n (wrap 64 (sext 32 ,v)))))
+
+;; write an XLEN-bit result (logical operations, which keep the width)
+(defmipsmacro set-gprx (n v) `(set-gpr ,n (wrap ,(mips-model-prop :xlen) ,v)))
+
+;; a value as an XLEN-bit register value: an address (pc + 8, link) or a
+;; 32-bit word, sign-extended in a 64-bit model
+(defmipsmacro reg32 (v)
+  (if (= (mips-model-prop :xlen) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
+
+;; the GPR written by a load: in a model with a load delay slot (:load-delay)
+;; the value lands after the next instruction (exec.lisp), else at once
+(defmipsmacro set-gpr-load (n v)
+  (if (member :load-delay (mips-model-features))
+      `(unless (= ,n 0) (setf (mips-ldr cpu) ,n (mips-ldv cpu) ,v))
+      `(set-gpr ,n ,v)))
+
+(defmacro hi () `(mips-hi cpu))
+(defmacro lo () `(mips-lo cpu))
+
+;;; ---- memory ------------------------------------------------------------------------
+
+;; N-bit little-endian accesses at address A (modulo 2^32)
+(defmacro mips-load (n a)
+  (if (= n 8) `(mem-read 8 ,a) `(bswap ,n (mem-read ,n ,a))))
+(defmacro mips-store (n a v)
+  (if (= n 8) `(mem-write 8 ,a ,v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v)))))
+
+;; the effective address base + sign-extended offset, 32 bits [MIPSIV] 3.1
+(defmacro vaddr (base offset) `(wrap 32 (+ (gpr ,base) (sext 16 ,offset))))
+
+;;; ---- control flow ------------------------------------------------------------------
+
+;; the instruction after the delay slot is at TARGET
+(defmacro branch-to (target)
+  `(setf (mips-nnpc cpu) (wrap 32 ,target) (mips-jmp cpu) 1))
+
+;; a PC-relative branch's target: the delay slot's address plus offset * 4
+(defmacro branch-target (offset) `(+ (mips-pc cpu) 4 (ash (sext 16 ,offset) 2)))
+
+;; a branch-likely not taken: its delay slot is not executed [MIPSIV] (BEQL)
+(defmacro nullify ()
+  `(setf (mips-npc cpu) (mips-nnpc cpu) (mips-nnpc cpu) (wrap 32 (+ (mips-nnpc cpu) 4))))
+
+;; the return address of a link: past the delay slot
+(defmacro link-address () `(+ (mips-pc cpu) 8))
+
+;; leave exception CODE for the run loop (+exc-...+)
+(defmacro raise (code) `(setf (mips-exc cpu) ,code))

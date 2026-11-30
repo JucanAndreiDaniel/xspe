@@ -1,0 +1,12 @@
+frame 100 hash 7114B9852317A325 size 512x240 draws 0
+frame 200 hash 7114B9852317A325 size 512x240 draws 0
+frame 300 hash 454871912C3B9705 size 512x240 draws 42
+frame 400 hash 22FB61487B93F8CD size 512x240 draws 153
+frame 500 hash C7D1CF56E898858D size 512x240 draws 367
+frame 600 hash 59102AB52F3F5B4D size 512x240 draws 567
+frame 700 hash 7114B9852317A325 size 512x240 draws 848
+frame 800 hash B8383270AF93C0E5 size 512x240 draws 15952
+frame 900 hash 7BC261DD00D57665 size 512x240 draws 37712
+frame 1000 hash 4072AF989E35D36D size 512x240 draws 54328
+run: instructions 337121285, frames 1000, draws 54328, pixels 117002922, flips 516
+run: bios calls 23363, unknown calls 0, pc 80030B8C

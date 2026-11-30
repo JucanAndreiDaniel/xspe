@@ -13,6 +13,7 @@ front-end, named `<guest><host>`. The pairs (the PS3's, and RV64's identity pair
 | SPU (`src/isa/spu`) | SPIR-V (compute) | `src/isa/spirv`, from the SPIR-V grammar plus semantics | `src/isel/spuspv.lisp` |
 | RSX (`src/isa/rsx`: methods as effects on the same state) | Vulkan | `src/isa/vk`: commands are instructions, their arguments the operands; semantics are effects on the abstract graphics state (`src/core/gfx.lisp`) | (planned) |
 | RV64 (`src/isa/rv64`) | RV64 | the same description: the identity pair, showing one ISA in both roles ([isa.md](isa.md)) | `src/isel/rv64.lisp` (the host layer), `src/isel/rv64rv64.lisp` |
+| MIPS: the R5900 (`src/isa/mips`, the PS2's EE) and the R3000A (the PS1's CPU) | the R5900 | the same description, another model: R5900 -> R5900 (identity) and R3000A -> R5900 (the PS1's code on the PS2's EE) | `src/isel/mips.lisp` (the host layer, any model), `src/isel/mipsmips.lisp` |
 | RSX vertex and fragment programs (`src/isa/rsx/vp.lisp`, `fp.lisp`) | SPIR-V (graphics) | `src/isa/spirv`, the pipeline in `shade.lisp` | `src/isel/rsxspv.lisp`, `rsxspvt.lisp` ([shade.md](shade.md)) |
 
 The two CPU pairs are symmetrical. In both, the host ISA is modelled in full:
@@ -86,8 +87,8 @@ form's shape are `defrewrite` rules, such as `carry-out` as a wrapped sum
 compared with an operand.
 
 Every covering is **proved** by SAT (`src/isel/prove.lisp`, the pair files
-`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 45 of 45
-PPU coverings, 9 of 9 RV64 ones. The sampling below stays as a secondary check.
+`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 146 of 146
+PPU variants (93 instructions), 9 of 9 RV64 ones. The sampling below stays as a secondary check.
 Every covering is also **verified** on samples. `tests/isel/tile.lisp` runs the SPU
 instruction and the SPIR-V plan (through the SPIR-V semantics) on
 pseudo-random registers and immediates, half of them with equal operands,
@@ -197,14 +198,37 @@ instruction is covered yet):
 | crand, cror, crxor | BT + SETcc, the bit put in CR |
 | mfspr, mtspr (LR, CTR, XER, VRSAVE) | MOV from or to the state slot |
 | loads, stores (D, X, update forms) | ADD r32 (the address), MOVZX / MOVBE / MOV, ADD r64 (the updated base) |
+| lfd, stfd (D, X, update forms), stfiwx | the same, the FPR's bits through a GPR: MOVBE r64, m64 then MOV to the state (an FPR is a `(:fpr f)` leaf and target, its double's bits in the state struct) |
+| fmr, fneg, fabs, fnabs | MOV; XOR / AND / OR with the sign bit |
+| lhz, lha (D, X, update forms) | MOVZX r32, m16; BSWAP r32; SHR (and MOVSX r64, r/m16) |
+| slw, srw | MOV r32 (zero extension), SHLX / SHRX r64 with the count register itself (counts 32..63 give 0) |
+| addic, addc, subfic, subfc (XER.CA) | the sum, then CMP + SETB / SETBE for the carry, put in XER |
 | sync, eieio, isync, dcbt, dcbtst, dcbf, dcbst, icbi, dst, dstst, dss | nothing |
 
 The plans are searched once per build into `<build>/gen/ppcx86pl.lisp`
-(`cmake/isplans.cmake`), which the kit's lowering loads instead of
-searching again (`*ppu-x86-tilings*`).
+(`cmake/isplans.cmake`), with the tiles they use (`*x86-plan-tiles*`,
+`x86-tile-of`), which the kit's lowering and the tests that run the
+build's recompiled code (rec_diff, rec_bench, rec_disc) load instead of
+searching again (`*ppu-x86-tilings*`): the kit's lowering went from about
+87 s to 31-48 s, rec_diff and rec_bench from minutes to 20-30 s.
 
 The plans become run-time emitters in the PPU recompiler, `src/rec`
 ([rec.md](rec.md)).
+
+### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
+
+The host layer makes tiles from any MIPS model's semantics, so the R5900
+is a host of the R3000A without rules: a 32-bit guest register lives in a
+64-bit host register as its image (sign-extended, which is what the
+R5900's 32-bit instructions write), and the guest expression is rewritten
+over images (comparisons, sign extensions and bitwise operations of
+images are images). Data exceptions (address errors, overflow) are trap
+conditions the plan carries and verification checks; the R3000A's load
+delay is left to the guest's step: a load's plan is its value
+(`mipsmips.lisp`'s header). `isel_mips` verifies 39 R5900 and 16 R3000A
+coverings (every instruction with one GPR result or a store that the
+models have), 50 samples each. No MIPS cost model, register map or
+recompiler yet.
 
 Next:
 

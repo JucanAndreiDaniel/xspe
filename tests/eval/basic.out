@@ -89,4 +89,5 @@ return-from POS NEG
 ((0 1 2 3 4) (0 0 1 1 2 2 3 3 4 4))
 (1 2 3)
 eval then return 7
+after removals 0 NIL
 [exit 0]
