@@ -47,13 +47,15 @@
   ;; file's register (:rf F n) or (:rf F), a flags field (:flag F f [i]) so
   ;; that liveness is per field; the forms that only read the state (the
   ;; model forms, memory in the ISA's order, pc-relative values) are
-  ;; expanded; RAISE, BRANCH-TO, NULLIFY, SET-REG-LOAD and END-BLOCK stay as
+  ;; expanded, and so is BRANCH-TO: the writes of the control's places
+  ;; (npc, or nnpc and taken) that a conditional branch merges like any
+  ;; other place; RAISE, NULLIFY, SET-REG-LOAD and END-BLOCK stay as
   ;; written, effects to symexec.
 
   (defparameter *canon-expand*
     '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS"
       "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
-      "SET-REG-FIELD")
+      "SET-REG-FIELD" "BRANCH-TO")
     "core forms CANON expands for the ISA in scope")
 
   (defun core-form-p (form name)

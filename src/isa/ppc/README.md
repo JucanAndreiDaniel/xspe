@@ -10,7 +10,7 @@ and its state keep the name `ppu`.
 | `model.lisp` | the model mechanism: `defppcmodel`, `*ppc-model*`, `ppc-model-case`, `ppc-model-feature-case`, `ppc-model-value` (all expanded at transpile time) |
 | `model/cell.lisp` | the Cell PPU: features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
 | `state.lisp` | the `ppu` struct (HLE contract; slots added at the end only) and its `defregs ppu` (docs/norm.md): the files GPR, FPR, VR, the CR with its fields (`crf` the eight 4-bit fields, `crb` the 32 bits in the manual's MSB-0 numbering, `lt gt eq so` of CR0), XER (`so ov ca count`), LR, CTR, FPSCR, VSCR (`sat nj`), VRSAVE |
-| `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), the CR and XER conveniences over core's `reg-field` (`cr-bit`, `cr-field`, `xer-ca` ..., `set-xer-ov`), CR0 updates, `branch-to`, `raise`; `gpr`, `fpr`, `vr` stay as deprecated aliases for code outside an instruction |
+| `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), the CR and XER conveniences over core's `reg-field` (`cr-bit`, `cr-field`, `xer-ca` ..., `set-xer-ov`), CR0 updates, `defexceptions ppu` and `defcontrol ppu`; `gpr`, `fpr`, `vr` stay as deprecated aliases for code outside an instruction |
 | `alu.lisp` | fixed-point arithmetic, logical, compare, trap, rotate, shift |
 | `branch.lisp` | b/bc/bclr/bcctr, CR logical, mcrf, mfocrf/mtocrf, mfspr/mtspr/mftb (time base `defhost`), sc, sync and cache hints |
 | `ldst.lisp` | integer loads/stores (all widths, update, indexed, byte-reversed, multiple, string), reservations, dcbz, FP loads/stores |
@@ -31,11 +31,14 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 
 * **64-bit mode.** Results, CR0 and branch targets are 64-bit; effective
   addresses are 64-bit and memory takes them modulo 2^32.
-* **npc.** `ppu-step` sets `npc = pc + 4`, executes, then `pc = npc`. Only a
-  taken branch writes npc (`branch-to`). Link forms set LR to pc + 4.
-* **Exceptions.** Not delivered: an instruction sets `(ppu-exc cpu)`
-  (`+exc-trap+`, `+exc-illegal+`, `+exc-spr+`), pc stays at it, the caller
-  decides and clears it.
+* **npc.** `ppu-step` sets `npc = pc + 4` (`step-begin`), executes, then
+  `pc = npc` (`step-end`). Only a taken branch writes npc (core's
+  `branch-to`, relative targets `pc-rel`). Link forms set LR to pc + 4
+  (`link-address`).
+* **Exceptions.** Not delivered: an instruction raises a kind (core's
+  `raise`: `:trap`, `:illegal`, `:privileged` for an unknown SPR), which
+  sets `(ppu-exc cpu)` to its code (`+exc-trap+`, `+exc-illegal+`,
+  `+exc-spr+`); pc stays at it, the caller decides and clears it.
 * **Rc / OE / LK / AA** are fields of a single `definsn`; the assembler maps
   the suffixes `.`, `o`, `l`, `a`. Instructions with a fixed Rc bit
   (`andi.`, `stwcx.`) carry the dot in their name.

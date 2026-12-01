@@ -12,18 +12,19 @@
 
 (defun ppu-illegal (cpu insn)
   (declare (type ppu cpu) (type (unsigned-byte 32) insn) (ignore insn))
-  (raise +exc-illegal+))
+  (with-isa (ppu) (raise :illegal)))
 
 (define-executor ppu-execute ppu :illegal ppu-illegal)
 (define-decoder ppu-decode ppu)
 
 (defun ppu-step (cpu)
   (declare (type ppu cpu))
-  (let ((insn (mem-read 32 (ppu-pc cpu))))
-    (setf (ppu-npc cpu) (wrap 64 (+ (ppu-pc cpu) 4)))
-    (ppu-execute cpu insn)
-    (when (= (ppu-exc cpu) 0)
-      (setf (ppu-pc cpu) (ppu-npc cpu)))))
+  (with-isa (ppu)
+    (let ((insn (mem-read 32 (insn-pc))))
+      (step-begin)
+      (ppu-execute cpu insn)
+      (when (= (ppu-exc cpu) 0)
+        (step-end)))))
 
 ;; step until pc = stop, an exception is pending, or max steps ran;
 ;; returns the number of steps

@@ -1,17 +1,17 @@
 ;;;; branch.lisp - PPU branches, CR logical ops, SPR moves, system call, sync.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Next-instruction convention: the step function (exec.lisp) sets
-;;;; (ppu-npc cpu) to pc + 4 before it runs an instruction and moves npc to
-;;;; pc afterwards. Only a taken branch writes npc (branch-to, util.lisp);
-;;;; every other instruction leaves it as pc + 4. Link forms (LK = 1) set
-;;;; LR to pc + 4 whether or not the branch is taken.
-
-;; the address after this instruction
+;;;; Next-instruction convention (defcontrol ppu, util.lisp): the step
+;;;; function (exec.lisp) sets npc to pc + 4 before it runs an instruction
+;;;; and moves npc to pc afterwards. Only a taken branch writes npc (core's
+;;;; branch-to); every other instruction leaves it as pc + 4. Link forms
+;;;; (LK = 1) set LR to pc + 4 whether or not the branch is taken.
 
 (in-package :isa.ppc)
 
-(defmacro next-pc () `(wrap 64 (+ (ppu-pc cpu) 4)))
+;; the address after this instruction
+
+(defmacro next-pc () `(wrap 64 (link-address)))
 
 ;; BO, MSB-0: 0 ignore CR, 1 the CR value wanted, 2 do not decrement CTR,
 ;; 3 branch when CTR = 0 (else when CTR /= 0), 4 a prediction hint.
@@ -28,13 +28,13 @@
 (defppu b ((18 6) "li:24 aa:1 lk:1") (:asm "b" (rel li)) (:doc "Branch")
   (let ((off (sext 26 (ash li 2))))
     (when (= lk 1) (set-reg lr (next-pc)))
-    (branch-to (if (= aa 1) off (+ (ppu-pc cpu) off)))))
+    (branch-to (if (= aa 1) off (pc-rel off)))))
 
 (defppu bc ((16 6) "bo:5 bi:5 bd:14 aa:1 lk:1") (:asm "bc" bo bi (rel bd))
   (:doc "Branch Conditional")
   (let ((off (sext 16 (ash bd 2))) (taken (bo-cond bo bi)))
     (when (= lk 1) (set-reg lr (next-pc)))
-    (when taken (branch-to (if (= aa 1) off (+ (ppu-pc cpu) off))))))
+    (when taken (branch-to (if (= aa 1) off (pc-rel off))))))
 
 (defppu bclr ((19 6) "bo:5 bi:5 000 bh:2" (16 10) "lk:1") (:asm "bclr" bo bi bh)
   (:doc "Branch Conditional to Link Register")
@@ -123,7 +123,7 @@
           ((= n +spr-vrsave+) (set-reg gpr rt (reg vrsave)))
           ((= n +spr-tb+) (set-reg gpr rt (host-timebase)))
           ((= n +spr-tbu+) (set-reg gpr rt (ash (host-timebase) -32)))
-          (t (raise +exc-spr+)))))
+          (t (raise :privileged)))))
 
 (defppu mtspr ((31 6) "rs:5 spr:10" (467 10) ".") (:asm "mtspr" (spr spr) rs)
   (:doc "Move To Special Purpose Register")
@@ -132,14 +132,14 @@
           ((= n +spr-lr+) (set-reg lr v))
           ((= n +spr-ctr+) (set-reg ctr v))
           ((= n +spr-vrsave+) (set-reg vrsave (wrap 32 v)))
-          (t (raise +exc-spr+)))))
+          (t (raise :privileged)))))
 
 (defppu mftb ((31 6) "rt:5 tbr:10" (371 10) ".") (:asm "mftb" rt (spr tbr))
   (:doc "Move From Time Base")
   (let ((n (spr-number tbr)))
     (cond ((= n +spr-tb+) (set-reg gpr rt (host-timebase)))
           ((= n +spr-tbu+) (set-reg gpr rt (ash (host-timebase) -32)))
-          (t (raise +exc-spr+)))))
+          (t (raise :privileged)))))
 
 ;;; system call, traps elsewhere (alu.lisp)
 
