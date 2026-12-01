@@ -15,6 +15,14 @@
 ;;;;    negative values too;
 ;;;;  - an operation computes only the low bits its consumer needs: under
 ;;;;    (wrap 64 ...) a product is 64 bits wide, not 128 (NEED);
+;;;;  - a sum's or a product's operands, nested sums or products flattened,
+;;;;    are added or multiplied in one order whatever grouping and order the
+;;;;    expression writes, so (a + b) + c and c + (b + a), or a * b and b * a,
+;;;;    are one circuit: two adder or multiplier structures would otherwise
+;;;;    have to be proved equal, which is hard for CDCL. A product is as wide
+;;;;    as its operands' widths summed (32-bit signed operands: 64 bits, the
+;;;;    bits above copies of its sign), as a host's 64-bit product read as
+;;;;    signed is;
 ;;;;  - inputs: a guest register (:reg r) is an unsigned value of the pair's
 ;;;;    register width, a floating-point register (:fpr f) its 64 bits, an
 ;;;;    instruction field an unsigned value of its width;
@@ -174,6 +182,19 @@
     "the integer K"
     (let ((n (1+ (integer-length k))))
       (bv-make n (lambda (i) (if (logbitp i k) 1 0)))))
+
+  (defun bv-trim (v)
+    "V without the top bits that repeat the one below them: the same value,
+     its shortest vector"
+    (let ((n (length v)))
+      (loop while (and (> n 1) (eql (svref v (1- n)) (svref v (- n 2)))) do (decf n))
+      (if (= n (length v)) v (bv-make n (lambda (i) (svref v i))))))
+
+  (defun bv-before (a b)
+    "a total order on vectors (shorter first, then by literals from bit 0)"
+    (cond ((/= (length a) (length b)) (< (length a) (length b)))
+          (t (dotimes (i (length a) nil)
+               (unless (eql (svref a i) (svref b i)) (return (< (svref a i) (svref b i))))))))
 
   (defun bv-unsigned (bits)
     "BITS (a vector of literals) as an unsigned value: a 0 sign bit appended"
@@ -364,20 +385,29 @@
   (defun blast-args (args env need)
     (mapcar (lambda (a) (blast a env need)) args))
 
+  (defun flatten-args (op args)
+    "ARGS of an associative OP with each nested (OP ...) spliced in"
+    (loop for a in args
+          append (if (and (consp a) (eq (car a) op)) (flatten-args op (cdr a)) (list a))))
+
   (defun blast-form (x env need)
     (let ((op (car x)) (name (head-name x)) (args (cdr x)))
       (cond
         ((eq op '+)
-         (let ((vs (blast-args args env need)) (r (bv-const 0)))
-           (dolist (v vs r) (setq r (bv-add r v 0 need)))))
+         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '+ args) env need)) #'bv-before)))
+           (if vs
+               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-add r v 0 need))))
+               (bv-const 0))))
         ((eq op '-)
          (let ((vs (blast-args args env need)))
            (if (null (cdr vs))
                (bv-neg (car vs) need)
                (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-sub r v need)))))))
         ((eq op '*)
-         (let ((vs (blast-args args env need)) (r (bv-const 1)))
-           (dolist (v vs r) (setq r (bv-mul r v need)))))
+         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '* args) env need)) #'bv-before)))
+           (if vs
+               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
+               (bv-const 1))))
         ((eq op '1+) (bv-add (blast (car args) env need) (bv-const 1) 0 need))
         ((eq op '1-) (bv-sub (blast (car args) env need) (bv-const 1) need))
         ((member op '(logand logior logxor))

@@ -12,6 +12,9 @@ big-endian = byte-swapped little-endian: proved
 two loads at different addresses (false): refuted (((:REG A) . 0) (:MEMORY (0 . 0) (1 . 128)))
 a store, either byte order: proved
 under an assumption: x << k = x * 2^k for k < 8: proved
+(a + b) + c = a + (b + c), 72-bit signed, no search: proved
+a * b = b * a (32-bit operands, 64-bit product), no search: proved
+mulhw's high word from a 64-bit product read as signed, no search: proved
 two FPR fields name one register when they are equal: proved
 a GPR and an FPR of one number (false): refuted
 a: proved
