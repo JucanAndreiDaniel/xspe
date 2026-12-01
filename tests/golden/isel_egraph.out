@@ -1,0 +1,65 @@
++-comm: proved, 1 instances
+*-comm: proved, 1 instances
+and-comm: proved, 1 instances
+or-comm: proved, 1 instances
+xor-comm: proved, 1 instances
++-split: proved, 1 instances
++-split<: proved, 1 instances
+and-split: proved, 1 instances
+and-split<: proved, 1 instances
+or-split: proved, 1 instances
+or-split<: proved, 1 instances
++-assoc: proved, 1 instances
++-assoc<: proved, 1 instances
+and-assoc: proved, 1 instances
+and-assoc<: proved, 1 instances
+or-assoc: proved, 1 instances
+or-assoc<: proved, 1 instances
+sub-is-add-neg: proved, 1 instances
+sub-is-add-neg<: proved, 1 instances
+not-is-neg-minus-1: proved, 1 instances
+neg-neg: proved, 1 instances
+de-morgan-and: proved, 1 instances
+de-morgan-and<: proved, 1 instances
+de-morgan-or: proved, 1 instances
+de-morgan-or<: proved, 1 instances
+not-not: proved, 1 instances
+and-or-distrib: proved, 1 instances
+and-or-distrib<: proved, 1 instances
+shl-is-mul: proved, 4 instances
+shl-shl: proved, 16 instances
+wrap-wrap: proved, 10 instances
+wrap-narrow: proved, 6 instances
+wrap-+-l: proved, 10 instances
+wrap---l: proved, 10 instances
+wrap---r: proved, 10 instances
+wrap-*-l: proved for operands of its width, 10 instances (wider operands: unknown)
+wrap-and-l: proved, 10 instances
+wrap-or-l: proved, 10 instances
+wrap-xor-l: proved, 10 instances
+wrap-not: proved, 10 instances
+wrap-neg: proved, 10 instances
+wrap-sext: proved, 10 instances
+wrap-shl: proved, 46 instances
+sext-wrap: proved, 10 instances
+sext-sext: proved, 10 instances
+wrap-and: proved, 4 instances
+wrap-or: proved, 4 instances
+carry-out-compare: proved for operands of its width, 4 instances (wider operands: refuted)
+carry-out-sub: proved, 4 instances
+complement-add-is-sub: proved, 4 instances
+complement-inc-is-neg: proved, 4 instances
+wrapped-complement-add-is-sub: proved, 4 instances
+wrapped-complement-inc-is-neg: proved, 4 instances
+axioms: 53, 0 not proved
+a false axiom, (a | b) & m = a | (b & m): refuted
+~a + b + 1 and b - a: apart before saturation, one class after 5 rounds
+rlwinm's write: 4 rounds, 51 classes, 158 nodes
+rlwinm tiled over its classes: cost 1003, forms rol.r/m32.imm8 and.r/m64.r64
+cheaper: addic 3010 < 3512, proved
+cheaper: andc 251 < 502, proved
+cheaper: andc 9028 < 9530, proved
+dearer: rldicl 14292 > 11534
+lost: extsb [8275]
+ppu e-graph tiling: 6 variants as cheap as the tree cover's, 3 cheaper, 0 new, 1 dearer, 1 lost
+[exit 0]

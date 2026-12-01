@@ -262,18 +262,20 @@
            (*pure-fns* (ppu-readers)))
        ,@body))
 
-  (defun ppu-x86-search ()
-    "for each PPU instruction, (name variant ...); a variant is (cost guards
-     writes assume): WRITES ((target . plan) ...) does what the instruction
-     does under the field values ASSUME, and GUARDS (PPU-GUARDS, with the
-     static choices' conditions) are the field tests under which it holds.
-     The first variant whose guards hold is used; an instruction with none
-     is not native. TARGET as PPU-EFFECTS: (:gpr field), (:slot name width),
-     (:store)"
+  (defun ppu-x86-search (&optional names)
+    "for each PPU instruction (of NAMES, or all), (name variant ...); a
+     variant is (cost guards writes assume): WRITES ((target . plan) ...)
+     does what the instruction does under the field values ASSUME, and
+     GUARDS (PPU-GUARDS, with the static choices' conditions) are the field
+     tests under which it holds. The first variant whose guards hold is
+     used; an instruction with none is not native. TARGET as PPU-EFFECTS:
+     (:gpr field), (:slot name width), (:store)"
     (with-ppu-x86
      (let ((memos (make-hash-table :test 'equal))
           (out nil))
-      (dolist (insn (isa-insn-list 'isa.ppc::ppu))
+      (dolist (insn (if names
+                        (remove-if-not (lambda (i) (member (insn-name i) names)) (isa-insn-list 'isa.ppc::ppu))
+                        (isa-insn-list 'isa.ppc::ppu)))
         (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
               ;; one table for every instruction whose fields have these widths
               (memo (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f))) (ppu-field-widths insn))
