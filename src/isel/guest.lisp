@@ -32,7 +32,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-register-fields guest-flag-field-p guest-assumptions guest-variant-assumptions
             guest-writes guest-guards field-position merge-field-writes guest-uwidth-leaf
-            lane-write lane-map))
+            guest-scratch-registers lane-write lane-map))
 
   (defun asm-operand-names (insn)
     "the names of the fields INSN's assembler form takes as operands"
@@ -169,6 +169,11 @@
             (setq w (append (remove-if mine (subseq w 0 at))
                             (list (cons (list :place (list :rf f)) value))
                             (remove-if mine (subseq w at)))))))))
+
+  (defun guest-scratch-registers (isa)
+    "the names of ISA's registers DEFREGS declares :scratch: written and
+     read within one instruction, so their writes are no result"
+    (mapcar #'core::rf-name (remove-if-not #'core::rf-scratch (core::find-regs isa))))
 
   (defun guest-uwidth-leaf (insn)
     "a function giving the width of a leaf of INSN's expressions: a GPR its

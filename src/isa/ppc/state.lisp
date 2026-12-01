@@ -45,7 +45,8 @@
   (ctr :width 64)
   (fpscr :width 32)
   (vscr :width 32 :fields ((sat 0) (nj 16)))
-  (vrsave :width 32))
+  (vrsave :width 32)
+  (fpx :width 8 :scratch t))
 
 ;; The PPU's sc instruction calls (lv2-syscall cpu), which src/sys/ps3/lv2 defines:
 ;; it reads the syscall number from r11 and arguments from r3..r10, and

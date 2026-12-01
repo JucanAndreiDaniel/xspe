@@ -105,6 +105,7 @@ fields doc)`:
 | `:zero-reads n` | register `n` reads as 0 whatever its slot holds (VU vi0: the slot may be written by a move but reads give 0); reads test `n` |
 | `:slot` | the state accessor of the file (a function of the state); default `<conc-name><name>`, e.g. `ppu-gpr` |
 | `:role` | `:gpr`: the integer file isel reads as the operand `(:reg n)`; `:flags`: a flags register (topic 2) |
+| `:scratch t` | the register holds nothing between instructions, only what one instruction writes and reads itself (the PPU's `fpx`, the flags of the last floating-point operation): its writes are no instruction's result, and isel drops them |
 | `:fields` | named fields at their architectural positions (topic 2) |
 
 `defregs` records the table (`find-regs`, `regs-files`, `regs-file`),

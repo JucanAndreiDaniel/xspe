@@ -51,7 +51,7 @@
     #:with-isa #:%isa #:*isa-context* #:isa-in-scope #:isa-key #:static-value
     #:defregs #:reg #:reg0 #:set-reg #:set-reg-ext #:find-regs #:regs-file #:regs-files
     #:regfile #:regfile-p #:rf-name #:rf-count #:rf-width #:rf-storage #:rf-zero #:rf-zero-reads
-    #:rf-slot #:rf-role #:rf-fields #:rf-doc
+    #:rf-slot #:rf-role #:rf-scratch #:rf-fields #:rf-doc
     ;; flags as registers (regs.lisp): docs/norm.md, topic 2
     #:reg-field #:set-reg-field #:set-reg-fields #:rf-field
     ;; exceptions and traps (exc.lisp): docs/norm.md, topic 3

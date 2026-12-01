@@ -56,9 +56,10 @@
     "the PPU state slots plans read ((:slot name) leaves) and write ((:slot
      name width) targets), with their widths (src/isa/ppc/state.lisp)")
 
-  (defparameter *ppu-scratch-slots* '(fpx)
-    "slots that hold nothing between instructions (fpu.lisp's flags of the
-     last operation): their writes are dropped")
+  (defparameter *ppu-scratch-slots* (guest-scratch-registers 'isa.ppc::ppu)
+    "the PPU's registers that hold nothing between instructions (DEFREGS
+     :scratch: fpu.lisp's flags of the last operation): their writes are
+     dropped")
 
   (defparameter *ppu-readers*
     '("PPU-GPR" "PPU-FPR" "PPU-VR" "PPU-CR" "PPU-LR" "PPU-CTR" "PPU-XER" "PPU-FPSCR" "PPU-VSCR"

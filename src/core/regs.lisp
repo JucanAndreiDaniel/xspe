@@ -33,6 +33,8 @@
     zero-reads     ; the register that reads as 0 whatever its slot holds, or nil
     slot           ; the state accessor of the file (a function of the state)
     role           ; :gpr, :flags or nil
+    scratch        ; t: holds nothing between instructions (written and read
+                   ; within one), so a write of it is no instruction's result
     fields         ; ((name lsb width count stride) ...), topic 2
     doc)
 
@@ -61,10 +63,10 @@
       (list name lsb width count (or stride width))))
 
   (defun make-regs-file (state spec)
-    (destructuring-bind (name &key count width storage zero zero-reads slot role fields doc) spec
+    (destructuring-bind (name &key count width storage zero zero-reads slot role scratch fields doc) spec
       (unless width (error "register file ~S of ~S has no :width" name state))
       (make-regfile :name name :count count :width width :storage storage :zero zero
-                    :zero-reads zero-reads :role role :doc doc
+                    :zero-reads zero-reads :role role :scratch scratch :doc doc
                     :slot (or slot (intern (concatenate 'string (symbol-name state) "-" (symbol-name name))
                                            (symbol-package state)))
                     :fields (mapcar #'parse-reg-field fields))))
@@ -78,7 +80,7 @@
 
 (defmacro defregs (state &rest files)
   "declare the register files of the state type STATE (docs/norm.md, topic 1):
-   each (name &key count width storage zero zero-reads slot role fields doc)"
+   each (name &key count width storage zero zero-reads slot role scratch fields doc)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',state *regs*)
            (mapcar (lambda (spec) (make-regs-file ',state spec)) ',files))
