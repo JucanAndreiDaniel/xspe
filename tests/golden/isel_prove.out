@@ -12,6 +12,8 @@ big-endian = byte-swapped little-endian: proved
 two loads at different addresses (false): refuted (((:REG A) . 0) (:MEMORY (0 . 0) (1 . 128)))
 a store, either byte order: proved
 under an assumption: x << k = x * 2^k for k < 8: proved
+two FPR fields name one register when they are equal: proved
+a GPR and an FPR of one number (false): refuted
 a: proved
 ai: proved
 sf: proved
@@ -212,19 +214,19 @@ lfdu: proved
 lfdx: proved
 lfdx/2: proved
 lfdux: proved
-stfd: unsupported "an operation the prover does not know: :FPR"
-stfd/2: unsupported "an operation the prover does not know: :FPR"
-stfdu: unsupported "an operation the prover does not know: :FPR"
-stfdx: unsupported "an operation the prover does not know: :FPR"
-stfdx/2: unsupported "an operation the prover does not know: :FPR"
-stfdux: unsupported "an operation the prover does not know: :FPR"
-stfiwx: unsupported "an operation the prover does not know: :FPR"
-stfiwx/2: unsupported "an operation the prover does not know: :FPR"
-fmr: unsupported "an operation the prover does not know: :FPR"
-fneg: unsupported "an operation the prover does not know: :FPR"
-fabs: unsupported "an operation the prover does not know: :FPR"
-fnabs: unsupported "an operation the prover does not know: :FPR"
-ppu -> x86-64: 187 coverings, 175 proved, 0 refuted, 0 unknown, 12 unsupported
+stfd: proved
+stfd/2: proved
+stfdu: proved
+stfdx: proved
+stfdx/2: proved
+stfdux: proved
+stfiwx: proved
+stfiwx/2: proved
+fmr: proved
+fneg: proved
+fabs: proved
+fnabs: proved
+ppu -> x86-64: 187 coverings, 187 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted

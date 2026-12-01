@@ -16,7 +16,8 @@
 ;;;;  - an operation computes only the low bits its consumer needs: under
 ;;;;    (wrap 64 ...) a product is 64 bits wide, not 128 (NEED);
 ;;;;  - inputs: a guest register (:reg r) is an unsigned value of the pair's
-;;;;    register width, an instruction field an unsigned value of its width;
+;;;;    register width, a floating-point register (:fpr f) its 64 bits, an
+;;;;    instruction field an unsigned value of its width;
 ;;;;    LET-bound variables hold vectors, so a plan's shared operands are
 ;;;;    blasted once;
 ;;;;  - memory is a function from addresses to bytes. Each byte read gets
@@ -293,6 +294,7 @@
 
   (defvar *prove-fields* nil "alist: field symbol -> width (an unsigned input)")
   (defvar *prove-reg-width* 64 "the width of a guest register (:reg r)")
+  (defvar *prove-fpr-width* 64 "the width of a floating-point register (:fpr f): its double's bits")
   (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
   (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): memory reads, for Ackermann's constraints")
@@ -351,6 +353,7 @@
                (t (unprovable "a free variable" x)))))
       ((atom x) (unprovable "not an integer" x))
       ((eq (car x) :reg) (leaf-input x *prove-reg-width*))
+      ((eq (car x) :fpr) (leaf-input x *prove-fpr-width*))
       ((eq (car x) :slot)
        (let ((w (cdr (assoc (second x) *prove-slots*))))
          (unless w (unprovable "a state slot of unknown width" x))
@@ -562,17 +565,19 @@
 
   (defun ackermann ()
     "the literal: equal addresses read equal bytes (memory is a function),
-     and registers whose numbers are equal hold equal values (the register
-     file is one too: (:reg ra) and (:reg rb) are one register when ra = rb)"
-    (let ((r 1)
-          (regs (loop for (k . v) in *prove-inputs*
-                      when (and (consp k) (eq (car k) :reg) (register-number (second k)))
-                        collect (cons (register-number (second k)) v))))
-      (dolist (bytes (list *prove-bytes* regs) r)
-        (loop for (b1 . rest) on bytes
-              do (dolist (b2 rest)
-                   (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
-                                              (bv-eq (cdr b1) (cdr b2))))))))))
+     and registers whose numbers are equal hold equal values (each register
+     file is one too: (:reg ra) and (:reg rb) are one register when ra = rb,
+     (:fpr fra) and (:fpr frb) likewise, a GPR never an FPR)"
+    (let ((r 1))
+      (flet ((file (kind)
+               (loop for (k . v) in *prove-inputs*
+                     when (and (consp k) (eq (car k) kind) (register-number (second k)))
+                       collect (cons (register-number (second k)) v))))
+        (dolist (bytes (list *prove-bytes* (file :reg) (file :fpr)) r)
+          (loop for (b1 . rest) on bytes
+                do (dolist (b2 rest)
+                     (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
+                                                (bv-eq (cdr b1) (cdr b2)))))))))))
 
   (defun bv-value (v)
     "V's value in the last model"

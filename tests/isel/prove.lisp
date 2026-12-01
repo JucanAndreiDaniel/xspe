@@ -61,6 +61,10 @@
       (prove-store-same '(mem-write 32 (:reg a) (:reg b)) '(x86-store 32 (wrap 32 (:reg a)) (bswap 32 (:reg b)))))
 (show "under an assumption: x << k = x * 2^k for k < 8"
       (prove-same '(wrap 64 (ash (:reg a) k)) '(wrap 64 (* (:reg a) (ash 1 k))) :fields '((k . 3))))
+(show "two FPR fields name one register when they are equal"
+      (prove-same '(:fpr fa) '(:fpr fb) :fields '((fa . 5) (fb . 5)) :assume '(= fa fb)))
+(show "a GPR and an FPR of one number (false)"
+      (list (car (prove-same '(:reg fa) '(:fpr fa) :fields '((fa . 5))))))
 
 ;; 3. every covering of the pairs: SPU -> SPIR-V, then PowerPC -> x86-64, each
 ;;    variant of each PPU instruction under its guards, every write it makes
