@@ -55,8 +55,10 @@
   (defparameter *canon-expand*
     '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS"
       "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
-      "SET-REG-FIELD" "BRANCH-TO")
-    "core forms CANON expands for the ISA in scope")
+      "SET-REG-FIELD" "BRANCH-TO"
+      ;; arithmetic helpers no host tile names yet: their definitions
+      "MULH" "AS-INT")
+    "core forms CANON expands (those that depend on it, for the ISA in scope)")
 
   (defun core-form-p (form name)
     (and (consp form) (symbolp (car form))
@@ -281,7 +283,13 @@
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
           (t (let ((x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x))))
-               (cond ((and (eq (car x) 'wrap) (integerp (second x)) (mentions-p (third x) '(dpb))
+               (cond ;; a constant byte as the shift and wrap the hosts' forms spell (mulh's
+                     ;; high half as IMUL's RDX)
+                     ((and (eq (car x) 'ldb) (consp (second x)) (eq (car (second x)) 'byte)
+                           (integerp (second (second x))) (integerp (third (second x))))
+                      (let ((w (second (second x))) (p (third (second x))))
+                        (simp (list 'wrap w (if (= p 0) (third x) (list 'ash (third x) (- p)))))))
+                     ((and (eq (car x) 'wrap) (integerp (second x)) (mentions-p (third x) '(dpb))
                            (let ((c (bit-canon (third x) (second x))))
                              (and c (not (mentions-p (third c) '(dpb))))))
                       (simp (bit-canon (third x) (second x))))
