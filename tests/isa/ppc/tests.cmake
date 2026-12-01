@@ -7,5 +7,5 @@ xspe_eval_test(ppu_fpu ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/f
 xspe_eval_test(ppu_vmx ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/vmx.lisp)
 xspe_eval_test(ppu_decode ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/decode.lisp)
 
-# the PowerPC model mechanism (src/isa/ppc/model.lisp) and the build's model
+# the PowerPC model (core's defmodel, src/isa/ppc/model/<name>.lisp): the build's and another
 xspe_eval_test(ppu_model ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/model.lisp)

@@ -473,9 +473,13 @@
 
 (defmacro vea () `(ea-x ra rb))
 
-(defmacro defvls (name xo doc &body body)
-  `(defppu ,name ((31 6) "vd:5 ra:5 rb:5" (,xo 10) ".") (:asm ,(ppu-mnemonic name) vd ra rb) (:doc ,doc)
-     (let ((ea (vea))) ,@body)))
+(defmacro defvls (name xo doc &body options-and-body)
+  "a VMX load or store indexed; options (:feature ...) before the body"
+  (let ((options (loop while (and (consp (car options-and-body)) (keywordp (caar options-and-body)))
+                       collect (pop options-and-body))))
+    `(defppu ,name ((31 6) "vd:5 ra:5 rb:5" (,xo 10) ".") (:asm ,(ppu-mnemonic name) vd ra rb) (:doc ,doc)
+       ,@options
+       (let ((ea (vea))) ,@options-and-body))))
 
 (defvls lvx 103 "Load Vector Indexed" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
 (defvls lvxl 359 "Load Vector Indexed LRU" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
@@ -504,18 +508,16 @@
   (set-reg vr vd (vlanes 8 (i) (+ (- 16 (bit-field ea 0 4)) i))))
 
 ;;; The Cell's left/right loads and stores (the model feature :vmx-left-right,
-;;; model.lisp): not in other VMX implementations.
+;;; model/cell.lisp): not in other VMX implementations.
 
 ;; the bytes from ea to the end of its quadword, left justified, zero filled
 (defmacro load-left () `(wrap 128 (ash (mem-read 128 (logand ea (wrap 64 (lognot 15)))) (* 8 (bit-field ea 0 4)))))
 ;; the bytes of ea's quadword before ea, right justified
 (defmacro load-right () `(ash (mem-read 128 (logand ea (wrap 64 (lognot 15)))) (- (* 8 (- 16 (bit-field ea 0 4))))))
-(ppc-model-feature-case
-  (:vmx-left-right
-   (defvls lvlx 519 "Load Vector Left Indexed" (set-reg vr vd (load-left)))
-   (defvls lvlxl 775 "Load Vector Left Indexed LRU" (set-reg vr vd (load-left)))
-   (defvls lvrx 551 "Load Vector Right Indexed" (set-reg vr vd (load-right)))
-   (defvls lvrxl 807 "Load Vector Right Indexed LRU" (set-reg vr vd (load-right)))))
+(defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
+(defvls lvlxl 775 "Load Vector Left Indexed LRU" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
+(defvls lvrx 551 "Load Vector Right Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-right)))
+(defvls lvrxl 807 "Load Vector Right Indexed LRU" (:feature :vmx-left-right) (set-reg vr vd (load-right)))
 
 ;; the leftmost 16 - (ea & 15) bytes of vS to ea...
 (defmacro store-left ()
@@ -525,9 +527,7 @@
 (defmacro store-right ()
   `(let ((v (reg vr vd)) (sh (bit-field ea 0 4)) (base (logand ea (wrap 64 (lognot 15)))))
      (dotimes (i sh) (mem-write 8 (+ base i) (lane 8 v (+ (- 16 sh) i))))))
-(ppc-model-feature-case
-  (:vmx-left-right
-   (defvls stvlx 647 "Store Vector Left Indexed" (store-left))
-   (defvls stvlxl 903 "Store Vector Left Indexed LRU" (store-left))
-   (defvls stvrx 679 "Store Vector Right Indexed" (store-right))
-   (defvls stvrxl 935 "Store Vector Right Indexed LRU" (store-right))))
+(defvls stvlx 647 "Store Vector Left Indexed" (:feature :vmx-left-right) (store-left))
+(defvls stvlxl 903 "Store Vector Left Indexed LRU" (:feature :vmx-left-right) (store-left))
+(defvls stvrx 679 "Store Vector Right Indexed" (:feature :vmx-left-right) (store-right))
+(defvls stvrxl 935 "Store Vector Right Indexed LRU" (:feature :vmx-left-right) (store-right))

@@ -81,9 +81,9 @@ Details are in the references; read what the task needs:
 | File | Contents |
 |---|---|
 | `src/isa/ppc/README.md` | the area's write-up and conventions: read it first |
-| `src/isa/ppc/model.lisp`, `model/cell.lisp` | the PowerPC CPU model, chosen at build time (`XSPE_PPC_MODEL`, the PS3's `cell`): anything Cell-specific (estimate tables, fctiw's high word, lvlx/lvrx, cache line and reservation size, timebase) goes through `ppc-model-case` / `ppc-model-feature-case` / `ppc-model-value`, never a run-time test |
+| `src/isa/ppc/model/cell.lisp` | the PowerPC CPU model, a core `defmodel` chosen at build time (`XSPE_PPC_MODEL`, the PS3's `cell`): anything Cell-specific (estimate tables, fctiw's high word, lvlx/lvrx, cache line and reservation size, timebase) goes through `model-case` / `feature-case` / `model-value` / `(:feature ...)`, never a run-time test |
 | `src/isa/ppc/state.lisp` | the `ppu` struct: the **HLE contract** (slots may be added at the end, never renamed) |
-| `src/isa/ppc/util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), `gpr`/`gpr0`/`fpr`/`vr`, CR/XER accessors, `update-cr0`, `rc-cr0`, `set-xer-ov`, `branch-to`, `raise` |
+| `src/isa/ppc/util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), `defexceptions ppu`, `defcontrol ppu`, CR/XER conveniences over core's `reg-field`, `update-cr0`, `rc-cr0`, `set-xer-ov` |
 | `src/isa/ppc/alu.lisp` | integer arithmetic, logical, compare, trap, rotate, shift (`xo-finish`, `ra-finish`, `md6`) |
 | `src/isa/ppc/branch.lisp` | b/bc/bclr/bcctr, CR logical, mcrf, mfocrf/mtocrf, mfspr/mtspr/mftb (`host-timebase`), `sc` → `lv2-syscall`, opcode 1 `hletrap` → `hle-trap`, sync and cache hints |
 | `src/isa/ppc/ldst.lisp` | loads/stores of every width, update, indexed, byte-reversed, multiple, string, reservations, `dcbz`, FP loads/stores |

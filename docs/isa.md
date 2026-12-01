@@ -735,25 +735,27 @@ same lane vocabulary, a cost model with `:role :gpu`, its pairs
 
 What a specification leaves to the implementation, or what differs between
 members of a family, is a **model** chosen at build time and expanded at
-transpile time, never tested at run time. PowerPC's mechanism
-(`src/isa/ppc/model.lisp`) is the template:
+transpile time, never tested at run time: core's `defmodel` and its forms
+([norm.md](norm.md), topic 9). PowerPC's build is the template:
 
 ```cmake
 # src/isa/ppc/files.cmake
 file(GLOB xspe_ppc_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 set(XSPE_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
 ... validate ...
-list(APPEND XSPE_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model.lisp ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_PPC_MODEL}.lisp ...)
+list(APPEND XSPE_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_PPC_MODEL}.lisp ...)
 ```
 
 ```lisp
 ;; model/cell.lisp
-(defppcmodel cell :features (:estimate-tables :fctiw-sext :vmx-left-right)
+(defmodel cell :family ppc :isa ppu :endian :big
+  :features (:estimate-tables :fctiw-sext :vmx-left-right)
   :cache-line 128 :reservation 128 :timebase-hz 79800000)
-;; in semantics
-(ppc-model-feature-case (:estimate-tables (fres-estimate cpu b)) (t (fp-div-op ...)))
-(ppc-model-case ((:gekko :broadway) ...) (t ...))
-(ppc-model-value :cache-line)
+;; in semantics (the ISA, so its model, in scope)
+(feature-case (:estimate-tables (fres-estimate cpu b)) (t (fp-div-op ...)))
+(model-case ((:gekko :broadway) ...) (t ...))
+(model-value :cache-line)
+(defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) ...)
 ```
 
 For RISC-V the model is the set of extensions and the implementation's

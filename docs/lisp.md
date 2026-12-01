@@ -131,15 +131,15 @@ What differs between builds is decided at transpile time, never tested at
 run time. The selected file is loaded (`model/<name>.lisp`, `cost/<name>.lisp`),
 and macros expand to the selected branch. The core's mechanism
 (`model.lisp`, [norm.md](norm.md) topic 9: `defmodel`, `model-case`,
-`feature-case`, `model-value`, `model-has`) replaces the per-ISA spellings
-below, which are aliases until their ISA converts:
+`feature-case`, `model-value`, `model-has`) replaces the per-ISA spellings,
+which are aliases until their ISA converts:
 
 ```lisp
-(ppc-model-feature-case
+(feature-case
   (:estimate-tables (fres-estimate cpu b))          ; the Cell
   (t (fp-div-op cpu 1 #x3FF0000000000000 b)))       ; another PowerPC model
-(ppc-model-case ((:gekko :broadway) ...) (t ...))
-(ppc-model-value :cache-line)                       ; a constant
+(model-case ((:gekko :broadway) ...) (t ...))
+(model-value :cache-line)                           ; a constant
 ```
 
 ## File conventions
