@@ -30,6 +30,16 @@
       (format t "  writes ~S~%" (tidy (reverse writes)))
       (when traps (format t "  traps ~S~%" (tidy traps))))))
 
+;; A test on fields (static) whose one branch raises is left out, and the
+;; test becomes a guard; under earlier static tests the guard says that the
+;; way there was not taken: (= k 2) alone would leave out k = 1
+(let ((*static-test-p* (lambda (x) (and (consp x) (eq (second x) 'k)))))
+  (dolist (body '(((if (= k 3) (core::raise :trap) (setf (:reg 1) 5)))
+                  ((cond ((= k 1) (setf (:reg 1) 10)) ((= k 2) (setf (:reg 1) 20)) (t (core::raise :trap))))))
+    (let ((*static-guards* nil))
+      (let ((w (symexec body)))
+        (format t "static: writes ~S guards ~S~%" (reverse w) (reverse *static-guards*))))))
+
 ;; The prover reads the normalized places (prove.lisp) from the test ISA's
 ;; declarations: a field is its register's bits, a file's registers are one
 ;; register when their numbers are equal, vi0 reads 0

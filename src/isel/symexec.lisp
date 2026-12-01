@@ -68,6 +68,20 @@
       (dolist (f forms) (multiple-value-setq (v w) (sx f env w)))
       (values v w)))
 
+  (defvar *static-path* nil
+    "the static tests (or their negations) on the way to the form symexec
+     runs, innermost first")
+
+  (defun path-guard (path guard)
+    "GUARD, taken for granted where the static tests PATH hold: it holds,
+     or the way there is not taken (a SPR's case left out after the known
+     ones: one of them, or this one)"
+    (if (null path)
+        guard
+        `(or ,@(mapcar (lambda (p) (if (and (consp p) (eq (car p) 'not)) (second p) `(not ,p)))
+                       (reverse path))
+             ,guard)))
+
   (defun sx (form env w)
     "-> value expression and writes, symbolically executing FORM in ENV
      (alist var -> (expr)); the cells of ENV are updated"
@@ -119,22 +133,26 @@
            (:true (sx (third form) env w1))
            (:false (sx (fourth form) env w1))
            (t
-            (let ((snap (snapshot env)))
-              (multiple-value-bind (a wa) (sx (third form) env w1)
+            (let* ((snap (snapshot env))
+                   (static (and *static-test-p* (funcall *static-test-p* tv)))
+                   (path *static-path*))
+              (multiple-value-bind (a wa) (let ((*static-path* (if static (cons tv path) path)))
+                                            (sx (third form) env w1))
                 (let ((after-a (snapshot env)))
                   (restore env snap)
-                  (multiple-value-bind (b wb) (sx (fourth form) env w1)
+                  (multiple-value-bind (b wb) (let ((*static-path* (if static (cons `(not ,tv) path) path)))
+                                                (sx (fourth form) env w1))
                     ;; a test on fields whose one branch has an effect the
                     ;; other has not: that branch is left out, and the test
                     ;; becomes a guard
-                    (when (and *static-test-p* (funcall *static-test-p* tv))
+                    (when static
                       (let ((ea (lone-effect-p wa wb w1)) (eb (lone-effect-p wb wa w1)))
                         (cond ((and ea (not eb))
-                               (push `(not ,tv) *static-guards*)
+                               (push (path-guard path `(not ,tv)) *static-guards*)
                                (return-from sx (values b wb)))
                               ((and eb (not ea))
                                (restore env after-a)
-                               (push tv *static-guards*)
+                               (push (path-guard path tv) *static-guards*)
                                (return-from sx (values a wa))))))
                     ;; variables: equal in both branches, or chosen by the test
                     (loop for cell in env for x in after-a
