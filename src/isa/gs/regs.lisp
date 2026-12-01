@@ -13,10 +13,9 @@
 ;;;; CTX is bound to 0 or 1), its fields as (name lowest-bit size), and a
 ;;;; body run after the value is stored in (gsm-reg g address), with G the
 ;;;; GS, VALUE the 64-bit value and each field bound to its value. Most
-;;;; registers only configure the next primitives: their bodies record
-;;;; what the abstract graphics state (src/core/gfx.lisp) can say of them
-;;;; (scissor, depth test, alpha test, blending, topology), and drawing
-;;;; (draw.lisp) reads the stored values. GS-WRITE, generated from the
+;;;; registers only configure the next primitives: they have no body, and
+;;;; drawing (draw.lisp) reads the stored values of the primitive's context
+;;;; and says them in the abstract graphics state (GS-STATE). GS-WRITE, generated from the
 ;;;; table, stores and runs the body. Field layouts are the manual's, as
 ;;;; PCSX2's GSRegs.h [PCSX2] gives them too.
 
@@ -62,43 +61,12 @@
         `(aref (gsm-reg g) (+ ,(first as) ,ctx))
         `(aref (gsm-reg g) ,(first as)))))
 
-;;; ---- enumerants to the abstract state ------------------------------------------------------
-
-;; TEST.ATST [GSUM]: 0 NEVER 1 ALWAYS 2 LESS 3 LEQUAL 4 EQUAL 5 GEQUAL 6 GREATER 7 NOTEQUAL
-(defun gs-atst-compare (atst)
-  (declare (type (unsigned-byte 8) atst))
-  (case atst
-    (0 (gfx-code compare-op never)) (1 (gfx-code compare-op always)) (2 (gfx-code compare-op less))
-    (3 (gfx-code compare-op less-or-equal)) (4 (gfx-code compare-op equal))
-    (5 (gfx-code compare-op greater-or-equal)) (6 (gfx-code compare-op greater))
-    (t (gfx-code compare-op not-equal))))
-
-;; TEST.ZTST: 0 NEVER 1 ALWAYS 2 GEQUAL 3 GREATER (a greater Z is nearer)
-(defun gs-ztst-compare (ztst)
-  (declare (type (unsigned-byte 8) ztst))
-  (case ztst
-    (0 (gfx-code compare-op never)) (1 (gfx-code compare-op always))
-    (2 (gfx-code compare-op greater-or-equal)) (t (gfx-code compare-op greater))))
-
-;; PRIM.PRIM: 0 point 1 line 2 line strip 3 triangle 4 triangle strip 5 fan 6 sprite
-(defun gs-prim-topology (p)
-  (declare (type (unsigned-byte 8) p))
-  (case p
-    (0 (gfx-code topology point-list)) (1 (gfx-code topology line-list)) (2 (gfx-code topology line-strip))
-    (3 (gfx-code topology triangle-list)) (4 (gfx-code topology triangle-strip))
-    (5 (gfx-code topology triangle-fan))
-    (t (gfx-code topology quad-list))))            ; a sprite: an axis-aligned rectangle of 2 vertices
-
 ;;; ---- the registers -------------------------------------------------------------------------
 
 (defgsreg PRIM #x00 ((prim 0 3) (iip 3 1) (tme 4 1) (fge 5 1) (abe 6 1) (aa1 7 1) (fst 8 1)
                      (ctxt 9 1) (fix 10 1))
   "Drawing primitive setting: the type starts a new primitive (the queue is emptied)"
-  (setf (gsm-vn g) 0 (gsm-vstrip g) 0)
-  (let ((gfx (gsm-gfx g)))
-    (setf (gs primitive topology) (gs-prim-topology prim)
-          (gs raster shade-model) (if (= iip 1) (gfx-code shade-model smooth) (gfx-code shade-model flat))
-          (gs blend 0 enable) abe)))
+  (setf (gsm-vn g) 0 (gsm-vstrip g) 0))
 
 (defgsreg RGBAQ #x01 ((r 0 8) (gg 8 8) (b 16 8) (a 24 8) (q 32 32))
   "Vertex colour and Q"
@@ -182,11 +150,7 @@
   "Texture page buffer flush: nothing to do, texels are read from local memory")
 
 (defgsreg SCISSOR (#x40 #x41) ((scax0 0 11) (scax1 16 11) (scay0 32 11) (scay1 48 11))
-  "Scissor rectangle, inclusive, in window coordinates"
-  (let ((gfx (gsm-gfx g)))
-    (setf (gs scissor 0 x) scax0 (gs scissor 0 y) scay0
-          (gs scissor 0 width) (if (>= scax1 scax0) (+ 1 (- scax1 scax0)) 0)
-          (gs scissor 0 height) (if (>= scay1 scay0) (+ 1 (- scay1 scay0)) 0))))
+  "Scissor rectangle, inclusive, in window coordinates")
 
 (defgsreg ALPHA (#x42 #x43) ((a 0 2) (b 2 2) (c 4 2) (d 6 2) (fix 32 8))
   "Alpha blending: ((A - B) * C >> 7) + D; A B D: 0 Cs 1 Cd 2 zero, C: 0 As 1 Ad 2 FIX")
@@ -202,11 +166,7 @@
 
 (defgsreg TEST (#x47 #x48) ((ate 0 1) (atst 1 3) (alpha-ref 4 8) (afail 12 2) (date 14 1) (datm 15 1)
                             (zte 16 1) (ztst 17 2))
-  "Pixel tests: alpha, destination alpha, depth"
-  (let ((gfx (gsm-gfx g)))
-    (setf (gs alpha-test enable) ate (gs alpha-test compare) (gs-atst-compare atst)
-          (gs alpha-test reference) (/ (float alpha-ref 1.0) 255.0)
-          (gs depth test) zte (gs depth compare) (gs-ztst-compare ztst))))
+  "Pixel tests: alpha, destination alpha, depth")
 
 (defgsreg PABE #x49 ((pabe 0 1))
   "Per-pixel blending: only where the source alpha's top bit is set")
@@ -218,9 +178,7 @@
   "Frame buffer: base (2048-word pages), width (64 pixels), format, write mask")
 
 (defgsreg ZBUF (#x4E #x4F) ((zbp 0 9) (psm 24 4) (zmsk 32 1))
-  "Depth buffer: base, format (PSMZ*, the low 4 bits), write mask"
-  (let ((gfx (gsm-gfx g)))
-    (setf (gs depth write) (- 1 zmsk))))
+  "Depth buffer: base, format (PSMZ*, the low 4 bits), write mask")
 
 (defgsreg BITBLTBUF #x50 ((sbp 0 14) (sbw 16 6) (spsm 24 6) (dbp 32 14) (dbw 48 6) (dpsm 56 6))
   "Transfer source and destination buffers")

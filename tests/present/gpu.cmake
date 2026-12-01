@@ -12,7 +12,7 @@ execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c -R unix,vulkan ${ctil_pr
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
-set(flags -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
     -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
 execute_process(COMMAND ${CC} ${flags} -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${VKINC}
         ${OUT}/present.c ${RT}/unix/unix.c ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${VKLIB} -lm

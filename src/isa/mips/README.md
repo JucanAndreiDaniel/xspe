@@ -44,7 +44,7 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 | `ee.lisp` | the R5900's own: 3-operand mult/multu, div/divu, madd/maddu, pipeline 1 (mult1 ... mtlo1 on hi1/lo1), SA (mfsa, mtsa, mtsab, mtsah), lq/sq; `gprq`/`set-gprq` (128-bit GPRs) [EECORE] [EEUM] |
 | `cop0.lisp` | the R5900's COP0: mfc0/mtc0, the debug and counter moves, eret, ei/di, bc0*, the TLB instructions; `r5900-take-exception`, `r5900-take-level2`, `r5900-interrupt-p`, `r5900-take-interrupt`, `r5900-reset-cop0` [EEUM] |
 | `mmi.lisp` | the multimedia instructions (all of the table's) on 128-bit GPRs, HI and LO; lane order stated [EECORE] |
-| `eefloat.lisp` | the EE's single precision on bits (no Inf/NaN/denormals, truncation, +-MAX), for the FPU and VU0 |
+| `eefloat.lisp` | the EE's single precision (no Inf/NaN/denormals, truncation, +-MAX) as rules around the IEEE primitives (an EE value is exactly a double; the double operation toward zero, then truncated to the EE's format), for the FPU and the VUs |
 | `fpu.lisp` | the R5900's FPU (COP1): moves, arithmetic, ACC, compares, conversions, bc1*, FCR31's flags |
 | `vu0.lisp` | VU0 in macro mode (COP2): every macro instruction of the table, the flags, VU0 data memory, the EE's moves [VUUM] |
 | `exec.lisp` | per model `M-execute`, `M-decode`, `M-step`, `M-run` (and `M-execute-w` for the load delay); `mips-fetch`, `mips-reset` |

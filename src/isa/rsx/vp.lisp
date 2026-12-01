@@ -96,8 +96,8 @@
                 (3 (let ((c (vp-const-index sh insn))) (if (= c 512) 0 (shade-const sh c))))
                 (otherwise 0)))
          (v (vec4-swizzle raw (vp-swizzle-sel operand)))
-         (v (if (= abs 1) (vmap 32 (lambda (x) (logand x #x7FFFFFFF)) v) v)))
-    (if (= (ldb (byte 1 16) operand) 1) (vmap 32 (lambda (x) (logxor x #x80000000)) v) v)))
+         (v (if (= abs 1) (fmap (x) (fabs :f32 x) v) v)))
+    (if (= (ldb (byte 1 16) operand) 1) (fmap (x) (fneg :f32 x) v) v)))
 
 ;; source k of the instruction (inside a DEFVP body: the fields are bound)
 (defmacro vp-src (k)
@@ -206,74 +206,78 @@
 
 (defvp vec vnop #x00 "No operation")
 (defvp vec vmov #x01 "Move" (vp-vec-write (fmap (a) a (vp-src 0))))
-(defvp vec vmul #x02 "Multiply" (vp-vec-write (fmap (a b) (* a b) (vp-src 0) (vp-src 1))))
-(defvp vec vadd #x03 "Add (sources 0 and 2)" (vp-vec-write (fmap (a c) (+ a c) (vp-src 0) (vp-src 2))))
+(defvp vec vmul #x02 "Multiply" (vp-vec-write (fmap (a b) (fmul :f32 :rne a b) (vp-src 0) (vp-src 1))))
+(defvp vec vadd #x03 "Add (sources 0 and 2)" (vp-vec-write (fmap (a c) (fadd :f32 :rne a c) (vp-src 0) (vp-src 2))))
 (defvp vec vmad #x04 "Multiply and add, rounded twice"
-  (vp-vec-write (fmap (a b c) (+ (* a b) c) (vp-src 0) (vp-src 1) (vp-src 2))))
+  (vp-vec-write (fmap (a b c) (fadd :f32 :rne (fmul :f32 :rne a b) c) (vp-src 0) (vp-src 1) (vp-src 2))))
 (defvp vec vdp3 #x05 "Three-component dot product, in every component"
   (vp-vec-write (vec4-splat (vec4-dot 3 (vp-src 0) (vp-src 1)))))
 (defvp vec vdph #x06 "Homogeneous dot product: a.xyz . b.xyz + b.w"
   (let ((b (vp-src 1)))
-    (vp-vec-write (vec4-splat (+ (vec4-dot 3 (vp-src 0) b) (vec4-float b 3))))))
+    (vp-vec-write (vec4-splat (fadd :f32 :rne (vec4-dot 3 (vp-src 0) b) (vec4-ref b 3))))))
 (defvp vec vdp4 #x07 "Four-component dot product"
   (vp-vec-write (vec4-splat (vec4-dot 4 (vp-src 0) (vp-src 1)))))
 (defvp vec vdst #x08 "Distance vector: (1, a.y * b.y, a.z, b.w)"
   (let ((a (vp-src 0)) (b (vp-src 1)))
-    (vp-vec-write (vec4 1.0 (* (vec4-float a 1) (vec4-float b 1)) (vec4-float a 2) (vec4-float b 3)))))
-(defvp vec vmin #x09 "Minimum" (vp-vec-write (fmap (a b) (if (< b a) b a) (vp-src 0) (vp-src 1))))
-(defvp vec vmax #x0A "Maximum" (vp-vec-write (fmap (a b) (if (< a b) b a) (vp-src 0) (vp-src 1))))
+    (vp-vec-write (vec4-bits (fconst :f32 1.0) (fmul :f32 :rne (vec4-ref a 1) (vec4-ref b 1)) (vec4-ref a 2) (vec4-ref b 3)))))
+(defvp vec vmin #x09 "Minimum: b if b < a, else a" (vp-vec-write (fmap (a b) (if (= (flt :f32 b a) 1) b a) (vp-src 0) (vp-src 1))))
+(defvp vec vmax #x0A "Maximum: b if a < b, else a" (vp-vec-write (fmap (a b) (if (= (flt :f32 a b) 1) b a) (vp-src 0) (vp-src 1))))
 (defvp vec vslt #x0B "1.0 if less, else 0.0"
-  (vp-vec-write (fmap (a b) (if (< a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
+  (vp-vec-write (fmap (a b) (if (= (flt :f32 a b) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
 (defvp vec vsge #x0C "1.0 if greater or equal"
-  (vp-vec-write (fmap (a b) (if (>= a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
+  (vp-vec-write (fmap (a b) (if (= (fle :f32 b a) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
 (defvp vec varl #x0D "Address register (D0 dtmp bit 0) := floor(source 0) as integers"
   (let ((a (vp-src 0)) (r (ldb (byte 1 0) dtmp)) (mask (logior vmx (ash vmy 1) (ash vmz 2) (ash vmw 3))))
     (shade-set-addr cpu r (vec4-merge (shade-addr cpu r)
-                                      (vmap 32 (lambda (x) (wrap 32 (floor (bits-f32 (f32-floor x))))) a)
+                                      (fmap (x) (wrap 32 (fcvt-to-int :f32 :rdn x -4611686018427387904 4611686018427387904)) a)
                                       (vp-write-mask cpu insn mask)))))
 (defvp vec vfrc #x0E "Fraction: x - floor(x)"
-  (vp-vec-write (vmap 32 (lambda (a) (f32-bits (- (bits-f32 a) (bits-f32 (f32-floor a))))) (vp-src 0))))
-(defvp vec vflr #x0F "Floor" (vp-vec-write (vmap 32 (lambda (a) (f32-floor a)) (vp-src 0))))
+  (vp-vec-write (fmap (a) (fsub :f32 :rne a (fround-int :f32 :rdn a)) (vp-src 0))))
+(defvp vec vflr #x0F "Floor" (vp-vec-write (fmap (a) (fround-int :f32 :rdn a) (vp-src 0))))
 (defvp vec vseq #x10 "1.0 if equal"
-  (vp-vec-write (fmap (a b) (if (= a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
-(defvp vec vsfl #x11 "0.0 (set on false)" (vp-vec-write (vec4-splat 0.0)))
+  (vp-vec-write (fmap (a b) (if (= (feq :f32 a b) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
+(defvp vec vsfl #x11 "0.0 (set on false)" (vp-vec-write (vec4-splat 0)))
 (defvp vec vsgt #x12 "1.0 if greater"
-  (vp-vec-write (fmap (a b) (if (> a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
+  (vp-vec-write (fmap (a b) (if (= (flt :f32 b a) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
 (defvp vec vsle #x13 "1.0 if less or equal"
-  (vp-vec-write (fmap (a b) (if (<= a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
+  (vp-vec-write (fmap (a b) (if (= (fle :f32 a b) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
 (defvp vec vsne #x14 "1.0 if not equal"
-  (vp-vec-write (fmap (a b) (if (/= a b) 1.0 0.0) (vp-src 0) (vp-src 1))))
-(defvp vec vstr #x15 "1.0 (set on true)" (vp-vec-write (vec4-splat 1.0)))
+  (vp-vec-write (fmap (a b) (if (= (feq :f32 a b) 1) 0 (fconst :f32 1.0)) (vp-src 0) (vp-src 1))))
+(defvp vec vstr #x15 "1.0 (set on true)" (vp-vec-write (vec4-splat (fconst :f32 1.0))))
 (defvp vec vssg #x16 "Sign: 1.0, -1.0, or the zero itself"
-  (vp-vec-write (fmap (a) (if (> a 0.0) 1.0 (if (< a 0.0) -1.0 a)) (vp-src 0))))
+  (vp-vec-write (fmap (a) (if (= (flt :f32 0 a) 1) (fconst :f32 1.0) (if (= (flt :f32 a 0) 1) (fconst :f32 -1.0) a))
+                      (vp-src 0))))
 (defvp vec vtxl #x19 "Vertex texture fetch at an explicit level (source 0; level in w, unverified)"
   (let ((c (vp-src 0)))
     (vp-vec-write (shade-sample cpu (+ 16 (ldb (byte 2 2) src1)) (gfx-code shade-dim dim-2d) c
-                                (gfx-code shade-lod explicit) (vec4-float c 3) 0 0 0))))
+                                (gfx-code shade-lod explicit) (vec4-ref c 3) 0 0 0))))
 
 ;;; ---- scalar operations (source 2's x, the result in every component) ----------------------------
 
 (defvp sca snop #x00 "No operation")
 (defvp sca smov #x01 "Move" (vp-sca-write (fmap (c) c (vp-srcx 2))))
-(defvp sca srcp #x02 "Reciprocal" (vp-sca-write (fmap (c) (/ 1.0 c) (vp-srcx 2))))
+(defvp sca srcp #x02 "Reciprocal" (vp-sca-write (fmap (c) (fdiv :f32 :rne (fconst :f32 1.0) c) (vp-srcx 2))))
 (defvp sca srcc #x03 "Reciprocal, magnitude clamped to [5.42101e-20, 1.884467e19]"
-  (vp-sca-write (fmap (c) (let ((r (/ 1.0 c)))
-                            (cond ((> (abs r) 1.884467e19) (if (< r 0.0) -1.884467e19 1.884467e19))
-                                  ((< (abs r) 5.42101e-20) (if (< r 0.0) -5.42101e-20 5.42101e-20))
+  (vp-sca-write (fmap (c) (let* ((r (fdiv :f32 :rne (fconst :f32 1.0) c)) (m (fabs :f32 r)))
+                            (cond ((= (flt :f32 (fconst :f32 1.884467e19) m) 1)
+                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -1.884467e19) (fconst :f32 1.884467e19)))
+                                  ((= (flt :f32 m (fconst :f32 5.42101e-20)) 1)
+                                   (if (= (flt :f32 r 0) 1) (fconst :f32 -5.42101e-20) (fconst :f32 5.42101e-20)))
                                   (t r)))
                       (vp-srcx 2))))
 (defvp sca srsq #x04 "Reciprocal square root of |x|"
-  (vp-sca-write (fmap (c) (/ 1.0 (sqrt (abs c))) (vp-srcx 2))))
+  (vp-sca-write (fmap (c) (fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne (fabs :f32 c))) (vp-srcx 2))))
 (defvp sca sexp #x05 "Partial exponential: (2^floor(x), x - floor(x), 2^x, 1), NV_vertex_program's EXP (unverified)"
-  (let* ((x (vec4-float (vp-src 2) 0)) (f (bits-f32 (f32-floor (f32-bits x)))))
-    (vp-sca-write (vec4 (expt 2.0 f) (- x f) (expt 2.0 x) 1.0))))
+  (let* ((x (vec4-ref (vp-src 2) 0)) (f (fround-int :f32 :rdn x)))
+    (vp-sca-write (vec4-bits (fexp2 :f32 f) (fsub :f32 :rne x f) (fexp2 :f32 x) (fconst :f32 1.0)))))
 (defvp sca slog #x06 "Partial logarithm: (floor(log2 |x|), |x| / 2^that, log2 |x|, 1) (unverified)"
-  (let* ((x (abs (vec4-float (vp-src 2) 0))) (l (log x 2.0)) (e (bits-f32 (f32-floor (f32-bits l)))))
-    (vp-sca-write (vec4 e (/ x (expt 2.0 e)) l 1.0))))
+  (let* ((x (fabs :f32 (vec4-ref (vp-src 2) 0))) (l (flog2 :f32 x)) (e (fround-int :f32 :rdn l)))
+    (vp-sca-write (vec4-bits e (fdiv :f32 :rne x (fexp2 :f32 e)) l (fconst :f32 1.0)))))
 (defvp sca slit #x07 "Lighting: (1, max(x,0), x > 0 ? max(y,0)^w : 0, 1), w clamped to +-127.9961"
-  (let* ((s (vp-src 2)) (x (vec4-float s 0)) (y (max (vec4-float s 1) 0.0))
-         (w (min (max (vec4-float s 3) -127.9961) 127.9961)))
-    (vp-sca-write (vec4 1.0 (max x 0.0) (if (> x 0.0) (expt y w) 0.0) 1.0))))
+  (let* ((s (vp-src 2)) (x (vec4-ref s 0)) (y (fmax2 (vec4-ref s 1) 0))
+         (w (fclamp (vec4-ref s 3) (fconst :f32 -127.9961) (fconst :f32 127.9961))))
+    (vp-sca-write (vec4-bits (fconst :f32 1.0) (fmax2 x 0) (if (= (flt :f32 0 x) 1) (fpow :f32 y w) 0)
+                        (fconst :f32 1.0)))))
 (defvp sca sbra #x08 "Branch to the address register's x when the condition holds"
   (when (vp-dynamic-p cpu insn)
     (vp-jump cpu (lane 32 (shade-addr cpu ars) 0))))
@@ -285,10 +289,10 @@
   (when (vp-dynamic-p cpu insn) (vp-call cpu (vp-target insn))))
 (defvp sca sret #x0C "Return when the condition holds (from the program: end)"
   (when (vp-dynamic-p cpu insn) (vp-return cpu)))
-(defvp sca slg2 #x0D "Logarithm base 2" (vp-sca-write (fmap (c) (log c 2) (vp-srcx 2))))
-(defvp sca sex2 #x0E "Exponential base 2" (vp-sca-write (fmap (c) (expt 2 c) (vp-srcx 2))))
-(defvp sca ssin #x0F "Sine" (vp-sca-write (fmap (c) (sin c) (vp-srcx 2))))
-(defvp sca scos #x10 "Cosine" (vp-sca-write (fmap (c) (cos c) (vp-srcx 2))))
+(defvp sca slg2 #x0D "Logarithm base 2" (vp-sca-write (fmap (c) (flog2 :f32 c) (vp-srcx 2))))
+(defvp sca sex2 #x0E "Exponential base 2" (vp-sca-write (fmap (c) (fexp2 :f32 c) (vp-srcx 2))))
+(defvp sca ssin #x0F "Sine" (vp-sca-write (fmap (c) (fsin :f32 c) (vp-srcx 2))))
+(defvp sca scos #x10 "Cosine" (vp-sca-write (fmap (c) (fcos :f32 c) (vp-srcx 2))))
 (defvp sca sbrb #x11 "Branch on a transform branch bit"
   (when (vp-static-p cpu insn) (vp-jump cpu (vp-target insn))))
 (defvp sca sclb #x12 "Call on a transform branch bit"

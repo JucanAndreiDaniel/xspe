@@ -2,3 +2,45 @@
 # S-8: '66 0F 3A 08 /r ib' broken across the table's columns ('66 0F 3A 08 | /r ib ROUNDPS ...'): the opcode whole.
 @opcodes
 66 0F 3A 08 /r ib | ROUNDPS xmm1, xmm2/m128, imm8 | RMI | Valid | Valid | SSE4_1 | Round packed single precision floating-point values in xmm2/m128 and place the result in xmm1.
+# L-18: 'RoundToInteger(SRC[95:64]], ROUND_CONTROL)', a doubled bracket: one; 'ROUNDPS(128-bit Legacy SSE
+# Version)', no space before the parenthesis. That section last: the page's rows are the legacy one only (S-8), so
+# 'VROUNDPS (VEX.128 Encoded Version)' is no header to end it.
+@operation
+IF (imm[2] = ‘1)
+     THEN     // rounding mode is determined by MXCSR.RC
+         DEST[31:0] := ConvertSPFPToInteger_M(SRC[31:0]);
+         DEST[63:32] := ConvertSPFPToInteger_M(SRC[63:32]);
+         DEST[95:64] := ConvertSPFPToInteger_M(SRC[95:64]);
+         DEST[127:96] := ConvertSPFPToInteger_M(SRC[127:96]);
+     ELSE     // rounding mode is determined by IMM8.RC
+
+
+        DEST[31:0] := ConvertSPFPToInteger_Imm(SRC[31:0]);
+        DEST[63:32] := ConvertSPFPToInteger_Imm(SRC[63:32]);
+        DEST[95:64] := ConvertSPFPToInteger_Imm(SRC[95:64]);
+        DEST[127:96] := ConvertSPFPToInteger_Imm(SRC[127:96]);
+FI;
+
+VROUNDPS (VEX.128 Encoded Version)
+DEST[31:0] := RoundToInteger(SRC[31:0], ROUND_CONTROL)
+DEST[63:32] := RoundToInteger(SRC[63:32], ROUND_CONTROL)
+DEST[95:64] := RoundToInteger(SRC[95:64], ROUND_CONTROL)
+DEST[127:96] := RoundToInteger(SRC[127:96], ROUND_CONTROL)
+DEST[MAXVL-1:128] := 0
+
+VROUNDPS (VEX.256 Encoded Version)
+DEST[31:0] := RoundToInteger(SRC[31:0], ROUND_CONTROL)
+DEST[63:32] := RoundToInteger(SRC[63:32], ROUND_CONTROL)
+DEST[95:64] := RoundToInteger(SRC[95:64], ROUND_CONTROL)
+DEST[127:96] := RoundToInteger(SRC[127:96], ROUND_CONTROL)
+DEST[159:128] := RoundToInteger(SRC[159:128], ROUND_CONTROL)
+DEST[191:160] := RoundToInteger(SRC[191:160], ROUND_CONTROL)
+DEST[223:192] := RoundToInteger(SRC[223:192], ROUND_CONTROL)
+DEST[255:224] := RoundToInteger(SRC[255:224], ROUND_CONTROL)
+
+ROUNDPS (128-bit Legacy SSE Version)
+DEST[31:0] := RoundToInteger(SRC[31:0], ROUND_CONTROL)
+DEST[63:32] := RoundToInteger(SRC[63:32], ROUND_CONTROL)
+DEST[95:64] := RoundToInteger(SRC[95:64], ROUND_CONTROL)
+DEST[127:96] := RoundToInteger(SRC[127:96], ROUND_CONTROL)
+DEST[MAXVL-1:128] (Unmodified)

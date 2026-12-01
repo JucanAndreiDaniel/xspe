@@ -96,3 +96,38 @@
         (let ((n (min max (length a))))
           (dotimes (k n) (mem-write 8 (+ ea k) (char-code (char a k))))
           n))))
+
+;;; ---- pads and the audio sink: every machine's (declared here once) -------------------
+
+;; pad PORT: bit 32 set when connected, bits 0..15 its digital buttons, active
+;; high, in the DualShock's order (the PS3's CELL_PAD digital1 byte, then
+;; digital2: the PS1 and PS2 pads' switch halfword is the same order:
+;; [PSXSPX] "Controllers - Standard Digital/Analog Controllers"). The unix
+;; resolute: a pad script, the control mode, else SDL 3. Reference: port 0
+;; connected, nothing pressed.
+(defhost host-pad-state ((port u32)) u64
+  (if (= port 0) (ash 1 32) 0))
+
+;; the sticks of pad PORT: right x, right y, left x, left y, a byte each
+;; from the top, 0..255 centred at #x80. Reference: centred.
+(defhost host-pad-axes ((port u32)) u32
+  #x80808080)
+
+(defvar *ref-audio-blocks* 0 "Reference only: port blocks the host received")
+(defvar *ref-audio-periods* 0 "Reference only: periods the host played")
+(defvar *ref-audio-sum* 0 "Reference only: the sum of the received samples' bit patterns, mod 2^32")
+
+;; one port's share of the current period: 256 frames of CHANNELS
+;; interleaved big-endian f32 samples at guest EA, to be scaled by LEVEL
+;; (the bits of an f32) and mixed into the period's output (unix:
+;; KIT_AUDIO_OUT, raw 48 kHz stereo s16le, else SDL 3)
+(defhost host-audio-block ((port u32) (ea u32) (channels u32) (level u32)) nil
+  (setq *ref-audio-blocks* (+ *ref-audio-blocks* 1))
+  (dotimes (i (* 256 channels))
+    (setq *ref-audio-sum* (ldb (byte 32 0) (+ *ref-audio-sum* (mem-read 32 (+ ea (* 4 i)))))))
+  nil)
+
+;; the period COUNTER ends: its mix is played (or dropped)
+(defhost host-audio-period ((counter u64)) nil
+  (setq *ref-audio-periods* (+ *ref-audio-periods* 1))
+  nil)

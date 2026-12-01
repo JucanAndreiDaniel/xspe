@@ -1,0 +1,217 @@
+;;;; machine.lisp - one machine interface: the shared command line, run loop, control mode, save states and summary.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; An emulator binary is this file's entry around one machine. The
+;;;; machine's main.lisp (its XSPE_MACHINE_MAIN) declares its own options
+;;;; with DEFINE-MACHINE-OPTIONS (the shared ones below come first) and
+;;;; defines again the hooks this file calls; nothing here knows which
+;;;; machine it runs:
+;;;;
+;;;;   (machine-boot)            boot *OPT-IMAGE* -> 0, or an error (said)
+;;;;   (machine-open)            after the presenter opened (its GPU's share) -> 0
+;;;;   (machine-frames)          frames shown so far (flips, vblanks)
+;;;;   (machine-clock)           the virtual clock, microseconds
+;;;;   (machine-insns)           guest instructions run
+;;;;   (machine-run until)       run on, at most to the next frame, the
+;;;;                             instruction limit and virtual time UNTIL ->
+;;;;                             +RUN-GO+, +RUN-EXIT+ (the program ended) or
+;;;;                             +RUN-FAULT+ (said why)
+;;;;   (machine-status)          the control mode's "ok frame ..." line
+;;;;   (machine-trace frames)    the control mode's trace N -> 0, or -1 when the machine has none
+;;;;   (machine-loaded)          a state was loaded: settings again, host caches reset
+;;;;   (machine-summary real-us) the "run:" lines
+;;;;   (machine-peek address)    a guest word, for --peek
+;;;;
+;;;; Time: paced (the default) the virtual clock never runs ahead of real
+;;;; time (pace.lisp); --deterministic runs on the virtual clock alone, the
+;;;; same run every time. Pads: a pad script applies its lines due at each
+;;;; frame (host-pad-script-step); the control mode reads commands between
+;;;; runs (host-control-read). Save states: the machine's DEFINE-STATE
+;;;; globals with guest memory (host-state-save, -load; docs/run.md).
+;;;; Frames: the presenter shows them (src/present), --dump-frames writes
+;;;; them, the machine hashes its own (its options).
+
+(in-package :run)
+
+(defconstant +run-go+ 0)
+(defconstant +run-exit+ 1)
+(defconstant +run-fault+ 2)
+
+;;; ---- the shared options ----------------------------------------------------------------------
+
+(declaim (type u32 *opt-image*)
+         (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-log*
+               *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot*))
+(defparameter *opt-image* arg-none)
+(defparameter *opt-headless* 0)
+(defparameter *opt-no-gpu* 0)
+(defparameter *opt-frames* 0)          ; 0: no limit
+(defparameter *opt-insns* 0)           ; 0: no limit
+(defparameter *opt-deterministic* 0)
+(defparameter *opt-log* 1)
+(defparameter *opt-control* 0)
+(defparameter *opt-peek* 0)            ; 0: none
+(defparameter *opt-width* 0)           ; 0: the machine's (machine-size)
+(defparameter *opt-height* 0)
+(defparameter *opt-help* 0)
+(defparameter *opt-shot* 0)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *shared-options*
+    '((:flag "--headless" *opt-headless* "render offscreen, no window")
+      (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws in the machine, nothing is shown")
+      (:number "--frames" *opt-frames* "N" "stop after N frames")
+      (:number "--insns" *opt-insns* "N" "stop after N guest instructions")
+      (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm")
+      (:flag "--deterministic" *opt-deterministic* "virtual clock only: as fast as possible, reproducible")
+      (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary, more: the machine's")
+      (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE (docs/run.md, \"Scripted input\")")
+      (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, stick L|R X Y, shot, status, save F, load F, trace N, quit")
+      (:setting "--control-log" "CONTROL_LOG" "FILE" "log the pad commands with their frames: a pad script")
+      (:setting "--load-state" "LOAD_STATE" "FILE" "start from a save state (written by the control mode's save)")
+      (:setting "--fs-root" "FS_ROOT" "DIR" "the platform's file system root (default ./kit-fs)")
+      (:number "--width" *opt-width* "N" "the presenter's width")
+      (:number "--height" *opt-height* "N" "the presenter's height")
+      (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
+      (:flag "--shot" *opt-shot* "headless: at the end, the shown frame to kit-shot.ppm")
+      (:flag "--help" *opt-help* "this text"))))
+
+;; (define-machine-options "what IMAGE is" option...): the command line, the
+;; image, the shared options then the machine's (cli.lisp's forms):
+;; PARSE-ARGS and USAGE
+(defmacro define-machine-options (image &rest options)
+  `(define-options parse-args usage (:arg *opt-image* "IMAGE" ,image) ,@*shared-options* ,@options))
+
+;;; ---- the hooks ---------------------------------------------------------------------------------
+;;; Defined again by the machine's main.lisp: no direct calls.
+
+(declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
+                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size))
+
+(defun machine-boot () -1)
+(defun machine-open () 0)
+(defun machine-frames () 0)
+(defun machine-clock () 0)
+(defun machine-insns () 0)
+(defun machine-run (until) (declare (type u64 until) (ignorable until)) +run-exit+)
+(defun machine-status () (host-write-string "ok") (host-newline) nil)
+(defun machine-trace (frames) (declare (type u64 frames) (ignorable frames)) -1)
+(defun machine-loaded () nil)
+(defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
+(defun machine-peek (address) (declare (type u32 address) (ignorable address)) 0)
+(defun machine-size () "the presenter's default width + 65536 * height" (+ 640 (* 65536 480)))
+
+;;; ---- the run --------------------------------------------------------------------------------
+
+(defun limit-reached-p ()
+  (or (and (/= *opt-frames* 0) (>= (machine-frames) *opt-frames*))
+      (and (/= *opt-insns* 0) (>= (machine-insns) *opt-insns*))
+      (= (present:present-poll) 1)))
+
+(defun run-loop ()
+  "run until a limit or the end -> the last stop code"
+  (pace-reset (machine-clock))
+  (loop
+    (when (limit-reached-p) (return +run-go+))
+    (host-pad-script-step (machine-frames))
+    (let ((until (if (= *opt-deterministic* 1)
+                     #xFFFFFFFFFFFFFFFF
+                     (progn (pace-wait (machine-clock)) (pace-limit)))))
+      (let ((stop (machine-run until)))
+        (unless (= stop +run-go+)
+          (return stop))))))
+
+(defun load-state ()
+  "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error"
+  (let ((r (host-state-load)))
+    (when (= r 0)
+      (machine-loaded))
+    r))
+
+(defun control-loop ()
+  "commands from the platform until quit or the end of the run -> the last stop code"
+  (loop
+    (let ((code (host-control-read (machine-frames))))
+      (case code
+        (0 (return +run-go+))
+        (1 (setq *opt-frames* (+ (machine-frames) (host-control-arg)))
+           (let ((stop (run-loop)))
+             (unless (= stop +run-go+)
+               (when (= stop +run-exit+) (say 0 "ok the program ended"))
+               (return stop)))
+           (say 0 "ok frame " (udec (machine-frames))))
+        (2 (say 0 "ok"))
+        (3 (present:present-shot "kit-shot.ppm")
+           (say 0 "ok shot kit-shot.ppm frame " (udec (machine-frames))))
+        (4 (machine-status))
+        (6 (let ((r (host-state-save)))
+             (if (= r 0)
+                 (say 0 "ok saved frame " (udec (machine-frames)))
+                 (say 0 "error: the state was not saved (" (dec r) ")"))))
+        (7 (let ((r (load-state)))
+             (if (= r 0)
+                 (say 0 "ok loaded frame " (udec (machine-frames)))
+                 (say 0 "error: the state was not loaded (" (dec r) ")"))))
+        (8 (if (= (machine-trace (+ (machine-frames) (host-control-arg))) 0)
+               (say 0 "ok trace to frame " (udec (+ (machine-frames) (host-control-arg))))
+               (say 0 "error: no trace on this machine")))
+        (otherwise (say 0 "error: not a command"))))))
+
+(defun run-main ()
+  "the binary: the command line, boot, the presenter, a state, the run, the summary -> the exit status"
+  (when (or (/= (parse-args) 0) (= *opt-help* 1) (= *opt-image* arg-none))
+    (host-write-string "usage: kit [options] IMAGE")
+    (host-newline)
+    (usage)
+    (return-from run-main (if (= *opt-help* 1) 0 2)))
+  (let ((r (machine-boot)))
+    (unless (= r 0)
+      (say 0 "run: the image did not boot (" (dec r) ")")
+      (return-from run-main 1)))
+  (unless (= *opt-no-gpu* 1)
+    (let* ((size (machine-size))
+           (r (present:present-open (if (= *opt-width* 0) (ldb (byte 16 0) size) *opt-width*)
+                                    (if (= *opt-height* 0) (ldb (byte 16 16) size) *opt-height*)
+                                    (if (= *opt-headless* 1) 2 0))))
+      (if (= r 0)
+          (machine-open)
+          (say 0 "run: no presenter (" (dec r) "): frames are not shown"))))
+  (let ((r (load-state)))
+    (cond ((= r 0) (say 1 "run: state loaded at frame " (udec (machine-frames))))
+          ((< r 0)
+           (say 0 "run: the state was not loaded (" (dec r) ")")
+           (present:present-close)
+           (return-from run-main 1))))
+  (let* ((t0 (host-real-usec))
+         (stop (if (= *opt-control* 1) (control-loop) (run-loop)))
+         (real (wrap 64 (- (host-real-usec) t0))))
+    (when (= stop +run-exit+) (say 1 "run: the program ended"))
+    (machine-summary real)
+    (unless (= *opt-peek* 0)
+      (dotimes (i 64)
+        (let ((a (wrap 32 (+ *opt-peek* (* 4 i)))))
+          (say 0 "peek " (hex a 8) " " (hex (machine-peek a) 8)))))
+    (when (and (= *opt-shot* 1) (= (present:present-shot "kit-shot.ppm") 0))
+      (say 0 "run: shot kit-shot.ppm"))
+    (present:present-close)
+    (if (= stop +run-fault+) 3 0)))
+
+;; the binary's entry: in the machine's main.lisp, after its hooks
+(defmacro define-machine-entry ()
+  `(define-entry main "main" ()
+     (host-exit-status (run-main))
+     nil))
+
+;;; ---- for the machines' summaries ---------------------------------------------------------------
+
+(defun ratio100 (n d)
+  "N / D with two decimals, as hundredths"
+  (declare (type u64 n d))
+  (if (= d 0) 0 (floor (* n 100) d)))
+
+(defun say-hundredths (x)
+  (declare (type u64 x))
+  (host-write-udec (floor x 100))
+  (host-write-string ".")
+  (host-write-udec (floor (mod x 100) 10))
+  (host-write-udec (mod x 10)))

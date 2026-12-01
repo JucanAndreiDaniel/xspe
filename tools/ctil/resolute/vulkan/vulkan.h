@@ -95,5 +95,13 @@ int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t hei
 void CTIL_N(host_vkp_wait)(void);
 void CTIL_N(host_vkp_get_guest)(uint32_t ea, uint32_t offset, uint32_t bytes, uint32_t swap);
 uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes);
+void CTIL_N(host_vkp_flush)(void);
+/* the rasterizers' memory (src/present/raster.lisp) */
+int32_t CTIL_N(host_vkp_raster_open)(uint32_t width, uint32_t height);
+uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module);
+void CTIL_N(host_vkp_raster_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t gx, uint32_t gy);
+void CTIL_N(host_vkp_raster_upload)(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t offset);
+int32_t CTIL_N(host_vkp_raster_read)(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t offset);
+uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h);
 
 #endif

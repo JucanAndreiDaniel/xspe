@@ -143,3 +143,43 @@
 ;; number): 1 every fragment magenta, to see what is rasterised. Reference: 0.
 (defhost host-vkp-shade-debug () u32
   0)
+
+;; submit what the frame recorded without showing it (host-vkp-wait waits for it)
+(defhost host-vkp-flush () nil
+  (present-ref-trace "flush")
+  nil)
+
+;;; ---- the rasterizers' memory (raster.lisp) ------------------------------------------------------
+;;; An R16_UINT image a GPU's own memory is kept in, written by compute
+;;; shaders whose parameters are blocks of the upload buffer; an output
+;;; picture they show. The reference records nothing.
+
+;; the memory, WIDTH x HEIGHT halfwords, zero -> 0, or negative
+(defhost host-vkp-raster-open ((width u32) (height u32)) s32
+  (present-ref-trace "raster-open" width height)
+  0)
+
+;; a compute pipeline of shader MODULE in the raster layout -> its handle, 0 on failure
+(defhost host-vkp-raster-pipeline ((module u64)) u64
+  (present-ref-trace "raster-pipeline")
+  #x7A57)
+
+;; PIPELINE over GX x GY workgroups (8 x 8) with the parameters at OFFSET; a barrier after
+(defhost host-vkp-raster-dispatch ((pipeline u64) (offset u32) (gx u32) (gy u32)) nil
+  (present-ref-trace "raster-dispatch" offset gx gy)
+  nil)
+
+;; the upload buffer at OFFSET (W x H halfwords, rows packed) into the memory at (X, Y)
+(defhost host-vkp-raster-upload ((x u32) (y u32) (w u32) (h u32) (offset u32)) nil
+  (present-ref-trace "raster-upload" x y w h offset)
+  nil)
+
+;; the memory's rectangle into the write-back buffer at OFFSET, rows packed -> 0, or -1
+(defhost host-vkp-raster-read ((x u32) (y u32) (w u32) (h u32) (offset u32)) s32
+  (present-ref-trace "raster-read" x y w h offset)
+  0)
+
+;; the output picture, W x H RGBA8 (binding 2) -> its image number, 0 on failure
+(defhost host-vkp-raster-output ((w u32) (h u32)) u32
+  (present-ref-trace "raster-output" w h)
+  1)

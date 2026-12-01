@@ -29,7 +29,7 @@ execute_process(COMMAND ${CTIL} --emit ${OUT}/${NAME}.c ${ctil_prefix} ${lisp}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
-execute_process(COMMAND ${CC} -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
+execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
         -I${RT}/common -I${RT}/unix ${OUT}/${NAME}.c ${RT}/unix/unix.c ${extra_c} -lm -o ${OUT}/${NAME}
     ERROR_VARIABLE err RESULT_VARIABLE rc)

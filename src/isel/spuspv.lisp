@@ -57,12 +57,25 @@
                   r))))
       (sort r #'string< :key #'car)))
 
+  (defun fpscr-write-p (form)
+    "a write of the SPU's FPSCR (the float instructions' status flags)"
+    (and (consp form) (eq (car form) 'setf) (consp (second form)) (symbolp (car (second form)))
+         (string= (symbol-name (car (second form))) "SPU-FPSCR")))
+
+  (defun spu-lane-map-body (insn)
+    "INSN's body canonical, progns flattened, without its FPSCR flag writes:
+     a covering here gives the lane values, the status flags of the
+     extended-range float instructions (fa, csflt, frest ...) are not
+     modelled on the GPU"
+    (labels ((flat (f) (if (and (consp f) (eq (car f) 'progn)) (mapcan #'flat (cdr f)) (list f))))
+      (remove-if #'fpscr-write-p (mapcan #'flat (mapcar #'canon (insn-body insn))))))
+
   (defun spu-matches ()
     "for each SPU instruction: (name kind detail): :match with (op operands...),
      :none when no single operation fits, :skip when not a 32-bit lane map"
     (let ((ops (spirv-int-ops)) (out nil))
       (dolist (insn (isa-insn-list 'isa.spu::spu))
-        (let* ((body (mapcar #'canon (insn-body insn)))
+        (let* ((body (spu-lane-map-body insn))
                (fields (mapcar #'first (insn-fields insn)))
                (form (and (= (length body) 1) (car body))))
           (when (and (consp form) (eq (car form) 'setf) (equal (car (second form)) :reg)
@@ -129,7 +142,7 @@
           (*alternatives* nil) (*bind-target* nil) (*uwidth-leaf* nil)
           (out nil))
       (dolist (insn (isa-insn-list 'isa.spu::spu))
-        (let* ((body (mapcar #'canon (insn-body insn)))
+        (let* ((body (spu-lane-map-body insn))
                (fields (mapcar #'first (insn-fields insn)))
                (form (and (= (length body) 1) (car body))))
           (when (and (consp form) (eq (car form) 'setf) (equal (car (second form)) :reg)

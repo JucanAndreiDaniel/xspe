@@ -282,6 +282,31 @@ pad already), the rest as usual.
   retrying a lock) shows at the top.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 
+## One machine interface
+
+Every machine's binary is the same program around a different machine
+(`src/run/machine.lisp`). The shared part: the command line's common
+options (`--headless`, `--no-gpu`, `--frames`, `--insns`,
+`--dump-frames`, `--deterministic`, `--log`, `--pad-script`, `--control`,
+`--control-log`, `--load-state`, `--fs-root`, `--width`, `--height`,
+`--peek`, `--shot`, `--help`), the run loop and its pacing, pad scripts,
+the control mode (every command, `save`/`load` included), save states,
+the presenter (opened at the machine's default size), the exit status.
+A machine's `main.lisp` declares only its own options
+(`define-machine-options`), its state (`define-state`) and the hooks
+the run calls (`machine-boot`, `machine-run`, `machine-frames`,
+`machine-clock`, `machine-insns`, `machine-status`, `machine-trace`,
+`machine-loaded`, `machine-summary`, `machine-peek`, `machine-size`,
+`machine-open`), then `(define-machine-entry)`. Pads and the audio sink
+are the platform's host interfaces, declared once (`src/lib/hosts.lisp`).
+Frames are the machine's: flips (PS3), vblanks (PS1, PS2). The exit
+status: 0 at a limit or the program's end, 1 when the image did not boot
+(or a state did not load), 2 for bad options, 3 for a fault.
+
+Save states work for the three machines: the PS1's state is its
+packages' globals (`sys.ps1`, `sys.ps1.bios`: the CPU, the devices, the
+GPU with VRAM) with guest memory (RAM); the PS2's `sys.ps2`'s.
+
 ## The PS2
 
 A build with `-DXSPE_MACHINE=ps2` makes the PS2's binary
@@ -307,6 +332,7 @@ SYSTEM.CNF's BOOT2 is booted, or a PS2 ELF executable.
 | `--log N` | 0 quiet, 1 boot, modules, binds and the summary, 2 every syscall and RPC call |
 | `--pad-script FILE` | pad 0 from a script, as the PS3's ("Scripted input"); frames are vertical blanks |
 | `--peek ADDR` | at the end: 64 words of EE memory from ADDR |
+| `--control`, `--load-state`, `--shot`, ... | the shared options ("One machine interface") |
 
 ```sh
 cmake -S . -B build-ps2 -G Ninja -DXSPE_MACHINE=ps2 && ninja -C build-ps2 kit
@@ -369,6 +395,8 @@ mean the same where they exist (`--headless`, `--no-gpu`, `--frames`,
 | `--frame-hash N` | print `frame F hash H size WxH draws D` every N frames: an FNV-1a hash of the displayed picture's RGB (what the tests compare; needs no GPU) |
 | `--present-every N` | show one frame in N (headless: write one PPM in N) |
 | `--show-vram` | show all of VRAM (1024 x 512) instead of the display area |
+| `--raster 1` | the GPU's primitives also drawn on Vulkan, exactly (src/present/raster.lisp), and VRAM shown from there; the machine's VRAM stays the reference's |
+| `--raster-check N` | with `--raster 1`: every N frames shown, the Vulkan VRAM read back and compared with the reference's (`raster check frame F: VRAM equal`) |
 | `--width N`, `--height N` | the presenter's size (default 640 x 480); the display area is scaled to it, so with its own size (`--width 320 --height 240`, say) the PPMs are its exact pixels |
 | `--cpi N` | the CPU cycles an instruction counts (default 2) |
 
@@ -406,4 +434,5 @@ KIT_AUDIO_OUT=/tmp/vib.raw build-ps1/kit --no-gpu --deterministic --frames 3000 
 Its tests (in a ps1 build): `ps1_dev`, `ps1_mdecdiff`, and with the disc
 (`XSPE_TEST_PS1_CUE`, label `disc`) `ps1_disc` (1000 frames of boot) and
 `ps1_game` (3000 frames into the first stage), frame hashes against
-golden files (tests/sys/ps1/tests.cmake).
+golden files, and `ps1_game_raster` (the same with `--raster 1`, VRAM
+compared every 250 frames) (tests/sys/ps1/tests.cmake).

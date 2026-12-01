@@ -57,7 +57,7 @@ endif()
 if(XSPE_VULKAN_INCLUDE)
     # the vulkan resolute compiles against vulkan.h
     add_test(NAME vk_resolute
-        COMMAND ${XSPE_CC} -std=c99 -Wall -Wextra -Werror -c -DCTIL_PREFIX=${XSPE_PREFIX}
+        COMMAND ${XSPE_CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror -c -DCTIL_PREFIX=${XSPE_PREFIX}
             -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan -I${XSPE_VULKAN_INCLUDE}
             ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/vulkan.c -o ${CMAKE_CURRENT_BINARY_DIR}/vulkan.o)

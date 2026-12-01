@@ -8,12 +8,12 @@
 ;;;; VSCR: SAT (bit 31, MSB-0) is set by every saturating instruction that
 ;;;; clamps a lane; NJ (bit 15) selects non-Java mode, where denormal float
 ;;;; operands and results are flushed to zero of the same sign. Float lanes
-;;;; are single precision, rounded to nearest even, with no exception flags;
-;;;; a NaN result is the first NaN operand (vA, vB, vC) made quiet, an invalid
-;;;; operation gives 0x7FC00000. The float arithmetic is sfp.lisp's.
+;;;; are single precision, the kit's IEEE primitives in round to nearest even
+;;;; with VMX's rules around them (below, "single-precision lanes").
 ;;;;
 ;;;; TODO: vrefp/vrsqrtefp return the correctly rounded value where the Cell
-;;;; gives its estimate (a model feature, model.lisp, once known); vexptefp and vlogefp are not defined yet (illegal).
+;;;; gives its estimate (a model feature, model.lisp, once known); vexptefp
+;;;; and vlogefp are not defined yet (illegal).
 
 (in-package :isa.ppc)
 
@@ -333,161 +333,139 @@
 (defvx mtvscr 1604 "00000 00000 vb:5" (vb) "Move To Vector Status and Control Register"
   (setf (ppu-vscr cpu) (logand (lane 32 (vr vb) 3) #x10001)))
 
-;;; single-precision lanes
+;;; single-precision lanes ([AVPEM] 3.2, p. 3-9 to 3-14): the primitives in
+;;; :f32 rounded to nearest even (3.2.3), no status bits but SAT. The rules
+;;; around them:
+;;;  * NJ = 1: a denormal operand reads as a zero of its sign (fdaz), a
+;;;    denormal result is written as one (fftz) (3.2.1.2). The result is
+;;;    flushed after rounding: the Cell gives FLT_MIN for a vnmsubfp whose
+;;;    exact result lies just below it ([RPCS3] PPUInterpreter.cpp,
+;;;    VNMSUBFP), where 3.2.4.6's tininess before rounding would give 0;
+;;;  * a NaN operand: the first NaN of vA, vB, vC, made quiet (3.2.4.1);
+;;;  * an invalid operation: 0x7FC00000 (3.2.4.2), the primitives' NaN.
 
-(defmacro f32-nan-p (s) `(and (= (bit-field ,s 23 8) 255) (/= (bit-field ,s 0 23) 0)))
-(defmacro f32-inf-p (s) `(= (wrap 31 ,s) #x7F800000))
-(defmacro f32-zero-p (s) `(= (wrap 31 ,s) 0))
-
-;; a lane operand, flushed to a signed zero when denormal and NJ = 1
-(defun vf-in (cpu s)
-  (declare (type ppu cpu) (type (unsigned-byte 32) s))
-  (if (and (= (vscr-nj) 1) (= (bit-field s 23 8) 0)) (logand s #x80000000) s))
-
-;; a lane result from the double d (single-representable): flushed when
-;; denormal and NJ = 1
-(defun vf-out (cpu d)
-  (declare (type ppu cpu) (type (unsigned-byte 64) d))
-  (vf-in cpu (double->single-store d)))
+(defmacro vscr-nj-p () `(= (vscr-nj) 1))
+(defmacro vf-in (x) `(if (vscr-nj-p) (fdaz :f32 ,x) ,x))
+(defmacro vf-out (r) `(if (vscr-nj-p) (fftz :f32 ,r) ,r))
 
 ;; the first NaN of a, b, c (lane bits), quiet
 (defmacro vf-nan (a b c)
-  `(logior (cond ((f32-nan-p ,a) ,a) ((f32-nan-p ,b) ,b) (t ,c)) #x400000))
+  `(fquiet :f32 (cond ((fnan-p :f32 ,a) ,a) ((fnan-p :f32 ,b) ,b) (t ,c))))
 
-(defmacro vf-wide (s) `(single->double ,s))   ; lane bits as double bits
-
-(defun vf-add (cpu a b)
-  (declare (type ppu cpu) (type (unsigned-byte 32) a b))
-  (let ((x (vf-in cpu a)) (y (vf-in cpu b)))
-    (cond ((or (f32-nan-p x) (f32-nan-p y)) (vf-nan x y y))
-          ((and (f32-inf-p x) (f32-inf-p y)) (if (= x y) x +f32-qnan+))
-          ((f32-inf-p x) x)
-          ((f32-inf-p y) y)
-          (t (vf-out cpu (sf-add cpu 1 0 (vf-wide x) (vf-wide y)))))))
-
-;; a * c + b, one rounding
-(defun vf-fma (cpu a c b)
-  (declare (type ppu cpu) (type (unsigned-byte 32) a c b))
-  (let ((x (vf-in cpu a)) (z (vf-in cpu c)) (y (vf-in cpu b)))
-    (cond ((or (f32-nan-p x) (f32-nan-p y) (f32-nan-p z)) (vf-nan x y z))
-          ((or (and (f32-inf-p x) (f32-zero-p z)) (and (f32-zero-p x) (f32-inf-p z))) +f32-qnan+)
-          ((or (f32-inf-p x) (f32-inf-p z))
-           (let ((ps (logxor (bit-at x 31) (bit-at z 31))))
-             (if (and (f32-inf-p y) (/= ps (bit-at y 31))) +f32-qnan+ (logior #x7F800000 (ash ps 31)))))
-          ((f32-inf-p y) y)
-          (t (vf-out cpu (sf-fma cpu 1 0 (vf-wide x) (vf-wide z) (vf-wide y)))))))
-
-;; max (max = 1) or min of a and b; +0 > -0
-(defun vf-max (cpu a b max)
-  (declare (type ppu cpu) (type (unsigned-byte 32) a b) (type (unsigned-byte 1) max))
-  (let ((x (vf-in cpu a)) (y (vf-in cpu b)))
-    (if (or (f32-nan-p x) (f32-nan-p y))
-        (vf-nan x y y)
-        (let ((kx (if (= (bit-at x 31) 1) (- -1 (wrap 31 x)) (wrap 31 x)))
-              (ky (if (= (bit-at y 31) 1) (- -1 (wrap 31 y)) (wrap 31 y))))
-          (if (eq (> kx ky) (= max 1)) x y)))))
-
-;; the order key of a non-NaN lane (zeros equal)
-(defmacro vf-key (s) `(let ((v (vf-in cpu ,s))) (if (= (bit-at v 31) 1) (- (wrap 31 v)) (wrap 31 v))))
-
-;; round to an integral value: mode 0 nearest even, 1 toward 0, 2 +inf, 3 -inf
-(defun vf-rint (cpu a mode)
-  (declare (type ppu cpu) (type (unsigned-byte 32) a) (type (unsigned-byte 2) mode))
-  (let* ((x (vf-in cpu a)) (e (- (bit-field x 23 8) 150)))
-    (cond ((f32-nan-p x) (logior x #x400000))
-          ((or (f32-inf-p x) (f32-zero-p x) (>= e 0)) x)
-          (t (let ((v (sf-to-int cpu (vf-wide x) mode 32 1)))
-               (if (= (sext 32 v) 0)
-                   (logand x #x80000000)                  ; keeps the sign of zero
-                   (double->single-store (sf-from-int cpu 1 0 (sext 32 v)))))))))
+;; (op :f32 :rne x...) on the lanes xs (vA, vB, vC order) after NJ's
+;; flush, with the VMX NaN rule (fmin and fmax take no rounding mode)
+(defmacro vf-op (op &rest xs)
+  (let ((vs (loop repeat (length xs) collect (gensym "X"))))
+    `(let ,(mapcar (lambda (v x) `(,v (vf-in ,x))) vs xs)
+       (if (or ,@(mapcar (lambda (v) `(fnan-p :f32 ,v)) vs))
+           (vf-nan ,@(subseq (append vs (last vs) (last vs)) 0 3))
+           (vf-out ,(if (member op '(fmin fmax)) `(,op :f32 ,@vs) `(,op :f32 :rne ,@vs)))))))
 
 (defmacro defvf3 (name xo doc expr)
   `(defvx3 ,name ,xo ,doc (vmap 32 (lambda (x y) ,expr) a b)))
 
-(defvf3 vaddfp 10 "Vector Add Floating-Point" (vf-add cpu x y))
-(defvf3 vsubfp 74 "Vector Subtract Floating-Point"
-  (vf-add cpu x (if (f32-nan-p y) y (logxor y #x80000000))))
-(defvf3 vmaxfp 1034 "Vector Maximum Floating-Point" (vf-max cpu x y 1))
-(defvf3 vminfp 1098 "Vector Minimum Floating-Point" (vf-max cpu x y 0))
+(defvf3 vaddfp 10 "Vector Add Floating-Point" (vf-op fadd x y))
+(defvf3 vsubfp 74 "Vector Subtract Floating-Point" (vf-op fsub x y))
+;; the larger (smaller) of the two, +0 above -0: IEEE 754-2019's maximum
+;; (minimum) on non-NaNs [AVPEM] vmaxfp, vminfp
+(defvf3 vmaxfp 1034 "Vector Maximum Floating-Point" (vf-op fmax x y))
+(defvf3 vminfp 1098 "Vector Minimum Floating-Point" (vf-op fmin x y))
 
+;; a * c + b with one rounding ([AVPEM] vmaddfp: RndToNearFP32 of the
+;; exact (vA * vC) + vB; the Cell fuses it, [RPCS3] VMADDFP). The NaN order
+;; is vA, vB, vC
 (defva-acb vmaddfp 46 "Vector Multiply-Add Floating-Point"
-  (setf (vr vd) (vmap 32 (lambda (x z y) (vf-fma cpu x z y)) (vr va) (vr vc) (vr vb))))
+  (setf (vr vd) (vmap 32 (lambda (x y z)
+                           (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
+                             (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
+                                 (vf-nan a b c)
+                                 (vf-out (ffma :f32 :rne a c b)))))
+                      (vr va) (vr vb) (vr vc))))
+;; -(a * c - b), one rounding, a NaN result not negated
 (defva-acb vnmsubfp 47 "Vector Negative Multiply-Subtract Floating-Point"
-  (setf (vr vd) (vmap 32 (lambda (x z y)
-                           (let ((r (vf-fma cpu x z (if (f32-nan-p y) y (logxor y #x80000000)))))
-                             (if (f32-nan-p r) r (logxor r #x80000000))))
-                      (vr va) (vr vc) (vr vb))))
+  (setf (vr vd) (vmap 32 (lambda (x y z)
+                           (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
+                             (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
+                                 (vf-nan a b c)
+                                 (let ((r (ffma :f32 :rne a c (fneg :f32 b))))
+                                   (vf-out (if (fnan-p :f32 r) r (fneg :f32 r)))))))
+                      (vr va) (vr vb) (vr vc))))
 
-;; reciprocal and reciprocal square root: correctly rounded (TODO: estimates)
+;; reciprocal and reciprocal square root: [AVPEM] bounds the estimates'
+;; error (1/4096), this gives the correctly rounded 1/x and the reciprocal
+;; of the double square root rounded once to single (TODO: the Cell's
+;; estimates, a model feature once known). The special values (Tables 6-7,
+;; 6-8) are the primitives': 1/+-0 = +-inf, 1/sqrt(-x) a NaN
 (defvx2 vrefp 266 "Vector Reciprocal Estimate Floating-Point"
-  (vmap 32 (lambda (y)
-             (let ((x (vf-in cpu y)))
-               (cond ((f32-nan-p x) (logior x #x400000))
-                     ((f32-zero-p x) (logior #x7F800000 (logand x #x80000000)))
-                     ((f32-inf-p x) (logand x #x80000000))
-                     (t (vf-out cpu (sf-div cpu 1 0 #x3FF0000000000000 (vf-wide x)))))))
-        b))
+  (vmap 32 (lambda (x) (vf-op fdiv #x3F800000 x)) b))
 (defvx2 vrsqrtefp 330 "Vector Reciprocal Square Root Estimate Floating-Point"
   (vmap 32 (lambda (y)
-             (let ((x (vf-in cpu y)))
-               (cond ((f32-nan-p x) (logior x #x400000))
-                     ((f32-zero-p x) (logior #x7F800000 (logand x #x80000000)))
-                     ((= (bit-at x 31) 1) +f32-qnan+)
-                     ((f32-inf-p x) 0)
-                     (t (vf-out cpu (sf-div cpu 1 0 #x3FF0000000000000 (sf-sqrt cpu 0 0 (vf-wide x))))))))
+             (let ((x (vf-in y)))
+               (cond ((fnan-p :f32 x) (fquiet :f32 x))
+                     ((fzero-p :f32 x) (fdiv :f32 :rne #x3F800000 x))
+                     ((= (fsign :f32 x) 1) (fdefault-nan :f32))
+                     (t (let* ((s (fsqrt :f64 :rne (fcvt :f64 :f32 :rne x)))
+                               (q (fdiv :f64 :rtz #x3FF0000000000000 s)))
+                          ;; 1/s rounded once to single: to odd in double, then to single [BOLDO08]
+                          (vf-out (fcvt :f32 :f64 :rne
+                                        (if (= (fflags fdiv :f64 :rtz #x3FF0000000000000 s) 0)
+                                            q
+                                            (logior q 1)))))))))
         b))
 
-(defvx2 vrfin 522 "Vector Round to Floating-Point Integer Nearest" (vmap 32 (lambda (x) (vf-rint cpu x 0)) b))
-(defvx2 vrfiz 586 "Vector Round to Floating-Point Integer toward Zero" (vmap 32 (lambda (x) (vf-rint cpu x 1)) b))
-(defvx2 vrfip 650 "Vector Round to Floating-Point Integer toward +Infinity" (vmap 32 (lambda (x) (vf-rint cpu x 2)) b))
-(defvx2 vrfim 714 "Vector Round to Floating-Point Integer toward -Infinity" (vmap 32 (lambda (x) (vf-rint cpu x 3)) b))
+;; round to an integral value in rm, sign kept ([AVPEM] vrfin, vrfiz, vrfip, vrfim)
+(defmacro vf-rint (x rm)
+  `(let ((v (vf-in ,x))) (if (fnan-p :f32 v) (fquiet :f32 v) (fround-int :f32 ,rm v))))
+(defvx2 vrfin 522 "Vector Round to Floating-Point Integer Nearest" (vmap 32 (lambda (x) (vf-rint x :rne)) b))
+(defvx2 vrfiz 586 "Vector Round to Floating-Point Integer toward Zero" (vmap 32 (lambda (x) (vf-rint x :rtz)) b))
+(defvx2 vrfip 650 "Vector Round to Floating-Point Integer toward +Infinity" (vmap 32 (lambda (x) (vf-rint x :rup)) b))
+(defvx2 vrfim 714 "Vector Round to Floating-Point Integer toward -Infinity" (vmap 32 (lambda (x) (vf-rint x :rdn)) b))
 
-;; integer lanes / 2^uimm to float, rounded to nearest
+;; 2^n as single bits (-126 <= n <= 127)
+(defmacro f32-pow2 (n) `(ash (+ 127 ,n) 23))
+
+;; integer lanes to float rounded to nearest, then divided by 2^uimm: exact,
+;; the quotient stays normal ([AVPEM] vcfux, vcfsx)
 (defvx vcfux 778 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert From Unsigned Fixed-Point Word"
-  (setf (vr vd) (vmap 32 (lambda (x) (if (= x 0) 0 (double->single-store (sf-pack cpu 1 0 (- uimm) x 0))))
+  (setf (vr vd) (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne x) (f32-pow2 (- uimm))))
                       (vr vb))))
 (defvx vcfsx 842 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert From Signed Fixed-Point Word"
-  (setf (vr vd) (vmap 32 (lambda (x) (if (= x 0) 0
-                                         (double->single-store
-                                          (sf-pack cpu 1 (bit-at x 31) (- uimm) (abs (sext 32 x)) 0))))
+  (setf (vr vd) (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne (sext 32 x)) (f32-pow2 (- uimm))))
                       (vr vb))))
 
-;; float lanes * 2^uimm to integers, truncated, saturated (SAT); NaN -> 0
-(defmacro vf-to-int (sgn)
+;; float lanes * 2^uimm (exact, or an infinity that saturates the same) to
+;; integers, truncated and saturated, SAT when saturated; a NaN gives 0
+;; without SAT ([AVPEM] vctuxs, vctsxs; 3.2.4.1, 3.2.4.5)
+(defmacro vf-to-int (lo hi)
   `(let* ((o 0)
           (r (vmap 32 (lambda (y)
-                        (let ((x (vf-in cpu y)))
-                          (if (f32-nan-p x) 0
-                              (let ((v (if (f32-zero-p x) 0
-                                           (sf-to-int cpu (logior (ash (bit-at x 31) 63)
-                                                                  (wrap 63 (+ (vf-wide x) (if (f32-inf-p x) 0 (ash uimm 52)))))
-                                                      1 32 ,sgn))))
-                                (when (/= (logand (ppu-fpx cpu) +fpx-cvi+) 0) (setq o 1))
-                                v))))
+                        (let ((x (fmul :f32 :rne (vf-in y) (f32-pow2 uimm))))
+                          (when (and (not (fnan-p :f32 x))
+                                     (/= (logand (fflags fcvt-to-int :f32 :rtz x ,lo ,hi) +fflag-invalid+) 0))
+                            (setq o 1))
+                          (wrap 32 (fcvt-to-int :f32 :rtz x ,lo ,hi))))
                    (vr vb))))
      (when (= o 1) (set-sat))
      (setf (vr vd) r)))
 (defvx vctuxs 906 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert To Unsigned Fixed-Point Word Saturate"
-  (vf-to-int 0))
+  (vf-to-int 0 #xFFFFFFFF))
 (defvx vctsxs 970 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert To Signed Fixed-Point Word Saturate"
-  (vf-to-int 1))
+  (vf-to-int #x-80000000 #x7FFFFFFF))
 
-(defvcmp vcmpeqfp 198 "Vector Compare Equal-to Floating-Point" 32
-  (and (not (f32-nan-p x)) (not (f32-nan-p y)) (= (vf-key x) (vf-key y))))
+;; the quiet comparisons, false for a NaN ([AVPEM] 3.2.4.1)
+(defvcmp vcmpeqfp 198 "Vector Compare Equal-to Floating-Point" 32 (= (feq :f32 (vf-in x) (vf-in y)) 1))
 (defvcmp vcmpgefp 454 "Vector Compare Greater-Than-or-Equal-to Floating-Point" 32
-  (and (not (f32-nan-p x)) (not (f32-nan-p y)) (>= (vf-key x) (vf-key y))))
-(defvcmp vcmpgtfp 710 "Vector Compare Greater-Than Floating-Point" 32
-  (and (not (f32-nan-p x)) (not (f32-nan-p y)) (> (vf-key x) (vf-key y))))
+  (= (fle :f32 (vf-in y) (vf-in x)) 1))
+(defvcmp vcmpgtfp 710 "Vector Compare Greater-Than Floating-Point" 32 (= (flt :f32 (vf-in y) (vf-in x)) 1))
 
-;; bounds: bit 0 <- not (a <= b), bit 1 <- not (a >= -b); NaN -> both;
-;; Rc = 1: CR6 <- 0 0 (all within bounds) 0
+;; bounds: bit 0 <- not (a <= b), bit 1 <- not (a >= -b): both for a NaN;
+;; Rc = 1: CR6 <- 0 0 (all within bounds) 0 ([AVPEM] vcmpbfp)
 (defppu vcmpbfp ((4 6) "vd:5 va:5 vb:5 rc:1" (966 10)) (:asm "vcmpbfp" vd va vb)
   (:doc "Vector Compare Bounds Floating-Point")
   (let ((r (vmap 32 (lambda (x y)
-                      (if (or (f32-nan-p x) (f32-nan-p y))
-                          #xC0000000
-                          (logior (ash (b2i (not (<= (vf-key x) (vf-key y)))) 31)
-                                  (ash (b2i (not (>= (vf-key x) (- (vf-key y))))) 30))))
+                      (let ((a (vf-in x)) (b (vf-in y)))
+                        (logior (ash (- 1 (fle :f32 a b)) 31)
+                                (ash (- 1 (fle :f32 (fneg :f32 b) a)) 30))))
                  (vr va) (vr vb))))
     (setf (vr vd) r)
     (when (= rc 1) (set-cr-field 6 (ash (b2i (= r 0)) 1)))))

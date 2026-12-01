@@ -1,0 +1,26 @@
+raster check frame 250: VRAM equal
+frame 250 hash 7114B9852317A325 size 512x240 draws 0
+raster check frame 500: VRAM equal
+frame 500 hash C7D1CF56E898858D size 512x240 draws 367
+raster check frame 750: VRAM equal
+frame 750 hash 275AF35EB661958D size 512x240 draws 5192
+raster check frame 1000: VRAM equal
+frame 1000 hash 08E29BB723FACD25 size 512x240 draws 105775
+raster check frame 1250: VRAM equal
+frame 1250 hash DB5DD58747A2A825 size 512x240 draws 188010
+raster check frame 1500: VRAM equal
+frame 1500 hash 7114B9852317A325 size 512x240 draws 195800
+raster check frame 1750: VRAM equal
+frame 1750 hash 37A0C43AE78E0795 size 512x240 draws 298034
+raster check frame 2000: VRAM equal
+frame 2000 hash E699F9609684BFCD size 512x240 draws 401584
+raster check frame 2250: VRAM equal
+frame 2250 hash C08556316D8C2ACD size 512x240 draws 531499
+raster check frame 2500: VRAM equal
+frame 2500 hash 73F10E2C4FE2BA05 size 512x240 draws 594650
+raster check frame 2750: VRAM equal
+frame 2750 hash 872EA6E0325FDFA5 size 512x240 draws 633197
+raster check frame 3000: VRAM equal
+frame 3000 hash 29527DF3AFA47D8D size 512x240 draws 675883
+run: instructions 1017944986, frames 3000, draws 675883, pixels 405485782, flips 2412
+run: bios calls 123019, unknown calls 0, pc 800595E4

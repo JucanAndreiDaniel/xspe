@@ -59,7 +59,7 @@
 ;; the interpreter: textures read their coordinates back (a harness's sampler)
 (defun shade-sample (sh unit dim coords lod-kind lod dx dy flags)
   (declare (ignore sh dim lod-kind lod dx dy flags))
-  (fmap (c) (+ c (* 0.125 (float unit 1.0))) coords))
+  (fmap (c) (fadd :f32 :rne c (fmul :f32 :rne (fconst :f32 0.125) (int-to-f :f32 :rne unit))) coords))
 
 (defun show-regs (sh)
   (dotimes (r 8)

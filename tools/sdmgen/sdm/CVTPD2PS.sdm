@@ -1,0 +1,73 @@
+# CVTPD2PS—Convert Packed Double Precision Floating-Point Values to Packed Single Precision -- override
+# L-16: VEX versions' slices closed by a parenthesis, 'Convert_...(SRC[127:96)' (and CVTDQ2PS's 'SRC[127z:96)'):
+# 'SRC[127:96])'.
+@operation
+VCVTPD2PS (EVEX Encoded Version) When SRC Operand is a Register
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+IF (VL = 512) AND (EVEX.b = 1)
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   k := j * 64
+   IF k1[j] OR *no writemask*
+          THEN
+               DEST[i+31:i] := Convert_Double_Precision_Floating_Point_To_Single_Precision_Floating_Point(SRC[k+63:k])
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+31:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+                        DEST[i+31:i] := 0
+               FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL/2] := 0
+
+
+
+
+VCVTPD2PS (EVEX Encoded Version) When SRC Operand is a Memory Source
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   k := j * 64
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+31:i] :=Convert_Double_Precision_Floating_Point_To_Single_Precision_Floating_Point(SRC[63:0])
+                    ELSE
+                        DEST[i+31:i] := Convert_Double_Precision_Floating_Point_To_Single_Precision_Floating_Point(SRC[k+63:k])
+               FI;
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+31:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+                        DEST[i+31:i] := 0
+               FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL/2] := 0
+
+VCVTPD2PS (VEX.256 Encoded Version)
+DEST[31:0] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[63:0])
+DEST[63:32] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[127:64])
+DEST[95:64] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[191:128])
+DEST[127:96] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[255:192])
+DEST[MAXVL-1:128] := 0
+
+VCVTPD2PS (VEX.128 Encoded Version)
+DEST[31:0] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[63:0])
+DEST[63:32] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[127:64])
+DEST[MAXVL-1:64] := 0
+
+CVTPD2PS (128-bit Legacy SSE Version)
+DEST[31:0] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[63:0])
+DEST[63:32] := Convert_Double_Precision_To_Single_Precision_Floating_Point(SRC[127:64])
+DEST[127:64] := 0
+DEST[MAXVL-1:128] (unmodified)

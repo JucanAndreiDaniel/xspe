@@ -1,0 +1,31 @@
+# SQRTSS—Compute Square Root of Scalar Single Precision Value -- override
+# L-12: the legacy SSE version's 'DEST[31:0] := SQRT(SRC2[31:0])', SRC2 a name the two-operand form does not
+# have: its source operand, SRC.
+@operation
+VSQRTSS (EVEX Encoded Version)
+IF (EVEX.b = 1) AND (SRC2 *is register*)
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+IF k1[0] or *no writemask*
+    THEN      DEST[31:0] := SQRT(SRC2[31:0])
+    ELSE
+         IF *merging-masking*                ; merging-masking
+              THEN *DEST[31:0] remains unchanged*
+              ELSE                           ; zeroing-masking
+                  DEST[31:0] := 0
+         FI;
+FI;
+DEST[127:32] := SRC1[127:32]
+DEST[MAXVL-1:128] := 0
+
+VSQRTSS (VEX.128 Encoded Version)
+DEST[31:0] := SQRT(SRC2[31:0])
+DEST[127:32] := SRC1[127:32]
+DEST[MAXVL-1:128] := 0
+
+SQRTSS (128-bit Legacy SSE Version)
+DEST[31:0] := SQRT(SRC[31:0])
+DEST[MAXVL-1:32] (Unmodified)

@@ -6,7 +6,10 @@
   (:shadowing-import-from :isa.rsx #:reg)
   ;; from the file formats: SHA-1 (NIDs) and guest structs, exported again below
   (:import-from :lib #:sha1-bytes #:string-octets #:sha1-hex
-                #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof)
+                #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
+                ;; the platform's pads and audio sink
+                #:host-pad-state #:host-pad-axes #:host-audio-block #:host-audio-period
+                #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*)
   (:export
     #:defhle #:defhle-todo #:deflv2 #:deflv2-todo #:call-hle #:call-lv2 #:hle-call #:hle-call-index
     #:nid #:hle-module #:hle-index #:hle-trap-word #:hle-trap-index

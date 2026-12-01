@@ -17,6 +17,9 @@
     #:*ref-host-files* #:*ref-host-handles* #:*ref-host-args* #:ref-octets #:ref-host-file-put
     #:ref-host-file-slurp #:ref-host-string #:ref-host-file
     #:host-file-open #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg
+    ;; pads and the audio sink (hosts.lisp)
+    #:host-pad-state #:host-pad-axes #:host-audio-block #:host-audio-period
+    #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
     ;; AES (aes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr

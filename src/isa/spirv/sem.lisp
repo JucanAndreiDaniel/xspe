@@ -62,37 +62,18 @@
   (declare (type (unsigned-byte 16) w) (ignorable w))
   x)
 
-;;; IEEE bit-pattern helpers; W is a constant (16, 32 or 64)
+;;; Floats are written with the kit's IEEE primitives (src/core/float.lisp,
+;;; docs/float.md) on bit patterns; W, a component width, names the format.
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun spv-float-format (w)
-    "-> exponent bits, fraction bits of the W-bit IEEE binary format"
-    (ecase w (16 (values 5 10)) (32 (values 8 23)) (64 (values 11 52)))))
-
-;; T if x is an infinity or a NaN
-(defmacro spv-fspecial (w x)
-  (multiple-value-bind (e f) (spv-float-format w)
-    `(= (ldb (byte ,e ,f) ,x) ,(1- (ash 1 e)))))
-
-;; T if x is a NaN
-(defmacro spv-fnan (w x)
-  (multiple-value-bind (e f) (spv-float-format w)
-    `(and (= (ldb (byte ,e ,f) ,x) ,(1- (ash 1 e))) (/= (ldb (byte ,f 0) ,x) 0))))
-
-;; T if x is +0 or -0
-(defmacro spv-fzero (w x) `(= (ldb (byte ,(1- w) 0) ,x) 0))
-
-;; x with a denormal flushed to a zero of the same sign
-(defmacro spv-ftz (w x)
-  (multiple-value-bind (e f) (spv-float-format w)
-    (let ((v (gensym "V")))
-      `(let ((,v ,x))
-         (if (= (ldb (byte ,e ,f) ,v) 0) (logand ,v ,(ash 1 (1- w))) ,v)))))
+  (defun spv-fmt (w)
+    "the primitives' format keyword of a W-bit float"
+    (ecase w (16 :f16) (32 :f32) (64 :f64))))
 
 ;; x, or for a zero either sign of zero
 (defmacro spv-fzsign (w x)
   (let ((v (gensym "V")))
     `(let ((,v ,x))
-       (if (spv-fzero ,w ,v) (spv-either ,v (logxor ,v ,(ash 1 (1- w)))) ,v))))
+       (if (fzero-p ,(spv-fmt w) ,v) (spv-either ,v (fneg ,(spv-fmt w) ,v)) ,v))))
 
 ;; n-lane map with possibly different widths: lane i of each vector (operand
 ;; k's lanes VW_k bits wide, lane 0 most significant) is bound to the
@@ -227,48 +208,45 @@
         (apply (symbol-function (car form)) (cdr form))
         form))
 
-  (defun spv-float-proto (w)
-    (ecase w (32 1.0) (64 1d0)))
+  (defun spv-nonfinite-form (f x)
+    "the test that X (format F) is an infinity or a NaN"
+    `(or (finf-p ,f ,x) (fnan-p ,f ,x)))
 
   (defun spv-fop-form (w vars expr options subst)
     "(fop w (vars...) expr options...): a float operation under *SPV-FENV*.
      VARS (operands, W-bit floats as bits) are first given the environment's
      denormal handling; in the :fast environment an infinite or NaN operand
-     makes the result undefined. EXPR sees each var as a float (as its bits
-     with :bits t). Options:
-       :result :float (default) | :bool | :int   what EXPR makes
+     makes the result undefined. EXPR is written with the IEEE primitives
+     on the operands' bits. Options:
+       :result :float (default) | :bool | :int   what EXPR makes (bits, 1/0,
+                        an integer)
        :rw width        the result's width (default W)
-       :ulp tenths      the result is within tenths/10 ULP (Vulkan precision)
+       :ulp tenths      the result is within tenths/10 ULP of EXPR (Vulkan
+                        precision)
        :inexact t       the result's precision is only inherited
        :guard (test result)  taken instead of EXPR when TEST holds
      A float result gets the output handling: undefined if infinite or NaN
-     and either sign for a zero (:fast), denormals maybe flushed."
+     and either sign for a zero (:fast), denormals maybe flushed (FFTZ)."
     (let* ((denorm (getf *spv-fenv* :denorm))
            (nan (getf *spv-fenv* :nan))
-           (bits (getf options :bits))
+           (f (spv-fmt w))
            (kind (getf options :result :float))
            (rw (cond ((eq kind :bool) 1) ((getf options :rw)) (t w)))
-           (core (if bits
-                     expr
-                     (sublis (mapcar (lambda (v) (cons v `(fval ,w ,v))) vars) expr)))
-           (core (case kind
-                   (:bool `(b2i ,core))
-                   (:int core)
-                   (t (if bits core `(fbits ,rw ,core)))))
-           (core (cond ((getf options :ulp) `(spv-ulp ,rw ,(getf options :ulp) ,core))
-                       ((getf options :inexact) `(spv-inexact ,rw ,core))
-                       (t core)))
+           (rf (if (member kind '(:bool :int)) nil (spv-fmt rw)))
+           (core (cond ((getf options :ulp) `(spv-ulp ,rw ,(getf options :ulp) ,expr))
+                       ((getf options :inexact) `(spv-inexact ,rw ,expr))
+                       (t expr)))
            (r (gensym "R"))
            ;; a float result: denormals maybe flushed, then (:fast) an
            ;; infinite or NaN result undefined, a zero of either sign
-           (out (if (member kind '(:bool :int))
+           (out (if (null rf)
                     core
                     (let* ((o (ecase denorm
                                 (:preserve r)
-                                (:flush `(spv-ftz ,rw ,r))
-                                (:any `(spv-either ,r (spv-ftz ,rw ,r)))))
+                                (:flush `(fftz ,rf ,r))
+                                (:any `(spv-either ,r (fftz ,rf ,r)))))
                            (o (if (eq nan :fast)
-                                  `(if (spv-fspecial ,rw ,r) (spv-undef ,rw) (spv-fzsign ,rw ,o))
+                                  `(if ,(spv-nonfinite-form rf r) (spv-undef ,rw) (spv-fzsign ,rw ,o))
                                   o)))
                       (cond ((eq o r) core)
                             ;; used once: no binding
@@ -278,15 +256,15 @@
            (body (if guard `(if ,(first guard) ,(second guard) ,out) out))
            (body (if (eq nan :fast)
                      `(if ,(if (cdr vars)
-                               `(or ,@(mapcar (lambda (v) `(spv-fspecial ,w ,v)) vars))
-                               `(spv-fspecial ,w ,(car vars)))
+                               `(or ,@(mapcar (lambda (v) (spv-nonfinite-form f v)) vars))
+                               (spv-nonfinite-form f (car vars)))
                           (spv-undef ,rw)
                           ,body)
                      body))
            (body (ecase denorm
                    (:preserve body)
-                   (:flush `(let ,(mapcar (lambda (v) `(,v (spv-ftz ,w ,v))) vars) ,body))
-                   (:any `(let ,(mapcar (lambda (v) `(,v (spv-either ,v (spv-ftz ,w ,v)))) vars)
+                   (:flush `(let ,(mapcar (lambda (v) `(,v (fdaz ,f ,v))) vars) ,body))
+                   (:any `(let ,(mapcar (lambda (v) `(,v (spv-either ,v (fdaz ,f ,v)))) vars)
                             ,body)))))
       (spv-tmpl body subst)))
 
@@ -296,8 +274,8 @@
 
   (defun spv-tmpl (form subst)
     "Instantiate a template: substitute SUBST ((symbol . value) ...) and
-     expand the float forms (fval w x) (fbits w f) (ffloat w x)
-     (fop w (vars) expr options...) (fnonfinite w form)."
+     expand the float forms (ffmt w) (the format keyword of width W),
+     (fop w (vars) expr options...) and (fnonfinite w form)."
     (cond
       ((symbolp form) (let ((a (assoc form subst))) (if a (cdr a) form)))
       ((atom form) form)
@@ -311,9 +289,7 @@
        (let ((head (if (consp (car form)) (spv-tmpl (car form) subst) (car form)))
              (args (mapcar (lambda (f) (spv-tmpl f subst)) (cdr form))))
          (case head
-           (fval `(,(ecase (first args) (32 'bits-f32) (64 'bits-f64)) ,(second args)))
-           (fbits `(,(ecase (first args) (32 'f32-bits) (64 'f64-bits)) ,(second args)))
-           (ffloat `(float ,(second args) ,(spv-float-proto (first args))))
+           (ffmt (spv-fmt (first args)))
            ;; an infinity or a NaN made on purpose: undefined in the fast env
            (fnonfinite (if (eq (getf *spv-fenv* :nan) :fast) `(spv-undef ,(first args)) (second args)))
            (t (spv-fold (cons head args))))))))

@@ -16,6 +16,7 @@ The forms are not written by hand. `tools/sdmgen` (C99, run only with
 | `package.lisp` | `ISA.X86` |
 | `state.lisp` | `x86`: the state a semantics body reads and writes (16 GPRs, 16 xmm/ymm, the six flags, a fault, `mval`) |
 | `flags.lisp` | spellings core doesn't have yet: `x86-borrow-out`, `x86-sub-overflow`, `x86-even-parity`, `x86-lane`, `x86-vmap256` |
+| `fp.lisp` | floating point: core's IEEE primitives under MXCSR's rules (`x86-fp`, `x86-fp-fma`, `x86-fp-min`, `x86-fp-max`, `x86-fp-cvt`, `x86-fp-from-int`, `x86-fp-to-int`, `x86-fp-cmp`, `x86-fp-compare`, `x86-fp-round`, `x86-fp-end`) |
 | `defx86.lisp` | the `defx86` form, its registry, the opcode column read into an encoding word |
 | `gen/gp.lisp` | the general-purpose forms (generated) |
 | `gen/sse.lisp` | the legacy-encoded vector forms (generated) |
@@ -81,9 +82,8 @@ or from a GPR, a store. A form with no class costs ucas's `:libm` estimate.
   `(:cpuid :avx2 ...)`, `(:undefined f...)` (flags, or values, the SDM leaves
   undefined in some case at least: the body keeps their old value),
   `(:flags-unread f...)` (flags whose Flags Affected prose isn't read: the body
-  doesn't set them), `(:float)` (floating-point arithmetic, see below),
-  `(:unread "why")` (no semantics: the Operation isn't read; there is no
-  function).
+  doesn't set them), `(:unread "why")` (no semantics: the Operation isn't
+  read; there is no function).
 * **Body**: the semantics, the function `(x86/<name> cpu dest-n src-n ...)` of
   the register numbers or immediates of the operands that are encoded. Each
   operand's name is bound to its value at its width, each register the body
@@ -91,15 +91,16 @@ or from a GPR, a store. A form with no class costs ucas's `:libm` estimate.
   of`) to its bit; what the body sets is written back at the end: a 32-bit GPR
   write zero extends, an 8- or 16-bit one keeps the rest (Vol. 1, 3.4.1.1); a
   VEX vector write zeroes the bits above its width, a legacy SSE one keeps them.
-  `(x86-raise de)` faults: nothing is written back.
+  `(raise :divide-error)` faults (core's raise, the kinds of state.lisp's
+  `defexceptions`; `x86-raise` is a deprecated alias): nothing is written back.
 
 ### Conventions
 
 * **Flags are explicit results.** CF, OF and AF of a sum are `carry-out`,
-  `add-overflow`, `(carry-out 4 ...)`; of a difference `x86-borrow-out`,
-  `x86-sub-overflow`, `(x86-borrow-out 4 ...)`; computed in the same `psetq` as
+  `add-overflow`, `(carry-out 4 ...)`; of a difference `borrow-out`,
+  `sub-overflow`, `(borrow-out 4 ...)`; computed in the same `psetq` as
   the result, from the operands. SF, ZF, PF are read from the result at the end
-  of the body (`x86-even-parity 8` is PF). Flags the prose clears or sets are
+  of the body (`even-parity 8` is PF). Flags the prose clears or sets are
   set at the end.
 * **Lanes.** x86 numbers lanes little-endian: lane 0 is `DEST[31:0]`. Core's
   `lane` is big-endian (lane 0 most significant). `x86-lane` takes x86's
@@ -113,11 +114,22 @@ or from a GPR, a store. A form with no class costs ucas's `:libm` estimate.
   does encode memory operands (`x86-emit-mem`).
 * **8-bit registers**: register n of an 8-bit operand is the low byte of GPR
   n (SPL..DIL with a REX); AH..BH are not modelled.
-* **Floating point** uses CL's `single-float`/`double-float` arithmetic through
-  `bits-f32`/`f32-bits`. That is IEEE round-to-nearest on ordinary values; the
-  MXCSR (rounding control, DAZ/FTZ), NaN propagation and the exception flags
-  are not modelled, and ECL traps on overflow where x86 gives an infinity.
-  These bodies carry `(:float)`.
+* **Floating point** is core's IEEE primitives ([docs/float.md](../../../docs/float.md))
+  under x86's rules, written out in `fp.lisp`: `(x86-fp fadd :f64 (a b))` is
+  `fadd` in MXCSR.RC's rounding mode, sources read under DAZ, an underflowing
+  result flushed under FTZ, a NaN source giving the first NaN source quieted
+  and an invalid operation the QNaN indefinite, and the exceptions (core's
+  `fflags`, tininess after rounding, plus the denormal operand flag) gathered
+  in `fpx`. `x86-fp-fma` is the FMA pages' fused rounding (`ffma`, signs of
+  the product or the addend inverted for FMSUB/FNMADD/FNMSUB), `x86-fp-min`
+  and `x86-fp-max` the MIN/MAX procedures of MINSD's page written out with
+  `fzero-p`, `fnan-p`, `flt`. A body that has one binds `mxcsr` and `fpx` and ends with
+  `x86-fp-end`: the flags into MXCSR, #XM for an unmasked one.
+  `x86f-float` is true of such a body (isel leaves floats to the derivation
+  prover, docs/meta.md "Floats"). The test `x86_fpdiff` runs every read float
+  form against the building machine's CPU (`tests/isa/x86/fpdiff.c`: its C
+  intrinsics on random operands under a random MXCSR): equal results and
+  MXCSR.
 * **Signedness**: the SDM's notation has no types. Saturation functions say
   theirs; IMUL's and SAR's comments say theirs (E-9, S-5); a page whose lanes
   are signed integers says so with `@signed` in its override (L-5).
@@ -179,6 +191,33 @@ L-*n* found here.
 | L-8 | PMINUB | the 128-bit section's `DEST[15:0] := SRC[7:0]` | `DEST[7:0]` | not mended: the form stays unread (the lane run differs) |
 | L-9 | VMASKMOVPS/PD, VPERM2F128 | two operands in one Op/En field | | rows unread |
 | L-10 | CMP | `temp := SRC1 − SignExtend(SRC2)`, a variable of no width, then flags "as SUB" | the difference at the operand size: ZF, SF, PF of `temp` wrapped to it | `lisp.c` (a sum's temporary is read back wrapped) |
+| L-11 | HADDPD, HADDPS | the sums written high element + low element | the CPU takes the low element as the first source (the NaN it propagates; `x86_fpdiff`) | `HADDPD.sdm`, `HADDPS.sdm` |
+| L-12 | SQRTSS | the legacy version's `SQRT(SRC2[31:0])` | its source, `SRC` | `SQRTSS.sdm` |
+| L-13 | VFMADDSUB*PD, VFMSUBADD*PD | the VEX.256 versions' last `RoundFPControl_MXCSR(` unclosed | closed | `VFMADDSUB132PD.sdm`, `VFMSUBADD132PD.sdm` |
+| L-14 | VFMADD132SD | `DEST[63:0] := MAXVL-1:128RoundFPControl_MXCSR(...)`, `DEST[127:63] := DEST[127:63]` | no `MAXVL-1:128`; `DEST[127:64]` | `VFMADD132SD.sdm` |
+| L-15 | VFMSUB*PS, VFNMADD*PS, VFNMSUB*PS | VEX loops of `MAXNUM := 2` / `4` elements of 32 bits | 4 / 8 (the CPU, `x86_fpdiff`) | the three `.sdm` |
+| L-16 | CVTDQ2PS, CVTDQ2PD, CVTPD2PS, CVTPS2DQ, CVTPS2PD, CVTTPD2DQ, CVTTPS2DQ | VEX slices closed by a parenthesis, `SRC[127:96)`, `SRC[127z:96)` | `SRC[127:96])` | the seven `.sdm` |
+| L-18 | ROUNDPS, ROUNDPD | `RoundToInteger(SRC[95:64]], ...)`; `ROUNDPS(128-bit Legacy SSE Version)` | one bracket; a header | `ROUNDPS.sdm`, `ROUNDPD.sdm` |
+| L-19 | COMISD, COMISS, UCOMISD, UCOMISS | `RESULT := OrderedCompare(DEST[63:0] <> SRC[63:0]) { CASE (RESULT) OF UNORDERED: ZF,PF,CF := 111; ... }` | the compare of two operands, then each flag | the four `.sdm` |
+
+Floating-point pages (a title that says `Floating-Point`, a precision, or
+`Fused ... Multiply`): `+ - * /` of two 32- or 64-bit lanes are `x86-fp` with
+`fadd fsub fmul fdiv`, `SQRT` is `fsqrt`, `MIN`/`MAX` the pages' procedures
+as `x86-fp-min`/`x86-fp-max`, `RoundFPControl_MXCSR(A*B + C)` (and `-`,
+`-(A*B)`) one `x86-fp-fma`; the FMA pages' `For i = 0 to MAXNUM-1 { ... }`
+loops are read as `FOR ... ROF`, their `VEX.128`/`VEX.256` as the form's
+length, their operands as `DEST`, `SRC2`, `SRC3`. `Convert_<From>_To_<To>[_Truncate]`
+is `x86-fp-cvt`, `x86-fp-from-int` or `x86-fp-to-int` (`Integer`: the
+general-purpose operand's size, else 32 bits); CMPSD's `DEST[63:0] OP3
+SRC[63:0]` is `x86-fp-cmp` of the predicate imm8[2:0] (OP5: imm8[4:0]) whose
+table the page's `CASE (COMPARISON PREDICATE)` gives; `OrderedCompare` and
+`UnorderedCompare` are `x86-fp-compare`; `RoundToInteger(x, ROUND_CONTROL)`
+is `x86-fp-round`. A legacy float form of two registers and an immediate
+whose section says `SRC1` and `SRC2` (CMPPD's) means its destination and its
+r/m. A header may be `(V)CVTSD2SI` (the legacy form and its VEX one), and a
+condition's `And` is `AND` (CVTSI2SD's `64-Bit Mode And OperandSize = 64`).
+A line `NAME(ARG)` defines a procedure only when its arguments are names
+(CVTDQ2PD's call continued on a line of its own is none).
 
 Found while reading but handled in the generator: one-line `ELSE x;`
 without `FI` (PBLENDVB), `DOWN TO` (SHLD), `m := 0, k := 0;` (PDEP),
@@ -193,11 +232,32 @@ branches (`rel`: control flow is the recompiler's, not a semantics) are rows
 not read as forms. Next:
 
 * the procedures some pages call but define under another name
-  (`LOGICAL_RIGHT_SHIFT_QWORDS_256b`), the FMA pages (`VEX.128` conditions,
-  `For ... { }` loops, a fused rounding CL floats don't have);
+  (`LOGICAL_RIGHT_SHIFT_QWORDS_256b`);
 * RCL/RCR's loops (CF carried from step to step) in closed form; PDEP/PEXT
   stay loops;
 * LEA (`EffectiveAddress`), MOVS/STOS and other memory forms;
 * MUL's and IMUL's flags prose ('set to 0 if the upper half of the result is
   0'), SHLD's 1-bit OF;
-* IEEE-exact float semantics (MXCSR, NaN, FTZ/DAZ) as core helpers.
+* the float forms not read yet: DPPS/DPPD, the approximations (RCPPS,
+  RSQRTPS: `APPROXIMATE`), the half-precision conversions (VCVTPH2PS's
+  `vCvt_h2s`, VCVTPS2PH), VCVTNEPS2BF16, MOVMSKPD/PS.
+
+## The normalized vocabulary (docs/norm.md)
+
+* `state.lisp` declares the register files with `defregs` (`gpr`, `xmm`,
+  `ymmh`, `rflags` with its six status fields, `mxcsr` with its fields), the
+  faults with `defexceptions` (kinds by meaning, codes = the vector + 1),
+  memory with `defmem x86 :order :le :addr-width 64`. The six flag slots are
+  one `rflags` slot; `x86-cf` ... `x86-of`, `x86-flag`, `x86-set-flag` are
+  readers for code outside a body (tests).
+* `defx86`'s function has the state type in scope (`with-isa (x86)`); a
+  body's flag variables read `(reg-field rflags cf)` and are written back
+  by one `set-reg-fields`; GPR writes are `set-reg-ext` (`:zero` for 32 and
+  64 bits, `:keep` for 8 and 16).
+* sdmgen writes core's `borrow-out`, `sub-overflow`, `even-parity`,
+  `(raise :kind)`, and `(undefined 1)` for a flag the SDM leaves undefined
+  (`(:undefined ...)` stays as documentation); before, the body kept the
+  old value.
+* The build CPU is `(defmodel host :family x86 :isa x86 :role :host ...)`
+  (cmake/hostcpu.cmake, hostall.lisp); `defhostcpu` and `x86-host-has-p`
+  are deprecated aliases.

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :run
-  (:use :cl :core)
+  (:use :cl :core :lib)
   (:export
     ;; the host interfaces (hosts.lisp)
     #:host-arg-byte #:host-arg-setting #:host-write-char #:host-real-usec #:host-sleep-usec #:host-exit-status
@@ -11,4 +11,12 @@
     ;; the command line (cli.lisp)
     #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg
     ;; pacing to real time (pace.lisp)
-    #:pace-reset #:pace-limit #:pace-wait #:pace-real-usec #:*pace-slack*))
+    #:pace-reset #:pace-limit #:pace-wait #:pace-real-usec #:*pace-slack*
+    ;; the machine interface (machine.lisp): options, hooks, the entry
+    #:define-machine-options #:define-machine-entry #:parse-args #:usage #:run-main #:run-loop #:load-state
+    #:*opt-image* #:*opt-headless* #:*opt-no-gpu* #:*opt-frames* #:*opt-insns* #:*opt-deterministic* #:*opt-log*
+    #:*opt-control* #:*opt-peek* #:*opt-width* #:*opt-height* #:*opt-help*
+    #:+run-go+ #:+run-exit+ #:+run-fault+
+    #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
+    #:machine-status #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
+    #:ratio100 #:say-hundredths))

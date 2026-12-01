@@ -22,16 +22,16 @@
 ;;; ---- layouts --------------------------------------------------------------------------------
 
 ;; known positions: columnTable32 (2, 1) = 6, blockTable32 block (1, 1) = 3, columnTable8 (4, 2) = 1
-(check "addr32 (2,1)" (gs-addr32 0 1 2 1 0) 6)
-(check "addr32 block (1,1)" (gs-addr32 0 1 8 8 0) (* 3 64))
-(check "addr32 page 1" (gs-addr32 0 2 64 0 0) (* 32 64))
-(check "addr32 z xor" (gs-addr32 0 1 0 0 1) (* #x18 64))
-(check "addr16 (8,0)" (gs-addr16 0 1 8 0 0 0) 1)
-(check "addr16s block (2,0)" (gs-addr16 0 1 32 0 1 0) (* 16 128))
-(check "addr8 (4,2)" (gs-addr8 0 2 4 2) 1)
-(check "addr8 (0,4)" (gs-addr8 0 2 0 4) 96)
-(check "addr4 (8,0)" (gs-addr4 0 2 8 0) 2)
-(check "addr4 (4,2)" (gs-addr4 0 2 4 2) 1)
+(check "addr32 (2,1)" (texfmt-gs-addr32 0 1 2 1 0) 6)
+(check "addr32 block (1,1)" (texfmt-gs-addr32 0 1 8 8 0) (* 3 64))
+(check "addr32 page 1" (texfmt-gs-addr32 0 2 64 0 0) (* 32 64))
+(check "addr32 z xor" (texfmt-gs-addr32 0 1 0 0 1) (* #x18 64))
+(check "addr16 (8,0)" (texfmt-gs-addr16 0 1 8 0 0 0) 1)
+(check "addr16s block (2,0)" (texfmt-gs-addr16 0 1 32 0 1 0) (* 16 128))
+(check "addr8 (4,2)" (texfmt-gs-addr8 0 2 4 2) 1)
+(check "addr8 (0,4)" (texfmt-gs-addr8 0 2 0 4) 96)
+(check "addr4 (8,0)" (texfmt-gs-addr4 0 2 8 0) 2)
+(check "addr4 (4,2)" (texfmt-gs-addr4 0 2 4 2) 1)
 
 ;; a page of each format covers its 8 KiB exactly once (UNIT: twice the bytes of an address)
 (defun page-permutation-p (w h unit fn)
@@ -39,11 +39,11 @@
     (dotimes (y h) (dotimes (x w) (setf (gethash (funcall fn x y) seen) t)))
     (and (= (hash-table-count seen) (* w h))
          (loop for k being the hash-keys of seen always (< k (floor (* 8192 2) unit))))))
-(check "page psmct32" (page-permutation-p 64 32 8 (lambda (x y) (gs-addr32 0 1 x y 0))) t)
-(check "page psmct16" (page-permutation-p 64 64 4 (lambda (x y) (gs-addr16 0 1 x y 0 0))) t)
-(check "page psmct16s" (page-permutation-p 64 64 4 (lambda (x y) (gs-addr16 0 1 x y 1 0))) t)
-(check "page psmt8" (page-permutation-p 128 64 2 (lambda (x y) (gs-addr8 0 2 x y))) t)
-(check "page psmt4" (page-permutation-p 128 128 1 (lambda (x y) (gs-addr4 0 2 x y))) t)
+(check "page psmct32" (page-permutation-p 64 32 8 (lambda (x y) (texfmt-gs-addr32 0 1 x y 0))) t)
+(check "page psmct16" (page-permutation-p 64 64 4 (lambda (x y) (texfmt-gs-addr16 0 1 x y 0 0))) t)
+(check "page psmct16s" (page-permutation-p 64 64 4 (lambda (x y) (texfmt-gs-addr16 0 1 x y 1 0))) t)
+(check "page psmt8" (page-permutation-p 128 64 2 (lambda (x y) (texfmt-gs-addr8 0 2 x y))) t)
+(check "page psmt4" (page-permutation-p 128 128 1 (lambda (x y) (texfmt-gs-addr4 0 2 x y))) t)
 
 ;; round trips of every format over a 40 x 40 rectangle at block 64
 (dolist (psm (list +psmct32+ +psmct24+ +psmct16+ +psmct16s+ +psmt8+ +psmt4+ +psmt8h+ +psmt4hl+ +psmt4hh+
@@ -79,7 +79,6 @@
 (setup-frame)
 (check "gif idle after eop" (gif-idle-p *f*) t)
 (check "frame stored" (ldb (byte 6 16) (aref (gsm-reg *g*) #x4C)) 1)
-(check "abstract scissor" (aref (gfx-scissor-width (gsm-gfx *g*)) 0) 64)
 
 ;; a sprite (PACKED: PRIM via PRE, RGBAQ, XYZ2, XYZ2) from (4, 4) to (20, 12): 16 x 8 pixels
 (clear-fb)
@@ -91,6 +90,15 @@
   (check "sprite pixels" n 128))
 (check "sprite colour" (fb 4 4) #x80302010)
 (check "sprite right edge out" (fb 20 4) 0)
+;; the sprite as the abstract state says it (gs-state)
+(let ((gfx (gsm-gfx *g*)))
+  (check "abstract scissor" (gs scissor 0 width) 64)
+  (check "abstract topology" (gs primitive topology) (gfx-code topology rectangle-list))
+  (check "abstract vertices" (list (gs immediate count) (gs immediate 1 x) (gs immediate 1 y) (gs immediate 0 color))
+         (list 2 320 192 #x80302010))
+  (check "abstract target" (list (gs color-target 0 format) (gs attachment 0 pitch) (gs attachment 0 layout))
+         (list (texfmt-code a8b8g8r8) 64 (gfx-code texture-layout gs-swizzle)))
+  (check "abstract coordinates" (list (gs coordinates xy-fraction) (gs coordinates perspective)) (list 4 1)))
 
 ;; two triangles sharing the diagonal of a 16 x 16 square, blended Cs + Cd: every pixel once
 (clear-fb)
@@ -104,6 +112,11 @@
 (let ((once 0) (twice 0))
   (dotimes (y 64) (dotimes (x 64) (case (logand (fb x y) 255) (1 (incf once)) (2 (incf twice)))))
   (check "triangles once" (list once twice) (list 256 0)))
+(let ((gfx (gsm-gfx *g*)))
+  (check "abstract combine" (list (gs combine enable) (gs combine a) (gs combine b) (gs combine c) (gs combine d)
+                                  (gs combine fixed))
+         (list 1 (gfx-code combine-color source) (gfx-code combine-color zero) (gfx-code combine-alpha fixed)
+               (gfx-code combine-color destination) #x80)))
 
 ;; IMAGE: an 8 x 2 PSMT8 texture of indices 0..15, a 16-entry ... 256-entry CLUT (PSMCT32,
 ;; CSM1) at block 200 whose entry i is i * #x010101 + alpha #x80

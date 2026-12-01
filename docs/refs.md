@@ -18,17 +18,30 @@ they belong to.
 ### Guest: PowerPC and Cell
 
 - **[PPCISA]** IBM. *PowerPC Architecture Book, Version 2.02*, Books I–III
-  (User Instruction Set, Virtual Environment, Operating Environment). 2005.
-  The PPU's instruction semantics (src/isa/ppc). *Copy not pinned in the
-  repository.*
+  (User Instruction Set, Virtual Environment, Operating Environment), January
+  28, 2005. The PPU's instruction semantics (src/isa/ppc). Book I
+  (`PPC_Vers202_Book1_public.pdf`, PDF SHA-256
+  `d7802da975d0787feb5fecebec8116cf0b9413716c838037d8397cb623055246`, as
+  mirrored at https://kib.kiev.ua/x86docs/POWER/ISA/) chapter 4 is the FPU
+  of src/isa/ppc/fpu.lisp and ldst.lisp (sections and pages cited there):
+  the FPSCR (4.2.2), single precision (4.3.5.1), rounding (4.3.6), the
+  exceptions (4.4), the instructions (4.6), the estimates and fsel (5.2.1.1,
+  5.2.2), the conversion models (appendix A).
 - **[AVPEM]** Freescale Semiconductor. *AltiVec Technology Programming
-  Environments Manual* (ALTIVECPEM). The VMX instructions (src/isa/ppc/vmx.lisp).
-  *Revision not pinned.*
+  Environments Manual* (ALTIVECPEM), Rev. 3, 04/2006 (`ALTIVECPEM.pdf` from
+  https://www.nxp.com/docs/en/reference-manual/ALTIVECPEM.pdf, PDF SHA-256
+  `c16686d07e509cf059d9d11d7c3c807dea259497fc74d8fced41846f865406cd`). The
+  VMX instructions (src/isa/ppc/vmx.lisp); its floating point (3.2: NJ,
+  NaNs, the exceptions' results) and each float instruction's page.
 - **[CBEPH]** IBM, Sony, Toshiba. *Cell Broadband Engine Programming Handbook*.
   The PPU's Cell-specific behaviour (src/isa/ppc/model/cell.lisp), the SPU
   channels and MFC (src/isa/spu). *Version not pinned.*
 - **[SPUISA]** IBM, Sony, Toshiba. *Synergistic Processor Unit Instruction Set
-  Architecture*. The SPU's instructions (src/isa/spu). *Version not pinned.*
+  Architecture*, Version 1.2, January 27, 2007 (`SPU_ISA_v12.pdf`, PDF
+  SHA-256 `36b38bc02b0317c1bb1c8500999138cb1ebba2248e4b38a96bca33d896e8e395`,
+  as mirrored at http://www.ece.stonybrook.edu/~midor/ESE545/). The SPU's
+  instructions (src/isa/spu); section 9 (p. 195-201: the extended-range
+  single precision, double precision, the FPSCR) is src/isa/spu/float.lisp.
 - **[PPC64ELF]** *64-bit PowerPC ELF Application Binary Interface Supplement*,
   version 1.9. 2004. Function descriptors (OPDs), the TOC, calling convention
   (src/sys/ps3/lv2/abi.lisp).
@@ -69,8 +82,13 @@ they belong to.
   transfer functions of src/core/shade.lisp and the PKG/UPG and texture sRGB
   conversions in src/isel/rsxspvt.lisp.
 - **[IEEE754]** IEEE. *IEEE Standard for Floating-Point Arithmetic*, IEEE Std
-  754-2019. doi:10.1109/IEEESTD.2019.8766229. Rounding, NaNs, denormals
-  (src/core/float.lisp).
+  754-2019. doi:10.1109/IEEESTD.2019.8766229. The IEEE primitives every float
+  semantics is written with (src/core/float.lisp, docs/float.md): the
+  operations (5.3-5.7), rounding (4.3), NaNs (6.2), exceptions and tininess
+  (7), minimum/maximum (9.6).
+- **[IEEE754R08]** IEEE. *IEEE Standard for Floating-Point Arithmetic*, IEEE
+  Std 754-2008. doi:10.1109/IEEESTD.2008.4610935. minNum and maxNum (5.3.1),
+  the primitives `fminnum`/`fmaxnum` (src/core/float.lisp).
 
 ### RISC-V (src/isa/rv64, the skeleton of docs/isa.md)
 
@@ -284,6 +302,12 @@ they belong to.
   Chaff: engineering an efficient SAT solver. *Proc. 38th Design Automation
   Conference (DAC '01)*, pp. 530–535, 2001. doi:10.1145/378239.379017. Two
   watched literals, VSIDS (tools/ctil/src/sat.c).
+- **[BOLDO08]** S. Boldo, G. Melquiond. Emulation of FMA and correctly
+  rounded sums: proved algorithms using rounding to odd. *IEEE Transactions
+  on Computers* 57(4):462–471, 2008. doi:10.1109/TC.2007.70819. Rounding to
+  odd at two or more extra bits makes a second rounding exact: the PowerPC
+  single-precision instructions on double operands (src/isa/ppc/fpu.lisp
+  `fp-round-op`) and vrsqrtefp (vmx.lisp).
 - **[TSEITIN70]** G. S. Tseitin. On the complexity of derivation in
   propositional calculus. *Studies in Constructive Mathematics and
   Mathematical Logic, Part 2*, pp. 115–125, 1970.

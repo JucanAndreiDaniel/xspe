@@ -7,7 +7,7 @@ if(XSPE_MACHINE STREQUAL "ps2")
 set(ps2_t ${CMAKE_CURRENT_LIST_DIR})
 set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_PS2})
 # lowered: the evaluator is too slow for programs of thousands of instructions
-xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp ${ps2_t}/vkstub.h ${ps2_t}/vkstub.c)
+xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)

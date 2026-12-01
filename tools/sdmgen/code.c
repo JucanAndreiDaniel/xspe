@@ -43,6 +43,38 @@ static char* xdup(const char* s, size_t n) {
     return d;
 }
 
+/* the FMA pages' C-like loops, 'For i = 0 to MAXNUM-1 {' ... '}' on lines of their own, as the notation's
+   'FOR i := 0 TO MAXNUM-1 DO' ... 'ROF' (a new string; TEXT is freed) */
+static char* brace_loops(char* text) {
+    size_t cap = strlen(text) * 2 + 16;
+    char *line = text, *out = (char*)sd_alloc(cap), *o = out;
+    int open = 0;
+    while (*line) {
+        char* end = strchr(line, '\n');
+        size_t n = end ? (size_t)(end - line) : strlen(line), k = 0;
+        char *eq, *to, *br;
+        while (k < n && (line[k] == ' ' || line[k] == '\t')) ++k;
+        if (n - k > 4 && !strncmp(line + k, "For ", 4) && (eq = strstr(line + k, " = ")) && eq < line + n &&
+            (to = strstr(eq, " to ")) && to < line + n && (br = strchr(to, '{')) && br < line + n) {
+            o += sprintf(o, "FOR %.*s := %.*s TO %.*s DO", (int)(eq - (line + k + 4)), line + k + 4,
+                         (int)(to - (eq + 3)), eq + 3, (int)(br - (to + 4)), to + 4);
+            ++open;
+        } else if (open && n > k && line[k] == '}' && strspn(line + k + 1, " \t") == n - k - 1) {
+            memcpy(o, "ROF", 3);
+            o += 3;
+            --open;
+        } else {
+            memcpy(o, line, n);
+            o += n;
+        }
+        line += n;
+        if (*line) *o++ = *line++;
+    }
+    *o = 0;
+    free(text);
+    return out;
+}
+
 /* the typographic characters of the PDF's text, as the notation's */
 static char* normalize(const char* text) {
     static const char* const from[] = {"\xE2\x80\x93", "\xE2\x88\x92", "\xE2\x80\x94", "\xE2\x88\x97", "\xC3\x97",
@@ -68,7 +100,7 @@ static char* normalize(const char* text) {
         if (!hit) out[o++] = text[i++];
     }
     out[o] = 0;
-    return out;
+    return brace_loops(out);
 }
 
 /* lowercase copy, for reading a comment */

@@ -1,7 +1,7 @@
 # Cell PPU FPU and VMX
 
 Sources: PowerISA 2.02 Book I (FPU), the AltiVec PEM (VMX), the Cell BE handbook, the
-project's `src/isa/ppc/fpu.lisp`, `sfp.lisp`, `vmx.lisp` and README. Behaviour that RPCS3
+project's `src/isa/ppc/fpu.lisp`, `vmx.lisp`, `src/core/float.lisp` (docs/float.md) and README. Behaviour that RPCS3
 documents (read as facts) is marked as such; *(uncertain)* marks open questions.
 
 ## Contents
@@ -161,9 +161,11 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
 
 ## 10. xspe implementation and host notes
 
-* `sfp.lisp` implements IEEE arithmetic on bit patterns (add, mul, fma, div, sqrt,
-  conversions, 4 rounding modes, the flags); `fpu.lisp` builds instructions from it.
-  That makes results exact and identical in ECL and C, independent of the host FPU.
+* core's IEEE primitives (`src/core/float.lisp`, docs/float.md: fadd, ffma, fcvt,
+  fflags ... on bit patterns, every rounding mode) are the arithmetic; `fpu.lisp` and
+  `vmx.lisp` write PowerPC's rules around them (NaN order, VX* kinds, FR, single
+  precision through round to odd, NJ as fdaz/fftz). Results are exact and identical in
+  ECL and C, independent of the host FPU.
 * `vmx.lisp` defines lanes with `vmap` over `v128` values in big-endian lane order;
   `defvf` family for float lanes with NJ handling.
 * On x86-64: SSE/AVX arithmetic is IEEE round-to-nearest; MXCSR FTZ+DAZ approximates

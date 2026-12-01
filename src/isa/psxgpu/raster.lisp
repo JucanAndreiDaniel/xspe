@@ -4,8 +4,12 @@
 ;;;; What a GP0 drawing command does to VRAM, pixel by pixel, from [PSXSPX]
 ;;;; "GPU Render Polygon Commands", "... Line Commands", "... Rectangle
 ;;;; Commands", "GPU Rendering Attributes" and "GPU Memory Transfer
-;;;; Commands". The drawing state is the abstract graphics state's (scissor
-;;;; 0 is the drawing area, inclusive; the raster2d group the rest). The
+;;;; Commands". What it draws is what the abstract graphics state says
+;;;; (src/core/gfx.lisp, docs/gfx.md): the primitive's immediate vertices
+;;;; and topology, scissor 0 (the drawing area, inclusive), texture 0 and
+;;;; sampler 0 (page, CLUT, window), the combine equation, the mask bit,
+;;;; dithering; GPU-PRIMITIVE (gp0.lisp) wrote it, RCTX-INIT decodes it once
+;;;; per primitive. A presenter draws the same state (src/present). The
 ;;;; rules:
 ;;;;
 ;;;;   - a triangle covers the pixels whose top-left corner is inside it,
@@ -27,9 +31,10 @@
 ;;;;     modulated polygon pixels and shaded line pixels before they become
 ;;;;     5 bits ("Dither enable ... affects ONLY polygons that do use
 ;;;;     gouraud shading or modulation"); rectangles are never dithered;
-;;;;   - semi-transparency on 5-bit channels: B/2+F/2, B+F, B-F, B+F/4,
-;;;;     clamped to 0..31; a textured pixel blends only when its texel has
-;;;;     bit 15 set, and keeps that bit;
+;;;;   - semi-transparency on 5-bit channels: B/2+F/2, B+F, B-F, B+F/4 (the
+;;;;     combine equation ((A - B) * C >> 7) + D, clamped to 0..31); a
+;;;;     textured pixel blends only when its texel has bit 15 set, and keeps
+;;;;     that bit;
 ;;;;   - the mask bits: with mask-check, pixels whose bit 15 is set are not
 ;;;;     written; with mask-set every pixel written gets bit 15 ("GP0(E6h)");
 ;;;;   - lines include both end points (a DDA in 16.16 from the pixel
@@ -42,8 +47,8 @@
 ;;; ---- the per-primitive context --------------------------------------------------------------
 
 (defstruct (rctx (:conc-name rc-))
-  (textured 0 :type u8) (raw 0 :type u8) (shaded 0 :type u8) (transp 0 :type u8)
-  (mode 0 :type u8) (dither 0 :type u8)
+  (textured 0 :type u8) (raw 0 :type u8) (shaded 0 :type u8) (transp 0 :type u8) (select 0 :type u8)
+  (ca 0 :type u8) (cb 0 :type u8) (cd 0 :type u8) (cfix 0 :type u8) (dither 0 :type u8)
   (tpx 0 :type u16) (tpy 0 :type u16) (depth 0 :type u8) (clutx 0 :type u16) (cluty 0 :type u16)
   (twmx 0 :type u8) (twmy 0 :type u8) (twox 0 :type u8) (twoy 0 :type u8)
   (mask-or 0 :type u16) (mask-check 0 :type u8)
@@ -52,42 +57,45 @@
 (declaim (type rctx *rc*))
 (defvar *rc* (make-rctx))
 
-;; a primitive's vertices: x y (with the offset), colour #xBBGGRR, u v
-(declaim (type (simple-array (signed-byte 32) (4)) *vx-x* *vx-y*)
-         (type (simple-array (unsigned-byte 32) (4)) *vx-c*)
-         (type (simple-array (unsigned-byte 8) (4)) *vx-u* *vx-v*))
+;; the primitive's immediate vertices: x y (offset added), colour #xBBGGRR, u v
+(declaim (type (simple-array (signed-byte 32) (4)) *vx-x* *vx-y* *vx-u* *vx-v*)
+         (type (simple-array (unsigned-byte 32) (4)) *vx-c*))
 (defvar *vx-x* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
 (defvar *vx-y* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
 (defvar *vx-c* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *vx-u* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *vx-v* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *vx-u* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
+(defvar *vx-v* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
 
 (defun rctx-init (gpu)
-  "the drawing state of GPU's abstract state into *RC*: area, window, mask, dither"
+  "the primitive the abstract state describes into *RC* and *VX-...*"
   (declare (type gpu gpu))
   (let ((rc *rc*) (gfx (gpu-gfx gpu)))
     (setf (rc-x1 rc) (gs scissor 0 x) (rc-y1 rc) (gs scissor 0 y)
           (rc-x2 rc) (- (+ (gs scissor 0 x) (gs scissor 0 width)) 1)
           (rc-y2 rc) (- (+ (gs scissor 0 y) (gs scissor 0 height)) 1)
-          (rc-twmx rc) (gs raster2d window-mask-x) (rc-twmy rc) (gs raster2d window-mask-y)
-          (rc-twox rc) (logand (gs raster2d window-offset-x) (gs raster2d window-mask-x))
-          (rc-twoy rc) (logand (gs raster2d window-offset-y) (gs raster2d window-mask-y))
-          (rc-mask-or rc) (if (= (gs raster2d mask-set) 1) #x8000 0)
-          (rc-mask-check rc) (gs raster2d mask-check)
-          (rc-dither rc) (gs raster2d dither)
-          (rc-mode rc) (gs raster2d semi-mode)
-          (rc-textured rc) 0 (rc-raw rc) 0 (rc-shaded rc) 0 (rc-transp rc) 0)
-    nil))
-
-(defun rctx-texpage (texp clut)
-  "texture page TEXP (GP0(E1h) bits 0-8) and CLUT attribute CLUT into *RC*"
-  (declare (type u32 texp clut))
-  (let ((rc *rc*))
-    (setf (rc-tpx rc) (ash (logand texp 15) 6)
-          (rc-tpy rc) (ash (logand texp #x10) 4)
-          (rc-depth rc) (logand (ash texp -7) 3)
-          (rc-clutx rc) (ash (logand clut #x3F) 4)
-          (rc-cluty rc) (logand (ash clut -6) #x1FF))
+          (rc-twmx rc) (logand (lognot (gs sampler 0 region-u0)) #xFF)
+          (rc-twmy rc) (logand (lognot (gs sampler 0 region-v0)) #xFF)
+          (rc-twox rc) (gs sampler 0 region-u1) (rc-twoy rc) (gs sampler 0 region-v1)
+          (rc-mask-or rc) (if (= (gs mask-bit force) 1) #x8000 0)
+          (rc-mask-check rc) (gs mask-bit test)
+          (rc-dither rc) (gs raster dither)
+          (rc-textured rc) (gs texture 0 enable)
+          (rc-raw rc) (if (= (gs texture 0 function) (gfx-code texture-function decal)) 1 0)
+          (rc-shaded rc) (if (= (gs raster shade-model) (gfx-code shade-model smooth)) 1 0)
+          (rc-transp rc) (gs combine enable)
+          (rc-select rc) (if (= (gs combine select) (gfx-code combine-select all)) 0 1)
+          (rc-ca rc) (gs combine a) (rc-cb rc) (gs combine b) (rc-cd rc) (gs combine d)
+          (rc-cfix rc) (gs combine fixed))
+    (when (= (rc-textured rc) 1)
+      (let ((a (ash (gs texture 0 address) -1)) (c (ash (gs texture 0 clut-address) -1))
+            (f (gs texture 0 format)))
+        (setf (rc-tpx rc) (logand a 1023) (rc-tpy rc) (logand (ash a -10) 511)
+              (rc-clutx rc) (logand c 1023) (rc-cluty rc) (logand (ash c -10) 511)
+              (rc-depth rc) (cond ((= f (texfmt-code index4)) 0) ((= f (texfmt-code index8)) 1) (t 2)))))
+    (dotimes (i (gs immediate count))
+      (setf (aref *vx-x* i) (gs immediate i x) (aref *vx-y* i) (gs immediate i y)
+            (aref *vx-c* i) (gs immediate i color) (aref *vx-u* i) (gs immediate i u)
+            (aref *vx-v* i) (gs immediate i v)))
     nil))
 
 ;;; ---- pixels ------------------------------------------------------------------------------
@@ -107,19 +115,23 @@
   (let ((s (gensym "V")))
     `(let ((,s ,v)) (cond ((< ,s 0) 0) ((> ,s 31) 31) (t ,s)))))
 
-(defun gpu-blend (b f mode)
-  "semi-transparency MODE of front pixel F over back pixel B, on their 5-bit
-   channels: 0 B/2+F/2, 1 B+F, 2 B-F, 3 B+F/4; bit 15 of the result 0"
-  (declare (type u16 b f) (type u8 mode))
-  (let ((br (logand b 31)) (bg (logand (ash b -5) 31)) (bb (logand (ash b -10) 31))
-        (fr (logand f 31)) (fg (logand (ash f -5) 31)) (fb (logand (ash f -10) 31)))
-    (declare (type s32 br bg bb fr fg fb))
-    (case mode
-      (0 (setq fr (ash (+ br fr) -1) fg (ash (+ bg fg) -1) fb (ash (+ bb fb) -1)))
-      (1 (setq fr (+ br fr) fg (+ bg fg) fb (+ bb fb)))
-      (2 (setq fr (- br fr) fg (- bg fg) fb (- bb fb)))
-      (t (setq fr (+ br (ash fr -2)) fg (+ bg (ash fg -2)) fb (+ bb (ash fb -2)))))
-    (logior (clamp31 fr) (ash (clamp31 fg) 5) (ash (clamp31 fb) 10))))
+(defmacro combine-term (sel b f)
+  "a combine colour operand: the source F, the destination B, or 0"
+  `(case ,sel (0 ,f) (1 ,b) (t 0)))
+
+(defun gpu-blend (b f)
+  "the combine equation of *RC* on 5-bit channels of back pixel B and front pixel F:
+   ((A - B) * FIX >> 7) + D, clamped; bit 15 of the result 0"
+  (declare (type u16 b f))
+  (let ((rc *rc*) (out 0))
+    (declare (type u16 out))
+    (dotimes (k 3)
+      (let* ((bc (logand (ash b (- (* 5 k))) 31)) (fc (logand (ash f (- (* 5 k))) 31))
+             (v (+ (ash (* (- (combine-term (rc-ca rc) bc fc) (combine-term (rc-cb rc) bc fc)) (rc-cfix rc)) -7)
+                   (combine-term (rc-cd rc) bc fc))))
+        (declare (type s32 bc fc v))
+        (setq out (logior out (ash (clamp31 v) (* 5 k))))))
+    out))
 
 (defun texel (gpu u v)
   "the texel at (U, V) of *RC*'s page, through the window and the CLUT"
@@ -149,7 +161,7 @@
         (let ((tx (texel gpu u v)))
           (when (= tx 0) (return-from plot nil))
           (setq bit15 (logand tx #x8000)
-                semi (if (and (= (rc-transp rc) 1) (/= bit15 0)) 1 0))
+                semi (if (and (= (rc-transp rc) 1) (or (= (rc-select rc) 0) (/= bit15 0))) 1 0))
           (if (= (rc-raw rc) 1)
               (setq pr (logand tx 31) pg (logand (ash tx -5) 31) pb (logand (ash tx -10) 31))
               (let ((d (if (= dith 1) (gpu-dither x y) 0)))
@@ -162,7 +174,7 @@
                 pb (sat5 (+ (logand (ash c -16) #xFF) d)))))
     (let ((f (logior pr (ash pg 5) (ash pb 10))))
       (when (= semi 1)
-        (setq f (gpu-blend dst f (rc-mode rc))))
+        (setq f (gpu-blend dst f)))
       (setf (aref (gpu-vram gpu) i) (logior f bit15 (rc-mask-or rc)))
       (setf (gpu-pixels gpu) (wrap 64 (+ (gpu-pixels gpu) 1))))
     nil))
@@ -181,15 +193,12 @@
 
 (defmacro chan (c n) `(logand (ash ,c ,(- n)) #xFF))
 
-(defun raster-triangle (gpu i0 i1 i2 texp clut)
-  "the triangle of vertices I0 I1 I2 (*vx-...*, offset added) with *RC*'s
-   flags; TEXP and CLUT for a textured one"
-  (declare (type gpu gpu) (type u8 i0 i1 i2) (type u32 texp clut))
+(defun raster-triangle (gpu i0 i1 i2)
+  "the triangle of the abstract state's immediate vertices I0 I1 I2"
+  (declare (type gpu gpu) (type u8 i0 i1 i2))
+  (rctx-init gpu)
   (let ((rc *rc*))
-    (when (= (rc-textured rc) 1)
-      (rctx-texpage texp clut))
-    (let ((dither (if (and (= (rc-shaded rc) 0) (or (= (rc-textured rc) 0) (= (rc-raw rc) 1)))
-                      0 (rc-dither rc)))
+    (let ((dither (rc-dither rc))
           (flat (aref *vx-c* i0))
           (area (- (* (- (aref *vx-x* i1) (aref *vx-x* i0)) (- (aref *vx-y* i2) (aref *vx-y* i0)))
                    (* (- (aref *vx-x* i2) (aref *vx-x* i0)) (- (aref *vx-y* i1) (aref *vx-y* i0)))))
@@ -279,18 +288,18 @@
   (declare (type s32 v))
   (sext 11 (wrap 11 v)))
 
-(defun raster-rect (gpu x y w h u v c clut texp)
-  "a rectangle at (X, Y) (offset not yet added) of W x H pixels, colour C,
-   textured from (U, V) with CLUT through texture page TEXP (GPUSTAT's) when
-   *RC* says so; never dithered"
-  (declare (type gpu gpu) (type s32 x y) (type u32 w h u v c clut texp))
-  (let* ((rc *rc*) (gfx (gpu-gfx gpu))
-         (x0 (sext11 (+ x (gs raster2d offset-x)))) (y0 (sext11 (+ y (gs raster2d offset-y))))
+(defun raster-rect (gpu)
+  "the rectangle of the abstract state's immediate vertices 0 (its top left
+   corner, texel coordinates there) and 1 (the bottom right, excluded); the
+   colour vertex 0's, never dithered"
+  (declare (type gpu gpu))
+  (rctx-init gpu)
+  (let* ((rc *rc*)
+         (x0 (aref *vx-x* 0)) (y0 (aref *vx-y* 0))
+         (u (wrap 32 (aref *vx-u* 0))) (v (wrap 32 (aref *vx-v* 0))) (c (aref *vx-c* 0))
          (cx0 (max x0 (rc-x1 rc))) (cy0 (max y0 (rc-y1 rc)))
-         (cx1 (min (- (+ x0 w) 1) (rc-x2 rc))) (cy1 (min (- (+ y0 h) 1) (rc-y2 rc))))
-    (declare (type s32 x0 y0 cx0 cy0 cx1 cy1))
-    (when (= (rc-textured rc) 1)
-      (rctx-texpage texp clut))
+         (cx1 (min (- (aref *vx-x* 1) 1) (rc-x2 rc))) (cy1 (min (- (aref *vx-y* 1) 1) (rc-y2 rc))))
+    (declare (type s32 x0 y0 cx0 cy0 cx1 cy1) (type u32 u v c))
     (when (or (> cx0 cx1) (> cy0 cy1)) (return-from raster-rect nil))
     (setf (gpu-draws gpu) (wrap 64 (+ (gpu-draws gpu) 1)))
     (let ((yy cy0))
@@ -306,15 +315,15 @@
 
 ;;; ---- lines ---------------------------------------------------------------------------------
 
-(defun raster-line (gpu i0 i1)
-  "the line from vertex I0 to I1 (*vx-...*, offset added), both ends drawn,
-   with *RC*'s shading and semi-transparency"
-  (declare (type gpu gpu) (type u8 i0 i1))
-  (let* ((rc *rc*)
+(defun raster-line (gpu)
+  "the line from the abstract state's immediate vertex 0 to 1, both ends drawn"
+  (declare (type gpu gpu))
+  (rctx-init gpu)
+  (let* ((rc *rc*) (i0 0) (i1 1)
          (x0 (aref *vx-x* i0)) (y0 (aref *vx-y* i0)) (x1 (aref *vx-x* i1)) (y1 (aref *vx-y* i1))
          (dx (- x1 x0)) (dy (- y1 y0))
          (steps (max (abs dx) (abs dy)))
-         (dither (if (= (rc-shaded rc) 1) (rc-dither rc) 0))
+         (dither (rc-dither rc))
          (a (aref *vx-c* i0)) (b (if (= (rc-shaded rc) 1) (aref *vx-c* i1) a)))
     (declare (type s32 x0 y0 x1 y1 dx dy steps))
     (when (or (>= (abs dx) 1024) (>= (abs dy) 512)) (return-from raster-line nil))
@@ -349,6 +358,7 @@
       (dotimes (i ww)
         (vram-set gpu (+ x0 i) (+ y0 j) p)))
     (setf (gpu-pixels gpu) (wrap 64 (+ (gpu-pixels gpu) (* ww hh))))
+    (gpu-written gpu x0 y0 ww hh)
     nil))
 
 (defun raster-copy (gpu sx sy dx dy w h)
@@ -357,10 +367,11 @@
   (declare (type gpu gpu) (type u32 sx sy dx dy w h))
   (let* ((gfx (gpu-gfx gpu))
          (ww (+ (logand (- w 1) #x3FF) 1)) (hh (+ (logand (- h 1) #x1FF) 1))
-         (mask-or (if (= (gs raster2d mask-set) 1) #x8000 0)) (check (gs raster2d mask-check)))
+         (mask-or (if (= (gs mask-bit force) 1) #x8000 0)) (check (gs mask-bit test)))
     (dotimes (j hh)
       (dotimes (i ww)
         (let ((p (vram-ref gpu (+ sx i) (+ sy j))))
           (unless (and (= check 1) (logbitp 15 (vram-ref gpu (+ dx i) (+ dy j))))
             (vram-set gpu (+ dx i) (+ dy j) (logior p mask-or))))))
+    (gpu-written gpu dx dy ww hh)
     nil))

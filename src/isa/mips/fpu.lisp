@@ -160,11 +160,11 @@
 (defmips c.f.s (:only :r5900) (:asm "c.f.s" fs ft) (:doc "Floating Point Compare False")
   (set-fcc nil))
 (defmips c.eq.s (:only :r5900) (:asm "c.eq.s" fs ft) (:doc "Floating Point Compare Equal")
-  (set-fcc (= (ee-fkey (fpr fs)) (ee-fkey (fpr ft)))))
+  (set-fcc (= (ee-feq (fpr fs) (fpr ft)) 1)))
 (defmips c.lt.s (:only :r5900) (:asm "c.lt.s" fs ft) (:doc "Floating Point Compare Less Than")
-  (set-fcc (< (ee-fkey (fpr fs)) (ee-fkey (fpr ft)))))
+  (set-fcc (= (ee-flt (fpr fs) (fpr ft)) 1)))
 (defmips c.le.s (:only :r5900) (:asm "c.le.s" fs ft) (:doc "Floating Point Compare Less Than or Equal")
-  (set-fcc (<= (ee-fkey (fpr fs)) (ee-fkey (fpr ft)))))
+  (set-fcc (= (ee-fle (fpr fs) (fpr ft)) 1)))
 
 (defmacro fcc () `(bit-at (mips-fcr31 cpu) 23))
 

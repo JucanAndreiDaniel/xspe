@@ -263,11 +263,22 @@ static int operand_of(Cx* c, const char* n) {
     if (ieq(n, "XMM0"))
         for (k = 0; k < nops; ++k)
             if (f->op[k].cls == CL_VEC && f->op[k].role == R_FIXED) return k; /* PBLENDVB's <XMM0> */
+    if (nops == 3 && !strcmp(f->op[1].name, "src2")) {
+        /* the FMA pages' DEST, SRC2, SRC3 (forms.c names them so) */
+        if (ieq(n, "SRC2")) return 1;
+        if (ieq(n, "SRC3")) return 2;
+    }
     if (ieq(n, "DEST") || ieq(n, "BitBase")) return nops ? 0 : -1;
     if (nops == 1) return ieq(n, "SRC") || ieq(n, "SRC1") ? 0 : -1;
     if (nops == 2) {
         if (ieq(n, "SRC1")) return 0;
         if (ieq(n, "SRC") || ieq(n, "SRC2") || ieq(n, "COUNT") || ieq(n, "BitOffset")) return 1;
+    }
+    if (c->fp && nops == 3 && !f->vex && f->op[2].cls == CL_IMM && f->op[0].read) {
+        /* a legacy float form of two registers and an immediate whose section names them SRC1 and SRC2 (CMPPD's
+           'CMP0 := SRC1[63:0] OP3 SRC2[63:0]'): the destination, which is the first source, and the r/m */
+        if (ieq(n, "SRC1")) return 0;
+        if (ieq(n, "SRC2")) return 1;
     }
     if (nops >= 3) {
         if (ieq(n, "SRC1") || ieq(n, "SRC")) return 1;
@@ -376,19 +387,29 @@ static V read_name(Cx* c, const char* n) {
     if (!strcmp(n, "VEX.W1")) return vconst(c->f->vex && c->f->vex_w);
     if (!strcmp(n, "VEX.W0")) return vconst(c->f->vex && !c->f->vex_w);
     if (!strcmp(n, "VEX.L")) return vconst(c->f->vex_l);
+    /* the comparison pages' CMP0 = TRUE; COMISD's results (x86-fp-compare's codes); ROUNDSD's ROUND_CONTROL, its imm8 */
+    if (!strcmp(n, "TRUE")) return vbool("t");
+    if (!strcmp(n, "FALSE")) return vbool("nil");
+    if (c->fp && !strcmp(n, "UNORDERED")) return vconst(0);
+    if (c->fp && !strcmp(n, "GREATER_THAN")) return vconst(1);
+    if (c->fp && !strcmp(n, "LESS_THAN")) return vconst(2);
+    if (c->fp && !strcmp(n, "EQUAL")) return vconst(3);
+    if (c->fp && !strcmp(n, "ROUND_CONTROL")) return read_name(c, "imm8");
+    if (!strcmp(n, "VEX.128")) return vconst(c->f->vex && !c->f->vex_l);
+    if (!strcmp(n, "VEX.256")) return vconst(c->f->vex && c->f->vex_l);
     if (!strcmp(n, "VL") && c->f->vlen) return vconst(c->f->vlen);
     if (!strcmp(n, "condition") && c->f->cc >= 0) return prose_cond(c, "condition");
     unreadable(c, "the name %s", n);
     return vnone();
 }
 
-/* the arithmetic of a floating-point page: an operator on two lanes of 32 or 64 bits */
+/* the arithmetic of a floating-point page: an operator on two lanes of 32 or 64 bits, the IEEE primitive of
+   src/core/float.lisp under x86's rules (src/isa/x86/fp.lisp: MXCSR's rounding, DAZ, FTZ, NaNs, exceptions) */
 static V float_op(Cx* c, const char* op, V a, V b) {
     int w = a.k == K_BITS ? a.w : b.w;
-    const char* to = w == 32 ? "f32-bits" : "f64-bits";
-    const char* from = w == 32 ? "bits-f32" : "bits-f64";
+    const char* prim = op[0] == '+' ? "fadd" : op[0] == '-' ? "fsub" : op[0] == '*' ? "fmul" : "fdiv";
     c->used_float = 1;
-    return vbits(w, fmt("(%s (%s (%s %s) (%s %s)))", to, op, from, a.s, from, b.s));
+    return vbits(w, fmt("(x86-fp %s :f%d (%s %s))", prim, w, a.s, b.s));
 }
 
 static int is_lane_float(Cx* c, V a, V b) {
@@ -505,12 +526,84 @@ static V binop(Cx* c, const char* op, int sign, V a, V b) {
     return vnone();
 }
 
+/* the FMA pages' RoundFPControl_MXCSR(A*B + C), with A*B - C, -(A*B) + C, -(A*B) - C ('"*" and "+" symbols
+   represent multiplication and addition with infinite precision inputs and outputs (no rounding)'): one fused
+   multiply-add, the IEEE primitive ffma under x86's rules (x86-fp-fma, src/isa/x86/fp.lisp) */
+static V fused(Cx* c, unsigned x) {
+    const XNode* e = &c->code->nodes[x];
+    const XNode* m;
+    int negp = 0, k;
+    unsigned t[3];
+    V v[3];
+    if (e->kind != X_BIN || (strcmp(e->text, "+") && strcmp(e->text, "-"))) return unreadable(c, "a rounding of no fused multiply-add"), vnone();
+    m = &c->code->nodes[e->a];
+    if (m->kind == X_UN && m->text[0] == '-') negp = 1, m = &c->code->nodes[m->a];
+    if (m->kind != X_BIN || strcmp(m->text, "*")) return unreadable(c, "a rounding of no fused multiply-add"), vnone();
+    t[0] = m->a, t[1] = m->b, t[2] = e->b;
+    for (k = 0; k < 3; ++k) {
+        v[k] = eval(c, t[k]);
+        if (v[k].k == K_NONE) return vnone();
+        if (v[k].k != K_BITS || v[k].w != v[0].w || (v[k].w != 32 && v[k].w != 64))
+            return unreadable(c, "a fused multiply-add of no float lanes"), vnone();
+    }
+    c->used_float = 1;
+    return vbits(v[0].w, fmt("(x86-fp-fma :f%d (%s %s %s)%s%s)", v[0].w, v[0].s, v[1].s, v[2].s,
+                             negp ? " :negate-product" : "", e->text[0] == '-' ? " :negate-addend" : ""));
+}
+
+/* a Convert_From_To function's type at S: 32/64 floats ('Single_Precision_Floating_Point', 'Double_Precision'),
+   or integers: 'Integer' (W bits, signed), 'UInteger', 'QuadInteger', 'UQuadInteger' (64); *n its length */
+static int cvt_type(const char* s, size_t* n, int* fl, int* sgn, int iw) {
+    static const struct {
+        const char* name;
+        int fl, w, sgn;
+    } k[] = {{"Single_Precision_Floating_Point", 1, 32, 0}, {"Single_Precision", 1, 32, 0},
+             {"Double_Precision_Floating_Point", 1, 64, 0}, {"Double_Precision", 1, 64, 0},
+             {"UQuadInteger", 0, 64, 0},                      {"QuadInteger", 0, 64, 1},
+             {"UInteger", 0, 0, 0},                           {"Integer", 0, 0, 1}};
+    size_t j;
+    for (j = 0; j < sizeof k / sizeof k[0]; ++j)
+        if (!strncmp(s, k[j].name, strlen(k[j].name))) {
+            *n = strlen(k[j].name), *fl = k[j].fl, *sgn = k[j].sgn;
+            return k[j].w ? k[j].w : iw;
+        }
+    return 0;
+}
+
+/* the conversions of a floating-point page, Convert_<From>_To_<To>[_Truncate](x): float to float, an integer
+   to a float, a float to an integer ('Integer': the general-purpose destination's size, else 32 bits), as the
+   forms of src/isa/x86/fp.lisp */
+static V convert(Cx* c, const char* fn, V x) {
+    const char* p = fn + 8;
+    size_t n;
+    int ffl, fw, fs, tfl, tw, ts, trunc, k, iw = 32;
+    for (k = 0; k < c->f->nops; ++k)
+        if (c->f->op[k].cls == CL_GPR) iw = c->f->op[k].width;
+    if (!(fw = cvt_type(p, &n, &ffl, &fs, x.k == K_BITS ? x.w : iw)) || strncmp(p + n, "_To_", 4))
+        return unreadable(c, "the function %s", fn), vnone();
+    p += n + 4;
+    if (!(tw = cvt_type(p, &n, &tfl, &ts, iw))) return unreadable(c, "the function %s", fn), vnone();
+    p += n;
+    trunc = !strcmp(p, "_Truncate");
+    if (*p && !trunc) return unreadable(c, "the function %s", fn), vnone();
+    if (x.k != K_BITS || (ffl && x.w != fw)) return unreadable(c, "a conversion of no %d-bit value", fw), vnone();
+    c->used_float = 1;
+    if (ffl && tfl) return vbits(tw, fmt("(x86-fp-cvt :f%d :f%d (%s))", tw, fw, x.s));
+    if (tfl) return vbits(tw, fmt("(x86-fp-from-int :f%d (%s))", tw, fs ? fmt("(sext %d %s)", x.w, x.s) : x.s));
+    if (ffl) return vbits(tw, fmt("(x86-fp-to-int :f%d %d %s%s (%s))", fw, tw, ts ? ":signed" : ":unsigned",
+                                  trunc ? " :truncate" : "", x.s));
+    return unreadable(c, "the function %s", fn), vnone();
+}
+
 static V inline_proc(Cx* c, struct Proc* p, V* a, int n);
 static V call(Cx* c, const char* fn, unsigned args) {
     V a[4];
     unsigned x, arg0 = args;
     int n = 0;
     long long k;
+    if (c->fp && (!strcmp(fn, "RoundFPControl_MXCSR") || !strcmp(fn, "RoundFPControl")) && args &&
+        !c->code->nodes[args].next)
+        return fused(c, args);
     if (!strncmp(fn, "Saturate", 8)) {
         /* SaturateSignedWordToSignedByte, SaturateToUnsignedWord, ...: the target's range; the argument read as
            signed where the source is (Signed..., or a SaturateToSigned* of a sum) */
@@ -563,13 +656,38 @@ static V call(Cx* c, const char* fn, unsigned args) {
         return vbits(cwidth(a[0].w), fmt("(popcnt %d %s)", a[0].w, a[0].s));
     if (!strcmp(fn, "TruncateToOperandSize") && n == 1 && c->f->opsize)
         return vbits(c->f->opsize, as_bits(a[0], c->f->opsize));
-    if (!strcmp(fn, "BitwiseXNOR") && n == 1) return vbits(1, fmt("(x86-even-parity 8 %s)", as_int(a[0])));
+    if (!strcmp(fn, "BitwiseXNOR") && n == 1) return vbits(1, fmt("(even-parity 8 %s)", as_int(a[0])));
     if (!strcmp(fn, "ABS") && n == 1)
         return vint(a[0].k == K_BITS ? fmt("(abs (sext %d %s))", a[0].w, a[0].s) : fmt("(abs %s)", as_int(a[0])));
     if (!strcmp(fn, "Concat") && n == 2 && a[1].k == K_BITS) {
         int w = a[0].k == K_BITS ? a[0].w + a[1].w : 0;
         char* s = fmt("(logior (ash %s %d) %s)", as_int(a[0]), a[1].w, a[1].s);
         return w ? vbits(w, s) : vint(s);
+    }
+    if (n == 1 && !strncmp(fn, "Convert_", 8) && strstr(fn, "_To_") && !strstr(fn, "fp16")) return convert(c, fn, a[0]);
+    /* COMISD's OrderedCompare(DEST[63:0], SRC[63:0]), UCOMISD's UnorderedCompare: x86-fp-compare's code (0
+       unordered, 1 greater, 2 less, 3 equal); ROUNDSD's RoundToInteger(SRC[63:0], ROUND_CONTROL): x86-fp-round */
+    if (c->fp && n == 2 && (!strcmp(fn, "OrderedCompare") || !strcmp(fn, "UnorderedCompare")) && a[0].k == K_BITS &&
+        a[1].k == K_BITS && a[0].w == a[1].w && (a[0].w == 32 || a[0].w == 64)) {
+        c->used_float = 1;
+        return vint(fmt("(x86-fp-compare :f%d %s (%s %s))", a[0].w, fn[0] == 'O' ? ":signaling" : ":quiet", a[0].s,
+                        a[1].s));
+    }
+    if (c->fp && n == 2 && !strcmp(fn, "RoundToInteger") && a[0].k == K_BITS && (a[0].w == 32 || a[0].w == 64)) {
+        c->used_float = 1;
+        return vbits(a[0].w, fmt("(x86-fp-round :f%d %s (%s))", a[0].w, as_int(a[1]), a[0].s));
+    }
+    /* a floating-point page's functions: SQRT, an IEEE primitive; MIN and MAX, the procedures the pages define
+       (MINPD's 'MIN(SRC1, SRC2) { IF ((SRC1 = 0.0) and (SRC2 = 0.0)) THEN DEST := SRC2; ... }'), written out as
+       x86-fp-min and x86-fp-max (src/isa/x86/fp.lisp) */
+    if (c->fp && n == 1 && ieq(fn, "SQRT") && a[0].k == K_BITS && (a[0].w == 32 || a[0].w == 64)) {
+        c->used_float = 1;
+        return vbits(a[0].w, fmt("(x86-fp fsqrt :f%d (%s))", a[0].w, a[0].s));
+    }
+    if (c->fp && n == 2 && (!strcmp(fn, "MIN") || !strcmp(fn, "MAX")) && a[0].k == K_BITS && a[1].k == K_BITS &&
+        a[0].w == a[1].w && (a[0].w == 32 || a[0].w == 64)) {
+        c->used_float = 1;
+        return vbits(a[0].w, fmt("(x86-fp-%s :f%d (%s %s))", fn[1] == 'I' ? "min" : "max", a[0].w, a[0].s, a[1].s));
     }
     unreadable(c, "the function %s", fn);
     return vnone();
@@ -715,6 +833,34 @@ static V prose_atom(Cx* c, const char* t0) {
     if (ihas(buf, "64 - bit mode") || ihas(buf, "64-bit mode") || ihas(buf, "ia - 32e mode") || ihas(buf, "ia-32e mode") ||
         ihas(buf, "64 - Bit Mode"))
         return vconst(1);
+    if (c->fp && (strstr(buf, " OP3 ") || strstr(buf, " OP5 "))) {
+        /* CMPSD's 'DEST[63:0] OP3 SRC[63:0]': the predicate the page's CASE gives OP3 (imm8[2:0]) or OP5
+           (imm8[4:0]), x86-fp-cmp */
+        const char* op = strstr(buf, " OP3 ") ? strstr(buf, " OP3 ") : strstr(buf, " OP5 ");
+        int bits = op[3] == '3' ? 3 : 5, k;
+        V v[2], imm = read_name(c, "imm8");
+        for (k = 0; k < 2; ++k) {
+            XCode code = {0};
+            char src[200];
+            unsigned st;
+            const XCode* saved = c->code;
+            snprintf(src, sizeof src, "_c := (%.*s);", k ? (int)strlen(op + 5) : (int)(op - buf), k ? op + 5 : buf);
+            st = x_parse(&code, src);
+            if (!st || code.nodes[st].kind != X_ASSIGN || code.nodes[code.nodes[st].b].kind == X_PROSE) {
+                x_code_free(&code);
+                return unreadable(c, "a comparison's operand: %s", src), vnone();
+            }
+            c->code = &code;
+            v[k] = eval(c, code.nodes[st].b);
+            c->code = saved;
+            x_code_free(&code);
+            if (v[k].k == K_NONE) return vnone();
+        }
+        if (v[0].k != K_BITS || v[1].k != K_BITS || v[0].w != v[1].w || (v[0].w != 32 && v[0].w != 64) || imm.k == K_NONE)
+            return unreadable(c, "a comparison of no float lanes"), vnone();
+        c->used_float = 1;
+        return vbool(fmt("(= (x86-fp-cmp :f%d (bit-field %s 0 %d) (%s %s)) 1)", v[0].w, as_int(imm), bits, v[0].s, v[1].s));
+    }
     if (ieq(buf, "byte operation")) return vconst(c->f->opsize == 8);
     if (ihas(buf, "operandsize is 64")) return vconst(c->f->opsize == 64); /* ADCX's 'OperandSize is 64-bit' */
     if (ieq(buf, "condition") || ieq(buf, "condition true")) {
@@ -776,8 +922,9 @@ static V prose_atom(Cx* c, const char* t0) {
 }
 
 static V prose_cond(Cx* c, const char* text) {
-    static const char* const ors[] = {" or ", " OR ", NULL};
-    static const char* const ands[] = {" and ", " AND ", NULL};
+    /* CVTSI2SD's 'IF 64-Bit Mode And OperandSize = 64': 'And' too */
+    static const char* const ors[] = {" or ", " OR ", " Or ", NULL};
+    static const char* const ands[] = {" and ", " AND ", " And ", NULL};
     int k;
     if (ihas(text, "instruction is ")) return prose_atom(c, text);
     for (k = 0; ors[k]; ++k) {
@@ -1096,10 +1243,12 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
     Buf line = {0};
     if (mentions_maxvl(c->code, x->a)) return; /* the upper bits of the register: the write-back's (defx86) */
     if (c->code->nodes[x->b].kind == X_NAME && ieq(c->code->nodes[x->b].text, "undefined")) {
-        /* 'OF := undefined': any value; the body keeps the old one */
+        /* 'OF := undefined': core's (undefined 1) (docs/norm.md, topic 6) */
         k = t->kind == X_NAME ? flag_of(t->text) : -1;
-        if (k >= 0) c->undefined[k] = 1;
-        else
+        if (k >= 0) {
+            c->undefined[k] = 1;
+            emit(out, ind, fmt("(setq %s (undefined 1))", k_lflags[k]));
+        } else
             return unreadable(c, "an undefined value of %s", t->kind == X_NAME ? t->text : "this");
         return;
     }
@@ -1124,8 +1273,8 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
     buf_str(&line, (result && isarith) || st.n > 1 ? "(psetq" : "(setq");
     for (k = 0; k < st.n; ++k) buf_fmt(&line, " %s %s", st.var[k], st.val[k]);
     if (result && isarith) {
-        const char* carry = sub ? "x86-borrow-out" : "carry-out";
-        const char* ovf = sub ? "x86-sub-overflow" : "add-overflow";
+        const char* carry = sub ? "borrow-out" : "carry-out";
+        const char* ovf = sub ? "sub-overflow" : "add-overflow";
         int w = st.w;
         for (k = 0; k < NFLAG; ++k) {
             if (c->cls[k] != 'R' || c->op_sets[k]) continue;
@@ -1614,10 +1763,21 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             unreadable(c, "a fault whatever the operands (#%s)", x->text);
             return;
         }
-        char* p;
-        for (p = e; *p; ++p)
-            if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
-        emit(out, ind, fmt("(x86-raise %s)", e));
+        /* the fault by its meaning, core's raise (docs/norm.md, topic 3; src/isa/x86/state.lisp's defexceptions) */
+        static const char* const kinds[][2] = {
+            {"DE", "divide-error"}, {"DB", "debug"},     {"NMI", "interrupt"},    {"BP", "breakpoint"},
+            {"OF", "overflow"},     {"BR", "bound"},     {"UD", "illegal"},       {"NM", "cop-unusable"},
+            {"DF", "double-fault"}, {"MF", "x87-float"}, {"TS", "invalid-tss"},   {"NP", "segment-not-present"},
+            {"SS", "stack-fault"},  {"GP", "protection"}, {"PF", "page-fault"},    {"AC", "alignment"},
+            {"MC", "machine-check"}, {"XM", "float"},    {"VE", "virtualization"}, {"CP", "control-protection"}};
+        size_t j;
+        for (j = 0; j < sizeof kinds / sizeof kinds[0]; ++j)
+            if (!strcmp(e, kinds[j][0])) break;
+        if (j == sizeof kinds / sizeof kinds[0]) {
+            unreadable(c, "the fault #%s", e);
+            return;
+        }
+        emit(out, ind, fmt("(raise :%s)", kinds[j][1]));
         return;
     }
     case X_DO: {
@@ -1633,7 +1793,10 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
             /* 'OF is undefined', 'CF, OF, SF, ZF, AF, PF are undefined', 'tempDEST is undefined' */
             int any = 0;
             for (k = 0; k < NFLAG; ++k)
-                if (strstr(tx, k_flags[k])) c->undefined[k] = 1, any = 1;
+                if (strstr(tx, k_flags[k])) {
+                    c->undefined[k] = 1, any = 1;
+                    emit(out, ind, fmt("(setq %s (undefined 1))", k_lflags[k]));
+                }
             if (any) return;
             {
                 /* 'tempDEST is undefined': SHLD's count past the size; the body keeps a value */
@@ -1798,8 +1961,9 @@ static char* take_procs(Cx* c, const char* op) {
                                    (s[k] >= 'a' && s[k] <= 'z')))
             ++k;
         if (k > 3 && memchr(s, '_', k) && s[k] == '(' && q[len - 1] == ')' && !memchr(s, '=', len - (size_t)(s - q)) &&
-            c->nprocs < 32) {
-            /* NAME(PARAMS) */
+            !memchr(s, '[', len - (size_t)(s - q)) && c->nprocs < 32) {
+            /* NAME(PARAMS), names only (a call continued on its own line, CVTDQ2PD's
+               'Convert_Integer_To_Double_Precision_Floating_Point(SRC[k+31:k])', is no definition) */
             struct Proc* p = &c->procs[c->nprocs++];
             const char* a = s + k + 1;
             Buf body = {0};
@@ -1973,6 +2137,7 @@ static int header(const Page* p, const char* line, const char** qual) {
     unsigned r;
     int any = 0;
     while (*s == ' ') ++s;
+    if (!strncmp(s, "(V)", 3)) s += 3; /* CVTSD2SI's '(V)CVTSD2SI', '(V)CVTTSD2SI (All Versions)' */
     if (!(*s >= 'A' && *s <= 'Z') || strstr(s, ":=") || strchr(s, ';')) return 0;
     while (s[l] && s[l] != ' ' && s[l] != '(' && l + 1 < sizeof word) word[l] = s[l], ++l;
     word[l] = 0;
@@ -1998,6 +2163,11 @@ static int header_names(const char* line, const char* mnem) {
     const char* s = line;
     size_t n = strlen(mnem);
     while (*s == ' ') ++s;
+    if (!strncmp(s, "(V)", 3)) {
+        /* '(V)CVTSD2SI': the legacy form and its VEX one */
+        s += 3;
+        if (mnem[0] == 'V' && !strncmp(s, mnem + 1, n - 1) && (s[n - 1] == ' ' || s[n - 1] == '(' || !s[n - 1])) return 1;
+    }
     while (*s && *s != ' ' && *s != '(') {
         if (!strncmp(s, mnem, n) && (s[n] == '/' || s[n] == ' ' || s[n] == '(' || !s[n])) return 1;
         while (*s && *s != '/' && *s != ' ' && *s != '(') ++s;
@@ -2090,7 +2260,11 @@ static char* section_for(Cx* c, const char* op) {
 }
 
 static int fp_page(const Page* p) {
-    return ihas(p->title, "Floating-Point") && !ihas(p->title, "Integer") && !ihas(p->title, "Bitwise") &&
+    /* 'Floating-Point', or a precision named: SQRTSS's 'Compute Square Root of Scalar Single Precision Value'; the
+       FMA pages' titles, cut at their first line ('Fused Negative Multiply-Subtract of') */
+    return (ihas(p->title, "Floating-Point") || ihas(p->title, "Single Precision") || ihas(p->title, "Double Precision") ||
+            ihas(p->title, "Fused Multiply") || ihas(p->title, "Fused Negative Multiply")) &&
+           !ihas(p->title, "Integer") && !ihas(p->title, "Bitwise") &&
            !ihas(p->title, "Logical") && !ihas(p->title, "Move") && !ihas(p->title, "Blend") &&
            !ihas(p->title, "Shuffle") && !ihas(p->title, "Unpack") && !ihas(p->title, "Extract") &&
            !ihas(p->title, "Insert") && !ihas(p->title, "Broadcast") && !ihas(p->title, "Convert");
@@ -2147,7 +2321,7 @@ const char* sd_semantics(Form* f, Buf* out, Buf* attrs) {
             any = 1;
             if (k == 4) buf_fmt(&f2, " sf (bit-at %s %d)", c->res_readback, c->res_w - 1);
             if (k == 3) buf_fmt(&f2, " zf (b2i (= %s 0))", c->res_readback);
-            if (k == 1) buf_fmt(&f2, " pf (x86-even-parity 8 %s)", c->res_readback);
+            if (k == 1) buf_fmt(&f2, " pf (even-parity 8 %s)", c->res_readback);
             c->result_done[k] = 1;
         }
         if (any) {
@@ -2180,7 +2354,7 @@ const char* sd_semantics(Form* f, Buf* out, Buf* attrs) {
             } else if (c->cls[k] == 'P') {
                 V src = read_name(c, "SRC");
                 if (src.k != K_BITS) break;
-                buf_fmt(&f2, "%s %s (x86-even-parity %d %s)", any ? "" : "(setq", k_lflags[k], src.w, src.s);
+                buf_fmt(&f2, "%s %s (even-parity %d %s)", any ? "" : "(setq", k_lflags[k], src.w, src.s);
                 any = 1;
             } else if (c->cls[k] == 'Z' || c->cls[k] == 'N') {
                 V src = read_name(c, "SRC");
@@ -2193,6 +2367,33 @@ const char* sd_semantics(Form* f, Buf* out, Buf* attrs) {
         if (any) {
             buf_str(&f2, ")");
             emit(&body, 4, f2.s);
+        }
+        free(f2.s);
+    }
+    if (!c->why) {
+        /* the flags the prose leaves undefined (and the Operation does not set): (undefined 1) */
+        Buf f2 = {0};
+        any = 0;
+        for (k = 0; k < NFLAG; ++k)
+            if (c->cls[k] == 'U' && !c->op_sets[k]) {
+                buf_fmt(&f2, "%s %s (undefined 1)", any ? "" : "(setq", k_lflags[k]);
+                any = 1;
+            }
+        if (any) {
+            buf_str(&f2, ")");
+            if (c->unchanged_if) {
+                /* SAL's: not where the count is 0 (the flags unaffected) */
+                const XNode* ifn = &c->code->nodes[c->unchanged_if];
+                V g = eval(c, ifn->a);
+                if (g.k == K_CONST) {
+                    if (!g.c) emit(&body, 4, f2.s);
+                } else if (g.k != K_NONE)
+                    emit(&body, 4, fmt("(unless %s\n%*s%s)", as_bool(c, g), 6, "", f2.s));
+            } else if (c->count0_unaffected) {
+                V g = read_name(c, "COUNT");
+                if (g.k != K_NONE) emit(&body, 4, fmt("(unless (= %s 0)\n%*s%s)", as_int(g), 6, "", f2.s));
+            } else
+                emit(&body, 4, f2.s);
         }
         free(f2.s);
     }
@@ -2226,8 +2427,6 @@ const char* sd_semantics(Form* f, Buf* out, Buf* attrs) {
             any = 1;
         }
     if (any) buf_str(attrs, ")");
-    /* floating point: CL's arithmetic on floats, which is not IEEE-exact in every case (src/isa/x86/README.md) */
-    if (c->used_float) buf_str(attrs, "\n  (:float)");
     /* the temporaries */
     any = 0;
     for (k = 0; k < c->nloc; ++k)

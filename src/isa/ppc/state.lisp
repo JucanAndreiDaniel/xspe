@@ -29,7 +29,7 @@
   (reserve-data 0 :type (unsigned-byte 64))   ; value loaded by lwarx/ldarx
   (vrsave 0 :type (unsigned-byte 32))
   (exc 0 :type (unsigned-byte 8))       ; pending exception, see util.lisp
-  (fpx 0 :type (unsigned-byte 8)))      ; scratch: flags of the last soft-float op
+  (fpx 0 :type (unsigned-byte 8)))      ; scratch: flags of the last FP operation (fpu.lisp)
 
 ;; The PPU's sc instruction calls (lv2-syscall cpu), which src/sys/ps3/lv2 defines:
 ;; it reads the syscall number from r11 and arguments from r3..r10, and

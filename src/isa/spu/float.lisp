@@ -1,172 +1,292 @@
 ;;;; float.lisp - SPU single and double precision, conversions, the FPSCR.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Lane values are float bit patterns. Single precision follows the SPU's
-;;;; own rules (extended range, flush to zero, truncation, +0 results,
-;;;; saturation), double precision IEEE 754 with the per-lane rounding mode of
-;;;; the FPSCR; both are exact on bits, see soft.lisp. The FPSCR exception
-;;;; flags are not tracked yet (TODO).
-
-;; the rounding mode of double lane i: FPSCR bits 20:21 (lane 0) and 22:23 (lane 1)
+;;;; Lane values are float bit patterns; the arithmetic is the kit's IEEE
+;;;; primitives (src/core/float.lisp, docs/float.md) with the SPU's rules
+;;;; written around them ([SPUISA] section 9, p. 195-201).
+;;;;
+;;;; Single precision is not IEEE (9.1, p. 195-196): exponent 255 is an
+;;;; ordinary exponent (no infinities or NaNs, up to Smax = (2 - 2^-23) *
+;;;; 2^128), a denormal operand is zero, a result below Smin = 2^-126 is +0,
+;;;; every result is truncated, a zero result is +0 and an overflow saturates
+;;;; to Smax. Every such value is a double, exactly (`spu-wide`); the
+;;;; operation runs in double precision rounded toward zero, and the double
+;;;; is truncated to 24 bits (`spu-narrow`). Two truncations in a row are one
+;;;; truncation, so that is the exact result truncated: products and sums of
+;;;; such values never come near the double's range limits.
+;;;;
+;;;; Double precision is IEEE 754 (9.2, p. 197-199) with the rounding mode
+;;;; of each slice from the FPSCR; the Cell's SPU reads a denormal operand
+;;;; as a zero of its sign (fdaz) and gives the default NaN for any NaN
+;;;; result, as the primitives do. Results may be denormal.
+;;;;
+;;;; The FPSCR (9.3, p. 200-201) records, per slice, the single-precision
+;;;; OVF UNF DIFF and DBZ, and the double-precision OVF UNF INX INV NAN
+;;;; DENORM (Tables 9-2 and 9-5); underflow is tininess before rounding and
+;;;; inexact (9.2.2).
 
 (in-package :isa.spu)
 
+;;; ---- the FPSCR -----------------------------------------------------------------
+
+;; the rounding mode of double lane i: FPSCR bits 20:21 (lane 0) and 22:23
+;; (lane 1), 0 nearest even, 1 toward zero, 2 toward +inf, 3 toward -inf; as
+;; a primitive's mode (:rne :rna :rtz :rup :rdn count from 0)
 (defmacro dp-rm (i)
-  `(bit-field (lane 32 (spu-fpscr cpu) 0) (- 10 (* 2 ,i)) 2))
+  `(let ((rn (bit-field (lane 32 (spu-fpscr cpu) 0) (- 10 (* 2 ,i)) 2))) (if (= rn 0) 0 (+ rn 1))))
 
 ;; the FPSCR bits that exist (the rest read as 0)
 (defconstant +spu-fpscr-mask+ #x00000F0700003F0700003F0700000F07)
 
-;;; ---- single precision ---------------------------------------------------------
+;; or bits into FPSCR word w (word 0 the most significant)
+(defmacro fpscr-set (w bits)
+  `(setf (spu-fpscr cpu) (logior (spu-fpscr cpu) (ash ,bits (* 32 (- 3 ,w))))))
 
-(defspu fa :rr #x2c4 (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (spu-fa x y)) (gpr ra) (gpr rb))))
-(defspu fs :rr #x2c5 (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (spu-fs x y)) (gpr ra) (gpr rb))))
-(defspu fm :rr #x2c6 (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (spu-fm x y)) (gpr ra) (gpr rb))))
+;; single-precision flags of slice k: the low bits of word k
+(defconstant +s-ovf+ 4) (defconstant +s-unf+ 2) (defconstant +s-diff+ 1)
+;; or a vector of flags into the FPSCR, word for word
+(defmacro fpscr-or (bits) `(setf (spu-fpscr cpu) (logior (spu-fpscr cpu) ,bits)))
+;; double-precision flags of slice i: word 1 + i, bits 50:55 (MSB-0) of slice 0
+(defconstant +d-ovf+ #x2000) (defconstant +d-unf+ #x1000) (defconstant +d-inx+ #x800)
+(defconstant +d-inv+ #x400) (defconstant +d-nan+ #x200) (defconstant +d-denorm+ #x100)
+
+;; the double flags of an IEEE `fflags` mask
+(defmacro d-flags (f)
+  `(let ((f ,f))
+     (logior (if (/= (logand f +fflag-overflow+) 0) +d-ovf+ 0)
+             (if (/= (logand f +fflag-underflow+) 0) +d-unf+ 0)
+             (if (/= (logand f +fflag-inexact+) 0) +d-inx+ 0)
+             (if (/= (logand f +fflag-invalid+) 0) +d-inv+ 0))))
+
+;;; ---- single precision (extended range) -----------------------------------------
+
+;; the value of the SPU single x as a double: exact; a denormal reads as zero
+(defun spu-wide (x)
+  (declare (type (unsigned-byte 32) x))
+  (let ((e (bit-field x 23 8)) (s (ash (bit-at x 31) 63)))
+    (if (= e 0) s (logior s (ash (+ e 896) 52) (ash (bit-field x 0 23) 29)))))
+
+(defconstant +smax-d+ #x47FFFFFFE0000000)   ; Smax as a double
+(defconstant +smin-d+ #x3810000000000000)   ; Smin = 2^-126
+
+;; DIFF's operand condition (9.1, p. 196): a maximal exponent, or a denormal
+(defmacro spu-sdiff-p (x)
+  `(let ((e (bit-field ,x 23 8))) (or (= e 255) (and (= e 0) (/= (bit-field ,x 0 23) 0)))))
+
+;; the double d (finite), the result of an operation rounded toward zero,
+;; as an SPU single: truncated, below Smin +0, above Smax Smax with its sign
+(defun spu-narrow (d)
+  (declare (type (unsigned-byte 64) d))
+  (let ((m (fabs :f64 d)) (s (ash (fsign :f64 d) 31)))
+    (cond ((or (fzero-p :f64 m) (= (flt :f64 m +smin-d+) 1)) 0)
+          ((= (flt :f64 +smax-d+ m) 1) (logior s #x7FFFFFFF))
+          (t (logior s (ash (- (bit-field d 52 11) 896) 23) (bit-field d 29 23))))))
+
+;; the slice's flags of that narrowing (inexact 1 when d was not exact):
+;; OVF when the exact result exceeds Smax, UNF when it is nonzero below
+;; Smin, DIFF with them and for a result with exponent 255 (9.1, p. 196)
+(defun spu-narrow-flags (d inexact)
+  (declare (type (unsigned-byte 64) d) (type (unsigned-byte 1) inexact))
+  (let ((m (fabs :f64 d)))
+    (cond ((fzero-p :f64 m) 0)
+          ((= (flt :f64 m +smin-d+) 1) (logior +s-unf+ +s-diff+))
+          ((or (= (flt :f64 +smax-d+ m) 1) (and (= m +smax-d+) (= inexact 1))) (logior +s-ovf+ +s-diff+))
+          ((= (bit-field (spu-narrow d) 23 8) 255) +s-diff+)
+          (t 0))))
+
+;; one lane of an extended-range operation: (op :f64 :rtz x...) on the
+;; widened lanes (those at the positions in neg negated), narrowed
+(defmacro spu-sp (op neg &rest xs)
+  `(spu-narrow (,op :f64 :rtz ,@(loop for x in xs for i from 0
+                                      collect (if (member i neg) `(fneg :f64 (spu-wide ,x)) `(spu-wide ,x))))))
+
+;; its flags (Table 9-2): DIFF for an operand with exponent 255 or a
+;; denormal, then the narrowing's
+(defmacro spu-sp-flags (op neg &rest xs)
+  (let ((ws (loop for x in xs for i from 0
+                  collect (if (member i neg) `(fneg :f64 (spu-wide ,x)) `(spu-wide ,x)))))
+    `(logior (if (or ,@(mapcar (lambda (x) `(spu-sdiff-p ,x)) xs)) +s-diff+ 0)
+             (spu-narrow-flags (,op :f64 :rtz ,@ws)
+                               (b2i (/= (logand (fflags ,op :f64 :rtz ,@ws) +fflag-inexact+) 0))))))
+
+;; an extended-range instruction: the FPSCR's slice flags (lane k of the
+;; flags vector is FPSCR word k's low bits), then rt as a lane map of the
+;; registers ras. The flags come first: rt may be one of ras
+(defmacro spu-sp-insn (op ras &optional neg)
+  (let ((xs (loop for r in ras collect (gensym "X"))) (regs (mapcar (lambda (r) `(gpr ,r)) ras)))
+    `(progn
+       (fpscr-or (vmap 32 (lambda ,xs (spu-sp-flags ,op ,neg ,@xs)) ,@regs))
+       (setf (gpr rt) (vmap 32 (lambda ,xs (spu-sp ,op ,neg ,@xs)) ,@regs)))))
+
+(defspu fa :rr #x2c4 (rt ra rb) (spu-sp-insn fadd (ra rb)))
+(defspu fs :rr #x2c5 (rt ra rb) (spu-sp-insn fsub (ra rb)))
+(defspu fm :rr #x2c6 (rt ra rb) (spu-sp-insn fmul (ra rb)))
 ;; fused: ra * rb + rc, ra * rb - rc, rc - ra * rb, each with one truncation
-(defspu fma :rrr #xe (rt ra rb rc)
-  (setf (gpr rt) (vmap 32 (lambda (x y z) (spu-fma x y z)) (gpr ra) (gpr rb) (gpr rc))))
-(defspu fms :rrr #xf (rt ra rb rc)
-  (setf (gpr rt) (vmap 32 (lambda (x y z) (spu-fma x y (sf-neg +sf-spu+ z))) (gpr ra) (gpr rb) (gpr rc))))
-(defspu fnms :rrr #xd (rt ra rb rc)
-  (setf (gpr rt) (vmap 32 (lambda (x y z) (spu-fma (sf-neg +sf-spu+ x) y z)) (gpr ra) (gpr rb) (gpr rc))))
+(defspu fma :rrr #xe (rt ra rb rc) (spu-sp-insn ffma (ra rb rc)))
+(defspu fms :rrr #xf (rt ra rb rc) (spu-sp-insn ffma (ra rb rc) (2)))
+(defspu fnms :rrr #xd (rt ra rb rc) (spu-sp-insn ffma (ra rb rc) (0)))
 
+;; the estimates. TODO: the hardware's base and step (p. 214-217); these are
+;; 1/x truncated and 1/sqrt|x| to double precision, then truncated, which fi
+;; passes through. A zero exponent gives Smax (of x's sign for frest,
+;; positive for frsqest) and DBZ (9.1, p. 196).
+
+;; the DBZ flags of the lanes of v with a zero exponent: slice k's is FPSCR
+;; bit 116 + k (MSB-0), in word 3
+(defmacro dbz-bits (v)
+  `(let ((v ,v))
+     (logior ,@(loop for k below 4
+                     collect `(if (= (bit-field (lane 32 v ,k) 23 8) 0) ,(ash 1 (- 11 k)) 0)))))
 (defspu frest :rr #x1b8 (rt ra)
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-frest x)) (gpr ra))))
+  (fpscr-or (dbz-bits (gpr ra)))
+  (setf (gpr rt) (vmap 32 (lambda (x)
+                            (if (= (bit-field x 23 8) 0)
+                                (logior (ash (bit-at x 31) 31) #x7FFFFFFF)
+                                (spu-narrow (fdiv :f64 :rtz #x3FF0000000000000 (spu-wide x)))))
+                       (gpr ra))))
 (defspu frsqest :rr #x1b9 (rt ra)
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-frsqest x)) (gpr ra))))
+  (fpscr-or (dbz-bits (gpr ra)))
+  (setf (gpr rt) (vmap 32 (lambda (x)
+                            (if (= (bit-field x 23 8) 0)
+                                #x7FFFFFFF
+                                (spu-narrow (fdiv :f64 :rtz #x3FF0000000000000
+                                                  (fsqrt :f64 :rne (fabs :f64 (spu-wide x)))))))
+                       (gpr ra))))
 ;; interpolate: rb is the estimate of frest/frsqest for ra. Those return the
 ;; full-precision result for now, so fi passes it through (TODO with them).
 (defspu fi :rr #x3d4 (rt ra rb)
   (setf (gpr rt) (gpr rb)))
 
-;; compares in the extended range; zero and denormals are equal to +-0
-(defspu fceq :rr #x3c2 (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (lane-mask 32 (= (sf-key +sf-spu+ x) (sf-key +sf-spu+ y))))
-                       (gpr ra) (gpr rb))))
-(defspu fcgt :rr #x2c2 (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (lane-mask 32 (> (sf-key +sf-spu+ x) (sf-key +sf-spu+ y))))
-                       (gpr ra) (gpr rb))))
-(defspu fcmeq :rr #x3ca (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (lane-mask 32 (= (sf-key +sf-spu+ (bit-field x 0 31))
-                                                         (sf-key +sf-spu+ (bit-field y 0 31)))))
-                       (gpr ra) (gpr rb))))
-(defspu fcmgt :rr #x2ca (rt ra rb)
-  (setf (gpr rt) (vmap 32 (lambda (x y) (lane-mask 32 (> (sf-key +sf-spu+ (bit-field x 0 31))
-                                                         (sf-key +sf-spu+ (bit-field y 0 31)))))
-                       (gpr ra) (gpr rb))))
+;; a = b (:eq) or a > b (:gt) on doubles, quiet: 1 or 0
+(defmacro fcmp-op (pred a b)
+  (ecase pred (:eq `(feq :f64 ,a ,b)) (:gt `(flt :f64 ,b ,a))))
+
+;; compares in the extended range: a denormal is zero, -0 = +0; fcmeq and
+;; fcmgt compare magnitudes. No flags (Table 9-2)
+(defmacro spu-scmp (pred mag)
+  `(vmap 32 (lambda (x y)
+              (let ((a ,(if mag '(fabs :f64 (spu-wide x)) '(spu-wide x)))
+                    (b ,(if mag '(fabs :f64 (spu-wide y)) '(spu-wide y))))
+                (lane-mask 32 (= (fcmp-op ,pred a b) 1))))
+         (gpr ra) (gpr rb)))
+(defspu fceq :rr #x3c2 (rt ra rb) (setf (gpr rt) (spu-scmp :eq nil)))
+(defspu fcgt :rr #x2c2 (rt ra rb) (setf (gpr rt) (spu-scmp :gt nil)))
+(defspu fcmeq :rr #x3ca (rt ra rb) (setf (gpr rt) (spu-scmp :eq t)))
+(defspu fcmgt :rr #x2ca (rt ra rb) (setf (gpr rt) (spu-scmp :gt t)))
 
 ;;; ---- conversions with a scale (I8 holds 173 - scale or 155 - scale) ----------
 
-(defun spu-f2i (x scale signed)
-  "SPU single X times 2^SCALE truncated to a saturated 32-bit integer"
-  (let* ((m (sf-mant +sf-spu+ x))
-         (e (+ (sf-exp +sf-spu+ x) scale))
-         (s (sf-sign +sf-spu+ x))
-         (mag (ash m e)))
-    (if signed
-        (wrap 32 (saturate (- (ash 1 31)) (1- (ash 1 31)) (if (= s 1) (- mag) mag)))
-        (if (= s 1) 0 (min mag #xFFFFFFFF)))))
+;; 2^n as a double
+(defmacro f64-pow2 (n) `(ash (+ 1023 ,n) 52))
 
-(defun spu-i2f (x scale signed)
-  "32-bit integer X (signed or not) divided by 2^SCALE, as an SPU single"
-  (let* ((v (if signed (sext 32 x) x))
-         (s (b2i (< v 0))))
-    (if (= v 0) 0 (sf-round +sf-spu+ s (abs v) (- scale) +rm-zero+))))
+;; the SPU single x times 2^scale, truncated to an integer in [lo, hi]: the
+;; scaling is exact in double precision. No flags (Table 9-2)
+(defmacro spu-f2i (x scale lo hi)
+  `(wrap 32 (fcvt-to-int :f64 :rtz (fmul :f64 :rne (spu-wide ,x) (f64-pow2 ,scale)) ,lo ,hi)))
+
+;; the 32-bit integer v divided by 2^scale as a double: both steps exact
+(defmacro spu-i2f (v scale)
+  `(fmul :f64 :rne (int-to-f :f64 :rne ,v) (f64-pow2 (- ,scale))))
+;; csflt/cuflt: the slice flags of the narrowing (OVF UNF DIFF; exact
+;; before it), then rt as a lane map
+(defmacro spu-i2f-insn (signed)
+  (let ((v (if signed '(sext 32 x) 'x)))
+    `(progn
+       (fpscr-or (vmap 32 (lambda (x) (spu-narrow-flags (spu-i2f ,v (- 155 i8)) 0)) (gpr ra)))
+       (setf (gpr rt) (vmap 32 (lambda (x) (spu-narrow (spu-i2f ,v (- 155 i8)))) (gpr ra))))))
 
 (defspu cflts :ri8 #x1d8 (rt ra (rsub 173 i8))
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) t)) (gpr ra))))
+  (setf (gpr rt) (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) #x-80000000 #x7FFFFFFF)) (gpr ra))))
 (defspu cfltu :ri8 #x1d9 (rt ra (rsub 173 i8))
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) nil)) (gpr ra))))
-(defspu csflt :ri8 #x1da (rt ra (rsub 155 i8))
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-i2f x (- 155 i8) t)) (gpr ra))))
-(defspu cuflt :ri8 #x1db (rt ra (rsub 155 i8))
-  (setf (gpr rt) (vmap 32 (lambda (x) (spu-i2f x (- 155 i8) nil)) (gpr ra))))
+  (setf (gpr rt) (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) 0 #xFFFFFFFF)) (gpr ra))))
+(defspu csflt :ri8 #x1da (rt ra (rsub 155 i8)) (spu-i2f-insn t))
+(defspu cuflt :ri8 #x1db (rt ra (rsub 155 i8)) (spu-i2f-insn nil))
 
 ;;; ---- double precision ----------------------------------------------------------
 
-(defspu dfa :rr #x2cc (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dfa (lane 64 va i) (lane 64 vb i) (dp-rm i))))))
-(defspu dfs :rr #x2cd (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dfa (lane 64 va i) (spu-dneg (lane 64 vb i)) (dp-rm i))))))
-(defspu dfm :rr #x2ce (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dfm (lane 64 va i) (lane 64 vb i) (dp-rm i))))))
-;; rt is the addend: ra * rb + rt, ra * rb - rt, -(ra * rb - rt), -(ra * rb + rt)
-(defspu dfma :rr #x35c (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)) (vt (gpr rt)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dfma (lane 64 va i) (lane 64 vb i) (lane 64 vt i) (dp-rm i))))))
-(defspu dfms :rr #x35d (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)) (vt (gpr rt)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dfma (lane 64 va i) (lane 64 vb i) (spu-dneg (lane 64 vt i))
-                                            (dp-rm i))))))
-(defspu dfnms :rr #x35e (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)) (vt (gpr rt)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dneg (spu-dfma (lane 64 va i) (lane 64 vb i)
-                                                      (spu-dneg (lane 64 vt i)) (dp-rm i)))))))
-(defspu dfnma :rr #x35f (rt ra rb)
-  (let ((va (gpr ra)) (vb (gpr rb)) (vt (gpr rt)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-dneg (spu-dfma (lane 64 va i) (lane 64 vb i) (lane 64 vt i)
-                                                      (dp-rm i)))))))
+;; the lanes of (op :f64 rm x...) for the doublewords of the registers ras:
+;; denormal operands as zeros (DENORM), NAN for a NaN operand, the IEEE
+;; flags (Table 9-5); neg lists operands negated first, negr the result
+;; negated unless a NaN
+(defmacro spu-dp (op ras &key neg negr)
+  (let ((vs (loop for r in ras collect (gensym "V")))
+        (xs (loop for r in ras collect (gensym "X"))))
+    `(let (,@(mapcar (lambda (v r) `(,v (gpr ,r))) vs ras))
+       (vlanes 64 (i)
+         (let* ((rm (dp-rm i))
+                ,@(mapcar (lambda (x v) `(,x (lane 64 ,v i))) xs vs)
+                (fl (logior (if (or ,@(mapcar (lambda (x) `(fsubnormal-p :f64 ,x)) xs)) +d-denorm+ 0)
+                            (if (or ,@(mapcar (lambda (x) `(fnan-p :f64 ,x)) xs)) +d-nan+ 0)))
+                ,@(loop for x in xs for k from 0
+                        collect `(,x ,(if (member k neg) `(fneg :f64 (fdaz :f64 ,x)) `(fdaz :f64 ,x))))
+                (r (,op :f64 rm ,@xs)))
+           (fpscr-set (+ 1 i) (logior fl (d-flags (fflags ,op :f64 rm ,@xs :tiny :before))))
+           ,(if negr '(if (fnan-p :f64 r) r (fneg :f64 r)) 'r))))))
 
-;; compares: false when either is a NaN; denormals compare as zero
-(defmacro dcompare (test magnitude)
+(defspu dfa :rr #x2cc (rt ra rb) (setf (gpr rt) (spu-dp fadd (ra rb))))
+(defspu dfs :rr #x2cd (rt ra rb) (setf (gpr rt) (spu-dp fsub (ra rb))))
+(defspu dfm :rr #x2ce (rt ra rb) (setf (gpr rt) (spu-dp fmul (ra rb))))
+;; rt is the addend: ra * rb + rt, ra * rb - rt, -(ra * rb - rt), -(ra * rb + rt)
+(defspu dfma :rr #x35c (rt ra rb) (setf (gpr rt) (spu-dp ffma (ra rb rt))))
+(defspu dfms :rr #x35d (rt ra rb) (setf (gpr rt) (spu-dp ffma (ra rb rt) :neg (2))))
+(defspu dfnms :rr #x35e (rt ra rb) (setf (gpr rt) (spu-dp ffma (ra rb rt) :neg (2) :negr t)))
+(defspu dfnma :rr #x35f (rt ra rb) (setf (gpr rt) (spu-dp ffma (ra rb rt) :negr t)))
+
+;; compares: false when either is a NaN; denormals compare as zero; the
+;; magnitude forms compare absolute values
+(defmacro dcompare (pred magnitude)
   `(let ((va (gpr ra)) (vb (gpr rb)))
      (setf (gpr rt)
            (vlanes 64 (i)
-             (let ((x (lane 64 va i)) (y (lane 64 vb i)))
-               (lane-mask 64 (and (not (sf-nan-p +sf-ieee-d+ x)) (not (sf-nan-p +sf-ieee-d+ y))
-                                  (,test (spu-dkey ,(if magnitude '(bit-field x 0 63) 'x))
-                                         (spu-dkey ,(if magnitude '(bit-field y 0 63) 'y))))))))))
+             (let ((x ,(if magnitude '(fabs :f64 (fdaz :f64 (lane 64 va i))) '(fdaz :f64 (lane 64 va i))))
+                   (y ,(if magnitude '(fabs :f64 (fdaz :f64 (lane 64 vb i))) '(fdaz :f64 (lane 64 vb i)))))
+               (lane-mask 64 (= (fcmp-op ,pred x y) 1)))))))
 
-(defspu dfceq :rr #x3c3 (rt ra rb) (dcompare = nil))
-(defspu dfcgt :rr #x2c3 (rt ra rb) (dcompare > nil))
-(defspu dfcmeq :rr #x3cb (rt ra rb) (dcompare = t))
-(defspu dfcmgt :rr #x2cb (rt ra rb) (dcompare > t))
+(defspu dfceq :rr #x3c3 (rt ra rb) (dcompare :eq nil))
+(defspu dfcgt :rr #x2c3 (rt ra rb) (dcompare :gt nil))
+(defspu dfcmeq :rr #x3cb (rt ra rb) (dcompare :eq t))
+(defspu dfcmgt :rr #x2cb (rt ra rb) (dcompare :gt t))
 
 ;; test special value; I7 bits: 0x40 NaN, 0x20 +inf, 0x10 -inf, 0x08 +0,
 ;; 0x04 -0, 0x02 +denormal, 0x01 -denormal
 (defspu dftsv :ri7 #x3bf (rt ra i7)
   (setf (gpr rt)
         (vmap 64 (lambda (x)
-                   (let ((s (bit-at x 63)) (e (bit-field x 52 11)) (f (bit-field x 0 52)))
-                     (lane-mask 64 (or (and (logbitp 6 i7) (= e 2047) (/= f 0))
-                                       (and (logbitp 5 i7) (= e 2047) (= f 0) (= s 0))
-                                       (and (logbitp 4 i7) (= e 2047) (= f 0) (= s 1))
-                                       (and (logbitp 3 i7) (= e 0) (= f 0) (= s 0))
-                                       (and (logbitp 2 i7) (= e 0) (= f 0) (= s 1))
-                                       (and (logbitp 1 i7) (= e 0) (/= f 0) (= s 0))
-                                       (and (logbitp 0 i7) (= e 0) (/= f 0) (= s 1))))))
+                   (let ((p (= (fsign :f64 x) 0)))
+                     (lane-mask 64 (or (and (logbitp 6 i7) (fnan-p :f64 x))
+                                       (and (logbitp 5 i7) (finf-p :f64 x) p)
+                                       (and (logbitp 4 i7) (finf-p :f64 x) (not p))
+                                       (and (logbitp 3 i7) (fzero-p :f64 x) p)
+                                       (and (logbitp 2 i7) (fzero-p :f64 x) (not p))
+                                       (and (logbitp 1 i7) (fsubnormal-p :f64 x) p)
+                                       (and (logbitp 0 i7) (fsubnormal-p :f64 x) (not p))))))
               (gpr ra))))
 
-;; extend single (word lanes 0 and 2, read as IEEE) to double; a denormal
-;; single becomes +0
-(defun spu-s2d (x)
-  (let ((e (bit-field x 23 8)) (f (bit-field x 0 23)) (s (bit-at x 31)))
-    (cond ((and (= e 255) (/= f 0)) +f64-default-nan+)
-          ((= e 255) (sf-inf +sf-ieee-d+ s))
-          ((and (= e 0) (/= f 0)) 0)
-          ((= e 0) (ash s 63))
-          (t (logior (ash s 63) (ash (+ e (- 1023 127)) 52) (ash f 29))))))
-
-;; round double to IEEE single by the lane's mode; words 1 and 3 become 0
-(defun spu-d2s (x rm)
-  (let ((f +sf-ieee-d+))
-    (cond ((sf-nan-p f x) #x7FC00000)
-          ((sf-inf-p f x) (sf-inf +sf-ieee-s+ (sf-sign f x)))
-          ((= (sf-mant f x) 0) (ash (sf-sign f x) 31))
-          (t (sf-round +sf-ieee-s+ (sf-sign f x) (sf-mant f x) (sf-exp f x) rm)))))
-
+;; extend single (word lanes 0 and 2, IEEE) to double (9.2.1, p. 198): a
+;; denormal becomes +0 (DENORM), a NaN the default NaN (NAN; INV when
+;; signalling)
 (defspu fesd :rr #x3b8 (rt ra)
   (let ((v (gpr ra)))
-    (setf (gpr rt) (vlanes 64 (i) (spu-s2d (lane 32 v (* 2 i)))))))
+    (setf (gpr rt)
+          (vlanes 64 (i)
+            (let ((x (lane 32 v (* 2 i))))
+              (cond ((fsubnormal-p :f32 x) (fpscr-set (+ 1 i) +d-denorm+) 0)
+                    (t (when (fnan-p :f32 x) (fpscr-set (+ 1 i) +d-nan+))
+                       (fpscr-set (+ 1 i) (d-flags (fflags fcvt :f64 :f32 :rne x)))
+                       (fcvt :f64 :f32 :rne x))))))))
+
+;; round double to IEEE single by the lane's mode; words 1 and 3 become 0. A
+;; denormal operand is a zero of its sign (DENORM); a NaN gives 0x7FC00000
+;; (NAN)
 (defspu frds :rr #x3b9 (rt ra)
   (let ((v (gpr ra)))
-    (setf (gpr rt) (vlanes 64 (i) (ash (spu-d2s (lane 64 v i) (dp-rm i)) 32)))))
+    (setf (gpr rt)
+          (vlanes 64 (i)
+            (let* ((rm (dp-rm i)) (y (lane 64 v i)) (x (fdaz :f64 y)))
+              (fpscr-set (+ 1 i) (logior (if (fsubnormal-p :f64 y) +d-denorm+ 0)
+                                         (if (fnan-p :f64 y) +d-nan+ 0)
+                                         (d-flags (fflags fcvt :f32 :f64 rm x :tiny :before))))
+              (ash (fcvt :f32 :f64 rm x) 32))))))
 
 ;;; ---- FPSCR ----------------------------------------------------------------
 

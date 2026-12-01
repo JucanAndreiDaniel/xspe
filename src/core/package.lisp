@@ -33,10 +33,11 @@
     #:tf-block #:tf-channels #:tf-usage #:tf-host #:tf-props #:*texfmts* #:texfmt-register #:texfmt-find
     #:texfmt-fields #:texfmt-field #:texfmt-block-bytes #:texfmt-used-fields #:texfmt-plan #:texfmt-select
     #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-widen #:texfmt-f16-f32-bits
-    #:texfmt-f24-f32-bits #:texfmt-morton-2d #:texfmt-morton-3d #:texfmt-field-bits #:texfmt-fits
+    #:texfmt-f24-f32-bits #:texfmt-morton-2d #:texfmt-morton-3d #:texfmt-gs-addr32 #:texfmt-gs-addr16 #:texfmt-gs-addr8 #:texfmt-gs-addr4 #:texfmt-field-bits #:texfmt-fits
     #:*texfmt-guest-code*
     ;; the programmable pipeline (shade.lisp): values, interfaces, the shading machine
-    #:fmap #:vec4 #:vec4-splat #:vec4-ref #:vec4-float #:vec4-swizzle #:vec4-merge #:vec4-dot #:fsat
+    #:fmap #:vec4 #:vec4-bits #:vec4-splat #:vec4-ref #:vec4-float #:vec4-swizzle #:vec4-merge #:vec4-dot #:fsat
+    #:fmax2 #:fmin2 #:fclamp #:fconst #:fexp2 #:fexp #:flog2 #:fsin #:fcos #:fpow
     #:f32-floor #:f32-fract #:f32-sign #:shade-cond-mask #:f16-bits #:bits16-f32
     #:shade-iface #:make-shade-iface #:shade-iface-reset #:shade-iface-input #:shade-iface-output
     #:shade-slots #:shade-samplers #:+shade-sample-project+ #:+shade-sample-shadow+
@@ -70,5 +71,11 @@
     ;; CPU models (model.lisp): docs/norm.md, topic 9
     #:defmodel #:with-model #:model-case #:feature-case #:model-value #:model-has
     #:find-model #:isa-model #:model-prop #:model-features #:model-has-all #:family-models #:*models*
+    ;; the IEEE 754 primitives on bit patterns (float.lisp, docs/float.md)
+    #:fadd #:fsub #:fmul #:fdiv #:fsqrt #:ffma #:frem #:fround-int #:fmin #:fmax #:fminnum #:fmaxnum
+    #:fcvt #:fcvt-to-int #:int-to-f #:feq #:flt #:fle #:funord #:fcmp-signals #:fneg #:fabs #:fcopysign
+    #:fnan-p #:fsnan-p #:finf-p #:fzero-p #:fsubnormal-p #:fsign #:fquiet #:fdefault-nan #:fflags
+    #:fdaz #:fftz #:+fflag-invalid+ #:+fflag-divzero+ #:+fflag-overflow+ #:+fflag-underflow+
+    #:+fflag-inexact+ #:*float-formats* #:*rounding-modes* #:float-format
     ;; host facts for code that writes machine code (native.lisp)
     #:slot-offset #:entry-address))

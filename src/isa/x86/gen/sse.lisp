@@ -12,42 +12,36 @@
 (defx86 addpd.xmm.xmm/m128 "66 0F 58 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "ADDPD xmm1, xmm2/m128") (:page "ADDPD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (vmap 64 (lambda (a b) (f64-bits (+ (bits-f64 a) (bits-f64 b)))) dest src)))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp fadd :f64 (a b))) dest src)))
 
 (defx86 addps.xmm.xmm/m128 "NP 0F 58 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "ADDPS xmm1, xmm2/m128") (:page "ADDPS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (vmap 32 (lambda (a b) (f32-bits (+ (bits-f32 a) (bits-f32 b)))) dest src)))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp fadd :f32 (a b))) dest src)))
 
 (defx86 addsd.xmm.xmm/m64 "F2 0F 58 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "ADDSD xmm1, xmm2/m64") (:page "ADDSD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (dpb (f64-bits (+ (bits-f64 (wrap 64 dest)) (bits-f64 (wrap 64 src)))) (byte 64 0) dest)))
+  (setq dest (dpb (x86-fp fadd :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 addss.xmm.xmm/m32 "F3 0F 58 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "ADDSS xmm1, xmm2/m32") (:page "ADDSS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (dpb (f32-bits (+ (bits-f32 (wrap 32 dest)) (bits-f32 (wrap 32 src)))) (byte 32 0) dest)))
+  (setq dest (dpb (x86-fp fadd :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 addsubpd.xmm.xmm/m128 "66 0F D0 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "ADDSUBPD xmm1, xmm2/m128") (:page "ADDSUBPD") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f64-bits (- (bits-f64 (wrap 64 dest)) (bits-f64 (wrap 64 src)))) (byte 64 0) dest))
-  (setq dest (dpb (f64-bits (+ (bits-f64 (bit-field dest 64 64)) (bits-f64 (bit-field src 64 64)))) (byte 64 64) dest)))
+  (setq dest (dpb (x86-fp fsub :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp fadd :f64 ((bit-field dest 64 64) (bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 addsubps.xmm.xmm/m128 "F2 0F D0 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "ADDSUBPS xmm1, xmm2/m128") (:page "ADDSUBPS") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f32-bits (- (bits-f32 (wrap 32 dest)) (bits-f32 (wrap 32 src)))) (byte 32 0) dest))
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field dest 32 32)) (bits-f32 (bit-field src 32 32)))) (byte 32 32) dest))
-  (setq dest (dpb (f32-bits (- (bits-f32 (bit-field dest 64 32)) (bits-f32 (bit-field src 64 32)))) (byte 32 64) dest))
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field dest 96 32)) (bits-f32 (bit-field src 96 32)))) (byte 32 96) dest)))
+  (setq dest (dpb (x86-fp fsub :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field dest 32 32) (bit-field src 32 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field dest 64 32) (bit-field src 64 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field dest 96 32) (bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 aesdec.xmm.xmm/m128 "66 0F 38 DE /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -122,161 +116,235 @@
 (defx86 cmppd.xmm.xmm/m128.imm8 "66 0F C2 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "CMPPD xmm1, xmm2/m128, imm8") (:page "CMPPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: SRC1 [ 63 : 0 ] OP3 SRC2 [ 63 : 0 ]"))
+  (let ((cmp0 nil) (cmp1 nil))
+    (setq cmp0 (= (x86-fp-cmp :f64 (bit-field src2 0 3) ((wrap 64 dest) (wrap 64 src1))) 1))
+    (setq cmp1 (= (x86-fp-cmp :f64 (bit-field src2 0 3) ((bit-field dest 64 64) (bit-field src1 64 64))) 1))
+    (if (eq cmp0 t)
+        (setq dest (dpb 18446744073709551615 (byte 64 0) dest))
+        (setq dest (dpb 0 (byte 64 0) dest)))
+    (if (eq cmp1 t)
+        (setq dest (dpb 18446744073709551615 (byte 64 64) dest))
+        (setq dest (dpb 0 (byte 64 64) dest)))))
 
 (defx86 cmpps.xmm.xmm/m128.imm8 "NP 0F C2 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "CMPPS xmm1, xmm2/m128, imm8") (:page "CMPPS") (:vlen 128) (:cpuid :sse)
-  (:unread "a condition in words: SRC1 [ 31 : 0 ] OP3 SRC2 [ 31 : 0 ]"))
+  (let ((cmp0 nil) (cmp1 nil) (cmp2 nil) (cmp3 nil))
+    (setq cmp0 (= (x86-fp-cmp :f32 (bit-field src2 0 3) ((wrap 32 dest) (wrap 32 src1))) 1))
+    (setq cmp1 (= (x86-fp-cmp :f32 (bit-field src2 0 3) ((bit-field dest 32 32) (bit-field src1 32 32))) 1))
+    (setq cmp2 (= (x86-fp-cmp :f32 (bit-field src2 0 3) ((bit-field dest 64 32) (bit-field src1 64 32))) 1))
+    (setq cmp3 (= (x86-fp-cmp :f32 (bit-field src2 0 3) ((bit-field dest 96 32) (bit-field src1 96 32))) 1))
+    (if (eq cmp0 t)
+        (setq dest (dpb 4294967295 (byte 32 0) dest))
+        (setq dest (dpb 0 (byte 32 0) dest)))
+    (if (eq cmp1 t)
+        (setq dest (dpb 4294967295 (byte 32 32) dest))
+        (setq dest (dpb 0 (byte 32 32) dest)))
+    (if (eq cmp2 t)
+        (setq dest (dpb 4294967295 (byte 32 64) dest))
+        (setq dest (dpb 0 (byte 32 64) dest)))
+    (if (eq cmp3 t)
+        (setq dest (dpb 4294967295 (byte 32 96) dest))
+        (setq dest (dpb 0 (byte 32 96) dest)))))
 
 (defx86 cmpsd.xmm.xmm/m64.imm8 "F2 0F C2 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 64) (src2 :imm imm 8 :r))
   (:asm "CMPSD xmm1, xmm2/m64, imm8") (:page "CMPSD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: DEST [ 63 : 0 ] OP3 SRC [ 63 : 0 ]"))
+  (let ((cmp0 nil))
+    (setq cmp0 (= (x86-fp-cmp :f64 (bit-field src2 0 3) ((wrap 64 dest) (wrap 64 src1))) 1))
+    (if (eq cmp0 t)
+        (setq dest (dpb 18446744073709551615 (byte 64 0) dest))
+        (setq dest (dpb 0 (byte 64 0) dest)))))
 
 (defx86 cmpss.xmm.xmm/m32.imm8 "F3 0F C2 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 32) (src2 :imm imm 8 :r))
   (:asm "CMPSS xmm1, xmm2/m32, imm8") (:page "CMPSS") (:vlen 128) (:cpuid :sse)
-  (:unread "a condition in words: DEST [ 31 : 0 ] OP3 SRC [ 31 : 0 ]"))
+  (let ((cmp0 nil))
+    (setq cmp0 (= (x86-fp-cmp :f32 (bit-field src2 0 3) ((wrap 32 dest) (wrap 32 src1))) 1))
+    (if (eq cmp0 t)
+        (setq dest (dpb 4294967295 (byte 32 0) dest))
+        (setq dest (dpb 0 (byte 32 0) dest)))))
 
 (defx86 comisd.xmm.xmm/m64 "66 0F 2F /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "COMISD xmm1, xmm2/m64") (:page "COMISD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words:  OrderedCompare ( DEST [ 63 : 0 ] != SRC [ 63 : 0 ] ) {"))
+  (let ((result 0))
+    (setq result (x86-fp-compare :f64 :signaling ((wrap 64 dest) (wrap 64 src))))
+    (when (= result 0)
+      (setq zf 1)
+      (setq pf 1)
+      (setq cf 1))
+    (when (= result 1)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 0))
+    (when (= result 2)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 1))
+    (when (= result 3)
+      (setq zf 1)
+      (setq pf 0)
+      (setq cf 0))
+    (setq of 0)
+    (setq af 0)
+    (setq sf 0)))
 
 (defx86 comiss.xmm.xmm/m32 "NP 0F 2F /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "COMISS xmm1, xmm2/m32") (:page "COMISS") (:vlen 128) (:cpuid :sse)
-  (:unread "a condition in words:  OrderedCompare ( DEST [ 31 : 0 ] != SRC [ 31 : 0 ] ) {"))
+  (let ((result 0))
+    (setq result (x86-fp-compare :f32 :signaling ((wrap 32 dest) (wrap 32 src))))
+    (when (= result 0)
+      (setq zf 1)
+      (setq pf 1)
+      (setq cf 1))
+    (when (= result 1)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 0))
+    (when (= result 2)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 1))
+    (when (= result 3)
+      (setq zf 1)
+      (setq pf 0)
+      (setq cf 0))
+    (setq of 0)
+    (setq af 0)
+    (setq sf 0)))
 
 (defx86 cvtdq2pd.xmm.xmm/m64 "F3 0F E6 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTDQ2PD xmm1, xmm2/m64") (:page "CVTDQ2PD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 32 (wrap 32 src)))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 32 (bit-field src 32 32)))) (byte 64 64) dest)))
 
 (defx86 cvtdq2ps.xmm.xmm/m128 "NP 0F 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "CVTDQ2PS xmm1, xmm2/m128") (:page "CVTDQ2PS") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (vmap 32 (lambda (a) (x86-fp-from-int :f32 ((sext 32 a)))) src)))
 
 (defx86 cvtpd2ps.xmm.xmm/m128 "66 0F 5A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "CVTPD2PS xmm1, xmm2/m128") (:page "CVTPD2PS") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function Convert_Double_Precision_To_Single_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-cvt :f32 :f64 ((wrap 64 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-cvt :f32 :f64 ((bit-field src 64 64))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 cvtps2dq.xmm.xmm/m128 "66 0F 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "CVTPS2DQ xmm1, xmm2/m128") (:page "CVTPS2DQ") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (vmap 32 (lambda (a) (x86-fp-to-int :f32 32 :signed (a))) src)))
 
 (defx86 cvtps2pd.xmm.xmm/m64 "NP 0F 5A /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTPS2PD xmm1, xmm2/m64") (:page "CVTPS2PD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (dpb (x86-fp-cvt :f64 :f32 ((wrap 32 src))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp-cvt :f64 :f32 ((bit-field src 32 32))) (byte 64 64) dest)))
 
 (defx86 cvtsd2si.r32.xmm/m64 "F2 0F 2D /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTSD2SI r32, xmm1/m64") (:page "CVTSD2SI") (:opsize 32) (:vlen 128) (:cpuid :sse2)
-  (:unread "no Operation section for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed ((wrap 64 src))) (byte 32 0) dest)))
 
 (defx86 cvtsd2si.r64.xmm/m64 "F2 REX.W 0F 2D /r"
   ((dest :reg gpr 64 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTSD2SI r64, xmm1/m64") (:page "CVTSD2SI") (:opsize 64) (:vlen 128) (:cpuid :sse2)
-  (:unread "no Operation section for this form"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed ((wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 cvtsd2ss.xmm.xmm/m64 "F2 0F 5A /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "CVTSD2SS xmm1, xmm2/m64") (:page "CVTSD2SS") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function Convert_Double_Precision_To_Single_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-cvt :f32 :f64 ((wrap 64 src))) (byte 32 0) dest)))
 
 (defx86 cvtsi2sd.xmm.r32/m32 "F2 0F 2A /r"
   ((dest :reg vec 128 :w) (src :rm gpr 32 :r :mem 32))
   (:asm "CVTSI2SD xmm1, r32/m32") (:page "CVTSI2SD") (:opsize 32) (:vlen 128) (:cpuid :sse2)
-  (:unread "the function Convert_Integer_To_Double_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 32 src))) (byte 64 0) dest)))
 
 (defx86 cvtsi2sd.xmm.r/m64 "F2 REX.W 0F 2A /r"
   ((dest :reg vec 128 :w) (src :rm gpr 64 :r :mem 64))
   (:asm "CVTSI2SD xmm1, r/m64") (:page "CVTSI2SD") (:opsize 64) (:vlen 128) (:cpuid :sse2)
-  (:unread "the function Convert_Integer_To_Double_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-from-int :f64 ((sext 64 src))) (byte 64 0) dest)))
 
 (defx86 cvtsi2ss.xmm.r/m32 "F3 0F 2A /r"
   ((dest :reg vec 128 :w) (src :rm gpr 32 :r :mem 32))
   (:asm "CVTSI2SS xmm1, r/m32") (:page "CVTSI2SS") (:opsize 32) (:vlen 128) (:cpuid :sse)
-  (:unread "the function Convert_Integer_To_Single_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-from-int :f32 ((sext 32 src))) (byte 32 0) dest)))
 
 (defx86 cvtsi2ss.xmm.r/m64 "F3 REX.W 0F 2A /r"
   ((dest :reg vec 128 :w) (src :rm gpr 64 :r :mem 64))
   (:asm "CVTSI2SS xmm1, r/m64") (:page "CVTSI2SS") (:opsize 64) (:vlen 128) (:cpuid :sse)
-  (:unread "the function Convert_Integer_To_Single_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-from-int :f32 ((sext 64 src))) (byte 32 0) dest)))
 
 (defx86 cvtss2sd.xmm.xmm/m32 "F3 0F 5A /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "CVTSS2SD xmm1, xmm2/m32") (:page "CVTSS2SD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function Convert_Single_Precision_To_Double_Precision_Floating_Point"))
+  (setq dest (dpb (x86-fp-cvt :f64 :f32 ((wrap 32 src))) (byte 64 0) dest)))
 
 (defx86 cvtss2si.r32.xmm/m32 "F3 0F 2D /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r :mem 32))
   (:asm "CVTSS2SI r32, xmm1/m32") (:page "CVTSS2SI") (:opsize 32) (:vlen 128) (:cpuid :sse)
-  (:unread "no Operation section for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed ((wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 cvtss2si.r64.xmm/m32 "F3 REX.W 0F 2D /r"
   ((dest :reg gpr 64 :w) (src :rm vec 128 :r :mem 32))
   (:asm "CVTSS2SI r64, xmm1/m32") (:page "CVTSS2SI") (:opsize 64) (:vlen 128) (:cpuid :sse)
-  (:unread "no Operation section for this form"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed ((wrap 32 src))) (byte 64 0) dest)))
 
 (defx86 cvttpd2dq.xmm.xmm/m128 "66 0F E6 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "CVTTPD2DQ xmm1, xmm2/m128") (:page "CVTTPD2DQ") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed :truncate ((wrap 64 src))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed :truncate ((bit-field src 64 64))) (byte 32 32) dest))
+  (setq dest (dpb 0 (byte 64 64) dest)))
 
 (defx86 cvttps2dq.xmm.xmm/m128 "F3 0F 5B /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "CVTTPS2DQ xmm1, xmm2/m128") (:page "CVTTPS2DQ") (:vlen 128) (:cpuid :sse2)
-  (:unread "a condition in words: * merging - masking *"))
+  (setq dest (vmap 32 (lambda (a) (x86-fp-to-int :f32 32 :signed :truncate (a))) src)))
 
 (defx86 cvttsd2si.r32.xmm/m64 "F2 0F 2C /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTTSD2SI r32, xmm1/m64") (:page "CVTTSD2SI") (:opsize 32) (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) CVTTSD2SI ( All Versions )"))
+  (setq dest (dpb (x86-fp-to-int :f64 32 :signed :truncate ((wrap 64 src))) (byte 32 0) dest)))
 
 (defx86 cvttsd2si.r64.xmm/m64 "F2 REX.W 0F 2C /r"
   ((dest :reg gpr 64 :w) (src :rm vec 128 :r :mem 64))
   (:asm "CVTTSD2SI r64, xmm1/m64") (:page "CVTTSD2SI") (:opsize 64) (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) CVTTSD2SI ( All Versions )"))
+  (setq dest (dpb (x86-fp-to-int :f64 64 :signed :truncate ((wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 cvttss2si.r32.xmm/m32 "F3 0F 2C /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r :mem 32))
   (:asm "CVTTSS2SI r32, xmm1/m32") (:page "CVTTSS2SI") (:opsize 32) (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) CVTTSS2SI ( All Versions )"))
+  (setq dest (dpb (x86-fp-to-int :f32 32 :signed :truncate ((wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 cvttss2si.r64.xmm/m32 "F3 REX.W 0F 2C /r"
   ((dest :reg gpr 64 :w) (src :rm vec 128 :r :mem 32))
   (:asm "CVTTSS2SI r64, xmm1/m32") (:page "CVTTSS2SI") (:opsize 64) (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) CVTTSS2SI ( All Versions )"))
+  (setq dest (dpb (x86-fp-to-int :f32 64 :signed :truncate ((wrap 32 src))) (byte 64 0) dest)))
 
 (defx86 divpd.xmm.xmm/m128 "66 0F 5E /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "DIVPD xmm1, xmm2/m128") (:page "DIVPD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (vmap 64 (lambda (a b) (f64-bits (/ (bits-f64 a) (bits-f64 b)))) dest src)))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp fdiv :f64 (a b))) dest src)))
 
 (defx86 divps.xmm.xmm/m128 "NP 0F 5E /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "DIVPS xmm1, xmm2/m128") (:page "DIVPS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (vmap 32 (lambda (a b) (f32-bits (/ (bits-f32 a) (bits-f32 b)))) dest src)))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp fdiv :f32 (a b))) dest src)))
 
 (defx86 divsd.xmm.xmm/m64 "F2 0F 5E /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "DIVSD xmm1, xmm2/m64") (:page "DIVSD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (dpb (f64-bits (/ (bits-f64 (wrap 64 dest)) (bits-f64 (wrap 64 src)))) (byte 64 0) dest)))
+  (setq dest (dpb (x86-fp fdiv :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 divss.xmm.xmm/m32 "F3 0F 5E /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "DIVSS xmm1, xmm2/m32") (:page "DIVSS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (dpb (f32-bits (/ (bits-f32 (wrap 32 dest)) (bits-f32 (wrap 32 src)))) (byte 32 0) dest)))
+  (setq dest (dpb (x86-fp fdiv :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 dppd.xmm.xmm/m128.imm8 "66 0F 3A 41 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -301,34 +369,30 @@
 (defx86 haddpd.xmm.xmm/m128 "66 0F 7C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "HADDPD xmm1, xmm2/m128") (:page "HADDPD") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f64-bits (+ (bits-f64 (bit-field dest 64 64)) (bits-f64 (wrap 64 dest)))) (byte 64 0) dest))
-  (setq dest (dpb (f64-bits (+ (bits-f64 (bit-field src 64 64)) (bits-f64 (wrap 64 src)))) (byte 64 64) dest)))
+  (setq dest (dpb (x86-fp fadd :f64 ((wrap 64 dest) (bit-field dest 64 64))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp fadd :f64 ((wrap 64 src) (bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 haddps.xmm.xmm/m128 "F2 0F 7C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "HADDPS xmm1, xmm2/m128") (:page "HADDPS") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field dest 32 32)) (bits-f32 (wrap 32 dest)))) (byte 32 0) dest))
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field dest 96 32)) (bits-f32 (bit-field dest 64 32)))) (byte 32 32) dest))
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field src 32 32)) (bits-f32 (wrap 32 src)))) (byte 32 64) dest))
-  (setq dest (dpb (f32-bits (+ (bits-f32 (bit-field src 96 32)) (bits-f32 (bit-field src 64 32)))) (byte 32 96) dest)))
+  (setq dest (dpb (x86-fp fadd :f32 ((wrap 32 dest) (bit-field dest 32 32))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field dest 64 32) (bit-field dest 96 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((wrap 32 src) (bit-field src 32 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp fadd :f32 ((bit-field src 64 32) (bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 hsubpd.xmm.xmm/m128 "66 0F 7D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "HSUBPD xmm1, xmm2/m128") (:page "HSUBPD") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f64-bits (- (bits-f64 (wrap 64 dest)) (bits-f64 (bit-field dest 64 64)))) (byte 64 0) dest))
-  (setq dest (dpb (f64-bits (- (bits-f64 (wrap 64 src)) (bits-f64 (bit-field src 64 64)))) (byte 64 64) dest)))
+  (setq dest (dpb (x86-fp fsub :f64 ((wrap 64 dest) (bit-field dest 64 64))) (byte 64 0) dest))
+  (setq dest (dpb (x86-fp fsub :f64 ((wrap 64 src) (bit-field src 64 64))) (byte 64 64) dest)))
 
 (defx86 hsubps.xmm.xmm/m128 "F2 0F 7D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "HSUBPS xmm1, xmm2/m128") (:page "HSUBPS") (:vlen 128) (:cpuid :sse3)
-  (:float)
-  (setq dest (dpb (f32-bits (- (bits-f32 (wrap 32 dest)) (bits-f32 (bit-field dest 32 32)))) (byte 32 0) dest))
-  (setq dest (dpb (f32-bits (- (bits-f32 (bit-field dest 64 32)) (bits-f32 (bit-field dest 96 32)))) (byte 32 32) dest))
-  (setq dest (dpb (f32-bits (- (bits-f32 (wrap 32 src)) (bits-f32 (bit-field src 32 32)))) (byte 32 64) dest))
-  (setq dest (dpb (f32-bits (- (bits-f32 (bit-field src 64 32)) (bits-f32 (bit-field src 96 32)))) (byte 32 96) dest)))
+  (setq dest (dpb (x86-fp fsub :f32 ((wrap 32 dest) (bit-field dest 32 32))) (byte 32 0) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field dest 64 32) (bit-field dest 96 32))) (byte 32 32) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((wrap 32 src) (bit-field src 32 32))) (byte 32 64) dest))
+  (setq dest (dpb (x86-fp fsub :f32 ((bit-field src 64 32) (bit-field src 96 32))) (byte 32 96) dest)))
 
 (defx86 insertps.xmm.xmm/m32.imm8 "66 0F 3A 21 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 32) (src2 :imm imm 8 :r))
@@ -348,62 +412,62 @@
 (defx86 maxpd.xmm.xmm/m128 "66 0F 5F /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MAXPD xmm1, xmm2/m128") (:page "MAXPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function MAX"))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp-max :f64 (a b))) dest src)))
 
 (defx86 maxps.xmm.xmm/m128 "NP 0F 5F /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MAXPS xmm1, xmm2/m128") (:page "MAXPS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function MAX"))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp-max :f32 (a b))) dest src)))
 
 (defx86 maxsd.xmm.xmm/m64 "F2 0F 5F /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "MAXSD xmm1, xmm2/m64") (:page "MAXSD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function MAX"))
+  (setq dest (dpb (x86-fp-max :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 maxss.xmm.xmm/m32 "F3 0F 5F /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "MAXSS xmm1, xmm2/m32") (:page "MAXSS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function MAX"))
+  (setq dest (dpb (x86-fp-max :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 minpd.xmm.xmm/m128 "66 0F 5D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MINPD xmm1, xmm2/m128") (:page "MINPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function MIN"))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp-min :f64 (a b))) dest src)))
 
 (defx86 minps.xmm.xmm/m128 "NP 0F 5D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MINPS xmm1, xmm2/m128") (:page "MINPS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function MIN"))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp-min :f32 (a b))) dest src)))
 
 (defx86 minsd.xmm.xmm/m64 "F2 0F 5D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "MINSD xmm1, xmm2/m64") (:page "MINSD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function MIN"))
+  (setq dest (dpb (x86-fp-min :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 minss.xmm.xmm/m32 "F3 0F 5D /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "MINSS xmm1, xmm2/m32") (:page "MINSS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function MIN"))
+  (setq dest (dpb (x86-fp-min :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 movapd.xmm.xmm/m128 "66 0F 28 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "MOVAPD xmm1, xmm2/m128") (:page "MOVAPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) MOVAPD ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movapd.xmm/m128.xmm "66 0F 29 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "MOVAPD xmm2/m128, xmm1") (:page "MOVAPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) MOVAPD ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movaps.xmm.xmm/m128 "NP 0F 28 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "MOVAPS xmm1, xmm2/m128") (:page "MOVAPS") (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) MOVAPS ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movaps.xmm/m128.xmm "NP 0F 29 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "MOVAPS xmm2/m128, xmm1") (:page "MOVAPS") (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) MOVAPS ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movddup.xmm.xmm/m64 "F2 0F 12 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
@@ -504,12 +568,12 @@
 (defx86 movmskpd.reg.xmm "66 0F 50 /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r))
   (:asm "MOVMSKPD reg, xmm") (:page "MOVMSKPD") (:opsize 32) (:vlen 128) (:cpuid :sse2)
-  (:unread "no Operation section for this form"))
+  (:unread "the name r32"))
 
 (defx86 movmskps.reg.xmm "NP 0F 50 /r"
   ((dest :reg gpr 32 :w) (src :rm vec 128 :r))
   (:asm "MOVMSKPS reg, xmm") (:page "MOVMSKPS") (:opsize 32) (:vlen 128) (:cpuid :sse)
-  (:unread "no Operation section for this form"))
+  (:unread "the name r32"))
 
 (defx86 movntdq.m128.xmm "66 0F E7 /r"
   ((dest :rm mem 128 :w :mem 128) (src :reg vec 128 :r))
@@ -590,22 +654,22 @@
 (defx86 movupd.xmm.xmm/m128 "66 0F 10 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "MOVUPD xmm1, xmm2/m128") (:page "MOVUPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) MOVUPD ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movupd.xmm/m128.xmm "66 0F 11 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "MOVUPD xmm2/m128, xmm1") (:page "MOVUPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) MOVUPD ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movups.xmm.xmm/m128 "NP 0F 10 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "MOVUPS xmm1, xmm2/m128") (:page "MOVUPS") (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) MOVUPS ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 movups.xmm/m128.xmm "NP 0F 11 /r"
   ((dest :rm vec 128 :w :mem 128) (src :reg vec 128 :r))
   (:asm "MOVUPS xmm2/m128, xmm1") (:page "MOVUPS") (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) MOVUPS ( 128 - bit Store - Form Version )"))
+  (setq dest (dpb src (byte 128 0) dest)))
 
 (defx86 mpsadbw.xmm.xmm/m128.imm8 "66 0F 3A 42 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -615,26 +679,22 @@
 (defx86 mulpd.xmm.xmm/m128 "66 0F 59 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MULPD xmm1, xmm2/m128") (:page "MULPD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (vmap 64 (lambda (a b) (f64-bits (* (bits-f64 a) (bits-f64 b)))) dest src)))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp fmul :f64 (a b))) dest src)))
 
 (defx86 mulps.xmm.xmm/m128 "NP 0F 59 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "MULPS xmm1, xmm2/m128") (:page "MULPS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (vmap 32 (lambda (a b) (f32-bits (* (bits-f32 a) (bits-f32 b)))) dest src)))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp fmul :f32 (a b))) dest src)))
 
 (defx86 mulsd.xmm.xmm/m64 "F2 0F 59 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "MULSD xmm1, xmm2/m64") (:page "MULSD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (dpb (f64-bits (* (bits-f64 (wrap 64 dest)) (bits-f64 (wrap 64 src)))) (byte 64 0) dest)))
+  (setq dest (dpb (x86-fp fmul :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 mulss.xmm.xmm/m32 "F3 0F 59 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "MULSS xmm1, xmm2/m32") (:page "MULSS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (dpb (f32-bits (* (bits-f32 (wrap 32 dest)) (bits-f32 (wrap 32 src)))) (byte 32 0) dest)))
+  (setq dest (dpb (x86-fp fmul :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 orpd.xmm.xmm/m128 "66 0F 56/r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1066,62 +1126,62 @@
 (defx86 pmovsxbw.xmm.xmm/m64 "66 0F 38 20 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVSXBW xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_BYTE_to_WORD"))
 
 (defx86 pmovsxbd.xmm.xmm/m32 "66 0F 38 21 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "PMOVSXBD xmm1, xmm2/m32") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_BYTE_to_DWORD"))
 
 (defx86 pmovsxbq.xmm.xmm/m16 "66 0F 38 22 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 16))
   (:asm "PMOVSXBQ xmm1, xmm2/m16") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_BYTE_to_QWORD"))
 
 (defx86 pmovsxwd.xmm.xmm/m64 "66 0F 38 23/r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVSXWD xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_WORD_to_DWORD"))
 
 (defx86 pmovsxwq.xmm.xmm/m32 "66 0F 38 24 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "PMOVSXWQ xmm1, xmm2/m32") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_WORD_to_QWORD"))
 
 (defx86 pmovsxdq.xmm.xmm/m64 "66 0F 38 25 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVSXDQ xmm1, xmm2/m64") (:page "PMOVSX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Sign_Extend_DWORD_to_QWORD"))
 
 (defx86 pmovzxbw.xmm.xmm/m64 "66 0F 38 30 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVZXBW xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_BYTE_to_WORD"))
 
 (defx86 pmovzxbd.xmm.xmm/m32 "66 0F 38 31 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "PMOVZXBD xmm1, xmm2/m32") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_BYTE_to_DWORD"))
 
 (defx86 pmovzxbq.xmm.xmm/m16 "66 0F 38 32 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 16))
   (:asm "PMOVZXBQ xmm1, xmm2/m16") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_BYTE_to_QWORD"))
 
 (defx86 pmovzxwd.xmm.xmm/m64 "66 0F 38 33 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVZXWD xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_WORD_to_DWORD"))
 
 (defx86 pmovzxwq.xmm.xmm/m32 "66 0F 38 34 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "PMOVZXWQ xmm1, xmm2/m32") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_WORD_to_QWORD"))
 
 (defx86 pmovzxdq.xmm.xmm/m64 "66 0F 38 35 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "PMOVZXDQ xmm1, xmm2/m64") (:page "PMOVZX") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "an empty section"))
+  (:unread "a statement: Packed_Zero_Extend_DWORD_to_QWORD"))
 
 (defx86 pmuldq.xmm.xmm/m128 "66 0F 38 28 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1449,7 +1509,7 @@
 (defx86 ptest.xmm.xmm/m128 "66 0F 38 17 /r"
   ((dest :reg vec 128 :r) (src :rm vec 128 :r :mem 128))
   (:asm "PTEST xmm1, xmm2/m128") (:page "PTEST") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "no Operation section for this form"))
+  (:unread "a condition in words: SRC [ 127 : 0 ] BITWISE"))
 
 (defx86 punpckhbw.xmm.xmm/m128 "66 0F 68 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1529,32 +1589,32 @@
 (defx86 roundpd.xmm.xmm/m128.imm8 "66 0F 3A 09 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "ROUNDPD xmm1, xmm2/m128, imm8") (:page "ROUNDPD") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "a condition in words: RoundToInteger ( SRC [ 63 : 0 ] ] , ROUND_CONTROL"))
+  (setq dest (vmap 64 (lambda (a) (x86-fp-round :f64 src2 (a))) src1)))
 
 (defx86 roundps.xmm.xmm/m128.imm8 "66 0F 3A 08 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "ROUNDPS xmm1, xmm2/m128, imm8") (:page "ROUNDPS") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "the name ROUND_CONTROL"))
+  (setq dest (vmap 32 (lambda (a) (x86-fp-round :f32 src2 (a))) src1)))
 
 (defx86 roundsd.xmm.xmm/m64.imm8 "66 0F 3A 0B /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 64) (src2 :imm imm 8 :r))
   (:asm "ROUNDSD xmm1, xmm2/m64, imm8") (:page "ROUNDSD") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "the name ROUND_CONTROL"))
+  (setq dest (dpb (x86-fp-round :f64 src2 ((wrap 64 src1))) (byte 64 0) dest)))
 
 (defx86 roundss.xmm.xmm/m32.imm8 "66 0F 3A 0A /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 32) (src2 :imm imm 8 :r))
   (:asm "ROUNDSS xmm1, xmm2/m32, imm8") (:page "ROUNDSS") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "the name ROUND_CONTROL"))
+  (setq dest (dpb (x86-fp-round :f32 src2 ((wrap 32 src1))) (byte 32 0) dest)))
 
 (defx86 rsqrtps.xmm.xmm/m128 "NP 0F 52 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "RSQRTPS xmm1, xmm2/m128") (:page "RSQRTPS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function SQRT"))
+  (:unread "the function APPROXIMATE"))
 
 (defx86 rsqrtss.xmm.xmm/m32 "F3 0F 52 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "RSQRTSS xmm1, xmm2/m32") (:page "RSQRTSS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function SQRT"))
+  (:unread "the function APPROXIMATE"))
 
 (defx86 sha1msg1.xmm.xmm/m128 "NP 0F 38 C9 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1614,56 +1674,92 @@
 (defx86 sqrtpd.xmm.xmm/m128 "66 0F 51 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "SQRTPD xmm1, xmm2/m128") (:page "SQRTPD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function SQRT"))
+  (setq dest (vmap 64 (lambda (a) (x86-fp fsqrt :f64 (a))) src)))
 
 (defx86 sqrtps.xmm.xmm/m128 "NP 0F 51 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "SQRTPS xmm1, xmm2/m128") (:page "SQRTPS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function SQRT"))
+  (setq dest (vmap 32 (lambda (a) (x86-fp fsqrt :f32 (a))) src)))
 
 (defx86 sqrtsd.xmm.xmm/m64 "F2 0F 51/r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 64))
   (:asm "SQRTSD xmm1, xmm2/m64") (:page "SQRTSD") (:vlen 128) (:cpuid :sse2)
-  (:unread "the function SQRT"))
+  (setq dest (dpb (x86-fp fsqrt :f64 ((wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 sqrtss.xmm.xmm/m32 "F3 0F 51 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 32))
   (:asm "SQRTSS xmm1, xmm2/m32") (:page "SQRTSS") (:vlen 128) (:cpuid :sse)
-  (:unread "the function SQRT"))
+  (setq dest (dpb (x86-fp fsqrt :f32 ((wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 subpd.xmm.xmm/m128 "66 0F 5C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "SUBPD xmm1, xmm2/m128") (:page "SUBPD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (vmap 64 (lambda (a b) (f64-bits (- (bits-f64 a) (bits-f64 b)))) dest src)))
+  (setq dest (vmap 64 (lambda (a b) (x86-fp fsub :f64 (a b))) dest src)))
 
 (defx86 subps.xmm.xmm/m128 "NP 0F 5C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "SUBPS xmm1, xmm2/m128") (:page "SUBPS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (vmap 32 (lambda (a b) (f32-bits (- (bits-f32 a) (bits-f32 b)))) dest src)))
+  (setq dest (vmap 32 (lambda (a b) (x86-fp fsub :f32 (a b))) dest src)))
 
 (defx86 subsd.xmm.xmm/m64 "F2 0F 5C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 64))
   (:asm "SUBSD xmm1, xmm2/m64") (:page "SUBSD") (:vlen 128) (:cpuid :sse2)
-  (:float)
-  (setq dest (dpb (f64-bits (- (bits-f64 (wrap 64 dest)) (bits-f64 (wrap 64 src)))) (byte 64 0) dest)))
+  (setq dest (dpb (x86-fp fsub :f64 ((wrap 64 dest) (wrap 64 src))) (byte 64 0) dest)))
 
 (defx86 subss.xmm.xmm/m32 "F3 0F 5C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 32))
   (:asm "SUBSS xmm1, xmm2/m32") (:page "SUBSS") (:vlen 128) (:cpuid :sse)
-  (:float)
-  (setq dest (dpb (f32-bits (- (bits-f32 (wrap 32 dest)) (bits-f32 (wrap 32 src)))) (byte 32 0) dest)))
+  (setq dest (dpb (x86-fp fsub :f32 ((wrap 32 dest) (wrap 32 src))) (byte 32 0) dest)))
 
 (defx86 ucomisd.xmm.xmm/m64 "66 0F 2E /r"
   ((dest :reg vec 128 :r) (src :rm vec 128 :r :mem 64))
   (:asm "UCOMISD xmm1, xmm2/m64") (:page "UCOMISD") (:vlen 128) (:cpuid :sse2)
-  (:unread "a statement: ( V ) UCOMISD ( All Versions )"))
+  (let ((result 0))
+    (setq result (x86-fp-compare :f64 :quiet ((wrap 64 dest) (wrap 64 src))))
+    (when (= result 0)
+      (setq zf 1)
+      (setq pf 1)
+      (setq cf 1))
+    (when (= result 1)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 0))
+    (when (= result 2)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 1))
+    (when (= result 3)
+      (setq zf 1)
+      (setq pf 0)
+      (setq cf 0))
+    (setq of 0)
+    (setq af 0)
+    (setq sf 0)))
 
 (defx86 ucomiss.xmm.xmm/m32 "NP 0F 2E /r"
   ((dest :reg vec 128 :r) (src :rm vec 128 :r :mem 32))
   (:asm "UCOMISS xmm1, xmm2/m32") (:page "UCOMISS") (:vlen 128) (:cpuid :sse)
-  (:unread "a statement: ( V ) UCOMISS ( All Versions )"))
+  (let ((result 0))
+    (setq result (x86-fp-compare :f32 :quiet ((wrap 32 dest) (wrap 32 src))))
+    (when (= result 0)
+      (setq zf 1)
+      (setq pf 1)
+      (setq cf 1))
+    (when (= result 1)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 0))
+    (when (= result 2)
+      (setq zf 0)
+      (setq pf 0)
+      (setq cf 1))
+    (when (= result 3)
+      (setq zf 1)
+      (setq pf 0)
+      (setq cf 0))
+    (setq of 0)
+    (setq af 0)
+    (setq sf 0)))
 
 (defx86 unpckhpd.xmm.xmm/m128 "66 0F 15 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1703,4 +1799,4 @@
   (:asm "XORPS xmm1, xmm2/m128") (:page "XORPS") (:vlen 128) (:cpuid :sse)
   (:unread "a condition in words: SRC1 [ 31 : 0 ] BITWISE XOR SRC2 [ 31 : 0 ]"))
 
-;;; 278 forms: 102 with semantics, 176 unread
+;;; 278 forms: 155 with semantics, 123 unread

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The presenter: a hand-built RSX frame through it, against the reference
 # device and Vulkan (golden output), and lowered with the vulkan resolute
-# on the real device (pixels of the shown frame against gpu.out).
+# on the real device (pixels of the shown frame against gpu.out); the PS1
+# GPU's primitives through its exact rasterizer against the reference.
 set(present_t ${CMAKE_CURRENT_LIST_DIR})
-set(present_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RSXSPV} ${XSPE_PRESENT} ${XSPE_PS3})
+set(present_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RSXSPV}
+    ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
 xspe_eval_test(present_trace ${present_lisp} ${present_t}/frame.lisp ${present_t}/trace.lisp)
 
 find_library(XSPE_VULKAN_LIB vulkan)
@@ -21,6 +23,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${present_lisp};${present_t}/texgpu.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texgpu -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
+    # reference rasterizer, VRAM compared (raster.lisp)
+    add_test(NAME present_raster
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_PSXGPU};${present_t}/raster.lisp"
+            -DEXPECTED=${present_t}/raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/raster -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the device layer with the SDL3 window compiles; SDL3 audio out plays
     find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
     find_library(XSPE_SDL3_LIBRARY SDL3)

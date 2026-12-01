@@ -10,7 +10,7 @@
     #:+psmct32+ #:+psmct24+ #:+psmct16+ #:+psmct16s+ #:+psmt8+ #:+psmt4+ #:+psmt8h+ #:+psmt4hl+
     #:+psmt4hh+ #:+psmz32+ #:+psmz24+ #:+psmz16+ #:+psmz16s+
     ;; local memory (lmem.lisp)
-    #:gs-addr32 #:gs-addr16 #:gs-addr8 #:gs-addr4 #:gs-read-pixel #:gs-write-pixel #:gs-psm-bits
+    #:gs-read-pixel #:gs-write-pixel #:gs-psm-bits
     #:gs-mem-read8 #:gs-mem-write8 #:gs-color32
     ;; registers (regs.lisp): the ISA
     #:defgsreg #:gs-write #:gs-reg-name #:gs-reg-addresses #:gs-reg-fields

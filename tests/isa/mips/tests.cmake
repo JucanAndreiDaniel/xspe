@@ -82,6 +82,8 @@ if(r3000a IN_LIST XSPE_MIPS_MODELS AND EXISTS "${XSPE_TEST_PS1_DISC}")
 endif()
 xspe_eval_test(mips_mmi ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/mmi.lisp)
 xspe_eval_test(mips_fpu ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/fpu.lisp)
+# eefloat.lisp (primitives and rules) against the integer implementation it replaced
+xspe_eval_test(mips_eefloat ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/eeref.lisp)
 xspe_eval_test(mips_vu0 ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/vu0.lisp)
 # an R5900 program (MIPS III, MMI, FPU, VU0) evaluated and lowered to C
 xspe_eval_test(mips_eeprog ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/eeprog.lisp ${mips_t}/run.lisp)

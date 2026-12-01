@@ -1,0 +1,14 @@
+# COMISD—Compare Scalar Ordered Double Precision Floating-Point Values and Set EFLAGS -- override
+# L-19: 'RESULT := OrderedCompare(DEST[63:0] <> SRC[63:0]) { CASE (RESULT) OF UNORDERED: ZF,PF,CF := 111; ...
+# ESAC; OF, AF, SF := 0; }': a comparison of two operands written as one, a block after it, flags assigned three at a
+# time. The same in the notation: the compare of the two operands, then each flag.
+@operation
+COMISD (All Versions)
+RESULT := OrderedCompare(DEST[63:0], SRC[63:0]);
+IF RESULT = UNORDERED THEN ZF := 1; PF := 1; CF := 1; FI;
+IF RESULT = GREATER_THAN THEN ZF := 0; PF := 0; CF := 0; FI;
+IF RESULT = LESS_THAN THEN ZF := 0; PF := 0; CF := 1; FI;
+IF RESULT = EQUAL THEN ZF := 1; PF := 0; CF := 0; FI;
+OF := 0;
+AF := 0;
+SF := 0;

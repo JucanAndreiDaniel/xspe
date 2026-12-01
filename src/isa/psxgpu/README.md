@@ -28,7 +28,7 @@ Package `ISA.PSXGPU` (uses `CL` and `CORE`). Pair name: `psxgpu`.
   ...)                                   ; (word i): parameter word i, CPU the GPU, GFX its state
 
 (defgp0 draw-mode "11100001 .......... flip:2 tbx2:1 dfe:1 dtd:1 tpf:2 abr:2 tby:1 tbx:4" ()
-  (gpu-set-texpage cpu insn) ...)        ; GP0(E1h): the abstract state's raster2d group and blend 0
+  (gpu-set-texpage cpu insn) ...)        ; GP0(E1h): the abstract state's texture 0 and combine
 ```
 
 The encoding is the first word's (MSB first, as every ISA's); `:words` is
@@ -41,20 +41,28 @@ terminator; each data word stores two pixels.
 
 ## The abstract graphics state
 
-The drawing environment lives in the core's abstract graphics state, so
-that a presenter (Vulkan) can match it as it matches the RSX's:
+Every command says what it means in the core's abstract graphics state
+([docs/gfx.md](../../../docs/gfx.md), `src/core/gfx.lisp`), the one model
+of rasterization the RSX and the GS write too; the reference rasterizer
+draws what the state says, and so does a presenter (`src/present`):
 
 | PS1 | Abstract state |
 |---|---|
 | drawing area (E3h, E4h) | `scissor 0` (inclusive corners to x, y, width, height) |
-| semi-transparency (E1h bits 5-6) | `blend 0` (0 B/2+F/2: constant 0.5 both; 1 B+F; 2 B-F: reverse subtract; 3 B+F/4: constant 0.25) and `raster2d semi-mode` |
-| drawing offset (E5h) | `raster2d offset-x`, `offset-y` |
-| dither, mask set/check, texture page and depth, texture window, drawing to the display area, texture disable | `raster2d ...` |
-| the primitive's topology | `primitive topology` (triangle list, line list/strip, quad list for rectangles) |
+| drawing offset (E5h) | `coordinates offset-x`, `offset-y` (already added to the vertices) |
+| texture page (E1h, a polygon's) | `texture 0`: address (64-halfword and 256-line steps), format `index4`, `index8` or `a1b5g5r5`, linear, pitch 2048, 256 x 256; `zero-discard` (texel 0000h) |
+| CLUT (a textured primitive's) | `texture 0 clut-address`, `clut-format` `a1b5g5r5` |
+| texture window (E2h) | `sampler 0`: `region-repeat`, `region-u0` = NOT mask, `region-u1` = offset AND mask |
+| semi-transparency (E1h bits 5-6) | `combine`: ((A - B) * C >> 7) + D on 5-bit channels; B/2+F/2, B+F, B-F, B+F/4 are its cases; `select` `source-alpha-msb` for textured primitives (the texel's bit 15) |
+| mask set and check (E6h) | `mask-bit force`, `test` (`pass` 0) |
+| dithering (E1h bit 9) | `raster dither` for a primitive that is shaded or modulated; `dither-matrix` the 4x4 matrix |
+| VRAM | `color-target 0` `a1b5g5r5`, `attachment 0` at 0, pitch 2048, linear |
+| a primitive | `immediate` vertices (x y with the offset, colour, u v), `primitive topology` (triangle list; a quad a strip; line list; `rectangle-list` of two corners), `texture 0 enable` and `function` (`decal` raw, `modulate`), `raster shade-model`, `combine enable`; then `gfx-draw` |
 
-`raster2d` is the group added to `src/core/gfx.lisp` for a 2D rasterizer
-drawing into its own frame buffer; it is a binding group (a presenter holds
-it per draw, no pipeline does).
+`gpu-primitive` writes a primitive's part, `gpu-init-gfx` (at GP1(00h))
+what never changes. GPUSTAT keeps the bits that are not drawing state
+(drawing to the display area, texture disable); GP1(10h) reads the texture
+window back as written (`gpu-window`).
 
 ## The reference rasterizer (`raster.lisp`)
 
@@ -100,7 +108,4 @@ window, drawing area, offset) and 7 (version 2).
 The GPU's timing (commands take no time; GPUSTAT's busy bits are never
 set), the texture cache (GP0(01h) does nothing, so self-modifying textures
 show at once), interlaced drawing (GP1(08h) bit 5 does not skip lines),
-24-bit drawing, the v2 GPU's 2 MiB VRAM and texture flips, PS1 texel
-formats as `texfmt.lisp` codes (the texture page is in `raster2d`), and
-a Vulkan rasterization of the primitives (the presenter shows VRAM,
-src/sys/ps1/present.lisp).
+24-bit drawing, the v2 GPU's 2 MiB VRAM and texture flips.

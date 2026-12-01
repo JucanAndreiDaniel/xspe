@@ -23,7 +23,7 @@
 ;;;; PRESENT-PROGRAM-TEXTURE-MASK says which bindings the bound programs
 ;;;; sample, so that only those are prepared and pushed.
 
-(in-package :present)
+(in-package :rsxvk)
 
 (defmacro present-modules () 64)
 (defmacro present-ubo-align () (or (vk-limit isa.vk::min-uniform-buffer-offset-alignment) 256))

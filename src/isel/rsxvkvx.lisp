@@ -19,7 +19,7 @@
 ;;;; Vertex input has no component swizzle, so a plan keeps the RSX's
 ;;;; component order; missing components read (0, 0, 0, 1).
 
-(in-package :present)
+(in-package :rsxvk)
 
 (define-present-convert present-convert-vertex :vertex)
 

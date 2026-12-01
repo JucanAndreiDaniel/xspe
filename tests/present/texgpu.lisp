@@ -17,7 +17,7 @@
 ;;   vertex    the colour (array 3, through the vertex program) in F, SF, S1,
 ;;             UB and CMP formats
 
-(in-package :present)
+(in-package :rsxvk)
 
 (defconstant +local+ #xC0000000)
 

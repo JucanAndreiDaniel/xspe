@@ -9,7 +9,7 @@
 #                      x86 forms' :cpuid keywords (sse2;avx;avx2;fma;...);
 #                      all: every feature (no CPU can run every form chosen)
 #
-# Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defhostcpu ...),
+# Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defmodel host ...),
 # loaded by src/isa/x86/files.cmake; instruction selection uses only forms
 # whose :cpuid features it lists) and <build>/gen/hostcpu.h (the same as C
 # #defines, XSPE_GEN_DIR). Sets XSPE_HOST_COST_CPU: the cost model of
@@ -102,7 +102,8 @@ else()
 endif()
 set(lisp ";;;; hostcpu.lisp - the building CPU (cmake/hostcpu.cmake). GENERATED at configure time.
 (in-package :isa.x86)
-(defhostcpu :vendor \"${xspe_hc_vendor}\" :family ${xspe_hc_family} :model ${xspe_hc_model}
+(defmodel host :family x86 :isa x86 :role :host :vendor \"${xspe_hc_vendor}\"
+  :cpu-family ${xspe_hc_family} :cpu-model ${xspe_hc_model}
   :march \"${xspe_hc_march}\" :source \"${XSPE_X86_FEATURES}\"
   :features ${feat_lisp})
 ")

@@ -18,8 +18,7 @@
     #:disc-track-type #:disc-end-lba #:disc-root
     ;; pads and cards (sio.lisp)
     #:pad-buttons #:card-open #:*card-on* #:card-bytes #:*card-data* #:card-save-frame
-    ;; presenting (present.lisp)
-    #:ps1-present-open #:ps1-present-frame #:ps1-present-close #:ps1-present-poll #:*present-on*
-    #:ps1-frame-hash #:host-vkp-dump
+    ;; the picture (present.lisp)
+    #:ps1-frame-hash #:ps1-show
     ;; audio (spu.lisp)
     #:*audio-on*))

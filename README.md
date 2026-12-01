@@ -68,6 +68,7 @@ where it is used. Anything known only from memory is marked
 | [docs/meta.md](docs/meta.md) | The meta-recompiler: how ctil generates a recompiler from the descriptions; rules synthesised and proved (SAT) at build time, an RVSDG per region at run time, the plan |
 | [docs/rec.md](docs/rec.md) | The recompiler: x86-64 code from the isel plans, register map, trampolines, code cache |
 | [docs/cost.md](docs/cost.md) | Cost models of the host ISAs (from ucas), chosen at build time |
+| [docs/gfx.md](docs/gfx.md) | The abstract graphics state: one model of rasterization the RSX, the PS1 GPU, the GS and Vulkan write; combining, texels, formats and layouts, rasterization rules, exactness |
 | [docs/shade.md](docs/shade.md) | Shader programs: the abstract programmable pipeline, the RSX's vertex and fragment programs, their translation to SPIR-V |
 | [docs/texfmt.md](docs/texfmt.md) | Texture, vertex and surface formats: one vocabulary, derived host formats and conversions, layouts, the texture cache |
 | [docs/tests.md](docs/tests.md) | Tests: golden files, accepting output, the ECL oracle, generated files |

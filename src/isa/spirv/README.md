@@ -69,7 +69,7 @@ Type designators: `(:int w)`, `(:float w)`, `(:bool)`, `(:vec n T)`,
 (defspv OpIAddCarry (a b)                      ; struct result: one form per member
   (:int (w) (spv-members (wrap w (+ a b)) (carry-out w a b))))
 
-(defspv OpFAdd (a b) (:float (w) (fop w (a b) (+ a b))))
+(defspv OpFAdd (a b) (:float (w) (fop w (a b) (fadd (ffmt w) :rne a b))))
 
 (defspv (glsl FindUMsb) (value)
   (:int (w) :require (= w 32) (if (= value 0) (ones w) (- (1- w) (clz w value)))))
@@ -88,11 +88,15 @@ Type designators: `(:int w)`, `(:float w)`, `(:bool)`, `(:vec n T)`,
 * **`(:expand (rt ts lits) body...)`** is compile-time code. Given the
   result type, the operand types and the literal operands, it returns the
   form. Composites, `OpSelect` and `OpBitcast` use it.
-* Float templates inside a body: `(fval w x)`, `(fbits w f)` and
-  `(ffloat w x)` become `bits-f32`, `f32-bits` and `float`. `(fop w (vars)
-  expr options...)` is a float operation under the float environment (see
-  below). Its options are `:bits`, `:result :bool`/`:int`, `:rw`,
-  `:ulp tenths`, `:inexact` and `:guard (test result)`.
+* Float bodies are written with the kit's IEEE primitives on the
+  components' bits ([docs/float.md](../../../docs/float.md): `fadd`,
+  `fround-int`, `flt`, `fnan-p` ...); `(ffmt w)` in a template is the format
+  keyword of width w (`:f32`). `(fop w (vars) expr options...)` is a float
+  operation under the float environment (see below). Its options are
+  `:result :bool`/`:int` (a 1/0 or an integer instead of float bits),
+  `:rw`, `:ulp tenths`, `:inexact` and `:guard (test result)`.
+  `(fnonfinite w x)` is an infinity or NaN made on purpose (undefined in the
+  `:fast` environment).
 
 Instantiation gives the canonical tree that the matcher sees:
 
@@ -100,7 +104,7 @@ Instantiation gives the canonical tree that the matcher sees:
 (spv-sem-lambda 'OpIAdd 'v4i32)
 ;; => (lambda (a b) (declare ...) (vmap 32 (lambda (a b) (wrap 32 (+ a b))) a b))
 (spv-sem-lambda 'OpFAdd 'f32 :fenv '(:denorm :preserve :nan :preserve))
-;; => (lambda (a b) (declare ...) (f32-bits (+ (bits-f32 a) (bits-f32 b))))
+;; => (lambda (a b) (declare ...) (fadd :f32 :rne a b))
 (spv-eval (OpVectorShuffle v4i32 :ops (v4i32 v2i32) :lits (5 0 4 3)) x y)
 (define-spv-fn iadd-v4 (OpIAdd v4i32))
 ```
@@ -132,10 +136,20 @@ These stay as calls in the tree. The reference evaluator (ECL, `ctil
   infinity or NaN gives an undefined value, and the sign of zero is
   either. `:preserve` corresponds to `SignedZeroInfNanPreserve`.
 
-Exact operations are `OpFAdd`, `OpFSub`, `OpFMul`, comparisons,
-conversions, `FAbs`, `FMin`/`FMax`, `Floor`, `Ceil`, `Trunc` and
-`RoundEven`. `OpFDiv` is within 2.5 ULP. `OpFRem`, `OpFMod`, `Fma`,
-`FMix` and `Sqrt` are inherited. `InverseSqrt` is within 2 ULP.
+Rounding is to nearest even (`:rne`). Exact operations (the primitive
+itself) are `OpFAdd`, `OpFSub`, `OpFMul`, comparisons, conversions,
+`FAbs`, `FMin`/`FMax`/`FClamp` and `NMin`/`NMax`/`NClamp` (GLSL's
+definitions with the primitive's `<`, not IEEE minimum/maximum), `Floor`,
+`Ceil`, `Trunc`, `RoundEven` (`fround-int`), and `Round` (either tie rule).
+`OpFDiv` is within 2.5 ULP (x / 0 exact), `InverseSqrt` within 2 ULP:
+`spv-ulp` around the primitive formula. `OpFRem`, `OpFMod`, `Fma`
+(fused or not), `FMix`, `Fract` and `Sqrt` are inherited, and the
+transcendental functions (`Exp2`, `Log2`, `Sin`, `Cos`, `Pow`) bounded by
+[VKSPEC]: `spv-inexact` around the formula. A NaN result is the
+primitives' default NaN (Vulkan leaves the payload open). The
+transcendentals use `fexp2` `flog2` `fsin` `fcos` `fpow`, local helpers in
+src/core/shade.lisp until float.lisp has IEEE 754-2019's recommended
+operations.
 
 ## Encoder: `emit.lisp`
 
@@ -180,7 +194,7 @@ instruction whose length is only known at run time. A full section sets
 * f16 components (an f16 to f32 rounding helper is needed) and
   `RoundingModeRTZ`.
 * `OpDot`, matrix operations, `OpQuantizeToF16`, `OpSatConvert*`, the
-  Kernel-only `OpIsFinite`/`OpOrdered`/..., GLSL `NMin`/`NMax`/`NClamp`,
-  packing, `Fract`, `Step`, and transcendentals.
+  Kernel-only `OpIsFinite`/`OpOrdered`/..., packing, `Step`, and the other
+  transcendentals.
 * Image, memory, atomic, barrier and control-flow semantics. These are
   not needed for selection yet.

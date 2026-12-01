@@ -13,18 +13,20 @@ time and writes the translator that runs.
 | `src/isa/spirv/shade.lisp` | the pipeline in SPIR-V, at run time: registers, interface slots, uniform banks, samplers, control, a test harness |
 | `src/isel/rsxspv.lisp` | the pair at build time: RSX operations covered by SPIR-V tiles, the generated emitters |
 | `src/isel/rsxspvt.lisp` | the pair at run time: the translator (operands, writeback, precisions, control flow, the stage interface) |
-| `src/present/program.lisp` | modules per program and key, cached; constants uploaded per draw |
+| `src/isel/rsxvkpg.lisp` | modules per program and key, cached; constants uploaded per draw |
 
 ## The abstract programmable pipeline (`CORE`)
 
 **Values.** A shading value is a vec4: four IEEE singles in a v128, component
 x in lane 0 (the most significant, as `vec.lisp` numbers lanes). It is also
 how `src/isa/spirv` models a `v4f32`, so a lane-wise operation is the same
-`VMAP` on both sides. `FMAP` writes one over floats:
+`VMAP` on both sides. `FMAP` writes one, its body with the IEEE primitives
+on the lanes' bits ([float.md](float.md)), the same primitives SPIR-V's
+semantics use; `(fconst :f32 1.0)` is a constant's bits:
 
 ```lisp
-(fmap (a b) (* a b) x y)
-;; => (vmap 32 (lambda (a b) (f32-bits (* (bits-f32 a) (bits-f32 b)))) x y)
+(fmap (a b) (fmul :f32 :rne a b) x y)
+;; => (vmap 32 (lambda (a b) (fmul :f32 :rne a b)) x y)
 ```
 
 Swizzles (`VEC4-SWIZZLE`: component k of the result from bits 2k..2k+1 of
@@ -69,8 +71,9 @@ slot issues a vector and a scalar operation on shared sources, so the
 
 ```lisp
 (defvp vec vmad #x04 "Multiply and add, rounded twice"
-  (vp-vec-write (fmap (a b c) (+ (* a b) c) (vp-src 0) (vp-src 1) (vp-src 2))))
-(defvp sca srcp #x02 "Reciprocal" (vp-sca-write (fmap (c) (/ 1.0 c) (vp-srcx 2))))
+  (vp-vec-write (fmap (a b c) (fadd :f32 :rne (fmul :f32 :rne a b) c) (vp-src 0) (vp-src 1) (vp-src 2))))
+(defvp sca srcp #x02 "Reciprocal"
+  (vp-sca-write (fmap (c) (fdiv :f32 :rne (fconst :f32 1.0) c) (vp-srcx 2))))
 ```
 
 `VP-SRC` is a source (temporary, input, constant direct or through an
@@ -107,15 +110,17 @@ its sources is covered by SPIR-V tiles with the generic matcher
 becomes a branch of a generated emitter (`RSXSPV-PLAN-RSX-VPV` ...), C after
 ctil.
 
-One spelling needs normalisations, each an IEEE identity checked on samples
-(`isel_rsxspv`): a nested float operation is a lane of its own (single
-floats round each step, as SPIR-V's operations do); float literals are
-constant lanes; `f32-bits` distributes over `if`. On the SPIR-V side, under
-the environment the modules declare (NaNs and infinities preserved:
+Both sides are written with the same IEEE primitives, so a lane body
+matches as it is (float constants are their bits). On the SPIR-V side,
+under the environment the modules declare (NaNs and infinities preserved:
 `SignedZeroInfNanPreserve` [FLOATCTL] where the device supports it), the
-guards spelling IEEE behaviour out are the plain operation's behaviour:
-ordered comparisons are false on a NaN as `<` is, `/=` is the unordered
-not-equal, `x / 0` is the signed infinity, `Floor` is `F32-FLOOR`.
+guards spelling IEEE behaviour out are the primitive's own behaviour
+(`x / 0` is `fdiv`'s signed infinity, the square root of a negative number
+`fsqrt`'s NaN), each an IEEE identity checked on samples (`isel_rsxspv`).
+The RSX's own rules (MIN/MAX as `b < a ? b : a`, SGE as `b <= a`, the
+precision clamps, RCC's range) are written around the primitives in
+vp.lisp and fp.lisp; its transcendental functions use the local helpers
+`fexp2` `flog2` `fsin` `fcos` `fpow` (src/core/shade.lisp).
 
 **Pair policy.** The precision Vulkan allows an operation [VKSPEC] (division
 2.5 ULP, transcendentals) is accepted for the RSX's, which is itself not
@@ -153,7 +158,7 @@ semantics on 80 samples with zeros, infinities, NaNs and denormals):
 | fragment inputs | WPOS FragCoord (y from the window height for a bottom-left origin); COL0 1, COL1 2 (the back colours 3 and 4 with two-sided lighting, by FrontFacing), clamped to [0, 1]; FOGC 5; TEX0..7 7..14; TEX8 15; TEX9 6; SSA ±1 from FrontFacing |
 | fragment outputs | colour targets from R0 R2 R3 R4 (H0 H4 H6 H8 for 16-bit exports); FragDepth from R1.z with depth export; the alpha test as a discard |
 | uniforms | set 1 binding 0: vertex constants c[0..511], parameters c[512] (point size, transform branch bits); set 1 binding 1: fragment parameters u[0] (alpha reference, window height), the program's constants from u[4]; dynamic offsets into the upload buffer, aligned to `minUniformBufferOffsetAlignment` |
-| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (push descriptors, `src/present/texture.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
+| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (push descriptors, `src/isel/rsxvktx.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
 
 ### Keys and caches
 
@@ -161,7 +166,7 @@ A module depends on the program and on an `RSX-SHADE-KEY`: the output mask,
 clip planes, vertex texture kinds (vertex); shader control, texture
 coordinate control, texture kinds and format work, two-sided lighting, flat
 shading, the number of colour targets, the alpha test's function, the window
-origin (fragment). `src/present/program.lisp` keeps 64 modules per stage by
+origin (fragment). `src/isel/rsxvkpg.lisp` keeps 64 modules per stage by
 the hash of the program's code (fragment constants left out) and the key's.
 Per draw it uploads the vertex constants and parameters and the fragment
 program's constants (read from guest memory at their slots), and binds them.

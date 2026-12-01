@@ -1,0 +1,27 @@
+# ROUNDPD—Round Packed Double Precision Floating-Point Values -- override
+# L-18: 'RoundToInteger(SRC[95:64]], ROUND_CONTROL)', a doubled bracket: one.
+@operation
+IF (imm[2] = ‘1)
+     THEN     // rounding mode is determined by MXCSR.RC
+         DEST[63:0] := ConvertDPFPToInteger_M(SRC[63:0]);
+         DEST[127:64] := ConvertDPFPToInteger_M(SRC[127:64]);
+     ELSE     // rounding mode is determined by IMM8.RC
+         DEST[63:0] := ConvertDPFPToInteger_Imm(SRC[63:0]);
+         DEST[127:64] := ConvertDPFPToInteger_Imm(SRC[127:64]);
+FI
+
+ROUNDPD (128-bit Legacy SSE Version)
+DEST[63:0] := RoundToInteger(SRC[63:0], ROUND_CONTROL)
+DEST[127:64] := RoundToInteger(SRC[127:64], ROUND_CONTROL)
+DEST[MAXVL-1:128] (Unmodified)
+
+VROUNDPD (VEX.128 Encoded Version)
+DEST[63:0] := RoundToInteger(SRC[63:0], ROUND_CONTROL)
+DEST[127:64] := RoundToInteger(SRC[127:64], ROUND_CONTROL)
+DEST[MAXVL-1:128] := 0
+
+VROUNDPD (VEX.256 Encoded Version)
+DEST[63:0] := RoundToInteger(SRC[63:0], ROUND_CONTROL)
+DEST[127:64] := RoundToInteger(SRC[127:64], ROUND_CONTROL)
+DEST[191:128] := RoundToInteger(SRC[191:128], ROUND_CONTROL)
+DEST[255:192] := RoundToInteger(SRC[255:192], ROUND_CONTROL)

@@ -7,4 +7,5 @@
 
 (in-package :isa.x86)
 
-(defhostcpu :vendor "any" :family 0 :model 0 :march "" :source "all" :features :all)
+(defmodel host :family x86 :isa x86 :role :host :vendor "any" :cpu-family 0 :cpu-model 0 :march ""
+  :source "all" :features :all)

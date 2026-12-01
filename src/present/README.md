@@ -1,28 +1,41 @@
-# src/present: RSX frames to Vulkan, shown
+# src/present: the abstract graphics state on Vulkan, shown
 
-The presenter turns what the RSX does (`src/isa/rsx`) into Vulkan commands
-recorded with the emitter of `src/isa/vk`, and shows each flipped frame
-in an SDL3 window or offscreen. It is the RSX's consumer: the RSX calls
-`(rsx-event rsx kind)` after each clear, draw and flip
-(`src/isa/rsx/state.lisp`), and the PS3 machine defines that function
-again over the presenter (`src/sys/ps3/present.lisp`).
+The presenter draws what the abstract graphics state says
+(`src/core/gfx.lisp`, [docs/gfx.md](../../docs/gfx.md)), whatever GPU
+wrote it, with Vulkan commands recorded by the emitter of `src/isa/vk`,
+and shows each frame in an SDL3 window or offscreen. Every machine uses
+it: the device layer's host interfaces are declared once, here
+(`hosts.lisp`), and nothing in it names a GPU. What only one GPU needs is
+that GPU's pair with Vulkan: the RSX's draws from guest memory, its
+programs, textures and surfaces are `src/isel/rsxvk*.lisp` (package
+`RSXVK`), loaded when the build's guests include the RSX.
 
-Package `PRESENT` (uses `CL`, `CORE`, `ISA.RSX`, `ISA.VK`; the
-SPIR-V builder of `ISA.SPIRV` by qualified names). It loads after the
-RSX, SPIR-V and Vulkan areas and needs nothing of the HLE: whoever runs an
-RSX (the HLE's `*gcm-rsx*`, or a test's) gets it presented once
-`present-open` has been called.
+Package `PRESENT` (uses `CL`, `CORE`, `ISA.VK`; the SPIR-V builder of
+`ISA.SPIRV` by qualified names). It loads after the Vulkan and SPIR-V
+areas, before `src/isel` (whose pairs use it).
 
 | File | Role |
 |---|---|
 | `package.lisp` | the package and its exports |
 | `hosts.lisp` | the device layer as `defhost`s (`host-vkp-*`): open, images, upload buffer, frames, pixels, dump |
 | `shader.lisp` | the placeholder SPIR-V vertex and fragment shaders, built at run time (kept as a fallback and for tests) |
-| `program.lisp` | the RSX's vertex and fragment programs as shader modules: translated (`src/isel/rsxspvt.lisp`), cached by code and key, their constants uploaded and bound per draw ([docs/shade.md](../../docs/shade.md)) |
-| `frame.lisp` | the presenter: frames, renderings, clears, draws, flips (`present-clear`, `present-draw`, `present-flip`) |
-| `texture.lisp` | the texture cache: images, views, samplers, pushed bindings, render to texture ([docs/texfmt.md](../../docs/texfmt.md)) |
-| `vertex.lisp` | every RSX vertex array as vertex input, converted by its format's plan |
-| `surface.lisp` | surfaces' host formats, write-back of display buffers, CPU-drawn display buffers |
+| `frame.lisp` | the presenter: frames, renderings to the state's targets, clears, pipelines (`present-pass`, `present-clear`, `present-pipeline`, `present-frame-end`); `present-gpu-open`/`-close`, which a GPU's pair defines again |
+| `picture.lisp` | pictures a machine makes itself (a display area read on the CPU), uploaded and shown (`present-picture`, `present-show`) |
+| `sx.lisp` | integer shader expressions: Lisp forms written as SPIR-V instructions when a shader is built (`sx`, `define-sx`, `define-sx-params`) |
+| `raster.lisp` | immediate primitives of the state drawn exactly by compute shaders over a rasterizer's own memory (`present-raster-draw`, `-upload`, `-show`, `-read`) |
+
+| The RSX's pair (`src/isel`) | Role |
+|---|---|
+| `rsxvk.lisp` | the package `RSXVK`; draws (`present-draw`: arrays, indices, quads, the pipeline state, dynamic state) and flips (`present-flip`) |
+| `rsxvkpg.lisp` | the RSX's vertex and fragment programs as shader modules: translated (`src/isel/rsxspvt.lisp`), cached by code and key, their constants uploaded and bound per draw ([docs/shade.md](../../docs/shade.md)) |
+| `rsxvktx.lisp` | the texture cache: images, views, samplers, pushed bindings, render to texture ([docs/texfmt.md](../../docs/texfmt.md)) |
+| `rsxvkvx.lisp` | every RSX vertex array as vertex input, converted by its format's plan |
+| `rsxvksf.lisp` | write-back of display buffers, CPU-drawn display buffers |
+
+The PS3 machine defines `rsx-event` again over `present-clear`,
+`present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1
+and the PS2 show the pictures their display circuits make
+(`src/sys/ps1/show.lisp`, `src/sys/ps2/show.lisp`).
 
 ### Textures for the shader translation
 
@@ -43,7 +56,7 @@ texture unit u (0..15 fragment, 16..19 vertex). An unset unit is a 1 x 1
 
 ```lisp
 (present-open 1280 720 0)     ; 0 window if there is a display, else offscreen; 1 window; 2 offscreen
-...                           ; run the RSX: every event is presented
+...                           ; run the GPU: its events are presented
 (present-poll)                ; 1 once the window was asked to close
 (host-vkp-pixel x y)          ; offscreen: the shown frame's pixel, R G B A from the top byte
 (host-vkp-dump "frame.ppm")   ; offscreen: the shown frame as a PPM
@@ -90,7 +103,7 @@ device (default: the first discrete GPU).
 ### The programs
 
 Every draw uses the RSX's own programs, translated to SPIR-V
-(`program.lisp`, [docs/shade.md](../../docs/shade.md)): `present-draw`
+(`src/isel/rsxvkpg.lisp`, [docs/shade.md](../../docs/shade.md)): `present-draw`
 calls `present-programs` first (modules from the cache or translated, the
 constant banks into the upload buffer and bound as set 1), then prepares
 and binds only the textures they sample (`present-program-texture-mask`).
@@ -136,6 +149,39 @@ images, the upload buffer, an empty pipeline layout, and showing a frame:
 
 The description never calls SDL; the window is a mode of `host-vkp-open`.
 
+## A rasterizer's memory, drawn exactly (`raster.lisp`)
+
+A GPU that keeps its frame buffer and textures in one memory of its own
+(the PS1's VRAM) says each primitive in the abstract state: immediate
+vertices, the rasterization `rules`, texture 0 and sampler 0, the combine
+equation, the mask bit, dithering, scissor 0, colour target 0. The
+presenter keeps that memory as an R16_UINT storage image (the device
+layer's raster memory, `host-vkp-raster-*`) and draws each primitive with
+a compute shader over the pixels it may cover; every pixel is computed as
+the rules say, integer for integer, so the image equals the memory the
+GPU's reference rasterizer draws. One dispatch per triangle, rectangle or
+line, a barrier after each.
+
+Why not Vulkan's own rasterization: its coverage (pixel centres, its edge
+arithmetic), its attribute interpolation and its blending (no 5-bit
+channels as stored, no `(A - B) * C >> 7` on them) cannot reproduce the
+PS1's. The compute shaders do (the triangle's spans are the reference's
+16.16 DDA rows, the colours and texel coordinates its 20.12 planes from
+the first vertex, recomputed per pixel from the per-primitive set-up the
+CPU makes: `present-raster-triangle` repeats `src/isa/psxgpu/raster.lisp`'s).
+
+Exact except: a primitive that samples texels it draws itself (its
+pixels run in parallel; the reference draws rows in order, and the
+hardware has a texture cache that neither models). Drawn: the rules
+`psx-spans` into an `a1b5g5r5` target at 0, pitch 2048, textures
+`index4`, `index8`, `a1b5g5r5` in the same memory. The GS's (`gs-corners`,
+local memory layouts) are counted as skipped (TODO).
+
+The shaders are built once at `present-raster-open` with `sx`
+(`sx.lisp`): integer forms whose operations become SPIR-V instructions.
+Their parameters are blocks of the upload buffer (`define-sx-params`
+names the words), bound at a dynamic offset.
+
 ## Tests (`tests/present`)
 
 | Test | What |
@@ -143,6 +189,7 @@ The description never calls SDL; the window is a mode of `host-vkp-open`.
 | `present_trace` | `frame.lisp` (a clear of colour and depth/stencil, a red triangle, a green quad, a flip) against the reference device and the reference Vulkan (the `defvk` model): every device call and Vulkan command with its structs (golden output) |
 | `present_gpu` | the same lowered with the unix and vulkan resolutes, run offscreen on the real device: the counts and six pixels of the shown frame against `gpu.out`; the frame is left in `build/tests/present/present.ppm`. Skipped without a device |
 | `present_sdl3` | the device layer with the window and the sdl3 resolute compile |
+| `present_raster` | 3000 random PS1 GP0 commands (every polygon, line and rectangle flag, the drawing environment, fills, copies, transfers) through the PS1 GPU, each primitive also drawn by `raster.lisp` on the real device; at 7 checkpoints all of VRAM read back and compared with the reference rasterizer's (`raster.out`). Skipped without a device |
 
 The frame of `present_gpu`, 64 x 32: the top left half red (the
 triangle), the bottom right 16 x 8 green (the quad), the rest the clear

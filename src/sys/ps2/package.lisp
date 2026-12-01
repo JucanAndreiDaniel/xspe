@@ -17,4 +17,4 @@
     ;; the loader (load.lisp)
     #:ps2-boot-image #:ps2-load-elf
     ;; the picture (present.lisp)
-    #:ps2-frame-hash #:ps2-present-open #:ps2-present-close))
+    #:ps2-frame-hash #:ps2-show))

@@ -1,38 +1,31 @@
-;;;; frame.lisp - the presenter: each RSX clear, draw and flip as Vulkan commands, frames shown.
+;;;; frame.lisp - the presenter: the abstract graphics state's renderings, clears and pipelines on Vulkan; frames.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The RSX calls RSX-EVENT after every clear, draw and flip (src/isa/rsx/state.lisp);
-;;;; this file defines it again. While the presenter is open (PRESENT-OPEN):
+;;;; Machine- and GPU-neutral: what it reads is the abstract graphics state
+;;;; (src/core/gfx.lisp, docs/gfx.md), whatever GPU wrote it. While the
+;;;; presenter is open (PRESENT-OPEN):
 ;;;;
-;;;;   frame    the first event after a flip begins a frame: the device layer
-;;;;            hands out a command buffer (host-vkp-frame-begin)
-;;;;   pass     the colour surfaces and the depth surface the RSX renders to
-;;;;            are images, one per guest address, size and format (a cache);
-;;;;            a clear or a draw for other images ends the rendering and
+;;;;   frame    the first event after a frame was shown begins one: the
+;;;;            device layer hands out a command buffer (host-vkp-frame-begin)
+;;;;   pass     the colour targets and the depth target of the state are
+;;;;            images, one per guest address, size and format (a cache); a
+;;;;            clear or a draw for other images ends the rendering and
 ;;;;            begins it again (the planner's :pass :restart)
 ;;;;   clear    vkCmdClearAttachments in the rendering, clamped to it
-;;;;   draw     the RSX state copied to a pipeline state: the placeholder
-;;;;            shaders (shader.lisp), arrays 0 and 3, Vulkan's topology. A
-;;;;            pipeline per key (a hash of every baked field the presenter
-;;;;            does not leave to dynamic state) from a cache; the dynamic
-;;;;            state (viewport, scissor, depth, cull, front face, stencil
-;;;;            reference, blend constants) set before each draw; vertex and
-;;;;            index data copied from guest memory into the upload buffer,
-;;;;            swapped to little-endian per component, restart indices made
-;;;;            all ones, quads split into triangles
-;;;;   flip     the rendering ends and the frame shows the image of the
-;;;;            display buffer the flip names (black if nothing rendered to it)
+;;;;   pipeline a pipeline per key (a hash of every baked field the presenter
+;;;;            does not leave to dynamic state) from a cache
+;;;;   show     PRESENT-FRAME-END shows an image: a target, or a picture the
+;;;;            machine made (picture.lisp)
 ;;;;
-;;;; What is skipped is counted (PR-SKIPPED): point lists (the shaders write
-;;;; no point size), arrays the vertex input cannot take (CMP, 3 x 8 bits on
-;;;; some devices), surfaces of an unknown format, a zero viewport, more
-;;;; data than the upload buffer holds. Colour clears with a partial mask
-;;;; clear every channel (TODO: a masked clear is a draw).
+;;;; A GPU's own lowering adds its draws (the RSX's: src/isel/rsxvk*.lisp)
+;;;; and defines PRESENT-GPU-OPEN and -CLOSE again for its caches; a
+;;;; rasterizer's immediate primitives are drawn by raster.lisp.
 
 (in-package :present)
 
 (defmacro present-targets () 32)
 (defmacro present-pipelines () 64)
+(defmacro present-max-images () 2048)
 
 (defstruct (present (:conc-name pr-))
   (open 0 :type u1)
@@ -76,6 +69,11 @@
   (pipe-count 0 :type u32)
   (pipe-next 0 :type u32)
   (pipeline 0 :type u64)                ; bound in this frame
+  ;; the picture a machine made itself (picture.lisp)
+  (pic-image 0 :type u32) (pic-width 0 :type u32) (pic-height 0 :type u32)
+  ;; images used as attachments that were since sampled (render to texture), by image number
+  (sampled (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (2048)))
   ;; counters
   (frames 0 :type u32)
   (draws 0 :type u32)
@@ -149,9 +147,11 @@
   (setf (pr-open p) 0 (pr-quit p) 0 (pr-cb p) 0 (pr-upload p) 0 (pr-pass-open p) 0 (pr-pass-count p) 0
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0 (pr-target-count p) 0
         (pr-target-next p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0
-        (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0)
+        (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-pic-image p) 0 (pr-pic-width p) 0
+        (pr-pic-height p) 0)
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
+  (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   nil)
 
 (defun present-open (width height mode)
@@ -163,7 +163,6 @@
     (when (= (pr-open p) 1)
       (return-from present-open 0))
     (present-reset p)
-    (present-shaders-reset *present-shaders* 0)
     (let ((r (host-vkp-open width height mode)))
       (unless (= r 0)
         (return-from present-open r)))
@@ -179,8 +178,8 @@
     (when (or (= (pr-vs p) 0) (= (pr-fs p) 0))
       (host-vkp-close)
       (return-from present-open -3))
-    (texcache-reset *texcache*)
     (setf (pr-open p) 1)
+    (present-gpu-open p)
     0))
 
 (defun present-close ()
@@ -192,8 +191,7 @@
         (host-vkp-frame-end 0))
       (dotimes (i (pr-pipe-count p))
         (host-vk-destroy-pipeline (pr-device p) (aref (pr-pipe-handle p) i) 0))
-      (present-close-textures p)
-      (present-shaders-reset *present-shaders* (pr-device p))
+      (present-gpu-close p)
       (host-vk-destroy-shader-module (pr-device p) (pr-vs p) 0)
       (host-vk-destroy-shader-module (pr-device p) (pr-fs p) 0)
       (host-vkp-close)
@@ -203,6 +201,22 @@
 (defun present-poll ()
   "1 once the window was asked to close"
   (pr-quit *present*))
+
+;;; ---- what a GPU's lowering adds ------------------------------------------------------------------
+;;; A GPU whose own objects the presenter keeps (the RSX's textures and
+;;; translated programs, src/isel/rsxvk*.lisp) defines these again.
+
+(declaim (notinline present-gpu-open present-gpu-close))
+
+(defun present-gpu-open (p)
+  "the presenter was opened: the GPU's caches start empty"
+  (declare (type present p) (ignorable p))
+  nil)
+
+(defun present-gpu-close (p)
+  "the presenter is closing: the GPU's objects are destroyed"
+  (declare (type present p) (ignorable p))
+  nil)
 
 ;;; ---- frames, images, renderings ------------------------------------------------------------------
 
@@ -214,12 +228,48 @@
           (pr-upload p) 0 (pr-pipeline p) 0 (pr-pass-open p) 0))
   nil)
 
+(defun present-frame-end (p image)
+  "end the frame and show IMAGE (0: black); the window's close is noted"
+  (declare (type present p) (type u32 image))
+  (present-frame p)
+  (present-end-pass p)
+  (host-vkp-frame-end image)
+  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-frames p) (+ (pr-frames p) 1))
+  (when (= (host-vkp-poll) 1)
+    (setf (pr-quit p) 1))
+  nil)
+
+(defun present-flush (p)
+  "submit what the frame recorded without showing it; the next command begins a frame (and
+   waits for this one first: the upload buffer is free again)"
+  (declare (type present p))
+  (present-end-pass p)
+  (unless (= (pr-cb p) 0)
+    (host-vkp-flush))
+  (setf (pr-cb p) 0 (pr-pipeline p) 0)
+  nil)
+
 (defun present-end-pass (p)
   (declare (type present p))
   (when (= (pr-pass-open p) 1)
     (vk-emit-end-rendering *present-arena* (pr-cb p))
     (host-vkp-pass-barrier)
     (setf (pr-pass-open p) 0))
+  nil)
+
+(defun present-surface-vk-format (code)
+  "the VkFormat of the image a surface format CODE (colour or depth) becomes, 0 for none"
+  (declare (type u32 code))
+  (let ((c (vk-format-of code :color)))
+    (if (/= c 0) c (vk-format-of code :depth))))
+
+(defun present-image-attach (image)
+  "IMAGE is about to be an attachment again"
+  (declare (type u32 image))
+  (let ((p *present*))
+    (when (and (/= image 0) (< image (present-max-images)) (= (aref (pr-sampled p) image) 1))
+      (host-vkp-image-use image 0)
+      (setf (aref (pr-sampled p) image) 0)))
   nil)
 
 (defun present-target (p address width height format)
@@ -241,10 +291,11 @@
               (aref (pr-target-image p) slot) image)))
     image))
 
-(defun present-pass (p rsx)
-  "the rendering to the RSX's current surfaces, open -> 1, or 0 when there is nothing to render to"
-  (declare (type present p) (type rsx rsx))
-  (let* ((g (rsx-gfx rsx)) (pg *present-gfx*) (want (pr-want-color p))
+(defun present-pass (p g)
+  "the rendering to the colour and depth targets of the state G, open -> 1, or 0 when there is
+   nothing to render to"
+  (declare (type present p) (type gfx g))
+  (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min 4 (gfx-ref g color-target count)))
          (w (gfx-ref g pass width)) (h (gfx-ref g pass height))
          (depth 0) (any 0) (same 1))
@@ -291,12 +342,13 @@
 
 ;;; ---- clears --------------------------------------------------------------------------------------
 
-(defun present-clear (p rsx)
-  (declare (type present p) (type rsx rsx))
+(defun present-clear (p g)
+  "the clear event of the state G, in the rendering to its targets"
+  (declare (type present p) (type gfx g))
   (present-frame p)
-  (let* ((g (rsx-gfx rsx)) (pg *present-gfx*)
+  (let* ((pg *present-gfx*)
          (aspects (gfx-ref g clear aspects)) (att (gfx-ref g clear attachment)))
-    (when (= (present-pass p rsx) 0)
+    (when (= (present-pass p g) 0)
       (setf (pr-skipped p) (+ (pr-skipped p) 1))
       (return-from present-clear nil))
     ;; what the rendering has: the colour attachment, depth, stencil
@@ -320,75 +372,12 @@
             (setf (pr-clears p) (+ (pr-clears p) 1))))))
   nil)
 
-;;; ---- draws ---------------------------------------------------------------------------------------
-
-(defun present-topology (topology)
-  "the Vulkan topology (a canonical code) a draw of TOPOLOGY becomes; #xFF: not drawn"
-  (declare (type u8 topology))
-  (cond ((= topology (gfx-code topology quad-list)) (gfx-code topology triangle-list))
-        ((= topology (gfx-code topology quad-strip)) (gfx-code topology triangle-strip))
-        ((= topology (gfx-code topology polygon)) (gfx-code topology triangle-fan))
-        ((= topology (gfx-code topology line-loop)) (gfx-code topology line-strip)) ; TODO: the closing line
-        ((> topology (gfx-code topology triangle-fan)) #xFF)
-        (t topology)))
+;;; ---- pipelines and the upload buffer ----------------------------------------------------------
 
 (defun present-align (p)
   (declare (type present p))
   (setf (pr-upload p) (logand (+ (pr-upload p) 15) (lognot 15)))
   (pr-upload p))
-
-(defun present-guest-index (rsx k)
-  "index K of the RSX's index array (big-endian u16 or u32), with the restart index as #xFFFFFFFF"
-  (declare (type rsx rsx) (type u32 k))
-  (let* ((g (rsx-gfx rsx))
-         (wide (= (gfx-ref g index type) (gfx-code index-type uint32)))
-         (at (wrap 32 (+ (gfx-ref g index address) (* (if wide 4 2) k))))
-         (i (if wide (mem-read 32 at) (mem-read 16 at))))
-    (if (and (= (gfx-ref g primitive restart) 1)
-             (= i (logand (gfx-ref g primitive restart-index) (if wide #xFFFFFFFF #xFFFF))))
-        #xFFFFFFFF
-        i)))
-
-(defun present-upload-indices (p rsx count first quads)
-  "the draw's COUNT indices from FIRST in guest memory into the upload buffer
-   as u32, the restart index as all ones, quads as two triangles -> the
-   largest index, or #xFFFFFFFF when there is no room"
-  (declare (type present p) (type rsx rsx) (type u32 count first) (type u1 quads))
-  (let* ((n (if (= quads 1) (* 6 (floor count 4)) count))
-         (at (present-align p))
-         (largest 0))
-    (declare (type u32 largest))
-    (when (> (+ at (* 4 n)) (pr-upload-size p))
-      (return-from present-upload-indices #xFFFFFFFF))
-    (dotimes (k count)
-      (let ((i (present-guest-index rsx (+ first k))))
-        (unless (= i #xFFFFFFFF)
-          (setq largest (max largest i)))
-        (if (= quads 1)
-            ;; quad q (vertices a b c d) is triangles a b c and a c d
-            (let ((o (+ at (* 24 (floor k 4)))))
-              (when (< k (* 4 (floor count 4)))
-                (case (mod k 4)
-                  (0 (host-vkp-put32 o i) (host-vkp-put32 (+ o 12) i))
-                  (1 (host-vkp-put32 (+ o 4) i))
-                  (2 (host-vkp-put32 (+ o 8) i) (host-vkp-put32 (+ o 16) i))
-                  (otherwise (host-vkp-put32 (+ o 20) i)))))
-            (host-vkp-put32 (+ at (* 4 k)) i))))
-    (setf (pr-upload p) (+ at (* 4 n)))
-    largest))
-
-(defun present-quad-indices (p count first)
-  "indices that draw COUNT vertices from FIRST as quads, two triangles each -> 0, or 1 when there is no room"
-  (declare (type present p) (type u32 count first))
-  (let ((at (present-align p)) (quads (floor count 4)))
-    (when (> (+ at (* 24 quads)) (pr-upload-size p))
-      (return-from present-quad-indices 1))
-    (dotimes (q quads)
-      (let ((v (+ first (* 4 q))) (o (+ at (* 24 q))))
-        (host-vkp-put32 o v) (host-vkp-put32 (+ o 4) (+ v 1)) (host-vkp-put32 (+ o 8) (+ v 2))
-        (host-vkp-put32 (+ o 12) v) (host-vkp-put32 (+ o 16) (+ v 2)) (host-vkp-put32 (+ o 20) (+ v 3))))
-    (setf (pr-upload p) (+ at (* 24 quads)))
-    0))
 
 (defun present-pipeline (p gfx)
   "the pipeline of state GFX, from the cache or made -> its handle, 0 on failure"
@@ -415,114 +404,3 @@
         (aref (pr-skip-why p) why) (+ (aref (pr-skip-why p) why) 1))
   nil)
 
-(defun present-draw (p rsx)
-  (declare (type present p) (type rsx rsx))
-  (present-frame p)
-  (let* ((g (rsx-gfx rsx)) (pg *present-gfx*) (a *present-arena*) (cb (pr-cb p))
-         (topology (present-topology (gfx-ref g primitive topology)))
-         (quads (if (= (gfx-ref g primitive topology) (gfx-code topology quad-list)) 1 0))
-         (indexed (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)))
-         (count (gfx-ref g draw count)) (first (gfx-ref g draw first))
-         (vertex-offset (max 0 (gfx-ref g draw vertex-offset)))
-         (last 0) (indices 0) (index-count count))
-    (declare (type u32 last indices index-count))
-    ;; the translated programs (program.lisp), their constants bound; then the
-    ;; textures they sample: uploads and layout changes end the rendering
-    (unless (or (= topology #xFF) (= count 0))
-      (when (= (present-programs p rsx) 0)
-        (return-from present-draw (present-skip p 0)))
-      (present-prepare-textures p rsx (present-program-texture-mask p)))
-    (when (or (= topology #xFF) (= count 0) (= (present-pass p rsx) 0)
-              (<= (gfx-ref g viewport 0 width) 0.0) (= (gfx-ref g viewport 0 height) 0.0)
-              (= (gfx-ref g scissor 0 width) 0) (= (gfx-ref g scissor 0 height) 0))
-      (return-from present-draw (present-skip p 1)))
-    ;; indices: the guest's, converted; or quads' made up
-    (cond (indexed
-           (setq indices (present-align p))
-           (let ((largest (present-upload-indices p rsx count first quads)))
-             (when (= largest #xFFFFFFFF)
-               (return-from present-draw (present-skip p 2)))
-             (setq last (+ largest vertex-offset)
-                   index-count (if (= quads 1) (* 6 (floor count 4)) count))))
-          ((= quads 1)
-           (setq indices (present-align p) index-count (* 6 (floor count 4)) last (+ first count -1))
-           (unless (= (present-quad-indices p count first) 0)
-             (return-from present-draw (present-skip p 2))))
-          (t (setq last (+ first count -1))))
-    ;; the pipeline state: the RSX's, with the translated programs and their inputs
-    (present-copy-gfx pg g)
-    (progn
-      ;; texfmt: every vertex array (vertex.lisp), the targets' host formats (surface.lisp)
-      (unless (= (present-vertex-input p rsx pg last) 0)
-        (return-from present-draw (present-skip p 3)))
-      (dotimes (i 8)
-        (setf (gfx-ref pg color-target i format) (present-surface-vk-format (gfx-ref g color-target i format)))))
-    (progn
-      (setf (gfx-ref pg program vertex) (psh-vs *present-shaders*)
-            (gfx-ref pg program fragment) (psh-fs *present-shaders*)
-            (gfx-ref pg viewport count) 1 (gfx-ref pg scissor count) 1
-            (gfx-ref pg primitive topology) topology
-            (gfx-ref pg multisample samples) 1)
-      (when (or (= topology (gfx-code topology triangle-list)) (= topology (gfx-code topology line-list))
-                (= topology (gfx-code topology point-list)))
-        (setf (gfx-ref pg primitive restart) 0))          ; lists restart only with a feature
-      (dotimes (i 4)
-        (when (= (aref (pr-pass-color p) i) 0)
-          (setf (gfx-ref pg color-target i format) 0)))
-      (when (= (pr-pass-depth p) 0)
-        (setf (gfx-ref pg depth-target format) 0 (gfx-ref pg depth-target stencil-format) 0
-              (gfx-ref pg depth test) 0 (gfx-ref pg depth write) 0 (gfx-ref pg stencil test) 0))
-      (let ((pipeline (present-pipeline p pg)))
-        (when (= pipeline 0)
-          (return-from present-draw (present-skip p 4)))
-        (unless (= pipeline (pr-pipeline p))
-          (vk-emit-bind-pipeline a cb pipeline)
-          (setf (pr-pipeline p) pipeline)))
-      ;; the dynamic state, from the RSX's
-      (vk-emit-viewport a cb 0 (gfx-ref g viewport 0 x) (gfx-ref g viewport 0 y) (gfx-ref g viewport 0 width)
-                        (gfx-ref g viewport 0 height) (gfx-ref g viewport 0 min-depth)
-                        (gfx-ref g viewport 0 max-depth))
-      (let* ((x (min (max (gfx-ref g scissor 0 x) 0) (pr-pass-width p)))
-             (y (min (max (gfx-ref g scissor 0 y) 0) (pr-pass-height p))))
-        (vk-emit-scissor a cb 0 x y (min (gfx-ref g scissor 0 width) (- (pr-pass-width p) x))
-                         (min (gfx-ref g scissor 0 height) (- (pr-pass-height p) y))))
-      (vk-emit-depth a cb (gfx-ref pg depth test) (gfx-ref pg depth write) (gfx-ref g depth compare))
-      (vk-emit-raster a cb (gfx-ref g raster cull-mode) (gfx-ref g raster front-face))
-      (vk-emit-stencil-reference a cb 3 (gfx-ref g stencil-face 0 reference))
-      (vk-emit-blend-constants a cb (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
-                               (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
-      ;; vertex buffers, and the textures the programs sample
-      (present-bind-vertex-buffers p)
-      (present-bind-textures p rsx (present-program-texture-mask p))
-      (if (or indexed (= quads 1))
-          (progn
-            (vk-emit-index-buffer a cb (pr-upload-buffer p) indices (gfx-code index-type uint32))
-            (vk-emit-draw-indexed a cb index-count 1 0 (if indexed vertex-offset 0) 0))
-          (vk-emit-draw a cb count 1 first 0))
-      (vka-reset a)
-      (setf (pr-draws p) (+ (pr-draws p) 1))))
-  nil)
-
-;;; ---- flips ---------------------------------------------------------------------------------------
-
-(defun present-display-image (p rsx)
-  "the image the display buffer of the last flip is: the colour target at its address, or its
-   memory uploaded (a frame the CPU drew; surface.lisp), 0 for none"
-  (declare (type present p) (type rsx rsx))
-  (let ((slot (present-display-target p rsx)))
-    (if (= slot 0)
-        (present-cpu-display-image p rsx)
-        (aref (pr-target-image p) (- slot 1)))))
-
-(defun present-flip (p rsx)
-  (declare (type present p) (type rsx rsx))
-  (present-frame p)
-  (present-end-pass p)
-  (let* ((image (present-display-image p rsx))
-         (written (present-write-back-record p rsx)))         ; texfmt: the CPU sees the frame (surface.lisp)
-    (host-vkp-frame-end image)
-    (present-write-back-finish p rsx written))
-  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-frames p) (+ (pr-frames p) 1))
-  (when (= (host-vkp-poll) 1)
-    (setf (pr-quit p) 1))
-  nil)

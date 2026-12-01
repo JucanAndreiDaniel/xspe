@@ -2,7 +2,7 @@
 ;; Vulkan (the DEFVK model): every device call and Vulkan command with its
 ;; structs, and what the model saw; ctil --eval and ECL must print the same
 
-(in-package :present)
+(in-package :rsxvk)
 
 (setq *print-pretty* nil)
 (defvar *model* (make-vk-model))

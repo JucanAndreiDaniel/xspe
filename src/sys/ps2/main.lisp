@@ -1,66 +1,73 @@
 ;;;; main.lisp - the PS2 as a program: boot a disc image or executable, run it, show its pictures.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The entry of the emulator binary of XSPE_MACHINE=ps2 (docs/run.md,
-;;;; "The PS2"): it reads the command line (src/run/cli.lisp), boots the
-;;;; image (load.lisp: SYSTEM.CNF's BOOT2, or an ELF), opens the presenter
-;;;; (a window, or offscreen with --headless; none with --no-gpu) and runs
-;;;; the machine (run.lisp) until a limit (--frames: vertical blanks,
-;;;; --insns), the program's exit, an exception or a deadlock. Paced (the
-;;;; default) the virtual clock does not run ahead of real time
-;;;; (src/run/pace.lisp); --deterministic runs it as fast as the host
-;;;; goes, the same run every time. The summary's lines start with "run:".
+;;;; The PS2's part of the emulator binary of XSPE_MACHINE=ps2 (docs/run.md,
+;;;; "The PS2"); the command line's shared options, the run loop, the
+;;;; control mode and save states are the run interface's
+;;;; (src/run/machine.lisp). Here: its options, boot (load.lisp: SYSTEM.CNF's
+;;;; BOOT2, or an ELF), a run to the next vertical blank (run.lisp) that
+;;;; stops at the program's exit, an exception or a deadlock, its status and
+;;;; summary lines (which start with "run:").
 
 (defpackage :sys.ps2.main
   (:use :cl :core :lib :sys.ps2 :run))
 
 (in-package :sys.ps2.main)
 
-(declaim (type u32 *opt-image*)
-         (type u64 *opt-frames* *opt-insns* *opt-log* *opt-headless* *opt-interp* *opt-deterministic*
-               *opt-help* *opt-no-gpu* *opt-peek* *opt-hashes*))
-(defparameter *opt-image* arg-none)
-(defparameter *opt-headless* 0)
-(defparameter *opt-no-gpu* 0)
-(defparameter *opt-frames* 0)
-(defparameter *opt-insns* 0)
+(declaim (type u64 *opt-interp* *opt-hashes*))
 (defparameter *opt-interp* 0)
-(defparameter *opt-deterministic* 0)
-(defparameter *opt-log* 1)
-(defparameter *opt-help* 0)
-(defparameter *opt-peek* 0)
 (defparameter *opt-hashes* 0)
-(declaim (type u32 *opt-shot*))
-(defparameter *opt-shot* 0)            ; 1: --shot was given (its file is the setting SHOT)
 
-(define-options parse-args usage
-  (:arg *opt-image* "IMAGE" "a PS2 disc image (.iso, or a .bin of 2352-byte sectors) or an ELF executable")
-  (:flag "--headless" *opt-headless* "render offscreen, no window")
-  (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GS draws, nothing is shown")
-  (:number "--frames" *opt-frames* "N" "stop after N vertical blanks")
-  (:number "--insns" *opt-insns* "N" "stop after N EE instructions")
-  (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "write each new picture as DIR/frame-NNNNN.ppm (headless)")
+(define-machine-options "IMAGE: a PS2 disc image (.iso, or a .bin of 2352-byte sectors) or an ELF executable"
   (:flag "--frame-hashes" *opt-hashes* "say each new picture's size and hash")
-  (:flag "--shot" *opt-shot* "headless: at the end, the shown picture to kit-shot.ppm")
-  (:flag "--interp" *opt-interp* "interpret every instruction (always: no recompiler for the EE yet)")
-  (:flag "--deterministic" *opt-deterministic* "virtual clock only: as fast as possible, reproducible")
-  (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary, 2 every syscall and RPC call")
-  (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE (docs/run.md, \"Scripted input\")")
-  (:number "--peek" *opt-peek* "ADDR" "at the end: 64 words of EE memory from ADDR")
-  (:flag "--help" *opt-help* "this text"))
+  (:flag "--interp" *opt-interp* "interpret every instruction (always: no recompiler for the EE yet)"))
+
+;; the machine's state, for save states: the EE, the GS, the VUs, the kernel
+;; and IOP HLE, the devices; RAM in guest memory
+(define-state :packages (:sys.ps2))
+
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 2) *kern-log* (wrap 32 *opt-log*)
+        sys.ps2::*pic-log* (wrap 32 *opt-hashes*)))
 
 (defun clock-usec () (floor sys.ps2::*ee-cycles* 294))
 
-(defun say-hundredths (x)
-  (declare (type u64 x))
-  (host-write-udec (floor x 100))
-  (host-write-string ".")
-  (host-write-udec (floor (mod x 100) 10))
-  (host-write-udec (mod x 10)))
+;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
-(defun summary (real-us)
+(defun machine-size () (+ 640 (* 65536 448)))
+(defun machine-frames () sys.ps2::*vblanks*)
+(defun machine-clock () (clock-usec))
+(defun machine-insns () sys.ps2::*ee-insns*)
+(defun machine-peek (address) (declare (type u32 address)) (sys.ps2::mips-bus-read32-peek address))
+(defun machine-loaded () (apply-options) nil)
+
+(defun machine-boot ()
+  (apply-options)
+  (stage-reset)
+  (isa.gs:gs-reset *gsm*)
+  (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
+         (r (if (<= n 0) fmt-e-io (ps2-boot-image p n))))
+    (when (= r 0)
+      (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*))
+    r))
+
+(defun machine-run (until)
+  "at most to the next vertical blank (a pad script applies between them)"
+  (declare (type u64 until))
+  (let ((stop (sys.ps2::ps2-run *opt-insns* (+ sys.ps2::*vblanks* 1)
+                                (if (= until #xFFFFFFFFFFFFFFFF) until (* 294 until)))))
+    (cond ((= stop 0) +run-go+)
+          ((= stop 1) +run-exit+)
+          (t +run-fault+))))
+
+(defun machine-status ()
+  (say 0 "ok frame " (udec sys.ps2::*vblanks*) " insns " (udec sys.ps2::*ee-insns*)
+       " pictures " (udec sys.ps2::*pictures*) " threads " (udec (sys.ps2::thr-count))))
+
+(defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((g sys.ps2::*gsm*))
+    (when (>= *opt-log* 2) (sys.ps2::kern-say-threads))
     (say 0 "run: instructions " (udec sys.ps2::*ee-insns*) ", vblanks " (udec sys.ps2::*vblanks*)
          ", pictures " (udec sys.ps2::*pictures*) ", threads " (udec (sys.ps2::thr-count))
          ", syscalls " (udec sys.ps2::*kern-syscalls*))
@@ -86,52 +93,4 @@
     (host-write-hex (ps2-frame-hash) 16)
     (host-newline)))
 
-(define-entry main "main" ()
-  (when (or (/= (parse-args) 0) (= *opt-help* 1) (= *opt-image* arg-none))
-    (host-write-string "usage: kit [options] IMAGE")
-    (host-newline)
-    (usage)
-    (host-exit-status (if (= *opt-help* 1) 0 2))
-    (return-from main nil))
-  (setq *fmt-verbose* (min *opt-log* 2) *kern-log* (wrap 32 *opt-log*)
-        sys.ps2::*pic-log* (wrap 32 *opt-hashes*))
-  (stage-reset)
-  (isa.gs:gs-reset *gsm*)
-  (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
-         (r (if (<= n 0) fmt-e-io (ps2-boot-image p n))))
-    (unless (= r 0)
-      (say 0 "run: the image did not boot (" (dec r) ")")
-      (host-exit-status 1)
-      (return-from main nil)))
-  (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*)
-  (unless (= *opt-no-gpu* 1)
-    (let ((r (ps2-present-open 640 448 (if (= *opt-headless* 1) 2 0))))
-      (unless (= r 0)
-        (say 0 "run: no presenter (" (dec r) "): pictures are not shown"))))
-  (let ((t0 (host-real-usec)))
-    (pace-reset 0)
-    (loop
-      (let ((until (if (= *opt-deterministic* 1)
-                       #xFFFFFFFFFFFFFFFF
-                       (progn (pace-wait (clock-usec)) (* 294 (pace-limit))))))
-        (host-pad-script-step sys.ps2::*vblanks*)
-        ;; at most one vertical blank at a time: a pad script applies between them
-        (let ((stop (sys.ps2::ps2-run *opt-insns* (+ sys.ps2::*vblanks* 1) until)))
-          (when (/= stop 0) (return))
-          (when (or (and (/= *opt-insns* 0) (>= sys.ps2::*ee-insns* *opt-insns*))
-                    (and (/= *opt-frames* 0) (>= sys.ps2::*vblanks* *opt-frames*)))
-            (return)))))
-    (let ((real (wrap 64 (- (host-real-usec) t0))) (stop sys.ps2::*run-stop*))
-      (when (= stop 1) (say 1 "run: the program exited"))
-      (when (>= *opt-log* 2) (sys.ps2::kern-say-threads))
-      (summary real)
-      (unless (= *opt-peek* 0)
-        (dotimes (i 64)
-          (let ((a (wrap 32 (+ *opt-peek* (* 4 i)))))
-            (say 0 "peek " (hex a 8) " " (hex (sys.ps2::mips-bus-read32-peek a) 8)))))
-      (when (= *opt-shot* 1)
-        (sys.ps2::host-vkp-dump "kit-shot.ppm")
-        (say 0 "run: shot kit-shot.ppm"))
-      (ps2-present-close)
-      (host-exit-status (if (or (= stop 0) (= stop 1)) 0 3))))
-  nil)
+(define-machine-entry)

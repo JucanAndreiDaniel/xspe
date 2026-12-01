@@ -1,0 +1,67 @@
+# CVTDQ2PD—Convert Packed Doubleword Integers to Packed Double Precision Floating-Point -- override
+# L-16: VEX versions' slices closed by a parenthesis, 'Convert_...(SRC[127:96)' (and CVTDQ2PS's 'SRC[127z:96)'):
+# 'SRC[127:96])'.
+@operation
+VCVTDQ2PD (EVEX Encoded Versions) When SRC Operand is a Register
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64
+    k := j * 32
+    IF k1[j] OR *no writemask*
+           THEN DEST[i+63:i] :=
+                Convert_Integer_To_Double_Precision_Floating_Point(SRC[k+31:k])
+           ELSE
+                IF *merging-masking*                ; merging-masking
+                     THEN *DEST[i+63:i] remains unchanged*
+                     ELSE                           ; zeroing-masking
+                         DEST[i+63:i] := 0
+                FI
+    FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VCVTDQ2PD (EVEX Encoded Versions) When SRC Operand is a Memory Source
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 64
+   k := j * 32
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+63:i] :=
+               Convert_Integer_To_Double_Precision_Floating_Point(SRC[31:0])
+                    ELSE
+                        DEST[i+63:i] :=
+               Convert_Integer_To_Double_Precision_Floating_Point(SRC[k+31:k])
+               FI;
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+63:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+
+
+
+                       DEST[i+63:i] := 0
+             FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VCVTDQ2PD (VEX.256 Encoded Version)
+DEST[63:0] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[31:0])
+DEST[127:64] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[63:32])
+DEST[191:128] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[95:64])
+DEST[255:192] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[127:96])
+DEST[MAXVL-1:256] := 0
+
+VCVTDQ2PD (VEX.128 Encoded Version)
+DEST[63:0] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[31:0])
+DEST[127:64] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[63:32])
+DEST[MAXVL-1:128] := 0
+
+CVTDQ2PD (128-bit Legacy SSE Version)
+DEST[63:0] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[31:0])
+DEST[127:64] := Convert_Integer_To_Double_Precision_Floating_Point(SRC[63:32])
+DEST[MAXVL-1:128] (unmodified)

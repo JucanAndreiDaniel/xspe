@@ -1,0 +1,81 @@
+# VFMADD132SD/VFMADD213SD/VFMADD231SD—Fused Multiply-Add of Scalar Double -- override
+# L-14: VFMADD132SD's VEX version, 'DEST[63:0] := MAXVL-1:128RoundFPControl_MXCSR(...)' (a stray 'MAXVL-1:128'),
+# and the three VEX versions' 'DEST[127:63] := DEST[127:63]' for DEST[127:64], which the scalar form keeps.
+@operation
+In the operations below, “*” and “+” symbols represent multiplication and addition with infinite precision inputs and outputs (no
+rounding).
+
+VFMADD132SD DEST, SRC2, SRC3 (EVEX encoded version)
+IF (EVEX.b = 1) and SRC3 *is a register*
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+IF k1[0] or *no writemask*
+    THEN      DEST[63:0] := RoundFPControl(DEST[63:0]*SRC3[63:0] + SRC2[63:0])
+    ELSE
+         IF *merging-masking*               ; merging-masking
+              THEN *DEST[63:0] remains unchanged*
+              ELSE                          ; zeroing-masking
+                  THEN DEST[63:0] := 0
+         FI;
+FI;
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0
+
+VFMADD213SD DEST, SRC2, SRC3 (EVEX encoded version)
+IF (EVEX.b = 1) and SRC3 *is a register*
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+IF k1[0] or *no writemask*
+    THEN      DEST[63:0] := RoundFPControl(SRC2[63:0]*DEST[63:0] + SRC3[63:0])
+    ELSE
+         IF *merging-masking*               ; merging-masking
+              THEN *DEST[63:0] remains unchanged*
+              ELSE                          ; zeroing-masking
+                  THEN DEST[63:0] := 0
+         FI;
+FI;
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0
+
+
+
+
+VFMADD231SD DEST, SRC2, SRC3 (EVEX encoded version)
+IF (EVEX.b = 1) and SRC3 *is a register*
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+IF k1[0] or *no writemask*
+    THEN      DEST[63:0] := RoundFPControl(SRC2[63:0]*SRC3[63:0] + DEST[63:0])
+    ELSE
+         IF *merging-masking*               ; merging-masking
+              THEN *DEST[63:0] remains unchanged*
+              ELSE                          ; zeroing-masking
+                  THEN DEST[63:0] := 0
+         FI;
+FI;
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0
+
+VFMADD132SD DEST, SRC2, SRC3 (VEX encoded version)
+DEST[63:0] := RoundFPControl_MXCSR(DEST[63:0]*SRC3[63:0] + SRC2[63:0])
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0
+
+VFMADD213SD DEST, SRC2, SRC3 (VEX encoded version)
+DEST[63:0] := RoundFPControl_MXCSR(SRC2[63:0]*DEST[63:0] + SRC3[63:0])
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0
+
+VFMADD231SD DEST, SRC2, SRC3 (VEX encoded version)
+DEST[63:0] := RoundFPControl_MXCSR(SRC2[63:0]*SRC3[63:0] + DEST[63:0])
+DEST[127:64] := DEST[127:64]
+DEST[MAXVL-1:128] := 0

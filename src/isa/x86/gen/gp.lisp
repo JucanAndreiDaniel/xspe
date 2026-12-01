@@ -44,7 +44,7 @@
         cf (carry-out 8 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 adc.r/m16.imm16 "81 /2 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
@@ -53,7 +53,7 @@
         cf (carry-out 16 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 adc.r/m32.imm32 "81 /2 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
@@ -62,7 +62,7 @@
         cf (carry-out 32 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 adc.r/m64.imm32 "REX.W + 81 /2 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
@@ -71,7 +71,7 @@
         cf (carry-out 64 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 adc.r/m16.imm8 "83 /2 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -80,7 +80,7 @@
         cf (carry-out 16 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 adc.r/m32.imm8 "83 /2 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -89,7 +89,7 @@
         cf (carry-out 32 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 adc.r/m64.imm8 "REX.W + 83 /2 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -98,7 +98,7 @@
         cf (carry-out 64 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 adc.r/m8.r8 "10 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
@@ -107,7 +107,7 @@
         cf (carry-out 8 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 adc.r/m16.r16 "11 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
@@ -116,7 +116,7 @@
         cf (carry-out 16 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 adc.r/m32.r32 "11 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
@@ -125,7 +125,7 @@
         cf (carry-out 32 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 adc.r/m64.r64 "REX.W + 11 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
@@ -134,7 +134,7 @@
         cf (carry-out 64 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 adc.r8.r/m8 "12 /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
@@ -143,7 +143,7 @@
         cf (carry-out 8 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 adc.r16.r/m16 "13 /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
@@ -152,7 +152,7 @@
         cf (carry-out 16 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 adc.r32.r/m32 "13 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
@@ -161,7 +161,7 @@
         cf (carry-out 32 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 adc.r64.r/m64 "REX.W + 13 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
@@ -170,7 +170,7 @@
         cf (carry-out 64 dest src cf)
         af (carry-out 4 dest src cf)
         of (add-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 adcx.r32.r/m32 "66 0F 38 F6 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
@@ -212,7 +212,7 @@
         cf (carry-out 8 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 add.r/m16.imm16 "81 /0 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
@@ -221,7 +221,7 @@
         cf (carry-out 16 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 add.r/m32.imm32 "81 /0 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
@@ -230,7 +230,7 @@
         cf (carry-out 32 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 add.r/m64.imm32 "REX.W + 81 /0 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
@@ -239,7 +239,7 @@
         cf (carry-out 64 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 add.r/m16.imm8 "83 /0 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -248,7 +248,7 @@
         cf (carry-out 16 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 add.r/m32.imm8 "83 /0 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -257,7 +257,7 @@
         cf (carry-out 32 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 add.r/m64.imm8 "REX.W + 83 /0 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -266,7 +266,7 @@
         cf (carry-out 64 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 add.r/m8.r8 "00 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
@@ -275,7 +275,7 @@
         cf (carry-out 8 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 add.r/m16.r16 "01 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
@@ -284,7 +284,7 @@
         cf (carry-out 16 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 add.r/m32.r32 "01 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
@@ -293,7 +293,7 @@
         cf (carry-out 32 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 add.r/m64.r64 "REX.W + 01 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
@@ -302,7 +302,7 @@
         cf (carry-out 64 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 add.r8.r/m8 "02 /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
@@ -311,7 +311,7 @@
         cf (carry-out 8 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 add.r16.r/m16 "03 /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
@@ -320,7 +320,7 @@
         cf (carry-out 16 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 add.r32.r/m32 "03 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
@@ -329,7 +329,7 @@
         cf (carry-out 32 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 add.r64.r/m64 "REX.W + 03 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
@@ -338,7 +338,7 @@
         cf (carry-out 64 dest src)
         af (carry-out 4 dest src)
         of (add-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 adox.r32.r/m32 "F3 0F 38 F6 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
@@ -352,7 +352,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logand dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 and.ax.imm16 "25 iw"
   ((dest :fixed gpr 16 :r :fixed 0) (src :imm imm 16 :r))
@@ -361,7 +362,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logand dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 and.eax.imm32 "25 id"
   ((dest :fixed gpr 32 :r :fixed 0) (src :imm imm 32 :r))
@@ -370,7 +372,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logand dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 and.rax.imm32 "REX.W + 25 id"
   ((dest :fixed gpr 64 :r :fixed 0) (src :imm imm 32 :r :sext 64))
@@ -379,127 +382,143 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logand dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 and.r/m8.imm8 "80 /4 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
   (:asm "AND r/m8, imm8") (:page "AND") (:opsize 8)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m16.imm16 "81 /4 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
   (:asm "AND r/m16, imm16") (:page "AND") (:opsize 16)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m32.imm32 "81 /4 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
   (:asm "AND r/m32, imm32") (:page "AND") (:opsize 32)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m64.imm32 "REX.W + 81 /4 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "AND r/m64, imm32") (:page "AND") (:opsize 64)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m16.imm8 "83 /4 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "AND r/m16, imm8") (:page "AND") (:opsize 16)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m32.imm8 "83 /4 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "AND r/m32, imm8") (:page "AND") (:opsize 32)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m64.imm8 "REX.W + 83 /4 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "AND r/m64, imm8") (:page "AND") (:opsize 64)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m8.r8 "20 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
   (:asm "AND r/m8 , r8") (:page "AND") (:opsize 8)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m16.r16 "21 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "AND r/m16, r16") (:page "AND") (:opsize 16)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m32.r32 "21 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "AND r/m32, r32") (:page "AND") (:opsize 32)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r/m64.r64 "REX.W + 21 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "AND r/m64, r64") (:page "AND") (:opsize 64)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r8.r/m8 "22 /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "AND r8 , r/m8") (:page "AND") (:opsize 8)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r16.r/m16 "23 /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "AND r16, r/m16") (:page "AND") (:opsize 16)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r32.r/m32 "23 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "AND r32, r/m32") (:page "AND") (:opsize 32)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 and.r64.r/m64 "REX.W + 23 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
   (:asm "AND r64, r/m64") (:page "AND") (:opsize 64)
   (:undefined af)
   (setq dest (logand dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 bsf.r16.r/m16 "0F BC /r"
   ((dest :reg gpr 16 :w) (src :rm gpr 16 :r :mem 16))
@@ -509,7 +528,7 @@
       (setq temp 0)
       (setq temp (+ temp (ctz 16 src)))
       (setq dest (wrap 16 temp)))
-    (setq cf 0 pf (x86-even-parity 16 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 16 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bsf.r32.r/m32 "0F BC /r"
   ((dest :reg gpr 32 :w) (src :rm gpr 32 :r :mem 32))
@@ -519,7 +538,7 @@
       (setq temp 0)
       (setq temp (+ temp (ctz 32 src)))
       (setq dest (wrap 32 temp)))
-    (setq cf 0 pf (x86-even-parity 32 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 32 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bsf.r64.r/m64 "REX.W + 0F BC /r"
   ((dest :reg gpr 64 :w) (src :rm gpr 64 :r :mem 64))
@@ -529,7 +548,7 @@
       (setq temp 0)
       (setq temp (+ temp (ctz 64 src)))
       (setq dest (wrap 64 temp)))
-    (setq cf 0 pf (x86-even-parity 64 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 64 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bsr.r16.r/m16 "0F BD /r"
   ((dest :reg gpr 16 :w) (src :rm gpr 16 :r :mem 16))
@@ -539,7 +558,7 @@
       (setq temp 15)
       (setq temp (- temp (clz 16 src)))
       (setq dest (wrap 16 temp)))
-    (setq cf 0 pf (x86-even-parity 16 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 16 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bsr.r32.r/m32 "0F BD /r"
   ((dest :reg gpr 32 :w) (src :rm gpr 32 :r :mem 32))
@@ -549,7 +568,7 @@
       (setq temp 31)
       (setq temp (- temp (clz 32 src)))
       (setq dest (wrap 32 temp)))
-    (setq cf 0 pf (x86-even-parity 32 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 32 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bsr.r64.r/m64 "REX.W + 0F BD /r"
   ((dest :reg gpr 64 :w) (src :rm gpr 64 :r :mem 64))
@@ -559,7 +578,7 @@
       (setq temp 63)
       (setq temp (- temp (clz 64 src)))
       (setq dest (wrap 64 temp)))
-    (setq cf 0 pf (x86-even-parity 64 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
+    (setq cf 0 pf (even-parity 64 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
 (defx86 bswap.r32 "0F C8+rd"
   ((dest :opreg gpr 32 :rw))
@@ -589,163 +608,187 @@
   ((dest :rm gpr 16 :r :mem 16) (src :reg gpr 16 :r))
   (:asm "BT r/m16, r16") (:page "BT") (:opsize 16)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 4 src))))
+  (setq cf (bit-at dest (wrap 4 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bt.r/m32.r32 "0F A3 /r"
   ((dest :rm gpr 32 :r :mem 32) (src :reg gpr 32 :r))
   (:asm "BT r/m32, r32") (:page "BT") (:opsize 32)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 5 src))))
+  (setq cf (bit-at dest (wrap 5 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bt.r/m64.r64 "REX.W + 0F A3 /r"
   ((dest :rm gpr 64 :r :mem 64) (src :reg gpr 64 :r))
   (:asm "BT r/m64, r64") (:page "BT") (:opsize 64)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 6 src))))
+  (setq cf (bit-at dest (wrap 6 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bt.r/m16.imm8 "0F BA /4 ib"
   ((dest :rm gpr 16 :r :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "BT r/m16, imm8") (:page "BT") (:opsize 16)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 4 src))))
+  (setq cf (bit-at dest (wrap 4 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bt.r/m32.imm8 "0F BA /4 ib"
   ((dest :rm gpr 32 :r :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "BT r/m32, imm8") (:page "BT") (:opsize 32)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 5 src))))
+  (setq cf (bit-at dest (wrap 5 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bt.r/m64.imm8 "REX.W + 0F BA /4 ib"
   ((dest :rm gpr 64 :r :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "BT r/m64, imm8") (:page "BT") (:opsize 64)
   (:undefined pf af sf of)
-  (setq cf (bit-at dest (wrap 6 src))))
+  (setq cf (bit-at dest (wrap 6 src)))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m16.r16 "0F BB /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "BTC r/m16, r16") (:page "BTC") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 4 src)))) (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 4 src)))) (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m32.r32 "0F BB /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "BTC r/m32, r32") (:page "BTC") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 5 src)))) (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 5 src)))) (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m64.r64 "REX.W + 0F BB /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "BTC r/m64, r64") (:page "BTC") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 6 src)))) (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 6 src)))) (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m16.imm8 "0F BA /7 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "BTC r/m16, imm8") (:page "BTC") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 4 src)))) (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 4 src)))) (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m32.imm8 "0F BA /7 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "BTC r/m32, imm8") (:page "BTC") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 5 src)))) (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 5 src)))) (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btc.r/m64.imm8 "REX.W + 0F BA /7 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "BTC r/m64, imm8") (:page "BTC") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 6 src)))) (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb (wrap 1 (lognot (bit-at dest (wrap 6 src)))) (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m16.r16 "0F B3 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "BTR r/m16, r16") (:page "BTR") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m32.r32 "0F B3 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "BTR r/m32, r32") (:page "BTR") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m64.r64 "REX.W + 0F B3 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "BTR r/m64, r64") (:page "BTR") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m16.imm8 "0F BA /6 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "BTR r/m16, imm8") (:page "BTR") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m32.imm8 "0F BA /6 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "BTR r/m32, imm8") (:page "BTR") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 btr.r/m64.imm8 "REX.W + 0F BA /6 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "BTR r/m64, imm8") (:page "BTR") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb 0 (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb 0 (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m16.r16 "0F AB /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "BTS r/m16, r16") (:page "BTS") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m32.r32 "0F AB /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "BTS r/m32, r32") (:page "BTS") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m64.r64 "REX.W + 0F AB /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "BTS r/m64, r64") (:page "BTS") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m16.imm8 "0F BA /5 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "BTS r/m16, imm8") (:page "BTS") (:opsize 16)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 4 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 4 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 4 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m32.imm8 "0F BA /5 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "BTS r/m32, imm8") (:page "BTS") (:opsize 32)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 5 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 5 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 5 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 bts.r/m64.imm8 "REX.W + 0F BA /5 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "BTS r/m64, imm8") (:page "BTS") (:opsize 64)
   (:undefined pf af sf of)
   (setq cf (bit-at dest (wrap 6 src)))
-  (setq dest (dpb 1 (byte 1 (wrap 6 src)) dest)))
+  (setq dest (dpb 1 (byte 1 (wrap 6 src)) dest))
+  (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1)))
 
 (defx86 call.rel32 "E8 cd"
   ((src :imm rel 32 :r))
@@ -1584,190 +1627,190 @@
   (:asm "CMP AL, imm8") (:page "CMP") (:opsize 8)
   (let ((temp 0))
     (psetq temp (- dest (sext 8 src))
-          cf (x86-borrow-out 8 dest (sext 8 src))
-          af (x86-borrow-out 4 dest (sext 8 src))
-          of (x86-sub-overflow 8 dest (sext 8 src)))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
+          cf (borrow-out 8 dest (sext 8 src))
+          af (borrow-out 4 dest (sext 8 src))
+          of (sub-overflow 8 dest (sext 8 src)))
+    (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (defx86 cmp.ax.imm16 "3D iw"
   ((dest :fixed gpr 16 :r :fixed 0) (src :imm imm 16 :r))
   (:asm "CMP AX, imm16") (:page "CMP") (:opsize 16)
   (let ((temp 0))
     (psetq temp (- dest (sext 16 src))
-          cf (x86-borrow-out 16 dest (sext 16 src))
-          af (x86-borrow-out 4 dest (sext 16 src))
-          of (x86-sub-overflow 16 dest (sext 16 src)))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+          cf (borrow-out 16 dest (sext 16 src))
+          af (borrow-out 4 dest (sext 16 src))
+          of (sub-overflow 16 dest (sext 16 src)))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 cmp.eax.imm32 "3D id"
   ((dest :fixed gpr 32 :r :fixed 0) (src :imm imm 32 :r))
   (:asm "CMP EAX, imm32") (:page "CMP") (:opsize 32)
   (let ((temp 0))
     (psetq temp (- dest (sext 32 src))
-          cf (x86-borrow-out 32 dest (sext 32 src))
-          af (x86-borrow-out 4 dest (sext 32 src))
-          of (x86-sub-overflow 32 dest (sext 32 src)))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+          cf (borrow-out 32 dest (sext 32 src))
+          af (borrow-out 4 dest (sext 32 src))
+          of (sub-overflow 32 dest (sext 32 src)))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 cmp.rax.imm32 "REX.W + 3D id"
   ((dest :fixed gpr 64 :r :fixed 0) (src :imm imm 32 :r :sext 64))
   (:asm "CMP RAX, imm32") (:page "CMP") (:opsize 64)
   (let ((temp 0))
     (psetq temp (- dest (sext 64 src))
-          cf (x86-borrow-out 64 dest (sext 64 src))
-          af (x86-borrow-out 4 dest (sext 64 src))
-          of (x86-sub-overflow 64 dest (sext 64 src)))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+          cf (borrow-out 64 dest (sext 64 src))
+          af (borrow-out 4 dest (sext 64 src))
+          of (sub-overflow 64 dest (sext 64 src)))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 cmp.r/m8.imm8 "80 /7 ib"
   ((dest :rm gpr 8 :r :mem 8) (src :imm imm 8 :r))
   (:asm "CMP r/m8, imm8") (:page "CMP") (:opsize 8)
   (let ((temp 0))
     (psetq temp (- dest (sext 8 src))
-          cf (x86-borrow-out 8 dest (sext 8 src))
-          af (x86-borrow-out 4 dest (sext 8 src))
-          of (x86-sub-overflow 8 dest (sext 8 src)))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
+          cf (borrow-out 8 dest (sext 8 src))
+          af (borrow-out 4 dest (sext 8 src))
+          of (sub-overflow 8 dest (sext 8 src)))
+    (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (defx86 cmp.r/m16.imm16 "81 /7 iw"
   ((dest :rm gpr 16 :r :mem 16) (src :imm imm 16 :r))
   (:asm "CMP r/m16, imm16") (:page "CMP") (:opsize 16)
   (let ((temp 0))
     (psetq temp (- dest (sext 16 src))
-          cf (x86-borrow-out 16 dest (sext 16 src))
-          af (x86-borrow-out 4 dest (sext 16 src))
-          of (x86-sub-overflow 16 dest (sext 16 src)))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+          cf (borrow-out 16 dest (sext 16 src))
+          af (borrow-out 4 dest (sext 16 src))
+          of (sub-overflow 16 dest (sext 16 src)))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 cmp.r/m32.imm32 "81 /7 id"
   ((dest :rm gpr 32 :r :mem 32) (src :imm imm 32 :r))
   (:asm "CMP r/m32, imm32") (:page "CMP") (:opsize 32)
   (let ((temp 0))
     (psetq temp (- dest (sext 32 src))
-          cf (x86-borrow-out 32 dest (sext 32 src))
-          af (x86-borrow-out 4 dest (sext 32 src))
-          of (x86-sub-overflow 32 dest (sext 32 src)))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+          cf (borrow-out 32 dest (sext 32 src))
+          af (borrow-out 4 dest (sext 32 src))
+          of (sub-overflow 32 dest (sext 32 src)))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 cmp.r/m64.imm32 "REX.W + 81 /7 id"
   ((dest :rm gpr 64 :r :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "CMP r/m64, imm32") (:page "CMP") (:opsize 64)
   (let ((temp 0))
     (psetq temp (- dest (sext 64 src))
-          cf (x86-borrow-out 64 dest (sext 64 src))
-          af (x86-borrow-out 4 dest (sext 64 src))
-          of (x86-sub-overflow 64 dest (sext 64 src)))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+          cf (borrow-out 64 dest (sext 64 src))
+          af (borrow-out 4 dest (sext 64 src))
+          of (sub-overflow 64 dest (sext 64 src)))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 cmp.r/m16.imm8 "83 /7 ib"
   ((dest :rm gpr 16 :r :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "CMP r/m16, imm8") (:page "CMP") (:opsize 16)
   (let ((temp 0))
     (psetq temp (- dest (sext 16 src))
-          cf (x86-borrow-out 16 dest (sext 16 src))
-          af (x86-borrow-out 4 dest (sext 16 src))
-          of (x86-sub-overflow 16 dest (sext 16 src)))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+          cf (borrow-out 16 dest (sext 16 src))
+          af (borrow-out 4 dest (sext 16 src))
+          of (sub-overflow 16 dest (sext 16 src)))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 cmp.r/m32.imm8 "83 /7 ib"
   ((dest :rm gpr 32 :r :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "CMP r/m32, imm8") (:page "CMP") (:opsize 32)
   (let ((temp 0))
     (psetq temp (- dest (sext 32 src))
-          cf (x86-borrow-out 32 dest (sext 32 src))
-          af (x86-borrow-out 4 dest (sext 32 src))
-          of (x86-sub-overflow 32 dest (sext 32 src)))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+          cf (borrow-out 32 dest (sext 32 src))
+          af (borrow-out 4 dest (sext 32 src))
+          of (sub-overflow 32 dest (sext 32 src)))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 cmp.r/m64.imm8 "REX.W + 83 /7 ib"
   ((dest :rm gpr 64 :r :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "CMP r/m64, imm8") (:page "CMP") (:opsize 64)
   (let ((temp 0))
     (psetq temp (- dest (sext 64 src))
-          cf (x86-borrow-out 64 dest (sext 64 src))
-          af (x86-borrow-out 4 dest (sext 64 src))
-          of (x86-sub-overflow 64 dest (sext 64 src)))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+          cf (borrow-out 64 dest (sext 64 src))
+          af (borrow-out 4 dest (sext 64 src))
+          of (sub-overflow 64 dest (sext 64 src)))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 cmp.r/m8.r8 "38 /r"
   ((dest :rm gpr 8 :r :mem 8) (src :reg gpr 8 :r))
   (:asm "CMP r/m8, r8") (:page "CMP") (:opsize 8)
   (let ((temp 0))
     (psetq temp (- dest (sext 8 src))
-          cf (x86-borrow-out 8 dest (sext 8 src))
-          af (x86-borrow-out 4 dest (sext 8 src))
-          of (x86-sub-overflow 8 dest (sext 8 src)))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
+          cf (borrow-out 8 dest (sext 8 src))
+          af (borrow-out 4 dest (sext 8 src))
+          of (sub-overflow 8 dest (sext 8 src)))
+    (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (defx86 cmp.r/m16.r16 "39 /r"
   ((dest :rm gpr 16 :r :mem 16) (src :reg gpr 16 :r))
   (:asm "CMP r/m16, r16") (:page "CMP") (:opsize 16)
   (let ((temp 0))
     (psetq temp (- dest (sext 16 src))
-          cf (x86-borrow-out 16 dest (sext 16 src))
-          af (x86-borrow-out 4 dest (sext 16 src))
-          of (x86-sub-overflow 16 dest (sext 16 src)))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+          cf (borrow-out 16 dest (sext 16 src))
+          af (borrow-out 4 dest (sext 16 src))
+          of (sub-overflow 16 dest (sext 16 src)))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 cmp.r/m32.r32 "39 /r"
   ((dest :rm gpr 32 :r :mem 32) (src :reg gpr 32 :r))
   (:asm "CMP r/m32, r32") (:page "CMP") (:opsize 32)
   (let ((temp 0))
     (psetq temp (- dest (sext 32 src))
-          cf (x86-borrow-out 32 dest (sext 32 src))
-          af (x86-borrow-out 4 dest (sext 32 src))
-          of (x86-sub-overflow 32 dest (sext 32 src)))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+          cf (borrow-out 32 dest (sext 32 src))
+          af (borrow-out 4 dest (sext 32 src))
+          of (sub-overflow 32 dest (sext 32 src)))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 cmp.r/m64.r64 "REX.W + 39 /r"
   ((dest :rm gpr 64 :r :mem 64) (src :reg gpr 64 :r))
   (:asm "CMP r/m64,r64") (:page "CMP") (:opsize 64)
   (let ((temp 0))
     (psetq temp (- dest (sext 64 src))
-          cf (x86-borrow-out 64 dest (sext 64 src))
-          af (x86-borrow-out 4 dest (sext 64 src))
-          of (x86-sub-overflow 64 dest (sext 64 src)))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+          cf (borrow-out 64 dest (sext 64 src))
+          af (borrow-out 4 dest (sext 64 src))
+          of (sub-overflow 64 dest (sext 64 src)))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 cmp.r8.r/m8 "3A /r"
   ((dest :reg gpr 8 :r) (src :rm gpr 8 :r :mem 8))
   (:asm "CMP r8, r/m8") (:page "CMP") (:opsize 8)
   (let ((temp 0))
     (psetq temp (- dest (sext 8 src))
-          cf (x86-borrow-out 8 dest (sext 8 src))
-          af (x86-borrow-out 4 dest (sext 8 src))
-          of (x86-sub-overflow 8 dest (sext 8 src)))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
+          cf (borrow-out 8 dest (sext 8 src))
+          af (borrow-out 4 dest (sext 8 src))
+          of (sub-overflow 8 dest (sext 8 src)))
+    (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (defx86 cmp.r16.r/m16 "3B /r"
   ((dest :reg gpr 16 :r) (src :rm gpr 16 :r :mem 16))
   (:asm "CMP r16, r/m16") (:page "CMP") (:opsize 16)
   (let ((temp 0))
     (psetq temp (- dest (sext 16 src))
-          cf (x86-borrow-out 16 dest (sext 16 src))
-          af (x86-borrow-out 4 dest (sext 16 src))
-          of (x86-sub-overflow 16 dest (sext 16 src)))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+          cf (borrow-out 16 dest (sext 16 src))
+          af (borrow-out 4 dest (sext 16 src))
+          of (sub-overflow 16 dest (sext 16 src)))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 cmp.r32.r/m32 "3B /r"
   ((dest :reg gpr 32 :r) (src :rm gpr 32 :r :mem 32))
   (:asm "CMP r32, r/m32") (:page "CMP") (:opsize 32)
   (let ((temp 0))
     (psetq temp (- dest (sext 32 src))
-          cf (x86-borrow-out 32 dest (sext 32 src))
-          af (x86-borrow-out 4 dest (sext 32 src))
-          of (x86-sub-overflow 32 dest (sext 32 src)))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+          cf (borrow-out 32 dest (sext 32 src))
+          af (borrow-out 4 dest (sext 32 src))
+          of (sub-overflow 32 dest (sext 32 src)))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 cmp.r64.r/m64 "REX.W + 3B /r"
   ((dest :reg gpr 64 :r) (src :rm gpr 64 :r :mem 64))
   (:asm "CMP r64, r/m64") (:page "CMP") (:opsize 64)
   (let ((temp 0))
     (psetq temp (- dest (sext 64 src))
-          cf (x86-borrow-out 64 dest (sext 64 src))
-          af (x86-borrow-out 4 dest (sext 64 src))
-          of (x86-sub-overflow 64 dest (sext 64 src)))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+          cf (borrow-out 64 dest (sext 64 src))
+          af (borrow-out 4 dest (sext 64 src))
+          of (sub-overflow 64 dest (sext 64 src)))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 cmpsb "A6"
   ()
@@ -1796,16 +1839,16 @@
     (setq temp dest)
     (setq accumulator (wrap 8 rax))
     (psetq comparison (- accumulator temp)
-          cf (x86-borrow-out 8 accumulator temp)
-          af (x86-borrow-out 4 accumulator temp)
-          of (x86-sub-overflow 8 accumulator temp))
+          cf (borrow-out 8 accumulator temp)
+          af (borrow-out 4 accumulator temp)
+          of (sub-overflow 8 accumulator temp))
     (if (= accumulator temp)
         (progn
           (setq dest src))
         (progn
           (setq rax (dpb temp (byte 8 0) rax))
           (setq dest temp)))
-    (setq pf (x86-even-parity 8 (wrap 8 comparison)) zf (b2i (= (wrap 8 comparison) 0)) sf (bit-at (wrap 8 comparison) 7))))
+    (setq pf (even-parity 8 (wrap 8 comparison)) zf (b2i (= (wrap 8 comparison) 0)) sf (bit-at (wrap 8 comparison) 7))))
 
 (defx86 cmpxchg.r/m16.r16 "0F B1/r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
@@ -1814,16 +1857,16 @@
     (setq temp dest)
     (setq accumulator (wrap 16 rax))
     (psetq comparison (- accumulator temp)
-          cf (x86-borrow-out 16 accumulator temp)
-          af (x86-borrow-out 4 accumulator temp)
-          of (x86-sub-overflow 16 accumulator temp))
+          cf (borrow-out 16 accumulator temp)
+          af (borrow-out 4 accumulator temp)
+          of (sub-overflow 16 accumulator temp))
     (if (= accumulator temp)
         (progn
           (setq dest src))
         (progn
           (setq rax (dpb temp (byte 16 0) rax))
           (setq dest temp)))
-    (setq pf (x86-even-parity 8 (wrap 16 comparison)) zf (b2i (= (wrap 16 comparison) 0)) sf (bit-at (wrap 16 comparison) 15))))
+    (setq pf (even-parity 8 (wrap 16 comparison)) zf (b2i (= (wrap 16 comparison) 0)) sf (bit-at (wrap 16 comparison) 15))))
 
 (defx86 cmpxchg.r/m32.r32 "0F B1/r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
@@ -1832,16 +1875,16 @@
     (setq temp dest)
     (setq accumulator (wrap 32 rax))
     (psetq comparison (- accumulator temp)
-          cf (x86-borrow-out 32 accumulator temp)
-          af (x86-borrow-out 4 accumulator temp)
-          of (x86-sub-overflow 32 accumulator temp))
+          cf (borrow-out 32 accumulator temp)
+          af (borrow-out 4 accumulator temp)
+          of (sub-overflow 32 accumulator temp))
     (if (= accumulator temp)
         (progn
           (setq dest src))
         (progn
           (setq rax temp)
           (setq dest temp)))
-    (setq pf (x86-even-parity 8 (wrap 32 comparison)) zf (b2i (= (wrap 32 comparison) 0)) sf (bit-at (wrap 32 comparison) 31))))
+    (setq pf (even-parity 8 (wrap 32 comparison)) zf (b2i (= (wrap 32 comparison) 0)) sf (bit-at (wrap 32 comparison) 31))))
 
 (defx86 cmpxchg.r/m64.r64 "REX.W + 0F B1/r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
@@ -1850,16 +1893,16 @@
     (setq temp dest)
     (setq accumulator rax)
     (psetq comparison (- accumulator temp)
-          cf (x86-borrow-out 64 accumulator temp)
-          af (x86-borrow-out 4 accumulator temp)
-          of (x86-sub-overflow 64 accumulator temp))
+          cf (borrow-out 64 accumulator temp)
+          af (borrow-out 4 accumulator temp)
+          of (sub-overflow 64 accumulator temp))
     (if (= accumulator temp)
         (progn
           (setq dest src))
         (progn
           (setq rax temp)
           (setq dest temp)))
-    (setq pf (x86-even-parity 8 (wrap 64 comparison)) zf (b2i (= (wrap 64 comparison) 0)) sf (bit-at (wrap 64 comparison) 63))))
+    (setq pf (even-parity 8 (wrap 64 comparison)) zf (b2i (= (wrap 64 comparison) 0)) sf (bit-at (wrap 64 comparison) 63))))
 
 (defx86 cpuid "0F A2"
   ()
@@ -1935,33 +1978,33 @@
   ((dest :rm gpr 8 :rw :mem 8))
   (:asm "DEC r/m8") (:page "DEC") (:opsize 8)
   (psetq dest (wrap 8 (- dest 1))
-        af (x86-borrow-out 4 dest 1)
-        of (x86-sub-overflow 8 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        af (borrow-out 4 dest 1)
+        of (sub-overflow 8 dest 1))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 dec.r/m16 "FF /1"
   ((dest :rm gpr 16 :rw :mem 16))
   (:asm "DEC r/m16") (:page "DEC") (:opsize 16)
   (psetq dest (wrap 16 (- dest 1))
-        af (x86-borrow-out 4 dest 1)
-        of (x86-sub-overflow 16 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        af (borrow-out 4 dest 1)
+        of (sub-overflow 16 dest 1))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 dec.r/m32 "FF /1"
   ((dest :rm gpr 32 :rw :mem 32))
   (:asm "DEC r/m32") (:page "DEC") (:opsize 32)
   (psetq dest (wrap 32 (- dest 1))
-        af (x86-borrow-out 4 dest 1)
-        of (x86-sub-overflow 32 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        af (borrow-out 4 dest 1)
+        of (sub-overflow 32 dest 1))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 dec.r/m64 "REX.W + FF /1"
   ((dest :rm gpr 64 :rw :mem 64))
   (:asm "DEC r/m64") (:page "DEC") (:opsize 64)
   (psetq dest (wrap 64 (- dest 1))
-        af (x86-borrow-out 4 dest 1)
-        of (x86-sub-overflow 64 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        af (borrow-out 4 dest 1)
+        of (sub-overflow 64 dest 1))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 div.r/m8 "F6 /6"
   ((dest :rm gpr 8 :w :mem 8))
@@ -1969,15 +2012,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= dest 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (floor (wrap 16 rax) dest))
     (setq rem (mod (wrap 16 rax) dest))
     (if (> temp 255)
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (dpb temp (byte 8 0) rax))
-          (setq rax (dpb rem (byte 8 8) rax))))))
+          (setq rax (dpb rem (byte 8 8) rax))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 div.r/m16 "F7 /6"
   ((dest :rm gpr 16 :w :mem 16))
@@ -1985,15 +2029,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= dest 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (floor (logior (ash (wrap 16 rdx) 16) (wrap 16 rax)) dest))
     (setq rem (mod (logior (ash (wrap 16 rdx) 16) (wrap 16 rax)) dest))
     (if (> temp 65535)
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (dpb temp (byte 16 0) rax))
-          (setq rdx (dpb rem (byte 16 0) rdx))))))
+          (setq rdx (dpb rem (byte 16 0) rdx))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 div.r/m32 "F7 /6"
   ((dest :rm gpr 32 :w :mem 32))
@@ -2001,15 +2046,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= dest 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (floor (logior (ash (wrap 32 rdx) 32) (wrap 32 rax)) dest))
     (setq rem (mod (logior (ash (wrap 32 rdx) 32) (wrap 32 rax)) dest))
     (if (> temp 4294967295)
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (wrap 32 temp))
-          (setq rdx (wrap 32 rem))))))
+          (setq rdx (wrap 32 rem))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 div.r/m64 "REX.W + F7 /6"
   ((dest :rm gpr 64 :w :mem 64))
@@ -2017,15 +2063,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= dest 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (floor (logior (ash rdx 64) rax) dest))
     (setq rem (mod (logior (ash rdx 64) rax) dest))
     (if (> temp 18446744073709551615)
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (wrap 64 temp))
-          (setq rdx (wrap 64 rem))))))
+          (setq rdx (wrap 64 rem))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 emms "NP 0F 77"
   ()
@@ -2306,15 +2353,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= src 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (truncate (sext 64 (logior (ash (wrap 32 rdx) 32) (wrap 32 rax))) (sext 32 src)))
     (setq rem (rem (sext 64 (logior (ash (wrap 32 rdx) 32) (wrap 32 rax))) (sext 32 src)))
     (if (or (> temp 2147483647) (< temp -2147483648))
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (wrap 32 temp))
-          (setq rdx (wrap 32 rem))))))
+          (setq rdx (wrap 32 rem))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 idiv.r/m64 "REX.W + F7 /7"
   ((src :rm gpr 64 :r :mem 64))
@@ -2322,15 +2370,16 @@
   (:undefined cf pf af zf sf of)
   (let ((temp 0) (rem 0))
     (when (= src 0)
-      (x86-raise de))
+      (raise :divide-error))
     (setq temp (truncate (sext 128 (logior (ash rdx 64) rax)) (sext 64 src)))
     (setq rem (rem (sext 128 (logior (ash rdx 64) rax)) (sext 64 src)))
     (if (or (> temp 9223372036854775807) (< temp (- 9223372036854775808)))
         (progn
-          (x86-raise de))
+          (raise :divide-error))
         (progn
           (setq rax (wrap 64 temp))
-          (setq rdx (wrap 64 rem))))))
+          (setq rdx (wrap 64 rem))))
+    (setq cf (undefined 1) pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 imul.r/m8 "F6 /5"
   ((dest :rm gpr 8 :rw :mem 8))
@@ -2345,7 +2394,8 @@
           (setq of 0))
         (progn
           (setq cf 1)
-          (setq of 1)))))
+          (setq of 1)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r/m16 "F7 /5"
   ((dest :rm gpr 16 :rw :mem 16))
@@ -2360,7 +2410,8 @@
           (setq of 0))
         (progn
           (setq cf 1)
-          (setq of 1)))))
+          (setq of 1)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r/m32 "F7 /5"
   ((dest :rm gpr 32 :rw :mem 32))
@@ -2375,7 +2426,8 @@
           (setq of 0))
         (progn
           (setq cf 1)
-          (setq of 1)))))
+          (setq of 1)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r/m64 "REX.W + F7 /5"
   ((dest :rm gpr 64 :rw :mem 64))
@@ -2390,7 +2442,8 @@
           (setq of 0))
         (progn
           (setq cf 1)
-          (setq of 1)))))
+          (setq of 1)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r16.r/m16 "0F AF /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
@@ -2405,7 +2458,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r32.r/m32 "0F AF /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
@@ -2420,7 +2474,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r64.r/m64 "REX.W + 0F AF /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
@@ -2435,7 +2490,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r16.r/m16.imm8 "6B /r ib"
   ((dest :reg gpr 16 :rw) (src1 :rm gpr 16 :r :mem 16) (src2 :imm imm 8 :r :sext 16))
@@ -2450,7 +2506,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r32.r/m32.imm8 "6B /r ib"
   ((dest :reg gpr 32 :rw) (src1 :rm gpr 32 :r :mem 32) (src2 :imm imm 8 :r :sext 32))
@@ -2465,7 +2522,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r64.r/m64.imm8 "REX.W + 6B /r ib"
   ((dest :reg gpr 64 :rw) (src1 :rm gpr 64 :r :mem 64) (src2 :imm imm 8 :r :sext 64))
@@ -2480,7 +2538,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r16.r/m16.imm16 "69 /r iw"
   ((dest :reg gpr 16 :rw) (src1 :rm gpr 16 :r :mem 16) (src2 :imm imm 16 :r))
@@ -2495,7 +2554,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r32.r/m32.imm32 "69 /r id"
   ((dest :reg gpr 32 :rw) (src1 :rm gpr 32 :r :mem 32) (src2 :imm imm 32 :r))
@@ -2510,7 +2570,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 imul.r64.r/m64.imm32 "REX.W + 69 /r id"
   ((dest :reg gpr 64 :rw) (src1 :rm gpr 64 :r :mem 64) (src2 :imm imm 32 :r :sext 64))
@@ -2525,7 +2586,8 @@
           (setq of 1))
         (progn
           (setq cf 0)
-          (setq of 0)))))
+          (setq of 0)))
+    (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1))))
 
 (defx86 in.al.imm8 "E4 ib"
   ((dest :fixed gpr 8 :r :fixed 0) (src :imm imm 8 :r))
@@ -2548,7 +2610,7 @@
   (psetq dest (wrap 8 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 8 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 inc.r/m16 "FF /0"
   ((dest :rm gpr 16 :rw :mem 16))
@@ -2556,7 +2618,7 @@
   (psetq dest (wrap 16 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 16 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 inc.r/m32 "FF /0"
   ((dest :rm gpr 32 :rw :mem 32))
@@ -2564,7 +2626,7 @@
   (psetq dest (wrap 32 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 32 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 inc.r/m64 "REX.W + FF /0"
   ((dest :rm gpr 64 :rw :mem 64))
@@ -2572,7 +2634,7 @@
   (psetq dest (wrap 64 (+ dest 1))
         af (carry-out 4 dest 1)
         of (add-overflow 64 dest 1))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 incsspd.r32 "F3 0F AE /5"
   ((src :rm gpr 32 :r))
@@ -3052,7 +3114,8 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 lzcnt.r32.r/m32 "F3 0F BD /r"
   ((dest :reg gpr 32 :w) (src :rm gpr 32 :r :mem 32))
@@ -3067,7 +3130,8 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 lzcnt.r64.r/m64 "F3 REX.W 0F BD /r"
   ((dest :reg gpr 64 :w) (src :rm gpr 64 :r :mem 64))
@@ -3082,7 +3146,8 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 rm~6 "NP 0F F7 /r"
   ()
@@ -3353,28 +3418,32 @@
   (:asm "MUL r/m8") (:page "MUL") (:opsize 8)
   (:undefined pf af zf sf)
   (:flags-unread cf of)
-  (setq rax (dpb (* (wrap 8 rax) src) (byte 16 0) rax)))
+  (setq rax (dpb (* (wrap 8 rax) src) (byte 16 0) rax))
+  (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (defx86 mul.r/m16 "F7 /4"
   ((src :rm gpr 16 :r :mem 16))
   (:asm "MUL r/m16") (:page "MUL") (:opsize 16)
   (:undefined pf af zf sf)
   (:flags-unread cf of)
-  (psetq rax (dpb (wrap 16 (* (wrap 16 rax) src)) (byte 16 0) rax) rdx (dpb (ash (* (wrap 16 rax) src) -16) (byte 16 0) rdx)))
+  (psetq rax (dpb (wrap 16 (* (wrap 16 rax) src)) (byte 16 0) rax) rdx (dpb (ash (* (wrap 16 rax) src) -16) (byte 16 0) rdx))
+  (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (defx86 mul.r/m32 "F7 /4"
   ((src :rm gpr 32 :r :mem 32))
   (:asm "MUL r/m32") (:page "MUL") (:opsize 32)
   (:undefined pf af zf sf)
   (:flags-unread cf of)
-  (psetq rax (wrap 32 (* (wrap 32 rax) src)) rdx (wrap 32 (ash (* (wrap 32 rax) src) -32))))
+  (psetq rax (wrap 32 (* (wrap 32 rax) src)) rdx (wrap 32 (ash (* (wrap 32 rax) src) -32)))
+  (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (defx86 mul.r/m64 "REX.W + F7 /4"
   ((src :rm gpr 64 :r :mem 64))
   (:asm "MUL r/m64") (:page "MUL") (:opsize 64)
   (:undefined pf af zf sf)
   (:flags-unread cf of)
-  (psetq rax (wrap 64 (* rax src)) rdx (wrap 64 (ash (* rax src) -64))))
+  (psetq rax (wrap 64 (* rax src)) rdx (wrap 64 (ash (* rax src) -64)))
+  (setq pf (undefined 1) af (undefined 1) zf (undefined 1) sf (undefined 1)))
 
 (defx86 mwait "0F 01 C9"
   ()
@@ -3388,9 +3457,9 @@
       (setq cf 0)
       (setq cf 1))
   (psetq dest (wrap 8 (- dest))
-        af (x86-borrow-out 4 0 dest)
-        of (x86-sub-overflow 8 0 dest))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        af (borrow-out 4 0 dest)
+        of (sub-overflow 8 0 dest))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 neg.r/m16 "F7 /3"
   ((dest :rm gpr 16 :rw :mem 16))
@@ -3399,9 +3468,9 @@
       (setq cf 0)
       (setq cf 1))
   (psetq dest (wrap 16 (- dest))
-        af (x86-borrow-out 4 0 dest)
-        of (x86-sub-overflow 16 0 dest))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        af (borrow-out 4 0 dest)
+        of (sub-overflow 16 0 dest))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 neg.r/m32 "F7 /3"
   ((dest :rm gpr 32 :rw :mem 32))
@@ -3410,9 +3479,9 @@
       (setq cf 0)
       (setq cf 1))
   (psetq dest (wrap 32 (- dest))
-        af (x86-borrow-out 4 0 dest)
-        of (x86-sub-overflow 32 0 dest))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        af (borrow-out 4 0 dest)
+        of (sub-overflow 32 0 dest))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 neg.r/m64 "REX.W + F7 /3"
   ((dest :rm gpr 64 :rw :mem 64))
@@ -3421,9 +3490,9 @@
       (setq cf 0)
       (setq cf 1))
   (psetq dest (wrap 64 (- dest))
-        af (x86-borrow-out 4 0 dest)
-        of (x86-sub-overflow 64 0 dest))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        af (borrow-out 4 0 dest)
+        of (sub-overflow 64 0 dest))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 nop "NP 90"
   ()
@@ -3467,7 +3536,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logior dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 or.ax.imm16 "0D iw"
   ((dest :fixed gpr 16 :r :fixed 0) (src :imm imm 16 :r))
@@ -3476,7 +3546,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logior dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 or.eax.imm32 "0D id"
   ((dest :fixed gpr 32 :r :fixed 0) (src :imm imm 32 :r))
@@ -3485,7 +3556,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logior dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 or.rax.imm32 "REX.W + 0D id"
   ((dest :fixed gpr 64 :r :fixed 0) (src :imm imm 32 :r :sext 64))
@@ -3494,127 +3566,143 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logior dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 or.r/m8.imm8 "80 /1 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
   (:asm "OR r/m8 , imm8") (:page "OR") (:opsize 8)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m16.imm16 "81 /1 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
   (:asm "OR r/m16, imm16") (:page "OR") (:opsize 16)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m32.imm32 "81 /1 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
   (:asm "OR r/m32, imm32") (:page "OR") (:opsize 32)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m64.imm32 "REX.W + 81 /1 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "OR r/m64, imm32") (:page "OR") (:opsize 64)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m16.imm8 "83 /1 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "OR r/m16, imm8") (:page "OR") (:opsize 16)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m32.imm8 "83 /1 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "OR r/m32, imm8") (:page "OR") (:opsize 32)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m64.imm8 "REX.W + 83 /1 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "OR r/m64, imm8") (:page "OR") (:opsize 64)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m8.r8 "08 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
   (:asm "OR r/m8, r8") (:page "OR") (:opsize 8)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m16.r16 "09 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "OR r/m16, r16") (:page "OR") (:opsize 16)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m32.r32 "09 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "OR r/m32, r32") (:page "OR") (:opsize 32)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r/m64.r64 "REX.W + 09 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "OR r/m64, r64") (:page "OR") (:opsize 64)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r8.r/m8 "0A /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "OR r8, r/m8") (:page "OR") (:opsize 8)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r16.r/m16 "0B /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "OR r16, r/m16") (:page "OR") (:opsize 16)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r32.r/m32 "0B /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "OR r32, r/m32") (:page "OR") (:opsize 32)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 or.r64.r/m64 "REX.W + 0B /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
   (:asm "OR r64, r/m64") (:page "OR") (:opsize 64)
   (:undefined af)
   (setq dest (logior dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 out.imm8.al "E6 ib"
   ((dest :imm imm 8 :r) (src :fixed gpr 8 :r :fixed 0))
@@ -3820,8 +3908,9 @@
       (setq tempdest (wrap 8 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (- tempcount 1)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m8.imm8 "C0 /2 ib"
@@ -3836,8 +3925,9 @@
       (setq tempdest (wrap 8 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (- tempcount 1)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m16.1 "D1 /2"
@@ -3866,8 +3956,9 @@
       (setq tempdest (wrap 16 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (- tempcount 1)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m16.imm8 "C1 /2 ib"
@@ -3882,8 +3973,9 @@
       (setq tempdest (wrap 16 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (- tempcount 1)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m32.1 "D1 /2"
@@ -3926,8 +4018,9 @@
       (setq tempdest (wrap 32 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (wrap 8 (- tempcount 1))))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m64.cl "REX.W + D3 /2"
@@ -3942,8 +4035,9 @@
       (setq tempdest (wrap 64 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (wrap 8 (- tempcount 1))))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m32.imm8 "C1 /2 ib"
@@ -3958,8 +4052,9 @@
       (setq tempdest (wrap 32 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (wrap 32 (- tempcount 1))))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcl.r/m64.imm8 "REX.W + C1 /2 ib"
@@ -3974,8 +4069,9 @@
       (setq tempdest (wrap 64 (+ (* tempdest 2) cf)))
       (setq cf tempcf)
       (setq tempcount (wrap 64 (- tempcount 1))))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rcr.r/m8.1 "D0 /3"
@@ -3999,8 +4095,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (mod (logand src 31) 9))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 8 (+ (floor tempdest 2) (ash cf 7))))
@@ -4015,8 +4112,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (mod (logand src 31) 9))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 8 (+ (floor tempdest 2) (ash cf 7))))
@@ -4045,8 +4143,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (mod (logand src 31) 17))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 16 (+ (floor tempdest 2) (ash cf 15))))
@@ -4061,8 +4160,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (mod (logand src 31) 17))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 16 (+ (floor tempdest 2) (ash cf 15))))
@@ -4105,8 +4205,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (logand src 31))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 32 (+ (floor tempdest 2) (ash cf 31))))
@@ -4121,8 +4222,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (logand src 63))
     (setq tempdest dest)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 64 (+ (floor tempdest 2) (ash cf 63))))
@@ -4137,8 +4239,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (logand src 31))
     (setq tempdest dest)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 32 (+ (floor tempdest 2) (ash cf 31))))
@@ -4153,8 +4256,9 @@
   (let ((tempcount 0) (tempdest 0) (tempcf 0))
     (setq tempcount (logand src 63))
     (setq tempdest dest)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (loop while (/= tempcount 0) do
       (setq tempcf (bit-at tempdest 0))
       (setq tempdest (wrap 64 (+ (floor tempdest 2) (ash cf 63))))
@@ -4186,8 +4290,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m8.imm8 "C0 /0 ib"
@@ -4202,8 +4307,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m16.1 "D1 /0"
@@ -4230,8 +4336,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m16.imm8 "C1 /0 ib"
@@ -4246,8 +4353,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m32.1 "D1 /0"
@@ -4286,8 +4394,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m64.cl "REX.W + D3 /0"
@@ -4302,8 +4411,9 @@
     (setq tempcount 0)
     (when (/= (logand src 63) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m32.imm8 "C1 /0 ib"
@@ -4318,8 +4428,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rol.r/m64.imm8 "REX.W + C1 /0 ib"
@@ -4334,8 +4445,9 @@
     (setq tempcount 0)
     (when (/= (logand src 63) 0)
       (setq cf (bit-at tempdest 0)))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) cf))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m8.1 "D0 /1"
@@ -4362,8 +4474,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 7)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) (bit-at tempdest 6))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) (bit-at tempdest 6)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m8.imm8 "C0 /1 ib"
@@ -4378,8 +4491,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 7)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) (bit-at tempdest 6))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 7) (bit-at tempdest 6)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m16.1 "D1 /1"
@@ -4406,8 +4520,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 15)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) (bit-at tempdest 14))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) (bit-at tempdest 14)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m16.imm8 "C1 /1 ib"
@@ -4422,8 +4537,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 15)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) (bit-at tempdest 14))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 15) (bit-at tempdest 14)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m32.1 "D1 /1"
@@ -4462,8 +4578,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 31)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) (bit-at tempdest 30))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) (bit-at tempdest 30)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m64.cl "REX.W + D3 /1"
@@ -4478,8 +4595,9 @@
     (setq tempcount 0)
     (when (/= (logand src 63) 0)
       (setq cf (bit-at tempdest 63)))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) (bit-at tempdest 62))))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) (bit-at tempdest 62)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m32.imm8 "C1 /1 ib"
@@ -4494,8 +4612,9 @@
     (setq tempcount 0)
     (when (/= (logand src 31) 0)
       (setq cf (bit-at tempdest 31)))
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) (bit-at tempdest 30))))
+    (if (= (logand src 31) 1)
+        (setq of (logxor (bit-at tempdest 31) (bit-at tempdest 30)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 ror.r/m64.imm8 "REX.W + C1 /1 ib"
@@ -4510,8 +4629,9 @@
     (setq tempcount 0)
     (when (/= (logand src 63) 0)
       (setq cf (bit-at tempdest 63)))
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) (bit-at tempdest 62))))
+    (if (= (logand src 63) 1)
+        (setq of (logxor (bit-at tempdest 63) (bit-at tempdest 62)))
+        (setq of (undefined 1)))
     (setq dest tempdest)))
 
 (defx86 rdfsbase.r32 "F3 0F AE /0"
@@ -4628,7 +4748,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 7) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+    (setq af (undefined 1))))
 
 (defx86 sal.r/m8.cl "D2 /4"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed gpr 8 :r :fixed 1))
@@ -4642,11 +4763,17 @@
       (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 7) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m8.imm8 "C0 /4 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
@@ -4660,11 +4787,17 @@
       (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 7) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m16.1 "D1 /4"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed one 8 :r))
@@ -4680,7 +4813,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 15) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+    (setq af (undefined 1))))
 
 (defx86 sal.r/m16.cl "D3 /4"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed gpr 8 :r :fixed 1))
@@ -4694,11 +4828,17 @@
       (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 15) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m16.imm8 "C1 /4 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -4712,11 +4852,17 @@
       (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 15) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m32.1 "D1 /4"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed one 8 :r))
@@ -4732,7 +4878,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 31) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+    (setq af (undefined 1))))
 
 (defx86 sal.r/m64.1 "REX.W + D1 /4"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed one 8 :r))
@@ -4748,7 +4895,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 63) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+    (setq af (undefined 1))))
 
 (defx86 sal.r/m32.cl "D3 /4"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed gpr 8 :r :fixed 1))
@@ -4762,11 +4910,17 @@
       (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 31) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m64.cl "REX.W + D3 /4"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed gpr 8 :r :fixed 1))
@@ -4780,11 +4934,17 @@
       (setq cf (bit-at (wrap 64 (ash tempdest (- tempcount 1))) 63)))
     (setq tempdest (wrap 64 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 63) cf)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m32.imm8 "C1 /4 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -4798,11 +4958,17 @@
       (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 31) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sal.r/m64.imm8 "REX.W + C1 /4 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -4816,11 +4982,17 @@
       (setq cf (bit-at (wrap 64 (ash tempdest (- tempcount 1))) 63)))
     (setq tempdest (wrap 64 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 63) cf)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m8.1 "D0 /7"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed one 8 :r))
@@ -4836,7 +5008,8 @@
     (setq tempcount 0)
     (setq of 0)
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+    (setq af (undefined 1))))
 
 (defx86 sar.r/m8.cl "D2 /7"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed gpr 8 :r :fixed 1))
@@ -4850,11 +5023,17 @@
       (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 8 (ash (sext 8 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m8.imm8 "C0 /7 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
@@ -4868,11 +5047,17 @@
       (setq cf (bit-at (wrap 8 (ash (sext 8 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 8 (ash (sext 8 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m16.1 "D1 /7"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed one 8 :r))
@@ -4888,7 +5073,8 @@
     (setq tempcount 0)
     (setq of 0)
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+    (setq af (undefined 1))))
 
 (defx86 sar.r/m16.cl "D3 /7"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed gpr 8 :r :fixed 1))
@@ -4902,11 +5088,17 @@
       (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 16 (ash (sext 16 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m16.imm8 "C1 /7 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -4920,11 +5112,17 @@
       (setq cf (bit-at (wrap 16 (ash (sext 16 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 16 (ash (sext 16 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m32.1 "D1 /7"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed one 8 :r))
@@ -4940,7 +5138,8 @@
     (setq tempcount 0)
     (setq of 0)
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+    (setq af (undefined 1))))
 
 (defx86 sar.r/m64.1 "REX.W + D1 /7"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed one 8 :r))
@@ -4956,7 +5155,8 @@
     (setq tempcount 0)
     (setq of 0)
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+    (setq af (undefined 1))))
 
 (defx86 sar.r/m32.cl "D3 /7"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed gpr 8 :r :fixed 1))
@@ -4970,11 +5170,17 @@
       (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 32 (ash (sext 32 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m64.cl "REX.W + D3 /7"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed gpr 8 :r :fixed 1))
@@ -4988,11 +5194,17 @@
       (setq cf (bit-at (wrap 64 (ash (sext 64 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 64 (ash (sext 64 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of 0))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m32.imm8 "C1 /7 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -5006,11 +5218,17 @@
       (setq cf (bit-at (wrap 32 (ash (sext 32 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 32 (ash (sext 32 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of 0))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 sar.r/m64.imm8 "REX.W + C1 /7 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -5024,11 +5242,17 @@
       (setq cf (bit-at (wrap 64 (ash (sext 64 tempdest) (- 1 tempcount))) 0)))
     (setq tempdest (wrap 64 (ash (sext 64 tempdest) (- tempcount))))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of 0))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of 0))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m8.1 "D0 /4"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed one 8 :r))
@@ -5044,7 +5268,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 7) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+    (setq af (undefined 1))))
 
 (defx86 shl.r/m8.cl "D2 /4"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed gpr 8 :r :fixed 1))
@@ -5058,11 +5283,17 @@
       (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 7) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m8.imm8 "C0 /4 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
@@ -5076,11 +5307,17 @@
       (setq cf (bit-at (wrap 8 (ash tempdest (- tempcount 1))) 7)))
     (setq tempdest (wrap 8 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 7) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 7) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m16.1 "D1 /4"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed one 8 :r))
@@ -5096,7 +5333,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 15) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+    (setq af (undefined 1))))
 
 (defx86 shl.r/m16.cl "D3 /4"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed gpr 8 :r :fixed 1))
@@ -5110,11 +5348,17 @@
       (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 15) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m16.imm8 "C1 /4 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -5128,11 +5372,17 @@
       (setq cf (bit-at (wrap 16 (ash tempdest (- tempcount 1))) 15)))
     (setq tempdest (wrap 16 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 15) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 15) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m32.1 "D1 /4"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed one 8 :r))
@@ -5148,7 +5398,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 31) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+    (setq af (undefined 1))))
 
 (defx86 shl.r/m64.1 "REX.W + D1 /4"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed one 8 :r))
@@ -5164,7 +5415,8 @@
     (setq tempcount 0)
     (setq of (logxor (bit-at tempdest 63) cf))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+    (setq af (undefined 1))))
 
 (defx86 shl.r/m32.cl "D3 /4"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed gpr 8 :r :fixed 1))
@@ -5178,11 +5430,17 @@
       (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 31) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m64.cl "REX.W + D3 /4"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed gpr 8 :r :fixed 1))
@@ -5196,11 +5454,17 @@
       (setq cf (bit-at (wrap 64 (ash tempdest (- tempcount 1))) 63)))
     (setq tempdest (wrap 64 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 63) cf)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m32.imm8 "C1 /4 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -5214,11 +5478,17 @@
       (setq cf (bit-at (wrap 32 (ash tempdest (- tempcount 1))) 31)))
     (setq tempdest (wrap 32 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (logxor (bit-at tempdest 31) cf)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 31) cf)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shl.r/m64.imm8 "REX.W + C1 /4 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -5232,11 +5502,17 @@
       (setq cf (bit-at (wrap 64 (ash tempdest (- tempcount 1))) 63)))
     (setq tempdest (wrap 64 (ash tempdest tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (logxor (bit-at tempdest 63) cf)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (logxor (bit-at tempdest 63) cf)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m8.1 "D0 /5"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed one 8 :r))
@@ -5252,7 +5528,8 @@
     (setq tempcount 0)
     (setq of (bit-at origdest 7))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+    (setq af (undefined 1))))
 
 (defx86 shr.r/m8.cl "D2 /5"
   ((dest :rm gpr 8 :rw :mem 8) (src :fixed gpr 8 :r :fixed 1))
@@ -5266,11 +5543,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 7)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 7)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m8.imm8 "C0 /5 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
@@ -5284,11 +5567,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 7)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 7)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m16.1 "D1 /5"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed one 8 :r))
@@ -5304,7 +5593,8 @@
     (setq tempcount 0)
     (setq of (bit-at origdest 15))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+    (setq af (undefined 1))))
 
 (defx86 shr.r/m16.cl "D3 /5"
   ((dest :rm gpr 16 :rw :mem 16) (src :fixed gpr 8 :r :fixed 1))
@@ -5318,11 +5608,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 15)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 15)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m16.imm8 "C1 /5 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
@@ -5336,11 +5632,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 15)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 15)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m32.1 "D1 /5"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed one 8 :r))
@@ -5356,7 +5658,8 @@
     (setq tempcount 0)
     (setq of (bit-at origdest 31))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+    (setq af (undefined 1))))
 
 (defx86 shr.r/m64.1 "REX.W + D1 /5"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed one 8 :r))
@@ -5372,7 +5675,8 @@
     (setq tempcount 0)
     (setq of (bit-at origdest 63))
     (setq dest tempdest)
-    (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))))
+    (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+    (setq af (undefined 1))))
 
 (defx86 shr.r/m32.cl "D3 /5"
   ((dest :rm gpr 32 :rw :mem 32) (src :fixed gpr 8 :r :fixed 1))
@@ -5386,11 +5690,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 31)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 31)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m64.cl "REX.W + D3 /5"
   ((dest :rm gpr 64 :rw :mem 64) (src :fixed gpr 8 :r :fixed 1))
@@ -5404,11 +5714,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (bit-at origdest 63)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (bit-at origdest 63)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m32.imm8 "C1 /5 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
@@ -5422,11 +5738,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 31) 1)
-      (setq of (bit-at origdest 31)))
+    (if (= (logand src 31) 1)
+        (progn
+          (setq of (bit-at origdest 31)))
+        (progn
+          (unless (= (logand src 31) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 31) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+    (unless (= (logand src 31) 0)
+      (setq af (undefined 1)))))
 
 (defx86 shr.r/m64.imm8 "REX.W + C1 /5 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
@@ -5440,11 +5762,17 @@
       (setq cf (bit-at (ash tempdest (- 1 tempcount)) 0)))
     (setq tempdest (ash tempdest (- tempcount)))
     (setq tempcount 0)
-    (when (= (logand src 63) 1)
-      (setq of (bit-at origdest 63)))
+    (if (= (logand src 63) 1)
+        (progn
+          (setq of (bit-at origdest 63)))
+        (progn
+          (unless (= (logand src 63) 0)
+            (setq of (undefined 1)))))
     (setq dest tempdest)
     (unless (= (logand src 63) 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+    (unless (= (logand src 63) 0)
+      (setq af (undefined 1)))))
 
 (defx86 saveprevssp "F3 0F 01 EA"
   ()
@@ -5483,136 +5811,136 @@
   ((dest :rm gpr 8 :w :mem 8) (src :imm imm 8 :r))
   (:asm "SBB r/m8, imm8") (:page "SBB") (:opsize 8)
   (psetq dest (wrap 8 (- dest (+ src cf)))
-        cf (x86-borrow-out 8 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 8 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sbb.r/m16.imm16 "81 /3 iw"
   ((dest :rm gpr 16 :w :mem 16) (src :imm imm 16 :r))
   (:asm "SBB r/m16, imm16") (:page "SBB") (:opsize 16)
   (psetq dest (wrap 16 (- dest (+ src cf)))
-        cf (x86-borrow-out 16 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 16 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sbb.r/m32.imm32 "81 /3 id"
   ((dest :rm gpr 32 :w :mem 32) (src :imm imm 32 :r))
   (:asm "SBB r/m32, imm32") (:page "SBB") (:opsize 32)
   (psetq dest (wrap 32 (- dest (+ src cf)))
-        cf (x86-borrow-out 32 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 32 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sbb.r/m64.imm32 "REX.W + 81 /3 id"
   ((dest :rm gpr 64 :w :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "SBB r/m64, imm32") (:page "SBB") (:opsize 64)
   (psetq dest (wrap 64 (- dest (+ src cf)))
-        cf (x86-borrow-out 64 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 64 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sbb.r/m16.imm8 "83 /3 ib"
   ((dest :rm gpr 16 :w :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "SBB r/m16, imm8") (:page "SBB") (:opsize 16)
   (psetq dest (wrap 16 (- dest (+ src cf)))
-        cf (x86-borrow-out 16 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 16 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sbb.r/m32.imm8 "83 /3 ib"
   ((dest :rm gpr 32 :w :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "SBB r/m32, imm8") (:page "SBB") (:opsize 32)
   (psetq dest (wrap 32 (- dest (+ src cf)))
-        cf (x86-borrow-out 32 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 32 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sbb.r/m64.imm8 "REX.W + 83 /3 ib"
   ((dest :rm gpr 64 :w :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "SBB r/m64, imm8") (:page "SBB") (:opsize 64)
   (psetq dest (wrap 64 (- dest (+ src cf)))
-        cf (x86-borrow-out 64 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 64 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sbb.r/m8.r8 "18 /r"
   ((dest :rm gpr 8 :w :mem 8) (src :reg gpr 8 :r))
   (:asm "SBB r/m8, r8") (:page "SBB") (:opsize 8)
   (psetq dest (wrap 8 (- dest (+ src cf)))
-        cf (x86-borrow-out 8 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 8 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sbb.r/m16.r16 "19 /r"
   ((dest :rm gpr 16 :w :mem 16) (src :reg gpr 16 :r))
   (:asm "SBB r/m16, r16") (:page "SBB") (:opsize 16)
   (psetq dest (wrap 16 (- dest (+ src cf)))
-        cf (x86-borrow-out 16 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 16 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sbb.r/m32.r32 "19 /r"
   ((dest :rm gpr 32 :w :mem 32) (src :reg gpr 32 :r))
   (:asm "SBB r/m32, r32") (:page "SBB") (:opsize 32)
   (psetq dest (wrap 32 (- dest (+ src cf)))
-        cf (x86-borrow-out 32 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 32 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sbb.r/m64.r64 "REX.W + 19 /r"
   ((dest :rm gpr 64 :w :mem 64) (src :reg gpr 64 :r))
   (:asm "SBB r/m64, r64") (:page "SBB") (:opsize 64)
   (psetq dest (wrap 64 (- dest (+ src cf)))
-        cf (x86-borrow-out 64 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 64 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sbb.r8.r/m8 "1A /r"
   ((dest :reg gpr 8 :w) (src :rm gpr 8 :r :mem 8))
   (:asm "SBB r8, r/m8") (:page "SBB") (:opsize 8)
   (psetq dest (wrap 8 (- dest (+ src cf)))
-        cf (x86-borrow-out 8 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 8 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 8 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sbb.r16.r/m16 "1B /r"
   ((dest :reg gpr 16 :w) (src :rm gpr 16 :r :mem 16))
   (:asm "SBB r16, r/m16") (:page "SBB") (:opsize 16)
   (psetq dest (wrap 16 (- dest (+ src cf)))
-        cf (x86-borrow-out 16 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 16 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 16 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sbb.r32.r/m32 "1B /r"
   ((dest :reg gpr 32 :w) (src :rm gpr 32 :r :mem 32))
   (:asm "SBB r32, r/m32") (:page "SBB") (:opsize 32)
   (psetq dest (wrap 32 (- dest (+ src cf)))
-        cf (x86-borrow-out 32 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 32 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 32 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sbb.r64.r/m64 "REX.W + 1B /r"
   ((dest :reg gpr 64 :w) (src :rm gpr 64 :r :mem 64))
   (:asm "SBB r64, r/m64") (:page "SBB") (:opsize 64)
   (psetq dest (wrap 64 (- dest (+ src cf)))
-        cf (x86-borrow-out 64 dest src cf)
-        af (x86-borrow-out 4 dest src cf)
-        of (x86-sub-overflow 64 dest src cf))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src cf)
+        af (borrow-out 4 dest src cf)
+        of (sub-overflow 64 dest src cf))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 scasb "AE"
   ()
@@ -5872,16 +6200,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 16)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 16 count)))
-        (loop for i from 15 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest)))))
+    (if (> count 16)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 16 count)))
+            (loop for i from 15 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
 
 (defx86 shld.r/m16.r16.cl "0F A5 /r"
   ((dest :rm gpr 16 :w :mem 16) (src1 :reg gpr 16 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -5891,16 +6227,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 16)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 16 count)))
-        (loop for i from 15 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest)))))
+    (if (> count 16)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 16 count)))
+            (loop for i from 15 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
 
 (defx86 shld.r/m32.r32.imm8 "0F A4 /r ib"
   ((dest :rm gpr 32 :w :mem 32) (src1 :reg gpr 32 :r) (src2 :imm imm 8 :r :sext 32))
@@ -5910,16 +6254,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 32)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 32 count)))
-        (loop for i from 31 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest)))))
+    (if (> count 32)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 32 count)))
+            (loop for i from 31 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
 
 (defx86 shld.r/m64.r64.imm8 "REX.W + 0F A4 /r ib"
   ((dest :rm gpr 64 :w :mem 64) (src1 :reg gpr 64 :r) (src2 :imm imm 8 :r :sext 64))
@@ -5929,16 +6281,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 6 src2))
     (setq tempdest dest)
-    (unless (> count 64)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 64 count)))
-        (loop for i from 63 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 64)) (byte 1 i) tempdest)))))
+    (if (> count 64)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 64 count)))
+            (loop for i from 63 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 64)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
 
 (defx86 shld.r/m32.r32.cl "0F A5 /r"
   ((dest :rm gpr 32 :w :mem 32) (src1 :reg gpr 32 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -5948,16 +6308,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 32)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 32 count)))
-        (loop for i from 31 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest)))))
+    (if (> count 32)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 32 count)))
+            (loop for i from 31 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
 
 (defx86 shld.r/m64.r64.cl "REX.W + 0F A5 /r"
   ((dest :rm gpr 64 :w :mem 64) (src1 :reg gpr 64 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -5967,16 +6335,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 6 src2))
     (setq tempdest dest)
-    (unless (> count 64)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- 64 count)))
-        (loop for i from 63 downto count do
-          (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
-        (loop for i from (- count 1) downto 0 do
-          (setq tempdest (dpb (bit-at src1 (+ (- i count) 64)) (byte 1 i) tempdest)))))
+    (if (> count 64)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- 64 count)))
+            (loop for i from 63 downto count do
+              (setq tempdest (dpb (bit-at tempdest (- i count)) (byte 1 i) tempdest)))
+            (loop for i from (- count 1) downto 0 do
+              (setq tempdest (dpb (bit-at src1 (+ (- i count) 64)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
 
 (defx86 shrd.r/m16.r16.imm8 "0F AC /r ib"
   ((dest :rm gpr 16 :w :mem 16) (src1 :reg gpr 16 :r) (src2 :imm imm 8 :r :sext 16))
@@ -5986,16 +6362,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 16)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 15 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 16 count) to 15 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 16)) (byte 1 i) tempdest)))))
+    (if (> count 16)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 15 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 16 count) to 15 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
 
 (defx86 shrd.r/m16.r16.cl "0F AD /r"
   ((dest :rm gpr 16 :w :mem 16) (src1 :reg gpr 16 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -6005,16 +6389,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 16)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 15 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 16 count) to 15 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 16)) (byte 1 i) tempdest)))))
+    (if (> count 16)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 15 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 16 count) to 15 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 16)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))))
 
 (defx86 shrd.r/m32.r32.imm8 "0F AC /r ib"
   ((dest :rm gpr 32 :w :mem 32) (src1 :reg gpr 32 :r) (src2 :imm imm 8 :r :sext 32))
@@ -6024,16 +6416,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 32)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 31 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 32 count) to 31 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 32)) (byte 1 i) tempdest)))))
+    (if (> count 32)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 31 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 32 count) to 31 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
 
 (defx86 shrd.r/m64.r64.imm8 "REX.W + 0F AC /r ib"
   ((dest :rm gpr 64 :w :mem 64) (src1 :reg gpr 64 :r) (src2 :imm imm 8 :r :sext 64))
@@ -6043,16 +6443,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 6 src2))
     (setq tempdest dest)
-    (unless (> count 64)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 63 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 64 count) to 63 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 64)) (byte 1 i) tempdest)))))
+    (if (> count 64)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 63 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 64 count) to 63 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 64)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
 
 (defx86 shrd.r/m32.r32.cl "0F AD /r"
   ((dest :rm gpr 32 :w :mem 32) (src1 :reg gpr 32 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -6062,16 +6470,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 5 src2))
     (setq tempdest dest)
-    (unless (> count 32)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 31 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 32 count) to 31 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 32)) (byte 1 i) tempdest)))))
+    (if (> count 32)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 31 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 32 count) to 31 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 32)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))))
 
 (defx86 shrd.r/m64.r64.cl "REX.W + 0F AD /r"
   ((dest :rm gpr 64 :w :mem 64) (src1 :reg gpr 64 :r) (src2 :fixed gpr 8 :r :fixed 1))
@@ -6081,16 +6497,24 @@
   (let ((count 0) (tempdest 0) (i 0))
     (setq count (wrap 6 src2))
     (setq tempdest dest)
-    (unless (> count 64)
-      (when (> count 0)
-        (setq cf (bit-at tempdest (- count 1)))
-        (loop for i from 0 to (- 63 count) do
-          (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
-        (loop for i from (- 64 count) to 63 do
-          (setq tempdest (dpb (bit-at src1 (- (+ i count) 64)) (byte 1 i) tempdest)))))
+    (if (> count 64)
+        (progn
+          (setq cf (undefined 1))
+          (setq pf (undefined 1))
+          (setq af (undefined 1))
+          (setq zf (undefined 1))
+          (setq sf (undefined 1))
+          (setq of (undefined 1)))
+        (progn
+          (when (> count 0)
+            (setq cf (bit-at tempdest (- count 1)))
+            (loop for i from 0 to (- 63 count) do
+              (setq tempdest (dpb (bit-at tempdest (+ i count)) (byte 1 i) tempdest)))
+            (loop for i from (- 64 count) to 63 do
+              (setq tempdest (dpb (bit-at src1 (- (+ i count) 64)) (byte 1 i) tempdest))))))
     (setq dest tempdest)
     (unless (= count 0)
-      (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
+      (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))))
 
 (defx86 sidt.m "0F 01 /1"
   ((dest :rm mem 64 :w :mem 8))
@@ -6201,136 +6625,136 @@
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
   (:asm "SUB r/m8, imm8") (:page "SUB") (:opsize 8)
   (psetq dest (wrap 8 (- dest src))
-        cf (x86-borrow-out 8 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 8 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sub.r/m16.imm16 "81 /5 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
   (:asm "SUB r/m16, imm16") (:page "SUB") (:opsize 16)
   (psetq dest (wrap 16 (- dest src))
-        cf (x86-borrow-out 16 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 16 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sub.r/m32.imm32 "81 /5 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
   (:asm "SUB r/m32, imm32") (:page "SUB") (:opsize 32)
   (psetq dest (wrap 32 (- dest src))
-        cf (x86-borrow-out 32 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 32 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sub.r/m64.imm32 "REX.W + 81 /5 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "SUB r/m64, imm32") (:page "SUB") (:opsize 64)
   (psetq dest (wrap 64 (- dest src))
-        cf (x86-borrow-out 64 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 64 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sub.r/m16.imm8 "83 /5 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "SUB r/m16, imm8") (:page "SUB") (:opsize 16)
   (psetq dest (wrap 16 (- dest src))
-        cf (x86-borrow-out 16 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 16 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sub.r/m32.imm8 "83 /5 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "SUB r/m32, imm8") (:page "SUB") (:opsize 32)
   (psetq dest (wrap 32 (- dest src))
-        cf (x86-borrow-out 32 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 32 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sub.r/m64.imm8 "REX.W + 83 /5 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "SUB r/m64, imm8") (:page "SUB") (:opsize 64)
   (psetq dest (wrap 64 (- dest src))
-        cf (x86-borrow-out 64 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 64 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sub.r/m8.r8 "28 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
   (:asm "SUB r/m8, r8") (:page "SUB") (:opsize 8)
   (psetq dest (wrap 8 (- dest src))
-        cf (x86-borrow-out 8 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 8 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sub.r/m16.r16 "29 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "SUB r/m16, r16") (:page "SUB") (:opsize 16)
   (psetq dest (wrap 16 (- dest src))
-        cf (x86-borrow-out 16 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 16 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sub.r/m32.r32 "29 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "SUB r/m32, r32") (:page "SUB") (:opsize 32)
   (psetq dest (wrap 32 (- dest src))
-        cf (x86-borrow-out 32 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 32 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sub.r/m64.r64 "REX.W + 29 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "SUB r/m64, r64") (:page "SUB") (:opsize 64)
   (psetq dest (wrap 64 (- dest src))
-        cf (x86-borrow-out 64 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 64 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 sub.r8.r/m8 "2A /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "SUB r8, r/m8") (:page "SUB") (:opsize 8)
   (psetq dest (wrap 8 (- dest src))
-        cf (x86-borrow-out 8 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 8 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
+        cf (borrow-out 8 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 8 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7)))
 
 (defx86 sub.r16.r/m16 "2B /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "SUB r16, r/m16") (:page "SUB") (:opsize 16)
   (psetq dest (wrap 16 (- dest src))
-        cf (x86-borrow-out 16 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 16 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
+        cf (borrow-out 16 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 16 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15)))
 
 (defx86 sub.r32.r/m32 "2B /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "SUB r32, r/m32") (:page "SUB") (:opsize 32)
   (psetq dest (wrap 32 (- dest src))
-        cf (x86-borrow-out 32 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 32 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
+        cf (borrow-out 32 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 32 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31)))
 
 (defx86 sub.r64.r/m64 "REX.W + 2B /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
   (:asm "SUB r64, r/m64") (:page "SUB") (:opsize 64)
   (psetq dest (wrap 64 (- dest src))
-        cf (x86-borrow-out 64 dest src)
-        af (x86-borrow-out 4 dest src)
-        of (x86-sub-overflow 64 dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
+        cf (borrow-out 64 dest src)
+        af (borrow-out 4 dest src)
+        of (sub-overflow 64 dest src))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63)))
 
 (defx86 swapgs "0F 01 F8"
   ()
@@ -6377,9 +6801,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 temp))
+    (setq pf (even-parity 8 temp))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.ax.imm16 "A9 iw"
   ((dest :fixed gpr 16 :r :fixed 0) (src :imm imm 16 :r))
@@ -6391,9 +6816,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.eax.imm32 "A9 id"
   ((dest :fixed gpr 32 :r :fixed 0) (src :imm imm 32 :r))
@@ -6405,9 +6831,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.rax.imm32 "REX.W + A9 id"
   ((dest :fixed gpr 64 :r :fixed 0) (src :imm imm 32 :r :sext 64))
@@ -6419,9 +6846,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m8.imm8 "F6 /0 ib"
   ((dest :rm gpr 8 :r :mem 8) (src :imm imm 8 :r))
@@ -6433,9 +6861,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 temp))
+    (setq pf (even-parity 8 temp))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m16.imm16 "F7 /0 iw"
   ((dest :rm gpr 16 :r :mem 16) (src :imm imm 16 :r))
@@ -6447,9 +6876,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m32.imm32 "F7 /0 id"
   ((dest :rm gpr 32 :r :mem 32) (src :imm imm 32 :r))
@@ -6461,9 +6891,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m64.imm32 "REX.W + F7 /0 id"
   ((dest :rm gpr 64 :r :mem 64) (src :imm imm 32 :r :sext 64))
@@ -6475,9 +6906,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m8.r8 "84 /r"
   ((dest :rm gpr 8 :r :mem 8) (src :reg gpr 8 :r))
@@ -6489,9 +6921,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 temp))
+    (setq pf (even-parity 8 temp))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m16.r16 "85 /r"
   ((dest :rm gpr 16 :r :mem 16) (src :reg gpr 16 :r))
@@ -6503,9 +6936,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m32.r32 "85 /r"
   ((dest :rm gpr 32 :r :mem 32) (src :reg gpr 32 :r))
@@ -6517,9 +6951,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 test.r/m64.r64 "REX.W + 85 /r"
   ((dest :rm gpr 64 :r :mem 64) (src :reg gpr 64 :r))
@@ -6531,9 +6966,10 @@
     (if (= temp 0)
         (setq zf 1)
         (setq zf 0))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)))
+    (setq pf (even-parity 8 (wrap 8 temp)))
     (setq cf 0)
-    (setq of 0)))
+    (setq of 0)
+    (setq af (undefined 1))))
 
 (defx86 testui "F3 0F 01 ED"
   ()
@@ -6553,7 +6989,8 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 tzcnt.r32.r/m32 "F3 0F BC /r"
   ((dest :reg gpr 32 :w) (src :rm gpr 32 :r :mem 32))
@@ -6568,7 +7005,8 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 tzcnt.r64.r/m64 "F3 REX.W 0F BC /r"
   ((dest :reg gpr 64 :w) (src :rm gpr 64 :r :mem 64))
@@ -6583,27 +7021,28 @@
         (setq cf 0))
     (if (= dest 0)
         (setq zf 1)
-        (setq zf 0))))
+        (setq zf 0))
+    (setq pf (undefined 1) af (undefined 1) sf (undefined 1) of (undefined 1))))
 
 (defx86 ud01.r32.r/m32 "0F FF /r"
   ((dest :reg gpr 32 :r) (src :rm gpr 32 :r :mem 32))
   (:asm "UD01 r32, r/m32") (:page "UD") (:opsize 32)
-  (x86-raise ud))
+  (raise :illegal))
 
 (defx86 ud1.r32.r/m32 "0F B9 /r"
   ((dest :reg gpr 32 :r) (src :rm gpr 32 :r :mem 32))
   (:asm "UD1 r32, r/m32") (:page "UD") (:opsize 32)
-  (x86-raise ud))
+  (raise :illegal))
 
 (defx86 ud2 "0F 0B"
   ()
   (:asm "UD2") (:page "UD") (:opsize 32)
-  (x86-raise ud))
+  (raise :illegal))
 
 (defx86 udb "D6"
   ()
   (:asm "UDB") (:page "UD") (:opsize 32)
-  (x86-raise ud))
+  (raise :illegal))
 
 (defx86 uiret "F3 0F 01 EC"
   ()
@@ -6681,7 +7120,7 @@
   (let ((pkru 0))
     (if (and (= (wrap 32 rcx) 0) (= (wrap 32 rdx) 0))
         (setq pkru (wrap 32 rax))
-        (x86-raise gp))))
+        (raise :protection))))
 
 (defx86 xabort.imm8 "C6 F8 ib"
   ((src :imm imm 8 :r :sext 32))
@@ -6698,7 +7137,7 @@
           of (add-overflow 8 src dest))
     (setq src dest)
     (setq dest (wrap 8 temp))
-    (setq pf (x86-even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
+    (setq pf (even-parity 8 (wrap 8 temp)) zf (b2i (= (wrap 8 temp) 0)) sf (bit-at (wrap 8 temp) 7))))
 
 (defx86 xadd.r/m16.r16 "0F C1 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :rw))
@@ -6710,7 +7149,7 @@
           of (add-overflow 16 src dest))
     (setq src dest)
     (setq dest (wrap 16 temp))
-    (setq pf (x86-even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
+    (setq pf (even-parity 8 (wrap 16 temp)) zf (b2i (= (wrap 16 temp) 0)) sf (bit-at (wrap 16 temp) 15))))
 
 (defx86 xadd.r/m32.r32 "0F C1 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :rw))
@@ -6722,7 +7161,7 @@
           of (add-overflow 32 src dest))
     (setq src dest)
     (setq dest (wrap 32 temp))
-    (setq pf (x86-even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
+    (setq pf (even-parity 8 (wrap 32 temp)) zf (b2i (= (wrap 32 temp) 0)) sf (bit-at (wrap 32 temp) 31))))
 
 (defx86 xadd.r/m64.r64 "REX.W + 0F C1 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :rw))
@@ -6734,7 +7173,7 @@
           of (add-overflow 64 src dest))
     (setq src dest)
     (setq dest (wrap 64 temp))
-    (setq pf (x86-even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
+    (setq pf (even-parity 8 (wrap 64 temp)) zf (b2i (= (wrap 64 temp) 0)) sf (bit-at (wrap 64 temp) 63))))
 
 (defx86 xchg.ax.r16 "90+rw"
   ((dest :fixed gpr 16 :rw :fixed 0) (src :fixed gpr 16 :rw :fixed 0))
@@ -6875,7 +7314,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logxor dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 xor.ax.imm16 "35 iw"
   ((dest :fixed gpr 16 :r :fixed 0) (src :imm imm 16 :r))
@@ -6884,7 +7324,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logxor dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 xor.eax.imm32 "35 id"
   ((dest :fixed gpr 32 :r :fixed 0) (src :imm imm 32 :r))
@@ -6893,7 +7334,8 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logxor dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 xor.rax.imm32 "REX.W + 35 id"
   ((dest :fixed gpr 64 :r :fixed 0) (src :imm imm 32 :r :sext 64))
@@ -6902,127 +7344,143 @@
   (:flags-unread pf zf sf)
   (let ((dest% 0))
     (setq dest% (logxor dest src))
-    (setq cf 0 of 0)))
+    (setq cf 0 of 0)
+    (setq af (undefined 1))))
 
 (defx86 xor.r/m8.imm8 "80 /6 ib"
   ((dest :rm gpr 8 :rw :mem 8) (src :imm imm 8 :r))
   (:asm "XOR r/m8 , imm8") (:page "XOR") (:opsize 8)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m16.imm16 "81 /6 iw"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 16 :r))
   (:asm "XOR r/m16, imm16") (:page "XOR") (:opsize 16)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m32.imm32 "81 /6 id"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 32 :r))
   (:asm "XOR r/m32, imm32") (:page "XOR") (:opsize 32)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m64.imm32 "REX.W + 81 /6 id"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 32 :r :sext 64))
   (:asm "XOR r/m64, imm32") (:page "XOR") (:opsize 64)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m16.imm8 "83 /6 ib"
   ((dest :rm gpr 16 :rw :mem 16) (src :imm imm 8 :r :sext 16))
   (:asm "XOR r/m16, imm8") (:page "XOR") (:opsize 16)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m32.imm8 "83 /6 ib"
   ((dest :rm gpr 32 :rw :mem 32) (src :imm imm 8 :r :sext 32))
   (:asm "XOR r/m32, imm8") (:page "XOR") (:opsize 32)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m64.imm8 "REX.W + 83 /6 ib"
   ((dest :rm gpr 64 :rw :mem 64) (src :imm imm 8 :r :sext 64))
   (:asm "XOR r/m64, imm8") (:page "XOR") (:opsize 64)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m8.r8 "30 /r"
   ((dest :rm gpr 8 :rw :mem 8) (src :reg gpr 8 :r))
   (:asm "XOR r/m8, r8") (:page "XOR") (:opsize 8)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m16.r16 "31 /r"
   ((dest :rm gpr 16 :rw :mem 16) (src :reg gpr 16 :r))
   (:asm "XOR r/m16, r16") (:page "XOR") (:opsize 16)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m32.r32 "31 /r"
   ((dest :rm gpr 32 :rw :mem 32) (src :reg gpr 32 :r))
   (:asm "XOR r/m32, r32") (:page "XOR") (:opsize 32)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r/m64.r64 "REX.W + 31 /r"
   ((dest :rm gpr 64 :rw :mem 64) (src :reg gpr 64 :r))
   (:asm "XOR r/m64, r64") (:page "XOR") (:opsize 64)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r8.r/m8 "32 /r"
   ((dest :reg gpr 8 :rw) (src :rm gpr 8 :r :mem 8))
   (:asm "XOR r8, r/m8") (:page "XOR") (:opsize 8)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 7))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r16.r/m16 "33 /r"
   ((dest :reg gpr 16 :rw) (src :rm gpr 16 :r :mem 16))
   (:asm "XOR r16, r/m16") (:page "XOR") (:opsize 16)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 15))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r32.r/m32 "33 /r"
   ((dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:asm "XOR r32, r/m32") (:page "XOR") (:opsize 32)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 31))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xor.r64.r/m64 "REX.W + 33 /r"
   ((dest :reg gpr 64 :rw) (src :rm gpr 64 :r :mem 64))
   (:asm "XOR r64, r/m64") (:page "XOR") (:opsize 64)
   (:undefined af)
   (setq dest (logxor dest src))
-  (setq pf (x86-even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
-  (setq cf 0 of 0))
+  (setq pf (even-parity 8 dest) zf (b2i (= dest 0)) sf (bit-at dest 63))
+  (setq cf 0 of 0)
+  (setq af (undefined 1)))
 
 (defx86 xresldtrk "F2 0F 01 E9"
   ()

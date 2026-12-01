@@ -24,6 +24,9 @@ if(NOT XSPE_NATIVE_CFLAGS_OK)
     message(FATAL_ERROR "${CMAKE_C_COMPILER} does not take XSPE_NATIVE_CFLAGS (${xspe_native})")
 endif()
 add_compile_options(${XSPE_NATIVE_CFLAGS})
+# IEEE float operations stay one rounding each: never contracted into fused multiply-adds, which
+# the native ISA has (docs/float.md); the tests' own compiles of generated C say it too
+add_compile_options(-ffp-contract=off)
 
 # the C prefix of the code ctil emits (ctil --prefix; tests/prefix.cmake)
 set(XSPE_PREFIX kit CACHE STRING "the C prefix of the generated code and the resolutes")

@@ -6,7 +6,8 @@
 # binary (ps1_disc, label disc, XSPE_TEST_PS1_DISC's .cue, skipped when
 # absent): booted by the HLE BIOS, run headless and deterministic, the
 # hashes of its displayed frames against ps1_disc.out; ps1_game the same
-# into the first stage with a pad script (game.pad).
+# into the first stage with a pad script (game.pad); ps1_game_raster the
+# same with the primitives drawn on Vulkan too, VRAM compared.
 if(XSPE_MACHINE STREQUAL "ps1")
     set(ps1_t ${CMAKE_CURRENT_LIST_DIR})
     set(ps1_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_PS1})
@@ -41,5 +42,13 @@ if(XSPE_MACHINE STREQUAL "ps1")
                 -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad ${xspe_golden_args} -P ${ps1_t}/boot.cmake)
         set_tests_properties(ps1_game PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900 LABELS "disc;golden"
             RUN_SERIAL TRUE)
+        # the same with the GPU's primitives drawn on Vulkan too: the presenter's VRAM equal to the
+        # reference's at every frame hashed (src/present/raster.lisp)
+        add_test(NAME ps1_game_raster
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_PS1_CUE}"
+                -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_game_raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_game_raster
+                -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad -DRASTER=1 ${xspe_golden_args} -P ${ps1_t}/boot.cmake)
+        set_tests_properties(ps1_game_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900
+            LABELS "disc;golden" RUN_SERIAL TRUE)
     endif()
 endif()

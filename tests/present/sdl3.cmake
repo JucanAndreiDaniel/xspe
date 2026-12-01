@@ -6,14 +6,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
 foreach(src vulkan/present.c sdl3/sdl3.c unix/unix.c)
     get_filename_component(name ${src} NAME_WE)
-    execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -DCTIL_HAVE_SDL3 ${cc_prefix} -c ${RT}/${src}
+    execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror -DCTIL_HAVE_SDL3 ${cc_prefix} -c ${RT}/${src}
             -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${RT}/sdl3 -I${VKINC} -I${SDLINC} -o ${OUT}/${name}_sdl3.o
         ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${src} with SDL3: ${err}")
     endif()
 endforeach()
-execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror ${T}/sdlaudio.c ${OUT}/sdl3_sdl3.o ${cc_prefix}
+execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror ${T}/sdlaudio.c ${OUT}/sdl3_sdl3.o ${cc_prefix}
         -I${RT}/common -I${RT}/sdl3 -I${VKINC} -I${SDLINC} -L${SDLLIB} -lSDL3 -Wl,-rpath,${SDLLIB} -o ${OUT}/sdlaudio
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)

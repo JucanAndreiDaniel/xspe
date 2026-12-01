@@ -1,13 +1,18 @@
-;;;; gfx.lisp - the abstract graphics state: one vocabulary for RSX methods and Vulkan commands.
+;;;; gfx.lisp - the abstract graphics state: one model of rasterization for every GPU, guest or host.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A GPU command stream, the RSX's (NV4097 methods) or Vulkan's (vkCmd*),
-;;;; is described by its effect on one abstract graphics state: the fixed-
-;;;; function configuration a draw sees, plus the bindings and the events
-;;;; (draws, clears). Both sides spell an effect the same way, so ctil can
-;;;; match an RSX state change against the Vulkan commands that make it and
-;;;; pick the cheapest (cost.lisp): a dynamic-state command, or a pipeline
-;;;; switch. It is in the core because guest (RSX) and host (Vulkan) share it.
+;;;; A GPU command stream, a guest's (the RSX's NV4097 methods, the PS1
+;;;; GPU's GP0 commands, the GS's register writes) or a host's (Vulkan's
+;;;; vkCmd*), is described by its effect on one abstract graphics state:
+;;;; the fixed-function configuration a draw sees, plus the bindings and the
+;;;; events (draws, clears). Every side spells an effect the same way, so
+;;;; ctil can match a guest's state change against the Vulkan commands that
+;;;; make it and pick the cheapest (cost.lisp): a dynamic-state command, a
+;;;; pipeline switch, or a variant of the presenter's own shaders (a field
+;;;; Vulkan has no fixed function for). One presenter (src/present) draws
+;;;; whatever GPU wrote the state. It is in the core because guests and
+;;;; hosts share it; docs/gfx.md is the model in prose, each concept with
+;;;; the GPUs that have it.
 ;;;;
 ;;;;   (setf (gs depth test) 1)                 ; a field of a group
 ;;;;   (setf (gs viewport 0 min-depth) 0.0)     ; a field of element i of an indexed group
@@ -21,7 +26,8 @@
 ;;;; Enumerations are canonical, not any API's: DEFGFXENUM numbers its names
 ;;;; from 0. Where Vulkan has the concept the names are Vulkan's (suffix of
 ;;;; the enumerant, hyphenated) in Vulkan's order, so Vulkan values map by
-;;;; identity; concepts only the RSX has (quads, polygons) come after.
+;;;; identity; concepts Vulkan lacks (the RSX's quads and polygons, the PS1's
+;;;; and the GS's rectangles) come after.
 ;;;; Formats (texture, vertex attribute, render target) are canonical format
 ;;;; codes (texfmt.lisp): a host format's is its VkFormat value, a guest
 ;;;; format's #x10000 and above; a host lowers a guest's to its own
@@ -147,7 +153,8 @@
   point-list line-list line-strip triangle-list triangle-strip triangle-fan
   line-list-with-adjacency line-strip-with-adjacency triangle-list-with-adjacency
   triangle-strip-with-adjacency patch-list
-  quad-list quad-strip polygon line-loop)               ; the RSX's, not Vulkan's
+  quad-list quad-strip polygon line-loop                ; the RSX's, not Vulkan's
+  rectangle-list)                                       ; 2 opposite corners, axis-aligned: the GS's sprite, the PS1's rectangles
 (defgfxenum cull-mode none front back front-and-back)  ; bit 0 front, bit 1 back
 (defgfxenum front-face counter-clockwise clockwise)
 (defgfxenum polygon-mode fill line point)
@@ -169,12 +176,33 @@
 (defgfxenum draw-kind direct indexed indirect indexed-indirect)
 ;; textures and samplers
 (defgfxenum texture-kind none d2 d3 cube d2-shadow cube-shadow) ; 1D is d2 with height 1
-(defgfxenum texture-layout linear morton)               ; texfmt.lisp
+;; texfmt.lisp: rows, Z order, the GS's local memory (by the format's size; -s PSMCT16S's block
+;; order, -z the Z formats' blocks, -zs PSMZ16S's)
+(defgfxenum texture-layout linear morton gs-swizzle gs-swizzle-s gs-swizzle-z gs-swizzle-zs)
 (defgfxenum component-swizzle identity zero one r g b a)
 (defgfxenum address-mode repeat mirrored-repeat clamp-to-edge clamp-to-border mirror-clamp-to-edge
-  clamp mirror-once-clamp-to-border mirror-once-clamp)   ; the RSX's (GL's CLAMP, mirror once)
+  clamp mirror-once-clamp-to-border mirror-once-clamp    ; the RSX's (GL's CLAMP, mirror once)
+  region-clamp region-repeat)                           ; the GS's CLAMP, the PS1's texture window: see sampler
 (defgfxenum filter nearest linear convolution)          ; convolution: the RSX's quincunx/gaussian
 (defgfxenum mipmap-mode nearest linear none)            ; none: level 0 only (RSX, GL's non-mip filters)
+;; how primitives cover pixels and attributes interpolate: Vulkan's (pixel centres, the top-left
+;; rule, perspective-correct); the PS1's (spans stepped by a 16.16 DDA from the top vertex, pixels
+;; whose top-left corner is inside, attributes in 20.12 from the first vertex:
+;; src/isa/psxgpu/raster.lisp); the GS's (pixel corners in 12.4, the top-left rule: src/isa/gs/draw.lisp)
+(defgfxenum raster-rules vulkan psx-spans gs-corners)
+;; what a texel does to the fragment's colour Cf (the GS's TFX, the PS1's raw and modulated textures):
+;; modulate Ct * Cf / 128 (saturated), decal Ct, highlight Ct * Cf / 128 + Af, highlight2 the same
+;; with the texel's alpha; channels as integers (128 is 1.0)
+(defgfxenum texture-function modulate decal highlight highlight2)
+;; the combine equation's operands: colours A B D, the factor C (below)
+(defgfxenum combine-color source destination zero)
+(defgfxenum combine-alpha source destination fixed)
+;; which pixels the combine applies to: all, or those whose source alpha's top bit is set (the
+;; GS's PABE; the PS1's textured pixels, whose texel's bit 15 is that bit)
+(defgfxenum combine-select all source-alpha-msb)
+;; what a pixel that fails the alpha test still writes (the GS's AFAIL): nothing, the colour
+;; only, the depth only, the colour but not its alpha
+(defgfxenum alpha-fail keep color-only depth-only rgb-only)
 
 (defgfxstate
   ;; what is drawn
@@ -197,7 +225,17 @@
     (polygon-mode-front (enum polygon-mode)) (polygon-mode-back (enum polygon-mode))
     (line-width f32 1.0) (provoking-vertex (enum provoking-vertex))
     (line-stipple u1) (line-stipple-factor u32 1) (line-stipple-pattern u16 #xFFFF)
-    (shade-model (enum shade-model)) (point-size f32 1.0)) ; Vulkan: both in the shaders
+    (shade-model (enum shade-model)) (point-size f32 1.0)  ; Vulkan: both in the shaders
+    (rules (enum raster-rules))                         ; coverage and interpolation
+    (dither u1)                                         ; the dither matrix added before a narrow target
+    (line-skip u8))                                     ; 0 every line, 2 even lines skipped, 3 odd (GS SCANMSK)
+  ;; the coordinates of immediate vertices (below): OFFSET is what the GPU
+  ;; adds to a vertex as it receives it (the PS1's drawing offset; the GS's
+  ;; XYOFFSET, negated), already added to IMMEDIATE's x and y; positions
+  ;; have XY-FRACTION fractional bits (PS1 0, GS 4), texel coordinates
+  ;; UV-FRACTION; PERSPECTIVE: textures are addressed by S T Q instead
+  (coordinates (:part :pre-rasterization)
+    (offset-x s32) (offset-y s32) (xy-fraction u8) (uv-fraction u8) (perspective u1))
   (depth-bias (:part :pre-rasterization)
     (enable u1) (constant f32) (clamp f32) (slope f32))
   ;; per-fragment tests
@@ -206,7 +244,7 @@
   (stencil (:part :fragment-shader)
     (test u1))
   (alpha-test (:part :fragment-shader)                  ; RSX; Vulkan: a discard in the fragment shader
-    (enable u1) (compare (enum compare-op) 7) (reference f32))
+    (enable u1) (compare (enum compare-op) 7) (reference f32) (fail (enum alpha-fail)))
   (stencil-face (:index 2 :part :fragment-shader)      ; element 0 front, 1 back
     (fail-op (enum stencil-op)) (pass-op (enum stencil-op)) (depth-fail-op (enum stencil-op))
     (compare (enum compare-op)) (compare-mask u32 #xFF) (write-mask u32 #xFF) (reference u32))
@@ -217,11 +255,37 @@
     (enable u1)
     (src-color (enum blend-factor) 1) (dst-color (enum blend-factor)) (color-op (enum blend-op))
     (src-alpha (enum blend-factor) 1) (dst-alpha (enum blend-factor)) (alpha-op (enum blend-op))
-    (write-mask u4 #xF) (write-enable u1 1))             ; mask bits: 0 R, 1 G, 2 B, 3 A
+    (write-mask u4 #xF) (write-enable u1 1)              ; mask bits: 0 R, 1 G, 2 B, 3 A
+    (write-bits u32 #xFFFFFFFF))                         ; the stored pixel's bits a draw may change (GS FBMSK)
   (blend-constant (:part :fragment-output)
     (r f32) (g f32) (b f32) (a f32))
   (logic-op (:part :fragment-output)
     (enable u1) (op (enum logic-op) 3))
+  ;; the PS1's and the GS's blending, on colour target 0's channels as
+  ;; stored (5 bits in the PS1's VRAM, 8 in the GS's 32-bit buffers):
+  ;; ((A - B) * C >> 7) + D, C an alpha where 128 is 1.0 (FIXED for the
+  ;; constant), then clamped to the channel's range (CLAMP 1) or wrapped to
+  ;; it (0, the GS's COLCLAMP off). The PS1's four semi-transparency modes
+  ;; are its cases: B/2+F/2 (source destination fixed 64 destination), B+F
+  ;; (source zero fixed 128 destination), B-F (zero source fixed 128
+  ;; destination), B+F/4 (source zero fixed 32 destination). SELECT: every
+  ;; pixel, or only those whose source alpha's top bit is set.
+  (combine (:part :fragment-output)
+    (enable u1) (a (enum combine-color)) (b (enum combine-color) 1) (c (enum combine-alpha))
+    (d (enum combine-color) 1) (fixed u8 128) (select (enum combine-select)) (clamp u1 1))
+  ;; the mask bit: the top bit of a stored pixel's alpha (the PS1's bit 15,
+  ;; the GS's alpha MSB). FORCE sets it in every pixel written (the PS1's
+  ;; GP0(E6h) bit 0, the GS's FBA); with TEST a pixel is written only where
+  ;; the destination's bit is PASS (the PS1's check: 0; the GS's DATE, DATM)
+  (mask-bit (:part :fragment-output)
+    (force u1) (test u1) (pass u1))
+  ;; added to the 8-bit channels before they are narrowed to the target's,
+  ;; when RASTER DITHER is on: element x + 4y for pixel (x mod 4, y mod 4)
+  (dither-matrix (:index 16 :part :fragment-output)
+    (value s8))
+  ;; fog: the colour mixed with by a vertex's FOG (255 none: the GS's)
+  (fog (:part :fragment-shader)
+    (enable u1) (r u8) (g u8) (b u8))
   ;; render targets: formats belong to the pipeline, views and area to the pass.
   ;; ADDRESS fields are guest memory (an RSX surface or buffer lives at an
   ;; effective address; 0 for none); views and buffers are host identities.
@@ -230,10 +294,12 @@
     (format u32))
   (depth-target (:part :fragment-output)
     (format u32) (stencil-format u32))
+  ;; LAYOUT is how a target lies in guest memory (texfmt.lisp): PITCH is
+  ;; the bytes between rows (linear), or the width in pixels (gs-swizzle)
   (attachment (:index 8 :binding t)
-    (view u64) (address u64) (pitch u32))
+    (view u64) (address u64) (pitch u32) (layout (enum texture-layout)))
   (depth-attachment (:binding t)
-    (view u64) (stencil-view u64) (address u64) (pitch u32))
+    (view u64) (stencil-view u64) (address u64) (pitch u32) (layout (enum texture-layout)))
   (pass (:binding t)
     (active u1) (x s32) (y s32) (width u32) (height u32) (layers u32 1))
   ;; bindings
@@ -251,18 +317,40 @@
   ;; memory; the swizzle selects, for each output R G B A, a channel of the
   ;; format (r g b a: the format's own channels) or a constant. CONTROL is
   ;; what the shader must do that no view can (src/present/README.md).
+  ;; An indexed format (texfmt.lisp: index4, index8...) looks its texels up
+  ;; in a CLUT of CLUT-FORMAT at CLUT-ADDRESS (CLUT-LAYOUT, CLUT-PITCH),
+  ;; from entry CLUT-OFFSET (the GS's CLUT buffer: where it was loaded
+  ;; from). FUNCTION and USE-ALPHA say what the texel does to the colour
+  ;; (USE-ALPHA 0: the alpha stays the fragment's, the GS's TCC);
+  ;; ZERO-DISCARD: a texel stored as 0 is not drawn (the PS1's); a texel
+  ;; without alpha gets ALPHA1, or ALPHA0 for a clear 1-bit alpha, and with
+  ;; BLACK-CLEAR 0 when its colour is black (the GS's TEXA)
   (texture (:index 20 :binding t)
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)
     (swizzle-r (enum component-swizzle) 4) (swizzle-g (enum component-swizzle) 5)
     (swizzle-b (enum component-swizzle) 6) (swizzle-a (enum component-swizzle) 7)
-    (srgb u4) (unnormalized u1) (control u16))
+    (srgb u4) (unnormalized u1) (control u16)
+    (clut-format u32) (clut-address u64) (clut-layout (enum texture-layout)) (clut-pitch u32)
+    (clut-offset u16) (function (enum texture-function) 1) (use-alpha u1 1) (zero-discard u1)
+    (alpha0 u8) (alpha1 u8 #x80) (black-clear u1))
   (sampler (:index 20 :binding t)                       ; element i samples texture i
     (address-u (enum address-mode)) (address-v (enum address-mode)) (address-w (enum address-mode))
     (min-filter (enum filter)) (mag-filter (enum filter)) (mipmap-mode (enum mipmap-mode))
     (lod-bias f32) (min-lod f32) (max-lod f32 1000.0) (anisotropy f32 1.0)
     (compare-enable u1) (compare (enum compare-op))
-    (border-r f32) (border-g f32) (border-b f32) (border-a f32))
+    (border-r f32) (border-g f32) (border-b f32) (border-a f32)
+    ;; region-clamp: coordinates clamp to [U0, U1] (texels); region-repeat:
+    ;; u becomes (u AND U0) OR U1 (the GS's CLAMP; the PS1's texture window:
+    ;; U0 = NOT mask, U1 = offset AND mask)
+    (region-u0 u16) (region-u1 u16) (region-v0 u16) (region-v1 u16))
+  ;; immediate vertices: those of a primitive a GPU receives one by one (the
+  ;; PS1's, the GS's), not in vertex buffers. Positions as COORDINATES says,
+  ;; offset added; COLOR #xAABBGGRR; U V texel coordinates (UV-FRACTION),
+  ;; S T Q when COORDINATES PERSPECTIVE; FOG 255 no fog. COUNT of them make
+  ;; the next draw (PRIMITIVE TOPOLOGY).
+  (immediate (:index 4 :count t :binding t)
+    (x s32) (y s32) (z u32) (color u32) (u s32) (v s32) (s f32) (tt f32) (q f32 1.0) (fog u8 255))
   ;; events
   (draw (:event t)
     (serial u32) (kind (enum draw-kind)) (count u32) (instances u32) (first u32) (vertex-offset s32)
@@ -271,23 +359,7 @@
     (serial u32) (aspects u4)                           ; bit 0 colour, 1 depth, 2 stencil
     (write-mask u4 #xF)                                 ; colour channels written (RSX), bits R G B A
     (attachment u8) (r f32) (g f32) (b f32) (a f32) (depth f32) (stencil u32)
-    (x s32) (y s32) (width u32) (height u32))
-  ;; ---- a 2D rasterizer drawing into its own frame buffer: the PS1's GPU
-  ;; (src/isa/psxgpu, [PSXSPX] "GPU Rendering Attributes"). Added for it;
-  ;; what the groups above have no field for. Its drawing area is scissor
-  ;; 0 and its semi-transparency also sets blend 0; the rest is here. A
-  ;; draw's vertices are moved by OFFSET; DITHER (a 4x4 matrix) applies to
-  ;; shaded and modulated pixels; MASK-SET forces bit 15 of every pixel
-  ;; written, MASK-CHECK keeps pixels whose bit 15 is set; SEMI-MODE is the
-  ;; PS1's blend (0 B/2+F/2, 1 B+F, 2 B-F, 3 B+F/4); the texture page is
-  ;; PAGE-X, PAGE-Y (frame buffer pixels) and DEPTH (0 4-bit CLUT, 1 8-bit
-  ;; CLUT, 2 15-bit direct); a texture coordinate c becomes
-  ;; (c AND NOT WINDOW-MASK) OR (WINDOW-OFFSET AND WINDOW-MASK), in texels.
-  ;; Held by a presenter per draw, never by a pipeline (like a binding).
-  (raster2d (:binding t)
-    (offset-x s32) (offset-y s32) (dither u1) (mask-set u1) (mask-check u1) (semi-mode u8)
-    (page-x u16) (page-y u16) (depth u8) (texture-disable u1) (draw-to-display u1)
-    (window-mask-x u8) (window-mask-y u8) (window-offset-x u8) (window-offset-y u8)))
+    (x s32) (y s32) (width u32) (height u32)))
 
 ;;; ---- events ----------------------------------------------------------------------------------------
 

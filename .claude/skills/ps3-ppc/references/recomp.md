@@ -126,7 +126,7 @@ lowered semantics function (`PPU/NAME`), which is always correct, only slower.
 * **Reservations**: `lwarx`/`stwcx.` map to `LOCK CMPXCHG` on the reserved value (value
   based, ABA-prone like the interpreter) or to a reservation table if SPU atomics require
   stronger semantics.
-* **Floating point**: exact PPU semantics (sfp.lisp) are the fallback; a host SSE
+* **Floating point**: exact PPU semantics (fpu.lisp on core's IEEE primitives) are the fallback; a host SSE
   sequence is only a valid covering if it matches the PPU semantics on all inputs the
   verifier tries, including NaN and denormal cases.
 * **Determinism**: `mftb` reads `host-timebase`; the reference is a deterministic counter

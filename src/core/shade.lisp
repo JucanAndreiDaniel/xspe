@@ -10,11 +10,14 @@
 ;;;;
 ;;;; Values. A shading value is a VEC4: four IEEE single floats as a v128,
 ;;;; component i (x y z w) in lane i of width 32 (lane 0 most significant,
-;;;; vec.lisp). That is also how src/isa/spirv models a v4f32, so a
-;;;; lane-wise operation of a guest and of SPIR-V are the same VMAP:
+;;;; vec.lisp), each its bits. That is also how src/isa/spirv models a
+;;;; v4f32, so a lane-wise operation of a guest and of SPIR-V are the same
+;;;; VMAP over the same IEEE primitives (src/core/float.lisp):
 ;;;;
-;;;;   (fmap (a b) (* a b) x y)     ; lane-wise, the body over floats
-;;;;   ==> (vmap 32 (lambda (a b) (f32-bits (* (bits-f32 a) (bits-f32 b)))) x y)
+;;;;   (fmap (a b) (fmul :f32 :rne a b) x y)     ; lane-wise, on the bits
+;;;;   ==> (vmap 32 (lambda (a b) (fmul :f32 :rne a b)) x y)
+;;;;
+;;;; Float constants are written (fconst :f32 1.0), the bits of 1.0.
 ;;;;
 ;;;; Swizzles (VEC4-SWIZZLE, 2 bits per component, component k of the
 ;;;; result from (ldb (byte 2 (* 2 k)) sel)), write masks (VEC4-MERGE, bit k
@@ -70,34 +73,61 @@
 (defconstant +shade-sample-project+ 1)  ; coordinates divided by w (or the last component) first
 (defconstant +shade-sample-shadow+ 2)   ; a depth compare against the reference in the coordinates
 
+;;; ---- float constants and transcendental functions: LOCAL HELPERS --------------------------
+;;; Not (yet) in src/core/float.lisp, asked of its owner (docs/float.md):
+;;;  - FCONST, a float literal as its bits, resolved when it expands;
+;;;  - the transcendental functions IEEE 754-2019 9.2 recommends (exp, exp2,
+;;;    log2, sin, cos, pow), which SPIR-V (GLSL.std.450), the RSX and the
+;;;;   VUs' EFU use. Here each is the host's function on the value as a CL
+;;;;   float of the format, as before the primitives: not correctly rounded,
+;;;;   which none of those ISAs is either (their precision is their own
+;;;;   rule: [VKSPEC]'s bounds, the RSX's and the EFU's approximations).
+
+(defmacro fconst (fmt x)
+  "the bits of the float literal X in FMT (:f32, :f64), a constant"
+  (ecase fmt (:f32 (f32-bits (float x 1.0))) (:f64 (f64-bits (float x 1d0)))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun host-float-form (fmt fn args)
+    "FN (a function of float forms to a float form) on the bits ARGS in FMT, as bits"
+    (ecase fmt
+      (:f32 `(f32-bits ,(apply fn (mapcar (lambda (a) `(bits-f32 ,a)) args))))
+      (:f64 `(f64-bits ,(apply fn (mapcar (lambda (a) `(bits-f64 ,a)) args)))))))
+
+(defmacro fexp2 (fmt a) "2^A (local helper)" (host-float-form fmt (lambda (x) `(expt 2 ,x)) (list a)))
+(defmacro fexp (fmt a) "e^A (local helper)" (host-float-form fmt (lambda (x) `(exp ,x)) (list a)))
+(defmacro flog2 (fmt a) "log2(A) (local helper)" (host-float-form fmt (lambda (x) `(log ,x 2)) (list a)))
+(defmacro fsin (fmt a) "sin(A) (local helper)" (host-float-form fmt (lambda (x) `(sin ,x)) (list a)))
+(defmacro fcos (fmt a) "cos(A) (local helper)" (host-float-form fmt (lambda (x) `(cos ,x)) (list a)))
+(defmacro fpow (fmt a b) "A^B (local helper)" (host-float-form fmt (lambda (x y) `(expt ,x ,y)) (list a b)))
+
 ;;; ---- 4-lane float values --------------------------------------------------------------------------
 
 (deftype vec4 () '(unsigned-byte 128))
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun fmap-body (params expr)
-    "EXPR with each parameter read as a float"
-    (sublis (mapcar (lambda (p) (cons p (list 'bits-f32 p))) params) expr)))
-
-;; (fmap (a b ...) float-expr va vb ...): a lane-wise float operation; each
-;; parameter is lane i of its vector as a float, the result is stored as
-;; single float bits
+;; (fmap (a b ...) expr va vb ...): a lane-wise float operation; each
+;; parameter is lane i of its vector (single float bits), EXPR gives the
+;; lane's bits, written with the IEEE primitives
 (defmacro fmap (params expr &rest vectors)
-  `(vmap 32 (lambda ,params (f32-bits ,(fmap-body params expr))) ,@vectors))
+  `(vmap 32 (lambda ,params ,expr) ,@vectors))
 
-;; (vec4 x y z w): four floats
+;; (vec4-bits x y z w): four floats' bits
+(defmacro vec4-bits (x y z w)
+  `(logior (ash ,x 96) (ash ,y 64) (ash ,z 32) ,w))
+
+;; (vec4 x y z w): four CL floats (for harnesses and tests)
 (defmacro vec4 (x y z w)
-  `(logior (ash (f32-bits ,x) 96) (ash (f32-bits ,y) 64) (ash (f32-bits ,z) 32) (f32-bits ,w)))
+  `(vec4-bits (f32-bits ,x) (f32-bits ,y) (f32-bits ,z) (f32-bits ,w)))
 
-;; f in every component
-(defmacro vec4-splat (f) `(vsplat 32 (f32-bits ,f)))
+;; the bits f in every component
+(defmacro vec4-splat (f) `(vsplat 32 ,f))
 
-;; component i: its bits, its float
+;; component i: its bits; its value as a CL float (for listings and harnesses)
 (defmacro vec4-ref (v i) `(lane 32 ,v ,i))
 (defmacro vec4-float (v i) `(bits-f32 (lane 32 ,v ,i)))
 
 (defun vec4-swizzle (v sel)
-  "component k of the result is component (ldb (byte 2 (* 2 k)) SEL) of V"
+  "component k of the result is component (ldb (byte 2 (* 2 k)) sel) of V"
   (declare (type vec4 v) (type (unsigned-byte 8) sel))
   (vlanes 32 (k) (lane 32 v (ldb (byte 2 (* 2 k)) sel))))
 
@@ -107,36 +137,51 @@
   (vlanes 32 (k) (if (logbitp k mask) (lane 32 new k) (lane 32 old k))))
 
 (defun vec4-dot (n a b)
-  "the dot product of the first N components, summed in order x y z w, each step rounded"
+  "the dot product of the first N components (bits), summed in order x y z w, each step rounded"
   (declare (type vec4 a b) (type (unsigned-byte 3) n))
-  (let ((s (* (vec4-float a 0) (vec4-float b 0))))
-    (declare (type single-float s))
+  (let ((s (fmul :f32 :rne (lane 32 a 0) (lane 32 b 0))))
+    (declare (type u32 s))
     (dotimes (k (- n 1) s)
-      (setq s (+ s (* (bits-f32 (lane 32 a (+ k 1))) (bits-f32 (lane 32 b (+ k 1)))))))))
+      (setq s (fadd :f32 :rne s (fmul :f32 :rne (lane 32 a (+ k 1)) (lane 32 b (+ k 1))))))))
 
 (defun fsat (x)
-  "a float clamped to [0, 1]; a NaN becomes 0"
-  (declare (type single-float x))
-  (cond ((> x 1.0) 1.0) ((> x 0.0) x) (t 0.0)))
+  "the float X clamped to [0, 1]; a NaN becomes 0, -0 becomes +0"
+  (declare (type u32 x))
+  (cond ((= (flt :f32 (fconst :f32 1.0) x) 1) (fconst :f32 1.0))
+        ((= (flt :f32 0 x) 1) x)
+        (t 0)))
+
+(defun fmax2 (a b)
+  "B if A < B, else A: the maximum of C (a > b ? a : b), CL's MAX on floats; A when either is a NaN"
+  (declare (type u32 a b))
+  (if (= (flt :f32 a b) 1) b a))
+
+(defun fmin2 (a b)
+  "B if B < A, else A: CL's MIN on floats; A when either is a NaN"
+  (declare (type u32 a b))
+  (if (= (flt :f32 b a) 1) b a))
+
+(defun fclamp (x lo hi)
+  "min(max(X, LO), HI) as FMAX2 and FMIN2 (a NaN X stays a NaN)"
+  (declare (type u32 x lo hi))
+  (fmin2 (fmax2 x lo) hi))
 
 (defun f32-floor (x)
-  "the float bits of floor(X) (X float bits): exact, infinities and NaNs kept, -0 kept"
+  "the float bits of floor(X) (X float bits): exact, -0 kept"
   (declare (type (unsigned-byte 32) x))
-  (if (>= (ldb (byte 8 23) x) 150)        ; |x| >= 2^23, an infinity or a NaN: already whole
-      x
-      (let ((r (f32-bits (float (floor (bits-f32 x)) 1.0))))
-        (if (= (ldb (byte 31 0) r) 0) (logior r (logand x #x80000000)) r))))
+  (fround-int :f32 :rdn x))
 
 (defun f32-fract (x)
   "x - floor(x), as float bits"
   (declare (type (unsigned-byte 32) x))
-  (f32-bits (- (bits-f32 x) (bits-f32 (f32-floor x)))))
+  (fsub :f32 :rne x (fround-int :f32 :rdn x)))
 
 (defun f32-sign (x)
   "-1, 0 or 1 by the sign of X (float bits); a zero stays itself, a NaN gives 0"
   (declare (type (unsigned-byte 32) x))
-  (let ((f (bits-f32 x)))
-    (cond ((> f 0.0) #x3F800000) ((< f 0.0) #xBF800000) ((= f 0.0) x) (t 0))))
+  (cond ((= (flt :f32 0 x) 1) (fconst :f32 1.0))
+        ((= (flt :f32 x 0) 1) (fconst :f32 -1.0))
+        (t (if (fnan-p :f32 x) 0 x))))
 
 (defun shade-cond-mask (cc sel lt eq gt)
   "the 4-bit lane mask of the condition register CC (swizzled by SEL): lane k
@@ -148,8 +193,9 @@
     (when (= (+ lt eq gt) 3)
       (return-from shade-cond-mask 15))
     (dotimes (k 4 m)
-      (let ((f (bits-f32 (lane 32 c k))))
-        (when (or (and (= lt 1) (< f 0.0)) (and (= eq 1) (= f 0.0)) (and (= gt 1) (> f 0.0)))
+      (let ((f (lane 32 c k)))
+        (when (or (and (= lt 1) (= (flt :f32 f 0) 1)) (and (= eq 1) (= (feq :f32 f 0) 1))
+                  (and (= gt 1) (= (flt :f32 0 f) 1)))
           (setq m (logior m (ash 1 k))))))))
 
 ;;; ---- the interface of a stage ---------------------------------------------------------------------
@@ -300,9 +346,9 @@
 
 (defun shade-sample (sh unit dim coords lod-kind lod dx dy flags)
   "texture UNIT (of dimensionality DIM, a shade-dim code) sampled at COORDS
-   (a vec4) with LOD-KIND (shade-lod) and LOD (a float: bias or level) or
+   (a vec4) with LOD-KIND (shade-lod) and LOD (a float's bits: bias or level) or
    the gradients DX DY (vec4s), FLAGS +shade-sample-...+ -> a vec4. Here: (0 0 0 0)."
-  (declare (type shade sh) (type u8 unit dim lod-kind flags) (type vec4 coords dx dy) (type single-float lod)
+  (declare (type shade sh) (type u8 unit dim lod-kind flags) (type vec4 coords dx dy) (type u32 lod)
            (ignorable sh unit dim coords lod-kind lod dx dy flags))
   0)
 
@@ -327,9 +373,9 @@
 ;;; As GLSL.std.450's Pack/Unpack instructions define them [GLSL450]; sRGB [SRGB].
 
 (defun f32-round-even (x)
-  "the float X rounded to the nearest whole number, ties to even, as an integer (|X| < 2^31)"
-  (declare (type single-float x))
-  (round x))
+  "the float X (bits) rounded to the nearest whole number, ties to even, as an integer (|X| < 2^31)"
+  (declare (type u32 x))
+  (fcvt-to-int :f32 :rne x -2147483648 2147483647))
 
 (defun shade-pack-unorm8 (v)
   "GLSL packUnorm4x8: round(clamp(c, 0, 1) * 255) per component, x in bits 0..7"
@@ -337,56 +383,68 @@
   (let ((r 0))
     (declare (type u32 r))
     (dotimes (k 4 r)
-      (setq r (logior r (ash (f32-round-even (* (fsat (vec4-float v k)) 255.0)) (* 8 k)))))))
+      (setq r (logior r (ash (f32-round-even (fmul :f32 :rne (fsat (vec4-ref v k)) (fconst :f32 255.0)))
+                             (* 8 k)))))))
 
 (defun shade-pack-snorm8 (v)
-  "GLSL packSnorm4x8: round(clamp(c, -1, 1) * 127) per component, two's complement bytes"
+  "GLSL packSnorm4x8: round(clamp(c, -1, 1) * 127) per component, two's complement bytes; a NaN as 0"
   (declare (type vec4 v))
   (let ((r 0))
     (declare (type u32 r))
     (dotimes (k 4 r)
-      (let ((c (min (max (vec4-float v k) -1.0) 1.0)))
-        (setq r (logior r (ash (wrap 8 (f32-round-even (* (if (= c c) c 0.0) 127.0))) (* 8 k))))))))
+      (let* ((x (vec4-ref v k))
+             (c (if (fnan-p :f32 x) 0 (fclamp x (fconst :f32 -1.0) (fconst :f32 1.0)))))
+        (setq r (logior r (ash (wrap 8 (f32-round-even (fmul :f32 :rne c (fconst :f32 127.0)))) (* 8 k))))))))
 
 (defun shade-pack-unorm16 (v)
   "GLSL packUnorm2x16 of x and y"
   (declare (type vec4 v))
-  (logior (f32-round-even (* (fsat (vec4-float v 0)) 65535.0))
-          (ash (f32-round-even (* (fsat (vec4-float v 1)) 65535.0)) 16)))
+  (logior (f32-round-even (fmul :f32 :rne (fsat (vec4-ref v 0)) (fconst :f32 65535.0)))
+          (ash (f32-round-even (fmul :f32 :rne (fsat (vec4-ref v 1)) (fconst :f32 65535.0))) 16)))
 
 (defun shade-pack-half (v)
   "GLSL packHalf2x16 of x and y"
   (declare (type vec4 v))
-  (logior (f16-bits (vec4-ref v 0)) (ash (f16-bits (vec4-ref v 1)) 16)))
+  (logior (fcvt :f16 :f32 :rne (vec4-ref v 0)) (ash (fcvt :f16 :f32 :rne (vec4-ref v 1)) 16)))
+
+;; the unsigned integer I over D (a constant), a float
+(defmacro shade-unorm (i d) `(fdiv :f32 :rne (int-to-f :f32 :rne ,i) (fconst :f32 ,d)))
 
 (defun shade-unpack-unorm8 (u)
   (declare (type u32 u))
-  (vec4 (/ (float (ldb (byte 8 0) u) 1.0) 255.0) (/ (float (ldb (byte 8 8) u) 1.0) 255.0)
-        (/ (float (ldb (byte 8 16) u) 1.0) 255.0) (/ (float (ldb (byte 8 24) u) 1.0) 255.0)))
+  (vec4-bits (shade-unorm (ldb (byte 8 0) u) 255.0) (shade-unorm (ldb (byte 8 8) u) 255.0)
+        (shade-unorm (ldb (byte 8 16) u) 255.0) (shade-unorm (ldb (byte 8 24) u) 255.0)))
 
 (defun shade-unpack-snorm8 (u)
+  "max(-1, b / 127) per signed byte"
   (declare (type u32 u))
-  (vlanes 32 (k) (f32-bits (max -1.0 (/ (float (sext 8 (ldb (byte 8 (* 8 k)) u)) 1.0) 127.0)))))
+  (vlanes 32 (k) (let ((q (fdiv :f32 :rne (int-to-f :f32 :rne (sext 8 (ldb (byte 8 (* 8 k)) u))) (fconst :f32 127.0))))
+                   (if (= (flt :f32 q (fconst :f32 -1.0)) 1) (fconst :f32 -1.0) q))))
 
 (defun shade-unpack-unorm16 (u)
   "x y x y"
   (declare (type u32 u))
-  (let ((x (/ (float (ldb (byte 16 0) u) 1.0) 65535.0)) (y (/ (float (ldb (byte 16 16) u) 1.0) 65535.0)))
-    (vec4 x y x y)))
+  (let ((x (shade-unorm (ldb (byte 16 0) u) 65535.0)) (y (shade-unorm (ldb (byte 16 16) u) 65535.0)))
+    (vec4-bits x y x y)))
 
 (defun shade-unpack-half (u)
   "x y x y"
   (declare (type u32 u))
-  (let ((x (bits16-f32 (ldb (byte 16 0) u))) (y (bits16-f32 (ldb (byte 16 16) u))))
-    (logior (ash x 96) (ash y 64) (ash x 32) y)))
+  (let ((x (fcvt :f32 :f16 :rne (ldb (byte 16 0) u))) (y (fcvt :f32 :f16 :rne (ldb (byte 16 16) u))))
+    (vec4-bits x y x y)))
 
 (defun shade-srgb-encode (c)
-  "linear to sRGB of one component in [0, 1]"
-  (declare (type single-float c))
+  "linear to sRGB of one component (bits), clamped to [0, 1] first"
+  (declare (type u32 c))
   (let ((c (fsat c)))
-    (if (<= c 0.0031308) (* c 12.92) (- (* 1.055 (expt c (/ 1.0 2.4))) 0.055))))
+    (if (= (fle :f32 c (fconst :f32 0.0031308)) 1)
+        (fmul :f32 :rne c (fconst :f32 12.92))
+        (fsub :f32 :rne (fmul :f32 :rne (fconst :f32 1.055) (fpow :f32 c (fdiv :f32 :rne (fconst :f32 1.0) (fconst :f32 2.4))))
+              (fconst :f32 0.055)))))
 
 (defun shade-srgb-decode (c)
-  "sRGB to linear of one component"
-  (declare (type single-float c))
-  (if (<= c 0.04045) (/ c 12.92) (expt (/ (+ c 0.055) 1.055) 2.4)))
+  "sRGB to linear of one component (bits)"
+  (declare (type u32 c))
+  (if (= (fle :f32 c (fconst :f32 0.04045)) 1)
+      (fdiv :f32 :rne c (fconst :f32 12.92))
+      (fpow :f32 (fdiv :f32 :rne (fadd :f32 :rne c (fconst :f32 0.055)) (fconst :f32 1.055)) (fconst :f32 2.4))))

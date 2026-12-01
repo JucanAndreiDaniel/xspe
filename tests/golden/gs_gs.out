@@ -28,11 +28,16 @@ ok round trip psm 32
 ok round trip psm 3A
 ok gif idle after eop
 ok frame stored
-ok abstract scissor
 ok sprite pixels
 ok sprite colour
 ok sprite right edge out
+ok abstract scissor
+ok abstract topology
+ok abstract vertices
+ok abstract target
+ok abstract coordinates
 ok triangles once
+ok abstract combine
 ok image texel
 ok transfer done
 ok clut texel (3,1)

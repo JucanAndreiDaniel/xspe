@@ -29,6 +29,7 @@
         (gpu-hr1 gpu) #x200 (gpu-hr2 gpu) (+ #x200 2560) (gpu-vr1 gpu) #x10 (gpu-vr2 gpu) (+ #x10 240)
         (gpu-dmode gpu) 0 (gpu-stat gpu) #x14802000
         (gpu-ax1 gpu) 0 (gpu-ay1 gpu) 0 (gpu-ax2 gpu) 0 (gpu-ay2 gpu) 0)
+  (gpu-init-gfx gpu)
   (gp0-execute gpu #xE1000000) (gp0-execute gpu #xE2000000) (gp0-execute gpu #xE3000000)
   (gp0-execute gpu #xE4000000) (gp0-execute gpu #xE5000000) (gp0-execute gpu #xE6000000)
   ;; GP0(E1h) wrote GPUSTAT's low bits: the reset value stands
@@ -83,12 +84,10 @@
 (defgp1 info "..01.... ........................"
   (:doc "GP1(10h-1Fh) Read GPU internal register into GPUREAD (v2 GPU: 7 the version, 2)")
   (case (logand insn 15)
-    (2 (setf (gpu-latch cpu) (logior (ash (gs raster2d window-mask-x) -3) (ash (ash (gs raster2d window-mask-y) -3) 5)
-                                     (ash (ash (gs raster2d window-offset-x) -3) 10)
-                                     (ash (ash (gs raster2d window-offset-y) -3) 15))))
+    (2 (setf (gpu-latch cpu) (gpu-window cpu)))
     (3 (setf (gpu-latch cpu) (logior (gpu-ax1 cpu) (ash (gpu-ay1 cpu) 10))))
     (4 (setf (gpu-latch cpu) (logior (gpu-ax2 cpu) (ash (gpu-ay2 cpu) 10))))
-    (5 (setf (gpu-latch cpu) (logior (wrap 11 (gs raster2d offset-x)) (ash (wrap 11 (gs raster2d offset-y)) 11))))
+    (5 (setf (gpu-latch cpu) (logior (wrap 11 (gs coordinates offset-x)) (ash (wrap 11 (gs coordinates offset-y)) 11))))
     (7 (setf (gpu-latch cpu) 2))
     (8 (setf (gpu-latch cpu) 0))))
 

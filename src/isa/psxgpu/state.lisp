@@ -7,9 +7,8 @@
 ;;;; commands, "GPU Render ... Commands", "GPU Memory Transfer Commands")
 ;;;; and GP1 (display control, "GPU Display Control Commands (GP1)"); and the
 ;;;; status register GPUSTAT ("GPU Status Register"). Its drawing state is
-;;;; kept in the abstract graphics state (src/core/gfx.lisp): the drawing
-;;;; area is scissor 0, the semi-transparency blend 0, the rest the
-;;;; raster2d group. Everything else of the machine is here:
+;;;; kept in the abstract graphics state (src/core/gfx.lisp, docs/gfx.md;
+;;;; README.md has the table). Everything else of the machine is here:
 ;;;;
 ;;;;   vram     the 512 K halfwords, pixel (x, y) at x + 1024 y: bits 0-4
 ;;;;            red, 5-9 green, 10-14 blue, 15 the mask bit ("VRAM Overview")
@@ -21,6 +20,7 @@
 ;;;;   xfer-*   the rectangle of a CPU-to-VRAM transfer (mode 2) and of a
 ;;;;            VRAM-to-CPU one (rd-*), the next pixel of each
 ;;;;   latch    GPUREAD's latch (GP1(10h) answers, the last VRAM word read)
+;;;;   window   GP0(E2h)'s bits as written (GP1(10h) reads them back)
 ;;;;   disp-*   the display: start in VRAM, horizontal and vertical ranges,
 ;;;;            the mode word of GP1(08h)
 ;;;;   irq      1 while IRQ1 (GP0(1Fh)) is set; the machine's interrupt
@@ -55,6 +55,7 @@
   (rd-x 0 :type u16) (rd-y 0 :type u16) (rd-w 0 :type u16) (rd-h 0 :type u16)
   (rd-i 0 :type u32) (rd-n 0 :type u32)
   (latch 0 :type u32)
+  (window 0 :type u32)
   ;; the drawing area's corners as GP0(E3h)/GP0(E4h) set them (GP1(10h) reads them)
   (ax1 0 :type u16) (ay1 0 :type u16) (ax2 0 :type u16) (ay2 0 :type u16)
   ;; the display (GP1)
@@ -145,3 +146,20 @@
       (dotimes (i w)
         (setq hash (wrap 64 (* (logxor hash (vram-ref gpu (+ x i) (+ y j))) #x100000001B3)))))
     hash))
+
+;;; ---- what a presenter is told ------------------------------------------------------------------
+;;; A machine defines these again to keep a presenter's copy of VRAM (src/sys/ps1/show.lisp):
+;;; a primitive the abstract state holds was drawn; VRAM's rectangle changed otherwise (a fill,
+;;; a copy, a transfer from the CPU: X, Y may wrap, W and H at most 1024 and 512).
+
+(declaim (notinline gpu-drawn gpu-written))
+
+(defun gpu-drawn (gpu)
+  "a primitive was drawn: (gpu-gfx gpu) holds it"
+  (declare (type gpu gpu) (ignorable gpu))
+  nil)
+
+(defun gpu-written (gpu x y w h)
+  "VRAM's rectangle (X, Y, W, H) was written other than by drawing"
+  (declare (type gpu gpu) (type u32 x y w h) (ignorable gpu x y w h))
+  nil)

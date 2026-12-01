@@ -140,6 +140,122 @@
           (gd-scanmsk d) (logand (greg scanmsk) 3)))
   nil)
 
+;;; ---- the abstract graphics state of a primitive ----------------------------------------------
+;;; What the context's registers mean for the primitive about to be drawn,
+;;; said in the abstract graphics state (src/core/gfx.lisp, docs/gfx.md),
+;;; so that a presenter draws it as the reference below does: written per
+;;; primitive, from *GD*, since the two contexts' registers are only
+;;; chosen when a primitive is drawn (PRIM.CTXT). Each kick is one
+;;; primitive: the queue already resolved strips and fans.
+
+(defun gs-psm-format (psm)
+  "the texel format code of PSM (src/core/texfmt.lisp)"
+  (declare (type (unsigned-byte 8) psm))
+  (case psm
+    (#x00 (texfmt-code a8b8g8r8)) (#x01 (texfmt-code x8b8g8r8)) ((#x02 #x0A) (texfmt-code a1b5g5r5))
+    (#x13 (texfmt-code index8)) (#x14 (texfmt-code index4)) (#x1B (texfmt-code index8h))
+    (#x24 (texfmt-code index4hl)) (#x2C (texfmt-code index4hh)) (#x30 (texfmt-code d32))
+    (#x31 (texfmt-code x8d24)) (t (texfmt-code d16))))
+
+(defun gs-psm-layout (psm)
+  "the layout of PSM's buffers: the GS's swizzles; PSMCT16S and PSMZ16S's block order, the Z formats'"
+  (declare (type (unsigned-byte 8) psm))
+  (case psm
+    (#x0A (gfx-code texture-layout gs-swizzle-s)) (#x3A (gfx-code texture-layout gs-swizzle-zs))
+    ((#x30 #x31 #x32) (gfx-code texture-layout gs-swizzle-z))
+    (t (gfx-code texture-layout gs-swizzle))))
+
+;; TEST.ATST [GSUM]: 0 NEVER 1 ALWAYS 2 LESS 3 LEQUAL 4 EQUAL 5 GEQUAL 6 GREATER 7 NOTEQUAL
+(defun gs-atst-compare (atst)
+  (declare (type (unsigned-byte 8) atst))
+  (case atst
+    (0 (gfx-code compare-op never)) (1 (gfx-code compare-op always)) (2 (gfx-code compare-op less))
+    (3 (gfx-code compare-op less-or-equal)) (4 (gfx-code compare-op equal))
+    (5 (gfx-code compare-op greater-or-equal)) (6 (gfx-code compare-op greater))
+    (t (gfx-code compare-op not-equal))))
+
+;; TEST.ZTST: 0 NEVER 1 ALWAYS 2 GEQUAL 3 GREATER (a greater Z is nearer)
+(defun gs-ztst-compare (ztst)
+  (declare (type (unsigned-byte 8) ztst))
+  (case ztst
+    (0 (gfx-code compare-op never)) (1 (gfx-code compare-op always))
+    (2 (gfx-code compare-op greater-or-equal)) (t (gfx-code compare-op greater))))
+
+;; CLAMP.WMS/WMT: 0 repeat, 1 clamp, 2 region clamp, 3 region repeat
+(defun gs-wrap-mode (m)
+  (declare (type (unsigned-byte 8) m))
+  (case m
+    (0 (gfx-code address-mode repeat)) (1 (gfx-code address-mode clamp-to-edge))
+    (2 (gfx-code address-mode region-clamp)) (t (gfx-code address-mode region-repeat))))
+
+(defun gs-state (g attr)
+  "the primitive of attributes ATTR, its queued vertices and *GD*'s registers as the abstract state; its draw"
+  (declare (type gsm g) (type (unsigned-byte 32) attr))
+  (let* ((gfx (gsm-gfx g)) (d *gd*) (p (logand attr 7)) (n (gs-prim-vertices p))
+         (off (greg xyoffset (ldb (byte 1 9) attr))) (fpsm (gd-fpsm d)) (indexed (gs-indexed-p (gd-tpsm d))))
+    (setf (gs primitive topology) (case p
+                                    (0 (gfx-code topology point-list)) ((1 2) (gfx-code topology line-list))
+                                    (6 (gfx-code topology rectangle-list)) (t (gfx-code topology triangle-list)))
+          (gs immediate count) n
+          (gs coordinates offset-x) (- (ldb (byte 16 0) off)) (gs coordinates offset-y) (- (ldb (byte 16 32) off))
+          (gs coordinates xy-fraction) 4 (gs coordinates uv-fraction) 4 (gs coordinates perspective) (- 1 (gd-fst d)))
+    (dotimes (i n)
+      (setf (gs immediate i x) (aref (gsm-vx g) i) (gs immediate i y) (aref (gsm-vy g) i)
+            (gs immediate i z) (aref (gsm-vz g) i) (gs immediate i color) (aref (gsm-vc g) i)
+            (gs immediate i u) (aref (gsm-vu g) i) (gs immediate i v) (aref (gsm-vv g) i)
+            (gs immediate i s) (aref (gsm-vs g) i) (gs immediate i tt) (aref (gsm-vt g) i)
+            (gs immediate i q) (aref (gsm-vq g) i) (gs immediate i fog) (aref (gsm-vf g) i)))
+    ;; where it lands
+    (setf (gs scissor count) 1 (gs scissor 0 x) (gd-scx0 d) (gs scissor 0 y) (gd-scy0 d)
+          (gs scissor 0 width) (if (>= (gd-scx1 d) (gd-scx0 d)) (+ 1 (- (gd-scx1 d) (gd-scx0 d))) 0)
+          (gs scissor 0 height) (if (>= (gd-scy1 d) (gd-scy0 d)) (+ 1 (- (gd-scy1 d) (gd-scy0 d))) 0)
+          (gs raster shade-model) (if (= (gd-iip d) 1) (gfx-code shade-model smooth) (gfx-code shade-model flat))
+          (gs raster line-skip) (gd-scanmsk d) (gs raster rules) (gfx-code raster-rules gs-corners)
+          ;; DIMX applies to 16-bit frame buffers only
+          (gs raster dither) (if (and (= (gd-dthe d) 1) (= (gs-psm-bits fpsm) 16)) 1 0)
+          (gs color-target count) 1 (gs color-target 0 format) (gs-psm-format fpsm)
+          (gs attachment 0 address) (* 256 (gd-fbp d)) (gs attachment 0 pitch) (* 64 (gd-fbw d))
+          (gs attachment 0 layout) (gs-psm-layout fpsm)
+          (gs blend 0 write-bits) (wrap 32 (lognot (gd-fbmsk d)))
+          (gs depth-target format) (gs-psm-format (gd-zpsm d))
+          (gs depth-attachment address) (* 256 (gd-zbp d)) (gs depth-attachment pitch) (* 64 (gd-fbw d))
+          (gs depth-attachment layout) (gs-psm-layout (gd-zpsm d)))
+    (dotimes (k 16)
+      (let ((v (ldb (byte 3 (* 4 k)) (gd-dimx d))))
+        (setf (gs dither-matrix k value) (if (>= v 4) (- v 8) v))))
+    ;; tests
+    (setf (gs alpha-test enable) (gd-ate d) (gs alpha-test compare) (gs-atst-compare (gd-atst d))
+          (gs alpha-test reference) (/ (float (gd-aref d) 1.0) 255.0) (gs alpha-test fail) (gd-afail d)
+          (gs mask-bit force) (gd-fba d) (gs mask-bit test) (gd-date d) (gs mask-bit pass) (gd-datm d)
+          (gs depth test) (gd-zte d) (gs depth compare) (gs-ztst-compare (gd-ztst d)) (gs depth write) (- 1 (gd-zmsk d)))
+    ;; colour
+    (setf (gs combine enable) (gd-abe d) (gs combine a) (gd-ba d) (gs combine b) (gd-bb d)
+          (gs combine c) (gd-bc d) (gs combine d) (gd-bd d) (gs combine fixed) (gd-bfix d)
+          (gs combine select) (if (= (gd-pabe d) 1) (gfx-code combine-select source-alpha-msb)
+                                  (gfx-code combine-select all))
+          (gs combine clamp) (gd-clamp d)
+          (gs fog enable) (gd-fge d) (gs fog r) (ldb (byte 8 0) (gd-fogcol d))
+          (gs fog g) (ldb (byte 8 8) (gd-fogcol d)) (gs fog b) (ldb (byte 8 16) (gd-fogcol d)))
+    ;; the texture: texels from local memory, a CLUT from the CLUT buffer (loaded from CBP)
+    (setf (gs texture 0 enable) (gd-tme d) (gs texture 0 kind) (gfx-code texture-kind d2)
+          (gs texture 0 format) (gs-psm-format (gd-tpsm d)) (gs texture 0 address) (* 256 (gd-tbp d))
+          (gs texture 0 layout) (gs-psm-layout (gd-tpsm d)) (gs texture 0 pitch) (* 64 (gd-tbw d))
+          (gs texture 0 width) (gd-tw d) (gs texture 0 height) (gd-th d)
+          (gs texture 0 function) (gd-tfx d) (gs texture 0 use-alpha) (gd-tcc d) (gs texture 0 zero-discard) 0
+          (gs texture 0 alpha0) (gd-ta0 d) (gs texture 0 alpha1) (gd-ta1 d) (gs texture 0 black-clear) (gd-aem d)
+          (gs texture 0 clut-format) (if indexed
+                                         (if (= (gd-cpsm d) 0) (texfmt-code a8b8g8r8) (texfmt-code a1b5g5r5))
+                                         0)
+          (gs texture 0 clut-offset) (if (= (gs-psm-bits (gd-tpsm d)) 4) (* 16 (gd-csa d)) 0)
+          (gs sampler 0 address-u) (gs-wrap-mode (gd-wms d)) (gs sampler 0 address-v) (gs-wrap-mode (gd-wmt d))
+          (gs sampler 0 region-u0) (gd-minu d) (gs sampler 0 region-u1) (gd-maxu d)
+          (gs sampler 0 region-v0) (gd-minv d) (gs sampler 0 region-v1) (gd-maxv d)
+          (gs sampler 0 mag-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
+          (gs sampler 0 min-filter) (if (= (gd-mmag d) 1) (gfx-code filter linear) (gfx-code filter nearest))
+          (gs sampler 0 mipmap-mode) (gfx-code mipmap-mode none))
+    (gfx-draw gfx (gfx-code draw-kind direct) n 1 0 0 0))
+  nil)
+
 ;;; ---- textures --------------------------------------------------------------------------------
 
 (defun gs-expand16 (d v)
@@ -474,6 +590,7 @@
   "draw the primitive whose vertices are queued, with attributes ATTR"
   (declare (type gsm g) (type (unsigned-byte 32) attr))
   (gs-setup g attr)
+  (gs-state g attr)
   (setf (gsm-prims g) (wrap 64 (+ (gsm-prims g) 1)))
   (let ((d *gd*))
     (case (logand attr 7)

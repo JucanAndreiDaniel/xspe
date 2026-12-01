@@ -4,9 +4,8 @@
 ;;;; Not a check of the values (sem.lisp and vec.lisp are): each form runs on
 ;;;; the same patterned state and prints a digest of what it leaves, so that
 ;;;; ctil and ECL must agree on every body the generator wrote. The bodies
-;;;; with floating-point arithmetic are left out: on these random bits they
-;;;; make infinities and NaNs, which ECL traps on (vec.lisp runs them on
-;;;; ordinary values).
+;;;; with floating-point arithmetic (core's IEEE primitives, exact on any
+;;;; bits) print MXCSR too.
 
 (in-package :isa.x86)
 
@@ -18,7 +17,9 @@
       (setf (aref (x86-ymmh cpu) i) (ldb (byte 128 0) (* (+ i 5) #xD1B54A32D192ED03ABA1A1C0AAA6A5A5))))
     ;; a small count in CL (rcx), so that the shift loops are short
     (setf (aref (x86-gprs cpu) 1) 5)
-    (setf (x86-cf cpu) 1 (x86-zf cpu) 1 (x86-mval cpu) #x0123456789ABCDEFFEDCBA9876543210)
+    (x86-set-flag cpu 'cf 1)
+    (x86-set-flag cpu 'zf 1)
+    (setf (x86-mval cpu) #x0123456789ABCDEFFEDCBA9876543210)
     cpu))
 
 (defun digest (cpu)
@@ -34,11 +35,12 @@
 (defmacro run-all ()
   `(progn
      ,@(loop for f in (x86-form-list)
-             when (and (x86f-fn f) (not (x86f-float f)))
+             when (x86f-fn f)
                collect `(let ((cpu (patterned)))
                           (,(x86f-fn f) cpu ,@(loop for o in (remove-if-not #'x86-explicit-p (x86f-operands f))
                                                     for r in '(2 3 4 6)
                                                     collect (if (member (third o) '(imm rel)) #x85 r)))
-                          (format t "~A ~{~X~^ ~}~%" ',(x86f-name f) (digest cpu))))))
+                          (format t "~A ~{~X~^ ~}~%" ',(x86f-name f)
+                                  ,(if (x86f-float f) '(append (digest cpu) (list (x86-mxcsr cpu))) '(digest cpu)))))))
 
 (run-all)

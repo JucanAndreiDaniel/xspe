@@ -38,13 +38,12 @@
 ;;;; Control bits: 0..3 BX2 (x*2-1) of R G B A, 4..7 signed R G B A, 8..11
 ;;;; sRGB to linear of R G B A, 12 unnormalised coordinates, 13 alpha kill.
 
-(in-package :present)
+(in-package :rsxvk)
 
 (defmacro present-textures () 1024)
 (defmacro present-views () 2048)
 (defmacro present-samplers () 128)
 (defmacro present-units () 20)
-(defmacro present-max-images () 2048)
 
 (defstruct (texcache (:conc-name tc-))
   ;; images: guest texture -> image
@@ -78,9 +77,6 @@
    :type (simple-array (unsigned-byte 64) (128)))
   (sampler-count 0 :type u32)
   (sampler-next 0 :type u32)
-  ;; images used as attachments that were since sampled (render to texture), by image number
-  (sampled (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (2048)))
   ;; the dummy images per texture kind (d2 d3 cube d2-shadow cube-shadow), made on first use
   (dummy (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (6)))
@@ -107,7 +103,6 @@
   (declare (type texcache c))
   (setf (tc-count c) 0 (tc-next c) 0 (tc-view-count c) 0 (tc-view-next c) 0 (tc-sampler-count c) 0
         (tc-sampler-next c) 0 (tc-uploads c) 0 (tc-hits c) 0 (tc-rtt c) 0)
-  (dotimes (i (present-max-images)) (setf (aref (tc-sampled c) i) 0))
   (dotimes (i 6) (setf (aref (tc-dummy c) i) 0))
   nil)
 
@@ -485,14 +480,6 @@
     (when (= (aref (pr-target-address p) i) address)
       (return (+ i 1)))))
 
-(defun present-image-attach (image)
-  "IMAGE is about to be an attachment again"
-  (declare (type u32 image))
-  (when (and (/= image 0) (< image (present-max-images)) (= (aref (tc-sampled *texcache*) image) 1))
-    (host-vkp-image-use image 0)
-    (setf (aref (tc-sampled *texcache*) image) 0))
-  nil)
-
 (defun present-prepare-unit (p g u)
   "unit U's view, sampler and layout for this draw (uploads and layout changes end the rendering)"
   (declare (type present p) (type gfx g) (type u8 u))
@@ -507,10 +494,10 @@
            (let* ((image (aref (pr-target-image p) (- target 1)))
                   (vk (present-surface-vk-format (aref (pr-target-format p) (- target 1))))
                   (depth (vk-depth-format-p vk)))
-             (when (= (aref (tc-sampled c) image) 0)
+             (when (= (aref (pr-sampled p) image) 0)
                (present-end-pass p)
                (host-vkp-image-use image 1)
-               (setf (aref (tc-sampled c) image) 1))
+               (setf (aref (pr-sampled p) image) 1))
              (setf (tc-rtt c) (+ (tc-rtt c) 1)
                    (aref (tc-views c) u)
                    (present-view p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D)

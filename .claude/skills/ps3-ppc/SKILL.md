@@ -87,8 +87,7 @@ Details are in the references; read what the task needs:
 | `src/isa/ppc/alu.lisp` | integer arithmetic, logical, compare, trap, rotate, shift (`xo-finish`, `ra-finish`, `md6`) |
 | `src/isa/ppc/branch.lisp` | b/bc/bclr/bcctr, CR logical, mcrf, mfocrf/mtocrf, mfspr/mtspr/mftb (`host-timebase`), `sc` → `lv2-syscall`, opcode 1 `hletrap` → `hle-trap`, sync and cache hints |
 | `src/isa/ppc/ldst.lisp` | loads/stores of every width, update, indexed, byte-reversed, multiple, string, reservations, `dcbz`, FP loads/stores |
-| `src/isa/ppc/sfp.lisp` | exact IEEE arithmetic on bit patterns (4 rounding modes, flags) |
-| `src/isa/ppc/fpu.lisp` | scalar FP instructions and the FPSCR |
+| `src/isa/ppc/fpu.lisp` | scalar FP instructions and the FPSCR, on core's IEEE primitives (`src/core/float.lisp`) |
 | `src/isa/ppc/vmx.lisp` | VMX integer and float lanes, VSCR, vector loads/stores incl. `lvlx`/`lvrx` |
 | `src/isa/ppc/exec.lisp` | `ppu-execute`, `ppu-decode` (generated decision trees), `ppu-step`, `ppu-run` |
 | `src/isa/ppc/asm.lisp` | compile-time assembler from the `:asm` specs, extended mnemonics |

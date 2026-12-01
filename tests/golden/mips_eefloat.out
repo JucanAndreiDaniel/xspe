@@ -1,0 +1,22 @@
+add: 6000 samples
+sub: 6000 samples
+mul: 6000 samples
+div: 6000 samples
+sqrt: 6000 samples
+rsqrt: 6000 samples
+cvt.s.w: 6000 samples
+cvt.w.s: 6000 samples
+eq: 6000 samples
+lt: 6000 samples
+le: 6000 samples
+lt, equal magnitudes: 2000 samples
+ftoi0: 5000 samples
+itof0: 5000 samples
+ftoi4: 5000 samples
+itof4: 5000 samples
+ftoi12: 5000 samples
+itof12: 5000 samples
+ftoi15: 5000 samples
+itof15: 5000 samples
+eefloat.lisp agrees with the integer reference
+[exit 0]

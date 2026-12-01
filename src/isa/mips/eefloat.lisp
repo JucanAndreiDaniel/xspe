@@ -1,4 +1,4 @@
-;;;; eefloat.lisp - the Emotion Engine's single precision, exact on bits: the arithmetic of its FPU (COP1) and of VU0.
+;;;; eefloat.lisp - the Emotion Engine's single precision as rules around the IEEE primitives: the arithmetic of its FPU (COP1) and of the VUs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The EE's FPU and its vector units use the IEEE 754 single format but
@@ -15,22 +15,46 @@
 ;;;;    square root of a negative number set the invalid flag (I), the root
 ;;;;    being taken of the magnitude.
 ;;;;
-;;;; Written once here on integers, as src/isa/spu/soft.lisp does for the
-;;;; SPU: an operand is unpacked to sign, integer mantissa (hidden bit
-;;;; included, 0 for a zero or denormal) and biased exponent, combined
-;;;; exactly, and packed back by EE-FPACK, which truncates. Every function
-;;;; returns the result's 32 bits with the flags it raised above them
-;;;; (EF-O, EF-U, EF-D, EF-I at bits 32..35); the FPU and VU0 put them in
-;;;; their own registers (fpu.lisp, vu0.lisp). Intermediate integers stay
-;;;; below 2^128.
+;;;; Written with the kit's IEEE primitives (src/core/float.lisp,
+;;;; docs/float.md) and two format rules around them:
+;;;;
+;;;;  - EE-F64: every EE value (exponent 255 included, a zero for exponent 0)
+;;;;    is exactly an IEEE double, so an operation is the IEEE double
+;;;;    operation on the operands' doubles, rounded toward zero (:rtz);
+;;;;  - EE-PACK: the double result back in the EE's format, truncated to 24
+;;;;    significant bits, +-MAX with O above the EE's range, a zero of its
+;;;;    sign with U below 2^-126. Below exponent 255 it is (fcvt :f32 :f64
+;;;;    :rtz r); IEEE single has no exponent 255, so it is a rule on bits.
+;;;;
+;;;; Why one double operation toward zero and then the truncation give the
+;;;; EE's result, the exact value truncated to 24 bits, as the integer
+;;;; implementation this replaces computed it (tests/isa/mips/eeref.lisp
+;;;; keeps it as the reference of mips_eefloat):
+;;;;  - truncations nest: a value truncated to 53 bits and then to 24 is the
+;;;;    value truncated to 24, the 24-bit values being among the 53-bit ones;
+;;;;  - products of two 24-bit significands are exact in 53 bits, and every
+;;;;    EE operand and result lies far inside the double's exponent range
+;;;;    (2^-381 .. 2^258 at most), so no double rounding underflows or
+;;;;    overflows;
+;;;;  - A / sqrt(B), "truncated once" (RSQRT), is sqrt(A*A / B): A*A is
+;;;;    exact, and for a 24-bit g, g*g <= A*A/B holds exactly when g*g is at
+;;;;    most A*A/B truncated to 53 bits (g*g has 48 significant bits), so the
+;;;;    largest such g, the result, is the same for both.
+;;;;
+;;;; Every function returns the result's 32 bits with the flags it raised
+;;;; above them (EF-O, EF-U, EF-D, EF-I at bits 32..35); the FPU and the VUs
+;;;; put them in their own registers (fpu.lisp, vu0.lisp, src/isa/vu).
 ;;;;
 ;;;; What this does not reproduce: the hardware's adder keeps fewer guard
 ;;;; bits than an exact sum, so that some sums of operands of different
 ;;;; exponents differ from the truncated exact sum by one unit in the last
 ;;;; place (PCSX2 [PCSX2], commit 2d5faa6, does not model it either: its
-;;;; interpreter computes in the host's IEEE single with clamping); and the
-;;;; FPU's multiply-add, which truncates the product before adding (done
-;;;; here) but whose exact intermediate width is not documented.
+;;;; interpreter computes in the host's IEEE single with clamping). Its
+;;;; exact rule is not documented; when it is known it is a function of
+;;;; this file of its own (a rule on the operands' significands), not a
+;;;; primitive. The same holds for the FPU's multiply-add, which truncates
+;;;; the product before adding (done here) but whose exact intermediate
+;;;; width is not documented.
 
 (in-package :isa.mips)
 
@@ -46,122 +70,95 @@
 (defmacro ef-bexp (x) `(bit-field ,x 23 8))
 (defmacro ef-mant (x) `(if (= (bit-field ,x 23 8) 0) 0 (logior (bit-field ,x 0 23) #x800000)))
 
-(defun ee-fpack (sign m e)
-  "the single SIGN * M * 2^E (M >= 0 an integer) truncated to 24 bits, with
-   overflow to +-MAX (EF-O) and underflow to a zero of its sign (EF-U); the
-   flags at bit 32"
-  (declare (type (unsigned-byte 1) sign) (type (unsigned-byte 128) m) (type (signed-byte 32) e))
-  (if (= m 0)
-      (ash sign 31)
-      (let* ((sh (- (integer-length m) 24))
-             (mm (ash m (- sh)))
-             (be (+ e sh 150)))
-        (cond ((> be 255) (logior (ash sign 31) +ee-max+ (ash +ef-o+ 32)))
-              ((< be 1) (logior (ash sign 31) (ash +ef-u+ 32)))
-              (t (logior (ash sign 31) (ash be 23) (bit-field mm 0 23)))))))
+;; is X a zero for the EE (exponent 0: a zero or a denormal)?
+(defmacro ef-zero-p (x) `(= (bit-field ,x 23 8) 0))
+
+(defun ee-f64 (x)
+  "the IEEE double of the EE single X, exactly: exponent 255 is a normal
+   exponent, exponent 0 a zero of X's sign"
+  (declare (type (unsigned-byte 32) x))
+  (if (ef-zero-p x)
+      (ash (ef-sign x) 63)
+      (logior (ash (ef-sign x) 63) (ash (+ (ef-bexp x) 896) 52) (ash (bit-field x 0 23) 29))))
+
+(defun ee-pack (r)
+  "the double R (finite, not below 2^-1022 unless zero) as an EE single
+   truncated to 24 bits, overflow +-MAX with EF-O, below 2^-126 a zero of
+   its sign with EF-U; the flags at bit 32"
+  (declare (type (unsigned-byte 64) r))
+  (let ((s (bit-at r 63)) (e (- (bit-field r 52 11) 896)))
+    (cond ((fzero-p :f64 r) (ash s 31))
+          ((> e 255) (logior (ash s 31) +ee-max+ (ash +ef-o+ 32)))
+          ((< e 1) (logior (ash s 31) (ash +ef-u+ 32)))
+          (t (logior (ash s 31) (ash e 23) (bit-field r 29 23))))))
 
 (defun ee-fadd (a b)
   "A + B"
   (declare (type (unsigned-byte 32) a b))
-  (let ((ma (ef-mant a)) (mb (ef-mant b)) (sa (ef-sign a)) (sb (ef-sign b))
-        (ea (ef-bexp a)) (eb (ef-bexp b)))
-    (cond
-      ((and (= ma 0) (= mb 0)) (ash (logand sa sb) 31)) ; -0 + -0 = -0, else +0
-      ((= mb 0) a)
-      ((= ma 0) b)
-      (t
-       ;; the larger magnitude first
-       (when (or (< ea eb) (and (= ea eb) (< ma mb)))
-         (psetq ma mb mb ma sa sb sb sa ea eb eb ea))
-       ;; 27 guard bits; the smaller operand's bits below them kept as a
-       ;; sticky bit, which with an even ma*2^27 truncates exactly
-       (let* ((d (- ea eb))
-              (big (ash ma 27))
-              (small (cond ((<= d 27) (ash mb (- 27 d)))
-                           ((>= d 52) 1)
-                           (t (logior (ash mb (- 27 d))
-                                      (if (= (logand mb (1- (ash 1 (- d 27)))) 0) 0 1)))))
-              (m (if (= sa sb) (+ big small) (- big small))))
-         (if (= m 0)
-             0
-             (ee-fpack sa m (- ea 177))))))))
+  (ee-pack (fadd :f64 :rtz (ee-f64 a) (ee-f64 b))))
 
 (defun ee-fneg (a)
   (declare (type (unsigned-byte 32) a))
-  (logxor a #x80000000))
+  (fneg :f32 a))
 
 (defun ee-fsub (a b)
   "A - B"
   (declare (type (unsigned-byte 32) a b))
-  (ee-fadd a (ee-fneg b)))
+  (ee-pack (fsub :f64 :rtz (ee-f64 a) (ee-f64 b))))
 
 (defun ee-fmul (a b)
-  "A * B"
+  "A * B (exact as a double: truncated once, by EE-PACK)"
   (declare (type (unsigned-byte 32) a b))
-  (let ((ma (ef-mant a)) (mb (ef-mant b)) (s (logxor (ef-sign a) (ef-sign b))))
-    (if (or (= ma 0) (= mb 0))
-        (ash s 31)
-        (ee-fpack s (* ma mb) (- (+ (ef-bexp a) (ef-bexp b)) 300)))))
+  (ee-pack (fmul :f64 :rtz (ee-f64 a) (ee-f64 b))))
 
 (defun ee-fdiv (a b)
   "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
   (declare (type (unsigned-byte 32) a b))
-  (let ((ma (ef-mant a)) (mb (ef-mant b)) (s (logxor (ef-sign a) (ef-sign b))))
-    (cond ((= mb 0) (logior (ash s 31) +ee-max+ (ash (if (= ma 0) +ef-i+ +ef-d+) 32)))
-          ((= ma 0) (ash s 31))
-          (t (ee-fpack s (truncate (ash ma 26) mb) (- (ef-bexp a) (ef-bexp b) 26))))))
+  (if (ef-zero-p b)
+      (logior (ash (logxor (ef-sign a) (ef-sign b)) 31) +ee-max+ (ash (if (ef-zero-p a) +ef-i+ +ef-d+) 32))
+      (ee-pack (fdiv :f64 :rtz (ee-f64 a) (ee-f64 b)))))
 
 (defun ee-fsqrt (b)
   "the square root of B; of the magnitude with EF-I when B is negative; a
    zero is kept with its sign"
   (declare (type (unsigned-byte 32) b))
-  (let ((mb (ef-mant b)) (e (- (ef-bexp b) 150)))
-    (if (= mb 0)
-        (ash (ef-sign b) 31)
-        (let ((m (if (oddp e) (ash mb 1) mb)) (e2 (if (oddp e) (- e 1) e)))
-          ;; sqrt(m * 2^e2) = isqrt(m * 2^26) * 2^(e2/2 - 13)
-          (logior (ee-fpack 0 (isqrt (ash m 26)) (- (ash e2 -1) 13))
-                  (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))))
+  (if (ef-zero-p b)
+      (ash (ef-sign b) 31)
+      (logior (ee-pack (fsqrt :f64 :rtz (fabs :f64 (ee-f64 b))))
+              (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))
 
 (defun ee-frsqrt (a b)
-  "A / sqrt(B), truncated once; B zero: +-MAX (B's sign) with EF-D; B
-   negative: of its magnitude with EF-I (as PCSX2's RSQRT_S)"
+  "A / sqrt(B), truncated once (as sqrt(A * A / B), see above); B zero:
+   +-MAX (B's sign) with EF-D; B negative: of its magnitude with EF-I (as
+   PCSX2's RSQRT_S)"
   (declare (type (unsigned-byte 32) a b))
-  (let ((ma (ef-mant a)) (mb (ef-mant b)) (flag (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0)))
-    (cond ((= mb 0) (logior (ash (ef-sign b) 31) +ee-max+ (ash +ef-d+ 32)))
-          ((= ma 0) (logior (ash (ef-sign a) 31) flag))
-          (t
-           (let* ((eb (- (ef-bexp b) 150))
-                  (m (if (oddp eb) (ash mb 1) mb)) (eb2 (if (oddp eb) (- eb 1) eb)))
-             ;; a / sqrt(m 2^eb2) = sqrt(ma^2 2^28 / m) * 2^(ea - eb2/2 - 14),
-             ;; and isqrt(floor(x)) = floor(sqrt(x))
-             (logior (ee-fpack (ef-sign a) (isqrt (truncate (ash (* ma ma) 28) m))
-                               (- (ef-bexp a) 150 (ash eb2 -1) 14))
-                     flag))))))
+  (let ((flag (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0)))
+    (cond ((ef-zero-p b) (logior (ash (ef-sign b) 31) +ee-max+ (ash +ef-d+ 32)))
+          ((ef-zero-p a) (logior (ash (ef-sign a) 31) flag))
+          (t (let* ((x (ee-f64 a))
+                    (q (fdiv :f64 :rtz (fmul :f64 :rtz x x) (fabs :f64 (ee-f64 b)))))
+               (logior (ee-pack (fcopysign :f64 (fsqrt :f64 :rtz q) x)) flag))))))
 
 (defun ee-fcvt-sw (x)
-  "the 32-bit signed integer X as a single, truncated"
+  "the 32-bit signed integer X as a single, truncated (always an IEEE
+   normal single: no flags)"
   (declare (type (unsigned-byte 32) x))
-  (let ((v (sext 32 x)))
-    (ee-fpack (if (< v 0) 1 0) (abs v) 0)))
+  (int-to-f :f32 :rtz (sext 32 x)))
 
 (defun ee-fcvt-ws (x)
   "single X as a 32-bit signed integer, truncated toward zero; beyond the
    range #x7FFFFFFF or #x80000000 by its sign"
   (declare (type (unsigned-byte 32) x))
-  (let ((m (ef-mant x)) (be (ef-bexp x)))
-    (cond ((= m 0) 0)
-          ((> be 157) (if (= (ef-sign x) 1) #x80000000 #x7FFFFFFF))
-          (t (let ((v (ash m (- be 150))))
-               (wrap 32 (if (= (ef-sign x) 1) (- v) v)))))))
+  (wrap 32 (fcvt-to-int :f64 :rtz (ee-f64 x) -2147483648 2147483647)))
 
-(defun ee-fkey (x)
-  "X as an integer of the same order: denormals and both zeros 0"
-  (declare (type (unsigned-byte 32) x))
-  (cond ((= (ef-bexp x) 0) 0)
-        ((= (ef-sign x) 1) (- (bit-field x 0 31)))
-        (t (bit-field x 0 31))))
+;; the EE's comparisons: as numbers, denormals and both zeros equal, 1 or 0
+(defmacro ee-feq (a b) `(feq :f64 (ee-f64 ,a) (ee-f64 ,b)))
+(defmacro ee-flt (a b) `(flt :f64 (ee-f64 ,a) (ee-f64 ,b)))
+(defmacro ee-fle (a b) `(fle :f64 (ee-f64 ,a) (ee-f64 ,b)))
 
+;; MAX.S, MIN.S and the VUs' MAX/MINI are not numeric comparisons: they
+;; compare the bits as sign and magnitude (a denormal is above zero), as
+;; PCSX2's fp_max/fp_min do. An integer rule of the EE's, no primitive.
 (defun ee-fmax (a b)
   "the larger of A and B as the EE compares them (sign and magnitude, on
    the bits as they are; PCSX2 fp_max)"
@@ -177,3 +174,14 @@
     (if (and (< x 0) (< y 0))
         (if (> x y) a b)
         (if (< x y) a b))))
+
+;; FTOIn: "ft <- int(fs * 2^n)", truncated, saturated to the signed 32-bit
+;; range; ITOFn: "ft <- float(fs) / 2^n", fs a signed 32-bit integer,
+;; truncated [VUUM]. The scaling by 2^n is exact.
+(defun ee-ftoi (x n)
+  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
+  (wrap 32 (fcvt-to-int :f64 :rtz (fmul :f64 :rne (ee-f64 x) (ash (+ 1023 n) 52)) -2147483648 2147483647)))
+
+(defun ee-itof (x n)
+  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
+  (wrap 32 (ee-pack (fmul :f64 :rne (int-to-f :f64 :rne (sext 32 x)) (ash (- 1023 n) 52)))))

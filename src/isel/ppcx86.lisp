@@ -61,7 +61,7 @@
      name width) targets), with their widths (src/isa/ppc/state.lisp)")
 
   (defparameter *ppu-scratch-slots* '(fpx)
-    "slots that hold nothing between instructions (sfp.lisp's flags of the
+    "slots that hold nothing between instructions (fpu.lisp's flags of the
      last operation): their writes are dropped")
 
   (defparameter *ppu-readers*

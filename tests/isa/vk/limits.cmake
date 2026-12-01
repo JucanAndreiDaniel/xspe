@@ -51,7 +51,7 @@ elseif(PART STREQUAL "fold")
             message(FATAL_ERROR "${OUT}/limfold.c mentions '${trace}': a limit is not a constant")
         endif()
     endforeach()
-    execute_process(COMMAND ${CC} -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
+    execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
             -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
             -I${RT}/common -I${RT}/unix ${OUT}/limfold.c ${RT}/unix/unix.c -lm -o ${OUT}/limfold
         ERROR_VARIABLE e RESULT_VARIABLE rc)
@@ -62,7 +62,7 @@ elseif(PART STREQUAL "fold")
     if(NOT rc EQUAL 0 OR NOT got STREQUAL want)
         message(FATAL_ERROR "the lowered program (${rc}):\n${got}\nctil --eval:\n${want}")
     endif()
-    execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror "-DVKL(x)=${prefix_env}_VK_##x" -I${GEN}
+    execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror "-DVKL(x)=${prefix_env}_VK_##x" -I${GEN}
             ${T}/limitsh.c -o ${OUT}/limitsh ERROR_VARIABLE e RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "compiling limitsh.c against ${GEN}/vklimits.h failed: ${e}")

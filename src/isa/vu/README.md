@@ -26,10 +26,13 @@ D T flags (31-27), dest (24-21), ft, fs, fd, op (bc in bits 1-0).
   truncation, +-MAX on overflow), shared with the R5900's FPU and VU0's
   macro mode rather than copied: this ISA calls `ISA.MIPS`'s `ee-fadd`,
   `ee-fmul`, `ee-fdiv`, `ee-fsqrt`, `ee-frsqrt`, `ee-fmax`, `ee-fmin`,
-  `ee-fcvt-sw`, `ee-fcvt-ws`, `ee-fkey`, so a build or test loading it
+  `ee-itof`, `ee-ftoi`, `ee-flt` (rules around the IEEE primitives), so a
+  build or test loading it
   loads `ISA.MIPS` first (the PS2 machine does). Flags: MAC per lane (Z S
   U O), status Z S U O I D and their sticky bits, clipping (CLIP shifts 6
-  bits in), as VU0's macro mode sets them.
+  bits in), as VU0's macro mode sets them. The EFU (ESADD ... EEXP)
+  computes in IEEE single with the primitives (its own approximations are
+  not modelled yet).
 * **The pair**: both halves read their operands before either writes;
   when both write the same register the upper's result stays [VUUM]. The
   I bit makes the lower word the I register's value after the upper ran

@@ -19,21 +19,14 @@
 ;;;; Leaves are the sources (and their x components splatted) and float
 ;;;; constants (splatted constant vectors).
 ;;;;
-;;;; One spelling for both sides needs a few normalisations, each an
-;;;; identity of IEEE single arithmetic (Common Lisp single floats round
-;;;; every operation, as SPIR-V's operations do), checked on sample values by
-;;;; tests/isel/rsxspv.lisp:
-;;;;  - a nested float operation is a lane of its own: (+ (* a b) c) is
-;;;;    (+ (bits-f32 (f32-bits (* a b))) c) (SPLIT-FLOAT-LANES);
-;;;;  - float literals are constant lanes: 1.0 is (bits-f32 #x3F800000);
-;;;;  - (f32-bits (if c x y)) is (if c (f32-bits x) (f32-bits y)), and
-;;;;    (f32-bits (bits-f32 x)) is x;
-;;;;  - on the SPIR-V side, under the float environment the module declares
-;;;;    (*RSXSPV-FENV*: denormals and NaNs preserved), the guards that spell
-;;;;    IEEE behaviour out are the behaviour of the plain operation: an
-;;;;    ordered comparison is false on a NaN as < is; x / 0 is the signed
-;;;;    infinity (or NaN) as / gives; /= is the unordered not-equal (true on a NaN); Floor is F32-FLOOR, FAbs and FNegate
-;;;;    the float operations; InverseSqrt is 1 / sqrt (*RSXSPV-TILE-RULES*).
+;;;; Both sides are written with the same IEEE primitives on lane bits
+;;;; (src/core/float.lisp: (fmul :f32 :rne a b) on either side), so a lane
+;;;; body matches as it is; float constants (FCONST) are their bits. On the
+;;;; SPIR-V side, under the float environment the module declares
+;;;; (*RSXSPV-FENV*: denormals and NaNs preserved), the guards that spell
+;;;; IEEE behaviour out are the behaviour of the primitive itself: x / 0 is
+;;;; FDIV's signed infinity (or NaN), the square root of a negative number
+;;;; FSQRT's NaN (*RSXSPV-TILE-RULES*, checked by tests/isel/rsxspv.lisp).
 ;;;; Pair policy (docs/shade.md): the precision Vulkan allows an operation
 ;;;; (spv-ulp, spv-inexact: division within 2.5 ULP, transcendentals) is
 ;;;; accepted for the RSX's, which is itself not exact; the GPU tests compare
@@ -66,80 +59,29 @@
           ((eq (car form) 'fmap) (expand-fmap (macroexpand-1 form)))
           (t (mapcar #'expand-fmap form))))
 
-  (defun float-op-p (x)
-    "a form whose value is a float made by an operation (not a lane read)"
-    (and (consp x) (member (car x) '(+ - * / sqrt abs expt log sin cos))))
-
-  (defun float-form-p (x)
-    (or (float-op-p x) (floatp x)
-        (and (consp x) (eq (car x) 'bits-f32))
-        (and (consp x) (eq (car x) 'if) (float-form-p (third x)))))
-
-  (defun split-float-lanes (x)
-    "every float operation that is an operand of another float operation as a lane of its own"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((member (car x) '(+ - * / sqrt abs expt log sin cos < > <= >= = /=))
-           (cons (car x) (mapcar (lambda (y)
-                                   (let ((y (split-float-lanes y)))
-                                     (if (float-op-p y) `(bits-f32 (f32-bits ,y)) y)))
-                                 (cdr x))))
-          ((and (eq (car x) 'if) (float-form-p x))
-           ;; a float-valued if is a select of lanes
-           (list 'if (split-float-lanes (second x))
-                 (let ((y (split-float-lanes (third x)))) (if (float-op-p y) `(bits-f32 (f32-bits ,y)) y))
-                 (let ((y (split-float-lanes (fourth x)))) (if (float-op-p y) `(bits-f32 (f32-bits ,y)) y))))
-          (t (mapcar #'split-float-lanes x))))
-
   (defun float-literals (x)
-    "float literals as constant lanes"
-    (cond ((floatp x) `(bits-f32 ,(f32-bits (float x 1.0))))
-          ((atom x) x)
-          ((eq (car x) 'quote) x)
-          (t (mapcar #'float-literals x))))
-
-  (defun bits-through-if (x)
-    "(f32-bits (if c a b)) as (if c (f32-bits a) (f32-bits b)); (f32-bits (bits-f32 y)) as y"
+    "float constants (FCONST) as their bits"
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
-          ((and (eq (car x) 'f32-bits) (consp (second x)) (eq (car (second x)) 'if))
-           (let ((i (second x)))
-             (bits-through-if (list 'if (second i) (list 'f32-bits (third i)) (list 'f32-bits (fourth i))))))
-          ((and (eq (car x) 'f32-bits) (consp (second x)) (eq (car (second x)) 'bits-f32))
-           (bits-through-if (second (second x))))
-          (t (mapcar #'bits-through-if x))))
+          ((eq (car x) 'fconst) (macroexpand-1 x))
+          (t (mapcar #'float-literals x))))
 
   (defun rsxspv-normalise (body)
     "a lane body (either side) in the one spelling the matcher compares"
-    (bits-through-if (split-float-lanes (float-literals body))))
+    (float-literals body))
 
   ;; ---- the SPIR-V side: IEEE identities that drop guards (applied before CANON) ------------------
 
   (defparameter *rsxspv-tile-rules*
     `((precision (w n x) (isa.spirv::spv-ulp w n x) x)
       (inherited (w x) (isa.spirv::spv-inexact w x) x)
-      ;; an ordered comparison is false on a NaN, as < > <= >= = are; /= is true there, so
-      ;; it is the unordered not-equal
-      ,@(mapcar (lambda (op)
-                  `(,(intern (format nil "ORDERED~A" op)) (w a b)
-                    (and (not (isa.spirv::spv-fnan w a)) (not (isa.spirv::spv-fnan w b)) (,op (bits-f32 a) (bits-f32 b)))
-                    (,op (bits-f32 a) (bits-f32 b))))
-                '(< > <= >= =))
-      (unordered/= (w a b) (or (isa.spirv::spv-fnan w a) (isa.spirv::spv-fnan w b) (/= (bits-f32 a) (bits-f32 b)))
-       (/= (bits-f32 a) (bits-f32 b)))
-      (division-by-zero (w a b x) (if (isa.spirv::spv-fzero w b) (isa.spirv::spv-fdiv-zero w a b) x) x)
-      (inverse-sqrt (w x y) (if (or (isa.spirv::spv-fzero w x) (logbitp 31 x)) y
-                                (f32-bits (/ 1 (sqrt (bits-f32 x)))))
-       (f32-bits (/ 1.0 (sqrt (bits-f32 x)))))
-      (square-root (w x y) (if (and (logbitp 31 x) (not (isa.spirv::spv-fzero w x))) y
-                               (f32-bits (sqrt (bits-f32 x))))
-       (f32-bits (sqrt (bits-f32 x))))
-      (floor (x) (if (isa.spirv::spv-fspecial 32 x) x (isa.spirv::spv-fint 32 x (floor (bits-f32 x)))) (f32-floor x))
-      (fabs (x) (logand x (ones 31)) (f32-bits (abs (bits-f32 x))))
-      (fnegate (x) (logxor x 2147483648) (f32-bits (- (bits-f32 x)))))
+      ;; a guard whose result is the operation's own (x / 0, 1 / sqrt(0))
+      (same-result (c x) (if c x x) x)
+      (square-root (x) (if (and (= (fsign :f32 x) 1) (not (fzero-p :f32 x))) (fdefault-nan :f32) (fsqrt :f32 :rne x))
+       (fsqrt :f32 :rne x)))
     "(name vars pattern replacement): the SPIR-V float semantics under
-     *RSXSPV-FENV* in the spelling of the plain Common Lisp operation; each
-     is an IEEE identity (checked by tests/isel/rsxspv.lisp)")
+     *RSXSPV-FENV* in the spelling of the plain primitive; each is an IEEE
+     identity (checked by tests/isel/rsxspv.lisp)")
 
   (defun apply-tile-rules (x)
     (let ((x (if (and (consp x) (not (eq (car x) 'quote))) (mapcar #'apply-tile-rules x) x)))

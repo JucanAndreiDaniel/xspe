@@ -15,7 +15,7 @@ execute_process(COMMAND ${CTIL} --emit ${OUT}/rec_disc.c ${ctil_prefix} ${INPUT}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
-execute_process(COMMAND ${CC} -std=c99 -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
+execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
         -I${RT}/common -I${RT}/unix ${OUT}/rec_disc.c ${RT}/unix/unix.c -lm
         -o ${OUT}/rec_disc

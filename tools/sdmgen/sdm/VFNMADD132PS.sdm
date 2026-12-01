@@ -1,0 +1,209 @@
+# VFNMADD132PS/VFNMADD213PS/VFNMADD231PS—Fused Negative Multiply-Add of Packed -- override
+# L-15: the VEX versions loop over 'MAXNUM := 2' (VEX.128) and 'MAXNUM := 4' (VEX.256) elements of 32 bits
+# ('n := 32*i'): half the vector. 4 and 8, as VFMADD132PS's page says and the CPU does (x86_fpdiff).
+@operation
+In the operations below, “*” and “+” symbols represent multiplication and addition with infinite precision inputs and outputs (no
+rounding).
+
+
+VFNMADD132PS DEST, SRC2, SRC3 (VEX encoded version)
+IF (VEX.128) THEN
+    MAXNUM := 4
+ELSEIF (VEX.256)
+    MAXNUM := 8
+FI
+For i = 0 to MAXNUM-1 {
+    n := 32*i;
+    DEST[n+31:n] := RoundFPControl_MXCSR(- (DEST[n+31:n]*SRC3[n+31:n]) + SRC2[n+31:n])
+}
+IF (VEX.128) THEN
+    DEST[MAXVL-1:128] := 0
+ELSEIF (VEX.256)
+    DEST[MAXVL-1:256] := 0
+FI
+VFNMADD213PS DEST, SRC2, SRC3 (VEX encoded version)
+IF (VEX.128) THEN
+    MAXNUM := 4
+ELSEIF (VEX.256)
+    MAXNUM := 8
+FI
+For i = 0 to MAXNUM-1 {
+    n := 32*i;
+    DEST[n+31:n] := RoundFPControl_MXCSR(- (SRC2[n+31:n]*DEST[n+31:n]) + SRC3[n+31:n])
+}
+IF (VEX.128) THEN
+    DEST[MAXVL-1:128] := 0
+ELSEIF (VEX.256)
+    DEST[MAXVL-1:256] := 0
+FI
+
+VFNMADD231PS DEST, SRC2, SRC3 (VEX encoded version)
+IF (VEX.128) THEN
+    MAXNUM := 4
+ELSEIF (VEX.256)
+    MAXNUM := 8
+FI
+For i = 0 to MAXNUM-1 {
+    n := 32*i;
+    DEST[n+31:n] := RoundFPControl_MXCSR(- (SRC2[n+31:n]*SRC3[n+31:n]) + DEST[n+31:n])
+}
+IF (VEX.128) THEN
+    DEST[MAXVL-1:128] := 0
+ELSEIF (VEX.256)
+    DEST[MAXVL-1:256] := 0
+FI
+
+
+
+
+VFNMADD132PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a register)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+IF (VL = 512) AND (EVEX.b = 1)
+    THEN
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+FOR j := 0 TO KL-1
+    i := j * 32
+    IF k1[j] OR *no writemask*
+           THEN DEST[i+31:i] :=
+                RoundFPControl(-(DEST[i+31:i]*SRC3[i+31:i]) + SRC2[i+31:i])
+           ELSE
+                IF *merging-masking*                ; merging-masking
+                     THEN *DEST[i+31:i] remains unchanged*
+                     ELSE                           ; zeroing-masking
+                         DEST[i+31:i] := 0
+                FI
+    FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VFNMADD132PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a memory source)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+31:i] :=
+               RoundFPControl_MXCSR(-(DEST[i+31:i]*SRC3[31:0]) + SRC2[i+31:i])
+                    ELSE
+                        DEST[i+31:i] :=
+               RoundFPControl_MXCSR(-(DEST[i+31:i]*SRC3[i+31:i]) + SRC2[i+31:i])
+               FI;
+
+        ELSE
+            IF *merging-masking*                ; merging-masking
+                 THEN *DEST[i+31:i] remains unchanged*
+                 ELSE                           ; zeroing-masking
+                     DEST[i+31:i] := 0
+            FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+
+
+
+VFNMADD213PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a register)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+IF (VL = 512) AND (EVEX.b = 1)
+    THEN
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+FOR j := 0 TO KL-1
+    i := j * 32
+    IF k1[j] OR *no writemask*
+           THEN DEST[i+31:i] :=
+                RoundFPControl(-(SRC2[i+31:i]*DEST[i+31:i]) + SRC3[i+31:i])
+           ELSE
+                IF *merging-masking*                ; merging-masking
+                     THEN *DEST[i+31:i] remains unchanged*
+                     ELSE                           ; zeroing-masking
+                         DEST[i+31:i] := 0
+                FI
+    FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VFNMADD213PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a memory source)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+31:i] :=
+               RoundFPControl_MXCSR(-(SRC2[i+31:i]*DEST[i+31:i]) + SRC3[31:0])
+
+                 ELSE
+                     DEST[i+31:i] :=
+            RoundFPControl_MXCSR(-(SRC2[i+31:i]*DEST[i+31:i]) + SRC3[i+31:i])
+            FI;
+        ELSE
+            IF *merging-masking*                ; merging-masking
+                 THEN *DEST[i+31:i] remains unchanged*
+                 ELSE                           ; zeroing-masking
+                     DEST[i+31:i] := 0
+            FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+
+
+
+VFNMADD231PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a register)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+IF (VL = 512) AND (EVEX.b = 1)
+    THEN
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC);
+    ELSE
+           SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC);
+FI;
+FOR j := 0 TO KL-1
+    i := j * 32
+    IF k1[j] OR *no writemask*
+           THEN DEST[i+31:i] :=
+                RoundFPControl(-(SRC2[i+31:i]*SRC3[i+31:i]) + DEST[i+31:i])
+           ELSE
+                IF *merging-masking*                ; merging-masking
+                     THEN *DEST[i+31:i] remains unchanged*
+                     ELSE                           ; zeroing-masking
+                         DEST[i+31:i] := 0
+                FI
+    FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VFNMADD231PS DEST, SRC2, SRC3 (EVEX encoded version, when src3 operand is a memory source)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+31:i] :=
+               RoundFPControl_MXCSR(-(SRC2[i+31:i]*SRC3[31:0]) + DEST[i+31:i])
+                    ELSE
+                        DEST[i+31:i] :=
+               RoundFPControl_MXCSR(-(SRC2[i+31:i]*SRC3[i+31:i]) + DEST[i+31:i])
+               FI;
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+31:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+                        DEST[i+31:i] := 0
+               FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0

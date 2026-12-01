@@ -1,0 +1,27 @@
+# HADDPS—Packed Single Precision Floating-Point Horizontal Add -- override
+# L-11: the sums written high element + low element ('SRC1[127:64] + SRC1[63:0]'); the CPU takes the low
+# element as the first source (the NaN it propagates when both are NaNs, x86_fpdiff on an i5-9400): low + high.
+@operation
+HADDPS (128-bit Legacy SSE Version)
+DEST[31:0] := SRC1[31:0] + SRC1[63:32]
+DEST[63:32] := SRC1[95:64] + SRC1[127:96]
+DEST[95:64] := SRC2[31:0] + SRC2[63:32]
+DEST[127:96] := SRC2[95:64] + SRC2[127:96]
+DEST[MAXVL-1:128] (Unmodified)
+
+VHADDPS (VEX.128 Encoded Version)
+DEST[31:0] := SRC1[31:0] + SRC1[63:32]
+DEST[63:32] := SRC1[95:64] + SRC1[127:96]
+DEST[95:64] := SRC2[31:0] + SRC2[63:32]
+DEST[127:96] := SRC2[95:64] + SRC2[127:96]
+DEST[MAXVL-1:128] := 0
+
+VHADDPS (VEX.256 Encoded Version)
+DEST[31:0] := SRC1[31:0] + SRC1[63:32]
+DEST[63:32] := SRC1[95:64] + SRC1[127:96]
+DEST[95:64] := SRC2[31:0] + SRC2[63:32]
+DEST[127:96] := SRC2[95:64] + SRC2[127:96]
+DEST[159:128] := SRC1[159:128] + SRC1[191:160]
+DEST[191:160] := SRC1[223:192] + SRC1[255:224]
+DEST[223:192] := SRC2[159:128] + SRC2[191:160]
+DEST[255:224] := SRC2[223:192] + SRC2[255:224]

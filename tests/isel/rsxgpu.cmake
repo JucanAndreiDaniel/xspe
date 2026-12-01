@@ -12,7 +12,7 @@ execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/dir.lisp ${test}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil failed (${rc}): ${out}${err}")
 endif()
-execute_process(COMMAND ${CC} -std=c99 -O2 -Wall -Wextra -Werror -I${VKINC} ${RUNNER} ${VKLIB} -lm
+execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -I${VKINC} ${RUNNER} ${VKLIB} -lm
         -o ${OUT}/gpurun
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)

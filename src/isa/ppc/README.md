@@ -14,8 +14,7 @@ and its state keep the name `ppu`.
 | `alu.lisp` | fixed-point arithmetic, logical, compare, trap, rotate, shift |
 | `branch.lisp` | b/bc/bclr/bcctr, CR logical, mcrf, mfocrf/mtocrf, mfspr/mtspr/mftb (time base `defhost`), sc, sync and cache hints |
 | `ldst.lisp` | integer loads/stores (all widths, update, indexed, byte-reversed, multiple, string), reservations, dcbz, FP loads/stores |
-| `sfp.lisp` | exact IEEE arithmetic on bit patterns (add, mul, fma, div, sqrt, conversions; 4 rounding modes; inexact/rounded/overflow/underflow) |
-| `fpu.lisp` | scalar FP instructions and the FPSCR |
+| `fpu.lisp` | scalar FP instructions and the FPSCR, on core's IEEE primitives (docs/float.md) |
 | `vmx.lisp` | VMX integer and float lanes, VSCR, vector loads/stores |
 | `exec.lisp` | `ppu-execute`, `ppu-decode`, `ppu-step`, `ppu-run` |
 | `asm.lisp` | compile-time assembler from the `:asm` specs, extended mnemonics |
@@ -47,12 +46,15 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
   model is a file `model/<name>.lisp` with its `defppcmodel` (gekko and
   broadway would add paired singles under `(ppc-model-case ((:gekko
   :broadway) ...))`); tests: `tests/isa/ppc/model.lisp`.
+* **Floats** are core's IEEE primitives (`fadd`, `ffma`, `fcvt`, `fflags`
+  ..., docs/float.md) with PowerPC's rules written around them: NaN
+  results, the VX* kinds, FR, single precision through round to odd.
 * **FPSCR** is exact with exceptions disabled: VX*, OX, UX (tiny before
   rounding and inexact), ZX, XX, FR, FI, FPRF, FX/VX/FEX summaries; NaN
   results per Book I (first NaN of A, B, C, quieted).
 * **VMX floats**: round to nearest, no flags, NJ flushes denormal operands
-  and results to zero of the same sign, NaN = first NaN of vA, vB, vC quieted,
-  invalid -> 0x7FC00000. SAT is sticky in VSCR.
+  and results to zero of the same sign (`fdaz`, `fftz`), NaN = first NaN of
+  vA, vB, vC quieted, invalid -> 0x7FC00000. SAT is sticky in VSCR.
 * **Assembler**: `(ppu-assemble program org)` / `(ppu-load-program program
   org)`; labels are symbols, branch operands labels or byte displacements,
   operands in assembler order (`(lwz 3 8 1)` is `lwz r3,8(r1)`).

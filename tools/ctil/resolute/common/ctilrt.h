@@ -15,9 +15,23 @@
 #ifndef CTILRT_H
 #define CTILRT_H
 
+#include <float.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+/* The IEEE primitives lower to C float operations (below): each must be one
+ * IEEE operation, rounded once to its own type in the default rounding mode.
+ * No contraction of a*b+c into a fused multiply-add (also -ffp-contract=off
+ * on every compile of generated C: GCC ignores the pragma), and no excess
+ * precision (x87). */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
+#if !defined(FLT_EVAL_METHOD) || FLT_EVAL_METHOD != 0
+#error "the generated C needs FLT_EVAL_METHOD 0: float and double operations rounded to their own type"
+#endif
 
 #ifndef CTIL_PREFIX
 #define CTIL_PREFIX kit
@@ -311,6 +325,66 @@ CTIL_INLINE double CTIL_N(bits_f64)(uint64_t u)
 	memcpy(&d, &u, 8);
 	return d;
 }
+
+/* ---- the IEEE primitives in round to nearest even (src/core/float.lisp) -----
+ * (fadd :f32 :rne a b) is CTIL_N(fadd32)(a, b): the host operation on the
+ * bits; a NaN result is the kit's default NaN (sign 0, the quiet bit only),
+ * as the primitive's reference gives. */
+
+CTIL_INLINE uint32_t CTIL_N(fres32)(float f) { return f != f ? UINT32_C(0x7FC00000) : CTIL_N(f32_bits)(f); }
+CTIL_INLINE uint64_t CTIL_N(fres64)(double d)
+{
+	return d != d ? UINT64_C(0x7FF8000000000000) : CTIL_N(f64_bits)(d);
+}
+
+#define CTIL_IEEE_BIN(name, op)                                                                     \
+	CTIL_INLINE uint32_t CTIL_N(name##32)(uint32_t a, uint32_t b)                               \
+	{                                                                                           \
+		return CTIL_N(fres32)(CTIL_N(bits_f32)(a) op CTIL_N(bits_f32)(b));                  \
+	}                                                                                           \
+	CTIL_INLINE uint64_t CTIL_N(name##64)(uint64_t a, uint64_t b)                               \
+	{                                                                                           \
+		return CTIL_N(fres64)(CTIL_N(bits_f64)(a) op CTIL_N(bits_f64)(b));                  \
+	}
+CTIL_IEEE_BIN(fadd, +)
+CTIL_IEEE_BIN(fsub, -)
+CTIL_IEEE_BIN(fmul, *)
+CTIL_IEEE_BIN(fdiv, /)
+#undef CTIL_IEEE_BIN
+
+#define CTIL_IEEE_CMP(name, test)                                                                   \
+	CTIL_INLINE uint8_t CTIL_N(name##32)(uint32_t a, uint32_t b)                                \
+	{                                                                                           \
+		float x = CTIL_N(bits_f32)(a), y = CTIL_N(bits_f32)(b);                             \
+		return (uint8_t)(test);                                                             \
+	}                                                                                           \
+	CTIL_INLINE uint8_t CTIL_N(name##64)(uint64_t a, uint64_t b)                                \
+	{                                                                                           \
+		double x = CTIL_N(bits_f64)(a), y = CTIL_N(bits_f64)(b);                            \
+		return (uint8_t)(test);                                                             \
+	}
+CTIL_IEEE_CMP(feq, x == y)
+CTIL_IEEE_CMP(flt, isless(x, y))
+CTIL_IEEE_CMP(fle, islessequal(x, y))
+CTIL_IEEE_CMP(funord, isunordered(x, y))
+#undef CTIL_IEEE_CMP
+
+CTIL_INLINE uint32_t CTIL_N(fsqrt32)(uint32_t a) { return CTIL_N(fres32)(sqrtf(CTIL_N(bits_f32)(a))); }
+CTIL_INLINE uint64_t CTIL_N(fsqrt64)(uint64_t a) { return CTIL_N(fres64)(sqrt(CTIL_N(bits_f64)(a))); }
+CTIL_INLINE uint32_t CTIL_N(ffma32)(uint32_t a, uint32_t b, uint32_t c)
+{
+	return CTIL_N(fres32)(fmaf(CTIL_N(bits_f32)(a), CTIL_N(bits_f32)(b), CTIL_N(bits_f32)(c)));
+}
+CTIL_INLINE uint64_t CTIL_N(ffma64)(uint64_t a, uint64_t b, uint64_t c)
+{
+	return CTIL_N(fres64)(fma(CTIL_N(bits_f64)(a), CTIL_N(bits_f64)(b), CTIL_N(bits_f64)(c)));
+}
+CTIL_INLINE uint32_t CTIL_N(fcvt32_64)(uint64_t a) { return CTIL_N(fres32)((float)CTIL_N(bits_f64)(a)); }
+CTIL_INLINE uint64_t CTIL_N(fcvt64_32)(uint32_t a) { return CTIL_N(fres64)((double)CTIL_N(bits_f32)(a)); }
+CTIL_INLINE uint32_t CTIL_N(f32_from_s64)(int64_t i) { return CTIL_N(f32_bits)((float)i); }
+CTIL_INLINE uint32_t CTIL_N(f32_from_u64)(uint64_t i) { return CTIL_N(f32_bits)((float)i); }
+CTIL_INLINE uint64_t CTIL_N(f64_from_s64)(int64_t i) { return CTIL_N(f64_bits)((double)i); }
+CTIL_INLINE uint64_t CTIL_N(f64_from_u64)(uint64_t i) { return CTIL_N(f64_bits)((double)i); }
 
 /* ---- 128-bit unsigned values (v128 and wide exact results) ------------ */
 

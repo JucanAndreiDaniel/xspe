@@ -17,7 +17,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/alu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/branch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldst.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vmx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp

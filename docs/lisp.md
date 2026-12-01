@@ -51,7 +51,7 @@ operations. One meaning gets one spelling.
 | `exc.lisp` | `raise`, `defexceptions` (topic 3) |
 | `flow.lisp` | `defcontrol`, `insn-pc`, `branch-to`, `pc-rel`, `link-address`, `nullify`, `set-reg-load`, `end-block`, `step-begin`, `step-end` (topic 4) |
 | `model.lisp` | CPU models: `defmodel`, `model-case`, `feature-case`, `model-value`, `model-has`, `with-model` (topic 9) |
-| `float.lisp` | `f32-bits`, `bits-f32`, `f64-bits`, `bits-f64` |
+| `float.lisp` | the IEEE 754 primitives on bit patterns ([float.md](float.md)): `fadd`, `fsub`, `fmul`, `fdiv`, `fsqrt`, `ffma`, `frem`, `fround-int`, `fmin`, `fmax`, `fminnum`, `fmaxnum`, `fcvt`, `fcvt-to-int`, `int-to-f`, `feq`, `flt`, `fle`, `funord`, `fcmp-signals`, `fneg`, `fabs`, `fcopysign`, `fnan-p`, `fsnan-p`, `finf-p`, `fzero-p`, `fsubnormal-p`, `fsign`, `fquiet`, `fdefault-nan`, `fdaz`, `fftz`, `fflags` [IEEE754]; the bit views `f32-bits`, `bits-f32`, `f64-bits`, `bits-f64` (CL floats: for what is not a guest's or host's float semantics) |
 | `vec.lisp` | `v128`, `lane-le`, `set-lane-le`, `vlanes-le` (canonical: lane 0 least significant), `lane-be`, `set-lane-be`, `vlanes-be` (the big-endian view), `vmap`, `vsplat`; `lane`, `set-lane`, `vlanes` are the deprecated big-endian spellings (topic 5) |
 | `mem.lisp` | `mem-read`, `mem-write` with a byte order (guest main memory, a host interface); `defmem`, `mem`, `set-mem`, `ea`, `mem-order`, the ISA's own order and address width (topic 8) |
 | `host.lisp` | `defhost`, `define-entry` |

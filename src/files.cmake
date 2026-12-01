@@ -68,16 +68,10 @@ foreach(isa ${XSPE_GUESTS} ${XSPE_HOST} ${XSPE_GPU_ISAS})
     list(APPEND xspe_areas isa/${isa})
 endforeach()
 list(REMOVE_DUPLICATES xspe_areas)
-# isel before the presenter: the presenter runs the shader translator (isel/rsxspvt.lisp).
-# src/present presents the RSX; a machine whose GPU it does not present sets
-# XSPE_MACHINE_PRESENTER OFF in its machine.cmake and shows its frames with
-# its own glue (the PS1: src/sys/ps1/present.lisp)
-if(NOT DEFINED XSPE_MACHINE_PRESENTER OR XSPE_MACHINE_PRESENTER)
-    set(xspe_presenter present)
-else()
-    set(xspe_presenter)
-endif()
-list(APPEND xspe_areas isel ${xspe_presenter} sys/${XSPE_MACHINE} ${XSPE_MACHINE_AREAS} rec run)
+# the presenter (src/present: the abstract graphics state on Vulkan, for
+# every machine) before isel, whose GPU pairs with vk lower a GPU's own
+# commands onto it (src/isel/rsxvk*.lisp: the RSX's)
+list(APPEND xspe_areas present isel sys/${XSPE_MACHINE} ${XSPE_MACHINE_AREAS} rec run)
 foreach(area ${xspe_areas})
     get_filename_component(name ${area} NAME)
     string(TOUPPER ${name} AREA)

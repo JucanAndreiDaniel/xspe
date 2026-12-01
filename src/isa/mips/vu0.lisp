@@ -201,21 +201,7 @@
 (defmips vmr32 (:asm "vmr32" dest ft fs) (:doc "VU0 Move and Rotate per Word")
   (vu-lanes ft (vf fs (wrap 2 (+ l 1)))))
 
-;; FTOIn: "ft <- int(fs * 2^n)", n = 0, 4, 12, 15, truncated, saturated to
-;; the signed 32-bit range; ITOFn: "ft <- float(fs) / 2^n", fs a signed
-;; 32-bit integer, truncated
-(defun ee-ftoi (x n)
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (let ((m (ef-mant x)) (be (+ (ef-bexp x) n)))
-    (cond ((= m 0) 0)
-          ((> be 157) (if (= (ef-sign x) 1) #x80000000 #x7FFFFFFF))
-          (t (let ((v (ash m (- be 150)))) (wrap 32 (if (= (ef-sign x) 1) (- v) v)))))))
-
-(defun ee-itof (x n)
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (let ((v (sext 32 x)))
-    (wrap 32 (ee-fpack (if (< v 0) 1 0) (abs v) (- n)))))
-
+;; FTOIn, ITOFn: eefloat.lisp's EE-FTOI, EE-ITOF
 (defmacro vu-cvt-family (base fn docname)
   `(progn
      ,@(loop for n in '(0 4 12 15)
@@ -233,13 +219,12 @@
 ;;; -|w|), 24 bits kept
 
 (defmips vclipw.xyz (:asm "vclipw.xyz" fs ft) (:doc "VU0 Clipping Judgment")
-  (let ((w (ee-fkey (logand (vf ft 3) #x7FFFFFFF)))
-        (x (ee-fkey (vf fs 0))) (y (ee-fkey (vf fs 1))) (z (ee-fkey (vf fs 2))))
+  (let ((w (logand (vf ft 3) #x7FFFFFFF)) (x (vf fs 0)) (y (vf fs 1)) (z (vf fs 2)))
     (setf (vc2 +vu-clip+)
           (wrap 24 (logior (ash (vc2 +vu-clip+) 6)
-                           (b2i (> x w)) (ash (b2i (< x (- w))) 1)
-                           (ash (b2i (> y w)) 2) (ash (b2i (< y (- w))) 3)
-                           (ash (b2i (> z w)) 4) (ash (b2i (< z (- w))) 5))))))
+                           (ee-flt w x) (ash (ee-flt x (ee-fneg w)) 1)
+                           (ash (ee-flt w y) 2) (ash (ee-flt y (ee-fneg w)) 3)
+                           (ash (ee-flt w z) 4) (ash (ee-flt z (ee-fneg w)) 5))))))
 
 ;;; ---- FDIV: DIV SQRT RSQRT WAITQ ------------------------------------------------------
 

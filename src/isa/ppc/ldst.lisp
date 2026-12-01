@@ -198,8 +198,30 @@
   (let ((base (logand (ea-x ra rb) (wrap 64 (cache-line-mask)))))
     (dotimes (i (cache-line-words)) (mem-write 64 (+ base (* 8 i)) 0))))
 
-;;; floating point: lfs/stfs convert between single and double formats
-;;; (single->double / double->single-store, sfp.lisp); lfd/stfd move bits
+;;; floating point: lfs/stfs convert between single and double formats;
+;;; lfd/stfd move bits
+
+;; lfs: the double with the value of the single bits s ([PPCISA] 4.6.2,
+;; p. 103): exact; a NaN keeps its payload and stays signalling or quiet
+(defun single->double (s)
+  (declare (type (unsigned-byte 32) s))
+  (if (fnan-p :f32 s)
+      (logior (ash (fsign :f32 s) 63) #x7FF0000000000000 (ash (bit-field s 0 23) 29))
+      (fcvt :f64 :f32 :rne s)))
+
+;; stfs: the single bits stored for the double d ([PPCISA] 4.6.3, p. 106):
+;; bit selection for values in single range, zeros, infinities and NaNs;
+;; denormalization below. No rounding. For exponents under 874 the result
+;; is undefined; the denormalization gives 0 there.
+(defun double->single-store (d)
+  (declare (type (unsigned-byte 64) d))
+  (let ((e (bit-field d 52 11)))
+    (if (or (> e 896) (fzero-p :f64 d))
+        (logior (ash (bit-field d 62 2) 30) (bit-field d 29 30))
+        (let ((shift (- 897 e)))                         ; >= 1
+          (logior (ash (fsign :f64 d) 31)
+                  (if (> shift 24) 0
+                      (bit-field (ash (logior (ash 1 52) (bit-field d 0 52)) (- shift)) 29 23)))))))
 
 (defmacro def-fp-ldst ((d du x xu) dop xop doc load-p width)
   (flet ((body (ea-form update)

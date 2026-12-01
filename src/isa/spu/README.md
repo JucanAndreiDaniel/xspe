@@ -3,9 +3,8 @@
 | File | Contents |
 |---|---|
 | `state.lisp` | `spu` struct, `gpr`/`ls-read`/`ls-write`/`slot32`/`pref32`/`lane-mask`, `(defisa spu)`, `defspu` (instruction forms) |
-| `soft.lisp` | exact float engine on integers: SPU single, IEEE single/double |
 | `alu.lisp` | integer, logical, constants, shifts/rotates (lane and quadword), compares, selb/shufb, gather/fsm, insertion controls |
-| `float.lisp` | single and double precision, conversions, FPSCR |
+| `float.lisp` | single and double precision, conversions, FPSCR: core's IEEE primitives (docs/float.md) with the SPU's rules |
 | `ls.lisp` | lqd/lqx/lqa/lqr, stqd/stqx/stqa/stqr |
 | `ctl.lisp` | branches, hints, stop/stopd, halts, nop/lnop/sync/dsync, mfspr/mtspr |
 | `mfc.lisp` | MFC command queue, DMA get/put/list, getllar/putllc/putlluc, tag groups |
@@ -29,14 +28,18 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
   0 (or the sign fill), whatever a host does with oversized shifts.
 * **Local store**: every address wraps modulo 256 KiB; quadword accesses mask
   with `0x3FFF0`, branch targets with `0x3FFFC`.
-* **Single precision** (`soft.lisp`): exponent 255 is ordinary (no inf/NaN),
-  denormal operands are 0, results below 2^-126 are +0, every result is
-  truncated, zero results are +0, overflow saturates to `sign|0x7FFFFFFF`.
+* **Single precision**: exponent 255 is ordinary (no inf/NaN), denormal
+  operands are 0, results below 2^-126 are +0, every result is truncated,
+  zero results are +0, overflow saturates to `sign|0x7FFFFFFF`.
   fma/fms/fnms round once (fused). Compares use the same extended range.
+  Written as a double-precision primitive rounded toward zero, then
+  truncated to 24 bits (`spu-wide`, `spu-narrow`).
 * **Double precision**: IEEE 754, rounding mode per lane from the FPSCR
   (lane 0 bits 20:21, lane 1 bits 22:23; 0 RN, 1 RZ, 2 RP, 3 RM), denormal
   operands read as signed zero, denormal results are produced, any NaN
   result is the default NaN `0x7FF8000000000000`.
+* **FPSCR**: the single-precision OVF UNF DIFF and DBZ, the double-precision
+  OVF UNF INX INV NAN DENORM, per slice, sticky until fscrwr.
 * **Execution**: `spu-step` sets `npc = pc + 4`, runs the instruction, then
   `pc = npc`. Status flags: `+spu-running+` 1, `+spu-stopped+` 2,
   `+spu-halted+` 4, `+spu-waiting+` 8, `+spu-invalid+` 0x40.
@@ -58,7 +61,7 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
 
 * frest/frsqest/fi: the hardware's table estimates (now the exact result,
   with fi passing it through).
-* FPSCR exception flags (single and double), interrupts (D/E bits, iret
+* fi's own flags (it passes its operand through), interrupts (D/E bits, iret
   with real SRR0 flows), the decrementer counting, SPU_RdMachStat.
 * MFC: asynchronous completion and real queue occupancy, list
   stall-and-notify suspension and MFC_WrListStallAck, sndsig to other SPUs,

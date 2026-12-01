@@ -31,3 +31,17 @@ if(XSPE_REGEN AND TARGET costgen)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cost_regen -DX86=${PROJECT_SOURCE_DIR}/src/isa/x86/cost
             -DSPIRV=${PROJECT_SOURCE_DIR}/src/isa/spirv/cost -P ${x86_t}/costgen.cmake)
 endif()
+
+# The float forms against this machine's CPU (an x86-64 host only): fpdiff.c
+# runs each through its C intrinsic on random operands under a random MXCSR
+# (rounding control, DAZ, FTZ) and writes the results and MXCSR after;
+# fpdiff.lisp runs the generated semantics on them (docs/float.md).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
+    set(x86_fp_cases ${CMAKE_CURRENT_BINARY_DIR}/x86/fpcases.lisp)
+    add_test(NAME x86_fpdiff_cases
+        COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} "-DFLAGS=${XSPE_NATIVE_CFLAGS};${xspe_strict_fp}"
+            -DSRC=${x86_t}/fpdiff.c "-DARGS=200;1" -DOUT=${x86_fp_cases} -P ${PROJECT_SOURCE_DIR}/tests/core/fltcases.cmake)
+    set_tests_properties(x86_fpdiff_cases PROPERTIES FIXTURES_SETUP x86_fp_cases)
+    xspe_eval_test(x86_fpdiff ${XSPE_CORE} ${XSPE_X86} ${x86_fp_cases} ${x86_t}/fpdiff.lisp)
+    set_tests_properties(x86_fpdiff PROPERTIES FIXTURES_REQUIRED x86_fp_cases)
+endif()

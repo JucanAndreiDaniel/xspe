@@ -3,3 +3,84 @@
 # the extraction reads as the opcode alone: the legacy form's row as the other pages have it.
 @opcodes
 NP 0F 5B /r | CVTDQ2PS xmm1, xmm2/m128 | A | Valid | Valid | SSE2 | Convert four packed signed doubleword integers from xmm2/m128 to four packed single precision floating-point values in xmm1.
+# L-16: VEX versions' slices closed by a parenthesis, 'Convert_...(SRC[127:96)' (and CVTDQ2PS's 'SRC[127z:96)'):
+# 'SRC[127:96])'.
+@operation
+VCVTDQ2PS (EVEX Encoded Versions) When SRC Operand is a Register
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+IF (VL = 512) AND (EVEX.b = 1)
+    THEN
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC); ; refer to Table 15-4 in the Intel® 64 and IA-32 Architectures
+Software Developer’s Manual, Volume 1
+    ELSE
+         SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(MXCSR.RC); ; refer to Table 15-4 in the Intel® 64 and IA-32 Architectures
+Software Developer’s Manual, Volume 1
+FI;
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   IF k1[j] OR *no writemask*
+          THEN DEST[i+31:i] :=
+               Convert_Integer_To_Single_Precision_Floating_Point(SRC[i+31:i])
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+31:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+                        DEST[i+31:i] := 0
+               FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+VCVTDQ2PS (EVEX Encoded Versions) When SRC Operand is a Memory Source
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 32
+   IF k1[j] OR *no writemask*
+          THEN
+               IF (EVEX.b = 1)
+                    THEN
+                        DEST[i+31:i] :=
+               Convert_Integer_To_Single_Precision_Floating_Point(SRC[31:0])
+                    ELSE
+                        DEST[i+31:i] :=
+               Convert_Integer_To_Single_Precision_Floating_Point(SRC[i+31:i])
+               FI;
+          ELSE
+               IF *merging-masking*                ; merging-masking
+                    THEN *DEST[i+31:i] remains unchanged*
+                    ELSE                           ; zeroing-masking
+                        DEST[i+31:i] := 0
+               FI
+   FI;
+ENDFOR
+DEST[MAXVL-1:VL] := 0
+
+
+
+
+VCVTDQ2PS (VEX.256 Encoded Version)
+DEST[31:0] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[31:0])
+DEST[63:32] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[63:32])
+DEST[95:64] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[95:64])
+DEST[127:96] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[127:96])
+DEST[159:128] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[159:128])
+DEST[191:160] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[191:160])
+DEST[223:192] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[223:192])
+DEST[255:224] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[255:224])
+DEST[MAXVL-1:256] := 0
+
+VCVTDQ2PS (VEX.128 Encoded Version)
+DEST[31:0] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[31:0])
+DEST[63:32] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[63:32])
+DEST[95:64] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[95:64])
+DEST[127:96] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[127:96])
+DEST[MAXVL-1:128] := 0
+
+CVTDQ2PS (128-bit Legacy SSE Version)
+DEST[31:0] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[31:0])
+DEST[63:32] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[63:32])
+DEST[95:64] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[95:64])
+DEST[127:96] := Convert_Integer_To_Single_Precision_Floating_Point(SRC[127:96])
+DEST[MAXVL-1:128] (unmodified)

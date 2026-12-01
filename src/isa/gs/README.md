@@ -9,9 +9,9 @@ instructions are those register writes, as the RSX's are method writes
 |---|---|
 | `package.lisp` | the package and its exports |
 | `state.lisp` | the machine (`gsm`): 4 MiB local memory, registers, the vertex queue, transfers, the CLUT, counters; `gs-reset`; the PSM codes |
-| `lmem.lisp` | local memory: pages, blocks, columns; `gs-addr32/16/8/4`, `gs-read-pixel`, `gs-write-pixel`, `gs-color32` |
+| `lmem.lisp` | local memory through the core's layouts (`texfmt-gs-addr32/16/8/4`): `gs-read-pixel`, `gs-write-pixel`, `gs-color32` |
 | `regs.lisp` | `defgsreg`: every general register's address(es), fields and semantics; `gs-write`, generated from the table |
-| `draw.lisp` | the vertex kick, primitives, the reference rasterizer and pixel pipeline, the CLUT load |
+| `draw.lisp` | the vertex kick, primitives as the abstract state (`gs-state`), the reference rasterizer and pixel pipeline, the CLUT load |
 | `xfer.lisp` | transfers: host to local (HWREG), local to host, local to local |
 | `gif.lisp` | GIF packets: GIFtags, PACKED, REGLIST, IMAGE (`gif-qword`) |
 | `priv.lisp` | privileged registers (PMODE ... BGCOLOR, CSR, IMR, SIGLBLID), VSYNC, the interrupt, the picture the display circuits read |
@@ -20,9 +20,10 @@ instructions are those register writes, as the RSX's are method writes
 
 ```lisp
 (defgsreg TEST (#x47 #x48) ((ate 0 1) (atst 1 3) (alpha-ref 4 8) (afail 12 2) ...)
-  "Pixel tests: alpha, destination alpha, depth"
-  (let ((gfx (gsm-gfx g)))
-    (setf (gs alpha-test enable) ate (gs depth compare) (gs-ztst-compare ztst) ...)))
+  "Pixel tests: alpha, destination alpha, depth")
+(defgsreg TRXDIR #x53 ((xdir 0 2))
+  "Transfer activation: ..."
+  (gs-xfer-start g xdir))
 ```
 
 A register has one address, or two for the drawing contexts' pairs
@@ -33,24 +34,29 @@ value is stored in `(gsm-reg g address)` before the body runs, so
 context's registers once per primitive, `gs-setup`). `gs-reg-name`,
 `gs-reg-fields` and `gs-reg-addresses` give the table at compile time.
 
-Where the abstract graphics state (`src/core/gfx.lisp`) has the concept,
-the semantics say it there too: `PRIM` the topology, shading and blend
-enable; `SCISSOR` the scissor; `TEST` the alpha test and depth compare;
-`ZBUF` the depth write. The GS's own concepts (its blend equation `((A -
-B) * C >> 7) + D`, the destination alpha test, the sprite primitive,
-FBA, PABE, fog) are not in the abstract state yet: nothing consumes it
-for the GS until its primitives are drawn through Vulkan (TODO; then
-they are added there, in a marked section).
+Each primitive drawn is said in the abstract graphics state
+([docs/gfx.md](../../../docs/gfx.md)) from its context's registers
+(`gs-state`, draw.lisp), before the reference draws it: the queued
+vertices as `immediate` (12.4 positions less XYOFFSET: `coordinates`
+fraction 4, ST/Q when FST is 0), one primitive's topology (a sprite a
+`rectangle-list`), FRAME and ZBUF as `color-target 0`/`attachment 0` and
+`depth-target`/`depth-attachment` (format codes of `texfmt.lisp`, layouts
+`gs-swizzle...`, FBMSK as `blend 0 write-bits`), SCISSOR, SCANMSK (`raster
+line-skip`), DTHE/DIMX, TEST (alpha test with AFAIL, DATE/DATM as
+`mask-bit test`/`pass`, the depth test), ALPHA/PABE/COLCLAMP as `combine`,
+FBA as `mask-bit force`, FOGCOL, TEX0/TEX1/TEXA/CLAMP as `texture 0` and
+`sampler 0` (CLUT format and offset; region clamp and repeat).
 
 ## Local memory (`lmem.lisp`)
 
 512 pages of 8 KiB, 32 blocks of 256 bytes a page. A buffer starts at a
 block and is a number of 64-pixel units wide; the pixel's block depends on
 the format's page and block shape, its place in the block on the column
-layout ([GSUM]). The block numbers and column layouts are written as bit
-interleavings (bit i of the result from bit j of x or y) and were checked
-against PCSX2's tables ([PCSX2] `pcsx2/GS/GSTables.cpp`) for every
-position; the Z formats' block numbers are those xor `#x18`. PSMT8H /
+layout ([GSUM]). The layouts are the core's (`src/core/texfmt.lisp`,
+`texfmt-gs-addr32` ... : the layout `gs-swizzle` of the abstract state),
+written as bit interleavings (bit i of the result from bit j of x or y)
+and checked against PCSX2's tables ([PCSX2] `pcsx2/GS/GSTables.cpp`) for
+every position; the Z formats' block numbers are those xor `#x18`. PSMT8H /
 PSMT4HL / PSMT4HH live in the top bits of a PSMCT32 word. Memory is
 kept exact: transfers, reads back and drawing share it byte for byte.
 

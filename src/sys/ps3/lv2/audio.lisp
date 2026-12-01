@@ -57,23 +57,8 @@
 
 ;;; ---- host interfaces ------------------------------------------------------------
 
-(defvar *ref-audio-blocks* 0 "Reference only: port blocks the host received")
-(defvar *ref-audio-periods* 0 "Reference only: periods the host played")
-(defvar *ref-audio-sum* 0 "Reference only: the sum of the received samples' bit patterns, mod 2^32")
-
-;; one port's share of the current period: 256 frames of CHANNELS
-;; interleaved big-endian f32 samples at guest EA, to be scaled by LEVEL
-;; (the bits of an f32) and mixed into the period's output
-(defhost host-audio-block ((port u32) (ea u32) (channels u32) (level u32)) nil
-  (setq *ref-audio-blocks* (+ *ref-audio-blocks* 1))
-  (dotimes (i (* 256 channels))
-    (setq *ref-audio-sum* (ldb (byte 32 0) (+ *ref-audio-sum* (mem-read 32 (+ ea (* 4 i)))))))
-  nil)
-
-;; the period COUNTER ends: its mix is played (or dropped)
-(defhost host-audio-period ((counter u64)) nil
-  (setq *ref-audio-periods* (+ *ref-audio-periods* 1))
-  nil)
+;; host-audio-block and host-audio-period: the platform's audio sink,
+;; declared once for every machine (src/lib/hosts.lisp)
 
 ;;; ---- state ------------------------------------------------------------------------
 

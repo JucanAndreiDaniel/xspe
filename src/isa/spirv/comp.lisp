@@ -121,4 +121,4 @@
 
 (defspv OpVectorTimesScalar (vector scalar)
   "Each component times the scalar: OpFMul's precision."
-  (:float (w) (fop w (vector scalar) (* vector scalar))))
+  (:float (w) (fop w (vector scalar) (fmul (ffmt w) :rne vector scalar))))

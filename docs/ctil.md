@@ -66,6 +66,18 @@ package `CORE` (or `CL-USER`).
   a bounded result width. `ldb`/`dpb` accept run-time positions and sizes,
   checked to stay within 64 or 128 bits.
 
+### Floats
+
+* `single-float`/`double-float` values are C `float`/`double`.
+* CORE's IEEE primitives (`fadd`, `fmul`, ... on bit patterns,
+  [float.md](float.md)) are recognized by name before they expand: in round
+  to nearest even (a constant `:rne`) on `:f32`/`:f64`, the arithmetic, the
+  f32/f64 conversions, `int-to-f` and the quiet comparisons lower to the
+  host's C float operations (`ctilrt.h`), everything else to their exact
+  reference in Lisp. Generated C is compiled with `-ffp-contract=off` (and
+  `ctilrt.h` says `#pragma STDC FP_CONTRACT OFF`), and requires
+  `FLT_EVAL_METHOD` 0.
+
 ### Partial evaluation
 
 * Constant arguments specialise the callee (at most 8 specialisations per

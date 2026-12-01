@@ -133,6 +133,25 @@
     (let ((*isa-context* (insn-isa insn)))
       (mapcar #'canon (insn-body insn))))
 
+  (defun sign-bit-primitive-p (sym)
+    "core's float sign-bit primitives (fneg fabs fcopysign, docs/float.md):
+     exact bit operations, which CANON spells as such"
+    (and (symbolp sym) (eq (symbol-package sym) (find-package "CORE"))
+         (member (symbol-name sym) '("FNEG" "FABS" "FCOPYSIGN") :test #'string=)))
+
+  (defun sign-bit-form (form)
+    "a sign-bit primitive as the bit operation it is: fabs a (wrap n a), fneg
+     a (logxor a 2^n), -|a| (logior a 2^n); n the sign bit's position"
+    (let* ((name (symbol-name (car form)))
+           (n (reduce #'+ (cdr (assoc (second form) *float-formats*))))
+           (a (third form)))
+      (cond ((string= name "FABS") `(wrap ,n ,a))
+            ((and (string= name "FNEG") (consp a) (sign-bit-primitive-p (car a))
+                  (string= (symbol-name (car a)) "FABS") (eq (second a) (second form)))
+             `(logior ,(third a) ,(ash 1 n)))
+            ((string= name "FNEG") `(logxor ,a ,(ash 1 n)))
+            (t (macroexpand-1 form)))))
+
   (defun canon (form)
     (if (and (consp form) (member (car form) '(let let*)) (listp (second form)))
         ;; a binding is not a form: (let ((ea ...)) ...) binds a variable that
@@ -149,6 +168,7 @@
           ((and (symbolp (car form)) (string= (symbol-name (car form)) "GPR"))
            (list :reg (canon (second form))))
           ((area-macro-p (car form)) (canon (macroexpand-1 form)))
+          ((sign-bit-primitive-p (car form)) (canon (sign-bit-form form)))
           ((eq (car form) 'lambda)
            (list* 'lambda (second form)
                   (mapcar #'canon (remove-if #'declare-form-p (cddr form)))))

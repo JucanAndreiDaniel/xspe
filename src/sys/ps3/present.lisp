@@ -2,11 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The RSX (src/isa/rsx/state.lisp) calls (rsx-event rsx kind) after each
-;;;; clear, draw and flip; on the PS3 the presenter (src/present) is its
-;;;; consumer, so this defines that function again over the presenter's
-;;;; entry points, and dumps the programs draws use (--dump-programs).
+;;;; clear, draw and flip; on the PS3 the presenter (src/present, with the
+;;;; RSX's lowering src/isel/rsxvk*.lisp) is its consumer, so this defines
+;;;; that function again over their entry points, and dumps the programs
+;;;; draws use (--dump-programs).
 
-(in-package :present)
+(in-package :rsxvk)
 
 (defun rsx-event (rsx kind)
   "the RSX's events while the presenter is open: clears and draws are
@@ -17,7 +18,7 @@
   (let ((p *present*) (skipped (pr-skipped *present*)))
     (declare (type u32 skipped))
     (when (= (pr-open p) 1)
-      (cond ((= kind +rsx-event-clear+) (present-clear p rsx))
+      (cond ((= kind +rsx-event-clear+) (present-clear p (rsx-gfx rsx)))
             ((= kind +rsx-event-draw+) (present-draw p rsx))
             ((= kind +rsx-event-flip+) (present-flip p rsx))))
     (when (and (= kind +rsx-event-draw+) (< (rsx-flips rsx) *trace-until*))

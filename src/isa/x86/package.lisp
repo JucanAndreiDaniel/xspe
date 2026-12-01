@@ -5,8 +5,9 @@
   (:use :cl :core)
   (:export
     ;; the state
-    #:x86 #:make-x86 #:x86-gprs #:x86-xmm #:x86-ymmh #:x86-cf #:x86-pf #:x86-af #:x86-zf #:x86-sf #:x86-of
-    #:x86-fault #:x86-mval #:x86-reg #:x86-set-reg #:x86-vreg #:x86-set-vreg
+    #:x86 #:make-x86 #:x86-gprs #:x86-xmm #:x86-ymmh #:x86-rflags #:x86-cf #:x86-pf #:x86-af #:x86-zf #:x86-sf #:x86-of
+    #:x86-flag #:x86-set-flag
+    #:x86-mxcsr #:x86-fault #:x86-mval #:x86-reg #:x86-set-reg #:x86-vreg #:x86-set-vreg
     ;; the forms
     #:defx86 #:x86-form #:find-x86-form #:x86-form-list #:x86f-name #:x86f-opcode #:x86f-operands
     #:x86f-asm #:x86f-page #:x86f-opsize #:x86f-vlen #:x86f-cpuid #:x86f-undefined #:x86f-flags-unread
@@ -15,6 +16,8 @@
     #:defhostcpu #:x86-host-features #:x86-host-has-p #:x86-form-host-p
     ;; spellings (core candidates)
     #:x86-borrow-out #:x86-sub-overflow #:x86-even-parity #:x86-lane #:x86-vmap256 #:x86-raise
+    ;; floating point under MXCSR (fp.lisp)
+    #:x86-fp #:x86-rc #:*x86-fp-forms*
     ;; the emitter and decoder
     #:x86-form-index #:x86-emit #:x86-emit-mem #:x86-decode #:x86-insn #:make-x86-insn
     #:x86i-form #:x86i-reg #:x86i-rm #:x86i-vvvv #:x86i-mem #:x86i-base #:x86i-index #:x86i-scale

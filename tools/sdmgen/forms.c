@@ -473,12 +473,16 @@ static void forms_of(const Page* p, Forms* out) {
             skip(out, p, row, why);
             continue;
         }
-        /* the names the pseudocode gives the operands */
+        /* the names the pseudocode gives the operands; a destination that is also the first source of three
+           operands is DEST, SRC2, SRC3 where the page says so (the FMA pages: 'DEST[63:0]*SRC3[63:0] + SRC2[63:0]') */
         for (k = 0; k < n; ++k) {
             const char* nm;
+            int dest_src1 = n == 3 && f.op[0].read && f.op[0].write && strstr(p->operation, "SRC3") &&
+                            !strstr(p->operation, "SRC1[");
             if (n == 1) nm = f.op[k].write ? "dest" : "src";
             else if (k == 0) nm = "dest";
             else if (n == 2) nm = "src";
+            else if (dest_src1) nm = k == 1 ? "src2" : "src3";
             else
                 nm = k == 1 ? "src1" : k == 2 ? "src2" : k == 3 ? "src3" : "src4";
             snprintf(f.op[k].name, sizeof f.op[k].name, "%s", nm);

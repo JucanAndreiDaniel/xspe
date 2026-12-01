@@ -19,16 +19,10 @@
 ;;;; address tiled memory linearly (the memory controller tiles), so guest
 ;;;; memory holds the linear image either way.
 
-(in-package :present)
+(in-package :rsxvk)
 
 (declaim (type (unsigned-byte 8) *present-write-back*))
 (defvar *present-write-back* 1 "1: display buffers are written back to guest memory at each flip")
-
-(defun present-surface-vk-format (code)
-  "the VkFormat of the image a surface format CODE (colour or depth) becomes, 0 for none"
-  (declare (type u32 code))
-  (let ((c (vk-format-of code :color)))
-    (if (/= c 0) c (vk-format-of code :depth))))
 
 (defun present-surface-transform (code)
   "how a colour surface's host bytes become guest bytes: 0 as they are, n every n swapped, 1 not at all"

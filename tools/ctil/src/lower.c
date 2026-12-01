@@ -2589,6 +2589,89 @@ static cv flt_arith(cv *v, int n, char op, L form)
 	return CV(sb_take(&b), lt_k(k));
 }
 
+/* ---- the IEEE primitives (src/core/float.lisp, docs/float.md) --------------------------
+ *
+ * CORE's FADD, FSUB, FMUL, FDIV, FSQRT, FFMA, FCVT, INT-TO-F and the quiet
+ * comparisons are macros that expand to an exact integer reference. On f32
+ * and f64 in round to nearest even (a constant :RNE) they mean what the C
+ * operators mean on the host's IEEE floats in the default rounding mode, so
+ * they lower to the inline functions of ctilrt.h ("IEEE primitives") on the
+ * bits, which return the kit's default NaN for a NaN result. The C is
+ * compiled without contraction (ctilrt.h's FP_CONTRACT pragma, and
+ * -ffp-contract=off). Anything else expands to the reference. */
+
+static int core_sym(L s, const char *name)
+{
+	return SYMBOLP(s) && s->u.s.home && !strcmp(s->u.s.home->name, "CORE") && !strcmp(s->u.s.name, name);
+}
+
+static int kw_is(L x, const char *name) { return SYMBOLP(x) && is_keyword(x) && !strcmp(x->u.s.name + 1, name); }
+
+/* 32 for :F32, 64 for :F64, else 0 */
+static int ieee_width(L x) { return kw_is(x, "F32") ? 32 : kw_is(x, "F64") ? 64 : 0; }
+
+static cv lw_ieee(fctx *c, L form, int *handled)
+{
+	static const struct {
+		const char *name, *cname;
+		int nargs, rm; /* rm: the primitive has a rounding mode argument */
+	} ops[] = {{"FADD", "fadd", 2, 1},  {"FSUB", "fsub", 2, 1},	{"FMUL", "fmul", 2, 1},
+		   {"FDIV", "fdiv", 2, 1},  {"FSQRT", "fsqrt", 1, 1},	{"FFMA", "ffma", 3, 1},
+		   {"FEQ", "feq", 2, 0},    {"FLT", "flt", 2, 0},	{"FLE", "fle", 2, 0},
+		   {"FUNORD", "funord", 2, 0}};
+	L op = CAR(form), a = CDR(form);
+	int i, j, w;
+	*handled = 0;
+	if (core_sym(op, "FCVT")) {
+		/* (fcvt to from rm x): single to double is exact in every mode */
+		int to = ieee_width(car(a)), from = ieee_width(car(CDR(a)));
+		L rm = car(CDR(CDR(a)));
+		cv x;
+		if (!to || !from || to == from || !(kw_is(rm, "RNE") || (to == 64 && is_keyword(rm))) ||
+		    list_length(a) != 4)
+			return CV(NULL, NULL);
+		x = lw(c, car(CDR(CDR(CDR(a)))), 1);
+		*handled = 1;
+		return CV(fmt(PFX "fcvt%d_%d(%s)", to, from, conv(c, x, lt_int(0, from), form)), lt_int(0, to));
+	}
+	if (core_sym(op, "INT-TO-F")) {
+		/* (int-to-f fmt :rne i) of an integer of at most 64 bits */
+		cv x;
+		w = ieee_width(car(a));
+		if (!w || !kw_is(car(CDR(a)), "RNE") || list_length(a) != 3)
+			return CV(NULL, NULL);
+		x = lw(c, car(CDR(CDR(a))), 1);
+		need_int(x, form);
+		if (is_wide(x))
+			ctil_error(form, "INT-TO-F of more than 64 bits is not lowered natively yet");
+		*handled = 1;
+		return CV(fmt(PFX "f%d_from_%s((%s)(%s))", w, x.t->sgn ? "s64" : "u64", x.t->sgn ? "int64_t" : "uint64_t",
+			      x.e),
+			  lt_int(0, w));
+	}
+	for (i = 0; i < (int)(sizeof ops / sizeof ops[0]); i++)
+		if (core_sym(op, ops[i].name))
+			break;
+	if (i == (int)(sizeof ops / sizeof ops[0]))
+		return CV(NULL, NULL);
+	w = ieee_width(car(a));
+	if (!w || list_length(a) != 1 + ops[i].rm + ops[i].nargs || (ops[i].rm && !kw_is(car(CDR(a)), "RNE")))
+		return CV(NULL, NULL);
+	{
+		sbuf b = {0, 0, 0};
+		L args = ops[i].rm ? CDR(CDR(a)) : CDR(a);
+		cv v[3];
+		for (j = 0; j < ops[i].nargs; j++, args = CDR(args))
+			v[j] = lw(c, CAR(args), 1);
+		sb_printf(&b, PFX "%s%d(", ops[i].cname, w);
+		for (j = 0; j < ops[i].nargs; j++)
+			sb_printf(&b, "%s%s", j ? ", " : "", conv(c, v[j], lt_int(0, w), form));
+		sb_add(&b, ")");
+		*handled = 1;
+		return CV(sb_take(&b), ops[i].rm ? lt_int(0, w) : lt_int(0, 1));
+	}
+}
+
 /* ---- the dispatcher -------------------------------------------------------------- */
 
 static cv lw_prim(fctx *c, L form, int want, int *handled);
@@ -2756,6 +2839,13 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* integer CASE becomes a C switch */
 		if (!strcmp(n, "CASE") && op->u.s.home == pkg_cl && case_lowerable(form))
 			return lw_case(c, form, want);
+		/* CORE's IEEE primitives on the host's floats where they can be */
+		if (op->u.s.home && !strcmp(op->u.s.home->name, "CORE")) {
+			int ieee = 0;
+			cv r = lw_ieee(c, form, &ieee);
+			if (ieee)
+				return r;
+		}
 		/* a macro that is also one of our primitives is never expanded: the
 		 * primitive table below lists functions only */
 		*handled = 0;

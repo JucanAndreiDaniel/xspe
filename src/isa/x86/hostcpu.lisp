@@ -6,8 +6,12 @@
 ;;;; at configure time (cmake/hostcpu.cmake: CPUID, by cmake/hostcpu.c) and
 ;;;; loaded as one form, from <build>/gen/hostcpu.lisp:
 ;;;;
-;;;;   (defhostcpu :vendor "GenuineIntel" :family 6 :model 158 :march "skylake"
-;;;;               :features (:sse :sse2 ... :avx2 :fma :bmi1 :bmi2 :movbe))
+;;;;   (defmodel host :family x86 :isa x86 :role :host :vendor "GenuineIntel"
+;;;;     :cpu-family 6 :cpu-model 158 :march "skylake"
+;;;;     :features (:sse :sse2 ... :avx2 :fma :bmi1 :bmi2 :movbe))
+;;;;
+;;;; core's CPU model mechanism (docs/norm.md, topic 9): the model named HOST
+;;;; of role :host is the build CPU.
 ;;;;
 ;;;; :features names features as the forms' (:cpuid ...) do, or is :all
 ;;;; (tests whose output must not depend on the machine: no filtering).
@@ -21,26 +25,23 @@
 (in-package :isa.x86)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *host-cpu* nil "the build CPU's properties (a plist), set by defhostcpu")
-
-  (defmacro defhostcpu (&rest props)
-    "make PROPS (:vendor :family :model :march :source :features) the build CPU"
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *host-cpu* ',props)
-       t))
+  (defmacro defhostcpu (&key vendor family model march source features)
+    "deprecated: (defmodel host :family x86 :isa x86 :role :host ...)"
+    `(defmodel host :family x86 :isa x86 :role :host :vendor ,vendor :cpu-family ,family
+               :cpu-model ,model :march ,march :source ,source :features ,features))
 
   (defun x86-host-features ()
     "the build CPU's feature keywords, or :all"
-    (unless *host-cpu*
+    (unless (find-model 'host nil)
       (error "no build CPU: load <build>/gen/hostcpu.lisp (cmake/hostcpu.cmake)"))
-    (getf *host-cpu* :features))
+    (model-features 'host))
 
   (defun x86-host-has-p (feature)
-    "does the build CPU have FEATURE (a :cpuid keyword)?"
-    (let ((fs (x86-host-features)))
-      (or (eq fs :all) (and (member feature fs) t))))
+    "deprecated: (model-has-all 'host (list feature))"
+    (model-has-all 'host (list feature)))
 
   (defun x86-form-host-p (form)
     "can the build CPU run FORM (a form or its name): every :cpuid feature it lists"
     (let ((f (if (x86-form-p form) form (find-x86-form form))))
-      (every #'x86-host-has-p (x86f-cpuid f)))))
+      (x86-host-features)                ; an error without a build CPU
+      (model-has-all 'host (x86f-cpuid f)))))

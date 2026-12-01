@@ -98,6 +98,14 @@ static struct {
 	VkDescriptorSetLayout prog_layout, empty_layout;
 	VkDescriptorPool dpool;
 	VkDescriptorSet prog_set;
+	/* the rasterizers' memory (host_vkp_raster_*): an R16_UINT storage image, the compute
+	   pipelines' layout and set (0 the memory, 1 the parameters, 2 the output picture) */
+	struct target raster;
+	uint32_t raster_out;              /* the output picture: an image number, 0 none */
+	VkDescriptorSetLayout raster_set_layout;
+	VkPipelineLayout raster_layout;
+	VkDescriptorPool raster_pool;
+	VkDescriptorSet raster_set;
 } P;
 
 static void fail(const char *what, VkResult r)
@@ -685,7 +693,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	vkCreateFence(P.dev, &fi, NULL, &P.fence);
 	if (make_buffer(UPLOAD_SIZE, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-			    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+			    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+			    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    &P.up_buf, &P.up_mem, &P.up_ptr))
 		return -1;
 	{
@@ -752,6 +761,12 @@ void CTIL_N(host_vkp_close)(void)
 	vkFreeMemory(P.dev, P.up_mem, NULL);
 	vkDestroyBuffer(P.dev, P.wb_buf, NULL);
 	vkFreeMemory(P.dev, P.wb_mem, NULL);
+	destroy_image(&P.raster);
+	if (P.raster_layout) {
+		vkDestroyPipelineLayout(P.dev, P.raster_layout, NULL);
+		vkDestroyDescriptorPool(P.dev, P.raster_pool, NULL);
+		vkDestroyDescriptorSetLayout(P.dev, P.raster_set_layout, NULL);
+	}
 	vkDestroyPipelineLayout(P.dev, P.layout, NULL);
 	vkDestroyDescriptorPool(P.dev, P.dpool, NULL);
 	vkDestroyDescriptorSetLayout(P.dev, P.prog_layout, NULL);
@@ -1280,4 +1295,304 @@ uint32_t CTIL_N(host_vkp_get)(uint32_t offset, uint32_t bytes)
 		return 0;
 	memcpy(&v, P.wb_ptr + offset, bytes);
 	return v;
+}
+
+/* ---- the rasterizers' memory ---------------------------------------------------------------------
+   A GPU that keeps its frame buffer and textures in one memory of its own (the PS1's VRAM) is
+   drawn by compute shaders (src/present/raster.lisp) into an R16_UINT storage image of that
+   memory, kept in the GENERAL layout. A dispatch reads its parameters from the upload buffer at a
+   dynamic offset (binding 1); a display shader writes the output picture (binding 2, RGBA8), which
+   frame_end shows like any image. */
+
+#define RASTER_PARAMS_BYTES 1024
+
+/* the memory: WIDTH x HEIGHT halfwords, zero -> 0, or negative */
+int32_t CTIL_N(host_vkp_raster_open)(uint32_t width, uint32_t height)
+{
+	VkDescriptorSetLayoutBinding b[3];
+	VkDescriptorSetLayoutCreateInfo dl;
+	VkDescriptorPoolSize ps[3];
+	VkDescriptorPoolCreateInfo pi;
+	VkDescriptorSetAllocateInfo ai;
+	VkPipelineLayoutCreateInfo li;
+	VkImageViewCreateInfo vi;
+	VkDescriptorImageInfo ii;
+	VkDescriptorBufferInfo bi;
+	VkWriteDescriptorSet w[2];
+	VkClearColorValue zero;
+	VkImageSubresourceRange range;
+	VkCommandBuffer cb;
+	uint32_t i;
+	if (!P.open)
+		return -1;
+	if (P.raster.image)
+		return 0;
+	if (make_image(&P.raster, width, height, VK_FORMAT_R16_UINT, VK_IMAGE_USAGE_STORAGE_BIT |
+		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+		return -1;
+	memset(&vi, 0, sizeof vi);
+	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	vi.image = P.raster.image;
+	vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	vi.format = VK_FORMAT_R16_UINT;
+	vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	vi.subresourceRange.levelCount = 1;
+	vi.subresourceRange.layerCount = 1;
+	if (vkCreateImageView(P.dev, &vi, NULL, &P.raster.view) != VK_SUCCESS)
+		return -1;
+	memset(b, 0, sizeof b);
+	for (i = 0; i < 3; i++) {
+		b[i].binding = i;
+		b[i].descriptorCount = 1;
+		b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+	}
+	b[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+	b[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	memset(&dl, 0, sizeof dl);
+	dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	dl.bindingCount = 3;
+	dl.pBindings = b;
+	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.raster_set_layout) != VK_SUCCESS)
+		return -1;
+	memset(&li, 0, sizeof li);
+	li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	li.setLayoutCount = 1;
+	li.pSetLayouts = &P.raster_set_layout;
+	if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.raster_layout) != VK_SUCCESS)
+		return -1;
+	ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	ps[0].descriptorCount = 2;
+	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+	ps[1].descriptorCount = 1;
+	memset(&pi, 0, sizeof pi);
+	pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	pi.maxSets = 1;
+	pi.poolSizeCount = 2;
+	pi.pPoolSizes = ps;
+	if (vkCreateDescriptorPool(P.dev, &pi, NULL, &P.raster_pool) != VK_SUCCESS)
+		return -1;
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	ai.descriptorPool = P.raster_pool;
+	ai.descriptorSetCount = 1;
+	ai.pSetLayouts = &P.raster_set_layout;
+	if (vkAllocateDescriptorSets(P.dev, &ai, &P.raster_set) != VK_SUCCESS)
+		return -1;
+	memset(&ii, 0, sizeof ii);
+	ii.imageView = P.raster.view;
+	ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	bi.buffer = P.up_buf;
+	bi.offset = 0;
+	bi.range = RASTER_PARAMS_BYTES;
+	memset(w, 0, sizeof w);
+	w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	w[0].dstSet = w[1].dstSet = P.raster_set;
+	w[0].dstBinding = 0;
+	w[0].descriptorCount = 1;
+	w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	w[0].pImageInfo = &ii;
+	w[1].dstBinding = 1;
+	w[1].descriptorCount = 1;
+	w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+	w[1].pBufferInfo = &bi;
+	vkUpdateDescriptorSets(P.dev, 2, w, 0, NULL);
+	memset(&zero, 0, sizeof zero);
+	memset(&range, 0, sizeof range);
+	range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	range.levelCount = 1;
+	range.layerCount = 1;
+	cb = one_shot_begin();
+	barrier(cb, P.raster.image, P.raster.format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+	vkCmdClearColorImage(cb, P.raster.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+	one_shot_end(cb);
+	P.raster.layout = VK_IMAGE_LAYOUT_GENERAL;
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_raster_layout)(void)
+{
+	return (uint64_t)(uintptr_t)P.raster_layout;
+}
+
+/* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure */
+uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
+{
+	VkComputePipelineCreateInfo ci;
+	VkPipeline pipe;
+	VkResult r;
+	if (!P.raster_layout || !module) {
+		fprintf(stderr, "present: raster pipeline: no %s\n", module ? "layout" : "shader module");
+		return 0;
+	}
+	memset(&ci, 0, sizeof ci);
+	ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+	ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+	ci.stage.module = (VkShaderModule)(uintptr_t)module;
+	ci.stage.pName = "main";
+	ci.layout = P.raster_layout;
+	r = vkCreateComputePipelines(P.dev, VK_NULL_HANDLE, 1, &ci, NULL, &pipe);
+	if (r != VK_SUCCESS) {
+		fail("vkCreateComputePipelines", r);
+		return 0;
+	}
+	return (uint64_t)(uintptr_t)pipe;
+}
+
+/* in the frame: PIPELINE over GX x GY workgroups with the parameters at OFFSET of the upload
+   buffer; what it wrote is seen by what follows */
+void CTIL_N(host_vkp_raster_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t gx, uint32_t gy)
+{
+	VkMemoryBarrier mb;
+	if (!P.raster_layout || !pipeline || gx == 0 || gy == 0)
+		return;
+	CTIL_N(host_vkp_frame_begin)();
+	vkCmdBindPipeline(P.cb, VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)(uintptr_t)pipeline);
+	vkCmdBindDescriptorSets(P.cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.raster_layout, 0, 1, &P.raster_set, 1,
+		&offset);
+	vkCmdDispatch(P.cb, gx, gy, 1);
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT |
+		VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+}
+
+static void raster_transfer_barrier(void)
+{
+	VkMemoryBarrier mb;
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT |
+		VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+}
+
+/* the upload buffer at OFFSET (W x H halfwords, rows packed) into the memory at (X, Y) */
+void CTIL_N(host_vkp_raster_upload)(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t offset)
+{
+	VkBufferImageCopy c;
+	if (!P.raster.image || w == 0 || h == 0 || x + w > P.raster.width || y + h > P.raster.height)
+		return;
+	CTIL_N(host_vkp_frame_begin)();
+	memset(&c, 0, sizeof c);
+	c.bufferOffset = offset;
+	c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.layerCount = 1;
+	c.imageOffset.x = (int32_t)x;
+	c.imageOffset.y = (int32_t)y;
+	c.imageExtent.width = w;
+	c.imageExtent.height = h;
+	c.imageExtent.depth = 1;
+	vkCmdCopyBufferToImage(P.cb, P.up_buf, P.raster.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+	raster_transfer_barrier();
+}
+
+/* the memory's rectangle (X, Y, W, H) into the write-back buffer at OFFSET, rows packed -> 0, or -1
+   when it does not fit (host_vkp_flush and host_vkp_wait, then host_vkp_get read it) */
+int32_t CTIL_N(host_vkp_raster_read)(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t offset)
+{
+	VkBufferImageCopy c;
+	if (!P.raster.image || x + w > P.raster.width || y + h > P.raster.height ||
+	    (uint64_t)offset + (uint64_t)w * h * 2 > WRITEBACK_SIZE)
+		return -1;
+	CTIL_N(host_vkp_frame_begin)();
+	memset(&c, 0, sizeof c);
+	c.bufferOffset = offset;
+	c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.layerCount = 1;
+	c.imageOffset.x = (int32_t)x;
+	c.imageOffset.y = (int32_t)y;
+	c.imageExtent.width = w;
+	c.imageExtent.height = h;
+	c.imageExtent.depth = 1;
+	vkCmdCopyImageToBuffer(P.cb, P.raster.image, VK_IMAGE_LAYOUT_GENERAL, P.wb_buf, 1, &c);
+	raster_transfer_barrier();
+	return 0;
+}
+
+/* the output picture, W x H RGBA8, as binding 2 (made again when its size changes) -> its image
+   number, 0 on failure */
+uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
+{
+	struct target *t;
+	VkImageViewCreateInfo vi;
+	VkDescriptorImageInfo ii;
+	VkWriteDescriptorSet wr;
+	uint32_t slot;
+	if (!P.raster.image || w == 0 || h == 0)
+		return 0;
+	if (P.raster_out && P.img[P.raster_out - 1].width == w && P.img[P.raster_out - 1].height == h)
+		return P.raster_out;
+	/* the set is in the frame's commands: they run first */
+	CTIL_N(host_vkp_flush)();
+	CTIL_N(host_vkp_wait)();
+	vkDeviceWaitIdle(P.dev);
+	if (P.raster_out)
+		destroy_image(&P.img[P.raster_out - 1]);
+	P.raster_out = 0;
+	slot = free_slot();
+	if (slot >= MAX_IMAGES)
+		return 0;
+	t = &P.img[slot];
+	if (make_image(t, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
+		destroy_image(t);
+		return 0;
+	}
+	memset(&vi, 0, sizeof vi);
+	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	vi.image = t->image;
+	vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+	vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	vi.subresourceRange.levelCount = 1;
+	vi.subresourceRange.layerCount = 1;
+	if (vkCreateImageView(P.dev, &vi, NULL, &t->view) != VK_SUCCESS) {
+		destroy_image(t);
+		return 0;
+	}
+	t->layers = t->levels = t->extent = 1;
+	if (P.recording) {
+		barrier(P.cb, t->image, t->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+	} else {
+		VkCommandBuffer cb = one_shot_begin();
+		barrier(cb, t->image, t->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+		one_shot_end(cb);
+	}
+	t->layout = VK_IMAGE_LAYOUT_GENERAL;
+	memset(&ii, 0, sizeof ii);
+	ii.imageView = t->view;
+	ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	memset(&wr, 0, sizeof wr);
+	wr.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	wr.dstSet = P.raster_set;
+	wr.dstBinding = 2;
+	wr.descriptorCount = 1;
+	wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+	wr.pImageInfo = &ii;
+	vkUpdateDescriptorSets(P.dev, 1, &wr, 0, NULL);
+	if (slot == P.nimg)
+		P.nimg++;
+	P.raster_out = slot + 1;
+	return P.raster_out;
+}
+
+/* submit what the frame recorded without showing anything (host_vkp_wait waits for it) */
+void CTIL_N(host_vkp_flush)(void)
+{
+	VkSubmitInfo si;
+	if (!P.open || !P.recording)
+		return;
+	vkEndCommandBuffer(P.cb);
+	memset(&si, 0, sizeof si);
+	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	si.commandBufferCount = 1;
+	si.pCommandBuffers = &P.cb;
+	P.recording = 0;
+	P.submitted = (vkQueueSubmit(P.queue, 1, &si, P.fence) == VK_SUCCESS);
 }

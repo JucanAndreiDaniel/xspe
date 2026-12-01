@@ -86,6 +86,14 @@ xspe_eval_test(core_isa ${XSPE_CORE} ${xspe_tests}/core/isa.lisp)
 xspe_eval_test(core_vecmem ${XSPE_CORE} ${xspe_tests}/core/vecmem.lisp)
 # the normalized vocabulary (docs/norm.md) on a test ISA, evaluated and lowered
 xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}/core/norm.lisp)
+xspe_eval_test(core_float ${XSPE_CORE} ${xspe_tests}/core/float.lisp)
+# the flags of the C programs that write float reference cases from the host's
+# floats (tests/core/fltcases.cmake): strict IEEE semantics
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set(xspe_strict_fp -ffp-model=strict)
+else()
+    set(xspe_strict_fp -frounding-math -fsignaling-nans -ffp-contract=off)
+endif()
 
 # Lowering: ctil --emit, compiled and run with the unix resolute, against
 # tests/golden/lower_<name>.out, and against ECL under XSPE_ECL_ORACLE
@@ -151,6 +159,19 @@ xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 xspe_lower_test(toy ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/toy.lisp)
 xspe_lower_test(vec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vec.lisp)
 xspe_lower_test(norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/norm.lisp)
+
+# The IEEE primitives against the host's C floats: tests/core/fltdiff.c
+# writes random cases in each rounding mode with the host's results and
+# flags, checked evaluated (the reference) and lowered (the native C of
+# round to nearest even, the reference otherwise).
+set(flt_cases ${CMAKE_CURRENT_BINARY_DIR}/core/fltcases.lisp)
+add_test(NAME core_fltdiff_cases
+    COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} "-DFLAGS=${XSPE_NATIVE_CFLAGS};${xspe_strict_fp}"
+        -DSRC=${xspe_tests}/core/fltdiff.c "-DARGS=200;1" -DOUT=${flt_cases} -P ${xspe_tests}/core/fltcases.cmake)
+set_tests_properties(core_fltdiff_cases PROPERTIES FIXTURES_SETUP flt_cases)
+xspe_eval_test(core_fltdiff ${XSPE_CORE} ${flt_cases} ${xspe_tests}/core/fltdiff.lisp ${xspe_tests}/core/run.lisp)
+xspe_lower_test(fltdiff ${XSPE_CORE} ${flt_cases} ${xspe_tests}/core/fltdiff.lisp)
+set_tests_properties(core_fltdiff lower_fltdiff PROPERTIES FIXTURES_REQUIRED flt_cases)
 
 # Everything at once (the packages keep the areas apart).
 if(XSPE_MACHINE STREQUAL "ps3")       # all.lisp names the PS3's packages

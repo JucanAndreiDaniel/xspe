@@ -33,9 +33,8 @@
                (if (= (x86-sf *cpu*) 1) "S" "-") (if (= (x86-of *cpu*) 1) "O" "-")))
 
 (defun set-flags (s)
-  (setf (x86-cf *cpu*) (if (char= (char s 0) #\C) 1 0) (x86-pf *cpu*) (if (char= (char s 1) #\P) 1 0)
-        (x86-af *cpu*) (if (char= (char s 2) #\A) 1 0) (x86-zf *cpu*) (if (char= (char s 3) #\Z) 1 0)
-        (x86-sf *cpu*) (if (char= (char s 4) #\S) 1 0) (x86-of *cpu*) (if (char= (char s 5) #\O) 1 0)))
+  (loop for f in '(cf pf af zf sf of) for c across "CPAZSO" for k from 0
+        do (x86-set-flag *cpu* f (if (char= (char s k) c) 1 0))))
 
 (defun check (what got want)
   (setq *checks* (+ *checks* 1))

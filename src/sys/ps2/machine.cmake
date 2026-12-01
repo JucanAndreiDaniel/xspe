@@ -7,9 +7,8 @@ set(XSPE_GUESTS mips gs vu)
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_AREAS)
 # the EE's loads, stores and fetches go through its memory map (mem.lisp
-# defines src/isa/mips/bus.lisp's functions again); its picture is shown
-# by its own glue (present.lisp, hosts.lisp), not by src/present (the RSX's)
+# defines src/isa/mips/bus.lisp's functions again); the presenter
+# (src/present) shows the GS's picture (present.lisp)
 set(XSPE_MIPS_BUS ON)
-set(XSPE_MACHINE_PRESENTER OFF)
-# the entry of the emulator binary
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# the binary only: the picture shown through the presenter, the entry
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

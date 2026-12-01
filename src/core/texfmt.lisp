@@ -67,7 +67,8 @@
 ;;;; interleaved from bit 0, x first, for as many bits as the smaller
 ;;;; dimension has; the larger dimension's remaining bits above), with
 ;;;; power-of-two sizes. TEXFMT-MORTON-2D and -3D give a texel's index. Where
-;;;; levels and faces lie is the guest ISA's (src/isa/<isa>).
+;;;; levels and faces lie is the guest ISA's (src/isa/<isa>). :gs-swizzle is the GS's local
+;;;; memory (pages, blocks and columns per format: TEXFMT-GS-ADDR32 ... below).
 
 (in-package :core)
 
@@ -368,6 +369,114 @@
 (defmacro texfmt-code (name)
   "the canonical code of the format NAME, a constant"
   (tf-code (texfmt-find name)))
+
+;;; ---- the rasterizers' formats ---------------------------------------------------------------------
+;;;
+;;; The PS1's GPU and the GS keep their frame buffers and textures in their
+;;; own memory (VRAM, local memory: little-endian) and read texels of these
+;;; formats; one format serves both where their bits agree (a PS1 VRAM pixel
+;;; is the GS's PSMCT16). Usage :raster: a GPU's own memory, read and drawn
+;;; by its rasterizer (src/present draws them); :texture and :color are left
+;;; to formats a host samples or renders as they are. Codes #x13000 and up.
+;;; Indices: 4 bits (two texels a byte, the first in the low nibble: a
+;;; codec, since a word holds whole bytes), 8 bits, or 8 or 4 bits in the
+;;; top byte of a 32-bit word (the GS's PSMT8H, PSMT4HL, PSMT4HH). Depth:
+;;; the GS's Z formats. [PSXSPX] "VRAM Overview", "Texture Page"; [GSUM]
+;;; "Pixel Storage Modes".
+
+(deftexfmt a8b8g8r8 (:code #x13000 :usage (:raster)) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+(deftexfmt x8b8g8r8 (:code #x13001 :usage (:raster)) (32 (x 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+(deftexfmt a1b5g5r5 (:code #x13002 :usage (:raster)) (16 (a 1 unorm) (b 5 unorm) (g 5 unorm) (r 5 unorm)))
+(deftexfmt index8 (:code #x13003 :usage (:raster) :channels (i 0 0 1)) (8 (i 8 uint)))
+(deftexfmt index4 (:code #x13004 :usage (:raster) :codec "INDEX4" :block (2 1 1)))
+(deftexfmt index8h (:code #x13005 :usage (:raster) :channels (i 0 0 1)) (32 (i 8 uint) (x 24 uint)))
+(deftexfmt index4hl (:code #x13006 :usage (:raster) :channels (i 0 0 1)) (32 (x 4 uint) (i 4 uint) (y 24 uint)))
+(deftexfmt index4hh (:code #x13007 :usage (:raster) :channels (i 0 0 1)) (32 (i 4 uint) (x 28 uint)))
+(deftexfmt d32 (:code #x13008 :usage (:raster)) (32 (d 32 unorm)))
+(deftexfmt x8d24 (:code #x13009 :usage (:raster)) (32 (x 8 uint) (d 24 unorm)))
+(deftexfmt d16 (:code #x1300A :usage (:raster)) (16 (d 16 unorm)))
+
+;;; ---- the GS's local memory layout (gs-swizzle) -------------------------------------------------
+;;;
+;;; [GSUM] "Local Memory": 4 MiB in 512 pages of 8 KiB, a page 32 blocks of
+;;; 256 bytes, a block 4 columns of 64 bytes. A buffer starts at a block
+;;; (BP, in units of 64 words) and is BW * 64 pixels wide; a pixel's address
+;;; depends on its format:
+;;;
+;;;   format             page (pixels)  block (pixels)  blocks in a page
+;;;   PSMCT32/24, Z32/24    64 x 32        8 x 8           8 x 4
+;;;   PSMCT16/16S, Z16/16S  64 x 64       16 x 8           4 x 8
+;;;   PSMT8                128 x 64       16 x 16          8 x 4
+;;;   PSMT4                128 x 128      32 x 16          4 x 8
+;;;
+;;; block = (BP + 32 (page row * pages across + page column) + the block's
+;;; number in its page) xor (#x18 for the Z formats), modulo 16384; the
+;;; pixel's place in its block is the column layout. The block numbers and
+;;; column layouts are the GS manual's tables, written as the bit
+;;; interleavings that produce them (bit i of a result taken from a bit of x
+;;; or y), each checked against PCSX2's tables [PCSX2] (pcsx2/GS/GSTables.cpp
+;;; blockTable*, columnTable*, and the Z formats' xor #x18 of
+;;; GSLocalMemory.h swizzle32Z) for every position (tests/isa/gs). The GS
+;;; reads and writes its memory through these (src/isa/gs/lmem.lisp); a
+;;; presenter that keeps a GS buffer as an image addresses it the same way.
+
+(defmacro gs-bit@ (v i) `(ldb (byte 1 ,i) ,v))
+
+;; the block numbers within a page
+(defmacro texfmt-gs-blk32 (bx by)                  ; 8 x 4 blocks (PSMCT32, PSMT8)
+  `(logior (gs-bit@ ,bx 0) (ash (gs-bit@ ,by 0) 1) (ash (gs-bit@ ,bx 1) 2) (ash (gs-bit@ ,by 1) 3) (ash (gs-bit@ ,bx 2) 4)))
+(defmacro texfmt-gs-blk16 (bx by)                  ; 4 x 8 blocks (PSMCT16, PSMT4)
+  `(logior (gs-bit@ ,by 0) (ash (gs-bit@ ,bx 0) 1) (ash (gs-bit@ ,by 1) 2) (ash (gs-bit@ ,bx 1) 3) (ash (gs-bit@ ,by 2) 4)))
+(defmacro texfmt-gs-blk16s (bx by)                 ; 4 x 8 blocks (PSMCT16S)
+  `(logior (gs-bit@ ,by 0) (ash (gs-bit@ ,bx 0) 1) (ash (gs-bit@ ,by 2) 2) (ash (gs-bit@ ,by 1) 3) (ash (gs-bit@ ,bx 1) 4)))
+
+;; the place of pixel (x, y) within its block: a word (32), halfword (16), byte (8), nibble (4)
+(defmacro texfmt-gs-col32 (x y)
+  `(logior (gs-bit@ ,x 0) (ash (gs-bit@ ,y 0) 1) (ash (gs-bit@ ,x 1) 2) (ash (gs-bit@ ,x 2) 3) (ash (gs-bit@ ,y 1) 4) (ash (gs-bit@ ,y 2) 5)))
+(defmacro texfmt-gs-col16 (x y)
+  `(logior (gs-bit@ ,x 3) (ash (gs-bit@ ,x 0) 1) (ash (gs-bit@ ,y 0) 2) (ash (gs-bit@ ,x 1) 3) (ash (gs-bit@ ,x 2) 4)
+           (ash (gs-bit@ ,y 1) 5) (ash (gs-bit@ ,y 2) 6)))
+(defmacro texfmt-gs-col8 (x y)                     ; x 0..15, y 0..15: 4 columns of 16 x 4
+  `(let ((c (ldb (byte 2 2) ,y)) (r (ldb (byte 2 0) ,y)))
+     (logior (ash c 6) (ash (gs-bit@ ,x 0) 2) (ash (gs-bit@ ,x 1) 4)
+             (ash (logxor (gs-bit@ ,x 2) (ash r -1) (logand c 1)) 5)
+             (ash (gs-bit@ ,x 3) 1) (ash (logand r 1) 3) (ash r -1))))
+(defmacro texfmt-gs-col4 (x y)                     ; x 0..31, y 0..15: 4 columns of 32 x 4
+  `(let ((c (ldb (byte 2 2) ,y)) (r (ldb (byte 2 0) ,y)))
+     (logior (ash c 7) (ash (gs-bit@ ,x 0) 3) (ash (gs-bit@ ,x 1) 5)
+             (ash (logxor (gs-bit@ ,x 2) (ash r -1) (logand c 1)) 6)
+             (ash (gs-bit@ ,x 3) 1) (ash (gs-bit@ ,x 4) 2) (ash (logand r 1) 4) (ash r -1))))
+
+(defun texfmt-gs-addr32 (bp bw x y z)
+  "the word of pixel (X, Y) of a 32-bit buffer at block BP, BW * 64 wide (Z 1: a Z format)"
+  (declare (type (unsigned-byte 32) bp bw x y) (type (unsigned-byte 1) z))
+  (let* ((page (+ (* (ldb (byte 6 5) y) bw) (ldb (byte 6 6) x)))
+         (block (logand (logxor (+ bp (* 32 page) (texfmt-gs-blk32 (ldb (byte 3 3) x) (ldb (byte 2 3) y))) (* z #x18))
+                        #x3FFF)))
+    (+ (* block 64) (texfmt-gs-col32 (ldb (byte 3 0) x) (ldb (byte 3 0) y)))))
+
+(defun texfmt-gs-addr16 (bp bw x y s z)
+  "the halfword of pixel (X, Y) of a 16-bit buffer (S 1: PSMCT16S, Z 1: a Z format)"
+  (declare (type (unsigned-byte 32) bp bw x y) (type (unsigned-byte 1) s z))
+  (let* ((page (+ (* (ldb (byte 6 6) y) bw) (ldb (byte 6 6) x)))
+         (bx (ldb (byte 2 4) x)) (by (ldb (byte 3 3) y))
+         (block (logand (logxor (+ bp (* 32 page) (if (= s 1) (texfmt-gs-blk16s bx by) (texfmt-gs-blk16 bx by))) (* z #x18))
+                        #x3FFF)))
+    (+ (* block 128) (texfmt-gs-col16 (ldb (byte 4 0) x) (ldb (byte 3 0) y)))))
+
+(defun texfmt-gs-addr8 (bp bw x y)
+  "the byte of pixel (X, Y) of an 8-bit buffer (pages 128 wide: BW / 2 of them across)"
+  (declare (type (unsigned-byte 32) bp bw x y))
+  (let* ((page (+ (* (ldb (byte 6 6) y) (ash bw -1)) (ldb (byte 6 7) x)))
+         (block (logand (+ bp (* 32 page) (texfmt-gs-blk32 (ldb (byte 3 4) x) (ldb (byte 2 4) y))) #x3FFF)))
+    (+ (* block 256) (texfmt-gs-col8 (ldb (byte 4 0) x) (ldb (byte 4 0) y)))))
+
+(defun texfmt-gs-addr4 (bp bw x y)
+  "the nibble of pixel (X, Y) of a 4-bit buffer (pages 128 x 128)"
+  (declare (type (unsigned-byte 32) bp bw x y))
+  (let* ((page (+ (* (ldb (byte 6 7) y) (ash bw -1)) (ldb (byte 6 7) x)))
+         (block (logand (+ bp (* 32 page) (texfmt-gs-blk16 (ldb (byte 2 5) x) (ldb (byte 3 4) y))) #x3FFF)))
+    (+ (* block 512) (texfmt-gs-col4 (ldb (byte 5 0) x) (ldb (byte 4 0) y)))))
 
 ;;; ---- run-time helpers -----------------------------------------------------------------------------
 
