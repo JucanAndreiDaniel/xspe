@@ -88,10 +88,14 @@
 
 (defmem sm86 :order :le :addr-width 64)
 
-;;; predicate n of PR or UPR: its bit; PT and UPT (7) are bit 7, always 1,
-;;; so a read is the bit and a write to it is dropped; an index known when
-;;; the body expands folds ((pred 7) is 1, (set-pred 7 v) nothing)
-(defmacro pred-of (file n) (if (eql n 7) 1 `(reg-field ,file p ,n)))
+;;; predicate n of PR or UPR: its bit; PT and UPT (7) are bit 7, always 1.
+;;; A read of index 7 is true with no read of the register ((pred 7) is 1,
+;;; a field index is tested for 7 first), and a write to it is dropped
+;;; ((set-pred 7 v) is nothing)
+(defmacro pred-of (file n)
+  (cond ((eql n 7) 1)
+        ((integerp n) `(reg-field ,file p ,n))
+        (t (let ((g (gensym "N"))) `(let ((,g ,n)) (if (= ,g 7) 1 (reg-field ,file p ,g)))))))
 (defmacro set-pred-of (file n v)
   (cond ((eql n 7) nil)
         ((integerp n) `(set-reg-field ,file (p ,n) ,v))

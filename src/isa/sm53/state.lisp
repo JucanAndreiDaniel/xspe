@@ -88,11 +88,15 @@
 
 (defmem sm53 :order :le :addr-width 64)
 
-;;; predicate n: a bit of PR. PT (7) is bit 7, which is always 1, so a read
-;;; is the bit, and a write to it is dropped. An index known when the body
-;;; expands folds: (pred 7) is 1, (set-pred 7 v) is nothing, and a write to
-;;; another index changes only its own bit.
-(defmacro pred (n) (if (eql n 7) 1 `(reg-field pr p ,n)))
+;;; predicate n: a bit of PR. PT (7) is bit 7, which is always 1. A read of
+;;; PT is true with no read of PR: (pred 7) is 1 when the body expands, and
+;;; a field index is tested for 7 first, which a recompiler folds where the
+;;; field is known. (set-pred 7 v) is nothing, and a write to another index
+;;; changes only its own bit.
+(defmacro pred (n)
+  (cond ((eql n 7) 1)
+        ((integerp n) `(reg-field pr p ,n))
+        (t (let ((g (gensym "N"))) `(let ((,g ,n)) (if (= ,g 7) 1 (reg-field pr p ,g)))))))
 (defmacro set-pred (n v)
   (cond ((eql n 7) nil)
         ((integerp n) `(set-reg-field pr (p ,n) ,v))
