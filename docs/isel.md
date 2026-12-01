@@ -262,6 +262,8 @@ instruction is covered yet):
 | crand, cror, crxor | BT + SETcc, the bit put in CR |
 | mfspr, mtspr (LR, CTR, XER, VRSAVE) | MOV from or to the state slot |
 | loads, stores (D, X, update forms) | ADD r32 (the address), MOVZX / MOVBE / MOV, ADD r64 (the updated base) |
+| adde, addme, addze, subfe, subfme, subfze | BT XER.CA into CF, ADC (NOT first for the subtracts); CA out: BT, ADC, SETB, MOVZX, put in XER |
+| mulhd, mulhdu | IMUL or MUL r/m64, the operand in RAX, RDX out |
 | lfd, stfd (D, X, update forms), stfiwx | the same, the FPR's bits through a GPR: MOVBE r64, m64 then MOV to the state (an FPR is a `(:fpr f)` leaf and target, its double's bits in the state struct) |
 | fmr, fneg, fabs, fnabs | MOV; XOR / AND / OR with the sign bit |
 | lhz, lha (D, X, update forms) | MOVZX r32, m16; BSWAP r32; SHR (and MOVSX r64, r/m16) |
@@ -298,10 +300,7 @@ Next:
 
 * the FPU and VMX: native float with exact flags (exact flags only when read,
   as an FPSCR state edge), xmm operands in the tiles and the emitter;
-* the extended adds and subtracts and the high doublewords in the
-  recompiler: synthesis has proved plans for them (adde ... subfze through
-  BT, ADC, SETB and SETO; mulhd and mulhdu through MUL's and IMUL's RDX,
-  [meta.md](meta.md), "Where it stands"), which need the emitter
-  (`src/rec/gen.lisp`) to emit a carry pair and to place RAX and RDX;
-  divisions;
+* mulhw and mulhwu (the high words) and the divisions in the recompiler;
+  adde ... subfze and mulhd, mulhdu are native (the emitter's carry pairs
+  and MUL's and IMUL's RDX);
 * sharing a compare's flags among its SETcc (today one CMP per CR bit).

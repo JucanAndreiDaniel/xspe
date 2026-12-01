@@ -140,6 +140,55 @@
         (setq *rec-tfree* (logior *rec-tfree* (ash 1 i))))))
   nil)
 
+(defun rec-taken-p (r)
+  "does the current guest instruction hold scratch register R as a temporary?"
+  (declare (type u8 r))
+  (let ((taken 0))
+    (declare (type u8 taken))
+    (dotimes (i +rec-nscratch+)
+      (when (and (= (aref *rec-scratch* i) r) (not (logbitp i *rec-tfree*)))
+        (setq taken 1)))
+    (= taken 1)))
+
+(defun rec-temp-avoiding (x y)
+  "a scratch register other than X and Y for the current guest instruction,
+   as REC-TEMP takes one (the plan counts the two it passes over: gen.lisp's
+   plan-temps)"
+  (declare (type u8 x y))
+  (let ((i 0))
+    (declare (type u8 i))
+    (loop (when (or (>= i +rec-nscratch+)
+                    (and (logbitp i *rec-tfree*) (/= (aref *rec-scratch* i) x) (/= (aref *rec-scratch* i) y)))
+            (return))
+          (setq i (+ i 1)))
+    (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
+    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
+    (aref *rec-scratch* i)))
+
+(defun rec-mul-high (form want a b hi)
+  "FORM, a one-operand multiply (MUL or IMUL r/m64: rdx:rax <- rax * r/m),
+   of the registers A and B (the product is the same either way round),
+   and -> a register holding its high half (HI 1: rdx) or its low (rax):
+   WANT when it is neither of them, else a temporary. Temporaries the
+   instruction holds in RAX and RDX, other than A and B, keep their values
+   (push and pop around it)"
+  (declare (type u32 form) (type u8 want a b hi))
+  (let ((save-ax (and (rec-taken-p 0) (/= a 0) (/= b 0)))
+        (save-dx (and (rec-taken-p 2) (/= a 2) (/= b 2)))
+        (m 0) (r 0))
+    (declare (type u8 m r))
+    (when save-ax (rec-x86 (x86-form-index 'push.r64) 0 0 0 0))
+    (when save-dx (rec-x86 (x86-form-index 'push.r64) 0 2 0 0))
+    (cond ((= b 0) (setq m a))
+          ((= a 0) (setq m b))
+          (t (rec-mov 0 a) (setq m b)))
+    (rec-x86 form 0 m 0 0)
+    (setq r (if (and (/= want +no-reg+) (/= want 0) (/= want 2)) want (rec-temp-avoiding 0 2)))
+    (rec-mov r (if (= hi 1) 2 0))
+    (when save-dx (rec-x86 (x86-form-index 'pop.r64) 0 2 0 0))
+    (when save-ax (rec-x86 (x86-form-index 'pop.r64) 0 0 0 0))
+    r))
+
 (defun rec-temp-p (r)
   (declare (type u8 r))
   (and (< r 16) (logbitp r +rec-scratch-mask+)))

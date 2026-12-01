@@ -53,10 +53,28 @@ add: proved
 add/2: proved
 addc: proved
 addc/2: proved
+adde: proved
+adde/2: proved
+adde/3: proved
+addme: proved
+addme/2: proved
+addme/3: proved
+addze: proved
+addze/2: proved
+addze/3: proved
 subf: proved
 subf/2: proved
 subfc: proved
 subfc/2: proved
+subfe: proved
+subfe/2: proved
+subfe/3: proved
+subfme: proved
+subfme/2: proved
+subfme/3: proved
+subfze: proved
+subfze/2: proved
+subfze/3: proved
 neg: proved
 neg/2: proved
 mulli: proved
@@ -64,6 +82,10 @@ mullw: proved
 mullw/2: proved
 mulld: proved
 mulld/2: proved
+mulhd: proved
+mulhd/2: proved
+mulhdu: proved
+mulhdu/2: proved
 cmpi: proved
 cmp: proved
 cmpli: proved
@@ -229,7 +251,7 @@ fmr: proved
 fneg: proved
 fabs: proved
 fnabs: proved
-ppu -> x86-64: 187 coverings, 187 proved, 0 refuted, 0 unknown, 0 unsupported
+ppu -> x86-64: 209 coverings, 209 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted

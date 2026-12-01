@@ -308,12 +308,14 @@
 
   (defun x86-tiles ()
     (or *x86-tiles*
-        (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles)))))
+        (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles) (x86-carry-tiles)
+                                  (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
 
   ;; ---- tiles for the search only ---------------------------------------------------
-  ;; Forms whose meaning the search and the prover can use but the
-  ;; recompiler cannot emit yet (src/rec/gen.lisp emits one result in an
-  ;; operand register, and the SETcc/CMOVcc pairs):
+  ;; Forms whose meaning the search and the prover can use. The recompiler
+  ;; emits the carry pairs and a one-operand MUL's or IMUL's RDX or RAX
+  ;; (src/rec/gen.lisp; X86-TILES holds those), not yet the other results
+  ;; in an implicit register:
   ;;
   ;;  - (:out form result): one result of a form with several, or with a
   ;;    result in an implicit register: MUL's and IMUL's RDX (the high half
@@ -327,11 +329,12 @@
   ;;    consumer's own carry out or overflow, as a 0/1 value (then SETB or
   ;;    SETO, and MOVZX r32, r/m8).
   ;;
-  ;; X86-SEARCH-TILES lists them, X86-ALL-TILES is every tile: the search
-  ;; (ppcx86s.lisp) and the provers use those, PPU-X86-SEARCH (the plans the
-  ;; recompiler emits) only X86-TILES. They are :COVER-ONLY: the covers try
-  ;; them, the enumeration of SYNTH-COVER does not (a pair of four operands
-  ;; would multiply its work for every spec).
+  ;; X86-SEARCH-TILES lists the (:out ...) ones it does not emit, X86-ALL-TILES is every
+  ;; tile: the search (ppcx86s.lisp) and the provers use those, the plans
+  ;; the recompiler emits (PPU-X86-SEARCH's tree cover) only X86-TILES. They
+  ;; are :COVER-ONLY: the covers try them, the enumeration of SYNTH-COVER
+  ;; does not (a pair of four operands would multiply its work for every
+  ;; spec).
 
   (defun mentions-name-p (x name)
     "does X mention a symbol named NAME (any package)?"
@@ -435,6 +438,15 @@
                               :body (second r))
                         out)))))))))
 
+  (defun x86-out-emitted-p (tile)
+    "does the recompiler emit TILE, (:out form result): a one-operand MUL's
+     or IMUL's (r/m64) high half (RDX) or low (RAX), its other operand RAX
+     (src/rec/gen.lisp, emit.lisp's REC-MUL-HIGH)"
+    (let ((op (getf tile :op)))
+      (and (member (symbol-name (second op)) '("MUL.R/M64" "IMUL.R/M64") :test #'string=)
+           (member (symbol-name (third op)) '("RDX" "RAX") :test #'string=)
+           (= (count-if #'x86-implicit-gpr-p (getf tile :params)) 1))))
+
   (defun x86-carry-tiles ()
     "(:cf producer consumer), (:cfout producer consumer) and (:ofout
      producer consumer) tiles, one per meaning"
@@ -491,7 +503,7 @@
 
   (defun x86-search-tiles ()
     "the tiles for the search only (above)"
-    (or *x86-search-tiles* (setq *x86-search-tiles* (append (x86-out-tiles) (x86-carry-tiles)))))
+    (or *x86-search-tiles* (setq *x86-search-tiles* (remove-if #'x86-out-emitted-p (x86-out-tiles)))))
 
   (defun x86-all-tiles ()
     "every tile: X86-TILES and X86-SEARCH-TILES"
@@ -714,7 +726,7 @@
       ;; a result in an implicit register: a MOV into each implicit register
       ;; read and one out of the result's
       ((and (consp op) (eq (car op) :out))
-       (let ((tile (find op (x86-search-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
+       (let ((tile (find op (x86-all-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
          (+ (x86-cost (second op) nil)
             (* (x86-cost 'isa.x86::mov.r64.r/m64 nil)
                (+ (count-if #'x86-implicit-gpr-p (getf tile :params))
