@@ -50,4 +50,13 @@ ldbe: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (MEM-READ 32 (WRAP 16 (:REG 
   writes (((:REG CORE::RD) MEM-READ 32 (WRAP 16 (:REG CORE::RA))))
 which: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (+ (PROGN 2) (PROGN 20) (IF T 100 0)))))
   writes (((:REG CORE::RD) + 2 20 100))
+flags.c is bit 0 of flags: proved
+flags.crf[i] is bits 28 - 4i of flags: proved
+flags.c is bit 1 of flags (false): refuted
+vi0 reads 0: proved
+vi1 reads 0 (false): refuted
+wide[a] = wide[b] when a = b: proved
+wide[a] = vi[a] (false): refuted
+a 16-bit vi register is below 2^16: proved
+no ISA in scope: unsupported
 [exit 0]
