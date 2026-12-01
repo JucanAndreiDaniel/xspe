@@ -3,13 +3,10 @@
 
 (defpackage :isa.rsx
   (:use :cl :core)
-  ;; the method registers' REG, not core's register files (docs/norm.md):
-  ;; deprecated, to be renamed
-  (:shadow #:reg)
   (:export
     ;; the method form and its table (defrsx.lisp)
     #:defmethod-rsx #:defmethods-rsx #:define-rsx-registers #:defrsx-derive #:define-rsx-enum
-    #:rsx->gfx #:reg
+    #:rsx->gfx #:mreg
     #:*rsx-methods* #:rsx-find-method #:rsx-method-at #:rsx-method-name-at #:rsx-sem-body #:rsx-writes
     #:rmi-name #:rmi-class #:rmi-base #:rmi-count #:rmi-stride #:rmi-fn #:rmi-doc
     #:*rsx-memory-fields* #:rsx-host-fields

@@ -96,13 +96,13 @@
   "register WHAT (0 pitch, 1 offset, 2 DMA object) of colour surface I"
   (declare (type rsx rsx) (type u8 what i))
   (case what
-    (0 (case i (0 (reg NV4097_SET_SURFACE_PITCH_A)) (1 (reg NV4097_SET_SURFACE_PITCH_B))
-         (2 (reg NV4097_SET_SURFACE_PITCH_C)) (otherwise (reg NV4097_SET_SURFACE_PITCH_D))))
-    (1 (case i (0 (reg NV4097_SET_SURFACE_COLOR_AOFFSET)) (1 (reg NV4097_SET_SURFACE_COLOR_BOFFSET))
-         (2 (reg NV4097_SET_SURFACE_COLOR_COFFSET)) (otherwise (reg NV4097_SET_SURFACE_COLOR_DOFFSET))))
+    (0 (case i (0 (mreg NV4097_SET_SURFACE_PITCH_A)) (1 (mreg NV4097_SET_SURFACE_PITCH_B))
+         (2 (mreg NV4097_SET_SURFACE_PITCH_C)) (otherwise (mreg NV4097_SET_SURFACE_PITCH_D))))
+    (1 (case i (0 (mreg NV4097_SET_SURFACE_COLOR_AOFFSET)) (1 (mreg NV4097_SET_SURFACE_COLOR_BOFFSET))
+         (2 (mreg NV4097_SET_SURFACE_COLOR_COFFSET)) (otherwise (mreg NV4097_SET_SURFACE_COLOR_DOFFSET))))
     (otherwise
-     (case i (0 (reg NV4097_SET_CONTEXT_DMA_COLOR_A)) (1 (reg NV4097_SET_CONTEXT_DMA_COLOR_B))
-       (2 (reg NV4097_SET_CONTEXT_DMA_COLOR_C)) (otherwise (reg NV4097_SET_CONTEXT_DMA_COLOR_D))))))
+     (case i (0 (mreg NV4097_SET_CONTEXT_DMA_COLOR_A)) (1 (mreg NV4097_SET_CONTEXT_DMA_COLOR_B))
+       (2 (mreg NV4097_SET_CONTEXT_DMA_COLOR_C)) (otherwise (mreg NV4097_SET_CONTEXT_DMA_COLOR_D))))))
 
 (defun rsx-surface-targets (target)
   "the colour surfaces a CELL_GCM_SURFACE_TARGET_ value enables, as a mask (bit i surface i)"
@@ -118,11 +118,11 @@
 
 (defrsx-derive rsx-derive-surface ()
   "attachments, their formats, the render area and the sample count, from the surface registers"
-  (let* ((format (reg NV4097_SET_SURFACE_FORMAT))
+  (let* ((format (mreg NV4097_SET_SURFACE_FORMAT))
          (color (rsx-color-format-code (ldb (byte 5 0) format)))
          (depth (ldb (byte 3 5) format))
          (aa (ldb (byte 4 12) format))
-         (targets (rsx-surface-targets (reg NV4097_SET_SURFACE_COLOR_TARGET)))
+         (targets (rsx-surface-targets (mreg NV4097_SET_SURFACE_COLOR_TARGET)))
          (n (integer-length targets)))
     (dotimes (i 4)
       (if (logbitp i targets)
@@ -134,15 +134,15 @@
                 (gs attachment i pitch) 0)))
     (setf (gs color-target count) n
           (gs blend count) n)
-    (let ((vk (rsx-depth-format-code depth (ldb (byte 1 12) (reg NV4097_SET_CONTROL0)))))
+    (let ((vk (rsx-depth-format-code depth (ldb (byte 1 12) (mreg NV4097_SET_CONTROL0)))))
       (setf (gs depth-target format) vk
             (gs depth-target stencil-format) (if (= depth 2) vk 0)
             (gs depth-attachment address) (if (= depth 0) 0
-                                              (rsx-address rsx (reg NV4097_SET_CONTEXT_DMA_ZETA)
-                                                           (reg NV4097_SET_SURFACE_ZETA_OFFSET)))
-            (gs depth-attachment pitch) (reg NV4097_SET_SURFACE_PITCH_Z)))
+                                              (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_ZETA)
+                                                           (mreg NV4097_SET_SURFACE_ZETA_OFFSET)))
+            (gs depth-attachment pitch) (mreg NV4097_SET_SURFACE_PITCH_Z)))
     (setf (gs multisample samples) (case aa (3 2) ((4 5) 4) (otherwise 1)))
-    (let ((h (reg NV4097_SET_SURFACE_CLIP_HORIZONTAL)) (v (reg NV4097_SET_SURFACE_CLIP_VERTICAL)))
+    (let ((h (mreg NV4097_SET_SURFACE_CLIP_HORIZONTAL)) (v (mreg NV4097_SET_SURFACE_CLIP_VERTICAL)))
       (setf (gs pass x) (ldb (byte 16 0) h) (gs pass width) (ldb (byte 16 16) h)
             (gs pass y) (ldb (byte 16 0) v) (gs pass height) (ldb (byte 16 16) v)))))
 
@@ -174,9 +174,9 @@
 ;; and z_w = (max - min) z + min (TODO: the window origin flips y)
 (defrsx-derive rsx-derive-viewport ()
   "viewport 0 from the scale and offset"
-  (let ((sx (bits-f32 (reg NV4097_SET_VIEWPORT_SCALE 0))) (ox (bits-f32 (reg NV4097_SET_VIEWPORT_OFFSET 0)))
-        (sy (bits-f32 (reg NV4097_SET_VIEWPORT_SCALE 1))) (oy (bits-f32 (reg NV4097_SET_VIEWPORT_OFFSET 1)))
-        (sz (bits-f32 (reg NV4097_SET_VIEWPORT_SCALE 2))) (oz (bits-f32 (reg NV4097_SET_VIEWPORT_OFFSET 2))))
+  (let ((sx (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 0))) (ox (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 0)))
+        (sy (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 1))) (oy (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 1)))
+        (sz (bits-f32 (mreg NV4097_SET_VIEWPORT_SCALE 2))) (oz (bits-f32 (mreg NV4097_SET_VIEWPORT_OFFSET 2))))
     (setf (gs viewport count) 1
           (gs viewport 0 x) (- ox sx) (gs viewport 0 width) (* 2.0 sx)
           (gs viewport 0 y) (- oy sy) (gs viewport 0 height) (* 2.0 sy)
@@ -200,8 +200,8 @@
 
 (defrsx-derive rsx-derive-scissor ()
   "scissor 0: the scissor rectangle within the viewport clip"
-  (let ((sh (reg NV4097_SET_SCISSOR_HORIZONTAL)) (sv (reg NV4097_SET_SCISSOR_VERTICAL))
-        (vh (reg NV4097_SET_VIEWPORT_HORIZONTAL)) (vv (reg NV4097_SET_VIEWPORT_VERTICAL)))
+  (let ((sh (mreg NV4097_SET_SCISSOR_HORIZONTAL)) (sv (mreg NV4097_SET_SCISSOR_VERTICAL))
+        (vh (mreg NV4097_SET_VIEWPORT_HORIZONTAL)) (vv (mreg NV4097_SET_VIEWPORT_VERTICAL)))
     (setf (gs scissor count) 1
           (gs scissor 0 x) (rsx-span-start sh vh) (gs scissor 0 width) (rsx-span-length sh vh)
           (gs scissor 0 y) (rsx-span-start sv vv) (gs scissor 0 height) (rsx-span-length sv vv))))
@@ -258,7 +258,7 @@
 
 (defun rsx-two-sided (rsx)
   (declare (type rsx rsx))
-  (/= (reg NV4097_SET_TWO_SIDED_STENCIL_TEST_ENABLE) 0))
+  (/= (mreg NV4097_SET_TWO_SIDED_STENCIL_TEST_ENABLE) 0))
 
 ;; (define-stencil-methods front back field expression-of-value): FRONT sets
 ;; face 0 (and face 1 unless two-sided), BACK sets face 1 when two-sided
@@ -291,19 +291,19 @@
   "the back face from its own registers, or from the front face's"
   (let ((two (/= value 0)))
     (setf (gs stencil-face 1 write-mask)
-          (ldb (byte 8 0) (if two (reg NV4097_SET_BACK_STENCIL_MASK) (reg NV4097_SET_STENCIL_MASK)))
+          (ldb (byte 8 0) (if two (mreg NV4097_SET_BACK_STENCIL_MASK) (mreg NV4097_SET_STENCIL_MASK)))
           (gs stencil-face 1 compare)
-          (rsx->gfx compare-op (if two (reg NV4097_SET_BACK_STENCIL_FUNC) (reg NV4097_SET_STENCIL_FUNC)))
+          (rsx->gfx compare-op (if two (mreg NV4097_SET_BACK_STENCIL_FUNC) (mreg NV4097_SET_STENCIL_FUNC)))
           (gs stencil-face 1 reference)
-          (ldb (byte 8 0) (if two (reg NV4097_SET_BACK_STENCIL_FUNC_REF) (reg NV4097_SET_STENCIL_FUNC_REF)))
+          (ldb (byte 8 0) (if two (mreg NV4097_SET_BACK_STENCIL_FUNC_REF) (mreg NV4097_SET_STENCIL_FUNC_REF)))
           (gs stencil-face 1 compare-mask)
-          (ldb (byte 8 0) (if two (reg NV4097_SET_BACK_STENCIL_FUNC_MASK) (reg NV4097_SET_STENCIL_FUNC_MASK)))
+          (ldb (byte 8 0) (if two (mreg NV4097_SET_BACK_STENCIL_FUNC_MASK) (mreg NV4097_SET_STENCIL_FUNC_MASK)))
           (gs stencil-face 1 fail-op)
-          (rsx->gfx stencil-op (if two (reg NV4097_SET_BACK_STENCIL_OP_FAIL) (reg NV4097_SET_STENCIL_OP_FAIL)))
+          (rsx->gfx stencil-op (if two (mreg NV4097_SET_BACK_STENCIL_OP_FAIL) (mreg NV4097_SET_STENCIL_OP_FAIL)))
           (gs stencil-face 1 depth-fail-op)
-          (rsx->gfx stencil-op (if two (reg NV4097_SET_BACK_STENCIL_OP_ZFAIL) (reg NV4097_SET_STENCIL_OP_ZFAIL)))
+          (rsx->gfx stencil-op (if two (mreg NV4097_SET_BACK_STENCIL_OP_ZFAIL) (mreg NV4097_SET_STENCIL_OP_ZFAIL)))
           (gs stencil-face 1 pass-op)
-          (rsx->gfx stencil-op (if two (reg NV4097_SET_BACK_STENCIL_OP_ZPASS) (reg NV4097_SET_STENCIL_OP_ZPASS))))))
+          (rsx->gfx stencil-op (if two (mreg NV4097_SET_BACK_STENCIL_OP_ZPASS) (mreg NV4097_SET_STENCIL_OP_ZPASS))))))
 
 ;;; ---- alpha test, blending, colour masks, logic op --------------------------------------------------
 
@@ -378,9 +378,9 @@
 
 (defrsx-derive rsx-derive-cull ()
   (setf (gs raster cull-mode)
-        (if (= (reg NV4097_SET_CULL_FACE_ENABLE) 0)
+        (if (= (mreg NV4097_SET_CULL_FACE_ENABLE) 0)
             (gfx-code cull-mode none)
-            (rsx->gfx cull-mode (reg NV4097_SET_CULL_FACE)))))
+            (rsx->gfx cull-mode (mreg NV4097_SET_CULL_FACE)))))
 
 (defmethods-rsx ((NV4097_SET_CULL_FACE_ENABLE #x183C) (NV4097_SET_CULL_FACE #x1830)) (value)
   (rsx-derive-cull rsx))
@@ -444,7 +444,7 @@
           (gs vertex-binding i input-rate) (gfx-code input-rate vertex))
     (let ((n 0))
       (dotimes (a 16)
-        (unless (= (ldb (byte 4 4) (reg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT a)) 0)
+        (unless (= (ldb (byte 4 4) (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT a)) 0)
           (setq n (+ a 1))))
       (setf (gs vertex-binding count) n))))
 
@@ -457,7 +457,7 @@
   "the size of one component of array I (big-endian in memory), 0 when the array is off;
    a CMP array (one packed 32-bit word) counts as one component of 4 bytes"
   (declare (type rsx rsx) (type u8 i))
-  (let ((format (reg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i)))
+  (let ((format (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i)))
     (if (= (ldb (byte 4 4) format) 0)
         0
         (case (ldb (byte 4 0) format) ((1 3 5) 2) ((2 6) 4) ((4 7) 1) (otherwise 0)))))
@@ -465,17 +465,17 @@
 (defun rsx-vertex-element-bytes (rsx i)
   "the size of one element (vertex) of array I"
   (declare (type rsx rsx) (type u8 i))
-  (let ((format (reg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i)))
+  (let ((format (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i)))
     (if (= (ldb (byte 4 0) format) 6)
         4
         (* (rsx-vertex-component-bytes rsx i) (ldb (byte 4 4) format)))))
 
 (defrsx-derive rsx-derive-array-address ((i u8))
   "the guest address of array I"
-  (let ((offset (reg NV4097_SET_VERTEX_DATA_ARRAY_OFFSET i)))
+  (let ((offset (mreg NV4097_SET_VERTEX_DATA_ARRAY_OFFSET i)))
     (setf (gs vertex-buffer i address)
           (rsx-address rsx (ldb (byte 1 31) offset)
-                       (wrap 32 (+ (ldb (byte 31 0) offset) (reg NV4097_SET_VERTEX_DATA_BASE_OFFSET)))))))
+                       (wrap 32 (+ (ldb (byte 31 0) offset) (mreg NV4097_SET_VERTEX_DATA_BASE_OFFSET)))))))
 
 (defmethod-rsx NV4097_SET_VERTEX_DATA_ARRAY_OFFSET (#x1680 16 4) (value i)
   (rsx-derive-array-address rsx i))
@@ -488,8 +488,8 @@
   (NV4097_SET_INDEX_ARRAY_DMA #x1820 "location 0..3, type 4..11: 0 u32, 1 u16"))
 
 (defrsx-derive rsx-derive-index ()
-  (let ((dma (reg NV4097_SET_INDEX_ARRAY_DMA)))
-    (setf (gs index address) (rsx-address rsx (ldb (byte 4 0) dma) (reg NV4097_SET_INDEX_ARRAY_ADDRESS))
+  (let ((dma (mreg NV4097_SET_INDEX_ARRAY_DMA)))
+    (setf (gs index address) (rsx-address rsx (ldb (byte 4 0) dma) (mreg NV4097_SET_INDEX_ARRAY_ADDRESS))
           (gs index type) (if (= (ldb (byte 8 4) dma) 0) (gfx-code index-type uint32) (gfx-code index-type uint16)))))
 
 (defmethods-rsx ((NV4097_SET_INDEX_ARRAY_ADDRESS #x181C) (NV4097_SET_INDEX_ARRAY_DMA #x1820)) (value)
@@ -510,7 +510,7 @@
     (let ((gfx (rsx-gfx rsx)))
       (gfx-draw gfx (rsx-draw-kind rsx) (rsx-draw-count rsx) 1 (rsx-draw-first rsx)
                 (if (= (rsx-draw-kind rsx) (gfx-code draw-kind indexed))
-                    (ldb (byte 20 0) (reg NV4097_SET_VERTEX_DATA_BASE_INDEX))
+                    (ldb (byte 20 0) (mreg NV4097_SET_VERTEX_DATA_BASE_INDEX))
                     0)
                 0))
     (setf (rsx-draw-open rsx) 0)
@@ -550,7 +550,7 @@
   ;; the area: the scissor rectangle, as RPCS3's VKGSRender::clear does
   ;; (rpcs3/Emu/RSX/VK/VKGSRender.cpp, [RPCS3] in docs/refs.md); within the clear rectangle
   ;; when one is set (unverified: RPCS3 ignores the clear rectangle)
-  (let* ((h (reg NV4097_SET_CLEAR_RECT_HORIZONTAL)) (v (reg NV4097_SET_CLEAR_RECT_VERTICAL))
+  (let* ((h (mreg NV4097_SET_CLEAR_RECT_HORIZONTAL)) (v (mreg NV4097_SET_CLEAR_RECT_VERTICAL))
          (sx (max 0 (gs scissor 0 x))) (sy (max 0 (gs scissor 0 y)))
          (x (if (= (ldb (byte 16 16) h) 0) sx (max sx (ldb (byte 16 0) h))))
          (y (if (= (ldb (byte 16 16) v) 0) sy (max sy (ldb (byte 16 0) v))))
@@ -559,10 +559,10 @@
          (y2 (if (= (ldb (byte 16 16) v) 0) (+ sy (gs scissor 0 height))
                  (min (+ sy (gs scissor 0 height)) (+ (ldb (byte 16 0) v) (ldb (byte 16 16) v)))))
          (w (max 0 (- x2 x))) (ht (max 0 (- y2 y)))
-         (c (reg NV4097_SET_COLOR_CLEAR_VALUE)) (zs (reg NV4097_SET_ZSTENCIL_CLEAR_VALUE))
+         (c (mreg NV4097_SET_COLOR_CLEAR_VALUE)) (zs (mreg NV4097_SET_ZSTENCIL_CLEAR_VALUE))
          (mask (ldb (byte 4 4) value))
-         (targets (rsx-surface-targets (reg NV4097_SET_SURFACE_COLOR_TARGET)))
-         (z24 (= (ldb (byte 3 5) (reg NV4097_SET_SURFACE_FORMAT)) 2))
+         (targets (rsx-surface-targets (mreg NV4097_SET_SURFACE_COLOR_TARGET)))
+         (z24 (= (ldb (byte 3 5) (mreg NV4097_SET_SURFACE_FORMAT)) 2))
          (depth (if z24
                     (/ (float (ldb (byte 24 8) zs) 1.0) 16777215.0)
                     (/ (float (ldb (byte 16 0) zs) 1.0) 65535.0)))
@@ -594,24 +594,24 @@
 
 (defrsx-derive rsx-derive-vertex-program ()
   (setf (gs program vertex)
-        (logior (ash (rsx-program-uploads rsx) 16) (ldb (byte 16 0) (reg NV4097_SET_TRANSFORM_PROGRAM_START)))))
+        (logior (ash (rsx-program-uploads rsx) 16) (ldb (byte 16 0) (mreg NV4097_SET_TRANSFORM_PROGRAM_START)))))
 
 (defmethod-rsx NV4097_SET_TRANSFORM_PROGRAM_START #x1EA0 (value)
   (rsx-derive-vertex-program rsx))
 
 (defmethod-rsx NV4097_SET_TRANSFORM_PROGRAM (#x0B80 32 4) (value i)
   "word I mod 4 of the instruction at the load slot; the slot advances after word 3"
-  (let ((load (reg NV4097_SET_TRANSFORM_PROGRAM_LOAD)))
+  (let ((load (mreg NV4097_SET_TRANSFORM_PROGRAM_LOAD)))
     (when (< load (floor (rsx-program-words) 4))
       (setf (aref (rsx-program rsx) (+ (* load 4) (logand i 3))) value)
       (when (= (logand i 3) 3)
-        (setf (reg NV4097_SET_TRANSFORM_PROGRAM_LOAD) (+ load 1)))
+        (setf (mreg NV4097_SET_TRANSFORM_PROGRAM_LOAD) (+ load 1)))
       (setf (rsx-program-uploads rsx) (wrap 32 (+ (rsx-program-uploads rsx) 1)))
       (rsx-derive-vertex-program rsx))))
 
 (defmethod-rsx NV4097_SET_TRANSFORM_CONSTANT (#x1F00 32 4) (value i)
   "word I from the constant at the load index (the index does not advance)"
-  (let ((word (+ (* (reg NV4097_SET_TRANSFORM_CONSTANT_LOAD) 4) i)))
+  (let ((word (+ (* (mreg NV4097_SET_TRANSFORM_CONSTANT_LOAD) 4) i)))
     (when (< word (rsx-constant-words))
       (setf (aref (rsx-constants rsx) word) value))))
 
@@ -619,7 +619,7 @@
 
 (defun rsx-semaphore-4097 (rsx)
   (declare (type rsx rsx))
-  (rsx-address rsx (reg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (reg NV4097_SET_SEMAPHORE_OFFSET)))
+  (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET)))
 
 (defmethod-rsx NV4097_TEXTURE_READ_SEMAPHORE_RELEASE #x1D74 (value)
   "once the textures read so far are fetched: the value at the semaphore"

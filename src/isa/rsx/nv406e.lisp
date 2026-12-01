@@ -18,7 +18,7 @@
 
 (defun rsx-semaphore-406e (rsx)
   (declare (type rsx rsx))
-  (rsx-address rsx (reg NV406E_SET_CONTEXT_DMA_SEMAPHORE) (reg NV406E_SEMAPHORE_OFFSET)))
+  (rsx-address rsx (mreg NV406E_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV406E_SEMAPHORE_OFFSET)))
 
 (defmethod-rsx NV406E_SEMAPHORE_ACQUIRE #x0068 (value)
   (unless (= (mem-read 32 (rsx-semaphore-406e rsx)) value)
