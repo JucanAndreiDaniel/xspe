@@ -12,8 +12,9 @@
 
 (in-package :isa.mips)
 
-(defmipsmodel r5900
+(defmodel r5900 :family mips
   :doc "Toshiba/Sony R5900, the PS2's Emotion Engine core: MIPS III + EE (MMI, VU0 macro)"
   :level 3
   :xlen 64
   :features (:mmi :pipe1 :fpu-single :vu0))
+(defisa r5900 :width 32 :endian :little :state mips :doc "MIPS, the model r5900")

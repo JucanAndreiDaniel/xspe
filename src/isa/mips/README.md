@@ -17,10 +17,12 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
   lacks, are written by hand in `gte.lisp` from [PSXSPX].
 * **Models** (`model.lisp`, `model/<name>.lisp`): every model file the
   build loads (`XSPE_MIPS_MODELS`, default `r3000a;r5900`) is a model of
-  the build, because the PS2 needs both at once. Model-dependent forms
-  (`mips-model-case`, `mips-feature-case`, `mips-model-value`, and helpers
-  defined with `defmipsmacro`) are resolved when `defmips` expands, so each
-  model's stored semantics are its own, and the generated C tests no model.
+  the build, because the PS2 needs both at once; each is a core
+  `defmodel` of the family `mips` with its `defisa` (docs/norm.md, topic 9).
+  A body runs with its model's ISA in scope, so core's model forms
+  (`model-case`, `feature-case`, `model-value`, `model-has`) and the
+  helpers that read the model through their `&environment` (`set-gpr32`,
+  `xgpr` ...) expand for that model, and the generated C tests no model.
 * **State** (`state.lisp`): the union of what the models architect: 64-bit
   GPRs (a 32-bit model keeps them zero-extended; a 64-bit one sign-extends
   32-bit results, so MIPS I code computes the same on both), the R5900's
@@ -31,8 +33,8 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 | File | What |
 |---|---|
 | `package.lisp` | `ISA.MIPS` and its exports |
-| `model.lisp` | `defmipsmodel`, `defmipsmacro`, `mips-resolve`, `with-mips-model` |
-| `state.lisp` | the `mips` struct; `(gpr n)`, `set-gpr`, `set-gpr32`, `set-gprx`, `xgpr`, `sgpr`, `reg32`, `set-gpr-load`; `mips-load`/`mips-store` (little-endian), `vaddr`; `branch-to`, `branch-target`, `nullify`, `link-address`; `raise` and the exception codes |
+| `model.lisp` | `mips-models`, `mips-model-isa`, `mips-model-prop`, `with-mips-model`, `env-xlen` over core's models |
+| `state.lisp` | the `mips` struct; `(gpr n)`, `set-gpr`, `set-gpr32`, `set-gprx`, `xgpr`, `sgpr`, `xwrap`, `reg32`, `set-gpr-load`; `mips-load`/`mips-store` (little-endian), `vaddr`; `branch-to`, `branch-target`, `nullify`, `link-address`; `raise` and the exception codes |
 | `model/r3000a.lisp` | the PS1's CPU: MIPS I, 32-bit, `:load-delay`, `:gte` |
 | `model/r5900.lisp` | the PS2's EE core: MIPS III, 64-bit, `:mmi`, `:pipe1`, `:fpu-single`, `:vu0` |
 | `defmips.lisp` | `defmipsenc` (the table), `defmips` (semantics, per model) |
@@ -153,7 +155,7 @@ VU1; and run the IOP as an R3000A beside the EE.
 2. Write `(defmips name (:asm "mnemonic" operand...) (:doc "...") body)`,
    quoting the manual. Use the model helpers of `state.lisp` for anything
    whose meaning depends on the register width or the load delay, and
-   `(:only :r5900)` or `mips-model-case` where a model differs. Load the file
+   `(:only :r5900)` or `model-case` where a model differs. Load the file
    in `files.cmake` before `exec.lisp`.
 3. Add sample values to `tests/isa/mips/sem.lisp` (in every model that has
    the instruction) and an independent assembler's word to `enc.lisp`.

@@ -531,11 +531,12 @@ build), x86's host CPU, the cost models and RV64's extensions.
   (`<build>/gen/hostcpu.lisp`), `XSPE_COST_CPU` / `XSPE_COST_GPU` the
   cost models.
 
-The family-specific spellings (`defmipsmodel`, `mips-model-case`,
-`mips-feature-case`, `mips-model-value`, `defmipsmacro`,
-`with-mips-model`, `defhostcpu`, `x86-host-has-p`) become aliases of
-these and then go; PowerPC's (`defppcmodel`, `ppc-model-case`,
-`ppc-model-feature-case`, `ppc-model-value`) are gone.
+The family-specific spellings (`defhostcpu`, `x86-host-has-p`) become
+aliases of these and then go; PowerPC's (`defppcmodel`,
+`ppc-model-case`, `ppc-model-feature-case`, `ppc-model-value`) and MIPS's
+(`defmipsmodel`, `mips-model-case`, `mips-feature-case`,
+`mips-model-value`, `defmipsmacro`, `mips-resolve`) are gone, and
+`with-mips-model` is `with-isa` of the model's ISA.
 
 ## How isel, symexec and the prover read the forms
 

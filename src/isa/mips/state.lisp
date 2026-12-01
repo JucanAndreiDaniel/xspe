@@ -127,32 +127,38 @@
 (defmacro gpr (n) `(aref (mips-gpr cpu) ,n))
 (defmacro set-gpr (n v) `(unless (= ,n 0) (setf (gpr ,n) ,v)))
 
+;; The helpers below depend on the model: each reads it, through its
+;; &environment, where it expands (a DEFINSN body, WITH-MIPS-MODEL)
+
 ;; the XLEN-bit register value: (wrap 32 ...) of a 32-bit model's, a 64-bit model's whole
-(defmipsmacro xgpr (n)
-  (if (= (mips-model-prop :xlen) 32) `(wrap 32 (gpr ,n)) `(wrap 64 (gpr ,n))))
+(defmacro xgpr (n &environment env)
+  (if (= (env-xlen env) 32) `(wrap 32 (gpr ,n)) `(wrap 64 (gpr ,n))))
 
 ;; the register's value read as a signed XLEN-bit integer (slt, branches on sign)
-(defmipsmacro sgpr (n) `(sext ,(mips-model-prop :xlen) (gpr ,n)))
+(defmacro sgpr (n &environment env) `(sext ,(env-xlen env) (gpr ,n)))
+
+;; V cut to XLEN bits
+(defmacro xwrap (v &environment env) `(wrap ,(env-xlen env) ,v))
 
 ;; write V's low 32 bits as a 32-bit result: as it is in a 32-bit model,
 ;; sign-extended to 64 bits in a 64-bit model [MIPSIV] 1.4
-(defmipsmacro set-gpr32 (n v)
-  (if (= (mips-model-prop :xlen) 32)
+(defmacro set-gpr32 (n v &environment env)
+  (if (= (env-xlen env) 32)
       `(set-gpr ,n (wrap 32 ,v))
       `(set-gpr ,n (wrap 64 (sext 32 ,v)))))
 
 ;; write an XLEN-bit result (logical operations, which keep the width)
-(defmipsmacro set-gprx (n v) `(set-gpr ,n (wrap ,(mips-model-prop :xlen) ,v)))
+(defmacro set-gprx (n v &environment env) `(set-gpr ,n (wrap ,(env-xlen env) ,v)))
 
 ;; a value as an XLEN-bit register value: an address (pc + 8, link) or a
 ;; 32-bit word, sign-extended in a 64-bit model
-(defmipsmacro reg32 (v)
-  (if (= (mips-model-prop :xlen) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
+(defmacro reg32 (v &environment env)
+  (if (= (env-xlen env) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
 
 ;; the GPR written by a load: in a model with a load delay slot (:load-delay)
 ;; the value lands after the next instruction (exec.lisp), else at once
-(defmipsmacro set-gpr-load (n v)
-  (if (member :load-delay (mips-model-features))
+(defmacro set-gpr-load (n v &environment env)
+  (if (static-value '(model-has :load-delay) env)
       `(unless (= ,n 0) (setf (mips-ldr cpu) ,n (mips-ldv cpu) ,v))
       `(set-gpr ,n ,v)))
 

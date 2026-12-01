@@ -68,5 +68,5 @@
        ,@(loop for m in (mips-models)
                for enc = (mips-encoding name m)
                when (and enc (or (null only) (member m only)))
-                 collect `(definsn ,(mips-model-isa m) ,name ,enc ,@opts ,@(mips-resolve body m)))
+                 collect `(definsn ,(mips-model-isa m) ,name ,enc ,@opts ,@body))
        ',name)))
