@@ -526,7 +526,7 @@
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any value
-        ((and name (member name '("SPV-UNDEF" "UNDEFINED") :test #'string=))
+        ((and name (string= name "UNDEFINED"))
          (bv-input (or (const-int (first args) nil) 64)))
         ((and (macro-function op) (not (member name '("MEM-WRITE" "X86-STORE") :test #'string=)))
          (blast (macroexpand-1 x) env need))
