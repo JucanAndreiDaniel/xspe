@@ -11,9 +11,9 @@
 ;;;; At build time, for every RSX operation whose semantics is a result
 ;;;; written from a lane map of its sources,
 ;;;;   (vp-vec-write (fmap (a b) (* a b) (vp-src 0) (vp-src 1)))
-;;;; the lane body is covered by tiles: SPIR-V operations on v4f32 (a lane
-;;;; kind :f32) and v4bool (:bool), instantiated from their DEFSPV semantics,
-;;;; priced by the GPU cost model. The cheapest cover becomes a branch of a
+;;;; the lane body (guest.lisp's LANE-MAP) is covered by the SPIR-V host
+;;;; layer's float tiles (spv.lisp): operations on v4f32 (a lane kind :f32)
+;;;; and v4bool (:bool), priced by the GPU cost model. The cheapest cover becomes a branch of a
 ;;;; generated emitter (DEFINE-RSXSPV-EMITTERS): C, after ctil, that writes
 ;;;; those SPIR-V instructions for one decoded instruction at run time.
 ;;;; Leaves are the sources (and their x components splatted) and float
@@ -26,7 +26,7 @@
 ;;;; (*RSXSPV-FENV*: denormals and NaNs preserved), the guards that spell
 ;;;; IEEE behaviour out are the behaviour of the primitive itself: x / 0 is
 ;;;; FDIV's signed infinity (or NaN), the square root of a negative number
-;;;; FSQRT's NaN (*RSXSPV-TILE-RULES*, checked by tests/isel/rsxspv.lisp).
+;;;; FSQRT's NaN (spv.lisp's *SPV-FLOAT-RULES*, checked by tests/isel/rsxspv.lisp).
 ;;;; Pair policy (docs/shade.md): the precision Vulkan allows an operation
 ;;;; (spv-ulp, spv-inexact: division within 2.5 ULP, transcendentals) is
 ;;;; accepted for the RSX's, which is itself not exact; the GPU tests compare
@@ -41,16 +41,13 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(rsxspv-plans print-rsxspv-plans *rsxspv-tile-rules* rsxspv-tile-body rsxspv-normalise))
+  (export '(rsxspv-plans print-rsxspv-plans *rsxspv-fenv* rsxspv-tiles))
 
-  (pushnew "SPV-VMAP" *vocabulary-macros* :test #'string=)
   (dolist (m '("VP-SRC" "VP-SRCX" "FP-SRC" "FP-SRCX" "VP-VEC-WRITE" "VP-SCA-WRITE" "FP-WRITE"))
     (pushnew m *vocabulary-macros* :test #'string=))
 
   (defparameter *rsxspv-fenv* '(:denorm :preserve :nan :preserve)
     "the float environment the translated modules are matched under")
-
-  ;; ---- normalisation ------------------------------------------------------------------------------
 
   (defun expand-fmap (form)
     "FMAP forms (core vocabulary written for people) as the VMAP they are"
@@ -59,75 +56,9 @@
           ((eq (car form) 'fmap) (expand-fmap (macroexpand-1 form)))
           (t (mapcar #'expand-fmap form))))
 
-  (defun float-literals (x)
-    "float constants (FCONST) as their bits"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((eq (car x) 'fconst) (macroexpand-1 x))
-          (t (mapcar #'float-literals x))))
-
-  (defun rsxspv-normalise (body)
-    "a lane body (either side) in the one spelling the matcher compares"
-    (float-literals body))
-
-  ;; ---- the SPIR-V side: IEEE identities that drop guards (applied before CANON) ------------------
-
-  (defparameter *rsxspv-tile-rules*
-    `((precision (w n x) (isa.spirv::spv-ulp w n x) x)
-      (inherited (w x) (isa.spirv::spv-inexact w x) x)
-      ;; a guard whose result is the operation's own (x / 0, 1 / sqrt(0))
-      (same-result (c x) (if c x x) x)
-      (square-root (x) (if (and (= (fsign :f32 x) 1) (not (fzero-p :f32 x))) (fdefault-nan :f32) (fsqrt :f32 :rne x))
-       (fsqrt :f32 :rne x)))
-    "(name vars pattern replacement): the SPIR-V float semantics under
-     *RSXSPV-FENV* in the spelling of the plain primitive; each is an IEEE
-     identity (checked by tests/isel/rsxspv.lisp)")
-
-  (defun apply-tile-rules (x)
-    (let ((x (if (and (consp x) (not (eq (car x) 'quote))) (mapcar #'apply-tile-rules x) x)))
-      (dolist (r *rsxspv-tile-rules* x)
-        (destructuring-bind (name vars pattern replacement) r
-          (declare (ignore name))
-          (let ((b (unify pattern x vars nil)))
-            (unless (eq b :fail)
-              (return (apply-tile-rules (sublis b replacement)))))))))
-
-  (defun rsxspv-tile-body (op rtype ops)
-    "-> params and the lane body of SPIR-V operation OP as the matcher sees it"
-    (let* ((l (isa.spirv:spv-sem-lambda op rtype :ops ops :fenv *rsxspv-fenv*))
-           (l (canon (apply-tile-rules l))))
-      (multiple-value-bind (params body) (lane-lambda (car (last (cddr l))))
-        (and params (values params (rsxspv-normalise body))))))
-
-  (defun rsxspv-tile (op rkind okinds)
-    (flet ((ty (k) (if (eq k :bool) 'isa.spirv::v4bool 'isa.spirv::v4f32)))
-      (multiple-value-bind (params body) (rsxspv-tile-body op (ty rkind) (mapcar #'ty okinds))
-        (and params (not (mentions-p body '(undefined undefined-behavior)))
-             (list :op op :rkind rkind :params params :okinds okinds :body body)))))
-
-  (defvar *rsxspv-tiles* nil)
-
   (defun rsxspv-tiles ()
-    "float operations on v4f32, ordered comparisons to v4bool, the select"
-    (or *rsxspv-tiles*
-        (setq *rsxspv-tiles*
-              (remove nil
-                      (append
-                       (mapcar (lambda (op) (rsxspv-tile op :f32 '(:f32 :f32)))
-                               '("OpFAdd" "OpFSub" "OpFMul" "OpFDiv" (glsl "Pow")))
-                       (mapcar (lambda (op) (rsxspv-tile op :f32 '(:f32)))
-                               '("OpFNegate" (glsl "FAbs") (glsl "Floor") (glsl "Sqrt") (glsl "InverseSqrt")
-                                 (glsl "Exp2") (glsl "Log2") (glsl "Sin") (glsl "Cos")))
-                       (mapcar (lambda (op) (rsxspv-tile op :bool '(:f32 :f32)))
-                               '("OpFOrdEqual" "OpFOrdNotEqual" "OpFUnordNotEqual" "OpFOrdLessThan"
-                                 "OpFOrdGreaterThan" "OpFOrdLessThanEqual" "OpFOrdGreaterThanEqual"))
-                       (list (rsxspv-tile "OpSelect" :f32 '(:bool :f32 :f32))))))))
-
-  (defun rsxspv-tile-cost (op kind)
-    (let ((f (find-symbol "SPV-OP-COST-UNITS" :isa.spirv)))
-      (if (and f (fboundp f))
-          (or (funcall f op (if (eq kind :bool) 'isa.spirv::v4bool 'isa.spirv::v4f32)) 1000000)
-          1)))
+    "the SPIR-V host layer's float tiles (spv.lisp) under *RSXSPV-FENV*"
+    (spv-float-tiles *rsxspv-fenv*))
 
   ;; ---- the guest side -----------------------------------------------------------------------------
 
@@ -137,15 +68,12 @@
     (and (consp x) (member (symbol-name (car x)) '("VP-SRC" "VP-SRCX" "FP-SRC" "FP-SRCX") :test #'string=)))
 
   (defun rsxspv-lane-map (insn)
-    "-> lane params, the normalised lane body, the source forms; or nil when
-     the semantics is not a result written from a lane map of sources"
-    (let* ((body (insn-body insn)) (form (and (= (length body) 1) (car body))))
-      (when (and (consp form) (member (symbol-name (car form)) '("VP-VEC-WRITE" "VP-SCA-WRITE" "FP-WRITE")
-                                      :test #'string=))
-        (let ((v (canon (expand-fmap (second form)))))
-          (let ((parts (vmap-parts v)))
-            (when (and parts (= (first parts) 32) (every #'source-leaf-p (fourth parts)))
-              (values (second parts) (rsxspv-normalise (third parts)) (fourth parts))))))))
+    "-> lane params, the lane body, the source forms (LANE-MAP of its one
+     write); or nil when the semantics is not a result written from a lane
+     map of sources"
+    (let ((v (lane-write (insn-body insn) '("VP-VEC-WRITE" "VP-SCA-WRITE" "FP-WRITE"))))
+      (and v (lane-map (canon (expand-fmap v)) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
+                       :operand-p #'source-leaf-p))))
 
   (defun rsxspv-leaf-p (expr kind leaves)
     (and (eq kind :f32) (or (member expr leaves) (integerp expr))))
@@ -153,7 +81,7 @@
   (defun rsxspv-plans ()
     "for each RSX shader operation: (isa name cost ssa sources) with the SSA
      plan over lane leaves (sources, integer constants), or cost nil"
-    (let ((*tile-source* #'rsxspv-tiles) (*tile-cost* #'rsxspv-tile-cost) (*leaf-p* #'rsxspv-leaf-p)
+    (let ((*tile-source* #'rsxspv-tiles) (*tile-cost* #'spv-tile-cost) (*leaf-p* #'rsxspv-leaf-p)
           (*leaf-cost* nil) (*alternatives* nil) (*bind-target* nil) (*uwidth-leaf* nil) (out nil))
       (dolist (isa *rsxspv-isas*)
         (dolist (insn (isa-insn-list isa))

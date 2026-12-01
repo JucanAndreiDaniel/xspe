@@ -22,13 +22,17 @@
 ;;;;   - a field of a register (:flag F f [i]) is the bits DEFREGS declares
 ;;;;     (FIELD-POSITION), and the field writes of one register fold into one
 ;;;;     write of it (MERGE-FIELD-WRITES); a leaf's width is its register
-;;;;     file's or its field's (GUEST-UWIDTH-LEAF).
+;;;;     file's or its field's (GUEST-UWIDTH-LEAF);
+;;;;   - a vector instruction whose semantics is one write of a map of lanes
+;;;;     (LANE-WRITE, LANE-MAP: the SPU's, the RSX programs') gives its lane
+;;;;     body, the lane variables and the operands they stand for.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-register-fields guest-flag-field-p guest-assumptions guest-variant-assumptions
-            guest-writes guest-guards field-position merge-field-writes guest-uwidth-leaf))
+            guest-writes guest-guards field-position merge-field-writes guest-uwidth-leaf
+            lane-write lane-map))
 
   (defun asm-operand-names (insn)
     "the names of the fields INSN's assembler form takes as operands"
@@ -174,4 +178,40 @@
       (lambda (x)
         (cond ((and (consp x) (eq (car x) :reg)) (and (integerp w) w))
               ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
-              (t nil))))))
+              (t nil)))))
+
+  ;; ---- lane maps ---------------------------------------------------------------------
+
+  (defun lane-write (body &optional writes)
+    "the value of BODY's one form when it writes a register: (setf (:reg f)
+     V), or (W V) for W one of WRITES (the names of a guest's own write
+     forms, the RSX programs' VP-VEC-WRITE ...); nil otherwise"
+    (let ((form (and (= (length body) 1) (car body))))
+      (cond ((and (consp form) (eq (car form) 'setf) (consp (second form)) (eq (car (second form)) :reg)
+                  (= (length form) 3))
+             (third form))
+            ((and (consp form) (symbolp (car form)) (member (symbol-name (car form)) writes :test #'string=)
+                  (= (length form) 2))
+             (second form))
+            (t nil))))
+
+  (defun float-literals (x)
+    "X with its float constants (FCONST) as their bits"
+    (cond ((atom x) x)
+          ((eq (car x) 'quote) x)
+          ((eq (car x) 'fconst) (macroexpand-1 x))
+          (t (mapcar #'float-literals x))))
+
+  (defun lane-map (value fields &key (width 32) (operand-p (constantly t)))
+    "-> the lane variables, the lane body and the operands of VALUE, what a
+     vector instruction writes, when it is a map of WIDTH-bit lanes (a VMAP,
+     or a whole-register bitwise form) whose operands OPERAND-P accepts; its
+     immediates (uses of FIELDS, ((name . width) ...), that are no lane's)
+     lifted into splatted operands, its float constants their bits; nil
+     otherwise"
+    (let* ((v (or (bitwise-as-lanes value) value)) (parts (vmap-parts v)))
+      (when (and parts (= (first parts) width))
+        (destructuring-bind (w params body args) (vmap-parts (lift-immediates v (mapcar #'car fields) fields))
+          (declare (ignore w))
+          (when (every operand-p args)
+            (values params (float-literals body) args)))))))

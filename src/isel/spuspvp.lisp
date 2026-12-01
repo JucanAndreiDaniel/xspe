@@ -13,23 +13,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prove-spu-spv print-spu-spv-proofs))
 
-  (defun spu-lane-map (insn)
-    "-> lane params, lane body and operands of INSN's 32-bit lane map, as
-     SPU-TILINGS reads it; nil when it has none"
-    (let* ((body (insn-canon insn))
-           (fields (mapcar #'first (insn-fields insn)))
-           (form (and (= (length body) 1) (car body))))
-      (when (and (consp form) (eq (car form) 'setf) (equal (car (second form)) :reg)
-                 (bitwise-as-lanes (third form)))
-        (setq form (list 'setf (second form) (bitwise-as-lanes (third form)))))
-      (when (and (consp form) (eq (car form) 'setf) (equal (car (second form)) :reg)
-                 (vmap-parts (third form)) (= (first (vmap-parts (third form))) 32))
-        (destructuring-bind (w params body args)
-            (vmap-parts (lift-immediates (third form) fields
-                                         (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
-          (declare (ignore w))
-          (values params body args)))))
-
   (defun leaves-back (plan alist)
     "PLAN with each leaf found in ALIST ((operand . param) ...) as its lane param"
     (if (eq (car plan) :leaf)
@@ -37,9 +20,6 @@
           (if hit (list :leaf (cdr hit)) plan))
         (list* (first plan) (second plan) (third plan) (fourth plan)
                (mapcar (lambda (p) (leaves-back p alist)) (cddddr plan)))))
-
-  (defun spv-operand-value (kind x)
-    (if (eq kind :u32) `(wrap 32 ,x) x))
 
   (defun prove-spu-spv ()
     "((name status microseconds) ...) for every SPU lane covering"
@@ -50,7 +30,7 @@
                           (multiple-value-bind (params body args) (spu-lane-map (find-insn 'isa.spu::spu name))
                             (let ((host (catch 'unprovable
                                           (plan-expr (leaves-back plan (mapcar #'cons args params))
-                                                     (spv-tiles) #'spv-operand-value))))
+                                                     (spv-int-tiles) #'spv-operand-value))))
                               (if (eq (car host) :unsupported)
                                   host
                                   (prove-same `(wrap 32 ,body) `(wrap 32 ,host)

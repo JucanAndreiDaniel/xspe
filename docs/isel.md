@@ -70,17 +70,25 @@ one front-end per pair:
 * `symexec.lisp`: what an instruction writes, by symbolic execution;
 * `guest.lisp`: the guest side every pair shares, from the instruction and
   its ISA's declarations: the register and flag fields, the assumed field
-  values (and the variants), the writes under them, the guards;
+  values (and the variants), the writes under them, the guards; and for a
+  vector instruction its one write of a map of lanes (`lane-write`,
+  `lane-map`: the lane body, its variables, the operands they stand for);
 * `host.lisp`: a host written with DEFINSN (MIPS, RV64): its instructions
   that write one register, or memory, as tiles (`insn-tiles`), the operand
   kinds and how a tile sees them (`insn-operand-value`), the cost while it
   has no cost model, one normal form by register width (`width-normal`);
+* `spv.lisp`: the SPIR-V host layer: a tile is one SPIR-V operation
+  instance on a four-lane vector (uvec4, vec4, bvec4), its lane body from
+  the operation's semantics (`spv-tile`); the integer set
+  (`spv-int-tiles`) and the float set under a module's float environment
+  (`spv-float-tiles`), the GPU cost model's price (`spv-tile-cost`) and
+  how a tile sees an operand (`spv-operand-value`), for every guest;
 * `spuspv.lisp` (SPU -> SPIR-V): `spu-matches` finds a single SPIR-V
   operation with the same meaning as an SPU instruction; `spu-tilings`
-  covers an SPU lane map with several, cheapest first. A tile is one
-  SPIR-V operation instance on uvec4 or bvec4. A pattern variable binds
-  any subtree, which is covered in turn, and the memoised cover with the
-  lowest cost wins;
+  covers an SPU lane map with several of the integer tiles, cheapest
+  first. A pattern variable binds any subtree, which is covered in turn,
+  and the memoised cover with the lowest cost wins; `rsxspv.lisp` covers
+  the RSX programs' lane maps with the float tiles;
 * `ppcx86.lisp` (PowerPC -> x86-64): below;
 * `prove.lisp`: every covering proved by SAT (below);
 * `verify.lisp`: what every pair checks its plans with: `prove-writes`,
