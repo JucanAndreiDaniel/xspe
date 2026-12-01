@@ -17,8 +17,8 @@
 
 (in-package :isa.ppc)
 
-(defmacro vscr-nj () `(bit-at (ppu-vscr cpu) 16))
-(defmacro set-sat () `(setf (ppu-vscr cpu) (logior (ppu-vscr cpu) 1)))
+(defmacro vscr-nj () `(reg-field vscr nj))
+(defmacro set-sat () `(set-reg-field vscr sat 1))
 
 ;; (vmap-sat w lo hi (lambda (args) expr) v...): lanes of expr clamped to
 ;; [lo, hi]; SAT is set when any lane was out of range
@@ -42,10 +42,10 @@
 ;; the common VX shape: vd <- f(va, vb)
 (defmacro defvx3 (name xo doc expr)
   `(defvx ,name ,xo "vd:5 va:5 vb:5" (vd va vb) ,doc
-     (let ((a (vr va)) (b (vr vb))) (declare (ignorable a b)) (setf (vr vd) ,expr))))
+     (let ((a (reg vr va)) (b (reg vr vb))) (declare (ignorable a b)) (set-reg vr vd ,expr))))
 (defmacro defvx2 (name xo doc expr)
   `(defvx ,name ,xo "vd:5 00000 vb:5" (vd vb) ,doc
-     (let ((b (vr vb))) (setf (vr vd) ,expr))))
+     (let ((b (reg vr vb))) (set-reg vr vd ,expr))))
 
 ;;; integer add and subtract
 
@@ -125,7 +125,7 @@
 (defvx3 vxor 1220 "Vector Logical XOR" (logxor a b))
 (defvx3 vnor 1284 "Vector Logical NOR" (wrap 128 (lognot (logior a b))))
 (defva vsel 42 "Vector Select"
-  (let ((c (vr vc))) (setf (vr vd) (logior (logand (vr vb) c) (logand (vr va) (wrap 128 (lognot c)))))))
+  (let ((c (reg vr vc))) (set-reg vr vd (logior (logand (reg vr vb) c) (logand (reg vr va) (wrap 128 (lognot c)))))))
 
 ;;; rotate and shift (lane counts are the low log2(w) bits of vB's lane)
 
@@ -154,14 +154,14 @@
 
 (defppu vsldoi ((4 6) "vd:5 va:5 vb:5 . shb:4" (44 6)) (:asm "vsldoi" vd va vb shb)
   (:doc "Vector Shift Left Double by Octet Immediate")
-  (setf (vr vd) (wrap 128 (ash (logior (ash (vr va) 128) (vr vb)) (- (* 8 shb) 128)))))
+  (set-reg vr vd (wrap 128 (ash (logior (ash (reg vr va) 128) (reg vr vb)) (- (* 8 shb) 128)))))
 
 ;;; compare (Rc = 1: CR6 <- all true, 0, all false, 0)
 
 (defmacro defvcmp (name xo doc w test)
   `(defppu ,name ((4 6) "vd:5 va:5 vb:5 rc:1" (,xo 10)) (:asm ,(ppu-mnemonic name) vd va vb) (:doc ,doc)
-     (let ((r (vmap ,w (lambda (x y) (if ,test (ones ,w) 0)) (vr va) (vr vb))))
-       (setf (vr vd) r)
+     (let ((r (vmap ,w (lambda (x y) (if ,test (ones ,w) 0)) (reg vr va) (reg vr vb))))
+       (set-reg vr vd r)
        (when (= rc 1)
          (set-cr-field 6 (logior (ash (b2i (= r (ones 128))) 3) (ash (b2i (= r 0)) 1)))))))
 
@@ -178,9 +178,9 @@
 ;;; permute, merge, splat
 
 (defva vperm 43 "Vector Permute"
-  (let ((a (vr va)) (b (vr vb)) (c (vr vc)))
-    (setf (vr vd) (vlanes 8 (i) (let ((k (bit-field (lane 8 c i) 0 5)))
-                                  (if (< k 16) (lane 8 a k) (lane 8 b (- k 16))))))))
+  (let ((a (reg vr va)) (b (reg vr vb)) (c (reg vr vc)))
+    (set-reg vr vd (vlanes 8 (i) (let ((k (bit-field (lane 8 c i) 0 5)))
+                                   (if (< k 16) (lane 8 a k) (lane 8 b (- k 16))))))))
 
 (defmacro defmerge (name xo w base doc)
   `(defvx3 ,name ,xo ,doc
@@ -193,17 +193,17 @@
 (defmerge vmrglw 396 32 2 "Vector Merge Low Word")
 
 (defvx vspltb 524 "vd:5 . uimm:4 vb:5" (vd vb uimm) "Vector Splat Byte"
-  (setf (vr vd) (vsplat 8 (lane 8 (vr vb) uimm))))
+  (set-reg vr vd (vsplat 8 (lane 8 (reg vr vb) uimm))))
 (defvx vsplth 588 "vd:5 .. uimm:3 vb:5" (vd vb uimm) "Vector Splat Halfword"
-  (setf (vr vd) (vsplat 16 (lane 16 (vr vb) uimm))))
+  (set-reg vr vd (vsplat 16 (lane 16 (reg vr vb) uimm))))
 (defvx vspltw 652 "vd:5 ... uimm:2 vb:5" (vd vb uimm) "Vector Splat Word"
-  (setf (vr vd) (vsplat 32 (lane 32 (vr vb) uimm))))
+  (set-reg vr vd (vsplat 32 (lane 32 (reg vr vb) uimm))))
 (defvx vspltisb 780 "vd:5 simm:5 00000" (vd simm) "Vector Splat Immediate Signed Byte"
-  (setf (vr vd) (vsplat 8 (sext 5 simm))))
+  (set-reg vr vd (vsplat 8 (sext 5 simm))))
 (defvx vspltish 844 "vd:5 simm:5 00000" (vd simm) "Vector Splat Immediate Signed Halfword"
-  (setf (vr vd) (vsplat 16 (sext 5 simm))))
+  (set-reg vr vd (vsplat 16 (sext 5 simm))))
 (defvx vspltisw 908 "vd:5 simm:5 00000" (vd simm) "Vector Splat Immediate Signed Word"
-  (setf (vr vd) (vsplat 32 (sext 5 simm))))
+  (set-reg vr vd (vsplat 32 (sext 5 simm))))
 
 ;;; pack and unpack
 ;;; a pack's lane i of width w comes from lane i of (vA || vB) of width 2w
@@ -264,15 +264,15 @@
 (defvmul vmulosh 328 16 1 t "Vector Multiply Odd Signed Halfword")
 
 (defva vmhaddshs 32 "Vector Multiply-High-Add Signed Halfword Saturate"
-  (setf (vr vd) (vmap-sat 16 -32768 32767
-                          (lambda (x y z) (+ (ash (* (sext 16 x) (sext 16 y)) -15) (sext 16 z)))
-                          (vr va) (vr vb) (vr vc))))
+  (set-reg vr vd (vmap-sat 16 -32768 32767
+                           (lambda (x y z) (+ (ash (* (sext 16 x) (sext 16 y)) -15) (sext 16 z)))
+                           (reg vr va) (reg vr vb) (reg vr vc))))
 (defva vmhraddshs 33 "Vector Multiply-High Round-Add Signed Halfword Saturate"
-  (setf (vr vd) (vmap-sat 16 -32768 32767
-                          (lambda (x y z) (+ (ash (+ (* (sext 16 x) (sext 16 y)) #x4000) -15) (sext 16 z)))
-                          (vr va) (vr vb) (vr vc))))
+  (set-reg vr vd (vmap-sat 16 -32768 32767
+                           (lambda (x y z) (+ (ash (+ (* (sext 16 x) (sext 16 y)) #x4000) -15) (sext 16 z)))
+                           (reg vr va) (reg vr vb) (reg vr vc))))
 (defva vmladduhm 34 "Vector Multiply-Low-Add Unsigned Halfword Modulo"
-  (setf (vr vd) (vmap 16 (lambda (x y z) (wrap 16 (+ (* x y) z))) (vr va) (vr vb) (vr vc))))
+  (set-reg vr vd (vmap 16 (lambda (x y z) (wrap 16 (+ (* x y) z))) (reg vr va) (reg vr vb) (reg vr vc))))
 
 ;; sum over the n lanes of width w inside word i of f(a lane, b lane)
 (defmacro word-sum (w i expr)
@@ -284,15 +284,14 @@
 
 (defmacro defvmsum (name xo w doc term &optional sat signed)
   `(defva ,name ,xo ,doc
-     (let ((a (vr va)) (b (vr vb)) (c (vr vc)))
-       (setf (vr vd)
-             ,(if sat
-                  `(let ((r (vlanes 32 (i) (saturate ,@sat (+ (word-sum ,w i ,term) ,(if signed '(sext 32 (lane 32 c i)) '(lane 32 c i))))))
-                         (o (vlanes 32 (i) (let ((s (+ (word-sum ,w i ,term) ,(if signed '(sext 32 (lane 32 c i)) '(lane 32 c i)))))
-                                             (b2i (or (< s ,(first sat)) (> s ,(second sat))))))))
-                     (when (/= o 0) (set-sat))
-                     r)
-                  `(vlanes 32 (i) (+ (word-sum ,w i ,term) (lane 32 c i))))))))
+     (let ((a (reg vr va)) (b (reg vr vb)) (c (reg vr vc)))
+       (set-reg vr vd ,(if sat
+                           `(let ((r (vlanes 32 (i) (saturate ,@sat (+ (word-sum ,w i ,term) ,(if signed '(sext 32 (lane 32 c i)) '(lane 32 c i))))))
+                                  (o (vlanes 32 (i) (let ((s (+ (word-sum ,w i ,term) ,(if signed '(sext 32 (lane 32 c i)) '(lane 32 c i)))))
+                                                      (b2i (or (< s ,(first sat)) (> s ,(second sat))))))))
+                              (when (/= o 0) (set-sat))
+                              r)
+                           `(vlanes 32 (i) (+ (word-sum ,w i ,term) (lane 32 c i))))))))
 
 (defvmsum vmsumubm 36 8 "Vector Multiply-Sum Unsigned Byte Modulo" (* x y))
 (defvmsum vmsummbm 37 8 "Vector Multiply-Sum Mixed Byte Modulo" (* (sext 8 x) y))
@@ -329,9 +328,9 @@
 ;;; VSCR
 
 (defvx mfvscr 1540 "vd:5 00000 00000" (vd) "Move From Vector Status and Control Register"
-  (setf (vr vd) (ppu-vscr cpu)))
+  (set-reg vr vd (reg vscr)))
 (defvx mtvscr 1604 "00000 00000 vb:5" (vb) "Move To Vector Status and Control Register"
-  (setf (ppu-vscr cpu) (logand (lane 32 (vr vb) 3) #x10001)))
+  (set-reg vscr (logand (lane 32 (reg vr vb) 3) #x10001)))
 
 ;;; single-precision lanes ([AVPEM] 3.2, p. 3-9 to 3-14): the primitives in
 ;;; :f32 rounded to nearest even (3.2.3), no status bits but SAT. The rules
@@ -375,21 +374,21 @@
 ;; exact (vA * vC) + vB; the Cell fuses it, [RPCS3] VMADDFP). The NaN order
 ;; is vA, vB, vC
 (defva-acb vmaddfp 46 "Vector Multiply-Add Floating-Point"
-  (setf (vr vd) (vmap 32 (lambda (x y z)
-                           (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
-                             (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
-                                 (vf-nan a b c)
-                                 (vf-out (ffma :f32 :rne a c b)))))
-                      (vr va) (vr vb) (vr vc))))
+  (set-reg vr vd (vmap 32 (lambda (x y z)
+                            (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
+                              (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
+                                  (vf-nan a b c)
+                                  (vf-out (ffma :f32 :rne a c b)))))
+                       (reg vr va) (reg vr vb) (reg vr vc))))
 ;; -(a * c - b), one rounding, a NaN result not negated
 (defva-acb vnmsubfp 47 "Vector Negative Multiply-Subtract Floating-Point"
-  (setf (vr vd) (vmap 32 (lambda (x y z)
-                           (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
-                             (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
-                                 (vf-nan a b c)
-                                 (let ((r (ffma :f32 :rne a c (fneg :f32 b))))
-                                   (vf-out (if (fnan-p :f32 r) r (fneg :f32 r)))))))
-                      (vr va) (vr vb) (vr vc))))
+  (set-reg vr vd (vmap 32 (lambda (x y z)
+                            (let ((a (vf-in x)) (b (vf-in y)) (c (vf-in z)))
+                              (if (or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c))
+                                  (vf-nan a b c)
+                                  (let ((r (ffma :f32 :rne a c (fneg :f32 b))))
+                                    (vf-out (if (fnan-p :f32 r) r (fneg :f32 r)))))))
+                       (reg vr va) (reg vr vb) (reg vr vc))))
 
 ;; reciprocal and reciprocal square root: [AVPEM] bounds the estimates'
 ;; error (1/4096), this gives the correctly rounded 1/x and the reciprocal
@@ -427,11 +426,11 @@
 ;; integer lanes to float rounded to nearest, then divided by 2^uimm: exact,
 ;; the quotient stays normal ([AVPEM] vcfux, vcfsx)
 (defvx vcfux 778 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert From Unsigned Fixed-Point Word"
-  (setf (vr vd) (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne x) (f32-pow2 (- uimm))))
-                      (vr vb))))
+  (set-reg vr vd (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne x) (f32-pow2 (- uimm))))
+                       (reg vr vb))))
 (defvx vcfsx 842 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert From Signed Fixed-Point Word"
-  (setf (vr vd) (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne (sext 32 x)) (f32-pow2 (- uimm))))
-                      (vr vb))))
+  (set-reg vr vd (vmap 32 (lambda (x) (fmul :f32 :rne (int-to-f :f32 :rne (sext 32 x)) (f32-pow2 (- uimm))))
+                       (reg vr vb))))
 
 ;; float lanes * 2^uimm (exact, or an infinity that saturates the same) to
 ;; integers, truncated and saturated, SAT when saturated; a NaN gives 0
@@ -444,9 +443,9 @@
                                      (/= (logand (fflags fcvt-to-int :f32 :rtz x ,lo ,hi) +fflag-invalid+) 0))
                             (setq o 1))
                           (wrap 32 (fcvt-to-int :f32 :rtz x ,lo ,hi))))
-                   (vr vb))))
+                   (reg vr vb))))
      (when (= o 1) (set-sat))
-     (setf (vr vd) r)))
+     (set-reg vr vd r)))
 (defvx vctuxs 906 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert To Unsigned Fixed-Point Word Saturate"
   (vf-to-int 0 #xFFFFFFFF))
 (defvx vctsxs 970 "vd:5 uimm:5 vb:5" (vd vb uimm) "Vector Convert To Signed Fixed-Point Word Saturate"
@@ -466,8 +465,8 @@
                       (let ((a (vf-in x)) (b (vf-in y)))
                         (logior (ash (- 1 (fle :f32 a b)) 31)
                                 (ash (- 1 (fle :f32 (fneg :f32 b) a)) 30))))
-                 (vr va) (vr vb))))
-    (setf (vr vd) r)
+                 (reg vr va) (reg vr vb))))
+    (set-reg vr vd r)
     (when (= rc 1) (set-cr-field 6 (ash (b2i (= r 0)) 1)))))
 
 ;;; loads and stores (vector EAs are X-form; lvx/stvx ignore the low 4 bits)
@@ -478,31 +477,31 @@
   `(defppu ,name ((31 6) "vd:5 ra:5 rb:5" (,xo 10) ".") (:asm ,(ppu-mnemonic name) vd ra rb) (:doc ,doc)
      (let ((ea (vea))) ,@body)))
 
-(defvls lvx 103 "Load Vector Indexed" (setf (vr vd) (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
-(defvls lvxl 359 "Load Vector Indexed LRU" (setf (vr vd) (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
-(defvls stvx 231 "Store Vector Indexed" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (vr vd)))
-(defvls stvxl 487 "Store Vector Indexed LRU" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (vr vd)))
+(defvls lvx 103 "Load Vector Indexed" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
+(defvls lvxl 359 "Load Vector Indexed LRU" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
+(defvls stvx 231 "Store Vector Indexed" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
+(defvls stvxl 487 "Store Vector Indexed LRU" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
 
 ;; element loads leave the other elements of vD unchanged
 (defvls lvebx 7 "Load Vector Element Byte Indexed"
-  (setf (vr vd) (set-lane 8 (vr vd) (bit-field ea 0 4) (mem-read 8 ea))))
+  (set-reg vr vd (set-lane 8 (reg vr vd) (bit-field ea 0 4) (mem-read 8 ea))))
 (defvls lvehx 39 "Load Vector Element Halfword Indexed"
   (let ((a (logand ea (wrap 64 (lognot 1)))))
-    (setf (vr vd) (set-lane 16 (vr vd) (bit-field a 1 3) (mem-read 16 a)))))
+    (set-reg vr vd (set-lane 16 (reg vr vd) (bit-field a 1 3) (mem-read 16 a)))))
 (defvls lvewx 71 "Load Vector Element Word Indexed"
   (let ((a (logand ea (wrap 64 (lognot 3)))))
-    (setf (vr vd) (set-lane 32 (vr vd) (bit-field a 2 2) (mem-read 32 a)))))
+    (set-reg vr vd (set-lane 32 (reg vr vd) (bit-field a 2 2) (mem-read 32 a)))))
 (defvls stvebx 135 "Store Vector Element Byte Indexed"
-  (mem-write 8 ea (lane 8 (vr vd) (bit-field ea 0 4))))
+  (mem-write 8 ea (lane 8 (reg vr vd) (bit-field ea 0 4))))
 (defvls stvehx 167 "Store Vector Element Halfword Indexed"
-  (let ((a (logand ea (wrap 64 (lognot 1))))) (mem-write 16 a (lane 16 (vr vd) (bit-field a 1 3)))))
+  (let ((a (logand ea (wrap 64 (lognot 1))))) (mem-write 16 a (lane 16 (reg vr vd) (bit-field a 1 3)))))
 (defvls stvewx 199 "Store Vector Element Word Indexed"
-  (let ((a (logand ea (wrap 64 (lognot 3))))) (mem-write 32 a (lane 32 (vr vd) (bit-field a 2 2)))))
+  (let ((a (logand ea (wrap 64 (lognot 3))))) (mem-write 32 a (lane 32 (reg vr vd) (bit-field a 2 2)))))
 
 (defvls lvsl 6 "Load Vector for Shift Left"
-  (setf (vr vd) (vlanes 8 (i) (+ (bit-field ea 0 4) i))))
+  (set-reg vr vd (vlanes 8 (i) (+ (bit-field ea 0 4) i))))
 (defvls lvsr 38 "Load Vector for Shift Right"
-  (setf (vr vd) (vlanes 8 (i) (+ (- 16 (bit-field ea 0 4)) i))))
+  (set-reg vr vd (vlanes 8 (i) (+ (- 16 (bit-field ea 0 4)) i))))
 
 ;;; The Cell's left/right loads and stores (the model feature :vmx-left-right,
 ;;; model.lisp): not in other VMX implementations.
@@ -513,18 +512,18 @@
 (defmacro load-right () `(ash (mem-read 128 (logand ea (wrap 64 (lognot 15)))) (- (* 8 (- 16 (bit-field ea 0 4))))))
 (ppc-model-feature-case
   (:vmx-left-right
-   (defvls lvlx 519 "Load Vector Left Indexed" (setf (vr vd) (load-left)))
-   (defvls lvlxl 775 "Load Vector Left Indexed LRU" (setf (vr vd) (load-left)))
-   (defvls lvrx 551 "Load Vector Right Indexed" (setf (vr vd) (load-right)))
-   (defvls lvrxl 807 "Load Vector Right Indexed LRU" (setf (vr vd) (load-right)))))
+   (defvls lvlx 519 "Load Vector Left Indexed" (set-reg vr vd (load-left)))
+   (defvls lvlxl 775 "Load Vector Left Indexed LRU" (set-reg vr vd (load-left)))
+   (defvls lvrx 551 "Load Vector Right Indexed" (set-reg vr vd (load-right)))
+   (defvls lvrxl 807 "Load Vector Right Indexed LRU" (set-reg vr vd (load-right)))))
 
 ;; the leftmost 16 - (ea & 15) bytes of vS to ea...
 (defmacro store-left ()
-  `(let ((v (vr vd)) (sh (bit-field ea 0 4)))
+  `(let ((v (reg vr vd)) (sh (bit-field ea 0 4)))
      (dotimes (i (- 16 sh)) (mem-write 8 (+ ea i) (lane 8 v i)))))
 ;; ...and the rightmost (ea & 15) bytes to the start of ea's quadword
 (defmacro store-right ()
-  `(let ((v (vr vd)) (sh (bit-field ea 0 4)) (base (logand ea (wrap 64 (lognot 15)))))
+  `(let ((v (reg vr vd)) (sh (bit-field ea 0 4)) (base (logand ea (wrap 64 (lognot 15)))))
      (dotimes (i sh) (mem-write 8 (+ base i) (lane 8 v (+ (- 16 sh) i))))))
 (ppc-model-feature-case
   (:vmx-left-right
