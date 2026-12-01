@@ -8,9 +8,10 @@
 ;;;; User code runs in 64-bit mode (MSR[SF] = 1; the Cell's PPU, the cell
 ;;;; model, always), so every GPR result, CR0 comparison and branch address
 ;;;; is 64-bit. Effective addresses are 64-bit too; guest main memory
-;;;; (mem-read/mem-write) takes them modulo 2^32 (the PS3's user address
-;;;; space). The ISA and its state keep the name PPU (PowerPC processor
-;;;; unit) whatever the model; model.lisp has what differs between models.
+;;;; (mem/set-mem, in the model's byte order) takes them modulo 2^32 (the
+;;;; PS3's user address space). The ISA and its state keep the name PPU
+;;;; (PowerPC processor unit) whatever the model; model/<name>.lisp has what
+;;;; differs between models.
 ;;;;
 ;;;; Every macro below that touches the machine state refers to the variable
 ;;;; CPU, which definsn binds in every semantics body.
@@ -18,7 +19,7 @@
 (in-package :isa.ppc)
 
 (defisa ppu :width 32 :endian :big :state ppu
-  :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model.lisp)")
+  :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model/<name>.lisp)")
 
 ;;; (defppu name (piece...) options-and-body...) is (definsn ppu name ...)
 ;;; with the encoding string built from pieces: a string is copied, a list
@@ -47,6 +48,11 @@
 ;;; control flow (topic 4): the step sets npc to pc + 4, runs the
 ;;; instruction, then moves pc to npc when no exception is pending
 (defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
+
+;;; memory (topic 8): 64-bit effective addresses, in the model's byte order
+;;; (the Cell big-endian; little-endian mode is a model's, chosen at build
+;;; time, not MSR[LE] at run time)
+(defmem ppu :order (model-value :endian) :addr-width 64)
 
 ;;; MSB-0 views
 

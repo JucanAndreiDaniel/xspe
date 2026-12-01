@@ -481,26 +481,26 @@
        ,@options
        (let ((ea (vea))) ,@options-and-body))))
 
-(defvls lvx 103 "Load Vector Indexed" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
-(defvls lvxl 359 "Load Vector Indexed LRU" (set-reg vr vd (mem-read 128 (logand ea (wrap 64 (lognot 15))))))
-(defvls stvx 231 "Store Vector Indexed" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
-(defvls stvxl 487 "Store Vector Indexed LRU" (mem-write 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
+(defvls lvx 103 "Load Vector Indexed" (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15))))))
+(defvls lvxl 359 "Load Vector Indexed LRU" (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15))))))
+(defvls stvx 231 "Store Vector Indexed" (set-mem 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
+(defvls stvxl 487 "Store Vector Indexed LRU" (set-mem 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
 
 ;; element loads leave the other elements of vD unchanged
 (defvls lvebx 7 "Load Vector Element Byte Indexed"
-  (set-reg vr vd (set-lane 8 (reg vr vd) (bit-field ea 0 4) (mem-read 8 ea))))
+  (set-reg vr vd (set-lane 8 (reg vr vd) (bit-field ea 0 4) (mem 8 ea))))
 (defvls lvehx 39 "Load Vector Element Halfword Indexed"
   (let ((a (logand ea (wrap 64 (lognot 1)))))
-    (set-reg vr vd (set-lane 16 (reg vr vd) (bit-field a 1 3) (mem-read 16 a)))))
+    (set-reg vr vd (set-lane 16 (reg vr vd) (bit-field a 1 3) (mem 16 a)))))
 (defvls lvewx 71 "Load Vector Element Word Indexed"
   (let ((a (logand ea (wrap 64 (lognot 3)))))
-    (set-reg vr vd (set-lane 32 (reg vr vd) (bit-field a 2 2) (mem-read 32 a)))))
+    (set-reg vr vd (set-lane 32 (reg vr vd) (bit-field a 2 2) (mem 32 a)))))
 (defvls stvebx 135 "Store Vector Element Byte Indexed"
-  (mem-write 8 ea (lane 8 (reg vr vd) (bit-field ea 0 4))))
+  (set-mem 8 ea (lane 8 (reg vr vd) (bit-field ea 0 4))))
 (defvls stvehx 167 "Store Vector Element Halfword Indexed"
-  (let ((a (logand ea (wrap 64 (lognot 1))))) (mem-write 16 a (lane 16 (reg vr vd) (bit-field a 1 3)))))
+  (let ((a (logand ea (wrap 64 (lognot 1))))) (set-mem 16 a (lane 16 (reg vr vd) (bit-field a 1 3)))))
 (defvls stvewx 199 "Store Vector Element Word Indexed"
-  (let ((a (logand ea (wrap 64 (lognot 3))))) (mem-write 32 a (lane 32 (reg vr vd) (bit-field a 2 2)))))
+  (let ((a (logand ea (wrap 64 (lognot 3))))) (set-mem 32 a (lane 32 (reg vr vd) (bit-field a 2 2)))))
 
 (defvls lvsl 6 "Load Vector for Shift Left"
   (set-reg vr vd (vlanes 8 (i) (+ (bit-field ea 0 4) i))))
@@ -511,9 +511,9 @@
 ;;; model/cell.lisp): not in other VMX implementations.
 
 ;; the bytes from ea to the end of its quadword, left justified, zero filled
-(defmacro load-left () `(wrap 128 (ash (mem-read 128 (logand ea (wrap 64 (lognot 15)))) (* 8 (bit-field ea 0 4)))))
+(defmacro load-left () `(wrap 128 (ash (mem 128 (logand ea (wrap 64 (lognot 15)))) (* 8 (bit-field ea 0 4)))))
 ;; the bytes of ea's quadword before ea, right justified
-(defmacro load-right () `(ash (mem-read 128 (logand ea (wrap 64 (lognot 15)))) (- (* 8 (- 16 (bit-field ea 0 4))))))
+(defmacro load-right () `(ash (mem 128 (logand ea (wrap 64 (lognot 15)))) (- (* 8 (- 16 (bit-field ea 0 4))))))
 (defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
 (defvls lvlxl 775 "Load Vector Left Indexed LRU" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
 (defvls lvrx 551 "Load Vector Right Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-right)))
@@ -522,11 +522,11 @@
 ;; the leftmost 16 - (ea & 15) bytes of vS to ea...
 (defmacro store-left ()
   `(let ((v (reg vr vd)) (sh (bit-field ea 0 4)))
-     (dotimes (i (- 16 sh)) (mem-write 8 (+ ea i) (lane 8 v i)))))
+     (dotimes (i (- 16 sh)) (set-mem 8 (+ ea i) (lane 8 v i)))))
 ;; ...and the rightmost (ea & 15) bytes to the start of ea's quadword
 (defmacro store-right ()
   `(let ((v (reg vr vd)) (sh (bit-field ea 0 4)) (base (logand ea (wrap 64 (lognot 15)))))
-     (dotimes (i sh) (mem-write 8 (+ base i) (lane 8 v (+ (- 16 sh) i))))))
+     (dotimes (i sh) (set-mem 8 (+ base i) (lane 8 v (+ (- 16 sh) i))))))
 (defvls stvlx 647 "Store Vector Left Indexed" (:feature :vmx-left-right) (store-left))
 (defvls stvlxl 903 "Store Vector Left Indexed LRU" (:feature :vmx-left-right) (store-left))
 (defvls stvrx 679 "Store Vector Right Indexed" (:feature :vmx-left-right) (store-right))
