@@ -79,7 +79,7 @@
 (defmips mfc0 (:only :r3000a) (:asm "mfc0" rt rd) (:doc "Move From Coprocessor 0")
   (cond ((and (< rd 16) (not (r3k-cop0-usable))) (raise-cpu 0))
         ((or (< rd 3) (= rd 4) (= rd 10)) (raise +exc-illegal+))
-        (t (set-gpr-load rt (reg cop0 rd)))))
+        (t (set-reg-load gpr rt (reg cop0 rd)))))
 
 ;; MTC0: "cop0datRd = rt", the read-only bits and registers kept: SR's
 ;; unused bits 6-7, 23-24, 26-27 stay zero, Cause takes Sw (bits 8-9) only,

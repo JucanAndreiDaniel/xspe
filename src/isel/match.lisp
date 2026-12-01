@@ -55,7 +55,7 @@
   (defparameter *canon-expand*
     '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS"
       "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
-      "SET-REG-FIELD" "BRANCH-TO"
+      "SET-REG-FIELD" "BRANCH-TO" "SET-REG-LOAD"
       ;; arithmetic helpers no host tile names yet: their definitions
       "MULH" "AS-INT")
     "core forms CANON expands (those that depend on it, for the ISA in scope)")
