@@ -3,8 +3,6 @@
 
 (defpackage :isa.spu
   (:use :cl :core)
-  ;; its own BRANCH-TO, not core's (docs/norm.md): deprecated until converted
-  (:shadow #:branch-to)
   (:export
     #:spu #:make-spu #:spu-p #:copy-spu #:spu-gpr #:spu-ls #:spu-pc #:spu-npc #:spu-fpscr #:spu-srr0
     #:spu-status #:spu-stop-code #:spu-wait-ch #:spu-insn-count #:spu-event-stat #:spu-event-mask

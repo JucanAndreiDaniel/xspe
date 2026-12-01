@@ -2,7 +2,7 @@
 
 | File | Contents |
 |---|---|
-| `state.lisp` | `spu` struct, `gpr`/`ls-read`/`ls-write`/`slot32`/`pref32`/`lane-mask`, `(defisa spu)`, `defspu` (instruction forms) |
+| `state.lisp` | `spu` struct, its `defregs spu` (GPR, FPSCR, SRR0), `ls-read`/`ls-write`/`slot32`/`pref32`/`lane-mask`, `(defisa spu)`, `defcontrol spu`, `defexceptions spu`, `defspu` (instruction forms); `gpr` is a deprecated alias for code outside an instruction |
 | `alu.lisp` | integer, logical, constants, shifts/rotates (lane and quadword), compares, selb/shufb, gather/fsm, insertion controls |
 | `float.lisp` | single and double precision, conversions, FPSCR: core's IEEE primitives (docs/float.md) with the SPU's rules |
 | `ls.lisp` | lqd/lqx/lqa/lqr, stqd/stqx/stqa/stqr |
@@ -19,9 +19,11 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
 
 ## Conventions
 
+* **Registers** are core's forms inside an instruction (`(reg gpr ra)`,
+  `(set-reg gpr rt v)`, `(reg fpscr)`; docs/norm.md, topic 1).
 * **Lanes** are big-endian (`src/core/vec.lisp`): word lane 0 is the
   preferred slot; the halfword preferred slot is halfword lane 1 (bytes 2-3).
-  Semantics use `vmap`/`vlanes`/`lane`/`vsplat` and the `bits.lisp` forms.
+  Semantics use `vmap`/`vlanes-be`/`lane-be`/`vsplat` and the `bits.lisp` forms.
   Results that go only to the preferred slot are `(pref32 x)` (0 elsewhere).
 * **Shifts** are exact integer shifts cut to the lane width
   (`(wrap 32 (ash x n))`, `(ash x (- n))`): counts that reach the width give
@@ -40,9 +42,12 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
   result is the default NaN `0x7FF8000000000000`.
 * **FPSCR**: the single-precision OVF UNF DIFF and DBZ, the double-precision
   OVF UNF INX INV NAN DENORM, per slice, sticky until fscrwr.
-* **Execution**: `spu-step` sets `npc = pc + 4`, runs the instruction, then
-  `pc = npc`. Status flags: `+spu-running+` 1, `+spu-stopped+` 2,
-  `+spu-halted+` 4, `+spu-waiting+` 8, `+spu-invalid+` 0x40.
+* **Execution**: `spu-step` sets `npc = pc + 4` (`step-begin`), runs the
+  instruction, then `pc = npc` (`step-end`); a branch is core's `branch-to`
+  (`defcontrol spu`: 18-bit, word aligned), relative targets `pc-rel`.
+  Status flags: `+spu-running+` 1, `+spu-stopped+` 2, `+spu-halted+` 4,
+  `+spu-waiting+` 8, `+spu-invalid+` 0x40; an invalid instruction is
+  `(raise :illegal)`, which `defexceptions spu` makes halted and invalid.
   `stop`/`stopd` clear running, set stopped and store the 14-bit code in
   `stop-code` (stopd: 0x3FFF); `npc` points after the stop.
 * **Channels**: a read from (write to) a channel whose count is 0 stalls:

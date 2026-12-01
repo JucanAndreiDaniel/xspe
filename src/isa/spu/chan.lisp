@@ -126,13 +126,13 @@
 (defspu rdch :rr #x00d (rt (ch ra))
   (if (= (spu-chcnt cpu ra) 0)
       (spu-stall cpu ra)
-      (setf (gpr rt) (pref32 (spu-rdch cpu ra)))))
+      (set-reg gpr rt (pref32 (spu-rdch cpu ra)))))
 (defspu wrch :rr #x10d ((ch ra) rt)
   (if (= (spu-chcnt cpu ra) 0)
       (spu-stall cpu ra)
       (spu-wrch cpu ra (slot32 rt))))
 (defspu rchcnt :rr #x00f (rt (ch ra))
-  (setf (gpr rt) (pref32 (spu-chcnt cpu ra))))
+  (set-reg gpr rt (pref32 (spu-chcnt cpu ra))))
 
 ;;; ---- the other side: what the PPU (or HLE) does through the problem state -----
 
