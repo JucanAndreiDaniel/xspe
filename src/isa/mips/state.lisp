@@ -169,12 +169,6 @@
 (defmacro reg32 (v &environment env)
   (if (= (env-xlen env) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
 
-;; the GPR written by a load: in a model with a load delay slot (:load-delay)
-;; the value lands after the next instruction (exec.lisp), else at once
-(defmacro set-gpr-load (n v &environment env)
-  (if (static-value '(model-has :load-delay) env)
-      `(unless (= ,n 0) (setf (mips-ldr cpu) ,n (mips-ldv cpu) ,v))
-      `(set-reg gpr ,n ,v)))
 
 ;;; ---- memory ------------------------------------------------------------------------
 
@@ -188,20 +182,19 @@
 (defmacro vaddr (base offset) `(wrap 32 (+ (reg gpr ,base) (sext 16 ,offset))))
 
 ;;; ---- control flow ------------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 4: one branch delay slot (a taken branch writes nnpc
+;;; and taken, core's branch-to; a branch-likely not taken skips its slot,
+;;; nullify), the delay slot's address as a relative branch's base (pc-rel),
+;;; the return address past the slot (link-address), and in a model with
+;;; :load-delay the load in flight (set-reg-load, exec.lisp)
 
-;; the instruction after the delay slot is at TARGET
-(defmacro branch-to (target)
-  `(setf (mips-nnpc cpu) (wrap 32 ,target) (mips-jmp cpu) 1))
+(defcontrol mips :pc (mips-pc cpu) :npc (mips-npc cpu) :nnpc (mips-nnpc cpu) :taken (mips-jmp cpu)
+  :delay 1 :load-delay (:reg (mips-ldr cpu) :value (mips-ldv cpu) :when (model-has :load-delay))
+  :addr-width 32 :insn-bytes 4 :rel-base :next)
 
 ;; a PC-relative branch's target: the delay slot's address plus offset * 4
-(defmacro branch-target (offset) `(+ (mips-pc cpu) 4 (ash (sext 16 ,offset) 2)))
-
-;; a branch-likely not taken: its delay slot is not executed [MIPSIV] (BEQL)
-(defmacro nullify ()
-  `(setf (mips-npc cpu) (mips-nnpc cpu) (mips-nnpc cpu) (wrap 32 (+ (mips-nnpc cpu) 4))))
-
-;; the return address of a link: past the delay slot
-(defmacro link-address () `(+ (mips-pc cpu) 8))
+(defmacro branch-target (offset) `(pc-rel (ash (sext 16 ,offset) 2)))
 
 ;; leave exception CODE for the run loop (+exc-...+)
 (defmacro raise (code) `(setf (mips-exc cpu) ,code))

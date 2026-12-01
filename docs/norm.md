@@ -558,10 +558,11 @@ expands the areas' macros. With the ISA in scope (`*isa-context*`,
 | `(model-case ...)` and the other model forms | resolved for the model in scope |
 | `(mem ...)`, `(set-mem ...)`, `(ea x)`, `(insn-pc)`, `(pc-rel o)`, `(link-address)` | expanded for the ISA in scope; an ordered `mem-read`/`mem-write` as the core memory's access, swapped where the order is not the layout's |
 | `(branch-to x)` | expanded for the ISA in scope: the write of `npc` (or of `nnpc` and `:taken`), so a conditional branch is that place chosen between its target and its old value |
+| `(set-reg-load f n v)` | expanded for the ISA in scope: the load in flight's register and value, or the register itself without a load delay |
 | `(mulh ...)`, `(as-int ...)` | their definitions (`ldb` of the product of the operands read signed or unsigned), until a host tile names `mulh` |
 
-symexec records `raise`, `nullify`, `set-reg-load`, `end-block` and
-`set-mem` as effects (never dropped, so an instruction
+symexec records `raise`, `nullify`, `end-block` and `set-mem` as
+effects (never dropped, so an instruction
 with one is not a plain tile), and reads a `(:rf ...)` or `(:flag ...)`
 place written earlier in the instruction as the value written.
 `split-traps` turns `(if TEST (raise ...) ELSE)` and `(when TEST (raise

@@ -103,7 +103,7 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
         (raise +exc-adel+)
-        (set-gpr-load rt (mips-load 64 a)))))
+        (set-reg-load gpr rt (mips-load 64 a)))))
 
 ;; SD: "memory[vAddr] <- GPR[rt]"
 (defmips sd (:asm "sd" rt (simm imm) rs) (:doc "Store Doubleword")
@@ -117,7 +117,7 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise +exc-adel+)
-        (set-gpr-load rt (mips-load 32 a)))))
+        (set-reg-load gpr rt (mips-load 32 a)))))
 
 ;; LDL/LDR: "merge the most (least) significant part of the unaligned
 ;; doubleword at vAddr into GPR[rt]". Little-endian, with s = vAddr2..0 and
@@ -129,13 +129,13 @@
   (let* ((a (vaddr rs imm))
          (d (mips-load 64 (logand a #xFFFFFFF8)))
          (k (* 8 (- 7 (wrap 3 a)))))
-    (set-gpr-load rt (logior (wrap 64 (ash d k)) (logand (reg gpr rt) (ones k))))))
+    (set-reg-load gpr rt (logior (wrap 64 (ash d k)) (logand (reg gpr rt) (ones k))))))
 
 (defmips ldr (:asm "ldr" rt (simm imm) rs) (:doc "Load Doubleword Right")
   (let* ((a (vaddr rs imm))
          (d (mips-load 64 (logand a #xFFFFFFF8)))
          (k (* 8 (wrap 3 a))))
-    (set-gpr-load rt (logior (ash d (- k)) (logand (reg gpr rt) (wrap 64 (lognot (ones (- 64 k)))))))))
+    (set-reg-load gpr rt (logior (ash d (- k)) (logand (reg gpr rt) (wrap 64 (lognot (ones (- 64 k)))))))))
 
 ;; SDL/SDR: the mirror images: SDL stores rt's top s+1 bytes at bytes 0..s
 ;; of D, SDR rt's low 8-s bytes at bytes s..7
