@@ -3,12 +3,15 @@
 ;;;;
 ;;;; For each PPU instruction the tree cover leaves to the interpreter, each
 ;;;; variant's writes are covered by the tree cover where it can, else by
-;;;; CEGIS (SYNTH-COVER, synth.lisp) over the x86 host layer's tiles
-;;;; (x86.lisp): a static choice in the write splits it, each branch
-;;;; synthesised under its test, which joins the samples' and the prover's
-;;;; assumption. Each candidate is proved against the write's expression in
-;;;; host memory terms; the whole variant is then proved against the raw
-;;;; guest semantics (PROVE-PPU-VARIANT, ppcx86p.lisp) like every other.
+;;;; tiling over its e-graph (PPU-EG-TILE, ppcx86e.lisp), else by CEGIS
+;;;; (SYNTH-PLAN, synth.lisp) over the x86 host layer's tiles (x86.lisp): a
+;;;; static choice in the write splits it, each branch synthesised under its
+;;;; test, which joins the samples' and the prover's assumption. Each
+;;;; candidate is proved against the write's expression in host memory
+;;;; terms; the whole variant is then proved against the raw guest semantics
+;;;; (PROVE-PPU-VARIANT, ppcx86p.lisp) like every other. The variants of one
+;;;; instruction share what was synthesised (*SYNTH-CACHE*), each reuse
+;;;; proved again under its own assumptions.
 
 (in-package :isel)
 
@@ -24,6 +27,9 @@
       (flet ((pre (tests) `(and ,@guards ,@tests ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) pins))))
         (synth-plan (static-split (simp `(wrap 64 ,e))) w
                     :fields fields :widths *field-widths* :pins pins
+                    :cover-fn (lambda (y)
+                                (multiple-value-bind (c plan) (cover y :i64 nil (make-hash-table :test 'equal))
+                                  (if c (values c plan) (ppu-eg-tile y :i64))))
                     :test-of (lambda (tests)
                                (let ((fn (eval `(function (lambda ,fields (declare (ignorable ,@fields)) ,(pre tests))))))
                                  (lambda (vs) (apply fn vs))))
@@ -36,7 +42,8 @@
 
   (defun ppu-synth-variants (insn)
     "INSN's variants (as PPU-X86-SEARCH's), every write covered or synthesised"
-    (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil))
+    (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
+          (*synth-cache* (make-hash-table :test 'equal)))
       (dolist (assume (ppu-variant-assumptions insn) (nreverse variants))
         (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
           (unless (or (eq effects :fail) (member effects seen :test #'equal)
@@ -55,11 +62,12 @@
                       variants))))))))
 
   (defun print-ppu-synth (&optional names)
-    "for the PPU instructions without a plan (or NAMES), the synthesised
-     variants, each proved against the raw guest semantics"
+    "for the PPU instructions without a plan (or NAMES, whatever their
+     plans), the synthesised variants, each proved against the raw guest
+     semantics"
     (x86-tiles)
     (with-ppu-x86
-      (let ((tree (ppu-x86-tilings)) (found 0) (proved 0) (*print-pretty* nil))
+      (let ((tree (and (null names) (ppu-x86-tilings))) (found 0) (proved 0) (*print-pretty* nil))
         (dolist (insn (isa-insn-list 'isa.ppc::ppu))
           (when (if names (member (insn-name insn) names) (null (cdr (assoc (insn-name insn) tree))))
             (multiple-value-bind (vs us) (timed (ppu-synth-variants insn))

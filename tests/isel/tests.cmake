@@ -42,6 +42,9 @@ xspe_eval_test(isel_prove_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSP
 # and PPU plans tiled over its classes against the tree cover's
 set(isel_ppcx86_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86})
 xspe_eval_test(isel_egraph ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp)
+# CEGIS (src/isel/synth.lisp, ppcx86s.lisp): programs for what the covers
+# leave to the interpreter, each proved
+xspe_eval_test(isel_synth ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/synth.lisp)
 # MIPS -> MIPS: the R5900 as its own host and as the R3000A's (src/isel/mips.lisp,
 # mipsmips.lisp), every covering against the guest instruction on random inputs
 # (not in a build whose machine maps MIPS memory, XSPE_MIPS_BUS: the loads and
