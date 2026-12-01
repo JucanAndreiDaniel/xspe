@@ -160,14 +160,15 @@ default model (for its tests).
   areas: slots may be added, never renamed (`src/isa/ppc/state.lisp` says so
   in its header). The PPU's HLE reads arguments from `ppu-gpr`, and the
   recompiler addresses slots by `(slot-offset ppu gpr)`.
-* **Register accessors** are macros over `cpu`: `(gpr n)`, `(fpr n)`. The
-  register read used by isel **must be spelled `(gpr n)`**, because `canon`
-  (`src/isel/match.lisp`) recognises the name `GPR` and turns it into the
-  operand `(:reg n)`. A hard-wired zero register (RISC-V x0, AArch64 XZR
-  in most encodings) belongs in the *write*: RV64's `(set-gpr n v)` is
-  `(unless (= n 0) (setf (gpr n) v))`, so `x[0]` stays 0 and a read is a
-  plain read. isel then finds `(/= rd 0)` as a guard by itself (see
-  below).
+* **Registers** are declared once (`defregs`, [norm.md](norm.md) topic 1)
+  and read and written with core's `(reg gpr n)` and `(set-reg gpr n v)`.
+  `canon` (`src/isel/match.lisp`) turns a read of the file of role `:gpr`
+  into the operand `(:reg n)`. A hard-wired zero register (RISC-V x0,
+  AArch64 XZR in most encodings) is the file's `:zero`: `set-reg` drops a
+  write to it, so `x[0]` stays 0 and a read is a plain read. isel then
+  finds `(/= rd 0)` as a guard by itself (see below). The exceptions, the
+  control flow and the memory are declared the same way (`defexceptions`,
+  `defcontrol`, `defmem`), as `src/isa/rv64/state.lisp` does.
 * MSB-0 manuals (PowerPC, SPU) convert in the ISA's own helpers
   (`msb-bit`, `msb-field` in `src/isa/ppc/util.lisp`). The core is LSB-0.
 
@@ -180,7 +181,7 @@ A fixed-width ISA writes each instruction as a `definsn`
 (definsn ppu addi "001110 rt:5 ra:5 si:16"
   (:asm "addi" rt ra si)
   (:doc "Add Immediate")
-  (setf (gpr rt) (wrap 64 (+ (if (= ra 0) 0 (gpr ra)) (sext 16 si)))))
+  (set-reg gpr rt (wrap 64 (+ (reg0 gpr ra) (sext 16 si)))))
 ```
 
 The encoding string runs MSB first. `0`/`1` are fixed bits, `.` or `-` are
@@ -201,7 +202,7 @@ typed by hand:
 (defrvenc add "0000000 rs2:5 rs1:5 000 rd:5 01100 11" :ext :rv-i)
 ;; rv64i.lisp
 (defrv add (:asm "add" rd rs1 rs2) (:doc "Add")
-  (set-gpr rd (wrap 64 (+ (gpr rs1) (gpr rs2)))))
+  (set-reg gpr rd (wrap 64 (+ (reg gpr rs1) (reg gpr rs2)))))
 ```
 
 Fields keep the specification's names (`rs1`, `imm12hi`, `bimm12lo`). Split
@@ -282,21 +283,20 @@ spell one meaning the same way:
 | a flag from a test | `(b2i test)` | `(if test 1 0)` |
 | carry, signed overflow | `(carry-out n a b [cin])`, `(add-overflow n a b [cin])` | ad hoc formulas |
 | rotate, byte swap, counts | `rotl`, `rotr`, `bswap`, `clz`, `ctz`, `popcnt` | shifts and ORs |
-| guest memory (big-endian) | `(mem-read n a)`, `(mem-write n a v)` | |
-| a little-endian access | `(bswap n (mem-read n a))` (RV64's `rv-load`) | a new form |
+| guest memory, in the ISA's byte order | `(mem n a)`, `(set-mem n a v)` (`defmem`, norm.md topic 8) | `(bswap n (mem-read n a))` |
 | vector lanes | `vmap`, `lane`, `vsplat` (lane 0 most significant) | |
 
 Rules that make matching work:
 
-* **Wrap every register result** at its register's width: `(set-gpr rd
-  (wrap 64 (+ (gpr rs1) (gpr rs2))))`. Integers are exact inside, so `(+ a
+* **Wrap every register result** at its register's width: `(set-reg gpr rd
+  (wrap 64 (+ (reg gpr rs1) (reg gpr rs2))))`. Integers are exact inside, so `(+ a
   b)` is the true sum, and the wrap is where the hardware truncates. A
   32-bit result zero- or sign-extended into a 64-bit register is `(wrap 32
   ...)` or `(wrap 64 (sext 32 ...))`. Keep the wrap even where it looks
   redundant, because the normal form (`simp`) uses a same-width wrap to mark
   "a register value".
 * **Write shift amounts as the hardware masks them**: RV64's `sll` is
-  `(wrap 64 (ash (gpr rs1) (wrap 6 (gpr rs2))))` ("only the low 6 bits of rs2
+  `(wrap 64 (ash (reg gpr rs1) (wrap 6 (reg gpr rs2))))` ("only the low 6 bits of rs2
   are considered"). Don't rely on CL's unbounded `ash`.
 * **Flags as separate writes.** x86 writes `cf`, `zf` ... with `psetq`
   beside the result; PowerPC writes `CR0` and `XER` only under `rc`/`oe`.
@@ -309,11 +309,12 @@ Rules that make matching work:
   file's header (PowerPC's `alu.lisp`: division by zero gives 0), or use the
   ISA's explicit undefined form (SPIR-V's `spv-undef`, `spv-ub`, which never
   match). A defined guest result never matches an undefined host result.
-* **Effects**: memory writes go through `mem-write`. A call to any function
+* **Effects**: memory writes go through `set-mem`. A call to any function
   outside `CL` and `CORE` is an effect too (`effectful-p` in
   `src/isel/symexec.lisp`), so isel never drops it.
-* **Control flow** writes `npc` (`branch-to`). An instruction that writes
-  `npc` ends a recompiler block.
+* **Control flow** writes `npc` (core's `branch-to`, `defcontrol`; a
+  relative target is `pc-rel`). An instruction that writes `npc` ends a
+  recompiler block.
 * **Helpers** that compute values are macros (they expand into the
   vocabulary, which `canon` sees through). A helper *function* is opaque to
   isel: PowerPC's rotates call functions, and the PPU's `rlwinm` is not
@@ -323,7 +324,7 @@ Rules that make matching work:
 
 `symexec` (`src/isel/symexec.lisp`) turns a body into "what it writes, as
 expressions over what it reads". It handles `let`, `let*`, `setq`, `psetq`,
-`setf` of `(gpr n)` and of other places, `if` (folded when the test is
+`setf` of a register (`set-reg`, which `canon` makes `(setf (:reg n) v)`) and of other places, `if` (folded when the test is
 constant under the field assumptions, otherwise both branches run), CL
 macros (`when`, `unless`, `cond`, `case`, `and`, `or`), and calls. It
 does **not** handle loops, `block`/`return-from`, `flet`/`labels` or
@@ -440,11 +441,12 @@ A guest ISA needs, beyond the shared description:
 
    ```lisp
    (defun rv64-step (cpu)
-     (let ((insn (rv64-fetch (rv64-pc cpu))))
-       (setf (rv64-npc cpu) (wrap 64 (+ (rv64-pc cpu) 4)))
-       (rv64-execute cpu insn)
-       (when (= (rv64-exc cpu) 0)
-         (setf (rv64-pc cpu) (rv64-npc cpu)))))
+     (with-isa (rv64)
+       (let ((insn (rv64-fetch (insn-pc))))
+         (step-begin)                       ; npc <- pc + 4 (defcontrol rv64)
+         (rv64-execute cpu insn)
+         (when (= (rv64-exc cpu) 0)
+           (step-end)))))                   ; pc <- npc
    ;; (rv64-run cpu stop max): step until pc = STOP, an exception, or MAX steps -> steps run
    ```
 
@@ -454,9 +456,9 @@ A guest ISA needs, beyond the shared description:
    HLE, or a test).
 3. **Memory.** The core's guest memory is a flat 4 GiB big-endian space
    (`mem-read`, `mem-write`, `src/core/mem.lisp`), which the unix resolute
-   maps so that accesses are plain host loads at `membase + (wrap 32 a)`. A
-   little-endian guest byte-swaps (`rv-load`), and isel's `simp` removes
-   double swaps. A guest with a larger address space, or with an MMU, needs a
+   maps so that accesses are plain host loads at `membase + (wrap 32 a)`. An
+   ISA's `defmem` gives its byte order: a little-endian guest's `mem` is the
+   byte swap of the core's access, and isel's `simp` removes double swaps. A guest with a larger address space, or with an MMU, needs a
    machine-level mapping. That is not done yet; RV64 takes addresses modulo
    2^32 for now.
 4. **An assembler** at compile time, built from the `:asm` specs

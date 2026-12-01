@@ -13,7 +13,7 @@
 ;;;; instruction and take its encoding from that table:
 ;;;;
 ;;;;   (defrv add (:asm "add" rd rs1 rs2) (:doc "Add")
-;;;;     (set-gpr rd (wrap 64 (+ (gpr rs1) (gpr rs2)))))
+;;;;     (set-reg gpr rd (wrap 64 (+ (reg gpr rs1) (reg gpr rs2)))))
 ;;;;
 ;;;; is (definsn rv64 add "0000000 rs2:5 rs1:5 000 rd:5 01100 11" ...). So
 ;;;; an encoding cannot be mistyped, and the table holds every encoding of
@@ -32,7 +32,15 @@
 
   (defun rv64-encodings ()
     "every encoding read: ((name encoding ext) ...) in the generated order"
-    (reverse *rv64-encodings*)))
+    (reverse *rv64-encodings*))
+
+  (defun rv64-feature (name)
+    "the model feature of instruction NAME's extension: riscv-opcodes' tag
+     without its rv/rv64 prefix (:rv64-m -> :m)"
+    (let* ((ext (symbol-name (or (third (assoc name *rv64-encodings*))
+                                 (error "no RISC-V encoding ~S" name))))
+           (dash (position #\- ext)))
+      (intern (subseq ext (1+ dash)) :keyword))))
 
 (defmacro defrvenc (name encoding &key ext)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -40,5 +48,6 @@
                                   (remove ',name *rv64-encodings* :key #'first)))
      ',name))
 
+;; the instruction exists when the build's model has its extension
 (defmacro defrv (name &rest options-and-body)
-  `(definsn rv64 ,name ,(rv64-encoding name) ,@options-and-body))
+  `(definsn rv64 ,name ,(rv64-encoding name) (:feature ,(rv64-feature name)) ,@options-and-body))

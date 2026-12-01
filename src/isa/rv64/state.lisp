@@ -8,17 +8,16 @@
 ;;;; still a function of it, which the tests run on sample values and isel
 ;;;; reads (docs/isa.md).
 ;;;;
-;;;; x0: writes go through SET-GPR, which drops a write to x0, so that
-;;;; (aref (rv64-x cpu) 0) stays 0 and a read of x0 is a plain read. Reads
-;;;; and writes are spelled (gpr n) and (set-gpr n v): isel (CANON,
-;;;; src/isel/match.lisp) reads (gpr n) as the register operand (:reg n).
-;;;;
-;;;; Memory: RISC-V is little-endian ([RVUNPRIV] 1.4, 2.6); the core's
-;;;; guest memory (src/core/mem.lisp) is big-endian, so a little-endian
-;;;; access is the byte swap of the core's (RV-LOAD, RV-STORE). Addresses
-;;;; are taken modulo 2^32, the core's flat guest memory (a full 64-bit
-;;;; address space is a machine's concern, not done yet). Instructions are
-;;;; 32-bit little-endian words (RV64-FETCH, exec.lisp).
+;;;; The declarations below are docs/norm.md's: the register file (defregs:
+;;;; x0 hard-wired, so (set-reg gpr 0 v) is dropped and a read of x0 is a
+;;;; plain read; isel reads (reg gpr n) as the operand (:reg n)), the
+;;;; exceptions (defexceptions), the control flow (defcontrol: a taken branch
+;;;; writes npc, relative targets from the branch's own address) and the
+;;;; memory (defmem: little-endian, [RVUNPRIV] 1.4, 2.6; the core memory
+;;;; takes addresses modulo 2^32, a full 64-bit address space is a
+;;;; machine's concern, not done yet). Instructions are 32-bit
+;;;; little-endian words (RV64-FETCH, exec.lisp). The model (model/<name>.lisp,
+;;;; XSPE_RV64_MODEL) lists the extensions the build has.
 
 (in-package :isa.rv64)
 
@@ -35,14 +34,15 @@
 ;;; pending exceptions (rv64-exc)
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)           ; no instruction of the description has this encoding
+(defexceptions rv64 :place (rv64-exc cpu) :kinds ((:illegal +exc-illegal+)))
 
-;;; registers: (gpr n) reads x[n]; (set-gpr n v) writes it unless n is 0
-(defmacro gpr (n) `(aref (rv64-x cpu) ,n))
-(defmacro set-gpr (n v) `(unless (= ,n 0) (setf (gpr ,n) ,v)))
+(defregs rv64 (gpr :count 32 :width 64 :zero 0 :role :gpr :slot rv64-x))
+(defcontrol rv64 :pc (rv64-pc cpu) :npc (rv64-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
+(defmem rv64 :order :le :addr-width 64)
 
-;;; memory: N-bit little-endian accesses at address A (modulo 2^32)
-(defmacro rv-load (n a) `(bswap ,n (mem-read ,n ,a)))
-(defmacro rv-store (n a v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v))))
+;; an N-bit access at address A for code outside an instruction (loaders, tests)
+(defmacro rv-load (n a) `(with-isa (rv64) (mem ,n ,a)))
+(defmacro rv-store (n a v) `(with-isa (rv64) (set-mem ,n ,a ,v)))
 
 ;;; immediates ([RVUNPRIV] 2.3, "Immediate Encoding Variants"): each is
 ;;; spelled from the encoding's fields, as riscv-opcodes names them
@@ -55,5 +55,3 @@
   `(sext 13 (logior (ash (bit-at bimm12hi 6) 12) (ash (bit-at bimm12lo 0) 11)
                     (ash (bit-field bimm12hi 0 6) 5) (ash (bit-field bimm12lo 1 4) 1))))
 
-;;; control flow: the next instruction is at TARGET
-(defmacro branch-to (target) `(setf (rv64-npc cpu) (wrap 64 ,target)))
