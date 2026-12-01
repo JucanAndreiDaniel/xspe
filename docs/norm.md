@@ -666,12 +666,16 @@ Each list is the ISA agent's work; the core forms exist before it starts.
 
 **VU (src/isa/vu; agent 3)**
 
-* `defregs vu` (vf with lanes, vi with `:zero-reads 0`, acc, q p i r, mac
-  status clip fields); `vi`/`set-vi` → `reg`/`set-reg`.
-* `defcontrol vu :delay 1` (its branch delay slot); `branch` → `branch-to`.
-* Lanes x y z w = `lane-le` 0..3 on the 128-bit value where a vector is
-  one; `dmem` → `mem`/`set-mem` with `:order :le`.
-* MAC/status/clip flags → fields written with `set-reg-fields`.
+* `defregs vu`: vf's lanes as 128 registers of 32 bits (x y z w of vf r at
+  4 r .. 4 r + 3; vf0's 0 0 0 1.0 is micro.lisp's `vf`), vi with `:zero 0
+  :zero-reads 0`, acc, q p i r, mac and status with their fields, clip;
+  `vi`/`set-vi`, the accumulator and the special registers → `reg`/`set-reg`.
+* `defcontrol vu :delay 1` on the pc/npc/nnpc chain, as MIPS's (no ISA
+  keeps a pending target of its own); `branch` → `branch-to`, `pc-rel`,
+  `link-address`; `vu-step` uses `step-begin`/`step-end`.
+* `dmem` → `mem`/`set-mem` with `defmem vu :order :le`.
+* MAC and status flags: `vu-set-mac` and `vu-set-fdiv` write status's
+  fields with `set-reg-fields`.
 
 **SPIR-V (src/isa/spirv; agent 3)**
 

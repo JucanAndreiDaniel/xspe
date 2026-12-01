@@ -9,7 +9,7 @@ channel sends into a VU's memories and registers. Both are ISAs:
 | File | Role |
 |---|---|
 | `package.lisp` | the package and its exports |
-| `state.lisp` | the `vu` struct (vf, vi, ACC, Q P I R, MAC/status/clip flags, TPC, memories' bases), the `vif` struct (its registers, the code being received) |
+| `state.lisp` | the `vu` struct (vf, vi, ACC, Q P I R, MAC/status/clip flags, TPC NPC NNPC, memories' bases) and its declarations (`defregs`, `defcontrol`, `defmem`: docs/norm.md), the `vif` struct (its registers, the code being received) |
 | `micro.lisp` | ISA `VU-UPPER` and ISA `VU-LOWER` (32-bit words, `definsn` with encodings and semantics), their executors and decoders, `vu-step` (the pair), `vu-run` (to the E bit's delay slot) |
 | `vif.lisp` | the VIF codes: NOP STCYCL OFFSET BASE ITOP STMOD MSKPATH3 MARK FLUSH* MSCAL* MSCNT STMASK STROW STCOL MPG DIRECT DIRECTHL UNPACK; `vif-word` |
 
@@ -37,7 +37,8 @@ D T flags (31-27), dest (24-21), ft, fs, fd, op (bc in bits 1-0).
   when both write the same register the upper's result stays [VUUM]. The
   I bit makes the lower word the I register's value after the upper ran
   (PCSX2's order). A branch's target is taken after the next pair (its
-  delay slot); the E bit ends the program after the next pair.
+  delay slot: core's `branch-to` on DEFCONTROL's pc/npc/nnpc chain, as
+  MIPS's); the E bit ends the program after the next pair.
 * **Not modelled yet**: latencies (FMAC results and flags are seen 4
   cycles later on the hardware, Q 7, P up to 54: here at once), the
   EFU's exact approximations (host floats here), VU0's M bit and the
