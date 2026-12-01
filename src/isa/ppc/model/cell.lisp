@@ -1,8 +1,8 @@
 ;;;; cell.lisp - the PowerPC model of the Cell Broadband Engine's PPU (the PS3's).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; 64-bit PowerPC (PowerISA 2.02) with VMX, as a PS3 runs it. Its
-;;;; implementation-specific behaviour, each as seen on a PS3:
+;;;; 64-bit PowerPC (PowerISA 2.02) with VMX, as a PS3 runs it, big-endian.
+;;;; Its implementation-specific behaviour, each as seen on a PS3:
 ;;;;   :estimate-tables  fres and frsqrte are table lookups (fpu.lisp)
 ;;;;   :fctiw-sext       fctiw/fctiwz sign-extend the word into the high word,
 ;;;;                     which Book I leaves undefined (ps3autotests
@@ -14,8 +14,9 @@
 
 (in-package :isa.ppc)
 
-(defppcmodel cell
+(defmodel cell :family ppc :isa ppu
   :doc "Cell Broadband Engine PPU: 64-bit PowerPC (PowerISA 2.02) with VMX"
+  :endian :big
   :features (:estimate-tables :fctiw-sext :vmx-left-right)
   :cache-line 128
   :reservation 128

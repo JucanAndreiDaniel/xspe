@@ -166,9 +166,9 @@
 
 ;; the store conditional of n bits: store if the reservation holds, CR0 <-
 ;; 0 0 success SO, and the reservation is gone either way
-(defmacro store-conditional (n ea value)
+(defmacro store-conditional (n ea value &environment env)
   (let ((a (gensym "EA")) (ok (gensym "OK"))
-        (shift (- (integer-length (1- (ppc-model-value :reservation))))))
+        (shift (- (integer-length (1- (static-value '(model-value :reservation) env))))))
     `(let* ((,a ,ea)
             (,ok (and (= (ppu-reserve-valid cpu) 1)
                       (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
@@ -191,8 +191,8 @@
   (store-conditional 64 (ea-x ra rb) (reg gpr rs)))
 
 ;; zeroes the cache line (the model's: the Cell's 128 bytes) holding the EA
-(defmacro cache-line-mask () (lognot (1- (ppc-model-value :cache-line))))
-(defmacro cache-line-words () (floor (ppc-model-value :cache-line) 8))
+(defmacro cache-line-mask (&environment env) (lognot (1- (static-value '(model-value :cache-line) env))))
+(defmacro cache-line-words (&environment env) (floor (static-value '(model-value :cache-line) env) 8))
 (defppu dcbz ((31 6) "..... ra:5 rb:5" (1014 10) ".") (:asm "dcbz" ra rb)
   (:doc "Data Cache Block set to Zero")
   (let ((base (logand (ea-x ra rb) (wrap 64 (cache-line-mask)))))

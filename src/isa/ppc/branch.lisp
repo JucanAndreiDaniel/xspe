@@ -107,7 +107,7 @@
 (defconstant +spr-tbu+ 269)
 
 ;; The time base: a 64-bit counter at the model's frequency
-;; ((ppc-model-value :timebase-hz): the Cell's 79.8 MHz). The reference
+;; ((model-value :timebase-hz): the Cell's 79.8 MHz). The reference
 ;; returns a deterministic counter that advances by one per read, so tests
 ;; give the same results everywhere; a resolute returns the real time base.
 (defvar *reference-timebase* 0)
