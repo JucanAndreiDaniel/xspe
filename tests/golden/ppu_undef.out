@@ -1,0 +1,12 @@
+model cell
+mulhw -1 * 1 (high word): r5=FFFFFFFFFFFFFFFF undefined 0
+mulhwu 0xFFFFFFFF * 2: r5=1 undefined 0
+divw -1 / 1 (high word): r5=FFFFFFFF undefined 0
+divwu 7 / 0, divd 7 / 0: r5=0 r6=0 undefined 0
+divd INT64_MIN / -1: r5=0 undefined 0
+divw INT32_MIN / -1 (seen nowhere): r5=0 undefined 1
+mfocrf one field, two fields: r4=2000000 r5=0 undefined 1
+mfcr (defined): r5=12340000 undefined 0
+fctiw -3.0 (high word): r5=FFFFFFFFFFFFFFFD undefined 0
+mffs (high word): r5=0 undefined 1
+[exit 0]
