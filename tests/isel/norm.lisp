@@ -46,6 +46,15 @@
 (let* ((insn (find-insn 'core::nrm 'core::adds)) (*assume* (guest-assumptions insn)))
   (format t "guest adds merged: ~S~%" (reverse (merge-field-writes 'core::nrm (symexec (insn-canon insn))))))
 
+;; The test ISA as a host (host.lisp): its instructions that write one GPR
+;; or memory and nothing else are tiles, register fields :i64 operands,
+;; other fields immediates, bodies in the normal form of its 32-bit GPRs
+(let ((*print-pretty* nil))
+  (dolist (tl (insn-tiles 'core::nrm))
+    (when (member (getf tl :op) '(core::add core::addi core::ldw core::stw core::teq))
+      (format t "host ~(~A~): ~S ~S ~S traps ~S~%" (getf tl :op) (getf tl :params) (getf tl :okinds)
+              (getf tl :body) (getf tl :traps)))))
+
 ;; A test on fields (static) whose one branch raises is left out, and the
 ;; test becomes a guard; under earlier static tests the guard says that the
 ;; way there was not taken: (= k 2) alone would leave out k = 1

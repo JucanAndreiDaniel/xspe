@@ -127,11 +127,11 @@
     "E, a value or a store of GUEST's instruction INSN, in the host's terms
      (normal form)"
     (if (= (mips-xlen guest) 64)
-        (mips-normal e insn)
+        (width-normal e insn)
         (let* ((regs (loop for f in (insn-fields insn) collect (cons (list :reg (first f)) `(wrap 32 (:reg ,(first f))))))
                (x (mips-image (sublis regs e :test #'equal)))
                (x (if (and (consp x) (eq (car x) 'mem-write)) x `(sext 32 ,x))))
-          (mips-normal (let ((*uwidth-leaf* (guest-uwidth-leaf insn))) (sext-images (mips-normal x insn))) insn))))
+          (width-normal (let ((*uwidth-leaf* (guest-uwidth-leaf insn))) (sext-images (width-normal x insn))) insn))))
 
   (defun mips-guest-result (guest insn)
     "-> the register field written (nil for a store), the value in the host's
@@ -150,10 +150,9 @@
     "for each instruction of model GUEST with one GPR result, or a store and
      nothing else: (name cost plan dest guards traps), cost and plan nil when
      the tiles of model HOST cover none"
-    (let* ((*mips-host* host)
-           (all (mips-tiles host))
+    (let* ((all (insn-tiles host))
            (safe (remove-if (lambda (tl) (getf tl :traps)) all))
-           (*leaf-p* #'mips-leaf-p) (*bind-target* #'mips-bind-target) (*tile-cost* #'mips-tile-cost)
+           (*leaf-p* #'insn-leaf-p) (*bind-target* #'mips-bind-target) (*tile-cost* (insn-tile-cost host))
            (out nil))
       (dolist (insn (isa-insn-list guest) (nreverse out))
         (multiple-value-bind (dest e traps) (mips-guest-result guest insn)
@@ -180,7 +179,7 @@
      its trap conditions setting *MIPS-HOST-TRAPPED*"
     (if (eq (car plan) :leaf)
         (second plan)
-        (let ((tile (find (second plan) (mips-tiles host) :key (lambda (x) (getf x :op)))))
+        (let ((tile (find (second plan) (insn-tiles host) :key (lambda (x) (getf x :op)))))
           `((lambda ,(getf tile :params)
               ,@(when (getf tile :traps)
                   `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
@@ -269,7 +268,7 @@
     "every plan of GUEST on HOST (model ISAs), verified on SAMPLES random inputs"
     (let ((ts (mips-mips-tilings guest host)) (*print-pretty* nil))
       (format t "~(~A -> ~A~): ~D ~(~A~) tiles (no MIPS cost model: each costs 1, 2 if it can trap)~%"
-              guest host (length (mips-tiles host)) host)
+              guest host (length (insn-tiles host)) host)
       (dolist (x ts)
         (when (second x)
           (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ unless~{ ~(~A~)~}~]~@[ verified ~A~]~%"
