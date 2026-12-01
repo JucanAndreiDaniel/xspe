@@ -69,16 +69,14 @@
 (defmacro r3k-cop0-usable () `(or (= (bit-at (reg cop0 12) 1) 0) (= (bit-at (reg cop0 12) 28) 1)))
 
 ;; coprocessor N unusable: Cause.CE <- N, and the exception
-(defmacro raise-cpu (n)
-  `(progn (set-reg cop0 13 (logior (logand (reg cop0 13) #xCFFFFFFF) (ash ,n 28)))
-          (raise +exc-cpu+)))
+(defmacro raise-cpu (n) `(raise :cop-unusable :unit ,n))
 
 ;;; ---- the coprocessor 0 instructions ([R3000] ch. 4, [PSXSPX]) ------------------------
 
 ;; MFC0: "rt = cop0datRd", after the next instruction
 (defmips mfc0 (:only :r3000a) (:asm "mfc0" rt rd) (:doc "Move From Coprocessor 0")
   (cond ((and (< rd 16) (not (r3k-cop0-usable))) (raise-cpu 0))
-        ((or (< rd 3) (= rd 4) (= rd 10)) (raise +exc-illegal+))
+        ((or (< rd 3) (= rd 4) (= rd 10)) (raise :illegal))
         (t (set-reg-load gpr rt (reg cop0 rd)))))
 
 ;; MTC0: "cop0datRd = rt", the read-only bits and registers kept: SR's

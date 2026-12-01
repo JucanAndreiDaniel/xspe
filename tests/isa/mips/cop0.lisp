@@ -119,6 +119,11 @@
   (load-at cpu #x1000 '((mfc0 13 12) (sll 0 0 0)))
   (r3000a-sys-step cpu) (r3000a-sys-step cpu)
   (want "user mode with CU0: mfc0 SR" (r 13) #x10000002)
+  ;; coprocessor 2 (the GTE) without SR.CU2: unusable, CE 2
+  (setf (c0 12) 0 (c0 13) 0)
+  (load-at cpu #x1000 '((mfc2 13 0)))
+  (r3000a-sys-step cpu)
+  (want "mfc2 without CU2: CpU, CE 2" (c0 13) (logior (ash 2 28) (ash 11 2)))
   ;; mfc0 of a register that does not exist, tlbr: reserved instructions
   (setf (c0 12) 0 (c0 13) 0)
   (load-at cpu #x1000 '((mfc0 13 4)))

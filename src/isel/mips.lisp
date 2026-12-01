@@ -49,7 +49,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(mips-tiles mips-normal mips-tidy mips-writes mips-assumptions mips-leaf-p
-            mips-bind-target mips-split-traps mips-tile-cost *mips-host*))
+            mips-bind-target mips-tile-cost *mips-host*))
 
   (defun tree-has (x tree)
     (or (equal x tree) (and (consp tree) (some (lambda (y) (tree-has x y)) tree))))
@@ -78,46 +78,12 @@
             for a = (assoc (symbol-name (first f)) *mips-assume* :test #'string=)
             when (and a (gpr-field-p (first f) body)) collect (cons (first f) (cdr a)))))
 
-  ;; ---- traps ---------------------------------------------------------------------
-
-  (defun raise-form-p (x)
-    "(setf (mips-exc cpu) code): RAISE, canonical; or a PROGN of state writes
-     ending in one (RAISE-ADDRESS, mips1.lisp: BadVAddr, then the
-     exception): what the exception records happens only when it is
-     raised, so it belongs to the trap, not to the instruction's result"
-    (and (consp x)
-         (or (and (eq (car x) 'setf) (= (length x) 3)
-                  (consp (second x)) (string= (symbol-name (car (second x))) "MIPS-EXC"))
-             (and (eq (car x) 'progn) (cdr x)
-                  (raise-form-p (car (last x)))
-                  (every (lambda (y) (and (consp y) (eq (car y) 'setf))) (butlast (cdr x)))))))
-
-  (defun mips-trap (test)
-    "a marker: symexec records the call (with TEST over the instruction's
-     inputs) as an effect, which MIPS-WRITES takes out as a trap condition"
-    test)
-
-  (defun mips-split-traps (forms)
-    "FORMS with each (if TEST (raise ...) ELSE) replaced by (progn
-     (mips-trap TEST) ELSE)"
-    (labels ((walk (x)
-               (cond ((atom x) x)
-                     ((eq (car x) 'quote) x)
-                     ((and (eq (car x) 'if) (= (length x) 4) (raise-form-p (third x)))
-                      (list 'progn (list 'mips-trap (walk (second x))) (walk (fourth x))))
-                     (t (mapcar #'walk x)))))
-      (mapcar #'walk forms)))
-
   (defun mips-writes (insn &optional (assume (mips-assumptions insn)))
     "what INSN writes when no trap condition holds (symexec under the field
      values ASSUME), latest first, and its trap conditions (expressions over
-     its inputs, as symexec computed them)"
-    (let* ((*assume* assume)
-           (w (symexec (mips-split-traps (insn-canon insn)))))
-      (values (remove-if (lambda (x) (equal (car x) '(:effect mips-trap))) w)
-              (loop for x in (reverse w)
-                    when (equal (car x) '(:effect mips-trap))
-                      collect (if (eq (cdr x) :unknown) :unknown (second (cdr x)))))))
+     its inputs, as symexec computed them): SYMEXEC-TRAPS"
+    (let ((*assume* assume))
+      (symexec-traps (insn-canon insn))))
 
   ;; ---- the normal form -----------------------------------------------------------
 

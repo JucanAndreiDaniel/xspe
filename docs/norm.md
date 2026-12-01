@@ -281,7 +281,9 @@ ones it has; an ISA may declare more, documented in its table):
 ```
 
 `(raise kind ...)` expands to the writes of `:record` for the keys given
-(each place gets the argument, wrapped to the width given), then the code
+(each place gets the argument, wrapped to the width given; an entry
+`(key place width pos)` writes only bits pos .. pos + width - 1 of the
+place, as MIPS's Cause.CE takes the unusable coprocessor), then the code
 into `:place`, then `:exit` if the ISA has one. A kind with per-access
 codes takes `:access`. A kind the ISA does not map is a transpile-time
 error. What the exception *entry* does (vectors, EPC/SRR0, Cause.BD,
@@ -313,9 +315,8 @@ ELSE's when no TEST holds, and the plan carries the conditions (a
 recompiler tests them and leaves for the interpreter, which raises).
 `(raise ...)` anywhere else is an effect (the instruction is not a tile).
 It also recognizes the pre-norm spelling `(setf (X-exc cpu) code)` and a
-`progn` of state writes ending in a raise (MIPS's `raise-address`), so
-the MIPS pairs keep working until MIPS converts; `mips-split-traps` is
-then an alias of it.
+`progn` of state writes ending in a raise, for an ISA not converted yet;
+MIPS, converted, reads its traps through it (`symexec-traps`).
 
 ## 4. Control flow and delay slots
 

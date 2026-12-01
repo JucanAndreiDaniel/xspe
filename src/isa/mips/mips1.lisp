@@ -45,12 +45,6 @@
       `(if (= (mips-lfr cpu) ,n) (mips-lfv cpu) (reg gpr ,n))
       `(reg gpr ,n)))
 
-;; an address error at address A (+exc-adel+ or +exc-ades+): BadVAddr
-;; (coprocessor 0 register 8) holds the address that caused it [MIPSIV]
-;; "Address Error exception", [PSXSPX] "cop0r8 - BadVaddr"
-(defmacro raise-address (code a)
-  `(progn (set-reg cop0 8 (wrap 32 ,a))
-          (raise ,code)))
 
 ;;; ---- arithmetic ([MIPSIV] ADD ADDI ADDU ADDIU SUB SUBU) ------------------------------
 
@@ -58,7 +52,7 @@
 ;; SignalException(IntegerOverflow) else GPR[rd] <- sign_extend(temp31..0)"
 (defmips add (:asm "add" rd rs rt) (:doc "Add Word")
   (if (= (add-overflow 32 (reg gpr rs) (reg gpr rt)) 1)
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-gpr32 rd (+ (reg gpr rs) (reg gpr rt)))))
 
 ;; ADDI: "temp <- GPR[rs] + sign_extend(immediate); if
@@ -66,7 +60,7 @@
 ;; GPR[rt] <- sign_extend(temp31..0)"
 (defmips addi (:asm "addi" rt rs (simm imm)) (:doc "Add Immediate Word")
   (if (= (add-overflow 32 (reg gpr rs) (sext 16 imm)) 1)
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-gpr32 rt (+ (reg gpr rs) (sext 16 imm)))))
 
 ;; ADDU: "temp <- GPR[rs] + GPR[rt]; GPR[rd] <- sign_extend(temp31..0)" (no
@@ -83,7 +77,7 @@
 ;; the overflow is the signed difference not fitting 32 bits
 (defmips sub (:asm "sub" rd rs rt) (:doc "Subtract Word")
   (if (/= (- (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt))) (sext 32 (- (reg gpr rs) (reg gpr rt))))
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-gpr32 rd (- (reg gpr rs) (reg gpr rt)))))
 
 ;; SUBU: "temp <- GPR[rs] - GPR[rt]; GPR[rd] <- sign_extend(temp31..0)"
@@ -235,13 +229,13 @@
 (defmips lh (:asm "lh" rt (simm imm) rs) (:doc "Load Halfword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
-        (raise-address +exc-adel+ a)
+        (raise :address-error :address a :access :load)
         (set-reg-load gpr rt (reg32 (sext 16 (mips-load 16 a)))))))
 
 (defmips lhu (:asm "lhu" rt (simm imm) rs) (:doc "Load Halfword Unsigned")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
-        (raise-address +exc-adel+ a)
+        (raise :address-error :address a :access :load)
         (set-reg-load gpr rt (mips-load 16 a)))))
 
 ;; LW: "if vAddr1..0 /= 0 then SignalException(AddressError) ... GPR[rt] <-
@@ -249,7 +243,7 @@
 (defmips lw (:asm "lw" rt (simm imm) rs) (:doc "Load Word")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
-        (raise-address +exc-adel+ a)
+        (raise :address-error :address a :access :load)
         (set-reg-load gpr rt (reg32 (mips-load 32 a))))))
 
 ;; LWL, little-endian: the word containing vAddr, shifted so that the byte
@@ -294,14 +288,14 @@
 (defmips sh (:asm "sh" rt (simm imm) rs) (:doc "Store Halfword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
-        (raise-address +exc-ades+ a)
+        (raise :address-error :address a :access :store)
         (mips-store 16 a (wrap 16 (reg gpr rt))))))
 
 ;; SW: "memory[vAddr] <- GPR[rt]31..0"
 (defmips sw (:asm "sw" rt (simm imm) rs) (:doc "Store Word")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
-        (raise-address +exc-ades+ a)
+        (raise :address-error :address a :access :store)
         (mips-store 32 a (reg gpr rt)))))
 
 ;; SWL, little-endian: the register's high 8 * (byte + 1) bits to the bytes
@@ -396,7 +390,7 @@
 ;;; handler's to read from the instruction word
 
 (defmips syscall (:asm "syscall" code) (:doc "System Call")
-  (raise +exc-syscall+))
+  (raise :syscall))
 
 (defmips break (:asm "break" code code2) (:doc "Breakpoint")
-  (raise +exc-break+))
+  (raise :breakpoint))

@@ -131,7 +131,7 @@
     `(progn
        (defun ,illegal (cpu insn)
          (declare (type mips cpu) (type (unsigned-byte 32) insn) (ignore insn))
-         (setf (mips-exc cpu) +exc-illegal+))
+         (with-isa (,isa) (raise :illegal)))
        (define-executor ,execute ,isa :illegal ,illegal)
        (define-decoder ,decode ,isa)
        ,@(when delay
@@ -144,7 +144,7 @@
          (with-isa (,isa)
            ,@(mips-hook m "STEP-PRE")
            (if (/= (wrap 2 (mips-pc cpu)) 0)
-               (setf (mips-exc cpu) +exc-adel+)
+               (raise :address-error :access :fetch)
                (let ((insn (mips-fetch (mips-pc cpu)))
                      ,@(when delay '((r (mips-ldr cpu)) (w 0))))
                  ,@(when delay

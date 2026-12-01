@@ -22,7 +22,7 @@
 ;; SignalException(IntegerOverflow) else GPR[rd] <- temp"
 (defmips dadd (:asm "dadd" rd rs rt) (:doc "Doubleword Add")
   (if (= (add-overflow 64 (reg gpr rs) (reg gpr rt)) 1)
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-reg gpr rd (wrap 64 (+ (reg gpr rs) (reg gpr rt))))))
 
 ;; DADDU: "GPR[rd] <- GPR[rs] + GPR[rt]" (no overflow exception)
@@ -34,7 +34,7 @@
 ;; GPR[rt] <- temp"
 (defmips daddi (:asm "daddi" rt rs (simm imm)) (:doc "Doubleword Add Immediate")
   (if (= (add-overflow 64 (reg gpr rs) (sext 16 imm)) 1)
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-reg gpr rt (wrap 64 (+ (reg gpr rs) (sext 16 imm))))))
 
 ;; DADDIU: "GPR[rt] <- GPR[rs] + sign_extend(immediate)"
@@ -46,7 +46,7 @@
 ;; a - b is that of a + (-b) with a carry in: a + ~b + 1.
 (defmips dsub (:asm "dsub" rd rs rt) (:doc "Doubleword Subtract")
   (if (= (add-overflow 64 (reg gpr rs) (wrap 64 (lognot (reg gpr rt))) 1) 1)
-      (raise +exc-overflow+)
+      (raise :overflow)
       (set-reg gpr rd (wrap 64 (- (reg gpr rs) (reg gpr rt))))))
 
 ;; DSUBU: "GPR[rd] <- GPR[rs] - GPR[rt]"
@@ -102,21 +102,21 @@
 (defmips ld (:asm "ld" rt (simm imm) rs) (:doc "Load Doubleword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
-        (raise +exc-adel+)
+        (raise :address-error :access :load)
         (set-reg-load gpr rt (mips-load 64 a)))))
 
 ;; SD: "memory[vAddr] <- GPR[rt]"
 (defmips sd (:asm "sd" rt (simm imm) rs) (:doc "Store Doubleword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
-        (raise +exc-ades+)
+        (raise :address-error :access :store)
         (mips-store 64 a (reg gpr rt)))))
 
 ;; LWU: "GPR[rt] <- 0^32 || memword" (zero-extended)
 (defmips lwu (:asm "lwu" rt (simm imm) rs) (:doc "Load Word Unsigned")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
-        (raise +exc-adel+)
+        (raise :address-error :access :load)
         (set-reg-load gpr rt (mips-load 32 a)))))
 
 ;; LDL/LDR: "merge the most (least) significant part of the unaligned
@@ -204,30 +204,30 @@
 ;;; compared as unsigned"). The code field is for the handler only.
 
 (defmips teq (:asm "teq" rs rt code2) (:doc "Trap if Equal")
-  (when (= (reg gpr rs) (reg gpr rt)) (raise +exc-trap+)))
+  (when (= (reg gpr rs) (reg gpr rt)) (raise :trap)))
 (defmips tne (:asm "tne" rs rt code2) (:doc "Trap if Not Equal")
-  (when (/= (reg gpr rs) (reg gpr rt)) (raise +exc-trap+)))
+  (when (/= (reg gpr rs) (reg gpr rt)) (raise :trap)))
 (defmips tge (:asm "tge" rs rt code2) (:doc "Trap if Greater or Equal")
-  (when (>= (sgpr rs) (sgpr rt)) (raise +exc-trap+)))
+  (when (>= (sgpr rs) (sgpr rt)) (raise :trap)))
 (defmips tgeu (:asm "tgeu" rs rt code2) (:doc "Trap if Greater or Equal Unsigned")
-  (when (>= (xgpr rs) (xgpr rt)) (raise +exc-trap+)))
+  (when (>= (xgpr rs) (xgpr rt)) (raise :trap)))
 (defmips tlt (:asm "tlt" rs rt code2) (:doc "Trap if Less Than")
-  (when (< (sgpr rs) (sgpr rt)) (raise +exc-trap+)))
+  (when (< (sgpr rs) (sgpr rt)) (raise :trap)))
 (defmips tltu (:asm "tltu" rs rt code2) (:doc "Trap if Less Than Unsigned")
-  (when (< (xgpr rs) (xgpr rt)) (raise +exc-trap+)))
+  (when (< (xgpr rs) (xgpr rt)) (raise :trap)))
 
 (defmips teqi (:asm "teqi" rs (simm imm)) (:doc "Trap if Equal Immediate")
-  (when (= (sgpr rs) (sext 16 imm)) (raise +exc-trap+)))
+  (when (= (sgpr rs) (sext 16 imm)) (raise :trap)))
 (defmips tnei (:asm "tnei" rs (simm imm)) (:doc "Trap if Not Equal Immediate")
-  (when (/= (sgpr rs) (sext 16 imm)) (raise +exc-trap+)))
+  (when (/= (sgpr rs) (sext 16 imm)) (raise :trap)))
 (defmips tgei (:asm "tgei" rs (simm imm)) (:doc "Trap if Greater or Equal Immediate")
-  (when (>= (sgpr rs) (sext 16 imm)) (raise +exc-trap+)))
+  (when (>= (sgpr rs) (sext 16 imm)) (raise :trap)))
 (defmips tgeiu (:asm "tgeiu" rs (simm imm)) (:doc "Trap if Greater or Equal Immediate Unsigned")
-  (when (>= (xgpr rs) (wrap 64 (sext 16 imm))) (raise +exc-trap+)))
+  (when (>= (xgpr rs) (wrap 64 (sext 16 imm))) (raise :trap)))
 (defmips tlti (:asm "tlti" rs (simm imm)) (:doc "Trap if Less Than Immediate")
-  (when (< (sgpr rs) (sext 16 imm)) (raise +exc-trap+)))
+  (when (< (sgpr rs) (sext 16 imm)) (raise :trap)))
 (defmips tltiu (:asm "tltiu" rs (simm imm)) (:doc "Trap if Less Than Immediate Unsigned")
-  (when (< (xgpr rs) (wrap 64 (sext 16 imm))) (raise +exc-trap+)))
+  (when (< (xgpr rs) (wrap 64 (sext 16 imm))) (raise :trap)))
 
 ;;; ---- no effect on the architected state --------------------------------------------
 

@@ -196,5 +196,17 @@
 ;; a PC-relative branch's target: the delay slot's address plus offset * 4
 (defmacro branch-target (offset) `(pc-rel (ash (sext 16 ,offset) 2)))
 
-;; leave exception CODE for the run loop (+exc-...+)
-(defmacro raise (code) `(setf (mips-exc cpu) ,code))
+;;; ---- exceptions ----------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 3: a body raises by kind (core's raise); the code is
+;;; left in mips-exc for the run loop, an address error's address in
+;;; BadVAddr (coprocessor 0 register 8) and a coprocessor-unusable's unit in
+;;; Cause.CE (register 13, bits 29..28)
+
+(defexceptions mips :place (mips-exc cpu)
+  :record ((:address (aref (mips-cop0 cpu) 8) 32)
+           (:unit (aref (mips-cop0 cpu) 13) 2 28))
+  :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:breakpoint +exc-break+)
+          (:overflow +exc-overflow+) (:trap +exc-trap+) (:cop-unusable +exc-cpu+)
+          (:address-error (:fetch +exc-adel+) (:load +exc-adel+) (:store +exc-ades+))
+          (:bus-error (:fetch +exc-ibe+) (:load +exc-dbe+) (:store +exc-dbe+))))
