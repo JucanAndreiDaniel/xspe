@@ -21,7 +21,6 @@
 
 (defpackage :rsxvk
   (:use :cl :core :isa.rsx :isa.vk :present)
-  (:shadowing-import-from :isa.rsx #:reg)
   (:export
     #:present-draw #:present-flip
     ;; textures (rsxvktx.lisp): the shader translation's interface

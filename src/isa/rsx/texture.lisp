@@ -197,23 +197,23 @@
 (defun rsx-derive-texture (rsx i)
   "fragment texture unit I (0..15)"
   (declare (type rsx rsx) (type u16 i))
-  (rsx-derive-texture-unit rsx i (reg NV4097_SET_TEXTURE_OFFSET i) (reg NV4097_SET_TEXTURE_FORMAT i)
-                           (reg NV4097_SET_TEXTURE_ADDRESS i) (reg NV4097_SET_TEXTURE_CONTROL0 i)
-                           (reg NV4097_SET_TEXTURE_CONTROL1 i) (reg NV4097_SET_TEXTURE_FILTER i)
-                           (reg NV4097_SET_TEXTURE_IMAGE_RECT i) (reg NV4097_SET_TEXTURE_BORDER_COLOR i)
-                           (reg NV4097_SET_TEXTURE_CONTROL3 i)))
+  (rsx-derive-texture-unit rsx i (mreg NV4097_SET_TEXTURE_OFFSET i) (mreg NV4097_SET_TEXTURE_FORMAT i)
+                           (mreg NV4097_SET_TEXTURE_ADDRESS i) (mreg NV4097_SET_TEXTURE_CONTROL0 i)
+                           (mreg NV4097_SET_TEXTURE_CONTROL1 i) (mreg NV4097_SET_TEXTURE_FILTER i)
+                           (mreg NV4097_SET_TEXTURE_IMAGE_RECT i) (mreg NV4097_SET_TEXTURE_BORDER_COLOR i)
+                           (mreg NV4097_SET_TEXTURE_CONTROL3 i)))
 
 (defun rsx-derive-vertex-texture (rsx i)
   "vertex texture unit I (0..3), abstract unit 16 + I: no remap, no gamma, no signed channels"
   (declare (type rsx rsx) (type u16 i))
-  (rsx-derive-texture-unit rsx (+ 16 i) (reg NV4097_SET_VERTEX_TEXTURE_OFFSET i)
-                           (reg NV4097_SET_VERTEX_TEXTURE_FORMAT i)
-                           (logand (reg NV4097_SET_VERTEX_TEXTURE_ADDRESS i) #xF000FFFF)
-                           (reg NV4097_SET_VERTEX_TEXTURE_CONTROL0 i) #xAAE4
-                           (logand (reg NV4097_SET_VERTEX_TEXTURE_FILTER i) #x0FFFFFFF)
-                           (reg NV4097_SET_VERTEX_TEXTURE_IMAGE_RECT i)
-                           (reg NV4097_SET_VERTEX_TEXTURE_BORDER_COLOR i)
-                           (reg NV4097_SET_VERTEX_TEXTURE_CONTROL3 i)))
+  (rsx-derive-texture-unit rsx (+ 16 i) (mreg NV4097_SET_VERTEX_TEXTURE_OFFSET i)
+                           (mreg NV4097_SET_VERTEX_TEXTURE_FORMAT i)
+                           (logand (mreg NV4097_SET_VERTEX_TEXTURE_ADDRESS i) #xF000FFFF)
+                           (mreg NV4097_SET_VERTEX_TEXTURE_CONTROL0 i) #xAAE4
+                           (logand (mreg NV4097_SET_VERTEX_TEXTURE_FILTER i) #x0FFFFFFF)
+                           (mreg NV4097_SET_VERTEX_TEXTURE_IMAGE_RECT i)
+                           (mreg NV4097_SET_VERTEX_TEXTURE_BORDER_COLOR i)
+                           (mreg NV4097_SET_VERTEX_TEXTURE_CONTROL3 i)))
 
 (defmethods-rsx ((NV4097_SET_TEXTURE_OFFSET (#x1A00 16 #x20)) (NV4097_SET_TEXTURE_FORMAT (#x1A04 16 #x20))
                  (NV4097_SET_TEXTURE_ADDRESS (#x1A08 16 #x20)) (NV4097_SET_TEXTURE_CONTROL0 (#x1A0C 16 #x20))

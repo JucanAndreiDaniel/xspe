@@ -3,7 +3,6 @@
 
 (defpackage :sys.ps3.lv2
   (:use :cl :core :isa.ppc :isa.rsx)
-  (:shadowing-import-from :isa.rsx #:reg)
   ;; from the file formats: SHA-1 (NIDs) and guest structs, exported again below
   (:import-from :lib #:sha1-bytes #:string-octets #:sha1-hex
                 #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
