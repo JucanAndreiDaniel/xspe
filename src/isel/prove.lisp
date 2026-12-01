@@ -25,7 +25,11 @@
 ;;;;    signed is;
 ;;;;  - inputs: a guest register (:reg r) is an unsigned value of the pair's
 ;;;;    register width, a floating-point register (:fpr f) its 64 bits, an
-;;;;    instruction field an unsigned value of its width;
+;;;;    instruction field an unsigned value of its width; with an ISA in
+;;;;    scope (*PROVE-ISA*), a register of another file (:rf F n) or (:rf F)
+;;;;    is an input of the file's declared width (0 for its :zero-reads
+;;;;    register), and a flags field (:flag F f [i]) the declared bits of its
+;;;;    register (docs/norm.md), so a field and its register agree;
 ;;;;    LET-bound variables hold vectors, so a plan's shared operands are
 ;;;;    blasted once;
 ;;;;  - memory is a function from addresses to bytes. Each byte read gets
@@ -316,6 +320,7 @@
   (defvar *prove-fields* nil "alist: field symbol -> width (an unsigned input)")
   (defvar *prove-reg-width* 64 "the width of a guest register (:reg r)")
   (defvar *prove-fpr-width* 64 "the width of a floating-point register (:fpr f): its double's bits")
+  (defvar *prove-isa* nil "the ISA whose register files (:rf F n) and fields (:flag F f [i]) name; nil: none")
   (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
   (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): memory reads, for Ackermann's constraints")
@@ -329,6 +334,36 @@
         (let ((v (bv-input width)))
           (push (cons key v) *prove-inputs*)
           v)))
+
+  (defun prove-file (x)
+    "the register file X ((:rf F ...) or (:flag F ...)) names, of *PROVE-ISA*"
+    (unless *prove-isa* (unprovable "a register file with no ISA in scope (*PROVE-ISA*)" x))
+    (or (core::regs-file *prove-isa* (second x) nil)
+        (unprovable (format nil "a register file ~S does not declare" *prove-isa*) x)))
+
+  (defun rf-input (x)
+    "(:rf F n) or (:rf F): an input of F's width; its :zero-reads register 0"
+    (let* ((f (prove-file x)) (w (core::rf-width f)) (n (third x)))
+      (unless (integerp w) (unprovable "a register file whose width is a model's value" x))
+      (cond ((and (cddr x) (not (core::rf-count f))) (unprovable "a number for a single register" x))
+            ((and (null (cddr x)) (core::rf-count f)) (unprovable "a file's register without its number" x)))
+      (let ((v (leaf-input (if (cddr x) (list :rf (core::rf-name f) n) (list :rf (core::rf-name f))) w))
+            (z (core::rf-zero-reads f)))
+        (if z
+            (bv-mux (bv-eq (blast n nil nil) (bv-const z)) (bv-const 0) v nil)
+            v))))
+
+  (defun flag-bits (x)
+    "(:flag F f [i]) as the bits of its register: (ldb (byte width pos) (:rf F))"
+    (let* ((f (prove-file x))
+           (field (prove-field f (third x) x)))
+      (when (core::rf-count f) (unprovable "a field of a file of several registers" x))
+      `(ldb (byte ,(third field) ,(core::field-pos field (fourth x))) (:rf ,(second x)))))
+
+  (defun prove-field (f name x)
+    "field NAME of register file F, (name lsb width count stride); X names it"
+    (or (find name (core::rf-fields f) :key #'first :test #'core::same-name-p)
+        (unprovable "a field its register does not declare" x)))
 
   (defun const-int (x env)
     "X as a constant integer when it is one (a number or a constant
@@ -375,6 +410,8 @@
       ((atom x) (unprovable "not an integer" x))
       ((eq (car x) :reg) (leaf-input x *prove-reg-width*))
       ((eq (car x) :fpr) (leaf-input x *prove-fpr-width*))
+      ((eq (car x) :rf) (rf-input x))
+      ((eq (car x) :flag) (blast (flag-bits x) env need))
       ((eq (car x) :slot)
        (let ((w (cdr (assoc (second x) *prove-slots*))))
          (unless w (unprovable "a state slot of unknown width" x))
@@ -588,22 +625,37 @@
   ;; ---- the questions -------------------------------------------------------------
 
   (defun register-number (x)
-    "the vector of register (:reg x)'s number: a field's value, or a constant"
+    "the vector of a register's number X: a constant, a field's value or an
+     expression of fields ((wrap 2 ra)); nil for anything else"
     (cond ((integerp x) (bv-const x))
           ((and (symbolp x) (assoc x *prove-fields*)) (leaf-input x (cdr (assoc x *prove-fields*))))
+          ((and (consp x) (static-p x) (not (eq (car x) 'quote)))
+           (let ((v (catch 'unprovable (blast x nil nil))))
+             (and (vectorp v) v)))
           (t nil)))
 
   (defun ackermann ()
     "the literal: equal addresses read equal bytes (memory is a function),
      and registers whose numbers are equal hold equal values (each register
      file is one too: (:reg ra) and (:reg rb) are one register when ra = rb,
-     (:fpr fra) and (:fpr frb) likewise, a GPR never an FPR)"
+     (:fpr fra) and (:fpr frb) likewise, (:rf F a) and (:rf F b) too, a
+     register of one file never one of another)"
     (let ((r 1))
       (flet ((file (kind)
                (loop for (k . v) in *prove-inputs*
                      when (and (consp k) (eq (car k) kind) (register-number (second k)))
-                       collect (cons (register-number (second k)) v))))
-        (dolist (bytes (list *prove-bytes* (file :reg) (file :fpr)) r)
+                       collect (cons (register-number (second k)) v)))
+             (rf-files ()
+               ;; (:rf F n) inputs, one group per file F
+               (let ((groups nil))
+                 (loop for (k . v) in *prove-inputs*
+                       when (and (consp k) (eq (car k) :rf) (cddr k) (register-number (third k)))
+                         do (let ((g (assoc (second k) groups)))
+                              (if g
+                                  (push (cons (register-number (third k)) v) (cdr g))
+                                  (push (list (second k) (cons (register-number (third k)) v)) groups))))
+                 (mapcar #'cdr groups))))
+        (dolist (bytes (list* *prove-bytes* (file :reg) (file :fpr) (rf-files)) r)
           (loop for (b1 . rest) on bytes
                 do (dolist (b2 rest)
                      (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))

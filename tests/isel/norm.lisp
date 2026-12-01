@@ -29,3 +29,26 @@
     (multiple-value-bind (writes traps) (symexec-traps body)
       (format t "  writes ~S~%" (tidy (reverse writes)))
       (when traps (format t "  traps ~S~%" (tidy traps))))))
+
+;; The prover reads the normalized places (prove.lisp) from the test ISA's
+;; declarations: a field is its register's bits, a file's registers are one
+;; register when their numbers are equal, vi0 reads 0
+(let ((*prove-isa* 'core::nrm) (*print-pretty* nil))
+  (flet ((show (what r) (format t "~A: ~(~A~)~%" what (car r))))
+    (show "flags.c is bit 0 of flags"
+          (prove-same '(:flag core::flags core::c) '(ldb (byte 1 0) (:rf core::flags))))
+    (show "flags.crf[i] is bits 28 - 4i of flags"
+          (prove-same '(:flag core::flags core::crf (wrap 1 (:reg core::rb)))
+                      '(ldb (byte 4 (- 28 (* 4 (wrap 1 (:reg core::rb))))) (:rf core::flags))))
+    (show "flags.c is bit 1 of flags (false)"
+          (prove-same '(:flag core::flags core::c) '(ldb (byte 1 1) (:rf core::flags))))
+    (show "vi0 reads 0" (prove-same '(:rf core::vi 0) 0))
+    (show "vi1 reads 0 (false)" (prove-same '(:rf core::vi 1) 0))
+    (show "wide[a] = wide[b] when a = b"
+          (prove-same '(:rf core::wide a) '(:rf core::wide b) :fields '((a . 2) (b . 2)) :assume '(= a b)))
+    (show "wide[a] = vi[a] (false)"
+          (prove-same '(:rf core::wide a) '(:rf core::vi a) :fields '((a . 2))))
+    (show "a 16-bit vi register is below 2^16"
+          (prove-same '(b2i (< (:rf core::vi a) 65536)) 1 :fields '((a . 2)))))
+  (format t "no ISA in scope: ~(~A~)~%"
+          (car (let ((*prove-isa* nil)) (prove-same '(:rf core::acc) '(:rf core::acc))))))
