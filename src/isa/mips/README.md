@@ -34,7 +34,7 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 |---|---|
 | `package.lisp` | `ISA.MIPS` and its exports |
 | `model.lisp` | `mips-models`, `mips-model-isa`, `mips-model-prop`, `with-mips-model`, `env-xlen` over core's models |
-| `state.lisp` | the `mips` struct; `(gpr n)`, `set-gpr`, `set-gpr32`, `set-gprx`, `xgpr`, `sgpr`, `xwrap`, `reg32`, `set-gpr-load`; `mips-load`/`mips-store` (little-endian), `vaddr`; `branch-to`, `branch-target`, `nullify`, `link-address`; `raise` and the exception codes |
+| `state.lisp` | the `mips` struct and its `defregs mips` (GPRs XLEN bits wide in 64-bit slots, r0 hard-wired; HI/LO; the R5900's upper halves, HI1/LO1, SA, FPU and VU0 registers; COP0; COP2 data and control), read and written with core's `reg`/`set-reg` (docs/norm.md, topic 1); the model helpers over them `set-gpr32` (`set-reg-ext ... :sign`), `set-gprx`, `xgpr`, `sgpr`, `xwrap`, `reg32`, `set-gpr-load`; `mips-load`/`mips-store` (little-endian), `vaddr`; `branch-to`, `branch-target`, `nullify`, `link-address`; `raise` and the exception codes |
 | `model/r3000a.lisp` | the PS1's CPU: MIPS I, 32-bit, `:load-delay`, `:gte` |
 | `model/r5900.lisp` | the PS2's EE core: MIPS III, 64-bit, `:mmi`, `:pipe1`, `:fpu-single`, `:vu0` |
 | `defmips.lisp` | `defmipsenc` (the table), `defmips` (semantics, per model) |

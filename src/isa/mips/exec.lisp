@@ -66,8 +66,8 @@
 
   (defun mips-expand-own (form isa)
     "FORM with the MIPS area's own macros expanded for ISA (its model's
-     helpers as the instruction runs them), SET-GPR and BRANCH-TO kept: what
-     the load delay reads"
+     helpers as the instruction runs them), BRANCH-TO kept: what the load
+     delay reads"
     (let ((*isa-context* isa) (pkg (find-package :isa.mips)))
       (labels ((walk (x)
                  (cond ((or (atom x) (eq (car x) 'quote) (cdr (last x))) x)
@@ -77,19 +77,21 @@
                                        (second x))
                                (mapcar #'walk (cddr x))))
                        ((and (symbolp (car x)) (eq (symbol-package (car x)) pkg)
-                             (not (member (car x) '(set-gpr branch-to))) (macro-function (car x)))
+                             (not (eq (car x) 'branch-to)) (macro-function (car x)))
                         (walk (macroexpand-1 x)))
                        (t (mapcar #'walk x)))))
         (walk form))))
 
   (defun mips-body-gpr-writes (body)
-    "the register forms of every GPR write in BODY (MIPS-EXPAND-OWN): (set-gpr
-     n v) and a delayed load's (setf (mips-ldr cpu) n ...)"
+    "the register forms of every GPR write in BODY (MIPS-EXPAND-OWN): (set-reg
+     gpr n v), (set-reg-ext gpr n ...) and a delayed load's (setf (mips-ldr
+     cpu) n ...)"
     (let ((out nil))
       (labels ((walk (x)
                  (when (and (consp x) (not (eq (car x) 'quote)) (null (cdr (last x))))
-                   (cond ((eq (car x) 'set-gpr)
-                          (pushnew (second x) out :test #'equal))
+                   (cond ((and (member (car x) '(set-reg set-reg-ext)) (symbolp (second x))
+                               (string= (symbol-name (second x)) "GPR"))
+                          (pushnew (third x) out :test #'equal))
                          ((and (eq (car x) 'setf) (equal (second x) '(mips-ldr cpu)))
                           (pushnew (third x) out :test #'equal)))
                    (mapc #'walk x))))

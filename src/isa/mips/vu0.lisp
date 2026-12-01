@@ -368,7 +368,7 @@
 ;; CFC2: "rt <- sign_extend(the control register)"; R reads its 23 bits
 ;; (PCSX2 CFC2); vi registers their 16 bits zero-extended
 (defmacro cfc2-body ()
-  '(set-gpr rt (reg32 (cond ((= is 0) 0)
+  '(set-reg gpr rt (reg32 (cond ((= is 0) 0)
                             ((= is +vu-r+) (bit-field (vc2 +vu-r+) 0 23))
                             (t (vc2 is))))))
 ;; CTC2: vi0, MAC, TPC, VPU-STAT are read-only; vi1-15 16 bits; Status
@@ -376,7 +376,7 @@
 ;; RINIT; FBRST keeps its bits 11, 10, 3, 2 (PCSX2 CTC2; the resets and
 ;; CMSAR1's VU1 start are the machine's)
 (defmacro ctc2-body ()
-  '(let ((v (wrap 32 (gpr rt))))
+  '(let ((v (wrap 32 (reg gpr rt))))
      (case is
        ((0 17 26 29) nil)
        (16 (setf (vc2 16) (logior (logand (vc2 16) #x3F) (logand v #xFC0))))

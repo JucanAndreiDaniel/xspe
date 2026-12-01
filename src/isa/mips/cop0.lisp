@@ -48,21 +48,21 @@
 
 ;; kernel mode: KSU = 0, or EXL or ERL set
 (defmacro cop0-kernel-p ()
-  `(let ((s (aref (mips-cop0 cpu) 12)))
+  `(let ((s (reg cop0 12)))
      (or (= (logand s +st-ksu+) 0) (/= (logand s (logior +st-exl+ +st-erl+)) 0))))
 
 ;;; ---- moves ([EECORE] MFC0 MTC0) ------------------------------------------------------
 
 ;; MFC0: "GPR[rt] <- sign_extend(CPR[0, rd])"
 (defmips mfc0 (:only :r5900) (:asm "mfc0" rt rd) (:doc "Move from System Control Coprocessor")
-  (set-gpr rt (reg32 (aref (mips-cop0 cpu) rd))))
+  (set-reg gpr rt (reg32 (reg cop0 rd))))
 
 ;; MTC0: "CPR[0, rd] <- GPR[rt]31..0". Read-only registers keep their value
 ;; (Random, BadVAddr, PRId, BadPAddr and Cause, whose bits the hardware
 ;; sets); Status keeps its read-only bits; writing Compare clears the timer
 ;; interrupt (Cause.IP7) [EEUM] "Compare Register".
 (defmips mtc0 (:only :r5900) (:asm "mtc0" rt rd) (:doc "Move to System Control Coprocessor")
-  (let ((v (wrap 32 (gpr rt))) (c (mips-cop0 cpu)))
+  (let ((v (wrap 32 (reg gpr rt))) (c (mips-cop0 cpu)))
     (case rd
       ((1 8 13 15 23) nil)
       (12 (setf (aref c 12) (logior (logand v +st-writable+)
@@ -74,40 +74,40 @@
 ;;; ---- debug and performance registers ([EECORE] MFBPC ... MTPC, [EEUM] ch. 10) -------
 
 (defmips mfiab (:only :r5900) (:asm "mfiab" rt) (:doc "Move from Instruction Address Breakpoint")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 1))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 1))))
 (defmips mfiabm (:only :r5900) (:asm "mfiabm" rt) (:doc "Move from Instruction Address Breakpoint Mask")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 2))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 2))))
 (defmips mfdab (:only :r5900) (:asm "mfdab" rt) (:doc "Move from Data Address Breakpoint")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 3))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 3))))
 (defmips mfdabm (:only :r5900) (:asm "mfdabm" rt) (:doc "Move from Data Address Breakpoint Mask")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 4))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 4))))
 (defmips mfdvb (:only :r5900) (:asm "mfdvb" rt) (:doc "Move from Data Value Breakpoint")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 5))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 5))))
 (defmips mfdvbm (:only :r5900) (:asm "mfdvbm" rt) (:doc "Move from Data Value Breakpoint Mask")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) 6))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) 6))))
 (defmips mtiab (:only :r5900) (:asm "mtiab" rt) (:doc "Move to Instruction Address Breakpoint")
-  (setf (aref (mips-cop0x cpu) 1) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 1) (wrap 32 (reg gpr rt))))
 (defmips mtiabm (:only :r5900) (:asm "mtiabm" rt) (:doc "Move to Instruction Address Breakpoint Mask")
-  (setf (aref (mips-cop0x cpu) 2) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 2) (wrap 32 (reg gpr rt))))
 (defmips mtdab (:only :r5900) (:asm "mtdab" rt) (:doc "Move to Data Address Breakpoint")
-  (setf (aref (mips-cop0x cpu) 3) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 3) (wrap 32 (reg gpr rt))))
 (defmips mtdabm (:only :r5900) (:asm "mtdabm" rt) (:doc "Move to Data Address Breakpoint Mask")
-  (setf (aref (mips-cop0x cpu) 4) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 4) (wrap 32 (reg gpr rt))))
 (defmips mtdvb (:only :r5900) (:asm "mtdvb" rt) (:doc "Move to Data Value Breakpoint")
-  (setf (aref (mips-cop0x cpu) 5) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 5) (wrap 32 (reg gpr rt))))
 (defmips mtdvbm (:only :r5900) (:asm "mtdvbm" rt) (:doc "Move to Data Value Breakpoint Mask")
-  (setf (aref (mips-cop0x cpu) 6) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) 6) (wrap 32 (reg gpr rt))))
 
 ;; MFPS/MTPS: the counter control PCCR (CPR[0,25]); the register field
 ;; must be 0. MFPC/MTPC: counter PCR0 or PCR1 (the field's low bit).
 (defmips mfps (:only :r5900) (:asm "mfps" rt f1_5) (:doc "Move from Performance Counter Control")
-  (set-gpr rt (reg32 (aref (mips-cop0 cpu) 25))))
+  (set-reg gpr rt (reg32 (reg cop0 25))))
 (defmips mtps (:only :r5900) (:asm "mtps" rt f1_5) (:doc "Move to Performance Counter Control")
-  (setf (aref (mips-cop0 cpu) 25) (wrap 32 (gpr rt))))
+  (set-reg cop0 25 (wrap 32 (reg gpr rt))))
 (defmips mfpc (:only :r5900) (:asm "mfpc" rt f1_5) (:doc "Move from Performance Counter")
-  (set-gpr rt (reg32 (aref (mips-cop0x cpu) (+ 8 (wrap 1 f1_5))))))
+  (set-reg gpr rt (reg32 (aref (mips-cop0x cpu) (+ 8 (wrap 1 f1_5))))))
 (defmips mtpc (:only :r5900) (:asm "mtpc" rt f1_5) (:doc "Move to Performance Counter")
-  (setf (aref (mips-cop0x cpu) (+ 8 (wrap 1 f1_5))) (wrap 32 (gpr rt))))
+  (setf (aref (mips-cop0x cpu) (+ 8 (wrap 1 f1_5))) (wrap 32 (reg gpr rt))))
 
 ;;; ---- ERET, EI, DI ([EECORE] ERET EI DI) ----------------------------------------------
 
@@ -125,12 +125,12 @@
 ;; EI, DI: "if (Status.EDI = 1) or kernel mode then Status.EIE <- 1 (0)",
 ;; otherwise nothing
 (defmips ei (:only :r5900) (:asm "ei") (:doc "Enable Interrupt")
-  (when (or (/= (logand (aref (mips-cop0 cpu) 12) +st-edi+) 0) (cop0-kernel-p))
-    (setf (aref (mips-cop0 cpu) 12) (logior (aref (mips-cop0 cpu) 12) +st-eie+))))
+  (when (or (/= (logand (reg cop0 12) +st-edi+) 0) (cop0-kernel-p))
+    (set-reg cop0 12 (logior (reg cop0 12) +st-eie+))))
 
 (defmips di (:only :r5900) (:asm "di") (:doc "Disable Interrupt")
-  (when (or (/= (logand (aref (mips-cop0 cpu) 12) +st-edi+) 0) (cop0-kernel-p))
-    (setf (aref (mips-cop0 cpu) 12) (logand (aref (mips-cop0 cpu) 12) (wrap 32 (lognot +st-eie+))))))
+  (when (or (/= (logand (reg cop0 12) +st-edi+) 0) (cop0-kernel-p))
+    (set-reg cop0 12 (logand (reg cop0 12) (wrap 32 (lognot +st-eie+))))))
 
 ;;; ---- BC0 ([EECORE] BC0F BC0T BC0FL BC0TL): branch on CPCOND0 ------------------------
 
@@ -160,13 +160,13 @@
              (aref tlb (+ k 3)) (aref c 3)))))
 
 (defmips tlbwi (:only :r5900) (:asm "tlbwi") (:doc "Write Indexed TLB Entry")
-  (tlb-write (wrap 6 (aref (mips-cop0 cpu) 0))))
+  (tlb-write (wrap 6 (reg cop0 0))))
 
 (defmips tlbwr (:only :r5900) (:asm "tlbwr") (:doc "Write Random TLB Entry")
-  (tlb-write (wrap 6 (aref (mips-cop0 cpu) 1))))
+  (tlb-write (wrap 6 (reg cop0 1))))
 
 (defmips tlbr (:only :r5900) (:asm "tlbr") (:doc "Read Indexed TLB Entry")
-  (let ((i (wrap 6 (aref (mips-cop0 cpu) 0))) (c (mips-cop0 cpu)) (tlb (mips-tlb cpu)))
+  (let ((i (wrap 6 (reg cop0 0))) (c (mips-cop0 cpu)) (tlb (mips-tlb cpu)))
     (when (< i +tlb-entries+)
       (let ((k (* 4 i)))
         (setf (aref c 5) (aref tlb k)
@@ -247,10 +247,11 @@
   "is an interrupt taken now: Status.IE and EIE set, EXL and ERL clear, and
    a Cause.IP bit (10 INT0, 11 INT1, 15 timer) enabled by its Status.IM bit"
   (declare (type mips cpu))
-  (let ((s (aref (mips-cop0 cpu) 12)) (cause (aref (mips-cop0 cpu) 13)))
-    (and (/= (logand s +st-ie+) 0) (/= (logand s +st-eie+) 0)
-         (= (logand s (logior +st-exl+ +st-erl+)) 0)
-         (/= (logand s cause #x8C00) 0))))
+  (with-isa (r5900)
+    (let ((s (reg cop0 12)) (cause (reg cop0 13)))
+      (and (/= (logand s +st-ie+) 0) (/= (logand s +st-eie+) 0)
+           (= (logand s (logior +st-exl+ +st-erl+)) 0)
+           (/= (logand s cause #x8C00) 0)))))
 
 (defun r5900-take-interrupt (cpu)
   "enter the interrupt exception (ExcCode 0) before the instruction at pc"
@@ -261,6 +262,7 @@
   "the reset values: PRId #x2E20 (the R5900 as PCSX2 reports it), Status
    BEV and ERL with CU0-2, Config #x440 (PCSX2 cpuReset)"
   (declare (type mips cpu))
-  (setf (aref (mips-cop0 cpu) 15) #x2E20
-        (aref (mips-cop0 cpu) 12) #x70400004
-        (aref (mips-cop0 cpu) 16) #x440))
+  (with-isa (r5900)
+    (set-reg cop0 15 #x2E20)
+    (set-reg cop0 12 #x70400004)
+    (set-reg cop0 16 #x440)))

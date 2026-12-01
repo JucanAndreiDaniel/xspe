@@ -120,35 +120,49 @@
 (defconstant +exc-dbe+ 11)              ; DBE, 7: a bus error on a load or store (the same)
 
 ;;; ---- registers -------------------------------------------------------------------
+;;;
+;;; The files every model has, for core's reg and set-reg (docs/norm.md,
+;;; topic 1): (reg gpr n) reads GPR n (its 64-bit slot), (set-reg gpr n v)
+;;; writes it unless n is 0; isel reads (reg gpr n) as the operand (:reg n).
+;;; The GPRs, HI and LO are XLEN bits wide in 64-bit slots; the R5900's
+;;; upper GPR halves, HI1, LO1 and SA, its FPU (fpr, fcr31 with its
+;;; condition C, facc) and VU0 (vf: lanes x y z w of vf r at 4r+0 .. 4r+3;
+;;; vacc) are its own; cop2d and cop2c are coprocessor 2's (the GTE's or
+;;; VU0's, as mfc2/cfc2 number them).
 
-;; (gpr n) reads GPR n (all 64 bits stored); (set-gpr n v) writes it unless n
-;; is 0. isel reads (gpr n) as the register operand (:reg n) (CANON,
-;; src/isel/match.lisp), so every register read is spelled so.
-(defmacro gpr (n) `(aref (mips-gpr cpu) ,n))
-(defmacro set-gpr (n v) `(unless (= ,n 0) (setf (gpr ,n) ,v)))
+(defregs mips
+  (gpr :count 32 :width (model-value :xlen) :storage 64 :zero 0 :role :gpr)
+  (gprhi :count 32 :width 64)
+  (hi :width (model-value :xlen) :storage 64)
+  (lo :width (model-value :xlen) :storage 64)
+  (hi1 :width 64) (lo1 :width 64) (sa :width 32)
+  (cop0 :count 32 :width 32)
+  (fpr :count 32 :width 32)
+  (fcr31 :width 32 :fields ((c 23)))
+  (facc :width 32)
+  (cop2d :count 32 :width 32)
+  (cop2c :count 32 :width 32)
+  (vf :count 128 :width 32)
+  (vacc :count 4 :width 32))
 
 ;; The helpers below depend on the model: each reads it, through its
 ;; &environment, where it expands (a DEFINSN body, WITH-MIPS-MODEL)
 
 ;; the XLEN-bit register value: (wrap 32 ...) of a 32-bit model's, a 64-bit model's whole
-(defmacro xgpr (n &environment env)
-  (if (= (env-xlen env) 32) `(wrap 32 (gpr ,n)) `(wrap 64 (gpr ,n))))
+(defmacro xgpr (n &environment env) `(wrap ,(env-xlen env) (reg gpr ,n)))
 
 ;; the register's value read as a signed XLEN-bit integer (slt, branches on sign)
-(defmacro sgpr (n &environment env) `(sext ,(env-xlen env) (gpr ,n)))
+(defmacro sgpr (n &environment env) `(sext ,(env-xlen env) (reg gpr ,n)))
 
 ;; V cut to XLEN bits
 (defmacro xwrap (v &environment env) `(wrap ,(env-xlen env) ,v))
 
 ;; write V's low 32 bits as a 32-bit result: as it is in a 32-bit model,
 ;; sign-extended to 64 bits in a 64-bit model [MIPSIV] 1.4
-(defmacro set-gpr32 (n v &environment env)
-  (if (= (env-xlen env) 32)
-      `(set-gpr ,n (wrap 32 ,v))
-      `(set-gpr ,n (wrap 64 (sext 32 ,v)))))
+(defmacro set-gpr32 (n v) `(set-reg-ext gpr ,n 32 ,v :sign))
 
 ;; write an XLEN-bit result (logical operations, which keep the width)
-(defmacro set-gprx (n v &environment env) `(set-gpr ,n (wrap ,(env-xlen env) ,v)))
+(defmacro set-gprx (n v &environment env) `(set-reg gpr ,n (wrap ,(env-xlen env) ,v)))
 
 ;; a value as an XLEN-bit register value: an address (pc + 8, link) or a
 ;; 32-bit word, sign-extended in a 64-bit model
@@ -160,10 +174,7 @@
 (defmacro set-gpr-load (n v &environment env)
   (if (static-value '(model-has :load-delay) env)
       `(unless (= ,n 0) (setf (mips-ldr cpu) ,n (mips-ldv cpu) ,v))
-      `(set-gpr ,n ,v)))
-
-(defmacro hi () `(mips-hi cpu))
-(defmacro lo () `(mips-lo cpu))
+      `(set-reg gpr ,n ,v)))
 
 ;;; ---- memory ------------------------------------------------------------------------
 
@@ -174,7 +185,7 @@
   (if (= n 8) `(mem-write 8 ,a ,v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v)))))
 
 ;; the effective address base + sign-extended offset, 32 bits [MIPSIV] 3.1
-(defmacro vaddr (base offset) `(wrap 32 (+ (gpr ,base) (sext 16 ,offset))))
+(defmacro vaddr (base offset) `(wrap 32 (+ (reg gpr ,base) (sext 16 ,offset))))
 
 ;;; ---- control flow ------------------------------------------------------------------
 

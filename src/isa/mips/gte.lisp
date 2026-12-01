@@ -66,7 +66,7 @@
 (defmacro gte-c (n) `(aref (mips-cop2c cpu) ,n))
 
 ;; coprocessor 2 usable: SR.CU2 [PSXSPX] "cop0r12"
-(defmacro r3k-cop2-usable () `(= (bit-at (aref (mips-cop0 cpu) 12) 30) 1))
+(defmacro r3k-cop2-usable () `(= (bit-at (reg cop0 12) 30) 1))
 
 ;; FLAG with bit 31, "Error Flag (Bit30..23, and 18..13 ORed together)"
 (defmacro gte-flag-word (f)
@@ -123,11 +123,11 @@
 
 ;; MTC2: "cop2datRd = rt"
 (defmips mtc2 (:only :r3000a) (:asm "mtc2" rt rd) (:doc "Move To Coprocessor 2 (GTE data)")
-  (if (r3k-cop2-usable) (gte-write cpu rd (wrap 32 (gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write cpu rd (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; CTC2: "cop2cntRd = rt"
 (defmips ctc2 (:only :r3000a) (:asm "ctc2" rt rd) (:doc "Move Control To Coprocessor 2 (GTE control)")
-  (if (r3k-cop2-usable) (gte-write cpu (+ rd 32) (wrap 32 (gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write cpu (+ rd 32) (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; LWC2: "cop2dat_rt = [rs+imm]", a word, aligned (rt names the GTE data register)
 (defmips lwc2 (:only :r3000a) (:asm "lwc2" rt (simm imm) rs) (:doc "Load Word to Coprocessor 2 (GTE data)")
