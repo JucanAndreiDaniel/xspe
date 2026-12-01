@@ -16,7 +16,9 @@
 ;;;;             (:address-error (:fetch +exc-adel+) (:load +exc-adel+) (:store +exc-ades+))))
 ;;;;
 ;;;; (raise kind ...) expands to the :record writes of the arguments given
-;;;; (each wrapped to its width), the kind's code into :place, then :exit
+;;;; (each wrapped to its width; a record (key place width pos) writes the
+;;;; bits pos .. pos + width - 1 of place, MIPS's Cause.CE), the kind's code
+;;;; into :place, then :exit
 ;;;; when the ISA has one (x86's form family leaves its body). Delivering it
 ;;;; (vectors, saved pc, cause registers) is the ISA's step-level code.
 ;;;;
@@ -37,7 +39,7 @@
 
   (defstruct (exc-table (:conc-name exct-))
     place          ; the place the pending code goes to
-    record         ; ((key place width) ...): what an argument records
+    record         ; ((key place width [pos]) ...): what an argument records
     exit           ; a form run after the code is written, or nil
     kinds)         ; ((kind code) | (kind (access code) ...) ...)
 
@@ -74,10 +76,12 @@
   (let* ((table (find-exceptions (isa-in-scope env `(raise ,kind))))
          (code (exception-code table kind access)))
     `(progn
-       ,@(loop for (key place width) in (exct-record table)
+       ,@(loop for (key place width pos) in (exct-record table)
                for v = (getf args key :none)
                unless (eq v :none)
-                 collect `(setf ,place ,(if width `(wrap ,width ,v) v)))
+                 collect `(setf ,place ,(cond (pos `(dpb ,v (byte ,width ,pos) ,place))
+                                              (width `(wrap ,width ,v))
+                                              (t v))))
        (setf ,(exct-place table) ,code)
        ,@(when (exct-exit table) (list (exct-exit table)))
        nil)))

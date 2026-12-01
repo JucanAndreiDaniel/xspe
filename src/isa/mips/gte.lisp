@@ -133,14 +133,14 @@
 (defmips lwc2 (:only :r3000a) (:asm "lwc2" rt (simm imm) rs) (:doc "Load Word to Coprocessor 2 (GTE data)")
   (let ((a (vaddr rs imm)))
     (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise-address +exc-adel+ a))
+          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :load))
           (t (gte-write cpu rt (mips-load 32 a))))))
 
 ;; SWC2: "[rs+imm] = cop2dat_rt"
 (defmips swc2 (:only :r3000a) (:asm "swc2" rt (simm imm) rs) (:doc "Store Word from Coprocessor 2 (GTE data)")
   (let ((a (vaddr rs imm)))
     (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise-address +exc-ades+ a))
+          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :store))
           (t (mips-store 32 a (gte-read cpu rt))))))
 
 ;; BC2F/BC2T: "jt cop2flg,dest ;-jump never ... jf cop2flg,dest ;-jump
