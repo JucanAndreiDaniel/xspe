@@ -367,7 +367,7 @@
 
 ;; CFC2: "rt <- sign_extend(the control register)"; R reads its 23 bits
 ;; (PCSX2 CFC2); vi registers their 16 bits zero-extended
-(defmipsmacro cfc2-body ()
+(defmacro cfc2-body ()
   '(set-gpr rt (reg32 (cond ((= is 0) 0)
                             ((= is +vu-r+) (bit-field (vc2 +vu-r+) 0 23))
                             (t (vc2 is))))))

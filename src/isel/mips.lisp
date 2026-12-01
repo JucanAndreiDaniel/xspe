@@ -73,7 +73,7 @@
     "the assumed values of INSN's fields that it uses as GPR numbers; a
      field of the same name that numbers another register (mfc0's rd) is
      left free"
-    (let ((body (mapcar #'canon (insn-body insn))))
+    (let ((body (insn-canon insn)))
       (loop for f in (insn-fields insn)
             for a = (assoc (symbol-name (first f)) *mips-assume* :test #'string=)
             when (and a (gpr-field-p (first f) body)) collect (cons (first f) (cdr a)))))
@@ -113,7 +113,7 @@
      values ASSUME), latest first, and its trap conditions (expressions over
      its inputs, as symexec computed them)"
     (let* ((*assume* assume)
-           (w (symexec (mips-split-traps (mapcar #'canon (insn-body insn))))))
+           (w (symexec (mips-split-traps (insn-canon insn)))))
       (values (remove-if (lambda (x) (equal (car x) '(:effect mips-trap))) w)
               (loop for x in (reverse w)
                     when (equal (car x) '(:effect mips-trap))

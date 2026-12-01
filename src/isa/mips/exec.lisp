@@ -64,9 +64,27 @@
     (let ((s (mips-sym m suffix)))
       (if (macro-function s) (list (list s)) nil)))
 
+  (defun mips-expand-own (form isa)
+    "FORM with the MIPS area's own macros expanded for ISA (its model's
+     helpers as the instruction runs them), SET-GPR and BRANCH-TO kept: what
+     the load delay reads"
+    (let ((*isa-context* isa) (pkg (find-package :isa.mips)))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote) (cdr (last x))) x)
+                       ((member (car x) '(let let*))
+                        (list* (car x)
+                               (mapcar (lambda (b) (if (consp b) (list (first b) (walk (second b))) b))
+                                       (second x))
+                               (mapcar #'walk (cddr x))))
+                       ((and (symbolp (car x)) (eq (symbol-package (car x)) pkg)
+                             (not (member (car x) '(set-gpr branch-to))) (macro-function (car x)))
+                        (walk (macroexpand-1 x)))
+                       (t (mapcar #'walk x)))))
+        (walk form))))
+
   (defun mips-body-gpr-writes (body)
-    "the register forms of every GPR write in the resolved BODY: (set-gpr n v)
-     and a delayed load's (setf (mips-ldr cpu) n ...)"
+    "the register forms of every GPR write in BODY (MIPS-EXPAND-OWN): (set-gpr
+     n v) and a delayed load's (setf (mips-ldr cpu) n ...)"
     (let ((out nil))
       (labels ((walk (x)
                  (when (and (consp x) (not (eq (car x) 'quote)) (null (cdr (last x))))
@@ -88,7 +106,8 @@
   (defun mips-delay-leaf (i)
     "the leaf of M-EXECUTE-W for instruction I: run it, -> the GPR it writes
      (0: none) plus 32 if it is a branch"
-    (let* ((writes (mips-body-gpr-writes (insn-body i)))
+    (let* ((body (mips-expand-own (insn-body i) (insn-isa i)))
+           (writes (mips-body-gpr-writes body))
            (dest (cond ((null writes) 0)
                        ((cdr writes)
                         (error "~A writes more than one GPR (~S): the load delay needs one" (insn-name i) writes))
@@ -97,7 +116,7 @@
                             (unless f
                               (error "~A writes GPR ~S, not a field" (insn-name i) (car writes)))
                             `(ldb (byte ,(third f) ,(second f)) insn)))))
-           (branch (mips-body-has (insn-body i) 'branch-to)))
+           (branch (mips-body-has body 'branch-to)))
       `(progn (,(insn-fn i) cpu insn)
               ,(if branch (if (integerp dest) (+ 32 dest) `(+ 32 ,dest)) dest)))))
 
@@ -106,7 +125,7 @@
         (execute (mips-sym m "EXECUTE")) (decode (mips-sym m "DECODE"))
         (execute-w (mips-sym m "EXECUTE-W"))
         (illegal (mips-sym m "ILLEGAL")) (step (mips-sym m "STEP")) (run (mips-sym m "RUN"))
-        (delay (member :load-delay (getf (mips-model-plist m) :features))))
+        (delay (model-has-all m '(:load-delay))))
     `(progn
        (defun ,illegal (cpu insn)
          (declare (type mips cpu) (type (unsigned-byte 32) insn) (ignore insn))
