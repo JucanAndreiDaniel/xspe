@@ -24,8 +24,9 @@
 ;;;; (registers (:reg r), slots (:slot s)) are leaves; values known when an
 ;;;; instruction is translated (static-p, tile.lisp) are immediates or
 ;;;; loaded constants. The unify hook reads an operand's view ((sext 32
-;;;; imm), (wrap 5 imm)) as any constant that fits it; the alternatives are
-;;;; identities of the core vocabulary in the shapes x86 forms have.
+;;;; imm), (wrap 5 imm)) as any constant that fits it. The other spellings
+;;;; of a value the cover tries are the core's (tile.lisp's
+;;;; VOCABULARY-ALTERNATIVES), true on any host.
 
 (in-package :isel)
 
@@ -613,58 +614,6 @@
           (t (every (lambda (y) (signed-only-p var w y)) (cdr form)))))
 
   (defun signed-64-only-p (var form) (signed-only-p var 64 form))
-
-  (defun x86-alternatives (expr kind)
-    "other spellings of EXPR, identities of the core vocabulary in the shapes
-     x86 forms have: a value known to fit 64 bits is also (wrap 64 value)
-     (the spelling of a tile whose immediate is sign extended); a sum, and,
-     or, xor of several is nested pairs; a bit is (b2i (= bit 1)) (a SETcc);
-     (dpb v (byte s p) x) with S and P static is a mask, a shift and an or; a
-     choice on a conjunction or disjunction is two choices, on (not c) the
-     swapped one"
-    (when (and (eq kind :i64) (consp expr))
-      (let ((out nil))
-        (when (and (not (member (car expr) '(wrap :reg :slot :fpr))) (uwidth expr) (<= (uwidth expr) 64))
-          (push `(wrap 64 ,expr) out)
-          (when (< (uwidth expr) 64) (push `(wrap ,(uwidth expr) ,expr) out)))
-        (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3))
-          (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
-        ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the
-        ;; 32-bit rotate itself when the mask is within the low word
-        (when (and (eq (car expr) 'logand) (= (length expr) 3) (static-p (third expr))
-                   (consp (second expr)) (eq (car (second expr)) 'logior) (= (length (second expr)) 3))
-          (let ((hi (second (second expr))) (lo (third (second expr))))
-            (when (and (consp hi) (eq (car hi) 'ash) (eql (third hi) 32) (equal (second hi) lo)
-                       (eql (uwidth lo) 32))
-              (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) ,expr) out))))
-        ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded)
-        (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
-                   (not (static-p (third expr))) (uwidth (third expr)) (<= (uwidth (third expr)) 64)
-                   (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
-          (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
-        ;; a halfword byte swap: the word's, shifted down (MOVZX, BSWAP r32, SHR)
-        (when (and (eq (car expr) 'bswap) (eql (second expr) 16)
-                   (uwidth (third expr)) (<= (uwidth (third expr)) 16))
-          (push `(ash (bswap 32 ,(third expr)) -16) out))
-        (when (and (eq (car expr) 'bit-at) (static-p (third expr)))
-          (push `(b2i (= ,expr 1)) out))
-        (when (and (eq (car expr) 'dpb) (consp (third expr)) (eq (car (third expr)) 'byte)
-                   (integerp (second (third expr))) (static-p (third (third expr))))
-          (let ((sz (second (third expr))) (pos (third (third expr))))
-            (when (and (uwidth (fourth expr)) (<= (uwidth (fourth expr)) 64))
-              (push (simp `(logior (logand ,(fourth expr) (wrap 64 (lognot (ash ,(1- (ash 1 sz)) ,pos))))
-                                   (ash (wrap ,sz ,(second expr)) ,pos)))
-                    out))))
-        (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)))
-          (let ((c (second expr)) (a (third expr)) (b (fourth expr)))
-            (cond ((and (eq (car c) 'if) (= (length c) 4) (null (fourth c)))    ; (and p q)
-                   (push `(if ,(second c) (if ,(third c) ,a ,b) ,b) out))
-                  ((and (eq (car c) 'if) (= (length c) 4) (eq (third c) t))     ; (or p q)
-                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
-                  ((and (eq (car c) 'if) (= (length c) 4) (equal (second c) (third c))) ; (or p q) as (if p p q)
-                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
-                  ((eq (car c) 'not) (push `(if ,(second c) ,b ,a) out)))))
-        (nreverse out))))
 
   (defun view-chain (p vars)
     "-> the views of a variable P is ((wrap k) (sext k) (logand m) ...,

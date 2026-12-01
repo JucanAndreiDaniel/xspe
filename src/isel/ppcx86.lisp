@@ -252,7 +252,7 @@
     "BODY with the cover's hooks bound to the x86-64 host layer and the PPU,
      and the prover's registers ((:fpr n), (:rf F n)) the PPU's"
     `(let ((*tile-source* #'x86-tiles) (*leaf-p* #'x86-leaf-p) (*tile-cost* #'x86-cost) (*leaf-cost* #'x86-leaf-cost)
-           (*alternatives* #'x86-alternatives) (*static-p* #'static-p) (*unify-hook* #'x86-unify-hook)
+           (*static-p* #'static-p) (*unify-hook* #'x86-unify-hook)
            (*bind-target* #'x86-bind-target) (*uwidth-leaf* #'ppu-uwidth-leaf)
            (*pure-fns* (ppu-readers)) (*prove-isa* 'isa.ppc::ppu))
        ,@body))

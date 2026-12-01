@@ -216,7 +216,8 @@ b))), found among a few candidates by testing on edge and random operands
 (a derivation a prover can redo: the meta work proves coverings by SAT,
 `src/isel/prove.lisp`). The unify hook reads an operand's view ((sext 32
 imm), (wrap 5 imm), (logand imm 31)) as any constant that fits it; the
-alternatives are core identities in x86 shapes (n-ary as pairs, `(bit-at x
+alternatives (`vocabulary-alternatives`, tile.lisp: core identities true on
+any host, every pair's) are other spellings (n-ary as pairs, `(bit-at x
 k)` as `(b2i (= (bit-at x k) 1))`, `dpb` at a static place as mask, shift
 and or, a choice on `and`/`or`/`not` as two choices, Book I's rotl32x
 masked within the low word as a 32-bit rotate).

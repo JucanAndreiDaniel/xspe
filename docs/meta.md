@@ -467,7 +467,7 @@ algorithm, parameterised by small tables:
 | `x86-tile-variant` (`rv64-tile` and `mips-tile` are one now: `insn-tiles`; the SPIR-V pairs' two builders one: `spv-tile`): a host form as a tile | one catalogue builder: a host form *is* an instruction run symbolically; its operand kinds come from the host's operand table (register class, immediate width and extension, memory) |
 | `verify-ppu`, `verify-rv64`, `verify-spu` (~60 lines each of random sampling) | `prove-writes` (verify.lisp, done for the PowerPC and RV64 pairs) with each host's operand view (`x86-operand-value`, `insn-operand-value`, `spv-operand-value`: three lines each, in the host layers); sampling, one `verify-plans` for the CPU pairs (done), stays only as the secondary check for floats |
 | `simp`, `strip-mod`, `bit-canon`, `uwidth`, `const-range`, `modular-width`: hand-written normalisers that must be right | e-graph classes steer the search; the prover checks the result, so a normaliser only has to be useful, not correct |
-| `*bind-target*`, `x86-alternatives`, `*leaf-cost*` hooks of `cover` | the operand model (what a register or an immediate holds) plus the e-graph's classes; soundness from the proof |
+| `*bind-target*`, `vocabulary-alternatives` (core identities, x86's no more), `*leaf-cost*` hooks of `cover` | the operand model (what a register or an immediate holds) plus the e-graph's classes; soundness from the proof |
 | per-pair emitter generation in `src/rec/gen.lisp` | base tokens + extension tokens, emission tables from each host's encodings |
 
 After that, a pair is the following, and adding a pair is a page of
