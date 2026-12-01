@@ -142,47 +142,22 @@
         (values dest (mips-to-host guest e insn)
                 (mapcar (lambda (tr) (mips-to-host guest `(b2i ,tr) insn)) traps)))))
 
-  (defun mips-guards (insn)
-    "GUEST-GUARDS of INSN's MIPS-WRITES"
-    (guest-guards insn #'mips-writes))
-
   (defun mips-mips-tilings (guest host)
     "for each instruction of model GUEST with one GPR result, or a store and
      nothing else: (name cost plan dest guards traps), cost and plan nil when
-     the tiles of model HOST cover none"
-    (let* ((all (insn-tiles host))
-           (safe (remove-if (lambda (tl) (getf tl :traps)) all))
-           (out nil))
-     (with-isel-host ((mips-host host))
-      (dolist (insn (isa-insn-list guest) (nreverse out))
-        (multiple-value-bind (dest e traps) (mips-guest-result guest insn)
-          (when e
-            (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
-                  (*uwidth-leaf* (guest-uwidth-leaf insn)))
-              (multiple-value-bind (cost plan guards)
-                  (one-write-result insn
-                                    (lambda (i) (list (list (guest-assumptions i)
-                                                            (list (cons (if dest (list :gpr dest) '(:store)) e))
-                                                            (lambda () (mips-guards i)))))
-                                    (normal-cover-strategy
-                                     (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
-                (push (list (insn-name insn) cost plan dest guards traps) out)))))))))
+     the tiles of model HOST cover none (INSN-PAIR-TILINGS, the guest's
+     result in the host's terms)"
+    (insn-pair-tilings guest (mips-host host) :result (lambda (i) (mips-guest-result guest i)) :uwidth t))
 
   ;; ---- verification ----------------------------------------------------------------
 
   (defun verify-mips (guest host name plan dest traps samples)
-    "how many of SAMPLES random runs of GUEST instruction NAME agree with
-     PLAN on HOST (VERIFY-PLANS): the trap conditions TRAPS hold exactly
-     when the guest raises, and when it does not, the plan traps nowhere and
-     gives the same value of register field DEST (its image, for a 32-bit
-     guest) or (DEST nil) the same bytes in memory"
-    (let ((insn (find-insn guest name)))
-      (values (verify-plans insn (list (cons (if dest (list :gpr dest) '(:store)) plan)) samples
-                            :guards (mips-guards insn) :assume (guest-assumptions insn) :traps traps
-                            :host (mips-host host)
-                            :image (if (= (mips-xlen guest) 32)
-                                       (lambda (v) (ldb (byte 64 0) (sext 32 v)))
-                                       #'identity)))))
+    "VERIFY-INSN-PAIR of GUEST instruction NAME's PLAN on HOST, a 32-bit
+     guest's registers held as their images"
+    (verify-insn-pair guest (mips-host host) name plan dest traps samples
+                      :image (if (= (mips-xlen guest) 32)
+                                 (lambda (v) (ldb (byte 64 0) (sext 32 v)))
+                                 #'identity)))
 
   (defun print-mips-mips (guest host &optional (samples 0))
     "every plan of GUEST on HOST (model ISAs), verified on SAMPLES random inputs"

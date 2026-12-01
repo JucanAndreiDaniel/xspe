@@ -23,7 +23,8 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/verify.lisp
     ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/search.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/search.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pair.lisp)
 list(APPEND XSPE_LISP ${XSPE_ISEL_CORE})
 
 function(xspe_pair_name isa out)

@@ -66,22 +66,15 @@
       (format t "unmatched lane maps:~{ ~(~A~)~}~%"
               (mapcar #'first (remove :none m :key #'second :test-not #'eq)))))
   (defun spu-tilings ()
-    "for each SPU 32-bit lane map: (name cost ssa plan) or (name nil nil nil)"
-    (with-isel-host ((isel-host :spv-int))
-     (let ((*alternatives* nil) (*uwidth-leaf* nil) (out nil))
-      (dolist (insn (isa-insn-list 'isa.spu::spu))
-        (multiple-value-bind (params body args) (spu-lane-map insn)
-          (when params
-            (multiple-value-bind (cost plan)
-                (cover (explicit-conditions body) :u32 params (make-hash-table :test 'equal))
-              (let ((ssa (and cost (plan-ssa plan))))
-                ;; lane variables back to the guest operands
-                (push (list (insn-name insn) cost
-                            (sublis (mapcar #'cons params args) ssa)
-                            (and cost (sublis-leaves (mapcar #'cons params args) plan)))
-                      out))))))
-      (nreverse out))))
-
+    "for each SPU 32-bit lane map: (name cost ssa plan), cost nil when the
+     integer tiles cover none (LANE-TILINGS), its lane variables back to the
+     guest operands"
+    (mapcar (lambda (x)
+              (destructuring-bind (insn cost plan params args) x
+                (let ((back (mapcar #'cons params args)))
+                  (list (insn-name insn) cost (sublis back (and cost (plan-ssa plan)))
+                        (and cost (sublis-leaves back plan))))))
+            (lane-tilings (isa-insn-list 'isa.spu::spu) #'spu-lane-map (isel-host :spv-int) :u32)))
 
   (defvar *op-fns* nil)
   (defun op-fn (op rkind okinds)

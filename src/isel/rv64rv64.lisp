@@ -23,45 +23,15 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(rv64-rv64-tilings verify-rv64 print-rv64-rv64))
 
-  (defun rv64-guest-result (insn)
-    "-> the register field written and the normal form of its new value, or
-     nil and the store; nil when INSN writes anything else (INSN-RESULT)"
-    (multiple-value-bind (key e) (insn-result insn)
-      (when key
-        (values (and (eq (car key) :reg) (second key)) (width-normal e insn)))))
-
-  (defun rv64-guards (insn)
-    "GUEST-GUARDS of INSN's writes"
-    (guest-guards insn (lambda (i a) (guest-writes i a))))
-
   (defun rv64-rv64-tilings ()
     "for each RV64 instruction with one GPR result, or a store and nothing
      else: (name cost plan dest guards), cost and plan nil when no covering
-     exists"
-    (let ((out nil))
-     (with-isel-host ((insn-host 'isa.rv64::rv64))
-      (dolist (insn (isa-insn-list 'isa.rv64::rv64) (nreverse out))
-        (multiple-value-bind (dest e) (rv64-guest-result insn)
-          (when e
-            (multiple-value-bind (cost plan guards)
-                (one-write-result insn
-                                  (lambda (i) (list (list (guest-assumptions i)
-                                                          (list (cons (if dest (list :gpr dest) '(:store)) e))
-                                                          (lambda () (rv64-guards i)))))
-                                  (normal-cover-strategy
-                                   (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
-              (push (list (insn-name insn) cost plan dest guards) out))))))))
-
-  ;; ---- verification ------------------------------------------------------------------
+     exists (INSN-PAIR-TILINGS)"
+    (mapcar (lambda (x) (subseq x 0 5)) (insn-pair-tilings 'isa.rv64::rv64 (insn-host 'isa.rv64::rv64))))
 
   (defun verify-rv64 (name plan dest samples)
-    "how many of SAMPLES random runs of RV64 instruction NAME give, by its
-     interpreter function and by PLAN, the same value of register field DEST
-     or (DEST nil) the same bytes in memory (VERIFY-PLANS)"
-    (let ((insn (find-insn 'isa.rv64::rv64 name)))
-      (values (verify-plans insn (list (cons (if dest (list :gpr dest) '(:store)) plan)) samples
-                            :guards (rv64-guards insn) :assume (guest-assumptions insn)
-                            :host (insn-host 'isa.rv64::rv64)))))
+    "VERIFY-INSN-PAIR of RV64 instruction NAME's PLAN"
+    (verify-insn-pair 'isa.rv64::rv64 (insn-host 'isa.rv64::rv64) name plan dest nil samples))
 
   (defun print-rv64-rv64 (&optional (samples 0))
     (let ((ts (rv64-rv64-tilings)) (*print-pretty* nil))

@@ -77,21 +77,20 @@
 
   (defun rsxspv-plans ()
     "for each RSX shader operation: (isa name cost ssa sources) with the SSA
-     plan over lane leaves (sources, integer constants), or cost nil"
-    (with-isel-host ((spv-float-host *rsxspv-fenv*))
-     (let ((*alternatives* nil) (*uwidth-leaf* nil) (out nil))
-      (dolist (isa *rsxspv-isas*)
-        (dolist (insn (isa-insn-list isa))
-          (multiple-value-bind (params body sources) (rsxspv-lane-map insn)
-            (if params
-                (multiple-value-bind (cost plan)
-                    (cover (explicit-conditions body) :f32 params (make-hash-table :test 'equal))
-                  (push (list isa (insn-name insn) cost
-                              (and cost (if (eq (car plan) :leaf) (list (list :leaf (second plan))) (plan-ssa plan)))
-                              (mapcar #'cons params sources))
-                        out))
-                (push (list isa (insn-name insn) nil nil nil) out)))))
-      (nreverse out))))
+     plan over lane leaves (sources, integer constants), or cost nil
+     (LANE-TILINGS on the float tiles)"
+    (loop for isa in *rsxspv-isas*
+          append (let ((ts (lane-tilings (isa-insn-list isa) #'rsxspv-lane-map (spv-float-host *rsxspv-fenv*) :f32)))
+                   (mapcar (lambda (insn)
+                             (let ((x (assoc insn ts)))
+                               (if x
+                                   (destructuring-bind (i cost plan params sources) x
+                                     (declare (ignore i))
+                                     (list isa (insn-name insn) cost
+                                           (and cost (if (eq (car plan) :leaf) (list (list :leaf (second plan))) (plan-ssa plan)))
+                                           (mapcar #'cons params sources)))
+                                   (list isa (insn-name insn) nil nil nil))))
+                           (isa-insn-list isa)))))
 
   (defun print-rsxspv-plans ()
     (let ((ps (rsxspv-plans)) (*print-pretty* nil))

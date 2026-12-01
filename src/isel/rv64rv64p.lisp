@@ -12,18 +12,8 @@
   (export '(prove-rv64-rv64 print-rv64-rv64-proofs))
 
   (defun prove-rv64-rv64 ()
-    "((name status microseconds) ...) for every RV64 covering"
-    (loop for (name cost plan dest) in (rv64-rv64-tilings)
-          when plan
-            collect (multiple-value-bind (r us)
-                        (timed
-                          (let ((insn (find-insn 'isa.rv64::rv64 name)))
-                            (prove-write (if dest (list :gpr dest) '(:store))
-                                         (cdr (first (guest-writes insn (guest-assumptions insn))))
-                                         plan :host (insn-host 'isa.rv64::rv64)
-                                         :fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                                         :isa 'isa.rv64::rv64)))
-                      (list name r us))))
+    "((name status microseconds) ...) for every RV64 covering (PROVE-INSN-PAIR)"
+    (prove-insn-pair 'isa.rv64::rv64 (insn-host 'isa.rv64::rv64) (rv64-rv64-tilings)))
 
   (defun print-rv64-rv64-proofs ()
     (prove-report "rv64 -> rv64" (prove-rv64-rv64))))

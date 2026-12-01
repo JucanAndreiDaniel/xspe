@@ -120,7 +120,15 @@ one front-end per pair:
   in normal form), the e-graph (`egraph-strategy`) or CEGIS
   (`synth-strategy`). `ppu-x86-search` takes the strategy (`ppu-eg-search`
   and `ppu-synth-variants` are its e-graph and CEGIS calls); the MIPS and
-  RV64 pairs search through it too.
+  RV64 pairs search through it too;
+* `pair.lisp`: what a pair is when it declares nothing: a DEFINSN guest on
+  a host table (`insn-pair-tilings`, `verify-insn-pair`,
+  `prove-insn-pair`: each instruction with one result covered with the
+  host's tiles, only those that cannot trap for one that cannot, checked
+  and proved), and a lane guest on a SPIR-V table (`lane-tilings`). RV64's
+  pair is that plus its report; MIPS's adds its front (a 32-bit guest's
+  registers as images, the load in flight); the SPU's and the RSX's give
+  their lane maps.
 
 `src/isel/files.cmake` loads the front-ends of the build's pairs.
 
