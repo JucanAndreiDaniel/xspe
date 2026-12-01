@@ -60,7 +60,7 @@ by what things are, not by the PS3:
   [isa.md](isa.md); `src/isa/rv64` is its worked example.
 * **CPU models.** What an ISA's specification leaves to the implementation
   is a CPU model chosen at build time, as a cost model is: the PowerPC's
-  `XSPE_PPC_MODEL` (`cell` for the PS3; `src/isa/ppc/model.lisp`), the
+  `XSPE_PPC_MODEL` (`cell` for the PS3; `src/isa/ppc/model/cell.lisp`), the
   host's `XSPE_COST_CPU`.
 * **Machines.** `src/sys/<machine>` is a machine: the guest ISAs it needs,
   its firmware (HLE) and its loader. `src/lib` has the formats any machine

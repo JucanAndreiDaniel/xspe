@@ -329,7 +329,7 @@
   (fp-arith 1 (let ((b (reg fpr frb)))
                 (if (or (fnan-p :f64 b) (finf-p :f64 b) (fzero-p :f64 b))
                     (fp-div-op cpu 1 #x3FF0000000000000 b)
-                    (ppc-model-feature-case
+                    (feature-case
                       (:estimate-tables (fres-estimate cpu b))
                       (t (fp-div-op cpu 1 #x3FF0000000000000 b)))))))
 
@@ -349,7 +349,7 @@
                        (logior +f64-inf+ (ash (fsign :f64 b) 63)))
                       ((= (fsign :f64 b) 1) (fp-invalid cpu +vxsqrt+))
                       ((finf-p :f64 b) (setf (ppu-fpx cpu) 0) 0)
-                      (t (ppc-model-feature-case
+                      (t (feature-case
                            (:estimate-tables (frsqrte-estimate cpu b))
                            (t (fp-div-op cpu 0 #x3FF0000000000000 (fp-sqrt-op cpu 0 b)))))))))
 
@@ -408,7 +408,7 @@
        ;; with :fctiw-sext (the Cell) the sign extension of the word (seen
        ;; on a PS3: [PS3AUTO] ppu_float_conversion), else zero
        (set-reg fpr frt ,(if (= width 32)
-                             '(ppc-model-feature-case
+                             '(feature-case
                                 (:fctiw-sext (wrap 64 r))
                                 (t (wrap 32 r)))
                              '(wrap 64 r)))

@@ -7,8 +7,7 @@ and its state keep the name `ppu`.
 
 | File | Contents |
 |---|---|
-| `model.lisp` | the model mechanism: `defppcmodel`, `*ppc-model*`, `ppc-model-case`, `ppc-model-feature-case`, `ppc-model-value` (all expanded at transpile time) |
-| `model/cell.lisp` | the Cell PPU: features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
+| `model/cell.lisp` | the Cell PPU, a core `defmodel` of the ISA `ppu` (docs/norm.md, topic 9): big-endian; features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
 | `state.lisp` | the `ppu` struct (HLE contract; slots added at the end only) and its `defregs ppu` (docs/norm.md): the files GPR, FPR, VR, the CR with its fields (`crf` the eight 4-bit fields, `crb` the 32 bits in the manual's MSB-0 numbering, `lt gt eq so` of CR0), XER (`so ov ca count`), LR, CTR, FPSCR, VSCR (`sat nj`), VRSAVE |
 | `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), the CR and XER conveniences over core's `reg-field` (`cr-bit`, `cr-field`, `xer-ca` ..., `set-xer-ov`), CR0 updates, `defexceptions ppu` and `defcontrol ppu`; `gpr`, `fpr`, `vr` stay as deprecated aliases for code outside an instruction |
 | `alu.lisp` | fixed-point arithmetic, logical, compare, trap, rotate, shift |
@@ -49,11 +48,13 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 * **Reservations** hold address and value; a store conditional succeeds if
   the model's reservation granule (the Cell's 128 bytes) matches and
   memory still holds the value.
-* **CPU models.** Everything model-specific goes through `model.lisp`'s
-  macros, so the generated C holds only the selected model's code. A new
-  model is a file `model/<name>.lisp` with its `defppcmodel` (gekko and
-  broadway would add paired singles under `(ppc-model-case ((:gekko
-  :broadway) ...))`); tests: `tests/isa/ppc/model.lisp`.
+* **CPU models.** Everything model-specific goes through core's model
+  forms (`model-case`, `feature-case`, `model-value`; an instruction of
+  one model only takes `(:feature ...)`), so the generated C holds only
+  the selected model's code. A new model is a file `model/<name>.lisp`
+  with its `(defmodel name :family ppc :isa ppu ...)` (gekko and broadway
+  would add paired singles under `(model-case ((:gekko :broadway) ...))`);
+  tests: `tests/isa/ppc/model.lisp`.
 * **Floats** are core's IEEE primitives (`fadd`, `ffma`, `fcvt`, `fflags`
   ..., docs/float.md) with PowerPC's rules written around them: NaN
   results, the VX* kinds, FR, single precision through round to odd.
