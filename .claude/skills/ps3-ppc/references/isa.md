@@ -2,7 +2,7 @@
 
 From the PowerPC books (PowerISA 2.02, Book I/II), the Cell BE handbook and the project's
 `src/isa/ppc/*.lisp`. Bits are numbered **MSB-0** here, as the manuals do (bit 0 = most
-significant of the 32-bit word); lisp-ps3's encoding strings list fields MSB first too.
+significant of the 32-bit word); xspe's encoding strings list fields MSB first too.
 
 ## Contents
 
@@ -42,7 +42,7 @@ significant of the 32-bit word); lisp-ps3's encoding strings list fields MSB fir
 
 MD/MDS 6-bit fields: the shift is `sh5 ‖ sh0:4` (`sh5` is a separate bit near the end of
 the word); the mask begin/end `mb`/`me` field is stored rotated, `mb5 ‖ mb0:4`, i.e. its
-low bit is the most significant (lisp-ps3: `md6`, `sh6`). Getting either wrong breaks
+low bit is the most significant (xspe: `md6`, `sh6`). Getting either wrong breaks
 almost every 64-bit mask.
 
 ## 2. Primary opcodes (selection)
@@ -54,7 +54,7 @@ almost every 64-bit mask.
 `38 stb`, `39 stbu`, `40 lhz`, `41 lhzu`, `42 lha`, `43 lhau`, `44 sth`, `45 sthu`,
 `46 lmw`, `47 stmw`, `48 lfs`, `49 lfsu`, `50 lfd`, `51 lfdu`, `52 stfs`, `53 stfsu`,
 `54 stfd`, `55 stfdu`, `58 ld/ldu/lwa`, `59 FP single`, `62 std/stdu`, `63 FP double`.
-Opcode **1** is not PowerPC: lisp-ps3 uses it for HLE thunks (`hletrap`, 26-bit index).
+Opcode **1** is not PowerPC: xspe uses it for HLE thunks (`hletrap`, 26-bit index).
 Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal+`).
 
 ## 3. Registers
@@ -65,9 +65,9 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
   `mtocrf`/`mfocrf` (one field, `one` bit set) are the Cell-preferred forms. Compilers use
   `mfcr` heavily for boolean materialisation.
 * **XER** (64-bit SPR 1): SO (MSB-0 bit 32), OV (33), CA (34), string byte count (57..63).
-  `mtspr XER` keeps those bits only (lisp-ps3: `logand v #xE000007F`).
+  `mtspr XER` keeps those bits only (xspe: `logand v #xE000007F`).
 * **SPRs** user code touches: XER 1, LR 8, CTR 9, VRSAVE 256, TB 268 / TBU 269 (read).
-  Others (PIR, HID*, CTRL, MSR via `mfmsr`) are privileged or rare; lisp-ps3 raises
+  Others (PIR, HID*, CTRL, MSR via `mfmsr`) are privileged or rare; xspe raises
   `+exc-spr+` for unknown SPRs so the caller sees it.
 * **VRSAVE** is only a convention for which VRs are live; it has no architectural effect.
 
@@ -85,11 +85,11 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
 * Multiply: `mulld` low 64 bits; `mulhd`/`mulhdu` high 64 of the 128-bit product;
   `mullw` = 64-bit product of the sign-extended low words (the full 64-bit result is kept);
   `mulhw`/`mulhwu`: high word of the 64-bit product in the low word, the high half of RT
-  undefined (lisp-ps3: sign/zero extension); `mulli` 64-bit × sign-extended 16-bit.
+  undefined (xspe: sign/zero extension); `mulli` 64-bit × sign-extended 16-bit.
   `mullwo` overflows when the product does not fit 32 bits signed.
 * Divide: `divd`/`divdu`/`divw`/`divwu`: quotient truncated toward zero; division by 0 and
-  `INT_MIN / −1` leave RT undefined (lisp-ps3: 0) and set OV with OE. For word forms the
-  high word of RT is undefined (lisp-ps3 zero-extends/sign-extends as written in alu.lisp;
+  `INT_MIN / −1` leave RT undefined (xspe: 0) and set OV with OE. For word forms the
+  high word of RT is undefined (xspe zero-extends/sign-extends as written in alu.lisp;
   check before relying on it).
 * Logical: `and andc or orc xor nand nor eqv`, immediates `andi. andis. ori oris xori
   xoris` (`andi.`/`andis.` always set CR0). `extsb/extsh/extsw`, `cntlzw/cntlzd`.
@@ -103,7 +103,7 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
   `ROTL32(x, n)` rotates the 64-bit value `x‖x` (the low word in both halves). With
   `mb ≤ me` the result fits the low word; with `mb > me` the mask covers the high word
   too, which then contains a copy of the rotated word. Implementations that compute a
-  32-bit rotate and zero-extend get this wrong. lisp-ps3: `rotl32x`, `ppc-mask`.
+  32-bit rotate and zero-extend get this wrong. xspe: `rotl32x`, `ppc-mask`.
 * `rlwnm`: same with the count from `rb[59:63]`. `rlwimi`: insert, `ra = (r & m) | (ra & ~m)`.
 * `rldicl ra, rs, sh, mb`: `ROTL64(rs, sh) & MASK(mb, 63)`; `rldicr`: `MASK(0, me)`;
   `rldic`: `MASK(mb, 63 − sh)`; `rldimi`: insert under `MASK(mb, 63 − sh)`; `rldcl/rldcr`:
@@ -127,7 +127,7 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
   on other PowerPCs does not apply here). `dcbt`, `dcbtst`, `dcbf`, `dcbst`, `icbi`,
   `dst*`, `dss` are hints with no architectural effect for a single coherent view;
   `icbi` matters for a recompiler (self-modifying code, see recomp.md).
-* Effective addresses are computed in 64 bits; lisp-ps3's `mem-read`/`mem-write` take them
+* Effective addresses are computed in 64 bits; xspe's `mem-read`/`mem-write` take them
   modulo 2^32 (the PS3 process address space).
 * FP: `lfs` converts single → double exactly; `stfs` converts double → single **without
   rounding** for in-range values (bit selection per Book I; denormal results are
@@ -156,7 +156,7 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
   `0 0 success SO`. Any store to the granule by another PPU thread, an SPU (`putllc`,
   `putlluc`, DMA), or the RSX clears it. A reservation is also lost on context switch
   (exceptions), which is why a lone `stwcx.` without `lwarx` fails.
-* lisp-ps3 keeps address + loaded value and lets the store succeed if the granule
+* xspe keeps address + loaded value and lets the store succeed if the granule
   matches and memory still holds the value. That accepts ABA changes; a multithreaded
   scheduler or SPU atomics may need a real reservation (version counter per granule).
 * Barriers: `sync` (`hwsync`, L=0) orders everything; `lwsync` (L=1) orders all pairs
@@ -169,16 +169,16 @@ Opcode 0 is illegal (games sometimes execute zeroed memory: expect `+exc-illegal
 ## 9. System call, traps, HLE trap
 
 * `sc` (LEV = 0): LV2 system call; r11 = number, r3..r10 arguments, result r3
-  (see the ps3-kernel skill). lisp-ps3: `(lv2-syscall cpu)`.
+  (see the ps3-kernel skill). xspe: `(lv2-syscall cpu)`.
 * `tw`/`twi`/`td`/`tdi TO, ra, b`: trap if any selected condition holds (TO bits: <, >, =,
   <u, >u). `tw 31,0,0` (`trap`) is an unconditional breakpoint/assert used by debug
-  builds and some games' abort paths; lisp-ps3 raises `+exc-trap+`.
+  builds and some games' abort paths; xspe raises `+exc-trap+`.
 * Opcode 1 (`hletrap`): the HLE thunk word `0x04000000 | k` followed by `blr` (see the
   ps3-kernel skill).
 
 ## 10. Extended mnemonics
 
-The lisp-ps3 assembler (`src/isa/ppc/asm.lisp`, `def-ppu-alias`) knows: `nop` (`ori 0,0,0`),
+The xspe assembler (`src/isa/ppc/asm.lisp`, `def-ppu-alias`) knows: `nop` (`ori 0,0,0`),
 `li`/`lis` (`addi`/`addis` with RA = 0), `subi` (negated `addi`), `sub` (`subf` with the
 operands swapped), `mr` (`or ra,rs,rs`), `not` (`nor`), `slwi srwi clrlwi rotlwi`
 (`rlwinm`), `sldi srdi clrldi rotldi` (`rldicr`/`rldicl`), `mtlr mflr mtctr mfctr mtxer

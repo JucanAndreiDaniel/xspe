@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/registry.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/enums.lisp
@@ -9,9 +9,9 @@ list(APPEND LPS3_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gen/dynstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/limits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/limits.lisp
-    ${LPS3_VK_LIMITS_LISP}
+    ${XSPE_VK_LIMITS_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp
-    ${LPS3_VK_FORMATS_LISP}
+    ${XSPE_VK_FORMATS_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
     ${CMAKE_CURRENT_LIST_DIR}/layout.lisp
     ${CMAKE_CURRENT_LIST_DIR}/arena.lisp

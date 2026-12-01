@@ -30,7 +30,7 @@
 ;;;;
 ;;;; ucas prices loads, stores, atomics, barriers, branches and subgroup
 ;;;; operations by memory kind, control flow and its own subgroup operations,
-;;;; not by instruction; *SPV-OP-CLASSES-ADDED* gives them the plain classes (lisp-ps3's choice, marked :added by SPV-OP-COST). An
+;;;; not by instruction; *SPV-OP-CLASSES-ADDED* gives them the plain classes (xspe's choice, marked :added by SPV-OP-COST). An
 ;;;; operation ucas emits at no cost (composites, copies) costs 0; any other
 ;;;; costs *SPV-UNPRICED-CLASS* (:idiv, the dearest emulated sequence of
 ;;;; ucas's ALU classes), so the matcher prefers what is priced.

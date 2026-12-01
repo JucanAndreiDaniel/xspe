@@ -2,7 +2,7 @@
 # The PS1's GPU as an ISA (src/isa/psxgpu/README.md): GP0 and GP1 commands,
 # their semantics on the abstract graphics state and VRAM, the reference
 # rasterizer.
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defgpu.lisp

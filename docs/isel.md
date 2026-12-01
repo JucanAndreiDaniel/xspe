@@ -92,7 +92,7 @@ PPU variants (93 instructions), 9 of 9 RV64 ones. The sampling below stays as a 
 Every covering is also **verified** on samples. `tests/isel/tile.lisp` runs the SPU
 instruction and the SPIR-V plan (through the SPIR-V semantics) on
 pseudo-random registers and immediates, half of them with equal operands,
-in ctil (golden output; ECL under `LPS3_ECL_ORACLE`). Today 24 of the 62 32-bit SPU lane maps are covered and
+in ctil (golden output; ECL under `XSPE_ECL_ORACLE`). Today 24 of the 62 32-bit SPU lane maps are covered and
 verified:
 
 | SPU | SPIR-V |

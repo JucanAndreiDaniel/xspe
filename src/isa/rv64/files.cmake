@@ -3,8 +3,8 @@
 # the encodings of RV64G from riscv-opcodes (gen/, tools/rvgen), the
 # semantics of a few RV64I instructions, the guest role (exec, asm) and the
 # host role's encoders (enc). No cost model and no recompiler layer yet, so
-# -DLPS3_HOST=rv64 configures but does not build the emulator binary.
-list(APPEND LPS3_LISP
+# -DXSPE_HOST=rv64 configures but does not build the emulator binary.
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defrv.lisp

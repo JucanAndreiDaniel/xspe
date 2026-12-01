@@ -1,30 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The emulator binary (docs/run.md): ctil lowers the build's machine, the
-# recompiler, the presenter and the machine's entry (LPS3_MAIN) to one C
+# recompiler, the presenter and the machine's entry (XSPE_MAIN) to one C
 # file, compiled with the unix and vulkan resolutes (and sdl3 when SDL 3 is
 # installed: the window, input, audio). The target and the binary are
-# named after the C prefix (LPS3_PREFIX, default kit).
+# named after the C prefix (XSPE_PREFIX, default kit).
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
-string(TOUPPER ${LPS3_PREFIX} lps3_env_prefix)
-set(lps3_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
+string(TOUPPER ${XSPE_PREFIX} xspe_env_prefix)
+set(xspe_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
 
-find_path(LPS3_VULKAN_INCLUDE vulkan/vulkan.h)
-find_library(LPS3_VULKAN_LIB vulkan)
-find_path(LPS3_SDL3_INCLUDE SDL3/SDL.h)
-find_library(LPS3_SDL3_LIBRARY SDL3)
-option(LPS3_WITH_SDL3 "the binary opens a window, reads input and plays audio with SDL 3" ON)
+find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h)
+find_library(XSPE_VULKAN_LIB vulkan)
+find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
+find_library(XSPE_SDL3_LIBRARY SDL3)
+option(XSPE_WITH_SDL3 "the binary opens a window, reads input and plays audio with SDL 3" ON)
 
-if(LPS3_HOST_MISSING)
+if(XSPE_HOST_MISSING)
     # src/files.cmake warned what the host lacks
-    message(STATUS "LPS3_HOST=${LPS3_HOST} is incomplete: the emulator binary is not built")
-elseif(LPS3_VULKAN_INCLUDE AND LPS3_VULKAN_LIB)
-    set(kit_c ${CMAKE_BINARY_DIR}/${LPS3_PREFIX}.c)
-    set(kit_lisp ${LPS3_LISP})
+    message(STATUS "XSPE_HOST=${XSPE_HOST} is incomplete: the emulator binary is not built")
+elseif(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    set(kit_c ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.c)
+    set(kit_lisp ${XSPE_LISP})
     # the PPU -> x86-64 plans, searched once per change of what they depend on
     # (cmake/isplans.cmake) and loaded before the recompiler makes its emitters
-    if("ppcx86" IN_LIST lps3_isel_host_pairs)
-        set(kit_plans ${LPS3_GEN_DIR}/ppcx86pl.lisp)
-        set(kit_plans_in ${LPS3_CORE} ${LPS3_PPC} ${LPS3_X86} ${LPS3_ISEL_CORE} ${LPS3_ISEL_X86} ${LPS3_ISEL_PPCX86})
+    if("ppcx86" IN_LIST xspe_isel_host_pairs)
+        set(kit_plans ${XSPE_GEN_DIR}/ppcx86pl.lisp)
+        set(kit_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86})
         add_custom_command(OUTPUT ${kit_plans}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${kit_plans}
@@ -35,37 +35,37 @@ elseif(LPS3_VULKAN_INCLUDE AND LPS3_VULKAN_LIB)
             VERBATIM)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp at)
         if(at LESS 0)
-            message(FATAL_ERROR "kit.cmake: no src/rec/package.lisp in LPS3_LISP")
+            message(FATAL_ERROR "kit.cmake: no src/rec/package.lisp in XSPE_LISP")
         endif()
         list(INSERT kit_lisp ${at} ${kit_plans})
     endif()
     add_custom_command(OUTPUT ${kit_c}
-        COMMAND $<TARGET_FILE:ctil> --emit ${kit_c} -R unix,vulkan --prefix ${LPS3_PREFIX} ${kit_lisp} ${LPS3_MAIN}
-        DEPENDS ctil vk_limits ${kit_lisp} ${LPS3_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-        COMMENT "ctil: the ${LPS3_MACHINE} machine to C"
+        COMMAND $<TARGET_FILE:ctil> --emit ${kit_c} -R unix,vulkan --prefix ${XSPE_PREFIX} ${kit_lisp} ${XSPE_MAIN}
+        DEPENDS ctil vk_limits ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+        COMMENT "ctil: the ${XSPE_MACHINE} machine to C"
         VERBATIM)
-    add_executable(${LPS3_PREFIX} ${kit_c} ${lps3_rt}/unix/unix.c ${lps3_rt}/vulkan/vulkan.c
-        ${lps3_rt}/vulkan/present.c)
+    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_rt}/unix/unix.c ${xspe_rt}/vulkan/vulkan.c
+        ${xspe_rt}/vulkan/present.c)
     # the generated C: functions and variables it does not use are normal
     set_source_files_properties(${kit_c} PROPERTIES COMPILE_OPTIONS
         "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
-    target_compile_definitions(${LPS3_PREFIX} PRIVATE CTIL_PREFIX=${LPS3_PREFIX}
-        "CTIL_ENV_PREFIX=\"${lps3_env_prefix}_\"")
-    target_include_directories(${LPS3_PREFIX} PRIVATE ${lps3_rt}/common ${lps3_rt}/unix ${lps3_rt}/vulkan
-        ${LPS3_GEN_DIR} ${LPS3_VULKAN_INCLUDE})
-    # LPS3_NATIVE_CFLAGS come with add_compile_options (a build is for the system it is made on)
-    target_compile_options(${LPS3_PREFIX} PRIVATE -O2 -Wall -Wextra)
-    if(LPS3_VK_LIMITS STREQUAL "device")
+    target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
+        "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
+    target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${xspe_rt}/vulkan
+        ${XSPE_GEN_DIR} ${XSPE_VULKAN_INCLUDE})
+    # XSPE_NATIVE_CFLAGS come with add_compile_options (a build is for the system it is made on)
+    target_compile_options(${XSPE_PREFIX} PRIVATE -O2 -Wall -Wextra)
+    if(XSPE_VK_LIMITS STREQUAL "device")
         # the GPU the build's limits come from is the one the binary opens
-        target_compile_definitions(${LPS3_PREFIX} PRIVATE CTIL_VK_GPU=${LPS3_VK_GPU})
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_VK_GPU=${XSPE_VK_GPU})
     endif()
-    add_dependencies(${LPS3_PREFIX} vk_limits)
-    target_link_libraries(${LPS3_PREFIX} PRIVATE ${LPS3_VULKAN_LIB} m)
-    if(LPS3_WITH_SDL3 AND LPS3_SDL3_INCLUDE AND LPS3_SDL3_LIBRARY)
-        target_sources(${LPS3_PREFIX} PRIVATE ${lps3_rt}/sdl3/sdl3.c)
-        target_compile_definitions(${LPS3_PREFIX} PRIVATE CTIL_HAVE_SDL3)
-        target_include_directories(${LPS3_PREFIX} PRIVATE ${lps3_rt}/sdl3 ${LPS3_SDL3_INCLUDE})
-        target_link_libraries(${LPS3_PREFIX} PRIVATE ${LPS3_SDL3_LIBRARY})
+    add_dependencies(${XSPE_PREFIX} vk_limits)
+    target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_LIB} m)
+    if(XSPE_WITH_SDL3 AND XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/sdl3/sdl3.c)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HAVE_SDL3)
+        target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt}/sdl3 ${XSPE_SDL3_INCLUDE})
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_SDL3_LIBRARY})
     endif()
 else()
     message(STATUS "no Vulkan headers or loader: the emulator binary is not built")

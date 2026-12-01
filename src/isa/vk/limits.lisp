@@ -18,13 +18,13 @@
 ;;;; VP_LUNARG_minimum_requirements and vk.xml) declares every name, its kind
 ;;;; and the spec's requirement per core version. The build then loads its
 ;;;; own <build>/gen/vklimits.lisp (cmake/vkdevice.cmake), which says where the
-;;;; values come from (LPS3_VK_LIMITS):
+;;;; values come from (XSPE_VK_LIMITS):
 ;;;;
-;;;; * :device - `vulkaninfo --json` of the build's GPU (LPS3_VK_GPU), already
+;;;; * :device - `vulkaninfo --json` of the build's GPU (XSPE_VK_GPU), already
 ;;;;   checked against the spec at configure time; a value the device does
 ;;;;   not report (an extension it lacks) is 0 / nil.
 ;;;; * :spec - the spec's requirement at the build's core version
-;;;;   (LPS3_VK_API): the worst case any conforming device gives. Where the
+;;;;   (XSPE_VK_API): the worst case any conforming device gives. Where the
 ;;;;   spec only requires a limit from a later version (maxPushDescriptors,
 ;;;;   1.4), that value: the guarantee wherever the limit exists at all. With
 ;;;;   no requirement, a :min limit is 0 (nil for a boolean) and any other nil;
@@ -51,7 +51,7 @@
   (defvar *vk-limits* (make-hash-table :test 'eq) "name -> vk-limit-entry (limits and features)")
   (defvar *vk-limit-bits* nil "((\"VK_..._BIT\" . value) ...) of the :subset limits")
   (defvar *vk-limits-source* :spec "where the values come from: :spec or :device")
-  (defvar *vk-limits-api* "1.3" "the core version the build targets (LPS3_VK_API)")
+  (defvar *vk-limits-api* "1.3" "the core version the build targets (XSPE_VK_API)")
   (defvar *vk-limits-info* nil "the build's description (vk-limits-build)")
   (defvar *vk-device-extensions* nil "the device's extensions (:device builds)")
 

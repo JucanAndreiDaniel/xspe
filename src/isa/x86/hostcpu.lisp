@@ -15,7 +15,7 @@
 ;;;; build CPU has every feature its :cpuid lists (X86-FORM-HOST-P), so the
 ;;;; recompiler never emits an instruction the CPU lacks. Like the cost
 ;;;; model, it is resolved at transpile time: the generated code tests
-;;;; nothing at run time. The cost model (LPS3_COST_CPU, docs/cost.md) is a
+;;;; nothing at run time. The cost model (XSPE_COST_CPU, docs/cost.md) is a
 ;;;; separate choice: it prices the forms, it does not say which exist.
 
 (in-package :isa.x86)

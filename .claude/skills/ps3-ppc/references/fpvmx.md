@@ -15,7 +15,7 @@ documents (read as facts) is marked as such; *(uncertain)* marks open questions.
 7. VMX integer: modulo, saturate, pack/unpack, permutes
 8. VMX float: rounding, NJ, fused multiply-add, estimates
 9. Vector loads and stores, including the Cell additions
-10. How lisp-ps3 implements them; host mapping notes
+10. How xspe implements them; host mapping notes
 
 ## 1. FPU registers and FPSCR
 
@@ -34,7 +34,7 @@ documents (read as facts) is marked as such; *(uncertain)* marks open questions.
 | 29 NI | non-IEEE mode |
 | 30..31 RN | rounding: 0 nearest, 1 toward 0, 2 +inf, 3 −inf |
 
-Games run with every exception disabled; the enables are effectively always 0. lisp-ps3
+Games run with every exception disabled; the enables are effectively always 0. xspe
 computes the sticky bits, FR/FI and FPRF exactly with exceptions disabled; enabled
 exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into CR1.
 `mffs`, `mtfsf`, `mtfsfi`, `mtfsb0/1`, `mcrfs` access it.
@@ -62,11 +62,11 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
 * Default QNaN produced by an invalid operation: `0x7FF8000000000000`.
 * NaN propagation (Book I): the result is the first NaN among **frA, frB, frC** in that
   order, quieted (an SNaN gets its quiet bit set). For `fmul` the operands are A and C,
-  so the precedence is A then C. lisp-ps3 follows this.
+  so the precedence is A then C. xspe follows this.
 * Single-precision ops on a NaN operand return the NaN's top bits rounded to single
   format (payload truncated).
 * With NI = 0 (IEEE mode) denormals are fully supported. NI = 1 allows the hardware to
-  flush; on the Cell the effect of NI is implementation-specific *(uncertain; lisp-ps3
+  flush; on the Cell the effect of NI is implementation-specific *(uncertain; xspe
   leaves NI mode TODO)*.
 
 ## 4. Conversions and compares
@@ -74,7 +74,7 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
 * `fctiw`/`fctiwz`/`fctid`/`fctidz`: to signed integer (RN or toward zero). Out of
   range: saturate to `0x7FFFFFFF`/`0x80000000` (or the 64-bit equivalents); NaN →
   `0x80000000` (`0x8000000000000000`) with VXCVI. The word forms put the result in the
-  low word; the high word is undefined (lisp-ps3: 0).
+  low word; the high word is undefined (xspe: 0).
 * `fcfid`: signed 64-bit integer → double, rounded under RN.
 * `fcmpu`/`fcmpo` set a CR field and FPCC: LT GT EQ UN; `fcmpo` also flags VXVC on a
   QNaN. `−0 == +0`.
@@ -88,19 +88,19 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
   books; `frsqrte` ≤ 1/32). The Cell returns specific table-based values. Code that does
   one Newton–Raphson step afterwards is insensitive; code that uses the raw estimate
   (some games' physics or culling) can produce different results.
-* lisp-ps3 currently returns the **correctly rounded** values (README TODO: "the Cell's
+* xspe currently returns the **correctly rounded** values (README TODO: "the Cell's
   estimate values"). If you need bit-exact estimates, find the Cell table from a hardware
   trace or a documented source and say where it came from. Do not invent one.
 
 ## 6. VMX registers, lanes and VSCR
 
 * 32 VRs of 128 bits. Elements are numbered **big-endian**: element 0 is the most
-  significant (lowest address). lisp-ps3's `lane`/`set-lane`/`vmap` use the same order.
-* VSCR (32 bits): `NJ` (non-Java) at MSB-0 bit 15 (= LSB-0 bit 16, lisp-ps3
+  significant (lowest address). xspe's `lane`/`set-lane`/`vmap` use the same order.
+* VSCR (32 bits): `NJ` (non-Java) at MSB-0 bit 15 (= LSB-0 bit 16, xspe
   `vscr-nj`), `SAT` at MSB-0 bit 31 (LSB-0 bit 0). `mfvscr` puts VSCR in the low word of
   VD (rest 0); `mtvscr` takes the low word of VB.
 * Initial value: RPCS3 starts PPU threads with NJ = 1 (fact from its `PPUThread.h`);
-  lisp-ps3 does the same for threads it creates (`ppu-thread-setup-cpu`), but `ldr-boot`
+  xspe does the same for threads it creates (`ppu-thread-setup-cpu`), but `ldr-boot`
   leaves the primary thread's VSCR at 0 *(open question: confirm the real initial value
   and make both agree)*.
 
@@ -134,13 +134,13 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
   denormal results are flushed to zero of the same sign. With NJ = 0 they are IEEE.
   PS3 software runs with NJ = 1.
 * NaN results: the first NaN of vA, vB, vC (in that operand order) quieted; an invalid
-  operation produces `0x7FC00000`. lisp-ps3 follows this.
+  operation produces `0x7FC00000`. xspe follows this.
 * **`vmaddfp` is fused** (a·c + b, one rounding) and **`vnmsubfp`** = −(a·c − b). There
   is no `vmulfp`: compilers emit `vmaddfp vd, va, vc, v(−0.0)` for a multiply (adding
   −0.0 preserves the sign of a −0 product, adding +0.0 would not).
 * `vrefp` (reciprocal estimate, ≤ 1/4096 relative error), `vrsqrtefp` (≤ 1/4096),
   `vexptefp` (2^x estimate), `vlogefp` (log2 estimate): architecturally bounded estimates;
-  the Cell's exact outputs are not in lisp-ps3 yet (correctly rounded or TODO, see the
+  the Cell's exact outputs are not in xspe yet (correctly rounded or TODO, see the
   README). RPCS3 documents special cases for these under NJ (facts available in its
   interpreter's comments).
 * Conversions: `vcfsx`/`vcfux` (int → float scaled by 2^−uimm), `vctsxs`/`vctuxs`
@@ -151,7 +151,7 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
 * `lvx`/`stvx` (and `lvxl`/`stvxl` with LRU hint) ignore the low 4 bits of the EA: always
   16-byte aligned.
 * `lvebx`/`lvehx`/`lvewx` load one element into its natural lane (the other lanes are
-  undefined; lisp-ps3 leaves them unchanged); `stvebx`/`stvehx`/`stvewx` store one.
+  undefined; xspe leaves them unchanged); `stvebx`/`stvehx`/`stvewx` store one.
 * **Cell additions**: `lvlx`/`lvlxl` load from EA to the end of its 16-byte block into the
   *left* (high) bytes, zeros elsewhere; `lvrx`/`lvrxl` load the bytes *before* EA in its
   block into the *right* (low) bytes; `lvlx(ea) | lvrx(ea + 16)` is an unaligned load.
@@ -159,7 +159,7 @@ exceptions and NI mode are TODO. Record forms (`fadd.`) copy FX FEX VX OX into C
   fall in the block. Compilers for the PS3 emit them for unaligned vector access; they
   are absent from other AltiVec chips.
 
-## 10. lisp-ps3 implementation and host notes
+## 10. xspe implementation and host notes
 
 * `sfp.lisp` implements IEEE arithmetic on bit patterns (add, mul, fma, div, sqrt,
   conversions, 4 rounding modes, the flags); `fpu.lisp` builds instructions from it.

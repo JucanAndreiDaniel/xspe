@@ -88,7 +88,7 @@ run through HLE thunks to its exit), `self` (SELF containers built with the
 real key tables: APP, zlib, debug, NPDRM free and `.rap`, wrong keys,
 corrupt metadata), `iso` (PARAM.SFO; decrypted and encrypted disc images,
 with no, a wrong and the right key), `disc` (ECL, compiled: the real disc
-of `LPS3_TEST_DISC`, skipped when absent). `tests/lower/loader.lisp`
+of `XSPE_TEST_DISC`, skipped when absent). `tests/lower/loader.lisp`
 lowers AES and inflate to C.
 
 ## Coverage

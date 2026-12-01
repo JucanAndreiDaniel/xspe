@@ -6,7 +6,7 @@
  * The reference is xps1emu's GPU (gpu.c's command decoding, gpu_raster.c's
  * integer rasterizer; the PS1 emulator of xpos, its core derived from psxe
  * by Lisandro Alarcon, MIT), compiled here on the host: the build passes its
- * directory (LPS3_XPS1EMU_DIR) as an include path, nothing of it is
+ * directory (XSPE_XPS1EMU_DIR) as an include path, nothing of it is
  * copied. Deferred rasterization is off (no defer state), so every command
  * draws when it arrives.
  *

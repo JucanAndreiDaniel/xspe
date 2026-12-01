@@ -1,6 +1,6 @@
 # Modules, NIDs, executables and boot
 
-Facts from lisp-ps3's `src/sys/ps3/lv2/nid.lisp`, `abi.lisp`, `src/sys/ps3/loader/*.lisp` and README
+Facts from xspe's `src/sys/ps3/lv2/nid.lisp`, `abi.lisp`, `src/sys/ps3/loader/*.lisp` and README
 (which cite RPCS3's `PPUModule.cpp`, `sys_process.h`, `key_vault` as facts), plus public
 PS3 developer-wiki knowledge. *(unverified)* marks memory-only details.
 
@@ -25,7 +25,7 @@ PS3 developer-wiki knowledge. *(unverified)* marks memory-only details.
 * Functions (FNID) and variables (VNID) use the same hash. C++ functions are hashed
   by their mangled names.
 * A NID identifies a symbol **within a library**: the same NID can appear in two libraries;
-  lisp-ps3 indexes `(module, nid)` and rejects duplicate NIDs within one module.
+  xspe indexes `(module, nid)` and rejects duplicate NIDs within one module.
 * Some symbols are known only by NID (names never leaked). Register them with
   `(:nid #x...)` and a descriptive label, and say in a comment where the NID came from.
 * A few late-SDK libraries are said to use a different hashing scheme *(unverified)*:
@@ -38,7 +38,7 @@ PS3 developer-wiki knowledge. *(unverified)* marks memory-only details.
 
 `sys_process_prx_param` (segment `0x60000002`, magic `0x1B434CEC`) gives
 `libstub_start`..`libstub_end`: an array of import records (`ppu_prx_module_info`,
-0x2C bytes; lisp-ps3 `define-guest-struct libstub`):
+0x2C bytes; xspe `define-guest-struct libstub`):
 
 | Field | Type | |
 |---|---|---|
@@ -56,7 +56,7 @@ PS3 developer-wiki knowledge. *(unverified)* marks memory-only details.
 | unk4, unk5 | u32 | TLS variable imports |
 
 The game's call stub loads the slot, then the OPD's entry and TOC, saves r2, and
-`bctr`s. lisp-ps3 binds: `(hle-find-module name-ea len)` → module index,
+`bctr`s. xspe binds: `(hle-find-module name-ea len)` → module index,
 `(hle-resolve module nid)` → function index (or `(hle-bind-unknown module nid)`), then
 writes `(hle-opd-address k)` to the slot. Variable and TLS-variable imports are logged
 only (TODO): a game that reads an imported variable (e.g. a library's global struct)
@@ -71,7 +71,7 @@ version u16, attributes u16, num-func, num-var, num-tlsvar (u16), info-hash, inf
 OPDs, then variable addresses). An entry with attribute `0x8000` and no name lists the
 module's own `module_start`/`module_stop`/`module_info`. A PRX also has a `module_info`
 record (name, version, TOC, libent and libstub ranges) and relocations (`PT_SCE_PPURELA`
-segment type `0x700000A4` *(unverified)*). PRX loading is TODO in lisp-ps3.
+segment type `0x700000A4` *(unverified)*). PRX loading is TODO in xspe.
 
 ## 4. Process parameters (segment `0x60000001`, magic `0x13BCC5F6`)
 
@@ -97,7 +97,7 @@ segment type `0x700000A4` *(unverified)*). PRX loading is TODO in lisp-ps3.
 * The metadata header, section headers and section keys are **AES-128-CTR** with the
   metadata key/IV; each section is AES-128-CTR with its own key/IV, then possibly
   **zlib**. Debug SELFs (revision bit `0x8000`) are plain.
-* lisp-ps3: `src/sys/ps3/loader/self.lisp`, `keys.lisp`, `src/lib/aes.lisp`, `inflate.lisp` (key tables as
+* xspe: `src/sys/ps3/loader/self.lisp`, `keys.lisp`, `src/lib/aes.lisp`, `inflate.lisp` (key tables as
   data from RPCS3's `key_vault`). The host interfaces supply the disc key
   (`host-disc-key`, `KIT_DISC_KEY`) and licences (`host-npdrm-license`, `$KIT_RAP_DIR`,
   `KIT_KLICENSEE`). Section hashes (HMAC-SHA1) are not checked yet.
@@ -119,7 +119,7 @@ segment type `0x700000A4` *(unverified)*). PRX loading is TODO in lisp-ps3.
   `/dev_hdd0/game/<TITLE_ID>/USRDIR` (installed data and patches),
   `/dev_hdd0/home/00000001/savedata/<dir>`, `/dev_hdd1` (system cache, via
   `cellSysCacheMount`), `/app_home` (the host's directory on dev kits; many games try it),
-  `/dev_usb000`. lisp-ps3's cellFs sandboxes all paths under the host's root
+  `/dev_usb000`. xspe's cellFs sandboxes all paths under the host's root
   (`$KIT_FS_ROOT`, mods-def).
 
 ## 7. Boot
@@ -145,7 +145,7 @@ starts to run.
 ## 8. TLS
 
 `sys_initialize_tls(main_thread_id, tls_seg_addr, tls_seg_size, tls_mem_size)`
-(sysPrxForUser) records the TLS image. Each thread's block (lisp-ps3 `prx4user.lisp`):
+(sysPrxForUser) records the TLS image. Each thread's block (xspe `prx4user.lisp`):
 a 0x30-byte system area, then the image's file bytes, then zeros to the memory size; **r13
 points 0x7000 bytes past the start of the image** (the PowerPC TLS bias). Threads created
 later get a fresh block. `__tls_get_addr` is the slow path for dynamic TLS (TODO).
@@ -155,7 +155,7 @@ later get a fresh block. `__tls_get_addr` is the slow path for dynamic TLS (TODO
 * `exit(status)` (libc in the game) runs `atexit` handlers and static destructors, then
   calls `sys_process_exit(status)` (sysPrxForUser), which runs the library's own exit
   handlers and calls `_sys_process_exit` (syscall 22). Returning from `main` reaches the
-  same path; lisp-ps3 also sets LR of the primary thread to the `sys_process_exit` thunk.
+  same path; xspe also sets LR of the primary thread to the `sys_process_exit` thunk.
 * Per-thread exit handlers: `sys_ppu_thread_register_atexit` /
   `sys_ppu_thread_unregister_atexit` (sysPrxForUser) run when a thread exits
   (implemented in `prx4user.lisp`: the thread's entry returns to the
@@ -175,11 +175,11 @@ later get a fresh block. `__tls_get_addr` is the slow path for dynamic TLS (TODO
 |---|---|
 | `0x00010000`.. | the executable's segments (text at `0x10000`, data after) |
 | `0x20000000`.. | PRX modules on hardware *(unverified)* |
-| `0x2DF00000` / `0x2DF80000` | lisp-ps3 HLE thunks / OPDs (8 bytes per function) |
-| `0x2E000000` (16 MiB) | lisp-ps3 HLE objects (TLS area, GCM context, ...) |
+| `0x2DF00000` / `0x2DF80000` | xspe HLE thunks / OPDs (8 bytes per function) |
+| `0x2E000000` (16 MiB) | xspe HLE objects (TLS area, GCM context, ...) |
 | `0x30000000` (213 MiB) | user memory (`sys_memory_allocate`; heaps) |
 | `0x40000000`..`0xBFFFFFFF` | `sys_mmapper` reservations *(unverified bounds)* |
-| `0x60000000`..`0x7FFFFFFF` | lisp-ps3 loader staging (files being read/decrypted; never visible to the PS3 process). It lies inside the mmapper range: revisit when `sys_mmapper_*` is implemented |
+| `0x60000000`..`0x7FFFFFFF` | xspe loader staging (files being read/decrypted; never visible to the PS3 process). It lies inside the mmapper range: revisit when `sys_mmapper_*` is implemented |
 | `0xC0000000` | RSX local memory (256 MiB window; 249 MiB usable) |
 | `0xD0000000` | PPU thread stacks |
 | `0xE0000000` | raw SPU MMIO *(unverified)* |

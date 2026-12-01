@@ -2,7 +2,7 @@
 # Lower a description with ctil --emit, compile the C against the unix
 # resolute, run it, and compare what it prints (stdout, then stderr) with
 # the golden file EXPECTED (-DACCEPT=ON writes it; tests/goldcmp.cmake).
-# With -DECL=<ecl> (the LPS3_ECL_ORACLE tests) the reference is instead
+# With -DECL=<ecl> (the XSPE_ECL_ORACLE tests) the reference is instead
 # the same files loaded in ECL, which must print the same as the program.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DOUT=<dir> -DNAME=... -DINPUT="a;b"
 #       (-DEXPECTED=<golden> [-DSRC=...] [-DBIN=...] [-DACCEPT=ON] | -DECL=...) -P lowcmp.cmake

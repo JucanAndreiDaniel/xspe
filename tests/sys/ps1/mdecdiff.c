@@ -5,7 +5,7 @@
  *
  * The reference is xps1emu's mdec.c (the PS1 emulator of xpos, its core
  * derived from psxe by Lisandro Alarcon, MIT), compiled here on the host
- * from LPS3_XPS1EMU_DIR; nothing of it is copied. A run: the standard scale
+ * from XSPE_XPS1EMU_DIR; nothing of it is copied. A run: the standard scale
  * table ([PSXSPX] "set_scale_table"), random quant tables (luminance and
  * colour), then N decode commands of random colour macroblocks (24- or
  * 15-bit, signed or not, bit 15 or not): each block a q_scale and DC

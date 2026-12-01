@@ -6,14 +6,14 @@ class on one machine. The build loads one model per host ISA:
 
 | CMake cache variable | Default | Models | Files |
 |---|---|---|---|
-| `LPS3_COST_CPU` | `auto` | `znver1`..`znver4`, `skl`, `skx`, `glc`, `rpl`, `x86v2`..`x86v4` | `src/isa/x86/cost/<model>.lisp` |
-| `LPS3_COST_GPU` | `gt1030` | `gt1030` | `src/isa/spirv/cost/<model>.lisp` |
+| `XSPE_COST_CPU` | `auto` | `znver1`..`znver4`, `skl`, `skx`, `glc`, `rpl`, `x86v2`..`x86v4` | `src/isa/x86/cost/<model>.lisp` |
+| `XSPE_COST_GPU` | `gt1030` | `gt1030` | `src/isa/spirv/cost/<model>.lisp` |
 
 ```sh
-cmake -S . -B build -G Ninja -DLPS3_COST_CPU=znver2
+cmake -S . -B build -G Ninja -DXSPE_COST_CPU=znver2
 ```
 
-Only the selected model's file goes into `LPS3_LISP`. Lisp sees the choice as
+Only the selected model's file goes into `XSPE_LISP`. Lisp sees the choice as
 `*cost-cpu*` and `*cost-gpu*` (symbols, set by the model's `defcostmodel`).
 
 Like the Vulkan limits and `-march=native`, the cost models make a build
@@ -34,8 +34,8 @@ the C compiler what `-march=native` resolves to (clang's `-target-cpu` in
 Configuring prints the CPU, the core and the model (`-- Build CPU:
 GenuineIntel family 6 model 158, -march=native is 'skylake', 22 x86 features
 ..., cost model skl` on the i5-9400 this was written on). An explicit
-`-DLPS3_COST_CPU=<model>` wins. A build directory configured before `auto`
-existed keeps its cached `znver4`: `-DLPS3_COST_CPU=auto` resets it. There is
+`-DXSPE_COST_CPU=<model>` wins. A build directory configured before `auto`
+existed keeps its cached `znver4`: `-DXSPE_COST_CPU=auto` resets it. There is
 no generic model yet; models per class of machine (mobile, desktop...) come
 later.
 
@@ -64,7 +64,7 @@ lacks, whatever the cost model prices (znver4 prices AVX-512 classes an i5
 does not have). Like the cost model, it is a transpile-time constant: the
 generated code tests nothing at run time.
 
-`LPS3_X86_FEATURES` is `native` by default; `all` (every feature), or a list
+`XSPE_X86_FEATURES` is `native` by default; `all` (every feature), or a list
 of keywords (`sse2;sse4-1;avx;avx2;fma;bmi1;bmi2;movbe`), builds for another
 CPU.
 
@@ -98,7 +98,7 @@ file's header names its ucas sources and commit.
   `imad`, `ffma`...) and its `folds` are kept under `:props`.
 
 Regenerate with
-`cmake -S . -B build -DLPS3_REGEN=ON -DLPS3_UCAS_DIR=$HOME/ucas && cmake --build build --target cost_gen`.
+`cmake -S . -B build -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=$HOME/ucas && cmake --build build --target cost_gen`.
 In that mode the test `cost_regen` requires the committed files to match a
 fresh run.
 
@@ -132,7 +132,7 @@ Each target maps its own forms onto classes:
 
 * **x86** (`src/isa/x86/cost.lisp`): ucas has no mnemonic-to-class table,
   only each class's description. The table `*x86-form-classes*` is
-  lisp-ps3's own. `x86-mnemonic-source` separates the mnemonics that ucas's
+  xspe's own. `x86-mnemonic-source` separates the mnemonics that ucas's
   description names from the ones placed here. Operand rules refine the
   class (shift by CL, one-operand IMUL, 64-bit DIV, vector shift by an
   immediate, MOVD to a GPR, a store form). The width is `:y` for 256-bit
@@ -145,7 +145,7 @@ Each target maps its own forms onto classes:
   the class's cost, times the factor (3 for `Length`, 2 for a clamp), times
   the result's component count, times `f64` for a 64-bit float. ucas prices
   loads, stores, atomics, barriers, branches and subgroup operations
-  elsewhere (by memory kind or control flow). lisp-ps3 gives them the plain
+  elsewhere (by memory kind or control flow). xspe gives them the plain
   class (`:added`). Composites and copies are free, as in ucas. Anything else
   costs `:idiv` (28.5).
 
@@ -163,7 +163,7 @@ Each target maps its own forms onto classes:
 
 * The Zen 1 and Zen 3 tables keep Zen 4's AVX-512-only classes (`:vmullq`,
   `:vternlog`...), because ucas strips them only for Zen 2 and Raptor Lake.
-  No lisp-ps3 form uses those classes (there are no EVEX forms).
+  No xspe form uses those classes (there are no EVEX forms).
 * gt1030 lists no 64-bit integer classes (`iadd64`...), so 64-bit integer
   operations are priced at their 32-bit class, as ucas does. The calibration
   measured `x_i64add` at 2.02 and `x_i64mul` at 15.5, but the model does not

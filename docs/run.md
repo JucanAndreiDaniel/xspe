@@ -1,9 +1,9 @@
 # Running the emulator
 
 The build makes one emulator binary, named after the C prefix (`build/kit`
-with the default `LPS3_PREFIX`). It holds the machine the build selected
-(`LPS3_MACHINE=ps3`), the recompiler for the CPU host (`LPS3_HOST=x86`) and
-the presenter for the GPU host (`LPS3_GPU=vk`). All of it is lowered from the
+with the default `XSPE_PREFIX`). It holds the machine the build selected
+(`XSPE_MACHINE=ps3`), the recompiler for the CPU host (`XSPE_HOST=x86`) and
+the presenter for the GPU host (`XSPE_GPU=vk`). All of it is lowered from the
 description by ctil at build time.
 
 ## Building
@@ -13,19 +13,19 @@ cmake -S . -B build -G Ninja && cmake --build build --target kit
 ```
 
 `cmake/kit.cmake` runs `ctil --emit build/kit.c -R unix,vulkan` over
-`LPS3_LISP` (every area, then `src/run`), plus the machine's entry
-(`LPS3_MAIN`: `src/sys/ps3/main.lisp`). It compiles the result with the
+`XSPE_LISP` (every area, then `src/run`), plus the machine's entry
+(`XSPE_MAIN`: `src/sys/ps3/main.lisp`). It compiles the result with the
 unix and vulkan resolutes, and with the sdl3 resolute when SDL 3 is
-installed (`-DLPS3_WITH_SDL3=OFF` leaves it out). Lowering takes about 40 s
+installed (`-DXSPE_WITH_SDL3=OFF` leaves it out). Lowering takes about 40 s
 and the C compile another 20 s. Without Vulkan headers and a loader, the
 binary is not built.
 
 A build is specific to the system that makes it (README, "Builds are
 specific to the building system"): the C is compiled with
-`LPS3_NATIVE_CFLAGS` (default `-march=native -mtune=native`), and the
-Vulkan limits are build-time constants (`LPS3_VK_LIMITS=device|spec`,
+`XSPE_NATIVE_CFLAGS` (default `-march=native -mtune=native`), and the
+Vulkan limits are build-time constants (`XSPE_VK_LIMITS=device|spec`,
 `<build>/gen/vklimits.{lisp,h}`). In a `device` build the binary opens
-the GPU the limits were taken from (`LPS3_VK_GPU`); `KIT_VK_DEVICE` still
+the GPU the limits were taken from (`XSPE_VK_GPU`); `KIT_VK_DEVICE` still
 overrides it. Copy a binary only to a system with the same CPU and GPU.
 
 ## Usage
@@ -135,7 +135,7 @@ the unix resolute keeps them as environment variables named
 | `KIT_APP_HOME` | `--app-home` | `/app_home` |
 | `KIT_TTY_OUT` | `--tty` | a file the TTY is appended to |
 | `KIT_BDVD` | | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
-| `KIT_VK_DEVICE` | | the Vulkan physical device by index (default: the build's `LPS3_VK_GPU` in a device build, else the first discrete GPU) |
+| `KIT_VK_DEVICE` | | the Vulkan physical device by index (default: the build's `XSPE_VK_GPU` in a device build, else the first discrete GPU) |
 | `KIT_AUDIO_OUT` | | write the audio as raw 48 kHz stereo s16le to this file instead of playing it |
 | `KIT_AUDIO` | | `none`: no audio |
 | `KIT_INPUT` | | `none`: no SDL input (pad 0 stays connected, nothing pressed) |
@@ -284,7 +284,7 @@ pad already), the rest as usual.
 
 ## The PS2
 
-A build with `-DLPS3_MACHINE=ps2` makes the PS2's binary
+A build with `-DXSPE_MACHINE=ps2` makes the PS2's binary
 (src/sys/ps2/README.md); it interprets the EE (no recompiler for MIPS
 yet). Its command line follows the PS3's:
 
@@ -309,7 +309,7 @@ SYSTEM.CNF's BOOT2 is booted, or a PS2 ELF executable.
 | `--peek ADDR` | at the end: 64 words of EE memory from ADDR |
 
 ```sh
-cmake -S . -B build-ps2 -G Ninja -DLPS3_MACHINE=ps2 && ninja -C build-ps2 kit
+cmake -S . -B build-ps2 -G Ninja -DXSPE_MACHINE=ps2 && ninja -C build-ps2 kit
 build-ps2/kit --headless --deterministic --frames 1800 --dump-frames /tmp/frames "Vib-Ripple (Japan).bin"
 ```
 
@@ -337,18 +337,18 @@ The functions of the lowered description keep their names
 
 | Test | |
 |---|---|
-| `auto_<name>` (label `auto`) | each ps3autotests program (`-DLPS3_AUTOTESTS`, default `~/ps3autotests`) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
-| `ps2_disc` (label `disc`) | a PS2 build: `LPS3_TEST_PS2_DISC` (default Vib-Ripple's image on the server) with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
-| `kit_disc` (label `disc`) | the disc image `LPS3_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
+| `auto_<name>` (label `auto`) | each ps3autotests program (`-DXSPE_AUTOTESTS`, default `~/ps3autotests`) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
+| `ps2_disc` (label `disc`) | a PS2 build: `XSPE_TEST_PS2_DISC` (default Vib-Ripple's image on the server) with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
+| `kit_disc` (label `disc`) | the disc image `XSPE_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
 
 ## The PS1
 
-A build with `-DLPS3_MACHINE=ps1` makes the PlayStation's binary
+A build with `-DXSPE_MACHINE=ps1` makes the PlayStation's binary
 (src/sys/ps1/README.md): the R3000A interpreted, the HLE BIOS, the GPU's
 picture through Vulkan.
 
 ```sh
-cmake -S . -B build-ps1 -DLPS3_MACHINE=ps1 && cmake --build build-ps1 --target kit
+cmake -S . -B build-ps1 -DXSPE_MACHINE=ps1 && cmake --build build-ps1 --target kit
 build-ps1/kit [options] IMAGE
 ```
 
@@ -404,6 +404,6 @@ KIT_AUDIO_OUT=/tmp/vib.raw build-ps1/kit --no-gpu --deterministic --frames 3000 
 ```
 
 Its tests (in a ps1 build): `ps1_dev`, `ps1_mdecdiff`, and with the disc
-(`LPS3_TEST_PS1_CUE`, label `disc`) `ps1_disc` (1000 frames of boot) and
+(`XSPE_TEST_PS1_CUE`, label `disc`) `ps1_disc` (1000 frames of boot) and
 `ps1_game` (3000 frames into the first stage), frame hashes against
 golden files (tests/sys/ps1/tests.cmake).

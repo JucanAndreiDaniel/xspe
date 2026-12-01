@@ -2,7 +2,7 @@
 
 Package `ISA.PPC`. One description of the PowerPC for every machine that
 has one: what Book I-III leave to the implementation belongs to a CPU
-model chosen at build time (`LPS3_PPC_MODEL`; the PS3 sets `cell`). The ISA
+model chosen at build time (`XSPE_PPC_MODEL`; the PS3 sets `cell`). The ISA
 and its state keep the name `ppu`.
 
 | File | Contents |
@@ -21,7 +21,7 @@ and its state keep the name `ppu`.
 | `asm.lisp` | compile-time assembler from the `:asm` specs, extended mnemonics |
 
 Tests: `tests/isa/ppc/*.lisp` (assembled programs run through `ppu-step`, ctil's
-output against `tests/golden/`; ECL under `LPS3_ECL_ORACLE`).
+output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 
 ## Conventions
 

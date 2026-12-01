@@ -1,6 +1,6 @@
 # src/sys/ps1: the PlayStation (PS1)
 
-The PS1 as a machine of the kit (`-DLPS3_MACHINE=ps1`): its CPU is the
+The PS1 as a machine of the kit (`-DXSPE_MACHINE=ps1`): its CPU is the
 R3000A of `src/isa/mips` (model `r3000a`, with the GTE), its GPU the ISA of
 `src/isa/psxgpu`; this area is the hardware around them, and
 `src/sys/ps1/bios` its BIOS, high-level emulated. Facts from [PSXSPX] (the
@@ -8,7 +8,7 @@ pinned psx-spx, docs/refs.md), chapter by chapter in each file; behaviour
 compared with [XPS1EMU] (xps1emu, built on the host).
 
 ```sh
-cmake -S . -B build-ps1 -DLPS3_MACHINE=ps1 && cmake --build build-ps1 --target kit
+cmake -S . -B build-ps1 -DXSPE_MACHINE=ps1 && cmake --build build-ps1 --target kit
 build-ps1/kit "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
 ```
 
@@ -19,7 +19,7 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | the build: guests `mips` and `psxgpu`, interpreted (`LPS3_MACHINE_INTERP`), the CPU's accesses through the memory map (`LPS3_MIPS_BUS`), its own presenter glue (`LPS3_MACHINE_PRESENTER OFF`), the BIOS area, `main.lisp` |
+| `machine.cmake` | the build: guests `mips` and `psxgpu`, interpreted (`XSPE_MACHINE_INTERP`), the CPU's accesses through the memory map (`XSPE_MIPS_BUS`), its own presenter glue (`XSPE_MACHINE_PRESENTER OFF`), the BIOS area, `main.lisp` |
 | `package.lisp` | the package and its exports |
 | `hosts.lisp` | the host interfaces it calls: pads, audio, the Vulkan device layer (declared again: the PS3's areas and the RSX presenter are not loaded) |
 | `sched.lisp` | the clock (CPU cycles), device events, video timing (lines, hblank, vblank), the interrupt controller, the run loop and the HLE trap range |
@@ -145,5 +145,5 @@ pads, multitaps, SIO1, the expansion port.
 |---|---|
 | `ps1_dev` | the devices on hand-made cases: the interrupt controller, a timer's target IRQ and prescaler, DMA6 (OTC) and DICR, the CD-ROM without a disc, the pad's SIO sequence, a memory card read and written, an SPU voice, the reverb |
 | `ps1_mdecdiff`, `lower_ps1_mdecdiff` | random colour macroblocks decoded by [XPS1EMU]'s mdec.c (built on the host, `mdecdiff.c`) and here: every output word |
-| `ps1_disc` (label `disc`) | `LPS3_TEST_PS1_CUE` (Vib-Ribbon) booted in the binary, headless, deterministic, 1000 frames: the hashes of every 100th frame and the run's counts against `tests/golden/ps1_disc.out`; skipped without the image |
+| `ps1_disc` (label `disc`) | `XSPE_TEST_PS1_CUE` (Vib-Ribbon) booted in the binary, headless, deterministic, 1000 frames: the hashes of every 100th frame and the run's counts against `tests/golden/ps1_disc.out`; skipped without the image |
 | `ps1_game` (label `disc`) | the same for 3000 frames with `game.pad`: the menus, then the first stage playing |

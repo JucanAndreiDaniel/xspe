@@ -2,7 +2,7 @@
 # The PS2's Graphics Synthesizer (src/isa/gs/README.md): its registers as an
 # ISA, local memory and its layouts, the reference rasterizer, transfers,
 # GIF packets, the privileged registers and the picture.
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lmem.lisp

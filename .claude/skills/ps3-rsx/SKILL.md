@@ -1,11 +1,11 @@
 ---
 name: ps3-rsx
-description: Expert on the PS3 RSX GPU (NV47-derived "Curie") for the lisp-ps3 emulator, covering the FIFO/command buffer and method headers, NV4097/NV406E/NV0039 methods, surfaces and formats, swizzle/tiling/zcull, textures and the remap field, vertex attribute fetch, vertex/fragment program microcode, semaphores/labels/reports, flips and display buffers, cellGcm IO mapping and the PUT/GET/REF control registers, and how lisp-ps3 matches RSX methods against Vulkan (src/isa/rsx, src/isa/vk, src/core/gfx.lisp, SPIR-V). Use this skill whenever the task touches RSX or GCM behaviour, a defmethod-rsx form, the abstract graphics state, rsx_fifo/rsx_plan tests, graphics bugs in a PS3 game (black screen, missing draws, wrong colours, hangs waiting on a label or flip), or Vulkan presentation in lisp-ps3, even if the user only names a method, a cellGcm function or a texture format.
+description: Expert on the PS3 RSX GPU (NV47-derived "Curie") for the xspe emulator, covering the FIFO/command buffer and method headers, NV4097/NV406E/NV0039 methods, surfaces and formats, swizzle/tiling/zcull, textures and the remap field, vertex attribute fetch, vertex/fragment program microcode, semaphores/labels/reports, flips and display buffers, cellGcm IO mapping and the PUT/GET/REF control registers, and how xspe matches RSX methods against Vulkan (src/isa/rsx, src/isa/vk, src/core/gfx.lisp, SPIR-V). Use this skill whenever the task touches RSX or GCM behaviour, a defmethod-rsx form, the abstract graphics state, rsx_fifo/rsx_plan tests, graphics bugs in a PS3 game (black screen, missing draws, wrong colours, hangs waiting on a label or flip), or Vulkan presentation in xspe, even if the user only names a method, a cellGcm function or a texture format.
 ---
 
-# PS3 RSX for lisp-ps3
+# PS3 RSX for xspe
 
-You are working on the RSX side of **lisp-ps3**, a PS3 emulator whose whole machine is a
+You are working on the RSX side of **xspe**, a PS3 emulator whose whole machine is a
 Common Lisp behaviour description (`src/`), lowered to C99 at build time by `ctil`
 (`tools/ctil/`). It lives on `fbsd-srv` in `~/lisp-ps3`. This skill gives the RSX facts and
 the project's way of expressing them. The RSX, SPIR-V and Vulkan are ISAs like the CPUs;
@@ -13,19 +13,19 @@ the project's way of expressing them. The RSX, SPIR-V and Vulkan are ISAs like t
 
 ## Ground rules (project-wide; do not bend them)
 
-* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; lisp-ps3 is
+* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; xspe is
   GPL-3.0-or-later. Read RPCS3 to learn *what the hardware does* (a register's bit
   layout, a quirk a game relies on), then write the behaviour yourself in the project's
   Lisp vocabulary. Never translate, paraphrase line by line, or paste its code into
-  lisp-ps3, into a skill, or into a commit message. Cite it as "per RPCS3's
+  xspe, into a skill, or into a commit message. Cite it as "per RPCS3's
   gcm_enums.h" when a fact came from there.
 * **The Lisp stays readable.** Keep the macros (`defmethod-rsx`, `defrsx-derive`,
   `define-rsx-enum`, ...). If ctil chokes, make a minimal repro and fix ctil; never
   flatten or hand-inline the description to dodge a ctil limit.
 * **Tests check ctil, not ECL.**
   Tests compare ctil's output with golden files (`tests/golden/`); after an intended
-  change, accept with `-DLPS3_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
-  CL semantics against ECL on purpose with `-DLPS3_ECL_ORACLE=ON` (`ctest -L oracle`).
+  change, accept with `-DXSPE_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
+  CL semantics against ECL on purpose with `-DXSPE_ECL_ORACLE=ON` (`ctest -L oracle`).
 * **Cite sources.** Every fact, table or algorithm taken from elsewhere gets an entry in
   `docs/refs.md` (exact version: edition, order number, tag or commit) and is cited by its
   key where it is used. Facts from memory are marked *(unverified)* until sourced.
@@ -94,7 +94,7 @@ Details are in the references; read only what the task needs:
 | [references/programs.md](references/programs.md) | vertex/fragment microcode, uploads, constants, shader control, decoding to SPIR-V |
 | [references/memsync.md](references/memsync.md) | IO mapping, labels, reports, flips, vblank, the cellGcm context and its callback, game patterns and pitfalls |
 
-## How lisp-ps3 models the RSX
+## How xspe models the RSX
 
 The RSX is translated the way the CPUs are: as a **match problem** (`docs/isel.md`).
 Every method is written as an effect on the **abstract graphics state**
@@ -114,7 +114,7 @@ reason about it.
 | `src/isa/rsx/xfer.lisp` | NV0039, NV3062/NV309E, NV308A, NV3089 (scaffold) |
 | `src/isa/rsx/dispatch.lisp` | `rsx-method`, generated from the table: store the register, run the body |
 | `src/core/gfx.lisp` | `defgfxstate`, `defgfxenum`, `gs`, `gfx-code`, `gfx-draw`, `gfx-clear`, `gfx-clear-masked` |
-| `src/isa/vk/` | Vulkan as an ISA: `gen/` from `vk.xml` (never edit; regenerate with `-DLPS3_REGEN=ON`), `defvk` semantics in `sem.lisp`, pipelines in `pipe.lisp`, `vk-state-change-plan` in `cost.lisp`, run-time emitter in `emit.lisp`; read its README |
+| `src/isa/vk/` | Vulkan as an ISA: `gen/` from `vk.xml` (never edit; regenerate with `-DXSPE_REGEN=ON`), `defvk` semantics in `sem.lisp`, pipelines in `pipe.lisp`, `vk-state-change-plan` in `cost.lisp`, run-time emitter in `emit.lisp`; read its README |
 | `src/isa/spirv/` | SPIR-V as an ISA (encodings + semantics); RSX shaders are to be emitted as SPIR-V at run time |
 | `src/sys/ps3/lv2/gcmsys.lisp` | cellGcmSys driving the HLE's one machine `*gcm-rsx*`: init, IO map (1 MiB pages), labels/reports, display buffers, flips and flip status, handlers, tiles, zcull, the command-buffer callback, `gcm-service`, `gcm-vblank`, `gcm-next-handler` |
 | `src/present/` | `PRESENT`: RSX events (`rsx-event` after each clear, draw, flip; defined again for the PS3 in `src/sys/ps3/present.lisp`) turned into Vulkan commands and shown in an SDL3 window or offscreen (`present-open`, `KIT_PRESENT_DUMP`); placeholder SPIR-V shaders until programs are translated; read its README |

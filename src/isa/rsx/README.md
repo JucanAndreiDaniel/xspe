@@ -238,7 +238,7 @@ continue.
 
 ### GTA San Andreas (BLES02219)
 
-With `LPS3_CONTINUE=2` and `gcm-service` after every 200000 instructions:
+With `XSPE_CONTINUE=2` and `gcm-service` after every 200000 instructions:
 `_cellGcmInitBody(ctx, cmdSize #x100000, ioSize #x400000, ioAddress
 #x30200000)`, `cellGcmMapMainMemory(#x30700000, 1 MiB)` -> IO #x400000,
 `cellGcmBindZcull(0, #x300000, 1280, 768)`, display buffers 0 and 1 at

@@ -10,7 +10,7 @@
 6. Display buffers, flips, vblank, handlers
 7. Common game patterns
 8. Pitfalls emulators hit
-9. Where lisp-ps3 stands
+9. Where xspe stands
 
 ## 1. Memory map and IO mapping
 
@@ -18,8 +18,8 @@
 |---|---|---|
 | Local (video) memory | `0xC0000000`, `localSize` usually `0x0F900000` | location 0, offset = EA − `0xC0000000` |
 | Main memory mapped to IO | anywhere the game maps (1 MiB pages) | location 1, IO offset |
-| Label area (semaphores) | wherever the HLE puts it (lisp-ps3: `label-base`) | DMA object `0x66606660` (r/w), `0x66616661` (read) |
-| Reports | lisp-ps3: `label-base + 0x1400` | DMA object `0x66626660` |
+| Label area (semaphores) | wherever the HLE puts it (xspe: `label-base`) | DMA object `0x66606660` (r/w), `0x66616661` (read) |
+| Reports | xspe: `label-base + 0x1400` | DMA object `0x66626660` |
 
 * `cellGcmGetConfiguration` returns `localAddress`, `ioAddress`, `localSize`, `ioSize`,
   `memoryFrequency` (650 MHz), `coreFrequency` (500 MHz).
@@ -43,10 +43,10 @@
 * The game's inline command writers append at `current`. When a write would pass `end`,
   they call `callback(context, count)`: the firmware's callback (`cellGcmCallback`)
   flushes, writes a jump back to `begin` (or to the next segment), waits until GET has
-  left the region it will reuse, and resets `current`. lisp-ps3 uses 32 KiB
+  left the region it will reuse, and resets `current`. xspe uses 32 KiB
   segments and runs the FIFO inside the callback so GET catches up.
 * The first 4 KiB of the IO region are reserved before the command buffer on real
-  firmware *(unverified; lisp-ps3 reserves them: PUT = GET = 0x1000)*.
+  firmware *(unverified; xspe reserves them: PUT = GET = 0x1000)*.
 * `cellGcmFlush` is inline: it stores `current`'s IO offset to PUT (after a `sync`), so
   the HLE never sees a flush. Something else must run the FIFO (section 8).
 * `cellGcmSetCurrentBuffer` / `cellGcmSetDefaultCommandBuffer` switch command buffers;
@@ -97,7 +97,7 @@ the RSX is (ring-buffer management) and writes only PUT.
   `CELL_GCM_DISPLAY_HSYNC` (2, tear). Vblank is 59.94 Hz (or 50 Hz) per the video mode
   (`cellVideoOutConfigure`).
 * `cellGcmSetFlip(ctx, id)` / `cellGcmSetFlipCommand(ctx, id)` emit the flip into the FIFO
-  (lisp-ps3: `GCM_FLIP_COMMAND` `0xFEAC`; with label/wait sequences around it in newer SDKs),
+  (xspe: `GCM_FLIP_COMMAND` `0xFEAC`; with label/wait sequences around it in newer SDKs),
   and return `CELL_OK` or an error when the queue is full. `cellGcmSetFlipImmediate(id)`
   flips without the FIFO.
 * Flip status: `cellGcmResetFlipStatus()` sets it to 1 (waiting); the RSX sets it to 0
@@ -113,7 +113,7 @@ the RSX is (ring-buffer management) and writes only PUT.
   `cellGcmSetSecondVFrequency`, `cellGcmGetLastFlipTime`, `cellGcmGetVBlankCount` serve
   frame pacing.
 * `cellGcmSetPrepareFlip` / `cellGcmSetWaitFlip` (libgcm waits on label 1, which the flip
-  clears; lisp-ps3 models this) let a game queue the next frame.
+  clears; xspe models this) let a game queue the next frame.
 
 ## 7. Common game patterns
 
@@ -123,7 +123,7 @@ the RSX is (ring-buffer management) and writes only PUT.
   before overwriting. Wrong GET writeback or GET updated only at whole-run granularity can
   make the game think the RSX is stuck or overwrite live commands.
 * **Jump-to-self idle:** libgcm leaves `jump current` at the end; the PPU patches the
-  word and moves PUT. lisp-ps3's FIFO stops with `+rsx-spin+` there.
+  word and moves PUT. xspe's FIFO stops with `+rsx-spin+` there.
 * **Constant patching:** fragment constants rewritten in memory per draw (see
   programs.md).
 * **Render to texture:** a texture offset equals a recent colour or depth surface
@@ -140,10 +140,10 @@ the RSX is (ring-buffer management) and writes only PUT.
 
 ## 8. Pitfalls emulators hit
 
-* Running the FIFO only on flips (games wait on labels or REF first). lisp-ps3's plan:
+* Running the FIFO only on flips (games wait on labels or REF first). xspe's plan:
   run it from flips, flip-status polls, the context callback, `cellGcmFinish`-style waits,
   and from the PPU scheduler when threads yield/sleep/all wait.
-* Ignoring that a command's arguments may not be fully before PUT yet (lisp-ps3 waits
+* Ignoring that a command's arguments may not be fully before PUT yet (xspe waits
   with `+rsx-idle+`).
 * Calls nested deeper than one level, or a return without a call: invalid on the RSX
   (`+rsx-error+`).
@@ -159,14 +159,14 @@ the RSX is (ring-buffer management) and writes only PUT.
 * Unset texture units sampled by a program: bind a dummy texture rather than crash.
 * Timing: flip status, vblank count and report timestamps must advance even when the host
   renders slower or faster; tie them to the emulated clock, not the host clock, for
-  determinism (lisp-ps3's tests rely on deterministic references).
+  determinism (xspe's tests rely on deterministic references).
 
-## 9. Where lisp-ps3 stands
+## 9. Where xspe stands
 
 On main: the FIFO, 93 NV4097 methods with semantics, NV406E, GCM flips, NV0039 and
 NV308A, the abstract state and Vulkan plans; cellGcmSys drives the HLE's machine
 `*gcm-rsx*` (IO map, labels, reports, display buffers, flips and flip status, handlers,
 tiles, zcull, the default context and its callback, `gcm-service`); `src/present` shows
 frames through Vulkan. Report data for main memory sits at IO offset `0x0E000000` + 16·i
-(lisp-ps3's choice following the real library's layout). Read `src/isa/rsx/README.md` ("How
+(xspe's choice following the real library's layout). Read `src/isa/rsx/README.md` ("How
 the HLE drives it") and `src/present/README.md` before changing the flow.

@@ -30,7 +30,7 @@ upload path's job (TODO on main for vertex/index data).
 
 ## 2. Colour surface formats (`SET_SURFACE_FORMAT` bits 0..4)
 
-| Value | GCM name | lisp-ps3 VkFormat |
+| Value | GCM name | xspe VkFormat |
 |---|---|---|
 | 1 | `X1R5G5B5_Z1R5G5B5` | `A1R5G5B5_UNORM_PACK16` |
 | 2 | `X1R5G5B5_O1R5G5B5` | `A1R5G5B5_UNORM_PACK16` |
@@ -52,7 +52,7 @@ one. Reading a surface back as a texture must honour that.
 
 `Z16` = 1, `Z24S8` = 2. `SET_CONTROL0` bit 12 makes the depth buffer hold floats
 (`D16_FLOAT`, `D24_FLOAT`: the 24-bit float depth has an unusual encoding, *8-bit
-exponent, 16-bit mantissa (unverified)*). lisp-ps3 indexes `rsx-depth-vk-format` with
+exponent, 16-bit mantissa (unverified)*). xspe indexes `rsx-depth-vk-format` with
 `depth + 4·float`: 1 → `D16_UNORM`, 2 → `D24_UNORM_S8_UINT`, 5 → `D32_SFLOAT`,
 6 → `D32_SFLOAT_S8_UINT`. Hosts without `D24_UNORM_S8_UINT` (some AMD) need
 `D32_SFLOAT_S8_UINT` and a conversion on readback.
@@ -70,7 +70,7 @@ PITCH registers; offsets aligned to 64), `CELL_GCM_SURFACE_SWIZZLE` = 2 (Morton
 order; width/height given as log2 in bits 16..23 / 24..31; offset aligned to 128; used for
 render-to-texture into swizzled textures). Antialias in bits 12..15:
 `CENTER_1` 0, `DIAGONAL_CENTERED_2` 3, `SQUARE_CENTERED_4` 4, `SQUARE_ROTATED_4` 5
-(lisp-ps3 maps 3 → 2 samples, 4/5 → 4). A multisampled RSX surface stores samples as
+(xspe maps 3 → 2 samples, 4/5 → 4). A multisampled RSX surface stores samples as
 wider pixels (2× or 4× the width/area) in memory, not as separate planes.
 
 ## 5. Texture registers (per texture unit i, base `0x1A00 + 0x20·i`)
@@ -181,7 +181,7 @@ rather than simulate zcull.
 
 ## 11. Vertex attribute formats (`SET_VERTEX_DATA_ARRAY_FORMAT`)
 
-`type` (bits 0..3) and `size` (components, bits 4..7; 0 disables the array). lisp-ps3
+`type` (bits 0..3) and `size` (components, bits 4..7; 0 disables the array). xspe
 keys `rsx-vertex-vk-format` on `type·16 + size`:
 
 | Type | GCM | Meaning | VkFormat family |

@@ -27,7 +27,7 @@ PowerPC (`src/isa/ppc`, a guest) and SPIR-V (`src/isa/spirv`, a GPU host).
 
 An ISA has **one** description in `src/isa/<isa>`, derived from its
 specification. *Guest* and *host* are roles that a build gives it
-(`LPS3_MACHINE` chooses the guests, `LPS3_HOST` and `LPS3_GPU` the hosts). They
+(`XSPE_MACHINE` chooses the guests, `XSPE_HOST` and `XSPE_GPU` the hosts). They
 are not properties of the description. The same `definsn` body is what the
 interpreter runs when the ISA is a guest, and it is what instruction
 selection reads as a tile when the ISA is a host. That is why a host is
@@ -79,7 +79,7 @@ src/isa/<isa>/
   a good name for AArch64). File names have at most 8 characters where
   possible ([design.md](design.md)). In pair file names an ISA uses its
   *pair name*, which is its directory name unless its `files.cmake` sets
-  `LPS3_PAIR_NAME_<isa>`. SPIR-V does so (`set(LPS3_PAIR_NAME_spirv spv)`),
+  `XSPE_PAIR_NAME_<isa>`. SPIR-V does so (`set(XSPE_PAIR_NAME_spirv spv)`),
   which gives `spuspv.lisp`.
 * **Package**: `ISA.<NAME>`, using `CL` and `CORE` only. Export the state
   contract (the struct, its accessors) and the entry points other areas
@@ -94,7 +94,7 @@ src/isa/<isa>/
 `src/isa/rv64/files.cmake`:
 
 ```cmake
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defrv.lisp
@@ -106,18 +106,18 @@ list(APPEND LPS3_LISP
 ```
 
 You do not register the ISA anywhere. `src/files.cmake` globs
-`src/isa/*/files.cmake`, sets `LPS3_<ISA>` (`LPS3_RV64`) to each ISA's
-files whatever its role, and lists the names in `LPS3_ISAS`. Only the ISAs
-the build gives a role (the machine's `LPS3_GUESTS`, `LPS3_HOST` and the
-GPU's ISAs) go into `LPS3_LISP`, the program the emulator binary is made
-from. Tests load `${LPS3_CORE} ${LPS3_<ISA>}` directly, so a new ISA is
+`src/isa/*/files.cmake`, sets `XSPE_<ISA>` (`XSPE_RV64`) to each ISA's
+files whatever its role, and lists the names in `XSPE_ISAS`. Only the ISAs
+the build gives a role (the machine's `XSPE_GUESTS`, `XSPE_HOST` and the
+GPU's ISAs) go into `XSPE_LISP`, the program the emulator binary is made
+from. Tests load `${XSPE_CORE} ${XSPE_<ISA>}` directly, so a new ISA is
 tested in every build from its first commit. `tests/CMakeLists.txt`
-includes `tests/isa/<isa>/tests.cmake` for every ISA in `LPS3_ISAS`.
+includes `tests/isa/<isa>/tests.cmake` for every ISA in `XSPE_ISAS`.
 
 A `files.cmake` can select a variant before it appends its files (see
 [Model variants](#model-variants) and `src/isa/ppc/files.cmake`). Choices that
 belong to a role are made only in that role. `src/isa/x86/files.cmake`
-validates `LPS3_COST_CPU` only when `LPS3_HOST` is `x86`; otherwise it loads its
+validates `XSPE_COST_CPU` only when `XSPE_HOST` is `x86`; otherwise it loads its
 default model (for its tests).
 
 ### Where else to mention it
@@ -353,7 +353,7 @@ its guards hold.
   models (below). Generate a program with the assembler, run it in both, and
   compare register dumps. Cite the reference's exact version in
   [refs.md](refs.md).
-* **Every file behaves the same in ECL** (`-DLPS3_ECL_ORACLE=ON`,
+* **Every file behaves the same in ECL** (`-DXSPE_ECL_ORACLE=ON`,
   [tests.md](tests.md)). The oracle is optional, but run it after anything
   that relies on CL semantics in a new way.
 
@@ -374,14 +374,14 @@ SDM), SPIR-V (the grammar JSON), Vulkan (vk.xml) and RV64 (riscv-opcodes):
    }
    ```
 
-   `cmake/deps.cmake` fetches it only when `-DLPS3_REGEN=ON`
+   `cmake/deps.cmake` fetches it only when `-DXSPE_REGEN=ON`
    (`AddJsonPackage(NAME riscv-opcodes DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE
    ON)`; `CPM_SOURCE_CACHE` may point at an existing cache). A normal build
    needs no network.
 2. **Write the generator** in C99, `tools/<x>gen/` (`rvgen.c`, `spvgen.c`,
    `sdmgen/`, `vkgen.c`), with a `CMakeLists.txt` that builds it and adds a
    target rewriting the committed files (`rv64-regen`, `x86-regen`,
-   `spirv_gen`). Add the directory under `if(LPS3_REGEN)` in the top
+   `spirv_gen`). Add the directory under `if(XSPE_REGEN)` in the top
    `CMakeLists.txt`. The output depends only on the input (a rerun gives
    identical bytes) and its header names the generator, the input and its
    version.
@@ -392,7 +392,7 @@ SDM), SPIR-V (the grammar JSON), Vulkan (vk.xml) and RV64 (riscv-opcodes):
    Otherwise they are written by hand from the prose, quoting it (RV64's
    `rv64i.lisp`).
 4. **Commit `src/isa/<isa>/gen/`** and add a regeneration test under
-   `if(LPS3_REGEN AND TARGET <x>gen)` (`tests/isa/rv64/regen.cmake`,
+   `if(XSPE_REGEN AND TARGET <x>gen)` (`tests/isa/rv64/regen.cmake`,
    `rv64_regen`) that regenerates into the build tree and requires
    identical files.
 5. **Cite** the input in [refs.md](refs.md), with the same version.
@@ -400,7 +400,7 @@ SDM), SPIR-V (the grammar JSON), Vulkan (vk.xml) and RV64 (riscv-opcodes):
 Regenerate:
 
 ```sh
-CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DLPS3_REGEN=ON
+CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DXSPE_REGEN=ON
 cmake --build build --target rv64-regen && git diff src/isa/rv64/gen
 ```
 
@@ -410,7 +410,7 @@ cmake --build build --target rv64-regen && git diff src/isa/rv64/gen
 
 | Source | What it gives | Licence | How it plugs in |
 |---|---|---|---|
-| [riscv-opcodes](https://github.com/riscv/riscv-opcodes) [RVOPC] | every instruction's fixed bits and operand fields per extension (`extensions/rv_*`), field positions (`arg_lut.csv`), CSR numbers (`csrs.csv`) | BSD-3-Clause | **used**: `tools/rvgen` reads `arg_lut.csv` + the extension files, writes `(defrvenc name "encoding" :ext ...)`; `defrv` attaches semantics. Add an extension by adding it to `LPS3_RVGEN_ARGS` (`tools/rvgen/CMakeLists.txt`) and regenerating. Compressed (16-bit) instructions need a second ISA width or a host-form registry. |
+| [riscv-opcodes](https://github.com/riscv/riscv-opcodes) [RVOPC] | every instruction's fixed bits and operand fields per extension (`extensions/rv_*`), field positions (`arg_lut.csv`), CSR numbers (`csrs.csv`) | BSD-3-Clause | **used**: `tools/rvgen` reads `arg_lut.csv` + the extension files, writes `(defrvenc name "encoding" :ext ...)`; `defrv` attaches semantics. Add an extension by adding it to `XSPE_RVGEN_ARGS` (`tools/rvgen/CMakeLists.txt`) and regenerating. Compressed (16-bit) instructions need a second ISA width or a host-form registry. |
 | [sail-riscv](https://github.com/riscv/sail-riscv) | the formal model: every instruction's semantics in Sail, executable (it builds an emulator) | BSD-2-Clause (its `LICENCE`; third-party dependencies carry their own) | a generator could transliterate Sail's `execute` clauses into core-vocabulary bodies (Sail's bitvector operations map to `wrap`/`sext`/`bit-field`), as sdmgen does with the SDM's Operation. Its emulator is also a differential reference. |
 | [riscv-unified-db](https://github.com/riscv-software-src/riscv-unified-db) | YAML per instruction: encoding, assembly syntax, an IDL `operation()` body, the extension and its version | per file under `REUSE.toml`: BSD-3-Clause-Clear, CC-BY-4.0, CC0-1.0 and MIT texts ship with it; check the files you read | the most complete single source: encodings and semantics in one machine-readable file; a generator reads the YAML (a small YAML subset) and its IDL into `defrv` forms. |
 | The ISA manual [RVUNPRIV] | the normative prose | CC-BY-4.0 (riscv/riscv-isa-manual) | the citation for hand-written semantics. |
@@ -457,18 +457,18 @@ A guest ISA needs, beyond the shared description:
 4. **An assembler** at compile time, built from the `:asm` specs
    (`ppu-assemble`, `rv64-assemble`), for test programs.
 5. **A machine that uses it**: `src/sys/<machine>/machine.cmake` lists it in
-   `LPS3_GUESTS` and sets its model defaults:
+   `XSPE_GUESTS` and sets its model defaults:
 
    ```cmake
-   set(LPS3_GUESTS ppc spu rsx)
-   set(LPS3_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
-   set(LPS3_MACHINE_AREAS sys/ps3/lv2 sys/ps3/loader)
-   set(LPS3_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+   set(XSPE_GUESTS ppc spu rsx)
+   set(XSPE_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
+   set(XSPE_MACHINE_AREAS sys/ps3/lv2 sys/ps3/loader)
+   set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
    ```
 
    The machine's system (firmware, loader, the binary's entry `main.lisp`)
    lives beside it. A guest needs no machine to be described and tested,
-   because its tests load `LPS3_<ISA>` directly.
+   because its tests load `XSPE_<ISA>` directly.
 6. **Pairs to existing hosts**, for speed only. Without a pair the guest
    runs in the interpreter, which is always correct. A pair is
    `src/isel/<guest><host>.lisp` (the guest side: what each instruction
@@ -480,14 +480,14 @@ A guest ISA needs, beyond the shared description:
 ## As a host
 
 A CPU host needs four things before a build can select it with
-`-DLPS3_HOST=<isa>`. `src/files.cmake` checks for them and lists the ones
-missing in a configure warning (`LPS3_HOST_MISSING`); the emulator binary is
+`-DXSPE_HOST=<isa>`. `src/files.cmake` checks for them and lists the ones
+missing in a configure warning (`XSPE_HOST_MISSING`); the emulator binary is
 then not built, while the descriptions and all their tests still are:
 
 ```
-$ cmake -S . -B build-rv64 -G Ninja -DLPS3_HOST=rv64
+$ cmake -S . -B build-rv64 -G Ninja -DXSPE_HOST=rv64
 CMake Warning at src/files.cmake:105 (message):
-  LPS3_HOST=rv64 is not a complete CPU host yet; it lacks
+  XSPE_HOST=rv64 is not a complete CPU host yet; it lacks
 
     - a cost model (src/isa/rv64/cost/<model>.lisp, docs/cost.md)
     - an isel pair for a guest of ps3 (src/isel/<guest>rv64.lisp, guests: ppc spu rsx, docs/isel.md)
@@ -496,19 +496,19 @@ CMake Warning at src/files.cmake:105 (message):
   The emulator binary is not built; the descriptions and their tests are.
   See docs/isa.md.
 ...
--- LPS3_HOST=rv64 is incomplete: the emulator binary is not built
+-- XSPE_HOST=rv64 is incomplete: the emulator binary is not built
 ```
 
 A machine whose guests run only in their interpreters (a new machine
-before its pairs and recompiler exist) sets `LPS3_MACHINE_INTERP` in its
+before its pairs and recompiler exist) sets `XSPE_MACHINE_INTERP` in its
 `machine.cmake`; its binary then needs no isel pair and no recompiler onto
 the CPU host, only the cost model.
 
 Such a build registers 116 tests instead of 139: no rec tests, no binary.
 The ISA tests, including x86's and the PPU → x86 isel tests, still pass
-against the default golden files. Tests that load `${LPS3_LISP}`
+against the default golden files. Tests that load `${XSPE_LISP}`
 (`all_areas`) differ, because the program differs; a complete new host
-accepts its own golden files with `-DLPS3_GOLDEN_DIR`.
+accepts its own golden files with `-DXSPE_GOLDEN_DIR`.
 
 ### 1. Tiles: the host layer `src/isel/<host>.lisp`
 
@@ -544,7 +544,7 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   registers and fields are (`rv64-normal`).
 * Put the host-side code in `src/isel/<host>.lisp` (its pair name).
   `src/isel/files.cmake` loads it for a build with that host (before the
-  pairs) and sets `LPS3_ISEL_<HOST>` in every build for tests. Today x86's
+  pairs) and sets `XSPE_ISEL_<HOST>` in every build for tests. Today x86's
   host side still lives inside `ppcx86.lisp`; moving it to
   `src/isel/x86.lisp` is the first step before a second guest pairs with
   x86.
@@ -571,12 +571,12 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   extension the core does not have, per `:features`) has no price and is
   never selected. That is how a model restricts selection to the
   building CPU.
-* `files.cmake` globs `cost/*.lisp`, validates `LPS3_COST_CPU` against
-  them **only when the ISA is `LPS3_HOST`** (`src/isa/x86/files.cmake`), and
+* `files.cmake` globs `cost/*.lisp`, validates `XSPE_COST_CPU` against
+  them **only when the ISA is `XSPE_HOST`** (`src/isa/x86/files.cmake`), and
   loads one.
 * **Where the numbers come from**: generate the models; don't hand-type
   them. x86's come from ucas (`tools/costgen`, regenerated with
-  `-DLPS3_UCAS_DIR`, test `cost_regen`). For a new CPU, measure latency and
+  `-DXSPE_UCAS_DIR`, test `cost_regen`). For a new CPU, measure latency and
   reciprocal throughput per class with a microbenchmark harness on the
   hardware (dependent chains for latency, independent streams for
   throughput), or take published tables (uops.info for x86; the vendors'
@@ -606,7 +606,7 @@ files divide like this:
 A new host therefore provides its own versions of `regmap.lisp`, `emit.lisp`
 and `gen.lisp`. The plan is to name them `src/rec/<host>regs.lisp`,
 `<host>emit.lisp` and `<host>gen.lisp`, and have `src/rec/files.cmake` pick
-them by `LPS3_HOST`. That split is left until the native-coverage work on
+them by `XSPE_HOST`. That split is left until the native-coverage work on
 `src/rec` has landed, so as not to move files under it. The interface they
 implement for `block.lisp` and the pair glue:
 
@@ -722,9 +722,9 @@ A Metal or D3D12-like target follows the same plan:
 `src/isa/<il>` for its shading IL (MSL/AIR or DXIL) with semantics in the
 same lane vocabulary, a cost model with `:role :gpu`, its pairs
 (`rsx<il>.lisp`), and a resolute for the platform calls
-(`tools/ctil/resolute/<api>`). `LPS3_GPU` accepts only `vk` today
+(`tools/ctil/resolute/<api>`). `XSPE_GPU` accepts only `vk` today
 (`src/files.cmake`), so widening that check, with the GPU ISAs listed per
-`LPS3_GPU` value, is the first change such a target makes.
+`XSPE_GPU` value, is the first change such a target makes.
 
 ## Model variants
 
@@ -735,10 +735,10 @@ transpile time, never tested at run time. PowerPC's mechanism
 
 ```cmake
 # src/isa/ppc/files.cmake
-file(GLOB lps3_ppc_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
-set(LPS3_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
+file(GLOB xspe_ppc_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
+set(XSPE_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
 ... validate ...
-list(APPEND LPS3_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model.lisp ${CMAKE_CURRENT_LIST_DIR}/model/${LPS3_PPC_MODEL}.lisp ...)
+list(APPEND XSPE_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model.lisp ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_PPC_MODEL}.lisp ...)
 ```
 
 ```lisp
@@ -752,7 +752,7 @@ list(APPEND LPS3_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model.lisp ${CMAKE_CURRENT_L
 ```
 
 For RISC-V the model is the set of extensions and the implementation's
-parameters: `LPS3_RV64_MODEL` (e.g. `rv64gc`, `rva23`) with `model/<name>.lisp`
+parameters: `XSPE_RV64_MODEL` (e.g. `rv64gc`, `rva23`) with `model/<name>.lisp`
 listing `:features (:m :a :f :d :c :zba :zbb :v ...)` and parameters such as
 `:vlen 256`. The `defrv` forms of an extension go under `(rv64-model-feature-case
 (:zbb ...))`, or in a file that `files.cmake` loads only when the model has the
@@ -760,7 +760,7 @@ extension. As a host, the model is what the build's CPU implements
 (`-march=native`'s counterpart), and a cost model's `:features` must agree
 with it. For AArch64 the same holds with `:features` from the
 architecture's feature names (FEAT_LSE, FEAT_SVE ...) and the
-Armv8.x/v9.x level. A machine sets the default (`set(LPS3_PPC_MODEL cell
+Armv8.x/v9.x level. A machine sets the default (`set(XSPE_PPC_MODEL cell
 CACHE ...)` in `src/sys/ps3/machine.cmake`).
 
 ## Tests
@@ -770,18 +770,18 @@ includes for every ISA. Use the helpers ([tests.md](tests.md)):
 
 | Helper | What it does | Example |
 |---|---|---|
-| `lps3_eval_test(name files...)` | `ctil --eval` over the files, stdout+stderr+status against `tests/golden/<name>.out` | `lps3_eval_test(rv64_enc ${LPS3_CORE} ${LPS3_RV64} ${rv64_t}/enc.lisp)` |
-| `lps3_lower_test(name files...)` | `ctil --emit`, the C compiled with `-Wall -Wextra -Werror` against the unix resolute and run, output against `tests/golden/lower_<name>.out`; the last file defines `(define-entry main "main" () ...)` and ends with `#-ctil (main)` | `lps3_lower_test(rv64 ${LPS3_CORE} ${LPS3_RV64} ${rv64_t}/prog.lisp)` |
-| `lps3_lower_run(test golden files...)` | the same with another test name | `rec_diff` |
-| a `regen.cmake` under `if(LPS3_REGEN AND TARGET <x>gen)` | the committed `gen/` against a fresh run | `rv64_regen` |
+| `xspe_eval_test(name files...)` | `ctil --eval` over the files, stdout+stderr+status against `tests/golden/<name>.out` | `xspe_eval_test(rv64_enc ${XSPE_CORE} ${XSPE_RV64} ${rv64_t}/enc.lisp)` |
+| `xspe_lower_test(name files...)` | `ctil --emit`, the C compiled with `-Wall -Wextra -Werror` against the unix resolute and run, output against `tests/golden/lower_<name>.out`; the last file defines `(define-entry main "main" () ...)` and ends with `#-ctil (main)` | `xspe_lower_test(rv64 ${XSPE_CORE} ${XSPE_RV64} ${rv64_t}/prog.lisp)` |
+| `xspe_lower_run(test golden files...)` | the same with another test name | `rec_diff` |
+| a `regen.cmake` under `if(XSPE_REGEN AND TARGET <x>gen)` | the committed `gen/` against a fresh run | `rv64_regen` |
 
-Always load `${LPS3_CORE}` first, then only what the test needs. A test file
+Always load `${XSPE_CORE}` first, then only what the test needs. A test file
 checks itself where it can (an `error` shows as `[exit 1]` in the golden
 file) and prints what it computed. Accept new golden files and review them:
 
 ```sh
-cmake -B build -DLPS3_ACCEPT=ON && ctest --test-dir build -R 'rv64' -j3
-cmake -B build -DLPS3_ACCEPT=OFF && git diff tests/golden
+cmake -B build -DXSPE_ACCEPT=ON && ctest --test-dir build -R 'rv64' -j3
+cmake -B build -DXSPE_ACCEPT=OFF && git diff tests/golden
 ```
 
 The set RV64 has, and a new ISA should start with:
@@ -792,7 +792,7 @@ The set RV64 has, and a new ISA should start with:
 | `rv64_sem` | each instruction on sample values against the manual (x0, overflow, shift masks, byte order, branches, an illegal word) |
 | `rv64_prog`, `lower_rv64` | a looping program assembled from the encodings and run by the interpreter, evaluated and as C: the same output |
 | `isel_rv64` | the RV64 → RV64 coverings, each verified 50 times |
-| `rv64_regen` | `gen/opcodes.lisp` against rvgen (with `-DLPS3_REGEN=ON`) |
+| `rv64_regen` | `gen/opcodes.lisp` against rvgen (with `-DXSPE_REGEN=ON`) |
 
 MIPS (`tests/isa/mips`) adds, for an ISA whose own instructions no
 independent assembler knows (the R5900's MMI, FPU and VU0), a second
@@ -801,11 +801,11 @@ decoder written apart from the generator's source: PCSX2's decode tables
 semantics is decoded.
 
 Golden files hold the default build selection's output. A build with another
-host or other models sets `-DLPS3_GOLDEN_DIR=<dir>` and accepts its own
+host or other models sets `-DXSPE_GOLDEN_DIR=<dir>` and accepts its own
 ([tests.md](tests.md)).
 
 Never use ECL in a test's path: ECL is an optional oracle
-(`-DLPS3_ECL_ORACLE=ON` adds `<name>_ecl` twins).
+(`-DXSPE_ECL_ORACLE=ON` adds `<name>_ecl` twins).
 
 ## Checklist
 
@@ -817,28 +817,28 @@ Never use ECL in a test's path: ECL is an optional oracle
 - [ ] Semantics in the core vocabulary, quoting the specification; wraps at register width, shift masks, flags only where the manual writes them, undefined values documented.
 - [ ] `define-executor`, `define-decoder` after all semantics.
 - [ ] An assembler from the `:asm` specs.
-- [ ] Tests: encodings against an independent assembler, semantics on manual values, a program evaluated and lowered; `-DLPS3_ECL_ORACLE=ON` once.
+- [ ] Tests: encodings against an independent assembler, semantics on manual values, a program evaluated and lowered; `-DXSPE_ECL_ORACLE=ON` once.
 - [ ] `docs/refs.md`: the specification and every generator input, exact versions; `docs/design.md` layout line; `docs/lisp.md` packages row.
 
 **As a guest**
 
 - [ ] `<isa>-step`, `<isa>-run` with the run-loop contract.
 - [ ] Memory accesses in the core's terms (byte order, address width).
-- [ ] A machine (`src/sys/<machine>/machine.cmake`, `LPS3_GUESTS`) or tests that load it directly.
+- [ ] A machine (`src/sys/<machine>/machine.cmake`, `XSPE_GUESTS`) or tests that load it directly.
 - [ ] Optional: pairs `src/isel/<guest><host>.lisp` (+ `src/rec/<guest><host>{m,}.lisp`), each covering verified.
 
 **As a CPU host**
 
 - [ ] Run-time encoders/emitters from the same encodings, tested against an independent assembler.
 - [ ] `src/isel/<host>.lisp`: tiles from the semantics, kinds, `*leaf-p*`, `*bind-target*`, normal form.
-- [ ] `src/isa/<host>/cost/<model>.lisp` with `:role :cpu`, a form-to-class map, `LPS3_COST_CPU` validated only in the host role; a generator from measurements or published tables.
+- [ ] `src/isa/<host>/cost/<model>.lisp` with `:role :cpu`, a form-to-class map, `XSPE_COST_CPU` validated only in the host role; a generator from measurements or published tables.
 - [ ] `src/rec/<host>{regs,emit,gen}.lisp` implementing the interface above; a register map per pair; trampolines in the host's C ABI.
-- [ ] `-DLPS3_HOST=<isa>` configures with no `LPS3_HOST_MISSING` warning; `rec_diff` passes on that host.
+- [ ] `-DXSPE_HOST=<isa>` configures with no `XSPE_HOST_MISSING` warning; `rec_diff` passes on that host.
 
 **As a GPU host**
 
-- [ ] The IL as an ISA (lane semantics) and the API as an ISA (effects on the gfx state); `:role :gpu` cost model; `LPS3_GPU` mapping; a resolute.
+- [ ] The IL as an ISA (lane semantics) and the API as an ISA (effects on the gfx state); `:role :gpu` cost model; `XSPE_GPU` mapping; a resolute.
 
 **Variants**
 
-- [ ] `model/<name>.lisp`, `LPS3_<ISA>_MODEL`, `<isa>-model-case` / `-feature-case` / `-value`, the machine's default.
+- [ ] `model/<name>.lisp`, `XSPE_<ISA>_MODEL`, `<isa>-model-case` / `-feature-case` / `-value`, the machine's default.

@@ -1,7 +1,7 @@
 ;;;; hosts.lisp - the PS2 machine's host interfaces: the presenter's device layer it shows its picture through, the pad.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The build leaves src/present out (LPS3_MACHINE_PRESENTER OFF: it
+;;;; The build leaves src/present out (XSPE_MACHINE_PRESENTER OFF: it
 ;;;; presents the RSX); the machine declares the device layer's functions it
 ;;;; uses (tools/ctil/resolute/vulkan/present.c, as src/present/hosts.lisp
 ;;;; and src/sys/ps1/hosts.lisp declare them), and the pad (the unix

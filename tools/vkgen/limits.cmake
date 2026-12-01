@@ -56,7 +56,7 @@ foreach(i RANGE ${last})
         string(JSON cap GET "${profiles}" ${pname} capabilities ${c})
         if(NOT DEFINED done_${cap})
             string(JSON blk GET "${caps}" ${cap})
-            lps3_vp_block("${blk}" cap_${cap})
+            xspe_vp_block("${blk}" cap_${cap})
             set(done_${cap} 1)
         endif()
         foreach(k ${cap_${cap}.keys})
@@ -216,7 +216,7 @@ foreach(struct ${feature_structs} ${limit_structs})
         else()
             continue()              # exact, noauto, struct: not a limit to rely on
         endif()
-        lps3_vk_lisp_name(lname ${member})
+        xspe_vk_lisp_name(lname ${member})
         if(lname IN_LIST names_taken)
             continue()
         endif()
@@ -256,7 +256,7 @@ set(o ";;;; limits.lisp - the Vulkan spec's required limits and features (genera
 ;;;; SHA-256 ${profile_sha})
 ;;;; and registry/vk.xml (Vulkan-Headers ${HEADERS_VERSION}). The profile and the
 ;;;; registry are Copyright The Khronos Group Inc., Apache-2.0 (the registry
-;;;; Apache-2.0 OR MIT). Regenerate with cmake -DLPS3_REGEN=ON (target vk_limits_gen).
+;;;; Apache-2.0 OR MIT). Regenerate with cmake -DXSPE_REGEN=ON (target vk_limits_gen).
 ;;;;
 ;;;; (defvklimit name kind \"Struct\" \"member\" \"C type\" count (\"version\" value ...))
 ;;;;   kind :min    the spec's value is a minimum (maxPushConstantsSize): a device has >=

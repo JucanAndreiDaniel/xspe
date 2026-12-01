@@ -1,5 +1,5 @@
 ;; Real R3000A code: the boot executable of a PS1 disc (psexe.c extracts it
-;; into exe.lisp, loaded before this file; LPS3_TEST_PS1_DISC, Vib-Ribbon
+;; into exe.lisp, loaded before this file; XSPE_TEST_PS1_DISC, Vib-Ribbon
 ;; (Europe) by default, the golden file is its). Every word of its text
 ;; decoded by r3000a-decode (how many decode as each instruction, and those
 ;; that decode as none, by primary opcode: data in the text, or encodings

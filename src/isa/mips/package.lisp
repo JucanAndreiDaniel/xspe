@@ -16,7 +16,7 @@
     #:mips-cop0 #:mips-fpr #:mips-fcr31 #:mips-facc #:mips-cop2d #:mips-cop2c #:mips-vf
     #:+exc-none+ #:+exc-illegal+ #:+exc-syscall+ #:+exc-break+ #:+exc-overflow+
     #:+exc-adel+ #:+exc-ades+ #:+exc-trap+ #:+exc-cpu+ #:+exc-ibe+ #:+exc-dbe+
-    ;; a machine's bus (bus.lisp, LPS3_MIPS_BUS): defined again by the machine
+    ;; a machine's bus (bus.lisp, XSPE_MIPS_BUS): defined again by the machine
     #:mips-bus-read8 #:mips-bus-read16 #:mips-bus-read32 #:mips-bus-read64 #:mips-bus-read128
     #:mips-bus-write8 #:mips-bus-write16 #:mips-bus-write32 #:mips-bus-write64 #:mips-bus-write128
     ;; the R5900's (ee.lisp, cop0.lisp, fpu.lisp, vu0.lisp)

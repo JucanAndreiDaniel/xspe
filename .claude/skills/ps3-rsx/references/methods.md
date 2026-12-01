@@ -34,7 +34,7 @@ registers. Addresses were checked against `src/isa/rsx/*.lisp` and RPCS3's `gcm_
 | `GCM_SET_USER_COMMAND` | `0xEB00` | raises the user interrupt (`cellGcmSetUserHandler`) |
 | `GCM_FLIP_COMMAND` | `0xFEAC` | the flip `cellGcmSetFlipCommand` writes: display buffer id |
 
-The `GCM_*` methods are driver/hypervisor methods of the real system (lisp-ps3 handles
+The `GCM_*` methods are driver/hypervisor methods of the real system (xspe handles
 them in `nv406e.lisp`). Libgcm's flip sequences also involve label writes and waits;
 RPCS3's `cellGcmSys.cpp` is the place to read which ones, as facts.
 
@@ -188,7 +188,7 @@ interaction is a known corner (check RPCS3's notes before assuming either way).
 | `SET_TRANSFORM_PROGRAM_START` | `0x1EA0` | slot to start from |
 | `SET_TRANSFORM_TIMEOUT` | `0x1EF8` | |
 | `SET_TRANSFORM_CONSTANT_LOAD` | `0x1EFC` | constant index for the next upload |
-| `SET_TRANSFORM_CONSTANT` | `0x1F00` (32 words) | 8 vec4 per header; in lisp-ps3 the load index does not advance between headers *(check against libgcm streams if it matters)* |
+| `SET_TRANSFORM_CONSTANT` | `0x1F00` (32 words) | 8 vec4 per header; in xspe the load index does not advance between headers *(check against libgcm streams if it matters)* |
 | `SET_TEXTURE_OFFSET` | `0x1A00 + 0x20·i` (16) | |
 | `SET_TEXTURE_FORMAT` | `0x1A04 + 0x20·i` | see formats.md |
 | `SET_TEXTURE_ADDRESS` | `0x1A08 + 0x20·i` | wrap modes, remap signs, gamma, depth compare |

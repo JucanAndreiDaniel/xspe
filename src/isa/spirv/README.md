@@ -1,6 +1,6 @@
 # src/isa/spirv: SPIR-V encodings and semantics
 
-Package `ISA.SPIRV`. SPIR-V is the GPU host's shader ISA (`LPS3_GPU=vk`):
+Package `ISA.SPIRV`. SPIR-V is the GPU host's shader ISA (`XSPE_GPU=vk`):
 SPU code becomes SPIR-V compute work. SPIR-V is never emulated here. Its
 description lets ctil find, for each SPU operation, the cheapest SPIR-V
 operations with the same meaning ([docs/isel.md](../../../docs/isel.md)). The
@@ -16,7 +16,7 @@ same grammar also drives the run-time encoder that writes modules.
 | `comp.lisp` | Composite and vector operations, `OpBitcast` |
 | `ext450.lisp` | GLSL.std.450: `FindUMsb`, `SAbs`, `FClamp`, `Fma`, rounding, ... |
 | `emit.lisp` | The run-time module builder and encoder |
-| `cost/gt1030.lisp` | The GT 1030 cost model, transliterated from ucas's prelude by `tools/costgen`; the build loads `LPS3_COST_GPU` (default `gt1030`) |
+| `cost/gt1030.lisp` | The GT 1030 cost model, transliterated from ucas's prelude by `tools/costgen`; the build loads `XSPE_COST_GPU` (default `gt1030`) |
 | `cost.lisp` | `spv-op-cost`: ucas's class of each operation (from its `spirv.c`) and price ([docs/cost.md](../../../docs/cost.md)) |
 
 ## Grammar (generated)
@@ -34,7 +34,7 @@ run time. Names are the grammar's own and are looked up without case:
 `(spv-opcode OpIAdd)` gives 128, `(spv-enum StorageClass StorageBuffer)`
 gives 12, `(spv-enum ImageOperands Bias Lod)` gives 3, and
 `(spv-enum Dim "1D")` gives 0. Aliases are accepted. Do not edit `gen/`.
-Instead, configure with `-DLPS3_REGEN=ON` and build `spirv_gen`. The
+Instead, configure with `-DXSPE_REGEN=ON` and build `spirv_gen`. The
 `spirv_gen_fresh` test checks that the committed files match a fresh run.
 
 ## Values
@@ -172,8 +172,8 @@ instruction whose length is only known at run time. A full section sets
 | `spirv_sem` | sample values and canonical trees |
 | `spirv_semall` | every componentwise semantics on many types and environments, with vector lanes checked against scalar instances |
 | `spirv_module` | a compute module's words |
-| `spirv_module_val` | the module ctil writes, compared byte for byte with `tests/golden/spirv_module_val.spv` (and ECL's under `LPS3_ECL_ORACLE`), then checked with `spirv-val --target-env vulkan1.1` |
-| `spirv_gen_fresh` | `gen/` against a fresh `spvgen` run (`-DLPS3_REGEN=ON`) |
+| `spirv_module_val` | the module ctil writes, compared byte for byte with `tests/golden/spirv_module_val.spv` (and ECL's under `XSPE_ECL_ORACLE`), then checked with `spirv-val --target-env vulkan1.1` |
+| `spirv_gen_fresh` | `gen/` against a fresh `spvgen` run (`-DXSPE_REGEN=ON`) |
 
 ## TODO
 

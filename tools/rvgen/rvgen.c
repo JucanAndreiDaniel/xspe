@@ -242,7 +242,7 @@ int main(int argc, char **argv)
 	for (const char *p = exts; *p; p++)
 		fputs(*p == ',' ? " " : (char[]){*p, 0}, out);
 	fprintf(out, ".\n");
-	fprintf(out, ";;;; Do not edit: build with -DLPS3_REGEN=ON and run the target rv64-regen\n");
+	fprintf(out, ";;;; Do not edit: build with -DXSPE_REGEN=ON and run the target rv64-regen\n");
 	fprintf(out, ";;;; (src/isa/rv64/README.md). Pseudo-instructions are left out.\n\n");
 	fprintf(out, "(in-package :isa.rv64)\n");
 	list = strdup(exts);

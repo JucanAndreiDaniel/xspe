@@ -7,7 +7,7 @@
 ;;;; machine; each target maps its own forms to classes (x86-form-cost in
 ;;;; src/isa/x86/cost.lisp, spv-op-cost in src/isa/spirv/cost.lisp).
 ;;;; The models are generated from ucas (tools/costgen, docs/cost.md), and the
-;;;; build loads one per host ISA (LPS3_COST_CPU, LPS3_COST_GPU), which is the
+;;;; build loads one per host ISA (XSPE_COST_CPU, XSPE_COST_GPU), which is the
 ;;;; one *COST-CPU* / *COST-GPU* name: a model's :ROLE says which (:cpu for a
 ;;;; CPU host such as x86-64, :gpu for a GPU one such as SPIR-V), so a new
 ;;;; host ISA's models need nothing here (docs/isa.md).
@@ -49,8 +49,8 @@
     (classes (make-hash-table :test 'eq)))   ; class -> ((width . cost-entry) ...)
 
   (defvar *cost-models* nil "every cost model loaded, the last defined first")
-  (defvar *cost-cpu* nil "the CPU host's model the build selected (LPS3_COST_CPU), a symbol")
-  (defvar *cost-gpu* nil "the GPU host's model the build selected (LPS3_COST_GPU), a symbol")
+  (defvar *cost-cpu* nil "the CPU host's model the build selected (XSPE_COST_CPU), a symbol")
+  (defvar *cost-gpu* nil "the GPU host's model the build selected (XSPE_COST_GPU), a symbol")
 
   (defun cost-key (name)
     (string-upcase (if (symbolp name) (symbol-name name) name)))

@@ -5,7 +5,7 @@ hosts and machines").
 
 | File | Contents |
 |---|---|
-| `machine.cmake` | the machine for `src/files.cmake` (`LPS3_MACHINE=ps3`): its guest ISAs (`ppc`, the Cell PPU as the PowerPC model `cell`; `spu`; `rsx`) and its areas, in load order |
+| `machine.cmake` | the machine for `src/files.cmake` (`XSPE_MACHINE=ps3`): its guest ISAs (`ppc`, the Cell PPU as the PowerPC model `cell`; `spu`; `rsx`) and its areas, in load order |
 | `files.cmake`, `present.lisp` | the machine's glue to generic areas: the RSX's events (`rsx-event`) to the presenter (`src/present`) |
 | `lv2/` | the HLE firmware: LV2 syscalls, the scheduler, the sce/cell libraries (`SYS.PS3.LV2`, [lv2/README.md](lv2/README.md)) |
 | `loader/` | SELF/NPDRM, the key tables, PARAM.SFO, the PPU ELF's parameters and imports, the disc's region table and decryption, boot (`SYS.PS3.LOADER`, [loader/README.md](loader/README.md)) |

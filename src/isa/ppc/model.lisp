@@ -5,7 +5,7 @@
 ;;;; leave to the implementation (estimate values, undefined result bits,
 ;;;; implementation-specific instructions, cache line and reservation sizes,
 ;;;; the timebase frequency) belongs to a CPU model: model/<name>.lisp, the
-;;;; one the build selects (LPS3_PPC_MODEL, src/isa/ppc/files.cmake; a
+;;;; one the build selects (XSPE_PPC_MODEL, src/isa/ppc/files.cmake; a
 ;;;; machine sets its default: the PS3's is cell). As with the cost models
 ;;;; (src/core/cost.lisp) the choice is made at transpile time: every
 ;;;; model-dependent form expands to the selected model's branch, and the

@@ -1,4 +1,4 @@
-/* ctil - lisp-ps3 compiler: Common Lisp machine description -> C99.
+/* ctil - xspe compiler: Common Lisp machine description -> C99.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Compile-time object model. Everything here exists only while ctil runs;

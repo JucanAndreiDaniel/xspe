@@ -21,7 +21,7 @@
 ;;;;
 ;;;; ucas has no table from mnemonics to classes, only each class's
 ;;;; description (xc_desc, in xclass.lisp with its mnemonic stems), so the
-;;;; table below is lisp-ps3's. X86-MNEMONIC-SOURCE tells the mnemonics
+;;;; table below is xspe's. X86-MNEMONIC-SOURCE tells the mnemonics
 ;;;; ucas's description names (:ucas) from the ones placed here (:added);
 ;;;; tests/isa/x86/cost.lisp prints both counts.
 ;;;;

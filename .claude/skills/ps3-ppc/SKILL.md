@@ -1,11 +1,11 @@
 ---
 name: ps3-ppc
-description: Expert on the Cell PPU (64-bit big-endian PowerPC with VMX/AltiVec) for the lisp-ps3 emulator, covering registers (GPR, FPR, VR, CR, XER, LR, CTR, FPSCR, VSCR), instruction forms and fields (D, DS, X, XO, XL, XFX, M, MD, MDS, A, VA, VX, VXR), rotate/mask semantics, record and overflow forms, carry, FPU rounding/NaN/estimates, VMX saturation and NJ denormals, lwarx/stwcx. reservations, sync/lwsync/eieio/isync, the 79.8 MHz timebase, and how lisp-ps3 describes instructions (src/isa/ppc, defppu/definsn, the assembler) and translates them to x86-64 (src/isel symexec/ppcx86, the recompiler register map). Use this skill whenever the task touches PPU instruction semantics, a defppu form, the PPU assembler or tests, PPU-to-x86 instruction selection or the recompiler, or a guest-code bug that smells like a CPU issue (wrong CR0, carry, rotate mask, float rounding, vector saturation, atomics), even if the user only names a mnemonic.
+description: Expert on the Cell PPU (64-bit big-endian PowerPC with VMX/AltiVec) for the xspe emulator, covering registers (GPR, FPR, VR, CR, XER, LR, CTR, FPSCR, VSCR), instruction forms and fields (D, DS, X, XO, XL, XFX, M, MD, MDS, A, VA, VX, VXR), rotate/mask semantics, record and overflow forms, carry, FPU rounding/NaN/estimates, VMX saturation and NJ denormals, lwarx/stwcx. reservations, sync/lwsync/eieio/isync, the 79.8 MHz timebase, and how xspe describes instructions (src/isa/ppc, defppu/definsn, the assembler) and translates them to x86-64 (src/isel symexec/ppcx86, the recompiler register map). Use this skill whenever the task touches PPU instruction semantics, a defppu form, the PPU assembler or tests, PPU-to-x86 instruction selection or the recompiler, or a guest-code bug that smells like a CPU issue (wrong CR0, carry, rotate mask, float rounding, vector saturation, atomics), even if the user only names a mnemonic.
 ---
 
-# Cell PPU for lisp-ps3
+# Cell PPU for xspe
 
-You are working on the PPU side of **lisp-ps3**, a PS3 emulator whose machine is a Common
+You are working on the PPU side of **xspe**, a PS3 emulator whose machine is a Common
 Lisp behaviour description (`src/`) lowered to C99 at build time by `ctil`
 (`tools/ctil/`). It lives on `fbsd-srv` in `~/lisp-ps3`. The PPU description is
 `src/isa/ppc` (package `ISA.PPC`); the PPU → x86-64 selection is `src/isel` (package
@@ -16,11 +16,11 @@ PowerPC model, another host for the PPU, or a pair file.
 
 ## Ground rules (project-wide; do not bend them)
 
-* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; lisp-ps3 is
+* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; xspe is
   GPL-3.0-or-later. Use RPCS3's interpreter and docs to learn what the Cell does (an
   undefined result, an estimate's precision, a quirk a game relies on); then write it
   yourself from the PowerPC books' definitions in the project's vocabulary. Never
-  translate or paste RPCS3 code into lisp-ps3, into a skill or into a commit message.
+  translate or paste RPCS3 code into xspe, into a skill or into a commit message.
   The primary sources are IBM's *PowerPC Architecture Book I–III* (PowerISA 2.02), the
   *Cell Broadband Engine Programming Handbook*, the *Cell BE PPU User's Manual* and the
   *AltiVec Technology Programming Environments Manual*.
@@ -29,8 +29,8 @@ PowerPC model, another host for the PPU, or a pair file.
   ctil; never flatten, hand-inline or de-macro the description to dodge it.
 * **Tests check ctil, not ECL.**
   Tests compare ctil's output with golden files (`tests/golden/`); after an intended
-  change, accept with `-DLPS3_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
-  CL semantics against ECL on purpose with `-DLPS3_ECL_ORACLE=ON` (`ctest -L oracle`).
+  change, accept with `-DXSPE_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
+  CL semantics against ECL on purpose with `-DXSPE_ECL_ORACLE=ON` (`ctest -L oracle`).
 * **Cite sources.** Every fact, table or algorithm taken from elsewhere gets an entry in
   `docs/refs.md` (exact version: edition, order number, tag or commit) and is cited by its
   key where it is used. Facts from memory are marked *(unverified)* until sourced.
@@ -76,12 +76,12 @@ Details are in the references; read what the task needs:
 | [references/fpvmx.md](references/fpvmx.md) | FPU (FPSCR, rounding, NaN, conversions, estimates, single precision) and VMX (lanes, saturation, NJ, float ops, permutes, Cell-specific loads/stores) |
 | [references/recomp.md](references/recomp.md) | PPU → x86-64: symexec, ppcx86, tiling, the recompiler register map, emitting code, host pitfalls |
 
-## How lisp-ps3 describes the PPU
+## How xspe describes the PPU
 
 | File | Contents |
 |---|---|
 | `src/isa/ppc/README.md` | the area's write-up and conventions: read it first |
-| `src/isa/ppc/model.lisp`, `model/cell.lisp` | the PowerPC CPU model, chosen at build time (`LPS3_PPC_MODEL`, the PS3's `cell`): anything Cell-specific (estimate tables, fctiw's high word, lvlx/lvrx, cache line and reservation size, timebase) goes through `ppc-model-case` / `ppc-model-feature-case` / `ppc-model-value`, never a run-time test |
+| `src/isa/ppc/model.lisp`, `model/cell.lisp` | the PowerPC CPU model, chosen at build time (`XSPE_PPC_MODEL`, the PS3's `cell`): anything Cell-specific (estimate tables, fctiw's high word, lvlx/lvrx, cache line and reservation size, timebase) goes through `ppc-model-case` / `ppc-model-feature-case` / `ppc-model-value`, never a run-time test |
 | `src/isa/ppc/state.lisp` | the `ppu` struct: the **HLE contract** (slots may be added at the end, never renamed) |
 | `src/isa/ppc/util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), `gpr`/`gpr0`/`fpr`/`vr`, CR/XER accessors, `update-cr0`, `rc-cr0`, `set-xer-ov`, `branch-to`, `raise` |
 | `src/isa/ppc/alu.lisp` | integer arithmetic, logical, compare, trap, rotate, shift (`xo-finish`, `ra-finish`, `md6`) |

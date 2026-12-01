@@ -161,7 +161,7 @@ ECL and `ctil --eval` cannot run machine code, so the reference
 implementation of `host-code-run` interprets the guest instructions the block
 was made from, with the block's exit rules. That is what the code must do,
 and it is the reference the C, whose blocks are real x86-64, is checked
-against (golden output, and ECL under `LPS3_ECL_ORACLE`).
+against (golden output, and ECL under `XSPE_ECL_ORACLE`).
 
 ## Running
 

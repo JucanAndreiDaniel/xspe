@@ -69,7 +69,7 @@ static void header(Buf* b, const char* file, const char* what, const char* rev, 
     buf_fmt(b, ";;;; Developer's Manual, Volume 2, order number 325383-%s,\n", rev);
     buf_fmt(b, ";;;; whose PDF's SHA-256 is %s,\n", sha);
     buf_str(b, ";;;; with the override pages of tools/sdmgen/sdm (src/isa/x86/README.md, \"Errata\").\n");
-    buf_str(b, ";;;; Do not edit: build with -DLPS3_REGEN=ON and run the target x86-regen.\n\n");
+    buf_str(b, ";;;; Do not edit: build with -DXSPE_REGEN=ON and run the target x86-regen.\n\n");
     buf_str(b, "(in-package :isa.x86)\n\n");
 }
 

@@ -97,7 +97,7 @@ package `CORE` (or `CL-USER`).
 ### The C prefix
 
 Every name the generated C shares with the resolutes starts with
-`<prefix>_` (`--prefix`; the CMake setting `LPS3_PREFIX`; default `kit`):
+`<prefix>_` (`--prefix`; the CMake setting `XSPE_PREFIX`; default `kit`):
 the helpers and types of `resolute/common/ctilrt.h` (`kit_u128`,
 `kit_add128`, `kit_trap`), the host functions (`kit_host_mem_read32`) and the
 entries (`(define-entry main "main" ...)` is `kit_main`). The generated file

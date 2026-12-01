@@ -1,6 +1,6 @@
 # The meta-recompiler
 
-lisp-ps3 does not contain a recompiler written by hand. It contains
+xspe does not contain a recompiler written by hand. It contains
 **behaviour descriptions** of ISAs (`src/isa`) and of machines (`src/sys`).
 **ctil**, together with the build-time Lisp in `src/isel`, **statically
 analyses** those descriptions and **generates** a recompiler from guest ISA

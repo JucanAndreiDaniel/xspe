@@ -29,7 +29,7 @@ function(golden_check text expected)
     if(NOT EXISTS "${expected}")
         file(WRITE "${got}" "${text}")
         message(FATAL_ERROR "no golden file ${expected} (got: ${got}); "
-            "configure with -DLPS3_ACCEPT=ON and run the test to write it")
+            "configure with -DXSPE_ACCEPT=ON and run the test to write it")
     endif()
     file(READ "${expected}" want)
     if(NOT text STREQUAL want)

@@ -1,5 +1,5 @@
 ;; evaluator coverage: the output against basic.out (and against ECL, the
-;; reference CL, under LPS3_ECL_ORACLE)
+;; reference CL, under XSPE_ECL_ORACLE)
 (defun fact (n) (if (<= n 1) 1 (* n (fact (1- n)))))
 (format t "fact 20 = ~D~%" (fact 20))
 (format t "fact 30 = ~D~%" (fact 30))

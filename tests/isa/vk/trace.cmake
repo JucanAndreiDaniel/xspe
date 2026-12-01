@@ -2,7 +2,7 @@
 # The emitter through ctil --emit, linked against a C trace of the vulkan
 # resolute that tests/isa/vk/tracec.lisp writes from the registry: the calls
 # and struct contents it prints against the golden trace EXPECTED (-DACCEPT=ON
-# writes it), or, with -DECL=<ecl> (LPS3_ECL_ORACLE), against the reference
+# writes it), or, with -DECL=<ecl> (XSPE_ECL_ORACLE), against the reference
 # trace ECL prints when it loads the same files.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DLISP="files"
 #       -DTRACEC=tracec.lisp -DEMIT=emit.lisp -DOUT=dir

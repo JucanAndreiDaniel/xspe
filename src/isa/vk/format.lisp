@@ -15,7 +15,7 @@
 ;;;;                     not) a float; the stencil aspect is not uploaded
 ;;;;
 ;;;; The features come from the build's device (<build>/gen/vkformats.lisp,
-;;;; LPS3_VK_LIMITS=device). A spec build has no such table: it takes
+;;;; XSPE_VK_LIMITS=device). A spec build has no such table: it takes
 ;;;; *VK-SPEC-FORMAT-SUPPORT*, the formats and features the Vulkan 1.3
 ;;;; specification requires of every device (its "Required Format Support"
 ;;;; tables, the conservative subset: one depth format, no BC).

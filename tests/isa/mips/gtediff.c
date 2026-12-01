@@ -6,7 +6,7 @@
  * The reference is xps1emu's gte.c (the PS1 emulator of xpos, its GTE
  * derived from psxe by Lisandro Alarcón, MIT; built with PSX_GTE_EXACT, its
  * exact paths), compiled here on the host: the build passes its directory
- * (LPS3_XPS1EMU_DIR) as an include path, nothing of it is copied. For each
+ * (XSPE_XPS1EMU_DIR) as an include path, nothing of it is copied. For each
  * case: random words written to the 64 GTE registers through
  * gte_write_register, IRGB (28) first and then the others in order (so the
  * writes' side effects, SXYP, IRGB, LZCS, FLAG, happen on both sides, and

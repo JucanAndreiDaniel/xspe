@@ -93,7 +93,7 @@ window, drawing area, offset) and 7 (version 2).
 | Test | What |
 |---|---|
 | `psxgpu_cmd` | hand-made cases: transfers (wrapping, the download's packing), fills (masking, rounding), copies with the mask bits, GPUSTAT's bits, GP1(10h), display modes, IRQ1, the words of every command |
-| `psxgpu_rastdiff`, `lower_psxgpu_rastdiff` | random command streams (every polygon, line and rectangle flag; environment commands; fills; copies) from `rastdiff.c`, run on xps1emu's GPU built on the host from `LPS3_XPS1EMU_DIR` and through `gp0-write`; all of VRAM compared at checkpoints. Larger runs: `rastdiff N SEED EVERY` (2000 commands over five seeds, a checkpoint after each, match) |
+| `psxgpu_rastdiff`, `lower_psxgpu_rastdiff` | random command streams (every polygon, line and rectangle flag; environment commands; fills; copies) from `rastdiff.c`, run on xps1emu's GPU built on the host from `XSPE_XPS1EMU_DIR` and through `gp0-write`; all of VRAM compared at checkpoints. Larger runs: `rastdiff N SEED EVERY` (2000 commands over five seeds, a checkpoint after each, match) |
 
 ## Not described yet
 

@@ -2,7 +2,7 @@
 # The PS1's hardware around its CPU (src/isa/mips, the R3000A) and GPU
 # (src/isa/psxgpu): the clock and interrupts, the disc, the devices, the
 # memory map, the picture (src/sys/ps1/README.md).
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp

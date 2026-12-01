@@ -1,7 +1,7 @@
 # System libraries games depend on
 
 Each entry: the import-stub library name (what `defhle` takes), what it does, the
-semantics and gotchas that matter for HLE, and lisp-ps3's state (main, 2026-11-30; read
+semantics and gotchas that matter for HLE, and xspe's state (main, 2026-11-30; read
 `src/sys/ps3/lv2/README.md` for the current list). Facts are from SDK-level knowledge and RPCS3's
 module sources read as facts; *(unverified)* marks memory-only details.
 
@@ -49,7 +49,7 @@ The user-space half of LV2, imported by every executable. Runs in the caller's t
   `_sys_heap_*` (a simple heap), `console_putc`, `console_write`. Most games link their own
   libc, but some call these.
 
-lisp-ps3: TLS, lwmutex, lwcond, spinlocks, thread create/exit/get_id/once/atexit, process
+xspe: TLS, lwmutex, lwcond, spinlocks, thread create/exit/get_id/once/atexit, process
 exit, exitspawn (ends the process), system time, `_sys_memset/memcpy/strlen`.
 
 ## 2. cellSysutil
@@ -64,7 +64,7 @@ cellSysutilAvconfExt (`cellSysutilAvconfExt` is its own library in some SDKs).
   a game that never calls it never sees events. Events: `REQUEST_EXITGAME` 0x0101,
   `DRAWING_BEGIN` 0x0121 / `END` 0x0122 (system overlay: games pause drawing UI),
   `SYSTEM_MENU_OPEN` 0x0131 / `CLOSE` 0x0132, BGM playback events 0x0141.., NP events.
-  lisp-ps3 delivers each event by a tail call into the callback that returns into the
+  xspe delivers each event by a tail call into the callback that returns into the
   checker's thunk (`hle-tail-call`), so several pending events run in turn.
 * **System params.** `cellSysutilGetSystemParamInt(id, value*)`: language 0x111
   (1 = English US), enter button 0x112 (0 = circle, 1 = cross), date/time format,
@@ -77,7 +77,7 @@ cellSysutilAvconfExt (`cellSysutilAvconfExt` is its own library in some SDKs).
   720×480, 5 = 720×576, ...), `cellVideoOutConfigure(out, config*, option*, wait)` (the
   game picks a resolution and a pitch; it must match a supported mode),
   `cellVideoOutGetResolutionAvailability`. Games read the state first and size their
-  buffers from it: report one consistent mode (lisp-ps3: 720p by default).
+  buffers from it: report one consistent mode (xspe: 720p by default).
 * **cellAudioOut** (mods): one HDMI device, LPCM 2/6/8 channels; `GetSoundAvailability`
   says how many channels the "TV" supports; games then open cellAudio ports to match.
 * **Dialogs** (`cellMsgDialogOpen2`, `cellOskDialog*`, `cellSaveData*` UIs): no UI in an
@@ -89,7 +89,7 @@ cellSysutilAvconfExt (`cellSysutilAvconfExt` is its own library in some SDKs).
 
 `cellSysmoduleLoadModule(id)`, `UnloadModule`, `IsLoaded`, `Initialize`, `Finalize`.
 Games load firmware PRXs by id (e.g. `CELL_SYSMODULE_GCM_SYS`, `FS`, `IO`, `AUDIO`,
-`SYSUTIL_SAVEDATA`, `RESC`, `PNGDEC`, ...). With all firmware HLE, lisp-ps3 answers
+`SYSUTIL_SAVEDATA`, `RESC`, `PNGDEC`, ...). With all firmware HLE, xspe answers
 `CELL_OK` and `IsLoaded` = loaded. Games treat a failure here as fatal.
 
 ## 4. cellGcmSys
@@ -114,11 +114,11 @@ functions above are imports. Error codes `CELL_GCM_ERROR_*` = `0x802100xx`
   7..0 *(order unverified)*), `button[3]` digital 2 (Square, Cross, Circle, Triangle, R1,
   L1, R2, L2), `button[4..7]` right stick X/Y, left stick X/Y (0..255, centre 0x80),
   `button[8..19]` pressure values, `button[20..23]` sensors X, Y, Z (512 centre) and G
-  (399 *(as lisp-ps3 reports)*).
+  (399 *(as xspe reports)*).
 * Without `cellPadInit` every call returns `CELL_PAD_ERROR_UNINITIALIZED` (0x80121103
   *(unverified)*).
 
-lisp-ps3: init/data/info2 with one connected pad, no pressure data; input comes from the
+xspe: init/data/info2 with one connected pad, no pressure data; input comes from the
 host (`host-pad-*`, the sdl3 resolute later).
 
 ## 6. cellFs (library `sys_fs`)
@@ -135,8 +135,8 @@ host (`host-pad-*`, the sdl3 resolute later).
 * Paths are absolute (`/dev_bdvd/...`, `/dev_hdd0/...`, `/app_home/...`); max 1024 bytes.
   Errors use the LV2 codes (`CELL_ENOENT`, `EBADF`, `EISDIR`, ...).
 * Disc files are read-only (`EROFS` on write). Games open many files at once (fd limit:
-  lisp-ps3 64).
-* lisp-ps3 sandboxes paths under the host root (`$KIT_FS_ROOT`, default `./kit-fs`;
+  xspe 64).
+* xspe sandboxes paths under the host root (`$KIT_FS_ROOT`, default `./kit-fs`;
   `/dev_bdvd` from `$KIT_BDVD`, `/app_home` from `$KIT_APP_HOME`), rejecting `..`
   escapes. SDATA and AIO are TODO.
 
@@ -155,7 +155,7 @@ host (`host-pad-*`, the sdl3 resolute later).
   returns whether it was cleared), `cellSysCacheClear`.
 * `cellDiscGameGetBootDiscInfo` for disc checks.
 
-lisp-ps3 (mods): BootCheck (disc), PatchCheck (none), DataCheck, ContentPermit,
+xspe (mods): BootCheck (disc), PatchCheck (none), DataCheck, ContentPermit,
 GetParamInt/String, GetSizeKB, the update path; system cache mount/clear. The PARAM.SFO
 comes from `hle-set-game-sfo` (the loader) or `/dev_bdvd/PS3_GAME/PARAM.SFO`.
 
@@ -173,7 +173,7 @@ comes from `hle-set-game-sfo` (the loader) or `/dev_bdvd/PS3_GAME/PARAM.SFO`.
   (category `SD`, `SAVEDATA_DIRECTORY`, `SAVEDATA_LIST_PARAM`, `TITLE`, `SUB_TITLE`,
   `DETAIL`, `PARENTAL_LEVEL`, `ATTRIBUTE`), `ICON0.PNG`, `PIC1.PNG`, and the game's files
   (secure files are encrypted on hardware; plain is fine for an emulator).
-* lisp-ps3 (mods): list save/load(2), auto save/load(2), list delete; no dialog (the focused
+* xspe (mods): list save/load(2), auto save/load(2), list delete; no dialog (the focused
   entry is the choice, an empty choice is `CELL_CANCEL`); the callbacks run through the
   function's own thunk, stage by stage; a callback error ends the operation with
   `CELL_SAVEDATA_ERROR_CBRESULT`.
@@ -189,7 +189,7 @@ comes from `hle-set-game-sfo` (the loader) or `/dev_bdvd/PS3_GAME/PARAM.SFO`.
 * The mixer consumes one block per period: **256 samples at 48 kHz (5.33 ms)**, float
   samples, big-endian f32, channel-interleaved. The game writes ahead of the read index,
   which it polls (u64) or learns from the notify event.
-* lisp-ps3 (mods): ports, the period driven by the host clock (`audio-update`, called by
+* xspe (mods): ports, the period driven by the host clock (`audio-update`, called by
   every cellAudio call and the run loop), read indices, block tags, timestamps, AddData;
   blocks go to `host-audio-block`. Notify event queues are TODO on main.
 
@@ -201,7 +201,7 @@ comes from `hle-set-game-sfo` (the loader) or `/dev_bdvd/PS3_GAME/PARAM.SFO`.
   requirements are checked (`CELL_SYNC_ERROR_ALIGN`). An HLE must keep the exact
   in-memory layout because SPU code manipulates the same objects.
 * **cellSync2**: mutex, condition, semaphore, queue with pluggable thread types (PPU
-  thread, SPURS task, ...) and buffer-size queries. lisp-ps3 (mods): attributes, sizes,
+  thread, SPURS task, ...) and buffer-size queries. xspe (mods): attributes, sizes,
   mutex and semaphore without contention; waiting returns `CELL_SYNC2_ERROR_DEADLK` with a
   log until wired to the scheduler.
 
@@ -226,7 +226,7 @@ comes from `hle-set-game-sfo` (the loader) or `/dev_bdvd/PS3_GAME/PARAM.SFO`.
   `CreateHandle`, `RegisterContext(context, handle, statusCb, arg, options)` (a sequence
   of status callbacks: installing, processing, setup...; the game waits for them),
   `GetRequiredDiskSpace`, `UnlockTrophy`, `GetGameInfo`, `GetTrophyUnlockState`.
-  lisp-ps3 (mods): init/term, contexts, handles, register with callbacks, disk space 0,
+  xspe (mods): init/term, contexts, handles, register with callbacks, disk space 0,
   unlock with no trophies.
 * `cellNetCtl`, `sys_net`/`libnet`: games query the connection state; reporting
   "disconnected" is usually enough offline.

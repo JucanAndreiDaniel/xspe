@@ -722,7 +722,7 @@ int main(int argc, char **argv)
 			targets[t].level == 2 ? "II" : targets[t].level == 3 ? "III" :
 			targets[t].level == 4 ? "IV" : "V", targets[t].cpu ? " + " : "",
 			targets[t].cpu ? targets[t].cpu : "");
-	fprintf(f, ".\n;;;; Do not edit: build with -DLPS3_REGEN=ON and run the target mips-regen\n");
+	fprintf(f, ".\n;;;; Do not edit: build with -DXSPE_REGEN=ON and run the target mips-regen\n");
 	fprintf(f, ";;;; (src/isa/mips/README.md). Macros and aliases are left out.\n\n");
 	fprintf(f, "(in-package :isa.mips)\n\n");
 	for (i = 0; i < nents; i++) {

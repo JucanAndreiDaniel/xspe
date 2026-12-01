@@ -1,7 +1,7 @@
 ;;;; main.lisp - the PS2 as a program: boot a disc image or executable, run it, show its pictures.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The entry of the emulator binary of LPS3_MACHINE=ps2 (docs/run.md,
+;;;; The entry of the emulator binary of XSPE_MACHINE=ps2 (docs/run.md,
 ;;;; "The PS2"): it reads the command line (src/run/cli.lisp), boots the
 ;;;; image (load.lisp: SYSTEM.CNF's BOOT2, or an ELF), opens the presenter
 ;;;; (a window, or offscreen with --headless; none with --no-gpu) and runs

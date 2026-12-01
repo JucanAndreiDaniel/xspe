@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * costgen: ucas's cost models -> lisp-ps3's Lisp cost tables.
+ * costgen: ucas's cost models -> xspe's Lisp cost tables.
  *
  *   costgen -u UCAS_DIR -c COMMIT --x86 DIR --spirv DIR
  *
  * ucas (the same author's programmer CAS, GPL-3.0-or-later) prices host
  * instructions for its own code generators.  Two of its models seed
- * lisp-ps3's (docs/cost.md):
+ * xspe's (docs/cost.md):
  *
  * x86-64: costgen is compiled together with ucas's src/x86data.c (the
  *   µarchs, the instruction classes and their latency, reciprocal
@@ -147,7 +147,7 @@ header(FILE *f, const char *file, const char *what)
 static void
 footer_regen(FILE *f)
 {
-	fprintf(f, ";;;; Regenerate with cmake -DLPS3_REGEN=ON -DLPS3_UCAS_DIR=<ucas> (target cost_gen);\n"
+	fprintf(f, ";;;; Regenerate with cmake -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=<ucas> (target cost_gen);\n"
 	    ";;;; the test cost_regen checks the committed files against a fresh run.\n");
 }
 
@@ -174,7 +174,7 @@ static const char *const xc_enum[XC_N] = {
 static const char src_letters[] = "UAIDMEGVZ";
 static const char *const vw_key[3] = {":x", ":y", ":z"};
 
-/* the model's name in lisp-ps3: GCC's -march for AMD, ucas's own otherwise */
+/* the model's name in xspe: GCC's -march for AMD, ucas's own otherwise */
 static const char *
 model_name(int ua)
 {

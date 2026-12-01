@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The PlayStation 2 machine (README.md): the EE's bus and devices, the
 # vector units' glue, the kernel and the IOP as HLE, the loader, the
-# picture, the run loop. The entry (main.lisp) is LPS3_MACHINE_MAIN.
-list(APPEND LPS3_LISP
+# picture, the run loop. The entry (main.lisp) is XSPE_MACHINE_MAIN.
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp

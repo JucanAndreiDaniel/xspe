@@ -1,8 +1,8 @@
-;;;; bus.lisp - a machine's memory map under the MIPS models' loads, stores and fetches (LPS3_MIPS_BUS).
+;;;; bus.lisp - a machine's memory map under the MIPS models' loads, stores and fetches (XSPE_MIPS_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded right after state.lisp when the build's machine sets
-;;;; LPS3_MIPS_BUS (src/isa/mips/files.cmake): a machine with devices in
+;;;; XSPE_MIPS_BUS (src/isa/mips/files.cmake): a machine with devices in
 ;;;; the address space (the PS1's I/O at 1F801000h, its RAM mirrors and
 ;;;; scratchpad [PSXSPX] "Memory Map") routes every access of the models
 ;;;; through functions it defines again, instead of the flat guest memory
@@ -19,7 +19,7 @@
 ;;;; a bus error by leaving +exc-ibe+ or +exc-dbe+ in mips-exc of the CPU
 ;;;; it runs (state.lisp).
 ;;;;
-;;;; A build without LPS3_MIPS_BUS does not load this file: the semantics
+;;;; A build without XSPE_MIPS_BUS does not load this file: the semantics
 ;;;; then read (mem-read n a) directly, which is what isel's tiles match.
 
 (in-package :isa.mips)

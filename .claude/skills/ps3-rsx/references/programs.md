@@ -1,7 +1,7 @@
 # RSX programs: vertex and fragment microcode
 
 The RSX has an NV40-generation vertex engine and fragment engine with different
-instruction formats. Neither is decoded on main yet: lisp-ps3 records program
+instruction formats. Neither is decoded on main yet: xspe records program
 *identities* in the abstract state (`program vertex` = upload count and start slot,
 `program fragment` = guest address) and plans to decode both to SPIR-V, emitted at run
 time through the `src/isa/spirv` description. Facts here come from public NV40
@@ -17,19 +17,19 @@ copied) before an encoder or decoder is written.
 3. Fragment programs: storage, upload, constants
 4. Fragment program instruction word
 5. Shader control and the fragment/vertex interface
-6. Writing the decoder in lisp-ps3
+6. Writing the decoder in xspe
 7. Pitfalls
 
 ## 1. Vertex programs
 
-* The program lives **inside the RSX** in 544 instruction slots of 4 words (lisp-ps3:
+* The program lives **inside the RSX** in 544 instruction slots of 4 words (xspe:
   `rsx-program`, 2176 words). The game uploads it through the FIFO:
   `SET_TRANSFORM_PROGRAM_LOAD` (`0x1E9C`) picks the first slot, then
   `SET_TRANSFORM_PROGRAM` (`0x0B80`, 32 words per header, so 8 instructions) writes words;
   the slot advances after every fourth word. Programs are not read from memory.
 * `SET_TRANSFORM_PROGRAM_START` (`0x1EA0`) selects the entry slot, so several programs
   can stay resident and a draw only switches the start.
-* Constants: 468 vec4 of f32 (lisp-ps3 `rsx-constants`, 1872 words), uploaded with
+* Constants: 468 vec4 of f32 (xspe `rsx-constants`, 1872 words), uploaded with
   `SET_TRANSFORM_CONSTANT_LOAD` (`0x1EFC`, the first index) then
   `SET_TRANSFORM_CONSTANT` (`0x1F00`, up to 32 words = 8 vec4). Constant changes between
   draws are frequent (matrices per object): treat them as data (a uniform buffer), never
@@ -114,13 +114,13 @@ formats; `KIL` discards; `IFE`/`LOOP`/`REP`/`CAL` give structured flow.
 * `SET_POINT_SPRITE_CONTROL`, `SET_TWO_SIDE_LIGHT_EN` (back-facing colour selection),
   fog (`SET_FOG_MODE`/`PARAMS`), alpha test and the window origin/pixel centre
   (`SET_SHADER_WINDOW`) all change what the fragment stage must compute. Vulkan has no
-  fixed function for most of them, so they become shader-key bits (lisp-ps3's plan turns an
+  fixed function for most of them, so they become shader-key bits (xspe's plan turns an
   alpha-test change into a pipeline switch for this reason).
 * Texture "shadow" compares, unnormalised coordinates (`UN`), sign/gamma/remap bits and
   cube/3D dimensions come from texture registers, not from the program: they too are
   shader-key inputs or sampler state.
 
-## 6. Writing the decoder in lisp-ps3
+## 6. Writing the decoder in xspe
 
 The project's direction (docs/isel.md, src/isa/rsx/README.md): decode the microcode into
 SPIR-V by matching, as the SPU's code is. In practice:
@@ -133,7 +133,7 @@ SPIR-V by matching, as the SPU's code is. In practice:
 * The halfword swap and the inline constant skip belong in the fragment decoder's fetch,
   not in the instruction semantics.
 * Test every instruction's semantics on random inputs against the SPIR-V plan, in ctil
-  (golden output; ECL under `LPS3_ECL_ORACLE`), the way `tests/isel/tile.lisp` checks SPU coverings.
+  (golden output; ECL under `XSPE_ECL_ORACLE`), the way `tests/isel/tile.lisp` checks SPU coverings.
 * Keep a hand-checked set of real programs (captured from a game's command stream) as
   golden inputs for the decoder.
 

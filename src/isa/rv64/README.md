@@ -15,7 +15,7 @@ Package `ISA.RV64`. This is the worked example of [docs/isa.md](../../../docs/is
   pair `src/isel/rv64rv64.lisp` covers each guest instruction with host
   tiles and checks each covering on random inputs.
 * **Missing for a complete host:** a cost model (`cost/`), a recompiler
-  layer (`src/rec`) and pairs with the PS3's guests. `-DLPS3_HOST=rv64`
+  layer (`src/rec`) and pairs with the PS3's guests. `-DXSPE_HOST=rv64`
   configures, warns about each of these, and does not build the emulator
   binary.
 
@@ -36,7 +36,7 @@ bimm12hi bimm12lo ...`).
 ## Adding instructions
 
 1. Check that the encoding is in `gen/opcodes.lisp`. If its extension is
-   missing, add it to `LPS3_RVGEN_ARGS` in `tools/rvgen/CMakeLists.txt` and
+   missing, add it to `XSPE_RVGEN_ARGS` in `tools/rvgen/CMakeLists.txt` and
    regenerate (below).
 2. Write `(defrv name (:asm "mnemonic" operand...) (:doc "...") body)` in the
    extension's file (`rv64i.lisp`, `rv64m.lisp` ...), quoting [RVUNPRIV].
@@ -49,7 +49,7 @@ bimm12hi bimm12lo ...`).
 ## Regenerating
 
 ```sh
-CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DLPS3_REGEN=ON
+CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DXSPE_REGEN=ON
 cmake --build build --target rv64-regen && git diff src/isa/rv64/gen
 ```
 

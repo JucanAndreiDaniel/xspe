@@ -11,7 +11,7 @@ The description is Common Lisp in two layers.
   below.
 
 Every file must load and behave identically in ECL and in `ctil --eval`:
-the tests compare ctil with golden files, and `-DLPS3_ECL_ORACLE=ON`
+the tests compare ctil with golden files, and `-DXSPE_ECL_ORACLE=ON`
 checks the same files against ECL ([tests.md](tests.md)).
 Use `#+ctil` / `#-ctil` only inside `src/core`.
 
@@ -138,7 +138,7 @@ and macros expand to the selected branch:
 
 * ISAs live in `src/isa/<isa>`, machines in `src/sys/<machine>`, file
   formats in `src/lib`. Each area has a `files.cmake` that appends its
-  files, in load order, to `LPS3_LISP` (`package.lisp` first);
+  files, in load order, to `XSPE_LISP` (`package.lisp` first);
   `src/files.cmake` picks the areas of the build (docs/design.md).
 * Generated Lisp lives in `<area>/gen/` with a header naming its generator
   and input (with version). It is committed.

@@ -1,13 +1,13 @@
 # Design
 
-lisp-ps3 is a kit for emulators, and its first machine is the PlayStation 3
-(the name is historical). An emulator is not written in C. It is written as a
-**machine behaviour description** in Common Lisp: for the PS3, the Cell PPU
-and SPUs, the MFC, the RSX, LV2, the HLE firmware libraries and their hooks,
-the instruction match logic, and all observable behaviour. **ctil**, a
-transpiler written in C99 that runs only at build time, lowers that
-description statically to efficient C99. The emulator binary contains no Lisp
-runtime.
+xspe is a kit for emulators. Its first machine was the PlayStation 3 (the
+kit was called lisp-ps3 then); the PS1 and the PS2 have followed. An
+emulator is not written in C. It is written as a **machine behaviour
+description** in Common Lisp: for the PS3, the Cell PPU and SPUs, the MFC,
+the RSX, LV2, the HLE firmware libraries and their hooks, the instruction
+match logic, and all observable behaviour. **ctil**, a transpiler written in
+C99 that runs only at build time, lowers that description statically to
+efficient C99. The emulator binary contains no Lisp runtime.
 
 ```
 src/**/*.lisp --ctil (C99, build time)--> build/gen/*.c --cc--> emulator
@@ -26,20 +26,21 @@ executables when they load. See [meta.md](meta.md).
 
 | Topic | Decision |
 |---|---|
-| Dialect | A strict subset of ANSI Common Lisp. Every file also loads in a real CL (ECL), the reference implementation, which the tests consult only on request (`LPS3_ECL_ORACLE`, [tests.md](tests.md)). |
+| Dialect | A strict subset of ANSI Common Lisp. Every file also loads in a real CL (ECL), the reference implementation, which the tests consult only on request (`XSPE_ECL_ORACLE`, [tests.md](tests.md)). |
 | Compile time | ctil has its own evaluator. Macros, `eval-when` and helper functions run at transpile time with full Lisp. |
 | Run time | Static Lisp only: fixed-width integers, floats, structs, typed arrays. No conses, no GC, no tagged values. |
 | Emission | C99. |
 | AOT | One generic emulator. At first launch its recompiler translates guest code into an on-disk cache of host code. |
 | Host helpers | x86-64 and SPIR-V are modelled extensively in Lisp, with encodings and semantics in the same vocabulary as the guest ISAs. ctil uses them to find the most efficient guest-to-host translation by itself, without hand-written selectors, and proves each translation by SAT. See [isel.md](isel.md) and [meta.md](meta.md). On the PS3, PPU (PowerPC) code goes to x86-64; SPU code goes to SPIR-V. |
 | x86-64 source | Scraped from the Intel SDM (Vol. 2) and transliterated to Lisp at build time. The generated Lisp is committed. |
-| Costs | One cost model per host ISA, chosen at build time (`LPS3_COST_CPU`, `LPS3_COST_GPU`), generated from ucas and committed. See [cost.md](cost.md). |
+| Costs | One cost model per host ISA, chosen at build time (`XSPE_COST_CPU`, `XSPE_COST_GPU`), generated from ucas and committed. See [cost.md](cost.md). |
 | GPU | RSX through Vulkan. SPU programs also become SPIR-V compute work. |
 | Firmware | Entirely HLE. No PUP is needed. |
-| Platform | The Lisp calls only abstract host interfaces (`defhost`). A resolute (a C99 directory in `tools/ctil/resolute/`) implements them. Supported: `unix` (FreeBSD and Linux, amd64), `vulkan`, `sdl3`. Every C name the generated code shares with them starts with a configurable prefix (`ctil --prefix`, `LPS3_PREFIX`, default `kit`). |
-| Build-specific | A build is made for the system that builds it: Vulkan limits from that GPU (`LPS3_VK_LIMITS=device`, or the spec's minimums with `spec`), `-march=native -mtune=native` for every C target (`LPS3_NATIVE_CFLAGS`), cost models chosen at build time. Each is a constant of the generated code, so builds made elsewhere (CI) are of limited use. See below. |
-| Dependencies | Pinned in `cpmfile.json`, fetched through `cmake/cpmutil` only when generators run (`-DLPS3_REGEN=ON`). |
+| Platform | The Lisp calls only abstract host interfaces (`defhost`). A resolute (a C99 directory in `tools/ctil/resolute/`) implements them. Supported: `unix` (FreeBSD and Linux, amd64), `vulkan`, `sdl3`. Every C name the generated code shares with them starts with a configurable prefix (`ctil --prefix`, `XSPE_PREFIX`, default `kit`). |
+| Build-specific | A build is made for the system that builds it: Vulkan limits from that GPU (`XSPE_VK_LIMITS=device`, or the spec's minimums with `spec`), `-march=native -mtune=native` for every C target (`XSPE_NATIVE_CFLAGS`), cost models chosen at build time. Each is a constant of the generated code, so builds made elsewhere (CI) are of limited use. See below. |
+| Dependencies | Pinned in `cpmfile.json`, fetched through `cmake/cpmutil` only when generators run (`-DXSPE_REGEN=ON`). |
 | Licence | GPL-3.0-or-later. RPCS3 (GPL-2.0-only) is a behaviour and facts reference only. No code is translated from it. |
+| Game content | Never in the tree. No code, data or assets of a game or a console's firmware are committed: executables, shader or microcode programs, textures, audio, disc sectors, BIOS images, nor listings or dumps of them, in sources, tests or golden files. A test that needs a game reads it from a user-supplied path at test time and is skipped when it is absent; what may be committed is what we computed about it: frame or state hashes, counts, pad scripts. See [tests.md](tests.md), "Game content". |
 
 ## Guests, hosts and machines
 
@@ -59,22 +60,22 @@ by what things are, not by the PS3:
   [isa.md](isa.md); `src/isa/rv64` is its worked example.
 * **CPU models.** What an ISA's specification leaves to the implementation
   is a CPU model chosen at build time, as a cost model is: the PowerPC's
-  `LPS3_PPC_MODEL` (`cell` for the PS3; `src/isa/ppc/model.lisp`), the
-  host's `LPS3_COST_CPU`.
+  `XSPE_PPC_MODEL` (`cell` for the PS3; `src/isa/ppc/model.lisp`), the
+  host's `XSPE_COST_CPU`.
 * **Machines.** `src/sys/<machine>` is a machine: the guest ISAs it needs,
   its firmware (HLE) and its loader. `src/lib` has the formats any machine
   may use (ELF, ISO 9660, AES, inflate, SHA-1). The PS3 is the first; the
-  PS1 (`-DLPS3_MACHINE=ps1`, src/sys/ps1/README.md) the second: its
+  PS1 (`-DXSPE_MACHINE=ps1`, src/sys/ps1/README.md) the second: its
   `machine.cmake` routes the R3000A's memory accesses through its memory
-  map (`LPS3_MIPS_BUS`), runs its guests interpreted
-  (`LPS3_MACHINE_INTERP`) and shows its frames with its own glue
-  (`LPS3_MACHINE_PRESENTER OFF`).
+  map (`XSPE_MIPS_BUS`), runs its guests interpreted
+  (`XSPE_MACHINE_INTERP`) and shows its frames with its own glue
+  (`XSPE_MACHINE_PRESENTER OFF`).
 * **Pairs.** A guest/host pair that the translators cover has its own
   front-end, named for the pair (`src/isel/ppcx86.lisp`,
   `src/isel/spuspv.lisp`, `src/rec/ppcx86.lisp`); the matcher and the
   recompiler's core name no ISA.
-* **A build** selects the machine (`LPS3_MACHINE`, default `ps3`), the CPU
-  host (`LPS3_HOST`, default `x86`) and the GPU host (`LPS3_GPU`, default
+* **A build** selects the machine (`XSPE_MACHINE`, default `ps3`), the CPU
+  host (`XSPE_HOST`, default `x86`) and the GPU host (`XSPE_GPU`, default
   `vk`); `src/files.cmake` assembles the file list from them.
 * **Zero cost.** No abstraction may cost speed. ctil joins the guest and
   host descriptions into one program, and every abstraction is resolved at
@@ -83,12 +84,12 @@ by what things are, not by the PS3:
   and no generic indirection left in the emitted C.
 * **The building system.** What the building machine fixes is fixed by the
   build: the Vulkan limits, features and extensions of its GPU (or the
-  spec's minimums, `-DLPS3_VK_LIMITS=spec`; `vk-limit`, `vk-feature`,
+  spec's minimums, `-DXSPE_VK_LIMITS=spec`; `vk-limit`, `vk-feature`,
   `vk-extension` in `src/isa/vk/limits.lisp`, and `<build>/gen/vklimits.h`
   for C), its CPU's instruction set (`-march=native -mtune=native`,
-  `LPS3_NATIVE_CFLAGS`, for ctil, the resolutes and every C compiled from
-  generated code; `LPS3_CC` is the compiler as scripts get it), and the cost
-  models (`LPS3_COST_CPU`, `LPS3_COST_GPU`). None of them is queried at run
+  `XSPE_NATIVE_CFLAGS`, for ctil, the resolutes and every C compiled from
+  generated code; `XSPE_CC` is the compiler as scripts get it), and the cost
+  models (`XSPE_COST_CPU`, `XSPE_COST_GPU`). None of them is queried at run
   time. A build therefore runs best, or only, on the system that made it;
   CI builds are of limited use.
 * **Neutral names.** Packages are `CORE`, `LIB`, `ISA.PPC`, `ISA.SPU`, ...,

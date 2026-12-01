@@ -72,7 +72,7 @@ prints the whole table):
 | CMP vertex array (11:11:10) | R32G32B32_SFLOAT | repack |
 
 Host candidates are the formats with the feature the use needs, from the
-build's device (`<build>/gen/vkformats.lisp`, `LPS3_VK_LIMITS=device`) or,
+build's device (`<build>/gen/vkformats.lisp`, `XSPE_VK_LIMITS=device`) or,
 in a spec build, the formats the specification requires
 (`*vk-spec-format-support*`). The run-time forms (`vk-format-of`,
 `vk-format-transform`, `vk-texture-channel`, `vk-repack`) expand to a CASE

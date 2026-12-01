@@ -1,7 +1,7 @@
 # LV2 system calls
 
 Numbers checked against RPCS3's syscall table (`rpcs3/Emu/Cell/lv2/lv2.cpp`, read as
-facts) and lisp-ps3's `src/sys/ps3/lv2` (`lv2.lisp`, `thread.lisp`, `sync.lisp`, `event.lisp`,
+facts) and xspe's `src/sys/ps3/lv2` (`lv2.lisp`, `thread.lisp`, `sync.lisp`, `event.lisp`,
 `timer.lisp`). Argument lists and
 struct layouts are from memory unless the project already implements them; those are
 marked *(unverified)*: confirm before encoding them.
@@ -19,7 +19,7 @@ marked *(unverified)*: confirm before encoding them.
 9. PRX and overlays (450..499)
 10. RSX (666..677)
 11. File system (801..847)
-12. Where each is implemented in lisp-ps3
+12. Where each is implemented in xspe
 
 ## 1. ABI and conventions
 
@@ -53,7 +53,7 @@ the LV2 codes, cellPad `0x801210xx`, cellAudio `0x803107xx` *(library ranges unv
 
 | # | Name | Notes |
 |---|---|---|
-| 1 | `sys_process_getpid` | lisp-ps3 returns 1 |
+| 1 | `sys_process_getpid` | xspe returns 1 |
 | 2 | `sys_process_wait_for_child` | |
 | 3 | `sys_process_exit3` | |
 | 4 | `sys_process_get_status` | |
@@ -123,7 +123,7 @@ Semantics worth knowing:
   (24 bytes *(unverified)*). The uncontended path is atomic operations in user space
   (sysPrxForUser); the kernel is entered only to sleep or wake. `_sys_lwmutex_create`
   takes (id*, protocol, control*, has-name flag word `0x80000001`, name u64): the
-  lisp-ps3 comment notes `has_name` is a flag word, not a count.
+  xspe comment notes `has_name` is a flag word, not a count.
 * **lwcond.** Bound to an lwmutex; `_sys_lwcond_queue_wait` releases the lwmutex in the
   kernel and must hand it back on wake. Signal modes select whether the woken thread gets
   the mutex directly.
@@ -139,7 +139,7 @@ Semantics worth knowing:
 * **Event flags**: wait mode AND (`SYS_EVENT_FLAG_WAIT_AND` 1) or OR (2), clear modes
   `CLEAR` 0x10 / `CLEAR_ALL` 0x20; the result pattern goes to an out pointer.
 * **Timers** send events `{source, data1, data2, time}` to a connected queue at period
-  boundaries; `sys_timer_usleep` is the common frame-pacing sleep; in lisp-ps3 it advances the
+  boundaries; `sys_timer_usleep` is the common frame-pacing sleep; in xspe it advances the
   virtual clock, not host time.
 
 ## 6. SPU
@@ -186,7 +186,7 @@ notification registers, event ports bound to PPU queues (`bind_queue`,
 | 352 | `sys_memory_get_user_memory_size` | {total, available} |
 | 353 | `sys_memory_get_user_memory_stat` | |
 
-User memory is 213 MiB in lisp-ps3's arena at `0x30000000` (64 KiB granules), matching
+User memory is 213 MiB in xspe's arena at `0x30000000` (64 KiB granules), matching
 what games see on retail hardware (`total` reported by 352). Games size their heaps from
 352's answer: report a consistent total/available pair.
 
@@ -217,7 +217,7 @@ debug builds of the SDK print through it; `398 sys_console_write`. `sys_tty_writ
 | 498 / 499 | `_sys_prx_start` / `_sys_prx_stop` |
 
 Games load their *own* PRXs (from `/dev_bdvd` or `/app_home`) with these; firmware PRXs
-are requested with `cellSysmoduleLoadModule`, which lisp-ps3 answers with `CELL_OK`
+are requested with `cellSysmoduleLoadModule`, which xspe answers with `CELL_OK`
 because every firmware library is HLE and always present. Loading a game PRX (relocations,
 exports, module start) is TODO in the loader.
 
@@ -227,7 +227,7 @@ exports, module start) is TODO in the loader.
 `670 sys_rsx_context_allocate`, `671 free`, `672 sys_rsx_context_iomap`, `673 iounmap`,
 `674 sys_rsx_context_attribute` (package id + arguments: flips, display buffers, tiles,
 zcull, ...), `675 sys_rsx_device_map`, `676 unmap`, `677 sys_rsx_attribute`. These are the
-interface **below cellGcmSys**; with cellGcmSys implemented as HLE (lisp-ps3), games never
+interface **below cellGcmSys**; with cellGcmSys implemented as HLE (xspe), games never
 reach them. They matter only for an LLE `libgcm_sys`.
 
 ## 11. File system
@@ -238,10 +238,10 @@ reach them. They matter only for an LLE `libgcm_sys`.
 `819 fdatasync`, `820 fsync`, `821 fget_block_size`, `822 get_block_size`, `831 truncate`,
 `832 ftruncate`, `834 chmod`, `837 mount`, `838 unmount`, `840 disk_free`,
 `841/842 get_mount_info`. Games call **cellFs** functions (library `sys_fs`), which on
-hardware are thin wrappers over these; lisp-ps3 implements cellFs directly (`fs.lisp`)
+hardware are thin wrappers over these; xspe implements cellFs directly (`fs.lisp`)
 and does not need the syscalls unless a game calls them itself.
 
-## 12. In lisp-ps3
+## 12. In xspe
 
 Main (`src/sys/ps3/lv2/README.md`, "Coverage"): 1, 22, 41, 43..49, 52, 53, 56 (threads), 70..76
 (timers), 82, 83, 85..87, 118, 132, 139 (event flags), 90..94, 114 (semaphores), 95..99,

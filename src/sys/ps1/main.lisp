@@ -1,7 +1,7 @@
 ;;;; main.lisp - the PS1 as a program: boot a disc with the HLE BIOS, run it, show its frames.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The entry of the emulator binary of a PS1 build (LPS3_MACHINE=ps1,
+;;;; The entry of the emulator binary of a PS1 build (XSPE_MACHINE=ps1,
 ;;;; docs/run.md, "The PS1"). It reads the command line (src/run/cli.lisp),
 ;;;; opens the disc image (a .cue with its .bin tracks, a .bin, an .iso; or
 ;;;; a PS-X EXE with --exe), boots it with the HLE BIOS (src/sys/ps1/bios),

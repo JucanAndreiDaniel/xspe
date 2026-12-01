@@ -1,16 +1,16 @@
 # src/sys/ps2: the PlayStation 2
 
-`LPS3_MACHINE=ps2`. Package `SYS.PS2` (the machine, its HLE kernel and
+`XSPE_MACHINE=ps2`. Package `SYS.PS2` (the machine, its HLE kernel and
 IOP; one package for the area's files) and `SYS.PS2.MAIN` (the binary's
 entry). Guests: `mips` (the EE's R5900; the R3000A model is loaded for a
 later IOP), `gs` (`src/isa/gs`), `vu` (`src/isa/vu`). The binary
-interprets the EE (`LPS3_MACHINE_INTERP`: no MIPS -> x86-64 recompiler
+interprets the EE (`XSPE_MACHINE_INTERP`: no MIPS -> x86-64 recompiler
 yet). Firmware is HLE, as everywhere in the kit: no PS2 boot ROM is
 needed or read.
 
 | File | What |
 |---|---|
-| `machine.cmake`, `files.cmake` | the guests, `LPS3_MACHINE_INTERP`, the bus file, the entry |
+| `machine.cmake`, `files.cmake` | the guests, `XSPE_MACHINE_INTERP`, the bus file, the entry |
 | `bus0.lisp` | loaded before the ISAs: the EE's loads, stores and fetches go through the bus (`src/isa/mips/state.lisp`, "A machine's bus") |
 | `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions |
 | `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |

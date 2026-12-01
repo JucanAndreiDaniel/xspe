@@ -6,7 +6,7 @@
 ;;;; SHA-256 40fa5f7dc4b39b4acacc787d53ee88bda0f81c2e617b54a900722df5c6ec46e2)
 ;;;; and registry/vk.xml (Vulkan-Headers v1.4.367). The profile and the
 ;;;; registry are Copyright The Khronos Group Inc., Apache-2.0 (the registry
-;;;; Apache-2.0 OR MIT). Regenerate with cmake -DLPS3_REGEN=ON (target vk_limits_gen).
+;;;; Apache-2.0 OR MIT). Regenerate with cmake -DXSPE_REGEN=ON (target vk_limits_gen).
 ;;;;
 ;;;; (defvklimit name kind "Struct" "member" "C type" count ("version" value ...))
 ;;;;   kind :min    the spec's value is a minimum (maxPushConstantsSize): a device has >=

@@ -8,8 +8,8 @@
 
    pages.c and code.c are ported from ScarletNX's tools/sailgen (sdm.c, sdm_code.c; GPL-3.0-or-later, same author),
    which ported vibe86's tools/sdm/extract.py and tools/ucc/sdm.py. */
-#ifndef LPS3_SDMGEN_H
-#define LPS3_SDMGEN_H
+#ifndef XSPE_SDMGEN_H
+#define XSPE_SDMGEN_H
 
 #include <stddef.h>
 #include <stdio.h>

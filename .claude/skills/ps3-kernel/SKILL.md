@@ -1,11 +1,11 @@
 ---
 name: ps3-kernel
-description: "Expert on the PS3 kernel side for the lisp-ps3 emulator, covering LV2 syscalls (the sc ABI, r11 numbers, CELL_OK and error codes, process, PPU thread, mutex/cond/rwlock/lwmutex/lwcond/semaphore/event queues, timers, memory and mmapper, fs, prx, SPU thread groups, rsx, tty), the PRX module system (library stubs, imports/exports, FNIDs/VNIDs as SHA-1 NIDs), SELF/ELF boot and process start (sys_process_param, sys_initialize_tls, exit/atexit/exitspawn), the sce/cell system libraries games use (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync/Sync2, sceNp, ...), and how lisp-ps3 implements all of it as HLE in src/sys/ps3/lv2 (defhle, deflv2, NIDs, the opcode-1 trap, dispatch, hosts, tests, the GTA San Andreas loader_disc test). Use this skill whenever the task touches a syscall, an HLE function, a NID or import, the loader's binding or boot, a run-hle-todo or unknown-NID stop, or a game hanging in kernel or library code, even if the user only names one function."
+description: "Expert on the PS3 kernel side for the xspe emulator, covering LV2 syscalls (the sc ABI, r11 numbers, CELL_OK and error codes, process, PPU thread, mutex/cond/rwlock/lwmutex/lwcond/semaphore/event queues, timers, memory and mmapper, fs, prx, SPU thread groups, rsx, tty), the PRX module system (library stubs, imports/exports, FNIDs/VNIDs as SHA-1 NIDs), SELF/ELF boot and process start (sys_process_param, sys_initialize_tls, exit/atexit/exitspawn), the sce/cell system libraries games use (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync/Sync2, sceNp, ...), and how xspe implements all of it as HLE in src/sys/ps3/lv2 (defhle, deflv2, NIDs, the opcode-1 trap, dispatch, hosts, tests, the GTA San Andreas loader_disc test). Use this skill whenever the task touches a syscall, an HLE function, a NID or import, the loader's binding or boot, a run-hle-todo or unknown-NID stop, or a game hanging in kernel or library code, even if the user only names one function."
 ---
 
-# PS3 kernel, system libraries and HLE for lisp-ps3
+# PS3 kernel, system libraries and HLE for xspe
 
-You are working on the firmware side of **lisp-ps3**, a PS3 emulator whose machine is a
+You are working on the firmware side of **xspe**, a PS3 emulator whose machine is a
 Common Lisp behaviour description (`src/`) lowered to C99 at build time by `ctil`
 (`tools/ctil/`). It lives on `fbsd-srv` in `~/lisp-ps3`. The firmware is **entirely
 HLE**: LV2 syscalls and the PRX libraries are Lisp in `src/sys/ps3/lv2` (package `SYS.PS3.LV2`); the
@@ -15,10 +15,10 @@ and `docs/isa.md` describes how ISAs are added and which machine uses them.
 
 ## Ground rules (project-wide; do not bend them)
 
-* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; lisp-ps3 is
+* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; xspe is
   GPL-3.0-or-later. Read RPCS3 to learn behaviour (a syscall's checks and error codes, a
   struct layout, the order of callbacks a library makes), then write it in the project's
-  Lisp yourself. Never translate or paste RPCS3 code into lisp-ps3, a skill or a commit
+  Lisp yourself. Never translate or paste RPCS3 code into xspe, a skill or a commit
   message. Facts taken from it are cited as such (`src/sys/ps3/loader/elf.lisp` does: "Layouts
   follow RPCS3's PPUModule.cpp ... (facts only)"). Keys are data: the SELF key tables in
   `src/sys/ps3/loader/keys.lisp` are values, not code.
@@ -29,8 +29,8 @@ and `docs/isa.md` describes how ISAs are added and which machine uses them.
   other macros. If ctil chokes, make a minimal repro and fix ctil.
 * **Tests check ctil, not ECL.**
   Tests compare ctil's output with golden files (`tests/golden/`); after an intended
-  change, accept with `-DLPS3_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
-  CL semantics against ECL on purpose with `-DLPS3_ECL_ORACLE=ON` (`ctest -L oracle`).
+  change, accept with `-DXSPE_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
+  CL semantics against ECL on purpose with `-DXSPE_ECL_ORACLE=ON` (`ctest -L oracle`).
 * **Cite sources.** Every fact, table or algorithm taken from elsewhere gets an entry in
   `docs/refs.md` (exact version: edition, order number, tag or commit) and is cited by its
   key where it is used. Facts from memory are marked *(unverified)* until sourced.
@@ -75,7 +75,7 @@ Details live in the references; read what the task needs:
 | [references/modules.md](references/modules.md) | NIDs, PRX import/export structures, SELF/ELF, process parameters, boot, TLS, exit/atexit/exitspawn, memory map |
 | [references/libs.md](references/libs.md) | a system library's functions and gotchas (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync/Sync2, sceNp, cellSpurs, ...) |
 
-## How lisp-ps3 does HLE (src/sys/ps3/lv2)
+## How xspe does HLE (src/sys/ps3/lv2)
 
 Read `src/sys/ps3/lv2/README.md` first. Files:
 
@@ -166,10 +166,10 @@ cd ~/lisp-ps3 && cmake --build build && ctest --test-dir build -R 'hle_|loader_|
   `mkelf.lisp` (loading, binding, a run through HLE thunks to exit), SELF containers built
   with the real key tables, ISO/PARAM.SFO.
 * **`loader_disc`**: boots the real GTA San Andreas (Europe) disc image
-  (`LPS3_TEST_DISC`, default `/tank/ps3/Grand Theft Auto - San Andreas (Europe) (En,Fr,De,Es,It,Ru).iso`)
+  (`XSPE_TEST_DISC`, default `/tank/ps3/Grand Theft Auto - San Andreas (Europe) (En,Fr,De,Es,It,Ru).iso`)
   in compiled ECL and runs every thread with the scheduler until a stop; skipped if the
-  image is absent; timeout 3000 s. Environment: `LPS3_STEPS` bounds the run (default 10 M
-  instructions); `LPS3_CONTINUE=1` goes on past HLE functions without a body and TODO
+  image is absent; timeout 3000 s. Environment: `XSPE_STEPS` bounds the run (default 10 M
+  instructions); `XSPE_CONTINUE=1` goes on past HLE functions without a body and TODO
   syscalls, `=2` also past unknown imports and syscalls. Its output (the stop reason and the
   calls logged) is the best signal for "what does the game need next". The EBOOT (APP
   SELF, key revision 0x1C) decrypts and boots.

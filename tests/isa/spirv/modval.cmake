@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build tests/isa/spirv/module.lisp's module with ctil, require the bytes of
 # the golden module EXPECTED (-DACCEPT=ON writes it), then validate it with
-# spirv-val (when found). With -DECL=<ecl> (LPS3_ECL_ORACLE) ECL writes the
+# spirv-val (when found). With -DECL=<ecl> (XSPE_ECL_ORACLE) ECL writes the
 # module too, and its bytes must be ctil's.
 # cmake -DCTIL=... [-DVAL=...] -DINPUT="files" -DOUT=dir
 #       (-DEXPECTED=<golden .spv> [-DACCEPT=ON] | -DECL=...) -P modval.cmake

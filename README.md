@@ -1,7 +1,7 @@
-# lisp-ps3
+# xspe
 <p align="center">
-  <img src="./dist/mascot.svg" alt="The lisp-ps3 mascot" width="200"><br>
-  <b>The lisp-ps3 mascot</b>
+  <img src="./dist/mascot.svg" alt="The xspe mascot" width="200"><br>
+  <b>The xspe mascot</b>
 </p>
 
 A kit for emulators whose whole machine is written down as one large
@@ -16,14 +16,14 @@ build/kit game.iso            # docs/run.md
 ```
 
 The tests compare what ctil prints, and what the C it emits prints, with
-golden files in `tests/`; `-DLPS3_ACCEPT=ON` rewrites them. ECL, the
-reference Common Lisp, is an optional oracle (`-DLPS3_ECL_ORACLE=ON`)
+golden files in `tests/`; `-DXSPE_ACCEPT=ON` rewrites them. ECL, the
+reference Common Lisp, is an optional oracle (`-DXSPE_ECL_ORACLE=ON`)
 ([docs/tests.md](docs/tests.md)).
 
 A build picks a machine (`ps3`, or `ps1`: [src/sys/ps1/README.md](src/sys/ps1/README.md)),
 a CPU host and a GPU host, and the CPU models:
-`-DLPS3_MACHINE=ps3 -DLPS3_HOST=x86 -DLPS3_GPU=vk -DLPS3_PPC_MODEL=cell
--DLPS3_COST_CPU=znver4` are the defaults ([docs/design.md](docs/design.md)).
+`-DXSPE_MACHINE=ps3 -DXSPE_HOST=x86 -DXSPE_GPU=vk -DXSPE_PPC_MODEL=cell
+-DXSPE_COST_CPU=znver4` are the defaults ([docs/design.md](docs/design.md)).
 
 ### Builds are specific to the building system
 
@@ -31,19 +31,19 @@ A build is made for the machine that builds it, and is of little use
 elsewhere (CI builds included):
 
 * **Vulkan limits** are resolved at configure time: by default from
-  `vulkaninfo --json` of GPU `LPS3_VK_GPU` (0), checked against the spec;
-  `-DLPS3_VK_LIMITS=spec` builds for the spec's minimums instead
+  `vulkaninfo --json` of GPU `XSPE_VK_GPU` (0), checked against the spec;
+  `-DXSPE_VK_LIMITS=spec` builds for the spec's minimums instead
   ([src/isa/vk/README.md](src/isa/vk/README.md#limits-limitslisp-genlimitslisp)).
 * **Every C target** is compiled with `-march=native -mtune=native`
-  (`LPS3_NATIVE_CFLAGS`).
+  (`XSPE_NATIVE_CFLAGS`).
 * **The building CPU's x86-64 features** are read at configure time with
-  CPUID (`cmake/hostcpu.cmake`, `LPS3_X86_FEATURES=native`): the recompiler
+  CPUID (`cmake/hostcpu.cmake`, `XSPE_X86_FEATURES=native`): the recompiler
   uses only instruction forms whose CPUID features the CPU has, so it never
   emits an instruction the CPU lacks ([docs/cost.md](docs/cost.md#the-build-cpu)).
-* **Cost models** are chosen at build time: `LPS3_COST_CPU` (default `auto`:
+* **Cost models** are chosen at build time: `XSPE_COST_CPU` (default `auto`:
   the model of the building CPU's core, from the core the compiler resolves
   `-march=native` to, `skl` for a Skylake to Comet Lake, `znver2` for a Zen 2
-  ...; `znver4` when none matches) and `LPS3_COST_GPU` (default `gt1030`).
+  ...; `znver4` when none matches) and `XSPE_COST_GPU` (default `gt1030`).
   The choice is printed at configure time; generic models come later
   ([docs/cost.md](docs/cost.md)).
 
@@ -73,7 +73,7 @@ where it is used. Anything known only from memory is marked
 | [docs/tests.md](docs/tests.md) | Tests: golden files, accepting output, the ECL oracle, generated files |
 | [docs/refs.md](docs/refs.md) | References: specifications, papers and projects the description relies on |
 | `src/isa/*/README.md`, `src/sys/ps3/*/README.md`, `src/present/README.md` | Each ISA, the PS3's firmware and loader, the presenter |
-| [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DLPS3_MACHINE=ps1`): its hardware, its HLE BIOS, its state |
+| [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DXSPE_MACHINE=ps1`): its hardware, its HLE BIOS, its state |
 | [.claude/skills/](.claude/skills/) | Claude Code skills for the RSX (`ps3-rsx`), the PPU (`ps3-ppc`) and LV2/HLE (`ps3-kernel`) |
 
 Licence: GPL-3.0-or-later ([COPYING](COPYING)).

@@ -16,7 +16,7 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
   `c.cond.s` compares). The PS1 GTE's 22 command encodings, which binutils
   lacks, are written by hand in `gte.lisp` from [PSXSPX].
 * **Models** (`model.lisp`, `model/<name>.lisp`): every model file the
-  build loads (`LPS3_MIPS_MODELS`, default `r3000a;r5900`) is a model of
+  build loads (`XSPE_MIPS_MODELS`, default `r3000a;r5900`) is a model of
   the build, because the PS2 needs both at once. Model-dependent forms
   (`mips-model-case`, `mips-feature-case`, `mips-model-value`, and helpers
   defined with `defmipsmacro`) are resolved when `defmips` expands, so each
@@ -88,9 +88,9 @@ decoded back), `mips_sem1` (sample values, both models), `mips_delay` and
 `lower_mips_delay` (the load delay), `mips_cop0`, `mips_gte` (values from
 [PSXSPX]'s formulas and tables), `mips_gtediff` and `mips_cpudiff` (with
 their `lower_` twins: random GTE commands and random programs against
-xps1emu's gte.c and cpu.c built on the host from `LPS3_XPS1EMU_DIR`; the
+xps1emu's gte.c and cpu.c built on the host from `XSPE_XPS1EMU_DIR`; the
 differences found are psxe's, listed in `cpudiff.c`), `mips_disc` (a PS1
-disc's boot executable decoded and run, `LPS3_TEST_PS1_DISC`).
+disc's boot executable decoded and run, `XSPE_TEST_PS1_DISC`).
 
 Not described yet: the debug breakpoints (BPC/BDA/DCIC are stored, never
 raised), bus errors (the machine's memory map raises them), cache
@@ -161,11 +161,11 @@ VU1; and run the IOP as an R3000A beside the EE.
 ## Regenerating
 
 ```sh
-CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DLPS3_REGEN=ON
+CPM_SOURCE_CACHE=$HOME/.cache/cpm cmake -S . -B build -DXSPE_REGEN=ON
 cmake --build build --target mips-regen && git diff src/isa/mips/gen
 ```
 
-A new model's target is added to `LPS3_MIPSGEN_ARGS`
+A new model's target is added to `XSPE_MIPSGEN_ARGS`
 (`tools/mipsgen/CMakeLists.txt`) as `name:ISA-level[:binutils CPU flag]`.
 The test `mips_regen` (REGEN mode only) requires the committed file to
 match a fresh run.

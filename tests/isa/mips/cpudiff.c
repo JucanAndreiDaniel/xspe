@@ -5,7 +5,7 @@
  *
  * The reference is xps1emu's cpu.c and gte.c (the PS1 emulator of xpos, its
  * core derived from psxe by Lisandro Alarcón, MIT), linked here on the host
- * (refcases.cmake builds them from LPS3_XPS1EMU_DIR, with PSX_GTE_EXACT) with
+ * (refcases.cmake builds them from XSPE_XPS1EMU_DIR, with PSX_GTE_EXACT) with
  * a flat little-endian RAM for its bus. Each case: 64 random instructions
  * at 10000h (every MIPS I instruction the PS1 has, its coprocessor 0 reads,
  * the GTE's moves and commands), random registers (r27 a code address for

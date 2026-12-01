@@ -5,7 +5,7 @@
 ;;;; Developer's Manual, Volume 2, order number 325383-093US,
 ;;;; whose PDF's SHA-256 is d137a7887787bbb06c1a8b8bafd51958d8d2e16b4dff987a03226c845cca1516,
 ;;;; with the override pages of tools/sdmgen/sdm (src/isa/x86/README.md, "Errata").
-;;;; Do not edit: build with -DLPS3_REGEN=ON and run the target x86-regen.
+;;;; Do not edit: build with -DXSPE_REGEN=ON and run the target x86-regen.
 
 (in-package :isa.x86)
 

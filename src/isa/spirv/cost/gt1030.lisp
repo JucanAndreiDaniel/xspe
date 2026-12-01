@@ -8,7 +8,7 @@
 ;;;; list follows ucas's rules (model.c model_new(), parse.c's model parser).
 ;;;; Latencies: tests/gt1030/results/2026-11-11.md, the primary tests of
 ;;;; one operation (SM clocks a step in one warp); the prelude has none.
-;;;; Regenerate with cmake -DLPS3_REGEN=ON -DLPS3_UCAS_DIR=<ucas> (target cost_gen);
+;;;; Regenerate with cmake -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=<ucas> (target cost_gen);
 ;;;; the test cost_regen checks the committed files against a fresh run.
 ;;;;
 ;;;; The unit is ucas's: issue cost per warp instruction relative to an fadd,

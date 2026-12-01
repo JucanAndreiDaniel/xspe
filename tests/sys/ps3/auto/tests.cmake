@@ -2,8 +2,8 @@
 # The PS3 autotests (github.com/AlexAltea/ps3autotests): prebuilt programs
 # whose output on a real PS3 is in <name>.expected. The emulator binary
 # (cmake/kit.cmake) boots each and auto.cmake compares, as run-tests.py does.
-# -DLPS3_AUTOTESTS=<checkout>; the tests are skipped when it is absent.
-set(LPS3_AUTOTESTS "$ENV{HOME}/ps3autotests" CACHE PATH "a ps3autotests checkout (read only)")
+# -DXSPE_AUTOTESTS=<checkout>; the tests are skipped when it is absent.
+set(XSPE_AUTOTESTS "$ENV{HOME}/ps3autotests" CACHE PATH "a ps3autotests checkout (read only)")
 # Tests of run-tests.py: <dir>:<output mode>. Those it comments out
 # (too long, or a wrong .expected) are not registered.
 set(auto_tests
@@ -38,14 +38,14 @@ set(auto_tests
 #  - methods_sce_driver: four flip-flags reads where the console's vblank
 #    on head 1 raced the test and cleared the queued bit (timing).
 set(auto_xfail ppu_float_arithmetic ppu_float_conversion sys_process methods_sce_driver)
-if(TARGET ${LPS3_PREFIX} AND LPS3_MACHINE STREQUAL "ps3")
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
     foreach(t ${auto_tests})
         string(REPLACE ":" ";" t ${t})
         list(GET t 0 dir)
         list(GET t 1 mode)
         get_filename_component(name ${dir} NAME)
         add_test(NAME auto_${name}
-            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${LPS3_PREFIX}> -DDIR=${LPS3_AUTOTESTS}/tests/${dir}
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DDIR=${XSPE_AUTOTESTS}/tests/${dir}
                 -DMODE=${mode} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/auto/${name} -P ${CMAKE_CURRENT_LIST_DIR}/auto.cmake)
         set_tests_properties(auto_${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900 LABELS auto)
         if(name IN_LIST auto_xfail)

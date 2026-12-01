@@ -7,6 +7,27 @@ lowers the areas to C, `tests/reader`, `tests/eval` and `tests/reject`
 check ctil itself. Each area directory has a `tests.cmake` that
 `tests/CMakeLists.txt` includes.
 
+## Game content
+
+Nothing of a game or of a console's firmware is committed (docs/design.md,
+"Game content"): no executables, shader or microcode programs, textures,
+audio, disc sectors or BIOS images, and no listings, disassemblies or dumps
+of them, whether in a test's source, a golden file or a fixture. The kit
+cannot distribute them.
+
+* A test that needs a game takes its image from a cache variable
+  (`XSPE_TEST_DISC`, `XSPE_TEST_PS1_DISC`, ...), reads it at test time
+  (into the build tree when something must be extracted, as `mips_disc`
+  extracts its executable), and is skipped when the image is absent.
+* Golden files of such tests hold only what the kit computed: frame and
+  state hashes, counts, timings, the names of HLE functions called. Pad
+  scripts are ours and may be committed.
+* Test programs are written for the test (assembled from the description,
+  or generated at random), never taken from a game. A program dumped from
+  a game to reproduce a bug stays outside the tree (a local directory or
+  the build tree), and the committed test reproduces the behaviour with a
+  program of its own.
+
 ## Golden tests
 
 Most tests run ctil and compare what comes out with a checked-in file
@@ -25,17 +46,17 @@ the checkout lives. A mismatch leaves the output in
   binding in lowered code, a declaration's type, an undefined function at
   lowering...). A new `err_*.lisp` or `reject/*.lisp` is picked up by the
   next configure.
-* **Evaluation tests** (`lps3_eval_test(name files...)`, with
-  `${LPS3_CORE}` or `${LPS3_LISP}` first): description files and a test
+* **Evaluation tests** (`xspe_eval_test(name files...)`, with
+  `${XSPE_CORE}` or `${XSPE_LISP}` first): description files and a test
   file through `ctil --eval`, against `tests/golden/<name>.out` (output and
   exit status). The test files check themselves where they can (an error
   shows as `[exit 1]`) and print what they computed.
-* **Lowering tests** (`lps3_lower_test(name files...)`, `tests/lowcmp.cmake`):
+* **Lowering tests** (`xspe_lower_test(name files...)`, `tests/lowcmp.cmake`):
   `ctil --emit`, the C compiled with `-Wall -Wextra -Werror` against the
   unix resolute and run; it must exit 0, and its stdout and stderr must be
   `tests/golden/lower_<name>.out`. `rec_diff`, `lower_x86` and `vk_trace`
   (the emitter against a trace resolute) are the same kind. The C prefix is
-  the build's `LPS3_PREFIX` (`tests/prefix.cmake`).
+  the build's `XSPE_PREFIX` (`tests/prefix.cmake`).
 * `spirv_module_val` compares the module `tests/isa/spirv/module.lisp`
   writes with `tests/golden/spirv_module_val.spv` and runs `spirv-val` on it.
 
@@ -44,17 +65,17 @@ All golden tests carry the label `golden`.
 ### Accepting new output
 
 ```sh
-cmake -B build -DLPS3_ACCEPT=ON && ctest --test-dir build -L golden -j3
-cmake -B build -DLPS3_ACCEPT=OFF
+cmake -B build -DXSPE_ACCEPT=ON && ctest --test-dir build -L golden -j3
+cmake -B build -DXSPE_ACCEPT=OFF
 git diff tests/          # review every change before committing it
 ```
 
-With `LPS3_ACCEPT=ON` the golden tests write their files instead of
+With `XSPE_ACCEPT=ON` the golden tests write their files instead of
 comparing (`-R <name>` limits it to some). A lowered program that fails to
 compile or exits non-zero still fails. The files in `tests/golden/` hold
-the output of the default build selection (`LPS3_PPC_MODEL`,
-`LPS3_COST_CPU`, `LPS3_COST_GPU`, ...); a build that selects other models
-sets `-DLPS3_GOLDEN_DIR=<dir>` and accepts its own there.
+the output of the default build selection (`XSPE_PPC_MODEL`,
+`XSPE_COST_CPU`, `XSPE_COST_GPU`, ...); a build that selects other models
+sets `-DXSPE_GOLDEN_DIR=<dir>` and accepts its own there.
 
 ## The ECL oracle
 
@@ -65,10 +86,10 @@ evaluator or to the CL semantics a description relies on, check against
 ECL deliberately:
 
 ```sh
-cmake -B build -DLPS3_ECL_ORACLE=ON && ctest --test-dir build -L oracle -j3
+cmake -B build -DXSPE_ECL_ORACLE=ON && ctest --test-dir build -L oracle -j3
 ```
 
-`LPS3_ECL_ORACLE` (default OFF; only then is `ecl` looked for) adds the
+`XSPE_ECL_ORACLE` (default OFF; only then is `ecl` looked for) adds the
 cross-checks, with the label `oracle`:
 
 * `<name>_ecl` for every evaluation test (`tests/eclcmp.cmake`: ctil and
@@ -81,17 +102,17 @@ cross-checks, with the label `oracle`:
 ## Other tests
 
 * **Generated Lisp** (`src/isa/*/gen/`, and the cost models in `src/isa/*/cost/`,
-  `cost_regen`, which also needs `-DLPS3_UCAS_DIR`) is checked against its generator when
-  the inputs are available (`-DLPS3_REGEN=ON`, inputs from `cpmfile.json`;
+  `cost_regen`, which also needs `-DXSPE_UCAS_DIR`) is checked against its generator when
+  the inputs are available (`-DXSPE_REGEN=ON`, inputs from `cpmfile.json`;
   `CPM_SOURCE_CACHE` may point at an existing cache).
-* **The real disc** (`rec_disc`, `-DLPS3_TEST_DISC=<image>`, skipped when
+* **The real disc** (`rec_disc`, `-DXSPE_TEST_DISC=<image>`, skipped when
   absent) boots it in the lowered program, interpreted and recompiled, and
   requires both runs to end alike. `rec_bench` prints the recompiler's speed.
 * **Vulkan** (`vk_layout`, `vk_resolute`, `present_gpu`, `present_sdl3`)
   run where the headers, the library or a device are found.
 * **PS3 autotests** (`tests/sys/ps3/auto/`, `auto_<name>`, label `auto`) boot the prebuilt programs of a
   [ps3autotests](https://github.com/AlexAltea/ps3autotests) checkout
-  (`-DLPS3_AUTOTESTS=<dir>`, default `~/ps3autotests`, skipped when absent)
+  (`-DXSPE_AUTOTESTS=<dir>`, default `~/ps3autotests`, skipped when absent)
   in the emulator binary (`--no-gpu --deterministic`, [run.md](run.md)) and
   compare their TTY output or `/app_home/output.txt` with the `.expected` of
   a real PS3, as its `run-tests.py` does. A run leaves `log.txt`, `tty.log`,
@@ -99,7 +120,7 @@ cross-checks, with the label `oracle`:
   `build/tests/auto/<name>/`. Known failures are listed, with the reason, in
   `tests/sys/ps3/auto/tests.cmake`.
 * **The disc in the binary** (`kit_disc`, label `disc`): the binary boots
-  `LPS3_TEST_DISC` (GTA San Andreas) headless and deterministic for 120
+  `XSPE_TEST_DISC` (GTA San Andreas) headless and deterministic for 120
   flips and requires 100 at least, with no call of an unknown import or of
   an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`; the
   frames stay in `build/tests/kit_disc/frames`).
@@ -107,7 +128,7 @@ cross-checks, with the label `oracle`:
 The autotests and `kit_disc` run the `kit` target ([run.md](run.md)),
 which `cmake --build build` builds with everything else.
 
-* **Another machine's build** (`-DLPS3_MACHINE=ps1`) runs its own tests
+* **Another machine's build** (`-DXSPE_MACHINE=ps1`) runs its own tests
   besides the ISAs' and the core's: tests/sys/ps1 (`ps1_dev`, the MDEC
   against xps1emu's `ps1_mdecdiff`, and with the disc `ps1_disc` and
   `ps1_game`, which boot Vib-Ribbon in that build's binary and compare
