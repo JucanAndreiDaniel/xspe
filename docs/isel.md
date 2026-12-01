@@ -81,7 +81,11 @@ one front-end per pair:
   compares them with the tree cover's (`isel_egraph`);
 * `synth.lisp`: CEGIS over a pair's tiles, for what the covers leave to
   the interpreter; `ppcx86s.lisp` is the PPU's (`isel_synth`). Both are
-  the meta work's search ([meta.md](meta.md), "The search").
+  the meta work's search ([meta.md](meta.md), "The search"). The x86 layer
+  gives the search tiles the recompiler cannot emit yet
+  (`x86-search-tiles`: a form reading CF after a flags producer, its carry
+  or overflow, a result in an implicit register); the plans the recompiler
+  emits (`ppu-x86-search`) never use them.
 
 `src/isel/files.cmake` loads the front-ends of the build's pairs.
 
@@ -241,7 +245,10 @@ Next:
 
 * the FPU and VMX: native float with exact flags (exact flags only when read,
   as an FPSCR state edge), xmm operands in the tiles and the emitter;
-* XER.CA (addic, adde, subfic ...: a CF producer and SETB), shifts with
-  counts reaching the width (slw: SHLX on the zero-extended word), lhz/lha
-  (a 16-bit byte swap), high multiplies and divisions;
+* the extended adds and subtracts and the high doublewords in the
+  recompiler: synthesis has proved plans for them (adde ... subfze through
+  BT, ADC, SETB and SETO; mulhd and mulhdu through MUL's and IMUL's RDX,
+  [meta.md](meta.md), "Where it stands"), which need the emitter
+  (`src/rec/gen.lisp`) to emit a carry pair and to place RAX and RDX;
+  divisions;
 * sharing a compare's flags among its SETcc (today one CMP per CR bit).

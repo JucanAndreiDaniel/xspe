@@ -207,14 +207,18 @@ they need not be trusted.
   holds only for operands of its width, which the saturation does not
   check yet.
 * **CEGIS** (`synth.lisp`, `ppcx86s.lisp`): of the 255 PPU instructions
-  without a plan, 3 get one: cntlzw (LZCNT r32) and cntlzw. (its CR0 from
-  SAR and ANDN, found against counterexamples), mulhwu and mulhw (MOV r32
-  or MOVSXD, IMUL, SHR or SAR); 4 variants, all proved against the PPU
-  semantics, in 565 s; 219 instructions end in under a second (no integer
-  value, a quotient, state no leaf stands for). The carry-extended forms
-  (adde, addze ...) need a tile that reads CF, mulhd and mulhdu a 128-bit
-  product: neither fits a one-result tile, and two levels of enumeration
-  do not reach them otherwise.
+  without a plan, 11 get one, 26 variants, all proved against the PPU
+  semantics: cntlzw (LZCNT r32) and cntlzw. (its CR0 from SAR and ANDN,
+  found against counterexamples), mulhwu and mulhw (MOV r32 or MOVSXD,
+  IMUL, SHR or SAR), mulhd and mulhdu (IMUL's or MUL's RDX), and adde,
+  addme, addze, subfe, subfme, subfze with their OE and Rc variants (BT
+  puts XER.CA in CF, ADC adds it, SETB and SETO give CA and OV). The last
+  two families use the x86 layer's tiles for the search
+  (`x86-search-tiles`: carry pairs, results in implicit registers), which
+  the recompiler cannot emit yet. The run takes 1821 s on an i3-5005U
+  (565 s on the Ryzen for the first three before those tiles); 219
+  instructions end in under a second (no integer value, a quotient, state
+  no leaf stands for).
 
 **Emergence.** No rule names a guest or host instruction. There is no
 "if rlwinm with sh = 0 then AND" anywhere. A host form appears in a rule
