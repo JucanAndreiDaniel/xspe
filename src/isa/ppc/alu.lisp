@@ -205,7 +205,7 @@
              (and (= (msb-bit 5 ,to 2) 1) (= ,a ,b))
              (and (= (msb-bit 5 ,to 3) 1) (< ,ua ,ub))
              (and (= (msb-bit 5 ,to 4) 1) (> ,ua ,ub)))
-     (raise +exc-trap+)))
+     (raise :trap)))
 
 (defppu twi ((3 6) "to:5 ra:5 si:16") (:asm "twi" to ra si) (:doc "Trap Word Immediate")
   (trap-when to (sext 32 (reg gpr ra)) (sext 16 si) (wrap 32 (reg gpr ra)) (wrap 32 (sext 16 si))))
