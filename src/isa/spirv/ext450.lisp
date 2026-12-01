@@ -24,13 +24,13 @@
 (defspv (glsl UClamp) (x minval maxval)
   "min(max(x, minVal), maxVal); undefined if minVal > maxVal."
   (:int (w) (if (> minval maxval)
-                (spv-undef w)
+                (undefined w)
                 (if (< maxval x) maxval (if (< x minval) minval x)))))
 
 (defspv (glsl SClamp) (x minval maxval)
   "min(max(x, minVal), maxVal), signed; undefined if minVal > maxVal."
   (:int (w) (if (> (sext w minval) (sext w maxval))
-                (spv-undef w)
+                (undefined w)
                 (if (< (sext w maxval) (sext w x)) maxval (if (< (sext w x) (sext w minval)) minval x)))))
 
 (defspv (glsl FindILsb) (value)
@@ -59,12 +59,12 @@
 (defspv (glsl FMin) (x y)
   "y if y < x, else x. Exact. Undefined if either operand is a NaN."
   (:float (w) (fop w (x y) (if (= (flt (ffmt w) y x) 1) y x)
-                   :guard ((or (fnan-p (ffmt w) x) (fnan-p (ffmt w) y)) (spv-undef w)))))
+                   :guard ((or (fnan-p (ffmt w) x) (fnan-p (ffmt w) y)) (undefined w)))))
 
 (defspv (glsl FMax) (x y)
   "y if x < y, else x. Exact. Undefined if either operand is a NaN."
   (:float (w) (fop w (x y) (if (= (flt (ffmt w) x y) 1) y x)
-                   :guard ((or (fnan-p (ffmt w) x) (fnan-p (ffmt w) y)) (spv-undef w)))))
+                   :guard ((or (fnan-p (ffmt w) x) (fnan-p (ffmt w) y)) (undefined w)))))
 
 (defspv (glsl FClamp) (x minval maxval)
   "min(max(x, minVal), maxVal); undefined if minVal > maxVal (or a NaN)."
@@ -73,7 +73,7 @@
          (if (= (flt (ffmt w) maxval x) 1) maxval (if (= (flt (ffmt w) x minval) 1) minval x))
          :guard ((or (fnan-p (ffmt w) x) (fnan-p (ffmt w) minval) (fnan-p (ffmt w) maxval)
                      (= (flt (ffmt w) maxval minval) 1))
-                 (spv-undef w)))))
+                 (undefined w)))))
 
 ;; NMin, NMax, NClamp: "If one operand is a NaN, the other operand is the
 ;; result. If both operands are NaN, the result is a NaN" [GLSL450]; else as
@@ -96,7 +96,7 @@
                         ((= (flt (ffmt w) x minval) 1) minval) (t x))))
            (cond ((fnan-p (ffmt w) m) maxval) ((fnan-p (ffmt w) maxval) m)
                  ((= (flt (ffmt w) maxval m) 1) maxval) (t m)))
-         :guard ((= (flt (ffmt w) maxval minval) 1) (spv-undef w)))))
+         :guard ((= (flt (ffmt w) maxval minval) 1) (undefined w)))))
 
 (defspv (glsl Fma) (a b c)
   "a * b + c. Vulkan: the precision is inherited from OpFMul then OpFAdd,
@@ -172,4 +172,4 @@
   (:float (w) (fop w (x y) (fpow (ffmt w) x y) :inexact t
                    :guard ((or (and (= (fsign (ffmt w) x) 1) (not (fzero-p (ffmt w) x)))
                                (and (fzero-p (ffmt w) x) (or (fzero-p (ffmt w) y) (= (fsign (ffmt w) y) 1))))
-                           (spv-undef w)))))
+                           (undefined w)))))

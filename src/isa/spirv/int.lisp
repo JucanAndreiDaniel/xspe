@@ -19,32 +19,32 @@
 
 (defspv OpUDiv (a b)
   "Behavior is undefined if Operand 2 is 0."
-  (:int (w) (if (= b 0) (spv-ub) (floor a b))))
+  (:int (w) (if (= b 0) (undefined-behavior) (floor a b))))
 
 (defspv OpUMod (a b)
   "Behavior is undefined if Operand 2 is 0."
-  (:int (w) (if (= b 0) (spv-ub) (mod a b))))
+  (:int (w) (if (= b 0) (undefined-behavior) (mod a b))))
 
 (defspv OpSDiv (a b)
   "Rounds toward 0. Behavior is undefined if Operand 2 is 0, or if Operand 2
    is -1 and Operand 1 is the minimum representable value."
   (:int (w)
     (if (or (= b 0) (and (= a (ash 1 (1- w))) (= b (ones w))))
-        (spv-ub)
+        (undefined-behavior)
         (wrap w (truncate (sext w a) (sext w b))))))
 
 (defspv OpSRem (a b)
   "The sign of a non-0 result comes from Operand 1. Undefined as OpSDiv."
   (:int (w)
     (if (or (= b 0) (and (= a (ash 1 (1- w))) (= b (ones w))))
-        (spv-ub)
+        (undefined-behavior)
         (wrap w (rem (sext w a) (sext w b))))))
 
 (defspv OpSMod (a b)
   "The sign of a non-0 result comes from Operand 2. Undefined as OpSDiv."
   (:int (w)
     (if (or (= b 0) (and (= a (ash 1 (1- w))) (= b (ones w))))
-        (spv-ub)
+        (undefined-behavior)
         (wrap w (mod (sext w a) (sext w b))))))
 
 ;; struct results: member 0 is the most significant (sem.lisp)
@@ -77,15 +77,15 @@
 (defspv OpShiftLeftLogical (base shift)
   "The result is undefined if Shift is greater than or equal to the bit
    width of the components of Base."
-  (:int (w) (if (>= shift w) (spv-undef w) (wrap w (ash base shift)))))
+  (:int (w) (if (>= shift w) (undefined w) (wrap w (ash base shift)))))
 
 (defspv OpShiftRightLogical (base shift)
   "Fills with 0. Undefined result for Shift >= the width."
-  (:int (w) (if (>= shift w) (spv-undef w) (ash base (- shift)))))
+  (:int (w) (if (>= shift w) (undefined w) (ash base (- shift)))))
 
 (defspv OpShiftRightArithmetic (base shift)
   "Fills with the sign bit. Undefined result for Shift >= the width."
-  (:int (w) (if (>= shift w) (spv-undef w) (wrap w (ash (sext w base) (- shift))))))
+  (:int (w) (if (>= shift w) (undefined w) (wrap w (ash (sext w base) (- shift))))))
 
 ;; Offset and Count are scalars even for a vector Base, read unsigned.
 (defspv OpBitFieldInsert (base insert offset count)
@@ -94,7 +94,7 @@
    Offset or their sum is greater than the number of bits in the result."
   (:int (w)
     (if (> (+ offset count) w)
-        (spv-undef w)
+        (undefined w)
         (dpb insert (byte count offset) base))))
 
 (defspv OpBitFieldUExtract (base offset count)
@@ -102,7 +102,7 @@
    Undefined result if Count, Offset or their sum exceeds the width."
   (:int (w)
     (if (> (+ offset count) w)
-        (spv-undef w)
+        (undefined w)
         (bit-field base offset count))))
 
 (defspv OpBitFieldSExtract (base offset count)
@@ -110,13 +110,13 @@
    Offset+Count-1. Count 0 gives 0. Undefined result as UExtract."
   (:int (w)
     (if (> (+ offset count) w)
-        (spv-undef w)
+        (undefined w)
         (let ((f (bit-field base offset count)))
           (if (and (> count 0) (logbitp (1- count) f))
               (wrap w (- f (ash 1 count)))
               f)))))
 
-(defspv OpBitReverse (base) (:int (w) (spv-bitrev w base)))
+(defspv OpBitReverse (base) (:int (w) (bitrev w base)))
 
 (defspv OpBitCount (base)
   "The number of 1 bits; the result components may be of another width."

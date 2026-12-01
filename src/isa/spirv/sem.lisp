@@ -17,34 +17,19 @@
 ;;;; or float component of width w an (unsigned-byte w), a bool a u1 (1 is
 ;;;; true). A composite (vector, struct, array) is the concatenation of its
 ;;;; constituents with constituent 0 in the most significant bits, the core's
-;;;; lane order (vec.lisp): a vector of four 32-bit components is a v128
-;;;; whose lane i is component i, and componentwise operations on it are
-;;;; VMAPs.
+;;;; big-endian lane view (lane-be, vec.lisp): a vector of four 32-bit
+;;;; components is a v128 whose lane-be i is component i, and componentwise
+;;;; operations on it are VMAPs.
 
 ;;; ---------------------------------------------------------------------------
 ;;; Run-time vocabulary: what SPIR-V leaves open. These stay as calls in an
 ;;; instantiated tree, so that the matcher sees them. The reference evaluator
-;;; (ECL, ctil --eval) picks one allowed outcome, deterministically.
+;;; (ECL, ctil --eval) picks one allowed outcome, deterministically. "The
+;;; result is undefined" is core's (undefined w), "behavior is undefined"
+;;; (undefined-behavior) (docs/norm.md, topic 6): the reference gives 0 and
+;;; records which in core's *undefined*.
 
 (in-package :isa.spirv)
-
-(declaim (type (unsigned-byte 2) *spv-undefined*))
-(defvar *spv-undefined* 0
-  "Reference evaluation only: set to 1 when an undefined value was produced
-   (SPV-UNDEF), to 2 when behaviour was undefined (SPV-UB). Tests reset it.")
-
-(defun spv-undef (w)
-  "Any (unsigned-byte W): SPIR-V's 'the result is undefined'. The reference
-   evaluator gives 0."
-  (declare (type (unsigned-byte 16) w) (ignorable w))
-  (when (= *spv-undefined* 0) (setq *spv-undefined* 1))
-  0)
-
-(defun spv-ub ()
-  "Undefined behaviour: SPIR-V's 'behavior is undefined'. Nothing is
-   guaranteed, not even a value. The reference evaluator gives 0."
-  (setq *spv-undefined* 2)
-  0)
 
 (defun spv-either (x y)
   "Either X or Y, at the implementation's choice. The reference gives X."
@@ -94,12 +79,6 @@
                                          ,@(cddr fn)))
                                   ,(* rw (- n 1 k)))))))))
 
-;; the bit reverse of an n-bit value
-(defun spv-bitrev (n x)
-  (declare (type (unsigned-byte 8) n))
-  (let ((r 0))
-    (dotimes (i n r)
-      (when (logbitp i x) (setq r (logior r (ash 1 (- n 1 i))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Compile time: types, DEFSPV, instantiation.
@@ -246,7 +225,7 @@
                                 (:flush `(fftz ,rf ,r))
                                 (:any `(spv-either ,r (fftz ,rf ,r)))))
                            (o (if (eq nan :fast)
-                                  `(if ,(spv-nonfinite-form rf r) (spv-undef ,rw) (spv-fzsign ,rw ,o))
+                                  `(if ,(spv-nonfinite-form rf r) (undefined ,rw) (spv-fzsign ,rw ,o))
                                   o)))
                       (cond ((eq o r) core)
                             ;; used once: no binding
@@ -258,7 +237,7 @@
                      `(if ,(if (cdr vars)
                                `(or ,@(mapcar (lambda (v) (spv-nonfinite-form f v)) vars))
                                (spv-nonfinite-form f (car vars)))
-                          (spv-undef ,rw)
+                          (undefined ,rw)
                           ,body)
                      body))
            (body (ecase denorm
@@ -291,7 +270,7 @@
          (case head
            (ffmt (spv-fmt (first args)))
            ;; an infinity or a NaN made on purpose: undefined in the fast env
-           (fnonfinite (if (eq (getf *spv-fenv* :nan) :fast) `(spv-undef ,(first args)) (second args)))
+           (fnonfinite (if (eq (getf *spv-fenv* :nan) :fast) `(undefined ,(first args)) (second args)))
            (t (spv-fold (cons head args))))))))
 
   ;; ---- DEFSPV
