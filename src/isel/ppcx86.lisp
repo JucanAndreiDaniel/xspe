@@ -93,12 +93,74 @@
                (equal (second form) (list (ppu-sym "PPU-FPR") (ppu-sym "CPU"))))
       (third form)))
 
+  ;; The PowerPC is described in docs/norm.md's forms (state.lisp's
+  ;; DEFREGS), which CANON reads as places: (:rf F n), (:rf F), (:flag F f
+  ;; [i]). The pair's plans name the state as before: an FPR (:fpr n), a
+  ;; register of *PPU-SLOTS* (:slot s), a field the bits of its slot; and
+  ;; the writes of a slot's fields are one write of the slot.
+
+  (defun ppu-norm-slot (name)
+    "the *PPU-SLOTS* name of register file NAME (any package), or nil"
+    (car (find (symbol-name name) *ppu-slots* :key (lambda (s) (symbol-name (car s))) :test #'string=)))
+
+  (defun ppu-field-of (place)
+    "-> slot, width and position (a number or an expression on fields) of
+     PLACE, (:flag F f [i]) of a slot register; else nil"
+    (let ((slot (and (consp place) (eq (car place) :flag) (ppu-norm-slot (second place)))))
+      (when slot
+        (destructuring-bind (name lsb width count stride)
+            (core::rf-field (core::regs-file 'isa.ppc::ppu (second place)) (third place))
+          (declare (ignore name))
+          (let ((i (fourth place)))
+            (values slot width
+                    ;; element i of an arrayed field, as the manual's MSB-0
+                    ;; arithmetic spells it ((- 31 bi) for CR bit bi)
+                    (cond ((null count) lsb)
+                          ((integerp i) (+ lsb (* i stride)))
+                          ((= stride -1) `(- ,lsb ,i))
+                          ((< stride 0) `(- ,lsb (* ,(- stride) ,i)))
+                          ((= stride 1) `(+ ,lsb ,i))
+                          (t `(+ ,lsb (* ,stride ,i))))))))))
+
+  (defun ppu-merge-fields (w)
+    "W (SYMEXEC's writes, newest first) with each slot register's field
+     writes folded into one write of the register, (:place (:rf F)), at the
+     place of its last write: the register as the instruction leaves it"
+    (let ((regs nil))
+      (dolist (p w)
+        (multiple-value-bind (slot) (ppu-field-of (and (consp (car p)) (eq (car (car p)) :place) (second (car p))))
+          (when slot (pushnew (second (second (car p))) regs :test #'equal))))
+      (dolist (f regs w)
+        (let* ((mine (lambda (p) (and (consp (car p)) (eq (car (car p)) :place) (consp (second (car p)))
+                                      (member (car (second (car p))) '(:rf :flag))
+                                      (equal (second (second (car p))) f))))
+               (value (list :rf f)))
+          ;; in program order: a whole write replaces, a field write puts its bits in
+          (dolist (p (reverse (remove-if-not mine w)))
+            (if (eq (car (second (car p))) :rf)
+                (setq value (cdr p))
+                (multiple-value-bind (slot width pos) (ppu-field-of (second (car p)))
+                  (declare (ignore slot))
+                  (setq value `(dpb ,(cdr p) (byte ,width ,pos) ,value)))))
+          (let ((at (position-if mine w)))
+            (setq w (append (remove-if mine (subseq w 0 at))
+                            (list (cons (list :place (list :rf f)) value))
+                            (remove-if mine (subseq w at)))))))))
+
   (defun ppu-state-view (x)
-    "X with the guest state it reads as plan leaves: (ppu-cr cpu) as (:slot
-     cr); (ppu-pc cpu) as PC, the instruction's address, known when it is
-     translated"
+    "X with the guest state it reads as plan leaves: (ppu-cr cpu) or (:rf cr)
+     as (:slot cr), a field of it its bits; an FPR (:fpr n); (ppu-pc cpu) as
+     PC, the instruction's address, known when it is translated"
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
+          ((and (eq (car x) :rf) (string= (symbol-name (second x)) "FPR") (cddr x))
+           (list :fpr (ppu-state-view (third x))))
+          ((and (eq (car x) :rf) (null (cddr x)) (ppu-norm-slot (second x)))
+           (list :slot (ppu-norm-slot (second x))))
+          ((ppu-field-of x)
+           (multiple-value-bind (slot width pos) (ppu-field-of x)
+             (let ((pos (ppu-state-view pos)))
+               (if (= width 1) `(bit-at (:slot ,slot) ,pos) `(bit-field (:slot ,slot) ,pos ,width)))))
           ((ppu-fpr-of x) (list :fpr (ppu-fpr-of x)))
           ((ppu-slot-of x)
            (let ((s (ppu-slot-of x))) (if (eq s 'pc) 'pc (list :slot s))))
@@ -128,7 +190,7 @@
   (defun ppu-writes (insn &optional (assume (ppu-assumptions insn)))
     "what INSN writes (symexec) under the field values ASSUME"
     (let ((*assume* assume) (*pure-fns* (ppu-readers)))
-      (symexec (mapcar #'canon (insn-body insn)))))
+      (symexec (insn-canon insn))))
 
   (defun ppu-default-npc ()
     `(wrap 64 (+ (,(ppu-sym "PPU-PC") ,(ppu-sym "CPU")) 4)))
@@ -147,8 +209,9 @@
      #'identity: it proves the model too)"
     (let* ((*assume* assume) (*pure-fns* (ppu-readers))
            (*static-test-p* #'static-p) (*static-guards* nil)
-           (w (symexec (cons `(setf (,(ppu-sym "PPU-NPC") ,(ppu-sym "CPU")) ,(ppu-default-npc))
-                             (mapcar #'canon (insn-body insn)))))
+           (w (ppu-merge-fields
+               (symexec (cons `(setf (,(ppu-sym "PPU-NPC") ,(ppu-sym "CPU")) ,(ppu-default-npc))
+                              (insn-canon insn)))))
            (seen nil) (out nil) (guards (reverse *static-guards*)))
       (dolist (p w (values out (nreverse guards)))
         (let ((place (car p)) (v (cdr p)))
@@ -161,6 +224,13 @@
                           ((eq (car place) :effect) :fail)
                           ((and (eq (car place) :place) (ppu-fpr-of (second place)))
                            (list :fpr (ppu-fpr-of (second place))))
+                          ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :rf))
+                           (let ((r (second place)))
+                             (cond ((and (string= (symbol-name (second r)) "FPR") (cddr r))
+                                    (list :fpr (ppu-state-view (third r))))
+                                   ((and (null (cddr r)) (ppu-norm-slot (second r)))
+                                    (let ((s (ppu-norm-slot (second r)))) (list :slot s (cdr (assoc s *ppu-slots*)))))
+                                   (t :fail))))
                           ((eq (car place) :place)
                            (let ((s (ppu-slot-of (second place))))
                              (cond ((member s *ppu-scratch-slots*) :drop)
@@ -361,7 +431,7 @@
       (declare (ignore cost))
       (let* ((insn (find-insn 'isa.ppc::ppu name)) (ok 0) (applied 0)
              (accesses (guest-accesses (let ((*assume* assume) (*pure-fns* (ppu-readers)))
-                                         (symexec (mapcar #'canon (insn-body insn)))))))
+                                         (symexec (insn-canon insn))))))
         (dotimes (s samples (values ok applied))
           (let* ((fields (flet ((draw ()
                                   (mapcar (lambda (f)
