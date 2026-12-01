@@ -41,7 +41,8 @@
                                (if (and (consp host) (eq (car host) :unsupported))
                                    host
                                    (prove-same `(wrap ,xw ,x) `(wrap ,xw (wrap 64 ,host))
-                                               :fields *field-widths* :slots *ppu-slots* :assume (pre tests)))))))))
+                                               :fields *field-widths* :slots *ppu-slots* :assume (pre tests)
+                                               :isa 'isa.ppc::ppu))))))))
 
   (defun ppu-synth-variants (insn)
     "INSN's variants (as PPU-X86-SEARCH's), every write covered or synthesised"

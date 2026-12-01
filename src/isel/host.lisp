@@ -19,7 +19,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
-            insn-leaf-p insn-tile-cost))
+            insn-leaf-p insn-tile-cost insn-operand-value))
 
   (defun tree-has (x tree)
     "does TREE contain X (EQUAL)?"
@@ -122,6 +122,14 @@
            (or (and (integerp expr) (<= 0 expr) (< expr (ash 1 (second kind))))
                (and (symbolp expr) (let ((w (cdr (assoc expr fields)))) (and w (<= w (second kind)))))))
           (t nil)))
+
+  (defun insn-operand-value (kind x)
+    "operand X as a DEFINSN host's tile sees it, for an operand of KIND
+     (PLAN-EXPR's OPERAND): a register its 64 bits, a field of w bits its
+     low w bits"
+    (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
+          (t x)))
 
   (defun insn-tile-cost (isa)
     "the cost of a tile of ISA while it has no cost model: 1, 2 for one that

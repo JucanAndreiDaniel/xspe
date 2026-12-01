@@ -496,6 +496,17 @@
     "every tile: X86-TILES and X86-SEARCH-TILES"
     (append (x86-tiles) (x86-search-tiles)))
 
+  (defun x86-operand-value (kind x)
+    "operand X as an x86 form sees it, for an operand of KIND (PLAN-EXPR's
+     OPERAND): a register its 64 bits, an immediate of w bits its low w bits,
+     sign-extended for a :sext operand"
+    (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((and (consp kind) (eq (car kind) :imm))
+           (if (eq (third kind) :sext)
+               `(sext ,(second kind) (wrap ,(second kind) ,x))
+               `(wrap ,(second kind) ,x)))
+          (t x)))
+
   ;; The tiles a build's plans use, saved with the plans (the pair's dump,
   ;; cmake/isplans.cmake): the kit's emitters read a tile's operands from
   ;; here instead of making every tile again (the flag pairs' sampling).

@@ -74,9 +74,9 @@
         (prove-same '(wrap 64 (ash (* (sext 32 (:reg a)) (sext 32 (:reg b))) -32))
                     '(wrap 64 (ash (sext 64 (wrap 64 (* (wrap 64 (sext 32 (:reg b))) (wrap 64 (sext 32 (:reg a)))))) -32)))))
 (show "two FPR fields name one register when they are equal"
-      (prove-same '(:fpr fa) '(:fpr fb) :fields '((fa . 5) (fb . 5)) :assume '(= fa fb)))
+      (prove-same '(:fpr fa) '(:fpr fb) :fields '((fa . 5) (fb . 5)) :assume '(= fa fb) :isa 'isa.ppc::ppu))
 (show "a GPR and an FPR of one number (false)"
-      (list (car (prove-same '(:reg fa) '(:fpr fa) :fields '((fa . 5))))))
+      (list (car (prove-same '(:reg fa) '(:fpr fa) :fields '((fa . 5)) :isa 'isa.ppc::ppu))))
 
 ;; 3. every covering of the pairs: SPU -> SPIR-V, then PowerPC -> x86-64, each
 ;;    variant of each PPU instruction under its guards, every write it makes

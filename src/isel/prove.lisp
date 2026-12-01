@@ -24,11 +24,11 @@
 ;;;;    bits above copies of its sign), as a host's 64-bit product read as
 ;;;;    signed is;
 ;;;;  - inputs: a guest register (:reg r) is an unsigned value of the pair's
-;;;;    register width, a floating-point register (:fpr f) its 64 bits, an
-;;;;    instruction field an unsigned value of its width; with an ISA in
-;;;;    scope (*PROVE-ISA*), a register of another file (:rf F n) or (:rf F)
-;;;;    is an input of the file's declared width (0 for its :zero-reads
-;;;;    register), and a flags field (:flag F f [i]) the declared bits of its
+;;;;    register width, an instruction field an unsigned value of its width;
+;;;;    with an ISA in scope (*PROVE-ISA*), a register of another file (:rf F
+;;;;    n) or (:rf F) is an input of the file's declared width (0 for its
+;;;;    :zero-reads register), (:fpr n) the PowerPC pair's name for (:rf fpr
+;;;;    n), and a flags field (:flag F f [i]) the declared bits of its
 ;;;;    register (docs/norm.md), so a field and its register agree;
 ;;;;    LET-bound variables hold vectors, so a plan's shared operands are
 ;;;;    blasted once;
@@ -319,7 +319,6 @@
 
   (defvar *prove-fields* nil "alist: field symbol -> width (an unsigned input)")
   (defvar *prove-reg-width* 64 "the width of a guest register (:reg r)")
-  (defvar *prove-fpr-width* 64 "the width of a floating-point register (:fpr f): its double's bits")
   (defvar *prove-isa* nil "the ISA whose register files (:rf F n) and fields (:flag F f [i]) name; nil: none")
   (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
@@ -409,7 +408,7 @@
                (t (unprovable "a free variable" x)))))
       ((atom x) (unprovable "not an integer" x))
       ((eq (car x) :reg) (leaf-input x *prove-reg-width*))
-      ((eq (car x) :fpr) (leaf-input x *prove-fpr-width*))
+      ((eq (car x) :fpr) (rf-input (list :rf :fpr (second x))))
       ((eq (car x) :rf) (rf-input x))
       ((eq (car x) :flag) (blast (flag-bits x) env need))
       ((eq (car x) :slot)
@@ -638,8 +637,8 @@
     "the literal: equal addresses read equal bytes (memory is a function),
      and registers whose numbers are equal hold equal values (each register
      file is one too: (:reg ra) and (:reg rb) are one register when ra = rb,
-     (:fpr fra) and (:fpr frb) likewise, (:rf F a) and (:rf F b) too, a
-     register of one file never one of another)"
+     (:rf F a) and (:rf F b) likewise, a register of one file never one of
+     another)"
     (let ((r 1))
       (flet ((file (kind)
                (loop for (k . v) in *prove-inputs*
@@ -655,7 +654,7 @@
                                   (push (cons (register-number (third k)) v) (cdr g))
                                   (push (list (second k) (cons (register-number (third k)) v)) groups))))
                  (mapcar #'cdr groups))))
-        (dolist (bytes (list* *prove-bytes* (file :reg) (file :fpr) (rf-files)) r)
+        (dolist (bytes (list* *prove-bytes* (file :reg) (rf-files)) r)
           (loop for (b1 . rest) on bytes
                 do (dolist (b2 rest)
                      (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
@@ -683,26 +682,27 @@
         (:sat (list :refuted (counterexample)))
         (t (list :unknown)))))
 
-  (defmacro with-prover ((fields reg-width slots) &body body)
+  (defmacro with-prover ((fields reg-width slots isa) &body body)
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
-           (*prove-inputs* nil) (*prove-bytes* nil))
+           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
-  (defun prove-same (a b &key fields (reg-width 64) slots assume)
+  (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample), (:unknown) or (:unsupported
      why): is integer expression A equal to B for every value of the guest
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
-     of the state SLOTS ((name . width) ...: (:slot name) leaves) and of
-     memory, where ASSUME (a test, or nil) holds?"
-    (with-prover (fields reg-width slots)
+     of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
+     other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
+     holds?"
+    (with-prover (fields reg-width slots isa)
       (let* ((va (blast a nil nil)) (vb (blast b nil nil))
              (pre (if assume (blast-bool assume nil) 1)))
         (miter (logxor 1 (bv-eq va vb)) pre))))
 
-  (defun prove-store-same (a b &key fields (reg-width 64) slots assume)
+  (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "as PROVE-SAME for two stores: the same bytes at the same addresses"
-    (with-prover (fields reg-width slots)
+    (with-prover (fields reg-width slots isa)
       (let ((sa (blast-store a nil)) (sb (blast-store b nil))
             (pre (if assume (blast-bool assume nil) 1)))
         (if (/= (length sa) (length sb))

@@ -35,15 +35,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prove-ppu-x86 print-ppu-x86-proofs))
 
-  (defun x86-operand-value (kind x)
-    "operand X as an x86 form sees it, for an operand of KIND"
-    (cond ((eq kind :i64) `(wrap 64 ,x))
-          ((and (consp kind) (eq (car kind) :imm))
-           (if (eq (third kind) :sext)
-               `(sext ,(second kind) (wrap ,(second kind) ,x))
-               `(wrap ,(second kind) ,x)))
-          (t x)))
-
   (defun ppu-proof-effects (insn guards writes assume)
     "-> the guest's writes for the proof (target . expr), and an extra
      assumption (nil, or the variant's field values when the writes need
@@ -57,17 +48,6 @@
             (values (ppu-effects insn assume #'identity)
                     `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))
 
-  (defun prove-ppu-write (target guest plan fields assume)
-    "-> the status of one write: TARGET as PPU-EFFECTS names it"
-    (let ((host (catch 'unprovable (plan-expr plan (x86-all-tiles) #'x86-operand-value))))
-      (cond ((and (consp host) (eq (car host) :unsupported)) host)
-            ((eq (car target) :store)
-             (prove-store-same guest host :fields fields :slots *ppu-slots* :assume assume))
-            (t
-             (let ((w (if (eq (car target) :slot) (third target) 64)))
-               (prove-same `(wrap ,w ,guest) `(wrap ,w ,(x86-operand-value :i64 host))
-                           :fields fields :slots *ppu-slots* :assume assume))))))
-
   (defun prove-ppu-variant (name variant)
     "-> the status of VARIANT of PPU instruction NAME (the first write's
      that is not proved, else (:proved)), and whether it was pinned"
@@ -77,14 +57,11 @@
         (multiple-value-bind (effects pin) (ppu-proof-effects insn guards writes assume)
           (if (or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
               (list :unsupported "symexec gives other writes")
-              (let ((pre `(and ,@guards ,@(and pin (list pin))))
-                    (fields (ppu-field-widths insn)))
-                (values (or (loop for w in writes
-                                  for e in effects
-                                  for r = (prove-ppu-write (car w) (cdr e) (cdr w) fields pre)
-                                  unless (eq (car r) :proved) return r)
-                            (list :proved))
-                        pin)))))))
+              (values (prove-writes effects writes :tiles (x86-all-tiles) :operand #'x86-operand-value
+                                                   :fields (ppu-field-widths insn) :slots *ppu-slots*
+                                                   :assume `(and ,@guards ,@(and pin (list pin)))
+                                                   :isa 'isa.ppc::ppu)
+                      pin))))))
 
   (defvar *ppu-pinned* 0 "variants proved only under their own register numbers")
 

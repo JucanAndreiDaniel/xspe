@@ -265,8 +265,10 @@ can differ. Both live in ctil's C, `tools/ctil/src/sat.c`, after ucas's
   are hard for CDCL: such a proof ran 69 to 153 s into the conflict budget
   and came back unknown; it now needs no conflict.
 * **Registers** of each file are inputs, `(:reg r)` of the pair's width and
-  `(:fpr f)` of 64 bits; two fields with equal numbers name one register of
-  the file (Ackermann's constraints again), and a GPR is never an FPR.
+  a register of another file, `(:rf F n)` (the PowerPC pair's `(:fpr f)`
+  is `(:rf fpr f)`), of the width the ISA declares; two fields with equal
+  numbers name one register of the file (Ackermann's constraints again),
+  and a GPR is never an FPR.
 * **Memory** is a function from addresses to bytes. Each byte read is a
   fresh input, and Ackermann's constraints (equal addresses give equal
   bytes) keep every counterexample a real memory. A store is the list of
@@ -463,7 +465,7 @@ algorithm, parameterised by small tables:
 | `ppu-result`, `rv64-guest-result`, `spu-lane-map`: what a guest instruction writes | one `guest-writes`: symexec under assumptions derived from the instruction (flag fields, register fields): `guest.lisp` |
 | `ppu-guards`, `rv64-guards`, `mips-guards` (near copies) | one guard finder, `guest-guards` (done) |
 | `x86-tile-variant`, the SPIR-V tile builders (`rv64-tile` and `mips-tile` are one now: `insn-tiles`): a host form as a tile | one catalogue builder: a host form *is* an instruction run symbolically; its operand kinds come from the host's operand table (register class, immediate width and extension, memory) |
-| `verify-ppu`, `verify-rv64`, `verify-spu` (~60 lines each of random sampling) | `prove-same` with a per-pair operand model (`x86-operand-value`, `rv64-operand-value`, `spv-operand-value`: three lines each); sampling stays only as the secondary check for floats |
+| `verify-ppu`, `verify-rv64`, `verify-spu` (~60 lines each of random sampling) | `prove-writes` (verify.lisp, done for the PowerPC and RV64 pairs) with each host's operand view (`x86-operand-value`, `insn-operand-value`, `spv-operand-value`: three lines each, in the host layers); sampling stays only as the secondary check for floats |
 | `simp`, `strip-mod`, `bit-canon`, `uwidth`, `const-range`, `modular-width`: hand-written normalisers that must be right | e-graph classes steer the search; the prover checks the result, so a normaliser only has to be useful, not correct |
 | `*bind-target*`, `x86-alternatives`, `*leaf-cost*` hooks of `cover` | the operand model (what a register or an immediate holds) plus the e-graph's classes; soundness from the proof |
 | per-pair emitter generation in `src/rec/gen.lisp` | base tokens + extension tokens, emission tables from each host's encodings |

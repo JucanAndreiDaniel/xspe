@@ -73,8 +73,8 @@ one front-end per pair:
   values (and the variants), the writes under them, the guards;
 * `host.lisp`: a host written with DEFINSN (MIPS, RV64): its instructions
   that write one register, or memory, as tiles (`insn-tiles`), the operand
-  kinds and the cost while it has no cost model, one normal form by
-  register width (`width-normal`);
+  kinds and how a tile sees them (`insn-operand-value`), the cost while it
+  has no cost model, one normal form by register width (`width-normal`);
 * `spuspv.lisp` (SPU -> SPIR-V): `spu-matches` finds a single SPIR-V
   operation with the same meaning as an SPU instruction; `spu-tilings`
   covers an SPU lane map with several, cheapest first. A tile is one
@@ -83,6 +83,10 @@ one front-end per pair:
   lowest cost wins;
 * `ppcx86.lisp` (PowerPC -> x86-64): below;
 * `prove.lisp`: every covering proved by SAT (below);
+* `verify.lisp`: what every pair checks its plans with: `prove-writes`,
+  each write of a plan proved against the guest's at the width its place
+  declares (DEFREGS, DEFCONTROL), the plan seen through its host's operand
+  view (`x86-operand-value`, `insn-operand-value`);
 * `egraph.lisp`: equality saturation over the core primitives and tiling
   over its classes; `ppcx86e.lisp` searches the PPU plans that way and
   compares them with the tree cover's (`isel_egraph`);
