@@ -75,7 +75,8 @@
 ;;; CR and SPR moves
 
 ;; one = 0: mfcr, the whole CR. one = 1: mfocrf, the one field FXM selects;
-;; the other fields read as 0.
+;; Book I leaves the other bits undefined, and all of them when FXM does not
+;; select exactly one field
 (defppu mfocrf ((31 6) "rt:5 one:1 fxm:8 ." (19 10) ".") (:asm "mfocrf" rt fxm (const one 1))
   (:doc "Move From (One) Condition Register Field")
   (if (= one 0)
@@ -84,7 +85,9 @@
         (dotimes (i 8)
           (when (= (msb-bit 8 fxm i) 1)
             (setq m (logior m (ones 4 (* 4 (- 7 i)))))))
-        (set-reg gpr rt (logand (reg cr) m)))))
+        (set-reg gpr rt (if (= (popcnt 8 fxm) 1)
+                            (logior (logand (reg cr) m) (logandc2 (undefined 64) m))
+                            (undefined 64))))))
 
 ;; mtcrf and mtocrf (one = 1, a single FXM bit): the fields FXM selects
 (defppu mtocrf ((31 6) "rs:5 one:1 fxm:8 ." (144 10) ".") (:asm "mtocrf" fxm rs (const one 1))

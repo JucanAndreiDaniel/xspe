@@ -14,3 +14,6 @@ xspe_eval_test(ppu_model ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/model.lisp)
 xspe_eval_test(ppu_bytes ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/bytes.lisp)
 list(TRANSFORM XSPE_PPC REPLACE "/model/${XSPE_PPC_MODEL}\\.lisp$" "/model/ppc64le.lisp" OUTPUT_VARIABLE PPU_LE)
 xspe_eval_test(ppu_bytes_le ${XSPE_CORE} ${PPU_LE} ${PPU_T}/harness.lisp ${PPU_T}/bytes.lisp)
+# the results Book I leaves undefined: the Cell's where a PS3 shows them, else undefined
+xspe_eval_test(ppu_undef ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)
+xspe_eval_test(ppu_undef_le ${XSPE_CORE} ${PPU_LE} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)

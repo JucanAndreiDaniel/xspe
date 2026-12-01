@@ -54,6 +54,13 @@
 ;;; time, not MSR[LE] at run time)
 (defmem ppu :order (model-value :endian) :addr-width 64)
 
+;;; results Book I leaves undefined (topic 6): (cell-choice V SOURCE OTHER) is
+;;; V, what a PS3 gives (SOURCE: the [PS3AUTO] program that shows it, docs/
+;;; refs.md), on the cell model, and OTHER, the result with (undefined w)
+;;; where it is undefined, on a model nobody observed
+(defmacro cell-choice (v source other)
+  `(model-case (:cell (model-choice ,v ,source)) (t ,other)))
+
 ;;; MSB-0 views
 
 ;; bit i (MSB-0) of the n-bit value x

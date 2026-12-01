@@ -47,10 +47,15 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 * **Rc / OE / LK / AA** are fields of a single `definsn`; the assembler maps
   the suffixes `.`, `o`, `l`, `a`. Instructions with a fixed Rc bit
   (`andi.`, `stwcx.`) carry the dot in their name.
-* **Undefined results** get fixed values: divide by zero/overflow -> 0;
-  `mulhw` high word = sign extension; `mfocrf` other fields 0; `fctiw`
-  high word = the model's (`:fctiw-sext`, the Cell: sign extension; else
-  0); `mffs` high word 0; element loads leave the other elements unchanged.
+* **Undefined results** are core's `(undefined w)` (any value; the
+  reference gives 0), or on the cell model what a PS3 gives, cited
+  ([PS3AUTO]; `cell-choice` in util.lisp, `model-choice`): divide by zero
+  -> 0, `divd`'s overflow -> 0, `divw`/`divwu`'s high word 0,
+  `mulhw`/`mulhwu`'s the sign/zero extension, `fctiw`'s the sign extension
+  (`:fctiw-sext`). Undefined on every model: `divw`'s overflow, `mfocrf`'s
+  other bits, `mffs`'s high word. Two are fixed choices nobody has seen on
+  a PS3: element loads leave the other elements unchanged, and `stfs` of a
+  double below the single range stores a zero of its sign.
 * **Reservations** hold address and value; a store conditional succeeds if
   the model's reservation granule (the Cell's 128 bytes) matches and
   memory still holds the value.

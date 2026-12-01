@@ -7,11 +7,13 @@
 ;;;; rc = 1 (see asm.lisp). An instruction whose Rc bit is fixed to 1 in the
 ;;;; encoding (andi., stwcx.) has the dot in its own name.
 ;;;;
-;;;; Results the architecture leaves undefined get a fixed value here:
-;;;; divw/divwu/divd/divdu by zero or overflow -> 0; mulhw/mulhwu bits 0..31
-;;;; -> the sign/zero extension of the high word; mfocrf fields not selected
-;;;; -> 0. CR0 of the word forms compares the whole 64-bit result, as the
-;;;; Cell does in 64-bit mode.
+;;;; Results Book I leaves undefined are (undefined w), or on the cell model
+;;;; what a PS3 gives (cell-choice, util.lisp; [PS3AUTO]
+;;;; ppu_integer_arithmetic): divw/divwu/divd/divdu by zero -> 0, divd's
+;;;; overflow -> 0, divw/divwu bits 0..31 -> 0, mulhw/mulhwu bits 0..31 ->
+;;;; the sign/zero extension of the high word; divw's overflow, not seen,
+;;;; is undefined on every model. CR0 of the word forms compares the whole
+;;;; 64-bit result, as the Cell does in 64-bit mode.
 
 ;; the tail of an XO-form arithmetic instruction: rt <- v, OV, CR0
 
@@ -140,12 +142,15 @@
 
 (defppu mulhw ((31 6) "rt:5 ra:5 rb:5 ." (75 9) "rc:1") (:asm "mulhw" rt ra rb)
   (:doc "Multiply High Word")
-  (let ((r (wrap 64 (sext 32 (mulh 32 (reg gpr ra) (reg gpr rb) :signed)))))
+  (let* ((h (mulh 32 (reg gpr ra) (reg gpr rb) :signed))
+         (r (cell-choice (wrap 64 (sext 32 h)) "[PS3AUTO] ppu_integer_arithmetic"
+                         (logior (ash (undefined 32) 32) h))))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu mulhwu ((31 6) "rt:5 ra:5 rb:5 ." (11 9) "rc:1") (:asm "mulhwu" rt ra rb)
   (:doc "Multiply High Word Unsigned")
-  (let ((r (mulh 32 (reg gpr ra) (reg gpr rb))))
+  (let* ((h (mulh 32 (reg gpr ra) (reg gpr rb)))
+         (r (cell-choice h "[PS3AUTO] ppu_integer_arithmetic" (logior (ash (undefined 32) 32) h))))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu mulhd ((31 6) "rt:5 ra:5 rb:5 ." (73 9) "rc:1") (:asm "mulhd" rt ra rb)
@@ -161,23 +166,33 @@
 (defppu divw ((31 6) "rt:5 ra:5 rb:5 oe:1" (491 9) "rc:1") (:asm "divw" rt ra rb) (:doc "Divide Word")
   (let* ((a (sext 32 (reg gpr ra))) (b (sext 32 (reg gpr rb)))
          (o (or (= b 0) (and (= a #x-80000000) (= b -1)))))
-    (xo-finish (if o 0 (wrap 32 (truncate a b))) (b2i o))))
+    (xo-finish (cond ((= b 0) (cell-choice 0 "[PS3AUTO] ppu_integer_arithmetic" (undefined 64)))
+                     (o (undefined 64))
+                     (t (let ((q (wrap 32 (truncate a b))))
+                          (cell-choice q "[PS3AUTO] ppu_integer_arithmetic" (logior (ash (undefined 32) 32) q)))))
+               (b2i o))))
 
 (defppu divwu ((31 6) "rt:5 ra:5 rb:5 oe:1" (459 9) "rc:1") (:asm "divwu" rt ra rb)
   (:doc "Divide Word Unsigned")
   (let ((a (wrap 32 (reg gpr ra))) (b (wrap 32 (reg gpr rb))))
-    (xo-finish (if (= b 0) 0 (truncate a b)) (b2i (= b 0)))))
+    (xo-finish (if (= b 0)
+                   (cell-choice 0 "[PS3AUTO] ppu_integer_arithmetic" (undefined 64))
+                   (let ((q (truncate a b)))
+                     (cell-choice q "[PS3AUTO] ppu_integer_arithmetic" (logior (ash (undefined 32) 32) q))))
+               (b2i (= b 0)))))
 
 (defppu divd ((31 6) "rt:5 ra:5 rb:5 oe:1" (489 9) "rc:1") (:asm "divd" rt ra rb)
   (:doc "Divide Doubleword")
   (let* ((a (sext 64 (reg gpr ra))) (b (sext 64 (reg gpr rb)))
          (o (or (= b 0) (and (= a #x-8000000000000000) (= b -1)))))
-    (xo-finish (if o 0 (wrap 64 (truncate a b))) (b2i o))))
+    (xo-finish (if o (cell-choice 0 "[PS3AUTO] ppu_integer_arithmetic" (undefined 64)) (wrap 64 (truncate a b)))
+               (b2i o))))
 
 (defppu divdu ((31 6) "rt:5 ra:5 rb:5 oe:1" (457 9) "rc:1") (:asm "divdu" rt ra rb)
   (:doc "Divide Doubleword Unsigned")
   (let ((a (reg gpr ra)) (b (reg gpr rb)))
-    (xo-finish (if (= b 0) 0 (truncate a b)) (b2i (= b 0)))))
+    (xo-finish (if (= b 0) (cell-choice 0 "[PS3AUTO] ppu_integer_arithmetic" (undefined 64)) (truncate a b))
+               (b2i (= b 0)))))
 
 ;;; compare and trap
 
