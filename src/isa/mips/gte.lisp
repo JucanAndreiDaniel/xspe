@@ -115,11 +115,11 @@
 
 ;; MFC2: "rt = cop2datRd", after the next instruction
 (defmips mfc2 (:only :r3000a) (:asm "mfc2" rt rd) (:doc "Move From Coprocessor 2 (GTE data)")
-  (if (r3k-cop2-usable) (set-gpr-load rt (gte-read cpu rd)) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (set-reg-load gpr rt (gte-read cpu rd)) (raise-cpu 2)))
 
 ;; CFC2: "rt = cop2cntRd", after the next instruction
 (defmips cfc2 (:only :r3000a) (:asm "cfc2" rt rd) (:doc "Move Control From Coprocessor 2 (GTE control)")
-  (if (r3k-cop2-usable) (set-gpr-load rt (gte-read cpu (+ rd 32))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (set-reg-load gpr rt (gte-read cpu (+ rd 32))) (raise-cpu 2)))
 
 ;; MTC2: "cop2datRd = rt"
 (defmips mtc2 (:only :r3000a) (:asm "mtc2" rt rd) (:doc "Move To Coprocessor 2 (GTE data)")

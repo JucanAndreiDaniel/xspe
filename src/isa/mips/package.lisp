@@ -3,9 +3,9 @@
 
 (defpackage :isa.mips
   (:use :cl :core)
-  ;; its own RAISE, BRANCH-TO, NULLIFY and LINK-ADDRESS (state.lisp), not
-  ;; core's (docs/norm.md): deprecated until converted
-  (:shadow #:raise #:branch-to #:nullify #:link-address)
+  ;; its own RAISE (state.lisp), not core's (docs/norm.md): deprecated
+  ;; until converted
+  (:shadow #:raise)
   (:export
     ;; CPU models (model.lisp, model/*.lisp)
     #:mips-models #:mips-model-isa #:mips-model-prop #:mips-model-features #:with-mips-model

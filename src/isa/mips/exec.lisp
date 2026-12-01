@@ -29,7 +29,7 @@
 ;;;; after the instruction.
 ;;;;
 ;;;; The load delay slot, exactly ([R3000] 2.5, [PSXSPX] "Caution - Load
-;;;; Delay", "Unaligned Load/Store"). A load (SET-GPR-LOAD) leaves its
+;;;; Delay", "Unaligned Load/Store"). A load (core's SET-REG-LOAD) leaves its
 ;;;; register and value in ldr/ldv; the next step moves them to lfr/lfv (in
 ;;;; flight while the next instruction runs: it reads the register's old
 ;;;; value, but lwl/lwr merge with the loaded one) and commits them after
@@ -38,10 +38,10 @@
 ;;;; replaces the first; the R3000A's pipeline writes the register once).
 ;;;; Which register an instruction writes is known statically: for these
 ;;;; models the step runs M-EXECUTE-W, the same decision tree as M-execute
-;;;; whose leaves also return, from the instruction's semantics (the GPR
-;;;; forms SET-GPR and a load's (setf (mips-ldr cpu) n ...), read at compile
-;;;; time), the register it writes, plus 32 if it is a branch or jump
-;;;; (BRANCH-TO in its body). So the semantics stay as they are (no record
+;;;; whose leaves also return, from the instruction's semantics (its writes
+;;;; of the GPR file, SET-REG, SET-REG-EXT, SET-REG-LOAD, read at compile
+;;;; time with the model's helpers expanded), the register it writes, plus
+;;;; 32 if it is a branch or jump (BRANCH-TO in its body). So the semantics stay as they are (no record
 ;;;; of the write at run time, the same tiles for isel), and the commit is
 ;;;; exact even when the slot writes the value the register already held.
 ;;;; An instruction that raises an exception writes nothing: the load lands.
@@ -84,12 +84,12 @@
 
   (defun mips-body-gpr-writes (body)
     "the register forms of every GPR write in BODY (MIPS-EXPAND-OWN): (set-reg
-     gpr n v), (set-reg-ext gpr n ...) and a delayed load's (setf (mips-ldr
-     cpu) n ...)"
+     gpr n v), (set-reg-ext gpr n ...), a load's (set-reg-load gpr n v) and a
+     delayed load written out, (setf (mips-ldr cpu) n ...)"
     (let ((out nil))
       (labels ((walk (x)
                  (when (and (consp x) (not (eq (car x) 'quote)) (null (cdr (last x))))
-                   (cond ((and (member (car x) '(set-reg set-reg-ext)) (symbolp (second x))
+                   (cond ((and (member (car x) '(set-reg set-reg-ext set-reg-load)) (symbolp (second x))
                                (string= (symbol-name (second x)) "GPR"))
                           (pushnew (third x) out :test #'equal))
                          ((and (eq (car x) 'setf) (equal (second x) '(mips-ldr cpu)))
@@ -141,29 +141,29 @@
                ,(decode-tree (isa-insn-list isa) 0 #'mips-delay-leaf `(progn (,illegal cpu insn) 0)))))
        (defun ,step (cpu)
          (declare (type mips cpu))
-         ,@(mips-hook m "STEP-PRE")
-         (if (/= (wrap 2 (mips-pc cpu)) 0)
-             (setf (mips-exc cpu) +exc-adel+)
-             (let ((insn (mips-fetch (mips-pc cpu)))
-                   ,@(when delay '((r (mips-ldr cpu)) (w 0))))
-               ,@(when delay
-                   '((setf (mips-lfr cpu) r (mips-lfv cpu) (mips-ldv cpu) (mips-ldr cpu) 0)))
-               (setf (mips-nnpc cpu) (wrap 32 (+ (mips-npc cpu) 4)) (mips-jmp cpu) 0)
-               ,(if delay
-                    `(setq w (,execute-w cpu insn))
-                    `(,execute cpu insn))
-               ,@(when delay
-                   ;; the load in flight lands unless the instruction wrote its register
-                   '((when (and (/= r 0) (or (/= (mips-exc cpu) 0) (/= (wrap 5 w) r)))
-                       (setf (aref (mips-gpr cpu) r) (mips-lfv cpu)))
-                     (setf (mips-lfr cpu) 0)))
-               ,@(mips-hook m "STEP-POST")
-               (when (= (mips-exc cpu) 0)
-                 (setf (mips-pc cpu) (mips-npc cpu)
-                       (mips-npc cpu) (mips-nnpc cpu))
+         (with-isa (,isa)
+           ,@(mips-hook m "STEP-PRE")
+           (if (/= (wrap 2 (mips-pc cpu)) 0)
+               (setf (mips-exc cpu) +exc-adel+)
+               (let ((insn (mips-fetch (mips-pc cpu)))
+                     ,@(when delay '((r (mips-ldr cpu)) (w 0))))
+                 ,@(when delay
+                     '((setf (mips-lfr cpu) r (mips-lfv cpu) (mips-ldv cpu) (mips-ldr cpu) 0)))
+                 (step-begin)
                  ,(if delay
-                      '(setf (mips-bd cpu) (bit-at w 5) (mips-bt cpu) (mips-jmp cpu))
-                      '(setf (mips-bd cpu) (mips-jmp cpu)))))))
+                      `(setq w (,execute-w cpu insn))
+                      `(,execute cpu insn))
+                 ,@(when delay
+                     ;; the load in flight lands unless the instruction wrote its register
+                     '((when (and (/= r 0) (or (/= (mips-exc cpu) 0) (/= (wrap 5 w) r)))
+                         (setf (aref (mips-gpr cpu) r) (mips-lfv cpu)))
+                       (setf (mips-lfr cpu) 0)))
+                 ,@(mips-hook m "STEP-POST")
+                 (when (= (mips-exc cpu) 0)
+                   (step-end)
+                   ,(if delay
+                        '(setf (mips-bd cpu) (bit-at w 5) (mips-bt cpu) (mips-jmp cpu))
+                        '(setf (mips-bd cpu) (mips-jmp cpu))))))))
        ;; step until pc = STOP, an exception is pending, or MAX steps ran; ->
        ;; the number of steps (the contract of ppu-run, docs/rec.md)
        (defun ,run (cpu stop max)

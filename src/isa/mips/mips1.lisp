@@ -5,11 +5,11 @@
 ;;;; described for 32- and 64-bit processors alike) and checked against
 ;;;; [R3000] and [PSXSPX] ("CPU Specifications") for the 32-bit CPU, in the
 ;;;; core vocabulary (docs/lisp.md). The same body serves both models:
-;;;; DEFMIPS (defmips.lisp) resolves the model helpers of state.lisp per
-;;;; model, so that on the R3000A a 32-bit result is stored as it is and on
-;;;; the R5900 it is sign-extended to 64 bits (SET-GPR32), comparisons read
-;;;; XLEN-bit signed values (SGPR), and a load on the R3000A lands after its
-;;;; delay slot (SET-GPR-LOAD).
+;;;; The model helpers of state.lisp expand per model (each body runs with
+;;;; its model's ISA in scope), so that on the R3000A a 32-bit result is
+;;;; stored as it is and on the R5900 it is sign-extended to 64 bits
+;;;; (SET-GPR32), comparisons read XLEN-bit signed values (SGPR), and a load
+;;;; on the R3000A lands after its delay slot (core's SET-REG-LOAD).
 ;;;;
 ;;;; Written for the R3000A only (:only :r3000a), and left to the R5900's own
 ;;;; description: mult/multu (the R5900's encoding has an rd operand, which
@@ -21,9 +21,10 @@
 ;;;; -2^31 / -1, return the table's HI and LO (no exception). The R5900
 ;;;; shares the bodies, so it gets the same values (unverified on the EE).
 ;;;;
-;;;; Every GPR write goes through SET-GPR (directly or through SET-GPR32,
-;;;; SET-GPRX) or SET-GPR-LOAD: the R3000A's step reads the written register
-;;;; from those forms to commit the load in flight exactly (exec.lisp).
+;;;; Every GPR write goes through core's SET-REG of gpr (directly or through
+;;;; SET-GPR32, SET-GPRX) or SET-REG-LOAD: the R3000A's step reads the
+;;;; written register from those forms to commit the load in flight exactly
+;;;; (exec.lisp).
 ;;;;
 ;;;; :asm specs (asm.lisp): a field name, (simm f) a signed immediate in
 ;;;; field f, (b-rel f) a branch target (a label or a byte offset from the
@@ -224,10 +225,10 @@
 
 ;; LB: "GPR[rt] <- sign_extend(memword7+8*byte..8*byte)"; LBU zero-extends
 (defmips lb (:asm "lb" rt (simm imm) rs) (:doc "Load Byte")
-  (set-gpr-load rt (reg32 (sext 8 (mips-load 8 (vaddr rs imm))))))
+  (set-reg-load gpr rt (reg32 (sext 8 (mips-load 8 (vaddr rs imm))))))
 
 (defmips lbu (:asm "lbu" rt (simm imm) rs) (:doc "Load Byte Unsigned")
-  (set-gpr-load rt (mips-load 8 (vaddr rs imm))))
+  (set-reg-load gpr rt (mips-load 8 (vaddr rs imm))))
 
 ;; LH: "if vAddr0 /= 0 then SignalException(AddressError) ... GPR[rt] <-
 ;; sign_extend(memword15+8*byte..8*byte)"; LHU zero-extends
@@ -235,13 +236,13 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
         (raise-address +exc-adel+ a)
-        (set-gpr-load rt (reg32 (sext 16 (mips-load 16 a)))))))
+        (set-reg-load gpr rt (reg32 (sext 16 (mips-load 16 a)))))))
 
 (defmips lhu (:asm "lhu" rt (simm imm) rs) (:doc "Load Halfword Unsigned")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
         (raise-address +exc-adel+ a)
-        (set-gpr-load rt (mips-load 16 a)))))
+        (set-reg-load gpr rt (mips-load 16 a)))))
 
 ;; LW: "if vAddr1..0 /= 0 then SignalException(AddressError) ... GPR[rt] <-
 ;; sign_extend(memword)"
@@ -249,7 +250,7 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise-address +exc-adel+ a)
-        (set-gpr-load rt (reg32 (mips-load 32 a))))))
+        (set-reg-load gpr rt (reg32 (mips-load 32 a))))))
 
 ;; LWL, little-endian: the word containing vAddr, shifted so that the byte
 ;; at vAddr is the register's most significant, replaces the register's
@@ -260,7 +261,7 @@
 ;; (GPR-INFLIGHT).
 (defmips lwl (:asm "lwl" rt (simm imm) rs) (:doc "Load Word Left")
   (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mips-load 32 (wrap 32 (- a b)))))
-    (set-gpr-load rt (reg32 (logior (wrap 32 (ash m (- 24 (* 8 b))))
+    (set-reg-load gpr rt (reg32 (logior (wrap 32 (ash m (- 24 (* 8 b))))
                                     (logand (gpr-inflight rt) (ash #x00FFFFFF (- (* 8 b)))))))))
 
 ;; LWR, little-endian: the word containing vAddr, shifted so that the byte
@@ -270,7 +271,7 @@
 ;; still in flight.
 (defmips lwr (:only :r3000a) (:asm "lwr" rt (simm imm) rs) (:doc "Load Word Right")
   (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mips-load 32 (wrap 32 (- a b)))))
-    (set-gpr-load rt (reg32 (logior (ash m (- (* 8 b)))
+    (set-reg-load gpr rt (reg32 (logior (ash m (- (* 8 b)))
                                     (logand (gpr-inflight rt) (wrap 32 (ash #xFFFFFF00 (- 24 (* 8 b))))))))))
 
 ;; LWR on a 64-bit CPU ([MIPSIV] LWR, PCSX2's interpreter [PCSX2]): the
@@ -370,12 +371,12 @@
 
 ;; J: "PC <- PC(GPRLEN-1)..28 || instr_index || 0^2", PC the delay slot's
 (defmips j (:asm "j" (j-abs target)) (:doc "Jump")
-  (branch-to (logior (logand (+ (mips-pc cpu) 4) #xF0000000) (ash target 2))))
+  (branch-to (logior (logand (+ (insn-pc) 4) #xF0000000) (ash target 2))))
 
 ;; JAL: as J, and "GPR[31] <- PC + 8"
 (defmips jal (:asm "jal" (j-abs target)) (:doc "Jump and Link")
   (set-reg gpr 31 (reg32 (link-address)))
-  (branch-to (logior (logand (+ (mips-pc cpu) 4) #xF0000000) (ash target 2))))
+  (branch-to (logior (logand (+ (insn-pc) 4) #xF0000000) (ash target 2))))
 
 ;; JR: "temp <- GPR[rs]; PC <- temp" (an address with its low two bits set
 ;; raises an address error at the fetch, exec.lisp)
