@@ -41,10 +41,10 @@
 ;; write the 128-bit HI or LO
 (defmacro set-hiq (v)
   (let ((x (gensym "V")))
-    `(let ((,x ,v)) (setf (mips-hi cpu) (wrap 64 ,x) (mips-hi1 cpu) (wrap 64 (ash ,x -64))))))
+    `(let ((,x ,v)) (progn (set-reg hi (wrap 64 ,x)) (set-reg hi1 (wrap 64 (ash ,x -64)))))))
 (defmacro set-loq (v)
   (let ((x (gensym "V")))
-    `(let ((,x ,v)) (setf (mips-lo cpu) (wrap 64 ,x) (mips-lo1 cpu) (wrap 64 (ash ,x -64))))))
+    `(let ((,x ,v)) (progn (set-reg lo (wrap 64 ,x)) (set-reg lo1 (wrap 64 (ash ,x -64)))))))
 
 ;; rd <- (vmap W FN rs rt): a lane-wise operation on rs and rt
 (defmacro pmap2 (w fn) `(set-gprq rd (vmap ,w ,fn (gprq rs) (gprq rt))))
@@ -185,7 +185,7 @@
 ;; the low 128 kept. SA holds a byte count (ee.lisp); its low 4 bits are
 ;; used. Written so that no intermediate value exceeds 128 bits.
 (defmips qfsrv (:asm "qfsrv" rd rs rt) (:doc "Quadword Funnel Shift Right Variable")
-  (let ((n (* 8 (wrap 4 (mips-sa cpu)))) (s (gprq rs)) (tt (gprq rt)))
+  (let ((n (* 8 (wrap 4 (reg sa)))) (s (gprq rs)) (tt (gprq rt)))
     (set-gprq rd (if (= n 0)
                      tt
                      (logior (ash tt (- n))
@@ -199,7 +199,7 @@
   `(let ((v ,x)) (- (clz 32 (if (= (bit-at v 31) 1) (lognot v) v)) 1)))
 
 (defmips plzcw (:asm "plzcw" rd rs) (:doc "Parallel Leading Zero or One Count Word")
-  (set-gpr rd (pack 32 (lead-sign-1 (ele 32 (gpr rs) 0)) (lead-sign-1 (ele 32 (gpr rs) 1)))))
+  (set-reg gpr rd (pack 32 (lead-sign-1 (ele 32 (reg gpr rs) 0)) (lead-sign-1 (ele 32 (reg gpr rs) 1)))))
 
 ;;; ---- pack, extend, interleave, copy, exchange --------------------------------------
 ;;; element lists as the manuals give them, element 0 first
@@ -368,7 +368,7 @@
 ;; PDIVBW: "LO.w[i] <- rs.w[i] div rt.h0; HI.w[i] <- rs.w[i] mod rt.h0",
 ;; i = 0..3, signed; by zero and -2^31 / -1 as DIV (PCSX2 _PDIVBW)
 (defmips pdivbw (:asm "pdivbw" rs rt) (:doc "Parallel Divide Broadcast Word")
-  (let ((s (gprq rs)) (d (sext 16 (gpr rt))))
+  (let ((s (gprq rs)) (d (sext 16 (reg gpr rt))))
     (set-loq (pack 32 (ee-quot (ele 32 s 0) d) (ee-quot (ele 32 s 1) d)
                    (ee-quot (ele 32 s 2) d) (ee-quot (ele 32 s 3) d)))
     (set-hiq (pack 32 (ee-rem (ele 32 s 0) d) (ee-rem (ele 32 s 1) d)

@@ -24,23 +24,23 @@
 ;; a 32-bit result sign-extended into a 64-bit HI or LO half
 (defmacro hilo32 (v) `(wrap 64 (sext 32 ,v)))
 
-(defmacro hi1 () `(mips-hi1 cpu))
-(defmacro lo1 () `(mips-lo1 cpu))
+(defmacro hi1 () `(reg hi1))
+(defmacro lo1 () `(reg lo1))
 
 ;; the whole 128-bit GPR n
-(defmacro gprq (n) `(logior (ash (aref (mips-gprhi cpu) ,n) 64) (gpr ,n)))
+(defmacro gprq (n) `(logior (ash (reg gprhi ,n) 64) (reg gpr ,n)))
 
 ;; write the 128-bit value V to GPR n (r0 stays zero)
 (defmacro set-gprq (n v)
   (let ((x (gensym "V")))
     `(let ((,x ,v))
        (unless (= ,n 0)
-         (setf (gpr ,n) (wrap 64 ,x)
-               (aref (mips-gprhi cpu) ,n) (wrap 64 (ash ,x -64)))))))
+         (set-reg gpr ,n (wrap 64 ,x))
+         (set-reg gprhi ,n (wrap 64 (ash ,x -64)))))))
 
 ;; the 128-bit HI and LO
-(defmacro hiq () `(logior (ash (mips-hi1 cpu) 64) (mips-hi cpu)))
-(defmacro loq () `(logior (ash (mips-lo1 cpu) 64) (mips-lo cpu)))
+(defmacro hiq () `(logior (ash (reg hi1) 64) (reg hi)))
+(defmacro loq () `(logior (ash (reg lo1) 64) (reg lo)))
 
 ;; 32-bit division as the R5900 does it: the quotient and the remainder of
 ;; the low 32 bits of N and D, signed (EE-QUOT, EE-REM) or unsigned
@@ -63,10 +63,10 @@
   `(let ((a (wrap 32 ,n)) (b (wrap 32 ,d)))
      (if (= b 0) a (rem a b))))
 
-(defmacro set-lo (v) `(setf (mips-lo cpu) ,v))
-(defmacro set-hi (v) `(setf (mips-hi cpu) ,v))
-(defmacro set-lo1 (v) `(setf (mips-lo1 cpu) ,v))
-(defmacro set-hi1 (v) `(setf (mips-hi1 cpu) ,v))
+(defmacro set-lo (v) `(set-reg lo ,v))
+(defmacro set-hi (v) `(set-reg hi ,v))
+(defmacro set-lo1 (v) `(set-reg lo1 ,v))
+(defmacro set-hi1 (v) `(set-reg hi1 ,v))
 
 ;;; ---- multiply and divide, pipeline 0 ([EECORE] MULT MULTU DIV DIVU) -----------------
 
@@ -74,91 +74,91 @@
 ;; HI <- sign_extend(prod63..32); GPR[rd] <- LO". The R5900's encoding has
 ;; rd (the R3000A's mult has none: its own DEFMIPS).
 (defmips mult (:only :r5900) (:asm "mult" rd rs rt) (:doc "Multiply Word")
-  (let ((p (* (sext 32 (gpr rs)) (sext 32 (gpr rt)))))
+  (let ((p (* (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt)))))
     (set-lo (hilo32 p))
     (set-hi (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 ;; MULTU: unsigned; the halves are still sign-extended ([EECORE] MULTU, PCSX2 MULTU())
 (defmips multu (:only :r5900) (:asm "multu" rd rs rt) (:doc "Multiply Unsigned Word")
-  (let ((p (* (wrap 32 (gpr rs)) (wrap 32 (gpr rt)))))
+  (let ((p (* (wrap 32 (reg gpr rs)) (wrap 32 (reg gpr rt)))))
     (set-lo (hilo32 p))
     (set-hi (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 ;; DIV, DIVU: "LO <- GPR[rs] div GPR[rt]; HI <- GPR[rs] mod GPR[rt]" on the
 ;; low 32 bits, results sign-extended; by zero see EE-QUOT
 (defmips div (:only :r5900) (:asm "div" rs rt) (:doc "Divide Word")
-  (set-lo (hilo32 (ee-quot (gpr rs) (gpr rt))))
-  (set-hi (hilo32 (ee-rem (gpr rs) (gpr rt)))))
+  (set-lo (hilo32 (ee-quot (reg gpr rs) (reg gpr rt))))
+  (set-hi (hilo32 (ee-rem (reg gpr rs) (reg gpr rt)))))
 
 (defmips divu (:only :r5900) (:asm "divu" rs rt) (:doc "Divide Unsigned Word")
-  (set-lo (hilo32 (ee-quotu (gpr rs) (gpr rt))))
-  (set-hi (hilo32 (ee-remu (gpr rs) (gpr rt)))))
+  (set-lo (hilo32 (ee-quotu (reg gpr rs) (reg gpr rt))))
+  (set-hi (hilo32 (ee-remu (reg gpr rs) (reg gpr rt)))))
 
 ;;; ---- multiply-add ([EECORE] MADD MADDU MADD1 MADDU1) ---------------------------------
 ;;; "temp <- (HI31..0 || LO31..0) + GPR[rs]31..0 * GPR[rt]31..0; LO <-
 ;;; sign_extend(temp31..0); HI <- sign_extend(temp63..32); GPR[rd] <- LO"
 
 (defmips madd (:asm "madd" rd rs rt) (:doc "Multiply-Add Word")
-  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (hi)) 32) (wrap 32 (lo)))
-                       (* (sext 32 (gpr rs)) (sext 32 (gpr rt)))))))
+  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (reg hi)) 32) (wrap 32 (reg lo)))
+                       (* (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt)))))))
     (set-lo (hilo32 p))
     (set-hi (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 (defmips maddu (:asm "maddu" rd rs rt) (:doc "Multiply-Add Unsigned Word")
-  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (hi)) 32) (wrap 32 (lo)))
-                       (* (wrap 32 (gpr rs)) (wrap 32 (gpr rt)))))))
+  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (reg hi)) 32) (wrap 32 (reg lo)))
+                       (* (wrap 32 (reg gpr rs)) (wrap 32 (reg gpr rt)))))))
     (set-lo (hilo32 p))
     (set-hi (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 ;;; ---- pipeline 1 ([EECORE] MULT1 MULTU1 DIV1 DIVU1 MADD1 MADDU1 MFHI1 MFLO1 MTHI1 MTLO1)
 ;;; the same operations on HI1/LO1, HI and LO's high 64 bits [EEUM] 3.4.3
 
 (defmips mult1 (:asm "mult1" rd rs rt) (:doc "Multiply Word Pipeline 1")
-  (let ((p (* (sext 32 (gpr rs)) (sext 32 (gpr rt)))))
+  (let ((p (* (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt)))))
     (set-lo1 (hilo32 p))
     (set-hi1 (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 (defmips multu1 (:asm "multu1" rd rs rt) (:doc "Multiply Unsigned Word Pipeline 1")
-  (let ((p (* (wrap 32 (gpr rs)) (wrap 32 (gpr rt)))))
+  (let ((p (* (wrap 32 (reg gpr rs)) (wrap 32 (reg gpr rt)))))
     (set-lo1 (hilo32 p))
     (set-hi1 (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 (defmips div1 (:asm "div1" rs rt) (:doc "Divide Word Pipeline 1")
-  (set-lo1 (hilo32 (ee-quot (gpr rs) (gpr rt))))
-  (set-hi1 (hilo32 (ee-rem (gpr rs) (gpr rt)))))
+  (set-lo1 (hilo32 (ee-quot (reg gpr rs) (reg gpr rt))))
+  (set-hi1 (hilo32 (ee-rem (reg gpr rs) (reg gpr rt)))))
 
 (defmips divu1 (:asm "divu1" rs rt) (:doc "Divide Unsigned Word Pipeline 1")
-  (set-lo1 (hilo32 (ee-quotu (gpr rs) (gpr rt))))
-  (set-hi1 (hilo32 (ee-remu (gpr rs) (gpr rt)))))
+  (set-lo1 (hilo32 (ee-quotu (reg gpr rs) (reg gpr rt))))
+  (set-hi1 (hilo32 (ee-remu (reg gpr rs) (reg gpr rt)))))
 
 (defmips madd1 (:asm "madd1" rd rs rt) (:doc "Multiply-Add Word Pipeline 1")
-  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (hi1)) 32) (wrap 32 (lo1)))
-                       (* (sext 32 (gpr rs)) (sext 32 (gpr rt)))))))
+  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (reg hi1)) 32) (wrap 32 (reg lo1)))
+                       (* (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt)))))))
     (set-lo1 (hilo32 p))
     (set-hi1 (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 (defmips maddu1 (:asm "maddu1" rd rs rt) (:doc "Multiply-Add Unsigned Word Pipeline 1")
-  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (hi1)) 32) (wrap 32 (lo1)))
-                       (* (wrap 32 (gpr rs)) (wrap 32 (gpr rt)))))))
+  (let ((p (wrap 64 (+ (logior (ash (wrap 32 (reg hi1)) 32) (wrap 32 (reg lo1)))
+                       (* (wrap 32 (reg gpr rs)) (wrap 32 (reg gpr rt)))))))
     (set-lo1 (hilo32 p))
     (set-hi1 (hilo32 (ash p -32)))
-    (set-gpr rd (hilo32 p))))
+    (set-reg gpr rd (hilo32 p))))
 
 (defmips mfhi1 (:asm "mfhi1" rd) (:doc "Move from HI1 Register")
-  (set-gpr rd (hi1)))
+  (set-reg gpr rd (reg hi1)))
 (defmips mflo1 (:asm "mflo1" rd) (:doc "Move from LO1 Register")
-  (set-gpr rd (lo1)))
+  (set-reg gpr rd (reg lo1)))
 (defmips mthi1 (:asm "mthi1" rs) (:doc "Move to HI1 Register")
-  (set-hi1 (gpr rs)))
+  (set-hi1 (reg gpr rs)))
 (defmips mtlo1 (:asm "mtlo1" rs) (:doc "Move to LO1 Register")
-  (set-lo1 (gpr rs)))
+  (set-lo1 (reg gpr rs)))
 
 ;;; ---- the shift amount register ([EECORE] MFSA MTSA MTSAB MTSAH) ---------------------
 ;;; SA holds QFSRV's shift (mmi.lisp). Its contents are "meaningful only to
@@ -166,18 +166,18 @@
 ;;; (MTSAB(): sa = (rs & 15) ^ (imm & 15); QFSRV shifts by sa * 8 bits).
 
 (defmips mfsa (:asm "mfsa" rd) (:doc "Move from Shift Amount Register")
-  (set-gpr rd (mips-sa cpu)))
+  (set-reg gpr rd (reg sa)))
 
 (defmips mtsa (:asm "mtsa" rs) (:doc "Move to Shift Amount Register")
-  (setf (mips-sa cpu) (wrap 32 (gpr rs))))
+  (set-reg sa (wrap 32 (reg gpr rs))))
 
 ;; MTSAB: "SA <- (GPR[rs]3..0 xor immediate3..0)" bytes
 (defmips mtsab (:asm "mtsab" rs imm) (:doc "Move Byte Count to Shift Amount Register")
-  (setf (mips-sa cpu) (logxor (wrap 4 (gpr rs)) (wrap 4 imm))))
+  (set-reg sa (logxor (wrap 4 (reg gpr rs)) (wrap 4 imm))))
 
 ;; MTSAH: "SA <- (GPR[rs]2..0 xor immediate2..0) * 2" (halfwords, in bytes)
 (defmips mtsah (:asm "mtsah" rs imm) (:doc "Move Halfword Count to Shift Amount Register")
-  (setf (mips-sa cpu) (ash (logxor (wrap 3 (gpr rs)) (wrap 3 imm)) 1)))
+  (set-reg sa (ash (logxor (wrap 3 (reg gpr rs)) (wrap 3 imm)) 1)))
 
 ;;; ---- 128-bit loads and stores ([EECORE] LQ SQ) -------------------------------------
 ;;; "vAddr <- (sign_extend(offset) + GPR[base]) and not 15": the low four

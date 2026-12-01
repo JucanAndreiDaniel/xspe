@@ -64,14 +64,13 @@
 (defconstant +cop0-epc+ 14)
 (defconstant +cop0-prid+ 15)
 
-(defmacro cop0 (n) `(aref (mips-cop0 cpu) ,n))
 
 ;; coprocessor 0 usable: kernel mode (SR.KUc = 0) or SR.CU0 [PSXSPX] "cop0r12"
-(defmacro r3k-cop0-usable () `(or (= (bit-at (cop0 12) 1) 0) (= (bit-at (cop0 12) 28) 1)))
+(defmacro r3k-cop0-usable () `(or (= (bit-at (reg cop0 12) 1) 0) (= (bit-at (reg cop0 12) 28) 1)))
 
 ;; coprocessor N unusable: Cause.CE <- N, and the exception
 (defmacro raise-cpu (n)
-  `(progn (setf (cop0 13) (logior (logand (cop0 13) #xCFFFFFFF) (ash ,n 28)))
+  `(progn (set-reg cop0 13 (logior (logand (reg cop0 13) #xCFFFFFFF) (ash ,n 28)))
           (raise +exc-cpu+)))
 
 ;;; ---- the coprocessor 0 instructions ([R3000] ch. 4, [PSXSPX]) ------------------------
@@ -80,7 +79,7 @@
 (defmips mfc0 (:only :r3000a) (:asm "mfc0" rt rd) (:doc "Move From Coprocessor 0")
   (cond ((and (< rd 16) (not (r3k-cop0-usable))) (raise-cpu 0))
         ((or (< rd 3) (= rd 4) (= rd 10)) (raise +exc-illegal+))
-        (t (set-gpr-load rt (cop0 rd)))))
+        (t (set-gpr-load rt (reg cop0 rd)))))
 
 ;; MTC0: "cop0datRd = rt", the read-only bits and registers kept: SR's
 ;; unused bits 6-7, 23-24, 26-27 stay zero, Cause takes Sw (bits 8-9) only,
@@ -90,16 +89,16 @@
   (if (and (< rd 16) (not (r3k-cop0-usable)))
       (raise-cpu 0)
       (case rd
-        ((3 5 9 11) (setf (cop0 rd) (wrap 32 (gpr rt))))
-        (7 (setf (cop0 7) (logand (gpr rt) #xFF80F03F)))
-        (12 (setf (cop0 12) (logand (gpr rt) #xF27FFF3F)))
-        (13 (setf (cop0 13) (logior (logand (cop0 13) #xFFFFFCFF) (logand (gpr rt) #x300)))))))
+        ((3 5 9 11) (set-reg cop0 rd (wrap 32 (reg gpr rt))))
+        (7 (set-reg cop0 7 (logand (reg gpr rt) #xFF80F03F)))
+        (12 (set-reg cop0 12 (logand (reg gpr rt) #xF27FFF3F)))
+        (13 (set-reg cop0 13 (logior (logand (reg cop0 13) #xFFFFFCFF) (logand (reg gpr rt) #x300)))))))
 
 ;; RFE: "bit2-3 are copied to bit0-1, and bit4-5 are copied to bit2-3, all
 ;; other bits (including bit4-5) are left unchanged"
 (defmips rfe (:only :r3000a) (:asm "rfe") (:doc "Restore From Exception")
   (if (r3k-cop0-usable)
-      (setf (cop0 12) (logior (logand (cop0 12) #xFFFFFFF0) (bit-field (cop0 12) 2 4)))
+      (set-reg cop0 12 (logior (logand (reg cop0 12) #xFFFFFFF0) (bit-field (reg cop0 12) 2 4)))
       (raise-cpu 0)))
 
 ;; "mov [mem],cop0reg / mov cop0reg,[mem]", "jf/jt cop0flg": "Trying to
@@ -144,37 +143,38 @@
 (defun r3000a-take-exception (cpu)
   "enter the exception pending in mips-exc (header); nothing if none"
   (declare (type mips cpu))
-  (let ((exc (mips-exc cpu)) (pc (mips-pc cpu)) (r (mips-ldr cpu)))
-    (unless (= exc 0)
-      ;; a load in flight completes
-      (unless (= r 0)
-        (setf (aref (mips-gpr cpu) r) (mips-ldv cpu)))
-      (setf (mips-ldr cpu) 0)
-      ;; a misaligned fetch: BadVaddr is the pc
-      (when (and (= exc +exc-adel+) (/= (wrap 2 pc) 0))
-        (setf (aref (mips-cop0 cpu) 8) pc))
-      (let ((bd (mips-bd cpu)) (bt (mips-bt cpu)) (sr (aref (mips-cop0 cpu) +cop0-sr+)))
-        (when (and (= bd 1) (= bt 1))
-          (setf (aref (mips-cop0 cpu) 6) (mips-npc cpu)))
-        (setf (aref (mips-cop0 cpu) +cop0-cause+)
-              (logior (logand (aref (mips-cop0 cpu) +cop0-cause+)
-                              (if (= exc +exc-cpu+) #x3000FF00 #x0000FF00))
-                      (ash (r3000a-exc-code exc) 2)
-                      (ash bd 31) (ash (logand bd bt) 30))
-              (aref (mips-cop0 cpu) +cop0-epc+) (if (= bd 1) (wrap 32 (- pc 4)) pc)
-              (aref (mips-cop0 cpu) +cop0-sr+) (logior (logand sr #xFFFFFFC0) (wrap 6 (ash sr 2))))
-        (let ((v (if (= (bit-at sr 22) 1) #xBFC00180 #x80000080)))
-          (setf (mips-pc cpu) v
-                (mips-npc cpu) (+ v 4)
-                (mips-nnpc cpu) (+ v 8)
-                (mips-bd cpu) 0 (mips-bt cpu) 0 (mips-jmp cpu) 0 (mips-lfr cpu) 0
-                (mips-exc cpu) 0))))))
+  (with-isa (r3000a)
+    (let ((exc (mips-exc cpu)) (pc (mips-pc cpu)) (r (mips-ldr cpu)))
+      (unless (= exc 0)
+        ;; a load in flight completes
+        (unless (= r 0)
+          (setf (aref (mips-gpr cpu) r) (mips-ldv cpu)))
+        (setf (mips-ldr cpu) 0)
+        ;; a misaligned fetch: BadVaddr is the pc
+        (when (and (= exc +exc-adel+) (/= (wrap 2 pc) 0))
+          (set-reg cop0 8 pc))
+        (let ((bd (mips-bd cpu)) (bt (mips-bt cpu)) (sr (reg cop0 +cop0-sr+)))
+          (when (and (= bd 1) (= bt 1))
+            (set-reg cop0 6 (mips-npc cpu)))
+          (set-reg cop0 +cop0-cause+ (logior (logand (reg cop0 +cop0-cause+)
+                                                     (if (= exc +exc-cpu+) #x3000FF00 #x0000FF00))
+                                             (ash (r3000a-exc-code exc) 2)
+                                             (ash bd 31) (ash (logand bd bt) 30)))
+          (set-reg cop0 +cop0-epc+ (if (= bd 1) (wrap 32 (- pc 4)) pc))
+          (set-reg cop0 +cop0-sr+ (logior (logand sr #xFFFFFFC0) (wrap 6 (ash sr 2))))
+          (let ((v (if (= (bit-at sr 22) 1) #xBFC00180 #x80000080)))
+            (setf (mips-pc cpu) v
+                  (mips-npc cpu) (+ v 4)
+                  (mips-nnpc cpu) (+ v 8)
+                  (mips-bd cpu) 0 (mips-bt cpu) 0 (mips-jmp cpu) 0 (mips-lfr cpu) 0
+                  (mips-exc cpu) 0)))))))
 
 (defun r3000a-interrupt-pending-p (cpu)
   "an interrupt would be taken now: SR.IEc and a bit of Cause.IP/Sw enabled in SR.Im"
   (declare (type mips cpu))
-  (and (= (bit-at (aref (mips-cop0 cpu) +cop0-sr+) 0) 1)
-       (/= (logand (aref (mips-cop0 cpu) +cop0-sr+) (aref (mips-cop0 cpu) +cop0-cause+) #xFF00) 0)))
+  (with-isa (r3000a)
+    (and (= (bit-at (reg cop0 +cop0-sr+) 0) 1)
+         (/= (logand (reg cop0 +cop0-sr+) (reg cop0 +cop0-cause+) #xFF00) 0))))
 
 (defun r3000a-interrupt (cpu)
   "take an interrupt before the next instruction if one is pending (header): -> 1 if taken, else 0"
@@ -215,7 +215,8 @@
   "the R3000A's reset: pc at the reset vector BFC00000h, SR.BEV set and
    kernel mode with interrupts off ([R3000] \"Reset\"), PRId 2 [PSXSPX]"
   (declare (type mips cpu))
-  (mips-reset cpu #xBFC00000)
-  (setf (aref (mips-cop0 cpu) +cop0-sr+) #x00400000
-        (aref (mips-cop0 cpu) +cop0-cause+) 0
-        (aref (mips-cop0 cpu) +cop0-prid+) 2))
+  (with-isa (r3000a)
+    (mips-reset cpu #xBFC00000)
+    (set-reg cop0 +cop0-sr+ #x00400000)
+    (set-reg cop0 +cop0-cause+ 0)
+    (set-reg cop0 +cop0-prid+ 2)))

@@ -23,7 +23,7 @@
 ;;;; the table:
 ;;;;
 ;;;;   (defmips addu (:asm "addu" rd rs rt) (:doc "Add Unsigned Word")
-;;;;     (set-gpr32 rd (+ (gpr rs) (gpr rt))))
+;;;;     (set-gpr32 rd (+ (reg gpr rs) (reg gpr rt))))
 ;;;;
 ;;;; is (definsn r3000a addu "..." ...) and (definsn r5900 addu "..." ...),
 ;;;; for every loaded model whose table entry has it, each body resolved for
