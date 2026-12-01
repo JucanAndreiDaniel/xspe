@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 xspe_eval_test(isel_spu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/spu.lisp)
 xspe_eval_test(isel_tile ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/tile.lisp)
+# the normalized vocabulary as isel reads it (docs/norm.md), on core's test ISA
+xspe_eval_test(isel_norm ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp ${CMAKE_CURRENT_LIST_DIR}/norm.lisp)
 xspe_eval_test(isel_ppu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/ppu.lisp)
 # RSX programs -> SPIR-V: the plans, the tiles' normal forms against the
 # SPIR-V semantics, every covering against the RSX semantics on samples

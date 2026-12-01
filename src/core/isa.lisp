@@ -11,10 +11,20 @@
 ;;;; fixed bits, . or - a bit that is not decoded, name:width a field. The
 ;;;; widths must add up to the ISA's width.
 ;;;;
+;;;; Options: (:asm ...), (:doc "..."), and (:feature f...): the instruction
+;;;; exists only when the ISA's model (model.lisp) has every feature listed.
+;;;;
 ;;;; The body is the instruction's semantics in the static runtime subset (see
 ;;;; docs/lisp.md). It is the body of a function (ISA/NAME cpu insn) in which
 ;;;; CPU is the machine state (of the ISA's :state type), INSN the instruction
 ;;;; word, and every field is bound to its value as (unsigned-byte width).
+;;;;
+;;;; The ISA in scope (docs/norm.md): every body runs inside (with-isa (isa)
+;;;; ...), a MACROLET of %ISA, so that the core forms whose expansion
+;;;; depends on the ISA (registers, raise, branch-to, memory order, model
+;;;; forms) find it through their &environment (ISA-IN-SCOPE). Code outside
+;;;; a DEFINSN that uses them wraps itself in WITH-ISA; a tool reading a
+;;;; body outside an expansion (isel) binds *ISA-CONTEXT*.
 ;;;;
 ;;;; (define-executor ppu-execute ppu :illegal ppu-illegal) defines
 ;;;; (ppu-execute cpu insn), which decodes insn and runs its semantics; and
@@ -145,12 +155,48 @@
             do (setq word (dpb v (byte width pos) word)))
       word))
 
+  (defvar *isa-context* nil
+    "the ISA in scope where no WITH-ISA is: what %ISA expands to outside one
+     (a tool reading bodies binds it)")
+
+  (defun isa-in-scope (env &optional form)
+    "the ISA in scope in the macro environment ENV (WITH-ISA, DEFINSN), or
+     *ISA-CONTEXT*; an error naming FORM when there is none"
+    (let ((x (macroexpand-1 '(%isa) env)))
+      (or (and (consp x) (eq (car x) 'quote) (second x))
+          (error "~S needs an ISA in scope: use it in a DEFINSN body or WITH-ISA"
+                 (or form 'this-form)))))
+
+  (defun isa-key (isa)
+    "the symbol the ISA's declarations are kept under: its state type when
+     ISA is a DEFISA (the MIPS models share theirs), else ISA itself"
+    (let ((i (gethash isa *isas*)))
+      (or (and i (isa-state i)) isa)))
+
+  (defun static-value (form env)
+    "FORM's value at transpile time: an integer, a keyword, or a form that
+     expands (in ENV: the model in scope) to a constant"
+    (let ((x (macroexpand form env)))
+      (cond ((or (integerp x) (keywordp x) (null x) (eq x t)) x)
+            ((and (consp x) (eq (car x) 'quote)) (second x))
+            ((constantp x) (eval x))
+            (t (error "~S is not a transpile-time constant" form)))))
+
   (defun isa-fields-of (isa name word)
     "Field values of WORD as a plist, for a disassembler"
     (let ((i (find-insn isa name)))
       (loop for (fname pos width) in (insn-fields i)
             append (list (intern (symbol-name fname) :keyword)
                          (ldb (byte width pos) word))))))
+
+(defmacro %isa ()
+  "the ISA in scope (a quoted symbol): WITH-ISA binds it locally"
+  `',*isa-context*)
+
+(defmacro with-isa ((isa) &body body)
+  "BODY with ISA (a DEFISA name, or a state type) in scope for the core
+   forms that depend on it"
+  `(macrolet ((%isa () '',isa)) ,@body))
 
 (defmacro defisa (name &key (width 32) (endian :big) state doc)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -159,12 +205,16 @@
      ',name))
 
 (defmacro definsn (isa name encoding &rest options-and-body)
-  (let ((asm nil) (doc nil) (body options-and-body))
+  (let ((asm nil) (doc nil) (features nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
           do (let ((opt (pop body)))
                (ecase (car opt)
                  (:asm (setq asm (cdr opt)))
-                 (:doc (setq doc (cadr opt))))))
+                 (:doc (setq doc (cadr opt)))
+                 ;; the instruction exists only when the ISA's model has these (model.lisp)
+                 (:feature (setq features (append features (cdr opt)))))))
+    (when (and features (not (model-has-all (isa-model isa) features)))
+      (return-from definsn `',name))
     (let* ((info (find-isa isa))
            (fields (nth-value 2 (parse-encoding encoding (isa-width info))))
            (fn (insn-fn-name isa name)))
@@ -178,7 +228,7 @@
            (let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields)
              (declare ,@(mapcar (lambda (f) `(type (unsigned-byte ,(third f)) ,(first f))) fields)
                       (ignorable ,@(mapcar #'first fields)))
-             ,@body))
+             (with-isa (,isa) ,@body)))
          ',fn))))
 
 (defmacro define-executor (name isa &key illegal)

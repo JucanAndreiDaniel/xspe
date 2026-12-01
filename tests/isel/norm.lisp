@@ -1,0 +1,31 @@
+;; isel reading the normalized vocabulary (docs/norm.md, "How isel ... read
+;; the forms"): the test ISA of tests/core/nisa.lisp, each instruction as
+;; CANON gives it with its ISA in scope (INSN-CANON), and what it writes and
+;; when it traps (SYMEXEC-TRAPS) with its register fields 1, 2, 3
+
+(in-package :isel)
+
+(defun tidy (x)
+  "X with uninterned symbols named G1 G2 ... in order"
+  (let ((seen nil))
+    (labels ((walk (y)
+               (cond ((and (symbolp y) y (null (symbol-package y)))
+                      (or (cdr (assoc y seen))
+                          (let ((g (make-symbol (format nil "G~D" (1+ (length seen))))))
+                            (push (cons y g) seen) g)))
+                     ((consp y) (cons (walk (car y)) (walk (cdr y))))
+                     (t y))))
+      (walk x))))
+
+(dolist (name '(li add addz rvi mvi mac sxx adds incz scr rcr addo teq chka bnz bnzl jal sync
+                undv mch ldw stw ldbe which))
+  (let* ((insn (find-insn 'core::nrm (intern (symbol-name name) :core)))
+         (body (insn-canon insn))
+         (*assume* (loop for f in (insn-fields insn)
+                         for v = (cdr (assoc (symbol-name (first f)) '(("RD" . 1) ("RA" . 2) ("RB" . 3))
+                                             :test #'string=))
+                         when v collect (cons (first f) v))))
+    (format t "~(~A~): ~S~%" name (tidy body))
+    (multiple-value-bind (writes traps) (symexec-traps body)
+      (format t "  writes ~S~%" (tidy (reverse writes)))
+      (when traps (format t "  traps ~S~%" (tidy traps))))))

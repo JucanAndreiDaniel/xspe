@@ -398,7 +398,10 @@
         (:use (setq uses (append uses (cdr o))))
         (:export (setq exports (append exports (mapcar #'string (cdr o)))))
         (:shadow (setq shadows (append shadows (mapcar #'string (cdr o)))))
-        (:import-from (setq imports (append imports (list (cons (cadr o) (mapcar #'string (cddr o)))))))
+        ;; an imported symbol is present, so it shadows an inherited one of the
+        ;; same name: :shadowing-import-from is :import-from here
+        ((:import-from :shadowing-import-from)
+         (setq imports (append imports (list (cons (cadr o) (mapcar #'string (cddr o)))))))
         (t nil)))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (%defpackage ,(string name) ',nicknames ',uses ',exports ',shadows ',imports))))

@@ -46,5 +46,29 @@
     #:shade-srgb-encode #:shade-srgb-decode
     #:shade-temp #:shade-set-temp #:shade-in #:shade-set-in #:shade-out #:shade-set-out
     #:shade-const #:shade-set-const #:shade-cc #:shade-set-cc #:shade-addr #:shade-set-addr
+    ;; the ISA in scope (isa.lisp) and register files (regs.lisp): docs/norm.md, topic 1
+    #:with-isa #:%isa #:*isa-context* #:isa-in-scope #:isa-key #:static-value
+    #:defregs #:reg #:reg0 #:set-reg #:set-reg-ext #:find-regs #:regs-file #:regs-files
+    #:regfile #:regfile-p #:rf-name #:rf-count #:rf-width #:rf-storage #:rf-zero #:rf-zero-reads
+    #:rf-slot #:rf-role #:rf-fields #:rf-doc
+    ;; flags as registers (regs.lisp): docs/norm.md, topic 2
+    #:reg-field #:set-reg-field #:set-reg-fields #:rf-field
+    ;; exceptions and traps (exc.lisp): docs/norm.md, topic 3
+    #:raise #:defexceptions #:find-exceptions #:exception-kinds #:exception-code #:*exception-kinds*
+    ;; control flow and delay slots (flow.lisp): docs/norm.md, topic 4
+    #:defcontrol #:find-control #:insn-pc #:branch-to #:pc-rel #:link-address #:nullify
+    #:set-reg-load #:end-block #:step-begin #:step-end
+    ;; lanes (vec.lisp): docs/norm.md, topic 5; LSB-0 canonical, big-endian a view
+    #:lane-le #:set-lane-le #:vlanes-le #:lane-be #:set-lane-be #:vlanes-be
+    ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
+    #:undefined #:undefined-behavior #:model-choice #:*undefined*
+    ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7
+    #:borrow-out #:sub-overflow #:even-parity #:sats #:satu #:sats-p #:satu-p #:as-int
+    #:avgr #:absdiff #:cls #:bitrev #:mulh
+    ;; memory and byte order (mem.lisp): docs/norm.md, topic 8
+    #:*mem-layout* #:defmem #:find-mem #:mem #:set-mem #:ea #:mem-order
+    ;; CPU models (model.lisp): docs/norm.md, topic 9
+    #:defmodel #:with-model #:model-case #:feature-case #:model-value #:model-has
+    #:find-model #:isa-model #:model-prop #:model-features #:model-has-all #:family-models #:*models*
     ;; host facts for code that writes machine code (native.lisp)
     #:slot-offset #:entry-address))

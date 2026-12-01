@@ -17,7 +17,8 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
 
 int mv_set;
 L mv_list;
-static L exp_cache; /* form -> macro expansion */
+static L exp_cache; /* form -> (macro key . expansion) */
+static L macro_env_arg; /* the lexical environment a macro is expanded in (&environment) */
 
 static void exp_cache_clear(void) { exp_cache = NULL; }
 
@@ -290,7 +291,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 		}
 		if (x == S_ENVIRONMENT) {
 			p = CDR(p);
-			env = bind_var(CAR(p), fenv, env);
+			env = bind_var(CAR(p), macro ? macro_env_arg : fenv, env);
 			continue;
 		}
 		switch (state) {
@@ -422,6 +423,41 @@ L apply_fn(L fn, L args)
 
 /* ---- macros -------------------------------------------------------------- */
 
+/* the local macros of FENV, as the list of their bodies (a MACROLET
+ * evaluated again makes new closures over the same body): what an
+ * expansion may depend on besides the form */
+L macro_key(L fenv)
+{
+	L k = NIL, tail = NIL, l;
+	for (l = fenv; CONSP(l); l = CDR(l)) {
+		L c = CAR(l);
+		if (CONSP(c) && CONSP(CDR(c)) && CAR(CDR(c)) == S_MACRO_MARK) {
+			L cell = cons(CDR(CDR(c))->u.fn.body, NIL);
+			if (tail == NIL)
+				k = cell;
+			else
+				CDR(tail) = cell;
+			tail = cell;
+		}
+	}
+	return k;
+}
+
+/* does KEY (from MACRO_KEY) list the local macros of FENV? */
+int macro_key_eq(L key, L fenv)
+{
+	L l;
+	for (l = fenv; CONSP(l); l = CDR(l)) {
+		L c = CAR(l);
+		if (CONSP(c) && CONSP(CDR(c)) && CAR(CDR(c)) == S_MACRO_MARK) {
+			if (!CONSP(key) || CAR(key) != CDR(CDR(c))->u.fn.body)
+				return 0;
+			key = CDR(key);
+		}
+	}
+	return key == NIL;
+}
+
 static L macro_fn_of(L op, L fenv)
 {
 	L local;
@@ -442,9 +478,12 @@ static L call_macro(L mfn, L form, L fenv)
 {
 	/* a macro function is a closure over a macro lambda list */
 	size_t save_sp = sp;
-	L env = bind_ll(mfn->u.fn.params, CDR(form), mfn->u.fn.env, mfn->u.fn.fenv, 1, form, form);
-	L r;
-	(void)fenv;
+	L save_menv = macro_env_arg;
+	L env, r;
+	/* &environment is the call site's: its local macros (MACROLET) */
+	macro_env_arg = fenv;
+	env = bind_ll(mfn->u.fn.params, CDR(form), mfn->u.fn.env, mfn->u.fn.fenv, 1, form, form);
+	macro_env_arg = save_menv;
 	r = eval_body(parse_body(mfn->u.fn.body, NULL, NULL), env, mfn->u.fn.fenv);
 	unbind_to(save_sp);
 	return r;
@@ -976,16 +1015,19 @@ L eval(L form, L env, L fenv)
 			int e, found = 0;
 			L exp = NULL;
 			/* expansions are cached per form (cleared at each collection,
-			 * since freed cells are reused); a form always expands in the
-			 * same lexical environment */
+			 * since freed cells are reused), with the local macros they
+			 * were expanded under: one form (a body shared by two
+			 * definitions) may expand under two MACROLETs (WITH-ISA) */
 			if (exp_cache)
 				exp = hash_get(exp_cache, form, &found);
-			if (!found) {
+			if (found && macro_key_eq(CAR(exp), fenv))
+				exp = CDR(exp);
+			else {
 				exp = macroexpand_1(form, fenv, &e);
 				if (!exp_cache) {
 					exp_cache = mk_hash(0);
 				}
-				hash_put(exp_cache, form, exp);
+				hash_put(exp_cache, form, cons(macro_key(fenv), exp));
 			}
 			r = eval(exp, env, fenv);
 			ctil_cur_form = save;
@@ -1163,6 +1205,7 @@ void eval_prims_init(void)
 	gc_root(&S_MACRO_MARK);
 	gc_root_fn(eval_roots);
 	gc_root(&exp_cache);
+	gc_root(&macro_env_arg);
 	gc_root(&code_pkg);
 	gc_pre_fn(exp_cache_clear);
 }

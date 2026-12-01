@@ -3,6 +3,9 @@
 
 (defpackage :isa.rsx
   (:use :cl :core)
+  ;; the method registers' REG, not core's register files (docs/norm.md):
+  ;; deprecated, to be renamed
+  (:shadow #:reg)
   (:export
     ;; the method form and its table (defrsx.lisp)
     #:defmethod-rsx #:defmethods-rsx #:define-rsx-registers #:defrsx-derive #:define-rsx-enum

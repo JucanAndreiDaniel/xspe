@@ -3,6 +3,7 @@
 
 (defpackage :present
   (:use :cl :core :isa.rsx :isa.vk)
+  (:shadowing-import-from :isa.rsx #:reg)
   (:export
     ;; the presenter (frame.lisp): open it, then RSX events become Vulkan commands
     #:*present* #:present-open #:present-close #:present-poll

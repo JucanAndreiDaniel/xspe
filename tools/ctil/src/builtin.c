@@ -736,7 +736,7 @@ DEF(p_macro_function)
 DEF(p_macroexpand_1)
 {
 	int e;
-	L r = macroexpand_1(A0, NIL, &e);
+	L r = macroexpand_1(A0, CONSP(cdr(args)) ? A1 : NIL, &e);
 	return call_values(list2(r, BOOL(e)));
 }
 
@@ -745,7 +745,7 @@ DEF(p_macroexpand)
 	L x = A0;
 	int e, any = 0;
 	do {
-		x = macroexpand_1(x, NIL, &e);
+		x = macroexpand_1(x, CONSP(cdr(args)) ? A1 : NIL, &e);
 		any |= e;
 	} while (e);
 	return call_values(list2(x, BOOL(any)));

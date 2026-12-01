@@ -716,11 +716,13 @@ static L mexpand(L form, L fenv)
 	L r;
 	if (!CONSP(form))
 		return form;
+	/* memoised with the local macros it was expanded under (MACRO_KEY,
+	 * eval.c): a form shared by two WITH-ISA bodies expands in each */
 	r = memo_get(form, 0);
-	if (r)
-		return r;
+	if (r && macro_key_eq(CAR(r), fenv))
+		return CDR(r);
 	r = macroexpand(form, fenv);
-	memo_put(form, 0, r);
+	memo_put(form, 0, cons(macro_key(fenv), r));
 	return r;
 }
 

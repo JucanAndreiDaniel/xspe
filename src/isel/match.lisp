@@ -41,7 +41,109 @@
          (let ((p (symbol-package sym)))
            (and p (not (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=))))))
 
+  ;; ---- the normalized forms (docs/norm.md, "How isel ... read the forms") ----
+  ;; With the ISA in scope (*ISA-CONTEXT*: INSN-CANON binds it), the core's
+  ;; register forms become places of their own: a GPR (:reg n), another
+  ;; file's register (:rf F n) or (:rf F), a flags field (:flag F f [i]) so
+  ;; that liveness is per field; the forms that only read the state (the
+  ;; model forms, memory in the ISA's order, pc-relative values) are
+  ;; expanded; RAISE, BRANCH-TO, NULLIFY, SET-REG-LOAD and END-BLOCK stay as
+  ;; written, effects to symexec.
+
+  (defparameter *canon-expand*
+    '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS"
+      "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
+      "SET-REG-FIELD")
+    "core forms CANON expands for the ISA in scope")
+
+  (defun core-form-p (form name)
+    (and (consp form) (symbolp (car form))
+         (eq (symbol-package (car form)) (find-package :core))
+         (string= (symbol-name (car form)) name)))
+
+  (defun canon-file (file)
+    "the register file FILE of the ISA in scope, or nil without one"
+    (and *isa-context* (regs-file *isa-context* file nil)))
+
+  (defun canon-reg (file n)
+    (let ((f (canon-file file)))
+      (cond ((and n (or (and f (eq (rf-role f) :gpr))
+                        (and (null f) (string= (symbol-name file) "GPR"))))
+             (list :reg (canon n)))
+            (n (list :rf file (canon n)))
+            (t (list :rf file)))))
+
+  (defun canon-norm (form)
+    "FORM, one of the core's normalized forms, as isel reads it; or :none"
+    (let ((op (and (consp form) (symbolp (car form))
+                   (eq (symbol-package (car form)) (find-package :core))
+                   (symbol-name (car form)))))
+      (cond
+        ((null op) :none)
+        ((string= op "REG") (canon-reg (second form) (third form)))
+        ((string= op "REG0")
+         (let ((n (canon (third form))))
+           (list 'if (list '= n 0) 0 (canon-reg (second form) n))))
+        ((string= op "SET-REG")
+         (let* ((file (second form)) (one (null (cdddr form)))
+                (n (if one nil (canon (third form))))
+                (v (canon (if one (third form) (fourth form))))
+                (f (canon-file file))
+                (w (list 'setf (canon-reg file n) v)))
+           (if (and f (rf-zero f) n)
+               (list 'unless (list '= n (rf-zero f)) w)
+               w)))
+        ((string= op "REG-FIELD")
+         (list* :flag (second form) (third form) (mapcar #'canon (cdddr form))))
+        ((string= op "SET-REG-FIELDS")
+         ;; every value is read before any field is written
+         (let ((binds nil) (sets nil))
+           (loop for (spec v) on (cddr form) by #'cddr
+                 do (let ((g (gensym "F")))
+                      (push (list g (canon v)) binds)
+                      (push (if (consp spec)
+                                (list* :flag (second form) (first spec) (mapcar #'canon (rest spec)))
+                                (list :flag (second form) spec))
+                            sets)
+                      (push g sets)))
+           (list 'let (reverse binds) (cons 'setf (reverse sets)))))
+        ((string= op "MODEL-CHOICE") (canon (second form)))
+        ((string= op "LANE-BE")
+         (destructuring-bind (w v i &optional (total 128)) (cdr form)
+           (let ((top (1- (floor total w))) (i (canon i)))
+             (list 'lane-le w (canon v) (if (integerp i) (- top i) (list '- top i))))))
+        ((string= op "SET-LANE-BE")
+         (destructuring-bind (w v i x &optional (total 128)) (cdr form)
+           (let ((top (1- (floor total w))) (i (canon i)))
+             (list 'set-lane-le w (canon v) (if (integerp i) (- top i) (list '- top i)) (canon x)))))
+        ;; an access in a byte order: the core memory's big-endian access,
+        ;; swapped for :le (what MEM-READ expands to on that layout)
+        ((and (string= op "MEM-READ") (fourth form))
+         (let* ((n (second form)) (r (list 'mem-read n (canon (third form)))))
+           (if (core::mem-swap-p n (fourth form) nil) (list 'bswap n r) r)))
+        ((and (string= op "MEM-WRITE") (fifth form))
+         (let ((n (second form)) (v (canon (fourth form))))
+           (list 'mem-write n (canon (third form))
+                 (if (core::mem-swap-p n (fifth form) nil) (list 'bswap n (list 'wrap n v)) v))))
+        ((member op *canon-expand* :test #'string=) (canon (macroexpand-1 form)))
+        (t :none))))
+
+  (defun insn-canon (insn)
+    "INSN's semantics as isel reads them: CANON with its ISA in scope"
+    (let ((*isa-context* (insn-isa insn)))
+      (mapcar #'canon (insn-body insn))))
+
   (defun canon (form)
+    (if (and (consp form) (member (car form) '(let let*)) (listp (second form)))
+        ;; a binding is not a form: (let ((ea ...)) ...) binds a variable that
+        ;; may share a name with a core form
+        (list* (car form)
+               (mapcar (lambda (b) (if (consp b) (list (first b) (canon (second b))) b)) (second form))
+               (mapcar #'canon (cddr form)))
+        (let ((norm (canon-norm form)))
+          (if (eq norm :none) (canon-1 form) norm))))
+
+  (defun canon-1 (form)
     (cond ((atom form) form)
           ((eq (car form) 'quote) form)
           ((and (symbolp (car form)) (string= (symbol-name (car form)) "GPR"))

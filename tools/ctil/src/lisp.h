@@ -305,6 +305,8 @@ L eval_null_env(L form);
 L apply_fn(L fn, L args);
 L macroexpand_1(L form, L fenv, int *expanded);
 L macroexpand(L form, L fenv);
+L macro_key(L fenv);
+int macro_key_eq(L key, L fenv);
 void load_file(const char *path);
 L parse_body(L body, L *decls, L *doc);
 L fn_name_sym(L name); /* NAME or (SETF NAME) -> symbol */

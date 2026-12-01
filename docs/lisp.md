@@ -45,13 +45,18 @@ operations. One meaning gets one spelling.
 | File | Forms |
 |---|---|
 | `types.lisp` | `u1`..`u128`, `s8`..`s64`, `f32`, `f64` |
-| `bits.lisp` | `wrap`, `sext`, `bit-field`, `bit-at`, `b2i`, `rotl`, `rotr`, `bswap`, `clz`, `ctz`, `popcnt`, `ones`, `carry-out`, `add-overflow`, `saturate` |
+| `bits.lisp` | `wrap`, `sext`, `bit-field`, `bit-at`, `b2i`, `rotl`, `rotr`, `bswap`, `clz`, `ctz`, `popcnt`, `ones`, `carry-out`, `add-overflow`, `saturate`; the helpers moved from the ISAs: `borrow-out`, `sub-overflow`, `even-parity`, `sats`, `satu`, `sats-p`, `satu-p`, `avgr`, `absdiff`, `cls`, `bitrev`, `mulh` ([norm.md](norm.md), topic 7) |
+| `undef.lisp` | `undefined`, `undefined-behavior`, `model-choice` (topic 6) |
+| `regs.lisp` | register files and flags: `defregs`, `reg`, `reg0`, `set-reg`, `set-reg-ext`, `reg-field`, `set-reg-field`, `set-reg-fields` (topics 1, 2) |
+| `exc.lisp` | `raise`, `defexceptions` (topic 3) |
+| `flow.lisp` | `defcontrol`, `insn-pc`, `branch-to`, `pc-rel`, `link-address`, `nullify`, `set-reg-load`, `end-block`, `step-begin`, `step-end` (topic 4) |
+| `model.lisp` | CPU models: `defmodel`, `model-case`, `feature-case`, `model-value`, `model-has`, `with-model` (topic 9) |
 | `float.lisp` | `f32-bits`, `bits-f32`, `f64-bits`, `bits-f64` |
-| `vec.lisp` | `v128`, `lane`, `set-lane`, `vlanes`, `vmap`, `vsplat`: lanes numbered big-endian, lane 0 most significant |
-| `mem.lisp` | `mem-read`, `mem-write` (big-endian guest main memory, a host interface) |
+| `vec.lisp` | `v128`, `lane-le`, `set-lane-le`, `vlanes-le` (canonical: lane 0 least significant), `lane-be`, `set-lane-be`, `vlanes-be` (the big-endian view), `vmap`, `vsplat`; `lane`, `set-lane`, `vlanes` are the deprecated big-endian spellings (topic 5) |
+| `mem.lisp` | `mem-read`, `mem-write` with a byte order (guest main memory, a host interface); `defmem`, `mem`, `set-mem`, `ea`, `mem-order`, the ISA's own order and address width (topic 8) |
 | `host.lisp` | `defhost`, `define-entry` |
 | `native.lisp` | `slot-offset`, `entry-address`: a C struct slot's offset and an entry's address, for code that writes machine code (0 in a Lisp, which runs none) |
-| `isa.lisp` | `defisa`, `definsn`, `define-executor`, `define-decoder`, `isa-encode`, `isa-fields-of` |
+| `isa.lisp` | `defisa`, `definsn` (its body has its ISA in scope), `with-isa`, `define-executor`, `define-decoder`, `isa-encode`, `isa-fields-of` |
 | `gfx.lisp` | the abstract graphics state: `defgfxstate`, `defgfxenum`, `gs`, `gfx-draw`, `gfx-clear` (RSX and Vulkan) |
 | `cost.lisp` | cost models (compile time, not semantics): `defcostmodel`, `cost-class-entry`, `cost-units`, `*cost-cpu*`, `*cost-gpu*` ([cost.md](cost.md)) |
 
@@ -124,7 +129,10 @@ its own entry points; `src/rec/ppcx86.lisp` makes `REC` use `ISA.PPC`.
 
 What differs between builds is decided at transpile time, never tested at
 run time. The selected file is loaded (`model/<name>.lisp`, `cost/<name>.lisp`),
-and macros expand to the selected branch:
+and macros expand to the selected branch. The core's mechanism
+(`model.lisp`, [norm.md](norm.md) topic 9: `defmodel`, `model-case`,
+`feature-case`, `model-value`, `model-has`) replaces the per-ISA spellings
+below, which are aliases until their ISA converts:
 
 ```lisp
 (ppc-model-feature-case

@@ -44,7 +44,7 @@ foreach(f ${reader_rejects})
     get_filename_component(t ${f} NAME_WE)
     ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${f})
 endforeach()
-foreach(t basic package)
+foreach(t basic package menv shadow)
     ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
     if(XSPE_ECL_ORACLE)
         add_test(NAME eval_${t}_ecl
@@ -84,6 +84,8 @@ function(xspe_eval_test name)
 endfunction()
 xspe_eval_test(core_isa ${XSPE_CORE} ${xspe_tests}/core/isa.lisp)
 xspe_eval_test(core_vecmem ${XSPE_CORE} ${xspe_tests}/core/vecmem.lisp)
+# the normalized vocabulary (docs/norm.md) on a test ISA, evaluated and lowered
+xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}/core/norm.lisp)
 
 # Lowering: ctil --emit, compiled and run with the unix resolute, against
 # tests/golden/lower_<name>.out, and against ECL under XSPE_ECL_ORACLE
@@ -148,6 +150,7 @@ endforeach()
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 xspe_lower_test(toy ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/toy.lisp)
 xspe_lower_test(vec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vec.lisp)
+xspe_lower_test(norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/norm.lisp)
 
 # Everything at once (the packages keep the areas apart).
 if(XSPE_MACHINE STREQUAL "ps3")       # all.lisp names the PS3's packages

@@ -295,6 +295,25 @@ they belong to.
 These are read for facts only (encodings, numbers, observed behaviour); their
 code is never translated or copied. Cite the file and the commit.
 
+- **[GCCINT11]** Free Software Foundation. *GNU Compiler Collection (GCC)
+  Internals*, for GCC 11.1.0, section 18.15 "Condition Code Status" with
+  18.15.1 "Representation of condition codes using (cc0)" and 18.15.2
+  "Representation of condition codes using registers",
+  https://gcc.gnu.org/onlinedocs/gcc-11.1.0/gccint/Condition-Code.html.
+  The last release whose manual documents cc0: the implicit condition code
+  ("all instructions can have an implicit clobber of the condition codes";
+  "In the past the definition and use were always adjacent") and its
+  replacement, condition codes in registers of a `MODE_CC` mode chosen per
+  comparison by `SELECT_CC_MODE`. docs/norm.md, topic 2 (flags as
+  registers).
+- **[GCCCC0]** Segher Boessenkool. "Remove CC0", GCC commit
+  `bd1cd0d0e0fecc6ac8632c266591767392480746` (2021-05-04; read on the
+  gcc-mirror/gcc GitHub mirror,
+  https://github.com/gcc-mirror/gcc/commit/bd1cd0d0e0fecc6ac8632c266591767392480746),
+  in GCC 12's development: "This removes CC0 and all directly related
+  infrastructure"; `CC_STATUS`, `NOTICE_UPDATE_CC` and friends deleted and
+  poisoned. docs/norm.md, topic 2.
+
 - **[RPCS3]** The RPCS3 project, https://github.com/RPCS3/rpcs3, commit
   `4421bdee3e4584e51d389183eb236b8090a1bcdf` (2026-11-29), GPL-2.0-only.
   Used for: the PS3 key tables (src/sys/ps3/loader/keys.lisp), the disc

@@ -78,6 +78,8 @@
       (case role
         (:cpu (setq *cost-cpu* name))
         (:gpu (setq *cost-gpu* name)))
+      ;; a model of its host ISA, as every model is (model.lisp, docs/norm.md topic 9)
+      (register-model name (list* :family isa :role :cost :cost-role role :doc doc props))
       m))
 
   (defun cost-class-entry (model class &optional (width :x))

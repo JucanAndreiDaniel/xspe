@@ -8,6 +8,11 @@ depth. `src/isa/rv64` is a small, real, buildable example of every step
 below. It covers RV64I's encodings and a few instructions' semantics in both
 roles, and the text quotes it alongside x86-64 (`src/isa/x86`, a host),
 PowerPC (`src/isa/ppc`, a guest) and SPIR-V (`src/isa/spirv`, a GPU host).
+A new ISA is written in the normalized vocabulary from the start
+([norm.md](norm.md): `defregs`, `defexceptions`, `defcontrol`, `defmem`,
+`defmodel`, and the forms they give its bodies); the existing ISAs are
+being converted to it, so their spellings quoted below may be the
+pre-norm ones.
 
 ## Contents
 
@@ -812,7 +817,7 @@ Never use ECL in a test's path: ECL is an optional oracle
 **Every ISA**
 
 - [ ] `src/isa/<isa>/` with `package.lisp` (`ISA.<NAME>`), `files.cmake`, `README.md`; SPDX headers.
-- [ ] `defisa` with `:width`, `:endian`, `:state`; the state struct; `(gpr n)` and a write accessor that handles hard-wired registers.
+- [ ] `defisa` with `:width`, `:endian`, `:state`; the state struct; `defregs` (register files, zero registers, flag fields), `defexceptions`, `defcontrol`, `defmem` ([norm.md](norm.md)).
 - [ ] Encodings generated from a machine-readable source where one exists: `tools/<x>gen`, `cpmfile.json`, `cmake/deps.cmake`, committed `gen/`, `<isa>_regen` test.
 - [ ] Semantics in the core vocabulary, quoting the specification; wraps at register width, shift masks, flags only where the manual writes them, undefined values documented.
 - [ ] `define-executor`, `define-decoder` after all semantics.

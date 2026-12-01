@@ -5,7 +5,8 @@
 ;;;; MFC see it) is provided by the platform: a resolute maps it so that loads
 ;;;; and stores are plain host memory accesses. The reference implementation
 ;;;; below is a sparse byte store, enough for ECL to run tests.
-;;;; All accesses are big-endian, as the Cell's.
+;;;; The n-bit host accesses assemble bytes in *MEM-LAYOUT*'s order
+;;;; (big-endian); an access says its own order (MEM-READ's ORDER, DEFMEM).
 
 (in-package :core)
 
@@ -47,17 +48,85 @@
   (host-mem-write64 ea (ldb (byte 64 64) value))
   (host-mem-write64 (ldb (byte 32 0) (+ ea 8)) (ldb (byte 64 0) value)))
 
-;; (mem-read n ea) / (mem-write n ea value): n-bit big-endian access, n one
-;; of 8 16 32 64 128; ea is taken modulo 2^32
-(defmacro mem-read (n ea)
-  `(,(ecase n (8 'host-mem-read8) (16 'host-mem-read16) (32 'host-mem-read32)
-              (64 'host-mem-read64) (128 'host-mem-read128))
-    (ldb (byte 32 0) ,ea)))
+;;; ---- byte order (docs/norm.md, topic 8) ----------------------------------------
+;;;
+;;; The order in which an n-bit HOST-MEM-READ assembles bytes is the core
+;;; memory's layout, *MEM-LAYOUT*: the host's concern, a build constant
+;;; (:be today). Every access says its own byte order, and the expansion
+;;; swaps exactly when that order differs from the layout.
 
-(defmacro mem-write (n ea value)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *mem-layout* :be "the byte order of the core memory's n-bit accesses: :be or :le")
+
+  (defun mem-order-key (order env)
+    "ORDER (:be, :le, :big, :little, or a form that expands to one in ENV) as :be or :le"
+    (let ((o (if (keywordp order) order (static-value order env))))
+      (ecase o ((:be :big) :be) ((:le :little) :le))))
+
+  (defun mem-swap-p (n order env)
+    (and (> n 8) (not (eq (mem-order-key order env) *mem-layout*)))))
+
+;; (mem-read n ea [order]) / (mem-write n ea value [order]): an n-bit access
+;; in byte order ORDER (:be or :le; a model form; default :be, the
+;; pre-norm spelling), n one of 8 16 32 64 128; ea is taken modulo 2^32
+(defmacro mem-read (n ea &optional (order :be) &environment env)
+  (let ((read `(,(ecase n (8 'host-mem-read8) (16 'host-mem-read16) (32 'host-mem-read32)
+                         (64 'host-mem-read64) (128 'host-mem-read128))
+                (ldb (byte 32 0) ,ea))))
+    (if (mem-swap-p n order env) `(bswap ,n ,read) read)))
+
+(defmacro mem-write (n ea value &optional (order :be) &environment env)
   `(,(ecase n (8 'host-mem-write8) (16 'host-mem-write16) (32 'host-mem-write32)
               (64 'host-mem-write64) (128 'host-mem-write128))
-    (ldb (byte 32 0) ,ea) (ldb (byte ,n 0) ,value)))
+    (ldb (byte 32 0) ,ea)
+    ,(if (mem-swap-p n order env) `(bswap ,n (ldb (byte ,n 0) ,value)) `(ldb (byte ,n 0) ,value))))
+
+;;; ---- the ISA's memory ---------------------------------------------------------------
+;;;
+;;;   (defmem mips :order :le :addr-width 32 [:bus mips-bus])
+;;;   (mem n a) (set-mem n a v)   an access in the ISA's order at (ea a)
+;;;   (ea x)                      (wrap addr-width x): the effective address
+;;;   (mem-order)                 the ISA's order, :be or :le
+;;; With :bus PREFIX, (mem 32 a) is (PREFIX-read32 (wrap 32 a)) and (set-mem
+;;; 32 a v) (PREFIX-write32 (wrap 32 a) (wrap 32 v)): a machine's bus, whose
+;;; functions read and write values in the ISA's order.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *mems* (make-hash-table :test 'eq) "state type -> its memory plist")
+
+  (defun find-mem (key &optional (errorp t))
+    (or (gethash (isa-key key) *mems*)
+        (and errorp (error "no memory is declared for ~S (DEFMEM)" key))))
+
+  (defun env-mem (env form) (find-mem (isa-in-scope env form)))
+
+  (defun bus-fn (prefix dir n)
+    (intern (format nil "~A-~A~D" (symbol-name prefix) dir n) (symbol-package prefix))))
+
+(defmacro defmem (state &key (order :be) (addr-width 32) bus)
+  "declare the memory of the ISA of state type STATE: its byte ORDER (a
+   keyword or a model form), ADDR-WIDTH, and optionally a machine's BUS"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setf (gethash ',state *mems*) '(:order ,order :addr-width ,addr-width :bus ,bus))
+     ',state))
+
+(defmacro ea (x &environment env)
+  `(wrap ,(getf (env-mem env `(ea ,x)) :addr-width) ,x))
+
+(defmacro mem-order (&environment env)
+  (mem-order-key (getf (env-mem env '(mem-order)) :order) env))
+
+(defmacro mem (n a &environment env)
+  (let ((m (env-mem env `(mem ,n))))
+    (if (getf m :bus)
+        `(,(bus-fn (getf m :bus) "READ" n) (wrap 32 ,a))
+        `(mem-read ,n (ea ,a) ,(mem-order-key (getf m :order) env)))))
+
+(defmacro set-mem (n a v &environment env)
+  (let ((m (env-mem env `(set-mem ,n))))
+    (if (getf m :bus)
+        `(,(bus-fn (getf m :bus) "WRITE" n) (wrap 32 ,a) (wrap ,n ,v))
+        `(mem-write ,n (ea ,a) ,v ,(mem-order-key (getf m :order) env)))))
 
 ;; a 64-bit FNV-1a hash of BYTES of guest memory at EA: what a cache of
 ;; data derived from guest memory (textures) compares to see a change

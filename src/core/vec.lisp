@@ -43,3 +43,37 @@
 (defmacro vsplat (w x)
   (let ((v (gensym "V")) (i (gensym "I")))
     `(let ((,v ,x)) (vlanes ,w (,i) ,v))))
+
+;;; ---- the lane numbering (docs/norm.md, topic 5) ----------------------------------
+;;;
+;;; The canonical numbering is LSB-0: lane 0 is the least significant W
+;;; bits, as the core numbers bits, whatever the vector's total width (128,
+;;; 256, a 64-bit half). Big-endian element numbering (PowerPC VMX, the SPU,
+;;; the kit's SPIR-V composites) is a view of it with the total width given.
+;;; LANE, SET-LANE and VLANES above number big-endian: deprecated spellings
+;;; of the -BE forms, until every ISA spells its lanes with -LE or -BE; then
+;;; they become the canonical names.
+
+;; lane i (LSB-0) of width w of v
+(defmacro lane-le (w v i) `(ldb (byte ,w (* ,w ,i)) ,v))
+
+;; v with lane i (LSB-0) of width w replaced by x (truncated to w bits)
+(defmacro set-lane-le (w v i x) `(dpb ,x (byte ,w (* ,w ,i)) ,v))
+
+;; (vlanes-le w n (i) expr): the n-lane vector whose lane i (LSB-0) is (wrap w expr)
+(defmacro vlanes-le (w n (i) expr)
+  `(logior ,@(loop for k below n
+                   collect `(ash (ldb (byte ,w 0) (let ((,i ,k)) (declare (ignorable ,i)) ,expr))
+                                 ,(* w k)))))
+
+;; element i of width w, numbered from the most significant, of a TOTAL-bit v
+(defmacro lane-be (w v i &optional (total 128))
+  `(lane-le ,w ,v (- ,(1- (floor total w)) ,i)))
+
+(defmacro set-lane-be (w v i x &optional (total 128))
+  `(set-lane-le ,w ,v (- ,(1- (floor total w)) ,i) ,x))
+
+;; (vlanes-be w (i) expr &optional total): element i (from the most significant) is (wrap w expr)
+(defmacro vlanes-be (w (i) expr &optional (total 128))
+  (let ((n (floor total w)) (k (gensym "K")))
+    `(vlanes-le ,w ,n (,k) (let ((,i (- ,(1- n) ,k))) (declare (ignorable ,i)) ,expr))))

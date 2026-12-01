@@ -23,11 +23,16 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/bits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/float.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/vec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/undef.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/native.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/console.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/isa.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/model.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/regs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/exc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/texfmt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/shade.lisp

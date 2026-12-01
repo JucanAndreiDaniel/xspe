@@ -164,7 +164,7 @@
            (multiple-value-bind (v w2) (sx a env w) (setq w w2) (push v args)))
          (let ((call (cons (car form) (nreverse args))))
            ;; a read of a place written before reads what was written
-           (let ((written (and (or (eq (car call) :reg) (member (car call) *pure-fns*)
+           (let ((written (and (or (member (car call) '(:reg :rf :flag)) (member (car call) *pure-fns*)
                                    (and (eq (car call) 'aref) (consp (second call))
                                         (member (car (second call)) *pure-fns*)))
                                (assoc (if (eq (car call) :reg) call (list :place call)) w :test #'equal))))
@@ -199,8 +199,10 @@
           ((equal a b) a)
           (t `(if ,test ,a ,b))))
 
-  (defparameter *effectful-vocabulary* '("MEM-WRITE")
-    "core vocabulary forms that have an effect (guest memory writes)")
+  (defparameter *effectful-vocabulary*
+    '("MEM-WRITE" "SET-MEM" "RAISE" "BRANCH-TO" "NULLIFY" "SET-REG-LOAD" "END-BLOCK")
+    "core vocabulary forms that have an effect (guest memory writes, an
+     exception, a write of the next pc, the end of a block: docs/norm.md)")
 
   (defun effectful-p (f)
     (and (symbolp f) (not (keywordp f)) (not (member f *pure-fns*))
@@ -236,6 +238,57 @@
                               (t :unknown)))
                   out))))
       out))
+
+  ;; ---- trap conditions, for every ISA (docs/norm.md, topic 3) -------------------
+  ;; An instruction that raises on data is written (if TEST (raise ...) BODY):
+  ;; SPLIT-TRAPS reads it as BODY under the trap condition TEST, so the value
+  ;; is BODY's when no TEST holds and the plan carries the conditions (a
+  ;; recompiler tests them and leaves for the interpreter, which raises).
+
+  (defun trap-raise-p (x)
+    "a raise: core's (raise kind ...); the pre-norm (setf (X-exc cpu) code)
+     of an ISA's own RAISE once expanded; or a PROGN of state writes ending
+     in one (MIPS's RAISE-ADDRESS: BadVAddr, then the exception): what the
+     exception records happens only when it is raised, so it belongs to the
+     trap, not to the instruction's result"
+    (and (consp x)
+         (or (and (symbolp (car x)) (eq (symbol-package (car x)) (find-package :core))
+                  (string= (symbol-name (car x)) "RAISE"))
+             (and (eq (car x) 'setf) (= (length x) 3) (consp (second x)) (symbolp (car (second x)))
+                  (let ((n (symbol-name (car (second x)))))
+                    (and (> (length n) 4) (string= (subseq n (- (length n) 4)) "-EXC"))))
+             (and (eq (car x) 'progn) (cdr x)
+                  (trap-raise-p (car (last x)))
+                  (every (lambda (y) (and (consp y) (eq (car y) 'setf))) (butlast (cdr x)))))))
+
+  (defun trap-cond (test)
+    "a marker: symexec records the call (with TEST over the instruction's
+     inputs) as an effect, which SYMEXEC-TRAPS takes out as a trap condition"
+    test)
+
+  (defun split-traps (forms)
+    "FORMS with each (if TEST (raise ...) ELSE) replaced by (progn
+     (trap-cond TEST) ELSE), and (when TEST (raise ...)) by (trap-cond TEST)"
+    (labels ((walk (x)
+               (cond ((atom x) x)
+                     ((eq (car x) 'quote) x)
+                     ((and (eq (car x) 'if) (= (length x) 4) (trap-raise-p (third x)))
+                      (list 'progn (list 'trap-cond (walk (second x))) (walk (fourth x))))
+                     ((and (eq (car x) 'if) (= (length x) 3) (trap-raise-p (third x)))
+                      (list 'trap-cond (walk (second x))))
+                     ((and (eq (car x) 'when) (= (length x) 3) (trap-raise-p (third x)))
+                      (list 'trap-cond (walk (second x))))
+                     (t (mapcar #'walk x)))))
+      (mapcar #'walk forms)))
+
+  (defun symexec-traps (forms)
+    "what the canonical FORMS write when no trap condition holds (SYMEXEC of
+     SPLIT-TRAPS), latest first, and their trap conditions in order"
+    (let ((w (symexec (split-traps forms))))
+      (values (remove-if (lambda (x) (equal (car x) '(:effect trap-cond))) w)
+              (loop for x in (reverse w)
+                    when (equal (car x) '(:effect trap-cond))
+                      collect (if (eq (cdr x) :unknown) :unknown (second (cdr x)))))))
 
   (defun symexec (body &optional env)
     "-> the writes of BODY (alist place -> expression), latest first, and the
