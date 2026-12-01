@@ -353,10 +353,11 @@
 ;;; the .i forms interlock with a running micro program; with none running
 ;;; (this file runs none) they are the plain moves
 
-(defmacro vfq (r) `(logior (vf ,r 0) (ash (vf ,r 1) 32) (ash (vf ,r 2) 64) (ash (vf ,r 3) 96)))
+;; vf R as a 128-bit value, lanes x y z w from the least significant (lane-le)
+(defmacro vfq (r) `(vlanes-le 32 4 (l) (vf ,r l)))
 (defmacro set-vfq (r v)
   `(let ((x ,v))
-     ,@(loop for l below 4 collect `(set-vf ,r ,l (bit-field x ,(* 32 l) 32)))))
+     ,@(loop for l below 4 collect `(set-vf ,r ,l (lane-le 32 x ,l)))))
 
 (defmacro qmfc2-body () '(set-gprq rt (vfq fs)))
 (defmacro qmtc2-body () '(set-vfq fs (gprq rt)))
