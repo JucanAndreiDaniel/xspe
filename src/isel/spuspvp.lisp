@@ -16,7 +16,7 @@
   (defun spu-lane-map (insn)
     "-> lane params, lane body and operands of INSN's 32-bit lane map, as
      SPU-TILINGS reads it; nil when it has none"
-    (let* ((body (mapcar #'canon (insn-body insn)))
+    (let* ((body (insn-canon insn))
            (fields (mapcar #'first (insn-fields insn)))
            (form (and (= (length body) 1) (car body))))
       (when (and (consp form) (eq (car form) 'setf) (equal (car (second form)) :reg)

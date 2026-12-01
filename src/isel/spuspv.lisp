@@ -58,9 +58,10 @@
       (sort r #'string< :key #'car)))
 
   (defun fpscr-write-p (form)
-    "a write of the SPU's FPSCR (the float instructions' status flags)"
-    (and (consp form) (eq (car form) 'setf) (consp (second form)) (symbolp (car (second form)))
-         (string= (symbol-name (car (second form))) "SPU-FPSCR")))
+    "a write of the SPU's FPSCR (the float instructions' status flags): the
+     register (:rf fpscr) as CANON reads it"
+    (and (consp form) (eq (car form) 'setf) (consp (second form))
+         (eq (car (second form)) :rf) (string= (symbol-name (second (second form))) "FPSCR")))
 
   (defun spu-lane-map-body (insn)
     "INSN's body canonical, progns flattened, without its FPSCR flag writes:
@@ -68,7 +69,7 @@
      extended-range float instructions (fa, csflt, frest ...) are not
      modelled on the GPU"
     (labels ((flat (f) (if (and (consp f) (eq (car f) 'progn)) (mapcan #'flat (cdr f)) (list f))))
-      (remove-if #'fpscr-write-p (mapcan #'flat (mapcar #'canon (insn-body insn))))))
+      (remove-if #'fpscr-write-p (mapcan #'flat (insn-canon insn)))))
 
   (defun spu-matches ()
     "for each SPU instruction: (name kind detail): :match with (op operands...),
