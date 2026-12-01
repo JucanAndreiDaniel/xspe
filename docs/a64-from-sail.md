@@ -3,7 +3,7 @@
 ScarletNX keeps three instruction sets in Sail: A64 (sail-arm's model, cut
 to the instructions it recompiles, `src/common/cpu/aarch64/sail/a64.sail`
 with its fixups `nx.sail`), and the Switch GPU's SM53 and SM86
-(`src/nx/gpu/shader/sail/`). This note says how lisp-ps3 gets
+(`src/nx/gpu/shader/sail/`). This note says how xspe gets
 `src/isa/sm53`, `src/isa/sm86` and `src/isa/a64` from them.
 
 ## What is generated and what is written by hand
@@ -61,7 +61,7 @@ field that overlaps one already placed stays unnamed, and the stub says
 
 ## Mapping, per source
 
-| Sail | lisp-ps3 |
+| Sail | xspe |
 |---|---|
 | a decode clause, or a roots `op` line's opcode | one `definsn` (an encoding with the size fields fixed: A64's `sf`, `size`, `Q` as separate instructions, so that each body has one width) |
 | `Field(lo, n)`, a decode clause's `Slice(__opcode, lo, n)` | a field `name:n` of the encoding string |
@@ -117,7 +117,7 @@ CTR_EL0, CNTFRQ_EL0) are state slots, not primitives.
 
 * **No pin.** The description goes its own way from ScarletNX's Sail after
   the scaffold. `gen/enc.lisp` and `gen/stubs.lisp` are committed; a rerun
-  of sailscaf (`LPS3_SCARLETNX_DIR`, targets `sm53-regen`, `sm86-regen`)
+  of sailscaf (`XSPE_SCARLETNX_DIR`, targets `sm53-regen`, `sm86-regen`)
   rewrites the encodings and writes stubs only where no stubs file is.
 * **Readable fields.** The names files (`tools/sailscaf/sm53.names`,
   `sm86.names`) give the manual's names (scarletnx.github.io/manual: Rd,

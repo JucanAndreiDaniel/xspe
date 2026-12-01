@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # sailscaf: ScarletNX's Sail and decode files -> src/isa/<isa>/gen/enc.lisp and gen/stubs.lisp (docs/a64-from-sail.md).
 # Both are committed and people work on them: the stubs become the semantics by hand, and sailscaf writes a stubs file
-# only where none is. A run is rare, from a ScarletNX checkout that LPS3_SCARLETNX_DIR names; the input is not pinned
-# (the description goes its own way from ScarletNX's Sail after the scaffold). Built only with -DLPS3_REGEN=ON.
+# only where none is. A run is rare, from a ScarletNX checkout that XSPE_SCARLETNX_DIR names; the input is not pinned
+# (the description goes its own way from ScarletNX's Sail after the scaffold). Built only with -DXSPE_REGEN=ON.
 add_executable(sailscaf sailscaf.c parse.c support.c)
 target_compile_definitions(sailscaf PRIVATE _DEFAULT_SOURCE)
 target_compile_options(sailscaf PRIVATE -Wall -Wextra -Wno-unused-parameter)
 
-set(LPS3_SCARLETNX_DIR "" CACHE PATH "a ScarletNX checkout, the input of sailscaf (not pinned)")
-if(LPS3_SCARLETNX_DIR)
-    set(sg_dir ${LPS3_SCARLETNX_DIR}/src/nx/gpu/shader)
+set(XSPE_SCARLETNX_DIR "" CACHE PATH "a ScarletNX checkout, the input of sailscaf (not pinned)")
+if(XSPE_SCARLETNX_DIR)
+    set(sg_dir ${XSPE_SCARLETNX_DIR}/src/nx/gpu/shader)
     set(sm53_sail gpu sm53 lut3 sm53_thread sm53_flow sm53_io sm53_memory sm53_int sm53_float sm53_texture)
     list(TRANSFORM sm53_sail PREPEND ${sg_dir}/sail/)
     list(TRANSFORM sm53_sail APPEND .sail)

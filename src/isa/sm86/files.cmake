@@ -3,7 +3,7 @@
 # the encodings from ScarletNX's Sail and decode file (gen/, tools/sailscaf),
 # one warp's state and the guest role (exec). No semantics yet: gen/stubs.lisp
 # (not loaded) is the scaffold they are written from.
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defsm.lisp

@@ -3,7 +3,7 @@
 # the encodings from ScarletNX's Sail and decode file (gen/, tools/sailscaf),
 # hand-written semantics for a few instructions, and the guest role (exec).
 # gen/stubs.lisp is not loaded: it is the scaffold the semantics are copied from.
-list(APPEND LPS3_LISP
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defsm.lisp
