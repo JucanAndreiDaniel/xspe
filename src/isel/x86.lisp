@@ -39,6 +39,12 @@
   (defun x86-flag-p (x)
     (and (symbolp x) (member (symbol-name x) *x86-flag-names* :test #'string=)))
 
+  (defparameter *x86-implicit-gprs* '("RAX" "RCX" "RDX" "RBX" "RSI" "RDI")
+    "the registers a form may read or write without naming them as operands")
+
+  (defun x86-implicit-gpr-p (x)
+    (and (symbolp x) (member (symbol-name x) *x86-implicit-gprs* :test #'string=)))
+
   (defun x86-operand-kind (o)
     "o = (name role class width access . options): :i64 for a register (an
      8-, 16- or 32-bit one reads the low bits of its 64-bit register),
@@ -127,8 +133,12 @@
                                (cons (first o)
                                      (if (and (eq o mem) (not store)) `(x86-mem ,(x86-mem-width o) addr) (first o))))
                              ops))
-          (declare (ignore w))
           (let ((e (second (assoc (first dest) env))))
+            ;; a destination the body leaves as it was is not a result (the
+            ;; one-operand IMUL writes RDX:RAX, not its r/m), and a form that
+            ;; writes a register it does not name would clobber it unseen
+            (when (or (eq e (first dest)) (some (lambda (p) (x86-implicit-gpr-p (car p))) w))
+              (setq e nil))
             ;; a narrower operand reads the low bits of its register; a
             ;; 32-bit result is zero-extended into the 64-bit register
             (when (and e (not (eq e :unknown)))
