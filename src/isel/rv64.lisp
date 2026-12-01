@@ -41,7 +41,7 @@
   (defun rv64-writes (insn &optional (assume (rv64-assumptions insn)))
     "what INSN writes (symexec) under the field values ASSUME"
     (let ((*assume* assume))
-      (symexec (mapcar #'canon (insn-body insn)))))
+      (symexec (insn-canon insn))))
 
   (defun rv64-normal (e insn)
     "E as a register value in normal form: (:reg r) is 64 bits, a field of

@@ -11,7 +11,7 @@
 
 (defun rv64-illegal (cpu insn)
   (declare (type rv64 cpu) (type (unsigned-byte 32) insn) (ignore insn))
-  (setf (rv64-exc cpu) +exc-illegal+))
+  (with-isa (rv64) (raise :illegal)))
 
 ;; (rv64-execute cpu insn) and (rv64-decode insn) -> the instruction's index
 ;; or -1, decision trees made from the DEFRV encodings (src/core/isa.lisp)
@@ -25,11 +25,12 @@
 
 (defun rv64-step (cpu)
   (declare (type rv64 cpu))
-  (let ((insn (rv64-fetch (rv64-pc cpu))))
-    (setf (rv64-npc cpu) (wrap 64 (+ (rv64-pc cpu) 4)))
-    (rv64-execute cpu insn)
-    (when (= (rv64-exc cpu) 0)
-      (setf (rv64-pc cpu) (rv64-npc cpu)))))
+  (with-isa (rv64)
+    (let ((insn (rv64-fetch (insn-pc))))
+      (step-begin)
+      (rv64-execute cpu insn)
+      (when (= (rv64-exc cpu) 0)
+        (step-end)))))
 
 ;; step until pc = STOP, an exception is pending, or MAX steps ran; -> the
 ;; number of steps (the contract of ppu-run, which a recompiler's run loop
