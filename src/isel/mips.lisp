@@ -165,12 +165,20 @@
 
   ;; ---- tiles ---------------------------------------------------------------------
 
+  (defun reads-other-state-p (x)
+    "does X read a register other than a GPR ((:rf F ...), (:flag F ...): HI,
+     LO, coprocessor registers), which MIPS tiles and pairs do not carry as operands?"
+    (and (consp x) (not (eq (car x) 'quote))
+         (or (member (car x) '(:rf :flag)) (some #'reads-other-state-p x))))
+
   (defun mips-result (insn)
     "-> the key of INSN's one write ((:reg f) or (:effect mem-write)), its
-     value, and the trap conditions; nil when it writes anything else"
+     value, and the trap conditions; nil when it writes anything else, or
+     reads a register other than a GPR"
     (multiple-value-bind (w traps) (mips-writes insn)
       (let ((key (car (first w))) (e (cdr (first w))))
         (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
+                   (not (reads-other-state-p e)) (notany #'reads-other-state-p traps)
                    (or (and (eq (car key) :reg) (symbolp (second key)))
                        (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
           (values key e traps)))))

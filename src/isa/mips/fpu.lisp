@@ -38,7 +38,6 @@
 
 ;;; ---- registers and flags ------------------------------------------------------------
 
-(defmacro fpr (n) `(aref (mips-fpr cpu) ,n))
 
 (defconstant +fcr-c+ #x800000)
 
@@ -55,11 +54,12 @@
   (let ((f (logand flags track)))
     (logior (logand fcr (wrap 32 (lognot (ef-cur track)))) (ef-cur f) (ef-sticky f))))
 
-;; DEST <- the low 32 bits of R (an eefloat result), the flags of TRACK updated
+;; DEST, a register ((reg fpr fd), (reg facc)), <- the low 32 bits of R (an
+;; eefloat result), the flags of TRACK updated
 (defmacro fpu-set (dest r track)
   `(let ((v ,r))
-     (setf ,dest (wrap 32 v)
-           (mips-fcr31 cpu) (ee-fcr31 (mips-fcr31 cpu) (bit-field v 32 4) ,track))))
+     (set-reg ,@(cdr dest) (wrap 32 v))
+     (set-reg fcr31 (ee-fcr31 (reg fcr31) (bit-field v 32 4) ,track))))
 
 (defconstant +ef-ou+ 3)                 ; O and U
 (defconstant +ef-di+ 12)                ; D and I
@@ -73,100 +73,97 @@
 ;;; ---- moves ([EECORE] MFC1 MTC1 CFC1 CTC1 LWC1 SWC1 MOV.S) ----------------------------
 
 (defmips mfc1 (:only :r5900) (:asm "mfc1" rt fs) (:doc "Move Word from Floating Point")
-  (set-gpr rt (reg32 (fpr fs))))
+  (set-reg gpr rt (reg32 (reg fpr fs))))
 (defmips mtc1 (:only :r5900) (:asm "mtc1" rt fs) (:doc "Move Word to Floating Point")
-  (setf (fpr fs) (wrap 32 (gpr rt))))
+  (set-reg fpr fs (wrap 32 (reg gpr rt))))
 (defmips cfc1 (:only :r5900) (:asm "cfc1" rt rd) (:doc "Move Control Word from Floating Point")
-  (set-gpr rt (reg32 (case rd (31 (mips-fcr31 cpu)) (0 #x2E00) (t 0)))))
+  (set-reg gpr rt (reg32 (case rd (31 (reg fcr31)) (0 #x2E00) (t 0)))))
 (defmips ctc1 (:only :r5900) (:asm "ctc1" rt rd) (:doc "Move Control Word to Floating Point")
-  (when (= rd 31) (setf (mips-fcr31 cpu) (wrap 32 (gpr rt)))))
+  (when (= rd 31) (set-reg fcr31 (wrap 32 (reg gpr rt)))))
 
 (defmips lwc1 (:only :r5900) (:asm "lwc1" ft (simm imm) rs) (:doc "Load Word to Floating Point")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise +exc-adel+)
-        (setf (fpr ft) (mips-load 32 a)))))
+        (set-reg fpr ft (mips-load 32 a)))))
 (defmips swc1 (:only :r5900) (:asm "swc1" ft (simm imm) rs) (:doc "Store Word from Floating Point")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise +exc-ades+)
-        (mips-store 32 a (fpr ft)))))
+        (mips-store 32 a (reg fpr ft)))))
 
 (defmips mov.s (:only :r5900) (:asm "mov.s" fd fs) (:doc "Floating Point Move")
-  (setf (fpr fd) (fpr fs)))
+  (set-reg fpr fd (reg fpr fs)))
 
 ;;; ---- arithmetic ([EECORE] ADD.S SUB.S MUL.S DIV.S SQRT.S RSQRT.S ABS.S NEG.S) ---------
 
 (defmips add.s (:only :r5900) (:asm "add.s" fd fs ft) (:doc "Floating Point Add")
-  (fpu-set (fpr fd) (ee-fadd (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fadd (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips sub.s (:only :r5900) (:asm "sub.s" fd fs ft) (:doc "Floating Point Subtract")
-  (fpu-set (fpr fd) (ee-fsub (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fsub (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips mul.s (:only :r5900) (:asm "mul.s" fd fs ft) (:doc "Floating Point Multiply")
-  (fpu-set (fpr fd) (ee-fmul (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips div.s (:only :r5900) (:asm "div.s" fd fs ft) (:doc "Floating Point Divide")
-  (fpu-set (fpr fd) (ee-fdiv (fpr fs) (fpr ft)) (logior +ef-ou+ +ef-di+)))
+  (fpu-set (reg fpr fd) (ee-fdiv (reg fpr fs) (reg fpr ft)) (logior +ef-ou+ +ef-di+)))
 (defmips sqrt.s (:only :r5900) (:asm "sqrt.s" fd ft) (:doc "Floating Point Square Root")
-  (fpu-set (fpr fd) (ee-fsqrt (fpr ft)) +ef-di+))
+  (fpu-set (reg fpr fd) (ee-fsqrt (reg fpr ft)) +ef-di+))
 (defmips rsqrt.s (:only :r5900) (:asm "rsqrt.s" fd fs ft) (:doc "Floating Point Reciprocal Square Root")
-  (fpu-set (fpr fd) (ee-frsqrt (fpr fs) (fpr ft)) (logior +ef-ou+ +ef-di+)))
+  (fpu-set (reg fpr fd) (ee-frsqrt (reg fpr fs) (reg fpr ft)) (logior +ef-ou+ +ef-di+)))
 
 ;; ABS.S, NEG.S: the sign bit only; O and U cleared
 (defmips abs.s (:only :r5900) (:asm "abs.s" fd fs) (:doc "Floating Point Absolute Value")
-  (fpu-set (fpr fd) (logand (fpr fs) #x7FFFFFFF) +ef-ou+))
+  (fpu-set (reg fpr fd) (logand (reg fpr fs) #x7FFFFFFF) +ef-ou+))
 (defmips neg.s (:only :r5900) (:asm "neg.s" fd fs) (:doc "Floating Point Negate")
-  (fpu-set (fpr fd) (ee-fneg (fpr fs)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fneg (reg fpr fs)) +ef-ou+))
 
 ;;; ---- the accumulator ([EECORE] ADDA.S SUBA.S MULA.S MADD.S MSUB.S MADDA.S MSUBA.S) ---
 
 (defmips adda.s (:only :r5900) (:asm "adda.s" fs ft) (:doc "Floating Point Add to Accumulator")
-  (fpu-set (mips-facc cpu) (ee-fadd (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg facc) (ee-fadd (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips suba.s (:only :r5900) (:asm "suba.s" fs ft) (:doc "Floating Point Subtract to Accumulator")
-  (fpu-set (mips-facc cpu) (ee-fsub (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg facc) (ee-fsub (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips mula.s (:only :r5900) (:asm "mula.s" fs ft) (:doc "Floating Point Multiply to Accumulator")
-  (fpu-set (mips-facc cpu) (ee-fmul (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg facc) (ee-fmul (reg fpr fs) (reg fpr ft)) +ef-ou+))
 ;; MADD.S: "fd <- ACC + fs * ft"; MSUB.S: "fd <- ACC - fs * ft"
 (defmips madd.s (:only :r5900) (:asm "madd.s" fd fs ft) (:doc "Floating Point Multiply-Add")
-  (fpu-set (fpr fd) (fpu-madd (mips-facc cpu) (fpr fs) (fpr ft) nil) +ef-ou+))
+  (fpu-set (reg fpr fd) (fpu-madd (reg facc) (reg fpr fs) (reg fpr ft) nil) +ef-ou+))
 (defmips msub.s (:only :r5900) (:asm "msub.s" fd fs ft) (:doc "Floating Point Multiply-Subtract")
-  (fpu-set (fpr fd) (fpu-madd (mips-facc cpu) (fpr fs) (fpr ft) t) +ef-ou+))
+  (fpu-set (reg fpr fd) (fpu-madd (reg facc) (reg fpr fs) (reg fpr ft) t) +ef-ou+))
 (defmips madda.s (:only :r5900) (:asm "madda.s" fs ft) (:doc "Floating Point Multiply-Add to Accumulator")
-  (fpu-set (mips-facc cpu) (fpu-madd (mips-facc cpu) (fpr fs) (fpr ft) nil) +ef-ou+))
+  (fpu-set (reg facc) (fpu-madd (reg facc) (reg fpr fs) (reg fpr ft) nil) +ef-ou+))
 (defmips msuba.s (:only :r5900) (:asm "msuba.s" fs ft) (:doc "Floating Point Multiply-Subtract to Accumulator")
-  (fpu-set (mips-facc cpu) (fpu-madd (mips-facc cpu) (fpr fs) (fpr ft) t) +ef-ou+))
+  (fpu-set (reg facc) (fpu-madd (reg facc) (reg fpr fs) (reg fpr ft) t) +ef-ou+))
 
 ;;; ---- maximum, minimum ([EECORE] MAX.S MIN.S): O and U cleared ------------------------
 
 (defmips max.s (:only :r5900) (:asm "max.s" fd fs ft) (:doc "Floating Point Maximum")
-  (fpu-set (fpr fd) (ee-fmax (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fmax (reg fpr fs) (reg fpr ft)) +ef-ou+))
 (defmips min.s (:only :r5900) (:asm "min.s" fd fs ft) (:doc "Floating Point Minimum")
-  (fpu-set (fpr fd) (ee-fmin (fpr fs) (fpr ft)) +ef-ou+))
+  (fpu-set (reg fpr fd) (ee-fmin (reg fpr fs) (reg fpr ft)) +ef-ou+))
 
 ;;; ---- conversions ([EECORE] CVT.S.W CVT.W.S) -----------------------------------------
 
 (defmips cvt.s.w (:only :r5900) (:asm "cvt.s.w" fd fs) (:doc "Fixed-point Convert to Single Floating Point")
-  (setf (fpr fd) (wrap 32 (ee-fcvt-sw (fpr fs)))))
+  (set-reg fpr fd (wrap 32 (ee-fcvt-sw (reg fpr fs)))))
 ;; CVT.W.S (binutils' trunc.w.s for the R5900): toward zero, saturating
 (defmips trunc.w.s (:only :r5900) (:asm "cvt.w.s" fd fs) (:doc "Floating Point Convert to Word Fixed-point")
-  (setf (fpr fd) (ee-fcvt-ws (fpr fs))))
+  (set-reg fpr fd (ee-fcvt-ws (reg fpr fs))))
 
 ;;; ---- compares and branches ([EECORE] C.F.S C.EQ.S C.LT.S C.LE.S BC1F BC1T BC1FL BC1TL)
 ;;; compare as numbers (denormals and both zeros equal), C <- the result
 
-(defmacro set-fcc (test)
-  `(setf (mips-fcr31 cpu) (if ,test
-                              (logior (mips-fcr31 cpu) +fcr-c+)
-                              (logand (mips-fcr31 cpu) (wrap 32 (lognot +fcr-c+))))))
+(defmacro set-fcc (test) `(set-reg-field fcr31 c (b2i ,test)))
 
 (defmips c.f.s (:only :r5900) (:asm "c.f.s" fs ft) (:doc "Floating Point Compare False")
   (set-fcc nil))
 (defmips c.eq.s (:only :r5900) (:asm "c.eq.s" fs ft) (:doc "Floating Point Compare Equal")
-  (set-fcc (= (ee-feq (fpr fs) (fpr ft)) 1)))
+  (set-fcc (= (ee-feq (reg fpr fs) (reg fpr ft)) 1)))
 (defmips c.lt.s (:only :r5900) (:asm "c.lt.s" fs ft) (:doc "Floating Point Compare Less Than")
-  (set-fcc (= (ee-flt (fpr fs) (fpr ft)) 1)))
+  (set-fcc (= (ee-flt (reg fpr fs) (reg fpr ft)) 1)))
 (defmips c.le.s (:only :r5900) (:asm "c.le.s" fs ft) (:doc "Floating Point Compare Less Than or Equal")
-  (set-fcc (= (ee-fle (fpr fs) (fpr ft)) 1)))
+  (set-fcc (= (ee-fle (reg fpr fs) (reg fpr ft)) 1)))
 
-(defmacro fcc () `(bit-at (mips-fcr31 cpu) 23))
+(defmacro fcc () `(reg-field fcr31 c))
 
 (defmips bc1f (:only :r5900) (:asm "bc1f" (b-rel offset)) (:doc "Branch on FP False")
   (when (= (fcc) 0) (branch-to (branch-target offset))))

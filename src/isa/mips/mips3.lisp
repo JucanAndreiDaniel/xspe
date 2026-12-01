@@ -21,79 +21,79 @@
 ;; DADD: "temp <- GPR[rs] + GPR[rt]; if (64_bit_arithmetic_overflow) then
 ;; SignalException(IntegerOverflow) else GPR[rd] <- temp"
 (defmips dadd (:asm "dadd" rd rs rt) (:doc "Doubleword Add")
-  (if (= (add-overflow 64 (gpr rs) (gpr rt)) 1)
+  (if (= (add-overflow 64 (reg gpr rs) (reg gpr rt)) 1)
       (raise +exc-overflow+)
-      (set-gpr rd (wrap 64 (+ (gpr rs) (gpr rt))))))
+      (set-reg gpr rd (wrap 64 (+ (reg gpr rs) (reg gpr rt))))))
 
 ;; DADDU: "GPR[rd] <- GPR[rs] + GPR[rt]" (no overflow exception)
 (defmips daddu (:asm "daddu" rd rs rt) (:doc "Doubleword Add Unsigned")
-  (set-gpr rd (wrap 64 (+ (gpr rs) (gpr rt)))))
+  (set-reg gpr rd (wrap 64 (+ (reg gpr rs) (reg gpr rt)))))
 
 ;; DADDI: "temp <- GPR[rs] + sign_extend(immediate); if
 ;; (64_bit_arithmetic_overflow) then SignalException(IntegerOverflow) else
 ;; GPR[rt] <- temp"
 (defmips daddi (:asm "daddi" rt rs (simm imm)) (:doc "Doubleword Add Immediate")
-  (if (= (add-overflow 64 (gpr rs) (sext 16 imm)) 1)
+  (if (= (add-overflow 64 (reg gpr rs) (sext 16 imm)) 1)
       (raise +exc-overflow+)
-      (set-gpr rt (wrap 64 (+ (gpr rs) (sext 16 imm))))))
+      (set-reg gpr rt (wrap 64 (+ (reg gpr rs) (sext 16 imm))))))
 
 ;; DADDIU: "GPR[rt] <- GPR[rs] + sign_extend(immediate)"
 (defmips daddiu (:asm "daddiu" rt rs (simm imm)) (:doc "Doubleword Add Immediate Unsigned")
-  (set-gpr rt (wrap 64 (+ (gpr rs) (sext 16 imm)))))
+  (set-reg gpr rt (wrap 64 (+ (reg gpr rs) (sext 16 imm)))))
 
 ;; DSUB: "temp <- GPR[rs] - GPR[rt]; if (64_bit_arithmetic_overflow) then
 ;; SignalException(IntegerOverflow) else GPR[rd] <- temp". The overflow of
 ;; a - b is that of a + (-b) with a carry in: a + ~b + 1.
 (defmips dsub (:asm "dsub" rd rs rt) (:doc "Doubleword Subtract")
-  (if (= (add-overflow 64 (gpr rs) (wrap 64 (lognot (gpr rt))) 1) 1)
+  (if (= (add-overflow 64 (reg gpr rs) (wrap 64 (lognot (reg gpr rt))) 1) 1)
       (raise +exc-overflow+)
-      (set-gpr rd (wrap 64 (- (gpr rs) (gpr rt))))))
+      (set-reg gpr rd (wrap 64 (- (reg gpr rs) (reg gpr rt))))))
 
 ;; DSUBU: "GPR[rd] <- GPR[rs] - GPR[rt]"
 (defmips dsubu (:asm "dsubu" rd rs rt) (:doc "Doubleword Subtract Unsigned")
-  (set-gpr rd (wrap 64 (- (gpr rs) (gpr rt)))))
+  (set-reg gpr rd (wrap 64 (- (reg gpr rs) (reg gpr rt)))))
 
 ;;; ---- 64-bit shifts ([MIPSIV] DSLL DSRL DSRA DSLL32 DSRL32 DSRA32 DSLLV DSRLV DSRAV)
 ;;; the 32 forms shift by sa + 32; the variable forms by "GPR[rs]5..0"
 
 (defmips dsll (:asm "dsll" rd rt sa) (:doc "Doubleword Shift Left Logical")
-  (set-gpr rd (wrap 64 (ash (gpr rt) sa))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) sa))))
 
 (defmips dsrl (:asm "dsrl" rd rt sa) (:doc "Doubleword Shift Right Logical")
-  (set-gpr rd (wrap 64 (ash (gpr rt) (- sa)))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) (- sa)))))
 
 (defmips dsra (:asm "dsra" rd rt sa) (:doc "Doubleword Shift Right Arithmetic")
-  (set-gpr rd (wrap 64 (ash (sext 64 (gpr rt)) (- sa)))))
+  (set-reg gpr rd (wrap 64 (ash (sext 64 (reg gpr rt)) (- sa)))))
 
 (defmips dsll32 (:asm "dsll32" rd rt sa) (:doc "Doubleword Shift Left Logical Plus 32")
-  (set-gpr rd (wrap 64 (ash (gpr rt) (+ sa 32)))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) (+ sa 32)))))
 
 (defmips dsrl32 (:asm "dsrl32" rd rt sa) (:doc "Doubleword Shift Right Logical Plus 32")
-  (set-gpr rd (wrap 64 (ash (gpr rt) (- (+ sa 32))))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) (- (+ sa 32))))))
 
 (defmips dsra32 (:asm "dsra32" rd rt sa) (:doc "Doubleword Shift Right Arithmetic Plus 32")
-  (set-gpr rd (wrap 64 (ash (sext 64 (gpr rt)) (- (+ sa 32))))))
+  (set-reg gpr rd (wrap 64 (ash (sext 64 (reg gpr rt)) (- (+ sa 32))))))
 
 (defmips dsllv (:asm "dsllv" rd rt rs) (:doc "Doubleword Shift Left Logical Variable")
-  (set-gpr rd (wrap 64 (ash (gpr rt) (wrap 6 (gpr rs))))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) (wrap 6 (reg gpr rs))))))
 
 (defmips dsrlv (:asm "dsrlv" rd rt rs) (:doc "Doubleword Shift Right Logical Variable")
-  (set-gpr rd (wrap 64 (ash (gpr rt) (- (wrap 6 (gpr rs)))))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rt) (- (wrap 6 (reg gpr rs)))))))
 
 (defmips dsrav (:asm "dsrav" rd rt rs) (:doc "Doubleword Shift Right Arithmetic Variable")
-  (set-gpr rd (wrap 64 (ash (sext 64 (gpr rt)) (- (wrap 6 (gpr rs)))))))
+  (set-reg gpr rd (wrap 64 (ash (sext 64 (reg gpr rt)) (- (wrap 6 (reg gpr rs)))))))
 
 ;;; ---- conditional moves ([MIPSIV] MOVN MOVZ, MIPS IV) ------------------------------
 
 ;; MOVN: "if GPR[rt] /= 0 then GPR[rd] <- GPR[rs]"
 (defmips movn (:asm "movn" rd rs rt) (:doc "Move Conditional on Not Zero")
-  (when (/= (gpr rt) 0)
-    (set-gpr rd (gpr rs))))
+  (when (/= (reg gpr rt) 0)
+    (set-reg gpr rd (reg gpr rs))))
 
 ;; MOVZ: "if GPR[rt] = 0 then GPR[rd] <- GPR[rs]"
 (defmips movz (:asm "movz" rd rs rt) (:doc "Move Conditional on Zero")
-  (when (= (gpr rt) 0)
-    (set-gpr rd (gpr rs))))
+  (when (= (reg gpr rt) 0)
+    (set-reg gpr rd (reg gpr rs))))
 
 ;;; ---- doubleword and unsigned word memory ([MIPSIV] LD SD LWU LDL LDR SDL SDR) ------
 ;;; Little-endian, as the R5900 runs [EECORE] 1.1.
@@ -110,7 +110,7 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
         (raise +exc-ades+)
-        (mips-store 64 a (gpr rt)))))
+        (mips-store 64 a (reg gpr rt)))))
 
 ;; LWU: "GPR[rt] <- 0^32 || memword" (zero-extended)
 (defmips lwu (:asm "lwu" rt (simm imm) rs) (:doc "Load Word Unsigned")
@@ -129,13 +129,13 @@
   (let* ((a (vaddr rs imm))
          (d (mips-load 64 (logand a #xFFFFFFF8)))
          (k (* 8 (- 7 (wrap 3 a)))))
-    (set-gpr-load rt (logior (wrap 64 (ash d k)) (logand (gpr rt) (ones k))))))
+    (set-gpr-load rt (logior (wrap 64 (ash d k)) (logand (reg gpr rt) (ones k))))))
 
 (defmips ldr (:asm "ldr" rt (simm imm) rs) (:doc "Load Doubleword Right")
   (let* ((a (vaddr rs imm))
          (d (mips-load 64 (logand a #xFFFFFFF8)))
          (k (* 8 (wrap 3 a))))
-    (set-gpr-load rt (logior (ash d (- k)) (logand (gpr rt) (wrap 64 (lognot (ones (- 64 k)))))))))
+    (set-gpr-load rt (logior (ash d (- k)) (logand (reg gpr rt) (wrap 64 (lognot (ones (- 64 k)))))))))
 
 ;; SDL/SDR: the mirror images: SDL stores rt's top s+1 bytes at bytes 0..s
 ;; of D, SDR rt's low 8-s bytes at bytes s..7
@@ -143,25 +143,25 @@
   (let* ((a (vaddr rs imm)) (b (logand a #xFFFFFFF8))
          (d (mips-load 64 b))
          (k (* 8 (wrap 3 a))))
-    (mips-store 64 b (logior (ash (gpr rt) (- (- 56 k))) (logand d (wrap 64 (lognot (ones (+ k 8)))))))))
+    (mips-store 64 b (logior (ash (reg gpr rt) (- (- 56 k))) (logand d (wrap 64 (lognot (ones (+ k 8)))))))))
 
 (defmips sdr (:asm "sdr" rt (simm imm) rs) (:doc "Store Doubleword Right")
   (let* ((a (vaddr rs imm)) (b (logand a #xFFFFFFF8))
          (d (mips-load 64 b))
          (k (* 8 (wrap 3 a))))
-    (mips-store 64 b (logior (wrap 64 (ash (gpr rt) k)) (logand d (ones k))))))
+    (mips-store 64 b (logior (wrap 64 (ash (reg gpr rt) k)) (logand d (ones k))))))
 
 ;;; ---- branch likely ([MIPSIV] BEQL BNEL BLEZL BGTZL BLTZL BGEZL BLTZALL BGEZALL) ---
 ;;; "if condition then PC <- PC + target else NullifyCurrentInstruction()":
 ;;; the delay slot runs only when the branch is taken (NULLIFY)
 
 (defmips beql (:asm "beql" rs rt (b-rel offset)) (:doc "Branch on Equal Likely")
-  (if (= (gpr rs) (gpr rt))
+  (if (= (reg gpr rs) (reg gpr rt))
       (branch-to (branch-target offset))
       (nullify)))
 
 (defmips bnel (:asm "bnel" rs rt (b-rel offset)) (:doc "Branch on Not Equal Likely")
-  (if (/= (gpr rs) (gpr rt))
+  (if (/= (reg gpr rs) (reg gpr rt))
       (branch-to (branch-target offset))
       (nullify)))
 
@@ -189,12 +189,12 @@
 ;; the condition reads rs before the link writes r31
 (defmips bltzall (:asm "bltzall" rs (b-rel offset)) (:doc "Branch on Less Than Zero and Link Likely")
   (let ((c (< (sgpr rs) 0)))
-    (set-gpr 31 (reg32 (link-address)))
+    (set-reg gpr 31 (reg32 (link-address)))
     (if c (branch-to (branch-target offset)) (nullify))))
 
 (defmips bgezall (:asm "bgezall" rs (b-rel offset)) (:doc "Branch on Greater Than or Equal to Zero and Link Likely")
   (let ((c (>= (sgpr rs) 0)))
-    (set-gpr 31 (reg32 (link-address)))
+    (set-reg gpr 31 (reg32 (link-address)))
     (if c (branch-to (branch-target offset)) (nullify))))
 
 ;;; ---- traps ([MIPSIV] TEQ TGE TGEU TLT TLTU TNE and the immediate forms, MIPS II) ---
@@ -204,9 +204,9 @@
 ;;; compared as unsigned"). The code field is for the handler only.
 
 (defmips teq (:asm "teq" rs rt code2) (:doc "Trap if Equal")
-  (when (= (gpr rs) (gpr rt)) (raise +exc-trap+)))
+  (when (= (reg gpr rs) (reg gpr rt)) (raise +exc-trap+)))
 (defmips tne (:asm "tne" rs rt code2) (:doc "Trap if Not Equal")
-  (when (/= (gpr rs) (gpr rt)) (raise +exc-trap+)))
+  (when (/= (reg gpr rs) (reg gpr rt)) (raise +exc-trap+)))
 (defmips tge (:asm "tge" rs rt code2) (:doc "Trap if Greater or Equal")
   (when (>= (sgpr rs) (sgpr rt)) (raise +exc-trap+)))
 (defmips tgeu (:asm "tgeu" rs rt code2) (:doc "Trap if Greater or Equal Unsigned")

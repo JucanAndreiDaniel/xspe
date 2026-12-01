@@ -68,13 +68,14 @@
   (defun mips-guest-raw (insn)
     "-> the register field INSN writes (nil for a store), its value, its
      trap conditions, all in the guest's terms; nil when it writes anything
-     else. A load in flight (the R3000A's mips-ldr/mips-ldv) counts as
-     writing its register."
+     else, or reads a register other than a GPR. A load in flight (the
+     R3000A's mips-ldr/mips-ldv) counts as writing its register."
     (multiple-value-bind (w traps) (mips-writes insn)
       (let* ((w (drop-place-reads w))
              (ldr (find '(:place (isa.mips:mips-ldr cpu)) w :key #'car :test #'equal))
              (ldv (find '(:place (isa.mips:mips-ldv cpu)) w :key #'car :test #'equal)))
-        (unless (member :unknown traps)
+        (unless (or (member :unknown traps) (some (lambda (p) (reads-other-state-p (cdr p))) w)
+                    (some #'reads-other-state-p traps))
           (cond
             ((and ldr ldv (= (length w) 2) (symbolp (cdr ldr)) (not (eq (cdr ldv) :unknown)))
              (values (cdr ldr) (cdr ldv) traps t))
