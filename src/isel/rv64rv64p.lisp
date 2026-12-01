@@ -23,9 +23,9 @@
             collect (multiple-value-bind (r us)
                         (timed
                           (let* ((insn (find-insn 'isa.rv64::rv64 name))
-                                 (e (cdr (first (rv64-writes insn))))
+                                 (e (cdr (first (guest-writes insn (guest-assumptions insn)))))
                                  (fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))
-                                 (host (catch 'unprovable (plan-expr plan (rv64-tiles) #'rv64-operand-value))))
+                                 (host (catch 'unprovable (plan-expr plan (insn-tiles 'isa.rv64::rv64) #'rv64-operand-value))))
                             (cond ((eq (car host) :unsupported) host)
                                   (dest (prove-same `(wrap 64 ,e) host :fields fields))
                                   (t (prove-store-same e host :fields fields)))))

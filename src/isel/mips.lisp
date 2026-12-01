@@ -3,21 +3,14 @@
 ;;;;
 ;;;; The host layer of src/isa/mips (docs/isa.md, "As a host"), written once
 ;;;; for every MIPS model (src/isa/mips/model.lisp): a model's tiles are made
-;;;; from that model's own semantics, the ones its interpreter runs, as
-;;;; rv64.lisp makes RV64's. A pair's front-end (mipsmips.lisp) binds them to
-;;;; the generic matcher (tile.lisp: *TILE-SOURCE*, *LEAF-P*, *BIND-TARGET*).
+;;;; from that model's own semantics, the ones its interpreter runs, by the
+;;;; builder every DEFINSN host shares (host.lisp: INSN-TILES, INSN-LEAF-P,
+;;;; INSN-TILE-COST, WIDTH-NORMAL). A pair's front-end (mipsmips.lisp) binds
+;;;; them to the generic matcher (tile.lisp: *TILE-SOURCE*, *LEAF-P*,
+;;;; *BIND-TARGET*). What is MIPS's own here:
 ;;;;
-;;;;  - A tile is an instruction that writes one GPR field (rd or rt) and
-;;;;    nothing else, or guest memory and nothing else, run symbolically
-;;;;    (symexec) with rd, rs, rt nonzero and distinct (r0 is the zero
-;;;;    register: a guard of the plan). Its body is that value; its
-;;;;    parameters are the register fields it reads, kind :i64 (a 64-bit
-;;;;    register, as the R5900's are; a 32-bit model's registers hold
-;;;;    zero-extended values, which its own tiles say), and the fields it
-;;;;    uses as values, kind (:field w) (an unsigned w-bit field, as
-;;;;    encoded: immediates, shift amounts).
 ;;;;  - Exceptions. MIPS instructions raise exceptions on data (an address
-;;;;    error, an overflow): (if TEST (raise ...) BODY). MIPS-SPLIT-TRAPS
+;;;;    error, an overflow): (if TEST (raise ...) BODY). SYMEXEC-TRAPS
 ;;;;    reads such a form as BODY under the trap condition TEST: the value
 ;;;;    is the instruction's when no TEST holds, and the plan carries the
 ;;;;    conditions (a recompiler tests them and leaves for the interpreter,
@@ -26,7 +19,7 @@
 ;;;;    offers trapping tiles only to trapping guest instructions, and
 ;;;;    verification checks that the host traps only where the guest does.
 ;;;;  - 32-bit results. A 32-bit MIPS operation reads its operands modulo
-;;;;    2^32 and writes (wrap 64 (sext 32 v)) [MIPSIV] 1.4. MIPS-TIDY writes
+;;;;    2^32 and writes (wrap 64 (sext 32 v)) [MIPSIV] 1.4. WIDTH-TIDY writes
 ;;;;    every value in a normal form where wraps and sign extensions that do
 ;;;;    not change the bits read are gone (under (sext 32 x) or (wrap 32 x),
 ;;;;    only x's low 32 bits matter through + - * and the logic operations),
@@ -48,11 +41,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(mips-tiles mips-normal mips-tidy mips-writes mips-leaf-p
-            mips-bind-target mips-tile-cost *mips-host*))
-
-  (defun tree-has (x tree)
-    (or (equal x tree) (and (consp tree) (some (lambda (y) (tree-has x y)) tree))))
+  (export '(mips-writes mips-bind-target))
 
   (defun mips-writes (insn &optional (assume (guest-assumptions insn)))
     "what INSN writes when no trap condition holds, latest first, and its trap
@@ -60,110 +49,6 @@
     (guest-writes insn assume :traps t))
 
   ;; ---- the normal form -----------------------------------------------------------
-
-  (defun strip-low (x n)
-    "X with the wraps and sign extensions of width >= N removed where only
-     X's low N bits are read: through + - * and the logic operations and
-     left shifts by a constant"
-    (cond ((atom x) x)
-          ((and (member (car x) '(wrap sext)) (integerp (second x)) (>= (second x) n))
-           (strip-low (third x) n))
-          ((member (car x) '(+ - * logand logior logxor lognot))
-           (cons (car x) (mapcar (lambda (y) (strip-low y n)) (cdr x))))
-          ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-           (list 'ash (strip-low (second x) n) (third x)))
-          (t x)))
-
-  (defun mips-tidy (x)
-    "X in MIPS normal form (see the header), bottom up"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          (t (let ((x (cons (car x) (mapcar #'mips-tidy (cdr x)))))
-               (cond ((and (member (car x) '(wrap sext)) (integerp (second x)))
-                      (let* ((n (second x)) (y (strip-low (third x) n)) (w (uwidth y)))
-                        (cond ((and (eq (car x) 'sext) w (< w n)) y)
-                              ((and (eq (car x) 'wrap) w (<= w n)) y)
-                              (t (list (car x) n y)))))
-                     (t x))))))
-
-  (defun mips-normal (e insn)
-    "E as a register value (or a store) in normal form: (:reg r) is 64 bits,
-     a field of INSN as wide as it is"
-    (let ((*uwidth-leaf* (guest-uwidth-leaf insn)))
-      (flet ((norm (x) (let ((y (simp (mips-tidy (simp x)))))
-                         (loop for z = (simp (mips-tidy y)) until (equal z y) do (setq y z))
-                         y)))
-        (if (and (consp e) (eq (car e) 'mem-write))
-            (list (first e) (second e) (norm (third e)) (norm `(wrap ,(second e) ,(fourth e))))
-            (norm `(wrap 64 ,e))))))
-
-  ;; ---- tiles ---------------------------------------------------------------------
-
-  (defun reads-other-state-p (x)
-    "does X read a register other than a GPR ((:rf F ...), (:flag F ...): HI,
-     LO, coprocessor registers), which MIPS tiles and pairs do not carry as operands?"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (member (car x) '(:rf :flag)) (some #'reads-other-state-p x))))
-
-  (defun mips-result (insn)
-    "-> the key of INSN's one write ((:reg f) or (:effect mem-write)), its
-     value, and the trap conditions; nil when it writes anything else, or
-     reads a register other than a GPR"
-    (multiple-value-bind (w traps) (mips-writes insn)
-      (let ((key (car (first w))) (e (cdr (first w))))
-        (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
-                   (not (reads-other-state-p e)) (notany #'reads-other-state-p traps)
-                   (or (and (eq (car key) :reg) (symbolp (second key)))
-                       (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
-          (values key e traps)))))
-
-  (defun mips-tile (insn)
-    "the tile of INSN (a DEFMIPS instruction of any model), or nil"
-    (multiple-value-bind (key e traps) (mips-result insn)
-      (when key
-        (let* ((store (eq (car key) :effect))
-               (body (mips-normal e insn))
-               (tr (mapcar (lambda (x) (mips-normal `(b2i ,x) insn)) traps))
-               (regs (loop for f in (insn-fields insn)
-                           when (or (tree-has (list :reg (first f)) body) (tree-has (list :reg (first f)) tr))
-                             collect (first f)))
-               (imms (loop for f in (insn-fields insn)
-                           when (and (not (member (first f) regs))
-                                     (or (tree-has (first f) body) (tree-has (first f) tr)))
-                             collect f))
-               (vars (mapcar (lambda (r) (cons (list :reg r) r)) regs)))
-          (list :op (insn-name insn)
-                :rkind (if store :effect :i64)
-                :params (append regs (mapcar #'first imms))
-                :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
-                                (mapcar (lambda (f) (list :field (third f))) imms))
-                :body (sublis vars body :test #'equal)
-                :traps (sublis vars tr :test #'equal))))))
-
-  (defvar *mips-tiles* (make-hash-table :test 'eq) "model ISA -> its tiles")
-
-  (defun mips-tiles (isa)
-    "the tiles of the MIPS model ISA (r5900, r3000a ...)"
-    (or (gethash isa *mips-tiles*)
-        (setf (gethash isa *mips-tiles*) (remove nil (mapcar #'mips-tile (isa-insn-list isa))))))
-
-  (defvar *mips-host* nil "the host model's ISA (r5900 ...), bound by a pair")
-
-  (defun mips-tile-cost (op kind)
-    "no MIPS cost model yet: 1 per tile of *MIPS-HOST*; 2 for one that can trap"
-    (declare (ignore kind))
-    (let ((tl (find op (mips-tiles *mips-host*) :key (lambda (x) (getf x :op)))))
-      (if (and tl (getf tl :traps)) 2 1)))
-
-  (defun mips-leaf-p (expr kind fields)
-    "is EXPR a free operand of KIND: a register for :i64; for (:field w) a
-     guest field of at most w bits (FIELDS: ((name . width) ...)) or a
-     constant in [0, 2^w)"
-    (cond ((eq kind :i64) (and (consp expr) (eq (car expr) :reg)))
-          ((and (consp kind) (eq (car kind) :field))
-           (or (and (integerp expr) (<= 0 expr) (< expr (ash 1 (second kind))))
-               (and (symbolp expr) (let ((w (cdr (assoc expr fields)))) (and w (<= w (second kind)))))))
-          (t nil)))
 
   ;; ---- operands a tile reads only modulo 2^32 ------------------------------------
 
@@ -200,6 +85,6 @@
           (t (let ((u (mod-uses var (getf tile :body))))
                (cond ((and (integerp u) (<= u 32))
                       (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 64))))
-                        (simp (mips-tidy `(wrap 64 (sext 32 ,sub))))))
+                        (simp (width-tidy `(wrap 64 (sext 32 ,sub))))))
                      ((and (integerp u) (<= u 64)) `(wrap 64 ,sub))
                      (t :reject)))))))

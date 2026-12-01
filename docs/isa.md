@@ -536,7 +536,8 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   through `symexec` under the host's field assumptions, keep the forms that
   write **one** register result and nothing else (flags the guest does not
   read fall away) or memory and nothing else, and substitute the operand
-  variables. `rv64-tile` (`src/isel/rv64.lisp`) is about 30 lines.
+  variables. A host written with DEFINSN needs no code of its own for this:
+  `insn-tiles` (`src/isel/host.lisp`) makes MIPS's and RV64's tiles.
   `x86-tile-variant` (`src/isel/ppcx86.lisp`) adds operand widths, the
   zero extension of 32-bit writes, and memory operands.
 * **Kinds** are the host's to define, and they say what may bind:
@@ -550,7 +551,7 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   with a documented default.
 * **Normal form**: guest and host values must be simplified the same way
   before unification. Use `simp` with `*uwidth-leaf*` saying how wide
-  registers and fields are (`rv64-normal`).
+  registers and fields are (`width-normal` in `host.lisp`, for a DEFINSN host).
 * Put the host-side code in `src/isel/<host>.lisp` (its pair name).
   `src/isel/files.cmake` loads it for a build with that host (before the
   pairs) and sets `XSPE_ISEL_<HOST>` in every build for tests. Today x86's
@@ -669,7 +670,7 @@ host (or `qemu-<arch>` user mode) to run the lowered test.
 The pair binds the generic matcher to one guest and one host:
 
 ```lisp
-(let ((*tile-source* #'rv64-tiles) (*leaf-p* #'rv64-leaf-p) ...)
+(let ((*tile-source* (lambda () (insn-tiles 'rv64))) (*leaf-p* #'insn-leaf-p) ...)
   (cover expr (if dest :i64 :effect) leaves (make-hash-table :test 'equal)))
 ```
 

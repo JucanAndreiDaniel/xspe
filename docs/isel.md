@@ -71,6 +71,10 @@ one front-end per pair:
 * `guest.lisp`: the guest side every pair shares, from the instruction and
   its ISA's declarations: the register and flag fields, the assumed field
   values (and the variants), the writes under them, the guards;
+* `host.lisp`: a host written with DEFINSN (MIPS, RV64): its instructions
+  that write one register, or memory, as tiles (`insn-tiles`), the operand
+  kinds and the cost while it has no cost model, one normal form by
+  register width (`width-normal`);
 * `spuspv.lisp` (SPU -> SPIR-V): `spu-matches` finds a single SPIR-V
   operation with the same meaning as an SPU instruction; `spu-tilings`
   covers an SPU lane map with several, cheapest first. A tile is one
