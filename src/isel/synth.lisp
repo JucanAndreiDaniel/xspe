@@ -20,7 +20,7 @@
 ;;;;    operations SPEC's operations or the usual glue (wraps, shifts,
 ;;;;    masks) cover, one per meaning (the cheapest), memory forms only at
 ;;;;    SPEC's own access widths and addresses (a program never reads bytes
-;;;;    the guest does not);
+;;;;    the guest does not), none marked :COVER-ONLY (left to the covers);
 ;;;;  - level 1 applies every component to the starting values, at most
 ;;;;    one operand a constant loaded into a register; level 2 applies one
 ;;;;    more to at least one level-1 value, those tried cheapest first and
@@ -211,7 +211,7 @@
            (best (make-hash-table :test 'equal)) (keys nil))
       (dolist (tl (funcall *tile-source*))
         (let ((body (getf tl :body)) (op (getf tl :op)))
-          (when (and (eq (getf tl :rkind) :i64)
+          (when (and (eq (getf tl :rkind) :i64) (not (getf tl :cover-only))
                      (or compares (not (and (consp op) (eq (car op) :cc))))
                      (every (lambda (o) (or (member o ops) (string= (symbol-name o) "X86-MEM"))) (form-ops body))
                      (every (lambda (m) (member m widths)) (mem-widths body)))

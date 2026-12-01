@@ -210,7 +210,7 @@
           ((atom x) nil)
           ((and (member (car x) '(wrap)) (integerp (second x))) (second x))
           ((and (eq (car x) 'ldb) (consp (second x)) (integerp (second (second x)))) (second (second x)))
-          ((member (car x) '(b2i bit-at carry-out)) 1)
+          ((member (car x) '(b2i bit-at carry-out borrow-out add-overflow sub-overflow even-parity)) 1)
           ((and (member (car x) *sized-forms*) (integerp (second x))) (second x))
           ((and (member (car x) '(rotl rotr)) (integerp (second x))) (second x))
           ((and (eq (car x) 'clz) (integerp (second x))) (integer-length (second x)))

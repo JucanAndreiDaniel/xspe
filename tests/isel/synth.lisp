@@ -24,9 +24,10 @@
       (format t "~S: cost ~D, ~D candidates proved or refuted, ~D refuted~%  ~{~S~^ ~}~%"
               spec cost (first *synth-stats*) (second *synth-stats*) (plan-ssa plan)))))
 
-;;    An FPR is a leaf like a GPR: fneg's value, its sign bit flipped
+;;    An FPR is a leaf like a GPR: fneg's value, core's (fneg :f64 b) as
+;;    CANON reads it (its sign bit flipped)
 (let* ((insn (find-insn 'isa.ppc::ppu 'isa.ppc::fneg)) (*field-widths* (ppu-field-widths insn))
-       (spec '(logxor (:fpr isa.ppc::frb) 9223372036854775808)) (*print-pretty* nil))
+       (spec (cdr (first (ppu-effects insn (ppu-assumptions insn))))) (*print-pretty* nil))
   (with-ppu-x86
     (multiple-value-bind (cost plan)
         (synth-cover spec 64 :fields (mapcar #'car *field-widths*) :widths *field-widths*
@@ -38,8 +39,12 @@
 
 ;; 2. Whole instructions the tree cover leaves to the interpreter: every
 ;;    write of each variant covered, tiled over its e-graph or synthesised,
-;;    then the variant proved against the PPU semantics
-(print-ppu-synth '(isa.ppc::cntlzw isa.ppc::mulhwu))
+;;    then the variant proved against the PPU semantics. The search's own
+;;    tiles (x86.lisp) reach the add- and subtract-extended forms (BT puts
+;;    XER.CA in CF, ADC adds it, SETB and SETO give CA and OV) and the high
+;;    doublewords (MUL's and IMUL's RDX)
+(print-ppu-synth '(isa.ppc::cntlzw isa.ppc::mulhwu isa.ppc::adde isa.ppc::addze isa.ppc::subfe
+                   isa.ppc::mulhd isa.ppc::mulhdu))
 
 ;; 3. What has no value on the samples is not synthesised (KIT_SYNTH_TRACE
 ;;    says why): a test, t or nil; a quotient, which has none where the

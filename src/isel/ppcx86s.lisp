@@ -11,7 +11,10 @@
 ;;;; terms; the whole variant is then proved against the raw guest semantics
 ;;;; (PROVE-PPU-VARIANT, ppcx86p.lisp) like every other. The variants of one
 ;;;; instruction share what was synthesised (*SYNTH-CACHE*), each reuse
-;;;; proved again under its own assumptions.
+;;;; proved again under its own assumptions. The search uses the x86 layer's
+;;;; tiles for the search only too (X86-ALL-TILES: carry pairs, implicit
+;;;; registers), so its plans may need what the recompiler does not emit
+;;;; yet; PPU-X86-SEARCH's, which it emits, never do.
 
 (in-package :isel)
 
@@ -34,7 +37,7 @@
                                (let ((fn (eval `(function (lambda ,fields (declare (ignorable ,@fields)) ,(pre tests))))))
                                  (lambda (vs) (apply fn vs))))
                     :prove (lambda (x xw plan tests)
-                             (let ((host (catch 'unprovable (plan-expr plan (x86-tiles) #'x86-operand-value))))
+                             (let ((host (catch 'unprovable (plan-expr plan (x86-all-tiles) #'x86-operand-value))))
                                (if (and (consp host) (eq (car host) :unsupported))
                                    host
                                    (prove-same `(wrap ,xw ,x) `(wrap ,xw (wrap 64 ,host))
@@ -43,7 +46,9 @@
   (defun ppu-synth-variants (insn)
     "INSN's variants (as PPU-X86-SEARCH's), every write covered or synthesised"
     (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
-          (*synth-cache* (make-hash-table :test 'equal)))
+          (*synth-cache* (make-hash-table :test 'equal))
+          ;; the search's tiles too: plans the recompiler cannot emit yet
+          (*tile-source* #'x86-all-tiles))
       (dolist (assume (ppu-variant-assumptions insn) (nreverse variants))
         (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
           (unless (or (eq effects :fail) (member effects seen :test #'equal)

@@ -59,7 +59,7 @@
 
   (defun prove-ppu-write (target guest plan fields assume)
     "-> the status of one write: TARGET as PPU-EFFECTS names it"
-    (let ((host (catch 'unprovable (plan-expr plan (x86-tiles) #'x86-operand-value))))
+    (let ((host (catch 'unprovable (plan-expr plan (x86-all-tiles) #'x86-operand-value))))
       (cond ((and (consp host) (eq (car host) :unsupported)) host)
             ((eq (car target) :store)
              (prove-store-same guest host :fields fields :slots *ppu-slots* :assume assume))
