@@ -74,7 +74,14 @@ one front-end per pair:
   SPIR-V operation instance on uvec4 or bvec4. A pattern variable binds
   any subtree, which is covered in turn, and the memoised cover with the
   lowest cost wins;
-* `ppcx86.lisp` (PowerPC -> x86-64): below.
+* `ppcx86.lisp` (PowerPC -> x86-64): below;
+* `prove.lisp`: every covering proved by SAT (below);
+* `egraph.lisp`: equality saturation over the core primitives and tiling
+  over its classes; `ppcx86e.lisp` searches the PPU plans that way and
+  compares them with the tree cover's (`isel_egraph`);
+* `synth.lisp`: CEGIS over a pair's tiles, for what the covers leave to
+  the interpreter; `ppcx86s.lisp` is the PPU's (`isel_synth`). Both are
+  the meta work's search ([meta.md](meta.md), "The search").
 
 `src/isel/files.cmake` loads the front-ends of the build's pairs.
 
@@ -87,8 +94,8 @@ form's shape are `defrewrite` rules, such as `carry-out` as a wrapped sum
 compared with an operand.
 
 Every covering is **proved** by SAT (`src/isel/prove.lisp`, the pair files
-`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 146 of 146
-PPU variants (93 instructions), 9 of 9 RV64 ones. The sampling below stays as a secondary check.
+`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 187 of 187
+PPU variants (121 instructions), 9 of 9 RV64 ones. The sampling below stays as a secondary check.
 Every covering is also **verified** on samples. `tests/isel/tile.lisp` runs the SPU
 instruction and the SPIR-V plan (through the SPIR-V semantics) on
 pseudo-random registers and immediates, half of them with equal operands,
@@ -181,7 +188,7 @@ masked within the low word as a 32-bit rotate).
 
 `tests/isel/ppu.lisp` checks every variant against the PPU instruction on
 random inputs drawn so that its guards hold: the whole state (GPRs, slots,
-exceptions, the bytes stored). Today 93 of the 376 PPU instructions have
+exceptions, the bytes stored). Today 121 of the 376 PPU instructions have
 native variants (the table below is the integer part; no FPU or VMX
 instruction is covered yet):
 

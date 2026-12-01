@@ -196,6 +196,26 @@ they need not be trusted.
    rule's guard. So `rlwinm` with a contiguous mask in the low word and
    `rlwinm` with a wrapped mask may get different host programs.
 
+**Where it stands** (2026-12-01, Ryzen 5 7500F, `ctil --eval`):
+* **E-graph** (`egraph.lisp`, `ppcx86e.lisp`): each PPU write the tree
+  cover handles, saturated (4 rounds, 1500 nodes at most) and tiled over
+  its classes, gives 170 of the tree cover's 187 variants at equal cost,
+  8 cheaper (addic, addic., andc twice, bclr twice, bcctr twice; all
+  proved), 1 dearer (rldicl), 8 lost (mulld., extsb., extsh., extsw., slw
+  and srw twice) and none new, in 210 s. rlwinm's write saturates in about
+  0.3 s. Every axiom is proved by SAT (`isel_egraph`); `carry-out-compare`
+  holds only for operands of its width, which the saturation does not
+  check yet.
+* **CEGIS** (`synth.lisp`, `ppcx86s.lisp`): of the 255 PPU instructions
+  without a plan, 3 get one: cntlzw (LZCNT r32) and cntlzw. (its CR0 from
+  SAR and ANDN, found against counterexamples), mulhwu and mulhw (MOV r32
+  or MOVSXD, IMUL, SHR or SAR); 4 variants, all proved against the PPU
+  semantics, in 565 s; 219 instructions end in under a second (no integer
+  value, a quotient, state no leaf stands for). The carry-extended forms
+  (adde, addze ...) need a tile that reads CF, mulhd and mulhdu a 128-bit
+  product: neither fits a one-result tile, and two levels of enumeration
+  do not reach them otherwise.
+
 **Emergence.** No rule names a guest or host instruction. There is no
 "if rlwinm with sh = 0 then AND" anywhere. A host form appears in a rule
 because the cost model prices it lowest among the proved programs:
@@ -233,6 +253,16 @@ can differ. Both live in ctil's C, `tools/ctil/src/sat.c`, after ucas's
   vector of literals, so `(- x)`, `lognot`, comparisons and right shifts are
   exact on negatives. An operation computes only the low bits its consumer
   needs (under `(wrap 64 ...)` a product is 64 bits wide).
+* **Sums and products** are built in one order and grouping, nested ones
+  flattened, from their operands' shortest vectors: `a * b` and `b * a`,
+  `(a + b) + c` and `a + (b + c)` are one circuit, and a product of two
+  32-bit signed values is 64 bits with its sign above, as a host's 64-bit
+  product read as signed. Two multipliers that differ only in operand order
+  are hard for CDCL: such a proof ran 69 to 153 s into the conflict budget
+  and came back unknown; it now needs no conflict.
+* **Registers** of each file are inputs, `(:reg r)` of the pair's width and
+  `(:fpr f)` of 64 bits; two fields with equal numbers name one register of
+  the file (Ackermann's constraints again), and a GPR is never an FPR.
 * **Memory** is a function from addresses to bytes. Each byte read is a
   fresh input, and Ackermann's constraints (equal addresses give equal
   bytes) keep every counterexample a real memory. A store is the list of
@@ -274,13 +304,13 @@ Today no CPU pair covers float instructions; the RSX → SPIR-V programs
 ([shade.md](shade.md)) are float code checked on samples and on the GPU,
 and are "not proved" in this sense.
 
-**Results** (2026-11-30, branch `meta`, i5-9400, `ctil --eval`):
+**Results** (2026-12-01, Ryzen 5 7500F, `ctil --eval`):
 
 | Pair | Coverings | Proved | Refuted | Unsupported | Solver and blasting time |
 |---|---|---|---|---|---|
-| PowerPC → x86-64 (`ppcx86p.lisp`) | 146 variants of 93 instructions | 146 | 0 | 0 | 11 s (mulld, mullw with oe = 1: 0.9–1.1 s each) |
-| SPU → SPIR-V (`spuspvp.lisp`) | 24 | 24 | 0 | 0 | 0.15 s |
-| RV64 → RV64 (`rv64rv64p.lisp`) | 9 | 9 | 0 | 0 | 0.12 s |
+| PowerPC → x86-64 (`ppcx86p.lisp`) | 187 variants of 121 instructions | 187 | 0 | 0 | 6.7 s (mullw, mulld with oe = 1: 0.3 s each) |
+| SPU → SPIR-V (`spuspvp.lisp`) | 24 | 24 | 0 | 0 | 0.07 s |
+| RV64 → RV64 (`rv64rv64p.lisp`) | 9 | 9 | 0 | 0 | 0.07 s |
 
 A PPU variant is proved write by write (each GPR, state slot and store)
 under its guards, with the register fields free: two register fields
@@ -461,7 +491,7 @@ Baselines (main 966f111 and the native branch 94f4458, i5-9400, `-O2`):
 | Phase | Work | Goal (measured) |
 |---|---|---|
 | P0 (done) | SAT prover; every integer covering proved | 78/78 proved; under 2 s |
-| P1 | e-graph + tiling over classes; CEGIS with SAT holes; rules for single instructions | today's coverings rediscovered at equal or lower cost; new coverings for the rotate/mask, shift, high-multiply, count-leading-zeros and halfword-load families; synthesis under 60 s per pair, cached |
+| P1 (started: "Where it stands") | e-graph + tiling over classes; CEGIS with SAT holes; rules for single instructions | today's coverings rediscovered at equal or lower cost; new coverings for the rotate/mask, shift, high-multiply, count-leading-zeros and halfword-load families; synthesis under 60 s per pair, cached |
 | P2 | sequences: generic fusion candidates, rules proved | compare → branch, carry chains (`subfc`+`subfe` → `SUB`+`SBB`), `addis`+`addi` → one constant, load → op; count of proved sequence rules |
 | P3 | RVSDG on straight-line blocks: dead-state elimination, CSE, folding, fusion | flag writes eliminated (share of CR0/XER writes dead); `rec_bench` alu ≥ x6, disc ≥ x2; < 1 µs per guest instruction |
 | P4 | superblocks and traces, γ/θ regions, load-time discovery, persistent cache | GTA SA fps; native dynamic share ≥ 90%; time to a translated executable |
