@@ -246,46 +246,49 @@
              (*prove-isa* 'isa.ppc::ppu))
          ,@body)))
 
-  (defun ppu-x86-search (&optional names)
+  (defun ppu-front (insn &key no-stores)
+    "the search's cases of PPU instruction INSN (SEARCH-VARIANTS): for each
+     of its variant assumptions whose effects (PPU-EFFECTS) are new and
+     supported, (assume effects guards), the guards PPU-GUARDS and the
+     static conditions; with NO-STORES, none that stores"
+    (let ((seen nil) (out nil))
+      (dolist (assume (guest-variant-assumptions insn) (nreverse out))
+        (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
+          (unless (or (eq effects :fail) (member effects seen :test #'equal)
+                      (and no-stores (assoc :store effects :test #'equal)))
+            (push effects seen)
+            (push (list assume effects (let ((a assume) (s static-guards))
+                                         (lambda () (append (ppu-guards insn a) s))))
+                  out))))))
+
+  (defun ppu-memo (insn memos)
+    "the cover's memo table of INSN in MEMOS: one for every instruction
+     whose fields have these widths"
+    (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f))) (ppu-field-widths insn)) #'string<)))
+      (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal)))))
+
+  (defun ppu-x86-search (&optional names (strategy :cover))
     "for each PPU instruction (of NAMES, or all), (name variant ...); a
      variant is (cost guards writes assume): WRITES ((target . plan) ...)
      does what the instruction does under the field values ASSUME, and
      GUARDS (PPU-GUARDS, with the static choices' conditions) are the field
      tests under which it holds. The first variant whose guards hold is
      used; an instruction with none is not native. TARGET as PPU-EFFECTS:
-     (:gpr field), (:slot name width), (:store)"
+     (:gpr field), (:slot name width), (:store). STRATEGY: :cover, :egraph
+     or :synth (SEARCH-VARIANTS; :synth plans no store, and its plans may
+     hold the search's tiles)"
     (with-ppu-x86
-     (let ((memos (make-hash-table :test 'equal))
-          (out nil))
-      (dolist (insn (if names
-                        (remove-if-not (lambda (i) (member (insn-name i) names)) (isa-insn-list 'isa.ppc::ppu))
-                        (isa-insn-list 'isa.ppc::ppu)))
-        (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
-              ;; one table for every instruction whose fields have these widths
-              (memo (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f))) (ppu-field-widths insn))
-                                   #'string<)))
-                      (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal))))))
-          (dolist (assume (guest-variant-assumptions insn))
-            (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
-              (unless (or (eq effects :fail) (member effects seen :test #'equal))
-                (push effects seen)
-                (let ((writes nil) (cost 0) (ok t))
-                  (dolist (e effects)
-                    (when ok
-                      (let ((x (static-split (simp (if (eq (car (car e)) :store) (cdr e) `(wrap 64 ,(cdr e)))))))
-                        (multiple-value-bind (c plan) (cover x (if (eq (car (car e)) :store) :effect :i64) nil memo)
-                          (if c
-                              (progn (incf cost c) (push (cons (car e) plan) writes))
-                              (setq ok nil))))))
-                  (when ok
-                    (setq writes (nreverse writes))
-                    (push (list cost
-                                (append (ppu-guards insn assume) static-guards
-                                        (mapcan (lambda (w) (plan-static-guards (cdr w))) writes))
-                                writes assume)
-                          variants))))))
-          (push (cons (insn-name insn) (nreverse variants)) out)))
-      (nreverse out))))
+      (let ((memos (make-hash-table :test 'equal))
+            (*tile-source* (if (eq strategy :synth) (host-entry *isel-host* :search-tiles) *tile-source*)))
+        (loop for insn in (isa-insn-list 'isa.ppc::ppu)
+              when (or (null names) (member (insn-name insn) names))
+                collect (let ((*field-widths* (ppu-field-widths insn)) (*synth-cache* (make-hash-table :test 'equal)))
+                          (cons (insn-name insn)
+                                (search-variants insn (lambda (i) (ppu-front i :no-stores (eq strategy :synth)))
+                                                 (ecase strategy
+                                                   (:cover (cover-strategy (ppu-memo insn memos)))
+                                                   (:egraph (egraph-strategy))
+                                                   (:synth (synth-strategy :slots *ppu-slots* :isa 'isa.ppc::ppu))))))))))
 
   ;; ---- verification ------------------------------------------------------------
 

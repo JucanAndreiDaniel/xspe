@@ -95,7 +95,7 @@
     (let* ((e (cdr (first (ppu-effects insn (guest-assumptions insn)))))
            (g (eg-new :fields *field-widths*))
            (root (eg-add g (static-split (simp `(wrap 64 ,e))))))
-      (multiple-value-bind (rounds us) (timed (eg-saturate g :rounds *ppu-eg-rounds* :limit *ppu-eg-limit*))
+      (multiple-value-bind (rounds us) (timed (eg-saturate g :rounds *eg-rounds* :limit *eg-limit*))
         (format t "rlwinm's write: ~D rounds, ~D classes, ~D nodes~@[, ~D ms~]~%"
                 rounds (first (eg-stats g)) (second (eg-stats g)) (and (%getenv-safe "KIT_PROVE_TIMES") (round us 1000))))
       (eg-seed g :i64)

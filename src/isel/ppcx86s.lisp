@@ -21,51 +21,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(ppu-synth-variants print-ppu-synth))
 
-  (defun ppu-synth-write (target e assume guards)
-    "-> cost and plan of write TARGET (expression E, host memory terms)
-     under the field values ASSUME and the tests GUARDS"
-    (let* ((w (if (eq (car target) :slot) (third target) 64))
-           (fields (mapcar #'car *field-widths*))
-           (pins (remove-if-not (lambda (a) (member (car a) fields)) assume)))
-      (flet ((pre (tests) `(and ,@guards ,@tests ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) pins))))
-        (synth-plan (static-split (simp `(wrap 64 ,e))) w
-                    :fields fields :widths *field-widths* :pins pins
-                    :cover-fn (lambda (y)
-                                (multiple-value-bind (c plan) (cover y :i64 nil (make-hash-table :test 'equal))
-                                  (if c (values c plan) (ppu-eg-tile y :i64))))
-                    :test-of (lambda (tests)
-                               (let ((fn (eval `(function (lambda ,fields (declare (ignorable ,@fields)) ,(pre tests))))))
-                                 (lambda (vs) (apply fn vs))))
-                    :prove (lambda (x xw plan tests)
-                             (let ((host (catch 'unprovable (host-plan-expr plan (isel-host :x86)))))
-                               (if (and (consp host) (eq (car host) :unsupported))
-                                   host
-                                   (prove-same `(wrap ,xw ,x) `(wrap ,xw (wrap 64 ,host))
-                                               :fields *field-widths* :slots *ppu-slots* :assume (pre tests)
-                                               :isa 'isa.ppc::ppu))))))))
-
   (defun ppu-synth-variants (insn)
-    "INSN's variants (as PPU-X86-SEARCH's), every write covered or synthesised"
-    (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
-          (*synth-cache* (make-hash-table :test 'equal))
-          ;; the search's tiles too: plans the recompiler cannot emit yet
-          (*tile-source* (host-entry (isel-host :x86) :search-tiles)))
-      (dolist (assume (guest-variant-assumptions insn) (nreverse variants))
-        (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
-          (unless (or (eq effects :fail) (member effects seen :test #'equal)
-                      (assoc :store effects :test #'equal))
-            (push effects seen)
-            (let ((guards (append (ppu-guards insn assume) static-guards)) (writes nil) (cost 0) (ok t))
-              (dolist (e effects)
-                (when ok
-                  (multiple-value-bind (c plan) (ppu-synth-write (car e) (cdr e) assume guards)
-                    (if c
-                        (progn (incf cost c) (push (cons (car e) plan) writes))
-                        (setq ok nil)))))
-              (when ok
-                (setq writes (nreverse writes))
-                (push (list cost (append guards (mapcan (lambda (w) (plan-static-guards (cdr w))) writes)) writes assume)
-                      variants))))))))
+    "INSN's variants (as PPU-X86-SEARCH's), every write covered or
+     synthesised (its :synth strategy)"
+    (cdr (first (ppu-x86-search (list (insn-name insn)) :synth))))
 
   (defun print-ppu-synth (&optional names)
     "for the PPU instructions without a plan (or NAMES, whatever their

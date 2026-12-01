@@ -43,11 +43,14 @@
       (dolist (insn (isa-insn-list 'isa.rv64::rv64) (nreverse out))
         (multiple-value-bind (dest e) (rv64-guest-result insn)
           (when e
-            (multiple-value-bind (cost plan)
-                (cover e (if dest :i64 :effect)
-                       (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                       (make-hash-table :test 'equal))
-              (push (list (insn-name insn) cost plan dest (and plan (rv64-guards insn))) out))))))))
+            (multiple-value-bind (cost plan guards)
+                (one-write-result insn
+                                  (lambda (i) (list (list (guest-assumptions i)
+                                                          (list (cons (if dest (list :gpr dest) '(:store)) e))
+                                                          (lambda () (rv64-guards i)))))
+                                  (normal-cover-strategy
+                                   (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
+              (push (list (insn-name insn) cost plan dest guards) out))))))))
 
   ;; ---- verification ------------------------------------------------------------------
 

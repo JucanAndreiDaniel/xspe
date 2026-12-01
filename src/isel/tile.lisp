@@ -140,10 +140,12 @@
             (t (error "the host table has no ~S: its keys are ~S" key
                       (loop for k in host by #'cddr collect k))))))
 
+  (defvar *isel-host* nil "the host table WITH-ISEL-HOST bound")
+
   (defmacro with-isel-host ((host) &body body)
-    "BODY with the cover's hooks bound from HOST, a table"
+    "BODY with the cover's hooks bound from HOST, a table (*ISEL-HOST*)"
     (let ((h (gensym "HOST")))
-      `(let* ((,h ,host)
+      `(let* ((,h ,host) (*isel-host* ,h)
               (*tile-source* (host-entry ,h :tiles))
               (*leaf-p* (host-entry ,h :leaf-p nil))
               (*tile-cost* (host-entry ,h :cost *tile-cost*))

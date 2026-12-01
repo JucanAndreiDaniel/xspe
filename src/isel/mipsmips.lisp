@@ -159,11 +159,14 @@
           (when e
             (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
                   (*uwidth-leaf* (guest-uwidth-leaf insn)))
-              (multiple-value-bind (cost plan)
-                  (cover e (if dest :i64 :effect)
-                         (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                         (make-hash-table :test 'equal))
-                (push (list (insn-name insn) cost plan dest (and plan (mips-guards insn)) traps) out)))))))))
+              (multiple-value-bind (cost plan guards)
+                  (one-write-result insn
+                                    (lambda (i) (list (list (guest-assumptions i)
+                                                            (list (cons (if dest (list :gpr dest) '(:store)) e))
+                                                            (lambda () (mips-guards i)))))
+                                    (normal-cover-strategy
+                                     (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
+                (push (list (insn-name insn) cost plan dest guards traps) out)))))))))
 
   ;; ---- verification ----------------------------------------------------------------
 

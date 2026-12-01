@@ -112,7 +112,15 @@ one front-end per pair:
   gives the search tiles the recompiler cannot emit yet
   (`x86-search-tiles`: a form reading CF after a flags producer, its carry
   or overflow, a result in an implicit register); the plans the recompiler
-  emits (`ppu-x86-search`) never use them.
+  emits (`ppu-x86-search`'s tree cover) never use them;
+* `search.lisp`: one search driver for every pair (`search-variants`): a
+  pair's front gives an instruction's cases (the field values, the writes
+  in the host's terms, the guards), and a strategy plans each write: the
+  tree cover (`cover-strategy`, `normal-cover-strategy` for a front already
+  in normal form), the e-graph (`egraph-strategy`) or CEGIS
+  (`synth-strategy`). `ppu-x86-search` takes the strategy (`ppu-eg-search`
+  and `ppu-synth-variants` are its e-graph and CEGIS calls); the MIPS and
+  RV64 pairs search through it too.
 
 `src/isel/files.cmake` loads the front-ends of the build's pairs.
 
