@@ -57,7 +57,7 @@
         (multiple-value-bind (effects pin) (ppu-proof-effects insn guards writes assume)
           (if (or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
               (list :unsupported "symexec gives other writes")
-              (values (prove-writes effects writes :tiles (x86-all-tiles) :operand #'x86-operand-value
+              (values (prove-writes effects writes :host (isel-host :x86)
                                                    :fields (ppu-field-widths insn) :slots *ppu-slots*
                                                    :assume `(and ,@guards ,@(and pin (list pin)))
                                                    :isa 'isa.ppc::ppu)

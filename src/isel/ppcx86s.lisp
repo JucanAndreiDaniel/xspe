@@ -37,7 +37,7 @@
                                (let ((fn (eval `(function (lambda ,fields (declare (ignorable ,@fields)) ,(pre tests))))))
                                  (lambda (vs) (apply fn vs))))
                     :prove (lambda (x xw plan tests)
-                             (let ((host (catch 'unprovable (plan-expr plan (x86-all-tiles) #'x86-operand-value))))
+                             (let ((host (catch 'unprovable (host-plan-expr plan (isel-host :x86)))))
                                (if (and (consp host) (eq (car host) :unsupported))
                                    host
                                    (prove-same `(wrap ,xw ,x) `(wrap ,xw (wrap 64 ,host))
@@ -49,7 +49,7 @@
     (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil)
           (*synth-cache* (make-hash-table :test 'equal))
           ;; the search's tiles too: plans the recompiler cannot emit yet
-          (*tile-source* #'x86-all-tiles))
+          (*tile-source* (host-entry (isel-host :x86) :search-tiles)))
       (dolist (assume (guest-variant-assumptions insn) (nreverse variants))
         (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
           (unless (or (eq effects :fail) (member effects seen :test #'equal)

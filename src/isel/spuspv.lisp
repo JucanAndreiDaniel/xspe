@@ -67,9 +67,8 @@
               (mapcar #'first (remove :none m :key #'second :test-not #'eq)))))
   (defun spu-tilings ()
     "for each SPU 32-bit lane map: (name cost ssa plan) or (name nil nil nil)"
-    (let ((*tile-source* #'spv-int-tiles) (*tile-cost* #'spv-tile-cost) (*leaf-p* nil) (*leaf-cost* nil)
-          (*alternatives* nil) (*bind-target* nil) (*uwidth-leaf* nil)
-          (out nil))
+    (with-isel-host ((isel-host :spv-int))
+     (let ((*alternatives* nil) (*uwidth-leaf* nil) (out nil))
       (dolist (insn (isa-insn-list 'isa.spu::spu))
         (multiple-value-bind (params body args) (spu-lane-map insn)
           (when params
@@ -81,7 +80,7 @@
                             (sublis (mapcar #'cons params args) ssa)
                             (and cost (sublis-leaves (mapcar #'cons params args) plan)))
                       out))))))
-      (nreverse out)))
+      (nreverse out))))
 
 
   (defvar *op-fns* nil)

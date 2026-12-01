@@ -73,6 +73,11 @@
                               (t (reduce #'maxu (mapcar (lambda (y) (sub y nil)) (cdr x)) :initial-value 0)))))
                  r)))))
 
+  (defun mips-host (isa)
+    "the host table of MIPS model ISA: a DEFINSN host's (INSN-HOST), with
+     MIPS-BIND-TARGET"
+    (insn-host isa :bind-target #'mips-bind-target))
+
   (defun mips-bind-target (tile var kind sub)
     "what a tile's operand VAR of KIND bound to SUB must cover: SUB itself
      when it is a register value or a field; when the tile reads VAR only

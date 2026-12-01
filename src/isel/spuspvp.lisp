@@ -29,8 +29,8 @@
                         (timed
                           (multiple-value-bind (params body args) (spu-lane-map (find-insn 'isa.spu::spu name))
                             (let ((host (catch 'unprovable
-                                          (plan-expr (leaves-back plan (mapcar #'cons args params))
-                                                     (spv-int-tiles) #'spv-operand-value))))
+                                          (host-plan-expr (leaves-back plan (mapcar #'cons args params))
+                                                          (isel-host :spv-int)))))
                               (if (eq (car host) :unsupported)
                                   host
                                   (prove-same `(wrap 32 ,body) `(wrap 32 ,host)

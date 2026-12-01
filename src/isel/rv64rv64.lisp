@@ -38,8 +38,8 @@
     "for each RV64 instruction with one GPR result, or a store and nothing
      else: (name cost plan dest guards), cost and plan nil when no covering
      exists"
-    (let ((*tile-source* (lambda () (insn-tiles 'isa.rv64::rv64))) (*leaf-p* #'insn-leaf-p)
-          (*tile-cost* (insn-tile-cost 'isa.rv64::rv64)) (out nil))
+    (let ((out nil))
+     (with-isel-host ((insn-host 'isa.rv64::rv64))
       (dolist (insn (isa-insn-list 'isa.rv64::rv64) (nreverse out))
         (multiple-value-bind (dest e) (rv64-guest-result insn)
           (when e
@@ -47,7 +47,7 @@
                 (cover e (if dest :i64 :effect)
                        (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
                        (make-hash-table :test 'equal))
-              (push (list (insn-name insn) cost plan dest (and plan (rv64-guards insn))) out)))))))
+              (push (list (insn-name insn) cost plan dest (and plan (rv64-guards insn))) out))))))))
 
   ;; ---- verification ------------------------------------------------------------------
 
@@ -58,7 +58,7 @@
     (let ((insn (find-insn 'isa.rv64::rv64 name)))
       (values (verify-plans insn (list (cons (if dest (list :gpr dest) '(:store)) plan)) samples
                             :guards (rv64-guards insn) :assume (guest-assumptions insn)
-                            :tiles (insn-tiles 'isa.rv64::rv64) :operand #'insn-operand-value))))
+                            :host (insn-host 'isa.rv64::rv64)))))
 
   (defun print-rv64-rv64 (&optional (samples 0))
     (let ((ts (rv64-rv64-tilings)) (*print-pretty* nil))

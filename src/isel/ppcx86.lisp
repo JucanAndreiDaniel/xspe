@@ -127,20 +127,10 @@
           (t (cons (car x) (mapcar #'ppu-state-view (cdr x))))))
 
   (defun guest-memory-model (x)
-    "X with the guest's accesses written in the host's terms (the memory
-     model above): a big-endian guest read of n bits at a is the byte swap of
-     the host's little-endian read at the same offset from membase, (bswap n
-     (x86-mem n (wrap 32 a))); a write likewise"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((and (eq (car x) 'mem-read) (integerp (second x)))
-           (let ((n (second x)) (a `(wrap 32 ,(guest-memory-model (third x)))))
-             (if (= n 8) `(x86-mem 8 ,a) `(bswap ,n (x86-mem ,n ,a)))))
-          ((and (eq (car x) 'mem-write) (integerp (second x)))
-           (let ((n (second x)) (a `(wrap 32 ,(guest-memory-model (third x))))
-                 (v (guest-memory-model (fourth x))))
-             `(x86-store ,n ,a ,(if (= n 8) `(wrap 8 ,v) `(bswap ,n ,v)))))
-          (t (cons (car x) (mapcar #'guest-memory-model (cdr x))))))
+    "X with the PPU's accesses written as the x86-64 host's (HOST-MEMORY-MODEL:
+     a big-endian read of n bits at a is the byte swap of the host's
+     little-endian read at membase + (wrap 32 a))"
+    (host-memory-model x (isel-host :x86) 'isa.ppc::ppu))
 
   (defun ppu-writes (insn &optional (assume (guest-assumptions insn)))
     "what INSN writes (GUEST-WRITES) under the field values ASSUME, the PPU's
@@ -249,13 +239,12 @@
         (format t ")~%"))))
 
   (defmacro with-ppu-x86 (&body body)
-    "BODY with the cover's hooks bound to the x86-64 host layer and the PPU,
-     and the prover's registers ((:fpr n), (:rf F n)) the PPU's"
-    `(let ((*tile-source* #'x86-tiles) (*leaf-p* #'x86-leaf-p) (*tile-cost* #'x86-cost) (*leaf-cost* #'x86-leaf-cost)
-           (*static-p* #'static-p) (*unify-hook* #'x86-unify-hook)
-           (*bind-target* #'x86-bind-target) (*uwidth-leaf* #'ppu-uwidth-leaf)
-           (*pure-fns* (ppu-readers)) (*prove-isa* 'isa.ppc::ppu))
-       ,@body))
+    "BODY with the cover's hooks bound to the x86-64 host's table and the
+     PPU, and the prover's registers ((:fpr n), (:rf F n)) the PPU's"
+    `(with-isel-host ((isel-host :x86))
+       (let ((*static-p* #'static-p) (*uwidth-leaf* #'ppu-uwidth-leaf) (*pure-fns* (ppu-readers))
+             (*prove-isa* 'isa.ppc::ppu))
+         ,@body)))
 
   (defun ppu-x86-search (&optional names)
     "for each PPU instruction (of NAMES, or all), (name variant ...); a
@@ -308,7 +297,7 @@
       (declare (ignore cost))
       (let ((*pure-fns* (ppu-readers)))
         (verify-plans (find-insn 'isa.ppc::ppu name) writes samples :guards guards :assume assume
-                      :tiles (x86-all-tiles) :operand #'x86-operand-value :slots *ppu-slots* :files '(fpr)))))
+                      :host (isel-host :x86) :slots *ppu-slots* :files '(fpr)))))
 
   (defun print-ppu-x86 (&optional (samples 0))
     (let ((ts (ppu-x86-tilings)) (*print-pretty* nil))

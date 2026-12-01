@@ -20,7 +20,7 @@
                           (let ((insn (find-insn 'isa.rv64::rv64 name)))
                             (prove-write (if dest (list :gpr dest) '(:store))
                                          (cdr (first (guest-writes insn (guest-assumptions insn))))
-                                         plan :tiles (insn-tiles 'isa.rv64::rv64) :operand #'insn-operand-value
+                                         plan :host (insn-host 'isa.rv64::rv64)
                                          :fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
                                          :isa 'isa.rv64::rv64)))
                       (list name r us))))

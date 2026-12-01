@@ -91,6 +91,88 @@
 
   (defvar *tile-index* nil "(tiles . table): the tiles of *tile-source* by the head of their body")
 
+  ;; ---- host tables ---------------------------------------------------------------
+  ;; A host ISA declares once, as a table, what every pair onto it uses
+  ;; (Liz's choices 1 and 10); the cover's hooks above are bound from it
+  ;; (WITH-ISEL-HOST). The keys, each a function or a symbol naming one:
+  ;;
+  ;;   :tiles         () -> the tiles the cover chooses from
+  ;;   :search-tiles  () -> every tile a plan may hold (the search's and the
+  ;;                  prover's: x86's forms the recompiler cannot emit yet);
+  ;;                  :tiles when absent
+  ;;   :leaf-p :cost :leaf-cost :unify-hook :bind-target
+  ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *UNIFY-HOOK*,
+  ;;                  *BIND-TARGET*
+  ;;   :operand       (kind expr) -> the operand as a tile sees it (PLAN-EXPR)
+  ;;   :memory        (:order o :read r :write w :address-width n): the host's
+  ;;                  accesses to guest memory, (r n a) and (w n a v), in byte
+  ;;                  order O, at addresses of N bits (HOST-MEMORY-MODEL)
+  ;;   :emitter       what writes a plan as host code (x86: the recompiler's
+  ;;                  GEN-EMITTER; SPIR-V: one SSA step's instruction)
+  ;;
+  ;; A function loaded after isel (the recompiler's) is named (package name).
+
+  (defvar *isel-hosts* nil "((name . table) ...): the hosts DEFINE-ISEL-HOST declared")
+
+  (defmacro define-isel-host (name &rest table)
+    "declare host NAME's table (the keys above)"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *isel-hosts* (cons (cons ',name (list ,@(loop for (k v) on table by #'cddr
+                                                          append (list k (if (keywordp k) `',v v)))))
+                                (remove ',name *isel-hosts* :key #'car)))
+       ',name))
+
+  (defun isel-host (name)
+    "the table of host NAME (DEFINE-ISEL-HOST)"
+    (or (cdr (assoc name *isel-hosts*))
+        (error "no host table ~S: the hosts are ~S" name (mapcar #'car *isel-hosts*))))
+
+  (defun host-entry (host key &optional (default nil default-p))
+    "HOST's (a table) entry KEY as a function, DEFAULT when it has none"
+    (let ((v (getf host key :absent)))
+      (cond ((and (consp v) (= (length v) 2) (stringp (second v)))
+             (let ((s (and (find-package (first v)) (find-symbol (second v) (first v)))))
+               (unless (and s (fboundp s))
+                 (error "the host table's ~S is ~A::~A, which is not loaded" key (first v) (second v)))
+               (symbol-function s)))
+            ((not (eq v :absent)) (if (and v (symbolp v)) (symbol-function v) v))
+            (default-p default)
+            (t (error "the host table has no ~S: its keys are ~S" key
+                      (loop for k in host by #'cddr collect k))))))
+
+  (defmacro with-isel-host ((host) &body body)
+    "BODY with the cover's hooks bound from HOST, a table"
+    (let ((h (gensym "HOST")))
+      `(let* ((,h ,host)
+              (*tile-source* (host-entry ,h :tiles))
+              (*leaf-p* (host-entry ,h :leaf-p nil))
+              (*tile-cost* (host-entry ,h :cost *tile-cost*))
+              (*leaf-cost* (host-entry ,h :leaf-cost nil))
+              (*unify-hook* (host-entry ,h :unify-hook nil))
+              (*bind-target* (host-entry ,h :bind-target nil)))
+         ,@body)))
+
+  (defun host-memory-model (x host &optional guest)
+    "X, an expression of the ISA GUEST, with its accesses to memory
+     (MEM-READ, MEM-WRITE, each in its own byte order, :be when it names
+     none) written as HOST's (its table's :memory): at the address wrapped
+     to the host's address width, swapped when the orders differ"
+    (destructuring-bind (&key ((:order horder)) read write address-width) (getf host :memory)
+      (labels ((order (o) (if o (let ((core::*isa-context* guest)) (core::mem-order-key o nil)) :be))
+               (swap (n o v) (if (or (= n 8) (eq (order o) horder)) v `(bswap ,n ,v)))
+               (walk (y)
+                 (cond ((atom y) y)
+                       ((eq (car y) 'quote) y)
+                       ((and (eq (car y) 'mem-read) (integerp (second y)))
+                        (swap (second y) (fourth y)
+                              `(,read ,(second y) (wrap ,address-width ,(walk (third y))))))
+                       ((and (eq (car y) 'mem-write) (integerp (second y)))
+                        (let ((n (second y)))
+                          `(,write ,n (wrap ,address-width ,(walk (third y)))
+                                   ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) (walk (fourth y)))))))
+                       (t (cons (car y) (mapcar #'walk (cdr y)))))))
+        (walk x))))
+
   (defun tile-key (b)
     "a body's shape for the index: its head, and the head of its first
      operand, or of the second after a constant width ((b2i (< ...)) ->

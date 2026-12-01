@@ -75,14 +75,11 @@
       (and v (lane-map (canon (expand-fmap v)) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
                        :operand-p #'source-leaf-p))))
 
-  (defun rsxspv-leaf-p (expr kind leaves)
-    (and (eq kind :f32) (or (member expr leaves) (integerp expr))))
-
   (defun rsxspv-plans ()
     "for each RSX shader operation: (isa name cost ssa sources) with the SSA
      plan over lane leaves (sources, integer constants), or cost nil"
-    (let ((*tile-source* #'rsxspv-tiles) (*tile-cost* #'spv-tile-cost) (*leaf-p* #'rsxspv-leaf-p)
-          (*leaf-cost* nil) (*alternatives* nil) (*bind-target* nil) (*uwidth-leaf* nil) (out nil))
+    (with-isel-host ((spv-float-host *rsxspv-fenv*))
+     (let ((*alternatives* nil) (*uwidth-leaf* nil) (out nil))
       (dolist (isa *rsxspv-isas*)
         (dolist (insn (isa-insn-list isa))
           (multiple-value-bind (params body sources) (rsxspv-lane-map insn)
@@ -94,7 +91,7 @@
                               (mapcar #'cons params sources))
                         out))
                 (push (list isa (insn-name insn) nil nil nil) out)))))
-      (nreverse out)))
+      (nreverse out))))
 
   (defun print-rsxspv-plans ()
     (let ((ps (rsxspv-plans)) (*print-pretty* nil))
@@ -114,15 +111,6 @@
 ;;; ---- the generated emitters ------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ssa-emit-form (step type-of)
-    "the form writing one SSA step (%n op args...) in the SPIR-V module of SH"
-    (destructuring-bind (var op &rest args) step
-      (declare (ignore var))
-      (let ((type (funcall type-of op)))
-        (if (consp op)
-            `(isa.spirv::sps-glsl sh ,(intern (string-upcase (second op)) :isel) ,type ,@args)
-            `(isa.spirv:spv-op (isa.spirv::sps-m sh) ,(intern (string-upcase op) :isa.spirv) ,type :new ,@args)))))
-
   (defun rsxspv-case-body (ssa sources)
     "the emitter branch: the source and constant leaves bound, the SSA steps, the last value"
     (let* ((leaf-vars nil)
@@ -133,7 +121,8 @@
       (labels ((arg (a) (if (and (symbolp a) (char= (char (symbol-name a) 0) #\%)) a (leaf-form a sources))))
         `(let* (,@(mapcar (lambda (step)
                             (list (first step)
-                                  (ssa-emit-form (list* (first step) (second step) (mapcar #'arg (cddr step)))
+                                  (funcall (host-entry (spv-float-host *rsxspv-fenv*) :emitter)
+                                           (list* (first step) (second step) (mapcar #'arg (cddr step)))
                                                  (lambda (op)
                                                    (if (and (stringp op) (search "OpF" op) (search "rd" op))
                                                        '(isa.spirv::sps-t-v4bool sh)

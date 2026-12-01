@@ -21,7 +21,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(spv-lane-type spv-tile spirv-int-ops spv-int-tiles spv-float-tiles spv-tile-cost
-            spv-operand-value *spv-float-rules* spv-float-body))
+            spv-operand-value *spv-float-rules* spv-float-body spv-float-leaf-p spv-emit-step spv-float-host))
 
   ;; SPIR-V's SPV-VMAP, a vmap of any lane count and widths, counts as
   ;; vocabulary: it is a core candidate
@@ -153,4 +153,28 @@
   (defun spv-operand-value (kind x)
     "operand X as a tile sees it, for an operand of lane KIND (PLAN-EXPR's
      OPERAND): a 32-bit lane its 32 bits, a boolean lane its 0 or 1"
-    (if (member kind '(:u32 :f32)) `(wrap 32 ,x) x)))
+    (if (member kind '(:u32 :f32)) `(wrap 32 ,x) x))
+
+  (defun spv-float-leaf-p (expr kind leaves)
+    "a free operand of a float lane: a lane variable or a constant's bits"
+    (and (eq kind :f32) (or (member expr leaves) (integerp expr))))
+
+  (defun spv-emit-step (step type-of)
+    "the form writing one SSA step (%n op args...) of a plan in the SPIR-V
+     module of SH (a shade builder), its result type (TYPE-OF op)"
+    (destructuring-bind (var op &rest args) step
+      (declare (ignore var))
+      (let ((type (funcall type-of op)))
+        (if (consp op)
+            `(isa.spirv::sps-glsl sh ,(intern (string-upcase (second op)) :isel) ,type ,@args)
+            `(isa.spirv:spv-op (isa.spirv::sps-m sh) ,(intern (string-upcase op) :isa.spirv) ,type :new ,@args)))))
+
+  ;; the host tables (tile.lisp): the integer set, and the float set under a
+  ;; module's float environment
+  (define-isel-host :spv-int
+    :tiles spv-int-tiles :cost spv-tile-cost :operand spv-operand-value :emitter spv-emit-step)
+
+  (defun spv-float-host (fenv)
+    "the host table of the float tiles under the float environment FENV"
+    (list :tiles (lambda () (spv-float-tiles fenv)) :leaf-p #'spv-float-leaf-p :cost #'spv-tile-cost
+          :operand #'spv-operand-value :emitter #'spv-emit-step)))

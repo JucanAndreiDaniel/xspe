@@ -152,8 +152,8 @@
      the tiles of model HOST cover none"
     (let* ((all (insn-tiles host))
            (safe (remove-if (lambda (tl) (getf tl :traps)) all))
-           (*leaf-p* #'insn-leaf-p) (*bind-target* #'mips-bind-target) (*tile-cost* (insn-tile-cost host))
            (out nil))
+     (with-isel-host ((mips-host host))
       (dolist (insn (isa-insn-list guest) (nreverse out))
         (multiple-value-bind (dest e traps) (mips-guest-result guest insn)
           (when e
@@ -163,7 +163,7 @@
                   (cover e (if dest :i64 :effect)
                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
                          (make-hash-table :test 'equal))
-                (push (list (insn-name insn) cost plan dest (and plan (mips-guards insn)) traps) out))))))))
+                (push (list (insn-name insn) cost plan dest (and plan (mips-guards insn)) traps) out)))))))))
 
   ;; ---- verification ----------------------------------------------------------------
 
@@ -176,7 +176,7 @@
     (let ((insn (find-insn guest name)))
       (values (verify-plans insn (list (cons (if dest (list :gpr dest) '(:store)) plan)) samples
                             :guards (mips-guards insn) :assume (guest-assumptions insn) :traps traps
-                            :tiles (insn-tiles host) :operand #'insn-operand-value
+                            :host (mips-host host)
                             :image (if (= (mips-xlen guest) 32)
                                        (lambda (v) (ldb (byte 64 0) (sext 32 v)))
                                        #'identity)))))

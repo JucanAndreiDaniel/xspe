@@ -19,7 +19,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(tree-has reads-other-state-p width-normal width-tidy insn-result insn-tile insn-tiles
-            insn-leaf-p insn-tile-cost insn-operand-value))
+            insn-leaf-p insn-tile-cost insn-operand-value insn-host))
 
   (defun tree-has (x tree)
     "does TREE contain X (EQUAL)?"
@@ -137,4 +137,13 @@
     (lambda (op kind)
       (declare (ignore kind))
       (let ((tl (find op (insn-tiles isa) :key (lambda (x) (getf x :op)))))
-        (if (and tl (getf tl :traps)) 2 1)))))
+        (if (and tl (getf tl :traps)) 2 1))))
+
+  (defun insn-host (isa &rest entries)
+    "the host table (tile.lisp) of the DEFINSN ISA ISA: its tiles, leaf
+     kinds, cost and operand view; ENTRIES, a table's keys, add to them (an
+     ISA's own layer: MIPS's bind target). Its memory is the guest's: the
+     same accesses, no map"
+    (append entries
+            (list :tiles (lambda () (insn-tiles isa)) :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)
+                  :operand #'insn-operand-value))))

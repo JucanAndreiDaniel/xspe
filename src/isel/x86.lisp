@@ -727,4 +727,11 @@
                (m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f))))
           (+ (x86-cost (second op) nil)
              (if (eq (third m) 'isa.x86::mem) 0 (x86-cost 'isa.x86::mov.r64.r/m64 nil))))
-        (or (isa.x86::x86-form-cost-units op) 1000000))))
+        (or (isa.x86::x86-form-cost-units op) 1000000)))
+
+  ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
+  (define-isel-host :x86
+    :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :leaf-cost x86-leaf-cost
+    :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
+    :memory (:order :le :read x86-mem :write x86-store :address-width 32)
+    :emitter (:rec "GEN-EMITTER")))

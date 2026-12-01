@@ -66,7 +66,12 @@ one front-end per pair:
   of lane maps, unification;
 * `tile.lisp`: `cover`, the cheapest covering of an expression by tiles
   (memoised), with rewrites; the tile set, the costs, what counts as a
-  leaf are the pair's (`*tile-source*`, `*tile-cost*`, `*leaf-p*` ...);
+  leaf come from the host's table (`define-isel-host`, bound by
+  `with-isel-host`: tiles, search tiles, leaf kinds, cost, leaf cost, unify
+  hook, bind target, operand view, memory map, emitter; `:x86` in
+  x86.lisp, `insn-host` for a DEFINSN host, `:spv-int` and
+  `spv-float-host` in spv.lisp), and a guest's accesses to memory are the
+  host's by its map (`host-memory-model`);
 * `symexec.lisp`: what an instruction writes, by symbolic execution;
 * `guest.lisp`: the guest side every pair shares, from the instruction and
   its ISA's declarations: the register and flag fields, the assumed field

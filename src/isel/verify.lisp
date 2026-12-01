@@ -67,12 +67,20 @@
       (:fpr (state-width isa :fpr))
       (:slot (third target))))
 
-  (defun prove-write (target guest plan &key tiles operand fields slots assume isa)
+  (defun host-plan-expr (plan host &rest keys)
+    "PLAN-EXPR of PLAN with HOST's (a table) tiles, a search's included, and
+     operand view; KEYS as PLAN-EXPR's"
+    (apply #'plan-expr plan (funcall (host-entry host :search-tiles (host-entry host :tiles)))
+           (host-entry host :operand) keys))
+
+  (defun prove-write (target guest plan &key host fields slots assume isa)
     "-> the status of one write: GUEST, what ISA's instruction writes to
-     TARGET, against PLAN made of TILES, seen through OPERAND; for every value
-     of FIELDS ((name . width) ...), of ISA's registers ((:slot s) leaves:
-     SLOTS, ((name . width) ...)) and of memory, where ASSUME holds"
-    (let ((host (catch 'unprovable (plan-expr plan tiles operand))))
+     TARGET, against PLAN made of HOST's (a table) tiles, seen through its
+     operand view; for every value of FIELDS ((name . width) ...), of ISA's
+     registers ((:slot s) leaves: SLOTS, ((name . width) ...)) and of memory,
+     where ASSUME holds"
+    (let ((operand (host-entry host :operand))
+          (host (catch 'unprovable (host-plan-expr plan host))))
       (cond ((and (consp host) (eq (car host) :unsupported)) host)
             ((eq (car target) :store)
              (prove-store-same guest host :fields fields :slots slots :assume assume :isa isa
@@ -83,11 +91,11 @@
                            :fields fields :slots slots :assume assume :isa isa
                            :reg-width (target-width isa '(:gpr nil))))))))
 
-  (defun prove-writes (writes plans &rest keys &key tiles operand fields slots assume isa)
+  (defun prove-writes (writes plans &rest keys &key host fields slots assume isa)
     "-> (:proved), or the status of the first of PLANS ((target . plan) ...)
      not proved equal to its write in WRITES ((target . expr) ..., the same
      targets in the same order); KEYS as PROVE-WRITE's"
-    (declare (ignore tiles operand fields slots assume isa))
+    (declare (ignore host fields slots assume isa))
     (or (loop for (target . plan) in plans
               for w in writes
               for r = (apply #'prove-write target (cdr w) plan keys)
@@ -174,9 +182,9 @@
   (defparameter *verify-base* #x100000
     "where a register an access's address reads points, in VERIFY-PLANS's samples")
 
-  (defun verify-plans (insn plans samples &key guards assume traps tiles operand (image #'identity) slots files)
+  (defun verify-plans (insn plans samples &key guards assume traps host (image #'identity) slots files)
     "-> how many of SAMPLES random runs (header) of guest instruction INSN
-     its PLANS ((target . plan) ..., of TILES seen through OPERAND) do alike,
+     its PLANS ((target . plan) ..., of HOST's tiles: a host table) do alike,
      and how many the plans applied to (a static choice may leave the
      instruction to the interpreter). ASSUME: the fields' fixed values;
      GUARDS: the field tests the plans hold under; TRAPS: the plans' trap
@@ -192,8 +200,8 @@
            (fields (mapcar #'first (insn-fields insn)))
            (args (cons 'pc fields))
            (plan-fns (mapcar (lambda (w)
-                               (state-function (plan-expr (cdr w) tiles operand
-                                                          :uncovered '(throw 'uncovered :none) :traps t)
+                               (state-function (host-plan-expr (cdr w) host
+                                                               :uncovered '(throw 'uncovered :none) :traps t)
                                                isa args))
                              plans))
            (writes (guest-writes insn assume))
