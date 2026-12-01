@@ -39,8 +39,8 @@
 ;; instruction's), else the register. lwl/lwr after a load of the same
 ;; register merge with the loaded value, not the stale one [PSXSPX] "Unaligned
 ;; Load/Store" ("no delay required between lwl and lwr").
-(defmipsmacro gpr-inflight (n)
-  (if (member :load-delay (mips-model-features))
+(defmacro gpr-inflight (n &environment env)
+  (if (static-value '(model-has :load-delay) env)
       `(if (= (mips-lfr cpu) ,n) (mips-lfv cpu) (gpr ,n))
       `(gpr ,n)))
 
@@ -164,7 +164,7 @@
 ;; SLTIU: the same unsigned, the immediate still sign-extended to GPRLEN
 ;; bits first ([PSXSPX]: "[0..7FFFh] U [FFFF8000h..FFFFFFFFh]")
 (defmips sltiu (:asm "sltiu" rt rs (simm imm)) (:doc "Set on Less Than Immediate Unsigned")
-  (set-gpr rt (b2i (< (xgpr rs) (wrap (mips-model-value :xlen) (sext 16 imm))))))
+  (set-gpr rt (b2i (< (xgpr rs) (xwrap (sext 16 imm))))))
 
 ;;; ---- multiply and divide ([MIPSIV] MULT MULTU DIV DIVU MFHI MFLO MTHI MTLO) -------
 
