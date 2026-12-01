@@ -8,6 +8,7 @@ and its state keep the name `ppu`.
 | File | Contents |
 |---|---|
 | `model/cell.lisp` | the Cell PPU, a core `defmodel` of the ISA `ppu` (docs/norm.md, topic 9): big-endian; features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
+| `model/ppc64le.lisp` | a generic 64-bit little-endian PowerPC (POWER8 and later): no Cell features; 128-byte line and granule, 512 MHz timebase; VMX lanes still numbered big-endian |
 | `state.lisp` | the `ppu` struct (HLE contract; slots added at the end only) and its `defregs ppu` (docs/norm.md): the files GPR, FPR, VR, the CR with its fields (`crf` the eight 4-bit fields, `crb` the 32 bits in the manual's MSB-0 numbering, `lt gt eq so` of CR0), XER (`so ov ca count`), LR, CTR, FPSCR, VSCR (`sat nj`), VRSAVE |
 | `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), the CR and XER conveniences over core's `reg-field` (`cr-bit`, `cr-field`, `xer-ca` ..., `set-xer-ov`), CR0 updates, `defexceptions ppu` and `defcontrol ppu`; `gpr`, `fpr`, `vr` stay as deprecated aliases for code outside an instruction |
 | `alu.lisp` | fixed-point arithmetic, logical, compare, trap, rotate, shift |
@@ -29,7 +30,12 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
   helpers, a test) wraps its body in `(with-isa (ppu) ...)`.
 
 * **64-bit mode.** Results, CR0 and branch targets are 64-bit; effective
-  addresses are 64-bit and memory takes them modulo 2^32.
+  addresses are 64-bit (`ea`) and memory takes them modulo 2^32.
+* **Byte order** is the model's (`defmem ppu :order (model-value
+  :endian)`, docs/norm.md topic 8): `mem`/`set-mem` read and write in it,
+  instruction fetches too; byte-reversed accesses are `(bswap n (mem n
+  a))` in either. The Cell is big-endian; `ppc64le` little-endian
+  (`tests/isa/ppc/bytes.lisp` runs one program under both).
 * **npc.** `ppu-step` sets `npc = pc + 4` (`step-begin`), executes, then
   `pc = npc` (`step-end`). Only a taken branch writes npc (core's
   `branch-to`, relative targets `pc-rel`). Link forms set LR to pc + 4

@@ -20,7 +20,7 @@
 (defun ppu-step (cpu)
   (declare (type ppu cpu))
   (with-isa (ppu)
-    (let ((insn (mem-read 32 (insn-pc))))
+    (let ((insn (mem 32 (insn-pc))))
       (step-begin)
       (ppu-execute cpu insn)
       (when (= (ppu-exc cpu) 0)
