@@ -25,22 +25,21 @@
 
   (defun rv64-guest-result (insn)
     "-> the register field written and the normal form of its new value, or
-     nil and the store; nil when INSN writes anything else"
-    (let* ((w (rv64-writes insn)) (key (car (first w))) (e (cdr (first w))))
-      (when (and (= (length w) 1) (not (eq e :unknown)) (consp key))
-        (cond ((eq (car key) :reg) (values (second key) (rv64-normal e insn)))
-              ((and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))
-               (values nil (rv64-normal e insn)))))))
+     nil and the store; nil when INSN writes anything else (INSN-RESULT)"
+    (multiple-value-bind (key e) (insn-result insn)
+      (when key
+        (values (and (eq (car key) :reg) (second key)) (width-normal e insn)))))
 
   (defun rv64-guards (insn)
-    "GUEST-GUARDS of INSN's RV64-WRITES"
-    (guest-guards insn #'rv64-writes))
+    "GUEST-GUARDS of INSN's writes"
+    (guest-guards insn (lambda (i a) (guest-writes i a))))
 
   (defun rv64-rv64-tilings ()
     "for each RV64 instruction with one GPR result, or a store and nothing
      else: (name cost plan dest guards), cost and plan nil when no covering
      exists"
-    (let ((*tile-source* #'rv64-tiles) (*leaf-p* #'rv64-leaf-p) (out nil))
+    (let ((*tile-source* (lambda () (insn-tiles 'isa.rv64::rv64))) (*leaf-p* #'insn-leaf-p)
+          (*tile-cost* (insn-tile-cost 'isa.rv64::rv64)) (out nil))
       (dolist (insn (isa-insn-list 'isa.rv64::rv64) (nreverse out))
         (multiple-value-bind (dest e) (rv64-guest-result insn)
           (when e
@@ -61,7 +60,7 @@
   (defun rv64-eval-plan (plan regs fields)
     (if (eq (car plan) :leaf)
         (eval (rv64-subst (second plan) regs fields))
-        (let ((tile (find (second plan) (rv64-tiles) :key (lambda (x) (getf x :op)))))
+        (let ((tile (find (second plan) (insn-tiles 'isa.rv64::rv64) :key (lambda (x) (getf x :op)))))
           (apply (eval `(function (lambda ,(getf tile :params) ,(getf tile :body))))
                  (mapcar (lambda (p) (rv64-eval-plan p regs fields)) (cddddr plan))))))
 
@@ -110,7 +109,7 @@
 
   (defun print-rv64-rv64 (&optional (samples 0))
     (let ((ts (rv64-rv64-tilings)) (*print-pretty* nil))
-      (format t "rv64 tiles: ~D (no rv64 cost model: each costs 1)~%" (length (rv64-tiles)))
+      (format t "rv64 tiles: ~D (no rv64 cost model: each costs 1)~%" (length (insn-tiles 'isa.rv64::rv64)))
       (dolist (x ts)
         (when (second x)
           (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ verified ~A~]~%" (first x) (second x)
