@@ -60,6 +60,5 @@ cheaper: addic 3010 < 3512, proved
 cheaper: andc 251 < 502, proved
 cheaper: andc 9028 < 9530, proved
 dearer: rldicl 14292 > 11534
-lost: extsb [8275]
-ppu e-graph tiling: 6 variants as cheap as the tree cover's, 3 cheaper, 0 new, 1 dearer, 1 lost
+ppu e-graph tiling: 7 variants as cheap as the tree cover's, 3 cheaper, 0 new, 1 dearer, 0 lost
 [exit 0]

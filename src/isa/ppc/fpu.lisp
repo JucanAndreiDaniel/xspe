@@ -42,9 +42,9 @@
 (defconstant +vxsoft+ 21) (defconstant +vxsqrt+ 22) (defconstant +vxcvi+ 23)
 (defconstant +ve+ 24) (defconstant +oe+ 25) (defconstant +ue+ 26) (defconstant +ze+ 27) (defconstant +xe+ 28)
 
-(defmacro fpscr-bit (i) `(msb-bit 32 (ppu-fpscr cpu) ,i))
-(defmacro set-fpscr-bit (i v) `(setf (ppu-fpscr cpu) (dpb ,v (byte 1 (- 31 ,i)) (ppu-fpscr cpu))))
-(defmacro fpscr-rn () `(bit-field (ppu-fpscr cpu) 0 2))
+(defmacro fpscr-bit (i) `(msb-bit 32 (reg fpscr) ,i))
+(defmacro set-fpscr-bit (i v) `(set-reg fpscr (dpb ,v (byte 1 (- 31 ,i)) (reg fpscr))))
+(defmacro fpscr-rn () `(bit-field (reg fpscr) 0 2))
 ;; the exception bits (sticky; their 0 -> 1 transition sets FX)
 (defconstant +fpscr-exc-mask+ #x1FF80700)
 
@@ -71,17 +71,19 @@
   (declare (type ppu cpu))
   ;; VX: any VX* bit. FEX: (VX&VE) | (OX&OE) | (UX&UE) | (ZX&ZE) | (XX&XE);
   ;; the enables VE..XE (bits 24..28) are in the order of VX..XX (2..6)
-  (let* ((f (ppu-fpscr cpu))
-         (vx (b2i (/= (logand f #x01F80700) 0)))
-         (fex (b2i (/= (logand (bit-field f 3 5) (logior (ash vx 4) (bit-field f 25 4))) 0))))
-    (setf (ppu-fpscr cpu) (dpb vx (byte 1 29) (dpb fex (byte 1 30) f)))))
+  (with-isa (ppu)
+    (let* ((f (reg fpscr))
+           (vx (b2i (/= (logand f #x01F80700) 0)))
+           (fex (b2i (/= (logand (bit-field f 3 5) (logior (ash vx 4) (bit-field f 25 4))) 0))))
+      (set-reg fpscr (dpb vx (byte 1 29) (dpb fex (byte 1 30) f))))))
 
 ;; set the exception bit i (and FX when it was clear)
 (defun fp-raise (cpu i)
   (declare (type ppu cpu) (type (unsigned-byte 5) i))
-  (when (= (fpscr-bit i) 0)
-    (set-fpscr-bit i 1)
-    (set-fpscr-bit +fx+ 1)))
+  (with-isa (ppu)
+    (when (= (fpscr-bit i) 0)
+      (set-fpscr-bit i 1)
+      (set-fpscr-bit +fx+ 1))))
 
 ;; FPRF of a result: C FL FG FE FU (4.2.2, p. 88). A single-precision
 ;; result (SGL 1, held as a double) is classed in single precision:
@@ -100,19 +102,20 @@
 ;; FR FI from ppu-fpx, the sticky OX UX ZX XX, FPRF, summaries
 (defun fp-commit (cpu sgl r)
   (declare (type ppu cpu) (type (unsigned-byte 1) sgl) (type (unsigned-byte 64) r))
-  (let* ((x (ppu-fpx cpu)) (fi (b2i (/= (logand x +fflag-inexact+) 0))))
-    (set-fpscr-bit +fr+ (b2i (/= (logand x +fpx-fr+) 0)))
-    (set-fpscr-bit +fi+ fi)
-    (when (= fi 1) (fp-raise cpu +xx+))
-    (when (/= (logand x +fflag-overflow+) 0) (fp-raise cpu +ox+))
-    (when (/= (logand x +fflag-underflow+) 0) (fp-raise cpu +ux+))
-    (when (/= (logand x +fflag-divzero+) 0) (fp-raise cpu +zx+))
-    (setf (ppu-fpscr cpu) (dpb (fprf-class sgl r) (byte 5 12) (ppu-fpscr cpu)))
-    (fpscr-summary cpu)
-    r))
+  (with-isa (ppu)
+    (let* ((x (ppu-fpx cpu)) (fi (b2i (/= (logand x +fflag-inexact+) 0))))
+      (set-fpscr-bit +fr+ (b2i (/= (logand x +fpx-fr+) 0)))
+      (set-fpscr-bit +fi+ fi)
+      (when (= fi 1) (fp-raise cpu +xx+))
+      (when (/= (logand x +fflag-overflow+) 0) (fp-raise cpu +ox+))
+      (when (/= (logand x +fflag-underflow+) 0) (fp-raise cpu +ux+))
+      (when (/= (logand x +fflag-divzero+) 0) (fp-raise cpu +zx+))
+      (set-reg fpscr (dpb (fprf-class sgl r) (byte 5 12) (reg fpscr)))
+      (fpscr-summary cpu)
+      r)))
 
 ;; CR1 <- FX FEX VX OX
-(defmacro rc-cr1 () `(when (= rc 1) (set-cr-field 1 (msb-field 32 (ppu-fpscr cpu) 0 4))))
+(defmacro rc-cr1 () `(when (= rc 1) (set-cr-field 1 (msb-field 32 (reg fpscr) 0 4))))
 
 ;; an invalid operation: raise bit i, give the default QNaN
 (defun fp-invalid (cpu i)
@@ -172,27 +175,30 @@
 ;; a + b, or a - b (sub 1)
 (defun fp-add-op (cpu sgl a b sub)
   (declare (type ppu cpu) (type (unsigned-byte 64) a b) (type (unsigned-byte 1) sub))
-  (cond ((any-nan a b) (fp-nan cpu sgl a b b))
-        ((and (finf-p :f64 a) (finf-p :f64 b) (/= (fsign :f64 a) (logxor (fsign :f64 b) sub)))
-         (fp-invalid cpu +vxisi+))
-        ((= sub 1) (fp-round-op sgl fsub a b))
-        (t (fp-round-op sgl fadd a b))))
+  (with-isa (ppu)
+    (cond ((any-nan a b) (fp-nan cpu sgl a b b))
+          ((and (finf-p :f64 a) (finf-p :f64 b) (/= (fsign :f64 a) (logxor (fsign :f64 b) sub)))
+           (fp-invalid cpu +vxisi+))
+          ((= sub 1) (fp-round-op sgl fsub a b))
+          (t (fp-round-op sgl fadd a b)))))
 
 (defun fp-mul-op (cpu sgl a c)
   (declare (type ppu cpu) (type (unsigned-byte 64) a c))
-  (cond ((any-nan a c) (fp-nan cpu sgl a c c))
-        ((or (and (finf-p :f64 a) (fzero-p :f64 c)) (and (fzero-p :f64 a) (finf-p :f64 c)))
-         (fp-invalid cpu +vximz+))
-        (t (fp-round-op sgl fmul a c))))
+  (with-isa (ppu)
+    (cond ((any-nan a c) (fp-nan cpu sgl a c c))
+          ((or (and (finf-p :f64 a) (fzero-p :f64 c)) (and (fzero-p :f64 a) (finf-p :f64 c)))
+           (fp-invalid cpu +vximz+))
+          (t (fp-round-op sgl fmul a c)))))
 
 ;; a zero divisor of a finite nonzero dividend: ZX, from the primitive's
 ;; divide-by-zero flag
 (defun fp-div-op (cpu sgl a b)
   (declare (type ppu cpu) (type (unsigned-byte 64) a b))
-  (cond ((any-nan a b) (fp-nan cpu sgl a b b))
-        ((and (finf-p :f64 a) (finf-p :f64 b)) (fp-invalid cpu +vxidi+))
-        ((and (fzero-p :f64 a) (fzero-p :f64 b)) (fp-invalid cpu +vxzdz+))
-        (t (fp-round-op sgl fdiv a b))))
+  (with-isa (ppu)
+    (cond ((any-nan a b) (fp-nan cpu sgl a b b))
+          ((and (finf-p :f64 a) (finf-p :f64 b)) (fp-invalid cpu +vxidi+))
+          ((and (fzero-p :f64 a) (fzero-p :f64 b)) (fp-invalid cpu +vxzdz+))
+          (t (fp-round-op sgl fdiv a b)))))
 
 ;; a * c + b, fused (4.6.5.2, p. 113: one rounding); b already negated by
 ;; the subtract forms, nb the original b, which a NaN result must keep. The
@@ -200,24 +206,26 @@
 ;; NaN and no VXIMZ (4.4.1.2)
 (defun fp-fma-op (cpu sgl a c b nb)
   (declare (type ppu cpu) (type (unsigned-byte 64) a c b nb))
-  (cond ((any-nan a nb c) (fp-nan cpu sgl a nb c))
-        ((or (and (finf-p :f64 a) (fzero-p :f64 c)) (and (fzero-p :f64 a) (finf-p :f64 c)))
-         (fp-invalid cpu +vximz+))
-        ((and (or (finf-p :f64 a) (finf-p :f64 c)) (finf-p :f64 b)
-              (/= (logxor (fsign :f64 a) (fsign :f64 c)) (fsign :f64 b)))
-         (fp-invalid cpu +vxisi+))
-        (t (fp-round-op sgl ffma a c b))))
+  (with-isa (ppu)
+    (cond ((any-nan a nb c) (fp-nan cpu sgl a nb c))
+          ((or (and (finf-p :f64 a) (fzero-p :f64 c)) (and (fzero-p :f64 a) (finf-p :f64 c)))
+           (fp-invalid cpu +vximz+))
+          ((and (or (finf-p :f64 a) (finf-p :f64 c)) (finf-p :f64 b)
+                (/= (logxor (fsign :f64 a) (fsign :f64 c)) (fsign :f64 b)))
+           (fp-invalid cpu +vxisi+))
+          (t (fp-round-op sgl ffma a c b)))))
 
 ;; the square root; -0 gives -0
 (defun fp-sqrt-op (cpu sgl b)
   (declare (type ppu cpu) (type (unsigned-byte 64) b))
-  (cond ((fnan-p :f64 b) (fp-nan cpu sgl b b b))
-        ((and (= (fsign :f64 b) 1) (not (fzero-p :f64 b))) (fp-invalid cpu +vxsqrt+))
-        (t (fp-round-op sgl fsqrt b))))
+  (with-isa (ppu)
+    (cond ((fnan-p :f64 b) (fp-nan cpu sgl b b b))
+          ((and (= (fsign :f64 b) 1) (not (fzero-p :f64 b))) (fp-invalid cpu +vxsqrt+))
+          (t (fp-round-op sgl fsqrt b)))))
 
 ;; an arithmetic instruction: FRT <- the result, FPSCR, CR1
 (defmacro fp-arith (sgl expr)
-  `(progn (setf (fpr frt) (fp-commit cpu ,sgl ,expr)) (rc-cr1)))
+  `(progn (set-reg fpr frt (fp-commit cpu ,sgl ,expr)) (rc-cr1)))
 
 ;; the instruction definitions: (op 63 double, 59 single)
 (defmacro def-fp-arith (name dname op xo fields asm-ops doc expr)
@@ -234,25 +242,25 @@
   (let ((v (gensym "R"))) `(let ((,v ,r)) (if (fnan-p :f64 ,v) ,v (fneg :f64 ,v)))))
 
 (def-fp-arith fadd fadds 63 21 "frt:5 fra:5 frb:5 00000" (frt fra frb) "Floating Add"
-  (fp-add-op cpu sgl (fpr fra) (fpr frb) 0))
+  (fp-add-op cpu sgl (reg fpr fra) (reg fpr frb) 0))
 (def-fp-arith fsub fsubs 63 20 "frt:5 fra:5 frb:5 00000" (frt fra frb) "Floating Subtract"
-  (fp-add-op cpu sgl (fpr fra) (fpr frb) 1))
+  (fp-add-op cpu sgl (reg fpr fra) (reg fpr frb) 1))
 (def-fp-arith fmul fmuls 63 25 "frt:5 fra:5 00000 frc:5" (frt fra frc) "Floating Multiply"
-  (fp-mul-op cpu sgl (fpr fra) (fpr frc)))
+  (fp-mul-op cpu sgl (reg fpr fra) (reg fpr frc)))
 (def-fp-arith fdiv fdivs 63 18 "frt:5 fra:5 frb:5 00000" (frt fra frb) "Floating Divide"
-  (fp-div-op cpu sgl (fpr fra) (fpr frb)))
+  (fp-div-op cpu sgl (reg fpr fra) (reg fpr frb)))
 (def-fp-arith fsqrt fsqrts 63 22 "frt:5 00000 frb:5 00000" (frt frb) "Floating Square Root"
-  (fp-sqrt-op cpu sgl (fpr frb)))
+  (fp-sqrt-op cpu sgl (reg fpr frb)))
 (def-fp-arith fmadd fmadds 63 29 "frt:5 fra:5 frb:5 frc:5" (frt fra frc frb) "Floating Multiply-Add"
-  (fp-fma-op cpu sgl (fpr fra) (fpr frc) (fpr frb) (fpr frb)))
+  (fp-fma-op cpu sgl (reg fpr fra) (reg fpr frc) (reg fpr frb) (reg fpr frb)))
 (def-fp-arith fmsub fmsubs 63 28 "frt:5 fra:5 frb:5 frc:5" (frt fra frc frb) "Floating Multiply-Subtract"
-  (fp-fma-op cpu sgl (fpr fra) (fpr frc) (fneg :f64 (fpr frb)) (fpr frb)))
+  (fp-fma-op cpu sgl (reg fpr fra) (reg fpr frc) (fneg :f64 (reg fpr frb)) (reg fpr frb)))
 (def-fp-arith fnmadd fnmadds 63 31 "frt:5 fra:5 frb:5 frc:5" (frt fra frc frb)
   "Floating Negative Multiply-Add"
-  (neg-result (fp-fma-op cpu sgl (fpr fra) (fpr frc) (fpr frb) (fpr frb))))
+  (neg-result (fp-fma-op cpu sgl (reg fpr fra) (reg fpr frc) (reg fpr frb) (reg fpr frb))))
 (def-fp-arith fnmsub fnmsubs 63 30 "frt:5 fra:5 frb:5 frc:5" (frt fra frc frb)
   "Floating Negative Multiply-Subtract"
-  (neg-result (fp-fma-op cpu sgl (fpr fra) (fpr frc) (fneg :f64 (fpr frb)) (fpr frb))))
+  (neg-result (fp-fma-op cpu sgl (reg fpr fra) (reg fpr frc) (fneg :f64 (reg fpr frb)) (reg fpr frb))))
 
 ;;; The estimates: Book I only bounds their error (5.2.1.1, p. 125), so they
 ;;; are the CPU model's (model.lisp). With :estimate-tables (the Cell) fres
@@ -318,7 +326,7 @@
 
 (defppu fres ((59 6) "frt:5 00000 frb:5 00000" (24 5) "rc:1") (:asm "fres" frt frb)
   (:doc "Floating Reciprocal Estimate Single")
-  (fp-arith 1 (let ((b (fpr frb)))
+  (fp-arith 1 (let ((b (reg fpr frb)))
                 (if (or (fnan-p :f64 b) (finf-p :f64 b) (fzero-p :f64 b))
                     (fp-div-op cpu 1 #x3FF0000000000000 b)
                     (ppc-model-feature-case
@@ -335,7 +343,7 @@
 
 (defppu frsqrte ((63 6) "frt:5 00000 frb:5 00000" (26 5) "rc:1") (:asm "frsqrte" frt frb)
   (:doc "Floating Reciprocal Square Root Estimate")
-  (fp-arith 0 (let ((b (fpr frb)))
+  (fp-arith 0 (let ((b (reg fpr frb)))
                 (cond ((fnan-p :f64 b) (fp-nan cpu 0 b b b))
                       ((fzero-p :f64 b) (fp-raise cpu +zx+) (setf (ppu-fpx cpu) 0)
                        (logior +f64-inf+ (ash (fsign :f64 b) 63)))
@@ -348,7 +356,7 @@
 ;; frC if frA >= 0 (-0 included), else frB; a NaN frA selects frB (5.2.2, p. 126)
 (defppu fsel ((63 6) "frt:5 fra:5 frb:5 frc:5" (23 5) "rc:1") (:asm "fsel" frt fra frc frb)
   (:doc "Floating Select")
-  (setf (fpr frt) (if (= (fle :f64 0 (fpr fra)) 1) (fpr frc) (fpr frb)))
+  (set-reg fpr frt (if (= (fle :f64 0 (reg fpr fra)) 1) (reg fpr frc) (reg fpr frb)))
   (rc-cr1))
 
 ;;; moves: sign-bit operations, no FPSCR change (4.6.4, p. 110)
@@ -356,7 +364,7 @@
 (defmacro def-fp-move (name xo doc expr)
   `(defppu ,name ((63 6) "frt:5 00000 frb:5" (,xo 10) "rc:1") (:asm ,(ppu-mnemonic name) frt frb)
      (:doc ,doc)
-     (let ((b (fpr frb))) (setf (fpr frt) ,expr) (rc-cr1))))
+     (let ((b (reg fpr frb))) (set-reg fpr frt ,expr) (rc-cr1))))
 
 (def-fp-move fmr 72 "Floating Move Register" b)
 (def-fp-move fneg 40 "Floating Negate" (fneg :f64 b))
@@ -367,7 +375,7 @@
 
 (defppu frsp ((63 6) "frt:5 00000 frb:5" (12 10) "rc:1") (:asm "frsp" frt frb)
   (:doc "Floating Round to Single-Precision")
-  (fp-arith 1 (let ((b (fpr frb)))
+  (fp-arith 1 (let ((b (reg fpr frb)))
                 (if (fnan-p :f64 b)
                     (fp-nan cpu 1 b b b)
                     (fp-to-single cpu (fpscr-rm) b 0)))))
@@ -377,7 +385,7 @@
 ;; nearest it (A.2, p. 141-143); both VXCVI, FR = FI = 0
 (defmacro fp-to-int (width rm)
   (let ((lo (- (ash 1 (- width 1)))) (hi (- (ash 1 (- width 1)) 1)))
-    `(let* ((b (fpr frb))
+    `(let* ((b (reg fpr frb))
             (rm ,(if (keywordp rm) (position rm *rounding-modes*) rm))
             (r (if (fnan-p :f64 b)
                    (progn (when (fsnan-p :f64 b) (fp-raise cpu +vxsnan+))
@@ -399,11 +407,11 @@
        ;; fctiw's high word, which Book I leaves undefined, is the model's:
        ;; with :fctiw-sext (the Cell) the sign extension of the word (seen
        ;; on a PS3: [PS3AUTO] ppu_float_conversion), else zero
-       (setf (fpr frt) ,(if (= width 32)
-                            '(ppc-model-feature-case
-                               (:fctiw-sext (wrap 64 r))
-                               (t (wrap 32 r)))
-                            '(wrap 64 r)))
+       (set-reg fpr frt ,(if (= width 32)
+                             '(ppc-model-feature-case
+                                (:fctiw-sext (wrap 64 r))
+                                (t (wrap 32 r)))
+                             '(wrap 64 r)))
        (rc-cr1))))
 
 (defppu fctiw ((63 6) "frt:5 00000 frb:5" (14 10) "rc:1") (:asm "fctiw" frt frb)
@@ -421,7 +429,7 @@
 
 (defppu fcfid ((63 6) "frt:5 00000 frb:5" (846 10) "rc:1") (:asm "fcfid" frt frb)
   (:doc "Floating Convert From Integer Doubleword")
-  (fp-arith 0 (fp-round-op 0 int-to-f (sext 64 (fpr frb)))))
+  (fp-arith 0 (fp-round-op 0 int-to-f (sext 64 (reg fpr frb)))))
 
 ;;; compare (4.6.7, p. 119)
 
@@ -432,13 +440,13 @@
                    ((= (flt :f64 x y) 1) #b1000)
                    ((= (flt :f64 y x) 1) #b0100)
                    (t #b0010))))
-     (setf (ppu-fpscr cpu) (dpb c (byte 4 12) (ppu-fpscr cpu)))
+     (set-reg fpscr (dpb c (byte 4 12) (reg fpscr)))
      (set-cr-field bf c)
      c))
 
 (defppu fcmpu ((63 6) "bf:3 .. fra:5 frb:5" (0 10) ".") (:asm "fcmpu" bf fra frb)
   (:doc "Floating Compare Unordered")
-  (let ((a (fpr fra)) (b (fpr frb)))
+  (let ((a (reg fpr fra)) (b (reg fpr frb)))
     (fp-compare a b)
     (when (or (fsnan-p :f64 a) (fsnan-p :f64 b)) (fp-raise cpu +vxsnan+))
     (fpscr-summary cpu)))
@@ -446,7 +454,7 @@
 ;; VXVC for any NaN; with a signalling one only when VE = 0
 (defppu fcmpo ((63 6) "bf:3 .. fra:5 frb:5" (32 10) ".") (:asm "fcmpo" bf fra frb)
   (:doc "Floating Compare Ordered")
-  (let ((a (fpr fra)) (b (fpr frb)))
+  (let ((a (reg fpr fra)) (b (reg fpr frb)))
     (fp-compare a b)
     (cond ((or (fsnan-p :f64 a) (fsnan-p :f64 b))
            (fp-raise cpu +vxsnan+)
@@ -458,16 +466,16 @@
 
 (defppu mffs ((63 6) "frt:5 ..... ....." (583 10) "rc:1") (:asm "mffs" frt)
   (:doc "Move From FPSCR")
-  (setf (fpr frt) (ppu-fpscr cpu))
+  (set-reg fpr frt (reg fpscr))
   (rc-cr1))
 
 ;; the 4-bit field n of the FPSCR <- v; FEX and VX follow the summaries
 (defmacro set-fpscr-field (n v)
-  `(setf (ppu-fpscr cpu) (dpb ,v (byte 4 (* 4 (- 7 ,n))) (ppu-fpscr cpu))))
+  `(set-reg fpscr (dpb ,v (byte 4 (* 4 (- 7 ,n))) (reg fpscr))))
 
 (defppu mtfsf ((63 6) ". flm:8 . frb:5" (711 10) "rc:1") (:asm "mtfsf" flm frb)
   (:doc "Move To FPSCR Fields")
-  (let ((v (wrap 32 (fpr frb))))
+  (let ((v (wrap 32 (reg fpr frb))))
     (dotimes (i 8)
       (when (= (msb-bit 8 flm i) 1)
         (set-fpscr-field i (msb-field 32 v (* 4 i) 4))))
@@ -495,9 +503,8 @@
 ;; CR field bf <- FPSCR field bfa; the exception bits copied are cleared
 (defppu mcrfs ((63 6) "bf:3 .. bfa:3 .. ....." (64 10) ".") (:asm "mcrfs" bf bfa)
   (:doc "Move to Condition Register from FPSCR")
-  (set-cr-field bf (msb-field 32 (ppu-fpscr cpu) (* 4 bfa) 4))
-  (setf (ppu-fpscr cpu)
-        (logand (ppu-fpscr cpu)
-                (wrap 32 (lognot (logand (ash #xF (* 4 (- 7 bfa)))
-                                         (logior +fpscr-exc-mask+ #x80000000))))))
+  (set-cr-field bf (msb-field 32 (reg fpscr) (* 4 bfa) 4))
+  (set-reg fpscr (logand (reg fpscr)
+                         (wrap 32 (lognot (logand (ash #xF (* 4 (- 7 bfa)))
+                                                  (logior +fpscr-exc-mask+ #x80000000))))))
   (fpscr-summary cpu))

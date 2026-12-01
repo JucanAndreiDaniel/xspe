@@ -162,6 +162,14 @@ writes, in program order: GPRs `(:gpr f)`, state slots `(:slot s width)`
 `(:store)`; each is covered on its own. `ppu-guards` changes each assumption
 in turn and keeps the field tests that change the writes.
 
+**The normalized places.** The PowerPC declares its registers
+(`defregs ppu`, [norm.md](norm.md)), so CANON reads an FPR as `(:rf fpr
+n)`, a register as `(:rf cr)` and a field as `(:flag xer ca)`. The pair
+names them as before: `(:fpr n)`, `(:slot cr)`, the field's bits of its
+slot; the writes of one register's fields are one write of it. A field
+read after another field's write sees the register as it was, so CR0's SO
+after a CA write is a bit test of XER (per-field liveness).
+
 **Symbolic execution** merges the branches of an undecided test into `(if
 test a b)` (a place one branch leaves keeps its old value), treats the
 state struct's readers as pure (`*pure-fns*`), sees a read after a write

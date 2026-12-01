@@ -66,34 +66,37 @@
 
 ;;; register files
 
+;; Inside the ISA the registers are core's forms ((reg gpr n), (reg0 gpr n),
+;; (reg fpr n), (reg vr n), (set-reg ...); docs/norm.md, state.lisp's
+;; DEFREGS). deprecated: GPR, FPR and VR stay for code outside an
+;; instruction (tests, harnesses), which has no ISA in scope.
 (defmacro gpr (n) `(aref (ppu-gpr cpu) ,n))
-;; (RA|0): register ra, or 0 when ra is 0
-(defmacro gpr0 (n) (let ((r (gensym "R"))) `(let ((,r ,n)) (if (= ,r 0) 0 (gpr ,r)))))
 (defmacro fpr (n) `(aref (ppu-fpr cpu) ,n))
 (defmacro vr (n) `(aref (ppu-vr cpu) ,n))
 
 ;;; CR: 8 fields of 4 bits, CR0 in the most significant nibble, each field
-;;; LT GT EQ SO from its most significant bit down
+;;; LT GT EQ SO from its most significant bit down: MSB-0 conveniences over
+;;; the CRF fields
 
 ;; CR bit i, MSB-0 (0 = CR0[LT])
-(defmacro cr-bit (i) `(msb-bit 32 (ppu-cr cpu) ,i))
-(defmacro set-cr-bit (i v) `(setf (ppu-cr cpu) (dpb ,v (byte 1 (- 31 ,i)) (ppu-cr cpu))))
-(defmacro cr-field (n) `(msb-field 32 (ppu-cr cpu) (* 4 ,n) 4))
-(defmacro set-cr-field (n v) `(setf (ppu-cr cpu) (dpb ,v (byte 4 (* 4 (- 7 ,n))) (ppu-cr cpu))))
+(defmacro cr-bit (i) `(reg-field cr crb ,i))
+(defmacro set-cr-bit (i v) `(set-reg-field cr (crb ,i) ,v))
+(defmacro cr-field (n) `(reg-field cr crf ,n))
+(defmacro set-cr-field (n v) `(set-reg-field cr (crf ,n) ,v))
 
 ;;; XER (64-bit, PowerPC layout): SO = bit 32, OV = 33, CA = 34 (MSB-0),
-;;; the string byte count in bits 57..63
+;;; the string byte count in bits 57..63: its fields (state.lisp)
 
-(defmacro xer-so () `(msb-bit 64 (ppu-xer cpu) 32))
-(defmacro xer-ov () `(msb-bit 64 (ppu-xer cpu) 33))
-(defmacro xer-ca () `(msb-bit 64 (ppu-xer cpu) 34))
-(defmacro xer-count () `(msb-field 64 (ppu-xer cpu) 57 7))
-(defmacro set-xer-ca (v) `(setf (ppu-xer cpu) (dpb ,v (byte 1 29) (ppu-xer cpu))))
+(defmacro xer-so () `(reg-field xer so))
+(defmacro xer-ov () `(reg-field xer ov))
+(defmacro xer-ca () `(reg-field xer ca))
+(defmacro xer-count () `(reg-field xer count))
+(defmacro set-xer-ca (v) `(set-reg-field xer ca ,v))
 ;; OV <- v; SO <- SO | v
 (defmacro set-xer-ov (v)
   (let ((o (gensym "OV")))
     `(let ((,o ,v))
-       (setf (ppu-xer cpu) (logior (dpb ,o (byte 1 30) (ppu-xer cpu)) (ash ,o 31))))))
+       (set-reg-fields xer ov ,o so (logior (reg-field xer so) ,o)))))
 
 ;; a CR field value from a comparison: LT GT EQ, and SO copied from XER
 (defmacro cmp-field (lt gt)

@@ -9,8 +9,8 @@ and its state keep the name `ppu`.
 |---|---|
 | `model.lisp` | the model mechanism: `defppcmodel`, `*ppc-model*`, `ppc-model-case`, `ppc-model-feature-case`, `ppc-model-value` (all expanded at transpile time) |
 | `model/cell.lisp` | the Cell PPU: features `:estimate-tables`, `:fctiw-sext`, `:vmx-left-right`; 128-byte cache line and reservation granule; 79.8 MHz timebase |
-| `state.lisp` | the `ppu` struct (HLE contract; slots added at the end only) |
-| `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), GPR/FPR/VR/CR/XER accessors, CR0 and XER CA/OV/SO updates, `branch-to`, `raise` |
+| `state.lisp` | the `ppu` struct (HLE contract; slots added at the end only) and its `defregs ppu` (docs/norm.md): the files GPR, FPR, VR, the CR with its fields (`crf` the eight 4-bit fields, `crb` the 32 bits in the manual's MSB-0 numbering, `lt gt eq so` of CR0), XER (`so ov ca count`), LR, CTR, FPSCR, VSCR (`sat nj`), VRSAVE |
+| `util.lisp` | `defisa ppu`, `defppu`, MSB-0 helpers (`msb-bit`, `msb-field`, `ppc-mask`, `rotl32x`), the CR and XER conveniences over core's `reg-field` (`cr-bit`, `cr-field`, `xer-ca` ..., `set-xer-ov`), CR0 updates, `branch-to`, `raise`; `gpr`, `fpr`, `vr` stay as deprecated aliases for code outside an instruction |
 | `alu.lisp` | fixed-point arithmetic, logical, compare, trap, rotate, shift |
 | `branch.lisp` | b/bc/bclr/bcctr, CR logical, mcrf, mfocrf/mtocrf, mfspr/mtspr/mftb (time base `defhost`), sc, sync and cache hints |
 | `ldst.lisp` | integer loads/stores (all widths, update, indexed, byte-reversed, multiple, string), reservations, dcbz, FP loads/stores |
@@ -23,6 +23,11 @@ Tests: `tests/isa/ppc/*.lisp` (assembled programs run through `ppu-step`, ctil's
 output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 
 ## Conventions
+
+* **Registers** are core's forms inside an instruction (`(reg gpr ra)`,
+  `(reg0 gpr ra)`, `(set-reg fpr frt v)`, `(reg cr)`, `(reg-field xer ca)`):
+  the ISA is in scope there. A function outside one (fpu.lisp's FPSCR
+  helpers, a test) wraps its body in `(with-isa (ppu) ...)`.
 
 * **64-bit mode.** Results, CR0 and branch targets are 64-bit; effective
   addresses are 64-bit and memory takes them modulo 2^32.
