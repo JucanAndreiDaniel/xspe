@@ -12,3 +12,18 @@
   (format t "~D encodings, ~D names~%" (length (sm86-encodings)) (length (remove-duplicates names)))
   (format t "iadd3-rr: ~A~%" (sm86-encoding 'iadd3-rr))
   (format t "~:[FAIL~;PASS~]~%" (and (= fails 0) (= (length names) (length (remove-duplicates names))))))
+
+;; the warp step: IADD3's register form (opcode #x210, sm86.decode), which
+;; has no semantics yet, raises :illegal in the first active lane and keeps
+;; the pc; guarded by !PT it runs in no lane
+(let ((w (make-sm86-warp)))
+  (with-isa (sm86)
+    (set-mem 128 #x4000 (logior #x210 (ash 7 12)))
+    (set-mem 128 #x4010 (logior #x210 (ash 7 12) (ash 1 15))))
+  (setf (sm86-warp-pc w) #x4000 (sm86-warp-mask w) 6)
+  (sm86-warp-step w)
+  (format t "illegal: exc ~D pc ~X lane1 exc ~D lane2 exc ~D~%" (sm86-warp-exc w) (sm86-warp-pc w)
+          (sm86-exc (aref (sm86-warp-lanes w) 1)) (sm86-exc (aref (sm86-warp-lanes w) 2)))
+  (setf (sm86-warp-exc w) 0 (sm86-warp-pc w) #x4010)
+  (sm86-warp-step w)
+  (format t "@!PT: exc ~D pc ~X~%" (sm86-warp-exc w) (sm86-warp-pc w)))

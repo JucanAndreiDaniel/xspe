@@ -1,29 +1,35 @@
-;;;; state.lisp - the state of one SM53 thread, and the accessors every semantics body uses.
+;;;; state.lisp - the state of one SM53 lane and of its warp, in the normalized vocabulary (docs/norm.md).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; One warp of a Maxwell shader: +WARP+ (32) threads, the lanes, which run
-;;;; each instruction together. Each lane has 255 general registers R0-R254
-;;;; of 32 bits and RZ (255), which reads 0 and drops writes; 7 predicates
-;;;; P0-P6 and PT (7), which reads true and drops writes; the condition code
-;;;; (CC: zero, sign, carry, overflow); and its local memory. The warp shares
-;;;; the pc, the active mask (a bit per lane), the bound constant buffers
-;;;; c[0]..c[31] (the bank is a 5-bit field; a bank never bound reads 0) and
-;;;; the block's shared memory. The register and predicate numbers are those
-;;;; of ScarletNX's decoder (src/nx/gpu/shader/decode.c, forms.c).
+;;;; A Maxwell shader runs in warps of +WARP+ (32) lanes, which run each
+;;;; instruction together. The ISA's state (SM53, what every semantics body
+;;;; sees as CPU) is one lane: 255 general registers R0-R254 of 32 bits and
+;;;; RZ (255), which reads 0 and drops writes; 7 predicates P0-P6 and PT
+;;;; (7), which reads true and drops writes; the condition code (CC: zero,
+;;;; sign, carry, overflow), a flags register; its local memory; and the pc.
+;;;; The register and predicate numbers are those of ScarletNX's decoder
+;;;; (src/nx/gpu/shader/decode.c, forms.c).
+;;;;
+;;;; The warp (SM53-WARP) holds its lanes, the active mask (a bit per lane)
+;;;; and the pc. What all lanes of a draw or a block share is global state:
+;;;; the bound constant buffers c[0]..c[31] (*SM53-CB*: the bank is a 5-bit
+;;;; field, a bank never bound reads 0) and the block's shared memory
+;;;; (*SM53-SHARED*).
 ;;;;
 ;;;; Where the warp width is used (for the transpiler): +WARP+ sizes the
-;;;; lane arrays here; SM53-STEP (exec.lisp) runs a body once for each active
-;;;; lane, with (sm53-lane cpu) the lane; a body reads and writes its own lane
-;;;; only, through GPR, PRED, CC and LOCAL, so it is one lane's semantics,
-;;;; which isel reads as it is. The warp instructions (SHFL, VOTE, BAR, not
-;;;; written yet) are the only bodies that read other lanes (LANE-GPR), and
-;;;; they loop over +WARP+ lanes themselves.
+;;;; warp's lane array; SM53-WARP-STEP (exec.lisp) runs a body once for each
+;;;; active lane, with that lane's state as CPU. A body reads and writes its
+;;;; own lane only (REG, PRED, CC's fields, LOCAL-WORD) and the shared state,
+;;;; so it is one lane's semantics, which isel reads as it is. The warp
+;;;; instructions (SHFL, VOTE, BAR, not written yet) are the only ones that
+;;;; read other lanes, and they will take the warp.
 ;;;;
-;;;; Memory: global memory is the core's guest memory, little-endian (as
-;;;; RV64's, src/isa/rv64/state.lisp), addressed modulo 2^32 for now. Shared
-;;;; memory is +SHARED-WORDS+ words (48 KiB), local memory +LOCAL-WORDS+
-;;;; words a lane (ScarletNX's LocalWords is the program's own size; 16 KiB
-;;;; here). Textures and attributes are not described yet.
+;;;; Memory: global memory is the core's guest memory, little-endian
+;;;; (DEFMEM: MEM and SET-MEM), at 64-bit addresses that the core takes
+;;;; modulo 2^32. Shared memory is +SHARED-WORDS+ words (48 KiB), local
+;;;; memory +LOCAL-WORDS+ words a lane (ScarletNX's LocalWords is the
+;;;; program's own size; 16 KiB here). Textures and attributes are not
+;;;; described yet.
 
 (in-package :isa.sm53)
 
@@ -31,81 +37,74 @@
   :doc "NVIDIA Maxwell (SM53) shaders: scaffolds from ScarletNX's Sail, docs/a64-from-sail.md")
 
 (defconstant +warp+ 32)                 ; the lanes of a warp
-(defconstant +cb-banks+ 32)            ; the bank field is 5 bits; a bank never bound reads 0
-(defconstant +cb-words+ 16384)          ; 64 KiB a bank
+(defconstant +cb-words+ 16384)          ; 64 KiB a bank, 32 banks (the bank field is 5 bits)
 (defconstant +shared-words+ 12288)      ; 48 KiB
 (defconstant +local-words+ 4096)        ; 16 KiB a lane
 
+;;; one lane
 (defstruct (sm53 (:conc-name sm53-))
-  (r (make-array (* 32 256) :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (8192)))
-  (p8 (make-array (* 32 8) :element-type '(unsigned-byte 1) :initial-element 0)
-   :type (simple-array (unsigned-byte 1) (256)))
-  ;; CC of each lane: bit 0 zero, 1 sign, 2 carry, 3 overflow (the translator's cc_z cc_s cc_c cc_o)
-  (cc (make-array 32 :element-type '(unsigned-byte 4) :initial-element 0)
-   :type (simple-array (unsigned-byte 4) (32)))
-  (cb (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (524288)))
-  (shared (make-array 12288 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (12288)))
-  (local (make-array (* 32 4096) :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (131072)))
-  (lane 0 :type (unsigned-byte 5))      ; the lane a body runs for (SM53-STEP)
-  (mask #xFFFFFFFF :type (unsigned-byte 32)) ; the active lanes
+  (r (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (p8 (make-array 8 :element-type '(unsigned-byte 1) :initial-element 0)
+   :type (simple-array (unsigned-byte 1) (8)))
+  (cc 0 :type (unsigned-byte 4))
+  (local (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4096)))
+  (lane 0 :type (unsigned-byte 5))      ; its place in the warp
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8)))
 
+;;; the warp
+(defstruct (sm53-warp (:conc-name sm53-warp-))
+  (lanes (let ((v (make-array 32)))
+           (dotimes (i 32 v) (setf (aref v i) (make-sm53 :lane i))))
+   :type (simple-array sm53 (32)))
+  (mask #xFFFFFFFF :type (unsigned-byte 32)) ; the active lanes
+  (pc 0 :type (unsigned-byte 64))
+  (exc 0 :type (unsigned-byte 8)))       ; a lane's exception, left for the run loop
+
+;;; what the lanes share: the constant buffers and the block's shared memory
+(declaim (type (simple-array (unsigned-byte 32) (524288)) *sm53-cb*)
+         (type (simple-array (unsigned-byte 32) (12288)) *sm53-shared*))
+(defvar *sm53-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm53-shared* (make-array 12288 :element-type '(unsigned-byte 32) :initial-element 0))
+
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)
 
-;;; registers of the lane: (gpr n) reads R[n]; RZ reads 0 because a write never reaches it
-(defmacro lane-gpr (lane n) `(aref (sm53-r cpu) (+ (* ,lane 256) ,n)))
-(defmacro gpr (n) `(lane-gpr (sm53-lane cpu) ,n))
-(defmacro set-gpr (n v) `(unless (= ,n 255) (setf (gpr ,n) ,v)))
+;;; the register files (docs/norm.md, topics 1 and 2): RZ is a zero
+;;; register; PT reads true, which no DEFREGS key says, so PRED and
+;;; SET-PRED below test it (a candidate, README.md)
+(defregs sm53
+  (gpr :count 256 :width 32 :zero 255 :role :gpr :slot sm53-r)
+  (pr :count 8 :width 1 :slot sm53-p8)
+  ;; the translator's cc_z cc_s cc_c cc_o
+  (cc :width 4 :role :flags :slot sm53-cc :fields ((zf 0) (sf 1) (cf 2) (of 3))))
 
-;;; predicates of the lane: PT (7) reads true
-(defmacro pred-at (n) `(aref (sm53-p8 cpu) (+ (* (sm53-lane cpu) 8) ,n)))
-(defmacro pred (n) `(if (= ,n 7) 1 (pred-at ,n)))
-(defmacro set-pred (n v) `(unless (= ,n 7) (setf (pred-at ,n) ,v)))
+(defexceptions sm53 :place (sm53-exc cpu) :kinds ((:illegal +exc-illegal+)))
+
+;; a branch's target counts from the next instruction (Maxwell's BRA)
+(defcontrol sm53 :pc (sm53-pc cpu) :npc (sm53-npc cpu) :addr-width 64 :insn-bytes 8 :rel-base :next)
+
+(defmem sm53 :order :le :addr-width 64)
+
+;;; predicates: PT (7) reads true and drops writes
+(defmacro pred (n) `(if (= ,n 7) 1 (reg pr ,n)))
+(defmacro set-pred (n v) `(unless (= ,n 7) (set-reg pr ,n ,v)))
 ;; predicate n, negated by neg (a 1-bit field)
 (defmacro pred-neg (n neg) `(logxor (pred ,n) ,neg))
 
-;;; the lane's condition code
-(defmacro cc-bits () `(aref (sm53-cc cpu) (sm53-lane cpu)))
-(defmacro cc-z () `(bit-at (cc-bits) 0))
-(defmacro cc-c () `(bit-at (cc-bits) 2))
-(defmacro set-cc (z s c o)
-  `(setf (cc-bits) (logior ,z (ash ,s 1) (ash ,c 2) (ash ,o 3))))
-;; Z, S and C; O keeps its value (IADD3)
-(defmacro set-cc-zsc (z s c)
-  `(setf (cc-bits) (logior ,z (ash ,s 1) (ash ,c 2) (logand (cc-bits) 8))))
-;; Z and S of a logic result; C and O keep their values (registers.c shader_flags_logic_extended)
-(defmacro set-cc-zs (z s)
-  `(setf (cc-bits) (logior ,z (ash ,s 1) (logand (cc-bits) 12))))
-;; the logic flags of v, with .X (x) the old Z ANDed in
-(defmacro cc-logic (v x)
-  (let ((r (gensym "V")))
-    `(let ((,r ,v))
-       (set-cc-zs (if (= ,x 1) (logand (b2i (= ,r 0)) (cc-z)) (b2i (= ,r 0))) (bit-at ,r 31)))))
-
 ;;; c[bank][offset]: the word at a byte offset (its low 2 bits ignored)
 (defmacro cbuf (bank offset)
-  `(aref (sm53-cb cpu) (+ (* ,bank +cb-words+) (wrap 14 (ash ,offset -2)))))
-
-;;; global memory, little-endian
-(defmacro gl-load (n a) `(bswap ,n (mem-read ,n ,a)))
-(defmacro gl-store (n a v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v))))
+  `(aref *sm53-cb* (+ (* ,bank +cb-words+) (wrap 14 (ash ,offset -2)))))
 
 ;;; shared memory (a word index, wrapped to the array) and the lane's local memory
-(defmacro shared-word (i) `(aref (sm53-shared cpu) (mod ,i +shared-words+)))
-(defmacro local-word (i) `(aref (sm53-local cpu) (+ (* (sm53-lane cpu) +local-words+) (mod ,i +local-words+))))
+(defmacro shared-word (i) `(aref *sm53-shared* (mod ,i +shared-words+)))
+(defmacro local-word (i) `(aref (sm53-local cpu) (mod ,i +local-words+)))
 
 ;;; the second operand of the _R, _C and _I forms (emit_int.c shader_integer_right):
 ;;; Rb; c[cbuf-bank][cbuf-offset * 4]; the 19-bit imm with imm-sign above it
-(defmacro b-reg () `(gpr rb))
+(defmacro b-reg () `(reg gpr rb))
 (defmacro b-cbuf () `(cbuf cbuf-bank (* cbuf-offset 4)))
 (defmacro b-imm () `(wrap 32 (sext 20 (logior (ash imm-sign 19) imm))))
-
-;;; control flow
-(defmacro branch-to (target) `(setf (sm53-npc cpu) (wrap 64 ,target)))

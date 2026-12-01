@@ -163,6 +163,15 @@ What the prototype showed:
   manual gives but the Sail ignores is invisible to the decoder. The
   manual is the check.
 
+## The normalized vocabulary
+
+SM53 and SM86 follow docs/norm.md: the state is one lane (`defregs`,
+`defexceptions`, `defcontrol`, `defmem`), the warp a struct of 32 lanes
+and the shared state globals. sailscaf writes the encodings as before,
+and each stub names the norm form of every primitive its Sail calls
+(`R_read: (reg gpr n)`). There is no A64 output yet. Each ISA's README
+lists its helpers that have no core form (the candidates).
+
 ## Open questions
 
 1. SM53 bodies that wait on another part: FP (soft float, sfp.lisp's

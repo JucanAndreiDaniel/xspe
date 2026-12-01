@@ -7,6 +7,7 @@
 ;;;; alu.lisp is. The forms of an instruction share a body macro and differ
 ;;;; in the second operand (B-REG, B-CBUF, B-IMM, state.lisp). Every body is
 ;;;; one lane's (state.lisp); the guard predicate is the step's (exec.lisp).
+;;;; The forms are docs/norm.md's: REG and SET-REG, CC's fields, BITREV.
 ;;;; The field names are gen/enc.lisp's (tools/sailscaf/sm53.names).
 ;;;;
 ;;;; Not written yet: IMUL and IMAD, XMAD, the video group, PRMT, PSET,
@@ -16,28 +17,22 @@
 
 ;;; ---- helpers of this file -------------------------------------------------------
 
+;; candidates (README.md): the 32-bit complement, the smaller of two integers
 (defmacro not32 (x) `(wrap 32 (lognot ,x)))
 (defmacro umin (a b) `(if (< ,a ,b) ,a ,b))
 
-;; the 32 bits of x in reverse order (Sail BitReverse32), as five swaps
-(defmacro bitrev32 (x)
-  (let ((v (gensym "V")))
-    `(let* ((,v ,x)
-            (,v (logior (ash (logand ,v #x55555555) 1) (logand (ash ,v -1) #x55555555)))
-            (,v (logior (ash (logand ,v #x33333333) 2) (logand (ash ,v -2) #x33333333)))
-            (,v (logior (ash (logand ,v #x0F0F0F0F) 4) (logand (ash ,v -4) #x0F0F0F0F)))
-            (,v (logior (ash (logand ,v #x00FF00FF) 8) (logand (ash ,v -8) #x00FF00FF))))
-       (wrap 32 (logior (ash ,v 16) (ash ,v -16))))))
-
-;; width bits of x from offset, zero or sign extended to 32 bits (Sail BitsU, BitsS); 1 <= width.
-;; The core's SEXT takes a constant width, so a run-time width subtracts the
-;; field's top bit's weight twice.
-(defmacro bits-u (x offset width) `(bit-field (ash ,x (- ,offset)) 0 ,width))
+;; width bits of x from offset, sign extended to 32 bits (Sail BitsS); 1 <=
+;; width. The core's SEXT takes a constant width, so a run-time width
+;; subtracts the field's top bit's weight twice (a candidate, README.md).
+;; Sail's BitsU is the core's (bit-field x offset width).
 (defmacro bits-s (x offset width)
   (let ((v (gensym "V")))
-    `(let ((,v (bits-u ,x ,offset ,width)))
+    `(let ((,v (bit-field ,x ,offset ,width)))
        (wrap 32 (- ,v (ash (bit-at ,v (- ,width 1)) ,width))))))
-;; base with width bits from offset made the low bits of insert (Sail BitsInsert)
+
+;; base with width bits from offset made the low bits of insert (Sail
+;; BitsInsert): (dpb insert (byte width offset) base), which ctil lowers
+;; only with a constant width (a candidate, README.md)
 (defmacro bits-insert (base insert offset width)
   `(wrap 32 (logior (logand ,base (not32 (ones ,width ,offset)))
                     (ash (logand ,insert (ones ,width)) ,offset))))
@@ -54,15 +49,24 @@
   (let ((a (gensym "A")) (b (gensym "B")) (cin (gensym "CIN")) (s0 (gensym "S0")) (s (gensym "S")))
     `(let* ((,a (if (= ,avg 2) (not32 ,a-form) ,a-form))
             (,b (if (= ,avg 1) (not32 ,b-form) ,b-form))
-            (,cin (+ (b2i (/= ,avg 0)) (if (= ,x 1) (cc-c) 0)))
+            (,cin (+ (b2i (/= ,avg 0)) (if (= ,x 1) (reg-field cc cf) 0)))
             (,s0 (wrap 32 (+ ,a ,b)))
             (,s (wrap 32 (+ ,s0 ,cin))))
        (when (= ,cc 1)
-         (set-cc (if (= ,x 1) (logand (b2i (= ,s 0)) (cc-z)) (b2i (= ,s 0)))
-                 (bit-at ,s 31)
-                 (logior (carry-out 32 ,a ,b) (carry-out 32 ,s0 ,cin))
-                 (add-overflow 32 ,a ,b ,cin)))
+         (set-reg-fields cc
+           zf (if (= ,x 1) (logand (b2i (= ,s 0)) (reg-field cc zf)) (b2i (= ,s 0)))
+           sf (bit-at ,s 31)
+           cf (logior (carry-out 32 ,a ,b) (carry-out 32 ,s0 ,cin))
+           of (add-overflow 32 ,a ,b ,cin)))
        ,s)))
+
+;; Z and S of a logic result, with x (.X) the old Z ANDed in; C and O keep
+;; their values (registers.c shader_flags_logic_extended)
+(defmacro cc-logic (v x)
+  (let ((r (gensym "V")))
+    `(let ((,r ,v))
+       (set-reg-fields cc zf (if (= ,x 1) (logand (b2i (= ,r 0)) (reg-field cc zf)) (b2i (= ,r 0)))
+                          sf (bit-at ,r 31)))))
 
 ;; a comparison's 2-bit combination with a predicate (Sail Combine53): 0 and, 1 or, 2 xor, 3 the first alone
 (defmacro combine (bop l r)
@@ -81,19 +85,19 @@
        (if (= x 0)
            (case cmp (1 ,lt) (2 ,eq) (3 (logior ,lt ,eq)) (4 ,gt) (5 (- 1 ,eq)) (6 (logior ,gt ,eq)) (0 0) (t 1))
            (case cmp
-             (1 (logior ,lt (logand ,eq (- 1 (cc-c)))))
-             (2 (logand ,eq (cc-z)))
-             (3 (logior ,lt (logand ,eq (logior (cc-z) (- 1 (cc-c))))))
-             (4 (logior ,gt (logand ,eq (- 1 (cc-z)) (cc-c))))
-             (5 (logior (- 1 ,eq) (- 1 (cc-z))))
-             (6 (logior ,gt (logand ,eq (cc-c))))
+             (1 (logior ,lt (logand ,eq (- 1 (reg-field cc cf)))))
+             (2 (logand ,eq (reg-field cc zf)))
+             (3 (logior ,lt (logand ,eq (logior (reg-field cc zf) (- 1 (reg-field cc cf))))))
+             (4 (logior ,gt (logand ,eq (- 1 (reg-field cc zf)) (reg-field cc cf))))
+             (5 (logior (- 1 ,eq) (- 1 (reg-field cc zf))))
+             (6 (logior ,gt (logand ,eq (reg-field cc cf))))
              (0 0) (t 1))))))
 
 ;;; ---- IADD, IADD32I ([sm53_int.sail] execute_IADD, execute_IADD32I) -----------
-(defsm53 iadd-r (:doc "IADD_R") (set-gpr rd (int-add (gpr ra) (b-reg) avg x cc)))
-(defsm53 iadd-c (:doc "IADD_C") (set-gpr rd (int-add (gpr ra) (b-cbuf) avg x cc)))
-(defsm53 iadd-i (:doc "IADD_I") (set-gpr rd (int-add (gpr ra) (b-imm) avg x cc)))
-(defsm53 iadd32i (:doc "IADD32I") (set-gpr rd (int-add (gpr ra) imm32 avg x cc)))
+(defsm53 iadd-r (:doc "IADD_R") (set-reg gpr rd (int-add (reg gpr ra) (b-reg) avg x cc)))
+(defsm53 iadd-c (:doc "IADD_C") (set-reg gpr rd (int-add (reg gpr ra) (b-cbuf) avg x cc)))
+(defsm53 iadd-i (:doc "IADD_I") (set-reg gpr rd (int-add (reg gpr ra) (b-imm) avg x cc)))
+(defsm53 iadd32i (:doc "IADD32I") (set-reg gpr rd (int-add (reg gpr ra) imm32 avg x cc)))
 
 ;;; ---- IADD3 ([sm53_int.sail] execute_IADD3, HalfOf3) -------------------------
 ;; a + b + c, each negated with neg-a, neg-b, neg-c; the register form's
@@ -112,26 +116,27 @@
           (s1 (case sh (1 (logior (ash s0 -16) (ash k0 16))) (2 (wrap 32 (ash s0 16))) (t s0)))
           (s2 (wrap 32 (+ s1 c1)))
           (k1 (carry-out 32 s1 c1))
-          (cin (if (= x 1) (cc-c) 0))
+          (cin (if (= x 1) (reg-field cc cf) 0))
           (s3 (wrap 32 (+ s2 cin)))
           (k2 (carry-out 32 s2 cin)))
      (when (= cc 1)
-       (set-cc-zsc (if (= x 1) (logand (b2i (= s3 0)) (cc-z)) (b2i (= s3 0)))
-                   (bit-at s3 31)
-                   (logior k1 k2 (if (or (= sh 1) (= sh 2)) 0 k0))))
-     (set-gpr rd s3)))
+       (set-reg-fields cc
+         zf (if (= x 1) (logand (b2i (= s3 0)) (reg-field cc zf)) (b2i (= s3 0)))
+         sf (bit-at s3 31)
+         cf (logior k1 k2 (if (or (= sh 1) (= sh 2)) 0 k0))))
+     (set-reg gpr rd s3)))
 
 (defsm53 iadd3-r (:doc "IADD3_R")
-  (iadd3-body (half3 (gpr ra) half-a) (half3 (b-reg) half-b) (half3 (gpr rc) half-c) shift))
-(defsm53 iadd3-c (:doc "IADD3_C") (iadd3-body (gpr ra) (b-cbuf) (gpr rc) 0))
-(defsm53 iadd3-i (:doc "IADD3_I") (iadd3-body (gpr ra) (b-imm) (gpr rc) 0))
+  (iadd3-body (half3 (reg gpr ra) half-a) (half3 (b-reg) half-b) (half3 (reg gpr rc) half-c) shift))
+(defsm53 iadd3-c (:doc "IADD3_C") (iadd3-body (reg gpr ra) (b-cbuf) (reg gpr rc) 0))
+(defsm53 iadd3-i (:doc "IADD3_I") (iadd3-body (reg gpr ra) (b-imm) (reg gpr rc) 0))
 
 ;;; ---- LOP, LOP32I ([sm53_int.sail] execute_LOP, execute_LOP32I, Logic) -------
 ;; inv-a and inv-b invert the operands; op: 0 and, 1 or, 2 xor, 3 b; cc
 ;; writes Z and S (with x, Z is also the old Z); LOP's predicate pred-d
 ;; (unless PT) is pred-mode's: 0 false, 1 true, 2 the result zero, 3 not zero
 (defmacro lop-value (b-form)
-  `(let ((a (if (= inv-a 1) (not32 (gpr ra)) (gpr ra)))
+  `(let ((a (if (= inv-a 1) (not32 (reg gpr ra)) (reg gpr ra)))
          (b (if (= inv-b 1) (not32 ,b-form) ,b-form)))
      (case op (0 (logand a b)) (1 (logior a b)) (2 (logxor a b)) (t b))))
 
@@ -140,7 +145,7 @@
 
 (defmacro lop-body (b-form)
   `(let ((v (lop-value ,b-form)))
-     (set-gpr rd v)
+     (set-reg gpr rd v)
      (when (= cc 1) (cc-logic v x))
      (lop-predicate v)))
 
@@ -149,7 +154,7 @@
 (defsm53 lop-i (:doc "LOP_I") (lop-body (b-imm)))
 (defsm53 lop32i (:doc "LOP32I")
   (let ((v (lop-value imm32)))
-    (set-gpr rd v)
+    (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))))
 
 ;;; ---- LOP3 ([sm53_int.sail] execute_LOP3; lut3.sail) --------------------------
@@ -167,46 +172,46 @@
              (if (= (bit-at lut 7) 1) (logand a b c) 0))))
 
 (defsm53 lop3-r (:doc "LOP3_R")
-  (let ((v (lut3 (gpr ra) (b-reg) (gpr rc))))
-    (set-gpr rd v)
+  (let ((v (lut3 (reg gpr ra) (b-reg) (reg gpr rc))))
+    (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))
     (lop-predicate v)))
 (defsm53 lop3-c (:doc "LOP3_C")
-  (let ((v (lut3 (gpr ra) (b-cbuf) (gpr rc))))
-    (set-gpr rd v)
+  (let ((v (lut3 (reg gpr ra) (b-cbuf) (reg gpr rc))))
+    (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))))
 (defsm53 lop3-i (:doc "LOP3_I")
-  (let ((v (lut3 (gpr ra) (b-imm) (gpr rc))))
-    (set-gpr rd v)
+  (let ((v (lut3 (reg gpr ra) (b-imm) (reg gpr rc))))
+    (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))))
 
 ;;; ---- MOV, MOV32I, SEL ([sm53_int.sail] execute_MOV, execute_MOV32I, execute_SEL) ---
 ;; MOV writes only with the mask 1 or 15 (the translator's reading: a mask of
 ;; part of a vector is left out)
-(defsm53 mov-r (:doc "MOV_R") (when (or (= mask 1) (= mask 15)) (set-gpr rd (b-reg))))
-(defsm53 mov-c (:doc "MOV_C") (when (or (= mask 1) (= mask 15)) (set-gpr rd (b-cbuf))))
-(defsm53 mov-i (:doc "MOV_I") (when (or (= mask 1) (= mask 15)) (set-gpr rd (b-imm))))
-(defsm53 mov32i (:doc "MOV32I") (set-gpr rd imm32))
+(defsm53 mov-r (:doc "MOV_R") (when (or (= mask 1) (= mask 15)) (set-reg gpr rd (b-reg))))
+(defsm53 mov-c (:doc "MOV_C") (when (or (= mask 1) (= mask 15)) (set-reg gpr rd (b-cbuf))))
+(defsm53 mov-i (:doc "MOV_I") (when (or (= mask 1) (= mask 15)) (set-reg gpr rd (b-imm))))
+(defsm53 mov32i (:doc "MOV32I") (set-reg gpr rd imm32))
 
-(defsm53 sel-r (:doc "SEL_R") (set-gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (gpr ra) (b-reg))))
-(defsm53 sel-c (:doc "SEL_C") (set-gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (gpr ra) (b-cbuf))))
-(defsm53 sel-i (:doc "SEL_I") (set-gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (gpr ra) (b-imm))))
+(defsm53 sel-r (:doc "SEL_R") (set-reg gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (reg gpr ra) (b-reg))))
+(defsm53 sel-c (:doc "SEL_C") (set-reg gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (reg gpr ra) (b-cbuf))))
+(defsm53 sel-i (:doc "SEL_I") (set-reg gpr rd (if (= (pred-neg pred-s pred-s-not) 1) (reg gpr ra) (b-imm))))
 
 ;;; ---- ISETP, ISET ([sm53_int.sail] execute_ISETP, execute_ISET) ---------------
 ;; the comparison combined (bop) with the predicate pred-s: ISETP writes the
 ;; result to pred-d and that of the negated comparison to pred-dn; ISET writes
 ;; 1.0 (bf) or all ones where it holds, else 0, and cc the logic flags
 (defmacro isetp-body (b-form)
-  `(let ((test (int-compare (gpr ra) ,b-form))
+  `(let ((test (int-compare (reg gpr ra) ,b-form))
          (p (pred-neg pred-s pred-s-not)))
      (set-pred pred-d (combine bop test p))
      (set-pred pred-dn (combine bop (- 1 test) p))))
 
 (defmacro iset-body (b-form)
-  `(let* ((test (combine bop (int-compare (gpr ra) ,b-form) (pred-neg pred-s pred-s-not)))
+  `(let* ((test (combine bop (int-compare (reg gpr ra) ,b-form) (pred-neg pred-s pred-s-not)))
           (v (if (= test 1) (if (= bf 1) #x3F800000 #xFFFFFFFF) 0)))
      (when (= cc 1) (cc-logic v 0))
-     (set-gpr rd v)))
+     (set-reg gpr rd v)))
 
 (defsm53 isetp-r (:doc "ISETP_R") (isetp-body (b-reg)))
 (defsm53 isetp-c (:doc "ISETP_C") (isetp-body (b-cbuf)))
@@ -218,13 +223,13 @@
 ;;; ---- IMNMX ([sm53_int.sail] execute_IMNMX) -----------------------------------
 ;; the minimum of a and b where pred-s holds, else the maximum, signed with signed
 (defmacro imnmx-body (b-form)
-  `(let* ((a (gpr ra)) (b ,b-form)
+  `(let* ((a (reg gpr ra)) (b ,b-form)
           (less (if (= signed 1) (b2i (< (sext 32 a) (sext 32 b))) (b2i (< a b))))
           (v (if (= (pred-neg pred-s pred-s-not) 1)
                  (if (= less 1) a b)
                  (if (= less 1) b a))))
      (when (= cc 1) (cc-logic v 0))
-     (set-gpr rd v)))
+     (set-reg gpr rd v)))
 
 (defsm53 imnmx-r (:doc "IMNMX_R") (imnmx-body (b-reg)))
 (defsm53 imnmx-c (:doc "IMNMX_C") (imnmx-body (b-cbuf)))
@@ -234,17 +239,17 @@
 ;; SHL: a << b, the count wrapped to 5 bits with w, else 0 from 32 on
 (defmacro shl-body (b-form)
   `(let ((n ,b-form))
-     (set-gpr rd (if (= w 1)
-                     (wrap 32 (ash (gpr ra) (wrap 5 n)))
-                     (if (< n 32) (wrap 32 (ash (gpr ra) n)) 0)))))
+     (set-reg gpr rd (if (= w 1)
+                     (wrap 32 (ash (reg gpr ra) (wrap 5 n)))
+                     (if (< n 32) (wrap 32 (ash (reg gpr ra) n)) 0)))))
 
 ;; SHR: a (bit-reversed first with rev) >> b; arithmetic with signed, the
 ;; count clamped to 31 unless wrapped (w); logical else, 0 from 32 on unless
 ;; wrapped
 (defmacro shr-body (b-form)
   `(let ((n ,b-form)
-         (s (if (= rev 1) (bitrev32 (gpr ra)) (gpr ra))))
-     (set-gpr rd (if (= signed 1)
+         (s (if (= rev 1) (bitrev 32 (reg gpr ra)) (reg gpr ra))))
+     (set-reg gpr rd (if (= signed 1)
                      (wrap 32 (ash (sext 32 s) (- (if (= w 1) (wrap 5 n) (umin n 31)))))
                      (if (and (= w 0) (>= n 32)) 0 (ash s (- (wrap 5 n))))))))
 
@@ -262,15 +267,15 @@
 ;; of 32 or more, is 0; cc the logic flags
 (defmacro bfe-body (b-form)
   `(let* ((packed ,b-form)
-          (src (if (= rev 1) (bitrev32 (gpr ra)) (gpr ra)))
+          (src (if (= rev 1) (bitrev 32 (reg gpr ra)) (reg gpr ra)))
           (raw-offset (bit-field packed 0 8))
           (offset (umin raw-offset 31))
           (width (umin (bit-field packed 8 8) (- 32 offset)))
           (v (cond ((or (= width 0) (and (= signed 0) (>= raw-offset 32))) 0)
                    ((= signed 1) (bits-s src offset width))
-                   (t (bits-u src offset width)))))
+                   (t (bit-field src offset width)))))
      (when (= cc 1) (cc-logic v 0))
-     (set-gpr rd v)))
+     (set-reg gpr rd v)))
 
 (defsm53 bfe-r (:doc "BFE_R") (bfe-body (b-reg)))
 (defsm53 bfe-c (:doc "BFE_C") (bfe-body (b-cbuf)))
@@ -286,27 +291,27 @@
           (packed ,packed-form)
           (offset (bit-field packed 0 8))
           (width (if (< offset 32) (umin (bit-field packed 8 8) (- 32 offset)) 0))
-          (v (if (and (< offset 32) (/= width 0)) (bits-insert base (gpr ra) offset width) base)))
+          (v (if (and (< offset 32) (/= width 0)) (bits-insert base (reg gpr ra) offset width) base)))
      (when (= cc 1) (cc-logic v 0))
-     (set-gpr rd v)))
+     (set-reg gpr rd v)))
 
-(defsm53 bfi-r (:doc "BFI_R") (bfi-body (gpr rc) (b-reg)))
-(defsm53 bfi-rc (:doc "BFI_RC") (bfi-body (b-cbuf) (gpr rc)))
-(defsm53 bfi-cr (:doc "BFI_CR") (bfi-body (gpr rc) (b-cbuf)))
-(defsm53 bfi-i (:doc "BFI_I") (bfi-body (gpr rc) (b-imm)))
+(defsm53 bfi-r (:doc "BFI_R") (bfi-body (reg gpr rc) (b-reg)))
+(defsm53 bfi-rc (:doc "BFI_RC") (bfi-body (b-cbuf) (reg gpr rc)))
+(defsm53 bfi-cr (:doc "BFI_CR") (bfi-body (reg gpr rc) (b-cbuf)))
+(defsm53 bfi-i (:doc "BFI_I") (bfi-body (reg gpr rc) (b-imm)))
 
 ;;; ---- ISCADD, ISCADD32I ([sm53_int.sail] execute_ISCADD) ----------------------
 ;; (a << shift) + b, IADD's negation (avg) and flags (cc), no .X; ISCADD32I
 ;; adds a 32-bit immediate and has no negation
-(defsm53 iscadd-r (:doc "ISCADD_R") (set-gpr rd (int-add (wrap 32 (ash (gpr ra) shift)) (b-reg) avg 0 cc)))
-(defsm53 iscadd-c (:doc "ISCADD_C") (set-gpr rd (int-add (wrap 32 (ash (gpr ra) shift)) (b-cbuf) avg 0 cc)))
-(defsm53 iscadd-i (:doc "ISCADD_I") (set-gpr rd (int-add (wrap 32 (ash (gpr ra) shift)) (b-imm) avg 0 cc)))
-(defsm53 iscadd32i (:doc "ISCADD32I") (set-gpr rd (int-add (wrap 32 (ash (gpr ra) shift)) imm32 0 0 cc)))
+(defsm53 iscadd-r (:doc "ISCADD_R") (set-reg gpr rd (int-add (wrap 32 (ash (reg gpr ra) shift)) (b-reg) avg 0 cc)))
+(defsm53 iscadd-c (:doc "ISCADD_C") (set-reg gpr rd (int-add (wrap 32 (ash (reg gpr ra) shift)) (b-cbuf) avg 0 cc)))
+(defsm53 iscadd-i (:doc "ISCADD_I") (set-reg gpr rd (int-add (wrap 32 (ash (reg gpr ra) shift)) (b-imm) avg 0 cc)))
+(defsm53 iscadd32i (:doc "ISCADD32I") (set-reg gpr rd (int-add (wrap 32 (ash (reg gpr ra) shift)) imm32 0 0 cc)))
 
 ;;; ---- POPC, FLO ([sm53_int.sail] execute_POPC, execute_FLO) -------------------
-(defsm53 popc-r (:doc "POPC_R") (set-gpr rd (popcnt 32 (if (= inv 1) (not32 (b-reg)) (b-reg)))))
-(defsm53 popc-c (:doc "POPC_C") (set-gpr rd (popcnt 32 (if (= inv 1) (not32 (b-cbuf)) (b-cbuf)))))
-(defsm53 popc-i (:doc "POPC_I") (set-gpr rd (popcnt 32 (if (= inv 1) (not32 (b-imm)) (b-imm)))))
+(defsm53 popc-r (:doc "POPC_R") (set-reg gpr rd (popcnt 32 (if (= inv 1) (not32 (b-reg)) (b-reg)))))
+(defsm53 popc-c (:doc "POPC_C") (set-reg gpr rd (popcnt 32 (if (= inv 1) (not32 (b-cbuf)) (b-cbuf)))))
+(defsm53 popc-i (:doc "POPC_I") (set-reg gpr rd (popcnt 32 (if (= inv 1) (not32 (b-imm)) (b-imm)))))
 
 ;; FLO: the place of the highest bit set of b (inverted with inv; a negative
 ;; value's inverse when signed), #xFFFFFFFF where none is; with sh its
@@ -315,7 +320,7 @@
   `(let* ((v0 (if (= inv 1) (not32 ,b-form) ,b-form))
           (v (if (and (= signed 1) (= (bit-at v0 31) 1)) (not32 v0) v0))
           (index (wrap 32 (- 31 (clz 32 v)))))
-     (set-gpr rd (if (and (= sh 1) (/= v 0)) (- 31 index) index))))
+     (set-reg gpr rd (if (and (= sh 1) (/= v 0)) (- 31 index) index))))
 
 (defsm53 flo-r (:doc "FLO_R") (flo-body (b-reg)))
 (defsm53 flo-c (:doc "FLO_C") (flo-body (b-cbuf)))

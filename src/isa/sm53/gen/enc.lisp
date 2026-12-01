@@ -86,7 +86,7 @@
 (defsm53enc lop-i "0011100 imm-sign:1 01000 pred-d:3 cc:1 . pred-mode:2 x:1 op:2 inv-b:1 inv-a:1 imm:19 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_LOP" :form 2)
 (defsm53enc lop3-r "0101101111100 pred-d:3 cc:1 rc:8 x:1 pred-mode:2 lut:8 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_LOP3" :form 0)
 (defsm53enc lop3-c "0000001 x:1 lut:8 cc:1 rc:8 cbuf-bank:5 cbuf-offset:14 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_LOP3" :form 1)
-(defsm53enc lop3-i "001111 x-57:1 x:1 lut:8 cc:1 rc:8 imm:19 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_LOP3" :form 2)
+(defsm53enc lop3-i "001111 x:1 imm-sign:1 lut:8 cc:1 rc:8 imm:19 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_LOP3" :form 2)
 (defsm53enc sel-r "0101110010100........ pred-s-not:1 pred-s:3 ........... rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_SEL" :form 0)
 (defsm53enc sel-c "0100110010100........ pred-s-not:1 pred-s:3 cbuf-bank:5 cbuf-offset:14 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_SEL" :form 1)
 (defsm53enc sel-i "0011100 imm-sign:1 10100........ pred-s-not:1 pred-s:3 imm:19 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_SEL" :form 2)

@@ -17,3 +17,14 @@ Sources: ScarletNX `src/nx/gpu/shader/sail/sm86.sail`, `sm86.decode` (its
 encodings are Mesa NAK's, MIT, and CuAssembler's records), and the
 operand decode of `sm86_decode.c`. The Sail describes ScarletNX's
 translator, not the hardware.
+
+## The normalized vocabulary
+
+As SM53's: `defregs` (`gpr` and `ugpr` with RZ and URZ as zero
+registers, `pr`, `upr`), `defexceptions`, `defcontrol` (16-byte
+instructions), `defmem` (little-endian). The candidates:
+
+| Helper | Meaning |
+|---|---|
+| `pred`, `set-pred`, `upred`, `set-upred` | a register that reads 1 and drops writes (PT, UPT) |
+| the slot macros `sm86-ur`, `sm86-up` | a register file that the warp shares, reached from a lane: `defregs` has no key for a file outside the state |

@@ -27,3 +27,28 @@ encodings are Eden's `maxwell.inc`, GPL-2.0-or-later), and the translator
 functions the Sail calls (`emit_int.c`, `registers.c`, `emit_memory.c`).
 The Sail describes ScarletNX's translator, not the hardware: where they
 can differ, a body says so (IADD's carry in of 2).
+
+## The normalized vocabulary
+
+The description uses docs/norm.md's forms: `defregs` (`gpr` with RZ as
+its zero register, `pr`, and `cc` as a flags register with the fields
+`zf sf cf of`), `defexceptions` (`:illegal`), `defcontrol` (8-byte
+instructions, a branch from the next one), `defmem` (little-endian,
+64-bit addresses), and in the bodies `reg`, `set-reg`, `reg-field`,
+`set-reg-fields`, `mem`, `set-mem`, `raise`, `bitrev`, `bit-field`.
+
+Helpers with no core form yet, the candidates:
+
+| Helper | Meaning | Where |
+|---|---|---|
+| `pred`, `set-pred` | a register that reads 1 and drops writes (PT): a `defregs` key, as `:zero` is for 0 | state.lisp |
+| `not32` | the 32-bit complement, `(wrap 32 (lognot x))` | int.lisp |
+| `umin` | the smaller of two integers | int.lisp |
+| `bits-s` | a field of a run-time width, sign extended: `sext` takes a constant width | int.lisp |
+| `bits-insert` | `(dpb v (byte w p) x)` with a run-time width, which ctil lowers only with a constant one | int.lisp |
+| `subword-get`, `subword-put` | the byte or halfword of a word that a byte address picks | ldst.lisp |
+
+The ISA's own helpers (their meaning is Maxwell's): `int-add`,
+`int-compare`, `combine`, `cc-logic`, `lut3`, `half3`, `size-words`,
+`pred-neg`, `cbuf`, `shared-word`, `local-word`, `b-reg`, `b-cbuf`,
+`b-imm`, `ldg-address`, `shared-address`.

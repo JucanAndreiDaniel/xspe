@@ -32,58 +32,59 @@
 ;;; ---- LDG, STG: global memory ([sm53_memory.sail] execute_LDG) ---------------
 ;; the address is Ra plus the signed 24-bit offset; e (.E, bit 45, which the
 ;; Sail does not read and emit_memory.c does) makes Ra a pair, Ra + 1 the
-;; high word; the core's memory takes the low 32 bits (state.lisp)
+;; high word; MEM takes it at 64 bits, and the core's memory the low 32
+;; (state.lisp)
 (defmacro ldg-address ()
-  `(wrap 32 (+ (logior (gpr ra) (if (= e 1) (ash (gpr (wrap 8 (+ ra 1))) 32) 0)) (sext 24 offset))))
+  `(+ (logior (reg gpr ra) (if (= e 1) (ash (reg gpr (wrap 8 (+ ra 1))) 32) 0)) (sext 24 offset)))
 
 (defsm53 ldg (:doc "LDG")
   (let ((ea (ldg-address)))
     (if (< size 4)
-        (set-gpr rd (subword-get (gl-load 32 (logand ea #xFFFFFFFC)) ea size))
+        (set-reg gpr rd (subword-get (mem 32 (logand ea (lognot 3))) ea size))
         (dotimes (k (size-words size))
-          (set-gpr (wrap 8 (+ rd k)) (gl-load 32 (wrap 32 (+ ea (* k 4)))))))))
+          (set-reg gpr (wrap 8 (+ rd k)) (mem 32 (+ ea (* k 4))))))))
 
 (defsm53 stg (:doc "STG")
   (let ((ea (ldg-address)))
     (case size
-      ((0 1) (gl-store 8 ea (gpr rd)))
-      ((2 3) (gl-store 16 ea (gpr rd)))
+      ((0 1) (set-mem 8 ea (wrap 8 (reg gpr rd))))
+      ((2 3) (set-mem 16 ea (wrap 16 (reg gpr rd))))
       (t (dotimes (k (size-words size))
-           (gl-store 32 (wrap 32 (+ ea (* k 4))) (gpr (wrap 8 (+ rd k)))))))))
+           (set-mem 32 (+ ea (* k 4)) (reg gpr (wrap 8 (+ rd k)))))))))
 
 ;;; ---- LDS, STS: shared memory ([sm53_memory.sail] execute_LDS) ---------------
 ;; Ra plus the signed 24-bit offset (RZ: the offset alone, as RZ reads 0),
 ;; in words of the block's shared memory
-(defmacro shared-address () `(wrap 32 (+ (gpr ra) (sext 24 offset))))
+(defmacro shared-address () `(wrap 32 (+ (reg gpr ra) (sext 24 offset))))
 
 (defsm53 lds (:doc "LDS")
   (let ((a (shared-address)))
     (if (< size 4)
-        (set-gpr rd (subword-get (shared-word (ash a -2)) a size))
+        (set-reg gpr rd (subword-get (shared-word (ash a -2)) a size))
         (dotimes (k (size-words size))
-          (set-gpr (wrap 8 (+ rd k)) (shared-word (+ (ash a -2) k)))))))
+          (set-reg gpr (wrap 8 (+ rd k)) (shared-word (+ (ash a -2) k)))))))
 
 (defsm53 sts (:doc "STS")
   (let ((a (shared-address)))
     (if (< size 4)
-        (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (gpr rd)))
+        (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (reg gpr rd)))
         (dotimes (k (size-words size))
-          (setf (shared-word (+ (ash a -2) k)) (gpr (wrap 8 (+ rd k))))))))
+          (setf (shared-word (+ (ash a -2) k)) (reg gpr (wrap 8 (+ rd k))))))))
 
 ;;; ---- LDL, STL: the lane's local memory ([sm53_memory.sail] execute_LDL) -----
 (defsm53 ldl (:doc "LDL")
   (let ((a (shared-address)))
     (if (< size 4)
-        (set-gpr rd (subword-get (local-word (ash a -2)) a size))
+        (set-reg gpr rd (subword-get (local-word (ash a -2)) a size))
         (dotimes (k (size-words size))
-          (set-gpr (wrap 8 (+ rd k)) (local-word (+ (ash a -2) k)))))))
+          (set-reg gpr (wrap 8 (+ rd k)) (local-word (+ (ash a -2) k)))))))
 
 (defsm53 stl (:doc "STL")
   (let ((a (shared-address)))
     (if (< size 4)
-        (setf (local-word (ash a -2)) (subword-put (local-word (ash a -2)) a size (gpr rd)))
+        (setf (local-word (ash a -2)) (subword-put (local-word (ash a -2)) a size (reg gpr rd)))
         (dotimes (k (size-words size))
-          (setf (local-word (+ (ash a -2) k)) (gpr (wrap 8 (+ rd k))))))))
+          (setf (local-word (+ (ash a -2) k)) (reg gpr (wrap 8 (+ rd k))))))))
 
 ;;; ---- LDC: constant memory ([sm53_memory.sail] execute_LDC) ------------------
 ;; the word of c[bank] at Ra plus the signed 16-bit offset; with dyn (bit
@@ -92,12 +93,12 @@
 ;; HYPOTHESIS: a bank past 31 wraps to 5 bits; the Sail leaves it to the
 ;; translator's CbufReadBank.
 (defsm53 ldc (:doc "LDC")
-  (let* ((r (gpr ra))
+  (let* ((r (reg gpr ra))
          (b (if (= dyn 1) (wrap 5 (+ bank (ash r -16))) bank))
          (a (wrap 32 (+ (if (= dyn 1) (logand r #xFFFF) r) (sext 16 offset))))
          (word (cbuf b a)))
     (if (< size 4)
-        (set-gpr rd (subword-get word a size))
-        (set-gpr rd word))
+        (set-reg gpr rd (subword-get word a size))
+        (set-reg gpr rd word))
     (when (= size 5)
-      (set-gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4)))))))
+      (set-reg gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4)))))))
