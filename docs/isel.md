@@ -86,7 +86,10 @@ one front-end per pair:
 * `verify.lisp`: what every pair checks its plans with: `prove-writes`,
   each write of a plan proved against the guest's at the width its place
   declares (DEFREGS, DEFCONTROL), the plan seen through its host's operand
-  view (`x86-operand-value`, `insn-operand-value`);
+  view (`x86-operand-value`, `insn-operand-value`); and `verify-plans`, the
+  guest instruction and the plans run on random state set through the
+  declarations, the whole sampled state compared (`verify-ppu`,
+  `verify-mips` and `verify-rv64` call it with what their pair holds);
 * `egraph.lisp`: equality saturation over the core primitives and tiling
   over its classes; `ppcx86e.lisp` searches the PPU plans that way and
   compares them with the tree cover's (`isel_egraph`);

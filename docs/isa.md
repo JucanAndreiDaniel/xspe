@@ -682,12 +682,14 @@ host's terms (`guest-memory-model` in `ppcx86.lisp`: a big-endian guest
 read is `(bswap n (x86-mem n (wrap 32 a)))`). It computes guards
 (`guest-guards`), and it prints and verifies the coverings.
 
-**Verify every covering** on random inputs: `verify-ppu`, `verify-rv64`. Run
-the guest instruction's function on a state with random registers and
-fields (some equal, so that aliasing is exercised), evaluate the plan
-through the host tiles' bodies on the same values, and compare the
-destination register, or for stores the bytes written. Loads read random
-bytes. A pair's test prints every plan with `verified n/n`
+**Verify every covering** on random inputs: `verify-plans` (`src/isel/verify.lisp`;
+`verify-ppu`, `verify-mips`, `verify-rv64` call it). Run the guest
+instruction's function on a state with random registers and fields (some
+equal, so that aliasing is exercised), set through the ISA's declarations,
+evaluate the plan through the host tiles' bodies on the same values, and
+compare every sampled register (what the plan writes, and that nothing else
+moved), the bytes stored, and that a trap happens exactly when the guest
+raises. Loads read random bytes. A pair's test prints every plan with `verified n/n`
 (`tests/isel/ppu.lisp`, `tests/isel/rv64.lisp`) against a golden file, so a
 wrong rule or a wrong semantics cannot hide.
 

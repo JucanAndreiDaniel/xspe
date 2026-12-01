@@ -714,26 +714,36 @@
 
   ;; ---- plans as expressions --------------------------------------------------------
 
-  (defun plan-expr (plan tiles operand)
+  (defvar *host-trapped* nil
+    "set when a tile of a plan run (PLAN-EXPR's :traps) met its trap conditions")
+
+  (defun plan-expr (plan tiles operand &key (uncovered 0) traps)
     "the expression a PLAN (tile.lisp) computes: each tile's body with its
      operands LET-bound to what its children compute, as the machine sees
      them: (OPERAND kind expr) (a register holds (wrap 64 x), an immediate
      its encoded bits...). TILES: the tile set the plan was made from. A
      static choice (:static test a b) is (if test a b); a branch with no
-     cover (nil) is 0, the guards excluding it."
-    (cond
-      ((null plan) 0)
-      ((eq (car plan) :leaf) (second plan))
-      ((eq (car plan) :static)
-       `(if ,(second plan) ,(plan-expr (third plan) tiles operand) ,(plan-expr (fourth plan) tiles operand)))
-      (t
-       (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
-         (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
-         `(let ,(loop for p in (getf tile :params)
-                      for k in (fourth plan)
-                      for c in (cddddr plan)
-                      collect (list p (funcall operand k (plan-expr c tiles operand))))
-            ,(getf tile :body))))))
+     cover (nil) is UNCOVERED, 0 for a proof (the guards exclude it). With
+     TRAPS, a tile whose trap conditions (its :traps, each 1 when it traps)
+     hold sets *HOST-TRAPPED* when the expression runs."
+    (labels ((expr (plan)
+               (cond
+                 ((null plan) uncovered)
+                 ((eq (car plan) :leaf) (second plan))
+                 ((eq (car plan) :static)
+                  `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan))))
+                 (t
+                  (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
+                    (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
+                    `(let ,(loop for p in (getf tile :params)
+                                 for k in (fourth plan)
+                                 for c in (cddddr plan)
+                                 collect (list p (funcall operand k (expr c))))
+                       ,@(when (and traps (getf tile :traps))
+                           `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
+                               (setq *host-trapped* t))))
+                       ,(getf tile :body)))))))
+      (expr plan)))
 
   ;; ---- reports ---------------------------------------------------------------------
 

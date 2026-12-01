@@ -299,135 +299,15 @@
 
   ;; ---- verification ------------------------------------------------------------
 
-  (defvar *x86-op-fns* nil)
-  (defun x86-op-fn (op)
-    (or (cdr (assoc op *x86-op-fns* :test #'equal))
-        (let* ((tile (find op (x86-tiles) :key (lambda (x) (getf x :op)) :test #'equal))
-               (f (eval `(function (lambda ,(getf tile :params) ,(getf tile :body))))))
-          (push (cons op f) *x86-op-fns*)
-          f)))
-
-  (defun eval-static (x fields)
-    (eval `(let ,(mapcar (lambda (f) (list (car f) (cdr f))) fields) ,x)))
-
-  (defun eval-x86-plan (plan regs fields &optional slots fprs)
-    "PLAN's value for guest registers REGS (number -> value), FIELDS (field
-     -> value, with PC), state SLOTS (name -> value) and float registers
-     FPRS (number -> bits); :none when a static choice takes a branch with
-     no cover"
-    (cond ((null plan) :none)
-          ((eq (car plan) :leaf)
-           (let ((x (second plan)))
-             (cond ((and (consp x) (eq (car x) :reg)) (cdr (assoc (cdr (assoc (second x) fields)) regs)))
-                   ((and (consp x) (eq (car x) :slot)) (cdr (assoc (second x) slots)))
-                   ((and (consp x) (eq (car x) :fpr)) (cdr (assoc (eval-static (second x) fields) fprs)))
-                   (t (eval-static x fields)))))
-          ((eq (car plan) :static)
-           (eval-x86-plan (if (eval-static (second plan) fields) (third plan) (fourth plan)) regs fields slots fprs))
-          (t
-           (let ((args (mapcar (lambda (p) (eval-x86-plan p regs fields slots fprs)) (cddddr plan))))
-             (if (member :none args) :none (apply (x86-op-fn (second plan)) args))))))
-
-  (defun eval-guest (x regs fields)
-    "the value of guest expression X for register values REGS and FIELDS"
-    (eval `(let ,(mapcar (lambda (f) (list (car f) (cdr f))) fields)
-             ,(sublis (loop for f in fields
-                            for r = (cdr (assoc (cdr f) regs))
-                            when r collect (cons (list :reg (car f)) r))
-                      x :test #'equal))))
-
-  (defun guest-accesses (x)
-    "the (mem-read n a) and (mem-write n a v) forms in X"
-    (cond ((atom x) nil)
-          ((and (member (car x) '(mem-read mem-write)) (consp (cdr x)) (consp (cddr x))) (list x))
-          (t (append (guest-accesses (car x)) (guest-accesses (cdr x))))))
-
-  (defun ppu-slot-value (cpu name)
-    (funcall (ppu-sym (concatenate 'string "PPU-" (symbol-name name))) cpu))
-
   (defun verify-ppu (name variant samples)
-    "-> how many of SAMPLES random runs of PPU instruction NAME, under
-     VARIANT's field values (the other fields random), its plans do alike:
-     the same GPRs and state slots, the same bytes stored (a load reads
-     random bytes); and how many samples the plans applied to (a static
-     choice may leave the instruction to the interpreter)"
+    "VERIFY-PLANS of VARIANT's plans of PPU instruction NAME on the x86-64
+     tiles, the PPU's state readers pure: how many of SAMPLES do alike, and
+     how many the plans applied to"
     (destructuring-bind (cost guards writes assume) variant
       (declare (ignore cost))
-      (let* ((insn (find-insn 'isa.ppc::ppu name)) (ok 0) (applied 0)
-             (accesses (guest-accesses (let ((*assume* assume) (*pure-fns* (ppu-readers)))
-                                         (symexec (insn-canon insn))))))
-        (dotimes (s samples (values ok applied))
-          (let* ((fields (flet ((draw ()
-                                  (mapcar (lambda (f)
-                                            (let ((a (assoc (first f) assume)))
-                                              (cons (first f) (if a (cdr a) (rnd (third f))))))
-                                          (insn-fields insn))))
-                           ;; fields under which the guards hold (a few tries)
-                           (let ((fs (draw)))
-                             (dotimes (i 256 fs)
-                               (when (eval-static `(and ,@guards) fs) (return fs))
-                               (setq fs (draw))))))
-                 (pc (+ #x10000 (* 4 (rnd 16))))
-                 (fields (cons (cons 'pc pc) fields))
-                 (regs (loop for r from 1 to 5 collect (cons r (rnd 64))))
-                 (regs (if (oddp s)
-                           (mapcar (lambda (r) (if (= (car r) 3) (cons 3 (cdr (assoc 2 regs))) r)) regs)
-                           regs))
-                 (regs (cons (cons 0 (rnd 64)) regs))
-                 (slots (mapcar (lambda (sl) (cons (car sl) (if (eq (car sl) 'npc) (+ pc 4) (rnd (cdr sl)))))
-                                *ppu-slots*))
-                 (fprs (loop for r below 32 collect (cons r (rnd 64))))
-                 (spans (mapcar (lambda (m) (cons (ldb (byte 32 0)
-                                                       (eval-guest (ppu-state-view (third m)) regs (remove 'pc fields :key #'car)))
-                                                  (floor (second m) 8)))
-                                accesses))
-                 (cpu (isa.ppc:make-ppu)))
-            (flet ((fill-spans (random)
-                     (dolist (sp spans)
-                       (dotimes (i (cdr sp)) (mem-write 8 (+ (car sp) i) (if random (rnd 8) 0)))))
-                   (span-bytes ()
-                     (mapcar (lambda (sp) (loop for i below (cdr sp) collect (mem-read 8 (+ (car sp) i))))
-                             spans)))
-              (fill-spans t)
-              (dolist (r regs) (setf (aref (isa.ppc:ppu-gpr cpu) (car r)) (cdr r)))
-              (dolist (r fprs) (setf (aref (funcall (ppu-sym "PPU-FPR") cpu) (car r)) (cdr r)))
-              (dolist (sl slots)
-                (funcall (eval `(lambda (c v) (setf (,(ppu-sym (concatenate 'string "PPU-" (symbol-name (car sl)))) c) v)))
-                         cpu (cdr sl)))
-              (setf (isa.ppc:ppu-pc cpu) pc)
-              ;; the plans first (a store's bytes are compared with the instruction's)
-              (let* ((values (mapcar (lambda (w) (if (eq (car (car w)) :store)
-                                                     :store
-                                                     (eval-x86-plan (cdr w) regs fields slots fprs)))
-                                     writes)))
-                (unless (or (member :none values) (not (eval-static `(and ,@guards) fields)))
-                  (incf applied)
-                  (funcall (insn-fn insn) cpu
-                           (apply #'isa-encode 'isa.ppc::ppu name
-                                  (loop for f in (cdr fields)
-                                        append (list (intern (symbol-name (car f)) :keyword) (cdr f)))))
-                  ;; the whole state: what the plans write, and the rest unchanged
-                  (let ((want (span-bytes)) (good (= (isa.ppc:ppu-exc cpu) 0))
-                        (gprs (mapcar (lambda (r) (cons (car r) (cdr r))) regs))
-                        (sl (mapcar (lambda (x) (cons (car x) (cdr x))) slots))
-                        (fs (mapcar (lambda (x) (cons (car x) (cdr x))) fprs)))
-                    (loop for w in writes for v in values
-                          do (let ((target (car w)))
-                               (case (car target)
-                                 (:gpr (setf (cdr (assoc (cdr (assoc (second target) fields)) gprs)) (ldb (byte 64 0) v)))
-                                 (:slot (setf (cdr (assoc (second target) sl)) (ldb (byte (third target) 0) v)))
-                                 (:fpr (setf (cdr (assoc (eval-static (second target) fields) fs)) (ldb (byte 64 0) v)))
-                                 (:store
-                                  (fill-spans nil)
-                                  (when (eq (eval-x86-plan (cdr w) regs fields slots fprs) :none) (setq good nil))
-                                  (unless (equal (span-bytes) want) (setq good nil))))))
-                    (dolist (r gprs)
-                      (unless (= (aref (isa.ppc:ppu-gpr cpu) (car r)) (cdr r)) (setq good nil)))
-                    (dolist (x sl)
-                      (unless (= (ppu-slot-value cpu (car x)) (cdr x)) (setq good nil)))
-                    (dolist (r fs)
-                      (unless (= (aref (funcall (ppu-sym "PPU-FPR") cpu) (car r)) (cdr r)) (setq good nil)))
-                    (when good (incf ok)))))))))))
+      (let ((*pure-fns* (ppu-readers)))
+        (verify-plans (find-insn 'isa.ppc::ppu name) writes samples :guards guards :assume assume
+                      :tiles (x86-all-tiles) :operand #'x86-operand-value :slots *ppu-slots* :files '(fpr)))))
 
   (defun print-ppu-x86 (&optional (samples 0))
     (let ((ts (ppu-x86-tilings)) (*print-pretty* nil))

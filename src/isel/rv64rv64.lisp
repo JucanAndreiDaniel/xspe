@@ -51,61 +51,14 @@
 
   ;; ---- verification ------------------------------------------------------------------
 
-  (defun rv64-subst (x regs fields)
-    "X with (:reg f) as the value of register (field f) in REGS and each field as its value"
-    (sublis (append (loop for f in fields collect (cons (list :reg (car f)) (cdr (assoc (cdr f) regs))))
-                    fields)
-            x :test #'equal))
-
-  (defun rv64-eval-plan (plan regs fields)
-    (if (eq (car plan) :leaf)
-        (eval (rv64-subst (second plan) regs fields))
-        (let ((tile (find (second plan) (insn-tiles 'isa.rv64::rv64) :key (lambda (x) (getf x :op)))))
-          (apply (eval `(function (lambda ,(getf tile :params) ,(getf tile :body))))
-                 (mapcar (lambda (p) (rv64-eval-plan p regs fields)) (cddddr plan))))))
-
-  (defun rv64-accesses (x)
-    "the (mem-read n a) and (mem-write n a v) forms of X"
-    (cond ((atom x) nil)
-          ((member (car x) '(mem-read mem-write)) (list x))
-          (t (mapcan #'rv64-accesses (cdr x)))))
-
   (defun verify-rv64 (name plan dest samples)
     "how many of SAMPLES random runs of RV64 instruction NAME give, by its
      interpreter function and by PLAN, the same value of register field DEST
-     or (DEST nil) the same bytes in memory; loads read random bytes"
-    (let* ((insn (find-insn 'isa.rv64::rv64 name)) (ok 0)
-           (accesses (rv64-accesses (nth-value 1 (rv64-guest-result insn)))))
-      (dotimes (s samples ok)
-        (let* ((fields (mapcar (lambda (f)
-                                 (let ((a (assoc (first f) (guest-assumptions insn))))
-                                   (cons (first f) (if a (cdr a) (rnd (third f))))))
-                               (insn-fields insn)))
-               ;; x2 (rs1) an address in the first 4 GiB; x3 (rs2) equal to it every other time
-               (regs (list (cons 1 (rnd 64)) (cons 2 (+ #x100000 (* 8 (rnd 16)))) (cons 3 (rnd 64))))
-               (regs (if (oddp s) (list (first regs) (second regs) (cons 3 (cdr (second regs)))) regs))
-               (spans (mapcar (lambda (m) (cons (ldb (byte 32 0) (eval (rv64-subst (third m) regs fields)))
-                                                (floor (second m) 8)))
-                              accesses))
-               (cpu (isa.rv64:make-rv64)))
-          (flet ((fill-spans (random)
-                   (dolist (sp spans)
-                     (dotimes (i (cdr sp)) (mem-write 8 (+ (car sp) i) (if random (rnd 8) 0)))))
-                 (span-bytes ()
-                   (mapcar (lambda (sp) (loop for i below (cdr sp) collect (mem-read 8 (+ (car sp) i))))
-                           spans)))
-            (fill-spans t)
-            (dolist (r regs) (setf (aref (isa.rv64:rv64-x cpu) (car r)) (cdr r)))
-            (funcall (insn-fn insn) cpu
-                     (apply #'isa-encode 'isa.rv64::rv64 name
-                            (loop for f in fields append (list (intern (symbol-name (car f)) :keyword) (cdr f)))))
-            (if dest
-                (when (= (aref (isa.rv64:rv64-x cpu) (cdr (assoc dest fields))) (rv64-eval-plan plan regs fields))
-                  (incf ok))
-                (let ((want (span-bytes)))
-                  (fill-spans nil)
-                  (rv64-eval-plan plan regs fields)
-                  (when (equal (span-bytes) want) (incf ok)))))))))
+     or (DEST nil) the same bytes in memory (VERIFY-PLANS)"
+    (let ((insn (find-insn 'isa.rv64::rv64 name)))
+      (values (verify-plans insn (list (cons (if dest (list :gpr dest) '(:store)) plan)) samples
+                            :guards (rv64-guards insn) :assume (guest-assumptions insn)
+                            :tiles (insn-tiles 'isa.rv64::rv64) :operand #'insn-operand-value))))
 
   (defun print-rv64-rv64 (&optional (samples 0))
     (let ((ts (rv64-rv64-tilings)) (*print-pretty* nil))
