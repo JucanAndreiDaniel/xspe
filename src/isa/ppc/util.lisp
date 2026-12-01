@@ -35,11 +35,18 @@
 (defmacro defppu (name pieces &rest options-and-body)
   `(definsn ppu ,name ,(ppu-enc pieces) ,@options-and-body))
 
-;;; pending exceptions (ppu-exc), polled by the step function's caller
+;;; pending exceptions (ppu-exc), polled by the step function's caller:
+;;; core's RAISE by kind (docs/norm.md, topic 3), these codes in (ppu-exc cpu)
 (defconstant +exc-none+ 0)
-(defconstant +exc-trap+ 1)              ; tw/td/twi/tdi condition met
-(defconstant +exc-illegal+ 2)           ; undefined or unsupported encoding
-(defconstant +exc-spr+ 3)               ; mfspr/mtspr of an unsupported SPR
+(defconstant +exc-trap+ 1)              ; :trap, tw/td/twi/tdi condition met
+(defconstant +exc-illegal+ 2)           ; :illegal, undefined or unsupported encoding
+(defconstant +exc-spr+ 3)               ; :privileged, mfspr/mtspr of an unsupported SPR
+(defexceptions ppu :place (ppu-exc cpu)
+  :kinds ((:trap 1) (:illegal 2) (:privileged 3)))
+
+;;; control flow (topic 4): the step sets npc to pc + 4, runs the
+;;; instruction, then moves pc to npc when no exception is pending
+(defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
 
 ;;; MSB-0 views
 
@@ -116,10 +123,4 @@
 ;; the record-form tail every Rc instruction shares
 (defmacro rc-cr0 (v) `(when (= rc 1) (update-cr0 ,v)))
 
-;;; next instruction
 
-;; branch: the next instruction is at address target (64-bit)
-(defmacro branch-to (target) `(setf (ppu-npc cpu) (wrap 64 ,target)))
-
-;; raise a pending exception; the step function's caller handles it
-(defmacro raise (code) `(setf (ppu-exc cpu) ,code))
