@@ -204,6 +204,11 @@ static void walk_call(unsigned n, int depth) {
     if (!strcmp(name, "Dst")) return add_field(0, 8, NULL);
     if (!strcmp(name, "RegA")) return add_field(8, 8, NULL);
     if (!strcmp(name, "RegB")) return add_field(20, 8, NULL);
+    /* the float operands of sm53_float.sail: the constant buffer's word, the 19-bit immediate (bits 31-12 of the
+       float, emit_float.c shader_float_imm20) and the 32-bit one */
+    if (!strcmp(name, "CbufF")) return add_field(20, 14, NULL), add_field(34, 5, NULL);
+    if (!strcmp(name, "Imm20F") || !strcmp(name, "ImmBits20")) return add_field(20, 19, NULL), add_field(56, 1, NULL);
+    if (!strcmp(name, "Imm32F")) return add_field(20, 32, NULL);
     if (!strcmp(name, "Right") || !strcmp(name, "CbufWord")) {
         /* the second operand by its kind (emit_int.c shader_integer_right, emit_memory.c cbuf_entry): 0 register b,
            1 the constant buffer word c[34..38][20..33 * 4], 2 a 19-bit immediate with its sign at 56 */
@@ -365,9 +370,16 @@ static void sm86_operands(int form) {
 
 /* the fields of this form get their names, and the added ones are put in */
 static void apply_names(const char* opname, const char* fn) {
+    /* the added fields go first, so that one of them keeps its bits over a narrower field the Sail reads there
+       (FFMA's FTZ and FMZ mode at 53-54 over its FTZ bit at 53) */
+    Field read[64];
+    int read_count = g_walk.count;
+    memcpy(read, g_walk.fields, sizeof read);
+    g_walk.count = 0;
     for (int i = 0; i < g_name_count; ++i)
         if (g_names[i].add && (!strcmp(g_names[i].key, opname) || !strcmp(g_names[i].key, fn)))
             add_field(g_names[i].lo, g_names[i].n, NULL);
+    for (int i = 0; i < read_count; ++i) add_field(read[i].lo, read[i].n, read[i].name[0] ? read[i].name : NULL);
     for (int f = 0; f < g_walk.count; ++f) {
         int best = -1, rank = 0;
         for (int i = 0; i < g_name_count; ++i) {

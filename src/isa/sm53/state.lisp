@@ -4,8 +4,8 @@
 ;;;; A Maxwell shader runs in warps of +WARP+ (32) lanes, which run each
 ;;;; instruction together. The ISA's state (SM53, what every semantics body
 ;;;; sees as CPU) is one lane: 255 general registers R0-R254 of 32 bits and
-;;;; RZ (255), which reads 0 and drops writes; 7 predicates P0-P6 and PT
-;;;; (7), which reads true and drops writes; the condition code (CC: zero,
+;;;; RZ (255), which reads 0 and drops writes; the predicates, one 8-bit
+;;;; register: P0-P6 its bits 0-6, PT (7) its bit 7, which is always 1; the condition code (CC: zero,
 ;;;; sign, carry, overflow), a flags register; its local memory; and the pc.
 ;;;; The register and predicate numbers are those of ScarletNX's decoder
 ;;;; (src/nx/gpu/shader/decode.c, forms.c).
@@ -45,8 +45,7 @@
 (defstruct (sm53 (:conc-name sm53-))
   (r (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (p8 (make-array 8 :element-type '(unsigned-byte 1) :initial-element 0)
-   :type (simple-array (unsigned-byte 1) (8)))
+  (pr #x80 :type (unsigned-byte 8))     ; P0-P6 at bits 0-6, PT at bit 7 (always 1)
   (cc 0 :type (unsigned-byte 4))
   (local (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4096)))
@@ -74,11 +73,11 @@
 (defconstant +exc-illegal+ 1)
 
 ;;; the register files (docs/norm.md, topics 1 and 2): RZ is a zero
-;;; register; PT reads true, which no DEFREGS key says, so PRED and
-;;; SET-PRED below test it (a candidate, README.md)
+;;; register; the predicates are one register, P0-P6 its bits 0-6 and PT
+;;; its bit 7, which is 1 and which no write changes
 (defregs sm53
   (gpr :count 256 :width 32 :zero 255 :role :gpr :slot sm53-r)
-  (pr :count 8 :width 1 :slot sm53-p8)
+  (pr :width 8 :slot sm53-pr :fields ((p 0 1 :count 8)))
   ;; the translator's cc_z cc_s cc_c cc_o
   (cc :width 4 :role :flags :slot sm53-cc :fields ((zf 0) (sf 1) (cf 2) (of 3))))
 
@@ -89,9 +88,15 @@
 
 (defmem sm53 :order :le :addr-width 64)
 
-;;; predicates: PT (7) reads true and drops writes
-(defmacro pred (n) `(if (= ,n 7) 1 (reg pr ,n)))
-(defmacro set-pred (n v) `(unless (= ,n 7) (set-reg pr ,n ,v)))
+;;; predicate n: a bit of PR. PT (7) is bit 7, which is always 1, so a read
+;;; is the bit, and a write to it is dropped. An index known when the body
+;;; expands folds: (pred 7) is 1, (set-pred 7 v) is nothing, and a write to
+;;; another index changes only its own bit.
+(defmacro pred (n) (if (eql n 7) 1 `(reg-field pr p ,n)))
+(defmacro set-pred (n v)
+  (cond ((eql n 7) nil)
+        ((integerp n) `(set-reg-field pr (p ,n) ,v))
+        (t `(unless (= ,n 7) (set-reg-field pr (p ,n) ,v)))))
 ;; predicate n, negated by neg (a 1-bit field)
 (defmacro pred-neg (n neg) `(logxor (pred ,n) ,neg))
 

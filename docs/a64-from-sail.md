@@ -172,6 +172,15 @@ and each stub names the norm form of every primitive its Sail calls
 (`R_read: (reg gpr n)`). There is no A64 output yet. Each ISA's README
 lists its helpers that have no core form (the candidates).
 
+## Floating point
+
+SM53's FP group (src/isa/sm53/fpu.lisp) is written on docs/float.md's
+primitives with Maxwell's rules around them. The Sail leaves the rounding
+fields and some FTZ bits to the translator's C or ignores them; the names
+file adds them where Mesa's GM107 emitter (MIT) places them. MUFU is not
+written: its approximations have no primitive. `sm53_fp` and
+`lower_sm53fp` check 101 edge cases, evaluated and lowered.
+
 ## Open questions
 
 1. SM53 bodies that wait on another part: FP (soft float, sfp.lisp's

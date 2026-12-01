@@ -14,6 +14,7 @@ description is made.
 | `gen/stubs.lisp` | not loaded, committed: each form's Sail as a comment and a `(todo)` body, to copy into the semantics |
 | `int.lisp` | IADD, IADD32I, IADD3, LOP, LOP32I, LOP3, MOV, MOV32I, SEL, ISETP, ISET, IMNMX, SHL, SHR, BFE, BFI, ISCADD, ISCADD32I, POPC, FLO (60 forms with LDST's) |
 | `ldst.lisp` | LDG, STG, LDS, STS, LDL, STL, LDC |
+| `fpu.lisp` | FADD, FADD32I, FMUL, FMUL32I, FFMA, FFMA32I, FMNMX, FSETP, FSET, F2F, F2I, I2F on the core's IEEE primitives (docs/float.md), with Maxwell's rules around them: the rounding field, FTZ, FMZ, .SAT, the canonical NaN, FMUL's scale |
 | `exec.lisp` | the executor, the decoder, one warp's step with the mask and the guard predicate |
 
 Field names are the manual's where it has them (`rd`, `ra`, `rb`,
@@ -31,7 +32,8 @@ can differ, a body says so (IADD's carry in of 2).
 ## The normalized vocabulary
 
 The description uses docs/norm.md's forms: `defregs` (`gpr` with RZ as
-its zero register, `pr`, and `cc` as a flags register with the fields
+its zero register, `pr` the predicates as one register, P0-P6 its bits 0-6
+and PT bit 7, always 1, and `cc` as a flags register with the fields
 `zf sf cf of`), `defexceptions` (`:illegal`), `defcontrol` (8-byte
 instructions, a branch from the next one), `defmem` (little-endian,
 64-bit addresses), and in the bodies `reg`, `set-reg`, `reg-field`,
@@ -41,14 +43,26 @@ Helpers with no core form yet, the candidates:
 
 | Helper | Meaning | Where |
 |---|---|---|
-| `pred`, `set-pred` | a register that reads 1 and drops writes (PT): a `defregs` key, as `:zero` is for 0 | state.lisp |
 | `not32` | the 32-bit complement, `(wrap 32 (lognot x))` | int.lisp |
 | `umin` | the smaller of two integers | int.lisp |
 | `bits-s` | a field of a run-time width, sign extended: `sext` takes a constant width | int.lisp |
 | `bits-insert` | `(dpb v (byte w p) x)` with a run-time width, which ctil lowers only with a constant one | int.lisp |
 | `subword-get`, `subword-put` | the byte or halfword of a word that a byte address picks | ldst.lisp |
+| `fsat` | a float clamped to [+0, 1.0], a NaN +0 (GPU saturation) | fpu.lisp |
+| `fmod-f`, `fmod32` | an operand's absolute value, then its negation | fpu.lisp |
+| `u-to-f` | an unsigned 64-bit integer to a float in a run-time mode, halved with a sticky bit at 2^63 and more: ctil does not lower `int-to-f` of an integer wider than 64 bits signed in such a mode. It goes when ctil does | fpu.lisp |
+
+What the core cannot express yet, so not written: MUFU (RCP, RSQ, SIN, COS,
+EX2, LG2, SQRT, and RCP64H, RSQ64H) gives approximations of a precision the
+hardware fixes, and no IEEE primitive has that meaning; RRO feeds it. The
+FP rules that rest on a hypothesis, not on a capture of the GM20B, are
+marked in fpu.lisp: the canonical NaN #x7FFFFFFF, .SAT of -0, and FMUL's
+scale as a second rounding.
 
 The ISA's own helpers (their meaning is Maxwell's): `int-add`,
 `int-compare`, `combine`, `cc-logic`, `lut3`, `half3`, `size-words`,
+`pred` and `set-pred` (a bit of PR, folded where the index is known),
+`rm-of`, `daz32`, `ftz32`, `canon`, `fb-imm`, `fcompare`, `negf`,
+`f2f-one`, `f2i-one`, `i2f-one`,
 `pred-neg`, `cbuf`, `shared-word`, `local-word`, `b-reg`, `b-cbuf`,
 `b-imm`, `ldg-address`, `shared-address`.

@@ -4,7 +4,8 @@
 ;;;; An Ampere shader (the Switch 2's GPU) runs in warps of +WARP+ (32)
 ;;;; lanes, as SM53's (src/isa/sm53/state.lisp). The ISA's state (SM86, what
 ;;;; every semantics body sees as CPU) is one lane: R0-R254 and RZ (255),
-;;;; P0-P6 and PT (7), its local memory and the pc. SM86 has no condition
+;;;; the predicates (one register: P0-P6 its bits 0-6, PT bit 7, always 1),
+;;;; its local memory and the pc. SM86 has no condition
 ;;;; code: carries are predicates (IADD3's p and q). Instruction words are
 ;;;; 128 bits; the scheduling bits (105-125: stall, yield, the barriers,
 ;;;; wait, reuse) change nothing a body computes.
@@ -37,8 +38,7 @@
 (defstruct (sm86 (:conc-name sm86-))
   (r (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (p8 (make-array 8 :element-type '(unsigned-byte 1) :initial-element 0)
-   :type (simple-array (unsigned-byte 1) (8)))
+  (pr #x80 :type (unsigned-byte 8))     ; P0-P6 at bits 0-6, PT at bit 7 (always 1)
   (local (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4096)))
   (lane 0 :type (unsigned-byte 5))
@@ -57,11 +57,11 @@
 
 ;;; what the lanes share
 (declaim (type (simple-array (unsigned-byte 32) (64)) *sm86-ur*)
-         (type (simple-array (unsigned-byte 1) (8)) *sm86-up*)
+         (type (unsigned-byte 8) *sm86-up*)
          (type (simple-array (unsigned-byte 32) (524288)) *sm86-cb*)
          (type (simple-array (unsigned-byte 32) (25600)) *sm86-shared*))
 (defvar *sm86-ur* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *sm86-up* (make-array 8 :element-type '(unsigned-byte 1) :initial-element 0))
+(defvar *sm86-up* #x80)                 ; UP0-UP6 at bits 0-6, UPT at bit 7 (always 1)
 (defvar *sm86-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *sm86-shared* (make-array 25600 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; the slots of the uniform files: the warp's arrays, whichever lane runs
@@ -72,12 +72,13 @@
 (defconstant +exc-illegal+ 1)
 
 ;;; the register files (docs/norm.md, topic 1): RZ and URZ are zero
-;;; registers; PT and UPT read true, which PRED and UPRED test
+;;; registers; the predicates and the uniform predicates are one register
+;;; each, as SM53's: bits 0-6, and bit 7 (PT, UPT) always 1
 (defregs sm86
   (gpr :count 256 :width 32 :zero 255 :role :gpr :slot sm86-r)
-  (pr :count 8 :width 1 :slot sm86-p8)
+  (pr :width 8 :slot sm86-pr :fields ((p 0 1 :count 8)))
   (ugpr :count 64 :width 32 :zero 63 :slot sm86-ur)
-  (upr :count 8 :width 1 :slot sm86-up))
+  (upr :width 8 :slot sm86-up :fields ((p 0 1 :count 8))))
 
 (defexceptions sm86 :place (sm86-exc cpu) :kinds ((:illegal +exc-illegal+)))
 
@@ -87,11 +88,18 @@
 
 (defmem sm86 :order :le :addr-width 64)
 
-;;; predicates: PT and UPT (7) read true and drop writes
-(defmacro pred (n) `(if (= ,n 7) 1 (reg pr ,n)))
-(defmacro set-pred (n v) `(unless (= ,n 7) (set-reg pr ,n ,v)))
-(defmacro upred (n) `(if (= ,n 7) 1 (reg upr ,n)))
-(defmacro set-upred (n v) `(unless (= ,n 7) (set-reg upr ,n ,v)))
+;;; predicate n of PR or UPR: its bit; PT and UPT (7) are bit 7, always 1,
+;;; so a read is the bit and a write to it is dropped; an index known when
+;;; the body expands folds ((pred 7) is 1, (set-pred 7 v) nothing)
+(defmacro pred-of (file n) (if (eql n 7) 1 `(reg-field ,file p ,n)))
+(defmacro set-pred-of (file n v)
+  (cond ((eql n 7) nil)
+        ((integerp n) `(set-reg-field ,file (p ,n) ,v))
+        (t `(unless (= ,n 7) (set-reg-field ,file (p ,n) ,v)))))
+(defmacro pred (n) `(pred-of pr ,n))
+(defmacro set-pred (n v) `(set-pred-of pr ,n ,v))
+(defmacro upred (n) `(pred-of upr ,n))
+(defmacro set-upred (n v) `(set-pred-of upr ,n ,v))
 
 ;;; c[bank][offset]: the word at a byte offset (its low 2 bits ignored)
 (defmacro cbuf (bank offset)

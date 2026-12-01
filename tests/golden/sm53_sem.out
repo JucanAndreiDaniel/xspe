@@ -66,6 +66,6 @@ ldc.s8 c[3][15]                  FFFFFF88
 step moves pc                    00003008
 mask: lane 0 inactive            00000001
 mask: lane 1 runs                00000002
-252 encodings, 60 with semantics
+252 encodings, 91 with semantics
 PASS
 [exit 0]
