@@ -50,6 +50,12 @@ ldbe: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (MEM-READ 32 (WRAP 16 (:REG 
   writes (((:REG CORE::RD) MEM-READ 32 (WRAP 16 (:REG CORE::RA))))
 which: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (+ (PROGN 2) (PROGN 20) (IF T 100 0)))))
   writes (((:REG CORE::RD) + 2 20 100))
+guest li: registers (core::rd), assumed ((core::rd . 3))
+guest add: registers (core::rd core::ra core::rb), assumed ((core::rd . 3) (core::ra . 1) (core::rb . 2))
+guest rvi: registers (core::rd), assumed ((core::rd . 3))
+guest sxw: registers (core::ra), assumed ((core::ra . 1))
+guest stw: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
+guest teq: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
 static: writes (((:REG 1) . 5)) guards ((NOT (= K 3)))
 static: writes (((:REG 1) IF (= K 1) 10 20)) guards ((OR (= K 1) (= K 2)))
 flags.c is bit 0 of flags: proved

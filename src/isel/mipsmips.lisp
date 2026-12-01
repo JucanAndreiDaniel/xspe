@@ -143,20 +143,8 @@
                 (mapcar (lambda (tr) (mips-to-host guest `(b2i ,tr) insn)) traps)))))
 
   (defun mips-guards (insn)
-    "the field tests under which what INSN writes is what the assumptions
-     (register fields nonzero and distinct) gave"
-    (let* ((base (mips-assumptions insn)) (w0 (mips-writes insn base)) (guards nil))
-      (dolist (a base (nreverse guards))
-        (flet ((try (alt guard)
-                 (unless (or (member guard guards :test #'equal)
-                             (equal (mips-writes insn (cons (cons (car a) alt) (remove a base))) w0))
-                   (push guard guards))))
-          (try 0 `(/= ,(car a) 0))
-          (dolist (b base)
-            (unless (eq b a)
-              (try (cdr b) (if (string< (symbol-name (car a)) (symbol-name (car b)))
-                               `(/= ,(car a) ,(car b))
-                               `(/= ,(car b) ,(car a))))))))))
+    "GUEST-GUARDS of INSN's MIPS-WRITES"
+    (guest-guards insn #'mips-writes))
 
   (defun mips-mips-tilings (guest host)
     "for each instruction of model GUEST with one GPR result, or a store and
@@ -227,7 +215,7 @@
       (flet ((image (v) (if x32 (ldb (byte 64 0) (sext 32 v)) v)))
         (dotimes (s samples ok)
           (let* ((fields (mapcar (lambda (f)
-                                   (let ((a (assoc (first f) (mips-assumptions insn))))
+                                   (let ((a (assoc (first f) (guest-assumptions insn))))
                                      (cons (first f) (if a (cdr a) (rnd (third f))))))
                                  (insn-fields insn)))
                  (w (if x32 32 64))

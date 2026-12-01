@@ -68,6 +68,9 @@ one front-end per pair:
   (memoised), with rewrites; the tile set, the costs, what counts as a
   leaf are the pair's (`*tile-source*`, `*tile-cost*`, `*leaf-p*` ...);
 * `symexec.lisp`: what an instruction writes, by symbolic execution;
+* `guest.lisp`: the guest side every pair shares, from the instruction and
+  its ISA's declarations: the register and flag fields, the assumed field
+  values (and the variants), the writes under them, the guards;
 * `spuspv.lisp` (SPU -> SPIR-V): `spu-matches` finds a single SPIR-V
   operation with the same meaning as an SPU instruction; `spu-tilings`
   covers an SPU lane map with several, cheapest first. A tile is one
@@ -159,8 +162,9 @@ field changed (a flag set: `add.`, `bl`; a register field 0: `li`, loads with
 first whose guards hold is used. `ppu-effects` gives everything a variant
 writes, in program order: GPRs `(:gpr f)`, state slots `(:slot s width)`
 (`cr xer lr ctr npc vrsave`, read as `(:slot s)` leaves), guest memory
-`(:store)`; each is covered on its own. `ppu-guards` changes each assumption
-in turn and keeps the field tests that change the writes.
+`(:store)`; each is covered on its own. `guest-guards` (`guest.lisp`, every
+pair's) changes each assumption in turn and keeps the field tests that change
+the writes.
 
 **The normalized places.** The PowerPC declares its registers
 (`defregs ppu`, [norm.md](norm.md)), so CANON reads an FPR as `(:rf fpr

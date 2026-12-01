@@ -49,7 +49,7 @@
           (*synth-cache* (make-hash-table :test 'equal))
           ;; the search's tiles too: plans the recompiler cannot emit yet
           (*tile-source* #'x86-all-tiles))
-      (dolist (assume (ppu-variant-assumptions insn) (nreverse variants))
+      (dolist (assume (guest-variant-assumptions insn) (nreverse variants))
         (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
           (unless (or (eq effects :fail) (member effects seen :test #'equal)
                       (assoc :store effects :test #'equal))

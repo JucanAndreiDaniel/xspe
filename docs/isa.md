@@ -332,12 +332,14 @@ does **not** handle loops, `block`/`return-from`, `flet`/`labels` or
 the interpreter but is never covered or used as a tile. Write
 straight-line semantics where the manual allows it.
 
-The field assumptions are the pair's. The PPU's are `rc = oe = 0` and
-register fields nonzero and distinct (`*ppu-assume*`). RV64's are `rd = 1,
-rs1 = 2, rs2 = 3` (`*rv64-assume*` in `src/isel/rv64.lisp`). A *guard* is an
-assumption that changes what the instruction writes when it is broken. isel
-finds the guards by trying each alternative (`ppu-guards`, `rv64-guards`):
-`(= rc 0)`, `(/= ra 0)`, `(/= rd 0)`. The recompiler emits a plan only when
+The field assumptions come from the instruction itself
+(`src/isel/guest.lisp`): a register field (one the body uses as a GPR
+number) gets a nonzero value, the same for its name across the ISA (RV64's
+`rd = 1, rs1 = 2, rs2 = 3`), and a flag field (1 bit, not an assembler
+operand: PowerPC's `rc oe lk aa`) gets 0. A *guard* is an assumption that
+changes what the instruction writes when it is broken. isel finds the
+guards by trying each alternative (`guest-guards`): `(= rc 0)`, `(/= ra 0)`,
+`(/= rd 0)`. The recompiler emits a plan only when
 its guards hold.
 
 ### Checking semantics
@@ -677,7 +679,7 @@ that write one register, or memory and nothing else. When the guest and host
 memory layouts differ it also rewrites guest memory accesses into the
 host's terms (`guest-memory-model` in `ppcx86.lisp`: a big-endian guest
 read is `(bswap n (x86-mem n (wrap 32 a)))`). It computes guards
-(`ppu-guards`), and it prints and verifies the coverings.
+(`guest-guards`), and it prints and verifies the coverings.
 
 **Verify every covering** on random inputs: `verify-ppu`, `verify-rv64`. Run
 the guest instruction's function on a state with random registers and

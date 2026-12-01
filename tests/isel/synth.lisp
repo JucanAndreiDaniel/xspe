@@ -27,7 +27,7 @@
 ;;    An FPR is a leaf like a GPR: fneg's value, core's (fneg :f64 b) as
 ;;    CANON reads it (its sign bit flipped)
 (let* ((insn (find-insn 'isa.ppc::ppu 'isa.ppc::fneg)) (*field-widths* (ppu-field-widths insn))
-       (spec (cdr (first (ppu-effects insn (ppu-assumptions insn))))) (*print-pretty* nil))
+       (spec (cdr (first (ppu-effects insn (guest-assumptions insn))))) (*print-pretty* nil))
   (with-ppu-x86
     (multiple-value-bind (cost plan)
         (synth-cover spec 64 :fields (mapcar #'car *field-widths*) :widths *field-widths*

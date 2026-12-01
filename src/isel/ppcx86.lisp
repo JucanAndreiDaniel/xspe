@@ -51,10 +51,6 @@
 
   ;; ---- PPU instructions -----------------------------------------------------------
 
-  (defparameter *ppu-assume*
-    '(("RC" . 0) ("OE" . 0) ("LK" . 0) ("AA" . 0)
-      ("RT" . 1) ("RA" . 2) ("RB" . 3) ("RS" . 4) ("RC2" . 5)))
-
   (defparameter *ppu-slots*
     '((cr . 32) (xer . 64) (lr . 64) (ctr . 64) (npc . 64) (vrsave . 32))
     "the PPU state slots plans read ((:slot name) leaves) and write ((:slot
@@ -166,11 +162,6 @@
            (let ((s (ppu-slot-of x))) (if (eq s 'pc) 'pc (list :slot s))))
           (t (cons (car x) (mapcar #'ppu-state-view (cdr x))))))
 
-  (defun ppu-assumptions (insn)
-    (loop for f in (insn-fields insn)
-          for a = (assoc (symbol-name (first f)) *ppu-assume* :test #'string=)
-          when a collect (cons (first f) (cdr a))))
-
   (defun guest-memory-model (x)
     "X with the guest's accesses written in the host's terms (the memory
      model above): a big-endian guest read of n bits at a is the byte swap of
@@ -187,10 +178,11 @@
              `(x86-store ,n ,a ,(if (= n 8) `(wrap 8 ,v) `(bswap ,n ,v)))))
           (t (cons (car x) (mapcar #'guest-memory-model (cdr x))))))
 
-  (defun ppu-writes (insn &optional (assume (ppu-assumptions insn)))
-    "what INSN writes (symexec) under the field values ASSUME"
-    (let ((*assume* assume) (*pure-fns* (ppu-readers)))
-      (symexec (insn-canon insn))))
+  (defun ppu-writes (insn &optional (assume (guest-assumptions insn)))
+    "what INSN writes (GUEST-WRITES) under the field values ASSUME, the PPU's
+     state readers pure"
+    (let ((*pure-fns* (ppu-readers)))
+      (guest-writes insn assume)))
 
   (defun ppu-default-npc ()
     `(wrap 64 (+ (,(ppu-sym "PPU-PC") ,(ppu-sym "CPU")) 4)))
@@ -262,41 +254,9 @@
                    (t `(if ,(second v) ,a ,b)))))
           (t nil)))
 
-  (defparameter *ppu-flag-fields* '("RC" "OE" "LK" "AA"))
-
-  (defun ppu-flag-field-p (f) (member (symbol-name f) *ppu-flag-fields* :test #'string=))
-
-  (defun ppu-guards (insn &optional (base (ppu-assumptions insn)))
-    "the tests on INSN's fields under which what it writes is what the
-     assumptions BASE (by default rc = oe = 0, register fields nonzero and
-     distinct) gave: each assumption is changed in turn (a flag to its other
-     value, a nonzero register field to 0 and to each other register field,
-     a zero one to nonzero), and one that changes the writes becomes a guard:
-     (= rc 0), (/= ra 0), (/= ra rt), (= ra 0)"
-    (let ((w0 (ppu-writes insn base)) (guards nil))
-      (dolist (a base (nreverse guards))
-        (let ((f (car a)) (v (cdr a)))
-          (flet ((try (alt guard)
-                   (unless (or (member guard guards :test #'equal)
-                               (equal (ppu-writes insn (cons (cons f alt) (remove a base))) w0))
-                     (push guard guards))))
-            (cond ((ppu-flag-field-p f) (try (- 1 v) `(= ,f ,v)))
-                  ((= v 0) (try 7 `(= ,f 0)))
-                  (t
-                   (try 0 `(/= ,f 0))
-                   (dolist (b base)
-                     (unless (or (eq b a) (ppu-flag-field-p (car b)) (= (cdr b) 0))
-                       (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
-                                        `(/= ,f ,(car b))
-                                        `(/= ,(car b) ,f))))))))))))
-
-  (defun ppu-variant-assumptions (insn)
-    "the assumptions plans are made under: the base ones, and each with one
-     field changed (a flag field set, a register field 0: (RA|0) is 0)"
-    (let ((base (ppu-assumptions insn)))
-      (cons base
-            (loop for a in base
-                  collect (cons (cons (car a) (if (ppu-flag-field-p (car a)) 1 0)) (remove a base))))))
+  (defun ppu-guards (insn &optional (base (guest-assumptions insn)))
+    "GUEST-GUARDS of INSN's PPU-WRITES under BASE"
+    (guest-guards insn #'ppu-writes base))
 
   (defun ppu-field-widths (insn)
     (cons (cons 'pc 64) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
@@ -351,7 +311,7 @@
               (memo (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f))) (ppu-field-widths insn))
                                    #'string<)))
                       (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal))))))
-          (dolist (assume (ppu-variant-assumptions insn))
+          (dolist (assume (guest-variant-assumptions insn))
             (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
               (unless (or (eq effects :fail) (member effects seen :test #'equal))
                 (push effects seen)

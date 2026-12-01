@@ -460,8 +460,8 @@ algorithm, parameterised by small tables:
 
 | Today, per pair | Generic replacement |
 |---|---|
-| `ppu-result`, `rv64-guest-result`, `spu-lane-map`: what a guest instruction writes | one `guest-writes`: symexec with the ISA's field-assumption table (flag fields, register fields) |
-| `ppu-guards`, `rv64-guards` (near copies) | one guard finder over that table |
+| `ppu-result`, `rv64-guest-result`, `spu-lane-map`: what a guest instruction writes | one `guest-writes`: symexec under assumptions derived from the instruction (flag fields, register fields): `guest.lisp` |
+| `ppu-guards`, `rv64-guards`, `mips-guards` (near copies) | one guard finder, `guest-guards` (done) |
 | `x86-tile-variant`, `rv64-tile`, the SPIR-V tile builders: a host form as a tile | one catalogue builder: a host form *is* an instruction run symbolically; its operand kinds come from the host's operand table (register class, immediate width and extension, memory) |
 | `verify-ppu`, `verify-rv64`, `verify-spu` (~60 lines each of random sampling) | `prove-same` with a per-pair operand model (`x86-operand-value`, `rv64-operand-value`, `spv-operand-value`: three lines each); sampling stays only as the secondary check for floats |
 | `simp`, `strip-mod`, `bit-canon`, `uwidth`, `const-range`, `modular-width`: hand-written normalisers that must be right | e-graph classes steer the search; the prover checks the result, so a normaliser only has to be useful, not correct |

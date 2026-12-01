@@ -33,21 +33,8 @@
                (values nil (rv64-normal e insn)))))))
 
   (defun rv64-guards (insn)
-    "the field tests under which what INSN writes is what the assumptions
-     (register fields nonzero and distinct) gave: each register field is
-     set to 0 and to each other one in turn; a change makes a guard"
-    (let* ((base (rv64-assumptions insn)) (w0 (rv64-writes insn base)) (guards nil))
-      (dolist (a base (nreverse guards))
-        (flet ((try (alt guard)
-                 (unless (or (member guard guards :test #'equal)
-                             (equal (rv64-writes insn (cons (cons (car a) alt) (remove a base))) w0))
-                   (push guard guards))))
-          (try 0 `(/= ,(car a) 0))
-          (dolist (b base)
-            (unless (eq b a)
-              (try (cdr b) (if (string< (symbol-name (car a)) (symbol-name (car b)))
-                               `(/= ,(car a) ,(car b))
-                               `(/= ,(car b) ,(car a))))))))))
+    "GUEST-GUARDS of INSN's RV64-WRITES"
+    (guest-guards insn #'rv64-writes))
 
   (defun rv64-rv64-tilings ()
     "for each RV64 instruction with one GPR result, or a store and nothing
@@ -92,7 +79,7 @@
            (accesses (rv64-accesses (nth-value 1 (rv64-guest-result insn)))))
       (dotimes (s samples ok)
         (let* ((fields (mapcar (lambda (f)
-                                 (let ((a (assoc (symbol-name (first f)) *rv64-assume* :test #'string=)))
+                                 (let ((a (assoc (first f) (guest-assumptions insn))))
                                    (cons (first f) (if a (cdr a) (rnd (third f))))))
                                (insn-fields insn)))
                ;; x2 (rs1) an address in the first 4 GiB; x3 (rs2) equal to it every other time

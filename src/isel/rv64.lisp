@@ -28,20 +28,11 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(rv64-tiles rv64-normal rv64-assumptions rv64-writes rv64-leaf-p))
+  (export '(rv64-tiles rv64-normal rv64-writes rv64-leaf-p))
 
-  (defparameter *rv64-assume* '(("RD" . 1) ("RS1" . 2) ("RS2" . 3))
-    "the register fields' values assumed when running a body symbolically")
-
-  (defun rv64-assumptions (insn)
-    (loop for f in (insn-fields insn)
-          for a = (assoc (symbol-name (first f)) *rv64-assume* :test #'string=)
-          when a collect (cons (first f) (cdr a))))
-
-  (defun rv64-writes (insn &optional (assume (rv64-assumptions insn)))
-    "what INSN writes (symexec) under the field values ASSUME"
-    (let ((*assume* assume))
-      (symexec (insn-canon insn))))
+  (defun rv64-writes (insn &optional (assume (guest-assumptions insn)))
+    "what INSN writes (GUEST-WRITES) under the field values ASSUME"
+    (guest-writes insn assume))
 
   (defun rv64-normal (e insn)
     "E as a register value in normal form: (:reg r) is 64 bits, a field of

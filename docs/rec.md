@@ -39,7 +39,7 @@ plans ([isel.md](isel.md), [refs.md](refs.md)).
 cheapest plan of x86-64 forms (priced by the build's cost model, verified
 against the PPU semantics on random inputs) and its *guards*: the tests on
 the instruction's fields under which the plan holds. The plans assume
-`rc = oe = 0` and nonzero, distinct register fields; `ppu-guards` changes each
+`rc = oe = 0` and nonzero, distinct register fields; `guest-guards` changes each
 assumption in turn and keeps the ones that change what the instruction
 writes, giving `(= rc 0)`, `(/= ra 0)` and so on.
 

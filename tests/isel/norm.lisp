@@ -30,6 +30,14 @@
       (format t "  writes ~S~%" (tidy (reverse writes)))
       (when traps (format t "  traps ~S~%" (tidy traps))))))
 
+;; The guest front (guest.lisp): the fields used as GPR numbers (rvi's ra
+;; numbers a vi register, sxw's rd a wide one: not GPR fields) and the values
+;; assumed for them, by the field's name among the ISA's (ra 1, rb 2, rd 3)
+(dolist (name '(li add rvi sxw stw teq))
+  (let ((insn (find-insn 'core::nrm (intern (symbol-name name) :core))))
+    (format t "guest ~(~A~): registers ~(~S~), assumed ~(~S~)~%"
+            name (guest-register-fields insn) (guest-assumptions insn))))
+
 ;; A test on fields (static) whose one branch raises is left out, and the
 ;; test becomes a guard; under earlier static tests the guard says that the
 ;; way there was not taken: (= k 2) alone would leave out k = 1

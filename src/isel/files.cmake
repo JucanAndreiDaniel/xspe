@@ -17,6 +17,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/match.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/symexec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp)

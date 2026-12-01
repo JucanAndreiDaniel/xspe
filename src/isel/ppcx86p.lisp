@@ -48,7 +48,7 @@
     "-> the guest's writes for the proof (target . expr), and an extra
      assumption (nil, or the variant's field values when the writes need
      them: pinned)"
-    (let* ((loose (remove-if-not (lambda (a) (or (ppu-flag-field-p (car a)) (= (cdr a) 0))) assume))
+    (let* ((loose (remove-if-not (lambda (a) (or (guest-flag-field-p insn (car a)) (= (cdr a) 0))) assume))
            (targets (mapcar #'car writes)))
       (multiple-value-bind (e static) (ppu-effects insn loose #'identity)
         (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)

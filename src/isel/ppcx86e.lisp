@@ -42,7 +42,7 @@
     "INSN's variants as PPU-X86-SEARCH makes them, each write tiled by
      PPU-EG-COVER"
     (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil))
-      (dolist (assume (ppu-variant-assumptions insn) (nreverse variants))
+      (dolist (assume (guest-variant-assumptions insn) (nreverse variants))
         (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
           (unless (or (eq effects :fail) (member effects seen :test #'equal))
             (push effects seen)

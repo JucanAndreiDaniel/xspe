@@ -48,42 +48,16 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(mips-tiles mips-normal mips-tidy mips-writes mips-assumptions mips-leaf-p
+  (export '(mips-tiles mips-normal mips-tidy mips-writes mips-leaf-p
             mips-bind-target mips-tile-cost *mips-host*))
 
   (defun tree-has (x tree)
     (or (equal x tree) (and (consp tree) (some (lambda (y) (tree-has x y)) tree))))
 
-  (defparameter *mips-assume* '(("RD" . 1) ("RS" . 2) ("RT" . 3))
-    "the register fields' values assumed when running a body symbolically")
-
-  (defun gpr-field-p (f body)
-    "does BODY use field F as a GPR number: (gpr f), or the register of a
-     load in flight ((setf (mips-ldr cpu) f ...), the R3000A's)?"
-    (or (tree-has (list :reg f) body)
-        (labels ((walk (x)
-                   (and (consp x)
-                        (or (and (eq (car x) 'setf)
-                                 (loop for (place v) on (cdr x) by #'cddr
-                                       thereis (and (equal place '(isa.mips:mips-ldr cpu)) (eq v f))))
-                            (some #'walk x)))))
-          (walk body))))
-
-  (defun mips-assumptions (insn)
-    "the assumed values of INSN's fields that it uses as GPR numbers; a
-     field of the same name that numbers another register (mfc0's rd) is
-     left free"
-    (let ((body (insn-canon insn)))
-      (loop for f in (insn-fields insn)
-            for a = (assoc (symbol-name (first f)) *mips-assume* :test #'string=)
-            when (and a (gpr-field-p (first f) body)) collect (cons (first f) (cdr a)))))
-
-  (defun mips-writes (insn &optional (assume (mips-assumptions insn)))
-    "what INSN writes when no trap condition holds (symexec under the field
-     values ASSUME), latest first, and its trap conditions (expressions over
-     its inputs, as symexec computed them): SYMEXEC-TRAPS"
-    (let ((*assume* assume))
-      (symexec-traps (insn-canon insn))))
+  (defun mips-writes (insn &optional (assume (guest-assumptions insn)))
+    "what INSN writes when no trap condition holds, latest first, and its trap
+     conditions: GUEST-WRITES with the traps apart"
+    (guest-writes insn assume :traps t))
 
   ;; ---- the normal form -----------------------------------------------------------
 

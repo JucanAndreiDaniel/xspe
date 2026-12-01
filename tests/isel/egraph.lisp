@@ -92,7 +92,7 @@
 (x86-tiles)
 (let* ((insn (find-insn 'isa.ppc::ppu 'isa.ppc::rlwinm)) (*field-widths* (ppu-field-widths insn)))
   (with-ppu-x86
-    (let* ((e (cdr (first (ppu-effects insn (ppu-assumptions insn)))))
+    (let* ((e (cdr (first (ppu-effects insn (guest-assumptions insn)))))
            (g (eg-new :fields *field-widths*))
            (root (eg-add g (static-split (simp `(wrap 64 ,e))))))
       (multiple-value-bind (rounds us) (timed (eg-saturate g :rounds *ppu-eg-rounds* :limit *ppu-eg-limit*))
