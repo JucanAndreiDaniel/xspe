@@ -22,8 +22,9 @@ Package `ISA.RV64`. This is the worked example of [docs/isa.md](../../../docs/is
 | File | What |
 |---|---|
 | `package.lisp` | `ISA.RV64` and its exports |
-| `state.lisp` | `defisa rv64` (32-bit words, little-endian), the `rv64` struct (`x`, `pc`, `npc`, `exc`), `(gpr n)`, `(set-gpr n v)` (writes to x0 dropped), `rv-load`/`rv-store` (little-endian over the core's big-endian memory, addresses modulo 2^32), `i-imm`, `s-imm`, `b-imm`, `branch-to` |
-| `defrv.lisp` | `defrvenc` (the generated table), `(defrv name ...)`: `definsn` with the generated encoding |
+| `state.lisp` | `defisa rv64` (32-bit words, little-endian), the `rv64` struct (`x`, `pc`, `npc`, `exc`), and docs/norm.md's declarations: `defregs rv64` (x0 hard-wired: core's `reg`/`set-reg`), `defexceptions rv64` (`:illegal`), `defcontrol rv64` (core's `branch-to`, `pc-rel`), `defmem rv64` (little-endian, `mem`/`set-mem`; `rv-load`/`rv-store` for code outside an instruction); `i-imm`, `s-imm`, `b-imm` |
+| `model/rv64i.lisp` | the model RV64I, a core `defmodel` whose features are its extensions (`:i`); `XSPE_RV64_MODEL` picks the build's |
+| `defrv.lisp` | `defrvenc` (the generated table), `(defrv name ...)`: `definsn` with the generated encoding and `(:feature ext)` (the model must have the extension) |
 | `gen/opcodes.lisp` | the encodings (generated, do not edit) |
 | `rv64i.lisp` | the semantics, each quoting the manual |
 | `exec.lisp` | `rv64-execute`, `rv64-decode`, `rv64-fetch`, `rv64-step`, `rv64-run` |
