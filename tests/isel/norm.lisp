@@ -38,6 +38,14 @@
     (format t "guest ~(~A~): registers ~(~S~), assumed ~(~S~)~%"
             name (guest-register-fields insn) (guest-assumptions insn))))
 
+;; A field is its register's declared bits, and the field writes of one
+;; register fold into one write of it (adds writes c z n v of flags)
+(format t "guest flags.c at ~S, flags.crf[rb] at ~S~%"
+        (multiple-value-list (field-position 'core::nrm '(:flag core::flags core::c)))
+        (multiple-value-list (field-position 'core::nrm '(:flag core::flags core::crf core::rb))))
+(let* ((insn (find-insn 'core::nrm 'core::adds)) (*assume* (guest-assumptions insn)))
+  (format t "guest adds merged: ~S~%" (reverse (merge-field-writes 'core::nrm (symexec (insn-canon insn))))))
+
 ;; A test on fields (static) whose one branch raises is left out, and the
 ;; test becomes a guard; under earlier static tests the guard says that the
 ;; way there was not taken: (= k 2) alone would leave out k = 1

@@ -37,10 +37,7 @@
   (defun rv64-normal (e insn)
     "E as a register value in normal form: (:reg r) is 64 bits, a field of
      INSN as wide as it is"
-    (let ((*uwidth-leaf* (lambda (x)
-                           (cond ((and (consp x) (eq (car x) :reg)) 64)
-                                 ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
-                                 (t nil)))))
+    (let ((*uwidth-leaf* (guest-uwidth-leaf insn)))
       (simp (if (and (consp e) (eq (car e) 'mem-write))
                 (list (first e) (second e) (simp (third e)) (simp `(wrap ,(second e) ,(fourth e))))
                 `(wrap 64 ,e)))))

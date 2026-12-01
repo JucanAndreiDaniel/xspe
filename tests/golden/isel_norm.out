@@ -56,6 +56,8 @@ guest rvi: registers (core::rd), assumed ((core::rd . 3))
 guest sxw: registers (core::ra), assumed ((core::ra . 1))
 guest stw: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
 guest teq: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
+guest flags.c at (1 0), flags.crf[rb] at (4 (- 28 (* 4 CORE::RB)))
+guest adds merged: (((:REG CORE::RD) WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) ((:PLACE (:RF CORE::FLAGS)) DPB (ADD-OVERFLOW 32 (:REG CORE::RA) (:REG CORE::RB)) (BYTE 1 3) (DPB (BIT-AT (WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) 31) (BYTE 1 2) (DPB (B2I (= (WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) 0)) (BYTE 1 1) (DPB (CARRY-OUT 32 (:REG CORE::RA) (:REG CORE::RB)) (BYTE 1 0) (:RF CORE::FLAGS))))))
 static: writes (((:REG 1) . 5)) guards ((NOT (= K 3)))
 static: writes (((:REG 1) IF (= K 1) 10 20)) guards ((OR (= K 1) (= K 2)))
 flags.c is bit 0 of flags: proved

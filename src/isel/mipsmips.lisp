@@ -131,7 +131,7 @@
         (let* ((regs (loop for f in (insn-fields insn) collect (cons (list :reg (first f)) `(wrap 32 (:reg ,(first f))))))
                (x (mips-image (sublis regs e :test #'equal)))
                (x (if (and (consp x) (eq (car x) 'mem-write)) x `(sext 32 ,x))))
-          (mips-normal (let ((*uwidth-leaf* (mips-uwidth-leaf insn))) (sext-images (mips-normal x insn))) insn))))
+          (mips-normal (let ((*uwidth-leaf* (guest-uwidth-leaf insn))) (sext-images (mips-normal x insn))) insn))))
 
   (defun mips-guest-result (guest insn)
     "-> the register field written (nil for a store), the value in the host's
@@ -159,7 +159,7 @@
         (multiple-value-bind (dest e traps) (mips-guest-result guest insn)
           (when e
             (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
-                  (*uwidth-leaf* (mips-uwidth-leaf insn)))
+                  (*uwidth-leaf* (guest-uwidth-leaf insn)))
               (multiple-value-bind (cost plan)
                   (cover e (if dest :i64 :effect)
                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))

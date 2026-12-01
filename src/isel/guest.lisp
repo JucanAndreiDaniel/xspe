@@ -18,13 +18,17 @@
 ;;;;     a variant changes one of them (a flag set, a register field 0: (RA|0)
 ;;;;     reads 0);
 ;;;;   - the guards are the field tests under which an instruction writes what
-;;;;     the assumptions gave (GUEST-GUARDS).
+;;;;     the assumptions gave (GUEST-GUARDS);
+;;;;   - a field of a register (:flag F f [i]) is the bits DEFREGS declares
+;;;;     (FIELD-POSITION), and the field writes of one register fold into one
+;;;;     write of it (MERGE-FIELD-WRITES); a leaf's width is its register
+;;;;     file's or its field's (GUEST-UWIDTH-LEAF).
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-register-fields guest-flag-field-p guest-assumptions guest-variant-assumptions
-            guest-writes guest-guards))
+            guest-writes guest-guards field-position merge-field-writes guest-uwidth-leaf))
 
   (defun asm-operand-names (insn)
     "the names of the fields INSN's assembler form takes as operands"
@@ -116,4 +120,58 @@
                      (unless (or (eq b a) (guest-flag-field-p insn (car b)) (= (cdr b) 0))
                        (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
                                         `(/= ,f ,(car b))
-                                        `(/= ,(car b) ,f)))))))))))))
+                                        `(/= ,(car b) ,f))))))))))))
+
+  (defun field-position (isa place)
+    "-> width and position (a number, or an expression on fields for an
+     element of an arrayed field) of PLACE, (:flag F f [i]) of ISA's
+     registers; nil when it is none"
+    (let* ((file (and (consp place) (eq (car place) :flag) (core::regs-file isa (second place) nil)))
+           (spec (and file (core::rf-field file (third place)))))
+      (when spec
+        (destructuring-bind (name lsb width count stride) spec
+          (declare (ignore name))
+          (let ((i (fourth place)))
+            (values width
+                    ;; element i of an arrayed field, as an MSB-0 manual spells
+                    ;; it ((- 31 bi) for a PowerPC CR bit bi)
+                    (cond ((null count) lsb)
+                          ((integerp i) (+ lsb (* i stride)))
+                          ((= stride -1) `(- ,lsb ,i))
+                          ((< stride 0) `(- ,lsb (* ,(- stride) ,i)))
+                          ((= stride 1) `(+ ,lsb ,i))
+                          (t `(+ ,lsb (* ,stride ,i))))))))))
+
+  (defun merge-field-writes (isa w)
+    "W (SYMEXEC's writes, newest first) with each register's field writes
+     folded into one write of the register, (:place (:rf F)), at the place of
+     its last write: the register as the instruction leaves it"
+    (let ((regs nil))
+      (dolist (p w)
+        (let ((place (and (consp (car p)) (eq (car (car p)) :place) (second (car p)))))
+          (when (field-position isa place) (pushnew (second place) regs :test #'equal))))
+      (dolist (f regs w)
+        (let* ((mine (lambda (p) (and (consp (car p)) (eq (car (car p)) :place) (consp (second (car p)))
+                                      (member (car (second (car p))) '(:rf :flag))
+                                      (equal (second (second (car p))) f))))
+               (value (list :rf f)))
+          ;; in program order: a whole write replaces, a field write puts its bits in
+          (dolist (p (reverse (remove-if-not mine w)))
+            (if (eq (car (second (car p))) :rf)
+                (setq value (cdr p))
+                (multiple-value-bind (width pos) (field-position isa (second (car p)))
+                  (setq value `(dpb ,(cdr p) (byte ,width ,pos) ,value)))))
+          (let ((at (position-if mine w)))
+            (setq w (append (remove-if mine (subseq w 0 at))
+                            (list (cons (list :place (list :rf f)) value))
+                            (remove-if mine (subseq w at)))))))))
+
+  (defun guest-uwidth-leaf (insn)
+    "a function giving the width of a leaf of INSN's expressions: a GPR its
+     file's storage, a field of INSN its own; nil for others"
+    (let* ((gpr (find :gpr (core::find-regs (insn-isa insn)) :key #'core::rf-role))
+           (w (and gpr (or (core::rf-storage gpr) (core::rf-width gpr)))))
+      (lambda (x)
+        (cond ((and (consp x) (eq (car x) :reg)) (and (integerp w) w))
+              ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
+              (t nil))))))

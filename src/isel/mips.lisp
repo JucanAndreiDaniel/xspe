@@ -86,16 +86,10 @@
                               (t (list (car x) n y)))))
                      (t x))))))
 
-  (defun mips-uwidth-leaf (insn)
-    (lambda (x)
-      (cond ((and (consp x) (eq (car x) :reg)) 64)
-            ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
-            (t nil))))
-
   (defun mips-normal (e insn)
     "E as a register value (or a store) in normal form: (:reg r) is 64 bits,
      a field of INSN as wide as it is"
-    (let ((*uwidth-leaf* (mips-uwidth-leaf insn)))
+    (let ((*uwidth-leaf* (guest-uwidth-leaf insn)))
       (flet ((norm (x) (let ((y (simp (mips-tidy (simp x)))))
                          (loop for z = (simp (mips-tidy y)) until (equal z y) do (setq y z))
                          y)))
