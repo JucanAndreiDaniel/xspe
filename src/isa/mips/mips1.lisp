@@ -219,10 +219,10 @@
 
 ;; LB: "GPR[rt] <- sign_extend(memword7+8*byte..8*byte)"; LBU zero-extends
 (defmips lb (:asm "lb" rt (simm imm) rs) (:doc "Load Byte")
-  (set-reg-load gpr rt (reg32 (sext 8 (mips-load 8 (vaddr rs imm))))))
+  (set-reg-load gpr rt (reg32 (sext 8 (mem 8 (vaddr rs imm))))))
 
 (defmips lbu (:asm "lbu" rt (simm imm) rs) (:doc "Load Byte Unsigned")
-  (set-reg-load gpr rt (mips-load 8 (vaddr rs imm))))
+  (set-reg-load gpr rt (mem 8 (vaddr rs imm))))
 
 ;; LH: "if vAddr0 /= 0 then SignalException(AddressError) ... GPR[rt] <-
 ;; sign_extend(memword15+8*byte..8*byte)"; LHU zero-extends
@@ -230,13 +230,13 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
         (raise :address-error :address a :access :load)
-        (set-reg-load gpr rt (reg32 (sext 16 (mips-load 16 a)))))))
+        (set-reg-load gpr rt (reg32 (sext 16 (mem 16 a)))))))
 
 (defmips lhu (:asm "lhu" rt (simm imm) rs) (:doc "Load Halfword Unsigned")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
         (raise :address-error :address a :access :load)
-        (set-reg-load gpr rt (mips-load 16 a)))))
+        (set-reg-load gpr rt (mem 16 a)))))
 
 ;; LW: "if vAddr1..0 /= 0 then SignalException(AddressError) ... GPR[rt] <-
 ;; sign_extend(memword)"
@@ -244,7 +244,7 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise :address-error :address a :access :load)
-        (set-reg-load gpr rt (reg32 (mips-load 32 a))))))
+        (set-reg-load gpr rt (reg32 (mem 32 a))))))
 
 ;; LWL, little-endian: the word containing vAddr, shifted so that the byte
 ;; at vAddr is the register's most significant, replaces the register's
@@ -254,7 +254,7 @@
 ;; sign-extended from 32 bits. It merges with a load of rt still in flight
 ;; (GPR-INFLIGHT).
 (defmips lwl (:asm "lwl" rt (simm imm) rs) (:doc "Load Word Left")
-  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mips-load 32 (wrap 32 (- a b)))))
+  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mem 32 (wrap 32 (- a b)))))
     (set-reg-load gpr rt (reg32 (logior (wrap 32 (ash m (- 24 (* 8 b))))
                                     (logand (gpr-inflight rt) (ash #x00FFFFFF (- (* 8 b)))))))))
 
@@ -264,7 +264,7 @@
 ;; [N*4+3] transfer lower 8bit"). The R3000A's; it merges with a load of rt
 ;; still in flight.
 (defmips lwr (:only :r3000a) (:asm "lwr" rt (simm imm) rs) (:doc "Load Word Right")
-  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mips-load 32 (wrap 32 (- a b)))))
+  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mem 32 (wrap 32 (- a b)))))
     (set-reg-load gpr rt (reg32 (logior (ash m (- (* 8 b)))
                                     (logand (gpr-inflight rt) (wrap 32 (ash #xFFFFFF00 (- 24 (* 8 b))))))))))
 
@@ -272,7 +272,7 @@
 ;; merged word is sign-extended when the whole word was loaded (byte 0);
 ;; otherwise only the low 32 bits change and the high 32 keep their value.
 (defmips lwr (:only :r5900) (:asm "lwr" rt (simm imm) rs) (:doc "Load Word Right")
-  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mips-load 32 (wrap 32 (- a b))))
+  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (m (mem 32 (wrap 32 (- a b))))
          (w (logior (ash m (- (* 8 b))) (logand (reg gpr rt) (wrap 32 (ash #xFFFFFF00 (- 24 (* 8 b))))))))
     (if (= b 0)
         (set-reg gpr rt (wrap 64 (sext 32 w)))
@@ -282,21 +282,21 @@
 
 ;; SB: "memory[vAddr] <- GPR[rt]7..0"
 (defmips sb (:asm "sb" rt (simm imm) rs) (:doc "Store Byte")
-  (mips-store 8 (vaddr rs imm) (wrap 8 (reg gpr rt))))
+  (set-mem 8 (vaddr rs imm) (wrap 8 (reg gpr rt))))
 
 ;; SH: "if vAddr0 /= 0 then SignalException(AddressError) ... memory[vAddr] <- GPR[rt]15..0"
 (defmips sh (:asm "sh" rt (simm imm) rs) (:doc "Store Halfword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 1 a) 0)
         (raise :address-error :address a :access :store)
-        (mips-store 16 a (wrap 16 (reg gpr rt))))))
+        (set-mem 16 a (wrap 16 (reg gpr rt))))))
 
 ;; SW: "memory[vAddr] <- GPR[rt]31..0"
 (defmips sw (:asm "sw" rt (simm imm) rs) (:doc "Store Word")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise :address-error :address a :access :store)
-        (mips-store 32 a (reg gpr rt)))))
+        (set-mem 32 a (reg gpr rt)))))
 
 ;; SWL, little-endian: the register's high 8 * (byte + 1) bits to the bytes
 ;; of the word from its start up to vAddr ("swl [N*4+0] transfer upper
@@ -305,16 +305,16 @@
 ;; which is the same for memory (not for a device register with side
 ;; effects on reads, which the machine's memory map handles).
 (defmips swl (:asm "swl" rt (simm imm) rs) (:doc "Store Word Left")
-  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (w (wrap 32 (- a b))) (m (mips-load 32 w)))
-    (mips-store 32 w (logior (logand m (wrap 32 (ash #xFFFFFF00 (* 8 b))))
+  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (w (wrap 32 (- a b))) (m (mem 32 w)))
+    (set-mem 32 w (logior (logand m (wrap 32 (ash #xFFFFFF00 (* 8 b))))
                              (ash (wrap 32 (reg gpr rt)) (- (* 8 b) 24))))))
 
 ;; SWR, little-endian: the register's low 8 * (4 - byte) bits to the bytes
 ;; of the word from vAddr to its end ("swr [N*4+0] transfer whole 32bit ...
 ;; swr [N*4+3] lower 8bit")
 (defmips swr (:asm "swr" rt (simm imm) rs) (:doc "Store Word Right")
-  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (w (wrap 32 (- a b))) (m (mips-load 32 w)))
-    (mips-store 32 w (logior (logand m (ash #x00FFFFFF (- (* 8 b) 24)))
+  (let* ((a (vaddr rs imm)) (b (wrap 2 a)) (w (wrap 32 (- a b))) (m (mem 32 w)))
+    (set-mem 32 w (logior (logand m (ash #x00FFFFFF (- (* 8 b) 24)))
                              (wrap 32 (ash (reg gpr rt) (* 8 b)))))))
 
 ;;; ---- branches and jumps ([MIPSIV] BEQ BNE BLEZ BGTZ BLTZ BGEZ BLTZAL BGEZAL J JAL JR JALR)

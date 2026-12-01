@@ -185,7 +185,7 @@
 ;;; byte at the lowest address is bits 7..0 of the GPR.
 
 (defmips lq (:asm "lq" rt (simm imm) rs) (:doc "Load Quadword")
-  (set-gprq rt (mips-load 128 (logand (vaddr rs imm) #xFFFFFFF0))))
+  (set-gprq rt (mem 128 (logand (vaddr rs imm) #xFFFFFFF0))))
 
 (defmips sq (:asm "sq" rt (simm imm) rs) (:doc "Store Quadword")
-  (mips-store 128 (logand (vaddr rs imm) #xFFFFFFF0) (gprq rt)))
+  (set-mem 128 (logand (vaddr rs imm) #xFFFFFFF0) (gprq rt)))

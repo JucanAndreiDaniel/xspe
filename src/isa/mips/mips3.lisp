@@ -103,21 +103,21 @@
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
         (raise :address-error :access :load)
-        (set-reg-load gpr rt (mips-load 64 a)))))
+        (set-reg-load gpr rt (mem 64 a)))))
 
 ;; SD: "memory[vAddr] <- GPR[rt]"
 (defmips sd (:asm "sd" rt (simm imm) rs) (:doc "Store Doubleword")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 3 a) 0)
         (raise :address-error :access :store)
-        (mips-store 64 a (reg gpr rt)))))
+        (set-mem 64 a (reg gpr rt)))))
 
 ;; LWU: "GPR[rt] <- 0^32 || memword" (zero-extended)
 (defmips lwu (:asm "lwu" rt (simm imm) rs) (:doc "Load Word Unsigned")
   (let ((a (vaddr rs imm)))
     (if (/= (wrap 2 a) 0)
         (raise :address-error :access :load)
-        (set-reg-load gpr rt (mips-load 32 a)))))
+        (set-reg-load gpr rt (mem 32 a)))))
 
 ;; LDL/LDR: "merge the most (least) significant part of the unaligned
 ;; doubleword at vAddr into GPR[rt]". Little-endian, with s = vAddr2..0 and
@@ -127,13 +127,13 @@
 ;; 8s | rt's top 8s bits). The same tables are PCSX2's LDL_MASK/LDR_MASK.
 (defmips ldl (:asm "ldl" rt (simm imm) rs) (:doc "Load Doubleword Left")
   (let* ((a (vaddr rs imm))
-         (d (mips-load 64 (logand a #xFFFFFFF8)))
+         (d (mem 64 (logand a #xFFFFFFF8)))
          (k (* 8 (- 7 (wrap 3 a)))))
     (set-reg-load gpr rt (logior (wrap 64 (ash d k)) (logand (reg gpr rt) (ones k))))))
 
 (defmips ldr (:asm "ldr" rt (simm imm) rs) (:doc "Load Doubleword Right")
   (let* ((a (vaddr rs imm))
-         (d (mips-load 64 (logand a #xFFFFFFF8)))
+         (d (mem 64 (logand a #xFFFFFFF8)))
          (k (* 8 (wrap 3 a))))
     (set-reg-load gpr rt (logior (ash d (- k)) (logand (reg gpr rt) (wrap 64 (lognot (ones (- 64 k)))))))))
 
@@ -141,15 +141,15 @@
 ;; of D, SDR rt's low 8-s bytes at bytes s..7
 (defmips sdl (:asm "sdl" rt (simm imm) rs) (:doc "Store Doubleword Left")
   (let* ((a (vaddr rs imm)) (b (logand a #xFFFFFFF8))
-         (d (mips-load 64 b))
+         (d (mem 64 b))
          (k (* 8 (wrap 3 a))))
-    (mips-store 64 b (logior (ash (reg gpr rt) (- (- 56 k))) (logand d (wrap 64 (lognot (ones (+ k 8)))))))))
+    (set-mem 64 b (logior (ash (reg gpr rt) (- (- 56 k))) (logand d (wrap 64 (lognot (ones (+ k 8)))))))))
 
 (defmips sdr (:asm "sdr" rt (simm imm) rs) (:doc "Store Doubleword Right")
   (let* ((a (vaddr rs imm)) (b (logand a #xFFFFFFF8))
-         (d (mips-load 64 b))
+         (d (mem 64 b))
          (k (* 8 (wrap 3 a))))
-    (mips-store 64 b (logior (wrap 64 (ash (reg gpr rt) k)) (logand d (ones k))))))
+    (set-mem 64 b (logior (wrap 64 (ash (reg gpr rt) k)) (logand d (ones k))))))
 
 ;;; ---- branch likely ([MIPSIV] BEQL BNEL BLEZL BGTZL BLTZL BGEZL BLTZALL BGEZALL) ---
 ;;; "if condition then PC <- PC + target else NullifyCurrentInstruction()":

@@ -171,15 +171,19 @@
 
 
 ;;; ---- memory ------------------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 8: little-endian, 32-bit addresses; instructions use
+;;; core's mem and set-mem. A machine with a memory map declares the memory
+;;; again with its bus (bus.lisp).
 
-;; N-bit little-endian accesses at address A (modulo 2^32)
-(defmacro mips-load (n a)
-  (if (= n 8) `(mem-read 8 ,a) `(bswap ,n (mem-read ,n ,a))))
-(defmacro mips-store (n a v)
-  (if (= n 8) `(mem-write 8 ,a ,v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v)))))
+(defmem mips :order :le :addr-width 32)
+
+;; an N-bit access at address A for code outside an instruction (loaders, tests)
+(defmacro mips-load (n a) `(with-isa (mips) (mem ,n ,a)))
+(defmacro mips-store (n a v) `(with-isa (mips) (set-mem ,n ,a ,v)))
 
 ;; the effective address base + sign-extended offset, 32 bits [MIPSIV] 3.1
-(defmacro vaddr (base offset) `(wrap 32 (+ (reg gpr ,base) (sext 16 ,offset))))
+(defmacro vaddr (base offset) `(ea (+ (reg gpr ,base) (sext 16 ,offset))))
 
 ;;; ---- control flow ------------------------------------------------------------------
 ;;;
