@@ -26,6 +26,7 @@
  * GET-INTERNAL-REAL-TIME (CL) is here too: microseconds of a monotonic clock,
  * for build-time reports of proof and synthesis times.
  */
+#define _DEFAULT_SOURCE /* glibc: clock_gettime under -std=c99 */
 #include "lisp.h"
 
 #include <stdlib.h>
