@@ -140,22 +140,22 @@
 
 (defppu mulhw ((31 6) "rt:5 ra:5 rb:5 ." (75 9) "rc:1") (:asm "mulhw" rt ra rb)
   (:doc "Multiply High Word")
-  (let ((r (wrap 64 (ash (* (sext 32 (reg gpr ra)) (sext 32 (reg gpr rb))) -32))))
+  (let ((r (wrap 64 (sext 32 (mulh 32 (reg gpr ra) (reg gpr rb) :signed)))))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu mulhwu ((31 6) "rt:5 ra:5 rb:5 ." (11 9) "rc:1") (:asm "mulhwu" rt ra rb)
   (:doc "Multiply High Word Unsigned")
-  (let ((r (ash (* (wrap 32 (reg gpr ra)) (wrap 32 (reg gpr rb))) -32)))
+  (let ((r (mulh 32 (reg gpr ra) (reg gpr rb))))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu mulhd ((31 6) "rt:5 ra:5 rb:5 ." (73 9) "rc:1") (:asm "mulhd" rt ra rb)
   (:doc "Multiply High Doubleword")
-  (let ((r (wrap 64 (ash (* (sext 64 (reg gpr ra)) (sext 64 (reg gpr rb))) -64))))
+  (let ((r (mulh 64 (reg gpr ra) (reg gpr rb) :signed)))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu mulhdu ((31 6) "rt:5 ra:5 rb:5 ." (9 9) "rc:1") (:asm "mulhdu" rt ra rb)
   (:doc "Multiply High Doubleword Unsigned")
-  (let ((r (ash (* (reg gpr ra) (reg gpr rb)) -64)))
+  (let ((r (mulh 64 (reg gpr ra) (reg gpr rb))))
     (set-reg gpr rt r) (rc-cr0 r)))
 
 (defppu divw ((31 6) "rt:5 ra:5 rb:5 oe:1" (491 9) "rc:1") (:asm "divw" rt ra rb) (:doc "Divide Word")
