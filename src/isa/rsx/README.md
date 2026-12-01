@@ -39,9 +39,9 @@ Package `ISA.RSX` (uses `CL` and `CORE`).
 
 (defrsx-derive rsx-derive-cull ()                                ; shared by several methods
   (setf (gs raster cull-mode)
-        (if (= (reg NV4097_SET_CULL_FACE_ENABLE) 0)
+        (if (= (mreg NV4097_SET_CULL_FACE_ENABLE) 0)
             (gfx-code cull-mode none)
-            (rsx->gfx cull-mode (reg NV4097_SET_CULL_FACE)))))
+            (rsx->gfx cull-mode (mreg NV4097_SET_CULL_FACE)))))
 (defmethods-rsx ((NV4097_SET_CULL_FACE_ENABLE #x183C) (NV4097_SET_CULL_FACE #x1830)) (value)
   (rsx-derive-cull rsx))
 ```
@@ -53,7 +53,7 @@ Package `ISA.RSX` (uses `CL` and `CORE`).
   and offset, vertex arrays, textures, transform program and constants).
   Overlaps are errors.
 * Every write is stored in its register **before** the body runs, so
-  `(reg NAME [i])` reads any method's last value. Abstract fields that
+  `(mreg NAME [i])` reads any method's last value. Abstract fields that
   several registers make up (a surface's DMA object, offset and pitch;
   cull enable and face; two-sided stencil) are recomputed by a
   `defrsx-derive` helper from all of them.

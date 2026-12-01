@@ -19,7 +19,7 @@
 ;;;;   COUNT STRIDE) for an arrayed method; STRIDE is a power of two.
 ;;;; * The parameters name the value written and, for arrayed methods, the
 ;;;;   element index. The body sees RSX (the machine, state.lisp) and GFX
-;;;;   (its abstract state, for GS). (reg NAME [i]) reads a method's
+;;;;   (its abstract state, for GS). (mreg NAME [i]) reads a method's
 ;;;;   register as last written: every write is stored before the body runs.
 ;;;; * (rsx->gfx kind x) turns an RSX enumerant into the canonical code.
 ;;;; * Options before the body: a docstring.
@@ -115,7 +115,7 @@
 
 ;;; ---- the forms -------------------------------------------------------------------------------------
 
-(defmacro reg (name &optional (i 0))
+(defmacro mreg (name &optional (i 0))
   "the register of method NAME (element I) of the machine RSX"
   (let ((m (rsx-find-method name)))
     `(aref (rsx-regs rsx) ,(if (integerp i)
