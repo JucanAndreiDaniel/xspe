@@ -29,7 +29,7 @@
 ;;;;
 ;;;; TODO: enabled exceptions (VE/OE/UE/ZE/XE = 1: no FRT update on invalid
 ;;;; or zero divide, scaled results on overflow/underflow, the program
-;;;; interrupt); NI (non-IEEE) mode; mffs writes 0 to the undefined high word.
+;;;; interrupt); NI (non-IEEE) mode; mffs's high word is (undefined 32).
 
 (in-package :isa.ppc)
 
@@ -406,11 +406,11 @@
        (fpscr-summary cpu)
        ;; fctiw's high word, which Book I leaves undefined, is the model's:
        ;; with :fctiw-sext (the Cell) the sign extension of the word (seen
-       ;; on a PS3: [PS3AUTO] ppu_float_conversion), else zero
+       ;; on a PS3), else undefined
        (set-reg fpr frt ,(if (= width 32)
                              '(feature-case
-                                (:fctiw-sext (wrap 64 r))
-                                (t (wrap 32 r)))
+                                (:fctiw-sext (model-choice (wrap 64 r) "[PS3AUTO] ppu_float_conversion"))
+                                (t (logior (ash (undefined 32) 32) (wrap 32 r))))
                              '(wrap 64 r)))
        (rc-cr1))))
 
@@ -466,7 +466,7 @@
 
 (defppu mffs ((63 6) "frt:5 ..... ....." (583 10) "rc:1") (:asm "mffs" frt)
   (:doc "Move From FPSCR")
-  (set-reg fpr frt (reg fpscr))
+  (set-reg fpr frt (logior (ash (undefined 32) 32) (reg fpscr)))
   (rc-cr1))
 
 ;; the 4-bit field n of the FPSCR <- v; FEX and VX follow the summaries
