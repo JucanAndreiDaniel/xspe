@@ -102,7 +102,7 @@
   (defun rsxspv-tile (op rkind okinds)
     (flet ((ty (k) (if (eq k :bool) 'isa.spirv::v4bool 'isa.spirv::v4f32)))
       (multiple-value-bind (params body) (rsxspv-tile-body op (ty rkind) (mapcar #'ty okinds))
-        (and params (not (mentions-p body '(isa.spirv::spv-undef isa.spirv::spv-ub)))
+        (and params (not (mentions-p body '(undefined undefined-behavior)))
              (list :op op :rkind rkind :params params :okinds okinds :body body)))))
 
   (defvar *rsxspv-tiles* nil)

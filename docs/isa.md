@@ -307,8 +307,8 @@ Rules that make matching work:
 * **Undefined results**: if the specification leaves a value undefined,
   either pick the value a reference implementation gives and say so in the
   file's header (PowerPC's `alu.lisp`: division by zero gives 0), or use the
-  ISA's explicit undefined form (SPIR-V's `spv-undef`, `spv-ub`, which never
-  match). A defined guest result never matches an undefined host result.
+  core's undefined forms (`(undefined w)`, `(undefined-behavior)`,
+  docs/norm.md topic 6: a host's never matches a defined guest value). A defined guest result never matches an undefined host result.
 * **Effects**: memory writes go through `set-mem`. A call to any function
   outside `CL` and `CORE` is an effect too (`effectful-p` in
   `src/isel/symexec.lisp`), so isel never drops it.

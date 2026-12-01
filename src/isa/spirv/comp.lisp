@@ -20,7 +20,7 @@
   (defun spv-extract-form (ty form indexes)
     (let ((lw (spv-v128-lanes ty)))
       (if (and lw (= (length indexes) 1))
-          `(lane ,lw ,form ,(first indexes))
+          `(lane-be ,lw ,form ,(first indexes))
           (multiple-value-bind (sub pos width) (spv-path ty indexes)
             (declare (ignore sub))
             (spv-field-form form pos width))))))
@@ -37,7 +37,7 @@
     (declare (ignore rt))
     (let ((lw (spv-v128-lanes (second ts))))
       (if (and lw (= (length lits) 1))
-          `(set-lane ,lw composite ,(first lits) object)
+          `(set-lane-be ,lw composite ,(first lits) object)
           (multiple-value-bind (sub pos width) (spv-path (second ts) lits)
             (declare (ignore sub))
             `(dpb object (byte ,width ,pos) composite))))))
@@ -63,7 +63,7 @@
       (spv-concat-form
        (make-list (length lits) :initial-element ct)
        (mapcar (lambda (c)
-                 (cond ((= c #xFFFFFFFF) `(spv-undef ,w))
+                 (cond ((= c #xFFFFFFFF) `(undefined ,w))
                        ((< c n1) (spv-extract-form (first ts) 'vector1 (list c)))
                        (t (spv-extract-form (second ts) 'vector2 (list (- c n1))))))
                lits)))))
@@ -75,10 +75,8 @@
     (multiple-value-bind (class w n) (spv-comp (first ts))
       (declare (ignore class))
       `(if (< index ,n)
-           ,(if (= (* w n) 128)
-                `(lane ,w vector index)
-                `(ldb (byte ,w (* ,w (- ,(1- n) index))) vector))
-           (spv-ub)))))
+           (lane-be ,w vector index ,(* w n))
+           (undefined-behavior)))))
 
 (defspv OpVectorInsertDynamic (vector component index)
   "Behavior is undefined if Index is out of range (read unsigned)."
@@ -87,10 +85,8 @@
     (multiple-value-bind (class w n) (spv-comp (first ts))
       (declare (ignore class))
       `(if (< index ,n)
-           ,(if (= (* w n) 128)
-                `(set-lane ,w vector index component)
-                `(dpb component (byte ,w (* ,w (- ,(1- n) index))) vector))
-           (spv-ub)))))
+           (set-lane-be ,w vector index component ,(* w n))
+           (undefined-behavior)))))
 
 (defspv OpBitcast (operand)
   "The same bits. Between a vector and a scalar or a vector of another
