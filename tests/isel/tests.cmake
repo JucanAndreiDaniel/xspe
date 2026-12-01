@@ -7,18 +7,20 @@ xspe_eval_test(isel_ppu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSP
 # RSX programs -> SPIR-V: the plans, the tiles' normal forms against the
 # SPIR-V semantics, every covering against the RSX semantics on samples
 set(rsxspv_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV})
+# what prints the SPIR-V the RSX's programs become takes the tests' limits (tests/CMakeLists.txt)
+set(rsxspv_lisp_pinned ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV})
 xspe_eval_test(isel_rsxspv ${rsxspv_lisp} ${CMAKE_CURRENT_LIST_DIR}/rsxspv.lisp)
 # every operation and GTA SA's programs translated; each module through spirv-val
 find_program(XSPE_SPIRV_VAL spirv-val)
 add_test(NAME isel_rsxspv_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL}
-        "-DINPUT=${rsxspv_lisp};${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp;${CMAKE_CURRENT_LIST_DIR}/rsxval.lisp"
+        "-DINPUT=${rsxspv_lisp_pinned};${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp;${CMAKE_CURRENT_LIST_DIR}/rsxval.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxval -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_rsxspv_val.out
         -DACCEPT=${XSPE_ACCEPT} -DBIN=${PROJECT_BINARY_DIR} -DSRC=${PROJECT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_LIST_DIR}/rsxval.cmake)
 set_tests_properties(isel_rsxspv_val PROPERTIES LABELS golden)
 # the run-time translator lowered to C (GTA SA's programs, precisions)
-xspe_lower_test(rsxspv ${rsxspv_lisp} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
+xspe_lower_test(rsxspv ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
 # differential GPU tests: random and structured programs, the interpreters against the device
 find_library(XSPE_VULKAN_LIB vulkan)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)

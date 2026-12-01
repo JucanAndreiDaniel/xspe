@@ -13,7 +13,9 @@ endif()
 set(present_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV}
     ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
 if(present_rsx)
-    xspe_eval_test(present_trace ${present_lisp} ${present_t}/frame.lisp ${present_t}/trace.lisp)
+    set(present_lisp_pinned ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${XSPE_ISEL_CORE}
+        ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV} ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
+    xspe_eval_test(present_trace ${present_lisp_pinned} ${present_t}/frame.lisp ${present_t}/trace.lisp)
 endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)

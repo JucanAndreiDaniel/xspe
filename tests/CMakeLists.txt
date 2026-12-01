@@ -9,6 +9,12 @@ string(TOUPPER ${XSPE_PREFIX} XSPE_ENV_PREFIX)
 option(XSPE_ACCEPT "golden tests write their golden files instead of comparing" OFF)
 set(XSPE_GOLDEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/golden CACHE PATH "the golden files of the xspe_eval_test / xspe_lower_test tests")
 set(xspe_golden_args -DACCEPT=${XSPE_ACCEPT} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${PROJECT_BINARY_DIR})
+# The Vulkan limits of the tests that print what depends on them (the format
+# plans, the presenter's trace, the SPIR-V of the RSX's programs), the same
+# in every build: XSPE_VK_PINNED is XSPE_VK with them (cmake/vklimits.cmake).
+# A test that runs on the device keeps the build's.
+set(xspe_vk_test_limits spec)
+xspe_vk_pinned(XSPE_VK_PINNED ${xspe_vk_test_limits})
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tests/golden)
 
 # The ECL oracle (off by default): every xspe_eval_test and xspe_lower_test
@@ -180,7 +186,7 @@ endif()
 xspe_lower_test(spu ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spu.lisp)
 xspe_lower_test(ppu ${XSPE_CORE} ${XSPE_PPC} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ppu.lisp)
 xspe_lower_test(rsx ${XSPE_CORE} ${XSPE_RSX} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsx.lisp)
-xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK} ${CMAKE_CURRENT_SOURCE_DIR}/lower/texfmt.lisp)
+xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${CMAKE_CURRENT_SOURCE_DIR}/lower/texfmt.lisp)
 xspe_lower_test(bytes ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bytes.lisp)
 xspe_lower_test(case ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/case.lisp)
 xspe_lower_test(recurse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recurse.lisp)
