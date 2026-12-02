@@ -235,7 +235,9 @@ int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32
 	     : f->format == AV_PIX_FMT_YUVJ440P ? AV_PIX_FMT_YUV440P
 	     : f->format == AV_PIX_FMT_YUVJ411P ? AV_PIX_FMT_YUV411P : (enum AVPixelFormat)f->format;
 	full = from != f->format || f->color_range == AVCOL_RANGE_JPEG;
-	sws = sws_getContext(f->width, f->height, from, f->width, f->height, to, SWS_POINT, NULL, NULL, NULL);
+	/* subsampled chroma interpolated, as libjpeg's upsampling does, not repeated */
+	sws = sws_getContext(f->width, f->height, from, f->width, f->height, to,
+			     SWS_BILINEAR | SWS_FULL_CHR_H_INT | SWS_ACCURATE_RND, NULL, NULL, NULL);
 	if (!sws)
 		return MEDIA_INVALID;
 	if (full)
