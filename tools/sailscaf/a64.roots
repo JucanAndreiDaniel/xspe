@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A64 roots of this repository, beside ScarletNX's a64.roots (sailscaf --a64 --more-roots): the
+# decode functions its codegen keeps apart from the Sail
+root decode_b_uncond_aarch64_instrs_branch_unconditional_immediate
+root decode_bl_aarch64_instrs_branch_unconditional_immediate

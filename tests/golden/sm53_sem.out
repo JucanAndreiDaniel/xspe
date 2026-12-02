@@ -1,0 +1,71 @@
+iadd -1 + 5                      00000004
+iadd 5 - -1                      00000006
+iadd -1 - 5                      FFFFFFFA
+iadd.po 5 + 5 + 1                0000000B
+iadd.cc -1 + 5: CC               00000004
+iadd.cc max + 1: CC              0000000A
+iadd.x 5 + 5 + C                 0000000B
+iadd 5 + -1 (imm)                00000004
+iadd 5 + c[3][8]                 00000069
+iadd32i 5 + -2                   00000003
+iadd to RZ                       00000000
+iadd RZ + 5                      00000005
+iadd3 5 + 5 - 5                  00000005
+iadd3 hi(a) + lo(b)              00000004
+iadd3 (a << 16) + c              00010005
+lop.and                          00000005
+lop.xor                          80000000
+lop.and a & ~b                   00000000
+lop p0 = zero                    00000001
+lop.pass_b imm                   00001234
+lop32i.or                        000000F5
+lop3 0x96 = a ^ b ^ c            96969696
+lop3 0xE8 = majority             E8E8E8E8
+mov32i                           DEADBEEF
+mov mask 15                      00000005
+mov mask 3: not written          00000005
+sel PT: a                        FFFFFFFF
+sel !PT: b                       00000005
+isetp.lt.s32 -1 < 5              00000001
+isetp: the negation              00000000
+isetp.lt.u32 0xFFFFFFFF < 5      00000000
+iset.eq.bf 1.0                   3F800000
+imnmx min.s32 -1 5               FFFFFFFF
+imnmx min.u32 -1 5               00000005
+imnmx max.s32                    00000005
+shl by 40: 0                     00000000
+shl.w by 40 = 8                  00000500
+shr.s32 -1 by 40                 FFFFFFFF
+shr.u32 0x7FFFFFFF by 4          07FFFFFF
+shr.brev 5                       A0000000
+bfe.u32 8 bits at 4              00000067
+bfe.s32 8 bits at 4              00000067
+bfe.s32 4 bits at 8 (6)          00000006
+bfe.s32 1 at 28                  00000001
+bfe.s32 4 ones                   FFFFFFFF
+bfi 5 into 4 bits at 8           12345578
+bfi at 32: the base              12345678
+iscadd (5 << 4) + 5              00000055
+iscadd32i (5 << 1) + 1           0000000B
+popc 0x12345678                  0000000D
+flo 0x12345678                   0000001C
+flo.sh 0x12345678                00000003
+flo 0: none                      FFFFFFFF
+flo.s32 -1: none                 FFFFFFFF
+stg: byte at #x2000              00000044
+ldg 32                           11223344
+ldg s8 of #x11                   00000011
+ldg s8 of #x80                   FFFFFF80
+sts.u16 at 6, lds 32 at 4        ABCD0000
+lds.s16 at 6                     FFFFABCD
+stl.64, ldl the high word        00000009
+ldc.dyn c[2 + 1][8 + 4]          8899AABB
+ldc.s8 c[3][15]                  FFFFFF88
+@P0 lane 0 (P0 true) runs        00000001
+@P0 lane 1 (P0 false) does not   00000000
+step moves pc                    00003008
+mask: lane 0 inactive            00000001
+mask: lane 1 runs                00000002
+252 encodings, 91 with semantics
+PASS
+[exit 0]

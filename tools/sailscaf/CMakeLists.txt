@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# sailscaf: ScarletNX's Sail and decode files -> src/isa/<isa>/gen/enc.lisp and gen/stubs.lisp (docs/a64-from-sail.md).
+# Both are committed and people work on them: the stubs become the semantics by hand, and sailscaf writes a stubs file
+# only where none is. A run is rare, from a ScarletNX checkout that XSPE_SCARLETNX_DIR names; the input is not pinned
+# (the description goes its own way from ScarletNX's Sail after the scaffold). Built only with -DXSPE_REGEN=ON.
+add_executable(sailscaf sailscaf.c parse.c support.c)
+target_compile_definitions(sailscaf PRIVATE _DEFAULT_SOURCE)
+target_compile_options(sailscaf PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+set(XSPE_SCARLETNX_DIR "" CACHE PATH "a ScarletNX checkout, the input of sailscaf (not pinned)")
+if(XSPE_SCARLETNX_DIR)
+    set(sg_dir ${XSPE_SCARLETNX_DIR}/src/nx/gpu/shader)
+    set(sm53_sail gpu sm53 lut3 sm53_thread sm53_flow sm53_io sm53_memory sm53_int sm53_float sm53_texture)
+    list(TRANSFORM sm53_sail PREPEND ${sg_dir}/sail/)
+    list(TRANSFORM sm53_sail APPEND .sail)
+    add_custom_target(sm53-regen
+        COMMAND sailscaf --isa sm53 --decode ${sg_dir}/sm53.decode --roots ${sg_dir}/sail/sm53.roots
+            --names ${CMAKE_CURRENT_SOURCE_DIR}/sm53.names
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/stubs.lisp ${sm53_sail}
+        COMMENT "Regenerating src/isa/sm53/gen/enc.lisp from ScarletNX's Sail")
+    add_custom_target(sm86-regen
+        COMMAND sailscaf --isa sm86 --width 128 --opcode-at 0 --guard 12 --operands sm86
+            --decode ${sg_dir}/sm86.decode --roots ${sg_dir}/sail/sm86.roots
+            --names ${CMAKE_CURRENT_SOURCE_DIR}/sm86.names
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/sm86/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/sm86/gen/stubs.lisp
+            ${sg_dir}/sail/gpu.sail ${sg_dir}/sail/lut3.sail ${sg_dir}/sail/sm86.sail
+        COMMENT "Regenerating src/isa/sm86/gen/enc.lisp from ScarletNX's Sail")
+    set(a64_dir ${XSPE_SCARLETNX_DIR}/src/common/cpu/aarch64/sail)
+    add_custom_target(a64-regen
+        COMMAND sailscaf --a64 --roots ${a64_dir}/a64.roots --names ${CMAKE_CURRENT_SOURCE_DIR}/a64.names
+            --overlay ${a64_dir}/nx.sail
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/a64/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/a64/gen/stubs.lisp ${a64_dir}/a64.sail
+        COMMENT "Regenerating src/isa/a64/gen/enc.lisp from ScarletNX's a64.sail")
+endif()

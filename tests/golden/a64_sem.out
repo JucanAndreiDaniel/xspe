@@ -1,0 +1,120 @@
+add x1, x2, #291                     0000000000000122
+add w1, w2, #1, lsl #12              0000000000001005
+adds x3, x4, x5, lsl #3              8000000000000000
+  nzcv                               0000000000000009
+subs w6, w7, w8, asr #31             0000000000000006
+  nzcv                               0000000000000000
+subs w6, w7, w7: nzcv                0000000000000006
+add sp, sp, #16                      0000000000001010
+add x9, sp, w10, sxtb #2             0000000000000E00
+subs x11, x12, w13, uxtw             FFFFFFFF00000006
+  nzcv                               0000000000000008
+and x14, x15, #0xff00ff00ff00ff00    FF00FF00FF00FF00
+orr w16, w17, #0x7fffffff            00000000FFFFFFFF
+eor x18, x19, #0x5555555555555555    AAAAAAAAAAAAAAAA
+ands w20, w21, #1                    0000000000000000
+  nzcv: Z                            0000000000000004
+bic x22, x23, x24, ror #7            FFFFFFFFFFFFFFFE
+orn w25, w26, w27, lsl #1            000000007FFFFFFF
+lsl x1, x2, x3 (65)                  0000000000000002
+ror w4, w5, w6 (33)                  0000000080000000
+asr x7, x8, x9                       FFFFFFFFFFFFFFFF
+lsr w10, w11, w12                    0000000000000001
+cmp x1, #1: the SP kept              0000000000002000
+  nzcv: N                            0000000000000008
+orr x1, xzr, x2 (mov)                0000000000001234
+add with ror: undefined              0000000000000001
+add w with imm6 32: undefined        0000000000000001
+add ext with imm3 5: undefined       0000000000000001
+and with all ones: undefined         0000000000000001
+and w with N 1: undefined            0000000000000001
+  and nothing written                0000000000000007
+movz x1, #0xbeef                     000000000000BEEF
+movz x2, #0xdead, lsl #48            DEAD000000000000
+movz w3, #0x1234, lsl #16            0000000012340000
+movn x4, #0                          FFFFFFFFFFFFFFFF
+movn w5, #1, lsl #16                 00000000FFFEFFFF
+movk x6, #0xcafe, lsl #32            1111CAFE11111111
+movk w7, #0xffff                     000000001234FFFF
+movz w with hw 2: undefined          0000000000000001
+lsr x8, x9, #0                       8000000000000001
+lsl x10, x11, #63                    8000000000000000
+asr x12, x13, #63                    FFFFFFFFFFFFFFFF
+lsr w14, w15, #31                    0000000000000001
+ubfx x16, x17, #4, #8                0000000000000067
+asr w18, w19, #28                    00000000FFFFFFF8
+bfi x20, x21, #8, #16                FFFFFFFFFF1234FF
+bfxil w22, w23, #0, #32              0000000089ABCDEF
+sxtb x24, w25                        FFFFFFFFFFFFFF80
+uxth w26, w27                        0000000000005678
+extr x1, x2, x3, #0                  0000000000003333
+extr x4, x5, x6, #63                 0000000000000003
+extr w7, w8, w9, #31                 0000000000000003
+ror x10, x11, #1                     8000000000000000
+bfm x with N 0: undefined            0000000000000001
+ubfm w with immr 32: undefined       0000000000000001
+extr x with N 0: undefined           0000000000000001
+extr w with imms 32: undefined       0000000000000001
+csel x1, x2, x3, eq (Z)              0000000000000022
+csel x1, x2, x3, eq (no Z)           0000000000000033
+csel w4, w5, w6, ne (Z)              0000000000000006
+csinc x7, x8, x9, lt (N, no V)       0000000000000088
+csinc x7, x8, x9, lt (N V): wraps    0000000000000000
+csinv w10, w11, w12, al              0000000000001111
+csneg x13, x14, x15, ge (N, no V)    FFFFFFFFFFFFFFFB
+csneg of INT_MIN: INT_MIN            8000000000000000
+cset w16, hi (C, no Z)               0000000000000001
+cset w16, hi (C Z)                   0000000000000000
+csetm x17, ls (C, no Z)              0000000000000000
+csetm x17, ls (no C)                 FFFFFFFFFFFFFFFF
+cneg w18, w19, mi (N)                00000000FFFFFFF9
+ccmp x1, x2, #5, eq (Z): 5 - 5       0000000000000006
+ccmp x1, x2, #5, eq (no Z): #5       0000000000000005
+ccmp w3, #31, #10, ne: 31 - 31       0000000000000006
+ccmp w3, #31, #10, ne: 0 - 31        0000000000000008
+ccmp w3, #31, #10, ne (Z): #10       000000000000000A
+ccmn x4, x5, #0, gt: overflow        0000000000000009
+ccmn w6, #1, #15, le (gt): #15       000000000000000F
+ccmn w6, #1, #15, le (Z): -1 + 1     0000000000000006
+ccmp x7, #0, #0, nv (always)         0000000000000006
+madd x1, x2, x3, x4                  0000000100000005
+msub w5, w6, w7, w8: 10 - 12         00000000FFFFFFFE
+mul x9, x10, x11: -1 * -1            0000000000000001
+smaddl x12, w13, w14, x15: -1 * 2 + 10 0000000000000008
+umaddl x16, w17, w18, x19            0000000200000008
+smulh x20, x21, x22: -1 * -1         0000000000000000
+umulh x23, x24, x25                  FFFFFFFFFFFFFFFE
+smulh INT_MIN * 2                    FFFFFFFFFFFFFFFF
+sdiv x1, x2, x3: -7 / 2              FFFFFFFFFFFFFFFD
+sdiv INT64_MIN / -1                  8000000000000000
+sdiv x / 0                           0000000000000000
+sdiv INT32_MIN / -1                  0000000080000000
+udiv x7, x8, x9                      7FFFFFFFFFFFFFFF
+udiv x / 0                           0000000000000000
+udiv w10, w11, w12                   0000000000000003
+b #134217724                         0000000017FFFFFC
+b #-134217728                        0000000008000000
+bl #4: pc                            0000000010000004
+  x30                                0000000010000004
+br x5                                0000000012345678
+blr x30: the old x30                 0000000000002000
+  x30                                0000000010000004
+ret                                  0000000000003000
+ret x3                               0000000000004000
+b.eq #1048572 (Z)                    00000000100FFFFC
+b.eq #1048572 (no Z)                 0000000010000004
+b.ne #-1048576                       000000000FF00000
+cbz x1, #8 (0)                       0000000010000008
+cbz x1, #8 (2^32)                    0000000010000004
+cbnz w2, #-4 (w2 0)                  0000000010000004
+cbnz w2, #-4 (1)                     000000000FFFFFFC
+tbz x3, #63, #32764 (0)              0000000010007FFC
+tbz x3, #63, #32764 (1)              0000000010000004
+tbnz w4, #0, #-32768                 000000000FFF8000
+adr x5, #1048575                     00000000100FFFFF
+adr x6, #-1048576                    000000000FF00000
+adrp x7, #4294963200                 000000010FFFF000
+adrp x8, #-4294967296                FFFFFFFF10000000
+412 encodings, 108 with semantics
+PASS
+[exit 0]

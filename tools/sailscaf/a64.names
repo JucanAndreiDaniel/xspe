@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A64 field names for sailscaf --a64: the Arm ARM's, where the Sail's differ
+* 13:3 option
