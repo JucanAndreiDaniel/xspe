@@ -46,6 +46,11 @@
   (setq *ref-exit-status* status)
   nil)
 
+;; the signal that asked the binary to stop (SIGTERM, SIGINT), 0 for none
+(defvar *ref-stop-signal* 0 "Reference only: the signal a test pretends was sent")
+(defhost host-stop-requested () s32
+  *ref-stop-signal*)
+
 ;; write the character of code C to the console
 (defhost host-write-char ((c u32)) nil
   (write-char (code-char c))
