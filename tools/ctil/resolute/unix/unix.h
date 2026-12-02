@@ -73,6 +73,20 @@ int32_t CTIL_N(host_fs_ftruncate)(uint32_t h, uint64_t size);
 void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uint32_t level);
 void CTIL_N(host_audio_period)(uint64_t counter);
 
+/* the media layer (src/lib/media.lisp; media.c): audio packets to 16-bit
+ * PCM and pictures to pixels, through FFmpeg's libavcodec and libswscale
+ * when the build has it (CTIL_HAVE_FFMPEG) */
+int32_t CTIL_N(host_media_open)(uint32_t codec);
+void CTIL_N(host_media_close)(uint32_t h);
+void CTIL_N(host_media_put)(uint32_t h, uint32_t i, uint32_t b);
+int32_t CTIL_N(host_media_decode)(uint32_t h, uint32_t n);
+uint32_t CTIL_N(host_media_channels)(uint32_t h);
+int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i);
+int32_t CTIL_N(host_media_input)(uint32_t h, uint32_t ea, uint32_t n);
+uint32_t CTIL_N(host_media_width)(uint32_t h);
+uint32_t CTIL_N(host_media_height)(uint32_t h);
+int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32_t format);
+
 /* the recompiler's code cache (src/rec/hosts.lisp): an executable region,
  * written while read-write, run while read-execute */
 void CTIL_N(host_code_reset)(void);

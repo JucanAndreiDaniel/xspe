@@ -4,7 +4,7 @@
 # dummy driver (sdlaudio.c).
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
-foreach(src vulkan/present.c sdl3/sdl3.c unix/unix.c)
+foreach(src vulkan/present.c sdl3/sdl3.c unix/unix.c unix/media.c)
     get_filename_component(name ${src} NAME_WE)
     execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror -DCTIL_HAVE_SDL3 ${cc_prefix} -c ${RT}/${src}
             -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${RT}/sdl3 -I${VKINC} -I${SDLINC} -o ${OUT}/${name}_sdl3.o

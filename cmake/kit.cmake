@@ -44,7 +44,7 @@ elseif(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         DEPENDS ctil vk_limits ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "ctil: the ${XSPE_MACHINE} machine to C"
         VERBATIM)
-    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_rt}/unix/unix.c ${xspe_rt}/vulkan/vulkan.c
+    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/vulkan/vulkan.c
         ${xspe_rt}/vulkan/present.c)
     # the generated C: functions and variables it does not use are normal
     set_source_files_properties(${kit_c} PROPERTIES COMPILE_OPTIONS
