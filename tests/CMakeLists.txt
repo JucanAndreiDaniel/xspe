@@ -236,3 +236,12 @@ xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched.lisp)
 xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
 endif()
+
+# CLAUDE.md and .claude/ in ASD-STE100 (.claude/skills/ste100), the checker's own
+# test, and the command guard's cases (.claude/hooks/guard.py)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME claude_ste100 COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/.claude/skills/ste100/check.py --all)
+    add_test(NAME claude_ste100_checker COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/skills/ste100/test/test-check.sh)
+    add_test(NAME claude_guard COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/hooks/test-guard.sh)
+endif()

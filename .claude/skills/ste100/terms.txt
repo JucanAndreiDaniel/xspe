@@ -1,0 +1,52 @@
+# Technical names that end in -ing. STE lets a technical name keep its form. Add a name only when it is the
+# name of a thing (a Vulkan binding, a setting), not to keep an -ing verb form. One a line, in lower case.
+binding
+bindings
+encoding
+encodings
+heading
+headings
+mapping
+mappings
+padding
+rounding
+setting
+settings
+staging
+tiling
+warning
+warnings
+finding
+findings
+aliasing
+lighting
+rendering
+tracking
+false sharing
+floating point
+# xspe: technical names that end in -ing
+lowering
+bit-blasting
+blasting
+swizzling
+pacing
+sampling
+scheduling
+culling
+clipping
+blending
+string
+strings
+# xspe: technical names of more than one word. Each counts as one word. One-word names (ctil, isel, Sail, lv2,
+# symexec, ucas, CEGIS, RVSDG, NID, HLE) need no entry: the checker lets a technical name through
+norm forms
+normalized vocabulary
+abstract graphics state
+static subset
+golden files
+golden file
+cost model
+cost models
+e-graph
+covering
+coverings

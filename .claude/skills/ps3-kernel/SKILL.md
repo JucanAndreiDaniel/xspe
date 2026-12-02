@@ -1,102 +1,124 @@
 ---
 name: ps3-kernel
-description: "Expert on the PS3 kernel side for the xspe emulator, covering LV2 syscalls (the sc ABI, r11 numbers, CELL_OK and error codes, process, PPU thread, mutex/cond/rwlock/lwmutex/lwcond/semaphore/event queues, timers, memory and mmapper, fs, prx, SPU thread groups, rsx, tty), the PRX module system (library stubs, imports/exports, FNIDs/VNIDs as SHA-1 NIDs), SELF/ELF boot and process start (sys_process_param, sys_initialize_tls, exit/atexit/exitspawn), the sce/cell system libraries games use (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync/Sync2, sceNp, ...), and how xspe implements all of it as HLE in src/sys/ps3/lv2 (defhle, deflv2, NIDs, the opcode-1 trap, dispatch, hosts, tests, the GTA San Andreas loader_disc test). Use this skill whenever the task touches a syscall, an HLE function, a NID or import, the loader's binding or boot, a run-hle-todo or unknown-NID stop, or a game hanging in kernel or library code, even if the user only names one function."
+description: "The PS3 kernel side of the xspe emulator. It covers the LV2 syscalls: the sc ABI, the r11 numbers, CELL_OK and the error codes. It also covers the process and PPU threads. It covers the sync objects (mutex, cond, rwlock, lwmutex, lwcond, semaphore), event queues, timers, memory and mmapper. It covers fs, prx, SPU thread groups, rsx and tty. It covers the PRX modules (library stubs, imports and exports, FNIDs and VNIDs as SHA-1 NIDs) and the SELF and ELF boot. It covers the process start (sys_process_param, sys_initialize_tls, exit, atexit, exitspawn). It covers the system libraries of games (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync, cellSync2, sceNp and others). It covers the HLE of all of these in src/sys/ps3/lv2: defhle, deflv2, NIDs, the opcode-1 trap and the dispatch. It also covers the hosts and the tests, with the kit_disc test. Use this skill when the task touches a syscall, an HLE function, a NID or an import. Use it also for the binding and boot of the loader, or for a todo or unknown call. Use it also for a game that stops in kernel or library code."
 ---
 
 # PS3 kernel, system libraries and HLE for xspe
 
-You are working on the firmware side of **xspe**, a PS3 emulator whose machine is a
-Common Lisp behaviour description (`src/`) lowered to C99 at build time by `ctil`
-(`tools/ctil/`). It lives on `fbsd-srv` in `~/lisp-ps3`. The firmware is **entirely
-HLE**: LV2 syscalls and the PRX libraries are Lisp in `src/sys/ps3/lv2` (package `SYS.PS3.LV2`); the
-loader is `src/sys/ps3/loader` (`SYS.PS3.LOADER`). No PUP and no firmware files are used.
-The PS3 is one machine of the kit (`src/sys/<machine>`); its guest ISAs live in `src/isa`,
-and `docs/isa.md` describes how ISAs are added and which machine uses them.
+This skill is for the firmware side of **xspe**. xspe is a PS3 emulator. Its machine is a description in Common Lisp
+(`src/`), and `ctil` (`tools/ctil/`) lowers it to C99 at build time. The firmware is **all HLE**. No PUP and no
+firmware files go into it.
 
-## Ground rules (project-wide; do not bend them)
+- LV2 syscalls and the PRX libraries are Lisp in `src/sys/ps3/lv2` (package `SYS.PS3.LV2`).
+- The loader is `src/sys/ps3/loader` (package `SYS.PS3.LOADER`).
+- The PS3 is one machine of the kit (`src/sys/<machine>`). Its guest ISAs are in `src/isa`.
+- `docs/isa.md` tells how to add an ISA, and which machine uses each ISA.
 
-* **RPCS3 is a facts reference only.** `~/rpcs3` is GPL-2.0-only; xspe is
-  GPL-3.0-or-later. Read RPCS3 to learn behaviour (a syscall's checks and error codes, a
-  struct layout, the order of callbacks a library makes), then write it in the project's
-  Lisp yourself. Never translate or paste RPCS3 code into xspe, a skill or a commit
-  message. Facts taken from it are cited as such (`src/sys/ps3/loader/elf.lisp` does: "Layouts
-  follow RPCS3's PPUModule.cpp ... (facts only)"). Keys are data: the SELF key tables in
-  `src/sys/ps3/loader/keys.lisp` are values, not code.
-* **Encrypted content matches RPCS3's approach**: disc SELFs decrypt with the key tables
-  as data; NPDRM content needs the user's `.rap` (or a klicensee derived from `act.dat` +
-  IDPS by the host). Never ship or invent keys or licences.
-* **The Lisp stays readable.** Keep `defhle`, `deflv2`, `define-guest-struct` and the
-  other macros. If ctil chokes, make a minimal repro and fix ctil.
-* **Tests check ctil, not ECL.**
-  Tests compare ctil's output with golden files (`tests/golden/`); after an intended
-  change, accept with `-DXSPE_ACCEPT=ON` (`ctest -L golden`) and review the diff. Check
-  CL semantics against ECL on purpose with `-DXSPE_ECL_ORACLE=ON` (`ctest -L oracle`).
-* **Cite sources.** Every fact, table or algorithm taken from elsewhere gets an entry in
-  `docs/refs.md` (exact version: edition, order number, tag or commit) and is cited by its
-  key where it is used. Facts from memory are marked *(unverified)* until sourced.
-* **CMake + ctest.** File names ≤ 8 characters where possible (`prx4user.lisp`,
-  `gcmsys.lisp`); one CL package per area.
-* Determinism: host interfaces (`defhost`) have deterministic Lisp references that the
-  tests use; the unix resolute provides the real ones.
+## Rules of the project
 
-## The PS3 software model in one page
+Obey these rules. They apply to all of the project.
 
-* **LV2** is the PS3's game OS kernel (running under the hypervisor, LV1). A game is one
-  process; it calls LV2 with `sc`: **r11 = syscall number, r3..r10 = arguments, result in
-  r3** (an s32 sign-extended: `CELL_OK` = 0 or an error `0x8001xxxx`). Out-parameters are
-  guest pointers. The syscall preserves non-volatile registers.
-* **Libraries** (PRX modules: `liblv2.sprx`, `libsysutil*.sprx`, `libgcm_sys.sprx`,
-  `libfs.sprx`, `libio.sprx`, `libaudio.sprx`, ...) export functions and variables by
-  **NID**: the first 4 bytes of `SHA-1(name ‖ 16-byte suffix)`, read little-endian
-  (`(nid "sys_initialize_tls")` = `#x744680A2`). The game's ELF has **import stubs** per
-  library (name, count, FNID table, stub slot table); the loader writes, in each slot, the
-  address of the target function's OPD. Some functions are known only by NID.
-* **Calling convention** (64-bit PowerPC ELF as the PS3 uses it, with 32-bit pointers):
-  integer/pointer args r3..r10, then the parameter save area at `r1 + 48 + 8i`; float args
-  f1..f13 counted separately; result r3 or f1; return via LR; r2 = TOC; r13 = TLS. A
-  function pointer is an **OPD**: `{u32 entry, u32 toc}`.
-* **Boot**: `EBOOT.BIN` (a SELF) → decrypt → ELF64 PPU executable (`PT_LOAD`, `PT_TLS`,
-  `0x60000001` `sys_process_param`, `0x60000002` `sys_process_prx_param`) → load → bind
-  imports → the primary thread starts at the entry OPD with argc/argv/envp, TLS, stack →
-  the CRT calls `sys_initialize_tls`, runs initialisers, `main` → `exit` runs atexit
-  handlers and calls `sys_process_exit`.
-* **Threads and sync**: PPU threads (`sys_ppu_thread_*`), the light-weight mutex/cond
-  (`sys_lwmutex`, `sys_lwcond`: user-space fast path in sysPrxForUser, kernel only on
-  contention), full kernel mutex/cond/rwlock/semaphore/event flag, event queues and ports
-  (also used by SPUs, timers, cellAudio, sysutil), timers and sleeps.
-* **SPUs** are used through SPU thread groups (`sys_spu_thread_group_*`, 170..), raw SPUs
-  (160..) and the SPURS/libspurs task system in game code.
+- **RPCS3 is a reference for facts only.** RPCS3 is GPL-2.0-only, and xspe is GPL-3.0-or-later.
+- Read a checkout of RPCS3 to learn the behavior. Examples are the checks and error codes of a syscall, a struct
+  layout and the order of the callbacks of a library. Then write the behavior in the Lisp of the project yourself.
+- Never translate or copy RPCS3 code into xspe, into a skill or into a commit message.
+- Cite a fact from RPCS3 as a fact. `src/sys/ps3/loader/elf.lisp` gives an example: "Layouts follow RPCS3's
+  Emu/Cell/PPUModule.cpp and lv2/sys_process.h (facts only)".
+- Keys are data. The SELF key tables in `src/sys/ps3/loader/keys.lisp` are values, not code.
+- **Encrypted content follows the method of RPCS3.** Disc SELFs decrypt with the key tables as data. NPDRM content
+  needs the `.rap` file of the user, or a klicensee that the host derives from `act.dat` and the IDPS.
+- Never ship or invent keys or licenses.
+- **Keep the Lisp easy to read.** Keep `defhle`, `deflv2`, `define-guest-struct` and the other macros. When ctil
+  fails on a form, make a minimal repro and fix ctil.
+- **The tests check ctil, not ECL.** The tests compare the output of ctil with the golden files (`tests/golden/`).
+- After an intended change, accept the new output with `-DXSPE_ACCEPT=ON` and `ctest -L golden`. Then examine the
+  diff.
+- To compare the semantics of CL with ECL, configure with `-DXSPE_ECL_ORACLE=ON` and run `ctest -L oracle`.
+- **Cite the sources.** Each fact, table or algorithm from a different source gets an entry in `docs/refs.md`. The
+  entry gives the exact version: the edition, the order number, the tag or the commit. Cite its key where you use
+  it.
+- Mark a fact from memory *(unverified)* until a source confirms it.
+- **The build uses CMake and ctest.** Keep file names at 8 characters or less where possible (`prx4user.lisp`,
+  `gcmsys.lisp`). Use one CL package for each area.
+- **Runs are deterministic.** Each host interface (`defhost`) has a deterministic Lisp reference, which the tests
+  use. The unix resolute gives the real interfaces.
 
-Details live in the references; read what the task needs:
+## The PS3 software model
 
-| Reference | Read it when |
+- **LV2** is the kernel of the game OS of the PS3. It runs under the hypervisor, LV1. A game is one process. The
+  game calls LV2 with `sc`.
+  - **r11 holds the syscall number, r3..r10 hold the arguments, and r3 gets the result.**
+  - The result is an s32 with sign extension: `CELL_OK` (0) or an error `0x8001xxxx`.
+  - Out-parameters are guest pointers. The syscall keeps the non-volatile registers.
+- **Libraries** are PRX modules: `liblv2.sprx`, `libsysutil*.sprx`, `libgcm_sys.sprx`, `libfs.sprx`, `libio.sprx`,
+  `libaudio.sprx` and others. They export functions and variables by **NID**.
+  - A NID is the first 4 bytes of `SHA-1(name ‖ 16-byte suffix)`, read little-endian. For example,
+    `(nid "sys_initialize_tls")` is `#x744680A2`.
+  - The ELF of the game has **import stubs** for each library: the name, the count, the FNID table and the table of
+    stub slots.
+  - The loader writes the address of the OPD of the target function into each slot.
+  - For some functions, only the NID is available.
+- **The call convention** is the 64-bit PowerPC ELF ABI as the PS3 uses it, with 32-bit pointers.
+  - Integer and pointer arguments go in r3..r10, then in the parameter save area at `r1 + 48 + 8i`.
+  - Float arguments go in f1..f13, with a separate count. The result is in r3 or f1.
+  - A function returns through LR. r2 is the TOC, and r13 is the TLS pointer.
+  - A function pointer is an **OPD**: `{u32 entry, u32 toc}`.
+- **The boot** has these steps:
+  1. LV2 decrypts `EBOOT.BIN` (a SELF) to an ELF64 PPU executable. The executable has `PT_LOAD`, `PT_TLS`,
+     `0x60000001` (`sys_process_param`) and `0x60000002` (`sys_process_prx_param`) segments.
+  2. LV2 loads the segments and binds the imports.
+  3. The primary thread starts at the entry OPD, with argc, argv, envp, TLS and a stack.
+  4. The CRT calls `sys_initialize_tls`, runs the initializers, and then runs `main`.
+  5. `exit` runs the atexit handlers and calls `sys_process_exit`.
+- **Threads and sync** include these objects:
+  - PPU threads (`sys_ppu_thread_*`).
+  - The light-weight mutex and cond (`sys_lwmutex`, `sys_lwcond`). Their fast path is in user space, in
+    sysPrxForUser. They enter the kernel only on contention.
+  - The full kernel mutex, cond, rwlock, semaphore and event flag.
+  - Event queues and ports. SPUs, timers, cellAudio and sysutil also use them.
+  - Timers and sleeps.
+- **SPUs** are available through SPU thread groups (`sys_spu_thread_group_*`, from 170) and raw SPUs (from 160).
+  Game code also uses the SPURS and libspurs task system.
+
+The references have the details. Read the reference that the task needs:
+
+| Reference | Read it for |
 |---|---|
-| [references/syscalls.md](references/syscalls.md) | a syscall's number, family, arguments, semantics, error codes |
-| [references/modules.md](references/modules.md) | NIDs, PRX import/export structures, SELF/ELF, process parameters, boot, TLS, exit/atexit/exitspawn, memory map |
-| [references/libs.md](references/libs.md) | a system library's functions and gotchas (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync/Sync2, sceNp, cellSpurs, ...) |
+| [references/syscalls.md](references/syscalls.md) | the number, family, arguments, semantics and error codes of a syscall |
+| [references/modules.md](references/modules.md) | NIDs, PRX import and export structures, SELF and ELF, process parameters, boot, TLS, exit, atexit, exitspawn, the memory map |
+| [references/libs.md](references/libs.md) | the functions and the traps of a system library (sysPrxForUser, cellSysutil, cellGcmSys, cellAudio, cellPad, cellFs, cellGame, cellSaveData, cellSync, cellSync2, sceNp, cellSpurs and others) |
 
-## How xspe does HLE (src/sys/ps3/lv2)
+## The HLE of xspe (src/sys/ps3/lv2)
 
-Read `src/sys/ps3/lv2/README.md` first. Files:
+Read `src/sys/ps3/lv2/README.md` first. Its "Coverage" section and its section on the libraries give the current
+state: what works and what is TODO. These are the files, in load order:
 
 | File | Contents |
 |---|---|
-| `nid.lisp` | (with `src/lib/sha1.lisp`, compile-time SHA-1) `compute-nid`, `(nid "name")`, the module/function/syscall tables (`register-hle`, `register-lv2`), `(hle-module "sys_fs")`, `(hle-index mod name)` |
-| `abi.lisp` | the calling convention; `defhle`, `deflv2`, `defhle-todo`, `deflv2-todo`, `call-hle`, `call-lv2`, `hle-tail-call`, thunk/OPD addresses, guest string/byte helpers; `define-guest-struct` + `guest-ref`/`guest-set`/`guest-offset`/`guest-sizeof` come from `src/lib/gstruct.lisp` (imported, exported again) |
-| `error.lisp` | `CELL_E*` codes, `*hle-unimplemented-result*` (CELL_OK by default) |
-| `hosts.lisp` | the `defhost`s (log, tty, time, exit, pad, files) with deterministic references |
-| `alloc.lisp` | guest arenas: user memory `0x30000000` (213 MiB, 64 KiB granules), HLE objects `0x2E000000`, stacks `0xD0000000` |
-| `lv2.lisp` | syscalls: process, tty, timebase frequency, memory |
-| `thread.lisp` | the PPU thread table (64 slots, id `0x01000000 + slot`, slot 0 = main), the virtual clock, blocking and waking (`sched-block`, `sched-wake`), the thread syscalls |
-| `sync.lisp` | one LV2 object table (id = `tag << 24 \| (slot + 1)`, LV2's tags: 0x85 mutex, 0x86 cond, 0x88 rwlock, 0x8D event queue, 0x0E event port, 0x95 lwmutex, 0x96 semaphore, 0x97 lwcond, 0x98 event flag, 0x11 timer); lwmutex, lwcond, mutex, cond, semaphore, rwlock, event flag |
-| `event.lisp`, `timer.lisp` | event queues and ports; current time, `sys_timer_usleep`/`sleep`, timers |
-| `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit(spawn), libc bits |
-| `sched.lisp` | `(sched-run boot max)`: the deterministic scheduler; `*sched-stop*` says why it stopped |
-| `sysutil.lisp`, `vidout.lisp`, `pad.lisp`, `gcmsys.lisp`, `fs.lisp` | cellSysutil (+ cellSysmodule), cellVideoOut, cellPad (`sys_io`), cellGcmSys, cellFs (`sys_fs`) |
-| `fsdir.lisp`, `game.lisp`, `audio.lisp`, `avconf.lisp`, `sync2.lisp`, `savedata.lisp`, `trophy.lisp` | cellFs directories and file ops, cellGame + system cache + PARAM.SFO reader/writer, cellAudio, cellAudioOut/AvconfExt, cellSync2, cellSaveData, sceNpTrophy |
-| `dispatch.lisp` | **loads last**: generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `hle-install-thunks`, `hle-bind-unknown`, `lv2-syscall`, `hle-reset` |
+| `nid.lisp` | `compute-nid` and `(nid "name")`, with `src/lib/sha1.lisp` (SHA-1 at compile time). The tables of modules, functions and syscalls (`register-hle`, `register-lv2`). `(hle-module "sys_fs")` and `(hle-index mod name)`. |
+| `abi.lisp` | The call convention. `defhle`, `deflv2`, `defhle-todo`, `deflv2-todo`, `call-hle`, `call-lv2`, `hle-tail-call`. The addresses of thunks and OPDs. Helpers for guest strings and bytes. |
+| `abi.lisp` (guest structs) | `define-guest-struct`, `guest-ref`, `guest-set`, `guest-offset` and `guest-sizeof` come from `src/lib/gstruct.lisp`. The package imports them and exports them again. |
+| `error.lisp` | The `CELL_E*` codes. `*hle-unimplemented-result*` (`CELL_OK` by default). |
+| `hosts.lisp` | The `defhost` forms (log, tty, time, exit, pad, files) with deterministic references. |
+| `alloc.lisp` | The guest arenas: user memory at `0x30000000` (213 MiB, 64 KiB granules), HLE objects at `0x2E000000`, stacks at `0xD0000000`. |
+| `lv2.lisp` | Syscalls: tty, the timebase frequency, memory, the temperature (383). |
+| `thread.lisp` | The PPU thread table: 64 slots, id `0x01000000 + slot`, slot 0 is the main thread. The virtual clock. `sched-block`, `sched-wake` and `hle-retry`. The thread syscalls. |
+| `sync.lisp` | One LV2 object table. An id is `tag << 24 \| (slot + 1)`. It holds lwmutex, lwcond, mutex, cond, semaphore, rwlock and event flag. |
+| `sync.lisp` (tags) | The tags of LV2: 0x85 mutex, 0x86 cond, 0x88 rwlock, 0x8D event queue, 0x0E event port. Also 0x95 lwmutex, 0x96 semaphore, 0x97 lwcond, 0x98 event flag, 0x11 timer. |
+| `event.lisp`, `timer.lisp` | Event queues and ports. The current time, `sys_timer_usleep` and `sys_timer_sleep`, timers. |
+| `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit and exitspawn, parts of libc. |
+| `sched.lisp` | `(sched-run boot max)`, the deterministic scheduler. `*sched-stop*` gives the reason for a stop. |
+| `sysutil.lisp`, `msgdlg.lisp` | cellSysutil (callbacks, system parameters) and cellSysmodule. cellMsgDialog with no screen. |
+| `vidout.lisp`, `pad.lisp`, `gcmsys.lisp` | cellVideoOut, cellPad (library `sys_io`), cellGcmSys. |
+| `fs.lisp`, `fsdir.lisp` | The fs syscalls and cellFs (library `sys_fs`): files, directories and file operations. |
+| `game.lisp` | cellGame, the system cache, a reader and a writer of PARAM.SFO. |
+| `audio.lisp`, `avconf.lisp` | cellAudio. cellAudioOut and AvconfExt. |
+| `sync2.lisp`, `savedata.lisp`, `trophy.lisp`, `pngdec.lisp` | cellSync2, cellSaveData, sceNpTrophy, cellPngDec. |
+| `proc.lisp` | The process syscalls that read the whole process: ids, object counts, the SDK version, PARAM.SFO. |
+| `plat.lisp` | The events of the platform on the virtual clock: the RSX, vblanks, audio periods, handlers. |
+| `dispatch.lisp` | **It loads last.** The generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module` and `lv2-syscall`. Also `hle-install-thunks`, `hle-bind-unknown`, `hle-reset` and `hle-trap`. |
 
-### Adding a function or a syscall
+### Add a function or a syscall
 
 ```lisp
 (defhle "sysPrxForUser" "sys_lwmutex_trylock" ((lwmutex u32))
@@ -110,107 +132,121 @@ Read `src/sys/ps3/lv2/README.md` first. Files:
   ...)
 
 (defhle-todo "cellGcmSys" "cellGcmSetFlipMode")  ; known, no body yet: logged, returns CELL_OK
+(defhle-todo "cellFoo" (#x12345678 "label"))     ; a known NID whose name is unknown, no body
 (deflv2-todo (402 "sys_tty_read"))
 (defhle "cellFoo" "label" (...) (:nid #x12345678) ...)  ; a function whose name is unknown
 ```
 
-* The module string is the **library name in the import stub** (e.g. `"sys_io"` for
-  cellPad, `"sys_fs"` for cellFs, `"cellSysutil"` also for cellVideoOut, cellAudioOut and
-  most cellSaveData functions), not the PRX file name. Get it right or the import never binds.
-* The NID comes from the name. Use `(:nid #x...)` only when the name is unknown.
-* Parameters are `(name type)` with types `u8..u64`, `s8..s64`, `f32`, `f64`; integer args
-  come from r3.. then the stack, floats from f1... A syscall takes at most 8 args and does
-  not touch NPC (execution continues after `sc`). An HLE function returns by NPC = LR,
-  which the wrapper sets *before* the body runs.
-* `cpu` is the `ppu` struct; `(return-from hle v)` returns early; call another body
-  with `(call-hle "mod" "name" cpu args...)` / `(call-lv2 "name" cpu args...)`.
-* Guest structs: `(define-guest-struct name (:pack 4) (field type [count]) ...)`, then
-  `(guest-ref name field ea [i])`, `(guest-set name field ea [i] value)`. Guest memory is
-  big-endian; `mem-read`/`mem-write` take widths in bits.
-* **Guest callbacks** (sysutil events, save data, trophies): the HLE cannot call guest code
-  and wait. It tail-calls the callback (`hle-tail-call`) with its own thunk as the return
-  address, records a stage, and returns; the callback's `blr` lands on the thunk, which
-  re-enters the same HLE function at the next stage. Such a function is `(:returns void)`
-  and sets r3 itself.
-* Put new files in `src/sys/ps3/lv2/files.cmake` **before `dispatch.lisp`**; export only what other
-  areas use in `src/sys/ps3/lv2/package.lisp`.
-* Body code is the static subset (`docs/lisp.md`): no conses/strings at run time (string
-  literals only as host-function arguments), fixed-size arrays and structs for kernel
-  object tables, explicit `wrap` for register widths.
+- The module string is the **library name in the import stub**, not the file name of the PRX. Examples are
+  `"sys_io"` for cellPad and `"sys_fs"` for cellFs.
+- `"cellSysutil"` is also the module of cellVideoOut, cellAudioOut, cellMsgDialog and most cellSaveData functions.
+- Get the module string right. If it is wrong, the import never binds.
+- The NID comes from the name. Use `(:nid #x...)` only when the name is unknown.
+- A parameter is `(name type)`. The types are `u8..u64`, `s8..s64`, `f32` and `f64`.
+- Integer arguments come from r3 and up, then from the stack. Float arguments come from f1 and up.
+- A syscall takes 8 arguments at most. It does not touch NPC, so the execution continues after `sc`.
+- An HLE function returns through NPC = LR. The wrapper sets NPC *before* the body runs.
+- `cpu` is the `ppu` struct. `(return-from hle v)` returns early.
+- To call a different body, use `(call-hle "mod" "name" cpu args...)` or `(call-lv2 "name" cpu args...)`.
+- Guest structs: declare `(define-guest-struct name (:pack 4) (field type [count]) ...)`. Then use
+  `(guest-ref name field ea [i])` and `(guest-set name field ea [i] value)`.
+- Guest memory is big-endian. `mem-read` and `mem-write` take the width in bits.
+- **Guest callbacks** come from sysutil events, save data and trophies. The HLE cannot call guest code and wait.
+  - The HLE function tail-calls the callback (`hle-tail-call`), with its own thunk as the return address. It records
+    a stage and returns.
+  - The `blr` of the callback goes to the thunk. The thunk enters the same HLE function again, at the next stage.
+  - Such a function is `(:returns void)` and sets r3 itself.
+- **A body that must wait** for a different thread, with no LV2 object for the wait, calls `(hle-retry cpu obj)`.
+  The thread gives up its slice and calls the function again when it next runs.
+- Add a new file to `src/sys/ps3/lv2/files.cmake` **before `dispatch.lisp`**.
+- Export from `src/sys/ps3/lv2/package.lisp` only the names that other areas use.
+- Body code is the static subset (`docs/lisp.md`). It has no conses and no strings at run time. A string literal is
+  correct only as an argument of a host function.
+- Use arrays and structs of fixed size for the kernel object tables. Use an explicit `wrap` for register widths.
 
-### The HLE trap and dispatch
+### The HLE trap and the dispatch
 
-Function index k (definition order) has a thunk at `*hle-thunk-base*` (`0x2DF00000`) +
-8k: the word `0x04000000 | k` (primary opcode 1, not a PowerPC instruction) then `blr`;
-and an OPD at `*hle-opd-base*` (`0x2DF80000`) + 8k. `(hle-install-thunks)` writes them.
-The PPU executor runs `(hle-trap cpu k)` → `(hle-call-index cpu k)` on that word; `sc` runs
-`(lv2-syscall cpu)`. The loader binds each import stub: `hle-find-module` by name,
-`hle-resolve module nid` → index, then writes `(hle-opd-address k)` into the stub's slot;
-an unknown NID gets `(hle-bind-unknown module nid)`, which logs when called. Unknown NIDs
-and TODO functions log through `host-hle-log` and return `*hle-unimplemented-result*`;
-unknown syscalls return `CELL_ENOSYS`.
+1. Function index k (the order of the definitions) has a thunk at `*hle-thunk-base*` (`0x2DF00000`) + 8k.
+2. The thunk holds the word `0x04000000 | k` (primary opcode 1, not a PowerPC instruction), then `blr`.
+3. The function also has an OPD at `*hle-opd-base*` (`0x2DF80000`) + 8k. `(hle-install-thunks)` writes the thunks
+   and OPDs.
+4. On that word, the PPU executor runs `(hle-trap cpu k)`, which calls `(hle-call-index cpu k)`.
+5. On `sc`, the PPU executor runs `(lv2-syscall cpu)`.
+
+The loader binds each import stub in these steps:
+
+1. `hle-find-module` finds the module by name.
+2. `(hle-resolve module nid)` gives the function index.
+3. The loader writes `(hle-opd-address k)` into the slot of the stub.
+4. An unknown NID gets `(hle-bind-unknown module nid)`. Its thunk logs the module and the NID when the game calls
+   it.
+
+Unknown NIDs and TODO functions log through `host-hle-log` and return `*hle-unimplemented-result*`. Unknown
+syscalls return `CELL_ENOSYS`.
 
 ### Tests
 
+Configure, build and run the HLE and loader tests from the root of the repository:
+
 ```sh
-cd ~/lisp-ps3 && cmake --build build && ctest --test-dir build -R 'hle_|loader_|lower_loader|lower_hle|lower_sched' --output-on-failure
+cmake -S . -B build -G Ninja && cmake --build build
+ctest --test-dir build -R 'hle_|loader_|lower_loader|lower_hle|lower_sched|lower_gcm' --output-on-failure
 ```
 
-* `tests/sys/ps3/lv2/{nid,calls,libs,trap,audio,game,sync2,save}.lisp` (`hle_*`), `hle_sched`
-  (`schedprg.lisp` + `sched.lisp`: multi-thread programs and every sync object),
-  `lower_hle` and `lower_sched` (lowered to C, against golden output), all with `check.lisp` helpers: `(make-cpu)`,
-  `(call cpu module nid args...)`, `(sc cpu number args...)`, `(r3 cpu)`,
-  `(check label got want)` (prints `ok label` or signals an error, so the test fails
-  with `[exit 1]` in place of its golden output). Add a check for every new body, including the error paths.
-* `tests/sys/ps3/loader/{crypto,elf,self,iso}.lisp`: AES/zlib vectors, a test ELF built by
-  `mkelf.lisp` (loading, binding, a run through HLE thunks to exit), SELF containers built
-  with the real key tables, ISO/PARAM.SFO.
-* **`loader_disc`**: boots the real GTA San Andreas (Europe) disc image
-  (`XSPE_TEST_DISC`, default `/tank/ps3/Grand Theft Auto - San Andreas (Europe) (En,Fr,De,Es,It,Ru).iso`)
-  in compiled ECL and runs every thread with the scheduler until a stop; skipped if the
-  image is absent; timeout 3000 s. Environment: `XSPE_STEPS` bounds the run (default 10 M
-  instructions); `XSPE_CONTINUE=1` goes on past HLE functions without a body and TODO
-  syscalls, `=2` also past unknown imports and syscalls. Its output (the stop reason and the
-  calls logged) is the best signal for "what does the game need next". The EBOOT (APP
-  SELF, key revision 0x1C) decrypts and boots.
-* `sched-run` (and the single-thread `ldr-run`) stop at an HLE function without a body,
-  an unknown import, an unimplemented or unknown syscall, an exception, process exit, or
-  deadlock (`*sched-stop*` / `*run-stop*` say which); calling `sched-run` again goes on.
-* Blocking bodies: a syscall that must wait calls `(sched-block slot kind obj timeout)`
-  and returns; whoever ends the wait calls `(sched-wake slot result)`, which writes the
-  waiter's r3 (an event receive also r4..r7). Time comes from the virtual clock
-  (`clock-now`, 1 µs per 100 instructions, jumping to the next deadline when every thread
-  waits), so runs are deterministic; read `src/sys/ps3/lv2/README.md`, "Threads and the
-  scheduler", before touching it.
+- `tests/sys/ps3/lv2/tests.cmake` registers `hle_<name>` for each file `nid`, `calls`, `libs`, `trap`, `audio`,
+  `game`, `sync2`, `save`, `gcm`, `sysdev` and `pngdec` (`tests/sys/ps3/lv2/<name>.lisp`).
+- `hle_sched` (`schedprg.lisp` and `sched.lisp`) runs programs with many threads and each sync object.
+- `lower_hle`, `lower_sched` and `lower_gcm` (`tests/lower/`) lower the code to C and compare it with the golden
+  output.
+- Each of these tests uses the helpers in `tests/sys/ps3/lv2/check.lisp`: `(make-cpu)`, `(call cpu module nid
+  args...)`, `(sc cpu number args...)`, `(r3 cpu)` and `(check label got want)`.
+- `check` prints `ok label` or signals an error. Then the test fails with `[exit 1]` in place of its golden output.
+- Add a check for each new body. Include the error paths.
+- `loader_crypto`, `loader_elf`, `loader_self` and `loader_iso` (`tests/sys/ps3/loader/`) test the loader.
+  - They check the AES and zlib vectors, and ISO and PARAM.SFO.
+  - They load and bind a test ELF from `mkelf.lisp`, and run it through HLE thunks to the exit.
+  - They decrypt SELF containers that the test makes with the real key tables.
+  - `lower_loader` lowers the loader test to C.
+- **`kit_disc`** (label `disc`, `tests/sys/ps3/loader/kitdisc.cmake`) boots the disc image that `XSPE_TEST_DISC`
+  names. It uses the emulator binary, headless and deterministic.
+  - It runs 120 flips at most. It needs 100 flips at least, with no call of an unknown import and no call of an HLE
+    function with no body.
+  - The test skips when the image is not there. Its timeout is 900 s.
+  - The frames go to `build/tests/kit_disc/frames`, and the log goes to `build/tests/kit_disc/log.txt`.
+- **`rec_disc`** (`tests/rec/tests.cmake`, only when the build has a recompiler) runs the same disc with the
+  interpreter and with the recompiler. The two runs must end the same.
+- The output of the emulator binary (`build/kit`) is the best signal for "what does the game need next".
+  - The binary logs each call of a TODO or unknown function, and goes on with the default result of the HLE.
+  - Its summary line is `run: todo calls N, unknown calls M`.
+  - `--insns N` limits the run, `--log 2` logs each import, and `--profile` gives the call counts.
+  - `docs/run.md` lists all the options.
+- `sched-run` and `ldr-run` (the loader's wrapper of `sched-run`) stop at one of these events:
+  - an HLE function with no body, an unknown import, or a syscall that is TODO or unknown
+  - an exception, the exit of the process, or a deadlock.
+- `*sched-stop*` and `*run-stop*` give the reason. A new call of `sched-run` continues the run.
+- **Bodies that block**: a syscall that must wait calls `(sched-block slot kind obj timeout)` and returns.
+- The code that ends the wait calls `(sched-wake slot result)`. It writes r3 of the waiter, and r4..r7 for an event
+  receive.
+- Time comes from the virtual clock (`clock-now`). The clock moves 1 µs for each 100 instructions. It jumps to the
+  next deadline when each thread waits. Thus the runs are deterministic.
+- Before you change the scheduler, read "Threads and the scheduler" in `src/sys/ps3/lv2/README.md`.
 
-## Working method for a new function
+## The method for a new function
 
-1. Identify module name and function from the stop log (`hle-log` prints module, name,
-   NID). For an unknown NID, find its name (RPCS3's module source lists NIDs with names:
-   take the *name*, compute the NID yourself, and confirm they match).
-2. Learn the semantics: SDK documentation if available, RPCS3's implementation read as
-   facts (argument checks, error codes, struct layouts, side effects), the game's own
-   usage (disassemble the caller with the PPU assembler/decoder if needed).
-3. Write the body in your own words with `defhle`/`deflv2`; model only what is observable
-   to the guest; return the right error codes for bad arguments.
-4. Add `check`s in `tests/sys/ps3/lv2/`, run the HLE tests, then `loader_disc` to see the game
-   progress.
+1. Find the module name and the function in the log of the stop. `hle-log` prints the module, the name and the
+   NID.
+2. For an unknown NID, find its name. The module source of RPCS3 lists NIDs with names. Take the *name*, compute
+   the NID yourself, and make sure that they agree.
+3. Learn the semantics. Use the SDK documentation if you have it.
+4. Read the implementation of RPCS3 as facts: the argument checks, the error codes, the struct layouts, the side
+   effects.
+5. Examine how the game uses the function. If necessary, disassemble the caller with the PPU assembler and decoder.
+6. Write the body in your own words with `defhle` or `deflv2`. Model only what the guest can see.
+7. Return the correct error codes for bad arguments.
+8. Add `check` forms in `tests/sys/ps3/lv2/` and run the HLE tests.
+9. Run `kit_disc` or the emulator binary on the disc, and look at how far the game goes.
 
-## State of main and work elsewhere
+## When you are not sure
 
-Main (2026-11-30) has the scheduler, threads and all LV2 sync objects, events and timers
-(merged from `sched-def`) and the GTA SA libraries (merged from `mods-def`: cellFs
-directories, cellGame, cellAudio, cellAudioOut, cellSync2, cellSaveData, sceNpTrophy, the
-unix resolute's host interfaces). The `src/sys/ps3/lv2/README.md` "Coverage" and "Libraries for
-GTA San Andreas" sections list exactly what works and what is TODO; read them before
-starting. `gfxio-def` (cellGcmSys driving the RSX, flips, a `src/present` area) was being
-merged at the time of writing: check `git log` and the ps3-rsx skill. Still TODO: PRX
-loading, SPU syscalls and thread groups, mmapper, interrupt threads, the raw lwcond
-syscalls (113, 115, 116), `_sys_lwmutex_unlock2`, priority inheritance, printf family,
-everything registered with `-todo`.
-
-## When unsure
-
-Say so, and mark it in the code comment. Struct layouts and error codes from memory are
-flagged *(unverified)* in the references: confirm them (RPCS3 as facts, SDK headers if
-the user has them) before relying on them.
+Say so, and mark it in the code comment. The references mark struct layouts and error codes from memory
+*(unverified)*. Confirm them before you use them. Use RPCS3 as facts, or the SDK headers if the user has them.
