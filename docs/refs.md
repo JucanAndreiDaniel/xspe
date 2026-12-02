@@ -526,7 +526,10 @@ code is never translated or copied. Cite the file and the commit.
     and data).
   * SPURS LF queues (src/sys/ps3/lv2/spurs.lisp): `Modules/cellSync.h`,
     `Modules/cellSync.cpp` (the CellSyncLFQueue layout, its checks and its
-    initial state per direction). RPCS3 leaves the ANY2ANY push and pop
+    initial state per direction; the version 1 push and pop of the other
+    directions: `_cellSyncLFQueueGetPushPointer`, `CompletePushPointer`,
+    `GetPopPointer`, `CompletePopPointer`), `Modules/cellSpurs.cpp` (an LF
+    queue's errors as SPURS task errors, `SyncErrorToSpursError`). RPCS3 leaves the ANY2ANY push and pop
     unimplemented; the ANY2ANY protocol the HLE follows (pointers, the
     waiter word and slots, which waiter a push signals) was measured
     instead, by running a game task's own libsync code (getting and
