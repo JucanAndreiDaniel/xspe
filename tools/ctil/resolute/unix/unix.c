@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1391,4 +1392,102 @@ uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes)
 	for (i = 0; i < bytes; i++)
 		h = (h ^ CTIL_N(mem)[(uint32_t)(ea + i)]) * 0x100000001B3ull;
 	return h;
+}
+
+/* ---- the thread machinery's host mode (src/sched/host.lisp) ---- */
+
+/* the slots (src/sched/table.lisp, THREAD-MAX) and the run loop */
+#define SCHED_SLOTS 64
+#define SCHED_WHO (SCHED_SLOTS + 1)
+
+/* the entry of a guest thread's host thread; weak: a program without the
+   machinery has none, and never starts a thread */
+#if defined(__GNUC__)
+__attribute__((weak))
+#endif
+void CTIL_N(sched_thread)(uint32_t slot);
+
+static pthread_mutex_t sched_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sched_cond[SCHED_WHO];
+static pthread_once_t sched_once = PTHREAD_ONCE_INIT;
+
+/* the condition variables wait on the monotonic clock */
+static void sched_init(void)
+{
+	pthread_condattr_t a;
+	int i;
+	pthread_condattr_init(&a);
+	pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+	for (i = 0; i < SCHED_WHO; i++)
+		pthread_cond_init(&sched_cond[i], &a);
+	pthread_condattr_destroy(&a);
+}
+
+static void *sched_main(void *arg)
+{
+	CTIL_N(sched_thread)((uint32_t)(uintptr_t)arg);
+	return NULL;
+}
+
+int32_t CTIL_N(host_sched_start)(uint32_t slot)
+{
+	pthread_t t;
+	pthread_attr_t a;
+	int r;
+	if (slot >= SCHED_SLOTS || !CTIL_N(sched_thread))
+		return -1;
+	pthread_once(&sched_once, sched_init);
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setstacksize(&a, (size_t)8 << 20);   /* the interpreter recurses little, the HLE some */
+	r = pthread_create(&t, &a, sched_main, (void *)(uintptr_t)slot);
+	pthread_attr_destroy(&a);
+	return r == 0 ? 0 : -1;
+}
+
+void CTIL_N(host_sched_lock)(void)
+{
+	pthread_once(&sched_once, sched_init);
+	pthread_mutex_lock(&sched_lock);
+}
+
+void CTIL_N(host_sched_unlock)(void) { pthread_mutex_unlock(&sched_lock); }
+
+void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
+{
+	struct timespec ts;
+	if (who >= SCHED_WHO)
+		return;
+	if (!usec) {
+		pthread_cond_wait(&sched_cond[who], &sched_lock);
+		return;
+	}
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	ts.tv_sec += (time_t)(usec / 1000000u);
+	ts.tv_nsec += (long)(usec % 1000000u) * 1000;
+	if (ts.tv_nsec >= 1000000000L) {
+		ts.tv_sec++;
+		ts.tv_nsec -= 1000000000L;
+	}
+	pthread_cond_timedwait(&sched_cond[who], &sched_lock, &ts);
+}
+
+void CTIL_N(host_sched_signal)(uint32_t who)
+{
+	if (who < SCHED_WHO)
+		pthread_cond_signal(&sched_cond[who]);
+}
+
+void CTIL_N(host_sched_broadcast)(void)
+{
+	int i;
+	for (i = 0; i < SCHED_WHO; i++)
+		pthread_cond_broadcast(&sched_cond[i]);
+}
+
+uint64_t CTIL_N(host_sched_usec)(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }

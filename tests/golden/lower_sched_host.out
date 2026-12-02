@@ -1,0 +1,11 @@
+stop 6 threads 2
+join 00000000
+sum 000000D2
+stop 6 threads 2
+sum 00000042
+last receive 8001000B
+sources 00000003
+slept 3 ms at least 00000001
+stop 6 threads 3
+count 00000002
+workers' sum 00000021

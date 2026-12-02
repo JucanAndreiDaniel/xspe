@@ -137,6 +137,7 @@ run-time dispatch on it.
 | `hle` | `XSPE_HLE` | the mode (hle on, lle off) | the machine's HLE areas (`XSPE_MACHINE_HLE_AREAS`) are in the build |
 | `interp` | `XSPE_MACHINE_INTERP` | the machine (PS1, PS2, PS4, Switch, Vita) | the guests run in their interpreters only: no isel pair or recompiler onto the CPU host is needed |
 | `mips-bus` | `XSPE_MIPS_BUS` | the machine (PS1, PS2) | the MIPS models' loads, stores and fetches go through the machine's memory map (`src/isa/mips/bus.lisp`) |
+| `threads-host` | `XSPE_THREADS_HOST` | `XSPE_THREADS` (`sched`, the default, or `host`) | the guest threads of the thread machinery (`src/sched`) run on host threads in parallel, one machine lock for the HLE; off, the deterministic scheduler runs them in turn on one host thread. The build model's `:threads` is `XSPE_THREADS` |
 
 Configure prints the outcome (`-- Build switches: machine ps1, mode hle, on:
 :hle :interp :mips-bus`), and `build.lisp`'s header says where each value
@@ -165,7 +166,9 @@ src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
-src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler, the sce libraries, by NID
+src/sched         the thread machinery the OS HLE areas share: the thread table, the clock, waits,
+                  the run loop, deterministic or on host threads (XSPE_THREADS)
+src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler's policy, the sce libraries, by NID
 src/sys/ps3/loader  its loader: SELF/NPDRM, keys, PARAM.SFO, the disc, boot
 src/sys/ps1       the PlayStation: memory map, clock and interrupts, timers, DMA, CD-ROM, SIO
                   (pads, memory cards), SPU, MDEC, its picture through Vulkan; main.lisp

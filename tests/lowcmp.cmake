@@ -34,7 +34,7 @@ endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
         -I${RT}/common -I${RT}/unix ${OUT}/${NAME}.c ${RT}/unix/unix.c ${RT}/unix/media.c ${extra_c} ${MEDIA} -lm
-        -o ${OUT}/${NAME}
+        -pthread -o ${OUT}/${NAME}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed (${rc}): ${err}${out}")

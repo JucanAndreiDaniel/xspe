@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The HLE firmware, in load order; dispatch.lisp must stay last.
+# The HLE firmware, in load order; dispatch.lisp must stay last. The thread
+# machinery (src/sched) comes first, in XSPE_LV2 with LV2's own files.
+include(${CMAKE_CURRENT_LIST_DIR}/../../../sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nid.lisp

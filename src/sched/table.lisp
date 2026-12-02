@@ -1,0 +1,113 @@
+;;;; table.lisp - the thread table and the virtual clock.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A guest thread is a slot of this table, 0 to THREAD-MAX - 1. The
+;;;; machinery keeps what every OS needs to run and block a thread, as
+;;;; parallel arrays: its state, its priority (lower runs first, as on LV2 and
+;;;; Horizon), its core and core mask, and the record of a wait. A system
+;;;; keeps the rest beside it, in its own arrays by slot: the registers (its
+;;;; ISA's state struct), the entry, the stack, the TLS, the join state.
+;;;;
+;;;; A wait is KIND (a system's WAIT- code, never WAIT-NONE) on OBJ (a
+;;;; system's object: an object slot, a thread slot, a guest address) with up
+;;;; to three words of context (WARG0..2) and a deadline on the virtual
+;;;; clock. Waiters of one object are woken in FIFO order or by priority
+;;;; (wait.lisp).
+;;;;
+;;;; The virtual clock counts microseconds. In the deterministic mode
+;;;; (XSPE_THREADS=sched, run.lisp) it is one microsecond per *CLOCK-IPUS*
+;;;; instructions run by any thread, plus the time skipped while every thread
+;;;; slept (the clock jumps to the next deadline). In the host mode
+;;;; (XSPE_THREADS=host, host.lisp) it is the host's monotonic clock since the
+;;;; reset.
+
+(in-package :sched)
+
+(defconstant thread-max 64)
+
+(defconstant thread-free 0)
+(defconstant thread-created 1)            ; created, not started
+(defconstant thread-ready 2)              ; runnable (or running)
+(defconstant thread-waiting 3)            ; blocked, see the wait record
+(defconstant thread-zombie 4)             ; exited, kept until the system forgets it
+
+(defconstant wait-none 0)
+(defconstant no-deadline #xFFFFFFFFFFFFFFFF)
+
+;; T in a build whose guest threads are host threads (XSPE_THREADS=host): a
+;; constant of the build (docs/design.md, "Build switches")
+(defmacro sched-host-mode-p () (if (build-has :threads-host) t nil))
+
+(declaim (type (simple-array (unsigned-byte 8) (64)) *thr-state* *thr-fresh* *thr-wait* *thr-mark* *thr-host*
+               *thr-core*)
+         (type (simple-array (unsigned-byte 64) (64)) *thr-wobj* *thr-deadline* *thr-seq* *thr-stamp*
+               *thr-warg0* *thr-warg1* *thr-warg2* *thr-mask*)
+         (type (simple-array (signed-byte 32) (64)) *thr-prio*)
+         (type (unsigned-byte 32) *thr-current*)
+         (type (unsigned-byte 64) *sched-seq*)
+         (type (unsigned-byte 8) *sched-switch*))
+
+(defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-wait* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-mark* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-host* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-core* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-wobj* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-deadline* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-seq* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-stamp* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg0* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg1* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg2* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-mask* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-prio* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *thr-current* 0)   ; the slot of the running thread (host mode: of the lock's holder)
+(defparameter *sched-seq* 0)     ; blocking order, for FIFO wake-ups
+(defparameter *sched-switch* 0)  ; 1: end the running thread's slice
+
+;;; ---- the virtual clock ------------------------------------------------------------------
+
+(declaim (type (unsigned-byte 64) *sched-steps* *clock-skip* *clock-host0*)
+         (type (unsigned-byte 32) *clock-ipus*))
+(defparameter *sched-steps* 0)   ; instructions run by every thread since the reset
+(defparameter *clock-skip* 0)    ; microseconds skipped while every thread slept
+(defparameter *clock-ipus* 100)  ; instructions per microsecond of guest time
+(defparameter *clock-host0* 0)   ; host mode: the host's clock at the reset
+
+(defun clock-now ()
+  "the virtual clock: microseconds since the reset"
+  (if (sched-host-mode-p)
+      (wrap 64 (- (host-sched-usec) *clock-host0*))
+      (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*)))))
+
+(defun clock-advance-to (when)
+  "let the clock jump forward to WHEN (nothing ran meanwhile); the host's
+   clock does not jump"
+  (declare (type (unsigned-byte 64) when))
+  (unless (sched-host-mode-p)
+    (let ((now (clock-now)))
+      (when (> when now)
+        (setq *clock-skip* (wrap 64 (+ *clock-skip* (- when now))))))))
+
+(defun clock-deadline (timeout)
+  "the deadline of a wait of TIMEOUT microseconds from now; 0 waits forever"
+  (declare (type (unsigned-byte 64) timeout))
+  (if (= timeout 0) no-deadline (min no-deadline (+ (clock-now) timeout))))
+
+(defun clock-reset ()
+  (setq *sched-steps* 0 *clock-skip* 0)
+  (when (sched-host-mode-p)
+    (setq *clock-host0* (host-sched-usec))))
+
+;;; ---- the reset ------------------------------------------------------------------------
+
+(defun sched-threads-reset ()
+  "every slot free, no thread running"
+  (dotimes (i thread-max)
+    (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
+          (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
+          (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
+          (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
+          (aref *thr-core* i) 0 (aref *thr-mask* i) 0))
+  (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0))

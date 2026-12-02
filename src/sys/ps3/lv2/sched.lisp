@@ -5,63 +5,31 @@
 ;;;; instructions in all and returns the number run, with the reason it
 ;;;; stopped in *SCHED-STOP* (the codes of the loader's ldr-run, plus
 ;;;; SCHED-STOP-DEADLOCK). The first call adopts BOOT, the ppu the loader
-;;;; set the main thread up in, as thread slot 0. It is cooperative and
-;;;; deterministic, on one host thread:
+;;;; set the main thread up in, as thread slot 0. The loop is the thread
+;;;; machinery's (src/sched/run.lisp); this file gives it LV2's policy:
 ;;;;
-;;;;   * A slice runs one ready thread for up to *SCHED-QUANTUM*
-;;;;     instructions; it ends early when the thread blocks, yields, exits,
-;;;;     starts or wakes a thread of higher priority, or when the next
-;;;;     deadline is due.
 ;;;;   * The next thread is the ready one of highest priority (lowest LV2
 ;;;;     number), least recently run among equals, but not the thread that
-;;;;     ran the last slice if another is ready. That models the Cell PPU's
-;;;;     two hardware threads: the best two ready threads share the time,
-;;;;     lower ones wait, as on LV2.
-;;;;   * Between slices, waits whose deadline has passed end (CELL_ETIMEDOUT,
-;;;;     or the end of a sleep) and due timers fire. When no thread is ready
-;;;;     the clock jumps to the next deadline; with none, the run stops:
-;;;;     SCHED-STOP-DEADLOCK if threads wait, SCHED-STOP-EXIT if none is left.
+;;;;     ran the last slice if another is ready (os-pick). That models the
+;;;;     Cell PPU's two hardware threads: the best two ready threads share
+;;;;     the time, lower ones wait, as on LV2.
+;;;;   * The waits of each kind end at their deadline as LV2 ends them
+;;;;     (os-timeout); timers and the platform's devices keep their own
+;;;;     deadlines (os-expire, os-next-deadline, os-tick).
 ;;;;   * The SPUs the HLE runs (spu.lisp) run after each slice, as many
 ;;;;     instructions as it ran; with no thread ready they run alone, a
-;;;;     quantum a turn, counted against MAX, the clock moving with them.
+;;;;     quantum a turn (os-busy-p, os-idle-run). In the host mode
+;;;;     (XSPE_THREADS=host) they run on the run loop's thread, under the
+;;;;     machine lock, whenever they have work.
 ;;;;   * HLE traps and sc are dispatched here, as ldr-run does, to stop at
-;;;;     what is not implemented; the call has run (r3 holds
+;;;;     what is not implemented (os-call); the call has run (r3 holds
 ;;;;     *HLE-UNIMPLEMENTED-RESULT*), so calling sched-run again goes on.
 
 (in-package :sys.ps3.lv2)
 
-(defconstant sched-stop-max-steps 0)
-(defconstant sched-stop-exception 1)
-(defconstant sched-stop-hle-todo 2)
-(defconstant sched-stop-hle-unknown 3)
-(defconstant sched-stop-syscall-todo 4)
-(defconstant sched-stop-syscall-unknown 5)
-(defconstant sched-stop-exit 6)          ; the process exited, or every thread did
-(defconstant sched-stop-deadlock 7)      ; threads wait for something nothing will do
-(defconstant sched-stop-running 255)
-
-(defconstant sched-idle-max 100000)      ; clock jumps in a row without a ready thread
-
-(declaim (type (unsigned-byte 64) *sched-quantum* *sched-ran* *sched-stamp*)
-         (type (unsigned-byte 8) *sched-stop*)
-         (type (unsigned-byte 32) *sched-last* *sched-insn* *sched-idle*))
-(defparameter *sched-quantum* 10000)
-(defparameter *sched-stop* 0)
-(defparameter *sched-ran* 0)             ; instructions run by the current sched-run
-(defparameter *sched-stamp* 0)           ; slices run, the "last run" order
-(defparameter *sched-last* 64)           ; the slot of the last slice (64: none)
-(defparameter *sched-insn* 0)            ; the last instruction word
-(defparameter *sched-idle* 0)
-
-;; a run loop pacing the machine to real time (src/run/pace.lisp) stops each
-;; sched-run at this virtual time: the run returns (SCHED-STOP-MAX-STEPS) once
-;; the clock reaches it, and an idle clock jumps no further than it
-(declaim (type (unsigned-byte 64) *sched-until*))
-(defparameter *sched-until* #xFFFFFFFFFFFFFFFF)
-
-(defun sched-reset ()
-  (setq *sched-stop* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* ppu-thread-max *sched-insn* 0
-        *sched-idle* 0))
+;; the last instruction word a slice saw (the report's), deterministic mode only
+(declaim (type (unsigned-byte 32) *sched-insn*))
+(defparameter *sched-insn* 0)
 
 (defun ppu-copy-state (dst src)
   "copy every register of SRC into DST"
@@ -84,7 +52,7 @@
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
 
-(defun wait-timeout (w)
+(defun os-timeout (w)
   "the deadline of waiting thread W has passed"
   (declare (type (unsigned-byte 32) w))
   (let ((kind (aref *thr-wait* w)))
@@ -96,32 +64,16 @@
           ((= kind wait-eflag) (eflag-timeout w))
           (t (sched-wake w cell_etimedout)))))
 
-(defun sched-expire (now)
-  "end the waits due at NOW and fire the due timers"
+(defun os-expire (now)
+  "the timers due at NOW fire"
   (declare (type (unsigned-byte 64) now))
-  (dotimes (i ppu-thread-max)
-    (when (and (= (aref *thr-state* i) thread-waiting) (<= (aref *thr-deadline* i) now))
-      (wait-timeout i)))
   (timer-expire now))
 
-(defun sched-next-deadline ()
-  "the earliest deadline of a wait, a timer or the platform (plat.lisp), or
-   NO-DEADLINE"
-  (let ((next (min (timer-next-deadline) (plat-next-deadline))))
-    (declare (type (unsigned-byte 64) next))
-    (dotimes (i ppu-thread-max)
-      (when (= (aref *thr-state* i) thread-waiting)
-        (setq next (min next (aref *thr-deadline* i)))))
-    next))
+(defun os-next-deadline ()
+  "the earliest deadline of a timer or the platform (plat.lisp), or NO-DEADLINE"
+  (min (timer-next-deadline) (plat-next-deadline)))
 
 ;;; ---- choosing and running ------------------------------------------------------------------------
-
-(defun sched-runs-before (a b)
-  "T when ready thread A runs before ready thread B"
-  (declare (type (unsigned-byte 32) a b))
-  (if (= (aref *thr-prio* a) (aref *thr-prio* b))
-      (< (aref *thr-stamp* a) (aref *thr-stamp* b))
-      (< (aref *thr-prio* a) (aref *thr-prio* b))))
 
 (defun sched-pick ()
   "the thread to run next, or PPU-THREAD-MAX when none is ready"
@@ -133,20 +85,7 @@
               ((or (= best ppu-thread-max) (sched-runs-before i best)) (setq best i)))))
     (if (= best ppu-thread-max) last best)))
 
-(defun sched-waiting-p ()
-  (dotimes (i ppu-thread-max nil)
-    (when (= (aref *thr-state* i) thread-waiting) (return t))))
-
-(defun sched-budget (max)
-  "the instructions the next slice may run: a quantum, at most MAX, and no
-   further than the next deadline"
-  (declare (type (unsigned-byte 64) max))
-  (let ((n (min *sched-quantum* max))
-        (next (sched-next-deadline))
-        (now (clock-now)))
-    (when (and (/= next no-deadline) (> next now))
-      (setq n (min n (max 1 (* (- next now) *clock-ipus*)))))
-    n))
+(defun os-pick () (sched-pick))
 
 ;; the ordinary (not HLE) instructions at pc, at most MAX (> 0) -> how many
 ;; ran. The interpreter steps one; the recompiler (src/rec, loaded after
@@ -157,43 +96,81 @@
   (ppu-step cpu)
   1)
 
-(defun sched-slice (slot budget)
-  "run thread SLOT for at most BUDGET instructions -> the number run"
-  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
-  (let ((cpu (thr-cpu slot)) (n 0) (ran 1))
-    (declare (type (unsigned-byte 64) n ran))
-    (setq *thr-current* slot *sched-last* slot *sched-switch* 0 *sched-stamp* (+ *sched-stamp* 1))
-    (setf (aref *thr-stamp* slot) *sched-stamp*)
-    (when (= (aref *thr-fresh* slot) 1)
-      (setf (aref *thr-fresh* slot) 0)
-      (ppu-thread-setup-cpu cpu slot (thread-exit-lr)))
-    (loop
-      (when (or (>= n budget) (/= *sched-switch* 0) (/= *sched-stop* sched-stop-running)) (return))
-      (setq ran 1)
-      (let* ((pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn)))
-        (setq *sched-insn* insn)
-        (cond
-          ((>= k 0)
-           (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
-           (let ((r (hle-call-index cpu k)))
-             (setf (ppu-pc cpu) (ppu-npc cpu))
-             (cond ((= r 1) (setq *sched-stop* sched-stop-hle-todo))
-                   ((= r 2) (setq *sched-stop* sched-stop-hle-unknown)))))
-          ((= (logand insn #xFC000002) #x44000002)      ; sc
-           (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
-           (let ((r (lv2-syscall cpu)))
-             (setf (ppu-pc cpu) (ppu-npc cpu))
-             (cond ((= r 1) (setq *sched-stop* sched-stop-syscall-todo))
-                   ((= r 2) (setq *sched-stop* sched-stop-syscall-unknown)))))
-          (t
-           (setq ran (sched-step cpu (- budget n)))
-           (when (/= (ppu-exc cpu) 0) (setq *sched-stop* sched-stop-exception))))
-        (unless (= *watch-len* 0) (watch-check watch-ppu (ppu-thread-id slot) pc)))
-      (setq n (+ n ran) *sched-steps* (wrap 64 (+ *sched-steps* ran)))
-      (cond ((= *hle-stop* hle-stop-thread) (setq *hle-stop* hle-stop-none))
-            ((= *hle-stop* hle-stop-process) (setq *sched-stop* sched-stop-exit))))
-    (when (= *sched-profile* 1)
-      (sched-profile-count (wrap 32 (ppu-pc cpu)) slot))
+(defun os-setup (slot)
+  "the registers of a thread that starts (ppu-thread-setup-cpu)"
+  (declare (type (unsigned-byte 32) slot))
+  (ppu-thread-setup-cpu (thr-cpu slot) slot (thread-exit-lr)))
+
+(defun os-call-p (slot)
+  "T when thread SLOT is at an HLE thunk or an sc"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((insn (mem-read 32 (ppu-pc (thr-cpu slot)))))
+    (unless (sched-host-mode-p)
+      (setq *sched-insn* insn))
+    (or (>= (hle-trap-index insn) 0) (= (logand insn #xFC000002) #x44000002))))
+
+(defun os-call (slot)
+  "run the HLE function or the syscall thread SLOT is at -> 0, or the
+   SCHED-STOP- code that ends the run"
+  (declare (type (unsigned-byte 32) slot))
+  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn))
+         (stop 0))
+    (declare (type (unsigned-byte 8) stop))
+    (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
+    (if (>= k 0)
+        (let ((r (hle-call-index cpu k)))
+          (setf (ppu-pc cpu) (ppu-npc cpu))
+          (cond ((= r 1) (setq stop sched-stop-hle-todo))
+                ((= r 2) (setq stop sched-stop-hle-unknown))))
+        (let ((r (lv2-syscall cpu)))                      ; sc
+          (setf (ppu-pc cpu) (ppu-npc cpu))
+          (cond ((= r 1) (setq stop sched-stop-syscall-todo))
+                ((= r 2) (setq stop sched-stop-syscall-unknown)))))
+    (unless (= *watch-len* 0) (watch-check watch-ppu (ppu-thread-id slot) pc))
+    (cond ((= *hle-stop* hle-stop-thread) (setq *hle-stop* hle-stop-none))
+          ((= *hle-stop* hle-stop-process) (setq stop sched-stop-exit)))
+    stop))
+
+(defun os-step (slot max)
+  "run ordinary instructions of thread SLOT, at most MAX -> how many"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
+  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (ran (sched-step cpu max)))
+    (unless (or (sched-host-mode-p) (= *watch-len* 0)) (watch-check watch-ppu (ppu-thread-id slot) pc))
+    ran))
+
+(defun os-fault-p (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (/= (ppu-exc (thr-cpu slot)) 0))
+
+(defun os-exit-p ()
+  "the process asked to end"
+  (= *hle-stop* hle-stop-process))
+
+(defun os-tick ()
+  "before each pick: the platform (the RSX, vblanks, audio, handlers)"
+  (let ((t0 (time-mark)))
+    (plat-tick)
+    (setq *time-plat* (+ *time-plat* (- (time-mark) t0))))
+  (unless (= *time-log* 0) (time-flip-check))
+  (unless (= *watch-len* 0) (watch-check watch-platform 0 0)))
+
+(defun os-slice-begin () (time-mark))
+
+(defun os-slice-done (slot n t0)
+  "after a slice: the profile, then the SPUs keep pace with the PPU (spu.lisp)"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n t0))
+  (when (= *sched-profile* 1)
+    (sched-profile-count (wrap 32 (ppu-pc (thr-cpu slot))) slot))
+  (let ((t1 (time-mark)))
+    (spu-tick (max n 1))
+    (setq *time-ppu* (+ *time-ppu* (- t1 t0)) *time-spu* (+ *time-spu* (- (time-mark) t1)))))
+
+(defun os-busy-p () (spu-busy-p))
+
+(defun os-idle-run ()
+  "only SPUs run: a quantum of them -> the instructions they ran"
+  (let* ((t0 (time-mark)) (n (spu-tick spu-quantum)))
+    (setq *time-spu* (+ *time-spu* (- (time-mark) t0)))
     n))
 
 ;;; ---- a guest profile: where slices end -----------------------------------------------------
@@ -294,42 +271,6 @@
   (when (= *sched-adopt* 1)
     (ppu-copy-state (thr-cpu 0) boot)
     (setq *sched-adopt* 0))
-  (setq *sched-stop* sched-stop-running *sched-ran* 0 *sched-idle* 0)
-  (loop
-    (when (= *hle-stop* hle-stop-process)
-      (thread-kill-all)
-      (setq *sched-stop* sched-stop-exit))
-    (when (/= *sched-stop* sched-stop-running) (return))
-    (when (or (>= *sched-ran* max) (>= (clock-now) *sched-until*))
-      (setq *sched-stop* sched-stop-max-steps)
-      (return))
-    (let ((t0 (time-mark)))
-      (plat-tick)                       ; the RSX, vblanks, audio, handlers
-      (setq *time-plat* (+ *time-plat* (- (time-mark) t0))))
-    (unless (= *time-log* 0) (time-flip-check))
-    (unless (= *watch-len* 0) (watch-check watch-platform 0 0))
-    (sched-expire (clock-now))
-    (let ((slot (sched-pick)))
-      (cond
-        ((< slot ppu-thread-max)
-         (setq *sched-idle* 0)
-         (let* ((t0 (time-mark)) (n (sched-slice slot (sched-budget (- max *sched-ran*)))) (t1 (time-mark)))
-           (setq *sched-ran* (+ *sched-ran* n))
-           ;; the SPUs keep pace with the PPU (spu.lisp)
-           (spu-tick (max n 1))
-           (setq *time-ppu* (+ *time-ppu* (- t1 t0)) *time-spu* (+ *time-spu* (- (time-mark) t1)))))
-        ((spu-busy-p)
-         ;; only SPUs run: they count against MAX, and time passes with them
-         (setq *sched-idle* 0)
-         (let* ((t0 (time-mark)) (n (spu-tick spu-quantum)))
-           (setq *sched-ran* (+ *sched-ran* n) *time-spu* (+ *time-spu* (- (time-mark) t0)))
-           (clock-advance-to (+ (clock-now) (max 1 (floor n *clock-ipus*))))))
-        (t
-         (let ((next (sched-next-deadline)))
-           (setq *sched-idle* (+ *sched-idle* 1))
-           (cond ((and (/= next no-deadline) (< *sched-idle* sched-idle-max))
-                  (clock-advance-to (min next *sched-until*)))
-                 ((sched-waiting-p) (setq *sched-stop* sched-stop-deadlock))
-                 (t (setq *sched-stop* sched-stop-exit))))))))
+  (sched-loop max)
   (when (/= *sched-log* 0) (sched-report))
   *sched-ran*)

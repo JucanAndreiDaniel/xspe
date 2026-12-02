@@ -206,6 +206,19 @@ static inline void CTIL_N(host_mem_write128)(uint32_t ea, CTIL_N(u128) v)
 	CTIL_N(host_mem_write64)((uint32_t)(ea + 8), v.lo);
 }
 
+/* the thread machinery's host mode (src/sched/hosts.lisp, host.lisp): a
+ * host thread for each guest thread, one machine lock, a condition
+ * variable for each slot and one (WHO = 64) for the run loop. unix.c's
+ * host_sched_start runs the entry the description defines with
+ * (define-entry ... "sched_thread" ...). */
+int32_t CTIL_N(host_sched_start)(uint32_t slot);
+void CTIL_N(host_sched_lock)(void);
+void CTIL_N(host_sched_unlock)(void);
+void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec);
+void CTIL_N(host_sched_signal)(uint32_t who);
+void CTIL_N(host_sched_broadcast)(void);
+uint64_t CTIL_N(host_sched_usec)(void);
+
 /* the wide space (src/core/mem.lisp): 2^bits bytes reserved by
  * host_wmem_reserve, sparse (the system gives a page memory when it is first
  * touched), with a page past its end so that an access at its top end stays

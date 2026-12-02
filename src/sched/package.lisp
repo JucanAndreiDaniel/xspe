@@ -1,0 +1,38 @@
+;;;; package.lisp - the SCHED package: the thread machinery that the OS HLE areas share.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; One machinery for the guest threads of every OS that the kit emulates at
+;;;; a high level (src/sched/README.md): the thread table, the virtual clock,
+;;;; blocking and waking on sync objects, and the run loop. LV2
+;;;; (src/sys/ps3/lv2) uses it.
+;;;; Each system keeps its policy (priorities, core masks, the bodies of its
+;;;; calls) and gives it to the machinery through the OS- hooks (hooks.lisp).
+
+(defpackage :sched
+  (:use :cl :core)
+  (:export
+    ;; the table (table.lisp)
+    #:thread-max #:thread-free #:thread-created #:thread-ready #:thread-waiting #:thread-zombie
+    #:wait-none #:no-deadline
+    #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
+    #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
+    #:*thr-host* #:*thr-current* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
+    ;; the clock (table.lisp)
+    #:*sched-steps* #:*clock-skip* #:*clock-ipus* #:clock-now #:clock-advance-to #:clock-deadline
+    #:clock-reset
+    ;; the hooks a system defines again (hooks.lisp)
+    #:os-setup #:os-call-p #:os-call #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
+    #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
+    #:os-idle-run
+    ;; blocking and waking (wait.lisp)
+    #:sched-block #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
+    #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
+    ;; the run (run.lisp, host.lisp)
+    #:sched-stop-max-steps #:sched-stop-exception #:sched-stop-hle-todo #:sched-stop-hle-unknown
+    #:sched-stop-syscall-todo #:sched-stop-syscall-unknown #:sched-stop-exit #:sched-stop-deadlock
+    #:sched-stop-running
+    #:*sched-quantum* #:*sched-stop* #:*sched-ran* #:*sched-stamp* #:*sched-last* #:*sched-idle*
+    #:*sched-until* #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
+    #:sched-loop #:sched-host-mode-p
+    ;; the host's threads (hosts.lisp)
+    #:host-sched-usec))

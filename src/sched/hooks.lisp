@@ -1,0 +1,65 @@
+;;;; hooks.lisp - the policy of a system, which the machinery calls: the OS- hooks.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A system that uses the machinery defines each of these again in its own
+;;;; files (docs/lisp.md, "Packages": a function another file defines again
+;;;; is NOTINLINE). The defaults below are a system with no threads. SLOT is a
+;;;; thread's slot; the system finds the thread's registers by it.
+;;;;
+;;;;   (os-setup slot)            the first registers of a thread that starts
+;;;;   (os-call-p slot)           T when the thread is at a call (an SVC, a
+;;;;                              syscall, an HLE function) and not at guest code
+;;;;   (os-call slot)             run that call -> 0, or a SCHED-STOP- code
+;;;;                              that ends the run. In the host mode the
+;;;;                              caller holds the machine lock.
+;;;;   (os-step slot max)         run guest code, at least one instruction and
+;;;;                              at most MAX, none of them a call -> how many.
+;;;;                              In the host mode no lock is held: it reads
+;;;;                              and writes only the thread's registers and
+;;;;                              guest memory.
+;;;;   (os-fault-p slot)          T when the guest code faulted
+;;;;   (os-set-result slot r)     a wait ends with result R: the system puts it
+;;;;                              where its call returns it (before the wait
+;;;;                              record is cleared: the hook can read it)
+;;;;   (os-timeout slot)          the deadline of the wait of SLOT has passed
+;;;;   (os-pick)                  the ready thread to run next, THREAD-MAX
+;;;;                              for none (deterministic mode)
+;;;;   (os-tick)                  before each pick: the platform's devices
+;;;;   (os-expire now)            after the waits due at NOW: the timers
+;;;;   (os-next-deadline)         the earliest deadline of the system's own
+;;;;                              (timers, devices), or NO-DEADLINE
+;;;;   (os-slice-begin)           before a slice -> a mark for os-slice-done
+;;;;   (os-slice-done slot n m)   after a slice of N instructions of SLOT
+;;;;   (os-exit-p)                T when the process asked to end
+;;;;   (os-busy-p)                T when something runs without a thread
+;;;;                              (the PS3's SPUs)
+;;;;   (os-idle-run)              run it a turn, with no thread ready -> the
+;;;;                              instructions it ran
+
+(in-package :sched)
+
+(declaim (notinline os-setup os-call-p os-call os-step os-fault-p os-set-result os-timeout os-pick os-tick
+                    os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run))
+
+(defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
+(defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
+(defun os-call (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) 0)
+(defun os-step (slot max)
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max) (ignorable slot max))
+  1)
+(defun os-fault-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
+(defun os-set-result (slot result)
+  (declare (type (unsigned-byte 32) slot result) (ignorable slot result))
+  nil)
+(defun os-timeout (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
+(defun os-pick () thread-max)
+(defun os-tick () nil)
+(defun os-expire (now) (declare (type (unsigned-byte 64) now) (ignorable now)) nil)
+(defun os-next-deadline () no-deadline)
+(defun os-slice-begin () 0)
+(defun os-slice-done (slot n mark)
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n mark) (ignorable slot n mark))
+  nil)
+(defun os-exit-p () nil)
+(defun os-busy-p () nil)
+(defun os-idle-run () 0)
