@@ -1,0 +1,74 @@
+create 0
+b444
+  header 0
+  width 17
+  height 9
+  components 3
+  colour space 3
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+b422
+  header 0
+  width 17
+  height 9
+  components 3
+  colour space 3
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+b420
+  header 0
+  width 17
+  height 9
+  components 3
+  colour space 3
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+p420
+  header 0
+  width 24
+  height 16
+  components 3
+  colour space 3
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+g8
+  header 0
+  width 13
+  height 11
+  components 1
+  colour space 1
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+gp
+  header 0
+  width 13
+  height 11
+  components 1
+  colour space 1
+  RGBA, alpha 255, differing bytes 0
+  ARGB, alpha 90, differing bytes 0
+  RGBA bottom to top, alpha 7, differing bytes 0
+  grey, differing bytes 0
+  RGB, differing bytes 0
+  RGB within 16 of Pillow's: yes
+destroy 0

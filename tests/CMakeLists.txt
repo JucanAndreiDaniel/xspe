@@ -235,6 +235,23 @@ endif()
 xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched.lisp)
 xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
+# cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
+if(TARGET FFmpeg::avcodec)
+    set(xspe_lower_media -DCTIL_HAVE_FFMPEG "-I$<TARGET_PROPERTY:FFmpeg::avutil,INTERFACE_INCLUDE_DIRECTORIES>"
+        $<TARGET_FILE:FFmpeg::avcodec> $<TARGET_FILE:FFmpeg::swscale> $<TARGET_FILE:FFmpeg::avutil> -lpthread)
+    foreach(l ${CMAKE_DL_LIBS})
+        list(APPEND xspe_lower_media -l${l})
+    endforeach()
+    # as xspe_lower_run's: the compiler's list goes through a variable, unquoted
+    set(args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)
+    add_test(NAME lower_jpgdec
+        COMMAND ${CMAKE_COMMAND} ${args}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdata.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdec.lisp"
+            "-DMEDIA=${xspe_lower_media}" -DNAME=jpgdec -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_jpgdec.out
+            ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
+    set_tests_properties(lower_jpgdec PROPERTIES LABELS golden)
+endif()
 endif()
 
 # CLAUDE.md and .claude/ in ASD-STE100 (.claude/skills/ste100), the checker's own

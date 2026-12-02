@@ -1,0 +1,49 @@
+ok create
+ok RGBA
+ok header
+ok out param
+ok out info
+ok ARGB
+ok bottom to top
+ok pitch 12
+ok pitch 12 padding
+ok RGB
+ok grey
+ok from a file
+cellJpgDec: cellJpgDecCreate: mainHandle 00600400, threadInParam 00600010, threadOutParam 00000000: a null pointer: CELL_JPGDEC_ERROR_ARG
+ok create, null threadOutParam
+cellJpgDec: cellJpgDecCreate: spuThreadEnable 2 is not 0 or 1: CELL_JPGDEC_ERROR_ARG
+ok create, spuThreadEnable 2
+cellJpgDec: cellJpgDecCreate: cbCtrlMallocFunc 00000000, cbCtrlFreeFunc 00007008: a null callback: CELL_JPGDEC_ERROR_ARG
+ok create, no malloc callback
+cellJpgDec: cellJpgDecOpen: mainHandle 00001234 is no decoder: CELL_JPGDEC_ERROR_ARG
+ok open, no decoder
+cellJpgDec: cellJpgDecOpen: srcSelect 5 is not 0 (a file) or 1 (a buffer): CELL_JPGDEC_ERROR_ARG
+ok open, srcSelect 5
+cellJpgDec: cellJpgDecOpen: sys_fs_open of /dev_hdd0/none.jpg answers 80010006: CELL_JPGDEC_ERROR_OPEN_FILE
+ok open, no such file
+cellJpgDec: cellJpgDecReadHeader: the 2 bytes at 00800000 give no picture (the media layer answers -4): CELL_JPGDEC_ERROR_HEADER
+ok header, no picture
+cellJpgDec: cellJpgDecSetParameter: outputColorSpace 3 is not one decoded here (GRAYSCALE 1, RGB 2, RGBA 10, ARGB 20): CELL_JPGDEC_ERROR_ARG
+ok set, YCbCr output
+cellJpgDec: cellJpgDecSetParameter: outputColorSpace 40 is not one decoded here (GRAYSCALE 1, RGB 2, RGBA 10, ARGB 20): CELL_JPGDEC_ERROR_ARG
+ok set, grey to alpha
+cellJpgDec: cellJpgDecSetParameter: downScale 2 is not one decoded here (1): CELL_JPGDEC_ERROR_ARG
+ok set, downScale 2
+cellJpgDec: cellJpgDecSetParameter: method 2 is not 0 (fast) or 1 (quality): CELL_JPGDEC_ERROR_ARG
+ok set, method 2
+cellJpgDec: cellJpgDecSetParameter: outputMode 2 is not 0 (top to bottom) or 1 (bottom to top): CELL_JPGDEC_ERROR_ARG
+ok set, mode 2
+cellJpgDec: cellJpgDecDecodeData: no cellJpgDecSetParameter on this stream yet: CELL_JPGDEC_ERROR_SEQ
+ok decode before SetParameter
+cellJpgDec: cellJpgDecDecodeData: outputBytesPerLine 7 is below a row's 8 bytes: CELL_JPGDEC_ERROR_ARG
+ok decode, pitch 7 for 8 bytes
+cellJpgDec: cellJpgDecDecodeData: commandPtr 00600100 says CELL_JPGDEC_STOP: nothing decoded
+ok decode, commandPtr STOP
+cellJpgDec: cellJpgDecClose: mainHandle 2E000000, subHandle 2E000004: no stream of that decoder: CELL_JPGDEC_ERROR_ARG
+ok close, no stream
+cellJpgDec: cellJpgDecDestroy: closes the 2 streams left open
+ok destroy with 2 streams open
+cellJpgDec: cellJpgDecDestroy: mainHandle 2E000000 is no decoder: CELL_JPGDEC_ERROR_ARG
+ok destroyed
+[exit 0]

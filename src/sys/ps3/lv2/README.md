@@ -176,6 +176,7 @@ host, everything registered with `-todo`.
 | `savedata.lisp` | cellSysutil, cellSaveData | `cellSaveDataListSave/Load(2)`, `AutoSave/Load(2)`, `ListDelete` | fixed, list-auto, user, delete, import/export, list items, overlay |
 | `trophy.lisp` | sceNpTrophy | `Init/Term`, contexts and handles, `RegisterContext` (status callbacks), `GetRequiredDiskSpace` (0), `UnlockTrophy` (no trophies) | game/trophy info, icons, progress, sound level, network sync |
 | `pngdec.lisp` | cellPngDec | `Create/Destroy`, `Open` (a file, read whole through sys_fs, or a buffer), `ReadHeader`, `SetParameter` (8-bit RGBA or ARGB), `DecodeData` (any PNG: `src/lib/png.lisp`), `Close`; every refusal printed with its value | the `Ext` calls (partial decoding, SPURS), the chunk getters, other output colour spaces, depths and packing |
+| `jpgdec.lisp` | cellJpgDec | `Create/Destroy`, `Open` (a file, read whole through sys_fs, or a buffer), `ReadHeader` (size, components and colour space from the decoded picture), `SetParameter` (RGBA, ARGB, RGB, grey), `DecodeData`, `Close`, over the media layer (`src/lib/media.lisp`, FFmpeg's mjpeg) | the `Ext` calls, `downScale` other than 1, YCbCr and grey-to-alpha outputs |
 
 **Guest callbacks.** cellSaveData and `sceNpTrophyRegisterContext` call the
 game back several times and go on afterwards. The function tail-calls the
