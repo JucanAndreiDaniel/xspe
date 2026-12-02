@@ -10,9 +10,10 @@ option(XSPE_ACCEPT "golden tests write their golden files instead of comparing" 
 set(XSPE_GOLDEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/golden CACHE PATH "the golden files of the xspe_eval_test / xspe_lower_test tests")
 set(xspe_golden_args -DACCEPT=${XSPE_ACCEPT} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${PROJECT_BINARY_DIR})
 # The Vulkan limits of the tests that print what depends on them (the format
-# plans, the presenter's trace, the SPIR-V of the RSX's programs), the same
-# in every build: XSPE_VK_PINNED is XSPE_VK with them (cmake/vklimits.cmake).
-# A test that runs on the device keeps the build's.
+# plans, the presenter's trace, the SPIR-V of the RSX's programs, the frames
+# the GPU tests draw), the same in every build: XSPE_VK_PINNED is XSPE_VK with
+# them, XSPE_VK_PINNED_CC_ARG the C compiler with their vklimits.h
+# (cmake/vklimits.cmake).
 set(xspe_vk_test_limits spec)
 xspe_vk_pinned(XSPE_VK_PINNED ${xspe_vk_test_limits})
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tests/golden)
