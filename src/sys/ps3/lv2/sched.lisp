@@ -278,6 +278,11 @@
       (host-write-string " lr ")
       (host-write-hex (ppu-lr (thr-cpu i)) 8)
       (host-newline)))
+  ;; the event queues holding events nobody took
+  (dotimes (i obj-max)
+    (when (and (= (aref *obj-kind* i) obj-equeue) (> (eq-count i) 0))
+      (lib:say 0 "  equeue " (hex (obj-id i) 8) " (name " (hex (aref *obj-name* i) 16) ") holds " (udec (eq-count i))
+               " events")))
   (spu-report)
   (gcm-report))
 
