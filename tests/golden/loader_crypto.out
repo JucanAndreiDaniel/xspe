@@ -15,4 +15,6 @@ ok no room
 ok bad adler
 ok dynamic
 ok dynamic data
+ok every code declared
+ok every code declared data
 [exit 0]

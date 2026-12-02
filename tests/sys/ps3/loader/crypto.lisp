@@ -60,3 +60,7 @@
            (setq x (mod (+ (* x 1103515245) 12345) (ash 1 31)))
            (unless (= (mem-read 8 (+ #x40000 i)) (+ 97 (mod (ash x -16) 16))) (incf bad))))
        0)
+;; a dynamic block that declares every literal/length code (HLIT 286) and every distance
+;; code (HDIST 30), 316 code lengths, using two of them: twenty 'A' (zlib accepts it)
+(check "every code declared" (inflate-hex "7801edfd210900000000206cf3ff29973c01008035660515" 100) 20)
+(check "every code declared data" (peek-string #x40000 20) "AAAAAAAAAAAAAAAAAAAA")
