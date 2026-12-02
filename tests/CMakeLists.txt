@@ -170,6 +170,17 @@ foreach(area ${xspe_test_areas} ${xspe_present_tests} ${xspe_ps3_tests} isel rec
 endforeach()
 
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
+# the same with every heap block the C library hands back filled with a pattern (glibc's
+# MALLOC_PERTURB_; the threshold keeps ctil's arena chunks off mmap's zeroed pages): ctil
+# reads no record field it did not set
+set(perturbed_args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)
+add_test(NAME lower_basic_perturbed
+    COMMAND ${CMAKE_COMMAND} ${perturbed_args} "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp"
+        -DNAME=basic_perturbed -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_basic.out ${xspe_golden_args}
+        -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_basic_perturbed PROPERTIES LABELS golden
+    ENVIRONMENT "MALLOC_PERTURB_=165;MALLOC_MMAP_THRESHOLD_=67108864")
 xspe_lower_test(toy ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/toy.lisp)
 xspe_lower_test(vec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vec.lisp)
 xspe_lower_test(norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/norm.lisp)
