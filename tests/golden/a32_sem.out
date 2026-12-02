@@ -1,3 +1,55 @@
-221 A32 encodings, 0 with semantics
+add r1, r2, #1: r1                           00000006
+adds r3, r4, r5, lsl #3: r3                  80000000
+  nzcv: N V                                  00000009
+subs r6, r7, r8, asr r9: r6                  00000006
+  nzcv: 5 - (-1) borrows                     00000000
+  nzcv: Z C                                  00000006
+rsb r0, r1, #0: r0 = -1                      FFFFFFFF
+adc r0, r1, r2: r0 (C 1)                     00000004
+sbc r0, r1, r2: r0 (C 0)                     00000002
+rscs r0, r1, r2: r0                          00000000
+  nzcv: Z C                                  00000006
+  nzcv: Z C                                  00000006
+  nzcv: 0 - 2^31: N V                        00000009
+movs r0, r1, lsr #32: r0                     00000000
+  nzcv: Z C, V kept                          00000007
+movs r0, r1, rrx: r0                         80000001
+  nzcv: N, C from bit 0                      00000008
+movs r0, r1, asr #32: r0                     FFFFFFFF
+  nzcv: N C                                  0000000A
+movs r0, r1, lsl r2: r0 (by 32)              00000000
+  nzcv: Z, C bit 0                           00000006
+movs r0, r1, lsl r2: r0 (by 33)              00000000
+  nzcv: Z, C 0                               00000004
+movs r0, r1, ror r2: r0 (by 32)              80000001
+  nzcv: N C                                  0000000A
+movs r0, r1, lsr r2: r0 (Rs 256: by 0)       00000005
+  nzcv: C kept                               00000002
+ands r0, r1, #0xff000000: r0                 F0000000
+  nzcv: N, C of the rotation                 0000000A
+ands r0, r1, #0xff: r0                       00000000
+  nzcv: Z, C V kept                          00000007
+bic r0, r1, #15: r0                          000000F0
+mvn r0, #0: r0                               FFFFFFFF
+eor r0, r1, r2, ror #4: r0                   00000000
+orr r0, r1, r2: r0                           000000FF
+  nzcv: Z                                    00000004
+  nzcv: N C, V kept                          0000000B
+add r0, pc, #4: r0: pc + 8 + 4               0000100C
+adr r0, #-8: r0: pc + 8 - 8                  00001000
+add r0, sp, #16: r0                          00008010
+sub sp, sp, r1, lsl #2: sp                   00007FF0
+movw r0, #0xbeef: r0                         0000BEEF
+movt r0, #0xdead: r0                         DEAD5678
+mov pc, r1: npc: interworking                00002000
+  T                                          00000001
+addeq r1, r2, #1: r1: the condition fails    00000000
+  pc                                         00001004
+addhi r1, r2, #1: r1: C and not Z            00000006
+addgt r1, r2, #1: r1: N /= V                 00000000
+add r0, r1, r2, lsl r15: Rs 15: unpredictable 00000002
+  r0 kept                                    00000007
+subs pc, lr, #4: an exception return at EL0  00000002
+221 A32 encodings, 56 with semantics
 PASS
 [exit 0]

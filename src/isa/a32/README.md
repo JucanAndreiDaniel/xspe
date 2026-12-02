@@ -15,6 +15,8 @@ functions; each encoding adds its decode.
 | `defa.lisp` | `defa32enc` (a generated encoding), `defa32`, `deft32`, `deft16`: an encoding's body under its condition (A32's cond, Thumb's IT block) |
 | `gen/enc.lisp` | 508 encodings (221 A32, 206 T32, 81 T16), one for each root of `tools/sailscaf/a32.roots`, from `tools/sailscaf --arm32` |
 | `gen/stubs.lisp` | not loaded: each encoding's decode and execute functions as comments, the Sail primitives they reach with their forms, and a `(todo)` body |
+| `shift.lisp` | the Sail's `DecodeImmShift`, `Shift_C` (`shift-value`, `shift-carry`), `A32ExpandImm(_C)`, `T32ExpandImm(_C)` |
+| `int.lisp` | the data processing: ADD, ADC, SUB, SBC, RSB, RSC, CMP, CMN, AND, EOR, ORR, ORN, BIC, MOV, MVN, TST, TEQ (immediate, register, register-shifted register), ADD and SUB (SP), ADR, MOVW, MOVT; A32's encodings |
 | `exec.lisp` | the executors and decoders of the three sets, the step (A32 or Thumb by CPSR.T, the IT block's advance) and the run loop |
 
 Tests (`tests/isa/a32`): `a32_sem` runs words that `llvm-mc` encoded (an

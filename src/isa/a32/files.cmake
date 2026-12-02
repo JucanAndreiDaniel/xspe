@@ -7,5 +7,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defa.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shift.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
 )
