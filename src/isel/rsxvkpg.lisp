@@ -9,7 +9,7 @@
 ;;;;           src/isel/rsxspvt.lisp: output mask, clip planes, shader
 ;;;;           control, texture kinds, two-sided colour, flat shading, colour
 ;;;;           targets, alpha test, window origin)
-;;;;   cache   64 modules per stage by the hash of the program's code
+;;;;   cache   512 modules per stage by the hash of the program's code
 ;;;;           (fragment constants left out) and of the key; a miss
 ;;;;           translates the program (RSX-VP-TRANSLATE, RSX-FP-TRANSLATE)
 ;;;;   data    the vertex constants (468 vec4s from the RSX) and parameters
@@ -25,31 +25,31 @@
 
 (in-package :rsxvk)
 
-(defmacro present-modules () 64)
+(defmacro present-modules () 512)
 (defmacro present-ubo-align () (or (vk-limit isa.vk::min-uniform-buffer-offset-alignment) 256))
 (defmacro present-fp-constants () 252)
 
 (defstruct (present-shaders (:conc-name psh-))
   (rs (isel:make-rsx-shade) :type isel:rsx-shade)
-  (vs-key (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (vs-handle (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (vs-inputs (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (vs-samplers (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
+  (vs-key (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (vs-handle (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (vs-inputs (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (vs-samplers (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
   (vs-count 0 :type u32) (vs-next 0 :type u32)
-  (fs-key (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (fs-handle (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (fs-samplers (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (fs-consts (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0)
-   :type (simple-array (unsigned-byte 16) (64)))
-  (fs-slots (make-array 16128 :element-type '(unsigned-byte 16) :initial-element 0) ; 64 x 252
-   :type (simple-array (unsigned-byte 16) (16128)))
+  (fs-key (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (fs-handle (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (fs-samplers (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (fs-consts (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (512)))
+  (fs-slots (make-array 129024 :element-type '(unsigned-byte 16) :initial-element 0) ; 512 x 252
+   :type (simple-array (unsigned-byte 16) (129024)))
   (fs-count 0 :type u32) (fs-next 0 :type u32)
   ;; the pair bound by the last PRESENT-PROGRAMS
   (vs 0 :type u64) (fs 0 :type u64) (vs-entry 0 :type u32) (fs-entry 0 :type u32)
