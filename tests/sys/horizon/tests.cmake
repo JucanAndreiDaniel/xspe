@@ -40,3 +40,24 @@ if(XSPE_SVC_LISP)
     set(XSPE_LISP ${XSPE_LISP_SAVED})
     xspe_eval_test(horizon_svc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_t}/svc.lisp)
 endif()
+# Horizon's kernel on the thread machinery (src/sys/horizon/kernel): kern.s's
+# threads, mutexes, condition variables, address arbitration and exclusives,
+# in the deterministic mode (evaluated) and in the host mode (lowered, a host
+# thread for each guest thread; no ECL oracle: the reference has no threads)
+if(XSPE_SVC_LISP AND XSPE_LLVM_MC AND XSPE_LD_LLD)
+    set(XSPE_LISP_SAVED ${XSPE_LISP})
+    set(XSPE_LISP)
+    include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
+    set(hz_kernel ${XSPE_LISP})
+    set(XSPE_LISP ${XSPE_LISP_SAVED})
+    xspe_eval_test(horizon_kernel ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/kpaths.lisp ${hz_t}/kernprog.lisp ${hz_t}/kernel.lisp)
+    set_tests_properties(horizon_kernel PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    add_test(NAME lower_horizon_kernel_host
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp;${XSPE_LIB};${XSPE_A64};${hz_area_svc};${hz_kernel};${hz_out}/kpaths.lisp;${hz_t}/kernprog.lisp;${hz_t}/kernhost.lisp"
+            -DNAME=horizon_kernel_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_kernel_host.out ${xspe_golden_args}
+            -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(lower_horizon_kernel_host PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
+endif()

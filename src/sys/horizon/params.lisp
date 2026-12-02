@@ -19,3 +19,4 @@
 (defconstant +code-end+ #x2000000000)     ; the end of the code region of a 39-bit space
 (defconstant +stack-size-default+ #x100000)
 (defconstant +max-modules+ 13)            ; rtld, main, subsdk0-9, sdk
+(defconstant +tls-base+ #x06000000)       ; the threads' TLS blocks, 0x200 bytes a slot (the kernel's)

@@ -1,0 +1,21 @@
+;;;; package.lisp - the SYS.HORIZON.KERNEL package: Horizon's kernel, high-level emulated.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The threads and their synchronization of Horizon's kernel
+;;;; (src/sys/horizon/kernel/README.md), on the thread machinery (src/sched):
+;;;; the SVCs that create, start, end and schedule threads, the mutexes and
+;;;; condition variables of guest memory (address arbitration), and
+;;;; WaitSynchronization. The SVCs' registers come from the table the build
+;;;; generates from ScarletNX's hos.svc (svcdef.lisp).
+
+(defpackage :sys.horizon.kernel
+  (:use :cl :core :lib :isa.a64 :sys.horizon :sched)
+  (:export
+    ;; the kernel's results (thread.lisp)
+    #:rc-ok #:rc-invalid-address #:rc-out-of-resource #:rc-invalid-current-memory #:rc-invalid-priority
+    #:rc-invalid-core-id #:rc-invalid-handle #:rc-invalid-pointer #:rc-invalid-combination #:rc-timed-out
+    #:rc-out-of-range #:rc-invalid-enum-value #:rc-invalid-state
+    ;; the threads (thread.lisp)
+    #:*k-cpu* #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
+    ;; the SVCs (svc.lisp, dispatch.lisp)
+    #:defsvc #:svc-dispatch))

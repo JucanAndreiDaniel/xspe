@@ -1,0 +1,63 @@
+part 1
+stop 00000006
+CreateThread priority 70 0000E001
+CreateThread core 7 0000E201
+CreateThread A 00000000
+CreateThread B 00000000
+StartThread A 00000000
+StartThread A again 0000FA01
+StartThread 0x1234 0000E401
+SetThreadPriority B 30 00000000
+GetThreadPriority B 00000000
+  priority 0000001E
+SetThreadPriority B 2 0000E001
+SetThreadCoreMask B 1 3 00000000
+GetThreadCoreMask B 00000000
+  ideal core 00000001
+  mask 00000003
+SetThreadCoreMask mask 0 0000E801
+SetThreadCoreMask core 2 mask 3 0000E801
+SetThreadCoreMask mask 0x10 0000E201
+StartThread B 00000000
+WaitSynchronization A, B 00000000
+  index 00000000
+WaitSynchronization B 00000000
+  index 00000000
+WaitSynchronization none, 0 0000EA01
+WaitSynchronization pseudo-handle 0000E401
+WaitSynchronization 65 0000EE01
+CloseHandle A 00000000
+CloseHandle A again 0000E401
+the end 00000001
+A's argument 00000011
+B's argument 00000022
+part 2
+stop 00000006
+WaitSynchronization consumer 00000000
+the consumer's sum 00000037
+the mutex at the end 00000000
+part 3
+stop 00000006
+WaitForAddress misaligned 0000CC01
+WaitForAddress type 7 0000F001
+WaitIfEqual 5 0000FA01
+WaitIfLessThan 1, no time 0000EA01
+WaitIfEqual 0, 2 ms 0000EA01
+SignalAndIncrementIfEqual 7 0000FA01
+SignalToAddress type 9 0000F001
+Signal W 00000000
+Signal W2 00000000
+SignalAndIncrementIfEqual 1 00000000
+SignalAndModifyByWaitingCountIfEqual 2 00000000
+W 00000003
+W2 FFFFFFFF
+waiter 1 saw W not 0 00000001
+waiter 2's result 00000000
+part 4
+stop 00000006
+CreateThread core 0 00000000
+CreateThread core 1 00000000
+CreateThread core 2 00000000
+the word 00013880
+the pair's low doubleword 00013880
+the pair's high doubleword 00027100

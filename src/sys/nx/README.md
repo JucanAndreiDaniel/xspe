@@ -15,7 +15,9 @@ no kernel yet.
 ## Plan
 
 The port of ScarletNX's HLE, in the order of the port plan: the kernel
-(handles, threads on the thread machinery, sync, memory SVCs, TLS) on the
+(threads on the thread machinery and their sync are in
+src/sys/horizon/kernel, not run by the binary yet; handles of other
+objects, memory SVCs, TLS) on the
 SVC table that the build generates from ScarletNX's `hos.svc`; IPC and the
 first services; the file system; hid, time, am, acc; the nn hooks; nvdrv
 and GPFIFO; the Maxwell ISA; SM53 to SPIR-V; vi, present and NVN.

@@ -13,7 +13,7 @@
 ;;;;     starts or wakes a thread of higher priority, or when the next
 ;;;;     deadline is due.
 ;;;;   * The system picks the thread (os-pick): LV2 the best two ready
-;;;;     threads in turn.
+;;;;     threads in turn, Horizon the best ready thread of each core in turn.
 ;;;;   * Between slices, waits whose deadline has passed end (os-timeout) and
 ;;;;     the system's timers fire (os-expire). When no thread is ready the
 ;;;;     clock jumps to the next deadline; with none, the run stops:

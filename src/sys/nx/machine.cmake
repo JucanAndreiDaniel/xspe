@@ -7,9 +7,11 @@
 set(XSPE_GUESTS a64 sm53)
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_BASE sys/horizon)
-# no HLE area yet: the kernel, the SVCs and the services are the next steps
+# the kernel's threads and their synchronization, on the thread machinery
+# (src/sys/horizon/kernel, with the SVC table only; the binary does not run
+# it yet); the services are the next steps
 set(XSPE_MACHINE_MODES hle lle)
-set(XSPE_MACHINE_AREAS)
-set(XSPE_MACHINE_HLE_AREAS)
+set(XSPE_MACHINE_AREAS sys/horizon/kernel)
+set(XSPE_MACHINE_HLE_AREAS sys/horizon/kernel)
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

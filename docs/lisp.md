@@ -107,6 +107,7 @@ machine unless it is one:
 | `ISA.PPC`, `ISA.SPU`, `ISA.RSX`, `ISA.X86`, `ISA.SPIRV`, `ISA.VK`, `ISA.RV64`, `ISA.MIPS`, `ISA.RDNA`, `ISA.USSE` | `src/isa/<isa>`: one per ISA, whatever its role in a build |
 | `SYS.PS3.LV2`, `SYS.PS3.LOADER` | `src/sys/ps3/lv2`, `src/sys/ps3/loader`: the PS3's firmware and loader |
 | `SCHED` | `src/sched`: the thread machinery that LV2 and Horizon's kernel use (src/sched/README.md) |
+| `SYS.HORIZON.KERNEL` | `src/sys/horizon/kernel`: Horizon's kernel, its threads and their synchronization |
 | `SYS.ORBIS`, `SYS.PS4` | `src/sys/orbis`: the PS4's and PS5's shared loader and kernel HLE; `src/sys/ps4`: the PS4 |
 | `PRESENT`, `ISEL`, `REC` | the presenter, instruction selection, the recompiler |
 
