@@ -40,12 +40,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
 endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
-    # reference rasterizer, VRAM compared (raster.lisp)
+    # reference rasterizer, VRAM compared (raster.lisp); a validation layer's message fails it
     add_test(NAME present_raster
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_PSXGPU};${present_t}/raster.lisp"
-            -DEXPECTED=${present_t}/raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/raster -P ${present_t}/gpu.cmake)
+            -DEXPECTED=${present_t}/raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/raster -DVALIDATE=ON
+            -P ${present_t}/gpu.cmake)
     set_tests_properties(present_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the device layer with the SDL3 window compiles; SDL3 audio out plays
     find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
