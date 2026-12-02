@@ -32,9 +32,11 @@ rules, with the edge cases of each group (shifts by 0 and by the width
 minus 1, INT_MIN / -1 and division by 0, NZCV after each conditional
 compare, branch offsets at their limits), and the undefined encodings;
 `a64_prog` and `lower_a64` run a program with a loop, a call and a
-return, evaluated and lowered to C, with the same output. The semantics
-have no independent check: this host has no qemu-aarch64, and
-ScarletNX's back ends come from the same Sail.
+return, evaluated and lowered to C, with the same output. `a64_qemu`
+(`qemu/`) is the independent check: one routine of every group run in
+qemu-aarch64 -cpu cortex-a57 and in the interpreter, x0-x28 compared. It
+is skipped where qemu-aarch64 is missing, as it is on the host the groups
+were written on, so it has not run yet.
 
 ## Candidates: helpers and primitives with no core form
 
