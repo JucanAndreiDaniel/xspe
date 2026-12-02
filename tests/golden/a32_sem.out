@@ -90,6 +90,37 @@ sdiv r0, r1, r2: INT_MIN / -1                80000000
 sdiv r0, r1, r2: -7 / 2                      FFFFFFFD
 sdiv r0, r1, r2: 5 / 0                       00000000
 udiv r0, r1, r2: r0                          7FFFFFFF
-221 A32 encodings, 80 with semantics
+ldr r0, [r1, #4]: r0                         11223344
+ldr r0, [r1, #-4]!: r0                       55667788
+  r1 written back                            00002004
+ldr r0, [r1], #4: r0                         55667788
+  r1 post-indexed                            00002008
+ldr r0, [r1, r2, lsl #2]: r0                 55667788
+ldr r0, [r1, #1]: r0: unaligned              55443322
+ldrb r0, [r1, #3]: r0                        00000044
+ldrsb r0, [r1, #7]: r0                       FFFFFF88
+ldrh r0, [r1, #6]: r0                        00008877
+ldrsh r0, [r1, r2]: r0                       FFFF8877
+ldrd r2, r3, [r1], #8: r2                    44332211
+ldrd r2, r3, [r1], #8: r3                    88776655
+  r1                                         00002008
+ldrd r2, r3, [r1]: not word-aligned          00000005
+  r2 kept                                    00000000
+ldrd r1, r2, [r3]: Rt odd: unpredictable     00000002
+str r0, [r1, #8]: mem                        CAFEF00D
+strb r0, [r1, #-1]!: mem                     CAFEF0AB
+  r1                                         00002008
+strh r0, [r1], #2: mem                       5678F0AB
+  r1                                         0000200C
+str pc, [r1]: PCStoreValue: pc + 8           00001008
+strd r2, r3, [r1, #-8]: lo                   00000001
+strd r2, r3, [r1, #-8]: hi                   00000002
+ldr pc, [r1]: npc: LoadWritePC               00003000
+  T                                          00000001
+ldr r0, [pc, #8]: r0: literal                0BADBEEF
+ldrt r0, [r1], #4: r0: LDR pc's word         00003001
+  r1                                         00002004
+ldr r0, [r0, #4]!: write-back to Rt          00000002
+221 A32 encodings, 122 with semantics
 PASS
 [exit 0]

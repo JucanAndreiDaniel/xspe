@@ -325,6 +325,101 @@
 (run #xE730F211 'udiv-a1)
 (want "udiv r0, r1, r2: r0" (rr 0) #x7FFFFFFF)
 
+;;; ---- loads and stores
+;; ldr r0, [r1, #4]
+(setr 1 #x2000) (wmem 32 #x2004 #x11223344)
+(run #xE5910004 'ldr-i-a1)
+(want "ldr r0, [r1, #4]: r0" (rr 0) #x11223344)
+;; ldr r0, [r1, #-4]!
+(setr 1 #x2008) (wmem 32 #x2004 #x55667788)
+(run #xE5310004 'ldr-i-a1)
+(want "ldr r0, [r1, #-4]!: r0" (rr 0) #x55667788)
+(want "  r1 written back" (rr 1) #x2004)
+;; ldr r0, [r1], #4
+(setr 1 #x2004)
+(run #xE4910004 'ldr-i-a1)
+(want "ldr r0, [r1], #4: r0" (rr 0) #x55667788)
+(want "  r1 post-indexed" (rr 1) #x2008)
+;; ldr r0, [r1, r2, lsl #2]
+(setr 1 #x2000) (setr 2 1)
+(run #xE7910102 'ldr-r-a1)
+(want "ldr r0, [r1, r2, lsl #2]: r0" (rr 0) #x55667788)
+;; ldr r0, [r1, #1]
+(setr 1 #x2000) (wmem 32 #x2000 #x44332211) (wmem 32 #x2004 #x88776655)
+(run #xE5910001 'ldr-i-a1)
+(want "ldr r0, [r1, #1]: r0: unaligned" (rr 0) #x55443322)
+;; ldrb r0, [r1, #3]
+(setr 1 #x2000)
+(run #xE5D10003 'ldrb-i-a1)
+(want "ldrb r0, [r1, #3]: r0" (rr 0) #x44)
+;; ldrsb r0, [r1, #7]
+(setr 1 #x2000)
+(run #xE1D100D7 'ldrsb-i-a1)
+(want "ldrsb r0, [r1, #7]: r0" (rr 0) #xFFFFFF88)
+;; ldrh r0, [r1, #6]
+(setr 1 #x2000)
+(run #xE1D100B6 'ldrh-i-a1)
+(want "ldrh r0, [r1, #6]: r0" (rr 0) #x8877)
+;; ldrsh r0, [r1, r2]
+(setr 1 #x2000) (setr 2 6)
+(run #xE19100F2 'ldrsh-r-a1)
+(want "ldrsh r0, [r1, r2]: r0" (rr 0) #xFFFF8877)
+;; ldrd r2, r3, [r1], #8
+(setr 1 #x2000)
+(run #xE0C120D8 'ldrd-i-a1)
+(want "ldrd r2, r3, [r1], #8: r2" (rr 2) #x44332211)
+(want "ldrd r2, r3, [r1], #8: r3" (rr 3) #x88776655)
+(want "  r1" (rr 1) #x2008)
+;; ldrd r2, r3, [r1]
+(setr 1 #x2002) (setr 2 0)
+(run #xE1C120D0 'ldrd-i-a1)
+(want "ldrd r2, r3, [r1]: not word-aligned" (arm-exc *cpu*) +exc-alignment+)
+(want "  r2 kept" (rr 2) 0)
+;; ldrd r1, r2, [r3]: the assembler refuses it, its fields
+(run (isa-encode 'a32 'ldrd-i-a1 :cond 14 :p 1 :u 1 :rt 1 :rn 3) 'ldrd-i-a1)
+(want "ldrd r1, r2, [r3]: Rt odd: unpredictable" (arm-exc *cpu*) +exc-unpredictable+)
+;; str r0, [r1, #8]
+(setr 0 #xCAFEF00D) (setr 1 #x2000)
+(run #xE5810008 'str-i-a1)
+(want "str r0, [r1, #8]: mem" (rmem 32 #x2008) #xCAFEF00D)
+;; strb r0, [r1, #-1]!
+(setr 0 #x1AB) (setr 1 #x2009)
+(run #xE5610001 'strb-i-a1)
+(want "strb r0, [r1, #-1]!: mem" (rmem 32 #x2008) #xCAFEF0AB)
+(want "  r1" (rr 1) #x2008)
+;; strh r0, [r1], #2
+(setr 0 #x12345678) (setr 1 #x200A)
+(run #xE0C100B2 'strh-i-a1)
+(want "strh r0, [r1], #2: mem" (rmem 32 #x2008) #x5678F0AB)
+(want "  r1" (rr 1) #x200C)
+;; str pc, [r1]
+(setr 1 #x2010)
+(run #xE581F000 'str-i-a1)
+(want "str pc, [r1]: PCStoreValue: pc + 8" (rmem 32 #x2010) #x1008)
+;; strd r2, r3, [r1, #-8]
+(setr 1 #x2020) (setr 2 1) (setr 3 2)
+(run #xE14120F8 'strd-i-a1)
+(want "strd r2, r3, [r1, #-8]: lo" (rmem 32 #x2018) 1)
+(want "strd r2, r3, [r1, #-8]: hi" (rmem 32 #x201C) 2)
+;; ldr pc, [r1]
+(setr 1 #x2000) (wmem 32 #x2000 #x3001)
+(run #xE591F000 'ldr-i-a1)
+(want "ldr pc, [r1]: npc: LoadWritePC" (arm-pc *cpu*) #x3000)
+(want "  T" (tbit) 1)
+;; ldr r0, [pc, #8]
+(wmem 32 #x1010 #x0BADBEEF)
+(run #xE59F0008 'ldr-l-a1)
+(want "ldr r0, [pc, #8]: r0: literal" (rr 0) #x0BADBEEF)
+;; ldrt r0, [r1], #4
+(setr 1 #x2000)
+(run #xE4B10004 'ldrt-a1)
+(want "ldrt r0, [r1], #4: r0: LDR pc's word" (rr 0) #x3001)
+(want "  r1" (rr 1) #x2004)
+;; ldr r0, [r0, #4]!: the assembler refuses it, its fields
+(setr 0 #x2000)
+(run (isa-encode 'a32 'ldr-i-a1 :cond 14 :p 1 :u 1 :w 1 :rt 0 :rn 0 :imm12 4) 'ldr-i-a1)
+(want "ldr r0, [r0, #4]!: write-back to Rt" (arm-exc *cpu*) +exc-unpredictable+)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))
