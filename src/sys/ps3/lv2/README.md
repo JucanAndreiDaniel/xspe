@@ -33,7 +33,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `net.lisp` | sys_net (libnet) and cellNetCtl: no network, the state Disconnected |
 | `np.lisp` | sceNp and sceNpCommerce2: signed out of PSN (SCE_NP_MANAGER_STATUS_OFFLINE) |
 | `spu.lisp` | the SPU pool: SPU contexts (src/isa/spu, interpreted) the libraries start, run by the scheduler beside the PPU threads |
-| `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's push to an ANY2ANY LF queue, event flags a PPU thread waits on |
+| `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's side of LF queues (ANY2ANY and version 1) and SPURS queues, event flags a PPU thread waits on |
 | `dispatch.lisp` | generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `lv2-syscall`; `hle-reset`. Loads last. |
 
 ## ABI

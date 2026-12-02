@@ -35,8 +35,7 @@ ok another push still open: AGAIN
 ok pointer 3 is entry 1, then both wrap to 0
 ok queue not aligned: the SPURS task error
 ok a queue initialized again: its memory is not zero
-spurs: LF queue 0020D200 has direction 1; the HLE pushes to ANY2ANY (3) queues only, so the push answers 00000000
-ok push to a PPU2SPU queue: not in the HLE, the unimplemented result
+ok the PPU pushes to no SPU2PPU queue
 ok join the second taskset
 ok flag, clear mode auto
 ok wait before the attach
@@ -46,4 +45,16 @@ ok not met: the thread waits to call again, its mask in the flag
 ok the event ends the wait: mask 4, nothing pending; the task's send got CELL_OK
 ok clear bit 1
 ok detach
+ok PPU2SPU queue
+ok push: entry 0, push pointer and pushes completed 1, the popper signalled
+ok task F read entry 0
+ok full after 2: AGAIN
+ok pointer 2 is entry 0 again
+ok SPU2PPU SPURS queue
+ok empty: AGAIN, as the SPURS task error
+ok empty, blocking: the call retries
+ok peek: the entry, nothing moves
+ok pop: entry 0, pop pointer and pops completed 1, the pusher signalled
+ok the PPU pushes to no SPU2PPU queue
+ok join the fourth taskset
 [exit 0]
