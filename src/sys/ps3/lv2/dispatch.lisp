@@ -161,17 +161,24 @@
         (aref *hle-table* 0) 0 (aref *hle-table* 1) 0)
   nil)
 
+(defun hle-state-list-check ()
+  "after a state's globals were loaded: 0 when its HLE function list is this build's, 1 another list, 2 none"
+  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)))
+    (cond ((and (= n hle-function-count) (= h hle-table-hash)) 0)
+          ((and (= n 0) (= h 0)) 2)
+          (t 1))))
+
 (defun hle-state-after-load (r)
   "the state load's result R (host-state-load) -> R, or -4 when the state's HLE function list is not this build's,
    after saying both"
   (declare (type (signed-byte 32) r))
-  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)))
+  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)) (k (hle-state-list-check)))
     (cond ((/= r 0)
            ;; nothing loaded: the running machine's list again
            (setf (aref *hle-table* 0) (aref *hle-table-kept* 0) (aref *hle-table* 1) (aref *hle-table-kept* 1))
            r)
-          ((and (= n hle-function-count) (= h hle-table-hash)) 0)
-          ((and (= n 0) (= h 0))
+          ((= k 0) 0)
+          ((= k 2)
            (lib:say 0 "state: no HLE function list in it (saved before the list was recorded), this build has "
                     (udec hle-function-count) " (hash " (hex hle-table-hash 8) "): its imports may call the wrong"
                     " functions, so it is not run")
