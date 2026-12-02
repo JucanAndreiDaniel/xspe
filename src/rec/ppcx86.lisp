@@ -151,17 +151,25 @@
 ;;; ---- run loops ------------------------------------------------------------------------
 
 (defun rec-run-one (cpu stop max)
-  "run the block at pc, or one instruction when the block would pass STOP
-   or MAX (> 0) -> the instructions run"
+  "run the block at pc; when it would pass STOP or MAX (> 0), interpret its
+   instructions up to them instead -> the instructions run"
   (declare (type ppu cpu) (type u64 stop) (type u32 max))
   (let* ((pc (ppu-pc cpu)) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
     (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* 4 len))))))
         (progn
           (setq *rec-entered* (+ *rec-entered* 1))
           (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu)))
-        (progn
-          (ppu-step cpu)
-          1))))
+        ;; the block at each next address reaches at least as far as this
+        ;; one, so it would not fit either: stepping here rather than through
+        ;; the run loop translates none of them
+        (let ((n 0))
+          (declare (type u32 n))
+          (loop
+            (ppu-step cpu)
+            (setq n (+ n 1))
+            (when (or (>= n max) (>= n len) (= (ppu-pc cpu) stop) (/= (ppu-exc cpu) 0)
+                      (/= (ppu-pc cpu) (wrap 64 (+ pc (* 4 n)))))
+              (return n)))))))
 
 (defun rec-run (cpu stop max)
   "ppu-run's contract, with recompiled blocks"

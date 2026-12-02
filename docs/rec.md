@@ -179,7 +179,10 @@ against (golden output, and ECL under `XSPE_ECL_ORACLE`).
 * `(rec-run cpu stop max)` is a drop-in for `(ppu-run cpu stop max)` with the
   same contract. It enters a block only when `stop` is not inside it and the
   block fits in what is left of `max`, and steps the interpreter otherwise.
-* `(rec-run-one cpu stop max)` runs one block (or one instruction).
+* `(rec-run-one cpu stop max)` runs one block, or, when the block would pass
+  `stop` or `max`, steps the interpreter through the block's instructions up
+  to them (the block at each next address reaches at least as far as this
+  one, so none of them would fit, and none is translated).
 * The HLE scheduler's `sched-slice` runs ordinary instructions through
   `sched-step` (`src/sys/ps3/lv2/sched.lisp`: one `ppu-step`). When `src/sys/ps3/lv2` is in the
   build, `src/rec` redefines it to run a block within the slice's budget;

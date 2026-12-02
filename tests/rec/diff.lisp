@@ -264,6 +264,25 @@
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
+;; A budget that ends inside a block: the run steps the interpreter through
+;; it, translating the block at its start and no other.
+(defun run-budget (k max)
+  (declare (type u32 k max))
+  (let ((end (load-program k)) (n1 0) (n2 0) (b 0))
+    (declare (type u32 n1 n2) (type u64 b))
+    (init *a* k)
+    (setq n1 (ppu-run *a* end max))
+    (init *b* k)
+    (rec-reset)
+    (setq b *rec-blocks*)
+    (setq n2 (rec-run *b* end max))
+    (host-write-string "prog ") (host-write-dec k) (host-write-string ", a budget of ") (host-write-dec max)
+    (host-write-string " inside its first block of ") (host-write-udec (aref *rec-len* (rec-slot +org+)))
+    (host-write-string ": ") (host-write-dec n1) (host-write-string " steps, translated ")
+    (host-write-udec (- *rec-blocks* b))
+    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-newline)))
+
 (define-entry main "main" ()
   (dotimes (k +nprogs+) (run-one k 0 100000))
   ;; budgets that end inside blocks, and a stop inside one
@@ -273,6 +292,7 @@
   (run-one 0 (+ +org+ 36) 100000)
   (dotimes (k 8) (run-one (+ k 2) 0 (+ 3 (* 4 k))))
   (run-stride)
+  (run-budget 0 7)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec *rec-entered*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
