@@ -9,3 +9,5 @@ slept 3 ms at least 00000001
 stop 6 threads 3
 count 00000002
 workers' sum 00000021
+atomic count 00013880
+stop 6 threads 4

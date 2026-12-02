@@ -17,7 +17,8 @@
 ;;;;     sleeps on its host thread (host-sched-wait), which lets the lock go.
 ;;;;     sched-wake signals it.
 ;;;;   * The guest's own atomics (exclusives, reservations) do not take the
-;;;;     lock: each ISA's must be host compare-and-swaps in this mode.
+;;;;     lock: each ISA's are host compare-and-swaps in this mode (the
+;;;;     a64-cas and ppc-cas switches, core's cas-mem).
 ;;;;
 ;;;; The run loop (sched-loop-host, on the binary's main thread) starts a
 ;;;; host thread for each ready thread that has none, runs the platform

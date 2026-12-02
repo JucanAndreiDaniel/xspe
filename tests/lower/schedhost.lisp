@@ -33,4 +33,8 @@
   (sched-run *cpu* 100000000)
   (show-stop)
   (show-word "count" (mem-read 32 (+ prog-data #x54)))
-  (show-word "workers' sum" (+ (mem-read 64 (+ prog-data #x78)) (mem-read 64 (+ prog-data #x80)))))
+  (show-word "workers' sum" (+ (mem-read 64 (+ prog-data #x78)) (mem-read 64 (+ prog-data #x80))))
+  ;; D (casprg.lisp): four threads, 20000 increments each with lwarx and
+  ;; stwcx. in parallel: none lost (the ppc-cas switch)
+  (show-word "atomic count" (run-program-d *cpu* 20000 100000000))
+  (show-stop))

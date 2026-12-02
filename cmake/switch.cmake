@@ -113,6 +113,10 @@ xspe_switch(mips-bus VAR XSPE_MIPS_BUS
     DOC "the MIPS models' loads, stores and fetches go through the machine's memory map (src/isa/mips/bus.lisp)")
 xspe_switch(threads-host VAR XSPE_THREADS_HOST DEFAULT ${xspe_threads_host}
     DOC "each guest thread on a host thread, one machine lock for the HLE (XSPE_THREADS=host, src/sched/host.lisp)")
+xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${xspe_threads_host}
+    DOC "A64's store-exclusives are host compare-and-swaps (src/isa/a64/ldst.lisp): on with XSPE_THREADS=host")
+xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${xspe_threads_host}
+    DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with XSPE_THREADS=host")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK
     DOC "the PS4's flipped GPU-drawn buffers are copied back to guest memory (re-tiled) at every flip: waits for the device")
 

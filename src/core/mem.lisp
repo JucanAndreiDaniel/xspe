@@ -205,6 +205,75 @@
            `(wmem-write ,n (ldb (byte ,(getf m :space) 0) ,a) ,v ,(mem-order-key (getf m :order) env)))
           (t `(mem-write ,n (ea ,a) ,v ,(mem-order-key (getf m :order) env))))))
 
+;;; ---- compare-and-swap ------------------------------------------------------------
+;;;
+;;; (mem-cas n ea old new [order]), (wmem-cas n ea old new [order]): the
+;;; n-bit word at EA (n one of 8 16 32 64), in byte order ORDER, is OLD:
+;;; it becomes NEW -> 1; it is not -> 0, nothing written. One step that no
+;;; other compare-and-swap or store of another host thread splits: the
+;;; guest's exclusives and reservations in a build whose guest threads are
+;;; host threads (XSPE_THREADS=host, src/sched/host.lisp, each ISA's CAS
+;;; switch). (wmem-cas128 ea oldlo oldhi newlo newhi): the 16 bytes at EA,
+;;; 16-aligned, the low doubleword first (A64's pair of doublewords).
+;;; (cas-mem n a old new) and (cas-mem128 a oldlo oldhi newlo newhi) are
+;;; the ISA's memory's, as MEM is (the 128-bit one the wide space's only).
+
+(defhost host-mem-cas32 ((ea (unsigned-byte 32)) (old (unsigned-byte 32)) (new (unsigned-byte 32)))
+    (unsigned-byte 8)
+  (if (= (host-mem-read32 ea) old) (progn (host-mem-write32 ea new) 1) 0))
+(defhost host-mem-cas64 ((ea (unsigned-byte 32)) (old (unsigned-byte 64)) (new (unsigned-byte 64)))
+    (unsigned-byte 8)
+  (if (= (host-mem-read64 ea) old) (progn (host-mem-write64 ea new) 1) 0))
+
+(defhost host-wmem-cas8 ((ea (unsigned-byte 64)) (old (unsigned-byte 8)) (new (unsigned-byte 8)))
+    (unsigned-byte 8)
+  (if (= (host-wmem-read8 ea) old) (progn (host-wmem-write8 ea new) 1) 0))
+(defhost host-wmem-cas16 ((ea (unsigned-byte 64)) (old (unsigned-byte 16)) (new (unsigned-byte 16)))
+    (unsigned-byte 8)
+  (if (= (host-wmem-read16 ea) old) (progn (host-wmem-write16 ea new) 1) 0))
+(defhost host-wmem-cas32 ((ea (unsigned-byte 64)) (old (unsigned-byte 32)) (new (unsigned-byte 32)))
+    (unsigned-byte 8)
+  (if (= (host-wmem-read32 ea) old) (progn (host-wmem-write32 ea new) 1) 0))
+(defhost host-wmem-cas64 ((ea (unsigned-byte 64)) (old (unsigned-byte 64)) (new (unsigned-byte 64)))
+    (unsigned-byte 8)
+  (if (= (host-wmem-read64 ea) old) (progn (host-wmem-write64 ea new) 1) 0))
+(defhost host-wmem-cas128 ((ea (unsigned-byte 64)) (oldlo (unsigned-byte 64)) (oldhi (unsigned-byte 64))
+                           (newlo (unsigned-byte 64)) (newhi (unsigned-byte 64)))
+    (unsigned-byte 8)
+  (if (and (= (host-wmem-read64 ea) oldlo) (= (host-wmem-read64 (ldb (byte 64 0) (+ ea 8))) oldhi))
+      (progn (host-wmem-write64 ea newlo) (host-wmem-write64 (ldb (byte 64 0) (+ ea 8)) newhi) 1)
+      0))
+
+(defmacro mem-cas (n ea old new &optional (order :be) &environment env)
+  (let ((swap (mem-swap-p n order env)))
+    `(,(ecase n (32 'host-mem-cas32) (64 'host-mem-cas64))
+      (ldb (byte 32 0) ,ea)
+      ,(if swap `(bswap ,n (ldb (byte ,n 0) ,old)) `(ldb (byte ,n 0) ,old))
+      ,(if swap `(bswap ,n (ldb (byte ,n 0) ,new)) `(ldb (byte ,n 0) ,new)))))
+
+(defmacro wmem-cas (n ea old new &optional (order :le) &environment env)
+  (let ((swap (wmem-swap-p n order env)))
+    `(,(ecase n (8 'host-wmem-cas8) (16 'host-wmem-cas16) (32 'host-wmem-cas32) (64 'host-wmem-cas64))
+      ,ea
+      ,(if swap `(bswap ,n (ldb (byte ,n 0) ,old)) `(ldb (byte ,n 0) ,old))
+      ,(if swap `(bswap ,n (ldb (byte ,n 0) ,new)) `(ldb (byte ,n 0) ,new)))))
+
+(defmacro wmem-cas128 (ea oldlo oldhi newlo newhi)
+  `(host-wmem-cas128 ,ea ,oldlo ,oldhi ,newlo ,newhi))
+
+(defmacro cas-mem (n a old new &environment env)
+  (let ((m (env-mem env `(cas-mem ,n))))
+    (cond ((getf m :bus) (error "CAS-MEM: no compare-and-swap through a machine's bus"))
+          ((getf m :space)
+           `(wmem-cas ,n (ldb (byte ,(getf m :space) 0) ,a) ,old ,new ,(mem-order-key (getf m :order) env)))
+          (t `(mem-cas ,n (ea ,a) ,old ,new ,(mem-order-key (getf m :order) env))))))
+
+(defmacro cas-mem128 (a oldlo oldhi newlo newhi &environment env)
+  (let ((m (env-mem env '(cas-mem128))))
+    (unless (and (getf m :space) (eq (mem-order-key (getf m :order) env) *wmem-layout*))
+      (error "CAS-MEM128: only in the wide space, in its order"))
+    `(wmem-cas128 (ldb (byte ,(getf m :space) 0) ,a) ,oldlo ,oldhi ,newlo ,newhi)))
+
 ;; a 64-bit FNV-1a hash of BYTES of guest memory at EA: what a cache of
 ;; data derived from guest memory (textures) compares to see a change
 (defhost host-mem-hash ((ea (unsigned-byte 32)) (bytes (unsigned-byte 32))) (unsigned-byte 64)
