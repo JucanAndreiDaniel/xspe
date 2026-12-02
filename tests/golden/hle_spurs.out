@@ -77,4 +77,6 @@ ok join: the chain's error; no workload left
 ok run a joined chain
 ok sys_spu_initialize, 6 raw SPUs
 ok sys_spu_initialize, 1 raw SPU
+ok spu printf callbacks kept
+ok spu printf callbacks cleared
 [exit 0]

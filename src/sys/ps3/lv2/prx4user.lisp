@@ -400,5 +400,4 @@
   "_sys_malloc" "_sys_free" "_sys_memalign" "_sys_heap_create_heap" "_sys_heap_malloc"
   "_sys_strcmp" "_sys_strncmp" "_sys_strcpy" "_sys_strncpy" "_sys_strcat"
   "sys_prx_load_module" "sys_prx_start_module" "sys_prx_stop_module" "sys_prx_unload_module"
-  "sys_prx_register_library" "sys_prx_get_module_list"
-  "_sys_spu_printf_initialize" "_sys_spu_printf_finalize")
+  "sys_prx_register_library" "sys_prx_get_module_list")
