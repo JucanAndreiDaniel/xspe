@@ -220,6 +220,51 @@ bfc r0, #0, #32: r0                          00000000
 ubfx r0, r1, #4, #8: r0                      00000067
 sbfx r0, r1, #28, #4: r0                     FFFFFFF8
 sbfx r0, r1, #0, #32: r0                     80000001
+adds r0, r1, #3: r0                          00000008
+  nzcv                                       00000000
+adds r2, #255: r2                            00000100
+subs r0, r1, r2: r0                          00000000
+  nzcv: Z C                                  00000006
+add r8, r9: r8                               00000003
+  nzcv kept                                  00000000
+add pc, r0: npc: pc + 4 + 0x11, bit 0 cleared 00001014
+  T kept                                     00000001
+mov r8, r1: r8                               00000ABC
+movs r0, r1: r0                              80000000
+  nzcv: N, C V kept                          0000000B
+lsrs r0, r1, #32: r0                         00000000
+  nzcv: Z C                                  00000006
+lsls r0, r1, #31: r0                         80000000
+  nzcv: N C                                  0000000A
+asrs r0, r1: r0: by 40                       FFFFFFFF
+rors r0, r1: r0                              80000000
+  nzcv: N                                    00000008
+rsbs r0, r1, #0: r0                          FFFFFFFF
+mvns r0, r1: r0                              FFFFFFFF
+add r0, sp, #8: r0                           00008008
+sub sp, #16: sp                              00007FF0
+add sp, r1: sp                               00008010
+adr r0, #4: r0: Align(pc + 4, 4) + 4         00001008
+add.w r0, r1, #0x00ff00ff: r0                00FF0100
+ands.w r0, r1, #0x80000000: r0               80000000
+  nzcv: N, C of the rotation                 0000000A
+ands.w r0, r1, #0xff: r0                     00000000
+  nzcv: Z, C kept                            00000006
+addw r0, r1, #4095: r0                       00001000
+subw r0, sp, #1: r0                          00007FFF
+orn r0, r1, #0: r0                           FFFFFFFF
+movw r0, #0xbeef: r0                         0000BEEF
+movt r0, #0xdead: r0                         DEADBEEF
+add.w r0, r1, r2, lsl #3: r0                 00000011
+rsb.w r0, r1, r2, asr #1: r0: 4 - 1          00000003
+lsl.w r0, r1, r2: r0                         80000000
+asrs.w r0, r1, r2: r0                        FFFFFFFF
+  nzcv: N C                                  0000000A
+  nzcv: Z C                                  00000006
+  nzcv: Z                                    00000006
+subs pc, lr, #4: an exception return at EL0  00000002
 221 A32 encodings, 221 with semantics
+206 T32 encodings, 47 with semantics
+81 T16 encodings, 37 with semantics
 PASS
 [exit 0]

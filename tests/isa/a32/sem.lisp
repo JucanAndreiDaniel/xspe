@@ -1,7 +1,8 @@
-;; A32 on sample values. Each case is a word that llvm-mc (LLVM 23.1.5,
-;; --triple=armv8a -show-encoding) gave for the assembly above it, or the
-;; fields of one it refuses (an UNPREDICTABLE encoding), decoded by the
-;; description and run once by the step at the pc 0x1000; the values are
+;; A32, T32 and T16 on sample values. Each case is a word that llvm-mc
+;; (LLVM 23.1.5, --triple=armv8a or thumbv8a -show-encoding) gave for the
+;; assembly above it, or the fields of one it refuses (an UNPREDICTABLE
+;; encoding), decoded by the description and run by the step at the pc
+;; 0x1000 (a Thumb case's halfwords may hold an IT block); the values are
 ;; the Arm ARM's rules (the Sail of sail-arm's instrs32.sail, which
 ;; gen/stubs.lisp quotes), worked out by hand. The state carries over from
 ;; one case to the next, as a program's would.
@@ -37,6 +38,27 @@
   (setf (arm-exc *cpu*) 0 (arm-pc *cpu*) +p+)
   (wmem 32 +p+ word)
   (arm-step *cpu*))
+
+(defun itstate-of () (logior (ash (ldb (byte 6 10) (arm-cpsr *cpu*)) 2) (ldb (byte 2 25) (arm-cpsr *cpu*))))
+
+;; HALVES at +P+ in Thumb, outside an IT block, the first instruction
+;; decoding as NAME; STEPS steps, none after one that raises
+(defun run-t (halves name &optional (steps 1))
+  (let* ((h0 (first halves))
+         (wide (>= (ash h0 -11) #b11101))
+         (set (if wide 't32 't16))
+         (i (if wide (t32-decode (logior (ash h0 16) (second halves))) (t16-decode h0))))
+    (unless (= i (insn-index (find name (isa-insns (find-isa set)) :key #'insn-name)))
+      (format t "~4,'0X does not decode as ~A~%" h0 name)
+      (incf *fails*)))
+  (setf (arm-cpsr *cpu*) (dpb 1 (byte 1 5) (dpb 0 (byte 6 10) (dpb 0 (byte 2 25) (arm-cpsr *cpu*)))))
+  (setf (arm-exc *cpu*) 0 (arm-pc *cpu*) +p+)
+  (let ((a +p+))
+    (dolist (h halves)
+      (mem-write 16 a h :le)
+      (setq a (+ a 2))))
+  (dotimes (k steps)
+    (when (= (arm-exc *cpu*) 0) (arm-step *cpu*))))
 
 ;;; ---- data processing
 ;; add r1, r2, #1
@@ -711,6 +733,147 @@
 (run #xE7BF0051 'sbfx-a1)
 (want "sbfx r0, r1, #0, #32: r0" (rr 0) #x80000001)
 
-(format t "~D A32 encodings, ~D with semantics~%"
-        (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
+;;; ---- Thumb data processing
+;; adds r0, r1, #3
+(setr 1 5) (flags 0)
+(run-t '(#x1CC8) 'add-i-t1)
+(want "adds r0, r1, #3: r0" (rr 0) 8)
+(want "  nzcv" (nzcv) 0)
+;; adds r2, #255
+(setr 2 1)
+(run-t '(#x32FF) 'add-i-t2)
+(want "adds r2, #255: r2" (rr 2) 256)
+;; subs r0, r1, r2
+(setr 1 3) (setr 2 3)
+(run-t '(#x1A88) 'sub-r-t1)
+(want "subs r0, r1, r2: r0" (rr 0) 0)
+(want "  nzcv: Z C" (nzcv) #b0110)
+;; add r8, r9
+(setr 8 1) (setr 9 2) (flags 0)
+(run-t '(#x44C8) 'add-r-t2)
+(want "add r8, r9: r8" (rr 8) 3)
+(want "  nzcv kept" (nzcv) 0)
+;; add pc, r0
+(setr 0 #x11)
+(run-t '(#x4487) 'add-r-t2)
+(want "add pc, r0: npc: pc + 4 + 0x11, bit 0 cleared" (arm-pc *cpu*) #x1014)
+(want "  T kept" (tbit) 1)
+;; mov r8, r1
+(setr 1 #xABC)
+(run-t '(#x4688) 'mov-r-t1)
+(want "mov r8, r1: r8" (rr 8) #xABC)
+;; movs r0, r1
+(setr 1 #x80000000) (flags #b0011)
+(run-t '(#x0008) 'mov-r-t2)
+(want "movs r0, r1: r0" (rr 0) #x80000000)
+(want "  nzcv: N, C V kept" (nzcv) #b1011)
+;; lsrs r0, r1, #32
+(setr 1 #x80000000) (flags 0)
+(run-t '(#x0808) 'lsr-i-t1)
+(want "lsrs r0, r1, #32: r0" (rr 0) 0)
+(want "  nzcv: Z C" (nzcv) #b0110)
+;; lsls r0, r1, #31
+(setr 1 3)
+(run-t '(#x07C8) 'lsl-i-t1)
+(want "lsls r0, r1, #31: r0" (rr 0) #x80000000)
+(want "  nzcv: N C" (nzcv) #b1010)
+;; asrs r0, r1
+(setr 0 #x80000000) (setr 1 40)
+(run-t '(#x4108) 'asr-r-t1)
+(want "asrs r0, r1: r0: by 40" (rr 0) #xFFFFFFFF)
+;; rors r0, r1
+(setr 0 1) (setr 1 1)
+(run-t '(#x41C8) 'ror-r-t1)
+(want "rors r0, r1: r0" (rr 0) #x80000000)
+;; cmp r8, r9
+(setr 8 1) (setr 9 2)
+(run-t '(#x45C8) 'cmp-r-t2)
+(want "  nzcv: N" (nzcv) #b1000)
+;; rsbs r0, r1, #0
+(setr 1 1)
+(run-t '(#x4248) 'rsb-i-t1)
+(want "rsbs r0, r1, #0: r0" (rr 0) #xFFFFFFFF)
+;; mvns r0, r1
+(setr 1 0)
+(run-t '(#x43C8) 'mvn-r-t1)
+(want "mvns r0, r1: r0" (rr 0) #xFFFFFFFF)
+;; add r0, sp, #8
+(setr 13 #x8000)
+(run-t '(#xA802) 'add-sp-i-t1)
+(want "add r0, sp, #8: r0" (rr 0) #x8008)
+;; sub sp, #16
+(setr 13 #x8000)
+(run-t '(#xB084) 'sub-sp-i-t1)
+(want "sub sp, #16: sp" (rr 13) #x7FF0)
+;; add sp, r1
+(setr 13 #x8000) (setr 1 #x10)
+(run-t '(#x448D) 'add-sp-r-t2)
+(want "add sp, r1: sp" (rr 13) #x8010)
+;; adr r0, #4
+(run-t '(#xA001) 'adr-t1)
+(want "adr r0, #4: r0: Align(pc + 4, 4) + 4" (rr 0) #x1008)
+;; add.w r0, r1, #0x00ff00ff
+(setr 1 1)
+(run-t '(#xF101 #x10FF) 'add-i-t3)
+(want "add.w r0, r1, #0x00ff00ff: r0" (rr 0) #x00FF0100)
+;; ands.w r0, r1, #0x80000000
+(setr 1 #xFFFFFFFF) (flags 0)
+(run-t '(#xF011 #x4000) 'and-i-t1)
+(want "ands.w r0, r1, #0x80000000: r0" (rr 0) #x80000000)
+(want "  nzcv: N, C of the rotation" (nzcv) #b1010)
+;; ands.w r0, r1, #0xff
+(setr 1 #x100) (flags #b0010)
+(run-t '(#xF011 #x00FF) 'and-i-t1)
+(want "ands.w r0, r1, #0xff: r0" (rr 0) 0)
+(want "  nzcv: Z, C kept" (nzcv) #b0110)
+;; addw r0, r1, #4095
+(setr 1 1)
+(run-t '(#xF601 #x70FF) 'add-i-t4)
+(want "addw r0, r1, #4095: r0" (rr 0) #x1000)
+;; subw r0, sp, #1
+(setr 13 #x8000)
+(run-t '(#xF2AD #x0001) 'sub-sp-i-t3)
+(want "subw r0, sp, #1: r0" (rr 0) #x7FFF)
+;; orn r0, r1, #0
+(setr 1 5)
+(run-t '(#xF061 #x0000) 'orn-i-t1)
+(want "orn r0, r1, #0: r0" (rr 0) #xFFFFFFFF)
+;; movw r0, #0xbeef
+(run-t '(#xF64B #x60EF) 'mov-i-t3)
+(want "movw r0, #0xbeef: r0" (rr 0) #xBEEF)
+;; movt r0, #0xdead
+(run-t '(#xF6CD #x60AD) 'movt-t1)
+(want "movt r0, #0xdead: r0" (rr 0) #xDEADBEEF)
+;; add.w r0, r1, r2, lsl #3
+(setr 1 1) (setr 2 2)
+(run-t '(#xEB01 #x00C2) 'add-r-t3)
+(want "add.w r0, r1, r2, lsl #3: r0" (rr 0) 17)
+;; rsb.w r0, r1, r2, asr #1
+(setr 1 1) (setr 2 8)
+(run-t '(#xEBC1 #x0062) 'rsb-r-t1)
+(want "rsb.w r0, r1, r2, asr #1: r0: 4 - 1" (rr 0) 3)
+;; lsl.w r0, r1, r2
+(setr 1 1) (setr 2 31)
+(run-t '(#xFA01 #xF002) 'lsl-r-t2)
+(want "lsl.w r0, r1, r2: r0" (rr 0) #x80000000)
+;; asrs.w r0, r1, r2
+(setr 1 #x80000000) (setr 2 32) (flags 0)
+(run-t '(#xFA51 #xF002) 'mov-rr-t2)
+(want "asrs.w r0, r1, r2: r0" (rr 0) #xFFFFFFFF)
+(want "  nzcv: N C" (nzcv) #b1010)
+;; cmp.w r1, #256
+(setr 1 256)
+(run-t '(#xF5B1 #x7F80) 'cmp-i-t2)
+(want "  nzcv: Z C" (nzcv) #b0110)
+;; teq.w r1, r2
+(setr 1 3) (setr 2 3)
+(run-t '(#xEA91 #x0F02) 'teq-r-t1)
+(want "  nzcv: Z" (nzcv) #b0110)
+;; subs pc, lr, #4
+(run-t '(#xF3DE #x8F04) 'sub-i-t5)
+(want "subs pc, lr, #4: an exception return at EL0" (arm-exc *cpu*) +exc-unpredictable+)
+
+(dolist (set '(a32 t32 t16))
+  (format t "~D ~A encodings, ~D with semantics~%"
+          (count set (a32-encodings) :key #'third) set (length (isa-insns (find-isa set)))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

@@ -24,6 +24,7 @@ functions; each encoding adds its decode.
 | `sys.lisp` | MRS and MSR (the APSR), the hints (NOP, YIELD, WFE, WFI, SEV, SEVL, PLD, PLI), SVC, BKPT, UDF; A32's encodings |
 | `sat.lisp` | SSAT, USAT, SSAT16, USAT16, QADD, QSUB, QDADD, QDSUB; the 36 parallel adds and subtracts (S, Q, SH, U, UQ, UH of ADD16, ASX, SAX, SUB16, ADD8, SUB8); SEL, USAD8, USADA8, PKHBT, PKHTB; A32's encodings |
 | `ext.lisp` | SXTB, SXTH, UXTB, UXTH, their A forms and 16 forms, CLZ, RBIT, REV, REV16, REVSH, BFC, BFI, SBFX, UBFX; A32's encodings |
+| `thumb-int.lisp` | T32's and T16's data processing: their decode on int.lisp's execute functions (T16's flags outside an IT block only, the high registers, the shifts) |
 | `exec.lisp` | the executors and decoders of the three sets, the step (A32 or Thumb by CPSR.T, the IT block's advance) and the run loop |
 
 Tests (`tests/isa/a32`): `a32_sem` runs words that `llvm-mc` encoded (an
