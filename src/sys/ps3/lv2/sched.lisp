@@ -187,7 +187,8 @@
                    ((= r 2) (setq *sched-stop* sched-stop-syscall-unknown)))))
           (t
            (setq ran (sched-step cpu (- budget n)))
-           (when (/= (ppu-exc cpu) 0) (setq *sched-stop* sched-stop-exception)))))
+           (when (/= (ppu-exc cpu) 0) (setq *sched-stop* sched-stop-exception))))
+        (unless (= *watch-len* 0) (watch-check watch-ppu (ppu-thread-id slot) pc)))
       (setq n (+ n ran) *sched-steps* (wrap 64 (+ *sched-steps* ran)))
       (cond ((= *hle-stop* hle-stop-thread) (setq *hle-stop* hle-stop-none))
             ((= *hle-stop* hle-stop-process) (setq *sched-stop* sched-stop-exit))))
@@ -303,6 +304,7 @@
       (setq *sched-stop* sched-stop-max-steps)
       (return))
     (plat-tick)                         ; the RSX, vblanks, audio, handlers
+    (unless (= *watch-len* 0) (watch-check watch-platform 0 0))
     (sched-expire (clock-now))
     (let ((slot (sched-pick)))
       (cond

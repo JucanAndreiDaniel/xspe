@@ -25,6 +25,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `timer.lisp` | current time, `sys_timer_usleep`/`sleep`, timers |
 | `mmapper.lisp` | the mmapper: address areas, memory objects mapped into them (syscalls and sysPrxForUser's wrappers) |
 | `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit(spawn), libc bits |
+| `watch.lisp` | the kit's `--watch`: each write to a few bytes of guest memory, its writer and pc |
 | `sched.lisp` | the scheduler: `sched-run` |
 | `sysutil.lisp` | cellSysutil callbacks + system params, cellSysmodule |
 | `vidout.lisp`, `pad.lisp`, `gcmsys.lisp`, `fs.lisp` | cellVideoOut, cellPad (sys_io), cellGcmSys, cellFs (sys_fs) |

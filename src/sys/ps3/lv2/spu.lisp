@@ -160,7 +160,8 @@
   (let ((cpu (spu-cpu slot)))
     (spu-line-lost cpu)
     (spu-owner-events slot)
-    (let ((n (isa.spu:spu-run cpu budget)) (status (isa.spu:spu-status cpu)))
+    (let ((n (if (= *watch-len* 0) (isa.spu:spu-run cpu budget) (spu-run-watched slot budget)))
+          (status (isa.spu:spu-status cpu)))
       (spu-owner-events slot)
       (setq *spu-ran* (wrap 64 (+ *spu-ran* n)))
       (cond ((logtest status isa.spu:+spu-halted+)
@@ -171,6 +172,19 @@
              (setf (aref *spu-state* slot) spu-parked)
              (spu-owner-stop slot 0)))
       n)))
+
+(defun spu-run-watched (slot budget)
+  "run SLOT an instruction at a time for at most BUDGET, checking the watch
+   (watch.lisp) after each -> how many ran"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
+  (let ((cpu (spu-cpu slot)) (n 0) (more 1))
+    (declare (type (unsigned-byte 64) n) (type (unsigned-byte 1) more))
+    (loop while (and (= more 1) (< n budget)) do
+      (let* ((pc (isa.spu:spu-pc cpu)) (k (isa.spu:spu-run cpu 1)))
+        (setq n (+ n k))
+        (watch-check watch-spu slot pc)
+        (when (or (= k 0) (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-running+))) (setq more 0))))
+    n))
 
 (defun spu-owner-stop (slot halted)
   "tell SLOT's owner that its SPU stopped (HALTED 0) or halted (1)"
@@ -201,7 +215,9 @@
     (declare (type (unsigned-byte 64) most))
     (dotimes (i spu-max)
       (when (= (aref *spu-state* i) spu-running)
-        (setq most (max most (spu-run-slot i budget)))))
+        (setq most (max most (spu-run-slot i budget)))
+        ;; what the SPU's owner (the HLE's SPU kernel) wrote for it
+        (unless (= *watch-len* 0) (watch-check watch-platform 0 0))))
     most))
 
 (defun spu-report ()

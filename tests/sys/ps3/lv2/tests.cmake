@@ -7,6 +7,15 @@ foreach(t nid calls libs trap audio game sync2 save gcm sysdev pngdec jpgdec mma
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 
+# The watch on guest memory: a PPU thread's stores, an SPU's DMA put, a write beside the range.
+xspe_eval_test(hle_watch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
+    ${hle_tests}/schedprg.lisp ${hle_tests}/watch.lisp)
+# The kit's --watch refuses a malformed value, naming it.
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
+    add_test(NAME kit_watch_cli
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${hle_tests}/watchcli.cmake)
+endif()
+
 # The scheduler: multi-thread programs and every LV2 synchronization object.
 xspe_eval_test(hle_sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/schedprg.lisp ${hle_tests}/sched.lisp)
