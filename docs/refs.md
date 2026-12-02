@@ -524,6 +524,14 @@ code is never translated or copied. Cite the file and the commit.
     registers, the taskset system calls), `SPUThread.cpp` (an SPU thread's
     send_event and throw_event through its mailboxes, the event's source
     and data).
+  * SPURS LF queues (src/sys/ps3/lv2/spurs.lisp): `Modules/cellSync.h`,
+    `Modules/cellSync.cpp` (the CellSyncLFQueue layout, its checks and its
+    initial state per direction). RPCS3 leaves the ANY2ANY push and pop
+    unimplemented; the ANY2ANY protocol the HLE follows (pointers, the
+    waiter word and slots, which waiter a push signals) was measured
+    instead, by running a game task's own libsync code (getting and
+    completing a pop pointer) in an SPU interpreter on queue states, and
+    checking 1627 pops and 472 waits against a model of the push.
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

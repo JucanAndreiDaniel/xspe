@@ -18,4 +18,22 @@ ok detach port 5
 ok port 5 free
 ok join
 ok joined taskset is gone
+ok second taskset, workload 1
+ok queue: ANY2ANY, 2 entries of 16 bytes
+ok attach
+ok push to no queue
+ok push from a buffer not aligned
+ok task C waits
+ok push 1: entry 0, both push pointers 1, the waiter signalled (signalled 1)
+ok task C read entry 0
+ok push 2: entry 1, the waiter of slot 14 signalled, signalled 29 -> 0
+ok task D read entry 1
+ok full: AGAIN, nothing written
+ok full, blocking: the call retries
+ok pointer 2 is entry 0; no waiter left to signal
+ok another push still open: AGAIN
+ok pointer 3 is entry 1, then both wrap to 0
+spurs: LF queue 0020D200 has direction 1; the HLE pushes to ANY2ANY (3) queues only, so the push answers 00000000
+ok push to a PPU2SPU queue: not in the HLE, the unimplemented result
+ok join the second taskset
 [exit 0]
