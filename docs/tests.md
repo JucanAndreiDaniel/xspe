@@ -140,3 +140,28 @@ which `cmake --build build` builds with everything else.
   `mkps5.c` writes an executable of ours (an ELF, and the same in a SELF
   with the PS5's magic), which the binary loads, links and stops at the
   entry point of.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` builds and tests each machine (`ps3`, `ps1`, `ps2`) on GitHub's Ubuntu runners with
+Clang, on every pull request and every push to main. The GPU tests run on lavapipe, Mesa's Vulkan on the CPU.
+CPM's sources, the built FFmpeg (`XSPE_DEPS_CACHE`) and ccache are kept between runs.
+
+A pull request runs the suite its change calls for. `tools/ci/suite-set.py` configures the change's tree and
+its base's, reads from each what every test reads (the files and folders its command line names, ctil's
+sources, what the build reads to make a generated input) and what the build reads (`ninja -t inputs`, the
+configure step's files), and compares them with the changed files:
+
+* `ps3` always runs; `ps1` and `ps2` run when a file their build or tests read changed, or one of their tests
+  changed.
+* The heavy tests (`HEAVY` in the script: `isel_prove`, `isel_synth`, `isel_egraph`, `isel_ppu`, `rec_enc`,
+  `rec_diff`, `rec_bench`, `all_areas`, each over 5 minutes) run when a file they read changed, or their command
+  line changed; the rest of the suite always runs.
+* Where a test's inputs cannot be read, or there is no base, the areas decide instead (`AREA_HEAVY`,
+  `AREA_SHARED`).
+
+The choice and its reasons open each job's summary. A push to main, the `ci: full` label, a manual run with
+`full`, or a change to the CI itself (`.github/`, `tools/ci/`) runs everything. `ci_suite_set` tests the
+choices on fixed trees.
+
+Tests that fail for an open issue are left out by name (`KNOWN_FAILURES` in the workflow, with the issue).

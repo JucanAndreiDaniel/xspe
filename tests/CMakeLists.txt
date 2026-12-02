@@ -244,4 +244,6 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME claude_ste100 COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/.claude/skills/ste100/check.py --all)
     add_test(NAME claude_ste100_checker COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/skills/ste100/test/test-check.sh)
     add_test(NAME claude_guard COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/hooks/test-guard.sh)
+    # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
+    add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
 endif()
