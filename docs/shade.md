@@ -150,11 +150,27 @@ generated emitter (`RSXSPV-LANE-<NAME>`) branches on it when the
 instruction is translated. `isel_rsxspvlane` checks each cover against
 its lane function on every choice and on special and random lanes.
 
+The steps on whole vectors are matched with a vec4 kind. A source's
+swizzle and modifiers (`VP-OPERAND-VALUE`, `FP-OPERAND-VALUE`) and a
+result's masked, conditional write (`SHADE-WRITE-MERGE`, its condition the
+lane function `SHADE-COND-LANE`) are vector functions (`DEFVEC`,
+src/core/shade.lisp), and the interpreters call them. Their cover keeps a
+vector a v4f32 id: VEC4-SWIZZLE is an `OpVectorShuffle` of the vector
+with itself, VEC4-MERGE with a mask of choices an `OpVectorShuffle` of two
+vectors, and a merge under the condition an `OpSelect` on the v4bool of
+SHADE-COND-LANE (a :bool lane cover), merged under the mask. A VMAP's
+lambda is covered as a lane. The selector and the mask are the
+instruction's choices: the generated emitter (`RSXSPV-VEC-<NAME>`)
+computes the literals from them. `isel_rsxspvvec` checks the shuffle and
+the select against SPIR-V's own semantics on every selector and mask, and
+each cover against its function on every choice. The register reads
+themselves (a temporary, an input, a constant) stay the translator's.
+
 ### Written by hand (`rsxspvt.lisp`), and why
 
 | What | Why |
 |---|---|
-| register reads and swizzles, the writeback's masks and conditions | shared by every operation; they are the semantics' own helpers spelt in SPIR-V |
+| register reads (temporaries, inputs, constants, the half registers' packing), the choice of destination | where a value lives, not what it is |
 | DP2/DP3/DP4/DPH/DP2A, DST, LIT/LIF, EXP/LOG, NRM, REFL, BEM | not lane maps (lanes read other lanes); written over `SPS-DOT` and composites |
 | ARL | an integer result in the address registers |
 | packing (PK*/UP*), DDX/DDY, texture samples | no SPIR-V semantics to match (images, derivatives, packing) |
@@ -189,6 +205,7 @@ program's constants (read from guest memory at their slots), and binds them.
 | `rsx_vp`, `rsx_fp` | decoders on every operation, listings of GTA SA's programs (`tests/isa/rsx/gta`), the interpreters (branches, loops, aliasing) |
 | `isel_rsxspv` | the plans, each tile's normal form against the SPIR-V semantics, each covering against the RSX semantics |
 | `isel_rsxspvlane` | the lane functions' covers: every choice covered, each against its lane function on special and random lanes, and against the precision functions they replaced |
+| `isel_rsxspvvec` | the vector functions' covers: the shuffle and the select against SPIR-V's semantics on every selector and mask, each cover against its function on every choice and on special and random vectors |
 | `isel_rsxspv_val` | 112 modules (every operation, control flow, precisions, texture kinds, state variants, GTA's programs) through `spirv-val` |
 | `lower_rsxspv` | the translator lowered to C on GTA's programs |
 | `isel_rsxspv_gpu` | 52 random and structured programs, the interpreters against the device (compute harness, `tests/isel/gpurun.c`) |

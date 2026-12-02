@@ -1,8 +1,8 @@
 vp-vnop 730 words
 vp-vmov 753 words
 vp-vmul 781 words
-vp-vadd 766 words
-vp-vmad 794 words
+vp-vadd 786 words
+vp-vmad 814 words
 vp-vdp3 838 words
 vp-vdph 848 words
 vp-vdp4 858 words
@@ -36,8 +36,8 @@ vp-ssin 740 words
 vp-scos 740 words
 vp-spsh 702 words (1 not translated)
 vp-spop 702 words (1 not translated)
-vp-modifiers 1144 words
-vp-flow 1211 words
+vp-modifiers 1133 words
+vp-flow 1231 words
 fp-nop 387 words
 fp-mov 412 words
 fp-mul 474 words

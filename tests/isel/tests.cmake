@@ -24,6 +24,9 @@ set_tests_properties(isel_rsxspv_val PROPERTIES LABELS golden)
 xspe_eval_test(isel_rsxshape ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxshape.lisp)
 # the lane functions around an operation (precisions, modifiers, scale) covered, against their meaning
 xspe_eval_test(isel_rsxspvlane ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxspvlane.lisp)
+# the vector functions around an operation (operand swizzle, masked and conditional write) covered, against
+# their meaning and SPIR-V's
+xspe_eval_test(isel_rsxspvvec ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxspvvec.lisp)
 xspe_lower_test(rsxspv ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
 # differential GPU tests: random and structured programs, the interpreters against the device
 find_library(XSPE_VULKAN_LIB vulkan)

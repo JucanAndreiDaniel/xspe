@@ -11,7 +11,9 @@
 ;;;;
 ;;;; The lane-wise steps around an operation (a fragment source's modifiers
 ;;;; and precision, a result's scale and precision: fp.lisp's lane functions)
-;;;; are matched at build time too (RSXSPV-LANE-<NAME>, rsxspv.lisp).
+;;;; are matched at build time too (RSXSPV-LANE-<NAME>, rsxspv.lisp), and so
+;;;; are the steps on whole vectors (a source's swizzle and modifiers, a
+;;;; result's masked, conditional write: RSXSPV-VEC-<NAME>).
 ;;;;
 ;;;; What is written by hand (docs/shade.md lists it with the reason):
 ;;;;   - the parts every instruction shares: register reads and swizzles, the
@@ -258,9 +260,29 @@
   (declare (type rsx-shade rs) (type u32 lanes))
   (if (= lanes 0) (isa.spirv::sps-const (rss-sh rs) 4 1) (isa.spirv::sps-any (rss-sh rs) lanes)))
 
-(defun rsxspv-store (rs bank i v mask lanes)
-  (declare (type rsx-shade rs) (type u8 bank) (type u32 i v lanes) (type (unsigned-byte 4) mask))
-  (isa.spirv::sps-store-masked (rss-sh rs) bank i v mask lanes))
+(defun rsxspv-write-cond (condp code ccreg csel)
+  "a write's condition, packed: CONDP (0: none), its CODE (SHADE-COND-LANE), the condition register, its swizzle"
+  (declare (type u1 condp ccreg) (type (unsigned-byte 3) code) (type (unsigned-byte 8) csel))
+  (logior (ash condp 12) (ash code 9) (ash ccreg 8) csel))
+
+(defun rsxspv-merge (rs old v mask wc)
+  "the register OLD (an id) with V written in the lanes of MASK where the write condition WC holds
+   (RSXSPV-VEC-SHADE-WRITE-MERGE: SHADE-WRITE-MERGE as matched)"
+  (declare (type rsx-shade rs) (type u32 old v wc) (type (unsigned-byte 4) mask))
+  (let* ((sh (rss-sh rs)) (condp (ldb (byte 1 12) wc)) (code (ldb (byte 3 9) wc))
+         ;; the condition register only where the condition is read
+         (cc (if (and (= condp 1) (/= code 0) (/= code 7)) (isa.spirv::sps-load sh 1 (ldb (byte 1 8) wc)) old)))
+    (rsxspv-vec-shade-write-merge sh old v mask cc (ldb (byte 8 0) wc) code condp)))
+
+(defun rsxspv-store (rs bank i v mask wc)
+  "register I of BANK := V in the lanes of MASK where the write condition WC holds (RSXSPV-MERGE); no
+   store when no lane can be written, no load of the register when every lane is"
+  (declare (type rsx-shade rs) (type u8 bank) (type u32 i v wc) (type (unsigned-byte 4) mask))
+  (let ((sh (rss-sh rs)) (condp (ldb (byte 1 12) wc)) (code (ldb (byte 3 9) wc)))
+    (cond ((or (= mask 0) (and (= condp 1) (= code 0))) nil)
+          ((and (= mask 15) (or (= condp 0) (= code 7))) (isa.spirv::sps-store sh bank i v))
+          (t (isa.spirv::sps-store sh bank i (rsxspv-merge rs (isa.spirv::sps-load sh bank i) v mask wc))))
+    nil))
 
 ;;; ---- the vertex program --------------------------------------------------------------------------
 
@@ -285,10 +307,8 @@
                             (isa.spirv::sps-uniform sh 0 i)))
                          ((< csrc 468) (isa.spirv::sps-uniform sh 0 (isa.spirv::sps-i32 sh csrc)))
                          (t (isa.spirv::sps-splat sh 0.0))))
-                (otherwise (isa.spirv::sps-splat sh 0.0))))
-         (v (isa.spirv::sps-swizzle sh raw (isa.rsx:vp-swizzle-sel operand)))
-         (v (if (= abs 1) (isa.spirv::sps-abs sh v) v)))
-    (if (logbitp 16 operand) (isa.spirv::sps-neg sh v) v)))
+                (otherwise (isa.spirv::sps-splat sh 0.0)))))
+    (rsxspv-vec-vp-operand-value sh raw (isa.rsx:vp-swizzle-sel operand) abs (ldb (byte 1 16) operand))))
 
 (defun rsxspv-vp-lanes (rs insn)
   "the condition of a conditional write, or 0 (always)"
@@ -307,7 +327,8 @@
          (at (if (= sca 1) 17 13))
          (mask (logior (ldb (byte 1 (+ at 3)) insn) (ash (ldb (byte 1 (+ at 2)) insn) 1)
                        (ash (ldb (byte 1 (+ at 1)) insn) 2) (ash (ldb (byte 1 at) insn) 3)))
-         (lanes (rsxspv-vp-lanes rs insn))
+         (lanes (rsxspv-write-cond (ldb (byte 1 109) insn) (ldb (byte 3 106) insn) (ldb (byte 1 121) insn)
+                                   (isa.rsx::vp-cond-sel insn)))
          (dst (ldb (byte 5 2) insn)) (vres (ldb (byte 1 126) insn)) (ccs (ldb (byte 1 121) insn)))
     (if (= sca 0)
         (let ((dtmp (ldb (byte 6 111) insn)))
@@ -768,8 +789,7 @@
           ((rsxspv-mixed-p rs (ash index -1))
            (unless (= mask 0)
              (let* ((m (isa.spirv::sps-m sh)) (old (rsxspv-h-read-packed rs index))
-                    (new (isa.spirv::sps-merge sh old v mask))
-                    (new (if (= lanes 0) new (isa.spirv::sps-select sh lanes new old)))
+                    (new (rsxspv-merge rs old v mask lanes))
                     (v2 (isa.spirv::sps-t-v2f32 sh))
                     (pa (rsxspv-f32-of rs (isa.spirv::sps-glsl sh PackHalf2x16 (isa.spirv::sps-t-u32 sh)
                                                               (isa.spirv:spv-op m OpVectorShuffle v2 :new new new 0 1))))
@@ -851,8 +871,7 @@
                 (otherwise (isa.spirv::sps-splat sh 0.0))))
          ;; the 3-bit field again: ctil types a variable set in a branch (the inputs' SETQ) as any integer
          (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 (ldb (byte 3 0) prec))))
-    (rsxspv-lane-fp-operand-lane sh (isa.spirv::sps-swizzle sh raw (ldb (byte 8 9) operand)) prec abs
-                                 (ldb (byte 1 17) operand))))
+    (rsxspv-vec-fp-operand-value sh raw (ldb (byte 8 9) operand) prec abs (ldb (byte 1 17) operand))))
 
 (defun rsxspv-fp-lanes (rs insn)
   (declare (type rsx-shade rs) (type (unsigned-byte 128) insn))
@@ -868,7 +887,8 @@
   "FP-WRITE-RESULT of the value id V"
   (declare (type rsx-shade rs) (type (unsigned-byte 128) insn) (type u32 v))
   (unless (= (ldb (byte 3 82) insn) 0)
-    (let* ((sh (rss-sh rs)) (lanes (rsxspv-fp-lanes rs insn))
+    (let* ((sh (rss-sh rs))
+           (lanes (rsxspv-write-cond 1 (ldb (byte 3 82) insn) (ldb (byte 1 95) insn) (ldb (byte 8 85) insn)))
            (scale (ldb (byte 3 60) insn))
            (mask (ldb (byte 4 105) insn)) (ccm (ldb (byte 1 94) insn)) (setcc (ldb (byte 1 104) insn)))
       (if (= (ldb (byte 1 126) insn) 1)

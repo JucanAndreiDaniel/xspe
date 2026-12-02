@@ -353,3 +353,156 @@
                *rsxspv-lanes*)))
 
 (define-rsxspv-lanes)
+
+;;; ---- the vector functions ---------------------------------------------------------------------------
+;;; The translator's steps on whole vectors (shade.lisp's DEFVECs: a source's
+;;; swizzle and modifiers, a result's masked and conditional write) covered
+;;; with a vec4 kind: a vector stays a v4f32 id, its operations the SPIR-V
+;;; ones on whole vectors, each priced by the cost model:
+;;;   (vec4-swizzle v sel)                       OpVectorShuffle v v, SEL's four components
+;;;   (vec4-merge old new mask)                  OpVectorShuffle old new, MASK's lanes from NEW
+;;;   (vec4-merge old new (logand mask (shade-cond-mask cc sel a b c)))
+;;;       the conditional lanes an OpSelect on the v4bool of SHADE-COND-LANE (a :bool lane cover on
+;;;       cc swizzled), merged into OLD under MASK
+;;;   (vmap 32 (lambda (x) body) v)              BODY covered as a lane (the lane functions inlined)
+;;; and IF over the choices alone, a branch of the emitter. A selector or a mask is the
+;;; instruction's choice too: the emitter computes the literals from it. tests/isel/rsxspvvec.lisp
+;;; checks the vector operations against SPIR-V's own semantics (every selector, every mask) and
+;;; each cover against its DEFVEC. (RSXSPV-VEC-<NAME> sh vec... choice...) -> the v4f32 id.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(rsxspv-vec-plan rsxspv-vec-value *rsxspv-vecs*))
+
+  (defparameter *rsxspv-vecs* '(isa.rsx::vp-operand-value isa.rsx::fp-operand-value core::shade-write-merge)
+    "the vector functions the translator emits")
+
+  (defun rsxspv-inline-lanes (x)
+    "X with the lane functions it calls inlined and float constants as their bits"
+    (cond ((atom x) x)
+          ((eq (car x) 'quote) x)
+          ((eq (car x) 'fconst) (f32-bits (float (third x) 1.0)))
+          ((assoc (car x) *shade-lanes*)
+           (destructuring-bind (params body) (rest (assoc (car x) *shade-lanes*))
+             (rsxspv-inline-lanes (sublis (mapcar #'cons params (mapcar #'rsxspv-inline-lanes (rest x))) body))))
+          (t (mapcar #'rsxspv-inline-lanes x))))
+
+  (defun rsxspv-lane-cover (lane body kind)
+    "-> cost and plan of BODY as a lane of KIND on the lane variable LANE, the other variables static"
+    (with-isel-host ((list :tiles #'rsxspv-lane-tiles :leaf-p #'rsxspv-lane-leaf-p :cost #'spv-tile-cost
+                           :operand #'spv-operand-value :emitter #'spv-emit-step))
+      (let ((*alternatives* nil) (*uwidth-leaf* nil) (*cover-retry-cycles* t)
+            (*static-p* (lambda (test) (not (mentions-p test (list lane))))))
+        (cover (explicit-conditions (canon (rsxspv-inline-lanes body))) kind (list lane) (make-hash-table :test 'equal)))))
+
+  (defun rsxspv-vec-cost (op)
+    (spv-tile-cost op :f32))
+
+  (defun rsxspv-vec-cover (x vecs)
+    "-> cost and plan of the vec4 expression X over the vec4 parameters VECS (the others static), or nil"
+    (labels ((fail () (return-from rsxspv-vec-cover (values nil nil)))
+             (sub (e) (multiple-value-bind (c p) (rsxspv-vec-cover e vecs) (unless c (fail)) (values c p)))
+             (static-p (e) (not (mentions-p e vecs))))
+      (cond
+        ((member x vecs) (values 0 (list :vleaf x)))
+        ((atom x) (fail))
+        ((and (eq (car x) 'if) (static-p (second x)))
+         (multiple-value-bind (ca pa) (sub (third x))
+           (multiple-value-bind (cb pb) (sub (fourth x))
+             (values (max ca cb) (list :vstatic (second x) pa pb)))))
+        ((eq (car x) 'vec4-swizzle)
+         (unless (static-p (third x)) (fail))
+         (multiple-value-bind (c p) (sub (second x))
+           (values (+ c (rsxspv-vec-cost "OpVectorShuffle")) (list :shuffle p (third x)))))
+        ((and (eq (car x) 'vec4-merge) (static-p (fourth x)))
+         (multiple-value-bind (ca pa) (sub (second x))
+           (multiple-value-bind (cb pb) (sub (third x))
+             (values (+ ca cb (rsxspv-vec-cost "OpVectorShuffle")) (list :merge pa pb (fourth x))))))
+        ((and (eq (car x) 'vec4-merge) (consp (fourth x)) (eq (car (fourth x)) 'logand)
+              (static-p (second (fourth x))) (consp (third (fourth x)))
+              (eq (car (third (fourth x))) 'shade-cond-mask))
+         (destructuring-bind (cc sel a b c) (rest (third (fourth x)))
+           (unless (static-p `(,sel ,a ,b ,c)) (fail))
+           (multiple-value-bind (lcost lplan)
+               (rsxspv-lane-cover 'f `(shade-cond-lane f (logior ,a (ash ,b 1) (ash ,c 2))) :bool)
+             (unless lcost (fail))
+             (multiple-value-bind (ca pa) (sub (second x))
+               (multiple-value-bind (cb pb) (sub (third x))
+                 (multiple-value-bind (cc0 pc) (sub cc)
+                   (values (+ ca cb cc0 lcost (* 2 (rsxspv-vec-cost "OpVectorShuffle")) (rsxspv-vec-cost "OpSelect"))
+                           (list :merge pa (list :select (list :lanes lplan (list :shuffle pc sel) 'f) pb pa)
+                                 (second (fourth x))))))))))
+        ((and (eq (car x) 'vmap) (eql (second x) 32) (consp (third x)) (eq (car (third x)) 'lambda)
+              (= (length (second (third x))) 1) (= (length x) 4))
+         (let ((lane (first (second (third x)))))
+           (multiple-value-bind (lcost lplan) (rsxspv-lane-cover lane (third (third x)) :f32)
+             (unless lcost (fail))
+             (multiple-value-bind (c p) (sub (fourth x))
+               (values (+ c lcost) (list :lanes lplan p lane))))))
+        (t (fail)))))
+
+  (defun rsxspv-vec-plan (name)
+    "-> cost and plan of vector function NAME (DEFVEC), and its parameters"
+    (let ((entry (or (assoc name *shade-vecs*) (error "rsxspv: ~S is no vector function (DEFVEC)" name))))
+      (destructuring-bind (params body) (rest entry)
+        (let ((vecs (mapcar #'first (remove-if-not (lambda (p) (eq (second p) 'vec4)) params))))
+          (multiple-value-bind (cost plan) (rsxspv-vec-cover (rsxspv-flat (canon (expand-fmap body))) vecs)
+            (values cost plan params))))))
+
+  (defun rsxspv-vec-value (plan bindings)
+    "PLAN's value on BINDINGS ((variable value) ...): the vector operations by their meaning, a lane
+     plan by its tiles' bodies (RSXSPV-LANE-PLAN-VALUE) lane by lane, a static test evaluated"
+    (labels ((ev (form) (eval `(let ,bindings (declare (ignorable ,@(mapcar #'first bindings))) ,form)))
+             (value (p)
+               (ecase (car p)
+                 (:vleaf (second (assoc (second p) bindings)))
+                 (:vstatic (if (ev (second p)) (value (third p)) (value (fourth p))))
+                 (:shuffle (vec4-swizzle (value (second p)) (ev (third p))))
+                 (:merge (vec4-merge (value (second p)) (value (third p)) (ev (fourth p))))
+                 (:select (let ((b (value (second p))) (n (value (third p))) (o (value (fourth p))))
+                            (vlanes 32 (k) (if (= (lane 32 b k) 1) (lane 32 n k) (lane 32 o k)))))
+                 (:lanes (let ((v (value (third p))) (lane (fourth p)))
+                           (vlanes 32 (k) (rsxspv-lane-plan-value (second p)
+                                                                  (cons (list lane (lane 32 v k)) bindings))))))))
+      (value plan)))
+
+  (defun rsxspv-vec-form (plan)
+    "the form writing PLAN into the module of SH -> the v4f32 id (a v4bool for a condition's lanes)"
+    (ecase (car plan)
+      (:vleaf (second plan))
+      (:vstatic `(if ,(second plan) ,(rsxspv-vec-form (third plan)) ,(rsxspv-vec-form (fourth plan))))
+      (:shuffle `(let ((%v ,(rsxspv-vec-form (second plan))) (%s ,(third plan)))
+                   ;; the identity selector is the vector itself
+                   (if (= %s #b11100100)
+                       %v
+                       (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
+                                         :new %v %v (ldb (byte 2 0) %s) (ldb (byte 2 2) %s) (ldb (byte 2 4) %s)
+                                         (ldb (byte 2 6) %s)))))
+      (:merge `(let ((%o ,(rsxspv-vec-form (second plan))) (%m ,(fourth plan)))
+                 ;; a full or empty mask is one of the vectors
+                 (cond ((= %m 15) ,(rsxspv-vec-form (third plan)))
+                       ((= %m 0) %o)
+                       (t (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
+                                            :new %o ,(rsxspv-vec-form (third plan)) (if (logbitp 0 %m) 4 0)
+                                            (if (logbitp 1 %m) 5 1) (if (logbitp 2 %m) 6 2) (if (logbitp 3 %m) 7 3))))))
+      (:select `(isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpSelect (isa.spirv::sps-t-v4f32 sh) :new
+                                  ,(rsxspv-vec-form (second plan)) ,(rsxspv-vec-form (third plan))
+                                  ,(rsxspv-vec-form (fourth plan))))
+      (:lanes (let ((lane (fourth plan)))
+                `(let ((,lane ,(rsxspv-vec-form (third plan))))
+                   ,(rsxspv-lane-form (second plan) lane (if (eq (caddr (second plan)) :bool) :bool :f32))))))))
+
+;; (define-rsxspv-vecs): (RSXSPV-VEC-<NAME> sh param...) for each of *RSXSPV-VECS*
+(defmacro define-rsxspv-vecs ()
+  `(progn
+     ,@(mapcar (lambda (name)
+                 (multiple-value-bind (cost plan params) (rsxspv-vec-plan name)
+                   (unless cost (error "rsxspv: no cover of vector function ~S" name))
+                   `(defun ,(intern (format nil "RSXSPV-VEC-~A" (symbol-name name)) :isel) (sh ,@(mapcar #'first params))
+                      ,(format nil "~(~A~) on v4f32 ids, as matched (cost ~D)" name cost)
+                      (declare (type isa.spirv::spv-shader sh)
+                               ,@(mapcar (lambda (p) `(type ,(if (eq (second p) 'vec4) 'u32 (second p)) ,(first p))) params)
+                               (ignorable ,@(mapcar #'first params)))
+                      (ldb (byte 32 0) ,(rsxspv-vec-form plan)))))
+               *rsxspv-vecs*)))
+
+(define-rsxspv-vecs)
