@@ -21,6 +21,9 @@
 ;;;;     or the end of a sleep) and due timers fire. When no thread is ready
 ;;;;     the clock jumps to the next deadline; with none, the run stops:
 ;;;;     SCHED-STOP-DEADLOCK if threads wait, SCHED-STOP-EXIT if none is left.
+;;;;   * The SPUs the HLE runs (spu.lisp) run after each slice, as many
+;;;;     instructions as it ran; with no thread ready they run alone, a
+;;;;     quantum a turn, counted against MAX, the clock moving with them.
 ;;;;   * HLE traps and sc are dispatched here, as ldr-run does, to stop at
 ;;;;     what is not implemented; the call has run (r3 holds
 ;;;;     *HLE-UNIMPLEMENTED-RESULT*), so calling sched-run again goes on.
@@ -272,7 +275,8 @@
       (host-write-dec (aref *thr-prio* i))
       (host-write-string " pc ")
       (host-write-hex (ppu-pc (thr-cpu i)) 8)
-      (host-newline))))
+      (host-newline)))
+  (spu-report))
 
 (defun sched-run (boot max)
   "run the process's threads for at most MAX instructions -> the number
@@ -293,15 +297,25 @@
     (plat-tick)                         ; the RSX, vblanks, audio, handlers
     (sched-expire (clock-now))
     (let ((slot (sched-pick)))
-      (if (< slot ppu-thread-max)
-          (progn
-            (setq *sched-idle* 0)
-            (setq *sched-ran* (+ *sched-ran* (sched-slice slot (sched-budget (- max *sched-ran*))))))
-          (let ((next (sched-next-deadline)))
-            (setq *sched-idle* (+ *sched-idle* 1))
-            (cond ((and (/= next no-deadline) (< *sched-idle* sched-idle-max))
-                   (clock-advance-to (min next *sched-until*)))
-                  ((sched-waiting-p) (setq *sched-stop* sched-stop-deadlock))
-                  (t (setq *sched-stop* sched-stop-exit)))))))
+      (cond
+        ((< slot ppu-thread-max)
+         (setq *sched-idle* 0)
+         (let ((n (sched-slice slot (sched-budget (- max *sched-ran*)))))
+           (setq *sched-ran* (+ *sched-ran* n))
+           ;; the SPUs keep pace with the PPU (spu.lisp)
+           (spu-tick (max n 1))))
+        ((spu-busy-p)
+         ;; only SPUs run: they count against MAX, and time passes with them
+         (setq *sched-idle* 0)
+         (let ((n (spu-tick spu-quantum)))
+           (setq *sched-ran* (+ *sched-ran* n))
+           (clock-advance-to (+ (clock-now) (max 1 (floor n *clock-ipus*))))))
+        (t
+         (let ((next (sched-next-deadline)))
+           (setq *sched-idle* (+ *sched-idle* 1))
+           (cond ((and (/= next no-deadline) (< *sched-idle* sched-idle-max))
+                  (clock-advance-to (min next *sched-until*)))
+                 ((sched-waiting-p) (setq *sched-stop* sched-stop-deadlock))
+                 (t (setq *sched-stop* sched-stop-exit))))))))
   (when (/= *sched-log* 0) (sched-report))
   *sched-ran*)
