@@ -523,6 +523,11 @@
 
 ;;; ---- display buffers and flips -------------------------------------------------------------------
 
+(defun time-flip-check ()
+  "the flip log's line (timeline.lisp) when the RSX flipped since the last one"
+  (unless (= (rsx-flips *gcm-rsx*) *time-flips*)
+    (time-flip-line *gcm-rsx* (sched-usec) (clock-now))))
+
 (defhle "cellGcmSys" "cellGcmSetDisplayBuffer"
     ((id u8) (offset u32) (pitch u32) (width u32) (height u32))
   (gcm-trace "cellGcmSetDisplayBuffer" id offset pitch width height)

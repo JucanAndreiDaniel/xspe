@@ -1,0 +1,20 @@
+;; The flip log (timeline.lisp): a line per flip with the RSX's counts since
+;; the previous one and the time each part spent; none when no flip came.
+(in-package :sys.ps3.lv2)
+
+(defparameter *r* *gcm-rsx*)
+(rsx-reset *r*)
+(setf (rsx-flips *r*) 3 (rsx-draws *r*) 40)
+(time-start *r*)
+(check "the log begins at the RSX's counts" (list *time-log* *time-flips* *time-draws*) (list 1 3 40))
+(setf (rsx-flips *r*) 4 (rsx-draws *r*) 45 (rsx-clears *r*) 2 (rsx-transfers *r*) 1 (rsx-blits *r*) 3)
+(setq *time-ppu* 1000 *time-spu* 500 *time-plat* 250)
+(time-flip-line *r* 16000 33366)
+(check "the times start again" (list *time-ppu* *time-spu* *time-plat*) (list 0 0 0))
+(setf (rsx-flips *r*) 5 (rsx-draws *r*) 52)
+(setq *time-ppu* 7)
+(time-flip-line *r* 40000 66733)
+(setq *time-ppu* 9)
+(time-flip-check)
+(check "no line without a flip: the time keeps adding up" *time-ppu* 9)
+(setq *time-log* 0)

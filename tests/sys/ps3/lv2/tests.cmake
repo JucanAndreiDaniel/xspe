@@ -7,6 +7,9 @@ foreach(t nid calls libs trap audio game sync2 save gcm sysdev pngdec jpgdec mma
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 
+# The flip log: a line per flip with the RSX's counts and the time each part spent.
+xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
+    ${hle_tests}/timeline.lisp)
 # The watch on guest memory: a PPU thread's stores, an SPU's DMA put, a write beside the range.
 xspe_eval_test(hle_watch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/schedprg.lisp ${hle_tests}/watch.lisp)

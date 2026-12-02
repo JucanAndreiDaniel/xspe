@@ -303,22 +303,26 @@
     (when (or (>= *sched-ran* max) (>= (clock-now) *sched-until*))
       (setq *sched-stop* sched-stop-max-steps)
       (return))
-    (plat-tick)                         ; the RSX, vblanks, audio, handlers
+    (let ((t0 (time-mark)))
+      (plat-tick)                       ; the RSX, vblanks, audio, handlers
+      (setq *time-plat* (+ *time-plat* (- (time-mark) t0))))
+    (unless (= *time-log* 0) (time-flip-check))
     (unless (= *watch-len* 0) (watch-check watch-platform 0 0))
     (sched-expire (clock-now))
     (let ((slot (sched-pick)))
       (cond
         ((< slot ppu-thread-max)
          (setq *sched-idle* 0)
-         (let ((n (sched-slice slot (sched-budget (- max *sched-ran*)))))
+         (let* ((t0 (time-mark)) (n (sched-slice slot (sched-budget (- max *sched-ran*)))) (t1 (time-mark)))
            (setq *sched-ran* (+ *sched-ran* n))
            ;; the SPUs keep pace with the PPU (spu.lisp)
-           (spu-tick (max n 1))))
+           (spu-tick (max n 1))
+           (setq *time-ppu* (+ *time-ppu* (- t1 t0)) *time-spu* (+ *time-spu* (- (time-mark) t1)))))
         ((spu-busy-p)
          ;; only SPUs run: they count against MAX, and time passes with them
          (setq *sched-idle* 0)
-         (let ((n (spu-tick spu-quantum)))
-           (setq *sched-ran* (+ *sched-ran* n))
+         (let* ((t0 (time-mark)) (n (spu-tick spu-quantum)))
+           (setq *sched-ran* (+ *sched-ran* n) *time-spu* (+ *time-spu* (- (time-mark) t0)))
            (clock-advance-to (+ (clock-now) (max 1 (floor n *clock-ipus*))))))
         (t
          (let ((next (sched-next-deadline)))

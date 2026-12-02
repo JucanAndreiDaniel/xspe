@@ -65,6 +65,7 @@ SELF, or a plain PPU ELF.
 | `--control-log FILE` | log the control mode's pad commands with their frames: a pad script |
 | `--load-state FILE` | start from a save state (below, "Save states") |
 | `--peek ADDR` | at the end: 64 guest words from ADDR, for a disassembler |
+| `--flip-log` | a line per flip: `flip N wall_us W virtual_us V draws D clears C transfers T blits B ppu_us P spu_us S plat_us R`, the host's and the virtual microseconds, the RSX's counts since the previous flip, and the host's microseconds since then in PPU slices, SPU runs and the platform's turns (the RSX and the presenter) |
 | `--watch ADDR[,LEN]` | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory) |
 | `--dkey KEY` | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
 | `--keys DIR` | where `<image name>.dkey` is looked for |
