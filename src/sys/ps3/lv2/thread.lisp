@@ -1,28 +1,28 @@
 ;;;; thread.lisp - PPU threads: the LV2 thread table, the virtual clock, blocking and waking.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; LV2 knows each PPU thread by a slot of this table (thread id
-;;;; 0x01000000 + slot; slot 0 is the process's main thread). A slot holds
-;;;; the thread's architected state (a ppu struct of *THR-CPU*) and what
-;;;; LV2 keeps about it, as parallel arrays: state, priority, entry, stack,
-;;;; TLS, join state, exit value, and the wait record of a blocked thread.
+;;;; LV2 knows each PPU thread by a slot of the thread machinery's table
+;;;; (src/sched; thread id 0x01000000 + slot; slot 0 is the process's main
+;;;; thread). The machinery keeps the state, priority and wait record of
+;;;; each slot; LV2 keeps beside it what is its own, as parallel arrays: the
+;;;; thread's architected state (a ppu struct of *THR-CPU*), entry, stack,
+;;;; TLS, join state and exit value.
 ;;;;
 ;;;; Blocking: a syscall or HLE body running in thread *THR-CURRENT* that
 ;;;; must wait calls (sched-block slot kind obj timeout) and returns any
 ;;;; value: the wrapper stores it in r3 and the instruction completes, so
 ;;;; the thread resumes after the call. Whoever ends the wait calls
 ;;;; (sched-wake slot result), which stores the real result in that
-;;;; thread's r3 (and whatever else the wait returns, for example the event
-;;;; of sys_event_queue_receive in r4..r7) and makes it ready again. A
-;;;; wait is KIND (WAIT-...) on OBJ (an object slot, a thread slot) with up
-;;;; to three words of context (WARG0..2) and a deadline on the virtual
-;;;; clock. The run loop (sched.lisp) ends the slice when *SCHED-SWITCH*
-;;;; is set.
+;;;; thread's r3 (os-set-result below; and whatever else the wait returns,
+;;;; for example the event of sys_event_queue_receive in r4..r7) and makes
+;;;; it ready again. A wait is KIND (WAIT-...) on OBJ (an object slot, a
+;;;; thread slot) with up to three words of context (WARG0..2) and a
+;;;; deadline on the virtual clock (src/sched/table.lisp). The run loop
+;;;; (sched.lisp) ends the slice when *SCHED-SWITCH* is set.
 ;;;;
-;;;; The virtual clock counts microseconds: one per *CLOCK-IPUS*
-;;;; instructions run by any thread, plus the time skipped while every
-;;;; thread slept (the clock jumps to the next deadline). It is what LV2
-;;;; reports as system time and what timeouts, sleeps and timers use.
+;;;; The virtual clock (src/sched/table.lisp) counts microseconds. It is
+;;;; what LV2 reports as system time and what timeouts, sleeps and timers
+;;;; use.
 
 (in-package :sys.ps3.lv2)
 
@@ -38,23 +38,19 @@
 
 ;;; ---- the table ------------------------------------------------------------------------
 
-(defconstant ppu-thread-max 64)
+(defconstant ppu-thread-max 64)           ; the machinery's THREAD-MAX
 (defconstant ppu-thread-id-base #x01000000)
 (defconstant ppu-prio-min 0)              ; highest priority a user thread may have
 (defconstant ppu-prio-max 3071)           ; lowest
 
-(defconstant thread-free 0)
-(defconstant thread-created 1)            ; created, not started
-(defconstant thread-ready 2)              ; runnable (or running)
-(defconstant thread-waiting 3)            ; blocked, see the wait record
-(defconstant thread-zombie 4)             ; exited, joinable, not joined yet
+;; the states (src/sched/table.lisp): THREAD-ZOMBIE is a joinable thread
+;; that exited and was not joined yet
 
 (defconstant join-joinable 0)
 (defconstant join-detached 1)
 (defconstant join-interrupt 2)            ; an interrupt thread (never started here)
 
 ;; what a waiting thread waits for (*THR-WAIT*), and on what (*THR-WOBJ*)
-(defconstant wait-none 0)
 (defconstant wait-sleep 1)                ; sys_timer_usleep: the deadline
 (defconstant wait-join 2)                 ; thread slot WOBJ to exit; WARG0 = vptr
 (defconstant wait-mutex 3)                ; mutex object; WARG1 lock count, WARG2 result
@@ -69,47 +65,26 @@
 (defconstant wait-equeue 11)
 (defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
 
-(defconstant no-deadline #xFFFFFFFFFFFFFFFF)
-
+;; LV2's own arrays by slot, beside the machinery's (src/sched/table.lisp)
 (declaim (type (simple-array ppu (64)) *thr-cpu*)
-         (type (simple-array (unsigned-byte 8) (64)) *thr-state* *thr-join* *thr-fresh* *thr-wait*
-               *thr-mark* *thr-atexit*)
-         (type (simple-array (unsigned-byte 32) (64)) *thr-entry* *thr-tls* *thr-stack*
-               *thr-stack-size* *thr-wobj*)
-         (type (simple-array (unsigned-byte 64) (64)) *thr-arg* *thr-arg2* *thr-exit* *thr-deadline*
-               *thr-seq* *thr-stamp* *thr-warg0* *thr-warg1* *thr-warg2*)
-         (type (simple-array (signed-byte 32) (64)) *thr-prio*)
-         (type (unsigned-byte 32) *thr-current* *thr-names* *thr-created*)
-         (type (unsigned-byte 64) *sched-seq*)
-         (type (unsigned-byte 8) *sched-switch* *sched-adopt* *sched-log*))
+         (type (simple-array (unsigned-byte 8) (64)) *thr-join* *thr-atexit*)
+         (type (simple-array (unsigned-byte 32) (64)) *thr-entry* *thr-tls* *thr-stack* *thr-stack-size*)
+         (type (simple-array (unsigned-byte 64) (64)) *thr-arg* *thr-arg2* *thr-exit*)
+         (type (unsigned-byte 32) *thr-names* *thr-created*)
+         (type (unsigned-byte 8) *sched-adopt* *sched-log*))
 
 (defparameter *thr-cpu* (let ((v (make-array 64))) (dotimes (i 64 v) (setf (aref v i) (make-ppu)))))
-(defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-join* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-wait* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-mark* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-atexit* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-entry* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-tls* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-stack* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-stack-size* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *thr-wobj* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-arg* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *thr-arg2* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *thr-exit* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-deadline* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-seq* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-stamp* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg0* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg1* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg2* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-prio* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *thr-current* 0)   ; the slot of the running thread
 (defparameter *thr-names* 0)     ; guest block of 64 thread names, 32 bytes each (0: none yet)
 (defparameter *thr-created* 0)   ; threads created since the reset (the main thread counts)
-(defparameter *sched-seq* 0)     ; blocking order, for FIFO wake-ups
-(defparameter *sched-switch* 0)  ; 1: end the running thread's slice
 (defparameter *sched-adopt* 0)   ; 1: sched-run copies the loader's ppu into slot 0
 (defparameter *sched-log* 0)     ; 1: log thread events and each run
 
@@ -118,47 +93,23 @@
 ;; the ppu struct of thread SLOT
 (defmacro thr-cpu (slot) `(aref *thr-cpu* ,slot))
 
-;;; ---- the virtual clock ------------------------------------------------------------------
+;;; ---- the clock's epoch -----------------------------------------------------------------
 
-(declaim (type (unsigned-byte 64) *sched-steps* *clock-skip* *clock-epoch*)
-         (type (unsigned-byte 32) *clock-ipus*))
-(defparameter *sched-steps* 0)   ; instructions run by every thread since the reset
-(defparameter *clock-skip* 0)    ; microseconds skipped while every thread slept
-(defparameter *clock-ipus* 100)  ; instructions per microsecond of guest time
+(declaim (type (unsigned-byte 64) *clock-epoch*))
 (defparameter *clock-epoch* 0)   ; the Unix time (usec) at the reset
-
-(defun clock-now ()
-  "the virtual clock: microseconds since the reset"
-  (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*))))
-
-(defun clock-advance-to (when)
-  "let the clock jump forward to WHEN (nothing ran meanwhile)"
-  (declare (type (unsigned-byte 64) when))
-  (let ((now (clock-now)))
-    (when (> when now)
-      (setq *clock-skip* (wrap 64 (+ *clock-skip* (- when now)))))))
-
-(defun clock-deadline (timeout)
-  "the deadline of a wait of TIMEOUT microseconds from now; 0 waits forever"
-  (declare (type (unsigned-byte 64) timeout))
-  (if (= timeout 0) no-deadline (min no-deadline (+ (clock-now) timeout))))
-
-(defun clock-reset ()
-  (setq *sched-steps* 0 *clock-skip* 0 *clock-epoch* (host-time-usec 1)))
 
 ;;; ---- slots and ids -----------------------------------------------------------------------
 
 (defun ppu-thread-reset ()
+  (sched-threads-reset)
   (dotimes (i ppu-thread-max)
-    (setf (aref *thr-state* i) thread-free (aref *thr-join* i) join-joinable (aref *thr-fresh* i) 0
-          (aref *thr-wait* i) wait-none (aref *thr-mark* i) 0 (aref *thr-atexit* i) 0
+    (setf (aref *thr-join* i) join-joinable (aref *thr-atexit* i) 0
           (aref *thr-entry* i) 0 (aref *thr-tls* i) 0 (aref *thr-stack* i) 0
-          (aref *thr-stack-size* i) 0 (aref *thr-wobj* i) 0 (aref *thr-arg* i) 0
-          (aref *thr-arg2* i) 0 (aref *thr-exit* i) 0 (aref *thr-deadline* i) no-deadline
-          (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
-          (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0))
-  (setq *thr-current* 0 *thr-names* 0 *thr-created* 0 *sched-seq* 0 *sched-switch* 0 *sched-adopt* 0)
-  (clock-reset))
+          (aref *thr-stack-size* i) 0 (aref *thr-arg* i) 0
+          (aref *thr-arg2* i) 0 (aref *thr-exit* i) 0))
+  (setq *thr-names* 0 *thr-created* 0 *sched-adopt* 0)
+  (clock-reset)
+  (setq *clock-epoch* (host-time-usec 1)))
 
 (defun ppu-thread-slot (tid)
   "the table slot of thread id TID, or PPU-THREAD-MAX when there is none"
@@ -249,20 +200,6 @@
 
 ;;; ---- blocking and waking ---------------------------------------------------------------------
 
-(defun sched-block (slot kind obj timeout)
-  "Thread SLOT waits for KIND on OBJ, for at most TIMEOUT microseconds (0:
-   forever). The context words WARG0..2 are cleared; the caller sets them."
-  (declare (type (unsigned-byte 32) slot obj) (type (unsigned-byte 8) kind) (type (unsigned-byte 64) timeout))
-  (setq *sched-seq* (+ *sched-seq* 1))
-  (setf (aref *thr-state* slot) thread-waiting
-        (aref *thr-wait* slot) kind
-        (aref *thr-wobj* slot) obj
-        (aref *thr-deadline* slot) (clock-deadline timeout)
-        (aref *thr-seq* slot) *sched-seq*
-        (aref *thr-warg0* slot) 0 (aref *thr-warg1* slot) 0 (aref *thr-warg2* slot) 0)
-  (when (= slot *thr-current*) (setq *sched-switch* 1))
-  nil)
-
 ;; The running thread waits by calling the HLE function (or syscall) again;
 ;; see abi.lisp. Until then it sleeps: until someone calls (HLE-RETRY-WAKE
 ;; OBJ) for the guest object OBJ it waits on (an unlock, a release), or
@@ -278,15 +215,6 @@
           (setq *sched-switch* 1 *hle-retry* 1)
           0))
 
-(defun sched-resume (slot)
-  "Thread SLOT, waiting to retry an HLE call, runs again (its registers
-   untouched: they hold the call's arguments)"
-  (declare (type (unsigned-byte 32) slot))
-  (setf (aref *thr-state* slot) thread-ready
-        (aref *thr-wait* slot) wait-none
-        (aref *thr-deadline* slot) no-deadline)
-  nil)
-
 (defun hle-retry-wake (obj)
   "the guest object OBJ changed: every thread retrying a call on it runs again"
   (declare (type (unsigned-byte 32) obj))
@@ -295,65 +223,11 @@
                (= (aref *thr-wobj* i) obj))
       (sched-resume i))))
 
-(defun sched-requeue (slot kind obj)
-  "Thread SLOT, waiting, now waits for KIND on OBJ without a deadline,
-   keeping its context words (a signalled condition waiter going on to
-   take the mutex back)"
-  (declare (type (unsigned-byte 32) slot obj) (type (unsigned-byte 8) kind))
-  (setq *sched-seq* (+ *sched-seq* 1))
-  (setf (aref *thr-wait* slot) kind
-        (aref *thr-wobj* slot) obj
-        (aref *thr-deadline* slot) no-deadline
-        (aref *thr-seq* slot) *sched-seq*)
-  nil)
-
-(defun sched-wake (slot result)
-  "End the wait of thread SLOT with RESULT (an s32 error code) in its r3."
+(defun os-set-result (slot result)
+  "a wait of thread SLOT ends with RESULT (an s32 error code): in its r3"
   (declare (type (unsigned-byte 32) slot result))
-  (setf (aref *thr-state* slot) thread-ready
-        (aref *thr-wait* slot) wait-none
-        (aref *thr-deadline* slot) no-deadline
-        (aref (ppu-gpr (thr-cpu slot)) 3) (wrap 64 (sext 32 result)))
-  ;; a woken thread of higher priority preempts the running one
-  (when (< (aref *thr-prio* slot) (aref *thr-prio* *thr-current*))
-    (setq *sched-switch* 1))
+  (setf (aref (ppu-gpr (thr-cpu slot)) 3) (wrap 64 (sext 32 result)))
   nil)
-
-(defun sched-earlier (a b fifo)
-  "T when waiter A is woken before waiter B: by blocking order (FIFO = 1),
-   else by priority, then blocking order"
-  (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) fifo))
-  (if (or (= fifo 1) (= (aref *thr-prio* a) (aref *thr-prio* b)))
-      (< (aref *thr-seq* a) (aref *thr-seq* b))
-      (< (aref *thr-prio* a) (aref *thr-prio* b))))
-
-(defun sched-waiter (kind obj protocol)
-  "the thread to wake first among those waiting for KIND on OBJ and not
-   marked, in the order of PROTOCOL (SYS_SYNC_FIFO or a priority one);
-   PPU-THREAD-MAX when there is none"
-  (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) obj protocol))
-  (let ((best ppu-thread-max) (fifo (if (= protocol sys_sync_fifo) 1 0)))
-    (declare (type (unsigned-byte 32) best))
-    (dotimes (i ppu-thread-max)
-      (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) kind)
-                 (= (aref *thr-wobj* i) obj) (= (aref *thr-mark* i) 0)
-                 (or (= best ppu-thread-max) (sched-earlier i best fifo)))
-        (setq best i)))
-    best))
-
-(defun sched-waiters (kind obj)
-  "the number of threads waiting for KIND on OBJ"
-  (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) obj))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (dotimes (i ppu-thread-max)
-      (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) kind)
-                 (= (aref *thr-wobj* i) obj))
-        (setq n (+ n 1))))
-    n))
-
-(defun sched-clear-marks ()
-  (dotimes (i ppu-thread-max) (setf (aref *thr-mark* i) 0)))
 
 ;;; ---- life and death ---------------------------------------------------------------------------
 
@@ -384,12 +258,6 @@
   ;; a run loop without a scheduler (ldr-run) stops here
   (setq *hle-stop* hle-stop-thread)
   nil)
-
-(defun thread-kill-all ()
-  "the process ended: every thread is gone"
-  (dotimes (i ppu-thread-max)
-    (unless (= (aref *thr-state* i) thread-free)
-      (setf (aref *thr-state* i) thread-free (aref *thr-wait* i) wait-none))))
 
 ;;; ---- PPU thread syscalls -------------------------------------------------------------------------
 

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.ps3.lv2
-  (:use :cl :core :isa.ppc :isa.rsx)
+  (:use :cl :core :isa.ppc :isa.rsx :sched)
   ;; from the file formats: SHA-1 (NIDs) and guest structs, exported again below
   (:import-from :lib #:sha1-bytes #:string-octets #:sha1-hex
                 #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof

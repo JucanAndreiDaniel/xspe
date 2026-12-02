@@ -188,6 +188,7 @@
   (mm-reset)
   (timer-recompute)
   (sched-reset)
+  (setq *sched-insn* 0)
   (prx-thread-reset)
   (tls-reset)
   (sysutil-reset)

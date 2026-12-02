@@ -26,7 +26,7 @@
 # The result, for CMake, is each switch's variable set to ON or OFF; for the
 # Lisp, <build>/gen/build.lisp: the build as a model,
 #
-#   (defmodel build :family build :role :build :machine :ps1 :mode :hle
+#   (defmodel build :family build :role :build :machine :ps1 :mode :hle :threads :sched
 #     :features (:hle :interp :mips-bus))
 #
 # whose features are the switches that are on, read at transpile time with
@@ -88,6 +88,21 @@ macro(xspe_switch name)
     set(XSPE_SWITCH_DOC_${name} "${xs_DOC}")
 endmacro()
 
+# The guest threads (src/sched/README.md): sched, the deterministic scheduler
+# on one host thread, or host, a host thread for each guest thread. A value,
+# not a switch: the threads-host switch below follows it.
+set(XSPE_THREADS sched CACHE STRING
+    "the guest threads: sched (deterministic, on one host thread) or host (a host thread each, src/sched)")
+set_property(CACHE XSPE_THREADS PROPERTY STRINGS sched host)
+if(NOT XSPE_THREADS MATCHES "^(sched|host)$")
+    message(FATAL_ERROR "XSPE_THREADS=${XSPE_THREADS}: sched or host")
+endif()
+if(XSPE_THREADS STREQUAL "host")
+    set(xspe_threads_host ON)
+else()
+    set(xspe_threads_host OFF)
+endif()
+
 # ---- the switches ----
 
 xspe_switch(hle VAR XSPE_HLE HLE ON LLE OFF
@@ -96,6 +111,8 @@ xspe_switch(interp VAR XSPE_MACHINE_INTERP
     DOC "the guests run in their interpreters only: the binary needs no isel pair and no recompiler onto the CPU host")
 xspe_switch(mips-bus VAR XSPE_MIPS_BUS
     DOC "the MIPS models' loads, stores and fetches go through the machine's memory map (src/isa/mips/bus.lisp)")
+xspe_switch(threads-host VAR XSPE_THREADS_HOST DEFAULT ${xspe_threads_host}
+    DOC "each guest thread on a host thread, one machine lock for the HLE (XSPE_THREADS=host, src/sched/host.lisp)")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK
     DOC "the PS4's flipped GPU-drawn buffers are copied back to guest memory (re-tiled) at every flip: waits for the device")
 
@@ -124,7 +141,7 @@ string(CONCAT xspe_build_text
     ";;;; docs/design.md, \"Build switches\". Machine ${XSPE_MACHINE}, mode ${XSPE_MODE}:\n"
     "${xspe_doc}"
     "\n(in-package :core)\n\n"
-    "(defmodel build :family build :role :build :machine :${XSPE_MACHINE} :mode :${XSPE_MODE}\n"
+    "(defmodel build :family build :role :build :machine :${XSPE_MACHINE} :mode :${XSPE_MODE} :threads :${XSPE_THREADS}\n"
     "  :features (${xspe_on}))\n")
 # rewritten only when it changes, so that a reconfigure does not retranspile
 file(WRITE ${XSPE_BUILD_LISP}.new "${xspe_build_text}")
