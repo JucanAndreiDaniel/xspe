@@ -26,7 +26,6 @@
 (defconstant media-atrac3 2)
 (defconstant media-atrac3plus 3)
 (defconstant media-jpeg 4)
-(defconstant media-png 5)
 
 ;; the pixel formats of HOST-MEDIA-IMAGE: 4 bytes a pixel, in this byte order in memory
 (defconstant media-pixel-argb 1)
@@ -44,7 +43,7 @@
 
 ;; a decoder of CODEC (MEDIA-) -> its handle, or a negative HOST-MEDIA- code
 (defhost host-media-open ((codec u32)) s32
-  (if (or (= codec media-mp3) (= codec media-jpeg) (= codec media-png))
+  (if (or (= codec media-mp3) (= codec media-jpeg))
       (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
       host-media-unknown))
 

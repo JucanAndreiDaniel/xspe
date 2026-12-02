@@ -18,7 +18,7 @@
     #:ref-host-file-slurp #:ref-host-string #:ref-host-file
     #:media-mp3 #:media-atrac3 #:media-atrac3plus #:host-media-unbuilt #:host-media-unknown #:host-media-full
     #:host-media-invalid #:host-media-open #:host-media-close #:host-media-put #:host-media-decode
-    #:host-media-channels #:host-media-sample #:media-jpeg #:media-png #:media-pixel-argb #:media-pixel-rgba
+    #:host-media-channels #:host-media-sample #:media-jpeg #:media-pixel-argb #:media-pixel-rgba
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:host-file-open #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg
     ;; pads and the audio sink (hosts.lisp)

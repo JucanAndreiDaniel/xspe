@@ -22,10 +22,9 @@ binary is not built.
 
 The media layer (`src/lib/media.lisp`, the resolute's `media.c`) decodes the
 consoles' audio and pictures with FFmpeg 9.0.2, built from the source
-`cpmfile.json` pins (`cmake/ffmpeg.cmake`; zlib for PNG, `cmake/zlib.cmake`)
-with only the decoders a console's HLE uses: MP3 (the fixed-point one, the
-same samples on every machine), ATRAC3, ATRAC3plus, JPEG and PNG, and
-libswscale for pixel formats; no `--enable-gpl` or `--enable-nonfree`, so
+`cpmfile.json` pins (`cmake/ffmpeg.cmake`) with only the decoders a
+console's HLE uses: MP3 (the fixed-point one, the same samples on every
+machine), ATRAC3, ATRAC3plus and JPEG, and libswscale for pixel formats; no `--enable-gpl` or `--enable-nonfree`, so
 LGPL-2.1+. It needs a POSIX shell, make and NASM; configure and build take
 about 20 s, and once built for a toolchain it is kept in `XSPE_DEPS_CACHE`
 when that names a folder. `-DXSPE_WITH_FFMPEG=OFF` leaves it out: every

@@ -62,7 +62,7 @@ static int media_room(struct media *m, uint32_t n)
 int32_t CTIL_N(host_media_open)(uint32_t codec)
 {
 	/* the fixed-point MP3 decoder: the 16-bit samples the consoles' codecs give */
-	static const char *const names[] = {NULL, "mp3", "atrac3", "atrac3p", "mjpeg", "png"};
+	static const char *const names[] = {NULL, "mp3", "atrac3", "atrac3p", "mjpeg"};
 	const AVCodec *c = codec < sizeof names / sizeof names[0] && names[codec]
 		? avcodec_find_decoder_by_name(names[codec]) : NULL;
 	uint32_t h;

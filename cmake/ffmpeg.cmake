@@ -3,11 +3,10 @@
 # FFmpeg::avutil) for the media layer (src/lib/media.lisp, tools/ctil/resolute/unix/media.c), built from the release
 # cpmfile.json pins with FFmpeg's own configure and make, after ScarletNX's cmake/ffmpeg.cmake. Only the decoders the
 # consoles' libraries use are in: MP3 (the fixed-point decoder: 16-bit samples), ATRAC3 and ATRAC3plus for audio,
-# JPEG (mjpeg) and PNG for pictures, with libswscale for the pixel formats they are asked in; PNG needs zlib, the
-# build's own static one (cmake/zlib.cmake). A decoder joins when a console's HLE uses one. No programs, formats,
-# filters, devices, network or autodetected system libraries, so it needs nothing but libc and zlib and builds the
-# same everywhere; all of it is LGPL. It
-# needs a POSIX shell and make (gmake on the BSDs), and NASM for the x86-64 assembly. A build is for the machine it is
+# JPEG (mjpeg) for pictures, with libswscale for the pixel formats they are asked in. A decoder joins when a console's
+# HLE uses one; a format a few hundred lines of Lisp decode (PNG, over src/lib/inflate.lisp) stays in Lisp. No
+# programs, formats, filters, devices, network or autodetected system libraries, so it needs nothing but libc and
+# builds the same everywhere; all of it is LGPL. It needs a POSIX shell and make (gmake on the BSDs), and NASM for the x86-64 assembly. A build is for the machine it is
 # made on: a cross build is refused. Built once for every tree that builds it the same way when XSPE_DEPS_CACHE names
 # a folder (cmake/deps_cache.cmake).
 include("${CMAKE_CURRENT_LIST_DIR}/deps_cache.cmake")
@@ -48,10 +47,7 @@ set(xspe_ffmpeg_args
     --disable-avformat
     --disable-swresample
     --disable-iconv
-    --enable-decoder=mp3,atrac3,atrac3p,mjpeg,png
-    --enable-zlib
-    "--extra-cflags=-I${zlib_SOURCE_DIR}"
-    "--extra-ldflags=-L${xspe_zlib_lib_dir}"
+    --enable-decoder=mp3,atrac3,atrac3p,mjpeg
     --cc=${CMAKE_C_COMPILER}
     --ar=${CMAKE_AR}
     --ranlib=${CMAKE_RANLIB}
@@ -76,8 +72,7 @@ endif()
 # the install prefix stays out of the key: FFmpeg only quotes it in its configuration string
 file(READ "${PROJECT_SOURCE_DIR}/cpmfile.json" xspe_ffmpeg_json)
 string(JSON xspe_ffmpeg_hash GET "${xspe_ffmpeg_json}" ffmpeg hash)
-string(JSON xspe_zlib_hash GET "${xspe_ffmpeg_json}" zlib hash)
-xspe_deps_cached(ffmpeg xspe_ffmpeg_cache "source: ${xspe_ffmpeg_hash}" "zlib: ${xspe_zlib_hash}"
+xspe_deps_cached(ffmpeg xspe_ffmpeg_cache "source: ${xspe_ffmpeg_hash}"
                  "configure: ${xspe_ffmpeg_args}"
                  "nasm: ${xspe_ffmpeg_nasm}")
 if(xspe_ffmpeg_cache_FOUND)
@@ -104,8 +99,6 @@ else()
         INSTALL_COMMAND ""
         BUILD_BYPRODUCTS "${xspe_ffmpeg_prefix}/lib/libavcodec.a" "${xspe_ffmpeg_prefix}/lib/libswscale.a"
                          "${xspe_ffmpeg_prefix}/lib/libavutil.a"
-        # configure checks for zlib with a link of -lz: the library has to be there before it runs
-        DEPENDS xspe_zlib
         # configure and make print a lot: kept in log files, shown when a step fails
         LOG_CONFIGURE ON
         LOG_BUILD ON
@@ -126,8 +119,7 @@ set_target_properties(FFmpeg::swscale PROPERTIES IMPORTED_LOCATION "${xspe_ffmpe
 target_link_libraries(FFmpeg::swscale INTERFACE FFmpeg::avutil)
 add_library(FFmpeg::avcodec STATIC IMPORTED GLOBAL)
 set_target_properties(FFmpeg::avcodec PROPERTIES IMPORTED_LOCATION "${xspe_ffmpeg_prefix}/lib/libavcodec.a" SYSTEM OFF)
-# the PNG decoder inflates with zlib
-target_link_libraries(FFmpeg::avcodec INTERFACE FFmpeg::avutil xspe_zlib)
+target_link_libraries(FFmpeg::avcodec INTERFACE FFmpeg::avutil)
 if(TARGET ffmpeg_build)
     add_dependencies(FFmpeg::avutil ffmpeg_build)
     add_dependencies(FFmpeg::swscale ffmpeg_build)
