@@ -275,6 +275,8 @@
       (host-write-dec (aref *thr-prio* i))
       (host-write-string " pc ")
       (host-write-hex (ppu-pc (thr-cpu i)) 8)
+      (host-write-string " lr ")
+      (host-write-hex (ppu-lr (thr-cpu i)) 8)
       (host-newline)))
   (spu-report)
   (gcm-report))
