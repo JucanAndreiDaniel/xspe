@@ -254,8 +254,15 @@
            ((/= e cell_ok) e)
            ((/= (lib:png-parse (aref *pngdec-src* j) (aref *pngdec-size* j) 1) lib:fmt-ok)
             (pngdec-close-slot j)
-            (pngdec-fail cell_pngdec_error_header "cellPngDecOpen" "the PNG at " (hex (aref *pngdec-src* j) 8)
-                         " (" (udec (aref *pngdec-size* j)) " bytes) has no good header"))
+            (if (= sel cell_pngdec_file)
+                (let ((name (guest-ref cell-png-dec-src file-name src)))
+                  (pngdec-fail cell_pngdec_error_header "cellPngDecOpen" "the "
+                               (udec (aref *pngdec-size* j)) " bytes read from "
+                               (text name (guest-strnlen name cell_fs_max_fs_path_length))
+                               " have no good PNG header"))
+                (pngdec-fail cell_pngdec_error_header "cellPngDecOpen" "the PNG at "
+                             (hex (aref *pngdec-src* j) 8) " (" (udec (aref *pngdec-size* j))
+                             " bytes) has no good header")))
            (t (setf (aref *pngdec-owner* j) (+ d 1) (aref *pngdec-stage* j) 0)
               (mem-write 32 sub (+ *pngdec-base* (* 16 (+ pngdec-dec-max j))))
               (mem-write 32 info 0)

@@ -65,7 +65,7 @@ cellPngDec: cellPngDecOpen: sys_fs_open of /dev_hdd0/none.png answers 80010006: 
 ok open, no such file
 ok open, a file from an offset
 png: no PNG signature in the 193 bytes
-cellPngDec: cellPngDecOpen: the PNG at 2E001000 (193 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+cellPngDec: cellPngDecOpen: the 193 bytes read from /dev_hdd0/two.png have no good PNG header: CELL_PNGDEC_ERROR_HEADER
 ok open, an offset with no PNG
 png: no PNG signature in the 189 bytes
 cellPngDec: cellPngDecOpen: the PNG at 00800000 (189 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER

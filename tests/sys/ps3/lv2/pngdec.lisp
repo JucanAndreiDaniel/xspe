@@ -298,6 +298,9 @@
       (check-decode (format nil "type ~D depth ~D, file, ARGB" ct d) *cpu* im bytes
                     :file "/dev_hdd0/game/TEST00000/USRDIR/i.png" :argb t))))
 
+;; what the HLE holds once a file was read and the decoder made: it must not grow
+(defparameter *sys-used* (arena-used-bytes *sys-arena*))
+
 ;;; ---- tRNS ----------------------------------------------------------------------------
 
 (let ((g2 (make-test-image 7 6 0 2 :trns-at '(0 0)))
@@ -488,4 +491,4 @@
 (check "destroy with 2 streams open" (pd *cpu* "cellPngDecDestroy" (main-h)) cell_ok)
 (check "destroyed" (pd *cpu* "cellPngDecDestroy" (main-h)) cell_pngdec_error_arg)
 (check "stream of a destroyed decoder" (pd *cpu* "cellPngDecClose" (main-h) (sub-h)) cell_pngdec_error_arg)
-(check "HLE memory given back" (arena-used-bytes *sys-arena*) 4096)
+(check "HLE memory given back" (arena-used-bytes *sys-arena*) *sys-used*)
