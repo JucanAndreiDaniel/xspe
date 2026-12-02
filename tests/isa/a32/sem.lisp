@@ -200,6 +200,131 @@
 (run #xE25EF004 'sub-i-a1)
 (want "subs pc, lr, #4: an exception return at EL0" (arm-exc *cpu*) +exc-unpredictable+)
 
+;;; ---- multiply and divide
+;; mul r0, r1, r2
+(setr 1 #x10000) (setr 2 #x10001)
+(run #xE0000291 'mul-a1)
+(want "mul r0, r1, r2: r0" (rr 0) #x10000)
+;; muls r0, r1, r2
+(setr 1 #x10000) (setr 2 #x10000) (flags #b0011)
+(run #xE0100291 'mul-a1)
+(want "muls r0, r1, r2: r0" (rr 0) 0)
+(want "  nzcv: Z, C V kept" (nzcv) #b0111)
+;; mla r0, r1, r2, r3
+(setr 1 3) (setr 2 4) (setr 3 #xFFFFFFFF)
+(run #xE0203291 'mla-a1)
+(want "mla r0, r1, r2, r3: r0" (rr 0) 11)
+;; mls r0, r1, r2, r3
+(setr 1 3) (setr 2 4) (setr 3 10)
+(run #xE0603291 'mls-a1)
+(want "mls r0, r1, r2, r3: r0" (rr 0) #xFFFFFFFE)
+;; umull r0, r1, r2, r3
+(setr 2 #xFFFFFFFF) (setr 3 #xFFFFFFFF)
+(run #xE0810392 'umull-a1)
+(want "umull r0, r1, r2, r3: lo" (rr 0) 1)
+(want "umull r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFE)
+;; smulls r0, r1, r2, r3
+(setr 2 #xFFFFFFFF) (setr 3 2) (flags 0)
+(run #xE0D10392 'smull-a1)
+(want "smulls r0, r1, r2, r3: lo" (rr 0) #xFFFFFFFE)
+(want "smulls r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFF)
+(want "  nzcv: N" (nzcv) #b1000)
+;; umlal r0, r1, r2, r3
+(setr 0 #xFFFFFFFF) (setr 1 0) (setr 2 1) (setr 3 1)
+(run #xE0A10392 'umlal-a1)
+(want "umlal r0, r1, r2, r3: lo" (rr 0) 0)
+(want "umlal r0, r1, r2, r3: hi" (rr 1) 1)
+;; smlal r0, r1, r2, r3
+(setr 0 0) (setr 1 0) (setr 2 #xFFFFFFFF) (setr 3 1)
+(run #xE0E10392 'smlal-a1)
+(want "smlal r0, r1, r2, r3: lo" (rr 0) #xFFFFFFFF)
+(want "smlal r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFF)
+;; umaal r0, r1, r2, r3
+(setr 0 #xFFFFFFFF) (setr 1 #xFFFFFFFF) (setr 2 #xFFFFFFFF) (setr 3 #xFFFFFFFF)
+(run #xE0410392 'umaal-a1)
+(want "umaal r0, r1, r2, r3: lo" (rr 0) #xFFFFFFFF)
+(want "umaal r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFF)
+;; umull r0, r0, r2, r3: the assembler refuses it, its fields
+(run (isa-encode 'a32 'umull-a1 :cond 14 :rdhi 0 :rdlo 0 :rm 3 :rn 2) 'umull-a1)
+(want "umull r0, r0, r2, r3: RdHi = RdLo: unpredictable" (arm-exc *cpu*) +exc-unpredictable+)
+;; smlabb r0, r1, r2, r3
+(setr 1 #x8000) (setr 2 #x8000) (setr 3 #x7FFFFFFF) (setr-cpsr 0)
+(run #xE1003281 'smlabb-a1)
+(want "smlabb r0, r1, r2, r3: r0" (rr 0) #xBFFFFFFF)
+(want "  Q" (qbit) 1)
+;; smultb r0, r1, r2
+(setr 1 #xFFFF0000) (setr 2 #x00000003)
+(run #xE16002A1 'smulbb-a1)
+(want "smultb r0, r1, r2: r0: -1 * 3" (rr 0) #xFFFFFFFD)
+;; smulwb r0, r1, r2
+(setr 1 #x00020000) (setr 2 #xFFFF)
+(run #xE12002A1 'smulwb-a1)
+(want "smulwb r0, r1, r2: r0: (2^17 * -1) >> 16" (rr 0) #xFFFFFFFE)
+;; smlawt r0, r1, r2, r3
+(setr 1 #x10000) (setr 2 #x00030000) (setr 3 5)
+(run #xE12032C1 'smlawb-a1)
+(want "smlawt r0, r1, r2, r3: r0: (2^16 * 3 + 5 << 16) >> 16" (rr 0) 8)
+;; smuad r0, r1, r2
+(setr 1 #x80008000) (setr 2 #x80008000) (setr-cpsr 0)
+(run #xE700F211 'smuad-a1)
+(want "smuad r0, r1, r2: r0: 2^30 + 2^30" (rr 0) #x80000000)
+(want "  Q" (qbit) 1)
+;; smusdx r0, r1, r2
+(setr 1 #x00020003) (setr 2 #x00040005)
+(run #xE700F271 'smusd-a1)
+(want "smusdx r0, r1, r2: r0: 3*4 - 2*5" (rr 0) 2)
+;; smlad r0, r1, r2, r3
+(setr 1 #x00020003) (setr 2 #x00040005) (setr 3 100)
+(run #xE7003211 'smlad-a1)
+(want "smlad r0, r1, r2, r3: r0" (rr 0) 123)
+;; smlald r0, r1, r2, r3
+(setr 0 #xFFFFFFFF) (setr 1 0) (setr 2 #x00010001) (setr 3 #x00010001)
+(run #xE7410312 'smlald-a1)
+(want "smlald r0, r1, r2, r3: lo" (rr 0) 1)
+(want "smlald r0, r1, r2, r3: hi" (rr 1) 1)
+;; smlsld r0, r1, r2, r3
+(setr 0 0) (setr 1 0) (setr 2 #x00010000) (setr 3 #x00010000)
+(run #xE7410352 'smlsld-a1)
+(want "smlsld r0, r1, r2, r3: lo: 0 - 1" (rr 0) #xFFFFFFFF)
+(want "smlsld r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFF)
+;; smlalbt r0, r1, r2, r3
+(setr 0 0) (setr 1 0) (setr 2 #xFFFF) (setr 3 #x00020000)
+(run #xE14103C2 'smlalbb-a1)
+(want "smlalbt r0, r1, r2, r3: lo: -1 * 2" (rr 0) #xFFFFFFFE)
+(want "smlalbt r0, r1, r2, r3: hi" (rr 1) #xFFFFFFFF)
+;; smmul r0, r1, r2
+(setr 1 #x40000000) (setr 2 4)
+(run #xE750F211 'smmul-a1)
+(want "smmul r0, r1, r2: r0" (rr 0) 1)
+;; smmulr r0, r1, r2
+(setr 1 #x80000000) (setr 2 1)
+(run #xE750F231 'smmul-a1)
+(want "smmulr r0, r1, r2: r0: rounded" (rr 0) 0)
+;; smmla r0, r1, r2, r3
+(setr 1 #x80000000) (setr 2 1) (setr 3 5)
+(run #xE7503211 'smmla-a1)
+(want "smmla r0, r1, r2, r3: r0: 5 - 1" (rr 0) 4)
+;; smmls r0, r1, r2, r3
+(setr 1 #x40000000) (setr 2 4) (setr 3 5)
+(run #xE75032D1 'smmls-a1)
+(want "smmls r0, r1, r2, r3: r0: 5 - 1" (rr 0) 4)
+;; sdiv r0, r1, r2
+(setr 1 #x80000000) (setr 2 #xFFFFFFFF)
+(run #xE710F211 'sdiv-a1)
+(want "sdiv r0, r1, r2: INT_MIN / -1" (rr 0) #x80000000)
+;; sdiv r0, r1, r2
+(setr 1 #xFFFFFFF9) (setr 2 2)
+(run #xE710F211 'sdiv-a1)
+(want "sdiv r0, r1, r2: -7 / 2" (rr 0) #xFFFFFFFD)
+;; sdiv r0, r1, r2
+(setr 0 9) (setr 1 5) (setr 2 0)
+(run #xE710F211 'sdiv-a1)
+(want "sdiv r0, r1, r2: 5 / 0" (rr 0) 0)
+;; udiv r0, r1, r2
+(setr 1 #xFFFFFFFF) (setr 2 2)
+(run #xE730F211 'udiv-a1)
+(want "udiv r0, r1, r2: r0" (rr 0) #x7FFFFFFF)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

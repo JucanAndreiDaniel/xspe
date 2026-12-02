@@ -17,6 +17,7 @@ functions; each encoding adds its decode.
 | `gen/stubs.lisp` | not loaded: each encoding's decode and execute functions as comments, the Sail primitives they reach with their forms, and a `(todo)` body |
 | `shift.lisp` | the Sail's `DecodeImmShift`, `Shift_C` (`shift-value`, `shift-carry`), `A32ExpandImm(_C)`, `T32ExpandImm(_C)` |
 | `int.lisp` | the data processing: ADD, ADC, SUB, SBC, RSB, RSC, CMP, CMN, AND, EOR, ORR, ORN, BIC, MOV, MVN, TST, TEQ (immediate, register, register-shifted register), ADD and SUB (SP), ADR, MOVW, MOVT; A32's encodings |
+| `mul.lisp` | MUL, MLA, MLS, UMULL, UMLAL, SMULL, SMLAL, UMAAL, the halfword multiplies (SMLA<x><y>, SMUL<x><y>, SMLAL<x><y>, SMLAW<y>, SMULW<y>), the dual ones (SMLAD, SMLSD, SMUAD, SMUSD, SMLALD, SMLSLD), SMMLA, SMMLS, SMMUL, SDIV, UDIV; A32's encodings |
 | `exec.lisp` | the executors and decoders of the three sets, the step (A32 or Thumb by CPSR.T, the IT block's advance) and the run loop |
 
 Tests (`tests/isa/a32`): `a32_sem` runs words that `llvm-mc` encoded (an
