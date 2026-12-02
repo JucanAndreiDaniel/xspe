@@ -240,7 +240,11 @@
          " failed " (udec (rsxvk:psh-failed rsxvk:*present-shaders*))
          " untranslated " (udec (rsxvk:psh-untranslated rsxvk:*present-shaders*))
          " textures " (udec (rsxvk:tc-uploads rsxvk:*texcache*))
-         " full " (udec (rsxvk:tc-full rsxvk:*texcache*)))))
+         " full " (udec (rsxvk:tc-full rsxvk:*texcache*))
+         ;; the RSX's own counts, which --no-gpu keeps too (the presenter's above stay 0)
+         " rsx draws " (udec (isa.rsx:rsx-draws *gcm-rsx*)) " clears " (udec (isa.rsx:rsx-clears *gcm-rsx*))
+         " transfers " (udec (isa.rsx:rsx-transfers *gcm-rsx*)) " blits " (udec (isa.rsx:rsx-blits *gcm-rsx*))
+         " cpu frames " (udec (isa.rsx:rsx-cpu-frames *gcm-rsx*)))))
 
 (defun machine-summary (real-us)
   "the run's summary lines"
