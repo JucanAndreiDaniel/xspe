@@ -35,3 +35,19 @@ if(XSPE_SCARLETNX_DIR)
             --stubs ${PROJECT_SOURCE_DIR}/src/isa/a64/gen/stubs.lisp ${a64_dir}/a64.sail
         COMMENT "Regenerating src/isa/a64/gen/enc.lisp from ScarletNX's a64.sail")
 endif()
+
+# AArch32 (docs/a32-from-sail.md): sail-arm's instrs32.sail, not in ScarletNX's tree whole (its a32.sail holds only
+# what its block compiler generates), at the commit ScarletNX's src/common/cpu/arm/sail/README.md names. ScarletNX's
+# tools/sailgen --extract copies the roots' decode functions, clauses and execute functions from it, and sailscaf reads
+# that copy; sail-arm's v8_base.sail is not read (its helpers are the primitives the stubs list).
+set(XSPE_SAIL_ARM_DIR "" CACHE PATH "a sail-arm checkout (rems-project/sail-arm), the input of sailscaf --arm32")
+set(XSPE_SAILGEN "" CACHE FILEPATH "ScarletNX's tools/sailgen, which extracts the AArch32 subset of sail-arm")
+if(XSPE_SAIL_ARM_DIR AND XSPE_SAILGEN)
+    add_custom_target(a32-regen
+        COMMAND ${XSPE_SAILGEN} --extract ${CMAKE_CURRENT_SOURCE_DIR}/a32.roots -o ${CMAKE_CURRENT_BINARY_DIR}/a32.sail
+            ${XSPE_SAIL_ARM_DIR}/arm-v9.4-a/src/instrs32.sail
+        COMMAND sailscaf --arm32 --roots ${CMAKE_CURRENT_SOURCE_DIR}/a32.roots
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/a32/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/a32/gen/stubs.lisp ${CMAKE_CURRENT_BINARY_DIR}/a32.sail
+        COMMENT "Regenerating src/isa/a32/gen/enc.lisp from sail-arm's instrs32.sail")
+endif()

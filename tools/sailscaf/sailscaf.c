@@ -31,6 +31,10 @@ static int g_sm86;
 /* A64 (--a64): the encodings come from the Sail's own decode clauses; the walk marks the functions it read */
 static int g_a64;
 static unsigned char* g_a64_seen;
+/* AArch32 (--arm32): the names the walk does not follow, a roots file's "stop NAME" lines (ScarletNX's a32.roots:
+   the names its generator knows itself), listed as primitives */
+static char* g_stops[512];
+static int g_stop_count;
 
 typedef struct {
     int lo, n;
@@ -229,6 +233,11 @@ static void walk_call(unsigned n, int depth) {
         return;
     }
     if (depth > 32) return;
+    for (int i = 0; i < g_stop_count; ++i)
+        if (!strcmp(g_stops[i], name)) {
+            add_prim(NODE(n).name);
+            return;
+        }
     /* A64: each function once a walk (its helpers reach far, and have no constants to bind) */
     if (g_a64) {
         if (g_a64_seen[d]) return;
@@ -438,7 +447,37 @@ static const char* const g_norm[][2] = {
     {"FloatAdd", "docs/float.md"}, {"FloatMul", "docs/float.md"}, {"FloatFma", "docs/float.md"},
 };
 
+/* AArch32's (--arm32), before the table above: the state's forms of src/isa/a32/state.lisp */
+static const char* const g_norm_arm[][2] = {
+    {"R_read", "(r n): R15 is the pc plus 8 (A32) or 4 (Thumb)"}, {"R_set", "(set-r n v), n not 15"},
+    {"PC_read", "(pc-value)"}, {"SP_read", "(r 13)"}, {"SP_set", "(set-r 13 v)"},
+    {"ConditionPassed", "DEFA32's cond, DEFT32's and DEFT16's IT block"},
+    {"InITBlock", "(in-it-block)"}, {"LastInITBlock", "(last-in-it-block)"},
+    {"CurrentInstrSet", "(a32-p), a constant of the ISA in scope"},
+    {"ALUWritePC", "(alu-write-pc a)"}, {"BXWritePC", "(bx-write-pc a)"}, {"LoadWritePC", "(load-write-pc a)"},
+    {"BranchWritePC", "(branch-write-pc a)"}, {"SelectInstrSet", "(set-reg-field cpsr thumb x)"},
+    {"MemU_read", "(mem n a)"}, {"MemU_set", "(set-mem n a v)"}, {"MemA_read", "(mem-aligned n a)"},
+    {"MemA_set", "(set-mem-aligned n a v)"}, {"MemU_unpriv_read", "(mem n a): EL0 is unprivileged"},
+    {"MemU_unpriv_set", "(set-mem n a v)"},
+    {"Error_Undefined", "(raise :illegal)"}, {"Error_Unpredictable", "(raise :unpredictable)"},
+    {"Error_ConstrainedUnpredictable", "(raise :unpredictable)"},
+    {"Error_See", "the more specific encoding is taken first: never reached"},
+    {"AArch32_CallSupervisor", "(raise :syscall)"}, {"AArch32_SoftwareBreakpoint", "(raise :breakpoint)"},
+    {"AArch32_SetLSInstructionSyndrome", "nothing at EL0"},
+    {"AddWithCarry", "(wrap 32 (+ a b cin)), (set-nzcv-add r a b cin)"},
+    {"Shift_C", "(shift-value x type n cin), (shift-carry x type n cin)"}, {"Shift", "(shift-value x type n cin)"},
+    {"DecodeImmShift", "(imm-shift-type stype imm5), (imm-shift-amount stype imm5)"},
+    {"DecodeRegShift", "stype"},
+    {"A32ExpandImm", "(a32-expand-imm imm12)"}, {"A32ExpandImm_C", "(a32-expand-imm-c imm12 cin)"},
+    {"T32ExpandImm", "(t32-expand-imm imm12)"}, {"T32ExpandImm_C", "(t32-expand-imm-c imm12 cin)"},
+    {"SignedSatQ", "(sats n x), (sats-p n x)"}, {"UnsignedSatQ", "(satu n x), (satu-p n x)"},
+    {"BitCount", "(popcnt n x)"}, {"LowestSetBit", "(ctz n x)"},
+};
+
 static const char* norm_form(const char* name) {
+    if (g_a64 == 2)
+        for (size_t i = 0; i < sizeof g_norm_arm / sizeof g_norm_arm[0]; ++i)
+            if (!strcmp(g_norm_arm[i][0], name)) return g_norm_arm[i][1];
     for (size_t i = 0; i < sizeof g_norm / sizeof g_norm[0]; ++i)
         if (!strcmp(g_norm[i][0], name)) return g_norm[i][1];
     return NULL;
@@ -534,22 +573,25 @@ static void encoding(char* out, const Opcode* op) {
    fixes whole is no field; one it fixes in part stays unnamed (the stub says so). A free sf (bit 31) gives two
    encodings, -32 and -64, so that each body has one register width (docs/a64-from-sail.md) */
 
-static void clause_bits(unsigned def, char bits[33]) {
+/* the clause's pattern, NBITS bits from the most significant: '0', '1' or '-' */
+static void clause_bits_n(unsigned def, char* bits, int nbits) {
     unsigned p = g_parse.defs[def].params;
-    for (int i = 0; i < 32; ++i) bits[i] = '-';
-    bits[32] = 0;
+    for (int i = 0; i < nbits; ++i) bits[i] = '-';
+    bits[nbits] = 0;
     if (NODE(p).kind != N_TUPLE || !NODE(NODE(p).a).next) return;
     p = NODE(NODE(p).a).next;
     if (NODE(p).kind == N_BINOP && !strcmp(sg_str(NODE(p).name), "as")) p = NODE(p).a;
     if (NODE(p).kind == N_BITS) {
-        for (int i = 0; i < 32; ++i) bits[i] = (NODE(p).value >> (31 - i)) & 1 ? '1' : '0';
+        for (int i = 0; i < nbits; ++i) bits[i] = (NODE(p).value >> (nbits - 1 - i)) & 1 ? '1' : '0';
         return;
     }
     if (NODE(p).kind != N_VEC) return;
     int i = 0;
-    for (unsigned e = NODE(p).a; e && i < 32; e = NODE(e).next, ++i)
+    for (unsigned e = NODE(p).a; e && i < nbits; e = NODE(e).next, ++i)
         if (NODE(e).kind == N_ID) bits[i] = !strcmp(sg_str(NODE(e).name), "bitone") ? '1' : '0';
 }
+
+static void clause_bits(unsigned def, char bits[33]) { clause_bits_n(def, bits, 32); }
 
 /* the decode function a clause calls, its last item; or, where the last item is if C then throw(...) else CALL
    (SMULH's CONSTRAINED UNPREDICTABLE Ra), the call, its test left to the body (the stub says so) */
@@ -772,6 +814,185 @@ static int a64_main(const char* roots, const char* names_path, const char* enc_p
     return 0;
 }
 
+/* ---- AArch32 (--arm32): A32, T32 and T16 from sail-arm's decode clauses ----
+   The clauses of __DecodeA32_* (A32 words), __DecodeT32 (a 32-bit Thumb instruction, its first halfword the high
+   one) and __DecodeT16 (a halfword) match a word by their pattern, as A64's do. A root's clause is one encoding of
+   its instruction set; its name is the decode function's, without decode_aarch32_instrs_ and enc_A_txt
+   (ADD_i_A1enc_A_txt is add-i-a1). The encoding is the clause's fixed bits and the fields it slices; the clause's
+   guard (cond != 1111 for most A32 words) is said in the stub. One file of encodings for the three sets, each line
+   with its :set */
+
+static void arm32_base(char* out, size_t size, const char* callee) {
+    const char* s = callee;
+    if (!strncmp(s, "decode_aarch32_instrs_", 22)) s += 22;
+    else if (!strncmp(s, "decode_aarch32_", 15)) s += 15;
+    size_t len = strlen(s);
+    const char* e = strstr(s, "enc_");
+    if (e) len = (size_t)(e - s);
+    size_t i = 0;
+    for (; i < len && i + 1 < size; ++i) out[i] = s[i] == '_' ? '-' : (char)tolower((unsigned char)s[i]);
+    out[i] = 0;
+}
+
+static int arm32_main(const char* roots, const char* names_path, const char* enc_path, const char* stubs_path) {
+    if (names_path) read_names(names_path);
+    char* root_names[2048];
+    int root_count = 0;
+    const char* files[2] = {roots, g_more_roots};
+    for (int f = 0; f < 2; ++f) {
+        if (!files[f]) continue;
+        size_t size;
+        char* text = sg_read(files[f], &size);
+        char* save = NULL;
+        for (char* line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+            if (!strncmp(line, "root ", 5) && root_count < 2048) root_names[root_count++] = line + 5;
+            else if (!strncmp(line, "stop ", 5) && g_stop_count < 512) g_stops[g_stop_count++] = line + 5;
+        }
+    }
+    g_a64_seen = sg_alloc(g_parse.def_count + 1);
+    FILE* enc = fopen(enc_path, "w");
+    FILE* stubs = fopen(stubs_path, "r");
+    if (stubs) {
+        fclose(stubs);
+        fprintf(stderr, "sailscaf: %s exists, its stubs go to /dev/null\n", stubs_path);
+        stubs_path = "/dev/null";
+    }
+    stubs = fopen(stubs_path, "w");
+    if (!enc || !stubs) return fprintf(stderr, "sailscaf: cannot write the output\n"), 1;
+    fputs(";;;; enc.lisp - A32, T32 and T16 encodings (generated by tools/sailscaf, do not edit).\n"
+          ";;;; SPDX-License-Identifier: GPL-3.0-or-later\n;;;;\n"
+          ";;;; From the decode clauses of sail-arm's instrs32.sail (Armv9.4-A, BSD-3-Clause-Clear, at the commit\n"
+          ";;;; ScarletNX's a32.sail names; docs/a32-from-sail.md): each root's clause, its fixed bits and the\n"
+          ";;;; fields it slices. :set says the instruction set: a32 (a word), t32 (two halfwords, the first one\n"
+          ";;;; the high one), t16 (a halfword).\n\n(in-package :isa.a32)\n\n",
+          enc);
+    fputs(";;;; stubs.lisp - A32, T32 and T16 semantics to write (generated by tools/sailscaf; not loaded).\n"
+          ";;;; SPDX-License-Identifier: GPL-3.0-or-later\n;;;;\n"
+          ";;;; Copy a stub into the ISA's semantics, write its body in the normalized vocabulary (docs/norm.md)\n"
+          ";;;; from the Sail above it (its decode and execute functions), and remove (todo). Each primitive the\n"
+          ";;;; Sail reaches is listed with its form.\n\n(in-package :isa.a32)\n",
+          stubs);
+    int count = 0;
+    static char done[2048];
+    for (unsigned d = 1; d <= g_parse.def_count; ++d) {
+        const SgDef* def = &g_parse.defs[d];
+        if (def->kind != D_CLAUSE) continue;
+        const char* family = sg_str(def->name);
+        const char* set;
+        int nbits;
+        if (!strncmp(family, "__DecodeA32", 11)) set = "a32", nbits = 32;
+        else if (!strcmp(family, "__DecodeT32")) set = "t32", nbits = 32;
+        else if (!strcmp(family, "__DecodeT16")) set = "t16", nbits = 16;
+        else continue;
+        unsigned call = clause_call(def->body);
+        if (!call) continue;
+        const char* callee = sg_str(NODE(call).name);
+        int root = -1;
+        for (int r = 0; r < root_count; ++r)
+            if (!strcmp(root_names[r], callee)) root = r;
+        if (root < 0) continue;
+        for (int r = 0; r < root_count; ++r)
+            if (!strcmp(root_names[r], callee)) {
+                if (done[r]) root = -1;
+                done[r] = 1;
+            }
+        if (root < 0) continue;
+        char bits[33];
+        clause_bits_n(d, bits, nbits);
+        g_width = nbits;
+        memset(&g_walk, 0, sizeof g_walk);
+        for (unsigned n = NODE(def->body).a; n; n = NODE(n).next) {
+            if (NODE(n).kind != N_LET || !NODE(n).b || NODE(NODE(n).b).kind != N_CALL) continue;
+            unsigned v = NODE(n).b;
+            if (strcmp(sg_str(NODE(v).name), "Slice")) continue;
+            unsigned a1 = NODE(v).a, a2 = a1 ? NODE(a1).next : 0, a3 = a2 ? NODE(a2).next : 0;
+            long long lo, w;
+            g_env_count = 0;
+            if (!a3 || !ceval(a2, &lo) || !ceval(a3, &w)) continue;
+            char name[24];
+            snprintf(name, sizeof name, "%s", sg_str(pattern_name(NODE(n).a)));
+            for (char* c = name; *c; ++c) *c = (char)(*c == '_' ? '-' : tolower((unsigned char)*c));
+            /* T is CL's truth: the Sail's field t (a register number) is rt */
+            if (!strcmp(name, "t")) snprintf(name, sizeof name, "tt");
+            int fixed = 0;
+            for (int b = (int)lo; b < lo + w; ++b) fixed += bits[nbits - 1 - b] != '-';
+            if (fixed == w) continue;
+            if (fixed) {
+                if (g_walk.dropped_count < 32) g_walk.dropped[g_walk.dropped_count++] = (Field){(int)lo, (int)w, ""};
+                snprintf(g_walk.dropped[g_walk.dropped_count - 1].name, 24, "%s", name);
+                continue;
+            }
+            add_field((int)lo, (int)w, name);
+        }
+        Field fields[64];
+        int field_count = g_walk.count;
+        memcpy(fields, g_walk.fields, sizeof fields);
+        Field partial[32];
+        int partial_count = g_walk.dropped_count;
+        memcpy(partial, g_walk.dropped, sizeof partial);
+        memset(g_a64_seen, 0, g_parse.def_count + 1);
+        g_walk.prim_count = 0;
+        unsigned dd = sg_find(callee, D_FUNCTION);
+        if (dd) walk(g_parse.defs[dd].body, 0);
+        unsigned ex = dd ? find_execute(g_parse.defs[dd].body) : 0;
+        unsigned ed = ex ? sg_find(sg_str(NODE(ex).name), D_FUNCTION) : 0;
+        char base[80];
+        arm32_base(base, sizeof base, callee);
+        fprintf(stubs, "\n;;; ---- %s (%s) ----\n", callee, set);
+        /* the clause's guard, without the SEE counter (the order of sail-arm's tries, which the specificity of
+           the encodings replaces here): A32's cond != 1111 */
+        {
+            const SgFile* file = &g_parse.files[def->source];
+            const char* t = file->text + def->text_start;
+            const char* from = strstr(t, "__opcode)) if ");
+            const char* to = from ? strstr(from, ") = {") : NULL;
+            if (from && to && (size_t)(to - file->text) <= def->text_end) {
+                char guard[256];
+                from += 14;
+                snprintf(guard, sizeof guard, "%.*s", (int)(to - from), from);
+                char* see = strstr(guard, "SEE <");
+                if (see) {
+                    while (see > guard && (see[-1] == ' ' || see[-1] == '&')) --see;
+                    *see = 0;
+                }
+                if (guard[0]) fprintf(stubs, ";; the clause's guard, besides its pattern: %s\n", guard);
+            }
+        }
+        if (dd) comment_def(stubs, dd);
+        if (ed) comment_def(stubs, ed);
+        Opcode op = {0};
+        memcpy(op.bits, bits, (size_t)nbits + 1);
+        op.nbits = nbits;
+        g_walk.count = 0;
+        for (int f = 0; f < field_count; ++f) add_field(fields[f].lo, fields[f].n, fields[f].name);
+        apply_names(base, callee);
+        char enc_text[640];
+        encoding(enc_text, &op);
+        fprintf(enc, "(defa32enc %s \"%s\" :set %s :sail \"%s\")\n", base, enc_text, set, callee);
+        fprintf(stubs, "(def%s %s (:doc \"%s\")\n", set, base, base);
+        for (int x = 0; x < partial_count; ++x)
+            fprintf(stubs, "  ;; fixed in part by the clause: (bit-field insn %d %d), the Sail's %s\n", partial[x].lo,
+                    partial[x].n, partial[x].name);
+        if (g_walk.prim_count) {
+            fputs("  ;; the Sail's primitives it reaches:", stubs);
+            for (int x = 0; x < g_walk.prim_count; ++x) fprintf(stubs, " %s", sg_str(g_walk.prims[x]));
+            fputc('\n', stubs);
+            for (int x = 0; x < g_walk.prim_count; ++x) {
+                const char* form = norm_form(sg_str(g_walk.prims[x]));
+                if (form) fprintf(stubs, "  ;;   %s: %s\n", sg_str(g_walk.prims[x]), form);
+            }
+        }
+        fputs("  (todo))\n", stubs);
+        ++count;
+    }
+    for (int r = 0; r < root_count; ++r)
+        if (!done[r]) fprintf(stderr, "sailscaf: no clause calls the root %s\n", root_names[r]);
+    fclose(enc);
+    fclose(stubs);
+    fprintf(stderr, "sailscaf: %d AArch32 encodings\n", count);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const char* names_path = NULL;
     const char* overlays[8];
@@ -795,7 +1016,23 @@ int main(int argc, char** argv) {
             g_a64 = 1;
             --i; /* a flag: no value */
         }
+        else if (!strcmp(argv[i], "--arm32")) {
+            g_a64 = 2;
+            --i;
+        }
         else break;
+    }
+    if (g_a64 == 2) {
+        if (!roots || !enc_path || !stubs_path || i >= argc) {
+            fputs("usage: sailscaf --arm32 --roots FILE [--more-roots FILE] [--names FILE] --enc OUT --stubs OUT SAIL...\n",
+                  stderr);
+            return 2;
+        }
+        g_opcode_at = 0;
+        g_guard = -1;
+        for (; i < argc; ++i) sg_parse_file(argv[i], 0);
+        for (int o = 0; o < overlay_count; ++o) sg_parse_file(overlays[o], 1);
+        return arm32_main(roots, names_path, enc_path, stubs_path);
     }
     if (g_a64) {
         if (!roots || !enc_path || !stubs_path || i >= argc) {
