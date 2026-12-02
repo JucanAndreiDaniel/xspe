@@ -168,6 +168,10 @@
              (setf (aref *spu-state* slot) spu-dead)
              (spu-report-halt slot)
              (spu-owner-stop slot 1))
+            ((and (logtest status isa.spu:+spu-stopped+) (= (isa.spu:spu-stop-code cpu) codec-trap-mp3))
+             ;; the entry of our flash codec (codec.lisp): decode, then on to its bi r0
+             (codec-call slot (isa.spu:spu-stop-code cpu))
+             (spu-go slot (isa.spu:spu-pc cpu)))
             ((logtest status isa.spu:+spu-stopped+)
              (setf (aref *spu-state* slot) spu-parked)
              (spu-owner-stop slot 0)))

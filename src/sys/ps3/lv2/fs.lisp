@@ -192,9 +192,13 @@
           (disc-lookup (+ ea fs-bdvd-len 1) (- len fs-bdvd-len 1)))
       disc-none))
 
+;; the descriptors of the HLE's own files: the disc's, and the flash codecs of codec.lisp
+(defconstant fs-fd-flash 2)
+
 (defun fs-disc-fd-p (fd)
+  "T for a descriptor of the disc or of a flash codec: read-only, its position and size kept here"
   (declare (type (unsigned-byte 32) fd))
-  (and (>= (fs-host fd) 0) (= (aref *fs-fd-disc* (- fd fs-fd-base)) 1)))
+  (and (>= (fs-host fd) 0) (/= (aref *fs-fd-disc* (- fd fs-fd-base)) 0)))
 
 (defun fs-host (fd)
   "the host handle of descriptor FD, or -1"
@@ -224,6 +228,19 @@
   ;; TODO: MODE (permissions of a new file), ARG/SIZE (SDATA and MSELF options)
   (when (or (= fd 0) (= path 0)) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
+    ;; a codec of the firmware's flash: our image (codec.lisp), read-only
+    (let ((codec (codec-flash-path path len)))
+      (unless (= codec 0)
+      (let ((slot fs-fd-max))
+        (dotimes (i fs-fd-max)
+          (when (and (= slot fs-fd-max) (< (aref *fs-fd-host* i) 0)) (setq slot i)))
+        (cond ((= slot fs-fd-max) (return-from hle cell_emfile))
+              ((/= (logand flags cell_fs_o_accmode) cell_fs_o_rdonly) (return-from hle cell_erofs)))
+        (setf (aref *fs-fd-host* slot) fs-disc-handle (aref *fs-fd-disc* slot) fs-fd-flash
+              (aref *fs-fd-flags* slot) (wrap 32 flags)
+              (aref *fs-fd-lba* slot) codec (aref *fs-fd-size* slot) codec-image-size (aref *fs-fd-pos* slot) 0)
+        (mem-write 32 fd (+ fs-fd-base slot))
+        (return-from hle cell_ok))))
     (when (/= err cell_ok) (return-from hle err))
     (let ((slot fs-fd-max))
       (dotimes (i fs-fd-max)
@@ -260,10 +277,13 @@
           ((and (= buf 0) (/= nbytes 0)) cell_efault)
           ((fs-disc-fd-p fd)
            (let* ((i (- fd fs-fd-base)) (pos (aref *fs-fd-pos* i))
-                  (n (if (>= pos (aref *fs-fd-size* i))
-                         0
-                         (disc-read (aref *fs-fd-lba* i) pos
-                                    (min nbytes (- (aref *fs-fd-size* i) pos)) buf))))
+                  (n (cond ((>= pos (aref *fs-fd-size* i)) 0)
+                           ((= (aref *fs-fd-disc* i) fs-fd-flash)
+                            (let ((k (min nbytes (- (aref *fs-fd-size* i) pos))))
+                              (dotimes (j k) (mem-write 8 (+ buf j) (codec-image-byte (aref *fs-fd-lba* i) (+ pos j))))
+                              k))
+                           (t (disc-read (aref *fs-fd-lba* i) pos
+                                         (min nbytes (- (aref *fs-fd-size* i) pos)) buf)))))
              (cond ((< n 0) cell_eio)
                    (t (setf (aref *fs-fd-pos* i) (+ pos n))
                       (when (/= nread 0) (mem-write 64 nread n))
@@ -309,6 +329,9 @@
 (deflv2 808 "sys_fs_stat" ((path u32) (sb u32))
   (when (or (= path 0) (= sb 0)) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
+    (unless (= (codec-flash-path path len) 0)
+      (fs-write-stat sb (logior cell_fs_s_ifreg #o444) codec-image-size)
+      (return-from hle cell_ok))
     (when (/= err cell_ok) (return-from hle err))
     (let ((d (fs-disc-path path len)))
       (cond ((= d disc-not-found) (return-from hle cell_enoent))
