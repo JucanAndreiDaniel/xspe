@@ -209,8 +209,12 @@
     nil))
 
 (defun present-poll ()
-  "1 once the window was asked to close"
-  (pr-quit *present*))
+  "1 once the window was asked to close: its events are read here too, so that a guest that
+   does not flip (present-frame-end reads them at each flip) still sees its window close"
+  (let ((p *present*))
+    (when (and (= (pr-open p) 1) (= (pr-quit p) 0) (= (host-vkp-poll) 1))
+      (setf (pr-quit p) 1))
+    (pr-quit p)))
 
 ;;; ---- what a GPU's lowering adds ------------------------------------------------------------------
 ;;; A GPU whose own objects the presenter keeps (the RSX's textures and

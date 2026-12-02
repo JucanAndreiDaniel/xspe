@@ -84,6 +84,7 @@ void CTIL_N(host_write_char)(uint32_t c);
 uint64_t CTIL_N(host_real_usec)(void);
 void CTIL_N(host_sleep_usec)(uint64_t us);
 void CTIL_N(host_exit_status)(int32_t status);
+int32_t CTIL_N(host_stop_requested)(void);
 
 /* RSX programs dumped (src/sys/ps3/present.lisp; $KIT_RSX_DUMP) */
 int32_t CTIL_N(host_rsx_dump_open)(uint32_t kind, uint64_t id);

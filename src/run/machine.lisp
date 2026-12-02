@@ -36,6 +36,7 @@
 (defconstant +run-go+ 0)
 (defconstant +run-exit+ 1)
 (defconstant +run-fault+ 2)
+(defconstant +run-stopped+ 3)   ; a signal asked the binary to stop (host-stop-requested)
 
 ;;; ---- the shared options ----------------------------------------------------------------------
 
@@ -112,6 +113,7 @@
   "run until a limit or the end -> the last stop code"
   (pace-reset (machine-clock))
   (loop
+    (when (/= (host-stop-requested) 0) (return +run-stopped+))
     (when (limit-reached-p) (return +run-go+))
     (host-pad-script-step (machine-frames))
     (let ((until (if (= *opt-deterministic* 1)
@@ -131,6 +133,7 @@
 (defun control-loop ()
   "commands from the platform until quit or the end of the run -> the last stop code"
   (loop
+    (when (/= (host-stop-requested) 0) (return +run-stopped+))
     (let ((code (host-control-read (machine-frames))))
       (case code
         (0 (return +run-go+))
@@ -186,6 +189,7 @@
          (stop (if (= *opt-control* 1) (control-loop) (run-loop)))
          (real (wrap 64 (- (host-real-usec) t0))))
     (when (= stop +run-exit+) (say 1 "run: the program ended"))
+    (when (= stop +run-stopped+) (say 0 "run: stopped by signal " (dec (host-stop-requested))))
     (machine-summary real)
     (unless (= *opt-peek* 0)
       (dotimes (i 64)
@@ -194,7 +198,9 @@
     (when (and (= *opt-shot* 1) (= (present:present-shot "kit-shot.ppm") 0))
       (say 0 "run: shot kit-shot.ppm"))
     (present:present-close)
-    (if (= stop +run-fault+) 3 0)))
+    (cond ((= stop +run-fault+) 3)
+          ((= stop +run-stopped+) (+ 128 (host-stop-requested)))   ; as the signal's default would
+          (t 0))))
 
 ;; the binary's entry: in the machine's main.lisp, after its hooks
 (defmacro define-machine-entry ()

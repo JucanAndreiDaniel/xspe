@@ -20,6 +20,8 @@ int CTIL_N(sdl3_available)(void)
 
 int CTIL_N(sdl3_open)(uint32_t width, uint32_t height)
 {
+	/* SIGTERM and SIGINT are the binary's (unix.c's stop_handlers), not an event to poll */
+	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		SDL_Log(CTIL_NAME ": SDL_Init: %s", SDL_GetError());
 		return -1;

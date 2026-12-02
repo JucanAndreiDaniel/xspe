@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1230,6 +1231,46 @@ void CTIL_N(host_sleep_usec)(uint64_t us)
 
 void CTIL_N(host_exit_status)(int32_t status) { exit_status = status; }
 
+/* SIGTERM and SIGINT ask the run to stop (host_stop_requested), whatever
+   SDL does with them (its handlers only queue an event, which nobody reads
+   while the guest does not flip). If the run has not ended STOP_GRACE
+   seconds later, the binary ends anyway, and a second signal ends it at once. */
+#define STOP_GRACE 5
+#define STOP_STR(x) #x
+#define STOP_XSTR(x) STOP_STR(x)
+static volatile sig_atomic_t stop_signal;
+
+static void stop_late(int s)
+{
+	static const char m[] = CTIL_NAME ": still running " STOP_XSTR(STOP_GRACE) " s after the stop signal: ended\n";
+	ssize_t r;
+	(void)s;
+	r = write(2, m, sizeof m - 1);
+	(void)r;
+	_exit(128 + stop_signal);
+}
+
+static void stop_asked(int s)
+{
+	stop_signal = s;
+	alarm(STOP_GRACE);
+}
+
+static void stop_handlers(void)
+{
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sigemptyset(&sa.sa_mask);
+	sa.sa_handler = stop_late;
+	sigaction(SIGALRM, &sa, NULL);
+	sa.sa_handler = stop_asked;
+	sa.sa_flags = SA_RESETHAND;     /* the second one is the default: the binary ends */
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+}
+
+int32_t CTIL_N(host_stop_requested)(void) { return stop_signal; }
+
 /* the entry the description defines with (define-entry ... "main" ...) */
 void CTIL_N(main)(void);
 
@@ -1243,6 +1284,7 @@ int main(int argc, char **argv)
 	CTIL_N(mem) = m;
 	CTIL_N(argc) = argc;
 	CTIL_N(argv) = argv;
+	stop_handlers();
 	CTIL_N(main)();
 	fflush(stdout);
 	return exit_status;

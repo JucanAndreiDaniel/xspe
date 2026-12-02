@@ -79,8 +79,11 @@ build/kit --no-gpu --deterministic --tty tty.log test.ppu.self
 ```
 
 The run ends at a limit, when the process exits, at a fault, at a deadlock
-(every thread waits on something nothing will do), or when the window is
-closed. It ends with a summary:
+(every thread waits on something nothing will do), when the window is
+closed (also while the program does not flip), or on SIGTERM or SIGINT
+(`run: stopped by signal 15`). A run that does not get back to its loop
+within 5 s of the signal ends anyway, and a second signal ends it at once.
+It ends with a summary:
 
 ```
 run: instructions 1164000000, threads 15, flips 300, draws 0, clears 0
@@ -96,8 +99,8 @@ not know. Each is logged when called (`hle: TODO ...`, `hle: unknown NID
 emulated* is flips per virtual second, *real* flips per host second. The
 last line counts the recompiler's blocks and the static instructions it
 translated natively or through interpreter calls. The exit status is 0 for
-a limit or an exit, 1 when the image did not boot, 2 for bad options, and
-3 for a fault or a deadlock.
+a limit or an exit, 1 when the image did not boot, 2 for bad options, 3
+for a fault or a deadlock, and 128 + the signal for SIGTERM or SIGINT.
 
 ## Time
 
