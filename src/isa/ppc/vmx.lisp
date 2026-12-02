@@ -161,7 +161,10 @@
 
 (defppu vsldoi ((4 6) "vd:5 va:5 vb:5 . shb:4" (44 6)) (:asm "vsldoi" vd va vb shb)
   (:doc "Vector Shift Left Double by Octet Immediate")
-  (set-reg vr vd (wrap 128 (ash (logior (ash (reg vr va) 128) (reg vr vb)) (- (* 8 shb) 128)))))
+  ;; the high 128 bits of vA:vB shifted left, with no value wider than a register
+  (set-reg vr vd (if (= shb 0)
+                     (reg vr va)
+                     (logior (wrap 128 (ash (reg vr va) (* 8 shb))) (ash (reg vr vb) (- (* 8 shb) 128))))))
 
 ;;; compare (Rc = 1: CR6 <- all true, 0, all false, 0)
 
