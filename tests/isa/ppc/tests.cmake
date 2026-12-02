@@ -3,6 +3,10 @@
 set(PPU_T ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(ppu_int ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/int.lisp)
 xspe_eval_test(ppu_flow ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/flow.lisp)
+# stwcx. and stdcx. as host compare-and-swaps (the ppc-cas switch,
+# XSPE_THREADS=host): with one thread, the same results
+ctil_golden(ppu_flow_cas --eval ${XSPE_GOLDEN_DIR}/ppu_flow.out
+    ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/flow.lisp)
 xspe_eval_test(ppu_fpu ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/fpu.lisp)
 xspe_eval_test(ppu_vmx ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/vmx.lisp)
 # the whole-register shifts evaluated and lowered to C: both must print the same

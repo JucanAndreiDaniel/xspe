@@ -282,4 +282,67 @@ static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 	CTIL_N(host_wmem_write64)(ea + 8, v.hi);
 }
 
+/* compare-and-swap (src/core/mem.lisp, MEM-CAS and WMEM-CAS): 1 when the
+ * word held OLD and now holds NEW, else 0. The guest's exclusives and
+ * reservations in a build whose guest threads are host threads
+ * (XSPE_THREADS=host). Values come in the description's order (the flat
+ * space big-endian, the wide space little-endian) and are stored as its
+ * other accesses store them. A word that wraps at the end of the flat
+ * space, and anything the host cannot swap in one instruction, goes under
+ * one lock (unix.c), atomic against the others that take it. */
+void CTIL_N(host_cas_lock)(void);
+void CTIL_N(host_cas_unlock)(void);
+uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi);
+
+#define CTIL_CAS(p, o, n) ((uint8_t)__atomic_compare_exchange_n((p), &(o), (n), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+
+static inline uint8_t CTIL_N(host_mem_cas32)(uint32_t ea, uint32_t old, uint32_t new_)
+{
+	uint8_t r;
+	if (CTIL_MEM_FITS(ea, 4) && !(ea & 3)) {
+		uint32_t o = __builtin_bswap32(old);
+		return CTIL_CAS((uint32_t *)(void *)(CTIL_N(mem) + ea), o, __builtin_bswap32(new_));
+	}
+	CTIL_N(host_cas_lock)();
+	r = CTIL_N(host_mem_read32)(ea) == old;
+	if (r)
+		CTIL_N(host_mem_write32)(ea, new_);
+	CTIL_N(host_cas_unlock)();
+	return r;
+}
+static inline uint8_t CTIL_N(host_mem_cas64)(uint32_t ea, uint64_t old, uint64_t new_)
+{
+	uint8_t r;
+	if (CTIL_MEM_FITS(ea, 8) && !(ea & 7)) {
+		uint64_t o = __builtin_bswap64(old);
+		return CTIL_CAS((uint64_t *)(void *)(CTIL_N(mem) + ea), o, __builtin_bswap64(new_));
+	}
+	CTIL_N(host_cas_lock)();
+	r = CTIL_N(host_mem_read64)(ea) == old;
+	if (r)
+		CTIL_N(host_mem_write64)(ea, new_);
+	CTIL_N(host_cas_unlock)();
+	return r;
+}
+static inline uint8_t CTIL_N(host_wmem_cas8)(uint64_t ea, uint8_t old, uint8_t new_)
+{
+	return CTIL_CAS(CTIL_N(wmem) + ea, old, new_);
+}
+/* an unaligned word: x86-64's locked compare-exchange takes it (a split lock) */
+static inline uint8_t CTIL_N(host_wmem_cas16)(uint64_t ea, uint16_t old, uint16_t new_)
+{
+	uint16_t o = CTIL_WMEM_LE16(old);
+	return CTIL_CAS((uint16_t *)(void *)(CTIL_N(wmem) + ea), o, CTIL_WMEM_LE16(new_));
+}
+static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_t new_)
+{
+	uint32_t o = CTIL_WMEM_LE32(old);
+	return CTIL_CAS((uint32_t *)(void *)(CTIL_N(wmem) + ea), o, CTIL_WMEM_LE32(new_));
+}
+static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t new_)
+{
+	uint64_t o = CTIL_WMEM_LE64(old);
+	return CTIL_CAS((uint64_t *)(void *)(CTIL_N(wmem) + ea), o, CTIL_WMEM_LE64(new_));
+}
+
 #endif

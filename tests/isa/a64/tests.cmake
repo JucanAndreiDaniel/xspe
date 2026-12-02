@@ -7,6 +7,16 @@ xspe_eval_test(a64_prog ${XSPE_CORE} ${XSPE_A64} ${a64_t}/prog.lisp ${a64_t}/run
 xspe_lower_test(a64 ${XSPE_CORE} ${XSPE_A64} ${a64_t}/prog.lisp)
 # the loads and stores, the exclusives, the ordered accesses, SVC and BRK
 xspe_eval_test(a64_ldst ${XSPE_CORE} ${XSPE_A64} ${a64_t}/ldst.lisp)
+# the store-exclusives as host compare-and-swaps (the a64-cas switch,
+# XSPE_THREADS=host): with one thread, the same results, evaluated and lowered
+ctil_golden(a64_ldst_cas --eval ${XSPE_GOLDEN_DIR}/a64_ldst.out
+    ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_A64} ${a64_t}/ldst.lisp)
+add_test(NAME lower_a64_cas
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${xspe_tests}/core/casmode.lisp;${XSPE_A64};${a64_t}/prog.lisp"
+        -DNAME=a64_cas -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_a64.out ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_a64_cas PROPERTIES LABELS golden)
 # the system instructions at EL0: MRS, MSR, DC ZVA, hints and barriers
 xspe_eval_test(a64_sys ${XSPE_CORE} ${XSPE_A64} ${a64_t}/sys.lisp)
 # the groups against qemu-aarch64 -cpu cortex-a57 (qemu/qemu.cmake): skipped without qemu-aarch64

@@ -219,7 +219,10 @@
 ;;; the address, log2 of the size and the value; STXR stores when it is
 ;;; armed at the address for a size at least the store's (a narrow store
 ;;; into a wide load's value: cpu.h's stx) and the memory still holds the
-;;; value, then clears it. Rs gets 0 when stored, else 1.
+;;; value, then clears it. Rs gets 0 when stored, else 1. With the a64-cas
+;;; switch (XSPE_THREADS=host: guest threads on host threads, src/sched) the
+;;; compare and the store are one host compare-and-swap (core's cas-mem), so
+;;; that no other thread's store comes between them.
 
 (defmacro ldx1 (regsize datasize)
   `(let* ((addr (xreg-sp rn 64)) (data (mem ,datasize addr)))
@@ -229,14 +232,22 @@
      (set-x rt ,regsize data)))
 
 (defmacro stx1 (datasize)
-  `(let* ((addr (xreg-sp rn 64))
-          (data (xreg rt ,datasize))
-          (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr)
-                   (<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3))
-                   (= (mem ,datasize addr) (wrap ,datasize (a64-excl-lo cpu))))))
-     (when ok (set-mem ,datasize addr data))
-     (setf (a64-excl-on cpu) 0)
-     (set-x rs 32 (if ok 0 1))))
+  (if (build-has :a64-cas)
+      `(let* ((addr (xreg-sp rn 64))
+              (data (xreg rt ,datasize))
+              (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr)
+                       (<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3))
+                       (= (cas-mem ,datasize addr (wrap ,datasize (a64-excl-lo cpu)) data) 1))))
+         (setf (a64-excl-on cpu) 0)
+         (set-x rs 32 (if ok 0 1)))
+      `(let* ((addr (xreg-sp rn 64))
+              (data (xreg rt ,datasize))
+              (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr)
+                       (<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3))
+                       (= (mem ,datasize addr) (wrap ,datasize (a64-excl-lo cpu))))))
+         (when ok (set-mem ,datasize addr data))
+         (setf (a64-excl-on cpu) 0)
+         (set-x rs 32 (if ok 0 1)))))
 
 (defa64x ldxr-32 ldxr ((30 0)) (:doc "ldxr w") (ldx1 32 32))
 (defa64x ldxr-64 ldxr ((30 1)) (:doc "ldxr x") (ldx1 64 64))
@@ -272,6 +283,25 @@
          (set-x rt2 64 hi))))
 
 (defmacro stxp (datasize)
+  (if (build-has :a64-cas) `(stxp-cas ,datasize) `(stxp-plain ,datasize)))
+
+;; the pair's store as one compare-and-swap (the a64-cas switch): a pair of
+;; words is one 64-bit word, a pair of doublewords one of 128 bits
+(defmacro stxp-cas (datasize)
+  (if (= datasize 32)
+      `(let* ((addr (xreg-sp rn 64))
+              (data (logior (xreg rt 32) (ash (xreg rt2 32) 32)))
+              (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 18)
+                       (= (cas-mem 64 addr (a64-excl-lo cpu) data) 1))))
+         (setf (a64-excl-on cpu) 0)
+         (set-x rs 32 (if ok 0 1)))
+      `(let* ((addr (xreg-sp rn 64))
+              (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 19)
+                       (= (cas-mem128 addr (a64-excl-lo cpu) (a64-excl-hi cpu) (xreg rt 64) (xreg rt2 64)) 1))))
+         (setf (a64-excl-on cpu) 0)
+         (set-x rs 32 (if ok 0 1)))))
+
+(defmacro stxp-plain (datasize)
   (if (= datasize 32)
       `(let* ((addr (xreg-sp rn 64))
               (data (logior (xreg rt 32) (ash (xreg rt2 32) 32)))

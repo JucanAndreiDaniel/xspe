@@ -138,6 +138,8 @@ run-time dispatch on it.
 | `interp` | `XSPE_MACHINE_INTERP` | the machine (PS1, PS2, PS4, Switch, Vita) | the guests run in their interpreters only: no isel pair or recompiler onto the CPU host is needed |
 | `mips-bus` | `XSPE_MIPS_BUS` | the machine (PS1, PS2) | the MIPS models' loads, stores and fetches go through the machine's memory map (`src/isa/mips/bus.lisp`) |
 | `threads-host` | `XSPE_THREADS_HOST` | `XSPE_THREADS` (`sched`, the default, or `host`) | the guest threads of the thread machinery (`src/sched`) run on host threads in parallel, one machine lock for the HLE; off, the deterministic scheduler runs them in turn on one host thread. The build model's `:threads` is `XSPE_THREADS` |
+| `a64-cas` | `XSPE_A64_CAS` | `XSPE_THREADS=host` | A64's store-exclusives (STXR, STXP and their ordered forms) are host compare-and-swaps on the wide space (`src/isa/a64/ldst.lisp`, core's `cas-mem`), so that guest threads on host threads keep their atomics |
+| `ppc-cas` | `XSPE_PPC_CAS` | `XSPE_THREADS=host` | the PowerPC's `stwcx.` and `stdcx.` are host compare-and-swaps (`src/isa/ppc/ldst.lisp`) |
 
 Configure prints the outcome (`-- Build switches: machine ps1, mode hle, on:
 :hle :interp :mips-bus`), and `build.lisp`'s header says where each value

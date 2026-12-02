@@ -49,11 +49,12 @@ docs/design.md "Build switches"); nothing is decided at run time.
   thread takes it for each call and lets it go while it runs guest code.
   A call that must wait checks under the lock and blocks under it (the
   futex form, `wait.lisp`), then sleeps on its host thread. The guest's
-  exclusives and reservations must be host compare-and-swaps (not done
-  yet, see below). Priorities and core masks do not choose who runs: the
+  exclusives and reservations are host compare-and-swaps, a switch in each
+  ISA (`a64-cas`, `ppc-cas`, core's `cas-mem`). Priorities and core masks do not choose who runs: the
   host's scheduler does. The references have no threads, so only lowered
   programs check this mode (`lower_sched_host`).
 
 Not done: save states in the host mode (the threads are not stopped at an
-instruction boundary for them), and the guest's exclusives and reservations
-as compare-and-swaps.
+instruction boundary for them), and the SPU's lock-line reservations
+(getllar, putllc: 128 bytes, more than one host compare-and-swap) in the
+host mode.

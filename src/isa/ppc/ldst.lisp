@@ -166,17 +166,28 @@
           (ppu-reserve-data cpu)))
 
 ;; the store conditional of n bits: store if the reservation holds, CR0 <-
-;; 0 0 success SO, and the reservation is gone either way
+;; 0 0 success SO, and the reservation is gone either way. The reservation
+;; holds while the memory keeps the value lwarx/ldarx read; with the ppc-cas
+;; switch (XSPE_THREADS=host: guest threads on host threads, src/sched)
+;; that compare and the store are one host compare-and-swap (core's
+;; cas-mem), so that no other thread's store comes between them.
 (defmacro store-conditional (n ea value &environment env)
   (let ((a (gensym "EA")) (ok (gensym "OK"))
         (shift (- (integer-length (1- (static-value '(model-value :reservation) env))))))
-    `(let* ((,a ,ea)
-            (,ok (and (= (ppu-reserve-valid cpu) 1)
-                      (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
-                      (= (mem ,n ,a) (wrap ,n (ppu-reserve-data cpu))))))
-       (when ,ok (set-mem ,n ,a ,value))
-       (setf (ppu-reserve-valid cpu) 0)
-       (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))))
+    (if (build-has :ppc-cas)
+        `(let* ((,a ,ea)
+                (,ok (and (= (ppu-reserve-valid cpu) 1)
+                          (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
+                          (= (cas-mem ,n ,a (wrap ,n (ppu-reserve-data cpu)) ,value) 1))))
+           (setf (ppu-reserve-valid cpu) 0)
+           (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))
+        `(let* ((,a ,ea)
+                (,ok (and (= (ppu-reserve-valid cpu) 1)
+                          (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
+                          (= (mem ,n ,a) (wrap ,n (ppu-reserve-data cpu))))))
+           (when ,ok (set-mem ,n ,a ,value))
+           (setf (ppu-reserve-valid cpu) 0)
+           (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so)))))))
 
 (defppu lwarx ((31 6) "rt:5 ra:5 rb:5" (20 10) ".") (:asm "lwarx" rt ra rb)
   (:doc "Load Word And Reserve Indexed")

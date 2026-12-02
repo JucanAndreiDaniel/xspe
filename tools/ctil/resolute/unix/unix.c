@@ -1384,6 +1384,35 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	CTIL_N(wmem) = m;
 }
 
+/* the compare-and-swaps the host cannot do in one instruction (unix.h) */
+static pthread_mutex_t cas_lock = PTHREAD_MUTEX_INITIALIZER;
+void CTIL_N(host_cas_lock)(void) { pthread_mutex_lock(&cas_lock); }
+void CTIL_N(host_cas_unlock)(void) { pthread_mutex_unlock(&cas_lock); }
+
+uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
+{
+	uint8_t r;
+#if defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+	if (!(ea & 15)) {
+		/* cmpxchg16b: RDX:RAX the old value, RCX:RBX the new, ZF on success */
+		uint64_t lo = oldlo, hi = oldhi;
+		__asm__ __volatile__("lock cmpxchg16b %1\n\tsete %0"
+				     : "=q"(r), "+m"(*(volatile uint64_t(*)[2])(void *)(CTIL_N(wmem) + ea)), "+a"(lo), "+d"(hi)
+				     : "b"(newlo), "c"(newhi)
+				     : "cc", "memory");
+		return r;
+	}
+#endif
+	CTIL_N(host_cas_lock)();
+	r = CTIL_N(host_wmem_read64)(ea) == oldlo && CTIL_N(host_wmem_read64)(ea + 8) == oldhi;
+	if (r) {
+		CTIL_N(host_wmem_write64)(ea, newlo);
+		CTIL_N(host_wmem_write64)(ea + 8, newhi);
+	}
+	CTIL_N(host_cas_unlock)();
+	return r;
+}
+
 uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes)
 {
 	/* byte by byte, as the description's reference */
