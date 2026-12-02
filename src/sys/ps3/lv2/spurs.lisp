@@ -16,8 +16,8 @@
 ;;;;
 ;;;; Task syscalls (r3 the number, r4 an argument; the result in r3, back
 ;;;; to the caller's r0): EXIT ends the task, YIELD and POLL find nothing
-;;;; else to run, WAIT_SIGNAL parks the SPU until _cellSpursSendSignal
-;;;; wakes it.
+;;;; else to run, WAIT_SIGNAL parks the SPU until _cellSpursSendSignal (or
+;;;; a queue that signals the task) wakes it.
 ;;;;
 ;;;; SPU events: the tasks' SPUs are the threads of the instance's SPU
 ;;;; thread group; an SPU port is connected to an LV2 event queue by
@@ -590,9 +590,125 @@
           (lib:say 1 "spurs: task " (udec (aref *tk-id* tk)) ": the event of SPU port " (udec port) " was not sent ("
                    (hex r 8) ")"))))))
 
+;;; ---- lock-free queues --------------------------------------------------------------------------
+;;;; A SPURS LF queue is the libsync CellSyncLFQueue (128 bytes) whose
+;;;; signal target is the taskset or the instance (its address, the low
+;;;; bit set by the caller). Its initial state follows RPCS3's cellSync.cpp
+;;;; (syncLFQueueInitialize) [RPCS3] (facts only).
+;;;;
+;;;; The ANY2ANY protocol, as the SPU side of libsync linked into a game's
+;;;; task runs it (measured by running that code on queue states, see
+;;;; docs/refs.md): the u16 at 0x0E is the next push pointer and the one at
+;;;; 0x08 the pushes completed, the one at 0x06 the next pop pointer and the
+;;;; one at 0x00 the pops completed; a pointer runs over 0..2*depth-1 and
+;;;; names entry pointer mod depth. A queue is full when push pointer minus
+;;;; pops completed (mod 2*depth) reaches depth. A popper that finds it empty
+;;;; registers in the u16 at 0x04 (bits 0-4 registered, 5-9 acknowledged,
+;;;; 10-14 signalled, each mod 30), writes its id (workload << 8 | task) at
+;;;; 0x32 + 2 * (registered mod 15), and waits for a SPURS signal; a
+;;;; completed push signals the next registered waiter not yet signalled.
+;;;; The PPU push of the HLE copies and completes in one step (no SPU runs
+;;;; meanwhile); a push that finds the queue full, or another push still
+;;;; open, waits by retrying the call.
+
+(defconstant cell_sync_error_again #x80410101)
+(defconstant cell_sync_error_inval #x80410102)
+(defconstant cell_sync_error_align #x80410110)
+(defconstant cell_sync_error_null_pointer #x80410111)
+(defconstant lfq-any2any 3)
+
+(defhle "cellSpurs" "_cellSpursLFQueueInitialize"
+    ((target u32) (q u32) (buffer u32) (size u32) (depth u32) (direction u32))
+  (cond ((or (= q 0) (= target 0) (and (/= size 0) (= buffer 0))) cell_sync_error_null_pointer)
+        ((and (/= size 0) (or (> size #x4000) (/= (mod size 16) 0))) cell_sync_error_inval)
+        ((or (= depth 0) (> depth #x7FFF) (> direction 3)) cell_sync_error_inval)
+        ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
+        (t
+         (guest-fill q 128 0)
+         (mem-write 32 (+ q #x10) size)
+         (mem-write 32 (+ q #x14) depth)
+         (mem-write 64 (+ q #x18) (if (= direction lfq-any2any) (logior buffer 1) buffer))
+         (mem-write 32 (+ q #x24) direction)
+         (mem-write 64 (+ q #x70) target)
+         (if (= direction lfq-any2any)
+             (progn (mem-write 16 (+ q #x20) #xFFFF)           ; m_bs[0], m_bs[1]
+                    (mem-write 32 (+ q #x28) #xFFFFFFFF)       ; m_v1
+                    (mem-write 16 (+ q #x30) #xFFFF)           ; push2
+                    (mem-write 16 (+ q #x50) #xFFFF))          ; pop2
+             (mem-write 32 (+ q #x20) #xFFFFFFFF))             ; m_bs
+         cell_ok)))
+
+(defun lfq-taskset (q id)
+  "the taskset slot of waiter ID of queue Q: when the queue's target (its low
+   7 bits apart) is an instance, its taskset of workload ID >> 8, else the
+   taskset there; SPURS-TS-MAX if none"
+  (declare (type (unsigned-byte 32) q id))
+  (let* ((target (logand (mem-read 64 (+ q #x70)) #xFFFFFF80)) (s (spurs-find target)))
+    (if (= s spurs-max)
+        (spurs-ts-find target)
+        (let ((r spurs-ts-max))
+          (declare (type (unsigned-byte 32) r))
+          (dotimes (i spurs-ts-max)
+            (when (and (= r spurs-ts-max) (/= (aref *ts-ea* i) 0) (= (aref *ts-sp* i) s)
+                       (= (mem-read 32 (+ (aref *ts-ea* i) ts-wid)) (ash id -8)))
+              (setq r i)))
+          r))))
+
+(defun lfq-wake-popper (q)
+  "after a push to queue Q: signal the next popper registered and not yet signalled"
+  (declare (type (unsigned-byte 32) q))
+  (let* ((w (mem-read 16 (+ q 4)))
+         (cnt (logand w 31)) (ack (logand (ash w -5) 31)) (sig (logand (ash w -10) 31)))
+    (when (> (mod (- (+ cnt 60) ack) 30) (mod (- (+ sig 60) ack) 30))
+      (let* ((id (mem-read 16 (+ q #x32 (* 2 (mod sig 15)))))
+             (ts (lfq-taskset q id))
+             (tk (if (= ts spurs-ts-max) spurs-tk-max (spurs-tk-find ts (logand id #xFF)))))
+        (mem-write 16 (+ q 4) (logior (logand w #x83FF) (ash (mod (+ sig 1) 30) 10)))
+        (if (= tk spurs-tk-max)
+            (lib:say 1 "spurs: LF queue " (hex q 8) ": its waiter " (hex id 4) " of target "
+                     (hex (logand (mem-read 64 (+ q #x70)) #xFFFFFFFF) 8) " is no task of the HLE, so no signal is sent")
+            (progn (spurs-log "spurs: LF queue " (hex q 8) " signals task " (udec (logand id #xFF)))
+                   (spurs-signal tk)))))))
+
+(defhle "cellSpurs" "_cellSpursLFQueuePushBody" ((q u32) (buffer u32) (blocking u32))
+  (let ((dir (if (= q 0) 0 (mem-read 32 (+ q #x24)))))
+    (cond ((or (= q 0) (= buffer 0)) cell_sync_error_null_pointer)
+          ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
+          ((/= dir lfq-any2any)
+           (lib:say 1 "spurs: LF queue " (hex q 8) " has direction " (udec dir)
+                    "; the HLE pushes to ANY2ANY (3) queues only, so the push answers "
+                    (hex *hle-unimplemented-result* 8))
+           *hle-unimplemented-result*)
+          (t
+           (let* ((depth (mem-read 32 (+ q #x14))) (size (mem-read 32 (+ q #x10)))
+                  (p (mem-read 16 (+ q #xE)))
+                  (d (- (+ p (* 2 depth)) (mem-read 16 q)))
+                  (used (if (>= d (* 2 depth)) (- d (* 2 depth)) d)))
+             (cond ((or (>= used depth) (/= p (mem-read 16 (+ q 8))))
+                    (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
+                   (t
+                    (let ((next (if (>= (+ p 1) (* 2 depth)) 0 (+ p 1))))
+                      (guest-copy (+ (logand (mem-read 64 (+ q #x18)) #xFFFFFFFE)
+                                     (* (if (< p depth) p (- p depth)) size))
+                                  buffer size)
+                      (mem-write 16 (+ q #xE) next)
+                      (mem-write 16 (+ q 8) next)
+                      (lfq-wake-popper q)
+                      cell_ok))))))))
+
+;; The PPU side of the HLE never sleeps on a queue's LV2 event queue (a
+;; blocked push retries), so attaching one has nothing to connect.
+(defhle "cellSpurs" "cellSpursLFQueueAttachLv2EventQueue" ((q u32))
+  (cond ((= q 0) cell_sync_error_null_pointer)
+        ((/= (logand q 127) 0) cell_sync_error_align)
+        (t cell_ok)))
+
+(defhle "cellSpurs" "cellSpursLFQueueDetachLv2EventQueue" ((q u32))
+  (cond ((= q 0) cell_sync_error_null_pointer)
+        ((/= (logand q 127) 0) cell_sync_error_align)
+        (t cell_ok)))
+
 (defhle-todo "cellSpurs"
-  "_cellSpursLFQueueInitialize" "cellSpursLFQueueAttachLv2EventQueue" "cellSpursLFQueueDetachLv2EventQueue"
-  "_cellSpursLFQueuePushBody"
   "_cellSpursEventFlagInitialize" "cellSpursEventFlagAttachLv2EventQueue" "cellSpursEventFlagDetachLv2EventQueue"
   "cellSpursEventFlagWait" "cellSpursEventFlagClear"
   "cellSpursCreateJobChainWithAttribute" "_cellSpursJobChainAttributeInitialize"
