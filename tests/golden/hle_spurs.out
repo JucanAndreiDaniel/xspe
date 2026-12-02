@@ -75,4 +75,6 @@ ok notify a guard at 0
 ok shutdown
 ok join: the chain's error; no workload left
 ok run a joined chain
+ok sys_spu_initialize, 6 raw SPUs
+ok sys_spu_initialize, 1 raw SPU
 [exit 0]

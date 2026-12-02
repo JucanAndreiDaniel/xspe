@@ -443,3 +443,9 @@
   (call cpu sp (nid "cellSpursRunJobChain") chain)
   (check "run a joined chain" (r3 cpu) cell_spurs_job_error_inval))
 
+;;; LV2: the SPUs a process may use
+(let ((cpu (make-cpu)))
+  (sc cpu 169 6 6)
+  (check "sys_spu_initialize, 6 raw SPUs" (r3 cpu) cell_einval)
+  (sc cpu 169 6 1)
+  (check "sys_spu_initialize, 1 raw SPU" (r3 cpu) cell_ok))

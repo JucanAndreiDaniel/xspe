@@ -66,8 +66,12 @@
         (isa.spu:spu-mfc-error cpu) 0 (isa.spu:spu-mfc-qcount cpu) 0 (isa.spu:spu-llr-valid cpu) 0)
   nil)
 
+;; sys_spu_initialize's raw SPU count (no raw SPU is ever made here)
+(declaim (type (unsigned-byte 32) *spu-max-raw*))
+(defparameter *spu-max-raw* 0)
+
 (defun spu-reset ()
-  (setq *spu-ran* 0)
+  (setq *spu-ran* 0 *spu-max-raw* 0)
   (dotimes (i spu-max)
     (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0)))
 
@@ -203,3 +207,11 @@
                  " pc " (hex (isa.spu:spu-pc cpu) 5) " status " (hex (isa.spu:spu-status cpu) 4)
                  " channel " (udec (isa.spu:spu-wait-ch cpu)) " instructions " (udec (isa.spu:spu-insn-count cpu)))))))
 
+;;; ---- LV2 ------------------------------------------------------------------------------------------
+
+;; The SPUs a process may use, and how many of them raw (RPCS3's sys_spu.cpp
+;; [RPCS3], facts only): at most 5 raw. The HLE makes no raw SPU and no SPU
+;; thread group, so no limit is ever in use and the call takes the new one.
+(deflv2 169 "sys_spu_initialize" ((max-usable u32) (max-raw u32))
+  (cond ((> max-raw 5) cell_einval)
+        (t (setq *spu-max-raw* max-raw) cell_ok)))
