@@ -40,7 +40,7 @@
     #:texfmt-f24-f32-bits #:texfmt-f32-unorm #:texfmt-uf-f32-bits #:define-texfmt-texel #:texfmt-texel #:texfmt-texel-p #:texfmt-texel-bytes #:texfmt-morton-2d #:texfmt-morton-3d #:texfmt-gs-addr32 #:texfmt-gs-addr16 #:texfmt-gs-addr8 #:texfmt-gs-addr4 #:texfmt-field-bits #:texfmt-fits
     #:*texfmt-guest-code*
     ;; the programmable pipeline (shade.lisp): values, interfaces, the shading machine
-    #:fmap #:vec4 #:vec4-bits #:vec4-splat #:vec4-ref #:vec4-float #:vec4-swizzle #:vec4-merge #:vec4-dot #:fsat
+    #:fmap #:deflane #:*shade-lanes* #:vec4 #:vec4-bits #:vec4-splat #:vec4-ref #:vec4-float #:vec4-swizzle #:vec4-merge #:vec4-dot #:fsat
     #:fmax2 #:fmin2 #:fclamp #:fconst #:fexp2 #:fexp #:flog2 #:fsin #:fcos #:fpow
     #:f32-floor #:f32-fract #:f32-sign #:shade-cond-mask #:f16-bits #:bits16-f32
     #:shade-iface #:make-shade-iface #:shade-iface-reset #:shade-iface-input #:shade-iface-output

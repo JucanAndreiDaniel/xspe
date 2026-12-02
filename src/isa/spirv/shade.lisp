@@ -227,6 +227,19 @@
               (sps-const-n sh) (+ (sps-const-n sh) 1)))
       id)))
 
+(defun sps-iconst4 (sh bits)
+  "the id of a v4i32 constant of BITS in every component (kept with SPS-CONST's, as kind 5)"
+  (declare (type spv-shader sh) (type u32 bits))
+  (let ((key (logior (ash 5 32) bits)))
+    (dotimes (i (sps-const-n sh))
+      (when (= (aref (sps-const-key sh) i) key)
+        (return-from sps-iconst4 (aref (sps-const-id sh) i))))
+    (let* ((c (sps-const sh 2 bits)) (id (spv-op (sps-m sh) OpConstantComposite (sps-t-v4i32 sh) :new c c c c)))
+      (when (< (sps-const-n sh) (sps-consts))
+        (setf (aref (sps-const-key sh) (sps-const-n sh)) key (aref (sps-const-id sh) (sps-const-n sh)) id
+              (sps-const-n sh) (+ (sps-const-n sh) 1)))
+      id)))
+
 (defun sps-f32 (sh f) (declare (type spv-shader sh) (type single-float f)) (sps-const sh 0 (f32-bits f)))
 (defun sps-splat (sh f) (declare (type spv-shader sh) (type single-float f)) (sps-const sh 1 (f32-bits f)))
 (defun sps-i32 (sh i) (declare (type spv-shader sh) (type s32 i)) (sps-const sh 2 (wrap 32 i)))

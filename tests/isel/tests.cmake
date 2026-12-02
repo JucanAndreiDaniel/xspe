@@ -22,6 +22,8 @@ set_tests_properties(isel_rsxspv_val PROPERTIES LABELS golden)
 # the run-time translator lowered to C (GTA SA's programs, precisions)
 # several instructions as one expression for the cover (src/isel/rsxspvshape.lisp)
 xspe_eval_test(isel_rsxshape ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxshape.lisp)
+# the lane functions around an operation (precisions, modifiers, scale) covered, against their meaning
+xspe_eval_test(isel_rsxspvlane ${rsxspv_lisp_pinned} ${CMAKE_CURRENT_LIST_DIR}/rsxspvlane.lisp)
 xspe_lower_test(rsxspv ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
 # differential GPU tests: random and structured programs, the interpreters against the device
 find_library(XSPE_VULKAN_LIB vulkan)

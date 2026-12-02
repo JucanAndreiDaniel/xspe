@@ -110,44 +110,92 @@
         (when (= (ldb (byte 1 96) insn) 1) (return slot))))))
 
 ;;; ---- precision -----------------------------------------------------------------------------------
+;;; Lane functions (DEFLANE): the translator's emitters are these bodies
+;;; covered by SPIR-V tiles (src/isel/rsxspv.lisp), so they are written as a
+;;; cover reads them: IF over comparisons, the bits through LOGAND.
 
-(defun fp-half (x)
+(deflane fp-half (x)
   "an f32 (bits) as the RSX stores it in a half: magnitudes from 65536 are
    infinities (NaN kept), the significand truncated to 10 bits, values below
    2^-14 truncated to multiples of 2^-24 (unverified: RPCS3's model)"
-  (declare (type u32 x))
-  (cond ((>= (ldb (byte 31 0) x) #x7F800000) x)
-        ((>= (ldb (byte 31 0) x) #x47800000) (logior (logand x #x80000000) #x7F800000))
-        ((< (ldb (byte 31 0) x) #x38800000)   ; below 2^-14: in units of 2^-24, truncated
-         (logior (logand x #x80000000)
-                 (fdiv :f32 :rne (fround-int :f32 :rtz (fmul :f32 :rne (fabs :f32 x) (fconst :f32 16777216.0)))
-                       (fconst :f32 16777216.0))))
-        (t (logand x #xFFFFE000))))
+  (if (>= (logand x #x7FFFFFFF) #x7F800000)
+      x
+      (if (>= (logand x #x7FFFFFFF) #x47800000)
+          (logior (logand x #x80000000) #x7F800000)
+          (if (< (logand x #x7FFFFFFF) #x38800000)
+              ;; below 2^-14: in units of 2^-24, truncated (toward zero: the sign stays)
+              (fmul :f32 :rne (fround-int :f32 :rtz (fmul :f32 :rne x (fconst :f32 16777216.0)))
+                    (fconst :f32 5.9604645e-8))
+              (logand x #xFFFFE000)))))
 
-(defun fp-f16-32 (x)
+(deflane fp-f16-32 (x)
   "an f32 result under f16 precision kept in an f32 register: denormals 0, magnitudes from 65536 infinities"
-  (declare (type u32 x))
-  (cond ((>= (ldb (byte 31 0) x) #x7F800000) x)
-        ((= (ldb (byte 8 23) x) 0) (logand x #x80000000))
-        ((>= (ldb (byte 31 0) x) #x47800000) (logior (logand x #x80000000) #x7F800000))
-        (t x)))
+  (if (>= (logand x #x7FFFFFFF) #x7F800000)
+      x
+      (if (= (logand x #x7F800000) 0)
+          (logand x #x80000000)
+          (if (>= (logand x #x7FFFFFFF) #x47800000) (logior (logand x #x80000000) #x7F800000) x))))
 
-(defun fp-clamp (x lo hi)
+(deflane fp-clamp-to (x lo hi)
+  "X clamped to [LO, HI] (LO <= HI) as FCLAMP does on a number: X < LO gives LO, HI < X gives HI"
+  (if (= (flt :f32 x lo) 1) lo (if (= (flt :f32 hi x) 1) hi x)))
+
+(deflane fp-clamp (x lo hi)
   "precision_clamp: NaNs, -0 and denormals become +0, then clamped to [LO, HI]"
-  (declare (type u32 x lo hi))
-  (if (or (fnan-p :f32 x) (fzero-p :f32 x) (fsubnormal-p :f32 x))
-      (fclamp 0 lo hi)
-      (fclamp x lo hi)))
+  (if (> (logand x #x7FFFFFFF) #x7F800000)
+      (fp-clamp-to 0 lo hi)
+      (if (< (logand x #x7FFFFFFF) #x00800000) (fp-clamp-to 0 lo hi) (fp-clamp-to x lo hi))))
 
-(defun fp-precision (v prec)
-  "V clamped as precision PREC asks: 1 f16, 2 fixed12 [-2, 2], 3 fixed9 [-1, 1], 4 saturate [0, 1]"
-  (declare (type vec4 v) (type u8 prec))
-  (case prec
-    (1 (vmap 32 (lambda (x) (fp-half x)) v))
-    (2 (fmap (x) (fp-clamp x (fconst :f32 -2.0) (fconst :f32 2.0)) v))
-    (3 (fmap (x) (fp-clamp x (fconst :f32 -1.0) (fconst :f32 1.0)) v))
-    (4 (fmap (x) (fp-clamp x 0 (fconst :f32 1.0)) v))
-    (otherwise v)))
+(deflane fp-precision-lane (x prec)
+  "X as precision PREC asks: 1 f16, 2 fixed12 [-2, 2], 3 fixed9 [-1, 1], 4 saturate [0, 1]"
+  (if (= prec 1)
+      (fp-half x)
+      (if (= prec 2)
+          (fp-clamp x (fconst :f32 -2.0) (fconst :f32 2.0))
+          (if (= prec 3)
+              (fp-clamp x (fconst :f32 -1.0) (fconst :f32 1.0))
+              (if (= prec 4) (fp-clamp x 0 (fconst :f32 1.0)) x)))))
+
+(deflane fp-abs-if (x abs) "|X| when ABS is 1" (if (= abs 1) (fabs :f32 x) x))
+(deflane fp-neg-if (x neg) "-X when NEG is 1" (if (= neg 1) (fneg :f32 x) x))
+
+(deflane fp-operand-lane (x prec abs neg)
+  "a source lane's modifiers, in their order: saturation (precision 4), the absolute value, the
+   other precisions (PREC), the negation"
+  (fp-neg-if (if (= prec 4)
+                 (fp-abs-if (fp-clamp x 0 (fconst :f32 1.0)) abs)
+                 (fp-precision-lane (fp-abs-if x abs) prec))
+             neg))
+
+(deflane fp-scale-lane (x scale)
+  "X scaled as the instruction's SCALE asks: 1 2 3 times 2 4 8, 5 6 7 divided by 2 4 8"
+  (if (= scale 1)
+      (fmul :f32 :rne x (fconst :f32 2.0))
+      (if (= scale 2)
+          (fmul :f32 :rne x (fconst :f32 4.0))
+          (if (= scale 3)
+              (fmul :f32 :rne x (fconst :f32 8.0))
+              (if (= scale 5)
+                  (fdiv :f32 :rne x (fconst :f32 2.0))
+                  (if (= scale 6)
+                      (fdiv :f32 :rne x (fconst :f32 4.0))
+                      (if (= scale 7) (fdiv :f32 :rne x (fconst :f32 8.0)) x)))))))
+
+(deflane fp-half-if (x dh) "X as stored in a half when DH is 1" (if (= dh 1) (fp-half x) x))
+
+(deflane fp-result-precision (x dh prec sat ex)
+  "a result lane under the destination's precision: saturated (SAT), kept when the operation is
+   exempt (EX), an f16 one kept in an f32 register (PREC 1, not DH), else PREC's"
+  (if (= sat 1)
+      (fp-clamp x 0 (fconst :f32 1.0))
+      (if (= ex 1)
+          x
+          (if (= prec 1) (if (= dh 1) x (fp-f16-32 x)) (fp-precision-lane x prec)))))
+
+(deflane fp-result-lane (x scale dh prec sat ex)
+  "a result lane as the destination register gets it: scaled, stored as a half (DH), under the
+   destination's precision (FP-RESULT-PRECISION)"
+  (fp-result-precision (fp-half-if (fp-scale-lane x scale) dh) dh prec sat ex))
 
 ;;; ---- registers -----------------------------------------------------------------------------------
 
@@ -202,11 +250,8 @@
                 (2 (shade-const sh (logand (+ (sh-pc sh) 1) 511)))
                 (otherwise 0)))
          (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 prec))
-         (v (vec4-swizzle raw (ldb (byte 8 9) operand)))
-         (v (if (= prec 4) (fp-precision v 4) v))
-         (v (if (= abs 1) (fmap (x) (fabs :f32 x) v) v))
-         (v (if (and (/= prec 0) (/= prec 4)) (fp-precision v prec) v)))
-    (if (= (ldb (byte 1 17) operand) 1) (fmap (x) (fneg :f32 x) v) v)))
+         (neg (ldb (byte 1 17) operand)))
+    (vmap 32 (lambda (x) (fp-operand-lane x prec abs neg)) (vec4-swizzle raw (ldb (byte 8 9) operand)))))
 
 (defmacro fp-src (k) `(fp-operand cpu insn ,k))
 (defmacro fp-srcx (k) `(vec4-swizzle (fp-operand cpu insn ,k) 0))
@@ -238,14 +283,8 @@
     (when (= (ldb (byte 3 82) insn) 0)
       (return-from fp-write-result nil))
     (let* ((scale (ldb (byte 3 60) insn))
-           (v (case scale
-                (1 (fmap (x) (fmul :f32 :rne x (fconst :f32 2.0)) v))
-                (2 (fmap (x) (fmul :f32 :rne x (fconst :f32 4.0)) v))
-                (3 (fmap (x) (fmul :f32 :rne x (fconst :f32 8.0)) v))
-                (5 (fmap (x) (fdiv :f32 :rne x (fconst :f32 2.0)) v))
-                (6 (fmap (x) (fdiv :f32 :rne x (fconst :f32 4.0)) v))
-                (7 (fmap (x) (fdiv :f32 :rne x (fconst :f32 8.0)) v))
-                (otherwise v)))
+           (result v)
+           (v (vmap 32 (lambda (x) (fp-scale-lane x scale)) v))
            (mask (logand cond (ldb (byte 4 105) insn)))
            (ccm (ldb (byte 1 94) insn)) (setcc (ldb (byte 1 104) insn))
            ;; the lanes that went through a NaN or an infinity: all written ones when a tainted
@@ -265,12 +304,9 @@
       (if (= (ldb (byte 1 126) insn) 1)
           (when (= setcc 1)
             (shade-set-cc sh ccm (vec4-merge (shade-cc sh ccm) v mask)))
-          (let* ((dh (ldb (byte 1 103) insn)) (prec (ldb (byte 2 118) insn)) (op (fp-opcode insn))
-                 (v (if (= dh 1) (fp-precision v 1) v))
-                 (v (cond ((= (ldb (byte 1 127) insn) 1) (fp-precision v 4))
-                          ((or (= prec 0) (fp-exempt-p op)) v)
-                          ((= prec 1) (if (= dh 1) v (vmap 32 (lambda (x) (fp-f16-32 x)) v)))
-                          (t (fp-precision v prec))))
+          (let* ((dh (ldb (byte 1 103) insn)) (prec (ldb (byte 2 118) insn))
+                 (sat (ldb (byte 1 127) insn)) (ex (if (fp-exempt-p (fp-opcode insn)) 1 0))
+                 (v (vmap 32 (lambda (x) (fp-result-lane x scale dh prec sat ex)) result))
                  (dreg (ldb (byte 6 97) insn)))
             (if (= dh 1)
                 (progn

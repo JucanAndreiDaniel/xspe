@@ -105,6 +105,28 @@
 
 (deftype vec4 () '(unsigned-byte 128))
 
+;; (deflane name (x p ...) "doc" body): a lane function of the shading
+;; vocabulary, X a lane's bits and the other parameters choices of the
+;; instruction (a precision, a scale): the function NAME, and its body kept
+;; in *SHADE-LANES* for the pairs, which cover it as they cover an
+;; operation's lane map (a test on the choices alone is the translator's,
+;; made when it translates). Its body is written as a cover reads it: IF
+;; over comparisons, the IEEE primitives, integer operations on the bits,
+;; and other lane functions.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *shade-lanes* nil "((name params body) ...): the DEFLANEs, the last first"))
+
+(defmacro deflane (name params &body body)
+  (let* ((doc (and (stringp (car body)) (cdr body) (car body))) (forms (if doc (cdr body) body)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *shade-lanes* (cons (list ',name ',params ',(if (cdr forms) `(progn ,@forms) (car forms)))
+                                   (remove ',name *shade-lanes* :key #'first))))
+       (defun ,name ,params
+         ,@(and doc (list doc))
+         (declare (type u32 ,@params))
+         ,@forms))))
+
 ;; (fmap (a b ...) expr va vb ...): a lane-wise float operation; each
 ;; parameter is lane i of its vector (single float bits), EXPR gives the
 ;; lane's bits, written with the IEEE primitives

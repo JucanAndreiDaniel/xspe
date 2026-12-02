@@ -9,9 +9,13 @@
 ;;;; back as the semantics say (masks, saturation, precision, condition
 ;;;; codes). Everything is SPIR-V through src/isa/spirv/shade.lisp.
 ;;;;
+;;;; The lane-wise steps around an operation (a fragment source's modifiers
+;;;; and precision, a result's scale and precision: fp.lisp's lane functions)
+;;;; are matched at build time too (RSXSPV-LANE-<NAME>, rsxspv.lisp).
+;;;;
 ;;;; What is written by hand (docs/shade.md lists it with the reason):
-;;;;   - the parts every instruction shares: operand fetch and modifiers, the
-;;;;     writeback (VP-WRITE-VEC/-SCA, FP-WRITE-RESULT), RSX precisions;
+;;;;   - the parts every instruction shares: register reads and swizzles, the
+;;;;     writeback's masks and conditions (VP-WRITE-VEC/-SCA, FP-WRITE-RESULT);
 ;;;;   - operations that are not lane maps: dot products, DST, LIT/LIF,
 ;;;;     EXP/LOG, ARL, NRM, REFL, BEM, packing, derivatives, texture samples,
 ;;;;     constants (SFL/STR), RCC;
@@ -234,88 +238,6 @@
   (declare (type rsx-shade rs) (type u32 u))
   (let ((sh (rss-sh rs)))
     (isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast (isa.spirv::sps-t-f32 sh) :new u)))
-
-(defun rsxspv-ibits (rs v)
-  "a vec4's bits as v4i32"
-  (declare (type rsx-shade rs) (type u32 v))
-  (isa.spirv::sps-bits (rss-sh rs) v))
-
-(defun rsxspv-iconst4 (rs i)
-  "an i32 constant in every component of a v4i32"
-  (declare (type rsx-shade rs) (type s32 i))
-  (let* ((sh (rss-sh rs)) (c (isa.spirv::sps-i32 sh i)))
-    (isa.spirv:spv-op (isa.spirv::sps-m sh) OpConstantComposite (isa.spirv::sps-t-v4i32 sh) :new c c c c)))
-
-(defun rsxspv-icmp (rs op a b)
-  "a v4bool comparing v4i32 ids, signed: 0 <, 1 >=, 2 =, 3 >"
-  (declare (type rsx-shade rs) (type u8 op) (type u32 a b))
-  (let* ((sh (rss-sh rs)) (m (isa.spirv::sps-m sh)) (b4 (isa.spirv::sps-t-v4bool sh)))
-    (case op
-      (0 (isa.spirv:spv-op m OpSLessThan b4 :new a b))
-      (1 (isa.spirv:spv-op m OpSGreaterThanEqual b4 :new a b))
-      (2 (isa.spirv:spv-op m OpIEqual b4 :new a b))
-      (otherwise (isa.spirv:spv-op m OpSGreaterThan b4 :new a b)))))
-
-(defun rsxspv-iand (rs a k)
-  "v4i32 A and the constant K"
-  (declare (type rsx-shade rs) (type u32 a) (type s32 k))
-  (let ((sh (rss-sh rs)))
-    (isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitwiseAnd (isa.spirv::sps-t-v4i32 sh) :new a (rsxspv-iconst4 rs k))))
-
-;;; ---- RSX precisions in SPIR-V (the hardware's, FP-HALF FP-F16-32 FP-CLAMP of fp.lisp) -----------
-
-(defun rsxspv-half (rs v)
-  "FP-HALF: f16 storage as the RSX truncates; infinities from 65536"
-  (declare (type rsx-shade rs) (type u32 v))
-  (let* ((sh (rss-sh rs)) (m (isa.spirv::sps-m sh))
-         (u (rsxspv-ibits rs v)) (a (rsxspv-iand rs u #x7FFFFFFF))
-         (special (rsxspv-icmp rs 1 a (rsxspv-iconst4 rs #x7F800000)))
-         (big (rsxspv-icmp rs 1 a (rsxspv-iconst4 rs #x47800000)))
-         (small (rsxspv-icmp rs 0 a (rsxspv-iconst4 rs #x38800000)))
-         (inf (isa.spirv::sps-float-of-bits
-               sh (isa.spirv:spv-op m OpBitwiseOr (isa.spirv::sps-t-v4i32 sh) :new
-                                    (rsxspv-iand rs u (sext 32 #x80000000)) (rsxspv-iconst4 rs #x7F800000))))
-         (tr (rsxspv-op2 rs 2 (isa.spirv::sps-glsl sh Trunc (rsxspv-type rs)
-                                               (rsxspv-op2 rs 2 v (isa.spirv::sps-splat sh 16777216.0)))
-                         (isa.spirv::sps-splat sh 5.9604645e-8)))
-         (cut (isa.spirv::sps-float-of-bits sh (rsxspv-iand rs u (sext 32 #xFFFFE000)))))
-    (isa.spirv::sps-select sh special v
-                           (isa.spirv::sps-select sh big inf (isa.spirv::sps-select sh small tr cut)))))
-
-(defun rsxspv-f16-32 (rs v)
-  "FP-F16-32: denormals to zero, infinities from 65536"
-  (declare (type rsx-shade rs) (type u32 v))
-  (let* ((sh (rss-sh rs)) (m (isa.spirv::sps-m sh))
-         (u (rsxspv-ibits rs v)) (a (rsxspv-iand rs u #x7FFFFFFF))
-         (special (rsxspv-icmp rs 1 a (rsxspv-iconst4 rs #x7F800000)))
-         (big (rsxspv-icmp rs 1 a (rsxspv-iconst4 rs #x47800000)))
-         (denorm (rsxspv-icmp rs 0 a (rsxspv-iconst4 rs #x00800000)))
-         (sign (rsxspv-iand rs u (sext 32 #x80000000)))
-         (inf (isa.spirv::sps-float-of-bits
-               sh (isa.spirv:spv-op m OpBitwiseOr (isa.spirv::sps-t-v4i32 sh) :new sign (rsxspv-iconst4 rs #x7F800000)))))
-    (isa.spirv::sps-select sh special v
-                           (isa.spirv::sps-select sh big inf
-                                                  (isa.spirv::sps-select sh denorm (isa.spirv::sps-float-of-bits sh sign) v)))))
-
-(defun rsxspv-pclamp (rs v lo hi)
-  "FP-CLAMP: NaNs, -0 and denormals to +0, then clamped"
-  (declare (type rsx-shade rs) (type u32 v) (type single-float lo hi))
-  (let* ((sh (rss-sh rs)) (a (rsxspv-iand rs (rsxspv-ibits rs v) #x7FFFFFFF))
-         (nan (rsxspv-icmp rs 3 a (rsxspv-iconst4 rs #x7F800000)))
-         (tiny (rsxspv-icmp rs 0 a (rsxspv-iconst4 rs #x00800000)))
-         (z (isa.spirv::sps-splat sh 0.0))
-         (f (isa.spirv::sps-select sh nan z (isa.spirv::sps-select sh tiny z v))))
-    (isa.spirv::sps-clamp sh f lo hi)))
-
-(defun rsxspv-precision (rs v prec)
-  "FP-PRECISION: 1 f16, 2 [-2, 2], 3 [-1, 1], 4 [0, 1]"
-  (declare (type rsx-shade rs) (type u32 v) (type u8 prec))
-  (case prec
-    (1 (rsxspv-half rs v))
-    (2 (rsxspv-pclamp rs v -2.0 2.0))
-    (3 (rsxspv-pclamp rs v -1.0 1.0))
-    (4 (rsxspv-pclamp rs v 0.0 1.0))
-    (otherwise v)))
 
 ;;; ---- conditions ----------------------------------------------------------------------------------
 
@@ -914,17 +836,20 @@
                 (2 (isa.spirv::sps-uniform sh 1 (isa.spirv::sps-i32 sh (+ +rsx-fp-params+
                                                                           (aref (rss-slot-const rs) (+ (rss-pc rs) 1))))))
                 (otherwise (isa.spirv::sps-splat sh 0.0))))
-         (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 prec))
-         (v (isa.spirv::sps-swizzle sh raw (ldb (byte 8 9) operand)))
-         (v (if (= prec 4) (rsxspv-precision rs v 4) v))
-         (v (if (= abs 1) (isa.spirv::sps-abs sh v) v))
-         (v (if (and (/= prec 0) (/= prec 4)) (rsxspv-precision rs v prec) v)))
-    (if (logbitp 17 operand) (isa.spirv::sps-neg sh v) v)))
+         ;; the 3-bit field again: ctil types a variable set in a branch (the inputs' SETQ) as any integer
+         (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 (ldb (byte 3 0) prec))))
+    (rsxspv-lane-fp-operand-lane sh (isa.spirv::sps-swizzle sh raw (ldb (byte 8 9) operand)) prec abs
+                                 (ldb (byte 1 17) operand))))
 
 (defun rsxspv-fp-lanes (rs insn)
   (declare (type rsx-shade rs) (type (unsigned-byte 128) insn))
   (rsxspv-lanes rs (ldb (byte 1 95) insn) (ldb (byte 8 85) insn) (ldb (byte 1 82) insn) (ldb (byte 1 83) insn)
                 (ldb (byte 1 84) insn)))
+
+(defun rsxspv-fp-result (sh v scale dh prec sat ex)
+  "FP-RESULT-LANE on the v4f32 V, step by step"
+  (declare (type isa.spirv::spv-shader sh) (type u32 v) (type u8 scale dh prec sat ex))
+  (rsxspv-lane-fp-result-precision sh (rsxspv-lane-fp-half-if sh (rsxspv-lane-fp-scale-lane sh v scale) dh) dh prec sat ex))
 
 (defun rsxspv-fp-write (rs insn v)
   "FP-WRITE-RESULT of the value id V"
@@ -932,20 +857,12 @@
   (unless (= (ldb (byte 3 82) insn) 0)
     (let* ((sh (rss-sh rs)) (lanes (rsxspv-fp-lanes rs insn))
            (scale (ldb (byte 3 60) insn))
-           (v (case scale
-                (1 (rsxspv-op2 rs 2 v (isa.spirv::sps-splat sh 2.0))) (2 (rsxspv-op2 rs 2 v (isa.spirv::sps-splat sh 4.0)))
-                (3 (rsxspv-op2 rs 2 v (isa.spirv::sps-splat sh 8.0))) (5 (rsxspv-op2 rs 3 v (isa.spirv::sps-splat sh 2.0)))
-                (6 (rsxspv-op2 rs 3 v (isa.spirv::sps-splat sh 4.0))) (7 (rsxspv-op2 rs 3 v (isa.spirv::sps-splat sh 8.0)))
-                (otherwise v)))
            (mask (ldb (byte 4 105) insn)) (ccm (ldb (byte 1 94) insn)) (setcc (ldb (byte 1 104) insn)))
       (if (= (ldb (byte 1 126) insn) 1)
-          (when (= setcc 1) (rsxspv-store rs 1 ccm v mask lanes))
-          (let* ((dh (ldb (byte 1 103) insn)) (prec (ldb (byte 2 118) insn)) (op (isa.rsx:fp-opcode insn))
-                 (v (if (= dh 1) (rsxspv-half rs v) v))
-                 (v (cond ((= (ldb (byte 1 127) insn) 1) (rsxspv-precision rs v 4))
-                          ((or (= prec 0) (isa.rsx::fp-exempt-p op)) v)
-                          ((= prec 1) (if (= dh 1) v (rsxspv-f16-32 rs v)))
-                          (t (rsxspv-precision rs v prec)))))
+          (when (= setcc 1) (rsxspv-store rs 1 ccm (rsxspv-lane-fp-scale-lane sh v scale) mask lanes))
+          (let* ((dh (ldb (byte 1 103) insn)) (op (isa.rsx:fp-opcode insn))
+                 (v (rsxspv-fp-result sh v scale dh (ldb (byte 2 118) insn) (ldb (byte 1 127) insn)
+                                      (if (isa.rsx::fp-exempt-p op) 1 0))))
             (rsxspv-fp-write-reg rs (ldb (byte 6 97) insn) dh v mask lanes)
             (when (= setcc 1) (rsxspv-store rs 1 ccm v mask lanes))))))
   nil)

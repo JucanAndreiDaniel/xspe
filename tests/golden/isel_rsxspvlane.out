@@ -1,0 +1,11 @@
+fp-operand-lane: cost 124012, 247 steps over all its choices, uncovered choices: none
+fp-scale-lane: cost 12000, 6 steps over all its choices, uncovered choices: none
+fp-half-if: cost 92012, 22 steps over all its choices, uncovered choices: none
+fp-result-precision: cost 92012, 89 steps over all its choices, uncovered choices: none
+fp-operand-lane: 936 choices x lanes, the cover computes the lane function on all
+fp-scale-lane: 312 choices x lanes, the cover computes the lane function on all
+fp-half-if: 78 choices x lanes, the cover computes the lane function on all
+fp-result-precision: 1248 choices x lanes, the cover computes the lane function on all
+20027 lanes (the specials and random bits): the lane functions and the old precision functions differ on 0
+keeping those failures, lane functions with an uncovered choice: 1 of 4
+[exit 0]

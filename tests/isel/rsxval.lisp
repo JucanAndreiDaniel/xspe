@@ -96,7 +96,8 @@
                                        :src2 (isa.rsx::fp-src-bits :temp 1) :p2 4)
                  (isa.rsx::fp-assemble 'isa.rsx::add :dst 0 :half t :mask "xw" :cond "lt eq" :csw "wzyx"
                                        :src0 (isa.rsx::fp-src-bits :temp 1) :src1 (isa.rsx::fp-src-bits :temp 0 :half t))
-                 (isa.rsx::fp-assemble 'isa.rsx::mov :dst 0 :src0 (isa.rsx::fp-src-bits :temp 0) :mask "y" :prec 1)
+                 (isa.rsx::fp-assemble 'isa.rsx::mov :dst 0 :src0 (isa.rsx::fp-src-bits :temp 0 :neg t) :p0 1 :abs0 t
+                                       :mask "y" :prec 1)
                  (isa.rsx::fp-assemble 'isa.rsx::mov :dst 1 :half t :sat t :src0 (isa.rsx::fp-src-bits :input 0) :persp t
                                        :attr 6 :end t)))
 (setf (rsk-shader-control (rss-key *rs*)) #x40)

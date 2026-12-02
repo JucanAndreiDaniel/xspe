@@ -138,11 +138,23 @@ semantics on 80 samples with zeros, infinities, NaNs and denormals):
 | VP scalar | MOV RCP RSQ LG2 EX2 SIN COS |
 | FP | MOV MUL ADD MAD MIN MAX SLT SGE SLE SGT SNE SEQ FRC FLR RCP RSQ EX2 LG2 LRP COS SIN POW DIV DIVSQ |
 
+The lane-wise steps around an operation are matched the same way. They
+are a fragment source's modifiers (saturation, absolute value, precision,
+negation) and a result's scale, half storage and precision. fp.lisp
+writes them as lane functions (`DEFLANE`, src/core/shade.lisp), with IF
+over comparisons and the bits through LOGAND. Their bodies are covered by
+the float tiles together with the integer ones, the bitcasts between a
+float lane and its bits, and GLSL `Trunc`. A parameter other than the
+lane is the instruction's choice, a test on it is static, and the
+generated emitter (`RSXSPV-LANE-<NAME>`) branches on it when the
+instruction is translated. `isel_rsxspvlane` checks each cover against
+its lane function on every choice and on special and random lanes.
+
 ### Written by hand (`rsxspvt.lisp`), and why
 
 | What | Why |
 |---|---|
-| operand fetch, writeback, precisions | shared by every operation; they are the semantics' own helpers spelt in SPIR-V |
+| register reads and swizzles, the writeback's masks and conditions | shared by every operation; they are the semantics' own helpers spelt in SPIR-V |
 | DP2/DP3/DP4/DPH/DP2A, DST, LIT/LIF, EXP/LOG, NRM, REFL, BEM | not lane maps (lanes read other lanes); written over `SPS-DOT` and composites |
 | ARL | an integer result in the address registers |
 | RCC | a magnitude clamp keeping the sign (FSign) |
@@ -177,6 +189,7 @@ program's constants (read from guest memory at their slots), and binds them.
 |---|---|
 | `rsx_vp`, `rsx_fp` | decoders on every operation, listings of GTA SA's programs (`tests/isa/rsx/gta`), the interpreters (branches, loops, aliasing) |
 | `isel_rsxspv` | the plans, each tile's normal form against the SPIR-V semantics, each covering against the RSX semantics |
+| `isel_rsxspvlane` | the lane functions' covers: every choice covered, each against its lane function on special and random lanes, and against the precision functions they replaced |
 | `isel_rsxspv_val` | 112 modules (every operation, control flow, precisions, texture kinds, state variants, GTA's programs) through `spirv-val` |
 | `lower_rsxspv` | the translator lowered to C on GTA's programs |
 | `isel_rsxspv_gpu` | 52 random and structured programs, the interpreters against the device (compute harness, `tests/isel/gpurun.c`) |

@@ -38,71 +38,71 @@ vp-spsh 607 words (1 not translated)
 vp-spop 607 words (1 not translated)
 vp-modifiers 1092 words
 vp-flow 1159 words
-fp-nop 394 words
-fp-mov 419 words
-fp-mul 481 words
-fp-add 481 words
-fp-mad 490 words
-fp-dp3 538 words
-fp-dp4 558 words
-fp-dst 508 words
-fp-fmin 487 words
-fp-fmax 487 words
-fp-slt 487 words
-fp-sge 487 words
-fp-sle 487 words
-fp-sgt 487 words
-fp-sne 487 words
-fp-seq 487 words
-fp-frc 430 words
-fp-flr 425 words
-fp-kil 394 words
-fp-pk4 436 words
-fp-up4 434 words
-fp-ddx 423 words
-fp-ddy 423 words
-fp-tex 463 words
-fp-txp 464 words
-fp-txd 541 words
-fp-rcp 433 words
-fp-rsq 440 words
-fp-ex2 434 words
-fp-lg2 434 words
-fp-lit 488 words
-fp-lrp 500 words
-fp-str 397 words
-fp-sfl 397 words
-fp-fcos 434 words
-fp-fsin 434 words
-fp-pk2 443 words
-fp-up2 443 words
-fp-pow 511 words
-fp-pkb 436 words
-fp-upb 434 words
-fp-pk16 443 words
-fp-up16 443 words
-fp-bem 545 words
-fp-pkg 555 words
-fp-upg 531 words
-fp-dp2a 532 words
-fp-txl 527 words
-fp-txb 527 words
-fp-texbem 394 words (1 not translated)
-fp-txpbem 394 words (1 not translated)
-fp-bemlum 394 words (1 not translated)
-fp-refl 617 words
-fp-timeswtex 394 words (1 not translated)
-fp-dp2 518 words
-fp-nrm 528 words
-fp-div 490 words
-fp-divsq 519 words
-fp-lif 488 words
-fp-fenct 394 words
-fp-fencb 394 words
-fp-cal 394 words
-fp-precision 1318 words
-fp-flow 844 words
-fp-state 1015 words
+fp-nop 387 words
+fp-mov 412 words
+fp-mul 474 words
+fp-add 474 words
+fp-mad 483 words
+fp-dp3 531 words
+fp-dp4 551 words
+fp-dst 501 words
+fp-fmin 480 words
+fp-fmax 480 words
+fp-slt 480 words
+fp-sge 480 words
+fp-sle 480 words
+fp-sgt 480 words
+fp-sne 480 words
+fp-seq 480 words
+fp-frc 423 words
+fp-flr 418 words
+fp-kil 387 words
+fp-pk4 429 words
+fp-up4 427 words
+fp-ddx 416 words
+fp-ddy 416 words
+fp-tex 456 words
+fp-txp 457 words
+fp-txd 534 words
+fp-rcp 426 words
+fp-rsq 433 words
+fp-ex2 427 words
+fp-lg2 427 words
+fp-lit 481 words
+fp-lrp 493 words
+fp-str 390 words
+fp-sfl 390 words
+fp-fcos 427 words
+fp-fsin 427 words
+fp-pk2 436 words
+fp-up2 436 words
+fp-pow 504 words
+fp-pkb 429 words
+fp-upb 427 words
+fp-pk16 436 words
+fp-up16 436 words
+fp-bem 538 words
+fp-pkg 548 words
+fp-upg 524 words
+fp-dp2a 525 words
+fp-txl 520 words
+fp-txb 520 words
+fp-texbem 387 words (1 not translated)
+fp-txpbem 387 words (1 not translated)
+fp-bemlum 387 words (1 not translated)
+fp-refl 610 words
+fp-timeswtex 387 words (1 not translated)
+fp-dp2 511 words
+fp-nrm 521 words
+fp-div 483 words
+fp-divsq 512 words
+fp-lif 481 words
+fp-fenct 387 words
+fp-fencb 387 words
+fp-cal 387 words
+fp-precision 1329 words
+fp-flow 864 words
+fp-state 959 words
 fp-textures 2085 words
 vp-0000 846 words
 vp-0001 1396 words
@@ -110,7 +110,7 @@ vp-0002 1344 words
   constants at slots 2 5 8 10 12
 fp-0000 569 words
   constants at slots 2
-fp-0001 675 words
+fp-0001 668 words
   constants at slots
 fp-0002 213 words
 112 modules

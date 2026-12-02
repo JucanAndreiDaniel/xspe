@@ -174,3 +174,142 @@
     `(progn ,@(reverse forms))))
 
 (define-rsxspv-emitters)
+
+;;; ---- the lane functions ---------------------------------------------------------------------------
+;;; The translator's lane-wise steps that are no operation of their own (a
+;;; source's modifiers, a result's scale and precision: fp.lisp's DEFLANEs)
+;;; covered the same way, by the float tiles together with the integer ones
+;;; and the bitcasts between their lanes (a lane is the float's bits), and
+;;; GLSL Trunc. A parameter but the lane is the instruction's choice, made
+;;; when it is translated: a test on those alone is static, and the emitter
+;;; branches on it. (RSXSPV-LANE-<NAME> sh x choice...) -> the id of the
+;;; v4f32 the lane function gives on the v4f32 X, its steps written once
+;;; each.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(rsxspv-lane-tiles rsxspv-lane-plan rsxspv-lane-plan-value rsxspv-lane-uncovered *rsxspv-lanes*))
+
+  (defparameter *rsxspv-lanes* '(isa.rsx::fp-operand-lane isa.rsx::fp-scale-lane isa.rsx::fp-half-if
+                                  isa.rsx::fp-result-precision)
+    "the lane functions the translator emits (FP-RESULT-LANE as its three steps, each its own
+     emitter: one emitter of all their choices together would repeat the steps under each)")
+
+  (defvar *rsxspv-lane-tiles* nil)
+
+  (defun rsxspv-lane-tiles ()
+    "the float tiles under *RSXSPV-FENV*, the integer tiles, GLSL Trunc, and the bitcasts between a
+     float lane and its bits"
+    (or *rsxspv-lane-tiles*
+        (setq *rsxspv-lane-tiles*
+              (append (spv-float-tiles *rsxspv-fenv*) (spv-int-tiles)
+                      (remove nil (list (spv-tile '(glsl "Trunc") :f32 '(:f32) :fenv *rsxspv-fenv*)))
+                      (list (list :op "OpBitcast" :rkind :u32 :params '(b) :okinds '(:f32) :body 'b)
+                            (list :op "OpBitcast" :rkind :f32 :params '(b) :okinds '(:u32) :body 'b))))))
+
+  (defun rsxspv-lane-leaf-p (expr kind leaves)
+    "a lane variable as the float it is, a constant as either kind"
+    (or (and (eq kind :f32) (member expr leaves)) (and (member kind '(:f32 :u32)) (integerp expr))))
+
+  (defun rsxspv-lane-body (name)
+    "-> the parameters and the body of lane function NAME, the lane functions it calls inlined and
+     float constants as their bits"
+    (let ((entry (or (assoc name *shade-lanes*) (error "rsxspv: ~S is no lane function (DEFLANE)" name))))
+      (labels ((walk (x)
+                 (cond ((atom x) x)
+                       ((eq (car x) 'quote) x)
+                       ((eq (car x) 'fconst) (f32-bits (float (third x) 1.0)))
+                       ((assoc (car x) *shade-lanes*)
+                        (destructuring-bind (params body) (rest (assoc (car x) *shade-lanes*))
+                          (walk (sublis (mapcar #'cons params (mapcar #'walk (rest x))) body))))
+                       (t (mapcar #'walk x)))))
+        (values (second entry) (walk (third entry))))))
+
+  (defun rsxspv-lane-plan (name)
+    "-> cost and plan of lane function NAME: its body covered as a v4f32 lane, its first parameter
+     the lane, the others static"
+    (multiple-value-bind (params body) (rsxspv-lane-body name)
+      (let ((lane (list (first params))))
+        (with-isel-host ((list :tiles #'rsxspv-lane-tiles :leaf-p #'rsxspv-lane-leaf-p :cost #'spv-tile-cost
+                               :operand #'spv-operand-value :emitter #'spv-emit-step))
+          (let ((*alternatives* nil) (*uwidth-leaf* nil) (*cover-retry-cycles* t)
+                (*static-p* (lambda (test) (not (mentions-p test lane)))))
+            (cover (explicit-conditions (canon body)) :f32 lane (make-hash-table :test 'equal)))))))
+
+  (defun rsxspv-lane-uncovered (plan &optional path)
+    "the static tests on the way to the first choice of PLAN with no cover, or nil"
+    (cond ((null plan) (or (reverse path) '(t)))
+          ((eq (car plan) :leaf) nil)
+          ((eq (car plan) :static) (or (rsxspv-lane-uncovered (third plan) (cons (second plan) path))
+                                       (rsxspv-lane-uncovered (fourth plan) (cons (list 'not (second plan)) path))))
+          (t (some (lambda (p) (rsxspv-lane-uncovered p path)) (cddddr plan)))))
+
+  (defun rsxspv-lane-plan-value (plan bindings)
+    "PLAN's value on BINDINGS ((variable value) ...): each step the body of its tile (the tiles'
+     bodies are the SPIR-V semantics: isel_rsxspv), a static test evaluated"
+    (labels ((value (p)
+               (case (car p)
+                 (:leaf (let ((x (second p))) (if (integerp x) x (second (assoc x bindings)))))
+                 (:static (if (eval `(let ,bindings (declare (ignorable ,@(mapcar #'first bindings))) ,(second p)))
+                              (value (third p))
+                              (value (fourth p))))
+                 (t (let ((op (second p)) (kind (third p)) (okinds (fourth p)) (subs (cddddr p)))
+                      (let ((tile (find-if (lambda (tl) (and (equal (getf tl :op) op) (eq (getf tl :rkind) kind)
+                                                             (equal (getf tl :okinds) okinds)))
+                                           (rsxspv-lane-tiles))))
+                        (eval `(let ,(mapcar (lambda (v s) (list v (value s))) (getf tile :params) subs)
+                                 (declare (ignorable ,@(getf tile :params)))
+                                 ,(getf tile :body)))))))))
+      (value plan)))
+
+  (defun rsxspv-lane-type (kind)
+    (ecase kind (:f32 '(isa.spirv::sps-t-v4f32 sh)) (:u32 '(isa.spirv::sps-t-v4i32 sh))
+      (:bool '(isa.spirv::sps-t-v4bool sh))))
+
+  (defun rsxspv-lane-form (plan lane &optional (kind :f32))
+    "the form that writes PLAN's steps (its result a lane of KIND) into the module of SH, each step
+     once (a step that appears again is its first id), a static choice an IF -> the result's id"
+    (let ((done nil) (bindings nil) (n 0))
+      (labels ((emit (p kind)
+                 (or (cdr (assoc (cons p kind) done :test #'equal))
+                     (let ((form
+                             (case (car p)
+                               (:leaf (let ((x (second p)))
+                                        (cond ((eq x lane) x)
+                                              ((eq kind :f32) `(isa.spirv::sps-const sh 1 ,x))
+                                              ((eq kind :u32) `(isa.spirv::sps-iconst4 sh ,x))
+                                              (t (error "rsxspv: a ~S constant leaf ~S" kind x)))))
+                               (:static `(if ,(second p) ,(rsxspv-lane-form (third p) lane kind)
+                                             ,(rsxspv-lane-form (fourth p) lane kind)))
+                               (t (let ((op (second p)) (rkind (third p)) (okinds (fourth p)) (subs (cddddr p)))
+                                    (let ((args (mapcar #'emit subs okinds)) (type (rsxspv-lane-type rkind)))
+                                      (if (consp op)
+                                          `(isa.spirv::sps-glsl sh ,(intern (string-upcase (second op)) :isel) ,type ,@args)
+                                          `(isa.spirv:spv-op (isa.spirv::sps-m sh) ,(intern (string-upcase op) :isa.spirv)
+                                                             ,type :new ,@args))))))))
+                       (if (atom form)
+                           form
+                           (let ((v (intern (format nil "%~D" (incf n)) :isel)))
+                             (push (list v form) bindings)
+                             (push (cons (cons p kind) v) done)
+                             v))))))
+        (let ((result (emit plan kind)))
+          (if bindings `(let* ,(reverse bindings) ,result) result))))))
+
+;; (define-rsxspv-lanes): (RSXSPV-LANE-<NAME> sh x choice...) for each of *RSXSPV-LANES*
+(defmacro define-rsxspv-lanes ()
+  `(progn
+     ,@(mapcar (lambda (name)
+                 (multiple-value-bind (params body) (rsxspv-lane-body name)
+                   (declare (ignore body))
+                   (multiple-value-bind (cost plan) (rsxspv-lane-plan name)
+                     (unless cost (error "rsxspv: no cover of lane function ~S" name))
+                     (let ((miss (rsxspv-lane-uncovered plan)))
+                       (when miss (error "rsxspv: lane function ~S has no cover where ~S" name miss)))
+                     `(defun ,(intern (format nil "RSXSPV-LANE-~A" (symbol-name name)) :isel) (sh ,@params)
+                        ,(format nil "~(~A~) on the v4f32 ~(~A~), as matched (cost ~D)" name (first params) cost)
+                        (declare (type isa.spirv::spv-shader sh) (type u32 ,(first params)) (type u8 ,@(rest params))
+                                 (ignorable ,@(rest params)))
+                        (ldb (byte 32 0) ,(rsxspv-lane-form plan (first params)))))))
+               *rsxspv-lanes*)))
+
+(define-rsxspv-lanes)

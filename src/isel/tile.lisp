@@ -78,6 +78,15 @@
      an operand of KIND (a 64-bit value is its own (wrap 64 ...)): the core's
      identities (VOCABULARY-ALTERNATIVES); nil: none")
 
+  (defvar *cover-retry-cycles* nil
+    "true for a host whose tiles turn a lane of one kind into the same lane of another (a
+     bitcast: a tile whose body is its operand): there a cover can meet the expression it is
+     covering (the cycle guard), and a failure met that way is not the expression's for good, so
+     it is not kept. Other hosts keep every failure, which is cheaper")
+
+  (defvar *cover-cycle* nil
+    "set when a cover met an expression whose own cover was under way")
+
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
      translated (built of its fields); nil: nothing is. A (if TEST a b) whose
@@ -215,9 +224,14 @@
      are the free operands. A plan is (:leaf x) or (:op name kind plan...)."
     (let ((key (list expr kind)))
       (multiple-value-bind (hit found) (gethash key memo)
-        (when found (return-from cover (values (car hit) (cdr hit)))))
-      (setf (gethash key memo) (cons nil nil)) ; cycle guard
-      (let ((best nil) (best-plan nil))
+        (when found
+          (when (eq hit :pending)
+            (setq *cover-cycle* t)
+            (return-from cover (values nil nil)))
+          (return-from cover (values (car hit) (cdr hit)))))
+      (setf (gethash key memo) :pending) ; cycle guard
+      (let ((best nil) (best-plan nil) (outer *cover-cycle*))
+        (setq *cover-cycle* nil)
         (when (if *leaf-p*
                   (funcall *leaf-p* expr kind leaves)
                   (and (eq kind :u32)
@@ -226,7 +240,7 @@
                                 (not (mentions-p expr '(if)))))))
           (setq best (if *leaf-cost* (funcall *leaf-cost* expr kind) 0) best-plan (list :leaf expr)))
         (when (and (consp kind) (null best)) ; an immediate that does not fit
-          (setf (gethash key memo) (cons nil nil))
+          (setf (gethash key memo) (cons nil nil) *cover-cycle* outer)
           (return-from cover (values nil nil)))
         ;; a choice made when the instruction is translated
         (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
@@ -234,7 +248,10 @@
           (multiple-value-bind (ca pa) (cover (third expr) kind leaves memo)
             (multiple-value-bind (cb pb) (cover (fourth expr) kind leaves memo)
               (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
-                (setf (gethash key memo) (cons c (and c (list :static (second expr) pa pb))))
+                (if (and (null c) *cover-cycle* *cover-retry-cycles*)
+                    (remhash key memo)
+                    (setf (gethash key memo) (cons c (and c (list :static (second expr) pa pb)))))
+                (setq *cover-cycle* (or outer *cover-cycle*))
                 (return-from cover (values c (and c (list :static (second expr) pa pb))))))))
         ;; a 0/1 flag as a lane: select 1 or 0 on the condition
         (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
@@ -269,9 +286,11 @@
                     (when (and ok (or (null best) (< total best)))
                       (setq best total best-plan
                             (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans))))))))))
-        (setf (gethash key memo) (cons best best-plan))
+        (if (and (null best) *cover-cycle* *cover-retry-cycles*)
+            (remhash key memo)
+            (setf (gethash key memo) (cons best best-plan)))
+        (setq *cover-cycle* (or outer *cover-cycle*))
         (values best best-plan))))
-
   (defun plan-children (plan)
     "the sub-plans of PLAN: a form's operands, a static choice's branches"
     (case (car plan)
