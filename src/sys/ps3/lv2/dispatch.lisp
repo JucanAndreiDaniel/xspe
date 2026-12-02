@@ -199,6 +199,7 @@
   (net-reset)
   (np-reset)
   (spu-reset)
+  (codec-reset)
   (spurs-reset)
   (spurs-ef-reset)
   (jc-reset)

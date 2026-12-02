@@ -1,0 +1,19 @@
+ok stat: a read-only file of 512 bytes
+ok open
+ok read: the whole image
+ok an SPU ELF: magic, class and data, machine 23, entry 0, its sections at 0x40, two
+ok the code's section: PROGBITS, ALLOC|EXECINSTR, address 0, at 0x100, 8 bytes
+ok the code: stop 0x3F70, bi r0
+ok read at the end
+ok close
+ok open for writing: read-only
+ok another flash file: not mounted
+ok MPEG audio frames: 128k at 48 kHz, 128k at 44.1 kHz padded, MPEG-2 64k at 22.05 kHz, layer II
+ok the SPU came back from the codec to its stop 0
+ok bytes consumed, bytes per channel
+ok channel 0's samples: the stand-in's (byte - 128) * 256
+ok the work area at r9 names the stream's decoder
+ok channel 1's, 0x1000 bytes on: + 1
+codec: the frame at local store 32900 of SPU 0 is not MP3 audio (00FA94, media 0)
+ok not a frame: r3 -1, nothing consumed
+[exit 0]
