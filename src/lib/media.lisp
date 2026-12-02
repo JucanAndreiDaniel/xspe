@@ -12,13 +12,14 @@
 ;;;; samples per channel, for a picture 1, 0 when it gave nothing yet, or a
 ;;;; HOST-MEDIA- error). Audio comes back as signed 16-bit samples
 ;;;; (HOST-MEDIA-SAMPLE); a picture's size is HOST-MEDIA-WIDTH and -HEIGHT,
+;;;; its coded colour components and model HOST-MEDIA-COMPONENTS and -COLOR,
 ;;;; and HOST-MEDIA-IMAGE writes it to guest memory in a MEDIA-PIXEL- format.
 ;;;;
 ;;;; The references below are a stand-in decoder for the tests. Audio: a
 ;;;; packet of N bytes gives 4 samples on each of 2 channels, sample I of
 ;;;; channel C being ((byte I of the packet) - 128) * 256 + C. Pictures: any
-;;;; packet is 2x2, pixel (X, Y) of colour R = byte (2Y + X), G = 16X, B = 16Y,
-;;;; alpha 255.
+;;;; packet is 2x2 RGB, pixel (X, Y) of colour R = byte (2Y + X), G = 16X,
+;;;; B = 16Y, alpha 255, grey R.
 
 (in-package :lib)
 
@@ -27,9 +28,17 @@
 (defconstant media-atrac3plus 3)
 (defconstant media-jpeg 4)
 
-;; the pixel formats of HOST-MEDIA-IMAGE: 4 bytes a pixel, in this byte order in memory
+;; the pixel formats of HOST-MEDIA-IMAGE, in this byte order in memory: 4 bytes a pixel, then RGB in 3 and grey in 1
 (defconstant media-pixel-argb 1)
 (defconstant media-pixel-rgba 2)
+(defconstant media-pixel-rgb 3)
+(defconstant media-pixel-grey 4)
+
+;; a picture's colour model (HOST-MEDIA-COLOR)
+(defconstant media-color-other 0)
+(defconstant media-color-grey 1)
+(defconstant media-color-ycbcr 2)
+(defconstant media-color-rgb 3)
 
 (defconstant host-media-unbuilt -1)     ; the build has no decoder library
 (defconstant host-media-unknown -2)     ; a codec it does not know
@@ -80,16 +89,27 @@
 (defhost host-media-height ((h u32)) u32
   2)
 
+;; the colour components of the picture the last decode of H gave (alpha not counted), 0 for none
+(defhost host-media-components ((h u32)) u32
+  3)
+
+;; its colour model, a MEDIA-COLOR-
+(defhost host-media-color ((h u32)) u32
+  media-color-rgb)
+
 ;; the picture of the last decode of H to guest memory at EA, rows PITCH bytes apart, in MEDIA-PIXEL- FORMAT -> 0, or a
 ;; negative HOST-MEDIA- code
 (defhost host-media-image ((h u32) (ea u32) (pitch u32) (format u32)) s32
-  (if (or (= format media-pixel-argb) (= format media-pixel-rgba))
+  (if (or (< format media-pixel-argb) (> format media-pixel-grey))
+      host-media-invalid
       (progn
         (dotimes (y 2)
           (dotimes (x 2)
-            (let ((a (+ ea (* y pitch) (* 4 x))) (r (aref *ref-media-in* (+ (* 2 y) x))) (g (* 16 x)) (b (* 16 y)))
-              (if (= format media-pixel-argb)
-                  (progn (mem-write 8 a 255) (mem-write 8 (+ a 1) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
-                  (progn (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))))))
-        0)
-      host-media-invalid))
+            (let* ((r (aref *ref-media-in* (+ (* 2 y) x))) (g (* 16 x)) (b (* 16 y))
+                   (a (+ ea (* y pitch) (* x (case format (3 3) (4 1) (t 4))))))
+              (case format
+                (1 (mem-write 8 a 255) (mem-write 8 (+ a 1) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
+                (2 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))
+                (3 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b))
+                (t (mem-write 8 a r))))))
+        0)))

@@ -12,7 +12,7 @@ uses it and adds what is its own.
 | `hosts.lisp` | the `defhost`s of host files read into guest memory, the command line, text output; in-memory references (`ref-host-file-put`) |
 | `sha1.lisp` | SHA-1 (FIPS 180-4), compile time |
 | `aes.lisp` | AES-128/256, CBC / CTR / ECB in place over guest memory |
-| `media.lisp` | the media layer's `defhost`s: encoded audio packets to 16-bit PCM, pictures to ARGB or RGBA pixels (FFmpeg in the unix resolute's `media.c`); a stand-in decoder for the tests |
+| `media.lisp` | the media layer's `defhost`s: encoded audio packets to 16-bit PCM, pictures to ARGB, RGBA, RGB or grey pixels with their colour components and model (FFmpeg in the unix resolute's `media.c`); a stand-in decoder for the tests |
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
 | `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
 | `elf.lisp` | ELF64 headers, program headers, `elf-check` (for a machine), PT_LOAD segments |

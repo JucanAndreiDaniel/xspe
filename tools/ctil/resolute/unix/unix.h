@@ -85,6 +85,8 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i);
 int32_t CTIL_N(host_media_input)(uint32_t h, uint32_t ea, uint32_t n);
 uint32_t CTIL_N(host_media_width)(uint32_t h);
 uint32_t CTIL_N(host_media_height)(uint32_t h);
+uint32_t CTIL_N(host_media_components)(uint32_t h);
+uint32_t CTIL_N(host_media_color)(uint32_t h);
 int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32_t format);
 
 /* the recompiler's code cache (src/rec/hosts.lisp): an executable region,

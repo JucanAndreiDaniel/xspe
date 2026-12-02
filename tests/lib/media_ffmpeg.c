@@ -5,7 +5,8 @@
  * encoded by LAME 3.100 without bit reservoir) go through the media layer's handle, a byte at a time as the HLE
  * stages them, and through a libavcodec decoder of their own; every sample must be the same, and the sine there.
  * A 16x8 picture, pixel (x, y) of colour (16x, 32y, 128), as a JPEG (4:4:4, quality 2: each channel within 6 of
- * it), read from guest memory and written back as ARGB and RGBA. PNG is not FFmpeg's: its codec number (5) is refused.
+ * it), read from guest memory and written back as ARGB, RGBA, RGB and grey (BT.601 luma), with its 3 colour
+ * components and model (YCbCr). PNG is not FFmpeg's: its codec number (5) is refused.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -115,7 +116,7 @@ static const uint8_t jpg[] = {
 };
 
 /* a picture through the media layer: its pixels within TOL of the pattern, in both pixel formats -> the failures */
-static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32_t n, int tol)
+static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32_t n, uint32_t color, int tol)
 {
 	int32_t h = CTIL_N(host_media_open)(codec);
 	uint32_t x, y, fmt;
@@ -128,19 +129,31 @@ static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32
 		       CTIL_N(host_media_height)((uint32_t)h));
 		return 1;
 	}
-	for (fmt = 1; fmt <= 2; fmt++) {
-		/* rows 80 bytes apart: the pitch is not the width */
+	if (CTIL_N(host_media_components)((uint32_t)h) != 3 || CTIL_N(host_media_color)((uint32_t)h) != color) {
+		printf("FAIL %s: components %u, colour model %u, want 3 and %u\n", what,
+		       CTIL_N(host_media_components)((uint32_t)h), CTIL_N(host_media_color)((uint32_t)h), color);
+		return 1;
+	}
+	for (fmt = 1; fmt <= 4; fmt++) {
+		/* rows 80 bytes apart: the pitch is not the width; ARGB, RGBA, RGB, grey */
+		uint32_t bytes = fmt == 3 ? 3 : fmt == 4 ? 1 : 4;
 		if (CTIL_N(host_media_image)((uint32_t)h, 0x8000, 80, fmt) != 0) {
 			printf("FAIL %s: no image in format %u\n", what, fmt);
 			return 1;
 		}
 		for (y = 0; y < 8; y++)
 			for (x = 0; x < 16; x++) {
-				const uint8_t *p = CTIL_N(mem) + 0x8000 + 80 * y + 4 * x;
-				int want[4] = {255, (int)(16 * x), (int)(32 * y), 128}, got[4], c;
+				const uint8_t *p = CTIL_N(mem) + 0x8000 + 80 * y + bytes * x;
+				/* grey: BT.601's luma of the colour, full range */
+				int luma = (299 * (int)(16 * x) + 587 * (int)(32 * y) + 114 * 128 + 500) / 1000;
+				int want[4] = {255, (int)(16 * x), (int)(32 * y), 128}, got[4], c, n = fmt == 4 ? 1 : 4;
 				for (c = 0; c < 4; c++)
-					got[c] = fmt == 1 ? p[c] : p[(c + 3) % 4];
-				for (c = 0; c < 4; c++) {
+					got[c] = fmt == 1 ? p[c] : fmt == 2 ? p[(c + 3) % 4] : fmt == 3 ? (c == 0 ? 255 : p[c - 1]) : 0;
+				if (fmt == 4) {
+					got[0] = p[0];
+					want[0] = luma;
+				}
+				for (c = 0; c < n; c++) {
 					int d = abs(got[c] - want[c]);
 					worst = d > worst ? d : worst;
 					if (d > tol && bad++ < 5)
@@ -151,7 +164,8 @@ static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32
 	}
 	CTIL_N(host_media_close)((uint32_t)h);
 	if (!bad)
-		printf("ok %s: 16x8, ARGB and RGBA, each channel within %d of the picture's (tolerance %d)\n", what, worst, tol);
+		printf("ok %s: 16x8, 3 components, ARGB, RGBA, RGB and grey, each channel within %d of the picture's "
+		       "(tolerance %d)\n", what, worst, tol);
 	return bad != 0;
 }
 
@@ -209,7 +223,7 @@ int main(void)
 	CTIL_N(mem) = calloc(1, 0x10000);
 	if (!CTIL_N(mem))
 		return 1;
-	bad = picture("JPEG", 4, jpg, sizeof jpg, 6);
+	bad = picture("JPEG", 4, jpg, sizeof jpg, 2, 6);
 	/* PNG stays in Lisp (src/lib/inflate.lisp): FFmpeg's decoder is not built */
 	if (CTIL_N(host_media_open)(5) != -2) {
 		printf("FAIL: codec 5 (PNG) gave %d, want -2 (a codec the layer does not know)\n",

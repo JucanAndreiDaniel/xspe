@@ -24,6 +24,7 @@
 #ifdef CTIL_HAVE_FFMPEG
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/samplefmt.h>
 #include <libswscale/swscale.h>
 
@@ -191,17 +192,40 @@ uint32_t CTIL_N(host_media_height)(uint32_t h)
 	return f ? (uint32_t)f->height : 0;
 }
 
+/* the colour components the coded picture has (its alpha not counted), 0 for none */
+uint32_t CTIL_N(host_media_components)(uint32_t h)
+{
+	AVFrame *f = media_picture(h);
+	const AVPixFmtDescriptor *d = f ? av_pix_fmt_desc_get((enum AVPixelFormat)f->format) : NULL;
+	return d ? (uint32_t)d->nb_components - ((d->flags & AV_PIX_FMT_FLAG_ALPHA) ? 1u : 0u) : 0;
+}
+
+/* the coded picture's colour model: 1 grey, 2 YCbCr, 3 RGB, 0 another or none (media.lisp's MEDIA-COLOR-) */
+uint32_t CTIL_N(host_media_color)(uint32_t h)
+{
+	AVFrame *f = media_picture(h);
+	const AVPixFmtDescriptor *d = f ? av_pix_fmt_desc_get((enum AVPixelFormat)f->format) : NULL;
+	uint32_t n = CTIL_N(host_media_components)(h);
+	if (!d)
+		return 0;
+	if (d->flags & AV_PIX_FMT_FLAG_RGB)
+		return n == 3 ? 3 : 0;
+	return n == 1 ? 1 : n == 3 ? 2 : 0;
+}
+
 int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32_t format)
 {
 	AVFrame *f = media_picture(h);
-	enum AVPixelFormat to = format == 1 ? AV_PIX_FMT_ARGB : format == 2 ? AV_PIX_FMT_RGBA : AV_PIX_FMT_NONE, from;
+	enum AVPixelFormat to = format == 1 ? AV_PIX_FMT_ARGB : format == 2 ? AV_PIX_FMT_RGBA
+			      : format == 3 ? AV_PIX_FMT_RGB24 : format == 4 ? AV_PIX_FMT_GRAY8 : AV_PIX_FMT_NONE, from;
+	uint32_t bytes = format == 3 ? 3u : format == 4 ? 1u : 4u; /* a pixel's */
 	struct SwsContext *sws;
 	int full;
 	uint8_t *dst[4] = {NULL, NULL, NULL, NULL};
 	int dst_pitch[4] = {0, 0, 0, 0};
 	int r;
-	if (!f || f->width <= 0 || f->height <= 0 || to == AV_PIX_FMT_NONE || pitch < 4u * (uint32_t)f->width ||
-	    (uint64_t)ea + (uint64_t)pitch * (uint64_t)(f->height - 1) + 4u * (uint64_t)f->width > ((uint64_t)1 << 32))
+	if (!f || f->width <= 0 || f->height <= 0 || to == AV_PIX_FMT_NONE || pitch < bytes * (uint32_t)f->width ||
+	    (uint64_t)ea + (uint64_t)pitch * (uint64_t)(f->height - 1) + bytes * (uint64_t)f->width > ((uint64_t)1 << 32))
 		return MEDIA_INVALID;
 	/* libswscale converts the decoder's pixels (YUV for a JPEG) at the same size; a JPEG's full-range YUV is given
 	 * as the plain format with its range, as libswscale wants it */
@@ -280,6 +304,18 @@ uint32_t CTIL_N(host_media_width)(uint32_t h)
 }
 
 uint32_t CTIL_N(host_media_height)(uint32_t h)
+{
+	(void)h;
+	return 0;
+}
+
+uint32_t CTIL_N(host_media_components)(uint32_t h)
+{
+	(void)h;
+	return 0;
+}
+
+uint32_t CTIL_N(host_media_color)(uint32_t h)
 {
 	(void)h;
 	return 0;
