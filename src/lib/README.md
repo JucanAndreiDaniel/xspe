@@ -13,8 +13,9 @@ uses it and adds what is its own.
 | `sha1.lisp` | SHA-1 (FIPS 180-4), compile time |
 | `aes.lisp` | AES-128/256, CBC / CTR / ECB in place over guest memory |
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
+| `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
 | `elf.lisp` | ELF64 headers, program headers, `elf-check` (for a machine), PT_LOAD segments |
 | `iso.lisp` | ISO 9660: the volume, directories, multi-extent files, lookup by path; `iso-read`, which a machine with encrypted discs defines again |
 
 Tests: `tests/sys/ps3/loader/*.lisp` (through the PS3 loader), `hle_nid`
-(SHA-1).
+(SHA-1), `hle_pngdec` and `lower_png` (PNG).

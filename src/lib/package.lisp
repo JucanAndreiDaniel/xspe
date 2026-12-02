@@ -25,6 +25,10 @@
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:zlib-inflate
+    ;; PNG (png.lisp)
+    #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
+    #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*
+    #:*png-unknown*
     ;; SHA-1, at compile time (sha1.lisp)
     #:sha1-bytes #:string-octets #:sha1-hex
     ;; ELF64 (elf.lisp)
