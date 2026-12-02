@@ -1,0 +1,22 @@
+msr tpidr_el0, x1                    0000007F00001000
+mrs x2, tpidr_el0                    0000007F00001000
+mrs x3, tpidrro_el0                  0000007F00002000
+mrs x4, cntvct_el0; x1, cntpct_el0   0000000000000001
+mrs x5, cntfrq_el0                   000000000124F800
+mrs x6, dczid_el0                    0000000000000004
+mrs x7, ctr_el0                      000000008444C004
+mrs x8, nzcv                         00000000A0000000
+msr nzcv, x9                         0000000000000006
+msr fpcr, ones; mrs x11, fpcr        0000000007C00000
+msr fpsr, ones; mrs x13, fpsr        00000000F800009F
+dc zva, x14: the block's first       0000000000000000
+  its last                           0000000000000000
+  before it, kept                    1111111111111111
+  after it, kept                     1111111111111111
+ic ivau, dc civac: no exception      0000000000000000
+nop, yield, dmb, dsb, isb: no exception 0000000000000000
+msr tpidrro_el0, x1: undefined       0000000000000001
+mrs x1, midr_el1: undefined          0000000000000001
+dc ivac, x1: undefined               0000000000000001
+PASS
+[exit 0]

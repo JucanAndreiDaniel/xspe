@@ -23,6 +23,10 @@ void CTIL_N(host_newline)(void);
  * frequency of the build's PPC model (the Cell's 79.8 MHz) */
 uint64_t CTIL_N(host_timebase)(void);
 
+/* the A64 counter, CNTVCT_EL0 (src/isa/a64/sys.lisp): monotonic, at the
+ * Switch's 19.2 MHz */
+uint64_t CTIL_N(host_a64_counter)(void);
+
 /* file loading (src/lib/hosts.lisp): host files read into guest memory, the
  * command line; the PS3 loader's (src/sys/ps3/loader/hosts.lisp): the
  * user's disc key and NPDRM licenses */

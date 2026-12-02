@@ -45,6 +45,14 @@ uint64_t CTIL_N(host_timebase)(void)
 	return (uint64_t)ts.tv_sec * 79800000u + (uint64_t)ts.tv_nsec * 798u / 10000u;
 }
 
+uint64_t CTIL_N(host_a64_counter)(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	/* 19 200 000 ticks per second */
+	return (uint64_t)ts.tv_sec * 19200000u + (uint64_t)ts.tv_nsec * 192u / 10000u;
+}
+
 /* ---- host files (src/lib/hosts.lisp) ---- */
 
 #define HOST_FILE_MAX 16

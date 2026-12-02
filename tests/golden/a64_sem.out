@@ -115,6 +115,6 @@ adr x5, #1048575                     00000000100FFFFF
 adr x6, #-1048576                    000000000FF00000
 adrp x7, #4294963200                 000000010FFFF000
 adrp x8, #-4294967296                FFFFFFFF10000000
-418 encodings, 273 with semantics
+418 encodings, 280 with semantics
 PASS
 [exit 0]

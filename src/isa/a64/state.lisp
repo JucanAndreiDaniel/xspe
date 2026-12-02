@@ -16,8 +16,9 @@
 ;;;; it is armed for that address and a size that covers the store's, and
 ;;;; the memory still holds that value; every store-exclusive clears it.
 ;;;; SVC raises :syscall and BRK :breakpoint with the pc on the instruction:
-;;;; the machine reads the immediate from the word there. The FP and SIMD
-;;;; registers, FPCR and FPSR, TPIDR_EL0 are not described yet.
+;;;; the machine reads the immediate from the word there. The EL0 system
+;;;; registers are state slots (sys.lisp). The FP and SIMD registers are not
+;;;; described yet.
 
 (in-package :isa.a64)
 
@@ -38,7 +39,14 @@
   (excl-addr 0 :type (unsigned-byte 64))
   (excl-size 0 :type (unsigned-byte 8))
   (excl-lo 0 :type (unsigned-byte 64))
-  (excl-hi 0 :type (unsigned-byte 64)))
+  (excl-hi 0 :type (unsigned-byte 64))
+  ;; the EL0 system registers that hold state (sys.lisp): TPIDR_EL0 (the
+  ;; thread pointer, read and written), TPIDRRO_EL0 (read only at EL0: the
+  ;; system sets it), FPCR and FPSR (the bits the Cortex-A57 keeps)
+  (tpidr 0 :type (unsigned-byte 64))
+  (tpidrro 0 :type (unsigned-byte 64))
+  (fpcr 0 :type (unsigned-byte 32))
+  (fpsr 0 :type (unsigned-byte 32)))
 
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)

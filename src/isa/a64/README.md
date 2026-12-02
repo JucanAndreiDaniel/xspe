@@ -21,9 +21,11 @@ the semantics are written by hand in the normalized vocabulary
 | `mul.lisp` | MADD, MSUB (MUL, MNEG), SMADDL, UMADDL, SMULH, UMULH (the core's `mulh`), SDIV, UDIV (a divisor of 0 gives 0, INT_MIN / -1 gives INT_MIN) |
 | `branch.lisp` | B, BL, BR, BLR, RET, B.cond, CBZ, CBNZ, TBZ, TBNZ (`branch-to`, `pc-rel`, `link-address`), ADR, ADRP |
 | `ldst.lisp` | the integer loads and stores in every addressing form (LDR, STR, LDRB, LDRH, LDRSB, LDRSH, LDRSW: post-indexed, pre-indexed, unsigned offset, unscaled LDUR/STUR, unprivileged LDTR/STTR, register offset; literal), the pairs (LDP, STP, LDPSW, LDNP, STNP), the prefetches (PRFM, PRFUM: nothing), the exclusives (LDXR, LDAXR, STXR, STLXR of each size, LDXP, LDAXP, STXP, STLXP, CLREX) on a value-based monitor, the ordered accesses (LDAR, STLR, LDLAR, STLLR, LDAPR, LDAPUR, STLUR, LDAPURS*), SVC, BRK and HLT. A field the decode clause fixes in part is fixed by `defa64x`, one instruction for each value |
+| `sys.lisp` | MRS and MSR of the EL0 system registers (NZCV, FPCR, FPSR, TPIDR_EL0, TPIDRRO_EL0 read only, CTR_EL0, DCZID_EL0, CNTFRQ_EL0, CNTVCT_EL0 and CNTPCT_EL0 from `host-a64-counter`), SYS (DC ZVA; IC IVAU, DC CVAC, CVAU, CVAP, CIVAC do nothing), HINT (NOP, YIELD...), DMB, DSB, ISB; any other register or SYS is undefined at EL0 |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
-Tests (`tests/isa/a64`): `a64_ldst` runs the loads, stores and
+Tests (`tests/isa/a64`): `a64_sys` runs the system instructions,
+`a64_ldst` runs the loads, stores and
 exclusives the same way, on memory it fills first. `a64_sem` runs words that `llvm-mc` encoded (an
 encoder independent of the Sail) on values worked out from the Arm ARM's
 rules, with the edge cases of each group (shifts by 0 and by the width
