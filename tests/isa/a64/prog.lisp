@@ -65,6 +65,14 @@
          #xD340FDE0    ; lsl x0, x15, #0
          #x9340FE28    ; asr x8, x17, #0
          #xB340FEB3    ; bfxil x19, x21, #0, #64
+         ;; loads and stores at the top of the 39-bit space (the core's wide space)
+         #xD2C00FE9    ; movz x9, #0x7f, lsl #32
+         #xF8008D21    ; str x1, [x9, #8]!
+         #xF85F852A    ; ldr x10, [x9], #-8
+         #xA91F0D22    ; stp x2, x3, [x9, #496]
+         #xA95F312B    ; ldp x11, x12, [x9, #496]
+         #xC85F7D2D    ; ldxr x13, [x9]
+         #xC80E7D22    ; stxr w14, x2, [x9]
          #xD28000A1    ; movz x1, #5
          #xD2800002    ; movz x2, #0
          #x8B010042    ; add x2, x2, x1
@@ -75,7 +83,7 @@
          #xD65F03C0    ; ret
          #x10000003)   ; adr x3, #0
    'vector))
-(declaim (type (simple-array (unsigned-byte 32) (65)) *prog*))
+(declaim (type (simple-array (unsigned-byte 32) (72)) *prog*))
 (defvar *cpu* (make-a64))
 (declaim (type a64 *cpu*))
 
@@ -89,6 +97,7 @@
 
 (define-entry main "main" ()
   (let ((cpu *cpu*))
+    (host-wmem-reserve 39)
     (dotimes (i (length *prog*))
       (with-isa (a64) (set-mem 32 (+ +org+ (* 4 i)) (aref *prog* i))))
     (dotimes (r 32)

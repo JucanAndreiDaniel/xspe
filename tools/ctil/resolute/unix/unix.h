@@ -183,4 +183,67 @@ static inline void CTIL_N(host_mem_write128)(uint32_t ea, CTIL_N(u128) v)
 	CTIL_N(host_mem_write64)((uint32_t)(ea + 8), v.lo);
 }
 
+/* the wide space (src/core/mem.lisp): 2^bits bytes reserved by
+ * host_wmem_reserve, sparse (the system gives a page memory when it is first
+ * touched), with a page past its end so that an access at its top end stays
+ * in the reservation. The description masks each address to the space's
+ * bits before the access. Its accesses are little-endian. */
+extern uint8_t *CTIL_N(wmem);
+void CTIL_N(host_wmem_reserve)(uint8_t bits);
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define CTIL_WMEM_LE16(v) __builtin_bswap16(v)
+#define CTIL_WMEM_LE32(v) __builtin_bswap32(v)
+#define CTIL_WMEM_LE64(v) __builtin_bswap64(v)
+#else
+#define CTIL_WMEM_LE16(v) (v)
+#define CTIL_WMEM_LE32(v) (v)
+#define CTIL_WMEM_LE64(v) (v)
+#endif
+
+static inline uint8_t CTIL_N(host_wmem_read8)(uint64_t ea) { return CTIL_N(wmem)[ea]; }
+static inline void CTIL_N(host_wmem_write8)(uint64_t ea, uint8_t v) { CTIL_N(wmem)[ea] = v; }
+static inline uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
+{
+	uint16_t v;
+	memcpy(&v, CTIL_N(wmem) + ea, 2);
+	return CTIL_WMEM_LE16(v);
+}
+static inline uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
+{
+	uint32_t v;
+	memcpy(&v, CTIL_N(wmem) + ea, 4);
+	return CTIL_WMEM_LE32(v);
+}
+static inline uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
+{
+	uint64_t v;
+	memcpy(&v, CTIL_N(wmem) + ea, 8);
+	return CTIL_WMEM_LE64(v);
+}
+static inline void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
+{
+	v = CTIL_WMEM_LE16(v);
+	memcpy(CTIL_N(wmem) + ea, &v, 2);
+}
+static inline void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
+{
+	v = CTIL_WMEM_LE32(v);
+	memcpy(CTIL_N(wmem) + ea, &v, 4);
+}
+static inline void CTIL_N(host_wmem_write64)(uint64_t ea, uint64_t v)
+{
+	v = CTIL_WMEM_LE64(v);
+	memcpy(CTIL_N(wmem) + ea, &v, 8);
+}
+static inline CTIL_N(u128) CTIL_N(host_wmem_read128)(uint64_t ea)
+{
+	return CTIL_N(mk128)(CTIL_N(host_wmem_read64)(ea + 8), CTIL_N(host_wmem_read64)(ea));
+}
+static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
+{
+	CTIL_N(host_wmem_write64)(ea, v.lo);
+	CTIL_N(host_wmem_write64)(ea + 8, v.hi);
+}
+
 #endif

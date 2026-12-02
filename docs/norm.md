@@ -454,7 +454,15 @@ Already in core and to be used everywhere: `carry-out`, `add-overflow`,
 | `(mem-order)` | the ISA's order, a constant keyword |
 
 The core memory takes the address modulo 2^32 (the flat space); a wider
-address space or an MMU is a machine's mapping, as before. A machine
+address space or an MMU is a machine's mapping, as before. An ISA whose
+code cannot have its addresses wrapped at 32 bits (A64 on Horizon) says
+`:space BITS`: `(mem n a)` is then `(wmem-read n (ldb (byte BITS 0) a)
+order)`, an access of the core's **wide space**, a sparse space of 2^BITS
+bytes apart from the flat one, little-endian in its layout
+(`*wmem-layout*`), which a resolute reserves with `host-wmem-reserve`
+before the first access (`(defmem a64 :order :le :addr-width 64 :space
+39)`). The flat space's expansions do not change: a build without such
+an ISA has nothing of the wide space in its C. A machine
 whose devices sit in the address space routes the ISA's accesses through
 its bus: `(defmem mips :order :le :addr-width 32 :bus mips-bus)` makes
 `(mem 32 a)` the call `(mips-bus-read32 (wrap 32 a))` (functions that

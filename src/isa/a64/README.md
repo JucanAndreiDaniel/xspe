@@ -63,7 +63,6 @@ express yet:
 | `FPToFixedJS` | FJCVTZS's JavaScript conversion (a rule around `fcvt-to-int`) |
 | `FPRoundIntN` | FRINT32 and FRINT64 (FEAT_FRINTTS): `fround-int` with a range rule |
 | `FPRoundingMode`, the FPCR and FPSR | the FP state: registers and fields (no core gap, not declared yet) |
-| `GuestMemRead`, `GuestMemWrite` at 64-bit addresses | the core memory takes addresses modulo 2^32 |
 
 The others map to core forms (the stubs say which): `mem`, `set-mem`,
 `raise`, `branch-to`, `model-has`, `lane-le`, `cls`, `clz`, the FP

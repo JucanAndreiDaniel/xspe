@@ -9,7 +9,9 @@
 ;;;; and SET-X drops a write to it, SET-X-SP writes the SP. A 32-bit (W)
 ;;;; result is zero-extended into the X register (Arm ARM C1.2.4,
 ;;;; SET-REG-EXT :zero). Memory is little-endian (nx.sail: no big-endian
-;;;; data at EL0), at 64-bit addresses that the core takes modulo 2^32. The
+;;;; data at EL0), at 64-bit addresses in the core's wide space of 39 bits
+;;;; (src/core/mem.lisp), Horizon's address space; a machine with another
+;;;; space declares DEFMEM again. The
 ;;;; exclusive monitor is ScarletNX's, value based (nx.sail's
 ;;;; GuestLoadExclusive, cpu.h's ldx and stx): a load-exclusive arms it with
 ;;;; its address, size and the value it read; a store-exclusive stores when
@@ -61,7 +63,7 @@
 (defexceptions a64 :place (a64-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:breakpoint +exc-breakpoint+)))
 (defcontrol a64 :pc (a64-pc cpu) :npc (a64-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
-(defmem a64 :order :le :addr-width 64)
+(defmem a64 :order :le :addr-width 64 :space 39)
 
 ;;; register 31 by the encoding: the zero register, or the stack pointer
 (defmacro xreg (n w)

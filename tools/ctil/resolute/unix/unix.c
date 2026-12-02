@@ -1304,6 +1304,23 @@ int main(int argc, char **argv)
 	return exit_status;
 }
 
+/* ---- the wide space (src/core/mem.lisp) ---- */
+
+uint8_t *CTIL_N(wmem);
+
+void CTIL_N(host_wmem_reserve)(uint8_t bits)
+{
+	void *m;
+	if (CTIL_N(wmem))
+		return;
+	/* the space and a page past it, no memory until a page is touched */
+	m = mmap(NULL, ((size_t)1 << bits) + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE,
+		 -1, 0);
+	if (m == MAP_FAILED)
+		CTIL_N(trap)("mmap of the wide guest space failed", "CTIL_N(host_wmem_reserve)");
+	CTIL_N(wmem) = m;
+}
+
 uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes)
 {
 	/* byte by byte, as the description's reference */
