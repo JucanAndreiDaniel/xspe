@@ -1,5 +1,7 @@
 ok net init
 ok errno in the TLS system area
+ok h_errno's NID
+ok h_errno before errno
 ok net finalize
 ok state before init
 ok netctl init

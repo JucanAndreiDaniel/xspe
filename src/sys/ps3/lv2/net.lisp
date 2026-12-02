@@ -28,6 +28,11 @@
   (:returns u32)
   (wrap 32 (+ (- (hle-gpr cpu 13) tls-system-area tls-r13-bias) #x2C)))
 
+;; h_errno is the word before errno in the system area (RPCS3's sys_net: facts only)
+(defhle "sys_net" "_sys_net_h_errno_loc" ()
+  (:returns u32)
+  (wrap 32 (+ (- (hle-gpr cpu 13) tls-system-area tls-r13-bias) #x28)))
+
 ;;; ---- cellNetCtl ---------------------------------------------------------------------------
 
 (defconstant cell_net_ctl_error_not_initialized #x80130101)

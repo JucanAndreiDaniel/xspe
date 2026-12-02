@@ -13,6 +13,9 @@
   (setf (aref (ppu-gpr cpu) 13) #x2E017030)
   (call cpu net (nid "_sys_net_errno_loc"))
   (check "errno in the TLS system area" (hexs (aref (ppu-gpr cpu) 3)) "2E01002C")
+  (check "h_errno's NID" (hexs (nid "_sys_net_h_errno_loc")) "C9157D30")
+  (call cpu net (nid "_sys_net_h_errno_loc"))
+  (check "h_errno before errno" (hexs (aref (ppu-gpr cpu) 3)) "2E010028")
   (call cpu net (nid "sys_net_finalize_network"))
   (check "net finalize" (r3 cpu) cell_ok)
   ;; cellNetCtl
