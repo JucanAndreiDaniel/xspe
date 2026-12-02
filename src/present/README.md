@@ -44,7 +44,9 @@ samplers, pushed per draw (`VK_KHR_push_descriptor`) or, on a build
 without it, written to a set of a per-frame pool (4096 sets, emptied when
 the frame begins) and bound per draw (`host-vkp-bind-textures`); binding u
 is RSX texture unit u (0..15 fragment, 16..19 vertex). An unset unit is a
-1 x 1 (0, 0, 0, 0) dummy of its kind (a plain 2D one for kind none).
+1 x 1 (0, 0, 0, 0) dummy of its kind (a plain 2D one for kind none). A
+texture, depth or not, is sampled in SHADER_READ_ONLY_OPTIMAL; a depth
+render target read as a texture in DEPTH_STENCIL_READ_ONLY_OPTIMAL.
 
 | Form | What |
 |---|---|

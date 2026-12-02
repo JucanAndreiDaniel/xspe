@@ -1278,7 +1278,8 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 	t = &P.img[image - 1];
 	switch (use) {
 	case 0: want = attachment_layout(t->format); break;
-	case 1: want = t->depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+	/* a texture has no depth attachment usage, which DEPTH_STENCIL_READ_ONLY needs */
+	case 1: want = t->depth && !(t->flags & 8) ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
 				: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; break;
 	case 2: want = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; break;
 	default: want = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; break;

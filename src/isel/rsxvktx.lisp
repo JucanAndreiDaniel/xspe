@@ -520,9 +520,8 @@
                                        (if (vk-depth-format-p vk) (vk-value VK_IMAGE_ASPECT_DEPTH_BIT)
                                            (vk-value VK_IMAGE_ASPECT_COLOR_BIT))
                                        (gfx-ref g texture u levels) (present-texture-faces g u))
-                         (aref (tc-layouts c) u) (if (vk-depth-format-p vk)
-                                                     (vk-value VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
-                                                     (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))))))))
+                         ;; a texture, depth or not, is sampled in SHADER_READ_ONLY (host-vkp-image-use)
+                         (aref (tc-layouts c) u) (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)))))))
     (setf (aref (tc-samplers c) u) (present-sampler p g u))
     nil))
 
