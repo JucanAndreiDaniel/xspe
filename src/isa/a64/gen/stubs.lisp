@@ -3270,6 +3270,10 @@
   ;;   ZeroExtend: the value (bits are unsigned)
   (todo))
 
+;;; ---- decode_brk_aarch64_instrs_system_exceptions_debug_breakpoint ----
+(defa64 brk (:doc "brk")
+  (todo))
+
 ;;; ---- decode_bti_aarch64_instrs_system_hints ----
 ;; function decode_bti_aarch64_instrs_system_hints (op2, CRm) = {
 ;;     op : SystemHintOp = undefined;
@@ -10492,6 +10496,10 @@
   ;;   UInt: the field's value
   ;;   Zeros: 0
   ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_hlt_aarch64_instrs_system_exceptions_debug_halt ----
+(defa64 hlt (:doc "hlt")
   (todo))
 
 ;;; ---- decode_isb_aarch64_instrs_system_barriers_isb ----
@@ -27762,6 +27770,14 @@
 (defa64 movz-64 (:doc "movz-64")
   (todo))
 
+;;; ---- decode_mrs_aarch64_instrs_system_register_system ----
+(defa64 mrs (:doc "mrs")
+  (todo))
+
+;;; ---- decode_msr_reg_aarch64_instrs_system_register_system ----
+(defa64 msr-reg (:doc "msr-reg")
+  (todo))
+
 ;;; ---- decode_mul_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_uniform_mul_int_product ----
 ;; function decode_mul_advsimd_vec_aarch64_instrs_vector_arithmetic_binary_uniform_mul_int_product (Rd, Rn, Rm, size, U, Q) = {
 ;;     let 'd = UInt(Rd);
@@ -29274,6 +29290,10 @@
   ;;   ZeroExtend: the value (bits are unsigned)
   (todo))
 
+;;; ---- decode_svc_aarch64_instrs_system_exceptions_runtime_svc ----
+(defa64 svc (:doc "svc")
+  (todo))
+
 ;;; ---- decode_swp_aarch64_instrs_memory_atomicops_swp ----
 ;; function decode_swp_aarch64_instrs_memory_atomicops_swp (Rt, Rn, Rs, R, A, size) = {
 ;;     if not_bool(HaveAtomicExt()) then {
@@ -29411,6 +29431,10 @@
   ;;   Zeros: 0
   ;;   not_vec: (wrap n (lognot x))
   ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_sys_aarch64_instrs_system_sysops ----
+(defa64 sys (:doc "sys")
   (todo))
 
 ;;; ---- decode_tbnz_aarch64_instrs_branch_conditional_test ----

@@ -1,0 +1,82 @@
+ldr x1, [x2, #8]                     1122334455667788
+ldr w3, [x4], #-4                    00000000DEADBEEF
+  x4 written back                    0000000000001FFC
+ldr x5, [x6, #16]!                   AABBCCDD00112233
+  x6 written back                    0000000000001010
+str x7, [sp, #-16]!                  0102030405060708
+  sp written back                    0000000000003000
+  byte 0 is the low byte             0000000000000008
+strb w8, [x9, #4095]                 00000000000000FF
+ldurb w10, [x11, #-1]                00000000000000FF
+ldrsb x12, [x13]                     FFFFFFFFFFFFFFFF
+ldrsb w14, [x15]                     00000000FFFFFFFF
+ldrsh x16, [x17, #2]                 FFFFFFFFFFFF8001
+ldrsh w18, [x19], #2                 00000000FFFF8001
+  x19 written back                   0000000000006004
+ldrsw x20, [x21, #4]                 FFFFFFFFDEADBEEF
+ldrh w22, [x23, x24, lsl #1]         0000000000008001
+ldr x25, [x26, w27, sxtw #3]         AABBCCDD00112233
+str w1, [x2, x3]                     0000000055667788
+strh w4, [x5, #2]                    00000000ABCD7788
+ldur x6, [x7, #-8]                   AABBCCDD00112233
+stur w8, [x9, #-3]                   00000000000001FF
+ldursw x10, [x11, #-4]               FFFFFFFFDEADBEEF
+ldtr x12, [x13, #8]                  1122334455667788
+sttrb w14, [x15, #1]                 000000000000005A
+ldr x, [x, w, uxtb]: undefined       0000000000000001
+ldr x16, #8                          0F0E0D0C0B0A0908
+ldr w17, #-4                         0000000080000000
+ldrsw x18, #8                        FFFFFFFF8B0A0908
+ldp x1, x2, [x3, #16]: x1            AABBCCDD00112233
+  x2                                 0000000000000099
+ldp w4, w5, [x6], #8: w4             00000000DEADBEEF
+  w5                                 0000000012345678
+  x6 written back                    0000000000002008
+stp x7, x8, [sp, #-32]!: first       0102030405060708
+  second                             00000000000001FF
+  sp written back                    0000000000003000
+stp w9, w10, [x11, #-8]              2222222211111111
+ldpsw x12, x13, [x14]: x12           FFFFFFFFDEADBEEF
+  x13                                0000000012345678
+ldnp x15, x16, [x17, #32]: x15       AABBCCDD00112233
+  x16                                0000000000000099
+stnp w18, w19, [x20]                 0000000B0000000A
+ldxr x1, [x2]                        0000000000000055
+stxr w3, x4, [x2]: status            0000000000000000
+  stored                             0000000000000066
+stxr again, the monitor clear: status 0000000000000001
+  not stored                         0000000000000066
+ldaxr w5, [x6]                       0000000000000066
+stlxr w7, w8, [x6], the value changed: status 0000000000000001
+  not stored                         0000000000000067
+ldxrb w9, [x10]                      0000000000000067
+stxrb w11, w12, [x10]: status        0000000000000000
+  stored                             00000000000000AB
+ldxr x1 then stxrh w3, w4: status    0000000000000000
+  stored                             000000000000BEEF
+ldxrh then stxr w7, x8: status       0000000000000001
+ldxp x13, x14, [x15]: x13            0000000000000001
+  x14                                0000000000000002
+stxp w16, x17, x18, [x15]: status    0000000000000000
+  first                              0000000000000003
+  second                             0000000000000004
+ldaxp w19, w20, [x21]: w19           0000000000000003
+  w20                                0000000000000000
+stlxp w22, w23, w24, [x21]: status   0000000000000000
+  stored as one doubleword           0000000600000005
+ldxr, clrex, stxr: status            0000000000000001
+ldar x1, [x2]                        AABBCCDD00112233
+stlr w3, [x4]                        0000000012345678
+ldarb w5, [x6]                       0000000000000078
+stlrh w7, [x8]                       000000000000ABCD
+ldapr x9, [x10]                      AABBCCDD00112233
+ldapur w11, [x12, #-4]               00000000DEADBEEF
+stlur x13, [x14, #8]                 0123456789ABCDEF
+ldapursb x15, [x16, #1]              FFFFFFFFFFFFFFEF
+prfm, prfm, prfum: x1 kept           0000000000001234
+  no exception                       0000000000000000
+svc #0x26                            0000000000000002
+  the pc stays on it                 0000000000009000
+brk #0x3e8                           0000000000000003
+PASS
+[exit 0]

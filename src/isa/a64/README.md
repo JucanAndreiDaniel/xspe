@@ -20,9 +20,11 @@ the semantics are written by hand in the normalized vocabulary
 | `cond.lisp` | CSEL, CSINC, CSINV, CSNEG (CSET, CSETM, CINC, CNEG ... are these); CCMP, CCMN (register, immediate); ConditionHolds |
 | `mul.lisp` | MADD, MSUB (MUL, MNEG), SMADDL, UMADDL, SMULH, UMULH (the core's `mulh`), SDIV, UDIV (a divisor of 0 gives 0, INT_MIN / -1 gives INT_MIN) |
 | `branch.lisp` | B, BL, BR, BLR, RET, B.cond, CBZ, CBNZ, TBZ, TBNZ (`branch-to`, `pc-rel`, `link-address`), ADR, ADRP |
+| `ldst.lisp` | the integer loads and stores in every addressing form (LDR, STR, LDRB, LDRH, LDRSB, LDRSH, LDRSW: post-indexed, pre-indexed, unsigned offset, unscaled LDUR/STUR, unprivileged LDTR/STTR, register offset; literal), the pairs (LDP, STP, LDPSW, LDNP, STNP), the prefetches (PRFM, PRFUM: nothing), the exclusives (LDXR, LDAXR, STXR, STLXR of each size, LDXP, LDAXP, STXP, STLXP, CLREX) on a value-based monitor, the ordered accesses (LDAR, STLR, LDLAR, STLLR, LDAPR, LDAPUR, STLUR, LDAPURS*), SVC, BRK and HLT. A field the decode clause fixes in part is fixed by `defa64x`, one instruction for each value |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
-Tests (`tests/isa/a64`): `a64_sem` runs words that `llvm-mc` encoded (an
+Tests (`tests/isa/a64`): `a64_ldst` runs the loads, stores and
+exclusives the same way, on memory it fills first. `a64_sem` runs words that `llvm-mc` encoded (an
 encoder independent of the Sail) on values worked out from the Arm ARM's
 rules, with the edge cases of each group (shifts by 0 and by the width
 minus 1, INT_MIN / -1 and division by 0, NZCV after each conditional
@@ -52,7 +54,7 @@ express yet:
 
 | Sail primitives | What is missing |
 |---|---|
-| `GuestLoadExclusive`, `GuestStoreExclusive`, `GuestExclusiveValue`, `GuestExclusiveStatus`, `ClearExclusiveLocal` | the exclusive monitor (LDXR, STXR, CLREX) |
+| `GuestLoadExclusive`, `GuestStoreExclusive`, `GuestExclusiveValue`, `GuestExclusiveStatus`, `ClearExclusiveLocal` | an atomic compare-and-swap for the monitor (ldst.lisp keeps it as state and compares with plain accesses, enough for one guest thread at a time) |
 | `GuestAtomicAdd`, `And`, `Or`, `Xor`, `Swap`, `SMin`, `SMax`, `UMin`, `UMax`, `GuestCompareSwap` | atomic read-modify-write and compare and swap (FEAT_LSE) |
 | `DataMemoryBarrier`, `DataSynchronizationBarrier`, `InstructionSynchronizationBarrier`, `SpeculativeStoreBypassBarrierToVA`, `ToPA`, `ConsumptionOfSpeculativeDataBarrier` | memory order: a fence with its kind, acquire and release |
 | `Hint_Yield`, `Hint_WFE`, `Hint_WFI`, `SendEvent`, `SendEventLocal`, `Hint_DGH`, `Hint_CLRBHB` | hints, which a machine gives a meaning (a yield to the scheduler) |

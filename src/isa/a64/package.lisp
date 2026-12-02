@@ -6,7 +6,8 @@
   (:export
     ;; the state (state.lisp)
     #:a64 #:make-a64 #:a64-p #:copy-a64 #:a64-x #:a64-nzcv #:a64-pc #:a64-npc #:a64-exc
-    #:+exc-none+ #:+exc-illegal+
+    #:a64-excl-on #:a64-excl-addr #:a64-excl-size #:a64-excl-lo #:a64-excl-hi
+    #:+exc-none+ #:+exc-illegal+ #:+exc-syscall+ #:+exc-breakpoint+
     ;; the encodings (defa.lisp, gen/enc.lisp)
     #:defa64enc #:defa64 #:defa64w #:a64-encoding #:a64-encodings
     ;; the guest role (exec.lisp)

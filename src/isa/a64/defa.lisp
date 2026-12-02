@@ -20,7 +20,41 @@
     (or (second (assoc name *a64-encodings*))
         (error "no A64 encoding ~S in src/isa/a64/gen" name)))
 
-  (defun a64-encodings () (reverse *a64-encodings*)))
+  (defun a64-encodings () (reverse *a64-encodings*))
+
+  ;; NAME's encoding with the bits FIXES ((bit value) ...) fixed: a bit the
+  ;; clause leaves free ('.' or '-'), or a one-bit field (sz:1). The
+  ;; generated encodings leave a field the decode clause fixes in part
+  ;; unnamed (size<0> of a load at 30, opc<0> of a signed one at 22, opc<1>
+  ;; of a pair at 31); each value of it is an instruction of its own, so
+  ;; that a body has one width (docs/a64-from-sail.md, "Mapping")
+  (defun a64-encoding-with (name fixes)
+    (let ((pos 32) (out nil))
+      (dolist (tok (let ((enc (a64-encoding name)) (toks nil) (start 0))
+                     (loop for i from 0 to (length enc)
+                           do (when (or (= i (length enc)) (char= (char enc i) #\Space))
+                                (when (> i start) (push (subseq enc start i) toks))
+                                (setq start (+ i 1))))
+                     (nreverse toks)))
+        (let ((colon (position #\: tok)))
+          (if colon
+              (let* ((width (parse-integer tok :start (+ colon 1)))
+                     (fix (assoc (- pos 1) fixes)))
+                (when (and fix (/= width 1))
+                  (error "a64-encoding-with: bit ~D of ~S is in the field ~A" (car fix) name tok))
+                (push (if (and fix (= width 1)) (format nil "~D" (second fix)) tok) out)
+                (setq pos (- pos width)))
+              (let ((chars (copy-seq tok)))
+                (dotimes (i (length chars))
+                  (let ((fix (assoc (- pos 1 i) fixes)))
+                    (when fix
+                      (unless (member (char chars i) '(#\. #\-))
+                        (error "a64-encoding-with: bit ~D of ~S is fixed already" (car fix) name))
+                      (setf (char chars i) (if (= (second fix) 1) #\1 #\0)))))
+                (push chars out)
+                (setq pos (- pos (length chars)))))))
+      (unless (= pos 0) (error "a64-encoding-with: ~S is not 32 bits" name))
+      (format nil "~{~A~^ ~}" (nreverse out)))))
 
 (defmacro defa64enc (name encoding &key sail)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -30,6 +64,11 @@
 
 (defmacro defa64 (name &rest options-and-body)
   `(definsn a64 ,name ,(a64-encoding name) ,@options-and-body))
+
+;; (defa64x name base ((bit value) ...) body...): NAME on BASE's encoding
+;; with those bits fixed (A64-ENCODING-WITH)
+(defmacro defa64x (name base fixes &rest options-and-body)
+  `(definsn a64 ,name ,(a64-encoding-with base fixes) ,@options-and-body))
 
 ;; (defa64w base (w) body...): base-32 and base-64, W replaced by 32 and 64
 (defmacro defa64w (base (w) &rest body)

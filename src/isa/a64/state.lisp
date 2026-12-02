@@ -10,8 +10,14 @@
 ;;;; result is zero-extended into the X register (Arm ARM C1.2.4,
 ;;;; SET-REG-EXT :zero). Memory is little-endian (nx.sail: no big-endian
 ;;;; data at EL0), at 64-bit addresses that the core takes modulo 2^32. The
-;;;; FP and SIMD registers, FPCR and FPSR, TPIDR_EL0 and the exclusive
-;;;; monitor are not described yet.
+;;;; exclusive monitor is ScarletNX's, value based (nx.sail's
+;;;; GuestLoadExclusive, cpu.h's ldx and stx): a load-exclusive arms it with
+;;;; its address, size and the value it read; a store-exclusive stores when
+;;;; it is armed for that address and a size that covers the store's, and
+;;;; the memory still holds that value; every store-exclusive clears it.
+;;;; SVC raises :syscall and BRK :breakpoint with the pc on the instruction:
+;;;; the machine reads the immediate from the word there. The FP and SIMD
+;;;; registers, FPCR and FPSR, TPIDR_EL0 are not described yet.
 
 (in-package :isa.a64)
 
@@ -24,17 +30,28 @@
   (nzcv 0 :type (unsigned-byte 4))
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
-  (exc 0 :type (unsigned-byte 8)))
+  (exc 0 :type (unsigned-byte 8))
+  ;; the exclusive monitor: armed, its address, its size (log2 of the bytes
+  ;; of one register, +16 for a pair) and the value read (a pair of
+  ;; doublewords: lo the first, hi the second)
+  (excl-on 0 :type (unsigned-byte 1))
+  (excl-addr 0 :type (unsigned-byte 64))
+  (excl-size 0 :type (unsigned-byte 8))
+  (excl-lo 0 :type (unsigned-byte 64))
+  (excl-hi 0 :type (unsigned-byte 64)))
 
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)
+(defconstant +exc-syscall+ 2)
+(defconstant +exc-breakpoint+ 3)
 
 (defregs a64
   (gpr :count 32 :width 64 :role :gpr :slot a64-x)
   ;; PSTATE's N Z C V, here as the bits 3 2 1 0 (NZCV's 31-28)
   (nzcv :width 4 :role :flags :slot a64-nzcv :fields ((v 0) (c 1) (z 2) (n 3))))
 
-(defexceptions a64 :place (a64-exc cpu) :kinds ((:illegal +exc-illegal+)))
+(defexceptions a64 :place (a64-exc cpu)
+  :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:breakpoint +exc-breakpoint+)))
 (defcontrol a64 :pc (a64-pc cpu) :npc (a64-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
 (defmem a64 :order :le :addr-width 64)
 
