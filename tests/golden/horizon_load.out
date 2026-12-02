@@ -1,0 +1,79 @@
+load hello.nro                           0000000000000000
+module 0
+  base                                   0000000008000000
+  size                                   0000000000003000
+  text off, size                         0000000000001000
+  ro off, size                           0000100000001000
+  data off, size                         0000200000000108
+  bss                                    0000000000000008
+  MOD0                                   0000000000001000
+  dynamic                                0000000000002030
+  MOD0 bss start, end                    0000210800002110
+  symbols                                0000000000000003
+relocations: RELATIVE                    0000000000000000
+  RELR                                   0000000000000002
+  ABS64                                  0000000000000001
+  GLOB_DAT                               0000000000000001
+  JUMP_SLOT                              0000000000000000
+  unresolved                             0000000000000000
+  unknown                                0000000000000000
+entry                                    0000000008000000
+the NRO header kept: NRO0 at 0x10        00000000304F524E
+table[0], RELR                           0000000008002008
+table[1], RELR                           0000000008002010
+table[2], ABS64 to counter               0000000008002000
+ran                                      000000000000000F
+  stopped at svc                         0000000000000002
+  svc #0x7                               0000000000000007
+x0: &counter, from the GOT               0000000008002000
+x1: counter                              0123456789ABCDEF
+x3: local_a                              1111111111111111
+x4: local_b                              2222222222222222
+x5: ABS64 - GLOB_DAT                     0000000000000000
+x6: BSS                                  0000000000000000
+load the ExeFS                           0000000000000000
+npdm: 64-bit                             0000000000000001
+npdm: 39-bit space                       0000000000000003
+npdm: priority                           000000000000002C
+npdm: stack                              0000000000040000
+npdm: program id                         0100000000001234
+modules                                  0000000000000002
+module 0
+  base                                   0000000008000000
+  size                                   0000000000003000
+  text off, size                         0000000000001000
+  ro off, size                           0000100000001000
+  data off, size                         0000200000000138
+  bss                                    0000000000000000
+  MOD0                                   0000000000001000
+  dynamic                                0000000000002010
+  MOD0 bss start, end                    0000213800002138
+  symbols                                0000000000000004
+module 1
+  base                                   0000000008003000
+  size                                   0000000000003000
+  text off, size                         0000000000001000
+  ro off, size                           0000100000001000
+  data off, size                         00002000000000B0
+  bss                                    0000000000000000
+  MOD0                                   0000000000001000
+  dynamic                                0000000000002008
+  MOD0 bss start, end                    000020B0000020B0
+  symbols                                0000000000000004
+relocations: RELATIVE                    0000000000000001
+  RELR                                   0000000000000000
+  ABS64                                  0000000000000000
+  GLOB_DAT                               0000000000000002
+  JUMP_SLOT                              0000000000000001
+  unresolved                             0000000000000000
+  unknown                                0000000000000000
+subsdk0 after main                       0000000008003000
+helper_fn found, in subsdk0              0000000008003008
+ran                                      0000000000000016
+  stopped at svc                         0000000000000002
+  svc #0x7                               0000000000000007
+x0: helper_fn(5) = 5 * 3 + 0x40          000000000000004F
+x1: helper_value through main's GOT      0000000000000040
+x2: main's own data, RELATIVE            3333333333333333
+PASS
+[exit 0]

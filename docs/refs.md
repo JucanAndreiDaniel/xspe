@@ -252,6 +252,21 @@ they belong to.
   (FSEL, R2P, I2FP, DEPBAR and four surface forms) are ScarletNX's own,
   from programs it captured, as `sm86.decode`'s header says.
 
+- **[LZ4BLOCK]** Y. Collet. *LZ4 Block Format Description*,
+  `doc/lz4_Block_format.md` of https://github.com/lz4/lz4, tag `v1.10.0`
+  (commit `ebb370ca83af193212df4dcbadcc5d87bc0de2f0`), BSD-2-Clause. The
+  block format src/sys/horizon/loader/lz4.lisp decodes and
+  tests/sys/horizon/nxpack.c writes (sequences, the end rules).
+- **[AAELF64]** Arm. *ELF for the Arm 64-bit Architecture (AArch64)*,
+  `aaelf64/aaelf64.rst` of https://github.com/ARM-software/abi-aa, commit
+  `47ff1c95a125e34ada367b497684e5b3fd4670a9`. The dynamic relocations
+  (5.7.12) src/sys/horizon/loader/relocate.lisp applies.
+- **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki, the pages
+  "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02 (a wiki: no revision is
+  pinned, the facts are checked against [SCARLETNX]'s loader.c and
+  hos.svc). The executable formats of src/sys/horizon/loader and the SVC
+  numbers.
+
 ### PlayStation 5 (src/sys/ps5, src/isa/rdna)
 
 - **[RDNA2ISA]** Advanced Micro Devices. *"RDNA 2" Instruction Set

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Nintendo Switch (README.md): its CPU runs A64 (src/isa/a64 as a guest,
+# interpreted: no A64 -> x86-64 pair yet), its GPU's shaders are SM53
+# (src/isa/sm53). Horizon's shared area (src/sys/horizon: the loader, later
+# the kernel and the services) comes first, XSPE_MACHINE_BASE, with its
+# parameters (src/sys/horizon/params.lisp, XSPE_HORIZON_PARAMS).
+set(XSPE_GUESTS a64 sm53)
+set(XSPE_MACHINE_INTERP ON)
+set(XSPE_MACHINE_BASE sys/horizon)
+# no HLE area yet: the kernel, the SVCs and the services are the next steps
+set(XSPE_MACHINE_MODES hle lle)
+set(XSPE_MACHINE_AREAS)
+set(XSPE_MACHINE_HLE_AREAS)
+# the binary only: the entry
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
