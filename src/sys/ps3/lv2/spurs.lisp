@@ -635,30 +635,47 @@
 
 (defconstant cell_sync_error_again #x80410101)
 (defconstant cell_sync_error_inval #x80410102)
+(defconstant cell_sync_error_stat #x8041010F)
 (defconstant cell_sync_error_align #x80410110)
 (defconstant cell_sync_error_null_pointer #x80410111)
 (defconstant lfq-any2any 3)
 
+(defun lfq-init (q buffer size depth direction signal)
+  "cellSyncLFQueueInitialize's checks and state for queue Q -> CELL_OK or a CELL_SYNC_ERROR"
+  (declare (type (unsigned-byte 32) q buffer size depth direction signal))
+  (let ((used 0) (sdk (if (= *process-sdk-version* #xFFFFFFFF) #x460000 *process-sdk-version*)))
+    (declare (type (unsigned-byte 32) used sdk))
+    (unless (or (= q 0) (/= (logand q 127) 0) (<= sdk #x17FFFF))
+      (dotimes (i 16) (unless (= (mem-read 64 (+ q (* 8 i))) 0) (setq used 1))))
+    (cond ((= q 0) cell_sync_error_null_pointer)
+          ((and (/= size 0) (= buffer 0)) cell_sync_error_null_pointer)
+          ((and (/= size 0) (or (> size #x4000) (/= (mod size 16) 0))) cell_sync_error_inval)
+          ((or (= depth 0) (> depth #x7FFF) (> direction 3)) cell_sync_error_inval)
+          ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
+          ;; a game built with an SDK past 1.7: the queue's memory must be zero
+          ((= used 1) cell_sync_error_stat)
+          (t
+           (mem-write 32 (+ q #x10) size)
+           (mem-write 32 (+ q #x14) depth)
+           (mem-write 64 (+ q #x18) (if (= direction lfq-any2any) (logior buffer 1) buffer))
+           (mem-write 32 (+ q #x24) direction)
+           (mem-write 64 (+ q #x70) signal)
+           (if (= direction lfq-any2any)
+               (progn (mem-write 16 (+ q #x20) #xFFFF)           ; m_bs[0], m_bs[1]
+                      (mem-write 32 (+ q #x28) #xFFFFFFFF)       ; m_v1
+                      (mem-write 16 (+ q #x30) #xFFFF)           ; push2
+                      (mem-write 16 (+ q #x50) #xFFFF))          ; pop2
+               (mem-write 32 (+ q #x20) #xFFFFFFFF))             ; m_bs
+           cell_ok))))
+
+(defun spurs-sync-error (r)
+  "a CELL_SYNC_ERROR as the SPURS task error of the same number"
+  (declare (type (unsigned-byte 32) r))
+  (if (= r cell_ok) r (logior #x80410900 (logand r #xFF))))
+
 (defhle "cellSpurs" "_cellSpursLFQueueInitialize"
     ((target u32) (q u32) (buffer u32) (size u32) (depth u32) (direction u32))
-  (cond ((or (= q 0) (= target 0) (and (/= size 0) (= buffer 0))) cell_sync_error_null_pointer)
-        ((and (/= size 0) (or (> size #x4000) (/= (mod size 16) 0))) cell_sync_error_inval)
-        ((or (= depth 0) (> depth #x7FFF) (> direction 3)) cell_sync_error_inval)
-        ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
-        (t
-         (guest-fill q 128 0)
-         (mem-write 32 (+ q #x10) size)
-         (mem-write 32 (+ q #x14) depth)
-         (mem-write 64 (+ q #x18) (if (= direction lfq-any2any) (logior buffer 1) buffer))
-         (mem-write 32 (+ q #x24) direction)
-         (mem-write 64 (+ q #x70) target)
-         (if (= direction lfq-any2any)
-             (progn (mem-write 16 (+ q #x20) #xFFFF)           ; m_bs[0], m_bs[1]
-                    (mem-write 32 (+ q #x28) #xFFFFFFFF)       ; m_v1
-                    (mem-write 16 (+ q #x30) #xFFFF)           ; push2
-                    (mem-write 16 (+ q #x50) #xFFFF))          ; pop2
-             (mem-write 32 (+ q #x20) #xFFFFFFFF))             ; m_bs
-         cell_ok)))
+  (spurs-sync-error (lfq-init q buffer size depth direction target)))
 
 (defun lfq-taskset (q id)
   "the taskset slot of waiter ID of queue Q: when the queue's target (its low
