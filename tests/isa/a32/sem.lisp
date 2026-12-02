@@ -420,6 +420,53 @@
 (run (isa-encode 'a32 'ldr-i-a1 :cond 14 :p 1 :u 1 :w 1 :rt 0 :rn 0 :imm12 4) 'ldr-i-a1)
 (want "ldr r0, [r0, #4]!: write-back to Rt" (arm-exc *cpu*) +exc-unpredictable+)
 
+;;; ---- load and store multiple
+;; stmdb sp!, {r4, r5, lr}
+(setr 13 #x3000) (setr 4 4) (setr 5 5) (setr 14 14)
+(run #xE92D4030 'stmdb-a1)
+(want "stmdb sp!, {r4, r5, lr}: sp" (rr 13) #x2FF4)
+(want "stmdb sp!, {r4, r5, lr}: [sp]" (rmem 32 #x2FF4) 4)
+(want "stmdb sp!, {r4, r5, lr}: [sp + 8]" (rmem 32 #x2FFC) 14)
+;; ldm sp!, {r4, r5, pc}
+(setr 4 0) (setr 5 0) (wmem 32 #x2FFC #x4000)
+(run #xE8BD8030 'ldm-a1)
+(want "ldm sp!, {r4, r5, pc}: r4" (rr 4) 4)
+(want "ldm sp!, {r4, r5, pc}: r5" (rr 5) 5)
+(want "ldm sp!, {r4, r5, pc}: sp" (rr 13) #x3000)
+(want "ldm sp!, {r4, r5, pc}: npc" (arm-pc *cpu*) #x4000)
+(want "  T" (tbit) 0)
+;; ldmib r1, {r2, r3}
+(setr 1 #x2FF0)
+(run #xE991000C 'ldmib-a1)
+(want "ldmib r1, {r2, r3}: r2" (rr 2) 4)
+(want "ldmib r1, {r2, r3}: r3" (rr 3) 5)
+(want "  r1 kept" (rr 1) #x2FF0)
+;; ldmda r1!, {r2, r3}
+(setr 1 #x2FF8)
+(run #xE831000C 'ldmda-a1)
+(want "ldmda r1!, {r2, r3}: r2" (rr 2) 4)
+(want "ldmda r1!, {r2, r3}: r3" (rr 3) 5)
+(want "  r1" (rr 1) #x2FF0)
+;; stmib r1, {r1, r2}
+(setr 1 #x3000) (setr 2 2)
+(run #xE9810006 'stmib-a1)
+(want "stmib r1, {r1, r2}: [r1 + 4]" (rmem 32 #x3004) #x3000)
+(want "stmib r1, {r1, r2}: [r1 + 8]" (rmem 32 #x3008) 2)
+;; stmda r1, {r2, pc}
+(setr 1 #x3010) (setr 2 7)
+(run #xE8018004 'stmda-a1)
+(want "stmda r1, {r2, pc}: [r1 - 4]" (rmem 32 #x300C) 7)
+(want "stmda r1, {r2, pc}: [r1]: PCStoreValue" (rmem 32 #x3010) #x1008)
+;; ldm r1, {r2}
+(setr 1 #x3002) (setr 2 9)
+(run #xE8910004 'ldm-a1)
+(want "ldm r1, {r2}: not word-aligned" (arm-exc *cpu*) +exc-alignment+)
+(want "  r2 kept" (rr 2) 9)
+;; ldm r1!, {r1, r2}: the assembler refuses it, its fields
+(setr 1 #x3000)
+(run (isa-encode 'a32 'ldm-a1 :cond 14 :w 1 :rn 1 :register-list 6) 'ldm-a1)
+(want "ldm r1!, {r1, r2}: write-back to the list" (arm-exc *cpu*) +exc-unpredictable+)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

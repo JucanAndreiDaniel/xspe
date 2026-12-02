@@ -121,6 +121,27 @@ ldr r0, [pc, #8]: r0: literal                0BADBEEF
 ldrt r0, [r1], #4: r0: LDR pc's word         00003001
   r1                                         00002004
 ldr r0, [r0, #4]!: write-back to Rt          00000002
-221 A32 encodings, 122 with semantics
+stmdb sp!, {r4, r5, lr}: sp                  00002FF4
+stmdb sp!, {r4, r5, lr}: [sp]                00000004
+stmdb sp!, {r4, r5, lr}: [sp + 8]            0000000E
+ldm sp!, {r4, r5, pc}: r4                    00000004
+ldm sp!, {r4, r5, pc}: r5                    00000005
+ldm sp!, {r4, r5, pc}: sp                    00003000
+ldm sp!, {r4, r5, pc}: npc                   00004000
+  T                                          00000000
+ldmib r1, {r2, r3}: r2                       00000004
+ldmib r1, {r2, r3}: r3                       00000005
+  r1 kept                                    00002FF0
+ldmda r1!, {r2, r3}: r2                      00000004
+ldmda r1!, {r2, r3}: r3                      00000005
+  r1                                         00002FF0
+stmib r1, {r1, r2}: [r1 + 4]                 00003000
+stmib r1, {r1, r2}: [r1 + 8]                 00000002
+stmda r1, {r2, pc}: [r1 - 4]                 00000007
+stmda r1, {r2, pc}: [r1]: PCStoreValue       00001008
+ldm r1, {r2}: not word-aligned               00000005
+  r2 kept                                    00000009
+ldm r1!, {r1, r2}: write-back to the list    00000002
+221 A32 encodings, 130 with semantics
 PASS
 [exit 0]
