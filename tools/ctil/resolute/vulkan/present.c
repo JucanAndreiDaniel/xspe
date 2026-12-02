@@ -94,6 +94,7 @@ static struct {
 	   tex_pool, which frame_begin empties (one frame is in flight) */
 	VkDescriptorPool tex_pool;
 	uint32_t tex_sets;
+	uint32_t no_format;     /* render targets asked for with format 0 */
 	VkBuffer up_buf;
 	VkDeviceMemory up_mem;
 	uint8_t *up_ptr;
@@ -803,6 +804,9 @@ void CTIL_N(host_vkp_close)(void)
 	uint32_t i;
 	if (!P.open)
 		return;
+	if (P.no_format > 1)
+		fprintf(stderr, "present: %u render targets of format 0 asked for in all, none made\n",
+			(unsigned)P.no_format);
 	vkDeviceWaitIdle(P.dev);
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
@@ -888,6 +892,14 @@ uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format
 	uint32_t slot = free_slot();
 	if (!P.open || slot >= MAX_IMAGES || width == 0 || height == 0)
 		return 0;
+	if (format == VK_FORMAT_UNDEFINED) {
+		/* a surface format with no Vulkan format under the build's limits */
+		if (P.no_format++ == 0)
+			fprintf(stderr, "present: render target %ux%u of format 0 (VK_FORMAT_UNDEFINED): its surface "
+				"format has no Vulkan format under this build's limits; not made\n",
+				(unsigned)width, (unsigned)height);
+		return 0;
+	}
 	usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
 	usage |= is_depth(format) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	t = &P.img[slot];
