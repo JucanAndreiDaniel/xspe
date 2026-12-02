@@ -37,4 +37,8 @@
   ;; D (casprg.lisp): four threads, 20000 increments each with lwarx and
   ;; stwcx. in parallel: none lost (the ppc-cas switch)
   (show-word "atomic count" (run-program-d *cpu* 20000 100000000))
+  (show-stop)
+  ;; E (spucas.lisp): the same and an SPU with 20000 increments by getllar
+  ;; and putllc on the same line: none lost (the line's stripe, spu-cas)
+  (show-word "atomic count with the SPU" (run-program-e *cpu* 20000 20000 100000000))
   (show-stop))

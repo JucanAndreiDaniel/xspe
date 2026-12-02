@@ -274,6 +274,32 @@
       (error "CAS-MEM128: only in the wide space, in its order"))
     `(wmem-cas128 (ldb (byte ,(getf m :space) 0) ,a) ,oldlo ,oldhi ,newlo ,newhi)))
 
+;;; ---- the lock of a 128-byte line ---------------------------------------------------
+;;;
+;;; (line-locked ea body...): BODY with the stripe of the 128-byte line that
+;;; holds EA (either space) taken, -> BODY's value. In a build whose guest
+;;; threads are host threads, each reservation store takes its line's
+;;; stripe: the SPU's putllc (compare and copy of the 128 bytes, more than a
+;;; host compare-and-swap does), its getllar and putlluc, and the PPU's and
+;;; A64's store-exclusives (their compare-and-swap inside). So they are
+;;; atomic with each other. A plain store of another thread takes no stripe:
+;;; it can still fall between a putllc's compare and its copy, and be lost
+;;; (the limit of this lock; a value-based monitor has the same).
+;;; One thread has no other to wait for: the references take nothing.
+
+(defhost host-line-lock ((ea (unsigned-byte 64))) nil
+  nil)
+(defhost host-line-unlock ((ea (unsigned-byte 64))) nil
+  nil)
+
+(defmacro line-locked (ea &body body)
+  (let ((a (gensym "EA")) (r (gensym "R")))
+    `(let ((,a ,ea))
+       (host-line-lock ,a)
+       (let ((,r (progn ,@body)))
+         (host-line-unlock ,a)
+         ,r))))
+
 ;; a 64-bit FNV-1a hash of BYTES of guest memory at EA: what a cache of
 ;; data derived from guest memory (textures) compares to see a change
 (defhost host-mem-hash ((ea (unsigned-byte 32)) (bytes (unsigned-byte 32))) (unsigned-byte 64)

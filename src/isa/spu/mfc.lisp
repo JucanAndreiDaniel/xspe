@@ -101,6 +101,16 @@
     (unless (= (aref (spu-llr-data cpu) i) (mem-read 8 (+ ea i)))
       (return nil))))
 
+;; (in-line-lock line body...): BODY, in the build with the spu-cas switch
+;; (XSPE_THREADS=host: guest threads on host threads, src/sched) with the
+;; stripe of the 128-byte LINE taken (core's line-locked). The PPU's and the
+;; A64's store-exclusives take the same stripe, so a getllar reads, and a
+;; putllc compares and copies, with no other reservation store of the line
+;; between. The limit: a plain store of another thread takes no stripe, and
+;; can still fall between a putllc's compare and its copy (then it is lost).
+(defmacro in-line-lock (line &body body)
+  (if (build-has :spu-cas) `(line-locked ,line ,@body) `(progn ,@body)))
+
 (defun mfc-execute (cpu cmd tag size lsa ea)
   "perform one MFC command"
   (declare (type spu cpu) (type (unsigned-byte 8) cmd) (type (unsigned-byte 5) tag)
@@ -110,22 +120,24 @@
       ((or (= cmd +mfc-barrier+) (= cmd +mfc-eieio+) (= cmd +mfc-sync+)) nil)
       ((= cmd +mfc-getllar+)
        (let ((line (logand ea (lognot 127))) (to (logand lsa #x3FF80)))
-         (dotimes (i 128)
-           (let ((b (mem-read 8 (+ line i))))
-             (setf (aref (spu-llr-data cpu) i) b
-                   (ls-byte (+ to i)) b)))
+         (in-line-lock line
+           (dotimes (i 128)
+             (let ((b (mem-read 8 (+ line i))))
+               (setf (aref (spu-llr-data cpu) i) b
+                     (ls-byte (+ to i)) b))))
          (setf (spu-llr-ea cpu) line (spu-llr-valid cpu) 1
                (spu-mfc-atomic-stat cpu) +mfc-getllar-success+ (spu-mfc-atomic-count cpu) 1)))
       ((= cmd +mfc-putllc+)
        (let ((line (logand ea (lognot 127))))
-         (if (and (= (spu-llr-valid cpu) 1) (= (spu-llr-ea cpu) line) (mfc-line-same cpu line))
-             (progn (mfc-transfer cpu nil (logand lsa #x3FF80) line 128)
-                    (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-success+))
-             (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+))
+         (in-line-lock line
+           (if (and (= (spu-llr-valid cpu) 1) (= (spu-llr-ea cpu) line) (mfc-line-same cpu line))
+               (progn (mfc-transfer cpu nil (logand lsa #x3FF80) line 128)
+                      (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-success+))
+               (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+)))
          (setf (spu-llr-valid cpu) 0 (spu-mfc-atomic-count cpu) 1)))
       ((or (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+))
        (let ((line (logand ea (lognot 127))))
-         (mfc-transfer cpu nil (logand lsa #x3FF80) line 128)
+         (in-line-lock line (mfc-transfer cpu nil (logand lsa #x3FF80) line 128))
          (when (= (spu-llr-ea cpu) line) (setf (spu-llr-valid cpu) 0))
          (when (= cmd +mfc-putlluc+)
            (setf (spu-mfc-atomic-stat cpu) +mfc-putlluc-success+ (spu-mfc-atomic-count cpu) 1))))

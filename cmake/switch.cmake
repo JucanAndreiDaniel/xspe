@@ -117,6 +117,8 @@ xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${xspe_threads_host}
     DOC "A64's store-exclusives are host compare-and-swaps (src/isa/a64/ldst.lisp): on with XSPE_THREADS=host")
 xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${xspe_threads_host}
     DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with XSPE_THREADS=host")
+xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${xspe_threads_host}
+    DOC "the SPU's getllar, putllc and putlluc take their line's stripe (src/isa/spu/mfc.lisp): on with XSPE_THREADS=host")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK
     DOC "the PS4's flipped GPU-drawn buffers are copied back to guest memory (re-tiled) at every flip: waits for the device")
 

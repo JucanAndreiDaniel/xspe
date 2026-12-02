@@ -18,7 +18,10 @@
 ;;;;     sched-wake signals it.
 ;;;;   * The guest's own atomics (exclusives, reservations) do not take the
 ;;;;     lock: each ISA's are host compare-and-swaps in this mode (the
-;;;;     a64-cas and ppc-cas switches, core's cas-mem).
+;;;;     a64-cas and ppc-cas switches, core's cas-mem), and the reservation
+;;;;     stores of a 128-byte line take its stripe (core's line-locked), with
+;;;;     the SPU's putllc (spu-cas). A plain store of another thread takes no
+;;;;     stripe: it can still fall between a putllc's compare and its copy.
 ;;;;
 ;;;; The run loop (sched-loop-host, on the binary's main thread) starts a
 ;;;; host thread for each ready thread that has none, runs the platform
@@ -117,7 +120,10 @@
     (let ((now (clock-now)) (next (sched-next-deadline)))
       (declare (type (unsigned-byte 64) now next))
       (cond
-        ((os-busy-p) (setq *sched-ran* (wrap 64 (+ *sched-ran* (os-idle-run)))))
+        ((os-busy-p)
+         (setq *sched-ran* (wrap 64 (+ *sched-ran* (os-idle-run))))
+         ;; what runs without a thread runs under the lock: let the threads' calls in between
+         (when (sched-ready-p) (host-sched-wait thread-max 1)))
         ((sched-ready-p)
          (host-sched-wait thread-max (if (> next now) (min sched-host-tick (- next now)) 1)))
         ((/= next no-deadline)

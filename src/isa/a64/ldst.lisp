@@ -222,7 +222,9 @@
 ;;; value, then clears it. Rs gets 0 when stored, else 1. With the a64-cas
 ;;; switch (XSPE_THREADS=host: guest threads on host threads, src/sched) the
 ;;; compare and the store are one host compare-and-swap (core's cas-mem), so
-;;; that no other thread's store comes between them.
+;;; that no other thread's store comes between them. It runs in the stripe of
+;;; the address's 128-byte line (core's line-locked), atomic with the other
+;;; reservation stores of that line (another ISA's: the PS3's SPU putllc).
 
 (defmacro ldx1 (regsize datasize)
   `(let* ((addr (xreg-sp rn 64)) (data (mem ,datasize addr)))
@@ -237,7 +239,7 @@
               (data (xreg rt ,datasize))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr)
                        (<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3))
-                       (= (cas-mem ,datasize addr (wrap ,datasize (a64-excl-lo cpu)) data) 1))))
+                       (= (line-locked addr (cas-mem ,datasize addr (wrap ,datasize (a64-excl-lo cpu)) data)) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))
       `(let* ((addr (xreg-sp rn 64))
@@ -292,12 +294,12 @@
       `(let* ((addr (xreg-sp rn 64))
               (data (logior (xreg rt 32) (ash (xreg rt2 32) 32)))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 18)
-                       (= (cas-mem 64 addr (a64-excl-lo cpu) data) 1))))
+                       (= (line-locked addr (cas-mem 64 addr (a64-excl-lo cpu) data)) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))
       `(let* ((addr (xreg-sp rn 64))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 19)
-                       (= (cas-mem128 addr (a64-excl-lo cpu) (a64-excl-hi cpu) (xreg rt 64) (xreg rt2 64)) 1))))
+                       (= (line-locked addr (cas-mem128 addr (a64-excl-lo cpu) (a64-excl-hi cpu) (xreg rt 64) (xreg rt2 64))) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))))
 

@@ -170,7 +170,9 @@
 ;; holds while the memory keeps the value lwarx/ldarx read; with the ppc-cas
 ;; switch (XSPE_THREADS=host: guest threads on host threads, src/sched)
 ;; that compare and the store are one host compare-and-swap (core's
-;; cas-mem), so that no other thread's store comes between them.
+;; cas-mem), so that no other thread's store comes between them. It runs in
+;; the stripe of its 128-byte line (core's line-locked), atomic with the
+;; SPU's putllc of the line (src/isa/spu/mfc.lisp, the spu-cas switch).
 (defmacro store-conditional (n ea value &environment env)
   (let ((a (gensym "EA")) (ok (gensym "OK"))
         (shift (- (integer-length (1- (static-value '(model-value :reservation) env))))))
@@ -178,7 +180,7 @@
         `(let* ((,a ,ea)
                 (,ok (and (= (ppu-reserve-valid cpu) 1)
                           (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
-                          (= (cas-mem ,n ,a (wrap ,n (ppu-reserve-data cpu)) ,value) 1))))
+                          (= (line-locked ,a (cas-mem ,n ,a (wrap ,n (ppu-reserve-data cpu)) ,value)) 1))))
            (setf (ppu-reserve-valid cpu) 0)
            (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))
         `(let* ((,a ,ea)
