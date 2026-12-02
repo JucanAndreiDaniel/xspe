@@ -27,7 +27,10 @@
 ;;;;
 ;;;; Stage interface (the presenter binds what it says):
 ;;;;   vertex inputs    location i = RSX attribute i (vec4)
-;;;;   vertex outputs   o[0] Position; o[k] location k (k = 1..15); point
+;;;;   vertex outputs   o[0] Position, with the RSX's viewport transform for
+;;;;                    a Vulkan viewport over the whole pass (x A.x + w B.x,
+;;;;                    y A.y + w B.y, A = c[513], B = c[514]; the harness
+;;;;                    reads o[0] as it is); o[k] location k (k = 1..15); point
 ;;;;                    size from o[6].x; clip distances from o[5].yzw and
 ;;;;                    o[6].yzw when SET_USER_CLIP_PLANE_CONTROL enables them
 ;;;;   fragment inputs  WPOS FragCoord (y flipped for a bottom origin), COL0
@@ -37,7 +40,8 @@
 ;;;;   fragment outputs colour targets 0..3 from R0 R2 R3 R4 (H0 H4 H6 H8 for
 ;;;;                    16-bit exports), FragDepth from R1.z (depth export)
 ;;;;   uniforms         set 1 binding 0: vertex constants c[0..511], then
-;;;;                    parameters c[512] (point size, transform branch bits);
+;;;;                    parameters c[512] (point size, transform branch bits),
+;;;;                    c[513] and c[514] (the viewport's A and B, above);
 ;;;;                    set 1 binding 1: fragment parameters u[0] (alpha
 ;;;;                    reference, window height), the program's constants
 ;;;;                    from u[4] in program order (RSS-CONST-SLOT)
@@ -618,12 +622,28 @@
     (isa.spirv::sps-label sh merge)
     nil))
 
+(defun rsxspv-vp-window (rs pos)
+  "the position POS for a Vulkan viewport over the whole pass: the RSX puts
+   POS / w * scale + offset in the window and clips to its viewport clip
+   (the presenter's scissor), Vulkan clips to [-w, w]. x A.x + w B.x and
+   y A.y + w B.y with A = c[513], B = c[514] (z and w kept: 1 1 and 0 0)
+   land where the RSX's viewport puts them; a viewport that is the pass
+   gives A 1 and B 0, POS itself. The harness reads o[0] as it is."
+  (declare (type rsx-shade rs) (type u32 pos))
+  (let ((sh (rss-sh rs)))
+    (if (= (isa.spirv::sps-harness sh) 1)
+        pos
+        (let ((a (isa.spirv::sps-uniform sh 0 (isa.spirv::sps-i32 sh (+ +rsx-vp-params+ 1))))
+              (b (isa.spirv::sps-uniform sh 0 (isa.spirv::sps-i32 sh (+ +rsx-vp-params+ 2)))))
+          (rsxspv-op2 rs 0 (rsxspv-op2 rs 2 pos a)
+                      (rsxspv-op2 rs 2 (isa.spirv::sps-swizzle sh pos #b11111111) b))))))
+
 (defun rsxspv-vp-epilogue (rs)
   "o[] to the stage outputs: position, varyings (the output mask's defaults), point size, clip distances"
   (declare (type rsx-shade rs))
   (let* ((sh (rss-sh rs)) (key (rss-key rs)) (mask (rsk-output-mask key))
          (default (isa.spirv::sps-vec4-const sh 0.0 0.0 0.0 1.0)))
-    (isa.spirv::sps-output sh 0 (isa.spirv::sps-load sh 2 0))
+    (isa.spirv::sps-output sh 0 (rsxspv-vp-window rs (isa.spirv::sps-load sh 2 0)))
     (dotimes (k 15)
       (let* ((o (+ k 1))
              (bit (case o (1 0) (2 1) (3 2) (4 3) (5 4) (6 13) (15 12) (otherwise (+ o 7)))))

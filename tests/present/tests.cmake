@@ -48,6 +48,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/clearmask.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_cleargpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cleargpu -P ${present_t}/gpu.cmake)
     set_tests_properties(present_cleargpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # a viewport over a space of its own: positions outside [-1, 1] drawn, cut at the clip (viewport.lisp)
+    add_test(NAME present_viewgpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/viewport.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_viewgpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/viewgpu -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_viewgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its

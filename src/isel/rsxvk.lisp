@@ -154,10 +154,10 @@
         (unless (= pipeline (pr-pipeline p))
           (vk-emit-bind-pipeline a cb pipeline)
           (setf (pr-pipeline p) pipeline)))
-      ;; the dynamic state, from the RSX's
-      (vk-emit-viewport a cb 0 (gfx-ref g viewport 0 x) (gfx-ref g viewport 0 y) (gfx-ref g viewport 0 width)
-                        (gfx-ref g viewport 0 height) (gfx-ref g viewport 0 min-depth)
-                        (gfx-ref g viewport 0 max-depth))
+      ;; the dynamic state, from the RSX's; the viewport is the pass, the vertex program
+      ;; puts positions where the RSX's viewport does (isel::rsxspv-vp-window)
+      (vk-emit-viewport a cb 0 0.0 0.0 (float (pr-pass-width p) 1.0) (float (pr-pass-height p) 1.0)
+                        (gfx-ref g viewport 0 min-depth) (gfx-ref g viewport 0 max-depth))
       (let* ((x (min (max (gfx-ref g scissor 0 x) 0) (pr-pass-width p)))
              (y (min (max (gfx-ref g scissor 0 y) 0) (pr-pass-height p))))
         (vk-emit-scissor a cb 0 x y (min (gfx-ref g scissor 0 width) (- (pr-pass-width p) x))

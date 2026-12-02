@@ -1,0 +1,15 @@
+commands 26
+status 1
+frames 1
+clears 2
+draws 2
+skipped 0
+green (8,4) 00FF00FF
+green (16,8) 00FF00FF
+green (23,11) 00FF00FF
+clear (24,11) 204080FF
+clear (7,4) 204080FF
+clear (40,8) 204080FF
+red (48,20) FF0000FF
+red (63,31) FF0000FF
+clear (47,20) 204080FF

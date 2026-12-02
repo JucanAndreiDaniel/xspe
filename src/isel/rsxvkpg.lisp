@@ -182,6 +182,23 @@
         #xFFFFFFFF
         (progn (setf (pr-upload p) (+ at bytes)) at))))
 
+(defun present-viewport-params (p g at)
+  "c[513] and c[514] at AT: the RSX viewport's A and B for a Vulkan viewport over
+   the whole pass (isel::rsxspv-vp-window): A = (w/W, h/H, 1, 1), B = ((2x + w - W)/W,
+   (2y + h - H)/H, 0, 0) for the viewport x y w h and the pass W x H"
+  (declare (type present p) (type gfx g) (type u32 at) (ignorable p))
+  (let ((pw (float (max 1 (gfx-ref g pass width)) 1.0)) (ph (float (max 1 (gfx-ref g pass height)) 1.0))
+        (x (gfx-ref g viewport 0 x)) (w (gfx-ref g viewport 0 width))
+        (y (gfx-ref g viewport 0 y)) (h (gfx-ref g viewport 0 height)))
+    (host-vkp-put32 at (f32-bits (/ w pw)))
+    (host-vkp-put32 (+ at 4) (f32-bits (/ h ph)))
+    (host-vkp-put32 (+ at 8) (f32-bits 1.0))
+    (host-vkp-put32 (+ at 12) (f32-bits 1.0))
+    (host-vkp-put32 (+ at 16) (f32-bits (/ (- (+ (* 2.0 x) w) pw) pw)))
+    (host-vkp-put32 (+ at 20) (f32-bits (/ (- (+ (* 2.0 y) h) ph) ph)))
+    (host-vkp-put32 (+ at 24) 0)
+    (host-vkp-put32 (+ at 28) 0)))
+
 (defun present-program-data (p ps rsx)
   "the constant banks of the bound pair into the upload buffer, bound -> 1, or 0 when there is no room"
   (declare (type present p) (type present-shaders ps) (type rsx rsx))
@@ -199,7 +216,8 @@
       (host-vkp-put32 at (f32-bits (gfx-ref g raster point-size)))
       (host-vkp-put32 (+ at 4) (mreg NV4097_SET_TRANSFORM_BRANCH_BITS))
       (host-vkp-put32 (+ at 8) 0)
-      (host-vkp-put32 (+ at 12) 0))
+      (host-vkp-put32 (+ at 12) 0)
+      (present-viewport-params p g (+ at 16)))
     ;; fragment: parameters, then the program's constants from guest memory
     (host-vkp-put32 fp (f32-bits (gfx-ref g alpha-test reference)))
     (host-vkp-put32 (+ fp 4) (f32-bits (float (ldb (byte 12 0) (mreg NV4097_SET_SHADER_WINDOW)) 1.0)))

@@ -96,7 +96,12 @@ device (default: the first discrete GPU).
   derives what a pipeline overrides); 64 pipelines in a cache.
 * **Dynamic state.** Viewport, scissor, cull mode, front face, depth
   test/write/compare, stencil reference, blend constants: set before every
-  draw (TODO: only what changed, with `vk-state-change-plan`).
+  draw (TODO: only what changed, with `vk-state-change-plan`). The viewport
+  is the whole pass: the RSX puts a position at position / w * scale +
+  offset and clips to its viewport clip, where Vulkan clips to [-w, w], so
+  the translated vertex program applies the RSX's scale and offset itself
+  (`rsxspv-vp-window`, its A and B in c[513] and c[514]) and the scissor,
+  the RSX's within its viewport clip, does the clipping.
 * **Data.** Vertex arrays 0 and 3 are copied from guest memory into a 16
   MiB host-visible buffer (reset each frame), each component swapped to
   little-endian by its size (`rsx-vertex-component-bytes`); without array 3
