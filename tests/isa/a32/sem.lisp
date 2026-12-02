@@ -873,6 +873,102 @@
 (run-t '(#xF3DE #x8F04) 'sub-i-t5)
 (want "subs pc, lr, #4: an exception return at EL0" (arm-exc *cpu*) +exc-unpredictable+)
 
+;;; ---- Thumb multiplies, saturation, extends, system
+;; muls r0, r1, r0
+(setr 0 0) (setr 1 5) (flags 0)
+(run-t '(#x4348) 'mul-t1)
+(want "muls r0, r1, r0: r0" (rr 0) 0)
+(want "  nzcv: Z" (nzcv) #b0100)
+;; mul r0, r1, r2
+(setr 1 3) (setr 2 4)
+(run-t '(#xFB01 #xF002) 'mul-t2)
+(want "mul r0, r1, r2: r0" (rr 0) 12)
+;; mla r0, r1, r2, r3
+(setr 1 3) (setr 2 4) (setr 3 1)
+(run-t '(#xFB01 #x3002) 'mla-t1)
+(want "mla r0, r1, r2, r3: r0" (rr 0) 13)
+;; umull r0, r1, r2, r3
+(setr 2 #xFFFFFFFF) (setr 3 2)
+(run-t '(#xFBA2 #x0103) 'umull-t1)
+(want "umull r0, r1, r2, r3: lo" (rr 0) #xFFFFFFFE)
+(want "umull r0, r1, r2, r3: hi" (rr 1) 1)
+;; smlal r0, r1, r2, r3
+(setr 0 1) (setr 1 0) (setr 2 #xFFFFFFFF) (setr 3 1)
+(run-t '(#xFBC2 #x0103) 'smlal-t1)
+(want "smlal r0, r1, r2, r3: lo" (rr 0) 0)
+(want "smlal r0, r1, r2, r3: hi" (rr 1) 0)
+;; sdiv r0, r1, r2
+(setr 1 #xFFFFFFF6) (setr 2 3)
+(run-t '(#xFB91 #xF0F2) 'sdiv-t1)
+(want "sdiv r0, r1, r2: r0: -10 / 3" (rr 0) #xFFFFFFFD)
+;; udiv r0, r1, r2
+(setr 1 10) (setr 2 0)
+(run-t '(#xFBB1 #xF0F2) 'udiv-t1)
+(want "udiv r0, r1, r2: r0: / 0" (rr 0) 0)
+;; ssat r0, #8, r1, asr #4
+(setr 1 #x10000) (setr-cpsr #x20)
+(run-t '(#xF321 #x1007) 'ssat-t1)
+(want "ssat r0, #8, r1, asr #4: r0" (rr 0) 127)
+(want "  Q" (qbit) 1)
+;; usat16 r0, #8, r1
+(setr 1 #xFFFF0100)
+(run-t '(#xF3A1 #x0008) 'usat16-t1)
+(want "usat16 r0, #8, r1: r0" (rr 0) #x000000FF)
+;; qadd r0, r1, r2
+(setr 1 #x80000000) (setr 2 #x80000000)
+(run-t '(#xFA82 #xF081) 'qadd-t1)
+(want "qadd r0, r1, r2: r0" (rr 0) #x80000000)
+;; uadd8 r0, r1, r2
+(setr 1 #x80808080) (setr 2 #x80010080)
+(run-t '(#xFA81 #xF042) 'uadd8-t1)
+(want "uadd8 r0, r1, r2: r0" (rr 0) #x00818000)
+(want "  GE: bytes 0 and 3 carry" (ge) #b1001)
+;; sxtb r0, r1
+(setr 1 #xFF80)
+(run-t '(#xB248) 'sxtb-t1)
+(want "sxtb r0, r1: r0" (rr 0) #xFFFFFF80)
+;; uxth r0, r1
+(setr 1 #x12345678)
+(run-t '(#xB288) 'uxth-t1)
+(want "uxth r0, r1: r0" (rr 0) #x5678)
+;; sxtab r0, r1, r2, ror #16
+(setr 1 1) (setr 2 #x00FF0000)
+(run-t '(#xFA41 #xF0A2) 'sxtab-t1)
+(want "sxtab r0, r1, r2, ror #16: r0" (rr 0) 0)
+;; rev r0, r1
+(setr 1 #x11223344)
+(run-t '(#xBA08) 'rev-t1)
+(want "rev r0, r1: r0" (rr 0) #x44332211)
+;; clz r0, r1
+(setr 1 1)
+(run-t '(#xFAB1 #xF081) 'clz-t1)
+(want "clz r0, r1: r0" (rr 0) 31)
+;; rbit r0, r1
+(setr 1 #x80000000)
+(run-t '(#xFA91 #xF0A1) 'rbit-t1)
+(want "rbit r0, r1: r0" (rr 0) 1)
+;; bfi r0, r1, #4, #4
+(setr 0 0) (setr 1 #xF)
+(run-t '(#xF361 #x1007) 'bfi-t1)
+(want "bfi r0, r1, #4, #4: r0" (rr 0) #xF0)
+;; ubfx r0, r1, #28, #4
+(setr 1 #xA0000000)
+(run-t '(#xF3C1 #x7003) 'ubfx-t1)
+(want "ubfx r0, r1, #28, #4: r0" (rr 0) #xA)
+;; msr APSR_nzcvq, r1
+(setr 1 #x50000000) (setr-cpsr #x20)
+(run-t '(#xF381 #x8800) 'msr-r-t1)
+(want "msr APSR_nzcvq, r1: nzcv" (nzcv) #b0101)
+;; mrs r0, apsr
+(run-t '(#xF3EF #x8000) 'mrs-t1)
+(want "mrs r0, apsr: r0: T and the mode not read" (rr 0) #x50000000)
+;; svc #1
+(run-t '(#xDF01) 'svc-t1)
+(want "svc #1: a system call" (arm-exc *cpu*) +exc-syscall+)
+;; udf.w #1
+(run-t '(#xF7F0 #xA001) 'udf-t2)
+(want "udf.w #1: undefined" (arm-exc *cpu*) +exc-illegal+)
+
 (dolist (set '(a32 t32 t16))
   (format t "~D ~A encodings, ~D with semantics~%"
           (count set (a32-encodings) :key #'third) set (length (isa-insns (find-isa set)))))

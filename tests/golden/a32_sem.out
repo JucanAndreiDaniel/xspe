@@ -263,8 +263,36 @@ asrs.w r0, r1, r2: r0                        FFFFFFFF
   nzcv: Z C                                  00000006
   nzcv: Z                                    00000006
 subs pc, lr, #4: an exception return at EL0  00000002
+muls r0, r1, r0: r0                          00000000
+  nzcv: Z                                    00000004
+mul r0, r1, r2: r0                           0000000C
+mla r0, r1, r2, r3: r0                       0000000D
+umull r0, r1, r2, r3: lo                     FFFFFFFE
+umull r0, r1, r2, r3: hi                     00000001
+smlal r0, r1, r2, r3: lo                     00000000
+smlal r0, r1, r2, r3: hi                     00000000
+sdiv r0, r1, r2: r0: -10 / 3                 FFFFFFFD
+udiv r0, r1, r2: r0: / 0                     00000000
+ssat r0, #8, r1, asr #4: r0                  0000007F
+  Q                                          00000001
+usat16 r0, #8, r1: r0                        000000FF
+qadd r0, r1, r2: r0                          80000000
+uadd8 r0, r1, r2: r0                         00818000
+  GE: bytes 0 and 3 carry                    00000009
+sxtb r0, r1: r0                              FFFFFF80
+uxth r0, r1: r0                              00005678
+sxtab r0, r1, r2, ror #16: r0                00000000
+rev r0, r1: r0                               44332211
+clz r0, r1: r0                               0000001F
+rbit r0, r1: r0                              00000001
+bfi r0, r1, #4, #4: r0                       000000F0
+ubfx r0, r1, #28, #4: r0                     0000000A
+msr APSR_nzcvq, r1: nzcv                     00000005
+mrs r0, apsr: r0: T and the mode not read    50000000
+svc #1: a system call                        00000003
+udf.w #1: undefined                          00000001
 221 A32 encodings, 221 with semantics
-206 T32 encodings, 47 with semantics
-81 T16 encodings, 37 with semantics
+206 T32 encodings, 157 with semantics
+81 T16 encodings, 54 with semantics
 PASS
 [exit 0]
