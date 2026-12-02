@@ -35,20 +35,26 @@
 (defmacro replicate (w x width)
   `(* ,x (floor (ones ,w) (ones ,width))))
 
-;; DecodeBitMasks(N, imms, immr, TRUE, W)'s wmask, or 0 for the encodings it
-;; leaves undefined (LOGIC-IMM-UNDEFINED tests them first)
-(defmacro logic-imm (w n imms immr)
+;; DecodeBitMasks(N, imms, immr, immediate, W) (Arm ARM J1.1.3): the element
+;; size is 2^len, len the highest set bit of N:NOT(imms); wmask is S + 1
+;; ones rotated right by R in each element, tmask d + 1 ones, d = S - R
+;; modulo the element size. The encodings it makes undefined are tested
+;; before (LOGIC-IMM-UNDEFINED, the bitfields' own tests)
+(defmacro bit-mask (w n imms immr which)
   (let ((len (gensym "LEN")) (levels (gensym "L")) (s (gensym "S")) (r (gensym "R")) (esize (gensym "E"))
-        (welem (gensym "W")))
+        (elem (gensym "W")))
     `(let* ((,len (- (integer-length (logior (ash ,n 6) (logxor ,imms 63))) 1))
             (,levels (ones ,len))
             (,s (logand ,imms ,levels))
             (,r (logand ,immr ,levels))
             (,esize (ash 1 ,len))
-            (,welem (ones (+ ,s 1)))
-            ;; ROR(welem, r) at esize bits
-            (,welem (logand (logior (ash ,welem (- ,r)) (ash ,welem (- ,esize ,r))) (ones ,esize))))
-       (replicate ,w ,welem ,esize))))
+            (,elem ,(if (eq which :w)
+                        ;; ROR(Ones(S + 1), R) at esize bits
+                        `(let ((o (ones (+ ,s 1))))
+                           (logand (logior (ash o (- ,r)) (ash o (- ,esize ,r))) (ones ,esize)))
+                        `(ones (+ (logand (- ,s ,r) (- ,esize 1)) 1)))))
+       (replicate ,w ,elem ,esize))))
+(defmacro logic-imm (w n imms immr) `(bit-mask ,w ,n ,imms ,immr :w))
 
 ;; the encodings DecodeBitMasks makes undefined: no element size (len < 1),
 ;; an element of all ones; and N = 1 in the 32-bit form

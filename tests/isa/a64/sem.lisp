@@ -94,5 +94,17 @@
 (setx 1 7)
 (run1 'and-log-imm-32 :rd 1 :rn 2 :n 1 :imms 0) (want "  and nothing written" (x 1) 7)
 
+;; ---- the wide moves: hw 0 and 3, MOVK keeps the other halves, a W write clears the top
+(run-word #xD297DDE1 'movz-64) (want "movz x1, #0xbeef" (x 1) #xBEEF)
+(run-word #xD2FBD5A2 'movz-64) (want "movz x2, #0xdead, lsl #48" (x 2) #xDEAD000000000000)
+(run-word #x52A24683 'movz-32) (want "movz w3, #0x1234, lsl #16" (x 3) #x12340000)
+(run-word #x92800004 'movn-64) (want "movn x4, #0" (x 4) #xFFFFFFFFFFFFFFFF)
+(run-word #x12A00025 'movn-32) (want "movn w5, #1, lsl #16" (x 5) #xFFFEFFFF)
+(setx 6 #x1111111111111111)
+(run-word #xF2D95FC6 'movk-64) (want "movk x6, #0xcafe, lsl #32" (x 6) #x1111CAFE11111111)
+(setx 7 #xAAAAAAAA12345678)
+(run-word #x729FFFE7 'movk-32) (want "movk w7, #0xffff" (x 7) #x1234FFFF)
+(run1 'movz-32 :rd 1 :hw 2 :imm16 1) (want "movz w with hw 2: undefined" (a64-exc *cpu*) +exc-illegal+)
+
 (format t "~D encodings, ~D with semantics~%" (length (a64-encodings)) (length (isa-insns (find-isa 'a64))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

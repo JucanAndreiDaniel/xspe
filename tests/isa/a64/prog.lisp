@@ -23,9 +23,16 @@
          #x9AC32041    ; lsl x1, x2, x3
          #x1AC62CA4    ; ror w4, w5, w6
          #x9AC92907    ; asr x7, x8, x9
-         #x1ACC256A)   ; lsr w10, w11, w12
+         #x1ACC256A    ; lsr w10, w11, w12
+         #xD297DDE1    ; movz x1, #0xbeef
+         #xD2FBD5A2    ; movz x2, #0xdead, lsl #48
+         #x52A24683    ; movz w3, #0x1234, lsl #16
+         #x92800004    ; movn x4, #0
+         #x12A00025    ; movn w5, #1, lsl #16
+         #xF2D95FC6    ; movk x6, #0xcafe, lsl #32
+         #x729FFFE7)   ; movk w7, #0xffff
    'vector))
-(declaim (type (simple-array (unsigned-byte 32) (17)) *prog*))
+(declaim (type (simple-array (unsigned-byte 32) (24)) *prog*))
 (defvar *cpu* (make-a64))
 (declaim (type a64 *cpu*))
 

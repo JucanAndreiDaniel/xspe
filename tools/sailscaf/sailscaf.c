@@ -551,11 +551,22 @@ static void clause_bits(unsigned def, char bits[33]) {
         if (NODE(e).kind == N_ID) bits[i] = !strcmp(sg_str(NODE(e).name), "bitone") ? '1' : '0';
 }
 
-/* the decode function a clause calls, its last item */
+/* the decode function a clause calls, its last item; or, where the last item is if C then throw(...) else CALL
+   (SMULH's CONSTRAINED UNPREDICTABLE Ra), the call, its test left to the body (the stub says so) */
+static unsigned g_clause_guard;
 static unsigned clause_call(unsigned body) {
     unsigned last = 0;
+    g_clause_guard = 0;
     if (NODE(body).kind != N_BLOCK) return NODE(body).kind == N_CALL ? body : 0;
     for (unsigned n = NODE(body).a; n; n = NODE(n).next) last = n;
+    if (last && NODE(last).kind == N_IF && NODE(NODE(last).b).kind != N_CALL) {
+        unsigned e = NODE(last).c;
+        if (e && NODE(e).kind == N_BLOCK) e = clause_call(e);
+        if (e && NODE(e).kind == N_CALL) {
+            g_clause_guard = NODE(last).a;
+            return e;
+        }
+    }
     return last && NODE(last).kind == N_CALL ? last : 0;
 }
 
@@ -596,6 +607,7 @@ static unsigned find_execute(unsigned n) {
 }
 
 static char g_bases[1024][64];
+static const char* g_more_roots;
 static int g_base_count;
 
 static int a64_main(const char* roots, const char* names_path, const char* enc_path, const char* stubs_path) {
@@ -607,6 +619,12 @@ static int a64_main(const char* roots, const char* names_path, const char* enc_p
     int root_count = 0;
     char* save = NULL;
     for (char* line = strtok_r(text, "\n", &save); line && root_count < 1024; line = strtok_r(NULL, "\n", &save))
+        if (!strncmp(line, "root ", 5)) root_names[root_count++] = line + 5;
+    /* more roots, of this repository's own (decode functions ScarletNX's codegen keeps apart: B, BL) */
+    char* more = g_more_roots ? sg_read(g_more_roots, &size) : NULL;
+    save = NULL;
+    for (char* line = more ? strtok_r(more, "\n", &save) : NULL; line && root_count < 1024;
+         line = strtok_r(NULL, "\n", &save))
         if (!strncmp(line, "root ", 5)) root_names[root_count++] = line + 5;
     g_a64_seen = sg_alloc(g_parse.def_count + 1);
     FILE* enc = fopen(enc_path, "w");
@@ -637,6 +655,7 @@ static int a64_main(const char* roots, const char* names_path, const char* enc_p
         if (def->kind != D_CLAUSE || strncmp(sg_str(def->name), "__DecodeA64", 11)) continue;
         unsigned call = clause_call(def->body);
         if (!call) continue;
+        unsigned clause_guard_line = g_clause_guard ? NODE(g_clause_guard).line : 0;
         const char* callee = sg_str(NODE(call).name);
         int root = -1;
         for (int r = 0; r < root_count; ++r)
@@ -730,6 +749,9 @@ static int a64_main(const char* roots, const char* names_path, const char* enc_p
             for (int x = 0; x < partial_count; ++x)
                 fprintf(stubs, "  ;; fixed in part by the clause: (bit-field insn %d %d), the Sail's %s\n", partial[x].lo,
                         partial[x].n, partial[x].name);
+            if (clause_guard_line)
+                fprintf(stubs, "  ;; the clause throws where its test (a64.sail:%u) holds: the body raises there\n",
+                        clause_guard_line);
             if (width == 0 && g_walk.prim_count) {
                 fputs("  ;; the Sail's primitives it reaches:", stubs);
                 for (int x = 0; x < g_walk.prim_count; ++x) fprintf(stubs, " %s", sg_str(g_walk.prims[x]));
@@ -767,6 +789,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--opcode-at")) g_opcode_at = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--guard")) g_guard = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--operands")) g_sm86 = !strcmp(argv[i + 1], "sm86");
+        else if (!strcmp(argv[i], "--more-roots")) g_more_roots = argv[i + 1];
         else if (!strcmp(argv[i], "--overlay")) overlays[overlay_count < 8 ? overlay_count++ : 7] = argv[i + 1];
         else if (!strcmp(argv[i], "--a64")) {
             g_a64 = 1;

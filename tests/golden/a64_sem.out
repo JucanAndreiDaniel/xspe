@@ -29,6 +29,14 @@ add ext with imm3 5: undefined       0000000000000001
 and with all ones: undefined         0000000000000001
 and w with N 1: undefined            0000000000000001
   and nothing written                0000000000000007
-378 encodings, 52 with semantics
+movz x1, #0xbeef                     000000000000BEEF
+movz x2, #0xdead, lsl #48            DEAD000000000000
+movz w3, #0x1234, lsl #16            0000000012340000
+movn x4, #0                          FFFFFFFFFFFFFFFF
+movn w5, #1, lsl #16                 00000000FFFEFFFF
+movk x6, #0xcafe, lsl #32            1111CAFE11111111
+movk w7, #0xffff                     000000001234FFFF
+movz w with hw 2: undefined          0000000000000001
+412 encodings, 58 with semantics
 PASS
 [exit 0]

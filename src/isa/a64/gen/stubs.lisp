@@ -2368,6 +2368,14 @@
   ;;   Zeros: 0
   (todo))
 
+;;; ---- decode_b_uncond_aarch64_instrs_branch_unconditional_immediate ----
+(defa64 b-uncond (:doc "b-uncond")
+  (todo))
+
+;;; ---- decode_bl_aarch64_instrs_branch_unconditional_immediate ----
+(defa64 bl (:doc "bl")
+  (todo))
+
 ;;; ---- decode_b_cond_aarch64_instrs_branch_conditional_cond ----
 ;; function decode_b_cond_aarch64_instrs_branch_conditional_cond (cond, imm19) = {
 ;;     let offset : bits(64) = SignExtend(imm19 @ 0b00, 64);
@@ -5275,6 +5283,22 @@
   ;;   IsZero: (= x 0)
   (todo))
 (defa64 ccmp-imm-64 (:doc "ccmp-imm-64")
+  (todo))
+
+;;; ---- decode_cfinv_aarch64_instrs_integer_flags_cfinv ----
+;; function decode_cfinv_aarch64_instrs_integer_flags_cfinv CRm = {
+;;     if not_bool(HaveFlagManipulateExt()) then {
+;;         throw(Error_Undefined())
+;;     };
+;;     execute_aarch64_instrs_integer_flags_cfinv()
+;; }
+;; function execute_aarch64_instrs_integer_flags_cfinv () = {
+;;     PSTATE.C = not_vec(PSTATE.C)
+;; }
+(defa64 cfinv (:doc "cfinv")
+  ;; the clause throws where its test (a64.sail:5651) holds: the body raises there
+  ;; the Sail's primitives it reaches: IsFeatureImplemented not_bool Error_Undefined not_vec
+  ;;   not_vec: (wrap n (lognot x))
   (todo))
 
 ;;; ---- decode_clrex_aarch64_instrs_system_monitors ----
@@ -12320,6 +12344,175 @@
   ;;   ZeroExtend: the value (bits are unsigned)
   (todo))
 
+;;; ---- decode_ldapr_aarch64_instrs_memory_ordered_rcpc ----
+;; function decode_ldapr_aarch64_instrs_memory_ordered_rcpc (Rt, Rn, Rs, size) = {
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let wb_unknown : bool = false;
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 's = UInt(Rs);
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered_rcpc(datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered_rcpc (datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback) = {
+;;     address : bits(64) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescLDAcqPC(tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;     assert(constraint('regsize >= 'datasize));
+;;     X_set(t, regsize) = ZeroExtend(data, regsize);
+;;     if wback then {
+;;         if wb_unknown then {
+;;             address = __UNKNOWN_bits(64)
+;;         } else {
+;;             address = address + offset
+;;         };
+;;         if n == 31 then {
+;;             SP_set() = address
+;;         } else {
+;;             X_set(n, 64) = address
+;;         }
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = true;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldapr (:doc "ldapr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:24119) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaprb_aarch64_instrs_memory_ordered_rcpc ----
+;; function decode_ldaprb_aarch64_instrs_memory_ordered_rcpc (Rt, Rn, Rs, size) = {
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let wb_unknown : bool = false;
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 's = UInt(Rs);
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered_rcpc(datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered_rcpc (datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback) = {
+;;     address : bits(64) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescLDAcqPC(tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;     assert(constraint('regsize >= 'datasize));
+;;     X_set(t, regsize) = ZeroExtend(data, regsize);
+;;     if wback then {
+;;         if wb_unknown then {
+;;             address = __UNKNOWN_bits(64)
+;;         } else {
+;;             address = address + offset
+;;         };
+;;         if n == 31 then {
+;;             SP_set() = address
+;;         } else {
+;;             X_set(n, 64) = address
+;;         }
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = true;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaprb (:doc "ldaprb")
+  ;; the clause throws where its test (a64.sail:24156) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaprh_aarch64_instrs_memory_ordered_rcpc ----
+;; function decode_ldaprh_aarch64_instrs_memory_ordered_rcpc (Rt, Rn, Rs, size) = {
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let wb_unknown : bool = false;
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 's = UInt(Rs);
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered_rcpc(datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered_rcpc (datasize, n, offset, regsize, t, tagchecked, wb_unknown, wback) = {
+;;     address : bits(64) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescLDAcqPC(tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;     assert(constraint('regsize >= 'datasize));
+;;     X_set(t, regsize) = ZeroExtend(data, regsize);
+;;     if wback then {
+;;         if wb_unknown then {
+;;             address = __UNKNOWN_bits(64)
+;;         } else {
+;;             address = address + offset
+;;         };
+;;         if n == 31 then {
+;;             SP_set() = address
+;;         } else {
+;;             X_set(n, 64) = address
+;;         }
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = true;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaprh (:doc "ldaprh")
+  ;; the clause throws where its test (a64.sail:24185) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
 ;;; ---- decode_ldapur_gen_aarch64_instrs_memory_single_general_immediate_signed_offset_lda_stl ----
 ;; function decode_ldapur_gen_aarch64_instrs_memory_single_general_immediate_signed_offset_lda_stl (Rt, Rn, imm9, opc, size) = {
 ;;     wback : bool = false;
@@ -13647,6 +13840,1240 @@
   ;;   ZeroExtend: the value (bits are unsigned)
   (todo))
 
+;;; ---- decode_ldar_aarch64_instrs_memory_ordered ----
+;; function decode_ldar_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldar (:doc "ldar")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:25220) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldarb_aarch64_instrs_memory_ordered ----
+;; function decode_ldarb_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldarb (:doc "ldarb")
+  ;; the clause throws where its test (a64.sail:25255) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldarh_aarch64_instrs_memory_ordered ----
+;; function decode_ldarh_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldarh (:doc "ldarh")
+  ;; the clause throws where its test (a64.sail:25290) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldlar_aarch64_instrs_memory_ordered ----
+;; function decode_ldlar_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldlar (:doc "ldlar")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:25325) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldlarb_aarch64_instrs_memory_ordered ----
+;; function decode_ldlarb_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldlarb (:doc "ldlarb")
+  ;; the clause throws where its test (a64.sail:25360) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldlarh_aarch64_instrs_memory_ordered ----
+;; function decode_ldlarh_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldlarh (:doc "ldlarh")
+  ;; the clause throws where its test (a64.sail:25395) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stllr_aarch64_instrs_memory_ordered ----
+;; function decode_stllr_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stllr (:doc "stllr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:25430) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stllrb_aarch64_instrs_memory_ordered ----
+;; function decode_stllrb_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stllrb (:doc "stllrb")
+  ;; the clause throws where its test (a64.sail:25465) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stllrh_aarch64_instrs_memory_ordered ----
+;; function decode_stllrh_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stllrh (:doc "stllrh")
+  ;; the clause throws where its test (a64.sail:25500) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlr_aarch64_instrs_memory_ordered ----
+;; function decode_stlr_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlr (:doc "stlr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:25535) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlrb_aarch64_instrs_memory_ordered ----
+;; function decode_stlrb_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlrb (:doc "stlrb")
+  ;; the clause throws where its test (a64.sail:25578) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlrh_aarch64_instrs_memory_ordered ----
+;; function decode_stlrh_aarch64_instrs_memory_ordered (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let wback : bool = false;
+;;     let 'offset = 0;
+;;     let rt_unknown : bool = false;
+;;     let limitedordered : bool = o0 == 0b0;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = elsize;
+;;     let tagchecked : bool = n != 31;
+;;     execute_aarch64_instrs_memory_ordered(datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback)
+;; }
+;; function execute_aarch64_instrs_memory_ordered (datasize, limitedordered, memop, n, offset, regsize, rt_unknown, t, tagchecked, wback) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     accdesc : AccessDescriptor = undefined;
+;;     if limitedordered then {
+;;         accdesc = CreateAccDescLOR(memop, tagchecked)
+;;     } else {
+;;         accdesc = CreateAccDescAcqRel(memop, tagchecked)
+;;     };
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           let address : bits(64) = address + offset;
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else {
+;;               data = X_read(t, datasize)
+;;           };
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           Mem_set(address, dbytes, accdesc) = data;
+;;           if wback then {
+;;               if n == 31 then {
+;;                   SP_set() = address
+;;               } else {
+;;                   X_set(n, 64) = address
+;;               }
+;;           };
+;;           ()
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetLSInstructionSyndrome(dbytes, false, t, regsize == 64, true);
+;;           let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;           assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;           X_set(t, regsize) = ZeroExtend(data, regsize)
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = 0b1;
+;;         let excl : bits(1) = 0b0;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlrh (:doc "stlrh")
+  ;; the clause throws where its test (a64.sail:25613) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt DIV IsFeatureImplemented _R Zeros GuestStoreExclusive GuestMemWrite GuestExclusiveValue GuestMemRead ZeroExtend SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaxp_aarch64_instrs_memory_exclusive_pair ----
+;; function decode_ldaxp_aarch64_instrs_memory_exclusive_pair (Rt, Rn, Rt2, o0, Rs, L, sz) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = true;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (32 << UInt(sz));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_pair(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_pair (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaxp (:doc "ldaxp")
+  ;; the clause throws where its test (a64.sail:25781) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead not_bool AlignmentFault AArch64_Abort SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldxp_aarch64_instrs_memory_exclusive_pair ----
+;; function decode_ldxp_aarch64_instrs_memory_exclusive_pair (Rt, Rn, Rt2, o0, Rs, L, sz) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = true;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (32 << UInt(sz));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_pair(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_pair (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldxp (:doc "ldxp")
+  ;; the clause throws where its test (a64.sail:25867) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead not_bool AlignmentFault AArch64_Abort SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
 ;;; ---- decode_stlxp_aarch64_instrs_memory_exclusive_pair ----
 ;; function decode_stlxp_aarch64_instrs_memory_exclusive_pair (Rt, Rn, Rt2, o0, Rs, L, sz) = {
 ;;     let 'n = UInt(Rn);
@@ -13946,6 +15373,1870 @@
 ;; }
 (defa64 stxp (:doc "stxp")
   ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead not_bool AlignmentFault AArch64_Abort SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaxr_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldaxr_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaxr (:doc "ldaxr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:26201) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaxrb_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldaxrb_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaxrb (:doc "ldaxrb")
+  ;; the clause throws where its test (a64.sail:26287) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldaxrh_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldaxrh_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldaxrh (:doc "ldaxrh")
+  ;; the clause throws where its test (a64.sail:26373) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldxr_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldxr_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldxr (:doc "ldxr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:26459) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldxrb_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldxrb_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldxrb (:doc "ldxrb")
+  ;; the clause throws where its test (a64.sail:26545) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_ldxrh_aarch64_instrs_memory_exclusive_single ----
+;; function decode_ldxrh_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 ldxrh (:doc "ldxrh")
+  ;; the clause throws where its test (a64.sail:26631) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlxr_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stlxr_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlxr (:doc "stlxr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:26717) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlxrb_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stlxrb_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlxrb (:doc "stlxrb")
+  ;; the clause throws where its test (a64.sail:26803) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stlxrh_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stlxrh_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stlxrh (:doc "stlxrh")
+  ;; the clause throws where its test (a64.sail:26889) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stxr_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stxr_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stxr (:doc "stxr")
+  ;; fixed in part by the clause: (bit-field insn 30 2), the Sail's size
+  ;; the clause throws where its test (a64.sail:26975) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stxrb_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stxrb_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stxrb (:doc "stxrb")
+  ;; the clause throws where its test (a64.sail:27061) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_stxrh_aarch64_instrs_memory_exclusive_single ----
+;; function decode_stxrh_aarch64_instrs_memory_exclusive_single (Rt, Rn, Rt2, o0, Rs, L, size) = {
+;;     let 'n = UInt(Rn);
+;;     let 't = UInt(Rt);
+;;     let 't2 = UInt(Rt2);
+;;     let 's = UInt(Rs);
+;;     let acqrel : bool = o0 == 0b1;
+;;     let pair : bool = false;
+;;     let memop : MemOp = if L == 0b1 then MemOp_LOAD else MemOp_STORE;
+;;     let 'elsize = (8 << UInt(size));
+;;     let 'regsize = if elsize == 64 then 64 else 32;
+;;     let 'datasize = if pair then elsize * 2 else elsize;
+;;     let tagchecked : bool = n != 31;
+;;     rt_unknown : bool = false;
+;;     rn_unknown : bool = false;
+;;     if (memop == MemOp_LOAD & pair) & t == t2 then {
+;;         let c : Constraint = ConstrainUnpredictable(Unpredictable_LDPOVERLAP);
+;;         assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;         match c {
+;;           Constraint_UNKNOWN => {
+;;               rt_unknown = true
+;;           },
+;;           Constraint_UNDEF => {
+;;               throw(Error_Undefined())
+;;           },
+;;           Constraint_NOP => {
+;;               EndOfInstruction()
+;;           },
+;;           _ => ()
+;;         }
+;;     };
+;;     if memop == MemOp_STORE then {
+;;         if s == t | pair & s == t2 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_DATAOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rt_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         if s == n & n != 31 then {
+;;             let c : Constraint = ConstrainUnpredictable(Unpredictable_BASEOVERLAP);
+;;             assert(c == Constraint_UNKNOWN | c == Constraint_UNDEF | c == Constraint_NOP);
+;;             match c {
+;;               Constraint_UNKNOWN => {
+;;                   rn_unknown = true
+;;               },
+;;               Constraint_UNDEF => {
+;;                   throw(Error_Undefined())
+;;               },
+;;               Constraint_NOP => {
+;;                   EndOfInstruction()
+;;               },
+;;               _ => ()
+;;             }
+;;         };
+;;         ()
+;;     };
+;;     execute_aarch64_instrs_memory_exclusive_single(acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked)
+;; }
+;; function execute_aarch64_instrs_memory_exclusive_single (acqrel, datasize, elsize, memop, n, pair, regsize, rn_unknown, rt_unknown, s, t, t2, tagchecked) = {
+;;     address : bits(64) = undefined;
+;;     data : bits('datasize) = undefined;
+;;     let 'dbytes = DIV(datasize, 8);
+;;     let accdesc : AccessDescriptor = CreateAccDescExLDST(memop, acqrel, tagchecked);
+;;     if n == 31 then {
+;;         CheckSPAlignment();
+;;         address = SP_read()
+;;     } else if rn_unknown then {
+;;         address = __UNKNOWN_bits(64)
+;;     } else {
+;;         address = X_read(n, 64)
+;;     };
+;;     match memop {
+;;       MemOp_STORE => {
+;;           if rt_unknown then {
+;;               data = __UNKNOWN_bits(datasize)
+;;           } else if pair then {
+;;               assert(constraint((div('datasize, 2) == 8 | div('datasize, 2) == 16 | div('datasize, 2) == 32 | div('datasize, 2) == 64)));
+;;               let el1 : bits(div('datasize, 2)) = X_read(t, DIV(datasize, 2));
+;;               let el2 : bits(div('datasize, 2)) = X_read(t2, DIV(datasize, 2));
+;;               data = if BigEndian(accdesc.acctype) then el1 @ el2 else el2 @ el1
+;;           } else {
+;;               assert(constraint('datasize in {8, 16, 32, 64}));
+;;               data = X_read(t, datasize)
+;;           };
+;;           status : bits(1) = 0b1;
+;;           if AArch64_ExclusiveMonitorsPass(address, dbytes) then {
+;;               Mem_set(address, dbytes, accdesc) = data;
+;;               status = ExclusiveMonitorsStatus()
+;;           } else if SPESampleInFlight then {
+;;               SPESetDataVirtualAddress(address)
+;;           } else ();
+;;           X_set(s, 32) = ZeroExtend(status, 32)
+;;       },
+;;       MemOp_LOAD => {
+;;           AArch64_SetExclusiveMonitors(address, dbytes);
+;;           if pair then {
+;;               if rt_unknown then {
+;;                   assert(constraint('datasize in {32, 64}));
+;;                   X_set(t, datasize) = __UNKNOWN_bits(datasize)
+;;               } else if elsize == 32 then {
+;;                   let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;                   if BigEndian(accdesc.acctype) then {
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t, datasize - elsize) = data[datasize - 1 .. elsize];
+;;                       X_set(t2, elsize) = data[elsize - 1 .. 0]
+;;                   } else {
+;;                       assert(constraint((0 <= 'elsize - 1 & 'elsize - 1 < 'datasize)));
+;;                       X_set(t, elsize) = data[elsize - 1 .. 0];
+;;                       assert(constraint((0 <= 'elsize & 'elsize <= 'datasize - 1 & 'datasize - 1 < 'datasize)));
+;;                       assert(constraint(('datasize - 'elsize == 32 | 'datasize - 'elsize == 64)));
+;;                       X_set(t2, datasize - elsize) = data[datasize - 1 .. elsize]
+;;                   }
+;;               } else {
+;;                   if not_bool(IsAligned__1(address, dbytes)) then {
+;;                       AArch64_Abort(address, AlignmentFault(accdesc))
+;;                   };
+;;                   X_set(t, 64) = Mem_read(address + 0, 8, accdesc);
+;;                   X_set(t2, 64) = Mem_read(address + 8, 8, accdesc)
+;;               }
+;;           } else {
+;;               let data : bits('datasize) = Mem_read(address, dbytes, accdesc);
+;;               assert(constraint(('datasize >= 0 & 'regsize >= 'datasize)));
+;;               X_set(t, regsize) = ZeroExtend(data, regsize)
+;;           }
+;;       },
+;;       _ => ()
+;;     };
+;;     if SPESampleInFlight then {
+;;         let ar : bits(1) = if acqrel then 0b1 else 0b0;
+;;         let excl : bits(1) = 0b1;
+;;         let at : bits(1) = 0b0;
+;;         let is_load : bool = memop == MemOp_LOAD;
+;;         SPESampleExtendedLoadStore(ar, excl, at, is_load)
+;;     };
+;;     ()
+;; }
+(defa64 stxrh (:doc "stxrh")
+  ;; the clause throws where its test (a64.sail:27147) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt Error_Undefined EndOfInstruction DIV IsFeatureImplemented Zeros _R GuestStoreExclusive GuestMemWrite GuestExclusiveStatus SPESetDataVirtualAddress ZeroExtend GuestLoadExclusive GuestExclusiveValue GuestMemRead SPESampleExtendedLoadStore
   ;;   UInt: the field's value
   ;;   Zeros: 0
   ;;   ZeroExtend: the value (bits are unsigned)
@@ -25930,6 +29221,56 @@
 (defa64 uminv-advsimd (:doc "uminv-advsimd")
   ;; the Sail's primitives it reaches: UInt Error_Undefined DIV Elem_read asl_Int Min Max ZeroExtend
   ;;   UInt: the field's value
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_smulh_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi ----
+;; function decode_smulh_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi (Rd, Rn, Ra, Rm, U) = {
+;;     let 'd = UInt(Rd);
+;;     let 'n = UInt(Rn);
+;;     let 'm = UInt(Rm);
+;;     let 'a = UInt(Ra);
+;;     let 'destsize = 64;
+;;     let 'datasize = destsize;
+;;     let is_unsigned : bool = U == 0b1;
+;;     execute_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi(d, datasize, m, n, is_unsigned)
+;; }
+;; function execute_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi (d, datasize, m, n, is_unsigned) = {
+;;     let operand1 : bits('datasize) = X_read(n, datasize);
+;;     let operand2 : bits('datasize) = X_read(m, datasize);
+;;     let 'result = asl_Int(operand1, is_unsigned) * asl_Int(operand2, is_unsigned);
+;;     X_set(d, 64) = result[127 .. 64]
+;; }
+(defa64 smulh (:doc "smulh")
+  ;; the clause throws where its test (a64.sail:40699) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt _R Zeros asl_Int ZeroExtend
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
+  ;;   ZeroExtend: the value (bits are unsigned)
+  (todo))
+
+;;; ---- decode_umulh_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi ----
+;; function decode_umulh_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi (Rd, Rn, Ra, Rm, U) = {
+;;     let 'd = UInt(Rd);
+;;     let 'n = UInt(Rn);
+;;     let 'm = UInt(Rm);
+;;     let 'a = UInt(Ra);
+;;     let 'destsize = 64;
+;;     let 'datasize = destsize;
+;;     let is_unsigned : bool = U == 0b1;
+;;     execute_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi(d, datasize, m, n, is_unsigned)
+;; }
+;; function execute_aarch64_instrs_integer_arithmetic_mul_widening_64_128hi (d, datasize, m, n, is_unsigned) = {
+;;     let operand1 : bits('datasize) = X_read(n, datasize);
+;;     let operand2 : bits('datasize) = X_read(m, datasize);
+;;     let 'result = asl_Int(operand1, is_unsigned) * asl_Int(operand2, is_unsigned);
+;;     X_set(d, 64) = result[127 .. 64]
+;; }
+(defa64 umulh (:doc "umulh")
+  ;; the clause throws where its test (a64.sail:40726) holds: the body raises there
+  ;; the Sail's primitives it reaches: UInt _R Zeros asl_Int ZeroExtend
+  ;;   UInt: the field's value
+  ;;   Zeros: 0
   ;;   ZeroExtend: the value (bits are unsigned)
   (todo))
 
