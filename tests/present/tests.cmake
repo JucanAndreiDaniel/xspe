@@ -22,6 +22,8 @@ if(present_rsx)
     xspe_eval_test(present_textrace ${present_lisp_pinned} ${present_t}/texgpu.lisp ${present_t}/textrace.lisp)
     # a masked colour clear: a draw with a colour write mask (clearmask.lisp)
     xspe_eval_test(present_cleartrace ${present_lisp_pinned} ${present_t}/clearmask.lisp ${present_t}/clearmasktrace.lisp)
+    # a depth format of the spec's "one of", the device's picked at open (depthpick.lisp)
+    xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
 endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)
