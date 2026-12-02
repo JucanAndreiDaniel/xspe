@@ -201,3 +201,51 @@ core cannot express yet.
    instructions and divergence (SSY, SYNC, BRA in a warp).
 2. A64: the exact FEAT_* list of the Switch 2's CPU, for the filter of the
    decode clauses.
+
+## A64 on x86-64: the gap
+
+The decision is that A64 neither stays in the interpreter nor gets a
+hand-written pair: the generic matcher and the recompiler's core must cover
+it from the descriptions (design.md, "Pairs", "Zero cost"). Measured on
+branch `nx-base`: pair.lisp's DEFINSN front (`insn-pair-result`,
+`guest-assumptions`, `cover-strategy`) on the `:x86` host table, with the
+fields static (`*static-p*`, `*field-widths*`). Of the 280 A64 encodings
+with semantics, 131 write one register or memory; for none is the general
+case covered. 50 get a plan, but only for their register-31 constants; the
+other 149 have several writes (NZCV with a result), branch, or are system
+instructions. What stands between the descriptions and native A64:
+
+1. **The guest front for the x86-64 table is the PowerPC's.** `ppcx86.lisp`
+   (`ppu-front`, `ppu-effects`, `ppu-guards`, `*ppu-slots*`,
+   `ppu-uwidth-leaf`, the memory model) puts a PPU expression in the
+   `:x86` table's terms. pair.lisp does that only for a DEFINSN host
+   (`insn-host`: RV64, MIPS). A front made from `defregs`, `defcontrol` and
+   `defmem` for any DEFINSN guest on any host table is the first piece.
+2. **Register 31.** A64's 31 is XZR in some operand places and the SP in
+   others. The description writes the zero register as `(if (= n 31) 0
+   (reg gpr n))` through a gensym (`xreg`), so `guest-register-fields`
+   misses rd, rn and rm in most instructions: no assumptions, no guards.
+   A norm form for a zero register by operand place (docs/norm.md, topic
+   1) is needed, not a pair rule.
+3. **Memory.** The `:x86` table's memory is the flat space (`:address-width
+   32`, `[membase + addr32]`, rec's `rec-x86-mem`). A64's accesses are the
+   wide space's (`wmem-read`, the address taken to 39 bits). The table, the
+   prover's memory and the emitter need the wide space as a second memory:
+   `[wbase + (addr & mask)]`, or `[wbase + addr]` with a guard.
+4. **Several writes.** NZCV with a result (ADDS, SUBS, ANDS), the
+   conditional compares and the post- and pre-indexed accesses write two
+   things; the generic front covers one write. The PPU's CR0 and XER use
+   ppcx86's own carry and flag pairs.
+5. **The recompiler's glue is per pair.** `src/rec/ppcx86m.lisp` (the
+   register map) and `ppcx86.lisp` (emitters from `ppu-x86-tilings`, state
+   offsets from the `ppu` struct, `rec_step`, `host-code-run`, `rec-run`,
+   which instructions end a block) can be made from `defisa`, `defregs`,
+   `defcontrol` and the executor. The block table and the code addresses
+   are 32-bit (`*rec-entry*`, `u32` pcs); A64's pcs are 39-bit.
+6. **Atomics.** The exclusives compare with plain accesses (ldst.lisp); a
+   host-thread run needs a compare-and-swap host primitive, which isel can
+   then map to `LOCK CMPXCHG`.
+
+None of this is in a pair file: items 1, 3, 4 and 5 are generic isel and
+rec work, item 2 is a norm form, item 6 a core primitive. meta.md's P3
+(regions, dead flags) and P4 (traces, load-time discovery) come after.
