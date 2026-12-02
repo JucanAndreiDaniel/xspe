@@ -211,6 +211,8 @@
     ((1 #xFEED0001) (rsx-io rsx offset))
     ((#x66606660 #x66616661) (wrap 32 (+ (rsx-label-base rsx) offset)))
     (#x66626660 (wrap 32 (+ (rsx-label-base rsx) #x1400 offset)))
+    ;; the reports in main memory: IO offset 0x0E000000 (RPCS3's CELL_GCM_CONTEXT_DMA_REPORT_LOCATION_MAIN, facts only)
+    (#xBAD68000 (rsx-io rsx (wrap 32 (+ #x0E000000 offset))))
     (otherwise 0)))
 
 (defun rsx-bit (value bit)

@@ -1,0 +1,5 @@
+ran 10 commands: idle, get 1054 put 1054
+query: time > 0 value 921600 pad 0
+statistic: value 0; main memory query: value 921600
+unknown location: untouched AAAAAAAA
+[exit 0]

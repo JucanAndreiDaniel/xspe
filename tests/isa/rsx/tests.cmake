@@ -5,6 +5,8 @@ set(rsx_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(rsx_fifo ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/fifo.lisp)
 # what makes the frames, with no presenter: copies, blits, draws, clears, the CPU's frames
 xspe_eval_test(rsx_frames ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/frames.lisp)
+# occlusion queries: GET_REPORT's report, local and in main memory
+xspe_eval_test(rsx_report ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/report.lisp)
 # RSX -> Vulkan: the method table, format tables against the registry, plans
 xspe_eval_test(rsx_plan ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${rsx_t}/util.lisp ${rsx_t}/plan.lisp)
 # the plans the spec's limits leave out (BC, D24S8), with a device's support forced in
