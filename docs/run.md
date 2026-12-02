@@ -227,7 +227,7 @@ on stdin, one per line, each answered by one line starting with `ok` or
 | `run N` | run N more flips; `ok frame F` |
 | `press B`, `release B`, `stick L\|R X Y`, `neutral` | change pad 0 now |
 | `shot` | the shown frame (headless) to `kit-shot.ppm` in the working directory |
-| `status` | frame, instructions, threads, the current thread's pc, draws, skipped draws, shader modules made, failed translations, untranslated instructions |
+| `status` | frame, instructions, threads, the current thread's pc, draws, skipped draws, shader modules made, failed translations, untranslated instructions; on the PS3 then the RSX's own counts (`rsx draws`, `clears`, `transfers`, `blits`, `cpu frames`), which `--no-gpu` keeps too |
 | `save FILE`, `load FILE` | write the machine's state to FILE, or go on from the one in FILE (below) |
 | `trace N` | print a line per draw of the next N frames: programs, counts, the state that decides where it lands, whether the presenter skipped it (`src/sys/ps3/present.lisp`) |
 | `quit` | end the run (so does the end of input) |
