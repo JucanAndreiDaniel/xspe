@@ -66,12 +66,18 @@
         (isa.spu:spu-mfc-error cpu) 0 (isa.spu:spu-mfc-qcount cpu) 0 (isa.spu:spu-llr-valid cpu) 0)
   nil)
 
+;; the SPU printf server's callbacks (_sys_spu_printf_initialize): attach
+;; group, detach group, attach thread, detach thread
+(declaim (type (simple-array (unsigned-byte 32) (4)) *spu-printf-cb*))
+(defparameter *spu-printf-cb* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+
 ;; sys_spu_initialize's raw SPU count (no raw SPU is ever made here)
 (declaim (type (unsigned-byte 32) *spu-max-raw*))
 (defparameter *spu-max-raw* 0)
 
 (defun spu-reset ()
   (setq *spu-ran* 0 *spu-max-raw* 0)
+  (dotimes (i 4) (setf (aref *spu-printf-cb* i) 0))
   (dotimes (i spu-max)
     (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0)))
 
@@ -215,3 +221,15 @@
 (deflv2 169 "sys_spu_initialize" ((max-usable u32) (max-raw u32))
   (cond ((> max-raw 5) cell_einval)
         (t (setq *spu-max-raw* max-raw) cell_ok)))
+
+;; sysPrxForUser keeps the SPU printf server's four callbacks (RPCS3's
+;; sys_spu_.cpp [RPCS3], facts only); they are called when an SPU thread
+;; group or thread is attached, which the HLE never does.
+(defhle "sysPrxForUser" "_sys_spu_printf_initialize" ((agcb u32) (dgcb u32) (atcb u32) (dtcb u32))
+  (setf (aref *spu-printf-cb* 0) agcb (aref *spu-printf-cb* 1) dgcb
+        (aref *spu-printf-cb* 2) atcb (aref *spu-printf-cb* 3) dtcb)
+  cell_ok)
+
+(defhle "sysPrxForUser" "_sys_spu_printf_finalize" ()
+  (dotimes (i 4) (setf (aref *spu-printf-cb* i) 0))
+  cell_ok)

@@ -449,3 +449,11 @@
   (check "sys_spu_initialize, 6 raw SPUs" (r3 cpu) cell_einval)
   (sc cpu 169 6 1)
   (check "sys_spu_initialize, 1 raw SPU" (r3 cpu) cell_ok))
+
+;;; sysPrxForUser: the SPU printf server's callbacks
+(let ((cpu (make-cpu)) (pu (hle-module "sysPrxForUser")))
+  (call cpu pu (nid "_sys_spu_printf_initialize") #x10100 #x10200 #x10300 #x10400)
+  (check "spu printf callbacks kept" (list (r3 cpu) (hexs (aref *spu-printf-cb* 0)) (hexs (aref *spu-printf-cb* 3)))
+         (list cell_ok "00010100" "00010400"))
+  (call cpu pu (nid "_sys_spu_printf_finalize"))
+  (check "spu printf callbacks cleared" (list (r3 cpu) (aref *spu-printf-cb* 0)) (list cell_ok 0)))
