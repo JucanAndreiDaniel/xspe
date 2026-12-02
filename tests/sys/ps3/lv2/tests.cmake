@@ -19,9 +19,10 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${hle_tests}/watchcli.cmake)
 endif()
 
-# Atomic increments of four threads with lwarx and stwcx. (casprg.lisp).
+# Atomic increments of four threads with lwarx and stwcx. (casprg.lisp), and
+# with an SPU's getllar and putllc on the same line (spucas.lisp).
 xspe_eval_test(hle_cas ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
-    ${hle_tests}/schedprg.lisp ${hle_tests}/casprg.lisp ${hle_tests}/cas.lisp)
+    ${hle_tests}/schedprg.lisp ${hle_tests}/casprg.lisp ${hle_tests}/spucas.lisp ${hle_tests}/cas.lisp)
 
 # The scheduler: multi-thread programs and every LV2 synchronization object.
 xspe_eval_test(hle_sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp

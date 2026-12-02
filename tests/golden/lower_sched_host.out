@@ -11,3 +11,5 @@ count 00000002
 workers' sum 00000021
 atomic count 00013880
 stop 6 threads 4
+atomic count with the SPU 000186A0
+stop 6 threads 4

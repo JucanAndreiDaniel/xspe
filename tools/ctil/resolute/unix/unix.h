@@ -291,6 +291,11 @@ static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
  * space, and anything the host cannot swap in one instruction, goes under
  * one lock (unix.c), atomic against the others that take it. */
 void CTIL_N(host_cas_lock)(void);
+/* the stripe of the 128-byte line that holds EA (src/core/mem.lisp,
+ * LINE-LOCKED): the reservation stores of a line take it, so that they are
+ * atomic with each other (the SPU's putllc compares and copies 128 bytes) */
+void CTIL_N(host_line_lock)(uint64_t ea);
+void CTIL_N(host_line_unlock)(uint64_t ea);
 void CTIL_N(host_cas_unlock)(void);
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi);
 
