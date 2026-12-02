@@ -40,9 +40,15 @@
          #x93401F38    ; sxtb x24, w25
          #x53003F7A    ; uxth w26, w27
          #x93C6FCA4    ; extr x4, x5, x6, #63
-         #x13897D07)   ; extr w7, w8, w9, #31
+         #x13897D07    ; extr w7, w8, w9, #31
+         #xFA420025    ; ccmp x1, x2, #5, eq
+         #x9A830041    ; csel x1, x2, x3, eq
+         #x9A89B507    ; csinc x7, x8, x9, lt
+         #xDA8FA5CD    ; csneg x13, x14, x15, ge
+         #xBA45C080    ; ccmn x4, x5, #0, gt
+         #x1A9F97F0)   ; cset w16, hi
    'vector))
-(declaim (type (simple-array (unsigned-byte 32) (34)) *prog*))
+(declaim (type (simple-array (unsigned-byte 32) (40)) *prog*))
 (defvar *cpu* (make-a64))
 (declaim (type a64 *cpu*))
 

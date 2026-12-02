@@ -16,6 +16,7 @@ the semantics are written by hand in the normalized vocabulary
 | `gen/stubs.lisp` | not loaded: each encoding's decode and execute functions as comments, the Sail primitives they reach with their norm forms, and a `(todo)` body |
 | `int.lisp` | ADD, ADDS, SUB, SUBS (immediate, shifted register, extended register), AND, ANDS, ORR, EOR (immediate), AND, ANDS, ORR, EOR, BIC, ORN (shifted register), LSLV, LSRV, ASRV, RORV |
 | `move.lisp` | MOVZ, MOVN, MOVK; SBFM, BFM, UBFM (LSL, LSR, ASR, SBFX, UBFX, BFI, BFXIL, SXTB, UXTH ... are these); EXTR (ROR immediate) |
+| `cond.lisp` | CSEL, CSINC, CSINV, CSNEG (CSET, CSETM, CINC, CNEG ... are these); CCMP, CCMN (register, immediate); ConditionHolds |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
 Tests (`tests/isa/a64`): `a64_sem` runs words that `llvm-mc` encoded (an
