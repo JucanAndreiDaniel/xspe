@@ -66,34 +66,35 @@
        (when ,wback (set-r ,n ,oa)))))
 
 ;; LDRD ([instrs32] LDRD_i_Op_A, LDRD_r_Op_A): Rt from the address, Rt2
-;; from the next word, then the write-back; MemA: word-aligned
-(defmacro loadd-op (tt n offset add index wback)
+;; from the next word, then the write-back; MemA: word-aligned. A32's Rt2
+;; is Rt + 1, T32's a field
+(defmacro loadd-op (tt t2 n offset add index wback)
   (let ((addr (gensym "ADDR")) (oa (gensym "OA")))
     `(with-address (,addr ,oa) (,n ,offset ,add ,index)
        (if (/= (logand ,addr 3) 0)
            (raise :alignment)
            (let ((lo (mem 32 ,addr)) (hi (mem 32 (wrap 32 (+ ,addr 4)))))
              (set-r ,tt lo)
-             (set-r (+ ,tt 1) hi)
+             (set-r ,t2 hi)
              (when ,wback (set-r ,n ,oa)))))))
-(defmacro loadd-literal-op (tt add imm32)
+(defmacro loadd-literal-op (tt t2 add imm32)
   (let ((addr (gensym "ADDR")))
     `(let ((,addr (wrap 32 (if ,add (+ (pc-align4) ,imm32) (- (pc-align4) ,imm32)))))
        (if (/= (logand ,addr 3) 0)
            (raise :alignment)
            (let ((lo (mem 32 ,addr)) (hi (mem 32 (wrap 32 (+ ,addr 4)))))
              (set-r ,tt lo)
-             (set-r (+ ,tt 1) hi))))))
+             (set-r ,t2 hi))))))
 
 ;; STRD ([instrs32] STRD_i_Op_A, STRD_r_Op_A)
-(defmacro stored-op (tt n offset add index wback)
+(defmacro stored-op (tt t2 n offset add index wback)
   (let ((addr (gensym "ADDR")) (oa (gensym "OA")))
     `(with-address (,addr ,oa) (,n ,offset ,add ,index)
        (if (/= (logand ,addr 3) 0)
            (raise :alignment)
            (progn
              (set-mem 32 ,addr (r ,tt))
-             (set-mem 32 (wrap 32 (+ ,addr 4)) (r (+ ,tt 1)))
+             (set-mem 32 (wrap 32 (+ ,addr 4)) (r ,t2))
              (when ,wback (set-r ,n ,oa)))))))
 
 ;;; ---- A32's operands --------------------------------------------------------------------
@@ -156,17 +157,17 @@
 ;; Rt odd, Rt2 (Rt + 1) the pc, P 0 with W 1, and a write-back to Rt or Rt2 are UNPREDICTABLE
 (defa32 ldrd-i-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14)
                                         (and (pw-wback) (or (= rn rt) (= rn (+ rt 1)))))
-                    (loadd-op rt rn (imm8hl) (u-add) (p-index) (pw-wback))))
-(defa32 ldrd-l-a1 (unpredictable-if (or (= (logand rt 1) 1) (= rt 14)) (loadd-literal-op rt (u-add) (imm8hl))))
+                    (loadd-op rt (+ rt 1) rn (imm8hl) (u-add) (p-index) (pw-wback))))
+(defa32 ldrd-l-a1 (unpredictable-if (or (= (logand rt 1) 1) (= rt 14)) (loadd-literal-op rt (+ rt 1) (u-add) (imm8hl))))
 (defa32 ldrd-r-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14) (= rm 15) (= rm rt)
                                         (= rm (+ rt 1)) (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (loadd-op rt rn (r rm) (u-add) (p-index) (pw-wback))))
+                    (loadd-op rt (+ rt 1) rn (r rm) (u-add) (p-index) (pw-wback))))
 (defa32 strd-i-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14)
                                         (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (stored-op rt rn (imm8hl) (u-add) (p-index) (pw-wback))))
+                    (stored-op rt (+ rt 1) rn (imm8hl) (u-add) (p-index) (pw-wback))))
 (defa32 strd-r-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14) (= rm 15)
                                         (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (stored-op rt rn (r rm) (u-add) (p-index) (pw-wback))))
+                    (stored-op rt (+ rt 1) rn (r rm) (u-add) (p-index) (pw-wback))))
 
 ;;; ---- A32: the unprivileged forms (LDRT ... STRHT), post-indexed ------------------------
 ;; Rn 15 and Rn = Rt are UNPREDICTABLE, and Rt 15 but for STRT's; A2's Rm 15 too

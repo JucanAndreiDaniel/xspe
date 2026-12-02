@@ -969,6 +969,104 @@
 (run-t '(#xF7F0 #xA001) 'udf-t2)
 (want "udf.w #1: undefined" (arm-exc *cpu*) +exc-illegal+)
 
+;;; ---- Thumb loads and stores
+;; ldr r0, [r1, #4]
+(setr 1 #x2000) (wmem 32 #x2004 #x11223344)
+(run-t '(#x6848) 'ldr-i-t1)
+(want "ldr r0, [r1, #4]: r0" (rr 0) #x11223344)
+;; ldr r0, [sp, #8]
+(setr 13 #x2000) (wmem 32 #x2008 #x55667788)
+(run-t '(#x9802) 'ldr-i-t2)
+(want "ldr r0, [sp, #8]: r0" (rr 0) #x55667788)
+;; ldr r0, [pc, #4]
+(wmem 32 #x1008 #x0BADF00D)
+(run-t '(#x4801) 'ldr-l-t1)
+(want "ldr r0, [pc, #4]: r0: Align(pc + 4, 4) + 4" (rr 0) #x0BADF00D)
+;; ldrsh r0, [r1, r2]
+(setr 1 #x2000) (setr 2 6)
+(run-t '(#x5E88) 'ldrsh-r-t1)
+(want "ldrsh r0, [r1, r2]: r0: the halfword at 0x2006" (rr 0) #x1122)
+;; ldrsb r0, [r1, r2]
+(setr 1 #x2000) (setr 2 8)
+(run-t '(#x5688) 'ldrsb-r-t1)
+(want "ldrsb r0, [r1, r2]: r0" (rr 0) #xFFFFFF88)
+;; strh r0, [r1, #2]
+(setr 0 #xABCD) (setr 1 #x2000)
+(run-t '(#x8048) 'strh-i-t1)
+(want "strh r0, [r1, #2]: mem: the low half kept" (rmem 32 #x2000) #xABCD3001)
+;; push {r4, lr}
+(setr 13 #x3000) (setr 4 4) (setr 14 #x4001)
+(run-t '(#xB510) 'push-t1)
+(want "push {r4, lr}: sp" (rr 13) #x2FF8)
+(want "push {r4, lr}: [sp + 4]" (rmem 32 #x2FFC) #x4001)
+;; pop {r4, pc}
+(setr 4 0)
+(run-t '(#xBD10) 'pop-t1)
+(want "pop {r4, pc}: r4" (rr 4) 4)
+(want "pop {r4, pc}: npc" (arm-pc *cpu*) #x4000)
+(want "  T kept" (tbit) 1)
+;; ldm r0!, {r1, r2}
+(setr 0 #x2FF8)
+(run-t '(#xC806) 'ldm-t1)
+(want "ldm r0!, {r1, r2}: r1" (rr 1) 4)
+(want "ldm r0!, {r1, r2}: r2" (rr 2) #x4001)
+(want "ldm r0!, {r1, r2}: r0" (rr 0) #x3000)
+;; ldm r0, {r0, r1}
+(setr 0 #x2FF8)
+(run-t '(#xC803) 'ldm-t1)
+(want "ldm r0, {r0, r1}: r0: no write-back" (rr 0) 4)
+(want "ldm r0, {r0, r1}: r1" (rr 1) #x4001)
+;; ldr.w r0, [r1, #4092]
+(setr 1 #x1004) (wmem 32 #x2000 #x77)
+(run-t '(#xF8D1 #x0FFC) 'ldr-i-t3)
+(want "ldr.w r0, [r1, #4092]: r0" (rr 0) #x77)
+;; ldr r0, [r1, #-4]!
+(setr 1 #x2004)
+(run-t '(#xF851 #x0D04) 'ldr-i-t4)
+(want "ldr r0, [r1, #-4]!: r0" (rr 0) #x77)
+(want "  r1" (rr 1) #x2000)
+;; ldr r0, [r1], #8
+(setr 1 #x2000)
+(run-t '(#xF851 #x0B08) 'ldr-i-t4)
+(want "ldr r0, [r1], #8: r0" (rr 0) #x77)
+(want "  r1" (rr 1) #x2008)
+;; ldrsh.w r0, [r1, r2, lsl #1]
+(setr 1 #x2000) (setr 2 3) (wmem 32 #x2004 #x80000000)
+(run-t '(#xF931 #x0012) 'ldrsh-r-t2)
+(want "ldrsh.w r0, [r1, r2, lsl #1]: r0" (rr 0) #xFFFF8000)
+;; ldrd r0, r1, [r2, #8]!
+(setr 2 #x2FF0)
+(run-t '(#xE9F2 #x0102) 'ldrd-i-t1)
+(want "ldrd r0, r1, [r2, #8]!: r0" (rr 0) 4)
+(want "ldrd r0, r1, [r2, #8]!: r1" (rr 1) #x4001)
+(want "ldrd r0, r1, [r2, #8]!: r2" (rr 2) #x2FF8)
+;; strd r0, r1, [r2, #-8]
+(setr 0 1) (setr 1 2) (setr 2 #x2010)
+(run-t '(#xE942 #x0102) 'strd-i-t1)
+(want "strd r0, r1, [r2, #-8]: lo" (rmem 32 #x2008) 1)
+(want "strd r0, r1, [r2, #-8]: hi" (rmem 32 #x200C) 2)
+;; stmdb sp!, {r4-r6, lr}
+(setr 13 #x3000) (setr 4 4) (setr 5 5) (setr 6 6) (setr 14 #x5000)
+(run-t '(#xE92D #x4070) 'stmdb-t1)
+(want "stmdb sp!, {r4-r6, lr}: sp" (rr 13) #x2FF0)
+(want "stmdb sp!, {r4-r6, lr}: [sp + 12]" (rmem 32 #x2FFC) #x5000)
+;; ldm.w sp!, {r4-r6, pc}
+(setr 4 0)
+(run-t '(#xE8BD #x8070) 'ldm-t2)
+(want "ldm.w sp!, {r4-r6, pc}: r6" (rr 6) 6)
+(want "ldm.w sp!, {r4-r6, pc}: npc: to A32" (arm-pc *cpu*) #x5000)
+(want "  T" (tbit) 0)
+;; ldrt r0, [r1, #4]
+(setr 1 #x2004)
+(run-t '(#xF851 #x0E04) 'ldrt-t1)
+(want "ldrt r0, [r1, #4]: r0: the word at 0x2008, no write-back" (rr 0) 1)
+(want "  r1" (rr 1) #x2004)
+;; ldrd r0, r1, [r2]
+(setr 2 #x2002) (setr 0 9)
+(run-t '(#xE9D2 #x0100) 'ldrd-i-t1)
+(want "ldrd r0, r1, [r2]: not word-aligned" (arm-exc *cpu*) +exc-alignment+)
+(want "  r0 kept" (rr 0) 9)
+
 (dolist (set '(a32 t32 t16))
   (format t "~D ~A encodings, ~D with semantics~%"
           (count set (a32-encodings) :key #'third) set (length (isa-insns (find-isa set)))))

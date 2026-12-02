@@ -291,8 +291,44 @@ msr APSR_nzcvq, r1: nzcv                     00000005
 mrs r0, apsr: r0: T and the mode not read    50000000
 svc #1: a system call                        00000003
 udf.w #1: undefined                          00000001
+ldr r0, [r1, #4]: r0                         11223344
+ldr r0, [sp, #8]: r0                         55667788
+ldr r0, [pc, #4]: r0: Align(pc + 4, 4) + 4   0BADF00D
+ldrsh r0, [r1, r2]: r0: the halfword at 0x2006 00001122
+ldrsb r0, [r1, r2]: r0                       FFFFFF88
+strh r0, [r1, #2]: mem: the low half kept    ABCD3001
+push {r4, lr}: sp                            00002FF8
+push {r4, lr}: [sp + 4]                      00004001
+pop {r4, pc}: r4                             00000004
+pop {r4, pc}: npc                            00004000
+  T kept                                     00000001
+ldm r0!, {r1, r2}: r1                        00000004
+ldm r0!, {r1, r2}: r2                        00004001
+ldm r0!, {r1, r2}: r0                        00003000
+ldm r0, {r0, r1}: r0: no write-back          00000004
+ldm r0, {r0, r1}: r1                         00004001
+ldr.w r0, [r1, #4092]: r0                    00000077
+ldr r0, [r1, #-4]!: r0                       00000077
+  r1                                         00002000
+ldr r0, [r1], #8: r0                         00000077
+  r1                                         00002008
+ldrsh.w r0, [r1, r2, lsl #1]: r0             FFFF8000
+ldrd r0, r1, [r2, #8]!: r0                   00000004
+ldrd r0, r1, [r2, #8]!: r1                   00004001
+ldrd r0, r1, [r2, #8]!: r2                   00002FF8
+strd r0, r1, [r2, #-8]: lo                   00000001
+strd r0, r1, [r2, #-8]: hi                   00000002
+stmdb sp!, {r4-r6, lr}: sp                   00002FF0
+stmdb sp!, {r4-r6, lr}: [sp + 12]            00005000
+ldm.w sp!, {r4-r6, pc}: r6                   00000006
+ldm.w sp!, {r4-r6, pc}: npc: to A32          00005000
+  T                                          00000000
+ldrt r0, [r1, #4]: r0: the word at 0x2008, no write-back 00000001
+  r1                                         00002004
+ldrd r0, r1, [r2]: not word-aligned          00000005
+  r0 kept                                    00000009
 221 A32 encodings, 221 with semantics
-206 T32 encodings, 157 with semantics
-81 T16 encodings, 54 with semantics
+206 T32 encodings, 201 with semantics
+81 T16 encodings, 75 with semantics
 PASS
 [exit 0]
