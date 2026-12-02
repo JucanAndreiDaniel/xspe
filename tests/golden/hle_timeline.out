@@ -1,0 +1,6 @@
+ok the log begins at the RSX's counts
+flip 4 wall_us 16000 virtual_us 33366 draws 5 clears 2 transfers 1 blits 3 ppu_us 1000 spu_us 500 plat_us 250
+ok the times start again
+flip 5 wall_us 40000 virtual_us 66733 draws 7 clears 0 transfers 0 blits 0 ppu_us 7 spu_us 0 plat_us 0
+ok no line without a flip: the time keeps adding up
+[exit 0]

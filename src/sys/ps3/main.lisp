@@ -33,6 +33,11 @@
 (declaim (type u64 *opt-interp* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
 (defparameter *opt-interp* 0)
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
+(declaim (type u64 *opt-flip-log*))
+(defparameter *opt-flip-log* 0)
+
+;; the flip log's clock (src/sys/ps3/lv2/timeline.lisp)
+(defun sched-usec () (host-real-usec))
 (defparameter *opt-profile* 0)
 (defparameter *opt-quantum* 0)         ; 0: the scheduler's default
 
@@ -45,6 +50,7 @@
   (:setting "--app-home" "APP_HOME" "DIR" "the guest's /app_home (default FS-ROOT/app_home)")
   (:setting "--tty" "TTY_OUT" "FILE" "append the guest's TTY to FILE instead of stdout")
   (:flag "--profile" *opt-profile* "at the end: HLE calls and where threads spend their slices")
+  (:flag "--flip-log" *opt-flip-log* "a line per flip: wall and virtual time, the RSX's counts, PPU, SPU and platform time")
   (:path "--watch" *opt-watch* "ADDR[,LEN]" "log each write to LEN bytes (4; 1 to 64) from ADDR, its writer and pc; the PPU runs interpreted"))
 
 ;;; ---- the run --------------------------------------------------------------------------------
@@ -193,7 +199,9 @@
       (progn
         (apply-options)
         (let ((r (ldr-boot-arg *cpu* *opt-image*)))
-          (when (= r 0) (watch-begin))
+          (when (= r 0)
+            (watch-begin)
+            (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
           r))))
 
 (defun machine-loaded ()
@@ -201,6 +209,8 @@
   (rec:rec-reset)
   (apply-options)
   (watch-begin)
+  (setq *time-log* 0)
+  (when (= *opt-flip-log* 1) (time-start *gcm-rsx*))
   nil)
 
 (defun machine-run (until)
