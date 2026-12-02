@@ -36,4 +36,12 @@ ok pointer 3 is entry 1, then both wrap to 0
 spurs: LF queue 0020D200 has direction 1; the HLE pushes to ANY2ANY (3) queues only, so the push answers 00000000
 ok push to a PPU2SPU queue: not in the HLE, the unimplemented result
 ok join the second taskset
+ok flag, clear mode auto
+ok wait before the attach
+ok attach: a queue on the first dynamic port
+ok met at once (OR): mask 1, bit 0 cleared
+ok not met: the thread waits to call again, its mask in the flag
+ok the event ends the wait: mask 4, nothing pending; the task's send got CELL_OK
+ok clear bit 1
+ok detach
 [exit 0]

@@ -21,7 +21,7 @@
 ;;;;
 ;;;; SPU events: the tasks' SPUs are the threads of the instance's SPU
 ;;;; thread group; an SPU port is connected to an LV2 event queue by
-;;;; cellSpursAttachLv2EventQueue, and a task's
+;;;; cellSpursAttachLv2EventQueue and the event flags' attach, and a task's
 ;;;; sys_spu_thread_send_event / throw_event (SPU_WrOutMbox then
 ;;;; SPU_WrOutIntrMbox) goes to that queue (spurs-spu-events).
 ;;;;
@@ -92,6 +92,27 @@
 (defconstant ts-task-info-size 48)
 (defconstant ts-size-field #x1890)
 (defconstant cell-spurs-taskset-size #x1900)
+
+;; CellSpursEventFlag
+(defconstant ef-events #x00)
+(defconstant ef-spu-task-pending-recv #x02)
+(defconstant ef-ppu-wait-mask #x04)
+(defconstant ef-ppu-wait-slot-mode #x06)
+(defconstant ef-ppu-pending-recv #x07)
+(defconstant ef-spu-task-used-wait-slots #x08)
+(defconstant ef-spu-task-wait-mode #x0A)
+(defconstant ef-spu-port #x0C)
+(defconstant ef-is-iwl #x0D)
+(defconstant ef-direction #x0E)
+(defconstant ef-clear-mode #x0F)
+(defconstant ef-spu-task-wait-mask #x10)
+(defconstant ef-pending-recv-task-events #x30)
+(defconstant ef-addr #x70)
+(defconstant ef-event-port-id #x78)
+(defconstant ef-event-queue-id #x7C)
+(defconstant ef-invalid-port #xFF)
+(defconstant ef-spu2ppu 1)
+(defconstant ef-any2any 3)
 
 ;; (spurs-log item...): with --log 3 (*SCHED-LOG*), a line of the HLE's SPURS events
 (defmacro spurs-log (&rest items)
@@ -588,7 +609,8 @@
                         " to SPU_WrOutIntrMbox, a request the HLE has not")))
         (when (and (/= r cell_ok) (< code 128))
           (lib:say 1 "spurs: task " (udec (aref *tk-id* tk)) ": the event of SPU port " (udec port) " was not sent ("
-                   (hex r 8) ")"))))))
+                   (hex r 8) ")"))
+        (unless (= q obj-max) (spurs-ef-poke queue))))))
 
 ;;; ---- lock-free queues --------------------------------------------------------------------------
 ;;;; A SPURS LF queue is the libsync CellSyncLFQueue (128 bytes) whose
@@ -708,9 +730,149 @@
         ((/= (logand q 127) 0) cell_sync_error_align)
         (t cell_ok)))
 
+;;; ---- event flags --------------------------------------------------------------------------------
+;;;; A PPU thread waiting on a flag waits for an event on the flag's LV2
+;;;; queue, which the SPU side sends when the thread's condition is met. The
+;;;; HLE call retries (HLE-RETRY) until that event is there; the flag's
+;;;; waiter is kept in a small table.
+
+(defconstant ef-wait-max 8)
+(declaim (type (simple-array (unsigned-byte 32) (8)) *ef-wait-ea* *ef-wait-thr*))
+(defparameter *ef-wait-ea* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ef-wait-thr* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun spurs-ef-reset ()
+  (dotimes (i ef-wait-max) (setf (aref *ef-wait-ea* i) 0 (aref *ef-wait-thr* i) 0)))
+
+(defun spurs-ef-poke (queue)
+  "an event reached QUEUE: the threads waiting on a flag of that queue look again"
+  (declare (type (unsigned-byte 32) queue))
+  (dotimes (i ef-wait-max)
+    (let ((ea (aref *ef-wait-ea* i)))
+      (when (and (/= ea 0) (= (mem-read 32 (+ ea ef-event-queue-id)) queue))
+        (hle-retry-wake ea)))))
+
+(defun spurs-ef-spurs (ef)
+  "the instance slot of event flag EF"
+  (declare (type (unsigned-byte 32) ef))
+  (let ((addr (wrap 32 (mem-read 64 (+ ef ef-addr)))))
+    (spurs-find (if (= (mem-read 8 (+ ef ef-is-iwl)) 1) addr (wrap 32 (mem-read 64 (+ addr ts-spurs)))))))
+
+(defhle "cellSpurs" "_cellSpursEventFlagInitialize"
+    ((spurs u32) (taskset u32) (ef u32) (clear-mode u32) (direction u32))
+  (cond ((or (and (= taskset 0) (= spurs 0)) (= ef 0)) cell_spurs_task_error_null_pointer)
+        ((or (/= (logand spurs 127) 0) (/= (logand taskset 127) 0) (/= (logand ef 127) 0))
+         cell_spurs_task_error_align)
+        ((and (/= taskset 0) (>= (mem-read 32 (+ taskset ts-wid)) 32)) cell_spurs_task_error_inval)
+        ((or (> direction 3) (> clear-mode 1)) cell_spurs_task_error_inval)
+        (t (guest-fill ef 128 0)
+           (mem-write 8 (+ ef ef-direction) direction)
+           (mem-write 8 (+ ef ef-clear-mode) clear-mode)
+           (mem-write 8 (+ ef ef-spu-port) ef-invalid-port)
+           (if (/= taskset 0)
+               (mem-write 64 (+ ef ef-addr) taskset)
+               (progn (mem-write 8 (+ ef ef-is-iwl) 1) (mem-write 64 (+ ef ef-addr) spurs)))
+           cell_ok)))
+
+(defhle "cellSpurs" "cellSpursEventFlagAttachLv2EventQueue" ((ef u32))
+  (let ((dir (mem-read 8 (+ ef ef-direction))) (s (if (= ef 0) spurs-max (spurs-ef-spurs ef))))
+    (cond ((= ef 0) cell_spurs_task_error_null_pointer)
+          ((/= (logand ef 127) 0) cell_spurs_task_error_again)
+          ((not (or (= dir ef-spu2ppu) (= dir ef-any2any))) cell_spurs_task_error_perm)
+          ((/= (mem-read 8 (+ ef ef-spu-port)) ef-invalid-port) cell_spurs_task_error_stat)
+          ((= s spurs-max) cell_spurs_task_error_stat)
+          (t
+           (let* ((m (spurs-scratch)) (attr (+ m 16)))
+             (guest-set sys-event-queue-attribute protocol attr sys_sync_priority)
+             (guest-set sys-event-queue-attribute type attr sys_ppu_queue)
+             (guest-set sys-event-queue-attribute name attr #x5F73707545764600)   ; "_spuEvF"
+             (let ((r (call-lv2 "sys_event_queue_create" cpu m attr 0 1)))
+               (if (/= r cell_ok)
+                   (logior #x80410900 (logand r #xFF))
+                   (let* ((queue (mem-read 32 m)) (p (spurs-port-alloc s queue 1 0)))
+                     (cond ((< p 0) cell_spurs_core_error_busy)
+                           (t
+                            (when (= dir ef-any2any)
+                              (call-lv2 "sys_event_port_create" cpu (+ m 4) sys_event_port_local 0)
+                              (call-lv2 "sys_event_port_connect_local" cpu (mem-read 32 (+ m 4)) queue)
+                              (mem-write 32 (+ ef ef-event-port-id) (mem-read 32 (+ m 4))))
+                            (mem-write 32 (+ ef ef-event-queue-id) queue)
+                            (mem-write 8 (+ ef ef-spu-port) p)
+                            cell_ok))))))))))
+
+(defhle "cellSpurs" "cellSpursEventFlagDetachLv2EventQueue" ((ef u32))
+  (let ((dir (mem-read 8 (+ ef ef-direction))))
+    (cond ((= ef 0) cell_spurs_task_error_null_pointer)
+          ((/= (logand ef 127) 0) cell_spurs_task_error_again)
+          ((not (or (= dir ef-spu2ppu) (= dir ef-any2any))) cell_spurs_task_error_perm)
+          ((= (mem-read 8 (+ ef ef-spu-port)) ef-invalid-port) cell_spurs_task_error_stat)
+          ((or (/= (mem-read 16 (+ ef ef-ppu-wait-mask)) 0) (/= (mem-read 8 (+ ef ef-ppu-pending-recv)) 0))
+           cell_spurs_task_error_busy)
+          (t (let ((s (spurs-ef-spurs ef)) (p (mem-read 8 (+ ef ef-spu-port))))
+               (mem-write 8 (+ ef ef-spu-port) ef-invalid-port)
+               (unless (= s spurs-max) (setf (aref *sp-port* (+ (* 64 s) p)) 0))
+               (call-lv2 "sys_event_queue_destroy" cpu (mem-read 32 (+ ef ef-event-queue-id)) 1)
+               cell_ok)))))
+
+(defun spurs-ef-waiter (ef thr)
+  "the wait table entry of thread THR on flag EF, or EF-WAIT-MAX"
+  (declare (type (unsigned-byte 32) ef thr))
+  (dotimes (i ef-wait-max ef-wait-max)
+    (when (and (= (aref *ef-wait-ea* i) ef) (= (aref *ef-wait-thr* i) thr)) (return i))))
+
+(defhle "cellSpurs" "cellSpursEventFlagWait" ((ef u32) (mask u32) (mode u32))
+  (let ((dir (mem-read 8 (+ ef ef-direction))) (w (spurs-ef-waiter ef *thr-current*)))
+    (cond
+      ((< w ef-wait-max)
+       ;; waiting already: the event the SPU side sends ends the wait
+       (let ((q (obj-find (mem-read 32 (+ ef ef-event-queue-id)) obj-equeue)))
+         (cond ((and (< q obj-max) (> (eq-count q) 0))
+                (eq-pop q)
+                (setf (aref *ef-wait-ea* w) 0)
+                (let ((i (if (= dir ef-any2any) (ash (mem-read 8 (+ ef ef-ppu-wait-slot-mode)) -4) 0)))
+                  (mem-write 16 mask (mem-read 16 (+ ef ef-pending-recv-task-events (* 2 i)))))
+                (mem-write 8 (+ ef ef-ppu-pending-recv) 0)
+                cell_ok)
+               ((= q obj-max) (setf (aref *ef-wait-ea* w) 0) cell_spurs_task_error_stat)
+               (t (hle-retry cpu ef)))))
+      ((or (= ef 0) (= mask 0)) cell_spurs_task_error_null_pointer)
+      ((/= (logand ef 127) 0) cell_spurs_task_error_align)
+      ((> mode 1) cell_spurs_task_error_inval)
+      ((not (or (= dir ef-spu2ppu) (= dir ef-any2any))) cell_spurs_task_error_perm)
+      ((= (mem-read 8 (+ ef ef-spu-port)) ef-invalid-port) cell_spurs_task_error_stat)
+      ((or (/= (mem-read 16 (+ ef ef-ppu-wait-mask)) 0) (/= (mem-read 8 (+ ef ef-ppu-pending-recv)) 0))
+       cell_spurs_task_error_busy)
+      (t
+       (let* ((want (mem-read 16 mask)) (events (mem-read 16 (+ ef ef-events))) (got (logand events want)))
+         (cond
+           ((or (= (logand want (lognot got)) 0) (and (= mode 0) (/= got 0)))
+            ;; met now (TODO: the AND/OR conflicts with waiting tasks of an ANY2ANY flag)
+            (when (= (mem-read 8 (+ ef ef-clear-mode)) 0)
+              (mem-write 16 (+ ef ef-events) (logand events (lognot got))))
+            (mem-write 16 mask got)
+            cell_ok)
+           (t
+            (let ((slot 0) (e ef-wait-max))
+              (declare (type (unsigned-byte 32) slot))
+              (when (= dir ef-any2any)
+                (let ((used (mem-read 16 (+ ef ef-spu-task-used-wait-slots))))
+                  (loop while (and (< slot 16) (logtest used 1)) do
+                    (setq used (ash used -1) slot (+ slot 1)))))
+              (dotimes (i ef-wait-max)
+                (when (and (= e ef-wait-max) (= (aref *ef-wait-ea* i) 0)) (setq e i)))
+              (cond ((or (= slot 16) (= e ef-wait-max)) cell_spurs_task_error_busy)
+                    (t (mem-write 8 (+ ef ef-ppu-wait-slot-mode)
+                                  (logior (if (= dir ef-any2any) (ash (- 15 slot) 4) 0) mode))
+                       (mem-write 16 (+ ef ef-ppu-wait-mask) want)
+                       (setf (aref *ef-wait-ea* e) ef (aref *ef-wait-thr* e) *thr-current*)
+                       (hle-retry cpu ef)))))))))))
+
+(defhle "cellSpurs" "cellSpursEventFlagClear" ((ef u32) (bits u16))
+  (cond ((= ef 0) cell_spurs_task_error_null_pointer)
+        ((/= (logand ef 127) 0) cell_spurs_task_error_align)
+        (t (mem-write 16 (+ ef ef-events) (logand (mem-read 16 (+ ef ef-events)) (lognot bits))) cell_ok)))
+
 (defhle-todo "cellSpurs"
-  "_cellSpursEventFlagInitialize" "cellSpursEventFlagAttachLv2EventQueue" "cellSpursEventFlagDetachLv2EventQueue"
-  "cellSpursEventFlagWait" "cellSpursEventFlagClear"
   "cellSpursCreateJobChainWithAttribute" "_cellSpursJobChainAttributeInitialize"
   "cellSpursJobChainAttributeSetName" "cellSpursRunJobChain" "cellSpursShutdownJobChain"
   "cellSpursJoinJobChain" "cellSpursJobGuardInitialize" "cellSpursJobGuardNotify"
