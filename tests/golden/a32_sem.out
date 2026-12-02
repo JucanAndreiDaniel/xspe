@@ -203,6 +203,23 @@ usad8 r0, r1, r2: r0                         00000008
 usada8 r0, r1, r2, r3: r0                    00000100
 pkhbt r0, r1, r2, lsl #16: r0                33332222
 pkhtb r0, r1, r2, asr #32: r0                1111FFFF
-221 A32 encodings, 200 with semantics
+sxtb r0, r1, ror #8: r0                      FFFFFF80
+uxth r0, r1, ror #16: r0                     0000ABCD
+sxtah r0, r1, r2: r0                         00000009
+uxtab r0, r1, r2, ror #24: r0                00000001
+sxtb16 r0, r1: r0                            FF80FF80
+uxtab16 r0, r1, r2: r0                       01000000
+clz r0, r1: r0                               0000000F
+clz r0, r1: r0 (0)                           00000020
+rbit r0, r1: r0                              80000000
+rev r0, r1: r0                               44332211
+rev16 r0, r1: r0                             22114433
+revsh r0, r1: r0                             FFFF8033
+bfi r0, r1, #8, #8: r0                       FFFF12FF
+bfc r0, #0, #32: r0                          00000000
+ubfx r0, r1, #4, #8: r0                      00000067
+sbfx r0, r1, #28, #4: r0                     FFFFFFF8
+sbfx r0, r1, #0, #32: r0                     80000001
+221 A32 encodings, 221 with semantics
 PASS
 [exit 0]

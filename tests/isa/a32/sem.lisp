@@ -641,6 +641,76 @@
 (run #xE6810052 'pkh-a1)
 (want "pkhtb r0, r1, r2, asr #32: r0" (rr 0) #x1111FFFF)
 
+;;; ---- extends, reversals, bit fields
+;; sxtb r0, r1, ror #8
+(setr 1 #x00008000)
+(run #xE6AF0471 'sxtb-a1)
+(want "sxtb r0, r1, ror #8: r0" (rr 0) #xFFFFFF80)
+;; uxth r0, r1, ror #16
+(setr 1 #xABCD1234)
+(run #xE6FF0871 'uxth-a1)
+(want "uxth r0, r1, ror #16: r0" (rr 0) #xABCD)
+;; sxtah r0, r1, r2
+(setr 1 10) (setr 2 #xFFFF)
+(run #xE6B10072 'sxtah-a1)
+(want "sxtah r0, r1, r2: r0" (rr 0) 9)
+;; uxtab r0, r1, r2, ror #24
+(setr 1 #xFFFFFFFF) (setr 2 #x02000000)
+(run #xE6E10C72 'uxtab-a1)
+(want "uxtab r0, r1, r2, ror #24: r0" (rr 0) 1)
+;; sxtb16 r0, r1
+(setr 1 #x00800080)
+(run #xE68F0071 'sxtb16-a1)
+(want "sxtb16 r0, r1: r0" (rr 0) #xFF80FF80)
+;; uxtab16 r0, r1, r2
+(setr 1 #x0001FFFF) (setr 2 #x00FF0001)
+(run #xE6C10072 'uxtab16-a1)
+(want "uxtab16 r0, r1, r2: r0" (rr 0) #x01000000)
+;; clz r0, r1
+(setr 1 #x00010000)
+(run #xE16F0F11 'clz-a1)
+(want "clz r0, r1: r0" (rr 0) 15)
+;; clz r0, r1
+(setr 1 0)
+(run #xE16F0F11 'clz-a1)
+(want "clz r0, r1: r0 (0)" (rr 0) 32)
+;; rbit r0, r1
+(setr 1 #x00000001)
+(run #xE6FF0F31 'rbit-a1)
+(want "rbit r0, r1: r0" (rr 0) #x80000000)
+;; rev r0, r1
+(setr 1 #x11223344)
+(run #xE6BF0F31 'rev-a1)
+(want "rev r0, r1: r0" (rr 0) #x44332211)
+;; rev16 r0, r1
+(setr 1 #x11223344)
+(run #xE6BF0FB1 'rev16-a1)
+(want "rev16 r0, r1: r0" (rr 0) #x22114433)
+;; revsh r0, r1
+(setr 1 #x11223380)
+(run #xE6FF0FB1 'revsh-a1)
+(want "revsh r0, r1: r0" (rr 0) #xFFFF8033)
+;; bfi r0, r1, #8, #8
+(setr 0 #xFFFFFFFF) (setr 1 #x12)
+(run #xE7CF0411 'bfi-a1)
+(want "bfi r0, r1, #8, #8: r0" (rr 0) #xFFFF12FF)
+;; bfc r0, #0, #32
+(setr 0 #xFFFFFFFF)
+(run #xE7DF001F 'bfc-a1)
+(want "bfc r0, #0, #32: r0" (rr 0) 0)
+;; ubfx r0, r1, #4, #8
+(setr 1 #x12345678)
+(run #xE7E70251 'ubfx-a1)
+(want "ubfx r0, r1, #4, #8: r0" (rr 0) #x67)
+;; sbfx r0, r1, #28, #4
+(setr 1 #x80000000)
+(run #xE7A30E51 'sbfx-a1)
+(want "sbfx r0, r1, #28, #4: r0" (rr 0) #xFFFFFFF8)
+;; sbfx r0, r1, #0, #32
+(setr 1 #x80000001)
+(run #xE7BF0051 'sbfx-a1)
+(want "sbfx r0, r1, #0, #32: r0" (rr 0) #x80000001)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))
