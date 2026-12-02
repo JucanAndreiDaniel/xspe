@@ -15,6 +15,7 @@ the semantics are written by hand in the normalized vocabulary
 | `gen/enc.lisp` | 378 encodings, one for each root decode clause of `a64.roots` (two where `sf` is free: `-32`, `-64`), from `tools/sailscaf --a64` |
 | `gen/stubs.lisp` | not loaded: each encoding's decode and execute functions as comments, the Sail primitives they reach with their norm forms, and a `(todo)` body |
 | `int.lisp` | ADD, ADDS, SUB, SUBS (immediate, shifted register, extended register), AND, ANDS, ORR, EOR (immediate), AND, ANDS, ORR, EOR, BIC, ORN (shifted register), LSLV, LSRV, ASRV, RORV |
+| `move.lisp` | MOVZ, MOVN, MOVK; SBFM, BFM, UBFM (LSL, LSR, ASR, SBFX, UBFX, BFI, BFXIL, SXTB, UXTH ... are these); EXTR (ROR immediate) |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
 Tests (`tests/isa/a64`): `a64_sem` runs words that `llvm-mc` encoded (an
@@ -25,7 +26,8 @@ program, evaluated and lowered to C, with the same output.
 ## Candidates: helpers and primitives with no core form
 
 The ISA's own helpers in `int.lisp`: `shift-reg` (ShiftReg), `extend-reg`
-(ExtendReg), `logic-imm` and `logic-imm-undefined` (DecodeBitMasks), and
+(ExtendReg), `bit-mask`, `logic-imm` and `logic-imm-undefined` (DecodeBitMasks),
+`movewide`, `bitfield`, `extr-body`, and
 these, which another ISA can use:
 
 | Helper | Meaning |
@@ -33,7 +35,8 @@ these, which another ISA can use:
 | `replicate` | a field of WIDTH bits repeated through W bits (the Sail's Replicate) |
 | `xreg`, `set-x` | register 31 as a zero register in some operand places only: `reg0` tests register 0 |
 | `extend-reg`'s sign extension | `sext` of a width known only at run time |
-| `logic-imm`'s rotation | `rotr` of a width known only at run time |
+| `bit-mask`'s rotation | `rotr` of a width known only at run time (DecodeBitMasks' element) |
+| EXTR's two words | ctil does not lower a shift of a 128-bit value by a run-time amount, so EXTR joins the two words' parts instead of shifting Rn:Rm (a ctil gap, not a missing form) |
 
 The Sail primitives that the 378 stubs reach and that the core cannot
 express yet:
