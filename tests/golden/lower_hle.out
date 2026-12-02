@@ -42,7 +42,7 @@ unlink 00000000
 unlink dir 80010012
 rmdir sub 00000000
 rmdir 00000000
-outside 80010006
+outside 8001003A
 sfo 00000001
 boot check 00000000
 title id 00000000

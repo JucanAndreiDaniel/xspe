@@ -66,6 +66,7 @@
     (say "unlink dir" (call-hle "sys_fs" "cellFsUnlink" cpu (lit p "/dev_hdd0/lt/sub")))
     (say "rmdir sub" (call-hle "sys_fs" "cellFsRmdir" cpu p))
     (say "rmdir" (call-hle "sys_fs" "cellFsRmdir" cpu (lit p "/dev_hdd0/lt")))
+    ;; ".." resolved: /x, under no mount
     (say "outside" (call-hle "sys_fs" "cellFsMkdir" cpu (lit p "/dev_hdd0/../x") #o777))))
 
 (defun game-tests ()
