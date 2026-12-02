@@ -67,13 +67,53 @@
   (defun source-leaf-p (x)
     (and (consp x) (member (symbol-name (car x)) '("VP-SRC" "VP-SRCX" "FP-SRC" "FP-SRCX") :test #'string=)))
 
+  (defun rsxspv-flat (form)
+    "FORM with its LET and LET* bindings put in place and its COND as IFs, as a cover reads it"
+    (cond ((atom form) form)
+          ((eq (car form) 'quote) form)
+          ((member (car form) '(let let*))
+           (let ((body (car (last form))) (env nil))
+             (dolist (b (second form))
+               (push (cons (first b) (rsxspv-flat (if (eq (car form) 'let*) (sublis env (second b)) (second b))))
+                     env))
+             (rsxspv-flat (sublis env body))))
+          ((eq (car form) 'cond)
+           (let ((clauses (rest form)))
+             (cond ((null clauses) (error "rsxspv: a COND with no clause that always holds"))
+                   ((eq (first (first clauses)) t) (rsxspv-flat (second (first clauses))))
+                   (t `(if ,(rsxspv-flat (first (first clauses))) ,(rsxspv-flat (second (first clauses)))
+                           ,(rsxspv-flat (cons 'cond (rest clauses))))))))
+          (t (mapcar #'rsxspv-flat form))))
+
   (defun rsxspv-lane-map (insn)
     "-> lane params, the lane body, the source forms (LANE-MAP of its one
-     write); or nil when the semantics is not a result written from a lane
-     map of sources"
+     write, its LET and COND as a cover reads them); a constant written to
+     every component (VEC4-SPLAT of a constant) is a lane body of no source;
+     or nil when the semantics is not a result written from a lane map of
+     sources"
     (let ((v (lane-write (insn-body insn) '("VP-VEC-WRITE" "VP-SCA-WRITE" "FP-WRITE"))))
-      (and v (lane-map (canon (expand-fmap v)) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                       :operand-p #'source-leaf-p))))
+      (cond ((null v) nil)
+            ((and (consp v) (string= (symbol-name (car v)) "VEC4-SPLAT")
+                  (or (integerp (second v)) (and (consp (second v)) (eq (car (second v)) 'fconst))))
+             (values '(constant) (if (integerp (second v)) (second v) (f32-bits (float (third (second v)) 1.0))) '(nil)))
+            (t (multiple-value-bind (params body sources)
+                   (lane-map (canon (expand-fmap v)) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
+                             :operand-p #'source-leaf-p)
+                 (and params (values params (rsxspv-flat body) sources)))))))
+
+  (defun plan-ssa-shared (plan)
+    "PLAN as SSA (PLAN-SSA's form), a step that appears again in the plan its first variable"
+    (let ((out nil) (n 0) (seen nil))
+      (labels ((emit (p)
+                 (cond ((eq (car p) :leaf) (second p))
+                       ((cdr (assoc p seen :test #'equal)))
+                       (t (let ((args (mapcar #'emit (cddddr p)))
+                                (v (intern (format nil "%~D" (incf n)) :isel)))
+                            (push (list* v (second p) args) out)
+                            (push (cons p v) seen)
+                            v)))))
+        (emit plan)
+        (nreverse out))))
 
   (defun rsxspv-plans ()
     "for each RSX shader operation: (isa name cost ssa sources) with the SSA
@@ -87,7 +127,7 @@
                                    (destructuring-bind (i cost plan params sources) x
                                      (declare (ignore i))
                                      (list isa (insn-name insn) cost
-                                           (and cost (if (eq (car plan) :leaf) (list (list :leaf (second plan))) (plan-ssa plan)))
+                                           (and cost (if (eq (car plan) :leaf) (list (list :leaf (second plan))) (plan-ssa-shared plan)))
                                            (mapcar #'cons params sources)))
                                    (list isa (insn-name insn) nil nil nil))))
                            (isa-insn-list isa)))))

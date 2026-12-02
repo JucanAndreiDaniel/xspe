@@ -129,14 +129,14 @@ never matches (`FMin` and `FMax` are undefined on a NaN, so they are covered
 by a compare and a select; RSX `POW` is `2^(y log2 x)`, which is how the
 RSX computes it).
 
-Matched (46 of 112 operations; every covering verified against the RSX
+Matched (51 of 112 operations; every covering verified against the RSX
 semantics on 80 samples with zeros, infinities, NaNs and denormals):
 
 | Slot | Operations |
 |---|---|
-| VP vector | MOV MUL ADD MAD MIN MAX SLT SGE SEQ SGT SLE SNE FLR FRC SSG |
-| VP scalar | MOV RCP RSQ LG2 EX2 SIN COS |
-| FP | MOV MUL ADD MAD MIN MAX SLT SGE SLE SGT SNE SEQ FRC FLR RCP RSQ EX2 LG2 LRP COS SIN POW DIV DIVSQ |
+| VP vector | MOV MUL ADD MAD MIN MAX SLT SGE SEQ SGT SLE SNE FLR FRC SSG SFL STR |
+| VP scalar | MOV RCP RCC RSQ LG2 EX2 SIN COS |
+| FP | MOV MUL ADD MAD MIN MAX SLT SGE SLE SGT SNE SEQ FRC FLR RCP RSQ EX2 LG2 LRP COS SIN POW DIV DIVSQ SFL STR |
 
 The lane-wise steps around an operation are matched the same way. They
 are a fragment source's modifiers (saturation, absolute value, precision,
@@ -157,8 +157,7 @@ its lane function on every choice and on special and random lanes.
 | register reads and swizzles, the writeback's masks and conditions | shared by every operation; they are the semantics' own helpers spelt in SPIR-V |
 | DP2/DP3/DP4/DPH/DP2A, DST, LIT/LIF, EXP/LOG, NRM, REFL, BEM | not lane maps (lanes read other lanes); written over `SPS-DOT` and composites |
 | ARL | an integer result in the address registers |
-| RCC | a magnitude clamp keeping the sign (FSign) |
-| packing (PK*/UP*), DDX/DDY, texture samples, SFL/STR | no SPIR-V semantics to match (images, derivatives, packing) or constants |
+| packing (PK*/UP*), DDX/DDY, texture samples | no SPIR-V semantics to match (images, derivatives, packing) |
 | control flow | the VP's unstructured branches and calls become a dispatcher: a structured loop around a switch on the program counter, one case per basic block, an explicit return stack, a trip limit; straight-line code when there is no branch. The FP's IFE/LOOP/REP/BRK/RET/KIL are selections, loops, returns and kills in a body function |
 
 ### The stage interface

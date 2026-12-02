@@ -9,12 +9,15 @@ rsx-vpv vsge [16000] (%1 "OpFOrdLessThanEqual" (:|vp-src| 1) (:|vp-src| 0)) (%2 
 rsx-vpv vfrc [16006] (%1 (GLSL "Floor") (:|vp-src| 0)) (%2 "OpFSub" (:|vp-src| 0) %1)
 rsx-vpv vflr [12000] (%1 (GLSL "Floor") (:|vp-src| 0))
 rsx-vpv vseq [16000] (%1 "OpFOrdEqual" (:|vp-src| 0) (:|vp-src| 1)) (%2 "OpSelect" %1 1065353216 0)
+rsx-vpv vsfl [0] (:LEAF 0)
 rsx-vpv vsgt [16000] (%1 "OpFOrdLessThan" (:|vp-src| 1) (:|vp-src| 0)) (%2 "OpSelect" %1 1065353216 0)
 rsx-vpv vsle [16000] (%1 "OpFOrdLessThanEqual" (:|vp-src| 0) (:|vp-src| 1)) (%2 "OpSelect" %1 1065353216 0)
 rsx-vpv vsne [16000] (%1 "OpFOrdEqual" (:|vp-src| 0) (:|vp-src| 1)) (%2 "OpSelect" %1 0 1065353216)
+rsx-vpv vstr [0] (:LEAF 1065353216)
 rsx-vpv vssg [32000] (%1 "OpFOrdLessThan" 0 (:|vp-src| 0)) (%2 "OpFOrdLessThan" (:|vp-src| 0) 0) (%3 "OpSelect" %2 3212836864 (:|vp-src| 0)) (%4 "OpSelect" %1 1065353216 %3)
 rsx-vps smov [0] (:LEAF (:|vp-srcx| 2))
 rsx-vps srcp [12000] (%1 "OpFDiv" 1065353216 (:|vp-srcx| 2))
+rsx-vps srcc [132000] (%1 "OpFDiv" 1065353216 (:|vp-srcx| 2)) (%2 (GLSL "FAbs") %1) (%3 "OpFOrdLessThan" 1602405084 %2) (%4 "OpFOrdLessThan" %1 0) (%5 "OpSelect" %4 3749888732 1602405084) (%6 "OpFOrdLessThan" %2 528482301) (%7 "OpSelect" %4 2675965949 528482301) (%8 "OpSelect" %6 %7 %1) (%9 "OpSelect" %3 %5 %8)
 rsx-vps srsq [20015] (%1 (GLSL "FAbs") (:|vp-srcx| 2)) (%2 (GLSL "InverseSqrt") %1)
 rsx-vps slg2 [16015] (%1 (GLSL "Log2") (:|vp-srcx| 2))
 rsx-vps sex2 [16015] (%1 (GLSL "Exp2") (:|vp-srcx| 2))
@@ -39,14 +42,16 @@ rsx-fp rsq [20015] (%1 (GLSL "FAbs") (:|fp-srcx| 0)) (%2 (GLSL "InverseSqrt") %1
 rsx-fp ex2 [16015] (%1 (GLSL "Exp2") (:|fp-srcx| 0))
 rsx-fp lg2 [16015] (%1 (GLSL "Log2") (:|fp-srcx| 0))
 rsx-fp lrp [16024] (%1 "OpFMul" (:|fp-src| 0) (:|fp-src| 1)) (%2 "OpFSub" 1065353216 (:|fp-src| 0)) (%3 "OpFMul" %2 (:|fp-src| 2)) (%4 "OpFAdd" %1 %3)
+rsx-fp str [0] (:LEAF 1065353216)
+rsx-fp sfl [0] (:LEAF 0)
 rsx-fp fcos [16015] (%1 (GLSL "Cos") (:|fp-srcx| 0))
 rsx-fp fsin [16015] (%1 (GLSL "Sin") (:|fp-srcx| 0))
 rsx-fp pow [36036] (%1 (GLSL "Log2") (:|fp-srcx| 0)) (%2 "OpFMul" (:|fp-srcx| 1) %1) (%3 (GLSL "Exp2") %2)
 rsx-fp div [12000] (%1 "OpFDiv" (:|fp-src| 0) (:|fp-srcx| 1))
 rsx-fp divsq [52013] (%1 (GLSL "FAbs") (:|fp-src| 0)) (%2 "OpFOrdLessThan" 0 %1) (%3 (GLSL "FAbs") (:|fp-srcx| 1)) (%4 (GLSL "Sqrt") %3) (%5 "OpFDiv" (:|fp-src| 0) %4) (%6 "OpSelect" %2 %5 (:|fp-src| 0))
-rsx-vpv: 24 operations, 15 covered by SPIR-V operations; by hand: vnop vdp3 vdph vdp4 vdst varl vsfl vstr vtxl
-rsx-vps: 21 operations, 7 covered by SPIR-V operations; by hand: snop srcc sexp slog slit sbra sbri scal scli sret sbrb sclb spsh spop
-rsx-fp: 67 operations, 24 covered by SPIR-V operations; by hand: nop dp3 dp4 dst kil pk4 up4 ddx ddy tex txp txd lit str sfl pk2 up2 pkb upb pk16 up16 bem pkg upg dp2a txl txb texbem txpbem bemlum refl timeswtex dp2 nrm lif fenct fencb brk cal ife loop rep ret
+rsx-vpv: 24 operations, 17 covered by SPIR-V operations; by hand: vnop vdp3 vdph vdp4 vdst varl vtxl
+rsx-vps: 21 operations, 8 covered by SPIR-V operations; by hand: snop sexp slog slit sbra sbri scal scli sret sbrb sclb spsh spop
+rsx-fp: 67 operations, 26 covered by SPIR-V operations; by hand: nop dp3 dp4 dst kil pk4 up4 ddx ddy tex txp txd lit pk2 up2 pkb upb pk16 up16 bem pkg upg dp2a txl txb texbem txpbem bemlum refl timeswtex dp2 nrm lif fenct fencb brk cal ife loop rep ret
 tiles: 21, their normal forms agree with the SPIR-V semantics
-coverings: 46, verified on 80 samples each: 46
+coverings: 51, verified on 80 samples each: 51
 [exit 0]

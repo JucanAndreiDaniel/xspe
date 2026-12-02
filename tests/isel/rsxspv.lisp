@@ -71,9 +71,13 @@
             (cdr (first env)))))))
 
 (defun guest-lane (insn)
-  "-> params and the lane body of the RSX operation's semantics, as written"
-  (let* ((form (car (insn-body insn))) (v (canon (expand-fmap (second form)))) (parts (vmap-parts v)))
-    (values (second parts) (third parts))))
+  "-> params and the lane body of the RSX operation's semantics, as written (a constant written
+   to every component: no params, the constant's bits)"
+  (let* ((form (car (insn-body insn))) (w (second form)))
+    (if (and (consp w) (string= (symbol-name (car w)) "VEC4-SPLAT"))
+        (values nil (eval (second w)))
+        (let* ((v (canon (expand-fmap w))) (parts (vmap-parts v)))
+          (values (second parts) (third parts))))))
 
 (let ((covered 0) (verified 0) (bad nil))
   (dolist (p (rsxspv-plans))
