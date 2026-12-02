@@ -27,6 +27,15 @@
 (try-self "app zlib" t :compress t)
 (try-self "app older revision" t :revision (aref *app-rev* 5))
 (try-self "debug zlib" t :debug t :compress t)
+;; a segment that does not inflate (its Adler-32 one bit off): the loader names it and stops
+(stage-reset)
+(let* ((n (make-test-self elf-at self-at :debug t :compress t))
+       (segext (+ self-at (guest-ref self-ext-header segext (+ self-at #x20))))
+       (se (loop for i from 0 for e = (+ segext (* i (guest-sizeof self-segext)))
+                 when (/= (guest-ref self-segext size e) 0) return e))
+       (end (+ self-at (guest-ref self-segext offset se) (guest-ref self-segext size se) -1)))
+  (mem-write 8 end (logxor (mem-read 8 end) 1))
+  (check "debug zlib, a corrupt segment" (self-to-elf self-at n) ldr-e-inflate))
 (try-self "npdrm free" t :type 8 :revision *npdrm-revision* :license 3)
 (try-self "npdrm rap" t :type 8 :revision *npdrm-revision* :license 2
           :klicensee (hex-octets "5e4091e8993c2fba48deda9c6523c206"))

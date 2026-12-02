@@ -169,15 +169,23 @@
 
 ;;; ---- sections ------------------------------------------------------------------------------------
 
-(defun self-put-section (ph data n compressed)
+(defun self-put-section (idx data n compressed)
   "write the N bytes of segment data at DATA (plain now) for program header
-   PH into the ELF -> 0 or an error"
-  (declare (type u32 ph data) (type u64 n) (type u32 compressed))
-  (let ((out (+ *self-elf* (guest-ref elf64-phdr offset ph)))
-        (filesz (guest-ref elf64-phdr filesz ph)))
+   IDX into the ELF -> 0 or an error"
+  (declare (type u32 idx data) (type u64 n) (type u32 compressed))
+  (let* ((ph (self-phdr idx))
+         (out (+ *self-elf* (guest-ref elf64-phdr offset ph)))
+         (filesz (guest-ref elf64-phdr filesz ph)))
     (if (= compressed self-zlib)
         (let ((r (zlib-inflate data n out filesz)))
-          (cond ((< r 0) r)
+          (cond ((= r ldr-e-space)
+                 (say 0 "self: segment " (udec idx) ": its zlib stream of " (udec n)
+                      " bytes inflates to more than its " (udec filesz) " bytes (p_filesz)")
+                 r)
+                ((< r 0)
+                 (say 0 "self: segment " (udec idx) ": its zlib stream of " (udec n)
+                      " bytes is corrupt (inflating into " (udec filesz) " bytes)")
+                 r)
                 (t (guest-zero (+ out r) (- filesz r)) 0)))
         (progn (guest-move out data (min n filesz)) 0))))
 
@@ -208,8 +216,7 @@
               (aes-set-key (+ keys (* 16 k)) 128)
               (aes-set-iv (+ keys (* 16 v)))
               (aes-ctr (+ *self-src* off) size)))
-          (let ((r (self-put-section (self-phdr idx) (+ *self-src* off) size
-                                     (guest-ref meta-section compressed s))))
+          (let ((r (self-put-section idx (+ *self-src* off) size (guest-ref meta-section compressed s))))
             (when (< r 0) (return r))))))))
 
 (defun self-debug-sections ()
@@ -222,8 +229,7 @@
              (size (guest-ref self-segext size se)))
         (when (and (/= size 0) (>= off hsize))
           (unless (self-in-image off size) (return ldr-e-format))
-          (let ((r (self-put-section (self-phdr i) (+ *self-src* off) size
-                                     (guest-ref self-segext compression se))))
+          (let ((r (self-put-section i (+ *self-src* off) size (guest-ref self-segext compression se))))
             (when (< r 0) (return r))))))))
 
 ;;; ---- the whole -----------------------------------------------------------------------------------
