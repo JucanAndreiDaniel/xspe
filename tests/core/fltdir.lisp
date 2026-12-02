@@ -1,13 +1,14 @@
-;; The lowering of fadd, fsub, fmul and ffma on f32 and f64 in every rounding
-;; mode and of their fflags (lw_ieee's fdir helpers, tools/ctil/resolute/common/
-;; ctilrt.h) against the reference functions they stand for, called directly
-;; in the same program: random operands from the ranges where the helpers'
-;; choices change (zeros, subnormals and the smallest normals, around
-;; 2^(emin+p), around 1, near overflow, infinities and NaNs; significands all
-;; ones, one bit, a few top bits or random), and second and third operands
-;; near the first or near minus the product (cancellations, alignments, ties).
-;; Each mode as a constant and as a value read at run time. Lowered only
-;; (lower_fltdir): evaluated, both sides are the reference.
+;; The lowering of fadd, fsub, fmul, ffma, fdiv and fsqrt on f32 and f64 in
+;; every rounding mode, and of their fflags (lw_ieee's fdir helpers,
+;; tools/ctil/resolute/common/ctilrt.h), against the reference functions they
+;; stand for, called in the same program: random operands from the ranges
+;; where the helpers' choices change (zeros, subnormals and the smallest
+;; normals, around 2^(emin+p), around 1, near overflow, infinities and NaNs;
+;; significands all ones, one bit, a few top bits or random), second and third
+;; operands near the first or near minus the product (cancellations,
+;; alignments, ties), square roots mostly of positive numbers. Each mode as a
+;; constant and as a value read at run time. Lowered only (lower_fltdir):
+;; evaluated, both sides are the reference.
 (in-package :core)
 
 (defvar *fd-state* #x9E3779B97F4A7C15)
@@ -103,7 +104,9 @@
 (defmacro fd-define (name op ref fmt n)
   (let ((w (if (eq fmt :f32) 32 64)))
     `(defun ,name ()
-       (let* ((a (fd-operand ,w))
+       (let* ((a ,(if (= n 1)
+                      `(let ((x (fd-operand ,w))) (if (= (bit-field (fd-rand) 0 2) 0) x (fabs ,fmt x)))
+                      `(fd-operand ,w)))
               (b (if (= (bit-at (fd-rand) 0) 0) (fd-operand ,w) (fd-near ,w a)))
               (c ,(if (= n 3)
                       `(if (= (bit-at (fd-rand) 0) 0)
@@ -112,22 +115,30 @@
                       0)))
          (declare (type (unsigned-byte ,w) a b c))
          (setf (aref *fd-ops* 0) a (aref *fd-ops* 1) b (aref *fd-ops* 2) c)
-         ,(if (= n 3) `(fd-check ,op ,ref ,fmt a b c) `(fd-check ,op ,ref ,fmt a b))))))
+         ,(case n
+            (1 `(fd-check ,op ,ref ,fmt a))
+            (2 `(fd-check ,op ,ref ,fmt a b))
+            (t `(fd-check ,op ,ref ,fmt a b c)))))))
 
 (fd-define fd-add32 fadd ieee-add :f32 2)
 (fd-define fd-sub32 fsub ieee-sub :f32 2)
 (fd-define fd-mul32 fmul ieee-mul :f32 2)
 (fd-define fd-fma32 ffma ieee-fma :f32 3)
+(fd-define fd-div32 fdiv ieee-div :f32 2)
+(fd-define fd-sqrt32 fsqrt ieee-sqrt :f32 1)
 (fd-define fd-add64 fadd ieee-add :f64 2)
 (fd-define fd-sub64 fsub ieee-sub :f64 2)
 (fd-define fd-mul64 fmul ieee-mul :f64 2)
 (fd-define fd-fma64 ffma ieee-fma :f64 3)
+(fd-define fd-div64 fdiv ieee-div :f64 2)
+(fd-define fd-sqrt64 fsqrt ieee-sqrt :f64 1)
 
 (defconstant +fd-sets+ 100000)
 
 (define-entry main "main" ()
   (dotimes (i +fd-sets+)
-    (fd-add32) (fd-sub32) (fd-mul32) (fd-fma32) (fd-add64) (fd-sub64) (fd-mul64) (fd-fma64))
+    (fd-add32) (fd-sub32) (fd-mul32) (fd-fma32) (fd-div32) (fd-sqrt32)
+    (fd-add64) (fd-sub64) (fd-mul64) (fd-fma64) (fd-div64) (fd-sqrt64))
   (host-write-dec +fd-sets+)
   (host-write-string " operand sets per operation and format, ")
   (host-write-dec *fd-checks*)

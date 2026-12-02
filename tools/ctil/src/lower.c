@@ -2747,8 +2747,8 @@ static cv flt_arith(cv *v, int n, char op, L form)
  * they lower to the inline functions of ctilrt.h ("IEEE primitives") on the
  * bits, which return the kit's default NaN for a NaN result. The C is
  * compiled without contraction (ctilrt.h's FP_CONTRACT pragma, and
- * -ffp-contract=off). FADD, FSUB, FMUL and FFMA in the other modes, and their
- * FFLAGS, take the fdir helpers below. Anything else expands to the
+ * -ffp-contract=off). FADD, FSUB, FMUL, FFMA, FDIV and FSQRT in the other modes,
+ * and their FFLAGS, take the fdir helpers below. Anything else expands to the
  * reference. */
 
 static int core_sym(L s, const char *name)
@@ -2761,7 +2761,7 @@ static int kw_is(L x, const char *name) { return SYMBOLP(x) && is_keyword(x) && 
 /* 32 for :F32, 64 for :F64, else 0 */
 static int ieee_width(L x) { return kw_is(x, "F32") ? 32 : kw_is(x, "F64") ? 64 : 0; }
 
-/* FADD, FSUB, FMUL and FFMA on f32 and f64 in another mode than :RNE and :RNA
+/* FADD, FSUB, FMUL, FFMA, FDIV and FSQRT on f32 and f64 in another mode than :RNE and :RNA
  * (a constant :RTZ, :RUP or :RDN, or a mode read from the state), and their
  * FFLAGS in those modes and :RNE, lower to ctilrt.h's fdir helpers: the result
  * and the flags from the host's round to nearest even result and the sign of
@@ -2776,7 +2776,9 @@ static L s_ieee_dir; /* %IEEE-DIR, uninterned: only ieee_dir_form makes it */
 static const struct {
 	const char *name, *cname;
 	int nargs;
-} ieee_dir_ops[] = {{"FADD", "add", 2}, {"FSUB", "sub", 2}, {"FMUL", "mul", 2}, {"FFMA", "fma", 3}};
+} ieee_dir_ops[] = {{"FADD", "add", 2}, {"FSUB", "sub", 2}, {"FMUL", "mul", 2},
+		     {"FFMA", "fma", 3}, {"FDIV", "div", 2}, {"FSQRT", "sqrt", 1}};
+#define IEEE_DIR_NOPS ((int)(sizeof ieee_dir_ops / sizeof ieee_dir_ops[0]))
 
 /* the code of the rounding mode keyword rm, -1 for an expression, -2 for
    another keyword (the reference's expansion names it) */
@@ -2800,10 +2802,10 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 	L a = flags ? CDR(CDR(form)) : CDR(form), op = flags ? car(CDR(form)) : CAR(form);
 	L binds = NIL, gs = NIL, ref, rm, rmarg, dir, r, x;
 	int k, w, n, code, out = 0, len = list_length(a), i;
-	for (k = 0; k < 4; k++)
+	for (k = 0; k < IEEE_DIR_NOPS; k++)
 		if (core_sym(op, ieee_dir_ops[k].name))
 			break;
-	if (k == 4 || !(w = ieee_width(car(a))))
+	if (k == IEEE_DIR_NOPS || !(w = ieee_width(car(a))))
 		return NULL;
 	n = ieee_dir_ops[k].nargs;
 	for (i = 0, x = a; i < n + 2 && CONSP(x); i++)
@@ -2906,7 +2908,7 @@ static cv lw_ieee(fctx *c, L form, int *handled)
 		int flags = core_sym(op, "FFLAGS");
 		L r = memo_get(form, 3);
 		if (!r && (flags || core_sym(op, "FADD") || core_sym(op, "FSUB") || core_sym(op, "FMUL") ||
-			   core_sym(op, "FFMA"))) {
+			   core_sym(op, "FFMA") || core_sym(op, "FDIV") || core_sym(op, "FSQRT"))) {
 			r = ieee_dir_form(c, form, flags);
 			if (r)
 				memo_put(form, 3, r);

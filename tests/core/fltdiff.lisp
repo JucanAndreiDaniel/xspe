@@ -4,8 +4,9 @@
 ;; rounding, as the host detects it) compared (core_fltdiff: ctil --eval
 ;; with run.lisp calling main, the reference; lower_fltdiff: the same as C,
 ;; where round to nearest even lowers to the host's C operations, fadd, fsub,
-;; fmul and ffma in the other modes to ctilrt.h's fdir helpers, and the rest to
-;; the reference). Prints the cases per operation and the differences, if any.
+;; fmul, ffma, fdiv and fsqrt in the other modes to ctilrt.h's fdir helpers,
+;; and the rest to the reference). Prints the cases per operation and the
+;; differences, if any.
 (in-package :core)
 
 (defvar *flt-seen* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))

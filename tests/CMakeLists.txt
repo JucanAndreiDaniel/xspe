@@ -190,8 +190,8 @@ xspe_lower_test(norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${CMAKE_CURRENT_S
 # The IEEE primitives against the host's C floats: tests/core/fltdiff.c
 # writes random cases in each rounding mode with the host's results and
 # flags, checked evaluated (the reference) and lowered (the native C of
-# round to nearest even, ctilrt.h's fdir helpers for fadd, fsub, fmul and
-# ffma in the other modes, the reference otherwise).
+# round to nearest even, ctilrt.h's fdir helpers for fadd, fsub, fmul, ffma,
+# fdiv and fsqrt in the other modes, the reference otherwise).
 set(flt_cases ${CMAKE_CURRENT_BINARY_DIR}/core/fltcases.lisp)
 add_test(NAME core_fltdiff_cases
     COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} "-DFLAGS=${XSPE_NATIVE_CFLAGS};${xspe_strict_fp}"
@@ -200,7 +200,7 @@ set_tests_properties(core_fltdiff_cases PROPERTIES FIXTURES_SETUP flt_cases)
 xspe_eval_test(core_fltdiff ${XSPE_CORE} ${flt_cases} ${xspe_tests}/core/fltdiff.lisp ${xspe_tests}/core/run.lisp)
 xspe_lower_test(fltdiff ${XSPE_CORE} ${flt_cases} ${xspe_tests}/core/fltdiff.lisp)
 set_tests_properties(core_fltdiff lower_fltdiff PROPERTIES FIXTURES_REQUIRED flt_cases)
-# ctil's directed-rounding lowering of fadd, fsub, fmul and ffma against the reference
+# ctil's directed-rounding lowering of fadd, fsub, fmul, ffma, fdiv and fsqrt against the reference
 xspe_lower_test(fltdir ${XSPE_CORE} ${xspe_tests}/core/fltdir.lisp)
 
 # Everything at once (the packages keep the areas apart).

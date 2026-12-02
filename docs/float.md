@@ -127,35 +127,41 @@ every compile of generated C (the build's `add_compile_options`, and each
 test script's own command line), and `FLT_EVAL_METHOD` 0 checked at compile
 time (no x87 excess precision).
 
-`fadd` `fsub` `fmul` `ffma` on `:f32` and `:f64` in the other modes (a
-constant `:rtz`, `:rup` or `:rdn`, or a mode read from the state), and their
-`fflags` in those modes and `:rne`, lower to `ctilrt.h`'s `fdir` helpers,
-with the reference as the fallback the helper takes at run time:
+`fadd` `fsub` `fmul` `ffma` `fdiv` `fsqrt` on `:f32` and `:f64` in the
+other modes (a constant `:rtz`, `:rup` or `:rdn`, or a mode read from the
+state), and their `fflags` in those modes and `:rne`, lower to `ctilrt.h`'s
+`fdir` helpers, with the reference as the fallback the helper takes at run
+time:
 
 * the host's round to nearest even result `s` and the sign of the exact
   error `x - s` from an error-free transform: Fast2Sum for a sum, the fused
-  multiply-add `fma(a, b, -s)` for a product, and Boldo and Muller's ErrFma
-  for a fused multiply-add [BoldoMuller11], which splits `x - s` into a sum
-  whose inner part is exact;
+  multiply-add `fma(a, b, -s)` for a product, the remainders `a - s*b` and
+  `a - s*s` (floats, so `fma` gives them exactly) for a quotient and a square
+  root, and Boldo and Muller's ErrFma for a fused multiply-add
+  [BoldoMuller11], which splits `x - s` into a sum whose inner part is exact;
 * `s` moved one unit in the last place toward `x` where the mode rounds `x`
   to that neighbour: when `x > s` in `:rup`, `x < s` in `:rdn`, `|x| < |s|`
   in `:rtz`; and an exact zero sum made -0 in `:rdn` unless both operands
   are +0;
 * the flags from the same parts: invalid from the operands of a NaN result,
-  inexact from a nonzero error;
+  divide-by-zero for a finite nonzero number by zero, inexact from a nonzero
+  error;
 * the reference where the helper cannot be sure: a result at the largest
-  finite value or past it (a directed mode may round past it), a product
-  under 2^(emin + p) (its error may fall below the subnormals, the result may
-  be tiny; a tiny sum is exact and needs no bound), and for `ffma` such a
-  result, a product or addend above 2^(emax - 1), or ErrFma's intermediate
-  sums under its Theorem 2's bounds. Inside those
+  finite value or past it (a directed mode may round past it), a product, a
+  quotient or a root's operand under 2^(emin + p) (an error may fall below the
+  subnormals, the result may be tiny; a tiny sum is exact and needs no bound),
+  a quotient whose remainder may not be a float (a subnormal divisor, or the
+  exponents of quotient and divisor summing under emin + p - 1), and for
+  `ffma` a result under 2^(emin + p), a product or addend above
+  2^(emax - 1), or ErrFma's intermediate sums under its Theorem 2's bounds.
+  Inside those
   bounds nothing overflows or is tiny, so the flags do not depend on when
   tininess is detected; `:rna` and mode codes above 4 always take the
   reference.
 
 The mode as a value is read once, at run time, by the helper. Everything else
-(`:rna`, f16/bf16, `fdiv` and `fsqrt` outside `:rne`, the other `fflags`,
-`frem`, `fcvt-to-int`, ...) lowers from the reference. No `fesetround` is
+(`:rna`, f16/bf16, the other `fflags`, `frem`, `fcvt-to-int`, ...) lowers
+from the reference. No `fesetround` is
 used: the reference is exact and keeps the generated code free of global float
 state.
 
@@ -173,8 +179,8 @@ state.
   result and flags (tininess after rounding, as x86 detects it);
   `tests/core/fltdiff.lisp` checks each primitive and its `fflags`,
   evaluated (the reference) and lowered (native C in round to nearest even,
-  the `fdir` helpers for `fadd` `fsub` `fmul` `ffma` in the other modes, the
-  reference for the rest).
+  the `fdir` helpers for `fadd` `fsub` `fmul` `ffma` `fdiv` `fsqrt` in the
+  other modes, the reference for the rest).
 * `lower_fltdir` (`tests/core/fltdir.lisp`): the `fdir` helpers against the
   reference functions, called in the same lowered program, on operands drawn
   where the helpers' choices change (subnormals, around 2^(emin + p), near
