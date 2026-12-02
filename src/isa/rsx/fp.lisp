@@ -228,6 +228,11 @@
            (let ((w (vec4-ref (shade-in sh 0) 3))) (fmap (x) (fmul :f32 :rne x w) v)))
           (t v))))
 
+(defvec fp-operand-value ((raw vec4) (sel (unsigned-byte 8)) (prec (unsigned-byte 3)) (abs (unsigned-byte 1))
+                          (neg (unsigned-byte 1)))
+  "a source's register RAW swizzled by SEL, with its precision PREC, made absolute (ABS), negated (NEG)"
+  (vmap 32 (lambda (x) (fp-operand-lane x prec abs neg)) (vec4-swizzle raw sel)))
+
 (defun fp-operand (sh insn k)
   "source K (0..2) of INSN: the register, swizzled, its precision modifier,
    absolute, negated"
@@ -251,7 +256,7 @@
                 (otherwise 0)))
          (prec (if (and (= type 0) (= fp16 1) (= prec 1)) 0 prec))
          (neg (ldb (byte 1 17) operand)))
-    (vmap 32 (lambda (x) (fp-operand-lane x prec abs neg)) (vec4-swizzle raw (ldb (byte 8 9) operand)))))
+    (fp-operand-value raw (ldb (byte 8 9) operand) prec abs neg)))
 
 (defmacro fp-src (k) `(fp-operand cpu insn ,k))
 (defmacro fp-srcx (k) `(vec4-swizzle (fp-operand cpu insn ,k) 0))
@@ -274,6 +279,12 @@
   (declare (type u8 op))
   (or (= op #x39) (= op #x09) (= op #x08) (= op #x22) (= op #x23) (= op #x36) (= op #x10)
       (= op #x1E) (= op #x3C) (= op #x1D)))
+
+(defun fp-merge (sh insn old v)
+  "the register OLD with the result V written in the lanes of the write mask where the condition holds"
+  (declare (type shade sh) (type (unsigned-byte 128) insn) (type vec4 old v))
+  (shade-write-merge old v (ldb (byte 4 105) insn) (shade-cc sh (ldb (byte 1 95) insn)) (ldb (byte 8 85) insn)
+                     (ldb (byte 3 82) insn) 1))
 
 (defun fp-write-result (sh insn v)
   "the result V: scaled, to the destination register (R or H, masked, under
@@ -303,7 +314,7 @@
                                    (logior (sh-cc-taint sh) (ash 1 ccm)))))
       (if (= (ldb (byte 1 126) insn) 1)
           (when (= setcc 1)
-            (shade-set-cc sh ccm (vec4-merge (shade-cc sh ccm) v mask)))
+            (shade-set-cc sh ccm (fp-merge sh insn (shade-cc sh ccm) v)))
           (let* ((dh (ldb (byte 1 103) insn)) (prec (ldb (byte 2 118) insn))
                  (sat (ldb (byte 1 127) insn)) (ex (if (fp-exempt-p (fp-opcode insn)) 1 0))
                  (v (vmap 32 (lambda (x) (fp-result-lane x scale dh prec sat ex)) result))
@@ -315,11 +326,11 @@
                   (unless (= (logior (logand taint mask) cond-taint) 0)
                     (setf (aref (sh-taint sh) (ash dreg -1)) #xF)))
                 (progn
-                  (shade-set-temp sh dreg (vec4-merge (shade-temp sh dreg) v mask))
+                  (shade-set-temp sh dreg (fp-merge sh insn (shade-temp sh dreg) v))
                   (setf (aref (sh-taint sh) dreg)
                         (logior (logand (aref (sh-taint sh) dreg) (lognot mask)) (logand taint mask) cond-taint))))
             (when (= setcc 1)
-              (shade-set-cc sh ccm (vec4-merge (shade-cc sh ccm) v mask)))))
+              (shade-set-cc sh ccm (fp-merge sh insn (shade-cc sh ccm) v)))))
       nil)))
 
 (defmacro fp-write (v) `(fp-write-result cpu insn ,v))

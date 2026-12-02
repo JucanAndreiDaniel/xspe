@@ -127,6 +127,28 @@
          (declare (type u32 ,@params))
          ,@forms))))
 
+;; (defvec name ((v vec4) (choice (unsigned-byte n)) ...) "doc" body): a
+;; vec4 function of the shading vocabulary, the translator's steps on whole
+;; vectors (an operand's swizzle and modifiers, a result's masked and
+;; conditional write): the function NAME, and its body kept in *SHADE-VECS*
+;; for the pairs, which cover it with their vector operations. Its body is
+;; written as a cover reads it: VEC4-SWIZZLE and VEC4-MERGE with masks of
+;; choices or SHADE-COND-MASK, VMAPs of lane functions, and IF over the
+;; choices alone.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *shade-vecs* nil "((name params body) ...): the DEFVECs, the last first; a parameter (name type)"))
+
+(defmacro defvec (name params &body body)
+  (let* ((doc (and (stringp (car body)) (cdr body) (car body))) (forms (if doc (cdr body) body)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *shade-vecs* (cons (list ',name ',params ',(if (cdr forms) `(progn ,@forms) (car forms)))
+                                  (remove ',name *shade-vecs* :key #'first))))
+       (defun ,name ,(mapcar #'first params)
+         ,@(and doc (list doc))
+         (declare ,@(mapcar (lambda (p) `(type ,(second p) ,(first p))) params))
+         ,@forms))))
+
 ;; (fmap (a b ...) expr va vb ...): a lane-wise float operation; each
 ;; parameter is lane i of its vector (single float bits), EXPR gives the
 ;; lane's bits, written with the IEEE primitives
@@ -205,20 +227,41 @@
         ((= (flt :f32 x 0) 1) (fconst :f32 -1.0))
         (t (if (fnan-p :f32 x) 0 x))))
 
+(deflane shade-cond-lane (f code)
+  "1 when the lane F compares with 0 as CODE asks (bit 0 less, 1 equal, 2
+   greater; 1 to 6), else 0. Ordered: a NaN is in no relation, and less or
+   greater is not equal and not a NaN."
+  (if (= code 1) (flt :f32 f 0)
+      (if (= code 2) (feq :f32 f 0)
+          (if (= code 3) (fle :f32 f 0)
+              (if (= code 4) (flt :f32 0 f)
+                  (if (= code 5) (- 1 (logior (funord :f32 f 0) (feq :f32 f 0)))
+                      (fle :f32 0 f)))))))
+
 (defun shade-cond-mask (cc sel lt eq gt)
   "the 4-bit lane mask of the condition register CC (swizzled by SEL): lane k
-   is set when its value compares with 0 as LT, EQ, GT ask (all three: always;
-   none: never). A NaN is in no relation (except for always)."
+   is set when its value compares with 0 as LT, EQ, GT ask (SHADE-COND-LANE;
+   all three: always, none: never)"
   (declare (type vec4 cc) (type (unsigned-byte 8) sel) (type (unsigned-byte 1) lt eq gt))
-  (let ((c (vec4-swizzle cc sel)) (m 0))
+  (let ((code (logior lt (ash eq 1) (ash gt 2))) (c (vec4-swizzle cc sel)) (m 0))
     (declare (type (unsigned-byte 4) m))
-    (when (= (+ lt eq gt) 3)
-      (return-from shade-cond-mask 15))
-    (dotimes (k 4 m)
-      (let ((f (lane 32 c k)))
-        (when (or (and (= lt 1) (= (flt :f32 f 0) 1)) (and (= eq 1) (= (feq :f32 f 0) 1))
-                  (and (= gt 1) (= (flt :f32 0 f) 1)))
-          (setq m (logior m (ash 1 k))))))))
+    (cond ((= code 7) 15)
+          ((= code 0) 0)
+          (t (dotimes (k 4 m)
+               (when (= (shade-cond-lane (lane 32 c k) code) 1)
+                 (setq m (logior m (ash 1 k)))))))))
+
+(defvec shade-write-merge ((old vec4) (new vec4) (mask (unsigned-byte 4)) (cc vec4) (csel (unsigned-byte 8))
+                           (code (unsigned-byte 3)) (condp (unsigned-byte 1)))
+  "a masked write's register: NEW in the lanes of MASK where the condition
+   holds, OLD elsewhere; the condition is CC (swizzled by CSEL) against 0 as
+   CODE asks (SHADE-COND-MASK), and none when CONDP is 0"
+  (if (or (= condp 0) (= code 7))
+      (vec4-merge old new mask)
+      (if (= code 0)
+          old
+          (vec4-merge old new (logand mask (shade-cond-mask cc csel (ldb (byte 1 0) code) (ldb (byte 1 1) code)
+                                                            (ldb (byte 1 2) code)))))))
 
 ;;; ---- the interface of a stage ---------------------------------------------------------------------
 

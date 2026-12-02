@@ -86,6 +86,13 @@
           (ldb (byte 9 0) (+ csrc a)))
         (if (< csrc 468) csrc 512))))
 
+(defvec vp-operand-value ((raw vec4) (sel (unsigned-byte 8)) (abs (unsigned-byte 1)) (neg (unsigned-byte 1)))
+  "a source's register RAW swizzled by SEL, made absolute (ABS), negated (NEG)"
+  (fmap (x) (if (= neg 1)
+                (fneg :f32 (if (= abs 1) (fabs :f32 x) x))
+                (if (= abs 1) (fabs :f32 x) x))
+        (vec4-swizzle raw sel)))
+
 (defun vp-operand (sh insn operand abs)
   "the value of a source OPERAND (17 bits) of INSN, swizzled, made absolute (ABS) and negated"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type (unsigned-byte 17) operand) (type u1 abs))
@@ -94,10 +101,8 @@
                 (1 (shade-temp sh (ldb (byte 6 2) operand)))
                 (2 (shade-in sh (ldb (byte 4 72) insn)))
                 (3 (let ((c (vp-const-index sh insn))) (if (= c 512) 0 (shade-const sh c))))
-                (otherwise 0)))
-         (v (vec4-swizzle raw (vp-swizzle-sel operand)))
-         (v (if (= abs 1) (fmap (x) (fabs :f32 x) v) v)))
-    (if (= (ldb (byte 1 16) operand) 1) (fmap (x) (fneg :f32 x) v) v)))
+                (otherwise 0))))
+    (vp-operand-value raw (vp-swizzle-sel operand) abs (ldb (byte 1 16) operand))))
 
 ;; source k of the instruction (inside a DEFVP body: the fields are bound)
 (defmacro vp-src (k)
@@ -123,10 +128,11 @@
     (shade-cond-mask (shade-cc sh (ldb (byte 1 121) insn)) (vp-cond-sel insn)
                      (ldb (byte 1 0) cond) (ldb (byte 1 1) cond) (ldb (byte 1 2) cond))))
 
-(defun vp-write-mask (sh insn mask)
-  "MASK (bit k = component k) where a conditional write's condition holds"
-  (declare (type shade sh) (type (unsigned-byte 128) insn) (type (unsigned-byte 4) mask))
-  (if (= (ldb (byte 1 109) insn) 1) (logand mask (vp-cond-lanes sh insn)) mask))
+(defun vp-merge (sh insn old v mask)
+  "the register OLD with the result V written in the lanes of MASK where a conditional write's condition holds"
+  (declare (type shade sh) (type (unsigned-byte 128) insn) (type vec4 old v) (type (unsigned-byte 4) mask))
+  (shade-write-merge old v mask (shade-cc sh (ldb (byte 1 121) insn)) (vp-cond-sel insn) (ldb (byte 3 106) insn)
+                     (ldb (byte 1 109) insn)))
 
 (defun vp-sat (insn v)
   (declare (type (unsigned-byte 128) insn) (type vec4 v))
@@ -137,16 +143,16 @@
    the condition register; write mask x y z w = D3 bits 16..13"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type vec4 v))
   (let* ((v (vp-sat insn v))
-         (mask (vp-write-mask sh insn (logior (ldb (byte 1 16) insn) (ash (ldb (byte 1 15) insn) 1)
-                                              (ash (ldb (byte 1 14) insn) 2) (ash (ldb (byte 1 13) insn) 3))))
+         (mask (logior (ldb (byte 1 16) insn) (ash (ldb (byte 1 15) insn) 1)
+                       (ash (ldb (byte 1 14) insn) 2) (ash (ldb (byte 1 13) insn) 3)))
          (dtmp (ldb (byte 6 111) insn)) (dst (ldb (byte 5 2) insn)) (vres (ldb (byte 1 126) insn)))
     (unless (= dtmp 63)
-      (shade-set-temp sh dtmp (vec4-merge (shade-temp sh dtmp) v mask)))
+      (shade-set-temp sh dtmp (vp-merge sh insn (shade-temp sh dtmp) v mask)))
     (when (and (= vres 1) (< dst 16))
-      (shade-set-out sh dst (vec4-merge (shade-out sh dst) v mask)))
+      (shade-set-out sh dst (vp-merge sh insn (shade-out sh dst) v mask)))
     (when (and (= dtmp 63) (= vres 0))
       (let ((c (ldb (byte 1 121) insn)))
-        (shade-set-cc sh c (vec4-merge (shade-cc sh c) v mask))))
+        (shade-set-cc sh c (vp-merge sh insn (shade-cc sh c) v mask))))
     nil))
 
 (defun vp-write-sca (sh insn v)
@@ -154,13 +160,13 @@
    vector slot has it), else to the condition register; mask = D3 bits 20..17"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type vec4 v))
   (let* ((v (vp-sat insn v))
-         (mask (vp-write-mask sh insn (logior (ldb (byte 1 20) insn) (ash (ldb (byte 1 19) insn) 1)
-                                              (ash (ldb (byte 1 18) insn) 2) (ash (ldb (byte 1 17) insn) 3))))
+         (mask (logior (ldb (byte 1 20) insn) (ash (ldb (byte 1 19) insn) 1)
+                       (ash (ldb (byte 1 18) insn) 2) (ash (ldb (byte 1 17) insn) 3)))
          (stmp (ldb (byte 6 7) insn)) (dst (ldb (byte 5 2) insn)) (vres (ldb (byte 1 126) insn)))
-    (cond ((/= stmp 63) (shade-set-temp sh stmp (vec4-merge (shade-temp sh stmp) v mask)))
-          ((= vres 0) (when (< dst 16) (shade-set-out sh dst (vec4-merge (shade-out sh dst) v mask))))
+    (cond ((/= stmp 63) (shade-set-temp sh stmp (vp-merge sh insn (shade-temp sh stmp) v mask)))
+          ((= vres 0) (when (< dst 16) (shade-set-out sh dst (vp-merge sh insn (shade-out sh dst) v mask))))
           (t (let ((c (ldb (byte 1 121) insn)))
-               (shade-set-cc sh c (vec4-merge (shade-cc sh c) v mask)))))
+               (shade-set-cc sh c (vp-merge sh insn (shade-cc sh c) v mask)))))
     nil))
 
 (defmacro vp-vec-write (v) `(vp-write-vec cpu insn ,v))
@@ -228,9 +234,9 @@
   (vp-vec-write (fmap (a b) (if (= (fle :f32 b a) 1) (fconst :f32 1.0) 0) (vp-src 0) (vp-src 1))))
 (defvp vec varl #x0D "Address register (D0 dtmp bit 0) := floor(source 0) as integers"
   (let ((a (vp-src 0)) (r (ldb (byte 1 0) dtmp)) (mask (logior vmx (ash vmy 1) (ash vmz 2) (ash vmw 3))))
-    (shade-set-addr cpu r (vec4-merge (shade-addr cpu r)
-                                      (fmap (x) (wrap 32 (fcvt-to-int :f32 :rdn x -4611686018427387904 4611686018427387904)) a)
-                                      (vp-write-mask cpu insn mask)))))
+    (shade-set-addr cpu r (vp-merge cpu insn (shade-addr cpu r)
+                                    (fmap (x) (wrap 32 (fcvt-to-int :f32 :rdn x -4611686018427387904 4611686018427387904)) a)
+                                    mask))))
 (defvp vec vfrc #x0E "Fraction: x - floor(x)"
   (vp-vec-write (fmap (a) (fsub :f32 :rne a (fround-int :f32 :rdn a)) (vp-src 0))))
 (defvp vec vflr #x0F "Floor" (vp-vec-write (fmap (a) (fround-int :f32 :rdn a) (vp-src 0))))
