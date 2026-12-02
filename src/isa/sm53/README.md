@@ -23,7 +23,7 @@ the Sail's comment's word (`cc`, `x`, `avg`, `lut`), else the place (`b47`
 one bit, `f48w2` two bits from 48). A field the Sail does not read but the
 translator's C does is added by the names file (`+LDG 45:1 e`).
 
-Sources: ScarletNX `src/nx/gpu/shader/sail/*.sail`, `sm53.decode` (its
+Sources ([SCARLETNX], [EDEN], docs/refs.md): ScarletNX `src/nx/gpu/shader/sail/*.sail`, `sm53.decode` (its
 encodings are Eden's `maxwell.inc`, GPL-2.0-or-later), and the translator
 functions the Sail calls (`emit_int.c`, `registers.c`, `emit_memory.c`).
 The Sail describes ScarletNX's translator, not the hardware: where they

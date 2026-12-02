@@ -13,7 +13,7 @@ A scaffold so far: no semantics are written.
 | `gen/stubs.lisp` | not loaded: each form's Sail as a comment and a `(todo)` body |
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate |
 
-Sources: ScarletNX `src/nx/gpu/shader/sail/sm86.sail`, `sm86.decode` (its
+Sources ([SCARLETNX], [NAK], docs/refs.md): ScarletNX `src/nx/gpu/shader/sail/sm86.sail`, `sm86.decode` (its
 encodings are Mesa NAK's, MIT, and CuAssembler's records), and the
 operand decode of `sm86_decode.c`. The Sail describes ScarletNX's
 translator, not the hardware.

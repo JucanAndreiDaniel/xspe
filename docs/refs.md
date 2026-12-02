@@ -210,6 +210,48 @@ they belong to.
   commit `1c9166066c3ab9ad089a4d12088acaa9476df4b6` (`index.html`):
   the PS2's memory maps (EE, IOP), registers, DMAC, GIF, VIF, SIF.
 
+### AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)
+
+- **[SCARLETNX]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
+  `6954af4202ee3073a3ea4f6effdac90cdfbe9f09` (2026-11-29),
+  GPL-3.0-or-later. The Sail and the decode files that `tools/sailscaf`
+  reads (docs/a64-from-sail.md): `src/common/cpu/aarch64/sail/a64.sail`
+  (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;
+  `src/nx/gpu/shader/sail/*.sail` with `sm53.roots` and `sm86.roots`;
+  `src/nx/gpu/shader/sm53.decode` (its encodings are [EDEN]'s) and
+  `sm86.decode` (its encodings are [NAK]'s). `tools/sailscaf/parse.c` and
+  `sailgen.h` are ScarletNX's `tools/sailgen` front end, copied unchanged.
+  src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
+  forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
+  sailscaf writes from this commit, byte for byte. The input is not pinned
+  (`XSPE_SCARLETNX_DIR`): a later commit is cited here when a regeneration
+  changes a file.
+- **[SAILARM]** sail-arm, https://github.com/rems-project/sail-arm, commit
+  `5416ef6b43e9527c38dc71fb752259c1d01a47e1`, the Armv9.4-A model
+  (`arm-v9.4-a/src/instrs64.sail`, `v8_base.sail`): Arm's ASL translated to
+  Sail, copyright Arm Limited and its authors, BSD-3-Clause-Clear.
+  [SCARLETNX]'s `a64.sail` is the part of it that its subsets reach, copied
+  as it is. The A64 decode clauses (the encodings of src/isa/a64/gen) and
+  the pseudocode the semantics in src/isa/a64 are written from.
+- **[EDEN]** Eden, https://git.eden-emu.dev/eden-emu/eden, commit
+  `33bd5c78d6f4d97e7c7d6167096e798b82da2c54`,
+  `src/shader_recompiler/frontend/maxwell/maxwell.inc` (copyright 2021
+  yuzu Emulator Project, GPL-2.0-or-later). The Maxwell (SM53) opcode
+  patterns of [SCARLETNX]'s `sm53.decode`, and through it of
+  src/isa/sm53/gen/enc.lisp. Checked: each of the 257 patterns of
+  `sm53.decode` whose name maps to one of `maxwell.inc`'s (`_R` `_reg`,
+  `_C` `_cbuf`, `_I` `_imm`) has the same bits at this commit; the other
+  nine are SHF and LEA under other names.
+- **[NAK]** Mesa's NAK, the NVIDIA compiler of Mesa,
+  `src/nouveau/compiler/nak/sm70_encode.rs` (the encoder of SM70 to SM89)
+  and `sph.rs`, copyright 2022-2023 Collabora, Ltd., MIT; read in the
+  scarletnx/mesa fork at commit `ddccd84425715d8b60525627bcd526800b863235`
+  (the file last changed in `3c253c7f2363f07bff5167cc6a51148333fc55f3`).
+  The SM86 opcodes and operand fields of [SCARLETNX]'s `sm86.decode`, and
+  through it of src/isa/sm86/gen/enc.lisp. The opcodes NAK does not emit
+  (FSEL, R2P, I2FP, DEPBAR and four surface forms) are ScarletNX's own,
+  from programs it captured, as `sm86.decode`'s header says.
+
 ### PlayStation 5 (src/sys/ps5, src/isa/rdna)
 
 - **[RDNA2ISA]** Advanced Micro Devices. *"RDNA 2" Instruction Set

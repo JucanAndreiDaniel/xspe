@@ -3,8 +3,9 @@
 
 The Switch 2's CPU runs A64 code at EL0. The description is made as
 [docs/a64-from-sail.md](../../../docs/a64-from-sail.md) says: the encodings
-come from the decode clauses of ScarletNX's `a64.sail` (sail-arm's Armv9.4-A
-model, BSD-3-Clause-Clear, with ScarletNX's `nx.sail` fixups for EL0), and
+come from the decode clauses of ScarletNX's `a64.sail` ([SCARLETNX] in
+docs/refs.md: sail-arm's Armv9.4-A model, [SAILARM], BSD-3-Clause-Clear,
+with ScarletNX's `nx.sail` fixups for EL0), and
 the semantics are written by hand in the normalized vocabulary
 (docs/norm.md) from the stubs.
 
