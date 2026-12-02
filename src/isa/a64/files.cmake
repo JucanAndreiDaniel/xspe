@@ -11,4 +11,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/move.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cond.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mul.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp)

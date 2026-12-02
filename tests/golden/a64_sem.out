@@ -77,6 +77,21 @@ ccmn x4, x5, #0, gt: overflow        0000000000000009
 ccmn w6, #1, #15, le (gt): #15       000000000000000F
 ccmn w6, #1, #15, le (Z): -1 + 1     0000000000000006
 ccmp x7, #0, #0, nv (always)         0000000000000006
-412 encodings, 82 with semantics
+madd x1, x2, x3, x4                  0000000100000005
+msub w5, w6, w7, w8: 10 - 12         00000000FFFFFFFE
+mul x9, x10, x11: -1 * -1            0000000000000001
+smaddl x12, w13, w14, x15: -1 * 2 + 10 0000000000000008
+umaddl x16, w17, w18, x19            0000000200000008
+smulh x20, x21, x22: -1 * -1         0000000000000000
+umulh x23, x24, x25                  FFFFFFFFFFFFFFFE
+smulh INT_MIN * 2                    FFFFFFFFFFFFFFFF
+sdiv x1, x2, x3: -7 / 2              FFFFFFFFFFFFFFFD
+sdiv INT64_MIN / -1                  8000000000000000
+sdiv x / 0                           0000000000000000
+sdiv INT32_MIN / -1                  0000000080000000
+udiv x7, x8, x9                      7FFFFFFFFFFFFFFF
+udiv x / 0                           0000000000000000
+udiv w10, w11, w12                   0000000000000003
+412 encodings, 94 with semantics
 PASS
 [exit 0]

@@ -46,9 +46,19 @@
          #x9A89B507    ; csinc x7, x8, x9, lt
          #xDA8FA5CD    ; csneg x13, x14, x15, ge
          #xBA45C080    ; ccmn x4, x5, #0, gt
-         #x1A9F97F0)   ; cset w16, hi
+         #x1A9F97F0    ; cset w16, hi
+         #x9B031041    ; madd x1, x2, x3, x4
+         #x1B07A0C5    ; msub w5, w6, w7, w8
+         #x9B2E3DAC    ; smaddl x12, w13, w14, x15
+         #x9BB24E30    ; umaddl x16, w17, w18, x19
+         #x9B567EB4    ; smulh x20, x21, x22
+         #x9BD97F17    ; umulh x23, x24, x25
+         #x9AC30C41    ; sdiv x1, x2, x3
+         #x1AC60CA4    ; sdiv w4, w5, w6
+         #x9AC90907    ; udiv x7, x8, x9
+         #x1ACC096A)   ; udiv w10, w11, w12
    'vector))
-(declaim (type (simple-array (unsigned-byte 32) (40)) *prog*))
+(declaim (type (simple-array (unsigned-byte 32) (50)) *prog*))
 (defvar *cpu* (make-a64))
 (declaim (type a64 *cpu*))
 

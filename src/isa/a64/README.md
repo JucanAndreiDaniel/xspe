@@ -17,6 +17,7 @@ the semantics are written by hand in the normalized vocabulary
 | `int.lisp` | ADD, ADDS, SUB, SUBS (immediate, shifted register, extended register), AND, ANDS, ORR, EOR (immediate), AND, ANDS, ORR, EOR, BIC, ORN (shifted register), LSLV, LSRV, ASRV, RORV |
 | `move.lisp` | MOVZ, MOVN, MOVK; SBFM, BFM, UBFM (LSL, LSR, ASR, SBFX, UBFX, BFI, BFXIL, SXTB, UXTH ... are these); EXTR (ROR immediate) |
 | `cond.lisp` | CSEL, CSINC, CSINV, CSNEG (CSET, CSETM, CINC, CNEG ... are these); CCMP, CCMN (register, immediate); ConditionHolds |
+| `mul.lisp` | MADD, MSUB (MUL, MNEG), SMADDL, UMADDL, SMULH, UMULH (the core's `mulh`), SDIV, UDIV (a divisor of 0 gives 0, INT_MIN / -1 gives INT_MIN) |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
 Tests (`tests/isa/a64`): `a64_sem` runs words that `llvm-mc` encoded (an
