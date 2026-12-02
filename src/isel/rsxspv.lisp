@@ -471,19 +471,13 @@
       (:vleaf (second plan))
       (:vstatic `(if ,(second plan) ,(rsxspv-vec-form (third plan)) ,(rsxspv-vec-form (fourth plan))))
       (:shuffle `(let ((%v ,(rsxspv-vec-form (second plan))) (%s ,(third plan)))
-                   ;; the identity selector is the vector itself
-                   (if (= %s #b11100100)
-                       %v
-                       (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
-                                         :new %v %v (ldb (byte 2 0) %s) (ldb (byte 2 2) %s) (ldb (byte 2 4) %s)
-                                         (ldb (byte 2 6) %s)))))
+                   (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
+                                     :new %v %v (ldb (byte 2 0) %s) (ldb (byte 2 2) %s) (ldb (byte 2 4) %s)
+                                     (ldb (byte 2 6) %s))))
       (:merge `(let ((%o ,(rsxspv-vec-form (second plan))) (%m ,(fourth plan)))
-                 ;; a full or empty mask is one of the vectors
-                 (cond ((= %m 15) ,(rsxspv-vec-form (third plan)))
-                       ((= %m 0) %o)
-                       (t (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
-                                            :new %o ,(rsxspv-vec-form (third plan)) (if (logbitp 0 %m) 4 0)
-                                            (if (logbitp 1 %m) 5 1) (if (logbitp 2 %m) 6 2) (if (logbitp 3 %m) 7 3))))))
+                 (isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpVectorShuffle (isa.spirv::sps-t-v4f32 sh)
+                                   :new %o ,(rsxspv-vec-form (third plan)) (if (logbitp 0 %m) 4 0)
+                                   (if (logbitp 1 %m) 5 1) (if (logbitp 2 %m) 6 2) (if (logbitp 3 %m) 7 3))))
       (:select `(isa.spirv:spv-op (isa.spirv::sps-m sh) isa.spirv::OpSelect (isa.spirv::sps-t-v4f32 sh) :new
                                   ,(rsxspv-vec-form (second plan)) ,(rsxspv-vec-form (third plan))
                                   ,(rsxspv-vec-form (fourth plan))))

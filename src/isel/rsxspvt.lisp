@@ -275,13 +275,10 @@
     (rsxspv-vec-shade-write-merge sh old v mask cc (ldb (byte 8 0) wc) code condp)))
 
 (defun rsxspv-store (rs bank i v mask wc)
-  "register I of BANK := V in the lanes of MASK where the write condition WC holds (RSXSPV-MERGE); no
-   store when no lane can be written, no load of the register when every lane is"
+  "register I of BANK := V in the lanes of MASK where the write condition WC holds (RSXSPV-MERGE)"
   (declare (type rsx-shade rs) (type u8 bank) (type u32 i v wc) (type (unsigned-byte 4) mask))
-  (let ((sh (rss-sh rs)) (condp (ldb (byte 1 12) wc)) (code (ldb (byte 3 9) wc)))
-    (cond ((or (= mask 0) (and (= condp 1) (= code 0))) nil)
-          ((and (= mask 15) (or (= condp 0) (= code 7))) (isa.spirv::sps-store sh bank i v))
-          (t (isa.spirv::sps-store sh bank i (rsxspv-merge rs (isa.spirv::sps-load sh bank i) v mask wc))))
+  (let ((sh (rss-sh rs)))
+    (isa.spirv::sps-store sh bank i (rsxspv-merge rs (isa.spirv::sps-load sh bank i) v mask wc))
     nil))
 
 ;;; ---- the vertex program --------------------------------------------------------------------------
