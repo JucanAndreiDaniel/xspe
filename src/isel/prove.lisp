@@ -15,8 +15,21 @@
 ;;;;    negative values too;
 ;;;;  - an operation computes only the low bits its consumer needs: under
 ;;;;    (wrap 64 ...) a product is 64 bits wide, not 128 (NEED);
+;;;;  - a sum's or a product's operands, nested sums or products flattened,
+;;;;    are added or multiplied in one order whatever grouping and order the
+;;;;    expression writes, so (a + b) + c and c + (b + a), or a * b and b * a,
+;;;;    are one circuit: two adder or multiplier structures would otherwise
+;;;;    have to be proved equal, which is hard for CDCL. A product is as wide
+;;;;    as its operands' widths summed (32-bit signed operands: 64 bits, the
+;;;;    bits above copies of its sign), as a host's 64-bit product read as
+;;;;    signed is;
 ;;;;  - inputs: a guest register (:reg r) is an unsigned value of the pair's
 ;;;;    register width, an instruction field an unsigned value of its width;
+;;;;    with an ISA in scope (*PROVE-ISA*), a register of another file (:rf F
+;;;;    n) or (:rf F) is an input of the file's declared width (0 for its
+;;;;    :zero-reads register), (:fpr n) the PowerPC pair's name for (:rf fpr
+;;;;    n), and a flags field (:flag F f [i]) the declared bits of its
+;;;;    register (docs/norm.md), so a field and its register agree;
 ;;;;    LET-bound variables hold vectors, so a plan's shared operands are
 ;;;;    blasted once;
 ;;;;  - memory is a function from addresses to bytes. Each byte read gets
@@ -174,6 +187,19 @@
     (let ((n (1+ (integer-length k))))
       (bv-make n (lambda (i) (if (logbitp i k) 1 0)))))
 
+  (defun bv-trim (v)
+    "V without the top bits that repeat the one below them: the same value,
+     its shortest vector"
+    (let ((n (length v)))
+      (loop while (and (> n 1) (eql (svref v (1- n)) (svref v (- n 2)))) do (decf n))
+      (if (= n (length v)) v (bv-make n (lambda (i) (svref v i))))))
+
+  (defun bv-before (a b)
+    "a total order on vectors (shorter first, then by literals from bit 0)"
+    (cond ((/= (length a) (length b)) (< (length a) (length b)))
+          (t (dotimes (i (length a) nil)
+               (unless (eql (svref a i) (svref b i)) (return (< (svref a i) (svref b i))))))))
+
   (defun bv-unsigned (bits)
     "BITS (a vector of literals) as an unsigned value: a 0 sign bit appended"
     (bv-make (1+ (length bits)) (lambda (i) (if (< i (length bits)) (svref bits i) 0))))
@@ -293,6 +319,7 @@
 
   (defvar *prove-fields* nil "alist: field symbol -> width (an unsigned input)")
   (defvar *prove-reg-width* 64 "the width of a guest register (:reg r)")
+  (defvar *prove-isa* nil "the ISA whose register files (:rf F n) and fields (:flag F f [i]) name; nil: none")
   (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
   (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): memory reads, for Ackermann's constraints")
@@ -306,6 +333,36 @@
         (let ((v (bv-input width)))
           (push (cons key v) *prove-inputs*)
           v)))
+
+  (defun prove-file (x)
+    "the register file X ((:rf F ...) or (:flag F ...)) names, of *PROVE-ISA*"
+    (unless *prove-isa* (unprovable "a register file with no ISA in scope (*PROVE-ISA*)" x))
+    (or (core::regs-file *prove-isa* (second x) nil)
+        (unprovable (format nil "a register file ~S does not declare" *prove-isa*) x)))
+
+  (defun rf-input (x)
+    "(:rf F n) or (:rf F): an input of F's width; its :zero-reads register 0"
+    (let* ((f (prove-file x)) (w (core::rf-width f)) (n (third x)))
+      (unless (integerp w) (unprovable "a register file whose width is a model's value" x))
+      (cond ((and (cddr x) (not (core::rf-count f))) (unprovable "a number for a single register" x))
+            ((and (null (cddr x)) (core::rf-count f)) (unprovable "a file's register without its number" x)))
+      (let ((v (leaf-input (if (cddr x) (list :rf (core::rf-name f) n) (list :rf (core::rf-name f))) w))
+            (z (core::rf-zero-reads f)))
+        (if z
+            (bv-mux (bv-eq (blast n nil nil) (bv-const z)) (bv-const 0) v nil)
+            v))))
+
+  (defun flag-bits (x)
+    "(:flag F f [i]) as the bits of its register: (ldb (byte width pos) (:rf F))"
+    (let* ((f (prove-file x))
+           (field (prove-field f (third x) x)))
+      (when (core::rf-count f) (unprovable "a field of a file of several registers" x))
+      `(ldb (byte ,(third field) ,(core::field-pos field (fourth x))) (:rf ,(second x)))))
+
+  (defun prove-field (f name x)
+    "field NAME of register file F, (name lsb width count stride); X names it"
+    (or (find name (core::rf-fields f) :key #'first :test #'core::same-name-p)
+        (unprovable "a field its register does not declare" x)))
 
   (defun const-int (x env)
     "X as a constant integer when it is one (a number or a constant
@@ -351,6 +408,9 @@
                (t (unprovable "a free variable" x)))))
       ((atom x) (unprovable "not an integer" x))
       ((eq (car x) :reg) (leaf-input x *prove-reg-width*))
+      ((eq (car x) :fpr) (rf-input (list :rf :fpr (second x))))
+      ((eq (car x) :rf) (rf-input x))
+      ((eq (car x) :flag) (blast (flag-bits x) env need))
       ((eq (car x) :slot)
        (let ((w (cdr (assoc (second x) *prove-slots*))))
          (unless w (unprovable "a state slot of unknown width" x))
@@ -361,20 +421,29 @@
   (defun blast-args (args env need)
     (mapcar (lambda (a) (blast a env need)) args))
 
+  (defun flatten-args (op args)
+    "ARGS of an associative OP with each nested (OP ...) spliced in"
+    (loop for a in args
+          append (if (and (consp a) (eq (car a) op)) (flatten-args op (cdr a)) (list a))))
+
   (defun blast-form (x env need)
     (let ((op (car x)) (name (head-name x)) (args (cdr x)))
       (cond
         ((eq op '+)
-         (let ((vs (blast-args args env need)) (r (bv-const 0)))
-           (dolist (v vs r) (setq r (bv-add r v 0 need)))))
+         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '+ args) env need)) #'bv-before)))
+           (if vs
+               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-add r v 0 need))))
+               (bv-const 0))))
         ((eq op '-)
          (let ((vs (blast-args args env need)))
            (if (null (cdr vs))
                (bv-neg (car vs) need)
                (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-sub r v need)))))))
         ((eq op '*)
-         (let ((vs (blast-args args env need)) (r (bv-const 1)))
-           (dolist (v vs r) (setq r (bv-mul r v need)))))
+         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '* args) env need)) #'bv-before)))
+           (if vs
+               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
+               (bv-const 1))))
         ((eq op '1+) (bv-add (blast (car args) env need) (bv-const 1) 0 need))
         ((eq op '1-) (bv-sub (blast (car args) env need) (bv-const 1) need))
         ((member op '(logand logior logxor))
@@ -456,7 +525,7 @@
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any value
-        ((and name (member name '("SPV-UNDEF" "UNDEFINED") :test #'string=))
+        ((and name (string= name "UNDEFINED"))
          (bv-input (or (const-int (first args) nil) 64)))
         ((and (macro-function op) (not (member name '("MEM-WRITE" "X86-STORE") :test #'string=)))
          (blast (macroexpand-1 x) env need))
@@ -555,24 +624,41 @@
   ;; ---- the questions -------------------------------------------------------------
 
   (defun register-number (x)
-    "the vector of register (:reg x)'s number: a field's value, or a constant"
+    "the vector of a register's number X: a constant, a field's value or an
+     expression of fields ((wrap 2 ra)); nil for anything else"
     (cond ((integerp x) (bv-const x))
           ((and (symbolp x) (assoc x *prove-fields*)) (leaf-input x (cdr (assoc x *prove-fields*))))
+          ((and (consp x) (static-p x) (not (eq (car x) 'quote)))
+           (let ((v (catch 'unprovable (blast x nil nil))))
+             (and (vectorp v) v)))
           (t nil)))
 
   (defun ackermann ()
     "the literal: equal addresses read equal bytes (memory is a function),
-     and registers whose numbers are equal hold equal values (the register
-     file is one too: (:reg ra) and (:reg rb) are one register when ra = rb)"
-    (let ((r 1)
-          (regs (loop for (k . v) in *prove-inputs*
-                      when (and (consp k) (eq (car k) :reg) (register-number (second k)))
-                        collect (cons (register-number (second k)) v))))
-      (dolist (bytes (list *prove-bytes* regs) r)
-        (loop for (b1 . rest) on bytes
-              do (dolist (b2 rest)
-                   (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
-                                              (bv-eq (cdr b1) (cdr b2))))))))))
+     and registers whose numbers are equal hold equal values (each register
+     file is one too: (:reg ra) and (:reg rb) are one register when ra = rb,
+     (:rf F a) and (:rf F b) likewise, a register of one file never one of
+     another)"
+    (let ((r 1))
+      (flet ((file (kind)
+               (loop for (k . v) in *prove-inputs*
+                     when (and (consp k) (eq (car k) kind) (register-number (second k)))
+                       collect (cons (register-number (second k)) v)))
+             (rf-files ()
+               ;; (:rf F n) inputs, one group per file F
+               (let ((groups nil))
+                 (loop for (k . v) in *prove-inputs*
+                       when (and (consp k) (eq (car k) :rf) (cddr k) (register-number (third k)))
+                         do (let ((g (assoc (second k) groups)))
+                              (if g
+                                  (push (cons (register-number (third k)) v) (cdr g))
+                                  (push (list (second k) (cons (register-number (third k)) v)) groups))))
+                 (mapcar #'cdr groups))))
+        (dolist (bytes (list* *prove-bytes* (file :reg) (rf-files)) r)
+          (loop for (b1 . rest) on bytes
+                do (dolist (b2 rest)
+                     (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
+                                                (bv-eq (cdr b1) (cdr b2)))))))))))
 
   (defun bv-value (v)
     "V's value in the last model"
@@ -596,26 +682,27 @@
         (:sat (list :refuted (counterexample)))
         (t (list :unknown)))))
 
-  (defmacro with-prover ((fields reg-width slots) &body body)
+  (defmacro with-prover ((fields reg-width slots isa) &body body)
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
-           (*prove-inputs* nil) (*prove-bytes* nil))
+           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
-  (defun prove-same (a b &key fields (reg-width 64) slots assume)
+  (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample), (:unknown) or (:unsupported
      why): is integer expression A equal to B for every value of the guest
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
-     of the state SLOTS ((name . width) ...: (:slot name) leaves) and of
-     memory, where ASSUME (a test, or nil) holds?"
-    (with-prover (fields reg-width slots)
+     of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
+     other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
+     holds?"
+    (with-prover (fields reg-width slots isa)
       (let* ((va (blast a nil nil)) (vb (blast b nil nil))
              (pre (if assume (blast-bool assume nil) 1)))
         (miter (logxor 1 (bv-eq va vb)) pre))))
 
-  (defun prove-store-same (a b &key fields (reg-width 64) slots assume)
+  (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "as PROVE-SAME for two stores: the same bytes at the same addresses"
-    (with-prover (fields reg-width slots)
+    (with-prover (fields reg-width slots isa)
       (let ((sa (blast-store a nil)) (sb (blast-store b nil))
             (pre (if assume (blast-bool assume nil) 1)))
         (if (/= (length sa) (length sb))
@@ -627,26 +714,36 @@
 
   ;; ---- plans as expressions --------------------------------------------------------
 
-  (defun plan-expr (plan tiles operand)
+  (defvar *host-trapped* nil
+    "set when a tile of a plan run (PLAN-EXPR's :traps) met its trap conditions")
+
+  (defun plan-expr (plan tiles operand &key (uncovered 0) traps)
     "the expression a PLAN (tile.lisp) computes: each tile's body with its
      operands LET-bound to what its children compute, as the machine sees
      them: (OPERAND kind expr) (a register holds (wrap 64 x), an immediate
      its encoded bits...). TILES: the tile set the plan was made from. A
      static choice (:static test a b) is (if test a b); a branch with no
-     cover (nil) is 0, the guards excluding it."
-    (cond
-      ((null plan) 0)
-      ((eq (car plan) :leaf) (second plan))
-      ((eq (car plan) :static)
-       `(if ,(second plan) ,(plan-expr (third plan) tiles operand) ,(plan-expr (fourth plan) tiles operand)))
-      (t
-       (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
-         (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
-         `(let ,(loop for p in (getf tile :params)
-                      for k in (fourth plan)
-                      for c in (cddddr plan)
-                      collect (list p (funcall operand k (plan-expr c tiles operand))))
-            ,(getf tile :body))))))
+     cover (nil) is UNCOVERED, 0 for a proof (the guards exclude it). With
+     TRAPS, a tile whose trap conditions (its :traps, each 1 when it traps)
+     hold sets *HOST-TRAPPED* when the expression runs."
+    (labels ((expr (plan)
+               (cond
+                 ((null plan) uncovered)
+                 ((eq (car plan) :leaf) (second plan))
+                 ((eq (car plan) :static)
+                  `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan))))
+                 (t
+                  (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
+                    (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
+                    `(let ,(loop for p in (getf tile :params)
+                                 for k in (fourth plan)
+                                 for c in (cddddr plan)
+                                 collect (list p (funcall operand k (expr c))))
+                       ,@(when (and traps (getf tile :traps))
+                           `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
+                               (setq *host-trapped* t))))
+                       ,(getf tile :body)))))))
+      (expr plan)))
 
   ;; ---- reports ---------------------------------------------------------------------
 

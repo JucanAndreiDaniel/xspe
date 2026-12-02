@@ -68,13 +68,14 @@
   (defun mips-guest-raw (insn)
     "-> the register field INSN writes (nil for a store), its value, its
      trap conditions, all in the guest's terms; nil when it writes anything
-     else. A load in flight (the R3000A's mips-ldr/mips-ldv) counts as
-     writing its register."
+     else, or reads a register other than a GPR. A load in flight (the
+     R3000A's mips-ldr/mips-ldv) counts as writing its register."
     (multiple-value-bind (w traps) (mips-writes insn)
       (let* ((w (drop-place-reads w))
              (ldr (find '(:place (isa.mips:mips-ldr cpu)) w :key #'car :test #'equal))
              (ldv (find '(:place (isa.mips:mips-ldv cpu)) w :key #'car :test #'equal)))
-        (unless (member :unknown traps)
+        (unless (or (member :unknown traps) (some (lambda (p) (reads-other-state-p (cdr p))) w)
+                    (some #'reads-other-state-p traps))
           (cond
             ((and ldr ldv (= (length w) 2) (symbolp (cdr ldr)) (not (eq (cdr ldv) :unknown)))
              (values (cdr ldr) (cdr ldv) traps t))
@@ -126,11 +127,11 @@
     "E, a value or a store of GUEST's instruction INSN, in the host's terms
      (normal form)"
     (if (= (mips-xlen guest) 64)
-        (mips-normal e insn)
+        (width-normal e insn)
         (let* ((regs (loop for f in (insn-fields insn) collect (cons (list :reg (first f)) `(wrap 32 (:reg ,(first f))))))
                (x (mips-image (sublis regs e :test #'equal)))
                (x (if (and (consp x) (eq (car x) 'mem-write)) x `(sext 32 ,x))))
-          (mips-normal (let ((*uwidth-leaf* (mips-uwidth-leaf insn))) (sext-images (mips-normal x insn))) insn))))
+          (width-normal (let ((*uwidth-leaf* (guest-uwidth-leaf insn))) (sext-images (width-normal x insn))) insn))))
 
   (defun mips-guest-result (guest insn)
     "-> the register field written (nil for a store), the value in the host's
@@ -141,146 +142,28 @@
         (values dest (mips-to-host guest e insn)
                 (mapcar (lambda (tr) (mips-to-host guest `(b2i ,tr) insn)) traps)))))
 
-  (defun mips-guards (insn)
-    "the field tests under which what INSN writes is what the assumptions
-     (register fields nonzero and distinct) gave"
-    (let* ((base (mips-assumptions insn)) (w0 (mips-writes insn base)) (guards nil))
-      (dolist (a base (nreverse guards))
-        (flet ((try (alt guard)
-                 (unless (or (member guard guards :test #'equal)
-                             (equal (mips-writes insn (cons (cons (car a) alt) (remove a base))) w0))
-                   (push guard guards))))
-          (try 0 `(/= ,(car a) 0))
-          (dolist (b base)
-            (unless (eq b a)
-              (try (cdr b) (if (string< (symbol-name (car a)) (symbol-name (car b)))
-                               `(/= ,(car a) ,(car b))
-                               `(/= ,(car b) ,(car a))))))))))
-
   (defun mips-mips-tilings (guest host)
     "for each instruction of model GUEST with one GPR result, or a store and
      nothing else: (name cost plan dest guards traps), cost and plan nil when
-     the tiles of model HOST cover none"
-    (let* ((*mips-host* host)
-           (all (mips-tiles host))
-           (safe (remove-if (lambda (tl) (getf tl :traps)) all))
-           (*leaf-p* #'mips-leaf-p) (*bind-target* #'mips-bind-target) (*tile-cost* #'mips-tile-cost)
-           (out nil))
-      (dolist (insn (isa-insn-list guest) (nreverse out))
-        (multiple-value-bind (dest e traps) (mips-guest-result guest insn)
-          (when e
-            (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
-                  (*uwidth-leaf* (mips-uwidth-leaf insn)))
-              (multiple-value-bind (cost plan)
-                  (cover e (if dest :i64 :effect)
-                         (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                         (make-hash-table :test 'equal))
-                (push (list (insn-name insn) cost plan dest (and plan (mips-guards insn)) traps) out))))))))
+     the tiles of model HOST cover none (INSN-PAIR-TILINGS, the guest's
+     result in the host's terms)"
+    (insn-pair-tilings guest (mips-host host) :result (lambda (i) (mips-guest-result guest i)) :uwidth t))
 
   ;; ---- verification ----------------------------------------------------------------
-  ;; Each expression (the trap conditions, the plan made of the tiles' bodies)
-  ;; is compiled once into a function of the instruction's fields and of the
-  ;; host values of its register fields, then called on every sample.
-
-  (defun reg-var (f) (intern (format nil "REG-~A" (symbol-name f)) :isel))
-
-  (defvar *mips-host-trapped* nil "set when a host tile of a plan being evaluated trapped")
-
-  (defun plan-expr (host plan)
-    "PLAN as one expression: each tile's body applied to its operands' values,
-     its trap conditions setting *MIPS-HOST-TRAPPED*"
-    (if (eq (car plan) :leaf)
-        (second plan)
-        (let ((tile (find (second plan) (mips-tiles host) :key (lambda (x) (getf x :op)))))
-          `((lambda ,(getf tile :params)
-              ,@(when (getf tile :traps)
-                  `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
-                      (setq *mips-host-trapped* t))))
-              ,(getf tile :body))
-            ,@(mapcar (lambda (p) (plan-expr host p)) (cddddr plan))))))
-
-  (defun mips-compile (x insn)
-    "X, over INSN's fields and (:reg f), as a function of the fields' values
-     then the register fields' host values (in field order)"
-    (let ((fs (mapcar #'first (insn-fields insn))))
-      (eval `(function (lambda (,@fs ,@(mapcar #'reg-var fs))
-                         (declare (ignorable ,@fs ,@(mapcar #'reg-var fs)))
-                         ,(sublis (mapcar (lambda (f) (cons (list :reg f) (reg-var f))) fs) x :test #'equal))))))
-
-  (defun mips-accesses (x)
-    (cond ((atom x) nil)
-          ((member (car x) '(mem-read mem-write)) (list x))
-          (t (mapcan #'mips-accesses (cdr x)))))
 
   (defun verify-mips (guest host name plan dest traps samples)
-    "how many of SAMPLES random runs of GUEST instruction NAME agree with
-     PLAN on HOST: the trap conditions TRAPS hold exactly when the guest
-     raises an exception, and when it does not, the plan traps nowhere and
-     gives the same value of register field DEST (its image, for a 32-bit
-     guest) or (DEST nil) the same bytes in memory; loads read random bytes"
-    (let* ((insn (find-insn guest name)) (ok 0) (x32 (= (mips-xlen guest) 32))
-           (trap-fn (mips-compile `(or ,@(mapcar (lambda (tr) `(= ,tr 1)) traps)) insn))
-           (plan-fn (mips-compile (plan-expr host plan) insn))
-           (span-fns (mapcar (lambda (m) (cons (mips-compile (third m) insn) (floor (second m) 8)))
-                             (mips-accesses (nth-value 1 (mips-guest-result guest insn))))))
-      (flet ((image (v) (if x32 (ldb (byte 64 0) (sext 32 v)) v)))
-        (dotimes (s samples ok)
-          (let* ((fields (mapcar (lambda (f)
-                                   (let ((a (assoc (first f) (mips-assumptions insn))))
-                                     (cons (first f) (if a (cdr a) (rnd (third f))))))
-                                 (insn-fields insn)))
-                 (w (if x32 32 64))
-                 ;; r2 (rs, the base of loads and stores) an address, misaligned one time in
-                 ;; four, or any value; r3 (rt) equal to it every other time
-                 (addr (+ #x100000 (* 8 (rnd 16)) (if (= (mod s 4) 3) (1+ (rnd 2)) 0)))
-                 (g (list (cons 1 (rnd w)) (cons 2 (if (< (mod s 8) 6) addr (rnd w))) (cons 3 (rnd w))))
-                 (g (if (oddp s) (list (first g) (second g) (cons 3 (cdr (second g)))) g))
-                 (args (append (mapcar #'cdr fields)
-                               (mapcar (lambda (f) (image (or (cdr (assoc (cdr f) g)) 0))) fields)))
-                 (spans (mapcar (lambda (sp) (cons (ldb (byte 32 0) (apply (car sp) args)) (cdr sp))) span-fns))
-                 (cpu (isa.mips:make-mips))
-                 (before nil))
-            (labels ((fill-spans ()
-                       (dolist (sp spans)
-                         (dotimes (i (cdr sp)) (mem-write 8 (+ (car sp) i) (rnd 8)))))
-                     (span-bytes ()
-                       (mapcar (lambda (sp) (loop for i below (cdr sp) collect (mem-read 8 (+ (car sp) i))))
-                               spans))
-                     (restore (bytes)
-                       (loop for sp in spans for bs in bytes
-                             do (loop for b in bs for i from 0 do (mem-write 8 (+ (car sp) i) b)))))
-              (fill-spans)
-              (dolist (r g) (setf (aref (isa.mips:mips-gpr cpu) (car r)) (ldb (byte 64 0) (cdr r))))
-              (setq before (span-bytes))
-              (funcall (insn-fn insn) cpu
-                       (apply #'isa-encode guest name
-                              (loop for f in fields append (list (intern (symbol-name (car f)) :keyword) (cdr f)))))
-              (let ((raised (/= (isa.mips:mips-exc cpu) 0))
-                    (trap (and (apply trap-fn args) t))
-                    (*mips-host-trapped* nil))
-                (cond
-                  ((not (eq raised trap)))      ; the conditions are wrong: not ok
-                  (raised (incf ok))
-                  (dest
-                   (let* ((d (cdr (assoc dest fields)))
-                          (got (if (and x32 (= (isa.mips:mips-ldr cpu) d))
-                                   (isa.mips:mips-ldv cpu)
-                                   (aref (isa.mips:mips-gpr cpu) d))))
-                     (when (and (= (image got) (apply plan-fn args)) (not *mips-host-trapped*))
-                       (incf ok))))
-                  (t
-                   ;; memory as the guest found it (a store may merge with it: sdl)
-                   (let ((want (span-bytes)))
-                     (restore before)
-                     (apply plan-fn args)
-                     (when (and (equal (span-bytes) want) (not *mips-host-trapped*))
-                       (incf ok))))))))))))
+    "VERIFY-INSN-PAIR of GUEST instruction NAME's PLAN on HOST, a 32-bit
+     guest's registers held as their images"
+    (verify-insn-pair guest (mips-host host) name plan dest traps samples
+                      :image (if (= (mips-xlen guest) 32)
+                                 (lambda (v) (ldb (byte 64 0) (sext 32 v)))
+                                 #'identity)))
 
   (defun print-mips-mips (guest host &optional (samples 0))
     "every plan of GUEST on HOST (model ISAs), verified on SAMPLES random inputs"
     (let ((ts (mips-mips-tilings guest host)) (*print-pretty* nil))
       (format t "~(~A -> ~A~): ~D ~(~A~) tiles (no MIPS cost model: each costs 1, 2 if it can trap)~%"
-              guest host (length (mips-tiles host)) host)
+              guest host (length (insn-tiles host)) host)
       (dolist (x ts)
         (when (second x)
           (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ unless~{ ~(~A~)~}~]~@[ verified ~A~]~%"

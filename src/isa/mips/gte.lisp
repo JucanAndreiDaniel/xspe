@@ -66,7 +66,7 @@
 (defmacro gte-c (n) `(aref (mips-cop2c cpu) ,n))
 
 ;; coprocessor 2 usable: SR.CU2 [PSXSPX] "cop0r12"
-(defmacro r3k-cop2-usable () `(= (bit-at (aref (mips-cop0 cpu) 12) 30) 1))
+(defmacro r3k-cop2-usable () `(= (bit-at (reg cop0 12) 30) 1))
 
 ;; FLAG with bit 31, "Error Flag (Bit30..23, and 18..13 ORed together)"
 (defmacro gte-flag-word (f)
@@ -115,33 +115,33 @@
 
 ;; MFC2: "rt = cop2datRd", after the next instruction
 (defmips mfc2 (:only :r3000a) (:asm "mfc2" rt rd) (:doc "Move From Coprocessor 2 (GTE data)")
-  (if (r3k-cop2-usable) (set-gpr-load rt (gte-read cpu rd)) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (set-reg-load gpr rt (gte-read cpu rd)) (raise-cpu 2)))
 
 ;; CFC2: "rt = cop2cntRd", after the next instruction
 (defmips cfc2 (:only :r3000a) (:asm "cfc2" rt rd) (:doc "Move Control From Coprocessor 2 (GTE control)")
-  (if (r3k-cop2-usable) (set-gpr-load rt (gte-read cpu (+ rd 32))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (set-reg-load gpr rt (gte-read cpu (+ rd 32))) (raise-cpu 2)))
 
 ;; MTC2: "cop2datRd = rt"
 (defmips mtc2 (:only :r3000a) (:asm "mtc2" rt rd) (:doc "Move To Coprocessor 2 (GTE data)")
-  (if (r3k-cop2-usable) (gte-write cpu rd (wrap 32 (gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write cpu rd (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; CTC2: "cop2cntRd = rt"
 (defmips ctc2 (:only :r3000a) (:asm "ctc2" rt rd) (:doc "Move Control To Coprocessor 2 (GTE control)")
-  (if (r3k-cop2-usable) (gte-write cpu (+ rd 32) (wrap 32 (gpr rt))) (raise-cpu 2)))
+  (if (r3k-cop2-usable) (gte-write cpu (+ rd 32) (wrap 32 (reg gpr rt))) (raise-cpu 2)))
 
 ;; LWC2: "cop2dat_rt = [rs+imm]", a word, aligned (rt names the GTE data register)
 (defmips lwc2 (:only :r3000a) (:asm "lwc2" rt (simm imm) rs) (:doc "Load Word to Coprocessor 2 (GTE data)")
   (let ((a (vaddr rs imm)))
     (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise-address +exc-adel+ a))
-          (t (gte-write cpu rt (mips-load 32 a))))))
+          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :load))
+          (t (gte-write cpu rt (mem 32 a))))))
 
 ;; SWC2: "[rs+imm] = cop2dat_rt"
 (defmips swc2 (:only :r3000a) (:asm "swc2" rt (simm imm) rs) (:doc "Store Word from Coprocessor 2 (GTE data)")
   (let ((a (vaddr rs imm)))
     (cond ((not (r3k-cop2-usable)) (raise-cpu 2))
-          ((/= (wrap 2 a) 0) (raise-address +exc-ades+ a))
-          (t (mips-store 32 a (gte-read cpu rt))))))
+          ((/= (wrap 2 a) 0) (raise :address-error :address a :access :store))
+          (t (set-mem 32 a (gte-read cpu rt))))))
 
 ;; BC2F/BC2T: "jt cop2flg,dest ;-jump never ... jf cop2flg,dest ;-jump
 ;; always ... flag seems to be always false"

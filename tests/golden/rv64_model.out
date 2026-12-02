@@ -1,0 +1,9 @@
+model rv64i: features i
+add: extension i, in the model
+ld: extension i, in the model
+mul: extension m, not in the model
+amoadd.w: extension a, not in the model
+fadd.d: extension d, not in the model
+csrrw: extension zicsr, not in the model
+'MUL
+[exit 0]

@@ -11,25 +11,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(prove-rv64-rv64 print-rv64-rv64-proofs))
 
-  (defun rv64-operand-value (kind x)
-    (cond ((eq kind :i64) `(wrap 64 ,x))
-          ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
-          (t x)))
-
   (defun prove-rv64-rv64 ()
-    "((name status microseconds) ...) for every RV64 covering"
-    (loop for (name cost plan dest) in (rv64-rv64-tilings)
-          when plan
-            collect (multiple-value-bind (r us)
-                        (timed
-                          (let* ((insn (find-insn 'isa.rv64::rv64 name))
-                                 (e (cdr (first (rv64-writes insn))))
-                                 (fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))
-                                 (host (catch 'unprovable (plan-expr plan (rv64-tiles) #'rv64-operand-value))))
-                            (cond ((eq (car host) :unsupported) host)
-                                  (dest (prove-same `(wrap 64 ,e) host :fields fields))
-                                  (t (prove-store-same e host :fields fields)))))
-                      (list name r us))))
+    "((name status microseconds) ...) for every RV64 covering (PROVE-INSN-PAIR)"
+    (prove-insn-pair 'isa.rv64::rv64 (insn-host 'isa.rv64::rv64) (rv64-rv64-tilings)))
 
   (defun print-rv64-rv64-proofs ()
     (prove-report "rv64 -> rv64" (prove-rv64-rv64))))

@@ -14,8 +14,9 @@
 
 (in-package :isa.mips)
 
-(defmipsmodel r3000a
+(defmodel r3000a :family mips
   :doc "LSI CW33300 (R3000A core): the PS1's CPU and the PS2's IOP, MIPS I"
   :level 1
   :xlen 32
   :features (:load-delay :gte))
+(defisa r3000a :width 32 :endian :little :state mips :doc "MIPS, the model r3000a")

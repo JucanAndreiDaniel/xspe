@@ -61,6 +61,22 @@
       (prove-store-same '(mem-write 32 (:reg a) (:reg b)) '(x86-store 32 (wrap 32 (:reg a)) (bswap 32 (:reg b)))))
 (show "under an assumption: x << k = x * 2^k for k < 8"
       (prove-same '(wrap 64 (ash (:reg a) k)) '(wrap 64 (* (:reg a) (ash 1 k))) :fields '((k . 3))))
+;; sums and products in any grouping and order are one circuit: proved
+;; without a search (a budget of one conflict)
+(let ((*prove-budget* 1))
+  (show "(a + b) + c = a + (b + c), 72-bit signed, no search"
+        (prove-same '(+ (+ (sext 72 a) (sext 72 b)) (sext 72 c)) '(+ (sext 72 a) (+ (sext 72 b) (sext 72 c)))
+                    :fields '((a . 72) (b . 72) (c . 72))))
+  (show "a * b = b * a (32-bit operands, 64-bit product), no search"
+        (prove-same '(wrap 64 (* (wrap 32 (:reg a)) (wrap 32 (:reg b))))
+                    '(wrap 64 (* (wrap 64 (wrap 32 (:reg b))) (wrap 32 (:reg a))))))
+  (show "mulhw's high word from a 64-bit product read as signed, no search"
+        (prove-same '(wrap 64 (ash (* (sext 32 (:reg a)) (sext 32 (:reg b))) -32))
+                    '(wrap 64 (ash (sext 64 (wrap 64 (* (wrap 64 (sext 32 (:reg b))) (wrap 64 (sext 32 (:reg a)))))) -32)))))
+(show "two FPR fields name one register when they are equal"
+      (prove-same '(:fpr fa) '(:fpr fb) :fields '((fa . 5) (fb . 5)) :assume '(= fa fb) :isa 'isa.ppc::ppu))
+(show "a GPR and an FPR of one number (false)"
+      (list (car (prove-same '(:reg fa) '(:fpr fa) :fields '((fa . 5)) :isa 'isa.ppc::ppu))))
 
 ;; 3. every covering of the pairs: SPU -> SPIR-V, then PowerPC -> x86-64, each
 ;;    variant of each PPU instruction under its guards, every write it makes

@@ -4,5 +4,6 @@ frames 4300
 pad intro.pad
 # "the network settings are not complete: the network functions cannot be used"
 72E59EE9C3E091EF
-# the intro's 3D scene at frame 4300
-917D4153105F64ED
+# the intro's 3D scene at frame 4300 (each float operation rounded on its own,
+# -ffp-contract=off: 917D4153105F64ED was the C compiler's fused a*b+c)
+E51005337A310C43

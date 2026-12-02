@@ -66,15 +66,69 @@ one front-end per pair:
   of lane maps, unification;
 * `tile.lisp`: `cover`, the cheapest covering of an expression by tiles
   (memoised), with rewrites; the tile set, the costs, what counts as a
-  leaf are the pair's (`*tile-source*`, `*tile-cost*`, `*leaf-p*` ...);
+  leaf come from the host's table (`define-isel-host`, bound by
+  `with-isel-host`: tiles, search tiles, leaf kinds, cost, leaf cost, unify
+  hook, bind target, operand view, memory map, emitter; `:x86` in
+  x86.lisp, `insn-host` for a DEFINSN host, `:spv-int` and
+  `spv-float-host` in spv.lisp), and a guest's accesses to memory are the
+  host's by its map (`host-memory-model`);
 * `symexec.lisp`: what an instruction writes, by symbolic execution;
+* `guest.lisp`: the guest side every pair shares, from the instruction and
+  its ISA's declarations: the register and flag fields, the assumed field
+  values (and the variants), the writes under them, the guards; and for a
+  vector instruction its one write of a map of lanes (`lane-write`,
+  `lane-map`: the lane body, its variables, the operands they stand for);
+* `host.lisp`: a host written with DEFINSN (MIPS, RV64): its instructions
+  that write one register, or memory, as tiles (`insn-tiles`), the operand
+  kinds and how a tile sees them (`insn-operand-value`), the cost while it
+  has no cost model, one normal form by register width (`width-normal`);
+* `spv.lisp`: the SPIR-V host layer: a tile is one SPIR-V operation
+  instance on a four-lane vector (uvec4, vec4, bvec4), its lane body from
+  the operation's semantics (`spv-tile`); the integer set
+  (`spv-int-tiles`) and the float set under a module's float environment
+  (`spv-float-tiles`), the GPU cost model's price (`spv-tile-cost`) and
+  how a tile sees an operand (`spv-operand-value`), for every guest;
 * `spuspv.lisp` (SPU -> SPIR-V): `spu-matches` finds a single SPIR-V
   operation with the same meaning as an SPU instruction; `spu-tilings`
-  covers an SPU lane map with several, cheapest first. A tile is one
-  SPIR-V operation instance on uvec4 or bvec4. A pattern variable binds
-  any subtree, which is covered in turn, and the memoised cover with the
-  lowest cost wins;
-* `ppcx86.lisp` (PowerPC -> x86-64): below.
+  covers an SPU lane map with several of the integer tiles, cheapest
+  first. A pattern variable binds any subtree, which is covered in turn,
+  and the memoised cover with the lowest cost wins; `rsxspv.lisp` covers
+  the RSX programs' lane maps with the float tiles;
+* `ppcx86.lisp` (PowerPC -> x86-64): below;
+* `prove.lisp`: every covering proved by SAT (below);
+* `verify.lisp`: what every pair checks its plans with: `prove-writes`,
+  each write of a plan proved against the guest's at the width its place
+  declares (DEFREGS, DEFCONTROL), the plan seen through its host's operand
+  view (`x86-operand-value`, `insn-operand-value`); and `verify-plans`, the
+  guest instruction and the plans run on random state set through the
+  declarations, the whole sampled state compared (`verify-ppu`,
+  `verify-mips` and `verify-rv64` call it with what their pair holds);
+* `egraph.lisp`: equality saturation over the core primitives and tiling
+  over its classes; `ppcx86e.lisp` searches the PPU plans that way and
+  compares them with the tree cover's (`isel_egraph`);
+* `synth.lisp`: CEGIS over a pair's tiles, for what the covers leave to
+  the interpreter; `ppcx86s.lisp` is the PPU's (`isel_synth`). Both are
+  the meta work's search ([meta.md](meta.md), "The search"). The x86 layer
+  gives the search tiles the recompiler cannot emit yet
+  (`x86-search-tiles`: a form reading CF after a flags producer, its carry
+  or overflow, a result in an implicit register); the plans the recompiler
+  emits (`ppu-x86-search`'s tree cover) never use them;
+* `search.lisp`: one search driver for every pair (`search-variants`): a
+  pair's front gives an instruction's cases (the field values, the writes
+  in the host's terms, the guards), and a strategy plans each write: the
+  tree cover (`cover-strategy`, `normal-cover-strategy` for a front already
+  in normal form), the e-graph (`egraph-strategy`) or CEGIS
+  (`synth-strategy`). `ppu-x86-search` takes the strategy (`ppu-eg-search`
+  and `ppu-synth-variants` are its e-graph and CEGIS calls); the MIPS and
+  RV64 pairs search through it too;
+* `pair.lisp`: what a pair is when it declares nothing: a DEFINSN guest on
+  a host table (`insn-pair-tilings`, `verify-insn-pair`,
+  `prove-insn-pair`: each instruction with one result covered with the
+  host's tiles, only those that cannot trap for one that cannot, checked
+  and proved), and a lane guest on a SPIR-V table (`lane-tilings`). RV64's
+  pair is that plus its report; MIPS's adds its front (a 32-bit guest's
+  registers as images, the load in flight); the SPU's and the RSX's give
+  their lane maps.
 
 `src/isel/files.cmake` loads the front-ends of the build's pairs.
 
@@ -87,8 +141,8 @@ form's shape are `defrewrite` rules, such as `carry-out` as a wrapped sum
 compared with an operand.
 
 Every covering is **proved** by SAT (`src/isel/prove.lisp`, the pair files
-`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 146 of 146
-PPU variants (93 instructions), 9 of 9 RV64 ones. The sampling below stays as a secondary check.
+`*p.lisp`; [meta.md](meta.md), "Proofs"): 24 of 24 SPU coverings, 187 of 187
+PPU variants (121 instructions), 9 of 9 RV64 ones. The sampling below stays as a secondary check.
 Every covering is also **verified** on samples. `tests/isel/tile.lisp` runs the SPU
 instruction and the SPIR-V plan (through the SPIR-V semantics) on
 pseudo-random registers and immediates, half of them with equal operands,
@@ -148,8 +202,17 @@ field changed (a flag set: `add.`, `bl`; a register field 0: `li`, loads with
 first whose guards hold is used. `ppu-effects` gives everything a variant
 writes, in program order: GPRs `(:gpr f)`, state slots `(:slot s width)`
 (`cr xer lr ctr npc vrsave`, read as `(:slot s)` leaves), guest memory
-`(:store)`; each is covered on its own. `ppu-guards` changes each assumption
-in turn and keeps the field tests that change the writes.
+`(:store)`; each is covered on its own. `guest-guards` (`guest.lisp`, every
+pair's) changes each assumption in turn and keeps the field tests that change
+the writes.
+
+**The normalized places.** The PowerPC declares its registers
+(`defregs ppu`, [norm.md](norm.md)), so CANON reads an FPR as `(:rf fpr
+n)`, a register as `(:rf cr)` and a field as `(:flag xer ca)`. The pair
+names them as before: `(:fpr n)`, `(:slot cr)`, the field's bits of its
+slot; the writes of one register's fields are one write of it. A field
+read after another field's write sees the register as it was, so CR0's SO
+after a CA write is a bit test of XER (per-field liveness).
 
 **Symbolic execution** merges the branches of an undecided test into `(if
 test a b)` (a place one branch leaves keeps its old value), treats the
@@ -174,14 +237,15 @@ b))), found among a few candidates by testing on edge and random operands
 (a derivation a prover can redo: the meta work proves coverings by SAT,
 `src/isel/prove.lisp`). The unify hook reads an operand's view ((sext 32
 imm), (wrap 5 imm), (logand imm 31)) as any constant that fits it; the
-alternatives are core identities in x86 shapes (n-ary as pairs, `(bit-at x
+alternatives (`vocabulary-alternatives`, tile.lisp: core identities true on
+any host, every pair's) are other spellings (n-ary as pairs, `(bit-at x
 k)` as `(b2i (= (bit-at x k) 1))`, `dpb` at a static place as mask, shift
 and or, a choice on `and`/`or`/`not` as two choices, Book I's rotl32x
 masked within the low word as a 32-bit rotate).
 
 `tests/isel/ppu.lisp` checks every variant against the PPU instruction on
 random inputs drawn so that its guards hold: the whole state (GPRs, slots,
-exceptions, the bytes stored). Today 93 of the 376 PPU instructions have
+exceptions, the bytes stored). Today 121 of the 376 PPU instructions have
 native variants (the table below is the integer part; no FPU or VMX
 instruction is covered yet):
 
@@ -198,6 +262,8 @@ instruction is covered yet):
 | crand, cror, crxor | BT + SETcc, the bit put in CR |
 | mfspr, mtspr (LR, CTR, XER, VRSAVE) | MOV from or to the state slot |
 | loads, stores (D, X, update forms) | ADD r32 (the address), MOVZX / MOVBE / MOV, ADD r64 (the updated base) |
+| adde, addme, addze, subfe, subfme, subfze | BT XER.CA into CF, ADC (NOT first for the subtracts); CA out: BT, ADC, SETB, MOVZX, put in XER |
+| mulhd, mulhdu | IMUL or MUL r/m64, the operand in RAX, RDX out |
 | lfd, stfd (D, X, update forms), stfiwx | the same, the FPR's bits through a GPR: MOVBE r64, m64 then MOV to the state (an FPR is a `(:fpr f)` leaf and target, its double's bits in the state struct) |
 | fmr, fneg, fabs, fnabs | MOV; XOR / AND / OR with the sign bit |
 | lhz, lha (D, X, update forms) | MOVZX r32, m16; BSWAP r32; SHR (and MOVSX r64, r/m16) |
@@ -234,7 +300,7 @@ Next:
 
 * the FPU and VMX: native float with exact flags (exact flags only when read,
   as an FPSCR state edge), xmm operands in the tiles and the emitter;
-* XER.CA (addic, adde, subfic ...: a CF producer and SETB), shifts with
-  counts reaching the width (slw: SHLX on the zero-extended word), lhz/lha
-  (a 16-bit byte swap), high multiplies and divisions;
+* mulhw and mulhwu (the high words) and the divisions in the recompiler;
+  adde ... subfze and mulhd, mulhdu are native (the emitter's carry pairs
+  and MUL's and IMUL's RDX);
 * sharing a compare's flags among its SETcc (today one CMP per CR bit).

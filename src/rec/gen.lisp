@@ -113,6 +113,72 @@
                            when (eq k :i64)
                              do (push `(rec-temp-free ,a ,r) forms))
                      r)))
+               (carry-node (p want)
+                 "a carry pair (:cf producer consumer), (:cfout producer
+                  consumer) or (:ofout producer consumer): the producer (BT,
+                  CMP ...) on the first two operands sets CF, then the
+                  consumer (ADC, SBB ...) on the rest, its destination
+                  copied in first; :cf is the consumer's result, :cfout and
+                  :ofout its carry out or overflow (SETB or SETO, then MOVZX
+                  r32, r/m8). The copy comes after the producer, so the
+                  result may be one of the producer's registers"
+                 (destructuring-bind ((ckind producer consumer) rkind okinds &rest children) (cdr p)
+                   (declare (ignore rkind))
+                   (let* ((tile (tile-of (second p)))
+                          (params (getf tile :params))
+                          (args (loop for c in children for k in okinds collect (node c k 255)))
+                          (cform (if (x86-form-host-p consumer)
+                                     (find-x86-form consumer)
+                                     (error "~S: the build CPU cannot run ~S" (second p) consumer)))
+                          (cops (x86f-operands cform))
+                          (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) cops))
+                          (cargs (loop for pn in (cddr params) for a in (cddr args) collect (cons pn a)))
+                          (ckinds (cddr okinds))
+                          (rwin (or (cdr (assoc (first dest) cargs)) 255))
+                          (regargs (loop for (pn . a) in cargs for k in ckinds
+                                         when (and (eq k :i64) (not (eq pn (first dest)))) collect a))
+                          (out (and (not (eq ckind :cf)) (new-var 'u8)))
+                          (r (new-var 'u8)))
+                     (when (> (length regargs) 2)
+                       (error "~S: more than two register inputs" (second p)))
+                     (push (form-call producer (list (first args) (second args))) forms)
+                     (push `(setq ,r (rec-dest ,(if out 255 want) ,rwin ,(or (first regargs) 255)
+                                               ,(or (second regargs) 255)))
+                           forms)
+                     (flet ((role (role)
+                              (let ((o (find role cops :key #'second)))
+                                (cond ((null o) 0)
+                                      ((eq o dest) r)
+                                      (t (or (cdr (assoc (first o) cargs)) 0))))))
+                       (push `(rec-x86 (x86-form-index ,consumer) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
+                             forms))
+                     (when out
+                       (push `(setq ,out (rec-dest ,want 255 255 255)) forms)
+                       (push (form-call (if (eq ckind :cfout) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8) (list out)) forms)
+                       (push (form-call 'isa.x86::movzx.r32.r/m8 (list out out)) forms)
+                       (push `(rec-temp-free ,r ,out) forms))
+                     (loop for a in args for k in okinds
+                           when (eq k :i64)
+                             do (push `(rec-temp-free ,a ,(or out r)) forms))
+                     (or out r))))
+               (out-node (p want)
+                 "a result in an implicit register (:out form result): a
+                  one-operand MUL's or IMUL's (r/m64) high half (RDX) or low
+                  (RAX), its other operand in RAX (REC-MUL-HIGH)"
+                 (destructuring-bind ((o form result) rkind okinds &rest children) (cdr p)
+                   (declare (ignore o rkind))
+                   (let* ((params (getf (tile-of (second p)) :params))
+                          (args (loop for c in children for k in okinds collect (node c k 255)))
+                          (a (nth (position-if #'isel::x86-implicit-gpr-p params) args))
+                          (b (nth (position-if-not #'isel::x86-implicit-gpr-p params) args))
+                          (r (new-var 'u8)))
+                     (push `(setq ,r (rec-mul-high (x86-form-index ,form) ,want ,a ,b
+                                                   ,(if (string= (symbol-name result) "RDX") 1 0)))
+                           forms)
+                     (loop for x in args for k in okinds
+                           when (eq k :i64)
+                             do (push `(rec-temp-free ,x ,r) forms))
+                     r)))
                (branch (p kind want)
                  "-> the forms of P (nil: none, a guard excludes it) and its result"
                  (let ((saved forms))
@@ -134,6 +200,10 @@
                       r))
                    ((and (consp (second p)) (eq (car (second p)) :cc))
                     (cc-node p want))
+                   ((and (consp (second p)) (member (car (second p)) '(:cf :cfout :ofout)))
+                    (carry-node p want))
+                   ((and (consp (second p)) (eq (car (second p)) :out))
+                    (out-node p want))
                    (t
                     (destructuring-bind (op rkind okinds &rest children) (cdr p)
                       (declare (ignore rkind))
@@ -208,9 +278,11 @@
              (loop for c in (cddddr plan) for k in (fourth plan)
                    do (multiple-value-bind (n h) (plan-temps c k)
                         (setq need (max need (+ held n)) held (+ held h))))
-             (if (eq kind :effect)
-                 (values (max need held) 0)
-                 (values (max need (+ held 1)) 1))))))
+             (cond ((eq kind :effect) (values (max need held) 0))
+                   ;; RAX and RDX, which a result in an implicit register
+                   ;; passes over (REC-TEMP-AVOIDING)
+                   ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
+                   (t (values (max need (+ held 1)) 1)))))))
 
   (defun writes-temps (writes)
     "the most scratch registers a variant's WRITES hold at once: each plan's

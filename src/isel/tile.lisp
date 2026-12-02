@@ -73,9 +73,10 @@
   (defvar *leaf-p* nil
     "a function (expr kind leaves) -> true when EXPR is a free operand of
      KIND; nil: lane leaves and immediates of kind :u32")
-  (defvar *alternatives* nil
+  (defvar *alternatives* 'vocabulary-alternatives
     "a function (expr kind) -> other spellings of EXPR with the same value as
-     an operand of KIND (a 64-bit value is its own (wrap 64 ...)); nil: none")
+     an operand of KIND (a 64-bit value is its own (wrap 64 ...)): the core's
+     identities (VOCABULARY-ALTERNATIVES); nil: none")
 
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
@@ -89,6 +90,90 @@
      costs (a constant in a register must be loaded); nil: leaves are free")
 
   (defvar *tile-index* nil "(tiles . table): the tiles of *tile-source* by the head of their body")
+
+  ;; ---- host tables ---------------------------------------------------------------
+  ;; A host ISA declares once, as a table, what every pair onto it uses
+  ;; (Liz's choices 1 and 10); the cover's hooks above are bound from it
+  ;; (WITH-ISEL-HOST). The keys, each a function or a symbol naming one:
+  ;;
+  ;;   :tiles         () -> the tiles the cover chooses from
+  ;;   :search-tiles  () -> every tile a plan may hold (the search's and the
+  ;;                  prover's: x86's forms the recompiler cannot emit yet);
+  ;;                  :tiles when absent
+  ;;   :leaf-p :cost :leaf-cost :unify-hook :bind-target
+  ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *UNIFY-HOOK*,
+  ;;                  *BIND-TARGET*
+  ;;   :operand       (kind expr) -> the operand as a tile sees it (PLAN-EXPR)
+  ;;   :memory        (:order o :read r :write w :address-width n): the host's
+  ;;                  accesses to guest memory, (r n a) and (w n a v), in byte
+  ;;                  order O, at addresses of N bits (HOST-MEMORY-MODEL)
+  ;;   :emitter       what writes a plan as host code (x86: the recompiler's
+  ;;                  GEN-EMITTER; SPIR-V: one SSA step's instruction)
+  ;;
+  ;; A function loaded after isel (the recompiler's) is named (package name).
+
+  (defvar *isel-hosts* nil "((name . table) ...): the hosts DEFINE-ISEL-HOST declared")
+
+  (defmacro define-isel-host (name &rest table)
+    "declare host NAME's table (the keys above)"
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *isel-hosts* (cons (cons ',name (list ,@(loop for (k v) on table by #'cddr
+                                                          append (list k (if (keywordp k) `',v v)))))
+                                (remove ',name *isel-hosts* :key #'car)))
+       ',name))
+
+  (defun isel-host (name)
+    "the table of host NAME (DEFINE-ISEL-HOST)"
+    (or (cdr (assoc name *isel-hosts*))
+        (error "no host table ~S: the hosts are ~S" name (mapcar #'car *isel-hosts*))))
+
+  (defun host-entry (host key &optional (default nil default-p))
+    "HOST's (a table) entry KEY as a function, DEFAULT when it has none"
+    (let ((v (getf host key :absent)))
+      (cond ((and (consp v) (= (length v) 2) (stringp (second v)))
+             (let ((s (and (find-package (first v)) (find-symbol (second v) (first v)))))
+               (unless (and s (fboundp s))
+                 (error "the host table's ~S is ~A::~A, which is not loaded" key (first v) (second v)))
+               (symbol-function s)))
+            ((not (eq v :absent)) (if (and v (symbolp v)) (symbol-function v) v))
+            (default-p default)
+            (t (error "the host table has no ~S: its keys are ~S" key
+                      (loop for k in host by #'cddr collect k))))))
+
+  (defvar *isel-host* nil "the host table WITH-ISEL-HOST bound")
+
+  (defmacro with-isel-host ((host) &body body)
+    "BODY with the cover's hooks bound from HOST, a table (*ISEL-HOST*)"
+    (let ((h (gensym "HOST")))
+      `(let* ((,h ,host) (*isel-host* ,h)
+              (*tile-source* (host-entry ,h :tiles))
+              (*leaf-p* (host-entry ,h :leaf-p nil))
+              (*tile-cost* (host-entry ,h :cost *tile-cost*))
+              (*leaf-cost* (host-entry ,h :leaf-cost nil))
+              (*unify-hook* (host-entry ,h :unify-hook nil))
+              (*bind-target* (host-entry ,h :bind-target nil)))
+         ,@body)))
+
+  (defun host-memory-model (x host &optional guest)
+    "X, an expression of the ISA GUEST, with its accesses to memory
+     (MEM-READ, MEM-WRITE, each in its own byte order, :be when it names
+     none) written as HOST's (its table's :memory): at the address wrapped
+     to the host's address width, swapped when the orders differ"
+    (destructuring-bind (&key ((:order horder)) read write address-width) (getf host :memory)
+      (labels ((order (o) (if o (let ((core::*isa-context* guest)) (core::mem-order-key o nil)) :be))
+               (swap (n o v) (if (or (= n 8) (eq (order o) horder)) v `(bswap ,n ,v)))
+               (walk (y)
+                 (cond ((atom y) y)
+                       ((eq (car y) 'quote) y)
+                       ((and (eq (car y) 'mem-read) (integerp (second y)))
+                        (swap (second y) (fourth y)
+                              `(,read ,(second y) (wrap ,address-width ,(walk (third y))))))
+                       ((and (eq (car y) 'mem-write) (integerp (second y)))
+                        (let ((n (second y)))
+                          `(,write ,n (wrap ,address-width ,(walk (third y)))
+                                   ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) (walk (fourth y)))))))
+                       (t (cons (car y) (mapcar #'walk (cdr y)))))))
+        (walk x))))
 
   (defun tile-key (b)
     "a body's shape for the index: its head, and the head of its first
@@ -417,6 +502,59 @@
                        ((eq (car y) 'quote) y)
                        (t (cons (car y) (mapcar #'walk (cdr y)))))))
         (walk x))))
+
+  (defun vocabulary-alternatives (expr kind)
+    "other spellings of EXPR as a 64-bit register operand (KIND :i64),
+     identities of the core vocabulary true on any host (a pair's
+     *ALTERNATIVES*): a value known to fit 64 bits is also (wrap 64 value)
+     (the spelling of a tile whose immediate is sign extended); a sum, and,
+     or, xor of several is nested pairs; a bit is (b2i (= bit 1)) (a SETcc);
+     (dpb v (byte s p) x) with S and P static is a mask, a shift and an or; a
+     choice on a conjunction or disjunction is two choices, on (not c) the
+     swapped one"
+    (when (and (eq kind :i64) (consp expr))
+      (let ((out nil))
+        (when (and (not (member (car expr) '(wrap :reg :rf :slot :fpr))) (uwidth expr) (<= (uwidth expr) 64))
+          (push `(wrap 64 ,expr) out)
+          (when (< (uwidth expr) 64) (push `(wrap ,(uwidth expr) ,expr) out)))
+        (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3))
+          (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
+        ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the
+        ;; 32-bit rotate itself when the mask is within the low word
+        (when (and (eq (car expr) 'logand) (= (length expr) 3) (static-p (third expr))
+                   (consp (second expr)) (eq (car (second expr)) 'logior) (= (length (second expr)) 3))
+          (let ((hi (second (second expr))) (lo (third (second expr))))
+            (when (and (consp hi) (eq (car hi) 'ash) (eql (third hi) 32) (equal (second hi) lo)
+                       (eql (uwidth lo) 32))
+              (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) ,expr) out))))
+        ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded)
+        (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
+                   (not (static-p (third expr))) (uwidth (third expr)) (<= (uwidth (third expr)) 64)
+                   (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
+          (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
+        ;; a halfword byte swap: the word's, shifted down (MOVZX, BSWAP r32, SHR)
+        (when (and (eq (car expr) 'bswap) (eql (second expr) 16)
+                   (uwidth (third expr)) (<= (uwidth (third expr)) 16))
+          (push `(ash (bswap 32 ,(third expr)) -16) out))
+        (when (and (eq (car expr) 'bit-at) (static-p (third expr)))
+          (push `(b2i (= ,expr 1)) out))
+        (when (and (eq (car expr) 'dpb) (consp (third expr)) (eq (car (third expr)) 'byte)
+                   (integerp (second (third expr))) (static-p (third (third expr))))
+          (let ((sz (second (third expr))) (pos (third (third expr))))
+            (when (and (uwidth (fourth expr)) (<= (uwidth (fourth expr)) 64))
+              (push (simp `(logior (logand ,(fourth expr) (wrap 64 (lognot (ash ,(1- (ash 1 sz)) ,pos))))
+                                   (ash (wrap ,sz ,(second expr)) ,pos)))
+                    out))))
+        (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)))
+          (let ((c (second expr)) (a (third expr)) (b (fourth expr)))
+            (cond ((and (eq (car c) 'if) (= (length c) 4) (null (fourth c)))    ; (and p q)
+                   (push `(if ,(second c) (if ,(third c) ,a ,b) ,b) out))
+                  ((and (eq (car c) 'if) (= (length c) 4) (eq (third c) t))     ; (or p q)
+                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
+                  ((and (eq (car c) 'if) (= (length c) 4) (equal (second c) (third c))) ; (or p q) as (if p p q)
+                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
+                  ((eq (car c) 'not) (push `(if ,(second c) ,b ,a) out)))))
+        (nreverse out))))
 
   (defun static-split (x &optional (depth 0))
     "X as a tree of (if static-test a b) whose leaves test no static thing"

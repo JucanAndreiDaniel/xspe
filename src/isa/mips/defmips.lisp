@@ -23,7 +23,7 @@
 ;;;; the table:
 ;;;;
 ;;;;   (defmips addu (:asm "addu" rd rs rt) (:doc "Add Unsigned Word")
-;;;;     (set-gpr32 rd (+ (gpr rs) (gpr rt))))
+;;;;     (set-gpr32 rd (+ (reg gpr rs) (reg gpr rt))))
 ;;;;
 ;;;; is (definsn r3000a addu "..." ...) and (definsn r5900 addu "..." ...),
 ;;;; for every loaded model whose table entry has it, each body resolved for
@@ -68,5 +68,5 @@
        ,@(loop for m in (mips-models)
                for enc = (mips-encoding name m)
                when (and enc (or (null only) (member m only)))
-                 collect `(definsn ,(mips-model-isa m) ,name ,enc ,@opts ,@(mips-resolve body m)))
+                 collect `(definsn ,(mips-model-isa m) ,name ,enc ,@opts ,@body))
        ',name)))

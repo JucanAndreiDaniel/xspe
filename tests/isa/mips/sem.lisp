@@ -19,7 +19,7 @@
   (unless (= got expected) (incf *fails*)))
 
 (dolist (m (mips-models))
-  (let* ((cpu (make-mips)) (x64 (= (getf (cdr (assoc m *mips-models*)) :xlen) 64)))
+  (let* ((cpu (make-mips)) (x64 (= (mips-model-prop :xlen m) 64)))
     (flet ((r (n) (aref (mips-gpr cpu) n))
            (setr (n v) (setf (aref (mips-gpr cpu) n) v))
            (w32 (v) (if x64 (ldb (byte 64 0) (sext 32 v)) (ldb (byte 32 0) v))))

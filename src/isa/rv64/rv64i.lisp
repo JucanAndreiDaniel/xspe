@@ -20,7 +20,7 @@
 ;; overflow is ignored and the result is simply the low XLEN bits of the
 ;; result."
 (defrv addi (:asm "addi" rd rs1 (simm imm12)) (:doc "Add Immediate")
-  (set-gpr rd (wrap 64 (+ (gpr rs1) (i-imm)))))
+  (set-reg gpr rd (wrap 64 (+ (reg gpr rs1) (i-imm)))))
 
 ;;; ---- integer register-register ([RVUNPRIV] 2.4.2, 4.2.2) ---------------------
 
@@ -28,27 +28,27 @@
 ;; of rs2 from rs1. Overflows are ignored and the low XLEN bits of results
 ;; are written to the destination rd."
 (defrv add (:asm "add" rd rs1 rs2) (:doc "Add")
-  (set-gpr rd (wrap 64 (+ (gpr rs1) (gpr rs2)))))
+  (set-reg gpr rd (wrap 64 (+ (reg gpr rs1) (reg gpr rs2)))))
 
 (defrv sub (:asm "sub" rd rs1 rs2) (:doc "Subtract")
-  (set-gpr rd (wrap 64 (- (gpr rs1) (gpr rs2)))))
+  (set-reg gpr rd (wrap 64 (- (reg gpr rs1) (reg gpr rs2)))))
 
 ;; "AND, OR, and XOR perform bitwise logical operations."
 (defrv and (:asm "and" rd rs1 rs2) (:doc "AND")
-  (set-gpr rd (logand (gpr rs1) (gpr rs2))))
+  (set-reg gpr rd (logand (reg gpr rs1) (reg gpr rs2))))
 
 (defrv or (:asm "or" rd rs1 rs2) (:doc "OR")
-  (set-gpr rd (logior (gpr rs1) (gpr rs2))))
+  (set-reg gpr rd (logior (reg gpr rs1) (reg gpr rs2))))
 
 (defrv xor (:asm "xor" rd rs1 rs2) (:doc "Exclusive OR")
-  (set-gpr rd (logxor (gpr rs1) (gpr rs2))))
+  (set-reg gpr rd (logxor (reg gpr rs1) (reg gpr rs2))))
 
 ;; "SLL, SRL, and SRA perform logical left, logical right, and arithmetic
 ;; right shifts on the value in register rs1 by the shift amount held in
 ;; register rs2. In RV64I, only the low 6 bits of rs2 are considered for the
 ;; shift amount." (4.2.2)
 (defrv sll (:asm "sll" rd rs1 rs2) (:doc "Shift Left Logical")
-  (set-gpr rd (wrap 64 (ash (gpr rs1) (wrap 6 (gpr rs2))))))
+  (set-reg gpr rd (wrap 64 (ash (reg gpr rs1) (wrap 6 (reg gpr rs2))))))
 
 ;;; ---- loads and stores ([RVUNPRIV] 2.6, 4.3) --------------------------------------
 
@@ -56,12 +56,12 @@
 ;; "The effective address is obtained by adding register rs1 to the
 ;; sign-extended 12-bit offset." (2.6)
 (defrv ld (:asm "ld" rd (simm imm12) rs1) (:doc "Load Doubleword")
-  (set-gpr rd (rv-load 64 (+ (gpr rs1) (i-imm)))))
+  (set-reg gpr rd (mem 64 (+ (reg gpr rs1) (i-imm)))))
 
 ;; "The SD, SW, SH, and SB instructions store 64-bit, 32-bit, 16-bit, and
 ;; 8-bit values from the low bits of register rs2 to memory"
 (defrv sd (:asm "sd" rs2 (s-off imm12hi imm12lo) rs1) (:doc "Store Doubleword")
-  (rv-store 64 (+ (gpr rs1) (s-imm)) (gpr rs2)))
+  (set-mem 64 (+ (reg gpr rs1) (s-imm)) (reg gpr rs2)))
 
 ;;; ---- conditional branches ([RVUNPRIV] 2.5.2) --------------------------------------
 
@@ -70,5 +70,5 @@
 ;; instruction to give the target address." "BEQ and BNE take the branch if
 ;; registers rs1 and rs2 are equal or unequal respectively."
 (defrv bne (:asm "bne" rs1 rs2 (b-rel bimm12hi bimm12lo)) (:doc "Branch if Not Equal")
-  (when (/= (gpr rs1) (gpr rs2))
-    (branch-to (+ (rv64-pc cpu) (b-imm)))))
+  (when (/= (reg gpr rs1) (reg gpr rs2))
+    (branch-to (pc-rel (b-imm)))))

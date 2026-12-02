@@ -160,14 +160,15 @@ default model (for its tests).
   areas: slots may be added, never renamed (`src/isa/ppc/state.lisp` says so
   in its header). The PPU's HLE reads arguments from `ppu-gpr`, and the
   recompiler addresses slots by `(slot-offset ppu gpr)`.
-* **Register accessors** are macros over `cpu`: `(gpr n)`, `(fpr n)`. The
-  register read used by isel **must be spelled `(gpr n)`**, because `canon`
-  (`src/isel/match.lisp`) recognises the name `GPR` and turns it into the
-  operand `(:reg n)`. A hard-wired zero register (RISC-V x0, AArch64 XZR
-  in most encodings) belongs in the *write*: RV64's `(set-gpr n v)` is
-  `(unless (= n 0) (setf (gpr n) v))`, so `x[0]` stays 0 and a read is a
-  plain read. isel then finds `(/= rd 0)` as a guard by itself (see
-  below).
+* **Registers** are declared once (`defregs`, [norm.md](norm.md) topic 1)
+  and read and written with core's `(reg gpr n)` and `(set-reg gpr n v)`.
+  `canon` (`src/isel/match.lisp`) turns a read of the file of role `:gpr`
+  into the operand `(:reg n)`. A hard-wired zero register (RISC-V x0,
+  AArch64 XZR in most encodings) is the file's `:zero`: `set-reg` drops a
+  write to it, so `x[0]` stays 0 and a read is a plain read. isel then
+  finds `(/= rd 0)` as a guard by itself (see below). The exceptions, the
+  control flow and the memory are declared the same way (`defexceptions`,
+  `defcontrol`, `defmem`), as `src/isa/rv64/state.lisp` does.
 * MSB-0 manuals (PowerPC, SPU) convert in the ISA's own helpers
   (`msb-bit`, `msb-field` in `src/isa/ppc/util.lisp`). The core is LSB-0.
 
@@ -180,7 +181,7 @@ A fixed-width ISA writes each instruction as a `definsn`
 (definsn ppu addi "001110 rt:5 ra:5 si:16"
   (:asm "addi" rt ra si)
   (:doc "Add Immediate")
-  (setf (gpr rt) (wrap 64 (+ (if (= ra 0) 0 (gpr ra)) (sext 16 si)))))
+  (set-reg gpr rt (wrap 64 (+ (reg0 gpr ra) (sext 16 si)))))
 ```
 
 The encoding string runs MSB first. `0`/`1` are fixed bits, `.` or `-` are
@@ -201,7 +202,7 @@ typed by hand:
 (defrvenc add "0000000 rs2:5 rs1:5 000 rd:5 01100 11" :ext :rv-i)
 ;; rv64i.lisp
 (defrv add (:asm "add" rd rs1 rs2) (:doc "Add")
-  (set-gpr rd (wrap 64 (+ (gpr rs1) (gpr rs2)))))
+  (set-reg gpr rd (wrap 64 (+ (reg gpr rs1) (reg gpr rs2)))))
 ```
 
 Fields keep the specification's names (`rs1`, `imm12hi`, `bimm12lo`). Split
@@ -282,21 +283,20 @@ spell one meaning the same way:
 | a flag from a test | `(b2i test)` | `(if test 1 0)` |
 | carry, signed overflow | `(carry-out n a b [cin])`, `(add-overflow n a b [cin])` | ad hoc formulas |
 | rotate, byte swap, counts | `rotl`, `rotr`, `bswap`, `clz`, `ctz`, `popcnt` | shifts and ORs |
-| guest memory (big-endian) | `(mem-read n a)`, `(mem-write n a v)` | |
-| a little-endian access | `(bswap n (mem-read n a))` (RV64's `rv-load`) | a new form |
+| guest memory, in the ISA's byte order | `(mem n a)`, `(set-mem n a v)` (`defmem`, norm.md topic 8) | `(bswap n (mem-read n a))` |
 | vector lanes | `vmap`, `lane`, `vsplat` (lane 0 most significant) | |
 
 Rules that make matching work:
 
-* **Wrap every register result** at its register's width: `(set-gpr rd
-  (wrap 64 (+ (gpr rs1) (gpr rs2))))`. Integers are exact inside, so `(+ a
+* **Wrap every register result** at its register's width: `(set-reg gpr rd
+  (wrap 64 (+ (reg gpr rs1) (reg gpr rs2))))`. Integers are exact inside, so `(+ a
   b)` is the true sum, and the wrap is where the hardware truncates. A
   32-bit result zero- or sign-extended into a 64-bit register is `(wrap 32
   ...)` or `(wrap 64 (sext 32 ...))`. Keep the wrap even where it looks
   redundant, because the normal form (`simp`) uses a same-width wrap to mark
   "a register value".
 * **Write shift amounts as the hardware masks them**: RV64's `sll` is
-  `(wrap 64 (ash (gpr rs1) (wrap 6 (gpr rs2))))` ("only the low 6 bits of rs2
+  `(wrap 64 (ash (reg gpr rs1) (wrap 6 (reg gpr rs2))))` ("only the low 6 bits of rs2
   are considered"). Don't rely on CL's unbounded `ash`.
 * **Flags as separate writes.** x86 writes `cf`, `zf` ... with `psetq`
   beside the result; PowerPC writes `CR0` and `XER` only under `rc`/`oe`.
@@ -307,13 +307,14 @@ Rules that make matching work:
 * **Undefined results**: if the specification leaves a value undefined,
   either pick the value a reference implementation gives and say so in the
   file's header (PowerPC's `alu.lisp`: division by zero gives 0), or use the
-  ISA's explicit undefined form (SPIR-V's `spv-undef`, `spv-ub`, which never
-  match). A defined guest result never matches an undefined host result.
-* **Effects**: memory writes go through `mem-write`. A call to any function
+  core's undefined forms (`(undefined w)`, `(undefined-behavior)`,
+  docs/norm.md topic 6: a host's never matches a defined guest value). A defined guest result never matches an undefined host result.
+* **Effects**: memory writes go through `set-mem`. A call to any function
   outside `CL` and `CORE` is an effect too (`effectful-p` in
   `src/isel/symexec.lisp`), so isel never drops it.
-* **Control flow** writes `npc` (`branch-to`). An instruction that writes
-  `npc` ends a recompiler block.
+* **Control flow** writes `npc` (core's `branch-to`, `defcontrol`; a
+  relative target is `pc-rel`). An instruction that writes `npc` ends a
+  recompiler block.
 * **Helpers** that compute values are macros (they expand into the
   vocabulary, which `canon` sees through). A helper *function* is opaque to
   isel: PowerPC's rotates call functions, and the PPU's `rlwinm` is not
@@ -323,7 +324,7 @@ Rules that make matching work:
 
 `symexec` (`src/isel/symexec.lisp`) turns a body into "what it writes, as
 expressions over what it reads". It handles `let`, `let*`, `setq`, `psetq`,
-`setf` of `(gpr n)` and of other places, `if` (folded when the test is
+`setf` of a register (`set-reg`, which `canon` makes `(setf (:reg n) v)`) and of other places, `if` (folded when the test is
 constant under the field assumptions, otherwise both branches run), CL
 macros (`when`, `unless`, `cond`, `case`, `and`, `or`), and calls. It
 does **not** handle loops, `block`/`return-from`, `flet`/`labels` or
@@ -331,12 +332,14 @@ does **not** handle loops, `block`/`return-from`, `flet`/`labels` or
 the interpreter but is never covered or used as a tile. Write
 straight-line semantics where the manual allows it.
 
-The field assumptions are the pair's. The PPU's are `rc = oe = 0` and
-register fields nonzero and distinct (`*ppu-assume*`). RV64's are `rd = 1,
-rs1 = 2, rs2 = 3` (`*rv64-assume*` in `src/isel/rv64.lisp`). A *guard* is an
-assumption that changes what the instruction writes when it is broken. isel
-finds the guards by trying each alternative (`ppu-guards`, `rv64-guards`):
-`(= rc 0)`, `(/= ra 0)`, `(/= rd 0)`. The recompiler emits a plan only when
+The field assumptions come from the instruction itself
+(`src/isel/guest.lisp`): a register field (one the body uses as a GPR
+number) gets a nonzero value, the same for its name across the ISA (RV64's
+`rd = 1, rs1 = 2, rs2 = 3`), and a flag field (1 bit, not an assembler
+operand: PowerPC's `rc oe lk aa`) gets 0. A *guard* is an assumption that
+changes what the instruction writes when it is broken. isel finds the
+guards by trying each alternative (`guest-guards`): `(= rc 0)`, `(/= ra 0)`,
+`(/= rd 0)`. The recompiler emits a plan only when
 its guards hold.
 
 ### Checking semantics
@@ -440,11 +443,12 @@ A guest ISA needs, beyond the shared description:
 
    ```lisp
    (defun rv64-step (cpu)
-     (let ((insn (rv64-fetch (rv64-pc cpu))))
-       (setf (rv64-npc cpu) (wrap 64 (+ (rv64-pc cpu) 4)))
-       (rv64-execute cpu insn)
-       (when (= (rv64-exc cpu) 0)
-         (setf (rv64-pc cpu) (rv64-npc cpu)))))
+     (with-isa (rv64)
+       (let ((insn (rv64-fetch (insn-pc))))
+         (step-begin)                       ; npc <- pc + 4 (defcontrol rv64)
+         (rv64-execute cpu insn)
+         (when (= (rv64-exc cpu) 0)
+           (step-end)))))                   ; pc <- npc
    ;; (rv64-run cpu stop max): step until pc = STOP, an exception, or MAX steps -> steps run
    ```
 
@@ -454,9 +458,9 @@ A guest ISA needs, beyond the shared description:
    HLE, or a test).
 3. **Memory.** The core's guest memory is a flat 4 GiB big-endian space
    (`mem-read`, `mem-write`, `src/core/mem.lisp`), which the unix resolute
-   maps so that accesses are plain host loads at `membase + (wrap 32 a)`. A
-   little-endian guest byte-swaps (`rv-load`), and isel's `simp` removes
-   double swaps. A guest with a larger address space, or with an MMU, needs a
+   maps so that accesses are plain host loads at `membase + (wrap 32 a)`. An
+   ISA's `defmem` gives its byte order: a little-endian guest's `mem` is the
+   byte swap of the core's access, and isel's `simp` removes double swaps. A guest with a larger address space, or with an MMU, needs a
    machine-level mapping. That is not done yet; RV64 takes addresses modulo
    2^32 for now.
 4. **An assembler** at compile time, built from the `:asm` specs
@@ -532,7 +536,8 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   through `symexec` under the host's field assumptions, keep the forms that
   write **one** register result and nothing else (flags the guest does not
   read fall away) or memory and nothing else, and substitute the operand
-  variables. `rv64-tile` (`src/isel/rv64.lisp`) is about 30 lines.
+  variables. A host written with DEFINSN needs no code of its own for this:
+  `insn-tiles` (`src/isel/host.lisp`) makes MIPS's and RV64's tiles.
   `x86-tile-variant` (`src/isel/ppcx86.lisp`) adds operand widths, the
   zero extension of 32-bit writes, and memory operands.
 * **Kinds** are the host's to define, and they say what may bind:
@@ -546,7 +551,7 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   with a documented default.
 * **Normal form**: guest and host values must be simplified the same way
   before unification. Use `simp` with `*uwidth-leaf*` saying how wide
-  registers and fields are (`rv64-normal`).
+  registers and fields are (`width-normal` in `host.lisp`, for a DEFINSN host).
 * Put the host-side code in `src/isel/<host>.lisp` (its pair name).
   `src/isel/files.cmake` loads it for a build with that host (before the
   pairs) and sets `XSPE_ISEL_<HOST>` in every build for tests. Today x86's
@@ -665,7 +670,7 @@ host (or `qemu-<arch>` user mode) to run the lowered test.
 The pair binds the generic matcher to one guest and one host:
 
 ```lisp
-(let ((*tile-source* #'rv64-tiles) (*leaf-p* #'rv64-leaf-p) ...)
+(let ((*tile-source* (lambda () (insn-tiles 'rv64))) (*leaf-p* #'insn-leaf-p) ...)
   (cover expr (if dest :i64 :effect) leaves (make-hash-table :test 'equal)))
 ```
 
@@ -675,14 +680,16 @@ that write one register, or memory and nothing else. When the guest and host
 memory layouts differ it also rewrites guest memory accesses into the
 host's terms (`guest-memory-model` in `ppcx86.lisp`: a big-endian guest
 read is `(bswap n (x86-mem n (wrap 32 a)))`). It computes guards
-(`ppu-guards`), and it prints and verifies the coverings.
+(`guest-guards`), and it prints and verifies the coverings.
 
-**Verify every covering** on random inputs: `verify-ppu`, `verify-rv64`. Run
-the guest instruction's function on a state with random registers and
-fields (some equal, so that aliasing is exercised), evaluate the plan
-through the host tiles' bodies on the same values, and compare the
-destination register, or for stores the bytes written. Loads read random
-bytes. A pair's test prints every plan with `verified n/n`
+**Verify every covering** on random inputs: `verify-plans` (`src/isel/verify.lisp`;
+`verify-ppu`, `verify-mips`, `verify-rv64` call it). Run the guest
+instruction's function on a state with random registers and fields (some
+equal, so that aliasing is exercised), set through the ISA's declarations,
+evaluate the plan through the host tiles' bodies on the same values, and
+compare every sampled register (what the plan writes, and that nothing else
+moved), the bytes stored, and that a trap happens exactly when the guest
+raises. Loads read random bytes. A pair's test prints every plan with `verified n/n`
 (`tests/isel/ppu.lisp`, `tests/isel/rv64.lisp`) against a golden file, so a
 wrong rule or a wrong semantics cannot hide.
 
@@ -735,25 +742,27 @@ same lane vocabulary, a cost model with `:role :gpu`, its pairs
 
 What a specification leaves to the implementation, or what differs between
 members of a family, is a **model** chosen at build time and expanded at
-transpile time, never tested at run time. PowerPC's mechanism
-(`src/isa/ppc/model.lisp`) is the template:
+transpile time, never tested at run time: core's `defmodel` and its forms
+([norm.md](norm.md), topic 9). PowerPC's build is the template:
 
 ```cmake
 # src/isa/ppc/files.cmake
 file(GLOB xspe_ppc_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 set(XSPE_PPC_MODEL cell CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")
 ... validate ...
-list(APPEND XSPE_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model.lisp ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_PPC_MODEL}.lisp ...)
+list(APPEND XSPE_LISP ... ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_PPC_MODEL}.lisp ...)
 ```
 
 ```lisp
 ;; model/cell.lisp
-(defppcmodel cell :features (:estimate-tables :fctiw-sext :vmx-left-right)
+(defmodel cell :family ppc :isa ppu :endian :big
+  :features (:estimate-tables :fctiw-sext :vmx-left-right)
   :cache-line 128 :reservation 128 :timebase-hz 79800000)
-;; in semantics
-(ppc-model-feature-case (:estimate-tables (fres-estimate cpu b)) (t (fp-div-op ...)))
-(ppc-model-case ((:gekko :broadway) ...) (t ...))
-(ppc-model-value :cache-line)
+;; in semantics (the ISA, so its model, in scope)
+(feature-case (:estimate-tables (fres-estimate cpu b)) (t (fp-div-op ...)))
+(model-case ((:gekko :broadway) ...) (t ...))
+(model-value :cache-line)
+(defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) ...)
 ```
 
 For RISC-V the model is the set of extensions and the implementation's

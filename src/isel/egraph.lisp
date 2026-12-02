@@ -43,8 +43,11 @@
 ;;;;
 ;;;; Nothing here must be right for results to be right: whatever the
 ;;;; search extracts is proved by prove.lisp before it is used. Axioms only
-;;;; steer, so a wrong axiom costs search time, never correctness (and
-;;;; tests/isel/egraph.lisp proves each axiom at widths 8, 16, 32 and 64).
+;;;; steer, so a wrong axiom costs search time, never correctness.
+;;;; tests/isel/egraph.lisp proves each axiom by SAT for any 72-bit signed
+;;;; operands, its widths at 8, 16, 32 and 64; tile.lisp's carry-out-compare
+;;;; holds only for operands of its width, which the saturation does not
+;;;; check when it applies it.
 
 (in-package :isel)
 

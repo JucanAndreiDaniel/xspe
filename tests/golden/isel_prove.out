@@ -12,6 +12,11 @@ big-endian = byte-swapped little-endian: proved
 two loads at different addresses (false): refuted (((:REG A) . 0) (:MEMORY (0 . 0) (1 . 128)))
 a store, either byte order: proved
 under an assumption: x << k = x * 2^k for k < 8: proved
+(a + b) + c = a + (b + c), 72-bit signed, no search: proved
+a * b = b * a (32-bit operands, 64-bit product), no search: proved
+mulhw's high word from a 64-bit product read as signed, no search: proved
+two FPR fields name one register when they are equal: proved
+a GPR and an FPR of one number (false): refuted
 a: proved
 ai: proved
 sf: proved
@@ -41,10 +46,35 @@ addi: proved
 addi/2: proved
 addis: proved
 addis/2: proved
+addic: proved
+addic.: proved
+subfic: proved
 add: proved
 add/2: proved
+addc: proved
+addc/2: proved
+adde: proved
+adde/2: proved
+adde/3: proved
+addme: proved
+addme/2: proved
+addme/3: proved
+addze: proved
+addze/2: proved
+addze/3: proved
 subf: proved
 subf/2: proved
+subfc: proved
+subfc/2: proved
+subfe: proved
+subfe/2: proved
+subfe/3: proved
+subfme: proved
+subfme/2: proved
+subfme/3: proved
+subfze: proved
+subfze/2: proved
+subfze/3: proved
 neg: proved
 neg/2: proved
 mulli: proved
@@ -52,6 +82,10 @@ mullw: proved
 mullw/2: proved
 mulld: proved
 mulld/2: proved
+mulhd: proved
+mulhd/2: proved
+mulhdu: proved
+mulhdu/2: proved
 cmpi: proved
 cmp: proved
 cmpli: proved
@@ -98,6 +132,10 @@ rldic: proved
 rldic/2: proved
 rldimi: proved
 rldimi/2: proved
+slw: proved
+slw/2: proved
+srw: proved
+srw/2: proved
 b: proved
 b/2: proved
 b/3: proved
@@ -130,6 +168,18 @@ lbzu: proved
 lbzx: proved
 lbzx/2: proved
 lbzux: proved
+lhz: proved
+lhz/2: proved
+lhzu: proved
+lhzx: proved
+lhzx/2: proved
+lhzux: proved
+lha: proved
+lha/2: proved
+lhau: proved
+lhax: proved
+lhax/2: proved
+lhaux: proved
 lwz: proved
 lwz/2: proved
 lwzu: proved
@@ -183,7 +233,25 @@ stwbrx: proved
 stwbrx/2: proved
 stdbrx: proved
 stdbrx/2: proved
-ppu -> x86-64: 146 coverings, 146 proved, 0 refuted, 0 unknown, 0 unsupported
+lfd: proved
+lfd/2: proved
+lfdu: proved
+lfdx: proved
+lfdx/2: proved
+lfdux: proved
+stfd: proved
+stfd/2: proved
+stfdu: proved
+stfdx: proved
+stfdx/2: proved
+stfdux: proved
+stfiwx: proved
+stfiwx/2: proved
+fmr: proved
+fneg: proved
+fabs: proved
+fnabs: proved
+ppu -> x86-64: 209 coverings, 209 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted

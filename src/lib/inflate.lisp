@@ -52,13 +52,15 @@
          (type (simple-array (unsigned-byte 16) (288)) *inf-lsym*)
          (type (simple-array (unsigned-byte 16) (32)) *inf-dsym*)
          (type (simple-array (unsigned-byte 16) (16)) *inf-offs*)
-         (type (simple-array (unsigned-byte 8) (320)) *inf-lengths*))
+         (type (simple-array (unsigned-byte 8) (335)) *inf-lengths*))
 (defparameter *inf-lcount* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-dcount* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-lsym* (make-array 288 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-dsym* (make-array 32 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-offs* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *inf-lengths* (make-array 320 :element-type '(unsigned-byte 8) :initial-element 0))
+;; a dynamic block reads its code lengths after the code length code's 19: up to 286
+;; literal/length and 30 distance lengths, 19 + 286 + 30 in all
+(defparameter *inf-lengths* (make-array 335 :element-type '(unsigned-byte 8) :initial-element 0))
 
 ;; (inf-build count sym from n): the canonical code of the N code lengths
 ;; at *inf-lengths* + FROM into COUNT and SYM -> T, or NIL when the

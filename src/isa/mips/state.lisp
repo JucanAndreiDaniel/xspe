@@ -120,71 +120,97 @@
 (defconstant +exc-dbe+ 11)              ; DBE, 7: a bus error on a load or store (the same)
 
 ;;; ---- registers -------------------------------------------------------------------
+;;;
+;;; The files every model has, for core's reg and set-reg (docs/norm.md,
+;;; topic 1): (reg gpr n) reads GPR n (its 64-bit slot), (set-reg gpr n v)
+;;; writes it unless n is 0; isel reads (reg gpr n) as the operand (:reg n).
+;;; The GPRs, HI and LO are XLEN bits wide in 64-bit slots; the R5900's
+;;; upper GPR halves, HI1, LO1 and SA, its FPU (fpr, fcr31 with its
+;;; condition C, facc) and VU0 (vf: lanes x y z w of vf r at 4r+0 .. 4r+3;
+;;; vacc) are its own; cop2d and cop2c are coprocessor 2's (the GTE's or
+;;; VU0's, as mfc2/cfc2 number them).
 
-;; (gpr n) reads GPR n (all 64 bits stored); (set-gpr n v) writes it unless n
-;; is 0. isel reads (gpr n) as the register operand (:reg n) (CANON,
-;; src/isel/match.lisp), so every register read is spelled so.
-(defmacro gpr (n) `(aref (mips-gpr cpu) ,n))
-(defmacro set-gpr (n v) `(unless (= ,n 0) (setf (gpr ,n) ,v)))
+(defregs mips
+  (gpr :count 32 :width (model-value :xlen) :storage 64 :zero 0 :role :gpr)
+  (gprhi :count 32 :width 64)
+  (hi :width (model-value :xlen) :storage 64)
+  (lo :width (model-value :xlen) :storage 64)
+  (hi1 :width 64) (lo1 :width 64) (sa :width 32)
+  (cop0 :count 32 :width 32)
+  (fpr :count 32 :width 32)
+  (fcr31 :width 32 :fields ((c 23)))
+  (facc :width 32)
+  (cop2d :count 32 :width 32)
+  (cop2c :count 32 :width 32)
+  (vf :count 128 :width 32)
+  (vacc :count 4 :width 32))
+
+;; The helpers below depend on the model: each reads it, through its
+;; &environment, where it expands (a DEFINSN body, WITH-MIPS-MODEL)
 
 ;; the XLEN-bit register value: (wrap 32 ...) of a 32-bit model's, a 64-bit model's whole
-(defmipsmacro xgpr (n)
-  (if (= (mips-model-prop :xlen) 32) `(wrap 32 (gpr ,n)) `(wrap 64 (gpr ,n))))
+(defmacro xgpr (n &environment env) `(wrap ,(env-xlen env) (reg gpr ,n)))
 
 ;; the register's value read as a signed XLEN-bit integer (slt, branches on sign)
-(defmipsmacro sgpr (n) `(sext ,(mips-model-prop :xlen) (gpr ,n)))
+(defmacro sgpr (n &environment env) `(sext ,(env-xlen env) (reg gpr ,n)))
+
+;; V cut to XLEN bits
+(defmacro xwrap (v &environment env) `(wrap ,(env-xlen env) ,v))
 
 ;; write V's low 32 bits as a 32-bit result: as it is in a 32-bit model,
 ;; sign-extended to 64 bits in a 64-bit model [MIPSIV] 1.4
-(defmipsmacro set-gpr32 (n v)
-  (if (= (mips-model-prop :xlen) 32)
-      `(set-gpr ,n (wrap 32 ,v))
-      `(set-gpr ,n (wrap 64 (sext 32 ,v)))))
+(defmacro set-gpr32 (n v) `(set-reg-ext gpr ,n 32 ,v :sign))
 
 ;; write an XLEN-bit result (logical operations, which keep the width)
-(defmipsmacro set-gprx (n v) `(set-gpr ,n (wrap ,(mips-model-prop :xlen) ,v)))
+(defmacro set-gprx (n v &environment env) `(set-reg gpr ,n (wrap ,(env-xlen env) ,v)))
 
 ;; a value as an XLEN-bit register value: an address (pc + 8, link) or a
 ;; 32-bit word, sign-extended in a 64-bit model
-(defmipsmacro reg32 (v)
-  (if (= (mips-model-prop :xlen) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
+(defmacro reg32 (v &environment env)
+  (if (= (env-xlen env) 32) `(wrap 32 ,v) `(wrap 64 (sext 32 ,v))))
 
-;; the GPR written by a load: in a model with a load delay slot (:load-delay)
-;; the value lands after the next instruction (exec.lisp), else at once
-(defmipsmacro set-gpr-load (n v)
-  (if (member :load-delay (mips-model-features))
-      `(unless (= ,n 0) (setf (mips-ldr cpu) ,n (mips-ldv cpu) ,v))
-      `(set-gpr ,n ,v)))
-
-(defmacro hi () `(mips-hi cpu))
-(defmacro lo () `(mips-lo cpu))
 
 ;;; ---- memory ------------------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 8: little-endian, 32-bit addresses; instructions use
+;;; core's mem and set-mem. A machine with a memory map declares the memory
+;;; again with its bus (bus.lisp).
 
-;; N-bit little-endian accesses at address A (modulo 2^32)
-(defmacro mips-load (n a)
-  (if (= n 8) `(mem-read 8 ,a) `(bswap ,n (mem-read ,n ,a))))
-(defmacro mips-store (n a v)
-  (if (= n 8) `(mem-write 8 ,a ,v) `(mem-write ,n ,a (bswap ,n (wrap ,n ,v)))))
+(defmem mips :order :le :addr-width 32)
+
+;; an N-bit access at address A for code outside an instruction (loaders, tests)
+(defmacro mips-load (n a) `(with-isa (mips) (mem ,n ,a)))
+(defmacro mips-store (n a v) `(with-isa (mips) (set-mem ,n ,a ,v)))
 
 ;; the effective address base + sign-extended offset, 32 bits [MIPSIV] 3.1
-(defmacro vaddr (base offset) `(wrap 32 (+ (gpr ,base) (sext 16 ,offset))))
+(defmacro vaddr (base offset) `(ea (+ (reg gpr ,base) (sext 16 ,offset))))
 
 ;;; ---- control flow ------------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 4: one branch delay slot (a taken branch writes nnpc
+;;; and taken, core's branch-to; a branch-likely not taken skips its slot,
+;;; nullify), the delay slot's address as a relative branch's base (pc-rel),
+;;; the return address past the slot (link-address), and in a model with
+;;; :load-delay the load in flight (set-reg-load, exec.lisp)
 
-;; the instruction after the delay slot is at TARGET
-(defmacro branch-to (target)
-  `(setf (mips-nnpc cpu) (wrap 32 ,target) (mips-jmp cpu) 1))
+(defcontrol mips :pc (mips-pc cpu) :npc (mips-npc cpu) :nnpc (mips-nnpc cpu) :taken (mips-jmp cpu)
+  :delay 1 :load-delay (:reg (mips-ldr cpu) :value (mips-ldv cpu) :when (model-has :load-delay))
+  :addr-width 32 :insn-bytes 4 :rel-base :next)
 
 ;; a PC-relative branch's target: the delay slot's address plus offset * 4
-(defmacro branch-target (offset) `(+ (mips-pc cpu) 4 (ash (sext 16 ,offset) 2)))
+(defmacro branch-target (offset) `(pc-rel (ash (sext 16 ,offset) 2)))
 
-;; a branch-likely not taken: its delay slot is not executed [MIPSIV] (BEQL)
-(defmacro nullify ()
-  `(setf (mips-npc cpu) (mips-nnpc cpu) (mips-nnpc cpu) (wrap 32 (+ (mips-nnpc cpu) 4))))
+;;; ---- exceptions ----------------------------------------------------------------
+;;;
+;;; docs/norm.md, topic 3: a body raises by kind (core's raise); the code is
+;;; left in mips-exc for the run loop, an address error's address in
+;;; BadVAddr (coprocessor 0 register 8) and a coprocessor-unusable's unit in
+;;; Cause.CE (register 13, bits 29..28)
 
-;; the return address of a link: past the delay slot
-(defmacro link-address () `(+ (mips-pc cpu) 8))
-
-;; leave exception CODE for the run loop (+exc-...+)
-(defmacro raise (code) `(setf (mips-exc cpu) ,code))
+(defexceptions mips :place (mips-exc cpu)
+  :record ((:address (aref (mips-cop0 cpu) 8) 32)
+           (:unit (aref (mips-cop0 cpu) 13) 2 28))
+  :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:breakpoint +exc-break+)
+          (:overflow +exc-overflow+) (:trap +exc-trap+) (:cop-unusable +exc-cpu+)
+          (:address-error (:fetch +exc-adel+) (:load +exc-adel+) (:store +exc-ades+))
+          (:bus-error (:fetch +exc-ibe+) (:load +exc-dbe+) (:store +exc-dbe+))))

@@ -291,18 +291,18 @@
 ;; LQI: "ft <- VuMem(is); is <- is + 1" (vi0 not incremented)
 (defmips vlqi (:asm "vlqi" dest ft is) (:doc "VU0 Load Quadword with Post-Increment")
   (let ((q (vi is)))
-    (vu-lanes ft (mips-load 32 (vu0-addr q l)))
+    (vu-lanes ft (mem 32 (vu0-addr q l)))
     (set-vi is (+ q 1))))
 ;; LQD: "is <- is - 1; ft <- VuMem(is)"
 (defmips vlqd (:asm "vlqd" dest ft is) (:doc "VU0 Load Quadword with Pre-Decrement")
   (let ((q (if (= is 0) 0 (wrap 16 (- (vi is) 1)))))
     (set-vi is q)
-    (vu-lanes ft (mips-load 32 (vu0-addr q l)))))
+    (vu-lanes ft (mem 32 (vu0-addr q l)))))
 
 ;; SQI: "VuMem(it) <- fs; it <- it + 1"; SQD: "it <- it - 1; VuMem(it) <- fs"
 (defmacro vu-store-lanes (q)
   `(progn ,@(loop for l below 4
-                  collect `(when (dest-p ,l) (mips-store 32 (vu0-addr ,q ,l) (vf fs ,l))))))
+                  collect `(when (dest-p ,l) (set-mem 32 (vu0-addr ,q ,l) (vf fs ,l))))))
 (defmips vsqi (:asm "vsqi" dest fs it) (:doc "VU0 Store Quadword with Post-Increment")
   (let ((q (vi it)))
     (vu-store-lanes q)
@@ -313,8 +313,8 @@
     (vu-store-lanes q)))
 
 ;; ILWR.f: "it <- VuMem(is).f15..0"; ISWR.f: "VuMem(is).f <- 0^16 || it"
-(defmacro vu-ilwr (l) `(set-vi it (mips-load 32 (vu0-addr (vi is) ,l))))
-(defmacro vu-iswr (l) `(mips-store 32 (vu0-addr (vi is) ,l) (vi it)))
+(defmacro vu-ilwr (l) `(set-vi it (mem 32 (vu0-addr (vi is) ,l))))
+(defmacro vu-iswr (l) `(set-mem 32 (vu0-addr (vi is) ,l) (vi it)))
 (defmips vilwr.x (:asm "vilwr.x" it is) (:doc "VU0 Integer Load Word Register x") (vu-ilwr 0))
 (defmips vilwr.y (:asm "vilwr.y" it is) (:doc "VU0 Integer Load Word Register y") (vu-ilwr 1))
 (defmips vilwr.z (:asm "vilwr.z" it is) (:doc "VU0 Integer Load Word Register z") (vu-ilwr 2))
@@ -353,10 +353,11 @@
 ;;; the .i forms interlock with a running micro program; with none running
 ;;; (this file runs none) they are the plain moves
 
-(defmacro vfq (r) `(logior (vf ,r 0) (ash (vf ,r 1) 32) (ash (vf ,r 2) 64) (ash (vf ,r 3) 96)))
+;; vf R as a 128-bit value, lanes x y z w from the least significant (lane-le)
+(defmacro vfq (r) `(vlanes-le 32 4 (l) (vf ,r l)))
 (defmacro set-vfq (r v)
   `(let ((x ,v))
-     ,@(loop for l below 4 collect `(set-vf ,r ,l (bit-field x ,(* 32 l) 32)))))
+     ,@(loop for l below 4 collect `(set-vf ,r ,l (lane-le 32 x ,l)))))
 
 (defmacro qmfc2-body () '(set-gprq rt (vfq fs)))
 (defmacro qmtc2-body () '(set-vfq fs (gprq rt)))
@@ -367,8 +368,8 @@
 
 ;; CFC2: "rt <- sign_extend(the control register)"; R reads its 23 bits
 ;; (PCSX2 CFC2); vi registers their 16 bits zero-extended
-(defmipsmacro cfc2-body ()
-  '(set-gpr rt (reg32 (cond ((= is 0) 0)
+(defmacro cfc2-body ()
+  '(set-reg gpr rt (reg32 (cond ((= is 0) 0)
                             ((= is +vu-r+) (bit-field (vc2 +vu-r+) 0 23))
                             (t (vc2 is))))))
 ;; CTC2: vi0, MAC, TPC, VPU-STAT are read-only; vi1-15 16 bits; Status
@@ -376,7 +377,7 @@
 ;; RINIT; FBRST keeps its bits 11, 10, 3, 2 (PCSX2 CTC2; the resets and
 ;; CMSAR1's VU1 start are the machine's)
 (defmacro ctc2-body ()
-  '(let ((v (wrap 32 (gpr rt))))
+  '(let ((v (wrap 32 (reg gpr rt))))
      (case is
        ((0 17 26 29) nil)
        (16 (setf (vc2 16) (logior (logand (vc2 16) #x3F) (logand v #xFC0))))
@@ -392,9 +393,9 @@
 ;; LQC2, SQC2: "vAddr <- sign_extend(offset) + GPR[base]", a quadword; the
 ;; low four address bits are ignored as for LQ (PCSX2's memRead128 aligns)
 (defmips lqc2 (:asm "lqc2" ft (simm imm) rs) (:doc "Load Quadword to VU0")
-  (set-vfq ft (mips-load 128 (logand (vaddr rs imm) #xFFFFFFF0))))
+  (set-vfq ft (mem 128 (logand (vaddr rs imm) #xFFFFFFF0))))
 (defmips sqc2 (:asm "sqc2" ft (simm imm) rs) (:doc "Store Quadword from VU0")
-  (mips-store 128 (logand (vaddr rs imm) #xFFFFFFF0) (vfq ft)))
+  (set-mem 128 (logand (vaddr rs imm) #xFFFFFFF0) (vfq ft)))
 
 ;;; ---- BC2 ([EECORE] BC2F BC2T BC2FL BC2TL): CPCOND[2] = VPU-STAT bit 8 ----------------
 

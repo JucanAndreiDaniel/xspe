@@ -4,12 +4,24 @@
 # on the real device (pixels of the shown frame against gpu.out); the PS1
 # GPU's primitives through its exact rasterizer against the reference.
 set(present_t ${CMAKE_CURRENT_LIST_DIR})
-set(present_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RSXSPV}
+# the RSX frame tests load the PS3 machine's areas (XSPE_PS3): in a PS3 build only
+if(XSPE_MACHINE STREQUAL "ps3")
+    set(present_rsx ON)
+else()
+    set(present_rsx OFF)
+endif()
+set(present_lisp ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV}
     ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
-xspe_eval_test(present_trace ${present_lisp} ${present_t}/frame.lisp ${present_t}/trace.lisp)
+if(present_rsx)
+    set(present_lisp_pinned ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${XSPE_ISEL_CORE}
+        ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV} ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
+    xspe_eval_test(present_trace ${present_lisp_pinned} ${present_t}/frame.lisp ${present_t}/trace.lisp)
+    # a target whose surface format has no Vulkan format, named (noformat.lisp)
+    xspe_eval_test(present_noformat ${present_lisp_pinned} ${present_t}/noformat.lisp)
+endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)
-if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
     add_test(NAME present_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
@@ -23,6 +35,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${present_lisp};${present_t}/texgpu.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texgpu -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
     # reference rasterizer, VRAM compared (raster.lisp)
     add_test(NAME present_raster

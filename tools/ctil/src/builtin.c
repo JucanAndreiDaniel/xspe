@@ -1,6 +1,7 @@
 /* Builtin functions of the transpile-time evaluator.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#define _DEFAULT_SOURCE /* glibc: clock_gettime under -std=c99 */
 #include "lisp.h"
 
 #include <ctype.h>

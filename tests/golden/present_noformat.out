@@ -1,0 +1,5 @@
+present: render target 1280x720 of surface format rsx-surf-z24s8 (#x12102) has no Vulkan format under this build's limits; not made
+present: depth/stencil formats the device has: every one (the reference device)
+present: render target 64x32 of surface format rsx-surf-a8r8g8b8 (#x12008) has no Vulkan format under this build's limits; not made
+present: 3 times a render target was not made for want of a Vulkan format
+[exit 0]

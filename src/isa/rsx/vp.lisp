@@ -82,7 +82,7 @@
   (declare (type shade sh) (type (unsigned-byte 128) insn))
   (let ((csrc (ldb (byte 10 76) insn)))
     (if (= (ldb (byte 1 1) insn) 1)
-        (let ((a (lane 32 (shade-addr sh (ldb (byte 1 120) insn)) (ldb (byte 2 96) insn))))
+        (let ((a (lane-be 32 (shade-addr sh (ldb (byte 1 120) insn)) (ldb (byte 2 96) insn))))
           (ldb (byte 9 0) (+ csrc a)))
         (if (< csrc 468) csrc 512))))
 
@@ -280,7 +280,7 @@
                         (fconst :f32 1.0)))))
 (defvp sca sbra #x08 "Branch to the address register's x when the condition holds"
   (when (vp-dynamic-p cpu insn)
-    (vp-jump cpu (lane 32 (shade-addr cpu ars) 0))))
+    (vp-jump cpu (lane-be 32 (shade-addr cpu ars) 0))))
 (defvp sca sbri #x09 "Branch when the condition holds"
   (when (vp-dynamic-p cpu insn) (vp-jump cpu (vp-target insn))))
 (defvp sca scal #x0A "Call when the condition holds"

@@ -105,6 +105,7 @@ fields doc)`:
 | `:zero-reads n` | register `n` reads as 0 whatever its slot holds (VU vi0: the slot may be written by a move but reads give 0); reads test `n` |
 | `:slot` | the state accessor of the file (a function of the state); default `<conc-name><name>`, e.g. `ppu-gpr` |
 | `:role` | `:gpr`: the integer file isel reads as the operand `(:reg n)`; `:flags`: a flags register (topic 2) |
+| `:scratch t` | the register holds nothing between instructions, only what one instruction writes and reads itself (the PPU's `fpx`, the flags of the last floating-point operation): its writes are no instruction's result, and isel drops them |
 | `:fields` | named fields at their architectural positions (topic 2) |
 
 `defregs` records the table (`find-regs`, `regs-files`, `regs-file`),
@@ -281,7 +282,9 @@ ones it has; an ISA may declare more, documented in its table):
 ```
 
 `(raise kind ...)` expands to the writes of `:record` for the keys given
-(each place gets the argument, wrapped to the width given), then the code
+(each place gets the argument, wrapped to the width given; an entry
+`(key place width pos)` writes only bits pos .. pos + width - 1 of the
+place, as MIPS's Cause.CE takes the unusable coprocessor), then the code
 into `:place`, then `:exit` if the ISA has one. A kind with per-access
 codes takes `:access`. A kind the ISA does not map is a transpile-time
 error. What the exception *entry* does (vectors, EPC/SRR0, Cause.BD,
@@ -313,9 +316,8 @@ ELSE's when no TEST holds, and the plan carries the conditions (a
 recompiler tests them and leaves for the interpreter, which raises).
 `(raise ...)` anywhere else is an effect (the instruction is not a tile).
 It also recognizes the pre-norm spelling `(setf (X-exc cpu) code)` and a
-`progn` of state writes ending in a raise (MIPS's `raise-address`), so
-the MIPS pairs keep working until MIPS converts; `mips-split-traps` is
-then an alias of it.
+`progn` of state writes ending in a raise, for an ISA not converted yet;
+MIPS, converted, reads its traps through it (`symexec-traps`).
 
 ## 4. Control flow and delay slots
 
@@ -531,11 +533,12 @@ build), x86's host CPU, the cost models and RV64's extensions.
   (`<build>/gen/hostcpu.lisp`), `XSPE_COST_CPU` / `XSPE_COST_GPU` the
   cost models.
 
-The family-specific spellings (`defppcmodel`, `ppc-model-case`,
-`ppc-model-feature-case`, `ppc-model-value`, `defmipsmodel`,
-`mips-model-case`, `mips-feature-case`, `mips-model-value`,
-`defmipsmacro`, `with-mips-model`, `defhostcpu`, `x86-host-has-p`)
-become aliases of these and then go.
+The family-specific spellings (`defhostcpu`, `x86-host-has-p`) become
+aliases of these and then go; PowerPC's (`defppcmodel`,
+`ppc-model-case`, `ppc-model-feature-case`, `ppc-model-value`) and MIPS's
+(`defmipsmodel`, `mips-model-case`, `mips-feature-case`,
+`mips-model-value`, `defmipsmacro`, `mips-resolve`) are gone, and
+`with-mips-model` is `with-isa` of the model's ISA.
 
 ## How isel, symexec and the prover read the forms
 
@@ -556,9 +559,12 @@ expands the areas' macros. With the ISA in scope (`*isa-context*`,
 | `(lane-be ...)`, `(lane-le ...)` | the canonical lane with the index converted |
 | `(model-case ...)` and the other model forms | resolved for the model in scope |
 | `(mem ...)`, `(set-mem ...)`, `(ea x)`, `(insn-pc)`, `(pc-rel o)`, `(link-address)` | expanded for the ISA in scope; an ordered `mem-read`/`mem-write` as the core memory's access, swapped where the order is not the layout's |
+| `(branch-to x)` | expanded for the ISA in scope: the write of `npc` (or of `nnpc` and `:taken`), so a conditional branch is that place chosen between its target and its old value |
+| `(set-reg-load f n v)` | expanded for the ISA in scope: the load in flight's register and value, or the register itself without a load delay |
+| `(mulh ...)`, `(as-int ...)` | their definitions (`ldb` of the product of the operands read signed or unsigned), until a host tile names `mulh` |
 
-symexec records `raise`, `branch-to`, `nullify`, `set-reg-load`,
-`end-block` and `set-mem` as effects (never dropped, so an instruction
+symexec records `raise`, `nullify`, `end-block` and `set-mem` as
+effects (never dropped, so an instruction
 with one is not a plain tile), and reads a `(:rf ...)` or `(:flag ...)`
 place written earlier in the instruction as the value written.
 `split-traps` turns `(if TEST (raise ...) ELSE)` and `(when TEST (raise
@@ -661,12 +667,16 @@ Each list is the ISA agent's work; the core forms exist before it starts.
 
 **VU (src/isa/vu; agent 3)**
 
-* `defregs vu` (vf with lanes, vi with `:zero-reads 0`, acc, q p i r, mac
-  status clip fields); `vi`/`set-vi` → `reg`/`set-reg`.
-* `defcontrol vu :delay 1` (its branch delay slot); `branch` → `branch-to`.
-* Lanes x y z w = `lane-le` 0..3 on the 128-bit value where a vector is
-  one; `dmem` → `mem`/`set-mem` with `:order :le`.
-* MAC/status/clip flags → fields written with `set-reg-fields`.
+* `defregs vu`: vf's lanes as 128 registers of 32 bits (x y z w of vf r at
+  4 r .. 4 r + 3; vf0's 0 0 0 1.0 is micro.lisp's `vf`), vi with `:zero 0
+  :zero-reads 0`, acc, q p i r, mac and status with their fields, clip;
+  `vi`/`set-vi`, the accumulator and the special registers → `reg`/`set-reg`.
+* `defcontrol vu :delay 1` on the pc/npc/nnpc chain, as MIPS's (no ISA
+  keeps a pending target of its own); `branch` → `branch-to`, `pc-rel`,
+  `link-address`; `vu-step` uses `step-begin`/`step-end`.
+* `dmem` → `mem`/`set-mem` with `defmem vu :order :le`.
+* MAC and status flags: `vu-set-mac` and `vu-set-fdiv` write status's
+  fields with `set-reg-fields`.
 
 **SPIR-V (src/isa/spirv; agent 3)**
 

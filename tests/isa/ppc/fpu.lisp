@@ -18,7 +18,7 @@
 (defun fp1 (label insn a b c &optional (rn 0))
   (let ((cpu (run-prog (list (list 'mtfsfi 7 rn) insn)
                        (lambda (cpu) (setf (fpr 1) a (fpr 2) b (fpr 3) c)))))
-    (format t "~A: ~16,'0X fpscr=~8,'0X cr1=~X~%" label (fpr 0) (ppu-fpscr cpu) (cr-field 1))))
+    (format t "~A: ~16,'0X fpscr=~8,'0X cr1=~X~%" label (fpr 0) (ppu-fpscr cpu) (with-isa (ppu) (cr-field 1)))))
 
 (fp1 "1+2" '(fadd 0 1 2) +one+ +two+ 0)
 (fp1 "0.1+0.2" '(fadd 0 1 2) +tenth+ +fifth+ 0)

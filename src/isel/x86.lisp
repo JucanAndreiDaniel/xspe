@@ -24,8 +24,9 @@
 ;;;; (registers (:reg r), slots (:slot s)) are leaves; values known when an
 ;;;; instruction is translated (static-p, tile.lisp) are immediates or
 ;;;; loaded constants. The unify hook reads an operand's view ((sext 32
-;;;; imm), (wrap 5 imm)) as any constant that fits it; the alternatives are
-;;;; identities of the core vocabulary in the shapes x86 forms have.
+;;;; imm), (wrap 5 imm)) as any constant that fits it. The other spellings
+;;;; of a value the cover tries are the core's (tile.lisp's
+;;;; VOCABULARY-ALTERNATIVES), true on any host.
 
 (in-package :isel)
 
@@ -38,6 +39,12 @@
 
   (defun x86-flag-p (x)
     (and (symbolp x) (member (symbol-name x) *x86-flag-names* :test #'string=)))
+
+  (defparameter *x86-implicit-gprs* '("RAX" "RCX" "RDX" "RBX" "RSI" "RDI")
+    "the registers a form may read or write without naming them as operands")
+
+  (defun x86-implicit-gpr-p (x)
+    (and (symbolp x) (member (symbol-name x) *x86-implicit-gprs* :test #'string=)))
 
   (defun x86-operand-kind (o)
     "o = (name role class width access . options): :i64 for a register (an
@@ -127,8 +134,12 @@
                                (cons (first o)
                                      (if (and (eq o mem) (not store)) `(x86-mem ,(x86-mem-width o) addr) (first o))))
                              ops))
-          (declare (ignore w))
           (let ((e (second (assoc (first dest) env))))
+            ;; a destination the body leaves as it was is not a result (the
+            ;; one-operand IMUL writes RDX:RAX, not its r/m), and a form that
+            ;; writes a register it does not name would clobber it unseen
+            (when (or (eq e (first dest)) (some (lambda (p) (x86-implicit-gpr-p (car p))) w))
+              (setq e nil))
             ;; a narrower operand reads the low bits of its register; a
             ;; 32-bit result is zero-extended into the 64-bit register
             (when (and e (not (eq e :unknown)))
@@ -297,7 +308,217 @@
 
   (defun x86-tiles ()
     (or *x86-tiles*
-        (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles)))))
+        (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles) (x86-carry-tiles)
+                                  (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
+
+  ;; ---- tiles for the search only ---------------------------------------------------
+  ;; Forms whose meaning the search and the prover can use. The recompiler
+  ;; emits the carry pairs and a one-operand MUL's or IMUL's RDX or RAX
+  ;; (src/rec/gen.lisp; X86-TILES holds those), not yet the other results
+  ;; in an implicit register:
+  ;;
+  ;;  - (:out form result): one result of a form with several, or with a
+  ;;    result in an implicit register: MUL's and IMUL's RDX (the high half
+  ;;    of the product of RAX and the operand), MULX's high half (of RDX
+  ;;    and the operand). An implicit register the form reads is an operand
+  ;;    named after it;
+  ;;  - (:cf producer consumer): a form that reads CF (ADC, SBB, RCL ...)
+  ;;    after one that only sets flags (CMP, TEST, BT): the consumer's
+  ;;    result with the producer's CF put in;
+  ;;  - (:cfout producer consumer), (:ofout producer consumer): that
+  ;;    consumer's own carry out or overflow, as a 0/1 value (then SETB or
+  ;;    SETO, and MOVZX r32, r/m8).
+  ;;
+  ;; X86-SEARCH-TILES lists the (:out ...) ones it does not emit, X86-ALL-TILES is every
+  ;; tile: the search (ppcx86s.lisp) and the provers use those, the plans
+  ;; the recompiler emits (PPU-X86-SEARCH's tree cover) only X86-TILES. They
+  ;; are :COVER-ONLY: the covers try them, the enumeration of SYNTH-COVER
+  ;; does not (a pair of four operands would multiply its work for every
+  ;; spec).
+
+  (defun mentions-name-p (x name)
+    "does X mention a symbol named NAME (any package)?"
+    (cond ((symbolp x) (string= (symbol-name x) name))
+          ((consp x) (and (not (eq (car x) 'quote)) (some (lambda (y) (mentions-name-p y name)) x)))
+          (t nil)))
+
+  (defun x86-cf-p (x) (and (symbolp x) (string= (symbol-name x) "CF")))
+  (defun x86-of-p (x) (and (symbolp x) (string= (symbol-name x) "OF")))
+
+  (defun search-shape (x)
+    "X in the shape guest expressions have: nested sums flattened ((+ (+ a b)
+     c) is (+ a b c), as a guest's add-extended writes it), and the high
+     part of a wrapped value, (ash (wrap v y) k) with k < 0, as (wrap (+ v
+     k) (ash y k)) (IMUL's RDX as a guest's high product): both exact"
+    (cond ((atom x) x)
+          ((eq (car x) 'quote) x)
+          (t (let ((x (cons (car x) (mapcar #'search-shape (cdr x)))))
+               (cond ((eq (car x) '+) (cons '+ (flatten-args '+ (cdr x))))
+                     ((and (eq (car x) 'ash) (integerp (third x)) (< (third x) 0)
+                           (consp (second x)) (eq (car (second x)) 'wrap) (integerp (second (second x)))
+                           (> (+ (second (second x)) (third x)) 0))
+                      `(wrap ,(+ (second (second x)) (third x)) (ash ,(third (second x)) ,(third x))))
+                     (t x))))))
+
+  (defun x86-register-form-p (f)
+    "can form F make register-only tiles: read, not float, every operand a
+     register or an immediate, run by the build CPU, priced by the model?"
+    (let ((ops (isa.x86:x86f-operands f)))
+      (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f)) (isa.x86:x86f-body f)
+           (not (x86-weakly-ordered-p f))
+           (every #'x86-operand-kind ops)
+           (notany (lambda (o) (eq (third o) 'isa.x86::mem)) ops)
+           (isa.x86:x86-form-host-p f)
+           (isa.x86::x86-form-cost-units (isa.x86:x86f-name f)))))
+
+  (defun x86-results (f)
+    "-> ((name expr width) ...): what register form F writes that a tile can
+     give, as expressions over its operands, implicit registers and flags in
+     the shape tiles have: each explicit 32- or 64-bit GPR output (a 32-bit
+     one zero-extended), each implicit 64-bit register, and CF and OF (width
+     1) unless undefined. Nil for a form with an effect"
+    (let ((ops (isa.x86:x86f-operands f)))
+      (multiple-value-bind (w env)
+          (symexec (isa.x86:x86f-body f) (mapcar (lambda (o) (cons (first o) (first o))) ops))
+        (unless (some (lambda (p) (or (eq (car p) :unsupported) (and (consp (car p)) (eq (car (car p)) :effect)))) w)
+          (let ((narrow (loop for o in ops
+                              when (and (eq (third o) 'isa.x86::gpr) (member (fourth o) '(8 16 32))
+                                        (not (member (fifth o) '(:w :rw))))
+                                collect (cons (first o) `(wrap ,(fourth o) ,(first o)))))
+                (*uwidth-leaf* (lambda (x)
+                                 (and (symbolp x) (or (find x ops :key #'first) (x86-implicit-gpr-p x)) 64)))
+                (out nil))
+            (flet ((tidy (e width)
+                     (simp (search-shape (strip-operand-wraps (simp (if (= width 1) e `(wrap 64 ,e)))
+                                                              (mapcar #'first ops)))))
+                   (usable (e) (and e (not (eq e :unknown)) (not (mentions-p e '(:unknown)))
+                                    (not (mentions-name-p e "UNDEFINED")))))
+              (dolist (o ops)
+                (when (and (member (fifth o) '(:w :rw)) (eq (third o) 'isa.x86::gpr) (member (fourth o) '(32 64)))
+                  (let ((e (second (assoc (first o) env))))
+                    ;; an output the body leaves as it was is not written
+                    (when (and (usable e) (not (eq e (first o))))
+                      (let ((e (sublis narrow e)))
+                        (when (eql (fourth o) 32)
+                          (setq e `(wrap 32 ,(sublis (list (cons (first o) `(wrap 32 ,(first o)))) e))))
+                        (push (list (first o) (tidy e 64) 64) out))))))
+              (loop for (k . v) in w
+                    do (cond ((and (x86-implicit-gpr-p k) (usable v))
+                              (push (list k (tidy (sublis narrow v) 64) 64) out))
+                             ((and (or (x86-cf-p k) (x86-of-p k)) (usable v))
+                              (push (list k (tidy (sublis narrow v) 1) 1) out))))
+              (nreverse out)))))))
+
+  (defun x86-implicit-reads (e)
+    "the implicit registers expression E reads, in a fixed order"
+    (remove-if-not (lambda (r) (mentions-p e (list r)))
+                   (remove-duplicates (let ((out nil))
+                                        (labels ((walk (y) (cond ((x86-implicit-gpr-p y) (pushnew y out))
+                                                                 ((consp y) (mapc #'walk y)))))
+                                          (walk e))
+                                        (sort out #'string< :key #'symbol-name)))))
+
+  (defun x86-out-tiles ()
+    "(:out form result) tiles: an implicit register's value, or one of
+     several GPR results"
+    (let ((out nil))
+      (dolist (f (isa.x86:x86-form-list) (nreverse out))
+        (when (x86-register-form-p f)
+          (let* ((rs (remove-if-not (lambda (r) (= (third r) 64)) (x86-results f)))
+                 (ops (isa.x86:x86f-operands f)))
+            (dolist (r rs)
+              (when (and (or (x86-implicit-gpr-p (first r)) (> (length rs) 1))
+                         (not (free-flags-p (second r))))
+                (let ((params (remove-if-not (lambda (o) (mentions-p (second r) (list (first o)))) ops))
+                      (implicit (x86-implicit-reads (second r))))
+                  (push (list :op (list :out (isa.x86:x86f-name f) (first r))
+                              :rkind :i64 :cover-only t
+                              :params (append (mapcar #'first params) implicit)
+                              :okinds (append (mapcar #'x86-operand-kind params) (mapcar (constantly :i64) implicit))
+                              :body (second r))
+                        out)))))))))
+
+  (defun x86-out-emitted-p (tile)
+    "does the recompiler emit TILE, (:out form result): a one-operand MUL's
+     or IMUL's (r/m64) high half (RDX) or low (RAX), its other operand RAX
+     (src/rec/gen.lisp, emit.lisp's REC-MUL-HIGH)"
+    (let ((op (getf tile :op)))
+      (and (member (symbol-name (second op)) '("MUL.R/M64" "IMUL.R/M64") :test #'string=)
+           (member (symbol-name (third op)) '("RDX" "RAX") :test #'string=)
+           (= (count-if #'x86-implicit-gpr-p (getf tile :params)) 1))))
+
+  (defun x86-carry-tiles ()
+    "(:cf producer consumer), (:cfout producer consumer) and (:ofout
+     producer consumer) tiles, one per meaning"
+    (let ((producers nil) (consumers nil) (out nil))
+      (dolist (p (remove-if-not #'x86-only-flags-p (isa.x86:x86-form-list)))
+        (let ((cf (cdr (find-if #'x86-cf-p (x86-flag-values p) :key #'car))))
+          (when (and cf (not (mentions-name-p cf "UNDEFINED")) (not (free-flags-p cf)))
+            (push (cons p cf) producers))))
+      (dolist (c (isa.x86:x86-form-list))
+        (when (x86-register-form-p c)
+          (let* ((rs (x86-results c))
+                 (v (find-if (lambda (r) (and (= (third r) 64) (not (x86-implicit-gpr-p (first r))))) rs))
+                 (cfo (find-if #'x86-cf-p rs :key #'first))
+                 (ofo (find-if #'x86-of-p rs :key #'first)))
+            (when (and v (= (count-if (lambda (r) (= (third r) 64)) rs) 1)
+                       (mentions-name-p (second v) "CF")
+                       (not (free-flags-p (subst 0 (find-if #'x86-cf-p (flatten-symbols (second v))) (second v))))
+                       (null (x86-implicit-reads (second v))))
+              (push (list c (second v) (and cfo (second cfo)) (and ofo (second ofo))) consumers)))))
+      (dolist (p (reverse producers) (nreverse out))
+        (let* ((pops (isa.x86:x86f-operands (car p)))
+               (rename (list (cons (first (first pops)) 'pa) (cons (first (second pops)) 'pb)))
+               (cfv (sublis rename (cdr p))))
+          (dolist (c (reverse consumers))
+            (destructuring-bind (cf ve co oo) c
+              (let* ((cops (isa.x86:x86f-operands cf))
+                     (put (lambda (e) (search-shape (simp (sublis (list (cons (find-if #'x86-cf-p (flatten-symbols e)) cfv)) e)))))
+                     (pkinds (mapcar #'x86-operand-kind pops)))
+                (flet ((add (kind e)
+                         ;; one tile per meaning and operand kinds (BT with a
+                         ;; register or an immediate index are two)
+                         (let* ((cparams (remove-if-not (lambda (o) (mentions-p e (list (first o)))) cops))
+                                (okinds (append pkinds (mapcar #'x86-operand-kind cparams))))
+                           (unless (or (free-flags-p e)
+                                       (find-if (lambda (tl) (and (eq (car (getf tl :op)) kind) (equal (getf tl :body) e)
+                                                                  (equal (getf tl :okinds) okinds)))
+                                                out))
+                             (push (list :op (list kind (isa.x86:x86f-name (car p)) (isa.x86:x86f-name cf))
+                                         :rkind :i64 :cover-only t
+                                         :params (append '(pa pb) (mapcar #'first cparams))
+                                         :okinds okinds
+                                         :body e)
+                                   out)))))
+                  (add :cf (funcall put ve))
+                  (when co (add :cfout (funcall put co)))
+                  (when oo (add :ofout (funcall put oo)))))))))))
+
+  (defun flatten-symbols (x)
+    (cond ((symbolp x) (list x))
+          ((consp x) (mapcan #'flatten-symbols (copy-list x)))
+          (t nil)))
+
+  (defvar *x86-search-tiles* nil)
+
+  (defun x86-search-tiles ()
+    "the tiles for the search only (above)"
+    (or *x86-search-tiles* (setq *x86-search-tiles* (remove-if #'x86-out-emitted-p (x86-out-tiles)))))
+
+  (defun x86-all-tiles ()
+    "every tile: X86-TILES and X86-SEARCH-TILES"
+    (append (x86-tiles) (x86-search-tiles)))
+
+  (defun x86-operand-value (kind x)
+    "operand X as an x86 form sees it, for an operand of KIND (PLAN-EXPR's
+     OPERAND): a register its 64 bits, an immediate of w bits its low w bits,
+     sign-extended for a :sext operand"
+    (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((and (consp kind) (eq (car kind) :imm))
+           (if (eq (third kind) :sext)
+               `(sext ,(second kind) (wrap ,(second kind) ,x))
+               `(wrap ,(second kind) ,x)))
+          (t x)))
 
   ;; The tiles a build's plans use, saved with the plans (the pair's dump,
   ;; cmake/isplans.cmake): the kit's emitters read a tile's operands from
@@ -406,58 +627,6 @@
 
   (defun signed-64-only-p (var form) (signed-only-p var 64 form))
 
-  (defun x86-alternatives (expr kind)
-    "other spellings of EXPR, identities of the core vocabulary in the shapes
-     x86 forms have: a value known to fit 64 bits is also (wrap 64 value)
-     (the spelling of a tile whose immediate is sign extended); a sum, and,
-     or, xor of several is nested pairs; a bit is (b2i (= bit 1)) (a SETcc);
-     (dpb v (byte s p) x) with S and P static is a mask, a shift and an or; a
-     choice on a conjunction or disjunction is two choices, on (not c) the
-     swapped one"
-    (when (and (eq kind :i64) (consp expr))
-      (let ((out nil))
-        (when (and (not (member (car expr) '(wrap :reg :slot :fpr))) (uwidth expr) (<= (uwidth expr) 64))
-          (push `(wrap 64 ,expr) out)
-          (when (< (uwidth expr) 64) (push `(wrap ,(uwidth expr) ,expr) out)))
-        (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3))
-          (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
-        ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the
-        ;; 32-bit rotate itself when the mask is within the low word
-        (when (and (eq (car expr) 'logand) (= (length expr) 3) (static-p (third expr))
-                   (consp (second expr)) (eq (car (second expr)) 'logior) (= (length (second expr)) 3))
-          (let ((hi (second (second expr))) (lo (third (second expr))))
-            (when (and (consp hi) (eq (car hi) 'ash) (eql (third hi) 32) (equal (second hi) lo)
-                       (eql (uwidth lo) 32))
-              (push `(if (= (ash ,(third expr) -32) 0) (logand ,lo ,(third expr)) ,expr) out))))
-        ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded)
-        (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
-                   (not (static-p (third expr))) (uwidth (third expr)) (<= (uwidth (third expr)) 64)
-                   (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
-          (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
-        ;; a halfword byte swap: the word's, shifted down (MOVZX, BSWAP r32, SHR)
-        (when (and (eq (car expr) 'bswap) (eql (second expr) 16)
-                   (uwidth (third expr)) (<= (uwidth (third expr)) 16))
-          (push `(ash (bswap 32 ,(third expr)) -16) out))
-        (when (and (eq (car expr) 'bit-at) (static-p (third expr)))
-          (push `(b2i (= ,expr 1)) out))
-        (when (and (eq (car expr) 'dpb) (consp (third expr)) (eq (car (third expr)) 'byte)
-                   (integerp (second (third expr))) (static-p (third (third expr))))
-          (let ((sz (second (third expr))) (pos (third (third expr))))
-            (when (and (uwidth (fourth expr)) (<= (uwidth (fourth expr)) 64))
-              (push (simp `(logior (logand ,(fourth expr) (wrap 64 (lognot (ash ,(1- (ash 1 sz)) ,pos))))
-                                   (ash (wrap ,sz ,(second expr)) ,pos)))
-                    out))))
-        (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)))
-          (let ((c (second expr)) (a (third expr)) (b (fourth expr)))
-            (cond ((and (eq (car c) 'if) (= (length c) 4) (null (fourth c)))    ; (and p q)
-                   (push `(if ,(second c) (if ,(third c) ,a ,b) ,b) out))
-                  ((and (eq (car c) 'if) (= (length c) 4) (eq (third c) t))     ; (or p q)
-                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
-                  ((and (eq (car c) 'if) (= (length c) 4) (equal (second c) (third c))) ; (or p q) as (if p p q)
-                   (push `(if ,(second c) ,a (if ,(fourth c) ,a ,b)) out))
-                  ((eq (car c) 'not) (push `(if ,(second c) ,b ,a) out)))))
-        (nreverse out))))
-
   (defun view-chain (p vars)
     "-> the views of a variable P is ((wrap k) (sext k) (logand m) ...,
      outermost first) and the variable, or nil"
@@ -542,13 +711,39 @@
      load (MOV r64, m64) more, unless it only has a memory form (MOVBE); a
      producer/consumer pair both, and a SETcc its MOVZX"
     (declare (ignore kind))
-    (if (and (consp op) (eq (car op) :cc))
-        (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
-           (let ((m (isa.x86::x86-mnemonic (isa.x86:find-x86-form (third op)))))
-             (if (string= (subseq m 0 3) "set") (x86-cost 'isa.x86::movzx.r32.r/m8 nil) 0)))
+    (cond
+      ((and (consp op) (eq (car op) :cc))
+       (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
+          (let ((m (isa.x86::x86-mnemonic (isa.x86:find-x86-form (third op)))))
+            (if (string= (subseq m 0 3) "set") (x86-cost 'isa.x86::movzx.r32.r/m8 nil) 0))))
+      ;; a carry pair; its carry out or overflow then SETB or SETO, and MOVZX
+      ((and (consp op) (member (car op) '(:cf :cfout :ofout)))
+       (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
+          (case (car op)
+            (:cfout (+ (x86-cost 'isa.x86::setb.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
+            (:ofout (+ (x86-cost 'isa.x86::seto.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
+            (t 0))))
+      ;; a result in an implicit register: a MOV into each implicit register
+      ;; read and one out of the result's
+      ((and (consp op) (eq (car op) :out))
+       (let ((tile (find op (x86-all-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
+         (+ (x86-cost (second op) nil)
+            (* (x86-cost 'isa.x86::mov.r64.r/m64 nil)
+               (+ (count-if #'x86-implicit-gpr-p (getf tile :params))
+                  (if (x86-implicit-gpr-p (third op)) 1 0))))))
+      (t (x86-cost-1 op))))
+
+  (defun x86-cost-1 (op)
     (if (consp op)
         (let* ((f (isa.x86:find-x86-form (second op)))
                (m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f))))
           (+ (x86-cost (second op) nil)
              (if (eq (third m) 'isa.x86::mem) 0 (x86-cost 'isa.x86::mov.r64.r/m64 nil))))
-        (or (isa.x86::x86-form-cost-units op) 1000000)))))
+        (or (isa.x86::x86-form-cost-units op) 1000000)))
+
+  ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
+  (define-isel-host :x86
+    :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :leaf-cost x86-leaf-cost
+    :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
+    :memory (:order :le :read x86-mem :write x86-store :address-width 32)
+    :emitter (:rec "GEN-EMITTER")))

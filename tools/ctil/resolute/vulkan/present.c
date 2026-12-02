@@ -874,6 +874,39 @@ uint32_t CTIL_N(host_vkp_upload_size)(void)
 	return UPLOAD_SIZE;
 }
 
+/* what the device can do with FORMAT (a VkFormat) in optimal tiling: bit 0
+   depth/stencil attachment, 1 colour attachment, 2 sampled, 3 transfer
+   source, 4 transfer destination; 0 when no device is open */
+uint32_t CTIL_N(host_vkp_format_features)(uint32_t format)
+{
+	VkFormatProperties fp;
+	VkFormatFeatureFlags f;
+	if (!P.open)
+		return 0;
+	vkGetPhysicalDeviceFormatProperties(P.pd, (VkFormat)format, &fp);
+	f = fp.optimalTilingFeatures;
+	return ((f & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) ? 1u : 0u)
+		| ((f & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) ? 2u : 0u)
+		| ((f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ? 4u : 0u)
+		| ((f & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) ? 8u : 0u)
+		| ((f & VK_FORMAT_FEATURE_TRANSFER_DST_BIT) ? 16u : 0u);
+}
+
+/* which depth/stencil formats the device can attach, one line on stderr */
+void CTIL_N(host_vkp_say_depth_formats)(void)
+{
+	static const struct { VkFormat f; const char *name; } d[] = {
+		{ VK_FORMAT_D24_UNORM_S8_UINT, "D24_UNORM_S8_UINT" }, { VK_FORMAT_D32_SFLOAT_S8_UINT, "D32_SFLOAT_S8_UINT" },
+		{ VK_FORMAT_X8_D24_UNORM_PACK32, "X8_D24_UNORM_PACK32" }, { VK_FORMAT_D32_SFLOAT, "D32_SFLOAT" },
+		{ VK_FORMAT_D16_UNORM, "D16_UNORM" },
+	};
+	size_t i;
+	fprintf(stderr, "present: depth/stencil formats the device has:");
+	for (i = 0; i < sizeof d / sizeof d[0]; i++)
+		fprintf(stderr, " %s %s", d[i].name, (CTIL_N(host_vkp_format_features)(d[i].f) & 1) ? "yes" : "no");
+	fprintf(stderr, "\n");
+}
+
 void CTIL_N(host_vkp_put8)(uint32_t offset, uint32_t value)
 {
 	if (offset < UPLOAD_SIZE)

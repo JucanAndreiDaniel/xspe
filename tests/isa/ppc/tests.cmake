@@ -7,5 +7,13 @@ xspe_eval_test(ppu_fpu ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/f
 xspe_eval_test(ppu_vmx ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/vmx.lisp)
 xspe_eval_test(ppu_decode ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/decode.lisp)
 
-# the PowerPC model mechanism (src/isa/ppc/model.lisp) and the build's model
+# the PowerPC model (core's defmodel, src/isa/ppc/model/<name>.lisp): the build's and another
 xspe_eval_test(ppu_model ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/model.lisp)
+
+# the byte order is the model's: one program under cell and under ppc64le
+xspe_eval_test(ppu_bytes ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/bytes.lisp)
+list(TRANSFORM XSPE_PPC REPLACE "/model/${XSPE_PPC_MODEL}\\.lisp$" "/model/ppc64le.lisp" OUTPUT_VARIABLE PPU_LE)
+xspe_eval_test(ppu_bytes_le ${XSPE_CORE} ${PPU_LE} ${PPU_T}/harness.lisp ${PPU_T}/bytes.lisp)
+# the results Book I leaves undefined: the Cell's where a PS3 shows them, else undefined
+xspe_eval_test(ppu_undef ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)
+xspe_eval_test(ppu_undef_le ${XSPE_CORE} ${PPU_LE} ${PPU_T}/harness.lisp ${PPU_T}/undef.lisp)

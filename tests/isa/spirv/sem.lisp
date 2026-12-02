@@ -7,8 +7,8 @@
 (defvar *strict* '(:denorm :preserve :nan :preserve))
 
 (defmacro show (label form)
-  `(progn (setq *spv-undefined* 0)
-          (format t "~A ~X~[~; undef~; UB~]~%" ,label ,form *spv-undefined*)))
+  `(progn (setq *undefined* 0)
+          (format t "~A ~X~[~; undef~; UB~]~%" ,label ,form *undefined*)))
 
 ;; canonical trees: what the matcher sees
 (format t "~S~%" (spv-sem-lambda 'OpIAdd 'v4i32))

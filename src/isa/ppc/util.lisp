@@ -8,9 +8,10 @@
 ;;;; User code runs in 64-bit mode (MSR[SF] = 1; the Cell's PPU, the cell
 ;;;; model, always), so every GPR result, CR0 comparison and branch address
 ;;;; is 64-bit. Effective addresses are 64-bit too; guest main memory
-;;;; (mem-read/mem-write) takes them modulo 2^32 (the PS3's user address
-;;;; space). The ISA and its state keep the name PPU (PowerPC processor
-;;;; unit) whatever the model; model.lisp has what differs between models.
+;;;; (mem/set-mem, in the model's byte order) takes them modulo 2^32 (the
+;;;; PS3's user address space). The ISA and its state keep the name PPU
+;;;; (PowerPC processor unit) whatever the model; model/<name>.lisp has what
+;;;; differs between models.
 ;;;;
 ;;;; Every macro below that touches the machine state refers to the variable
 ;;;; CPU, which definsn binds in every semantics body.
@@ -18,7 +19,7 @@
 (in-package :isa.ppc)
 
 (defisa ppu :width 32 :endian :big :state ppu
-  :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model.lisp)")
+  :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model/<name>.lisp)")
 
 ;;; (defppu name (piece...) options-and-body...) is (definsn ppu name ...)
 ;;; with the encoding string built from pieces: a string is copied, a list
@@ -35,11 +36,30 @@
 (defmacro defppu (name pieces &rest options-and-body)
   `(definsn ppu ,name ,(ppu-enc pieces) ,@options-and-body))
 
-;;; pending exceptions (ppu-exc), polled by the step function's caller
+;;; pending exceptions (ppu-exc), polled by the step function's caller:
+;;; core's RAISE by kind (docs/norm.md, topic 3), these codes in (ppu-exc cpu)
 (defconstant +exc-none+ 0)
-(defconstant +exc-trap+ 1)              ; tw/td/twi/tdi condition met
-(defconstant +exc-illegal+ 2)           ; undefined or unsupported encoding
-(defconstant +exc-spr+ 3)               ; mfspr/mtspr of an unsupported SPR
+(defconstant +exc-trap+ 1)              ; :trap, tw/td/twi/tdi condition met
+(defconstant +exc-illegal+ 2)           ; :illegal, undefined or unsupported encoding
+(defconstant +exc-spr+ 3)               ; :privileged, mfspr/mtspr of an unsupported SPR
+(defexceptions ppu :place (ppu-exc cpu)
+  :kinds ((:trap 1) (:illegal 2) (:privileged 3)))
+
+;;; control flow (topic 4): the step sets npc to pc + 4, runs the
+;;; instruction, then moves pc to npc when no exception is pending
+(defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
+
+;;; memory (topic 8): 64-bit effective addresses, in the model's byte order
+;;; (the Cell big-endian; little-endian mode is a model's, chosen at build
+;;; time, not MSR[LE] at run time)
+(defmem ppu :order (model-value :endian) :addr-width 64)
+
+;;; results Book I leaves undefined (topic 6): (cell-choice V SOURCE OTHER) is
+;;; V, what a PS3 gives (SOURCE: the [PS3AUTO] program that shows it, docs/
+;;; refs.md), on the cell model, and OTHER, the result with (undefined w)
+;;; where it is undefined, on a model nobody observed
+(defmacro cell-choice (v source other)
+  `(model-case (:cell (model-choice ,v ,source)) (t ,other)))
 
 ;;; MSB-0 views
 
@@ -66,34 +86,37 @@
 
 ;;; register files
 
+;; Inside the ISA the registers are core's forms ((reg gpr n), (reg0 gpr n),
+;; (reg fpr n), (reg vr n), (set-reg ...); docs/norm.md, state.lisp's
+;; DEFREGS). deprecated: GPR, FPR and VR stay for code outside an
+;; instruction (tests, harnesses), which has no ISA in scope.
 (defmacro gpr (n) `(aref (ppu-gpr cpu) ,n))
-;; (RA|0): register ra, or 0 when ra is 0
-(defmacro gpr0 (n) (let ((r (gensym "R"))) `(let ((,r ,n)) (if (= ,r 0) 0 (gpr ,r)))))
 (defmacro fpr (n) `(aref (ppu-fpr cpu) ,n))
 (defmacro vr (n) `(aref (ppu-vr cpu) ,n))
 
 ;;; CR: 8 fields of 4 bits, CR0 in the most significant nibble, each field
-;;; LT GT EQ SO from its most significant bit down
+;;; LT GT EQ SO from its most significant bit down: MSB-0 conveniences over
+;;; the CRF fields
 
 ;; CR bit i, MSB-0 (0 = CR0[LT])
-(defmacro cr-bit (i) `(msb-bit 32 (ppu-cr cpu) ,i))
-(defmacro set-cr-bit (i v) `(setf (ppu-cr cpu) (dpb ,v (byte 1 (- 31 ,i)) (ppu-cr cpu))))
-(defmacro cr-field (n) `(msb-field 32 (ppu-cr cpu) (* 4 ,n) 4))
-(defmacro set-cr-field (n v) `(setf (ppu-cr cpu) (dpb ,v (byte 4 (* 4 (- 7 ,n))) (ppu-cr cpu))))
+(defmacro cr-bit (i) `(reg-field cr crb ,i))
+(defmacro set-cr-bit (i v) `(set-reg-field cr (crb ,i) ,v))
+(defmacro cr-field (n) `(reg-field cr crf ,n))
+(defmacro set-cr-field (n v) `(set-reg-field cr (crf ,n) ,v))
 
 ;;; XER (64-bit, PowerPC layout): SO = bit 32, OV = 33, CA = 34 (MSB-0),
-;;; the string byte count in bits 57..63
+;;; the string byte count in bits 57..63: its fields (state.lisp)
 
-(defmacro xer-so () `(msb-bit 64 (ppu-xer cpu) 32))
-(defmacro xer-ov () `(msb-bit 64 (ppu-xer cpu) 33))
-(defmacro xer-ca () `(msb-bit 64 (ppu-xer cpu) 34))
-(defmacro xer-count () `(msb-field 64 (ppu-xer cpu) 57 7))
-(defmacro set-xer-ca (v) `(setf (ppu-xer cpu) (dpb ,v (byte 1 29) (ppu-xer cpu))))
+(defmacro xer-so () `(reg-field xer so))
+(defmacro xer-ov () `(reg-field xer ov))
+(defmacro xer-ca () `(reg-field xer ca))
+(defmacro xer-count () `(reg-field xer count))
+(defmacro set-xer-ca (v) `(set-reg-field xer ca ,v))
 ;; OV <- v; SO <- SO | v
 (defmacro set-xer-ov (v)
   (let ((o (gensym "OV")))
     `(let ((,o ,v))
-       (setf (ppu-xer cpu) (logior (dpb ,o (byte 1 30) (ppu-xer cpu)) (ash ,o 31))))))
+       (set-reg-fields xer ov ,o so (logior (reg-field xer so) ,o)))))
 
 ;; a CR field value from a comparison: LT GT EQ, and SO copied from XER
 (defmacro cmp-field (lt gt)
@@ -113,10 +136,4 @@
 ;; the record-form tail every Rc instruction shares
 (defmacro rc-cr0 (v) `(when (= rc 1) (update-cr0 ,v)))
 
-;;; next instruction
 
-;; branch: the next instruction is at address target (64-bit)
-(defmacro branch-to (target) `(setf (ppu-npc cpu) (wrap 64 ,target)))
-
-;; raise a pending exception; the step function's caller handles it
-(defmacro raise (code) `(setf (ppu-exc cpu) ,code))

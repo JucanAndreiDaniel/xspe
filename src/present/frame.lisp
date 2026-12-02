@@ -79,6 +79,11 @@
   (draws 0 :type u32)
   (clears 0 :type u32)
   (skipped 0 :type u32)
+  ;; render targets not made for want of a Vulkan format: their surface formats (said once each)
+  (no-format-codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (no-format-said 0 :type u8)
+  (no-format 0 :type u32)
   (skip-why (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8))))
 
@@ -148,8 +153,8 @@
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0 (pr-target-count p) 0
         (pr-target-next p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-pic-image p) 0 (pr-pic-width p) 0
-        (pr-pic-height p) 0)
-  (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
+        (pr-pic-height p) 0 (pr-no-format p) 0 (pr-no-format-said p) 0)
+  (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   nil)
@@ -185,6 +190,11 @@
 (defun present-close ()
   "End the frame being recorded and close the device"
   (let ((p *present*))
+    (when (> (pr-no-format p) (pr-no-format-said p))
+      (host-write-string "present: ")
+      (host-write-udec (pr-no-format p))
+      (host-write-string " times a render target was not made for want of a Vulkan format")
+      (host-newline))
     (when (= (pr-open p) 1)
       (present-end-pass p)
       (unless (= (pr-cb p) 0)
@@ -272,6 +282,46 @@
       (setf (aref (pr-sampled p) image) 0)))
   nil)
 
+(defmacro define-present-surface-names ()
+  "PRESENT-SURFACE-NAME and PRESENT-SURFACE-DEPTH-P of the guests' surface formats, as case tables"
+  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (intersection '(:color :depth) (tf-usage f))))
+                           *texfmts*)))
+    `(progn
+       (defun present-surface-name (code)
+         "the name of surface format CODE"
+         (declare (type u32 code))
+         (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
+           (otherwise "?")))
+       (defun present-surface-depth-p (code)
+         "1 when surface format CODE is a depth (and stencil) format"
+         (declare (type u32 code))
+         (case code (,(mapcar #'tf-code (remove-if-not (lambda (f) (member :depth (tf-usage f))) fs)) 1)
+           (otherwise 0))))))
+(define-present-surface-names)
+
+(defun present-no-format (p width height format)
+  "say, once for each surface format, that a WIDTH x HEIGHT target of surface format FORMAT
+   has no Vulkan format; for a depth format, which depth/stencil formats the device has"
+  (declare (type present p) (type u32 width height format))
+  (setf (pr-no-format p) (+ (pr-no-format p) 1))
+  (dotimes (i (pr-no-format-said p))
+    (when (= (aref (pr-no-format-codes p) i) format)
+      (return-from present-no-format nil)))
+  (when (< (pr-no-format-said p) 8)
+    (setf (aref (pr-no-format-codes p) (pr-no-format-said p)) format
+          (pr-no-format-said p) (+ (pr-no-format-said p) 1))
+    (host-write-string "present: render target ")
+    (host-write-udec width) (host-write-string "x") (host-write-udec height)
+    (host-write-string " of surface format ")
+    (host-write-string (present-surface-name format))
+    (host-write-string " (#x") (host-write-hex format 5)
+    (host-write-string ") has no Vulkan format under this build's limits; not made")
+    (host-newline)
+    (when (= (present-surface-depth-p format) 1)
+      ;; on the error stream: it is the device's, and the GPU tests compare the output
+      (host-vkp-say-depth-formats)))
+  nil)
+
 (defun present-target (p address width height format)
   "the image of the surface at ADDRESS, of surface format FORMAT (a guest format code) -> its
    number, 0 when it cannot be made"
@@ -280,6 +330,9 @@
     (when (and (= (aref (pr-target-address p) i) address) (= (aref (pr-target-format p) i) format)
                (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height))
       (return-from present-target (aref (pr-target-image p) i))))
+  (when (= (present-surface-vk-format format) 0)
+    (present-no-format p width height format)
+    (return-from present-target 0))
   (let ((image (host-vkp-image width height (present-surface-vk-format format))))
     (unless (= image 0)
       (let ((slot (if (< (pr-target-count p) (present-targets))

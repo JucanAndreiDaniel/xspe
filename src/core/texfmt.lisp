@@ -504,6 +504,15 @@
   (declare (type (unsigned-byte 24) u))
   (ash u 7))
 
+(defun texfmt-f32-unorm (bits n)
+  "the N-bit unorm (N <= 24) nearest the single-float BITS: 0 for NaN and from 0 down, all ones
+   from 1 up. The inverse of a unorm field's conversion to sfloat32 (TEXFMT-CONVERT-FORM, x / (2^N - 1)),
+   exact for every N-bit value: a 24-bit depth kept in a D32_SFLOAT image comes back as it was"
+  (declare (type u32 bits) (type (unsigned-byte 5) n))
+  (let ((top (- (ash 1 n) 1)))
+    ;; BITS * TOP rounded to single, then to the nearest integer (ties to even), saturated
+    (min top (fcvt-to-int :f32 :rne (fmul :f32 :rne bits (int-to-f :f32 :rne top)) 0 #xFFFFFF))))
+
 (defun texfmt-morton-2d (x y lw lh)
   "the Z-order index of texel (X, Y) of a 2^LW x 2^LH level"
   (declare (type (unsigned-byte 16) x y) (type (unsigned-byte 5) lw lh))

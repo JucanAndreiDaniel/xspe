@@ -13,7 +13,10 @@
 
 (declaim (type (simple-array (unsigned-byte 8) (32)) *key* *plain*)
          (type (simple-array (unsigned-byte 8) (16)) *iv* *ctr*)
-         (type (simple-array (unsigned-byte 8) (1708)) *zdyn*))
+         (type (simple-array (unsigned-byte 8) (1708)) *zdyn*)
+         (type (simple-array (unsigned-byte 8) (24)) *zmax*))
+;; a dynamic block that declares every code (HLIT 286, HDIST 30) and uses two: twenty 'A'
+(defparameter *zmax* (octets "7801edfd210900000000206cf3ff29973c01008035660515"))
 (defparameter *key* (octets "2b7e151628aed2a6abf7158809cf4f3c000102030405060708090a0b0c0d0e0f"))
 (defparameter *iv* (octets "000102030405060708090a0b0c0d0e0f"))
 (defparameter *ctr* (octets "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"))
@@ -51,6 +54,11 @@
     (host-write-string " adler ")
     (host-write-hex (adler32 #x40000 3000) 8)
     (host-newline)
-    (show #x40000 48)))
+    (show #x40000 48)
+    (put-table #x20000 *zmax* 0 (length *zmax*))
+    (host-write-string "inflate every code ")
+    (host-write-dec (zlib-inflate #x20000 (length *zmax*) #x40000 100))
+    (host-newline)
+    (show #x40000 20)))
 
 #-ctil (main)

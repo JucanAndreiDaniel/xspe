@@ -108,12 +108,9 @@
 
 (defmacro sat5 (v)
   "an 8-bit channel value (maybe out of range) as 5 bits, saturated"
-  (let ((s (gensym "V")))
-    `(let ((,s ,v)) (cond ((<= ,s 0) 0) ((>= ,s 255) 31) (t (ash ,s -3))))))
+  `(satu 5 (ash ,v -3)))
 
-(defmacro clamp31 (v)
-  (let ((s (gensym "V")))
-    `(let ((,s ,v)) (cond ((< ,s 0) 0) ((> ,s 31) 31) (t ,s)))))
+(defmacro clamp31 (v) `(satu 5 ,v))
 
 (defmacro combine-term (sel b f)
   "a combine colour operand: the source F, the destination B, or 0"
@@ -268,9 +265,9 @@
                             (let ((c flat))
                               (declare (type u32 c))
                               (when (= (rc-shaded rc) 1)
-                                (let ((ir (max 0 (min 255 (ash cr -12))))
-                                      (ig (max 0 (min 255 (ash cg -12))))
-                                      (ib (max 0 (min 255 (ash cb -12)))))
+                                (let ((ir (satu 8 (ash cr -12)))
+                                      (ig (satu 8 (ash cg -12)))
+                                      (ib (satu 8 (ash cb -12))))
                                   (setq c (logior ir (ash ig 8) (ash ib 16))))
                                 (setq cr (sext 32 (wrap 32 (+ cr drdx))) cg (sext 32 (wrap 32 (+ cg dgdx)))
                                       cb (sext 32 (wrap 32 (+ cb dbdx)))))

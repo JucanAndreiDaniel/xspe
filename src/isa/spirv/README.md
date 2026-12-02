@@ -45,9 +45,10 @@ Every SPIR-V value is its bit pattern, stored as an integer:
   Floats are IEEE bits.
 * A bool is a `u1`, with 1 meaning true.
 * A composite (vector, struct or array) is its constituents concatenated,
-  with **constituent 0 most significant**. This is the core's lane order.
-  A `v4i32` is therefore a `v128` whose `(lane 32 v i)` is component i, and
-  componentwise operations on it are core `vmap`s.
+  with **constituent 0 most significant**: the core's big-endian lane view
+  (docs/norm.md, topic 5). A `v4i32` is therefore a `v128` whose
+  `(lane-be 32 v i)` is component i, and componentwise operations on it are
+  core `vmap`s.
 
 Signedness belongs to the operation, never to the type. So `(:int 32)`
 covers both `OpTypeInt 32 0` and `OpTypeInt 32 1`.
@@ -64,7 +65,7 @@ Type designators: `(:int w)`, `(:float w)`, `(:bool)`, `(:vec n T)`,
 
 (defspv OpShiftLeftLogical (base shift)
   "The result is undefined if Shift >= the bit width of Base's components."
-  (:int (w) (if (>= shift w) (spv-undef w) (wrap w (ash base shift)))))
+  (:int (w) (if (>= shift w) (undefined w) (wrap w (ash base shift)))))
 
 (defspv OpIAddCarry (a b)                      ; struct result: one form per member
   (:int (w) (spv-members (wrap w (+ a b)) (carry-out w a b))))
@@ -115,12 +116,13 @@ each), `:lits` the literal operands, and `:fenv` the float environment.
 ### What SPIR-V leaves open
 
 These stay as calls in the tree. The reference evaluator (ECL, `ctil
---eval`) picks one allowed outcome and records it in `*spv-undefined*`.
+--eval`) picks one allowed outcome; the two undefined forms are core's
+(docs/norm.md, topic 6) and record which in core's `*undefined*`.
 
 | Form | Meaning | Reference |
 |---|---|---|
-| `(spv-undef w)` | any w-bit value ("the result is undefined") | 0, sets 1 |
-| `(spv-ub)` | undefined behaviour ("behavior is undefined") | 0, sets 2 |
+| `(undefined w)` | any w-bit value ("the result is undefined") | 0, sets 1 |
+| `(undefined-behavior)` | undefined behaviour ("behavior is undefined") | 0, sets 2 |
 | `(spv-either x y)` | either value | x |
 | `(spv-ulp w tenths x)` | within tenths/10 ULP of x | x |
 | `(spv-inexact w x)` | precision inherited from other operations | x |

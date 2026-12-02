@@ -3,8 +3,6 @@
 
 (defpackage :isa.rv64
   (:use :cl :core)
-  ;; its own BRANCH-TO, not core's (docs/norm.md): deprecated until converted
-  (:shadow #:branch-to)
   (:export
     ;; the state (state.lisp)
     #:rv64 #:make-rv64 #:rv64-p #:copy-rv64 #:rv64-x #:rv64-pc #:rv64-npc #:rv64-exc

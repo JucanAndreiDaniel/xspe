@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; SPU-STEP sets npc to pc + 4 before an instruction runs; a branch writes
-;;;; npc. Targets are masked with 0x3FFFC. Link registers receive pc + 4 in
+;;;; npc (core's branch-to, defcontrol spu in state.lisp: targets masked
+;;;; with 0x3FFFC; relative ones pc-rel). Link registers receive pc + 4 in
 ;;;; the preferred slot, 0 elsewhere. Conditional branches test the word (or
 ;;;; halfword: bytes 2-3) preferred slot of rt. Branch hints and the D/E
 ;;;; interrupt bits of indirect branches have no effect (TODO: interrupts).
@@ -16,10 +17,9 @@
 
 (defconstant +spu-bmask+ #x3FFFC)
 
-(defmacro branch-to (addr) `(setf (spu-npc cpu) (logand ,addr +spu-bmask+)))
-(defmacro rel-target () `(+ (spu-pc cpu) (ash (sext 16 i16) 2)))
+(defmacro rel-target () `(pc-rel (ash (sext 16 i16) 2)))
 (defmacro abs-target () `(ash (sext 16 i16) 2))
-(defmacro link-value () `(pref32 (logand (+ (spu-pc cpu) 4) +spu-lslr+)))
+(defmacro link-value () `(pref32 (wrap 18 (link-address))))
 
 (defun spu-stop (cpu code)
   (declare (type spu cpu))
@@ -37,32 +37,32 @@
 (defspu br :ri16 #x064 ((rel i16)) (branch-to (rel-target)))
 (defspu bra :ri16 #x060 ((abs i16)) (branch-to (abs-target)))
 (defspu brsl :ri16 #x066 (rt (rel i16))
-  (setf (gpr rt) (link-value))
+  (set-reg gpr rt (link-value))
   (branch-to (rel-target)))
 (defspu brasl :ri16 #x062 (rt (abs i16))
-  (setf (gpr rt) (link-value))
+  (set-reg gpr rt (link-value))
   (branch-to (abs-target)))
 (defspu brz :ri16 #x040 (rt (rel i16))
   (when (= (slot32 rt) 0) (branch-to (rel-target))))
 (defspu brnz :ri16 #x042 (rt (rel i16))
   (when (/= (slot32 rt) 0) (branch-to (rel-target))))
 (defspu brhz :ri16 #x044 (rt (rel i16))
-  (when (= (lane 16 (gpr rt) 1) 0) (branch-to (rel-target))))
+  (when (= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (rel-target))))
 (defspu brhnz :ri16 #x046 (rt (rel i16))
-  (when (/= (lane 16 (gpr rt) 1) 0) (branch-to (rel-target))))
+  (when (/= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (rel-target))))
 
 ;;; ---- indirect branches (target in the preferred slot of ra) ---------------------
 
 (defspu bi :rr #x1a8 (ra) (branch-to (slot32 ra)))
 (defspu bisl :rr #x1a9 (rt ra)
   (let ((target (slot32 ra)))
-    (setf (gpr rt) (link-value))
+    (set-reg gpr rt (link-value))
     (branch-to target)))
-(defspu iret :rr #x1aa () (branch-to (spu-srr0 cpu)))
+(defspu iret :rr #x1aa () (branch-to (reg srr0)))
 ;; branch indirect and set link if an (unmasked) event is pending
 (defspu bisled :rr #x1ab (rt ra)
   (let ((target (slot32 ra)))
-    (setf (gpr rt) (link-value))
+    (set-reg gpr rt (link-value))
     (when (/= (logand (spu-event-stat cpu) (spu-event-mask cpu)) 0)
       (branch-to target))))
 (defspu biz :rr #x128 (rt ra)
@@ -70,9 +70,9 @@
 (defspu binz :rr #x129 (rt ra)
   (when (/= (slot32 rt) 0) (branch-to (slot32 ra))))
 (defspu bihz :rr #x12a (rt ra)
-  (when (= (lane 16 (gpr rt) 1) 0) (branch-to (slot32 ra))))
+  (when (= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (slot32 ra))))
 (defspu bihnz :rr #x12b (rt ra)
-  (when (/= (lane 16 (gpr rt) 1) 0) (branch-to (slot32 ra))))
+  (when (/= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (slot32 ra))))
 
 ;;; ---- branch hints: no architectural effect ------------------------------------------
 
@@ -107,5 +107,5 @@
 (defspu sync :rr #x002 () nil)      ; the C bit (instruction cache sync) is a no-op too
 (defspu dsync :rr #x003 () nil)
 ;; the SPU has no readable SPRs in this model: mfspr reads 0, mtspr is ignored
-(defspu mfspr :rr #x00c (rt ra) (setf (gpr rt) 0))
+(defspu mfspr :rr #x00c (rt ra) (set-reg gpr rt 0))
 (defspu mtspr :rr #x10c (ra rt) nil)

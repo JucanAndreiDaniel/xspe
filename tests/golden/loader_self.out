@@ -3,6 +3,8 @@ ok app
 ok app zlib
 ok app older revision
 ok debug zlib
+self: segment 0: its zlib stream of 267 bytes is corrupt (inflating into 256 bytes)
+ok debug zlib, a corrupt segment
 ok npdrm free
 ok npdrm rap
 self: the metadata did not decrypt (wrong key or license)

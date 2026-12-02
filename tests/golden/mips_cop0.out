@@ -37,6 +37,7 @@ software interrupt (Sw0, Im0)            00001000
 user mode: mfc0 r16 (garbage) is allowed 00001004
 user mode: mfc0 SR: CpU, CE 0            0000002C
 user mode with CU0: mfc0 SR              10000002
+mfc2 without CU2: CpU, CE 2              2000002C
 mfc0 r4: RI                              00000028
 tlbr: RI                                 00000028
 mfc1 (CU1 set): CpU, CE 1                1000002C

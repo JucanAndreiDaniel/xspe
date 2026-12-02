@@ -47,14 +47,18 @@
   ;; file's register (:rf F n) or (:rf F), a flags field (:flag F f [i]) so
   ;; that liveness is per field; the forms that only read the state (the
   ;; model forms, memory in the ISA's order, pc-relative values) are
-  ;; expanded; RAISE, BRANCH-TO, NULLIFY, SET-REG-LOAD and END-BLOCK stay as
+  ;; expanded, and so is BRANCH-TO: the writes of the control's places
+  ;; (npc, or nnpc and taken) that a conditional branch merges like any
+  ;; other place; RAISE, NULLIFY, SET-REG-LOAD and END-BLOCK stay as
   ;; written, effects to symexec.
 
   (defparameter *canon-expand*
     '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS"
       "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
-      "SET-REG-FIELD")
-    "core forms CANON expands for the ISA in scope")
+      "SET-REG-FIELD" "BRANCH-TO" "SET-REG-LOAD"
+      ;; arithmetic helpers no host tile names yet: their definitions
+      "MULH" "AS-INT")
+    "core forms CANON expands (those that depend on it, for the ISA in scope)")
 
   (defun core-form-p (form name)
     (and (consp form) (symbolp (car form))
@@ -210,7 +214,7 @@
           ((atom x) nil)
           ((and (member (car x) '(wrap)) (integerp (second x))) (second x))
           ((and (eq (car x) 'ldb) (consp (second x)) (integerp (second (second x)))) (second (second x)))
-          ((member (car x) '(b2i bit-at carry-out)) 1)
+          ((member (car x) '(b2i bit-at carry-out borrow-out add-overflow sub-overflow even-parity)) 1)
           ((and (member (car x) *sized-forms*) (integerp (second x))) (second x))
           ((and (member (car x) '(rotl rotr)) (integerp (second x))) (second x))
           ((and (eq (car x) 'clz) (integerp (second x))) (integer-length (second x)))
@@ -279,7 +283,13 @@
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
           (t (let ((x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x))))
-               (cond ((and (eq (car x) 'wrap) (integerp (second x)) (mentions-p (third x) '(dpb))
+               (cond ;; a constant byte as the shift and wrap the hosts' forms spell (mulh's
+                     ;; high half as IMUL's RDX)
+                     ((and (eq (car x) 'ldb) (consp (second x)) (eq (car (second x)) 'byte)
+                           (integerp (second (second x))) (integerp (third (second x))))
+                      (let ((w (second (second x))) (p (third (second x))))
+                        (simp (list 'wrap w (if (= p 0) (third x) (list 'ash (third x) (- p)))))))
+                     ((and (eq (car x) 'wrap) (integerp (second x)) (mentions-p (third x) '(dpb))
                            (let ((c (bit-canon (third x) (second x))))
                              (and c (not (mentions-p (third c) '(dpb))))))
                       (simp (bit-canon (third x) (second x))))

@@ -129,7 +129,7 @@
     "assemble PROGRAM at ORG into guest memory; returns the end address"
     (let ((a org))
       (dolist (w (ppu-assemble program org) a)
-        (mem-write 32 a w)
+        (with-isa (ppu) (set-mem 32 a w))
         (setq a (+ a 4))))))
 
 ;;; extended mnemonics

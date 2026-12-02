@@ -15,3 +15,5 @@ if(XSPE_REGEN AND TARGET rvgen)
             -DOPCODES=${XSPE_RISCV_OPCODES_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rvgen
             -DREF=${PROJECT_SOURCE_DIR}/src/isa/rv64/gen/opcodes.lisp -P ${rv64_t}/regen.cmake)
 endif()
+# the model and the extensions it gates
+xspe_eval_test(rv64_model ${XSPE_CORE} ${XSPE_RV64} ${rv64_t}/model.lisp)

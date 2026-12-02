@@ -102,7 +102,7 @@
     (cond ((and en1 en2)
            (let* ((c1 (gs-circuit-pixel g (aref (gsm-priv g) 7) x y))
                   (c2 (gs-circuit-pixel g (aref (gsm-priv g) 9) x y))
-                  (a (min 255 (* 2 (if (logbitp 5 pmode) (gsf pmode 8 8) (ldb (byte 8 24) c1)))))
+                  (a (satu 8 (* 2 (if (logbitp 5 pmode) (gsf pmode 8 8) (ldb (byte 8 24) c1)))))
                   (out 0))
              (declare (type (unsigned-byte 32) out))
              (dotimes (k 3)

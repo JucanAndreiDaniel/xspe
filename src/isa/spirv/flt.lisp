@@ -57,7 +57,7 @@
   (:float (w)
     (fop w (a b)
          (fsub (ffmt w) :rne a (fmul (ffmt w) :rne b (fround-int (ffmt w) :rtz (fdiv (ffmt w) :rne a b))))
-         :inexact t :guard ((fzero-p (ffmt w) b) (spv-undef w)))))
+         :inexact t :guard ((fzero-p (ffmt w) b) (undefined w)))))
 
 (defspv OpFMod (a b)
   "a - b * floor(a / b): the sign of a non-0 result comes from Operand 2.
@@ -65,7 +65,7 @@
   (:float (w)
     (fop w (a b)
          (fsub (ffmt w) :rne a (fmul (ffmt w) :rne b (fround-int (ffmt w) :rdn (fdiv (ffmt w) :rne a b))))
-         :inexact t :guard ((fzero-p (ffmt w) b) (spv-undef w)))))
+         :inexact t :guard ((fzero-p (ffmt w) b) (undefined w)))))
 
 (defspv OpFNegate (a)
   "Inverts the sign bit (still a float operation: denormals, NaNs)."
@@ -110,9 +110,9 @@
   (:float (w rw)
     (fop w (float-value)
          (let ((i (fcvt-to-int (ffmt w) :rtz float-value -1 (ash 1 rw))))
-           (if (<= 0 i (ones rw)) i (spv-ub)))
+           (if (<= 0 i (ones rw)) i (undefined-behavior)))
          :result :int :rw rw
-         :guard ((or (finf-p (ffmt w) float-value) (fnan-p (ffmt w) float-value)) (spv-ub)))))
+         :guard ((or (finf-p (ffmt w) float-value) (fnan-p (ffmt w) float-value)) (undefined-behavior)))))
 
 (defspv OpConvertFToS (float-value)
   "Rounds toward 0. Behavior is undefined if the result type is not wide
@@ -120,9 +120,9 @@
   (:float (w rw)
     (fop w (float-value)
          (let ((i (fcvt-to-int (ffmt w) :rtz float-value (- -1 (ash 1 (1- rw))) (ash 1 (1- rw)))))
-           (if (<= (- (ash 1 (1- rw))) i (1- (ash 1 (1- rw)))) (wrap rw i) (spv-ub)))
+           (if (<= (- (ash 1 (1- rw))) i (1- (ash 1 (1- rw)))) (wrap rw i) (undefined-behavior)))
          :result :int :rw rw
-         :guard ((or (finf-p (ffmt w) float-value) (fnan-p (ffmt w) float-value)) (spv-ub)))))
+         :guard ((or (finf-p (ffmt w) float-value) (fnan-p (ffmt w) float-value)) (undefined-behavior)))))
 
 (defspv OpConvertSToF (signed-value)
   "Correctly rounded (to nearest even)."

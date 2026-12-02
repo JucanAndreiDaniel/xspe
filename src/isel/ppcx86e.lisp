@@ -14,60 +14,19 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppu-eg-search print-ppu-eg-compare *ppu-eg-rounds* *ppu-eg-limit*))
-
-  (defvar *ppu-eg-rounds* 4 "saturation rounds per write")
-  (defvar *ppu-eg-limit* 1500 "nodes per write's e-graph")
-
-  (defun ppu-eg-cover (target e)
-    "-> cost and plan of write TARGET (as PPU-EFFECTS names it) of guest
-     expression E, tiled over its e-graph"
-    (let* ((store (eq (car target) :store))
-           (kind (if store :effect :i64))
-           (x (static-split (simp (if store e `(wrap 64 ,e)))))
-           (g (eg-new :fields *field-widths*))
-           (root (eg-add g x)))
-      (unless store (eg-union g root (eg-add g `(wrap 64 ,e))))
-      (eg-saturate g :rounds *ppu-eg-rounds* :limit *ppu-eg-limit*)
-      (eg-seed g kind)
-      (eg-cover g root kind (make-hash-table :test 'equal))))
-
-  (defun ppu-eg-variants (insn)
-    "INSN's variants as PPU-X86-SEARCH makes them, each write tiled by
-     PPU-EG-COVER"
-    (let ((*field-widths* (ppu-field-widths insn)) (variants nil) (seen nil))
-      (dolist (assume (ppu-variant-assumptions insn) (nreverse variants))
-        (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
-          (unless (or (eq effects :fail) (member effects seen :test #'equal))
-            (push effects seen)
-            (let ((writes nil) (cost 0) (ok t))
-              (dolist (e effects)
-                (when ok
-                  (multiple-value-bind (c plan) (ppu-eg-cover (car e) (cdr e))
-                    (if c
-                        (progn (incf cost c) (push (cons (car e) plan) writes))
-                        (setq ok nil)))))
-              (when ok
-                (setq writes (nreverse writes))
-                (push (list cost
-                            (append (ppu-guards insn assume) static-guards
-                                    (mapcan (lambda (w) (plan-static-guards (cdr w))) writes))
-                            writes assume)
-                      variants))))))))
+  (export '(ppu-eg-search print-ppu-eg-compare))
 
   (defun ppu-eg-search (&optional names)
     "PPU-X86-SEARCH's result with every write tiled over its e-graph (for
      the instructions NAMES, or all)"
-    (with-ppu-x86
-      (loop for insn in (isa-insn-list 'isa.ppc::ppu)
-            when (or (null names) (member (insn-name insn) names))
-              collect (cons (insn-name insn) (ppu-eg-variants insn)))))
+    (ppu-x86-search names :egraph))
 
   (defun print-ppu-eg-compare (&optional names)
     "for each instruction (of NAMES, or all), the e-graph's variants against
      the tree cover's: same cost, cheaper, dearer, new (no tree cover) or
      lost (no e-graph cover), each new or cheaper one proved"
-    (let ((tree (ppu-x86-tilings)) (same 0) (better nil) (worse nil) (new nil) (lost nil) (*print-pretty* nil))
+    (let ((tree (if (and names (null *ppu-x86-tilings*)) (ppu-x86-search names) (ppu-x86-tilings)))
+          (same 0) (better nil) (worse nil) (new nil) (lost nil) (*print-pretty* nil))
       (x86-tiles)
       (multiple-value-bind (eg us) (timed (ppu-eg-search names))
         (dolist (x eg)

@@ -6,10 +6,11 @@
 # rewritten only when its contents change, so the build sees a new driver.
 #
 #   cmake -DMODE=device|spec -DSPEC=src/isa/vk/gen/limits.lisp -DAPI=1.3
-#         -DPREFIX=kit -DOUT=<dir> [-DVULKANINFO=... -DGPU=0] -P vkdevice.cmake
+#         -DPREFIX=kit -DOUT=<dir> [-DVULKANINFO=... -DGPU=0 | -DJSON=<file>] -P vkdevice.cmake
 #
 # MODE=spec: the spec's requirements at core version API (the worst case).
-# MODE=device: `vulkaninfo --json=GPU`, every value checked against the
+# MODE=device: `vulkaninfo --json=GPU`, or the JSON file it wrote once
+# (JSON: a device a test pins, tests/vk), every value checked against the
 # spec's requirements at API; a device that falls short fails.
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/vkprofile.cmake)
@@ -88,15 +89,26 @@ if(MODE STREQUAL "device")
     if(NOT DEFINED GPU)
         set(GPU 0)
     endif()
-    set(tmp ${OUT}/vulkaninfo)
-    file(MAKE_DIRECTORY ${tmp})
-    file(REMOVE ${tmp}/vulkaninfo.json)
-    execute_process(COMMAND ${VULKANINFO} --json=${GPU} -o vulkaninfo.json WORKING_DIRECTORY ${tmp}
-        RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
-    if(NOT rc EQUAL 0 OR NOT EXISTS ${tmp}/vulkaninfo.json)
-        message(FATAL_ERROR "vkdevice.cmake: ${VULKANINFO} --json=${GPU} failed (${rc}): ${err}")
+    set(devname "Vulkan GPU ${GPU}")
+    if(DEFINED JSON)
+        # no GPU index: the device a file describes
+        set(GPU -1)
+        set(devname "the Vulkan device of ${JSON}")
+        if(NOT EXISTS ${JSON})
+            message(FATAL_ERROR "vkdevice.cmake: JSON=${JSON} does not exist")
+        endif()
+        file(READ ${JSON} json)
+    else()
+        set(tmp ${OUT}/vulkaninfo)
+        file(MAKE_DIRECTORY ${tmp})
+        file(REMOVE ${tmp}/vulkaninfo.json)
+        execute_process(COMMAND ${VULKANINFO} --json=${GPU} -o vulkaninfo.json WORKING_DIRECTORY ${tmp}
+            RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
+        if(NOT rc EQUAL 0 OR NOT EXISTS ${tmp}/vulkaninfo.json)
+            message(FATAL_ERROR "vkdevice.cmake: ${VULKANINFO} --json=${GPU} failed (${rc}): ${err}")
+        endif()
+        file(READ ${tmp}/vulkaninfo.json json)
     endif()
-    file(READ ${tmp}/vulkaninfo.json json)
     string(JSON caps GET "${json}" capabilities)
     string(JSON cap MEMBER "${caps}" 0)
     string(JSON blk GET "${caps}" ${cap})
@@ -112,7 +124,7 @@ if(MODE STREQUAL "device")
     math(EXPR apat "${dapi_raw} & 0xFFF")
     set(dapi "${amaj}.${amin}.${apat}")
     if(dapi VERSION_LESS API)
-        message(FATAL_ERROR "Vulkan GPU ${GPU} (${dname}) has Vulkan ${dapi}, the build wants ${API} (XSPE_VK_API)")
+        message(FATAL_ERROR "${devname} (${dname}) has Vulkan ${dapi}, the build wants ${API} (XSPE_VK_API)")
     endif()
     string(JSON dlabel GET "${profiles}" ${pname} label)
     # members by name, for those vulkaninfo reports under another struct
@@ -124,7 +136,7 @@ if(MODE STREQUAL "device")
         endif()
     endforeach()
     set(build_info ":source :device :api \"${API}\" :gpu ${GPU} :name \"${dname}\" :label \"${dlabel}\" :device-api \"${dapi}\"")
-    set(header_info "Vulkan GPU ${GPU}: ${dlabel}, Vulkan ${dapi}")
+    set(header_info "${devname}: ${dlabel}, Vulkan ${dapi}")
 endif()
 
 # a device's value of NAME -> a CMake list, or "" when it has none
@@ -400,7 +412,7 @@ string(APPEND h "\n#endif\n")
 
 if(violations)
     list(JOIN violations "\n  " vtext)
-    message(FATAL_ERROR "Vulkan GPU ${GPU} (${dname}) does not meet the Vulkan ${API} spec's requirements:\n  ${vtext}\n"
+    message(FATAL_ERROR "${devname} (${dname}) does not meet the Vulkan ${API} spec's requirements:\n  ${vtext}\n"
         "(cmake/vkdevice.cmake; -DXSPE_VK_LIMITS=spec builds for the spec's minimums instead)")
 endif()
 

@@ -29,12 +29,12 @@ teq: ((WHEN (= (:REG CORE::RA) (:REG CORE::RB)) (RAISE :TRAP)))
 chka: ((WHEN (/= (WRAP 2 (:REG CORE::RA)) 0) (RAISE :ADDRESS-ERROR :ADDRESS (:REG CORE::RA) :ACCESS :STORE)))
   writes NIL
   traps ((/= (WRAP 2 (:REG CORE::RA)) 0))
-bnz: ((WHEN (/= (:REG CORE::RA) 0) (BRANCH-TO (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF)))))
-  writes (((:EFFECT BRANCH-TO) . :UNKNOWN))
-bnzl: ((IF (/= (:REG CORE::RA) 0) (BRANCH-TO (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF))) (NULLIFY)))
-  writes (((:EFFECT BRANCH-TO) . :UNKNOWN) ((:EFFECT NULLIFY) . :UNKNOWN))
-jal: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (WRAP 32 (+ (CORE::NRM-PC CPU) 2)))) (BRANCH-TO CORE::TARGET))
-  writes (((:REG CORE::RD) WRAP 32 (+ (CORE::NRM-PC CPU) 2)) ((:EFFECT BRANCH-TO) BRANCH-TO CORE::TARGET))
+bnz: ((WHEN (/= (:REG CORE::RA) 0) (PROGN (SETF (CORE::NRM-NNPC CPU) (WRAP 16 (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF))) (CORE::NRM-TAKEN CPU) 1) NIL)))
+  writes (((:PLACE (CORE::NRM-TAKEN CPU)) IF (/= (:REG CORE::RA) 0) 1 (CORE::NRM-TAKEN CPU)) ((:PLACE (CORE::NRM-NNPC CPU)) IF (/= (:REG CORE::RA) 0) (WRAP 16 (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF))) (CORE::NRM-NNPC CPU)))
+bnzl: ((IF (/= (:REG CORE::RA) 0) (PROGN (SETF (CORE::NRM-NNPC CPU) (WRAP 16 (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF))) (CORE::NRM-TAKEN CPU) 1) NIL) (NULLIFY)))
+  writes (((:PLACE (CORE::NRM-TAKEN CPU)) IF (/= (:REG CORE::RA) 0) 1 (CORE::NRM-TAKEN CPU)) ((:PLACE (CORE::NRM-NNPC CPU)) IF (/= (:REG CORE::RA) 0) (WRAP 16 (+ (CORE::NRM-PC CPU) 1 (SEXT 9 CORE::OFF))) (CORE::NRM-NNPC CPU)) ((:EFFECT NULLIFY) . :UNKNOWN))
+jal: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (WRAP 32 (+ (CORE::NRM-PC CPU) 2)))) (PROGN (SETF (CORE::NRM-NNPC CPU) (WRAP 16 CORE::TARGET) (CORE::NRM-TAKEN CPU) 1) NIL))
+  writes (((:REG CORE::RD) WRAP 32 (+ (CORE::NRM-PC CPU) 2)) ((:PLACE (CORE::NRM-NNPC CPU)) WRAP 16 CORE::TARGET) ((:PLACE (CORE::NRM-TAKEN CPU)) . 1))
 sync: ((END-BLOCK))
   writes (((:EFFECT END-BLOCK) END-BLOCK))
 undv: ((LET ((#:G1 (UNDEFINED 1))) (SETF (:FLAG CORE::FLAGS CORE::V) #:G1)))
@@ -50,4 +50,27 @@ ldbe: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (MEM-READ 32 (WRAP 16 (:REG 
   writes (((:REG CORE::RD) MEM-READ 32 (WRAP 16 (:REG CORE::RA))))
 which: ((UNLESS (= CORE::RD 0) (SETF (:REG CORE::RD) (+ (PROGN 2) (PROGN 20) (IF T 100 0)))))
   writes (((:REG CORE::RD) + 2 20 100))
+guest li: registers (core::rd), assumed ((core::rd . 3))
+guest add: registers (core::rd core::ra core::rb), assumed ((core::rd . 3) (core::ra . 1) (core::rb . 2))
+guest rvi: registers (core::rd), assumed ((core::rd . 3))
+guest sxw: registers (core::ra), assumed ((core::ra . 1))
+guest stw: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
+guest teq: registers (core::ra core::rb), assumed ((core::ra . 1) (core::rb . 2))
+guest flags.c at (1 0), flags.crf[rb] at (4 (- 28 (* 4 CORE::RB)))
+guest adds merged: (((:REG CORE::RD) WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) ((:PLACE (:RF CORE::FLAGS)) DPB (ADD-OVERFLOW 32 (:REG CORE::RA) (:REG CORE::RB)) (BYTE 1 3) (DPB (BIT-AT (WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) 31) (BYTE 1 2) (DPB (B2I (= (WRAP 32 (+ (:REG CORE::RA) (:REG CORE::RB))) 0)) (BYTE 1 1) (DPB (CARRY-OUT 32 (:REG CORE::RA) (:REG CORE::RB)) (BYTE 1 0) (:RF CORE::FLAGS))))))
+host add: (CORE::RA CORE::RB) (:I64 :I64) (WRAP 32 (+ CORE::RA CORE::RB)) traps NIL
+host addi: (CORE::RD CORE::IMM) (:I64 (:FIELD 9)) (WRAP 32 (+ CORE::RD (SEXT 9 CORE::IMM))) traps NIL
+host ldw: (CORE::RA) (:I64) (BSWAP 32 (MEM-READ 32 (WRAP 16 CORE::RA))) traps ((B2I (/= (WRAP 2 CORE::RA) 0)))
+host stw: (CORE::RA CORE::RB) (:I64 :I64) (MEM-WRITE 32 (WRAP 16 CORE::RA) (BSWAP 32 CORE::RB)) traps NIL
+static: writes (((:REG 1) . 5)) guards ((NOT (= K 3)))
+static: writes (((:REG 1) IF (= K 1) 10 20)) guards ((OR (= K 1) (= K 2)))
+flags.c is bit 0 of flags: proved
+flags.crf[i] is bits 28 - 4i of flags: proved
+flags.c is bit 1 of flags (false): refuted
+vi0 reads 0: proved
+vi1 reads 0 (false): refuted
+wide[a] = wide[b] when a = b: proved
+wide[a] = vi[a] (false): refuted
+a 16-bit vi register is below 2^16: proved
+no ISA in scope: unsupported
 [exit 0]

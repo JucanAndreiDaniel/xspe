@@ -55,3 +55,41 @@ execute_process(COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args} COMMAND_ERROR_IS_
 message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
 add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args}
     COMMENT "Vulkan limits (${XSPE_VK_LIMITS})" VERBATIM)
+
+# xspe_vk_pinned(VAR SOURCE): VAR is XSPE_VK with the build's limits replaced
+# by SOURCE's, `spec` or a device's `vulkaninfo --json` file. A test whose
+# output depends on the limits (the format plans, the SPIR-V of the RSX's
+# programs) takes these, so it prints the same in every build; a test that
+# runs on the device keeps the build's. Made at configure time in
+# <build>/gen/pinned-<name of SOURCE>/.
+function(xspe_vk_pinned var source)
+    if(source STREQUAL "spec")
+        set(dir ${XSPE_GEN_DIR}/pinned-spec)
+        set(mode spec)
+        set(json)
+    else()
+        if(NOT EXISTS ${source})
+            message(FATAL_ERROR "xspe_vk_pinned: ${source} is not spec and does not exist")
+        endif()
+        get_filename_component(stem ${source} NAME_WE)
+        set(dir ${XSPE_GEN_DIR}/pinned-${stem})
+        set(mode device)
+        set(json -DJSON=${source})
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=${mode} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
+        -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${dir} ${json} -P ${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
+        COMMAND_ERROR_IS_FATAL ANY)
+    set(out)
+    foreach(f ${XSPE_VK})
+        if(f STREQUAL XSPE_VK_LIMITS_LISP)
+            list(APPEND out ${dir}/vklimits.lisp)
+        elseif(XSPE_VK_FORMATS_LISP AND f STREQUAL XSPE_VK_FORMATS_LISP)
+        else()
+            list(APPEND out ${f})
+            if(mode STREQUAL "device" AND f MATCHES "/src/isa/vk/gen/formats\\.lisp$")
+                list(APPEND out ${dir}/vkformats.lisp)
+            endif()
+        endif()
+    endforeach()
+    set(${var} ${out} PARENT_SCOPE)
+endfunction()

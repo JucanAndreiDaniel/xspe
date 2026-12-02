@@ -2,7 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; One SPU with its MFC. Registers are 128 v128 values with big-endian
-;;;; lanes (src/core/vec.lisp): word lane 0 is the preferred slot. The local
+;;;; lanes (lane-be, src/core/vec.lisp): word lane 0 is the preferred slot;
+;;;; defregs spu below declares them and the FPSCR and SRR0 for core's reg
+;;;; and set-reg (docs/norm.md, topic 1). The local
 ;;;; store (LS) is 256 KiB of bytes, big-endian; every LS address wraps
 ;;;; modulo 2^18 (the LSLR mask 0x3FFFF). Other areas (HLE, the PPU side of
 ;;;; the MFC) read and write this struct, so slot names are fixed: slots may
@@ -79,9 +81,14 @@
   (llr-data (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (128))))
 
-;;; ---- accessors used by semantics bodies (CPU is the spu) --------------------
+;;; ---- registers and accessors used by semantics bodies (CPU is the spu) ---------
 
-;; register n as a v128
+(defregs spu
+  (gpr :count 128 :width 128 :role :gpr)
+  (fpscr :width 128)
+  (srr0 :width 32))
+
+;; register n as a v128: deprecated, (reg gpr n) inside an instruction
 (defmacro gpr (n) `(aref (spu-gpr cpu) ,n))
 
 ;; one LS byte; addr wraps modulo the LS size
@@ -113,16 +120,27 @@
   `(spu-ls-store cpu ,addr ,(floor n 8) (ldb (byte ,n 0) ,value)))
 
 ;; the v128 holding x in the word preferred slot (lane 0) and 0 elsewhere
-(defmacro pref32 (x) `(set-lane 32 0 0 ,x))
+(defmacro pref32 (x) `(set-lane-be 32 0 0 ,x))
 
 ;; an all-ones lane of width w when test holds, else 0
 (defmacro lane-mask (w test) `(if ,test ,(ones w) 0))
 
 ;; the word preferred slot of register n
-(defmacro slot32 (n) `(lane 32 (gpr ,n) 0))
+(defmacro slot32 (n) `(lane-be 32 (reg gpr ,n) 0))
 
 (defisa spu :width 32 :endian :big :state spu
   :doc "Cell Synergistic Processor Unit, SPU ISA 1.2")
+
+;;; control flow (topic 4): the step sets npc to pc + 4, runs the
+;;; instruction, then moves pc to npc; branch targets are LS addresses,
+;;; word aligned (the 0x3FFFC mask)
+(defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :align 4 :insn-bytes 4 :rel-base :pc)
+
+;;; exceptions (topic 3): an invalid instruction halts the SPU with the
+;;; invalid flag; the status is +spu-running+ alone while one runs (exec.lisp)
+(defconstant +spu-invalid+ #x40)     ; status: halted on an invalid instruction
+(defexceptions spu :place (spu-status cpu)
+  :kinds ((:illegal (logior +spu-halted+ +spu-invalid+))))
 
 ;;; ---- instruction forms ------------------------------------------------------
 ;;;
