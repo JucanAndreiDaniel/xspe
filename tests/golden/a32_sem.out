@@ -142,6 +142,19 @@ stmda r1, {r2, pc}: [r1]: PCStoreValue       00001008
 ldm r1, {r2}: not word-aligned               00000005
   r2 kept                                    00000009
 ldm r1!, {r1, r2}: write-back to the list    00000002
-221 A32 encodings, 130 with semantics
+b #8: npc: pc + 8 + 8                        00001010
+b #-33554432: npc: the farthest back         FE001008
+bne #8: npc: not taken                       00001004
+bl #-8: npc                                  00001000
+bl #-8: lr                                   00001004
+blx #10: npc: to Thumb                       00001012
+blx #10: lr                                  00001004
+  T                                          00000001
+bx r1: npc                                   00002000
+  T                                          00000001
+blx r14: npc: LR read first                  00002004
+blx r14: lr                                  00001004
+  T                                          00000000
+221 A32 encodings, 135 with semantics
 PASS
 [exit 0]

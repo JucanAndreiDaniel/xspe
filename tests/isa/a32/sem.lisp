@@ -467,6 +467,38 @@
 (run (isa-encode 'a32 'ldm-a1 :cond 14 :w 1 :rn 1 :register-list 6) 'ldm-a1)
 (want "ldm r1!, {r1, r2}: write-back to the list" (arm-exc *cpu*) +exc-unpredictable+)
 
+;;; ---- branches
+;; b #8
+(run #xEA000002 'b-a1)
+(want "b #8: npc: pc + 8 + 8" (arm-pc *cpu*) #x1010)
+;; b #-33554432
+(run #xEA800000 'b-a1)
+(want "b #-33554432: npc: the farthest back" (arm-pc *cpu*) #xFE001008)
+;; bne #8
+(flags #b0100)
+(run #x1A000002 'b-a1)
+(want "bne #8: npc: not taken" (arm-pc *cpu*) #x1004)
+;; bl #-8
+(run #xEBFFFFFE 'bl-i-a1)
+(want "bl #-8: npc" (arm-pc *cpu*) #x1000)
+(want "bl #-8: lr" (rr 14) #x1004)
+;; blx #10
+(run #xFB000002 'bl-i-a2)
+(want "blx #10: npc: to Thumb" (arm-pc *cpu*) #x1012)
+(want "blx #10: lr" (rr 14) #x1004)
+(want "  T" (tbit) 1)
+;; bx r1
+(setr 1 #x2001)
+(run #xE12FFF11 'bx-a1)
+(want "bx r1: npc" (arm-pc *cpu*) #x2000)
+(want "  T" (tbit) 1)
+;; blx r14
+(setr 14 #x2004)
+(run #xE12FFF3E 'blx-r-a1)
+(want "blx r14: npc: LR read first" (arm-pc *cpu*) #x2004)
+(want "blx r14: lr" (rr 14) #x1004)
+(want "  T" (tbit) 0)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))
