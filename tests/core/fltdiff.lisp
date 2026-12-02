@@ -3,21 +3,27 @@
 ;; fltcases.lisp), each primitive's result and its fflags (tininess after
 ;; rounding, as the host detects it) compared (core_fltdiff: ctil --eval
 ;; with run.lisp calling main, the reference; lower_fltdiff: the same as C,
-;; where round to nearest even lowers to the host's C operations and the
-;; other modes to the reference). Prints the cases per operation and the
-;; differences, if any.
+;; where round to nearest even lowers to the host's C operations, fadd, fsub,
+;; fmul and ffma in the other modes to ctilrt.h's fdir helpers, and the rest to
+;; the reference). Prints the cases per operation and the differences, if any.
 (in-package :core)
 
 (defvar *flt-seen* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (16)) *flt-seen*))
 
 ;; one operation of the format FMT (the other one, OTHER, for conversions):
-;; its result (WHAT 0) or its flags; :rne written as a constant where the mode
-;; is 0, so that the lowered program takes ctil's native path
+;; its result (WHAT 0) or its flags. The result's mode is written as a constant
+;; and the flags' mode is the value RM, so that the lowered program takes both
+;; of ctil's native paths (a constant mode, a mode read at run time)
 (defmacro flt-ops (fmt other w)
   (flet ((both (op &rest args)
            `(if (= what 0)
-                (if (= rm 0) (,op ,fmt :rne ,@args) (,op ,fmt rm ,@args))
+                (case rm
+                  (0 (,op ,fmt :rne ,@args))
+                  (2 (,op ,fmt :rtz ,@args))
+                  (3 (,op ,fmt :rup ,@args))
+                  (4 (,op ,fmt :rdn ,@args))
+                  (t (,op ,fmt rm ,@args)))
                 (fflags ,op ,fmt rm ,@args)))
          (plain (op &rest args)
            `(if (= what 0) (,op ,fmt ,@args) (fflags ,op ,fmt ,@args))))

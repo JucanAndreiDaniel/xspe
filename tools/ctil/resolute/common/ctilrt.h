@@ -388,6 +388,186 @@ CTIL_INLINE uint64_t CTIL_N(ffma64)(uint64_t a, uint64_t b, uint64_t c)
 }
 CTIL_INLINE uint32_t CTIL_N(fcvt32_64)(uint64_t a) { return CTIL_N(fres32)((float)CTIL_N(bits_f64)(a)); }
 CTIL_INLINE uint64_t CTIL_N(fcvt64_32)(uint32_t a) { return CTIL_N(fres64)((double)CTIL_N(bits_f32)(a)); }
+/* ---- fadd, fsub, fmul and ffma in any rounding mode but :rna -------------------
+ * From the round to nearest even result s of the host operation and the sign
+ * of its exact error x - s, found by an error-free transform: Fast2Sum for a
+ * sum, the fused multiply-add for a product, and for a fused multiply-add
+ * Boldo and Muller's ErrFma ("Exact and approximated error of the FMA", IEEE
+ * Trans. Computers 60(2), 2011, doi:10.1109/TC.2010.139), whose Theorem 2
+ * gives x = s + g + a2 exactly under its bounds on the exponents (checked
+ * below), so that RN(g + a2) has the sign of x - s. s moves one unit in the
+ * last place where the mode rounds the other way. The flags come from the
+ * same parts: invalid from the operands of a NaN result, inexact from a
+ * nonzero error.
+ *
+ * fdir_<op><w>(operands, rm, &r, &f) is 1 with the result's bits in r and the
+ * flags in f, or 0 where these steps cannot be sure: a result that may round
+ * past the largest finite value, or a product or result under 2^(emin + p),
+ * where a product's error may fall below the subnormals and a result may be
+ * tiny. The caller then runs the reference (lw_ieee in lower.c). Inside those
+ * bounds no result is tiny nor overflows, so the flags are the same with
+ * tininess detected before or after rounding. rm is the mode's code (0 rne,
+ * 2 rtz, 3 rup, 4 rdn); 1 (rna) and above 4 answer 0. */
+
+/* s (finite, nonzero when e is, under the largest finite value in
+   magnitude) moved one ulp toward the sign of e where the mode rounds that way */
+#define CTIL_FDIR_STEP(W, U, T, SIGN)                                                               \
+	CTIL_INLINE U CTIL_N(fdir_step##W)(U s, T e, uint64_t rm)                                    \
+	{                                                                                           \
+		int neg = (s & SIGN) != 0;                                                          \
+		int step = e > 0 ? rm == 3 || (rm == 2 && neg) : e < 0 ? rm == 4 || (rm == 2 && !neg) : 0; \
+		return step ? ((e > 0) != neg ? s + 1 : s - 1) : s;                                 \
+	}
+
+/* the flags of a NaN result: invalid for a signaling NaN operand, or when
+   no operand is a NaN (an invalid operation) */
+#define CTIL_FDIR_NAN(W, U, SIGN, INF, QUIET)                                                       \
+	CTIL_INLINE uint8_t CTIL_N(fdir_nanflags##W)(U a, U b, U c)                                  \
+	{                                                                                           \
+		U ma = a & ~SIGN, mb = b & ~SIGN, mc = c & ~SIGN;                                   \
+		if (ma > INF || mb > INF || mc > INF)                                               \
+			return (uint8_t)((ma > INF && !(a & QUIET)) || (mb > INF && !(b & QUIET)) || \
+					 (mc > INF && !(c & QUIET)));                               \
+		return 1;                                                                           \
+	}
+
+/* LOW is 2^(emin + p), LOW1 2^(emin + 1), LOW2 2^(emin + 2), HIGH 2^(emax - 1),
+   MAXB the largest finite value */
+#define CTIL_FDIR(W, U, T, FMA, SIGN, INF, QUIET, LOW, LOW1, LOW2, HIGH, MAXB)                     \
+	CTIL_FDIR_STEP(W, U, T, SIGN)                                                               \
+	CTIL_FDIR_NAN(W, U, SIGN, INF, QUIET)                                                       \
+	CTIL_INLINE int CTIL_N(fdir_add##W)(U a, U b, uint64_t rm, U *r, uint8_t *f)                 \
+	{                                                                                           \
+		T x = CTIL_N(bits_f##W)(a), y = CTIL_N(bits_f##W)(b), s = x + y, z, e;              \
+		U sb = CTIL_N(f##W##_bits)(s), m = sb & ~SIGN;                                      \
+		if (rm == 1 || rm > 4)                                                              \
+			return 0;                                                                   \
+		if (m > INF) {                                                                      \
+			*r = CTIL_N(fres##W)(s);                                                    \
+			*f = CTIL_N(fdir_nanflags##W)(a, b, b);                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if (m >= MAXB) {                                                                    \
+			if (m == INF && ((a & ~SIGN) == INF || (b & ~SIGN) == INF)) {               \
+				*r = sb;                                                            \
+				*f = 0;                                                             \
+				return 1;                                                           \
+			}                                                                           \
+			return 0;                                                                   \
+		}                                                                                   \
+		/* Fast2Sum, the larger magnitude first: e = x + y - s exactly */                  \
+		if ((a & ~SIGN) >= (b & ~SIGN)) {                                                   \
+			z = s - x;                                                                  \
+			e = y - z;                                                                  \
+		} else {                                                                            \
+			z = s - y;                                                                  \
+			e = x - z;                                                                  \
+		}                                                                                   \
+		/* an exact zero sum is -0 toward -infinity unless both operands are +0 */          \
+		if (m == 0 && e == 0 && rm == 4)                                                    \
+			sb = (a | b) & SIGN;                                                        \
+		*r = CTIL_N(fdir_step##W)(sb, e, rm);                                               \
+		*f = e != 0 ? 16 : 0;                                                               \
+		return 1;                                                                           \
+	}                                                                                           \
+	CTIL_INLINE int CTIL_N(fdir_sub##W)(U a, U b, uint64_t rm, U *r, uint8_t *f)                 \
+	{                                                                                           \
+		return CTIL_N(fdir_add##W)(a, b ^ SIGN, rm, r, f);                                  \
+	}                                                                                           \
+	CTIL_INLINE int CTIL_N(fdir_mul##W)(U a, U b, uint64_t rm, U *r, uint8_t *f)                 \
+	{                                                                                           \
+		T x = CTIL_N(bits_f##W)(a), y = CTIL_N(bits_f##W)(b), s = x * y, e;                 \
+		U sb = CTIL_N(f##W##_bits)(s), m = sb & ~SIGN;                                      \
+		if (rm == 1 || rm > 4)                                                              \
+			return 0;                                                                   \
+		if (m > INF) {                                                                      \
+			*r = CTIL_N(fres##W)(s);                                                    \
+			*f = CTIL_N(fdir_nanflags##W)(a, b, b);                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if ((a & ~SIGN) == INF || (b & ~SIGN) == INF || (a & ~SIGN) == 0 || (b & ~SIGN) == 0) { \
+			/* an exact infinity or zero */                                             \
+			*r = sb;                                                                    \
+			*f = 0;                                                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if (m < LOW || m >= MAXB)                                                           \
+			return 0;                                                                   \
+		e = FMA(x, y, -s);                                                                  \
+		*r = CTIL_N(fdir_step##W)(sb, e, rm);                                               \
+		*f = e != 0 ? 16 : 0;                                                               \
+		return 1;                                                                           \
+	}                                                                                           \
+	CTIL_INLINE int CTIL_N(fdir_fma##W)(U a, U b, U c, uint64_t rm, U *r, uint8_t *f)            \
+	{                                                                                           \
+		T x = CTIL_N(bits_f##W)(a), y = CTIL_N(bits_f##W)(b), z = CTIL_N(bits_f##W)(c);     \
+		T s = FMA(x, y, z), ph, pl, a1, a2, t, b1, b2, e;                                    \
+		U sb = CTIL_N(f##W##_bits)(s), m = sb & ~SIGN, mp;                                  \
+		if (rm == 1 || rm > 4)                                                              \
+			return 0;                                                                   \
+		if (m > INF) {                                                                      \
+			*r = CTIL_N(fres##W)(s);                                                    \
+			*f = CTIL_N(fdir_nanflags##W)(a, b, c);                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if ((a & ~SIGN) == INF || (b & ~SIGN) == INF || (c & ~SIGN) == INF) {               \
+			*r = sb;                                                                    \
+			*f = 0;                                                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if ((a & ~SIGN) == 0 || (b & ~SIGN) == 0) {                                         \
+			/* a zero product: c exactly, or an exact zero sum */                       \
+			if (m == 0 && rm == 4)                                                      \
+				sb = ((a ^ b) | c) & SIGN;                                          \
+			*r = sb;                                                                    \
+			*f = 0;                                                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		ph = x * y;                                                                         \
+		mp = CTIL_N(f##W##_bits)(ph) & ~SIGN;                                               \
+		if (mp < LOW || mp > HIGH || (c & ~SIGN) > HIGH)                                    \
+			return 0;                                                                   \
+		if (m == 0) {                                                                       \
+			/* x * y and c are multiples of the smallest subnormal: 0 exactly */        \
+			if (rm == 4)                                                                \
+				sb = ((a ^ b) | c) & SIGN;                                          \
+			*r = sb;                                                                    \
+			*f = 0;                                                                     \
+			return 1;                                                                   \
+		}                                                                                   \
+		if (m < LOW || m >= MAXB)                                                           \
+			return 0;                                                                   \
+		/* ErrFma: x * y = ph + pl, c + pl = a1 + a2 and ph + a1 = b1 + b2 (2Sum); */      \
+		/* x * y + c - s = ((b1 - s) + b2) + a2, the inner sum exact */                     \
+		pl = FMA(x, y, -ph);                                                                \
+		a1 = z + pl;                                                                        \
+		t = a1 - z;                                                                         \
+		a2 = (z - (a1 - t)) + (pl - t);                                                     \
+		b1 = ph + a1;                                                                       \
+		t = b1 - ph;                                                                        \
+		b2 = (ph - (b1 - t)) + (a1 - t);                                                    \
+		/* the theorem's other bounds: a1 0 or from 2^(emin+1), b1 0 or from 2^(emin+2) */ \
+		mp = CTIL_N(f##W##_bits)(a1) & ~SIGN;                                               \
+		if (mp != 0 && mp < LOW1)                                                           \
+			return 0;                                                                   \
+		mp = CTIL_N(f##W##_bits)(b1) & ~SIGN;                                               \
+		if (mp != 0 && mp < LOW2)                                                           \
+			return 0;                                                                   \
+		e = ((b1 - s) + b2) + a2;                                                           \
+		*r = CTIL_N(fdir_step##W)(sb, e, rm);                                               \
+		*f = e != 0 ? 16 : 0;                                                               \
+		return 1;                                                                           \
+	}
+CTIL_FDIR(32, uint32_t, float, fmaf, UINT32_C(0x80000000), UINT32_C(0x7F800000), UINT32_C(0x00400000),
+	  UINT32_C(0x0C800000), UINT32_C(0x01000000), UINT32_C(0x01800000), UINT32_C(0x7E800000),
+	  UINT32_C(0x7F7FFFFF))
+CTIL_FDIR(64, uint64_t, double, fma, UINT64_C(0x8000000000000000), UINT64_C(0x7FF0000000000000),
+	  UINT64_C(0x0008000000000000), UINT64_C(0x0360000000000000), UINT64_C(0x0020000000000000),
+	  UINT64_C(0x0030000000000000), UINT64_C(0x7FD0000000000000), UINT64_C(0x7FEFFFFFFFFFFFFF))
+#undef CTIL_FDIR
+#undef CTIL_FDIR_NAN
+#undef CTIL_FDIR_STEP
+
 CTIL_INLINE uint32_t CTIL_N(f32_from_s64)(int64_t i) { return CTIL_N(f32_bits)((float)i); }
 CTIL_INLINE uint32_t CTIL_N(f32_from_u64)(uint64_t i) { return CTIL_N(f32_bits)((float)i); }
 CTIL_INLINE uint64_t CTIL_N(f64_from_s64)(int64_t i) { return CTIL_N(f64_bits)((double)i); }

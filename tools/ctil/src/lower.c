@@ -2747,7 +2747,9 @@ static cv flt_arith(cv *v, int n, char op, L form)
  * they lower to the inline functions of ctilrt.h ("IEEE primitives") on the
  * bits, which return the kit's default NaN for a NaN result. The C is
  * compiled without contraction (ctilrt.h's FP_CONTRACT pragma, and
- * -ffp-contract=off). Anything else expands to the reference. */
+ * -ffp-contract=off). FADD, FSUB, FMUL and FFMA in the other modes, and their
+ * FFLAGS, take the fdir helpers below. Anything else expands to the
+ * reference. */
 
 static int core_sym(L s, const char *name)
 {
@@ -2758,6 +2760,135 @@ static int kw_is(L x, const char *name) { return SYMBOLP(x) && is_keyword(x) && 
 
 /* 32 for :F32, 64 for :F64, else 0 */
 static int ieee_width(L x) { return kw_is(x, "F32") ? 32 : kw_is(x, "F64") ? 64 : 0; }
+
+/* FADD, FSUB, FMUL and FFMA on f32 and f64 in another mode than :RNE and :RNA
+ * (a constant :RTZ, :RUP or :RDN, or a mode read from the state), and their
+ * FFLAGS in those modes and :RNE, lower to ctilrt.h's fdir helpers: the result
+ * and the flags from the host's round to nearest even result and the sign of
+ * its exact error, where the helper can be sure of them, and the reference
+ * where it cannot. The form is rewritten once into
+ *   (let ((#:a a) ... [(#:rm rm)]) (%IEEE-DIR op w out rm #:a ... reference))
+ * so that each operand is evaluated once and the reference, the primitive's
+ * own expansion, runs on the same values. */
+
+static L s_ieee_dir; /* %IEEE-DIR, uninterned: only ieee_dir_form makes it */
+
+static const struct {
+	const char *name, *cname;
+	int nargs;
+} ieee_dir_ops[] = {{"FADD", "add", 2}, {"FSUB", "sub", 2}, {"FMUL", "mul", 2}, {"FFMA", "fma", 3}};
+
+/* the code of the rounding mode keyword rm, -1 for an expression, -2 for
+   another keyword (the reference's expansion names it) */
+static int ieee_rm_code(L rm)
+{
+	static const char *names[] = {"RNE", "RNA", "RTZ", "RUP", "RDN"};
+	int i;
+	if (!SYMBOLP(rm) || !is_keyword(rm))
+		return -1;
+	for (i = 0; i < 5; i++)
+		if (kw_is(rm, names[i]))
+			return i;
+	return -2;
+}
+
+/* the rewritten form of (op fmt rm args...) or (fflags op fmt rm args...
+   [:tiny when]), or NULL when the fdir helpers do not apply */
+static L ieee_dir_form(fctx *c, L form, int flags)
+{
+	static const char *gnames[] = {"A", "B", "C"};
+	L a = flags ? CDR(CDR(form)) : CDR(form), op = flags ? car(CDR(form)) : CAR(form);
+	L binds = NIL, gs = NIL, ref, rm, rmarg, dir, r, x;
+	int k, w, n, code, out = 0, len = list_length(a), i;
+	for (k = 0; k < 4; k++)
+		if (core_sym(op, ieee_dir_ops[k].name))
+			break;
+	if (k == 4 || !(w = ieee_width(car(a))))
+		return NULL;
+	n = ieee_dir_ops[k].nargs;
+	for (i = 0, x = a; i < n + 2 && CONSP(x); i++)
+		x = CDR(x); /* x: the flags' options */
+	if (flags && len == n + 4 && kw_is(car(x), "TINY"))
+		out = kw_is(car(CDR(x)), "BEFORE") ? 2 : kw_is(car(CDR(x)), "AFTER") ? 1 : 0;
+	else if (len == n + 2)
+		out = flags ? 1 : 0;
+	else
+		return NULL;
+	if (flags && !out)
+		return NULL; /* the reference's expansion reports the option */
+	rm = car(CDR(a));
+	code = ieee_rm_code(rm);
+	if (code == -2 || code == 1 || (code == 0 && !flags))
+		return NULL;
+	if (!s_ieee_dir) {
+		s_ieee_dir = make_symbol("%IEEE-DIR");
+		gc_root(&s_ieee_dir);
+	}
+	rmarg = rm;
+	if (code == -1) {
+		rmarg = make_symbol("RM");
+		binds = cons(list2(rmarg, rm), binds);
+	}
+	for (i = 0, x = CDR(CDR(a)); i < n; i++, x = CDR(x)) {
+		L g = make_symbol(gnames[i]);
+		binds = cons(list2(g, CAR(x)), binds);
+		gs = cons(g, gs);
+	}
+	binds = nreverse(binds);
+	gs = nreverse(gs);
+	/* the reference on the bound values: the primitive's expansion */
+	ref = cons(op, cons(car(a), cons(rmarg, gs)));
+	if (flags)
+		ref = cons(CAR(form), out == 2 ? append2(ref, list2(intern(":TINY"), intern(":BEFORE"))) : ref);
+	ref = mexpand(ref, c->fenv);
+	dir = cons(s_ieee_dir, cons(mk_int64(k), cons(mk_int64(w), cons(mk_int64(out),
+		    cons(code == -1 ? rmarg : mk_int64(code), append2(gs, list1(ref)))))));
+	r = list3(intern("LET"), binds, dir);
+	r->file = form->file;
+	r->line = form->line;
+	return r;
+}
+
+/* (%IEEE-DIR op w out rm args... reference): the fdir helper, the reference
+   where it answers 0 */
+static cv lw_ieee_dir(fctx *c, L form)
+{
+	L a = CDR(form), x;
+	int k = (int)iv_to_i64(car(a)->u.i), w = (int)iv_to_i64(car(CDR(a))->u.i);
+	int out = (int)iv_to_i64(car(CDR(CDR(a)))->u.i), n = ieee_dir_ops[k].nargs, i;
+	sbuf b = {0, 0, 0}, ref = {0, 0, 0}, *save = c->out;
+	cv rm, v, fb;
+	char *res, *bits, *fl;
+	lt *rt;
+	x = CDR(CDR(CDR(a)));
+	rm = lw(c, CAR(x), 1);
+	sb_printf(&b, PFX "fdir_%s%d(", ieee_dir_ops[k].cname, w);
+	for (i = 0, x = CDR(x); i < n; i++, x = CDR(x)) {
+		v = lw(c, CAR(x), 1);
+		sb_printf(&b, "%s, ", conv(c, v, lt_int(0, w), form));
+	}
+	c->out = &ref;
+	c->ind++;
+	fb = lw(c, CAR(x), 1);
+	c->ind--;
+	c->out = save;
+	rt = out ? lt_int(0, 5) : lt_int(0, w);
+	res = newtmp(c, "r");
+	bits = newtmp(c, "b");
+	fl = newtmp(c, "f");
+	emit(c, "%s %s;", lt_ctype(rt), res);
+	emit(c, "uint%d_t %s;", w, bits);
+	emit(c, "uint8_t %s;", fl);
+	emit(c, "if (%s%s, &%s, &%s)) {", sb_take(&b), conv(c, rm, lt_int(0, 64), form), bits, fl);
+	emit(c, "\t%s = %s;", res, out ? fl : bits);
+	emit(c, "} else {");
+	if (ref.n)
+		sb_add(c->out, ref.p);
+	emit(c, "\t%s = %s;", res, conv(c, fb, rt, form));
+	emit(c, "}");
+	free(ref.p);
+	return CV(res, rt);
+}
 
 static cv lw_ieee(fctx *c, L form, int *handled)
 {
@@ -2771,6 +2902,20 @@ static cv lw_ieee(fctx *c, L form, int *handled)
 	L op = CAR(form), a = CDR(form);
 	int i, j, w;
 	*handled = 0;
+	{
+		int flags = core_sym(op, "FFLAGS");
+		L r = memo_get(form, 3);
+		if (!r && (flags || core_sym(op, "FADD") || core_sym(op, "FSUB") || core_sym(op, "FMUL") ||
+			   core_sym(op, "FFMA"))) {
+			r = ieee_dir_form(c, form, flags);
+			if (r)
+				memo_put(form, 3, r);
+		}
+		if (r) {
+			*handled = 1;
+			return lw(c, r, 1);
+		}
+	}
 	if (core_sym(op, "FCVT")) {
 		/* (fcvt to from rm x): single to double is exact in every mode */
 		int to = ieee_width(car(a)), from = ieee_width(car(CDR(a)));
@@ -2915,6 +3060,8 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		return CV(NULL, NULL);
 	}
 	n = op->u.s.name;
+	if (op == s_ieee_dir && s_ieee_dir)
+		return lw_ieee_dir(c, form);
 	/* local macros (macrolet) shadow everything below */
 	if (op->u.s.flags & SF_SPECOP) {
 		if (op == S_QUOTE) {

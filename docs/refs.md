@@ -86,6 +86,11 @@ they belong to.
   semantics is written with (src/core/float.lisp, docs/float.md): the
   operations (5.3-5.7), rounding (4.3), NaNs (6.2), exceptions and tininess
   (7), minimum/maximum (9.6).
+- **[BoldoMuller11]** S. Boldo, J.-M. Muller. *Exact and Approximated Error
+  of the FMA*, IEEE Transactions on Computers 60(2), 2011, 157-164.
+  doi:10.1109/TC.2010.139. ErrFma (Algorithm 4) and its Theorem 2: the exact
+  error of a fused multiply-add under bounds on the exponents, which the
+  directed-rounding lowering of `ffma` checks (docs/float.md, ctilrt.h).
 - **[IEEE754R08]** IEEE. *IEEE Standard for Floating-Point Arithmetic*, IEEE
   Std 754-2008. doi:10.1109/IEEESTD.2008.4610935. minNum and maxNum (5.3.1),
   the primitives `fminnum`/`fmaxnum` (src/core/float.lisp).

@@ -125,10 +125,39 @@ C runs in the default rounding mode and is compiled without contraction:
 `#pragma STDC FP_CONTRACT OFF` in `ctilrt.h` (clang), `-ffp-contract=off` on
 every compile of generated C (the build's `add_compile_options`, and each
 test script's own command line), and `FLT_EVAL_METHOD` 0 checked at compile
-time (no x87 excess precision). Everything else (other modes, a mode read
-from the state, f16/bf16, `fflags`, `frem`, `fcvt-to-int`, ...) lowers from
-the reference. No `fesetround` is used: the reference is exact and keeps the
-generated code free of global float state.
+time (no x87 excess precision).
+
+`fadd` `fsub` `fmul` `ffma` on `:f32` and `:f64` in the other modes (a
+constant `:rtz`, `:rup` or `:rdn`, or a mode read from the state), and their
+`fflags` in those modes and `:rne`, lower to `ctilrt.h`'s `fdir` helpers,
+with the reference as the fallback the helper takes at run time:
+
+* the host's round to nearest even result `s` and the sign of the exact
+  error `x - s` from an error-free transform: Fast2Sum for a sum, the fused
+  multiply-add `fma(a, b, -s)` for a product, and Boldo and Muller's ErrFma
+  for a fused multiply-add [BoldoMuller11], which splits `x - s` into a sum
+  whose inner part is exact;
+* `s` moved one unit in the last place toward `x` where the mode rounds `x`
+  to that neighbour: when `x > s` in `:rup`, `x < s` in `:rdn`, `|x| < |s|`
+  in `:rtz`; and an exact zero sum made -0 in `:rdn` unless both operands
+  are +0;
+* the flags from the same parts: invalid from the operands of a NaN result,
+  inexact from a nonzero error;
+* the reference where the helper cannot be sure: a result at the largest
+  finite value or past it (a directed mode may round past it), a product
+  under 2^(emin + p) (its error may fall below the subnormals, the result may
+  be tiny; a tiny sum is exact and needs no bound), and for `ffma` such a
+  result, a product or addend above 2^(emax - 1), or ErrFma's intermediate
+  sums under its Theorem 2's bounds. Inside those
+  bounds nothing overflows or is tiny, so the flags do not depend on when
+  tininess is detected; `:rna` and mode codes above 4 always take the
+  reference.
+
+The mode as a value is read once, at run time, by the helper. Everything else
+(`:rna`, f16/bf16, `fdiv` and `fsqrt` outside `:rne`, the other `fflags`,
+`frem`, `fcvt-to-int`, ...) lowers from the reference. No `fesetround` is
+used: the reference is exact and keeps the generated code free of global float
+state.
 
 ## Tests
 
@@ -144,7 +173,13 @@ generated code free of global float state.
   result and flags (tininess after rounding, as x86 detects it);
   `tests/core/fltdiff.lisp` checks each primitive and its `fflags`,
   evaluated (the reference) and lowered (native C in round to nearest even,
-  the reference in the other modes).
+  the `fdir` helpers for `fadd` `fsub` `fmul` `ffma` in the other modes, the
+  reference for the rest).
+* `lower_fltdir` (`tests/core/fltdir.lisp`): the `fdir` helpers against the
+  reference functions, called in the same lowered program, on operands drawn
+  where the helpers' choices change (subnormals, around 2^(emin + p), near
+  overflow, cancellations, alignments and ties), every mode as a constant and
+  as a value, results and flags with both tininess rules.
 
 ## The ISAs
 
