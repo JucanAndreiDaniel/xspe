@@ -25,7 +25,7 @@
 
 (declaim (type u32 *sx-void* *sx-i32* *sx-u32* *sx-bool* *sx-f32* *sx-v2i* *sx-v3u* *sx-v4u* *sx-v4f*
                *sx-p-param* *sx-params* *sx-mem-type* *sx-mem* *sx-mem-image* *sx-out-type* *sx-out*
-               *sx-out-image* *sx-gid* *sx-mem-w* *sx-mem-h*))
+               *sx-gid* *sx-mem-w* *sx-mem-h*))
 (defparameter *sx-void* 0)
 (defparameter *sx-i32* 0)
 (defparameter *sx-u32* 0)
@@ -41,8 +41,8 @@
 (defparameter *sx-mem* 0)
 (defparameter *sx-mem-image* 0)     ; loaded in the function
 (defparameter *sx-out-type* 0)      ; the output picture, binding 2: Rgba8
-(defparameter *sx-out* 0)
-(defparameter *sx-out-image* 0)
+(defparameter *sx-out* 0)           ; loaded where a pixel is written, so only the shader that
+                                    ; shows reads binding 2, which is set once that picture exists
 (defparameter *sx-gid* 0)           ; GlobalInvocationId
 (defparameter *sx-mem-w* 1024)      ; the memory's size: powers of two
 (defparameter *sx-mem-h* 512)
@@ -186,7 +186,8 @@
          (fb (isa.spirv:spv-op *present-spv* OpFMul *sx-f32* :new
                                (isa.spirv:spv-op *present-spv* OpConvertSToF *sx-f32* :new b) k))
          (texel (isa.spirv:spv-op *present-spv* OpCompositeConstruct *sx-v4f* :new fr fg fb one)))
-    (isa.spirv:spv-op *present-spv* OpImageWrite *sx-out-image* c texel)
+    (isa.spirv:spv-op *present-spv* OpImageWrite (isa.spirv:spv-op *present-spv* OpLoad *sx-out-type* :new *sx-out*)
+                      c texel)
     nil))
 
 (defun sx-gid (k)
@@ -242,8 +243,7 @@
         (isa.spirv:spv-op m OpExecutionMode main 'LocalSize 8 8 1)
         (isa.spirv:spv-op m OpFunction *sx-void* main 'None fn)
         (isa.spirv:spv-op m OpLabel :new)
-        (setq *sx-mem-image* (isa.spirv:spv-op m OpLoad *sx-mem-type* :new *sx-mem*)
-              *sx-out-image* (isa.spirv:spv-op m OpLoad *sx-out-type* :new *sx-out*)))
+        (setq *sx-mem-image* (isa.spirv:spv-op m OpLoad *sx-mem-type* :new *sx-mem*)))
       main)))
 
 (defun sx-when-begin (cond)
