@@ -50,12 +50,18 @@ ok push: entry 0, push pointer and pushes completed 1, the popper signalled
 ok task F read entry 0
 ok full after 2: AGAIN
 ok pointer 2 is entry 0 again
-ok SPU2PPU SPURS queue
-ok empty: AGAIN, as the SPURS task error
+ok SPU2PPU SPURS queue: size, depth, buffer, direction
+ok empty: AGAIN
 ok empty, blocking: the call retries
+ok an open push is not there yet
 ok peek: the entry, nothing moves
-ok pop: entry 0, pop pointer and pops completed 1, the pusher signalled
+ok pop: entry 0, pops 1, the first waiter signalled
+ok pop at pointer 3: entry 1, pops wrap to 0
 ok the PPU pushes to no SPU2PPU queue
+ok PPU2SPU: 2 pushes, entry 0 written, pushes 2
+ok full while the pop is open: AGAIN
+ok the pop done: pushes 3
+ok the PPU pops from no PPU2SPU queue
 ok join the fourth taskset
 ok chain entry 0
 ok no job grabbed
