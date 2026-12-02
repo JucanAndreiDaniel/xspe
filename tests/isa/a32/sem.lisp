@@ -530,6 +530,117 @@
 (run #xF5D1F004 'pld-i-a1)
 (want "pld [r1, #4]: no access" (arm-exc *cpu*) 0)
 
+;;; ---- saturation, parallel arithmetic, packing
+;; ssat r0, #8, r1
+(setr 1 300) (setr-cpsr 0)
+(run #xE6A70011 'ssat-a1)
+(want "ssat r0, #8, r1: r0" (rr 0) 127)
+(want "  Q" (qbit) 1)
+;; ssat r0, #16, r1, asr #4
+(setr 1 #xFFFFFF00) (setr-cpsr 0)
+(run #xE6AF0251 'ssat-a1)
+(want "ssat r0, #16, r1, asr #4: r0" (rr 0) #xFFFFFFF0)
+(want "  Q" (qbit) 0)
+;; usat r0, #8, r1
+(setr 1 #xFFFFFFFB)
+(run #xE6E80011 'usat-a1)
+(want "usat r0, #8, r1: r0" (rr 0) 0)
+(want "  Q" (qbit) 1)
+;; usat r0, #31, r1, lsl #1
+(setr 1 #x40000000) (setr-cpsr 0)
+(run #xE6FF0091 'usat-a1)
+(want "usat r0, #31, r1, lsl #1: r0: -2^31 clamps to 0" (rr 0) 0)
+(want "  Q" (qbit) 1)
+;; usat r0, #31, r1
+(setr 1 #x7FFFFFFF) (setr-cpsr 0)
+(run #xE6FF0011 'usat-a1)
+(want "usat r0, #31, r1: r0" (rr 0) #x7FFFFFFF)
+(want "  Q" (qbit) 0)
+;; ssat16 r0, #4, r1
+(setr 1 #xFFF00009)
+(run #xE6A30F31 'ssat16-a1)
+(want "ssat16 r0, #4, r1: r0" (rr 0) #xFFF80007)
+;; usat16 r0, #4, r1
+(setr 1 #xFFF00009)
+(run #xE6E40F31 'usat16-a1)
+(want "usat16 r0, #4, r1: r0" (rr 0) #x00000009)
+;; qadd r0, r1, r2
+(setr 1 #x7FFFFFFF) (setr 2 1) (setr-cpsr 0)
+(run #xE1020051 'qadd-a1)
+(want "qadd r0, r1, r2: r0" (rr 0) #x7FFFFFFF)
+(want "  Q" (qbit) 1)
+;; qsub r0, r1, r2
+(setr 1 #x80000000) (setr 2 1) (setr-cpsr 0)
+(run #xE1220051 'qsub-a1)
+(want "qsub r0, r1, r2: r0: Rm - Rn" (rr 0) #x80000000)
+(want "  Q" (qbit) 1)
+;; qdadd r0, r1, r2
+(setr 1 1) (setr 2 #x40000000) (setr-cpsr 0)
+(run #xE1420051 'qdadd-a1)
+(want "qdadd r0, r1, r2: r0: 1 + sat(2^31)" (rr 0) #x7FFFFFFF)
+(want "  Q" (qbit) 1)
+;; qdsub r0, r1, r2
+(setr 1 10) (setr 2 3) (setr-cpsr 0)
+(run #xE1620051 'qdsub-a1)
+(want "qdsub r0, r1, r2: r0: 10 - 6" (rr 0) 4)
+(want "  Q" (qbit) 0)
+;; sadd16 r0, r1, r2
+(setr 1 #x7FFF0001) (setr 2 #x0001FFFE)
+(run #xE6110F12 'sadd16-a1)
+(want "sadd16 r0, r1, r2: r0" (rr 0) #x8000FFFF)
+(want "  GE" (ge) #b1100)
+;; uadd8 r0, r1, r2
+(setr 1 #xFF01FF01) (setr 2 #x01010001)
+(run #xE6510F92 'uadd8-a1)
+(want "uadd8 r0, r1, r2: r0" (rr 0) #x0002FF02)
+(want "  GE" (ge) #b1000)
+;; usub16 r0, r1, r2
+(setr 1 #x00010005) (setr 2 #x00020003)
+(run #xE6510F72 'usub16-a1)
+(want "usub16 r0, r1, r2: r0" (rr 0) #xFFFF0002)
+(want "  GE" (ge) #b0011)
+;; sasx r0, r1, r2
+(setr 1 #x00050003) (setr 2 #x00010004)
+(run #xE6110F32 'sasx-a1)
+(want "sasx r0, r1, r2: r0: (5 + 4):(3 - 1)" (rr 0) #x00090002)
+(want "  GE" (ge) #b1111)
+;; uqsub8 r0, r1, r2
+(setr 1 #x10203040) (setr 2 #x20202020)
+(run #xE6610FF2 'uqsub8-a1)
+(want "uqsub8 r0, r1, r2: r0" (rr 0) #x00001020)
+;; qadd16 r0, r1, r2
+(setr 1 #x7FFF8000) (setr 2 #x0001FFFF)
+(run #xE6210F12 'qadd16-a1)
+(want "qadd16 r0, r1, r2: r0" (rr 0) #x7FFF8000)
+;; shadd16 r0, r1, r2
+(setr 1 #xFFFF0003) (setr 2 #xFFFF0004)
+(run #xE6310F12 'shadd16-a1)
+(want "shadd16 r0, r1, r2: r0: -1, 3" (rr 0) #xFFFF0003)
+;; uhsax r0, r1, r2
+(setr 1 #x00100010) (setr 2 #x00040002)
+(run #xE6710F52 'uhsax-a1)
+(want "uhsax r0, r1, r2: r0: (16-2)/2:(16+4)/2" (rr 0) #x0007000A)
+;; sel r0, r1, r2
+(setr 1 #x11223344) (setr 2 #xAABBCCDD) (setr-ge #b0101)
+(run #xE6810FB2 'sel-a1)
+(want "sel r0, r1, r2: r0" (rr 0) #xAA22CC44)
+;; usad8 r0, r1, r2
+(setr 1 #x01020304) (setr 2 #x04030201)
+(run #xE780F211 'usad8-a1)
+(want "usad8 r0, r1, r2: r0" (rr 0) 8)
+;; usada8 r0, r1, r2, r3
+(setr 1 #xFF000000) (setr 2 0) (setr 3 1)
+(run #xE7803211 'usada8-a1)
+(want "usada8 r0, r1, r2, r3: r0" (rr 0) 256)
+;; pkhbt r0, r1, r2, lsl #16
+(setr 1 #x11112222) (setr 2 #x00003333)
+(run #xE6810812 'pkh-a1)
+(want "pkhbt r0, r1, r2, lsl #16: r0" (rr 0) #x33332222)
+;; pkhtb r0, r1, r2, asr #32
+(setr 1 #x11112222) (setr 2 #x80000000)
+(run #xE6810052 'pkh-a1)
+(want "pkhtb r0, r1, r2, asr #32: r0" (rr 0) #x1111FFFF)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

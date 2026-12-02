@@ -166,6 +166,43 @@ bkpt #1: a breakpoint                        00000004
 udf #1: undefined                            00000001
 nop: nothing                                 00001004
 pld [r1, #4]: no access                      00000000
-221 A32 encodings, 152 with semantics
+ssat r0, #8, r1: r0                          0000007F
+  Q                                          00000001
+ssat r0, #16, r1, asr #4: r0                 FFFFFFF0
+  Q                                          00000000
+usat r0, #8, r1: r0                          00000000
+  Q                                          00000001
+usat r0, #31, r1, lsl #1: r0: -2^31 clamps to 0 00000000
+  Q                                          00000001
+usat r0, #31, r1: r0                         7FFFFFFF
+  Q                                          00000000
+ssat16 r0, #4, r1: r0                        FFF80007
+usat16 r0, #4, r1: r0                        00000009
+qadd r0, r1, r2: r0                          7FFFFFFF
+  Q                                          00000001
+qsub r0, r1, r2: r0: Rm - Rn                 80000000
+  Q                                          00000001
+qdadd r0, r1, r2: r0: 1 + sat(2^31)          7FFFFFFF
+  Q                                          00000001
+qdsub r0, r1, r2: r0: 10 - 6                 00000004
+  Q                                          00000000
+sadd16 r0, r1, r2: r0                        8000FFFF
+  GE                                         0000000C
+uadd8 r0, r1, r2: r0                         0002FF02
+  GE                                         00000008
+usub16 r0, r1, r2: r0                        FFFF0002
+  GE                                         00000003
+sasx r0, r1, r2: r0: (5 + 4):(3 - 1)         00090002
+  GE                                         0000000F
+uqsub8 r0, r1, r2: r0                        00001020
+qadd16 r0, r1, r2: r0                        7FFF8000
+shadd16 r0, r1, r2: r0: -1, 3                FFFF0003
+uhsax r0, r1, r2: r0: (16-2)/2:(16+4)/2      0007000A
+sel r0, r1, r2: r0                           AA22CC44
+usad8 r0, r1, r2: r0                         00000008
+usada8 r0, r1, r2, r3: r0                    00000100
+pkhbt r0, r1, r2, lsl #16: r0                33332222
+pkhtb r0, r1, r2, asr #32: r0                1111FFFF
+221 A32 encodings, 200 with semantics
 PASS
 [exit 0]
