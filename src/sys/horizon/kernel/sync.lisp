@@ -1,0 +1,232 @@
+;;;; sync.lisp - mutexes and condition variables in guest memory, address arbitration, WaitSynchronization.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Each SVC checks a word of guest memory and, when it must wait, blocks
+;;;; its thread on the machinery (sched-block) in the same step: the futex
+;;;; form (src/sched/wait.lisp). In the host mode both happen under the
+;;;; machine lock, while the other threads' guest code runs: the kernel's
+;;;; read-modify-writes of a word are compare-and-swaps there (WORD-CAS),
+;;;; as the guest's exclusives are (the a64-cas switch).
+;;;;
+;;;;   * A mutex is a word: 0 free, else the owner's handle, with bit 30
+;;;;     (+HANDLE-WAIT+) when threads wait. ArbitrateLock waits for the word
+;;;;     to be handed over when it still holds owner | +HANDLE-WAIT+;
+;;;;     ArbitrateUnlock hands it to the waiter of highest priority (the
+;;;;     earliest among equals), writing its tag, with the bit while others
+;;;;     wait, or 0 when none does.
+;;;;   * WaitProcessWideKeyAtomic hands the mutex on, writes 1 to the
+;;;;     condition variable's key and waits on the key; SignalProcessWideKey
+;;;;     wakes up to COUNT waiters (all when COUNT <= 0) in priority order,
+;;;;     each taking its mutex when it is free or waiting for its owner, and
+;;;;     writes 0 to the key when nobody waits on it any more. A timeout
+;;;;     still ends the wait for the mutex (TimedOut).
+;;;;   * WaitForAddress: wait if the word is less than VALUE (type 0), the
+;;;;     same after decrementing it (1), if it equals VALUE (2), if the
+;;;;     8-aligned doubleword equals X2 (3); else InvalidState.
+;;;;     SignalToAddress: wake COUNT waiters (0), if the word equals VALUE
+;;;;     and becomes VALUE + 1 (1), or VALUE changed by how many wait and wake
+;;;;     (2: VALUE + 1 with none, VALUE - 1 when all wake, VALUE - 2 with
+;;;;     COUNT <= 0, VALUE when some stay).
+;;;;   * WaitSynchronization: up to 64 handles of threads, the lowest index
+;;;;     of one that exited at once, else a wait for the first to exit; 0 as
+;;;;     a timeout times out at once. The handles are read again when a
+;;;;     thread exits (the console copies them when the wait starts).
+;;;;
+;;;; As ScarletNX's sync.c (ported from Eden's KConditionVariable,
+;;;; KAddressArbiter and KSynchronizationObject) does, except that a
+;;;; waiter's priority does not pass to the mutex's owner (no priority
+;;;; inheritance yet) and the memory a word is in is not checked to be
+;;;; mapped (no memory map yet).
+
+(in-package :sys.horizon.kernel)
+
+(defconstant +handle-wait+ #x40000000)
+
+;; the word at A: 32 bits of the wide space
+(defmacro word (a) `(wr32 ,a))
+
+;; (word-cas a old new): the word at A holds OLD and becomes NEW -> T, else
+;; NIL. One host compare-and-swap in the host mode, where guest code runs
+;; beside the kernel; a compare and a store in the deterministic mode.
+(defmacro word-cas (a old new)
+  (if (sched-host-mode-p)
+      `(= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) ,a) ,old ,new) 1)
+      (let ((g (gensym "A")))
+        `(let ((,g ,a))
+           (when (= (word ,g) ,old) (ww32 ,g ,new) t)))))
+
+(defun check-word (a)
+  "a word's address: 4-aligned, in the space -> 0, or the result"
+  (declare (type (unsigned-byte 64) a))
+  (cond ((/= (logand a 3) 0) rc-invalid-address)
+        ((> a (- (ash 1 +aspace-bits+) 4)) rc-invalid-current-memory)
+        (t rc-ok)))
+
+;;; ---- mutexes -----------------------------------------------------------------------------------
+
+(defun mutex-hand-on (addr)
+  "the mutex at ADDR goes to its best waiter, or becomes free"
+  (declare (type (unsigned-byte 64) addr))
+  (let ((n (sched-waiter wait-lock addr 2)))
+    (if (= n thread-max)
+        (ww32 addr 0)
+        (progn
+          (ww32 addr (logior (wrap 32 (aref *thr-warg1* n))
+                             (if (> (sched-waiters wait-lock addr) 1) +handle-wait+ 0)))
+          (sched-wake n rc-ok)))
+    nil))
+
+(defsvc arbitrate-lock
+  (let ((r (check-word address)))
+    (cond ((/= r rc-ok) r)
+          ((/= (word address) (logior thread-handle +handle-wait+)) rc-ok)   ; unlocked meanwhile: the guest tries again
+          ((= (thread-object thread-handle) thread-max) rc-invalid-handle)
+          (t (sched-block *thr-current* wait-lock address 0)
+             (setf (aref *thr-warg1* *thr-current*) tag)
+             rc-ok))))
+
+(defsvc arbitrate-unlock
+  (let ((r (check-word address)))
+    (if (/= r rc-ok)
+        r
+        (progn (mutex-hand-on address) rc-ok))))
+
+;;; ---- condition variables ---------------------------------------------------------------------
+
+(defsvc wait-process-wide-key-atomic
+  (let ((r (check-word address)) (key (logand cv-key (lognot 3))) (me *thr-current*))
+    (declare (type (unsigned-byte 32) r me) (type (unsigned-byte 64) key))
+    (cond ((/= r rc-ok) r)
+          ((> key (- (ash 1 +aspace-bits+) 4)) rc-invalid-current-memory)
+          (t (mutex-hand-on address)
+             (ww32 key 1)
+             (if (= timeout-ns 0)
+                 rc-timed-out
+                 (progn (sched-block me wait-cv key (ns-usec timeout-ns))
+                        (setf (aref *thr-warg0* me) address (aref *thr-warg1* me) tag)
+                        rc-ok))))))
+
+(defun cv-take-mutex (w)
+  "signalled waiter W takes its mutex when it is free, else waits for its owner"
+  (declare (type (unsigned-byte 32) w))
+  (let ((m (aref *thr-warg0* w)) (tag (wrap 32 (aref *thr-warg1* w))) (old 0) (nv 0))
+    (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag old nv))
+    (loop
+      (setq old (word m) nv (if (= old 0) tag (logior old +handle-wait+)))
+      (when (word-cas m old nv) (return)))
+    (cond ((= old 0) (sched-wake w rc-ok))
+          ((< (thread-object (logand old (lognot +handle-wait+))) thread-max)
+           ;; it waits for the owner now, its deadline kept
+           (setq *sched-seq* (+ *sched-seq* 1))
+           (setf (aref *thr-wait* w) wait-lock (aref *thr-wobj* w) m (aref *thr-seq* w) *sched-seq*))
+          (t (sched-wake w rc-invalid-state)))
+    nil))
+
+(defsvc signal-process-wide-key
+  (let ((key (logand cv-key (lognot 3))) (n 0))
+    (declare (type (unsigned-byte 64) key) (type (signed-byte 32) n))
+    (loop
+      (when (and (> count 0) (>= n count)) (return))
+      (let ((w (sched-waiter wait-cv key 2)))
+        (when (= w thread-max) (return))
+        (cv-take-mutex w)
+        (setq n (+ n 1))))
+    (when (and (= (sched-waiters wait-cv key) 0) (<= key (- (ash 1 +aspace-bits+) 4)))
+      (ww32 key 0))))
+
+;;; ---- address arbitration ---------------------------------------------------------------------
+
+(defsvc wait-for-address
+  (let ((r (if (= arb-type 3)
+               (if (/= (logand address 7) 0) rc-invalid-address rc-ok)
+               (check-word address)))
+        (unmet t) (me *thr-current*))
+    (declare (type (unsigned-byte 32) r me))
+    (cond ((/= r rc-ok) r)
+          ((> arb-type 3) rc-invalid-enum-value)
+          (t
+           (cond ((= arb-type 3)
+                  (setq unmet (/= (wr64 address) (aref (a64-x cpu) 2))))
+                 ((= arb-type 1)
+                  (loop
+                    (let ((cur (word address)))
+                      (declare (type (unsigned-byte 32) cur))
+                      (when (>= (sext 32 cur) value) (return))
+                      (when (word-cas address cur (wrap 32 (- cur 1)))
+                        (setq unmet nil)
+                        (return)))))
+                 ((= arb-type 2) (setq unmet (/= (sext 32 (word address)) value)))
+                 (t (setq unmet (>= (sext 32 (word address)) value))))
+           (cond (unmet rc-invalid-state)
+                 ((= timeout-ns 0) rc-timed-out)
+                 (t (sched-block me wait-addr address (ns-usec timeout-ns)) rc-ok))))))
+
+(defun addr-wake (addr count)
+  "wake up to COUNT (all when <= 0) threads waiting on ADDR, by priority"
+  (declare (type (unsigned-byte 64) addr) (type (signed-byte 32) count))
+  (let ((n 0))
+    (declare (type (signed-byte 32) n))
+    (loop
+      (when (and (> count 0) (>= n count)) (return))
+      (let ((w (sched-waiter wait-addr addr 2)))
+        (when (= w thread-max) (return))
+        (sched-wake w rc-ok)
+        (setq n (+ n 1))))))
+
+(defsvc signal-to-address
+  (let ((r (check-word address)) (v (wrap 32 value)))
+    (declare (type (unsigned-byte 32) r v))
+    (cond ((/= r rc-ok) r)
+          ((> signal-type 2) rc-invalid-enum-value)
+          ((= signal-type 0) (addr-wake address count) rc-ok)
+          (t
+           (let* ((waiting (sched-waiters wait-addr address))
+                  (nv (cond ((= signal-type 1) (wrap 32 (+ v 1)))
+                            ((= waiting 0) (wrap 32 (+ v 1)))
+                            ((<= count 0) (wrap 32 (- v 2)))
+                            ((<= waiting count) (wrap 32 (- v 1)))
+                            (t v))))
+             (declare (type (unsigned-byte 32) waiting nv))
+             (if (if (= nv v) (= (word address) v) (word-cas address v nv))
+                 (progn (addr-wake address count) rc-ok)
+                 rc-invalid-state))))))
+
+;;; ---- WaitSynchronization ---------------------------------------------------------------------
+
+(defun sync-signaled-p (slot)
+  "a thread's handle is signaled once it exited"
+  (declare (type (unsigned-byte 32) slot))
+  (or (= (aref *thr-state* slot) thread-zombie) (= (aref *thr-state* slot) thread-free)))
+
+(defsvc wait-synchronization
+  (let ((bad 0) (hit0 -1))
+    (declare (type (unsigned-byte 8) bad) (type (signed-byte 32) hit0))
+    (setq out-index -1)
+    (cond ((or (< num-handles 0) (> num-handles 64)) rc-out-of-range)
+          (t
+           (dotimes (i num-handles)
+             (let ((slot (thread-object (word (+ handles (* 4 i))))))
+               (cond ((= slot thread-max) (setq bad 1))
+                     ((and (< hit0 0) (sync-signaled-p slot)) (setq hit0 i)))))
+           (cond ((= bad 1) rc-invalid-handle)
+                 ((>= hit0 0) (setq out-index hit0) rc-ok)
+                 ((= timeout-ns 0) rc-timed-out)
+                 (t (let ((me *thr-current*))
+                      (sched-block me wait-sync 0 (ns-usec timeout-ns))
+                      (setf (aref *thr-warg0* me) handles (aref *thr-warg1* me) num-handles)
+                      rc-ok)))))))
+
+(defun sync-thread-exited (slot)
+  "thread SLOT exited: each WaitSynchronization that names it ends, its
+   index in X1"
+  (declare (type (unsigned-byte 32) slot))
+  (dotimes (w thread-max)
+    (when (and (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync))
+      (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)) (hit -1))
+        (declare (type (unsigned-byte 64) hs n) (type (signed-byte 32) hit))
+        (dotimes (i n)
+          (when (and (< hit 0) (= (thread-object (word (+ hs (* 4 i)))) slot))
+            (setq hit i)))
+        (when (>= hit 0)
+          (setf (aref (a64-x (aref *k-cpu* w)) 1) hit)
+          (sched-wake w rc-ok))))))

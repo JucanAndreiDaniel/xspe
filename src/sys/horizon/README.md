@@ -10,7 +10,7 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 | File | What |
 |---|---|
 | `package.lisp` | `SYS.HORIZON` |
-| `params.lisp` | the address space (39 bits, the core's wide space), the code region from 0x08000000, the NPDM defaults |
+| `params.lisp` | the address space (39 bits, the core's wide space), the code region from 0x08000000, the threads' TLS blocks, the NPDM defaults |
 | `loader/lz4.lisp` | the wide space's accesses (`wr8` ... `ww64`), LZ4 blocks decoded from the flat staging area into it |
 | `loader/nso.lisp` | the module table; an NSO's segments placed, LZ4 or raw (the SHA-256s not checked: lib has no SHA-256 yet) |
 | `loader/nro.lisp` | an NRO's image placed (an NRO's assets are not mapped) |
@@ -22,6 +22,9 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 A loader reads each file into the flat space's staging area (lib's
 `stage-alloc`, `host-file-read`) and writes the program into the wide
 space, where A64 code runs.
+
+The kernel's threads and their synchronization are an HLE area of their
+own, on the thread machinery (`kernel/`, kernel/README.md).
 
 Not done yet: the TLS relocations, the SDK's imports bound to HLE functions,
 the NSO hashes, the RomFS and the NRO's assets, 32-bit programs.

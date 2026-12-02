@@ -165,7 +165,7 @@ src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
-src/sched         the thread machinery the OS HLE areas share: the thread table, the clock, waits,
+src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,
                   the run loop, deterministic or on host threads (XSPE_THREADS)
 src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler's policy, the sce libraries, by NID
 src/sys/ps3/loader  its loader: SELF/NPDRM, keys, PARAM.SFO, the disc, boot
@@ -174,6 +174,7 @@ src/sys/ps1       the PlayStation: memory map, clock and interrupts, timers, DMA
 src/sys/ps1/bios  its BIOS, high-level emulated: the A/B/C tables, kernel, events, threads, boot
 src/sys/ps2       the PlayStation 2: the EE's bus and devices (DMAC, INTC, timers, GIF, VIF), the EE
                   kernel and the IOP's modules as HLE, the loader, main.lisp (docs/run.md, "The PS2")
+src/sys/horizon   Horizon, the Switch's OS: its loader; kernel/, its kernel's threads and sync (HLE)
 src/sys/orbis     the Orbis OS family (PS4, PS5): SELF/ELF and PRX loading, NIDs, the kernel HLE they share
 src/sys/ps4       the PlayStation 4: params.lisp (its constants for sys/orbis), its libraries, main.lisp
 src/sys/ps5       the PlayStation 5, a stub: x86-64 as a guest, what differs from the PS4 on the

@@ -2,8 +2,8 @@
 # src/sched: the thread machinery
 
 Package `SCHED`. One machinery for the guest threads of the operating
-systems the kit emulates at a high level: LV2 (`src/sys/ps3/lv2`) runs its
-threads on it. It is
+systems the kit emulates at a high level: LV2 (`src/sys/ps3/lv2`) and
+Horizon's kernel (`src/sys/horizon/kernel`) run their threads on it. It is
 not an area of `src/files.cmake`: each system that uses it includes
 `files.cmake` before its own files.
 
@@ -26,14 +26,14 @@ The operations every system has, and who does each:
 | create | a slot of the table, the state `thread-created` | its own arrays by slot (entry, arguments, stack, TLS), its ids or handles |
 | start | the state `thread-ready`, fresh: the registers are set when it first runs | `os-setup`: the registers, the TLS register (LV2's r13, A64's TPIDRRO_EL0) |
 | exit | the state `thread-zombie` or `thread-free`, waiters woken | what a join or a wait on the thread gets |
-| yield | `*sched-switch*` ends the slice; the pick takes the least recently run | which yields there are |
+| yield | `*sched-switch*` ends the slice; the pick takes the least recently run | which yields there are (Horizon has three) |
 | sleep | `sched-block` with a deadline; the clock jumps to it when all wait | the call |
 | wait on a sync object | `sched-block slot kind obj timeout` and the context words, after the check | the check, the kinds, the objects |
 | wake | `sched-wake slot result`, `sched-waiter` (FIFO or priority order), `sched-waiters`, `sched-requeue`, `sched-resume` | `os-set-result`: where the result goes (r3, w0); the result codes |
 | timeout | the deadlines (`sched-expire`) | `os-timeout`: what each kind returns |
 | priority | lower runs first; a woken thread of higher priority ends the slice | the range, the checks |
-| affinity | `*thr-core*`, `*thr-mask*` | `os-pick`: which thread runs (LV2: the best two ready) |
-| the clock | microseconds, virtual (deterministic) or the host's (host mode) | its units (LV2's system time) |
+| affinity | `*thr-core*`, `*thr-mask*` | `os-pick`: which thread runs (LV2: the best two ready; Horizon: each core's best whose mask has it) |
+| the clock | microseconds, virtual (deterministic) or the host's (host mode) | its units (LV2's system time, Horizon's nanoseconds) |
 
 ## The two modes
 
@@ -52,7 +52,7 @@ docs/design.md "Build switches"); nothing is decided at run time.
   exclusives and reservations are host compare-and-swaps, a switch in each
   ISA (`a64-cas`, `ppc-cas`, core's `cas-mem`). Priorities and core masks do not choose who runs: the
   host's scheduler does. The references have no threads, so only lowered
-  programs check this mode (`lower_sched_host`).
+  programs check this mode (`lower_sched_host`, `lower_horizon_kernel_host`).
 
 Not done: save states in the host mode (the threads are not stopped at an
 instruction boundary for them), and the SPU's lock-line reservations
