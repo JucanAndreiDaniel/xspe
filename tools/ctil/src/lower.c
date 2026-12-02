@@ -3903,8 +3903,9 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 /* ---- program ------------------------------------------------------------------------ */
 
 /* the globals of the description's state (CORE::*CTIL-STATE*, set by
- * define-state: package names and symbols) as <prefix>_state[], ended by a
- * null name, for a resolute's save states; only the end when it is not set */
+ * define-state: package names and symbols), less CORE::*CTIL-STATE-EXCEPT*'s,
+ * as <prefix>_state[], ended by a null name, for a resolute's save states;
+ * only the end when it is not set */
 static int in_state(L sym, L parts)
 {
 	for (; CONSP(parts); parts = CDR(parts)) {
@@ -3919,12 +3920,13 @@ static int in_state(L sym, L parts)
 
 static void emit_state(FILE *out)
 {
-	L st = sym_in("CORE", "*CTIL-STATE*");
+	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
 	L parts = st && (st->u.s.flags & SF_BOUND) ? st->u.s.value : NIL;
+	L except = ex && (ex->u.s.flags & SF_BOUND) ? ex->u.s.value : NIL;
 	gvar *g;
 	fprintf(out, "const struct ctil_state_var " PFX "state[] = {\n");
 	for (g = gvars; g; g = g->next)
-		if (in_state(g->sym, parts))
+		if (in_state(g->sym, parts) && !in_state(g->sym, except))
 			fprintf(out, "\t{\"%s\", &%s, sizeof %s},\n", g->cname, g->cname, g->cname);
 	fprintf(out, "\t{0, 0, 0}\n};\n\n");
 }

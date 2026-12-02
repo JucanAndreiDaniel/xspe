@@ -62,6 +62,8 @@
   (let ((fns (hle-fn-list)) (mods (hle-module-list)))
     `(progn
        (defconstant hle-function-count ,(length fns))
+       ;; what the trap indices of this build's thunks mean (nid.lisp, hle-list-hash)
+       (defconstant hle-table-hash ,(hle-list-hash fns))
        (defconstant hle-module-count ,(length mods))
 
        (defun hle-call (cpu module nid)
@@ -145,6 +147,41 @@
 
 (define-hle-dispatch)
 
+;; A state's guest memory holds the thunks and import stubs of the build that saved it, each trap index the
+;; position of a function in that build's list. *HLE-TABLE* records the list (its count and hash) with the state,
+;; so a state from another list is refused rather than run with every later index calling the wrong function.
+;; While a state loads, *HLE-TABLE-KEPT* holds the running machine's, which a failed load puts back.
+(declaim (type (simple-array (unsigned-byte 32) (2)) *hle-table* *hle-table-kept*))
+(defparameter *hle-table* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hle-table-kept* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun hle-state-before-load ()
+  "a state is about to load: what the running machine's list is, kept, and none until the file gives one"
+  (setf (aref *hle-table-kept* 0) (aref *hle-table* 0) (aref *hle-table-kept* 1) (aref *hle-table* 1)
+        (aref *hle-table* 0) 0 (aref *hle-table* 1) 0)
+  nil)
+
+(defun hle-state-after-load (r)
+  "the state load's result R (host-state-load) -> R, or -4 when the state's HLE function list is not this build's,
+   after saying both"
+  (declare (type (signed-byte 32) r))
+  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)))
+    (cond ((/= r 0)
+           ;; nothing loaded: the running machine's list again
+           (setf (aref *hle-table* 0) (aref *hle-table-kept* 0) (aref *hle-table* 1) (aref *hle-table-kept* 1))
+           r)
+          ((and (= n hle-function-count) (= h hle-table-hash)) 0)
+          ((and (= n 0) (= h 0))
+           (lib:say 0 "state: no HLE function list in it (saved before the list was recorded), this build has "
+                    (udec hle-function-count) " (hash " (hex hle-table-hash 8) "): its imports may call the wrong"
+                    " functions, so it is not run")
+           -4)
+          (t
+           (lib:say 0 "state: from a build with " (udec n) " HLE functions (hash " (hex h 8) "), this one "
+                    (udec hle-function-count) " (hash " (hex hle-table-hash 8) "): its imports would call the"
+                    " wrong functions, so it is not run")
+           -4))))
+
 (defun hle-write-thunk (index)
   (declare (type (unsigned-byte 26) index))
   (mem-write 32 (hle-thunk-address index) (hle-trap-word index))
@@ -175,6 +212,7 @@
 (defun hle-reset ()
   "Forget all HLE state (a new process)."
   (hle-calls-reset)
+  (setf (aref *hle-table* 0) hle-function-count (aref *hle-table* 1) hle-table-hash)
   (setq *hle-stop* hle-stop-none
         *hle-unbound-count* 0
         *prx-scratch* 0

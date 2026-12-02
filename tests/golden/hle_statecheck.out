@@ -1,0 +1,11 @@
+ok after a boot, the list is this build's
+ok the hash is the list's
+ok a state from this list loads
+ok one function more changes the hash
+state: from a build with 456 HLE functions (hash 0B8AF652), this one 455 (hash 57A07302): its imports would call the wrong functions, so it is not run
+ok a state from a list with one function more is refused
+state: no HLE function list in it (saved before the list was recorded), this build has 455 (hash 57A07302): its imports may call the wrong functions, so it is not run
+ok a state with no list is refused
+ok a failed load gives its result back
+ok and the list is the running machine's again
+[exit 0]

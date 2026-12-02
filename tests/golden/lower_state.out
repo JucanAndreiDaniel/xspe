@@ -1,0 +1,3 @@
+state g_state_test__StableS 32
+state g_core__SnamedS 2
+state g_state_test__SkeptS 4

@@ -19,4 +19,5 @@
     #:+run-go+ #:+run-exit+ #:+run-fault+ #:+run-stopped+
     #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
     #:machine-status #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
+    #:machine-before-load #:machine-state-check
     #:ratio100 #:say-hundredths))

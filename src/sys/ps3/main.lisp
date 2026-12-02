@@ -72,7 +72,10 @@
 (defparameter *run-todo* 0)            ; calls of HLE functions and syscalls without a body
 (defparameter *run-unknown* 0)         ; calls of unknown imports and syscalls
 
-(define-state :packages (:sys.ps3.lv2) :variables (*cpu* *run-total* *run-todo* *run-unknown*))
+;; the call counters are for profiles and hang reports, not the machine's: a state keeps none, so it does not
+;; depend on how many HLE functions the build has (the list itself is checked: hle-state-after-load)
+(define-state :packages (:sys.ps3.lv2) :variables (*cpu* *run-total* *run-todo* *run-unknown*)
+  :except (sys.ps3.lv2::*hle-calls* sys.ps3.lv2::*lv2-calls* sys.ps3.lv2::*hle-table-kept*))
 
 ;;; ---- --watch ADDR[,LEN] (src/sys/ps3/lv2/watch.lisp) -------------------------------------------
 
@@ -203,6 +206,9 @@
             (watch-begin)
             (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
           r))))
+
+(defun machine-before-load () (hle-state-before-load))
+(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (hle-state-after-load r))
 
 (defun machine-loaded ()
   "a state was loaded: the recompiler starts empty, the options again"

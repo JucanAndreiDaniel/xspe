@@ -26,13 +26,17 @@
 
 (defvar *ctil-state* nil
   "The machine's state, for save states: package names (strings) and symbols.")
+(defvar *ctil-state-except* nil
+  "Globals of the state's packages that are not the machine's state (counters for diagnostics).")
 
-;; (define-state :packages (pkg ...) :variables (sym ...)): the globals that
-;; are the machine's state, every global of the packages and the variables
-;; named. ctil lists them for the resolute (<prefix>_state[], name, address
-;; and size each), which saves and loads them with guest memory.
-(defmacro define-state (&key packages variables)
-  `(setq *ctil-state* (append ',(mapcar #'string packages) ',variables)))
+;; (define-state :packages (pkg ...) :variables (sym ...) :except (sym ...)):
+;; the globals that are the machine's state, every global of the packages and
+;; the variables named, less those in :except. ctil lists them for the
+;; resolute (<prefix>_state[], name, address and size each), which saves and
+;; loads them with guest memory.
+(defmacro define-state (&key packages variables except)
+  `(setq *ctil-state* (append ',(mapcar #'string packages) ',variables)
+         *ctil-state-except* ',except))
 
 ;; (defhost name ((param type) ...) result-type body...)
 ;; result-type NIL: the host function returns nothing.

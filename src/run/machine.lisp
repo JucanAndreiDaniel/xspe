@@ -18,6 +18,9 @@
 ;;;;                             +RUN-FAULT+ (said why)
 ;;;;   (machine-status)          the control mode's "ok frame ..." line
 ;;;;   (machine-trace frames)    the control mode's trace N -> 0, or -1 when the machine has none
+;;;;   (machine-before-load)     a state is about to load
+;;;;   (machine-state-check r)   host-state-load gave R -> R, or -4 when the machine refuses the globals the
+;;;;                             file put in place (they replaced the running machine's), after saying why
 ;;;;   (machine-loaded)          a state was loaded: settings again, host caches reset
 ;;;;   (machine-summary real-us) the "run:" lines
 ;;;;   (machine-peek address)    a guest word, for --peek
@@ -87,7 +90,8 @@
 ;;; Defined again by the machine's main.lisp: no direct calls.
 
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
-                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size))
+                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size
+                    machine-before-load machine-state-check))
 
 (defun machine-boot () -1)
 (defun machine-open () 0)
@@ -98,6 +102,8 @@
 (defun machine-status () (host-write-string "ok") (host-newline) nil)
 (defun machine-trace (frames) (declare (type u64 frames) (ignorable frames)) -1)
 (defun machine-loaded () nil)
+(defun machine-before-load () nil)
+(defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
 (defun machine-peek (address) (declare (type u32 address) (ignorable address)) 0)
 (defun machine-size () "the presenter's default width + 65536 * height" (+ 640 (* 65536 480)))
@@ -123,9 +129,13 @@
         (unless (= stop +run-go+)
           (return stop))))))
 
+(defconstant +state-refused+ -4)   ; machine-state-check refused the globals loaded: the machine cannot go on
+
 (defun load-state ()
-  "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error"
-  (let ((r (host-state-load)))
+  "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error (+STATE-REFUSED+: the machine's
+   own check, after the file replaced its globals)"
+  (machine-before-load)
+  (let ((r (machine-state-check (host-state-load))))
     (when (= r 0)
       (machine-loaded))
     r))
@@ -152,9 +162,11 @@
                  (say 0 "ok saved frame " (udec (machine-frames)))
                  (say 0 "error: the state was not saved (" (dec r) ")"))))
         (7 (let ((r (load-state)))
-             (if (= r 0)
-                 (say 0 "ok loaded frame " (udec (machine-frames)))
-                 (say 0 "error: the state was not loaded (" (dec r) ")"))))
+             (cond ((= r 0) (say 0 "ok loaded frame " (udec (machine-frames))))
+                   ((= r +state-refused+)
+                    (say 0 "error: the state was not loaded (" (dec r) "): it replaced the machine's globals, so the run stops")
+                    (return +run-fault+))
+                   (t (say 0 "error: the state was not loaded (" (dec r) ")")))))
         (8 (if (= (machine-trace (+ (machine-frames) (host-control-arg))) 0)
                (say 0 "ok trace to frame " (udec (+ (machine-frames) (host-control-arg))))
                (say 0 "error: no trace on this machine")))

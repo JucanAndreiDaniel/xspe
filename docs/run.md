@@ -265,7 +265,8 @@ build/kit --headless --deterministic --control --pad-script bike.pad --load-stat
 What a state holds is declared by the machine (`define-state` in
 `src/sys/ps3/main.lisp`): every global of the HLE (the scheduler, threads,
 kernel objects, the RSX and its registers), the boot thread's PPU and the
-run's counters. ctil lists those globals for the platform
+run's counters, less the HLE's call counters (`:except`: they are for profiles and hang reports). ctil lists those
+globals for the platform
 (`<prefix>_state[]`: C name, address, size), which writes them with the
 platform's share of the machine (pad 0, the guest's open host files and
 their positions) and guest memory (the resident pages that are not all
@@ -278,7 +279,11 @@ options (they apply again after a load).
 A state is for the build that wrote it and the ones whose machine is the
 same: loading checks each global by name and size, refuses a state whose
 globals changed size, and reports (keeping the booted value) a global that
-is only on one side. Changes to the presenter, the shaders or the
+is only on one side. The PS3 also checks its HLE function list: guest memory
+holds the thunks and import stubs of the build that saved it, each trap index
+a position in that build's list, so the state records the list's count and
+hash, and a state from another list, or from before the list was recorded,
+is refused with both lists said (the machine's `machine-state-check`). Changes to the presenter, the shaders or the
 recompiler keep states valid; a changed HLE structure does not. With
 `--deterministic`, a run from a state goes on as the run that wrote it (the
 frame at 3460 from `f3400.st` is the full run's): a pad script's lines up to the state's frame apply at once (the state holds the
