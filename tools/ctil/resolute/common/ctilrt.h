@@ -659,6 +659,40 @@ CTIL_INLINE uint64_t CTIL_N(128to64)(CTIL_N(u128) v, unsigned n, const char *w)
 }
 
 CTIL_INLINE CTIL_N(u128) CTIL_N(or128)(CTIL_N(u128) a, CTIL_N(u128) b) { return CTIL_N(mk128)(a.hi | b.hi, a.lo | b.lo); }
+
+/* N (at most 16) bytes of A from B, big-endian, after V shifted left by as many bytes, cut to W bits: what
+   ctil's lowering makes of a loop gathering them a byte at a time (be_gather_rewrite); B + N within SIZE.
+   The bytes are put together by shifts a compiler turns into one load and a byte swap. */
+CTIL_INLINE uint64_t CTIL_N(be_word)(const uint8_t *p, unsigned n)
+{
+	uint64_t x = 0;
+	unsigned k;
+	for (k = 0; k < n; k++)
+		x = x << 8 | p[k];
+	return x;
+}
+
+CTIL_INLINE CTIL_N(u128) CTIL_N(be_gather)(CTIL_N(u128) v, const uint8_t *a, uint64_t size, uint64_t b, uint64_t n,
+					    unsigned w, const char *where)
+{
+	CTIL_N(u128) r;
+	const uint8_t *p = a + b;
+	CTIL_CHECK(n <= 16 && b <= size && n <= size - b, "index out of bounds", where);
+	if (n == 16)
+		r = CTIL_N(mk128)(CTIL_N(be_word)(p, 8), CTIL_N(be_word)(p + 8, 8));
+	else if (n > 8)
+		r = CTIL_N(mk128)(v.lo << (8 * (n - 8)) | CTIL_N(be_word)(p, (unsigned)(n - 8)), CTIL_N(be_word)(p + n - 8, 8));
+	else if (n == 8)
+		r = CTIL_N(mk128)(v.lo, CTIL_N(be_word)(p, 8));
+	else if (n > 0)
+		r = CTIL_N(mk128)(v.hi << (8 * n) | v.lo >> (64 - 8 * n), v.lo << (8 * n) | CTIL_N(be_word)(p, (unsigned)n));
+	else
+		r = v;
+	if (w < 128)
+		r = w <= 64 ? CTIL_N(mk128)(0, w == 64 ? r.lo : r.lo & (((uint64_t)1 << w) - 1))
+			    : CTIL_N(mk128)(r.hi & (((uint64_t)1 << (w - 64)) - 1), r.lo);
+	return r;
+}
 CTIL_INLINE CTIL_N(u128) CTIL_N(and128)(CTIL_N(u128) a, CTIL_N(u128) b) { return CTIL_N(mk128)(a.hi & b.hi, a.lo & b.lo); }
 CTIL_INLINE CTIL_N(u128) CTIL_N(xor128)(CTIL_N(u128) a, CTIL_N(u128) b) { return CTIL_N(mk128)(a.hi ^ b.hi, a.lo ^ b.lo); }
 CTIL_INLINE CTIL_N(u128) CTIL_N(not128)(CTIL_N(u128) a) { return CTIL_N(mk128)(~a.hi, ~a.lo); }

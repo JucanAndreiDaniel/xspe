@@ -3052,6 +3052,126 @@ static cv lw_int_nary(fctx *c, L form, int op)
 	return r;
 }
 
+/* ---- byte gathers ------------------------------------------------------------------------------- */
+
+/* A loop that gathers N bytes of a byte array big-endian, a byte at a time, wrapping at the array's end
+ * (an SPU local store's load):
+ *   (dotimes (i n) (setq v (wrap w (logior (ash v 8) BYTE))))
+ * where BYTE expands to (aref a (logand (+ base i) m)), M = 2^k - 1 a constant and A a byte array of
+ * M + 1 elements, is lowered as
+ *   (let* ((#:n n) (#:b (logand base m)))
+ *     (if (and (<= #:n 16) (<= (+ #:b #:n) (+ m 1)))
+ *         (setq v (%be-gather w v a #:b #:n))    ; the bytes in one load and a byte swap
+ *         (dotimes (i #:n) BODY)))               ; the loop, where they wrap
+ * A and BASE (a symbol or an integer) are evaluated once: the loop changes only V. */
+
+static int tree_has(L x, L s)
+{
+	for (; CONSP(x); x = CDR(x))
+		if (tree_has(CAR(x), s))
+			return 1;
+	return x == s;
+}
+
+static L cl_sym(const char *name) { return pkg_intern(pkg_cl, name, strlen(name)); }
+
+/* (OP X Y) with OP named NAME: X and Y in *X, *Y */
+static int binop(L f, const char *name, L *x, L *y)
+{
+	if (!CONSP(f) || !sym_is(CAR(f), name) || list_length(CDR(f)) != 2)
+		return 0;
+	*x = car(CDR(f));
+	*y = car(CDR(CDR(f)));
+	return 1;
+}
+
+static L be_gather_rewrite(fctx *c, L form)
+{
+	L spec, body, i, n, set, v, wf, y, p, q, byte, arr, idx, s, mf, base, x1, x2, nn, bb, fallback;
+	iv wv, mv;
+	uint64_t m;
+	int k;
+	if (memo_get(form, 5)) /* a fallback loop this made */
+		return NULL;
+	/* the same form each time it is lowered (its gensyms keep their types) */
+	if ((fallback = memo_get(form, 6)))
+		return fallback;
+	spec = car(CDR(form));
+	body = CDR(CDR(form));
+	if (!CONSP(spec) || list_length(spec) != 2 || !SYMBOLP(CAR(spec)) || list_length(body) != 1)
+		return NULL;
+	i = CAR(spec);
+	n = car(CDR(spec));
+	set = CAR(body);
+	if (!CONSP(set) || !sym_is(CAR(set), "SETQ") || list_length(CDR(set)) != 2 || !SYMBOLP(car(CDR(set))))
+		return NULL;
+	v = car(CDR(set));
+	if (v == i || !binop(car(CDR(CDR(set))), "WRAP", &wf, &y) || !const_int(c, wf, &wv) || !iv_fits_u64(wv) ||
+	    iv_lo(wv) == 0 || iv_lo(wv) > 128)
+		return NULL;
+	if (!binop(y, "LOGIOR", &p, &q))
+		return NULL;
+	if (binop(q, "ASH", &x1, &x2) && x1 == v && INTP(x2) && iv_eq(x2->u.i, iv_from_i64(8))) {
+		L t = p; p = q; q = t;
+	}
+	if (!binop(p, "ASH", &x1, &x2) || x1 != v || !INTP(x2) || !iv_eq(x2->u.i, iv_from_i64(8)))
+		return NULL;
+	for (byte = q, k = 0; CONSP(byte) && !sym_is(CAR(byte), "AREF") && k < 8; k++)
+		byte = mexpand(byte, c->fenv);
+	if (!binop(byte, "AREF", &arr, &idx) || !binop(idx, "LOGAND", &s, &mf))
+		return NULL;
+	if (!const_int(c, mf, &mv)) {
+		L t = s; s = mf; mf = t;
+		if (!const_int(c, mf, &mv))
+			return NULL;
+	}
+	if (!iv_fits_u64(mv) || (m = iv_lo(mv)) == 0 || ((m + 1) & m) != 0 || m > ((uint64_t)1 << 32))
+		return NULL;
+	if (!binop(s, "+", &x1, &x2))
+		return NULL;
+	if (x1 == i)
+		base = x2;
+	else if (x2 == i)
+		base = x1;
+	else
+		return NULL;
+	if (!(INTP(base) || (SYMBOLP(base) && base != v && base != i)) || tree_has(arr, v) || tree_has(arr, i) ||
+	    tree_has(n, v))
+		return NULL;
+	{ /* the array's type: bytes, M + 1 of them (its code is made again by the form below) */
+		sbuf scratch = {0, 0, 0};
+		sbuf *save = c->out;
+		cv at;
+		c->out = &scratch;
+		at = lw(c, arr, 1);
+		c->out = save;
+		free(scratch.p);
+		if (at.t->k != LT_ARRAY || at.t->elem->k != LT_INT || at.t->elem->bits != 8 || at.t->elem->sgn ||
+		    (uint64_t)at.t->n != m + 1)
+			return NULL;
+	}
+	nn = make_symbol("N");
+	bb = make_symbol("B");
+	/* the loop where the bytes wrap: the same, marked so as not to be matched again */
+	fallback = list3(cl_sym("DOTIMES"), list2(i, nn), set);
+	fallback->file = form->file;
+	fallback->line = form->line;
+	memo_put(fallback, 5, T);
+	{
+		L m1 = mk_int(iv_add(mv, iv_from_i64(1), &k));
+		L test = list3(cl_sym("AND"), list3(cl_sym("<="), nn, mk_int64(16)),
+			       list3(cl_sym("<="), list3(cl_sym("+"), bb, nn), m1));
+		L fast = list3(cl_sym("SETQ"), v,
+			       cons(cl_sym("%BE-GATHER"), cons(wf, cons(v, cons(arr, list2(bb, nn))))));
+		L r = list3(cl_sym("LET*"), list2(list2(nn, n), list2(bb, list3(cl_sym("LOGAND"), base, mf))),
+			    list4(cl_sym("IF"), test, fast, fallback));
+		r->file = form->file;
+		r->line = form->line;
+		memo_put(form, 6, r);
+		return r;
+	}
+}
+
 static cv lw_prim(fctx *c, L form, int want, int *handled)
 {
 	L op = CAR(form), a = CDR(form);
@@ -3134,6 +3254,12 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		ctil_error(form, "%s is not supported at run time", n);
 	}
 	if (op->u.s.flags & SF_MACRO) {
+		/* a loop gathering bytes big-endian becomes one load (be_gather_rewrite) */
+		if (!strcmp(n, "DOTIMES") && op->u.s.home == pkg_cl) {
+			L r = be_gather_rewrite(c, form);
+			if (r)
+				return lw(c, r, want);
+		}
 		/* integer CASE becomes a C switch */
 		if (!strcmp(n, "CASE") && op->u.s.home == pkg_cl && case_lowerable(form))
 			return lw_case(c, form, want);
@@ -3665,6 +3791,26 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		if (car(CDR(a)) != NIL)
 			return CV(fmt(PFX "bits_f64((uint64_t)(%s))", x.e), lt_k(LT_F64));
 		return CV(fmt(PFX "bits_f32((uint32_t)(%s))", x.e), lt_k(LT_F32));
+	}
+	if (!strcmp(n, "%BE-GATHER")) { /* (%be-gather w v a b n): be_gather_rewrite's */
+		iv wv;
+		cv v, arr, b, nb;
+		unsigned w;
+		if (!const_int(c, car(a), &wv) || !iv_fits_u64(wv) || iv_lo(wv) == 0 || iv_lo(wv) > 128)
+			ctil_error(form, "%%BE-GATHER's width is not a constant from 1 to 128");
+		w = (unsigned)iv_lo(wv);
+		v = need_int(lw(c, car(CDR(a)), 1), form);
+		arr = lw(c, car(CDR(CDR(a))), 1);
+		b = need_int(lw(c, car(CDR(CDR(CDR(a)))), 1), form);
+		nb = need_int(lw(c, car(CDR(CDR(CDR(CDR(a))))), 1), form);
+		if (arr.t->k != LT_ARRAY || arr.t->elem->k != LT_INT || arr.t->elem->bits != 8 || arr.t->elem->sgn)
+			ctil_error(form, "%%BE-GATHER of %s, not a byte array", lt_str(arr.t));
+		{
+			char *e = fmt(PFX "be_gather(%s, (const uint8_t *)(%s), %ld, %s, %s, %u, %s)",
+				      conv(c, v, lt_int(0, 128), form), arr.e, arr.t->n, to_dom(b, 0, form),
+				      to_dom(nb, 0, form), w, where(form));
+			return w > 64 ? CV(e, lt_int(0, w)) : CV(fmt(PFX "lo64(%s)", e), lt_int(0, w));
+		}
 	}
 	if (!strcmp(n, "%STRUCT-REF"))
 		return lw_struct_ref(c, form, 0);

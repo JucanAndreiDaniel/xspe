@@ -457,6 +457,12 @@
                 (go next))))
          (let ((,var nil)) (declare (ignorable ,var)) ,result)))))
 
+;; N bytes of A from B, big-endian, after V shifted left by as many bytes, cut to W bits: the form ctil's
+;; lowering gives a loop gathering bytes (be_gather_rewrite, lower.c), here as that loop
+(defun %be-gather (w v a b n)
+  (dotimes (k n (ldb (byte w 0) v))
+    (setq v (logior (ash v 8) (aref a (+ b k))))))
+
 (defmacro dotimes ((var count &optional result) &body body)
   (let ((n (gensym "N")))
     (multiple-value-bind (decls forms) (%split-decls body)
