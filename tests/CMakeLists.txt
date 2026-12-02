@@ -224,17 +224,17 @@ xspe_lower_run(lower_ashovf ashovf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lowe
 set_tests_properties(lower_ashovf PROPERTIES PASS_REGULAR_EXPRESSION "integer overflow")
 # the PS3 machine's lowered tests (its areas are in the build only when it is the machine)
 if(XSPE_MACHINE STREQUAL "ps3")
-xspe_lower_test(loader ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loader.lisp)
+xspe_lower_test(loader ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loader.lisp)
 xspe_lower_test(png ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_SOURCE_DIR}/lower/png.lisp)
 # the HLE's host interfaces in the unix resolute: real files below a sandbox root
-xspe_lower_test(hle ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/hle.lisp)
+xspe_lower_test(hle ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/hle.lisp)
 set_tests_properties(lower_hle PROPERTIES ENVIRONMENT "${XSPE_ENV_PREFIX}_FS_ROOT=${CMAKE_CURRENT_BINARY_DIR}/lower/hlefs")
 if(XSPE_ECL_ORACLE)
     set_tests_properties(lower_hle_ecl PROPERTIES ENVIRONMENT "${XSPE_ENV_PREFIX}_FS_ROOT=${CMAKE_CURRENT_BINARY_DIR}/lower/hlefs_ecl")
 endif()
-xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
+xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched.lisp)
-xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
+xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
 # cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
 if(TARGET FFmpeg::avcodec)
     set(xspe_lower_media -DCTIL_HAVE_FFMPEG "-I$<TARGET_PROPERTY:FFmpeg::avutil,INTERFACE_INCLUDE_DIRECTORIES>"
@@ -247,7 +247,7 @@ if(TARGET FFmpeg::avcodec)
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower)
     add_test(NAME lower_jpgdec
         COMMAND ${CMAKE_COMMAND} ${args}
-            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdata.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdec.lisp"
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdata.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdec.lisp"
             "-DMEDIA=${xspe_lower_media}" -DNAME=jpgdec -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_jpgdec.out
             ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_jpgdec PROPERTIES LABELS golden)

@@ -5,7 +5,7 @@ written in Lisp. No firmware files are used. Function bodies are runtime
 code (static subset, `docs/lisp.md`); the tables, NIDs and dispatchers are
 built at compile time.
 
-Package `SYS.PS3.LV2` (uses `CORE`, `ISA.PPC`, `ISA.RSX`; imports SHA-1 and
+Package `SYS.PS3.LV2` (uses `CORE`, `ISA.PPC`, `ISA.RSX`, names `ISA.SPU`'s exports; imports SHA-1 and
 the guest structs from `LIB`, src/lib/sha1.lisp and gstruct.lisp, and
 exports the latter again). `plat.lisp` is the PS3 machine's glue (RSX,
 vblank, audio, handlers on the scheduler's clock); the machine's other glue
@@ -32,6 +32,8 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `rtc.lisp` | cellRtc: the current clock, ticks and dates, time_t, weekdays |
 | `net.lisp` | sys_net (libnet) and cellNetCtl: no network, the state Disconnected |
 | `np.lisp` | sceNp and sceNpCommerce2: signed out of PSN (SCE_NP_MANAGER_STATUS_OFFLINE) |
+| `spu.lisp` | the SPU pool: SPU contexts (src/isa/spu, interpreted) the libraries start, run by the scheduler beside the PPU threads |
+| `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues |
 | `dispatch.lisp` | generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `lv2-syscall`; `hle-reset`. Loads last. |
 
 ## ABI

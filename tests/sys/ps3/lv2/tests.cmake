@@ -3,10 +3,10 @@
 # sysPrxForUser, the libraries. Each checks itself (an error shows in the
 # golden output as the exit status).
 set(hle_tests ${CMAKE_CURRENT_LIST_DIR})
-foreach(t nid calls libs trap audio game sync2 save gcm sysdev pngdec jpgdec mmap rtc net np)
-    xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
+foreach(t nid calls libs trap audio game sync2 save gcm sysdev pngdec jpgdec mmap rtc net np spurs)
+    xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 
 # The scheduler: multi-thread programs and every LV2 synchronization object.
-xspe_eval_test(hle_sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
+xspe_eval_test(hle_sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/schedprg.lisp ${hle_tests}/sched.lisp)

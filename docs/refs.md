@@ -517,6 +517,13 @@ code is never translated or copied. Cite the file and the commit.
     `rpcs3/Emu/RSX/rsx_methods.cpp` (`user_command`), `Modules/cellGcmSys.cpp`;
   * PS3 discs read by their Joliet tree (src/lib/iso.lisp):
     `rpcs3/Loader/ISO.cpp` (`iso_parse_file_system`).
+  * cellSpurs (src/sys/ps3/lv2/spurs.lisp): `Modules/cellSpurs.h`,
+    `Modules/cellSpurs.cpp`, `Modules/cellSpursSpu.cpp` (the instance and
+    taskset layouts and checks, a task's info, its local store at start:
+    the kernel context at 0x100, the taskset policy module's at 0x2700, its
+    registers, the taskset system calls), `SPUThread.cpp` (an SPU thread's
+    send_event and throw_event through its mailboxes, the event's source
+    and data).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

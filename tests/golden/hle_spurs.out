@@ -1,0 +1,21 @@
+ok instance at 0
+ok instance not aligned
+ok instance
+ok instance twice
+ok taskset
+ok task A created, enabled and ready
+ok task A wrote argument + 1, the taskset argument and the instance
+ok task A exited, its bits clear
+ok task ELF not aligned
+ok task B waits for its signal
+ok signal to no task
+ok signal
+ok task B went on and exited
+ok queue on SPU port 5
+ok port 5 taken
+ok one event: source, port and data, data 2; the task read CELL_OK
+ok detach port 5
+ok port 5 free
+ok join
+ok joined taskset is gone
+[exit 0]

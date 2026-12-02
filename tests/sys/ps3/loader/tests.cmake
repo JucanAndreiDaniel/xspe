@@ -4,7 +4,7 @@
 # Each checks itself; ctil --eval prints its golden output.
 set(ldr_tests ${CMAKE_CURRENT_LIST_DIR})
 foreach(t crypto elf self iso)
-    xspe_eval_test(loader_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER}
+    xspe_eval_test(loader_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER}
         ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
 endforeach()
 
