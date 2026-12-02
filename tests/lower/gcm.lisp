@@ -3,9 +3,11 @@
 ;; gcm-service, flip status and handlers, the segment wrap; against golden output
 (in-package :sys.ps3.lv2)
 
-(defconstant ctxp #x00200700)
-(defconstant out #x00200800)
-(defconstant io #x30100000)
+;; the program's addresses as +...+ constants: a short name made a constant in the HLE's package would make
+;; every binding of that name there an error (obj-create's parameter is OUT)
+(defconstant +ctxp+ #x00200700)
+(defconstant +out+ #x00200800)
+(defconstant +io+ #x30100000)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *frame-source*
@@ -33,18 +35,18 @@
   (host-write-hex x 8)
   (host-newline))
 
-(defun ctx () (mem-read 32 ctxp))
+(defun ctx () (mem-read 32 +ctxp+))
 (defun ctx-current () (mem-read 32 (+ (ctx) 8)))
 
 (define-entry main "main" ()
   (let ((cpu *cpu*))
     (hle-reset)
-    (line "init" (call-hle "cellGcmSys" "_cellGcmInitBody" cpu ctxp #x10000 #x100000 io))
+    (line "init" (call-hle "cellGcmSys" "_cellGcmInitBody" cpu +ctxp+ #x10000 #x100000 +io+))
     (line "begin" (mem-read 32 (ctx)))
-    (line "map" (call-hle "cellGcmSys" "cellGcmMapMainMemory" cpu #x40000000 #x200000 out))
-    (line "  at" (mem-read 32 out))
-    (call-hle "cellGcmSys" "cellGcmAddressToOffset" cpu #x40123456 out)
-    (line "offset" (mem-read 32 out))
+    (line "map" (call-hle "cellGcmSys" "cellGcmMapMainMemory" cpu #x40000000 #x200000 +out+))
+    (line "  at" (mem-read 32 +out+))
+    (call-hle "cellGcmSys" "cellGcmAddressToOffset" cpu #x40123456 +out+)
+    (line "offset" (mem-read 32 +out+))
     (call-hle "cellGcmSys" "cellGcmSetDisplayBuffer" cpu 0 0 256 64 32)
     (call-hle "cellGcmSys" "cellGcmResetFlipStatus" cpu)
     (call-hle "cellGcmSys" "cellGcmSetFlipHandler" cpu #x12340)
@@ -54,7 +56,7 @@
       (mem-write 32 (+ (ctx) 8) (+ at (* 4 (length *frame*)))))
     (call-hle "cellGcmSys" "_cellGcmSetFlipCommand" cpu (ctx) 0)
     (line "flip status before" (call-hle "cellGcmSys" "cellGcmGetFlipStatus" cpu))
-    (mem-write 32 *gcm-control* (- (ctx-current) io))
+    (mem-write 32 *gcm-control* (- (ctx-current) +io+))
     (line "service" (gcm-service))
     (line "flip status" (call-hle "cellGcmSys" "cellGcmGetFlipStatus" cpu))
     (line "flips" (rsx-flips *gcm-rsx*))
@@ -71,3 +73,7 @@
     (line "commands" (rsx-commands *gcm-rsx*))))
 
 #-ctil (main)
+
+;; the HLE's macros bind their parameters after the constants above exist: obj-create's binds OUT
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (macroexpand-1 '(obj-create obj-mem 0 0 nil)))
