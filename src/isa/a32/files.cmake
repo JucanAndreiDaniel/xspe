@@ -13,5 +13,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/ldst.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/branch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
 )

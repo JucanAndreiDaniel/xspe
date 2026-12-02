@@ -155,6 +155,17 @@ bx r1: npc                                   00002000
 blx r14: npc: LR read first                  00002004
 blx r14: lr                                  00001004
   T                                          00000000
-221 A32 encodings, 135 with semantics
+msr APSR_nzcvq, #0xf8000000: nzcv            0000000F
+  Q                                          00000001
+msr APSR_g, r1: GE                           0000000A
+  nzcv kept                                  0000000F
+mrs r0, apsr: r0                             F80A0000
+svc #0x123456: a system call                 00000003
+  pc stays                                   00001000
+bkpt #1: a breakpoint                        00000004
+udf #1: undefined                            00000001
+nop: nothing                                 00001004
+pld [r1, #4]: no access                      00000000
+221 A32 encodings, 152 with semantics
 PASS
 [exit 0]

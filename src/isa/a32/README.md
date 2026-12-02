@@ -21,6 +21,7 @@ functions; each encoding adds its decode.
 | `ldst.lisp` | LDR, LDRB, LDRH, LDRSB, LDRSH, STR, STRB, STRH (immediate, literal, register), LDRD, STRD, and the unprivileged forms (LDRT ... STRHT); A32's encodings |
 | `ldm.lisp` | LDM, LDMIB, LDMDA, LDMDB, STM, STMIB, STMDA, STMDB (PUSH and POP are these); A32's encodings |
 | `branch.lisp` | B, BL, BLX (immediate, register), BX; A32's encodings |
+| `sys.lisp` | MRS and MSR (the APSR), the hints (NOP, YIELD, WFE, WFI, SEV, SEVL, PLD, PLI), SVC, BKPT, UDF; A32's encodings |
 | `exec.lisp` | the executors and decoders of the three sets, the step (A32 or Thumb by CPSR.T, the IT block's advance) and the run loop |
 
 Tests (`tests/isa/a32`): `a32_sem` runs words that `llvm-mc` encoded (an

@@ -499,6 +499,37 @@
 (want "blx r14: lr" (rr 14) #x1004)
 (want "  T" (tbit) 0)
 
+;;; ---- the status register, the system
+;; msr APSR_nzcvq, #0xf8000000
+(setr-cpsr #x10)
+(run #xE328F33E 'msr-i-a1)
+(want "msr APSR_nzcvq, #0xf8000000: nzcv" (nzcv) #b1111)
+(want "  Q" (qbit) 1)
+;; msr APSR_g, r1
+(setr 1 #x000A0000)
+(run #xE124F001 'msr-r-a1)
+(want "msr APSR_g, r1: GE" (ge) #b1010)
+(want "  nzcv kept" (nzcv) #b1111)
+;; mrs r0, apsr
+(run #xE10F0000 'mrs-a1)
+(want "mrs r0, apsr: r0" (rr 0) #xF80A0000)
+;; svc #0x123456
+(run #xEF123456 'svc-a1)
+(want "svc #0x123456: a system call" (arm-exc *cpu*) +exc-syscall+)
+(want "  pc stays" (arm-pc *cpu*) #x1000)
+;; bkpt #1
+(run #xE1200071 'bkpt-a1)
+(want "bkpt #1: a breakpoint" (arm-exc *cpu*) +exc-breakpoint+)
+;; udf #1
+(run #xE7F000F1 'udf-a1)
+(want "udf #1: undefined" (arm-exc *cpu*) +exc-illegal+)
+;; nop
+(run #xE320F000 'nop-a1)
+(want "nop: nothing" (arm-pc *cpu*) #x1004)
+;; pld [r1, #4]
+(run #xF5D1F004 'pld-i-a1)
+(want "pld [r1, #4]: no access" (arm-exc *cpu*) 0)
+
 (format t "~D A32 encodings, ~D with semantics~%"
         (count 'a32 (a32-encodings) :key #'third) (length (isa-insns (find-isa 'a32))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))
