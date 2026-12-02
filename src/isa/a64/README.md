@@ -12,18 +12,24 @@ the semantics are written by hand in the normalized vocabulary
 |---|---|
 | `state.lisp` | `defisa a64`; `defregs` (`gpr`, 32 registers of 64 bits, 31 the SP; `nzcv`, a flags register), `defexceptions`, `defcontrol`, `defmem` (little-endian); register 31 as ZR or SP (`xreg`, `xreg-sp`, `set-x`, `set-x-sp`); the flags of a sum and of a logical result |
 | `defa.lisp` | `defa64enc` (a generated encoding), `defa64`, `defa64w` (the 32-bit and 64-bit encodings of one body) |
-| `gen/enc.lisp` | 378 encodings, one for each root decode clause of `a64.roots` (two where `sf` is free: `-32`, `-64`), from `tools/sailscaf --a64` |
+| `gen/enc.lisp` | 412 encodings, one for each root decode clause of ScarletNX's `a64.roots` and of `tools/sailscaf/a64.roots` (B and BL), two where `sf` is free (`-32`, `-64`), from `tools/sailscaf --a64` |
 | `gen/stubs.lisp` | not loaded: each encoding's decode and execute functions as comments, the Sail primitives they reach with their norm forms, and a `(todo)` body |
 | `int.lisp` | ADD, ADDS, SUB, SUBS (immediate, shifted register, extended register), AND, ANDS, ORR, EOR (immediate), AND, ANDS, ORR, EOR, BIC, ORN (shifted register), LSLV, LSRV, ASRV, RORV |
 | `move.lisp` | MOVZ, MOVN, MOVK; SBFM, BFM, UBFM (LSL, LSR, ASR, SBFX, UBFX, BFI, BFXIL, SXTB, UXTH ... are these); EXTR (ROR immediate) |
 | `cond.lisp` | CSEL, CSINC, CSINV, CSNEG (CSET, CSETM, CINC, CNEG ... are these); CCMP, CCMN (register, immediate); ConditionHolds |
 | `mul.lisp` | MADD, MSUB (MUL, MNEG), SMADDL, UMADDL, SMULH, UMULH (the core's `mulh`), SDIV, UDIV (a divisor of 0 gives 0, INT_MIN / -1 gives INT_MIN) |
+| `branch.lisp` | B, BL, BR, BLR, RET, B.cond, CBZ, CBNZ, TBZ, TBNZ (`branch-to`, `pc-rel`, `link-address`), ADR, ADRP |
 | `exec.lisp` | the executor, the decoder, the step and the run loop |
 
 Tests (`tests/isa/a64`): `a64_sem` runs words that `llvm-mc` encoded (an
 encoder independent of the Sail) on values worked out from the Arm ARM's
-rules, and the undefined encodings; `a64_prog` and `lower_a64` run a
-program, evaluated and lowered to C, with the same output.
+rules, with the edge cases of each group (shifts by 0 and by the width
+minus 1, INT_MIN / -1 and division by 0, NZCV after each conditional
+compare, branch offsets at their limits), and the undefined encodings;
+`a64_prog` and `lower_a64` run a program with a loop, a call and a
+return, evaluated and lowered to C, with the same output. The semantics
+have no independent check: this host has no qemu-aarch64, and
+ScarletNX's back ends come from the same Sail.
 
 ## Candidates: helpers and primitives with no core form
 

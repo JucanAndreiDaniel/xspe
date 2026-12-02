@@ -56,9 +56,18 @@
          #x9AC30C41    ; sdiv x1, x2, x3
          #x1AC60CA4    ; sdiv w4, w5, w6
          #x9AC90907    ; udiv x7, x8, x9
-         #x1ACC096A)   ; udiv w10, w11, w12
+         #x1ACC096A    ; udiv w10, w11, w12
+         #xD28000A1    ; movz x1, #5
+         #xD2800002    ; movz x2, #0
+         #x8B010042    ; add x2, x2, x1
+         #xD1000421    ; sub x1, x1, #1
+         #xB5FFFFC1    ; cbnz x1, #-8
+         #x94000002    ; bl #8
+         #x14000002    ; b #8
+         #xD65F03C0    ; ret
+         #x10000003)   ; adr x3, #0
    'vector))
-(declaim (type (simple-array (unsigned-byte 32) (50)) *prog*))
+(declaim (type (simple-array (unsigned-byte 32) (59)) *prog*))
 (defvar *cpu* (make-a64))
 (declaim (type a64 *cpu*))
 
