@@ -27,6 +27,7 @@ functions; each encoding adds its decode.
 | `thumb-int.lisp` | T32's and T16's data processing: their decode on int.lisp's execute functions (T16's flags outside an IT block only, the high registers, the shifts) |
 | `thumb-media.lisp` | T32's and T16's multiplies, saturation, parallel arithmetic, extends, bit fields, status register moves, hints, SVC, BKPT, UDF |
 | `thumb-ldst.lisp` | T32's and T16's loads and stores of one, two and several registers, PUSH and POP |
+| `thumb-branch.lisp` | T32's and T16's B, BL, BLX, BX, CBZ, CBNZ, TBB, TBH, and IT |
 | `exec.lisp` | the executors and decoders of the three sets, the step (A32 or Thumb by CPSR.T, the IT block's advance) and the run loop |
 
 Tests (`tests/isa/a32`): `a32_sem` runs words that `llvm-mc` encoded (an

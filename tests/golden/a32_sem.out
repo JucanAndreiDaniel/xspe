@@ -327,8 +327,42 @@ ldrt r0, [r1, #4]: r0: the word at 0x2008, no write-back 00000001
   r1                                         00002004
 ldrd r0, r1, [r2]: not word-aligned          00000005
   r0 kept                                    00000009
+b #-4: npc                                   00001000
+beq #8: npc: taken                           0000100C
+bne #8: npc: not taken                       00001002
+b.w #-16777216: npc: the farthest back       FF001004
+bgt.w #1048574: npc                          00101002
+bl #16777214: npc: the farthest ahead        01001002
+bl #16777214: lr                             00001005
+blx #8: npc: to A32                          0000100C
+blx #8: lr                                   00001005
+  T                                          00000000
+bx lr: npc: to A32                           00002000
+  T                                          00000000
+blx r1: npc                                  00003000
+blx r1: lr                                   00001003
+  T                                          00000001
+cbz r0, #8: npc: taken                       0000100C
+cbnz r0, #8: npc: not taken                  00001002
+tbb [r0, r1]: npc: pc + 4 + 2 * 3            0000100A
+tbh [r0, r1, lsl #1]: npc: pc + 4 + 2 * 256  00001204
+itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r0: in the block, no flags 00000000
+itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r1 00000001
+itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r2: the else fails 00000000
+  nzcv kept                                  00000004
+  ITSTATE: the block ended                   00000000
+  pc                                         00001008
+it ne; addne.w r0, r0, #1; adds r1, #1: r0: a T32 instruction skipped 00000000
+it ne; addne.w r0, r0, #1; adds r1, #1: r1: after the block, flags 00000001
+  nzcv                                       00000000
+it eq; bxeq lr: npc: the block's last        00002000
+  ITSTATE                                    00000000
+itt eq; moveq r0, #1; moveq r1, #2: ITSTATE after IT 00000004
+it eq, beq: B<c> in a block: unpredictable   00000002
+it eq, it eq: IT in a block: unpredictable   00000002
+it eq, bkpt #0: BKPT in a block whose condition fails: BKPT whatever the condition 00000004
 221 A32 encodings, 221 with semantics
-206 T32 encodings, 201 with semantics
-81 T16 encodings, 75 with semantics
+206 T32 encodings, 206 with semantics
+81 T16 encodings, 81 with semantics
 PASS
 [exit 0]

@@ -1067,6 +1067,98 @@
 (want "ldrd r0, r1, [r2]: not word-aligned" (arm-exc *cpu*) +exc-alignment+)
 (want "  r0 kept" (rr 0) 9)
 
+;;; ---- Thumb branches and IT
+;; b #-4
+(run-t '(#xE7FE) 'b-t2)
+(want "b #-4: npc" (arm-pc *cpu*) #x1000)
+;; beq #8
+(flags #b0100)
+(run-t '(#xD004) 'b-t1)
+(want "beq #8: npc: taken" (arm-pc *cpu*) #x100C)
+;; bne #8
+(flags #b0100)
+(run-t '(#xD104) 'b-t1)
+(want "bne #8: npc: not taken" (arm-pc *cpu*) #x1002)
+;; b.w #-16777216
+(run-t '(#xF400 #x9000) 'b-t4)
+(want "b.w #-16777216: npc: the farthest back" (arm-pc *cpu*) #xFF001004)
+;; bgt.w #1048574
+(flags 0)
+(run-t '(#xF33F #xAFFF) 'b-t3)
+(want "bgt.w #1048574: npc" (arm-pc *cpu*) #x101002)
+;; bl #16777214
+(run-t '(#xF3FF #xD7FF) 'bl-i-t1)
+(want "bl #16777214: npc: the farthest ahead" (arm-pc *cpu*) #x1001002)
+(want "bl #16777214: lr" (rr 14) #x1005)
+;; blx #8
+(run-t '(#xF000 #xE804) 'bl-i-t2)
+(want "blx #8: npc: to A32" (arm-pc *cpu*) #x100C)
+(want "blx #8: lr" (rr 14) #x1005)
+(want "  T" (tbit) 0)
+;; bx lr
+(setr 14 #x2000)
+(run-t '(#x4770) 'bx-t1)
+(want "bx lr: npc: to A32" (arm-pc *cpu*) #x2000)
+(want "  T" (tbit) 0)
+;; blx r1
+(setr 1 #x3001)
+(run-t '(#x4788) 'blx-r-t1)
+(want "blx r1: npc" (arm-pc *cpu*) #x3000)
+(want "blx r1: lr" (rr 14) #x1003)
+(want "  T" (tbit) 1)
+;; cbz r0, #8
+(setr 0 0)
+(run-t '(#xB120) 'cbnz-t1)
+(want "cbz r0, #8: npc: taken" (arm-pc *cpu*) #x100C)
+;; cbnz r0, #8
+(setr 0 0)
+(run-t '(#xB920) 'cbnz-t1)
+(want "cbnz r0, #8: npc: not taken" (arm-pc *cpu*) #x1002)
+;; tbb [r0, r1]
+(setr 0 #x2000) (setr 1 1) (wmem 32 #x2000 #x0300)
+(run-t '(#xE8D0 #xF001) 'tbb-t1)
+(want "tbb [r0, r1]: npc: pc + 4 + 2 * 3" (arm-pc *cpu*) #x100A)
+;; tbh [r0, r1, lsl #1]
+(setr 0 #x2000) (setr 1 1) (wmem 32 #x2000 #x01000000)
+(run-t '(#xE8D0 #xF011) 'tbb-t1)
+(want "tbh [r0, r1, lsl #1]: npc: pc + 4 + 2 * 256" (arm-pc *cpu*) #x1204)
+;; itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1
+(setr 0 #xFFFFFFFF) (setr 1 0) (setr 2 0) (flags #b0100)
+(run-t '(#xBF06 #x3001 #x3101 #x3201) 'it-t1 4)
+(want "itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r0: in the block, no flags" (rr 0) 0)
+(want "itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r1" (rr 1) 1)
+(want "itte eq; addeq r0, #1; addeq r1, #1; addne r2, #1: r2: the else fails" (rr 2) 0)
+(want "  nzcv kept" (nzcv) #b0100)
+(want "  ITSTATE: the block ended" (itstate-of) 0)
+(want "  pc" (arm-pc *cpu*) #x1008)
+;; it ne; addne.w r0, r0, #1; adds r1, #1
+(setr 0 0) (setr 1 0) (flags #b0100)
+(run-t '(#xBF18 #xF100 #x0001 #x3101) 'it-t1 3)
+(want "it ne; addne.w r0, r0, #1; adds r1, #1: r0: a T32 instruction skipped" (rr 0) 0)
+(want "it ne; addne.w r0, r0, #1; adds r1, #1: r1: after the block, flags" (rr 1) 1)
+(want "  nzcv" (nzcv) 0)
+;; it eq; bxeq lr
+(setr 14 #x2001) (flags #b0100)
+(run-t '(#xBF08 #x4770) 'it-t1 2)
+(want "it eq; bxeq lr: npc: the block's last" (arm-pc *cpu*) #x2000)
+(want "  ITSTATE" (itstate-of) 0)
+;; itt eq; moveq r0, #1; moveq r1, #2
+(flags #b0100)
+(run-t '(#xBF04 #x2001 #x2102) 'it-t1)
+(want "itt eq; moveq r0, #1; moveq r1, #2: ITSTATE after IT" (itstate-of) #x04)
+;; it eq, beq: B<c> in a block
+(flags #b0100)
+(run-t '(#xBF08 #xD000) 'it-t1 2)
+(want "it eq, beq: B<c> in a block: unpredictable" (arm-exc *cpu*) +exc-unpredictable+)
+;; it eq, it eq: IT in a block
+(flags #b0100)
+(run-t '(#xBF08 #xBF08) 'it-t1 2)
+(want "it eq, it eq: IT in a block: unpredictable" (arm-exc *cpu*) +exc-unpredictable+)
+;; it eq, bkpt #0: BKPT in a block whose condition fails
+(flags 0)
+(run-t '(#xBF08 #xBE00) 'it-t1 2)
+(want "it eq, bkpt #0: BKPT in a block whose condition fails: BKPT whatever the condition" (arm-exc *cpu*) +exc-breakpoint+)
+
 (dolist (set '(a32 t32 t16))
   (format t "~D ~A encodings, ~D with semantics~%"
           (count set (a32-encodings) :key #'third) set (length (isa-insns (find-isa set)))))

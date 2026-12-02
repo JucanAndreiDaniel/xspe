@@ -19,5 +19,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/thumb-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/thumb-media.lisp
     ${CMAKE_CURRENT_LIST_DIR}/thumb-ldst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/thumb-branch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
 )
