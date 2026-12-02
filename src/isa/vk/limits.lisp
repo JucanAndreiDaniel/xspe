@@ -30,6 +30,11 @@
 ;;;;   no requirement, a :min limit is 0 (nil for a boolean) and any other nil;
 ;;;;   a feature is nil unless the version requires it; no extension is there.
 ;;;;
+;;;; An off line of the driver bans (src/isa/vk/bans.txt) that holds for the
+;;;; build's driver (a DRIVER-BAN form in vklimits.lisp, src/core/cost.lisp)
+;;;; takes its feature or extension out, and its limit down to the spec's
+;;;; requirement, as cmake/vkdevice.cmake does for vklimits.h.
+;;;;
 ;;;; Kinds: :min (the spec's value is a minimum, a device has at least it),
 ;;;; :max (a maximum: alignments, where the spec's value is the safe one),
 ;;;; :range (lo hi), :subset (a bitmask; the integer of its bits).
@@ -86,13 +91,15 @@
   (defun vk-limit-value (name &optional index)
     "the build's value of limit or feature NAME (element INDEX of an array)"
     (let* ((e (vk-limit-find name))
-           (v (if (eq *vk-limits-source* :device)
+           (banned (driver-banned (if (eq (vkl-kind e) :feature) :feature :limit) (vkl-member e)))
+           (v (if (and (eq *vk-limits-source* :device) (not banned))
                   (cond ((vkl-device-p e) (vkl-device e))
                         ((eq (vkl-kind e) :feature) nil)
                         ((string= (vkl-type e) "VkBool32") nil)
                         ((member (vkl-kind e) '(:min :subset)) (if (> (vkl-count e) 1) (make-list (vkl-count e) :initial-element 0) 0))
                         (t nil))
-                  (values (vk-spec-requirement e)))))
+                  (and (not (and banned (eq (vkl-kind e) :feature)))
+                       (values (vk-spec-requirement e))))))
       (cond ((null index) v)
             ((listp v) (nth index v))
             (t (error "~S is not an array limit" name)))))
@@ -102,6 +109,7 @@
       (error "not a Vulkan extension name: ~S" name))
     (and (eq *vk-limits-source* :device)
          (member name *vk-device-extensions* :test #'string=)
+         (not (driver-banned :extension name))
          t)))
 
 ;; gen/limits.lisp

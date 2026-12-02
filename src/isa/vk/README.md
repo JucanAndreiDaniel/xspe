@@ -18,6 +18,7 @@ effect on the same state.
 |---|---|
 | `gen/enums.lisp`, `gen/types.lisp`, `gen/structs.lisp`, `gen/cmds.lisp`, `gen/dynstate.lisp` | Generated from `registry/vk.xml` by `tools/vkgen`. They hold the API constants, enums and bitmasks, the types and handles, the structs and unions, the commands, and the registry's dynamic states |
 | `registry.lisp` | The compile-time tables behind the generated forms, plus `vk-value` |
+| `bans.txt` | The drivers known to break an extension, feature, limit, format, command or instruction, matched against the build's driver at configure time (see "Driver bans") |
 | `gen/limits.lisp`, `limits.lisp` | The spec's required limits and features (generated from Vulkan-Profiles by `tools/vkgen/limits.cmake`), and the build's values: `vk-limit`, `vk-feature`, `vk-extension` (see "Limits") |
 | `layout.lisp` | Host (LP64) sizes, alignments and offsets: `vk-sizeof`, `vk-offsetof`, `vk-layout` |
 | `../../core/gfx.lisp` | The abstract graphics state: `defgfxstate`, `defgfxenum`, `gs`, events (in the core, shared with the RSX) |
@@ -316,6 +317,45 @@ features as `(vk-format-support "device" ("VK_FORMAT_..." :sampled :filter ...))
 vulkaninfo's JSON has only `VkFormatProperties`, so `:compare` is set for a
 sampled depth format, as Vulkan 1.0 allows depth comparison there.
 
+## Driver bans (`bans.txt`)
+
+`bans.txt` lists the Vulkan drivers known to break an extension, a feature, a
+limit, a format, a command or dynamic state, or a SPIR-V or GLSL.std.450
+instruction: which driver, which versions, on which system and GPUs, what
+breaks and where it is known from. It was imported once from ScarletNX's
+`src/common/gpu/vk/extension_bans.txt` (its format, its 101 lines; the
+header names the commit) and is xspe's own since: xspe's file wins.
+`cmake/vkbansdiff.cmake` (the target `vk_bans_diff` when `XSPE_SCARLETNX_DIR`
+names a ScarletNX tree) prints the bans that differ between the two files
+and writes neither.
+
+`cmake/vkdevice.cmake` matches every line at configure time
+(`cmake/vkbans.cmake`) against the build's driver: the device's `driverID`,
+`driverVersion` and `deviceID` from `vulkaninfo` (`XSPE_VK_LIMITS=device`),
+or the driver `XSPE_VK_DRIVER` names in the table's names and the driver's
+own numbering (`-DXSPE_VK_DRIVER="radv 26.2.6"`, for a build meant for
+another machine; an unknown name or a malformed version fails, naming the
+value and the accepted names), and the system the build is for. A spec build
+with an empty `XSPE_VK_DRIVER` has no driver, and no line holds. Configure
+prints the driver, where it came from, and each line that holds with what
+it does:
+
+| Action | Key | What a line that holds does |
+|---|---|---|
+| `off` | extension, feature | absent: `vk-extension`, `vk-feature` give nil, `vklimits.h` has no `..._EXTENSION_` and a feature of 0, and the presenter enables none of the extensions `..._BANNED_EXTENSIONS` lists (`present.c`) |
+| `off` | limit | the spec's requirement in place of the device's value |
+| `off` | format (`VK_FORMAT_...`) | no features (`vk-format-feature-p`): the format plans take another host format |
+| `off` | command, dynamic state | in no plan: `vk-state-change-plan` takes the next writer (a pipeline at worst), `vk-op-plan` the next command |
+| `off` | SPIR-V or GLSL.std.450 instruction | no price: `spv-op-cost` gives nil, the matchers' 1000000 (`spv-tile-cost`), so they take another covering |
+| `off` | anything else (a builtin, a decoration, a memory type) | printed as not modelled: nothing changes |
+| `warn` | any | printed only |
+| `prefer` | any | printed only, until a measured factor for the way it names is in the GPU cost model |
+
+The lines that hold are also `(driver-ban line action kind name breaks)`
+forms in `vklimits.lisp`, which `DRIVER-BANNED` (`src/core/cost.lisp`)
+reads. There is no switch to turn the bans off: a ban that makes things
+worse is a ban to revisit (Liz, 2026-12-02).
+
 ## Tests (`tests/isa/vk`)
 
 | Test | What |
@@ -330,6 +370,7 @@ sampled depth format, as Vulkan 1.0 allows depth comparison there.
 | `vk_limits` | `gen/limits.lisp` and the build's `vklimits.lisp` load in `ctil --eval`; every name has a value of its kind |
 | `vk_limits_fold` | `vk-limit` & co. lowered to C leave no table or lookup; the program, `ctil --eval` and `vklimits.h` give the same values |
 | `vk_limits_spec` | a spec-mode `vklimits.lisp` gives the Vulkan 1.3 minimums (`tests/golden/vk_limits_spec.out`) |
+| `vk_bans` | the driver bans: `bans.txt` reads, the kind of each key; the lines of `bans-test.txt` that hold for drivers, versions, GPUs and systems given by hand; a malformed table or `XSPE_VK_DRIVER` fails with its value; an off line on the build's driver takes the feature, limit, format, dynamic state, command and instruction away and a line on another driver changes nothing (`tests/golden/vk_bans.out`) |
 | `vk_limits_device` | (device builds) every device value meets the spec's requirement, checked again in Lisp |
 | `vk_gen_fresh` | `gen/` against a fresh `vkgen` run (`-DXSPE_REGEN=ON`) |
 

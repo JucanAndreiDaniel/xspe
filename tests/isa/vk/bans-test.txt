@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Driver bans for tests/isa/vk/bans.cmake, in src/isa/vk/bans.txt's format: a line of each kind xspe applies, a
+# warn, a prefer and an unmodelled key on RADV from 23.0.0, then lines that test each field's matching.
+key | action | driver | versions | system | devices | breaks | source | retest | checked | override
+samplerMirrorClampToEdge | off | radv | >= 23.0.0 | any | * | a feature | test | new:headless: none | never | -
+VK_KHR_push_descriptor | off | radv | >= 23.0.0 | any | * | an extension | test | new:headless: none | never | -
+maxPushConstantsSize | off | radv | >= 23.0.0 | any | * | a limit | test | new:headless: none | never | -
+VK_FORMAT_R16G16B16A16_SFLOAT | off | radv | >= 23.0.0 | any | * | a format | test | new:headless: none | never | -
+VK_DYNAMIC_STATE_CULL_MODE | off | radv | >= 23.0.0 | any | * | a dynamic state | test | new:headless: none | never | -
+vkCmdClearAttachments | off | radv | >= 23.0.0 | any | * | a command | test | new:headless: none | never | -
+OpConvertSToF | off | radv | >= 23.0.0 | any | * | a SPIR-V instruction; with a semicolon | test | new:headless: none | never | -
+Fma | off | radv | >= 23.0.0 | any | * | a GLSL.std.450 instruction | test | new:headless: none | never | -
+OpFAdd | warn | radv | >= 23.0.0 | any | * | a warning: nothing changes | test | new:headless: none | never | -
+OpFMul | prefer | radv | >= 23.0.0 | any | * | a prefer line: no factor, nothing changes | test | new:headless: none | never | -
+ClipDistance | off | radv | >= 23.0.0 | any | * | a key xspe does not model | test | new:headless: none | never | -
+OpIAdd | off | nvidia | < 580.119.02 | any | * | NVIDIA's numbering, an upper bound | test | new:headless: none | never | -
+OpISub | off | qualcomm | >= 512.676 < 512.680 | any | * | a lower and an upper bound | test | new:headless: none | never | -
+OpIMul | off | * | * | android, freebsd | * | every driver, two systems | test | new:headless: none | never | -
+OpUDiv | off | radv | * | any | 0x73df, 0x7400-0x74ff | a GPU and a range of them | test | new:headless: none | never | -
+OpSDiv | off | intel-windows | <= 100.9684 | windows | * | Intel's last two numbers | test | new:headless: none | never | -
+OpUMod | off | moltenvk | > 1.2.11 | any | * | MoltenVK's numbering | test | new:headless: none | never | -

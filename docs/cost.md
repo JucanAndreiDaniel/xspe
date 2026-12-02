@@ -75,6 +75,14 @@ Configuring prints the decision (`-- Build GPU: Vulkan GPU 0, NVIDIA GeForce
 GT 1030 (vendor 0x10de, device 0x1d01), cost model gt1030` on fbsd-srv). A new
 GPU needs a new configure.
 
+**Driver bans.** The GPU model prices SPIR-V; whether the build's Vulkan
+driver runs an instruction right is another fact of the build. An `off`
+line of `src/isa/vk/bans.txt` that holds for the build's driver (matched at
+configure time, `src/isa/vk/README.md`, "Driver bans") makes its SPIR-V or
+GLSL.std.450 instruction unpriced, as a class the model lacks is: the
+matchers take another covering. A `prefer` line changes no price until a
+measured factor for the way it names is in the model.
+
 An explicit `-DXSPE_COST_CPU=<model>` or `-DXSPE_COST_GPU=<model>` wins. A
 build directory configured before `auto` existed keeps its cached value
 (`znver4`, `gt1030`): `-DXSPE_COST_CPU=auto -DXSPE_COST_GPU=auto` resets it.

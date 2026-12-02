@@ -48,6 +48,13 @@ set(XSPE_CC_ARG "-DCC=${xspe_cc_escaped}")
 add_subdirectory(tools/ctil)
 # Horizon's tables from a ScarletNX tree (XSPE_SCARLETNX_DIR), before the binary that loads them
 include(cmake/horizon.cmake)
+# what differs between xspe's Vulkan driver bans and ScarletNX's table (cmake/vkbansdiff.cmake; it writes neither)
+if(XSPE_SCARLETNX_DIR)
+    add_custom_target(vk_bans_diff
+        COMMAND ${CMAKE_COMMAND} -DXSPE=${PROJECT_SOURCE_DIR}/src/isa/vk/bans.txt
+            -DTABLE=${XSPE_SCARLETNX_DIR}/src/common/gpu/vk/extension_bans.txt -P ${PROJECT_SOURCE_DIR}/cmake/vkbansdiff.cmake
+        COMMENT "the Vulkan driver bans against ScarletNX's" VERBATIM)
+endif()
 include(cmake/kit.cmake)
 if(XSPE_REGEN)
     add_subdirectory(tools/spvgen)

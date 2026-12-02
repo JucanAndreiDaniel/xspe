@@ -1,0 +1,215 @@
+src/isa/vk/bans.txt: 101 lines
+  61 VK_EXT_vertex_input_dynamic_state off nvidia: extension VK_EXT_vertex_input_dynamic_state
+  62 VK_EXT_vertex_input_dynamic_state off intel-windows: extension VK_EXT_vertex_input_dynamic_state
+  63 VK_EXT_vertex_input_dynamic_state off intel-windows: extension VK_EXT_vertex_input_dynamic_state
+  64 VK_EXT_vertex_input_dynamic_state off qualcomm: extension VK_EXT_vertex_input_dynamic_state
+  65 VK_EXT_vertex_input_dynamic_state off mali: extension VK_EXT_vertex_input_dynamic_state
+  68 VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE off moltenvk: unmodelled VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE
+  69 VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE off mali: unmodelled VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE
+  70 VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE off intel-windows: unmodelled VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE
+  73 shaderDenormFlushToZeroFloat32 off qualcomm: limit shaderDenormFlushToZeroFloat32
+  74 shaderFloat16 off intel-windows: feature shaderFloat16
+  75 shaderFloat16 warn samsung: feature shaderFloat16
+  76 shaderFloat16 off nvidia: feature shaderFloat16
+  77 shaderFloat16 off amd-proprietary: feature shaderFloat16
+  78 shaderDenormPreserveFloat16 off nvidia: limit shaderDenormPreserveFloat16
+  79 shaderInt64 warn qualcomm: feature shaderInt64
+  83 Location prefer nvidia: unmodelled Location
+  87 OpConvertSToF off turnip: spirv OpConvertSToF
+  88 OpConvertUToF off turnip: spirv OpConvertUToF
+  89 Fma warn qualcomm: glsl Fma
+  90 Fma warn turnip: glsl Fma
+  91 OpImageSampleExplicitLod warn qualcomm: spirv OpImageSampleExplicitLod
+  92 OpImageSampleExplicitLod warn turnip: spirv OpImageSampleExplicitLod
+  93 VK_STENCIL_FACE_BACK_BIT warn qualcomm: unmodelled VK_STENCIL_FACE_BACK_BIT
+  94 ClipDistance warn qualcomm: unmodelled ClipDistance
+  97 VK_KHR_present_id2 off nvidia: extension VK_KHR_present_id2
+  101 VK_SHADER_STAGE_GEOMETRY_BIT off turnip: unmodelled VK_SHADER_STAGE_GEOMETRY_BIT
+  105 OpGroupNonUniformShuffle off turnip: spirv OpGroupNonUniformShuffle
+  110 OpGroupNonUniformShuffleXor prefer radv: spirv OpGroupNonUniformShuffleXor
+  116 VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock prefer nvidia: unmodelled VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock
+  117 VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock prefer nvk: unmodelled VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock
+  118 VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock prefer radv: unmodelled VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock
+  119 VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock prefer amdvlk: unmodelled VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock
+  120 VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock prefer amd-proprietary: unmodelled VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock
+  123 VK_EXT_descriptor_heap off amd-proprietary: extension VK_EXT_descriptor_heap
+  124 VK_EXT_descriptor_heap off nvidia: extension VK_EXT_descriptor_heap
+  128 maxPushConstantsSize off lavapipe: limit maxPushConstantsSize
+  133 VK_EXT_mesh_shader off nvidia: extension VK_EXT_mesh_shader
+  136 vkCreateGraphicsPipelines off nvidia: command vkCreateGraphicsPipelines
+  139 VK_EXT_graphics_pipeline_library off nvidia: extension VK_EXT_graphics_pipeline_library
+  140 VK_EXT_graphics_pipeline_library off mali: extension VK_EXT_graphics_pipeline_library
+  141 VK_EXT_graphics_pipeline_library warn radv: extension VK_EXT_graphics_pipeline_library
+  146 VK_EXT_extended_dynamic_state3 off samsung: extension VK_EXT_extended_dynamic_state3
+  147 VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClampEnable warn radv: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClampEnable
+  148 VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation warn radv: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation
+  149 VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation warn amd-proprietary: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation
+  150 VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation warn amdvlk: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3ColorBlendEquation
+  151 VK_EXT_extended_dynamic_state3.extendedDynamicState3RasterizationSamples off nvidia: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3RasterizationSamples
+  152 VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToCoverageEnable off intel-windows: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToCoverageEnable
+  153 VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToCoverageEnable off anv: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToCoverageEnable
+  154 VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClipNegativeOneToOne off intel-windows: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClipNegativeOneToOne
+  155 VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClampEnable off powervr: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3DepthClampEnable
+  156 VK_EXT_extended_dynamic_state3.extendedDynamicState3PolygonMode off powervr: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3PolygonMode
+  157 VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToOneEnable off powervr: unmodelled VK_EXT_extended_dynamic_state3.extendedDynamicState3AlphaToOneEnable
+  161 VK_EXT_depth_clamp_control off amd-proprietary: extension VK_EXT_depth_clamp_control
+  162 VK_EXT_depth_clamp_control off amdvlk: extension VK_EXT_depth_clamp_control
+  163 VK_EXT_depth_clamp_control off nvidia: extension VK_EXT_depth_clamp_control
+  166 VK_EXT_blend_operation_advanced off qualcomm: extension VK_EXT_blend_operation_advanced
+  167 VK_EXT_custom_border_color warn qualcomm: extension VK_EXT_custom_border_color
+  168 VK_EXT_custom_border_color warn turnip: extension VK_EXT_custom_border_color
+  173 VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT off radv: unmodelled VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
+  174 VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT off amdvlk: unmodelled VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
+  175 VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT off amd-proprietary: unmodelled VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
+  179 textureCompressionASTC_LDR warn turnip: feature textureCompressionASTC_LDR
+  180 textureCompressionASTC_LDR warn panvk: feature textureCompressionASTC_LDR
+  184 VK_MEMORY_PROPERTY_HOST_CACHED_BIT prefer anv: unmodelled VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+  187 timelineSemaphore warn qualcomm: feature timelineSemaphore
+  188 timelineSemaphore warn turnip: feature timelineSemaphore
+  193 timelineSemaphore off turnip: feature timelineSemaphore
+  194 extendedDynamicState warn mali: unmodelled extendedDynamicState
+  195 extendedDynamicState warn mali: unmodelled extendedDynamicState
+  196 VK_DYNAMIC_STATE_CULL_MODE warn mali: dynamic-state VK_DYNAMIC_STATE_CULL_MODE
+  197 VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY warn mali: dynamic-state VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY
+  198 VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY warn powervr: dynamic-state VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY
+  199 primitiveRestartEnable warn mali: unmodelled primitiveRestartEnable
+  200 primitiveRestartEnable warn qualcomm: unmodelled primitiveRestartEnable
+  201 primitiveRestartEnable warn amd-proprietary: unmodelled primitiveRestartEnable
+  202 VkViewport.minDepth warn qualcomm: unmodelled VkViewport.minDepth
+  203 VkViewport.minDepth warn anv: unmodelled VkViewport.minDepth
+  204 VkViewport.minDepth warn moltenvk: unmodelled VkViewport.minDepth
+  205 VK_FORMAT_D32_SFLOAT warn qualcomm: format VK_FORMAT_D32_SFLOAT
+  206 vkCmdClearAttachments warn nvidia: command vkCmdClearAttachments
+  207 vkCmdClearAttachments warn qualcomm: command vkCmdClearAttachments
+  208 shaderCullDistance warn powervr: feature shaderCullDistance
+  212 VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT warn amd-proprietary: unmodelled VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT
+  213 VK_SHADER_STAGE_COMPUTE_BIT warn intel-windows: unmodelled VK_SHADER_STAGE_COMPUTE_BIT
+  214 VkVertexInputAttributeDescription.format warn qualcomm: unmodelled VkVertexInputAttributeDescription.format
+  215 VkVertexInputAttributeDescription.format warn mali: unmodelled VkVertexInputAttributeDescription.format
+  216 maxVertexInputBindings warn qualcomm: limit maxVertexInputBindings
+  217 maxVertexInputBindings warn turnip: limit maxVertexInputBindings
+  218 VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE warn qualcomm: dynamic-state VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE
+  219 VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE warn turnip: dynamic-state VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE
+  220 vkCmdCopyImageToBuffer warn qualcomm: command vkCmdCopyImageToBuffer
+  221 VK_MEMORY_PROPERTY_HOST_CACHED_BIT warn mali: unmodelled VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+  222 VK_DYNAMIC_STATE_STENCIL_WRITE_MASK warn mali: dynamic-state VK_DYNAMIC_STATE_STENCIL_WRITE_MASK
+  223 VK_FORMAT_R32G32B32A32_SFLOAT warn mali: format VK_FORMAT_R32G32B32A32_SFLOAT
+  224 maxVertexInputAttributes warn moltenvk: limit maxVertexInputAttributes
+  225 EarlyFragmentTests warn moltenvk: unmodelled EarlyFragmentTests
+  226 HelperInvocation warn moltenvk: unmodelled HelperInvocation
+  227 shaderSampledImageArrayNonUniformIndexing warn moltenvk: feature shaderSampledImageArrayNonUniformIndexing
+  228 OpGroupNonUniformUMax warn moltenvk: spirv OpGroupNonUniformUMax
+  229 VK_EXT_robustness2.nullDescriptor warn moltenvk: unmodelled VK_EXT_robustness2.nullDescriptor
+RADV at the bound (radv 23.0.0, device none, linux): 5:samplerMirrorClampToEdge 6:VK_KHR_push_descriptor 7:maxPushConstantsSize 8:VK_FORMAT_R16G16B16A16_SFLOAT 9:VK_DYNAMIC_STATE_CULL_MODE 10:vkCmdClearAttachments 11:OpConvertSToF 12:Fma 13:OpFAdd 14:OpFMul 15:ClipDistance
+RADV below it (radv 22.3.7, device none, linux):
+RADV on the GPU listed (radv 22.0.0, device 29663, linux): 19:OpUDiv
+RADV in the range (radv 22.0.0, device 29696, linux): 19:OpUDiv
+RADV past the range (radv 22.0.0, device 30000, linux):
+NVIDIA below its bound (nvidia 580.119.01, device none, linux): 16:OpIAdd
+NVIDIA at its bound (nvidia 580.119.02, device none, linux):
+Qualcomm inside a range (qualcomm 512.677.0, device none, android): 17:OpISub 18:OpIMul
+Qualcomm at the range's end (qualcomm 512.680.0, device none, android): 18:OpIMul
+lavapipe on Android (lavapipe 26.2.6, device none, android): 18:OpIMul
+Intel's last two numbers (intel-windows 100.9684, device none, windows): 20:OpSDiv
+Intel's past them (intel-windows 100.9685, device none, windows):
+MoltenVK after its bound (moltenvk 1.2.12, device none, macos): 21:OpUMod
+MoltenVK at it (moltenvk 1.2.11, device none, macos):
+bad-1.txt:3: 6 fields, the header names 11
+bad-2.txt:3: action "ban" is not off, warn or prefer
+bad-3.txt:3: driver "radeon" is none of the drivers the table's head names
+bad-4.txt:3: "23" is not A.B[.C] of VK_MAKE_VERSION, A and B to 1023, C to 4095
+bad-5.txt:3: versions "< 23.0.0 >= 24.0.0" are not *, one bound (<, <=, >= or > and a version) or a lower one then an upper one
+bad-6.txt:3: versions ">= 24.0.0 < 23.0.0" hold for no version
+bad-7.txt:3: versions ">= 24.0.0" are not * for the driver *
+bad-8.txt:3: system "linux, haiku" is not any or a list of linux, android, windows, macos, ios, freebsd, openbsd and netbsd
+bad-9.txt:3: devices "0x73DF" are not * or up to 4 deviceIDs or ranges of them (0x1e00-0x21ff), each 0x and lowercase hex
+bad-10.txt:3: breaks is empty: what goes wrong
+bad-11.txt:3: checked "2026-12" is not never, or a date YYYY-MM-DD and what was seen
+bad-12.txt:3: override "a=1" is for an off or a prefer line: a warn line chooses nothing
+bad-13.txt:3: key "VK EXT a" is not a Vulkan name: an extension, feature, state, format or call
+bad-14.txt:2: the first line that is not a comment is "key | action | driver", not the header "key | action | driver | versions | system | devices | breaks | source | retest | checked | override"
+XSPE_VK_DRIVER="foo 1.0": "foo" is none of the drivers amd-proprietary, amdvlk, radv, nvidia, intel-windows, anv, powervr, qualcomm, mali, swiftshader, ggp, broadcom, lavapipe, moltenvk, coreavi, juice, verisilicon, turnip, v3dv, panvk, samsung, venus, dozen, nvk, powervr-mesa, honeykrisp, vulkansc, kosmickrisp, gfxstream, apesoft
+XSPE_VK_DRIVER="radv 1": the version "1" is not A.B[.C] of VK_MAKE_VERSION, A and B to 1023, C to 4095
+XSPE_VK_DRIVER="radv" is not a driver and its version ("radv 26.2.6"); the drivers are amd-proprietary, amdvlk, radv, nvidia, intel-windows, anv, powervr, qualcomm, mali, swiftshader, ggp, broadcom, lavapipe, moltenvk, coreavi, juice, verisilicon, turnip, v3dv, panvk, samsung, venus, dozen, nvk, powervr-mesa, honeykrisp, vulkansc, kosmickrisp, gfxstream, apesoft
+XSPE_VK_DRIVER="radv 26.2.6":
+-- Vulkan bans (tests/isa/vk/bans-test.txt): radv 26.2.6, no deviceID (lines on given GPUs do not hold), linux, from XSPE_VK_DRIVER="radv 26.2.6": 11 of its 17 lines hold
+  line 5: samplerMirrorClampToEdge off (feature): the feature is taken as absent; a feature
+  line 6: VK_KHR_push_descriptor off (extension): the extension is taken as absent; an extension
+  line 7: maxPushConstantsSize off (limit): the limit is taken as the spec's requirement; a limit
+  line 8: VK_FORMAT_R16G16B16A16_SFLOAT off (format): the format has no features; a format
+  line 9: VK_DYNAMIC_STATE_CULL_MODE off (dynamic-state): in no plan; a dynamic state
+  line 10: vkCmdClearAttachments off (command): in no plan; a command
+  line 11: OpConvertSToF off (spirv): no cost: the matchers take another covering; a SPIR-V instruction; with a semicolon
+  line 12: Fma off (glsl): no cost: the matchers take another covering; a GLSL.std.450 instruction
+  line 13: OpFAdd warn (spirv): printed only; a warning: nothing changes
+  line 14: OpFMul prefer (spirv): no measured factor: no effect; a prefer line: no factor, nothing changes
+  line 15: ClipDistance off (unmodelled): not modelled by xspe: no effect; a key xspe does not model
+the bans that hold: ((5 :OFF :FEATURE "samplerMirrorClampToEdge") (6 :OFF :EXTENSION "VK_KHR_push_descriptor") (7 :OFF :LIMIT "maxPushConstantsSize") (8 :OFF :FORMAT "VK_FORMAT_R16G16B16A16_SFLOAT") (9 :OFF :DYNAMIC-STATE "VK_DYNAMIC_STATE_CULL_MODE") (10 :OFF :COMMAND "vkCmdClearAttachments") (11 :OFF :SPIRV "OpConvertSToF") (12 :OFF :GLSL "Fma") (13 :WARN :SPIRV "OpFAdd") (14 :PREFER :SPIRV "OpFMul") (15 :OFF :UNMODELLED "ClipDistance"))
+feature samplerMirrorClampToEdge: NIL
+extension VK_KHR_push_descriptor (a spec build lists none): NIL
+limit maxPushConstantsSize: 128
+format R16G16B16A16_SFLOAT sampled: NIL
+cull mode with its dynamic state enabled: (:COMMANDS NIL :PIPELINE :SWITCH)
+clear: "vkCmdBeginRendering"
+OpConvertSToF i32 -> f32, its price (nil: unavailable): NIL
+OpConvertSToF in the matcher: 1000000
+GLSL Fma, its price: NIL
+GLSL Fma in the matcher: 1000000
+OpFAdd (a warn line), its price: 1006
+OpFMul (a prefer line), its price: 1006
+vklimits.h: #define KIT_VK_MAX_PUSH_CONSTANTS_SIZE 128u
+vklimits.h: #define KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE 0
+vklimits.h: #define KIT_VK_BANNED_EXTENSIONS "VK_KHR_push_descriptor"
+XSPE_VK_DRIVER="radv 22.0.0":
+-- Vulkan bans (tests/isa/vk/bans-test.txt): radv 22.0.0, no deviceID (lines on given GPUs do not hold), linux, from XSPE_VK_DRIVER="radv 22.0.0": 0 of its 17 lines hold
+the bans that hold: NIL
+feature samplerMirrorClampToEdge: T
+extension VK_KHR_push_descriptor (a spec build lists none): NIL
+limit maxPushConstantsSize: 128
+format R16G16B16A16_SFLOAT sampled: T
+cull mode with its dynamic state enabled: (:COMMANDS ("vkCmdSetCullMode") :PIPELINE NIL)
+clear: "vkCmdClearAttachments"
+OpConvertSToF i32 -> f32, its price (nil: unavailable): 3000
+OpConvertSToF in the matcher: 12000
+GLSL Fma, its price: 1006
+GLSL Fma in the matcher: 4006
+OpFAdd (a warn line), its price: 1006
+OpFMul (a prefer line), its price: 1006
+vklimits.h: #define KIT_VK_MAX_PUSH_CONSTANTS_SIZE 128u
+vklimits.h: #define KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE 1
+-- Vulkan bans (tests/isa/vk/bans-test.txt): radv 26.2.6, device 0x73df, linux, from the Vulkan device of <src>/tests/isa/vk/bans-device.json: 12 of its 17 lines hold
+  line 5: samplerMirrorClampToEdge off (feature): the feature is taken as absent; a feature
+  line 6: VK_KHR_push_descriptor off (extension): the extension is taken as absent; an extension
+  line 7: maxPushConstantsSize off (limit): the limit is taken as the spec's requirement; a limit
+  line 8: VK_FORMAT_R16G16B16A16_SFLOAT off (format): the format has no features; a format
+  line 9: VK_DYNAMIC_STATE_CULL_MODE off (dynamic-state): in no plan; a dynamic state
+  line 10: vkCmdClearAttachments off (command): in no plan; a command
+  line 11: OpConvertSToF off (spirv): no cost: the matchers take another covering; a SPIR-V instruction; with a semicolon
+  line 12: Fma off (glsl): no cost: the matchers take another covering; a GLSL.std.450 instruction
+  line 13: OpFAdd warn (spirv): printed only; a warning: nothing changes
+  line 14: OpFMul prefer (spirv): no measured factor: no effect; a prefer line: no factor, nothing changes
+  line 15: ClipDistance off (unmodelled): not modelled by xspe: no effect; a key xspe does not model
+  line 19: OpUDiv off (spirv): no cost: the matchers take another covering; a GPU and a range of them
+extension VK_KHR_push_descriptor (the device lists it): NIL
+extension VK_EXT_custom_border_color (no line on it): T
+limit maxPushConstantsSize (the device's 256, the spec's 128): 128
+feature samplerMirrorClampToEdge (the device has it): NIL
+vklimits.h: #define KIT_VK_MAX_PUSH_CONSTANTS_SIZE 128u
+vklimits.h: #define KIT_VK_BANNED_EXTENSIONS "VK_KHR_push_descriptor"
+-- Vulkan bans (tests/isa/vk/bans-test.txt): radv 22.0.0, device 0x73df, linux, from the Vulkan device of <out>/bans-device-22.json: 1 of its 17 lines hold
+  line 19: OpUDiv off (spirv): no cost: the matchers take another covering; a GPU and a range of them
+extension VK_KHR_push_descriptor (the device lists it): T
+extension VK_EXT_custom_border_color (no line on it): T
+limit maxPushConstantsSize (the device's 256, the spec's 128): 256
+feature samplerMirrorClampToEdge (the device has it): T
+vklimits.h: #define KIT_VK_MAX_PUSH_CONSTANTS_SIZE 256u
+vklimits.h: #define KIT_VK_EXTENSION_KHR_PUSH_DESCRIPTOR 1
+vkbansdiff.cmake:
+differs (xspe's line 13, ScarletNX's 13): OpFAdd | radv | >= 23.0.0 | any | *
+  breaks: xspe "a warning: nothing changes"
+  breaks: ScarletNX "broken after all"
+  action: xspe "warn"
+  action: ScarletNX "off"
+ScarletNX only (its line 21): OpSRem | turnip | * | any | * | off: a ban only ScarletNX has
+xspe only (its line 15): ClipDistance | radv | >= 23.0.0 | any | * | off: a key xspe does not model
+15 bans the same, 1 differ, 1 only in ScarletNX's <out>/scarletnx-bans.txt, 1 only in xspe's <src>/tests/isa/vk/bans-test.txt

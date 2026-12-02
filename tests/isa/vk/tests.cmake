@@ -78,6 +78,15 @@ function(vk_limits_test name part)
             -DVKDEVICE=${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
             -DEXPECTED=${XSPE_GOLDEN_DIR}/${name}.out ${xspe_golden_args} -P ${vk_dir}/limits.cmake)
 endfunction()
+# the driver bans (src/isa/vk/bans.txt, cmake/vkbans.cmake): the table reads, its lines hold for the drivers,
+# versions, GPUs and systems they name, a malformed line or XSPE_VK_DRIVER fails with its value, and an off line
+# takes its feature, extension and format out, its command and dynamic state out of the plans and its SPIR-V
+# instruction's price away, where a line on another driver changes nothing (ctil only)
+add_test(NAME vk_bans
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DT=${vk_dir} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkbans
+        "-DLISP=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV}"
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/vk_bans.out ${xspe_golden_args} -P ${vk_dir}/bans.cmake)
+set_tests_properties(vk_bans PROPERTIES LABELS golden)
 vk_limits_test(vk_limits load)
 vk_limits_test(vk_limits_fold fold)
 vk_limits_test(vk_limits_spec spec)

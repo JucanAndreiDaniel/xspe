@@ -192,3 +192,31 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows)
      ',name))
+
+;;; ---- driver bans -------------------------------------------------------------------------------
+;;;
+;;; The lines of src/isa/vk/bans.txt that hold for the build's Vulkan driver: cmake/vkdevice.cmake
+;;; matches them at configure time (cmake/vkbans.cmake) and writes each into <build>/gen/vklimits.lisp
+;;; as (driver-ban line action kind name breaks). An off line makes what it names unavailable to every
+;;; model that prices or plans with it, as if the driver lacked it: a SPIR-V or GLSL.std.450
+;;; instruction has no cost (spv-op-cost, src/isa/spirv/cost.lisp), so the matchers take another
+;;; covering; a Vulkan command or dynamic state is in no plan and a format has no features
+;;; (src/isa/vk); a feature, extension or limit is absent or the spec's (src/isa/vk/limits.lisp).
+;;; KIND is :extension :feature :limit :format :command :dynamic-state :spirv :glsl or :unmodelled;
+;;; NAME is the name the description gives it (a feature's member, an instruction's opname). Warn and
+;;; prefer lines are kept for the record and change nothing here.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *driver-bans* nil "(line action kind name breaks) of each line that holds, in the table's order")
+
+  (defun driver-banned (kind name)
+    "the line of an off ban on NAME, a KIND, that holds for the build's driver, or nil"
+    (let ((b (find-if (lambda (b) (and (eq (second b) :off) (eq (third b) kind) (string= (fourth b) name)))
+                      *driver-bans*)))
+      (and b (first b)))))
+
+(defmacro driver-ban (line action kind name breaks)
+  "a line of the driver bans that holds for the build's driver (vklimits.lisp)"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *driver-bans* (append *driver-bans* (list (list ,line ,action ,kind ,name ,breaks))))
+     nil))

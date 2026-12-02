@@ -339,9 +339,20 @@ static int storage_ok(uint32_t format)
 
 /* ---- the instance and the device -------------------------------------------------------- */
 
+#ifdef KIT_VK_BANNED_EXTENSIONS
+/* the extensions an off driver ban takes out for the build's driver (src/isa/vk/bans.txt) */
+static const char *const banned_extensions[] = {KIT_VK_BANNED_EXTENSIONS};
+#endif
+
+/* does the device have extension NAME, and no driver ban on it? */
 static int has_extension(VkExtensionProperties *ext, uint32_t n, const char *name)
 {
 	uint32_t i;
+#ifdef KIT_VK_BANNED_EXTENSIONS
+	for (i = 0; i < sizeof banned_extensions / sizeof banned_extensions[0]; i++)
+		if (!strcmp(banned_extensions[i], name))
+			return 0;
+#endif
 	for (i = 0; i < n; i++)
 		if (!strcmp(ext[i].extensionName, name))
 			return 1;

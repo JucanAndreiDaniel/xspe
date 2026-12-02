@@ -25,6 +25,10 @@
 ;;;; bound pipeline, the cheapest commands that make the change, or a
 ;;;; pipeline switch (and, if no cached pipeline has the new state, a
 ;;;; pipeline creation).
+;;;;
+;;;; A command an off line of the driver bans names for the build's driver
+;;;; (src/isa/vk/bans.txt), or whose dynamic state one names, is in no plan
+;;;; (VK-COMMAND-BANNED): its field goes the next way, a pipeline at worst.
 
 (in-package :isa.vk)
 
@@ -67,6 +71,12 @@
 (defun vk-command-dynamic-state (name)
   "the VK_DYNAMIC_STATE_ that lets command NAME override a pipeline, or nil"
   (car (find (vk-key name) (vk-dynamic-list) :key (lambda (d) (vk-key (cdr d))) :test #'string=)))
+
+(defun vk-command-banned (name)
+  "the line of an off driver ban on command NAME or on its dynamic state, or nil"
+  (let ((d (vk-command-dynamic-state name)))
+    (or (driver-banned :command (vkc-name (vk-find-command name)))
+        (and d (driver-banned :dynamic-state d)))))
 
 ;; Where a field that changes goes:
 ;;   a dynamic-state command   when the bound pipeline enables its state
@@ -112,6 +122,7 @@
              (writers (remove-if-not
                        (lambda (c)
                          (and (not (member (vk-cost-class c) '(:pipeline :create :pass)))
+                              (not (vk-command-banned c))
                               (or (gff-binding f)
                                   (let ((d (vk-command-dynamic-state c)))
                                     (if d
@@ -209,8 +220,9 @@
     (return-from vk-op-plan (vk-format-op-plan name (getf values :format) (getf values :use))))
   (let ((best nil))
     (dolist (m (vk-op-commands name))
-      (when (loop for (k v) on values by #'cddr
-                  always (let ((fixed (getf (second m) k :free))) (or (eq fixed :free) (eql fixed v))))
+      (when (and (not (vk-command-banned (first m)))
+                 (loop for (k v) on values by #'cddr
+                       always (let ((fixed (getf (second m) k :free))) (or (eq fixed :free) (eql fixed v)))))
         (when (or (null best) (< (vk-cost (first m)) (vk-cost (first best))))
           (setq best m))))
     (if best

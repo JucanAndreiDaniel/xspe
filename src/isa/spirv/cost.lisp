@@ -34,6 +34,11 @@
 ;;;; operation ucas emits at no cost (composites, copies) costs 0; any other
 ;;;; costs *SPV-UNPRICED-CLASS* (:idiv, the dearest emulated sequence of
 ;;;; ucas's ALU classes), so the matcher prefers what is priced.
+;;;;
+;;;; An instruction an off line of the driver bans names for the build's
+;;;; driver (src/isa/vk/bans.txt, DRIVER-BANNED) has no price: it is
+;;;; unavailable, as a class the model lacks is, so the matchers take another
+;;;; covering.
 
 (in-package :isa.spirv)
 
@@ -125,9 +130,12 @@
    (:int 64)) under MODEL, its class, and where the class comes from (:ucas,
    :added, :free, or :unpriced: the entry is *SPV-UNPRICED-CLASS*'s). CONST: the
    divisor of a division or remainder is a constant (its k class). The entry is
-   nil when MODEL lacks the class (an unavailable operation)."
+   nil when MODEL lacks the class or a driver ban holds on OP (an unavailable
+   operation; HOW is then :banned)."
   (multiple-value-bind (class factor) (spv-op-class op type model)
     (let ((name (spv-op-name op)) (how :ucas))
+      (when (driver-banned (if (consp op) :glsl :spirv) name)
+        (return-from spv-op-cost (values nil class :banned)))
       (when (and class const (member class '(:idiv :sdiv :irem :srem)))
         (setq class (cdr (assoc class '((:idiv . :idivk) (:sdiv . :sdivk) (:irem . :iremk)
                                         (:srem . :sremk))))))
