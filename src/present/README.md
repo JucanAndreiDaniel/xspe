@@ -40,9 +40,11 @@ and the PS2 show the pictures their display circuits make
 ### Textures for the shader translation
 
 Set 0 of the pipeline layout holds the textures: 20 combined image
-samplers, pushed per draw (`VK_KHR_push_descriptor`); binding u is RSX
-texture unit u (0..15 fragment, 16..19 vertex). An unset unit is a 1 x 1
-(0, 0, 0, 0) dummy of its kind (a plain 2D one for kind none).
+samplers, pushed per draw (`VK_KHR_push_descriptor`) or, on a build
+without it, written to a set of a per-frame pool (4096 sets, emptied when
+the frame begins) and bound per draw (`host-vkp-bind-textures`); binding u
+is RSX texture unit u (0..15 fragment, 16..19 vertex). An unset unit is a
+1 x 1 (0, 0, 0, 0) dummy of its kind (a plain 2D one for kind none).
 
 | Form | What |
 |---|---|

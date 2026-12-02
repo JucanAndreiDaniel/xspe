@@ -18,6 +18,8 @@ if(present_rsx)
     xspe_eval_test(present_trace ${present_lisp_pinned} ${present_t}/frame.lisp ${present_t}/trace.lisp)
     # a target whose surface format has no Vulkan format, named (noformat.lisp)
     xspe_eval_test(present_noformat ${present_lisp_pinned} ${present_t}/noformat.lisp)
+    # each draw's textures bound without push descriptors (textrace.lisp)
+    xspe_eval_test(present_textrace ${present_lisp_pinned} ${present_t}/texgpu.lisp ${present_t}/textrace.lisp)
 endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)

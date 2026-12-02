@@ -158,7 +158,7 @@ semantics on 80 samples with zeros, infinities, NaNs and denormals):
 | fragment inputs | WPOS FragCoord (y from the window height for a bottom-left origin); COL0 1, COL1 2 (the back colours 3 and 4 with two-sided lighting, by FrontFacing), clamped to [0, 1]; FOGC 5; TEX0..7 7..14; TEX8 15; TEX9 6; SSA ±1 from FrontFacing |
 | fragment outputs | colour targets from R0 R2 R3 R4 (H0 H4 H6 H8 for 16-bit exports); FragDepth from R1.z with depth export; the alpha test as a discard |
 | uniforms | set 1 binding 0: vertex constants c[0..511], parameters c[512] (point size, transform branch bits); set 1 binding 1: fragment parameters u[0] (alpha reference, window height), the program's constants from u[4]; dynamic offsets into the upload buffer, aligned to `minUniformBufferOffsetAlignment` |
-| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (push descriptors, `src/isel/rsxvktx.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
+| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (pushed, or a set of the frame's pool without push descriptors: `src/isel/rsxvktx.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
 
 ### Keys and caches
 

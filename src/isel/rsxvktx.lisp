@@ -530,25 +530,30 @@
   "the view and sampler of each unit in MASK (bit u: unit u; the programs' samples) for the
    coming draw: call before the rendering is begun"
   (declare (type present p) (type rsx rsx) (type u32 mask))
-  (when (vk-extension "VK_KHR_push_descriptor")
-    (let ((g (rsx-gfx rsx)))
-      (dotimes (u (present-units))
-        (when (logbitp u mask)
-          (present-prepare-unit p g u)))))
+  (let ((g (rsx-gfx rsx)))
+    (dotimes (u (present-units))
+      (when (logbitp u mask)
+        (present-prepare-unit p g u))))
   nil)
 
 (defun present-bind-textures (p rsx mask)
-  "push the bindings in MASK (bit u: unit u) of the prepared units for the draw (after the pipeline)"
+  "bind the units in MASK (bit u: unit u) of the prepared units for the draw
+   (after the pipeline): pushed (VK_KHR_push_descriptor), or as a set of
+   the frame's texture pool (host-vkp-bind-textures)"
   (declare (type present p) (type rsx rsx) (type u32 mask) (ignorable rsx))
   (let ((c *texcache*) (m (logand mask #xFFFFF)))
     (declare (type u32 m))
-    (when (vk-extension "VK_KHR_push_descriptor")
-      (dotimes (u (present-units))
-        (when (or (= (aref (tc-views c) u) 0) (= (aref (tc-samplers c) u) 0))
-          (setq m (logand m (lognot (ash 1 u))))))
-      (vk-emit-push-textures *present-arena* (pr-cb p) (pr-layout p) 0 m (tc-views c) (tc-samplers c)
-                             (tc-layouts c))
-      (vka-reset *present-arena*))
+    (dotimes (u (present-units))
+      (when (or (= (aref (tc-views c) u) 0) (= (aref (tc-samplers c) u) 0))
+        (setq m (logand m (lognot (ash 1 u))))))
+    (if (vk-extension "VK_KHR_push_descriptor")
+        (vk-emit-push-textures *present-arena* (pr-cb p) (pr-layout p) 0 m (tc-views c) (tc-samplers c)
+                               (tc-layouts c))
+        (let ((writes (vk-texture-writes *present-arena* m (tc-views c) (tc-samplers c) (tc-layouts c))))
+          (declare (type (unsigned-byte 64) writes))
+          (unless (= writes 0)
+            (host-vkp-bind-textures (pr-cb p) (pr-layout p) (logcount m) writes))))
+    (vka-reset *present-arena*)
     nil))
 
 (defun present-texture-view (u)

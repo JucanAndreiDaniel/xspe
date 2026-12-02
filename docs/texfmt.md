@@ -138,8 +138,10 @@ anisotropy, compare, border colour (custom where the device has it).
   rendered to), never a stale upload.
 * **Views** (2048) and **samplers** (128) are cached by their parameters.
 * **Bindings**: set 0 of the pipeline layout, 20 combined image samplers
-  pushed per draw (binding u = unit u: 0..15 fragment, 16..19 vertex); an
-  unset unit gets a 1 x 1 (0, 0, 0, 0) dummy of its kind.
+  pushed per draw, or written to a set of the frame's pool and bound where
+  the build has no `VK_KHR_push_descriptor` (binding u = unit u: 0..15
+  fragment, 16..19 vertex); an unset unit gets a 1 x 1 (0, 0, 0, 0) dummy
+  of its kind.
 
 ## Surfaces
 

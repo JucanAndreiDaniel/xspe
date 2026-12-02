@@ -20,7 +20,8 @@
  * store in guest memory. Every image's layout is tracked; host_vkp_image_use
  * moves it to what it is used as next (attachment, sampled, transfer).
  * The pipeline layout's set 0 is the texture set: 20 combined image
- * samplers, pushed per draw (VK_KHR_push_descriptor).
+ * samplers, pushed per draw (VK_KHR_push_descriptor) or, without it, a set
+ * of a per-frame pool written and bound per draw (host_vkp_bind_textures).
  *
  * Environment: KIT_VK_DEVICE=<n> (CTIL_ENV) picks a physical device (default: the
  * first discrete GPU); KIT_PRESENT_DUMP=<dir> writes every headless frame
@@ -89,13 +90,17 @@ static struct {
 	uint8_t *wb_ptr;
 	VkDescriptorSetLayout tex_layout;
 	int push_descriptor, custom_border;
+	/* without VK_KHR_push_descriptor: each draw's textures are a set of
+	   tex_pool, which frame_begin empties (one frame is in flight) */
+	VkDescriptorPool tex_pool;
+	uint32_t tex_sets;
 	VkBuffer up_buf;
 	VkDeviceMemory up_mem;
 	uint8_t *up_ptr;
 	VkPipelineLayout layout;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
 	   the upload buffer); set 0 is empty without push descriptors */
-	VkDescriptorSetLayout prog_layout, empty_layout;
+	VkDescriptorSetLayout prog_layout;
 	VkDescriptorPool dpool;
 	VkDescriptorSet prog_set;
 	/* the rasterizers' memory (host_vkp_raster_*): an R16_UINT storage image, the compute
@@ -523,14 +528,17 @@ static int make_swapchain(void)
 }
 #endif
 
-/* set 0 of the pipeline layout: TEXTURE_BINDINGS combined image samplers, pushed */
+/* the texture sets a frame may bind without push descriptors: its draws */
+#define TEXTURE_SETS 4096
+
+/* set 0 of the pipeline layout: TEXTURE_BINDINGS combined image samplers,
+   pushed (VK_KHR_push_descriptor) or, without it, a set of tex_pool written
+   and bound per draw (host_vkp_bind_textures) */
 static int make_texture_set_layout(void)
 {
 	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS];
 	VkDescriptorSetLayoutCreateInfo ci;
 	uint32_t i;
-	if (!P.push_descriptor)
-		return -1;
 	memset(b, 0, sizeof b);
 	for (i = 0; i < TEXTURE_BINDINGS; i++) {
 		b[i].binding = i;
@@ -540,10 +548,60 @@ static int make_texture_set_layout(void)
 	}
 	memset(&ci, 0, sizeof ci);
 	ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	ci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+	ci.flags = P.push_descriptor ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0;
 	ci.bindingCount = TEXTURE_BINDINGS;
 	ci.pBindings = b;
-	return vkCreateDescriptorSetLayout(P.dev, &ci, NULL, &P.tex_layout) == VK_SUCCESS ? 0 : -1;
+	if (vkCreateDescriptorSetLayout(P.dev, &ci, NULL, &P.tex_layout) != VK_SUCCESS)
+		return -1;
+	if (!P.push_descriptor) {
+		VkDescriptorPoolSize ps;
+		VkDescriptorPoolCreateInfo pi;
+		ps.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		ps.descriptorCount = TEXTURE_SETS * TEXTURE_BINDINGS;
+		memset(&pi, 0, sizeof pi);
+		pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		pi.maxSets = TEXTURE_SETS;
+		pi.poolSizeCount = 1;
+		pi.pPoolSizes = &ps;
+		if (vkCreateDescriptorPool(P.dev, &pi, NULL, &P.tex_pool) != VK_SUCCESS)
+			return -1;
+	}
+	return 0;
+}
+
+/* the textures of a draw without push descriptors: the N writes at WRITES
+   (VkWriteDescriptorSet, as for vkCmdPushDescriptorSetKHR) into a new set
+   of tex_pool, bound as set 0 of LAYOUT. A frame that draws more than
+   TEXTURE_SETS times with textures stops the presenter: its draws would
+   read textures that are not there */
+void CTIL_N(host_vkp_bind_textures)(uint64_t command_buffer, uint64_t layout, uint32_t n, uint64_t writes)
+{
+	VkDescriptorSetAllocateInfo ai;
+	VkDescriptorSet set;
+	VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)(uintptr_t)writes;
+	VkResult r;
+	uint32_t i;
+	if (P.push_descriptor) {
+		fprintf(stderr, "present: host_vkp_bind_textures with push descriptors (they are pushed)\n");
+		abort();
+	}
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	ai.descriptorPool = P.tex_pool;
+	ai.descriptorSetCount = 1;
+	ai.pSetLayouts = &P.tex_layout;
+	r = vkAllocateDescriptorSets(P.dev, &ai, &set);
+	if (r != VK_SUCCESS) {
+		fprintf(stderr, "present: texture set %u of this frame not allocated (%d): the pool holds %u\n",
+			(unsigned)P.tex_sets + 1, (int)r, (unsigned)TEXTURE_SETS);
+		abort();
+	}
+	P.tex_sets++;
+	for (i = 0; i < n; i++)
+		w[i].dstSet = set;
+	vkUpdateDescriptorSets(P.dev, n, w, 0, NULL);
+	vkCmdBindDescriptorSets((VkCommandBuffer)(uintptr_t)command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+		(VkPipelineLayout)(uintptr_t)layout, 0, 1, &set, 0, NULL);
 }
 
 /* set 1 of the pipeline layout, for translated RSX programs
@@ -701,15 +759,11 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		VkDescriptorSetLayout sets[2];
 		memset(&li, 0, sizeof li);
 		li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		if (make_texture_set_layout() == 0) {
-			sets[0] = P.tex_layout;     /* set 0: textures (src/present/texture.lisp) */
-		} else {
-			VkDescriptorSetLayoutCreateInfo ci;
-			memset(&ci, 0, sizeof ci);
-			ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-			vkCreateDescriptorSetLayout(P.dev, &ci, NULL, &P.empty_layout);
-			sets[0] = P.empty_layout;
+		if (make_texture_set_layout()) {
+			fail("the texture set layout", VK_ERROR_INITIALIZATION_FAILED);
+			return -1;
 		}
+		sets[0] = P.tex_layout;             /* set 0: textures (src/isel/rsxvktx.lisp) */
 		if (make_program_set())
 			return -1;
 		sets[1] = P.prog_layout;            /* set 1: the programs' constants (src/present/program.lisp) */
@@ -770,8 +824,8 @@ void CTIL_N(host_vkp_close)(void)
 	vkDestroyPipelineLayout(P.dev, P.layout, NULL);
 	vkDestroyDescriptorPool(P.dev, P.dpool, NULL);
 	vkDestroyDescriptorSetLayout(P.dev, P.prog_layout, NULL);
-	if (P.empty_layout)
-		vkDestroyDescriptorSetLayout(P.dev, P.empty_layout, NULL);
+	if (P.tex_pool)
+		vkDestroyDescriptorPool(P.dev, P.tex_pool, NULL);
 	if (P.tex_layout)
 		vkDestroyDescriptorSetLayout(P.dev, P.tex_layout, NULL);
 	vkDestroyFence(P.dev, P.fence, NULL);
@@ -940,6 +994,11 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		vkWaitForFences(P.dev, 1, &P.fence, VK_TRUE, UINT64_MAX);
 		vkResetFences(P.dev, 1, &P.fence);
 		P.submitted = 0;
+	}
+	/* the last frame's texture sets are free again */
+	if (P.tex_pool) {
+		vkResetDescriptorPool(P.dev, P.tex_pool, 0);
+		P.tex_sets = 0;
 	}
 	vkResetCommandBuffer(P.cb, 0);
 	memset(&bi, 0, sizeof bi);

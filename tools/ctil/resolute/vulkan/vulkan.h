@@ -67,6 +67,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode);
 void CTIL_N(host_vkp_close)(void);
 uint64_t CTIL_N(host_vkp_device)(void);
 uint64_t CTIL_N(host_vkp_pipeline_layout)(void);
+void CTIL_N(host_vkp_bind_textures)(uint64_t command_buffer, uint64_t layout, uint32_t n, uint64_t writes);
 int32_t CTIL_N(host_vkp_poll)(void);
 uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format);
 uint64_t CTIL_N(host_vkp_image_view)(uint32_t image);

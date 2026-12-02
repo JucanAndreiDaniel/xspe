@@ -127,10 +127,12 @@
         (vk-read a VkImageView out)
         0)))
 
-(defun vk-emit-push-textures (a cb layout set mask views samplers layouts)
-  "push the combined image samplers of the bindings in MASK (bit b: binding b) of set SET:
-   VIEWS, SAMPLERS and image LAYOUTS (VkImageLayout) per binding"
-  (declare (type vk-arena a) (type (unsigned-byte 64) cb layout) (type u32 set mask)
+(defun vk-texture-writes (a mask views samplers layouts)
+  "-> the VkWriteDescriptorSet (in A) of the combined image samplers of the
+   bindings in MASK (bit b: binding b): VIEWS, SAMPLERS and image LAYOUTS
+   (VkImageLayout) per binding, their set left to who writes them; 0 when
+   MASK is empty or A is full"
+  (declare (type vk-arena a) (type u32 mask)
            (type (simple-array (unsigned-byte 64) (20)) views samplers)
            (type (simple-array (unsigned-byte 32) (20)) layouts))
   (let* ((n (logcount mask))
@@ -139,7 +141,7 @@
          (k 0))
     (declare (type u32 k))
     (when (or (= n 0) (= (vka-overflow a) 1))
-      (return-from vk-emit-push-textures nil))
+      (return-from vk-texture-writes 0))
     (dotimes (b 20)
       (when (logbitp b mask)
         (let ((info (vk-elt VkDescriptorImageInfo infos k)))
@@ -150,7 +152,19 @@
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                   :p-image-info info)
           (setq k (+ k 1)))))
-    (host-vk-cmd-push-descriptor-set cb (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) layout set n writes)))
+    writes))
+
+(defun vk-emit-push-textures (a cb layout set mask views samplers layouts)
+  "push the combined image samplers of the bindings in MASK (bit b: binding b) of set SET:
+   VIEWS, SAMPLERS and image LAYOUTS (VkImageLayout) per binding (VK_KHR_push_descriptor)"
+  (declare (type vk-arena a) (type (unsigned-byte 64) cb layout) (type u32 set mask)
+           (type (simple-array (unsigned-byte 64) (20)) views samplers)
+           (type (simple-array (unsigned-byte 32) (20)) layouts))
+  (let ((writes (vk-texture-writes a mask views samplers layouts)))
+    (declare (type (unsigned-byte 64) writes))
+    (unless (= writes 0)
+      (host-vk-cmd-push-descriptor-set cb (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) layout set
+                                       (logcount mask) writes))))
 
 (defun vk-destroy-sampler (device sampler)
   (declare (type (unsigned-byte 64) device sampler))

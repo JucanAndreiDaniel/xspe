@@ -342,3 +342,16 @@
   (:cost :create)
   (vk-out module 0 (logior #x5E00000000 (vk-in info :code-size)))
   (vk-value VK_SUCCESS))
+
+(defvk vkCreateImageView (device info allocator view)
+  "in the model a view is its format and view type, tagged"
+  (:cost :create)
+  (vk-out view 0 (logior #x1E00000000 (ash (vk-in info :view-type) 16) (vk-in info :format)))
+  (vk-value VK_SUCCESS))
+
+(defvk vkCreateSampler (device info allocator sampler)
+  "in the model a sampler is its filters and first address mode, tagged"
+  (:cost :create)
+  (vk-out sampler 0 (logior #x5A00000000 (ash (vk-in info :mag-filter) 8) (ash (vk-in info :min-filter) 4)
+                            (vk-in info :address-mode-u)))
+  (vk-value VK_SUCCESS))

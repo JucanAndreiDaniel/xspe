@@ -12,6 +12,8 @@
 
 (defvar *present-trace* nil "print each reference call of the device layer")
 (defvar *ref-images* 0)
+(defvar *ref-texture-binds* 0 "host-vkp-bind-textures calls since the last open")
+(defvar *ref-texture-bindings* 0 "the bindings they wrote")
 
 (defun present-ref-trace (name &rest args)
   (when *present-trace*
@@ -20,7 +22,7 @@
 ;; MODE 0: a window when a display is there (and the build has SDL3), else
 ;; offscreen; 1: a window; 2: offscreen. -> 0, or a negative error
 (defhost host-vkp-open ((width u32) (height u32) (mode u32)) s32
-  (setq *ref-images* 0)
+  (setq *ref-images* 0 *ref-texture-binds* 0 *ref-texture-bindings* 0)
   (present-ref-trace "open" width height mode)
   0)
 
@@ -30,6 +32,13 @@
 
 (defhost host-vkp-device () u64 #xDE71CE)
 (defhost host-vkp-pipeline-layout () u64 #x1A70)
+
+;; without VK_KHR_push_descriptor: the N VkWriteDescriptorSet at WRITES into a
+;; new set of the frame's texture pool, bound as set 0 of LAYOUT
+(defhost host-vkp-bind-textures ((command-buffer u64) (layout u64) (n u32) (writes u64)) nil
+  (setq *ref-texture-binds* (+ *ref-texture-binds* 1) *ref-texture-bindings* (+ *ref-texture-bindings* n))
+  (present-ref-trace "bind-textures" n)
+  nil)
 
 ;; the window's events -> 1 once it was asked to close
 (defhost host-vkp-poll () s32 0)
