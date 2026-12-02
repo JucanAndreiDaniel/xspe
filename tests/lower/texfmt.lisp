@@ -1,7 +1,8 @@
 ;; Texel formats lowered to C (after src/core, the RSX and Vulkan areas):
 ;; the conversions the plans derive, run on known guest words; Morton
-;; order against a linear walk; the RSX texture registers decoded; a
-;; counter whose count is wider than 64 bits (a ctil fix).
+;; order against a linear walk; the RSX texture registers decoded, and
+;; what the bilinear shape's draw check says of them; a counter whose count
+;; is wider than 64 bits (a ctil fix).
 
 (in-package :isa.vk)
 
@@ -125,6 +126,16 @@
   (isa.rsx:rsx-method *r* #x1A18 rect)
   (isa.rsx:rsx-method *r* #x1840 control3))
 
+;; GFX-BILINEAR-REFUSAL (format.lisp) on unit 0 as the RSX's registers set it, for a program
+;; whose texture is 13 x 7: 0 taken, else the broken condition's code (*BILINEAR-REFUSALS*)
+(defun t-bilinear (label format address filter control0 rect)
+  (declare (type u32 format address filter control0 rect))
+  (t-texture format address control0 #xAAE4 filter rect 0)
+  (host-write-string label)
+  (host-write-string ": bilinear refusal ")
+  (host-write-udec (gfx-bilinear-refusal (isa.rsx:rsx-gfx *r*) 0 (int-to-f :f32 :rne 13) (int-to-f :f32 :rne 7)))
+  (host-newline))
+
 (define-entry main "main" ()
   ;; guest words: A1R5G5B5 #x8421 (A 1, R 1, G 1, B 1); A8R8G8B8 #x11223344; R6G5B5 #xFC00
   ;; (R all ones); DEPTH24_D8 #xFFFFFF00; half 1.0, -2.0; CMP x 1.0 y -1.0 z 0
@@ -172,6 +183,21 @@
   (host-write-string "face ")
   (host-write-udec (isa.rsx:rsx-texture-face-bytes #x10086 1 16 16 1 0 0 3))
   (host-newline)
+  ;; A8R8G8B8 13 x 7, one level, nearest (min 1, mag 1), repeated (1): what the bilinear shape
+  ;; assumes; then one register changed at a time
+  (let ((fmt (logior 1 8 (ash 2 4) (ash #x85 8) (ash 1 16))) (wrap (logior 1 (ash 1 8) (ash 1 16)))
+        (near (logior (ash 1 16) (ash 1 24))) (on (ash 1 31)) (rect (logior (ash 13 16) 7)))
+    (declare (type u32 fmt wrap near on rect))
+    (t-bilinear "A8R8G8B8 13x7 nearest repeat" fmt wrap near on rect)
+    (t-bilinear "16x7" fmt wrap near on (logior (ash 16 16) 7))
+    (t-bilinear "W32Z32Y32X32_FLOAT" (logior 1 8 (ash 2 4) (ash #x9B 8) (ash 1 16)) wrap near on rect)
+    (t-bilinear "4 levels, nearest mipmap" (logior 1 8 (ash 2 4) (ash #x85 8) (ash 4 16)) wrap
+                (logior (ash 3 16) (ash 1 24)) on rect)
+    (t-bilinear "linear magnification" fmt wrap (logior (ash 1 16) (ash 2 24)) on rect)
+    (t-bilinear "clamp to edge across" fmt (logior 3 (ash 1 8) (ash 1 16)) near on rect)
+    (t-bilinear "unnormalized" (logior 1 8 (ash 2 4) (ash (logior #x85 #x40) 8) (ash 1 16)) wrap near on rect)
+    (t-bilinear "red signed" fmt wrap (logior near (ash 4 28)) on rect)
+    (t-bilinear "alpha kill" fmt wrap near (logior on 4) rect))
   ;; a counter whose count is a 96-bit product (ctil once made it one bit wide)
   (let ((n 0) (k (t-wide 2 3 1)))
     (declare (type u32 n))

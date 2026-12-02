@@ -6,4 +6,36 @@ the same host operations: yes
 64 random R0: 0 lanes differ from the interpreter
 x + floor(x) as x - floor(x): refused, at x 80000000
 a + -b = a - b for any a, b (every pair of special values): holds
+
+subTexelPrecisionBits of this build: 4, so its bilinear shape: none (taken from 8 bits only)
+the hand-filtering program without the shape: R0.x to R0.w each cost 682600, samples 4, other operations 114
+with the 8-bit shape: R0.x to R0.w each cost 28500, samples 1, other operations 0
+taps on corners: R0.x to R0.w each cost 650552, samples 4, other operations 106
+a step of 1/12 on a 13-texel row: R0.x to R0.w each cost 682600, samples 4, other operations 114
+  its pattern matches; the shape is refused
+8-bit weights, 1000 cases: the largest difference 0.51 steps; every case within 2^-8 of its taps' range
+4-bit weights, 1000 cases: the largest difference 8.22 steps; beyond 2^-8 of its taps' range first on 7x11 texels at u 3F81B800 v 3F8CC800, lane 0: by hand 3F070835, linear 3F04C8C9
+unit 3 as the program assumes: taken
+unit 3 remapped B G R A (a swizzle: affine): taken
+unit 3 with BX2 on every channel (affine): taken
+unit 3 four levels, the mipmap mode none: taken
+unit 3 a cube texture: refused, not an enabled 2D texture
+unit 3 disabled: refused, not an enabled 2D texture
+unit 3 a W32Z32Y32X32 float texture: refused, a format not wholly UNORM (float, depth, signed, integer, block-compressed)
+unit 3 a DEPTH24_D8 texture: refused, a format not wholly UNORM (float, depth, signed, integer, block-compressed)
+unit 3 a DXT1 texture: refused, a format not wholly UNORM (float, depth, signed, integer, block-compressed)
+unit 3 a HILO_S8 texture: refused, a format not wholly UNORM (float, depth, signed, integer, block-compressed)
+unit 3 16 texels wide: refused, a size other than the program's
+unit 3 four levels, the mipmap mode nearest: refused, more than one mipmap level
+unit 3 a linear magnification filter: refused, a filter other than nearest
+unit 3 a linear minification filter: refused, a filter other than nearest
+unit 3 clamped to the edge across: refused, an address mode other than repeat, the one the sampling meanings describe
+unit 3 with border texels: refused, border texels
+unit 3 with a depth compare: refused, a depth compare
+unit 3 unnormalized: refused, unnormalized coordinates
+unit 3 its red read as signed: refused, channels read as signed
+unit 3 sRGB: refused, sRGB channels (a device may convert them after filtering)
+unit 3 sRGB converted by the shader: refused, sRGB channels (a device may convert them after filtering)
+unit 3 with alpha kill: refused, alpha kill
+unit 3 with texels stored as 0 discarded: refused, texels stored as 0 discarded
 [exit 0]

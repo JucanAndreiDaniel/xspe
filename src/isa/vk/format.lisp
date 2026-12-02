@@ -239,6 +239,91 @@
                 (fadd :f32 :rne (fmul :f32 :rne (fmul :f32 :rne na b) r) (fmul :f32 :rne (fmul :f32 :rne a b) s)))
           t00 t10 t01 t11)))
 
+;;; ---- a draw's unit as the bilinear shape assumes it ----------------------------------------------
+;;; The bilinear shape (src/isel/rsxspvshape.lisp) takes four nearest
+;;; samples at texel centres, weighted by hand, for one linear sample of
+;;; the same unit. Its check holds on the meanings above: a repeated 2D
+;;; texture of UNORM channels, as large as the program says, each tap the
+;;; texel as its format decodes it. A draw holds it when its unit is that:
+;;; GFX-BILINEAR-REFUSAL names the first condition it breaks. What is done
+;;; to a tap stays allowed where it is affine, as a weighted sum is: the
+;;; swizzle and BX2 (x * 2 - 1); the rest refuses.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *bilinear-refusals*
+    '((:kind "not an enabled 2D texture")
+      (:format "a format not wholly UNORM (float, depth, signed, integer, block-compressed)")
+      (:size "a size other than the program's")
+      (:mipmaps "more than one mipmap level")
+      (:filter "a filter other than nearest")
+      (:address "an address mode other than repeat, the one the sampling meanings describe")
+      (:border "border texels")
+      (:compare "a depth compare")
+      (:unnormalized "unnormalized coordinates")
+      (:signed "channels read as signed")
+      (:srgb "sRGB channels (a device may convert them after filtering)")
+      (:alpha-kill "alpha kill")
+      (:zero-discard "texels stored as 0 discarded"))
+    "why a draw's unit cannot take the bilinear shape, in GFX-BILINEAR-REFUSAL's order: (reason
+     text), the code of the k-th k + 1")
+
+  (defun texfmt-unorm-codes ()
+    "the codes of the plain formats (no codec) whose every channel is a UNORM field or a
+     constant, none of them a depth or stencil field"
+    (loop for f in core::*texfmts*
+          for ch = (core::texfmt-meaning-channels f)
+          when (and (null (core::tf-codec f)) (core::texfmt-texel-form f 'ea) (some #'symbolp ch)
+                    (every (lambda (c)
+                             (or (eql c 0) (eql c 1)
+                                 (and (not (member (symbol-name c) '("D" "S") :test #'string=))
+                                      (string= (symbol-name (third (core::texfmt-field f c))) "UNORM"))))
+                           ch))
+            collect (core::tf-code f))))
+
+(defmacro bilinear-refusal (reason)
+  "the code of REASON (*BILINEAR-REFUSALS*)"
+  (+ 1 (position reason *bilinear-refusals* :key #'first)))
+
+(defmacro define-texfmt-unorm-p ()
+  `(defun texfmt-unorm-p (code)
+     "1 when every channel of format CODE is a UNORM field or a constant (TEXFMT-UNORM-CODES)"
+     (declare (type u32 code))
+     (case code (,(texfmt-unorm-codes) 1) (otherwise 0))))
+(define-texfmt-unorm-p)
+
+(defun gfx-bilinear-refusal (g unit width height)
+  "0 when unit UNIT of the draw's state G samples as the bilinear shape assumes, for a program
+   whose texture is WIDTH x HEIGHT texels (single-float bits); else the code of the first
+   condition it breaks (BILINEAR-REFUSAL)"
+  (declare (type gfx g) (type u8 unit) (type u32 width height))
+  (let ((control (gfx-ref g texture unit control)))
+    (cond ((or (= (gfx-ref g texture unit enable) 0)
+               (/= (gfx-ref g texture unit kind) (gfx-code texture-kind d2)))
+           (bilinear-refusal :kind))
+          ((= (texfmt-unorm-p (gfx-ref g texture unit format)) 0) (bilinear-refusal :format))
+          ((or (/= width (int-to-f :f32 :rne (gfx-ref g texture unit width)))
+               (/= height (int-to-f :f32 :rne (gfx-ref g texture unit height))))
+           (bilinear-refusal :size))
+          ((and (> (gfx-ref g texture unit levels) 1)
+                (/= (gfx-ref g sampler unit mipmap-mode) (gfx-code mipmap-mode none)))
+           (bilinear-refusal :mipmaps))
+          ((or (/= (gfx-ref g sampler unit min-filter) (gfx-code filter nearest))
+               (/= (gfx-ref g sampler unit mag-filter) (gfx-code filter nearest)))
+           (bilinear-refusal :filter))
+          ((or (/= (gfx-ref g sampler unit address-u) (gfx-code address-mode repeat))
+               (/= (gfx-ref g sampler unit address-v) (gfx-code address-mode repeat)))
+           (bilinear-refusal :address))
+          ((= (gfx-ref g texture unit border) 1) (bilinear-refusal :border))
+          ((= (gfx-ref g sampler unit compare-enable) 1) (bilinear-refusal :compare))
+          ;; CONTROL: the presenter's (src/present/README.md, present-texture-control)
+          ((or (= (gfx-ref g texture unit unnormalized) 1) (= (ldb (byte 1 12) control) 1))
+           (bilinear-refusal :unnormalized))
+          ((/= (ldb (byte 4 4) control) 0) (bilinear-refusal :signed))
+          ((or (/= (gfx-ref g texture unit srgb) 0) (/= (ldb (byte 4 8) control) 0)) (bilinear-refusal :srgb))
+          ((= (ldb (byte 1 13) control) 1) (bilinear-refusal :alpha-kill))
+          ((= (gfx-ref g texture unit zero-discard) 1) (bilinear-refusal :zero-discard))
+          (t 0))))
+
 (defgfxread write-back ((format u32) (address u32))
   "a render target's pixel of guest surface format FORMAT, stored at ADDRESS, as the guest
    reads it back: its canonical value"

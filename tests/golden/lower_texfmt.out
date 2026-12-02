@@ -19,4 +19,13 @@ DEPTH16 cube compare: enable 1 kind 5 format 10092 layout 1 size 16x16x1 levels 
 DXT1 3D: enable 1 kind 2 format 10086 layout 0 size 16x16x4 levels 3 swizzle 3456 srgb 0 control 0000
   sampler: wrap 222 min 0 mag 0 mip 2 lod 00000000 00000000 bias 00000000 aniso 3F800000 compare 00
 level offsets DXT1 16x16x4 3 levels: 0 512 576 face 256
+A8R8G8B8 13x7 nearest repeat: bilinear refusal 0
+16x7: bilinear refusal 3
+W32Z32Y32X32_FLOAT: bilinear refusal 2
+4 levels, nearest mipmap: bilinear refusal 4
+linear magnification: bilinear refusal 5
+clamp to edge across: bilinear refusal 6
+unnormalized: bilinear refusal 9
+red signed: bilinear refusal 10
+alpha kill: bilinear refusal 12
 wide count 6
