@@ -5,7 +5,7 @@
 (in-package :isa.rsx)
 
 (defconstant +fb0+ #xC0000000)          ; display buffer 0: local offset 0, 8x4, pitch 32
-(defconstant +fb1+ #xC0001000)          ; display buffer 1: local offset #x1000
+(defconstant +fb1+ #xC0001000)          ; display buffer 1: local offset #x1000, 7x4 (an odd width)
 
 (defparameter *source*
   `(f0
@@ -45,7 +45,7 @@
 (dotimes (i 8) (mem-write 8 (+ +io-base+ #x8000 i) (+ #xA0 i)) (mem-write 8 (+ +io-base+ #x8010 i) (+ #xB0 i)))
 (dotimes (b 2)
   (setf (aref (rsx-display-offset *rsx*) b) (* b #x1000) (aref (rsx-display-pitch *rsx*) b) 32
-        (aref (rsx-display-width *rsx*) b) 8 (aref (rsx-display-height *rsx*) b) 4))
+        (aref (rsx-display-width *rsx*) b) (- 8 b) (aref (rsx-display-height *rsx*) b) 4))
 (setf (rsx-display-count *rsx*) 2)
 
 (defun counts (what)
@@ -60,7 +60,7 @@
 (counts "the PPU's pixel, a clear and a draw")
 (set-put (at 'f3)) (run *rsx*)
 (counts "two copies into buffer 1")
-(mem-write 32 (+ +fb1+ 12) #x0000FF00)
+(mem-write 32 (+ +fb1+ 24) #x0000FF00)                      ; the last pixel of the row: x 6
 (set-put (at 'f4)) (run *rsx*)
 (counts "a copy elsewhere, the PPU's pixel in buffer 1")
 (set-put (at 'done)) (run *rsx*)
