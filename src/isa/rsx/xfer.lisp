@@ -30,6 +30,7 @@
         (length (mreg NV0039_LINE_LENGTH_IN)))
     (dotimes (line (mreg NV0039_LINE_COUNT))
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
+        (rsx-display-wrote rsx dst length)
         (dotimes (b length)
           (mem-write 8 (+ dst b) (mem-read 8 (+ src b))))))
     (setf (rsx-transfers rsx) (wrap 32 (+ (rsx-transfers rsx) 1)))))
@@ -61,8 +62,11 @@
   (let* ((point (mreg NV308A_POINT))
          (bpp (if (= (mreg NV3062_SET_COLOR_FORMAT) 4) 2 4))
          (base (rsx-address rsx (mreg NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN) (mreg NV3062_SET_OFFSET_DESTIN)))
-         (row (wrap 32 (+ base (* (ldb (byte 16 16) point) (ldb (byte 16 16) (mreg NV3062_SET_PITCH)))))))
-    (mem-write 32 (+ row (* (ldb (byte 16 0) point) bpp) (* 4 i)) value)))
+         (row (wrap 32 (+ base (* (ldb (byte 16 16) point) (ldb (byte 16 16) (mreg NV3062_SET_PITCH))))))
+         (at (wrap 32 (+ row (* (ldb (byte 16 0) point) bpp) (* 4 i)))))
+    (when (= i 0) (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))
+    (rsx-display-wrote rsx at 4)
+    (mem-write 32 at value)))
 
 ;;; ---- NV3089: scaled image from memory ------------------------------------------------------------------
 
@@ -80,4 +84,4 @@
 
 (defmethod-rsx NV3089_IMAGE_IN #xC40C (value)
   "starts the scaled blit: TODO (sampling, format conversion, swizzled destinations)"
-  (setf (rsx-transfers rsx) (wrap 32 (+ (rsx-transfers rsx) 1))))
+  (setf (rsx-blits rsx) (wrap 32 (+ (rsx-blits rsx) 1))))

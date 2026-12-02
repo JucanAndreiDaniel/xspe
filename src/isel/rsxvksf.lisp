@@ -83,6 +83,7 @@
            (b (ldb (byte 3 0) (rsx-flip-buffer rsx)))
            (pitch (aref (rsx-display-pitch rsx) b)) (address (wrap 32 (aref (pr-target-address p) i)))
            (w (aref (pr-target-width p) i)) (swap (present-surface-transform code)))
+      (rsx-display-wrote rsx address (* (aref (pr-target-height p) i) (max pitch (* w bytes))))
       (dotimes (y (aref (pr-target-height p) i))
         (host-vkp-get-guest (wrap 32 (+ address (* y (max pitch (* w bytes))))) (* y w bytes) (* w bytes) swap))))
   nil)

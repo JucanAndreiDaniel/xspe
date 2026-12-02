@@ -97,11 +97,19 @@ within 5 s of the signal ends anyway, and a second signal ends it at once.
 It ends with a summary:
 
 ```
-run: instructions 1164000000, threads 15, flips 300, draws 0, clears 0
+run: instructions 1164000000, threads 15, flips 300, draws 0, clears 0, transfers 0, blits 0, frames the CPU wrote 0
 run: todo calls 0, unknown calls 0
 run: virtual 11.64 s, real 9.39 s; fps emulated 25.76, real 31.94; 123 M instructions/s
 run: blocks 69411, entered 153025937, native 356701, interpreted 365554
 ```
+
+The first line's counts come from the RSX, with or without a presenter:
+*draws* and *clears* the 3D engine's, *transfers* the NV0039 copies, *blits*
+the NV308A uploads and NV3089 scaled blits, and *frames the CPU wrote* the
+flips that show a display buffer whose bytes changed since its previous flip
+with no RSX write into it (a PPU thread's or an SPU's: a frame not drawn by
+the RSX). Two lines follow when they apply: `run: first draw in frame N`
+and `run: first flip showing more than one colour: N`.
 
 *todo calls* counts calls of HLE functions and syscalls that have no body
 yet, and *unknown calls* counts calls of imports or syscalls the HLE does
