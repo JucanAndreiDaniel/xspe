@@ -276,7 +276,8 @@
       (host-write-string " pc ")
       (host-write-hex (ppu-pc (thr-cpu i)) 8)
       (host-newline)))
-  (spu-report))
+  (spu-report)
+  (gcm-report))
 
 (defun sched-run (boot max)
   "run the process's threads for at most MAX instructions -> the number

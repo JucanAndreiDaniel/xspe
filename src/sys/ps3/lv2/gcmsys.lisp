@@ -767,3 +767,13 @@
   "cellGcmDumpGraphicsError" "cellGcmSortRemapEaIoAddress" "cellGcmInitCursor"
   "cellGcmSetCursorPosition" "cellGcmSetCursorDisable" "cellGcmSetCursorEnable" "cellGcmUpdateCursor"
   "cellGcmSetCursorImageOffset" "cellGcmGetDisplayBufferByFlipIndex")
+
+(defun gcm-report ()
+  "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"
+  (let* ((rsx *gcm-rsx*) (control (rsx-control rsx)))
+    (unless (= control 0)
+      (let* ((get (mem-read 32 (+ control 4))) (ea (rsx-io rsx (wrap 32 (- get 8)))))
+        (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8) " status " (udec (rsx-status rsx))
+                 " commands " (udec (rsx-commands rsx)) " words from get-8 " (hex (mem-read 32 ea) 8) " "
+                 (hex (mem-read 32 (+ ea 4)) 8) " " (hex (mem-read 32 (+ ea 8)) 8) " " (hex (mem-read 32 (+ ea 12)) 8) " "
+                 (hex (mem-read 32 (+ ea 16)) 8) " " (hex (mem-read 32 (+ ea 20)) 8))))))
