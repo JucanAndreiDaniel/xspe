@@ -57,6 +57,8 @@ struct target {
 	uint32_t extent, layers, levels, flags;  /* textures: depth (3D), layers, levels, host_vkp_texture flags */
 };
 
+#define RASTER_PIPES 8 /* the rasterizers' compute pipelines kept (raster.lisp makes 4) */
+
 static struct {
 	int open, window;
 	VkInstance inst;
@@ -112,6 +114,8 @@ static struct {
 	VkPipelineLayout raster_layout;
 	VkDescriptorPool raster_pool;
 	VkDescriptorSet raster_set;
+	VkPipeline raster_pipes[RASTER_PIPES]; /* the compute pipelines made, destroyed at close */
+	uint32_t nraster_pipes;
 } P;
 
 static void fail(const char *what, VkResult r)
@@ -820,6 +824,8 @@ void CTIL_N(host_vkp_close)(void)
 	vkDestroyBuffer(P.dev, P.wb_buf, NULL);
 	vkFreeMemory(P.dev, P.wb_mem, NULL);
 	destroy_image(&P.raster);
+	for (i = 0; i < P.nraster_pipes; i++)
+		vkDestroyPipeline(P.dev, P.raster_pipes[i], NULL);
 	if (P.raster_layout) {
 		vkDestroyPipelineLayout(P.dev, P.raster_layout, NULL);
 		vkDestroyDescriptorPool(P.dev, P.raster_pool, NULL);
@@ -1520,7 +1526,8 @@ uint64_t CTIL_N(host_vkp_raster_layout)(void)
 	return (uint64_t)(uintptr_t)P.raster_layout;
 }
 
-/* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure */
+/* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure.
+   MODULE is the call's to destroy, made into a pipeline or not; the pipeline lives until close */
 uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 {
 	VkComputePipelineCreateInfo ci;
@@ -1528,6 +1535,14 @@ uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 	VkResult r;
 	if (!P.raster_layout || !module) {
 		fprintf(stderr, "present: raster pipeline: no %s\n", module ? "layout" : "shader module");
+		if (module && P.dev)
+			vkDestroyShaderModule(P.dev, (VkShaderModule)(uintptr_t)module, NULL);
+		return 0;
+	}
+	if (P.nraster_pipes == RASTER_PIPES) {
+		fprintf(stderr, "present: raster pipeline: %u kept already, all there is room for; this one not made\n",
+			(unsigned)P.nraster_pipes);
+		vkDestroyShaderModule(P.dev, (VkShaderModule)(uintptr_t)module, NULL);
 		return 0;
 	}
 	memset(&ci, 0, sizeof ci);
@@ -1538,10 +1553,12 @@ uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 	ci.stage.pName = "main";
 	ci.layout = P.raster_layout;
 	r = vkCreateComputePipelines(P.dev, VK_NULL_HANDLE, 1, &ci, NULL, &pipe);
+	vkDestroyShaderModule(P.dev, ci.stage.module, NULL);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateComputePipelines", r);
 		return 0;
 	}
+	P.raster_pipes[P.nraster_pipes++] = pipe;
 	return (uint64_t)(uintptr_t)pipe;
 }
 

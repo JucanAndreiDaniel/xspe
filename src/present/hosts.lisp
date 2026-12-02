@@ -180,7 +180,8 @@
   (present-ref-trace "raster-open" width height)
   0)
 
-;; a compute pipeline of shader MODULE in the raster layout -> its handle, 0 on failure
+;; a compute pipeline of shader MODULE in the raster layout -> its handle, 0 on failure; it
+;; destroys MODULE, and the pipeline lives until the presenter closes
 (defhost host-vkp-raster-pipeline ((module u64)) u64
   (present-ref-trace "raster-pipeline")
   #x7A57)
