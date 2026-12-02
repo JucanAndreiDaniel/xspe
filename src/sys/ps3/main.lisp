@@ -246,9 +246,15 @@
   "the run's summary lines"
   (declare (type u64 real-us))
   (let ((virtual (clock-now)) (n (flips)))
+    ;; what made the frames, from the RSX itself: with --no-gpu the presenter counts nothing
     (say 0 "run: instructions " (udec *run-total*) ", threads " (udec *thr-created*)
-         ", flips " (udec n) ", draws " (udec (present:pr-draws present:*present*))
-         ", clears " (udec (present:pr-clears present:*present*)))
+         ", flips " (udec n) ", draws " (udec (isa.rsx:rsx-draws *gcm-rsx*))
+         ", clears " (udec (isa.rsx:rsx-clears *gcm-rsx*)) ", transfers " (udec (isa.rsx:rsx-transfers *gcm-rsx*))
+         ", blits " (udec (isa.rsx:rsx-blits *gcm-rsx*)) ", frames the CPU wrote " (udec (isa.rsx:rsx-cpu-frames *gcm-rsx*)))
+    (unless (= (isa.rsx:rsx-first-draw *gcm-rsx*) 0)
+      (say 0 "run: first draw in frame " (udec (isa.rsx:rsx-first-draw *gcm-rsx*))))
+    (unless (= (isa.rsx:rsx-first-content *gcm-rsx*) 0)
+      (say 0 "run: first flip showing more than one colour: " (udec (isa.rsx:rsx-first-content *gcm-rsx*))))
     (say 0 "run: todo calls " (udec *run-todo*) ", unknown calls " (udec *run-unknown*))
     (host-write-string "run: virtual ")
     (say-hundredths (ratio100 virtual 1000000))

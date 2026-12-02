@@ -1,0 +1,13 @@
+ran 1 commands: idle, get 1008 put 1008
+a buffer of one colour: flips 1 transfers 0 blits 0 draws 0 clears 0 first draw 0 first content 0 cpu frames 0
+ran 6 commands: idle, get 1038 put 1038
+the PPU's pixel, a clear and a draw: flips 2 transfers 0 blits 0 draws 1 clears 1 first draw 2 first content 2 cpu frames 1
+ran 5 commands: idle, get 109C put 109C
+two copies into buffer 1: flips 4 transfers 2 blits 0 draws 1 clears 1 first draw 2 first content 2 cpu frames 1
+ran 3 commands: idle, get 10D4 put 10D4
+a copy elsewhere, the PPU's pixel in buffer 1: flips 5 transfers 3 blits 0 draws 1 clears 1 first draw 2 first content 2 cpu frames 2
+ran 7 commands: idle, get 1124 put 1124
+an upload into buffer 0, a scaled blit: flips 7 transfers 3 blits 2 draws 1 clears 1 first draw 2 first content 2 cpu frames 2
+buffer 0 row 1: 11223344 55667788
+after a reset: flips 0 transfers 0 blits 0 draws 0 clears 0 first draw 0 first content 0 cpu frames 0
+[exit 0]

@@ -97,7 +97,20 @@
    :type (simple-array (unsigned-byte 32) (16)))
   (user-head 0 :type u8)
   (user-count 0 :type u8)
-  (transfers 0 :type u32))
+  ;; what made the frames, presenter or not: copies, blits, draws, clears,
+  ;; and the display buffers' bytes at each flip
+  (transfers 0 :type u32)               ; NV0039 copies
+  (blits 0 :type u32)                   ; NV308A uploads (a run of COLOR words), NV3089 scaled blits
+  (draws 0 :type u32)
+  (clears 0 :type u32)
+  (first-draw 0 :type u32)              ; the frame (flips + 1) of the first draw, 0 none
+  (first-content 0 :type u32)           ; the first flip (1 the first) showing more than one colour, 0 none
+  (cpu-frames 0 :type u32)              ; flips showing bytes changed since that buffer's last flip, no RSX write into it
+  (display-hash (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (display-written (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))  ; RSX writes into buffer i since its last flip
+  (display-shown 0 :type u8))           ; bit i: buffer i was flipped, DISPLAY-HASH holds its bytes
 
 ;; a machine as MAKE-RSX makes it, in place (the HLE's RSX is a global)
 (defmacro rsx-fill (array n value)
@@ -126,12 +139,16 @@
      (rsx-fill (rsx-display-width rsx) 8 0)
      (rsx-fill (rsx-display-height rsx) 8 0)
      (rsx-fill (rsx-user-causes rsx) 16 0)
+     (rsx-fill (rsx-display-hash rsx) 8 0)
+     (rsx-fill (rsx-display-written rsx) 8 0)
      (setf (rsx-io-base rsx) 0 (rsx-io-size rsx) 0 (rsx-local-base rsx) #xC0000000
            (rsx-control rsx) 0 (rsx-label-base rsx) 0 (rsx-driver-info rsx) 0 (rsx-status rsx) 0 (rsx-call-return rsx) 3
            (rsx-commands rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
            (rsx-draw-count rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-flip-status rsx) 0
-           (rsx-flip-handlers rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0)
+           (rsx-flip-handlers rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
+           (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
+           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0)
      nil))
 (define-rsx-reset)
 
@@ -147,6 +164,15 @@
    +RSX-EVENT-...+). Nothing here; a machine defines it again for its presenter."
   (declare (type rsx rsx) (type u8 kind) (ignorable rsx kind))
   nil)
+
+(defun rsx-display-wrote (rsx address length)
+  "the RSX wrote LENGTH bytes at ADDRESS: each display buffer they touch is RSX-written until its next flip"
+  (declare (type rsx rsx) (type u32 address) (type u64 length))
+  (dotimes (i (min 8 (rsx-display-count rsx)))
+    (let ((base (wrap 32 (+ (rsx-local-base rsx) (aref (rsx-display-offset rsx) i))))
+          (size (* (aref (rsx-display-pitch rsx) i) (aref (rsx-display-height rsx) i))))
+      (when (and (< address (+ base size)) (> (+ address length) base))
+        (setf (aref (rsx-display-written rsx) i) (wrap 32 (+ (aref (rsx-display-written rsx) i) 1)))))))
 
 (defun rsx-io (rsx offset)
   "the effective address of IO offset OFFSET (0 if it is not mapped)"
