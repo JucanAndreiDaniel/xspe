@@ -93,7 +93,11 @@
   (uploads 0 :type u32)
   (hits 0 :type u32)
   (rtt 0 :type u32)
-  (full 0 :type u32))                   ; uploads that did not fit in the frame's upload buffer
+  (full 0 :type u32)                    ; uploads that did not fit in the frame's upload buffer
+  (no-format 0 :type u32)               ; textures with no Vulkan format, drawn without them
+  (no-format-codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)  ; their guest formats, said
+   :type (simple-array (unsigned-byte 32) (8)))
+  (no-format-said 0 :type u8))
 
 (declaim (type texcache *texcache*))
 (defvar *texcache* (make-texcache))
@@ -102,8 +106,9 @@
   "forget everything (the device was opened or closed)"
   (declare (type texcache c))
   (setf (tc-count c) 0 (tc-next c) 0 (tc-view-count c) 0 (tc-view-next c) 0 (tc-sampler-count c) 0
-        (tc-sampler-next c) 0 (tc-uploads c) 0 (tc-hits c) 0 (tc-rtt c) 0)
+        (tc-sampler-next c) 0 (tc-uploads c) 0 (tc-hits c) 0 (tc-rtt c) 0 (tc-no-format c) 0 (tc-no-format-said c) 0)
   (dotimes (i 6) (setf (aref (tc-dummy c) i) 0))
+  (dotimes (i 8) (setf (aref (tc-no-format-codes c) i) 0))
   nil)
 
 (defun present-close-textures (p)
@@ -290,6 +295,43 @@
             (tc-full c) (+ (tc-full c) 1)))
     nil))
 
+(defmacro define-present-texture-names ()
+  "PRESENT-TEXTURE-NAME of the guests' texture formats, a case table"
+  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (member :texture (tf-usage f)))) *texfmts*)))
+    `(defun present-texture-name (code)
+       "the name of texture format CODE"
+       (declare (type u32 code))
+       (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
+         (otherwise "?")))))
+
+(define-present-texture-names)
+
+(defmacro present-format-limits ()
+  "what this build's Vulkan formats are, for a message"
+  (if (eq isa.vk::*vk-limits-source* :spec)
+      " has no Vulkan format under this build's limits (XSPE_VK_LIMITS=spec: what every device has, no BC)"
+      " has no Vulkan format under this build's limits (XSPE_VK_LIMITS=device: this GPU's formats)"))
+
+(defun present-texture-no-format (c code use)
+  "count a texture of guest format CODE that has no Vulkan format for USE (0 sampled, 1 with a depth compare,
+   else as a colour target), drawn without it; the first time for each format (8 of them), say so"
+  (declare (type texcache c) (type u32 code) (type u8 use))
+  (setf (tc-no-format c) (+ (tc-no-format c) 1))
+  (dotimes (i (tc-no-format-said c))
+    (when (= (aref (tc-no-format-codes c) i) code)
+      (return-from present-texture-no-format nil)))
+  (when (< (tc-no-format-said c) 8)
+    (setf (aref (tc-no-format-codes c) (tc-no-format-said c)) code
+          (tc-no-format-said c) (+ (tc-no-format-said c) 1))
+    (host-write-string "present: texture format ")
+    (host-write-string (present-texture-name code))
+    (host-write-string " (#x") (host-write-hex code 5)
+    (host-write-string (case use (0 ") sampled") (1 ") sampled with a depth compare") (otherwise ") as a colour target")))
+    (host-write-string (present-format-limits))
+    (host-write-string "; drawn without it, and counted in the status line")
+    (host-newline))
+  nil)
+
 (defun present-texture-image (p g u use)
   "the image of unit U's texture from guest memory, uploaded when new or changed -> its cache
    entry + 1, 0 when it cannot be made"
@@ -320,6 +362,7 @@
                                  (if (= (gfx-ref g texture u kind) (gfx-code texture-kind d3)) 2 0)
                                  (if (= (vk-srgb-format vk) 0) 0 4))))
              (when (= vk 0)
+               (present-texture-no-format c code use)
                (return-from present-texture-image 0))
              ;; a slot: a free one, or the next not used in this frame
              (if (< (tc-count c) (present-textures))

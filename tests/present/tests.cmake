@@ -30,6 +30,8 @@ if(present_rsx)
     xspe_eval_test(present_textrace ${present_lisp_pinned} ${present_t}/texgpu.lisp ${present_t}/textrace.lisp)
     # a masked colour clear: a draw with a colour write mask (clearmask.lisp)
     xspe_eval_test(present_cleartrace ${present_lisp_pinned} ${present_t}/clearmask.lisp ${present_t}/clearmasktrace.lisp)
+    # a texture whose format has no Vulkan format: drawn without it, counted, said once (notexformat.lisp)
+    xspe_eval_test(present_notexformat ${present_lisp_pinned} ${present_t}/notexformat.lisp)
     # a depth format of the spec's "one of", the device's picked at open (depthpick.lisp)
     xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
     # the pipeline cache: retired pipelines destroyed when the next frame begins
