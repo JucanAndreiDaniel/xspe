@@ -47,6 +47,18 @@
 ;; the host-visible buffer vertex and index data are copied into
 (defhost host-vkp-upload-buffer () u64 #xB0F)
 (defhost host-vkp-upload-size () u32 #x1000000)
+
+;; what the device can do with FORMAT (a VkFormat), optimal tiling: bit 0
+;; depth/stencil attachment, 1 colour attachment, 2 sampled, 3 transfer
+;; source, 4 transfer destination. The reference device has every format.
+(defhost host-vkp-format-features ((format u32)) u32
+  (present-ref-trace "format-features" format)
+  #x1F)
+
+;; which of the depth/stencil formats the device can attach, a line on the error stream (here the output)
+(defhost host-vkp-say-depth-formats () nil
+  (format t "present: depth/stencil formats the device has: every one (the reference device)~%")
+  nil)
 (defhost host-vkp-put8 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put16 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put32 ((offset u32) (value u32)) nil nil)

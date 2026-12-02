@@ -16,6 +16,8 @@ if(present_rsx)
     set(present_lisp_pinned ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${XSPE_ISEL_CORE}
         ${XSPE_ISEL_SPV} ${XSPE_ISEL_RSXSPV} ${XSPE_ISEL_RSXVK} ${XSPE_PS3})
     xspe_eval_test(present_trace ${present_lisp_pinned} ${present_t}/frame.lisp ${present_t}/trace.lisp)
+    # a target whose surface format has no Vulkan format, named (noformat.lisp)
+    xspe_eval_test(present_noformat ${present_lisp_pinned} ${present_t}/noformat.lisp)
 endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)
