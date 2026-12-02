@@ -606,6 +606,8 @@
                     cell_enotconn
                     (eq-send q sys_spu_thread_event_user_key (logior (ash port 32) (logand v #xFFFFFF)) data 0))))
         (setf (isa.spu:spu-out-intr-mbox-count cpu) 0 (isa.spu:spu-out-mbox-count cpu) 0)
+        (spurs-log "spurs: SPU " (udec slot) " event " (hex v 8) " data " (hex data 8) " on port " (udec port)
+                   " (queue " (hex queue 8) "): " (hex r 8))
         (cond ((< code 64)
                (isa.spu:spu-write-in-mbox cpu r))
               ((>= code 128)
