@@ -89,7 +89,7 @@ It ends with a summary:
 run: instructions 1164000000, threads 15, flips 300, draws 0, clears 0
 run: todo calls 0, unknown calls 0
 run: virtual 11.64 s, real 9.39 s; fps emulated 25.76, real 31.94; 123 M instructions/s
-run: blocks 69411, entered 153025937, native 356701, interpreted 365554
+run: blocks 69411, entered 153025937, native 356701, interpreted 365554, code cache full 0
 ```
 
 *todo calls* counts calls of HLE functions and syscalls that have no body
@@ -98,7 +98,9 @@ not know. Each is logged when called (`hle: TODO ...`, `hle: unknown NID
 ...`), and the program goes on with the HLE's default result. *fps
 emulated* is flips per virtual second, *real* flips per host second. The
 last line counts the recompiler's blocks and the static instructions it
-translated natively or through interpreter calls. The exit status is 0 for
+translated natively or through interpreter calls, and the times its code
+cache was full and dropped every block (each block is translated again
+after that: a number that grows during a run means the cache is too small). The exit status is 0 for
 a limit or an exit, 1 when the image did not boot, 2 for bad options, 3
 for a fault or a deadlock, and 128 + the signal for SIGTERM or SIGINT.
 

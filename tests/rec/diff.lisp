@@ -232,6 +232,38 @@
                (host-write-hex (state-hash *b*) 16)))
     (host-newline)))
 
+;; Two blocks a multiple of 256 KiB apart that run in turn: a loop at +org+
+;; calls a function 512 KiB further on. Each block is translated once, so the
+;; recompiled run translates 4 (the loop's entry, the call, the function, the
+;; loop's back edge) however the table places them.
+(defconstant +stride+ #x80000)
+(defmacro define-stride ()
+  (let ((near (ppu-assemble '((li 3 0) (li 4 500) (mtctr 4) top (bl #x80000) (bdnz top)) +org+))
+        (far (ppu-assemble '((addi 3 3 1) (blr)) (+ +org+ 12 +stride+))))
+    `(progn
+       (declaim (type (simple-array u32 (,(length near))) *near*)
+                (type (simple-array u32 (,(length far))) *far*))
+       (defparameter *near* (make-array ,(length near) :element-type '(unsigned-byte 32) :initial-contents ',near))
+       (defparameter *far* (make-array ,(length far) :element-type '(unsigned-byte 32) :initial-contents ',far)))))
+(define-stride)
+
+(defun run-stride ()
+  (let ((end (+ +org+ (* 4 (length *near*)))) (n1 0) (n2 0) (b 0))
+    (declare (type u32 n1 n2) (type u64 b))
+    (dotimes (i (length *near*)) (mem-write 32 (+ +org+ (* 4 i)) (aref *near* i)))
+    (dotimes (i (length *far*)) (mem-write 32 (+ +org+ 12 +stride+ (* 4 i)) (aref *far* i)))
+    (init *a* 0)
+    (setq n1 (ppu-run *a* end 100000))
+    (init *b* 0)
+    (rec-reset)
+    (setq b *rec-blocks*)
+    (setq n2 (rec-run *b* end 100000))
+    (host-write-string "blocks 512 KiB apart in turn: ") (host-write-dec n1)
+    (host-write-string " steps, r3 ") (host-write-udec (aref (ppu-gpr *a*) 3))
+    (host-write-string ", translated ") (host-write-udec (- *rec-blocks* b))
+    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-newline)))
+
 (define-entry main "main" ()
   (dotimes (k +nprogs+) (run-one k 0 100000))
   ;; budgets that end inside blocks, and a stop inside one
@@ -240,6 +272,7 @@
   (run-one 1 0 30)
   (run-one 0 (+ +org+ 36) 100000)
   (dotimes (k 8) (run-one (+ k 2) 0 (+ 3 (* 4 k))))
+  (run-stride)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec *rec-entered*)
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)

@@ -151,13 +151,22 @@ Lisp running the description, which runs no machine code, gets 0.
 
 ## The code cache
 
-`hosts.lisp` declares it; the unix resolute implements it: a 64 MiB region
-mapped read-execute, whose pages are made read-write for a copy and
-read-execute again after it (W^X, FreeBSD and Linux amd64). Blocks are keyed
-by guest address in a direct-mapped table of 65536 slots. A replaced block
-stays in the region until it is full, when everything is dropped. Guest code
-is assumed not to change once run (there is no invalidation yet;
-`rec-reset` drops every block).
+`hosts.lisp` declares it; the unix resolute implements it: a 256 MiB region
+of address space mapped read-execute, whose pages are made read-write for a
+copy and read-execute again after it (W^X, FreeBSD and Linux amd64); a page
+takes memory once code is written to it. Blocks are keyed by guest address
+in a hash table of 2^20 slots (open addressing: linear probing from a
+multiplicative hash of the word address), which keeps every block of the
+region, so a block is translated once until the region is full or the table
+half full; then every block is dropped (`rec-reset`), counted in the run's
+summary (`code cache full`). Guest code is assumed not to change once run
+(there is no invalidation yet).
+
+Why a hash table: a table indexed by address bits gives one slot to every
+address at a stride (65536 slots of bits 2..17: 256 KiB), and a game's code
+spans tens of MiB, so two blocks that run in turn evict each other and are
+translated again each time; the copies then fill the region, which drops
+every block. A game translates a few hundred thousand block addresses.
 
 ECL and `ctil --eval` cannot run machine code, so the reference
 implementation of `host-code-run` interprets the guest instructions the block

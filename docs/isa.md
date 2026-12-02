@@ -660,7 +660,7 @@ calls it makes to the interpreter's step entries. Keep the stack aligned as
 the ABI requires (16 bytes on all three).
 
 **The code cache** (`src/rec/hosts.lisp`, the unix resolute's
-`host_code_commit`) is host-neutral: a 64 MiB region kept W^X (written while
+`host_code_commit`) is host-neutral: a 256 MiB region kept W^X (written while
 read-write, executed while read-execute). After each copy it calls
 `__builtin___clear_cache`, which is required on AArch64 and RISC-V, whose
 instruction fetch does not see data stores, and does nothing on x86-64.

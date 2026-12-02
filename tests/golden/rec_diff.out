@@ -60,4 +60,5 @@ prog 6 max 19: 19 steps, pc 0001004C exc 0 state 2B01FDCE0FCEA377 data E79749A5B
 prog 7 max 23: 23 steps, pc 0001005C exc 0 state AFCEAC0398F5EC87 data 028764344B5337AE same
 prog 8 max 27: 11 steps, pc FFFFFFFFFE266430 exc 2 state D873733C6A3608FD data AA92413C945F2302 same
 prog 9 max 31: 31 steps, pc 0001007C exc 0 state 289093983039D455 data FE5D4C570977D4F8 same
-blocks 492, run 548; instructions native 3770, interpreted 10946
+blocks 512 KiB apart in turn: 2003 steps, r3 500, translated 4 same
+blocks 496, run 2048; instructions native 3777, interpreted 10947

@@ -1110,7 +1110,7 @@ bad:
 
 /* ---- the recompiler's code cache (src/rec/hosts.lisp) ---- */
 
-#define CODE_SIZE ((size_t)64 << 20) /* +code-size+ */
+#define CODE_SIZE ((size_t)256 << 20) /* +code-size+ */
 #define CODE_FULL 0xFFFFFFFFu        /* +code-full+ */
 
 static uint8_t *code_base;
