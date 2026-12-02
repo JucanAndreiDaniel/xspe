@@ -20,6 +20,17 @@ installed (`-DXSPE_WITH_SDL3=OFF` leaves it out). Lowering takes about 40 s
 and the C compile another 20 s. Without Vulkan headers and a loader, the
 binary is not built.
 
+The media layer (`src/lib/media.lisp`, the resolute's `media.c`) decodes the
+consoles' audio and pictures with FFmpeg 9.0.2, built from the source
+`cpmfile.json` pins (`cmake/ffmpeg.cmake`; zlib for PNG, `cmake/zlib.cmake`)
+with only the decoders a console's HLE uses: MP3 (the fixed-point one, the
+same samples on every machine), ATRAC3, ATRAC3plus, JPEG and PNG, and
+libswscale for pixel formats; no `--enable-gpl` or `--enable-nonfree`, so
+LGPL-2.1+. It needs a POSIX shell, make and NASM; configure and build take
+about 20 s, and once built for a toolchain it is kept in `XSPE_DEPS_CACHE`
+when that names a folder. `-DXSPE_WITH_FFMPEG=OFF` leaves it out: every
+decoder then answers that the build has none.
+
 A build is specific to the system that makes it (README, "Builds are
 specific to the building system"): the C is compiled with
 `XSPE_NATIVE_CFLAGS` (default `-march=native -mtune=native`), and the

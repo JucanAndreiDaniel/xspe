@@ -49,5 +49,18 @@
         "package": "binutils",
         "url": "https://ftp.gnu.org/gnu/binutils/binutils-2.44.tar.xz",
         "version": "2.44"
+    },
+    "ffmpeg": {
+        "hash": "7756f8434371b9bc1d01cf578bf49014e058b0869c3c1df05030f5f4035f1def64b2e7dba3cf340da4dc8dd9239dd5f894530c9e45793ac27876807079aa546a",
+        "package": "FFmpeg",
+        "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+        "version": "9.0.2"
+    },
+    "zlib": {
+        "artifact": "zlib-%NUMERIC_VERSION%.tar.gz",
+        "hash": "70963771ea5d763614278a69b474f09b7d237ef8f53b675a10fe31d9923aeef601504b35d7ebd1b1e7f347e9ebb048e6b3b47fffdf137e7bdc7e8d5eb4ec4692",
+        "numeric_version": "1.3.2",
+        "repo": "madler/zlib",
+        "version": "v%NUMERIC_VERSION%"
     }
 }
