@@ -1,0 +1,130 @@
+ok create
+ok type 0 depth 1, memory, RGBA
+ok type 0 depth 1, file, ARGB
+ok type 0 depth 2, memory, RGBA
+ok type 0 depth 2, file, ARGB
+ok type 0 depth 4, memory, RGBA
+ok type 0 depth 4, file, ARGB
+ok type 0 depth 8, memory, RGBA
+ok type 0 depth 8, file, ARGB
+ok type 0 depth 16, memory, RGBA
+ok type 0 depth 16, file, ARGB
+ok type 2 depth 8, memory, RGBA
+ok type 2 depth 8, file, ARGB
+ok type 2 depth 16, memory, RGBA
+ok type 2 depth 16, file, ARGB
+ok type 3 depth 1, memory, RGBA
+ok type 3 depth 1, file, ARGB
+ok type 3 depth 2, memory, RGBA
+ok type 3 depth 2, file, ARGB
+ok type 3 depth 4, memory, RGBA
+ok type 3 depth 4, file, ARGB
+ok type 3 depth 8, memory, RGBA
+ok type 3 depth 8, file, ARGB
+ok type 4 depth 8, memory, RGBA
+ok type 4 depth 8, file, ARGB
+ok type 4 depth 16, memory, RGBA
+ok type 4 depth 16, file, ARGB
+ok type 6 depth 8, memory, RGBA
+ok type 6 depth 8, file, ARGB
+ok type 6 depth 16, memory, RGBA
+ok type 6 depth 16, file, ARGB
+ok tRNS grey 2-bit
+ok tRNS grey 8-bit
+ok tRNS grey 16-bit
+ok tRNS RGB 8-bit
+ok tRNS RGB 16-bit
+ok tRNS palette, 5 of 12 alphas
+ok tRNS palette, fixed alpha
+ok Adam7 9x9 RGBA 8-bit
+ok Adam7 3x2 grey 1-bit (empty passes)
+ok Adam7 13x11 palette 4-bit, file
+ok fixed Huffman with runs
+ok fixed Huffman Adam7
+ok bottom to top
+ok pitch past the row
+ok alpha fixed over an alpha channel
+ok Paeth tie, b over c
+png: chunk pHYs at byte 79 has CRC 3822F441, its bytes give 3822F440: ignored
+ok chunks: decodes
+ok chunks before IDAT
+ok out param
+png: chunk pHYs at byte 79 has CRC 3822F441, its bytes give 3822F440: ignored
+ok chunks, texts, unknown
+cellPngDec: cellPngDecCreate: mainHandle 00000000, threadInParam 00600010, threadOutParam 00600030: a null pointer: CELL_PNGDEC_ERROR_ARG
+ok create, null handle
+cellPngDec: cellPngDecCreate: spuThreadEnable 2 is not 0 or 1: CELL_PNGDEC_ERROR_ARG
+ok create, spuThreadEnable 2
+cellPngDec: cellPngDecCreate: cbCtrlMallocFunc 00007000, cbCtrlFreeFunc 00000000: a null callback: CELL_PNGDEC_ERROR_ARG
+ok create, no free callback
+cellPngDec: cellPngDecOpen: mainHandle 00001234 is no decoder: CELL_PNGDEC_ERROR_ARG
+ok open, no decoder
+cellPngDec: cellPngDecOpen: srcSelect 7 is not 0 (a file) or 1 (a buffer): CELL_PNGDEC_ERROR_ARG
+ok open, srcSelect 7
+cellPngDec: cellPngDecOpen: sys_fs_open of /dev_hdd0/none.png answers 80010006: CELL_PNGDEC_ERROR_OPEN_FILE
+ok open, no such file
+ok open, a file from an offset
+png: no PNG signature in the 193 bytes
+cellPngDec: cellPngDecOpen: the PNG at 2E001000 (193 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, an offset with no PNG
+png: no PNG signature in the 189 bytes
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (189 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, no signature
+png: no PNG signature in the 5 bytes
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (5 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, 5 bytes
+png: chunk IHDR at byte 8 has CRC 00F4AEC6, its bytes give B4F4AEC6
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (189 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, IHDR CRC
+png: IHDR's colour type 2 with depth 4 is not a PNG combination
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (189 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, RGB at depth 4
+png: IHDR's interlace method 2 is not 0 or 1
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (189 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, interlace 2
+png: unknown critical chunk XYZW at byte 33
+cellPngDec: cellPngDecOpen: the PNG at 00800000 (202 bytes) has no good header: CELL_PNGDEC_ERROR_HEADER
+ok open, unknown critical chunk
+cellPngDec: cellPngDecSetParameter: outputColorSpace 2 is not one decoded here (RGBA 10, ARGB 20): CELL_PNGDEC_ERROR_ARG
+ok set, RGB output
+cellPngDec: cellPngDecSetParameter: outputColorSpace 1 is not one decoded here (RGBA 10, ARGB 20): CELL_PNGDEC_ERROR_ARG
+ok set, grey output
+cellPngDec: cellPngDecSetParameter: outputBitDepth 16 is not one decoded here (8): CELL_PNGDEC_ERROR_ARG
+ok set, 16-bit output
+cellPngDec: cellPngDecSetParameter: outputPackFlag 0 is not one decoded here (1, a byte a component): CELL_PNGDEC_ERROR_ARG
+ok set, packed pixels
+cellPngDec: cellPngDecSetParameter: outputMode 2 is not 0 (top to bottom) or 1 (bottom to top): CELL_PNGDEC_ERROR_ARG
+ok set, mode 2
+cellPngDec: cellPngDecSetParameter: outputColorAlpha 256 is not from 0 to 255: CELL_PNGDEC_ERROR_ARG
+ok set, alpha 256
+cellPngDec: cellPngDecDecodeData: no cellPngDecSetParameter on this stream yet: CELL_PNGDEC_ERROR_SEQ
+ok decode before SetParameter
+cellPngDec: cellPngDecDecodeData: outputBytesPerLine 15 is below a row's 16 bytes: CELL_PNGDEC_ERROR_ARG
+ok decode, pitch 15 for 16 bytes
+cellPngDec: cellPngDecDecodeData: commandPtr 00600100 says CELL_PNGDEC_STOP: nothing decoded
+ok decode, commandPtr STOP
+png: the file ends at byte 177 with no IEND
+cellPngDec: cellPngDecDecodeData: the PNG at 00800000 (177 bytes) is not whole: CELL_PNGDEC_ERROR_STREAM_FORMAT
+ok decode, no IEND
+png: row 2 has filter type 9, not 0 to 4
+cellPngDec: cellPngDecDecodeData: the PNG at 00800000 does not decode: CELL_PNGDEC_ERROR_STREAM_FORMAT
+ok decode, filter type 9
+png: the 72 bytes of image data are not a good zlib stream (a bad code, a cut, or a wrong Adler-32)
+cellPngDec: cellPngDecDecodeData: the PNG at 00800000 does not decode: CELL_PNGDEC_ERROR_STREAM_FORMAT
+ok decode, Adler-32
+png: the image data holds 47 bytes of scanlines, a 4x3 image needs 51
+cellPngDec: cellPngDecDecodeData: the PNG at 00800000 does not decode: CELL_PNGDEC_ERROR_STREAM_FORMAT
+ok decode, scanlines cut short
+png: palette index 7 past PLTE's 3 entries
+cellPngDec: cellPngDecDecodeData: the PNG at 00800000 does not decode: CELL_PNGDEC_ERROR_STREAM_FORMAT
+ok decode, index past PLTE
+cellPngDec: cellPngDecClose: mainHandle 2E000000, subHandle 2E000004: no stream of that decoder: CELL_PNGDEC_ERROR_ARG
+ok close, no stream
+cellPngDec: cellPngDecDestroy: closes the 2 streams left open
+ok destroy with 2 streams open
+cellPngDec: cellPngDecDestroy: mainHandle 2E000000 is no decoder: CELL_PNGDEC_ERROR_ARG
+ok destroyed
+cellPngDec: cellPngDecClose: mainHandle 2E000000, subHandle 2E000090: no stream of that decoder: CELL_PNGDEC_ERROR_ARG
+ok stream of a destroyed decoder
+ok HLE memory given back
+[exit 0]

@@ -175,6 +175,7 @@ host, everything registered with `-todo`.
 | `sync2.lisp` | cellSync2 | attributes and buffer sizes of all four objects; mutex and semaphore init/finalize/lock/trylock/unlock/acquire/release/count without contention | waiting (needs the scheduler: logs and returns `CELL_SYNC2_ERROR_DEADLK`), conditions, queues |
 | `savedata.lisp` | cellSysutil, cellSaveData | `cellSaveDataListSave/Load(2)`, `AutoSave/Load(2)`, `ListDelete` | fixed, list-auto, user, delete, import/export, list items, overlay |
 | `trophy.lisp` | sceNpTrophy | `Init/Term`, contexts and handles, `RegisterContext` (status callbacks), `GetRequiredDiskSpace` (0), `UnlockTrophy` (no trophies) | game/trophy info, icons, progress, sound level, network sync |
+| `pngdec.lisp` | cellPngDec | `Create/Destroy`, `Open` (a file, read whole through sys_fs, or a buffer), `ReadHeader`, `SetParameter` (8-bit RGBA or ARGB), `DecodeData` (any PNG: `src/lib/png.lisp`), `Close`; every refusal printed with its value | the `Ext` calls (partial decoding, SPURS), the chunk getters, other output colour spaces, depths and packing |
 
 **Guest callbacks.** cellSaveData and `sceNpTrophyRegisterContext` call the
 game back several times and go on afterwards. The function tail-calls the
