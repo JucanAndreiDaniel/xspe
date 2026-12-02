@@ -535,6 +535,12 @@ code is never translated or copied. Cite the file and the commit.
     instead, by running a game task's own libsync code (getting and
     completing a pop pointer) in an SPU interpreter on queue states, and
     checking 1627 pops and 472 waits against a model of the push.
+  * SPURS job chains (src/sys/ps3/lv2/spursjob.lisp): `Modules/cellSpurs.h`,
+    `Modules/cellSpurs.cpp` (the job chain, its attribute and guard
+    layouts, the command words, the checks and codes; RPCS3 has no job
+    manager). What a job sees (its descriptor's header and DMA lists, its
+    binary's entry at 0x10, its context's fields) was read from a game's
+    job binaries and descriptors.
   * SPURS event flags (src/sys/ps3/lv2/spurs.lisp): `Modules/cellSpurs.h`,
     `Modules/cellSpurs.cpp` (the CellSpursEventFlag layout, its checks, the
     attach's queue and SPU port, a PPU waiter's mask, slot and pending

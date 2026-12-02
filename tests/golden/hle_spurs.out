@@ -57,4 +57,22 @@ ok peek: the entry, nothing moves
 ok pop: entry 0, pop pointer and pops completed 1, the pusher signalled
 ok the PPU pushes to no SPU2PPU queue
 ok join the fourth taskset
+ok chain entry 0
+ok no job grabbed
+ok descriptor size neither 64 nor a multiple of 128
+ok job manager revision 1
+ok attribute
+ok chain: its PC the entry, the next workload, the instance
+ok guard
+ok run
+ok job 1 ran; the chain waits on its guard
+ok notify
+ok the list's 2 jobs ran; END keeps the PC; the guard reset
+ok the appended job ran
+spurs: job chain 00219000 halts with 80410A18 at 00219628
+ok an unknown command halts the chain
+ok notify a guard at 0
+ok shutdown
+ok join: the chain's error; no workload left
+ok run a joined chain
 [exit 0]

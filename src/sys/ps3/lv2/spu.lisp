@@ -33,6 +33,7 @@
 
 (defconstant spu-owner-none 0)
 (defconstant spu-owner-spurs 1)          ; a SPURS task (spurs.lisp)
+(defconstant spu-owner-job 2)            ; a job of a SPURS job chain (spursjob.lisp)
 
 (declaim (type (simple-array isa.spu:spu (8)) *spu*)
          (type (simple-array (unsigned-byte 8) (8)) *spu-state* *spu-owner*)
@@ -41,7 +42,7 @@
 (defparameter *spu* (let ((v (make-array 8))) (dotimes (i 8 v) (setf (aref v i) (isa.spu:make-spu)))))
 (defparameter *spu-state* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *spu-owner* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
-;; the owner's name for the slot's work (a SPURS task's index in spurs.lisp)
+;; the owner's name for the slot's work (a SPURS task's index in spurs.lisp, a job chain's in spursjob.lisp)
 (defparameter *spu-tag* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *spu-ran* 0)                ; SPU instructions run since the reset
 
@@ -165,12 +166,14 @@
   "tell SLOT's owner that its SPU stopped (HALTED 0) or halted (1)"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 1) halted))
   (cond ((= (aref *spu-owner* slot) spu-owner-spurs) (spurs-spu-stop slot halted))
+        ((= (aref *spu-owner* slot) spu-owner-job) (jc-spu-stop slot halted))
         (t nil)))
 
 (defun spu-owner-events (slot)
-  "what SLOT's SPU wrote for its owner to see (a SPURS task's SPU events)"
+  "what SLOT's SPU wrote for its owner to see (the SPU events of a SPURS task or job)"
   (declare (type (unsigned-byte 32) slot))
-  (when (and (= (aref *spu-owner* slot) spu-owner-spurs) (/= (aref *spu-state* slot) spu-free))
+  (when (and (or (= (aref *spu-owner* slot) spu-owner-spurs) (= (aref *spu-owner* slot) spu-owner-job))
+             (/= (aref *spu-state* slot) spu-free))
     (spurs-spu-events slot)))
 
 (defun spu-busy-p ()
@@ -199,3 +202,4 @@
         (lib:say 0 "  spu " (udec i) " state " (udec (aref *spu-state* i)) " tag " (udec (aref *spu-tag* i))
                  " pc " (hex (isa.spu:spu-pc cpu) 5) " status " (hex (isa.spu:spu-status cpu) 4)
                  " channel " (udec (isa.spu:spu-wait-ch cpu)) " instructions " (udec (isa.spu:spu-insn-count cpu)))))))
+
