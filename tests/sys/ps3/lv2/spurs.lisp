@@ -326,3 +326,120 @@
     (call cpu sp (nid "cellSpursJoinTaskset") *ts4*)
     (check "join the fourth taskset" (r3 cpu) cell_ok)))
 
+;;; a job chain: JOB, SYNC, GUARD, JOBLIST, END, run by the HLE's job manager
+
+(defun put-spu-code (ea program)
+  "PROGRAM assembled at 0 written at EA -> its size in 16-byte units"
+  (let ((words (isa.spu:spu-assemble (mapcar (lambda (x) (if (consp x) (mapcar #'spu-sym x) (spu-sym x))) program))))
+    (loop for w in words for a from ea by 4 do (mem-write 32 a w))
+    (ceiling (length words) 4)))
+
+;; a job binary: 16 bytes of GUID, the entry at 0x10; adds 1 to each word of
+;; its one input and DMAs the result from its output buffer to the EA after
+;; its DMA list element
+(defparameter *job-bin* (+ *m* #x17000))
+(defparameter *job-bin-size*
+  (put-spu-code *job-bin*
+                '((:word #x40800002 #x40800002 #x40800002 #x40800002)
+                  (br main) (:word 0 0 0 0 0 0 0)
+                  main
+                  (lqd 10 0 3) (rotqby 10 10 3)         ; the I/O buffer (context + 0)
+                  (lqd 11 0 10) (ai 11 11 1)
+                  (lqd 12 16 3) (rotqbyi 14 12 12)      ; the output buffer (context + 0x1C)
+                  (stqd 11 0 14)
+                  (lqd 12 #x30 4) (rotqbyi 13 12 12)    ; the output EA (descriptor + 0x3C)
+                  (lqd 12 #x20 3) (rotqbyi 15 12 4)     ; the DMA tag (context + 0x24)
+                  (wrch 16 14) (il 16 0) (wrch 17 16) (wrch 18 13) (il 17 16) (wrch 19 17) (wrch 20 15)
+                  (il 18 #x20) (wrch 21 18) (il 19 1) (shl 19 19 15) (wrch 22 19) (il 20 2) (wrch 23 20) (rdch 21 24)
+                  (bi 0))))
+
+(defun put-job (d in out first)
+  "a 128-byte job descriptor at D: the binary, one input (16 bytes at IN
+   holding FIRST, FIRST+1, ...), the output EA OUT after its DMA list"
+  (dotimes (i 128) (mem-write 8 (+ d i) 0))
+  (mem-write 64 d *job-bin*)
+  (mem-write 16 (+ d 8) *job-bin-size*)
+  (mem-write 16 (+ d #xA) 8)
+  (mem-write 32 (+ d #x14) 16)
+  (mem-write 32 (+ d #x18) 16)
+  (mem-write 64 (+ d #x30) (logior (ash 16 32) in))
+  (mem-write 64 (+ d #x38) out)
+  (dotimes (i 4) (mem-write 32 (+ in (* 4 i)) (+ first i)) (mem-write 32 (+ out (* 4 i)) 0))
+  d)
+
+(defun call-many (cpu module nid &rest args)
+  "an HLE call of more than 8 arguments: the rest in the parameter save area"
+  (loop for a in (nthcdr 8 args) for i from 8
+        do (mem-write 64 (+ (aref (ppu-gpr cpu) 1) 48 (* 8 i)) (ldb (byte 64 0) a)))
+  (apply #'call cpu module nid (subseq args 0 (min 8 (length args)))))
+
+(let* ((cpu (make-cpu :sp (+ *m* #x1F000))) (sp (hle-module "cellSpurs"))
+       (chain (+ *m* #x19000)) (chain2 (+ *m* #x19180)) (attr (+ *m* #x19400)) (guard (+ *m* #x19480))
+       (jl (+ *m* #x19500)) (prio (+ *m* #x19510)) (l (+ *m* #x19600)) (in (+ *m* #x18000)) (out (+ *m* #x18800))
+       (d1 (put-job (+ *m* #x16000) in out 1))
+       (d2 (put-job (+ *m* #x16080) (+ in 16) (+ out 16) 11))
+       (d3 (put-job (+ *m* #x16100) (+ in 32) (+ out 32) 21))
+       (d4 (put-job (+ *m* #x16180) (+ in 48) (+ out 48) 31))
+       (wid (aref *sp-wkl* (spurs-find *spurs*))))
+  (dotimes (i 8) (mem-write 8 (+ prio i) 1))
+  (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr 0 #x80 4 prio 1 0 0 0 0 #x100 1)
+  (check "chain entry 0" (r3 cpu) cell_spurs_job_error_null_pointer)
+  (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr l #x80 0 prio 1 0 0 0 0 #x100 1)
+  (check "no job grabbed" (r3 cpu) cell_spurs_job_error_inval)
+  (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr l #x50 4 prio 1 0 0 0 0 #x100 1)
+  (check "descriptor size neither 64 nor a multiple of 128" (r3 cpu) cell_spurs_job_error_inval)
+  (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 1 #x330000 attr l #x80 4 prio 1 0 0 0 0 #x100 1)
+  (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain2 attr)
+  (check "job manager revision 1" (r3 cpu) cell_spurs_job_error_inval)
+  (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr l #x80 4 prio 1 0 0 0 0 #x100 1)
+  (check "attribute" (r3 cpu) cell_ok)
+  (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain attr)
+  (check "chain: its PC the entry, the next workload, the instance"
+         (list (r3 cpu) (hexs (mem-read 32 (+ chain 4))) (mem-read 32 (+ chain jc-workload-id))
+               (hexs (mem-read 32 (+ chain #x7C))))
+         (list cell_ok (hexs l) wid (hexs *spurs*)))
+  (call cpu sp (nid "cellSpursJobGuardInitialize") chain guard 1 1 1)
+  (check "guard" (list (r3 cpu) (mem-read 32 guard) (hexs (mem-read 32 (+ guard #xC)))) (list cell_ok 1 (hexs chain)))
+  (mem-write 32 jl 2) (mem-write 32 (+ jl 4) #x80) (mem-write 64 (+ jl 8) d2)
+  (mem-write 64 l d1)                                  ; JOB
+  (mem-write 64 (+ l 8) 2)                             ; SYNC
+  (mem-write 64 (+ l #x10) (logior guard #xF))         ; GUARD
+  (mem-write 64 (+ l #x18) (logior jl 6))              ; JOBLIST
+  (mem-write 64 (+ l #x20) #x7F)                       ; END
+  (call cpu sp (nid "cellSpursRunJobChain") chain)
+  (check "run" (r3 cpu) cell_ok)
+  (run-spus)
+  (check "job 1 ran; the chain waits on its guard"
+         (list (hexs (mem-read 32 out)) (hexs (mem-read 32 (+ out 12))) (hexs (mem-read 32 (+ chain 4)))
+               (mem-read 32 (+ out 16)))
+         (list "00000002" "00000005" (hexs (+ l #x10)) 0))
+  (call cpu sp (nid "cellSpursJobGuardNotify") guard)
+  (check "notify" (list (r3 cpu) (mem-read 32 guard)) (list cell_ok 0))
+  (run-spus)
+  (check "the list's 2 jobs ran; END keeps the PC; the guard reset"
+         (list (mem-read 32 (+ out 16)) (mem-read 32 (+ out 32)) (hexs (mem-read 32 (+ chain 4))) (mem-read 32 guard))
+         (list 12 22 (hexs (+ l #x20)) 1))
+  ;; a job written over the END, then the chain run again
+  (mem-write 64 (+ l #x28) #x7F)
+  (mem-write 64 (+ l #x20) d4)
+  (call cpu sp (nid "cellSpursRunJobChain") chain)
+  (run-spus)
+  (check "the appended job ran" (list (mem-read 32 (+ out 48)) (hexs (mem-read 32 (+ chain 4)))) (list 32 (hexs (+ l #x28))))
+  (mem-write 64 (+ l #x28) #x3F)
+  (call cpu sp (nid "cellSpursRunJobChain") chain)
+  (run-spus)
+  (check "an unknown command halts the chain"
+         (list (hexs (mem-read 32 (+ chain jc-error))) (hexs (mem-read 32 (+ chain #x8C))) (mem-read 8 (+ chain jc-is-halted)))
+         (list (hexs cell_spurs_job_error_unknown_command) (hexs (+ l #x28)) 1))
+  (call cpu sp (nid "cellSpursJobGuardNotify") guard)
+  (call cpu sp (nid "cellSpursJobGuardNotify") guard)
+  (check "notify a guard at 0" (r3 cpu) cell_spurs_core_error_stat)
+  (call cpu sp (nid "cellSpursShutdownJobChain") chain)
+  (check "shutdown" (r3 cpu) cell_ok)
+  (call cpu sp (nid "cellSpursJoinJobChain") chain)
+  (check "join: the chain's error; no workload left"
+         (list (hexs (r3 cpu)) (mem-read 32 (+ chain jc-workload-id)))
+         (list (hexs cell_spurs_job_error_unknown_command) cell_spurs_max_workload2))
+  (call cpu sp (nid "cellSpursRunJobChain") chain)
+  (check "run a joined chain" (r3 cpu) cell_spurs_job_error_inval))
+

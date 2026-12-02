@@ -36,6 +36,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/np.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spurs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/spursjob.lisp
     ${CMAKE_CURRENT_LIST_DIR}/proc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/plat.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

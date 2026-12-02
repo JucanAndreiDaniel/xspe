@@ -498,13 +498,14 @@
         (ts-set-bit taskset ts-ready id 0)
         (ts-set-bit taskset ts-running id 1)
         (spurs-log "spurs: task " (udec id) " of taskset " (hex taskset 8) " starts on SPU " (udec slot)
-                 " at " (hex entry 5))
+                 " at " (hex entry 5) " (ELF " (hex elf-word 8) ")")
         (spu-go slot entry)))))
 
 (defun spurs-dispatch ()
-  "start the tasks that wait for an SPU"
+  "start the tasks that wait for an SPU, and the job chains' next jobs (spursjob.lisp)"
   (dotimes (i spurs-tk-max)
-    (when (= (aref *tk-state* i) tk-pending) (spurs-task-launch i))))
+    (when (= (aref *tk-state* i) tk-pending) (spurs-task-launch i)))
+  (jc-dispatch))
 
 (defun spurs-task-exit (tk code)
   "task TK ends with CODE (its exit code, or an error of the HLE)"
@@ -588,14 +589,17 @@
 (defconstant sys_spu_thread_event_user_key #xFFFFFFFF53505501)
 
 (defun spurs-spu-events (slot)
-  "a send_event or throw_event the task's SPU wrote (SPU_WrOutIntrMbox):
-   the event goes to the queue its port is connected to; send_event gets
-   the result in SPU_RdInMbox"
+  "a send_event or throw_event the SPU of a task or a job wrote
+   (SPU_WrOutIntrMbox): the event goes to the queue its port of the
+   instance is connected to; send_event gets the result in SPU_RdInMbox"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (when (= (isa.spu:spu-out-intr-mbox-count cpu) 1)
-      (let* ((v (isa.spu:spu-out-intr-mbox cpu)) (code (ash v -24)) (tk (aref *spu-tag* slot))
-             (s (aref *ts-sp* (aref *tk-ts* tk))) (port (logand code 63))
+      (let* ((v (isa.spu:spu-out-intr-mbox cpu)) (code (ash v -24))
+             (s (if (= (aref *spu-owner* slot) spu-owner-job)
+                    (aref *jc-sp* (aref *spu-tag* slot))
+                    (aref *ts-sp* (aref *tk-ts* (aref *spu-tag* slot)))))
+             (port (logand code 63))
              (data (isa.spu:spu-out-mbox cpu)) (queue (aref *sp-port* (+ (* 64 s) port)))
              (q (obj-find queue obj-equeue))
              (r (if (= q obj-max)
@@ -605,10 +609,10 @@
         (cond ((< code 64)
                (isa.spu:spu-write-in-mbox cpu r))
               ((>= code 128)
-               (lib:say 1 "spurs: task " (udec (aref *tk-id* tk)) " wrote " (hex v 8)
+               (lib:say 1 "spurs: SPU " (udec slot) " wrote " (hex v 8)
                         " to SPU_WrOutIntrMbox, a request the HLE has not")))
         (when (and (/= r cell_ok) (< code 128))
-          (lib:say 1 "spurs: task " (udec (aref *tk-id* tk)) ": the event of SPU port " (udec port) " was not sent ("
+          (lib:say 1 "spurs: SPU " (udec slot) ": the event of SPU port " (udec port) " was not sent ("
                    (hex r 8) ")"))
         (unless (= q obj-max) (spurs-ef-poke queue))))))
 
@@ -1006,8 +1010,3 @@
   (cond ((= ef 0) cell_spurs_task_error_null_pointer)
         ((/= (logand ef 127) 0) cell_spurs_task_error_align)
         (t (mem-write 16 (+ ef ef-events) (logand (mem-read 16 (+ ef ef-events)) (lognot bits))) cell_ok)))
-
-(defhle-todo "cellSpurs"
-  "cellSpursCreateJobChainWithAttribute" "_cellSpursJobChainAttributeInitialize"
-  "cellSpursJobChainAttributeSetName" "cellSpursRunJobChain" "cellSpursShutdownJobChain"
-  "cellSpursJoinJobChain" "cellSpursJobGuardInitialize" "cellSpursJobGuardNotify")
