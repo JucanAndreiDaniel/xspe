@@ -604,7 +604,10 @@
              (q (obj-find queue obj-equeue))
              (r (if (= q obj-max)
                     cell_enotconn
-                    (eq-send q sys_spu_thread_event_user_key (logior (ash port 32) (logand v #xFFFFFF)) data 0))))
+                    ;; data1 the SPU thread's id (the HLE's: 0x02000000 + its pool slot), data2 the
+                    ;; port and the value, data3 the mailbox word (RPCS3's SPUThread.cpp, facts only)
+                    (eq-send q sys_spu_thread_event_user_key (logior #x02000000 slot)
+                             (logior (ash port 32) (logand v #xFFFFFF)) data))))
         (setf (isa.spu:spu-out-intr-mbox-count cpu) 0 (isa.spu:spu-out-mbox-count cpu) 0)
         (spurs-log "spurs: SPU " (udec slot) " event " (hex v 8) " data " (hex data 8) " on port " (udec port)
                    " (queue " (hex queue 8) "): " (hex r 8))

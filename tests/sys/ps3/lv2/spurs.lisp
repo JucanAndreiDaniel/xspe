@@ -134,10 +134,11 @@
     (call cpu sp (nid "cellSpursCreateTask") *taskset* id (+ *m* #x8C00) 0 0 0 (task-arg 2 5 #x1234 (+ *res* #x80)))
     (run-spus)
     (sc cpu 131 (mem-read 32 qid) rq 4 (+ rq #x80))
-    (check "one event: source, port and data, data 2; the task read CELL_OK"
+    (check "one event: source, the SPU thread, port and value, mailbox word; the task read CELL_OK"
            (list (r3 cpu) (mem-read 32 (+ rq #x80)) (format nil "~16,'0X" (mem-read 64 rq))
-                 (format nil "~16,'0X" (mem-read 64 (+ rq 8))) (mem-read 64 (+ rq 16)) (mem-read 32 (+ *res* #x80)))
-           (list cell_ok 1 "FFFFFFFF53505501" "0000000500000042" #x1234 cell_ok))
+                 (format nil "~8,'0X" (logand (mem-read 64 (+ rq 8)) #xFFFFFF00))
+                 (format nil "~16,'0X" (mem-read 64 (+ rq 16))) (mem-read 64 (+ rq 24)) (mem-read 32 (+ *res* #x80)))
+           (list cell_ok 1 "FFFFFFFF53505501" "02000000" "0000000500000042" #x1234 cell_ok))
     (call cpu sp (nid "cellSpursDetachLv2EventQueue") *spurs* 5)
     (check "detach port 5" (r3 cpu) cell_ok)
     (call cpu sp (nid "cellSpursDetachLv2EventQueue") *spurs* 5)

@@ -13,7 +13,7 @@ ok signal
 ok task B went on and exited
 ok queue on SPU port 5
 ok port 5 taken
-ok one event: source, port and data, data 2; the task read CELL_OK
+ok one event: source, the SPU thread, port and value, mailbox word; the task read CELL_OK
 ok detach port 5
 ok port 5 free
 ok join
