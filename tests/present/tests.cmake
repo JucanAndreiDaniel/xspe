@@ -24,6 +24,8 @@ if(present_rsx)
     xspe_eval_test(present_cleartrace ${present_lisp_pinned} ${present_t}/clearmask.lisp ${present_t}/clearmasktrace.lisp)
     # a depth format of the spec's "one of", the device's picked at open (depthpick.lisp)
     xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
+    # the pipeline cache: retired pipelines destroyed when the next frame begins
+    xspe_eval_test(present_cache ${present_lisp_pinned} ${present_t}/cache.lisp)
 endif()
 
 find_library(XSPE_VULKAN_LIB vulkan)

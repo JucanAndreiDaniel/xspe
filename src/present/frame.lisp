@@ -24,7 +24,7 @@
 (in-package :present)
 
 (defmacro present-targets () 32)
-(defmacro present-pipelines () 64)
+(defmacro present-pipelines () 1024)
 (defmacro present-max-images () 2048)
 
 (defstruct (present (:conc-name pr-))
@@ -65,12 +65,16 @@
   (target-count 0 :type u32)
   (target-next 0 :type u32)             ; the slot to replace when the cache is full
   ;; pipelines: key -> handle
-  (pipe-key (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (pipe-handle (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
+  (pipe-key (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (pipe-handle (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
   (pipe-count 0 :type u32)
   (pipe-next 0 :type u32)
+  ;; pipelines put out of the cache in this frame: destroyed when the next one begins, the GPU done with them
+  (pipe-retired (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (pipe-retired-count 0 :type u32)
   (pipeline 0 :type u64)                ; bound in this frame
   ;; the picture a machine made itself (picture.lisp)
   (pic-image 0 :type u32) (pic-width 0 :type u32) (pic-height 0 :type u32)
@@ -206,6 +210,7 @@
         (host-vkp-frame-end 0))
       (dotimes (i (pr-pipe-count p))
         (host-vk-destroy-pipeline (pr-device p) (aref (pr-pipe-handle p) i) 0))
+      (present-destroy-retired p)
       (present-gpu-close p)
       (host-vk-destroy-shader-module (pr-device p) (pr-vs p) 0)
       (host-vk-destroy-shader-module (pr-device p) (pr-fs p) 0)
@@ -248,8 +253,16 @@
   (declare (type present p))
   (when (= (pr-cb p) 0)
     (setf (pr-cb p) (host-vkp-frame-begin)
-          (pr-upload p) 0 (pr-pipeline p) 0 (pr-pass-open p) 0))
+          (pr-upload p) 0 (pr-pipeline p) 0 (pr-pass-open p) 0)
+    ;; the last frame is done (host-vkp-frame-begin waited for it): what it evicted can go
+    (present-destroy-retired p))
   nil)
+
+(defun present-destroy-retired (p)
+  (declare (type present p))
+  (dotimes (i (pr-pipe-retired-count p))
+    (host-vk-destroy-pipeline (pr-device p) (aref (pr-pipe-retired p) i) 0))
+  (setf (pr-pipe-retired-count p) 0))
 
 (defun present-frame-end (p image)
   "end the frame and show IMAGE (0: black); the window's close is noted"
@@ -579,15 +592,34 @@
     (dotimes (i (pr-pipe-count p))
       (when (= (aref (pr-pipe-key p) i) key)
         (return-from present-pipeline (aref (pr-pipe-handle p) i))))
+    ;; the cache full and every slot already evicted once in this frame: no pipeline (a skip), as the evicted
+    ;; ones may still be in the frame's commands
+    (unless (present-pipeline-room-p p)
+      (return-from present-pipeline 0))
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
       (unless (= handle 0)
-        (let ((slot (if (< (pr-pipe-count p) (present-pipelines))
-                        (prog1 (pr-pipe-count p) (setf (pr-pipe-count p) (+ (pr-pipe-count p) 1)))
-                        (prog1 (pr-pipe-next p)
-                          (setf (pr-pipe-next p) (mod (+ (pr-pipe-next p) 1) (present-pipelines)))))))
-          (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle)))
+        (present-pipeline-store p key handle))
       handle)))
+
+(defun present-pipeline-room-p (p)
+  "T when the cache can take one more pipeline in this frame"
+  (declare (type present p))
+  (or (< (pr-pipe-count p) (present-pipelines)) (< (pr-pipe-retired-count p) (present-pipelines))))
+
+(defun present-pipeline-store (p key handle)
+  "keep HANDLE under KEY: in a free slot, else in the next by round robin, whose pipeline is retired (destroyed when
+   the next frame begins, the GPU done with this one)"
+  (declare (type present p) (type u64 key handle))
+  (let ((slot (if (< (pr-pipe-count p) (present-pipelines))
+                  (prog1 (pr-pipe-count p) (setf (pr-pipe-count p) (+ (pr-pipe-count p) 1)))
+                  (let ((s (pr-pipe-next p)))
+                    (setf (pr-pipe-next p) (mod (+ s 1) (present-pipelines))
+                          (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) s)
+                          (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1))
+                    s))))
+    (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle)
+    nil))
 
 (defun present-skip (p why)
   "a draw not made; WHY counts in PR-SKIP-WHY: 0 programs, 1 no rendering or an empty

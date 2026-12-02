@@ -1,0 +1,5 @@
+full: 1024 cached, 0 retired, room T
+two more: 1024 cached, 2 retired (1000 1001), slots 0 and 1 hold 5000 5001
+the next frame: 0 retired
+a frame that put out every slot: 1024 retired, room NIL
+[exit 0]
