@@ -147,6 +147,7 @@
   (check "unlink a directory" (r3 cpu) cell_eisdir)
   (call cpu fs (nid "cellFsRmdir") path)
   (check "rmdir" (list (r3 cpu) (gethash "/dev_hdd0/sub2" *ref-fs-dirs*)) (list cell_ok nil))
+  ;; ".." resolved: /etc, under no mount, so still refused
   (poke-string path "/dev_hdd0/../etc")
   (call cpu fs (nid "cellFsUnlink") path)
-  (check "unlink outside" (r3 cpu) cell_enoent))
+  (check "unlink outside" (r3 cpu) cell_enotmounted))

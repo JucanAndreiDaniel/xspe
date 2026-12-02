@@ -1,7 +1,7 @@
 ;;;; fsdir.lisp - directories, unlink, rename, rmdir (LV2 sys_fs + cellFs); host interfaces.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The host side follows hosts.lisp: guest paths checked by fs-path-error,
+;;;; The host side follows hosts.lisp: guest paths resolved and checked by fs-with-path,
 ;;;; mapped by the host below its sandbox root, negative results HOST-FS-
 ;;;; codes. Directories are listed by index (stateless on the host): entry I
 ;;;; of the directory's entries sorted by name, without "." and "..".
@@ -140,16 +140,14 @@
 
 (deflv2 814 "sys_fs_unlink" ((path u32))
   (when (= path 0) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((r (host-fs-unlink path len)))
       (if (< r 0) (fs-host-error r) cell_ok))))
 
 (deflv2 813 "sys_fs_rmdir" ((path u32))
   (when (= path 0) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((r (host-fs-rmdir path len)))
       (cond ((= r host-fs-enotempty) cell_enotempty)
@@ -158,16 +156,14 @@
 
 (deflv2 812 "sys_fs_rename" ((from u32) (to u32))
   (when (or (= from 0) (= to 0)) (return-from hle cell_efault))
-  (let* ((flen (guest-strnlen from cell_fs_max_fs_path_length))
-         (tlen (guest-strnlen to cell_fs_max_fs_path_length))
-         (e1 (fs-path-error from flen))
-         (e2 (fs-path-error to tlen)))
-    (cond ((/= e1 cell_ok) e1)
-          ((/= e2 cell_ok) e2)
-          (t (let ((r (host-fs-rename from flen to tlen)))
-               (cond ((= r host-fs-enotempty) cell_enotempty)
-                     ((< r 0) (fs-host-error r))
-                     (t cell_ok)))))))
+  (fs-with-path (from flen e1) from 0
+    (fs-with-path (to tlen e2) to 1
+      (cond ((/= e1 cell_ok) e1)
+            ((/= e2 cell_ok) e2)
+            (t (let ((r (host-fs-rename from flen to tlen)))
+                 (cond ((= r host-fs-enotempty) cell_enotempty)
+                       ((< r 0) (fs-host-error r))
+                       (t cell_ok))))))))
 
 (deflv2 832 "sys_fs_ftruncate" ((fd u32) (size u64))
   (let ((h (fs-host fd)))
@@ -178,8 +174,7 @@
 
 (deflv2 831 "sys_fs_truncate" ((path u32) (size u64))
   (when (= path 0) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((h (host-fs-open path len cell_fs_o_wronly)))
       (if (< h 0)
@@ -225,8 +220,7 @@
 
 (deflv2 805 "sys_fs_opendir" ((path u32) (fd u32))
   (when (or (= path 0) (= fd 0)) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((st (host-fs-stat path len)))
       (when (/= st host-fs-eisdir)

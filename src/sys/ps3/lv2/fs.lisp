@@ -1,10 +1,12 @@
 ;;;; fs.lisp - cellFs (the sys_fs library): files through the host, sandboxed.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The guest sees the PS3's mount points; a path is accepted only when it
-;;;; is absolute, at most 1023 bytes, under one of the mounts below and free
-;;;; of ".." components. The host (hosts.lisp host-fs-*) then maps it below
-;;;; its sandbox root. Descriptors are 3.. (as LV2 numbers them), each
+;;;; The guest sees the PS3's mount points. A path's "." and ".." components
+;;;; are resolved first, as LV2 does (FS-WITH-PATH: a ".." above the root is
+;;;; refused), into a scratch copy that the checks and the host then see. It
+;;;; is accepted only when it is absolute, at most 1023 bytes and under one
+;;;; of the mounts below. The host (hosts.lisp host-fs-*) maps it below its
+;;;; sandbox root. Descriptors are 3.. (as LV2 numbers them), each
 ;;;; standing for a host handle.
 
 (in-package :sys.ps3.lv2)
@@ -52,6 +54,7 @@
 (defconstant fs-disc-handle #x7FFFFFFF)
 
 (defun fs-reset ()
+  (setq *fs-path-norm* 0)
   (dotimes (i fs-fd-max)
     (setf (aref *fs-fd-host* i) -1 (aref *fs-fd-disc* i) 0)))
 
@@ -62,6 +65,62 @@
   (let ((n (length m)))
     `(and (>= ,len ,n) (guest-bytes= ,ea ,m)
           (or (= ,len ,n) (= (mem-read 8 (+ ,ea ,n)) ascii-slash)))))
+
+;; two scratch paths in the HLE's memory, for a call's one or two paths (rename)
+(declaim (type (unsigned-byte 32) *fs-path-norm*))
+(defparameter *fs-path-norm* 0)
+
+(defun fs-path-scratch (slot)
+  (declare (type (unsigned-byte 1) slot))
+  (when (= *fs-path-norm* 0)
+    (setq *fs-path-norm* (hle-alloc (* 2 cell_fs_max_fs_path_length) 16)))
+  (+ *fs-path-norm* (* slot cell_fs_max_fs_path_length)))
+
+(defun fs-normal-path (ea len slot)
+  "the LEN-byte guest path at EA with its \".\" and \"..\" components resolved (an empty one
+   dropped too), written to scratch path SLOT -> its length; #xFFFFFFFF when a \"..\" would
+   climb above the root. A relative path is copied as it is (FS-PATH-ERROR refuses it)"
+  (declare (type (unsigned-byte 32) ea len) (type (unsigned-byte 1) slot))
+  (let ((out (fs-path-scratch slot)) (n 0) (i 0))
+    (declare (type (unsigned-byte 32) out n i))
+    (when (or (= len 0) (/= (mem-read 8 ea) ascii-slash))
+      (lib:guest-move out ea len)
+      (mem-write 8 (+ out len) 0)
+      (return-from fs-normal-path len))
+    (loop while (< i len) do
+      (if (= (mem-read 8 (+ ea i)) ascii-slash)
+          (setq i (+ i 1))
+          (let ((j i))
+            (declare (type (unsigned-byte 32) j))
+            (loop while (and (< j len) (/= (mem-read 8 (+ ea j)) ascii-slash)) do (setq j (+ j 1)))
+            (cond ((and (= (- j i) 1) (= (mem-read 8 (+ ea i)) ascii-dot)) nil)
+                  ((and (= (- j i) 2) (= (mem-read 8 (+ ea i)) ascii-dot) (= (mem-read 8 (+ ea i 1)) ascii-dot))
+                   (when (= n 0) (return-from fs-normal-path #xFFFFFFFF))
+                   ;; back to the last component's slash
+                   (setq n (- n 1))
+                   (loop while (/= (mem-read 8 (+ out n)) ascii-slash) do (setq n (- n 1))))
+                  (t (mem-write 8 (+ out n) ascii-slash)
+                     (lib:guest-move (+ out n 1) (+ ea i) (- j i))
+                     (setq n (+ n 1 (- j i)))))
+            (setq i j))))
+    (when (= n 0)                       ; the root itself
+      (mem-write 8 out ascii-slash)
+      (setq n 1))
+    (mem-write 8 (+ out n) 0)
+    n))
+
+;; BODY with P the guest path PATH resolved (FS-NORMAL-PATH) into scratch SLOT, LEN its length
+;; and ERR what FS-PATH-ERROR says of it: CELL_ENOENT for a ".." above the root, and a path of
+;; the limit's length checked as it is
+(defmacro fs-with-path ((p len err) path slot &body body)
+  (let ((n0 (gensym "N0")) (n1 (gensym "N1")))
+    `(let* ((,n0 (guest-strnlen ,path cell_fs_max_fs_path_length))
+            (,n1 (if (>= ,n0 cell_fs_max_fs_path_length) ,n0 (fs-normal-path ,path ,n0 ,slot)))
+            (,p (if (>= ,n0 cell_fs_max_fs_path_length) ,path (fs-path-scratch ,slot)))
+            (,len (if (= ,n1 #xFFFFFFFF) 0 ,n1))
+            (,err (if (= ,n1 #xFFFFFFFF) cell_enoent (fs-path-error ,p ,len))))
+       (declare (ignorable ,len))
+       ,@body)))
 
 (defun fs-path-error (ea len)
   "CELL_OK when the LEN-byte guest path at EA may be passed to the host"
@@ -162,8 +221,7 @@
 (deflv2 801 "sys_fs_open" ((path u32) (flags s32) (fd u32) (mode s32) (arg u32) (size u64))
   ;; TODO: MODE (permissions of a new file), ARG/SIZE (SDATA and MSELF options)
   (when (or (= fd 0) (= path 0)) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((slot fs-fd-max))
       (dotimes (i fs-fd-max)
@@ -247,8 +305,7 @@
 
 (deflv2 808 "sys_fs_stat" ((path u32) (sb u32))
   (when (or (= path 0) (= sb 0)) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((d (fs-disc-path path len)))
       (cond ((= d disc-not-found) (return-from hle cell_enoent))
@@ -275,8 +332,7 @@
 
 (deflv2 811 "sys_fs_mkdir" ((path u32) (mode s32))
   (when (= path 0) (return-from hle cell_efault))
-  (let* ((len (guest-strnlen path cell_fs_max_fs_path_length))
-         (err (fs-path-error path len)))
+  (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle err))
     (let ((r (host-fs-mkdir path len)))
       (if (< r 0) (fs-host-error r) cell_ok))))

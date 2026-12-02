@@ -24,6 +24,11 @@ ok stat
 ok stat dir
 ok missing
 ok dotdot
+ok dotdot inside a mount
+ok dotdot read
+ok dot, empty and dotdot
+ok out of the mount and back
+ok up to the root
 ok not mounted
 ok mount prefix
 ok null fd
