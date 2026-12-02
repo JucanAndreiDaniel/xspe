@@ -1,0 +1,6 @@
+24-bit values that do not come back: 0 (first 000000)
+-0.5 -> 000000
+1.5 -> FFFFFF
+NaN -> 000000
+0.5 -> 800000
+16-bit 0.5 -> 008000
