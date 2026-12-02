@@ -169,7 +169,7 @@ SM53 and SM86 follow docs/norm.md: the state is one lane (`defregs`,
 `defexceptions`, `defcontrol`, `defmem`), the warp a struct of 32 lanes
 and the shared state globals. sailscaf writes the encodings as before,
 and each stub names the norm form of every primitive its Sail calls
-(`R_read: (reg gpr n)`). There is no A64 output yet. Each ISA's README
+(`R_read: (reg gpr n)`). Each ISA's README
 lists its helpers that have no core form (the candidates).
 
 ## Floating point
@@ -180,6 +180,19 @@ fields and some FTZ bits to the translator's C or ignores them; the names
 file adds them where Mesa's GM107 emitter (MIT) places them. MUFU is not
 written: its approximations have no primitive. `sm53_fp` and
 `lower_sm53fp` check 101 edge cases, evaluated and lowered.
+
+## A64
+
+`tools/sailscaf --a64` reads the decode clauses of `a64.sail` (with
+`nx.sail` as an overlay) for the roots of `a64.roots`: each clause's fixed
+bits and its `Slice(__opcode, lo, n)` fields give one encoding, two where
+`sf` is free (`-32`, `-64`). A field the clause fixes in part stays
+unnamed, and its stub says so. Two decode functions of one name are told
+apart by the last words of their names (`ldr-imm-gen-pre-idx`). The stubs
+hold the decode and execute functions and the norm form of each primitive
+they reach. The integer data-processing group is written by hand
+(src/isa/a64/int.lisp); src/isa/a64/README.md lists the primitives the
+core cannot express yet.
 
 ## Open questions
 

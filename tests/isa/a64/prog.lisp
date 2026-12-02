@@ -1,0 +1,57 @@
+;; A64 as a guest: a program of words llvm-mc encoded (LLVM 23.1.5), run by
+;; the interpreter (a64-run). The same file is evaluated (a64_prog: ctil
+;; --eval, with run.lisp calling main) and lowered to C (lower_a64): both
+;; must print the same.
+(in-package :isa.a64)
+
+(defconstant +org+ #x10000)
+(defparameter *prog*
+  (coerce
+   (list #x91048C41    ; add x1, x2, #291
+         #x11400441    ; add w1, w2, #1, lsl #12
+         #xAB050C83    ; adds x3, x4, x5, lsl #3
+         #x6B887CE6    ; subs w6, w7, w8, asr #31
+         #x910043FF    ; add sp, sp, #16
+         #x8B2A8BE9    ; add x9, sp, w10, sxtb #2
+         #xEB2D418B    ; subs x11, x12, w13, uxtw
+         #x92089DEE    ; and x14, x15, #0xff00ff00ff00ff00
+         #x32007A30    ; orr w16, w17, #0x7fffffff
+         #xD200F272    ; eor x18, x19, #0x5555555555555555
+         #x720002B4    ; ands w20, w21, #0x1
+         #x8AF81EF6    ; bic x22, x23, x24, ror #7
+         #x2A3B0759    ; orn w25, w26, w27, lsl #1
+         #x9AC32041    ; lsl x1, x2, x3
+         #x1AC62CA4    ; ror w4, w5, w6
+         #x9AC92907    ; asr x7, x8, x9
+         #x1ACC256A)   ; lsr w10, w11, w12
+   'vector))
+(declaim (type (simple-array (unsigned-byte 32) (17)) *prog*))
+(defvar *cpu* (make-a64))
+(declaim (type a64 *cpu*))
+
+(defun show (r)
+  (declare (type (unsigned-byte 8) r))
+  (host-write-string "x")
+  (host-write-dec r)
+  (host-write-string " ")
+  (host-write-hex (aref (a64-x *cpu*) r) 16)
+  (host-newline))
+
+(define-entry main "main" ()
+  (let ((cpu *cpu*))
+    (dotimes (i (length *prog*))
+      (with-isa (a64) (set-mem 32 (+ +org+ (* 4 i)) (aref *prog* i))))
+    (dotimes (r 32)
+      (setf (aref (a64-x cpu) r) (wrap 64 (* (+ r 1) #x0123456789ABCDEF))))
+    (setf (a64-pc cpu) +org+)
+    (let ((n (a64-run cpu (+ +org+ (* 4 (length *prog*))) 100)))
+      (host-write-string "ran ")
+      (host-write-dec n)
+      (host-write-string " exc ")
+      (host-write-dec (a64-exc cpu))
+      (host-write-string " nzcv ")
+      (host-write-dec (a64-nzcv cpu))
+      (host-newline))
+    (dotimes (r 32) (show r))))
+
+#-ctil (main)
