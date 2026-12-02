@@ -65,6 +65,7 @@ SELF, or a plain PPU ELF.
 | `--control-log FILE` | log the control mode's pad commands with their frames: a pad script |
 | `--load-state FILE` | start from a save state (below, "Save states") |
 | `--peek ADDR` | at the end: 64 guest words from ADDR, for a disassembler |
+| `--watch ADDR[,LEN]` | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory) |
 | `--dkey KEY` | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
 | `--keys DIR` | where `<image name>.dkey` is looked for |
 | `--fs-root DIR` | the root of the guest's file systems (`/dev_hdd0`, ...; default `./kit-fs`) |
