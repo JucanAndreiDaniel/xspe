@@ -194,7 +194,8 @@
   (gcm-reset)
   (plat-reset)
   (fs-reset)
-  (fsdir-reset) (game-reset) (audio-reset) (avconf-reset) (savedata-reset) (trophy-reset))
+  (fsdir-reset) (game-reset) (audio-reset) (avconf-reset) (savedata-reset) (trophy-reset)
+  (temperature-reset))
 
 ;; the PPU's opcode-1 trap (isa.ppc:hle-trap) lands here
 (defun hle-trap (cpu index)

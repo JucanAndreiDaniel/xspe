@@ -37,6 +37,12 @@ ok todo syscall
 ok getpid
 ok timebase
 ok current time
+lv2: sys_game_get_temperature answers a made-up 50 C for the CPU and the RSX (no console to read)
+ok cpu temperature
+ok rsx temperature
+lv2: sys_game_get_temperature: no sensor 2 (0 the CPU, 1 the RSX)
+ok no such sensor
+ok temperature to null
 process exit 3
 ok exit
 ok exit stops

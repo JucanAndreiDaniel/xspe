@@ -81,6 +81,15 @@
   (check "timebase" (aref (ppu-gpr cpu) 3) 79800000)
   (sc cpu 145 *m* (+ *m* 8))
   (check "current time" (> (mem-read 64 *m*) 1600000000) t)
+  ;; the temperature: a made-up 50 C, in the word's top byte
+  (sc cpu 383 0 *m*)
+  (check "cpu temperature" (list (r3 cpu) (ash (mem-read 32 *m*) -24)) (list cell_ok 50))
+  (sc cpu 383 1 *m*)
+  (check "rsx temperature" (list (r3 cpu) (mem-read 32 *m*)) (list cell_ok #x32000000))
+  (sc cpu 383 2 *m*)
+  (check "no such sensor" (r3 cpu) cell_einval)
+  (sc cpu 383 0 0)
+  (check "temperature to null" (r3 cpu) cell_efault)
   (check "exit" (sc cpu 22 3 0 0) 0)
   (check "exit stops" *hle-stop* hle-stop-process))
 

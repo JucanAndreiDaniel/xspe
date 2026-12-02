@@ -43,6 +43,32 @@
 
 (deflv2-todo (402 "sys_tty_read"))
 
+;;; ---- the console's temperature ---------------------------------------------------
+;;; sys_game_get_temperature (383) answers the temperature of the CPU (SEL 0)
+;;; or the RSX (SEL 1) in whole degrees Celsius in the word's top byte (what
+;;; PKGi PS3 reads: temp >> 24, and 70 or more is high). There is no console
+;;; here: the answer is a made-up 50, said once.
+
+(defconstant game-temperature-celsius 50)
+(declaim (type (unsigned-byte 1) *temperature-said*))
+(defparameter *temperature-said* 0)
+
+(defun temperature-reset () (setq *temperature-said* 0))
+
+(deflv2 383 "sys_game_get_temperature" ((sel u32) (temperature u32))
+  (cond ((> sel 1)
+         (host-write-string "lv2: sys_game_get_temperature: no sensor ") (host-write-udec sel)
+         (host-write-string " (0 the CPU, 1 the RSX)") (host-newline)
+         cell_einval)
+        ((= temperature 0) cell_efault)
+        (t (when (= *temperature-said* 0)
+             (setq *temperature-said* 1)
+             (host-write-string "lv2: sys_game_get_temperature answers a made-up ")
+             (host-write-udec game-temperature-celsius)
+             (host-write-string " C for the CPU and the RSX (no console to read)") (host-newline))
+           (mem-write 32 temperature (ash game-temperature-celsius 24))
+           cell_ok)))
+
 ;;; ---- time ----------------------------------------------------------------------
 
 (defconstant timebase-frequency 79800000)
