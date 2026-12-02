@@ -46,6 +46,8 @@ set(XSPE_CC_ARG "-DCC=${xspe_cc_escaped}")
 
 # ctil (Clisp TranspILer): the build-time transpiler (Common Lisp machine description -> C99)
 add_subdirectory(tools/ctil)
+# Horizon's tables from a ScarletNX tree (XSPE_SCARLETNX_DIR), before the binary that loads them
+include(cmake/horizon.cmake)
 include(cmake/kit.cmake)
 if(XSPE_REGEN)
     add_subdirectory(tools/spvgen)

@@ -219,7 +219,11 @@ they belong to.
   (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;
   `src/nx/gpu/shader/sail/*.sail` with `sm53.roots` and `sm86.roots`;
   `src/nx/gpu/shader/sm53.decode` (its encodings are [EDEN]'s) and
-  `sm86.decode` (its encodings are [NAK]'s). `tools/sailscaf/parse.c` and
+  `sm86.decode` (its encodings are [NAK]'s); `src/nx/hle/svc/hos.svc`, which
+  the build reads (cmake/horizon.cmake), and `tools/svcgen/svcgen.c`, which
+  xspe's tools/svcgen ports: both carry Eden's `tools/svc_generator.py`
+  (its declarations and register allocation, GPL-3.0-or-later and
+  GPL-2.0-or-later). `tools/sailscaf/parse.c` and
   `sailgen.h` are ScarletNX's `tools/sailgen` front end, copied unchanged.
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what

@@ -15,3 +15,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/loader/mod0.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/relocate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/program.lisp)
+# the SVC table, generated at build time from ScarletNX's hos.svc (cmake/horizon.cmake)
+if(XSPE_SVC_LISP)
+    list(APPEND XSPE_LISP
+        ${CMAKE_CURRENT_LIST_DIR}/svcdef.lisp
+        ${XSPE_SVC_LISP}
+        ${CMAKE_CURRENT_LIST_DIR}/svc.lisp)
+endif()

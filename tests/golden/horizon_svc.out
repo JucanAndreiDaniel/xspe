@@ -1,0 +1,35 @@
+at least 120 SVCs
+0x01 SetHeapSize: name                           "SetHeapSize"
+  size in x1                                     (1)
+  out_address out in x1                          (1)
+  result in w0                                   (0)
+0x07 ExitProcess: no result                      NIL
+0x08 CreateThread: func x1                       (1)
+  arg x2                                         (2)
+  stack_bottom x3                                (3)
+  priority w4                                    (4)
+  core_id w5                                     (5)
+  out_handle out in w1                           (1)
+  32-bit: core_id in r4 (r0 holds priority)      (4)
+0x0B SleepThread: ns x0                          (0)
+  32-bit: ns in r0 and r1                        (0 1)
+0x18 WaitSynchronization: handles x1             (1)
+  num_handles w2                                 (2)
+  timeout_ns x3                                  (3)
+  32-bit: timeout_ns in r0 and r3                (0 3)
+0x1E GetSystemTick: the tick out in x0           (0)
+  32-bit: in r0 and r1                           (0 1)
+0x21 SendSyncRequest: session_handle w0          (0)
+0x29 GetInfo: info_type w1                       (1)
+  handle w2                                      (2)
+  info_subtype x3                                (3)
+  out out in x1                                  (1)
+0x34 WaitForAddress: timeout_ns x3               (3)
+0x20 SendSyncRequestLight: a stub                1
+0x21 SendSyncRequest: not a stub                 0
+0x00: no SVC                                     0
+0x7F CallSecureMonitor: an SVC                   1
+name of 0x26: Break
+name of 0xFF: unknown
+PASS
+[exit 0]

@@ -27,4 +27,7 @@
     #:relocate-all #:symbol-find #:*rel-relative* #:*rel-abs* #:*rel-glob* #:*rel-jump* #:*rel-relr*
     #:*rel-unresolved* #:*rel-unknown* #:+r-relative+ #:+r-abs64+ #:+r-glob-dat+ #:+r-jump-slot+
     ;; programs (loader/program.lisp)
-    #:program-load-nro #:program-load-exefs #:*program-entry*))
+    #:program-load-nro #:program-load-exefs #:*program-entry*
+    ;; the SVC table (svcdef.lisp, <build>/gen/svc.lisp, svc.lisp)
+    #:defsvc-types #:defsvc-decl #:*svc-types* #:*svc-decls* #:svc-decl #:svc-decl-by-name #:svc-arg
+    #:svc-say-name #:svc-known-p #:svc-stub-p #:+svc-count+))

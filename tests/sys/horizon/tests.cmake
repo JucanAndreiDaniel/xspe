@@ -28,6 +28,15 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         string(REPLACE "." "_" pn ${p})
         add_test(NAME kit_nx_${pn} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu ${hz_out}/${p})
         set_tests_properties(kit_nx_${pn} PROPERTIES FIXTURES_REQUIRED horizon_fix
-            PASS_REGULAR_EXPRESSION "nx: svc #07 at [0-9A-F]+: no kernel yet.*0 unresolved|0 unresolved.*svc #07")
+            PASS_REGULAR_EXPRESSION "0 unresolved, 0 unknown\nnx: svc #07 ExitProcess at [0-9A-F]+: no kernel yet")
     endforeach()
+endif()
+# The SVC table the build generates from ScarletNX's hos.svc (cmake/horizon.cmake), when XSPE_SCARLETNX_DIR is set
+if(XSPE_SVC_LISP)
+    set(XSPE_LISP_SAVED ${XSPE_LISP})
+    set(XSPE_LISP)
+    include(${PROJECT_SOURCE_DIR}/src/sys/horizon/files.cmake)
+    set(hz_area_svc ${XSPE_LISP})
+    set(XSPE_LISP ${XSPE_LISP_SAVED})
+    xspe_eval_test(horizon_svc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_t}/svc.lisp)
 endif()
