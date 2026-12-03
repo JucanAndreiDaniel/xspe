@@ -1,0 +1,16 @@
+balanced (T T T T T T T T T T T T T T T)
+cleanup T
+kept ((11 12) (9 10) (7 8) (4 5 6) (1 2 3))
+values (1 30 3) ((X) (Y))
+shared (2 20) 2 20
+counter 2
+per binding (1 2 3)
+adders (101 102 103)
+return-from 10
+go 5
+after throw (7 30) (7 (3) 30)
+after return-from (6 6) 6
+exits 20000 20000 40000 20000
+many exits 6000
+deep 2001000
+[exit 0]

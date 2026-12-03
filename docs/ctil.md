@@ -25,6 +25,14 @@ malloc'd and freed with their cell. The small integers -256..1023 are shared.
 The evaluator caches macro expansions per form, and the cache is cleared at
 each collection.
 
+The conses an evaluation needs only while it runs (a call's argument list,
+the bindings of a lambda list, LET and MULTIPLE-VALUE-BIND, the entries of
+BLOCK and TAGBODY) are not heap cells: they come from the evaluator's stack
+and go back when their form returns or is left by a non-local exit. What
+could keep one past that copies it to the heap first: a closure (its
+environment), a &rest list, LIST and VALUES. A collection that finds one held
+by a heap object or a root stops ctil with an internal error.
+
 * `CTIL_GC_STATS=1` prints each collection.
 * `CTIL_GC_STRESS=N` collects every N allocations (to test the GC).
 
