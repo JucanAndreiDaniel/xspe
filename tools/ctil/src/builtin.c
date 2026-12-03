@@ -711,6 +711,194 @@ DEF(p_values_list) { return call_values(A0); }
 
 DEF(p_identity) { return A0; }
 
+/* ---- natives: C versions of prelude functions, for the evaluator -----------------------------
+ * The prelude defines MEMBER, ASSOC, GETF, ENDP and FIND-IF in Lisp: that is what the lowering
+ * compiles and what ECL compares. Interpreted, each element of a list costs them a Lisp call or
+ * two and their keyword arguments a parse, and they are most of the transpile time (MEMBER alone
+ * makes a third of every allocation while the PPU plans are searched). (%NATIVE-EVAL 'NAME) after
+ * a definition makes the evaluator run its C version here instead, while NAME still names that
+ * definition. Each gives what the Lisp gives; a case it does not take itself (an unknown keyword,
+ * an odd keyword list, a dotted list, a vector, :START, :END, :FROM-END) runs the Lisp definition,
+ * which signals or computes as before; a list that ends in an atom signals through ENDP, as the
+ * prelude's loops do. */
+
+/* (key . value) pairs of the keyword arguments ARGS, each of NAMES or else not taken: 0 when
+ * the list is odd or names another keyword; the first of a repeated keyword counts */
+static int native_keys(L args, const char *const *names, L *vals, int n)
+{
+	int i;
+	char seen[8] = {0};
+	for (i = 0; i < n; i++)
+		vals[i] = NIL;
+	for (; CONSP(args); args = CDR(CDR(args))) {
+		L k = CAR(args);
+		if (!CONSP(CDR(args)) || !SYMBOLP(k) || !is_keyword(k))
+			return 0;
+		for (i = 0; i < n; i++)
+			if (!strcmp(k->u.s.name + 1, names[i]))
+				break;
+		if (i == n)
+			return 0;
+		if (!seen[i]) {
+			seen[i] = 1;
+			vals[i] = CAR(CDR(args));
+		}
+	}
+	return args == NIL;
+}
+
+/* the test of TEST and TEST-NOT (the prelude's %TEST-FN) applied to A and B */
+static int native_test(L test, L test_not, L a, L b)
+{
+	if (test_not != NIL)
+		return apply_fn(test_not, list2(a, b)) == NIL;
+	if (test == NIL)
+		return eql(a, b);
+	if (test->kind == K_PRIM && test->u.prim.fn == p_eql)
+		return eql(a, b);
+	if (test->kind == K_PRIM && test->u.prim.fn == p_eq)
+		return a == b || (INTP(a) && INTP(b) && iv_eq(a->u.i, b->u.i)) ||
+		       (a->kind == K_CHR && b->kind == K_CHR && a->u.ch == b->u.ch);
+	if (test->kind == K_PRIM && test->u.prim.fn == p_equal)
+		return equal(a, b);
+	return apply_fn(test, list2(a, b)) != NIL;
+}
+
+/* KEY (the prelude's %KEY-FN) applied to X */
+static L native_key(L key, L x)
+{
+	if (key == NIL || (key->kind == K_PRIM && key->u.prim.fn == p_identity))
+		return x;
+	return apply_fn(key, list1(x));
+}
+
+/* X, the atom a list ended in: the error the prelude's ENDP gives for it */
+static L native_not_list(L x)
+{
+	L e = intern("ENDP");
+	return apply_lisp(e->u.s.fn, list1(x));
+}
+
+static L native_endp(L fn, L args, L form)
+{
+	L x = car(args);
+	(void)form;
+	if (!LISTP(x) || CDR(args) != NIL)
+		return apply_lisp(fn, args);
+	return BOOL(x == NIL);
+}
+
+static L native_member(L fn, L args, L form)
+{
+	static const char *const names[] = {"KEY", "TEST", "TEST-NOT"};
+	L kv[3], item, l;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)) || !native_keys(CDR(CDR(args)), names, kv, 3))
+		return apply_lisp(fn, args);
+	item = CAR(args);
+	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
+		if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(l))))
+			return l;
+	return l == NIL ? NIL : native_not_list(l);
+}
+
+static L native_assoc(L fn, L args, L form)
+{
+	static const char *const names[] = {"KEY", "TEST", "TEST-NOT"};
+	L kv[3], item, l;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)) || !native_keys(CDR(CDR(args)), names, kv, 3))
+		return apply_lisp(fn, args);
+	item = CAR(args);
+	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+		L p = CAR(l);
+		if (p == NIL)
+			continue;
+		if (native_test(kv[1], kv[2], item, native_key(kv[0], car(p))))
+			return p;
+	}
+	return l == NIL ? NIL : native_not_list(l);
+}
+
+static L native_getf(L fn, L args, L form)
+{
+	L p, ind;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)) || (CDR(CDR(args)) != NIL && CDR(CDR(CDR(args))) != NIL))
+		return apply_lisp(fn, args);
+	ind = CAR(CDR(args));
+	for (p = CAR(args); CONSP(p); p = CDR(CDR(p))) {
+		if (CAR(p) == ind)
+			return CONSP(CDR(p)) ? CAR(CDR(p)) : CDR(p) == NIL ? NIL : apply_lisp(fn, args);
+		if (!LISTP(CDR(p)))
+			return apply_lisp(fn, args);
+	}
+	return p == NIL ? car(CDR(CDR(args))) : apply_lisp(fn, args);
+}
+
+static L native_find_if(L fn, L args, L form)
+{
+	static const char *const names[] = {"KEY", "START", "END", "FROM-END"};
+	L kv[4], pred, l;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)) || !LISTP(CAR(CDR(args))) || !native_keys(CDR(CDR(args)), names, kv, 4) ||
+	    (kv[1] != NIL && !(INTP(kv[1]) && iv_sign(kv[1]->u.i) == 0)) || kv[2] != NIL || kv[3] != NIL)
+		return apply_lisp(fn, args);
+	pred = CAR(args);
+	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
+		if (apply_fn(pred, list1(native_key(kv[0], CAR(l)))) != NIL)
+			return CAR(l);
+	return l == NIL ? NIL : native_not_list(l);
+}
+
+static struct native {
+	const char *name;
+	native_fn fn;
+	L def; /* the Lisp definition it stands for: a later definition of the name is run as written */
+} natives[] = {{"ENDP", native_endp, NULL},
+	       {"MEMBER", native_member, NULL},
+	       {"ASSOC", native_assoc, NULL},
+	       {"GETF", native_getf, NULL},
+	       {"FIND-IF", native_find_if, NULL}};
+
+native_fn native_of(L fn)
+{
+	size_t i;
+	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
+		if (natives[i].def == fn)
+			return natives[i].fn;
+	return NULL;
+}
+
+/* (%native-eval 'name): the evaluator runs NAME's native from now on, while NAME names the Lisp
+ * definition it has now */
+DEF(p_native_eval)
+{
+	L sym = A0;
+	size_t i;
+	if (!SYMBOLP(sym) || !(sym->u.s.flags & SF_FBOUND) || sym->u.s.fn->kind != K_FN)
+		ctil_error(form, "%%NATIVE-EVAL: %s is not a Lisp function", print_to_string(sym, 1));
+	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
+		if (!strcmp(natives[i].name, sym->u.s.name)) {
+			if (!natives[i].def)
+				gc_root(&natives[i].def); /* kept, so that its address names no other function */
+			natives[i].def = sym->u.s.fn;
+			sym->u.s.flags |= SF_NATIVE;
+			return sym;
+		}
+	ctil_error(form, "%%NATIVE-EVAL: no native for %s (natives: ENDP MEMBER ASSOC GETF FIND-IF)", sym->u.s.name);
+	return NIL;
+}
+
+/* (%apply-lisp 'name args...): NAME's Lisp definition on ARGS, past its native (tests/eval/native.lisp) */
+DEF(p_apply_lisp)
+{
+	L sym = A0;
+	if (!SYMBOLP(sym) || !(sym->u.s.flags & SF_FBOUND))
+		ctil_error(form, "%%APPLY-LISP: %s is not a function", print_to_string(sym, 1));
+	return apply_lisp(sym->u.s.fn, cdr(args));
+}
+
 DEF(p_symbol_function)
 {
 	return to_fn(A0, form);
@@ -2438,6 +2626,8 @@ void builtins_init(void)
 	defprim("VALUES", p_values, 0, -1);
 	defprim("VALUES-LIST", p_values_list, 1, 1);
 	defprim("IDENTITY", p_identity, 1, 1);
+	defprim("%NATIVE-EVAL", p_native_eval, 1, 1);
+	defprim("%APPLY-LISP", p_apply_lisp, 1, -1);
 	defprim("SYMBOL-FUNCTION", p_symbol_function, 1, 1);
 	defprim("FDEFINITION", p_fdefinition, 1, 1);
 	defprim("%SET-FDEFINITION", p_set_fdefinition, 2, 2);
