@@ -100,6 +100,8 @@ int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32
  * written through a read-write view, run from a read-execute one */
 void CTIL_N(host_code_reset)(void);
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
+uint32_t CTIL_N(host_code_used)(void);
+uint32_t CTIL_N(host_rec_runners)(void);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu);
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell);

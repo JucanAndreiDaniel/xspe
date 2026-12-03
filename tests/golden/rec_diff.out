@@ -118,3 +118,8 @@ linked prog 49: 58 steps, linked runs 3 same
 linked stride loop, every budget from 1 to 80: 80 same, 0 differ, linked runs 1240
 rewritten and dropped, then linked: 2003 steps, r3 1000, linked runs 999 same
 a fault in a chain's second block: 6 steps in one run, linked runs 1, pc 00010014 word 00000000 same
+prog 0 max 100000: 7205 steps, pc 00010074 exc 0 state 251AAC343543D018 data AA92413C945F2302 same
+prog 1 max 100000: 57 steps, pc 00010070 exc 0 state 0A27E602AE889BB8 data F1C0F33A6BDC298A same
+prog 2 max 100000: 7 steps, pc 00010018 exc 3 state B6ADEB3C045B4474 data 5EE0EF13ED384CFF same
+prog 3 max 100000: 38 steps, pc 000100A0 exc 0 state E9528683AB5ABBAD data 5A136FD1A4CB8616 same
+under a region of 2 KiB: resets for the region 2, for the table 0

@@ -346,13 +346,12 @@
           region and put in the table -> its slot. A full region or table
           drops every block first (rec-reset). The translation lock held"
          (declare (type u32 inst pc n entry) (type u64 mask) (type ,mem-type mem))
-         (let ((at (if (lcode-room-p n) (host-code-commit *rec-code* *rec-pos*) +code-full+)))
-           (declare (type u32 at))
-           (when (= at +code-full+)
-             (rec-reset)
-             (setq *rec-resets* (+ *rec-resets* 1))
-             (setq at (host-code-commit *rec-code* *rec-pos*)))
-           (lcode-insert inst mem pc n (+ at entry) mask)))
+         (let* ((room (rec-make-room *rec-pos* (if (lcode-room-p n) 0 1)))
+                (at (host-code-commit *rec-code* *rec-pos*)))
+           (declare (type u8 room) (type u32 at))
+           (let ((s (lcode-insert inst mem pc n (+ at entry) mask)))
+             (when (logtest room 2) (rec-resume-world))
+             s)))
 
        (defun lcode-count-run (slot n)
          "count a run of block SLOT that ran N guest instructions (the first N)"
