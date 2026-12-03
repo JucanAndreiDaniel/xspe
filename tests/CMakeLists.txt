@@ -86,10 +86,23 @@ set(XSPE_COST_CPU znver4)
 set(XSPE_COST_GPU gt1030)
 set(XSPE_HOST_CPU_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/hostall.lisp)
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
+# The x86-64 tiles of that pinned selection, made once per build as the kit's are (cmake/kit.cmake)
+# and loaded by the tests that search with them, instead of each test sampling every flag pair again
+set(isel_x86_tiles ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.lisp)
+set(isel_x86_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+add_custom_command(OUTPUT ${isel_x86_tiles}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_x86_tiles_in}"
+        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp -DOUT=${isel_x86_tiles}
+        -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_x86_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+    COMMENT "isel: the x86-64 tiles of the tests' pinned selection"
+    VERBATIM)
+add_custom_target(isel_x86_tiles ALL DEPENDS ${isel_x86_tiles})
 # The PPU -> x86-64 plans of that pinned selection, searched once per build as the kit's are
 # (cmake/kit.cmake) and loaded by the tests that read them, instead of each test searching again
 set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
-set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86})
+set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86})
 add_custom_command(OUTPUT ${isel_ppu_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
         -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${isel_ppu_plans}
