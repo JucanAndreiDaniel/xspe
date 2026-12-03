@@ -284,8 +284,10 @@ Each target maps its own forms onto classes:
   xspe's own. `x86-mnemonic-source` separates the mnemonics that ucas's
   description names from the ones placed here. Operand rules refine the
   class (shift by CL, one-operand IMUL, 64-bit DIV, vector shift by an
-  immediate, MOVD to a GPR, a store form). The width is `:y` for 256-bit
-  forms. A form with no class costs ucas's `:libm` estimate, 12 cycles of
+  immediate, MOVD to a GPR, a store form). PUSH and POP are a store and a
+  load through RSP, CALL, RET and JMP branches: a recompiled block's
+  interpreter call is priced by them (`src/rec/place.lisp`). The width is
+  `:y` for 256-bit forms. A form with no class costs ucas's `:libm` estimate, 12 cycles of
   throughput on Zen 4, which is dear on purpose. A form that the model's core
   cannot run (a class it lacks, or a CPUID feature missing from its
   `:features`) has no entry.
@@ -304,14 +306,14 @@ Each target maps its own forms onto classes:
 
 ## Coverage (znver4, gt1030; printed by the tests `x86_cost` and `spirv_cost`)
 
-* x86: 1489 of 1791 forms have a class, including 869 of the 884 with
-  semantics. 536 mnemonics are named by ucas's class descriptions and 207 are
+* x86: 1549 of 1840 forms have a class, including 1423 of the 1497 with
+  semantics. 555 mnemonics are named by ucas's class descriptions and 213 are
   added here. The forms without a class are x87, system, string, SHA,
   VNNI/IFMA and similar, mostly `:unread`. `x86_costall` prints a sample
   from every model and how many priced forms each cannot run.
 * SPIR-V: ucas gives a class to 89 of the 877 core instructions, including 68
   of the 80 with semantics. 25 more get an added class.
-* Under `generic-cpu` every x86 form with a class is priced (1489 of 1791,
+* Under `generic-cpu` every x86 form with a class is priced (1549 of 1840,
   `x86_costgeneric`); `spirv_costall` prints a sample from every GPU model
   and the generic one's rows.
 

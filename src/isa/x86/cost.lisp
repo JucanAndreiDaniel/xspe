@@ -58,8 +58,12 @@
     (:bmi andn blsr blsi blsmsk bzhi bextr)
     (:pdep pdep pext)
     (:adc adc sbb adcx adox)
-    (:load movbe)
-    (:store movnti movdiri)
+    ;; push and pop are a store and a load through rsp; call, ret and jmp are
+    ;; branches (the maintainer's choice, #74): the interpreter call a
+    ;; recompiled block makes is priced by them
+    (:load movbe pop)
+    (:store movnti movdiri push)
+    (:br call ret jmp)
     (:crc32 crc32)
     (:lock xadd cmpxchg)
     (:cvti2f cvtsi2ss cvtsi2sd)
