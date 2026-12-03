@@ -1,0 +1,2 @@
+ctil: <src>/tools/ctil/lisp/prelude.lisp:773: 3 is not a list: (ERROR "~S is not a list" COMMON-LISP::X)
+[exit 1]

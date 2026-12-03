@@ -393,6 +393,17 @@ L apply_fn(L fn, L args)
 			ctil_error(s, "undefined function");
 		fn = s->u.s.fn;
 	}
+	if (fn->kind == K_FN && fn->u.fn.name && SYMBOLP(fn->u.fn.name) && (fn->u.fn.name->u.s.flags & SF_NATIVE)) {
+		native_fn nf = native_of(fn);
+		if (nf)
+			return nf(fn, args, cur_call_form ? cur_call_form : fn);
+	}
+	return apply_lisp(fn, args);
+}
+
+/* FN applied to ARGS as its definition says (a primitive, or a Lisp function's body), never its native */
+L apply_lisp(L fn, L args)
+{
 	if (fn->kind == K_PRIM) {
 		int n = list_length(args);
 		if (n < fn->u.prim.min || (fn->u.prim.max >= 0 && n > fn->u.prim.max))

@@ -82,6 +82,7 @@ typedef struct pkg pkg;
 #define SF_SPECOP 32u  /* special operator handled by eval */
 #define SF_UNINTERNED 64u /* name is malloc'd, freed with the symbol */
 #define SF_EXTERNAL 128u  /* external in its home package */
+#define SF_NATIVE 256u    /* the evaluator calls a C version of the Lisp function it names (%NATIVE-EVAL) */
 
 struct obj {
 	unsigned char kind;
@@ -303,6 +304,11 @@ L eval(L form, L env, L fenv);
 L eval_toplevel(L form);
 L eval_null_env(L form);
 L apply_fn(L fn, L args);
+/* the C versions of a few prelude functions the evaluator runs instead of their Lisp
+ * definitions, which the lowering keeps using (builtin.c's natives) */
+typedef L (*native_fn)(L fn, L args, L form);
+native_fn native_of(L fn);
+L apply_lisp(L fn, L args);
 L macroexpand_1(L form, L fenv, int *expanded);
 L macroexpand(L form, L fenv);
 L macro_key(L fenv);

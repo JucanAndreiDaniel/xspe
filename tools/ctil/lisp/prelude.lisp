@@ -783,6 +783,7 @@
 (%defun cdadr (x) (cdr (car (cdr x))))
 (%defun cadar (x) (car (cdr (car x))))
 (%defun endp (x) (if (listp x) (null x) (error "~S is not a list" x)))
+(%native-eval 'endp)                    ; the evaluator runs builtin.c's C version (natives)
 (%defun list-length (x) (length x))
 (%defun make-list (n &key initial-element)
   (let ((r nil)) (dotimes (i n) (push initial-element r)) r))
@@ -803,6 +804,7 @@
   (let ((tf (%test-fn test test-not)) (kf (%key-fn key)))
     (do ((l list (cdr l))) ((endp l) nil)
       (when (funcall tf item (funcall kf (car l))) (return l)))))
+(%native-eval 'member)
 
 (%defun member-if (pred list &key key)
   (let ((kf (%key-fn key)))
@@ -813,6 +815,7 @@
   (let ((tf (%test-fn test test-not)) (kf (%key-fn key)))
     (dolist (p alist nil)
       (when (and p (funcall tf item (funcall kf (car p)))) (return p)))))
+(%native-eval 'assoc)
 
 (%defun assoc-if (pred alist &key key)
   (let ((kf (%key-fn key)))
@@ -831,6 +834,7 @@
 (%defun getf (plist indicator &optional default)
   (do ((p plist (cddr p))) ((endp p) default)
     (when (eq (car p) indicator) (return (cadr p)))))
+(%native-eval 'getf)
 
 (%defun %putf (plist indicator value)
   (do ((p plist (cddr p))) ((endp p) (list* indicator value plist))
@@ -959,6 +963,7 @@
   (let ((l (%subrange seq start end)) (kf (%key-fn key)))
     (when from-end (setq l (reverse l)))
     (dolist (x l nil) (when (funcall pred (funcall kf x)) (return x)))))
+(%native-eval 'find-if)
 
 (%defun find-if-not (pred seq &rest keys)
   (apply #'find-if (lambda (x) (not (funcall pred x))) seq keys))
