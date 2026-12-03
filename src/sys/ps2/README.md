@@ -22,6 +22,7 @@ needed or read.
 | `iop.lisp` | the IOP at the SIF level: the command protocol, RPC servers (fileio, cdvdfsv, loadfile, the IOP heap, mcserv, padman), MSIFRPC |
 | `iopcpu.lisp` | the IOP's R3000A (the r3000a model the PS1 runs): its memory map (2 MiB RAM, scratchpad, interrupt controller), the bus shared with the EE through a flag, the kernel's traps, exceptions (interrupt handlers called on the kernel's stack, syscalls), its run loop |
 | `iopk.lisp` | the IOP's kernel as HLE: its libraries (loadcore, sysclib, intrman, sysmem, stdio with printf), IRX modules loaded, relocated, their imports linked (to a kernel trap, or to a module's registered export table, as loadcore.c links), their entry run as modload runs it (a thread of priority 8), sysmem's blocks |
+| `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
 | `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap) and event flags (thevent), as ps2sdk's threadman describes them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
 | `run.lisp` | the loop: EE slices, syscalls, interrupts, vertical blanks, timers, the IOP's answers |

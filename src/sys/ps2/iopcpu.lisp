@@ -33,6 +33,8 @@
 ;;;;   #x1004  a guest function the kernel called returned (IOP-CALL-GUEST)
 ;;;;   #x1008  a thread's function returned: it exits (iopthr.lisp)
 ;;;;   #x100C  a module's entry returned (iopk.lisp)
+;;;;   #x1010  an RPC server's func returned in sceSifRpcLoop, #x1014 in
+;;;;           sceSifExecRequest (iopsif.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
@@ -326,6 +328,8 @@
         ((= pc +iop-trap-return+) (iop-guest-returned))
         ((= pc +iop-trap-thread-exit+) (iop-thread-ended 0))
         ((= pc +iop-trap-start-return+) (iop-module-started (iop-gpr 2)))
+        ((= pc #x1010) (iop-rpc-done))                    ; iopsif.lisp's traps
+        ((= pc #x1014) (iop-exec-returned))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))
              ;; slot 16 + 128 (library - 1) + function (iopk.lisp's IOP-LIB-TRAP)
              (if (< k 0)

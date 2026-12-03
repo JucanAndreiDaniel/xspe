@@ -45,7 +45,8 @@
 ;;;; stack under #xF000), modules and stacks have the rest.
 ;;;;
 ;;;; The kernel's libraries here, by number: 1 loadcore, 2 sysclib, 3 thbase,
-;;;; 4 thsemap, 5 thevent (iopthr.lisp), 6 intrman, 7 sysmem, 8 stdio. A
+;;;; 4 thsemap, 5 thevent (iopthr.lisp), 6 intrman, 7 sysmem, 8 stdio, 9 sifcmd,
+;;;; 10 sifman (iopsif.lisp). A
 ;;;; function without HLE returns -1, counted and said.
 
 (in-package :sys.ps2)
@@ -138,6 +139,9 @@
   (iop-lib-add #x72746E69 #x006E616D #x0102 0 0 6)          ; intrman
   (iop-lib-add #x6D737973 #x00006D65 #x0101 0 0 7)          ; sysmem
   (iop-lib-add #x69647473 #x0000006F #x0102 0 0 8)          ; stdio
+  (iop-lib-add #x63666973 #x0000646D #x0101 0 0 9)          ; sifcmd
+  (iop-lib-add #x6D666973 #x00006E61 #x0101 0 0 10)         ; sifman
+  (iop-sif-reset)
   (iop-mem-reset)
   (iop-thr-reset)
   (setq *iop-ictrl* 1 *iop-tty-n* 0)
@@ -717,6 +721,8 @@
     (6 (iop-intrman fn))
     (7 (iop-sysmem fn))
     (8 (iop-stdio fn))
+    (9 (iop-sifcmd fn))
+    (10 (iop-sifman fn))
     (t (say 0 "iop: a trap of library " (udec lib) ", which the kernel has not: it returns -1")
        (iop-return #xFFFFFFFF)))
   nil)

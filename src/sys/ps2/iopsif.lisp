@@ -1,0 +1,276 @@
+;;;; iopsif.lisp - the IOP kernel's sifman and sifcmd as HLE: SIF DMA to the EE, commands to it, and RPC servers run by IOP modules.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A module serves RPC as ps2sdk's sifcmd describes it [PS2SDK]
+;;;; sifrpc-common.h, iop/system/sifcmd: sceSifSetRpcQueue(qd, thread),
+;;;; sceSifRegisterRpc(sd, sid, func, buf, cfunc, cbuf, qd), then
+;;;; sceSifRpcLoop(qd), or its own loop of sceSifGetNextRequest and
+;;;; sceSifExecRequest. The EE's side (iop.lisp's SIF-COMMAND) then binds such
+;;;; a server: the answer gives sd and its buffer (IOP addresses), where the
+;;;; EE's library sends a call's data with SIF DMA; a call is queued for its
+;;;; server and wakes the queue's thread, which runs func(number, buffer,
+;;;; size) as a guest function; func's result points at the answer, whose
+;;;; receive size goes to the EE's receive buffer, then the call's RPC_END.
+;;;; A bind of a server no module has registered yet is answered with no
+;;;; server (0), as the IOP answers it, so the EE's library tries again, once
+;;;; modules run here (*IOP-LLE-ON*); before, every bind succeeds (iop.lisp).
+;;;;
+;;;; sifman's sceSifSetDma copies each transfer {src, dest, size, attr} from
+;;;; the IOP's memory to the EE's at once (TODO: its timing); sceSifDmaStat
+;;;; then says done (-1). sifcmd's sceSifSendCmd queues the packet for the EE
+;;;; (its data first, to the EE's address). Commands from the EE to a handler a
+;;;; module added (sceSifAddCmdHandler) are not delivered yet: counted, said.
+
+(in-package :sys.ps2)
+
+(defconstant +iop-trap-rpc-return+ #x1010)  ; a server's func returned (IOP-RPC-DONE)
+(defconstant +iop-trap-exec-return+ #x1014) ; func of sceSifExecRequest returned
+(defconstant +tsw-rpc+ 8)
+
+(declaim (type (unsigned-byte 8) *iop-lle-on*))
+(defparameter *iop-lle-on* 0)             ; 1: IOP modules run here (binds of unknown servers wait for them)
+
+;; servers: sd (IOP), sid, func, buf, the queue's index
+(declaim (type (simple-array (unsigned-byte 32) (64)) *srv-sd* *srv-sid* *srv-func* *srv-buf* *srv-q*)
+         (type (simple-array (unsigned-byte 32) (32)) *rq-qd* *rq-thread*)
+         (type (unsigned-byte 32) *srvs* *rqs*))
+(defmacro defsrv (name n) `(defparameter ,name (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)))
+(defsrv *srv-sd* 64) (defsrv *srv-sid* 64) (defsrv *srv-func* 64) (defsrv *srv-buf* 64) (defsrv *srv-q* 64)
+(defsrv *rq-qd* 32) (defsrv *rq-thread* 32)
+(defparameter *srvs* 0)
+(defparameter *rqs* 0)
+
+;; calls waiting for their server: the server, the number, the size sent, the EE's receive buffer (flat) and
+;; size, and the words of the call packet its RPC_END repeats (+4, +16 ... +28); 0 in *CALL-USED*: free
+(declaim (type (simple-array (unsigned-byte 32) (32)) *call-used* *call-srv* *call-fn* *call-size* *call-recv*
+               *call-rsize* *call-w1* *call-w4* *call-w5* *call-w6* *call-w7* *call-seq*)
+         (type (unsigned-byte 32) *call-seq-next* *iop-cmd-lost*))
+(defsrv *call-used* 32) (defsrv *call-srv* 32) (defsrv *call-fn* 32) (defsrv *call-size* 32) (defsrv *call-recv* 32)
+(defsrv *call-rsize* 32) (defsrv *call-w1* 32) (defsrv *call-w4* 32) (defsrv *call-w5* 32) (defsrv *call-w6* 32)
+(defsrv *call-w7* 32) (defsrv *call-seq* 32)
+(defparameter *call-seq-next* 1)
+(defparameter *iop-cmd-lost* 0)           ; commands from the EE for a module's handler, not delivered
+
+(defun iop-sif-reset ()
+  (setq *srvs* 0 *rqs* 0 *call-seq-next* 1 *iop-lle-on* 0 *iop-cmd-lost* 0)
+  (dotimes (i 32) (setf (aref *call-used* i) 0))
+  nil)
+
+(defun iop-server-of-sid (sid)
+  "the server registered for SID -> its index, or -1"
+  (declare (type (unsigned-byte 32) sid))
+  (dotimes (i *srvs* -1) (when (= (aref *srv-sid* i) sid) (return i))))
+
+(defun iop-server-of-sd (sd)
+  (declare (type (unsigned-byte 32) sd))
+  (dotimes (i *srvs* -1) (when (= (aref *srv-sd* i) sd) (return i))))
+
+;;; ---- the EE's side ---------------------------------------------------------------------------
+
+(defun iop-call-lle (p srv)
+  "the EE's call packet at flat P for server SRV: queued, the queue's thread woken"
+  (declare (type (unsigned-byte 32) p srv))
+  (let ((k 0) (free 32))
+    (declare (type (unsigned-byte 32) k free))
+    (loop while (< k 32) do (when (= (aref *call-used* k) 0) (setq free k) (return)) (setq k (+ k 1)))
+    (if (= free 32)
+        (say 0 "iop: more than 32 calls wait for their servers: the call to " (hex (aref *srv-sid* srv) 8)
+             " is lost")
+        (let ((recv (ram-read32 (+ p 40))))
+          (setf (aref *call-used* free) 1 (aref *call-srv* free) srv (aref *call-fn* free) (ram-read32 (+ p 32))
+                (aref *call-size* free) (ram-read32 (+ p 36)) (aref *call-recv* free) (if (= recv 0) 0 (ee-addr recv))
+                (aref *call-rsize* free) (ram-read32 (+ p 44)) (aref *call-w1* free) (ram-read32 (+ p 4))
+                (aref *call-w4* free) (ram-read32 (+ p 16)) (aref *call-w5* free) (ram-read32 (+ p 20))
+                (aref *call-w6* free) (ram-read32 (+ p 24)) (aref *call-w7* free) (ram-read32 (+ p 28))
+                (aref *call-seq* free) *call-seq-next*)
+          (setq *call-seq-next* (+ *call-seq-next* 1))
+          (iop-rpc-wake (aref *srv-q* srv)))))
+  nil)
+
+(defun iop-call-next (q)
+  "the oldest call waiting for a server of queue Q -> its index, or 32"
+  (declare (type (unsigned-byte 32) q))
+  (let ((best 32))
+    (declare (type (unsigned-byte 32) best))
+    (dotimes (k 32)
+      (when (and (= (aref *call-used* k) 1) (= (aref *srv-q* (aref *call-srv* k)) q)
+                 (or (= best 32) (< (aref *call-seq* k) (aref *call-seq* best))))
+        (setq best k)))
+    best))
+
+(defun iop-rpc-wake (q)
+  "a call for queue Q: its thread, waiting in sceSifRpcLoop, runs the server's func"
+  (declare (type (unsigned-byte 32) q))
+  (let ((th (aref *rq-thread* q)))
+    (when (and (> th 0) (< th +iop-thr-max+) (= (aref *ithr-status* th) +ths-wait+)
+               (= (aref *ithr-wtype* th) +tsw-rpc+) (= (aref *ithr-wid* th) q))
+      (iop-rpc-start-func th (iop-call-next q) +iop-trap-rpc-return+)
+      (iop-ready th 0)
+      (setf (aref *ithr-wtype* th) 0)))
+  nil)
+
+(defun iop-rpc-start-func (th k ra)
+  "thread TH's context set to call call K's func(number, buffer, size), returning to RA; the call is now its"
+  (declare (type (unsigned-byte 32) th k ra))
+  (let ((b (* th 40)) (srv (aref *call-srv* k)))
+    (setf (aref *iop-ctx* (+ b 4)) (aref *call-fn* k) (aref *iop-ctx* (+ b 5)) (aref *srv-buf* srv)
+          (aref *iop-ctx* (+ b 6)) (aref *call-size* k) (aref *iop-ctx* (+ b 31)) ra
+          (aref *iop-ctx* (+ b 34)) (aref *srv-func* srv)
+          (aref *call-used* k) 2 (aref *ithr-evbits* th) k))
+  nil)
+
+(defun iop-rpc-answer (k reply)
+  "call K answered: the receive size from the IOP's REPLY to the EE's buffer, then its RPC_END; K free"
+  (declare (type (unsigned-byte 32) k reply))
+  (unless (or (= (aref *call-recv* k) 0) (= (aref *call-rsize* k) 0) (= reply 0))
+    (guest-move (aref *call-recv* k) (iop-cstr reply) (aref *call-rsize* k)))
+  (let ((s *sifq-stage*))
+    (setf (aref s 0) 48 (aref s 1) (aref *call-w1* k) (aref s 2) #x80000008 (aref s 3) 0
+          (aref s 4) (aref *call-w4* k) (aref s 5) (aref *call-w5* k) (aref s 6) (aref *call-w6* k)
+          (aref s 7) (aref *call-w7* k) (aref s 8) #x8000000A (aref s 9) 0 (aref s 10) 0 (aref s 11) 0)
+    (sifq-push 12))
+  (setf (aref *call-used* k) 0)
+  nil)
+
+(defun iop-rpc-done ()
+  "the trap after a server's func in sceSifRpcLoop: answer the call, then the next one, or wait for one"
+  (let* ((th *iop-cur*) (k (aref *ithr-evbits* th)) (q (aref *srv-q* (aref *call-srv* k))))
+    (declare (type (unsigned-byte 32) th k q))
+    (iop-rpc-answer k (iop-gpr 2))
+    (iop-rpc-loop q (aref *iop-ctx* (+ (* th 40) 29))))
+  nil)
+
+(defun iop-rpc-loop (q sp)
+  "the current thread in sceSifRpcLoop on queue Q, its stack SP: the next call's func, or it waits"
+  (declare (type (unsigned-byte 32) q sp))
+  (let ((th *iop-cur*) (k (iop-call-next q)))
+    (declare (type (unsigned-byte 32) th k))
+    (iop-set-gpr 29 sp)
+    (if (= k 32)
+        (progn (iop-thr-save th)
+               (setf (aref *iop-ctx* (+ (* th 40) 29)) sp (aref *ithr-status* th) +ths-wait+
+                     (aref *ithr-wtype* th) +tsw-rpc+ (aref *ithr-wid* th) q)
+               (iop-schedule))
+        (progn (iop-thr-save th)
+               (setf (aref *iop-ctx* (+ (* th 40) 29)) sp)
+               (iop-rpc-start-func th k +iop-trap-rpc-return+)
+               (iop-thr-load th))))
+  nil)
+
+;;; ---- sifcmd and sifman -----------------------------------------------------------------------
+
+(defun iop-queue-index (qd)
+  "the queue at IOP address QD -> its index, or -1"
+  (declare (type (unsigned-byte 32) qd))
+  (dotimes (i *rqs* -1) (when (= (aref *rq-qd* i) qd) (return i))))
+
+(defun iop-sifcmd (fn)
+  (declare (type (unsigned-byte 16) fn))
+  (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
+    (declare (type (unsigned-byte 32) a0 a1 a2 a3))
+    (case fn
+      ((4 5 14) (iop-return 0))                                             ; InitCmd, ExitCmd, InitRpc
+      (6 (iop-return (aref *sif-sreg* (logand a0 7))))                      ; GetSreg
+      (7 (setf (aref *sif-sreg* (logand a0 7)) a1) (iop-return 0))          ; SetSreg
+      ((8 9) (iop-return 0))                                                ; SetCmdBuffer, SetSysCmdBuffer
+      (10 (say 1 "iop: a module adds a handler for SIF command " (hex a0 8)   ; AddCmdHandler(cid, func, data)
+               ": commands to it are not delivered")
+          (iop-return 0))
+      (11 (iop-return 0))
+      ((12 13) (let ((size (iop-mem32 (+ (iop-gpr 29) 20))) (dst (iop-mem32 (+ (iop-gpr 29) 16))))   ; SendCmd(cid, pkt,
+                 ;; psize, src, dest, size): the data first, then the packet with its cid
+                 (unless (or (= size 0) (= dst 0) (= (ee-addr dst) 0))
+                   (guest-move (ee-addr dst) (iop-cstr a3) size))
+                 (let ((s *sifq-stage*) (n (min 16 (ash (+ (logand a2 #xFF) 3) -2))))
+                   (dotimes (w n) (setf (aref s w) (iop-mem32 (+ a1 (* 4 w)))))
+                   (setf (aref s 0) (logior (logand a2 #xFF) (ash size 8)) (aref s 1) dst (aref s 2) a0)
+                   (sifq-push n))
+                 (iop-return 1)))
+      (17 (let ((qi (iop-queue-index (iop-mem32 (+ (iop-gpr 29) 24)))) (sd a0))   ; RegisterRpc(sd, sid, func,
+            (declare (type (signed-byte 32) qi))                                   ; buf, cfunc, cbuf, qd)
+            (cond ((< qi 0)
+                   (say 0 "iop: sceSifRegisterRpc of " (hex a1 8) " with a queue never set: no server")
+                   (iop-return 0))
+                  ((>= *srvs* 64) (say 0 "iop: more than 64 RPC servers: " (hex a1 8) " is not one") (iop-return 0))
+                  (t (let ((i *srvs*))
+                       (setf (aref *srv-sd* i) sd (aref *srv-sid* i) a1 (aref *srv-func* i) a2 (aref *srv-buf* i) a3
+                             (aref *srv-q* i) qi)
+                       (setq *srvs* (+ i 1))
+                       ;; sd's fields: sid, func, buf, cfunc, cbuf, base (the queue)
+                       (iop-mem-write32 sd a1) (iop-mem-write32 (+ sd 4) a2) (iop-mem-write32 (+ sd 8) a3)
+                       (iop-mem-write32 (+ sd 16) (iop-mem32 (+ (iop-gpr 29) 16)))
+                       (iop-mem-write32 (+ sd 20) (iop-mem32 (+ (iop-gpr 29) 20)))
+                       (iop-mem-write32 (+ sd 64) (iop-mem32 (+ (iop-gpr 29) 24)))
+                       (when (>= *kern-log* 1) (say 0 "iop: RPC server " (hex a1 8) " registered"))
+                       (iop-return 0))))))
+      (18 (iop-return 0))                                                   ; CheckStatRpc: nothing pending
+      (19 (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
+              (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1) (iop-return 0))
+              (if (>= *rqs* 32)
+                  (progn (say 0 "iop: more than 32 RPC queues") (iop-return 0))
+                  (progn (setf (aref *rq-qd* *rqs*) a0 (aref *rq-thread* *rqs*) a1)
+                         (iop-mem-write32 a0 a1) (iop-mem-write32 (+ a0 4) 0)
+                         (setq *rqs* (+ *rqs* 1)) (iop-return 0)))))
+      (20 (let ((qi (iop-queue-index a0)))                                  ; GetNextRequest(qd) -> sd or 0
+            (declare (type (signed-byte 32) qi))
+            (if (< qi 0)
+                (iop-return 0)
+                (let ((k (iop-call-next qi)))
+                  (if (= k 32)
+                      (iop-return 0)
+                      (progn (setf (aref *call-used* k) 3)                  ; taken, kept for ExecRequest
+                             (iop-mem-write32 (+ (aref *srv-sd* (aref *call-srv* k)) 36) (aref *call-fn* k))
+                             (iop-return (aref *srv-sd* (aref *call-srv* k)))))))))
+      (21 (let ((srv (iop-server-of-sd a0)) (k 32))                         ; ExecRequest(sd)
+            (declare (type (signed-byte 32) srv) (type (unsigned-byte 32) k))
+            (dotimes (j 32) (when (and (= (aref *call-used* j) 3) (= (aref *call-srv* j) srv)) (setq k j)))
+            (if (or (< srv 0) (= k 32))
+                (iop-return 0)
+                (let ((th *iop-cur*))
+                  ;; func runs in the caller's thread; its return comes to the trap, which answers and
+                  ;; returns to the caller (kept in the thread's evmode)
+                  (iop-return 0)
+                  (iop-thr-save th)
+                  (setf (aref *ithr-evmode* th) (iop-gpr 31))
+                  (iop-rpc-start-func th k +iop-trap-exec-return+)
+                  (iop-thr-load th)))))
+      (22 (let ((qi (iop-queue-index a0)))                                  ; RpcLoop(qd): never returns
+            (declare (type (signed-byte 32) qi))
+            (if (< qi 0)
+                (progn (say 0 "iop: sceSifRpcLoop on a queue never set: the thread waits for nothing")
+                       (iop-wait +tsw-rpc+ 31 0))
+                (iop-rpc-loop qi (iop-gpr 29)))))
+      ((24 25) (iop-return 0))                                              ; RemoveRpc, RemoveRpcQueue
+      (t (iop-not-there "sifcmd" fn))))
+  nil)
+
+(defun iop-exec-returned ()
+  "func of sceSifExecRequest returned: the call answered, back to ExecRequest's caller"
+  (let* ((th *iop-cur*) (k (aref *ithr-evbits* th)))
+    (iop-rpc-answer k (iop-gpr 2))
+    (iop-set-gpr 2 0)
+    (mips-reset *iop* (aref *ithr-evmode* th)))
+  nil)
+
+(defun iop-sifman (fn)
+  (declare (type (unsigned-byte 16) fn))
+  (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)))
+    (declare (type (unsigned-byte 32) a0 a1))
+    (case fn
+      ((4 5) (iop-return 0))                                                ; Dma2Init, Init
+      ((7 9) (let ((n (if (= fn 9) 1 a1)))                                  ; SetDma(dmat, count), SetOneDma
+               (dotimes (i n)
+                 (let* ((d (+ a0 (* 16 i))) (src (iop-mem32 d)) (dst (iop-mem32 (+ d 4))) (size (iop-mem32 (+ d 8))))
+                   (unless (= (ee-addr dst) 0)
+                     (guest-move (ee-addr dst) (iop-cstr src) (min size #x400000)))))
+               (iop-return 1)))
+      (8 (iop-return #xFFFFFFFF))                                           ; DmaStat: done
+      ((10 11) (iop-return 0))                                              ; SendSync, IsSending
+      (21 (iop-return (aref *sif-sreg* 0)))                                 ; GetMSFlag
+      (23 (iop-return +sif-smflg+))                                         ; GetSMFlag
+      ((22 24) (iop-return 0))
+      (25 (iop-return *sif-mainaddr*))                                      ; GetMainAddr
+      (26 (iop-return +sif-cmd-buf+))                                       ; GetSubAddr
+      (29 (iop-return 1))                                                   ; CheckInit
+      (t (iop-not-there "sifman" fn))))
+  nil)

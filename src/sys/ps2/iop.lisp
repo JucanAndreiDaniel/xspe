@@ -217,6 +217,25 @@
   (setq *fio-reply* 0)
   nil)
 
+(defun sif-call-hle (p cid)
+  "the EE's call packet at flat P to a server of the HLE's (IOP-RPC)"
+  (declare (type (unsigned-byte 32) p cid))
+  (let* ((sid (logxor (ram-read32 (+ p 52)) +rpc-xor+)) (fn (ram-read32 (+ p 32)))
+         (send (ram-read32 (+ p 36))) (recv (ram-read32 (+ p 40))) (recv-size (ram-read32 (+ p 44))))
+    (setq *iop-calls* (+ *iop-calls* 1) *iop-last-sid* sid *iop-last-fn* fn)
+    (when (>= *kern-log* 2)
+      (say 0 "sif: call " (hex sid 8) " fn " (hex fn 4) " send " (udec send) " recv " (hex recv 8) " "
+           (udec recv-size)))
+    (when (= (iop-rpc sid fn *sif-data* send (if (= recv 0) 0 (ee-addr recv)) recv-size) 1)
+      (sif-rend p cid 0 0)))
+  nil)
+
+(defun iop-hle-server-p (sid)
+  "is SID one of the HLE's servers (IOP-RPC): fileio, the heap, loadfile, cdvdfsv's, mcserv, padman's"
+  (declare (type (unsigned-byte 32) sid))
+  (or (= sid #x80000001) (= sid #x80000003) (= sid #x80000006) (and (>= sid #x80000592) (<= sid #x8000059C))
+      (= sid #x80000400) (= sid #x80000100) (= sid #x80000101) (= sid #x8000010F) (= sid #x8000011F)))
+
 (defun sif-command (p)
   "a command packet at flat P"
   (declare (type (unsigned-byte 32) p))
@@ -229,18 +248,20 @@
              (setf (aref s 0) 24 (aref s 1) 0 (aref s 2) #x80000001 (aref s 3) 0 (aref s 4) 0 (aref s 5) 1)
              (sifq-push 6))))
       (#x80000009
-       (let ((sid (ram-read32 (+ p 32))))
+       (let* ((sid (ram-read32 (+ p 32))) (srv (iop-server-of-sid sid)))
+         (declare (type (signed-byte 32) srv))
          (when (>= *kern-log* 1) (say 0 "sif: bind " (hex sid 8)))
-         (sif-rend p cid (logxor sid +rpc-xor+) +rpc-recv+)))
+         (cond ((>= srv 0) (sif-rend p cid (aref *srv-sd* srv) (aref *srv-buf* srv)))  ; a module's (iopsif.lisp)
+               ((and (= *iop-lle-on* 1) (not (iop-hle-server-p sid))) (sif-rend p cid 0 0)) ; none yet: try again
+               (t (sif-rend p cid (logxor sid +rpc-xor+) +rpc-recv+)))))
       (#x8000000A
-       (let* ((sid (logxor (ram-read32 (+ p 52)) +rpc-xor+)) (fn (ram-read32 (+ p 32)))
-              (send (ram-read32 (+ p 36))) (recv (ram-read32 (+ p 40))) (recv-size (ram-read32 (+ p 44))))
-         (setq *iop-calls* (+ *iop-calls* 1) *iop-last-sid* sid *iop-last-fn* fn)
-         (when (>= *kern-log* 2)
-           (say 0 "sif: call " (hex sid 8) " fn " (hex fn 4) " send " (udec send) " recv " (hex recv 8) " "
-                (udec recv-size)))
-         (when (= (iop-rpc sid fn *sif-data* send (if (= recv 0) 0 (ee-addr recv)) recv-size) 1)
-           (sif-rend p cid 0 0))))
+       (let ((srv (iop-server-of-sd (ram-read32 (+ p 52)))))
+         (declare (type (signed-byte 32) srv))
+         (if (>= srv 0)
+             (progn (setq *iop-calls* (+ *iop-calls* 1) *iop-last-sid* (aref *srv-sid* srv)
+                          *iop-last-fn* (ram-read32 (+ p 32)))
+                    (iop-call-lle p srv))
+             (sif-call-hle p cid))))
       (#x8000000C
        (let ((dst (ee-addr (ram-read32 (+ p 36)))) (src (ram-read32 (+ p 32))) (size (ram-read32 (+ p 40))))
          (guest-move dst (+ +iop-flat+ (logand src (- +iop-size+ 1))) size)
