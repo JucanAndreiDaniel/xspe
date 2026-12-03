@@ -5,7 +5,9 @@
 ;;;; them, their arguments and answers in EE RAM, on a small ISO 9660 image
 ;;;; made here: FILEIO's initialisation answers its version as text (Play!'s
 ;;;; Iop_FileIo.cpp); the version picks the protocol: the old one, 2100's
-;;;; open, and 2200's answers to a buffer of the EE's with a SIF command.
+;;;; open, and 2200's answers to a buffer of the EE's with a SIF command; an
+;;;; IOP reset sets the version from the image it loads (its FILEIO's
+;;;; string, else its name).
 
 (in-package :sys.ps2)
 
@@ -56,15 +58,22 @@
 (defconstant +file-size+ 2100)          ; DATA/FILE.BIN, sectors 20 and 21
 
 (defun make-disc ()
-  (let ((v (make-array (* 22 2048) :element-type '(unsigned-byte 8) :initial-element 0)))
+  (let ((v (make-array (* 29 2048) :element-type '(unsigned-byte 8) :initial-element 0)))
     (setf (aref v (* 16 2048)) 1 (aref v (+ (* 16 2048) 6)) 1)
     (v-text v (+ (* 16 2048) 1) "CD001")
     (v-dirent v (+ (* 16 2048) 156) 18 2048 t (string (code-char 0)))
     (setf (aref v (* 17 2048)) 255)
     (v-text v (+ (* 17 2048) 1) "CD001")
-    (v-dir v 18 18 '(("DATA" 19 2048 t)))
+    (v-dir v 18 18 '(("DATA" 19 2048 t) ("IOP" 22 2048 t)))
     (v-dir v 19 18 `(("FILE.BIN;1" 20 ,+file-size+ nil)))
     (dotimes (i +file-size+) (setf (aref v (+ (* 20 2048) i)) (file-byte i)))
+    ;; IOP images: the first with FILEIO's string across its two sectors (after one that is not a version),
+    ;; the others none (one with a version too short), their names a version or not
+    (v-dir v 22 18 '(("IOPRP280.IMG;1" 23 3000 nil) ("IOPRP255.IMG;1" 25 100 nil) ("IOPRP16.IMG;1" 26 100 nil)
+                     ("DNAS300.IMG;1" 27 100 nil) ("OTHER.IMG;1" 28 100 nil)))
+    (v-text v (+ (* 23 2048) 100) "PsIIfileio  2a00")
+    (v-text v (+ (* 23 2048) 2040) "PsIIfileio  2810")
+    (v-text v (* 28 2048) "PsIIfileio  12")
     (ref-host-file-put "/test/ps2.iso" v)))
 
 (defun open-disc ()
@@ -179,6 +188,30 @@
       (check "2800: said once, counted again" (- *iop-unknown* unknown) 2))
     (check "2800: every command told the EE" (- *sifq-tail* tail) 9)))
 
+(defun reset (arg &optional (cid #x80000003))
+  "the IOP reset command with ARG as SifIopReset sends it, to the IOP's address 0 -> FILEIO's version after it"
+  (ram-fill #x40000 128 0)
+  (ram-write32 #x40000 (+ 24 (length arg) 1)) (ram-write32 #x40008 cid)
+  (ram-write32 #x40010 (length arg))
+  (ram-put-text #x40018 arg)
+  (sif-dma #x40000 0 (+ 24 (length arg) 1) 0)
+  *iop-fileio-version*)
+
+(defun resets ()
+  (check "reset: FILEIO's string in the image, across a sector, over its name"
+         (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP280.IMG;1") 2810)
+  (check "init answers the new version" (fileio-init 8) "2810....")
+  (check "2810: the answers' buffer taken" *fio-reply* +reply+)
+  (check "reset: no string, the name: 255 is 2550" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP255.IMG;1") 2550)
+  (check "a reset forgets the answers' buffer" *fio-reply* 0)
+  (check "reset: the name, 16 is 1600" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP16.IMG;1") 1600)
+  (check "reset: the name, DNAS300 is 3000" (reset "rom0:UDNL cdrom0:\\IOP\\DNAS300.IMG;1") 3000)
+  (check "reset: an image not on the disc, its name" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP300.IMG;1") 3000)
+  (check "another command to address 0: no reset" (reset "rom0:UDNL cdrom0:\\IOP\\OTHER.IMG;1" #x80000001) 3000)
+  (check "reset: no version anywhere, the console's FILEIO" (reset "rom0:UDNL cdrom0:\\IOP\\OTHER.IMG;1") 1000)
+  (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP16.IMG;1")
+  (check "reset: no image, the console's FILEIO" (reset "rom0:UDNL") 1000))
+
 (defun iop-main ()
   (stage-reset)
   (setq *kern-log* 0)
@@ -190,6 +223,7 @@
   (old-protocol 1000 4)
   (old-protocol 2100 8)
   (new-protocol)
+  (resets)
   (setq *iop-fileio-version* 1000 *fio-reply* 0)
   nil)
 

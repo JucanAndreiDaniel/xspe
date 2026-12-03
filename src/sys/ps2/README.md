@@ -58,7 +58,11 @@ SIF libraries, in the game, talk to the description: SifSetDma's
 transfers to the IOP's command buffer are commands (INIT, BIND, CALL,
 RDATA, SET_SREG, MSIFRPC's); data to other IOP addresses lands in the
 IOP's RAM; answers are queued and delivered one at a time with SIF0's
-DMA interrupt. Every bind succeeds. Servers:
+DMA interrupt. Every bind succeeds. An IOP reset (its command sent to
+address 0, SUBADDR as read here) loads an image's modules: FILEIO's
+version becomes the one the image's FILEIO carries (`PsIIfileio  2800`),
+else the one its name says (`IOPRP280.IMG`, `DNAS280.IMG`: 2800), else
+the console's own, 1000, said with the image's name. Servers:
 
 | Server | What |
 |---|---|
