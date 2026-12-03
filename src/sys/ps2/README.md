@@ -50,7 +50,9 @@ WakeupThread, Suspend/Resume, AddIntcHandler / AddDmacHandler chains
 alarms (in H-blanks), SetGsCrt, GsPutIMR/GsGetIMR, SetVSyncFlag,
 SetSyscall (a table in RAM at `#x10000`, where Play!'s is, so that
 libkernel's FindAddress finds and patches it), SetupThread / SetupHeap,
-the SIF syscalls, GetOsdConfigParam (Japanese, 4:3). Handlers return to
+the SIF syscalls, GetOsdConfigParam (Japanese, 4:3), Deci2Call as a
+console with no DECI2 host (sockets open, sends refused with
+DECI2_ERR_NOROUTE, kputs to the log). Handlers return to
 `addiu v1, zero, -#x1000; syscall` at `#x1000`, threads' functions to
 ExitThread at `#x1010`, custom syscalls to `#x1020`. Not done: event
 flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
