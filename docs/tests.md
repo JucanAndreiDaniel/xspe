@@ -145,7 +145,8 @@ which `cmake --build build` builds with everything else.
 
 `.github/workflows/ci.yml` builds and tests each machine (`ps3`, `ps1`, `ps2`) on GitHub's Ubuntu runners with
 Clang, on every pull request and every push to main. The GPU tests run on lavapipe, Mesa's Vulkan on the CPU.
-CPM's sources, the built FFmpeg (`XSPE_DEPS_CACHE`) and ccache are kept between runs.
+The C is built for x86-64-v3 (`XSPE_NATIVE_CFLAGS`), not for the runner's CPU, since runners differ. CPM's
+sources, the built FFmpeg (`XSPE_DEPS_CACHE`) and ccache are kept between runs.
 
 A pull request runs the suite its change calls for. `tools/ci/suite-set.py` configures the change's tree and
 its base's, reads from each what every test reads (the files and folders its command line names, ctil's

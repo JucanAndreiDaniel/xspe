@@ -64,17 +64,12 @@ jobs:
           key: deps-${{ runner.os }}-${{ hashFiles('cpmfile.json', 'cmake/ffmpeg.cmake', 'cmake/deps_cache.cmake') }}
           restore-keys: deps-${{ runner.os }}-
 
-      # -march=native compiles for this runner's CPU: objects cached on another model are not reused
-      - name: Name the runner's CPU
-        id: cpu
-        run: echo "id=$(grep -m1 '^model name' /proc/cpuinfo | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
-
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: .ci/ccache
-          key: ccache-${{ matrix.machine }}-${{ steps.cpu.outputs.id }}-${{ github.sha }}
-          restore-keys: ccache-${{ matrix.machine }}-${{ steps.cpu.outputs.id }}-
+          key: ccache-${{ matrix.machine }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.machine }}-
 
       - name: Configure the change and its base
         env:
@@ -82,8 +77,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           FULL_LABEL: "${{ contains(github.event.pull_request.labels.*.name, 'ci: full') }}"
         run: |
+          # A fixed x86-64-v3 (AVX2, which every GitHub x64 runner has), not -march=native: runners differ, and on
+          # one with AVX10.1 clang 18 warns about -march=native's feature set, which the tests' -Werror refuses
           flags="-G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXSPE_MACHINE=${{ matrix.machine }}
-                 -DXSPE_VK_LIMITS=spec -DXSPE_WITH_SDL3=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache"
+                 -DXSPE_VK_LIMITS=spec -DXSPE_WITH_SDL3=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache
+                 -DXSPE_NATIVE_CFLAGS=-march=x86-64-v3;-mtune=generic"
           full=""
           case "${{ github.event_name }}" in
             push) full="a push to ${{ github.ref_name }}" ;;
