@@ -1,0 +1,48 @@
+;; X86-COST keeps its answers only while the cost tables, the model *COST-CPU* names and the forms are the ones it
+;; read them from, and never a :out operation's, which reads its tile: each answer next to the one computed now.
+(in-package :isel)
+
+(defun show (what op)
+  (let ((kept (x86-cost op nil)) (now (x86-cost-of op)))
+    (format t "~a: ~(~s~) ~a~:[, but ~a as computed now~;~*~]~%" what op kept (eql kept now) now)))
+
+(defun first-op (test)
+  (getf (find-if (lambda (tl) (funcall test (getf tl :op))) (x86-all-tiles)) :op))
+
+(let ((add 'isa.x86::add.r/m64.r64)
+      (cc (first-op (lambda (op) (and (consp op) (eq (car op) :cc)))))
+      (cfout (first-op (lambda (op) (and (consp op) (eq (car op) :cfout)))))
+      (out (first-op (lambda (op) (and (consp op) (eq (car op) :out))))))
+  (show "a form" add)
+  (show "again" add)
+  (show "a flag pair" cc)
+  (show "a carry pair" cfout)
+  (show "a result in an implicit register" out)
+  (let ((*cost-cpu* 'generic-cpu))
+    (show "*cost-cpu* rebound" add)
+    (show "*cost-cpu* rebound, a flag pair" cc))
+  (show "*cost-cpu* back" add)
+  ;; the mnemonic table replaced for a while: ADD priced as IMUL
+  (let ((isa.x86::*x86-mnemonic-classes* (let ((h (make-hash-table :test 'equal)))
+                                           (maphash (lambda (k v) (setf (gethash k h) v)) isa.x86::*x86-mnemonic-classes*)
+                                           (setf (gethash "add" h) :imul)
+                                           h)))
+    (show "mnemonic table replaced" add))
+  (show "the table back" add)
+  ;; a :out operation's tile with one more implicit register read: one MOV more, never a kept answer
+  (let* ((tile (x86-tile-of-op out))
+         (wider (list* :params (cons 'isa.x86::rcx (getf tile :params)) tile))
+         (*x86-tiles* (substitute wider tile (x86-tiles)))
+         (*x86-search-tiles* (substitute wider tile (x86-search-tiles))))
+    (show "its tile made again with one more implicit register" out))
+  (show "the tiles back" out)
+  ;; ADD defined again, needing a CPUID feature the model lacks: the model cannot run it
+  (let ((isa.x86::*x86-cpuid-features* (acons :test-feature "test-feature" isa.x86::*x86-cpuid-features*)))
+    (show "before ADD is defined again" add)
+    (let ((f (isa.x86:find-x86-form add)))
+      (isa.x86::register-x86-form add (isa.x86::x86f-opcode f) (isa.x86::x86f-operands f)
+                                  `((:asm ,(isa.x86::x86f-asm f)) (:page ,(isa.x86::x86f-page f))
+                                    (:opsize ,(isa.x86::x86f-opsize f)) (:vlen ,(isa.x86::x86f-vlen f))
+                                    (:cpuid :test-feature))
+                                  (isa.x86::x86f-body f)))
+    (show "ADD defined again, a feature the model lacks" add)))
