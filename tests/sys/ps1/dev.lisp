@@ -50,6 +50,25 @@
   (advance 100)
   (say-hex "CHCR after; DICR flag 30 and 31; IRQ3" (list (bit-at (mips-bus-read32 #x1F8010E8) 24)
                                                          (bit-field (mips-bus-read32 #x1F8010F4) 30 2) (bit-at *i-stat* 3)))
+  ;; ---- narrower stores to the DMA ports ([PSXSPX] "Unpredictable Things"): a byte or a halfword stored to DICR is
+  ;; a full write of the word, the value in its lane (libcd turns a channel's interrupt off by storing DICR's byte
+  ;; 2); a channel's LEN takes just the bytes stored
+  (mips-bus-write32 #x1F8010F4 #x7F000000)      ; the flags cleared
+  (mips-bus-write32 #x1F801070 #xFFFFFFF7)      ; IRQ3 acknowledged
+  (mips-bus-write8 #x1F8010F6 #x80)             ; byte 2: the master enable alone, channel 6 off
+  (say-hex "DICR after a byte store of 80h to its byte 2" (mips-bus-read32 #x1F8010F4))
+  (mips-bus-write32 #x1F8010E0 #x80001000)
+  (mips-bus-write32 #x1F8010E4 8)
+  (mips-bus-write32 #x1F8010E8 #x11000002)
+  (advance 100)
+  (say-hex "OTC again with channel 6 off: CHCR, DICR flag 30 and 31, IRQ3"
+           (list (bit-at (mips-bus-read32 #x1F8010E8) 24) (bit-field (mips-bus-read32 #x1F8010F4) 30 2) (bit-at *i-stat* 3)))
+  (mips-bus-write16 #x1F8010F6 #x00C0)          ; the upper half: channel 6 and the master enable again
+  (say-hex "DICR after a halfword store of C0h to its upper half" (mips-bus-read32 #x1F8010F4))
+  (mips-bus-write32 #x1F8010E4 #x12345678)
+  (mips-bus-write8 #x1F8010E5 #xAB)
+  (mips-bus-write16 #x1F8010E6 #xCDEF)
+  (say-hex "LEN 12345678h after a byte ABh at its byte 1 and a halfword CDEFh at its upper half" (mips-bus-read32 #x1F8010E4))
   ;; ---- the CD-ROM controller without a disc: GetStat answers, Setloc fails (INT5 80h)
   (mips-bus-write8 #x1F801800 1)
   (mips-bus-write8 #x1F801802 #x1F)             ; HINTMSK

@@ -106,6 +106,28 @@
                (cdrom-read8 p)))
           (t (ldb (byte 16 (* 8 (logand p 2))) (io-read32 (logand p #xFFFFFFFC)))))))
 
+(defun io-full-word-p (o)
+  "the ports at O (the offset from 1F801000h) that take an 8- or 16-bit store as a full 32-bit write, the value in
+   its byte lane ([PSXSPX] \"Unpredictable Things\", I/O Write Datasize: (w32)): memory control, RAM size, the
+   interrupt controller, the DMA channels' address and control, DPCR and DICR, the timers"
+  (declare (type u32 o))
+  (or (< o #x24) (and (>= o #x60) (< o #x64)) (and (>= o #x70) (< o #x78))
+      (and (>= o #x80) (< o #xF0) (/= (logand o #xC) 4)) (and (>= o #xF0) (< o #xF8))
+      (and (>= o #x100) (< o #x12C))))
+
+(defun io-write-narrow (p v bits)
+  "an 8- or 16-bit store (BITS) of V at port P, as the ports take it: a (w32) port the whole word, V shifted to
+   its lane; a DMA channel's LEN just the bytes stored. The bus passes the bytes stored: the rest of the CPU
+   register, which the hardware puts on the bus too, is not modelled. -> nil when P is neither"
+  (declare (type u32 p v) (type u8 bits))
+  (let ((o (logand (- p #x1F801000) #x1FFF)) (a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
+    (cond ((io-full-word-p o) (io-write32 a (wrap 32 (ash v sh))) t)
+          ((and (>= o #x80) (< o #xF0) (= (logand o #xC) 4))
+           (io-write32 a (logior (logand (io-read32 a) (wrap 32 (lognot (ash (if (= bits 8) #xFF #xFFFF) sh))))
+                                 (wrap 32 (ash v sh))))
+           t)
+          (t nil))))
+
 (defun io-write16 (p v)
   (declare (type u32 p) (type u16 v))
   (when (= *io-trace* 1)
@@ -114,6 +136,7 @@
     (cond ((and (>= o #xC00) (< o #x1000)) (spu-write16 o v))
           ((and (>= o #x800) (< o #x804)) (cdrom-write8 p (logand v #xFF)))
           ((and (>= o #x40) (< o #x50)) (sio-write o v))
+          ((io-write-narrow p v 16))
           ((= (logand p 2) 0) (io-write32 p v))
           (t nil)))
   nil)
@@ -136,6 +159,7 @@
     (cond ((and (>= o #x800) (< o #x804)) (cdrom-write8 p v))
           ((and (>= o #x40) (< o #x50)) (sio-write o v))
           ((and (>= o #xC00) (< o #x1000)) nil)
+          ((io-write-narrow p v 8))
           ((= (logand p 3) 0) (io-write32 p v))
           (t nil)))
   nil)

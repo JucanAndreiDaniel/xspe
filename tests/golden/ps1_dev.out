@@ -8,6 +8,10 @@ timer 2 / 8 after 800 cycles: 64
 OTC at 1000h, FFCh, FE4h: FFC FF8 FFFFFF
 CHCR busy until done: 1
 CHCR after; DICR flag 30 and 31; IRQ3: 0 3 1
+DICR after a byte store of 80h to its byte 2: 800000
+OTC again with channel 6 off: CHCR, DICR flag 30 and 31, IRQ3: 0 0 0
+DICR after a halfword store of C0h to its upper half: C00000
+LEN 12345678h after a byte ABh at its byte 1 and a halfword CDEFh at its upper half: CDEFAB78
 HSTS while busy (bit 7): 1
 HINTSTS INT3, IRQ2: 3 1
 response stat (no motor): 0
