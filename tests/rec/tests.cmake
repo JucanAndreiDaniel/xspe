@@ -7,7 +7,7 @@ if(NOT XSPE_REC)
     return()
 endif()
 set(rec_t ${CMAKE_CURRENT_LIST_DIR})
-set(rec_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_REC})
+set(rec_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${XSPE_REC})
 xspe_eval_test(rec_enc ${rec_lisp} ${rec_t}/enc.lisp)
 # the tests below run the recompiled code: the build's own x86 selection
 # (its cost model, the building CPU's features; tests/CMakeLists.txt), and

@@ -82,6 +82,19 @@ set(XSPE_COST_CPU znver4)
 set(XSPE_COST_GPU gt1030)
 set(XSPE_HOST_CPU_LISP ${PROJECT_SOURCE_DIR}/src/isa/x86/hostall.lisp)
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
+# The PPU -> x86-64 plans of that pinned selection, searched once per build as the kit's are
+# (cmake/kit.cmake) and loaded by the tests that read them, instead of each test searching again
+set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
+set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86})
+add_custom_command(OUTPUT ${isel_ppu_plans}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
+        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${isel_ppu_plans}
+        -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_ppu_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+    COMMENT "isel: the PPU -> x86-64 plans of the tests' pinned selection"
+    VERBATIM)
+add_custom_target(isel_ppu_plans ALL DEPENDS ${isel_ppu_plans})
 function(xspe_eval_test name)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
@@ -202,7 +215,14 @@ set_tests_properties(core_fltdiff lower_fltdiff PROPERTIES FIXTURES_REQUIRED flt
 
 # Everything at once (the packages keep the areas apart).
 if(XSPE_MACHINE STREQUAL "ps3")       # all.lisp names the PS3's packages
-    xspe_eval_test(all_areas ${XSPE_LISP} ${CMAKE_CURRENT_SOURCE_DIR}/all.lisp)
+    # the plans before the recompiler, which makes its emitters from them as it loads (cmake/kit.cmake)
+    set(all_lisp ${XSPE_LISP})
+    list(FIND all_lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp at)
+    if(at LESS 0)
+        message(FATAL_ERROR "tests/CMakeLists.txt: no src/rec/package.lisp in XSPE_LISP")
+    endif()
+    list(INSERT all_lisp ${at} ${isel_ppu_plans})
+    xspe_eval_test(all_areas ${all_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/all.lisp)
 endif()
 xspe_lower_test(spu ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spu.lisp)
 xspe_lower_test(ppu ${XSPE_CORE} ${XSPE_PPC} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ppu.lisp)
