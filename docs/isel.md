@@ -304,7 +304,7 @@ variants `(cost guards writes assume)` as before.
 | A guest declares | The front makes of it |
 |---|---|
 | `defregs`: the `:role :gpr` file | `(:reg f)` leaves and `(:gpr f)` targets, at the file's width: 64 bits is a general register (`:i64`), 128 an XMM one (`:v128`) |
-| `defregs`: a single register | a slot: `(:slot s)` leaf, `(:slot s width)` target; its fields are bits of it, their writes one write |
+| `defregs`: a single register | a slot: `(:slot s)` leaf, `(:slot s width)` target, the width the place's in the state (`:storage` when wider than the register; `defcontrol`'s for npc): a write is the whole place, so it is proved on all of it; its fields are bits of it, their writes one write |
 | `defregs`: another file | `(:rf F n)` leaves and targets |
 | `defregs`: `:scratch t` | writes dropped |
 | `defregs`: `:role :flags` | a slot whose writes a block's liveness may drop (below) |

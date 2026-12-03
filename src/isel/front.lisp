@@ -40,7 +40,10 @@
 
   (defun guest-slots (isa &key exclude)
     "((slot . width) ...) for every non-scratch single register of ISA
-     (DEFREGS) plus NPC (DEFCONTROL), excluding names in EXCLUDE"
+     (DEFREGS) plus NPC (DEFCONTROL), excluding names in EXCLUDE. The width
+     is the place's in the state (:storage when it is wider than the
+     register): a write is the whole place, so its plan is proved on all of
+     it, not on the register's bits alone"
     (let ((out nil)
           (ctrl (find-control isa nil)))
       (dolist (f (core::find-regs isa nil))
@@ -48,11 +51,11 @@
                    (not (member (core::rf-name f) exclude :test #'core::same-name-p)))
           (let ((core::*isa-context* isa))
             (push (cons (guest-slot-sym (core::rf-name f))
-                        (core::static-value (core::rf-width f) nil))
+                        (or (core::rf-storage f) (core::static-value (core::rf-width f) nil)))
                   out))))
       (when (and ctrl (getf ctrl :npc)
                  (not (member 'npc exclude :test #'core::same-name-p)))
-        (push (cons 'npc (getf ctrl :addr-width)) out))
+        (push (cons 'npc (or (getf ctrl :storage) (getf ctrl :addr-width))) out))
       (nreverse out)))
 
   (defun guest-flag-slots (isa)
