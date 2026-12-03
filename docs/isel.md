@@ -405,7 +405,10 @@ control byte by byte by running its body on candidate bytes, so nothing
 names the form. A map that depends on a count known at translation (a
 rotate or shift of the quadword by whole bytes, the count a field) is one
 map per value of the count, and the control the choice among their
-controls: rotqbyi and shlqbyi are one PSHUFB. lqa and stqa are (:smem
+controls: rotqbyi and shlqbyi are one PSHUFB. A byte of the operand from
+its width up (`uwidth`) is 0, so a shift right by whole bytes is a gather
+too: rotqmbyi is one PSHUFB, its control zeroing the bytes shifted in.
+lqa and stqa are (:smem
 MOVDQA) and PSHUFB, proved; a
 non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.
 

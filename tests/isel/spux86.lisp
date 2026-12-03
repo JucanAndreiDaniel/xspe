@@ -47,6 +47,28 @@
 ;; 3. Mutants: one instruction's plan against another's meaning must be refuted.
 (dolist (m '((isa.spu::a . isa.spu::sf) (isa.spu::ah . isa.spu::a) (isa.spu::and . isa.spu::or)
              (isa.spu::xor . isa.spu::andc) (isa.spu::ai . isa.spu::sfi) (isa.spu::andi . isa.spu::andhi)
-             (isa.spu::brz . isa.spu::brnz) (isa.spu::il . isa.spu::ilh)))
+             (isa.spu::brz . isa.spu::brnz) (isa.spu::il . isa.spu::ilh) (isa.spu::rotqmbyi . isa.spu::rotqbyi)))
   (let ((v (second (assoc (car m) *spu-x86-tilings*))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-spu-variant (cdr m) v)))))
+;; 4. A plan that depends on a field, run by the x86 model (x86model.lisp) at values of that
+;;    field against the interpreter: rotqmbyi's byte gather by -i7 mod 32 (16 and up shift
+;;    every byte out) at every i7 on three registers.
+(defun field-check (name field values ras)
+  "NAME's plan (rt ra FIELD) run by the x86 model at each of VALUES on each of RAS"
+  (let* ((*print-pretty* nil)
+         (plan (cdr (first (third (second (assoc name *spu-x86-tilings*))))))
+         (cpu (isa.x86::make-x86)) (runs 0) (same 0))
+    (dolist (ra ras)
+      (dolist (f values)
+        (let ((spu (spu-run-insn (list name 3 1 f) (list (cons 1 ra))))
+              (host (let ((*model-fields* (list (cons field f))))
+                      (x86-model-run plan (list (cons '(:reg isa.spu::ra) ra)) cpu))))
+          (incf runs)
+          (if (= spu host)
+              (incf same)
+              (format t "  ~(~A~) ~(~A~) ~D, ra ~32,'0X: interpreter ~32,'0X, plan ~32,'0X~%"
+                      name field f ra spu host)))))
+    (format t "~(~A~) at ~D values of ~(~A~), the plan run by the x86 model: ~D of ~D runs as the interpreter~%"
+            name (length values) field same runs)))
+(field-check 'isa.spu::rotqmbyi 'isa.spu::i7 (loop for i below 128 collect i)
+             (list #x000102030405060708090A0B0C0D0E0F #xFFEEDDCCBBAA99887766554433221100 (1- (ash 1 128))))

@@ -263,7 +263,7 @@ xspe_eval_test(isel_prove_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/prov
 # registers, the local store as a declared space) and A64 (the wide space, register 31, NZCV),
 # every covering checked on samples and proved
 xspe_eval_test(isel_spux86 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
-    ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/x86model.lisp ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
 xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)
 # the float exact cases (src/isel/fexact.lisp): facts, conditions, sampled checks in every mode,
@@ -272,4 +272,5 @@ xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE
 # SPU single precision on x86-64 in an hle build: the float coverings proved, each plan run by the
 # x86 model on edge operands against the interpreter
 xspe_eval_test(isel_spux86f ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_SPU}
-    ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86f.lisp)
+    ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/x86model.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/spux86f.lisp)
