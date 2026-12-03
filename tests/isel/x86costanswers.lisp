@@ -3,7 +3,7 @@
 (in-package :isel)
 
 (defun show (what op)
-  (let ((kept (x86-cost op nil)) (now (x86-cost-of op)))
+  (let ((kept (x86-cost op nil)) (now (x86-cost-of op nil)))
     (format t "~a: ~(~s~) ~a~:[, but ~a as computed now~;~*~]~%" what op kept (eql kept now) now)))
 
 (defun first-op (test)
