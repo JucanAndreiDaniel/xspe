@@ -28,7 +28,7 @@ vpmaskmovd.m128.xmm.xmm vmaskst x: lat 1 rtp 6 uops 4 [AGU1 AGU2] u units 6001
 movbe.m64.r64 store x: lat 1 rtp 0.5 uops 1 [AGU1 AGU2] d units 501
 cpuid unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
 movsd unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
-coverage: 1529 of 1840 forms priced, 1405 of 1497 with semantics; 0 priced but lacking in znver4
+coverage: 1549 of 1840 forms priced, 1423 of 1497 with semantics; 0 priced but lacking in znver4
 alu: 225 forms, 31 mnemonics, added: bswap bt btc btr bts cbw cdq cdqe clc cmc cqo cwd cwde movsx movsxd movzx nop stc xchg
 lea: 3 forms, 1 mnemonics
 shift: 48 forms, 6 mnemonics, added: sal
@@ -44,9 +44,9 @@ pdep: 4 forms, 2 mnemonics
 cmov: 90 forms, 30 mnemonics
 setcc: 30 forms, 30 mnemonics
 adc: 40 forms, 4 mnemonics
-br: 61 forms, 30 mnemonics
-load: 3 forms, 1 mnemonics, added: movbe
-store: 7 forms, 3 mnemonics, added: movbe movdiri movnti
+br: 70 forms, 33 mnemonics, added: call jmp ret
+load: 7 forms, 2 mnemonics, added: movbe pop
+store: 14 forms, 4 mnemonics, added: movbe movdiri movnti push
 crc32: 5 forms, 1 mnemonics
 lock: 8 forms, 2 mnemonics
 cvti2f: 8 forms, 4 mnemonics
@@ -92,6 +92,6 @@ vload: 6 forms, 4 mnemonics, added: lddqu movntdqa vlddqu vmovntdqa
 vstore: 9 forms, 6 mnemonics, added: movntdq movntpd movntps vmovntdq vmovntpd vmovntps
 vmaskld: 4 forms, 2 mnemonics, added: vpmaskmovq
 vmaskst: 6 forms, 4 mnemonics, added: maskmovdqu vmaskmovdqu vpmaskmovq
-mnemonics: 555 named by ucas, 208 added
-unpriced with semantics: call.rel32 call.r/m64 clac cld cli clui cmpsb cmpsw cmpsd cmpsq cmpxchg8b.m64 cmpxchg16b.m128 emms endbr64 fnclex fninit fldcw.m2byte fnstcw.m2byte fnstsw.m2byte fnstsw.ax jecxz.rel8 jrcxz.rel8 jmp.rel8 jmp.rel32 jmp.r/m64 ldmxcsr.m32 leave leave~2 lfence lodsb lodsw lodsd lodsq mfence movsb movsw movsd movsq pause pop.r/m16 pop.r/m64 pop.r16 pop.r64 popf popfq prefetcht0.m8 prefetcht1.m8 prefetcht2.m8 prefetchnta.m8 prefetchit0.m8 prefetchit1.m8 prefetchw.m8 push.r/m16 push.r/m64 push.r16 push.r64 push.imm8 push.imm16 push.imm32 pushf pushfq rdtsc ret ret.imm16 scasb scasw scasd scasq sfence stac std sti stmxcsr.m32 stosb stosw stosd stosq stui ud01.r32.r/m32 ud1.r32.r/m32 ud2 udb wait fwait wrpkru dpps.xmm.xmm/m128.imm8 sha1msg1.xmm.xmm/m128 vdpps.xmm.xmm.xmm/m128.imm8 vdpps.ymm.ymm.ymm/m256.imm8 vldmxcsr.m32 vstmxcsr.m32 vzeroupper
+mnemonics: 555 named by ucas, 213 added
+unpriced with semantics: clac cld cli clui cmpsb cmpsw cmpsd cmpsq cmpxchg8b.m64 cmpxchg16b.m128 emms endbr64 fnclex fninit fldcw.m2byte fnstcw.m2byte fnstsw.m2byte fnstsw.ax jecxz.rel8 jrcxz.rel8 ldmxcsr.m32 leave leave~2 lfence lodsb lodsw lodsd lodsq mfence movsb movsw movsd movsq pause popf popfq prefetcht0.m8 prefetcht1.m8 prefetcht2.m8 prefetchnta.m8 prefetchit0.m8 prefetchit1.m8 prefetchw.m8 pushf pushfq rdtsc scasb scasw scasd scasq sfence stac std sti stmxcsr.m32 stosb stosw stosd stosq stui ud01.r32.r/m32 ud1.r32.r/m32 ud2 udb wait fwait wrpkru dpps.xmm.xmm/m128.imm8 sha1msg1.xmm.xmm/m128 vdpps.xmm.xmm.xmm/m128.imm8 vdpps.ymm.ymm.ymm/m256.imm8 vldmxcsr.m32 vstmxcsr.m32 vzeroupper
 [exit 0]
