@@ -107,11 +107,50 @@
       (loop while (and (> lo 0) (logbitp (1- lo) mask)) do (decf lo))
       (values lo (1+ (- hi lo)))))
 
+  (defvar *decode-flat* t
+    "nil keeps DECODE-TREE's tree where it would take one dispatch (a test's reference)")
+
+  (defun decode-flat (insns pos width leaf default)
+    "One CASE over the WIDTH bits from POS, which hold every encoding bit of INSNS: each value goes to the
+     instruction the tree picks for it, the most specific that matches (the first defined among equals)"
+    (let* ((size (ash 1 width)) (best (make-array size :initial-element nil))
+           (best-bits (make-array size :initial-element -1)) (clauses nil))  ; ((insn key...) ...)
+      (dolist (i insns)                                 ; each value I's encoding takes: its free bits' subsets
+        (let* ((m (ldb (byte width pos) (insn-mask i))) (bits (logcount m))
+               (match (logand (ldb (byte width pos) (insn-match i)) m)) (free (logandc2 (1- size) m)) (s 0))
+          (loop
+            (let ((k (logior match s)))
+              (when (> bits (aref best-bits k))
+                (setf (aref best k) i (aref best-bits k) bits)))
+            (setq s (logand (- s free) free))
+            (when (= s 0) (return)))))
+      (dotimes (k size)
+        (let ((i (aref best k)))
+          (when i
+            (let ((c (assoc i clauses)))
+              (if c (push k (cdr c)) (push (list i k) clauses))))))
+      `(case (ldb (byte ,width ,pos) insn)
+         ,@(mapcar (lambda (c) `(,(reverse (cdr c)) ,(funcall leaf (car c))))
+                   (sort clauses #'< :key (lambda (c) (car (last c)))))
+         (otherwise ,default))))
+
+  (defun ctz-int (x)
+    "-> the position of X's lowest 1 bit (X > 0)"
+    (1- (integer-length (logand x (- x)))))
+
   (defun decode-tree (insns known leaf default)
     "A decision form over INSN choosing among INSNS (all consistent with the
-     bits in KNOWN decided so far); LEAF maps an insn-info to its form."
+     bits in KNOWN decided so far); LEAF maps an insn-info to its form. When
+     every encoding bit lies in one run of at most 12 bits, a single dispatch
+     over all of it (one jump table, DECODE-FLAT) instead of a tree"
     (cond
       ((null insns) default)
+      ((and *decode-flat* (= known 0) (cdr insns)
+            (let ((all (reduce #'logior (mapcar #'insn-mask insns))))
+              (and (/= all 0) (<= (logcount all) 12)
+                   (= all (ash (1- (ash 1 (logcount all))) (ctz-int all))))))
+       (let ((all (reduce #'logior (mapcar #'insn-mask insns))))
+         (decode-flat insns (ctz-int all) (logcount all) leaf default)))
       ((null (cdr insns))
        (let* ((i (car insns)) (rest (logandc2 (insn-mask i) known)))
          (if (= rest 0)

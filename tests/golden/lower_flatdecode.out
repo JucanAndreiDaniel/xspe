@@ -1,0 +1,13 @@
+first dispatch, flat and tree: test ISA 10 and 1 bits, SPU 11 and 4 bits
+test ISA, every word: equal 65536, different 0
+4000 0
+4A00 1
+4AC0 2
+8000 3
+F000 4
+6000 5
+0040 7
+2FFF 8
+0000 -1
+SPU, every opcode: equal 8192, different 0
+SPU words that decode: 5056
