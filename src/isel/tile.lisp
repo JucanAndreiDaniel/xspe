@@ -39,6 +39,10 @@
     "the cost of one host operation of result KIND (a pair binds its host's
      cost model)")
 
+  (defvar *plan-cost* nil
+    "nil, or a function (plan) -> integer cost of a whole host plan (block MCA):
+     replaces additive tile+child sums in COVER and EG-COVER when bound")
+
   (defvar *rewrites* nil "((name pattern-vars pattern replacement) ...)")
 
   (defmacro defrewrite (name vars pattern replacement)
@@ -171,6 +175,7 @@
               (*tile-source* (host-entry ,h :tiles))
               (*leaf-p* (host-entry ,h :leaf-p nil))
               (*tile-cost* (host-entry ,h :cost *tile-cost*))
+              (*plan-cost* (host-entry ,h :plan-cost nil))
               (*leaf-cost* (host-entry ,h :leaf-cost nil))
               (*unify-hook* (host-entry ,h :unify-hook nil))
               (*bind-target* (host-entry ,h :bind-target nil)))
@@ -268,7 +273,11 @@
                        (or (member expr leaves) (integerp expr)
                            (and (consp expr) (not (mentions-p expr leaves))
                                 (not (mentions-p expr '(if)))))))
-          (setq best (if *leaf-cost* (funcall *leaf-cost* expr kind) 0) best-plan (list :leaf expr)))
+          (let ((lp (list :leaf expr)))
+            (setq best (if *plan-cost*
+                           (funcall *plan-cost* lp kind)
+                           (if *leaf-cost* (funcall *leaf-cost* expr kind) 0))
+                  best-plan lp)))
         (when (and (consp kind) (null best)) ; an immediate that does not fit
           (setf (gethash key memo) (cons nil nil) *cover-cycle* outer)
           (return-from cover (values nil nil)))
@@ -315,9 +324,11 @@
                                    (setq ok nil)
                                    (multiple-value-bind (c plan) (cover target k leaves memo)
                                      (if c (progn (incf total c) (push plan plans)) (setq ok nil))))))
-                    (when (and ok (or (null best) (< total best)))
-                      (setq best total best-plan
-                            (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans))))))))))
+                    (when ok
+                      (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
+                             (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
+                        (when (or (null best) (< cost best))
+                          (setq best cost best-plan cand))))))))))
         (if (and (null best) *cover-cycle* *cover-retry-cycles*)
             (remhash key memo)
             (setf (gethash key memo) (cons best best-plan)))

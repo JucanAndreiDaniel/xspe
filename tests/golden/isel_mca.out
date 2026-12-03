@@ -1,0 +1,12 @@
+mca diff (C vs Lisp): 60 blocks, 30 loops; 0 run diffs, 0 dag diffs
+parallel vs serial alu: 755 < 756 (T)
+shl+add vs shl+shl: 504 < 1004 (T)
+andn vs not+and: 252 < 504 (T)
+cmp+setl+movzx mca vs scalar: 756 < 1003 (T)
+movbe store vs bswap+mov: 504 < 505 (T)
+generic-cpu fallback: cost 377 == scalar 377 (T), recorded 1 forms
+unclassed cpuid fallback: cost 12018 == scalar 12018 (T), recorded ((ISA.X86::CPUID . 1))
+mixed add+cpuid fallback: cost 12270 == 12270 (T), recorded ((ISA.X86::CPUID . 1))
+empty-ports fallback: cost 251 == scalar 251 (T), recorded ((ISA.X86::ADD.R/M64.R64 . 1))
+ppu sample: variants > 0 (T), znver4 fallbacks 0, mca-dag <= old-dag (T), mca-cyc <= old-cyc (T)
+[exit 0]

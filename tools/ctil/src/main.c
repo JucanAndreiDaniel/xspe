@@ -66,6 +66,7 @@ int main(int argc, char **argv)
 		eval_init();
 		builtins_init();
 		sat_init();
+		mca_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);
@@ -102,6 +103,7 @@ int main(int argc, char **argv)
 		eval_init();
 		builtins_init();
 		sat_init();
+		mca_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);

@@ -434,8 +434,11 @@
         ;; leaves: the class's static term, or a leaf member
         (dolist (x (cons term (loop for n in (eg-class-nodes g c) when (eq (car n) :leaf) collect (cdr n))))
           (when (funcall *leaf-p* x kind nil)
-            (let ((lc (if *leaf-cost* (funcall *leaf-cost* x kind) 0)))
-              (when (or (null best) (< lc best)) (setq best lc best-plan (list :leaf x))))))
+            (let* ((lp (list :leaf x))
+                   (lc (if *plan-cost*
+                           (funcall *plan-cost* lp kind)
+                           (if *leaf-cost* (funcall *leaf-cost* x kind) 0))))
+              (when (or (null best) (< lc best)) (setq best lc best-plan lp)))))
         (when (and (consp kind) (null best))
           (return-from eg-cover (values nil nil)))
         ;; a choice made when the instruction is translated
@@ -452,11 +455,11 @@
             (dolist (tile (eg-tiles-for op))
               (when (equal (getf tile :rkind) kind)
                 (let ((tc (funcall *tile-cost* (getf tile :op) (getf tile :rkind))))
-                  (when (or (null best) (< tc best))
+                  (when (or *plan-cost* (null best) (< tc best))
                     (dolist (b (tmatch g (getf tile :body) c (getf tile :params) nil))
                       (let ((total tc) (plans nil) (ok t))
                         (loop for p in (getf tile :params) for k in (getf tile :okinds)
-                              while (and ok (or (null best) (< total best)))
+                              while (and ok (or *plan-cost* (null best) (< total best)))
                               do (let* ((x (cdr (assoc p b)))
                                         (sub (cond ((null x) nil) ((integerp x) (eg-term g x)) (t (second x))))
                                         (target (and x (if *bind-target* (funcall *bind-target* tile p k sub) sub))))
@@ -467,9 +470,11 @@
                                                (eg-cover g x k memo)
                                                (eg-cover g (eg-add g target) k memo))
                                          (if cost (progn (incf total cost) (push plan plans)) (setq ok nil))))))
-                        (when (and ok (or (null best) (< total best)))
-                          (setq best total best-plan
-                                (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans))))))))))))
+                        (when ok
+                          (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
+                                 (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
+                            (when (or (null best) (< cost best))
+                              (setq best cost best-plan cand))))))))))))
         (setf (gethash key memo) (cons best best-plan))
         (values best best-plan))))
 

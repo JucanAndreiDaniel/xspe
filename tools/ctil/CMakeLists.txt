@@ -9,6 +9,7 @@ add_executable(ctil
     src/builtin.c
     src/lower.c
     src/sat.c
+    src/mca.c
     src/egraph.c
     src/synth.c src/blast.c)
 target_compile_options(ctil PRIVATE -Wall -Wextra -Wno-unused-parameter)

@@ -529,13 +529,18 @@
                  ;; the cover's leaves include the synthesised subterms, as
                  ;; (:synth k): a register holding the term's low 64 bits, so
                  ;; the term itself when it is known to fit them
-                 (let* ((leaf-p *leaf-p*) (leaf-cost *leaf-cost*) (uwidth-leaf *uwidth-leaf*)
+                 (let* ((leaf-p *leaf-p*) (leaf-cost *leaf-cost*) (plan-cost *plan-cost*) (uwidth-leaf *uwidth-leaf*)
                         (*leaf-p* (lambda (e kind leaves)
                                     (if (and (consp e) (eq (car e) :synth)) (eq kind :i64) (funcall leaf-p e kind leaves))))
                         (*leaf-cost* (lambda (e kind)
                                        (if (and (consp e) (eq (car e) :synth))
                                            (second (nth (second e) known))
                                            (funcall leaf-cost e kind))))
+                        (*plan-cost* (and plan-cost
+                                          (if known
+                                              (lambda (plan &optional (kind :i64))
+                                                (funcall plan-cost (splice-placeholders plan known) kind))
+                                              plan-cost)))
                         (*uwidth-leaf* (lambda (e)
                                          (if (and (consp e) (eq (car e) :synth))
                                              (let ((w (uwidth (car (nth (second e) known))))) (and w (<= w 64) w))

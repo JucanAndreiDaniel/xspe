@@ -66,6 +66,24 @@ xspe_eval_test(isel_synthnative ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/sy
 xspe_eval_test(isel_egnative ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/egnative.lisp)
 # the evaluator's C versions of the prover's gates and bit vectors (ctil's src/blast.c) against the Lisp
 xspe_eval_test(isel_blastnative ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/blastnative.lisp)
+# x86 block/DAG MCA cost model (ctil's src/mca.c, src/isel/mca.lisp, src/isel/x86.lisp)
+xspe_eval_test(isel_mca ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/mca.lisp)
+if(XSPE_UCAS_DIR AND EXISTS ${XSPE_UCAS_DIR}/src/x86mca.c AND EXISTS ${XSPE_UCAS_DIR}/src/x86data.c)
+    add_executable(ctil_mca_diff
+        ${PROJECT_SOURCE_DIR}/tests/ctil/mca_diff.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/src/mca.c
+        ${XSPE_UCAS_DIR}/src/x86mca.c
+        ${XSPE_UCAS_DIR}/src/x86data.c)
+    target_compile_definitions(ctil_mca_diff PRIVATE CTIL_MCA_STANDALONE)
+    target_include_directories(ctil_mca_diff PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/src
+        ${XSPE_UCAS_DIR}/src)
+    target_compile_options(ctil_mca_diff PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    set_source_files_properties(${XSPE_UCAS_DIR}/src/x86data.c ${XSPE_UCAS_DIR}/src/x86mca.c
+        PROPERTIES COMPILE_OPTIONS "-Wno-comment -Wno-unused-parameter")
+    target_link_libraries(ctil_mca_diff PRIVATE m)
+    add_test(NAME ctil_mca_diff COMMAND $<TARGET_FILE:ctil_mca_diff>)
+endif()
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)

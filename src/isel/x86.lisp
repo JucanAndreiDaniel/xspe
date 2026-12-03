@@ -572,9 +572,349 @@
              (if (eq (third m) 'isa.x86::mem) 0 (x86-cost 'isa.x86::mov.r64.r/m64 nil))))
         (or (isa.x86::x86-form-cost-units op) 1000000)))
 
+  ;; ---- block/DAG MCA plan pricing (tools/ctil/src/mca.c, src/isel/mca.lisp) ----
+
+  (defvar *x86-mca-enabled* t
+    "When nil, X86-PLAN-COST uses the old additive scalar cost (for A/B comparisons).")
+
+  (defvar *x86-mca-memo* nil
+    "Cached MCA parameters per cost model and per form, cleared whenever X86-COST-MEMO resets.")
+
+  (defvar *x86-mca-fallback* (make-hash-table :test 'equal)
+    "form-name -> count of times MCA could not price it and fell back to scalar cost.")
+
+  (defvar *x86-mca-fallback-models* (make-hash-table :test 'equal)
+    "model-name -> count of plans where the model itself lacked MCA parameters.")
+
+  (defun x86-mca-reset-fallback ()
+    (clrhash *x86-mca-fallback*)
+    (clrhash *x86-mca-fallback-models*)
+    t)
+
+  (defun x86-mca-note-fallback (form-name &optional model-name)
+    (when form-name
+      (incf (gethash form-name *x86-mca-fallback* 0)))
+    (when model-name
+      (incf (gethash model-name *x86-mca-fallback-models* 0))))
+
+  (defun x86-mca-fallback-list ()
+    "((form-name . count) ...) sorted by form name."
+    (let ((out nil))
+      (maphash (lambda (k v) (push (cons k v) out)) *x86-mca-fallback*)
+      (sort out #'string< :key (lambda (p) (symbol-name (car p))))))
+
+  (defun x86-mca-fallback-summary (&optional (model *cost-cpu*))
+    "-> (values nforms ncalls text): summary of forms that fell back from MCA to scalar cost."
+    (let* ((pairs (x86-mca-fallback-list))
+           (nforms (length pairs))
+           (ncalls (loop for p in pairs sum (cdr p)))
+           (models nil))
+      (maphash (lambda (k v) (push (cons k v) models)) *x86-mca-fallback-models*)
+      (setq models (sort models #'string< :key #'car))
+      (values nforms ncalls
+              (cond
+                ((and (= nforms 0) (null models))
+                 (format nil "mca (~(~A~)): 0 forms fell back to scalar cost" model))
+                ((null models)
+                 (format nil "mca (~(~A~)): ~D form~A fell back to scalar cost (~D call~A): ~{~A~^, ~}"
+                         model nforms (if (= nforms 1) "" "s") ncalls (if (= ncalls 1) "" "s")
+                         (mapcar (lambda (p) (format nil "~(~A~) (~D)" (car p) (cdr p))) pairs)))
+                (t
+                 (format nil "mca (~(~A~)): model lacks MCA parameters (~{~A~^, ~}); ~D form~A fell back to scalar cost (~D call~A): ~{~A~^, ~}"
+                         model
+                         (mapcar (lambda (m) (format nil "~(~A~) (~D plans)" (car m) (cdr m))) models)
+                         nforms (if (= nforms 1) "" "s") ncalls (if (= ncalls 1) "" "s")
+                         (mapcar (lambda (p) (format nil "~(~A~) (~D)" (car p) (cdr p))) pairs)))))))
+
+  (defun x86-mca-report-fallback (&optional (model *cost-cpu*))
+    "Emit a warning whenever any form fell back from MCA to scalar cost (never silent)."
+    (multiple-value-bind (nforms ncalls text) (x86-mca-fallback-summary model)
+      (declare (ignore ncalls))
+      (when (or (> nforms 0) (> (hash-table-count *x86-mca-fallback-models*) 0))
+        (warn "~A" text))
+      text))
+
+  (defun x86-mca-memo ()
+    "Per-cost-memo cache: (cost-memo model-table form-table class-table)."
+    (let ((cm (isa.x86::x86-cost-memo)))
+      (if (and *x86-mca-memo* (eq (first *x86-mca-memo*) cm))
+          *x86-mca-memo*
+          (setq *x86-mca-memo*
+                (list cm (make-hash-table :test 'eq)
+                      (make-hash-table :test 'equal) (make-hash-table :test 'equal))))))
+
+  (defun x86-model-mca (&optional (model *cost-cpu*))
+    "-> (width rob sched nport port-names) for MODEL, or nil when MODEL lacks MCA data."
+    (let* ((memo (x86-mca-memo))
+           (m (find-cost-model model))
+           (mtab (second memo)))
+      (multiple-value-bind (hit found) (gethash m mtab)
+        (if found
+            (and (not (eq hit :none)) hit)
+            (let* ((props (costm-props m))
+                   (w (getf props :dispatch))
+                   (rob (getf props :rob))
+                   (sched (getf props :sched))
+                   (ports (getf props :ports))
+                   (val (and (integerp w) (> w 0)
+                             (integerp rob) (> rob 0)
+                             (integerp sched) (> sched 0)
+                             (consp ports) (<= (length ports) +mca-maxport+)
+                             (list w rob sched (length ports) ports))))
+              (setf (gethash m mtab) (or val :none))
+              val)))))
+
+  (defun x86-mca-entry-from-cost (entry ports-names)
+    (when (and entry (numberp (cost-lat entry)) (numberp (cost-rtp entry))
+               (integerp (cost-uops entry)) (>= (cost-uops entry) 0))
+      (let ((pmask (mca-ports-mask (cost-ports entry) ports-names)))
+        (and pmask (list (cost-lat entry) (cost-rtp entry) (cost-uops entry) pmask)))))
+
+  (defun x86-mca-form-entry (form-name &optional (model *cost-cpu*))
+    "-> (lat rtp uops port-mask) for FORM-NAME under MODEL, or nil if MCA cannot price it."
+    (let ((um (x86-model-mca model)))
+      (when um
+        (let* ((memo (x86-mca-memo))
+               (m (find-cost-model model))
+               (ftab (third memo))
+               (key (cons form-name m)))
+          (multiple-value-bind (hit found) (gethash key ftab)
+            (if found
+                (and (not (eq hit :none)) hit)
+                (multiple-value-bind (entry class width) (isa.x86::x86-form-cost form-name m)
+                  (declare (ignore width))
+                  (let ((val (and class (x86-mca-entry-from-cost entry (fifth um)))))
+                    (setf (gethash key ftab) (or val :none))
+                    val))))))))
+
+  (defun x86-mca-class-entry (class width &optional (model *cost-cpu*))
+    "-> (lat rtp uops port-mask) for CLASS/WIDTH under MODEL, or nil."
+    (let ((um (x86-model-mca model)))
+      (when um
+        (let* ((memo (x86-mca-memo))
+               (m (find-cost-model model))
+               (ctab (fourth memo))
+               (key (list class width m)))
+          (multiple-value-bind (hit found) (gethash key ctab)
+            (if found
+                (and (not (eq hit :none)) hit)
+                (let ((val (x86-mca-entry-from-cost (cost-class-entry m class width) (fifth um))))
+                  (setf (gethash key ctab) (or val :none))
+                  val)))))))
+
+  (defun x86-plan-scalar-cost (plan &optional (kind :i64))
+    "Additive scalar cost of PLAN using X86-COST and X86-LEAF-COST."
+    (cond
+      ((null plan) 0)
+      ((eq (car plan) :leaf) (x86-leaf-cost (second plan) kind))
+      ((eq (car plan) :static)
+       (max (x86-plan-scalar-cost (third plan) kind)
+            (x86-plan-scalar-cost (fourth plan) kind)))
+      (t
+       (+ (x86-cost (second plan) (third plan))
+          (loop for c in (cddddr plan) for k in (fourth plan)
+                sum (x86-plan-scalar-cost c k))))))
+
+  (defun x86-note-plan-forms-fallback (plan model-name)
+    "Record every x86 form in PLAN as having fallen back because MODEL-NAME lacks MCA."
+    (labels ((note-op (op)
+               (cond
+                 ((symbolp op) (x86-mca-note-fallback op))
+                 ((and (consp op) (member (car op) '(:cc :cf :cfout :ofout)))
+                  (x86-mca-note-fallback (second op))
+                  (x86-mca-note-fallback (third op)))
+                 ((and (consp op) (member (car op) '(:mem :out)))
+                  (x86-mca-note-fallback (second op)))))
+             (walk (p)
+               (cond
+                 ((null p))
+                 ((eq (car p) :leaf))
+                 ((eq (car p) :static)
+                  (walk (third p))
+                  (walk (fourth p)))
+                 (t
+                  (note-op (second p))
+                  (dolist (c (cddddr p)) (walk c))))))
+      (x86-mca-note-fallback nil model-name)
+      (walk plan)))
+
+  (defun x86-pack-deps (ds)
+    "Up to 3 non-negative producer indices from DS, padded with -1."
+    (let ((live nil))
+      (dolist (d ds)
+        (when (and (integerp d) (>= d 0))
+          (push d live)))
+      (setq live (nreverse live))
+      (when (> (length live) 3)
+        (setq live (nthcdr (- (length live) 3) live)))
+      (values (or (first live) -1) (or (second live) -1) (or (third live) -1))))
+
+  (defun x86-plan-lower-mca (plan &optional (kind :i64) (model *cost-cpu*))
+    "Lower PLAN to (values insns-list fallback-extra-units) for MCA under MODEL."
+    (when (null plan)
+      (return-from x86-plan-lower-mca (values nil 0)))
+    (let ((*cost-cpu* model)
+          (um (x86-model-mca model)))
+      (unless um
+        (x86-note-plan-forms-fallback plan (costm-name (find-cost-model model)))
+        (return-from x86-plan-lower-mca (values nil (x86-plan-scalar-cost plan kind))))
+      (let ((insns nil) (n 0) (extra 0))
+        (labels
+            ((emit-entry (e dep-list)
+               (multiple-value-bind (d0 d1 d2) (x86-pack-deps dep-list)
+                 (push (list (first e) (second e) (third e) (fourth e) d0 d1 d2) insns)
+                 (prog1 n (incf n))))
+             (emit-form (form-name dep-list)
+               (let ((e (x86-mca-form-entry form-name model)))
+                 (if e
+                     (emit-entry e dep-list)
+                     (progn
+                       (x86-mca-note-fallback form-name)
+                       (incf extra (x86-cost-1 form-name))
+                       -1))))
+             (emit-class (class width dep-list fallback-form)
+               (let ((e (x86-mca-class-entry class width model)))
+                 (if e
+                     (emit-entry e dep-list)
+                     (progn
+                       (x86-mca-note-fallback fallback-form)
+                       (incf extra (x86-cost-1 fallback-form))
+                       -1))))
+             (lower (p k)
+               (cond
+                 ((null p) -1)
+                 ((eq (car p) :leaf)
+                  (let ((x (second p)))
+                    (cond
+                      ((not (eq k :i64)) -1)
+                      ((and (consp x) (eq (car x) :reg)) -1)
+                      ((and (consp x) (member (car x) '(:slot :fpr)))
+                       (emit-form 'isa.x86::mov.r64.r/m64 nil))
+                      (t (emit-form 'isa.x86::mov.r64.imm64 nil)))))
+                 ((eq (car p) :static)
+                  (let ((pa (third p)) (pb (fourth p)))
+                    (cond
+                      ((null pa) (lower pb k))
+                      ((null pb) (lower pa k))
+                      ((>= (x86-plan-cost pa k model) (x86-plan-cost pb k model))
+                       (lower pa k))
+                      (t (lower pb k)))))
+                 (t
+                  (let* ((op (second p))
+                         (rkind (third p))
+                         (okinds (fourth p))
+                         (children (cddddr p))
+                         (cdeps (loop for c in children for ck in okinds collect (lower c ck))))
+                    (cond
+                      ((and (consp op) (eq (car op) :cc))
+                       (let* ((prod (second op))
+                              (cons-form (third op))
+                              (pidx (emit-form prod (list (first cdeps) (second cdeps)))))
+                         (if (= (length children) 2)
+                             (let ((qidx (emit-form cons-form (list pidx))))
+                               (emit-form 'isa.x86::movzx.r32.r/m8 (list qidx)))
+                             (emit-form cons-form (list pidx (third cdeps) (fourth cdeps))))))
+                      ((and (consp op) (member (car op) '(:cf :cfout :ofout)))
+                       (let* ((prod (second op))
+                              (cons-form (third op))
+                              (pidx (emit-form prod (list (first cdeps) (second cdeps))))
+                              (qidx (emit-form cons-form (cons pidx (cddr cdeps)))))
+                         (case (car op)
+                           (:cf qidx)
+                           (:cfout
+                            (let ((sidx (emit-form 'isa.x86::setb.r/m8 (list qidx))))
+                              (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx))))
+                           (:ofout
+                            (let ((sidx (emit-form 'isa.x86::seto.r/m8 (list qidx))))
+                              (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx)))))))
+                      ((and (consp op) (eq (car op) :out))
+                       (let* ((form (second op))
+                              (reg (third op))
+                              (tile (or (x86-tile-of op)
+                                        (find op (x86-all-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
+                              (mdeps (loop for param in (getf tile :params)
+                                           for d in cdeps
+                                           collect (if (x86-implicit-gpr-p param)
+                                                       (emit-form 'isa.x86::mov.r64.r/m64 (list d))
+                                                       d)))
+                              (qidx (emit-form form mdeps)))
+                         (if (x86-implicit-gpr-p reg)
+                             (emit-form 'isa.x86::mov.r64.r/m64 (list qidx))
+                             qidx)))
+                      ((and (consp op) (eq (car op) :mem))
+                       (let* ((form (second op))
+                              (f (isa.x86:find-x86-form form))
+                              (m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f)))
+                              (nc (length cdeps))
+                              (addr-dep (and (> nc 0) (nth (1- nc) cdeps)))
+                              (other-deps (if (> nc 1) (subseq cdeps 0 (1- nc)) nil)))
+                         (cond
+                           ((eq (third m) 'isa.x86::mem)
+                            (emit-form form cdeps))
+                           ((eq rkind :effect)
+                            (if (x86-mca-form-entry form model)
+                                (emit-class :store :x cdeps form)
+                                (progn
+                                  (x86-mca-note-fallback form)
+                                  (incf extra (x86-cost-1 op))
+                                  -1)))
+                           (t
+                            (let ((ld (emit-class :load :x (list addr-dep) 'isa.x86::mov.r64.r/m64)))
+                              (emit-form form (append other-deps (list ld))))))))
+                      (t (emit-form op cdeps))))))))
+          (lower plan kind)
+          (values (nreverse insns) extra)))))
+
+  (defun x86-plan-cost (plan &optional (kind :i64) (model *cost-cpu*))
+    "Whole-plan cost in matcher units under MODEL using block/DAG MCA.
+     Falls back per unpriced form (or whole plan if MODEL lacks MCA) to scalar cost."
+    (let ((*cost-cpu* model))
+      (unless *x86-mca-enabled*
+        (return-from x86-plan-cost (x86-plan-scalar-cost plan kind)))
+      (multiple-value-bind (insns extra) (x86-plan-lower-mca plan kind model)
+        (if (null insns)
+            extra
+            (let* ((um (x86-model-mca model))
+                   (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns)))
+              (+ (mca-cost-units (first r) (second r) (fifth r)) extra))))))
+
+  (defun x86-plan-mca (plan &optional (kind :i64) (model *cost-cpu*))
+    "Full cycle-level MCA simulation of PLAN under MODEL.
+     -> (values mca-run-result fallback-extra ninsns)."
+    (multiple-value-bind (insns extra) (x86-plan-lower-mca plan kind model)
+      (let ((um (x86-model-mca model)))
+        (values (and um (mca-run (first um) (second um) (third um) (fourth um) insns nil))
+                extra (length insns)))))
+
+  (defun x86-writes-mca (writes &optional (model *cost-cpu*))
+    "Full cycle-level MCA simulation and DAG cost of a variant's WRITES ((target . plan) ...)
+     as one host block. -> (values mca-run-result mca-dag-result fallback-extra ninsns)."
+    (let ((um (x86-model-mca model)) (all-insns nil) (extra 0) (offset 0))
+      (dolist (w writes)
+        (let ((kind (if (eq (caar w) :store) :effect :i64)))
+          (multiple-value-bind (insns ex) (x86-plan-lower-mca (cdr w) kind model)
+            (incf extra ex)
+            (dolist (in insns)
+              (push (list (nth 0 in) (nth 1 in) (nth 2 in) (nth 3 in)
+                          (if (>= (nth 4 in) 0) (+ (nth 4 in) offset) -1)
+                          (if (>= (nth 5 in) 0) (+ (nth 5 in) offset) -1)
+                          (if (>= (nth 6 in) 0) (+ (nth 6 in) offset) -1))
+                    all-insns))
+            (incf offset (length insns)))))
+      (setq all-insns (nreverse all-insns))
+      (if (and um all-insns)
+          (values (mca-run (first um) (second um) (third um) (fourth um) all-insns nil)
+                  (mca-dag-cost (first um) (second um) (third um) (fourth um) all-insns)
+                  extra (length all-insns))
+          (values nil nil extra (length all-insns)))))
+
+  (export '(*x86-mca-enabled* x86-model-mca x86-mca-form-entry x86-mca-reset-fallback
+            x86-mca-fallback-list x86-mca-fallback-summary x86-mca-report-fallback
+            x86-plan-scalar-cost x86-plan-lower-mca x86-plan-cost x86-plan-mca x86-writes-mca))
+
   ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
   (define-isel-host :x86
-    :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :leaf-cost x86-leaf-cost
-    :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
+    :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :plan-cost x86-plan-cost
+    :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
     :memory (:order :le :read x86-mem :write x86-store :address-width 32)
     :emitter (:rec "GEN-EMITTER")))

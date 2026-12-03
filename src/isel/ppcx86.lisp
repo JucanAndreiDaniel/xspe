@@ -199,8 +199,11 @@
   (defun dump-ppu-x86-tilings ()
     "print the plans as a file that sets *ppu-x86-tilings* (every symbol
      with its package)"
+    (x86-mca-reset-fallback)
     (let ((ts (ppu-x86-search)) (*print-pretty* nil))
-      (format t ";;;; ppcx86pl.lisp - the PPU -> x86-64 plans of this build (cmake/isplans.cmake). GENERATED.~%")
+      (let ((summary (x86-mca-report-fallback)))
+        (format t ";;;; ppcx86pl.lisp - the PPU -> x86-64 plans of this build (cmake/isplans.cmake). GENERATED.~%")
+        (format t ";;;; ~A~%" summary))
       (format t "(in-package :isel)~%")
       (let ((*package* (find-package :keyword)))
         (format t "(setq isel::*ppu-x86-tilings* '")

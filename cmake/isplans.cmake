@@ -16,5 +16,8 @@ execute_process(COMMAND ${CTIL} --eval ${INPUT} ${SCRIPT}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "isplans: ctil failed: ${err}")
 endif()
+if(err)
+    message(STATUS "${err}")
+endif()
 file(COPY_FILE ${OUT}.tmp ${OUT} ONLY_IF_DIFFERENT)
 file(REMOVE ${OUT}.tmp)
