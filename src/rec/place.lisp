@@ -106,7 +106,8 @@
 ;;;     code (the job chain's count), with a fixed dispatch cost D: on the
 ;;;     CPU host the sum of its x86 prices; on the GPU (D + K x the sum of
 ;;;     its SPIR-V prices x ceil(N / W)) / N, W the GPU model's warp and K
-;;;     the CPU units a GPU unit costs on this build's machines;
+;;;     the CPU units a GPU unit costs on this build's machines (K and D
+;;;     measured once per GPU);
 ;;;   - an instruction with no GPU price makes the program not run on the
 ;;;     GPU, and is named; the one that ended the program (its last stop or
 ;;;     return) is the shader's end, at no cost;
@@ -114,12 +115,14 @@
 ;;;     host's code runs either way (no GPU runner exists yet), and when the
 ;;;     GPU was cheaper that is said.
 
+;; K and D are measured once per GPU (the maintainer's choice, #74); until a
+;; calibration measures them they are stand-ins, and the log says so.
 ;; K, CPU units per GPU unit, in millionths. A GPU unit is 1/1000 of an fadd
 ;; issued by one warp with the GPU full; a CPU unit 1/1000 of a cycle of one
-;; core. On the RX 6700 XT this was written on: 80 SIMD32 at 2.725 GHz
-;; against a core at 5 GHz, 5 / (80 x 2.725) = 0.0229.
+;; core. The stand-in is the RX 6700 XT's this was written on: 80 SIMD32 at
+;; 2.725 GHz against a core at 5 GHz, 5 / (80 x 2.725) = 0.0229.
 (defconstant +place-k-ppm+ 22936)
-;; D, the dispatch, in CPU units: 50 us at 5 GHz until it is measured
+;; D, the dispatch, in CPU units: the stand-in is 50 us at 5 GHz
 (defconstant +place-dispatch-units+ 250000000)
 
 (defmacro define-placement (isa &key decode)
@@ -258,8 +261,8 @@
                      (progn (host-write-string ", gpu ") (host-write-udec gpu)
                             (host-write-string " per instance at ") (host-write-udec n)
                             (host-write-string " (K ") (host-write-udec +place-k-ppm+)
-                            (host-write-string " ppm, dispatch ") (host-write-udec +place-dispatch-units+)
-                            (host-write-string ")"))
+                            (host-write-string " ppm and dispatch ") (host-write-udec +place-dispatch-units+)
+                            (host-write-string ": stand-ins, not measured yet)"))
                      (progn (host-write-string ", not on the gpu: ") (place-name op)
                             (host-write-string " at ") (host-write-hex off 5)))
                  (if (= cheaper 1)
