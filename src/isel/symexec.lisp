@@ -213,9 +213,10 @@
                (push a args)
                (multiple-value-bind (v w2) (sx a env w) (setq w w2) (push v args)))
            (setq k (+ k 1)))
-         (let ((call (cons (car form) (nreverse args))))
+         (let ((call (sx-simp-call (cons (car form) (nreverse args)))))
            ;; a read of a place written before reads what was written
-           (let ((written (and (or (member (car call) '(:reg :rf :flag)) (member (car call) *pure-fns*)
+           (let ((written (and (consp call)
+                               (or (member (car call) '(:reg :rf :flag)) (member (car call) *pure-fns*)
                                    (and (eq (car call) 'aref) (consp (second call))
                                         (member (car (second call)) *pure-fns*)))
                                (assoc (if (eq (car call) :reg) call (list :place call)) w :test #'equal))))
@@ -244,10 +245,60 @@
                           (not (member p wy :test #'equal))))))
           wx))
 
+  (defun sx-simp-call (call)
+    "collapse redundant bit-field/dpb chains during symbolic execution so
+     per-lane vector updates stay linear in the number of lanes"
+    (cond
+      ;; (dpb (wrap w x) (byte w 0) x) or (dpb (bit-field x p w) (byte w p) x) = x
+      ((and (eq (car call) 'dpb) (= (length call) 4)
+            (consp (third call)) (eq (car (third call)) 'byte)
+            (integerp (second (third call))) (integerp (third (third call))))
+       (let ((v (second call)) (w (second (third call))) (p (third (third call))) (old (fourth call)))
+         (cond ((and (= p 0) (consp v) (eq (car v) 'wrap) (eql (second v) w) (equal (third v) old)) old)
+               ((and (consp v) (eq (car v) 'bit-field) (equal (second v) old)
+                     (eql (third v) p) (eql (fourth v) w))
+                old)
+               (t call))))
+      ;; (bit-field (dpb v (byte w2 p2) old) p1 w1) skips disjoint dpb
+      ((and (eq (car call) 'bit-field) (= (length call) 4)
+            (integerp (third call)) (integerp (fourth call))
+            (consp (second call)) (eq (car (second call)) 'dpb) (= (length (second call)) 4)
+            (consp (third (second call))) (eq (car (third (second call))) 'byte)
+            (integerp (second (third (second call)))) (integerp (third (third (second call)))))
+       (let* ((d (second call)) (p1 (third call)) (w1 (fourth call))
+              (w2 (second (third d))) (p2 (third (third d))))
+         (if (or (<= (+ p1 w1) p2) (<= (+ p2 w2) p1))
+             (sx-simp-call `(bit-field ,(fourth d) ,p1 ,w1))
+             call)))
+      ;; (wrap w1 (dpb v (byte w2 p2) old)) skips high dpb
+      ((and (eq (car call) 'wrap) (= (length call) 3) (integerp (second call))
+            (consp (third call)) (eq (car (third call)) 'dpb) (= (length (third call)) 4)
+            (consp (third (third call))) (eq (car (third (third call))) 'byte)
+            (integerp (third (third (third call)))) (>= (third (third (third call))) (second call)))
+       (sx-simp-call `(wrap ,(second call) ,(fourth (third call)))))
+      (t call)))
+
   (defun sx-choose (test a b)
     "the value TEST chooses from A (true) and B; :unknown when either is"
     (cond ((or (eq a :unknown) (eq b :unknown)) :unknown)
           ((equal a b) a)
+          ;; factor common DPB outer shell so sequential per-lane IF/SETQ stays
+          ;; linear instead of doubling per lane (PSHUFB, BLENDV*, PBLENDW)
+          ((and (consp a) (consp b) (eq (car a) 'dpb) (eq (car b) 'dpb)
+                (equal (third a) (third b)) (equal (fourth a) (fourth b)))
+           `(dpb ,(sx-choose test (second a) (second b)) ,(third a) ,(fourth a)))
+          ((and (consp a) (eq (car a) 'dpb) (equal (fourth a) b)
+                (consp (third a)) (eq (car (third a)) 'byte)
+                (integerp (second (third a))) (integerp (third (third a))))
+           (let ((w (second (third a))) (p (third (third a))))
+             `(dpb ,(sx-choose test (second a) (sx-simp-call (if (= p 0) `(wrap ,w ,b) `(bit-field ,b ,p ,w))))
+                   ,(third a) ,b)))
+          ((and (consp b) (eq (car b) 'dpb) (equal (fourth b) a)
+                (consp (third b)) (eq (car (third b)) 'byte)
+                (integerp (second (third b))) (integerp (third (third b))))
+           (let ((w (second (third b))) (p (third (third b))))
+             `(dpb ,(sx-choose test (sx-simp-call (if (= p 0) `(wrap ,w ,a) `(bit-field ,a ,p ,w))) (second b))
+                   ,(third b) ,a)))
           (t `(if ,test ,a ,b))))
 
   (defparameter *effectful-vocabulary*

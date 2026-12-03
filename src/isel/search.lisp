@@ -58,9 +58,12 @@
 
   (defun write-kind (target)
     "the cover's kind of a write to TARGET: :effect for memory, :fpr for a
-     register of the guest's :fpr file (host.lisp), else :i64"
-    (cond ((eq (car target) :store) :effect)
+     register of the guest's :fpr file (host.lisp), :v128 for a 128-bit
+     target (when *PROVE-ISA* or the target declares width 128), else :i64"
+    (cond ((member (car target) '(:store :sstore)) :effect)
           ((and (eq (car target) :rf) *prove-isa* (eq (second target) (fpr-file-name *prove-isa*))) :fpr)
+          ((and (eq (car target) :slot) (eql (third target) 128)) :v128)
+          ((and *prove-isa* (eql (target-width *prove-isa* target) 128)) :v128)
           (t :i64)))
 
   (defun p2-feg-op-p (x)
@@ -140,23 +143,43 @@
                  (push s out)))))))
       (nreverse out)))
 
-  (defun cover-strategy (memo)
-    "the tree cover as a strategy: a write's expression (wrapped to 64 bits,
-     its static choices lifted) covered with the memo table MEMO; when
-     *P2-EGRAPH-FUSE-ENABLED* and ISEL-SUPEROPT-ENABLED-P are true, runs the
+  (defun engine-leaves-p (expr)
+    "does EXPR read only places of 64 bits or less (*UWIDTH-LEAF*; one it
+     gives no width passes)? The engines prove with registers of 64 bits: an
+     SPU's 128-bit register read there had its preferred word read as 0, and
+     bi's npc proved to be 0"
+    (labels ((ok (x)
+               (cond ((atom x) t)
+                     ((eq (car x) 'quote) t)
+                     ((member (car x) '(:reg :rf :slot :fpr))
+                      (let ((w (and *uwidth-leaf* (funcall *uwidth-leaf* x))))
+                        (or (not (integerp w)) (<= w 64))))
+                     (t (every #'ok (cdr x))))))
+      (ok expr)))
+
+  (defun cover-strategy (memo &optional slots)
+    "the tree cover as a strategy: a write's expression (wrapped to 64 or 128
+     bits by target kind, its static choices lifted) covered with the memo
+     table MEMO; when *P2-EGRAPH-FUSE-ENABLED* and ISEL-SUPEROPT-ENABLED-P are
+     true, a write of 64 bits or less or a store to main memory that reads
+     no place wider than 64 bits (ENGINE-LEAVES-P) also goes through the
      ported superoptimization engines (Pieces 2, 4, 5) with PROVE-SAME proof
-     gating and host MCA cost comparison (Piece 1)."
+     gating and host MCA cost comparison (Piece 1), proved with the guest's
+     state SLOTS (the PPU's when nil)"
     (lambda (target e assume guards)
       (declare (ignore assume))
-      (let* ((store (eq (car target) :store))
-             (kind (write-kind target))
+      (let* ((kind (write-kind target))
+             (store (eq kind :effect))
              (w (if (eq (car target) :slot) (third target) 64))
-             (expr (static-split (simp (if store e `(wrap 64 ,e))))))
+             (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
         (multiple-value-bind (best-c best-p) (cover expr kind nil memo)
-          (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
+          ;; the engines' pieces model integers of 64 bits or less and main memory's stores
+          (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
+                   (or (eq kind :i64) (eq (car target) :store))
+                   (engine-leaves-p expr))
               (port-improve-cover expr kind w best-c best-p
                                   :memo memo :fields *field-widths*
-                                  :reg-width 64 :slots (port-active-slots)
+                                  :reg-width 64 :slots (or slots (port-active-slots))
                                   :isa *prove-isa* :guards-fn guards
                                   :allow-stoke t)
               (values best-c best-p))))))
@@ -206,9 +229,11 @@
      over its saturated e-graph"
     (lambda (target e assume guards)
       (declare (ignore assume guards))
-      (let ((store (eq (car target) :store)))
-        (eg-tile (static-split (simp (if store e `(wrap 64 ,e)))) (write-kind target)
-                 (and (not store) `(wrap 64 ,e))))))
+      (let* ((kind (write-kind target))
+             (store (eq kind :effect))
+             (w (if (eq kind :v128) 128 64)))
+        (eg-tile (static-split (simp (if store e `(wrap ,w ,e)))) kind
+                 (and (not store) `(wrap ,w ,e))))))
 
   (defun synth-strategy (&key slots isa)
     "CEGIS as a strategy: a write's expression (wrapped to 64 bits, static

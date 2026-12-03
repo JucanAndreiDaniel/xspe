@@ -1,0 +1,530 @@
+;;;; front.lisp - the generic DEFINSN guest front onto any host table (x86-64, ...).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Derived strictly from an ISA's declarations (defregs, defcontrol,
+;;;; defexceptions, defmem, docs/norm.md), with zero per-ISA rules:
+;;;;
+;;;;   - GUEST-SLOTS / GUEST-FLAG-SLOTS / GUEST-FILES / GUEST-READERS read the
+;;;;     state layout directly from DEFREGS, DEFCONTROL and DEFEXCEPTIONS;
+;;;;   - GUEST-EFFECTS runs SYMEXEC with default NPC and MERGE-FIELD-WRITES,
+;;;;     normalizes secondary memory spaces (DEFMEM :space) through
+;;;;     HOST-MEMORY-MODEL, and maps writes to (:gpr f), (:rf F n),
+;;;;     (:slot s w) and (:store);
+;;;;   - GUEST-SEARCH covers every variant with SEARCH-VARIANTS (:cover,
+;;;;     :egraph or :synth), supporting both 64-bit scalar (:i64) and 128-bit
+;;;;     vector (:v128) targets priced by the host cost model;
+;;;;   - GUEST-INSN-FLAG-INFO, BLOCK-LIVE-FLAGS and VARIANT-FOR-LIVE-FLAGS
+;;;;     keep :role :flags writes (such as A64 NZCV) lazy through the matcher:
+;;;;     dead flag writes emit zero host operations at zero cost;
+;;;;   - PROVE-GUEST-VARIANT / PROVE-GUEST-TILINGS prove every covering by SAT
+;;;;     against raw guest semantics (memory model, byte order, :space
+;;;;     wrapping, 128-bit lanes and flags included).
+
+(in-package :isel)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(guest-slots guest-flag-slots guest-files guest-readers guest-default-npc
+            guest-field-widths guest-uwidth-leaf-for guest-state-view static-unchanged
+            guest-effects guest-front guest-search guest-flag-target-p
+            guest-insn-flag-info block-live-flags variant-for-live-flags variant-dead-flags-cost
+            verify-guest-variant prove-guest-variant prove-guest-tilings
+            print-guest-tilings print-guest-proofs dump-guest-tilings)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  ;; ---- ISA introspection from DEFREGS / DEFCONTROL / DEFEXCEPTIONS ---------------
+
+  (defun guest-slot-sym (name)
+    "canonical slot symbol in :isel for register file or control slot NAME"
+    (intern (symbol-name name) :isel))
+
+  (defun guest-slots (isa &key exclude)
+    "((slot . width) ...) for every non-scratch single register of ISA
+     (DEFREGS) plus NPC (DEFCONTROL), excluding names in EXCLUDE"
+    (let ((out nil)
+          (ctrl (find-control isa nil)))
+      (dolist (f (core::find-regs isa nil))
+        (when (and (null (core::rf-count f)) (not (core::rf-scratch f))
+                   (not (member (core::rf-name f) exclude :test #'core::same-name-p)))
+          (let ((core::*isa-context* isa))
+            (push (cons (guest-slot-sym (core::rf-name f))
+                        (core::static-value (core::rf-width f) nil))
+                  out))))
+      (when (and ctrl (getf ctrl :npc)
+                 (not (member 'npc exclude :test #'core::same-name-p)))
+        (push (cons 'npc (getf ctrl :addr-width)) out))
+      (nreverse out)))
+
+  (defun guest-flag-slots (isa)
+    "slot names (in :isel) of ISA's single-register :role :flags files (e.g. (nzcv) for A64)"
+    (loop for f in (core::find-regs isa nil)
+          when (and (null (core::rf-count f)) (not (core::rf-scratch f))
+                    (eq (core::rf-role f) :flags))
+            collect (guest-slot-sym (core::rf-name f))))
+
+  (defun guest-files (isa &key include exclude)
+    "names (in :isel) of ISA's multi-register non-GPR files (DEFREGS)"
+    (loop for f in (core::find-regs isa nil)
+          when (and (core::rf-count f) (not (eq (core::rf-role f) :gpr))
+                    (or (null include) (member (core::rf-name f) include :test #'core::same-name-p))
+                    (not (member (core::rf-name f) exclude :test #'core::same-name-p)))
+            collect (guest-slot-sym (core::rf-name f))))
+
+  (defun guest-readers (isa &key extra)
+    "state struct accessor symbols of ISA (pure functions to SYMEXEC)"
+    (let ((out nil)
+          (ctrl (find-control isa nil))
+          (exc (find-exceptions isa nil)))
+      (dolist (f (core::find-regs isa nil))
+        (when (core::rf-slot f) (pushnew (core::rf-slot f) out)))
+      (when ctrl
+        (dolist (k '(:pc :npc :nnpc :taken))
+          (let ((place (getf ctrl k)))
+            (when (and (consp place) (symbolp (car place)))
+              (pushnew (car place) out)))))
+      (when exc
+        (let ((place (core::exct-place exc)))
+          (when (and (consp place) (symbolp (car place)))
+            (pushnew (car place) out))))
+      (dolist (s extra) (when s (pushnew s out)))
+      (nreverse out)))
+
+  (defun guest-default-npc (isa)
+    "the default next-PC expression (wrap addr-width (+ pc-place insn-bytes)), or nil"
+    (let ((ctrl (find-control isa nil)))
+      (when (and ctrl (getf ctrl :pc) (getf ctrl :npc))
+        `(wrap ,(getf ctrl :addr-width) (+ ,(getf ctrl :pc) ,(getf ctrl :insn-bytes))))))
+
+  (defun guest-field-widths (isa insn)
+    "((pc . addr-width) (field . width) ...) for INSN of ISA"
+    (let ((ctrl (find-control isa nil)))
+      (cons (cons 'pc (or (and ctrl (getf ctrl :addr-width)) 64))
+            (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn)))))
+
+  (defun guest-uwidth-leaf-for (isa &key slots)
+    "extended UWIDTH leaf function for ISA: GPR width, file widths, SLOTS
+     widths, field widths, static ranges, shifts and DPBs at static places"
+    (let* ((sl (or slots (guest-slots isa)))
+           (gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
+           (gw (and gpr (let ((core::*isa-context* isa))
+                          (or (core::rf-storage gpr) (core::static-value (core::rf-width gpr) nil))))))
+      (lambda (x)
+        (cond ((and (consp x) (eq (car x) :reg)) (and (integerp gw) gw))
+              ((and (consp x) (eq (car x) :fpr)) 64)
+              ((and (consp x) (eq (car x) :rf))
+               (let ((f (core::regs-file isa (second x) nil)))
+                 (and f (let ((core::*isa-context* isa)) (core::static-value (core::rf-width f) nil)))))
+              ((and (consp x) (eq (car x) :slot)) (cdr (assoc (second x) sl)))
+              ((symbolp x) (cdr (assoc x *field-widths*)))
+              ((and (consp x) (static-p x))
+               (multiple-value-bind (lo hi) (const-range x)
+                 (and lo (>= lo 0) (max 1 (integer-length hi)))))
+              ((and (consp x) (eq (car x) 'ash) (static-p (third x)) (not (integerp (third x))))
+               (let ((w (uwidth (second x))))
+                 (multiple-value-bind (lo hi) (const-range (third x))
+                   (and w lo (max 1 (+ w hi))))))
+              ((and (consp x) (eq (car x) 'dpb) (consp (third x)) (eq (car (third x)) 'byte)
+                    (integerp (second (third x))) (static-p (third (third x))))
+               (let ((w (uwidth (fourth x))))
+                 (multiple-value-bind (lo hi) (const-range (third (third x)))
+                   (and w lo (>= lo 0) (max w (+ (second (third x)) hi))))))
+              (t nil)))))
+
+  ;; ---- state view & symbolic effects ---------------------------------------------
+
+  (defun guest-slot-of-form (isa form slots scratch)
+    "the slot name (in SLOTS, SCRATCH, or PC) that FORM reads as (accessor cpu), else nil"
+    (when (and (consp form) (symbolp (car form)) (= (length form) 2)
+               (symbolp (second form)) (string= (symbol-name (second form)) "CPU"))
+      (let ((acc (car form))
+            (ctrl (find-control isa nil)))
+        (cond ((and ctrl (equal form (getf ctrl :pc))) 'pc)
+              ((and ctrl (equal form (getf ctrl :npc))) (and (assoc 'npc slots) 'npc))
+              (t (let ((f (find acc (core::find-regs isa nil) :key #'core::rf-slot)))
+                   (when (and f (null (core::rf-count f)))
+                     (let ((s (guest-slot-sym (core::rf-name f))))
+                       (cond ((member (core::rf-name f) scratch :test #'core::same-name-p) s)
+                             ((assoc s slots) s)
+                             (t nil))))))))))
+
+  (defun guest-file-of-aref (isa form files)
+    "-> (file-sym . index-expr) when FORM is (aref (accessor cpu) idx) of a file in FILES"
+    (when (and (consp form) (eq (car form) 'aref) (= (length form) 3)
+               (consp (second form)) (symbolp (car (second form))) (= (length (second form)) 2)
+               (symbolp (second (second form))) (string= (symbol-name (second (second form))) "CPU"))
+      (let ((f (find (car (second form)) (core::find-regs isa nil) :key #'core::rf-slot)))
+        (when (and f (core::rf-count f))
+          (let ((s (guest-slot-sym (core::rf-name f))))
+            (when (member s files)
+              (cons s (third form))))))))
+
+  (defun guest-norm-slot (name slots)
+    (car (find (symbol-name name) slots :key (lambda (s) (symbol-name (car s))) :test #'string=)))
+
+  (defun guest-state-view (isa x &key slots files fpr-compat)
+    "X with ISA's state reads rewritten as plan leaves: (:slot s), (:rf F n)
+     (or (:fpr n) under FPR-COMPAT), (bit-at/bit-field (:slot s) ...), and PC"
+    (let ((sl (or slots (guest-slots isa)))
+          (fl (or files (guest-files isa)))
+          (scratch (guest-scratch-registers isa)))
+      (labels ((walk (e)
+                 (cond ((atom e) e)
+                       ((eq (car e) 'quote) e)
+                       ((and (eq (car e) :rf) (cddr e))
+                        (let ((s (guest-slot-sym (second e))))
+                          (cond ((and fpr-compat (string= (symbol-name s) "FPR"))
+                                 (list :fpr (walk (third e))))
+                                ((member s fl) (list :rf s (walk (third e))))
+                                (t (cons (car e) (mapcar #'walk (cdr e)))))))
+                       ((and (eq (car e) :rf) (null (cddr e)) (guest-norm-slot (second e) sl))
+                        (list :slot (guest-norm-slot (second e) sl)))
+                       ((and (eq (car e) :flag) (guest-norm-slot (second e) sl))
+                        (let ((s (guest-norm-slot (second e) sl)))
+                          (multiple-value-bind (width pos) (field-position isa e)
+                            (let ((pos (walk pos)))
+                              (if (= width 1)
+                                  `(bit-at (:slot ,s) ,pos)
+                                  `(bit-field (:slot ,s) ,pos ,width))))))
+                       ((guest-file-of-aref isa e fl)
+                        (let ((p (guest-file-of-aref isa e fl)))
+                          (if (and fpr-compat (string= (symbol-name (car p)) "FPR"))
+                              (list :fpr (walk (cdr p)))
+                              (list :rf (car p) (walk (cdr p))))))
+                       ((guest-slot-of-form isa e sl scratch)
+                        (let ((s (guest-slot-of-form isa e sl scratch)))
+                          (if (eq s 'pc) 'pc (list :slot s))))
+                       (t (cons (car e) (mapcar #'walk (cdr e)))))))
+        (walk x))))
+
+  (defun guest-effects (isa insn assume &key host (memory-model nil mp) slots files extra-readers drop-flags fpr-compat)
+    "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME,
+     or (values :fail nil). Targets: (:gpr f), (:rf F idx) (or (:fpr idx)),
+     (:slot s width), (:store). Scratch registers and unchanged default NPC
+     are dropped; with DROP-FLAGS, :role :flags slots are dropped too.
+     MEMORY-MODEL translates guest accesses to HOST's (default:
+     HOST-MEMORY-MODEL; the prover passes #'identity)."
+    (let* ((sl (or slots (guest-slots isa)))
+           (fl (if files files (guest-files isa)))
+           (scratch (guest-scratch-registers isa))
+           (flag-slots (and drop-flags (guest-flag-slots isa)))
+           (ctrl (find-control isa nil))
+           (npc-place (and ctrl (getf ctrl :npc)))
+           (def-npc (guest-default-npc isa))
+           (mmodel (if mp memory-model (lambda (e) (if host (host-memory-model e host isa) e))))
+           (*assume* assume)
+           (*pure-fns* (guest-readers isa :extra extra-readers))
+           (*static-test-p* #'static-p)
+           (*static-guards* nil)
+           (body (if (and npc-place def-npc)
+                     (cons `(setf ,npc-place ,def-npc) (insn-canon insn))
+                     (insn-canon insn)))
+           (w (merge-field-writes isa (symexec body)))
+           (seen nil) (out nil) (guards (reverse *static-guards*)))
+      (dolist (p w (values out (nreverse guards)))
+        (let ((place (car p)) (v (cdr p)))
+          (unless (member place seen :test #'equal)
+            (push place seen)
+            (let ((target
+                    (cond ((eq place :unsupported) :fail)
+                          ((eq (car place) :reg) (list :gpr (second place)))
+                          ((and (eq (car place) :effect)
+                                (member (second place) '(mem-write wmem-write smem-write)))
+                           '(:store))
+                          ((eq (car place) :effect) :fail)
+                          ((and (eq (car place) :place) (guest-file-of-aref isa (second place) fl))
+                           (let ((fp (guest-file-of-aref isa (second place) fl)))
+                             (if (and fpr-compat (string= (symbol-name (car fp)) "FPR"))
+                                 (list :fpr (guest-state-view isa (cdr fp) :slots sl :files fl :fpr-compat fpr-compat))
+                                 (list :rf (car fp) (guest-state-view isa (cdr fp) :slots sl :files fl :fpr-compat fpr-compat)))))
+                          ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :rf))
+                           (let ((r (second place)))
+                             (cond ((cddr r)
+                                    (let ((s (guest-slot-sym (second r))))
+                                      (cond ((and fpr-compat (string= (symbol-name s) "FPR"))
+                                             (list :fpr (guest-state-view isa (third r) :slots sl :files fl :fpr-compat fpr-compat)))
+                                            ((member s fl)
+                                             (list :rf s (guest-state-view isa (third r) :slots sl :files fl :fpr-compat fpr-compat)))
+                                            (t :fail))))
+                                   ((guest-norm-slot (second r) sl)
+                                    (let ((s (guest-norm-slot (second r) sl)))
+                                      (cond ((member s flag-slots) :drop)
+                                            (t (list :slot s (cdr (assoc s sl)))))))
+                                   ((member (second r) scratch :test #'core::same-name-p) :drop)
+                                   (t :fail))))
+                          ((eq (car place) :place)
+                           (let ((s (guest-slot-of-form isa (second place) sl scratch)))
+                             (cond ((and s (member s scratch :test #'core::same-name-p)) :drop)
+                                   ((and (eq s 'npc) (equal v def-npc)) :drop)
+                                   ((and s (member s flag-slots)) :drop)
+                                   ((and s (assoc s sl)) (list :slot s (cdr (assoc s sl))))
+                                   (t :fail))))
+                          (t :fail))))
+              (cond ((eq target :drop))
+                    ((or (eq v :unknown) (mentions-p v '(:unknown))) (return (values :fail nil)))
+                    ((and (eq target :fail) (eq (car place) :place)
+                          (static-unchanged (second place) v))
+                     (let ((g (static-unchanged (second place) v)))
+                       (unless (eq g t) (push g guards))))
+                    ((eq target :fail) (return (values :fail nil)))
+                    (t
+                     (let* ((view (guest-state-view isa v :slots sl :files fl :fpr-compat fpr-compat))
+                            ;; wrap slot values to their declared width when all bits are
+                            ;; overwritten (e.g. A64 NZCV 4-bit DPB chain) so dead old flags drop
+                            (view (if (and (eq (car target) :slot) (mentions-p view '(dpb)))
+                                      (let ((d (dpb-drop-dead-base view (third target))))
+                                        (if (equal d view) view `(wrap ,(third target) ,d)))
+                                      view)))
+                       (push (cons target (funcall mmodel view)) out))))))))))
+
+  ;; ---- lazy :role :flags liveness & dead-flag elision ----------------------------
+
+  (defun guest-flag-target-p (isa target)
+    "true when TARGET writes one of ISA's :role :flags slots"
+    (and (consp target) (eq (car target) :slot)
+         (member (second target) (guest-flag-slots isa))))
+
+  (defun guest-insn-flag-info (isa insn &key slots files extra-readers)
+    "-> (values reads writes clobbers) of ISA's :role :flags slots for INSN:
+     READS are read by INSN; WRITES are written; CLOBBERS are completely
+     overwritten (written without reading their old value, e.g. A64 ADDS/SUBS/ANDS)"
+    (let* ((fslots (guest-flag-slots isa))
+           (sl (or slots (guest-slots isa)))
+           (reads nil) (writes nil) (clobbers nil))
+      (when fslots
+        (let ((*field-widths* (guest-field-widths isa insn))
+              (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
+              (*pure-fns* (guest-readers isa :extra extra-readers)))
+          (multiple-value-bind (effects guards)
+              (guest-effects isa insn (guest-assumptions insn)
+                             :memory-model #'identity :slots sl :files files :extra-readers extra-readers)
+            (declare (ignore guards))
+            (if (eq effects :fail)
+                ;; conservative for unsupported/interpreter instructions: may read all flags, clobbers none
+                (setq reads (copy-list fslots))
+                (dolist (e effects)
+                  (let ((target (car e)) (expr (simp (cdr e))))
+                    (dolist (fs fslots)
+                      (when (mentions-p expr (list fs))
+                        (pushnew fs reads)))
+                    (when (and (eq (car target) :slot) (member (second target) fslots))
+                      (let ((fs (second target)))
+                        (pushnew fs writes)
+                        (unless (mentions-p expr (list fs))
+                          (pushnew fs clobbers))))))))))
+      (values (nreverse reads) (nreverse writes) (nreverse clobbers))))
+
+  (defun block-live-flags (isa insns &key (exit-live t) slots files extra-readers)
+    "backwards liveness over INSNS (a list of INSN-INFO structs) for ISA's
+     :role :flags slots -> a list of live-out flag-slot lists, one per insn.
+     When EXIT-LIVE is true (default), flags are assumed live at block exit."
+    (let* ((fslots (guest-flag-slots isa))
+           (live (if exit-live (copy-list fslots) nil))
+           (out nil))
+      (dolist (insn (reverse insns) out)
+        (push (copy-list live) out)
+        (multiple-value-bind (reads writes clobbers)
+            (guest-insn-flag-info isa insn :slots slots :files files :extra-readers extra-readers)
+          (declare (ignore writes))
+          (setq live (union reads (set-difference live clobbers)))))))
+
+  (defun plan-cost-with-host (plan kind host)
+    "cost of PLAN of KIND under HOST's cost model (for dead-flag cost accounting)"
+    (let ((tcost (host-entry host :cost))
+          (lcost (host-entry host :leaf-cost nil)))
+      (labels ((walk (p k)
+                 (cond ((null p) 0)
+                       ((eq (car p) :leaf) (if lcost (funcall lcost (second p) k) 0))
+                       ((eq (car p) :static) (max (walk (third p) k) (walk (fourth p) k)))
+                       (t (+ (funcall tcost (second p) (third p))
+                             (loop for c in (cddddr p) for ok in (fourth p) sum (walk c ok)))))))
+        (walk plan kind))))
+
+  (defun variant-for-live-flags (isa host variant live-flags)
+    "VARIANT with any write to a :role :flags slot NOT in LIVE-FLAGS dropped
+     (zero host instructions, zero cost). Returns (cost guards active-writes assume)."
+    (destructuring-bind (cost guards writes assume) variant
+      (declare (ignore cost))
+      (let* ((*prove-isa* isa)
+             (kept (remove-if (lambda (w)
+                                (and (guest-flag-target-p isa (car w))
+                                     (not (member (second (car w)) live-flags))))
+                              writes))
+             (new-cost (loop for (target . plan) in kept
+                             sum (plan-cost-with-host plan (write-kind target) host))))
+        (list new-cost guards kept assume))))
+
+  (defun variant-dead-flags-cost (isa host variant)
+    "cost of VARIANT when all :role :flags slots are dead (0 for flag writes)"
+    (first (variant-for-live-flags isa host variant nil)))
+
+  ;; ---- generic front, search, verification and SAT proof -------------------------
+
+  (defun guest-front (isa host &key no-stores slots files extra-readers drop-flags fpr-compat)
+    "front function (insn -> ((assume effects guards) ...)) for SEARCH-VARIANTS,
+     driven entirely from ISA's declarations"
+    (let ((sl (or slots (guest-slots isa)))
+          (fl (if files files (guest-files isa))))
+      (lambda (insn)
+        (let ((seen nil) (out nil))
+          (dolist (assume (guest-variant-assumptions insn) (nreverse out))
+            (multiple-value-bind (effects static-guards)
+                (guest-effects isa insn assume :host host :slots sl :files fl
+                               :extra-readers extra-readers :drop-flags drop-flags :fpr-compat fpr-compat)
+              (unless (or (eq effects :fail) (null effects)
+                          (member effects seen :test #'equal)
+                          (and no-stores (assoc :store effects :test #'equal)))
+                (push effects seen)
+                (push (list assume effects
+                            (let ((a assume) (s static-guards))
+                              (lambda ()
+                                (let ((*pure-fns* (guest-readers isa :extra extra-readers)))
+                                  (append (guest-guards insn #'guest-writes a) s)))))
+                      out))))))))
+
+  (defun guest-memo (isa insn memos)
+    (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f)))
+                           (guest-field-widths isa insn))
+                   #'string<)))
+      (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal)))))
+
+  (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat)
+    "for each instruction of ISA (of NAMES, or all), (name variant ...);
+     STRATEGY: :cover, :egraph or :synth (SEARCH-VARIANTS)"
+    (let* ((sl (or slots (guest-slots isa)))
+           (fl (if files files (guest-files isa)))
+           (front (guest-front isa host :no-stores (or no-stores (eq strategy :synth))
+                               :slots sl :files fl :extra-readers extra-readers
+                               :drop-flags drop-flags :fpr-compat fpr-compat)))
+      (when (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
+        (ensure-inferred-rules))
+      (with-isel-host (host)
+        (let ((*static-p* #'static-p)
+              (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl))
+              (*pure-fns* (guest-readers isa :extra extra-readers))
+              (*prove-isa* isa)
+              (memos (make-hash-table :test 'equal))
+              (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
+              (*tile-source* (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*)))
+          (loop for insn in (isa-insn-list isa)
+                when (or (null names) (member (insn-name insn) names))
+                  collect (let ((*field-widths* (guest-field-widths isa insn))
+                                (*synth-cache* (make-hash-table :test 'equal)))
+                            (cons (insn-name insn)
+                                  (search-variants insn front
+                                                   (ecase strategy
+                                                     (:cover (cover-strategy (guest-memo isa insn memos) sl))
+                                                     (:egraph (egraph-strategy))
+                                                     (:synth (synth-strategy :slots sl :isa isa)))))))))))
+
+  (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers)
+    "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST"
+    (let ((sl (or slots (guest-slots isa)))
+          (fl (if files files (guest-files isa))))
+      (destructuring-bind (cost guards writes assume) variant
+        (declare (ignore cost))
+        (let ((*pure-fns* (guest-readers isa :extra extra-readers)))
+          (verify-plans (find-insn isa name) writes samples :guards guards :assume assume
+                        :host host :slots sl :files fl)))))
+
+  (defun guest-proof-effects (isa insn guards writes assume &key slots files extra-readers fpr-compat)
+    "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption"
+    (let* ((specials (guest-register-specials insn))
+           (loose (remove-if-not (lambda (a)
+                                   (or (guest-flag-field-p insn (car a))
+                                       (member (cdr a) (cdr (assoc (car a) specials)))))
+                                 assume))
+           (targets (mapcar #'car writes)))
+      (multiple-value-bind (e static)
+          (guest-effects isa insn loose :memory-model #'identity :slots slots :files files
+                         :extra-readers extra-readers :fpr-compat fpr-compat)
+        (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)
+                 (every (lambda (g) (member g guards :test #'equal)) static))
+            (values e nil)
+            (values (guest-effects isa insn assume :memory-model #'identity :slots slots :files files
+                                   :extra-readers extra-readers :fpr-compat fpr-compat)
+                    `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))
+
+  (defun prove-guest-variant (isa host name variant &key slots files extra-readers fpr-compat)
+    "-> (values status pinned-p) proving every write of VARIANT against raw
+     guest semantics by SAT (memory model, byte order, :space wrapping,
+     128-bit lanes and flags included)"
+    (let ((sl (or slots (guest-slots isa)))
+          (fl (if files files (guest-files isa))))
+      (destructuring-bind (cost guards writes assume) variant
+        (declare (ignore cost))
+        (let* ((insn (find-insn isa name))
+               (*field-widths* (guest-field-widths isa insn))
+               (*uwidth-leaf* (guest-uwidth-leaf-for isa :slots sl)))
+          (multiple-value-bind (effects pin)
+              (guest-proof-effects isa insn guards writes assume :slots sl :files fl
+                                   :extra-readers extra-readers :fpr-compat fpr-compat)
+            (if (or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
+                (values (list :unsupported "symexec gives other writes") nil)
+                (values (prove-writes effects writes :host host
+                                                     :fields (guest-field-widths isa insn)
+                                                     :slots sl
+                                                     :assume `(and ,@guards ,@(and pin (list pin)))
+                                                     :isa isa)
+                        pin)))))))
+
+  (defun prove-guest-tilings (isa host tilings &key slots files extra-readers fpr-compat)
+    "-> (values rows pinned-count) for every variant of TILINGS"
+    (let ((pinned 0))
+      (funcall (host-entry host :tiles)) ; build host tiles once outside timings
+      (values
+       (loop for (name . variants) in tilings
+             append (loop for v in variants
+                          for k from 1
+                          collect (multiple-value-bind (r us)
+                                      (timed (multiple-value-bind (r pin)
+                                                 (prove-guest-variant isa host name v
+                                                                      :slots slots :files files
+                                                                      :extra-readers extra-readers
+                                                                      :fpr-compat fpr-compat)
+                                               (when (and pin (eq (car r) :proved)) (incf pinned))
+                                               r))
+                                    (list (if (= k 1) name (format nil "~(~A~)/~D" name k)) r us))))
+       pinned)))
+
+  (defun print-guest-tilings (isa host tilings &key (samples 0) slots files extra-readers)
+    (let ((*print-pretty* nil))
+      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (funcall (host-entry host :tiles))) *cost-cpu*)
+      (dolist (x tilings)
+        (dolist (v (cdr x))
+          (destructuring-bind (cost guards writes assume) v
+            (declare (ignore assume))
+            (format t "~(~A~) [~D]" (first x) cost)
+            (dolist (w writes)
+              (format t " ~S:~{ ~S~}" (car w)
+                      (or (plan-ssa (cdr w)) (list (list :leaf (second (cdr w)))))))
+            (when guards (format t " when~{ ~S~}" guards))
+            (when (> samples 0)
+              (multiple-value-bind (ok n)
+                  (verify-guest-variant isa host (first x) v samples :slots slots :files files
+                                        :extra-readers extra-readers)
+                (format t " verified ~D/~D" ok n)))
+            (terpri))))
+      (format t "~(~A~): ~D instructions, ~D with native code~%"
+              (core::isa-key isa) (length tilings) (count-if #'cdr tilings))
+      (format t "not native:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'cdr tilings)))))
+
+  (defun print-guest-proofs (title isa host tilings &key slots files extra-readers fpr-compat)
+    (multiple-value-bind (rows pinned)
+        (prove-guest-tilings isa host tilings :slots slots :files files
+                             :extra-readers extra-readers :fpr-compat fpr-compat)
+      (prove-report title rows)
+      (format t "~A: ~D proved only under the variant's register numbers~%" title pinned)))
+
+  (defun dump-guest-tilings (var-name tilings header-comment)
+    "print TILINGS as a generated Lisp file binding VAR-NAME and *x86-plan-tiles*"
+    (let ((*print-pretty* nil))
+      (format t ";;;; ~A~%" header-comment)
+      (format t "(in-package :isel)~%")
+      (let ((*package* (find-package :keyword)))
+        (format t "(setq ~S '" var-name)
+        (prin1 tilings)
+        (format t ")~%")
+        (format t "(setq isel::*x86-plan-tiles* '")
+        (prin1 (x86-plan-tiles (loop for x in tilings
+                                     append (loop for v in (cdr x) append (mapcar #'cdr (third v))))))
+        (format t ")~%")))))

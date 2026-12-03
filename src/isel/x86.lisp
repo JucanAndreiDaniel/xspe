@@ -32,6 +32,9 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  ;; the host's reads of a declared secondary space are N-bit values (UWIDTH)
+  (pushnew 'x86-smem *sized-forms*)
+
   (defparameter *x86-implicit-gprs* '("RAX" "RCX" "RDX" "RBX" "RSI" "RDI")
     "the registers a form may read or write without naming them as operands")
 
@@ -39,12 +42,14 @@
     (and (symbolp x) (member (symbol-name x) *x86-implicit-gprs* :test #'string=)))
 
   (defun x86-operand-kind (o)
-    "o = (name role class width access . options): :i64 for a register (an
-     8-, 16- or 32-bit one reads the low bits of its 64-bit register),
-     (:imm width :sext/:zext) for an immediate, nil for anything else"
+    "o = (name role class width access . options): :i64 for a GPR (an 8-, 16-
+     or 32-bit one reads the low bits of its 64-bit register), :v128 for a
+     128-bit XMM vector register, (:imm width :sext/:zext) for an immediate,
+     nil for anything else"
     (destructuring-bind (name role class width access &rest opts) o
       (declare (ignore name access))
       (cond ((and (eq class 'isa.x86::gpr) (member width '(8 16 32 64)) (member role '(:reg :rm :vvvv :opreg))) :i64)
+            ((and (eq class 'isa.x86::vec) (= width 128) (member role '(:reg :rm :vvvv))) :v128)
             ((and (eq class 'isa.x86::imm) (<= width 32))
              (list :imm width (if (member :sext opts) :sext :zext)))
             (t nil))))
@@ -53,8 +58,31 @@
   ;; The unix resolute maps the guest's 4 GiB effective address space flat,
   ;; at membase (docs/rec.md): guest address a is host address membase +
   ;; (wrap 32 a), and the host is little-endian: (x86-mem w a) and
-  ;; (x86-store w a v), host.lisp's, which IA-32 shares. An x86 form's
-  ;; memory operand is [membase + a], the address a in a register.
+  ;; (x86-store w a v), host.lisp's, which IA-32 shares. A declared
+  ;; secondary space (DEFMEM :space, e.g. A64's 39-bit wide space or the
+  ;; SPU's 18-bit local store) uses (x86-smem w a space) and (x86-sstore w
+  ;; a v space). An x86 form's memory operand is [membase + a], the address
+  ;; a in a register.
+
+  (defvar *verify-space-read* nil "bound by VERIFY-PLANS for a per-state secondary space")
+  (defvar *verify-space-write* nil "bound by VERIFY-PLANS for a per-state secondary space")
+
+  (defun x86-smem (w a space)
+    "the W-bit little-endian value at address A in secondary SPACE (verification)"
+    (cond ((eq space :wide)
+           (let ((v 0))
+             (dotimes (i (floor w 8) v)
+               (setq v (logior v (ash (wmem-read 8 (ldb (byte 64 0) (+ a i)) :le) (* 8 i)))))))
+          (*verify-space-read* (funcall *verify-space-read* w a space))
+          (t (error "no reader for secondary memory space ~S" space))))
+
+  (defun x86-sstore (w a v space)
+    "write V's low W bits little-endian at address A in secondary SPACE (verification)"
+    (cond ((eq space :wide)
+           (dotimes (i (floor w 8) nil)
+             (wmem-write 8 (ldb (byte 64 0) (+ a i)) (ldb (byte 8 (* 8 i)) v) :le)))
+          (*verify-space-write* (funcall *verify-space-write* w a v space))
+          (t (error "no writer for secondary memory space ~S" space))))
 
   (defvar *x86-tiles* nil
     "the tiles of every form, made once per process, or set by the build's file (<build>/gen/x86tiles.lisp,
@@ -69,12 +97,14 @@
            (outs (remove-if-not (lambda (o) (member (fifth o) '(:w :rw))) ops))
            (dest (car outs))
            (store (and mem (eq mem dest)))
+           (dkind (and dest (x86-operand-kind dest)))
            (regs (remove mem ops)))
       (when (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f))
                  (isa.x86:x86f-body f) (= (length outs) 1) (not (x86-weakly-ordered-p f))
                  (if store
-                     (eq (fifth dest) :w)
-                     (and (eq (x86-operand-kind dest) :i64) (member (fourth dest) '(32 64))))
+                     (member (fifth dest) '(:w :rw))
+                     (or (and (eq dkind :i64) (member (fourth dest) '(32 64)))
+                         (eq dkind :v128)))
                  (every #'x86-operand-kind regs)
                  (or mem (notany (lambda (o) (eq (third o) 'isa.x86::mem)) ops))
                  (isa.x86:x86-form-host-p f)
@@ -102,18 +132,20 @@
                                               (not (eq o dest)))
                                       collect (cons (first o) `(wrap ,(fourth o) ,(first o))))
                               e))
-              (when (and (not store) (eql (fourth dest) 32))
+              (when (and (not store) (eq dkind :i64) (eql (fourth dest) 32))
                 (setq e (sublis (list (cons (first dest) `(wrap 32 ,(first dest)))) e))
                 (setq e `(wrap 32 ,e)))
-              ;; a register holds its value modulo 2^64; a register operand is
-              ;; a value in [0, 2^64)
+              ;; a GPR holds its value modulo 2^64, a 128-bit XMM modulo 2^128
               (let ((*uwidth-leaf* (lambda (x)
                                      (let ((o (and (symbolp x) (find x ops :key #'first))))
-                                       (and o (eq (third o) 'isa.x86::gpr) 64)))))
-                (setq e (if store
-                            (let ((width (x86-mem-width mem)))
-                              `(x86-store ,width addr ,(simp `(wrap ,width ,e))))
-                            (simp `(wrap 64 ,e))))
+                                       (cond ((and o (eq (third o) 'isa.x86::gpr)) 64)
+                                             ((and o (eq (third o) 'isa.x86::vec)) (fourth o))
+                                             (t nil))))))
+                (setq e (cond (store
+                               (let ((width (x86-mem-width mem)))
+                                 `(x86-store ,width addr ,(simp `(wrap ,width ,e)))))
+                              ((eq dkind :v128) (simp `(wrap 128 ,e)))
+                              (t (simp `(wrap 64 ,e)))))
                 (setq e (simp (strip-operand-wraps e (mapcar #'first ops))))))
             (when (and e (not (eq e :unknown)) (not (mentions-p e '(:unknown)))
                        (not (free-flags-p e))
@@ -121,16 +153,37 @@
                        (not (and store (mentions-p e (list (first mem))))))
               (let ((params (remove-if-not (lambda (o) (mentions-p e (list (first o)))) regs)))
                 (list :op (if mem (list :mem (isa.x86:x86f-name f)) (isa.x86:x86f-name f))
-                      :rkind (if store :effect :i64)
+                      :rkind (if store :effect dkind)
                       :params (append (mapcar #'first params) (and mem '(addr)))
                       :okinds (append (mapcar #'x86-operand-kind params) (and mem '(:i64)))
                       :mem (and mem (first mem))
                       :body e))))))))
 
+  (defun x86-smem-body (e)
+    "E with (x86-mem w addr) -> (x86-smem w addr space) and (x86-store w addr v) -> (x86-sstore w addr v space)"
+    (cond ((atom e) e)
+          ((eq (car e) 'quote) e)
+          ((eq (car e) 'x86-mem) (list 'x86-smem (second e) (x86-smem-body (third e)) 'space))
+          ((eq (car e) 'x86-store)
+           (list 'x86-sstore (second e) (x86-smem-body (third e)) (x86-smem-body (fourth e)) 'space))
+          (t (cons (car e) (mapcar #'x86-smem-body (cdr e))))))
+
+  (defun x86-smem-tile (mem-tile)
+    "the secondary-space counterpart (:smem name) of a flat memory tile (:mem name)"
+    (when (and mem-tile (mentions-p (getf mem-tile :body) '(x86-mem x86-store)))
+      (list :op (list :smem (second (getf mem-tile :op)))
+            :rkind (getf mem-tile :rkind)
+            :params (append (getf mem-tile :params) '(space))
+            :okinds (append (getf mem-tile :okinds) '(:space))
+            :mem (getf mem-tile :mem)
+            :body (x86-smem-body (getf mem-tile :body)))))
+
   (defun x86-tile (f)
-    "the tiles of form F: with registers, and with its memory operand"
-    (let ((m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f))))
-      (remove nil (list (x86-tile-variant f nil) (and m (x86-tile-variant f m))))))
+    "the tiles of form F: with registers, with its flat memory operand, and
+     with a declared secondary space memory operand"
+    (let* ((m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f)))
+           (mt (and m (x86-tile-variant f m))))
+      (remove nil (list (x86-tile-variant f nil) mt (x86-smem-tile mt)))))
 
   ;; ---- flags as tile operands -------------------------------------------------
   ;; A form that only sets flags (CMP, TEST, BT: a producer) and one that
@@ -148,7 +201,8 @@
     (and (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f) (not (isa.x86:x86f-float f))
          (notany (lambda (o) (member (fifth o) '(:w :rw))) (isa.x86:x86f-operands f))
          (= (length (isa.x86:x86f-operands f)) 2)
-         (every #'x86-operand-kind (isa.x86:x86f-operands f))
+         (every (lambda (o) (let ((k (x86-operand-kind o))) (and k (not (eq k :v128)))))
+                (isa.x86:x86f-operands f))
          (isa.x86:x86-form-host-p f)
          (isa.x86::x86-form-cost-units (isa.x86:x86f-name f))))
 
@@ -200,6 +254,7 @@
   (defun x86-tiles ()
     (or *x86-tiles*
         (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles) (x86-carry-tiles)
+                                  (x86-flag-out-tiles)
                                   (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
 
   (defun dump-x86-tiles ()
@@ -262,12 +317,12 @@
                      (t x))))))
 
   (defun x86-register-form-p (f)
-    "can form F make register-only tiles: read, not float, every operand a
-     register or an immediate, run by the build CPU, priced by the model?"
+    "can form F make scalar GPR register-only tiles: read, not float, every
+     operand a GPR or immediate, run by the build CPU, priced by the model?"
     (let ((ops (isa.x86:x86f-operands f)))
       (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f)) (isa.x86:x86f-body f)
            (not (x86-weakly-ordered-p f))
-           (every #'x86-operand-kind ops)
+           (every (lambda (o) (let ((k (x86-operand-kind o))) (and k (not (eq k :v128))))) ops)
            (notany (lambda (o) (eq (third o) 'isa.x86::mem)) ops)
            (isa.x86:x86-form-host-p f)
            (isa.x86::x86-form-cost-units (isa.x86:x86f-name f)))))
@@ -395,6 +450,38 @@
                   (when co (add :cfout (funcall put co)))
                   (when oo (add :ofout (funcall put oo)))))))))))
 
+  (defun x86-flag-out-tiles ()
+    "(:ofout1 form) and (:cfout1 form) tiles: a single flag-producing form
+     (ADD, SUB, ...) followed by SETO or SETB and MOVZX r32, r/m8, when the
+     flag depends on no input flags"
+    (let ((out nil))
+      (dolist (f (isa.x86:x86-form-list) (nreverse out))
+        (when (x86-register-form-p f)
+          (let ((ops (isa.x86:x86f-operands f)))
+            (when (<= (length ops) 2)
+              (let ((rs (x86-results f)))
+                (dolist (pair (list (cons :ofout1 (find-if #'x86-of-p rs :key #'first))
+                                    (cons :cfout1 (find-if #'x86-cf-p rs :key #'first))))
+                  (let* ((kind (car pair)) (r (cdr pair)) (e (and r (second r))))
+                    (when (and e (not (free-flags-p e)) (null (x86-implicit-reads e))
+                               (consp e) (member (car e) '(add-overflow sub-overflow carry-out borrow-out)))
+                      (let* ((params (remove-if-not (lambda (o) (mentions-p e (list (first o)))) ops))
+                             (okinds (mapcar #'x86-operand-kind params)))
+                        (unless (find-if (lambda (tl) (and (eq (car (getf tl :op)) kind)
+                                                           (equal (getf tl :body) e)
+                                                           (equal (getf tl :okinds) okinds)))
+                                         out)
+                          (push (list :op (list kind (isa.x86:x86f-name f))
+                                      :rkind :i64 :cover-only t
+                                      :params (mapcar #'first params)
+                                      :okinds okinds
+                                      :body e)
+                                out)))))))))))))
+
+  (defun x86-only-flags-gpr-p (f)
+    (and (x86-only-flags-p f)
+         (every (lambda (o) (not (eq (x86-operand-kind o) :v128))) (isa.x86:x86f-operands f))))
+
   (defun flatten-symbols (x)
     (cond ((symbolp x) (list x))
           ((consp x) (mapcan #'flatten-symbols (copy-list x)))
@@ -429,9 +516,11 @@
 
   (defun x86-operand-value (kind x)
     "operand X as an x86 form sees it, for an operand of KIND (PLAN-EXPR's
-     OPERAND): a register its 64 bits, an immediate of w bits its low w bits,
-     sign-extended for a :sext operand"
+     OPERAND): a GPR its 64 bits, an XMM its 128 bits, an immediate of w bits
+     its low w bits, sign-extended for a :sext operand"
     (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((eq kind :v128) `(wrap 128 ,x))
+          ((eq kind :space) x)
           ((and (consp kind) (eq (car kind) :imm))
            (if (eq (third kind) :sext)
                `(sext ,(second kind) (wrap ,(second kind) ,x))
@@ -461,9 +550,15 @@
 
   (defun x86-leaf-p (expr kind leaves)
     (declare (ignore leaves))
-    (cond ((eq kind :i64)
-           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr)))
+    (cond ((eq kind :space) (or (eq expr :wide) (integerp expr)))
+          ((eq kind :v128)
+           (or (and (consp expr) (member (car expr) '(:reg :slot :rf)) (eql (uwidth expr) 128))
                (static-p expr)))
+          ((eq kind :i64)
+           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf))
+                    (let ((w (uwidth expr))) (or (null w) (<= w 64))))
+               (and (static-p expr)
+                    (let ((w (uwidth expr))) (or (null w) (<= w 64))))))
           ((consp kind)
            (and (static-p expr)
                 (multiple-value-bind (lo hi) (const-range expr)
@@ -474,9 +569,14 @@
           (t nil)))
 
   (defun x86-bind-target (tile var kind sub)
-    "a 64-bit register operand holds (wrap 64 SUB): sound when SUB is a 64-bit
-     value or the tile only uses the operand modulo 2^64"
-    (cond ((consp kind)
+    "a 64-bit GPR holds (wrap 64 SUB), a 128-bit XMM holds (wrap 128 SUB):
+     sound when SUB fits or the tile only uses the operand modulo that width"
+    (cond ((eq kind :space) sub)
+          ((eq kind :v128)
+           (cond ((let ((w (uwidth sub))) (and w (<= w 128))) sub)
+                 ((modular-only-p var (getf tile :body) 128) (simp `(wrap 128 ,sub)))
+                 (t :reject)))
+          ((consp kind)
            ;; an immediate the tile only uses modulo 2^w (w its width): any
            ;; value, as its low w bits
            (let ((m (modular-width var (getf tile :body))) (w (second kind)))
@@ -491,8 +591,11 @@
                     `(wrap ,w ,sub))
                    (t sub))))
           ((not (eq kind :i64)) sub)
-          ;; a memory operand's address: a register holding a 32-bit value
-          ((eq var 'addr) (let ((w (uwidth sub))) (if (and w (<= w 32)) sub :reject)))
+          ;; a memory operand's address: 32-bit for flat :mem, up to 64-bit for secondary :smem
+          ((eq var 'addr)
+           (let ((w (uwidth sub))
+                 (lim (if (and (consp (getf tile :op)) (eq (car (getf tile :op)) :smem)) 64 32)))
+             (if (and w (<= w lim)) sub :reject)))
           ((let ((w (uwidth sub))) (and w (<= w 64))) sub)
           ((modular-only-p var (getf tile :body)) (simp `(wrap 64 ,sub)))
           ;; a value the tile reads as a signed 64-bit one: the register holds
@@ -505,13 +608,16 @@
           (t :reject)))
 
   (defun x86-leaf-cost (expr kind)
-    "a constant as a 64-bit register operand is loaded first (MOV r64, imm64),
-     a state slot or a register held in the state (:fpr, the bits of a
-     float register) from the state (MOV r64, m64); guest registers and
-     immediates are free"
-    (cond ((not (eq kind :i64)) 0)
+    "a constant as a register operand is loaded first (MOV r64, imm64 or
+     MOVDQU xmm, m128), a state slot or non-GPR register from the state;
+     guest GPRs, immediates and memory-space tags are free"
+    (cond ((eq kind :v128)
+           (if (and (consp expr) (eq (car expr) :reg))
+               0
+               (x86-cost 'isa.x86::movdqu.xmm.xmm/m128 kind)))
+          ((not (eq kind :i64)) 0)
           ((and (consp expr) (eq (car expr) :reg)) 0)
-          ((and (consp expr) (member (car expr) '(:slot :fpr))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
+          ((and (consp expr) (member (car expr) '(:slot :fpr :rf))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
           (t (x86-cost 'isa.x86::mov.r64.imm64 kind))))
 
   (defvar *x86-cost-answers* nil
@@ -554,6 +660,11 @@
             (:cfout (+ (x86-cost 'isa.x86::setb.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
             (:ofout (+ (x86-cost 'isa.x86::seto.r/m8 nil) (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
             (t 0))))
+      ;; a single flag-producing form followed by SETB/SETO and MOVZX
+      ((and (consp op) (member (car op) '(:cfout1 :ofout1)))
+       (+ (x86-cost (second op) nil)
+          (x86-cost (if (eq (car op) :cfout1) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8) nil)
+          (x86-cost 'isa.x86::movzx.r32.r/m8 nil)))
       ;; a result in an implicit register: a MOV into each implicit register
       ;; read and one out of the result's
       ((and (consp op) (eq (car op) :out))
@@ -916,5 +1027,5 @@
   (define-isel-host :x86
     :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :plan-cost x86-plan-cost
     :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
-    :memory (:order :le :read x86-mem :write x86-store :address-width 32)
+    :memory (:order :le :read x86-mem :write x86-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))

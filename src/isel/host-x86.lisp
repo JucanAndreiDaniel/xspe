@@ -131,13 +131,13 @@
                           always (= v (funcall g (car p) (cdr p))))
                 (return c))))))))
 
-  (defun modular-only-p (var form)
-    "is every use of VAR in FORM under (wrap w ...) (w <= 64) through + - *,
-     the logic operations and left shifts only?"
+  (defun modular-only-p (var form &optional (max-width 64))
+    "is every use of VAR in FORM under (wrap w ...) (w <= MAX-WIDTH) through
+     + - *, the logic operations and left shifts only?"
     (labels ((walk (x modular)
                (cond ((eq x var) modular)
                      ((atom x) t)
-                     ((and (eq (car x) 'wrap) (integerp (second x)) (<= (second x) 64))
+                     ((and (eq (car x) 'wrap) (integerp (second x)) (<= (second x) max-width))
                       (walk (third x) t))
                      ((member (car x) '(+ - * logand logior logxor lognot))
                       (every (lambda (y) (walk y modular)) (cdr x)))
@@ -214,6 +214,13 @@
              ;; a negated operand ((- (logand count 31)), a right shift)
              ;; binds the negated value
              (x86-unify-hook (second pattern) (simp `(- ,subject)) vars bindings))
+            ((and (consp pattern) (eq (car pattern) '*) (= (length pattern) 3) (integerp subject))
+             ;; a scaled immediate ((* (wrap 2 imm) 32), PEXTRD/PINSRD lane index)
+             (cond ((and (integerp (third pattern)) (> (third pattern) 0) (zerop (mod subject (third pattern))))
+                    (x86-unify-hook (second pattern) (floor subject (third pattern)) vars bindings))
+                   ((and (integerp (second pattern)) (> (second pattern) 0) (zerop (mod subject (second pattern))))
+                    (x86-unify-hook (third pattern) (floor subject (second pattern)) vars bindings))
+                   (t :none)))
             ((or (null views) (assoc var bindings)) :none)
             ((and (= (length views) 1) (eq (car (first views)) 'wrap) (not (static-p subject))
                   (uwidth subject) (<= (uwidth subject) (second (first views))))

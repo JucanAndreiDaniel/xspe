@@ -84,12 +84,13 @@
     (let ((operand (host-entry host :operand))
           (host (catch 'unprovable (host-plan-expr plan host))))
       (cond ((and (consp host) (eq (car host) :unsupported)) host)
-            ((eq (car target) :store)
+            ((member (car target) '(:store :sstore))
              (prove-store-same guest host :fields fields :slots slots :assume assume :isa isa
                                           :reg-width (target-width isa '(:gpr nil))))
             (t
-             (let ((w (target-width isa target)))
-               (prove-same `(wrap ,w ,guest) `(wrap ,w ,(funcall operand :i64 host))
+             (let* ((w (target-width isa target))
+                    (kind (if (> w 64) :v128 :i64)))
+               (prove-same `(wrap ,w ,guest) `(wrap ,w ,(funcall operand kind host))
                            :fields fields :slots slots :assume assume :isa isa
                            :reg-width (target-width isa '(:gpr nil))))))))
 
@@ -107,9 +108,11 @@
   ;; ---- the sampling verifier -----------------------------------------------------
 
   (defun guest-accesses (x)
-    "the (mem-read n a) and (mem-write n a v) forms in X"
+    "the (mem-read/write ...), (wmem-read/write ...) and (smem-read/write ...) forms in X"
     (cond ((atom x) nil)
-          ((and (member (car x) '(mem-read mem-write)) (consp (cdr x)) (consp (cddr x))) (list x))
+          ((and (member (car x) '(mem-read mem-write wmem-read wmem-write smem-read smem-write))
+                (consp (cdr x)) (consp (cddr x)))
+           (list x))
           (t (append (guest-accesses (car x)) (guest-accesses (cdr x))))))
 
   (defun register-fields-read (x fields)
@@ -239,6 +242,12 @@
            (ld (getf control :load-delay))
            (ld-reg (and ld (place-function (getf ld :reg))))
            (ld-val (and ld (place-function (getf ld :value))))
+           (mem-spec (core::find-mem isa nil))
+           (mem-space (and mem-spec (getf mem-spec :space)))
+           (mem-slot (and mem-spec (getf mem-spec :slot)))
+           (mem-slot-fn (and mem-slot (symbol-function mem-slot)))
+           (addr-bits (or mem-space 32))
+           (addr-base (if (and mem-space (< mem-space 20)) #x1000 *verify-base*))
            (make (symbol-function (find-symbol (concatenate 'string "MAKE-" (symbol-name (core::isa-key isa)))
                                                (symbol-package (core::isa-key isa)))))
            (gpr-ref (state-access isa gname))
@@ -253,7 +262,7 @@
                          (dotimes (i 256 vs)
                            (when (apply guard-fn nil 0 (append vs (mapcar (function cdr) statics))) (return vs))
                            (setq vs (draw))))))
-                 (pc (+ #x10000 (* bytes (rnd 16))))
+                 (pc (+ (if (and mem-space (< mem-space 20)) #x100 #x10000) (* bytes (rnd 16))))
                  (vals (append (cons pc fv) (mapcar #'cdr statics)))
                  (field-reg (lambda (f) (nth (position f fields) fv)))
                  (regs (loop for r from 1 to nregs collect (cons r (rnd gw))))
@@ -261,8 +270,9 @@
                  (regs (if (< (mod s 8) 6)
                            (mapcar (lambda (r)
                                      (if (member (car r) addr-regs)
-                                         (cons (car r) (+ *verify-base* (* 8 (ldb (byte 4 0) (cdr r)))
-                                                          (if (= (mod s 4) 3) (1+ (ldb (byte 1 4) (cdr r))) 0)))
+                                         (let ((a (+ addr-base (* 8 (ldb (byte 4 0) (cdr r)))
+                                                     (if (= (mod s 4) 3) (1+ (ldb (byte 1 4) (cdr r))) 0))))
+                                           (cons (car r) (if (> gw 64) (dpb a (byte 32 (- gw 32)) (cdr r)) a)))
                                          r))
                                    regs)
                            regs))
@@ -292,29 +302,50 @@
                  (host-view (lambda (name n)
                               (let ((v (funcall guest-view name n)))
                                 (if (string= (symbol-name name) (symbol-name gname)) (funcall image v) v))))
-                 (spans (mapcar (lambda (sp) (cons (ldb (byte 32 0) (apply (car sp) guest-view vals)) (cdr sp)))
+                 (spans (mapcar (lambda (sp) (cons (ldb (byte addr-bits 0) (apply (car sp) guest-view vals)) (cdr sp)))
                                 span-fns))
                  (cpu (funcall make)))
-            (labels ((span-bytes ()
-                       (mapcar (lambda (sp) (loop for i below (cdr sp) collect (mem-read 8 (+ (car sp) i)))) spans))
+            (labels ((read-byte-at (a)
+                       (cond (mem-slot-fn (aref (funcall mem-slot-fn cpu) (ldb (byte addr-bits 0) a)))
+                             (mem-space (wmem-read 8 (ldb (byte 64 0) a) :le))
+                             (t (mem-read 8 a))))
+                     (write-byte-at (a b)
+                       (cond (mem-slot-fn (setf (aref (funcall mem-slot-fn cpu) (ldb (byte addr-bits 0) a)) b))
+                             (mem-space (wmem-write 8 (ldb (byte 64 0) a) b :le))
+                             (t (mem-write 8 a b))))
+                     (span-bytes ()
+                       (mapcar (lambda (sp) (loop for i below (cdr sp) collect (read-byte-at (+ (car sp) i)))) spans))
                      (restore (bytes)
                        (loop for sp in spans for bs in bytes
-                             do (loop for b in bs for i from 0 do (mem-write 8 (+ (car sp) i) b))))
+                             do (loop for b in bs for i from 0 do (write-byte-at (+ (car sp) i) b))))
                      (actual (key)
                        (let ((name (car key)) (n (cdr key)))
                          (if (and (string= name (symbol-name gname)) ld-reg (eql (funcall ld-reg cpu) n))
                              (funcall ld-val cpu)
                              (funcall (state-access isa (intern name :keyword)) cpu n)))))
               (dolist (sp spans)
-                (dotimes (i (cdr sp)) (mem-write 8 (+ (car sp) i) (rnd 8))))
+                (dotimes (i (cdr sp)) (write-byte-at (+ (car sp) i) (rnd 8))))
               (dolist (r regs) (unless (eql (car r) zero) (funcall (nth-value 1 (state-access isa gname)) cpu (car r) (cdr r))))
               (dolist (x sl) (funcall (nth-value 1 (state-access isa (car x))) cpu 0 (cdr x)))
               (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu (cdar x) (cdr x)))
               (funcall pc-set cpu 0 pc)
               ;; the plans first: a load reads the bytes before a store of the guest's moves them
-              (let* ((*host-trapped* nil)
+              (let* ((*verify-space-read*
+                       (and mem-slot-fn
+                            (lambda (w a sp)
+                              (declare (ignore sp))
+                              (let ((v 0))
+                                (dotimes (i (floor w 8) v)
+                                  (setq v (logior v (ash (read-byte-at (+ a i)) (* 8 i)))))))))
+                     (*verify-space-write*
+                       (and mem-slot-fn
+                            (lambda (w a v sp)
+                              (declare (ignore sp))
+                              (dotimes (i (floor w 8) nil)
+                                (write-byte-at (+ a i) (ldb (byte 8 (* 8 i)) v))))))
+                     (*host-trapped* nil)
                      (results (loop for w in plans for fn in plan-fns
-                                   collect (if (eq (car (car w)) :store) :store (apply fn host-view vals))))
+                                   collect (if (member (car (car w)) '(:store :sstore)) :store (apply fn host-view vals))))
                      (trapped *host-trapped*))
                 (when (and (not (member :none results)) (apply guard-fn host-view vals))
                   (incf applied)
@@ -330,7 +361,7 @@
                             (t
                              (let ((want (span-bytes)) (good (not trapped)) (expect nil))
                                (loop for (target . nil) in plans for v in results for fn in plan-fns
-                                     do (if (eq (car target) :store)
+                                     do (if (member (car target) '(:store :sstore))
                                             (let ((*host-trapped* nil))
                                               (restore before)
                                               (when (or (eq (apply fn host-view vals) :none) *host-trapped*
@@ -346,7 +377,7 @@
                                                   (setf (cdr e) (dpb v (byte (fourth target) (third target)) (cdr e))))
                                                 (push (cons (target-key isa target fields fv)
                                                             (ldb (byte (if (member (car target) '(:gpr :reg))
-                                                                           64
+                                                                           (max 64 gw)
                                                                            (target-width isa target))
                                                                        0)
                                                                  v))
@@ -364,7 +395,7 @@
                                                t
                                                (if e
                                                (= (if (string= (car (car x)) (symbol-name gname))
-                                                      (ldb (byte 64 0) (funcall image got))
+                                                      (ldb (byte (max 64 gw) 0) (funcall image got))
                                                       got)
                                                   (cdr e))
                                                (= got (cdr x))))

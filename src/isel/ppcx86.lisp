@@ -1,25 +1,5 @@
-;;;; ppcx86.lisp - PowerPC -> x86-64: covering what a PPC instruction writes with x86-64 forms.
+;;;; ppcx86.lisp - PowerPC -> x86-64: thin client over the generic DEFINSN front (front.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
-;;;; The pair front-end of the PowerPC ISA (src/isa/ppc) as a guest and
-;;;; x86-64 (src/isa/x86) as a host, over the generic matcher (match.lisp,
-;;;; tile.lisp, symexec.lisp), on scalar 64-bit values:
-;;;;
-;;;;  - a PPU instruction is run symbolically (symexec.lisp) with rc = oe = 0
-;;;;    and nonzero, distinct register fields; it must write exactly one GPR,
-;;;;    whose new value is the expression to cover;
-;;;;  - an x86-64 tile is a form with one 64-bit GPR result and 64-bit GPR or
-;;;;    immediate inputs, its result expression found by running its body
-;;;;    symbolically (flags the guest does not read fall away); only forms the
-;;;;    build CPU runs (src/isa/x86/hostcpu.lisp) and the selected cost model
-;;;;    prices (docs/cost.md) are used;
-;;;;  - a GPR input binds any subtree, covered in turn; an immediate binds only
-;;;;    a constant whose range fits it (CONST-RANGE: fields, sext, ash, +,
-;;;;    wrap); PPU registers and constants are free leaves;
-;;;;  - two-address forms (ADD dest, src) read their destination: the emitter
-;;;;    copies the first input into the result register when they differ.
-;;;;
-;;;; Each covering is checked against the PPU instruction on random inputs.
 
 (in-package :isel)
 
@@ -27,166 +7,32 @@
   ;; for the recompiler (src/rec/ppcx86.lisp)
   (export '(ppu-x86-tilings ppu-writes ppu-guards print-ppu-x86 dump-ppu-x86-tilings))
 
-  ;; the x86-64 host layer (x86.lisp): its tiles, flags, costs
-  (defun ppu-uwidth-leaf (x)
-    "the width of a leaf of a PPU expression: a GPR or FPR 64 bits, a slot
-     its width (*PPU-SLOTS*), a static value its range (STATIC-UWIDTH-LEAF)"
-    (static-uwidth-leaf x *ppu-slots* 64))
-
-
-  ;; ---- PPU instructions -----------------------------------------------------------
-
   (defparameter *ppu-slots*
-    '((cr . 32) (xer . 64) (lr . 64) (ctr . 64) (npc . 64) (vrsave . 32))
-    "the PPU state slots plans read ((:slot name) leaves) and write ((:slot
-     name width) targets), with their widths (src/isa/ppc/state.lisp)")
+    (guest-slots 'isa.ppc::ppu :exclude '(fpscr vscr))
+    "the PPU state slots plans read and write, derived from DEFREGS and DEFCONTROL")
 
-  (defparameter *ppu-scratch-slots* (guest-scratch-registers 'isa.ppc::ppu)
-    "the PPU's registers that hold nothing between instructions (DEFREGS
-     :scratch: fpu.lisp's flags of the last operation): their writes are
-     dropped")
-
-  (defparameter *ppu-readers*
-    '("PPU-GPR" "PPU-FPR" "PPU-VR" "PPU-CR" "PPU-LR" "PPU-CTR" "PPU-XER" "PPU-FPSCR" "PPU-VSCR"
-      "PPU-PC" "PPU-NPC" "PPU-VRSAVE" "PPU-FPX" "PPU-EXC" "PPU-RESERVE-ADDR" "PPU-RESERVE-VALID"
-      "PPU-RESERVE-DATA")
-    "the PPU state struct's readers: calls to them are values (symexec)")
+  (defparameter *ppu-extra-readers*
+    (mapcar (lambda (n) (find-symbol n :isa.ppc))
+            '("PPU-RESERVE-ADDR" "PPU-RESERVE-VALID" "PPU-RESERVE-DATA"))
+    "reservation struct slots outside DEFREGS that PPU bodies read")
 
   (defun ppu-readers ()
-    (mapcar (lambda (n) (find-symbol n :isa.ppc)) *ppu-readers*))
+    (guest-readers 'isa.ppc::ppu :extra *ppu-extra-readers*))
 
-  (defun ppu-sym (name) (find-symbol name :isa.ppc))
-
-  (defun ppu-slot-of (form)
-    "the slot name (a symbol of *PPU-SLOTS* or *PPU-SCRATCH-SLOTS*, or PC) that
-     FORM, (ppu-<slot> cpu), reads; else nil"
-    (when (and (consp form) (symbolp (car form)) (= (length form) 2)
-               (eq (second form) (ppu-sym "CPU")))
-      (let ((n (symbol-name (car form))))
-        (when (and (> (length n) 4) (string= (subseq n 0 4) "PPU-"))
-          (let ((slot (subseq n 4)))
-            (or (find slot (append (mapcar #'car *ppu-slots*) *ppu-scratch-slots* '(pc))
-                      :key #'symbol-name :test #'string=)))))))
-
-  (defun ppu-fpr-of (form)
-    "the FPR number (an expression on fields) FORM, (aref (ppu-fpr cpu) n),
-     reads or names; else nil"
-    (when (and (consp form) (eq (car form) 'aref) (= (length form) 3)
-               (equal (second form) (list (ppu-sym "PPU-FPR") (ppu-sym "CPU"))))
-      (third form)))
-
-  ;; The PowerPC is described in docs/norm.md's forms (state.lisp's
-  ;; DEFREGS), which CANON reads as places: (:rf F n), (:rf F), (:flag F f
-  ;; [i]). The pair's plans name the state as before: an FPR (:fpr n), a
-  ;; register of *PPU-SLOTS* (:slot s), a field the bits of its slot; and
-  ;; the writes of a slot's fields are one write of the slot.
-
-  (defun ppu-norm-slot (name)
-    "the *PPU-SLOTS* name of register file NAME (any package), or nil"
-    (car (find (symbol-name name) *ppu-slots* :key (lambda (s) (symbol-name (car s))) :test #'string=)))
-
-  (defun ppu-field-of (place)
-    "-> slot, width and position (a number or an expression on fields) of
-     PLACE, (:flag F f [i]) of a slot register (FIELD-POSITION); else nil"
-    (let ((slot (and (consp place) (eq (car place) :flag) (ppu-norm-slot (second place)))))
-      (when slot
-        (multiple-value-bind (width pos) (field-position 'isa.ppc::ppu place)
-          (values slot width pos)))))
-
-  (defun ppu-state-view (x)
-    "X with the guest state it reads as plan leaves: (ppu-cr cpu) or (:rf cr)
-     as (:slot cr), a field of it its bits; an FPR (:fpr n); (ppu-pc cpu) as
-     PC, the instruction's address, known when it is translated"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((and (eq (car x) :rf) (string= (symbol-name (second x)) "FPR") (cddr x))
-           (list :fpr (ppu-state-view (third x))))
-          ((and (eq (car x) :rf) (null (cddr x)) (ppu-norm-slot (second x)))
-           (list :slot (ppu-norm-slot (second x))))
-          ((ppu-field-of x)
-           (multiple-value-bind (slot width pos) (ppu-field-of x)
-             (let ((pos (ppu-state-view pos)))
-               (if (= width 1) `(bit-at (:slot ,slot) ,pos) `(bit-field (:slot ,slot) ,pos ,width)))))
-          ((ppu-fpr-of x) (list :fpr (ppu-fpr-of x)))
-          ((ppu-slot-of x)
-           (let ((s (ppu-slot-of x))) (if (eq s 'pc) 'pc (list :slot s))))
-          (t (cons (car x) (mapcar #'ppu-state-view (cdr x))))))
-
-  (defun guest-memory-model (x)
-    "X with the PPU's accesses written as the x86-64 host's (HOST-MEMORY-MODEL:
-     a big-endian read of n bits at a is the byte swap of the host's
-     little-endian read at membase + (wrap 32 a))"
-    (host-memory-model x (isel-host :x86) 'isa.ppc::ppu))
+  (defun ppu-uwidth-leaf (x)
+    (funcall (guest-uwidth-leaf-for 'isa.ppc::ppu :slots *ppu-slots*) x))
 
   (defun ppu-writes (insn &optional (assume (guest-assumptions insn)))
-    "what INSN writes (GUEST-WRITES) under the field values ASSUME, the PPU's
-     state readers pure"
+    "what INSN writes (GUEST-WRITES) under ASSUME, the PPU's state readers pure"
     (let ((*pure-fns* (ppu-readers)))
       (guest-writes insn assume)))
-
-  (defun ppu-default-npc ()
-    `(wrap 64 (+ (,(ppu-sym "PPU-PC") ,(ppu-sym "CPU")) 4)))
-
-  (defun ppu-effects (insn assume &optional (memory-model #'guest-memory-model))
-    "-> what INSN does under the field values ASSUME, as ((target . expr) ...),
-     in the order the instruction writes them (the last write of a place;
-     two writes of one register, an invalid form such as lwaux rt = ra, end
-     as the instruction leaves them), or :fail. The step sets the next pc to
-     pc + 4 first (exec.lisp), so a
-     branch's npc is chosen between its target and that. TARGET: (:gpr
-     field), (:slot name width), (:store); a store's expression is its
-     x86-store effect. Scratch slots are dropped; anything else (an
-     exception, a host call, a place no target names) fails. MEMORY-MODEL
-     puts the guest's accesses in the host's terms (the prover passes
-     #'identity: it proves the model too)"
-    (let* ((*assume* assume) (*pure-fns* (ppu-readers))
-           (*static-test-p* #'static-p) (*static-guards* nil)
-           (w (merge-field-writes 'isa.ppc::ppu
-               (symexec (cons `(setf (,(ppu-sym "PPU-NPC") ,(ppu-sym "CPU")) ,(ppu-default-npc))
-                              (insn-canon insn)))))
-           (seen nil) (out nil) (guards (reverse *static-guards*)))
-      (dolist (p w (values out (nreverse guards)))
-        (let ((place (car p)) (v (cdr p)))
-          (unless (member place seen :test #'equal)
-            (push place seen)
-            (let ((target
-                    (cond ((eq place :unsupported) :fail)
-                          ((eq (car place) :reg) (list :gpr (second place)))
-                          ((equal place '(:effect mem-write)) '(:store))
-                          ((eq (car place) :effect) :fail)
-                          ((and (eq (car place) :place) (ppu-fpr-of (second place)))
-                           (list :fpr (ppu-fpr-of (second place))))
-                          ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :rf))
-                           (let ((r (second place)))
-                             (cond ((and (string= (symbol-name (second r)) "FPR") (cddr r))
-                                    (list :fpr (ppu-state-view (third r))))
-                                   ((and (null (cddr r)) (ppu-norm-slot (second r)))
-                                    (let ((s (ppu-norm-slot (second r)))) (list :slot s (cdr (assoc s *ppu-slots*)))))
-                                   (t :fail))))
-                          ((eq (car place) :place)
-                           (let ((s (ppu-slot-of (second place))))
-                             (cond ((member s *ppu-scratch-slots*) :drop)
-                                   ((and (eq s 'npc) (equal v (ppu-default-npc))) :drop)
-                                   ((assoc s *ppu-slots*) (list :slot s (cdr (assoc s *ppu-slots*))))
-                                   (t :fail))))
-                          (t :fail))))
-              (cond ((eq target :drop))
-                    ((or (eq v :unknown) (mentions-p v '(:unknown))) (return (values :fail nil)))
-                    ((and (eq target :fail) (eq (car place) :place)
-                          (static-unchanged (second place) v))
-                     ;; a place written only under static conditions (an
-                     ;; exception for an unknown SPR): not native then
-                     (let ((g (static-unchanged (second place) v)))
-                       (unless (eq g t) (push g guards))))
-                    ((eq target :fail) (return (values :fail nil)))
-                    (t (push (cons target (funcall memory-model (ppu-state-view v))) out)))))))))
 
   (defun ppu-guards (insn &optional (base (guest-assumptions insn)))
     "GUEST-GUARDS of INSN's PPU-WRITES under BASE"
     (guest-guards insn #'ppu-writes base))
 
   (defun ppu-field-widths (insn)
-    (cons (cons 'pc 64) (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
+    (guest-field-widths 'isa.ppc::ppu insn))
 
   (defvar *ppu-x86-tilings* nil
     "the plans, when a build computed them before (<build>/gen/ppcx86pl.lisp,
@@ -217,87 +63,27 @@
         (format t ")~%"))))
 
   (defmacro with-ppu-x86 (&body body)
-    "BODY with the cover's hooks bound to the x86-64 host's table and the
-     PPU, and the prover's registers ((:fpr n), (:rf F n)) the PPU's"
+    "BODY with the cover's hooks bound to the x86-64 host's table and the PPU"
     `(with-isel-host ((isel-host :x86))
-       (let ((*static-p* #'static-p) (*uwidth-leaf* #'ppu-uwidth-leaf) (*pure-fns* (ppu-readers))
+       (let ((*static-p* #'static-p)
+             (*uwidth-leaf* (guest-uwidth-leaf-for 'isa.ppc::ppu :slots *ppu-slots*))
+             (*pure-fns* (ppu-readers))
              (*prove-isa* 'isa.ppc::ppu))
          ,@body)))
 
-  (defun ppu-front (insn &key no-stores)
-    "the search's cases of PPU instruction INSN (SEARCH-VARIANTS): for each
-     of its variant assumptions whose effects (PPU-EFFECTS) are new and
-     supported, (assume effects guards), the guards PPU-GUARDS and the
-     static conditions; with NO-STORES, none that stores"
-    (let ((seen nil) (out nil))
-      (dolist (assume (guest-variant-assumptions insn) (nreverse out))
-        (multiple-value-bind (effects static-guards) (ppu-effects insn assume)
-          (unless (or (eq effects :fail) (member effects seen :test #'equal)
-                      (and no-stores (assoc :store effects :test #'equal)))
-            (push effects seen)
-            (push (list assume effects (let ((a assume) (s static-guards))
-                                         (lambda () (append (ppu-guards insn a) s))))
-                  out))))))
-
-  (defun ppu-memo (insn memos)
-    "the cover's memo table of INSN in MEMOS: one for every instruction
-     whose fields have these widths"
-    (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f))) (ppu-field-widths insn)) #'string<)))
-      (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal)))))
-
   (defun ppu-x86-search (&optional names (strategy :cover))
-    "for each PPU instruction (of NAMES, or all), (name variant ...); a
-     variant is (cost guards writes assume): WRITES ((target . plan) ...)
-     does what the instruction does under the field values ASSUME, and
-     GUARDS (PPU-GUARDS, with the static choices' conditions) are the field
-     tests under which it holds. The first variant whose guards hold is
-     used; an instruction with none is not native. TARGET as PPU-EFFECTS:
-     (:gpr field), (:slot name width), (:store). STRATEGY: :cover, :egraph
-     or :synth (SEARCH-VARIANTS; :synth plans no store, and its plans may
-     hold the search's tiles)"
-    (when (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
-      (ensure-inferred-rules))
-    (with-ppu-x86
-      (let ((memos (make-hash-table :test 'equal))
-            (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
-            (*tile-source* (if (eq strategy :synth) (host-entry *isel-host* :search-tiles) *tile-source*)))
-        (loop for insn in (isa-insn-list 'isa.ppc::ppu)
-              when (or (null names) (member (insn-name insn) names))
-                collect (let ((*field-widths* (ppu-field-widths insn)) (*synth-cache* (make-hash-table :test 'equal)))
-                          (cons (insn-name insn)
-                                (search-variants insn (lambda (i) (ppu-front i :no-stores (eq strategy :synth)))
-                                                 (ecase strategy
-                                                   (:cover (cover-strategy (ppu-memo insn memos)))
-                                                   (:egraph (egraph-strategy))
-                                                   (:synth (synth-strategy :slots *ppu-slots* :isa 'isa.ppc::ppu))))))))))
-
-  ;; ---- verification ------------------------------------------------------------
+    "PPU -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH)"
+    (guest-search 'isa.ppc::ppu (isel-host :x86)
+                  :names names :strategy strategy
+                  :slots *ppu-slots* :files '(fpr)
+                  :extra-readers *ppu-extra-readers* :fpr-compat t))
 
   (defun verify-ppu (name variant samples)
-    "VERIFY-PLANS of VARIANT's plans of PPU instruction NAME on the x86-64
-     tiles, the PPU's state readers pure: how many of SAMPLES do alike, and
-     how many the plans applied to"
-    (destructuring-bind (cost guards writes assume) variant
-      (declare (ignore cost))
-      (let ((*pure-fns* (ppu-readers)))
-        (verify-plans (find-insn 'isa.ppc::ppu name) writes samples :guards guards :assume assume
-                      :host (isel-host :x86) :slots *ppu-slots* :files '(fpr)))))
+    (verify-guest-variant 'isa.ppc::ppu (isel-host :x86) name variant samples
+                          :slots *ppu-slots* :files '(fpr)
+                          :extra-readers *ppu-extra-readers*))
 
   (defun print-ppu-x86 (&optional (samples 0))
-    (let ((ts (ppu-x86-tilings)) (*print-pretty* nil))
-      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (x86-tiles)) *cost-cpu*)
-      (dolist (x ts)
-        (dolist (v (cdr x))
-          (destructuring-bind (cost guards writes assume) v
-            (declare (ignore assume))
-            (format t "~(~A~) [~D]" (first x) cost)
-            (dolist (w writes)
-              (format t " ~S:~{ ~S~}" (car w)
-                      (or (plan-ssa (cdr w)) (list (list :leaf (second (cdr w)))))))
-            (when guards (format t " when~{ ~S~}" guards))
-            (when (> samples 0)
-              (multiple-value-bind (ok n) (verify-ppu (first x) v samples)
-                (format t " verified ~D/~D" ok n)))
-            (terpri))))
-      (format t "ppu: ~D instructions, ~D with native code~%" (length ts) (count-if #'cdr ts))
-      (format t "not native:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'cdr ts))))))
+    (print-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings)
+                         :samples samples :slots *ppu-slots* :files '(fpr)
+                         :extra-readers *ppu-extra-readers*)))

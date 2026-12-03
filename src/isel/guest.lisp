@@ -35,9 +35,9 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(guest-register-fields guest-flag-field-p guest-assumptions guest-variant-assumptions
-            guest-writes guest-guards field-position merge-field-writes guest-uwidth-leaf
-            guest-scratch-registers static-uwidth-leaf static-unchanged lane-write lane-map))
+  (export '(guest-register-fields guest-register-specials guest-flag-field-p guest-assumptions
+            guest-variant-assumptions guest-writes guest-guards field-position merge-field-writes
+            guest-uwidth-leaf guest-scratch-registers static-uwidth-leaf static-unchanged lane-write lane-map))
 
   (defun asm-operand-names (insn)
     "the names of the fields INSN's assembler form takes as operands"
@@ -57,24 +57,75 @@
     "the place where a load in flight of INSN's ISA leaves its register, or nil"
     (getf (getf (find-control (insn-isa insn) nil) :load-delay) :reg))
 
+  (defun resolve-field-alias (x aliases fields)
+    "the field symbol in FIELDS that X names directly or through LET aliases, or nil"
+    (let ((y (or (cdr (assoc x aliases)) x)))
+      (and (member y fields) y)))
+
+  (defun walk-with-field-aliases (body fields fn)
+    "walk BODY tracking trivial LET/LET* aliases of FIELDS, calling (FN form aliases)
+     at every non-quoted cons form"
+    (labels ((walk (x aliases)
+               (when (and (consp x) (not (eq (car x) 'quote)))
+                 (cond ((and (member (car x) '(let let*)) (listp (second x)))
+                        (let ((next aliases))
+                          (dolist (b (second x))
+                            (when (consp b)
+                              (let ((init (second b)) (env (if (eq (car x) 'let*) next aliases)))
+                                (walk init env)
+                                (let ((f (resolve-field-alias init env fields)))
+                                  (if f
+                                      (push (cons (first b) f) next)
+                                      (push (cons (first b) nil) next))))))
+                          (dolist (form (cddr x)) (walk form next))))
+                       (t
+                        (funcall fn x aliases)
+                        (when (null (cdr (last x)))
+                          (dolist (sub (cdr x)) (walk sub aliases))))))))
+      (dolist (form body) (walk form nil))))
+
   (defun guest-register-fields (insn &optional (body (insn-canon insn)))
-    "the fields of INSN that BODY uses as register numbers, in field order"
+    "the fields of INSN that BODY uses as register numbers (directly or through
+     LET aliases such as A64's xreg/set-x), in field order"
     (let ((fields (mapcar #'first (insn-fields insn))) (ld (load-delay-place insn)) (used nil)
           (fname (fpr-file-name (insn-isa insn))))
-      (labels ((walk (x)
-                 (when (and (consp x) (not (eq (car x) 'quote)))
-                   (cond ((and (eq (car x) :reg) (member (second x) fields))
-                          (pushnew (second x) used))
-                         ;; a register of the :fpr file (host.lisp, a second class)
-                         ((and fname (eq (car x) :rf) (eq (second x) fname) (consp (cddr x))
-                               (member (third x) fields))
-                          (pushnew (third x) used))
-                         ((and ld (eq (car x) 'setf))
-                          (loop for (place v) on (cdr x) by #'cddr
-                                when (and (equal place ld) (member v fields)) do (pushnew v used))))
-                   (when (null (cdr (last x))) (mapc #'walk x)))))
-        (walk body))
+      (walk-with-field-aliases
+       body fields
+       (lambda (x aliases)
+         (cond ((eq (car x) :reg)
+                (let ((f (resolve-field-alias (second x) aliases fields)))
+                  (when f (pushnew f used))))
+               ;; a register of the :fpr file (host.lisp, a second class)
+               ((and fname (eq (car x) :rf) (eq (second x) fname) (consp (cddr x)))
+                (let ((f (resolve-field-alias (third x) aliases fields)))
+                  (when f (pushnew f used))))
+               ((and ld (eq (car x) 'setf))
+                (loop for (place v) on (cdr x) by #'cddr
+                      for f = (and (equal place ld) (resolve-field-alias v aliases fields))
+                      when f do (pushnew f used))))))
       (remove-if-not (lambda (f) (member f used)) fields)))
+
+  (defun guest-register-specials (insn &optional (body (insn-canon insn)))
+    "alist ((field k1 k2 ...) ...) of integer register constants K that BODY
+     compares register field FIELD against (e.g. 0 for PowerPC reg0, 31 for
+     A64 XZR), plus the GPR file's declared :zero / :zero-reads when present"
+    (let* ((fields (guest-register-fields insn body))
+           (gpr (find :gpr (core::find-regs (insn-isa insn) nil) :key #'core::rf-role))
+           (dz (remove nil (remove-duplicates (list (and gpr (core::rf-zero gpr))
+                                                    (and gpr (core::rf-zero-reads gpr))))))
+           (map (mapcar (lambda (f) (cons f (copy-list dz))) fields)))
+      (walk-with-field-aliases
+       body fields
+       (lambda (x aliases)
+         (when (and (member (car x) '(= /=)) (= (length x) 3))
+           (let ((f1 (resolve-field-alias (second x) aliases fields))
+                 (f2 (resolve-field-alias (third x) aliases fields)))
+             (cond ((and f1 (integerp (third x)))
+                    (pushnew (third x) (cdr (assoc f1 map))))
+                   ((and f2 (integerp (second x)))
+                    (pushnew (second x) (cdr (assoc f2 map)))))))))
+      (dolist (p map map)
+        (setf (cdr p) (sort (cdr p) #'<)))))
 
   (defvar *register-field-names* (make-hash-table :test 'eq)
     "an ISA -> the names of its instructions' register fields, sorted")
@@ -99,11 +150,16 @@
 
   (defun guest-variant-assumptions (insn)
     "the assumptions plans are made under: the base ones, and each with one
-     field changed (a flag field set, a register field 0)"
-    (let ((base (guest-assumptions insn)))
+     field changed (a flag field set, a register field set to each special
+     constant it tests, e.g. 0 for PowerPC (RA|0) or 31 for A64 XZR)"
+    (let ((base (guest-assumptions insn))
+          (specials (guest-register-specials insn)))
       (cons base
             (loop for a in base
-                  collect (cons (cons (car a) (if (guest-flag-field-p insn (car a)) 1 0)) (remove a base))))))
+                  append (if (guest-flag-field-p insn (car a))
+                             (list (cons (cons (car a) 1) (remove a base)))
+                             (loop for k in (cdr (assoc (car a) specials))
+                                   collect (cons (cons (car a) k) (remove a base))))))))
 
   (defun guest-writes (insn assume &key traps)
     "what INSN writes (symexec of its canonical body) under the field values
@@ -116,12 +172,16 @@
     "the tests on INSN's fields under which what it writes (WRITES, a function
      of the instruction and the assumptions) is what the assumptions BASE
      gave: each assumption is changed in turn (a flag to its other value, a
-     nonzero register field to 0 and to each other register field, a zero one
-     to nonzero), and one that changes the writes becomes a guard: (= rc 0),
-     (/= ra 0), (/= ra rt), (= ra 0)"
-    (let ((w0 (funcall writes insn base)) (guards nil))
+     register field to each special constant it tests and to each other
+     register field, a special constant to a fresh non-special register), and
+     one that changes the writes becomes a guard: (= rc 0), (/= ra 0),
+     (/= rd 31), (/= ra rt), (= ra 0), (= rd 31)"
+    (let ((w0 (funcall writes insn base))
+          (specials (guest-register-specials insn))
+          (guards nil))
       (dolist (a base (nreverse guards))
-        (let ((f (car a)) (v (cdr a)))
+        (let* ((f (car a)) (v (cdr a))
+               (ks (cdr (assoc f specials))))
           (flet ((try (alt guard)
                    (unless (or (member guard guards :test #'equal)
                                (equal (funcall writes insn (cons (cons f alt) (remove a base))) w0))
@@ -141,14 +201,19 @@
                            (try k (cond ((null b) `(/= ,f ,k))
                                         ((string< (symbol-name f) (symbol-name (car b))) `(/= ,f ,(car b)))
                                         (t `(/= ,(car b) ,f)))))))))
-                  ((= v 0) (try 7 `(= ,f 0)))
+                  ((member v ks)
+                   (let ((fresh (loop for r from 1
+                                      unless (or (member r ks) (find r base :key #'cdr))
+                                        return r)))
+                     (try fresh `(= ,f ,v))))
                   (t
-                   (try 0 `(/= ,f 0))
+                   (dolist (k ks) (try k `(/= ,f ,k)))
                    (dolist (b base)
-                     (unless (or (eq b a) (guest-flag-field-p insn (car b)) (= (cdr b) 0))
-                       (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
-                                        `(/= ,f ,(car b))
-                                        `(/= ,(car b) ,f))))))))))))
+                     (let ((bks (cdr (assoc (car b) specials))))
+                       (unless (or (eq b a) (guest-flag-field-p insn (car b)) (member (cdr b) bks))
+                         (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
+                                          `(/= ,f ,(car b))
+                                          `(/= ,(car b) ,f)))))))))))))
 
   (defun field-position (isa place)
     "-> width and position (a number, or an expression on fields for an
