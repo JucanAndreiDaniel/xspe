@@ -251,11 +251,25 @@
                               :body body)
                         out))))))))))
 
+  (defun x86-vector-form-p (f)
+    (some (lambda (o) (eq (third o) 'isa.x86::vec)) (isa.x86:x86f-operands f)))
+
+  (defvar *x86-scalar-tiles* nil)
+
+  (defun x86-scalar-tiles ()
+    "the tiles of the forms with no vector operand, and the pairs: all a
+     guest with no 128-bit leaf can use, made without running a vector
+     form's semantics"
+    (or *x86-scalar-tiles*
+        (setq *x86-scalar-tiles*
+              (append (mapcan #'x86-tile (remove-if #'x86-vector-form-p (isa.x86:x86-form-list)))
+                      (x86-cc-tiles) (x86-carry-tiles) (x86-flag-out-tiles)
+                      (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
+
   (defun x86-tiles ()
     (or *x86-tiles*
-        (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles) (x86-carry-tiles)
-                                  (x86-flag-out-tiles)
-                                  (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
+        (setq *x86-tiles* (append (x86-scalar-tiles)
+                                  (mapcan #'x86-tile (remove-if-not #'x86-vector-form-p (isa.x86:x86-form-list)))))))
 
   (defun dump-x86-tiles ()
     "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"
@@ -535,6 +549,7 @@
   (defun x86-tile-of (op)
     "the tile named OP (a form name, (:mem name), (:cc producer consumer))"
     (or (cdr (assoc op *x86-plan-tiles* :test #'equal))
+        (find op (x86-scalar-tiles) :key (lambda (x) (getf x :op)) :test #'equal)
         (find op (x86-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
 
   (defun x86-plan-ops (plan)
@@ -1025,7 +1040,8 @@
 
   ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
   (define-isel-host :x86
-    :tiles x86-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost :plan-cost x86-plan-cost
-    :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target :operand x86-operand-value
+    :tiles x86-tiles :narrow-tiles x86-scalar-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost
+    :plan-cost x86-plan-cost :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
+    :operand x86-operand-value
     :memory (:order :le :read x86-mem :write x86-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))

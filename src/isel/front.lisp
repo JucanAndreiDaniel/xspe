@@ -399,13 +399,15 @@
 
   (defvar *guest-tile-sets* nil "((tiles wide space . kept) ...): GUEST-TILES's results")
 
-  (defun guest-tiles (isa tiles &key slots files)
-    "the tiles of TILES (a host table's) that the pair's leaves can use: the
+  (defun guest-tiles (isa tiles &key slots files narrow)
+    "the tiles of TILES (a function: a host table's) that the pair's leaves can use: the
      128-bit ones only when ISA's general registers, one of SLOTS or one of
      the files FILES is wider than 64 bits, a declared space's only when its
      DEFMEM has one, the flat memory's only when it has none. The cover then
      tries, for a guest of general registers and flat memory, the tiles it
-     tried before there were others"
+     tried before there were others; with NARROW (the table's :narrow-tiles:
+     its tiles without the 128-bit ones) such a guest's are made from it, and
+     the others are never made"
     (let* ((wide (and (or (some (lambda (s) (and (integerp (cdr s)) (> (cdr s) 64))) slots)
                           (some (lambda (f)
                                   (and (or (eq (core::rf-role f) :gpr)
@@ -416,6 +418,7 @@
                                 (core::find-regs isa nil)))
                       t))
            (space (and (getf (core::find-mem isa nil) :space) t))
+           (tiles (funcall (if (and narrow (not wide)) narrow tiles)))
            (hit (find-if (lambda (e) (and (eq (first e) tiles) (eq (second e) wide) (eq (third e) space)))
                          *guest-tile-sets*)))
       (if hit
@@ -452,8 +455,9 @@
               (*prove-isa* isa)
               (memos (make-hash-table :test 'equal))
               (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
-              (*tile-source* (let ((source (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*)))
-                               (lambda () (guest-tiles isa (funcall source) :slots sl :files fl)))))
+              (*tile-source* (let ((source (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*))
+                                   (narrow (and (not (eq strategy :synth)) (host-entry host :narrow-tiles nil))))
+                               (lambda () (guest-tiles isa source :slots sl :files fl :narrow narrow)))))
           (loop for insn in (isa-insn-list isa)
                 when (or (null names) (member (insn-name insn) names))
                   collect (let ((*field-widths* (guest-field-widths isa insn))
@@ -537,7 +541,7 @@
 
   (defun print-guest-tilings (isa host tilings &key (samples 0) slots files extra-readers)
     (let ((*print-pretty* nil))
-      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (guest-tiles isa (funcall (host-entry host :tiles)) :slots (or slots (guest-slots isa))
+      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (guest-tiles isa (host-entry host :tiles) :slots (or slots (guest-slots isa))
                                                  :files (if files files (guest-files isa)))) *cost-cpu*)
       (dolist (x tilings)
         (dolist (v (cdr x))
