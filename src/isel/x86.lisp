@@ -88,6 +88,18 @@
     "the tiles of every form, made once per process, or set by the build's file (<build>/gen/x86tiles.lisp,
      cmake/x86tiles.lisp: making them samples every flag pair)")
 
+  (defun x86-unaligned-memory-p (f)
+    "may form F's 128-bit memory operand be at any address? A legacy SSE
+     form faults (#GP) on one that is not 16-byte aligned, and so do the
+     aligned and non-temporal moves in either encoding: only the unaligned
+     moves and the other VEX forms take any address. The semantics do not
+     model the fault, so such a form is no memory tile"
+    (let ((m (string-downcase (isa.x86::x86-mnemonic f))))
+      (or (member m '("movdqu" "movups" "movupd" "lddqu") :test #'string=)
+          (and (char= (char m 0) #\v)
+               (not (member m '("vmovdqa" "vmovaps" "vmovapd" "vmovntdq" "vmovntdqa" "vmovntps" "vmovntpd")
+                            :test #'string=))))))
+
   (defun x86-tile-variant (f mem)
     "the tile of form F, its operand MEM (or nil) being memory: a load (MEM
      read: its value is (x86-mem w addr)) or a store (MEM the destination:
@@ -101,6 +113,7 @@
            (regs (remove mem ops)))
       (when (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f))
                  (isa.x86:x86f-body f) (= (length outs) 1) (not (x86-weakly-ordered-p f))
+                 (or (null mem) (/= (x86-mem-width mem) 128) (x86-unaligned-memory-p f))
                  (if store
                      (member (fifth dest) '(:w :rw))
                      (or (and (eq dkind :i64) (member (fourth dest) '(32 64)))
