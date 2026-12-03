@@ -16,6 +16,12 @@
 (format t "endp ~S ~S~%" (endp nil) (endp '(1)))
 (format t "find-if ~S ~S ~S~%" (find-if #'evenp '(1 3 4 5)) (find-if #'evenp '(1 3)) (find-if #'evenp nil))
 (format t "find-if :key ~S~%" (find-if #'plusp '((-1 a) (2 b)) :key #'car))
+;; one value, whatever the function they call returns
+(format t "one value: ~S ~S ~S ~S~%"
+        (multiple-value-list (member 1 '(1 2) :test (lambda (a b) (values (= a b) 7))))
+        (multiple-value-list (assoc 2 '((1 . a) (2 . b)) :test (lambda (a b) (values (eql a b) 5))))
+        (multiple-value-list (find-if (lambda (x) (values (evenp x) 9)) '(1 2 3)))
+        (multiple-value-list (member 2 '((1) (2)) :key (lambda (p) (values (car p) 3)))))
 (format t "find-if vector ~S :from-end ~S :start ~S~%" (find-if #'evenp #(1 2 3 4)) (find-if #'evenp '(2 3 4 5) :from-end t)
         (find-if #'evenp '(2 3 4 5) :start 1))
 (let ((seed 12345) (bad 0) (n 0))
