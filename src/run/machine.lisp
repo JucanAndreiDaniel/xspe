@@ -197,12 +197,16 @@
            (say 0 "run: the state was not loaded (" (dec r) ")")
            (present:present-close)
            (return-from run-main 1))))
-  (let* ((t0 (host-real-usec))
+  (let* ((v0 (machine-clock))
+         (t0 (host-real-usec))
          (stop (if (= *opt-control* 1) (control-loop) (run-loop)))
          (real (wrap 64 (- (host-real-usec) t0))))
     (when (= stop +run-exit+) (say 1 "run: the program ended"))
     (when (= stop +run-stopped+) (say 0 "run: stopped by signal " (dec (host-stop-requested))))
     (machine-summary real)
+    ;; the control mode waits for its commands in real time, which no machine time stands for
+    (when (and (= *opt-deterministic* 0) (= *opt-control* 0))
+      (say-pace (wrap 64 (- (machine-clock) v0)) real))
     (unless (= *opt-peek* 0)
       (dotimes (i 64)
         (let ((a (wrap 32 (+ *opt-peek* (* 4 i)))))
@@ -213,6 +217,23 @@
     (cond ((= stop +run-fault+) 3)
           ((= stop +run-stopped+) (+ 128 (host-stop-requested)))   ; as the signal's default would
           (t 0))))
+
+(defun say-pace (virtual real)
+  "a paced run's line: whether the machine kept up with real time (its VIRTUAL microseconds at least 98% of the
+   REAL ones it took), both times, and when it fell behind, the fraction of real speed it ran at"
+  (declare (type u64 virtual real))
+  (let ((kept (>= (* virtual 100) (* real 98))))
+    (host-write-string (if kept "run: paced, kept up with real time: virtual " "run: paced, fell behind real time: virtual "))
+    (say-hundredths (ratio100 virtual 1000000))
+    (host-write-string " s in real ")
+    (say-hundredths (ratio100 real 1000000))
+    (host-write-string " s")
+    (unless kept
+      (host-write-string ", ")
+      (say-hundredths (ratio100 virtual real))
+      (host-write-string " of real speed"))
+    (host-newline))
+  nil)
 
 ;; the binary's entry: in the machine's main.lisp, after its hooks
 (defmacro define-machine-entry ()

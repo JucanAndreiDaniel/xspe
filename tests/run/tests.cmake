@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # An emulator binary and SIGTERM (stop.lisp, stop.cmake): it ends, from its
-# run loop or, when the run is stuck, after its grace period. Linked like the
+# run loop or, when the run is stuck, after its grace period. A paced run
+# (pace.lisp, pace.cmake) says whether it kept up with real time. Linked like the
 # kit (the vulkan resolute), so only where Vulkan's headers and library are.
 find_library(XSPE_VULKAN_LIB vulkan)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
@@ -10,4 +11,11 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/stop.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stop -P ${CMAKE_CURRENT_LIST_DIR}/stop.cmake)
     set_tests_properties(run_stop PROPERTIES TIMEOUT 300)
+    # a paced run's line: kept up, or fell behind with the fraction of real speed; none when deterministic
+    add_test(NAME run_pace
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/pace.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pace -P ${CMAKE_CURRENT_LIST_DIR}/pace.cmake)
+    set_tests_properties(run_pace PROPERTIES TIMEOUT 300)
 endif()

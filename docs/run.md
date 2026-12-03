@@ -138,6 +138,12 @@ the game reads are all on it.
   time catches up. A machine fast enough for the game thus runs it at real
   speed: vblanks at 60 Hz real, an idle game sleeping. A slower one never
   waits; its clock falls behind, as a loaded console's would.
+  Every machine's run (the shared run loop, `src/run/machine.lisp`) ends a
+  paced run with a line that says whether it kept up: `run: paced, kept up
+  with real time: virtual 5.01 s in real 4.99 s` when its virtual time was at
+  least 98% of the real time it took, else `run: paced, fell behind real
+  time: virtual 2.31 s in real 5.00 s, 0.46 of real speed`. The control mode
+  (which waits for its commands in real time) has no such line.
 * **`--deterministic`**: the virtual clock alone, as fast as the host goes.
   The same image and options give the same instructions, flips and frames
   every time; the tests use it. (The PPU's time base, `mftb`, is the host's

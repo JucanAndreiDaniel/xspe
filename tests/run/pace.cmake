@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The paced run (pace.lisp, with the unix and vulkan resolutes, no GPU used): one second of frames keeps to real
+# time and says it kept up, with both times; at a tenth of real speed (--slow) it says it fell behind, with the
+# fraction; --deterministic runs ahead of real time and says nothing about pace.
+# cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files" -DOUT=dir -P pace.cmake
+include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
+file(MAKE_DIRECTORY ${OUT})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/pace.c -R unix,vulkan ${ctil_prefix} ${INPUT}
+    ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ctil --emit failed: ${err}")
+endif()
+set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+    -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
+execute_process(COMMAND ${CC} ${flags} -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${VKINC}
+        ${OUT}/pace.c ${RT}/unix/unix.c ${RT}/unix/media.c ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${VKLIB} -lm -pthread -o ${OUT}/pace
+    ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "compiling the binary failed: ${err}")
+endif()
+# hundredths from "x.yz"
+function(hundredths s out)
+    string(REPLACE "." "" h "${s}")
+    math(EXPR h "${h}")
+    set(${out} ${h} PARENT_SCOPE)
+endfunction()
+set(line "run: paced, ([a-z ]+) real time: virtual ([0-9]+[.][0-9][0-9]) s in real ([0-9]+[.][0-9][0-9]) s")
+foreach(mode paced slow deterministic)
+    set(args --no-gpu --frames 60)
+    if(mode STREQUAL "slow")
+        set(args --no-gpu --slow --frames 6)
+    elseif(mode STREQUAL "deterministic")
+        set(args --no-gpu --deterministic --frames 60)
+    endif()
+    execute_process(COMMAND ${OUT}/pace ${args} image OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc
+        TIMEOUT 60)
+    message("${mode}: exit ${rc}\n${out}${err}")
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${mode}: the binary ended with status ${rc}")
+    endif()
+    if(mode STREQUAL "deterministic")
+        if(out MATCHES "run: paced")
+            message(FATAL_ERROR "deterministic: a pace line, in a run on the virtual clock alone")
+        endif()
+        continue()
+    endif()
+    if(NOT out MATCHES "${line}")
+        message(FATAL_ERROR "${mode}: no \"run: paced, ... real time: virtual X s in real Y s\" line")
+    endif()
+    set(verdict ${CMAKE_MATCH_1})
+    hundredths(${CMAKE_MATCH_2} v)
+    hundredths(${CMAKE_MATCH_3} r)
+    if(mode STREQUAL "paced")
+        # 60 frames are a second; paced, the run takes that second, and the line says it kept up
+        if(NOT verdict STREQUAL "kept up with")
+            message(FATAL_ERROR "paced: \"${verdict}\", not \"kept up with\"")
+        endif()
+        if(v LESS 99 OR v GREATER 102 OR r LESS 98 OR r GREATER 150)
+            message(FATAL_ERROR "paced: virtual ${v} and real ${r} hundredths of a second, not about 100 each")
+        endif()
+    else()
+        # 6 frames are 0.1 s of virtual time, at a tenth of real speed about 1 s of real time
+        if(NOT verdict STREQUAL "fell behind")
+            message(FATAL_ERROR "slow: \"${verdict}\", not \"fell behind\"")
+        endif()
+        if(NOT out MATCHES ", 0[.][01][0-9] of real speed")
+            message(FATAL_ERROR "slow: no \", 0.NN of real speed\" (about a tenth) after the times")
+        endif()
+        if(r LESS 90)
+            message(FATAL_ERROR "slow: real ${r} hundredths of a second for 10 at a tenth of real speed")
+        endif()
+    endif()
+endforeach()
