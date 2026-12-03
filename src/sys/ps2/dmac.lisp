@@ -216,10 +216,13 @@
 ;;; while masked, so a GIF channel started then waits, and starts when the mask
 ;;; goes: at GIF_MODE's write, or for MSKPATH3 once the VIF1 transfer (or the
 ;;; EE's write to VIF1's FIFO) that carried it ends, as the GIF serves PATH2
-;;; and PATH1 before PATH3. On the console the mask takes effect at the end of
-;;; the PATH3 packet in progress; here none is ever in progress. The EE's own
-;;; writes to the GIF FIFO still go through while masked (TODO: they wait on
-;;; the console).
+;;; and PATH1 before PATH3. Meanwhile the DMAC fills the GIF's FIFO (16
+;;; quadwords) and stalls: GIF_STAT says the waiting request (P3Q, bit 6) and
+;;; the FIFO's count (FQC, bits 24-28), the quadwords the channel has to send
+;;; up to 16 (games wait for it before they start VIF1's side). On the console
+;;; the mask takes effect at the end of the PATH3 packet in progress; here none
+;;; is ever in progress. The EE's own writes to the GIF FIFO still go through
+;;; while masked (TODO: they wait on the console).
 
 (declaim (type (unsigned-byte 1) *m3p*))
 (defparameter *m3p* 0)                  ; VIF1's MSKPATH3
@@ -248,9 +251,38 @@
     (t (gif-qword *gif3* *gsm* lo hi)))
   nil)
 
+(defun gif-channel-qwords (limit)
+  "the quadwords the GIF channel has still to send, up to LIMIT: those left at MADR, then in chain mode its
+   tags' from TADR on (cnt, next, ref, refs, call and ret followed, refe and end the last, an IRQ tag with TIE
+   too), read without running it"
+  (declare (type (unsigned-byte 32) limit))
+  (let ((n (d-qwc 2)) (tadr (d-tadr 2)) (ret0 0) (ret1 0) (depth 0) (tags 0))
+    (declare (type (unsigned-byte 32) n tadr ret0 ret1 depth tags))
+    (when (= (ldb (byte 2 2) (d-chcr 2)) 1)
+      (loop while (and (< n limit) (< tags 64)) do
+        (let* ((lo (qword-lo (dma-flat tadr))) (qwc (ldb (byte 16 0) lo)) (id (ldb (byte 3 28) lo))
+               (addr (ldb (byte 31 32) lo)) (after (wrap 32 (+ tadr 16 (* 16 qwc)))))
+          (setq n (+ n qwc) tags (+ tags 1))
+          (when (and (logbitp 31 lo) (logbitp 7 (d-chcr 2))) (return))
+          (case id
+            (1 (setq tadr after))
+            (2 (setq tadr addr))
+            ((3 4) (setq tadr (wrap 32 (+ tadr 16))))
+            (5 (if (= depth 0) (setq ret0 after) (setq ret1 after))
+               (setq depth (min 2 (+ depth 1)) tadr addr))
+            (6 (if (= depth 0)
+                   (return)
+                   (progn (setq tadr (if (= depth 2) ret1 ret0) depth (- depth 1)))))
+            (t (return))))))
+    (min n limit)))
+
 (defun gif-stat ()
-  "GIF_STAT: idle (transfers run to their end), M3R from GIF_MODE, M3P from VIF1's MSKPATH3"
-  (logior (logand (io-reg #x10003010) 1) (ash *m3p* 1)))
+  "GIF_STAT: M3R from GIF_MODE, M3P from VIF1's MSKPATH3; with the GIF channel waiting for the mask, P3Q and
+   the FIFO's count (FQC); else idle (transfers run to their end)"
+  (logior (logand (io-reg #x10003010) 1) (ash *m3p* 1)
+          (if (and (path3-masked-p) (logbitp 8 (d-chcr 2)))
+              (logior #x40 (ash (gif-channel-qwords 16) 24))
+              0)))
 
 (defun gif-reg-write (p v)
   (declare (type (unsigned-byte 32) p v))

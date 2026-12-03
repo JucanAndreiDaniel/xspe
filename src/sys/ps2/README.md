@@ -14,7 +14,7 @@ needed or read.
 | `bus0.lisp` | loaded before the ISAs: the EE's loads, stores and fetches go through the bus (`src/isa/mips/state.lisp`, "A machine's bus") |
 | `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions |
 | `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |
-| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it) |
+| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it, GIF_STAT's P3Q and FQC say its FIFO) |
 | `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts, VU0 shared with the EE's COP2 (VCALLMS) |
 | `kern.lisp` | the EE kernel: threads, the scheduler, semaphores, interrupt handlers and their dispatch, alarms |
 | `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
