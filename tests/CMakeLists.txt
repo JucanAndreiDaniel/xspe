@@ -231,6 +231,10 @@ endif()
 xspe_lower_test(spu ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spu.lisp)
 # a decoder over one run of encoding bits dispatches once (decode-flat), against the tree it replaces
 xspe_lower_test(flatdecode ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flatdecode.lisp)
+# every SPU compare stepped from edge and random operands against ctil's evaluator, run while the program is lowered
+xspe_lower_test(spucmp ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spucmp.lisp)
+# every SPU instruction that only reads and writes registers, the same way
+xspe_lower_test(spuops ${XSPE_CORE} ${XSPE_SPU} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spuops.lisp)
 xspe_lower_test(ppu ${XSPE_CORE} ${XSPE_PPC} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ppu.lisp)
 xspe_lower_test(rsx ${XSPE_CORE} ${XSPE_RSX} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsx.lisp)
 xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${CMAKE_CURRENT_SOURCE_DIR}/lower/texfmt.lisp)

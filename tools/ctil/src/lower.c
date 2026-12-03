@@ -1398,7 +1398,12 @@ static char *lw_mod(fctx *c, L form, int n)
 				e = lw_mod(c, x, m);
 			else if (m <= 256) {
 				int w = m > 128 ? 256 : 128;
-				e = fmt("%s(%s(%s, %d))", LO64(w), WN(w, PFX "shr128"), lw_modw(c, x, m), p);
+				/* a field of the high half is read from it: through shr128, clang 22's SLP vectorizer
+				 * (-O2, AVX-512) mixed the shift counts of the two halves (tests/lower/spucmp.lisp) */
+				if (w == 128 && p >= 64)
+					e = fmt("(" PFX "hi64(%s) >> %d)", lw_modw(c, x, m), p - 64);
+				else
+					e = fmt("%s(%s(%s, %d))", LO64(w), WN(w, PFX "shr128"), lw_modw(c, x, m), p);
 				return s < n ? fmt("(%s & %s)", e, mask_lit(s)) : e;
 			} else {
 				cv xv = need_int(lw(c, x, 1), form);

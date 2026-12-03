@@ -650,6 +650,7 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(from64)(uint64_t v) { return CTIL_N(mk128)(0, v)
 CTIL_INLINE CTIL_N(u128) CTIL_N(from_s64)(int64_t v) { return CTIL_N(mk128)(v < 0 ? UINT64_MAX : 0, (uint64_t)v); }
 
 CTIL_INLINE uint64_t CTIL_N(lo64)(CTIL_N(u128) v) { return v.lo; }
+CTIL_INLINE uint64_t CTIL_N(hi64)(CTIL_N(u128) v) { return v.hi; }
 
 /* checked narrowing to n <= 64 bits */
 CTIL_INLINE uint64_t CTIL_N(128to64)(CTIL_N(u128) v, unsigned n, const char *w)
