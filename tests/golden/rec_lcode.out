@@ -1,0 +1,23 @@
+pages of 4 bytes at 04C00: 0000000000000010
+pages of 8 bytes at 04FFC: 0000000000000030
+pages of 16 bytes at 3FFF8: 8000000000000001
+pages of 262144 bytes at 00000: FFFFFFFFFFFFFFFF
+  told: no code page
+A, first: instance 0 slot 7688 words 3, blocks 1 found 0 epochs 0 held 1
+A, again: instance 0 slot 7688 words 3, blocks 1 found 0 epochs 0 held 1
+  told: no code page
+A in another SPU: instance 1 slot 7688 words 3, blocks 1 found 1 epochs 0 held 1
+data write: nothing
+  told: a code page, new epoch
+A rewritten: instance 0 slot 7688 words 3, blocks 1 found 2 epochs 1 held 1
+  told: a code page, new epoch
+B over A: instance 0 slot 7689 words 4, blocks 2 found 2 epochs 2 held 2
+A in SPU 1: instance 1 slot 7688 words 3, blocks 2 found 2 epochs 2 held 2
+  told: a code page, new epoch
+A back: instance 0 slot 7688 words 3, blocks 2 found 3 epochs 3 held 2
+own store into code: said 1, leave 1, epochs 4
+a write with no instance armed: said 0, leave 0
+untold write, no check: slot 7688 (A's: stale)
+local code: instance 1, block at 00004C00: its memory changed and no write was told
+untold write, check: slot 7689 (B's), stale 1
+after rec-reset: instance 0 slot 7688 words 3, blocks 3 found 4 epochs 4 held 1
