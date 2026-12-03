@@ -203,16 +203,16 @@ byte loop, 10 words, 1 instances:
 place: program at 04C00, 10 instructions in 2 blocks: x86 44038, not on the gpu: lqd at 04C00: x86
   gpu cheaper: 0
 lane maps, 8 words, 1 instances:
-place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 250000917 per instance at 1 (K 22936 ppm, dispatch 250000000): x86
+place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 250000917 per instance at 1 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
   gpu cheaper: 0
 lane maps, 8 words, 4096 instances:
-place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 61063 per instance at 4096 (K 22936 ppm, dispatch 250000000): x86
+place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 61063 per instance at 4096 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
   gpu cheaper: 0
 lane maps, long, 281 words, 1 instances:
-place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 250036714 per instance at 1 (K 22936 ppm, dispatch 250000000): x86
+place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 250036714 per instance at 1 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
   gpu cheaper: 0
 lane maps, long, run again, 281 words, 4096 instances:
-place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 62182 per instance at 4096 (K 22936 ppm, dispatch 250000000): the gpu is cheaper; no gpu runner yet, x86 runs
+place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 62182 per instance at 4096 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): the gpu is cheaper; no gpu runner yet, x86 runs
   gpu cheaper: 1
   gpu cheaper: 1
 a stop inside, 16 words, 4096 instances:

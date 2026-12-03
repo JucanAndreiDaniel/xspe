@@ -2,7 +2,8 @@
 ;; the CPU host and on the GPU (its SPIR-V covering, or none), then programs
 ;; priced whole as an SPU runs them: a byte loop of the hot job's kind (no
 ;; GPU price: named), and programs of lane maps at a job chain's
-;; parallelism (the GPU cheaper only with many instances). A block entered
+;; parallelism (the GPU cheaper only for a long one at many instances: the
+;; dispatch dominates a short one). A block entered
 ;; on every lap of a loop counts once, a program is said once, and the
 ;; stop that ends a program is free.
 (in-package :rec)
