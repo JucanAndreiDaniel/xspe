@@ -255,6 +255,15 @@
                                      (1- hi) (max lo -1))
                                (loop repeat 12 collect (+ lo (mod (rnd 64) (1+ (- hi lo))))))))))
 
+  (defun x86-cc-seed (producer consumer)
+    "RND's seed for the samples that tell what CONSUMER reads of PRODUCER's flags: from the two
+     forms' names alone, so that the pair's tile does not depend on what ran before it, nor what
+     runs after it on whether the tiles were made or loaded"
+    (let ((s 12345))
+      (dolist (n (list (symbol-name (isa.x86:x86f-name producer)) (symbol-name (isa.x86:x86f-name consumer))) s)
+        (dotimes (i (length n))
+          (setq s (mod (+ (* s 31) (char-code (char n i))) 2147483648))))))
+
   (defun x86-cc-canon (producer cond)
     "the canonical comparison of PRODUCER's operands that COND (over flag
      symbols) is once the producer's flags are put in, or nil"
@@ -290,7 +299,7 @@
         (let* ((ops (isa.x86:x86f-operands p))
                (rename (list (cons (first (first ops)) 'pa) (cons (first (second ops)) 'pb))))
           (dolist (c consumers)
-            (let ((canon (x86-cc-canon p (cdr c))))
+            (let ((canon (let ((*seed* (x86-cc-seed p (car c)))) (x86-cc-canon p (cdr c)))))
               (when canon
                 (let* ((cond (sublis rename canon))
                        (cops (isa.x86:x86f-operands (car c)))
