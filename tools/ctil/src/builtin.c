@@ -880,7 +880,37 @@ static struct native {
 	       {"EMATCH", eg_native_ematch, 0, NULL},
 	       {"TMATCH", eg_native_tmatch, 0, NULL},
 	       /* src/isel/synth.lisp's (synth.c) */
-	       {"SYNTH-ENUMERATE", synth_native_enumerate, 0, NULL}};
+	       {"SYNTH-ENUMERATE", synth_native_enumerate, 0, NULL},
+	       /* src/isel/prove.lisp's (blast.c) */
+	       {"AIG-AND", blast_native_aig_and, 0, NULL},
+	       {"AIG-OR", blast_native_aig_or, 0, NULL},
+	       {"AIG-XOR", blast_native_aig_xor, 0, NULL},
+	       {"AIG-MUX", blast_native_aig_mux, 0, NULL},
+	       {"BV-BIT", blast_native_bit, 0, NULL},
+	       {"BV-CONST", blast_native_const, 0, NULL},
+	       {"BV-TRIM", blast_native_trim, 0, NULL},
+	       {"BV-BEFORE", blast_native_before, 0, NULL},
+	       {"BV-UNSIGNED", blast_native_unsigned, 0, NULL},
+	       {"BV-INPUT", blast_native_input, 0, NULL},
+	       {"BV-LOW", blast_native_low, 0, NULL},
+	       {"BV-SEXT", blast_native_sext, 0, NULL},
+	       {"BV-NOT", blast_native_not, 0, NULL},
+	       {"BV-LOGIC", blast_native_logic, 0, NULL},
+	       {"BV-ADD", blast_native_add, 0, NULL},
+	       {"BV-NEG", blast_native_neg, 0, NULL},
+	       {"BV-SUB", blast_native_sub, 0, NULL},
+	       {"BV-MUL", blast_native_mul, 0, NULL},
+	       {"BV-MUX", blast_native_mux, 0, NULL},
+	       {"BV-EQ", blast_native_eq, 0, NULL},
+	       {"BV-LT", blast_native_lt, 0, NULL},
+	       {"BV-ZEROP", blast_native_zerop, 0, NULL},
+	       {"BV-SHL-CONST", blast_native_shl_const, 0, NULL},
+	       {"BV-SHR-CONST", blast_native_shr_const, 0, NULL},
+	       {"BV-SHL-VAR", blast_native_shl_var, 0, NULL},
+	       {"BV-SHR-VAR", blast_native_shr_var, 0, NULL},
+	       {"BV-INTEGER-LENGTH", blast_native_integer_length, 0, NULL},
+	       {"BV-LOGCOUNT", blast_native_logcount, 0, NULL},
+	       {"LITS-EQUAL", blast_native_lits_equal, 0, NULL}};
 
 static int natives_on = 1;
 
