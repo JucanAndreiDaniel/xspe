@@ -84,3 +84,17 @@
 (mutant-proof 'rotmai "PSRAD.XMM.IMM8" 'sext 'wrap)
 (mutant-proof 'selb "PANDN.XMM.XMM/M128" 'logand 'logior)
 (mutant-proof 'mpyhhu "PSRLD.XMM.IMM8" '- '+)
+
+;; 6. a 128-bit byte gather by a constant control (x86-vec-gather-cover): the local store's
+;;    big-endian quadwords through PSHUFB, its control found from the SDM body; and the
+;;    store an ordinary one (VMOVNTDQ, a non-temporal store, is weakly ordered: never selected)
+(let ((*print-pretty* nil) (names (list 'isa.spu::lqa 'isa.spu::stqa)))
+  (format t "gather tiles:~{ ~(~A~)~}~%"
+          (mapcar (lambda (g) (getf (first g) :op))
+                  (remove-if-not (lambda (g) (search "SHUFB" (symbol-name (getf (first g) :op)))) (x86-gather-tiles))))
+  (format t "weakly ordered: vmovntdq ~A, movntdq ~A, movdqa ~A~%"
+          (and (x86-weakly-ordered-p (isa.x86:find-x86-form 'isa.x86::vmovntdq.m128.xmm)) t)
+          (and (x86-weakly-ordered-p (isa.x86:find-x86-form 'isa.x86::movntdq.m128.xmm)) t)
+          (and (x86-weakly-ordered-p (isa.x86:find-x86-form 'isa.x86::movdqa.xmm/m128.xmm)) t))
+  (print-spu-x86 0 names)
+  (print-spu-x86-proofs names))

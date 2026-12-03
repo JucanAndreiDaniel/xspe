@@ -55,7 +55,9 @@
     "a non-temporal or direct store (MOVNTI, MOVDIRI, ...): the same value,
      but outside the ordering of ordinary stores, which the semantics do not
      model; never selected"
-    (let ((n (symbol-name (isa.x86:x86f-name f))))
+    (let* ((n (symbol-name (isa.x86:x86f-name f)))
+           ;; the VEX forms' names start with V (VMOVNTDQ)
+           (n (if (and (> (length n) 5) (char= (char n 0) #\V) (string= (subseq n 1 6) "MOVNT")) (subseq n 1) n)))
       (or (and (>= (length n) 5) (string= (subseq n 0 5) "MOVNT"))
           (and (>= (length n) 7) (string= (subseq n 0 7) "MOVDIRI")))))
 

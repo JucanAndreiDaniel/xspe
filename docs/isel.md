@@ -383,6 +383,16 @@ down; a complement is an exclusive or with all ones; a bit field is a shift
 and a mask; a narrow sign extension is two shifts, the top half's one; a
 rotate is two shifts; a commutative operation's operands either way round.
 
+**A byte gather** (`x86-vec-gather-cover`, the same hook): a 128-bit value
+each of whose bytes is a byte of one other value or 0, by a map known at
+translation (a 128-bit byte swap: the SPU's big-endian quadword through
+the local store), is that value through a tile that gathers bytes by a
+constant control. Such a tile is found by its semantics (each result byte
+reads the same byte of its control and bytes of its data: PSHUFB), and the
+control byte by byte by running its body on candidate bytes, so nothing
+names the form. lqa and stqa are (:smem MOVDQA) and PSHUFB, proved; a
+non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.
+
 **The domain crossing.** A float-domain form (ANDPS, XORPS, EXTRACTPS: the SSE
 forms the SDM names for packed or scalar single or double values) between
 integer forms costs a bypass cycle (`*x86-domain-bypass-cycles*`), which the
