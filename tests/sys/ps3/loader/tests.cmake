@@ -19,3 +19,9 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
             -P ${ldr_tests}/kitdisc.cmake)
     set_tests_properties(kit_disc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900 LABELS disc RUN_SERIAL TRUE)
 endif()
+
+# the kit's SPU options: in its help with their defaults, a contradiction refused
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
+    add_test(NAME kit_spu_options COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${ldr_tests}/spuopts.cmake)
+    set_tests_properties(kit_spu_options PROPERTIES TIMEOUT 120)
+endif()
