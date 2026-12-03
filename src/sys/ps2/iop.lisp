@@ -50,8 +50,10 @@
 (defparameter *iop-modules* 0)            ; modules "loaded"
 (defparameter *iop-calls* 0)
 (defparameter *iop-unknown* 0)
-(declaim (type (unsigned-byte 32) *iop-fileio-version*))
+(declaim (type (unsigned-byte 32) *iop-fileio-version* *fio-reply* *fio-said*))
 (defparameter *iop-fileio-version* 1000)  ; FILEIO's version: the console's own modules' (Play!'s default)
+(defparameter *fio-reply* 0)              ; where FILEIO's newer protocol puts its answers (flat; 0: not given)
+(defparameter *fio-said* 0)               ; the newer protocol's commands without HLE already said (a bit each)
 
 (defun sif-get-reg (r)
   (declare (type (unsigned-byte 32) r))
@@ -206,62 +208,127 @@
                                 46))))
   nil)
 
+(defun fio-open (name)
+  "open the cdrom0: file, or the TTY (tty:), named at flat NAME -> its descriptor, or -2 (not found) or -24 (no
+   descriptor left)"
+  (declare (type (unsigned-byte 32) name))
+  (when (bytes= name "tty")                                                         ; tty:, tty0:
+    (let ((fd 0))
+      (declare (type (unsigned-byte 32) fd))
+      (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
+      (return-from fio-open (if (= fd 0) -24 (progn (setf (aref *fd-used* fd) 2) fd)))))
+  (if (and (= (ram-read8 name) 99) (= (cd-lookup name (cstr-len name 256)) 0))   ; "c"drom0:
+      (let ((fd 0))
+        (declare (type (unsigned-byte 32) fd))
+        (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
+        (if (= fd 0)
+            -24
+            (progn (setf (aref *fd-used* fd) 1 (aref *fd-lba* fd) *iso-file-lba* (aref *fd-size* fd) *iso-file-size*
+                         (aref *fd-pos* fd) 0)
+                   (when (>= *kern-log* 1) (say 0 "fileio: open " (text name (cstr-len name 256)) " -> " (udec fd)))
+                   fd)))
+      (progn
+        (when (>= *kern-log* 1) (say 0 "fileio: cannot open " (text name (cstr-len name 256))))
+        -2)))
+
+(defun fio-read (fd buf size)
+  "SIZE bytes of open file FD to flat BUF -> the bytes read (none from the TTY), or -9 (FD not open)"
+  (declare (type (unsigned-byte 32) fd buf size))
+  (case (aref *fd-used* fd)
+    (0 -9)
+    (2 0)
+    (t
+      (let ((n (min size (- (aref *fd-size* fd) (min (aref *fd-pos* fd) (aref *fd-size* fd))))))
+        (cd-read-bytes (aref *fd-lba* fd) (aref *fd-pos* fd) n buf)
+        (setf (aref *fd-pos* fd) (+ (aref *fd-pos* fd) n))
+        n))))
+
+(defun fio-write (fd buf size)
+  "SIZE bytes at flat BUF written to FD: descriptors 1 and 2, and those of tty:, are the TTY, whose bytes go to
+   the console as they are, as the PS3's sys_tty_write does -> SIZE; a disc file takes none -> -5 (EIO, as [PS2SDK]
+   cdvdman.c's cdrom device answers); -9 for a descriptor no file has"
+  (declare (type (unsigned-byte 32) fd buf size))
+  (cond ((or (= fd 1) (= fd 2) (= (aref *fd-used* fd) 2))
+         (unless (or (= buf 0) (= size 0)) (host-write-bytes buf size))
+         size)
+        ((= (aref *fd-used* fd) 0) -9)
+        (t -5)))
+
+(defun fio-seek (fd off whence)
+  "the position of open file FD set from OFF and WHENCE (0 the start, 1 here, 2 the end) -> the new position"
+  (declare (type (unsigned-byte 32) fd whence) (type (signed-byte 64) off))
+  (let ((base (case whence (0 0) (1 (aref *fd-pos* fd)) (t (aref *fd-size* fd)))))
+    (setf (aref *fd-pos* fd) (wrap 32 (max 0 (+ base off))))
+    (aref *fd-pos* fd)))
+
+(defun fio-getstat (st clear name)
+  "the stat of the file named at flat NAME to flat ST (0: nowhere), CLEAR bytes zeroed first (mode, attribute,
+   size: Play!'s Ioman::STAT) -> 0, or -2 (not found)"
+  (declare (type (unsigned-byte 32) st clear name))
+  (if (= (cd-lookup name (cstr-len name 256)) 0)
+      (progn (unless (= st 0)
+               (guest-zero st clear)
+               (ram-write32 st #x2124) (ram-write32 (+ st 4) 0) (ram-write32 (+ st 8) *iso-file-size*))
+             0)
+      -2))
+
 (defun iop-fileio (fn args ret ret-size)
   "FILEIO (#x80000001). #xFF, its initialisation, answers the module's version as text, which the EE's library
-   compares with its own. The old protocol (Play!'s FileIoHandler1000): 0 open(flags, name), 1 close(fd), 2
-   read(fd, ee buffer, size), 3 write(fd, ee buffer, size), 4 lseek(fd, offset, whence), 12 getstat(stat, name)
-   -> 1 (answered). Descriptors 1 and 2, and those of tty:, are the TTY: a write's bytes go to the console as they
-   are, as the PS3's sys_tty_write does; a disc file takes no write (-5, EIO, as [PS2SDK] cdvdman.c's cdrom device
-   answers one)"
+   compares with its own; the version picks the protocol of the other functions (Play!'s Iop_FileIo.cpp): from
+   2200 the newer one (IOP-FILEIO-2200), whose initialisation gives the buffer its answers go to; before, the old
+   one (Play!'s FileIoHandler1000; 2100's open has a second word before the name, FileIoHandler2100): 0
+   open(flags, name), 1 close(fd), 2 read(fd, ee buffer, size), 3 write(fd, ee buffer, size, FIO-WRITE), 4
+   lseek(fd, offset, whence), 12 getstat(stat, name) -> 1 (answered)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
-  (case fn
-    (#xFF (unless (= ret 0) (fileio-say-version ret ret-size)))
-    (0 (let ((name (+ args 4)))
-         (if (bytes= name "tty")                                                       ; tty:, tty0:
-             (let ((fd 0))
-               (declare (type (unsigned-byte 32) fd))
-               (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
-               (if (= fd 0) (r32 0 -24) (progn (setf (aref *fd-used* fd) 2) (r32 0 fd))))
-             (if (and (= (ram-read8 name) 99) (= (cd-lookup name (cstr-len name 256)) 0))   ; "c"drom0:
-                 (let ((fd 0))
-                   (declare (type (unsigned-byte 32) fd))
-                   (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
-                   (if (= fd 0)
-                       (r32 0 -24)
-                       (progn (setf (aref *fd-used* fd) 1 (aref *fd-lba* fd) *iso-file-lba* (aref *fd-size* fd) *iso-file-size*
-                                    (aref *fd-pos* fd) 0)
-                              (when (>= *kern-log* 1) (say 0 "fileio: open " (text name (cstr-len name 256)) " -> " (udec fd)))
-                              (r32 0 fd))))
-                 (progn
-                   (when (>= *kern-log* 1) (say 0 "fileio: cannot open " (text name (cstr-len name 256))))
-                   (r32 0 -2))))))
-    (1 (let ((fd (logand (a32 0) 31))) (setf (aref *fd-used* fd) 0) (r32 0 0)))
-    (2 (let* ((fd (logand (a32 0) 31)) (buf (ee-addr (a32 1))) (size (a32 2)))
-         (cond
-           ((= (aref *fd-used* fd) 0) (r32 0 -9))
-           ((= (aref *fd-used* fd) 2) (r32 0 0))                                          ; the TTY: nothing to read
-           (t (let ((n (min size (- (aref *fd-size* fd) (min (aref *fd-pos* fd) (aref *fd-size* fd))))))
-                (cd-read-bytes (aref *fd-lba* fd) (aref *fd-pos* fd) n buf)
-                (setf (aref *fd-pos* fd) (+ (aref *fd-pos* fd) n))
-                (r32 0 n))))))
-    (3 (let* ((fd (logand (a32 0) 31)) (buf (ee-addr (a32 1))) (size (a32 2)))
-         (cond ((or (= fd 1) (= fd 2) (= (aref *fd-used* fd) 2))
-                (unless (or (= buf 0) (= size 0)) (host-write-bytes buf size))
-                (r32 0 size))
-               ((= (aref *fd-used* fd) 0) (r32 0 -9))
-               (t (r32 0 -5)))))
-    (4 (let* ((fd (logand (a32 0) 31)) (off (sext 32 (a32 1))) (whence (a32 2))
-              (base (case whence (0 0) (1 (aref *fd-pos* fd)) (t (aref *fd-size* fd)))))
-         (setf (aref *fd-pos* fd) (wrap 32 (max 0 (+ base off))))
-         (r32 0 (aref *fd-pos* fd))))
-    (12 (let ((name (+ args 4)))
-          (if (= (cd-lookup name (cstr-len name 256)) 0)
-              (let ((st (ee-addr (a32 0))))
-                (guest-zero st 64)
-                (ram-write32 st #x2124) (ram-write32 (+ st 4) 0) (ram-write32 (+ st 8) *iso-file-size*)
-                (r32 0 0))
-              (r32 0 -2))))
-    (t (r32 0 0)))
+  (cond
+    ((= fn #xFF)
+     (unless (= ret 0) (fileio-say-version ret ret-size))
+     (when (>= *iop-fileio-version* 2200) (setq *fio-reply* (ee-addr (a32 0)))))
+    ((>= *iop-fileio-version* 2200) (iop-fileio-2200 fn args ret ret-size))
+    (t
+     (case fn
+       (0 (r32 0 (fio-open (+ args (if (>= *iop-fileio-version* 2100) 8 4)))))
+       (1 (let ((fd (logand (a32 0) 31))) (setf (aref *fd-used* fd) 0) (r32 0 0)))
+       (2 (r32 0 (fio-read (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
+       (3 (r32 0 (fio-write (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
+       (4 (r32 0 (fio-seek (logand (a32 0) 31) (sext 32 (a32 1)) (a32 2))))
+       (12 (r32 0 (fio-getstat (ee-addr (a32 0)) 64 (+ args 4))))
+       (t (r32 0 0)))))
+  1)
+
+(defun iop-fileio-2200 (fn args ret ret-size)
+  "FILEIO's newer protocol (from version 2200: Play!'s FileIoHandler2200). A command starts with three words of
+   the EE's (a semaphore, a result pointer and size); the call answers 1 at once, and the command's answer, those
+   three words with the command's number, its result and three more, goes to the buffer the initialisation gave,
+   then a SIF command #x80000011 (a header alone) tells the EE's library, which signals the semaphore. 0
+   open(flags, ., name), 1 close(fd), 2 read(fd, ee buffer, size), 3 write, 4 lseek(fd, offset, whence), 12
+   getstat(stat, name): its answer carries the stat buffer's address and the stat, which the EE's library
+   copies there. Another command answers -1, said once and counted as a call without HLE -> 1 (answered)"
+  (declare (type (unsigned-byte 32) fn args ret ret-size))
+  (let* ((reply *fio-reply*)
+         (result
+           (case fn
+             (0 (fio-open (+ args 20)))
+             (1 (let ((fd (logand (a32 3) 31))) (setf (aref *fd-used* fd) 0) 0))
+             (2 (fio-read (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
+             (3 (fio-write (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
+             (4 (fio-seek (logand (a32 3) 31) (sext 32 (a32 4)) (a32 5)))
+             (12 (fio-getstat (if (= reply 0) 0 (+ reply 24)) 40 (+ args 16)))
+             (t (setq *iop-unknown* (+ *iop-unknown* 1))
+                (unless (logbitp (logand fn 31) *fio-said*)
+                  (setq *fio-said* (logior *fio-said* (ash 1 (logand fn 31))))
+                  (say 0 "fileio: command " (udec fn) " has no HLE: it answers -1"))
+                -1))))
+    (unless (= reply 0)
+      (ram-write32 reply (a32 0)) (ram-write32 (+ reply 4) fn) (ram-write32 (+ reply 8) (a32 1))
+      (ram-write32 (+ reply 12) (a32 2)) (ram-write32 (+ reply 16) (wrap 32 result))
+      (if (= fn 12)
+          (ram-write32 (+ reply 20) (a32 3))
+          (dotimes (i 3) (ram-write32 (+ reply 20 (* 4 i)) 0))))
+    (let ((s *sifq-stage*))
+      (setf (aref s 0) 16 (aref s 1) 0 (aref s 2) #x80000011 (aref s 3) 0)
+      (sifq-push 4))
+    (r32 0 1))
   1)
 
 (defun iop-cdvd (sid fn args args-size ret ret-size)
