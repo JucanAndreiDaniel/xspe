@@ -1,0 +1,17 @@
+widened single: (29 896 1151)
+a plain double: (NIL)
+product of widened singles exact: T; of plain doubles: NIL
+alternatives of a product rounded toward zero:
+  ((FMUL :F64 :RNE (IF (= (BIT-FIELD X 23 8) 0) (ASH (BIT-AT X 31) 63) (LOGIOR (ASH (BIT-AT X 31) 63) (ASH (+ (BIT-FIELD X 23 8) 896) 52) (ASH (BIT-FIELD X 0 23) 29))) (IF (= (BIT-FIELD Y 23 8) 0) (ASH (BIT-AT Y 31) 63) (LOGIOR (ASH (BIT-AT Y 31) 63) (ASH (+ (BIT-FIELD Y 23 8) 896) 52) (ASH (BIT-FIELD Y 0 23) 29)))))
+  of plain doubles: NIL
+a sum rounded toward zero has 1 alternative; rounded down 0 (rdn's -0 of x + -x)
+product in rtz = in rne, widened singles: 0 of 300 differ
+product in rup = in rne, widened singles: 0 of 300 differ
+product in rdn = in rne, widened singles: 0 of 300 differ
+product in rne = in rne, widened singles: 0 of 300 differ
+  plain doubles, toward zero (the condition broken): 152 of 300 differ
+sum in rtz = TwoSum's step, widened singles: 0 of 300 differ
+sum in rup = TwoSum's step, widened singles: 0 of 300 differ
+  the step toward +inf used for toward zero (wrong): 153 of 300 differ
+  no step at all (wrong): 239 of 300 differ
+[exit 0]

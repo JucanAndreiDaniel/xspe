@@ -266,3 +266,5 @@ xspe_eval_test(isel_spux86 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
 xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)
+# the float exact cases (src/isel/fexact.lisp): facts, conditions, sampled checks in every mode
+xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp)

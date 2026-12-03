@@ -215,6 +215,28 @@ from the reference. No `fesetround` is
 used: the reference is exact and keeps the generated code free of global float
 state.
 
+## Exact cases for instruction selection
+
+`src/isel/fexact.lisp` holds the float identities a cover may use where IEEE
+754 says a rounding cannot happen (docs/meta.md, "Floats: derivation": an
+exact case is proved by the IEEE argument written with it, and checked on
+samples). `double-facts` reads a binary64 bit pattern built of a sign, an
+exponent and a fraction (the SPU's `spu-wide`, a macro for that) as its
+trailing zero fraction bits and its exponent range:
+
+* `fexact-product`: a product whose significands fit 53 bits together and
+  whose exponents keep it normal and finite is exact, so `(fmul :f64 rm a b)`
+  is `(fmul :f64 :rne a b)` in every mode (two widened singles: 24 bits each,
+  exponents 896 to 1151);
+* `fexact-sum`: away from overflow, `(fadd :f64 rm a b)` in `:rtz` or `:rup`
+  is the nearest-even sum moved one unit toward the exact sum by the sign of
+  TwoSum's error (P2's `fdir` rule as an expression of the core primitives,
+  all in `:rne`); `:rdn` is left out for the -0 of x + -x.
+
+`isel_fexact` checks both on sampled operands in every mode against the
+reference primitives, and that each condition is needed (the same rules on
+plain doubles, or with the step the other way, differ).
+
 ## Tests
 
 * `core_float` (`tests/core/float.lisp`): each primitive on values IEEE

@@ -65,11 +65,16 @@
 
 ;;; ---- single precision (extended range) -----------------------------------------
 
-;; the value of the SPU single x as a double: exact; a denormal reads as zero
-(defun spu-wide (x)
-  (declare (type (unsigned-byte 32) x))
-  (let ((e (bit-field x 23 8)) (s (ash (bit-at x 31) 63)))
-    (if (= e 0) s (logior s (ash (+ e 896) 52) (ash (bit-field x 0 23) 29)))))
+;; the value of the SPU single x as a double: exact; a denormal reads as zero.
+;; A macro, so that instruction selection reads the double it builds (its
+;; fraction's low 29 bits 0, its exponent within the single's range):
+;; src/isel/fexact.lisp's exact cases rest on that
+(defmacro spu-wide (x)
+  (if (symbolp x)
+      `(if (= (bit-field ,x 23 8) 0)
+           (ash (bit-at ,x 31) 63)
+           (logior (ash (bit-at ,x 31) 63) (ash (+ (bit-field ,x 23 8) 896) 52) (ash (bit-field ,x 0 23) 29)))
+      (let ((v (gensym "X"))) `(let ((,v ,x)) (spu-wide ,v)))))
 
 (defconstant +smax-d+ #x47FFFFFFE0000000)   ; Smax as a double
 (defconstant +smin-d+ #x3810000000000000)   ; Smin = 2^-126
