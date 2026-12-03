@@ -105,6 +105,14 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *spu-state* slot) spu-free (aref *spu-owner* slot) spu-owner-none (aref *spu-tag* slot) 0))
 
+;; (spu-shared-line ea body...): BODY with the stripe of the 128-byte line
+;; holding EA taken, in a build whose SPUs run beside the HLE (spu-cas): for
+;; the HLE's read-modify-writes of guest memory that SPU code updates with
+;; getllar and putllc (a queue's or a flag's control words, a taskset's
+;; bits), which a putllc of a running SPU would otherwise lose or undo
+(defmacro spu-shared-line (ea &body body)
+  (if (build-has :spu-cas) `(line-locked ,ea ,@body) `(progn ,@body)))
+
 (defun spu-wake (slot)
   "SLOT may have work again (a start, a write to a channel it waits on): its
    host thread looks again (the host mode)"

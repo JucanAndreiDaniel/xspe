@@ -194,8 +194,12 @@
 
 (defun ts-set-bit (ts-ea field id on)
   (declare (type (unsigned-byte 32) ts-ea field id) (type (unsigned-byte 1) on))
-  (let* ((w (ts-bit-word ts-ea field id)) (m (ash #x80000000 (- (mod id 32)))) (v (mem-read 32 w)))
-    (mem-write 32 w (if (= on 1) (logior v m) (logand v (lognot m))))))
+  (let ((w (ts-bit-word ts-ea field id)) (m (ash #x80000000 (- (mod id 32)))))
+    (spu-shared-line w
+      (let ((v (mem-read 32 w)))
+        (mem-write 32 w (if (= on 1) (logior v m) (logand v (lognot m)))))
+      0)
+    nil))
 
 ;;; ---- the instance -----------------------------------------------------------------------------
 
@@ -789,7 +793,12 @@
   (let ((dir (if (= q 0) 0 (mem-read 32 (+ q #x24)))))
     (cond ((or (= q 0) (= buffer 0)) cell_sync_error_null_pointer)
           ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_sync_error_align)
-          ((= dir lfq-any2any)
+          (t (spu-shared-line q (lfq-push-locked cpu q buffer blocking dir))))))
+
+(defun lfq-push-locked (cpu q buffer blocking dir)
+  "lfq-push's checked part, the queue's line held"
+  (declare (type ppu cpu) (type (unsigned-byte 32) q buffer blocking dir))
+  (cond   ((= dir lfq-any2any)
            ;; one step: copy and complete, no other push may be open
            (let ((p (mem-read 16 (+ q #xE))))
              (cond ((or (>= (lfq-dist q p (mem-read 16 q)) (mem-read 32 (+ q #x14))) (/= p (mem-read 16 (+ q 8))))
@@ -807,7 +816,7 @@
                     (if (= blocking 0) cell_sync_error_again (hle-retry cpu q)))
                    (t (mem-write 16 (+ q #xE) (lfq-next q p))
                       (guest-copy (lfq-entry q p) buffer (mem-read 32 (+ q #x10)))
-                      (lfq1-complete q p 8 #xA 6 0 #x30 #x32))))))))
+                      (lfq1-complete q p 8 #xA 6 0 #x30 #x32)))))))
 
 (defhle "cellSpurs" "_cellSpursLFQueuePushBody" ((q u32) (buffer u32) (blocking u32))
   (lfq-push cpu q buffer blocking))
@@ -904,6 +913,7 @@
           ((or (/= (logand q 127) 0) (/= (logand buffer 15) 0)) cell_spurs_task_error_align)
           ((/= dir (if (= push 1) lfq-ppu2spu lfq-spu2ppu)) cell_spurs_task_error_perm)
           (t
+           (spu-shared-line q
            (let* ((pop (mem-read 32 q)) (pushed (mem-read 32 (+ q 4)))
                   (size (mem-read 32 (+ q 8))) (depth (mem-read 32 (+ q #xC))) (d2 (* 2 depth))
                   (used (mod (- (+ (sq-ptr pushed) d2) (sq-ptr pop)) d2))
@@ -916,7 +926,7 @@
                    (t (if (= push 1) (guest-copy entry buffer size) (guest-copy buffer entry size))
                       (mem-write 32 (+ q (if (= push 1) 4 0)) (if (>= (+ mine 1) d2) 0 (+ mine 1)))
                       (sq-wake q)
-                      cell_ok)))))))
+                      cell_ok))))))))
 
 (defhle "cellSpurs" "cellSpursQueuePushBody" ((q u32) (buffer u32) (blocking u32))
   (sq-transfer cpu q buffer 1 0 blocking))
@@ -1027,6 +1037,11 @@
     (when (and (= (aref *ef-wait-ea* i) ef) (= (aref *ef-wait-thr* i) thr)) (return i))))
 
 (defhle "cellSpurs" "cellSpursEventFlagWait" ((ef u32) (mask u32) (mode u32))
+  (spu-shared-line ef (spurs-ef-wait cpu ef mask mode)))
+
+(defun spurs-ef-wait (cpu ef mask mode)
+  "cellSpursEventFlagWait, the flag's line held"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ef mask mode))
   (let ((dir (mem-read 8 (+ ef ef-direction))) (w (spurs-ef-waiter ef *thr-current*)))
     (cond
       ((< w ef-wait-max)
@@ -1076,4 +1091,7 @@
 (defhle "cellSpurs" "cellSpursEventFlagClear" ((ef u32) (bits u16))
   (cond ((= ef 0) cell_spurs_task_error_null_pointer)
         ((/= (logand ef 127) 0) cell_spurs_task_error_align)
-        (t (mem-write 16 (+ ef ef-events) (logand (mem-read 16 (+ ef ef-events)) (lognot bits))) cell_ok)))
+        (t (spu-shared-line ef
+             (mem-write 16 (+ ef ef-events) (logand (mem-read 16 (+ ef ef-events)) (lognot bits)))
+             0)
+           cell_ok)))

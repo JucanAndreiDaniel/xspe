@@ -57,4 +57,9 @@
   (show-word "watched count" (run-program-fw *cpu* 1000 1000 100000000 #x200 #x210 #x220 #x200))
   (show-stop)
   (show-word "watched count, one word for two SPUs" (run-program-fw *cpu* 1000 1000 100000000 #x200 #x230 #x230 #x230))
-  (show-stop))
+  (show-stop)
+  ;; G (spuhost.lisp): the three SPUs on a job guard's count while a
+  ;; thread notifies it 20000 times: 20001 - 20000 + 60000
+  (show-word "the guard's count with three SPUs" (run-program-g *cpu* 20000 20000 100000000))
+  (show-stop)
+  (show-marks))

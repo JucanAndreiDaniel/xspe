@@ -14,6 +14,11 @@
 ;;      two lines in the order the run took, each by the SPU whose mark it
 ;;      shows (the host mode's check holds the machine lock with the SPU's
 ;;      instruction, so no other check names another writer).
+;;   G  the three SPUs of F add M each to a job guard's count while a PPU
+;;      thread takes N from it through cellSpursJobGuardNotify, whose
+;;      read-modify-write takes the line's stripe (spu-shared-line), then
+;;      waits for the marks. The count must be N + 1 - N + 3M: one write
+;;      landing between a putllc's check and its store loses a step.
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -63,6 +68,22 @@
       (cmpw 27 28) (bne h-loop)
       (li 3 0) ,@(syscall 41)))
 
+  ;; the PPU side of G: r30 the data, r28 N, r27 the notifies made
+  (defparameter *ppug-asm*
+    `(main-g
+      (lis 30 4) (lwz 28 #x380 30) (li 27 0)
+      g-loop
+      (addi 3 30 #x400) ,@(hcall-in "cellSpurs" "cellSpursJobGuardNotify")
+      (addi 27 27 1) (cmpw 27 28) (bne g-loop)
+      g-wait
+      (lwz 5 #x200 30) (cmpwi 5 0) (beq g-yield)
+      (lwz 5 #x210 30) (cmpwi 5 0) (beq g-yield)
+      (lwz 5 #x220 30) (cmpwi 5 0) (bne g-done)
+      g-yield
+      ,@(syscall 43) (b g-wait)
+      g-done
+      (li 3 0) ,@(syscall 41)))
+
   ;; what LS 0xA70 holds: the stop the HLE answers as the task's system call
   (defparameter *spuh-call-asm* '((stop 0))))
 
@@ -79,6 +100,12 @@
   `(define-words ,name ,(ppu-assemble *ppuh-asm* ppuh-org)))
 (define-ppuh-program *ppuh-prog*)
 (defmacro ppuh-label (label) (asm-label *ppuh-asm* label ppuh-org))
+
+(defconstant ppug-org #x29000)
+(defmacro define-ppug-program (name)
+  `(define-words ,name ,(ppu-assemble *ppug-asm* ppug-org)))
+(define-ppug-program *ppug-prog*)
+(defmacro ppug-label (label) (asm-label *ppug-asm* label ppug-org))
 
 (defun run-program-fw (cpu n m max a0 a1 a2 watch)
   "program D with N increments a PPU thread and three SPUs adding M each,
@@ -139,3 +166,29 @@
     (spu-go slot 0))
   (sched-run cpu max)
   (mem-read 32 (+ prog-data #x310)))
+
+(defun run-program-g (cpu n m max)
+  "program G with N notifies and three SPUs adding M each, run for at most
+   MAX instructions -> the guard's count; the marks at prog-data 0x200,
+   0x210, 0x220"
+  (declare (type ppu cpu) (type (unsigned-byte 32) n m) (type (unsigned-byte 64) max))
+  (let ((guard (+ prog-data #x400)))
+    (sched-program cpu (ppug-label main-g))
+    (dotimes (i (length *ppug-prog*))
+      (mem-write 32 (+ ppug-org (* 4 i)) (aref *ppug-prog* i)))
+    (mem-write 32 (+ prog-data #x380) n)
+    ;; above N from the start: no notify finds the count at 0
+    (mem-write 32 (+ guard jg-ncount0) (+ n 1))
+    (mem-write 32 (+ guard jg-ncount1) (+ n 1))
+    (dotimes (k 3)
+      (let ((slot (spu-alloc spu-owner-none 0)))
+        (dotimes (i (length *spuf-prog*))
+          (spu-ls-put32 slot (* 4 i) (aref *spuf-prog* i)))
+        (spu-set-reg-word slot 3 #x1000)
+        (spu-set-reg-word slot 4 guard)
+        (spu-set-reg-word slot 5 m)
+        (spu-set-reg-word slot 20 (+ #x5B000000 k))
+        (spu-set-reg-word slot 21 (+ prog-data #x200 (* 16 k)))
+        (spu-go slot 0)))
+    (sched-run cpu max)
+    (mem-read 32 (+ guard jg-ncount0))))

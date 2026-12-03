@@ -34,3 +34,11 @@
 (let ((n (run-program-fw *cpu* 100 100 10000000 #x200 #x230 #x230 #x230)))
   (format t "watched count, one word for two SPUs ~D, stop ~D~%" n *sched-stop*))
 (setq *sched-quantum* 10000)
+
+;; the three SPUs on a job guard's count against a thread's notifies
+;; (spuhost.lisp, G): 501 - 500 + 3 x 500
+(setq *sched-quantum* 100)
+(let ((n (run-program-g *cpu* 500 500 10000000)))
+  (format t "the guard's count with three SPUs ~D, stop ~D~%" n *sched-stop*)
+  (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
+(setq *sched-quantum* 10000)

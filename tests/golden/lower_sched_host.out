@@ -25,3 +25,8 @@ watched count 00001B58
 stop 6 threads 4
 watched count, one word for two SPUs 00001B58
 stop 6 threads 4
+the guard's count with three SPUs 0000EA61
+stop 6 threads 1
+mark 5B000000
+mark 5B000001
+mark 5B000002

@@ -280,8 +280,10 @@
   (cond ((= guard 0) cell_spurs_job_error_null_pointer)
         ((/= (logand guard 127) 0) cell_spurs_job_error_align)
         ((= (mem-read 32 (+ guard jg-ncount0)) 0) cell_spurs_core_error_stat)
-        (t (let ((n (- (mem-read 32 (+ guard jg-ncount0)) 1)))
-             (mem-write 32 (+ guard jg-ncount0) n)
+        (t (let ((n (spu-shared-line guard
+                      (let ((v (- (mem-read 32 (+ guard jg-ncount0)) 1)))
+                        (mem-write 32 (+ guard jg-ncount0) v)
+                        v))))
              (when (= n 0)
                ;; the chain stopped on this guard goes on
                (dotimes (c jc-max)
