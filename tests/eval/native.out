@@ -12,6 +12,7 @@ getf 2 NIL NONE NIL
 endp T NIL
 find-if 4 NIL NIL
 find-if :key (2 B)
+one value: ((1 2)) ((2 . B)) (2) (((2)))
 find-if vector 2 :from-end 4 :start 4
 33000 random checks, 0 differ
 [exit 0]
