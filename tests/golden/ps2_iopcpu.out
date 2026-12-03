@@ -1,0 +1,20 @@
+iop: a read of the register 1F801450, not modelled: it reads 0
+ok spinning, not stopped
+iop: syscall 00123 at 8002007C: the kernel here takes no call that way
+ok back to the kernel with 77
+ok RAM, through kseg1, through the mirror
+ok the scratchpad
+ok a register not modelled: counted
+ok the handler ran once with its argument
+ok interrupts taken, line 3 cleared
+ok the program's registers kept across the interrupt
+ok the syscall: noted, and after it
+ok SR: IEc and Im2 again after the exceptions
+ok the EE's bus back
+ok a load in the delay slot of the return: the loaded word
+ok I_CTRL: read once, then 0
+ok I_CTRL off: a pending line does not reach Cause.IP2
+ok I_CTRL on: it does
+iop: interrupt line 5 has no handler: masked
+ok a line with no handler: masked, line 3's mask kept
+[exit 0]

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The PS2 machine (src/sys/ps2): the EE kernel HLE (DECI2 too) and the
 # INTC's interrupt on small programs, the IOP's HLE servers on hand-made
-# calls, PATH3's mask, CPCOND0, and the binary booting a disc
-# (XSPE_TEST_PS2_DISC, not registered when empty).
+# calls, PATH3's mask, CPCOND0, the IOP's R3000A on a program, and the
+# binary booting a disc (XSPE_TEST_PS2_DISC, not registered when empty).
 # Only in a build of it (XSPE_MACHINE=ps2: its CPU's accesses go through its
 # memory map, src/isa/mips/bus.lisp, which XSPE_MIPS then holds).
 if(XSPE_MACHINE STREQUAL "ps2")
@@ -18,6 +18,8 @@ xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
+# the IOP's R3000A on its memory map, a program assembled in the test
+xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)
