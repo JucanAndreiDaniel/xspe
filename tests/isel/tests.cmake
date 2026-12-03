@@ -269,3 +269,7 @@ xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE
 # the float exact cases (src/isel/fexact.lisp): facts, conditions, sampled checks in every mode,
 # and the prover's float questions
 xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp)
+# SPU single precision on x86-64 in an hle build: the float coverings proved, each plan run by the
+# x86 model on edge operands against the interpreter
+xspe_eval_test(isel_spux86f ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_SPU}
+    ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86f.lisp)

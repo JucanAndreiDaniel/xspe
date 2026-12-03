@@ -439,6 +439,51 @@ Not covered: the per-lane shifts by a register (shl, rot, rotm, rotma and
 their halfword forms: VPSLLVD, VPSRLVD and VPSRAVD are among the SDM's unread
 forms), addx, sfx, cgx, bgx, mpys, clz, cntb, xswd, absdb, and the float lanes.
 
+**Float lanes** (`x86-float-tiles`). A float form's SDM body reads MXCSR
+(its rounding, DAZ and FTZ) and sets its flags. The kit never changes MXCSR
+(docs/float.md), so a recompiled form runs under its reset value: round to
+nearest even, no DAZ or FTZ, the exceptions masked. `x86-reset-mxcsr-form`
+reads a form's `x86-fp` and `x86-fp-fma` as the core primitive in `:rne`
+(the FMA forms' negations as `fneg`), and the sums, differences, products
+and fused multiply-adds of xmm operands become `:v128` tiles with their lane
+bodies, marked `:finite`: for finite operands such a form is that primitive,
+but an infinity or a NaN may give another NaN (x86's NaN rule, its
+indefinite NaN). The lane cover binds a `:finite` tile only to binary64
+operands `double-facts` shows finite (`x86-finite-bind`), never to a whole
+register or a single lane (no facts of a single yet).
+
+A 32-bit lane map computed through binary64 (the SPU's singles: `spu-wide`,
+the operation, `spu-narrow`) is covered in 64-bit lanes
+(`x86-vec-widened-cover`): each operand's two halves zero-extended by a
+gather, the body covered at 64 bits on each, and the low words of both
+packed by two gathers and an OR. The float exact cases (docs/float.md) are
+among the lane spellings, so a product of widened singles in `:rtz` is the
+`:rne` product, a sum in `:rtz` TwoSum's step, and the narrowing's zero
+tests and comparisons the integer ones of the patterns
+(`fexact-spell-test`).
+
+The prover has no IEEE circuits: a float operation is a function of its
+operands' bits (one fresh value per application, equal operands giving equal
+results, swapped ones too for a sum or a product). A host form's result is
+free when an operand is not finite, so a plan that may feed an infinity or
+a NaN where the guest's does not is refuted; a result `double-facts` shows
+finite is constrained so. After a proof, a second question asks whether any
+input gives a host float form an operand that is not finite, and the proof
+row says the answer: `host float operands finite` is the lemma that every
+SPU value reaches the host forms finite (a widened single's exponent 255 is
+1151, not 2047), proved by the SAT for all 2^32 values of each lane. The
+guest is spelled by the exact cases first, and the row names those it used
+(`by the exact cases: exact product`): the proof holds modulo them, and
+`isel_fexact` checks each on samples in every mode.
+
+`isel_spux86f` (an hle build: no FPSCR flags) covers and proves fm, fa and
+fs, and runs each plan on edge operands (exponent 255, results past the
+single range, underflow, exponent-0 operands, truncation) with each form's
+function of the x86 model (its SDM semantics, MXCSR at its reset value),
+against the SPU interpreter; MULPS, ADDPS and SUBPS on the singles as they
+are are shown to differ there. fma, fms and fnms are open: their search
+passes 40 minutes.
+
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 
 The host layer makes tiles from any MIPS model's semantics, so the R5900

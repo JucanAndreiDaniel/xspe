@@ -1,0 +1,155 @@
+;; SPU single precision on x86-64 (src/isel/x86vec.lisp's float lanes, docs/isel.md), in an hle
+;; build (no FPSCR flags): the float instructions isel covers, each covering proved (the proof
+;; row cites the exact cases it used and whether every host float form's operands are finite
+;; for every input), then each plan run on edge operands (exponent 255, past the single range,
+;; under the smallest normal, exponent-0 operands, truncation) by the x86 model of each form (its
+;; SDM semantics, MXCSR at its reset value) against the SPU interpreter.
+(in-package :isel)
+
+;; 1. the coverings and their proofs
+;; fma, fms and fnms are left out: their search passes 40 minutes
+(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs))
+(defparameter *float-tilings* (spu-x86-search *float-names*))
+
+(defun plan-size (plan)
+  "-> the tiles of PLAN, each node once (a node it uses twice is the same
+   list), and as a tree (each use)"
+  (let ((seen (make-hash-table :test 'eq)))
+    (labels ((tree (p) (cond ((and (consp p) (eq (car p) :op)) (1+ (reduce #'+ (mapcar #'tree (cddddr p)))))
+                             ((and (consp p) (eq (car p) :static)) (+ (tree (third p)) (tree (fourth p))))
+                             (t 0)))
+             (dag (p) (cond ((and (consp p) (eq (car p) :op) (not (gethash p seen)))
+                             (setf (gethash p seen) t)
+                             (1+ (reduce #'+ (mapcar #'dag (cddddr p)))))
+                            ((and (consp p) (eq (car p) :static)) (+ (dag (third p)) (dag (fourth p))))
+                            (t 0))))
+      (values (dag plan) (tree plan)))))
+
+(let ((*print-pretty* nil))
+  (dolist (x *float-tilings*)
+    (let ((v (first (cdr x))))
+      (if v
+          (multiple-value-bind (dag tree) (plan-size (cdr (first (third v))))
+            (format t "~(~A~): cost ~D, ~D tiles (~D as a tree)~%" (car x) (first v) dag tree))
+          (format t "~(~A~): not covered~%" (car x)))))
+  (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*))
+
+;; 2. the plans on edge operands, each form run by the x86 model
+(defun x86-model-run (plan regs cpu)
+  "PLAN's 128-bit value, each tile's form run by its function on CPU (an x86
+   model: MXCSR at its reset value); REGS: alist (:reg r) -> value"
+  (cond
+    ((eq (car plan) :leaf)
+     (let ((x (second plan)))
+       (cond ((integerp x) x)
+             ((assoc x regs :test #'equal) (cdr (assoc x regs :test #'equal)))
+             ;; a lane value splatted: an integer or a constant's name
+             ((and (consp x) (eq (car x) 'vsplat) (integerp (second x))
+                   (or (integerp (third x)) (and (symbolp (third x)) (boundp (third x)) (integerp (symbol-value (third x))))))
+              (let ((k (if (integerp (third x)) (third x) (symbol-value (third x)))) (r 0))
+                (dotimes (i (floor 128 (second x)) r)
+                  (setq r (logior r (ash (ldb (byte (second x) 0) k) (* i (second x))))))))
+             (t (error "x86-model-run: a leaf it cannot value: ~S" x)))))
+    ((eq (car plan) :op)
+     (let* ((f (isa.x86:find-x86-form (second plan)))
+            (tile (x86-tile-of (second plan)))
+            (args (mapcar (lambda (a) (x86-model-run a regs cpu)) (cddddr plan)))
+            (explicit (remove-if (lambda (o) (eq (second o) :fixed)) (isa.x86:x86f-operands f)))
+            (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) explicit))
+            (next 0) (dest-reg nil)
+            (call-args
+              (loop for o in explicit
+                    collect (let ((k (position (first o) (getf tile :params))))
+                              (if (x86-imm-operand-p o)
+                                  (if k (nth k args) (error "x86-model-run: ~S's immediate ~S has no value" (second plan) (first o)))
+                                  (let ((r (incf next)))
+                                    (setf (aref (isa.x86::x86-xmm cpu) r) (if k (nth k args) 0))
+                                    (when (eq o dest) (setq dest-reg r))
+                                    r))))))
+       (unless dest-reg (error "x86-model-run: ~S writes no xmm operand" (second plan)))
+       (apply (symbol-function (isa.x86::x86-fn-name (second plan))) cpu call-args)
+       (aref (isa.x86::x86-xmm cpu) dest-reg)))
+    (t (error "x86-model-run: a plan node it does not run: ~S" (car plan)))))
+
+(defun spu-run-one (insn ra rb &optional rc)
+  "rt of INSN (rt 3, ra 1, rb 2, rc 4 when given) run by the SPU interpreter"
+  (let ((cpu (isa.spu::make-spu)))
+    (setf (aref (isa.spu::spu-gpr cpu) 1) ra (aref (isa.spu::spu-gpr cpu) 2) rb)
+    (when rc (setf (aref (isa.spu::spu-gpr cpu) 4) rc))
+    (isa.spu::spu-load-program cpu (list (if rc (list insn 3 1 2 4) (list insn 3 1 2)) '(isa.spu::stop 0)) 0)
+    (isa.spu::spu-start cpu 0)
+    (isa.spu::spu-run cpu 10)
+    (aref (isa.spu::spu-gpr cpu) 3)))
+
+(defun f32 (s e f) (logior (ash s 31) (ash e 23) f))
+(defun quad (a b c d) (logior (ash a 96) (ash b 64) (ash c 32) d))
+
+;; each pair: four lanes of ra and of rb. Exponent 255 is a large normal on the SPU, an
+;; infinity or a NaN in IEEE single; exponent 0 is a zero whatever the fraction.
+(defparameter *fm-edges*
+  (list
+   ;; exponent 255 operands: 2^128 * 1, the largest * 1, -2^128 * 1, 1.5 * 2^128 * 0.5
+   (list (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 255 0) (f32 0 255 #x400000))
+         (quad (f32 0 127 0) (f32 0 127 0) (f32 0 127 0) (f32 0 126 0)))
+   ;; products past the single range: saturated to the largest magnitude, its sign
+   (list (quad (f32 0 255 #x7FFFFF) (f32 1 255 #x7FFFFF) (f32 0 200 0) (f32 0 128 1))
+         (quad (f32 0 255 #x7FFFFF) (f32 0 128 0) (f32 1 200 0) (f32 0 255 #x7FFFFF)))
+   ;; at the top: the largest * (1 + 2^-23) saturates, 2^128 * 2 is 2^129 (past 255) saturates
+   (list (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 254 #x7FFFFF))
+         (quad (f32 0 127 1) (f32 0 128 0) (f32 0 126 #x7FFFFF) (f32 0 128 0)))
+   ;; underflow to +0, the smallest normal result, exponent-0 operands (zeros), a zero's sign
+   (list (quad (f32 0 1 0) (f32 0 64 0) (f32 0 0 5) (f32 1 0 0))
+         (quad (f32 0 1 0) (f32 0 64 0) (f32 0 200 0) (f32 0 127 0)))
+   ;; just under the smallest normal (+0), truncation of an inexact product
+   (list (quad (f32 0 64 0) (f32 0 127 #x7FFFFF) (f32 1 127 #x7FFFFF) (f32 0 63 #x7FFFFF))
+         (quad (f32 0 63 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 64 0)))))
+
+(defparameter *add-edges*
+  (list
+   ;; exponent 255 operands: the largest + itself saturates, 2^128 + 2^128 is 2^129 (saturates),
+   ;; 2^128 - 2^128 is +0, the largest + 1 truncates to the largest
+   (list (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 0 255 0) (f32 0 255 #x7FFFFF))
+         (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 1 255 0) (f32 0 127 0)))
+   ;; truncation toward zero: 1 + 2^-24, -1 - 2^-24, 1 - 2^-25 (below 1), 3 + 2^-23
+   (list (quad (f32 0 127 0) (f32 1 127 0) (f32 0 127 0) (f32 0 128 #x400000))
+         (quad (f32 0 103 0) (f32 1 103 0) (f32 1 102 0) (f32 0 104 0)))
+   ;; exponent-0 operands are zeros, a sum under the smallest normal is +0, x + -x is +0
+   (list (quad (f32 0 0 #x7FFFFF) (f32 0 1 1) (f32 1 50 #x123456) (f32 1 0 0))
+         (quad (f32 0 127 0) (f32 1 1 0) (f32 0 50 #x123456) (f32 0 0 0)))))
+
+(defun edge-check (name edges naive)
+  "NAME's plan (an SPU instruction of ra, rb and for a fused one rc) run by
+   the x86 model on EDGES ((ra rb [rc]) ...) against the interpreter, lane by
+   lane; NAIVE, an x86 form run on ra and rb as they are, for contrast"
+  (let* ((*print-pretty* nil)
+         (v (or (first (cdr (assoc name *float-tilings*)))
+                (error "edge-check: ~(~A~) has no covering to run" name)))
+         (plan (cdr (first (third v))))
+         (cpu (isa.x86::make-x86))
+         (lanes 0) (alike 0) (naive-differ 0))
+    (dolist (p edges)
+      (let* ((ra (first p)) (rb (second p)) (rc (third p))
+             (spu (spu-run-one name ra rb rc))
+             (host (x86-model-run plan (list* (cons '(:reg isa.spu::ra) ra) (cons '(:reg isa.spu::rb) rb)
+                                              (and rc (list (cons '(:reg isa.spu::rc) rc))))
+                                  cpu))
+             (plain (when naive
+                      (setf (aref (isa.x86::x86-xmm cpu) 1) ra (aref (isa.x86::x86-xmm cpu) 2) rb)
+                      (funcall (symbol-function (isa.x86::x86-fn-name naive)) cpu 1 2)
+                      (aref (isa.x86::x86-xmm cpu) 1))))
+        (dotimes (k 4)
+          (let ((s (ldb (byte 32 (* 32 k)) spu)) (h (ldb (byte 32 (* 32 k)) host)))
+            (incf lanes)
+            (if (= s h)
+                (incf alike)
+                (format t "  ~(~A~) lane ~8,'0X, ~8,'0X: interpreter ~8,'0X, plan ~8,'0X~%" name
+                        (ldb (byte 32 (* 32 k)) ra) (ldb (byte 32 (* 32 k)) rb) s h))
+            (when (and naive (/= s (ldb (byte 32 (* 32 k)) plain))) (incf naive-differ))))))
+    (format t "~(~A~) on edge operands, the plan run by the x86 model: ~D of ~D lanes as the interpreter~%"
+            name alike lanes)
+    (when naive
+      (format t "  ~(~A~) on the singles as they are (wrong): ~D of ~D lanes differ~%" naive naive-differ lanes))))
+
+(edge-check 'isa.spu::fm *fm-edges* 'isa.x86::mulps.xmm.xmm/m128)
+(edge-check 'isa.spu::fa *add-edges* 'isa.x86::addps.xmm.xmm/m128)
+(edge-check 'isa.spu::fs *add-edges* 'isa.x86::subps.xmm.xmm/m128)

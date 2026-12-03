@@ -285,7 +285,9 @@
   (defun x86-tiles ()
     (or *x86-tiles*
         (setq *x86-tiles* (append (x86-scalar-tiles)
-                                  (mapcan #'x86-tile (remove-if-not #'x86-vector-form-p (isa.x86:x86-form-list)))))))
+                                  (mapcan #'x86-tile (remove-if-not #'x86-vector-form-p (isa.x86:x86-form-list)))
+                                  ;; the float forms under MXCSR's reset value (x86vec.lisp)
+                                  (x86-float-tiles)))))
 
   (defun dump-x86-tiles ()
     "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"
@@ -601,8 +603,11 @@
 
   (defun x86-bind-target (tile var kind sub)
     "a 64-bit GPR holds (wrap 64 SUB), a 128-bit XMM holds (wrap 128 SUB):
-     sound when SUB fits or the tile only uses the operand modulo that width"
+     sound when SUB fits or the tile only uses the operand modulo that width;
+     a float tile (:finite) holds for finite operands, which only a lane
+     cover knows (X86-VEC-LANE-COVER), so a whole register is refused"
     (cond ((eq kind :space) sub)
+          ((and (getf tile :finite) (eq kind :v128)) :reject)
           ((eq kind :v128)
            (cond ((let ((w (uwidth sub))) (and w (<= w 128))) sub)
                  ((modular-only-p var (getf tile :body) 128) (simp `(wrap 128 ,sub)))
