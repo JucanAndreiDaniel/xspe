@@ -27,6 +27,11 @@
     (let ((*pure-fns* (ppu-readers)))
       (guest-writes insn assume)))
 
+  (defun ppu-effects (insn assume)
+    "GUEST-EFFECTS of PPU instruction INSN under ASSUME, in the x86-64 host's terms"
+    (guest-effects 'isa.ppc::ppu insn assume :host (isel-host :x86) :slots *ppu-slots* :files '(fpr)
+                   :extra-readers *ppu-extra-readers* :fpr-compat t))
+
   (defun ppu-guards (insn &optional (base (guest-assumptions insn)))
     "GUEST-GUARDS of INSN's PPU-WRITES under BASE"
     (guest-guards insn #'ppu-writes base))

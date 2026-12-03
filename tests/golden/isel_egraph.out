@@ -46,17 +46,20 @@ sext-sext: proved, 10 instances
 wrap-and: proved, 4 instances
 wrap-or: proved, 4 instances
 carry-out-compare: proved for operands of its width, 4 instances (wider operands: refuted)
+carry-out-zero-cin: proved, 4 instances
+add-overflow-zero-cin: proved, 4 instances
+add-overflow-sub: proved, 4 instances
 carry-out-sub: proved, 4 instances
 complement-add-is-sub: proved, 4 instances
 complement-inc-is-neg: proved, 4 instances
 wrapped-complement-add-is-sub: proved, 4 instances
 wrapped-complement-inc-is-neg: proved, 4 instances
-axioms: 53, 0 not proved
+axioms: 56, 0 not proved
 a false axiom, (a | b) & m = a | (b & m): refuted
 ~a + b + 1 and b - a: apart before saturation, one class after 5 rounds
 rlwinm's write: 4 rounds, 51 classes, 158 nodes
 rlwinm tiled over its classes: cost 1003, forms rol.r/m32.imm8 and.r/m64.r64
-cheaper: addic 3010 < 3512, proved
+cheaper: addic 3010 < 3261, proved
 cheaper: andc 251 < 502, proved
 cheaper: andc 9028 < 9530, proved
 dearer: rldicl 14292 > 11534
