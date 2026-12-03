@@ -55,10 +55,11 @@
     (or (getf c key) (error "~S: the ISA declares no ~S (DEFCONTROL)" form key))))
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) load-delay
-                                             (addr-width 64) align (insn-bytes 4) (rel-base :pc))
+                                             (addr-width 64) storage align (insn-bytes 4) (rel-base :pc))
   "declare the ISA's control flow (see the header): the places of PC, NPC and
    NNPC (with a delay slot), TAKEN (1 when a branch was taken), DELAY (0 or 1),
-   LOAD-DELAY (:reg place :value place :when test), ADDR-WIDTH, ALIGN,
+   LOAD-DELAY (:reg place :value place :when test), ADDR-WIDTH, STORAGE (the
+   places' width in the state when wider than ADDR-WIDTH), ALIGN,
    INSN-BYTES, REL-BASE (:pc, :next or :npc, or a model form giving one)"
   (declare (ignore props))
   (unless (member delay '(0 1)) (error "DEFCONTROL ~S: :delay is 0 or 1" state))
@@ -66,7 +67,7 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',state *controls*)
            '(:pc ,pc :npc ,npc :nnpc ,nnpc :taken ,taken :delay ,delay :load-delay ,load-delay
-             :addr-width ,addr-width :align ,align :insn-bytes ,insn-bytes :rel-base ,rel-base))
+             :addr-width ,addr-width :storage ,storage :align ,align :insn-bytes ,insn-bytes :rel-base ,rel-base))
      ',state))
 
 (defmacro insn-pc (&environment env)
