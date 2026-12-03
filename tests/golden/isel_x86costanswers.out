@@ -1,0 +1,15 @@
+a form: isa.x86::add.r/m64.r64 251
+again: isa.x86::add.r/m64.r64 251
+a flag pair: (:cc isa.x86::bt.r/m16.r16 isa.x86::cmovae.r64.r/m64) 752
+a carry pair: (:cfout isa.x86::bt.r/m16.r16 isa.x86::adc.r/m32.imm32) 1504
+a result in an implicit register: (:out isa.x86::imul.r/m64 isa.x86::rdx) 1506
+*cost-cpu* rebound: isa.x86::add.r/m64.r64 377
+*cost-cpu* rebound, a flag pair: (:cc isa.x86::bt.r/m16.r16 isa.x86::cmovae.r64.r/m64) 878
+*cost-cpu* back: isa.x86::add.r/m64.r64 251
+mnemonic table replaced: isa.x86::add.r/m64.r64 1003
+the table back: isa.x86::add.r/m64.r64 251
+its tile made again with one more implicit register: (:out isa.x86::imul.r/m64 isa.x86::rdx) 1757
+the tiles back: (:out isa.x86::imul.r/m64 isa.x86::rdx) 1506
+before ADD is defined again: isa.x86::add.r/m64.r64 251
+ADD defined again, a feature the model lacks: isa.x86::add.r/m64.r64 1000000
+[exit 0]

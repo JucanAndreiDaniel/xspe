@@ -514,11 +514,33 @@
           ((and (consp expr) (member (car expr) '(:slot :fpr))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
           (t (x86-cost 'isa.x86::mov.r64.imm64 kind))))
 
+  (defvar *x86-cost-answers* nil
+    "X86-COST's answers, (tables model forms answers): ANSWERS an EQUAL table from an operation to its price, kept
+     while X86-FORM-COST-UNITS' tables (X86-COST-MEMO), the model *COST-CPU* names and the forms (a form defined
+     again is pushed on *X86-FORM-LIST*) are those it was computed with")
+
+  (defun x86-cost-answers ()
+    (let ((m *x86-cost-answers*) (tables (isa.x86::x86-cost-memo)))
+      (if (and m (eq (first m) tables) (eq (second m) *cost-cpu*) (eq (third m) isa.x86::*x86-form-list*))
+          (fourth m)
+          (fourth (setq *x86-cost-answers*
+                        (list tables *cost-cpu* isa.x86::*x86-form-list* (make-hash-table :test 'equal)))))))
+
   (defun x86-cost (op kind)
+    "OP's price in the build's cost model (X86-COST-OF), kept (*X86-COST-ANSWERS*): the search asks it of the same
+     operations over and over. A :out operation's is not kept, since it reads its tile, which X86-ALL-TILES makes
+     (the prices it adds are)"
+    (declare (ignore kind))
+    (if (and (consp op) (eq (car op) :out))
+        (x86-cost-of op)
+        (let ((answers (x86-cost-answers)))
+          (multiple-value-bind (price found) (gethash op answers)
+            (if found price (setf (gethash op answers) (x86-cost-of op)))))))
+
+  (defun x86-cost-of (op)
     "OP's price in the build's cost model; a form whose r/m is memory costs a
      load (MOV r64, m64) more, unless it only has a memory form (MOVBE); a
      producer/consumer pair both, and a SETcc its MOVZX"
-    (declare (ignore kind))
     (cond
       ((and (consp op) (eq (car op) :cc))
        (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
