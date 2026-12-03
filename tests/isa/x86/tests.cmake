@@ -25,6 +25,8 @@ list(SORT x86_cost_models)
 xspe_eval_test(x86_costall ${XSPE_CORE} ${XSPE_X86} ${x86_cost_models} ${x86_t}/costall.lisp)
 # the forms under core's generic CPU model (XSPE_COST_CPU=generic, or auto on an unknown core)
 xspe_eval_test(x86_costgeneric ${XSPE_CORE} ${XSPE_X86} ${x86_t}/costgeneric.lisp)
+# the costs the search remembers are dropped when a table or the model changes under them
+xspe_eval_test(x86_costmemo ${XSPE_CORE} ${XSPE_X86} ${x86_t}/costmemo.lisp)
 
 # the cost models against their generator (ucas's sources, -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=...)
 if(XSPE_REGEN AND TARGET costgen)

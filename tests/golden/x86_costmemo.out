@@ -1,0 +1,10 @@
+first: add.r/m64.r64 znver4 251
+again: add.r/m64.r64 znver4 251
+another form: imul.r64.r/m64 znver4 1003
+another model: add.r/m64.r64 generic-cpu 377
+model registered again: add.r/m64.r64 znver4 501
+its other forms: imul.r64.r/m64 znver4 1003
+mnemonic table replaced: add.r/m64.r64 znver4 1003
+the table back: add.r/m64.r64 znver4 501
+*cost-cpu* rebound: add.r/m64.r64 generic-cpu 377
+[exit 0]
