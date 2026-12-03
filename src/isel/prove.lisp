@@ -763,6 +763,8 @@
     (let ((name (head-name x)))
       (cond
         ((null name) (unprovable "not a store" x))
+        ;; a plan node marked shared (PLAN-EXPR): its store
+        ((eq (car x) '%plan-node) (blast-store (third x) env))
         ((member (car x) '(let let*))
          (let ((new env))
            (dolist (b (second x))
@@ -1086,8 +1088,12 @@
      cover (nil) is UNCOVERED, 0 for a proof (the guards exclude it). With
      TRAPS, a tile whose trap conditions (its :traps, each 1 when it traps)
      hold sets *HOST-TRAPPED* when the expression runs."
-    (let ((memo (make-hash-table :test 'eq)))
-    (labels ((expr (plan)
+    (let ((memo (make-hash-table :test 'eq)) (uses (make-hash-table :test 'eq)))
+    (labels ((count-uses (p)
+               (cond ((or (null p) (eq (car p) :leaf)) nil)
+                     ((eq (car p) :static) (count-uses (third p)) (count-uses (fourth p)))
+                     ((= (incf (gethash p uses 0)) 1) (mapc #'count-uses (cddddr p)))))
+             (expr (plan)
                (cond
                  ((null plan) uncovered)
                  ((eq (car plan) :leaf) (second plan))
@@ -1096,6 +1102,7 @@
                  ;; a node the plan uses twice (the same list: a cover's memo
                  ;; gives one plan to equal values) is one expression, marked
                  ;; so the prover blasts it once
+                 ((< (gethash plan uses 0) 2) (tile-expr plan))
                  ((gethash plan memo))
                  (t
                   (setf (gethash plan memo) `(%plan-node ,(incf *plan-node-count*) ,(tile-expr plan))))))
@@ -1117,6 +1124,7 @@
                                       when (eq k :space)
                                         collect (cons p (expr c)))
                                 (getf tile :body))))))
+      (count-uses plan)
       (expr plan))))
 
 
