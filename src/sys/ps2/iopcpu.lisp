@@ -82,6 +82,8 @@
 (defparameter *iop-last-syscall* 0)      ; the code of the last syscall
 (defparameter *iop-intrs* 0)             ; interrupts taken
 (defparameter *iop-insns* 0)
+(declaim (type (unsigned-byte 64) *iop-ee-mark*))
+(defparameter *iop-ee-mark* 0)           ; the EE's clock the IOP has caught up to (run.lisp)
 
 ;;; ---- the memory map ----------------------------------------------------------------------------
 

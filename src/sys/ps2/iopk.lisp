@@ -409,7 +409,8 @@
       (setf (aref *iop-mod-start* (- id 1)) v)
       (when (>= *kern-log* 1)
         (say 0 "iop: module " (udec id) "'s start returned " (hex v 8)))
-      (when (= (logand v 3) 1) (iop-free (aref *iop-mod-base* (- id 1)))))
+      (when (= (logand v 3) 1) (iop-free (aref *iop-mod-base* (- id 1))))
+      (iop-loadfile-done id v))
     (iop-thread-ended 1))
   nil)
 

@@ -135,3 +135,37 @@
         (values (isa.mips:mips-assemble :r3000a (nreverse prog) 0) (nreverse relocs) labels)))))
 
 (defun irx-label (labels l) (cdr (assoc l labels)))
+
+;;; ---- a disc with IRX files -------------------------------------------------------------------
+
+(defun iso-dirent (v at lba size dirp name)
+  "an ISO 9660 directory record at AT of the vector V -> its length"
+  (let ((len (* 2 (ceiling (+ 33 (length name)) 2))))
+    (setf (aref v at) len (aref v (+ at 25)) (if dirp 2 0) (aref v (+ at 32)) (length name))
+    (dotimes (i 4)
+      (setf (aref v (+ at 2 i)) (ldb (byte 8 (* 8 i)) lba) (aref v (+ at 9 (- i))) (ldb (byte 8 (* 8 i)) lba)
+            (aref v (+ at 10 i)) (ldb (byte 8 (* 8 i)) size) (aref v (+ at 17 (- i))) (ldb (byte 8 (* 8 i)) size)))
+    (dotimes (i (length name)) (setf (aref v (+ at 33 i)) (char-code (char name i))))
+    len))
+
+(defun make-iop-disc (path files)
+  "a disc image at host PATH (the evaluator's files): a directory IOP holding FILES ((name . bytes) ...)"
+  (let* ((lba 20) (places (loop for (name . b) in files
+                                collect (prog1 (list name lba b) (incf lba (max 1 (ceiling (length b) 2048))))))
+         (v (make-array (* lba 2048) :element-type '(unsigned-byte 8) :initial-element 0)))
+    (setf (aref v (* 16 2048)) 1 (aref v (+ (* 16 2048) 6)) 1)
+    (dotimes (i 5) (setf (aref v (+ (* 16 2048) 1 i)) (char-code (char "CD001" i))))
+    (iso-dirent v (+ (* 16 2048) 156) 18 2048 t (string (code-char 0)))
+    (setf (aref v (* 17 2048)) 255)
+    (dotimes (i 5) (setf (aref v (+ (* 17 2048) 1 i)) (char-code (char "CD001" i))))
+    (let ((p (* 18 2048)))
+      (incf p (iso-dirent v p 18 2048 t (string (code-char 0))))
+      (incf p (iso-dirent v p 18 2048 t (string (code-char 1))))
+      (iso-dirent v p 19 2048 t "IOP"))
+    (let ((p (* 19 2048)))
+      (incf p (iso-dirent v p 19 2048 t (string (code-char 0))))
+      (incf p (iso-dirent v p 18 2048 t (string (code-char 1))))
+      (loop for (name l b) in places
+            do (incf p (iso-dirent v p l (length b) nil (concatenate 'string name ";1")))
+               (dotimes (i (length b)) (setf (aref v (+ (* l 2048) i)) (aref b i)))))
+    (ref-host-file-put path v)))

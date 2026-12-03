@@ -370,4 +370,8 @@
   (setf (d-ctrl) 1)
   (dmac-cpcond0)
   (setq *iop-last-module* (stage-alloc 96) *iop-last-module-len* 0)
+  ;; the IOP: its kernel, nothing of the game's on it yet
+  (iop-cpu-reset)
+  (iop-kernel-reset)
+  (setq *iop-ee-mark* 0)
   nil)

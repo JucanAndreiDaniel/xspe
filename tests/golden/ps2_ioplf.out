@@ -1,0 +1,9 @@
+ok the disc opens
+ok GOOD.IRX: no answer yet, modules on the IOP
+ok the IOP ran a hundred thousand cycles
+ok then its answer: the id, the start's 2; an RPC_END
+ok its start saw argc 2 and argv[1] "x"
+iop: bad imports nolib 1.1: no library of that name and major version: the module does not load (-200)
+ok BAD.IRX: answered at once, -200
+ok MCMAN.IRX: the HLE's answer at once (its count of modules), no module on the IOP
+[exit 0]

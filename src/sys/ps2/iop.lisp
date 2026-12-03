@@ -217,9 +217,13 @@
   (setq *fio-reply* 0)
   nil)
 
+(declaim (type (unsigned-byte 32) *sif-call-packet*))
+(defparameter *sif-call-packet* 0)        ; the call being served (flat), for a server that answers later
+
 (defun sif-call-hle (p cid)
   "the EE's call packet at flat P to a server of the HLE's (IOP-RPC)"
   (declare (type (unsigned-byte 32) p cid))
+  (setq *sif-call-packet* p)
   (let* ((sid (logxor (ram-read32 (+ p 52)) +rpc-xor+)) (fn (ram-read32 (+ p 32)))
          (send (ram-read32 (+ p 36))) (recv (ram-read32 (+ p 40))) (recv-size (ram-read32 (+ p 44))))
     (setq *iop-calls* (+ *iop-calls* 1) *iop-last-sid* sid *iop-last-fn* fn)
@@ -613,7 +617,12 @@
              (unless (= *iop-last-module* 0)
                (setq *iop-last-module-len* (cstr-len (+ args 8) 96))
                (guest-move *iop-last-module* (+ args 8) *iop-last-module-len*))
-             (when (>= *kern-log* 1) (say 0 "iop: load module " (text (+ args 8) (cstr-len (+ args 8) 252)))))
+             (when (>= *kern-log* 1) (say 0 "iop: load module " (text (+ args 8) (cstr-len (+ args 8) 252))))
+             ;; a module of the game's own runs on the IOP; LOADFILE answers when its start returns
+             (let ((r (iop-loadfile-lle args ret ret-size)))
+               (declare (type (signed-byte 32) r))
+               (cond ((= r 0) (return-from iop-rpc 0))
+                     ((< r 0) (r32 0 r) (r32 1 0) (return-from iop-rpc 1)))))
            (r32 0 (+ 1 *iop-modules*)) (r32 1 0)))
      1)
     ((and (>= sid #x80000592) (<= sid #x8000059C)) (iop-cdvd sid fn args args-size ret ret-size))

@@ -307,10 +307,13 @@
   (let ((t0 (iop-thr-id id)))
     (if (= t0 0)
         +ke-unknown-thid+
-        (let ((vals (list (aref *ithr-attr* t0) (aref *ithr-option* t0) (aref *ithr-status* t0) (aref *ithr-entry* t0)
-                          (aref *ithr-stack* t0) (aref *ithr-ssize* t0) (aref *ithr-gp* t0) (aref *ithr-iprio* t0)
-                          (aref *ithr-prio* t0) (aref *ithr-wtype* t0) (aref *ithr-wid* t0) (aref *ithr-wakeups* t0))))
-          (dotimes (k 12) (iop-mem-write32 (+ info (* 4 k)) (nth k vals)))
+        (progn
+          (iop-mem-write32 info (aref *ithr-attr* t0)) (iop-mem-write32 (+ info 4) (aref *ithr-option* t0))
+          (iop-mem-write32 (+ info 8) (aref *ithr-status* t0)) (iop-mem-write32 (+ info 12) (aref *ithr-entry* t0))
+          (iop-mem-write32 (+ info 16) (aref *ithr-stack* t0)) (iop-mem-write32 (+ info 20) (aref *ithr-ssize* t0))
+          (iop-mem-write32 (+ info 24) (aref *ithr-gp* t0)) (iop-mem-write32 (+ info 28) (aref *ithr-iprio* t0))
+          (iop-mem-write32 (+ info 32) (aref *ithr-prio* t0)) (iop-mem-write32 (+ info 36) (aref *ithr-wtype* t0))
+          (iop-mem-write32 (+ info 40) (aref *ithr-wid* t0)) (iop-mem-write32 (+ info 44) (aref *ithr-wakeups* t0))
           (dotimes (k 5) (iop-mem-write32 (+ info 48 (* 4 k)) 0))
           0))))
 

@@ -63,10 +63,15 @@ flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
 
 ## The IOP (`iop.lisp`)
 
-No IOP code runs in a game yet: the IOP's R3000A, its kernel's traps,
-loadcore's loader, threads, semaphores, event flags, interrupts and memory
-(`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`) are the first steps of the IOP
-in LLE, tested on programs and IRX files made in the tests. The EE's
+The IOP in LLE: its R3000A runs the game's own IRX modules, which
+LOADFILE loads from the disc and starts (it answers the EE when a
+module's start returns), beside the EE at an eighth of its clock; the
+kernel is HLE (`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`, `iopsif.lisp`):
+loadcore, sysclib, threads, semaphores, event flags, intrman, sysmem,
+stdio, sifcmd's RPC servers, sifman. A module importing a library the
+kernel has not does not load (-200, said); the memory card's modules
+(mcman, mcserv) stay the HLE's. Until a game's module runs there, the
+EE's SIF libraries talk to the HLE's servers below. The EE's
 SIF libraries, in the game, talk to the description: SifSetDma's
 transfers to the IOP's command buffer are commands (INIT, BIND, CALL,
 RDATA, SET_SREG, MSIFRPC's); data to other IOP addresses lands in the

@@ -157,6 +157,60 @@
                (iop-thr-load th))))
   nil)
 
+;;; ---- LOADFILE's loads ------------------------------------------------------------------------
+
+;; The modules kept HLE by their .iopmod name: the memory card's, whose RPC the HLE's MCSERV answers
+(defun iop-module-kept-hle (name)
+  (declare (type (unsigned-byte 32) name))
+  (or (bytes= name "mcman") (bytes= name "mcserv")))
+
+(defun iop-loadfile-lle (args ret ret-size)
+  "LOADFILE's load (function 0, its arguments at flat ARGS: the path at +8, the arguments' size at +0 and
+   them at +260) of a module of the game's: loaded and started on the IOP -> 0, the call answered when its start
+   returns (IOP-LOADFILE-DONE); a kernel error, the module not loaded; 1, a module the HLE stands for"
+  (declare (type (unsigned-byte 32) args ret ret-size))
+  (let ((path (+ args 8)))
+    (declare (type (unsigned-byte 32) path))
+    (when (or (bytes= path "rom0:") (/= (cd-lookup path (cstr-len path 252)) 0))
+      (return-from iop-loadfile-lle 1))
+    (let* ((mark *stage-top*) (size *iso-file-size*) (elf (stage-alloc size)) (id 0) (k 32))
+      (declare (type (signed-byte 32) id) (type (unsigned-byte 32) size elf k))
+      (cd-read-bytes *iso-file-lba* 0 size elf)
+      ;; the .iopmod's name: the module's
+      (let ((phoff (ram-read32 (+ elf 28))) (name 0))
+        (declare (type (unsigned-byte 32) phoff name))
+        (dotimes (i (ram-read16 (+ elf 44)))
+          (when (= (ram-read32 (+ elf phoff (* 32 i))) #x70000080)
+            (setq name (+ elf (ram-read32 (+ elf phoff (* 32 i) 4)) 26))))
+        (when (and (/= name 0) (iop-module-kept-hle name))
+          (setq *stage-top* mark)
+          (return-from iop-loadfile-lle 1)))
+      (setq id (iop-load-module elf size))
+      (setq *stage-top* mark)
+      (when (< id 0) (return-from iop-loadfile-lle id))
+      (setq *iop-lle-on* 1)
+      (dotimes (j 32) (when (and (= k 32) (= (aref *call-used* j) 0)) (setq k j)))
+      (if (or (= k 32) (= *sif-call-packet* 0))
+          (say 0 "iop: no room to keep LOADFILE's call for module " (udec id) ": the EE gets no answer")
+          (let ((p *sif-call-packet*))
+            (setf (aref *call-used* k) 4 (aref *call-srv* k) 0 (aref *call-fn* k) id (aref *call-recv* k) ret
+                  (aref *call-rsize* k) ret-size (aref *call-w1* k) (ram-read32 (+ p 4))
+                  (aref *call-w4* k) (ram-read32 (+ p 16)) (aref *call-w5* k) (ram-read32 (+ p 20))
+                  (aref *call-w6* k) (ram-read32 (+ p 24)) (aref *call-w7* k) (ram-read32 (+ p 28)))))
+      (iop-start-module id path (cstr-len path 252) (+ args 260) (min (ram-read32 args) 252))
+      0)))
+
+(defun iop-loadfile-done (id v)
+  "module ID's start returned V: LOADFILE's call that loaded it answered, the id and V"
+  (declare (type (unsigned-byte 32) id v))
+  (dotimes (k 32)
+    (when (and (= (aref *call-used* k) 4) (= (aref *call-fn* k) id))
+      (let ((r (aref *call-recv* k)))
+        (when (and (/= r 0) (>= (aref *call-rsize* k) 8)) (ram-write32 r id) (ram-write32 (+ r 4) v)))
+      (setf (aref *call-rsize* k) 0)
+      (iop-rpc-answer k 0)))
+  nil)
+
 ;;; ---- sifcmd and sifman -----------------------------------------------------------------------
 
 (defun iop-queue-index (qd)
