@@ -74,6 +74,7 @@ typedef struct frame {
 	L tag;          /* block/tagbody: liveness cell; catch: catch tag */
 	struct frame *prev;
 	size_t sp;
+	L stk;          /* the evaluator's stack as a non-local exit to this frame leaves it */
 	L *err_restore; /* unused */
 } frame;
 
@@ -159,9 +160,34 @@ static L fenv_lookup(L fenv, L name)
 
 L code_pkg;
 
+/* ENV for a closure, which may outlive the forms that pushed its bindings on the evaluator's stack:
+ * those bindings are copied to the heap, and the stack's own list is made to reach the copies, so
+ * that an assignment made on either side is seen by both */
+static L env_to_heap(L env)
+{
+	L head = NIL, tail = NIL, e;
+	for (e = env; in_estk(e); e = CDR(e)) {
+		L c;
+		if (in_estk(CAR(e)))
+			CAR(e) = estk_copy(CAR(e));
+		c = cons(CAR(e), NIL);
+		if (tail == NIL)
+			head = c;
+		else
+			CDR(tail) = c;
+		tail = c;
+	}
+	if (tail == NIL)
+		return e;
+	CDR(tail) = e;
+	return head;
+}
+
 static L mk_closure(L name, L params, L body, L env, L fenv)
 {
-	L o = obj_new(K_FN);
+	L o;
+	env = env_to_heap(env);
+	o = obj_new(K_FN);
 	o->u.fn.pkg = code_pkg ? code_pkg : cur_pkg()->obj;
 	o->u.fn.name = name;
 	o->u.fn.params = params;
@@ -219,7 +245,7 @@ static L bind_var(L var, L val, L env)
 		bind_special(var, val);
 		return env;
 	}
-	return cons(cons(var, val), env);
+	return estk_cons(estk_cons(var, val), env);
 }
 
 static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form);
@@ -269,7 +295,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 		}
 		if (x == S_REST || x == S_BODY) {
 			p = CDR(p);
-			env = bind_pattern(CAR(p), args, env, fenv, form);
+			env = bind_pattern(CAR(p), estk_copy(args), env, fenv, form);
 			rest_args = args;
 			have_rest = 1;
 			state = REST;
@@ -333,7 +359,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 				var = car(CDR(var));
 			} else
 				kw = keyword_of(var);
-			keys_seen = cons(kw, keys_seen);
+			keys_seen = estk_cons(kw, keys_seen);
 			v = find_key(rest_args, kw, &found);
 			env = bind_pattern(var, found ? v : eval(init, env, fenv), env, fenv, form);
 			if (svar)
@@ -352,7 +378,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 		}
 	}
 	if (p != NIL) { /* dotted lambda list: (a b . rest) */
-		env = bind_var(p, args, env);
+		env = bind_var(p, estk_copy(args), env);
 		have_rest = 1;
 	}
 	if (have_key) {
@@ -416,7 +442,7 @@ L apply_lisp(L fn, L args)
 	}
 	if (fn->kind == K_FN) {
 		size_t save_sp = sp;
-		L save_pkg = code_pkg;
+		L save_pkg = code_pkg, stk = estk_top;
 		L env, r;
 		int ms;
 		L ml;
@@ -427,6 +453,7 @@ L apply_lisp(L fn, L args)
 		ms = mv_set;
 		ml = mv_list;
 		unbind_to(save_sp);
+		estk_release(stk);
 		code_pkg = save_pkg;
 		mv_set = ms;
 		mv_list = ml;
@@ -492,7 +519,7 @@ static L call_macro(L mfn, L form, L fenv)
 {
 	/* a macro function is a closure over a macro lambda list */
 	size_t save_sp = sp;
-	L save_menv = macro_env_arg;
+	L save_menv = macro_env_arg, stk = estk_top;
 	L env, r;
 	/* &environment is the call site's: its local macros (MACROLET) */
 	macro_env_arg = fenv;
@@ -500,6 +527,7 @@ static L call_macro(L mfn, L form, L fenv)
 	macro_env_arg = save_menv;
 	r = eval_body(parse_body(mfn->u.fn.body, NULL, NULL), env, mfn->u.fn.fenv);
 	unbind_to(save_sp);
+	estk_release(stk);
 	return r;
 }
 
@@ -620,7 +648,7 @@ static L eval_args(L args, L env, L fenv)
 {
 	L head = NIL, tail = NIL;
 	for (; CONSP(args); args = CDR(args)) {
-		L c = cons(eval(CAR(args), env, fenv), NIL);
+		L c = estk_cons(eval(CAR(args), env, fenv), NIL);
 		if (tail == NIL)
 			head = c;
 		else
@@ -663,7 +691,7 @@ static void set_var(L sym, L val, L env, L form)
 static L eval_let(L form, L env, L fenv, int seq)
 {
 	L bindings = car(CDR(form)), body = CDR(CDR(form));
-	L newenv = env;
+	L newenv = env, stk = estk_top;
 	size_t save_sp = sp;
 	L r;
 	L pending = NIL; /* parallel let: evaluate all, then bind */
@@ -681,7 +709,7 @@ static L eval_let(L form, L env, L fenv, int seq)
 		if (seq)
 			newenv = bind_var(var, val, newenv);
 		else
-			pending = cons(cons(var, val), pending);
+			pending = estk_cons(estk_cons(var, val), pending);
 	}
 	if (!seq)
 		for (pending = nreverse(pending); CONSP(pending); pending = CDR(pending))
@@ -691,6 +719,7 @@ static L eval_let(L form, L env, L fenv, int seq)
 		int ms = mv_set;
 		L ml = mv_list;
 		unbind_to(save_sp);
+		estk_release(stk);
 		mv_set = ms;
 		mv_list = ml;
 	}
@@ -705,19 +734,22 @@ static L eval_block(L form, L env, L fenv)
 	fr.kind = FR_BLOCK;
 	fr.prev = top_frame;
 	fr.sp = sp;
+	fr.stk = estk_top;
 	cell = mk_exit_cell(&fr);
 	fr.tag = cell;
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
+		estk_release(fr.stk);
 		cell->u.i.w[0] = 0;
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
 	}
-	r = eval_body(CDR(CDR(form)), cons(cons(cons(S_BLOCK_MARK, name), cell), env), fenv);
+	r = eval_body(CDR(CDR(form)), estk_cons(estk_cons(estk_cons(S_BLOCK_MARK, name), cell), env), fenv);
 	top_frame = fr.prev;
+	estk_release(fr.stk);
 	cell->u.i.w[0] = 0;
 	return r;
 }
@@ -726,7 +758,7 @@ static L eval_tagbody(L form, L env, L fenv)
 {
 	frame fr;
 	L body = CDR(form), p, cell;
-	L newenv = env;
+	L newenv = env, stk = estk_top;
 	volatile L start;
 	int idx = 0;
 	fr.kind = FR_TAGBODY;
@@ -736,12 +768,14 @@ static L eval_tagbody(L form, L env, L fenv)
 	fr.tag = cell;
 	for (p = body; CONSP(p); p = CDR(p), idx++)
 		if (!CONSP(CAR(p)))
-			newenv = cons(cons(cons(S_TAG_MARK, CAR(p)), cons(cell, p)), newenv);
+			newenv = estk_cons(estk_cons(estk_cons(S_TAG_MARK, CAR(p)), estk_cons(cell, p)), newenv);
+	fr.stk = estk_top;
 	start = body;
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
+		estk_release(fr.stk);
 		if (pending_target != &fr) {
 			cell->u.i.w[0] = 0;
 			continue_unwind();
@@ -753,6 +787,7 @@ static L eval_tagbody(L form, L env, L fenv)
 		if (CONSP(CAR(p)))
 			eval(CAR(p), newenv, fenv);
 	top_frame = fr.prev;
+	estk_release(stk);
 	cell->u.i.w[0] = 0;
 	(void)pending_go;
 	mv_set = 0;
@@ -767,10 +802,12 @@ static L eval_catch(L form, L env, L fenv)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.tag = eval(car(CDR(form)), env, fenv);
+	fr.stk = estk_top;
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
+		estk_release(fr.stk);
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
@@ -798,6 +835,7 @@ static L eval_unwind_protect(L form, L env, L fenv)
 	fr.kind = FR_UNWIND;
 	fr.prev = top_frame;
 	fr.sp = sp;
+	fr.stk = estk_top;
 	fr.tag = NIL;
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
@@ -807,6 +845,7 @@ static L eval_unwind_protect(L form, L env, L fenv)
 		L ml = mv_list;
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
+		estk_release(fr.stk);
 		eval_body(CDR(CDR(form)), env, fenv);
 		pending_target = target;
 		pending_val = val;
@@ -868,7 +907,7 @@ static L eval_macrolet(L form, L env, L fenv)
 static L eval_mvb(L form, L env, L fenv)
 {
 	L vars = car(CDR(form)), vals, v;
-	L newenv = env;
+	L newenv = env, stk = estk_top;
 	size_t save_sp = sp;
 	L r;
 	mv_set = 0;
@@ -883,6 +922,7 @@ static L eval_mvb(L form, L env, L fenv)
 		int ms = mv_set;
 		L ml = mv_list;
 		unbind_to(save_sp);
+		estk_release(stk);
 		mv_set = ms;
 		mv_list = ml;
 	}
@@ -1054,7 +1094,7 @@ L eval(L form, L env, L fenv)
 		}
 	}
 	{
-		L fn, args, r;
+		L fn, args, r, stk = estk_top;
 		if (SYMBOLP(op)) {
 			L local = fenv_lookup(fenv, op);
 			if (local)
@@ -1070,6 +1110,7 @@ L eval(L form, L env, L fenv)
 		args = eval_args(CDR(form), env, fenv);
 		cur_call_form = form;
 		r = apply_fn(fn, args);
+		estk_release(stk);
 		ctil_cur_form = save;
 		return r;
 	}
@@ -1193,7 +1234,7 @@ static L p_destructure_values(L args, L form)
 		tail = cell;
 	}
 	unbind_to(save_sp);
-	return out;
+	return out; /* its call site gives the bindings back */
 }
 
 static L p_fn_name_sym(L args, L form)
@@ -1211,10 +1252,20 @@ static void eval_roots(void)
 	}
 }
 
+/* (%estack-depth): how many conses of the evaluator's stack are in use (tests/eval/estack.lisp:
+ * every form gives back what it pushed) */
+static L p_estack_depth(L args, L form)
+{
+	(void)args;
+	(void)form;
+	return mk_int64((int64_t)(estk_top - estk));
+}
+
 void eval_prims_init(void);
 void eval_prims_init(void)
 {
 	defprim("%DESTRUCTURE-VALUES", p_destructure_values, 3, 3);
+	defprim("%ESTACK-DEPTH", p_estack_depth, 0, 0);
 	defprim("%FN-NAME-SYM", p_fn_name_sym, 1, 1);
 	gc_root(&mv_list);
 	gc_root(&pending_val);
