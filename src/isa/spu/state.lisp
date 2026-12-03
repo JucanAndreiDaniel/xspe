@@ -134,7 +134,7 @@
 ;;; control flow (topic 4): the step sets npc to pc + 4, runs the
 ;;; instruction, then moves pc to npc; branch targets are LS addresses,
 ;;; word aligned (the 0x3FFFC mask)
-(defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :align 4 :insn-bytes 4 :rel-base :pc)
+(defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :storage 32 :align 4 :insn-bytes 4 :rel-base :pc)
 
 ;;; memory (topic 8): the 256 KiB local store is a per-SPU wrapping secondary
 ;;; space, big-endian, 18-bit addresses. :instances is how many SPUs a machine
