@@ -1,0 +1,7 @@
+ok the initialisation is answered
+ok init, 8 bytes: the version and four dots
+ok the initialisation is answered
+ok init, 4 bytes: the version alone
+ok the initialisation is answered
+ok init, another version
+[exit 0]

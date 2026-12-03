@@ -50,6 +50,8 @@
 (defparameter *iop-modules* 0)            ; modules "loaded"
 (defparameter *iop-calls* 0)
 (defparameter *iop-unknown* 0)
+(declaim (type (unsigned-byte 32) *iop-fileio-version*))
+(defparameter *iop-fileio-version* 1000)  ; FILEIO's version: the console's own modules' (Play!'s default)
 
 (defun sif-get-reg (r)
   (declare (type (unsigned-byte 32) r))
@@ -193,14 +195,27 @@
 (defparameter *fd-pos* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fd-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 
+(defun fileio-say-version (ret ret-size)
+  "FILEIO's version as its initialisation answers it to flat RET (RET-SIZE bytes): the four digits, then
+   \"....\" in an 8-byte answer (\"1000....\"; Play!'s Iop_FileIo.cpp)"
+  (declare (type (unsigned-byte 32) ret ret-size))
+  (let ((v *iop-fileio-version*))
+    (dotimes (i (min ret-size 8))
+      (ram-write8 (+ ret i) (if (< i 4)
+                                (+ 48 (mod (floor v (case i (0 1000) (1 100) (2 10) (t 1))) 10))
+                                46))))
+  nil)
+
 (defun iop-fileio (fn args ret ret-size)
-  "FILEIO (#x80000001), the old protocol (Play!'s FileIoHandler1000): 0 open(flags, name), 1
-   close(fd), 2 read(fd, ee buffer, size), 3 write(fd, ee buffer, size), 4 lseek(fd, offset, whence),
-   12 getstat (stat, name) -> 1 (answered). Descriptors 1 and 2, and those of tty:, are the TTY: a
-   write's bytes go to the console as they are, as the PS3's sys_tty_write does; a disc file takes
-   no write (-5, EIO, as [PS2SDK] cdvdman.c's cdrom device answers one)"
+  "FILEIO (#x80000001). #xFF, its initialisation, answers the module's version as text, which the EE's library
+   compares with its own. The old protocol (Play!'s FileIoHandler1000): 0 open(flags, name), 1 close(fd), 2
+   read(fd, ee buffer, size), 3 write(fd, ee buffer, size), 4 lseek(fd, offset, whence), 12 getstat(stat, name)
+   -> 1 (answered). Descriptors 1 and 2, and those of tty:, are the TTY: a write's bytes go to the console as they
+   are, as the PS3's sys_tty_write does; a disc file takes no write (-5, EIO, as [PS2SDK] cdvdman.c's cdrom device
+   answers one)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (case fn
+    (#xFF (unless (= ret 0) (fileio-say-version ret ret-size)))
     (0 (let ((name (+ args 4)))
          (if (bytes= name "tty")                                                       ; tty:, tty0:
              (let ((fd 0))

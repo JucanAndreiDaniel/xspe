@@ -62,7 +62,7 @@ DMA interrupt. Every bind succeeds. Servers:
 
 | Server | What |
 |---|---|
-| `#x80000001` FILEIO | open/close/read/lseek/getstat of `cdrom0:` files (the old protocol, Play!'s FileIoHandler1000) |
+| `#x80000001` FILEIO | its init answers the module's version (`1000....`, which the EE's library compares with its own); open/close/read/lseek/getstat of `cdrom0:` files (the old protocol, Play!'s FileIoHandler1000) |
 | `#x80000003` | the IOP heap: allocations |
 | `#x80000006` LOADFILE | modules "load" (logged; their servers are HLE or answer 0); its init answers the version `2710` |
 | `#x80000592`-`#x8000059C` CDVDFSV | init, disk type (CD or DVD from the image), status, reads to EE memory, SearchFile, disk ready |
