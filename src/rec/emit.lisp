@@ -351,7 +351,9 @@
       (progn (rec-store-u64 (rec-pc-off) pc)
              (rec-store-u64 (rec-npc-off) pc)))
   (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 n)
-  (rec-emit-epilogue))
+  (rec-emit-epilogue)
+  ;; the block's 128-bit constants, after its last instruction (vec.lisp)
+  (rec-pool-flush))
 
 (defun rec-emit-fallback (pc i insn)
   "guest instruction I of the block (at PC, the word INSN) through the
