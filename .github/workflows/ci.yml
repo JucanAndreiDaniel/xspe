@@ -37,11 +37,13 @@ jobs:
           - {machine: ps3, timeout: 50}
           - {machine: ps1, timeout: 30}
           - {machine: ps2, timeout: 40}
+    # the caches live outside the checkout: a path inside it would read as a source to suite-set.py in the change's
+    # tree and not in its base's
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ci/ccache
+      CCACHE_DIR: ${{ github.workspace }}/../ci/ccache
       CCACHE_MAXSIZE: 500M
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/.ci/cpm
-      XSPE_DEPS_CACHE: ${{ github.workspace }}/.ci/deps
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/../ci/cpm
+      XSPE_DEPS_CACHE: ${{ github.workspace }}/../ci/deps
       # the GPU tests on lavapipe, Mesa's Vulkan on the CPU
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
       # tests left out until their issue is decided: the PS4 GPU goldens differ from what lavapipe and RADV draw (#64)
@@ -63,15 +65,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            .ci/cpm
-            .ci/deps
+            ${{ github.workspace }}/../ci/cpm
+            ${{ github.workspace }}/../ci/deps
           key: deps-${{ runner.os }}-${{ hashFiles('cpmfile.json', 'cmake/ffmpeg.cmake', 'cmake/deps_cache.cmake') }}
           restore-keys: deps-${{ runner.os }}-
 
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: .ci/ccache
+          path: ${{ github.workspace }}/../ci/ccache
           key: ccache-${{ matrix.machine }}-${{ github.sha }}
           restore-keys: ccache-${{ matrix.machine }}-
 
@@ -80,14 +82,14 @@ jobs:
       - name: Fetch the pinned Vulkan headers
         run: |
           read -r repo version hash < <(python3 -c 'import json; v = json.load(open("cpmfile.json"))["vulkan-headers"]; print(v["repo"], v["version"], v["hash"])')
-          dir=.ci/cpm/vulkan-headers-$version
+          dir=$(realpath -m "$CPM_SOURCE_CACHE/vulkan-headers-$version")
           if [ ! -f "$dir/include/vulkan/vulkan.h" ]; then
             mkdir -p "$dir"
-            curl -sSfL -o .ci/vkh.tar.gz "https://github.com/$repo/archive/$version.tar.gz"
-            echo "$hash  .ci/vkh.tar.gz" | sha512sum -c -
-            tar -xzf .ci/vkh.tar.gz -C "$dir" --strip-components=1 && rm .ci/vkh.tar.gz
+            curl -sSfL -o "$dir.tar.gz" "https://github.com/$repo/archive/$version.tar.gz"
+            echo "$hash  $dir.tar.gz" | sha512sum -c -
+            tar -xzf "$dir.tar.gz" -C "$dir" --strip-components=1 && rm "$dir.tar.gz"
           fi
-          echo "VULKAN_INCLUDE=$PWD/$dir/include" >> "$GITHUB_ENV"
+          echo "VULKAN_INCLUDE=$dir/include" >> "$GITHUB_ENV"
 
       - name: Configure the change and its base
         env:
