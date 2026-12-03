@@ -343,12 +343,7 @@
          ", native " (udec rec:*rec-native*) ", interpreted " (udec rec:*rec-fallback*)
          ", code cache full " (udec rec:*rec-resets*))
     (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
-    (unless (= rec:*rec-resets* 0)
-      (say 1 "run: code cache resets: region full " (udec rec::*rec-resets-region*)
-           " (at the last, " (udec (floor rec::*rec-reset-used* 1048576)) " MiB of "
-           (udec (floor rec::*rec-region-limit* 1048576)) " used), table full " (udec rec::*rec-resets-table*)
-           " (" (udec rec::*rec-reset-held*) " blocks of " (udec rec::+rec-held-max+) "), a local code table full "
-           (udec rec::*rec-resets-local*)))
+    (when (>= *fmt-verbose* 1) (rec::rec-say-cache))
     (unless (= rec:*rec-lock-waits* 0)
       (say 1 "run: translations that waited for another thread's " (udec rec:*rec-lock-waits*)))
     (unless (= (rec::lcode-entered) 0)

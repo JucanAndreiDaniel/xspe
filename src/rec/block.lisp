@@ -217,6 +217,24 @@
   (setq *rec-resets* (+ *rec-resets* 1))
   (rec-reset))
 
+(defun rec-say-cache ()
+  "the code cache's lines of a run's summary: the resets by cause with the
+   numbers of the last of each, when there was one, and the room in use at
+   the end, which tells a run with no reset how near one it came"
+  (unless (= *rec-resets* 0)
+    (host-write-string "run: code cache resets: region full ") (host-write-udec *rec-resets-region*)
+    (host-write-string " (at the last, ") (host-write-udec (floor *rec-reset-used* 1024))
+    (host-write-string " KiB used of ") (host-write-udec (floor (min *rec-region-limit* +code-size+) 1024))
+    (host-write-string "), table full ") (host-write-udec *rec-resets-table*)
+    (host-write-string " (") (host-write-udec *rec-reset-held*) (host-write-string " blocks of ")
+    (host-write-udec +rec-held-max+) (host-write-string "), a local code table full ")
+    (host-write-udec *rec-resets-local*) (host-newline))
+  (host-write-string "run: code cache at the end: region ") (host-write-udec (floor (host-code-used) 1024))
+  (host-write-string " KiB used of ") (host-write-udec (floor (min *rec-region-limit* +code-size+) 1024))
+  (host-write-string ", table ") (host-write-udec *rec-held*) (host-write-string " blocks of ")
+  (host-write-udec +rec-held-max+) (host-newline)
+  nil)
+
 (defun rec-no-room-p (len local)
   "the translation lock held: can a block of LEN bytes (LOCAL as
    rec-full-cause's) not go in? Then the translation drops it, its cause kept
