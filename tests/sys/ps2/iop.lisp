@@ -8,7 +8,8 @@
 ;;;; open, and 2200's answers to a buffer of the EE's with a SIF command; an
 ;;;; IOP reset sets FILEIO's and LOADFILE's versions from the image it loads
 ;;;; (each module's ident, else the image's name), which their
-;;;; initialisations answer.
+;;;; initialisations answer; the run's summary keeps the last module loaded
+;;;; and the last call.
 
 (in-package :sys.ps2)
 
@@ -224,6 +225,21 @@
   (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP16.IMG;1")
   (check "reset: no image, the console's FILEIO" (reset "rom0:UDNL") 1000))
 
+(defun summary ()
+  "what the run's summary names: the last module LOADFILE loaded, the last RPC call"
+  (setq *iop-last-module* (stage-alloc 96) *iop-last-module-len* 0 *iop-modules* 0)
+  (ram-fill +args+ 512 0)
+  (ram-put-text (+ +args+ 8) "cdrom0:\\IOP\\SIO2MAN.IRX;1")
+  (iop-rpc #x80000006 0 +args+ 512 +ret+ 8)
+  (check "LOADFILE's load: counted, its path kept" (list *iop-modules* (ram-text *iop-last-module* *iop-last-module-len*))
+         (list 1 "cdrom0:\\IOP\\SIO2MAN.IRX;1"))
+  ;; a CALL packet (#x8000000A): function 12 of server #x80001300
+  (ram-fill #x40000 64 0)
+  (ram-write32 #x40000 56) (ram-write32 #x40008 #x8000000A) (ram-write32 #x40020 12)
+  (ram-write32 #x40034 (logxor #x80001300 #xACACACAC))
+  (sif-command #x40000)
+  (check "a call: its server and function kept" (list *iop-last-sid* *iop-last-fn*) (list #x80001300 12)))
+
 (defun iop-main ()
   (stage-reset)
   (setq *kern-log* 0)
@@ -236,6 +252,7 @@
   (old-protocol 2100 8)
   (new-protocol)
   (resets)
+  (summary)
   (setq *iop-fileio-version* 1000 *fio-reply* 0)
   nil)
 

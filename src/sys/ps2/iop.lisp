@@ -53,6 +53,11 @@
 (declaim (type (unsigned-byte 32) *iop-fileio-version* *fio-reply* *fio-said*))
 (defparameter *iop-fileio-version* 1000)  ; FILEIO's version: the console's own modules' (Play!'s default),
                                           ; or the one in the image an IOP reset loaded
+(declaim (type (unsigned-byte 32) *iop-last-module* *iop-last-module-len* *iop-last-sid* *iop-last-fn*))
+(defparameter *iop-last-module* 0)        ; a copy of the last module path LOADFILE loaded (flat; 0: none yet)
+(defparameter *iop-last-module-len* 0)
+(defparameter *iop-last-sid* 0)           ; the last RPC call: its server and function, for the run's summary
+(defparameter *iop-last-fn* 0)
 (declaim (type (unsigned-byte 32) *iop-loadfile-version*))
 (defparameter *iop-loadfile-version* 0)   ; LOADFILE's, from the image an IOP reset loaded; 0: the console's own
 (defparameter *fio-reply* 0)              ; where FILEIO's newer protocol puts its answers (flat; 0: not given)
@@ -230,7 +235,7 @@
       (#x8000000A
        (let* ((sid (logxor (ram-read32 (+ p 52)) +rpc-xor+)) (fn (ram-read32 (+ p 32)))
               (send (ram-read32 (+ p 36))) (recv (ram-read32 (+ p 40))) (recv-size (ram-read32 (+ p 44))))
-         (setq *iop-calls* (+ *iop-calls* 1))
+         (setq *iop-calls* (+ *iop-calls* 1) *iop-last-sid* sid *iop-last-fn* fn)
          (when (>= *kern-log* 2)
            (say 0 "sif: call " (hex sid 8) " fn " (hex fn 4) " send " (udec send) " recv " (hex recv 8) " "
                 (udec recv-size)))
@@ -584,6 +589,9 @@
          (progn
            (when (= fn 0)
              (setq *iop-modules* (+ *iop-modules* 1))
+             (unless (= *iop-last-module* 0)
+               (setq *iop-last-module-len* (cstr-len (+ args 8) 96))
+               (guest-move *iop-last-module* (+ args 8) *iop-last-module-len*))
              (when (>= *kern-log* 1) (say 0 "iop: load module " (text (+ args 8) (cstr-len (+ args 8) 252)))))
            (r32 0 (+ 1 *iop-modules*)) (r32 1 0)))
      1)

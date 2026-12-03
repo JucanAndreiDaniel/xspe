@@ -369,4 +369,5 @@
   ;; games start channels without writing D_CTRL
   (setf (d-ctrl) 1)
   (dmac-cpcond0)
+  (setq *iop-last-module* (stage-alloc 96) *iop-last-module-len* 0)
   nil)

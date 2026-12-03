@@ -66,4 +66,6 @@ iop: reset with cdrom0:\IOP\OTHER.IMG;1: no FILEIO version in the image or its n
 ok reset: no version anywhere, the console's FILEIO
 ok LOADFILE: the console's own
 ok reset: no image, the console's FILEIO
+ok LOADFILE's load: counted, its path kept
+ok a call: its server and function kept
 [exit 0]

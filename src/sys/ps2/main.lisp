@@ -83,6 +83,12 @@
          " test1 " (hex (aref (isa.gs:gsm-reg g) #x47) 8) " xyoffset1 " (hex (aref (isa.gs:gsm-reg g) #x18) 16))
     (say 0 "run: todo calls " (udec *kern-todo*) ", unknown calls " (udec *kern-unknown*)
          ", iop calls " (udec sys.ps2::*iop-calls*) ", iop servers without HLE " (udec sys.ps2::*iop-unknown*))
+    (if (= sys.ps2::*iop-modules* 0)
+        (say 0 "run: iop modules loaded 0")
+        (say 0 "run: iop modules loaded " (udec sys.ps2::*iop-modules*) ", the last "
+             (text sys.ps2::*iop-last-module* sys.ps2::*iop-last-module-len*)))
+    (unless (= sys.ps2::*iop-calls* 0)
+      (say 0 "run: iop last call: server " (hex sys.ps2::*iop-last-sid* 8) " function " (hex sys.ps2::*iop-last-fn* 8)))
     (host-write-string "run: virtual ")
     (say-hundredths (floor (* (clock-usec) 100) 1000000))
     (host-write-string " s, real ")
