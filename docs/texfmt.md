@@ -163,6 +163,7 @@ buffer's memory (a frame the CPU drew), through the texture cache.
 |---|---|
 | `rsx_plan` | every RSX format's plan per use (host, transform, cost, mapping) |
 | `lower_texfmt` | derived conversions on known guest words, Morton round trips, texture registers decoded, level offsets, as C |
+| `present_swapcopy` | the copy that swaps guest bytes for uploads and write-back, against its byte-by-byte reference: every swap size from 0 to 9, sizes and alignments, the bytes past the last whole group left as they were |
 | `present_texgpu` | on the device: every RSX texture format sampled, swizzled textures, a remap, render to texture, write-back, five vertex formats |
 
 ## Open

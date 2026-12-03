@@ -35,6 +35,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "swapcopy.h"       /* swap_copy: guest bytes to host bytes, every n reversed */
 #include "vklimits.h"       /* this build's Vulkan limits, features, extensions (<build>/gen) */
 
 #ifdef CTIL_HAVE_SDL3
@@ -1388,18 +1389,6 @@ void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t laye
 	c.imageExtent.height = height;
 	c.imageExtent.depth = depth ? depth : 1;
 	vkCmdCopyBufferToImage(P.cb, P.up_buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-}
-
-static void swap_copy(uint8_t *to, const uint8_t *from, uint32_t bytes, uint32_t swap)
-{
-	uint32_t i, k;
-	if (swap < 2) {
-		memcpy(to, from, bytes);
-		return;
-	}
-	for (i = 0; i + swap <= bytes; i += swap)
-		for (k = 0; k < swap; k++)
-			to[i + k] = from[i + swap - 1 - k];
 }
 
 /* BYTES of guest memory at EA into the upload buffer at OFFSET, every SWAP bytes reversed (0, 1: none) */
