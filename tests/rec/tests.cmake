@@ -52,7 +52,7 @@ set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/p
 xspe_lower_run(rec_spuvec rec_spuvec ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BUILD} ${rec_spu} ${rec_t}/spuvec.lisp)
 # the same emitters' bytes decoded and compared with their plans' forms
 # the same on the single-precision instructions alone, in an hle build (no FPSCR flags): fm, fa and fs
-# on random states and on every pair of edge lanes
+# and fma on random states and on every pair of edge lanes, with squares and a result over an operand
 xspe_lower_run(rec_spuvecf rec_spuvecf ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_SPU}
     ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_t}/spufloat.lisp
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp

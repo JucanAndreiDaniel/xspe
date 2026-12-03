@@ -324,42 +324,55 @@
    which are numbers on the SPU")
 
 (defun check-float-edges (insn what)
-  "INSN (rt 3, ra 4, rb 5) on every pair of *edges*' lanes, four pairs a run,
-   recompiled against interpreted"
+  "INSN (its operands among r4, r5 and r6) on every pair of *edges*' lanes
+   in r4 and r5, four pairs a run, r6's lanes moving through the edges
+   too, recompiled against interpreted"
   (declare (type u32 insn))
-  (let ((bad 0))
-    (declare (type u32 bad))
+  (let ((bad 0) (guarded 0))
+    (declare (type u32 bad guarded))
     (dotimes (i 16)
       (dotimes (q 4)
-        (let ((ra 0) (rb 0))
-          (declare (type (unsigned-byte 128) ra rb))
+        (let ((ra 0) (rb 0) (rc 0))
+          (declare (type (unsigned-byte 128) ra rb rc))
           (dotimes (l 4)
             (setq ra (logior (wrap 128 (ash ra 32)) (aref *edges* i))
-                  rb (logior (wrap 128 (ash rb 32)) (aref *edges* (+ (* 4 q) l)))))
+                  rb (logior (wrap 128 (ash rb 32)) (aref *edges* (+ (* 4 q) l)))
+                  rc (logior (wrap 128 (ash rc 32)) (aref *edges* (logand (+ i (* 5 q) (* 3 l)) 15)))))
           (setf (aref *block* 0) insn)
           (setq *block-n* 1)
           (init *a* 33)
           (init *b* 33)
           (setf (aref (spu-gpr *a*) 4) ra (aref (spu-gpr *b*) 4) ra
-                (aref (spu-gpr *a*) 5) rb (aref (spu-gpr *b*) 5) rb)
+                (aref (spu-gpr *a*) 5) rb (aref (spu-gpr *b*) 5) rb
+                (aref (spu-gpr *a*) 6) rc (aref (spu-gpr *b*) 6) rc)
           (spu-step *a*)
           (let ((ran (run-block *b*)))
-            (unless (and (= ran 1) (same-p))
-              (when (< bad 4) (say-difference insn ran))
-              (setq bad (+ bad 1)))))))
+            (cond ((= ran 99) (setq guarded (+ guarded 1)))
+                  ((and (= ran 1) (same-p)))
+                  (t (when (< bad 4) (say-difference insn ran))
+                     (setq bad (+ bad 1))))))))
     (host-write-string what) (host-write-string ", 256 pairs of edge lanes in 64 runs: ")
-    (if (= bad 0)
-        (host-write-string "same")
-        (progn (host-write-dec bad) (host-write-string " runs DIFFERENT")))
+    (cond ((= guarded 64) (host-write-string "not native (a guard on its fields)"))
+          ((and (= bad 0) (= guarded 0)) (host-write-string "same"))
+          (t (host-write-dec bad) (host-write-string " runs DIFFERENT, ")
+             (host-write-dec guarded) (host-write-string " not native")))
     (host-newline)
-    (when (> bad 0) (setq *fails* (+ *fails* 1)))))
+    (unless (or (= guarded 64) (and (= bad 0) (= guarded 0))) (setq *fails* (+ *fails* 1)))))
 
 (defmacro check-floats ()
+  "each float instruction with an emitter: its operands apart, a square
+   (ra = rb), and the result over an operand (rt = ra)"
   `(progn
-     ,@(loop for name in '(isa.spu::fm isa.spu::fa isa.spu::fs)
+     ,@(loop for name in '(isa.spu::fm isa.spu::fa isa.spu::fs isa.spu::fma isa.spu::fms isa.spu::fnms)
              when (assoc name *tilings*)
-               collect `(check-float-edges ,(isa-encode 'spu name :rt 3 :ra 4 :rb 5)
-                                           ,(string-downcase (symbol-name name))))))
+               append (let ((rc (and (member 'isa.spu::rc (mapcar #'first (insn-fields (find-insn 'spu name))))
+                                     (list :rc 6)))
+                            (n (string-downcase (symbol-name name))))
+                        (list `(check-float-edges ,(apply #'isa-encode 'spu name :rt 3 :ra 4 :rb 5 rc) ,n)
+                              `(check-float-edges ,(apply #'isa-encode 'spu name :rt 3 :ra 4 :rb 4 rc)
+                                                  ,(format nil "~A, ra = rb" n))
+                              `(check-float-edges ,(apply #'isa-encode 'spu name :rt 4 :ra 4 :rb 5 rc)
+                                                  ,(format nil "~A, rt = ra" n)))))))
 
 (defmacro say-unfit ()
   `(progn (host-write-string ,(format nil "covered by isel, no variant fits the scratch registers: ~D~{ ~(~A~)~}"

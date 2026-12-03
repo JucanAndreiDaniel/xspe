@@ -3,4 +3,4 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (setq *spu-x86-tilings* (spu-x86-search (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs))))
+  (setq *spu-x86-tilings* (spu-x86-search (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma))))
