@@ -89,8 +89,12 @@
                          ((and l (>= l 0) (< h (ash 1 52))) (setq z (min z k)))
                          (t (return nil))))))))
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
-          ;; a sign changed: the same magnitude
+          ;; a sign changed: the same magnitude (fneg and fabs, or the forms they expand to)
           ((and (consp x) (member (car x) '(fneg fabs)) (eq (second x) :f64)) (double-facts (third x)))
+          ((and (consp x) (member (car x) '(logxor logand)) (= (length x) 3)
+                (let ((k (if (eq (car x) 'logxor) (ash 1 63) (1- (ash 1 63)))))
+                  (or (eql (third x) k) (eql (second x) k))))
+           (double-facts (if (integerp (second x)) (third x) (second x))))
           ;; an exact product (FEXACT-PRODUCT): significands of 53-za and 53-zb
           ;; bits make one of at most 106-za-zb, so za+zb-53 trailing zeros; the
           ;; biased exponent is ea+eb-1023, or one more when the product carries

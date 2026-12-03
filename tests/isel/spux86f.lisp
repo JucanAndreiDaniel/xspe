@@ -7,8 +7,7 @@
 (in-package :isel)
 
 ;; 1. the coverings and their proofs
-;; fms and fnms are left out: no covering yet
-(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma))
+(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -173,3 +172,5 @@
 (edge-check 'isa.spu::fa *add-edges* 'isa.x86::addps.xmm.xmm/m128)
 (edge-check 'isa.spu::fs *add-edges* 'isa.x86::subps.xmm.xmm/m128)
 (edge-check 'isa.spu::fma *fma-edges* nil)
+(edge-check 'isa.spu::fms *fma-edges* nil)
+(edge-check 'isa.spu::fnms *fma-edges* nil)
