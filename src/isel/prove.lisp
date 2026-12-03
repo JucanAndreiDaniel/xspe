@@ -482,11 +482,23 @@
     "the address of byte J of an access at A: (wrap ADDR-BITS (+ a j))"
     (bv-low (bv-add a (bv-const j) 0 (1+ addr-bits)) addr-bits))
 
+  (defun space-address (a)
+    "a byte address of a declared space of 2^bits bytes, as the 64 bits the
+     host's addresses of it have"
+    (bv-low a 64))
+
   (defun mem-value (n addr big-endian &key (addr-bits 32) (space :flat))
-    "the N-bit value at ADDR in memory SPACE"
+    "the N-bit value at ADDR in memory SPACE: byte J at ADDR + J wrapped to
+     ADDR-BITS. In a space of 2^bits bytes (SPACE an integer) the guest's
+     accesses wrap there (ADDR-BITS its bits) and the host's do not (ADDR-BITS
+     64): a host access is the guest's only where it provably stays inside"
     (let* ((k (floor n 8)) (v (make-array (1+ n) :initial-element 0)))
       (dotimes (j k v)
-        (let ((b (mem-byte (byte-address addr j addr-bits) space)) (pos (if big-endian (- k 1 j) j)))
+        (let ((b (mem-byte (if (integerp space)
+                               (space-address (byte-address addr j addr-bits))
+                               (byte-address addr j addr-bits))
+                           space))
+              (pos (if big-endian (- k 1 j) j)))
           (dotimes (i 8) (setf (svref v (+ (* 8 pos) i)) (svref b i)))))))
 
   (defun head-name (x) (and (consp x) (symbolp (car x)) (symbol-name (car x))))
@@ -637,8 +649,9 @@
                 (sp (third args))
                 (addr-bits (cond ((eq sp :wide) 64) ((integerp sp) sp) (t nil))))
            (unless (and n addr-bits) (unprovable "a variable access width or space" x))
-           (mem-value n (bv-low (blast (second args) env addr-bits) addr-bits)
-                      nil :addr-bits addr-bits :space sp)))
+           ;; the host's access is linear: [base + addr], no wrap at the space's end
+           (mem-value n (bv-low (blast (second args) env 64) 64)
+                      nil :addr-bits 64 :space sp)))
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any value
@@ -651,7 +664,9 @@
 
   (defun blast-body (forms env need)
     (let ((v (bv-const 0)))
-      (dolist (f forms v) (setq v (blast f env need)))))
+      ;; a declaration says nothing of the value (VMAP's lane types)
+      (dolist (f forms v)
+        (unless (and (consp f) (eq (car f) 'declare)) (setq v (blast f env need))))))
 
   (defun blast-ash (x c env need)
     (let ((k (const-int c nil)))
@@ -694,9 +709,11 @@
                                             (<= (logxor 1 (bv-lt b a)))
                                             (t (logxor 1 (bv-lt a b)))))))
               (if (and (eq op '/=) (cddr vs)) (unprovable "/= of more than two" x) r)))
-           ;; EQL of two integers (CASE's test) is =: the prover's values are integers
+           ;; EQL of two integers (CASE's test) is =: the prover's values are integers, a
+           ;; CASE key quoted
            ((and (eq op 'eql) (= (length args) 2))
-            (let ((vs (blast-args args env nil))) (bv-eq (first vs) (second vs))))
+            (flet ((key (a) (if (and (consp a) (eq (car a) 'quote) (integerp (second a))) (second a) a)))
+              (let ((vs (blast-args (mapcar #'key args) env nil))) (bv-eq (first vs) (second vs)))))
            ((eq op 'zerop) (bv-zerop (blast (car args) env nil)))
            ((eq op 'plusp) (let ((v (blast (car args) env nil)))
                              (aig-and (logxor 1 (svref v (1- (length v)))) (logxor 1 (bv-zerop v)))))
@@ -759,7 +776,7 @@
            (unless (and n bits) (unprovable "a variable store width or space" x))
            (values
             (loop for j below k
-                  collect (cons (byte-address a j bits)
+                  collect (cons (space-address (byte-address a j bits))
                                 (let ((pos (if be (- k 1 j) j)))
                                   (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
             bits)))
@@ -768,10 +785,10 @@
                 (addr-bits (cond ((eq sp :wide) 64) ((integerp sp) sp) (t nil)))
                 (k (and n (floor n 8))))
            (unless (and n addr-bits) (unprovable "a variable store width or space" x))
-           (let ((a (bv-low (blast (third x) env addr-bits) addr-bits)) (v (blast (fourth x) env n)))
+           (let ((a (bv-low (blast (third x) env 64) 64)) (v (blast (fourth x) env n)))
              (values
               (loop for j below k
-                    collect (cons (byte-address a j addr-bits)
+                    collect (cons (byte-address a j 64)
                                   (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 j) i)) 0)))))
               sp))))
         (t (unprovable "not a store" x)))))
@@ -924,14 +941,21 @@
                  (t
                   (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
                     (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
+                    ;; a space operand names a memory, it is no value: written into the body
                     `(let ,(loop for p in (getf tile :params)
                                  for k in (fourth plan)
                                  for c in (cddddr plan)
-                                 collect (list p (funcall operand k (expr c))))
+                                 unless (eq k :space)
+                                   collect (list p (funcall operand k (expr c))))
                        ,@(when (and traps (getf tile :traps))
                            `((when (or ,@(mapcar (lambda (tr) `(= ,tr 1)) (getf tile :traps)))
                                (setq *host-trapped* t))))
-                       ,(getf tile :body)))))))
+                       ,(sublis (loop for p in (getf tile :params)
+                                      for k in (fourth plan)
+                                      for c in (cddddr plan)
+                                      when (eq k :space)
+                                        collect (cons p (expr c)))
+                                (getf tile :body))))))))
       (expr plan)))
 
   ;; ---- reports ---------------------------------------------------------------------
