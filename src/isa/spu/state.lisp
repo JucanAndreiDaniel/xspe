@@ -109,6 +109,9 @@
            (type (unsigned-byte 128) value))
   (dotimes (i nbytes)
     (setf (ls-byte (+ addr i)) (ldb (byte 8 (* 8 (- nbytes 1 i))) value)))
+  ;; the local store's write hook (defmem spu below): every write into the
+  ;; LS from the SPU's side says its range once
+  (spu-mem-wrote cpu addr nbytes)
   nil)
 
 ;; (ls-read n addr) / (ls-write n addr value): n-bit big-endian LS access,

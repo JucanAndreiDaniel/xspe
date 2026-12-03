@@ -29,7 +29,12 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
   (`(wrap 32 (ash x n))`, `(ash x (- n))`): counts that reach the width give
   0 (or the sign fill), whatever a host does with oversized shifts.
 * **Local store**: every address wraps modulo 256 KiB; quadword accesses mask
-  with `0x3FFF0`, branch targets with `0x3FFFC`.
+  with `0x3FFF0`, branch targets with `0x3FFFC`. Every write into it from
+  the SPU's side (the stores' `set-mem`, `spu-ls-store`, which `ls-write`
+  is, and the MFC's get, list get and getllar) ends with the space's write
+  hook `(spu-mem-wrote cpu addr nbytes)` (`defmem spu`), once per write:
+  nothing here, and the recompiler's table of LS code (`src/rec/lcode.lisp`)
+  when the build has one (test `spu_lswrite`).
 * **Single precision**: exponent 255 is ordinary (no inf/NaN), denormal
   operands are 0, results below 2^-126 are +0, every result is truncated,
   zero results are +0, overflow saturates to `sign|0x7FFFFFFF`.

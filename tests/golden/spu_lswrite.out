@@ -1,0 +1,9 @@
+ran 4 status 2
+store, load: 02000+16
+ran 15 status 2
+get, put: 01000+32
+ran 11 status 2
+getllar, putllc: 04000+128
+ran 9 status 2
+getl: 05000+16 05010+32
+[exit 0]
