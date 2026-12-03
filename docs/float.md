@@ -232,10 +232,26 @@ trailing zero fraction bits and its exponent range:
   is the nearest-even sum moved one unit toward the exact sum by the sign of
   TwoSum's error (P2's `fdir` rule as an expression of the core primitives,
   all in `:rne`); `:rdn` is left out for the -0 of x + -x.
+* a fused multiply-add whose product is exact (`fexact-product`) is the sum
+  of that product, rounded once: `(ffma :f64 rm a b c)` is
+  `(fadd :f64 rm (fmul :f64 :rne a b) c)`;
+* a difference is the sum of the negated subtrahend (IEEE 754 defines it so):
+  `(fsub :f64 rm a b)` is `(fadd :f64 rm a (fneg :f64 b))`;
+* the sign-bit spellings (`fbits-alternatives`): `fsign` is bit 63, `fzero-p`
+  is the 63 magnitude bits all zero, and `flt` of two patterns not negative
+  and finite (a `(wrap 63 d)` of a `d` whose facts show it finite, or such a
+  constant) is the order of the integers they are.
 
-`isel_fexact` checks both on sampled operands in every mode against the
+The facts carry through a sign operation (`fneg`, `fabs`: the same
+magnitude) and an exact product (significands of 53-za and 53-zb bits make
+one of at most 106-za-zb, so za+zb-53 trailing zeros; the biased exponent is
+ea+eb-1023, one more with a carry), so a widened single's product is known
+finite and its narrowing's comparisons read as integer ones.
+
+`isel_fexact` checks each on sampled operands in every mode against the
 reference primitives, and that each condition is needed (the same rules on
-plain doubles, or with the step the other way, differ).
+plain doubles, or with the step the other way, differ), and the product's
+facts against the products themselves.
 
 ## Tests
 

@@ -63,3 +63,63 @@
   (format t "  no step at all (wrong): ~D of 300 differ~%"
           (count-differences `(fadd :f64 :rtz ,*wide-x* ,*wide-y*) `(fadd :f64 :rne ,*wide-x* ,*wide-y*)
                              singles '(x y))))
+
+;; 3. the cases the x86 float lanes use: a fused multiply-add of an exact product is
+;; the sum of that product; a difference is the sum of the negated subtrahend; the
+;; sign-bit spellings of a sign, a zero test and an order; the facts of an exact product
+(defparameter *wide-z* (macroexpand-1 '(isa.spu::spu-wide z)))
+
+(defun count-differences-n (a b tuples vars)
+  "how many of TUPLES (values of VARS) give A and B different values"
+  (let ((fa (eval `(function (lambda ,vars ,a)))) (fb (eval `(function (lambda ,vars ,b)))) (n 0))
+    (dolist (p tuples n)
+      (unless (eql (apply fa p) (apply fb p)) (incf n)))))
+
+(defun low-zero-count (x) (if (= x 0) 52 (min 52 (1- (integer-length (logand x (- x)))))))
+
+(let* ((*print-pretty* nil)
+       (triples (loop repeat 300 collect (list (sample-single) (sample-single) (sample-single))))
+       (dtriples (loop repeat 300 collect (list (sample-double) (sample-double) (sample-double))))
+       (fma `(ffma :f64 :rtz ,*wide-x* ,*wide-y* ,*wide-z*))
+       (alt (fexact-alternatives fma)))
+  (format t "a fused multiply-add of widened singles has ~D alternative: ~S~%"
+          (length alt) (and alt (list (car (first alt)) (car (fourth (first alt))))))
+  (dolist (rm '(:rtz :rup :rdn :rne))
+    (format t "fused multiply-add in ~(~A~) = the sum of the product, widened singles: ~D of 300 differ~%" rm
+            (count-differences-n `(ffma :f64 ,rm ,*wide-x* ,*wide-y* ,*wide-z*)
+                                 (first (fexact-alternatives `(ffma :f64 ,rm ,*wide-x* ,*wide-y* ,*wide-z*)))
+                                 triples '(x y z))))
+  (format t "  plain doubles (the condition broken): ~D alternatives; the same rule differs on ~D of 300~%"
+          (length (fexact-alternatives '(ffma :f64 :rtz d e g)))
+          (count-differences-n '(ffma :f64 :rtz d e g) '(fadd :f64 :rtz (fmul :f64 :rne d e) g) dtriples '(d e g)))
+  (dolist (rm '(:rtz :rup :rdn))
+    (format t "difference in ~(~A~) = the sum of the negated subtrahend, plain doubles: ~D of 300 differ~%" rm
+            (count-differences-n `(fsub :f64 ,rm d e) (first (fexact-alternatives `(fsub :f64 ,rm d e)))
+                                 dtriples '(d e g))))
+  (format t "  the sum of the subtrahend itself (wrong): ~D of 300 differ~%"
+          (count-differences-n '(fsub :f64 :rtz d e) '(fadd :f64 :rtz d e) dtriples '(d e g)))
+  ;; the sign-bit spellings, on doubles with zeros among them
+  (let ((ds (loop repeat 300 collect (list (if (= (rnd 2) 0) (ash (rbit) 63) (sample-double))
+                                           (if (= (rnd 2) 0) (ash (rbit) 63) (sample-double)) 0)))
+        (wx `(wrap 63 ,*wide-x*)) (wy `(wrap 63 ,*wide-y*)))
+    (format t "sign = bit 63: ~D of 300 differ; zero test = the magnitude bits zero: ~D of 300 differ~%"
+            (count-differences-n '(fsign :f64 d) (first (fexact-alternatives '(fsign :f64 d))) ds '(d e g))
+            (count-differences-n '(b2i (fzero-p :f64 d)) `(b2i ,(first (fexact-alternatives '(fzero-p :f64 d))))
+                                 ds '(d e g)))
+    (format t "order of two widened singles' magnitudes = their patterns' order: ~D alternative, ~D of 300 differ~%"
+            (length (fexact-alternatives `(flt :f64 ,wx ,wy)))
+            (count-differences-n `(flt :f64 ,wx ,wy) (first (fexact-alternatives `(flt :f64 ,wx ,wy)))
+                                 triples '(x y z)))
+    (format t "  of signed doubles (the condition broken): ~D alternatives; the patterns' order differs on ~D of 300~%"
+            (length (fexact-alternatives '(flt :f64 d e)))
+            (count-differences-n '(flt :f64 d e) '(b2i (< d e)) ds '(d e g))))
+  ;; the facts of an exact product, against the products themselves
+  (multiple-value-bind (z lo hi) (double-facts `(fmul :f64 :rtz ,*wide-x* ,*wide-y*))
+    (let ((fp (eval `(function (lambda (x y) (fmul :f64 :rne ,*wide-x* ,*wide-y*))))) (bad 0))
+      (dolist (p triples)
+        (let ((v (funcall fp (first p) (second p))))
+          (unless (or (= (ldb (byte 63 0) v) 0)
+                      (and (>= (low-zero-count (ldb (byte 52 0) v)) z) (<= lo (ldb (byte 11 52) v) hi)))
+            (incf bad))))
+      (format t "product of widened singles: ~D trailing zeros, exponents ~D..~D; ~D of 300 products outside~%"
+              z lo hi bad))))
