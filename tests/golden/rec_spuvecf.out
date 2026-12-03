@@ -1,21 +1,21 @@
-fa: 2 of 2 same (1 sample not native: a guard on its fields)
-fs: 2 of 2 same (1 sample not native: a guard on its fields)
-fm: 2 of 2 same (1 sample not native: a guard on its fields)
-fma: 2 of 2 same (1 sample not native: a guard on its fields)
+fa: 3 of 3 same
+fs: 3 of 3 same
+fm: 3 of 3 same
+fma: 3 of 3 same
 fm recompiled against fa interpreted: differs
 fa recompiled against fs interpreted: differs
 fs recompiled against fm interpreted: differs
 fm, 256 pairs of edge lanes in 64 runs: same
-fm, ra = rb, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
-fm, rt = ra, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
+fm, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fm, rt = ra, 256 pairs of edge lanes in 64 runs: same
 fa, 256 pairs of edge lanes in 64 runs: same
-fa, ra = rb, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
-fa, rt = ra, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
+fa, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fa, rt = ra, 256 pairs of edge lanes in 64 runs: same
 fs, 256 pairs of edge lanes in 64 runs: same
-fs, ra = rb, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
-fs, rt = ra, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
+fs, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fs, rt = ra, 256 pairs of edge lanes in 64 runs: same
 fma, 256 pairs of edge lanes in 64 runs: same
-fma, ra = rb, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
-fma, rt = ra, 256 pairs of edge lanes in 64 runs: not native (a guard on its fields)
+fma, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fma, rt = ra, 256 pairs of edge lanes in 64 runs: same
 covered by isel, no variant fits the scratch registers: 0
 failures: 0
