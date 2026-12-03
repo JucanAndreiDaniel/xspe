@@ -214,4 +214,6 @@ lqa: proved
 stqa: proved
 spu -> x86-64: 13 coverings, 13 proved, 0 refuted, 0 unknown, 0 unsupported
 spu -> x86-64: 0 proved only under the variant's register numbers
+canon of lanes from their index: VMAP
+  with an ISA's macro in the body: VLANES-BE
 [exit 0]

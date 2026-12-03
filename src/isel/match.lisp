@@ -117,14 +117,17 @@
            (let ((top (1- (floor total w))) (i (canon i)))
              (list 'lane-le w (canon v) (if (integerp i) (- top i) (list '- top i))))))
         ;; lanes made from their index: a map over the vector holding each
-        ;; lane's index, so that lane i of the result is the body at i
+        ;; lane's index, so that lane i of the result is the body at i; only
+        ;; for a body in the core vocabulary (a state read an ISA's macro
+        ;; makes, as the R5900's (vf r l) of VU0, stays inside the form)
         ((and (string= op "VLANES-BE") (integerp (second form)) (consp (third form))
-              (= (length (third form)) 1) (null (cddddr form)))
+              (= (length (third form)) 1) (null (cddddr form)) (core-vocabulary-p (fourth form)))
          (let* ((w (second form)) (n (floor 128 w)) (iota 0))
            (dotimes (k n) (setq iota (logior iota (ash k (* w (- n 1 k))))))
            (list 'vmap w (list 'lambda (third form) (canon (fourth form))) iota)))
         ((and (string= op "VLANES-LE") (integerp (second form)) (integerp (third form))
-              (= (* (second form) (third form)) 128) (consp (fourth form)) (= (length (fourth form)) 1))
+              (= (* (second form) (third form)) 128) (consp (fourth form)) (= (length (fourth form)) 1)
+              (core-vocabulary-p (fifth form)))
          (let* ((w (second form)) (iota 0))
            (dotimes (k (third form)) (setq iota (logior iota (ash k (* w k)))))
            (list 'vmap w (list 'lambda (fourth form) (canon (fifth form))) iota)))
@@ -191,6 +194,28 @@
              `(logior ,(third a) ,(ash 1 n)))
             ((string= name "FNEG") `(logxor ,a ,(ash 1 n)))
             (t (macroexpand-1 form)))))
+
+  (defun core-vocabulary-p (x)
+    "is every operator X calls Common Lisp's, core's or isel's (a leaf such
+     as (:reg r) counts as one), so that X says all it reads? An ISA's macro
+     may read state no leaf names"
+    (cond ((atom x) t)
+          ((keywordp (car x)) t)
+          ((eq (car x) 'quote) t)
+          ((and (eq (car x) 'lambda) (consp (cdr x))) (every #'core-vocabulary-p (cddr x)))
+          ;; the special forms whose lists are no calls: bindings, clauses
+          ((and (member (car x) '(let let*)) (consp (cdr x)) (listp (second x)))
+           (and (every (lambda (b) (or (atom b) (core-vocabulary-p (second b)))) (second x))
+                (every #'core-vocabulary-p (cddr x))))
+          ((eq (car x) 'cond)
+           (every (lambda (c) (and (listp c) (every #'core-vocabulary-p c))) (cdr x)))
+          ((eq (car x) 'case)
+           (and (core-vocabulary-p (second x))
+                (every (lambda (c) (and (consp c) (every #'core-vocabulary-p (cdr c)))) (cddr x))))
+          ((and (symbolp (car x))
+                (member (symbol-package (car x)) (list (find-package :cl) (find-package :core) (find-package :isel))))
+           (every #'core-vocabulary-p (cdr x)))
+          (t nil)))
 
   (defun canon (form)
     (if (and (consp form) (member (car form) '(let let*)) (listp (second form)))

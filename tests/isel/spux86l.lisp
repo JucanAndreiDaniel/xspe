@@ -104,3 +104,12 @@
           (and (x86-weakly-ordered-p (isa.x86:find-x86-form 'isa.x86::movdqa.xmm/m128.xmm)) t))
   (print-spu-x86 0 names)
   (print-spu-x86-proofs names))
+
+;; 7. a lane body CANON reads as a map over the lane index only when it is in the core
+;; vocabulary: an ISA's macro may read state no leaf names (the R5900's (vf r l) of VU0)
+(let ((*print-pretty* nil))
+  (format t "canon of lanes from their index: ~S~%"
+          (car (canon '(vlanes-be 8 (i) (let ((c (lane-be 8 (:reg isa.spu::rc) i)))
+                                          (cond ((= (logand c 3) 0) (lane-be 8 (:reg isa.spu::ra) i)) (t 0)))))))
+  (format t "  with an ISA's macro in the body: ~S~%"
+          (car (canon '(vlanes-be 8 (i) (isa.spu::lane-mask 8 (logbitp i 5)))))))
