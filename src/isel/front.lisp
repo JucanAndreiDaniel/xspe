@@ -458,12 +458,16 @@
               (*prove-isa* isa)
               (memos (make-hash-table :test 'equal))
               (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
+              ;; the guest's tiles, chosen once: the cover asks for them at every node
               (*tile-source* (let ((source (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*))
-                                   (narrow (and (not (eq strategy :synth)) (host-entry host :narrow-tiles nil))))
-                               (lambda () (guest-tiles isa source :slots sl :files fl :narrow narrow)))))
+                                   (narrow (and (not (eq strategy :synth)) (host-entry host :narrow-tiles nil)))
+                                   (mine nil))
+                               (lambda ()
+                                 (or mine (setq mine (guest-tiles isa source :slots sl :files fl :narrow narrow)))))))
           (loop for insn in (isa-insn-list isa)
                 when (or (null names) (member (insn-name insn) names))
                   collect (let ((*field-widths* (guest-field-widths isa insn))
+                                (*uwidth-memo* (make-hash-table :test 'equal))
                                 (*synth-cache* (make-hash-table :test 'equal)))
                             (cons (insn-name insn)
                                   (search-variants insn front
