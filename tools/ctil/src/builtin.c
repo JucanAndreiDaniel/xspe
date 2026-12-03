@@ -878,7 +878,9 @@ static struct native {
 	       {"EG-TERM", eg_native_term, 0, NULL},
 	       {"EG-OP-CLASSES", eg_native_op_classes, 0, NULL},
 	       {"EMATCH", eg_native_ematch, 0, NULL},
-	       {"TMATCH", eg_native_tmatch, 0, NULL}};
+	       {"TMATCH", eg_native_tmatch, 0, NULL},
+	       /* src/isel/synth.lisp's (synth.c) */
+	       {"SYNTH-ENUMERATE", synth_native_enumerate, 0, NULL}};
 
 static int natives_on = 1;
 

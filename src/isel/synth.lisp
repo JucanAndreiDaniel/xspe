@@ -427,6 +427,10 @@
                                          (note tile args (+ base (first v)) (apply-tile tile args)))))))))))))))
       (stable-sort found #'< :key #'car)))
 
+  ;; the evaluator runs a C version of it (ctil's src/synth.c): the same candidates in the same order, the same
+  ;; plans; the Lisp stays what the lowering compiles and what ECL runs
+  #+ctil (%native-eval 'synth-enumerate)
+
   (defun synth-cover (spec width &key fields widths pins test prove)
     "-> cost and plan computing the low WIDTH bits of guest expression SPEC,
      proved by PROVE (a function plan -> (:proved) / (:refuted cex) / ...),

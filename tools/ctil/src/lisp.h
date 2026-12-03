@@ -380,6 +380,12 @@ L eg_native_term(L fn, L args, L form);
 L eg_native_op_classes(L fn, L args, L form);
 L eg_native_ematch(L fn, L args, L form);
 L eg_native_tmatch(L fn, L args, L form);
+/* synth.c's */
+L synth_native_enumerate(L fn, L args, L form);
+/* special bindings from C */
+size_t special_mark(void);
+void special_bind(L sym, L val);
+void special_unbind_to(size_t mark);
 L apply_lisp(L fn, L args);
 L macroexpand_1(L form, L fenv, int *expanded);
 L macroexpand(L form, L fenv);

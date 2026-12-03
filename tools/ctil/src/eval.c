@@ -64,6 +64,11 @@ static void unbind_to(size_t to)
 	}
 }
 
+/* the special bindings for C code (natives): bind, and undo back to a mark */
+size_t special_mark(void) { return sp; }
+void special_bind(L sym, L val) { bind_special(sym, val); }
+void special_unbind_to(size_t mark) { unbind_to(mark); }
+
 /* ---- non-local exits -------------------------------------------------------- */
 
 enum { FR_BLOCK, FR_TAGBODY, FR_CATCH, FR_UNWIND };
