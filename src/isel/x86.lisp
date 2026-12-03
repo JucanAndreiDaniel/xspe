@@ -99,7 +99,9 @@
                      (t (cons (car x) (mapcar (lambda (y) (walk y nil)) (cdr x)))))))
       (walk e nil)))
 
-  (defvar *x86-tiles* nil)
+  (defvar *x86-tiles* nil
+    "the tiles of every form, made once per process, or set by the build's file (<build>/gen/x86tiles.lisp,
+     cmake/x86tiles.lisp: making them samples every flag pair)")
 
   (defun x86-weakly-ordered-p (f)
     "a non-temporal or direct store (MOVNTI, MOVDIRI, ...): the same value,
@@ -322,6 +324,16 @@
     (or *x86-tiles*
         (setq *x86-tiles* (append (mapcan #'x86-tile (isa.x86:x86-form-list)) (x86-cc-tiles) (x86-carry-tiles)
                                   (remove-if-not #'x86-out-emitted-p (x86-out-tiles))))))
+
+  (defun dump-x86-tiles ()
+    "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"
+    (let ((ts (x86-tiles)) (*print-pretty* nil))
+      (format t ";;;; x86tiles.lisp - the x86-64 tiles of this build's forms (cmake/x86tiles.lisp). GENERATED.~%")
+      (format t "(in-package :isel)~%")
+      (let ((*package* (find-package :keyword)))
+        (format t "(setq isel::*x86-tiles* '")
+        (prin1 ts)
+        (format t ")~%"))))
 
   ;; ---- tiles for the search only ---------------------------------------------------
   ;; Forms whose meaning the search and the prover can use. The recompiler

@@ -24,8 +24,20 @@ elseif(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # the PPU -> x86-64 plans, searched once per change of what they depend on
     # (cmake/isplans.cmake) and loaded before the recompiler makes its emitters
     if("ppcx86" IN_LIST xspe_isel_host_pairs)
+        # the x86-64 tiles they are searched with, made once (cmake/x86tiles.lisp): making them
+        # samples every flag pair
+        set(kit_tiles ${XSPE_GEN_DIR}/x86tiles.lisp)
+        set(kit_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+        add_custom_command(OUTPUT ${kit_tiles}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_tiles_in}"
+                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp -DOUT=${kit_tiles}
+                -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${kit_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/x86tiles.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            COMMENT "isel: the x86-64 tiles"
+            VERBATIM)
         set(kit_plans ${XSPE_GEN_DIR}/ppcx86pl.lisp)
-        set(kit_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86})
+        set(kit_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${kit_tiles} ${XSPE_ISEL_PPCX86})
         add_custom_command(OUTPUT ${kit_plans}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${kit_plans}
