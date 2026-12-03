@@ -22,7 +22,7 @@
     (labels ((walk (y)
                (when (and (consp y) (not (eq (car y) 'quote)))
                  (let ((n (and (symbolp (car y)) (symbol-name (car y)))))
-                   (cond ((and (member n '("WRAP" "SEXT" "CARRY-OUT") :test #'equal) (member (second y) vars))
+                   (cond ((and (member n '("WRAP" "SEXT" "CARRY-OUT" "ADD-OVERFLOW" "SUB-OVERFLOW") :test #'equal) (member (second y) vars))
                           (pushnew (cons (second y) :width) out :test #'equal))
                          ((and (eq (car y) 'ash) (member (third y) vars))
                           (pushnew (cons (third y) :shift) out :test #'equal))))

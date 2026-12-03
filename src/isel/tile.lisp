@@ -652,6 +652,12 @@
                     (not (static-p (third expr))) (uwidth (third expr)) (<= (uwidth (third expr)) 128)
                     (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
            (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
+         ;; the low bits of a value of any width (an address of a declared space, taken to its
+         ;; bits): the mask of its low 64
+         (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
+                    (not (static-p (third expr)))
+                    (not (and (uwidth (third expr)) (<= (uwidth (third expr)) 128))))
+           (push `(logand (wrap 64 ,(third expr)) ,(1- (ash 1 (second expr)))) out))
          ;; a halfword byte swap: the word's, shifted down (MOVZX, BSWAP r32, SHR)
          (when (and (eq (car expr) 'bswap) (eql (second expr) 16)
                     (uwidth (third expr)) (<= (uwidth (third expr)) 16))

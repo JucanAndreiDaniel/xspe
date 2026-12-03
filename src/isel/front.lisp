@@ -196,6 +196,19 @@
                        (t (cons (car e) (mapcar #'walk (cdr e)))))))
         (walk x))))
 
+  (defun guest-unnamed-state-p (x slots files)
+    "does X, a viewed expression (GUEST-STATE-VIEW), still read state no leaf
+     of the pair stands for: a register outside SLOTS, a file outside FILES,
+     a field of one?"
+    (cond ((atom x) nil)
+          ((eq (car x) 'quote) nil)
+          ((eq (car x) :flag) t)
+          ((eq (car x) :rf)
+           (if (cddr x)
+               (or (not (member (guest-slot-sym (second x)) files)) (guest-unnamed-state-p (third x) slots files))
+               (not (assoc (guest-slot-sym (second x)) slots))))
+          (t (some (lambda (y) (guest-unnamed-state-p y slots files)) (cdr x)))))
+
   (defun guest-effects (isa insn assume &key host (memory-model nil mp) slots files extra-readers drop-flags fpr-compat)
     "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME,
      or (values :fail nil). Targets: (:gpr f), (:rf F idx) (or (:fpr idx)),
@@ -274,6 +287,9 @@
                                       (let ((d (dpb-drop-dead-base view (third target))))
                                         (if (equal d view) view `(wrap ,(third target) ,d)))
                                       view)))
+                       ;; state the pair names no leaf for (a register it left
+                       ;; out of its slots): not native
+                       (when (guest-unnamed-state-p view sl fl) (return (values :fail nil)))
                        (push (cons target (funcall mmodel view)) out))))))))))
 
   ;; ---- lazy :role :flags liveness & dead-flag elision ----------------------------
@@ -370,7 +386,7 @@
             (multiple-value-bind (effects static-guards)
                 (guest-effects isa insn assume :host host :slots sl :files fl
                                :extra-readers extra-readers :drop-flags drop-flags :fpr-compat fpr-compat)
-              (unless (or (eq effects :fail) (null effects)
+              (unless (or (eq effects :fail)
                           (member effects seen :test #'equal)
                           (and no-stores (assoc :store effects :test #'equal)))
                 (push effects seen)
@@ -380,6 +396,38 @@
                                 (let ((*pure-fns* (guest-readers isa :extra extra-readers)))
                                   (append (guest-guards insn #'guest-writes a) s)))))
                       out))))))))
+
+  (defvar *guest-tile-sets* nil "((tiles wide space . kept) ...): GUEST-TILES's results")
+
+  (defun guest-tiles (isa tiles &key slots files)
+    "the tiles of TILES (a host table's) that the pair's leaves can use: the
+     128-bit ones only when ISA's general registers, one of SLOTS or one of
+     the files FILES is wider than 64 bits, a declared space's only when its
+     DEFMEM has one, the flat memory's only when it has none. The cover then
+     tries, for a guest of general registers and flat memory, the tiles it
+     tried before there were others"
+    (let* ((wide (and (or (some (lambda (s) (and (integerp (cdr s)) (> (cdr s) 64))) slots)
+                          (some (lambda (f)
+                                  (and (or (eq (core::rf-role f) :gpr)
+                                           (member (guest-slot-sym (core::rf-name f)) files))
+                                       (let ((w (let ((core::*isa-context* isa))
+                                                  (core::static-value (core::rf-width f) nil))))
+                                         (and (integerp w) (> w 64)))))
+                                (core::find-regs isa nil)))
+                      t))
+           (space (and (getf (core::find-mem isa nil) :space) t))
+           (hit (find-if (lambda (e) (and (eq (first e) tiles) (eq (second e) wide) (eq (third e) space)))
+                         *guest-tile-sets*)))
+      (if hit
+          (cdddr hit)
+          (let ((kept (remove-if (lambda (tl)
+                                   (let ((op (getf tl :op)))
+                                     (or (and (not wide)
+                                              (or (eq (getf tl :rkind) :v128) (member :v128 (getf tl :okinds))))
+                                         (and (consp op) (eq (car op) (if space :mem :smem))))))
+                                 tiles)))
+            (push (list* tiles wide space kept) *guest-tile-sets*)
+            kept))))
 
   (defun guest-memo (isa insn memos)
     (let ((k (sort (mapcar (lambda (f) (format nil "~A:~D" (car f) (cdr f)))
@@ -404,7 +452,8 @@
               (*prove-isa* isa)
               (memos (make-hash-table :test 'equal))
               (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
-              (*tile-source* (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*)))
+              (*tile-source* (let ((source (if (eq strategy :synth) (host-entry host :search-tiles) *tile-source*)))
+                               (lambda () (guest-tiles isa (funcall source) :slots sl :files fl)))))
           (loop for insn in (isa-insn-list isa)
                 when (or (null names) (member (insn-name insn) names))
                   collect (let ((*field-widths* (guest-field-widths isa insn))
@@ -488,7 +537,8 @@
 
   (defun print-guest-tilings (isa host tilings &key (samples 0) slots files extra-readers)
     (let ((*print-pretty* nil))
-      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (funcall (host-entry host :tiles))) *cost-cpu*)
+      (format t "x86 tiles: ~D (cost model ~(~A~))~%" (length (guest-tiles isa (funcall (host-entry host :tiles)) :slots (or slots (guest-slots isa))
+                                                 :files (if files files (guest-files isa)))) *cost-cpu*)
       (dolist (x tilings)
         (dolist (v (cdr x))
           (destructuring-bind (cost guards writes assume) v

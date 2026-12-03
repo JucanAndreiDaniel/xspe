@@ -46,29 +46,23 @@ sext-sext: proved, 10 instances
 wrap-and: proved, 4 instances
 wrap-or: proved, 4 instances
 carry-out-compare: proved for operands of its width, 4 instances (wider operands: refuted)
+carry-out-zero-cin: proved, 4 instances
+add-overflow-zero-cin: proved, 4 instances
+add-overflow-sub: proved, 4 instances
 carry-out-sub: proved, 4 instances
 complement-add-is-sub: proved, 4 instances
 complement-inc-is-neg: proved, 4 instances
 wrapped-complement-add-is-sub: proved, 4 instances
 wrapped-complement-inc-is-neg: proved, 4 instances
-complement-second-add-is-sub: proved, 4 instances
-carry-out-sub-second: proved, 4 instances
-carry-out-compare-cin: proved, 4 instances
-add-overflow-signs: proved, 4 instances
-add-overflow-sub: proved, 4 instances
-bit-complement: proved, 1 instances
-b2i-is-one: proved, 1 instances
-one-minus-is-one: proved, 1 instances
-b2i-is-zero: proved, 1 instances
-not-equal: proved, 1 instances
-axioms: 63, 0 not proved
+axioms: 56, 0 not proved
 a false axiom, (a | b) & m = a | (b & m): refuted
 a false axiom on a test, b2i (b2i t = 1) = b2i (not t): refuted
 ~a + b + 1 and b - a: apart before saturation, one class after 5 rounds
 rlwinm's write: 4 rounds, 51 classes, 158 nodes
-rlwinm tiled over its classes: cost 755, forms rol.r/m32.imm8 and.r/m64.r64
-cheaper: addic 2517 < 2769, proved
-cheaper: andc 7039 < 7291, proved
-dearer: rldicl 10556 > 8547
-ppu e-graph tiling: 8 variants as cheap as the tree cover's, 2 cheaper, 0 new, 1 dearer, 0 lost
+rlwinm tiled over its classes: cost 1003, forms rol.r/m32.imm8 and.r/m64.r64
+cheaper: addic 3010 < 3261, proved
+cheaper: andc 251 < 502, proved
+cheaper: andc 9028 < 9530, proved
+dearer: rldicl 14292 > 11534
+ppu e-graph tiling: 7 variants as cheap as the tree cover's, 3 cheaper, 0 new, 1 dearer, 0 lost
 [exit 0]
