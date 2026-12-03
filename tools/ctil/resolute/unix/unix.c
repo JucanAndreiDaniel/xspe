@@ -1553,9 +1553,15 @@ struct code_link {
 	uint64_t entry; /* the next block's entry (an address in the region), 0 for none */
 	uint64_t pc;    /* its guest address */
 	uint32_t len;   /* its guest instructions */
-	uint32_t unused;
+	uint32_t taken; /* 1: filled since it was emptied */
 };
 static struct code_link code_links[CODE_LINKS];
+/* the host threads that ran blocks: with more than one, a filled cell names its block until it is emptied (a
+ * thread could read an exit's new pc with its old entry); with one, an exit whose next pc varies is filled again
+ * (code_link_lock: a thread counts itself under it, and a refill happens under it) */
+static pthread_mutex_t code_link_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t code_runners;
+static __thread int code_runner;
 /* each host thread's: its blocks get its address as their third argument */
 static __thread struct {
 	uint32_t total, left;
@@ -1575,18 +1581,34 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 
 /* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions.
  * The exit reads the entry first: emptied, it goes first; filled, it goes last, after the pc and
- * length it vouches for. Threads that fill one cell at once fill it alike: the block at PC. */
+ * length it vouches for. Once another host thread runs blocks, a filled cell keeps its block (code_runners). */
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
 {
 	struct code_link *l;
+	uint64_t e;
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
 	l = &code_links[cell];
-	if (entry == CODE_FULL)
+	if (entry == CODE_FULL) {
+		/* a new block's cell (the translation lock held): no thread reads it yet */
 		__atomic_store_n(&l->entry, 0, __ATOMIC_RELEASE);
-	__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
-	__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
-	if (entry != CODE_FULL)
-		__atomic_store_n(&l->entry, (uint64_t)(uintptr_t)(code_base + entry), __ATOMIC_RELEASE);
+		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->taken, 0, __ATOMIC_RELEASE);
+		return;
+	}
+	e = (uint64_t)(uintptr_t)(code_base + entry);
+	if (__atomic_load_n(&l->entry, __ATOMIC_ACQUIRE) == e)
+		return;
+	if (__atomic_load_n(&l->taken, __ATOMIC_ACQUIRE) && __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) > 1)
+		return;
+	pthread_mutex_lock(&code_link_lock);
+	if (!(l->taken && code_runners > 1)) {
+		__atomic_store_n(&l->taken, 1, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+	}
+	pthread_mutex_unlock(&code_link_lock);
 }
 
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)
@@ -1604,6 +1626,12 @@ uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 {
 	uint32_t (*fn)(void *, uint8_t *, void *);
 	void *p = code_base + entry;
+	if (!code_runner) {
+		pthread_mutex_lock(&code_link_lock);
+		__atomic_store_n(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
+		pthread_mutex_unlock(&code_link_lock);
+		code_runner = 1;
+	}
 	code_chain.total = 0;
 	code_chain.left = left;
 	code_chain.last = 0;

@@ -118,7 +118,10 @@
 ;;;   (host-rec-pending-cell) (host-rec-pending-pc) (host-rec-pending-gen)
 ;;;
 ;;; A cell is filled with its entry stored last: the exit reads the entry first, and a thread that
-;;; reads it reads the guest pc and length stored before it.
+;;; reads it reads the guest pc and length stored before it. An exit whose next pc varies (a blr, a
+;;; bctr) has its cell filled again for each new pc while one host thread runs blocks; once several
+;;; do, a filled cell keeps its block until it is emptied, or one thread could read another's new pc
+;;; with the old entry and run the wrong block.
 
 (defconstant +code-links+ (ash 1 20))
 
