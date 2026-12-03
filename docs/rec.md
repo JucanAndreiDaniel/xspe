@@ -111,15 +111,23 @@ own temporaries (`plan-temps` counts them apart, the XMM ones are the map's
 
 | Plan node | Code |
 |---|---|
-| 128-bit guest register leaf | `(rec-vec-in g)`: an XMM temporary, MOVDQU from the state |
+| 128-bit guest register leaf | `(rec-vec-in g)`: its XMM alias, or a temporary, MOVDQU from the state |
 | 128-bit state slot leaf | `(rec-vstate-in off)` |
 | static 128-bit leaf (an immediate splatted over the lanes) | `(rec-vconst-in hi lo)`: MOVDQU xmm, [rip + d] from the block's constant pool |
 | form with an XMM result | `(rec-vdest want rwin o1 o2)`, then the form: PADDD, PAND, EXTRACTPS into a general register |
-| 128-bit target | `(rec-vec-out g r)`, `(rec-vstate-out off r)`: MOVDQU to the state |
+| 128-bit target | `(rec-vec-out g r)`: into its alias (stored later) or MOVDQU to the state; `(rec-vstate-out off r)` |
 
-A 128-bit guest register is read from the state and written back by each
-instruction: none is kept in an XMM register across instructions yet (the
-map's `:vec-alias`). The pool is data of the block: `rec-emit-end` writes
+A block's hot 128-bit guest registers (two uses at least, the most used
+first) are held in the map's `:vec-alias` for the whole block, as hot GPRs
+are in `:gpr-alias`: `rec-choose-hot` gives them out after the first pass
+(`rec-vcount`), the entry loads them, a form reads and writes them in place
+(`rec-vec-in`, `rec-vec-want`, `rec-vec-out`, which marks the register
+dirty; `rec-vdest` never lets a form overwrite an alias that is its
+input), and `rec-flush-dirty` stores the written ones where the state must
+be exact: at the block's end and before any call (a fallback, a space's
+write hook); after a call `rec-load-hot` loads them all again, every XMM
+register being caller-saved. Another 128-bit register is read from the
+state into a temporary and written back by the instruction. The pool is data of the block: `rec-emit-end` writes
 it after the last instruction (`rec-pool-flush`: 16 bytes a value at a
 16-byte boundary, a value used twice there once) and sets each load's
 displacement; an instruction's plans may load two (`variant-fits-p`), so a
