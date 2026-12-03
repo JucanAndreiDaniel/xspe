@@ -124,7 +124,17 @@
                                    `(b2i (,(ecase op (flt '<) (fle '<=) (feq '=)) ,(fkey 'd) ,(fkey 'e)))
                                    ds '(d e g))))
     (format t "  the patterns as two's complement integers, no key (wrong): ~D of 300 differ~%"
-            (count-differences-n '(flt :f64 d e) '(b2i (< (sext 64 d) (sext 64 e))) ds '(d e g))))
+            (count-differences-n '(flt :f64 d e) '(b2i (< (sext 64 d) (sext 64 e))) ds '(d e g)))
+    ;; a signed word converted, by the magic number
+    (let ((words (loop repeat 300 collect (list (if (= (rnd 2) 0) (nth (rnd 2) '(0 1 #x7FFFFFFF #x80000000)) (rnd 32)) 0 0))))
+      (format t "a signed word converted = by its offset fraction: ~D alternative, ~D of 300 differ~%"
+              (length (fexact-alternatives '(int-to-f :f64 :rne (sext 32 d))))
+              (count-differences-n '(int-to-f :f64 :rne (sext 32 d)) (first (fexact-alternatives '(int-to-f :f64 :rne (sext 32 d))))
+                                   words '(d e g)))
+      (format t "  a signed word without the 2^31 offset (wrong): ~D of 300 differ~%"
+              (count-differences-n '(int-to-f :f64 :rne (sext 32 d))
+                                   '(fsub :f64 :rne (logior (wrap 32 d) #x4330000000000000) #x4330000000000000)
+                                   words '(d e g)))))
   ;; the facts of an exact product, against the products themselves
   (multiple-value-bind (z lo hi) (double-facts `(fmul :f64 :rtz ,*wide-x* ,*wide-y*))
     (let ((fp (eval `(function (lambda (x y) (fmul :f64 :rne ,*wide-x* ,*wide-y*))))) (bad 0))

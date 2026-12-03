@@ -8,6 +8,7 @@ fceq: cost 37122, 109 tiles (959 as a tree)
 fcgt: cost 37122, 109 tiles (959 as a tree)
 fcmeq: cost 39130, 117 tiles (1023 as a tree)
 fcmgt: cost 31851, 89 tiles (247 as a tree)
+csflt: cost 25596, 67 tiles (197 as a tree)
 fa: proved, host float operands finite, by the exact cases: TwoSum step (0 of 400 sampled differ), sign-bit spelling (0 of 2000 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
 fs: proved, host float operands finite, by the exact cases: TwoSum step (0 of 400 sampled differ), sign-bit spelling (0 of 2000 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
 fm: proved, host float operands finite, by the exact cases: exact product (0 of 600 sampled differ), finite results by the operands' facts (0 of 800 sampled differ), sign-bit spelling (0 of 2000 sampled differ)
@@ -18,7 +19,8 @@ fceq: proved, by the exact cases: sign-bit spelling (0 of 2000 sampled differ)
 fcgt: proved, by the exact cases: sign-bit spelling (0 of 2000 sampled differ)
 fcmeq: proved, by the exact cases: sign-bit spelling (0 of 2000 sampled differ)
 fcmgt: proved, by the exact cases: sign-bit spelling (0 of 2000 sampled differ)
-spu -> x86-64 floats: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
+csflt: proved, host float operands finite, by the exact cases: exact integer conversion (0 of 200 sampled differ), sign-bit spelling (0 of 2000 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
+spu -> x86-64 floats: 11 coverings, 11 proved, 0 refuted, 0 unknown, 0 unsupported
 spu -> x86-64 floats: 0 proved only under the variant's register numbers
 fm on edge operands, the plan run by the x86 model: 24 of 24 lanes as the interpreter
   mulps.xmm.xmm/m128 on the singles as they are (wrong): 10 of 24 lanes differ
@@ -33,4 +35,5 @@ fceq on edge operands, the plan run by the x86 model: 8 of 8 lanes as the interp
 fcgt on edge operands, the plan run by the x86 model: 8 of 8 lanes as the interpreter
 fcmeq on edge operands, the plan run by the x86 model: 8 of 8 lanes as the interpreter
 fcmgt on edge operands, the plan run by the x86 model: 8 of 8 lanes as the interpreter
+csflt on edge operands at scales 0 1 31 127, the plan run by the x86 model: 32 of 32 lanes as the interpreter
 [exit 0]

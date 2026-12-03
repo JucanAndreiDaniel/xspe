@@ -8,7 +8,8 @@
 
 ;; 1. the coverings and their proofs
 (defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms
-                                   'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt))
+                                   'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt
+                                   'isa.spu::csflt))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -35,6 +36,12 @@
   (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*))
 
 ;; 2. the plans on edge operands, each form run by the x86 model
+(defvar *model-fields* nil "alist: field -> value, for a plan's static leaves and choices")
+
+(defun model-static-value (e)
+  "E, an expression of the instruction's fields, valued (*MODEL-FIELDS*)"
+  (eval `(let ,(mapcar (lambda (f) (list (car f) (cdr f))) *model-fields*) ,e)))
+
 (defun x86-model-run (plan regs cpu &optional (memo (make-hash-table :test 'eq)))
   "PLAN's 128-bit value, each tile's form run by its function on CPU (an x86
    model: MXCSR at its reset value); REGS: alist (:reg r) -> value. A subplan
@@ -50,12 +57,13 @@
      (let ((x (second plan)))
        (cond ((integerp x) x)
              ((assoc x regs :test #'equal) (cdr (assoc x regs :test #'equal)))
-             ;; a lane value splatted: an integer or a constant's name
-             ((and (consp x) (eq (car x) 'vsplat) (integerp (second x))
-                   (or (integerp (third x)) (and (symbolp (third x)) (boundp (third x)) (integerp (symbol-value (third x))))))
-              (let ((k (if (integerp (third x)) (third x) (symbol-value (third x)))) (r 0))
+             ;; a lane value splatted: an integer, a constant's name or an expression of fields
+             ((and (consp x) (eq (car x) 'vsplat) (integerp (second x)))
+              (let ((k (model-static-value (third x))) (r 0))
                 (dotimes (i (floor 128 (second x)) r)
                   (setq r (logior r (ash (ldb (byte (second x) 0) k) (* i (second x))))))))
+             ;; a field, a constant or an expression of fields (an immediate)
+             ((and (or (symbolp x) (consp x)) (not (and (consp x) (keywordp (car x))))) (model-static-value x))
              (t (error "x86-model-run: a leaf it cannot value: ~S" x)))))
     ((eq (car plan) :op)
      (let* ((f (isa.x86:find-x86-form (second plan)))
@@ -76,6 +84,9 @@
        (unless dest-reg (error "x86-model-run: ~S writes no xmm operand" (second plan)))
        (apply (symbol-function (isa.x86::x86-fn-name (second plan))) cpu call-args)
        (aref (isa.x86::x86-xmm cpu) dest-reg)))
+    ;; a choice on the fields
+    ((eq (car plan) :static)
+     (x86-model-run (if (model-static-value (second plan)) (third plan) (fourth plan)) regs cpu memo))
     (t (error "x86-model-run: a plan node it does not run: ~S" (car plan)))))
 
 (defun spu-run-one (insn ra rb &optional rc)
@@ -88,7 +99,7 @@
     (isa.spu::spu-run cpu 10)
     (aref (isa.spu::spu-gpr cpu) 3)))
 
-(defun f32 (s e f) (logior (ash s 31) (ash e 23) f))
+(defun single-bits (s e f) (logior (ash s 31) (ash e 23) f))
 (defun quad (a b c d) (logior (ash a 96) (ash b 64) (ash c 32) d))
 
 ;; each pair: four lanes of ra and of rb. Exponent 255 is a large normal on the SPU, an
@@ -96,59 +107,95 @@
 (defparameter *fm-edges*
   (list
    ;; exponent 255 operands: 2^128 * 1, the largest * 1, -2^128 * 1, 1.5 * 2^128 * 0.5
-   (list (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 255 0) (f32 0 255 #x400000))
-         (quad (f32 0 127 0) (f32 0 127 0) (f32 0 127 0) (f32 0 126 0)))
+   (list (quad (single-bits 0 255 0) (single-bits 0 255 #x7FFFFF) (single-bits 1 255 0) (single-bits 0 255 #x400000))
+         (quad (single-bits 0 127 0) (single-bits 0 127 0) (single-bits 0 127 0) (single-bits 0 126 0)))
    ;; products past the single range: saturated to the largest magnitude, its sign
-   (list (quad (f32 0 255 #x7FFFFF) (f32 1 255 #x7FFFFF) (f32 0 200 0) (f32 0 128 1))
-         (quad (f32 0 255 #x7FFFFF) (f32 0 128 0) (f32 1 200 0) (f32 0 255 #x7FFFFF)))
+   (list (quad (single-bits 0 255 #x7FFFFF) (single-bits 1 255 #x7FFFFF) (single-bits 0 200 0) (single-bits 0 128 1))
+         (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 128 0) (single-bits 1 200 0) (single-bits 0 255 #x7FFFFF)))
    ;; at the top: the largest * (1 + 2^-23) saturates, 2^128 * 2 is 2^129 (past 255) saturates
-   (list (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 254 #x7FFFFF))
-         (quad (f32 0 127 1) (f32 0 128 0) (f32 0 126 #x7FFFFF) (f32 0 128 0)))
+   (list (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 255 0) (single-bits 0 255 #x7FFFFF) (single-bits 1 254 #x7FFFFF))
+         (quad (single-bits 0 127 1) (single-bits 0 128 0) (single-bits 0 126 #x7FFFFF) (single-bits 0 128 0)))
    ;; underflow to +0, the smallest normal result, exponent-0 operands (zeros), a zero's sign
-   (list (quad (f32 0 1 0) (f32 0 64 0) (f32 0 0 5) (f32 1 0 0))
-         (quad (f32 0 1 0) (f32 0 64 0) (f32 0 200 0) (f32 0 127 0)))
+   (list (quad (single-bits 0 1 0) (single-bits 0 64 0) (single-bits 0 0 5) (single-bits 1 0 0))
+         (quad (single-bits 0 1 0) (single-bits 0 64 0) (single-bits 0 200 0) (single-bits 0 127 0)))
    ;; just under the smallest normal (+0), truncation of an inexact product
-   (list (quad (f32 0 64 0) (f32 0 127 #x7FFFFF) (f32 1 127 #x7FFFFF) (f32 0 63 #x7FFFFF))
-         (quad (f32 0 63 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 64 0)))
+   (list (quad (single-bits 0 64 0) (single-bits 0 127 #x7FFFFF) (single-bits 1 127 #x7FFFFF) (single-bits 0 63 #x7FFFFF))
+         (quad (single-bits 0 63 #x7FFFFF) (single-bits 0 127 #x7FFFFF) (single-bits 0 127 #x7FFFFF) (single-bits 0 64 0)))
    ;; squares (ra the same value as rb): 2^128 squared and the largest squared saturate,
    ;; -1.5 squared, the smallest normal squared underflows
-   (let ((x (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 127 #x400000) (f32 0 1 0)))) (list x x))))
+   (let ((x (quad (single-bits 0 255 0) (single-bits 0 255 #x7FFFFF) (single-bits 1 127 #x400000) (single-bits 0 1 0)))) (list x x))))
 
 (defparameter *add-edges*
   (list
    ;; exponent 255 operands: the largest + itself saturates, 2^128 + 2^128 is 2^129 (saturates),
    ;; 2^128 - 2^128 is +0, the largest + 1 truncates to the largest
-   (list (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 0 255 0) (f32 0 255 #x7FFFFF))
-         (quad (f32 0 255 #x7FFFFF) (f32 0 255 0) (f32 1 255 0) (f32 0 127 0)))
+   (list (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 255 0) (single-bits 0 255 0) (single-bits 0 255 #x7FFFFF))
+         (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 255 0) (single-bits 1 255 0) (single-bits 0 127 0)))
    ;; truncation toward zero: 1 + 2^-24, -1 - 2^-24, 1 - 2^-25 (below 1), 3 + 2^-23
-   (list (quad (f32 0 127 0) (f32 1 127 0) (f32 0 127 0) (f32 0 128 #x400000))
-         (quad (f32 0 103 0) (f32 1 103 0) (f32 1 102 0) (f32 0 104 0)))
+   (list (quad (single-bits 0 127 0) (single-bits 1 127 0) (single-bits 0 127 0) (single-bits 0 128 #x400000))
+         (quad (single-bits 0 103 0) (single-bits 1 103 0) (single-bits 1 102 0) (single-bits 0 104 0)))
    ;; exponent-0 operands are zeros, a sum under the smallest normal is +0, x + -x is +0
-   (list (quad (f32 0 0 #x7FFFFF) (f32 0 1 1) (f32 1 50 #x123456) (f32 1 0 0))
-         (quad (f32 0 127 0) (f32 1 1 0) (f32 0 50 #x123456) (f32 0 0 0)))))
+   (list (quad (single-bits 0 0 #x7FFFFF) (single-bits 0 1 1) (single-bits 1 50 #x123456) (single-bits 1 0 0))
+         (quad (single-bits 0 127 0) (single-bits 1 1 0) (single-bits 0 50 #x123456) (single-bits 0 0 0)))))
 
 (defparameter *fma-edges*
   (list
    ;; a product past the single range brought back by the addend (one rounding):
    ;; 2^128 * 2 - 2^128, the largest * 2 - the largest, 2^-126 * 2^-126 + 1, 1.5 * 1.5 - 2.25
-   (list (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 0 1 0) (f32 0 127 #x400000))
-         (quad (f32 0 128 0) (f32 0 128 0) (f32 0 1 0) (f32 0 127 #x400000))
-         (quad (f32 1 255 0) (f32 1 255 #x7FFFFF) (f32 0 127 0) (f32 1 128 #x100000)))
+   (list (quad (single-bits 0 255 0) (single-bits 0 255 #x7FFFFF) (single-bits 0 1 0) (single-bits 0 127 #x400000))
+         (quad (single-bits 0 128 0) (single-bits 0 128 0) (single-bits 0 1 0) (single-bits 0 127 #x400000))
+         (quad (single-bits 1 255 0) (single-bits 1 255 #x7FFFFF) (single-bits 0 127 0) (single-bits 1 128 #x100000)))
    ;; saturation of the sum, an exponent-0 addend, truncation of a product plus a tiny addend
-   (list (quad (f32 0 255 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 1 127 #x7FFFFF) (f32 0 0 1))
-         (quad (f32 0 128 0) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 0))
-         (quad (f32 0 255 #x7FFFFF) (f32 0 0 #x7FFFFF) (f32 1 80 0) (f32 0 127 0)))))
+   (list (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 127 #x7FFFFF) (single-bits 1 127 #x7FFFFF) (single-bits 0 0 1))
+         (quad (single-bits 0 128 0) (single-bits 0 127 #x7FFFFF) (single-bits 0 127 #x7FFFFF) (single-bits 0 127 0))
+         (quad (single-bits 0 255 #x7FFFFF) (single-bits 0 0 #x7FFFFF) (single-bits 1 80 0) (single-bits 0 127 0)))))
 
 (defparameter *compare-edges*
   (list
    ;; +0 and -0, an exponent-0 operand against +0 (both zero), exponent 255 against 254,
    ;; -1 against -2 (greater, but not in magnitude)
-   (list (quad (f32 0 0 0) (f32 0 0 5) (f32 0 255 0) (f32 1 127 0))
-         (quad (f32 1 0 0) (f32 0 0 0) (f32 0 254 #x7FFFFF) (f32 1 128 0)))
+   (list (quad (single-bits 0 0 0) (single-bits 0 0 5) (single-bits 0 255 0) (single-bits 1 127 0))
+         (quad (single-bits 1 0 0) (single-bits 0 0 0) (single-bits 0 254 #x7FFFFF) (single-bits 1 128 0)))
    ;; -3 against 3 (equal magnitudes), the largest negative against the largest, 1 against
    ;; the next single above it, the smallest normal against an exponent-0 operand
-   (list (quad (f32 1 128 #x400000) (f32 1 255 #x7FFFFF) (f32 0 127 0) (f32 0 1 0))
-         (quad (f32 0 128 #x400000) (f32 0 255 #x7FFFFF) (f32 0 127 1) (f32 1 0 #x7FFFFF)))))
+   (list (quad (single-bits 1 128 #x400000) (single-bits 1 255 #x7FFFFF) (single-bits 0 127 0) (single-bits 0 1 0))
+         (quad (single-bits 0 128 #x400000) (single-bits 0 255 #x7FFFFF) (single-bits 0 127 1) (single-bits 1 0 #x7FFFFF)))))
+
+(defun edge-check-scaled (name words scales)
+  "NAME (rt ra and a scale: csflt, cuflt, cflts, cfltu) on the words WORDS
+   (four lanes each) at each of SCALES: the plan run by the x86 model, its
+   field i8 the scale's encoding, against the interpreter"
+  (let* ((*print-pretty* nil)
+         (v (or (first (cdr (assoc name *float-tilings*)))
+                (error "edge-check-scaled: ~(~A~) has no covering to run" name)))
+         (plan (cdr (first (third v))))
+         (cpu (isa.x86::make-x86))
+         (base (if (member name '(isa.spu::csflt isa.spu::cuflt)) 155 173))
+         (lanes 0) (alike 0))
+    (dolist (scale scales)
+      (dolist (ra words)
+        (let* ((spu (let ((c (isa.spu::make-spu)))
+                      (setf (aref (isa.spu::spu-gpr c) 1) ra)
+                      (isa.spu::spu-load-program c (list (list name 3 1 scale) '(isa.spu::stop 0)) 0)
+                      (isa.spu::spu-start c 0)
+                      (isa.spu::spu-run c 10)
+                      (aref (isa.spu::spu-gpr c) 3)))
+               (host (let ((*model-fields* (list (cons 'isa.spu::i8 (- base scale)))))
+                       (x86-model-run plan (list (cons '(:reg isa.spu::ra) ra)) cpu))))
+          (dotimes (k 4)
+            (let ((s (ldb (byte 32 (* 32 k)) spu)) (h (ldb (byte 32 (* 32 k)) host)))
+              (incf lanes)
+              (if (= s h)
+                  (incf alike)
+                  (format t "  ~(~A~) scale ~D lane ~8,'0X: interpreter ~8,'0X, plan ~8,'0X~%" name scale
+                          (ldb (byte 32 (* 32 k)) ra) s h)))))))
+    (format t "~(~A~) on edge operands at scales ~{~D~^ ~}, the plan run by the x86 model: ~D of ~D lanes as the interpreter~%"
+            name scales alike lanes)))
+
+;; words for the integer conversions: 0, 1, -1, the extremes of both readings, 2^24 + 1
+;; (a single cannot hold it: truncated), a large odd value
+(defparameter *int-words*
+  (list (quad 0 1 #xFFFFFFFF #x7FFFFFFF) (quad #x80000000 #x01000001 #x7FFFFFC1 #x12345679)))
 
 (defun edge-check (name edges naive)
   "NAME's plan (an SPU instruction of ra, rb and for a fused one rc) run by
@@ -193,3 +240,4 @@
 (edge-check 'isa.spu::fcgt *compare-edges* nil)
 (edge-check 'isa.spu::fcmeq *compare-edges* nil)
 (edge-check 'isa.spu::fcmgt *compare-edges* nil)
+(edge-check-scaled 'isa.spu::csflt *int-words* '(0 1 31 127))

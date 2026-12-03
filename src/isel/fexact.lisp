@@ -86,8 +86,15 @@
                           (multiple-value-bind (el eh) (const-range (second term))
                             (unless (and el (>= el 0) (< eh 2048)) (return nil))
                             (setq lo el hi eh)))
-                         ((and l (>= l 0) (< h (ash 1 52))) (setq z (min z k)))
+                         ;; a constant exponent (and sign)
+                         ((and (integerp term) (>= k 52)) (setq lo (ldb (byte 11 52) term) hi lo))
+                         ;; a fraction: below 2^52, by its range or its width
+                         ((or (and l (>= l 0) (< h (ash 1 52)))
+                              (let ((u (uwidth term))) (and u (<= u 52))))
+                          (setq z (min z k)))
                          (t (return nil))))))))
+          ;; an exponent alone
+          ((and (consp x) (eq (car x) 'ash) (eql (third x) 52)) (double-facts-1 (list 'logior x)))
           ;; the sign cleared: the same magnitude
           ((and (consp x) (eq (car x) 'wrap) (eql (second x) 63)) (double-facts (third x)))
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
@@ -104,6 +111,24 @@
            (multiple-value-bind (za la ha) (double-facts (fourth x))
              (multiple-value-bind (zb lb hb) (double-facts (fifth x))
                (values (max 0 (- (+ za zb) 53)) (and la lb (+ la lb -1023)) (and ha hb (+ ha hb -1022))))))
+          ;; a rounded product: below 2^(ea+eb-2044), so a biased exponent of at
+          ;; most ea+eb-1022, one more when it rounds up to that power of two
+          ((and (consp x) (eq (car x) 'fmul) (eq (second x) :f64) (= (length x) 5))
+           (multiple-value-bind (za la ha) (double-facts (fourth x))
+             (declare (ignore za))
+             (multiple-value-bind (zb lb hb) (double-facts (fifth x))
+               (declare (ignore zb))
+               (cond ((or (and (null ha) (null la)) (and (null hb) (null lb)))
+                      (and (double-facts (fourth x)) (double-facts (fifth x)) (values 52 nil nil)))
+                     ((and ha hb) (values 0 (and la lb (max 0 (+ la lb -1023))) (+ ha hb -1021)))
+                     (t nil)))))
+          ;; an integer converted: exact below 2^53, a biased exponent from 1023 for a
+          ;; magnitude of 1 to 1022 + its width
+          ((and (consp x) (eq (car x) 'int-to-f) (eq (second x) :f64) (= (length x) 4))
+           (let* ((v (fourth x))
+                  (w (cond ((and (consp v) (eq (car v) 'sext) (integerp (second v))) (second v))
+                           (t (fexact-int-width v)))))
+             (and w (<= w 53) (values 0 1023 (+ 1022 w)))))
           ;; a sum or a difference: below twice the larger magnitude, so at
           ;; most one exponent more (the largest such sum is representable,
           ;; no rounding passes it); it may cancel to anything smaller
@@ -252,11 +277,32 @@
                        (t x))))
         (let ((r (spell test))) (and changed r)))))
 
+  (defun fexact-int-width (v)
+    "the bits of the integer V, not negative: its UWIDTH, or for a LET's
+     variable (the prover's lanes, VMAP's (lane w ...)) the width of what it names"
+    (let ((e (if (and (symbolp v) (assoc v *fexact-bindings*)) (cdr (assoc v *fexact-bindings*)) v)))
+      (or (uwidth e)
+          (and (consp e) (member (car e) '(lane lane-le lane-be)) (integerp (second e)) (second e)))))
+
+  (defun fexact-int-to-f (expr)
+    "a signed word converted to binary64, exactly: offset by 2^31 it is the
+     fraction of a pattern with 2^52's exponent, 2^52 + 2^31 + v exactly, and
+     less 2^52 + 2^31 it is v (Sterbenz)"
+    (when (and (consp expr) (eq (car expr) 'int-to-f) (eq (second expr) :f64) (= (length expr) 4))
+      (let ((v (fourth expr)) (magic #x4330000000000000))
+        (cond ((and (consp v) (eq (car v) 'sext) (eql (second v) 32))
+               (list `(fsub :f64 :rne (logior (logxor (wrap 32 ,(third v)) ,(ash 1 31)) ,magic)
+                            ,(+ magic (ash 1 31)))))
+              ;; an unsigned one (cuflt) is left out: its covering is refuted by the
+              ;; prover though its samples and edge lanes agree, a cause not found yet
+              (t nil)))))
+
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
      conditions hold"
     (or
      (fbits-alternatives expr)
+     (fexact-int-to-f expr)
      (when (and (consp expr) (= (length expr) 5) (eq (second expr) :f64) (keywordp (third expr))
                (not (eq (third expr) :rne)))
       (let ((rm (third expr)) (a (fourth expr)) (b (fifth expr)))
@@ -337,7 +383,7 @@
                                       (let ((e `(fzero-p :f64 ,wx)))
                                         (list `(b2i ,e) (let ((a (funcall spell e))) (and a `(b2i ,a)))))))))
                  (cons "exact integer conversion"
-                       (fexact-differences (loop for v in '((sext 32 x) (wrap 32 x))
+                       (fexact-differences (loop for v in '((sext 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))
                  ;; the facts the prover constrains results by: each result's exponent within them
                  (cons "finite results by the operands' facts"
