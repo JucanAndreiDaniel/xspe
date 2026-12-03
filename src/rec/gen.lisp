@@ -70,6 +70,60 @@
             (find-x86-form name)
             (error "the build CPU cannot run ~S" name))))
 
+  (defun mem-leaf-p (p)
+    "a value of the pool a form reads from memory (POOL-OPERANDS)"
+    (and (eq (car p) :leaf) (consp (second p)) (eq (car (second p)) :pool)))
+
+  (defun pool-leaf-p (p kind)
+    "a 128-bit static leaf: a value of the block's constant pool, loaded
+     into a register or read where it lies (MEM-LEAF-P)"
+    (and (eq (car p) :leaf) (eq kind :v128)
+         (or (mem-leaf-p p) (not (and (consp (second p)) (keywordp (car (second p))))))))
+
+  (defun pool-leaf-value (p)
+    (if (mem-leaf-p p) (second (second p)) (second p)))
+
+  (defun pool-operand-form-p (op i)
+    "may operand I of the plain form OP be the block's pool, read where it
+     lies: its r/m, 128 bits of memory there, only read, and no immediate
+     after the displacement (REC-X86-POOL patches the code's last four
+     bytes)?"
+    (and (symbolp op)
+         (let* ((tile (isel::x86-tile-of op))
+                (form (and tile (not (getf tile :mem)) (x86-form-host-p op) (find-x86-form op)))
+                (ops (and form (x86f-operands form)))
+                (o (and ops (find (nth i (getf tile :params)) ops :key #'first))))
+           (and o (eq o (isa.x86::x86-mem-operand ops)) (= (isa.x86::x86-mem-width o) 128)
+                (not (member (fifth o) '(:w :rw)))
+                (notany (lambda (f)
+                          (destructuring-bind (w pos) (isa.x86::x86-enc-field f)
+                            (/= (ldb (byte w pos) (x86f-enc form)) 0)))
+                        '(isa.x86::imm isa.x86::imm2 isa.x86::is4))))))
+
+  (defvar *pool-operands* (make-hash-table :test 'eq)
+    "plan node -> POOL-OPERANDS of it: a subplan the plans repeat as one list stays one list")
+
+  (defun pool-operands (plan)
+    "PLAN with each static 128-bit leaf a form may read from memory made
+     (:leaf (:pool value)): an operand in the block's pool, no register"
+    (cond ((or (null plan) (eq (car plan) :leaf)) plan)
+          ((gethash plan *pool-operands*))
+          (t
+           (setf (gethash plan *pool-operands*)
+                 (if (eq (car plan) :static)
+                     (let ((a (pool-operands (third plan))) (b (pool-operands (fourth plan))))
+                       (if (and (eq a (third plan)) (eq b (fourth plan))) plan (list :static (second plan) a b)))
+                     (destructuring-bind (op rkind okinds &rest children) (cdr plan)
+                       (let ((new (loop for c in children for k in okinds for i from 0
+                                        collect (if (and (eq k :v128) (pool-leaf-p c k) (not (mem-leaf-p c))
+                                                         (pool-operand-form-p op i))
+                                                    (list :leaf (list :pool (second c)))
+                                                    (pool-operands c)))))
+                         (if (every #'eq new children) plan (list* :op op rkind okinds new)))))))))
+
+  (defun writes-pool-operands (writes)
+    (mapcar (lambda (w) (cons (car w) (pool-operands (cdr w)))) writes))
+
   (defun gen-plan (plan kind want &optional share path)
     "-> the forms emitting PLAN (a value of KIND), the variable holding its
      result register (nil for an effect), and the variables to bind (name .
@@ -338,8 +392,9 @@
                              (space (and (consp op) (eq (car op) :smem)))
                              (name (if (consp op) (second op) op))
                              (params (getf tile :params))
+                             (pool (find-if #'mem-leaf-p children))
                              (args (loop for c in children for k in okinds
-                                         collect (if (eq k :space) nil (node c k 255))))
+                                         collect (if (or (eq k :space) (mem-leaf-p c)) nil (node c k 255))))
                              ;; isel selects no form the host cannot run (hostcpu.lisp, the i386 model)
                              (form (rec-find-form name))
                              (ops (x86f-operands form))
@@ -350,13 +405,15 @@
                              (vec (eq rkind :v128))
                              ;; the inputs that share the result's class: the result may be none of them
                              (regargs (loop for a in args for k in okinds for pn in params
-                                            when (and (eq k (if vec :v128 :i64)) (not (eq pn (first dest))))
+                                            when (and a (eq k (if vec :v128 :i64)) (not (eq pn (first dest))))
                                               collect a))
                              (rwin (let ((i (position (first dest) params)))
                                      (if i (nth i args) 255)))
-                             (r (if store nil (new-var 'u8))))
+                             (r (if store nil (new-var 'u8)))
+                             (c (and pool (new-var '(unsigned-byte 128)))))
                         (when (> (length regargs) 2)
                           (error "~S: more than two register inputs" op))
+                        (when pool (push `(setq ,c (wrap 128 ,(second (second pool)))) forms))
                         (unless store
                           (push `(setq ,r (,(if vec 'rec-vdest 'rec-dest) ,want ,rwin ,(or (first regargs) 255)
                                            ,(or (second regargs) 255)))
@@ -369,7 +426,11 @@
                                          ((eq o dest) (or r 0))
                                          (t (let ((i (position (first o) params)))
                                               (if i (nth i args) 0)))))))
-                          (push (cond (space
+                          (push (cond (pool
+                                       ;; the r/m is the value in the block's pool
+                                       `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
+                                                      (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)))
+                                      (space
                                        ;; the r/m is the declared space at addr
                                        `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
                                                        ,(role :vvvv) ,(role :imm)))
@@ -387,7 +448,8 @@
                           (push `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8)) forms))
                         ;; the operands' temporaries are free again
                         (loop for a in args for k in okinds
-                              do (cond ((eq k :i64) (push `(rec-temp-free ,a ,(if vec 255 (or r 255))) forms))
+                              do (cond ((null a))
+                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if vec 255 (or r 255))) forms))
                                        ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))))
                         r))))))
         (let ((root (node plan kind want)))
@@ -416,7 +478,7 @@
      holding its register until the form reads it (then rec-temp-free,
      rec-vtemp-free); the result is taken after them"
     (cond ((null plan) (values 0 0))
-          ((eq (car plan) :leaf) (if (eq kind class) (values 1 1) (values 0 0)))
+          ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
           ((eq (car plan) :static)
            (let ((a (plan-temps (third plan) kind class)) (b (plan-temps (fourth plan) kind class)))
              (values (max a b) (if (eq kind class) 1 0))))
@@ -498,10 +560,6 @@
     (declare (ignore kind))
     (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :smem) (eq (third p) :effect)))
 
-  (defun pool-leaf-p (p kind)
-    "a 128-bit static leaf: a value of the block's constant pool"
-    (and (eq (car p) :leaf) (eq kind :v128) (not (and (consp (second p)) (keywordp (car (second p)))))))
-
   (defun target-leaf (target)
     "the leaf that reads TARGET's own value"
     (case (car target)
@@ -563,7 +621,9 @@
                       (take 0)
                       (decf live (reduce #'+ (remove nil args))))
                     0)
-                   ((null first) (if (last-p key) 1 0))
+                   ((mem-leaf-p p) 0)
+                   ;; a pool value is loaded where it is read, never held for a later reader
+                   ((and (null first) (shared-p key)) (if (last-p key) 1 0))
                    ((eq (car p) :leaf)
                     (take 1)
                     (if (shared-p key) (if (last-p key) 1 0) 1))
@@ -588,12 +648,13 @@
      those fit), or a plan has a result in an implicit register
      (REC-MUL-HIGH takes its operands' registers), or a write is left out
      under a static test"
-    (let* ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) writes))
+    (let* ((writes (writes-pool-operands writes))
+           (kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) writes))
            (uses nil))
       (isel::walk-shared writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
                          (lambda (p kind first args)
                            (declare (ignore args))
-                           (when (and (member kind '(:i64 :v128)) (not (eq first :static)))
+                           (when (and (member kind '(:i64 :v128)) (not (eq first :static)) (not (pool-leaf-p p kind)))
                              (let ((e (assoc (cons kind p) uses :test #'equal)))
                                (if e (incf (cdr e)) (push (cons (cons kind p) 1) uses))))
                            nil))
@@ -609,14 +670,17 @@
                                   0))
                    writes)
            (let ((temps (shared-temps writes kinds uses :i64)) (vtemps (shared-temps writes kinds uses :v128))
-                 (loads 0))
-             ;; the pool's values it loads, each once where shared
+                 (values nil) (loads 0))
+             ;; the pool's values it reads: a read each time a form that is emitted has one
              (isel::walk-shared writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
                                 (lambda (p kind first args)
-                                  (declare (ignore args))
-                                  (when (and first (not (eq first :static)) (pool-leaf-p p kind)) (incf loads))
+                                  (declare (ignore first args))
+                                  (when (pool-leaf-p p kind)
+                                    (incf loads)
+                                    (pushnew (pool-leaf-value p) values :test #'equal))
                                   nil))
-             (and (<= temps +rec-nscratch+) (<= vtemps +rec-nvscratch+) (<= loads +rec-pool-insn+)
+             (and (<= temps +rec-nscratch+) (<= vtemps +rec-nvscratch+)
+                  (<= (length values) +rec-pool-insn+) (<= loads +rec-pool-insn-loads+)
                   (list :share :uses uses :defs nil :temps temps :vtemps vtemps))))))
 
   (defun variant-ops (writes)
@@ -633,7 +697,8 @@
      forms that count its registers, and its variables. A (:gpr-then n)
      write (a VR4300's high half from its new low half: src/isel/mipsi386.lisp)
      is planned and committed after the others' commits"
-    (let* ((main (remove-if #'then-write-p writes))
+    (let* ((writes (writes-pool-operands writes))
+           (main (remove-if #'then-write-p writes))
            (single (and (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
                         (eq (plan-kind (car (first main)) (cdr (first main))) :i64)))
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
@@ -707,8 +772,9 @@
 
   (defun variant-vec-p (variant)
     "does the variant use XMM registers or a declared space (vec.lisp's state)?"
-    (let ((writes (third variant)))
+    (let ((writes (writes-pool-operands (third variant))))
       (or (> (writes-temps writes :v128) 0)
+          (some (lambda (w) (> (plan-count (cdr w) #'pool-leaf-p) 0)) writes)
           (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes))))
 
   (defun variant-fits-p (variant)
@@ -716,9 +782,10 @@
      (a field's commit takes one more general one), and the static 128-bit
      values they load in an instruction's share of the pool, as trees or
      with their repeated subplans computed once?"
-    (let ((writes (third variant)))
+    (let ((writes (writes-pool-operands (third variant))))
       (or (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
                (<= (writes-temps writes :v128) +rec-nvscratch+)
+               ;; as trees every read may be of a value of its own
                (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+))
           ;; too wide as trees, but not with its repeated subplans computed once
           (and (variant-share writes) t))))

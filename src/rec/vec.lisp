@@ -32,17 +32,19 @@
 
 ;; an instruction's share of the pool: a block of +rec-max-insns+ never fills it
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defconstant +rec-pool-insn+ 8 "the static 128-bit values one guest instruction's plans may load (gen.lisp's variant-fits-p)")
-  (defconstant +rec-pool-max+ 512 "the pool's values, and the loads of them: +rec-pool-insn+ for each of a block's 64 instructions"))
+  (defconstant +rec-pool-insn+ 32 "the static 128-bit values one guest instruction's plans may read (gen.lisp's variant-fits-p)")
+  (defconstant +rec-pool-insn-loads+ 96 "the reads of them one guest instruction's code may hold")
+  (defconstant +rec-pool-max+ 512 "the pool's values (it keeps a value once): a block ends before an instruction that might pass it")
+  (defconstant +rec-pool-loads+ 6144 "the reads of them in a block: +rec-pool-insn-loads+ for each of its 64 instructions"))
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix* *rec-insn-index*)
          (type (simple-array u64 (1024)) *rec-pool*)
-         (type (simple-array u32 (1024)) *rec-pool-fix*))
+         (type (simple-array u32 (12288)) *rec-pool-fix*))
 (defparameter *rec-vfree* 0 "a bit per XMM temporary (by its index in *rec-vscratch*) that is free")
 (defparameter *rec-pool* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
   "the block's 128-bit constants: low half, high half")
 (defparameter *rec-npool* 0)
-(defparameter *rec-pool-fix* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+(defparameter *rec-pool-fix* (make-array 12288 :element-type '(unsigned-byte 32) :initial-element 0)
   "each load of one: where its displacement is in the block, and which constant")
 (defparameter *rec-nfix* 0)
 (defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")
@@ -122,19 +124,21 @@
   "say that the block's pool is full, with its counts, and stop the run (an
    index past the pool's end: lowered code has no other error)"
   (host-write-string "rec: the block's constant pool is full: ")
-  (host-write-udec *rec-npool*) (host-write-string " values and ")
-  (host-write-udec *rec-nfix*) (host-write-string " loads, of ")
-  (host-write-udec +rec-pool-max+) (host-write-string " each; an instruction may add ")
-  (host-write-udec +rec-pool-insn+)
+  (host-write-udec *rec-npool*) (host-write-string " values of ")
+  (host-write-udec +rec-pool-max+) (host-write-string " and ")
+  (host-write-udec *rec-nfix*) (host-write-string " reads of ")
+  (host-write-udec +rec-pool-loads+) (host-write-string "; an instruction may add ")
+  (host-write-udec +rec-pool-insn+) (host-write-string " and ")
+  (host-write-udec +rec-pool-insn-loads+)
   (host-newline)
   (setf (aref *rec-pool* (+ (* 2 +rec-pool-max+) *rec-npool*)) 0)
   nil)
 
-(defun rec-vconst-in (hi lo)
-  "an XMM temporary holding the 128-bit constant HI:LO, loaded from the
-   block's pool: MOVDQU xmm, [rip + d], d set by REC-POOL-FLUSH"
+(defun rec-pool-read (hi lo)
+  "the code's last four bytes are a rip-relative displacement to the
+   128-bit constant HI:LO in the block's pool, set by REC-POOL-FLUSH"
   (declare (type u64 hi lo))
-  (let ((r (rec-vtemp)) (k 0))
+  (let ((k 0))
     (declare (type u32 k))
     (loop
       (when (or (>= k *rec-npool*)
@@ -142,17 +146,31 @@
         (return))
       (setq k (+ k 1)))
     ;; a full pool is the translator's fault (a block ends before an instruction that
-    ;; might not fit): said, and the run stops, rather than a load of a slot never filled
-    (when (or (and (= k *rec-npool*) (>= k +rec-pool-max+)) (>= *rec-nfix* +rec-pool-max+))
+    ;; might not fit): said, and the run stops, rather than a read of a slot never filled
+    (when (or (and (= k *rec-npool*) (>= k +rec-pool-max+)) (>= *rec-nfix* +rec-pool-loads+))
       (rec-pool-full))
     (when (= k *rec-npool*)
       (setf (aref *rec-pool* (* 2 k)) lo
             (aref *rec-pool* (+ (* 2 k) 1)) hi)
       (setq *rec-npool* (+ *rec-npool* 1)))
-    (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (x86-form-index 'movdqu.xmm.xmm/m128) r 16 16 1 0 0 0))
     (setf (aref *rec-pool-fix* (* 2 *rec-nfix*)) (- *rec-pos* 4)
           (aref *rec-pool-fix* (+ (* 2 *rec-nfix*) 1)) k)
     (setq *rec-nfix* (+ *rec-nfix* 1))
+    nil))
+
+(defun rec-x86-pool (form reg hi lo vvvv)
+  "form FORM (no immediate) with the memory operand the 128-bit constant
+   HI:LO in the block's pool, which lies 16-aligned: [rip + d]"
+  (declare (type u32 form) (type u8 reg vvvv) (type u64 hi lo))
+  (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg 16 16 1 0 vvvv 0))
+  (rec-pool-read hi lo))
+
+(defun rec-vconst-in (hi lo)
+  "an XMM temporary holding the 128-bit constant HI:LO, loaded from the
+   block's pool: MOVDQU xmm, [rip + d]"
+  (declare (type u64 hi lo))
+  (let ((r (rec-vtemp)))
+    (rec-x86-pool (x86-form-index 'movdqu.xmm.xmm/m128) r hi lo 0)
     r))
 
 (defun rec-pool-flush ()

@@ -1,0 +1,13 @@
+pand.xmm.xmm/m128: from the pool dest no src yes
+pandn.xmm.xmm/m128: from the pool dest no src yes
+pshufb.xmm.xmm/m128: from the pool dest no src yes
+mulpd.xmm.xmm/m128: from the pool dest no src yes
+vpbroadcastb.xmm.xmm/m8: from the pool src no
+pshufd.xmm.xmm/m128.imm8: from the pool src1 no src2 no
+psllq.xmm.imm8: from the pool dest no src no
+movq.xmm.r/m64: from the pool src no
+pextrd.r/m32.xmm.imm8: from the pool src1 no src2 no
+add.r/m64.r64: from the pool dest no src no
+movdqa.xmm/m128.xmm: from the pool dest no src no
+vpaddb.xmm.xmm.xmm/m128: from the pool dest no src1 no src2 yes
+[exit 0]

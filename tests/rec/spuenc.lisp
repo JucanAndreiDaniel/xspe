@@ -91,6 +91,22 @@
   (format t "pool at ~D (code ends at ~D), the load's displacement ~D from ~D, bytes~{ ~2,'0X~}~%"
           base end disp 8 (loop for i below 16 collect (aref *rec-code* (+ base i)))))
 
+;; cbd reads a mask where it lies: PANDN's r/m is the pool, 16-aligned after
+;; the code, and the displacement before the next form points at it
+(let* ((end (emit-one (isa-encode 'spu 'isa.spu::cbd :rt 3 :ra 4 :i7 5)))
+       (base (* 16 (ceiling end 16)))
+       (x (make-x86-insn))
+       (at (loop with pos = 0
+                 while (< pos end)
+                 do (let ((f (x86-decode *rec-code* pos x)))
+                      (when (< f 0) (return nil))
+                      (setq pos (+ pos (x86i-len x)))
+                      (when (and (eq (aref *names* f) 'isa.x86::pandn.xmm.xmm/m128) (= (x86i-mem x) 1))
+                        (return pos))))))
+  (format t "cbd: pandn's operand ~:[NOT IN THE POOL~;in the pool, at a 16-byte boundary~]~%"
+          (and at (let ((target (+ at (isa.x86::x86-read *rec-code* (- at 4) 4))))
+                    (and (>= target base) (< target *rec-pos*) (= (mod (- target base) 16) 0))))))
+
 ;; the store written for the test: the address computed, the store through
 ;; the space, then the write hook's call and the block left on a true result
 (let ((end (emit-one (isa-encode 'spu 'isa.spu::stqd :rt 5 :ra 6 :i10 0))))

@@ -116,11 +116,18 @@ instruction: none is kept in an XMM register across instructions yet (the
 map's `:vec-alias`). The pool is data of the block: `rec-emit-end` writes
 it after the last instruction (`rec-pool-flush`: 16 bytes a value at a
 16-byte boundary, a value used twice there once) and sets each load's
-displacement; an instruction's plans may load 8 (`+rec-pool-insn+`,
-`variant-fits-p`), the pool holds 512 values and as many loads. A full
-pool is the translator's fault, which ends a block before an instruction
-that might not fit: `rec-vconst-in` then says the counts and stops the run
-(`rec_poolfull`), it never loads a slot that was not filled.
+displacement. A form that reads 128 bits of its r/m, with no immediate
+after the displacement, reads a pool value where it lies (`pool-operands`,
+`rec-x86-pool`: PANDN xmm, [rip + d]; the pool is 16-aligned and so is a
+block's start, which the forms without VEX need); any other occurrence is
+loaded into a temporary where it is read. A pool value is never held in a
+register for a later reader, so it adds nothing to what a variant holds at
+once. An instruction's plans may read 32 values 96 times (`+rec-pool-insn+`,
+`+rec-pool-insn-loads+`, `variant-fits-p`; the SPU's fs reads 17 values 62
+times); the pool holds 512 values, kept once each, and 6144 reads. A full pool is the translator's fault, which
+ends a block before an instruction that might not fit: `rec-pool-read`
+then says the counts and stops the run (`rec_poolfull`, `rec_poolreads`),
+it never reads a slot that was not filled.
 
 **A declared space** (`space.lisp`). A guest whose `defmem` has a space in
 its state says `(define-rec-space spu)` in its glue. A plan's `(:smem
@@ -270,6 +277,7 @@ instructions blocks ran and how many ran natively (the kit's summary:
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue: each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
 | `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
+| `rec_poolreads` | one pool value read more often than a block may: the same |
 | `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |
 | `gamerun_rec_disc` (a game run, a build target) | GTA San Andreas booted in the compiled program and run with the scheduler, interpreted and recompiled: both stop at the first HLE function without a body after 1214665 instructions, and reach the same state after 200 M instructions past the stubs (11 threads) |
 | `rec_bench` | times the interpreter and the recompiler (prints) |

@@ -1,0 +1,11 @@
+fa: 2 of 2 same (1 sample not native: a guard on its fields)
+fs: 2 of 2 same (1 sample not native: a guard on its fields)
+fm: 2 of 2 same (1 sample not native: a guard on its fields)
+fm recompiled against fa interpreted: differs
+fa recompiled against fs interpreted: differs
+fs recompiled against fm interpreted: differs
+fm, 256 pairs of edge lanes in 64 runs: same
+fa, 256 pairs of edge lanes in 64 runs: same
+fs, 256 pairs of edge lanes in 64 runs: same
+covered by isel, no variant fits the scratch registers: 0
+failures: 0

@@ -191,11 +191,12 @@
                         (host-newline)
                         (unless (and (= (+ ok guarded) 3) (> ok 0)) (setq *fails* (+ *fails* 1)))))))
 
-(defmacro check-mutants ()
+(defmacro check-mutants (&optional (pairs '((isa.spu::a isa.spu::sf) (isa.spu::ah isa.spu::a) (isa.spu::and isa.spu::or)
+                                            (isa.spu::ai isa.spu::sfi) (isa.spu::il isa.spu::ilh)
+                                            (isa.spu::brz isa.spu::brnz))))
   "one instruction recompiled, another interpreted: they must not come out alike"
   `(progn
-     ,@(loop for (x y) in '((isa.spu::a isa.spu::sf) (isa.spu::ah isa.spu::a) (isa.spu::and isa.spu::or)
-                            (isa.spu::ai isa.spu::sfi) (isa.spu::il isa.spu::ilh) (isa.spu::brz isa.spu::brnz))
+     ,@(loop for (x y) in pairs
              collect (let* ((fields (list :rt 3 :ra 4 :rb 5 :i10 7 :i16 #x1234))
                             (wx (apply #'isa-encode 'spu x fields)) (wy (apply #'isa-encode 'spu y fields)))
                        `(progn
@@ -309,19 +310,80 @@
   (check-shufb (mix 4242) (mix 2424) "a random control")
   (check-shufb (mix 77) (mix 78) "another random control"))
 
+;;; ---- single precision on edge operands (the float run, spufloat.lisp) ----------------------
+
+(declaim (type (simple-array u32 (16)) *edges*))
+(defparameter *edges*
+  (make-array 16 :element-type '(unsigned-byte 32)
+                 :initial-contents '(#x00000000 #x80000000 #x00000001 #x007FFFFF #x00800000 #x80800001 #x3F800000
+                                     #xBF800000 #x3F7FFFFF #x40490FDB #x34000000 #x7F000000 #x7F7FFFFF #x7F800000
+                                     #xFFC00000 #x7FFFFFFF))
+  "single-precision lanes at the format's edges: both zeros, the smallest and
+   the largest denormal, the smallest normals, 1 and its neighbour below, pi,
+   2^-23, large numbers, and the patterns IEEE reads as infinity and NaN,
+   which are numbers on the SPU")
+
+(defun check-float-edges (insn what)
+  "INSN (rt 3, ra 4, rb 5) on every pair of *edges*' lanes, four pairs a run,
+   recompiled against interpreted"
+  (declare (type u32 insn))
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (dotimes (i 16)
+      (dotimes (q 4)
+        (let ((ra 0) (rb 0))
+          (declare (type (unsigned-byte 128) ra rb))
+          (dotimes (l 4)
+            (setq ra (logior (wrap 128 (ash ra 32)) (aref *edges* i))
+                  rb (logior (wrap 128 (ash rb 32)) (aref *edges* (+ (* 4 q) l)))))
+          (setf (aref *block* 0) insn)
+          (setq *block-n* 1)
+          (init *a* 33)
+          (init *b* 33)
+          (setf (aref (spu-gpr *a*) 4) ra (aref (spu-gpr *b*) 4) ra
+                (aref (spu-gpr *a*) 5) rb (aref (spu-gpr *b*) 5) rb)
+          (spu-step *a*)
+          (let ((ran (run-block *b*)))
+            (unless (and (= ran 1) (same-p))
+              (when (< bad 4) (say-difference insn ran))
+              (setq bad (+ bad 1)))))))
+    (host-write-string what) (host-write-string ", 256 pairs of edge lanes in 64 runs: ")
+    (if (= bad 0)
+        (host-write-string "same")
+        (progn (host-write-dec bad) (host-write-string " runs DIFFERENT")))
+    (host-newline)
+    (when (> bad 0) (setq *fails* (+ *fails* 1)))))
+
+(defmacro check-floats ()
+  `(progn
+     ,@(loop for name in '(isa.spu::fm isa.spu::fa isa.spu::fs)
+             when (assoc name *tilings*)
+               collect `(check-float-edges ,(isa-encode 'spu name :rt 3 :ra 4 :rb 5)
+                                           ,(string-downcase (symbol-name name))))))
+
 (defmacro say-unfit ()
   `(progn (host-write-string ,(format nil "covered by isel, no variant fits the scratch registers: ~D~{ ~(~A~)~}"
                                       (length *unfit*) *unfit*))
           (host-newline)))
 
+(defmacro all-or-floats (all floats)
+  "ALL in the run of every covered instruction, FLOATS in the float run
+   (spufloat.lisp sets isel's tilings to the float instructions alone)"
+  (if (assoc 'isa.spu::shufb *tilings*) all floats))
+
 (define-entry main "main" ()
   (host-code-reset)
   (check-covered)
-  (check-mutants)
-  (check-store #x800 #x40000)
-  (check-store #x800 #x800)
-  (check-store #xC40 #x800)
-  (check-shufb-controls)
+  (all-or-floats
+   (progn
+     (check-mutants)
+     (check-store #x800 #x40000)
+     (check-store #x800 #x800)
+     (check-store #xC40 #x800)
+     (check-shufb-controls))
+   (progn
+     (check-mutants ((isa.spu::fm isa.spu::fa) (isa.spu::fa isa.spu::fs) (isa.spu::fs isa.spu::fm)))
+     (check-floats)))
   (say-unfit)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   0)
