@@ -1,30 +1,42 @@
-;; SPU -> x86-64 lane by lane (src/isel/x86vec.lisp, spux86l.lisp, spux86lp.lisp): the lane
-;; tiles read off the SDM, every lane covering, its two SAT proofs, the core identities the
-;; cover tries, and mutants the proofs must refute.
+;; SPU -> x86-64, the lane maps (src/isel/x86vec.lisp): the lane bodies the :v128 tiles carry,
+;; read off the SDM; the SPU's lane maps covered through them by the generic front, each
+;; covering proved by SAT against the instruction's semantics; the core identities the lane
+;; cover tries; mutants the proofs must refute; the float/integer domain crossing priced.
 (in-package :isel)
 
-;; 1. the lane tiles: each xmm form at each width where its result is a lane map
+;; 1. the lane bodies of the :v128 tiles
 (let ((*print-pretty* nil))
   (dolist (w '(8 16 32 64))
     (format t "lane tiles of ~D bits: ~D~%" w (length (x86-vec-width-tiles w))))
   (dolist (n '("PADDD.XMM.XMM/M128" "PCMPGTD.XMM.XMM/M128" "PMULLD.XMM.XMM/M128" "PMADDWD.XMM.XMM/M128"
                "PSRAD.XMM.IMM8" "PAVGB.XMM.XMM/M128" "PANDN.XMM.XMM/M128"))
-    (let ((tl (find-if (lambda (x) (string= (symbol-name (getf x :op)) n)) (x86-vec-tiles))))
-      (format t "~(~A~) ~(~S~): ~S~%" n (getf tl :rkind) (getf tl :body))))
+    (let ((tl (find-if (lambda (x) (and (symbolp (getf x :op)) (string= (symbol-name (getf x :op)) n))) (x86-tiles))))
+      (format t "~(~A~):~{ ~S~}~%" n (mapcar (lambda (l) (list (first l) (third l))) (getf tl :lanes)))))
   ;; a form whose lane k reads another lane is no lane map
   (dolist (n '(isa.x86::pshufd.xmm.xmm/m128.imm8 isa.x86::psrldq.xmm.imm8 isa.x86::pmovsxwd.xmm.xmm/m64))
-    (let ((f (isa.x86:find-x86-form n)))
-      (format t "~(~A~) a lane map at:~{ ~D~}~%" n
-              (remove-if-not (lambda (w) (and f (x86-lane-body f w))) '(8 16 32 64))))))
+    (format t "~(~A~) lanes:~{ ~D~}~%" n (mapcar #'first (x86-form-lanes (isa.x86:find-x86-form n))))))
 
-;; 2. the coverings
-(print-spu-x86-lane-tilings)
+;; 2. the float/integer domain crossing: a float-domain form costs a cycle more among integers
+(let ((*print-pretty* nil))
+  (dolist (p '((isa.x86::pand.xmm.xmm/m128 isa.x86::andps.xmm.xmm/m128)
+               (isa.x86::pxor.xmm.xmm/m128 isa.x86::xorps.xmm.xmm/m128)
+               (isa.x86::pextrd.r/m32.xmm.imm8 isa.x86::extractps.reg/m32.xmm.imm8)))
+    (format t "~(~A~) ~D, ~(~A~) ~D (float domain ~A), as a float ~D~%" (first p) (x86-cost (first p) :v128)
+            (second p) (x86-cost (second p) :v128) (and (x86-float-domain-p (second p)) t)
+            (x86-cost (second p) :f32))))
 
-;; 3. their proofs: the lane, and the register against the instruction's semantics
-(print-spu-x86-lane-proofs)
+;; 3. the SPU's lane maps and constants, covered through the :v128 tiles' lanes, and proved
+(defparameter *lane-names*
+  (mapcar (lambda (n) (intern (symbol-name n) :isa.spu))
+          '(a ah ai ahi sf sfh sfi sfhi cg bg mpy mpyu mpyi mpyui mpya mpyh mpyhh mpyhha mpyhhu mpyhhau
+            xsbh xshw avgb and or xor andc orc nand nor eqv andi andhi andbi ori orhi orbi xori xorhi xorbi
+            il ilh ilhu ila iohl selb shli shlhi roti rothi rotmi rothmi rotmai rotmahi
+            ceq ceqh ceqb ceqi ceqhi ceqbi cgt cgth cgtb cgti cgthi cgtbi clgt clgth clgtb clgti clgthi clgtbi)))
+(defparameter *lane-tilings* (spu-x86-search *lane-names*))
+(print-spu-x86 0 *lane-names*)
+(print-spu-x86-proofs *lane-names*)
 
-;; 4. the identities X86-LANE-ALTERNATIVES uses, over 32-bit lanes (8 and 16 likewise), and
-;;    a wrong one of each
+;; 4. the identities X86-LANE-ALTERNATIVES uses, over 32-bit lanes, and a wrong one of several
 (defun show-identity (what a b fields)
   (format t "~A: ~(~A~)~%" what (car (prove-same a b :fields fields))))
 (let ((xy '((x . 32) (y . 32))) (xn '((x . 32) (n . 6))))
@@ -36,16 +48,13 @@
                  '(wrap 32 (ash x n)) '(if (> n 31) 0 (wrap 32 (ash x n))) xn)
   (show-identity "an arithmetic shift past the lane is the sign"
                  '(wrap 32 (ash (sext 32 x) (- n))) '(wrap 32 (ash (sext 32 x) (- (if (> n 31) 32 n)))) xn)
-  (show-identity "  clamped to 31 (also true)"
-                 '(wrap 32 (ash (sext 32 x) (- n))) '(wrap 32 (ash (sext 32 x) (- (if (> n 31) 31 n)))) xn)
   (show-identity "  clamped to 30 (wrong)"
                  '(wrap 32 (ash (sext 32 x) (- n))) '(wrap 32 (ash (sext 32 x) (- (if (> n 31) 30 n)))) xn)
   (show-identity "a narrow sign extension is two shifts"
                  '(wrap 32 (sext 16 x)) '(wrap 32 (ash (sext 32 (wrap 32 (ash x 16))) (- 16))) '((x . 32)))
   (show-identity "the top half's sign extension is one arithmetic shift"
                  '(wrap 32 (sext 16 (bit-field x 16 16))) '(wrap 32 (ash (sext 32 x) (- 16))) '((x . 32)))
-  ;; (the count 32 - n of 1 to 32 written (wrap 6 ...) for the prover, which bounds a variable
-  ;; shift count by its width)
+  ;; (the count 32 - n of 1 to 32 written (wrap 6 ...): the prover bounds a variable shift count by its width)
   (show-identity "a rotate is two shifts"
                  '(rotl 32 x n) '(logior (wrap 32 (ash x n)) (ash x (- (wrap 6 (- 32 n))))) '((x . 32) (n . 5)))
   (show-identity "  with the right shift one short (wrong)"
@@ -59,21 +68,19 @@
 
 ;; 5. mutants: a covering proved with one tile's SDM body changed must be refuted
 (defun mutant-proof (name op from to)
-  (let* ((row (find name (spu-x86-lane-tilings) :key #'first))
-         (w (third row)) (plan (fifth row)) (params (sixth row)) (body (seventh row))
-         (tiles (mapcar (lambda (tl)
-                          (if (string= (symbol-name (getf tl :op)) op)
-                              (list :op (getf tl :op) :rkind (getf tl :rkind) :params (getf tl :params)
-                                    :okinds (getf tl :okinds) :body (subst to from (getf tl :body)))
-                              tl))
-                        (x86-vec-width-tiles w)))
-         (host (plan-expr plan tiles #'x86-vec-operand-value)))
+  (let* ((n (intern (symbol-name name) :isa.spu))
+         (v (second (assoc n *lane-tilings*)))
+         (*x86-tiles* (mapcar (lambda (tl)
+                                (if (and (symbolp (getf tl :op)) (string= (symbol-name (getf tl :op)) op))
+                                    (list* :op (getf tl :op) :body (subst to from (getf tl :body))
+                                           (loop for (k val) on tl by #'cddr
+                                                 unless (member k '(:op :body)) append (list k val)))
+                                    tl))
+                              (x86-tiles))))
     (format t "~(~A~) with ~(~A~)'s ~(~S~) as ~(~S~): ~(~A~)~%" name op from to
-            (car (prove-same `(wrap ,w ,body) `(wrap ,w ,host)
-                             :fields (append (mapcar (lambda (p) (cons p w)) params)
-                                             (spu-x86-lane-fields (find-insn 'isa.spu::spu name))))))))
-(mutant-proof 'isa.spu::ai "PADDD.XMM.XMM/M128" '+ '-)
-(mutant-proof 'isa.spu::clgt "PCMPGTD.XMM.XMM/M128" '> '>=)
-(mutant-proof 'isa.spu::rotmai "PSRAD.XMM.IMM8" 'sext 'wrap)
-(mutant-proof 'isa.spu::selb "PANDN.XMM.XMM/M128" 'logand 'logior)
-(mutant-proof 'isa.spu::mpyhhu "PSRLD.XMM.IMM8" '- '+)
+            (if v (car (prove-spu-variant n v)) :not-covered))))
+(mutant-proof 'ai "PADDD.XMM.XMM/M128" '+ '-)
+(mutant-proof 'clgt "PCMPGTD.XMM.XMM/M128" '> '>=)
+(mutant-proof 'rotmai "PSRAD.XMM.IMM8" 'sext 'wrap)
+(mutant-proof 'selb "PANDN.XMM.XMM/M128" 'logand 'logior)
+(mutant-proof 'mpyhhu "PSRLD.XMM.IMM8" '- '+)

@@ -126,6 +126,10 @@
   ;;   :search-tiles  () -> every tile a plan may hold (the search's and the
   ;;                  prover's: x86's forms the recompiler cannot emit yet);
   ;;                  :tiles when absent
+  ;;   :lane-cover    (expr kind leaves memo) -> cost and plan of EXPR, a
+  ;;                  VMAP or a whole-register logic form, covered lane by
+  ;;                  lane with the tiles' lane bodies
+  ;;                  (*LANE-COVER*); absent: a vmap is matched whole only
   ;;   :leaf-p :cost :leaf-cost :unify-hook :bind-target
   ;;                  *LEAF-P*, *TILE-COST*, *LEAF-COST*, *UNIFY-HOOK*,
   ;;                  *BIND-TARGET*
@@ -168,6 +172,10 @@
 
   (defvar *isel-host* nil "the host table WITH-ISEL-HOST bound")
 
+  (defvar *lane-cover* nil
+    "a function (expr kind leaves memo) -> cost and plan of a VMAP covered lane
+     by lane (a host table's :lane-cover); nil: none")
+
   (defmacro with-isel-host ((host) &body body)
     "BODY with the cover's hooks bound from HOST, a table (*ISEL-HOST*)"
     (let ((h (gensym "HOST")))
@@ -178,7 +186,8 @@
               (*plan-cost* (host-entry ,h :plan-cost nil))
               (*leaf-cost* (host-entry ,h :leaf-cost nil))
               (*unify-hook* (host-entry ,h :unify-hook nil))
-              (*bind-target* (host-entry ,h :bind-target nil)))
+              (*bind-target* (host-entry ,h :bind-target nil))
+              (*lane-cover* (host-entry ,h :lane-cover nil)))
          ,@body)))
 
   (defun host-memory-model (x host &optional guest)
@@ -315,6 +324,12 @@
         ;; a 0/1 flag as a lane: select 1 or 0 on the condition
         (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
           (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
+            (when (and c (or (null best) (< c best)))
+              (setq best c best-plan plan))))
+        ;; a lane map (or a whole-register logic form), lane by lane with the
+        ;; tiles' lane bodies
+        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap logand logior logxor wrap)))
+          (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
             (when (and c (or (null best) (< c best)))
               (setq best c best-plan plan))))
         (when *alternatives*

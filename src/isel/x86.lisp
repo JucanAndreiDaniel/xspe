@@ -165,12 +165,15 @@
                        ;; a store's old memory value must not matter
                        (not (and store (mentions-p e (list (first mem))))))
               (let ((params (remove-if-not (lambda (o) (mentions-p e (list (first o)))) regs)))
-                (list :op (if mem (list :mem (isa.x86:x86f-name f)) (isa.x86:x86f-name f))
-                      :rkind (if store :effect dkind)
-                      :params (append (mapcar #'first params) (and mem '(addr)))
-                      :okinds (append (mapcar #'x86-operand-kind params) (and mem '(:i64)))
-                      :mem (and mem (first mem))
-                      :body e))))))))
+                (list* :op (if mem (list :mem (isa.x86:x86f-name f)) (isa.x86:x86f-name f))
+                       :rkind (if store :effect dkind)
+                       :params (append (mapcar #'first params) (and mem '(addr)))
+                       :okinds (append (mapcar #'x86-operand-kind params) (and mem '(:i64)))
+                       :mem (and mem (first mem))
+                       :body e
+                       ;; an xmm result's lane bodies (x86vec.lisp), for a
+                       ;; guest's lane maps: the cover's :lane-cover
+                       (and (eq dkind :v128) (not mem) (list :lanes (x86-form-lanes f)))))))))))
 
   (defun x86-smem-body (e)
     "E with (x86-mem w addr) -> (x86-smem w addr space) and (x86-store w addr v) -> (x86-sstore w addr v space)"
@@ -661,6 +664,25 @@
           (fourth (setq *x86-cost-answers*
                         (list tables *cost-cpu* isa.x86::*x86-form-list* (make-hash-table :test 'equal)))))))
 
+  (defparameter *x86-domain-bypass-cycles* 1
+    "the latency of moving an xmm value between the integer and the float
+     execution domains (Intel's and AMD's optimization manuals: one cycle on
+     the cores the cost models describe), which the models do not list")
+
+  (defun x86-float-domain-p (op)
+    "does OP (a form's name) execute in the float domain: an SSE/AVX form
+     named, as the SDM names them, for packed or scalar single or double
+     values (ANDPS, XORPD, MOVAPS, SHUFPS, EXTRACTPS ...), not an integer
+     one (P...)"
+    (and (symbolp op)
+         (let* ((f (isa.x86:find-x86-form op))
+                (m (and f (isa.x86::x86-mnemonic f)))
+                (m (if (and m (> (length m) 1) (char= (char m 0) #\v)) (subseq m 1) m))
+                (n (length m)))
+           (and m (> n 2) (find 'isa.x86::vec (isa.x86:x86f-operands f) :key #'third)
+                (char/= (char m 0) #\p)
+                (member (subseq m (- n 2)) '("ps" "pd" "ss" "sd") :test #'string=)))))
+
   (defun x86-cost (op kind)
     "OP's price in the build's cost model (X86-COST-OF), kept (*X86-COST-ANSWERS*) by operation and KIND: the search
      asks it of the same operations over and over. A :out operation's is not kept, since it reads its tile, which
@@ -674,8 +696,16 @@
   (defun x86-cost-of (op kind)
     "OP's price in the build's cost model, for a result of KIND; a form whose r/m is memory costs a
      load (MOV r64, m64) more, unless it only has a memory form (MOVBE); a
-     producer/consumer pair both, and a SETcc its MOVZX"
-    (declare (ignore kind))
+     producer/consumer pair both, and a SETcc its MOVZX; a float-domain form
+     where the value is not a float's (KIND not :f32 or :f64), its operands
+     and its result integer ones, a bypass cycle (in COST-UNITS, latency
+     counts one unit per cycle)"
+    (+ (if (and (not (member kind '(:f32 :f64))) (x86-float-domain-p op))
+           (round *x86-domain-bypass-cycles*)
+           0)
+       (x86-cost-0 op)))
+
+  (defun x86-cost-0 (op)
     (cond
       ((and (consp op) (eq (car op) :cc))
        (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
@@ -1023,7 +1053,18 @@
             extra
             (let* ((um (x86-model-mca model))
                    (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns)))
-              (+ (mca-cost-units (first r) (second r) (fifth r)) extra))))))
+              (+ (mca-cost-units (first r) (second r) (fifth r)) extra (x86-plan-bypass plan)))))))
+
+  (defun x86-plan-bypass (plan)
+    "the bypass cycles X86-COST-OF charges PLAN's float-domain forms among
+     integer values (a static choice: its dearer branch's), which the
+     simulated block, with no execution domains, does not see"
+    (cond ((or (null plan) (eq (car plan) :leaf)) 0)
+          ((eq (car plan) :static) (max (x86-plan-bypass (third plan)) (x86-plan-bypass (fourth plan))))
+          (t (+ (if (and (not (member (third plan) '(:f32 :f64))) (x86-float-domain-p (second plan)))
+                    (round *x86-domain-bypass-cycles*)
+                    0)
+                (loop for c in (cddddr plan) sum (x86-plan-bypass c))))))
 
   (defun x86-plan-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Full cycle-level MCA simulation of PLAN under MODEL.
@@ -1063,6 +1104,6 @@
   (define-isel-host :x86
     :tiles x86-tiles :narrow-tiles x86-scalar-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost
     :plan-cost x86-plan-cost :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
-    :operand x86-operand-value
+    :operand x86-operand-value :lane-cover x86-vec-lane-cover
     :memory (:order :le :read x86-mem :write x86-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))

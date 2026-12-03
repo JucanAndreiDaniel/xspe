@@ -1,196 +1,173 @@
-lane tiles of 8 bits: 52
+lane tiles of 8 bits: 51
 lane tiles of 16 bits: 69
-lane tiles of 32 bits: 67
-lane tiles of 64 bits: 53
-paddd.xmm.xmm/m128 :lane32: (WRAP 32 (+ ISA.X86::DEST ISA.X86::SRC))
-pcmpgtd.xmm.xmm/m128 :lane32: (IF (> (SEXT 32 ISA.X86::DEST) (SEXT 32 ISA.X86::SRC)) 4294967295 0)
-pmulld.xmm.xmm/m128 :lane32: (WRAP 32 (* ISA.X86::DEST ISA.X86::SRC))
-pmaddwd.xmm.xmm/m128 :lane32: (WRAP 32 (+ (* (SEXT 16 (BIT-FIELD ISA.X86::DEST 0 16)) (SEXT 16 (BIT-FIELD ISA.X86::SRC 0 16))) (* (SEXT 16 (BIT-FIELD ISA.X86::DEST 16 16)) (SEXT 16 (BIT-FIELD ISA.X86::SRC 16 16)))))
-psrad.xmm.imm8 :lane32: (WRAP 32 (ASH (SEXT 32 ISA.X86::DEST) (- (IF (> ISA.X86::SRC 31) 32 ISA.X86::SRC))))
-pavgb.xmm.xmm/m128 :lane8: (WRAP 8 (ASH (+ ISA.X86::SRC ISA.X86::DEST 1) -1))
-pandn.xmm.xmm/m128 :lane8: (LOGAND (WRAP 8 (LOGNOT ISA.X86::DEST)) ISA.X86::SRC)
-pshufd.xmm.xmm/m128.imm8 a lane map at:
-psrldq.xmm.imm8 a lane map at:
-pmovsxwd.xmm.xmm/m64 a lane map at:
-a [251] lanes 32: (%1 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-ah [251] lanes 16: (%1 ISA.X86::PADDW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-ai [502] lanes 32: (%1 ISA.X86::PADDD.XMM.XMM/M128 (SEXT 10 ISA.SPU::I10) (:REG ISA.SPU::RA))
-ahi [502] lanes 16: (%1 ISA.X86::PADDW.XMM.XMM/M128 (SEXT 10 ISA.SPU::I10) (:REG ISA.SPU::RA))
-sf [251] lanes 32: (%1 ISA.X86::PSUBD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-sfh [251] lanes 16: (%1 ISA.X86::PSUBW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-sfi [502] lanes 32: (%1 ISA.X86::PSUBD.XMM.XMM/M128 (SEXT 10 ISA.SPU::I10) (:REG ISA.SPU::RA))
-sfhi [502] lanes 16: (%1 ISA.X86::PSUBW.XMM.XMM/M128 (SEXT 10 ISA.SPU::I10) (:REG ISA.SPU::RA))
-cg [2007] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RA)) (%2 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%3 ISA.X86::XORPS.XMM.XMM/M128 2147483648 %2) (%4 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %3) (%5 ISA.X86::PSRLD.XMM.IMM8 %4 31)
-bg [2258] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RA)) (%2 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::XORPS.XMM.XMM/M128 4294967295 %3) (%5 ISA.X86::PSRLD.XMM.IMM8 %4 31)
-addx lanes 32: not covered
-sfx lanes 32: not covered
-cgx lanes 32: not covered
-bgx lanes 32: not covered
-mpy [2507] lanes 32: (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%4 ISA.X86::PSRAD.XMM.IMM8 %3 16) (%5 ISA.X86::PMULLD.XMM.XMM/M128 %2 %4)
-mpyu [1507] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 65535 (:REG ISA.SPU::RA)) (%2 ISA.X86::ANDPS.XMM.XMM/M128 65535 (:REG ISA.SPU::RB)) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
-mpyi [1756] lanes 32: (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 (SEXT 10 ISA.SPU::I10) %2)
-mpyui [1256] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 65535 (:REG ISA.SPU::RA)) (%2 ISA.X86::PMULLD.XMM.XMM/M128 %1 (WRAP 16 (SEXT 10 ISA.SPU::I10)))
-mpya [2758] lanes 32: (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%4 ISA.X86::PSRAD.XMM.IMM8 %3 16) (%5 ISA.X86::PMULLD.XMM.XMM/M128 %2 %4) (%6 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RC) %5)
-mpyh [2007] lanes 32: (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::ANDPS.XMM.XMM/M128 65535 (:REG ISA.SPU::RB)) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PSLLD.XMM.IMM8 %3 16)
-mpys lanes 32: not covered
-mpyhh [1505] lanes 32: (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
-mpyhha [1756] lanes 32: (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RT) %3)
-mpyhhu [1505] lanes 32: (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
-mpyhhau [1756] lanes 32: (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RT) %3)
-clz lanes 32: not covered
-cntb lanes 8: not covered
-xsbh [1002] lanes 16: (%1 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) 8) (%2 ISA.X86::PSRAW.XMM.IMM8 %1 8)
-xshw [1002] lanes 32: (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16)
-xswd lanes 64: not covered
-absdb lanes 8: not covered
-avgb [251] lanes 8: (%1 ISA.X86::PAVGB.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-and [251] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-or [251] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-xor [251] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-andc [251] lanes 32: (%1 ISA.X86::PANDN.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-orc [753] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 4294967295 (:REG ISA.SPU::RB)) (%2 ISA.X86::ORPS.XMM.XMM/M128 %1 (:REG ISA.SPU::RA))
-nand [753] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::XORPS.XMM.XMM/M128 4294967295 %1)
-nor [753] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::XORPS.XMM.XMM/M128 4294967295 %1)
-eqv [753] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::XORPS.XMM.XMM/M128 4294967295 %1)
-andi [502] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 (WRAP 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
-andhi [502] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 (* (WRAP 16 (SEXT 10 ISA.SPU::I10)) 65537) (:REG ISA.SPU::RA))
-andbi [502] lanes 32: (%1 ISA.X86::ANDPS.XMM.XMM/M128 (* (WRAP 8 ISA.SPU::I10) 16843009) (:REG ISA.SPU::RA))
-ori [502] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (WRAP 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
-orhi [502] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (* (WRAP 16 (SEXT 10 ISA.SPU::I10)) 65537) (:REG ISA.SPU::RA))
-orbi [502] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (* (WRAP 8 ISA.SPU::I10) 16843009) (:REG ISA.SPU::RA))
-xori [502] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 (WRAP 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
-xorhi [502] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 (* (WRAP 16 (SEXT 10 ISA.SPU::I10)) 65537) (:REG ISA.SPU::RA))
-xorbi [502] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 (* (WRAP 8 ISA.SPU::I10) 16843009) (:REG ISA.SPU::RA))
-il constant (VSPLAT 32 (SEXT 16 ISA.SPU::I16))
-ilh constant (VSPLAT 16 ISA.SPU::I16)
-ilhu constant (VSPLAT 32 (ASH ISA.SPU::I16 16))
-ila constant (VSPLAT 32 ISA.SPU::I18)
-iohl [502] lanes 32: (%1 ISA.X86::ORPS.XMM.XMM/M128 (WRAP 32 ISA.SPU::I16) (:REG ISA.SPU::RT))
-selb [753] lanes 32: (%1 ISA.X86::PANDN.XMM.XMM/M128 (:REG ISA.SPU::RC) (:REG ISA.SPU::RA)) (%2 ISA.X86::ANDPS.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RC)) (%3 ISA.X86::ORPS.XMM.XMM/M128 %1 %2)
-shl lanes 32: not covered
-shlh lanes 16: not covered
-shli [501] lanes 32: (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 6))
-shlhi [501] lanes 16: (%1 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 5))
-rot lanes 32: not covered
-roth lanes 16: not covered
-roti [1253] lanes 32: (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) (- 32 (BIT-FIELD ISA.SPU::I7 0 5))) (%2 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 5)) (%3 ISA.X86::ORPS.XMM.XMM/M128 %1 %2)
-rothi [1253] lanes 16: (%1 ISA.X86::PSRLW.XMM.IMM8 (:REG ISA.SPU::RA) (- 16 (BIT-FIELD ISA.SPU::I7 0 4))) (%2 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 4)) (%3 ISA.X86::POR.XMM.XMM/M128 %1 %2)
-rotm lanes 32: not covered
-rothm lanes 16: not covered
-rotmi [501] lanes 32: (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 6 (- ISA.SPU::I7)))
-rothmi [501] lanes 16: (%1 ISA.X86::PSRLW.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 5 (- ISA.SPU::I7)))
-rotma lanes 32: not covered
-rotmah lanes 16: not covered
-rotmai [501] lanes 32: (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 6 (- ISA.SPU::I7)))
-rotmahi [501] lanes 16: (%1 ISA.X86::PSRAW.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 5 (- ISA.SPU::I7)))
-ceq [251] lanes 32: (%1 ISA.X86::PCMPEQD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-ceqh [251] lanes 16: (%1 ISA.X86::PCMPEQW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-ceqb [251] lanes 8: (%1 ISA.X86::PCMPEQB.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
-ceqi [502] lanes 32: (%1 ISA.X86::PCMPEQD.XMM.XMM/M128 (WRAP 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
-ceqhi [502] lanes 16: (%1 ISA.X86::PCMPEQW.XMM.XMM/M128 (WRAP 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
-ceqbi [502] lanes 8: (%1 ISA.X86::PCMPEQB.XMM.XMM/M128 (WRAP 8 ISA.SPU::I10) (:REG ISA.SPU::RA))
-cgt [251] lanes 32: (%1 ISA.X86::PCMPGTD.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
-cgth [251] lanes 16: (%1 ISA.X86::PCMPGTW.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
-cgtb [251] lanes 8: (%1 ISA.X86::PCMPGTB.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
-cgti [502] lanes 32: (%1 ISA.X86::PCMPGTD.XMM.XMM/M128 (:REG ISA.SPU::RA) (SEXT 10 ISA.SPU::I10))
-cgthi [502] lanes 16: (%1 ISA.X86::PCMPGTW.XMM.XMM/M128 (:REG ISA.SPU::RA) (SEXT 10 ISA.SPU::I10))
-cgtbi [502] lanes 8: (%1 ISA.X86::PCMPGTB.XMM.XMM/M128 (:REG ISA.SPU::RA) ISA.SPU::I10)
-clgt [1255] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RA)) (%2 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %2)
-clgth [1255] lanes 16: (%1 ISA.X86::PXOR.XMM.XMM/M128 32768 (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 32768 (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTW.XMM.XMM/M128 %1 %2)
-clgtb [1255] lanes 8: (%1 ISA.X86::PXOR.XMM.XMM/M128 128 (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 128 (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTB.XMM.XMM/M128 %1 %2)
-clgti [1004] lanes 32: (%1 ISA.X86::XORPS.XMM.XMM/M128 2147483648 (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 (LOGXOR (WRAP 32 (SEXT 10 ISA.SPU::I10)) 2147483648))
-clgthi [1004] lanes 16: (%1 ISA.X86::PXOR.XMM.XMM/M128 32768 (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTW.XMM.XMM/M128 %1 (LOGXOR (WRAP 16 (SEXT 10 ISA.SPU::I10)) 32768))
-clgtbi [1004] lanes 8: (%1 ISA.X86::PXOR.XMM.XMM/M128 128 (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTB.XMM.XMM/M128 %1 (LOGXOR (WRAP 8 ISA.SPU::I10) 128))
-fceq lanes 32: not covered
-fcgt lanes 32: not covered
-fcmeq lanes 32: not covered
-fcmgt lanes 32: not covered
-cflts lanes 32: not covered
-cfltu lanes 32: not covered
-dftsv lanes 64: not covered
-mfspr constant 0
-spu -> x86: 199 instructions, 92 lane maps (68 covered), 5 constants, 102 others
-lane maps not covered: addx sfx cgx bgx mpys clz cntb xswd absdb shl shlh rot roth rotm rothm rotma rotmah fceq fcgt fcmeq fcmgt cflts cfltu dftsv
-others: sumb orx fsmbi gb gbh gbb fsm fsmh fsmb shufb cbd chd cwd cdd cbx chx cwx cdx rotqby rotqbybi rotqbyi rotqbi rotqbii rotqmby rotqmbybi rotqmbyi rotqmbi rotqmbii shlqby shlqbybi shlqbyi shlqbi shlqbii fa fs fm fma fms fnms frest frsqest fi csflt cuflt dfa dfs dfm dfma dfms dfnms dfnma dfceq dfcgt dfcmeq dfcmgt fesd frds fscrrd fscrwr lqd lqx lqa lqr stqd stqx stqa stqr br bra brsl brasl brz brnz brhz brhnz bi bisl iret bisled biz binz bihz bihnz hbr hbra hbrr stop stopd heq hgt hlgt heqi hgti hlgti lnop nop sync dsync mtspr rdch wrch rchcnt
-a: lane proved, register proved
-ah: lane proved, register proved
-ai: lane proved, register proved
-ahi: lane proved, register proved
-sf: lane proved, register proved
-sfh: lane proved, register proved
-sfi: lane proved, register proved
-sfhi: lane proved, register proved
-cg: lane proved, register proved
-bg: lane proved, register proved
-mpy: lane proved, register proved
-mpyu: lane proved, register proved
-mpyi: lane unknown, register unknown
-mpyui: lane proved, register proved
-mpya: lane proved, register proved
-mpyh: lane proved, register proved
-mpyhh: lane proved, register proved
-mpyhha: lane proved, register proved
-mpyhhu: lane proved, register proved
-mpyhhau: lane proved, register proved
-xsbh: lane proved, register proved
-xshw: lane proved, register proved
-avgb: lane proved, register proved
-and: lane proved, register proved
-or: lane proved, register proved
-xor: lane proved, register proved
-andc: lane proved, register proved
-orc: lane proved, register proved
-nand: lane proved, register proved
-nor: lane proved, register proved
-eqv: lane proved, register proved
-andi: lane proved, register proved
-andhi: lane proved, register proved
-andbi: lane proved, register proved
-ori: lane proved, register proved
-orhi: lane proved, register proved
-orbi: lane proved, register proved
-xori: lane proved, register proved
-xorhi: lane proved, register proved
-xorbi: lane proved, register proved
-il: lane constant, register proved
-ilh: lane constant, register proved
-ilhu: lane constant, register proved
-ila: lane constant, register proved
-iohl: lane proved, register proved
-selb: lane proved, register proved
-shli: lane proved, register proved
-shlhi: lane proved, register proved
-roti: lane proved, register proved
-rothi: lane proved, register proved
-rotmi: lane proved, register proved
-rothmi: lane proved, register proved
-rotmai: lane proved, register proved
-rotmahi: lane proved, register proved
-ceq: lane proved, register proved
-ceqh: lane proved, register proved
-ceqb: lane proved, register proved
-ceqi: lane proved, register proved
-ceqhi: lane proved, register proved
-ceqbi: lane proved, register proved
-cgt: lane proved, register proved
-cgth: lane proved, register proved
-cgtb: lane proved, register proved
-cgti: lane proved, register proved
-cgthi: lane proved, register proved
-cgtbi: lane proved, register proved
-clgt: lane proved, register proved
-clgth: lane proved, register proved
-clgtb: lane proved, register proved
-clgti: lane proved, register proved
-clgthi: lane proved, register proved
-clgtbi: lane proved, register proved
-mfspr: lane constant, register proved
-spu -> x86: 73 coverings, 72 lanes proved, 72 registers proved
+lane tiles of 32 bits: 66
+lane tiles of 64 bits: 52
+paddd.xmm.xmm/m128: (32 (WRAP 32 (+ ISA.X86::DEST ISA.X86::SRC)))
+pcmpgtd.xmm.xmm/m128: (32 (IF (> (SEXT 32 ISA.X86::DEST) (SEXT 32 ISA.X86::SRC)) 4294967295 0))
+pmulld.xmm.xmm/m128: (32 (WRAP 32 (* ISA.X86::DEST ISA.X86::SRC)))
+pmaddwd.xmm.xmm/m128: (32 (WRAP 32 (+ (* (SEXT 16 (BIT-FIELD ISA.X86::DEST 0 16)) (SEXT 16 (BIT-FIELD ISA.X86::SRC 0 16))) (* (SEXT 16 (BIT-FIELD ISA.X86::DEST 16 16)) (SEXT 16 (BIT-FIELD ISA.X86::SRC 16 16))))))
+psrad.xmm.imm8: (32 (WRAP 32 (ASH (SEXT 32 ISA.X86::DEST) (- (IF (> ISA.X86::SRC 31) 32 ISA.X86::SRC)))))
+pavgb.xmm.xmm/m128: (8 (WRAP 8 (ASH (+ ISA.X86::SRC ISA.X86::DEST 1) -1)))
+pandn.xmm.xmm/m128: (8 (LOGAND (WRAP 8 (LOGNOT ISA.X86::DEST)) ISA.X86::SRC)) (16 (LOGAND (WRAP 16 (LOGNOT ISA.X86::DEST)) ISA.X86::SRC)) (32 (LOGAND (WRAP 32 (LOGNOT ISA.X86::DEST)) ISA.X86::SRC)) (64 (LOGAND (WRAP 64 (LOGNOT ISA.X86::DEST)) ISA.X86::SRC))
+pshufd.xmm.xmm/m128.imm8 lanes:
+psrldq.xmm.imm8 lanes:
+pmovsxwd.xmm.xmm/m64 lanes:
+pand.xmm.xmm/m128 251, andps.xmm.xmm/m128 252 (float domain T), as a float 251
+pxor.xmm.xmm/m128 251, xorps.xmm.xmm/m128 252 (float domain T), as a float 251
+pextrd.r/m32.xmm.imm8 1004, extractps.reg/m32.xmm.imm8 1005 (float domain T), as a float 1004
+x86 tiles: 2188 (cost model znver4)
+a [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+ah [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+ai [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDD.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+ahi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDW.XMM.XMM/M128 (VSPLAT 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+sf [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSUBD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+sfh [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSUBW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+sfi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSUBD.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+sfhi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSUBW.XMM.XMM/M128 (VSPLAT 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+cg [2007] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RA)) (%2 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%3 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) %2) (%4 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %3) (%5 ISA.X86::PSRLD.XMM.IMM8 %4 31)
+bg [2258] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 4294967295) %3) (%5 ISA.X86::PSRLD.XMM.IMM8 %4 31)
+mpy [2507] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%4 ISA.X86::PSRAD.XMM.IMM8 %3 16) (%5 ISA.X86::PMULLD.XMM.XMM/M128 %2 %4)
+mpyu [1507] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 32 65535) (:REG ISA.SPU::RB)) (%2 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 32 65535) (:REG ISA.SPU::RA)) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
+mpyi [1756] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) %2)
+mpyui [1256] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 32 65535) (:REG ISA.SPU::RA)) (%2 ISA.X86::PMULLD.XMM.XMM/M128 (VSPLAT 32 (WRAP 16 (SEXT 10 ISA.SPU::I10))) %1)
+mpya [2758] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16) (%3 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%4 ISA.X86::PSRAD.XMM.IMM8 %3 16) (%5 ISA.X86::PMULLD.XMM.XMM/M128 %2 %4) (%6 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RC) %5)
+mpyh [2007] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 32 65535) (:REG ISA.SPU::RB)) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PSLLD.XMM.IMM8 %3 16)
+mpyhh [1505] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
+mpyhha [1756] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RT) %3)
+mpyhhu [1505] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%2 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2)
+mpyhhau [1756] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RB) 16) (%3 ISA.X86::PMULLD.XMM.XMM/M128 %1 %2) (%4 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RT) %3)
+xsbh [1002] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) 8) (%2 ISA.X86::PSRAW.XMM.IMM8 %1 8)
+xshw [1002] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) 16) (%2 ISA.X86::PSRAD.XMM.IMM8 %1 16)
+avgb [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAVGB.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+and [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+or [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+xor [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+andc [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PANDN.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+orc [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 4294967295) (:REG ISA.SPU::RB)) (%2 ISA.X86::POR.XMM.XMM/M128 %1 (:REG ISA.SPU::RA))
+nand [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 4294967295) %1)
+nor [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 4294967295) %1)
+eqv [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 4294967295) %1)
+andi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+andhi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+andbi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 ISA.SPU::I10) (:REG ISA.SPU::RA))
+ori [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+orhi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (VSPLAT 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+orbi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (VSPLAT 8 ISA.SPU::I10) (:REG ISA.SPU::RA))
+xori [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+xorhi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 16 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+xorbi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 8 ISA.SPU::I10) (:REG ISA.SPU::RA))
+il [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 32 (SEXT 16 ISA.SPU::I16)))
+ilh [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 16 ISA.SPU::I16))
+ilhu [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 32 (ASH ISA.SPU::I16 16)))
+ila [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 32 ISA.SPU::I18))
+iohl [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (VSPLAT 32 ISA.SPU::I16) (:REG ISA.SPU::RT))
+selb [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::PANDN.XMM.XMM/M128 (:REG ISA.SPU::RC) (:REG ISA.SPU::RA)) (%2 ISA.X86::PAND.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RC)) (%3 ISA.X86::POR.XMM.XMM/M128 %1 %2)
+shli [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 6))
+shlhi [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 5))
+roti [1253] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) (- 32 (BIT-FIELD ISA.SPU::I7 0 5))) (%2 ISA.X86::PSLLD.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 5)) (%3 ISA.X86::POR.XMM.XMM/M128 %1 %2)
+rothi [1253] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLW.XMM.IMM8 (:REG ISA.SPU::RA) (- 16 (BIT-FIELD ISA.SPU::I7 0 4))) (%2 ISA.X86::PSLLW.XMM.IMM8 (:REG ISA.SPU::RA) (BIT-FIELD ISA.SPU::I7 0 4)) (%3 ISA.X86::POR.XMM.XMM/M128 %1 %2)
+rotmi [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLD.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 6 (- ISA.SPU::I7)))
+rothmi [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRLW.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 5 (- ISA.SPU::I7)))
+rotmai [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRAD.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 6 (- ISA.SPU::I7)))
+rotmahi [501] (:GPR ISA.SPU::RT): (%1 ISA.X86::PSRAW.XMM.IMM8 (:REG ISA.SPU::RA) (WRAP 5 (- ISA.SPU::I7)))
+ceq [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+ceqh [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+ceqb [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQB.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA))
+ceqi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQD.XMM.XMM/M128 (VSPLAT 32 (WRAP 32 (SEXT 10 ISA.SPU::I10))) (:REG ISA.SPU::RA))
+ceqhi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQW.XMM.XMM/M128 (VSPLAT 16 (WRAP 16 (SEXT 10 ISA.SPU::I10))) (:REG ISA.SPU::RA))
+ceqbi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPEQB.XMM.XMM/M128 (VSPLAT 8 (WRAP 8 ISA.SPU::I10)) (:REG ISA.SPU::RA))
+cgt [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTD.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
+cgth [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTW.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
+cgtb [251] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTB.XMM.XMM/M128 (:REG ISA.SPU::RA) (:REG ISA.SPU::RB))
+cgti [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTD.XMM.XMM/M128 (:REG ISA.SPU::RA) (VSPLAT 32 (SEXT 10 ISA.SPU::I10)))
+cgthi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTW.XMM.XMM/M128 (:REG ISA.SPU::RA) (VSPLAT 16 (SEXT 10 ISA.SPU::I10)))
+cgtbi [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::PCMPGTB.XMM.XMM/M128 (:REG ISA.SPU::RA) (VSPLAT 8 ISA.SPU::I10))
+clgt [1255] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 %2)
+clgth [1255] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 16 32768) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 16 32768) (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTW.XMM.XMM/M128 %1 %2)
+clgtb [1255] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 8 128) (:REG ISA.SPU::RA)) (%2 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 8 128) (:REG ISA.SPU::RB)) (%3 ISA.X86::PCMPGTB.XMM.XMM/M128 %1 %2)
+clgti [1004] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 32 2147483648) (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTD.XMM.XMM/M128 %1 (VSPLAT 32 (LOGXOR (WRAP 32 (SEXT 10 ISA.SPU::I10)) 2147483648)))
+clgthi [1004] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 16 32768) (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTW.XMM.XMM/M128 %1 (VSPLAT 16 (LOGXOR (WRAP 16 (SEXT 10 ISA.SPU::I10)) 32768)))
+clgtbi [1004] (:GPR ISA.SPU::RT): (%1 ISA.X86::PXOR.XMM.XMM/M128 (VSPLAT 8 128) (:REG ISA.SPU::RA)) (%2 ISA.X86::PCMPGTB.XMM.XMM/M128 %1 (VSPLAT 8 (LOGXOR (WRAP 8 ISA.SPU::I10) 128)))
+spu: 72 instructions, 72 with native code
+not native:
+a: proved
+ah: proved
+ai: proved
+ahi: proved
+sf: proved
+sfh: proved
+sfi: proved
+sfhi: proved
+cg: proved
+bg: proved
+mpy: proved
+mpyu: proved
+mpyi: unknown
+mpyui: proved
+mpya: proved
+mpyh: proved
+mpyhh: proved
+mpyhha: proved
+mpyhhu: proved
+mpyhhau: proved
+xsbh: proved
+xshw: proved
+avgb: proved
+and: proved
+or: proved
+xor: proved
+andc: proved
+orc: proved
+nand: proved
+nor: proved
+eqv: proved
+andi: proved
+andhi: proved
+andbi: proved
+ori: proved
+orhi: proved
+orbi: proved
+xori: proved
+xorhi: proved
+xorbi: proved
+il: proved
+ilh: proved
+ilhu: proved
+ila: proved
+iohl: proved
+selb: proved
+shli: proved
+shlhi: proved
+roti: proved
+rothi: proved
+rotmi: proved
+rothmi: proved
+rotmai: proved
+rotmahi: proved
+ceq: proved
+ceqh: proved
+ceqb: proved
+ceqi: proved
+ceqhi: proved
+ceqbi: proved
+cgt: proved
+cgth: proved
+cgtb: proved
+cgti: proved
+cgthi: proved
+cgtbi: proved
+clgt: proved
+clgth: proved
+clgtb: proved
+clgti: proved
+clgthi: proved
+clgtbi: proved
+spu -> x86-64: 72 coverings, 71 proved, 0 refuted, 1 unknown, 0 unsupported
+spu -> x86-64: 0 proved only under the variant's register numbers
 unsigned > is signed > of the flipped operands: proved
   flipped by 2^30 (wrong): refuted
 a shift left past the lane is 0: proved
 an arithmetic shift past the lane is the sign: proved
-  clamped to 31 (also true): proved
   clamped to 30 (wrong): refuted
 a narrow sign extension is two shifts: proved
 the top half's sign extension is one arithmetic shift: proved

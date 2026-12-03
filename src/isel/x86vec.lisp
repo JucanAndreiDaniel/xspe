@@ -1,37 +1,36 @@
-;;;; x86vec.lisp - the x86-64 host layer's vector lanes: xmm forms as lane tiles, for every guest.
+;;;; x86vec.lisp - the x86-64 host layer's lanes: the lane bodies of the :v128 tiles, a lane map covered through them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A guest whose vector instructions are lane maps (LANE-MAP, guest.lisp:
-;;;; the SPU, VMX, the VUs) is covered on x86-64 lane by lane, as spv.lisp
-;;;; covers it on SPIR-V: a tile is one xmm form, its body the lane body its
-;;;; SDM semantics gives at a lane width W, its operands lanes of W bits or
-;;;; an immediate. The lane body is not written by hand: X86-LANE-BODY reads
-;;;; the bits of lane k of the form's result off its symbolic execution
-;;;; (dpb chains, vmaps, the logic operations, choices, arithmetic on the
-;;;; low bits) for every k, and the form is a lane map at W when every lane
-;;;; is the same function of the operands' lane k. A form the SDM writes per
-;;;; lane (PCMPGTD, PMULLD, PMADDWD) and one it writes as a VMAP (PADDD)
-;;;; are found the same way; a form whose lane k reads another lane
-;;;; (PSHUFD, PSRLDQ, PMOVSXWD) is no lane map.
+;;;; A guest register held whole in an xmm register makes a guest lane map
+;;;; (a VMAP: the SPU, VMX, the VUs) the same map of the xmm register's
+;;;; lanes. The :v128 tiles (x86.lisp) carry their lane bodies (:lanes,
+;;;; X86-FORM-LANES), and the cover takes a VMAP through them (the :x86
+;;;; table's :lane-cover, X86-VEC-LANE-COVER): one table for whole registers
+;;;; and lanes.
 ;;;;
-;;;; The kinds: :lane8, :lane16, :lane32, :lane64 a lane of an xmm register
-;;;; (X86-LANE-KIND; a keyword, as the cover reads a list kind as an
-;;;; immediate's), (:imm n :zext) an immediate of N bits. A lane operand may be a value known when the guest
-;;;; instruction is translated (STATIC-P): a constant vector, loaded from
-;;;; memory (priced as MOVDQA xmm, m128). Only forms the build CPU runs and
-;;;; the cost model prices are tiles, as in x86.lisp.
+;;;; A lane body is not written by hand: X86-LANE-BODY runs a form's SDM body
+;;;; on symbols as a shared DAG (X86-DAG-RUN) and reads the bits of each lane
+;;;; of its result off it (X86-LANE-FIELD: dpb chains, vmaps, the logic
+;;;; operations, choices, the low bits of arithmetic); the form is a lane map
+;;;; at width W when every lane is the same function of the operands' same
+;;;; lane. A form the SDM writes per lane (PCMPGTD, PMULLD, PMADDWD) and one it
+;;;; writes as a VMAP (PADDD) are found the same way; a form whose lane k reads
+;;;; another lane (PSHUFD, PSRLDQ, PMOVSXWD) is no lane map.
+;;;;
+;;;; In a lane cover the kinds are :lane8 ... :lane64 (X86-LANE-KIND; keywords,
+;;;; as the cover reads a list kind as an immediate's) and (:imm n :zext); a
+;;;; lane known at translation (STATIC-P) is a constant vector loaded from
+;;;; memory (priced as MOVDQA xmm, m128).
 ;;;;
 ;;;; X86-LANE-ALTERNATIVES are the other spellings of a lane body the cover
-;;;; tries, identities of the core vocabulary true on any host and proved in
-;;;; tests/isel/spux86.lisp: a shift count past the lane is the clamped
-;;;; count, an unsigned comparison is the signed one of the operands with
-;;;; their sign bits flipped, a narrow sign extension is a left shift and an
-;;;; arithmetic right shift, a rotate is two shifts.
+;;;; tries, identities of the core vocabulary true on any host, proved in
+;;;; tests/isel/spux86l.lisp and checked with ucas over their domains.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(x86-lane-body x86-vec-tiles x86-vec-host x86-lane-alternatives x86-vec-leaf-cost))
+  (export '(x86-lane-body x86-form-lanes x86-vec-tiles x86-vec-width-tiles x86-vec-lane-cover
+            x86-lane-alternatives x86-vec-leaf-cost))
 
   ;; ---- the lane body of an xmm form ----------------------------------------------
 
@@ -240,42 +239,35 @@
     "the width of lane KIND, or nil when KIND is no lane's"
     (case kind (:lane8 8) (:lane16 16) (:lane32 32) (:lane64 64) (t nil)))
 
-  (defun x86-vec-form-p (f)
-    "can form F make lane tiles: read, integer, every operand an xmm
-     register or an immediate of at most 8 bits, one xmm result, run by the
-     build CPU, priced by the model?"
-    (let* ((ops (isa.x86:x86f-operands f))
-           (outs (remove-if-not (lambda (o) (member (fifth o) '(:w :rw))) ops)))
-      (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f)) (isa.x86:x86f-body f)
-           (= (length outs) 1) (x86-vec-operand-p (first outs))
-           (every (lambda (o) (or (x86-vec-operand-p o) (x86-imm-operand-p o))) ops)
-           (not (x86-weakly-ordered-p f))
-           (isa.x86:x86-form-host-p f)
-           (isa.x86::x86-form-cost-units (isa.x86:x86f-name f)))))
+  (defun x86-form-lanes (f)
+    "-> ((w params body okinds) ...): the lane bodies of xmm form F, one per
+     lane width at which its result is a lane map; X86-TILE-VARIANT puts
+     them on F's :v128 tile (its :lanes)"
+    (let ((ops (isa.x86:x86f-operands f)) (out nil))
+      (dolist (w *x86-lane-widths* (nreverse out))
+        (multiple-value-bind (params body) (x86-lane-body f w)
+          (when params
+            (push (list w params body
+                        (mapcar (lambda (p)
+                                  (let ((o (find p ops :key #'first)))
+                                    (if (x86-imm-operand-p o) (list :imm (fourth o) :zext) (x86-lane-kind w))))
+                                params))
+                  out))))))
 
-  (defvar *x86-vec-tiles* nil)
+  (defvar *x86-vec-tiles* nil "(x86 tiles . their lane tiles)")
 
   (defun x86-vec-tiles ()
-    "the lane tiles: each xmm form at each lane width where it is a lane map"
-    (or *x86-vec-tiles*
+    "the lane views of the :v128 tiles (X86-TILES): one tile per lane body,
+     the same form, its result and operands lanes of that width"
+    (let ((tiles (x86-tiles)))
+      (unless (eq (car *x86-vec-tiles*) tiles)
         (setq *x86-vec-tiles*
-              (let ((out nil))
-                (dolist (f (isa.x86:x86-form-list) (nreverse out))
-                  (when (x86-vec-form-p f)
-                    (dolist (w *x86-lane-widths*)
-                      (multiple-value-bind (params body) (x86-lane-body f w)
-                        (when params
-                          (let ((ops (isa.x86:x86f-operands f)))
-                            (push (list :op (isa.x86:x86f-name f) :rkind (x86-lane-kind w)
-                                        :params params
-                                        :okinds (mapcar (lambda (p)
-                                                          (let ((o (find p ops :key #'first)))
-                                                            (if (x86-imm-operand-p o)
-                                                                (list :imm (fourth o) :zext)
-                                                                (x86-lane-kind w))))
-                                                        params)
-                                        :body body)
-                                  out)))))))))))
+              (cons tiles
+                    (loop for tl in tiles
+                          append (loop for (w params body okinds) in (getf tl :lanes)
+                                       collect (list :op (getf tl :op) :rkind (x86-lane-kind w)
+                                                     :params params :okinds okinds :body body))))))
+      (cdr *x86-vec-tiles*)))
 
   (defun x86-vec-width-tiles (w)
     "the lane tiles of width W"
@@ -300,16 +292,6 @@
     (if (and (x86-lane-kind-width kind) (static-p expr))
         (or (isa.x86::x86-form-cost-units 'isa.x86::movdqa.xmm.xmm/m128) 1)
         0))
-
-  (defun x86-vec-cost (op kind)
-    (declare (ignore kind))
-    (or (isa.x86::x86-form-cost-units op) 1000000))
-
-  (defun x86-vec-operand-value (kind x)
-    "operand X as a tile sees it: a lane its W bits, an immediate its N bits"
-    (cond ((x86-lane-kind-width kind) `(wrap ,(x86-lane-kind-width kind) ,x))
-          ((and (consp kind) (eq (car kind) :imm)) `(wrap ,(second kind) ,x))
-          (t x)))
 
   ;; ---- other spellings of a lane body ----------------------------------------------------
 
@@ -423,9 +405,58 @@
               (push `(logior (wrap ,w (ash ,x ,n)) (ash ,x (- (- ,w ,n)))) out))))
         (nreverse out))))
 
-  ;; the host table of the lanes (tile.lisp): a pair onto x86-64 covers a
-  ;; guest's lane body with it, one lane width at a time
-  (define-isel-host :x86-vec
-    :tiles x86-vec-tiles :leaf-p x86-vec-leaf-p :cost x86-vec-cost :leaf-cost x86-vec-leaf-cost
-    :unify-hook x86-unify-hook
-    :operand x86-vec-operand-value :emitter (:rec "GEN-EMITTER")))
+  ;; ---- a lane map covered lane by lane (the :x86 table's :lane-cover) ------------------
+
+  (defun x86-lane-plan-v128 (plan kind w args)
+    "a lane PLAN of width W as the :v128 plan doing it on whole registers:
+     each form the same, a lane variable the plan of its operand (ARGS,
+     alist), a lane known at translation its value splatted, an immediate
+     itself"
+    (cond ((null plan) nil)
+          ((eq (car plan) :leaf)
+           (let ((x (second plan)))
+             (cond ((not (x86-lane-kind-width kind)) plan)
+                   ((assoc x args) (cdr (assoc x args)))
+                   (t (list :leaf `(vsplat ,w ,x))))))
+          ((eq (car plan) :static)
+           (list :static (second plan) (x86-lane-plan-v128 (third plan) kind w args)
+                 (x86-lane-plan-v128 (fourth plan) kind w args)))
+          (t (list* :op (second plan) :v128
+                    (mapcar (lambda (k) (if (x86-lane-kind-width k) :v128 k)) (fourth plan))
+                    (loop for c in (cddddr plan) for k in (fourth plan)
+                          collect (x86-lane-plan-v128 c k w args))))))
+
+  (defun x86-vec-lane-cover (expr kind leaves memo)
+    "-> cost and plan of EXPR, (vmap w (lambda params body) args...) or a
+     whole-register logic form over registers and 32-bit splats (read as a
+     32-bit vmap, BITWISE-AS-LANES), as a :v128 value: BODY covered as a lane of width w with the :v128 tiles'
+     lane bodies (X86-VEC-TILES) and X86-LANE-ALTERNATIVES, each operand
+     covered whole; nil when one of them has no cover"
+    (let ((parts (and (eq kind :v128)
+                      (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
+      (when (and parts (member (first parts) *x86-lane-widths*))
+        (destructuring-bind (w params body args) parts
+          (let ((total 0) (arg-plans nil))
+            (loop for p in params for a in args
+                  do (multiple-value-bind (c plan) (cover a :v128 leaves memo)
+                       (unless c (return-from x86-vec-lane-cover (values nil nil)))
+                       (incf total c)
+                       (push (cons p plan) arg-plans)))
+            (let* ((tiles (x86-vec-width-tiles w))
+                   (outer-uwidth *uwidth-leaf*)
+                   (lane-cost
+                     (let ((*tile-source* (lambda () tiles))
+                           (*leaf-p* #'x86-vec-leaf-p)
+                           (*leaf-cost* #'x86-vec-leaf-cost)
+                           (*alternatives* #'x86-lane-alternatives)
+                           (*lane-cover* nil)
+                           ;; a choice inside a lane is a tile's (PSLLD's count past the lane)
+                           (*static-p* nil)
+                           (*x86-lane-leaves* params)
+                           (*uwidth-leaf* (lambda (x) (if (member x params) w (and outer-uwidth (funcall outer-uwidth x))))))
+                       ;; a memo of its own: the lane variables are leaves here only
+                       (multiple-value-list (cover body (x86-lane-kind w) params (make-hash-table :test 'equal))))))
+              (if (first lane-cost)
+                  (values (+ total (first lane-cost))
+                          (x86-lane-plan-v128 (second lane-cost) (x86-lane-kind w) w arg-plans))
+                  (values nil nil)))))))))

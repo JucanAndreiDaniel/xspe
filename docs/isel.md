@@ -104,7 +104,7 @@ one front-end per pair:
   `guard-false-p` in `tile.lisp`: `(>= x n)` with x provably below n, as
   `(logand b 31)` is below 32); otherwise it never matches;
 * `ppcx86.lisp` (PowerPC -> x86-64): below;
-* `x86vec.lisp` and `spux86l.lisp` (SPU -> x86-64, lane by lane): below;
+* `x86vec.lisp` (the x86 host layer's lanes: a lane map covered lane by lane): below;
 * `prove.lisp`: every covering proved by SAT (below);
 * `verify.lisp`: what every pair checks its plans with: `prove-writes`,
   each write of a plan proved against the guest's at the width its place
@@ -350,55 +350,55 @@ are covered (the lane arithmetic and logic, the immediates, the branches on
 a register's word); its loads and stores wait for the byte swap of 128 bits
 as one form (PSHUFB with a constant control), its compares and shifts for
 their spellings.
-### SPU → x86-64, lane by lane (`x86vec.lisp`, `spux86l.lisp`)
 
-An SPU register is an xmm register, its 128 bits as they are, so an SPU
-instruction that writes a map of W-bit lanes (a `vmap`, or a whole-register
-logic form over registers and splats) is the same map of the xmm
-register's lanes, and is covered one lane at a time, as on SPIR-V.
+### Lane maps on x86-64 (`x86vec.lisp`)
 
-**The tiles** (`x86vec.lisp`, the x86 host layer's vector lanes, for every
-guest): an xmm form at lane width W whose result's every lane is the same
-function of its operands' same lane. That function is read off the form's
-SDM semantics, not written: `x86-dag-run` runs the body on symbols as a
-shared DAG (a form the SDM writes byte by byte, PCMPEQB, would make SYMEXEC's
-trees 3^16 nodes), and `x86-lane-field` reads lane k's bits out of it through
-dpb chains, vmaps, the logic operations, choices and the low bits of
-arithmetic. PADDD (a vmap), PCMPGTD and PMULLD (written lane by lane),
-PMADDWD (two halfword products per lane) are lane maps; PSHUFD, PSRLDQ and
-PMOVSXWD (a lane reading another) are not. A lane operand may be a value
-known at translation, a constant vector loaded from memory; an immediate
-operand stays one.
+A guest register held whole in an xmm register (the SPU's, its 128 bits as
+they are) makes a guest lane map of any width the same map of the xmm
+register's lanes. The `:v128` tiles carry their lane bodies (`:lanes`), and
+the cover finds a lane map through them: one table, the forms' whole-register
+bodies for a whole-register match, their lane bodies for a `vmap`.
 
-**The other spellings** (`x86-lane-alternatives`), identities of the core
-vocabulary true on any host: a lane holds its value modulo 2^W; a shift past
-the lane is 0 (a logical one) or the sign (an arithmetic one, the count
-clamped); an unsigned comparison is the signed one of the operands with their
-sign bits flipped; >= and <= are the other comparison with the outcomes
-swapped; a 0/1 lane is the all-ones lane shifted down; a complement is an
-exclusive or with all ones; a bit field is a shift and a mask; a narrow sign
-extension is two shifts, the top half's one; a rotate is two shifts; a
-commutative operation's operands either way round. `tests/isel/spux86l.lisp`
-proves each, and a wrong variant of several is refuted.
+**The lane bodies.** An xmm form is a lane map at width W when every W-bit
+lane of its result is the same function of its operands' same lane. That
+function is read off the form's SDM semantics, not written: `x86-dag-run`
+runs the body on symbols as a shared DAG (a form the SDM writes byte by byte,
+PCMPEQB, would make SYMEXEC's trees 3^16 nodes), and `x86-lane-field` reads
+lane k's bits out of it through dpb chains, vmaps, the logic operations,
+choices and the low bits of arithmetic. PADDD (a vmap), PCMPGTD and PMULLD
+(written lane by lane) and PMADDWD (two halfword products per lane) are lane
+maps; PSHUFD, PSRLDQ and PMOVSXWD (a lane reading another) are not.
 
-**Coverage**: 68 of the SPU's 92 lane maps and its 5 constants (il, ilh, ilhu,
-ila, mfspr): a, ah, ai, ahi, sf, sfh, sfi, sfhi, cg, bg, the multiplies but
-mpys, xsbh, xshw, avgb, the logic forms and their immediates, iohl, selb, the
-shifts and rotates by an immediate, the compares (unsigned ones through the
-sign flip). Not covered: the per-lane shifts by a register (shl, rot, rotm,
-rotma and their halfword forms: VPSLLVD, VPSRLVD and VPSRAVD are among the
-SDM's unread forms), addx, sfx, cgx, bgx, mpys, clz, cntb, xswd, absdb, and
-the float lanes (fceq ... cflts, the float work's). The quadword shifts and
-rotates, shufb, the insertion controls, the gathers and form-select masks,
-loads, stores and branches are not lane maps (`others` in the output).
+**The cover** (`x86-vec-lane-cover`, the `:x86` table's `:lane-cover`,
+tile.lisp's hook for a `vmap`): each operand of the vmap is covered whole, the
+lane body with the tiles' lane bodies of its width and the core identities of
+`x86-lane-alternatives`, and the lane plan is the `:v128` plan doing it on
+whole registers: the same forms, a lane known at translation a splatted
+constant, an immediate itself. The identities, true on any host: a lane holds
+its value modulo 2^W; a shift past the lane is 0 (a logical one) or the sign
+(an arithmetic one, the count clamped); an unsigned comparison is the signed
+one of the operands with their sign bits flipped; >= and <= are the other
+comparison with the outcomes swapped; a 0/1 lane is the all-ones lane shifted
+down; a complement is an exclusive or with all ones; a bit field is a shift
+and a mask; a narrow sign extension is two shifts, the top half's one; a
+rotate is two shifts; a commutative operation's operands either way round.
 
-**Proofs** (`spux86lp.lisp`): each covering twice by SAT, the lane (the lane
-body against the plan's expression, for every value of the lanes and the
-fields) and the register (what symexec finds the instruction writes to rt,
-against the plan applied to each lane of the 128-bit registers), so that a
-mistake in reading an instruction as a lane map fails too. mpyi's two are
-`unknown` within the prover's budget (two multipliers of differently spelled
-operands).
+**The domain crossing.** A float-domain form (ANDPS, XORPS, EXTRACTPS: the SSE
+forms the SDM names for packed or scalar single or double values) between
+integer forms costs a bypass cycle (`*x86-domain-bypass-cycles*`), which the
+cost models do not list: `x86-cost` adds it where the value is not a float's,
+so PAND is taken over ANDPS and PEXTRD over EXTRACTPS.
+
+**The SPU's lane maps** (`tests/isel/spux86l.lisp`): a, ah, ai, ahi, sf, sfh,
+sfi, sfhi, cg, bg, the multiplies but mpys, xsbh, xshw, avgb, the logic forms
+and their immediates, iohl, selb, the shifts and rotates by an immediate and
+the compares (unsigned ones through the sign flip), with the constants (il,
+ilh, ilhu, ila), each proved by SAT against what symexec finds the
+instruction writes. The identities are proved there and a wrong variant of
+several refuted, and five tile mutants (an SDM body changed) must be refuted.
+Not covered: the per-lane shifts by a register (shl, rot, rotm, rotma and
+their halfword forms: VPSLLVD, VPSRLVD and VPSRAVD are among the SDM's unread
+forms), addx, sfx, cgx, bgx, mpys, clz, cntb, xswd, absdb, and the float lanes.
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 
