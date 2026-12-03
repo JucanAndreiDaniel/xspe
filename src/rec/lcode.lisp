@@ -52,22 +52,29 @@
 
 (defconstant +lcode-none+ #xFFFFFFFF)
 
-(defmacro define-local-code (isa &key instances fetch mem-type (fast-bits 10) (slot-bits 16) (pool-bits 20))
+(defmacro define-local-code (isa &key instances machine fetch mem-type (fast-bits 10) (slot-bits 16) (pool-bits 20))
   "the block table of the guest ISA whose code is in memories of its own:
    INSTANCES of them (else its DEFMEM's :instances), each MEM-TYPE, read by
    (FETCH mem addr) -> the instruction word at ADDR. The memory's size is
    2^ its DEFMEM's :space bits (else DEFCONTROL's :addr-width), its words
-   DEFCONTROL's :insn-bytes wide"
+   DEFCONTROL's :insn-bytes wide. MACHINE, the instances the machine runs
+   (a count known at build time: the HLE's pool), is refused when the table
+   has fewer"
   (let* ((c (find-control isa))
          (m (find-mem isa nil))
+         (machine (and machine (eval machine)))
          (aw (or (getf m :space) (getf c :addr-width)))
          (ib (getf c :insn-bytes))
+         (from (if instances ":instances" "DEFMEM's :instances"))
          (instances (or instances (getf m :instances)
                         (error "define-local-code: ~S declares no :instances (DEFMEM) and none is given" isa)))
          (word (if (<= ib 4) 'u32 'u64))
          (nfast (* instances (ash 1 fast-bits)))
          (slots (ash 1 slot-bits))
          (pool (ash 1 pool-bits)))
+    (when (and machine (> machine instances))
+      (error "define-local-code: ~S runs ~D instances (the machine's), its table has ~D (~A)"
+             isa machine instances from))
     (unless (and (integerp ib) (integerp aw) (>= aw 6))
       (error "define-local-code: ~S needs a fixed :insn-bytes and an :addr-width of 6 or more (64 code pages)" isa))
     `(progn
