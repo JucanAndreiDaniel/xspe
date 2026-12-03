@@ -316,6 +316,130 @@
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
+;; Linked blocks (block.lisp, hosts.lisp). With no stop (all ones) a run goes on from a block's
+;; normal end through its cell to the next block while the budget covers it. Each program is run
+;; twice from the same state, the second time with the cells the first filled, against the
+;; interpreter; "linked" counts the runs that went past their first block.
+(defconstant +no-stop+ #xFFFFFFFFFFFFFFFF)
+(declaim (type u32 *linked-steps*))
+(defparameter *linked-steps* 0 "the steps the last interpreted run took")
+
+(defun run-linked-pair (k max)
+  "program K interpreted, and recompiled twice (the cells filled, then followed), MAX steps, no
+   stop -> true when they end alike"
+  (declare (type u32 k max))
+  (load-program k)
+  (init *a* k)
+  (let ((n1 (ppu-run *a* +no-stop+ max)) (m1 (data-hash)) (n2 0))
+    (setq *linked-steps* n1)
+    (init *b* k)
+    (rec-reset)
+    (rec-run *b* +no-stop+ max)
+    (init *b* k)
+    (setq n2 (rec-run *b* +no-stop+ max))
+    (and (= n1 n2) (= m1 (data-hash)) (same-p *a* *b*))))
+
+(defun run-linked (k)
+  (declare (type u32 k))
+  (let ((l (rec-linked)) (ok (run-linked-pair k 100000)))
+    (host-write-string "linked prog ") (host-write-dec k) (host-write-string ": ")
+    (host-write-dec *linked-steps*) (host-write-string " steps, linked runs ")
+    (host-write-udec (- (rec-linked) l)) (host-write-string (if ok " same" " DIFFER")) (host-newline)))
+
+;; every budget from 1 to MAX: an event that cuts the slice short at each instruction of a
+;; chain of linked blocks (sched-slice's budget). The stride loop's blocks are two and three
+;; instructions long, so its runs go through several links: the state after exactly that many
+;; instructions, as the interpreter's
+(defun load-stride ()
+  (dotimes (i (length *near*)) (mem-write 32 (+ +org+ (* 4 i)) (aref *near* i)))
+  (dotimes (i (length *far*)) (mem-write 32 (+ +org+ 12 +stride+ (* 4 i)) (aref *far* i))))
+
+(defun run-linked-budgets (max)
+  (declare (type u32 max))
+  (let ((bad 0) (l (rec-linked)))
+    (declare (type u32 bad))
+    (load-stride)
+    (init *b* 0)
+    (rec-reset)
+    (rec-run *b* +no-stop+ 3000)                 ; the cells filled
+    (dotimes (i max)
+      (init *a* 0)
+      (let ((n1 (ppu-run *a* +no-stop+ (+ i 1))))
+        (init *b* 0)
+        (unless (and (= n1 (rec-run *b* +no-stop+ (+ i 1))) (same-p *a* *b*)) (setq bad (+ bad 1)))))
+    (host-write-string "linked stride loop, every budget from 1 to ") (host-write-dec max)
+    (host-write-string ": ") (host-write-dec (- max bad)) (host-write-string " same, ")
+    (host-write-dec bad) (host-write-string " differ, linked runs ") (host-write-udec (- (rec-linked) l))
+    (host-newline)))
+
+;; Code rewritten after its blocks were linked: the stride program's called function adds 2 now,
+;; and the drop (rec-reset, the only way a PPU block goes: block.lisp) takes the links with it, so
+;; the linked run computes what the interpreter does with the new code
+(defmacro add-2-word () (first (ppu-assemble '((addi 3 3 2)) 0)))
+
+(defun run-linked-rewrite ()
+  (let ((end (+ +org+ (* 4 (length *near*)))) (n1 0) (n2 0) (l (rec-linked)))
+    (declare (type u32 n1 n2))
+    (load-stride)
+    (init *b* 0)
+    (rec-reset)
+    (rec-run *b* +no-stop+ 3000)
+    (mem-write 32 (+ +org+ 12 +stride+) (add-2-word))
+    (rec-reset)
+    (init *a* 0)
+    (setq n1 (ppu-run *a* end 100000))
+    (init *b* 0)
+    (rec-run *b* end 100000)                    ; the cells filled
+    (init *b* 0)
+    (setq n2 (rec-run-to *b* end))              ; then followed
+    (host-write-string "rewritten and dropped, then linked: ") (host-write-dec n1)
+    (host-write-string " steps, r3 ") (host-write-udec (aref (ppu-gpr *b*) 3))
+    (host-write-string ", linked runs ") (host-write-udec (- (rec-linked) l))
+    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-newline)
+    (dotimes (i (length *far*)) (mem-write 32 (+ +org+ 12 +stride+ (* 4 i)) (aref *far* i)))))
+
+(defun rec-run-to (cpu end)
+  "rec-run with no stop up to END: linked runs, each to at most END (the stride loop falls through
+   to it) -> the steps"
+  (declare (type ppu cpu) (type u64 end))
+  (let ((n 0))
+    (declare (type u32 n))
+    (loop
+      (when (or (= (ppu-pc cpu) end) (/= (ppu-exc cpu) 0) (>= n 100000)) (return n))
+      (setq n (+ n (rec-run-one cpu +no-stop+ (- 100000 n)))))))
+
+;; A fault in the second block of a chain: the run comes back with pc on the instruction that
+;; faulted, as the interpreter leaves it, so a fault report reads that instruction's word
+;; (define-sched-step, ppcx86.lisp)
+(defmacro define-fault-prog ()
+  ;; the (li 0 0) is written over with 0, which is no instruction
+  (let ((words (ppu-assemble '((li 3 1) (b next) next (li 4 2) (addi 4 4 3) (li 0 0) (li 5 9)) +org+)))
+    `(progn
+       (declaim (type (simple-array u32 (,(length words))) *fault-prog*))
+       (defparameter *fault-prog* (make-array ,(length words) :element-type '(unsigned-byte 32)
+                                                              :initial-contents ',words)))))
+(define-fault-prog)
+
+(defun run-linked-fault ()
+  (let ((n1 0) (n2 0) (l (rec-linked)))
+    (declare (type u32 n1 n2))
+    (dotimes (i (length *fault-prog*)) (mem-write 32 (+ +org+ (* 4 i)) (aref *fault-prog* i)))
+    (mem-write 32 (+ +org+ 20) 0)
+    (init *a* 0)
+    (setq n1 (ppu-run *a* +no-stop+ 100))
+    (init *b* 0)
+    (rec-reset)
+    (rec-run *b* +no-stop+ 100)
+    (init *b* 0)
+    (setq n2 (rec-run-one *b* +no-stop+ 100))
+    (host-write-string "a fault in a chain's second block: ") (host-write-dec n2)
+    (host-write-string " steps in one run, linked runs ") (host-write-udec (- (rec-linked) l))
+    (host-write-string ", pc ") (host-write-hex (ppu-pc *b*) 8) (host-write-string " word ")
+    (host-write-hex (rec-fetch (ppu-pc *b*)) 8)
+    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-newline)))
+
 (define-entry main "main" ()
   (dotimes (k +nprogs+) (run-one k 0 100000))
   ;; budgets that end inside blocks, and a stop inside one
@@ -332,6 +456,11 @@
   (host-write-string ", run ") (host-write-udec (rec-entered))
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
-  (host-newline))
+  (host-newline)
+  ;; linked blocks: no stop, so a run follows its exits' cells
+  (dotimes (k +nprogs+) (run-linked k))
+  (run-linked-budgets 80)
+  (run-linked-rewrite)
+  (run-linked-fault))
 
 #-ctil (main)

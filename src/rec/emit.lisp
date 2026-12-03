@@ -89,6 +89,13 @@
 
 (defconstant +no-reg+ 255)
 
+(declaim (type u8 *rec-chain*) (type u32 *rec-cell-now*))
+(defparameter *rec-chain* 0 "1: the guest's blocks link their normal exits (hosts.lisp)")
+(defparameter *rec-cell-now* 0 "the link cell of the block being written")
+(declaim (type u32 *rec-native-before*))
+(defparameter *rec-native-before* 0
+  "of the block's instructions written so far, the native ones (a linked block counts them in the chain record)")
+
 ;;; ---- bytes ------------------------------------------------------------------------------------
 
 (defun rec-x86 (form reg rm vvvv imm)
@@ -101,6 +108,19 @@
   "form FORM with the memory operand [context + DISP]"
   (declare (type u32 form disp) (type u8 reg))
   (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg (rec-reg :context) 16 1 disp 0 0))
+  nil)
+
+(defun rec-x86-at (form reg base disp imm)
+  "form FORM with the memory operand [BASE + DISP], BASE a host register"
+  (declare (type u32 form) (type u8 reg base) (type (signed-byte 32) disp) (type u64 imm))
+  (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg base 16 1 disp 0 imm))
+  nil)
+
+(defun rec-patch-rel32 (at)
+  "the rel32 ending at AT jumps to the current position"
+  (declare (type u32 at))
+  (let ((d (wrap 32 (- *rec-pos* at))))
+    (dotimes (k 4) (setf (aref *rec-code* (- at (- 4 k))) (ldb (byte 8 (* 8 k)) d))))
   nil)
 
 (defun rec-x86-mem (form reg addr vvvv imm)
@@ -375,11 +395,56 @@
       (setq *rec-npush* (+ *rec-npush* 1))))
   nil)
 
-(defun rec-emit-epilogue ()
+(defun rec-emit-pops ()
+  "undo the entry's pushes and alignment"
   (when (evenp *rec-npush*) (rec-x86 (x86-form-index 'add.r/m64.imm8) 0 4 0 8))
   (dotimes (i *rec-npush*)
     (rec-x86 (x86-form-index 'pop.r64) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0))
+  nil)
+
+(defun rec-emit-epilogue ()
+  ;; a linked block returns the instructions of the blocks the chain ran before it too
+  (when (= *rec-chain* 1)
+    (rec-x86 (x86-form-index 'mov.r64.imm64) 0 1 0 (host-code-chain-at))           ; rcx: the chain record
+    (rec-x86-at (x86-form-index 'add.r32.r/m32) 0 1 0 0))                          ; eax += its total
+  (rec-emit-pops)
   (rec-x86 (x86-form-index 'ret) 0 0 0 0))
+
+(defun rec-emit-link (n)
+  "a linked block's normal end, its pc stored: N added to the chain's total and taken from what
+   is left; then straight on to the block its cell names when there is one, the guest's pc is
+   its and it fits in what is left; else return, with the cell recorded for the run loop"
+  (declare (type u32 n))
+  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 1 0 (host-code-chain-at))             ; rcx: the chain record
+  (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 0 n)                           ; total += n
+  (rec-x86-at (x86-form-index 'sub.r/m32.imm32) 0 1 4 n)                           ; left -= n
+  (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
+  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
+  (rec-x86-at (x86-form-index 'mov.r64.r/m64) 0 2 0 0)                             ; rax: its entry
+  (rec-x86 (x86-form-index 'test.r/m64.r64) 0 0 0 0)
+  (rec-x86 (x86-form-index 'je.rel32) 0 0 0 0)
+  (let ((none *rec-pos*) (short 0) (other 0))
+    (rec-x86-at (x86-form-index 'mov.r32.r/m32) 8 2 16 0)                         ; r8d: its length
+    (rec-x86-at (x86-form-index 'cmp.r/m32.r32) 8 1 4 0)                          ; left < length?
+    (rec-x86 (x86-form-index 'jb.rel32) 0 0 0 0)
+    (setq short *rec-pos*)
+    (rec-x86-at (x86-form-index 'mov.r64.r/m64) 8 2 8 0)                          ; r8: its guest pc
+    (rec-x86-ctx (if (= *rec-pc-bytes* 8) (x86-form-index 'cmp.r64.r/m64) (x86-form-index 'cmp.r32.r/m32))
+                 8 (rec-pc-off))
+    (rec-x86 (x86-form-index 'jne.rel32) 0 0 0 0)
+    (setq other *rec-pos*)
+    ;; the next block's entry takes the state and memory where a call would pass them
+    (rec-mov 7 (rec-reg :context))
+    (rec-mov 6 (rec-reg :membase))
+    (rec-emit-pops)
+    (rec-x86 (x86-form-index 'jmp.r/m64) 0 0 0 0)
+    (rec-patch-rel32 none)
+    (rec-patch-rel32 short)
+    (rec-patch-rel32 other)
+    (rec-x86-at (x86-form-index 'mov.r/m64.r64) 2 1 8 0)                          ; the cell, for the run loop
+    (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 0)                              ; n is in the total
+    (rec-emit-jmp *rec-exit*))
+  nil)
 
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits
@@ -415,8 +480,10 @@
                  (rec-x86-ctx (x86-form-index 'mov.r/m32.r32) 0 (rec-pc-off))))
       (progn (rec-store-pc (rec-pc-off) pc)
              (rec-store-pc (rec-npc-off) pc)))
-  (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 n)
-  (rec-emit-epilogue)
+  (if (= *rec-chain* 1)
+      (rec-emit-link n)
+      (progn (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 n)
+             (rec-emit-epilogue)))
   ;; the block's 128-bit constants, after its last instruction (vec.lisp)
   (rec-pool-flush))
 
@@ -440,6 +507,10 @@
   (rec-x86 (x86-form-index 'test.r/m8.r8) 0 0 0 0)                ; the result is a C bool in al
   (rec-x86 (x86-form-index 'je.rel8) 0 0 0 0)
   (let ((patch (- *rec-pos* 1)))
+    (when (= *rec-chain* 1)
+      ;; the native instructions before this one, in the chain record
+      (rec-x86 (x86-form-index 'mov.r64.imm64) 0 1 0 (host-code-chain-at))
+      (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 16 *rec-native-before*))
     (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 (+ i 1))
     (rec-emit-jmp *rec-exit*)
     (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1))))
