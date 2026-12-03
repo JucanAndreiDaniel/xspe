@@ -4,7 +4,8 @@
 ;;;;   (defsvc lisp-name body...)
 ;;;;
 ;;;; defines the handler of the SVC that the table (svcdef.lisp, <build>/gen/
-;;;; svc.lisp) names LISP-NAME, as (svc-LISP-NAME cpu). The body sees each
+;;;; svc.lisp) names LISP-NAME, as (svc-LISP-NAME cpu), in the package of
+;;;; LISP-NAME (another area's SVCs, src/sys/horizon/ipc). The body sees each
 ;;;; argument the SVC takes in (an :in one, and Eden's :out-address, which is
 ;;;; a value in its registers) as a variable of the argument's name, read from
 ;;;; the 64-bit registers the table gives it: int32_t as a signed 32-bit value,
@@ -33,8 +34,10 @@
       (unless e (error "DEFSVC: unknown argument type ~A" type))
       (values (* 8 (third e)) (and (member type '("int32_t" "int64_t") :test #'string=) t))))
 
+  (defvar *svc-package* nil "while a DEFSVC expands: the package of its name, where its variables go")
+
   (defun svc-var (arg)
-    (intern (symbol-name (first arg)) (find-package "SYS.HORIZON.KERNEL")))
+    (intern (symbol-name (first arg)) *svc-package*))
 
   (defun svc-read-form (arg)
     "the value of argument ARG read from its register"
@@ -50,13 +53,14 @@
       (if signed `(signed-byte ,bits) `(unsigned-byte ,bits)))))
 
 (defmacro defsvc (name &body body)
-  (let* ((decl (svc-decl-named name))
+  (let* ((*svc-package* (symbol-package name))
+         (decl (svc-decl-named name))
          (number (first decl))
          (plist (fourth decl))
          (args (getf plist :args))
          (ins (remove-if (lambda (a) (eq (third a) :out)) args))
          (outs (remove-if-not (lambda (a) (eq (third a) :out)) args))
-         (fn (intern (format nil "SVC-~A" (symbol-name name)) (find-package "SYS.HORIZON.KERNEL")))
+         (fn (intern (format nil "SVC-~A" (symbol-name name)) *svc-package*))
          (void (string= (getf plist :ret) "void"))
          (result (gensym "RESULT")))
     (setq *kernel-svcs* (cons (cons number fn) (remove number *kernel-svcs* :key #'car)))

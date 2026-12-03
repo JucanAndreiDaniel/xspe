@@ -6,7 +6,9 @@
 ;;;; the record of a wait. The kernel keeps beside it its A64 registers
 ;;;; (*K-CPU*), entry, argument, stack, TLS, ideal core and handle. A handle
 ;;;; is (serial << 15) | index into the handle table, its serial never 0;
-;;;; 0xFFFF8000 is the calling thread's pseudo-handle. A thread that exits
+;;;; 0xFFFF8000 is the calling thread's pseudo-handle. A handle names a
+;;;; thread or an IPC session (its kind); the IPC area (src/sys/horizon/ipc)
+;;;; frees a session when its handle closes (handle-closed). A thread that exits
 ;;;; is a zombie while a handle names it: its handle is signaled, which
 ;;;; WaitSynchronization sees (sync.lisp); CloseHandle then frees its slot.
 ;;;;
@@ -35,6 +37,7 @@
 (defconstant rc-ok 0)
 (defconstant rc-invalid-address #xCC01)        ; 102
 (defconstant rc-out-of-resource #xCE01)        ; 103
+(defconstant rc-out-of-handles #xD201)         ; 105
 (defconstant rc-invalid-current-memory #xD401) ; 106
 (defconstant rc-invalid-priority #xE001)       ; 112
 (defconstant rc-invalid-core-id #xE201)        ; 113
@@ -44,7 +47,10 @@
 (defconstant rc-timed-out #xEA01)              ; 117
 (defconstant rc-out-of-range #xEE01)           ; 119
 (defconstant rc-invalid-enum-value #xF001)     ; 120
+(defconstant rc-not-found #xF201)              ; 121
+(defconstant rc-session-closed #xF601)         ; 123
 (defconstant rc-invalid-state #xFA01)          ; 125
+(defconstant rc-message-too-large #x20801)     ; 260
 
 ;;; ---- the process's limits ------------------------------------------------------------------
 
@@ -94,22 +100,30 @@
 ;;; ---- handles ---------------------------------------------------------------------------------
 
 (defconstant handle-max 128)
-(declaim (type (simple-array (unsigned-byte 8) (128)) *h-used* *h-slot*)
+(defconstant handle-thread 0)    ; the kinds of object a handle names: a thread slot
+(defconstant handle-session 1)   ; an IPC session (src/sys/horizon/ipc/object.lisp)
+(declaim (type (simple-array (unsigned-byte 8) (128)) *h-used* *h-slot* *h-kind*)
          (type (simple-array (unsigned-byte 16) (128)) *h-serial*)
          (type (unsigned-byte 16) *h-next*))
 (defparameter *h-used* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *h-slot* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *h-kind* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *h-serial* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *h-next* 1)
+
+(defun handle-new-kind (kind index)
+  "a handle to the object INDEX of KIND -> the handle, or 0 when the table is full"
+  (declare (type (unsigned-byte 32) kind index))
+  (dotimes (i handle-max 0)
+    (when (= (aref *h-used* i) 0)
+      (setf (aref *h-used* i) 1 (aref *h-slot* i) index (aref *h-kind* i) kind (aref *h-serial* i) *h-next*)
+      (setq *h-next* (if (>= *h-next* #x7FFF) 1 (+ *h-next* 1)))
+      (return (logior (ash (aref *h-serial* i) 15) i)))))
 
 (defun handle-new (slot)
   "a handle to thread SLOT -> the handle, or 0 when the table is full"
   (declare (type (unsigned-byte 32) slot))
-  (dotimes (i handle-max 0)
-    (when (= (aref *h-used* i) 0)
-      (setf (aref *h-used* i) 1 (aref *h-slot* i) slot (aref *h-serial* i) *h-next*)
-      (setq *h-next* (if (>= *h-next* #x7FFF) 1 (+ *h-next* 1)))
-      (return (logior (ash (aref *h-serial* i) 15) i)))))
+  (handle-new-kind handle-thread slot))
 
 (defun handle-index (h)
   "the table index handle H names, or HANDLE-MAX"
@@ -119,13 +133,20 @@
         i
         handle-max)))
 
+(defun handle-object (h kind)
+  "the index of the object of KIND handle H names, or HANDLE-MAX (no such
+   handle, or one of another kind)"
+  (declare (type (unsigned-byte 32) h kind))
+  (let ((i (handle-index h)))
+    (if (or (= i handle-max) (/= (aref *h-kind* i) kind)) handle-max (aref *h-slot* i))))
+
 (defun thread-handle (h)
   "the slot of the thread handle H names (the pseudo-handle: the caller), or THREAD-MAX"
   (declare (type (unsigned-byte 32) h))
   (if (= h +pseudo-thread+)
       *thr-current*
-      (let ((i (handle-index h)))
-        (if (= i handle-max) thread-max (aref *h-slot* i)))))
+      (let ((i (handle-object h handle-thread)))
+        (if (= i handle-max) thread-max i))))
 
 (defun thread-object (h)
   "as thread-handle, but a pseudo-handle names no object to wait on"
@@ -181,7 +202,7 @@
   (sched-reset)
   (clock-reset)
   (dotimes (i handle-max)
-    (setf (aref *h-used* i) 0 (aref *h-slot* i) 0 (aref *h-serial* i) 0))
+    (setf (aref *h-used* i) 0 (aref *h-slot* i) 0 (aref *h-kind* i) 0 (aref *h-serial* i) 0))
   (dotimes (i thread-max)
     (setf (aref *k-entry* i) 0 (aref *k-arg* i) 0 (aref *k-stack* i) 0 (aref *k-tls* i) 0
           (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0))
@@ -359,17 +380,30 @@
                               (setq *sched-switch* 1)
                               rc-ok))))))))
 
-;; svcCloseHandle: a thread that exited is forgotten with its last handle
-(defsvc close-handle
-  (let ((i (if (= handle +pseudo-thread+) handle-max (handle-index handle))))
+;; another kind's object, its handle closed: the area of that kind defines
+;; it again (src/sys/horizon/ipc/object.lisp, a session)
+(declaim (notinline handle-closed))
+(defun handle-closed (kind index)
+  (declare (type (unsigned-byte 32) kind index) (ignorable kind index))
+  nil)
+
+(defun handle-close (h)
+  "close handle H -> the result. A thread that exited is forgotten with its
+   last handle; another kind's object goes to handle-closed"
+  (declare (type (unsigned-byte 32) h))
+  (let ((i (if (= h +pseudo-thread+) handle-max (handle-index h))))
     (if (= i handle-max)
         rc-invalid-handle
-        (let ((slot (aref *h-slot* i)))
+        (let ((slot (aref *h-slot* i)) (kind (aref *h-kind* i)))
           (setf (aref *h-used* i) 0)
-          (if (= (aref *thr-state* slot) thread-zombie)
-              (setf (aref *thr-state* slot) thread-free)
-              (setf (aref *k-closed* slot) 1))
+          (cond ((/= kind handle-thread) (handle-closed kind slot))
+                ((= (aref *thr-state* slot) thread-zombie) (setf (aref *thr-state* slot) thread-free))
+                (t (setf (aref *k-closed* slot) 1)))
           rc-ok))))
+
+;; svcCloseHandle
+(defsvc close-handle
+  (handle-close handle))
 
 (defsvc exit-process
   (setq *k-exit* 1)

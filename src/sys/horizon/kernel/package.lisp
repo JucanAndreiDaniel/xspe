@@ -14,8 +14,12 @@
     ;; the kernel's results (thread.lisp)
     #:rc-ok #:rc-invalid-address #:rc-out-of-resource #:rc-invalid-current-memory #:rc-invalid-priority
     #:rc-invalid-core-id #:rc-invalid-handle #:rc-invalid-pointer #:rc-invalid-combination #:rc-timed-out
-    #:rc-out-of-range #:rc-invalid-enum-value #:rc-invalid-state
+    #:rc-out-of-range #:rc-invalid-enum-value #:rc-invalid-state #:rc-out-of-handles #:rc-not-found
+    #:rc-session-closed #:rc-message-too-large
     ;; the threads (thread.lisp)
-    #:*k-cpu* #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
+    #:*k-cpu* #:*k-tls* #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
+    ;; the handles (thread.lisp): the kinds, and what another kind's area uses
+    #:handle-max #:handle-thread #:handle-session #:handle-new-kind #:handle-object #:handle-close
+    #:handle-closed
     ;; the SVCs (svc.lisp, dispatch.lisp)
     #:defsvc #:svc-dispatch))
