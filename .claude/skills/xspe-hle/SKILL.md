@@ -17,7 +17,7 @@ returns, also for bad arguments.
 | PS4 and PS5 (Orbis) | `src/sys/orbis/hle/` (`SYS.ORBIS`), `src/sys/ps4/hle/`, `src/sys/ps5/hle/` | `defhle "lib" "name"`, `defhle-fp`, `defhle-todo` (`hle.lisp`), the NID dispatch `define-orbis-dispatch` | `src/sys/orbis/README.md`, `tests/sys/ps4/`, `tests/sys/ps5/` |
 | PS1 BIOS | `src/sys/ps1/bios/` (`calls.lisp`: the A, B and C tables) | a branch of the table, `unknown-call` for the rest | `src/sys/ps1/README.md`, `tests/sys/ps1/` |
 | PS2 EE kernel and IOP | `src/sys/ps2/kern.lisp`, `iop.lisp`, `sys.lisp` | the syscall table, the SIF RPC servers | `src/sys/ps2/README.md`, `tests/sys/ps2/` |
-| Horizon (the Switch) | `src/sys/horizon/` (`SYS.HORIZON`) | the SVC table from `hos.svc` (`svc.lisp`, `svcdef.lisp`). No kernel yet | `src/sys/horizon/README.md`, the `xspe-port-scarletnx` skill |
+| Horizon (the Switch) | `src/sys/horizon/` (`SYS.HORIZON`, `SYS.HORIZON.KERNEL`, `SYS.HORIZON.IPC`) | `defsvc` on the SVC table from `hos.svc`, and `defservice` on the IPC table from the `.swipc` files (`ipc/iface.lisp`) | `src/sys/horizon/README.md`, `ipc/README.md`, the `xspe-port-scarletnx` skill |
 
 Read the README of the area first. Its coverage list tells what works and what is a TODO.
 

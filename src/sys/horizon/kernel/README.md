@@ -13,18 +13,21 @@ it the area is empty. The binary (src/sys/nx/main.lisp) does not run it yet.
 |---|---|
 | `package.lisp` | `SYS.HORIZON.KERNEL` |
 | `svc.lisp` | `defsvc`: an SVC's body, its arguments and results in the registers the table gives |
-| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles, the policy hooks, the thread SVCs |
+| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs |
 | `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
 
 The SVCs: CreateThread, StartThread, ExitThread, SleepThread (a sleep, or
 the three yields), GetThreadPriority, SetThreadPriority, GetThreadCoreMask,
-SetThreadCoreMask, CloseHandle, ExitProcess, ArbitrateLock,
+SetThreadCoreMask, CloseHandle (of a thread or a session), ExitProcess, ArbitrateLock,
 ArbitrateUnlock, WaitProcessWideKeyAtomic, SignalProcessWideKey,
 WaitForAddress, SignalToAddress, WaitSynchronization (on threads). Their
 checks, results and their order are ScarletNX's (`svc.c`, `sync.c`, ported
 from Eden), with the process's defaults before an NPDM says: cores 0-3,
-priorities 4-63.
+priorities 4-63. IPC (src/sys/horizon/ipc, loaded inside this area before
+`dispatch.lisp`) adds ConnectToNamedPort and SendSyncRequest; its sessions
+are handles of the kind `handle-session`, and CloseHandle frees one
+(`handle-closed`, which the IPC area defines again).
 
 The policy: in the deterministic mode the four cores take turns, each
 running its ready thread of highest priority whose core mask has it, the

@@ -230,6 +230,16 @@ they belong to.
   (its declarations and register allocation, GPL-3.0-or-later and
   GPL-2.0-or-later). `tools/sailscaf/parse.c` and
   `sailgen.h` are ScarletNX's `tools/sailgen` front end, copied unchanged.
+  Horizon's IPC (src/sys/horizon/ipc): `src/nx/hle/kernel/ipc.c` and
+  `ipc.h` (HIPC and CMIF parsed and answered, domains, sessions, the
+  control requests), `src/nx/hle/services/sm.c` and `set.c` (ported from
+  Eden's `sm.cpp` and `settings_server.cpp`, `system_settings_server.cpp`,
+  `settings_types.h`, `system_version.cpp`: copyright 2026 Eden Emulator
+  Project, 2018 and 2021 yuzu Emulator Project, GPL-2.0-or-later),
+  `result_codes.inc` (the results' names), and `tools/swipc/swipc.c`, whose
+  lexer, parser and layout of each command xspe's tools/swipcgen ports.
+  src/sys/horizon/ipc/gen/ifaces.lisp as committed is what swipcgen writes
+  from this commit's `types.swipc`, `sm.swipc` and `set.swipc`.
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned
@@ -281,10 +291,11 @@ they belong to.
   `47ff1c95a125e34ada367b497684e5b3fd4670a9`. The dynamic relocations
   (5.7.12) src/sys/horizon/loader/relocate.lisp applies.
 - **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki, the pages
-  "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02 (a wiki: no revision is
-  pinned, the facts are checked against [SCARLETNX]'s loader.c and
-  hos.svc). The executable formats of src/sys/horizon/loader and the SVC
-  numbers.
+  "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, and "IPC Marshalling"
+  and "Error codes" as of 2026-12-03 (a wiki: no revision is pinned, the
+  facts are checked against [SCARLETNX]'s loader.c, hos.svc, ipc.c and
+  result_codes.inc). The executable formats of src/sys/horizon/loader, the
+  SVC numbers, the message format and the results of src/sys/horizon/ipc.
 
 ### PlayStation Vita (src/sys/vita)
 

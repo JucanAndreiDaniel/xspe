@@ -1,0 +1,133 @@
+;;;; dispatch.lisp - each interface's commands to their bodies, the services by name, and the IPC SVCs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;;
+;;;; Made at transpile time from the interface table (gen/ifaces.lisp) and
+;;;; the DEFSERVICE bodies, so it loads after every service: a CASE on the
+;;;; interface, then on the command, no table at run time. For each command,
+;;;; as ScarletNX's generated dispatchers do (tools/swipc/swipc.c,
+;;;; [SCARLETNX]): a domain request with another number of objects than the
+;;;; command takes, InvalidInObjectCount; then a request whose pid flag,
+;;;; descriptors, copy handles or raw data are not the command's,
+;;;; InvalidCmifRequest; a command that takes objects on a plain session,
+;;;; NotSupported; then its body, or for a command with none the answer of
+;;;; iface.lisp's header. A command the interface does not declare goes to
+;;;; its fallback: stub_ok (ipc-stub-ok), quiet_ok (success) or ipc_unknown
+;;;; (UnknownMethodId). The stand-in (interface 0) answers each command as
+;;;; stub_ok does.
+;;;;
+;;;; The SVCs (Switchbrew "SVC", [SWITCHBREW]; ScarletNX's svc.c):
+;;;;
+;;;;   * ConnectToNamedPort (0x1F): a session to the service the name at
+;;;;     NAME gives, at most 11 characters and a NUL in 12 bytes (else
+;;;;     OutOfRange), one the kit has (else NotFound). As in ScarletNX, a
+;;;;     port is any service's name, not "sm:" alone. Not checked yet: that
+;;;;     the name's pages are mapped (InvalidPointer).
+;;;;   * SendSyncRequest (0x21): the request in the thread's TLS, its first
+;;;;     0x100 bytes, served at once on the calling thread.
+;;;;   * CloseHandle closes a session (the kernel's, object.lisp).
+
+(in-package :sys.horizon.ipc)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun iface-dispatch-name (n)
+    (intern (format nil "IFACE-~D-DISPATCH" n) (find-package "SYS.HORIZON.IPC")))
+
+  (defun fallback-form (name fallback)
+    (cond ((string= fallback "stub_ok") '(ipc-stub-ok o))
+          ((string= fallback "quiet_ok") 'rc-ok)
+          ((string= fallback "ipc_unknown") '(ipc-unknown o))
+          (t (error "~A: the fallback ~A is not ported" name fallback))))
+
+  (defun command-case (name n entry)
+    (let* ((id (first entry)) (plist (nthcdr 3 entry)) (fn (ipc-body name id)) (in-objs (getf plist :in-objs)))
+      `(,id
+        (cond ((not (ipc-objects ,in-objs)) (ipc-bad-objects o))
+              ((not (ipc-counts ,(getf plist :pid) ,(getf plist :na) ,(getf plist :nb) ,(getf plist :nx)
+                                ,(getf plist :ncopy) ,(getf plist :in-size) ,(getf plist :tipc-in-size)))
+               (ipc-bad-request o))
+              ,@(when (> in-objs 0) '(((= *rq-domain* 0) (ipc-bad-objects o))))
+              (t ,(cond (fn `(,fn o))
+                        ((= (getf plist :stub) 1) `(progn (setq *rp-size* ,(getf plist :out-size)) rc-ok))
+                        (t `(progn (setq *rp-size* ,(getf plist :out-size))
+                                   (ipc-todo o ,(logior (ash (+ n 1) 16) id)))))))))))
+
+(defun ipc-unknown (o)
+  "sf's answer to a command the interface does not have"
+  (declare (type (unsigned-byte 32) o))
+  (setq *ipc-unknown* (+ *ipc-unknown* 1))
+  (when (ipc-say-once (logior (ash (+ (aref *obj-iface* o) 1) 16) (logand *rq-cmd* #xFFFF)))
+    (ipc-say 1 "ipc: [unknown] " (say-object o) " cmd " (udec *rq-cmd*) " -> UnknownMethodId"))
+  rc-sf-unknown-method)
+
+(defmacro define-ipc-dispatch ()
+  (let ((n 0) (fns nil))
+    (dolist (f *ipc-ifaces*)
+      (incf n)
+      (let ((name (first f)) (plist (second f)))
+        (push `(defun ,(iface-dispatch-name n) (o)
+                 ,(format nil "the commands of ~A" name)
+                 (declare (type (unsigned-byte 32) o))
+                 (case *rq-cmd*
+                   ,@(mapcar (lambda (e) (command-case name n e)) (getf plist :commands))
+                   (t ,(fallback-form name (getf plist :fallback)))))
+              fns)))
+    `(progn
+       ,@(nreverse fns)
+       (defun iface-dispatch (o)
+         "the request goes to object O's interface -> the result"
+         (declare (type (unsigned-byte 32) o))
+         (case (aref *obj-iface* o)
+           ,@(let ((k 0)) (mapcar (lambda (f) (declare (ignore f)) (incf k) `(,k (,(iface-dispatch-name k) o)))
+                                  *ipc-ifaces*))
+           (t (ipc-stub-ok o))))
+       (defun service-iface (name)
+         "the interface that serves the service NAME (its 8 bytes as sm reads them), or 0"
+         (declare (type (unsigned-byte 64) name))
+         (case name
+           ,@(let ((k 0) (cases nil))
+               (dolist (f *ipc-ifaces* (nreverse cases))
+                 (incf k)
+                 (dolist (s (getf (second f) :services))
+                   (push `(,(second s) ,k) cases))))
+           (t 0)))
+       (defun iface-say-name (n)
+         "write interface N's name"
+         (declare (type (unsigned-byte 32) n))
+         (case n
+           ,@(let ((k 0)) (mapcar (lambda (f) (incf k) `(,k (host-write-string ,(first f)))) *ipc-ifaces*))
+           (t (host-write-string "?")))
+         nil)
+       (defconstant +iface-count+ ,n))))
+
+(define-ipc-dispatch)
+
+;;; ---- the SVCs ------------------------------------------------------------------------------------
+
+(defun port-name (a)
+  "the name of at most 8 characters at A, NUL-terminated in 12 bytes, as a
+   word -> the word; 0 for an empty name or one of 9 to 11 characters (no
+   service has one); #xFFFFFFFFFFFFFFFF with no NUL in the 12 bytes"
+  (declare (type (unsigned-byte 64) a))
+  (let ((n 12) (w 0))
+    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) w))
+    (dotimes (i 12)
+      (when (and (= n 12) (= (wr8 (+ a i)) 0)) (setq n i)))
+    (cond ((= n 12) #xFFFFFFFFFFFFFFFF)
+          ((> n 8) 0)
+          (t (dotimes (i n) (setq w (logior w (ash (wr8 (+ a i)) (* 8 i)))))
+             w))))
+
+(defsvc connect-to-named-port
+  (let ((w (port-name name)))
+    (cond ((= w #xFFFFFFFFFFFFFFFF) rc-out-of-range)
+          ((or (= w 0) (= (service-iface w) 0)) rc-not-found)
+          (t (let ((o (obj-new (service-iface w) w)))
+               (if (= o obj-max)
+                   rc-out-of-handles
+                   (let ((h (session-new o)))
+                     (setq out-handle h)
+                     (if (= h 0) rc-out-of-handles rc-ok))))))))
+
+(defsvc send-sync-request
+  (ipc-request session-handle (aref *k-tls* *thr-current*) +msg-size+))

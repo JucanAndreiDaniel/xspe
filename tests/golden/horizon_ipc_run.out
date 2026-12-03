@@ -1,0 +1,18 @@
+ipc: a request on handle 0x00018002, which is not a session: InvalidHandle
+stop                                     00000006
+ConnectToNamedPort sm:                   00000000
+  handle                                 00010001
+RegisterClient: the SVC                  00000000
+  the result                             00000000
+GetServiceHandle set: the SVC            00000000
+  the special header                     00000020
+  the handle                             00018002
+  the result                             00000000
+GetLanguageCode: the SVC                 00000000
+  the result                             00000000
+CloseHandle set                          00000000
+a request on it                          0000E401
+CloseHandle sm                           00000000
+  the language code                      00000053552D6E65
+sessions left: 0
+[exit 0]

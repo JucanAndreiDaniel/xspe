@@ -40,7 +40,7 @@ if(XSPE_SVC_LISP)
     set(XSPE_LISP ${XSPE_LISP_SAVED})
     xspe_eval_test(horizon_svc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_t}/svc.lisp)
 endif()
-# Horizon's kernel on the thread machinery (src/sys/horizon/kernel): kern.s's
+# Horizon's kernel on the thread machinery (src/sys/horizon/kernel, with IPC inside it): kern.s's
 # threads, mutexes, condition variables, address arbitration and exclusives,
 # in the deterministic mode (evaluated) and in the host mode (lowered, a host
 # thread for each guest thread; no ECL oracle: the reference has no threads)
@@ -60,4 +60,29 @@ if(XSPE_SVC_LISP AND XSPE_LLVM_MC AND XSPE_LD_LLD)
             -DNAME=horizon_kernel_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_kernel_host.out ${xspe_golden_args}
             -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_kernel_host PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
+    # IPC from A64 code (src/sys/horizon/ipc): ipc.s's main thread opens sm
+    # through svcConnectToNamedPort and sends requests to sm and set
+    xspe_eval_test(horizon_ipc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/ipaths.lisp ${hz_t}/ipcrun.lisp)
+    set_tests_properties(horizon_ipc_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+endif()
+# Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
+# guest memory, served, and the replies of sm, set and set:sys, the kernel's
+# refusals and sf's, the control requests and a domain
+if(XSPE_SVC_LISP)
+    set(XSPE_LISP_SAVED ${XSPE_LISP})
+    set(XSPE_LISP)
+    include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
+    set(hz_kernel_ipc ${XSPE_LISP})
+    set(XSPE_LISP ${XSPE_LISP_SAVED})
+    xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+        ${hz_t}/ipc.lisp)
+endif()
+# The committed interface table (src/sys/horizon/ipc/gen/ifaces.lisp) against
+# a fresh run of tools/swipcgen on the ScarletNX tree (cmake/horizon.cmake)
+if(XSPE_REGEN AND TARGET swipcgen)
+    add_test(NAME horizon_ipc_regen
+        COMMAND ${CMAKE_COMMAND} -DSWIPCGEN=$<TARGET_FILE:swipcgen> "-DARGS=${XSPE_SWIPCGEN_ARGS}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/swipcgen
+            -DREF=${PROJECT_SOURCE_DIR}/src/sys/horizon/ipc/gen/ifaces.lisp -P ${hz_t}/regen.cmake)
 endif()

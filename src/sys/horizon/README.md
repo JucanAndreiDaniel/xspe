@@ -24,7 +24,8 @@ A loader reads each file into the flat space's staging area (lib's
 space, where A64 code runs.
 
 The kernel's threads and their synchronization are an HLE area of their
-own, on the thread machinery (`kernel/`, kernel/README.md).
+own, on the thread machinery (`kernel/`, kernel/README.md). IPC and the
+first services (sm, set) load inside it (`ipc/`, ipc/README.md).
 
 Not done yet: the TLS relocations, the SDK's imports bound to HLE functions,
 the NSO hashes, the RomFS and the NRO's assets, 32-bit programs.
