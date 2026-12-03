@@ -476,13 +476,12 @@ guest is spelled by the exact cases first, and the row names those it used
 (`by the exact cases: exact product`): the proof holds modulo them, and
 `isel_fexact` checks each on samples in every mode.
 
-`isel_spux86f` (an hle build: no FPSCR flags) covers and proves fm, fa and
-fs, and runs each plan on edge operands (exponent 255, results past the
+`isel_spux86f` (an hle build: no FPSCR flags) covers and proves fm, fa, fs
+and fma, and runs each plan on edge operands (exponent 255, results past the
 single range, underflow, exponent-0 operands, truncation) with each form's
 function of the x86 model (its SDM semantics, MXCSR at its reset value),
 against the SPU interpreter; MULPS, ADDPS and SUBPS on the singles as they
-are are shown to differ there. fma, fms and fnms are open: their search
-passes 40 minutes.
+are are shown to differ there. fms and fnms have no covering yet.
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 

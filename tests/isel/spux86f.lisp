@@ -7,8 +7,8 @@
 (in-package :isel)
 
 ;; 1. the coverings and their proofs
-;; fma, fms and fnms are left out: their search passes 40 minutes
-(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs))
+;; fms and fnms are left out: no covering yet
+(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -35,9 +35,16 @@
   (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*))
 
 ;; 2. the plans on edge operands, each form run by the x86 model
-(defun x86-model-run (plan regs cpu)
+(defun x86-model-run (plan regs cpu &optional (memo (make-hash-table :test 'eq)))
   "PLAN's 128-bit value, each tile's form run by its function on CPU (an x86
-   model: MXCSR at its reset value); REGS: alist (:reg r) -> value"
+   model: MXCSR at its reset value); REGS: alist (:reg r) -> value. A subplan
+   the plan repeats (the same list) runs once (MEMO), as the emitter computes it"
+  (if (and (consp plan) (eq (car plan) :op))
+      (multiple-value-bind (v found) (gethash plan memo)
+        (if found v (setf (gethash plan memo) (x86-model-run-1 plan regs cpu memo))))
+      (x86-model-run-1 plan regs cpu memo)))
+
+(defun x86-model-run-1 (plan regs cpu memo)
   (cond
     ((eq (car plan) :leaf)
      (let ((x (second plan)))
@@ -53,7 +60,7 @@
     ((eq (car plan) :op)
      (let* ((f (isa.x86:find-x86-form (second plan)))
             (tile (x86-tile-of (second plan)))
-            (args (mapcar (lambda (a) (x86-model-run a regs cpu)) (cddddr plan)))
+            (args (mapcar (lambda (a) (x86-model-run a regs cpu memo)) (cddddr plan)))
             (explicit (remove-if (lambda (o) (eq (second o) :fixed)) (isa.x86:x86f-operands f)))
             (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) explicit))
             (next 0) (dest-reg nil)
@@ -117,6 +124,18 @@
    (list (quad (f32 0 0 #x7FFFFF) (f32 0 1 1) (f32 1 50 #x123456) (f32 1 0 0))
          (quad (f32 0 127 0) (f32 1 1 0) (f32 0 50 #x123456) (f32 0 0 0)))))
 
+(defparameter *fma-edges*
+  (list
+   ;; a product past the single range brought back by the addend (one rounding):
+   ;; 2^128 * 2 - 2^128, the largest * 2 - the largest, 2^-126 * 2^-126 + 1, 1.5 * 1.5 - 2.25
+   (list (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 0 1 0) (f32 0 127 #x400000))
+         (quad (f32 0 128 0) (f32 0 128 0) (f32 0 1 0) (f32 0 127 #x400000))
+         (quad (f32 1 255 0) (f32 1 255 #x7FFFFF) (f32 0 127 0) (f32 1 128 #x100000)))
+   ;; saturation of the sum, an exponent-0 addend, truncation of a product plus a tiny addend
+   (list (quad (f32 0 255 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 1 127 #x7FFFFF) (f32 0 0 1))
+         (quad (f32 0 128 0) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 0))
+         (quad (f32 0 255 #x7FFFFF) (f32 0 0 #x7FFFFF) (f32 1 80 0) (f32 0 127 0)))))
+
 (defun edge-check (name edges naive)
   "NAME's plan (an SPU instruction of ra, rb and for a fused one rc) run by
    the x86 model on EDGES ((ra rb [rc]) ...) against the interpreter, lane by
@@ -153,3 +172,4 @@
 (edge-check 'isa.spu::fm *fm-edges* 'isa.x86::mulps.xmm.xmm/m128)
 (edge-check 'isa.spu::fa *add-edges* 'isa.x86::addps.xmm.xmm/m128)
 (edge-check 'isa.spu::fs *add-edges* 'isa.x86::subps.xmm.xmm/m128)
+(edge-check 'isa.spu::fma *fma-edges* nil)

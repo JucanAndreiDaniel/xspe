@@ -8,6 +8,7 @@ sfi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubd.xmm.xmm/m12
 sfhi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubw.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
 cg pool 29: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] movdqa.xmm.xmm/m128(2,0) pxor.xmm.xmm/m128(2,1) movdqu.xmm.xmm/m128[mem] paddd.xmm.xmm/m128(3,1) pxor.xmm.xmm/m128(0,3) pcmpgtd.xmm.xmm/m128(2,0) psrld.xmm.imm8(2,2) movdqu.xmm/m128.xmm[mem]
 bg pool 37: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] movdqa.xmm.xmm/m128(3,1) pxor.xmm.xmm/m128(3,2) movdqu.xmm.xmm/m128[mem] pxor.xmm.xmm/m128(1,2) pcmpgtd.xmm.xmm/m128(3,1) pxor.xmm.xmm/m128(0,3) psrld.xmm.imm8(2,0) movdqu.xmm/m128.xmm[mem]
+addx pool 31: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] paddd.xmm.xmm/m128(0,1) movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pslld.xmm.imm8(6,2) pand.xmm.xmm/m128(1,2) paddd.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
 mpy: movdqu.xmm.xmm/m128[mem] pslld.xmm.imm8(6,0) psrad.xmm.imm8(4,0) movdqu.xmm.xmm/m128[mem] pslld.xmm.imm8(6,1) psrad.xmm.imm8(4,1) pmulld.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
 mpyu pool 21: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] movdqa.xmm.xmm/m128(2,0) pand.xmm.xmm/m128(2,1) movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(0,1) pmulld.xmm.xmm/m128(2,0) movdqu.xmm/m128.xmm[mem]
 mpyi pool 29: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pslld.xmm.imm8(6,1) psrad.xmm.imm8(4,1) pmulld.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]

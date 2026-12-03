@@ -1,0 +1,18 @@
+fa: cost 56961, 159 tiles (28237 as a tree)
+fs: cost 57714, 161 tiles (28657 as a tree)
+fm: cost 44897, 125 tiles (1177 as a tree)
+fma: cost 69503, 195 tiles (44477 as a tree)
+fa: proved, host float operands finite, by the exact cases: TwoSum step, sign-bit spelling, finite results by the operands' facts
+fs: proved, host float operands finite, by the exact cases: TwoSum step, sign-bit spelling, finite results by the operands' facts
+fm: proved, host float operands finite, by the exact cases: exact product, finite results by the operands' facts, sign-bit spelling
+fma: proved, host float operands finite, by the exact cases: exact product of a fused multiply-add, TwoSum step, finite results by the operands' facts, sign-bit spelling
+spu -> x86-64 floats: 4 coverings, 4 proved, 0 refuted, 0 unknown, 0 unsupported
+spu -> x86-64 floats: 0 proved only under the variant's register numbers
+fm on edge operands, the plan run by the x86 model: 20 of 20 lanes as the interpreter
+  mulps.xmm.xmm/m128 on the singles as they are (wrong): 9 of 20 lanes differ
+fa on edge operands, the plan run by the x86 model: 12 of 12 lanes as the interpreter
+  addps.xmm.xmm/m128 on the singles as they are (wrong): 4 of 12 lanes differ
+fs on edge operands, the plan run by the x86 model: 12 of 12 lanes as the interpreter
+  subps.xmm.xmm/m128 on the singles as they are (wrong): 6 of 12 lanes differ
+fma on edge operands, the plan run by the x86 model: 8 of 8 lanes as the interpreter
+[exit 0]

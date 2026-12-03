@@ -50,11 +50,21 @@
   (defvar *fexact-bindings* nil
     "alist: a LET variable -> its form, for facts of a value a LET names (the prover binds it)")
 
+  (defvar *double-facts-memo* (make-hash-table :test 'eq)
+    "an EQ table: an expression -> its DOUBLE-FACTS, while no LET binding is
+     in effect (a cover asks for the same subexpressions again and again)")
+
   (defun double-facts (x)
     "-> the trailing zero fraction bits and the lowest and highest biased
      exponent of the binary64 bit pattern X where it is not a zero (both nil
      when it is always one), when X is built of a sign, an exponent and a
      fraction (or a choice of such); nil when not known"
+    (if (and (consp x) (null *fexact-bindings*))
+        (values-list (multiple-value-bind (hit found) (gethash x *double-facts-memo*)
+                       (if found hit (setf (gethash x *double-facts-memo*) (multiple-value-list (double-facts-1 x))))))
+        (double-facts-1 x)))
+
+  (defun double-facts-1 (x)
     (cond ((integerp x)
            (if (= (ldb (byte 63 0) x) 0)
                (values 52 nil nil)
