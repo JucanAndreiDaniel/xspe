@@ -539,7 +539,7 @@ DEF(p_hash_table_p) { return BOOL(A0->kind == K_HASH); }
 DEF(p_car) { return car(A0); }
 DEF(p_cdr) { return cdr(A0); }
 DEF(p_cons) { return cons(A0, A1); }
-DEF(p_list) { return args; }
+DEF(p_list) { return estk_copy(args); }
 
 DEF(p_liststar)
 {
@@ -705,7 +705,7 @@ DEF(p_apply)
 	return apply_fn(fn, p_liststar(CDR(args), form));
 }
 
-DEF(p_values) { return call_values(args); }
+DEF(p_values) { return call_values(estk_copy(args)); }
 
 DEF(p_values_list) { return call_values(A0); }
 
@@ -2484,7 +2484,7 @@ DEF(p_error)
 {
 	L x = A0;
 	if (STRP(x)) {
-		L msg = p_format(cons(NIL, args), form);
+		L msg = p_format(estk_cons(NIL, args), form);
 		ctil_error(form, "%s", msg->u.str.p);
 	}
 	ctil_error(form, "error: %s", print_to_string(args, 0));
@@ -2492,7 +2492,7 @@ DEF(p_error)
 
 DEF(p_warn)
 {
-	L msg = p_format(cons(NIL, args), form);
+	L msg = p_format(estk_cons(NIL, args), form);
 	if (form && form->line)
 		fprintf(stderr, "%s:%u: warning: %s\n", ctil_file_name(form->file), form->line, msg->u.str.p);
 	else

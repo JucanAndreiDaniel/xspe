@@ -168,6 +168,59 @@ extern L S_QUOTE, S_QUASI, S_UNQUOTE, S_UNQUOTE_SPLICING, S_FUNCTION,
  * C-side data (lowering) and must not hold the only reference to a cell. */
 L obj_new(int kind);
 L obj_clone(L o);                 /* shallow copy of a cell (K_FN only) */
+
+/* The evaluator's stack: the conses an evaluation needs only while it runs (a call's argument
+ * list, the bindings of a lambda list, LET and MULTIPLE-VALUE-BIND, the entries of BLOCK and
+ * TAGBODY) come from it and go back when their form returns or is left, so they cost the garbage
+ * collector nothing. A form keeps estk_top before it pushes and gives back to it (estk_release) at
+ * its end; a non-local exit gives back to its target frame's mark. Whatever could keep one of them
+ * past that copies it to the heap first (estk_copy): a closure's environment, a &rest list, LIST,
+ * VALUES. The collector stops ctil if a heap object or a root holds one. */
+extern struct obj *estk, *estk_top, *estk_end;
+void estk_full(void);
+/* under AddressSanitizer the conses given back are poisoned, so that a read of one is reported
+ * where it happens */
+#if defined(__SANITIZE_ADDRESS__)
+#define CTIL_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CTIL_ASAN 1
+#endif
+#endif
+#ifdef CTIL_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
+/* the conses pushed since MARK go back */
+static inline void estk_release(L mark)
+{
+#ifdef CTIL_ASAN
+	if (estk_top > mark)
+		ASAN_POISON_MEMORY_REGION(mark, (size_t)(estk_top - mark) * sizeof *mark);
+#endif
+	estk_top = mark;
+}
+static inline int in_estk(L x)
+{
+	return (uintptr_t)x - (uintptr_t)estk < (uintptr_t)estk_end - (uintptr_t)estk;
+}
+static inline L estk_cons(L a, L d)
+{
+	L c;
+	if (estk_top == estk_end)
+		estk_full();
+	c = estk_top++;
+#ifdef CTIL_ASAN
+	ASAN_UNPOISON_MEMORY_REGION(c, sizeof *c);
+#endif
+	c->kind = K_CONS;
+	c->gcmark = 0;
+	c->file = 0;
+	c->line = 0;
+	c->u.c.car = a;
+	c->u.c.cdr = d;
+	return c;
+}
+L estk_copy(L x); /* X with every cons of the evaluator's stack it reaches copied to the heap */
 void gc_init(void *stack_bottom);
 void gc_root(L *p);               /* a static variable holding an object */
 void gc_root_fn(void (*fn)(void)); /* called at mark time; uses gc_mark */

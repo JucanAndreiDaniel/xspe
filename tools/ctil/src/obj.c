@@ -74,10 +74,78 @@ static size_t mark_sp, mark_cap;
 static int gc_stats = -1;
 static unsigned long gc_count;
 
+/* ---- the evaluator's stack (lisp.h) ------------------------------------------ */
+
+/* a recursion as deep as the C stack allows takes well under a tenth of it; the pages it never
+ * reaches are never touched */
+#define ESTK_CELLS (1u << 21)
+
+struct obj *estk, *estk_top, *estk_end;
+
+void estk_full(void)
+{
+	ctil_error(NULL, "the evaluator's stack is full: all %u of its conses hold argument lists and "
+			 "bindings of forms still running (a recursion with no end?)",
+		   ESTK_CELLS);
+}
+
+/* what the conses still on the stack hold */
+static void estk_mark(void)
+{
+	L c;
+	for (c = estk; c < estk_top; c++) {
+		if (!in_estk(c->u.c.car))
+			gc_mark(c->u.c.car);
+		if (!in_estk(c->u.c.cdr))
+			gc_mark(c->u.c.cdr);
+	}
+}
+
+/* a heap object or a root holds a cons of the stack, which its form gives back (or gave back) when
+ * it ends: a value kept past its call, a bug of ctil's */
+static void estk_escaped(L o)
+{
+	fprintf(stderr,
+		"ctil: internal error: a heap object or a root holds cons %zu of the evaluator's stack (%zu in use), "
+		"which a form running at %s:%u or below it pushed: an argument list or binding kept past its form\n",
+		(size_t)(o - estk), (size_t)(estk_top - estk),
+		ctil_cur_form && ctil_cur_form->line ? ctil_file_name(ctil_cur_form->file) : "?",
+		ctil_cur_form ? ctil_cur_form->line : 0);
+	abort();
+}
+
+L estk_copy(L x)
+{
+	L head = NIL, tail = NIL;
+	for (; in_estk(x); x = CDR(x)) {
+		L c = cons(estk_copy(CAR(x)), NIL);
+		if (tail == NIL)
+			head = c;
+		else
+			CDR(tail) = c;
+		tail = c;
+	}
+	if (tail == NIL)
+		return x;
+	CDR(tail) = x;
+	return head;
+}
+
 void gc_init(void *bottom)
 {
 	stack_bottom = bottom;
 	gc_enabled = 1;
+	estk = malloc(ESTK_CELLS * sizeof *estk);
+	if (!estk) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	estk_top = estk;
+	estk_end = estk + ESTK_CELLS;
+#ifdef CTIL_ASAN
+	ASAN_POISON_MEMORY_REGION(estk, ESTK_CELLS * sizeof *estk);
+#endif
+	gc_root_fn(estk_mark);
 }
 
 void gc_root(L *p)
@@ -161,8 +229,11 @@ void gc_mark(L o)
 {
 	if (!o || o->gcmark || o->kind == K_FREE)
 		return;
-	if (!cell_of(o))
+	if (!cell_of(o)) {
+		if (in_estk(o))
+			estk_escaped(o);
 		return; /* not a heap cell (static or arena object) */
+	}
 	o->gcmark = 1;
 	push_mark(o);
 }
@@ -209,6 +280,10 @@ static void trace(L o)
 	}
 }
 
+#ifdef CTIL_ASAN
+/* the scan reads every word of the C stack, the sanitizer's redzones between locals too */
+__attribute__((no_sanitize("address")))
+#endif
 static void scan_range(const void *from, const void *to)
 {
 	const char *p = from, *e = to;
