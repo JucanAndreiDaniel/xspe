@@ -92,6 +92,9 @@
 (defun lcode-ran () (host-rec-count +lcode-count-ran+))
 (defun lcode-ran-native () (host-rec-count +lcode-count-ran-native+))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *lcode-mem-type* nil "the type of the build's local code memory (define-local-code's :mem-type)"))
+
 (defmacro define-local-code (isa &key instances machine fetch mem-type (fast-bits 10) (slot-bits 16) (pool-bits 20))
   "the block table of the guest ISA whose code is in memories of its own:
    INSTANCES of them (else its DEFMEM's :instances), each MEM-TYPE, read by
@@ -115,9 +118,11 @@
     (when (and machine (> machine instances))
       (error "define-local-code: ~S runs ~D instances (the machine's), its table has ~D (~A)"
              isa machine instances from))
+    (setq *lcode-mem-type* mem-type)
     (unless (and (integerp ib) (integerp aw) (>= aw 6))
       (error "define-local-code: ~S needs a fixed :insn-bytes and an :addr-width of 6 or more (64 code pages)" isa))
     `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute) (setq *lcode-mem-type* ',mem-type))
        (defconstant +lcode-instances+ ,instances)
        (defconstant +lcode-addr-mask+ ,(1- (ash 1 aw)) "the memory's addresses wrap")
        (defconstant +lcode-insn-bytes+ ,ib)

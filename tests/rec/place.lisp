@@ -25,13 +25,7 @@
 
 ;;; programs, as the run loop sees them
 
-(defun test-fetch (ls addr)
-  (declare (type (simple-array (unsigned-byte 8) (262144)) ls) (type u32 addr))
-  (logior (ash (aref ls addr) 24) (ash (aref ls (+ addr 1)) 16) (ash (aref ls (+ addr 2)) 8)
-          (aref ls (+ addr 3))))
-
-(define-local-code isa.spu::spu :instances 2 :fetch test-fetch
-  :mem-type (simple-array (unsigned-byte 8) (262144)))
+;; over the build's table of SPU local code (spux86.lisp)
 (define-placement isa.spu::spu :decode isa.spu:spu-decode)
 
 (defparameter *cpu* (isa.spu:make-spu))
@@ -62,7 +56,7 @@
       (setq pc #x4C00)
       (loop while (< pc (+ #x4C00 (* 4 (length words))))
             do (let* ((start pc) (len 0))
-                 (loop (let ((op (isa.spu:spu-decode (test-fetch ls pc))))
+                 (loop (let ((op (isa.spu:spu-decode (spu-rec-fetch ls pc))))
                          (incf len) (incf pc 4)
                          (when (or (>= pc (+ #x4C00 (* 4 (length words)))) (>= len +rec-max-insns+)
                                    (member (symbol-name (insn-name (nth op (isa-insn-list 'isa.spu::spu))))
