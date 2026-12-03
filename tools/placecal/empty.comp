@@ -1,0 +1,6 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+// D: a dispatch that does nothing but write one word
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) buffer Out { float o[]; };
+void main() { o[0] = 1.0; }

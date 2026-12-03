@@ -201,21 +201,27 @@ rchcnt x86 4304 gpu -
 spu: 199 instructions, 24 with a GPU price
 byte loop, 10 words, 1 instances:
 place: program at 04C00, 10 instructions in 2 blocks: x86 44038, not on the gpu: lqd at 04C00: x86
-  gpu cheaper: 0
+  window 4096 bytes, gpu cheaper: 0
 lane maps, 8 words, 1 instances:
-place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 250000917 per instance at 1 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
-  gpu cheaper: 0
+place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 432900756 per instance at 1 (K 25683 ppm, dispatch 330637929, a window of 4096 bytes 102261800; measured on an RX 6700 XT): x86
+  window 4096 bytes, gpu cheaper: 0
 lane maps, 8 words, 4096 instances:
-place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 61063 per instance at 4096 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
-  gpu cheaper: 0
+place: program at 04C00, 8 instructions in 1 blocks: x86 34432, gpu 102342554 per instance at 4096 (K 25683 ppm, dispatch 330637929, a window of 4096 bytes 102261800; measured on an RX 6700 XT): x86
+  window 4096 bytes, gpu cheaper: 0
 lane maps, long, 281 words, 1 instances:
-place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 250036714 per instance at 1 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): x86
-  gpu cheaper: 0
+place: program at 04C00, 281 instructions in 5 blocks: x86 1209424, gpu 535202640 per instance at 1 (K 25683 ppm, dispatch 330637929, a window of 8192 bytes 204523600; measured on an RX 6700 XT): x86
+  window 8192 bytes, gpu cheaper: 0
 lane maps, long, run again, 281 words, 4096 instances:
-place: program at 04C00, 281 instructions in 1 blocks: x86 1209424, gpu 62182 per instance at 4096 (K 22936 ppm and dispatch 250000000: stand-ins, not measured yet): the gpu is cheaper; no gpu runner yet, x86 runs
-  gpu cheaper: 1
-  gpu cheaper: 1
+place: program at 04C00, 281 instructions in 5 blocks: x86 1209424, gpu 204605606 per instance at 4096 (K 25683 ppm, dispatch 330637929, a window of 8192 bytes 204523600; measured on an RX 6700 XT): x86
+  window 8192 bytes, gpu cheaper: 0
+  window 8192 bytes, gpu cheaper: 0
+lane maps, long, 16 KiB of input, 281 words, 4096 instances:
+place: program at 04C00, 281 instructions in 5 blocks: x86 1209424, gpu 613652806 per instance at 4096 (K 25683 ppm, dispatch 330637929, a window of 24576 bytes 613570800; measured on an RX 6700 XT): x86
+  window 24576 bytes, gpu cheaper: 0
+lane maps, an x86 price of 10^12, 8 words, 4096 instances:
+place: program at 04C00, 8 instructions in 1 blocks: x86 1000000000000, gpu 102342554 per instance at 4096 (K 25683 ppm, dispatch 330637929, a window of 4096 bytes 102261800; measured on an RX 6700 XT): the gpu is cheaper; no gpu runner yet, x86 runs
+  window 4096 bytes, gpu cheaper: 1
 a stop inside, 16 words, 4096 instances:
 place: program at 04C00, 16 instructions in 2 blocks: x86 68864, not on the gpu: stop at 04C1C: x86
-  gpu cheaper: 0
+  window 4096 bytes, gpu cheaper: 0
 [exit 0]
