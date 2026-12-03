@@ -195,6 +195,12 @@ add_test(NAME lower_basic_perturbed
         -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_basic_perturbed PROPERTIES LABELS golden
     ENVIRONMENT "MALLOC_PERTURB_=165;MALLOC_MMAP_THRESHOLD_=67108864")
+# the same lowered with a collection forced every 5000 and every 100000 allocations: the same C, byte for byte
+add_test(NAME lower_gcnames
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/gcnames.lisp"
+        "-DSTRESS=5000;100000"
+        -P ${xspe_tests}/gcnames.cmake)
 xspe_lower_test(toy ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/toy.lisp)
 xspe_lower_test(vec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/vec.lisp)
 xspe_lower_test(deepif ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/deepif.lisp)

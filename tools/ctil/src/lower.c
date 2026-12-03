@@ -376,6 +376,26 @@ static char *mangle(const char *prefix, L sym)
 	return sb_take(&b);
 }
 
+/* MANGLE for a variable: an uninterned symbol's name without its last digits. GENSYM ends a name with its counter,
+ * which the evaluator draws from too, and again after each collection (it expands a form once more when a
+ * collection has cleared its expansions), so that number follows the collections and would rename the variable
+ * with them. A local carries its number in the function instead (bind_local), a parameter its position. */
+static char *mangle_var(const char *prefix, L sym)
+{
+	char *m = mangle(prefix, sym);
+	size_t k = strlen(m), lo = strlen(prefix);
+	if (!sym->u.s.home)
+		while (k > lo && isdigit((unsigned char)m[k - 1]))
+			m[--k] = 0;
+	return m;
+}
+
+/* parameter I's C name */
+static char *param_name(L sym, int i)
+{
+	return sym->u.s.home ? mangle("p_", sym) : fmt("%s_%d", mangle_var("p_", sym), i);
+}
+
 static const char *int_ctype(int sgn, int bits)
 {
 	if (bits > 64)
@@ -1956,7 +1976,7 @@ static var *bind_local(fctx *c, L sym, lt *t, int declared, L key)
 	if (sym->u.s.flags & SF_SPECIAL)
 		ctil_error(sym, "binding the special variable %s at run time is not supported", sym->u.s.name);
 	v->sym = sym;
-	v->c = fmt("%s_%d", mangle("v_", sym), ++c->tmp);
+	v->c = fmt("%s_%d", mangle_var("v_", sym), ++c->tmp);
 	v->t = t;
 	v->declared = declared;
 	v->key = key;
@@ -3734,7 +3754,7 @@ static void lower_spec(spec *s)
 		s->ret_used_while_lowering = 0;
 		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
 			var *v = bind_local(&c, CAR(p), s->plt[i], 1, NULL);
-			v->c = mangle("p_", CAR(p));
+			v->c = param_name(CAR(p), i);
 			if (s->plt[i]->k == LT_INT && s->plt[i]->isconst) {
 				v->has_const = 1;
 				v->cval = s->plt[i]->cval;
@@ -3751,7 +3771,7 @@ static void lower_spec(spec *s)
 			sb_printf(&proto, "static %s %s(", ret->k == LT_NONE || ret->k == LT_BOT || ret->k == LT_NIL ? "void" : lt_ctype(ret),
 				  s->cname);
 			for (i = 0, p = params; i < s->nargs; i++, p = CDR(p))
-				sb_printf(&proto, "%s%s %s", i ? ", " : "", lt_ctype(s->plt[i]), mangle("p_", CAR(p)));
+				sb_printf(&proto, "%s%s %s", i ? ", " : "", lt_ctype(s->plt[i]), param_name(CAR(p), i));
 			if (!s->nargs)
 				sb_add(&proto, "void");
 			sb_add(&proto, ")");
