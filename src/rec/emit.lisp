@@ -323,7 +323,8 @@
 ;;; ---- hot registers ---------------------------------------------------------------------------------
 
 (defun rec-choose-hot ()
-  "give the most used guest GPRs (two uses at least) the alias registers"
+  "give the most used guest GPRs (two uses at least) the alias registers,
+   and the most used 128-bit registers the XMM ones (vec.lisp)"
   (dotimes (g *rec-gprs*) (setf (aref *rec-alias* g) +no-reg+))
   (dotimes (k *rec-nalias*)
     (let ((best *rec-gprs*) (most 1))
@@ -332,20 +333,23 @@
           (setq best g most (aref *rec-uses* g))))
       (when (< best *rec-gprs*)
         (setf (aref *rec-alias* best) (aref *rec-alias-regs* k)))))
+  (rec-choose-vhot)
   nil)
 
 (defun rec-load-hot ()
   (dotimes (g *rec-gprs*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
+  (rec-load-vhot)
   nil)
 
 (defun rec-flush-dirty ()
-  "store the aliases whose guest register was written"
+  "store the aliases whose guest register was written, general and XMM"
   (dotimes (g *rec-gprs*)
     (when (logbitp g *rec-dirty*)
       (rec-store-gpr g (aref *rec-alias* g))))
   (setq *rec-dirty* 0)
+  (rec-flush-vdirty)
   nil)
 
 ;;; ---- trampolines ---------------------------------------------------------------------------------------
@@ -378,6 +382,7 @@
   "-> the entry offset. The exit sequence comes first, so that early exits
    jump back to a known place"
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0)
+  (rec-vec-reset)
   (rec-choose-saved)
   (rec-emit-epilogue)
   (let ((entry *rec-pos*))

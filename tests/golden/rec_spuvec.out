@@ -55,4 +55,9 @@ store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2,
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
 block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
+hot registers to the block's end: ran 4 of 4, same
+hot registers around an interpreter call: ran 5 of 5, same
+one register read and written in place: ran 3 of 3, same
+a hot register written before a store that leaves the block: ran 3 of 3, same
+each instruction twice in a block, through the aliases: checked
 failures: 0

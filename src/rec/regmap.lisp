@@ -51,7 +51,8 @@
      (DEFREGS :role :gpr; held in host GPRs only when 64 bits wide or less:
      :gprs is then its count, else 0), the file named FPR if there is one,
      its pc and npc (DEFCONTROL; slots the smallest unsigned of :addr-width
-     bits) and its map's aliases"
+     bits) and its map's aliases; a GPR file of 128-bit registers is held in
+     XMM registers instead (:vregs its count, :valiases the map's :vec-alias)"
     (let* ((state (or (cdr (assoc guest *rec-guest-states*))
                       (error "the guest ~S has no :state (define-regmap)" guest)))
            (gpr (or (find :gpr (find-regs state) :key #'rf-role)
@@ -63,6 +64,9 @@
       (unless (integerp width) (error "~S's GPR file has a width of the model's (~S): not yet" state width))
       (list :state state
             :gprs (if (<= width 64) (rf-count gpr) 0)
+            ;; a file of 128-bit registers is held in XMM registers (vec.lisp)
+            :vregs (if (= width 128) (rf-count gpr) 0)
+            :valiases (and (= width 128) (guest-regmap-numbers guest :vec-alias))
             :gpr-bytes (floor width 8)
             :gpr-slot (state-slot state (rf-slot gpr))
             :fpr-slot (and fpr (state-slot state (rf-slot fpr)))

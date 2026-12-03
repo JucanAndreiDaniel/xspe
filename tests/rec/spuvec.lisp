@@ -25,8 +25,8 @@
 
 ;; a block of SPU code: uint32_t (*)(spu *cpu, uint8_t *mem). The reference
 ;; runs the interpreter over the words the block was made from.
-(declaim (type (simple-array u32 (4)) *block*) (type u32 *block-n*))
-(defparameter *block* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array u32 (8)) *block*) (type u32 *block-n*))
+(defparameter *block* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *block-n* 0)
 
 (defhost host-code-run ((entry u32) (cpu spu)) u32
@@ -41,26 +41,33 @@
 
 (defconstant +org+ #x100)
 
+(define-entry spu-step-one "spu_step_one" (cpu insn)
+  ;; the interpreter for one instruction, called from a block: true when the
+  ;; block must be left (the instruction went elsewhere than the next one)
+  (declare (type spu cpu) (type u32 insn) (ignore insn))
+  (let ((pc (spu-pc cpu)))
+    (spu-step cpu)
+    (/= (spu-pc cpu) (logand (+ pc 4) #x3FFFC))))
+
 (defun run-block (cpu)
-  "translate *block*'s words as one block at +org+ and run it on CPU -> the
-   instructions it says it ran, or 99 when one of them has no native code"
+  "translate *block*'s words as one block at +org+, its hot registers in
+   XMM aliases and an instruction with no native code through the
+   interpreter, and run it on CPU -> the instructions it says it ran"
   (declare (type spu cpu))
   (rec-begin)
-  (dotimes (g *rec-gprs*) (setf (aref *rec-alias* g) 255 (aref *rec-uses* g) 0))
   (setq *rec-temps-max* 0)
-  (let ((native t))
+  (dotimes (i *block-n*)
+    (setq *rec-insn-pc* (+ +org+ (* 4 i)))
+    (rec-native (aref *block* i) nil))
+  (rec-choose-hot)
+  (let ((entry (rec-emit-prologue)))
     (dotimes (i *block-n*)
-      (setq *rec-insn-pc* (+ +org+ (* 4 i)))
-      (unless (rec-native (aref *block* i) nil) (setq native nil)))
-    (if native
-        (let ((entry (rec-emit-prologue)))
-          (dotimes (i *block-n*)
-            (rec-begin-insn)
-            (setq *rec-insn-pc* (+ +org+ (* 4 i)) *rec-insn-index* i)
-            (rec-native (aref *block* i) t))
-          (rec-emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
-          (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) cpu))
-        99)))
+      (rec-begin-insn)
+      (setq *rec-insn-pc* (+ +org+ (* 4 i)) *rec-insn-index* i)
+      (unless (rec-native (aref *block* i) t)
+        (rec-emit-fallback (+ +org+ (* 4 i)) i (aref *block* i) (entry-address spu-step-one))))
+    (rec-emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
+    (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) cpu)))
 
 ;;; ---- states ---------------------------------------------------------------------------
 
@@ -201,6 +208,78 @@
                  (if left (= (aref (spu-gpr *b*) 7) r7) (/= (aref (spu-gpr *b*) 7) r7)))
       (setq *fails* (+ *fails* 1)))))
 
+;;; ---- hot registers in XMM aliases across a block ---------------------------------------------
+
+(defmacro set-block (&rest words)
+  `(progn ,@(loop for w in words for i from 0 collect `(setf (aref *block* ,i) ,w))
+          (setq *block-n* ,(length words))))
+
+(defun say-block (what steps ran ok)
+  (declare (type u32 steps ran))
+  (host-write-string what) (host-write-string ": ran ") (host-write-dec ran)
+  (host-write-string " of ") (host-write-dec steps)
+  (host-write-string (if ok ", same" ", DIFFERENT"))
+  (host-newline)
+  (unless ok (setq *fails* (+ *fails* 1))))
+
+(defun check-block (what steps)
+  "*block* from state 13, interpreted STEPS instructions on *a* and
+   recompiled on *b*: alike, and STEPS run?"
+  (declare (type u32 steps))
+  (init *a* 13)
+  (init *b* 13)
+  (dotimes (i steps) (spu-step *a*))
+  (let ((ran (run-block *b*)))
+    (say-block what steps ran (and (= ran steps) (same-p) (= (spu-npc *a*) (spu-npc *b*))))))
+
+(defun check-aliases ()
+  "blocks whose registers are hot (used twice at least: held in XMM
+   aliases), at each place the state must be exact: the block's end, a call
+   of the interpreter (mpy has no plan) with a hot register read and
+   another written by it, and a store whose hook says code was written"
+  (setq *code-from* #x40000)
+  (set-block (spu-word ai :rt 7 :ra 7 :i10 1) (spu-word ai :rt 7 :ra 7 :i10 2)
+             (spu-word a :rt 8 :ra 7 :rb 7) (spu-word sf :rt 9 :ra 8 :rb 7))
+  (check-block "hot registers to the block's end" 4)
+  (set-block (spu-word ai :rt 7 :ra 7 :i10 1) (spu-word ai :rt 7 :ra 7 :i10 2)
+             (spu-word mpy :rt 9 :ra 7 :rb 7) (spu-word a :rt 10 :ra 9 :rb 7) (spu-word a :rt 10 :ra 10 :rb 9))
+  (check-block "hot registers around an interpreter call" 5)
+  (set-block (spu-word ai :rt 7 :ra 7 :i10 1) (spu-word a :rt 7 :ra 7 :rb 7) (spu-word a :rt 7 :ra 7 :rb 7))
+  (check-block "one register read and written in place" 3)
+  ;; the store written for the test is no instruction of the interpreter's:
+  ;; *a* runs the two before it, and the registers are compared
+  (set-block (spu-word ai :rt 5 :ra 5 :i10 1) (spu-word ai :rt 5 :ra 5 :i10 3)
+             (spu-word stqd :rt 5 :ra 6 :i10 0) (spu-word ai :rt 5 :ra 5 :i10 1))
+  (setq *code-from* #x800)
+  (init *a* 13)
+  (init *b* 13)
+  (setf (aref (spu-gpr *a*) 6) (ash #x900 96) (aref (spu-gpr *b*) 6) (ash #x900 96))
+  (spu-step *a*)
+  (spu-step *a*)
+  (let ((ran (run-block *b*)) (same t))
+    (dotimes (i 128) (unless (= (aref (spu-gpr *a*) i) (aref (spu-gpr *b*) i)) (setq same nil)))
+    (say-block "a hot register written before a store that leaves the block" 3 ran
+               (and (= ran 3) same (stored-p *b* #x900 5) (= (spu-pc *b*) (+ +org+ 12)))))
+  (setq *code-from* #x40000))
+
+(defmacro check-pairs ()
+  "each covered instruction that writes no npc, twice in one block: its
+   registers are then hot, read and written through their aliases"
+  `(progn
+     ,@(loop for x in (remove 'isa.spu::stqd *tilings* :key #'car)
+             unless (some (lambda (w) (eq (car (car w)) :slot)) (third (second x)))
+               collect (let ((w (apply #'isa-encode 'spu (car x)
+                                       '(:rt 3 :ra 4 :rb 3 :rc 5 :i7 5 :i8 9 :i10 7 :i16 #x1234 :i18 #x2345))))
+                         `(progn (set-block ,w ,w)
+                                 (init *a* 17) (init *b* 17)
+                                 (spu-step *a*) (spu-step *a*)
+                                 (unless (and (= (run-block *b*) 2) (same-p))
+                                   (host-write-string ,(format nil "~(~A~) twice in a block: DIFFERENT" (car x)))
+                                   (host-newline)
+                                   (setq *fails* (+ *fails* 1))))))
+     (host-write-string "each instruction twice in a block, through the aliases: checked")
+     (host-newline)))
+
 ;;; ---- the block's end: pc and npc at their width ------------------------------------------
 
 (defun check-end-width ()
@@ -231,6 +310,8 @@
   (check-store #x800 #x800)
   (check-store #xC40 #x800)
   (check-end-width)
+  (check-aliases)
+  (check-pairs)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   0)
 #-ctil (main)

@@ -4,12 +4,18 @@
 ;;;; Run-time code (the static subset), beside emit.lisp: what the emitters
 ;;;; gen.lisp makes call for a plan's 128-bit operands (isel's kind :v128).
 ;;;;
-;;;;   - A 128-bit guest register lives in the state; a form reads it into an
-;;;;     XMM temporary (rec-vec-in: MOVDQU from the state) and a write stores
-;;;;     the result there (rec-vec-out). The temporaries are the register
-;;;;     map's :vec-scratch, dead at the end of each guest instruction, as
-;;;;     the general scratch registers are; no guest register is kept in an
-;;;;     XMM register across instructions yet (the map's :vec-alias).
+;;;;   - A block's hot 128-bit guest registers (two uses at least, the most
+;;;;     used first) are held in the register map's :vec-alias for the whole
+;;;;     block, as hot GPRs are in :gpr-alias: loaded at its entry, read and
+;;;;     written in place (rec-vec-in, rec-vec-out, rec-vec-want), and those
+;;;;     written stored before the state must be exact: at the block's end
+;;;;     and before any call (a fallback, a space's write hook), after which
+;;;;     all are loaded again (every XMM register is caller-saved). emit.lisp's
+;;;;     rec-choose-hot, rec-load-hot and rec-flush-dirty do both classes.
+;;;;   - Another 128-bit guest register is read from the state into an XMM
+;;;;     temporary (MOVDQU) and a write stores the result there. The
+;;;;     temporaries are the map's :vec-scratch, dead at the end of each
+;;;;     guest instruction, as the general scratch registers are.
 ;;;;   - A static 128-bit value (an immediate splatted over the lanes) is
 ;;;;     data of the block: rec-vconst-in loads it rip-relative from a pool
 ;;;;     that rec-pool-flush writes after the block's last instruction, where
@@ -28,6 +34,30 @@
          "the XMM temporaries, in the order they are taken"))))
 
 (define-vec-tables)
+
+(defmacro define-vec-context ()
+  "the translated guest's 128-bit registers and their aliases, sized for
+   every guest of the build and set by a guest's begin (guest.lisp), beside
+   emit.lisp's context of its GPRs"
+  (let* ((cs (mapcar (lambda (g) (guest-context (car g))) *rec-regmaps*))
+         (vregs (max 1 (reduce #'max (mapcar (lambda (x) (getf x :vregs)) cs))))
+         (aliases (max 1 (reduce #'max (mapcar (lambda (x) (length (getf x :valiases))) cs)))))
+    `(progn
+       (declaim (type (simple-array u8 (,vregs)) *rec-valias* *rec-vuses* *rec-vdirty*)
+                (type (simple-array u8 (,aliases)) *rec-valias-regs*)
+                (type u8 *rec-vregs* *rec-nvalias*))
+       (defparameter *rec-valias* (make-array ,vregs :element-type '(unsigned-byte 8) :initial-element 255)
+         "128-bit guest register -> its XMM alias in this block, or 255")
+       (defparameter *rec-vuses* (make-array ,vregs :element-type '(unsigned-byte 8) :initial-element 0)
+         "128-bit guest register -> uses by the block's native instructions")
+       (defparameter *rec-vdirty* (make-array ,vregs :element-type '(unsigned-byte 8) :initial-element 0)
+         "128-bit guest register -> 1 when its alias holds a value not yet stored")
+       (defparameter *rec-valias-regs* (make-array ,aliases :element-type '(unsigned-byte 8) :initial-element 255)
+         "the translated guest's XMM alias registers")
+       (defparameter *rec-nvalias* 0 "how many it has")
+       (defparameter *rec-vregs* 0 "the translated guest's 128-bit registers XMM registers may hold"))))
+
+(define-vec-context)
 
 ;; an instruction's share of the pool: a block of +rec-max-insns+ never fills it
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -82,23 +112,89 @@
   (rec-x86-ctx (x86-form-index 'movdqu.xmm/m128.xmm) r off)
   nil)
 
-(defun rec-vec-in (g)
-  "an XMM temporary holding the 128-bit guest register G"
+(defun rec-vcount (g)
+  "count a use of 128-bit guest register G (the translator's first pass)"
   (declare (type u8 g))
-  (rec-vstate-in (rec-gpr-off g)))
+  (when (and (< g *rec-vregs*) (< (aref *rec-vuses* g) 255))
+    (setf (aref *rec-vuses* g) (+ (aref *rec-vuses* g) 1)))
+  nil)
+
+(defun rec-choose-vhot ()
+  "give the most used 128-bit guest registers (two uses at least) the XMM
+   alias registers; the counts start again for the next block"
+  (dotimes (g *rec-vregs*) (setf (aref *rec-valias* g) +no-reg+))
+  (dotimes (k *rec-nvalias*)
+    (let ((best *rec-vregs*) (most 1))
+      (dotimes (g *rec-vregs*)
+        (when (and (> (aref *rec-vuses* g) most) (= (aref *rec-valias* g) +no-reg+))
+          (setq best g most (aref *rec-vuses* g))))
+      (when (< best *rec-vregs*)
+        (setf (aref *rec-valias* best) (aref *rec-valias-regs* k)))))
+  (dotimes (g *rec-vregs*) (setf (aref *rec-vuses* g) 0))
+  nil)
+
+(defun rec-vec-reset ()
+  "a block starts: no alias holds an unstored value"
+  (dotimes (g *rec-vregs*) (setf (aref *rec-vdirty* g) 0))
+  nil)
+
+(defun rec-load-vhot ()
+  "load every XMM alias from the state: at the block's entry and after a call"
+  (dotimes (g *rec-vregs*)
+    (when (/= (aref *rec-valias* g) +no-reg+)
+      (rec-x86-ctx (x86-form-index 'movdqu.xmm.xmm/m128) (aref *rec-valias* g) (rec-gpr-off g))))
+  nil)
+
+(defun rec-flush-vdirty ()
+  "store the XMM aliases whose guest register was written"
+  (dotimes (g *rec-vregs*)
+    (when (= (aref *rec-vdirty* g) 1)
+      (rec-vstate-out (rec-gpr-off g) (aref *rec-valias* g))
+      (setf (aref *rec-vdirty* g) 0)))
+  nil)
+
+(defun rec-vtemp-p (r)
+  "is XMM register R one of the temporaries?"
+  (declare (type u8 r))
+  (let ((is nil))
+    (dotimes (i +rec-nvscratch+) (when (= (aref *rec-vscratch* i) r) (setq is t)))
+    is))
+
+(defun rec-vec-in (g)
+  "an XMM register holding the 128-bit guest register G: its alias, or a
+   temporary loaded from the state"
+  (declare (type u8 g))
+  (if (and (< g *rec-vregs*) (/= (aref *rec-valias* g) +no-reg+))
+      (aref *rec-valias* g)
+      (rec-vstate-in (rec-gpr-off g))))
+
+(defun rec-vec-want (g)
+  "where the result for 128-bit guest register G is best computed: its alias, or +no-reg+"
+  (declare (type u8 g))
+  (if (< g *rec-vregs*) (aref *rec-valias* g) +no-reg+))
 
 (defun rec-vec-out (g r)
-  "the 128-bit guest register G = XMM register R"
+  "the 128-bit guest register G = XMM register R: into its alias, stored
+   later (rec-flush-vdirty), or to the state"
   (declare (type u8 g r))
-  (rec-vstate-out (rec-gpr-off g) r))
+  (if (and (< g *rec-vregs*) (/= (aref *rec-valias* g) +no-reg+))
+      (progn (rec-vmov (aref *rec-valias* g) r)
+             (setf (aref *rec-vdirty* g) 1))
+      (rec-vstate-out (rec-gpr-off g) r))
+  nil)
 
 (defun rec-vdest (want rwin o1 o2)
-  "the XMM register a form writes its result to, as REC-DEST: RWIN, the
-   input the form reads as its destination, copied in first unless it is
-   the result itself (every XMM register here is a temporary, so it may
-   be, when no other input O1, O2 is in it)"
-  (declare (type u8 want rwin o1 o2) (ignore want))
-  (let ((r (if (and (/= rwin +no-reg+) (/= rwin o1) (/= rwin o2)) rwin (rec-vtemp))))
+  "the XMM register a form writes its result to, as REC-DEST: WANT, the
+   preferred one, when no other input O1, O2 is in it; else RWIN, the input
+   the form reads as its destination, when that is a temporary no other
+   input is in (an alias keeps its guest register's value); else a new
+   temporary. RWIN is copied in first"
+  (declare (type u8 want rwin o1 o2))
+  (let ((r (cond ((and (/= want +no-reg+)
+                       (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want))))
+                  want)
+                 ((and (/= rwin +no-reg+) (rec-vtemp-p rwin) (/= rwin o1) (/= rwin o2)) rwin)
+                 (t (rec-vtemp)))))
     (when (/= rwin +no-reg+) (rec-vmov r rwin))
     r))
 

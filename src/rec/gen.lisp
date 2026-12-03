@@ -341,14 +341,15 @@
         (let ((root (node plan kind want)))
           (values (nreverse forms) root (nreverse vars))))))
 
-  (defun plan-gprs (plan &optional (kind :i64))
-    "the register fields a plan (a value of KIND) reads into general registers"
+  (defun plan-gprs (plan &optional (kind :i64) (class :i64))
+    "the register fields a plan (a value of KIND) reads into registers of
+     CLASS (:i64 the general ones, :v128 the XMM ones)"
     (cond ((null plan) nil)
           ((eq (car plan) :leaf)
-           (let ((x (second plan))) (and (eq kind :i64) (consp x) (eq (car x) :reg) (list (second x)))))
+           (let ((x (second plan))) (and (eq kind class) (consp x) (eq (car x) :reg) (list (second x)))))
           ((eq (car plan) :static)
-           (remove-duplicates (append (plan-gprs (third plan) kind) (plan-gprs (fourth plan) kind))))
-          (t (remove-duplicates (loop for c in (cddddr plan) for k in (fourth plan) append (plan-gprs c k))))))
+           (remove-duplicates (append (plan-gprs (third plan) kind class) (plan-gprs (fourth plan) kind class))))
+          (t (remove-duplicates (loop for c in (cddddr plan) for k in (fourth plan) append (plan-gprs c k class))))))
 
   (defun plan-temps (plan kind &optional (class :i64))
     "-> the most scratch registers of CLASS (:i64 the general ones, :v128
@@ -439,6 +440,9 @@
      forms that count its registers, and its variables"
     (let* ((single (and (= (length writes) 1) (eq (car (car (first writes))) :gpr)
                         (eq (plan-kind (car (first writes)) (cdr (first writes))) :i64)))
+           ;; the one write a 128-bit guest register: computed in its XMM alias when it has one
+           (vsingle (and (= (length writes) 1) (eq (car (car (first writes))) :gpr)
+                         (eq (plan-kind (car (first writes)) (cdr (first writes))) :v128)))
            (order (append (remove :store writes :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (emit nil) (commit nil) (vars nil))
@@ -449,7 +453,9 @@
                (same (and (not effect) (plan-same plan target))))
           (unless (eq same t)
             (multiple-value-bind (forms root vs)
-                (gen-plan plan kind (if single `(rec-gpr-want ,(second target)) 255))
+                (gen-plan plan kind (cond (single `(rec-gpr-want ,(second target)))
+                                          (vsingle `(rec-vec-want ,(second target)))
+                                          (t 255)))
               ;; one plan's variables apart from another's
               (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
                 (setq forms (sublis alist forms) root (sublis alist root)
@@ -471,12 +477,18 @@
                    (append (loop for w in writes
                                  when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :i64))
                                    collect (second (car w)))
-                           (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)))) writes)))))
+                           (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)))) writes))))
+            (vregs (remove-duplicates
+                    (append (loop for w in writes
+                                  when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :v128))
+                                    collect (second (car w)))
+                            (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :v128)) writes)))))
         (values (append (nreverse emit) (nreverse commit)
                         ;; the space's write hook, once the instruction's writes are in the state
                         (and (> stores 0) '((rec-space-store-check))))
                 `((rec-need-temps ,(writes-temps writes))
-                  ,@(mapcar (lambda (g) `(rec-count ,g)) gprs))
+                  ,@(mapcar (lambda (g) `(rec-count ,g)) gprs)
+                  ,@(mapcar (lambda (g) `(rec-vcount ,g)) vregs))
                 vars))))
 
   (defun variant-vec-p (variant)

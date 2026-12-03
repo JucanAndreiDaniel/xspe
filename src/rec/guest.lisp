@@ -92,6 +92,9 @@
                  *rec-pc-bytes* ,(getf c :pc-bytes)
                  *rec-nalias* ,(length aliases))
            ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
+           ;; its 128-bit registers and their XMM aliases (vec.lisp)
+           (setq *rec-vregs* ,(getf c :vregs) *rec-nvalias* ,(length (getf c :valiases)))
+           ,@(loop for r in (getf c :valiases) for k from 0 collect `(setf (aref *rec-valias-regs* ,k) ,r))
            nil)
          ,@defs
          (defun ,(rec-guest-name prefix "NATIVE") (insn emit)
