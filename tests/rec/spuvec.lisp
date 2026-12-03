@@ -6,9 +6,10 @@
 ;; alike. Lowered to C the blocks are real x86-64 code; a Lisp runs the
 ;; reference (the interpreter), so "same" there says nothing of the code.
 ;;
-;; The store spuglue.lisp writes on stqd's word checks the space's emitter:
-;; the bytes land, the write hook hears the address and the size, and a hook
-;; that answers true leaves the block before the next instruction.
+;; A store through the space (isel's plan for stqd, or the one spuglue.lisp
+;; writes while there is none): the bytes land, the write hook hears the
+;; address and the size, and a hook that answers true leaves the block
+;; before the next instruction.
 (in-package :rec)
 
 ;; the write hook, as a recompiler redefines it: it keeps what it heard, and
@@ -41,6 +42,25 @@
 
 (defconstant +org+ #x100)
 
+(defun store-pc32 (off v)
+  (declare (type u32 off v))
+  (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (x86-form-index 'mov.r/m32.imm32) 0 (rec-reg :context) 16 1 off 0 v))
+  nil)
+
+(defun emit-end (pc n)
+  "the block's end, as rec-emit-end's with the SPU's 32-bit pc and npc (its
+   64-bit stores would run into the FPSCR, which follows them in the state)"
+  (declare (type u32 pc n))
+  (rec-flush-dirty)
+  (if (= *rec-npc-set* 1)
+      (progn (rec-x86-ctx (x86-form-index 'mov.r32.r/m32) 0 (rec-npc-off))
+             (rec-x86-ctx (x86-form-index 'mov.r/m32.r32) 0 (rec-pc-off)))
+      (progn (store-pc32 (rec-pc-off) pc)
+             (store-pc32 (rec-npc-off) pc)))
+  (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 n)
+  (rec-emit-epilogue)
+  (rec-pool-flush))
+
 (defun run-block (cpu)
   "translate *block*'s words as one block at +org+ and run it on CPU -> the
    instructions it says it ran, or 99 when one of them has no native code"
@@ -57,7 +77,7 @@
             (rec-begin-insn)
             (setq *rec-insn-pc* (+ +org+ (* 4 i)) *rec-insn-index* i)
             (rec-native (aref *block* i) t))
-          (rec-emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
+          (emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
           (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) cpu))
         99)))
 
@@ -73,13 +93,13 @@
     (logxor z (ash z -32))))
 
 (defun init (cpu seed)
-  "a state every run of SEED starts from: registers, the FPSCR, a window of
-   the local store, pc at +org+ with *block*'s words there"
+  "a state every run of SEED starts from: registers, the FPSCR, the local
+   store, pc at +org+ with *block*'s words there"
   (declare (type spu cpu) (type u32 seed))
   (dotimes (i 128)
     (setf (aref (spu-gpr cpu) i)
           (logior (ash (mix (+ (* seed 1000) (* 2 i))) 64) (mix (+ (* seed 1000) (* 2 i) 1)))))
-  (dotimes (i 4096) (setf (aref (spu-ls cpu) i) (ldb (byte 8 0) (mix (+ seed i)))))
+  (dotimes (i 262144) (setf (aref (spu-ls cpu) i) (ldb (byte 8 0) (+ (* i 7) (ash i -8) seed))))
   (dotimes (i *block-n*)
     (dotimes (b 4)
       (setf (aref (spu-ls cpu) (+ +org+ (* 4 i) b)) (ldb (byte 8 (* 8 (- 3 b))) (aref *block* i)))))
@@ -90,9 +110,30 @@
   "are *a* and *b* alike where an instruction may write?"
   (let ((ok t))
     (dotimes (i 128) (unless (= (aref (spu-gpr *a*) i) (aref (spu-gpr *b*) i)) (setq ok nil)))
-    (dotimes (i 4096) (unless (= (aref (spu-ls *a*) i) (aref (spu-ls *b*) i)) (setq ok nil)))
-    (and ok (= (spu-pc *a*) (spu-pc *b*)) (= (spu-fpscr *a*) (spu-fpscr *b*))
+    (dotimes (i 262144) (unless (= (aref (spu-ls *a*) i) (aref (spu-ls *b*) i)) (setq ok nil)))
+    (and ok (= (spu-pc *a*) (spu-pc *b*)) (= (spu-npc *a*) (spu-npc *b*)) (= (spu-fpscr *a*) (spu-fpscr *b*))
          (= (spu-status *a*) (spu-status *b*)))))
+
+(defun say-difference (insn ran)
+  "where *a* and *b* differ after INSN, for the log of a failure"
+  (declare (type u32 insn ran))
+  (host-write-string "  ") (host-write-hex insn 8) (host-write-string " ran ") (host-write-dec ran)
+  (dotimes (i 128)
+    (unless (= (aref (spu-gpr *a*) i) (aref (spu-gpr *b*) i))
+      (host-write-string " r") (host-write-dec i) (host-write-string " ")
+      (host-write-hex (ldb (byte 64 64) (aref (spu-gpr *a*) i)) 16) (host-write-hex (ldb (byte 64 0) (aref (spu-gpr *a*) i)) 16)
+      (host-write-string "/")
+      (host-write-hex (ldb (byte 64 64) (aref (spu-gpr *b*) i)) 16) (host-write-hex (ldb (byte 64 0) (aref (spu-gpr *b*) i)) 16)))
+  (unless (= (spu-pc *a*) (spu-pc *b*))
+    (host-write-string " pc ") (host-write-hex (spu-pc *a*) 5) (host-write-string "/") (host-write-hex (spu-pc *b*) 5))
+  (unless (= (spu-npc *a*) (spu-npc *b*))
+    (host-write-string " npc ") (host-write-hex (spu-npc *a*) 5) (host-write-string "/") (host-write-hex (spu-npc *b*) 5))
+  (unless (= (spu-fpscr *a*) (spu-fpscr *b*))
+    (host-write-string " fpscr ") (host-write-hex (ldb (byte 64 64) (spu-fpscr *a*)) 16)
+    (host-write-hex (ldb (byte 64 0) (spu-fpscr *a*)) 16) (host-write-string "/")
+    (host-write-hex (ldb (byte 64 64) (spu-fpscr *b*)) 16) (host-write-hex (ldb (byte 64 0) (spu-fpscr *b*)) 16))
+  (unless (= (spu-status *a*) (spu-status *b*)) (host-write-string " status"))
+  (host-newline))
 
 (declaim (type u32 *fails*))
 (defparameter *fails* 0)
@@ -105,7 +146,9 @@
   (init *a* seed)
   (init *b* seed)
   (spu-step *a*)
-  (and (= (run-block *b*) 1) (same-p)))
+  (let ((ran (run-block *b*)))
+    (unless (and (= ran 1) (same-p)) (say-difference insn ran))
+    (and (= ran 1) (same-p))))
 
 ;;; ---- every covered instruction ----------------------------------------------------------
 
@@ -127,7 +170,7 @@
 
 (defmacro check-covered ()
   `(progn
-     ,@(loop for x in (remove 'isa.spu::stqd *tilings* :key #'car)
+     ,@(loop for x in (if *real-store* *tilings* (remove 'isa.spu::stqd *tilings* :key #'car))
              collect `(let ((ok 0))
                         (declare (type u32 ok))
                         ,@(loop for k below 3
@@ -163,18 +206,28 @@
 
 ;;; ---- the space's store and its write hook --------------------------------------------------
 
-(defun stored-p (cpu addr rt)
-  "are the 16 bytes at ADDR of CPU's local store register RT's, least significant first?"
-  (declare (type spu cpu) (type u32 addr) (type u8 rt))
-  (let ((ok t))
-    (dotimes (i 16)
-      (unless (= (aref (spu-ls cpu) (+ addr i)) (ldb (byte 8 (* 8 i)) (aref (spu-gpr cpu) rt)))
-        (setq ok nil)))
-    ok))
+(defmacro define-stored-p ()
+  "the test's own store's check; with isel's stqd the interpreter is the check"
+  (unless *real-store*
+    '(defun stored-p (cpu addr rt)
+       "are the 16 bytes at ADDR of CPU's local store register RT's, least significant first?"
+       (declare (type spu cpu) (type u32 addr) (type u8 rt))
+       (let ((ok t))
+         (dotimes (i 16)
+           (unless (= (aref (spu-ls cpu) (+ addr i)) (ldb (byte 8 (* 8 i)) (aref (spu-gpr cpu) rt)))
+             (setq ok nil)))
+         ok))))
+
+(define-stored-p)
 
 (defmacro spu-word (name &rest fields)
   "the instruction word, encoded when the test is built"
   (apply #'isa-encode 'spu (intern (symbol-name name) :isa.spu) fields))
+
+(defmacro store-ok-p (addr)
+  "did the store of the block land? isel's stqd: as the interpreter's on
+   *a*; the test's own: rt 5's bytes at ADDR"
+  (if *real-store* '(same-p) `(stored-p *b* ,addr 5)))
 
 (defun check-store (addr code-from)
   "a block of the store (rt 5, at ADDR in ra 6's preferred word, low bits
@@ -182,23 +235,35 @@
   (declare (type u32 addr code-from))
   (setf (aref *block* 0) (spu-word stqd :rt 5 :ra 6 :i10 0)
         (aref *block* 1) (spu-word ai :rt 7 :ra 7 :i10 1))
-  (setq *block-n* 2 *code-from* code-from *heard* 0 *heard-addr* 0 *heard-bytes* 0)
+  (setq *block-n* 2 *code-from* code-from)
+  (init *a* 9)
   (init *b* 9)
-  (setf (aref (spu-gpr *b*) 6) (ash (logior addr 5) 96))
-  (let* ((r7 (aref (spu-gpr *b*) 7)) (ran (run-block *b*)) (left (>= addr code-from)))
-    (host-write-string "store at ") (host-write-hex addr 5)
-    (host-write-string (if left ", code there: " ", no code there: "))
-    (host-write-string (if (stored-p *b* addr 5) "16 bytes stored" "BYTES NOT STORED"))
-    (host-write-string ", hook heard ") (host-write-dec *heard*)
-    (host-write-string " (") (host-write-hex *heard-addr* 5) (host-write-string ", ") (host-write-dec *heard-bytes*)
-    (host-write-string "), ran ") (host-write-dec ran)
-    (host-write-string ", pc ") (host-write-hex (spu-pc *b*) 5)
-    (host-write-string (if (= (aref (spu-gpr *b*) 7) r7) ", next not run" ", next run"))
-    (host-newline)
-    (unless (and (stored-p *b* addr 5) (= *heard* 1) (= *heard-addr* addr) (= *heard-bytes* 16)
-                 (= ran (if left 1 2)) (= (spu-pc *b*) (+ +org+ (* 4 ran)))
-                 (if left (= (aref (spu-gpr *b*) 7) r7) (/= (aref (spu-gpr *b*) 7) r7)))
-      (setq *fails* (+ *fails* 1)))))
+  (setf (aref (spu-gpr *a*) 6) (ash (logior addr 5) 96)
+        (aref (spu-gpr *b*) 6) (ash (logior addr 5) 96))
+  (let ((left (>= addr code-from)))
+    ;; the interpreter: the store, and the next instruction unless the hook said code was written
+    (spu-step *a*)
+    (unless left (spu-step *a*))
+    (setq *heard* 0 *heard-addr* 0 *heard-bytes* 0)
+    (let* ((r7 (aref (spu-gpr *b*) 7)) (ran (run-block *b*)) (stored (store-ok-p addr)))
+      (host-write-string "store at ") (host-write-hex addr 5)
+      (host-write-string (if left ", code there: " ", no code there: "))
+      (host-write-string (if stored "16 bytes stored" "BYTES NOT STORED"))
+      (host-write-string ", hook heard ") (host-write-dec *heard*)
+      (host-write-string " (") (host-write-hex *heard-addr* 5) (host-write-string ", ") (host-write-dec *heard-bytes*)
+      (host-write-string "), ran ") (host-write-dec ran)
+      (host-write-string ", pc ") (host-write-hex (spu-pc *b*) 5)
+      (host-write-string (if (= (aref (spu-gpr *b*) 7) r7) ", next not run" ", next run"))
+      (host-newline)
+      (unless (and stored (= *heard* 1) (= *heard-addr* addr) (= *heard-bytes* 16)
+                   (= ran (if left 1 2)) (= (spu-pc *b*) (+ +org+ (* 4 ran)))
+                   (if left (= (aref (spu-gpr *b*) 7) r7) (/= (aref (spu-gpr *b*) 7) r7)))
+        (setq *fails* (+ *fails* 1))))))
+
+(defmacro say-unfit ()
+  `(progn (host-write-string ,(format nil "covered by isel, no variant fits the scratch registers: ~D~{ ~(~A~)~}"
+                                      (length *unfit*) *unfit*))
+          (host-newline)))
 
 (define-entry main "main" ()
   (host-code-reset)
@@ -207,6 +272,7 @@
   (check-store #x800 #x40000)
   (check-store #x800 #x800)
   (check-store #xC40 #x800)
+  (say-unfit)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   0)
 #-ctil (main)

@@ -1,11 +1,13 @@
 ;; The SPU as the recompiler's guest, as far as one instruction needs: the
 ;; glue rec_spuvec (the code run) and rec_spuenc (the bytes decoded) share.
 ;; Its emitters are isel's plans of the instructions it covers on the x86-64
-;; table (isel_spux86), and one store written here: no SPU load or store has
-;; a plan yet, so the space's emitter is checked on stqd's word with rt's 16
-;; bytes as the host has them, stored at the local store address in ra's
-;; preferred word masked to a quadword. That is not stqd's meaning; it is
-;; one (:smem form) store with its address computed.
+;; table (isel_spux86). While isel has no plan for stqd, one store is
+;; written here so that the space's emitter is checked all the same, on
+;; stqd's word: rt's 16 bytes as the host has them, stored at the local
+;; store address in ra's preferred word masked to a quadword. That is not
+;; stqd's meaning; it is one (:smem form) store with its address computed.
+;; With a plan of isel's for stqd (*real-store*) the tests run that instead,
+;; against the interpreter.
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -44,15 +46,23 @@
           nil)
     "the store written for this test (the header)")
 
+  (defparameter *real-store* (and (cdr (assoc 'isa.spu::stqd (isel:spu-x86-tilings))) t)
+    "does isel cover stqd?")
+
+  (defparameter *unfit*
+    (loop for x in (isel:spu-x86-tilings)
+          when (and (cdr x) (notany #'variant-fits-p (cdr x))) collect (car x))
+    "the instructions isel covers whose plans fit the scratch registers in no variant: not native")
+
   (defparameter *tilings*
-    (append (remove-if-not #'cdr (isel:spu-x86-tilings)) (list (list 'isa.spu::stqd *store-variant*)))))
+    (append (remove-if-not (lambda (x) (some #'variant-fits-p (cdr x))) (isel:spu-x86-tilings))
+            (and (not *real-store*) (list (list 'isa.spu::stqd *store-variant*))))
+    "the instructions with an emitter here, each with its variants"))
 
 (defmacro define-spu-emitters ()
   (let ((defs nil) (cases nil))
     (dolist (x *tilings*)
       (destructuring-bind (name &rest variants) x
-        (unless (every #'variant-fits-p variants)
-          (error "~S: a variant does not fit the scratch registers" name))
         (let ((insn (find-insn 'spu name))
               (fn (intern (format nil "REC-NATIVE/~A" (symbol-name name)) :rec)))
           (push (gen-emitter fn insn variants) defs)
