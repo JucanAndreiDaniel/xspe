@@ -108,7 +108,10 @@
          (quad (f32 0 1 0) (f32 0 64 0) (f32 0 200 0) (f32 0 127 0)))
    ;; just under the smallest normal (+0), truncation of an inexact product
    (list (quad (f32 0 64 0) (f32 0 127 #x7FFFFF) (f32 1 127 #x7FFFFF) (f32 0 63 #x7FFFFF))
-         (quad (f32 0 63 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 64 0)))))
+         (quad (f32 0 63 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 64 0)))
+   ;; squares (ra the same value as rb): 2^128 squared and the largest squared saturate,
+   ;; -1.5 squared, the smallest normal squared underflows
+   (let ((x (quad (f32 0 255 0) (f32 0 255 #x7FFFFF) (f32 1 127 #x400000) (f32 0 1 0)))) (list x x))))
 
 (defparameter *add-edges*
   (list

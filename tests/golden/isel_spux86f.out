@@ -12,8 +12,8 @@ fms: proved, host float operands finite, by the exact cases: exact product of a 
 fnms: proved, host float operands finite, by the exact cases: exact product of a fused multiply-add, TwoSum step, finite results by the operands' facts, sign-bit spelling
 spu -> x86-64 floats: 6 coverings, 6 proved, 0 refuted, 0 unknown, 0 unsupported
 spu -> x86-64 floats: 0 proved only under the variant's register numbers
-fm on edge operands, the plan run by the x86 model: 20 of 20 lanes as the interpreter
-  mulps.xmm.xmm/m128 on the singles as they are (wrong): 9 of 20 lanes differ
+fm on edge operands, the plan run by the x86 model: 24 of 24 lanes as the interpreter
+  mulps.xmm.xmm/m128 on the singles as they are (wrong): 10 of 24 lanes differ
 fa on edge operands, the plan run by the x86 model: 12 of 12 lanes as the interpreter
   addps.xmm.xmm/m128 on the singles as they are (wrong): 4 of 12 lanes differ
 fs on edge operands, the plan run by the x86 model: 12 of 12 lanes as the interpreter

@@ -177,6 +177,20 @@
     (let ((*assume* assume))
       (if traps (symexec-traps (insn-canon insn)) (symexec (insn-canon insn)))))
 
+  (defun alpha-equal (a b &optional (pairs (list nil)))
+    "are A and B the same expression up to the names of their uninterned
+     symbols, one for one? Each expansion of a macro names its LAMBDA's and
+     LET's variables afresh (GENSYM), so two symexecs of one instruction
+     differ by those names only"
+    (cond ((and (symbolp a) (symbolp b) a b (null (symbol-package a)) (null (symbol-package b)))
+           (let ((ab (assoc a (car pairs))) (ba (rassoc b (car pairs))))
+             (cond (ab (eq (cdr ab) b))
+                   (ba nil)
+                   (t (push (cons a b) (car pairs)) t))))
+          ((and (consp a) (consp b))
+           (and (alpha-equal (car a) (car b) pairs) (alpha-equal (cdr a) (cdr b) pairs)))
+          (t (equal a b))))
+
   (defun guest-guards (insn writes &optional (base (guest-assumptions insn)))
     "the tests on INSN's fields under which what it writes (WRITES, a function
      of the instruction and the assumptions) is what the assumptions BASE
@@ -193,7 +207,7 @@
                (ks (cdr (assoc f specials))))
           (flet ((try (alt guard)
                    (unless (or (member guard guards :test #'equal)
-                               (equal (funcall writes insn (cons (cons f alt) (remove a base))) w0))
+                               (alpha-equal (funcall writes insn (cons (cons f alt) (remove a base))) w0))
                      (push guard guards))))
             (cond ((guest-flag-field-p insn f) (try (- 1 v) `(= ,f ,v)))
                   ;; an operand specifier: its mode 0, and each other

@@ -47,14 +47,14 @@ ila: 3 of 3 same
 iohl: 3 of 3 same
 selb: 3 of 3 same
 shufb: 3 of 3 same
-cbd: 2 of 2 same (1 sample not native: a guard on its fields)
-chd: 2 of 2 same (1 sample not native: a guard on its fields)
-cwd: 2 of 2 same (1 sample not native: a guard on its fields)
-cdd: 2 of 2 same (1 sample not native: a guard on its fields)
-cbx: 2 of 2 same (1 sample not native: a guard on its fields)
-chx: 2 of 2 same (1 sample not native: a guard on its fields)
-cwx: 2 of 2 same (1 sample not native: a guard on its fields)
-cdx: 2 of 2 same (1 sample not native: a guard on its fields)
+cbd: 3 of 3 same
+chd: 3 of 3 same
+cwd: 3 of 3 same
+cdd: 3 of 3 same
+cbx: 3 of 3 same
+chx: 3 of 3 same
+cwx: 3 of 3 same
+cdx: 3 of 3 same
 shli: 3 of 3 same
 shlhi: 3 of 3 same
 roti: 3 of 3 same
