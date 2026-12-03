@@ -14,7 +14,7 @@ foreach(src vulkan/present.c sdl3/sdl3.c unix/unix.c unix/media.c)
     endif()
 endforeach()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -Wall -Wextra -Werror ${T}/sdlaudio.c ${OUT}/sdl3_sdl3.o ${cc_prefix}
-        -I${RT}/common -I${RT}/sdl3 -I${VKINC} -I${SDLINC} -L${SDLLIB} -lSDL3 -Wl,-rpath,${SDLLIB} -o ${OUT}/sdlaudio
+        -I${RT}/common -I${RT}/sdl3 -I${VKINC} -I${SDLINC} -L${SDLLIB} -lSDL3 -lm -Wl,-rpath,${SDLLIB} -o ${OUT}/sdlaudio
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "sdlaudio: ${err}")
