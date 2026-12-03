@@ -1,10 +1,11 @@
 ;;;; dmac.lisp - tests of the DMAC in the machine: CPCOND0, which BC0T and BC0F test.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Through the registers the EE writes: CPCOND0 is 1 when every channel
-;;;; D_PCR's CPC selects has its D_STAT CIS set ([EEUM] "D_PCR"; PCSX2's
-;;;; COP0.cpp), so a program that starts a channel and loops on BC0F until it
-;;;; is done goes on once the transfer ends.
+;;;; Through the registers the EE writes: the DMAC is enabled at boot, as the
+;;;; console's kernel leaves it; CPCOND0 is 1 when every channel D_PCR's CPC
+;;;; selects has its D_STAT CIS set ([EEUM] "D_PCR"; PCSX2's COP0.cpp), so a
+;;;; program that starts a channel and loops on BC0F until it is done goes on
+;;;; once the transfer ends.
 
 (in-package :sys.ps2)
 
@@ -19,7 +20,7 @@
   (stage-reset)
   (kern-boot #x100000 0)
   (check "at boot, no channel selected: 1" (cpcond0) 1)
-  (io-write32 #x1000E000 1)                         ; D_CTRL: DMAE
+  (check "at boot, D_CTRL: DMAE" (io-read32 #x1000E000) 1)
   (io-write32 #x1000E020 1)                         ; D_PCR: CPC of channel 0 (VIF0)
   (check "VIF0 selected, its CIS clear: 0" (cpcond0) 0)
   (ram-write64 #x80000 0) (ram-write64 #x80008 0)   ; four VIF NOPs

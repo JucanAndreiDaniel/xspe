@@ -6,7 +6,8 @@
 ;;;; 7 SIF2, 8 fromSPR, 9 toSPR, each with CHCR (DIR 0, MOD 2-3: 0 normal,
 ;;;; 1 chain, 2 interleave; ASP 4-5, TTE 6, TIE 7, STR 8, TAG 16-31), MADR,
 ;;;; QWC, TADR, ASR0/1 and SADR (the scratchpad address of 8 and 9). A
-;;;; write that sets STR starts the channel when D_CTRL.DMAE is set and
+;;;; write that sets STR starts the channel when D_CTRL.DMAE is set (it is
+;;;; at boot, as the console's kernel leaves it: sys.lisp's KERN-BOOT) and
 ;;;; D_ENABLER.CPND (bit 16) clear; a channel started while they are not
 ;;;; waits for them.
 ;;;;

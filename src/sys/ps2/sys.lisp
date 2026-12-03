@@ -365,5 +365,8 @@
   (setf (aref (mips-cop0 *ee*) 12) #x70030C01)
   (setf (aref (mips-gpr *ee*) 28) gp (aref (mips-gpr *ee*) 29) (- +ram-size+ #x100))
   (isa.mips:mips-reset *ee* entry)
+  ;; the DMAC enabled (D_CTRL's DMAE): the console's kernel and browser use DMA before a game starts, and
+  ;; games start channels without writing D_CTRL
+  (setf (d-ctrl) 1)
   (dmac-cpcond0)
   nil)
