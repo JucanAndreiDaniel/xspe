@@ -698,8 +698,22 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(be_gather)(CTIL_N(u128) v, const uint8_t *a, uin
 CTIL_INLINE void CTIL_N(be_put)(uint8_t *p, uint64_t x, unsigned n)
 {
 	unsigned k;
-	for (k = 0; k < n; k++)
-		p[k] = (uint8_t)(x >> (8 * (n - 1 - k)));
+	/* the usual sizes written out: a compiler merges these into one byte swap and one store, the loop it may not */
+	switch (n) {
+	case 8:
+		p[0] = (uint8_t)(x >> 56), p[1] = (uint8_t)(x >> 48), p[2] = (uint8_t)(x >> 40), p[3] = (uint8_t)(x >> 32);
+		p[4] = (uint8_t)(x >> 24), p[5] = (uint8_t)(x >> 16), p[6] = (uint8_t)(x >> 8), p[7] = (uint8_t)x;
+		return;
+	case 4:
+		p[0] = (uint8_t)(x >> 24), p[1] = (uint8_t)(x >> 16), p[2] = (uint8_t)(x >> 8), p[3] = (uint8_t)x;
+		return;
+	case 2:
+		p[0] = (uint8_t)(x >> 8), p[1] = (uint8_t)x;
+		return;
+	default:
+		for (k = 0; k < n; k++)
+			p[k] = (uint8_t)(x >> (8 * (n - 1 - k)));
+	}
 }
 
 CTIL_INLINE void CTIL_N(be_scatter)(uint8_t *a, uint64_t size, uint64_t b, uint64_t n, CTIL_N(u128) v,
