@@ -5,8 +5,9 @@
 ;;;; watched bytes are compared with their last value after every PPU
 ;;;; instruction, HLE call and syscall (sched.lisp: the PPU then runs
 ;;;; interpreted, since recompiled blocks store straight to memory), after
-;;;; every SPU instruction (spu.lisp: DMA puts and putllc included), and after
-;;;; the platform's turn (the RSX, timers, the SPU kernel of the HLE). A
+;;;; every SPU instruction (spu.lisp: DMA puts and putllc included; in the
+;;;; host mode the instruction and its check hold the machine lock), and
+;;;; after the platform's turn (the RSX, timers, the SPU kernel of the HLE). A
 ;;;; change is one line: the bytes, the writer (a PPU thread, an SPU, or the
 ;;;; platform), the pc of its instruction or call, the bytes before and after.
 

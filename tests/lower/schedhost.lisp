@@ -41,4 +41,20 @@
   ;; E (spucas.lisp): the same and an SPU with 20000 increments by getllar
   ;; and putllc on the same line: none lost (the line's stripe, spu-cas)
   (show-word "atomic count with the SPU" (run-program-e *cpu* 20000 20000 100000000))
+  (show-stop)
+  ;; F (spuhost.lisp): three SPUs, each on its host thread, with the four
+  ;; threads on the line, then a mark each by DMA
+  (show-word "atomic count with three SPUs" (run-program-f *cpu* 20000 20000 100000000))
+  (show-stop)
+  (show-marks)
+  ;; H (spuhost.lisp): a thread signals a SPURS task 1000 times, waiting for
+  ;; its count each time: every signal wakes the task's host thread
+  (show-word "the task's count" (run-program-h *cpu* 1000 100000000))
+  (show-stop)
+  ;; W (spuhost.lisp): F with a watch, on SPU 0's mark alone, then on one
+  ;; word two SPUs put their marks on (those two lines are lowcmp's MEMBERS:
+  ;; any order, each by the SPU whose mark it shows)
+  (show-word "watched count" (run-program-fw *cpu* 1000 1000 100000000 #x200 #x210 #x220 #x200))
+  (show-stop)
+  (show-word "watched count, one word for two SPUs" (run-program-fw *cpu* 1000 1000 100000000 #x200 #x230 #x230 #x230))
   (show-stop))

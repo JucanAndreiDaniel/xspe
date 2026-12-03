@@ -1,3 +1,13 @@
 count 2000, stop 6, threads 4
 count with the SPU 2500, stop 6
+count with three SPUs 3500, stop 6
+mark 5A000000
+mark 5A000001
+mark 5A000002
+the task's count 20, stop 6
+watch: 00040200..00040200 by SPU 0 pc 00000084: 00 -> 5A
+watched count 700, stop 6
+watch: 00040230..00040233 by SPU 1 pc 00000084: 00000000 -> 5A000001
+watch: 00040233..00040233 by SPU 2 pc 00000084: 01 -> 02
+watched count, one word for two SPUs 700, stop 6
 [exit 0]

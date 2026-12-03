@@ -168,6 +168,21 @@
 
 (defun os-busy-p () (spu-busy-p))
 
+;; the host mode: each SPU of the pool is a unit of the machinery, on a host
+;; thread of its own (spu.lisp, "The host mode")
+(defun os-units-dispatch () (spurs-dispatch))
+(defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u)) (spu-runnable-p u))
+(defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u)) (spu-recheck-usec u))
+(defun os-unit-begin (u) (declare (type (unsigned-byte 32) u)) (spu-slot-before u))
+(defun os-unit-run (u max)
+  (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) max))
+  (spu-slot-timed-run u max))
+(defun os-unit-end (u n)
+  (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n))
+  (setq *time-spu* (+ *time-spu* (aref *spu-run-us* u)))
+  (spu-slot-after u n)
+  nil)
+
 (defun os-idle-run ()
   "only SPUs run: a quantum of them -> the instructions they ran"
   (let* ((t0 (time-mark)) (n (spu-tick spu-quantum)))

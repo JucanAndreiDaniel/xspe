@@ -13,3 +13,15 @@ atomic count 00013880
 stop 6 threads 4
 atomic count with the SPU 000186A0
 stop 6 threads 4
+atomic count with three SPUs 000222E0
+stop 6 threads 4
+mark 5A000000
+mark 5A000001
+mark 5A000002
+the task's count 000003E8
+stop 6 threads 1
+watch: 00040200..00040200 by SPU 0 pc 00000084: 00 -> 5A
+watched count 00001B58
+stop 6 threads 4
+watched count, one word for two SPUs 00001B58
+stop 6 threads 4

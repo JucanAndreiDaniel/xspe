@@ -1606,9 +1606,11 @@ uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes)
 
 /* ---- the thread machinery's host mode (src/sched/host.lisp) ---- */
 
-/* the slots (src/sched/table.lisp, THREAD-MAX) and the run loop */
+/* the slots (src/sched/table.lisp, THREAD-MAX), the run loop, then the units
+   (UNIT-MAX: what runs without a guest thread, the PS3's SPUs) */
 #define SCHED_SLOTS 64
-#define SCHED_WHO (SCHED_SLOTS + 1)
+#define SCHED_UNITS 8
+#define SCHED_WHO (SCHED_SLOTS + 1 + SCHED_UNITS)
 
 /* the entry of a guest thread's host thread; weak: a program without the
    machinery has none, and never starts a thread */
@@ -1644,7 +1646,8 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 	pthread_t t;
 	pthread_attr_t a;
 	int r;
-	if (slot >= SCHED_SLOTS || !CTIL_N(sched_thread))
+	/* a guest thread's slot, or a unit's (after the run loop's) */
+	if (slot == SCHED_SLOTS || slot >= SCHED_WHO || !CTIL_N(sched_thread))
 		return -1;
 	pthread_once(&sched_once, sched_init);
 	pthread_attr_init(&a);

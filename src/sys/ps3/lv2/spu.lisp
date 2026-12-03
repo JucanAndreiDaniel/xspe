@@ -20,6 +20,16 @@
 ;;;; the reservation of a getllar is lost only when the line changes in
 ;;;; memory; the pool checks the reserved lines between runs and raises
 ;;;; SPU_EVENT_LR, which SPU code waiting on SPU_RdEventStat for it sees.
+;;;;
+;;;; The host mode (XSPE_THREADS=host): each slot is a unit of the thread
+;;;; machinery (src/sched), its SPU on a host thread of its own. A turn is
+;;;; spu-slot-before, then the SPU's code without the machine lock, then
+;;;; spu-slot-after: what the SPU asked of its owner, the counts and the
+;;;; state change run with the lock, as every PPU thread's call does. The
+;;;; deterministic mode runs the same three in a row (spu-run-slot). Only
+;;;; the SPU's own thread runs or reads its context while it is running; the
+;;;; HLE writes a slot's local store and registers only while it is parked,
+;;;; and starts it with spu-go, which wakes its thread (spu-wake).
 
 (in-package :sys.ps3.lv2)
 
@@ -95,11 +105,18 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *spu-state* slot) spu-free (aref *spu-owner* slot) spu-owner-none (aref *spu-tag* slot) 0))
 
+(defun spu-wake (slot)
+  "SLOT may have work again (a start, a write to a channel it waits on): its
+   host thread looks again (the host mode)"
+  (declare (type (unsigned-byte 32) slot))
+  (sched-unit-wake slot))
+
 (defun spu-go (slot pc)
   "start or resume SLOT at LS address PC"
   (declare (type (unsigned-byte 32) slot pc))
   (isa.spu:spu-start (spu-cpu slot) pc)
-  (setf (aref *spu-state* slot) spu-running))
+  (setf (aref *spu-state* slot) spu-running)
+  (spu-wake slot))
 
 (defun spu-park (slot)
   (declare (type (unsigned-byte 32) slot))
@@ -180,28 +197,81 @@
            (ignore slot))
   (isa.spu:spu-run cpu budget))
 
+(defun spu-slot-before (slot)
+  "before a turn of SLOT's SPU: the reservation it may have lost, what it
+   wrote for its owner"
+  (declare (type (unsigned-byte 32) slot))
+  (spu-line-lost (spu-cpu slot))
+  (spu-owner-events slot)
+  nil)
+
+(defun spu-slot-run (slot budget)
+  "SLOT's SPU for at most BUDGET instructions -> how many ran"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
+  (if (= *watch-len* 0)
+      (spu-exec-slice slot (spu-cpu slot) budget)
+      (spu-run-watched slot budget)))
+
+;; the host mode: the time of each slot's last run, written by its own thread
+(declaim (type (simple-array (unsigned-byte 64) (8)) *spu-run-us*))
+(defparameter *spu-run-us* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun spu-slot-timed-run (slot budget)
+  "spu-slot-run, its time kept in *spu-run-us* for spu-slot-after's thread"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
+  (let* ((t0 (time-mark)) (n (spu-slot-run slot budget)))
+    (setf (aref *spu-run-us* slot) (- (time-mark) t0))
+    n))
+
+(defun spu-slot-after (slot n)
+  "after a turn of N instructions of SLOT's SPU: what it wrote for its owner,
+   the count, and a halt, the codec's entry or a stop for its owner -> N"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n))
+  (let* ((cpu (spu-cpu slot)) (status (isa.spu:spu-status cpu)))
+    (spu-owner-events slot)
+    (setq *spu-ran* (wrap 64 (+ *spu-ran* n)))
+    (cond ((logtest status isa.spu:+spu-halted+)
+           (setf (aref *spu-state* slot) spu-dead)
+           (spu-report-halt slot)
+           (spu-owner-stop slot 1))
+          ((and (logtest status isa.spu:+spu-stopped+) (= (isa.spu:spu-stop-code cpu) codec-trap-mp3))
+           ;; the entry of our flash codec (codec.lisp): decode, then on to its bi r0
+           (codec-call slot (isa.spu:spu-stop-code cpu))
+           (spu-go slot (isa.spu:spu-pc cpu)))
+          ((logtest status isa.spu:+spu-stopped+)
+           (setf (aref *spu-state* slot) spu-parked)
+           (spu-owner-stop slot 0)))
+    n))
+
 (defun spu-run-slot (slot budget)
   "run SLOT for at most BUDGET instructions -> how many ran"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
+  (spu-slot-before slot)
+  (spu-slot-after slot (spu-slot-run slot budget)))
+
+(defun spu-runnable-p (slot)
+  "T when SLOT's SPU has code to run: it is running, and not blocked on a
+   channel whose count is still 0. A slot whose host thread runs it now is
+   taken as runnable without a look at its context, which is that
+   thread's (the host mode)"
+  (declare (type (unsigned-byte 32) slot))
+  (and (= (aref *spu-state* slot) spu-running)
+       (or (= (aref *unit-running* slot) 1)
+           (let ((cpu (spu-cpu slot)))
+             (or (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+))
+                 (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0))))))
+
+(defun spu-recheck-usec (slot)
+  "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, which a lost
+   reservation can satisfy with nobody to wake it, look again after a
+   millisecond; otherwise only a wake ends the wait (0)"
+  (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
-    (spu-line-lost cpu)
-    (spu-owner-events slot)
-    (let ((n (if (= *watch-len* 0) (spu-exec-slice slot cpu budget) (spu-run-watched slot budget)))
-          (status (isa.spu:spu-status cpu)))
-      (spu-owner-events slot)
-      (setq *spu-ran* (wrap 64 (+ *spu-ran* n)))
-      (cond ((logtest status isa.spu:+spu-halted+)
-             (setf (aref *spu-state* slot) spu-dead)
-             (spu-report-halt slot)
-             (spu-owner-stop slot 1))
-            ((and (logtest status isa.spu:+spu-stopped+) (= (isa.spu:spu-stop-code cpu) codec-trap-mp3))
-             ;; the entry of our flash codec (codec.lisp): decode, then on to its bi r0
-             (codec-call slot (isa.spu:spu-stop-code cpu))
-             (spu-go slot (isa.spu:spu-pc cpu)))
-            ((logtest status isa.spu:+spu-stopped+)
-             (setf (aref *spu-state* slot) spu-parked)
-             (spu-owner-stop slot 0)))
-      n)))
+    (if (and (= (aref *spu-state* slot) spu-running)
+             (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
+             (= (isa.spu:spu-wait-ch cpu) 0))
+        1000
+        0)))
 
 (defun spu-run-watched (slot budget)
   "run SLOT an instruction at a time for at most BUDGET, checking the watch
@@ -210,9 +280,15 @@
   (let ((cpu (spu-cpu slot)) (n 0) (more 1))
     (declare (type (unsigned-byte 64) n) (type (unsigned-byte 1) more))
     (loop while (and (= more 1) (< n budget)) do
-      (let* ((pc (isa.spu:spu-pc cpu)) (k (isa.spu:spu-run cpu 1)))
+      ;; in the host mode the instruction and its check hold the machine
+      ;; lock: no other check (a PPU thread's call, the platform's turn) sees
+      ;; the SPU's write first and names another writer
+      (let* ((pc (isa.spu:spu-pc cpu))
+             (k (sched-unit-locked
+                  (let ((k (isa.spu:spu-run cpu 1)))
+                    (watch-check watch-spu slot pc)
+                    k))))
         (setq n (+ n k))
-        (watch-check watch-spu slot pc)
         (when (or (= k 0) (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-running+))) (setq more 0))))
     n))
 
@@ -233,8 +309,10 @@
 (defun spu-busy-p ()
   "T when an SPU runs (not blocked on a channel)"
   (dotimes (i spu-max nil)
-    (when (and (= (aref *spu-state* i) spu-running)
-               (not (logtest (isa.spu:spu-status (spu-cpu i)) isa.spu:+spu-waiting+)))
+    (when (if (sched-host-mode-p)
+              (spu-runnable-p i)
+              (and (= (aref *spu-state* i) spu-running)
+                   (not (logtest (isa.spu:spu-status (spu-cpu i)) isa.spu:+spu-waiting+))))
       (return t))))
 
 (defun spu-tick (budget)

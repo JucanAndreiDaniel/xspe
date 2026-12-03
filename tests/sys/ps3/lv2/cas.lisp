@@ -14,3 +14,23 @@
 (let ((n (run-program-e *cpu* 500 500 10000000)))
   (format t "count with the SPU ~D, stop ~D~%" n *sched-stop*))
 (setq *sched-quantum* 10000)
+
+;; with three SPUs and their marks (spuhost.lisp, F): 4 x 500 + 3 x 500
+(setq *sched-quantum* 100)
+(let ((n (run-program-f *cpu* 500 500 10000000)))
+  (format t "count with three SPUs ~D, stop ~D~%" n *sched-stop*)
+  (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
+(setq *sched-quantum* 10000)
+
+;; a thread and a SPURS task in turn (spuhost.lisp, H): 20 signals, 20 counts
+(let ((n (run-program-h *cpu* 20 10000000)))
+  (format t "the task's count ~D, stop ~D~%" n *sched-stop*))
+
+;; F with a watch (spuhost.lisp, W): on SPU 0's mark, then on one word for
+;; SPUs 1 and 2 (in the order the turns run here)
+(setq *sched-quantum* 100)
+(let ((n (run-program-fw *cpu* 100 100 10000000 #x200 #x210 #x220 #x200)))
+  (format t "watched count ~D, stop ~D~%" n *sched-stop*))
+(let ((n (run-program-fw *cpu* 100 100 10000000 #x200 #x230 #x230 #x230)))
+  (format t "watched count, one word for two SPUs ~D, stop ~D~%" n *sched-stop*))
+(setq *sched-quantum* 10000)

@@ -17,13 +17,15 @@
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
+    #:unit-max #:*unit-host* #:*unit-running*
     ;; the clock (table.lisp)
     #:*sched-steps* #:*clock-skip* #:*clock-ipus* #:clock-now #:clock-advance-to #:clock-deadline
     #:clock-reset
     ;; the hooks a system defines again (hooks.lisp)
     #:os-setup #:os-call-p #:os-call #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
-    #:os-idle-run
+    #:os-idle-run #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
+    #:os-unit-end
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
     #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
@@ -33,6 +35,6 @@
     #:sched-stop-running
     #:*sched-quantum* #:*sched-stop* #:*sched-ran* #:*sched-stamp* #:*sched-last* #:*sched-idle*
     #:*sched-until* #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
-    #:sched-loop #:sched-host-mode-p
+    #:sched-loop #:sched-host-mode-p #:sched-unit-wake #:sched-unit-locked
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec))

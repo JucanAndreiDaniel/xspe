@@ -25,6 +25,13 @@
 
 (defconstant thread-max 64)
 
+;; units: what runs without a guest thread of its own (the PS3's SPUs). The
+;; deterministic mode runs them between slices (os-slice-done, os-idle-run);
+;; the host mode gives each a host thread (host.lisp). A unit's waits and
+;; wakes go to UNIT-WHO, after the threads' slots and the run loop's.
+(defconstant unit-max 8)
+(defmacro unit-who (u) `(+ thread-max 1 ,u))
+
 (defconstant thread-free 0)
 (defconstant thread-created 1)            ; created, not started
 (defconstant thread-ready 2)              ; runnable (or running)
@@ -46,6 +53,14 @@
          (type (unsigned-byte 32) *thr-current*)
          (type (unsigned-byte 64) *sched-seq*)
          (type (unsigned-byte 8) *sched-switch*))
+
+(declaim (type (simple-array (unsigned-byte 8) (8)) *unit-host* *unit-running* *unit-parked*))
+(defparameter *unit-host* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: the unit's host thread was started (the host mode)")
+(defparameter *unit-running* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: the unit's host thread runs its code now, the machine lock let go")
+(defparameter *unit-parked* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: the unit's host thread waits for a stopped run to go on")
 
 (defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))

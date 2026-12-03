@@ -10,6 +10,9 @@
 # in .h force-included into it (test-only host functions); the rest is Lisp.
 # MEDIA, when given, is the media layer's FFmpeg: its define, include and
 # libraries (xspe_lower_media in tests/CMakeLists.txt).
+# -DMEMBERS=<regex> takes the lines it matches (threads' lines, in the order
+# a run took) out of the golden comparison: each must match MEMBERS_OK, and
+# there must be MEMBERS_COUNT of them.
 include(${CMAKE_CURRENT_LIST_DIR}/prefix.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/goldcmp.cmake)
 file(MAKE_DIRECTORY ${OUT})
@@ -42,6 +45,27 @@ endif()
 execute_process(COMMAND ${OUT}/${NAME} OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "generated program failed (${rc}): ${c_err}")
+endif()
+if(MEMBERS)
+    set(kept "")
+    set(count 0)
+    string(REGEX MATCHALL "[^\n]*\n" lines "${c_out}")
+    string(REGEX REPLACE ".*\n" "" tail "${c_out}")
+    foreach(line IN LISTS lines)
+        string(REGEX REPLACE "\n$" "" bare "${line}")
+        if(bare MATCHES "${MEMBERS}")
+            if(NOT bare MATCHES "${MEMBERS_OK}")
+                message(FATAL_ERROR "a line MEMBERS takes is none MEMBERS_OK allows (${MEMBERS_OK}): ${bare}")
+            endif()
+            math(EXPR count "${count} + 1")
+        else()
+            string(APPEND kept "${line}")
+        endif()
+    endforeach()
+    if(NOT count EQUAL MEMBERS_COUNT)
+        message(FATAL_ERROR "${count} lines match MEMBERS (${MEMBERS}), not ${MEMBERS_COUNT}")
+    endif()
+    set(c_out "${kept}${tail}")
 endif()
 if(NOT ECL)
     golden_check("${c_out}${c_err}" "${EXPECTED}")

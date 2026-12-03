@@ -35,11 +35,32 @@
 ;;;;                              (the PS3's SPUs)
 ;;;;   (os-idle-run)              run it a turn, with no thread ready -> the
 ;;;;                              instructions it ran
+;;;;
+;;;; The units (table.lisp; the PS3's SPUs) in the host mode, U a unit, each
+;;;; on its host thread:
+;;;;
+;;;;   (os-units-dispatch)        the lock held: give the units their work
+;;;;                              (the PS3's SPURS dispatch); the machinery
+;;;;                              then starts or wakes each ready unit
+;;;;   (os-unit-ready-p u)        the lock held: T when U has code to run
+;;;;   (os-unit-recheck u)        the lock held, U not ready: the microseconds
+;;;;                              after which it may be ready with nobody
+;;;;                              waking it (an event of time), 0 for none
+;;;;   (os-unit-begin u)          the lock held, before a turn
+;;;;   (os-unit-run u max)        no lock held: run U's code, at most MAX
+;;;;                              instructions -> how many. It reads and
+;;;;                              writes only U's own state and guest memory
+;;;;   (os-unit-end u n)          the lock held, after a turn of N instructions
+;;;;                              (where U's calls to the system run)
+;;;;
+;;;; Who makes a unit ready (a start, a resume, a write to a channel it waits
+;;;; on) calls sched-unit-wake with the lock held.
 
 (in-package :sched)
 
 (declaim (notinline os-setup os-call-p os-call os-step os-fault-p os-set-result os-timeout os-pick os-tick
-                    os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run))
+                    os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
+                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -63,3 +84,13 @@
 (defun os-exit-p () nil)
 (defun os-busy-p () nil)
 (defun os-idle-run () 0)
+(defun os-units-dispatch () nil)
+(defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u) (ignorable u)) nil)
+(defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u) (ignorable u)) 0)
+(defun os-unit-begin (u) (declare (type (unsigned-byte 32) u) (ignorable u)) nil)
+(defun os-unit-run (u max)
+  (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) max) (ignorable u max))
+  0)
+(defun os-unit-end (u n)
+  (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n) (ignorable u n))
+  nil)
