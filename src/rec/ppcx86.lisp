@@ -98,20 +98,17 @@
 
 ;;; ---- run loops ------------------------------------------------------------------------
 
-(declaim (type u32 *rec-pending-cell* *rec-pending-gen*) (type u64 *rec-pending-pc*))
-(defparameter *rec-pending-cell* +code-full+ "the cell of the exit the last run returned from, to fill")
-(defparameter *rec-pending-pc* 0 "the guest pc that run left")
-(defparameter *rec-pending-gen* 0 "block.lisp's generation at that run")
-
 (defun rec-link-pending (pc slot)
   "the run at PC (its block in SLOT) follows the exit the last run returned from: that exit's cell
    names this block, unless a drop came in between or the block starts with an HLE hook, which a
-   run loop dispatches itself (sched-slice, the loader's)"
+   run loop dispatches itself (sched-slice, the loader's). The exit is this host thread's
+   (host-rec-pending-cell)"
   (declare (type u64 pc) (type u32 slot))
-  (when (and (/= *rec-pending-cell* +code-full+) (= pc *rec-pending-pc*) (= *rec-pending-gen* *rec-gen*)
-             (not (rec-hook-p (rec-fetch pc))))
-    (host-code-link *rec-pending-cell* (aref *rec-entry* slot) pc (aref *rec-len* slot)))
-  (setq *rec-pending-cell* +code-full+)
+  (let ((cell (host-rec-pending-cell)))
+    (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*)
+               (not (rec-hook-p (rec-fetch pc))))
+      (host-code-link cell (aref *rec-entry* slot) pc (aref *rec-len* slot))))
+  (host-rec-pending-set +code-full+ 0 0)
   nil)
 
 (defun rec-run-one (cpu stop max)
@@ -129,7 +126,7 @@
             (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
             (host-rec-count-add +rec-count-ran+ n)
             (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-            (setq *rec-pending-cell* (host-code-last-cell) *rec-pending-pc* (ppu-pc cpu) *rec-pending-gen* *rec-gen*)
+            (host-rec-pending-set (host-code-last-cell) (ppu-pc cpu) *rec-gen*)
             n))
         ;; the block at each next address reaches at least as far as this
         ;; one, so it would not fit either: stepping here rather than through
