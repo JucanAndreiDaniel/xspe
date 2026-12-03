@@ -62,6 +62,12 @@
 (defparameter *unit-parked* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: the unit's host thread waits for a stopped run to go on")
 
+;; one host thread alone (sched-stop-world, the host mode)
+(declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked*))
+(defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
+(defparameter *sched-world-who* 0 "that thread's who")
+(defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
+
 (defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-wait* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
