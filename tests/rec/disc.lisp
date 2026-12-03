@@ -64,7 +64,7 @@
         (host-write-string " ms") (host-newline)
         (when rec
           (host-write-string "blocks ") (host-write-udec rec:*rec-blocks*)
-          (host-write-string ", run ") (host-write-udec rec:*rec-entered*)
+          (host-write-string ", run ") (host-write-udec (rec:rec-entered))
           (host-write-string "; instructions native ") (host-write-udec rec:*rec-native*)
           (host-write-string ", interpreted ") (host-write-udec rec:*rec-fallback*)
           (host-newline))))))

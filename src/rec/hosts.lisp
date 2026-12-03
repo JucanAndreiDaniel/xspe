@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Recompiled code lives in an executable region the platform provides
-;;;; (unix resolute: mmapped, written while read-write and then made
-;;;; read-execute, so no page is writable and executable at once).
+;;;; (unix resolute: one memory mapped twice, read-execute where code runs and
+;;;; read-write where it is written, so no page is writable and executable at
+;;;; once, and a block being written never stops another thread's code).
 ;;;;
 ;;;;   (host-code-reset)            forget every block
 ;;;;   (host-code-commit buf len)   copy LEN bytes of BUF into the region ->
@@ -12,6 +13,22 @@
 ;;;;
 ;;;; Running a block, host-code-run, takes the guest's state, so each guest
 ;;;; declares it (the pair glue, ppcx86.lisp); the C is the same for all (a void *).
+;;;;
+;;;; Several host threads may run blocks at once (a host mode of the thread
+;;;; machinery), so translating is one thread at a time and a block is found
+;;;; only once it is whole:
+;;;;
+;;;;   (host-rec-lock)              take the translation lock -> 1 when it
+;;;;                                had to wait for another thread
+;;;;   (host-rec-unlock)            let it go
+;;;;   (host-rec-tag tags i)        TAGS's element I, read before anything
+;;;;                                the store that made it published
+;;;;   (host-rec-tag-set tags i v)  TAGS's element I made V after every
+;;;;                                write before it (the block's other
+;;;;                                fields): a reader that sees V sees them
+;;;;   (host-rec-count-add k n)     add N to counter K of this host thread
+;;;;   (host-rec-count k)           counter K summed over every host thread
+;;;;                                (exact once they stopped)
 
 (in-package :rec)
 
@@ -34,3 +51,29 @@
         +code-full+
         (progn (setq *ref-code-used* (* 16 (ceiling (+ at len) 16)))
                at))))
+
+;; the reference has one thread: the lock never waits, a tag is an element
+(defhost host-rec-lock () u8
+  0)
+
+(defhost host-rec-unlock () nil
+  nil)
+
+(defhost host-rec-tag ((tags (simple-array u64 (1048576))) (i u32)) u64
+  (aref tags i))
+
+(defhost host-rec-tag-set ((tags (simple-array u64 (1048576))) (i u32) (v u64)) nil
+  (setf (aref tags i) v)
+  nil)
+
+(defconstant +rec-counts+ 16 "counters host-rec-count-add keeps (the unix resolute's REC_COUNTS)")
+
+(defvar *ref-counts* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "reference only: the counters")
+
+(defhost host-rec-count-add ((k u32) (n u64)) nil
+  (setf (aref *ref-counts* k) (wrap 64 (+ (aref *ref-counts* k) n)))
+  nil)
+
+(defhost host-rec-count ((k u32)) u64
+  (aref *ref-counts* k))
