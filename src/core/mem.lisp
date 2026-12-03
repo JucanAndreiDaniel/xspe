@@ -147,23 +147,72 @@
                 ,ea)))
     (if (wmem-swap-p n order env) `(bswap ,n ,read) read)))
 
-(defmacro wmem-write (n ea value &optional (order :le) &environment env)
-  `(,(ecase n (8 'host-wmem-write8) (16 'host-wmem-write16) (32 'host-wmem-write32)
-              (64 'host-wmem-write64) (128 'host-wmem-write128))
-    ,ea
-    ,(if (wmem-swap-p n order env) `(bswap ,n (ldb (byte ,n 0) ,value)) `(ldb (byte ,n 0) ,value))))
+(defmacro wmem-write (n ea value &optional (order :le) hook &environment env)
+  (let ((a (gensym "A"))
+        (fn (ecase n (8 'host-wmem-write8) (16 'host-wmem-write16) (32 'host-wmem-write32)
+                     (64 'host-wmem-write64) (128 'host-wmem-write128)))
+        (val (if (wmem-swap-p n order env) `(bswap ,n (ldb (byte ,n 0) ,value)) `(ldb (byte ,n 0) ,value))))
+    (if hook
+        `(let ((,a ,ea))
+           (,fn ,a ,val)
+           (,hook ,a ,(floor n 8))
+           nil)
+        `(,fn ,ea ,val))))
+
+;; (smem-read slot bits n ea [order]) / (smem-write slot bits n ea value [order] [hook]):
+;; an n-bit access of a per-state byte-array secondary space (SLOT cpu) of
+;; size 2^BITS (e.g. the SPU's 256 KiB local store), wrapping modulo 2^BITS
+(defmacro smem-read (slot bits n ea &optional (order :le) &environment env)
+  (let ((mask (1- (ash 1 bits)))
+        (k (floor n 8))
+        (be (eq (mem-order-key order env) :be))
+        (a (gensym "A")))
+    (if (= k 1)
+        `(aref (,slot cpu) (logand ,ea ,mask))
+        `(let ((,a ,ea))
+           (the (unsigned-byte ,n)
+                (logior ,@(loop for i below k
+                                for shift = (* 8 (if be (- k 1 i) i))
+                                collect `(ash (the (unsigned-byte ,n)
+                                                   (aref (,slot cpu) (logand (+ ,a ,i) ,mask)))
+                                              ,shift))))))))
+
+(defmacro smem-write (slot bits n ea value &optional (order :le) hook &environment env)
+  (let ((mask (1- (ash 1 bits)))
+        (k (floor n 8))
+        (be (eq (mem-order-key order env) :be))
+        (a (gensym "A"))
+        (v (gensym "V")))
+    (if (= k 1)
+        `(let ((,a ,ea))
+           (setf (aref (,slot cpu) (logand ,a ,mask)) (ldb (byte 8 0) ,value))
+           ,@(when hook `((,hook cpu ,a 1)))
+           nil)
+        `(let ((,a ,ea) (,v (ldb (byte ,n 0) ,value)))
+           (declare (type (unsigned-byte ,n) ,v))
+           ,@(loop for i below k
+                   for shift = (* 8 (if be (- k 1 i) i))
+                   collect `(setf (aref (,slot cpu) (logand (+ ,a ,i) ,mask)) (ldb (byte 8 ,shift) ,v)))
+           ,@(when hook `((,hook cpu ,a ,k)))
+           nil))))
 
 ;;; ---- the ISA's memory ---------------------------------------------------------------
 ;;;
-;;;   (defmem mips :order :le :addr-width 32 [:bus mips-bus] [:space bits])
+;;;   (defmem mips :order :le :addr-width 32 [:bus mips-bus] [:space bits] [:slot acc]
+;;;                [:instances n] [:write-hook fn])
 ;;;   (mem n a) (set-mem n a v)   an access in the ISA's order at (ea a)
 ;;;   (ea x)                      (wrap addr-width x): the effective address
 ;;;   (mem-order)                 the ISA's order, :be or :le
 ;;; With :bus PREFIX, (mem 32 a) is (PREFIX-read32 (wrap 32 a)) and (set-mem
 ;;; 32 a v) (PREFIX-write32 (wrap 32 a) (wrap 32 v)): a machine's bus, whose
 ;;; functions read and write values in the ISA's order. With :space BITS,
-;;; the accesses are the wide space's at the low BITS bits of (ea a):
-;;; (mem 32 a) is (wmem-read 32 (ldb (byte BITS 0) (wrap addr-width a)) order).
+;;; the accesses are in a declared secondary space of 2^BITS bytes: the
+;;; global wide space (WMEM-READ / WMEM-WRITE) when :slot is absent, or a
+;;; per-state wrapping byte array (SMEM-READ / SMEM-WRITE on (SLOT cpu))
+;;; when :slot is given. A declared secondary space also defines a no-op
+;;; write hook (<state>-mem-wrote cpu addr nbytes) that a recompiler may
+;;; redefine to invalidate code pages, and optional :instances N declares
+;;; per-instance local code memory (N instances of 2^BITS bytes).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *mems* (make-hash-table :test 'eq) "state type -> its memory plist")
@@ -177,13 +226,32 @@
   (defun bus-fn (prefix dir n)
     (intern (format nil "~A-~A~D" (symbol-name prefix) dir n) (symbol-package prefix))))
 
-(defmacro defmem (state &key (order :be) (addr-width 32) bus space)
+(defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook)
   "declare the memory of the ISA of state type STATE: its byte ORDER (a
-   keyword or a model form), ADDR-WIDTH, and optionally a machine's BUS or
-   the wide SPACE's bits"
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setf (gethash ',state *mems*) '(:order ,order :addr-width ,addr-width :bus ,bus :space ,space))
-     ',state))
+   keyword or a model form), ADDR-WIDTH, and optionally a machine's BUS,
+   or a secondary SPACE of 2^BITS bytes (global wide space, or per-state
+   byte array SLOT, with optional per-instance count INSTANCES and
+   WRITE-HOOK called on writes)"
+  (let* ((hook (when space
+                 (or write-hook
+                     (intern (format nil "~A-MEM-WROTE" (symbol-name state)) (symbol-package state)))))
+         (atype (if (> addr-width 32) 'u64 'u32)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setf (gethash ',state *mems*)
+               '(:order ,order :addr-width ,addr-width :bus ,bus :space ,space :slot ,slot
+                 :instances ,instances :write-hook ,hook)))
+       ,@(when hook
+           (if slot
+               `((defun ,hook (cpu addr nbytes)
+                   "no-op write hook for a per-state secondary space; redefined by src/rec to invalidate code"
+                   (declare (type ,state cpu) (type ,atype addr) (type u32 nbytes) (ignore cpu addr nbytes))
+                   nil))
+               `((defun ,hook (addr nbytes)
+                   "no-op write hook for a global secondary space; redefined by src/rec to invalidate code"
+                   (declare (type ,atype addr) (type u32 nbytes) (ignore addr nbytes))
+                   nil))))
+       ',state)))
 
 (defmacro ea (x &environment env)
   `(wrap ,(getf (env-mem env `(ea ,x)) :addr-width) ,x))
@@ -194,6 +262,9 @@
 (defmacro mem (n a &environment env)
   (let ((m (env-mem env `(mem ,n))))
     (cond ((getf m :bus) `(,(bus-fn (getf m :bus) "READ" n) (wrap 32 ,a)))
+          ((and (getf m :space) (getf m :slot))
+           `(smem-read ,(getf m :slot) ,(getf m :space) ,n (ldb (byte ,(getf m :space) 0) ,a)
+                       ,(mem-order-key (getf m :order) env)))
           ((getf m :space)
            `(wmem-read ,n (ldb (byte ,(getf m :space) 0) ,a) ,(mem-order-key (getf m :order) env)))
           (t `(mem-read ,n (ea ,a) ,(mem-order-key (getf m :order) env))))))
@@ -201,8 +272,12 @@
 (defmacro set-mem (n a v &environment env)
   (let ((m (env-mem env `(set-mem ,n))))
     (cond ((getf m :bus) `(,(bus-fn (getf m :bus) "WRITE" n) (wrap 32 ,a) (wrap ,n ,v)))
+          ((and (getf m :space) (getf m :slot))
+           `(smem-write ,(getf m :slot) ,(getf m :space) ,n (ldb (byte ,(getf m :space) 0) ,a) ,v
+                        ,(mem-order-key (getf m :order) env) ,(getf m :write-hook)))
           ((getf m :space)
-           `(wmem-write ,n (ldb (byte ,(getf m :space) 0) ,a) ,v ,(mem-order-key (getf m :order) env)))
+           `(wmem-write ,n (ldb (byte ,(getf m :space) 0) ,a) ,v
+                        ,(mem-order-key (getf m :order) env) ,(getf m :write-hook)))
           (t `(mem-write ,n (ea ,a) ,v ,(mem-order-key (getf m :order) env))))))
 
 ;;; ---- compare-and-swap ------------------------------------------------------------
