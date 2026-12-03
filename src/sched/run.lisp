@@ -54,7 +54,8 @@
 (defparameter *sched-until* #xFFFFFFFFFFFFFFFF)
 
 (defun sched-reset ()
-  (setq *sched-stop* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0))
+  (setq *sched-stop* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
+        *sched-world-stop* 0 *sched-unlocked* 0))
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
 

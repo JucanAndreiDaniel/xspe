@@ -86,6 +86,7 @@
        (host-sched-signal thread-max)
        (host-sched-wait (unit-who u) 0)
        (setf (aref *unit-parked* u) 0))
+      ((= *sched-world-stop* 1) (host-sched-wait (unit-who u) 0))
       ((not (os-unit-ready-p u))
        (host-sched-wait (unit-who u) (os-unit-recheck u)))
       (t
@@ -93,15 +94,50 @@
        (setf (aref *unit-running* u) 1)
        (let ((q *sched-quantum*))
          (declare (type (unsigned-byte 64) q))
+         (setq *sched-unlocked* (+ *sched-unlocked* 1))
          (host-sched-unlock)
          (let ((n (os-unit-run u q)))
            (declare (type (unsigned-byte 64) n))
            (host-sched-lock)
+           (sched-host-relocked)
            (setf (aref *unit-running* u) 0)
            (setq *sched-ran* (wrap 64 (+ *sched-ran* n)))
            (os-unit-end u n)
            ;; a stopping loop waits for the units' turns to end
            (unless (= *sched-stop* sched-stop-running) (host-sched-signal thread-max))))))))
+
+(defun sched-host-relocked ()
+  "a host thread back from its code holds the lock again (a safe point): one fewer runs unlocked, and
+   a thread that waits to run alone hears of it"
+  (setq *sched-unlocked* (- *sched-unlocked* 1))
+  (when (= *sched-world-stop* 1) (host-sched-signal *sched-world-who*))
+  nil)
+
+(defun sched-stop-world ()
+  "the calling host thread, in its code (guest code or a unit's, the lock let go), runs alone until
+   sched-resume-world: every other one stops at its next safe point (the end of its run or of the
+   unit's turn) and none starts again; another thread's stop first ends. The deterministic mode has
+   one thread: nothing to do"
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type (unsigned-byte 32) me))
+      (host-sched-lock)
+      ;; at a safe point itself while it waits: counted out, so that another stop can finish
+      (sched-host-relocked)
+      (loop (when (= *sched-world-stop* 0) (return)) (host-sched-wait me 0))
+      (setq *sched-world-stop* 1 *sched-world-who* me)
+      (loop (when (= *sched-unlocked* 0) (return)) (host-sched-wait me 0))
+      (host-sched-unlock)))
+  nil)
+
+(defun sched-resume-world ()
+  "the end of the caller's sched-stop-world: the others go on"
+  (when (sched-host-mode-p)
+    (host-sched-lock)
+    (setq *sched-world-stop* 0 *sched-unlocked* (+ *sched-unlocked* 1))
+    (host-sched-broadcast)
+    (host-sched-unlock))
+  nil)
 
 (defun sched-host-run (slot)
   "run guest code of SLOT, the lock not held, until a call, a fault or a
@@ -129,15 +165,17 @@
     (let ((state (aref *thr-state* slot)))
       (cond
         ((and (/= state thread-ready) (/= state thread-waiting)) (return))
-        ((or (= state thread-waiting) (/= *sched-stop* sched-stop-running))
+        ((or (= state thread-waiting) (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))
          (host-sched-wait slot 0))
         (t
          (when (= (aref *thr-fresh* slot) 1)
            (setf (aref *thr-fresh* slot) 0)
            (os-setup slot))
+         (setq *sched-unlocked* (+ *sched-unlocked* 1))
          (host-sched-unlock)
          (let ((n (sched-host-run slot)))
            (host-sched-lock)
+           (sched-host-relocked)
            (setq *thr-current* slot *sched-switch* 0
                  *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n))))
          (cond ((os-fault-p slot) (sched-host-stop sched-stop-exception))
