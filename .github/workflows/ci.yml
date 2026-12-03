@@ -25,14 +25,18 @@ jobs:
     # adding a label other than "ci: full" starts nothing
     if: "github.event.action != 'labeled' || github.event.label.name == 'ci: full'"
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # about twice a full run's time with cold caches (2026-12-03: ps3 23 min, ps2 20, ps1 15)
+    timeout-minutes: ${{ matrix.timeout }}
     concurrency:
       group: ci-${{ matrix.machine }}-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
-        machine: [ps3, ps1, ps2]
+        include:
+          - {machine: ps3, timeout: 50}
+          - {machine: ps1, timeout: 30}
+          - {machine: ps2, timeout: 40}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ci/ccache
       CCACHE_MAXSIZE: 500M
