@@ -254,13 +254,15 @@
        ,@(when hook
            (if slot
                `((defun ,hook (cpu addr nbytes)
-                   "no-op write hook for a per-state secondary space; redefined by src/rec to invalidate code"
+                   "the write hook of a space held in the state: NBYTES were written at ADDR -> true when
+                    code was written over (recompiled code then leaves its block). Empty here; a
+                    recompiler whose guest keeps code in the space redefines it"
                    (declare (type ,state cpu) (type ,atype addr) (type u32 nbytes) (ignore cpu addr nbytes))
-                   nil))
+                   (the boolean nil)))
                `((defun ,hook (addr nbytes)
-                   "no-op write hook for a global secondary space; redefined by src/rec to invalidate code"
+                   "the write hook of the wide space, as the one of a space held in a state"
                    (declare (type ,atype addr) (type u32 nbytes) (ignore addr nbytes))
-                   nil))))
+                   (the boolean nil)))))
        ',state)))
 
 (defmacro ea (x &environment env)
