@@ -59,7 +59,7 @@
                   ((and (consp op) (eq (car op) :mem)) (list (second op)))
                   ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                   (t (list op))))
-          (mapcan #'isel::plan-ops (variant-plans name))))
+          (variant-ops (third (second (find name *tilings* :key #'first))))))
 
 (defun static-plans-p (name)
   (some (lambda (p) (isel::mentions-p p '(:static))) (variant-plans name)))

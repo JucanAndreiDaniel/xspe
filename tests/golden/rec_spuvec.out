@@ -7,6 +7,7 @@ sfh: 3 of 3 same
 sfi: 3 of 3 same
 sfhi: 3 of 3 same
 cg: 3 of 3 same
+bg: 3 of 3 same
 mpy: 3 of 3 same
 mpyu: 3 of 3 same
 mpyi: 3 of 3 same
@@ -43,6 +44,15 @@ ilhu: 3 of 3 same
 ila: 3 of 3 same
 iohl: 3 of 3 same
 selb: 3 of 3 same
+shufb: 3 of 3 same
+cbd: 2 of 2 same (1 sample not native: a guard on its fields)
+chd: 2 of 2 same (1 sample not native: a guard on its fields)
+cwd: 2 of 2 same (1 sample not native: a guard on its fields)
+cdd: 2 of 2 same (1 sample not native: a guard on its fields)
+cbx: 2 of 2 same (1 sample not native: a guard on its fields)
+chx: 2 of 2 same (1 sample not native: a guard on its fields)
+cwx: 2 of 2 same (1 sample not native: a guard on its fields)
+cdx: 2 of 2 same (1 sample not native: a guard on its fields)
 shli: 3 of 3 same
 shlhi: 3 of 3 same
 roti: 3 of 3 same
@@ -109,5 +119,17 @@ brz recompiled against brnz interpreted: differs
 store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2, pc 00108, next run
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
-covered by isel, no variant fits the scratch registers: 11 bg orx shufb cbd chd cwd cdd cbx chx cwx cdx
+shufb, the bytes of ra in order: same
+shufb, the bytes of ra reversed: same
+shufb, the bytes of rb in order: same
+shufb, the bytes of rb reversed: same
+shufb, ra and rb mixed: same
+shufb, selects under the ignored bits: same
+shufb, 10xxxxxx: zero: same
+shufb, 110xxxxx: 0xFF: same
+shufb, 111xxxxx: 0x80: same
+shufb, every kind in one control: same
+shufb, a random control: same
+shufb, another random control: same
+covered by isel, no variant fits the scratch registers: 0
 failures: 0

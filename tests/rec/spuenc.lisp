@@ -43,9 +43,7 @@
                     ((and (consp op) (member (car op) '(:mem :smem))) (list (second op)))
                     ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                     (t (list op))))
-            (mapcan (lambda (w) (isel::plan-ops (cdr w)))
-                    (append (remove :store writes :key #'caar)
-                            (remove-if-not (lambda (w) (eq (caar w) :store)) writes))))))
+            (let ((isel::*prove-isa* 'isa.spu::spu)) (variant-ops writes)))))
 
 (defun check-plan (name forms)
   "are FORMS NAME's plans' forms in order, with only moves between (some of

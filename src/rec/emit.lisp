@@ -239,8 +239,14 @@
   "the registers a guest's glue loaded a value into: what a plan reads as
    (:reg 64), its low half, and (:reg 96), its high half")
 
+(declaim (type u32 *rec-pinned* *rec-vpinned*))
+(defparameter *rec-pinned* 0
+  "a bit per general register (by its number) holding a value later forms of the instruction read again")
+(defparameter *rec-vpinned* 0 "the same for the XMM registers (vec.lisp)")
+
 (defun rec-begin-insn ()
-  (setq *rec-ntemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)))
+  (setq *rec-ntemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*))
+        *rec-pinned* 0 *rec-vpinned* 0)
   nil)
 
 (defun rec-reserve (r)
@@ -265,6 +271,24 @@
     (rec-reserve k))
   nil)
 
+(defun rec-pin (r)
+  "register R holds a subplan's value that another form of the instruction
+   reads again (gen.lisp computes a repeated subplan once): until REC-UNPIN
+   no form may take it as its result and its temporary is not freed"
+  (declare (type u8 r))
+  (when (< r 16) (setq *rec-pinned* (logior *rec-pinned* (ash 1 r))))
+  nil)
+
+(defun rec-unpin (r)
+  "the next form is the last of the instruction to read R"
+  (declare (type u8 r))
+  (when (< r 16) (setq *rec-pinned* (logand *rec-pinned* (lognot (ash 1 r)))))
+  nil)
+
+(defun rec-pinned-p (r)
+  (declare (type u8 r))
+  (and (< r 16) (logbitp r *rec-pinned*)))
+
 (defun rec-temp ()
   "a scratch register for the current guest instruction: the free one
    first in *rec-scratch*. A plan's temporaries are freed by the form that
@@ -281,7 +305,7 @@
   "register R, read by a form whose result is KEEP, holds nothing now: a
    temporary is free again (an alias or the result itself stays)"
   (declare (type u8 r keep))
-  (when (and (/= r keep) (rec-temp-p r))
+  (when (and (/= r keep) (rec-temp-p r) (not (rec-pinned-p r)))
     (dotimes (i +rec-nscratch+)
       (when (= (aref *rec-scratch* i) r)
         (setq *rec-tfree* (logior *rec-tfree* (ash 1 i))))))
@@ -390,7 +414,7 @@
   (let ((r (cond ((and (/= want +no-reg+)
                        (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want))))
                   want)
-                 ((and (/= rwin +no-reg+) (rec-temp-p rwin) (/= rwin o1) (/= rwin o2)) rwin)
+                 ((and (/= rwin +no-reg+) (rec-temp-p rwin) (not (rec-pinned-p rwin)) (/= rwin o1) (/= rwin o2)) rwin)
                  (t (rec-temp)))))
     (when (/= rwin +no-reg+) (rec-mov r rwin))
     r))
@@ -398,11 +422,12 @@
 (defun rec-cc-dest (want a b)
   "the register SETcc then MOVZX write, after the compare of A and B: WANT
    (on IA-32 only EAX ECX EDX EBX have a byte form), else A or B when it is
-   a temporary (the compare has read it), else a new temporary"
+   a temporary (the compare has read it) that no later form reads again
+   (rec-pin), else a new temporary"
   (declare (type u8 want a b))
   (cond ((and (/= want +no-reg+) (/= want a) (/= want b) (rec-host-case :x86-64 (t) :i386 ((< want 4)))) want)
-        ((rec-temp-p a) a)
-        ((and (/= b +no-reg+) (rec-temp-p b)) b)
+        ((and (rec-temp-p a) (not (rec-pinned-p a))) a)
+        ((and (/= b +no-reg+) (rec-temp-p b) (not (rec-pinned-p b))) b)
         (t (rec-temp))))
 
 (defun rec-dest-cmov (want dest a b src)
@@ -411,7 +436,7 @@
   (declare (type u8 want dest a b src))
   (let ((r (cond ((and (/= want +no-reg+) (or (= want dest) (and (/= want a) (/= want b) (/= want src))))
                   want)
-                 ((and (rec-temp-p dest) (/= dest a) (/= dest b) (/= dest src)) dest)
+                 ((and (rec-temp-p dest) (not (rec-pinned-p dest)) (/= dest a) (/= dest b) (/= dest src)) dest)
                  (t (rec-temp)))))
     (rec-mov r dest)
     r))

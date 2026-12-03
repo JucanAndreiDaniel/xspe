@@ -555,9 +555,10 @@
           (destructuring-bind (cost guards writes assume) v
             (declare (ignore assume))
             (format t "~(~A~) [~D]" (first x) cost)
-            (dolist (w writes)
-              (format t " ~S:~{ ~S~}" (car w)
-                      (or (plan-ssa (cdr w)) (list (list :leaf (second (cdr w)))))))
+            (loop with *prove-isa* = isa
+                  for w in writes for steps in (writes-ssa writes #'write-kind)
+                  do (format t " ~S:~{ ~S~}" (car w)
+                             (or steps (list (list :leaf (if (eq (car (cdr w)) :leaf) (second (cdr w)) :shared))))))
             (when guards (format t " when~{ ~S~}" guards))
             (when (> samples 0)
               (multiple-value-bind (ok n)

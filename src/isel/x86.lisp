@@ -920,16 +920,39 @@
 
   (defun x86-plan-lower-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Lower PLAN to (values insns-list fallback-extra-units) for MCA under MODEL."
-    (when (null plan)
-      (return-from x86-plan-lower-mca (values nil 0)))
+    (if (null plan)
+        (values nil 0)
+        (x86-lower-mca (list (cons plan kind)) model nil)))
+
+  (defun x86-lower-mca (pairs model share)
+    "Lower the plans of PAIRS ((plan . kind) ...), one after another, to
+     (values insns-list fallback-extra-units) for MCA under MODEL; SHARE true:
+     a form node of kind :i64 or :v128 lowered before on the path is not
+     lowered again (gen.lisp computes a repeated subplan once)"
     (let ((*cost-cpu* model)
           (um (x86-model-mca model)))
       (unless um
-        (x86-note-plan-forms-fallback plan (costm-name (find-cost-model model)))
-        (return-from x86-plan-lower-mca (values nil (x86-plan-scalar-cost plan kind))))
-      (let ((insns nil) (n 0) (extra 0))
+        (dolist (pk pairs) (x86-note-plan-forms-fallback (car pk) (costm-name (find-cost-model model))))
+        (return-from x86-lower-mca (values nil (loop for pk in pairs sum (x86-plan-scalar-cost (car pk) (cdr pk))))))
+      (let ((insns nil) (n 0) (extra 0) (seen (and share (make-hash-table :test 'equal))) (added nil))
         (labels
-            ((emit-entry (e dep-list)
+            ((lower (p k)
+               (cond ((or (null seen) (null p) (eq (car p) :leaf))
+                      (lower-1 p k))
+                     ;; a value one branch of a static choice computes is not known after the choice
+                     ((eq (car p) :static)
+                      (let ((mark added))
+                        (prog1 (lower-1 p k)
+                          (loop until (eq added mark) do (remhash (pop added) seen)))))
+                     ((not (member k '(:i64 :v128))) (lower-1 p k))
+                     (t (let ((key (cons k p)))
+                          (multiple-value-bind (hit found) (gethash key seen)
+                            (if found
+                                hit
+                                (let ((idx (lower-1 p k)))
+                                  (push key added)
+                                  (setf (gethash key seen) idx))))))))
+             (emit-entry (e dep-list)
                (multiple-value-bind (d0 d1 d2) (x86-pack-deps dep-list)
                  (push (list (first e) (second e) (third e) (fourth e) d0 d1 d2) insns)
                  (prog1 n (incf n))))
@@ -949,7 +972,7 @@
                        (x86-mca-note-fallback fallback-form)
                        (incf extra (x86-cost-1 fallback-form))
                        -1))))
-             (lower (p k)
+             (lower-1 (p k)
                (cond
                  ((null p) -1)
                  ((eq (car p) :leaf)
@@ -1039,8 +1062,28 @@
                             (let ((ld (emit-class :load :x (list addr-dep) 'isa.x86::mov.r64.r/m64)))
                               (emit-form form (append other-deps (list ld))))))))
                       (t (emit-form op cdeps))))))))
-          (lower plan kind)
+          (dolist (pk pairs) (lower (car pk) (cdr pk)))
           (values (nreverse insns) extra)))))
+
+  (defun x86-writes-block-cost (writes kind-of share &optional (model *cost-cpu*))
+    "the simulated block of WRITES' plans ((target . plan) ...) one after
+     another, in matcher units (KIND-OF gives a target's kind); SHARE: a
+     subplan they repeat lowered once"
+    (multiple-value-bind (insns extra)
+        (x86-lower-mca (loop for w in writes collect (cons (cdr w) (funcall kind-of (car w)))) model share)
+      (if insns
+          (let* ((um (x86-model-mca model))
+                 (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns)))
+            (+ (mca-cost-units (first r) (second r) (fifth r)) extra))
+          extra)))
+
+  (defun x86-share-saving (writes kind-of)
+    "what computing WRITES' repeated subplans once saves: the simulated
+     block of their plans as trees less the same block with each once; the
+     tile costs of the repeated work without a simulated block"
+    (if (and *x86-mca-enabled* (x86-model-mca *cost-cpu*))
+        (- (x86-writes-block-cost writes kind-of nil) (x86-writes-block-cost writes kind-of t))
+        (- (writes-tree-cost writes kind-of) (writes-shared-cost writes kind-of))))
 
   (defun x86-plan-cost (plan &optional (kind :i64) (model *cost-cpu*))
     "Whole-plan cost in matcher units under MODEL using block/DAG MCA.
@@ -1103,7 +1146,7 @@
   ;; the host table (tile.lisp): what a pair onto x86-64 binds and emits with
   (define-isel-host :x86
     :tiles x86-tiles :narrow-tiles x86-scalar-tiles :search-tiles x86-all-tiles :leaf-p x86-leaf-p :cost x86-cost
-    :plan-cost x86-plan-cost :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
+    :plan-cost x86-plan-cost :share-saving x86-share-saving :leaf-cost x86-leaf-cost :unify-hook x86-unify-hook :bind-target x86-bind-target
     :operand x86-operand-value :lane-cover x86-vec-lane-cover
     :memory (:order :le :read x86-mem :write x86-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))

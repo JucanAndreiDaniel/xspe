@@ -81,6 +81,23 @@ where counting one per node made it 27, and it was never emitted.
 A node kind or a leaf the emitter has no code for (a register no slot
 names) stops the build: it is never emitted as the form it names.
 
+**A subplan computed once.** Where a variant's plans repeat a subplan
+([isel.md](isel.md)), its first occurrence leaves its register pinned
+(`rec-pin`, `rec-vpin`): no form takes a pinned register as its result (a
+two-address form reads it through a copy) and its temporary is not freed. A
+later occurrence emits nothing and reads that register. The last reader
+unpins it and may take it, unless a form that has not run yet holds it from
+an earlier operand, or the last reader is decided when the instruction is
+translated (one under a static choice), or the value is a write's result,
+which the commits read: it then stays pinned to the instruction's end.
+`shared-temps` counts the registers held that way; a variant that does not
+fit them is emitted as trees, as before, if those fit (`variant-share`,
+`variant-fits-p`), and one that fits only shared (the SPU's shufb: 23
+forms and 7 constants instead of a tree too wide for the XMM temporaries)
+is native through it. Not shared: a variant with a result in an implicit
+register (`rec-mul-high` takes its operands' registers) or with a write
+left out under a static test.
+
 **128-bit operands** (`vec.lisp`). An operand of isel's kind `:v128` is in
 an XMM register, the result of a form of that kind too; each class has its
 own temporaries (`plan-temps` counts them apart, the XMM ones are the map's
@@ -99,8 +116,11 @@ instruction: none is kept in an XMM register across instructions yet (the
 map's `:vec-alias`). The pool is data of the block: `rec-emit-end` writes
 it after the last instruction (`rec-pool-flush`: 16 bytes a value at a
 16-byte boundary, a value used twice there once) and sets each load's
-displacement; an instruction's plans may load two (`variant-fits-p`), so a
-block of 64 never fills its 128.
+displacement; an instruction's plans may load 8 (`+rec-pool-insn+`,
+`variant-fits-p`), the pool holds 512 values and as many loads. A full
+pool is the translator's fault, which ends a block before an instruction
+that might not fit: `rec-vconst-in` then says the counts and stops the run
+(`rec_poolfull`), it never loads a slot that was not filled.
 
 **A declared space** (`space.lisp`). A guest whose `defmem` has a space in
 its state says `(define-rec-space spu)` in its glue. A plan's `(:smem
@@ -249,6 +269,7 @@ instructions blocks ran and how many ran natively (the kit's summary:
 | `rec_enc` | each emitter's bytes decoded with `x86-decode` and compared with its plan (the plan's forms in order, only moves between), with and without hot registers, aliased operands, the guards, the trampolines (golden output) |
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue: each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
+| `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
 | `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |
 | `gamerun_rec_disc` (a game run, a build target) | GTA San Andreas booted in the compiled program and run with the scheduler, interpreted and recompiled: both stop at the first HLE function without a body after 1214665 instructions, and reach the same state after 200 M instructions past the stubs (11 threads) |
 | `rec_bench` | times the interpreter and the recompiler (prints) |

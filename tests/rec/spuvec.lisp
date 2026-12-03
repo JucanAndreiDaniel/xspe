@@ -139,7 +139,9 @@
 (defparameter *fails* 0)
 
 (defun check (insn seed)
-  "INSN from state SEED, interpreted on *a* and recompiled on *b* -> alike?"
+  "INSN from state SEED, interpreted on *a* and recompiled on *b* -> 1 when
+   they come out alike, 0 when not, 2 when the instruction has no native
+   code for these fields (a plan's guard fails)"
   (declare (type u32 insn seed))
   (setf (aref *block* 0) insn)
   (setq *block-n* 1)
@@ -147,8 +149,9 @@
   (init *b* seed)
   (spu-step *a*)
   (let ((ran (run-block *b*)))
-    (unless (and (= ran 1) (same-p)) (say-difference insn ran))
-    (and (= ran 1) (same-p))))
+    (cond ((= ran 99) 2)                ; no plan for these fields (a guard): not native
+          ((and (= ran 1) (same-p)) 1)
+          (t (say-difference insn ran) 0))))
 
 ;;; ---- every covered instruction ----------------------------------------------------------
 
@@ -171,15 +174,22 @@
 (defmacro check-covered ()
   `(progn
      ,@(loop for x in (if *real-store* *tilings* (remove 'isa.spu::stqd *tilings* :key #'car))
-             collect `(let ((ok 0))
-                        (declare (type u32 ok))
+             collect `(let ((ok 0) (guarded 0))
+                        (declare (type u32 ok guarded))
                         ,@(loop for k below 3
-                                collect `(when (check ,(word (car x) k) ,(+ 1 (lcg 1000))) (setq ok (+ ok 1))))
+                                collect `(let ((r (check ,(word (car x) k) ,(+ 1 (lcg 1000)))))
+                                           (declare (type u32 r))
+                                           (when (= r 1) (setq ok (+ ok 1)))
+                                           (when (= r 2) (setq guarded (+ guarded 1)))))
                         (host-write-string ,(format nil "~(~A~): " (car x)))
                         (host-write-dec ok)
-                        (host-write-string (if (= ok 3) " of 3 same" " of 3 same: DIFFERENT"))
+                        (host-write-string " of ") (host-write-dec (- 3 guarded))
+                        (host-write-string (if (and (= (+ ok guarded) 3) (> ok 0)) " same" " same: DIFFERENT"))
+                        (when (> guarded 0)
+                          (host-write-string " (") (host-write-dec guarded)
+                          (host-write-string " sample not native: a guard on its fields)"))
                         (host-newline)
-                        (unless (= ok 3) (setq *fails* (+ *fails* 1)))))))
+                        (unless (and (= (+ ok guarded) 3) (> ok 0)) (setq *fails* (+ *fails* 1)))))))
 
 (defmacro check-mutants ()
   "one instruction recompiled, another interpreted: they must not come out alike"
@@ -260,6 +270,45 @@
                    (if left (= (aref (spu-gpr *b*) 7) r7) (/= (aref (spu-gpr *b*) 7) r7)))
         (setq *fails* (+ *fails* 1))))))
 
+;;; ---- shufb's control bytes ------------------------------------------------------------------
+
+(defun check-shufb (c0 c1 what)
+  "shufb r3,r4,r5,r6 with the control C0 (its high doubleword) and C1 in r6,
+   from state 21, recompiled against interpreted"
+  (declare (type u64 c0 c1))
+  (setf (aref *block* 0) (spu-word shufb :rt 3 :ra 4 :rb 5 :rc 6))
+  (setq *block-n* 1)
+  (init *a* 21)
+  (init *b* 21)
+  (setf (aref (spu-gpr *a*) 6) (logior (ash c0 64) c1)
+        (aref (spu-gpr *b*) 6) (logior (ash c0 64) c1))
+  (spu-step *a*)
+  (let* ((ran (run-block *b*)) (ok (and (= ran 1) (same-p))))
+    (host-write-string "shufb, ") (host-write-string what)
+    (host-write-string (if ok ": same" ": DIFFERENT"))
+    (host-newline)
+    (unless ok
+      (say-difference (aref *block* 0) ran)
+      (setq *fails* (+ *fails* 1)))))
+
+(defun check-shufb-controls ()
+  "every kind of control byte: a byte of ra (0x00-0x0F), of rb (0x10-0x1F),
+   the same under the bits a select ignores (0x20-0x7F), and the three
+   constants (10xxxxxx: 0x00, 110xxxxx: 0xFF, 111xxxxx: 0x80) at their
+   bounds"
+  (check-shufb #x0001020304050607 #x08090A0B0C0D0E0F "the bytes of ra in order")
+  (check-shufb #x0F0E0D0C0B0A0908 #x0706050403020100 "the bytes of ra reversed")
+  (check-shufb #x1011121314151617 #x18191A1B1C1D1E1F "the bytes of rb in order")
+  (check-shufb #x1F1E1D1C1B1A1918 #x1716151413121110 "the bytes of rb reversed")
+  (check-shufb #x001F100F1E011D02 #x0F100F1F00101F0F "ra and rb mixed")
+  (check-shufb #x2030405060707F3F #x2F5F6F4A5B6C7D3E "selects under the ignored bits")
+  (check-shufb #x80818F909FA0BFAA #xBFBFBFBF9F9F9F9F "10xxxxxx: zero")
+  (check-shufb #xC0C1CFD0DFC5DAC0 #xDFDFDFDFCFCFCFCF "110xxxxx: 0xFF")
+  (check-shufb #xE0E1EFF0FFE5FAE0 #xFFFFFFFFEFEFEFEF "111xxxxx: 0x80")
+  (check-shufb #x007F80BFC0DFE0FF #x1F10209F7EA0C1E1 "every kind in one control")
+  (check-shufb (mix 4242) (mix 2424) "a random control")
+  (check-shufb (mix 77) (mix 78) "another random control"))
+
 (defmacro say-unfit ()
   `(progn (host-write-string ,(format nil "covered by isel, no variant fits the scratch registers: ~D~{ ~(~A~)~}"
                                       (length *unfit*) *unfit*))
@@ -272,6 +321,7 @@
   (check-store #x800 #x40000)
   (check-store #x800 #x800)
   (check-store #xC40 #x800)
+  (check-shufb-controls)
   (say-unfit)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   0)

@@ -378,25 +378,136 @@
       (:static (remove nil (cddr plan)))
       (t (cddddr plan))))
 
-  (defun plan-ssa (plan)
-    "a plan as SSA: ((%n op operand...) ...), operands being %m or leaves; a
-     static choice is (%n :static test %a %b), a branch with no cover nil"
-    (let ((out nil) (n 0))
-      (labels ((emit (p)
+  ;; ---- subplans a variant computes once -----------------------------------------
+  ;; The tree cover plans each write as a tree, so a value two forms read (a
+  ;; compare's operands under each of its bits, a mask under each blend) is
+  ;; in it twice. Whoever walks a variant's plans (its cost, its listing, the
+  ;; recompiler's emitters) takes a repeated subplan once: WALK-SHARED says
+  ;; which occurrence is the first. Only a value held in a register is
+  ;; shared (an operand of kind :i64 or :v128, leaves too: a guest register
+  ;; or a constant loaded once), and only where the first occurrence is
+  ;; always computed before: not from inside a static choice's branch to
+  ;; outside it.
+
+  (defun write-order (writes)
+    "WRITES as they are computed: the stores last"
+    (append (remove-if (lambda (w) (member (caar w) '(:store :sstore))) writes)
+            (remove-if-not (lambda (w) (member (caar w) '(:store :sstore))) writes)))
+
+  (defvar *walk-static* 0 "inside WALK-SHARED: how many static choices' branches the node being walked is in")
+
+  (defun walk-shared (writes kind-of fn &optional start enter)
+    "walk the plans of WRITES ((target . plan) ...) in the order they are
+     computed, calling (FN node kind first args) at each form and leaf after
+     its operands: KIND the kind it is a value of (KIND-OF gives a target's),
+     FIRST nil when the same value was computed before on every path here
+     (its operands are then not walked), ARGS what FN returned for each
+     operand. A static choice calls (FN node kind :static (a b)), and its
+     branches are walked with *WALK-STATIC* one more. START,
+     when given, is called with each write before its plan, ENTER with a
+     form and its kind before its operands are walked. -> FN's result
+     for each write's root"
+    (let ((seen nil))
+      (labels ((before-p (def path) (loop for x on path thereis (eq x def)))
+               (known (key path)
+                 (find-if (lambda (e) (and (equal (car e) key) (or (null (cdr e)) (before-p (cdr e) path)))) seen))
+               (walk (p kind path)
                  (cond ((null p) nil)
-                       ((eq (car p) :leaf) (second p))
                        ((eq (car p) :static)
-                        (let* ((a (emit (third p))) (b (emit (fourth p)))
-                               (v (intern (format nil "%~D" (incf n)) :isel)))
-                          (push (list v :static (second p) a b) out)
-                          v))
+                        (funcall fn p kind :static
+                                 (let ((*walk-static* (1+ *walk-static*)))
+                                   (list (walk (third p) kind (cons (list p 1) path))
+                                         (walk (fourth p) kind (cons (list p 2) path))))))
+                       ((not (member kind '(:i64 :v128)))
+                        (when (and enter (not (eq (car p) :leaf))) (funcall enter p kind))
+                        (funcall fn p kind t (and (not (eq (car p) :leaf))
+                                                  (loop for c in (cddddr p) for k in (fourth p) collect (walk c k path)))))
+                       ((known (cons kind p) path) (funcall fn p kind nil nil))
                        (t
-                        (let ((args (mapcar #'emit (cddddr p)))
-                              (v (intern (format nil "%~D" (incf n)) :isel)))
-                          (push (list* v (second p) args) out)
-                          v)))))
-        (emit plan)
-        (nreverse out))))
+                        (when (and enter (not (eq (car p) :leaf))) (funcall enter p kind))
+                        (let ((args (and (not (eq (car p) :leaf))
+                                         (loop for c in (cddddr p) for k in (fourth p) collect (walk c k path)))))
+                          (push (cons (cons kind p) path) seen)
+                          (funcall fn p kind t args))))))
+        (loop for w in (write-order writes)
+              collect (progn (when start (funcall start w))
+                             (walk (cdr w) (funcall kind-of (car w)) nil))))))
+
+  (defun writes-tree-cost (writes kind-of)
+    "the cost of WRITES' plans as trees under the host's cost model
+     (*TILE-COST*, *LEAF-COST*); a static choice costs its dearer branch"
+    (labels ((cost (p kind)
+               (cond ((null p) 0)
+                     ((eq (car p) :leaf) (if *leaf-cost* (funcall *leaf-cost* (second p) kind) 0))
+                     ((eq (car p) :static) (max (cost (third p) kind) (cost (fourth p) kind)))
+                     (t (+ (funcall *tile-cost* (second p) (third p))
+                           (loop for c in (cddddr p) for k in (fourth p) sum (cost c k)))))))
+      (loop for w in writes sum (cost (cdr w) (funcall kind-of (car w))))))
+
+  (defun writes-share-saving (writes kind-of)
+    "what computing WRITES' repeated subplans once saves, at least 0: the
+     host's measure (:share-saving, a host that prices a plan as a block),
+     else the tile costs of the repeated work"
+    (let ((f (and *isel-host* (host-entry *isel-host* :share-saving nil))))
+      (max 0 (if f
+                 (funcall f writes kind-of)
+                 (- (writes-tree-cost writes kind-of) (writes-shared-cost writes kind-of))))))
+
+  (defun writes-shared-cost (writes kind-of)
+    "the cost of WRITES' plans under the host's cost model (*TILE-COST*,
+     *LEAF-COST*), a repeated subplan counted once; a static choice costs
+     its dearer branch"
+    (let ((total 0))
+      (dolist (c (walk-shared writes kind-of
+                              (lambda (p kind first args)
+                                (cond ((eq first :static) (list :max (first args) (second args)))
+                                      ((null first) 0)
+                                      ((eq (car p) :leaf) (if *leaf-cost* (funcall *leaf-cost* (second p) kind) 0))
+                                      (t (cons (funcall *tile-cost* (second p) (third p)) args)))))
+                 total)
+        (labels ((sum (x)
+                   (cond ((null x) 0)
+                         ((numberp x) x)
+                         ((eq (car x) :max) (max (sum (second x)) (sum (third x))))
+                         (t (reduce #'+ (mapcar #'sum x))))))
+          (incf total (sum c))))))
+
+  (defun writes-ssa (writes kind-of)
+    "WRITES' plans as SSA, one list a write in the order given: ((%n op
+     operand...) ...), operands %m or leaves, a static choice (%n :static
+     test %a %b); a subplan computed before is its %m, in any later write
+     too (WALK-SHARED)"
+    (let ((n 0) (names nil) (lists nil))
+      (walk-shared writes kind-of
+                   (lambda (p kind first args)
+                     (flet ((name () (intern (format nil "%~D" (incf n)) :isel)))
+                       (cond ((eq first :static)
+                              (let ((v (name)))
+                                (push (list v :static (second p) (first args) (second args)) (cdr (first lists)))
+                                v))
+                             ((eq (car p) :leaf) (second p))
+                             ((null first) (cdr (assoc (cons kind p) names :test #'equal)))
+                             (t (let ((v (name)))
+                                  (push (list* v (second p) args) (cdr (first lists)))
+                                  (push (cons (cons kind p) v) names)
+                                  v)))))
+                   (lambda (w) (push (list w) lists)))
+      (mapcar (lambda (w) (reverse (cdr (assoc w lists :test #'eq)))) writes)))
+
+  (defun plan-ssa (plan)
+    "one plan as SSA (WRITES-SSA of it alone, a value in a general register)"
+    (first (writes-ssa (list (cons '(:gpr nil) plan)) (lambda (target) (declare (ignore target)) :i64))))
+
+  (defun writes-ops (writes kind-of)
+    "the host operations WRITES' plans compute, in order, a repeated subplan's once"
+    (let ((out nil))
+      (walk-shared writes kind-of
+                   (lambda (p kind first args)
+                     (declare (ignore kind args))
+                     (when (and first (not (eq first :static)) (not (eq (car p) :leaf)))
+                       (push (second p) out))
+                     nil))
+      (nreverse out)))
 
   (defun plan-ops (plan)
     "the host operations of PLAN, in post order (both branches of a static choice)"

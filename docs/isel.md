@@ -344,6 +344,18 @@ block backwards; `variant-for-live-flags` drops the writes of the dead
 ones: no host form, no cost. One form's carry or overflow as a value is the
 tile `(:cfout1 form)`, `(:ofout1 form)` (the form, SETB or SETO, MOVZX).
 
+**A subplan computed once.** The tree cover plans each write as a tree, so
+a value two forms read (the sum under each bit of a compare, a mask under
+each blend) is in a variant's plans twice. A variant's cost counts it once
+(`writes-shared-cost`), its listing names it once, `%n`, in any write that
+reads it (`writes-ssa`), and the recompiler computes it once ([rec.md](rec.md)).
+Only a value held in a register is shared (operands of kind `:i64` and
+`:v128`, leaves too: a guest register or a constant loaded once), and only
+where its first occurrence is computed on every path to the later one: not
+from inside a static choice's branch to outside it (`walk-shared`, the one
+rule the three share). The cover still chooses tile by tile on tree costs:
+it does not look for the tiling that shares most.
+
 `isel_spux86` and `isel_a64x86` print the plans, check each on samples,
 prove each write and refute mutants. Today 47 of the SPU's 199 instructions
 are covered (the lane arithmetic and logic, the immediates, the branches on

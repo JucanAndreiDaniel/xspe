@@ -70,11 +70,18 @@
             (find-x86-form name)
             (error "the build CPU cannot run ~S" name))))
 
-  (defun gen-plan (plan kind want)
+  (defun gen-plan (plan kind want &optional share path)
     "-> the forms emitting PLAN (a value of KIND), the variable holding its
      result register (nil for an effect), and the variables to bind (name .
-     type); WANT: the preferred result register (a form)"
-    (let ((forms nil) (vars nil) (n 0))
+     type); WANT: the preferred result register (a form). SHARE (a variant's,
+     VARIANT-SHARE) makes a subplan the variant's plans repeat computed once:
+     its first occurrence pins its register (rec-pin), a later one that the
+     first always precedes (PATH: the static choices and conditional writes
+     this plan is under) reads that register, and the last of all unpins it
+     for its reader to take; a write's result stays pinned, the commits
+     read it"
+    (let ((forms nil) (vars nil) (n 0)
+          (frames nil))                 ; a list a form being read: the shared values its operands so far gave it
       (labels ((new-var (type)
                  (let ((v (intern (format nil "V~D" (incf n)) :rec)))
                    (push (cons v type) vars)
@@ -264,12 +271,49 @@
                      (setq forms saved)
                      (values mine r))))
                (node (p kind want)
+                 "P's result: computed (NODE-1), or the register of the same subplan computed before"
+                 (let* ((key (cons kind p))
+                        (uses (and share (member kind '(:i64 :v128)) (not (eq (car p) :static))
+                                   (cdr (assoc key (getf (cdr share) :uses) :test #'equal))))
+                        (shared (and uses (> uses 1)))
+                        (def (and shared
+                                  (find-if (lambda (d)
+                                             (and (equal (first d) key)
+                                                  (or (null (second d)) (loop for x on path thereis (eq x (second d))))))
+                                           (getf (cdr share) :defs)))))
+                   (cond (def
+                          ;; its last reader may take the register, unless which reader is
+                          ;; the last is decided when the instruction is translated (one
+                          ;; under a static choice), or a form that has not run yet got it
+                          ;; from an operand before this one, or it is a write's result,
+                          ;; read again at the commits: FOURTH is then nil
+                          (when path (setf (fourth def) nil))
+                          (when (fourth def)
+                            (decf (fourth def))
+                            (when (= (fourth def) 0)
+                              (if (some (lambda (f) (member key (car f) :test #'equal)) frames)
+                                  (setf (fourth def) nil)
+                                  (push `(,(if (eq kind :v128) 'rec-vunpin 'rec-unpin) ,(third def)) forms))))
+                          (when (and shared frames) (push key (car (first frames))))
+                          (third def))
+                         (t
+                          (let ((r (progn (push (list nil) frames)
+                                          (prog1 (node-1 p kind want) (pop frames)))))
+                            (when (and shared frames) (push key (car (first frames))))
+                            ;; one register a shared value: an occurrence its first does not
+                            ;; always precede is computed again, as a tree's
+                            (when (and shared (not (find key (getf (cdr share) :defs) :key #'first :test #'equal)))
+                              (push `(,(if (eq kind :v128) 'rec-vpin 'rec-pin) ,r) forms)
+                              (push (list key path r (and (null path) (1- uses))) (getf (cdr share) :defs)))
+                            r)))))
+               (node-1 (p kind want)
                  (cond
                    ((eq (car p) :leaf) (leaf (second p) kind))
                    ((eq (car p) :static)
-                    (let ((r (and (not (eq kind :effect)) (new-var 'u8))))
-                      (multiple-value-bind (fa ra) (branch (third p) kind want)
-                        (multiple-value-bind (fb rb) (branch (fourth p) kind want)
+                    (let ((r (and (not (eq kind :effect)) (new-var 'u8))) (outer path))
+                      (multiple-value-bind (fa ra) (progn (setq path (cons (list p 1) outer)) (branch (third p) kind want))
+                        (multiple-value-bind (fb rb) (progn (setq path (cons (list p 2) outer)) (branch (fourth p) kind want))
+                          (setq path outer)
                           (push `(if ,(second p)
                                      (progn ,@fa ,@(and r ra `((setq ,r ,ra))))
                                      (progn ,@fb ,@(and r rb `((setq ,r ,rb)))))
@@ -347,6 +391,13 @@
                                        ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))))
                         r))))))
         (let ((root (node plan kind want)))
+          ;; a shared value that is this write's result: pinned to the commits
+          (when (and share root)
+            (dolist (d (getf (cdr share) :defs))
+              (when (eq (third d) root)
+                (setf (fourth d) nil)
+                (when (and forms (member (car (first forms)) '(rec-unpin rec-vunpin)) (eq (second (first forms)) root))
+                  (pop forms)))))
           (values (nreverse forms) root (nreverse vars))))))
 
   (defun plan-gprs (plan &optional (kind :i64))
@@ -472,6 +523,111 @@
                    (t `(if ,c ,a ,b)))))
           (t nil)))
 
+  (defun shared-temps (writes kinds uses class)
+    "the most scratch registers of CLASS the emitter holds at once for
+     WRITES' plans when each subplan of USES ((key . occurrences) ...) that
+     occurs twice is computed once: its register is held from its first
+     occurrence to its last one's reader, to the instruction's end when it
+     is a write's result. A form's operands hold theirs until it has its
+     result (a new register: the copy of a held operand, at worst), a carry
+     or flag node one more beside it, and every write's result until the
+     commits"
+    (let ((live 0) (peak 0) (frames nil)
+          (left (mapcar (lambda (e) (cons (car e) (cdr e))) uses))
+          ;; the values never released: a write's result, and one with an occurrence under a static choice
+          (kept (mapcar (lambda (w) (cons (cdr (assoc (car w) kinds :test #'equal)) (cdr w))) writes)))
+      (labels ((take (n) (incf live n) (setq peak (max peak live)))
+               (shared-p (key) (> (or (cdr (assoc key uses :test #'equal)) 0) 1))
+               (last-p (key)
+                 "count an occurrence of KEY -> is it the last (its reader frees the register)?"
+                 (let ((e (assoc key left :test #'equal)))
+                   (decf (cdr e))
+                   (when (or (> isel::*walk-static* 0)
+                             ;; a form that has not run yet got it from an operand before this one
+                             (and (= (cdr e) 0) (some (lambda (f) (member key (car f) :test #'equal)) frames)))
+                     (pushnew key kept :test #'equal))
+                   (prog1 (and (= (cdr e) 0) (not (member key kept :test #'equal)))
+                     (when frames (push key (car (first frames))))))))
+        (isel::walk-shared
+         writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
+         (lambda (p kind first args)
+           ;; -> the registers of CLASS this value's reader frees after it
+           (let ((key (cons kind p)))
+             ;; the form has run: nothing holds its operands for it any more
+             (when (and first (not (eq first :static)) (not (eq (car p) :leaf))) (pop frames))
+             (cond ((eq first :static)
+                    ;; its register is a branch's: freed by its reader only if either's would be
+                    (if (eq kind class) (min (or (first args) 1) (or (second args) 1)) 0))
+                   ((not (eq kind class))
+                    (unless (or (eq (car p) :leaf) (null first))
+                      (take 0)
+                      (decf live (reduce #'+ (remove nil args))))
+                    0)
+                   ((null first) (if (last-p key) 1 0))
+                   ((eq (car p) :leaf)
+                    (take 1)
+                    (if (shared-p key) (if (last-p key) 1 0) 1))
+                   (t
+                    (let ((extra (if (and (eq class :i64) (consp (second p))
+                                          (member (car (second p)) '(:cfout :ofout :cfout1 :ofout1 :cf)))
+                                     1 0)))
+                      (take (+ 1 extra))
+                      (decf live (+ extra (reduce #'+ (remove nil args))))
+                      (if (shared-p key) (if (last-p key) 1 0) 1))))))
+         nil
+         ;; a form's operands are read when it runs: what they gave it is held till then
+         (lambda (p kind) (declare (ignore p kind)) (push (list nil) frames)))
+        peak)))
+
+  (defun variant-share (writes)
+    "the subplans WRITES' plans repeat, for GEN-PLAN to compute each once
+     ((:share :uses ((key . occurrences) ...) :defs nil :temps n :vtemps n),
+     KEY (kind . subplan)), or nil: nothing repeats, or with each shared
+     value held in a register of its own the plans do not fit the scratch
+     registers (SHARED-TEMPS; the variant is then emitted as trees, if
+     those fit), or a plan has a result in an implicit register
+     (REC-MUL-HIGH takes its operands' registers), or a write is left out
+     under a static test"
+    (let* ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) writes))
+           (uses nil))
+      (isel::walk-shared writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
+                         (lambda (p kind first args)
+                           (declare (ignore args))
+                           (when (and (member kind '(:i64 :v128)) (not (eq first :static)))
+                             (let ((e (assoc (cons kind p) uses :test #'equal)))
+                               (if e (incf (cdr e)) (push (cons (cons kind p) 1) uses))))
+                           nil))
+      (and (some (lambda (e) (> (cdr e) 1)) uses)
+           ;; a write left out under a static test (PLAN-SAME): what it computes is not always there
+           (notany (lambda (w)
+                     (and (not (eq (car (car w)) :store))
+                          (let ((same (plan-same (cdr w) (car w)))) (and same (not (eq same t))))))
+                   writes)
+           (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
+                                                        (declare (ignore kind))
+                                                        (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :out))))
+                                  0))
+                   writes)
+           (let ((temps (shared-temps writes kinds uses :i64)) (vtemps (shared-temps writes kinds uses :v128))
+                 (loads 0))
+             ;; the pool's values it loads, each once where shared
+             (isel::walk-shared writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
+                                (lambda (p kind first args)
+                                  (declare (ignore args))
+                                  (when (and first (not (eq first :static)) (pool-leaf-p p kind)) (incf loads))
+                                  nil))
+             (and (<= temps +rec-nscratch+) (<= vtemps +rec-nvscratch+) (<= loads +rec-pool-insn+)
+                  (list :share :uses uses :defs nil :temps temps :vtemps vtemps))))))
+
+  (defun variant-ops (writes)
+    "the host operations the emitter of WRITES' plans writes, in order: a
+     repeated subplan's once where VARIANT-SHARE shares (what a test of the
+     emitted code expects)"
+    (if (variant-share writes)
+        (let ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) writes)))
+          (isel::writes-ops writes (lambda (target) (cdr (assoc target kinds :test #'equal)))))
+        (mapcan (lambda (w) (isel::plan-ops (cdr w))) (isel::write-order writes))))
+
   (defun gen-variant (writes)
     "-> the forms that emit the variant's WRITES ((target . plan) ...), the
      forms that count its registers, and its variables. A (:gpr-then n)
@@ -483,6 +639,7 @@
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                           (remove-if-not #'then-write-p writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
+           (share (variant-share writes))
            (emit nil) (commit nil) (vars nil))
       (when (> stores 1)
         (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
@@ -491,11 +648,18 @@
                (same (and (not effect) (plan-same plan target))))
           (unless (eq same t)
             (multiple-value-bind (forms root vs)
-                (gen-plan plan kind (if single `(rec-gpr-want ,(second target)) 255))
+                (gen-plan plan kind (if single `(rec-gpr-want ,(second target)) 255)
+                          share
+                          ;; a write left out under a static test: what it computes is not there for the others
+                          (and same (list (list plan :same))))
               ;; one plan's variables apart from another's
               (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
                 (setq forms (sublis alist forms) root (sublis alist root)
-                      vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs))))
+                      vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs)))
+                ;; the shared registers this plan made, under their new names for the plans after it
+                (when share
+                  (dolist (d (getf (cdr share) :defs))
+                    (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new))))))
               (let ((out (if (eq kind :v128)
                              (case (car target)
                                (:gpr `((rec-vec-out ,(second target) ,root)))
@@ -530,7 +694,7 @@
                                       (cond ((eq same t) nil)
                                             (same `(unless ,same (setq *rec-writes-npc* 1)))
                                             (t '(setq *rec-writes-npc* 1)))))
-                  (rec-need-temps ,(+ (writes-temps writes)
+                  (rec-need-temps ,(+ (if share (getf (cdr share) :temps) (writes-temps writes))
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)))
                   ,@(mapcar (lambda (g) `(rec-count ,g)) gprs))
@@ -549,12 +713,15 @@
 
   (defun variant-fits-p (variant)
     "do the variant's plans fit in the scratch registers, general and XMM
-     (a field's commit takes one more general one), and its static 128-bit
-     values in an instruction's share of the pool?"
+     (a field's commit takes one more general one), and the static 128-bit
+     values they load in an instruction's share of the pool, as trees or
+     with their repeated subplans computed once?"
     (let ((writes (third variant)))
-      (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
-           (<= (writes-temps writes :v128) +rec-nvscratch+)
-           (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+))))
+      (or (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
+               (<= (writes-temps writes :v128) +rec-nvscratch+)
+               (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+))
+          ;; too wide as trees, but not with its repeated subplans computed once
+          (and (variant-share writes) t))))
 
   (defun gen-value-emitter (fn plan)
     "(FN emit) for PLAN, a 64-bit value of the guest's state (no fields):

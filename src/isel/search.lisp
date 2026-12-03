@@ -35,23 +35,32 @@
      (insn -> ((assume effects guards) ...), GUARDS a list or a function
      giving it, called once when a strategy or the variant needs it) whose
      every write STRATEGY ((target expr assume guards-fn) -> cost and plan,
-     a nil cost when it has none) plans"
+     a nil cost when it has none, and the tree cover's own cost and plan when
+     the search engines replaced them) plans"
     (let ((variants nil) (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq)))
       (dolist (item (funcall front insn) (nreverse variants))
         (destructuring-bind (assume effects guards) item
-          (let* ((writes nil) (cost 0) (ok t) (known :unset)
+          (let* ((writes nil) (cost 0) (writes0 nil) (cost0 0) (ok t) (known :unset)
                  (guards-fn (lambda ()
                               (when (eq known :unset)
                                 (setq known (if (functionp guards) (funcall guards) guards)))
                               known)))
             (dolist (e effects)
               (when ok
-                (multiple-value-bind (c plan) (funcall strategy (car e) (cdr e) assume guards-fn)
+                (multiple-value-bind (c plan c0 plan0) (funcall strategy (car e) (cdr e) assume guards-fn)
                   (if c
-                      (progn (incf cost c) (push (cons (car e) plan) writes))
+                      (progn (incf cost c) (push (cons (car e) plan) writes)
+                             (incf cost0 (or c0 c)) (push (cons (car e) (if c0 plan0 plan)) writes0))
                       (setq ok nil)))))
             (when ok
-              (setq writes (nreverse writes))
+              (setq writes (nreverse writes) writes0 (nreverse writes0))
+              ;; a subplan several writes or forms read is computed once (tile.lisp), so the
+              ;; engines' cheaper plan for one write may cost the variant a subplan the
+              ;; cover's plans shared: the variant keeps whichever is cheaper whole
+              (setq cost (- cost (writes-share-saving writes #'write-kind)))
+              (unless (equal writes0 writes)
+                (let ((c0 (- cost0 (writes-share-saving writes0 #'write-kind))))
+                  (when (< c0 cost) (setq cost c0 writes writes0))))
               (push (list cost (append (funcall guards-fn) (mapcan (lambda (w) (plan-static-guards (cdr w))) writes))
                           writes assume)
                     variants)))))))
@@ -177,11 +186,13 @@
           (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
                    (or (eq kind :i64) (eq (car target) :store))
                    (engine-leaves-p expr))
-              (port-improve-cover expr kind w best-c best-p
-                                  :memo memo :fields *field-widths*
-                                  :reg-width 64 :slots (or slots (port-active-slots))
-                                  :isa *prove-isa* :guards-fn guards
-                                  :allow-stoke t)
+              (multiple-value-bind (c p)
+                  (port-improve-cover expr kind w best-c best-p
+                                      :memo memo :fields *field-widths*
+                                      :reg-width 64 :slots (or slots (port-active-slots))
+                                      :isa *prove-isa* :guards-fn guards
+                                      :allow-stoke t)
+                (values c p best-c best-p))
               (values best-c best-p))))))
 
   (defun normal-cover-strategy (leaves)
@@ -196,11 +207,13 @@
              (w (if (eq (car target) :slot) (third target) 64)))
         (multiple-value-bind (best-c best-p) (cover e kind leaves memo)
           (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
-              (port-improve-cover e kind w best-c best-p
-                                  :memo memo :cover-leaves leaves
-                                  :fields leaves :reg-width w
-                                  :isa *prove-isa* :guards-fn guards-fn
-                                  :allow-stoke (null best-c))
+              (multiple-value-bind (c p)
+                  (port-improve-cover e kind w best-c best-p
+                                      :memo memo :cover-leaves leaves
+                                      :fields leaves :reg-width w
+                                      :isa *prove-isa* :guards-fn guards-fn
+                                      :allow-stoke (null best-c))
+                (values c p best-c best-p))
               (values best-c best-p))))))
 
   (defun one-write-result (insn front strategy)
