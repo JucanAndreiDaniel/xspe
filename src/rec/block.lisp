@@ -1,11 +1,8 @@
 ;;;; block.lisp - translating blocks, and the block table.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What the guest provides (its pair glue, ppcx86.lisp): (rec-fetch addr) its instruction
-;;;; word at ADDR, (rec-native insn emit) its emitters (gen.lisp),
-;;;; (rec-ends-block-p insn), (rec-hook-p insn) (an instruction its run loop
-;;;; dispatches itself, which only starts a block), and the hooks emit.lisp
-;;;; lists.
+;;;; A guest's translator (define-rec-guest, guest.lisp) writes a block and
+;;;; commits it here (rec-commit-block); its lookup probes this table.
 ;;;;
 ;;;; A block is the straight run of guest instructions from its address up
 ;;;; to the first that may change the flow of control (rec-ends-block-p), at
@@ -75,49 +72,24 @@
         (when (or (= tag key) (= tag 0)) (return s)))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
-(defun rec-translate (pc)
-  "translate the block at guest address PC -> its slot"
-  (declare (type u64 pc))
-  (let ((n 0) (end nil))
-    (declare (type u32 n))
-    ;; pass 1: the block's extent and its register uses
-    (dotimes (g 32) (setf (aref *rec-uses* g) 0))
-    (setq *rec-temps-max* 0)
-    (loop
-      (when (or end (>= n +rec-max-insns+)) (return))
-      (let ((insn (rec-fetch (wrap 64 (+ pc (* 4 n))))))
-        (if (and (> n 0) (rec-hook-p insn))
-            (setq end t)                ; a hook starts its own block
-            (progn
-              (setq *rec-insn-pc* (wrap 64 (+ pc (* 4 n))))
-              (rec-native insn nil)
-              (setq end (rec-ends-block-p insn))
-              (setq n (+ n 1))))))
-    (rec-choose-hot)
-    ;; pass 2: the code
-    (let ((entry (rec-emit-prologue)) (mask 0))
-      (declare (type u64 mask))
-      (dotimes (i n)
-        (let* ((at (wrap 64 (+ pc (* 4 i)))) (insn (rec-fetch at)))
-          (rec-begin-insn)
-          (setq *rec-insn-pc* at *rec-insn-index* i)
-          (if (rec-native insn t)
-              (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
-              (progn (rec-emit-fallback at i insn)
-                     (setq *rec-fallback* (+ *rec-fallback* 1))))))
-      (rec-emit-end (wrap 64 (+ pc (* 4 n))) n)
-      (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
-        (when (= at +code-full+)
-          (rec-reset)
-          (setq *rec-resets* (+ *rec-resets* 1))
-          (setq at (host-code-commit *rec-code* *rec-pos*)))
-        (let ((slot (rec-slot pc)))
-          (setf (aref *rec-tag* slot) (wrap 64 (+ pc 1))
-                (aref *rec-entry* slot) (+ at entry)
-                (aref *rec-len* slot) n
-                (aref *rec-mask* slot) mask)
-          (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
-          slot)))))
+(defun rec-commit-block (pc n entry mask)
+  "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its entry
+   in them) for the N guest instructions at PC, MASK its native ones:
+   copied to the region and put in the table -> its slot. A full region or
+   table drops every block first"
+  (declare (type u64 pc mask) (type u32 n entry))
+  (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
+    (when (= at +code-full+)
+      (rec-reset)
+      (setq *rec-resets* (+ *rec-resets* 1))
+      (setq at (host-code-commit *rec-code* *rec-pos*)))
+    (let ((slot (rec-slot pc)))
+      (setf (aref *rec-tag* slot) (wrap 64 (+ pc 1))
+            (aref *rec-entry* slot) (+ at entry)
+            (aref *rec-len* slot) n
+            (aref *rec-mask* slot) mask)
+      (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
+      slot)))
 
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"
@@ -128,12 +100,3 @@
                                           (aref *rec-mask* slot)
                                           (logand (aref *rec-mask* slot) (- (ash 1 n) 1))))))
   n)
-
-(defun rec-lookup (pc)
-  "the slot of the block at PC, translated if need be"
-  (declare (type u64 pc))
-  (let ((slot (rec-slot pc)))
-    (if (= (aref *rec-tag* slot) (wrap 64 (+ pc 1)))
-        slot
-        (rec-translate pc))))
-
