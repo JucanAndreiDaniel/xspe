@@ -172,7 +172,7 @@
 
 (define-entry main "main" ()
   (mem-setup)
-  (setq *spu-rec-lockstep* 1)
+  (spu-rec-set-lockstep 1)
   (host-write-string "loop:") (fresh 0) (program 0 *loop*) (run-both 0 0 10000)
   (host-write-string "loop, budget 7:") (fresh 0) (program 0 *loop*) (run-both 0 0 7)
   (host-write-string "  then on:") (compare 0 (isa.spu:spu-run (aref *ref* 0) 10000)
@@ -187,7 +187,7 @@
   (host-write-string "store into the next block:") (fresh 0) (program 0 *smc*) (run-both 0 0 100)
   (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4) (host-newline)
   ;; no check: the table hears of the store through the hook alone
-  (setq *spu-rec-lockstep* 0)
+  (spu-rec-set-lockstep 0)
   (host-write-string "a cached block, then ") (host-write-string (stqd-path))
   (host-write-string " over it, no check:") (fresh 0) (program 0 *recache*)
   (run-both 0 #x10 100)
@@ -200,7 +200,7 @@
   (host-write-string "  first stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4) (host-newline)
   (host-write-string "  the get, then the block:") (run-both 0 0 100)
   (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4) (host-newline)
-  (setq *spu-rec-lockstep* 1)
+  (spu-rec-set-lockstep 1)
   (host-write-string "a block rewriting itself:") (fresh 0) (program 0 *self*) (run-both 0 0 1000)
   (host-write-string "  r4 ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 4)))
   (host-write-string ", stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4) (host-newline)
