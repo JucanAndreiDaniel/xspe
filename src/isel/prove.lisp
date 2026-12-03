@@ -407,7 +407,8 @@
   (defvar *prove-isa* nil "the ISA whose register files (:rf F n) and fields (:flag F f [i]) name; nil: none")
   (defvar *prove-slots* nil "alist: state slot name -> width ((:slot s) leaves, unsigned inputs)")
   (defvar *prove-inputs* nil "alist: leaf -> vector, made on first use")
-  (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): memory reads, for Ackermann's constraints")
+  (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): flat memory reads, for Ackermann's constraints")
+  (defvar *prove-space-bytes* nil "((space . ((address-vector . byte-vector) ...)) ...): secondary memory space reads")
   (defvar *prove-budget* 200000 "conflicts before a question is :unknown")
 
   (defun unprovable (why x)
@@ -458,24 +459,34 @@
              (and (every #'integerp args) (apply (symbol-function (car x)) args))))
           (t nil)))
 
-  (defun mem-byte (addr)
-    "the byte at ADDR (a 32-bit address vector): fresh inputs per address"
-    (let ((hit (find-if (lambda (b) (lits-equal (car b) addr)) *prove-bytes*)))
-      (if hit
-          (cdr hit)
-          (let ((v (bv-input 8)))
-            (push (cons addr v) *prove-bytes*)
-            v))))
+  (defun mem-byte (addr &optional (space :flat))
+    "the byte at ADDR in memory SPACE (:flat, :wide, or an integer bit-width):
+     fresh inputs per address"
+    (if (eq space :flat)
+        (let ((hit (find-if (lambda (b) (lits-equal (car b) addr)) *prove-bytes*)))
+          (if hit
+              (cdr hit)
+              (let ((v (bv-input 8)))
+                (push (cons addr v) *prove-bytes*)
+                v)))
+        (let* ((cell (or (assoc space *prove-space-bytes* :test #'equal)
+                         (car (push (list space) *prove-space-bytes*))))
+               (hit (find-if (lambda (b) (lits-equal (car b) addr)) (cdr cell))))
+          (if hit
+              (cdr hit)
+              (let ((v (bv-input 8)))
+                (push (cons addr v) (cdr cell))
+                v)))))
 
-  (defun byte-address (a j)
-    "the address of byte J of an access at A: (wrap 32 (+ a j))"
-    (bv-low (bv-add a (bv-const j) 0 33) 32))
+  (defun byte-address (a j &optional (addr-bits 32))
+    "the address of byte J of an access at A: (wrap ADDR-BITS (+ a j))"
+    (bv-low (bv-add a (bv-const j) 0 (1+ addr-bits)) addr-bits))
 
-  (defun mem-value (n addr big-endian)
-    "the N-bit value at ADDR"
+  (defun mem-value (n addr big-endian &key (addr-bits 32) (space :flat))
+    "the N-bit value at ADDR in memory SPACE"
     (let* ((k (floor n 8)) (v (make-array (1+ n) :initial-element 0)))
       (dotimes (j k v)
-        (let ((b (mem-byte (byte-address addr j))) (pos (if big-endian (- k 1 j) j)))
+        (let ((b (mem-byte (byte-address addr j addr-bits) space)) (pos (if big-endian (- k 1 j) j)))
           (dotimes (i 8) (setf (svref v (+ (* 8 pos) i)) (svref b i)))))))
 
   (defun head-name (x) (and (consp x) (symbolp (car x)) (symbol-name (car x))))
@@ -603,18 +614,38 @@
         ((eq op 'abs)
          (let ((a (blast (first args) env nil)))
            (bv-mux (svref a (1- (length a))) (bv-neg a nil) a need)))
-        ;; memory: a function from addresses to bytes
+        ;; memory: a function from addresses to bytes (flat, wide, or declared local space)
         ((and name (or (string= name "MEM-READ") (string= name "X86-MEM")))
          (let ((n (const-int (first args) nil)))
            (unless n (unprovable "a variable access width" x))
            (mem-value n (bv-low (blast (second args) env 32) 32)
                       (and (string= name "MEM-READ") (not (member (third args) '(:le :little)))))))
+        ((and name (string= name "WMEM-READ"))
+         (let ((n (const-int (first args) nil)))
+           (unless n (unprovable "a variable access width" x))
+           (mem-value n (bv-low (blast (second args) env 64) 64)
+                      (member (third args) '(:be :big))
+                      :addr-bits 64 :space :wide)))
+        ((and name (string= name "SMEM-READ") (const-int (first args) nil))
+         (let ((n (const-int (first args) nil)) (bits (const-int (third args) nil)))
+           (unless (and n bits) (unprovable "a variable access width or space" x))
+           (mem-value n (bv-low (blast (second args) env bits) bits)
+                      (member (fourth args) '(:be :big))
+                      :addr-bits bits :space bits)))
+        ((and name (string= name "X86-SMEM"))
+         (let* ((n (const-int (first args) nil))
+                (sp (third args))
+                (addr-bits (cond ((eq sp :wide) 64) ((integerp sp) sp) (t nil))))
+           (unless (and n addr-bits) (unprovable "a variable access width or space" x))
+           (mem-value n (bv-low (blast (second args) env addr-bits) addr-bits)
+                      nil :addr-bits addr-bits :space sp)))
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any value
         ((and name (string= name "UNDEFINED"))
          (bv-input (or (const-int (first args) nil) 64)))
-        ((and (macro-function op) (not (member name '("MEM-WRITE" "X86-STORE") :test #'string=)))
+        ((and (macro-function op)
+              (not (member name '("MEM-WRITE" "X86-STORE" "WMEM-WRITE" "SMEM-WRITE" "X86-SSTORE") :test #'string=)))
          (blast (macroexpand-1 x) env need))
         (t (unprovable "an operation the prover does not know" op)))))
 
@@ -692,7 +723,8 @@
   ;; ---- stores: lists of (address . byte) ----------------------------------------
 
   (defun blast-store (x env)
-    "the bytes a store expression writes, in address order: ((addr . byte) ...)"
+    "-> the bytes a store expression writes, in address order ((addr . byte) ...),
+     and the memory space (:flat, :wide, or an integer bit-width)"
     (let ((name (head-name x)))
       (cond
         ((null name) (unprovable "not a store" x))
@@ -705,10 +737,43 @@
         ((or (string= name "MEM-WRITE") (string= name "X86-STORE"))
          (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (string= name "MEM-WRITE"))
                 (a (bv-low (blast (third x) env 32) 32)) (v (blast (fourth x) env n)))
-           (loop for j below k
-                 collect (cons (byte-address a j)
-                               (let ((pos (if be (- k 1 j) j)))
-                                 (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))))
+           (values
+            (loop for j below k
+                  collect (cons (byte-address a j 32)
+                                (let ((pos (if be (- k 1 j) j)))
+                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
+            :flat)))
+        ((string= name "WMEM-WRITE")
+         (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (member (fifth x) '(:be :big)))
+                (a (bv-low (blast (third x) env 64) 64)) (v (blast (fourth x) env n)))
+           (values
+            (loop for j below k
+                  collect (cons (byte-address a j 64)
+                                (let ((pos (if be (- k 1 j) j)))
+                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
+            :wide)))
+        ((and (string= name "SMEM-WRITE") (const-int (second x) nil))
+         (let* ((n (const-int (second x) nil)) (bits (const-int (fifth x) nil))
+                (k (floor n 8)) (be (member (sixth x) '(:be :big)))
+                (a (bv-low (blast (third x) env bits) bits)) (v (blast (fourth x) env n)))
+           (unless (and n bits) (unprovable "a variable store width or space" x))
+           (values
+            (loop for j below k
+                  collect (cons (byte-address a j bits)
+                                (let ((pos (if be (- k 1 j) j)))
+                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
+            bits)))
+        ((string= name "X86-SSTORE")
+         (let* ((n (const-int (second x) nil)) (sp (fifth x))
+                (addr-bits (cond ((eq sp :wide) 64) ((integerp sp) sp) (t nil)))
+                (k (and n (floor n 8))))
+           (unless (and n addr-bits) (unprovable "a variable store width or space" x))
+           (let ((a (bv-low (blast (third x) env addr-bits) addr-bits)) (v (blast (fourth x) env n)))
+             (values
+              (loop for j below k
+                    collect (cons (byte-address a j addr-bits)
+                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 j) i)) 0)))))
+              sp))))
         (t (unprovable "not a store" x)))))
 
   ;; ---- the questions -------------------------------------------------------------
@@ -744,7 +809,7 @@
                                   (push (cons (register-number (third k)) v) (cdr g))
                                   (push (list (second k) (cons (register-number (third k)) v)) groups))))
                  (mapcar #'cdr groups))))
-        (dolist (bytes (list* *prove-bytes* (file :reg) (rf-files)) r)
+        (dolist (bytes (append (list *prove-bytes* (file :reg)) (mapcar #'cdr *prove-space-bytes*) (rf-files)) r)
           (loop for (b1 . rest) on bytes
                 do (dolist (b2 rest)
                      (setq r (aig-and r (aig-or (logxor 1 (bv-eq (car b1) (car b2)))
@@ -761,7 +826,12 @@
     (append (mapcar (lambda (i) (cons (car i) (bv-value (cdr i)))) (reverse *prove-inputs*))
             (and *prove-bytes*
                  (list (cons :memory (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b))))
-                                             (reverse *prove-bytes*)))))))
+                                             (reverse *prove-bytes*)))))
+            (loop for (sp . bs) in (reverse *prove-space-bytes*)
+                  when bs
+                    collect (cons (list :memory sp)
+                                  (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b))))
+                                          (reverse bs))))))
 
   (defun miter (differ assume)
     "solve DIFFER (a literal) under ASSUME and memory as a function"
@@ -774,7 +844,7 @@
 
   (defmacro with-prover ((fields reg-width slots isa) &body body)
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
-           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil))
+           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
@@ -816,16 +886,20 @@
         (miter (logxor 1 (bv-eq va vb)) pre))))
 
   (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
-    "as PROVE-SAME for two stores: the same bytes at the same addresses"
+    "as PROVE-SAME for two stores: the same bytes at the same addresses in the same space"
     (with-prover (fields reg-width slots isa)
-      (let ((sa (blast-store a nil)) (sb (blast-store b nil))
-            (pre (if assume (blast-bool assume nil) 1)))
-        (if (/= (length sa) (length sb))
-            (list :refuted (list (cons :bytes (list (length sa) (length sb)))))
-            (let ((same 1))
-              (loop for (aa . ab) in sa for (ba . bb) in sb
-                    do (setq same (aig-and same (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
-              (miter (logxor 1 same) pre))))))
+      (multiple-value-bind (sa spa) (blast-store a nil)
+        (multiple-value-bind (sb spb) (blast-store b nil)
+          (let ((pre (if assume (blast-bool assume nil) 1)))
+            (cond ((not (equal spa spb))
+                   (list :refuted (list (cons :space (list spa spb)))))
+                  ((/= (length sa) (length sb))
+                   (list :refuted (list (cons :bytes (list (length sa) (length sb))))))
+                  (t
+                   (let ((same 1))
+                     (loop for (aa . ab) in sa for (ba . bb) in sb
+                           do (setq same (aig-and same (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
+                     (miter (logxor 1 same) pre)))))))))
 
   ;; ---- plans as expressions --------------------------------------------------------
 

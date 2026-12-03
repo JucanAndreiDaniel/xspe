@@ -183,24 +183,44 @@
 
   (defun host-memory-model (x host &optional guest)
     "X, an expression of the ISA GUEST, with its accesses to memory
-     (MEM-READ, MEM-WRITE, each in its own byte order, :be when it names
-     none) written as HOST's (its table's :memory): at the address wrapped
-     to the host's address width, swapped when the orders differ"
-    (destructuring-bind (&key ((:order horder)) read write address-width) (getf host :memory)
-      (labels ((order (o) (if o (let ((core::*isa-context* guest)) (core::mem-order-key o nil)) :be))
-               (swap (n o v) (if (or (= n 8) (eq (order o) horder)) v `(bswap ,n ,v)))
-               (walk (y)
-                 (cond ((atom y) y)
-                       ((eq (car y) 'quote) y)
-                       ((and (eq (car y) 'mem-read) (integerp (second y)))
-                        (swap (second y) (fourth y)
-                              `(,read ,(second y) (wrap ,address-width ,(walk (third y))))))
-                       ((and (eq (car y) 'mem-write) (integerp (second y)))
-                        (let ((n (second y)))
-                          `(,write ,n (wrap ,address-width ,(walk (third y)))
-                                   ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) (walk (fourth y)))))))
-                       (t (cons (car y) (mapcar #'walk (cdr y)))))))
-        (walk x))))
+     (MEM-READ, MEM-WRITE in flat memory; WMEM-READ, WMEM-WRITE and
+     SMEM-READ, SMEM-WRITE in a declared secondary space DEFMEM :space)
+     written as HOST's (its table's :memory): at the address wrapped to the
+     space's width, swapped when the orders differ"
+    (destructuring-bind (&key ((:order horder)) read write address-width space-read space-write) (getf host :memory)
+      (let ((gspace (and guest (let ((m (core::find-mem guest nil))) (and m (getf m :space))))))
+        (labels ((order (o default) (if o (let ((core::*isa-context* guest)) (core::mem-order-key o nil)) default))
+                 (swap (n o default v) (if (or (= n 8) (eq (order o default) horder)) v `(bswap ,n ,v)))
+                 (walk (y)
+                   (cond ((atom y) y)
+                         ((eq (car y) 'quote) y)
+                         ((and (eq (car y) 'mem-read) (integerp (second y)))
+                          (swap (second y) (fourth y) :be
+                                `(,read ,(second y) (wrap ,address-width ,(walk (third y))))))
+                         ((and (eq (car y) 'mem-write) (integerp (second y)))
+                          (let ((n (second y)))
+                            `(,write ,n (wrap ,address-width ,(walk (third y)))
+                                     ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) :be (walk (fourth y)))))))
+                         ((and space-read (eq (car y) 'wmem-read) (integerp (second y)))
+                          (let ((a (walk (third y))))
+                            (swap (second y) (fourth y) :le
+                                  `(,space-read ,(second y) ,(if gspace `(wrap ,gspace ,a) `(wrap 64 ,a)) :wide))))
+                         ((and space-write (eq (car y) 'wmem-write) (integerp (second y)))
+                          (let ((n (second y)) (a (walk (third y))))
+                            `(,space-write ,n ,(if gspace `(wrap ,gspace ,a) `(wrap 64 ,a))
+                                           ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) :le (walk (fourth y))))
+                                           :wide)))
+                         ((and space-read (eq (car y) 'smem-read) (integerp (second y)) (integerp (fourth y)))
+                          (let ((n (second y)) (bits (fourth y)))
+                            (swap n (fifth y) :le
+                                  `(,space-read ,n (wrap ,bits ,(walk (third y))) ,bits))))
+                         ((and space-write (eq (car y) 'smem-write) (integerp (second y)) (integerp (fifth y)))
+                          (let ((n (second y)) (bits (fifth y)))
+                            `(,space-write ,n (wrap ,bits ,(walk (third y)))
+                                           ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (sixth y) :le (walk (fourth y))))
+                                           ,bits)))
+                         (t (cons (car y) (mapcar #'walk (cdr y)))))))
+          (walk x)))))
 
   (defun tile-key (b)
     "a body's shape for the index: its head, and the head of its first
@@ -481,7 +501,8 @@
           ((consp x) (some #'regs-in-p x))
           (t nil)))
 
-  (defparameter *never-static* '(mem-read x86-mem x86-store mem-write)
+  (defparameter *never-static*
+    '(mem-read mem-write wmem-read wmem-write smem-read smem-write x86-mem x86-store x86-smem x86-sstore)
     "forms whose value is not known when an instruction is translated")
 
   (defvar *static-memo* nil

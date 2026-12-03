@@ -251,7 +251,7 @@
           (t `(if ,test ,a ,b))))
 
   (defparameter *effectful-vocabulary*
-    '("MEM-WRITE" "SET-MEM" "RAISE" "BRANCH-TO" "NULLIFY" "SET-REG-LOAD" "END-BLOCK")
+    '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SET-MEM" "RAISE" "BRANCH-TO" "NULLIFY" "SET-REG-LOAD" "END-BLOCK")
     "core vocabulary forms that have an effect (guest memory writes, an
      exception, a write of the next pc, the end of a block: docs/norm.md)")
 

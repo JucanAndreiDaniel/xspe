@@ -129,6 +129,30 @@
          (let ((n (second form)) (v (canon (fourth form))))
            (list 'mem-write n (canon (third form))
                  (if (core::mem-swap-p n (fifth form) nil) (list 'bswap n (list 'wrap n v)) v))))
+        ;; declared secondary memory spaces (DEFMEM :space): canonicalized to
+        ;; little-endian WMEM-READ/WMEM-WRITE (wide space) or SMEM-READ/SMEM-WRITE
+        ;; (per-state wrapping space), byte-swapped when the guest order is :be
+        ((string= op "WMEM-READ")
+         (let* ((n (second form))
+                (o (if (fourth form) (core::mem-order-key (fourth form) nil) :le))
+                (r (list 'wmem-read n (canon (third form)))))
+           (if (and (> n 8) (eq o :be)) (list 'bswap n r) r)))
+        ((string= op "WMEM-WRITE")
+         (let* ((n (second form)) (v (canon (fourth form)))
+                (o (if (fifth form) (core::mem-order-key (fifth form) nil) :le)))
+           (list 'wmem-write n (canon (third form))
+                 (if (and (> n 8) (eq o :be)) (list 'bswap n (list 'wrap n v)) v))))
+        ((and (string= op "SMEM-READ") (not (integerp (second form))))
+         (let* ((bits (third form)) (n (fourth form))
+                (o (if (sixth form) (core::mem-order-key (sixth form) nil) :le))
+                (r (list 'smem-read n (canon (fifth form)) bits)))
+           (if (and (> n 8) (eq o :be)) (list 'bswap n r) r)))
+        ((and (string= op "SMEM-WRITE") (not (integerp (second form))))
+         (let* ((bits (third form)) (n (fourth form)) (v (canon (sixth form)))
+                (o (if (seventh form) (core::mem-order-key (seventh form) nil) :le)))
+           (list 'smem-write n (canon (fifth form))
+                 (if (and (> n 8) (eq o :be)) (list 'bswap n (list 'wrap n v)) v)
+                 bits)))
         ((member op *canon-expand* :test #'string=) (canon (macroexpand-1 form *canon-env*)))
         (t :none))))
 
@@ -225,7 +249,7 @@
     "a function (x) -> n when the leaf X is known to lie in [0, 2^n) (a
      64-bit guest register (:reg r), say), or nil")
 
-  (defvar *sized-forms* (list 'bswap 'mem-read)
+  (defvar *sized-forms* (list 'bswap 'mem-read 'wmem-read 'smem-read)
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
