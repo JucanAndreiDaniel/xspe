@@ -515,7 +515,8 @@
           (t (x86-cost 'isa.x86::mov.r64.imm64 kind))))
 
   (defvar *x86-cost-answers* nil
-    "X86-COST's answers, (tables model forms answers): ANSWERS an EQUAL table from an operation to its price, kept
+    "X86-COST's answers, (tables model forms answers): ANSWERS an EQUAL table from an operation and the kind asked
+     ((op . kind)) to its price, kept
      while X86-FORM-COST-UNITS' tables (X86-COST-MEMO), the model *COST-CPU* names and the forms (a form defined
      again is pushed on *X86-FORM-LIST*) are those it was computed with")
 
@@ -527,20 +528,20 @@
                         (list tables *cost-cpu* isa.x86::*x86-form-list* (make-hash-table :test 'equal)))))))
 
   (defun x86-cost (op kind)
-    "OP's price in the build's cost model (X86-COST-OF), kept (*X86-COST-ANSWERS*): the search asks it of the same
-     operations over and over. A :out operation's is not kept, since it reads its tile, which X86-ALL-TILES makes
-     (the prices it adds are)"
-    (declare (ignore kind))
+    "OP's price in the build's cost model (X86-COST-OF), kept (*X86-COST-ANSWERS*) by operation and KIND: the search
+     asks it of the same operations over and over. A :out operation's is not kept, since it reads its tile, which
+     X86-ALL-TILES makes (the prices it adds are)"
     (if (and (consp op) (eq (car op) :out))
-        (x86-cost-of op)
-        (let ((answers (x86-cost-answers)))
-          (multiple-value-bind (price found) (gethash op answers)
-            (if found price (setf (gethash op answers) (x86-cost-of op)))))))
+        (x86-cost-of op kind)
+        (let ((answers (x86-cost-answers)) (key (cons op kind)))
+          (multiple-value-bind (price found) (gethash key answers)
+            (if found price (setf (gethash key answers) (x86-cost-of op kind)))))))
 
-  (defun x86-cost-of (op)
-    "OP's price in the build's cost model; a form whose r/m is memory costs a
+  (defun x86-cost-of (op kind)
+    "OP's price in the build's cost model, for a result of KIND; a form whose r/m is memory costs a
      load (MOV r64, m64) more, unless it only has a memory form (MOVBE); a
      producer/consumer pair both, and a SETcc its MOVZX"
+    (declare (ignore kind))
     (cond
       ((and (consp op) (eq (car op) :cc))
        (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
