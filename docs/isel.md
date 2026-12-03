@@ -397,6 +397,19 @@ controls: rotqbyi and shlqbyi are one PSHUFB. lqa and stqa are (:smem
 MOVDQA) and PSHUFB, proved; a
 non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.
 
+**Lanes from their index, registers read by index.** A value built lane by
+lane from the lane's index (`vlanes-be`, `vlanes-le`) is, as CANON reads it,
+a map over the vector of lane indices. In a lane map, a lane of a register
+at the lane's own index is a lane of it; a lane at another index the lanes
+compute is a read of the whole register, which PSHUFB's lane body (read off
+its SDM body like the others: byte k is 0 or the data's byte at the
+control's low bits) covers; a scalar every lane reads alike is splatted by a
+broadcast form found by its bytes (VPBROADCASTB ...); a choice between two
+lanes is each masked by the test's lane; a bit field compared with a
+constant is the masked lane compared. The insertion controls (cbd ... cdx)
+and shufb are covered and proved this way. The tree cover repeats a value a
+plan uses twice (the splat, a mask): sharing them is open.
+
 **The domain crossing.** A float-domain form (ANDPS, XORPS, EXTRACTPS: the SSE
 forms the SDM names for packed or scalar single or double values) between
 integer forms costs a bypass cycle (`*x86-domain-bypass-cycles*`), which the

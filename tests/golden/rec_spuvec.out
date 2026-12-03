@@ -6,10 +6,28 @@ sf: 3 of 3 same
 sfh: 3 of 3 same
 sfi: 3 of 3 same
 sfhi: 3 of 3 same
+cg: 3 of 3 same
+mpy: 3 of 3 same
+mpyu: 3 of 3 same
+mpyi: 3 of 3 same
+mpyui: 3 of 3 same
+mpya: 3 of 3 same
+mpyh: 3 of 3 same
+mpyhh: 3 of 3 same
+mpyhha: 3 of 3 same
+mpyhhu: 3 of 3 same
+mpyhhau: 3 of 3 same
+xsbh: 3 of 3 same
+xshw: 3 of 3 same
+avgb: 3 of 3 same
 and: 3 of 3 same
 or: 3 of 3 same
 xor: 3 of 3 same
 andc: 3 of 3 same
+orc: 3 of 3 same
+nand: 3 of 3 same
+nor: 3 of 3 same
+eqv: 3 of 3 same
 andi: 3 of 3 same
 andhi: 3 of 3 same
 andbi: 3 of 3 same
@@ -26,9 +44,48 @@ ilhu: 3 of 3 same
 ila: 3 of 3 same
 iohl: 3 of 3 same
 selb: 3 of 3 same
+shli: 3 of 3 same
+shlhi: 3 of 3 same
+roti: 3 of 3 same
+rothi: 3 of 3 same
+rotmi: 3 of 3 same
+rothmi: 3 of 3 same
+rotmai: 3 of 3 same
+rotmahi: 3 of 3 same
+rotqbyi: 3 of 3 same
+shlqbyi: 3 of 3 same
+ceq: 3 of 3 same
+ceqh: 3 of 3 same
+ceqb: 3 of 3 same
+ceqi: 3 of 3 same
+ceqhi: 3 of 3 same
+ceqbi: 3 of 3 same
+cgt: 3 of 3 same
+cgth: 3 of 3 same
+  4A0CF718 ran 1 r24 FF00000000FF0000FFFF00FFFF0000FF/FF00000000FFFF00FFFF00FFFF0000FF
+cgtb: 2 of 3 same: DIFFERENT
+cgti: 3 of 3 same
+cgthi: 3 of 3 same
+  4E7D2575 ran 1 r117 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00/FFFF000000FF00FFFFFFFFFFFFFFFF00
+  4E69A3C7 ran 1 r71 FFFFFFFFFFFFFFFFFFFFFFFF00FF00FF/00FFFFFFFF00FFFFFFFFFFFF00FF00FF
+cgtbi: 1 of 3 same: DIFFERENT
+clgt: 3 of 3 same
+clgth: 3 of 3 same
+clgtb: 3 of 3 same
+clgti: 3 of 3 same
+clgthi: 3 of 3 same
+clgtbi: 3 of 3 same
 fi: 3 of 3 same
 fscrrd: 3 of 3 same
 fscrwr: 3 of 3 same
+lqd: 3 of 3 same
+lqx: 3 of 3 same
+lqa: 3 of 3 same
+lqr: 3 of 3 same
+stqd: 3 of 3 same
+stqx: 3 of 3 same
+stqa: 3 of 3 same
+stqr: 3 of 3 same
 br: 3 of 3 same
 bra: 3 of 3 same
 brsl: 3 of 3 same
@@ -56,5 +113,5 @@ brz recompiled against brnz interpreted: differs
 store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2, pc 00108, next run
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
-covered by isel, no variant fits the scratch registers: 0
-failures: 0
+covered by isel, no variant fits the scratch registers: 10 bg shufb cbd chd cwd cdd cbx chx cwx cdx
+failures: 2

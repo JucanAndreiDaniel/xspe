@@ -174,6 +174,12 @@
      throws NOT-LANES for a range outside lane K"
     (cond ((atom e) e)
           ((eq (car e) 'quote) e)
+          ;; a whole lane of V at a position the operands give ((* w idx)):
+          ;; PSHUFB's data operand, read whole by every lane
+          ((and (eq (car e) 'bit-field) (member (second e) vecs) (not (integerp (third e)))
+                (eql (fourth e) w) (consp (third e)) (eq (car (third e)) '*) (= (length (third e)) 3)
+                (eql (second (third e)) w))
+           `(lane-le ,w ,(second e) ,(x86-lane-rename (third (third e)) vecs k w)))
           ((and (eq (car e) 'bit-field) (member (second e) vecs))
            (unless (integerp (third e)) (throw 'not-lanes nil))
            (let ((q (- (third e) (* k w))) (r (fourth e)))
@@ -273,6 +279,15 @@
     "the width of lane KIND, or nil when KIND is no lane's"
     (case kind (:lane8 8) (:lane16 16) (:lane32 32) (:lane64 64) (t nil)))
 
+  (defun x86-whole-only-p (p body)
+    "is P in BODY only the register of (lane-le w P idx) forms?"
+    (labels ((walk (x)
+               (cond ((eq x p) nil)
+                     ((atom x) t)
+                     ((and (eq (car x) 'lane-le) (eq (third x) p)) (walk (fourth x)))
+                     (t (every #'walk (cdr x))))))
+      (and (mentions-p body (list p)) (walk body))))
+
   (defun x86-form-lanes (f)
     "-> ((w params body okinds) ...): the lane bodies of xmm form F, one per
      lane width at which its result is a lane map; X86-TILE-VARIANT puts
@@ -284,7 +299,10 @@
             (push (list w params body
                         (mapcar (lambda (p)
                                   (let ((o (find p ops :key #'first)))
-                                    (if (x86-imm-operand-p o) (list :imm (fourth o) :zext) (x86-lane-kind w))))
+                                    (cond ((x86-imm-operand-p o) (list :imm (fourth o) :zext))
+                                          ;; read only as a whole register, by lane index
+                                          ((x86-whole-only-p p body) :v128)
+                                          (t (x86-lane-kind w)))))
                                 params))
                   out))))))
 
@@ -336,6 +354,8 @@
      translation for a lane, a known value that fits for an immediate"
     (cond ((x86-lane-kind-width kind)
            (or (and (member expr leaves) t) (static-p expr) (x86-constant-lane-p expr)))
+          ;; a whole register a lane reads by index (X86-LANE-REGISTERS)
+          ((eq kind :v128) (and (member expr *x86-whole-leaves*) t))
           ((and (consp kind) (eq (car kind) :imm))
            (and (static-p expr)
                 (multiple-value-bind (lo hi) (const-range expr)
@@ -455,6 +475,24 @@
               (push `(if (,(if (eq op '>=) '< '>) ,a ,b) ,(fourth expr) ,(third expr)) out)))
           (when (and (eq (car expr) 'if) (= (length expr) 4) (eql (third expr) 0) (eql (fourth expr) (1- (ash 1 w))))
             (push `(logxor (if ,(second expr) ,(1- (ash 1 w)) 0) ,(1- (ash 1 w))) out))
+          ;; a lane of a whole register at an index below the lane count: the
+          ;; index with its top bit clear, a gather's spelling (PSHUFB's lane)
+          (when (and (eq (car expr) 'lane-le) (eql (second expr) w) (= w 8)
+                     (not (and (consp (fourth expr)) (eq (car (fourth expr)) 'logand) (eql (third (fourth expr)) 15))))
+            (multiple-value-bind (lo hi) (const-range (fourth expr))
+              (when (and lo (>= lo 0) (<= hi 15))
+                (push `(if (= (logand ,(fourth expr) 128) 128) 0 (lane-le 8 ,(third expr) (logand ,(fourth expr) 15))) out))))
+          ;; a bit field compared with a constant: the masked lane compared
+          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
+                     (eq (car (second expr)) '=) (consp (second (second expr)))
+                     (eq (car (second (second expr))) 'bit-field) (integerp (third (second expr)))
+                     (integerp (third (second (second expr)))) (integerp (fourth (second (second expr)))))
+            (destructuring-bind (x k m) (cdr (second (second expr)))
+              (push `(if (= (logand ,x ,(ash (1- (ash 1 m)) k)) ,(ash (third (second expr)) k)) ,(third expr) ,(fourth expr)) out)))
+          ;; a bit tested: the masked lane against 0
+          (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
+                     (eq (car (second expr)) 'logbitp) (integerp (second (second expr))))
+            (push `(if (= (logand ,(third (second expr)) ,(ash 1 (second (second expr)))) 0) ,(fourth expr) ,(third expr)) out))
           ;; a choice between two lanes: each masked by the test's all-ones lane
           (when (and (eq (car expr) 'if) (= (length expr) 4)
                      (not (and (member (third expr) (list 0 (1- (ash 1 w))))
@@ -477,7 +515,8 @@
     (cond ((null plan) nil)
           ((eq (car plan) :leaf)
            (let ((x (second plan)))
-             (cond ((not (x86-lane-kind-width kind)) plan)
+             (cond ((and (eq kind :v128) (assoc x args)) (cdr (assoc x args)))
+                   ((not (x86-lane-kind-width kind)) plan)
                    ((assoc x args) (cdr (assoc x args)))
                    ((x86-constant-lane-p x) (list :leaf (x86-lane-constant x w)))
                    (t (list :leaf `(vsplat ,w ,x))))))
@@ -547,7 +586,7 @@
                     (loop for tl in tiles
                           for f = (and (symbolp (getf tl :op)) (eq (getf tl :rkind) :v128)
                                        (equal (getf tl :okinds) '(:v128 :v128))
-                                       (null (getf tl :lanes)) (isa.x86:find-x86-form (getf tl :op)))
+                                       (not (getf tl :finite)) (isa.x86:find-x86-form (getf tl :op)))
                           for g = (and f (loop for (d c) in (list (getf tl :params) (reverse (getf tl :params)))
                                                when (x86-gather-tile-p f d c) return (list tl d c)))
                           when g collect g))))
@@ -568,9 +607,17 @@
           (loop for k below 16 collect (and (or (null only) (= k only)) (simp (x86-lane-field e (* 8 k) 8 vecs nil))))))))
 
   (defun x86-gather-tile-p (f data control)
-    "does form F's result byte k read byte k of CONTROL and bytes of DATA only?"
+    "does form F's result byte k read byte k of CONTROL and bytes of DATA only,
+     a DATA byte at a position the control gives (a gather, not a lane-wise form)?"
     (let ((bytes (x86-form-bytes f nil)))
       (and bytes
+           (some (lambda (b) (labels ((var (x) (cond ((atom x) nil)
+                                                       ((and (eq (car x) 'bit-field) (eq (second x) data)
+                                                             (not (integerp (third x))))
+                                                        t)
+                                                       (t (some #'var (cdr x))))))
+                               (var b)))
+                 bytes)
            (loop for k below 16 for b in bytes
                  always (labels ((ok (x)
                                    (cond ((atom x) t)
@@ -674,6 +721,58 @@
                                                          (getf tl :params)))))))))
                 (values best best-plan))))))))
 
+  (defun x86-lane-normal (x)
+    "a lane body with its LETs put in and its CONDs as IFs"
+    (cond ((or (atom x) (eq (car x) 'quote)) x)
+          ((and (member (car x) '(let let*)) (every #'consp (second x)))
+           (let ((body (car (last x))))
+             (dolist (b (reverse (second x))) (setq body (subst (second b) (first b) body)))
+             (x86-lane-normal body)))
+          ((eq (car x) 'cond)
+           (x86-lane-normal (reduce (lambda (clause rest) (if (eq (car clause) t) (second clause)
+                                                               `(if ,(car clause) ,(second clause) ,rest)))
+                                    (cdr x) :from-end t :initial-value 0)))
+          (t (cons (car x) (mapcar #'x86-lane-normal (cdr x))))))
+
+  (defun x86-iota-p (a w)
+    "-> :be or :le when A is the vector of lane indices of width W in that numbering"
+    (let ((n (floor 128 w)) (be 0) (le 0))
+      (dotimes (k n) (setq be (logior be (ash k (* w (- n 1 k)))) le (logior le (ash k (* w k)))))
+      (cond ((eql a be) :be) ((eql a le) :le) (t nil))))
+
+  (defvar *x86-whole-leaves* nil "the symbols standing for whole registers in a lane cover")
+
+  (defun x86-lane-registers (parts)
+    "PARTS, (w params body args), with each lane read (lane-le w V idx) at the
+     lane's own index (a parameter over the index vector) as a lane of V, a
+     parameter of its own; and each other V so read a symbol, -> the parts
+     and ((symbol . V) ...) for the whole registers"
+    (destructuring-bind (w params body args) parts
+      (let* ((n (floor 128 w)) (body (x86-lane-normal body))
+             (iotas (loop for p in params for a in args when (x86-iota-p a w) collect (cons p (x86-iota-p a w))))
+             (own nil) (whole nil))
+        (labels ((own-index-p (idx)
+                   (some (lambda (io) (if (eq (cdr io) :le) (eq idx (car io))
+                                          (equal idx `(- ,(1- n) ,(car io)))))
+                         iotas))
+                 (walk (x)
+                   (cond ((or (atom x) (eq (car x) 'quote)) x)
+                         ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params)))
+                          (if (own-index-p (fourth x))
+                              (or (cdr (assoc (third x) own :test #'equal))
+                                  (let ((v (intern (format nil "OWN~D" (length own)) :isel)))
+                                    (push (cons (third x) v) own) v))
+                              (list 'lane-le w
+                                    (or (cdr (assoc (third x) whole :test #'equal))
+                                        (let ((v (intern (format nil "WHOLE~D" (length whole)) :isel)))
+                                          (push (cons (third x) v) whole) v))
+                                    (walk (fourth x)))))
+                         (t (cons (car x) (mapcar #'walk (cdr x)))))))
+          (let ((b (walk body)))
+            (setq own (reverse own) whole (reverse whole))
+            (values (list w (append params (mapcar #'cdr own)) b (append args (mapcar #'car own)))
+                    (mapcar (lambda (c) (cons (cdr c) (car c))) whole)))))))
+
   (defun x86-lift-scalars (parts)
     "PARTS, (w params body args), with each value of the body that reads no
      lane and is not known at translation (a scalar of the registers, at
@@ -684,6 +783,7 @@
         (labels ((walk (x)
                    (cond ((or (atom x) (eq (car x) 'quote)) x)
                          ((and (not (mentions-p x params)) (not (static-p x))
+                               (not (mentions-p x *x86-whole-leaves*))
                                (let ((u (uwidth x))) (and u (<= u w))))
                           (or (cdr (assoc x lifted :test #'equal))
                               (let ((v (intern (format nil "S~D" (length lifted)) :isel)))
@@ -750,8 +850,16 @@
     (let ((parts (and (eq kind :v128)
                       (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
       (when (and parts (member (first parts) *x86-lane-widths*))
+        (multiple-value-bind (parts whole) (x86-lane-registers parts)
+        (let ((*x86-whole-leaves* (mapcar #'car whole)) (whole-plans nil))
+        ;; the whole registers, covered as such
+        (dolist (wv whole)
+          (multiple-value-bind (c plan) (cover (cdr wv) :v128 leaves memo)
+            (unless c (return-from x86-vec-lane-cover (values nil nil)))
+            (push (list (car wv) c plan) whole-plans)))
         (destructuring-bind (w params body args) (x86-lift-scalars parts)
-          (let ((total 0) (arg-plans nil))
+          (let ((total (reduce #'+ (mapcar #'second whole-plans)))
+                (arg-plans (mapcar (lambda (wp) (cons (first wp) (third wp))) whole-plans)))
             (loop for p in params for a in args
                   do (multiple-value-bind (c plan) (cover a :v128 leaves memo)
                        (unless c (return-from x86-vec-lane-cover (values nil nil)))
@@ -770,7 +878,9 @@
                            (*x86-lane-leaves* params)
                            (*x86-constant-lanes* (loop for p in params for a in args
                                                        when (integerp a) collect (cons p a)))
-                           (*uwidth-leaf* (lambda (x) (if (member x params) w (and outer-uwidth (funcall outer-uwidth x))))))
+                           (*uwidth-leaf* (lambda (x) (cond ((member x params) w)
+                                                            ((member x *x86-whole-leaves*) 128)
+                                                            (t (and outer-uwidth (funcall outer-uwidth x)))))))
                        ;; a memo of its own: the lane variables are leaves here only
                        (multiple-value-list (cover body (x86-lane-kind w) params (make-hash-table :test 'equal))))))
               (if (first lane-cost)
@@ -778,4 +888,4 @@
                           (let ((*x86-constant-lanes* (loop for p in params for a in args
                                                             when (integerp a) collect (cons p a))))
                             (x86-lane-plan-v128 (second lane-cost) (x86-lane-kind w) w arg-plans)))
-                  (values nil nil)))))))))
+                  (values nil nil)))))))))))
