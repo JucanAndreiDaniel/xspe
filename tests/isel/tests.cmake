@@ -136,3 +136,10 @@ xspe_eval_test(isel_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32.lisp)
 # prover refutes them too, isel_prove_a32); it has no golden file
 set_tests_properties(isel_a32 PROPERTIES DISABLED TRUE)
 xspe_eval_test(isel_prove_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/provea32.lisp)
+# the generic front's (src/isel/front.lisp) other clients on the x86-64 table: the SPU (128-bit
+# registers, the local store as a declared space) and A64 (the wide space, register 31, NZCV),
+# every covering checked on samples and proved
+xspe_eval_test(isel_spux86 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+    ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
+xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+    ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)

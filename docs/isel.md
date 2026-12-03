@@ -130,6 +130,10 @@ one front-end per pair:
   (`synth-strategy`). `ppu-x86-search` takes the strategy (`ppu-eg-search`
   and `ppu-synth-variants` are its e-graph and CEGIS calls); the MIPS and
   RV64 pairs search through it too;
+* `front.lisp`: the generic front of a DEFINSN guest on a host table, from
+  its declarations alone ("The generic front", below); the PowerPC, the SPU
+  and A64 on x86-64 are its clients (`ppcx86.lisp`, `spux86.lisp`,
+  `a64x86.lisp`);
 * `pair.lisp`: what a pair is when it declares nothing: a DEFINSN guest on
   a host table (`insn-pair-tilings`, `verify-insn-pair`,
   `prove-insn-pair`: each instruction with one result covered with the
@@ -289,6 +293,62 @@ searching again (`*ppu-x86-tilings*`): the kit's lowering went from about
 
 The plans become run-time emitters in the PPU recompiler, `src/rec`
 ([rec.md](rec.md)).
+
+### The generic front (`front.lisp`)
+
+What `ppcx86.lisp` did by hand for the PowerPC, `front.lisp` does for any
+guest from `defregs`, `defcontrol`, `defexceptions` and `defmem`
+([norm.md](norm.md)): `guest-search isa host` gives each instruction's
+variants `(cost guards writes assume)` as before.
+
+| A guest declares | The front makes of it |
+|---|---|
+| `defregs`: the `:role :gpr` file | `(:reg f)` leaves and `(:gpr f)` targets, at the file's width: 64 bits is a general register (`:i64`), 128 an XMM one (`:v128`) |
+| `defregs`: a single register | a slot: `(:slot s)` leaf, `(:slot s width)` target; its fields are bits of it, their writes one write |
+| `defregs`: another file | `(:rf F n)` leaves and targets |
+| `defregs`: `:scratch t` | writes dropped |
+| `defregs`: `:role :flags` | a slot whose writes a block's liveness may drop (below) |
+| `defregs`: `:zero`, and the numbers a body compares a register field with | a variant per special number (PowerPC's `(RA\|0)`, A64's 31), guards `(= rd 31)`, `(/= rd 31)` |
+| `defcontrol` | `PC` static, `npc` a slot; the step's `npc = pc + insn-bytes` first, so a branch chooses |
+| `defmem` | the flat memory, or a declared space (below) |
+
+A pair passes only what it leaves out: the PowerPC its slots without FPSCR
+and VSCR, and its FPRs under the name the recompiler knows (`:fpr-compat`).
+State the pair names no leaf for makes the instruction not native.
+
+**A declared space.** A guest's `(wmem-read n a)` (the wide space) and
+`(smem-read n a BITS)` (a space of 2^BITS bytes in the state) become the
+host's `(x86-smem n (wrap BITS a) SPACE)` and `(x86-sstore ...)`
+(`host-memory-model`, the table's `:space-read`, `:space-write`), SPACE
+`:wide` or BITS; each x86 form with a memory operand gives a third tile
+for it, `(:smem form)`, whose last operand is the space. The prover keeps
+each space's bytes apart from the others' and from the flat memory's. The
+guest's access to a space of 2^BITS bytes wraps at its end byte by byte;
+the host's is `[base + addr]` and does not, so a covering is proved only
+where the guest's access stays inside (the SPU's quadwords, at addresses
+masked to 16 bytes). The wide space's address is taken to its bits by a
+mask (ADD, AND, the access).
+
+**128-bit values.** An x86 form with XMM operands is a tile of kind
+`:v128`, priced by the cost model like any other; a value crosses between
+the classes only through forms the SDM has (MOVD, MOVQ, PEXTRD, EXTRACTPS,
+PINSRD). SIMP writes a lane map's lambda in one spelling (parameters in
+order of use, the body wrapped to the lane), so the guest's and the form's
+unify; a static value is a 128-bit leaf (a splatted immediate).
+
+**Flags.** A `:role :flags` register (A64's NZCV) is written like any slot,
+in a plan of its own. `guest-insn-flag-info` says which of them an
+instruction reads, writes and overwrites whole; `block-live-flags` walks a
+block backwards; `variant-for-live-flags` drops the writes of the dead
+ones: no host form, no cost. One form's carry or overflow as a value is the
+tile `(:cfout1 form)`, `(:ofout1 form)` (the form, SETB or SETO, MOVZX).
+
+`isel_spux86` and `isel_a64x86` print the plans, check each on samples,
+prove each write and refute mutants. Today 47 of the SPU's 199 instructions
+are covered (the lane arithmetic and logic, the immediates, the branches on
+a register's word); its loads and stores wait for the byte swap of 128 bits
+as one form (PSHUFB with a constant control), its compares and shifts for
+their spellings.
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 
