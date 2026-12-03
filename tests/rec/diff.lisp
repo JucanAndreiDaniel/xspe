@@ -469,6 +469,7 @@
     (rec-reset)
     (setq *rec-region-limit* 2048)
     (dotimes (k 4) (run-one k 0 100000))
+    (rec-say-cache)
     (setq *rec-region-limit* +code-size+)
     (host-write-string "under a region of 2 KiB: resets for the region ") (host-write-udec (- *rec-resets-region* r0))
     (host-write-string ", for the table ") (host-write-udec (- *rec-resets-table* t0))
