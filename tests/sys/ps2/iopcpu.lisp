@@ -8,14 +8,16 @@
 ;;;;  - it reads a register that is not modelled (it reads 0, counted);
 ;;;;  - it unmasks line 3, sets I_CTRL and SR's IEc and Im2, and spins until
 ;;;;    the handler of line 3 has run: the test raises the line while it
-;;;;    spins; the handler (a guest function the kernel calls on its stack)
-;;;;    counts, keeps its argument and clears the line in I_STAT, and the
-;;;;    program goes on with its registers as they were;
+;;;;    spins; the kernel clears the line in I_STAT and calls its handler (a
+;;;;    guest function, on the kernel's stack), which counts, keeps its
+;;;;    argument and clears the line too, and the program goes on with its
+;;;;    registers as they were;
 ;;;;  - a syscall comes back after itself with its code noted;
 ;;;;  - it returns 77 to the kernel.
 ;;;; Then: a function returning with a load in its delay slot gives the
 ;;;; loaded word; I_CTRL reads once and then 0, and without it a pending
-;;;; line does not reach the CPU; a line with no handler is masked.
+;;;; line does not reach the CPU; a line with no handler is acknowledged,
+;;;; nothing called.
 
 (in-package :sys.ps2)
 
@@ -94,14 +96,15 @@
   (iop-io-write32 #x1F801078 1)
   (check "I_CTRL on: it does" (ldb (byte 1 10) (aref (mips-cop0 *iop*) 13)) 1)
   (iop-io-write32 #x1F801070 (lognot 8))
-  ;; a line with no handler: masked, said
+  ;; a line with no handler: acknowledged, said
   (setq *iop-halt* 0)
   (put-iop (isa.mips:mips-assemble :r3000a '(spin (beq 0 0 spin) (sll 0 0 0)) #x80022000) #x22000)
   (iop-call-guest #x80022000 0 0 #x80040000 +iop-cont-test+)
   (setq *iop-imask* #x28)
   (iop-intc-raise 5)
   (iop-run 50)
-  (check "a line with no handler: masked, line 3's mask kept" *iop-imask* #x8)
+  (check "a line with no handler: acknowledged, the mask kept, counted" (list *iop-istat* *iop-imask* *iop-intr-nohandler*)
+         '(0 #x28 1))
   nil)
 
 (iopcpu-main)

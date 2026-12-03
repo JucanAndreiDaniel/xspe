@@ -4,7 +4,8 @@
 ;;;; IRX files made here (ELF32 MIPS of type #xFF80, a .iopmod section and
 ;;;; program, one PT_LOAD, a .rel.text of R_MIPS_32, 26, HI16 and LO16), their
 ;;;; code assembled for the r3000a model, loaded by IOP-LOAD-MODULE and
-;;;; started by IOP-START-MODULE on the IOP's R3000A:
+;;;; started by IOP-START-MODULE on the IOP's R3000A (in a thread, as modload
+;;;; starts them):
 ;;;;  - A's start registers its export table "testlib" 1.2 (loadcore's
 ;;;;    RegisterLibraryEntries), keeps what it returned, calls sysclib's
 ;;;;    strlen on a string of its data and keeps the length in its bss at
@@ -24,54 +25,6 @@
       (error "FAIL ~A: got ~S, want ~S" label got want)))
 
 (defun iop-ram (a) (ram-read32 (+ +iop-flat+ a)))
-
-;;; ---- an IRX file -----------------------------------------------------------------------------
-
-(defun v32 (v at x) (dotimes (i 4) (setf (aref v (+ at i)) (ldb (byte 8 (* 8 i)) x))))
-(defun v16 (v at x) (dotimes (i 2) (setf (aref v (+ at i)) (ldb (byte 8 (* 8 i)) x))))
-
-(defun make-irx (words data memsz relocs name version)
-  "an IRX: the image WORDS then the bytes DATA (filesz), MEMSZ in memory, RELOCS ((offset . type) ...)"
-  (let* ((filesz (+ (* 4 (length words)) (length data)))
-         (iopmod 116) (iopmod-size (+ 26 (length name) 1))
-         (image #x100) (rel (+ image (* 4 (ceiling filesz 4)))) (rel-size (* 8 (length relocs)))
-         (strtab (+ rel rel-size)) (names (format nil "~C.iopmod~C.text~C.rel.text~C.shstrtab~C"
-                                                 (code-char 0) (code-char 0) (code-char 0) (code-char 0) (code-char 0)))
-         (shoff (* 4 (ceiling (+ strtab (length names)) 4)))
-         (v (make-array (+ shoff (* 40 5)) :element-type '(unsigned-byte 8) :initial-element 0)))
-    ;; the ELF header: class 32, little-endian, type #xFF80, MIPS
-    (v32 v 0 #x464C457F) (setf (aref v 4) 1 (aref v 5) 1 (aref v 6) 1)
-    (v16 v 16 #xFF80) (v16 v 18 8) (v32 v 20 1) (v32 v 24 0) (v32 v 28 52) (v32 v 32 shoff)
-    (v16 v 40 52) (v16 v 42 32) (v16 v 44 2) (v16 v 46 40) (v16 v 48 5) (v16 v 50 4)
-    ;; programs: the .iopmod, the image
-    (v32 v 52 #x70000080) (v32 v 56 iopmod) (v32 v 68 iopmod-size) (v32 v 72 iopmod-size) (v32 v 80 4)
-    (v32 v 84 1) (v32 v 88 image) (v32 v 100 filesz) (v32 v 104 memsz) (v32 v 108 7) (v32 v 112 16)
-    ;; .iopmod: module info none, entry 0, gp, text, data and bss sizes, version, name
-    (v32 v iopmod #xFFFFFFFF) (v32 v (+ iopmod 4) 0) (v32 v (+ iopmod 8) #x8000)
-    (v32 v (+ iopmod 12) (* 4 (length words))) (v32 v (+ iopmod 16) (length data))
-    (v32 v (+ iopmod 20) (- memsz filesz)) (v16 v (+ iopmod 24) version)
-    (dotimes (i (length name)) (setf (aref v (+ iopmod 26 i)) (char-code (char name i))))
-    (loop for w in words for at from image by 4 do (v32 v at w))
-    (dotimes (i (length data)) (setf (aref v (+ image (* 4 (length words)) i)) (aref data i)))
-    (loop for (off . type) in relocs for at from rel by 8 do (v32 v at off) (v32 v (+ at 4) type))
-    (dotimes (i (length names)) (setf (aref v (+ strtab i)) (char-code (char names i))))
-    ;; sections: null, .iopmod, .text, .rel.text, .shstrtab
-    (flet ((sec (k nm type off size link info)
-             (let ((at (+ shoff (* 40 k))))
-               (v32 v at nm) (v32 v (+ at 4) type) (v32 v (+ at 16) off) (v32 v (+ at 20) size)
-               (v32 v (+ at 24) link) (v32 v (+ at 28) info) (v32 v (+ at 32) 4) (v32 v (+ at 36) (if (= type 9) 8 0)))))
-      (sec 1 1 #x70000080 iopmod iopmod-size 0 0)
-      (sec 2 9 1 image filesz 0 0)
-      (sec 3 15 9 rel rel-size 0 2)
-      (sec 4 25 3 strtab (length names) 0 0))
-    v))
-
-(defun put-file (v at)
-  "the file V at flat AT -> its size"
-  (dotimes (i (length v)) (mem-write 8 (+ at i) (aref v i)))
-  (length v))
-
-(defun bytes-of (s) (map 'vector #'char-code s))
 
 ;;; ---- the modules -----------------------------------------------------------------------------
 
@@ -162,15 +115,17 @@
   (check "testlib 1.2 known, 5 functions, its table" (let ((l (iop-lib-find #x74736574 #x0062696C 1)))
                                                        (list (aref *iop-lib-ver* l) (aref *iop-lib-count* l) (aref *iop-lib-table* l)))
          '(#x0102 5 #x10098))
-  (check "argv: m a bc" (list (iop-ram #xD000) (iop-ram #xD004) (iop-ram #xD008) (iop-ram #xD00C)
-                              (logand (iop-ram #xD104) #xFFFFFF))
-         (list #xD100 #xD102 #xD104 0 #x006362))
+  ;; its start ran in a thread of modload's (4096 bytes of stack from the top of memory), argv at the stack's top
+  (check "argv: m a bc" (list (iop-ram #x1FFE00) (iop-ram #x1FFE04) (iop-ram #x1FFE08) (iop-ram #x1FFE0C)
+                              (logand (iop-ram #x1FFF04) #xFFFFFF))
+         (list #x1FFF00 #x1FFF02 #x1FFF04 0 #x006362))
   (check "B loads: id 2, after A" (list (load-file (make-irx (b-words 1) #() #x74 *b-relocs* "testB" #x0101))
                                         (aref *iop-mod-base* 1))
          '(2 #x18100))
   (check "its stub of testlib's 4: j to A's add" (iop-ram #x18154) (logior #x08000000 (ash #x10048 -2)))
   (check "its stub of 9, past the table: jr ra still" (iop-ram #x1815C) #x03E00008)
   (check "B's start: 1, it does not stay" (start 2) 1)
+  (check "its memory given back" (iop-free-sizes 0) (- (- #x200000 #x10000) #x8100))
   (check "40 + 2 through A, and 9's stub returned what v0 held" (list (iop-ram #x1816C) (iop-ram #x18170)) '(42 #x77))
   (check "C imports testlib 2.1: it does not load" (load-file (make-irx (b-words 2) #() #x74 *b-relocs* "testC" #x0101))
          -200)

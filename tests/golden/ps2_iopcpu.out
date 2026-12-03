@@ -15,6 +15,6 @@ ok a load in the delay slot of the return: the loaded word
 ok I_CTRL: read once, then 0
 ok I_CTRL off: a pending line does not reach Cause.IP2
 ok I_CTRL on: it does
-iop: interrupt line 5 has no handler: masked
-ok a line with no handler: masked, line 3's mask kept
+iop: interrupt line 5 has no handler: acknowledged, nothing called (said once)
+ok a line with no handler: acknowledged, the mask kept, counted
 [exit 0]

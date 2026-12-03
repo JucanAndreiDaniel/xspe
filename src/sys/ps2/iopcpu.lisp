@@ -31,18 +31,27 @@
 ;;;;
 ;;;;   #x1000  the exception handler: the vector #x80000080 jumps there
 ;;;;   #x1004  a guest function the kernel called returned (IOP-CALL-GUEST)
+;;;;   #x1008  a thread's function returned: it exits (iopthr.lisp)
+;;;;   #x100C  a module's entry returned (iopk.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
 ;;;; A trap runs its function in Lisp, with a load in flight landed first, and
 ;;;; goes on where the function says: a library function returns to ra with
-;;;; its result in v0. Exceptions (iopk.lisp's handlers): an interrupt calls
-;;;; the handler of each pending line (*IOP-INTR-FUNC*, what intrman's
+;;;; its result in v0. Exceptions: an interrupt acknowledges each pending
+;;;; line in I_STAT and calls its handler (*IOP-INTR-FUNC*, what intrman's
 ;;;; RegisterIntrHandler sets) as a guest function, its argument in a0, on the
-;;;; kernel's interrupt stack, then returns to the interrupted code with its
-;;;; registers as they were; a line with no handler is masked and said. A
-;;;; syscall returns after itself with its code noted (no IOP library calls
-;;;; the kernel that way here).
+;;;; kernel's interrupt stack, as Play!'s IopBios.cpp does (a line with no
+;;;; handler is counted, said once); then the interrupted code goes on with
+;;;; its registers as they were, unless a handler readied a thread of a
+;;;; higher priority, which then runs (iopthr.lisp). A syscall returns after
+;;;; itself with its code noted (no IOP library calls the kernel that way
+;;;; here).
+;;;;
+;;;; Time: the IOP's clock (*IOP-CYCLES*) counts a cycle a step (an
+;;;; approximation, as the EE's: the R3000A's stalls are not modelled). With
+;;;; no thread to run the IOP idles: its clock goes on to the next thing due
+;;;; (a delay, iopthr.lisp), and an interrupt runs its handlers from there.
 
 (in-package :sys.ps2)
 
@@ -51,6 +60,8 @@
 (defconstant +iop-trap-end+ #x9000)
 (defconstant +iop-trap-exception+ #x1000)
 (defconstant +iop-trap-return+ #x1004)
+(defconstant +iop-trap-thread-exit+ #x1008) ; a thread's function returned (ExitThread)
+(defconstant +iop-trap-start-return+ #x100C) ; a module's entry returned (iopk.lisp)
 (defconstant +iop-trap-first-lib+ 16)    ; the first slot of the libraries' functions
 (defconstant +iop-intr-stack+ #x0000F000) ; the kernel's stack while an interrupt handler runs
 
@@ -177,13 +188,14 @@
 ;; the guest functions the kernel is calling, innermost last: what to do when each returns (IOP-GUEST-RETURNED)
 (defconstant +iop-cont-intr+ 1)          ; an interrupt handler: the next line's, or back to the interrupted code
 (defconstant +iop-cont-test+ 2)          ; a call of a test or of IOP-CALL: the IOP stops (*IOP-HALT*)
-(defconstant +iop-cont-start+ 3)         ; a module's entry (iopk.lisp): its result kept, then the IOP stops
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
-         (type (unsigned-byte 8) *iop-cont-depth* *iop-halt*)
+         (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
 (defparameter *iop-cont* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *iop-cont-depth* 0)
-(defparameter *iop-halt* 0)              ; 1: nothing to run (IOP-RUN returns)
+(defparameter *iop-halt* 0)              ; 1: the IOP stops (a test's call returned, or a fault): IOP-RUN returns
+(defparameter *iop-idle* 1)              ; 1: no thread runs and no handler: the CPU waits for an interrupt
+(defparameter *iop-intr-idle* 0)         ; 1: the interrupt being served came while the IOP idled
 (defparameter *iop-result* 0)            ; what the last call of IOP-CALL returned
 
 (defun iop-call-guest (addr a0 a1 sp kind)
@@ -194,7 +206,7 @@
     (say 0 "iop: the kernel's guest calls nest deeper than 8: the call of " (hex addr 8) " is not made")
     (return-from iop-call-guest nil))
   (setf (aref *iop-cont* *iop-cont-depth*) kind)
-  (setq *iop-cont-depth* (+ *iop-cont-depth* 1))
+  (setq *iop-cont-depth* (+ *iop-cont-depth* 1) *iop-idle* 0)
   (iop-set-gpr 4 a0) (iop-set-gpr 5 a1) (iop-set-gpr 31 +iop-trap-return+)
   (unless (= sp 0) (iop-set-gpr 29 sp))
   (mips-reset *iop* addr)
@@ -210,6 +222,9 @@
 (defparameter *iop-intr-func* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-arg* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-lines* 0)        ; the lines still to serve in this interrupt
+(declaim (type (unsigned-byte 32) *iop-intr-nohandler* *iop-intr-said*))
+(defparameter *iop-intr-nohandler* 0)    ; interrupts of a line with no handler
+(defparameter *iop-intr-said* 0)         ; the lines with no handler already said (a bit each)
 
 (defun iop-exc-save ()
   (dotimes (r 32) (setf (aref *iop-exc-ctx* r) (iop-gpr r)))
@@ -229,25 +244,49 @@
   (mips-reset *iop* pc)
   nil)
 
+(defun iop-intr-end ()
+  "the interrupt's handlers are done: a thread readied by them of a higher priority than the interrupted one runs
+   (it goes on later from where it was), else the interrupted code goes on; from idle, the best ready thread runs"
+  (setq *iop-in-intr* 0)
+  (if (= *iop-intr-idle* 1)
+      (progn (setq *iop-intr-idle* 0) (iop-schedule))
+      (let ((b (iop-best-ready)) (c *iop-cur*))
+        (if (and (/= b 0) (/= c 0) (< (aref *ithr-prio* b) (aref *ithr-prio* c)))
+            (progn (iop-thr-save-exc c) (iop-ready c 1) (iop-thr-load b))
+            (iop-exc-return (aref *iop-exc-ctx* 34)))))
+  nil)
+
 (defun iop-intr-next ()
-  "the next pending line of this interrupt with a handler: call it, or return to the interrupted code"
+  "the next pending line of this interrupt: acknowledged in I_STAT, its handler called (the kernel's own, for its
+   timer, in Lisp); with none left, the interrupt ends"
   (loop
     (when (= *iop-intr-lines* 0)
-      (iop-exc-return (aref *iop-exc-ctx* 34))
+      (iop-intr-end)
       (return))
     (let ((line 0))
       (declare (type (unsigned-byte 8) line))
       (loop while (not (logbitp line *iop-intr-lines*)) do (setq line (+ line 1)))
-      (setq *iop-intr-lines* (logand *iop-intr-lines* (lognot (ash 1 line))))
-      (if (= (aref *iop-intr-func* line) 0)
-          (progn
-            (setq *iop-imask* (logand *iop-imask* (lognot (ash 1 line))))
-            (iop-intc-update)
-            (say 0 "iop: interrupt line " (udec line) " has no handler: masked"))
-          (progn
-            (iop-call-guest (aref *iop-intr-func* line) (aref *iop-intr-arg* line) 0 +iop-intr-stack+
-                            +iop-cont-intr+)
-            (return)))))
+      (setq *iop-intr-lines* (logand *iop-intr-lines* (lognot (ash 1 line)))
+            *iop-istat* (logand *iop-istat* (lognot (ash 1 line))))
+      (iop-intc-update)
+      (cond ((= line +iop-kernel-timer-line+) (iop-kernel-timer))
+            ((= (aref *iop-intr-func* line) 0)
+             (setq *iop-intr-nohandler* (+ *iop-intr-nohandler* 1))
+             (unless (logbitp line *iop-intr-said*)
+               (setq *iop-intr-said* (logior *iop-intr-said* (ash 1 line)))
+               (say 0 "iop: interrupt line " (udec line) " has no handler: acknowledged, nothing called (said once)")))
+            (t (setq *iop-in-intr* 1)
+               (iop-call-guest (aref *iop-intr-func* line) (aref *iop-intr-arg* line) 0 +iop-intr-stack+
+                               +iop-cont-intr+)
+               (return)))))
+  nil)
+
+(defun iop-idle-interrupt ()
+  "an interrupt while the IOP idles: its handlers run from the kernel's stack, interrupts off at the CPU"
+  (setq *iop-intrs* (+ *iop-intrs* 1) *iop-intr-idle* 1 *iop-idle* 0
+        *iop-intr-lines* (logand *iop-istat* *iop-imask*))
+  (setf (aref (mips-cop0 *iop*) 12) 0)
+  (iop-intr-next)
   nil)
 
 (defun iop-exception ()
@@ -275,8 +314,7 @@
         (setq *iop-cont-depth* (- *iop-cont-depth* 1))
         (case kind
           (1 (iop-intr-next))
-          (3 (iop-module-started (iop-gpr 2)) (setq *iop-result* (iop-gpr 2) *iop-halt* 1))
-          (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1)))))
+          (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 
 (defun iop-trap (pc)
@@ -285,6 +323,8 @@
   (iop-land-load)
   (cond ((= pc +iop-trap-exception+) (iop-exception))
         ((= pc +iop-trap-return+) (iop-guest-returned))
+        ((= pc +iop-trap-thread-exit+) (iop-thread-ended 0))
+        ((= pc +iop-trap-start-return+) (iop-module-started (iop-gpr 2)))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))
              ;; slot 16 + 128 (library - 1) + function (iopk.lisp's IOP-LIB-TRAP)
              (if (< k 0)
@@ -298,8 +338,9 @@
 (defun iop-cpu-reset ()
   "the IOP at reset with the kernel's vector in place: interrupts off, nothing to run"
   (r3000a-reset *iop*)
-  (setq *iop-istat* 0 *iop-imask* 0 *iop-ictrl* 0 *iop-cont-depth* 0 *iop-halt* 1 *iop-intr-lines* 0
-        *iop-insns* 0 *iop-intrs* 0 *iop-syscalls* 0)
+  (setq *iop-istat* 0 *iop-imask* 0 *iop-ictrl* 0 *iop-cont-depth* 0 *iop-halt* 0 *iop-idle* 1
+        *iop-intr-idle* 0 *iop-intr-lines* 0 *iop-insns* 0 *iop-intrs* 0 *iop-syscalls* 0
+        *iop-intr-nohandler* 0 *iop-intr-said* 0)
   (dotimes (i 32) (setf (aref *iop-intr-func* i) 0))
   ;; the exception vector, #x80000080: j #x1000; nop
   (iop-bus-write 32 #x80 (logior #x08000000 (ash +iop-trap-exception+ -2)))
@@ -309,17 +350,23 @@
   nil)
 
 (defun iop-run (n)
-  "the IOP for N steps at most, a trap a step, until it stops (*IOP-HALT*) -> the steps run"
+  "the IOP for N of its cycles, a step a cycle (a trap a step), or until it stops (*IOP-HALT*); idle, its clock
+   goes on to the next thing due -> the steps run"
   (declare (type (unsigned-byte 32) n))
-  (let ((cpu *iop*) (k 0))
-    (declare (type (unsigned-byte 32) k))
+  (let ((cpu *iop*) (k 0) (end (+ *iop-cycles* n)))
+    (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) end))
     (setq *iop-bus* 1)
-    (loop while (and (< k n) (= *iop-halt* 0)) do
-      (let ((pc (logand (mips-pc cpu) #x1FFFFFFF)))
-        (if (and (>= pc +iop-trap-base+) (< pc +iop-trap-end+))
-            (iop-trap pc)
-            (r3000a-sys-step cpu)))
-      (setq k (+ k 1)))
+    (loop while (and (< *iop-cycles* end) (= *iop-halt* 0)) do
+      (when (>= *iop-cycles* *iop-next-wake*) (iop-intc-raise +iop-kernel-timer-line+))
+      (if (= *iop-idle* 1)
+          (cond ((and (logbitp 0 *iop-ictrl*) (/= (logand *iop-istat* *iop-imask*) 0)) (iop-idle-interrupt))
+                ((/= (iop-best-ready) 0) (iop-schedule))
+                (t (setq *iop-cycles* (min end (max *iop-next-wake* (+ *iop-cycles* 1))))))
+          (let ((pc (logand (mips-pc cpu) #x1FFFFFFF)))
+            (if (and (>= pc +iop-trap-base+) (< pc +iop-trap-end+))
+                (iop-trap pc)
+                (r3000a-sys-step cpu))
+            (setq k (+ k 1) *iop-cycles* (+ *iop-cycles* 1)))))
     (setq *iop-bus* 0 *iop-insns* (+ *iop-insns* k))
     k))
 
@@ -331,6 +378,6 @@
   (iop-call-guest addr a0 a1 sp +iop-cont-test+)
   (iop-run n)
   (if (= *iop-halt* 1)
-      *iop-result*
+      (progn (setq *iop-halt* 0) *iop-result*)
       (progn (say 0 "iop: the call of " (hex addr 8) " did not return in " (udec n) " steps")
              #xFFFFFFFF)))

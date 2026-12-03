@@ -17,12 +17,13 @@ ok its stub of testlib's 4: j to A's add
 ok its stub of 9, past the table: jr ra still
 iop: module 2's start returned 00000001
 ok B's start: 1, it does not stay
+ok its memory given back
 ok 40 + 2 through A, and 9's stub returned what v0 held
 iop: testC imports testlib 2.1: no library of that name and major version: the module does not load (-200)
 ok C imports testlib 2.1: it does not load
 iop: testD imports nolib 1.1: no library of that name and major version: the module does not load (-200)
 ok D imports nolib: it does not load
-iop: module 3 testA at 00018200, 32800 bytes
+iop: module 3 testA at 00018100, 32800 bytes
 ok A again: id 3
 iop: module 3's start returned 00000000
 ok its start: 0
