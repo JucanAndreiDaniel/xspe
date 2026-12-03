@@ -31,7 +31,7 @@
      giving it, called once when a strategy or the variant needs it) whose
      every write STRATEGY ((target expr assume guards-fn) -> cost and plan,
      a nil cost when it has none) plans"
-    (let ((variants nil))
+    (let ((variants nil) (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq)))
       (dolist (item (funcall front insn) (nreverse variants))
         (destructuring-bind (assume effects guards) item
           (let* ((writes nil) (cost 0) (ok t) (known :unset)

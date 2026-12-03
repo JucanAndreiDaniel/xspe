@@ -207,8 +207,23 @@
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
+  (defvar *uwidth-memo* nil
+    "UWIDTH's answers for the forms of the instruction being searched (an EQ hash table, or nil: none
+     kept), each with the *UWIDTH-LEAF*, *FIELD-WIDTHS* and *SIZED-FORMS* it was found under")
+
   (defun uwidth (x)
     "n when X is provably in [0, 2^n), else nil"
+    (if (and *uwidth-memo* (consp x))
+        (let ((m (gethash x *uwidth-memo*)))
+          (if (and m (eq (first m) *uwidth-leaf*) (eq (second m) *field-widths*) (eq (third m) *sized-forms*))
+              (fourth m)
+              (let ((v (uwidth-1 x)))
+                (setf (gethash x *uwidth-memo*) (list *uwidth-leaf* *field-widths* *sized-forms* v))
+                v)))
+        (uwidth-1 x)))
+
+  (defun uwidth-1 (x)
+    "UWIDTH, without the memo"
     (cond ((integerp x) (and (>= x 0) (integer-length x)))
           ((and *uwidth-leaf* (funcall *uwidth-leaf* x)))
           ((atom x) nil)

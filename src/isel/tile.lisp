@@ -458,9 +458,24 @@
   (defparameter *never-static* '(mem-read x86-mem x86-store mem-write)
     "forms whose value is not known when an instruction is translated")
 
+  (defvar *static-memo* nil
+    "STATIC-P's answers for the forms of the instruction being searched (an EQ hash table, or nil: none
+     kept), each with the *FIELD-WIDTHS*, *PURE-FNS* and *NEVER-STATIC* it was found under")
+
   (defun static-p (x)
     "is X known when the instruction is translated: built of its fields
      (*FIELD-WIDTHS*, with PC), constants and pure functions of them?"
+    (if (and *static-memo* (consp x))
+        (let ((m (gethash x *static-memo*)))
+          (if (and m (eq (first m) *field-widths*) (eq (second m) *pure-fns*) (eq (third m) *never-static*))
+              (fourth m)
+              (let ((v (static-p-1 x)))
+                (setf (gethash x *static-memo*) (list *field-widths* *pure-fns* *never-static* v))
+                v)))
+        (static-p-1 x)))
+
+  (defun static-p-1 (x)
+    "STATIC-P, without the memo"
     (cond ((integerp x) t)
           ((member x '(t nil)) t)
           ((symbolp x) (or (and (assoc x *field-widths*) t)
