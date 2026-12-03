@@ -1,0 +1,10 @@
+fuse diff (C vs Lisp): 50 dags; 0 dem diffs, 0 range diffs
+fuse cover imad tree: 1 (absorbed T)
+fuse cover imad shared: 3 (unabsorbed T)
+fuse cover lut3 cone: 1 (absorbed T)
+simplify dead-inner-wrap: T
+simplify lognot-mask: T
+simplify redundant-and-wrap: T
+simplify preserves-exact-cmp: T
+simplify preserves-rshift-wrap: T
+[exit 0]

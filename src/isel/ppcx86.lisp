@@ -200,10 +200,12 @@
     "print the plans as a file that sets *ppu-x86-tilings* (every symbol
      with its package)"
     (x86-mca-reset-fallback)
+    (when *p2-egraph-fuse-enabled*
+      (ensure-inferred-rules))
     (let ((ts (ppu-x86-search)) (*print-pretty* nil))
       (let ((summary (x86-mca-report-fallback)))
         (format t ";;;; ppcx86pl.lisp - the PPU -> x86-64 plans of this build (cmake/isplans.cmake). GENERATED.~%")
-        (format t ";;;; ~A~%" summary))
+        (format t ";;;; ~A; feg inferred rules: ~D~%" summary (length *feg-inferred-rules*)))
       (format t "(in-package :isel)~%")
       (let ((*package* (find-package :keyword)))
         (format t "(setq isel::*ppu-x86-tilings* '")
@@ -253,6 +255,8 @@
      (:gpr field), (:slot name width), (:store). STRATEGY: :cover, :egraph
      or :synth (SEARCH-VARIANTS; :synth plans no store, and its plans may
      hold the search's tiles)"
+    (when *p2-egraph-fuse-enabled*
+      (ensure-inferred-rules))
     (with-ppu-x86
       (let ((memos (make-hash-table :test 'equal))
             (*tile-source* (if (eq strategy :synth) (host-entry *isel-host* :search-tiles) *tile-source*)))

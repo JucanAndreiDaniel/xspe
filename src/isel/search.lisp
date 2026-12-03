@@ -23,7 +23,12 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(search-variants cover-strategy normal-cover-strategy egraph-strategy synth-strategy one-write-result
-            eg-tile *eg-rounds* *eg-limit*))
+            eg-tile *eg-rounds* *eg-limit* *p2-egraph-fuse-enabled* p2-feg-candidates))
+
+  (defvar *p2-egraph-fuse-enabled* t
+    "When non-nil, COVER-STRATEGY also tries FUSE-SIMPLIFY-DEMANDED and the
+     flat C e-graph (FEG-REWRITE-ALTS with SAT-proved Ruler rules), keeping
+     whichever plan has strictly lower cost (never worse than baseline cover).")
 
   (defun search-variants (insn front strategy)
     "-> INSN's variants (cost guards writes assume): each case of FRONT
@@ -55,13 +60,105 @@
     "the cover's kind of a write to TARGET: :effect for memory, else :i64"
     (if (eq (car target) :store) :effect :i64))
 
+  (defun p2-feg-op-p (x)
+    (and (consp x) (symbolp (car x))
+         (or (member (car x) '(+ - * logand logior logxor lognot wrap sext))
+             (and (eq (car x) 'ash) (= (length x) 3)
+                  (integerp (third x)) (>= (third x) 0) (< (third x) 64)))))
+
+  (defun p2-feg-wrap-p (x)
+    (and (consp x) (eq (car x) 'wrap) (= (length x) 3)
+         (member (second x) '(8 16 32 64))))
+
+  (defun p2-feg-clean-body (body rmemo)
+    "Inside a (wrap W body) modular cone, recursively rewrite any opaque
+     subexpressions (such as IF or :STATIC) via P2-FEG-REWRITE-TREE."
+    (cond
+      ((or (atom body) (eq (car body) 'quote) (eq (car body) 'byte)) body)
+      ((and (eq (car body) :static) (= (length body) 4))
+       (list :static (second body)
+             (p2-feg-rewrite-tree (third body) rmemo)
+             (p2-feg-rewrite-tree (fourth body) rmemo)))
+      ((keywordp (car body)) body)
+      ((p2-feg-op-p body)
+       (cons (car body) (mapcar (lambda (y) (p2-feg-clean-body y rmemo)) (cdr body))))
+      (t (p2-feg-rewrite-tree body rmemo))))
+
+  (defun p2-feg-rewrite-tree (expr &optional (rmemo (make-hash-table :test 'equal)))
+    "Recursively rewrite explicit modular (wrap W ...) subexpressions of EXPR
+     using the flat C e-graph (FEG-REWRITE-ALTS), never applying modular
+     identities to unwrapped exact-integer expressions."
+    (when (or (atom expr) (member (car expr) '(quote byte let let* lambda)))
+      (return-from p2-feg-rewrite-tree expr))
+    (when (and (keywordp (car expr)) (not (eq (car expr) :static)))
+      (return-from p2-feg-rewrite-tree expr))
+    (multiple-value-bind (hit found) (gethash expr rmemo)
+      (when found (return-from p2-feg-rewrite-tree hit)))
+    (let ((res
+           (cond
+             ((and (eq (car expr) :static) (= (length expr) 4))
+              (list :static (second expr)
+                    (p2-feg-rewrite-tree (third expr) rmemo)
+                    (p2-feg-rewrite-tree (fourth expr) rmemo)))
+             ((p2-feg-wrap-p expr)
+              (let* ((w (second expr))
+                     (cleaned (p2-feg-clean-body (third expr) rmemo))
+                     (alts (if (p2-feg-op-p cleaned)
+                               (feg-rewrite-alts cleaned :width w :rounds 4 :max-nodes 4096 :max-alts 4)
+                               (list cleaned))))
+                (list 'wrap w (or (first alts) cleaned))))
+             (t
+              (cons (car expr) (mapcar (lambda (y) (p2-feg-rewrite-tree y rmemo)) (cdr expr)))))))
+      (setf (gethash expr rmemo) res)
+      res))
+
+  (defun p2-feg-candidates (expr)
+    "Candidate rewritten forms of EXPR from the flat C e-graph: the recursively
+     rewritten tree plus top-level modular alternatives (deduplicated)."
+    (let ((out nil)
+          (rec (p2-feg-rewrite-tree expr)))
+      (unless (equal rec expr) (push rec out))
+      (cond
+        ((and (p2-feg-wrap-p rec) (p2-feg-op-p (third rec)))
+         (let ((w (second rec)))
+           (dolist (a (feg-rewrite-alts (third rec) :width w :rounds 4 :max-nodes 4096 :max-alts 4))
+             (let ((wa (list 'wrap w a)))
+               (unless (or (equal wa expr) (member wa out :test #'equal))
+                 (push wa out))))))
+        ((and (consp rec) (eq (car rec) :static) (= (length rec) 4))
+         (let ((test (second rec)) (ta (third rec)) (tb (fourth rec)))
+           (dolist (aa (p2-feg-candidates ta))
+             (let ((s (list :static test aa tb)))
+               (unless (or (equal s expr) (member s out :test #'equal))
+                 (push s out))))
+           (dolist (bb (p2-feg-candidates tb))
+             (let ((s (list :static test ta bb)))
+               (unless (or (equal s expr) (member s out :test #'equal))
+                 (push s out)))))))
+      (nreverse out)))
+
   (defun cover-strategy (memo)
     "the tree cover as a strategy: a write's expression (wrapped to 64 bits,
-     its static choices lifted) covered with the memo table MEMO"
+     its static choices lifted) covered with the memo table MEMO; when
+     *P2-EGRAPH-FUSE-ENABLED* is non-nil, also tries FUSE-SIMPLIFY-DEMANDED
+     and flat C e-graph rewrites, keeping the strictly cheapest plan."
     (lambda (target e assume guards)
       (declare (ignore assume guards))
-      (let ((store (eq (car target) :store)))
-        (cover (static-split (simp (if store e `(wrap 64 ,e)))) (write-kind target) nil memo))))
+      (let* ((store (eq (car target) :store))
+             (kind (write-kind target))
+             (expr (static-split (simp (if store e `(wrap 64 ,e))))))
+        (multiple-value-bind (best-c best-p) (cover expr kind nil memo)
+          (when *p2-egraph-fuse-enabled*
+            (let ((dexpr (fuse-simplify-demanded expr)))
+              (unless (equal dexpr expr)
+                (multiple-value-bind (dc dp) (cover dexpr kind nil memo)
+                  (when (and dc (or (null best-c) (< dc best-c)))
+                    (setq best-c dc best-p dp))))
+              (dolist (cand (p2-feg-candidates dexpr))
+                (multiple-value-bind (fc fp) (cover cand kind nil memo)
+                  (when (and fc (or (null best-c) (< fc best-c)))
+                    (setq best-c fc best-p fp))))))
+          (values best-c best-p)))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already

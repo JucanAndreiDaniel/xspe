@@ -84,6 +84,33 @@ if(XSPE_UCAS_DIR AND EXISTS ${XSPE_UCAS_DIR}/src/x86mca.c AND EXISTS ${XSPE_UCAS
     target_link_libraries(ctil_mca_diff PRIVATE m)
     add_test(NAME ctil_mca_diff COMMAND $<TARGET_FILE:ctil_mca_diff>)
 endif()
+# flat C e-graph, DAG fusion cover with demanded bits, and SAT-proved Ruler rule inference
+xspe_eval_test(isel_feg ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/feg.lisp)
+xspe_eval_test(isel_fuse ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fuse.lisp)
+xspe_eval_test(isel_rules ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/rules.lisp)
+add_executable(ctil_feg_test
+    ${PROJECT_SOURCE_DIR}/tests/ctil/feg_test.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/feg.c)
+target_compile_definitions(ctil_feg_test PRIVATE CTIL_FEG_STANDALONE)
+target_include_directories(ctil_feg_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
+target_compile_options(ctil_feg_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME ctil_feg_test COMMAND $<TARGET_FILE:ctil_feg_test>)
+add_executable(ctil_fuse_test
+    ${PROJECT_SOURCE_DIR}/tests/ctil/fuse_test.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/fuse.c)
+target_compile_definitions(ctil_fuse_test PRIVATE CTIL_FUSE_STANDALONE)
+target_include_directories(ctil_fuse_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
+target_compile_options(ctil_fuse_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(ctil_fuse_test PRIVATE m)
+add_test(NAME ctil_fuse_test COMMAND $<TARGET_FILE:ctil_fuse_test>)
+add_executable(ctil_rules_test
+    ${PROJECT_SOURCE_DIR}/tests/ctil/rules_test.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/rules.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/feg.c)
+target_compile_definitions(ctil_rules_test PRIVATE CTIL_RULES_STANDALONE CTIL_FEG_STANDALONE)
+target_include_directories(ctil_rules_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
+target_compile_options(ctil_rules_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME ctil_rules_test COMMAND $<TARGET_FILE:ctil_rules_test>)
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)

@@ -1,0 +1,12 @@
+feg equiv comm: T
+feg equiv sub-from-not: T
+feg equiv andn: T
+feg equiv shift-to-mul: T
+feg equiv const-fold-8: T
+feg equiv distinct: NIL
+feg rewrite andc: T
+feg rewrite not-add-1: T
+feg congruence xor-cancel: 0 (cost 0)
+feg const-fold-64: 100 (cost 0)
+feg scale-10k: ok (T)
+[exit 0]

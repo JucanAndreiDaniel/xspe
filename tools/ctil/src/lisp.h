@@ -349,6 +349,9 @@ L stream_string(L s); /* string output stream contents */
 void builtins_init(void);
 void sat_init(void); /* sat.c: the AIG and CDCL primitives */
 void mca_init(void); /* mca.c: the x86 block/DAG MCA cost primitives */
+void feg_init(void); /* feg.c: the flat-array C e-graph primitives */
+void fuse_init(void); /* fuse.c: DAG fusion cover, ranges, and demanded bits */
+void rules_init(void); /* rules.c: Ruler-style rule inference primitives */
 L std_output(void);
 
 /* ---- evaluator ----------------------------------------------------------- */
