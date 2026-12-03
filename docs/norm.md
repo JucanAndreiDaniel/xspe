@@ -478,6 +478,21 @@ its bus: `(defmem mips :order :le :addr-width 32 :bus mips-bus)` makes
 `(mem 32 a)` the call `(mips-bus-read32 (wrap 32 a))` (functions that
 return values already in the ISA's order; MIPS's `bus.lisp`).
 
+A space of an ISA's own, held in its state, is `:space BITS :slot ACCESSOR`:
+`(defmem spu :order :be :addr-width 18 :space 18 :slot spu-ls :instances 8)`
+makes `(mem 128 a)` the access `(smem-read spu-ls 18 128 a :be)` of the byte
+array `(spu-ls cpu)`, each byte's address wrapped to BITS (the SPU's 256 KiB
+local store). Either kind of declared space has a **write hook**,
+`<state>-mem-wrote` (or `:write-hook NAME`), called after each write with
+`(cpu addr nbytes)` (`(addr nbytes)` for the wide space, which no state
+holds): core defines it empty, and a recompiler whose guest keeps code in
+the space redefines it to drop the blocks written over. `:instances N` says
+how many states of the ISA a machine runs at once, each with its own space:
+what a table of code held in local memory is sized by. Both are read from
+`(core::find-mem state)`. isel sees neither hook nor array: CANON reads the
+accesses as `(wmem-read n a)` and `(smem-read n a BITS)`, and a host's table
+maps them to its own (docs/isel.md, "The generic front").
+
 **PowerPC once, two byte orders.** The PowerPC description is written
 with `mem`/`set-mem` and the model's `:endian` (`:big` for the Cell,
 `ppc64be`; `:little` for `ppc64le`), [PPCISA] Book I 1.10 and Book III's
