@@ -71,6 +71,20 @@ jobs:
           key: ccache-${{ matrix.machine }}-${{ github.sha }}
           restore-keys: ccache-${{ matrix.machine }}-
 
+      # Ubuntu's Vulkan headers are older than the code (vk_layout checks Vulkan 1.4's structures): the ones
+      # cpmfile.json pins, checked against its hash
+      - name: Fetch the pinned Vulkan headers
+        run: |
+          read -r repo version hash < <(python3 -c 'import json; v = json.load(open("cpmfile.json"))["vulkan-headers"]; print(v["repo"], v["version"], v["hash"])')
+          dir=.ci/cpm/vulkan-headers-$version
+          if [ ! -f "$dir/include/vulkan/vulkan.h" ]; then
+            mkdir -p "$dir"
+            curl -sSfL -o .ci/vkh.tar.gz "https://github.com/$repo/archive/$version.tar.gz"
+            echo "$hash  .ci/vkh.tar.gz" | sha512sum -c -
+            tar -xzf .ci/vkh.tar.gz -C "$dir" --strip-components=1 && rm .ci/vkh.tar.gz
+          fi
+          echo "VULKAN_INCLUDE=$PWD/$dir/include" >> "$GITHUB_ENV"
+
       - name: Configure the change and its base
         env:
           FULL_INPUT: ${{ github.event.inputs.full }}
@@ -81,7 +95,7 @@ jobs:
           # one with AVX10.1 clang 18 warns about -march=native's feature set, which the tests' -Werror refuses
           flags="-G Ninja -DCMAKE_C_COMPILER=clang-18 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXSPE_MACHINE=${{ matrix.machine }}
                  -DXSPE_VK_LIMITS=spec -DXSPE_WITH_SDL3=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache
-                 -DXSPE_NATIVE_CFLAGS=-march=x86-64-v3;-mtune=generic"
+                 -DXSPE_NATIVE_CFLAGS=-march=x86-64-v3;-mtune=generic -DXSPE_VULKAN_INCLUDE=$VULKAN_INCLUDE"
           full=""
           case "${{ github.event_name }}" in
             push) full="a push to ${{ github.ref_name }}" ;;
