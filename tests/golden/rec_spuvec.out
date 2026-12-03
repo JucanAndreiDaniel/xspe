@@ -54,4 +54,5 @@ brz recompiled against brnz interpreted: differs
 store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2, pc 00108, next run
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
+block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
 failures: 0

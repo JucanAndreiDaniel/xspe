@@ -2,8 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; One table per guest says what every x86-64 register is for inside its
-;;;; recompiled code (docs/rec.md); (define-regmap table) installs it, checks
-;;;; it, and makes the run-time tables the emitter reads. Roles:
+;;;; recompiled code (docs/rec.md); (define-regmap guest table) installs it
+;;;; for the guest GUEST (a keyword, as define-rec-guest names it), checks it, and makes the run-time
+;;;; tables the emitter reads. Guests that share a build share the roles
+;;;; every block's trampolines use (:membase, :context, :scratch,
+;;;; :vec-scratch): a second guest's table that differs there is refused,
+;;;; with both. Each keeps its own aliases (src/rec/guest.lisp). Roles:
 ;;;;
 ;;;;   :membase    guest memory: the base of the flat mapping of the guest's
 ;;;;               address space (a one-level page table); loads and stores
@@ -22,7 +26,51 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defvar *rec-regmap* nil "the guest's register map: ((role register...) ...)")
+  (defvar *rec-regmap* nil "the first guest's register map: ((role register...) ...), its shared roles every guest's")
+  (defvar *rec-regmaps* nil "((guest . map) ...), in the order the guests declared them")
+  (defvar *rec-guest-states* nil "((guest . state type) ...): each guest's state, whose DEFREGS and DEFCONTROL it is")
+
+  (defparameter *rec-shared-roles* '(:membase :context :scratch :vec-scratch)
+    "the roles every guest's blocks share: the trampolines and the emitter use them")
+
+  (defun guest-regmap (guest)
+    (or (cdr (assoc guest *rec-regmaps*)) (error "no register map for the guest ~S (define-regmap)" guest)))
+
+  (defun guest-regmap-numbers (guest role)
+    (mapcar #'host-reg-number (cdr (assoc role (guest-regmap guest)))))
+
+  (defun state-slot (state accessor)
+    "the slot of STATE's struct that ACCESSOR (STATE-SLOT) reads"
+    (let ((s (symbol-name accessor)) (p (concatenate 'string (symbol-name state) "-")))
+      (unless (and (> (length s) (length p)) (string= p (subseq s 0 (length p))))
+        (error "~S is not an accessor of ~S" accessor state))
+      (intern (subseq s (length p)) (symbol-package state))))
+
+  (defun guest-context (guest)
+    "what the emitter reads of GUEST, from its declarations: its GPR file
+     (DEFREGS :role :gpr; held in host GPRs only when 64 bits wide or less:
+     :gprs is then its count, else 0), the file named FPR if there is one,
+     its pc and npc (DEFCONTROL; slots the smallest unsigned of :addr-width
+     bits) and its map's aliases"
+    (let* ((state (or (cdr (assoc guest *rec-guest-states*))
+                      (error "the guest ~S has no :state (define-regmap)" guest)))
+           (gpr (or (find :gpr (find-regs state) :key #'rf-role)
+                    (error "~S declares no register file of role :gpr (DEFREGS)" state)))
+           (width (rf-width gpr))
+           (fpr (regs-file state 'fpr nil))
+           (c (find-control state))
+           (aw (getf c :addr-width)))
+      (unless (integerp width) (error "~S's GPR file has a width of the model's (~S): not yet" state width))
+      (list :state state
+            :gprs (if (<= width 64) (rf-count gpr) 0)
+            :gpr-bytes (floor width 8)
+            :gpr-slot (state-slot state (rf-slot gpr))
+            :fpr-slot (and fpr (state-slot state (rf-slot fpr)))
+            :pc-slot (state-slot state (car (getf c :pc)))
+            :npc-slot (state-slot state (car (getf c :npc)))
+            :pc-bytes (cond ((<= aw 8) 1) ((<= aw 16) 2) ((<= aw 32) 4) (t 8))
+            :insn-bytes (getf c :insn-bytes)
+            :aliases (guest-regmap-numbers guest :gpr-alias))))
 
   (defparameter *x86-gpr-names*
     '("RAX" "RCX" "RDX" "RBX" "RSP" "RBP" "RSI" "RDI" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15"))
@@ -46,7 +94,8 @@
   ;; call sequence's registers (rax: the callee's address and the result;
   ;; rdi: the argument) are scratch
   (defun check-regmap ()
-   (let ((gprs (append (regmap :membase) (regmap :context) (regmap :gpr-alias) (regmap :scratch))))
+   ;; a guest may have no GPR aliases (its GPRs wider than a host register)
+   (let ((gprs (append (regmap :membase) (regmap :context) (cdr (assoc :gpr-alias *rec-regmap*)) (regmap :scratch))))
     (unless (= (length (remove-duplicates (mapcar #'symbol-name gprs) :test #'string=)) (length gprs))
       (error "*rec-regmap*: a GPR has two roles"))
     (when (member "RSP" gprs :key #'symbol-name :test #'string=)
@@ -61,33 +110,49 @@
   "the number of the I-th register of ROLE (a constant)"
   (nth i (regmap-numbers role)))
 
-(defmacro define-regmap (table)
-  "install TABLE as the register map, check it, make its run-time tables"
-  (setq *rec-regmap* table)
-  (check-regmap)
-  `(progn
-     (eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *rec-regmap* ',table)
-       (check-regmap))
-     (define-regmap-tables)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun install-regmap (guest table)
+    "TABLE as GUEST's map: checked, and its shared roles those of the guests
+     before it -> t for the first guest (whose map gives the shared tables)"
+    (let ((first (or (null *rec-regmaps*) (eq (caar *rec-regmaps*) guest))))
+      ;; a guest installed again (at load, after its expansion) keeps its place
+      (let ((*rec-regmap* table)) (check-regmap))
+      (unless first
+        (dolist (role *rec-shared-roles*)
+          (unless (equal (mapcar #'symbol-name (cdr (assoc role table)))
+                         (mapcar #'symbol-name (cdr (assoc role (cdar *rec-regmaps*)))))
+            (error "define-regmap: ~S gives ~S the registers ~S, ~S gives it ~S: guests in one build share it"
+                   guest role (cdr (assoc role table)) (caar *rec-regmaps*) (cdr (assoc role (cdar *rec-regmaps*)))))))
+      (if (assoc guest *rec-regmaps*)
+          (setf (cdr (assoc guest *rec-regmaps*)) table)
+          (setq *rec-regmaps* (append *rec-regmaps* (list (cons guest table)))))
+      (when first (setq *rec-regmap* table))
+      first)))
+
+(defmacro define-regmap (guest table &key state)
+  "install TABLE as the register map of GUEST, whose state type is STATE,
+   check it; the first guest's makes the run-time tables of the shared roles"
+  (let ((first (install-regmap guest table)))
+    (setf *rec-guest-states* (cons (cons guest state) (remove guest *rec-guest-states* :key #'car)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (install-regmap ',guest ',table)
+         (setf *rec-guest-states* (cons (cons ',guest ',state) (remove ',guest *rec-guest-states* :key #'car))))
+       ,@(when first '((define-regmap-tables))))))
 
 (defmacro define-regmap-tables ()
-  (let ((aliases (regmap-numbers :gpr-alias)) (scratch (regmap-numbers :scratch)))
+  (let ((scratch (regmap-numbers :scratch)))
     `(progn
-       (defconstant +rec-nalias+ ,(length aliases))
        (defconstant +rec-nscratch+ ,(length scratch))
        ;; a bit per scratch register, to tell a temporary from an alias
        (defconstant +rec-scratch-mask+ ,(reduce #'logior (mapcar (lambda (r) (ash 1 r)) scratch)))
        ;; the callee-saved registers the trampoline saves, in push order
        (declaim (type (simple-array u8 (,(length *sysv-callee-saved*))) *rec-saved*)
-                (type (simple-array u8 (,(length aliases))) *rec-alias-regs*)
                 (type (simple-array u8 (,(length scratch))) *rec-scratch*))
        (defparameter *rec-saved*
          (make-array ,(length *sysv-callee-saved*) :element-type '(unsigned-byte 8)
                      :initial-contents ',(mapcar (lambda (s) (position s *x86-gpr-names* :test #'string=))
                                                  *sysv-callee-saved*)))
-       (defparameter *rec-alias-regs*
-         (make-array ,(length aliases) :element-type '(unsigned-byte 8) :initial-contents ',aliases))
        (defparameter *rec-scratch*
          (make-array ,(length scratch) :element-type '(unsigned-byte 8) :initial-contents ',scratch)))))
 

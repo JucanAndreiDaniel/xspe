@@ -13,18 +13,6 @@
 
 ;;; ---- the SPU as the recompiler's guest, as far as one instruction needs ----------
 
-(defmacro rec-state-off (slot)
-  `(slot-offset spu ,(intern (symbol-name slot) :isa.spu)))
-
-(defun rec-gpr-off (g)
-  (declare (type u8 g))
-  (+ (slot-offset spu gpr) (* 16 g)))
-(defun rec-pc-off () (slot-offset spu pc))
-(defun rec-npc-off () (slot-offset spu npc))
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  0)
-
 (define-rec-space spu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -47,22 +35,9 @@
   (defparameter *tilings*
     (append (remove-if-not #'cdr (isel:spu-x86-tilings)) (list (list 'isa.spu::stqd *store-variant*)))))
 
-(defmacro define-spu-emitters ()
-  (let ((defs nil) (cases nil))
-    (dolist (x *tilings*)
-      (destructuring-bind (name &rest variants) x
-        (unless (every #'variant-fits-p variants)
-          (error "~S: a variant does not fit the scratch registers" name))
-        (let ((insn (find-insn 'spu name))
-              (fn (intern (format nil "REC-NATIVE/~A" (symbol-name name)) :rec)))
-          (push (gen-emitter fn insn variants) defs)
-          (push `(,(insn-index insn) (,fn insn emit)) cases))))
-    `(progn
-       ,@(nreverse defs)
-       (defun rec-native (insn emit)
-         (declare (type u32 insn))
-         (case (spu-decode insn)
-           ,@(sort cases #'< :key #'car)
-           (t nil))))))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (x *tilings*)
+    (unless (every #'variant-fits-p (cdr x))
+      (error "~S: a variant does not fit the scratch registers" (car x)))))
 
-(define-spu-emitters)
+(define-rec-emitters :spu :isa spu :prefix rec :decode spu-decode :plans *tilings*)
