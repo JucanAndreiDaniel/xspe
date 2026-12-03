@@ -58,6 +58,8 @@ xspe_eval_test(isel_synth ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/synth.li
 xspe_eval_test(isel_synthnative ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/synthnative.lisp)
 # the evaluator's C versions of the e-graph's functions (ctil's src/egraph.c) against the Lisp
 xspe_eval_test(isel_egnative ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/egnative.lisp)
+# the evaluator's C versions of the prover's gates and bit vectors (ctil's src/blast.c) against the Lisp
+xspe_eval_test(isel_blastnative ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/blastnative.lisp)
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)

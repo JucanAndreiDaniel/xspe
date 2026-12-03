@@ -382,6 +382,43 @@ L eg_native_ematch(L fn, L args, L form);
 L eg_native_tmatch(L fn, L args, L form);
 /* synth.c's */
 L synth_native_enumerate(L fn, L args, L form);
+/* blast.c's: src/isel/prove.lisp's bit vectors and AIG gates */
+L blast_native_aig_and(L fn, L args, L form);
+L blast_native_aig_or(L fn, L args, L form);
+L blast_native_aig_xor(L fn, L args, L form);
+L blast_native_aig_mux(L fn, L args, L form);
+L blast_native_bit(L fn, L args, L form);
+L blast_native_const(L fn, L args, L form);
+L blast_native_trim(L fn, L args, L form);
+L blast_native_before(L fn, L args, L form);
+L blast_native_unsigned(L fn, L args, L form);
+L blast_native_input(L fn, L args, L form);
+L blast_native_low(L fn, L args, L form);
+L blast_native_sext(L fn, L args, L form);
+L blast_native_not(L fn, L args, L form);
+L blast_native_logic(L fn, L args, L form);
+L blast_native_add(L fn, L args, L form);
+L blast_native_neg(L fn, L args, L form);
+L blast_native_sub(L fn, L args, L form);
+L blast_native_mul(L fn, L args, L form);
+L blast_native_mux(L fn, L args, L form);
+L blast_native_eq(L fn, L args, L form);
+L blast_native_lt(L fn, L args, L form);
+L blast_native_zerop(L fn, L args, L form);
+L blast_native_shl_const(L fn, L args, L form);
+L blast_native_shr_const(L fn, L args, L form);
+L blast_native_shl_var(L fn, L args, L form);
+L blast_native_shr_var(L fn, L args, L form);
+L blast_native_integer_length(L fn, L args, L form);
+L blast_native_logcount(L fn, L args, L form);
+L blast_native_lits_equal(L fn, L args, L form);
+/* sat.c's graph, for blast.c */
+int sat_lit_ok(int64_t v);
+uint32_t sat_input(void);
+uint32_t sat_and(uint32_t a, uint32_t b);
+uint32_t sat_or(uint32_t a, uint32_t b);
+uint32_t sat_xor(uint32_t a, uint32_t b);
+uint32_t sat_mux(uint32_t s, uint32_t t, uint32_t e);
 /* special bindings from C */
 size_t special_mark(void);
 void special_bind(L sym, L val);
