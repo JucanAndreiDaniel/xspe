@@ -286,7 +286,10 @@ runs with (`--fs-root`, the disc, `--app-home`), so a state saved from one
 copy of the guest's files goes on in another; a file that cannot be reopened
 is said with the path tried and the guest's. A state from before (its magic
 `KITSTAT1`) names the saving run's host paths, reopened as they are, with a
-line saying so. The PS3 also checks its HLE function list: guest memory
+line saying so. The guest's clock (the timebase, which reads the host's
+monotonic clock) goes on from the one the state recorded, so a state saved
+before a reboot does not see time go back by the host's uptime; a state from
+before that (`KITSTAT2` or `KITSTAT1`) records no clock, and loading it says so. The PS3 also checks its HLE function list: guest memory
 holds the thunks and import stubs of the build that saved it, each trap index
 a position in that build's list, so the state records the list's count and
 hash, and a state from another list, or from before the list was recorded,

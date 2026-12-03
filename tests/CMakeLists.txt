@@ -238,7 +238,8 @@ xspe_lower_test(recurse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recurse.l
 xspe_lower_test(state ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.c)
 # a save state's open files: named by the guest's path, reopened under the fs root the state is loaded with; a
-# KITSTAT1 state's host paths still reopened; a file that cannot be is said with both paths
+# KITSTAT1 state's host paths still reopened; a file that cannot be is said with both paths; the guest's clock goes
+# on from the saved one
 xspe_lower_test(statefs ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.c)
 xspe_lower_test(condmod ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/condmod.lisp)
