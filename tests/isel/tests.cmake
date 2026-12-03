@@ -59,3 +59,10 @@ if(NOT XSPE_MIPS_BUS)
     xspe_eval_test(isel_mips ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS} ${XSPE_ISEL_MIPSMIPS}
         ${CMAKE_CURRENT_LIST_DIR}/mips.lisp)
 endif()
+# the generic front's (src/isel/front.lisp) other clients on the x86-64 table: the SPU (128-bit
+# registers, the local store as a declared space) and A64 (the wide space, register 31, NZCV),
+# every covering checked on samples and proved
+xspe_eval_test(isel_spux86 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+    ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
+xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+    ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)

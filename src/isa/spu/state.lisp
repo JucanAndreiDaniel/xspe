@@ -137,8 +137,9 @@
 (defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :align 4 :insn-bytes 4 :rel-base :pc)
 
 ;;; memory (topic 8): the 256 KiB local store is a per-SPU wrapping secondary
-;;; space, big-endian, 18-bit addresses, up to 6 SPU instances per Cell BE
-(defmem spu :order :be :addr-width 18 :space 18 :slot spu-ls :instances 6)
+;;; space, big-endian, 18-bit addresses. :instances is how many SPUs a machine
+;;; may run at once: the HLE pool's 8 slots (a game gets 6 on the console)
+(defmem spu :order :be :addr-width 18 :space 18 :slot spu-ls :instances 8)
 
 ;;; exceptions (topic 3): an invalid instruction halts the SPU with the
 ;;; invalid flag; the status is +spu-running+ alone while one runs (exec.lisp)
