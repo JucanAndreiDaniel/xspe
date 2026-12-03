@@ -24,8 +24,8 @@ ArbitrateUnlock, WaitProcessWideKeyAtomic, SignalProcessWideKey,
 WaitForAddress, SignalToAddress, WaitSynchronization (on threads). Their
 checks, results and their order are ScarletNX's (`svc.c`, `sync.c`, ported
 from Eden), with the process's defaults before an NPDM says: cores 0-3,
-priorities 4-63. IPC (src/sys/horizon/ipc, loaded inside this area before
-`dispatch.lisp`) adds ConnectToNamedPort and SendSyncRequest; its sessions
+priorities 4-63. IPC (src/sys/horizon/ipc, with the services of src/sys/horizon/service,
+loaded inside this area before `dispatch.lisp`) adds ConnectToNamedPort and SendSyncRequest; its sessions
 are handles of the kind `handle-session`, and CloseHandle frees one
 (`handle-closed`, which the IPC area defines again).
 

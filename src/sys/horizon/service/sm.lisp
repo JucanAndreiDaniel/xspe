@@ -6,7 +6,7 @@
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;;
-;;;; The interface is sm.swipc's (gen/ifaces.lisp). A name is 1 to 8
+;;;; The interface is sm.swipc's (src/sys/horizon/ipc/gen/ifaces.lisp). A name is 1 to 8
 ;;;; characters, NUL-padded, with nothing after the first NUL; another is
 ;;;; InvalidServiceName.
 ;;;;
@@ -31,7 +31,12 @@
 ;;;; SDK's own functions (no session): the kit has no such functions yet, so
 ;;;; a stand-in answers them too.
 
-(in-package :sys.horizon.ipc)
+(in-package :sys.horizon.service)
+
+;; the results: Switchbrew "Error codes", module 21, description << 9 | module
+(defconstant rc-sm-invalid-name #xC15)             ; 21-6 InvalidServiceName
+(defconstant rc-sm-not-registered #xE15)           ; 21-7 NotRegistered
+(defconstant rc-sm-not-allowed #x1015)             ; 21-8 NotAllowed
 
 (defun sm-name (a)
   "the 8 bytes of a name at A as sm reads them -> the word, or 0 for a name sm refuses"

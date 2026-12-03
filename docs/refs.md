@@ -230,7 +230,8 @@ they belong to.
   (its declarations and register allocation, GPL-3.0-or-later and
   GPL-2.0-or-later). `tools/sailscaf/parse.c` and
   `sailgen.h` are ScarletNX's `tools/sailgen` front end, copied unchanged.
-  Horizon's IPC (src/sys/horizon/ipc): `src/nx/hle/kernel/ipc.c` and
+  Horizon's IPC and services (src/sys/horizon/ipc, src/sys/horizon/service):
+  `src/nx/hle/kernel/ipc.c` and
   `ipc.h` (HIPC and CMIF parsed and answered, domains, sessions, the
   control requests), `src/nx/hle/services/sm.c` and `set.c` (ported from
   Eden's `sm.cpp` and `settings_server.cpp`, `system_settings_server.cpp`,

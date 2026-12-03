@@ -8,7 +8,7 @@
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2018, 2021 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;;
-;;;; The interfaces are set.swipc's (gen/ifaces.lisp).
+;;;; The interfaces are set.swipc's (src/sys/horizon/ipc/gen/ifaces.lisp).
 ;;;;
 ;;;;   * nn::settings::Language, 0 to 17, each with its LanguageCode (8
 ;;;;     characters, NUL-padded), the region of a console sold with it and
@@ -32,7 +32,10 @@
 ;;;; Not ported yet: the key code maps (GetKeyCodeMap 7 and 9, 4 KiB tables
 ;;;; for each layout): answered as a stub, counted and said once.
 
-(in-package :sys.horizon.ipc)
+(in-package :sys.horizon.service)
+
+;; the result: Switchbrew "Error codes", module 105, description << 9 | module
+(defconstant rc-set-language-out-of-range #x4E269) ; 105-625 LanguageOutOfRange
 
 (defconstant set-languages 18)
 (defconstant set-languages-v1 15)  ; GetAvailableLanguageCodes, from before 4.0.0
@@ -83,6 +86,7 @@
 (defparameter *set-speaker-auto-mute* 0)
 (defparameter *set-layout-set* 0)
 
+;; the IPC area's hook (src/sys/horizon/ipc/object.lisp), defined again
 (defun services-reset ()
   "the services' state as on a console fresh from the factory"
   (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-lock-screen* 0

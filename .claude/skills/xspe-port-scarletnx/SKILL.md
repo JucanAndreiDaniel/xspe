@@ -27,7 +27,8 @@ A table that ScarletNX keeps in a declaration file comes from that file at build
 the output stays out of git (`docs/design.md`, "Tables of another project"). The IPC interfaces are different. Git
 keeps their table, and the test `horizon_ipc_regen` (`XSPE_REGEN`) compares it with a new run of the generator.
 To add a service, add its `.swipc` file to `XSPE_SWIPCGEN_ARGS` (`cmake/horizon.cmake`), run the target
-`horizon_ipc_gen`, and write the bodies with `defservice` (`src/sys/horizon/ipc/README.md`).
+`horizon_ipc_gen`. Write the bodies with `defservice` in a file of `src/sys/horizon/service`
+(`service/README.md`).
 
 | Table | Input in ScarletNX | Generator | Output |
 | --- | --- | --- | --- |
