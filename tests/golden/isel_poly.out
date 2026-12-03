@@ -1,0 +1,16 @@
+poly diff (C vs Lisp): 60 cases, 0 diffs
+64-bit (a+b)^2 expanded (budget 1): proved
+64-bit (a+b)(a-b) = a^2-b^2 (budget 1): proved
+64-bit 2^63*(a^2+a) = 0 falling-factorial (budget 1): proved
+64-bit let-bound poly (budget 1): proved
+poly fast-path hits: 4
+64-bit 2^62*(a^2+a) = 0 (false): refuted
+undefined - undefined = 0 (false): refuted
+divrem vs CL: 160 of 160 checks agree
+euclidean truncate/rem (signed 8-bit): proved
+euclidean floor/mod (signed 8-bit): proved
+magic udiv16 by 3: proved
+magic udiv16 by 10: proved
+guarded divwu16 exact: proved
+guarded divwu16 off-by-1 (false): refuted
+[exit 0]

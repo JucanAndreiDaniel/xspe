@@ -1,0 +1,335 @@
+;;;; poly.lisp - exact modular polynomial identity prover mod 2^w
+;;;; (port of ucas src/stoch.c: poly_identity, ff_zero).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; ISA-neutral interface to ctil's C engine (tools/ctil/src/poly.c:
+;;;; %POLY-IDENTITY, %POLY-IDENTITY-INFO), with an exact Common Lisp
+;;;; reference for ECL (#-ctil) and differential testing.
+;;;;
+;;;; Expands two core-vocabulary expressions as multivariate polynomials mod
+;;;; 2^w (1 <= w <= 64) over their inputs and total opaque subterms. Returns
+;;;; T ONLY when the difference is provably 0 at every integer point mod 2^w
+;;;; (either identical monomials or falling-factorial divisibility via
+;;;; Stirling numbers). Never falsely refutes: returns NIL to let SAT decide.
+
+(in-package :isel)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(poly-identity-p poly-identity-info poly-lisp-identity-info
+            poly-encode-pair)))
+
+  (defparameter *poly-total-ops*
+    '(+ - * logand logior logxor lognot ash wrap sext ldb dpb
+      bswap rotl rotr clz ctz popcnt integer-length logcount
+      b2i carry-out add-overflow if min max abs
+      = /= < > <= >= zerop plusp minusp logbitp logtest
+      not null and or mem-read x86-mem bit-at byte the progn))
+
+  (defun poly-subst-raw (x raw-env)
+    "Substitute LET-bound variables in X using RAW-ENV so opaque atoms match
+     structurally even across LET bindings."
+    (cond
+      ((symbolp x)
+       (let ((hit (assoc x raw-env)))
+         (if hit (cdr hit) x)))
+      ((atom x) x)
+      ((member (car x) '(quote byte)) x)
+      ((member (car x) '(let let*))
+       (let ((cur raw-env))
+         (dolist (b (second x))
+           (let* ((var (if (consp b) (car b) b))
+                  (init (if (consp b) (second b) nil))
+                  (sv (poly-subst-raw init (if (eq (car x) 'let*) cur raw-env))))
+             (push (cons var sv) cur)))
+         (poly-subst-raw (car (last (cddr x))) cur)))
+      (t (cons (car x) (mapcar (lambda (y) (poly-subst-raw y raw-env)) (cdr x))))))
+
+  (defun poly-total-p (x &optional (depth 0))
+    "Return T iff core expression X is guaranteed total (defined on all inputs,
+     no UNDEFINED, no division by 0 or symbolic divisor)."
+    (when (> depth 200) (return-from poly-total-p nil))
+    (cond
+      ((integerp x) t)
+      ((or (null x) (eq x t)) t)
+      ((symbolp x) t)
+      ((atom x) nil)
+      ((eq (car x) 'quote) t)
+      ((and (keywordp (car x))
+            (member (car x) '(:reg :slot :rf :fpr :flag :imm)))
+       (every (lambda (y) (poly-total-p y (1+ depth))) (cdr x)))
+      ((not (symbolp (car x))) nil)
+      ((string= (symbol-name (car x)) "UNDEFINED") nil)
+      ((member (car x) '(mod floor truncate rem))
+       (and (= (length x) 3)
+            (integerp (third x))
+            (/= (third x) 0)
+            (poly-total-p (second x) (1+ depth))))
+      ((member (car x) '(let let*))
+       (and (consp (cdr x)) (listp (second x)) (cddr x)
+            (every (lambda (b)
+                     (or (symbolp b)
+                         (and (consp b) (symbolp (car b))
+                              (poly-total-p (second b) (1+ depth)))))
+                   (second x))
+            (every (lambda (f) (poly-total-p f (1+ depth))) (cddr x))))
+      ((or (member (car x) *poly-total-ops*)
+           (let ((nm (symbol-name (car x))))
+             (or (string= nm "MEM-READ") (string= nm "X86-MEM")
+                 (and (> (length nm) 13) (string= (subseq nm 0 13) "HOST-MEM-READ")))))
+       (every (lambda (y) (poly-total-p y (1+ depth))) (cdr x)))
+      (t nil)))
+
+  (defun poly-encode-pair (a b width)
+    "Encode core expressions A and B for modular polynomial comparison mod 2^WIDTH.
+     Returns (values pa pb) or (values nil nil) if non-total or unsupported."
+    (when (or (< width 1) (> width 64))
+      (return-from poly-encode-pair (values nil nil)))
+    (let ((tab (make-hash-table :test 'equal))
+          (next-id 0))
+      (labels ((intern-atom (raw-x)
+                 (unless (poly-total-p raw-x)
+                   (return-from poly-encode-pair (values nil nil)))
+                 (let ((hit (gethash raw-x tab)))
+                   (if hit
+                       (list :var hit)
+                       (let ((id next-id))
+                         (incf next-id)
+                         (setf (gethash raw-x tab) id)
+                         (list :var id)))))
+               (nest-bin (op items)
+                 (let ((acc (first items)))
+                   (dolist (it (cdr items) acc)
+                     (setq acc (list op acc it)))))
+               (enc (x env raw-env depth)
+                 (when (> depth 300)
+                   (return-from poly-encode-pair (values nil nil)))
+                 (cond
+                   ((integerp x) (ldb (byte width 0) x))
+                   ((symbolp x)
+                    (let ((hit (assoc x env)))
+                      (if hit (cdr hit) (intern-atom x))))
+                   ((atom x) (return-from poly-encode-pair (values nil nil)))
+                   ((and (eq (car x) 'the) (= (length x) 3))
+                    (enc (third x) env raw-env (1+ depth)))
+                   ((and (eq (car x) 'progn) (cdr x))
+                    (dolist (f (butlast (cdr x)))
+                      (unless (poly-total-p (poly-subst-raw f raw-env))
+                        (return-from poly-encode-pair (values nil nil))))
+                    (enc (car (last (cdr x))) env raw-env (1+ depth)))
+                   ((member (car x) '(let let*))
+                    (unless (and (consp (cdr x)) (listp (second x)) (cddr x))
+                      (return-from poly-encode-pair (values nil nil)))
+                    (let ((cur-e env) (cur-r raw-env))
+                      (dolist (bd (second x))
+                        (let* ((var (if (consp bd) (car bd) bd))
+                               (init (if (consp bd) (second bd) 0))
+                               (use-e (if (eq (car x) 'let*) cur-e env))
+                               (use-r (if (eq (car x) 'let*) cur-r raw-env))
+                               (ev (enc init use-e use-r (1+ depth)))
+                               (rv (poly-subst-raw init use-r)))
+                          (push (cons var ev) cur-e)
+                          (push (cons var rv) cur-r)))
+                      (enc (car (last (cddr x))) cur-e cur-r (1+ depth))))
+                   ((eq (car x) '+)
+                    (cond ((null (cdr x)) 0)
+                          ((null (cddr x)) (enc (second x) env raw-env (1+ depth)))
+                          (t (nest-bin :add (mapcar (lambda (y) (enc y env raw-env (1+ depth))) (cdr x))))))
+                   ((eq (car x) '*)
+                    (cond ((null (cdr x)) 1)
+                          ((null (cddr x)) (enc (second x) env raw-env (1+ depth)))
+                          (t (nest-bin :mul (mapcar (lambda (y) (enc y env raw-env (1+ depth))) (cdr x))))))
+                   ((eq (car x) '-)
+                    (cond ((= (length x) 2)
+                           (list :neg (enc (second x) env raw-env (1+ depth))))
+                          ((>= (length x) 3)
+                           (nest-bin :sub (mapcar (lambda (y) (enc y env raw-env (1+ depth))) (cdr x))))
+                          (t (return-from poly-encode-pair (values nil nil)))))
+                   ((and (eq (car x) 'lognot) (= (length x) 2))
+                    (list :not (enc (second x) env raw-env (1+ depth))))
+                   ((and (eq (car x) 'ash) (= (length x) 3)
+                         (integerp (third x)) (>= (third x) 0))
+                    (let ((k (third x)))
+                      (if (>= k width)
+                          (progn
+                            (unless (poly-total-p (poly-subst-raw (second x) raw-env))
+                              (return-from poly-encode-pair (values nil nil)))
+                            0)
+                          (list :shl (enc (second x) env raw-env (1+ depth)) k))))
+                   ((and (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)))
+                    (if (>= (second x) width)
+                        (list :wrap (second x) (enc (third x) env raw-env (1+ depth)))
+                        (intern-atom (poly-subst-raw x raw-env))))
+                   ((and (eq (car x) 'sext) (= (length x) 3) (integerp (second x)))
+                    (if (>= (second x) width)
+                        (list :sext (second x) (enc (third x) env raw-env (1+ depth)))
+                        (intern-atom (poly-subst-raw x raw-env))))
+                   (t
+                    (intern-atom (poly-subst-raw x raw-env))))))
+        (let ((pa (enc a nil nil 0))
+              (pb (enc b nil nil 0)))
+          (values pa pb)))))
+
+  ;; ---- Common Lisp exact reference (for #-ctil ECL and C-vs-Lisp diff) ----
+
+  (defparameter *poly-stirling* nil)
+  (defparameter *poly-fact* nil)
+
+  (defun poly-ensure-stirling ()
+    (unless *poly-fact*
+      (let ((s (make-array 4096 :initial-element 0))
+            (f (make-array 64 :initial-element 0))
+            (m64 (1- (ash 1 64))))
+        (setf (svref s 0) 1)
+        (loop for k from 1 to 63 do
+          (loop for j from 1 to k do
+            (setf (svref s (+ (* k 64) j))
+                  (logand (+ (* j (svref s (+ (* (1- k) 64) j)))
+                             (svref s (+ (* (1- k) 64) (1- j))))
+                          m64))))
+        (setf (svref f 0) 1)
+        (loop for j from 1 to 63 do
+          (setf (svref f j) (logand (* (svref f (1- j)) j) m64)))
+        (setq *poly-stirling* s *poly-fact* f))))
+
+  (defun poly-lisp-norm (terms mask)
+    (let ((ht (make-hash-table :test 'equal))
+          (out nil))
+      (dolist (tm terms)
+        (let ((k (car tm)) (c (logand (cdr tm) mask)))
+          (when (/= c 0)
+            (setf (gethash k ht) (logand (+ (gethash k ht 0) c) mask)))))
+      (maphash (lambda (k c)
+                 (let ((v (logand c mask)))
+                   (when (/= v 0) (push (cons k v) out))))
+               ht)
+      out))
+
+  (defun poly-lisp-mul (pa pb mask maxv maxe)
+    (let ((raw nil))
+      (dolist (ta pa)
+        (dolist (tb pb)
+          (let ((c (logand (* (cdr ta) (cdr tb)) mask)))
+            (when (/= c 0)
+              (let ((ne (make-list maxv :initial-element 0)))
+                (loop for i below maxv
+                      for ea in (car ta) for eb in (car tb)
+                      for s = (+ ea eb) do
+                        (when (> s maxe) (return-from poly-lisp-mul :fail))
+                        (setf (nth i ne) s))
+                (push (cons ne c) raw))))))
+      (let ((res (poly-lisp-norm raw mask)))
+        (if (> (length res) 4096) :fail res))))
+
+  (defun poly-lisp-ff-zero (diff mask maxv)
+    (poly-ensure-stirling)
+    (let ((ff-raw nil))
+      (dolist (tm diff)
+        (let* ((exps (car tm)) (mc (cdr tm))
+               (jv (mapcar (lambda (e) (if (> e 0) 1 0)) exps)))
+          (loop
+            (let ((tc mc))
+              (loop for e in exps for j in jv do
+                (setq tc (logand (* tc (svref *poly-stirling* (+ (* e 64) j))) mask)))
+              (when (/= tc 0)
+                (push (cons (copy-list jv) tc) ff-raw)
+                (when (> (length ff-raw) (* 64 4096))
+                  (return-from poly-lisp-ff-zero nil))))
+            (let ((advanced nil))
+              (loop for k below maxv
+                    for e in exps do
+                      (when (> e 0)
+                        (if (< (nth k jv) e)
+                            (progn (incf (nth k jv)) (setq advanced t) (return))
+                            (setf (nth k jv) 1))))
+              (unless advanced (return))))))
+      (let ((ff (poly-lisp-norm ff-raw mask)))
+        (when (> (length ff) 4096) (return-from poly-lisp-ff-zero nil))
+        (every (lambda (tm)
+                 (let ((c (cdr tm)))
+                   (dolist (j (car tm))
+                     (setq c (logand (* c (svref *poly-fact* j)) mask)))
+                   (= c 0)))
+               ff))))
+
+  (defun poly-lisp-identity-info (pa pb width)
+    "Common Lisp reference for %POLY-IDENTITY-INFO (matches tools/ctil/src/poly.c)."
+    (when (or (< width 1) (> width 64)) (return-from poly-lisp-identity-info nil))
+    (let* ((maxv 16) (maxe 63)
+           (mask (1- (ash 1 width)))
+           (zero-e (make-list maxv :initial-element 0))
+           (atoms nil))
+      (labels ((intern-v (id)
+                 (let ((pos (position id atoms)))
+                   (or pos
+                       (if (>= (length atoms) maxv)
+                           (return-from poly-lisp-identity-info nil)
+                           (let ((idx (length atoms)))
+                             (setq atoms (append atoms (list id)))
+                             idx)))))
+               (pconst (c)
+                 (let ((v (logand c mask)))
+                   (if (= v 0) nil (list (cons zero-e v)))))
+               (padd (x y s)
+                 (let ((res (poly-lisp-norm
+                             (append x (mapcar (lambda (tm) (cons (car tm) (logand (* (cdr tm) s) mask))) y))
+                             mask)))
+                   (if (> (length res) 4096)
+                       (return-from poly-lisp-identity-info nil)
+                       res)))
+               (exp-node (e)
+                 (cond
+                   ((integerp e) (pconst e))
+                   ((not (consp e)) (return-from poly-lisp-identity-info nil))
+                   ((eq (car e) :var)
+                    (let* ((idx (intern-v (second e)))
+                           (ev (copy-list zero-e)))
+                      (setf (nth idx ev) 1)
+                      (list (cons ev 1))))
+                   ((eq (car e) :neg) (padd nil (exp-node (second e)) mask))
+                   ((eq (car e) :not) (padd (pconst mask) (exp-node (second e)) mask))
+                   ((eq (car e) :add) (padd (exp-node (second e)) (exp-node (third e)) 1))
+                   ((eq (car e) :sub) (padd (exp-node (second e)) (exp-node (third e)) mask))
+                   ((eq (car e) :mul)
+                    (let ((r (poly-lisp-mul (exp-node (second e)) (exp-node (third e)) mask maxv maxe)))
+                      (if (eq r :fail) (return-from poly-lisp-identity-info nil) r)))
+                   ((eq (car e) :shl)
+                    (let ((k (third e)))
+                      (when (or (< k 0) (>= k 64)) (return-from poly-lisp-identity-info nil))
+                      (let ((r (poly-lisp-mul (exp-node (second e))
+                                              (pconst (if (>= k width) 0 (ash 1 k)))
+                                              mask maxv maxe)))
+                        (if (eq r :fail) (return-from poly-lisp-identity-info nil) r))))
+                   ((member (car e) '(:wrap :sext))
+                    (if (>= (second e) width)
+                        (exp-node (third e))
+                        (return-from poly-lisp-identity-info nil)))
+                   (t (return-from poly-lisp-identity-info nil))))
+               (pdeg (p)
+                 (let ((d 0))
+                   (dolist (tm p d)
+                     (let ((s (reduce #'+ (car tm))))
+                       (when (> s d) (setq d s)))))))
+        (let* ((ea (exp-node pa))
+               (eb (exp-node pb))
+               (deg (max (pdeg ea) (pdeg eb)))
+               (diff (padd ea eb mask)))
+          (cond
+            ((null diff) (list :identical deg (length atoms)))
+            ((poly-lisp-ff-zero diff mask maxv) (list :falling-factorial deg (length atoms)))
+            (t nil))))))
+
+  (defun poly-identity-info (a b width)
+    "Check whether core expressions A and B are identically equal mod 2^WIDTH.
+     Returns (:identical deg natoms), (:falling-factorial deg natoms), or NIL."
+    (multiple-value-bind (pa pb) (poly-encode-pair a b width)
+      (when (and pa pb)
+        #+ctil (%poly-identity-info pa pb width)
+        #-ctil (poly-lisp-identity-info pa pb width))))
+
+  (defun poly-identity-p (a b width)
+    "Return T iff core expressions A and B are provably equal mod 2^WIDTH for
+     every integer value of their variables and total subterms."
+    (multiple-value-bind (pa pb) (poly-encode-pair a b width)
+      (when (and pa pb)
+        #+ctil (%poly-identity pa pb width)
+        #-ctil (not (null (poly-lisp-identity-info pa pb width))))))

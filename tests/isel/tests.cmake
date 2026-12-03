@@ -111,6 +111,15 @@ target_compile_definitions(ctil_rules_test PRIVATE CTIL_RULES_STANDALONE CTIL_FE
 target_include_directories(ctil_rules_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
 target_compile_options(ctil_rules_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
 add_test(NAME ctil_rules_test COMMAND $<TARGET_FILE:ctil_rules_test>)
+# prover extensions: modular polynomial identity mod 2^w (poly.c) & restoring udivrem (sat.c)
+xspe_eval_test(isel_poly ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/poly.lisp)
+add_executable(ctil_poly_test
+    ${PROJECT_SOURCE_DIR}/tests/ctil/poly_test.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/poly.c)
+target_compile_definitions(ctil_poly_test PRIVATE CTIL_POLY_STANDALONE)
+target_include_directories(ctil_poly_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
+target_compile_options(ctil_poly_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME ctil_poly_test COMMAND $<TARGET_FILE:ctil_poly_test>)
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)

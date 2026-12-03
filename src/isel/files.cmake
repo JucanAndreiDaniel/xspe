@@ -25,6 +25,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/symexec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/poly.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/feg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fuse.lisp

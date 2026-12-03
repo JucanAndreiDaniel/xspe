@@ -711,6 +711,104 @@ DEF(p_aig_stats)
 	return list3(mk_int64(G.n), mk_int64(last_conflicts), mk_int64(last_decisions));
 }
 
+/* (%aig-udivrem a-vec b-vec) -> (q-vec . rem-vec), unsigned LSB-first vectors.
+ * Restoring division bit-blaster (port of ucas/src/sat.c:w_udivrem). */
+static void aig_read_vec(L seq, lit **out, int *len, L form)
+{
+	int n, i;
+	lit *v;
+	if (seq->kind == K_VEC) {
+		n = (int)seq->u.vec.n;
+		v = xmalloc((size_t)(n ? n : 1) * sizeof *v);
+		for (i = 0; i < n; i++)
+			v[i] = lit_arg(seq->u.vec.p[i], form);
+	} else {
+		L cur = seq;
+		n = list_length(seq);
+		if (n < 0)
+			ctil_error(form, "%%aig-udivrem: operand must be vector or list");
+		v = xmalloc((size_t)(n ? n : 1) * sizeof *v);
+		for (i = 0; i < n; i++, cur = CDR(cur))
+			v[i] = lit_arg(CAR(cur), form);
+	}
+	*out = v;
+	*len = n;
+}
+
+DEF(p_aig_udivrem)
+{
+	lit *raw_a, *raw_b, *av, *bv, *r, *bb, *d, *qq;
+	int wa, wb, w, i, j;
+	lit bz;
+	L vq, vr;
+
+	if (!G.f0)
+		aig_reset();
+	aig_read_vec(A0, &raw_a, &wa, form);
+	aig_read_vec(A1, &raw_b, &wb, form);
+	w = wa > wb ? wa : wb;
+	if (w < 1)
+		w = 1;
+
+	av = xcalloc((size_t)w, sizeof *av);
+	bv = xcalloc((size_t)w, sizeof *bv);
+	r = xcalloc((size_t)(w + 1), sizeof *r);
+	bb = xcalloc((size_t)(w + 1), sizeof *bb);
+	d = xcalloc((size_t)(w + 1), sizeof *d);
+	qq = xcalloc((size_t)w, sizeof *qq);
+
+	for (i = 0; i < wa; i++)
+		av[i] = raw_a[i];
+	for (i = 0; i < wb; i++) {
+		bv[i] = raw_b[i];
+		bb[i] = raw_b[i];
+	}
+	/* restoring division, one quotient bit per step, in w+1 bits */
+	for (i = w - 1; i >= 0; i--) {
+		lit lt = L_FALSE, ge, c = L_TRUE;
+		for (j = w; j > 0; j--)
+			r[j] = r[j - 1];
+		r[0] = av[i];
+		for (j = 0; j <= w; j++) {
+			lit eq = L_NOT(aig_xor(r[j], bb[j]));
+			lit here = aig_and(L_NOT(r[j]), bb[j]);
+			lt = aig_or(here, aig_and(eq, lt));
+		}
+		ge = L_NOT(lt);
+		for (j = 0; j <= w; j++) {
+			lit nb = L_NOT(bb[j]);
+			lit x = aig_xor(r[j], nb);
+			lit p = aig_and(r[j], nb);
+			lit q = aig_and(x, c);
+			d[j] = aig_xor(x, c);
+			c = aig_or(p, q);
+		}
+		for (j = 0; j <= w; j++)
+			r[j] = aig_mux(ge, d[j], r[j]);
+		qq[i] = ge;
+	}
+	/* x / 0 and x % 0 are 0 here, matching ucas */
+	bz = L_TRUE;
+	for (i = 0; i < w; i++)
+		bz = aig_and(bz, L_NOT(bv[i]));
+	vq = mk_vec((size_t)w, NIL);
+	vr = mk_vec((size_t)w, NIL);
+	for (i = 0; i < w; i++) {
+		vq->u.vec.p[i] = lit_obj(aig_mux(bz, L_FALSE, qq[i]));
+		vr->u.vec.p[i] = lit_obj(aig_mux(bz, L_FALSE, r[i]));
+	}
+
+	free(raw_a);
+	free(raw_b);
+	free(av);
+	free(bv);
+	free(r);
+	free(bb);
+	free(d);
+	free(qq);
+	return cons(vq, vr);
+}
+
 DEF(p_get_internal_real_time)
 {
 	struct timespec ts;
@@ -731,4 +829,5 @@ void sat_init(void)
 	defprim("%AIG-VALUE", p_aig_value, 1, 1);
 	defprim("%AIG-STATS", p_aig_stats, 0, 0);
 	defprim("%AIG-NODE", p_aig_node, 1, 1);
+	defprim("%AIG-UDIVREM", p_aig_udivrem, 2, 2);
 }

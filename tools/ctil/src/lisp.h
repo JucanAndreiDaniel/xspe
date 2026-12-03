@@ -352,6 +352,7 @@ void mca_init(void); /* mca.c: the x86 block/DAG MCA cost primitives */
 void feg_init(void); /* feg.c: the flat-array C e-graph primitives */
 void fuse_init(void); /* fuse.c: DAG fusion cover, ranges, and demanded bits */
 void rules_init(void); /* rules.c: Ruler-style rule inference primitives */
+void poly_init(void); /* poly.c: exact modular polynomial identity prover mod 2^w */
 L std_output(void);
 
 /* ---- evaluator ----------------------------------------------------------- */

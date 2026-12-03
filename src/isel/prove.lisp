@@ -53,7 +53,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(prove-same prove-store-same plan-expr prove-report *prove-budget*))
+  (export '(prove-same prove-store-same plan-expr prove-report *prove-budget*
+            *prove-poly-enabled* *prove-poly-hits* bv-udivrem bv-divrem))
 
   ;; ---- the graph ---------------------------------------------------------------
   ;; A literal is 2 * node + negated; 0 is false, 1 is true.
@@ -252,6 +253,79 @@
           (unless (eql bj 0)
             (let ((pp (bv-make n (lambda (i) (if (< i j) 0 (aig-and bj (bv-bit a (- i j))))))))
               (setq acc (bv-add acc pp 0 n))))))))
+
+  (defun bv-udivrem-lisp (a b)
+    "Common Lisp restoring unsigned division bit-blaster (matches ctil's %AIG-UDIVREM
+     and ucas/src/sat.c:w_udivrem). A, B are unsigned LSB-first literal vectors -> (q . rem)."
+    (let* ((wa (length a)) (wb (length b))
+           (w (max 1 wa wb))
+           (av (bv-make w (lambda (i) (if (< i wa) (svref a i) 0))))
+           (bv (bv-make w (lambda (i) (if (< i wb) (svref b i) 0))))
+           (r (make-array (1+ w) :initial-element 0))
+           (bb (bv-make (1+ w) (lambda (i) (if (< i w) (svref bv i) 0))))
+           (d (make-array (1+ w) :initial-element 0))
+           (qq (make-array w :initial-element 0)))
+      (loop for i from (1- w) downto 0 do
+        (loop for j from w downto 1 do (setf (svref r j) (svref r (1- j))))
+        (setf (svref r 0) (svref av i))
+        (let ((lt 0))
+          (dotimes (j (1+ w))
+            (let* ((rj (svref r j)) (bj (svref bb j))
+                   (eq (logxor 1 (aig-xor rj bj)))
+                   (here (aig-and (logxor 1 rj) bj)))
+              (setq lt (aig-or here (aig-and eq lt)))))
+          (let ((ge (logxor 1 lt)) (c 1))
+            (dotimes (j (1+ w))
+              (let* ((rj (svref r j)) (nb (logxor 1 (svref bb j)))
+                     (x (aig-xor rj nb)))
+                (setf (svref d j) (aig-xor x c))
+                (setq c (aig-or (aig-and rj nb) (aig-and x c)))))
+            (dotimes (j (1+ w))
+              (setf (svref r j) (aig-mux ge (svref d j) (svref r j))))
+            (setf (svref qq i) ge))))
+      (let ((bz 1))
+        (dotimes (i w) (setq bz (aig-and bz (logxor 1 (svref bv i)))))
+        (cons (bv-make w (lambda (i) (aig-mux bz 0 (svref qq i))))
+              (bv-make w (lambda (i) (aig-mux bz 0 (svref r i))))))))
+
+  (defun bv-udivrem (a b)
+    "Unsigned restoring division of LSB-first literal vectors A, B -> (q . rem).
+     Division by 0 yields (0 . 0), matching ucas/src/sat.c:w_udivrem."
+    #+ctil (%aig-udivrem a b)
+    #-ctil (bv-udivrem-lisp a b))
+
+  (defun bv-mag-u (v)
+    "Magnitude |V| as an unsigned literal vector and V's sign literal -> (values mag sign)."
+    (let* ((tv (bv-trim v))
+           (n (length tv))
+           (sign (svref tv (1- n))))
+      (if (eql sign 0)
+          (values (bv-make (max 1 (1- n)) (lambda (i) (if (< i (1- n)) (svref tv i) 0))) 0)
+          (let ((neg (bv-neg tv nil)))
+            (values (bv-make n (lambda (i) (aig-mux sign (bv-bit neg i) (bv-bit tv i))))
+                    sign)))))
+
+  (defun bv-divrem (a b kind)
+    "Exact signed/unsigned Common Lisp TRUNCATE, REM, FLOOR, or MOD of two's-complement
+     bitvectors A and B via restoring unsigned division (BV-UDIVREM)."
+    (multiple-value-bind (ma sa) (bv-mag-u a)
+      (multiple-value-bind (mb sb) (bv-mag-u b)
+        (let* ((qr (bv-udivrem ma mb))
+               (uq (bv-unsigned (car qr)))
+               (ur (bv-unsigned (cdr qr)))
+               (q-neg (aig-xor sa sb))
+               (q-trunc (bv-mux q-neg (bv-neg uq nil) uq nil))
+               (r-rem (bv-mux sa (bv-neg ur nil) ur nil)))
+          (bv-trim
+           (case kind
+             (truncate q-trunc)
+             (rem r-rem)
+             (floor
+              (let ((adj (aig-and q-neg (logxor 1 (bv-zerop ur)))))
+                (bv-mux adj (bv-sub q-trunc (bv-const 1) nil) q-trunc nil)))
+             (mod
+              (let ((adj (aig-and q-neg (logxor 1 (bv-zerop ur)))))
+                (bv-mux adj (bv-add r-rem b 0 nil) r-rem nil)))))))))
 
   (defun bv-mux (s a b need)
     (bv-make (bv-width (max (length a) (length b)) need)
@@ -517,12 +591,12 @@
         ((eq op 'logcount) (bv-logcount (blast (car args) env nil)))
         ((member op '(mod floor truncate rem))
          (let ((m (const-int (second args) nil)))
-           (unless (and m (> m 0) (= (logcount m) 1) (or (member op '(mod floor))))
-             (unprovable "a division by other than a power of two" x))
-           (let ((k (1- (integer-length m))))
-             (if (eq op 'mod)
-                 (bv-low (blast (first args) env k) k)
-                 (bv-shr-const (blast (first args) env nil) k)))))
+           (if (and m (> m 0) (= (logcount m) 1) (member op '(mod floor)))
+               (let ((k (1- (integer-length m))))
+                 (if (eq op 'mod)
+                     (bv-low (blast (first args) env k) k)
+                     (bv-shr-const (blast (first args) env nil) k)))
+               (bv-divrem (blast (first args) env nil) (blast (second args) env nil) op))))
         ((member op '(min max))
          (let ((a (blast (first args) env nil)) (b (blast (second args) env nil)))
            (bv-mux (bv-lt a b) (if (eq op 'min) a b) (if (eq op 'min) b a) need)))
@@ -704,6 +778,28 @@
        (aig-reset)
        (catch 'unprovable ,@body)))
 
+  (defvar *prove-poly-enabled* t
+    "When non-nil, PROVE-SAME tries exact modular polynomial identity testing
+     (POLY-IDENTITY-P) before bit-blasting modular (wrap W ...) goals.")
+
+  (defvar *prove-poly-hits* 0
+    "Count of PROVE-SAME goals discharged algebraically by POLY-IDENTITY-P.")
+
+  (defun prove-poly-fast (a b)
+    "When A and B are explicitly compared modulo 2^W (1 <= W <= 64), try exact
+     modular polynomial identity testing (POLY-IDENTITY-P). Returns T iff proved."
+    (flet ((wrap-p (x)
+             (and (consp x) (eq (car x) 'wrap) (= (length x) 3)
+                  (integerp (second x)) (<= 1 (second x) 64))))
+      (cond
+        ((and (wrap-p a) (wrap-p b) (= (second a) (second b)))
+         (poly-identity-p (third a) (third b) (second a)))
+        ((and (wrap-p a) (integerp b) (>= b 0) (< b (ash 1 (second a))))
+         (poly-identity-p (third a) b (second a)))
+        ((and (wrap-p b) (integerp a) (>= a 0) (< a (ash 1 (second b))))
+         (poly-identity-p a (third b) (second b)))
+        (t nil))))
+
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample), (:unknown) or (:unsupported
      why): is integer expression A equal to B for every value of the guest
@@ -711,6 +807,9 @@
      of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
      other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
      holds?"
+    (when (and *prove-poly-enabled* (prove-poly-fast a b))
+      (incf *prove-poly-hits*)
+      (return-from prove-same '(:proved)))
     (with-prover (fields reg-width slots isa)
       (let* ((va (blast a nil nil)) (vb (blast b nil nil))
              (pre (if assume (blast-bool assume nil) 1)))

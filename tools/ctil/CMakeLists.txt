@@ -13,6 +13,7 @@ add_executable(ctil
     src/feg.c
     src/fuse.c
     src/rules.c
+    src/poly.c
     src/egraph.c
     src/synth.c src/blast.c)
 target_compile_options(ctil PRIVATE -Wall -Wextra -Wno-unused-parameter)
