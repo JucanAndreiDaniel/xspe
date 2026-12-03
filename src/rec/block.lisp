@@ -150,7 +150,7 @@
       (dotimes (i n)
         (let ((insn (rec-fetch at)))
           (rec-begin-insn)
-          (setq *rec-insn-pc* at)
+          (setq *rec-insn-pc* at *rec-insn-index* i)
           (if (rec-emit-one at i insn)
               (progn (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
                      (rec-insn-done insn 0))

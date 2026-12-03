@@ -42,6 +42,16 @@ if(kit_plans)
 endif()
 set(rec_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${rec_plans} ${XSPE_REC})
 xspe_lower_run(rec_diff rec_diff ${rec_lisp} ${rec_t}/diff.lisp)
+# 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
+# x86-64 table, emitted from its plan and run against the interpreter (the recompiler's core with the
+# test's own SPU glue: the build's PowerPC pair is not in it)
+set(rec_core ${PROJECT_SOURCE_DIR}/src/rec)
+set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_t}/spuglue.lisp)
+xspe_lower_run(rec_spuvec rec_spuvec ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BUILD} ${rec_spu} ${rec_t}/spuvec.lisp)
+# the same emitters' bytes decoded and compared with their plans' forms
+xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
 
 # the real disc (tests/sys/ps3/loader/tests.cmake's XSPE_TEST_DISC), compiled,
 # interpreted and recompiled: both runs must end alike. A game run

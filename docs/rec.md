@@ -11,6 +11,8 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `ppcx86m.lisp` | the PowerPC guest's table (the first half of the pair's glue: before `emit.lisp`) |
 | `hosts.lisp` | the code cache as host interfaces (`host-code-reset`, `host-code-commit`) |
 | `emit.lisp` | placing guest registers in host registers; trampolines; interpreter calls |
+| `vec.lisp` | 128-bit operands: XMM temporaries, the block's constant pool |
+| `space.lisp` | a guest's declared memory space: its accesses, its write hook after a store |
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `block.lisp` | translating blocks, the block table |
 | `a32x86m.lisp`, `a32x86.lisp` | the AArch32 guest's map and glue (below, "AArch32") |
@@ -76,9 +78,41 @@ write's result is held until the commits), not one per node: a compare
 into a CR field (four CMP + SETcc, the field put in CR) takes 5 of the 8,
 where counting one per node made it 27, and it was never emitted.
 
-A node kind or a leaf the emitter has no code for (a 128-bit operand, a
-declared space's access, a register no slot names) stops the build: it is
-never emitted as the form it names.
+A node kind or a leaf the emitter has no code for (a register no slot
+names) stops the build: it is never emitted as the form it names.
+
+**128-bit operands** (`vec.lisp`). An operand of isel's kind `:v128` is in
+an XMM register, the result of a form of that kind too; each class has its
+own temporaries (`plan-temps` counts them apart, the XMM ones are the map's
+`:vec-scratch`).
+
+| Plan node | Code |
+|---|---|
+| 128-bit guest register leaf | `(rec-vec-in g)`: an XMM temporary, MOVDQU from the state |
+| 128-bit state slot leaf | `(rec-vstate-in off)` |
+| static 128-bit leaf (an immediate splatted over the lanes) | `(rec-vconst-in hi lo)`: MOVDQU xmm, [rip + d] from the block's constant pool |
+| form with an XMM result | `(rec-vdest want rwin o1 o2)`, then the form: PADDD, PAND, EXTRACTPS into a general register |
+| 128-bit target | `(rec-vec-out g r)`, `(rec-vstate-out off r)`: MOVDQU to the state |
+
+A 128-bit guest register is read from the state and written back by each
+instruction: none is kept in an XMM register across instructions yet (the
+map's `:vec-alias`). The pool is data of the block: `rec-emit-end` writes
+it after the last instruction (`rec-pool-flush`: 16 bytes a value at a
+16-byte boundary, a value used twice there once) and sets each load's
+displacement; an instruction's plans may load two (`variant-fits-p`), so a
+block of 64 never fills its 128.
+
+**A declared space** (`space.lisp`). A guest whose `defmem` has a space in
+its state says `(define-rec-space spu)` in its glue. A plan's `(:smem
+form)` node is then the form with the r/m `[context + the space + addr]`
+(`rec-x86-space`): isel proved the access stays inside the space
+([isel.md](isel.md)). After an instruction that stored there, once its
+writes are in the state, the code calls the space's write hook
+(`<state>-mem-wrote`, [norm.md](norm.md)) with the state, the address and
+the size, as the interpreter's store does (`rec-space-store-check`, the
+fallback's call sequence). A true result says code was written over: the
+block is left with that instruction counted and pc = npc = the next one. A
+variant stores into the space once at most.
 
 The form's operand list (from the SDM) says which role each plan child has.
 Two-address forms (`ADD dest, src` reads `dest`) get their first input copied
@@ -214,6 +248,8 @@ instructions blocks ran and how many ran natively (the kit's summary:
 |---|---|
 | `rec_enc` | each emitter's bytes decoded with `x86-decode` and compared with its plan (the plan's forms in order, only moves between), with and without hot registers, aliased operands, the guards, the trampolines (golden output) |
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
+| `rec_spuvec` | the recompiler's core with a test's own SPU glue: each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
+| `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |
 | `gamerun_rec_disc` (a game run, a build target) | GTA San Andreas booted in the compiled program and run with the scheduler, interpreted and recompiled: both stop at the first HLE function without a body after 1214665 instructions, and reach the same state after 200 M instructions past the stubs (11 threads) |
 | `rec_bench` | times the interpreter and the recompiler (prints) |
 

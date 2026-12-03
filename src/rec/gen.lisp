@@ -28,6 +28,16 @@
 ;;;;                       the state
 ;;;;   form                (rec-dest want rwin o1 o2), then x86-emit
 ;;;;                       (255: no register)
+;;;;   128-bit operand     an XMM register (vec.lisp): a guest register
+;;;;                       (rec-vec-in g), a state slot (rec-vstate-in off),
+;;;;                       a static value from the block's constant pool
+;;;;                       (rec-vconst-in hi lo); the form's result
+;;;;                       (rec-vdest ...)
+;;;;   declared space      (:smem form): the r/m is the guest's space at the
+;;;;                       address (rec-x86-space, the guest's
+;;;;                       define-rec-space); after a store's instruction is
+;;;;                       committed the space's write hook hears of it
+;;;;                       (rec-space-store-check)
 ;;;;   static choice       (if test ...): decided when the instruction is
 ;;;;                       translated (its fields, its address PC)
 ;;;;
@@ -70,7 +80,21 @@
                    (push (cons v type) vars)
                    v))
                (leaf (x kind)
-                 (cond ((and (consp x) (eq (car x) :reg))
+                 (cond ((eq kind :v128)
+                        (let ((v (new-var 'u8)))
+                          (cond ((and (consp x) (eq (car x) :reg))
+                                 (push `(setq ,v (rec-vec-in ,(second x))) forms))
+                                ((and (consp x) (eq (car x) :slot))
+                                 (push `(setq ,v (rec-vstate-in (rec-state-off ,(second x)))) forms))
+                                ((and (consp x) (keywordp (car x)))
+                                 (error "no emitter for the 128-bit leaf ~S" x))
+                                ;; a static value: from the block's constant pool
+                                (t (let ((c (new-var '(unsigned-byte 128))))
+                                     (push `(setq ,c (wrap 128 ,x)) forms)
+                                     (push `(setq ,v (rec-vconst-in (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c)))
+                                           forms))))
+                          v))
+                       ((and (consp x) (eq (car x) :reg))
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-gpr-in ,(second x))) forms)
                           v))
@@ -259,20 +283,19 @@
                     (out-node p want))
                    ((and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1)))
                     (flag-node p want))
-                   ;; a node kind with no emitter here must not pass as its form:
-                   ;; (:cfout1 form) emitted as the form gave the sum for the carry
-                   ((and (consp (second p)) (not (eq (car (second p)) :mem)))
+                   ((and (consp (second p)) (not (member (car (second p)) '(:mem :smem))))
                     (error "no emitter for the plan node ~S" (second p)))
                    (t
+                    ;; a form: each operand in the register class of its kind (a
+                    ;; general register, an XMM one), its r/m a register, guest
+                    ;; memory (:mem) or the guest's declared space (:smem)
                     (destructuring-bind (op rkind okinds &rest children) (cdr p)
-                      ;; this emitter's registers are general ones
-                      (when (or (eq rkind :v128) (member :v128 okinds))
-                        (error "no emitter for a 128-bit operand: ~S" op))
                       (let* ((tile (tile-of op))
+                             (space (and (consp op) (eq (car op) :smem)))
                              (name (if (consp op) (second op) op))
                              (params (getf tile :params))
                              (args (loop for c in children for k in okinds
-                                         collect (node c k 255)))
+                                         collect (if (eq k :space) nil (node c k 255))))
                              ;; isel selects no form the host cannot run (hostcpu.lisp, the i386 model)
                              (form (rec-find-form name))
                              (ops (x86f-operands form))
@@ -280,8 +303,10 @@
                              (addr (and mem (nth (position 'isel::addr params) args)))
                              (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                              (store (and mem (eq mem (first dest))))
+                             (vec (eq rkind :v128))
+                             ;; the inputs that share the result's class: the result may be none of them
                              (regargs (loop for a in args for k in okinds for pn in params
-                                            when (and (eq k :i64) (not (eq pn (first dest))))
+                                            when (and (eq k (if vec :v128 :i64)) (not (eq pn (first dest))))
                                               collect a))
                              (rwin (let ((i (position (first dest) params)))
                                      (if i (nth i args) 255)))
@@ -289,8 +314,8 @@
                         (when (> (length regargs) 2)
                           (error "~S: more than two register inputs" op))
                         (unless store
-                          (push `(setq ,r (rec-dest ,want ,rwin ,(or (first regargs) 255)
-                                                    ,(or (second regargs) 255)))
+                          (push `(setq ,r (,(if vec 'rec-vdest 'rec-dest) ,want ,rwin ,(or (first regargs) 255)
+                                           ,(or (second regargs) 255)))
                                 forms))
                         (flet ((role (role)
                                  (let ((o (or (find role ops :key #'second)
@@ -300,44 +325,56 @@
                                          ((eq o dest) (or r 0))
                                          (t (let ((i (position (first o) params)))
                                               (if i (nth i args) 0)))))))
-                          (push (if mem
-                                    ;; the r/m is the memory operand [membase + addr]
-                                    `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
-                                                  ,(role :vvvv) ,(role :imm))
-                                    `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                              ,(role :vvvv) ,(role :imm)))
+                          (push (cond (space
+                                       ;; the r/m is the declared space at addr
+                                       `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
+                                                       ,(role :vvvv) ,(role :imm)))
+                                      (mem
+                                       ;; the r/m is the memory operand [membase + addr]
+                                       `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
+                                                     ,(role :vvvv) ,(role :imm)))
+                                      (t
+                                       `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                                 ,(role :vvvv) ,(role :imm))))
                                 forms))
+                        ;; a store into the space: its write hook hears of it once
+                        ;; the instruction's writes are committed (gen-variant)
+                        (when (and space store)
+                          (push `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8)) forms))
                         ;; the operands' temporaries are free again
                         (loop for a in args for k in okinds
-                              when (eq k :i64)
-                                do (push `(rec-temp-free ,a ,(or r 255)) forms))
+                              do (cond ((eq k :i64) (push `(rec-temp-free ,a ,(if vec 255 (or r 255))) forms))
+                                       ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))))
                         r))))))
         (let ((root (node plan kind want)))
           (values (nreverse forms) root (nreverse vars))))))
 
-  (defun plan-gprs (plan)
-    "the register fields a plan reads"
+  (defun plan-gprs (plan &optional (kind :i64))
+    "the register fields a plan (a value of KIND) reads into general registers"
     (cond ((null plan) nil)
           ((eq (car plan) :leaf)
-           (let ((x (second plan))) (and (consp x) (eq (car x) :reg) (list (second x)))))
-          (t (remove-duplicates (mapcan #'plan-gprs (isel::plan-children plan))))))
-
-  (defun plan-temps (plan kind)
-    "-> the most scratch registers PLAN (a value of KIND) holds at once, and
-     how many its result holds (0 or 1). A form's operands are computed in
-     order, each holding its register until the form reads it (then
-     rec-temp-free); the result is taken after them"
-    (cond ((null plan) (values 0 0))
-          ((eq (car plan) :leaf) (if (eq kind :i64) (values 1 1) (values 0 0)))
+           (let ((x (second plan))) (and (eq kind :i64) (consp x) (eq (car x) :reg) (list (second x)))))
           ((eq (car plan) :static)
-           (let ((a (plan-temps (third plan) kind)) (b (plan-temps (fourth plan) kind)))
-             (values (max a b) (if (eq kind :effect) 0 1))))
+           (remove-duplicates (append (plan-gprs (third plan) kind) (plan-gprs (fourth plan) kind))))
+          (t (remove-duplicates (loop for c in (cddddr plan) for k in (fourth plan) append (plan-gprs c k))))))
+
+  (defun plan-temps (plan kind &optional (class :i64))
+    "-> the most scratch registers of CLASS (:i64 the general ones, :v128
+     the XMM ones) PLAN (a value of KIND) holds at once, and how many its
+     result holds (0 or 1). A form's operands are computed in order, each
+     holding its register until the form reads it (then rec-temp-free,
+     rec-vtemp-free); the result is taken after them"
+    (cond ((null plan) (values 0 0))
+          ((eq (car plan) :leaf) (if (eq kind class) (values 1 1) (values 0 0)))
+          ((eq (car plan) :static)
+           (let ((a (plan-temps (third plan) kind class)) (b (plan-temps (fourth plan) kind class)))
+             (values (max a b) (if (eq kind class) 1 0))))
           (t
            (let ((need 0) (held 0))
              (loop for c in (cddddr plan) for k in (fourth plan)
-                   do (multiple-value-bind (n h) (plan-temps c k)
+                   do (multiple-value-bind (n h) (plan-temps c k class)
                         (setq need (max need (+ held n)) held (+ held h))))
-             (cond ((eq kind :effect) (values (max need held) 0))
+             (cond ((not (eq kind class)) (values (max need held) 0))
                    ;; RAX and RDX, which a result in an implicit register
                    ;; passes over (REC-TEMP-AVOIDING)
                    ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
@@ -369,21 +406,50 @@
 
   (defun then-write-p (w) (eq (caar w) :gpr-then))
 
-  (defun writes-temps (writes)
-    "the most scratch registers a variant's WRITES hold at once: each plan's
-     result is held until the commits; a (:gpr-then ...) write's plan runs
-     after them"
+  (defun plan-kind (target plan)
+    "the kind of the value PLAN computes for TARGET: :effect for a store,
+     a GPR's 64 bits for a (:gpr-then n) write, the plan's own for a form,
+     else by the target's width where a guest is known (GEN-EMITTER binds
+     isel's *prove-isa*)"
+    (cond ((eq (car target) :store) :effect)
+          ((eq (car target) :gpr-then) :i64)
+          ((and plan (eq (car plan) :op)) (third plan))
+          (isel::*prove-isa* (isel::write-kind target))
+          (t :i64)))
+
+  (defun writes-temps (writes &optional (class :i64))
+    "the most scratch registers of CLASS a variant's WRITES hold at once:
+     each plan's result is held until the commits; a (:gpr-then ...)
+     write's plan runs after them"
     (let ((need 0) (held 0) (then (remove-if-not #'then-write-p writes)) (writes (remove-if #'then-write-p writes)))
       (dolist (w (append (remove :store writes :key #'caar)
                          (remove-if-not (lambda (w) (eq (caar w) :store)) writes)))
-        (let ((effect (eq (caar w) :store)))
-          (multiple-value-bind (n h) (plan-temps (cdr w) (if effect :effect :i64))
-            (setq need (max need (+ held n)) held (+ held h)))))
+        (multiple-value-bind (n h) (plan-temps (cdr w) (plan-kind (car w) (cdr w)) class)
+          (setq need (max need (+ held n)) held (+ held h))))
       ;; the others' results stay taken (a temporary is dead at the
       ;; instruction's end only)
       (dolist (w then need)
-        (multiple-value-bind (n h) (plan-temps (cdr w) :i64)
+        (multiple-value-bind (n h) (plan-temps (cdr w) :i64 class)
           (setq need (max need (+ held n)) held (+ held h))))))
+
+  (defun plan-count (plan test)
+    "how many nodes and leaves of PLAN satisfy TEST (a function of the node
+     and the kind it is a value of)"
+    (labels ((walk (p kind)
+               (cond ((null p) 0)
+                     ((eq (car p) :leaf) (if (funcall test p kind) 1 0))
+                     ((eq (car p) :static) (max (walk (third p) kind) (walk (fourth p) kind)))
+                     (t (+ (if (funcall test p kind) 1 0)
+                           (loop for c in (cddddr p) for k in (fourth p) sum (walk c k)))))))
+      (walk plan nil)))
+
+  (defun space-store-p (p kind)
+    (declare (ignore kind))
+    (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :smem) (eq (third p) :effect)))
+
+  (defun pool-leaf-p (p kind)
+    "a 128-bit static leaf: a value of the block's constant pool"
+    (and (eq (car p) :leaf) (eq kind :v128) (not (and (consp (second p)) (keywordp (car (second p)))))))
 
   (defun target-leaf (target)
     "the leaf that reads TARGET's own value"
@@ -412,29 +478,38 @@
      write (a VR4300's high half from its new low half: src/isel/mipsi386.lisp)
      is planned and committed after the others' commits"
     (let* ((main (remove-if #'then-write-p writes))
-           (single (and (= (count :gpr main :key #'caar) 1) (null (remove :gpr (remove-if #'then-write-p main) :key #'caar))))
+           (single (and (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
+                        (eq (plan-kind (car (first main)) (cdr (first main))) :i64)))
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                           (remove-if-not #'then-write-p writes)))
+           (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (emit nil) (commit nil) (vars nil))
+      (when (> stores 1)
+        (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
       (dolist (w order)
-        (let* ((target (car w)) (plan (cdr w)) (effect (eq (car target) :store))
+        (let* ((target (car w)) (plan (cdr w)) (kind (plan-kind target plan)) (effect (eq kind :effect))
                (same (and (not effect) (plan-same plan target))))
           (unless (eq same t)
             (multiple-value-bind (forms root vs)
-                (gen-plan plan (if effect :effect :i64)
-                          (if single `(rec-gpr-want ,(second target)) 255))
+                (gen-plan plan kind (if single `(rec-gpr-want ,(second target)) 255))
               ;; one plan's variables apart from another's
               (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
                 (setq forms (sublis alist forms) root (sublis alist root)
                       vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs))))
-              (let ((out (case (car target)
-                           ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
-                           (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
-                           (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
-                                                          ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
-                           (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
-                           (:keep `((rec-keep ,(second target) ,root)))
-                           (t nil))))
+              (let ((out (if (eq kind :v128)
+                             (case (car target)
+                               (:gpr `((rec-vec-out ,(second target) ,root)))
+                               (:slot `((rec-vstate-out (rec-state-off ,(second target)) ,root)))
+                               (t (error "no emitter for the 128-bit target ~S" target)))
+                             (case (car target)
+                               ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
+                               (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
+                               (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
+                                                              ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
+                               (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
+                               (:keep `((rec-keep ,(second target) ,root)))
+                               (:store nil)
+                               (t (error "no emitter for the target ~S" target))))))
                 (if (then-write-p w)
                     ;; after every other commit: its plan reads them
                     (progn (push (if same `(unless ,same ,@forms ,@out) `(progn ,@forms ,@out)) commit))
@@ -442,9 +517,13 @@
                       (push (if same `(unless ,same ,@forms) `(progn ,@forms)) emit)
                       (when out (push (if same `(unless ,same ,@out) `(progn ,@out)) commit)))))))))
       (let ((gprs (remove-duplicates
-                   (append (loop for w in writes when (member (caar w) '(:gpr :gpr-then)) collect (second (car w)))
-                           (mapcan (lambda (w) (plan-gprs (cdr w))) writes)))))
-        (values (append (nreverse emit) (nreverse commit))
+                   (append (loop for w in writes
+                                 when (and (member (caar w) '(:gpr :gpr-then)) (eq (plan-kind (car w) (cdr w)) :i64))
+                                   collect (second (car w)))
+                           (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)))) writes)))))
+        (values (append (nreverse emit) (nreverse commit)
+                        ;; the space's write hook, once the instruction's writes are in the state
+                        (and (> stores 0) '((rec-space-store-check))))
                 `(,@(loop for w in writes
                           when (and (eq (caar w) :slot) (string= (symbol-name (second (car w))) "NPC"))
                             collect (let ((same (plan-same (cdr w) (car w))))
@@ -462,9 +541,20 @@
     (and (consp plan) (eq (car plan) :op) (consp (second plan)) (eq (car (second plan)) :cc)
          (= (length (fourth plan)) 2)))
 
+  (defun variant-vec-p (variant)
+    "does the variant use XMM registers or a declared space (vec.lisp's state)?"
+    (let ((writes (third variant)))
+      (or (> (writes-temps writes :v128) 0)
+          (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes))))
+
   (defun variant-fits-p (variant)
-    "do the variant's plans fit in the scratch registers?"
-    (<= (+ (writes-temps (third variant)) (if (find :field (third variant) :key #'caar) 1 0)) +rec-nscratch+))
+    "do the variant's plans fit in the scratch registers, general and XMM
+     (a field's commit takes one more general one), and its static 128-bit
+     values in an instruction's share of the pool?"
+    (let ((writes (third variant)))
+      (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
+           (<= (writes-temps writes :v128) +rec-nvscratch+)
+           (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+))))
 
   (defun gen-value-emitter (fn plan)
     "(FN emit) for PLAN, a 64-bit value of the guest's state (no fields):
@@ -484,7 +574,7 @@
     "(FN insn emit) for INSN's VARIANTS ((cost guards writes assume) ...):
      the first whose guards hold emits (EMIT) or counts its registers -> t;
      none -> nil"
-    (let ((fields (insn-fields insn)))
+    (let ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn)))
       `(defun ,fn (insn emit)
          (declare (type u32 insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
@@ -501,6 +591,7 @@
                                          (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
                                                   (ignorable ,@(mapcar #'car vars)))
                                          (rec-begin-insn)
+                                         ,@(and (variant-vec-p v) '((rec-vec-begin)))
                                          ,@emit)
                                        (progn ,@count))
                                    t)))
