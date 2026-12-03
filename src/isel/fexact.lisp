@@ -88,6 +88,8 @@
                             (setq lo el hi eh)))
                          ((and l (>= l 0) (< h (ash 1 52))) (setq z (min z k)))
                          (t (return nil))))))))
+          ;; the sign cleared: the same magnitude
+          ((and (consp x) (eq (car x) 'wrap) (eql (second x) 63)) (double-facts (third x)))
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
           ;; a sign changed: the same magnitude (fneg and fabs, or the forms they expand to)
           ((and (consp x) (member (car x) '(fneg fabs)) (eq (second x) :f64)) (double-facts (third x)))
@@ -165,19 +167,41 @@
 
   (defun fnonneg-finite-p (x)
     "is the binary64 pattern X known not negative and finite: a sign bit
-     cleared ((wrap 63 d) of a d DOUBLE-FACTS shows finite) or a constant"
+     cleared ((wrap 63 d) or (logand d 2^63-1) of a d DOUBLE-FACTS shows
+     finite) or a constant"
     (cond ((integerp x) (and (< x (ash 1 63)) (< (ldb (byte 11 52) x) 2047)))
           ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonneg-finite-p (symbol-value x)))
-          ((and (consp x) (eq (car x) 'wrap) (eql (second x) 63))
-           (multiple-value-bind (z lo hi) (double-facts (third x)) (declare (ignore lo)) (and z (or (null hi) (< hi 2047)))))
+          ;; a choice of two such (simp moves a sign's clearing into the branches)
+          ((and (consp x) (eq (car x) 'if) (= (length x) 4))
+           (and (fnonneg-finite-p (third x)) (fnonneg-finite-p (fourth x))))
+          ((or (and (consp x) (eq (car x) 'wrap) (eql (second x) 63))
+               (and (consp x) (eq (car x) 'logand) (= (length x) 3) (eql (third x) (1- (ash 1 63)))))
+           ;; (wrap 63 d) or (logand d 2^63-1): d with its sign cleared
+           (multiple-value-bind (z lo hi) (double-facts (if (eq (car x) 'wrap) (third x) (second x)))
+             (declare (ignore lo))
+             (and z (or (null hi) (< hi 2047)))))
           (t nil)))
+
+  (defun fnonnan-p (x)
+    "is the binary64 pattern X known not a NaN: finite by DOUBLE-FACTS, not
+     negative and finite, or a constant that is no NaN"
+    (cond ((integerp x) (not (and (= (ldb (byte 11 52) x) 2047) (/= (ldb (byte 52 0) x) 0))))
+          ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonnan-p (symbol-value x)))
+          ((fnonneg-finite-p x) t)
+          (t (multiple-value-bind (z lo hi) (double-facts x) (declare (ignore lo)) (and z (or (null hi) (< hi 2047)))))))
+
+  (defun fkey (x)
+    "the order key of the binary64 pattern X, no NaN: its magnitude, negated
+     when the sign is set, as a 64-bit two's complement lane (-0 and +0 are
+     one key, and the keys are ordered as the values)"
+    `(sext 64 (wrap 64 (if (logbitp 63 ,x) (- 0 (logand ,x ,(1- (ash 1 63)))) (logand ,x ,(1- (ash 1 63)))))))
 
   (defun fbits-alternatives (expr)
     "the sign-bit spellings of float predicates on binary64 patterns
      (docs/meta.md's exact cases: sign-bit operations): a negation flips bit
      63 and an absolute value clears it, the sign is bit 63, a zero has no
-     other bit set, and two patterns not negative and finite are ordered as
-     the integers they are"
+     other bit set, and two patterns that are no NaN compare as their order
+     keys (FKEY), or as the integers they are when neither is negative"
     (when (consp expr)
       (case (car expr)
         ;; the sign operations: the sign bit flipped, cleared (exact, NaNs included)
@@ -185,8 +209,18 @@
         (fabs (and (eq (second expr) :f64) (list `(logand ,(third expr) ,(1- (ash 1 63))))))
         (fsign (and (eq (second expr) :f64) (list `(ash ,(third expr) -63))))
         (fzero-p (and (eq (second expr) :f64) (list `(= (logand ,(third expr) ,(1- (ash 1 63))) 0))))
-        (flt (and (eq (second expr) :f64) (fnonneg-finite-p (third expr)) (fnonneg-finite-p (fourth expr))
-                  (list `(b2i (< ,(third expr) ,(fourth expr))))))
+        ;; the quiet comparisons of operands that are no NaN: two patterns not
+        ;; negative and finite are ordered as the integers they are; any others
+        ;; by their order keys (FKEY)
+        ((flt fle)
+         (let ((a (third expr)) (b (fourth expr)) (op (if (eq (car expr) 'flt) '< '<=)))
+           (and (eq (second expr) :f64)
+                (cond ((and (fnonneg-finite-p a) (fnonneg-finite-p b)) (list `(b2i (,op ,a ,b))))
+                      ((and (fnonnan-p a) (fnonnan-p b)) (list `(b2i (,op ,(fkey a) ,(fkey b)))))))))
+        ;; equal keys: as 64-bit patterns (the sign extension no equality needs)
+        (feq (let ((a (third expr)) (b (fourth expr)))
+               (and (eq (second expr) :f64) (fnonnan-p a) (fnonnan-p b)
+                    (list `(b2i (= ,(third (fkey a)) ,(third (fkey b))))))))
         (t nil))))
 
   (defun fexact-spell-test (test)
@@ -208,9 +242,9 @@
                        ((eq (car x) 'fzero-p)
                         (let ((alt (first (fbits-alternatives x))))
                           (if alt (progn (setq changed t) alt) x)))
-                       ;; (= (flt ...) 1) and (= (flt ...) 0)
+                       ;; (= (flt ...) 1) and (= (flt ...) 0), fle and feq alike
                        ((and (eq (car x) '=) (= (length x) 3) (member (third x) '(0 1))
-                             (consp (second x)) (eq (car (second x)) 'flt))
+                             (consp (second x)) (member (car (second x)) '(flt fle feq)))
                         (let ((alt (first (fbits-alternatives (second x)))))
                           (if (and alt (eq (car alt) 'b2i))
                               (progn (setq changed t) (if (eql (third x) 1) (second alt) `(not ,(second alt))))
@@ -236,4 +270,84 @@
     ;; rounded once (the same one rounding)
     (when (and (consp expr) (eq (car expr) 'ffma) (= (length expr) 6) (eq (second expr) :f64)
                (fexact-product (fourth expr) (fifth expr)))
-      (list `(fadd :f64 ,(third expr) (fmul :f64 :rne ,(fourth expr) ,(fifth expr)) ,(sixth expr)))))))
+      (list `(fadd :f64 ,(third expr) (fmul :f64 :rne ,(fourth expr) ,(fifth expr)) ,(sixth expr))))))
+
+  ;; ---- each exact case sampled in the run that trusts it ----------------------------
+  ;; The prover reads a guest's float operation through these spellings without
+  ;; proving them (it has no IEEE circuits), so a wrong spelling would make a
+  ;; wrong proof. FEXACT-CHECK samples each case's spelling, as this file
+  ;; computes it, against the core primitives once per run, and a proof that
+  ;; used a case whose samples differ is no proof (prove.lisp's MITER).
+
+  (defvar *fexact-checked* nil
+    "alist: an exact case's name, as the prover cites it -> (differences . samples), sampled in this run")
+
+  (defun fexact-wide (x)
+    "a 32-bit extended-range single X as a binary64 pattern (exponent 0 a
+     zero of its sign), the operands the cases are sampled on"
+    `(if (= (bit-field ,x 23 8) 0) (ash (bit-at ,x 31) 63)
+         (logior (ash (bit-at ,x 31) 63) (ash (+ (bit-field ,x 23 8) 896) 52) (ash (bit-field ,x 0 23) 29))))
+
+  (defun fexact-sample-single ()
+    (let ((e (if (= (ash (rnd 31) -30) 0) (nth (rnd 3) '(0 1 2 127 128 253 254 255)) (rnd 8)))
+          (f (if (= (ash (rnd 31) -30) 0) (nth (rnd 2) '(0 1 #x7FFFFF #x400000)) (rnd 23))))
+      (logior (ash (ash (rnd 31) -30) 31) (ash e 23) f)))
+
+  (defun fexact-differences (pairs)
+    "PAIRS ((expr spelling) ...) over x, y, z: -> (differences . samples) on
+     200 sampled extended-range singles each; a spelling missing is all differ"
+    (let ((tuples (loop repeat 200 collect (list (fexact-sample-single) (fexact-sample-single) (fexact-sample-single))))
+          (n 0) (total 0))
+      (dolist (p pairs (cons n total))
+        (if (null (second p))
+            (incf n (length tuples))
+            (let ((fa (eval `(function (lambda (x y z) (declare (ignorable x y z)) ,(first p)))))
+                  (fb (eval `(function (lambda (x y z) (declare (ignorable x y z)) ,(second p))))))
+              (dolist (tp tuples)
+                (unless (eql (apply fa tp) (apply fb tp)) (incf n)))))
+        (incf total (length tuples)))))
+
+  (defun fexact-check ()
+    "-> *FEXACT-CHECKED*, sampling each case once per run (the generator's
+     seed kept, so a caller's own samples do not move)"
+    (or *fexact-checked*
+        (let* ((*seed* 20261203)
+               (wx (fexact-wide 'x)) (wy (fexact-wide 'y)) (wz (fexact-wide 'z))
+               (spell (lambda (e) (first (fexact-alternatives e)))))
+          (setq *fexact-checked*
+                (list
+                 (cons "exact product"
+                       (fexact-differences (loop for rm in '(:rtz :rup :rdn)
+                                                 collect (let ((e `(fmul :f64 ,rm ,wx ,wy))) (list e (funcall spell e))))))
+                 (cons "TwoSum step"
+                       (fexact-differences (loop for rm in '(:rtz :rup)
+                                                 collect (let ((e `(fadd :f64 ,rm ,wx ,wy))) (list e (funcall spell e))))))
+                 (cons "exact product of a fused multiply-add"
+                       (fexact-differences (loop for rm in '(:rtz :rup :rne)
+                                                 collect (let ((e `(ffma :f64 ,rm ,wx ,wy ,wz))) (list e (funcall spell e))))))
+                 (cons "sign-bit spelling"
+                       (fexact-differences
+                        (append (loop for op in '(flt fle feq)
+                                      collect (let ((e `(,op :f64 ,wx ,wy))) (list e (funcall spell e))))
+                                (loop for op in '(flt fle feq)
+                                      collect (let ((e `(,op :f64 (wrap 63 ,wx) (wrap 63 ,wy)))) (list e (funcall spell e))))
+                                (list (let ((e `(fsign :f64 ,wx))) (list e (funcall spell e)))
+                                      (let ((e `(fneg :f64 ,wx))) (list e (funcall spell e)))
+                                      (let ((e `(fabs :f64 ,wx))) (list e (funcall spell e)))
+                                      (let ((e `(fzero-p :f64 ,wx)))
+                                        (list `(b2i ,e) (let ((a (funcall spell e))) (and a `(b2i ,a)))))))))
+                 (cons "exact integer conversion"
+                       (fexact-differences (loop for v in '((sext 32 x) (wrap 32 x))
+                                                 collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))
+                 ;; the facts the prover constrains results by: each result's exponent within them
+                 (cons "finite results by the operands' facts"
+                       (fexact-differences
+                        (loop for e in (list `(fmul :f64 :rne ,wx ,wy) `(fadd :f64 :rne ,wx ,wy) `(fsub :f64 :rne ,wx ,wy)
+                                             `(ffma :f64 :rne ,wx ,wy ,wz))
+                              collect (multiple-value-bind (z lo hi) (double-facts e)
+                                        (declare (ignore z))
+                                        (list `(let ((r ,e)) (if (= (ldb (byte 63 0) r) 0) 1
+                                                                 (b2i (and (<= ,(or lo 0) (ldb (byte 11 52) r) ,(or hi -1))
+                                                                           (< (ldb (byte 11 52) r) 2047)))))
+                                              1))))))))))
+)

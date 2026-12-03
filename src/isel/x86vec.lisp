@@ -452,6 +452,13 @@
             (outer (funcall outer tile var kind sub))
             (t sub))))
 
+  (defun x86-lane-uwidth (x)
+    "UWIDTH of a lane value, a choice the wider of its outcomes (simp moves a
+     narrowing into the branches of a choice)"
+    (if (and (consp x) (eq (car x) 'if) (= (length x) 4))
+        (let ((a (x86-lane-uwidth (third x))) (b (x86-lane-uwidth (fourth x)))) (and a b (max a b)))
+        (uwidth x)))
+
   (defun x86-lane-alternatives (expr kind)
     "other spellings of EXPR as a lane of KIND (of width w): identities of the
      core vocabulary, true on any host, over w-bit lane values (proved in
@@ -509,6 +516,9 @@
                      (flip (v) `(sext ,w (logxor ,v ,top))))
                 (when (and (lane-p a) (lane-p b))
                   (push `(if (,op ,(flip a) ,(flip b)) ,(third expr) ,(fourth expr)) out)))))
+          ;; a negation: a difference from 0
+          (when (and (eq (car expr) '-) (= (length expr) 2))
+            (push `(- 0 ,(second expr)) out))
           ;; an associative operation of more than two operands: nested pairs
           (when (and (member (car expr) '(logand logior logxor + *)) (> (length expr) 3))
             (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
@@ -606,7 +616,7 @@
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
                      (member (car (second expr)) '(< >)) (= (length (second expr)) 3))
             (destructuring-bind (op a b) (second expr)
-              (flet ((small (v) (let ((u (uwidth v))) (and u (< u w)))))
+              (flet ((small (v) (let ((u (x86-lane-uwidth v))) (and u (< u w)))))
                 (when (and (small a) (small b) (not (and (consp a) (eq (car a) 'sext))))
                   (push `(if (,op (sext ,w ,a) (sext ,w ,b)) ,(third expr) ,(fourth expr)) out)))))
           ;; a choice between two lanes: each masked by the test's all-ones lane

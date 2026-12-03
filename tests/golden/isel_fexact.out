@@ -28,6 +28,10 @@ difference in rdn = the sum of the negated subtrahend, plain doubles: 0 of 300 d
 sign = bit 63: 0 of 300 differ; zero test = the magnitude bits zero: 0 of 300 differ
 order of two widened singles' magnitudes = their patterns' order: 1 alternative, 0 of 300 differ
   of signed doubles (the condition broken): 0 alternatives; the patterns' order differs on 224 of 300
+flt of signed widened singles by order keys: 1 alternative, 0 of 300 differ; of doubles: 0 of 300 differ
+fle of signed widened singles by order keys: 1 alternative, 0 of 300 differ; of doubles: 0 of 300 differ
+feq of signed widened singles by order keys: 1 alternative, 0 of 300 differ; of doubles: 0 of 300 differ
+  the patterns as two's complement integers, no key (wrong): 70 of 300 differ
 product of widened singles: 5 trailing zeros, exponents 769..1280; 0 of 300 products outside
 a product of widened singles toward zero = to nearest even: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float operands finite")
   its operands swapped: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float operands finite")

@@ -7,7 +7,8 @@
 (in-package :isel)
 
 ;; 1. the coverings and their proofs
-(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms))
+(defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms
+                                   'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -138,6 +139,17 @@
          (quad (f32 0 128 0) (f32 0 127 #x7FFFFF) (f32 0 127 #x7FFFFF) (f32 0 127 0))
          (quad (f32 0 255 #x7FFFFF) (f32 0 0 #x7FFFFF) (f32 1 80 0) (f32 0 127 0)))))
 
+(defparameter *compare-edges*
+  (list
+   ;; +0 and -0, an exponent-0 operand against +0 (both zero), exponent 255 against 254,
+   ;; -1 against -2 (greater, but not in magnitude)
+   (list (quad (f32 0 0 0) (f32 0 0 5) (f32 0 255 0) (f32 1 127 0))
+         (quad (f32 1 0 0) (f32 0 0 0) (f32 0 254 #x7FFFFF) (f32 1 128 0)))
+   ;; -3 against 3 (equal magnitudes), the largest negative against the largest, 1 against
+   ;; the next single above it, the smallest normal against an exponent-0 operand
+   (list (quad (f32 1 128 #x400000) (f32 1 255 #x7FFFFF) (f32 0 127 0) (f32 0 1 0))
+         (quad (f32 0 128 #x400000) (f32 0 255 #x7FFFFF) (f32 0 127 1) (f32 1 0 #x7FFFFF)))))
+
 (defun edge-check (name edges naive)
   "NAME's plan (an SPU instruction of ra, rb and for a fused one rc) run by
    the x86 model on EDGES ((ra rb [rc]) ...) against the interpreter, lane by
@@ -177,3 +189,7 @@
 (edge-check 'isa.spu::fma *fma-edges* nil)
 (edge-check 'isa.spu::fms *fma-edges* nil)
 (edge-check 'isa.spu::fnms *fma-edges* nil)
+(edge-check 'isa.spu::fceq *compare-edges* nil)
+(edge-check 'isa.spu::fcgt *compare-edges* nil)
+(edge-check 'isa.spu::fcmeq *compare-edges* nil)
+(edge-check 'isa.spu::fcmgt *compare-edges* nil)

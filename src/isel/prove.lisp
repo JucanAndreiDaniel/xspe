@@ -997,10 +997,22 @@
            (goal (aig-and differ context))
            (r (aig-sat goal *prove-budget*)))
       (case r
-        (:unsat (let ((lemma (host-float-lemma context)))
-                  (append (list :proved)
-                          (and *prove-exact* (list :exact (reverse *prove-exact*)))
-                          (and lemma (list :lemma lemma)))))
+        (:unsat (let ((lemma (host-float-lemma context))
+                      ;; each exact case the proof trusted, sampled in this run (fexact.lisp)
+                      (failed (and *prove-exact*
+                                   (let ((checked (fexact-check)))
+                                     (remove-if (lambda (c) (let ((e (cdr (assoc c checked :test #'string=))))
+                                                              (and e (= (car e) 0))))
+                                                *prove-exact*)))))
+                  (if failed
+                      (list :unknown (format nil "it trusts exact cases whose samples differ or were not taken: ~{~A~^, ~}"
+                                             (mapcar (lambda (c) (let ((e (cdr (assoc c (fexact-check) :test #'string=))))
+                                                                   (if e (format nil "~A (~D of ~D differ)" c (car e) (cdr e))
+                                                                       (format nil "~A (not sampled)" c))))
+                                                     (reverse failed))))
+                      (append (list :proved)
+                              (and *prove-exact* (list :exact (reverse *prove-exact*)))
+                              (and lemma (list :lemma lemma))))))
         (:sat (list :refuted (counterexample)))
         (t (list :unknown)))))
 
@@ -1136,9 +1148,14 @@
     (let ((times (%getenv-safe "KIT_PROVE_TIMES")) (*print-pretty* nil))
       (dolist (r rows)
         (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
-                (and (member (car (second r)) '(:refuted :unsupported)) (format nil "~S" (second (second r))))
+                (and (member (car (second r)) '(:refuted :unsupported :unknown)) (second (second r))
+                     (format nil "~S" (second (second r))))
                 (and (eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
-                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :exact))
+                ;; each with its samples of this run (FEXACT-CHECK)
+                (and (eq (car (second r)) :proved)
+                     (mapcar (lambda (c) (let ((e (cdr (assoc c *fexact-checked* :test #'string=))))
+                                           (if e (format nil "~A (0 of ~D sampled differ)" c (cdr e)) c)))
+                             (getf (cdr (second r)) :exact)))
                 (and times (third r))))
       (format t "~A: ~D coverings, ~D proved, ~D refuted, ~D unknown, ~D unsupported~@[, ~D ms~]~%"
               title (length rows)

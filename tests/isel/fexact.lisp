@@ -112,7 +112,19 @@
                                  triples '(x y z)))
     (format t "  of signed doubles (the condition broken): ~D alternatives; the patterns' order differs on ~D of 300~%"
             (length (fexact-alternatives '(flt :f64 d e)))
-            (count-differences-n '(flt :f64 d e) '(b2i (< d e)) ds '(d e g))))
+            (count-differences-n '(flt :f64 d e) '(b2i (< d e)) ds '(d e g)))
+    ;; any two patterns that are no NaN, by their order keys: the signed widened singles
+    ;; (the facts allow it), and the rule itself on signed doubles and zeros of both signs
+    (dolist (op '(flt fle feq))
+      (format t "~(~A~) of signed widened singles by order keys: ~D alternative, ~D of 300 differ; of doubles: ~D of 300 differ~%"
+              op (length (fexact-alternatives `(,op :f64 ,*wide-x* ,*wide-y*)))
+              (count-differences-n `(,op :f64 ,*wide-x* ,*wide-y*) (first (fexact-alternatives `(,op :f64 ,*wide-x* ,*wide-y*)))
+                                   triples '(x y z))
+              (count-differences-n `(,op :f64 d e)
+                                   `(b2i (,(ecase op (flt '<) (fle '<=) (feq '=)) ,(fkey 'd) ,(fkey 'e)))
+                                   ds '(d e g))))
+    (format t "  the patterns as two's complement integers, no key (wrong): ~D of 300 differ~%"
+            (count-differences-n '(flt :f64 d e) '(b2i (< (sext 64 d) (sext 64 e))) ds '(d e g))))
   ;; the facts of an exact product, against the products themselves
   (multiple-value-bind (z lo hi) (double-facts `(fmul :f64 :rtz ,*wide-x* ,*wide-y*))
     (let ((fp (eval `(function (lambda (x y) (fmul :f64 :rne ,*wide-x* ,*wide-y*))))) (bad 0))
