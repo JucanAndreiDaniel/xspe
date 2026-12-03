@@ -1,0 +1,12 @@
+opened /dev_hdd0/f.txt under statefs/a: handle 0, at 4
+saved: 0
+under statefs/a, after the save: read 4, "0123"
+loaded under statefs/b: 0
+the handle, reopened under statefs/b: read 4, "4567"
+KITSTAT1 loaded under statefs/b: 0
+the handle, reopened at its host path: read 4, "0123"
+KITSTAT1 loaded again: 0
+loaded under statefs/b with its file gone: 0
+the handle: read -4, ""
+state: statefs/s1.st is a KITSTAT1 state: its files are reopened at the host paths of the run that saved it, not under the fs root statefs/b
+state: cannot reopen statefs/b/dev_hdd0/f.txt, saved as the guest's /dev_hdd0/f.txt: No such file or directory

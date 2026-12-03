@@ -270,8 +270,8 @@ kernel objects, the RSX and its registers), the boot thread's PPU and the
 run's counters, less the HLE's call counters (`:except`: they are for profiles and hang reports). ctil lists those
 globals for the platform
 (`<prefix>_state[]`: C name, address, size), which writes them with the
-platform's share of the machine (pad 0, the guest's open host files and
-their positions) and guest memory (the resident pages that are not all
+platform's share of the machine (pad 0, the guest's open files, by the guest's
+paths, and their positions) and guest memory (the resident pages that are not all
 zero; about 150 MB for GTA San Andreas in play). Not in it: the presenter
 (host objects: surfaces and textures are made again from the RSX state and
 guest memory, so a texture rendered before the save and sampled after it
@@ -281,7 +281,12 @@ options (they apply again after a load).
 A state is for the build that wrote it and the ones whose machine is the
 same: loading checks each global by name and size, refuses a state whose
 globals changed size, and reports (keeping the booted value) a global that
-is only on one side. The PS3 also checks its HLE function list: guest memory
+is only on one side. Its open files are reopened under the roots the load
+runs with (`--fs-root`, the disc, `--app-home`), so a state saved from one
+copy of the guest's files goes on in another; a file that cannot be reopened
+is said with the path tried and the guest's. A state from before (its magic
+`KITSTAT1`) names the saving run's host paths, reopened as they are, with a
+line saying so. The PS3 also checks its HLE function list: guest memory
 holds the thunks and import stubs of the build that saved it, each trap index
 a position in that build's list, so the state records the list's count and
 hash, and a state from another list, or from before the list was recorded,

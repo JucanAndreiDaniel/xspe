@@ -573,15 +573,12 @@ static const char *fs_root(void)
 	return root;
 }
 
-/* the host path of the LEN-byte guest path at EA (checked by fs.lisp) in
- * BUF; NULL when it does not fit */
-static char *fs_path(uint32_t ea, uint32_t len, char *buf, size_t size)
+/* the host path of guest path G in BUF: under the disc's, app_home's or
+ * the fs root, as they are now; NULL when it does not fit */
+static char *fs_host_path(const char *g, char *buf, size_t size)
 {
-	char g[1024];
 	const char *bdvd = getenv(CTIL_ENV("BDVD")), *home = getenv(CTIL_ENV("APP_HOME"));
 	int n;
-	if (!guest_string(ea, len, g, sizeof g))
-		return NULL;
 	if (bdvd && *bdvd && !strncmp(g, "/dev_bdvd", 9) && (g[9] == 0 || g[9] == '/'))
 		n = snprintf(buf, size, "%s%s", bdvd, g + 9);
 	else if (home && *home && !strncmp(g, "/app_home", 9) && (g[9] == 0 || g[9] == '/'))
@@ -591,20 +588,29 @@ static char *fs_path(uint32_t ea, uint32_t len, char *buf, size_t size)
 	return n < 0 || (size_t)n >= size ? NULL : buf;
 }
 
+/* the host path of the LEN-byte guest path at EA (checked by fs.lisp) in
+ * BUF; NULL when it does not fit */
+static char *fs_path(uint32_t ea, uint32_t len, char *buf, size_t size)
+{
+	char g[1024];
+	return guest_string(ea, len, g, sizeof g) ? fs_host_path(g, buf, size) : NULL;
+}
+
 #define FS_MAX 64
 static int fs_fd[FS_MAX];
 static int fs_fd_used[FS_MAX];
 static uint32_t fs_fd_flags[FS_MAX];
-static char *fs_fd_path[FS_MAX]; /* the host path: save states reopen it */
+static char *fs_fd_path[FS_MAX];  /* the host path */
+static char *fs_fd_guest[FS_MAX]; /* the guest path it was opened by: a save state names the file by it */
 
 static int fs_handle(uint32_t h) { return h < FS_MAX && fs_fd_used[h] ? fs_fd[h] : -1; }
 
 int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 {
-	char p[4096];
+	char g[1024], p[4096];
 	struct stat st;
 	int h, fd, of;
-	if (!fs_path(path, len, p, sizeof p))
+	if (!guest_string(path, len, g, sizeof g) || !fs_host_path(g, p, sizeof p))
 		return FS_EINVAL;
 	for (h = 0; h < FS_MAX && fs_fd_used[h]; h++)
 		;
@@ -629,6 +635,8 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 	fs_fd_flags[h] = flags;
 	free(fs_fd_path[h]);
 	fs_fd_path[h] = strdup(p);
+	free(fs_fd_guest[h]);
+	fs_fd_guest[h] = strdup(g);
 	return h;
 }
 
@@ -945,10 +953,15 @@ void CTIL_N(host_audio_period)(uint64_t counter)
  * guest mapped instead). Layout, host byte order (a state is for the
  * building system, like the binary):
  *
- *   "KITSTAT1" | pad digital u32, axes u32 | files u32, each: handle u32,
- *   flags u32, position s64, path length u32, path | globals u32, each: name
- *   length u32, name, size u64, bytes | pages: index u32 and 4096 bytes each,
- *   then index 0xFFFFFFFF
+ *   "KITSTAT2" | pad digital u32, axes u32 | files u32, each: handle u32,
+ *   flags u32, position s64, kind u32, path length u32, path | globals u32,
+ *   each: name length u32, name, size u64, bytes | pages: index u32 and 4096
+ *   bytes each, then index 0xFFFFFFFF
+ *
+ * A file's path is the guest's (kind 1), which loading maps again as an open
+ * does, under the fs, disc and app_home roots it runs with; kind 0, a host
+ * path, is reopened as it is. "KITSTAT1", the older layout, has no kind: its
+ * paths are the host paths of the run that saved it.
  *
  * Loading checks the globals first (a size that differs is an error: the
  * build's machine changed; a global missing on either side is reported and
@@ -983,7 +996,7 @@ int32_t CTIL_N(host_state_save)(void)
 	if (!f)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
-	err |= state_put(f, "KITSTAT1", 8);
+	err |= state_put(f, "KITSTAT2", 8);
 	err |= state_put(f, &pad_digital, 4);
 	err |= state_put(f, &pad_axes, 4);
 	for (n = 0, h = 0; h < FS_MAX; h++)
@@ -992,12 +1005,15 @@ int32_t CTIL_N(host_state_save)(void)
 	for (h = 0; h < FS_MAX; h++)
 		if (fs_fd_used[h]) {
 			int64_t pos = (int64_t)lseek(fs_fd[h], 0, SEEK_CUR);
-			uint32_t len = (uint32_t)strlen(fs_fd_path[h]);
+			uint32_t kind = fs_fd_guest[h] ? 1 : 0;
+			const char *name = kind ? fs_fd_guest[h] : fs_fd_path[h];
+			uint32_t len = (uint32_t)strlen(name);
 			err |= state_put(f, &h, 4);
 			err |= state_put(f, &fs_fd_flags[h], 4);
 			err |= state_put(f, &pos, 8);
+			err |= state_put(f, &kind, 4);
 			err |= state_put(f, &len, 4);
-			err |= state_put(f, fs_fd_path[h], len);
+			err |= state_put(f, name, len);
 		}
 	for (n = 0, v = CTIL_N(state); v->name; v++)
 		n++;
@@ -1040,6 +1056,7 @@ int32_t CTIL_N(host_state_save)(void)
 
 int32_t CTIL_N(host_state_load)(void)
 {
+	static int v1_said;
 	const char *path = state_path();
 	const struct ctil_state_var *v;
 	char magic[8], name[256];
@@ -1047,6 +1064,7 @@ int32_t CTIL_N(host_state_load)(void)
 	uint8_t *saved;
 	size_t at, cap, k;
 	FILE *f;
+	int v1;
 	if (!path)
 		return 1;
 	if (!CTIL_N(state)[0].name)
@@ -1055,27 +1073,43 @@ int32_t CTIL_N(host_state_load)(void)
 	if (!f)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
-	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT1", 8) || state_get(f, &pad_digital, 4) ||
-	    state_get(f, &pad_axes, 4) || state_get(f, &n, 4))
+	if (state_get(f, magic, 8) || (memcmp(magic, "KITSTAT1", 8) && memcmp(magic, "KITSTAT2", 8)) ||
+	    state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) || state_get(f, &n, 4))
 		goto bad;
+	v1 = !memcmp(magic, "KITSTAT1", 8);
+	if (v1 && n && !v1_said) {
+		fprintf(stderr, "state: %s is a KITSTAT1 state: its files are reopened at the host paths of the run that "
+				"saved it, not under the fs root %s\n", path, fs_root());
+		v1_said = 1;
+	}
 	for (h = 0; h < FS_MAX; h++)
 		if (fs_fd_used[h]) {
 			close(fs_fd[h]);
 			fs_fd_used[h] = 0;
 		}
 	for (i = 0; i < n; i++) {
-		uint32_t flags, len;
+		uint32_t flags, len, kind = 0;
 		int64_t pos;
-		char p[4096];
+		char saved_name[1024], p[4096];
 		int of, fd;
-		if (state_get(f, &h, 4) || state_get(f, &flags, 4) || state_get(f, &pos, 8) || state_get(f, &len, 4) ||
-		    h >= FS_MAX || len >= sizeof p || state_get(f, p, len))
+		if (state_get(f, &h, 4) || state_get(f, &flags, 4) || state_get(f, &pos, 8) ||
+		    (!v1 && state_get(f, &kind, 4)) || state_get(f, &len, 4) || h >= FS_MAX || kind > 1 ||
+		    len >= sizeof saved_name || state_get(f, saved_name, len))
 			goto bad;
-		p[len] = 0;
+		saved_name[len] = 0;
+		if (kind ? !fs_host_path(saved_name, p, sizeof p) : snprintf(p, sizeof p, "%s", saved_name) < 0) {
+			fprintf(stderr, "state: cannot reopen %s: its host path does not fit in %zu bytes\n", saved_name,
+				sizeof p);
+			continue;
+		}
 		of = (flags & 3) == 0 ? O_RDONLY : (flags & 3) == 1 ? O_WRONLY : O_RDWR;
 		fd = open(p, of | ((flags & 02000) ? O_APPEND : 0));
 		if (fd < 0) {
-			fprintf(stderr, "state: cannot reopen %s\n", p);
+			if (kind)
+				fprintf(stderr, "state: cannot reopen %s, saved as the guest's %s: %s\n", p, saved_name,
+					strerror(errno));
+			else
+				fprintf(stderr, "state: cannot reopen %s, saved as that host path: %s\n", p, strerror(errno));
 			continue;
 		}
 		lseek(fd, (off_t)pos, SEEK_SET);
@@ -1084,6 +1118,8 @@ int32_t CTIL_N(host_state_load)(void)
 		fs_fd_flags[h] = flags;
 		free(fs_fd_path[h]);
 		fs_fd_path[h] = strdup(p);
+		free(fs_fd_guest[h]);
+		fs_fd_guest[h] = kind ? strdup(saved_name) : NULL;
 	}
 	/* the globals: read and checked before anything changes */
 	if (state_get(f, &n, 4))
