@@ -69,6 +69,15 @@
            (if (= (ldb (byte 63 0) x) 0)
                (values 52 nil nil)
                (values (min 52 (low-zero-bits x)) (ldb (byte 11 52) x) (ldb (byte 11 52) x))))
+          ;; a value no NaN with its infinities replaced by a finite constant: finite
+          ((and (consp x) (eq (car x) 'if) (= (length x) 4) (consp (second x)) (eq (car (second x)) '=)
+                (equal (third (second x)) #x7FF0000000000000)
+                (consp (second (second x))) (eq (car (second (second x))) 'logand)
+                (eql (third (second (second x))) (1- (ash 1 63)))
+                (equal (second (second (second x))) (fourth x))
+                (integerp (third x)) (< (ldb (byte 11 52) (third x)) 2047)
+                (fnonnan-p (fourth x)))
+           (values 0 0 2046))
           ((and (consp x) (eq (car x) 'if) (= (length x) 4))
            (multiple-value-bind (za la ha) (double-facts (third x))
              (multiple-value-bind (zb lb hb) (double-facts (fourth x))
@@ -142,6 +151,13 @@
           ((and (consp x) (eq (car x) 'ffma) (eq (second x) :f64) (= (length x) 6)
                 (fexact-product (fourth x) (fifth x)))
            (double-facts `(fadd :f64 ,(third x) (fmul :f64 :rne ,(fourth x) ,(fifth x)) ,(sixth x))))
+          ;; the root of a value not negative: about half its unbiased exponent
+          ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4))
+           (multiple-value-bind (z lo hi) (double-facts (fourth x))
+             (declare (ignore z))
+             (cond ((and (null lo) (null hi) (double-facts (fourth x))) (values 52 nil nil))
+                   ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
+                   (t nil))))
           ;; a value a LET names (the prover's bindings)
           ((and (symbolp x) x (assoc x *fexact-bindings*)) (double-facts (cdr (assoc x *fexact-bindings*))))
           (t nil)))
@@ -213,7 +229,21 @@
     (cond ((integerp x) (not (and (= (ldb (byte 11 52) x) 2047) (/= (ldb (byte 52 0) x) 0))))
           ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonnan-p (symbol-value x)))
           ((fnonneg-finite-p x) t)
-          (t (multiple-value-bind (z lo hi) (double-facts x) (declare (ignore lo)) (and z (or (null hi) (< hi 2047)))))))
+          ;; the sign cleared: a NaN only if it was one
+          ((and (consp x) (or (and (eq (car x) 'wrap) (eql (second x) 63))
+                              (and (eq (car x) 'logand) (= (length x) 3) (eql (third x) (1- (ash 1 63))))))
+           (fnonnan-p (if (eq (car x) 'wrap) (third x) (second x))))
+          ;; a quotient of a finite nonzero constant: an infinity at worst (x/0), never 0/0 or inf/inf
+          ((and (consp x) (eq (car x) 'fdiv) (eq (second x) :f64) (= (length x) 5)
+                (integerp (fourth x)) (/= (ldb (byte 63 0) (fourth x)) 0) (< (ldb (byte 11 52) (fourth x)) 2047))
+           (fexact-finite-p (fifth x)))
+          ;; the root of a value not negative
+          ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4)) (fnonneg-finite-p (fourth x)))
+          (t (fexact-finite-p x))))
+
+  (defun fexact-finite-p (x)
+    "is the binary64 pattern X known finite (DOUBLE-FACTS)?"
+    (multiple-value-bind (z lo hi) (double-facts x) (declare (ignore lo)) (and z (or (null hi) (< hi 2047)))))
 
   (defun fkey (x)
     "the order key of the binary64 pattern X, no NaN: its magnitude, negated
@@ -234,6 +264,7 @@
         (fabs (and (eq (second expr) :f64) (list `(logand ,(third expr) ,(1- (ash 1 63))))))
         (fsign (and (eq (second expr) :f64) (list `(ash ,(third expr) -63))))
         (fzero-p (and (eq (second expr) :f64) (list `(= (logand ,(third expr) ,(1- (ash 1 63))) 0))))
+        (finf-p (and (eq (second expr) :f64) (list `(= (logand ,(third expr) ,(1- (ash 1 63))) #x7FF0000000000000))))
         ;; the quiet comparisons of operands that are no NaN: two patterns not
         ;; negative and finite are ordered as the integers they are; any others
         ;; by their order keys (FKEY)
@@ -332,6 +363,29 @@
                         `(if (= (fle :f64 ,(integer-double-bits (1+ hi)) ,d) 1) ,hi
                              (if (= (fle :f64 ,d ,(integer-double-bits (1- lo))) 1) ,lo (sext 64 ,tr)))))))))))
 
+  (defun fexact-rtz-quotient (expr)
+    "a finite nonzero constant divided toward zero by a finite value: the
+     nearest-even quotient q, stepped one unit toward zero when it rounded
+     away from zero, which the sign of the residual a - q*b (exact, from a
+     fused multiply-add, the quotient being normal) says against q's and
+     b's; a quotient by zero is the infinity itself"
+    (when (and (consp expr) (eq (car expr) 'fdiv) (eq (second expr) :f64) (eq (third expr) :rtz) (= (length expr) 5))
+      (let ((a (fourth expr)) (b (fifth expr)))
+        (when (and (integerp a) (/= (ldb (byte 63 0) a) 0) (>= (ldb (byte 11 52) a) 107)
+                   (< (ldb (byte 11 52) a) 2047) (fexact-finite-p b))
+          (multiple-value-bind (zb lb hb) (double-facts b)
+            (declare (ignore zb lb))
+            ;; the quotient normal: a's exponent less b's highest, well above the subnormals
+            (when (or (null hb) (>= (- (ldb (byte 11 52) a) hb -1022) 54))
+              (let* ((m (1- (ash 1 63)))
+                     (q `(fdiv :f64 :rne ,a ,b))
+                     ;; the residual of a finite quotient (an infinite one is taken as 0:
+                     ;; its residual is not read, and no form is fed an infinity)
+                     (r `(ffma :f64 :rne (fneg :f64 (if (= (logand ,q ,m) #x7FF0000000000000) 0 ,q)) ,b ,a))
+                     (away `(and (/= (logand ,q ,m) #x7FF0000000000000) (/= (logand ,r ,m) 0)
+                                 (logbitp 63 (logxor ,r ,b ,q)))))
+                (list `(if ,away (wrap 64 (- ,q 1)) ,q)))))))))
+
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
      conditions hold"
@@ -339,6 +393,7 @@
      (fbits-alternatives expr)
      (fexact-int-to-f expr)
      (fexact-truncate expr)
+     (fexact-rtz-quotient expr)
      (when (and (consp expr) (= (length expr) 5) (eq (second expr) :f64) (keywordp (third expr))
                (not (eq (third expr) :rne)))
       (let ((rm (third expr)) (a (fourth expr)) (b (fifth expr)))
@@ -425,9 +480,21 @@
                                            append (let ((e `(fcvt-to-int :f64 :rtz (fmul :f64 :rne ,wx ,(ash (+ 1023 k) 52)) ,lo ,hi)))
                                                     (list (list e (funcall spell e))
                                                           (list `(wrap 32 ,e) (funcall spell `(wrap 32 ,e)))))))))
+                 (cons "RTZ quotient by the FMA residual"
+                       (fexact-differences
+                        (loop for a in (list #x3FF0000000000000 #x4008000000000000 #xC014000000000000)
+                              append (list (let ((e `(fdiv :f64 :rtz ,a ,wx))) (list e (funcall spell e)))
+                                           (let ((e `(fdiv :f64 :rtz ,a (fsqrt :f64 :rne (wrap 63 ,wx)))))
+                                             (list e (funcall spell e)))))))
                  (cons "exact integer conversion"
                        (fexact-differences (loop for v in '((sext 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))
+                 ;; a quotient that may be infinite is no NaN
+                 (cons "results no NaN by the operands' facts"
+                       (fexact-differences
+                        (loop for a in (list #x3FF0000000000000 #xC014000000000000)
+                              collect (let ((e `(fdiv :f64 :rne ,a ,wx)))
+                                        (list `(b2i (and ,(fnonnan-p e) (not (fnan-p :f64 ,e)))) 1)))))
                  ;; the facts the prover constrains results by: each result's exponent within them
                  (cons "finite results by the operands' facts"
                        (fexact-differences

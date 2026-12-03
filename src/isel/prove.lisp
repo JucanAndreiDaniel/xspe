@@ -840,6 +840,10 @@
       (loop for i from (if (= w 64) 52 23) below (1- w) do (setq e (aig-and e (bv-bit v i))))
       e))
 
+  (defun bv-fzero (v w)
+    "the literal: the W-bit pattern V is a zero of either sign"
+    (let ((r 1)) (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))
+
   (defun bv-fnan (v w)
     "the literal: the W-bit pattern V is a NaN (exponent all ones, fraction not zero)"
     (let ((f 0))
@@ -857,6 +861,7 @@
                                       (ffma "exact product of a fused multiply-add")
                                       (int-to-f "exact integer conversion")
                                       (fcvt-to-int "truncation by the magic number")
+                                      (fdiv "RTZ quotient by the FMA residual")
                                       (t "sign-bit spelling"))))))))
 
   (defun blast-float (x env)
@@ -877,7 +882,15 @@
         (t
          (let* ((rm (and (keywordp (third x)) (third x)))
                 (operands (mapcar (lambda (a) (bv-low (blast a env w) w)) (if rm (cdddr x) (cddr x))))
-                (other (let ((r 0)) (dolist (v operands r) (setq r (aig-or r (bv-fnonfinite v w))))))
+                (other (let ((r 0))
+                         (dolist (v operands)
+                           (setq r (aig-or r (bv-fnonfinite v w))))
+                         ;; the operations whose finite operands still make a NaN: 0/0, the root of a negative
+                         (case op
+                           (fdiv (aig-or r (aig-and (bv-fzero (first operands) w) (bv-fzero (second operands) w))))
+                           (fsqrt (aig-or r (aig-and (bv-bit (first operands) (1- w))
+                                                     (logxor 1 (bv-fzero (first operands) w)))))
+                           (t r))))
                 (rw (if (member op '(flt fle feq)) 1 w))
                 (key (list op fmt rm))
                 (same (find-if (lambda (a) (and (equal (first a) key) (eq (fourth a) *prove-host*)
@@ -887,11 +900,15 @@
            ;; (a host form is deterministic for any operands, as the kit's primitive is)
            (when same (return-from blast-float (fifth same)))
          (let ((result (bv-input rw)))
-           (when (and (= rw 64) (multiple-value-bind (z lo hi) (double-facts x)
-                                  (declare (ignore lo))
-                                  (and z (or (null hi) (< hi 2047)))))
-             (pushnew "finite results by the operands' facts" *prove-exact* :test #'string=)
-             (push (logxor 1 (bv-fnonfinite result 64)) *prove-float-facts*))
+           (cond ((and (= rw 64) (multiple-value-bind (z lo hi) (double-facts x)
+                                   (declare (ignore lo))
+                                   (and z (or (null hi) (< hi 2047)))))
+                  (pushnew "finite results by the operands' facts" *prove-exact* :test #'string=)
+                  (push (logxor 1 (bv-fnonfinite result 64)) *prove-float-facts*))
+                 ;; no NaN (a quotient by a value that may be zero is an infinity at worst)
+                 ((and (= rw 64) (fnonnan-p x))
+                  (pushnew "results no NaN by the operands' facts" *prove-exact* :test #'string=)
+                  (push (logxor 1 (bv-fnan result 64)) *prove-float-facts*)))
            ;; a host form's operand not finite: any value
            (let ((out (if *prove-host* (bv-mux other (bv-input rw) result nil) result)))
              (push (list key operands result *prove-host* out) *prove-floats*)

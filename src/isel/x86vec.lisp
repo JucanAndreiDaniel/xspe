@@ -312,9 +312,11 @@
   ;; flags. The kit never changes MXCSR (docs/float.md: no global float
   ;; state), so a recompiled float form runs under its reset value: round to
   ;; nearest even, no DAZ or FTZ, every exception masked, the flags no value
-  ;; depends on. Under it, for finite operands, a sum, difference, product or
-  ;; fused multiply-add form is the IEEE primitive in :rne (an infinity or a
-  ;; NaN may give another NaN: x86's NaN rule, its indefinite NaN). Such a
+  ;; depends on. Under it, for finite operands, a sum, difference, product,
+  ;; fused multiply-add, quotient or square root form is the IEEE primitive
+  ;; in :rne (an infinity or a NaN may give another NaN: x86's NaN rule, its
+  ;; indefinite NaN; so do 0/0 and the root of a negative, which the prover
+  ;; leaves free too). Such a
   ;; tile is :finite: the lane cover binds it only to binary64 operands
   ;; DOUBLE-FACTS shows finite, and the prover leaves its result free for
   ;; operands that are not (prove.lisp's floats).
@@ -352,7 +354,7 @@
                       (let* ((forms (x86-reset-mxcsr-form (isa.x86:x86f-body f)))
                              (lanes (loop for w in '(32 64)
                                           for (params body) = (multiple-value-list (x86-lane-body f w forms))
-                                          when (and params (mentions-p body '(fadd fsub fmul ffma)))
+                                          when (and params (mentions-p body '(fadd fsub fmul ffma fdiv fsqrt)))
                                             collect (list w params body
                                                           (mapcar (lambda (p) (if (x86-imm-operand-p (find p ops :key #'first))
                                                                                   (list :imm 8 :zext) (x86-lane-kind w)))
@@ -606,12 +608,14 @@
               (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
           ;; a choice on a disjunction or a conjunction: two choices
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
-                     (member (car (second expr)) '(or and)) (= (length (second expr)) 3))
-            (destructuring-bind (op p q) (second expr)
-              (push (if (eq op 'or)
-                        `(if ,p ,(third expr) (if ,q ,(third expr) ,(fourth expr)))
-                        `(if ,p (if ,q ,(third expr) ,(fourth expr)) ,(fourth expr)))
-                    out)))
+                     (member (car (second expr)) '(or and)) (>= (length (second expr)) 3))
+            ;; the first operand, then the rest as one (of two, itself)
+            (destructuring-bind (op p &rest qs) (second expr)
+              (let ((q (if (cdr qs) (cons op qs) (car qs))))
+                (push (if (eq op 'or)
+                          `(if ,p ,(third expr) (if ,q ,(third expr) ,(fourth expr)))
+                          `(if ,p (if ,q ,(third expr) ,(fourth expr)) ,(fourth expr)))
+                      out))))
           ;; an unsigned comparison of values below 2^(w-1): the signed one
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
                      (member (car (second expr)) '(< >)) (= (length (second expr)) 3))

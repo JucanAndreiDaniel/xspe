@@ -9,7 +9,7 @@
 ;; 1. the coverings and their proofs
 (defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms
                                    'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt
-                                   'isa.spu::csflt 'isa.spu::cflts 'isa.spu::cfltu))
+                                   'isa.spu::csflt 'isa.spu::cflts 'isa.spu::cfltu 'isa.spu::frest 'isa.spu::frsqest))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -36,10 +36,10 @@
   (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*))
 
 ;; 2. the plans on edge operands, each form run by the x86 model (x86model.lisp)
-(defun spu-run-one (insn ra rb &optional rc)
-  "rt of INSN (rt 3, ra 1, rb 2, rc 4 when given) run by the SPU interpreter"
-  (spu-run-insn (if rc (list insn 3 1 2 4) (list insn 3 1 2))
-                (list* (cons 1 ra) (cons 2 rb) (and rc (list (cons 4 rc))))))
+(defun spu-run-one (insn ra &optional rb rc)
+  "rt of INSN (rt 3, ra 1, rb 2 and rc 4 when given) run by the SPU interpreter"
+  (spu-run-insn (cond (rc (list insn 3 1 2 4)) (rb (list insn 3 1 2)) (t (list insn 3 1)))
+                (append (list (cons 1 ra)) (and rb (list (cons 2 rb))) (and rc (list (cons 4 rc))))))
 
 (defun single-bits (s e f) (logior (ash s 31) (ash e 23) f))
 (defun quad (a b c d) (logior (ash a 96) (ash b 64) (ash c 32) d))
@@ -160,10 +160,11 @@
     (dolist (p edges)
       (let* ((ra (first p)) (rb (second p)) (rc (third p))
              (spu (spu-run-one name ra rb rc))
-             (host (x86-model-run plan (list* (cons '(:reg isa.spu::ra) ra) (cons '(:reg isa.spu::rb) rb)
-                                              (and rc (list (cons '(:reg isa.spu::rc) rc))))
+             (host (x86-model-run plan (append (list (cons '(:reg isa.spu::ra) ra))
+                                               (and rb (list (cons '(:reg isa.spu::rb) rb)))
+                                               (and rc (list (cons '(:reg isa.spu::rc) rc))))
                                   cpu))
-             (plain (when naive
+             (plain (when (and naive rb)
                       (setf (aref (isa.x86::x86-xmm cpu) 1) ra (aref (isa.x86::x86-xmm cpu) 2) rb)
                       (funcall (symbol-function (isa.x86::x86-fn-name naive)) cpu 1 2)
                       (aref (isa.x86::x86-xmm cpu) 1))))
@@ -193,3 +194,11 @@
 (edge-check-scaled 'isa.spu::csflt *int-words* '(0 1 31 127))
 (edge-check-scaled 'isa.spu::cflts *float-words* '(0 1 8 31))
 (edge-check-scaled 'isa.spu::cfltu *float-words* '(0 1 8 31))
+;; the estimates on one operand: exponent 0 (the largest of its sign), 1, 2, 3, 0.75, the
+;; largest single, 2^-126, exponent 255, negative values (frsqest takes the magnitude)
+(defparameter *estimate-edges*
+  (list (list (quad (single-bits 0 0 5) (single-bits 0 127 0) (single-bits 0 128 0) (single-bits 0 128 #x400000)))
+        (list (quad (single-bits 1 0 0) (single-bits 0 126 #x400000) (single-bits 0 255 #x7FFFFF) (single-bits 0 1 0)))
+        (list (quad (single-bits 1 127 0) (single-bits 1 255 #x123456) (single-bits 0 100 #x7FFFFF) (single-bits 1 3 1)))))
+(edge-check 'isa.spu::frest *estimate-edges* nil)
+(edge-check 'isa.spu::frsqest *estimate-edges* nil)
