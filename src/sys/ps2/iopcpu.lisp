@@ -246,10 +246,11 @@
 
 (defun iop-intr-end ()
   "the interrupt's handlers are done: a thread readied by them of a higher priority than the interrupted one runs
-   (it goes on later from where it was), else the interrupted code goes on; from idle, the best ready thread runs"
+   (it goes on later from where it was), else the interrupted code goes on; from idle, the IOP idles again and
+   the run loop takes the best ready thread"
   (setq *iop-in-intr* 0)
   (if (= *iop-intr-idle* 1)
-      (progn (setq *iop-intr-idle* 0) (iop-schedule))
+      (setq *iop-intr-idle* 0 *iop-idle* 1 *iop-cur* 0)
       (let ((b (iop-best-ready)) (c *iop-cur*))
         (if (and (/= b 0) (/= c 0) (< (aref *ithr-prio* b) (aref *ithr-prio* c)))
             (progn (iop-thr-save-exc c) (iop-ready c 1) (iop-thr-load b))
