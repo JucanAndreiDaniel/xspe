@@ -136,6 +136,10 @@
 ;;; word aligned (the 0x3FFFC mask)
 (defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :align 4 :insn-bytes 4 :rel-base :pc)
 
+;;; memory (topic 8): the 256 KiB local store is a per-SPU wrapping secondary
+;;; space, big-endian, 18-bit addresses, up to 6 SPU instances per Cell BE
+(defmem spu :order :be :addr-width 18 :space 18 :slot spu-ls :instances 6)
+
 ;;; exceptions (topic 3): an invalid instruction halts the SPU with the
 ;;; invalid flag; the status is +spu-running+ alone while one runs (exec.lisp)
 (defconstant +spu-invalid+ #x40)     ; status: halted on an invalid instruction
