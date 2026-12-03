@@ -255,6 +255,7 @@ void CTIL_N(host_sched_unlock)(void);
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec);
 void CTIL_N(host_sched_signal)(uint32_t who);
 void CTIL_N(host_sched_broadcast)(void);
+uint32_t CTIL_N(host_sched_self)(void);
 uint64_t CTIL_N(host_sched_usec)(void);
 
 /* the wide space (src/core/mem.lisp): 2^bits bytes reserved by

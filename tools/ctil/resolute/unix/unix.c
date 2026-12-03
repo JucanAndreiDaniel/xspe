@@ -1713,11 +1713,17 @@ static void sched_init(void)
 	pthread_condattr_destroy(&a);
 }
 
+/* the who of this host thread: its slot, a unit's, or the run loop's (SCHED_SLOTS) for the binary's own thread */
+static __thread uint32_t sched_self_1; /* the who + 1, 0: the run loop */
+
 static void *sched_main(void *arg)
 {
+	sched_self_1 = (uint32_t)(uintptr_t)arg + 1u;
 	CTIL_N(sched_thread)((uint32_t)(uintptr_t)arg);
 	return NULL;
 }
+
+uint32_t CTIL_N(host_sched_self)(void) { return sched_self_1 ? sched_self_1 - 1u : SCHED_SLOTS; }
 
 int32_t CTIL_N(host_sched_start)(uint32_t slot)
 {

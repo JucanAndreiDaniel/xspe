@@ -19,6 +19,8 @@
 ;;;;                                caller looks again at what it waits for.
 ;;;;   (host-sched-signal who)      wake WHO (the lock held)
 ;;;;   (host-sched-broadcast)       wake every slot and the run loop
+;;;;   (host-sched-self)            the who of the calling host thread: its
+;;;;                                slot, a unit's, thread-max for the run loop
 ;;;;   (host-sched-usec)            the host's monotonic clock, microseconds
 ;;;;
 ;;;; The references have no threads: ctil --eval and ECL run the
@@ -41,6 +43,9 @@
 
 (defhost host-sched-signal ((who (unsigned-byte 32))) nil
   nil)
+
+(defhost host-sched-self () (unsigned-byte 32)
+  thread-max)
 
 (defhost host-sched-broadcast () nil
   nil)
