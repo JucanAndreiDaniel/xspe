@@ -365,4 +365,5 @@
   (setf (aref (mips-cop0 *ee*) 12) #x70030C01)
   (setf (aref (mips-gpr *ee*) 28) gp (aref (mips-gpr *ee*) 29) (- +ram-size+ #x100))
   (isa.mips:mips-reset *ee* entry)
+  (dmac-cpcond0)
   nil)

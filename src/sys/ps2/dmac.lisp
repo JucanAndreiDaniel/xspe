@@ -175,6 +175,7 @@
     (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
     (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
     (setf (d-stat) (logior (d-stat) (ash 1 ch)))
+    (dmac-cpcond0)
     (when (= ch 1) (path3-unmasked)))
   nil)
 
@@ -201,6 +202,14 @@
          (let ((ch (dma-ch-of p)))
            (when (and (/= ch 255) (= (logand p #xFF) 0) (logbitp 8 v))
              (dma-start ch)))))
+  (dmac-cpcond0)
+  nil)
+
+(defun dmac-cpcond0 ()
+  "the EE's CPCOND0, which BC0T and BC0F test, from the DMAC: 1 when every channel D_PCR's CPC selects (bits
+   0-9) has its D_STAT CIS set ([EEUM] \"D_PCR\"; PCSX2's COP0.cpp)"
+  (setf (mips-cpcond0 *ee*)
+        (if (= (logand (logior (d-stat) (lognot (io-reg #x1000E020))) #x3FF) #x3FF) 1 0))
   nil)
 
 (defun dmac-interrupt-p ()
