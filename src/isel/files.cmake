@@ -27,6 +27,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/poly.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/feg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fuse.lisp
@@ -39,8 +40,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
     ${CMAKE_CURRENT_LIST_DIR}/search.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pair.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/front.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/front.lisp)
 list(APPEND XSPE_LISP ${XSPE_ISEL_CORE})
 
 function(xspe_pair_name isa out)

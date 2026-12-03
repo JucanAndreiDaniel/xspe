@@ -95,15 +95,22 @@
                            :reg-width (target-width isa '(:gpr nil))))))))
 
   (defun prove-writes (writes plans &rest keys &key host fields slots assume isa)
-    "-> (:proved), or the status of the first of PLANS ((target . plan) ...)
-     not proved equal to its write in WRITES ((target . expr) ..., the same
-     targets in the same order); KEYS as PROVE-WRITE's"
+    "-> (:proved), with :exact and :lemma when a proof had float forms
+     (prove.lisp's MITER), or the status of the first of PLANS ((target .
+     plan) ...) not proved equal to its write in WRITES ((target . expr) ...,
+     the same targets in the same order); KEYS as PROVE-WRITE's"
     (declare (ignore host fields slots assume isa))
-    (or (loop for (target . plan) in plans
-              for w in writes
-              for r = (apply #'prove-write target (cdr w) plan keys)
-              unless (eq (car r) :proved) return r)
-        (list :proved)))
+    (let ((exact nil) (lemma nil))
+      (or (loop for (target . plan) in plans
+                for w in writes
+                for r = (apply #'prove-write target (cdr w) plan keys)
+                do (when (eq (car r) :proved)
+                     (dolist (c (getf (cdr r) :exact)) (pushnew c exact :test #'string=))
+                     ;; the weaker of the writes' lemmas
+                     (let ((l (getf (cdr r) :lemma)))
+                       (when (and l (or (null lemma) (string/= l "host float operands finite"))) (setq lemma l))))
+                unless (eq (car r) :proved) return r)
+          (append (list :proved) (and exact (list :exact (reverse exact))) (and lemma (list :lemma lemma))))))
 
   ;; ---- the sampling verifier -----------------------------------------------------
 

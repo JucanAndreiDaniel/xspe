@@ -410,6 +410,11 @@
   (defvar *prove-bytes* nil "((address-vector . byte-vector) ...): flat memory reads, for Ackermann's constraints")
   (defvar *prove-space-bytes* nil "((space . ((address-vector . byte-vector) ...)) ...): secondary memory space reads")
   (defvar *prove-budget* 200000 "conflicts before a question is :unknown")
+  (defvar *prove-floats* nil "((op fmt rm) operand-vectors . result): the float applications, for FLOAT-ACKERMANN")
+  (defvar *prove-exact* nil "the exact cases (fexact.lisp) the question's guest spelling used")
+  (defvar *prove-node-memo* (make-hash-table) "plan node number -> its vector (PLAN-EXPR's %PLAN-NODE)")
+  (defvar *prove-host* nil "t while the host's side is blasted: its float forms are the core primitive for finite operands only")
+  (defvar *prove-float-facts* nil "literals: float results DOUBLE-FACTS shows finite are")
 
   (defun unprovable (why x)
     (throw 'unprovable (list :unsupported (format nil "~A: ~S" why x))))
@@ -603,11 +608,18 @@
                  ((eql c 0) (blast (or (third args) 0) env need))
                  (t (bv-mux c (blast (second args) env need) (blast (or (third args) 0) env need) need)))))
         ((member op '(let let*))
-         (let ((new env))
+         (let ((new env) (*fexact-bindings* *fexact-bindings*))
            (dolist (b (first args))
              (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil)))
-               (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)))
+               (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
+               (push (cons var init) *fexact-bindings*)))
            (blast-body (cdr args) new need)))
+        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq)) (keywordp (first args)))
+         (blast-float x env))
+        ;; a plan node: closed, the same vector wherever the plan uses it
+        ((and (eq op '%plan-node) (null env))
+         (or (gethash (first args) *prove-node-memo*)
+             (setf (gethash (first args) *prove-node-memo*) (blast (second args) nil nil))))
         ((eq op 'progn) (blast-body args env need))
         ((eq op 'the) (blast (second args) env need))
         ((eq op 'integer-length) (bv-integer-length (blast (car args) env nil)))
@@ -728,11 +740,17 @@
            ((eq op 'logtest)
             (logxor 1 (bv-zerop (bv-logic #'aig-and (blast (first args) env nil) (blast (second args) env nil) nil))))
            ((member op '(let let*))
-            (let ((new env))
+            (let ((new env) (*fexact-bindings* *fexact-bindings*))
               (dolist (b (first args))
                 (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil)))
-                  (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)))
+                  (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
+                  (push (cons var init) *fexact-bindings*)))
               (let ((r 1)) (dolist (f (cdr args) r) (setq r (blast-bool f new))))))
+           ((and (eq op 'fzero-p) (member (first args) '(:f32 :f64)))
+            (let* ((w (float-width (first args))) (v (blast (second args) env w)) (r 1))
+              (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))
+           ((and (eq op 'fnan-p) (member (first args) '(:f32 :f64)))
+            (bv-fnan (blast (second args) env (float-width (first args))) (float-width (first args))))
            ((eq op 'progn) (let ((r 1)) (dolist (f args r) (setq r (blast-bool f env)))))
            ((and (symbolp op) (macro-function op)) (blast-bool (macroexpand-1 x) env))
            (t (unprovable "a test the prover does not know" op)))))))
@@ -793,6 +811,106 @@
               sp))))
         (t (unprovable "not a store" x)))))
 
+  ;; ---- floats: functions of their operands' bits ---------------------------------
+  ;; The prover has no IEEE circuits (a binary64 product is tens of thousands
+  ;; of nodes, past what the SAT budget proves). An IEEE operation is a
+  ;; function of its operands' bits in a rounding mode: each application is a
+  ;; fresh input and FLOAT-ACKERMANN says equal operands give equal results
+  ;; (swapped ones too for a sum or a product). A host float form is the
+  ;; core's primitive for finite operands only (its float tiles are :finite):
+  ;; with one that is not, its result is any value, since there a host form
+  ;; and the primitive may differ (a NaN's sign and payload, x86's indefinite
+  ;; NaN for an infinity minus itself), so a plan that may feed one where the
+  ;; guest's does not is refuted. Finite operands of a sum, a difference, a
+  ;; product or a fused multiply-add never make a NaN. A result DOUBLE-FACTS
+  ;; shows finite is constrained so (*PROVE-FLOAT-FACTS*), or a host form fed
+  ;; by another's result could never be shown fed a finite value. The sign
+  ;; operations are exact bit operations. An operation is first spelled by
+  ;; the exact cases (fexact.lisp), whose conditions are read off the
+  ;; expression; a proof holds modulo those cases, and *PROVE-EXACT* names the
+  ;; ones it used.
+
+  (defun float-width (fmt) (case fmt (:f64 64) (:f32 32) (t nil)))
+
+  (defun bv-fnonfinite (v w)
+    "the literal: the W-bit pattern V is an infinity or a NaN (exponent all ones)"
+    (let ((e 1))
+      (loop for i from (if (= w 64) 52 23) below (1- w) do (setq e (aig-and e (bv-bit v i))))
+      e))
+
+  (defun bv-fnan (v w)
+    "the literal: the W-bit pattern V is a NaN (exponent all ones, fraction not zero)"
+    (let ((f 0))
+      (dotimes (i (if (= w 64) 52 23)) (setq f (aig-or f (bv-bit v i))))
+      (aig-and (bv-fnonfinite v w) f)))
+
+  (defun float-exact-spelling (x)
+    "-> X spelled by an exact case (FEXACT-ALTERNATIVES' first) and the case's
+     name, or nil; a difference is always the sum of the negated subtrahend"
+    (cond ((and (eq (car x) 'fsub) (= (length x) 5))
+           (values `(fadd ,(second x) ,(third x) ,(fourth x) (fneg ,(second x) ,(fifth x))) nil))
+          (t (let ((alt (first (fexact-alternatives x))))
+               (and alt (values alt (case (car x)
+                                      (fmul "exact product") (fadd "TwoSum step")
+                                      (ffma "exact product of a fused multiply-add")
+                                      (t "sign-bit spelling"))))))))
+
+  (defun blast-float (x env)
+    (let* ((op (car x)) (fmt (second x)) (w (float-width fmt)))
+      (unless w (unprovable "a float format the prover does not know" x))
+      (multiple-value-bind (alt case) (float-exact-spelling x)
+        (when alt
+          (when case (pushnew case *prove-exact* :test #'string=))
+          (return-from blast-float (blast alt env nil))))
+      (case op
+        (fneg (let ((v (blast (third x) env w)))
+                (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
+        (fabs (let ((v (blast (third x) env w)))
+                (bv-make (1+ w) (lambda (i) (if (< i (1- w)) (bv-bit v i) 0)))))
+        (fsign (let ((v (blast (third x) env w))) (bv-unsigned (vector (bv-bit v (1- w))))))
+        (t
+         (let* ((rm (and (keywordp (third x)) (third x)))
+                (operands (mapcar (lambda (a) (bv-low (blast a env w) w)) (if rm (cdddr x) (cddr x))))
+                (other (let ((r 0)) (dolist (v operands r) (setq r (aig-or r (bv-fnonfinite v w))))))
+                (rw (if (member op '(flt fle feq)) 1 w))
+                (key (list op fmt rm))
+                (same (find-if (lambda (a) (and (equal (first a) key) (eq (fourth a) *prove-host*)
+                                                (every #'lits-equal (second a) operands)))
+                               *prove-floats*)))
+           ;; the same operation of the same operands on the same side: its value
+           ;; (a host form is deterministic for any operands, as the kit's primitive is)
+           (when same (return-from blast-float (fifth same)))
+         (let ((result (bv-input rw)))
+           (when (and (= rw 64) (multiple-value-bind (z lo hi) (double-facts x)
+                                  (declare (ignore lo))
+                                  (and z (or (null hi) (< hi 2047)))))
+             (pushnew "finite results by the operands' facts" *prove-exact* :test #'string=)
+             (push (logxor 1 (bv-fnonfinite result 64)) *prove-float-facts*))
+           ;; a host form's operand not finite: any value
+           (let ((out (if *prove-host* (bv-mux other (bv-input rw) result nil) result)))
+             (push (list key operands result *prove-host* out) *prove-floats*)
+             out)))))))
+
+  (defun float-facts ()
+    (let ((r 1)) (dolist (l *prove-float-facts* r) (setq r (aig-and r l)))))
+
+  (defun float-operands-equal (xs ys)
+    (let ((s 1)) (loop for u in xs for v in ys do (setq s (aig-and s (bv-eq u v)))) s))
+
+  (defun float-ackermann ()
+    "the literal: float applications of one operation on equal operands
+     (swapped for a sum, a product, an equality or a fused multiply-add's
+     factors) are equal"
+    (let ((r 1))
+      (loop for (a . rest) on *prove-floats*
+            do (dolist (b rest)
+                 (when (equal (first a) (first b))
+                   (let* ((xs (second a)) (ys (second b)) (same (float-operands-equal xs ys)))
+                     (when (member (car (first a)) '(fadd fmul ffma feq))
+                       (setq same (aig-or same (float-operands-equal (list* (second xs) (first xs) (cddr xs)) ys))))
+                     (setq r (aig-and r (aig-or (logxor 1 same) (bv-eq (third a) (third b)))))))))
+      r))
+
   ;; ---- the questions -------------------------------------------------------------
 
   (defun register-number (x)
@@ -850,18 +968,45 @@
                                   (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b))))
                                           (reverse bs))))))
 
+  (defun host-float-lemma (context)
+    "-> \"host float operands finite\" when no input, under CONTEXT (the
+     question's assumptions and constraints), gives a host float form an
+     operand that is not finite (the SAT proves it), so its :finite tile
+     holds there; \"a host float operand may not be finite\" when one can (the
+     proof then holds without that form's value), or the budget ran out; nil
+     with no host float form"
+    (let ((ops nil))
+      (dolist (a *prove-floats*)
+        (when (fourth a) (dolist (v (second a)) (push v ops))))
+      (when ops
+        (let ((any 0))
+          ;; each operand is BV-LOW of its format's width: that width and a 0 sign bit
+          (dolist (v ops) (setq any (aig-or any (bv-fnonfinite v (1- (length v))))))
+          (case (aig-sat (aig-and context any) *prove-budget*)
+            (:unsat "host float operands finite")
+            (:sat "a host float operand may not be finite")
+            (t "host float operands' finiteness unknown (past the SAT budget)"))))))
+
   (defun miter (differ assume)
-    "solve DIFFER (a literal) under ASSUME and memory as a function"
-    (let* ((goal (aig-and differ (aig-and assume (ackermann))))
+    "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
+     with float forms says which exact cases it used (:exact) and whether
+     every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA)"
+    (let* ((context (aig-and assume (aig-and (ackermann) (aig-and (float-ackermann) (float-facts)))))
+           (goal (aig-and differ context))
            (r (aig-sat goal *prove-budget*)))
       (case r
-        (:unsat (list :proved))
+        (:unsat (let ((lemma (host-float-lemma context)))
+                  (append (list :proved)
+                          (and *prove-exact* (list :exact (reverse *prove-exact*)))
+                          (and lemma (list :lemma lemma)))))
         (:sat (list :refuted (counterexample)))
         (t (list :unknown)))))
 
   (defmacro with-prover ((fields reg-width slots isa) &body body)
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
-           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil))
+           (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
+           (*prove-floats* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
+           (*prove-host* nil) (*prove-node-memo* (make-hash-table)))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
@@ -893,12 +1038,13 @@
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
      of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
      other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
-     holds?"
+     holds? A is the guest's side, B the host's (its float forms hold for
+     finite operands only)"
     (when (and *prove-poly-enabled* (prove-poly-fast a b))
       (incf *prove-poly-hits*)
       (return-from prove-same '(:proved)))
     (with-prover (fields reg-width slots isa)
-      (let* ((va (blast a nil nil)) (vb (blast b nil nil))
+      (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
              (pre (if assume (blast-bool assume nil) 1)))
         (miter (logxor 1 (bv-eq va vb)) pre))))
 
@@ -906,7 +1052,7 @@
     "as PROVE-SAME for two stores: the same bytes at the same addresses in the same space"
     (with-prover (fields reg-width slots isa)
       (multiple-value-bind (sa spa) (blast-store a nil)
-        (multiple-value-bind (sb spb) (blast-store b nil)
+        (multiple-value-bind (sb spb) (let ((*prove-host* t)) (blast-store b nil))
           (let ((pre (if assume (blast-bool assume nil) 1)))
             (cond ((not (equal spa spb))
                    (list :refuted (list (cons :space (list spa spb)))))
@@ -923,6 +1069,14 @@
   (defvar *host-trapped* nil
     "set when a tile of a plan run (PLAN-EXPR's :traps) met its trap conditions")
 
+  (defvar *plan-node-count* 0 "the last number PLAN-EXPR gave a plan node")
+
+  (defmacro %plan-node (id form)
+    "FORM, plan node number ID's expression (PLAN-EXPR): closed, so the
+     prover blasts it once however often the plan uses it"
+    (declare (ignore id))
+    form)
+
   (defun plan-expr (plan tiles operand &key (uncovered 0) traps)
     "the expression a PLAN (tile.lisp) computes: each tile's body with its
      operands LET-bound to what its children compute, as the machine sees
@@ -932,13 +1086,20 @@
      cover (nil) is UNCOVERED, 0 for a proof (the guards exclude it). With
      TRAPS, a tile whose trap conditions (its :traps, each 1 when it traps)
      hold sets *HOST-TRAPPED* when the expression runs."
+    (let ((memo (make-hash-table :test 'eq)))
     (labels ((expr (plan)
                (cond
                  ((null plan) uncovered)
                  ((eq (car plan) :leaf) (second plan))
                  ((eq (car plan) :static)
                   `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan))))
+                 ;; a node the plan uses twice (the same list: a cover's memo
+                 ;; gives one plan to equal values) is one expression, marked
+                 ;; so the prover blasts it once
+                 ((gethash plan memo))
                  (t
+                  (setf (gethash plan memo) `(%plan-node ,(incf *plan-node-count*) ,(tile-expr plan))))))
+             (tile-expr (plan)
                   (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
                     (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
                     ;; a space operand names a memory, it is no value: written into the body
@@ -955,8 +1116,9 @@
                                       for c in (cddddr plan)
                                       when (eq k :space)
                                         collect (cons p (expr c)))
-                                (getf tile :body))))))))
-      (expr plan)))
+                                (getf tile :body))))))
+      (expr plan))))
+
 
   ;; ---- reports ---------------------------------------------------------------------
 
@@ -965,8 +1127,10 @@
      with KIT_PROVE_TIMES set: golden files stay stable)"
     (let ((times (%getenv-safe "KIT_PROVE_TIMES")) (*print-pretty* nil))
       (dolist (r rows)
-        (format t "~(~A~): ~(~A~)~@[ ~A~]~@[ ~Dus~]~%" (first r) (car (second r))
+        (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
                 (and (member (car (second r)) '(:refuted :unsupported)) (format nil "~S" (second (second r))))
+                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
+                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :exact))
                 (and times (third r))))
       (format t "~A: ~D coverings, ~D proved, ~D refuted, ~D unknown, ~D unsupported~@[, ~D ms~]~%"
               title (length rows)

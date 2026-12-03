@@ -123,3 +123,30 @@
             (incf bad))))
       (format t "product of widened singles: ~D trailing zeros, exponents ~D..~D; ~D of 300 products outside~%"
               z lo hi bad))))
+
+;; 4. the prover's floats (src/isel/prove.lisp): an IEEE operation is a function of its
+;; operands' bits (equal operands, swapped ones for a product, give equal results), its
+;; result free when an operand is not finite, and the guest is spelled by the exact
+;; cases first; each wrong question must be refuted
+(let ((*print-pretty* nil) (singles '((x . 32) (y . 32) (z . 32))) (doubles '((d . 64) (e . 64)))
+      (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047))))
+  (flet ((show (what r) (format t "~A: ~(~S~)~%" what (if (eq (car r) :refuted) :refuted r))))
+    (show "a product of widened singles toward zero = to nearest even"
+          (prove-same `(fmul :f64 :rtz ,*wide-x* ,*wide-y*) `(fmul :f64 :rne ,*wide-x* ,*wide-y*) :fields singles))
+    (show "  its operands swapped"
+          (prove-same `(fmul :f64 :rtz ,*wide-x* ,*wide-y*) `(fmul :f64 :rne ,*wide-y* ,*wide-x*) :fields singles))
+    (show "  a sum for the product (wrong)"
+          (prove-same `(fmul :f64 :rtz ,*wide-x* ,*wide-y*) `(fadd :f64 :rne ,*wide-x* ,*wide-y*) :fields singles))
+    (show "  of plain doubles (wrong: not exact)"
+          (prove-same '(fmul :f64 :rtz d e) '(fmul :f64 :rne d e) :fields doubles))
+    (show "one product of plain doubles against itself (an operand may not be finite)"
+          (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne d e) :fields doubles))
+    (show "  finite operands assumed"
+          (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne d e) :fields doubles :assume finite))
+    (show "a fused multiply-add of widened singles = the sum of the product"
+          (prove-same `(ffma :f64 :rtz ,*wide-x* ,*wide-y* ,*wide-z*)
+                      `(fadd :f64 :rtz (fmul :f64 :rne ,*wide-x* ,*wide-y*) ,*wide-z*) :fields singles))
+    (show "a difference = the sum of the negated subtrahend"
+          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d (fneg :f64 e)) :fields doubles :assume finite))
+    (show "  of the subtrahend itself (wrong)"
+          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))))
