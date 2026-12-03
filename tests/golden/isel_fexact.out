@@ -34,6 +34,9 @@ feq of signed widened singles by order keys: 1 alternative, 0 of 300 differ; of 
   the patterns as two's complement integers, no key (wrong): 70 of 300 differ
 a signed word converted = by its offset fraction: 1 alternative, 0 of 300 differ
   a signed word without the 2^31 offset (wrong): 100 of 300 differ
+truncation to [-2147483648, 2147483647] by the magic number: 1 alternative, 0 of 300 differ; as a word: 0 of 300 differ
+truncation to [0, 4294967295] by the magic number: 1 alternative, 0 of 300 differ; as a word: 0 of 300 differ
+  rounded to nearest, no step toward zero (wrong): 16 of 300 differ
 product of widened singles: 5 trailing zeros, exponents 769..1280; 0 of 300 products outside
 a product of widened singles toward zero = to nearest even: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float operands finite")
   its operands swapped: (:proved :exact ("exact product" "finite results by the operands' facts") :lemma "host float operands finite")

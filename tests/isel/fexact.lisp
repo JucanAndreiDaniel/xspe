@@ -134,7 +134,21 @@
       (format t "  a signed word without the 2^31 offset (wrong): ~D of 300 differ~%"
               (count-differences-n '(int-to-f :f64 :rne (sext 32 d))
                                    '(fsub :f64 :rne (logior (wrap 32 d) #x4330000000000000) #x4330000000000000)
-                                   words '(d e g)))))
+                                   words '(d e g))))
+    ;; a widened single scaled and truncated to a word, signed and unsigned, by the magic number
+    (dolist (b '((#x-80000000 #x7FFFFFFF) (0 #xFFFFFFFF)))
+      (let ((e `(fcvt-to-int :f64 :rtz (fmul :f64 :rne ,*wide-x* ,(ash (+ 1023 20) 52)) ,@b)))
+        (format t "truncation to [~D, ~D] by the magic number: ~D alternative, ~D of 300 differ; as a word: ~D of 300 differ~%"
+                (first b) (second b) (length (fexact-alternatives e))
+                (count-differences-n e (first (fexact-alternatives e)) triples '(x y z))
+                (count-differences-n `(wrap 32 ,e) (first (fexact-alternatives `(wrap 32 ,e))) triples '(x y z)))))
+    (let ((e `(fcvt-to-int :f64 :rtz (fmul :f64 :rne ,*wide-x* ,(ash (+ 1023 20) 52)) #x-80000000 #x7FFFFFFF)))
+      (format t "  rounded to nearest, no step toward zero (wrong): ~D of 300 differ~%"
+              (count-differences-n e `(let ((d (fmul :f64 :rne ,*wide-x* ,(ash (+ 1023 20) 52))))
+                                       (if (= (fle :f64 ,(integer-double-bits #x80000000) d) 1) #x7FFFFFFF
+                                           (if (= (fle :f64 d ,(integer-double-bits #x-80000001)) 1) #x-80000000
+                                               (sext 64 (wrap 64 (- (fadd :f64 :rne d #x4338000000000000) #x4338000000000000))))))
+                                   triples '(x y z)))))
   ;; the facts of an exact product, against the products themselves
   (multiple-value-bind (z lo hi) (double-facts `(fmul :f64 :rtz ,*wide-x* ,*wide-y*))
     (let ((fp (eval `(function (lambda (x y) (fmul :f64 :rne ,*wide-x* ,*wide-y*))))) (bad 0))

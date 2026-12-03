@@ -297,12 +297,48 @@
               ;; prover though its samples and edge lanes agree, a cause not found yet
               (t nil)))))
 
+  (defun integer-double-bits (k)
+    "the binary64 pattern of the integer K, |K| < 2^53 (exact)"
+    (if (= k 0) 0
+        (let* ((m (abs k)) (n (integer-length m)))
+          (logior (if (< k 0) (ash 1 63) 0) (ash (+ 1022 n) 52) (ldb (byte 52 0) (ash m (- 53 n)))))))
+
+  (defun fexact-truncate (expr)
+    "a binary64 value, no NaN, truncated toward an integer saturated to [lo,
+     hi] (|lo|, |hi| < 2^51): saturated when it is at least hi + 1 or at most
+     lo - 1; otherwise below 2^51 in magnitude, so 1.5 * 2^52 added rounds it
+     to an integer exactly in the pattern's low bits, and one step toward zero
+     undoes a rounding away from zero"
+    ;; (wrap n (fcvt-to-int ...)), n <= 64: the same modulo 2^n, every outcome a 64-bit pattern (a lane's)
+    (let* ((wrapped (and (consp expr) (eq (car expr) 'wrap) (integerp (second expr)) (<= (second expr) 64)
+                         (consp (third expr)) (eq (car (third expr)) 'fcvt-to-int)))
+           (cvt (if wrapped (third expr) expr)))
+      (when (and (consp cvt) (eq (car cvt) 'fcvt-to-int) (eq (second cvt) :f64) (eq (third cvt) :rtz)
+                 (= (length cvt) 6) (integerp (fifth cvt)) (integerp (sixth cvt)))
+        (destructuring-bind (d lo hi) (cdddr cvt)
+          (when (and (fnonnan-p d) (< (abs lo) (ash 1 51)) (< (abs hi) (ash 1 51)))
+            (let* ((magic #x4338000000000000)
+                   (q `(fadd :f64 :rne ,d ,magic))
+                   (r `(fsub :f64 :rne ,q ,magic))
+                   (i `(wrap 64 (- ,q ,magic)))
+                   (neg `(logbitp 63 ,d))
+                   (away `(or (and ,neg (= (flt :f64 ,r ,d) 1)) (and (not ,neg) (= (flt :f64 ,d ,r) 1))))
+                   (tr `(if ,away (wrap 64 (if ,neg (+ ,i 1) (- ,i 1))) ,i)))
+              ;; choices as IF, the form a lane's cover reads
+              (list (if wrapped
+                        `(wrap ,(second expr)
+                               (if (= (fle :f64 ,(integer-double-bits (1+ hi)) ,d) 1) ,(ldb (byte 64 0) hi)
+                                   (if (= (fle :f64 ,d ,(integer-double-bits (1- lo))) 1) ,(ldb (byte 64 0) lo) ,tr)))
+                        `(if (= (fle :f64 ,(integer-double-bits (1+ hi)) ,d) 1) ,hi
+                             (if (= (fle :f64 ,d ,(integer-double-bits (1- lo))) 1) ,lo (sext 64 ,tr)))))))))))
+
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
      conditions hold"
     (or
      (fbits-alternatives expr)
      (fexact-int-to-f expr)
+     (fexact-truncate expr)
      (when (and (consp expr) (= (length expr) 5) (eq (second expr) :f64) (keywordp (third expr))
                (not (eq (third expr) :rne)))
       (let ((rm (third expr)) (a (fourth expr)) (b (fifth expr)))
@@ -382,6 +418,13 @@
                                       (let ((e `(fabs :f64 ,wx))) (list e (funcall spell e)))
                                       (let ((e `(fzero-p :f64 ,wx)))
                                         (list `(b2i ,e) (let ((a (funcall spell e))) (and a `(b2i ,a)))))))))
+                 (cons "truncation by the magic number"
+                       (fexact-differences
+                        (loop for (lo hi) in '((#x-80000000 #x7FFFFFFF) (0 #xFFFFFFFF))
+                              append (loop for k in '(0 1 31 40)
+                                           append (let ((e `(fcvt-to-int :f64 :rtz (fmul :f64 :rne ,wx ,(ash (+ 1023 k) 52)) ,lo ,hi)))
+                                                    (list (list e (funcall spell e))
+                                                          (list `(wrap 32 ,e) (funcall spell `(wrap 32 ,e)))))))))
                  (cons "exact integer conversion"
                        (fexact-differences (loop for v in '((sext 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))

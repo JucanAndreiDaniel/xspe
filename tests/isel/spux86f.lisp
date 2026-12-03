@@ -9,7 +9,7 @@
 ;; 1. the coverings and their proofs
 (defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms
                                    'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt
-                                   'isa.spu::csflt))
+                                   'isa.spu::csflt 'isa.spu::cflts 'isa.spu::cfltu))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -197,6 +197,14 @@
 (defparameter *int-words*
   (list (quad 0 1 #xFFFFFFFF #x7FFFFFFF) (quad #x80000000 #x01000001 #x7FFFFFC1 #x12345679)))
 
+;; singles for the conversions to integers: 2.5 and -2.5 (truncated toward zero), 2^31 and
+;; -2^31 - 1 (the extremes of a word), exponent 255 (saturates), an exponent-0 operand (zero),
+;; 0.75, the largest below 1, -0.75, 2^32 (past an unsigned word)
+(defparameter *float-words*
+  (list (quad (single-bits 0 128 #x200000) (single-bits 1 128 #x200000) (single-bits 0 158 0) (single-bits 1 158 1))
+        (quad (single-bits 0 255 #x7FFFFF) (single-bits 1 0 #x7FFFFF) (single-bits 0 126 #x400000) (single-bits 0 126 #x7FFFFF))
+        (quad (single-bits 1 126 #x400000) (single-bits 0 159 0) (single-bits 1 255 0) (single-bits 0 157 #x7FFFFF))))
+
 (defun edge-check (name edges naive)
   "NAME's plan (an SPU instruction of ra, rb and for a fused one rc) run by
    the x86 model on EDGES ((ra rb [rc]) ...) against the interpreter, lane by
@@ -241,3 +249,5 @@
 (edge-check 'isa.spu::fcmeq *compare-edges* nil)
 (edge-check 'isa.spu::fcmgt *compare-edges* nil)
 (edge-check-scaled 'isa.spu::csflt *int-words* '(0 1 31 127))
+(edge-check-scaled 'isa.spu::cflts *float-words* '(0 1 8 31))
+(edge-check-scaled 'isa.spu::cfltu *float-words* '(0 1 8 31))

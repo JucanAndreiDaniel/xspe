@@ -614,7 +614,7 @@
                (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
                (push (cons var init) *fexact-bindings*)))
            (blast-body (cdr args) new need)))
-        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq int-to-f)) (keywordp (first args)))
+        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq int-to-f fcvt-to-int)) (keywordp (first args)))
          (blast-float x env))
         ;; a plan node: closed, the same vector wherever the plan uses it
         ((and (eq op '%plan-node) (null env))
@@ -856,6 +856,7 @@
                                       (fmul "exact product") (fadd "TwoSum step")
                                       (ffma "exact product of a fused multiply-add")
                                       (int-to-f "exact integer conversion")
+                                      (fcvt-to-int "truncation by the magic number")
                                       (t "sign-bit spelling"))))))))
 
   (defun blast-float (x env)
@@ -867,7 +868,7 @@
           (return-from blast-float (blast alt env nil))))
       (case op
         ;; an integer operand is no float: only its exact spellings (above) are known
-        (int-to-f (unprovable "an integer converted with no exact spelling" x))
+        ((int-to-f fcvt-to-int) (unprovable "a conversion with no exact spelling" x))
         (fneg (let ((v (blast (third x) env w)))
                 (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
         (fabs (let ((v (blast (third x) env w)))
