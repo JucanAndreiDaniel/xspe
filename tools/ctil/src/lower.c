@@ -1398,8 +1398,9 @@ static char *lw_mod(fctx *c, L form, int n)
 				e = lw_mod(c, x, m);
 			else if (m <= 256) {
 				int w = m > 128 ? 256 : 128;
-				/* a field of the high half is read from it: through shr128, clang 22's SLP vectorizer
-				 * (-O2, AVX-512) mixed the shift counts of the two halves (tests/lower/spucmp.lisp) */
+				/* a field of the high half is read from it: through shr128, the vector code clang 22's
+				 * SLP vectorizer made of both halves' fields was lowered wrong by x86's AVX-512 code
+				 * generator (tests/lower/spucmp.lisp) */
 				if (w == 128 && p >= 64)
 					e = fmt("(" PFX "hi64(%s) >> %d)", lw_modw(c, x, m), p - 64);
 				else

@@ -1,8 +1,9 @@
 ;; lowering: every SPU compare, integer and float, register and immediate forms, stepped by the lowered interpreter
 ;; from edge and random operands, against the same step run by ctil's evaluator while this program is lowered
 ;; (spucmp-tables). A lane that differs is printed with its operands. The byte and halfword signed compares were
-;; wrong once (clang 22's SLP vectorizer at -O2 with AVX-512, on a field of a 128-bit value read through a
-;; funnel shift: lower.c's LDB of the high half)
+;; wrong once (clang 22 at -O2 with AVX-512: x86's code generator turned the SLP vectorizer's blend of an arithmetic
+;; shift and a mask into an OR, taking the shift's unused lane as zero; the fields came from lower.c's LDB of the
+;; high half)
 (in-package :isa.spu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
