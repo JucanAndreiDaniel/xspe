@@ -85,12 +85,13 @@
 
 ;; the double d (finite), the result of an operation rounded toward zero,
 ;; as an SPU single: truncated, below Smin +0, above Smax Smax with its sign
-(defun spu-narrow (d)
-  (declare (type (unsigned-byte 64) d))
-  (let ((m (fabs :f64 d)) (s (ash (fsign :f64 d) 31)))
-    (cond ((or (fzero-p :f64 m) (= (flt :f64 m +smin-d+) 1)) 0)
-          ((= (flt :f64 +smax-d+ m) 1) (logior s #x7FFFFFFF))
-          (t (logior s (ash (- (bit-field d 52 11) 896) 23) (bit-field d 29 23))))))
+;; (a macro, as spu-wide, so that instruction selection reads it)
+(defmacro spu-narrow (d)
+  (if (symbolp d)
+      `(cond ((or (fzero-p :f64 (fabs :f64 ,d)) (= (flt :f64 (fabs :f64 ,d) +smin-d+) 1)) 0)
+             ((= (flt :f64 +smax-d+ (fabs :f64 ,d)) 1) (logior (ash (fsign :f64 ,d) 31) #x7FFFFFFF))
+             (t (logior (ash (fsign :f64 ,d) 31) (ash (- (bit-field ,d 52 11) 896) 23) (bit-field ,d 29 23))))
+      (let ((v (gensym "D"))) `(let ((,v ,d)) (spu-narrow ,v)))))
 
 ;; the slice's flags of that narrowing (inexact 1 when d was not exact):
 ;; OVF when the exact result exceeds Smax, UNF when it is nonzero below
