@@ -49,11 +49,14 @@ fileio: command 9 has no HLE: it answers -1
 ok 2800: dopen has no HLE: -1, counted
 ok 2800: said once, counted again
 ok 2800: every command told the EE
+ok before a reset, LOADFILE answers the console's own
 ok reset: FILEIO's string in the image, across a sector, over its name
 ok the initialisation is answered
 ok init answers the new version
+ok LOADFILE: its own ident in the image
 ok 2810: the answers' buffer taken
 ok reset: no string, the name: 255 is 2550
+ok LOADFILE: no ident, the name
 ok a reset forgets the answers' buffer
 ok reset: the name, 16 is 1600
 ok reset: the name, DNAS300 is 3000
@@ -61,5 +64,6 @@ ok reset: an image not on the disc, its name
 ok another command to address 0: no reset
 iop: reset with cdrom0:\IOP\OTHER.IMG;1: no FILEIO version in the image or its name: FILEIO is the console's own, version 1000
 ok reset: no version anywhere, the console's FILEIO
+ok LOADFILE: the console's own
 ok reset: no image, the console's FILEIO
 [exit 0]

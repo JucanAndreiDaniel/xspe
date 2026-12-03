@@ -6,8 +6,9 @@
 ;;;; made here: FILEIO's initialisation answers its version as text (Play!'s
 ;;;; Iop_FileIo.cpp); the version picks the protocol: the old one, 2100's
 ;;;; open, and 2200's answers to a buffer of the EE's with a SIF command; an
-;;;; IOP reset sets the version from the image it loads (its FILEIO's
-;;;; string, else its name).
+;;;; IOP reset sets FILEIO's and LOADFILE's versions from the image it loads
+;;;; (each module's ident, else the image's name), which their
+;;;; initialisations answer.
 
 (in-package :sys.ps2)
 
@@ -73,6 +74,7 @@
                      ("DNAS300.IMG;1" 27 100 nil) ("OTHER.IMG;1" 28 100 nil)))
     (v-text v (+ (* 23 2048) 100) "PsIIfileio  2a00")
     (v-text v (+ (* 23 2048) 2040) "PsIIfileio  2810")
+    (v-text v (+ (* 23 2048) 2500) "PsIIloadfile2820")
     (v-text v (* 28 2048) "PsIIfileio  12")
     (ref-host-file-put "/test/ps2.iso" v)))
 
@@ -197,18 +199,28 @@
   (sif-dma #x40000 0 (+ 24 (length arg) 1) 0)
   *iop-fileio-version*)
 
+(defun loadfile-init ()
+  "LOADFILE's initialisation -> its 4-byte answer as text"
+  (ram-fill +ret+ 4 42)
+  (iop-rpc #x80000006 #xFF +args+ 0 +ret+ 4)
+  (ram-text +ret+ 4))
+
 (defun resets ()
+  (check "before a reset, LOADFILE answers the console's own" (loadfile-init) "2710")
   (check "reset: FILEIO's string in the image, across a sector, over its name"
          (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP280.IMG;1") 2810)
   (check "init answers the new version" (fileio-init 8) "2810....")
+  (check "LOADFILE: its own ident in the image" (loadfile-init) "2820")
   (check "2810: the answers' buffer taken" *fio-reply* +reply+)
   (check "reset: no string, the name: 255 is 2550" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP255.IMG;1") 2550)
+  (check "LOADFILE: no ident, the name" (loadfile-init) "2550")
   (check "a reset forgets the answers' buffer" *fio-reply* 0)
   (check "reset: the name, 16 is 1600" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP16.IMG;1") 1600)
   (check "reset: the name, DNAS300 is 3000" (reset "rom0:UDNL cdrom0:\\IOP\\DNAS300.IMG;1") 3000)
   (check "reset: an image not on the disc, its name" (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP300.IMG;1") 3000)
   (check "another command to address 0: no reset" (reset "rom0:UDNL cdrom0:\\IOP\\OTHER.IMG;1" #x80000001) 3000)
   (check "reset: no version anywhere, the console's FILEIO" (reset "rom0:UDNL cdrom0:\\IOP\\OTHER.IMG;1") 1000)
+  (check "LOADFILE: the console's own" (loadfile-init) "2710")
   (reset "rom0:UDNL cdrom0:\\IOP\\IOPRP16.IMG;1")
   (check "reset: no image, the console's FILEIO" (reset "rom0:UDNL") 1000))
 

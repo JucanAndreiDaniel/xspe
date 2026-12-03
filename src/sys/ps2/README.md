@@ -63,16 +63,17 @@ transfers to the IOP's command buffer are commands (INIT, BIND, CALL,
 RDATA, SET_SREG, MSIFRPC's); data to other IOP addresses lands in the
 IOP's RAM; answers are queued and delivered one at a time with SIF0's
 DMA interrupt. Every bind succeeds. An IOP reset (its command sent to
-address 0, SUBADDR as read here) loads an image's modules: FILEIO's
-version becomes the one the image's FILEIO carries (`PsIIfileio  2800`),
-else the one its name says (`IOPRP280.IMG`, `DNAS280.IMG`: 2800), else
-the console's own, 1000, said with the image's name. Servers:
+address 0, SUBADDR as read here) loads an image's modules: FILEIO's and
+LOADFILE's versions become those their modules carry in the image
+(`PsIIfileio  2800`, `PsIIloadfile2800`), else the one its name says
+(`IOPRP280.IMG`, `DNAS280.IMG`: 2800), else the console's own (FILEIO
+1000, said with the image's name). Servers:
 
 | Server | What |
 |---|---|
 | `#x80000001` FILEIO | its init answers the module's version (`1000....`, which the EE's library compares with its own); open/close/read/lseek/getstat of `cdrom0:` files in the version's protocol: before 2200 the old one (Play!'s FileIoHandler1000, 2100's open), from 2200 the newer one, each answer written to the buffer the init gave and told with a SIF command `#x80000011` (FileIoHandler2200; its other commands answer -1, said once) |
 | `#x80000003` | the IOP heap: allocations |
-| `#x80000006` LOADFILE | modules "load" (logged; their servers are HLE or answer 0); its init answers the version `2710` |
+| `#x80000006` LOADFILE | modules "load" (logged; their servers are HLE or answer 0); its init answers the version: the reset image's, before a reset `2710` |
 | `#x80000592`-`#x8000059C` CDVDFSV | init, disk type (CD or DVD from the image), status, reads to EE memory, SearchFile, disk ready |
 | `#x80000400` MCSERV | a formatted, empty card in each port |
 | `#x80000100` ... PADMAN | the pad areas, written at each vertical blank from the platform's pad (`--pad-script`) |

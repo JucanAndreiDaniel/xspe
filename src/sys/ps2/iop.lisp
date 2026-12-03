@@ -53,6 +53,8 @@
 (declaim (type (unsigned-byte 32) *iop-fileio-version* *fio-reply* *fio-said*))
 (defparameter *iop-fileio-version* 1000)  ; FILEIO's version: the console's own modules' (Play!'s default),
                                           ; or the one in the image an IOP reset loaded
+(declaim (type (unsigned-byte 32) *iop-loadfile-version*))
+(defparameter *iop-loadfile-version* 0)   ; LOADFILE's, from the image an IOP reset loaded; 0: the console's own
 (defparameter *fio-reply* 0)              ; where FILEIO's newer protocol puts its answers (flat; 0: not given)
 (defparameter *fio-said* 0)               ; the newer protocol's commands without HLE already said (a bit each)
 
@@ -124,23 +126,18 @@
           (t (guest-move (+ +iop-flat+ (logand dst (- +iop-size+ 1))) s (min size +iop-size+)))))
   nil)
 
-(defun image-version-at (a)
-  "the version after FILEIO's \"PsIIfileio  \" at flat A, its four digits (an IOP image's module carries it)
-   -> 0 when A holds no such string"
+(defun ident-version (a)
+  "the version in a module's ident at flat A, the four digits after \"PsII\" and its 8-byte name
+   (\"PsIIfileio  2800\") -> 0 when they are not four digits or say less than 1000"
   (declare (type (unsigned-byte 32) a))
-  (if (and (= (ram-read8 a) 80) (= (ram-read8 (+ a 1)) 115) (= (ram-read8 (+ a 2)) 73) (= (ram-read8 (+ a 3)) 73)
-           (= (ram-read8 (+ a 4)) 102) (= (ram-read8 (+ a 5)) 105) (= (ram-read8 (+ a 6)) 108)
-           (= (ram-read8 (+ a 7)) 101) (= (ram-read8 (+ a 8)) 105) (= (ram-read8 (+ a 9)) 111)
-           (= (ram-read8 (+ a 10)) 32) (= (ram-read8 (+ a 11)) 32))
-      (let ((n 0))
-        (declare (type (unsigned-byte 32) n))
-        (dotimes (j 4)
-          (let ((c (ram-read8 (+ a 12 j))))
-            (if (and (>= c 48) (<= c 57))
-                (setq n (+ (* n 10) (- c 48)))
-                (return-from image-version-at 0))))
-        (if (>= n 1000) n 0))
-      0))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (j 4)
+      (let ((c (ram-read8 (+ a 12 j))))
+        (if (and (>= c 48) (<= c 57))
+            (setq n (+ (* n 10) (- c 48)))
+            (return-from ident-version 0))))
+    (if (>= n 1000) n 0)))
 
 (defun image-name-version (path len)
   "the version an IOP image's name says (\"IOPRP280.IMG\", \"DNAS280.IMG\": n under 100 is n x 100, else
@@ -164,45 +161,54 @@
             (return-from image-name-version (if (< n 100) (* n 100) (* n 10))))))))
   0)
 
-(defun image-version (path len)
-  "FILEIO's version in the IOP image named at flat PATH (LEN bytes): the one its FILEIO module carries, read
-   from the image on the disc, else the one its name says (Play!'s IopBios.cpp) -> 0 when neither says one"
+(declaim (type (unsigned-byte 32) *img-fileio* *img-loadfile*))
+(defparameter *img-fileio* 0)
+(defparameter *img-loadfile* 0)
+
+(defun image-module-versions (path len)
+  "the versions FILEIO's and LOADFILE's modules carry in the IOP image named at flat PATH (LEN bytes), in their
+   idents (\"PsIIfileio  2800\", \"PsIIloadfile2800\"), read from the image on the disc: *IMG-FILEIO* and
+   *IMG-LOADFILE*, 0 for one the image has not (or no image)"
   (declare (type (unsigned-byte 32) path len))
+  (setq *img-fileio* 0 *img-loadfile* 0)
   (when (= (cd-lookup path len) 0)
-    ;; sector by sector, the last 16 bytes of one kept in front of the next, for a string across the two
-    (let* ((mark *stage-top*) (buf (stage-alloc 2064)) (lba *iso-file-lba*) (size *iso-file-size*) (v 0))
-      (declare (type (unsigned-byte 32) v))
+    ;; sector by sector, the last 16 bytes of one kept in front of the next, for an ident across the two
+    (let* ((mark *stage-top*) (buf (stage-alloc 2064)) (lba *iso-file-lba*) (size *iso-file-size*))
       (guest-zero buf 2064)
       (dotimes (k (ceiling size 2048))
         (guest-move buf (+ buf 2048) 16)
         (guest-zero (+ buf 16) 2048)
         (cd-read-bytes lba (* 2048 k) (min 2048 (- size (* 2048 k))) (+ buf 16))
         (dotimes (i 2048)
-          (when (= v 0) (setq v (image-version-at (+ buf i))))))
-      (setq *stage-top* mark)
-      (unless (= v 0) (return-from image-version v))))
-  (image-name-version path len))
+          (let ((a (+ buf i)))
+            (when (and (= *img-fileio* 0) (bytes= a "PsIIfileio  ")) (setq *img-fileio* (ident-version a)))
+            (when (and (= *img-loadfile* 0) (bytes= a "PsIIloadfile")) (setq *img-loadfile* (ident-version a))))))
+      (setq *stage-top* mark)))
+  nil)
 
 (defun iop-reset (p)
   "the IOP reset command at flat P (ps2sdk's SifIopReset: the argument's length at +16, the argument at +24,
    \"rom0:UDNL\" then the image to load, such as \"cdrom0:\\IOP\\IOPRP280.IMG;1\"): the modules are the
-   image's, FILEIO's version with them (IMAGE-VERSION); without an image, or one that says no version, the
-   console's own (1000, as Play!)"
+   image's, FILEIO's and LOADFILE's versions with them: each module's own in the image, else the one the image's
+   name says (as Play!'s IopBios.cpp); without an image, or one that says no version, the console's own (FILEIO
+   1000, as Play!; LOADFILE's below)"
   (declare (type (unsigned-byte 32) p))
   (let* ((arg (+ p 24)) (len (cstr-len arg (min (ram-read32 (+ p 16)) 80))) (sp 0))
     (declare (type (unsigned-byte 32) arg len sp))
     (loop while (and (< sp len) (/= (ram-read8 (+ arg sp)) 32)) do (setq sp (+ sp 1)))
     (loop while (and (< sp len) (= (ram-read8 (+ arg sp)) 32)) do (setq sp (+ sp 1)))
-    (if (>= sp len)
-        (setq *iop-fileio-version* 1000)
-        (let* ((path (+ arg sp)) (plen (- len sp)) (v (image-version path plen)))
-          (if (= v 0)
-              (progn (setq *iop-fileio-version* 1000)
-                     (say 0 "iop: reset with " (text path plen) ": no FILEIO version in the image or its name: "
-                          "FILEIO is the console's own, version 1000"))
-              (setq *iop-fileio-version* v))
-          (when (>= *kern-log* 1)
-            (say 0 "iop: reset with " (text path plen) ": FILEIO version " (udec *iop-fileio-version*))))))
+    (setq *iop-fileio-version* 1000 *iop-loadfile-version* 0)
+    (unless (>= sp len)
+      (let* ((path (+ arg sp)) (plen (- len sp)) (named (image-name-version path plen)))
+        (image-module-versions path plen)
+        (setq *iop-fileio-version* (if (/= *img-fileio* 0) *img-fileio* (if (/= named 0) named 1000))
+              *iop-loadfile-version* (if (/= *img-loadfile* 0) *img-loadfile* named))
+        (when (and (= *img-fileio* 0) (= named 0))
+          (say 0 "iop: reset with " (text path plen) ": no FILEIO version in the image or its name: "
+               "FILEIO is the console's own, version 1000"))
+        (when (>= *kern-log* 1)
+          (say 0 "iop: reset with " (text path plen) ": FILEIO version " (udec *iop-fileio-version*)
+               ", LOADFILE " (udec *iop-loadfile-version*))))))
   (setq *fio-reply* 0)
   nil)
 
@@ -282,6 +288,12 @@
 (defparameter *fd-size* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fd-pos* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fd-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun version-word (v)
+  "the four digits of version V as a little-endian word of text (2800: \"2800\")"
+  (declare (type (unsigned-byte 32) v))
+  (logior (+ 48 (mod (floor v 1000) 10)) (ash (+ 48 (mod (floor v 100) 10)) 8)
+          (ash (+ 48 (mod (floor v 10) 10)) 16) (ash (+ 48 (mod v 10)) 24)))
 
 (defun fileio-say-version (ret ret-size)
   "FILEIO's version as its initialisation answers it to flat RET (RET-SIZE bytes): the four digits, then
@@ -564,10 +576,11 @@
      1)
     ((= sid #x80000006)                                    ; LOADFILE: 0 load module (Play!'s Loadcore)
      (if (= fn #xFF)
-         ;; its initialisation answers the module's version, which the EE's library compares
-         ;; with its own (Play!'s CLoadcore::Initialize answers "2020" or "2000" by game): here
-         ;; "2710", the release of Vib-Ripple's libraries (TODO: chosen by the game)
-         (r32 0 #x30313732)
+         ;; its initialisation answers the module's version, four digits, which the EE's library
+         ;; compares with its own: the version of the image an IOP reset loaded; before one, the
+         ;; console's own, here "2710", the release of Vib-Ripple's libraries (TODO: the console's;
+         ;; Play!'s CLoadcore::Initialize answers "2020" or "2000" by game, else "....")
+         (r32 0 (if (= *iop-loadfile-version* 0) #x30313732 (version-word *iop-loadfile-version*)))
          (progn
            (when (= fn 0)
              (setq *iop-modules* (+ *iop-modules* 1))
