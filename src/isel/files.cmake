@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The generic matcher, then, for each host ISA of the build, its host layer
-# if it has one (<host>.lisp: its tiles, for every guest), then the
+# if it has one (<host>.lisp: its tiles, for every guest; <host>vec.lisp:
+# its vector lanes), then the
 # front-end of each guest/host pair of the build that has one:
 # <guest><host>.lisp, then the pair's other files (<guest><host>*.lisp, e.g.
 # rsxspvt.lisp, the run-time translator), after the guest side its pairs
@@ -61,6 +62,10 @@ foreach(host ${XSPE_ISAS})
         endif()
         if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/host-${family}.lisp)
             list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/host-${family}.lisp)
+        endif()
+        # its vector lanes, when they have a file of their own (x86vec.lisp)
+        if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${h}vec.lisp)
+            list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}vec.lisp)
         endif()
     endif()
     foreach(guest ${XSPE_ISAS})
