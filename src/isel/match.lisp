@@ -272,6 +272,9 @@
     "UWIDTH, without the memo"
     (cond ((integerp x) (and (>= x 0) (integer-length x)))
           ((and *uwidth-leaf* (funcall *uwidth-leaf* x)))
+          ;; a constant by its name (a mask the description names)
+          ((and (symbolp x) x (not (eq x t)) (not (keywordp x)) (constantp x) (integerp (symbol-value x)))
+           (and (>= (symbol-value x) 0) (integer-length (symbol-value x))))
           ((atom x) nil)
           ((and (member (car x) '(wrap)) (integerp (second x))) (second x))
           ((and (eq (car x) 'ldb) (consp (second x)) (integerp (second (second x)))) (second (second x)))

@@ -158,6 +158,7 @@ crxor: proved
 crnand: proved
 crnor: proved
 creqv: proved
+crandc: proved
 mfspr: proved
 mtspr: proved
 sync: proved
@@ -260,7 +261,7 @@ fmr: proved
 fneg: proved
 fabs: proved
 fnabs: proved
-ppu -> x86-64: 214 coverings, 214 proved, 0 refuted, 0 unknown, 0 unsupported
+ppu -> x86-64: 215 coverings, 215 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted
