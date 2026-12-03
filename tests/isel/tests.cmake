@@ -61,6 +61,8 @@ xspe_eval_test(isel_egnative ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)
+# X86-ALL-TILES kept as one list (the indices of the tiles are kept per list), its tiles by operation
+xspe_eval_test(isel_x86alltiles ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86alltiles.lisp)
 # MIPS -> MIPS: the R5900 as its own host and as the R3000A's (src/isel/mips.lisp,
 # mipsmips.lisp), every covering against the guest instruction on random inputs
 # (not in a build whose machine maps MIPS memory, XSPE_MIPS_BUS: the loads and

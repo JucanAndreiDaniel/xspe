@@ -406,9 +406,26 @@
     "the tiles for the search only (above)"
     (or *x86-search-tiles* (setq *x86-search-tiles* (remove-if #'x86-out-emitted-p (x86-out-tiles)))))
 
+  (defvar *x86-all-tiles* nil
+    "(tiles search all by-op): X86-ALL-TILES' list and its tiles by operation, the first of each, kept
+     while X86-TILES and X86-SEARCH-TILES are TILES and SEARCH")
+
+  (defun x86-all-tiles-memo ()
+    (let ((a (x86-tiles)) (s (x86-search-tiles)) (m *x86-all-tiles*))
+      (if (and m (eq (first m) a) (eq (second m) s))
+          m
+          (let* ((all (append a s)) (by-op (make-hash-table :test 'equal)))
+            (dolist (tl (reverse all)) (setf (gethash (getf tl :op) by-op) tl))
+            (setq *x86-all-tiles* (list a s all by-op))))))
+
   (defun x86-all-tiles ()
-    "every tile: X86-TILES and X86-SEARCH-TILES"
-    (append (x86-tiles) (x86-search-tiles)))
+    "every tile: X86-TILES and X86-SEARCH-TILES, as one list while those are the same: the indices of
+     TILES-FOR, EG-TILES-FOR and SYNTH-OP-TILE are kept for the list they last saw"
+    (third (x86-all-tiles-memo)))
+
+  (defun x86-tile-of-op (op)
+    "the first tile of X86-ALL-TILES whose operation is OP (EQUAL), nil when none"
+    (values (gethash op (fourth (x86-all-tiles-memo)))))
 
   (defun x86-operand-value (kind x)
     "operand X as an x86 form sees it, for an operand of KIND (PLAN-EXPR's
@@ -517,7 +534,7 @@
       ;; a result in an implicit register: a MOV into each implicit register
       ;; read and one out of the result's
       ((and (consp op) (eq (car op) :out))
-       (let ((tile (find op (x86-all-tiles) :key (lambda (x) (getf x :op)) :test #'equal)))
+       (let ((tile (x86-tile-of-op op)))
          (+ (x86-cost (second op) nil)
             (* (x86-cost 'isa.x86::mov.r64.r/m64 nil)
                (+ (count-if #'x86-implicit-gpr-p (getf tile :params))
