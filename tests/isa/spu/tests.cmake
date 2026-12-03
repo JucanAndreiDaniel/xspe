@@ -16,3 +16,5 @@ xspe_eval_test(spu_dma ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/dma.
 # XSPE_THREADS_HOST): with one thread, the same results
 ctil_golden(spu_dma_cas --eval ${XSPE_GOLDEN_DIR}/spu_dma.out
     ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/dma.lisp)
+# every write into the LS from the SPU's side through the write hook, with its range
+xspe_eval_test(spu_lswrite ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/lswrite.lisp)

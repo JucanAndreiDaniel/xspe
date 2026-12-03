@@ -66,6 +66,7 @@
     (if get
         (setf (ls-byte (+ lsa i)) (mem-read 8 (+ ea i)))
         (mem-write 8 (+ ea i) (ls-byte (+ lsa i)))))
+  (when get (spu-mem-wrote cpu lsa size))
   nil)
 
 (defun mfc-fail (cpu cmd)
@@ -125,6 +126,7 @@
              (let ((b (mem-read 8 (+ line i))))
                (setf (aref (spu-llr-data cpu) i) b
                      (ls-byte (+ to i)) b))))
+         (spu-mem-wrote cpu to 128)
          (setf (spu-llr-ea cpu) line (spu-llr-valid cpu) 1
                (spu-mfc-atomic-stat cpu) +mfc-getllar-success+ (spu-mfc-atomic-count cpu) 1)))
       ((= cmd +mfc-putllc+)
