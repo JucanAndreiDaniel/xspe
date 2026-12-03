@@ -1,0 +1,55 @@
+a: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] paddd.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+ah: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] paddw.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+ai pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] paddd.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+ahi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] paddw.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+sf: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubd.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+sfh: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubw.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+sfi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubd.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+sfhi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] psubw.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+and: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+or: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+xor: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pxor.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+andc: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pandn.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+andi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+andhi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+andbi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+ori pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+orhi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+orbi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+xori pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pxor.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+xorhi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pxor.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+xorbi pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pxor.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+orx pool 21: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(1,0) movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(1,1) or.r/m64.r64(1,0) movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(1,1) or.r/m64.r64(1,0) movdqu.xmm.xmm/m128[mem] movq.r/m64.xmm(1,1) or.r/m32.r32(1,0) pinsrd.xmm.r/m32.imm8(0,0) movdqu.xmm/m128.xmm[mem]
+il pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+ilh pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+ilhu pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+ila pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+iohl pool 24: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+selb: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pandn.xmm.xmm/m128(0,1) movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] pand.xmm.xmm/m128(1,2) por.xmm.xmm/m128(0,1) movdqu.xmm/m128.xmm[mem]
+fi: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+fscrrd: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+br: mov.r64.imm64(0,0) mov.r/m32.r32[mem]
+bra: mov.r64.imm64(0,0) mov.r/m32.r32[mem]
+brsl pool 21: movdqu.xmm.xmm/m128[mem] mov.r64.imm64(0,0) movdqu.xmm/m128.xmm[mem] mov.r/m32.r32[mem]
+brasl pool 21: movdqu.xmm.xmm/m128[mem] mov.r64.imm64(0,0) movdqu.xmm/m128.xmm[mem] mov.r/m32.r32[mem]
+brz: movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(0,0) mov.r64.imm64(0,1) mov.r64.imm64(0,2) cmp.r/m32.imm32(7,0) cmove.r64.r/m64(2,1) mov.r/m32.r32[mem]
+brnz: movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(0,0) mov.r64.imm64(0,1) mov.r64.imm64(0,2) cmp.r/m32.imm32(7,0) cmovne.r64.r/m64(2,1) mov.r/m32.r32[mem]
+brhz: movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(0,0) mov.r64.imm64(0,1) mov.r64.imm64(0,2) cmp.r/m16.imm16(7,0) cmove.r64.r/m64(2,1) mov.r/m32.r32[mem]
+brhnz: movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(0,0) mov.r64.imm64(0,1) mov.r64.imm64(0,2) cmp.r/m16.imm16(7,0) cmovne.r64.r/m64(2,1) mov.r/m32.r32[mem]
+hbr:
+hbra:
+hbrr:
+lnop:
+nop:
+sync:
+dsync:
+mfspr pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+mtspr:
+a's code against sf's plan: rejected
+and's code against or's plan: rejected
+ai's code against andi's plan: rejected
+il r3,0x1234: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+pool at 16 (code ends at 14), the load's displacement 8 from 8, bytes 34 12 00 00 34 12 00 00 34 12 00 00 34 12 00 00
+store rt 5 at ra 6: movdqu.xmm.xmm/m128[mem] movdqu.xmm.xmm/m128[mem] extractps.reg/m32.xmm.imm8(1,0) and.r/m64.imm32(4,0) movdqu.xmm/m128.xmm[mem] push.r64(0,9) push.r64(0,10) mov.r/m64.r64(0,6) mov.r/m64.r64(10,7) mov.r32.imm32(0,2) mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) test.r/m8.r8(0,0) je.rel8(0,0) mov.r/m32.imm32[mem] mov.r/m32.imm32[mem] mov.r32.imm32(0,0) jmp.rel32(0,0)
+47 emitters, 0 mismatches
+[exit 0]

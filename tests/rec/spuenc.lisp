@@ -1,0 +1,97 @@
+;; The SPU emitters' bytes (spuglue.lisp), unit by unit, as rec_enc reads the
+;; PowerPC's: each instruction is emitted for a sample word, its bytes
+;; decoded with x86-decode, and the decoded forms compared with its plans':
+;; the plans' forms in order, and between them only moves (a register read
+;; from the state, a constant from the pool, a result stored). Then the
+;; check itself on a mutant, the pool's bytes, and the store's hook call.
+(in-package :rec)
+
+(defvar *names* (let ((v (make-array isa.x86::+x86-forms+ :initial-element nil)))
+                  (dolist (f (x86-form-list) v) (setf (aref v (x86f-index f)) (x86f-name f)))))
+(defvar *moves* '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
+                  isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32 isa.x86::mov.r32.imm32
+                  isa.x86::movdqu.xmm.xmm/m128 isa.x86::movdqu.xmm/m128.xmm isa.x86::movdqa.xmm.xmm/m128))
+(defvar *fails* 0)
+
+(defun decoded (start end)
+  "the forms of the bytes of *rec-code* from START to END: ((name reg rm mem) ...)"
+  (let ((x (make-x86-insn)) (p start) (out nil))
+    (loop while (< p end)
+          do (let ((f (x86-decode *rec-code* p x)))
+               (when (< f 0) (push (list :bad (aref *rec-code* p)) out) (return))
+               (push (list (aref *names* f) (x86i-reg x) (x86i-rm x) (x86i-mem x)) out)
+               (setq p (+ p (x86i-len x)))))
+    (nreverse out)))
+
+(defun show (what forms)
+  (format t "~A:~{ ~(~A~)~}~%" what
+          (mapcar (lambda (d) (if (eq (car d) :bad) "BAD"
+                                  (format nil "~A~:[(~D,~D)~;[mem]~]" (first d) (= (fourth d) 1) (second d) (third d))))
+                  forms)))
+
+(defun plan-forms (name)
+  "the forms NAME's first variant's plans emit, in order (stores last)"
+  (let ((writes (third (second (assoc name *tilings*)))))
+    (mapcan (lambda (op)
+              (cond ((and (consp op) (eq (car op) :cc))
+                     (if (string= (subseq (isa.x86::x86-mnemonic (find-x86-form (third op))) 0 3) "set")
+                         (list (second op) (third op) 'isa.x86::movzx.r32.r/m8)
+                         (list (second op) (third op))))
+                    ((and (consp op) (member (car op) '(:mem :smem))) (list (second op)))
+                    ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
+                    (t (list op))))
+            (mapcan (lambda (w) (isel::plan-ops (cdr w)))
+                    (append (remove :store writes :key #'caar)
+                            (remove-if-not (lambda (w) (eq (caar w) :store)) writes))))))
+
+(defun check-plan (name forms)
+  "are FORMS NAME's plans' forms in order, with only moves between (some of
+   them, with a static choice)?"
+  (let ((want (plan-forms name)) (got (mapcar #'first forms))
+        (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*))))))
+    (loop for g in got
+          do (cond ((and want (eq g (car want))) (pop want))
+                   ((member g *moves*))
+                   ((and static (member g want)) (setq want (cdr (member g want))))
+                   (t (return-from check-plan nil))))
+    (or static (null want))))
+
+(defun sample (name)
+  (isa-encode 'spu name :rt 3 :ra 4 :rb 5 :rc 6 :i7 5 :i8 9 :i10 7 :i16 #x1234 :i18 #x2345 :ca 1 :sa 2))
+
+(defun emit-one (insn)
+  "INSN's code alone, then the pool -> where the code ends"
+  (setq *rec-pos* 0 *rec-insn-pc* #x100 *rec-insn-index* 0)
+  (rec-begin-insn)
+  (unless (rec-native insn t) (error "~X is not native" insn))
+  (let ((end *rec-pos*))
+    (rec-pool-flush)
+    end))
+
+(dolist (x (remove 'isa.spu::stqd *tilings* :key #'car))
+  (let* ((name (car x)) (end (emit-one (sample name))) (forms (decoded 0 end))
+         (good (check-plan name forms)))
+    (unless good (incf *fails*))
+    (show (format nil "~(~A~)~:[ MISMATCH~;~]~@[ pool ~D~]" name good (and (> *rec-pos* end) (- *rec-pos* end))) forms)))
+
+;; the check on a mutant: one instruction's code is not another's plan
+(dolist (m '((isa.spu::a . isa.spu::sf) (isa.spu::and . isa.spu::or) (isa.spu::ai . isa.spu::andi)))
+  (let ((forms (decoded 0 (emit-one (sample (car m))))))
+    (format t "~(~A~)'s code against ~(~A~)'s plan: ~:[rejected~;ACCEPTED~]~%" (car m) (cdr m)
+            (check-plan (cdr m) forms))))
+
+;; the pool: il r3, 0x1234 loads the splatted word rip-relative; its 16
+;; bytes follow the code at a 16-byte boundary, where the displacement points
+(let* ((end (emit-one (isa-encode 'spu 'isa.spu::il :rt 3 :i16 #x1234)))
+       (base (* 16 (ceiling end 16)))
+       (disp (isa.x86::x86-read *rec-code* 4 4)))
+  (show "il r3,0x1234" (decoded 0 end))
+  (format t "pool at ~D (code ends at ~D), the load's displacement ~D from ~D, bytes~{ ~2,'0X~}~%"
+          base end disp 8 (loop for i below 16 collect (aref *rec-code* (+ base i)))))
+
+;; the store written for the test: the address computed, the store through
+;; the space, then the write hook's call and the block left on a true result
+(let ((end (emit-one (isa-encode 'spu 'isa.spu::stqd :rt 5 :ra 6 :i10 0))))
+  (show "store rt 5 at ra 6" (decoded 0 end)))
+
+(format t "~D emitters, ~D mismatches~%" (1- (length *tilings*)) *fails*)

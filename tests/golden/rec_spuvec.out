@@ -1,0 +1,57 @@
+a: 3 of 3 same
+ah: 3 of 3 same
+ai: 3 of 3 same
+ahi: 3 of 3 same
+sf: 3 of 3 same
+sfh: 3 of 3 same
+sfi: 3 of 3 same
+sfhi: 3 of 3 same
+and: 3 of 3 same
+or: 3 of 3 same
+xor: 3 of 3 same
+andc: 3 of 3 same
+andi: 3 of 3 same
+andhi: 3 of 3 same
+andbi: 3 of 3 same
+ori: 3 of 3 same
+orhi: 3 of 3 same
+orbi: 3 of 3 same
+xori: 3 of 3 same
+xorhi: 3 of 3 same
+xorbi: 3 of 3 same
+orx: 3 of 3 same
+il: 3 of 3 same
+ilh: 3 of 3 same
+ilhu: 3 of 3 same
+ila: 3 of 3 same
+iohl: 3 of 3 same
+selb: 3 of 3 same
+fi: 3 of 3 same
+fscrrd: 3 of 3 same
+br: 3 of 3 same
+bra: 3 of 3 same
+brsl: 3 of 3 same
+brasl: 3 of 3 same
+brz: 3 of 3 same
+brnz: 3 of 3 same
+brhz: 3 of 3 same
+brhnz: 3 of 3 same
+hbr: 3 of 3 same
+hbra: 3 of 3 same
+hbrr: 3 of 3 same
+lnop: 3 of 3 same
+nop: 3 of 3 same
+sync: 3 of 3 same
+dsync: 3 of 3 same
+mfspr: 3 of 3 same
+mtspr: 3 of 3 same
+a recompiled against sf interpreted: differs
+ah recompiled against a interpreted: differs
+and recompiled against or interpreted: differs
+ai recompiled against sfi interpreted: differs
+il recompiled against ilh interpreted: differs
+brz recompiled against brnz interpreted: differs
+store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2, pc 00108, next run
+store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
+store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
+failures: 0

@@ -22,6 +22,8 @@ if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
         ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/vec.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/space.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp)
     foreach(p ${xspe_rec_pairs})
