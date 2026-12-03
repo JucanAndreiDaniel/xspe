@@ -13,14 +13,15 @@ for machine M, configured; --base-build the same machine's tree configured from 
 - a heavy test (HEAVY) runs when a changed path is one it reads in either tree, or when it is new or its
   command line changed; the others leave the suite (the exclude regex);
 - what a test reads: the source files and folders its command line names, the ctil binary's sources
-  (tools/ctil/) and, for a file the build generates, what the build reads to make it; what the build reads:
-  `ninja -t inputs all` and the files the configure step read;
+  (tools/ctil/), for a file the build makes, what the build reads to make it, and for a file the configure
+  step writes, its text (compared between the trees); what the build reads:
+  `ninja -t inputs all`, and the files the configure step read when the build.ninja it wrote differs;
 - a change to the CI itself (.github/, tools/ci/) runs everything, as --full does;
 - without --base-build, or for a heavy test whose inputs cannot be read, the area rule decides (AREA_HEAVY,
   AREA_SHARED), and the output says so.
 
 Prints the decision and the rule behind each part; --github-output appends run= and exclude= to FILE.
-A build tree's map is kept in it (suite-map.json) while its build.ninja and its test list stay the same."""
+A build tree's map is kept in it (suite-map.json) while its build.ninja, its test list and this script stay the same."""
 import argparse, hashlib, json, os, subprocess, sys
 
 # over 5 minutes each on the reference runner (4 cores): the rest of the suite always runs
@@ -70,19 +71,32 @@ class Tree:
         self.tests = m['tests']
         self.files = set(m['files'])
         self.prefixes = m['prefixes']
+        self.configure = set(m['configure'])
+        self.ninja = m['ninja']
 
     def _key(self):
-        """build.ninja and the test list as ctest prints it: a reconfigure that changes either remakes the map"""
+        """build.ninja, the test list as ctest prints it and this script: a change to any remakes the map"""
         h = hashlib.sha256(open(os.path.join(self.build, 'build.ninja'), 'rb').read())
+        h.update(open(os.path.abspath(__file__), 'rb').read())
         self.ctest_json = run(['ctest', '--test-dir', self.build, '--show-only=json-v1'])
         h.update(self.ctest_json.encode())
         return h.hexdigest()
 
+    def inbuild(self, p):
+        return p == self.build or p.startswith(self.build + os.sep)
+
     def rel(self, p):
+        """P's path in the source tree, or None for a file outside it or in the build tree (which may be inside it)"""
         p = os.path.normpath(p if os.path.isabs(p) else os.path.join(self.build, p))
+        if self.inbuild(p):
+            return None
         if p == self.src or p.startswith(self.src + os.sep):
             return os.path.relpath(p, self.src)
         return None
+
+    def norm(self, text):
+        """TEXT with the build tree's path, then the source tree's, written as $B and $S"""
+        return text.replace(self.build, '$B').replace(self.src, '$S')
 
     def _configure_inputs(self):
         out = run(['ninja', '-C', self.build, '-t', 'query', 'build.ninja'])
@@ -94,16 +108,27 @@ class Tree:
                 files.add(r)
         return files
 
-    def _generated_inputs(self, path, configure):
-        """what the build reads to make the build-tree file PATH: its ninja inputs, or for a file the
-        configure step writes, the configure inputs"""
+    def _built_inputs(self, path):
+        """what the build reads to make the build-tree file PATH (ninja's inputs), or None when the build does not
+        make it (the configure step wrote it)"""
         try:
             out = run(['ninja', '-C', self.build, '-t', 'inputs', os.path.relpath(path, self.build)])
         except RuntimeError:
-            return set(configure)
+            return None
         got = {self.rel(l) for l in out.splitlines() if l.strip()}
         got.discard(None)
-        return got or set(configure)
+        return got or None
+
+    def _digest(self, path):
+        """the text of a file the configure step wrote (every file of a folder), the trees' paths aside"""
+        h = hashlib.sha256()
+        names = sorted(os.listdir(path)) if os.path.isdir(path) else ['']
+        for n in names:
+            f = os.path.join(path, n) if n else path
+            if os.path.isfile(f):
+                h.update(n.encode())
+                h.update(self.norm(open(f, 'rb').read().decode('utf-8', 'replace')).encode())
+        return h.hexdigest()
 
     def _make(self):
         configure = self._configure_inputs()
@@ -114,9 +139,9 @@ class Tree:
         ctil = os.path.join('tools', 'ctil', 'ctil')
         for t in j['tests']:
             cmd = t.get('command') or []
-            files, prefixes, argv = set(), set(), []
+            files, prefixes, argv, written = set(), set(), [], {}
             for i, a in enumerate(cmd):
-                argv.append(a.replace(self.src, '$S').replace(self.build, '$B'))
+                argv.append(self.norm(a))
                 if i == 0:
                     continue
                 key, vals = None, [a]
@@ -129,26 +154,31 @@ class Tree:
                     v = v[2:] if v.startswith('-I') else v
                     if not v.startswith('/'):
                         continue
+                    if self.inbuild(os.path.normpath(v)):
+                        if v.endswith(os.sep + ctil):
+                            prefixes.add('tools/ctil/')
+                            continue
+                        built = None if os.path.isdir(v) else self._built_inputs(v)
+                        if built is not None:
+                            files |= built
+                        elif os.path.exists(v):
+                            written[self.norm(v)] = self._digest(v)
+                        continue
                     r = self.rel(v)
                     if r is not None:
                         if os.path.isdir(os.path.join(self.src, r)):
                             prefixes.add(r.rstrip('/') + '/')
                         else:
                             files.add(r)
-                    elif v == self.build or v.startswith(self.build + os.sep):
-                        if v.endswith(os.sep + ctil):
-                            prefixes.add('tools/ctil/')
-                        elif os.path.isdir(v):
-                            files |= configure
-                        else:
-                            files |= self._generated_inputs(v, configure)
             tests[t['name']] = {'argv': argv, 'files': sorted(files), 'prefixes': sorted(prefixes),
-                                'readable': bool(files or prefixes)}
+                                'written': written, 'readable': bool(files or prefixes)}
         allp = set()
         for t in tests.values():
             build |= set(t['files'])
             allp |= set(t['prefixes'])
-        return {'tests': tests, 'files': sorted(build | configure), 'prefixes': sorted(allp)}
+        ninja = hashlib.sha256(self.norm(open(os.path.join(self.build, 'build.ninja')).read()).encode()).hexdigest()
+        return {'tests': tests, 'files': sorted(build), 'prefixes': sorted(allp), 'configure': sorted(configure),
+                'ninja': ninja}
 
 
 def hits(changed, files, prefixes):
@@ -178,11 +208,16 @@ def decide(machine, changed, head, base=None, full=None):
                                   'shared or its own files changed (%s)' % ' '.join((shared + own)[:6]) if go
                                   else 'no shared file and none of its own changed'))
         return go, excl if go else [], why
-    # the machine
+    # the machine: what its build and tests read; a build file the configure step read counts when the build it
+    # wrote (build.ninja, the trees' paths aside) differs
     read = hits(changed, head.files | base.files, sorted(set(head.prefixes) | set(base.prefixes)))
+    if head.ninja != base.ninja:
+        read = sorted(set(read) | set(hits(changed, head.configure | base.configure, [])))
     added = sorted(set(head.tests) - set(base.tests))
     removed = sorted(set(base.tests) - set(head.tests))
-    moved = sorted(t for t in set(head.tests) & set(base.tests) if head.tests[t]['argv'] != base.tests[t]['argv'])
+    moved = sorted(t for t in set(head.tests) & set(base.tests)
+                   if head.tests[t]['argv'] != base.tests[t]['argv']
+                   or head.tests[t].get('written', {}) != base.tests[t].get('written', {}))
     go = machine == 'ps3' or bool(read or added or removed or moved)
     if machine == 'ps3':
         why.append('ps3 runs: it always does')
@@ -211,6 +246,9 @@ def decide(machine, changed, head, base=None, full=None):
             continue
         if h['argv'] != b['argv']:
             why.append('%s runs: its command line changed' % t)
+            continue
+        if h.get('written', {}) != b.get('written', {}):
+            why.append('%s runs: a file the configure step writes for it changed' % t)
             continue
         r = hits(changed, set(h['files']) | set(b['files']), sorted(set(h['prefixes']) | set(b['prefixes'])))
         if r:

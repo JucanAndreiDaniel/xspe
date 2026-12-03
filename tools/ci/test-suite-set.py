@@ -14,10 +14,13 @@ spec.loader.exec_module(ss)
 class T:
     """a tree as decide() reads it: per test its command line and inputs, and what the build reads"""
 
-    def __init__(self, tests, build=()):
+    def __init__(self, tests, build=(), configure=('tests/present/tests.cmake', 'src/files.cmake'), ninja='n'):
         self.tests = {n: {'argv': t.get('argv', [n]), 'files': t.get('files', []), 'prefixes': t.get('prefixes', []),
-                          'readable': t.get('readable', True)} for n, t in tests.items()}
+                          'written': t.get('written', {}), 'readable': t.get('readable', True)}
+                      for n, t in tests.items()}
         self.files = set(build)
+        self.configure = set(configure)
+        self.ninja = ninja
         self.prefixes = sorted({p for t in self.tests.values() for p in t['prefixes']})
         for t in self.tests.values():
             self.files |= set(t['files'])
@@ -53,6 +56,11 @@ case('ctil', 'ps3', ['tools/ctil/src/lower.c'], h, b, True, [])
 # a command line that changed (an input added to every test) selects the test
 grown = dict(TREE, isel_prove=dict(TREE['isel_prove'], argv=['isel_prove', 'src/core/bc.lisp']))
 case('command changed', 'ps3', ['src/core/bc.lisp'], T(grown), b, True, ['rec_enc'], 'command line changed')
+# a file the configure step writes for a test (the Vulkan limits) changed: the test runs
+lim = dict(TREE, rec_enc=dict(TREE['rec_enc'], written={'$B/gen/vklimits.lisp': 'x'}))
+lim2 = dict(TREE, rec_enc=dict(TREE['rec_enc'], written={'$B/gen/vklimits.lisp': 'y'}))
+case('configure wrote', 'ps3', ['cmake/vklimits.cmake'], T(lim2), T(lim), True, ['isel_prove'], 'configure step writes')
+case('configure same', 'ps3', ['cmake/vklimits.cmake'], T(lim), T(lim), True, ['isel_prove', 'rec_enc'])
 # a heavy test new in the change runs
 fewer = {k: v for k, v in TREE.items() if k != 'rec_enc'}
 case('new heavy', 'ps3', ['docs/x.md'], h, T(fewer), True, ['isel_prove'], 'rec_enc runs: new')
@@ -63,6 +71,9 @@ case('docs ps1', 'ps1', ['docs/tests.md'], T(PS1), T(PS1), False, [], 'ps1 does 
 case('ps1 own', 'ps1', ['src/sys/ps1/gpu.lisp'], T(PS1), T(PS1), True, ['isel_prove'], 'ps1 runs: its build or tests read')
 # a file only the build reads runs the machine
 case('ps1 build', 'ps1', ['src/sys/ps1/main.lisp'], T(PS1, ['src/sys/ps1/main.lisp']), T(PS1), True, ['isel_prove'])
+# a build file the configure step read counts only when the build.ninja it wrote differs
+case('cmake, same build', 'ps1', ['tests/present/tests.cmake'], T(PS1), T(PS1), False, [], 'ps1 does not run')
+case('cmake, other build', 'ps1', ['src/files.cmake'], T(PS1, ninja='m'), T(PS1), True, ['isel_prove'])
 # the CI itself changed: everything, on every machine
 case('ci self', 'ps1', ['tools/ci/suite-set.py'], T(PS1), T(PS1), True, [], 'full: the CI itself changed')
 case('full', 'ps2', ['docs/x.md'], T(PS1), T(PS1), True, [], 'full: push to main', full='push to main')
