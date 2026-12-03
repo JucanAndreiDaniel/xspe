@@ -328,7 +328,7 @@
               (setq best c best-plan plan))))
         ;; a lane map (or a whole-register logic form), lane by lane with the
         ;; tiles' lane bodies
-        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap logand logior logxor wrap bswap dpb ash ldb bit-field)))
+        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
           (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
             (when (and c (or (null best) (< c best)))
               (setq best c best-plan plan))))

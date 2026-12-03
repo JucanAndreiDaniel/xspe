@@ -127,7 +127,7 @@
                     ((>= p r) 0)
                     (t (throw 'not-lanes nil)))))
            (ash
-            (let ((k (third x)))
+            (let ((k (if (and (consp (third x)) (not (free-symbols-p (third x)))) (eval (third x)) (third x))))
               (cond ((not (integerp k))
                      (if (= p 0)
                          `(wrap ,s ,(x86-lane-scalar x vecs imms))
@@ -139,6 +139,13 @@
            ((logand logior logxor)
             (cons (car x) (mapcar (lambda (y) (fld y p s)) (cdr x))))
            (lognot `(wrap ,s (lognot ,(fld (second x) p s))))
+           ;; a rotate by a known count: the bits come from (p - n) mod w
+           (rotl
+            (destructuring-bind (w y n) (cdr x)
+              (when (and (consp n) (not (free-symbols-p n))) (setq n (eval n)))
+              (unless (and (integerp w) (integerp n) (<= (+ p s) w)) (throw 'not-lanes nil))
+              (let ((q (mod (- p n) w)))
+                (if (<= (+ q s) w) (fld y q s) (throw 'not-lanes nil)))))
            ;; a byte swap: byte k of n bits is byte n/8 - 1 - k
            (bswap
             (let ((n (second x)))
@@ -471,8 +478,10 @@
           ((and (consp x) (member (car x) '(dpb bit-field wrap ldb logand logior logxor lognot if bswap byte))
                 (not (eq (car x) 'quote)))
            (cons (car x) (mapcar #'x86-opaque-operands (cdr x))))
-          ((and (consp x) (eq (car x) 'ash) (integerp (third x)))
+          ((and (consp x) (eq (car x) 'ash) (not (free-symbols-p (third x))))
            (list 'ash (x86-opaque-operands (second x)) (third x)))
+          ((and (consp x) (eq (car x) 'rotl) (not (free-symbols-p (fourth x))))
+           (list 'rotl (second x) (x86-opaque-operands (third x)) (fourth x)))
           (t (or (cdr (assoc x *x86-opaque* :test #'equal))
                  (let ((v (intern (format nil "OPQ~D" (length *x86-opaque*)) :isel)))
                    (push (cons x v) *x86-opaque*)
@@ -543,33 +552,83 @@
                                          (t (every #'ok (cdr x))))))
                           (ok b))))))
 
-  (defvar *x86-gather-controls* nil "((tile-op . map) . control) found")
+  (defvar *x86-gather-controls* nil "(((tile-op k source) . control byte) ...) found")
 
   (defun x86-gather-control (gt map)
     "the 128-bit control making gather tile GT, (tile data control), give
      MAP (X86-GATHER-MAP), found byte by byte among the byte values; nil
      when a byte has none"
-    (let ((key (cons (getf (first gt) :op) map)))
-      (or (cdr (assoc key *x86-gather-controls* :test #'equal))
-          (let ((f (isa.x86:find-x86-form (getf (first gt) :op))) (c 0))
-            (loop for k below 16 for want in map
-                  do (let ((hit (loop for v below 256
-                                      when (let ((b (nth k (x86-form-bytes f (list (cons (third gt) (ash v (* 8 k)))) k))))
-                                             (if want
-                                                 (and (consp b) (eq (car b) 'bit-field) (eq (second b) (second gt))
-                                                      (eql (third b) (* 8 want)) (eql (fourth b) 8))
-                                                 (eql b 0)))
-                                        return v)))
-                       (unless hit (return-from x86-gather-control nil))
-                       (setq c (logior c (ash hit (* 8 k))))))
-            (push (cons key c) *x86-gather-controls*)
-            c))))
+    (let ((f (isa.x86:find-x86-form (getf (first gt) :op))) (c 0))
+      (loop for k below 16 for want in map
+            do (let* ((key (list (getf (first gt) :op) k want))
+                      (hit (let ((known (assoc key *x86-gather-controls* :test #'equal)))
+                             (if known
+                                 (cdr known)
+                                 (let ((v (loop for v below 256
+                                                when (let ((b (nth k (x86-form-bytes f (list (cons (third gt) (ash v (* 8 k)))) k))))
+                                                       (if want
+                                                           (and (consp b) (eq (car b) 'bit-field) (eq (second b) (second gt))
+                                                                (eql (third b) (* 8 want)) (eql (fourth b) 8))
+                                                           (eql b 0)))
+                                                  return v)))
+                                   (push (cons key v) *x86-gather-controls*)
+                                   v)))))
+                 (unless hit (return-from x86-gather-control nil))
+                 (setq c (logior c (ash hit (* 8 k))))))
+      c))
+
+  (defun x86-gather-count (expr)
+    "the one subexpression of EXPR known at translation, not a constant, of at
+     most 32 values (a rotate's or shift's count read off a field), or nil"
+    (let ((found nil))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                       ((and (static-p x) (free-symbols-p x)
+                             (multiple-value-bind (lo hi) (const-range x) (and lo (<= (- hi lo) 31))))
+                        (pushnew x found :test #'equal))
+                       (t (mapc #'walk (cdr x))))))
+        (walk expr))
+      (and (= (length found) 1) (first found))))
+
+  (defun x86-vec-gather-plan (maps n operand leaves memo)
+    "-> cost and plan of OPERAND through the cheapest gather tile whose
+     controls give each map of MAPS ((value . map) ...), the control the
+     choice on N among them ((if (= n v) c ...))"
+    (multiple-value-bind (oc oplan) (cover operand :v128 leaves memo)
+      (when oc
+        (let ((best nil) (best-plan nil))
+          (dolist (gt (x86-gather-tiles) (values best best-plan))
+            (let ((ctls (mapcar (lambda (vm) (x86-gather-control gt (cdr vm))) maps)))
+              (when (every #'identity ctls)
+                (let* ((tl (first gt))
+                       (ctl (reduce (lambda (vc rest) `(if (= ,n ,(car vc)) ,(cdr vc) ,rest))
+                                    (butlast (mapcar #'cons (mapcar #'car maps) ctls))
+                                    :from-end t :initial-value (car (last ctls))))
+                       (c (+ oc (funcall *tile-cost* (getf tl :op) :v128) (x86-leaf-cost 0 :v128))))
+                  (when (or (null best) (< c best))
+                    (setq best c
+                          best-plan (list* :op (getf tl :op) :v128 '(:v128 :v128)
+                                           (mapcar (lambda (p) (if (eq p (second gt)) oplan (list :leaf ctl)))
+                                                   (getf tl :params)))))))))))))
 
   (defun x86-vec-gather-cover (expr kind leaves memo)
     "-> cost and plan of EXPR, a byte gather of one value by a known map, as
      a gather tile on that value with a constant control; nil otherwise"
-    (when (and (eq kind :v128) (consp expr) (member (car expr) '(bswap dpb logior ash ldb bit-field)))
+    (when (and (eq kind :v128) (consp expr) (member (car expr) '(bswap dpb logior ash ldb bit-field rotl wrap)))
       (multiple-value-bind (map operand) (x86-gather-map expr)
+        ;; a map that depends on a count known at translation: one per value
+        ;; (the whole expression reads as one opaque operand otherwise)
+        (when (x86-gather-count expr)
+          (setq map nil operand nil)
+          (let ((n (x86-gather-count expr)))
+            (when n
+              (multiple-value-bind (lo hi) (const-range n)
+                (let ((maps (loop for v from lo to hi
+                                  collect (multiple-value-bind (m o) (x86-gather-map (simp (subst v n expr :test #'equal)))
+                                            (and m (or (null operand) (equal o operand)) (setq operand o) (cons v m))))))
+                  (when (every #'identity maps)
+                    (return-from x86-vec-gather-cover
+                      (x86-vec-gather-plan maps n operand leaves memo))))))))
         (when (and map (not (equal map '(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15))))
           (multiple-value-bind (oc oplan) (cover operand :v128 leaves memo)
             (when oc

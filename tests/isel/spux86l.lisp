@@ -86,9 +86,10 @@
 (mutant-proof 'mpyhhu "PSRLD.XMM.IMM8" '- '+)
 
 ;; 6. a 128-bit byte gather by a constant control (x86-vec-gather-cover): the local store's
-;;    big-endian quadwords through PSHUFB, its control found from the SDM body; and the
+;;    big-endian quadwords through PSHUFB, its control found from the SDM body; a byte rotate
+;;    or shift by an immediate count through it too, the control a choice on the count; and the
 ;;    store an ordinary one (VMOVNTDQ, a non-temporal store, is weakly ordered: never selected)
-(let ((*print-pretty* nil) (names (list 'isa.spu::lqa 'isa.spu::stqa)))
+(let ((*print-pretty* nil) (names (list 'isa.spu::lqa 'isa.spu::stqa 'isa.spu::rotqbyi 'isa.spu::shlqbyi)))
   (format t "gather tiles:~{ ~(~A~)~}~%"
           (mapcar (lambda (g) (getf (first g) :op))
                   (remove-if-not (lambda (g) (search "SHUFB" (symbol-name (getf (first g) :op)))) (x86-gather-tiles))))

@@ -390,7 +390,11 @@ the local store), is that value through a tile that gathers bytes by a
 constant control. Such a tile is found by its semantics (each result byte
 reads the same byte of its control and bytes of its data: PSHUFB), and the
 control byte by byte by running its body on candidate bytes, so nothing
-names the form. lqa and stqa are (:smem MOVDQA) and PSHUFB, proved; a
+names the form. A map that depends on a count known at translation (a
+rotate or shift of the quadword by whole bytes, the count a field) is one
+map per value of the count, and the control the choice among their
+controls: rotqbyi and shlqbyi are one PSHUFB. lqa and stqa are (:smem
+MOVDQA) and PSHUFB, proved; a
 non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.
 
 **The domain crossing.** A float-domain form (ANDPS, XORPS, EXTRACTPS: the SSE
