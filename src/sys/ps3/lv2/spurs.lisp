@@ -474,7 +474,7 @@
         (spu-ls-put32 slot #x1DC (mem-read 32 (+ taskset ts-wid)))
         (spu-ls-put32 slot #x1E0 spurs-ls-exit)
         (spu-ls-put32 slot #x1E4 spurs-ls-select)
-        (isa.spu:spu-ls-store (spu-cpu slot) #x1E8 2 #x544B)            ; "TK"
+        (spu-ls-put16 slot #x1E8 #x544B)                                ; "TK"
         ;; the taskset policy module's context (0x2700)
         (spu-ls-from-mem slot #x2700 taskset #x80)
         (spu-ls-from-mem slot #x2780 info ts-task-info-size)

@@ -124,12 +124,7 @@
   (declare (type (unsigned-byte 32) slot a))
   (aref (isa.spu:spu-ls (spu-cpu slot)) (logand a #x3FFFF)))
 
-(defun codec-ls-put16 (slot a v)
-  "the 16-bit V at local store address A of SLOT, big-endian"
-  (declare (type (unsigned-byte 32) slot a v))
-  (let ((ls (isa.spu:spu-ls (spu-cpu slot))))
-    (setf (aref ls (logand a #x3FFFF)) (ldb (byte 8 8) v)
-          (aref ls (logand (+ a 1) #x3FFFF)) (ldb (byte 8 0) v))))
+
 
 (defun codec-refuse (slot what code)
   "the frame of SLOT is not decoded: say why (the media layer's refusal once), r3 -1"
@@ -166,7 +161,7 @@
                       (declare (type (unsigned-byte 32) samples channels))
                       (dotimes (ch channels)
                         (dotimes (i samples)
-                          (codec-ls-put16 slot (+ pcm (* ch codec-channel-stride) (* 2 i))
+                          (spu-ls-put16 slot (+ pcm (* ch codec-channel-stride) (* 2 i))
                                           (logand (lib:host-media-sample h ch i) #xFFFF))))
                       (spu-ls-put32 slot out-bytes (* 2 samples))
                       (spu-set-reg-word slot 3 (if (= samples 0) 0 pcm))))))))))

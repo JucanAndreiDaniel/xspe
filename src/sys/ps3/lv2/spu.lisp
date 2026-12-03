@@ -87,6 +87,7 @@
   (dotimes (i spu-max spu-max)
     (when (= (aref *spu-state* i) spu-free)
       (spu-clear (spu-cpu i))
+      (spu-ls-changed i 0 #x40000)
       (setf (aref *spu-state* i) spu-parked (aref *spu-owner* i) owner (aref *spu-tag* i) tag)
       (return i))))
 
@@ -104,23 +105,41 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *spu-state* slot) spu-parked))
 
+;; Every write of the HLE into the local store of a slot (a job's code and
+;; its parameters, the codec's output, a cleared slot) goes through the
+;; functions below, which end with this, once per write, with its range.
+;; Nothing here: a recompiler that keeps blocks of LS code redefines it to
+;; see the writes that change them (src/rec, lcode.lisp). The SPU's own
+;; writes reach it through the local store's write hook (defmem spu).
+(defun spu-ls-changed (slot addr nbytes)
+  (declare (type (unsigned-byte 32) slot addr nbytes) (ignore slot addr nbytes))
+  nil)
+
 (defun spu-ls-u32 (slot addr)
   (declare (type (unsigned-byte 32) slot addr))
   (isa.spu:spu-ls-load (spu-cpu slot) addr 4))
 
+(defun spu-ls-put16 (slot addr v)
+  (declare (type (unsigned-byte 32) slot addr v))
+  (isa.spu:spu-ls-store (spu-cpu slot) addr 2 (ldb (byte 16 0) v))
+  (spu-ls-changed slot addr 2))
+
 (defun spu-ls-put32 (slot addr v)
   (declare (type (unsigned-byte 32) slot addr v))
-  (isa.spu:spu-ls-store (spu-cpu slot) addr 4 v))
+  (isa.spu:spu-ls-store (spu-cpu slot) addr 4 v)
+  (spu-ls-changed slot addr 4))
 
 (defun spu-ls-put64 (slot addr v)
   (declare (type (unsigned-byte 32) slot addr) (type (unsigned-byte 64) v))
-  (isa.spu:spu-ls-store (spu-cpu slot) addr 8 v))
+  (isa.spu:spu-ls-store (spu-cpu slot) addr 8 v)
+  (spu-ls-changed slot addr 8))
 
 (defun spu-ls-from-mem (slot lsa ea n)
   "copy N bytes of guest memory at EA to the LS of SLOT at LSA"
   (declare (type (unsigned-byte 32) slot lsa ea n))
   (let ((ls (isa.spu:spu-ls (spu-cpu slot))))
-    (dotimes (i n) (setf (aref ls (logand (+ lsa i) #x3FFFF)) (mem-read 8 (+ ea i))))))
+    (dotimes (i n) (setf (aref ls (logand (+ lsa i) #x3FFFF)) (mem-read 8 (+ ea i)))))
+  (spu-ls-changed slot lsa n))
 
 (defun spu-reg-word (slot r)
   "the preferred word of register R of SLOT"
@@ -154,13 +173,20 @@
     (lib:say 1 "spu " (udec slot) ": halted at pc " (hex (isa.spu:spu-pc cpu) 5) ", status "
              (hex (isa.spu:spu-status cpu) 4) ", MFC error " (hex (isa.spu:spu-mfc-error cpu) 4))))
 
+;; SLOT's SPU for at most BUDGET instructions -> how many ran: the
+;; interpreter here; a recompiler of SPU code redefines it (src/rec)
+(defun spu-exec-slice (slot cpu budget)
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (type (unsigned-byte 64) budget)
+           (ignore slot))
+  (isa.spu:spu-run cpu budget))
+
 (defun spu-run-slot (slot budget)
   "run SLOT for at most BUDGET instructions -> how many ran"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
   (let ((cpu (spu-cpu slot)))
     (spu-line-lost cpu)
     (spu-owner-events slot)
-    (let ((n (if (= *watch-len* 0) (isa.spu:spu-run cpu budget) (spu-run-watched slot budget)))
+    (let ((n (if (= *watch-len* 0) (spu-exec-slice slot cpu budget) (spu-run-watched slot budget)))
           (status (isa.spu:spu-status cpu)))
       (spu-owner-events slot)
       (setq *spu-ran* (wrap 64 (+ *spu-ran* n)))

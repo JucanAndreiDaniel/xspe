@@ -1,0 +1,7 @@
+alloc two: slot 0 00000+40000 slot 1 00000+40000
+puts: slot 1 001E8+2 slot 1 001C8+4 slot 0 001C0+8
+a job's code: slot 0 04C00+8
+words 40800083 00000007 544B0000
+slice ran 2, r3 1, status 2
+the slice:
+[exit 0]
