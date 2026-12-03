@@ -328,7 +328,7 @@
               (setq best c best-plan plan))))
         ;; a lane map (or a whole-register logic form), lane by lane with the
         ;; tiles' lane bodies
-        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
+        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
           (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
             (when (and c (or (null best) (< c best)))
               (setq best c best-plan plan))))
@@ -652,6 +652,12 @@
          (when (and (not (member (car expr) '(wrap :reg :rf :slot :fpr))) (uwidth expr) (<= (uwidth expr) 64))
            (push `(wrap 64 ,expr) out)
            (when (< (uwidth expr) 64) (push `(wrap ,(uwidth expr) ,expr) out)))
+         ;; a mask below 2^64 reads its operand modulo 2^64 (a sum of two
+         ;; words, whose width UWIDTH does not give)
+         (when (and (eq (car expr) 'logand) (= (length expr) 3) (integerp (third expr))
+                    (<= 0 (third expr)) (< (third expr) (ash 1 64))
+                    (not (and (consp (second expr)) (eq (car (second expr)) 'wrap))))
+           (push `(logand (wrap 64 ,(second expr)) ,(third expr)) out))
          (when (and (member (car expr) '(+ logand logior logxor)) (> (length expr) 3))
            (push (reduce (lambda (a b) (list (car expr) a b)) (cdr expr)) out))
          ;; ROTL32 doubled into 64 bits (Book I's rotl32x), masked: the

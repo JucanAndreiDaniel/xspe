@@ -116,6 +116,18 @@
          (destructuring-bind (w v i &optional (total 128)) (cdr form)
            (let ((top (1- (floor total w))) (i (canon i)))
              (list 'lane-le w (canon v) (if (integerp i) (- top i) (list '- top i))))))
+        ;; lanes made from their index: a map over the vector holding each
+        ;; lane's index, so that lane i of the result is the body at i
+        ((and (string= op "VLANES-BE") (integerp (second form)) (consp (third form))
+              (= (length (third form)) 1) (null (cddddr form)))
+         (let* ((w (second form)) (n (floor 128 w)) (iota 0))
+           (dotimes (k n) (setq iota (logior iota (ash k (* w (- n 1 k))))))
+           (list 'vmap w (list 'lambda (third form) (canon (fourth form))) iota)))
+        ((and (string= op "VLANES-LE") (integerp (second form)) (integerp (third form))
+              (= (* (second form) (third form)) 128) (consp (fourth form)) (= (length (fourth form)) 1))
+         (let* ((w (second form)) (iota 0))
+           (dotimes (k (third form)) (setq iota (logior iota (ash k (* w k)))))
+           (list 'vmap w (list 'lambda (fourth form) (canon (fifth form))) iota)))
         ((string= op "SET-LANE-BE")
          (destructuring-bind (w v i x &optional (total 128)) (cdr form)
            (let ((top (1- (floor total w))) (i (canon i)))
