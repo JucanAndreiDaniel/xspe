@@ -344,25 +344,34 @@ program on both, price both with the cost models, take the cheaper
   they are entered (`place-block`), each once. Per instance, at the job
   chain's parallelism N: the CPU host's price is the sum of its x86 prices;
   the GPU's is (D + K x the sum of its SPIR-V prices x ceil(N / W)) / N,
-  with W the GPU model's warp, K the CPU units a GPU unit costs on this
-  build's machines (`+place-k-ppm+`, in millionths), and D the dispatch
-  (`+place-dispatch-units+`). K and D are measured once per GPU; until a
-  calibration measures them they are stand-ins (the RX 6700 XT's SIMD
-  count and clock against a 5 GHz core for K, 50 us for D), and the log
-  says so. An instruction with no
-  GPU price keeps the program on the CPU and is named; the stop or return
-  that ended the program is the shader's end, at no cost.
+  plus the window, with W the GPU model's warp, K the CPU units a GPU unit
+  costs on this build's machines (`+place-k-ppm+`, in millionths), D a
+  dispatch (`+place-dispatch-units+`) and the window the part of the local
+  store the program touched (its code's pages and the pages written while
+  it ran, `lcode.lisp`'s `*lcode-touched*`) taken to the GPU and back
+  (`+place-window-units+` for 256 KiB). K, D and the window's cost are
+  measured once per GPU by `tools/placecal` (`placecal.c`, `fadd.comp`,
+  `empty.comp`; built and run by hand, headless); `place.lisp` holds an RX
+  6700 XT's against a 5.168 GHz core: K 0.02568, D 64.0 us, the window
+  1266 us. An instruction with no GPU price keeps the program on the CPU
+  and is named; the stop or return that ended the program is the shader's
+  end, at no cost.
 * The choice and both prices are said once per program
   (`place: program at 04C00, 281 instructions in 1 blocks: x86 ..., gpu ...
-  per instance at 4096 (K ... and dispatch ...: stand-ins, not measured yet): ...`).
+  per instance at 4096 (K ... ppm, dispatch ..., a window of ... bytes ...;
+  measured on an RX 6700 XT): ...`).
   The CPU host's code runs either way:
   there is no GPU runner for SPU programs yet, and when the GPU was cheaper
   the line says so.
 
 `rec_place` prints both tables for the SPU and prices programs: a byte
 loop (not on the GPU, its first load named), lane maps at 1 and at 4096
-instances (x86 both times: the dispatch dominates), a long one (the GPU
-cheaper at 4096), said once over two runs, and one with a stop inside.
+instances and a long one (x86 every time: a window of one 4 KiB page costs
+each instance more than the program), said once over two runs, one with
+16 KiB of input written while it runs (a window of 24 KiB: two code pages
+and four of data), one with a
+stop inside, and one whose x86 price is set high (the GPU's side of the
+choice, said).
 
 ECL and `ctil --eval` cannot run machine code, so the reference
 implementation of `host-code-run` interprets the guest instructions the block

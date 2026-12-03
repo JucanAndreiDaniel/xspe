@@ -129,7 +129,7 @@
        (defconstant +lcode-held-max+ ,(ash slots -1))
        (defconstant +lcode-pool-words+ ,pool)
 
-       (declaim (type (simple-array u64 (,instances)) *lcode-epoch* *lcode-pages*)
+       (declaim (type (simple-array u64 (,instances)) *lcode-epoch* *lcode-pages* *lcode-touched*)
                 (type (simple-array u32 (,nfast)) *lcode-ftag* *lcode-fslot*)
                 (type (simple-array u64 (,nfast)) *lcode-fepoch*)
                 (type (simple-array u32 (,slots)) *lcode-tag* *lcode-at* *lcode-entry*)
@@ -145,6 +145,8 @@
          "each instance's current epoch")
        (defparameter *lcode-pages* (make-array ,instances :element-type '(unsigned-byte 64) :initial-element 0)
          "each instance's code pages: bit p, a block checked in its current epoch lies in page p")
+       (defparameter *lcode-touched* (make-array ,instances :element-type '(unsigned-byte 64) :initial-element 0)
+         "each instance's pages written since its owner cleared them (place.lisp: since a program began)")
        (defparameter *lcode-ftag* (make-array ,nfast :element-type '(unsigned-byte 32) :initial-element 0)
          "the fast tables, an instance's after another: the address + 1 of the entry's block (0: none)")
        (defparameter *lcode-fepoch* (make-array ,nfast :element-type '(unsigned-byte 64) :initial-element 0)
@@ -217,7 +219,10 @@
           they touched a code page (a new epoch began)"
          (declare (type u32 inst addr nbytes))
          (and (> nbytes 0)
-              (/= (logand (aref *lcode-pages* inst) (lcode-range-pages addr nbytes)) 0)
+              (let ((pages (lcode-range-pages addr nbytes)))
+                (declare (type u64 pages))
+                (setf (aref *lcode-touched* inst) (logior (aref *lcode-touched* inst) pages))
+                (/= (logand (aref *lcode-pages* inst) pages) 0))
               (progn (lcode-bump inst) t)))
 
        (defun lcode-written (addr nbytes)

@@ -106,8 +106,10 @@
 ;;;     code (the job chain's count), with a fixed dispatch cost D: on the
 ;;;     CPU host the sum of its x86 prices; on the GPU (D + K x the sum of
 ;;;     its SPIR-V prices x ceil(N / W)) / N, W the GPU model's warp and K
-;;;     the CPU units a GPU unit costs on this build's machines (K and D
-;;;     measured once per GPU);
+;;;     the CPU units a GPU unit costs on this build's machines, plus the
+;;;     window: the part of its local store it touched (its code's pages
+;;;     and the pages written while it ran) taken to the GPU and back (K, D
+;;;     and the window's cost measured once per GPU, tools/placecal);
 ;;;   - an instruction with no GPU price makes the program not run on the
 ;;;     GPU, and is named; the one that ended the program (its last stop or
 ;;;     return) is the shader's end, at no cost;
@@ -115,15 +117,19 @@
 ;;;     host's code runs either way (no GPU runner exists yet), and when the
 ;;;     GPU was cheaper that is said.
 
-;; K and D are measured once per GPU (the maintainer's choice, #74); until a
-;; calibration measures them they are stand-ins, and the log says so.
+;; K, D and the window are measured once per GPU (the maintainer's choice,
+;; #74) by tools/placecal, on the machine named here.
 ;; K, CPU units per GPU unit, in millionths. A GPU unit is 1/1000 of an fadd
 ;; issued by one warp with the GPU full; a CPU unit 1/1000 of a cycle of one
-;; core. The stand-in is the RX 6700 XT's this was written on: 80 SIMD32 at
-;; 2.725 GHz against a core at 5 GHz, 5 / (80 x 2.725) = 0.0229.
-(defconstant +place-k-ppm+ 22936)
-;; D, the dispatch, in CPU units: the stand-in is 50 us at 5 GHz
-(defconstant +place-dispatch-units+ 250000000)
+;; core: f_cpu / F_gpu, 5.168 GHz / 2.01e11 warp-fadds/s = 0.02568.
+(defconstant +place-k-ppm+ 25683)
+;; D, a dispatch, in CPU units: its round trip, submit to fence, 64.0 us
+(defconstant +place-dispatch-units+ 330637929)
+;; the window, in CPU units: a 256 KiB local store host -> device -> host,
+;; 1266 us, what a program pays per instance for the part of it the program
+;; touches (its code's pages and every page written while it ran)
+(defconstant +place-window-units+ 6544755200)
+(defconstant +place-window-bytes+ 262144)
 
 (defmacro define-placement (isa &key decode)
   "the run-time pricing of a program of ISA (its decoder DECODE: word ->
@@ -138,6 +144,7 @@
        (declaim (type (simple-array u64 (,ninst)) *place-x86-sum* *place-spv-sum*)
                 (type (simple-array u32 (,ninst)) *place-insns* *place-blocks* *place-entry*
                       *place-id* *place-off1* *place-off2* *place-op1* *place-op2*)
+                (type (simple-array u64 (,ninst)) *place-pages*)
                 (type (simple-array u32 (,nslots)) *place-seen*)
                 (type (simple-array u64 (4096)) *place-said*)
                 (type u32 *place-next*))
@@ -153,10 +160,12 @@
        (defparameter *place-off2* (make-array +lcode-instances+ :element-type '(unsigned-byte 32) :initial-element 0))
        (defparameter *place-op1* (make-array +lcode-instances+ :element-type '(unsigned-byte 32) :initial-element +place-none+))
        (defparameter *place-op2* (make-array +lcode-instances+ :element-type '(unsigned-byte 32) :initial-element +place-none+))
+       (defparameter *place-pages* (make-array +lcode-instances+ :element-type '(unsigned-byte 64) :initial-element 0)
+         "the pages of the blocks the instance's program ran")
        (defparameter *place-seen* (make-array +lcode-slots+ :element-type '(unsigned-byte 32) :initial-element 0)
          "the program that counted each block")
        (defparameter *place-said* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
-         "the programs already said (a key of their entry, size and prices; 0: none)")
+         "the programs already said (a key of their entry, size, prices, parallelism, end and window; 0: none)")
        (defparameter *place-next* 1 "the next program's number")
 
        (defun place-name (op)
@@ -172,6 +181,7 @@
          "instance INST starts a program at PC"
          (declare (type u32 inst pc))
          (setf (aref *place-id* inst) *place-next*
+               (aref *place-pages* inst) 0 (aref *lcode-touched* inst) 0
                (aref *place-entry* inst) pc
                (aref *place-x86-sum* inst) 0 (aref *place-spv-sum* inst) 0
                (aref *place-insns* inst) 0 (aref *place-blocks* inst) 0
@@ -198,7 +208,9 @@
                              (place-no-gpu inst op (logand (+ pc (* +lcode-insn-bytes+ i)) +lcode-addr-mask+))
                              (setf (aref *place-spv-sum* inst) (wrap 64 (+ (aref *place-spv-sum* inst) s)))))))))
              (setf (aref *place-insns* inst) (+ (aref *place-insns* inst) (aref *lcode-len* slot))
-                   (aref *place-blocks* inst) (+ (aref *place-blocks* inst) 1))))
+                   (aref *place-blocks* inst) (+ (aref *place-blocks* inst) 1)
+                   (aref *place-pages* inst) (logior (aref *place-pages* inst)
+                                                     (lcode-range-pages pc (* +lcode-insn-bytes+ (aref *lcode-len* slot)))))))
          nil)
 
        (defun place-no-gpu (inst op at)
@@ -221,13 +233,22 @@
                (when (= x 0) (setf (aref *place-said* s) k) (return nil)))
              (setq s (logand (+ s 1) 4095)))))
 
-       (defun place-gpu-units (inst n)
-         "INST's program on the GPU, per instance at parallelism N, in CPU units"
-         (declare (type u32 inst n))
-         (floor (+ +place-dispatch-units+
-                   (* (floor (* (aref *place-spv-sum* inst) +place-k-ppm+) 1000000)
-                      (floor (+ n (- +place-warp+ 1)) +place-warp+)))
-                n))
+       (defun place-window (inst)
+         "the bytes of INST's local store its program touched: its code's
+          pages and the pages written while it ran"
+         (declare (type u32 inst))
+         (* (logcount (logior (aref *place-pages* inst) (aref *lcode-touched* inst)))
+            (ash 1 +lcode-page-shift+)))
+
+       (defun place-gpu-units (inst n window)
+         "INST's program on the GPU, per instance at parallelism N, its
+          window WINDOW bytes, in CPU units"
+         (declare (type u32 inst n window))
+         (+ (floor (+ +place-dispatch-units+
+                      (* (floor (* (aref *place-spv-sum* inst) +place-k-ppm+) 1000000)
+                         (floor (+ n (- +place-warp+ 1)) +place-warp+)))
+                   n)
+            (floor (* +place-window-units+ window) +place-window-bytes+)))
 
        (defun place-close (inst n end)
          "INST's program ended at the instruction at END, N instances of its
@@ -244,13 +265,15 @@
                              (aref *place-off2* inst) (aref *place-off1* inst)))
                     (x86 (aref *place-x86-sum* inst))
                     (on-gpu (= op +place-none+))
-                    (gpu (if on-gpu (place-gpu-units inst n) 0))
+                    (window (place-window inst))
+                    (gpu (if on-gpu (place-gpu-units inst n window) 0))
                     (cheaper (if (and on-gpu (< gpu x86)) 1 0))
                     (key (wrap 64 (* (logxor (ash (aref *place-entry* inst) 32) (aref *place-insns* inst)
                                              (wrap 64 (* x86 #x9E3779B97F4A7C15))
-                                             (wrap 64 (* (logior (ash n 20) end) #xC2B2AE3D27D4EB4F)))
+                                             (wrap 64 (* (logior (ash n 20) end) #xC2B2AE3D27D4EB4F))
+                                             (wrap 64 (* window #xD6E8FEB86659FD93)))
                                      #x100000001B3))))
-               (declare (type u32 op off n) (type u64 x86 gpu key) (type (unsigned-byte 1) cheaper))
+               (declare (type u32 op off n window) (type u64 x86 gpu key) (type (unsigned-byte 1) cheaper))
                (setf (aref *place-id* inst) 0)
                (unless (place-said-p key)
                  (host-write-string "place: program at ") (host-write-hex (aref *place-entry* inst) 5)
@@ -261,8 +284,10 @@
                      (progn (host-write-string ", gpu ") (host-write-udec gpu)
                             (host-write-string " per instance at ") (host-write-udec n)
                             (host-write-string " (K ") (host-write-udec +place-k-ppm+)
-                            (host-write-string " ppm and dispatch ") (host-write-udec +place-dispatch-units+)
-                            (host-write-string ": stand-ins, not measured yet)"))
+                            (host-write-string " ppm, dispatch ") (host-write-udec +place-dispatch-units+)
+                            (host-write-string ", a window of ") (host-write-udec window)
+                            (host-write-string " bytes ") (host-write-udec (floor (* +place-window-units+ window) +place-window-bytes+))
+                            (host-write-string "; measured on an RX 6700 XT)"))
                      (progn (host-write-string ", not on the gpu: ") (place-name op)
                             (host-write-string " at ") (host-write-hex off 5)))
                  (if (= cheaper 1)
