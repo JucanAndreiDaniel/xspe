@@ -57,7 +57,7 @@
     "the instructions isel covers whose plans fit the scratch registers in no variant: not native")
 
   (defparameter *tilings*
-    (append (remove-if-not (lambda (x) (some #'variant-fits-p (cdr x))) (isel:spu-x86-tilings))
+    (append (remove-if-not (lambda (x) (rec-say-unfit (find-insn 'spu (car x)) (cdr x))) (isel:spu-x86-tilings))
             (and (not *real-store*) (list (list 'isa.spu::stqd *store-variant*))))
     "the instructions with an emitter here, each with its variants"))
 

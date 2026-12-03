@@ -53,7 +53,8 @@
   (let ((defs nil) (cases nil) (names nil))
     (dolist (x (ppu-x86-tilings))
       (destructuring-bind (name &rest variants) x
-        (when (some #'variant-fits-p variants)
+        ;; one that isel covers and the map cannot hold says so, with the numbers
+        (when (rec-say-unfit (find-insn 'ppu name) variants)
           (let ((insn (find-insn 'ppu name))
                 (fn (intern (format nil "REC-NATIVE/~A" (symbol-name name)) :rec)))
             (push (gen-emitter fn insn variants) defs)

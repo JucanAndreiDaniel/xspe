@@ -197,7 +197,7 @@
   "one instruction recompiled, another interpreted: they must not come out alike"
   `(progn
      ,@(loop for (x y) in pairs
-             collect (let* ((fields (list :rt 3 :ra 4 :rb 5 :i10 7 :i16 #x1234))
+             collect (let* ((fields (list :rt 3 :ra 4 :rb 5 :rc 6 :i10 7 :i16 #x1234))
                             (wx (apply #'isa-encode 'spu x fields)) (wy (apply #'isa-encode 'spu y fields)))
                        `(progn
                           (setf (aref *block* 0) ,wy)
@@ -395,7 +395,8 @@
      (check-store #xC40 #x800)
      (check-shufb-controls))
    (progn
-     (check-mutants ((isa.spu::fm isa.spu::fa) (isa.spu::fa isa.spu::fs) (isa.spu::fs isa.spu::fm)))
+     (check-mutants ((isa.spu::fm isa.spu::fa) (isa.spu::fa isa.spu::fs) (isa.spu::fs isa.spu::fm)
+                     (isa.spu::fma isa.spu::fms) (isa.spu::fms isa.spu::fnms) (isa.spu::fnms isa.spu::fma)))
      (check-floats)))
   (say-unfit)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)

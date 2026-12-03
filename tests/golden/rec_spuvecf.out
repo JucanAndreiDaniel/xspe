@@ -2,9 +2,14 @@ fa: 3 of 3 same
 fs: 3 of 3 same
 fm: 3 of 3 same
 fma: 3 of 3 same
+fms: 3 of 3 same
+fnms: 3 of 3 same
 fm recompiled against fa interpreted: differs
 fa recompiled against fs interpreted: differs
 fs recompiled against fm interpreted: differs
+fma recompiled against fms interpreted: differs
+fms recompiled against fnms interpreted: differs
+fnms recompiled against fma interpreted: differs
 fm, 256 pairs of edge lanes in 64 runs: same
 fm, ra = rb, 256 pairs of edge lanes in 64 runs: same
 fm, rt = ra, 256 pairs of edge lanes in 64 runs: same
@@ -17,5 +22,11 @@ fs, rt = ra, 256 pairs of edge lanes in 64 runs: same
 fma, 256 pairs of edge lanes in 64 runs: same
 fma, ra = rb, 256 pairs of edge lanes in 64 runs: same
 fma, rt = ra, 256 pairs of edge lanes in 64 runs: same
+fms, 256 pairs of edge lanes in 64 runs: same
+fms, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fms, rt = ra, 256 pairs of edge lanes in 64 runs: same
+fnms, 256 pairs of edge lanes in 64 runs: same
+fnms, ra = rb, 256 pairs of edge lanes in 64 runs: same
+fnms, rt = ra, 256 pairs of edge lanes in 64 runs: same
 covered by isel, no variant fits the scratch registers: 0
 failures: 0

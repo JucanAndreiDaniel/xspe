@@ -639,13 +639,12 @@
          (lambda (p kind) (declare (ignore p kind)) (push (list nil) frames)))
         peak)))
 
-  (defun variant-share (writes)
+  (defun variant-share-need (writes)
     "the subplans WRITES' plans repeat, for GEN-PLAN to compute each once
-     ((:share :uses ((key . occurrences) ...) :defs nil :temps n :vtemps n),
-     KEY (kind . subplan)), or nil: nothing repeats, or with each shared
-     value held in a register of its own the plans do not fit the scratch
-     registers (SHARED-TEMPS; the variant is then emitted as trees, if
-     those fit), or a plan has a result in an implicit register
+     ((:share :uses ((key . occurrences) ...) :defs nil :temps n :vtemps n
+     :values n :loads n), KEY (kind . subplan); the scratch registers the
+     shared plans hold at once (SHARED-TEMPS) and the pool values and reads
+     of them), or nil: nothing repeats, or a plan has a result in an implicit register
      (REC-MUL-HIGH takes its operands' registers), or a write is left out
      under a static test"
     (let* ((writes (writes-pool-operands writes))
@@ -679,9 +678,59 @@
                                     (incf loads)
                                     (pushnew (pool-leaf-value p) values :test #'equal))
                                   nil))
-             (and (<= temps +rec-nscratch+) (<= vtemps +rec-nvscratch+)
-                  (<= (length values) +rec-pool-insn+) (<= loads +rec-pool-insn-loads+)
-                  (list :share :uses uses :defs nil :temps temps :vtemps vtemps))))))
+             (list :share :uses uses :defs nil :temps temps :vtemps vtemps
+                         :values (length values) :loads loads)))))
+
+  (defun variant-share (writes)
+    "VARIANT-SHARE-NEED of WRITES when the plans so shared fit the scratch
+     registers and an instruction's share of the pool, else nil: the
+     variant is then emitted as trees, if those fit"
+    (let ((share (variant-share-need writes)))
+      (and share
+           (<= (getf (cdr share) :temps) +rec-nscratch+) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
+           (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
+           share)))
+
+  (defun variant-needs (variant)
+    "what the variant's plans need, as the emitter would write them at its
+     cheapest: (general-scratch xmm-scratch pool-values pool-reads), the
+     shared plans' where they share and hold fewer XMM registers than the
+     trees"
+    (let* ((writes (writes-pool-operands (third variant)))
+           (reads (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)))
+           (tree (list (writes-temps writes) (writes-temps writes :v128) reads reads))
+           (share (variant-share-need (third variant)))
+           (shared (and share (list (getf (cdr share) :temps) (getf (cdr share) :vtemps)
+                                    (getf (cdr share) :values) (getf (cdr share) :loads)))))
+      (if (and shared (or (< (second shared) (second tree))
+                          (and (= (second shared) (second tree)) (<= (first shared) (first tree)))))
+          shared
+          tree)))
+
+  (defun rec-unfit-line (insn variants)
+    "nil when a variant of INSN fits the map (or isel covers none); else the
+     line that says the instruction stays interpreted, with what its least
+     demanding variant needs beside what the map and the pool give"
+    (and variants (notany #'variant-fits-p variants)
+         (let* ((needs (mapcar #'variant-needs variants))
+                (best (first (sort (copy-list needs)
+                                   (lambda (a b) (or (< (second a) (second b))
+                                                     (and (= (second a) (second b)) (< (first a) (first b))))))))
+                (over (loop for need in best
+                            for have in (list +rec-nscratch+ +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+)
+                            for what in '("the map's ~D general scratch registers (needs ~D)"
+                                          "the map's ~D scratch XMM (needs ~D)"
+                                          "an instruction's ~D pool values (needs ~D)"
+                                          "an instruction's ~D pool reads (needs ~D)")
+                            when (> need have) collect (format nil what have need))))
+           (format nil "rec ~(~A~) ~(~A~): covered by isel, no variant fits ~{~A~^ and ~}: interpreted"
+                   (insn-isa insn) (insn-name insn) over))))
+
+  (defun rec-say-unfit (insn variants)
+    "print REC-UNFIT-LINE where the emitters are generated -> does a variant fit?"
+    (let ((line (rec-unfit-line insn variants)))
+      (when line (format t "~A~%" line))
+      (and variants (null line))))
 
   (defun variant-ops (writes)
     "the host operations the emitter of WRITES' plans writes, in order: a

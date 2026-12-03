@@ -98,6 +98,15 @@ is native through it. Not shared: a variant with a result in an implicit
 register (`rec-mul-high` takes its operands' registers) or with a write
 left out under a static test.
 
+**An instruction that does not fit.** isel may cover an instruction with
+plans the map's scratch registers or an instruction's share of the pool
+cannot hold; it then has no emitter and the interpreter runs it. Where the
+emitters are generated that is said, once an instruction, with the numbers
+(`rec-say-unfit`): `rec spu fms: covered by isel, no variant fits the
+map's 8 scratch XMM (needs 15): interpreted`. The SPU's float plans need up
+to 15 XMM temporaries; a map gives all 16 as `:vec-scratch` while no guest
+register is kept in one (`:vec-alias` empty).
+
 **128-bit operands** (`vec.lisp`). An operand of isel's kind `:v128` is in
 an XMM register, the result of a form of that kind too; each class has its
 own temporaries (`plan-temps` counts them apart, the XMM ones are the map's
@@ -276,6 +285,8 @@ instructions blocks ran and how many ran natively (the kit's summary:
 | `rec_enc` | each emitter's bytes decoded with `x86-decode` and compared with its plan (the plan's forms in order, only moves between), with and without hot registers, aliased operands, the guards, the trampolines (golden output) |
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue: each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
+| `rec_unfit` | an instruction isel covers whose plans a one-XMM map cannot hold: the line that says it stays interpreted, with what it needs and what the map gives |
+| `rec_spuvecf` | the SPU's single-precision instructions (fm, fa, fs, fma, fms, fnms) in an hle build, recompiled against interpreted: random states, every pair of 16 edge lanes, squares, the result over an operand |
 | `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
 | `rec_poolreads` | one pool value read more often than a block may: the same |
 | `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |

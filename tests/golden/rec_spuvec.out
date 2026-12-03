@@ -90,6 +90,8 @@ fceq: 3 of 3 same
 fcgt: 3 of 3 same
 fcmeq: 3 of 3 same
 fcmgt: 3 of 3 same
+cflts: 3 of 3 same
+cfltu: 3 of 3 same
 fscrrd: 3 of 3 same
 fscrwr: 3 of 3 same
 lqd: 3 of 3 same
@@ -139,5 +141,5 @@ shufb, 111xxxxx: 0x80: same
 shufb, every kind in one control: same
 shufb, a random control: same
 shufb, another random control: same
-covered by isel, no variant fits the scratch registers: 2 cflts cfltu
+covered by isel, no variant fits the scratch registers: 0
 failures: 0
