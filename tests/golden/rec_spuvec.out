@@ -62,13 +62,10 @@ ceqhi: 3 of 3 same
 ceqbi: 3 of 3 same
 cgt: 3 of 3 same
 cgth: 3 of 3 same
-  4A0CF718 ran 1 r24 FF00000000FF0000FFFF00FFFF0000FF/FF00000000FFFF00FFFF00FFFF0000FF
-cgtb: 2 of 3 same: DIFFERENT
+cgtb: 3 of 3 same
 cgti: 3 of 3 same
 cgthi: 3 of 3 same
-  4E7D2575 ran 1 r117 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00/FFFF000000FF00FFFFFFFFFFFFFFFF00
-  4E69A3C7 ran 1 r71 FFFFFFFFFFFFFFFFFFFFFFFF00FF00FF/00FFFFFFFF00FFFFFFFFFFFF00FF00FF
-cgtbi: 1 of 3 same: DIFFERENT
+cgtbi: 3 of 3 same
 clgt: 3 of 3 same
 clgth: 3 of 3 same
 clgtb: 3 of 3 same
@@ -114,4 +111,4 @@ store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2,
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
 covered by isel, no variant fits the scratch registers: 10 bg shufb cbd chd cwd cdd cbx chx cwx cdx
-failures: 2
+failures: 0
