@@ -31,7 +31,8 @@
 ;;;;
 ;;;;   #x1000  the exception handler: the vector #x80000080 jumps there
 ;;;;   #x1004  a guest function the kernel called returned (IOP-CALL-GUEST)
-;;;;   #x1040  on: the kernel's library functions, a slot each (IOP-TRAP-SET)
+;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
+;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
 ;;;; A trap runs its function in Lisp, with a load in flight landed first, and
 ;;;; goes on where the function says: a library function returns to ra with
@@ -152,12 +153,6 @@
 
 ;;; ---- traps and guest calls ---------------------------------------------------------------------
 
-;; the kernel's library function of each trap slot (iopk.lisp sets them as it links imports): its library's
-;; number and the function's
-(declaim (type (simple-array (unsigned-byte 16) (8192)) *iop-trap-lib* *iop-trap-fn*))
-(defparameter *iop-trap-lib* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *iop-trap-fn* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
-
 (defmacro iop-gpr (r) `(ldb (byte 32 0) (aref (mips-gpr *iop*) ,r)))
 
 (defun iop-set-gpr (r v)
@@ -182,6 +177,7 @@
 ;; the guest functions the kernel is calling, innermost last: what to do when each returns (IOP-GUEST-RETURNED)
 (defconstant +iop-cont-intr+ 1)          ; an interrupt handler: the next line's, or back to the interrupted code
 (defconstant +iop-cont-test+ 2)          ; a call of a test or of IOP-CALL: the IOP stops (*IOP-HALT*)
+(defconstant +iop-cont-start+ 3)         ; a module's entry (iopk.lisp): its result kept, then the IOP stops
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt*)
          (type (unsigned-byte 32) *iop-result*))
@@ -279,15 +275,8 @@
         (setq *iop-cont-depth* (- *iop-cont-depth* 1))
         (case kind
           (1 (iop-intr-next))
+          (3 (iop-module-started (iop-gpr 2)) (setq *iop-result* (iop-gpr 2) *iop-halt* 1))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1)))))
-  nil)
-
-(declaim (notinline iop-library-call))
-(defun iop-library-call (lib fn)
-  "the kernel's function FN of library LIB (iopk.lisp defines it again) -> nil"
-  (declare (type (unsigned-byte 16) lib fn))
-  (say 0 "iop: the kernel's library " (udec lib) " function " (udec fn) " is not there: it returns -1")
-  (iop-return #xFFFFFFFF)
   nil)
 
 (defun iop-trap (pc)
@@ -296,8 +285,12 @@
   (iop-land-load)
   (cond ((= pc +iop-trap-exception+) (iop-exception))
         ((= pc +iop-trap-return+) (iop-guest-returned))
-        (t (let ((slot (ash (- pc +iop-trap-base+) -2)))
-             (iop-library-call (aref *iop-trap-lib* slot) (aref *iop-trap-fn* slot)))))
+        (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))
+             ;; slot 16 + 128 (library - 1) + function (iopk.lisp's IOP-LIB-TRAP)
+             (if (< k 0)
+                 (progn (say 0 "iop: a jump to the kernel's unused trap " (hex pc 8) ": the IOP stops")
+                        (setq *iop-halt* 1))
+                 (iop-library-call (+ 1 (ash k -7)) (logand k 127))))))
   nil)
 
 ;;; ---- the run loop ------------------------------------------------------------------------------

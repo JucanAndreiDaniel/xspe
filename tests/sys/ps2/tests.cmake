@@ -20,6 +20,8 @@ xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
 # the IOP's R3000A on its memory map, a program assembled in the test
 xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)
+# loadcore: IRX files made in the test loaded, relocated, linked and started
+xspe_eval_test(ps2_iopmod ${ps2_files} ${ps2_t}/iopmod.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)

@@ -20,6 +20,8 @@ needed or read.
 | `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
 | `load.lisp` | disc images (2048 or raw 2352-byte sectors), `cdrom0:` paths, SYSTEM.CNF's BOOT2, ELF32 |
 | `iop.lisp` | the IOP at the SIF level: the command protocol, RPC servers (fileio, cdvdfsv, loadfile, the IOP heap, mcserv, padman), MSIFRPC |
+| `iopcpu.lisp` | the IOP's R3000A (the r3000a model the PS1 runs): its memory map (2 MiB RAM, scratchpad, interrupt controller), the bus shared with the EE through a flag, the kernel's traps, exceptions (interrupt handlers called on the kernel's stack, syscalls), its run loop |
+| `iopk.lisp` | the IOP's kernel as HLE: its libraries (loadcore, sysclib so far), IRX modules loaded, relocated, their imports linked (to a kernel trap, or to a module's registered export table, as loadcore.c links), their entry called with argc/argv |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
 | `run.lisp` | the loop: EE slices, syscalls, interrupts, vertical blanks, timers, the IOP's answers |
 | `main.lisp` | the binary's entry (docs/run.md, "The PS2") |
@@ -59,7 +61,9 @@ flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
 
 ## The IOP (`iop.lisp`)
 
-No IOP code runs (the R3000A is there for an IOP in LLE later). The EE's
+No IOP code runs in a game yet: the IOP's R3000A, its kernel's traps and
+loadcore's loader (`iopcpu.lisp`, `iopk.lisp`) are the first steps of the
+IOP in LLE, tested on programs and IRX files made in the tests. The EE's
 SIF libraries, in the game, talk to the description: SifSetDma's
 transfers to the IOP's command buffer are commands (INIT, BIND, CALL,
 RDATA, SET_SREG, MSIFRPC's); data to other IOP addresses lands in the
