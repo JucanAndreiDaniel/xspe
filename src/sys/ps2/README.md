@@ -32,9 +32,13 @@ Hz): VBLANK start (INTC 2), the GS's VSINT, the picture, the pads;
 VBLANK end 22 lines later (INTC 3). Timers count from the cycle they were
 set at. The EE runs in slices of at most 2000 instructions that end at
 the next event, at a syscall or an exception; between them the IOP's
-answers are delivered and interrupts taken. Transfers (DMA, GIF, VIF, VU
-programs) run to their end when started. With no thread ready the clock
-jumps to the next event.
+answers are delivered and interrupts taken. An INTC line's interrupt is
+taken after the first read of I_STAT that sees it, or 64 cycles after it
+rose (the EE runs one instruction at a time meanwhile): a program polling
+I_STAT for a line whose handler is on reads it, as on the console, where
+the line rises during the uncached read (`io.lisp`). Transfers (DMA, GIF,
+VIF, VU programs) run to their end when started. With no thread ready the
+clock jumps to the next event.
 
 ## The kernel (`kern.lisp`, `sys.lisp`)
 

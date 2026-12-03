@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The PS2 machine (src/sys/ps2): the EE kernel HLE on small programs, the
-# IOP's HLE servers on hand-made calls, and the binary booting a disc
-# (XSPE_TEST_PS2_DISC, not registered when empty).
+# The PS2 machine (src/sys/ps2): the EE kernel HLE and the INTC's interrupt
+# on small programs, the IOP's HLE servers on hand-made calls, and the
+# binary booting a disc (XSPE_TEST_PS2_DISC, not registered when empty).
 # Only in a build of it (XSPE_MACHINE=ps2: its CPU's accesses go through its
 # memory map, src/isa/mips/bus.lisp, which XSPE_MIPS then holds).
 if(XSPE_MACHINE STREQUAL "ps2")
@@ -11,6 +11,7 @@ set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE
 xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
 # FILEIO's writes: the TTY's descriptors print, a disc file takes none (#121)
 xspe_eval_test(ps2_fileio ${ps2_files} ${ps2_t}/fileio.lisp)
+xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
 # the IOP's RPC servers called directly (no EE program)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 
