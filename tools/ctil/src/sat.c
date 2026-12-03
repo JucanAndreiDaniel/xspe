@@ -22,6 +22,7 @@
  *                            (BUDGET conflicts spent; 0 means no limit)
  *   (%aig-value l)        -> 0 or 1: L in the last model
  *   (%aig-stats)          -> (nodes conflicts decisions) of the graph and the last call
+ *   (%aig-node n)         -> (a b): node N's operands, nil past the graph (for tests)
  *
  * GET-INTERNAL-REAL-TIME (CL) is here too: microseconds of a monotonic clock,
  * for build-time reports of proof and synthesis times.
@@ -188,6 +189,20 @@ static lit aig_mux(lit s, lit t, lit e)
 	y = aig_and(L_NOT(s), e);
 	return aig_or(x, y);
 }
+
+/* ---- the graph for blast.c (src/isel/prove.lisp's bit vectors in C) ----
+ * A literal %AIG-AND and the others take: below 2^32 and a node of the graph, which exists */
+int sat_lit_ok(int64_t v) { return v >= 0 && v <= (int64_t)UINT32_MAX && G.f0 && VAR((lit)v) < (uint32_t)G.n; }
+uint32_t sat_input(void)
+{
+	if (!G.f0)
+		aig_reset();
+	return node_new(0, 0) << 1;
+}
+uint32_t sat_and(uint32_t a, uint32_t b) { return aig_and(a, b); }
+uint32_t sat_or(uint32_t a, uint32_t b) { return aig_or(a, b); }
+uint32_t sat_xor(uint32_t a, uint32_t b) { return aig_xor(a, b); }
+uint32_t sat_mux(uint32_t s, uint32_t t, uint32_t e) { return aig_mux(s, t, e); }
 
 /* ---- the solver ---- */
 
@@ -679,6 +694,18 @@ DEF(p_aig_value)
 	}
 	return mk_int64((G.val[VAR(l)] ^ (int)NEG(l)) & 1);
 }
+/* (%aig-node n) -> (a b): node N's operands (an input's are 0 and 0), nil past the graph; tests compare graphs
+ * node by node with it (tests/isel/blastnative.lisp) */
+DEF(p_aig_node)
+{
+	int64_t n;
+	if (!INTP(A0) || !iv_fits_i64(A0->u.i))
+		ctil_error(form, "%s is not a node number", print_to_string(A0, 1));
+	n = iv_to_i64(A0->u.i);
+	if (n < 0 || !G.f0 || n >= G.n)
+		return NIL;
+	return list2(lit_obj(G.f0[n]), lit_obj(G.f1[n]));
+}
 DEF(p_aig_stats)
 {
 	return list3(mk_int64(G.n), mk_int64(last_conflicts), mk_int64(last_decisions));
@@ -703,4 +730,5 @@ void sat_init(void)
 	defprim("%AIG-SAT", p_aig_sat, 2, 2);
 	defprim("%AIG-VALUE", p_aig_value, 1, 1);
 	defprim("%AIG-STATS", p_aig_stats, 0, 0);
+	defprim("%AIG-NODE", p_aig_node, 1, 1);
 }

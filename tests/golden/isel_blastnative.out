@@ -1,0 +1,14 @@
+2900 calls of 29 functions, 624807 nodes made, 8 refused by the Lisp (a shift count of over 8 bits):
+  in fresh graphs, the same result and the same nodes both ways: 2900
+  in one graph, the Lisp after the C version made no node: 2800 of 2800
+(LDB (BYTE 32 32) (* A B)) = (ASH (* A B) -32): :PROVED, the same with every native off (9857 nodes both ways)
+(WRAP 64 (* A B)) = (WRAP 64 (* B A)): :PROVED, the same with every native off (20038 nodes both ways)
+(+ A B) = (LOGIOR A B): :REFUTED, the same with every native off (124 nodes both ways)
+(ASH A C) = (* A (ASH 1 C)): :PROVED, the same with every native off (2719 nodes both ways)
+(ASH A (- C)) = (ASH (LOGAND A 65535) (- C)): :PROVED, the same with every native off (727 nodes both ways)
+(MIN A B) = (IF (< A B) A B): :PROVED, the same with every native off (333 nodes both ways)
+(LOGCOUNT A) = (LOGCOUNT (LOGAND A 65535)): :PROVED, the same with every native off (497 nodes both ways)
+(INTEGER-LENGTH A) = (INTEGER-LENGTH (LOGIOR A 1)): :REFUTED, the same with every native off (82 nodes both ways)
+(DPB A (BYTE 8 4) B) = (LOGIOR (LOGAND B (LOGNOT 4080)) (ASH (LOGAND A 255) 4)): :PROVED, the same with every native off (33 nodes both ways)
+(- A B) = (+ A (LOGNOT B) 1): :PROVED, the same with every native off (923 nodes both ways)
+[exit 0]

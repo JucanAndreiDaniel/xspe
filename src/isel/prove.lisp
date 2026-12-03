@@ -68,7 +68,12 @@
     (defun aig-mux (s a b) (%aig-mux s a b))
     (defun aig-sat (l budget) (%aig-sat l budget))
     (defun aig-value (l) (%aig-value l))
-    (defun aig-stats () (%aig-stats)))
+    (defun aig-stats () (%aig-stats))
+    ;; the evaluator runs ctil's own versions of the gates and the bit vectors below (tools/ctil/src/blast.c)
+    (%native-eval 'aig-and)
+    (%native-eval 'aig-or)
+    (%native-eval 'aig-xor)
+    (%native-eval 'aig-mux))
 
   #-ctil
   (progn
@@ -314,6 +319,12 @@
   (defun lits-equal (a b)
     (and (= (length a) (length b))
          (dotimes (i (length a) t) (unless (eql (svref a i) (svref b i)) (return nil)))))
+
+  #+ctil
+  (dolist (f '(bv-bit bv-const bv-trim bv-before bv-unsigned bv-input bv-low bv-sext bv-not bv-logic bv-add bv-neg
+               bv-sub bv-mul bv-mux bv-eq bv-lt bv-zerop bv-shl-const bv-shr-const bv-shl-var bv-shr-var
+               bv-integer-length bv-logcount lits-equal))
+    (%native-eval f))
 
   ;; ---- blasting expressions ---------------------------------------------------
 
