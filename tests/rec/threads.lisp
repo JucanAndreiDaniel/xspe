@@ -7,8 +7,11 @@
 ;; with no stop, so that their blocks go on through their links (the chain
 ;; record each thread's own, the cells filled by all of them), up to the
 ;; invalid word put at done, which most of them reach through a link: each
-;; again as the interpreter, pc and exception included. The reference
-;; host-test-threads (and ECL) runs the four in turn.
+;; again as the interpreter, pc and exception included. Then a loop that
+;; calls one function from two places: the exit of the function's blr goes
+;; to one return address, then the other, in every thread at once, and each
+;; must still end as the interpreter does. The reference host-test-threads
+;; (and ECL) runs the four in turn.
 (in-package :rec)
 
 (defun lv2-syscall (cpu)
@@ -48,6 +51,32 @@
 (define-threads-program *threads-prog*)
 (defmacro threads-done-pc () (threads-done))
 
+;; the calls: r5 turns of two calls of c-f, from two places
+(defconstant +calls-org+ #x20000)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *calls-asm*
+    '((mtctr 5) (li 3 0) (li 6 0) (li 8 0)
+      c-loop (bl c-f) (addi 6 6 1) (bl c-f) (addi 6 6 2) (bdnz c-loop)
+      c-done (nop)
+      c-f (addi 3 3 1) (xor 7 3 6) (add 8 8 7) (blr)))
+  (defun calls-label (label)
+    (let ((pc +calls-org+))
+      (dolist (x *calls-asm* (error "no label ~S" label))
+        (cond ((eq x label) (return pc))
+              ((and x (symbolp x)))
+              (t (incf pc 4)))))))
+(defmacro define-calls-program (name)
+  (let ((words (ppu-assemble *calls-asm* +calls-org+)))
+    `(progn
+       (declaim (type (simple-array u32 (,(length words))) ,name))
+       (defparameter ,name (make-array ,(length words) :element-type '(unsigned-byte 32)
+                                                       :initial-contents ',words)))))
+(define-calls-program *calls-prog*)
+(defmacro calls-done-pc () (calls-label 'c-done))
+
+(declaim (type u64 *threads-org*))
+(defparameter *threads-org* +org+ "where the threads start (set before they do)")
+
 (defvar *t0* (make-ppu))
 (defvar *t1* (make-ppu))
 (defvar *t2* (make-ppu))
@@ -66,7 +95,7 @@
   (declare (type ppu cpu) (type u32 i))
   (dotimes (r 32) (setf (aref (ppu-gpr cpu) r) 0))
   (setf (aref (ppu-gpr cpu) 5) (thread-turns i)
-        (ppu-pc cpu) +org+ (ppu-npc cpu) (+ +org+ 4) (ppu-exc cpu) 0))
+        (ppu-pc cpu) *threads-org* (ppu-npc cpu) (+ *threads-org* 4) (ppu-exc cpu) 0))
 
 ;; thread I's run (threads.c starts it on a host thread of its own)
 (declaim (type u8 *threads-linked*))
@@ -118,6 +147,19 @@
   (host-newline)
   ;; no stop: the runs end on the invalid word at done
   (mem-write 32 (threads-done-pc) 0)
+  (dotimes (i 4) (thread-init (thread-cpu i) i))
+  (let ((linked (rec-linked)))
+    (setq *threads-linked* 1)
+    (host-test-threads 4)
+    (setq *threads-linked* 0)
+    (threads-check #xFFFFFFFFFFFFFFFF)
+    (host-write-string (if (> (rec-linked) linked) "linked runs: some" "linked runs: none"))
+    (host-newline))
+  ;; the calls, no stop, ending on the invalid word at c-done
+  (dotimes (i (length *calls-prog*))
+    (mem-write 32 (+ +calls-org+ (* 4 i)) (aref *calls-prog* i)))
+  (mem-write 32 (calls-done-pc) 0)
+  (setq *threads-org* +calls-org+)
   (dotimes (i 4) (thread-init (thread-cpu i) i))
   (let ((linked (rec-linked)))
     (setq *threads-linked* 1)
