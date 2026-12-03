@@ -1,0 +1,17 @@
+member (2 3) NIL NIL
+member :test ("b" "c") ("b")
+member :key ((3 B) (5 C))
+member :test-not (2 1)
+member lambda (12 20)
+member eq chars (#\b)
+member twice-given key ((2) (1))
+assoc (B . 2) NIL NIL
+assoc :test :key ("b" . 2)
+assoc :key (2 . Y)
+getf 2 NIL NONE NIL
+endp T NIL
+find-if 4 NIL NIL
+find-if :key (2 B)
+find-if vector 2 :from-end 4 :start 4
+33000 random checks, 0 differ
+[exit 0]
