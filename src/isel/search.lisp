@@ -52,16 +52,23 @@
                     variants)))))))
 
   (defun write-kind (target)
-    "the cover's kind of a write to TARGET: :effect for memory, else :i64"
-    (if (eq (car target) :store) :effect :i64))
+    "the cover's kind of a write to TARGET: :effect for memory, :v128 for a
+     128-bit target (when *PROVE-ISA* or the target declares width 128), else :i64"
+    (cond ((member (car target) '(:store :sstore)) :effect)
+          ((and (eq (car target) :slot) (eql (third target) 128)) :v128)
+          ((and *prove-isa* (eql (target-width *prove-isa* target) 128)) :v128)
+          (t :i64)))
 
   (defun cover-strategy (memo)
-    "the tree cover as a strategy: a write's expression (wrapped to 64 bits,
-     its static choices lifted) covered with the memo table MEMO"
+    "the tree cover as a strategy: a write's expression (wrapped to 64 or 128
+     bits by target kind, its static choices lifted) covered with the memo
+     table MEMO"
     (lambda (target e assume guards)
       (declare (ignore assume guards))
-      (let ((store (eq (car target) :store)))
-        (cover (static-split (simp (if store e `(wrap 64 ,e)))) (write-kind target) nil memo))))
+      (let* ((kind (write-kind target))
+             (store (eq kind :effect))
+             (w (if (eq kind :v128) 128 64)))
+        (cover (static-split (simp (if store e `(wrap ,w ,e)))) kind nil memo))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already
@@ -98,9 +105,11 @@
      over its saturated e-graph"
     (lambda (target e assume guards)
       (declare (ignore assume guards))
-      (let ((store (eq (car target) :store)))
-        (eg-tile (static-split (simp (if store e `(wrap 64 ,e)))) (write-kind target)
-                 (and (not store) `(wrap 64 ,e))))))
+      (let* ((kind (write-kind target))
+             (store (eq kind :effect))
+             (w (if (eq kind :v128) 128 64)))
+        (eg-tile (static-split (simp (if store e `(wrap ,w ,e)))) kind
+                 (and (not store) `(wrap ,w ,e))))))
 
   (defun synth-strategy (&key slots isa)
     "CEGIS as a strategy: a write's expression (wrapped to 64 bits, static
