@@ -100,7 +100,7 @@
       (dotimes (i n)
         (let* ((at (wrap 64 (+ pc (* 4 i)))) (insn (rec-fetch at)))
           (rec-begin-insn)
-          (setq *rec-insn-pc* at)
+          (setq *rec-insn-pc* at *rec-insn-index* i)
           (if (rec-native insn t)
               (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
               (progn (rec-emit-fallback at i insn)
