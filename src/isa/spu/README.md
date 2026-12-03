@@ -41,7 +41,9 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
   operands read as signed zero, denormal results are produced, any NaN
   result is the default NaN `0x7FF8000000000000`.
 * **FPSCR**: the single-precision OVF UNF DIFF and DBZ, the double-precision
-  OVF UNF INX INV NAN DENORM, per slice, sticky until fscrwr.
+  OVF UNF INX INV NAN DENORM, per slice, sticky until fscrwr. An hle build
+  does not set the single-precision ones (`fpscr-or`): a program that reads
+  them with fscrrd sees what fscrwr last wrote there (0 from reset).
 * **Execution**: `spu-step` sets `npc = pc + 4` (`step-begin`), runs the
   instruction, then `pc = npc` (`step-end`); a branch is core's `branch-to`
   (`defcontrol spu`: 18-bit, word aligned), relative targets `pc-rel`.

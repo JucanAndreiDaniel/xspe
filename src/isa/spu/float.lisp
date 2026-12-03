@@ -44,8 +44,13 @@
 
 ;; single-precision flags of slice k: the low bits of word k
 (defconstant +s-ovf+ 4) (defconstant +s-unf+ 2) (defconstant +s-diff+ 1)
-;; or a vector of flags into the FPSCR, word for word
-(defmacro fpscr-or (bits) `(set-reg fpscr (logior (reg fpscr) ,bits)))
+;; or a vector of the single-precision flags (OVF UNF DIFF, DBZ) into the
+;; FPSCR, word for word. An hle build leaves them out (docs/design.md, the HLE
+;; and LLE row: float flags no game reads; Liz's choice for the SPU), so its
+;; interpreter and its recompiled code compute only the values; an lle build
+;; and a load with no build model keep them
+(defmacro fpscr-or (bits)
+  (if (build-has :hle) nil `(set-reg fpscr (logior (reg fpscr) ,bits))))
 ;; double-precision flags of slice i: word 1 + i, bits 50:55 (MSB-0) of slice 0
 (defconstant +d-ovf+ #x2000) (defconstant +d-unf+ #x1000) (defconstant +d-inx+ #x800)
 (defconstant +d-inv+ #x400) (defconstant +d-nan+ #x200) (defconstant +d-denorm+ #x100)

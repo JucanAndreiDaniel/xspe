@@ -9,6 +9,8 @@ xspe_eval_test(spu_branch ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/b
 xspe_eval_test(spu_float ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/float.lisp)
 # the float instructions on the IEEE primitives and the FPSCR flags
 xspe_eval_test(spu_fpscr ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/fpscr.lisp)
+# an hle build: the single-precision FPSCR flags left out (src/isa/spu/float.lisp, fpscr-or)
+xspe_eval_test(spu_fpscr_hle ${XSPE_CORE} ${spu_t}/hlebuild.lisp ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/fpscrhle.lisp)
 xspe_eval_test(spu_dma ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/dma.lisp)
 # getllar, putllc and putlluc in their line's stripe (the spu-cas switch,
 # XSPE_THREADS_HOST): with one thread, the same results
