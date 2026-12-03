@@ -228,9 +228,45 @@
                     (t (cost-class-entry model (x86-class-kind *x86-unpriced-class* model))))
               class width))))
 
+(defvar *x86-cost-memo* nil
+  "X86-FORM-COST-UNITS' answers, (tables models answers): TABLES the tables they were read from,
+   MODELS each model's designator with the model ((designator . model)...), ANSWERS an EQ table
+   from a form to its units under each model ((model . units)...). The answers go when a table is
+   replaced (a LET of one, a model registered again); a model registered again and a form defined
+   again are new objects, which no answer is kept for")
+
+(defun x86-cost-memo ()
+  "*X86-COST-MEMO*, emptied when a table it was filled from is no longer the one in use"
+  (let* ((m *x86-cost-memo*) (tables (first m)))
+    (if (and m (eq (nth 0 tables) *cost-models*) (eq (nth 1 tables) *x86-cost-classes*)
+             (eq (nth 2 tables) *x86-mnemonic-classes*) (eq (nth 3 tables) *x86-form-class-prefixes*)
+             (eq (nth 4 tables) *x86-cpuid-features*) (eq (nth 5 tables) *x86-unpriced-class*)
+             (eq (nth 6 tables) *x86-cc*))
+        m
+        (setq *x86-cost-memo*
+              (list (list *cost-models* *x86-cost-classes* *x86-mnemonic-classes* *x86-form-class-prefixes*
+                          *x86-cpuid-features* *x86-unpriced-class* *x86-cc*)
+                    nil (make-hash-table :test 'eq))))))
+
 (defun x86-form-cost-units (form &optional (model *cost-cpu*))
-  "FORM's price as the matcher sums it (COST-UNITS); nil when MODEL can't run it"
-  (cost-units (x86-form-cost form model)))
+  "FORM's price as the matcher sums it (COST-UNITS); nil when MODEL can't run it. The search asks
+   it of the same forms over and over: the answers are kept (*X86-COST-MEMO*)"
+  (let* ((memo (x86-cost-memo))
+         (f (if (x86-form-p form) form (find-x86-form form)))
+         (m (if (symbolp model)
+                (let ((known (assoc model (second memo))))
+                  (if known
+                      (cdr known)
+                      (let ((found (find-cost-model model)))
+                        (rplaca (cdr memo) (acons model found (second memo)))
+                        found)))
+                (find-cost-model model)))
+         (kept (assoc m (gethash f (third memo)))))
+    (if kept
+        (cdr kept)
+        (let ((units (cost-units (x86-form-cost f m))))
+          (push (cons m units) (gethash f (third memo)))
+          units))))
 
 (defun x86-mnemonic-source (m class)
   "-> :ucas if ucas's description of CLASS names mnemonic M (a stem equal to it,
