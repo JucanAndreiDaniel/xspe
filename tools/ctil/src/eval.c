@@ -395,8 +395,11 @@ L apply_fn(L fn, L args)
 	}
 	if (fn->kind == K_FN && fn->u.fn.name && SYMBOLP(fn->u.fn.name) && (fn->u.fn.name->u.s.flags & SF_NATIVE)) {
 		native_fn nf = native_of(fn);
-		if (nf)
-			return nf(fn, args, cur_call_form ? cur_call_form : fn);
+		if (nf) {
+			L r = nf(fn, args, cur_call_form ? cur_call_form : fn);
+			mv_set = 0; /* one value, as their Lisp definitions return, whatever a function they called left */
+			return r;
+		}
 	}
 	return apply_lisp(fn, args);
 }
