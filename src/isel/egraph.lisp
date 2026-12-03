@@ -471,7 +471,15 @@
                           (setq best total best-plan
                                 (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans))))))))))))
         (setf (gethash key memo) (cons best best-plan))
-        (values best best-plan)))))
+        (values best best-plan))))
+
+  ;; The evaluator runs C versions of the busiest of these (ctil's src/egraph.c): the same steps on the same
+  ;; tables and lists, so that every result comes out as the Lisp's. The Lisp stays what the lowering compiles
+  ;; and what ECL runs.
+  #+ctil
+  (dolist (f '(eg-find eg-canon eg-classes eg-class-nodes eg-const eg-static-p eg-uwidth eg-node-static-p
+               eg-add-node eg-add eg-union eg-rebuild eg-best-terms eg-term eg-op-classes ematch tmatch))
+    (%native-eval f)))
 
 ;;; ---- the core algebra ------------------------------------------------------------
 ;;; Ring and lattice laws of the core primitives; WRAP and SEXT absorption.

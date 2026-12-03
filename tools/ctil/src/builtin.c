@@ -854,19 +854,44 @@ static L native_find_if(L fn, L args, L form)
 static struct native {
 	const char *name;
 	native_fn fn;
-	L def; /* the Lisp definition it stands for: a later definition of the name is run as written */
-} natives[] = {{"ENDP", native_endp, NULL},
-	       {"MEMBER", native_member, NULL},
-	       {"ASSOC", native_assoc, NULL},
-	       {"GETF", native_getf, NULL},
-	       {"FIND-IF", native_find_if, NULL}};
+	int values; /* it sets its values itself (else it returns one) */
+	L def;      /* the Lisp definition it stands for: a later definition of the name is run as written */
+} natives[] = {{"ENDP", native_endp, 0, NULL},
+	       {"MEMBER", native_member, 0, NULL},
+	       {"ASSOC", native_assoc, 0, NULL},
+	       {"GETF", native_getf, 0, NULL},
+	       {"FIND-IF", native_find_if, 0, NULL},
+	       /* src/isel/egraph.lisp's (egraph.c) */
+	       {"EG-FIND", eg_native_find, 0, NULL},
+	       {"EG-CANON", eg_native_canon, 0, NULL},
+	       {"EG-CLASSES", eg_native_classes, 0, NULL},
+	       {"EG-CLASS-NODES", eg_native_class_nodes, 1, NULL},
+	       {"EG-CONST", eg_native_const, 1, NULL},
+	       {"EG-STATIC-P", eg_native_static_p, 1, NULL},
+	       {"EG-UWIDTH", eg_native_uwidth, 1, NULL},
+	       {"EG-NODE-STATIC-P", eg_native_node_static_p, 1, NULL},
+	       {"EG-ADD-NODE", eg_native_add_node, 0, NULL},
+	       {"EG-ADD", eg_native_add, 0, NULL},
+	       {"EG-UNION", eg_native_union, 0, NULL},
+	       {"EG-REBUILD", eg_native_rebuild, 0, NULL},
+	       {"EG-BEST-TERMS", eg_native_best_terms, 0, NULL},
+	       {"EG-TERM", eg_native_term, 0, NULL},
+	       {"EG-OP-CLASSES", eg_native_op_classes, 0, NULL},
+	       {"EMATCH", eg_native_ematch, 0, NULL},
+	       {"TMATCH", eg_native_tmatch, 0, NULL}};
 
-native_fn native_of(L fn)
+static int natives_on = 1;
+
+native_fn native_of(L fn, int *values)
 {
 	size_t i;
+	if (!natives_on)
+		return NULL;
 	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
-		if (natives[i].def == fn)
+		if (natives[i].def == fn) {
+			*values = natives[i].values;
 			return natives[i].fn;
+		}
 	return NULL;
 }
 
@@ -886,8 +911,17 @@ DEF(p_native_eval)
 			sym->u.s.flags |= SF_NATIVE;
 			return sym;
 		}
-	ctil_error(form, "%%NATIVE-EVAL: no native for %s (natives: ENDP MEMBER ASSOC GETF FIND-IF)", sym->u.s.name);
+	ctil_error(form, "%%NATIVE-EVAL: no native for %s (builtin.c's natives[] names them)", sym->u.s.name);
 	return NIL;
+}
+
+/* (%natives flag): whether the evaluator runs the natives (on at the start); -> whether it did. Tests run one
+ * computation both ways and compare (tests/isel/egnative.lisp) */
+DEF(p_natives)
+{
+	L was = BOOL(natives_on);
+	natives_on = A0 != NIL;
+	return was;
 }
 
 /* (%apply-lisp 'name args...): NAME's Lisp definition on ARGS, past its native (tests/eval/native.lisp) */
@@ -1614,6 +1648,9 @@ L mk_hash(int test)
 }
 
 static L TOMB;
+
+/* the key a removed slot holds (egraph.c walks a table as MAPHASH does) */
+L hash_tomb(void) { return TOMB; }
 
 static size_t hash_slot(L h, L key, int *found)
 {
@@ -2628,6 +2665,7 @@ void builtins_init(void)
 	defprim("IDENTITY", p_identity, 1, 1);
 	defprim("%NATIVE-EVAL", p_native_eval, 1, 1);
 	defprim("%APPLY-LISP", p_apply_lisp, 1, -1);
+	defprim("%NATIVES", p_natives, 1, 1);
 	defprim("SYMBOL-FUNCTION", p_symbol_function, 1, 1);
 	defprim("FDEFINITION", p_fdefinition, 1, 1);
 	defprim("%SET-FDEFINITION", p_set_fdefinition, 2, 2);
