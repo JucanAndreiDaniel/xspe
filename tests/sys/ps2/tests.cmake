@@ -14,6 +14,8 @@ xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
 xspe_eval_test(ps2_fileio ${ps2_files} ${ps2_t}/fileio.lisp)
 xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
 xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
+# every name of the machine's files defined once: the EE's and the IOP's kernels share the package
+add_test(NAME ps2_defs_once COMMAND ${CMAKE_COMMAND} -DDIR=${PROJECT_SOURCE_DIR}/src/sys/ps2 -P ${ps2_t}/defsonce.cmake)
 # the IOP's RPC servers called directly, the GIF and the DMAC through their registers (no EE program)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
