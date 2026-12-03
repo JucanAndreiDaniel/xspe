@@ -217,6 +217,9 @@ xspe_lower_test(bytes ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bytes.lisp)
 # a loop gathering bytes big-endian, wrapping at the array's end, lowered to one load where it does not wrap
 # (be_gather_rewrite in tools/ctil/src/lower.c), against the same gather unmatched
 xspe_lower_test(begather ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/begather.lisp)
+# a loop storing bytes big-endian, wrapping at the array's end, lowered to one store where it does not wrap
+# (be_scatter_rewrite in tools/ctil/src/lower.c), against the same store unmatched
+xspe_lower_test(bescatter ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/bescatter.lisp)
 xspe_lower_test(case ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/case.lisp)
 xspe_lower_test(recurse ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/recurse.lisp)
 xspe_lower_test(condmod ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/condmod.lisp)

@@ -3172,6 +3172,101 @@ static L be_gather_rewrite(fctx *c, L form)
 	}
 }
 
+/* Its counterpart for stores:
+ *   (dotimes (i n) (setf BYTE (ldb (byte 8 (* 8 (- n 1 i))) v)))
+ * with BYTE as above and N the loop's count, is lowered as
+ *   (let* ((#:n n) (#:b (logand base m)))
+ *     (if (and (<= #:n 16) (<= (+ #:b #:n) (+ m 1)))
+ *         (%be-scatter a #:b #:n v)              ; the bytes in one byte swap and one store
+ *         (dotimes (i #:n) BODY)))
+ * A, BASE and V are evaluated once: the loop changes only the array. */
+
+/* (* 8 (- N 1 I)), either factor first */
+static int be_byte_shift(L f, L n, L i)
+{
+	L x, y, d;
+	if (!binop(f, "*", &x, &y))
+		return 0;
+	d = INTP(x) && iv_eq(x->u.i, iv_from_i64(8)) ? y : INTP(y) && iv_eq(y->u.i, iv_from_i64(8)) ? x : NULL;
+	return d && CONSP(d) && sym_is(CAR(d), "-") && list_length(CDR(d)) == 3 && car(CDR(d)) == n &&
+	       INTP(car(CDR(CDR(d)))) && iv_eq(car(CDR(CDR(d)))->u.i, iv_from_i64(1)) && car(CDR(CDR(CDR(d)))) == i;
+}
+
+static L be_scatter_rewrite(fctx *c, L form)
+{
+	L spec, body, i, n, set, place, val, bs, v, w, pos, arr, idx, s, mf, base, x1, x2, nn, bb, fallback;
+	iv mv;
+	uint64_t m;
+	int k;
+	if (memo_get(form, 5))
+		return NULL;
+	if ((fallback = memo_get(form, 6)))
+		return fallback;
+	spec = car(CDR(form));
+	body = CDR(CDR(form));
+	if (!CONSP(spec) || list_length(spec) != 2 || !SYMBOLP(CAR(spec)) || list_length(body) != 1)
+		return NULL;
+	i = CAR(spec);
+	n = car(CDR(spec));
+	set = CAR(body);
+	if (!binop(set, "SETF", &place, &val) || !binop(val, "LDB", &bs, &v) || !binop(bs, "BYTE", &w, &pos) ||
+	    !INTP(w) || !iv_eq(w->u.i, iv_from_i64(8)) || !SYMBOLP(n) || n == i || !be_byte_shift(pos, n, i) ||
+	    tree_has(v, i))
+		return NULL;
+	for (k = 0; CONSP(place) && !sym_is(CAR(place), "AREF") && k < 8; k++)
+		place = mexpand(place, c->fenv);
+	if (!binop(place, "AREF", &arr, &idx) || !binop(idx, "LOGAND", &s, &mf))
+		return NULL;
+	if (!const_int(c, mf, &mv)) {
+		L t = s; s = mf; mf = t;
+		if (!const_int(c, mf, &mv))
+			return NULL;
+	}
+	if (!iv_fits_u64(mv) || (m = iv_lo(mv)) == 0 || ((m + 1) & m) != 0 || m > ((uint64_t)1 << 32))
+		return NULL;
+	if (!binop(s, "+", &x1, &x2))
+		return NULL;
+	if (x1 == i)
+		base = x2;
+	else if (x2 == i)
+		base = x1;
+	else
+		return NULL;
+	if (!(INTP(base) || (SYMBOLP(base) && base != i)) || tree_has(arr, i))
+		return NULL;
+	{ /* bytes, M + 1 of them */
+		sbuf scratch = {0, 0, 0};
+		sbuf *save = c->out;
+		cv at;
+		c->out = &scratch;
+		at = lw(c, arr, 1);
+		c->out = save;
+		free(scratch.p);
+		if (at.t->k != LT_ARRAY || at.t->elem->k != LT_INT || at.t->elem->bits != 8 || at.t->elem->sgn ||
+		    (uint64_t)at.t->n != m + 1)
+			return NULL;
+	}
+	nn = make_symbol("N");
+	bb = make_symbol("B");
+	/* the loop as written, for where the bytes wrap; N there is the original count, which it does not change */
+	fallback = list3(cl_sym("DOTIMES"), list2(i, nn), set);
+	fallback->file = form->file;
+	fallback->line = form->line;
+	memo_put(fallback, 5, T);
+	{
+		L m1 = mk_int(iv_add(mv, iv_from_i64(1), &k));
+		L test = list3(cl_sym("AND"), list3(cl_sym("<="), nn, mk_int64(16)),
+			       list3(cl_sym("<="), list3(cl_sym("+"), bb, nn), m1));
+		L fast = cons(cl_sym("%BE-SCATTER"), cons(arr, cons(bb, list2(nn, v))));
+		L r = list3(cl_sym("LET*"), list2(list2(nn, n), list2(bb, list3(cl_sym("LOGAND"), base, mf))),
+			    list4(cl_sym("IF"), test, fast, fallback));
+		r->file = form->file;
+		r->line = form->line;
+		memo_put(form, 6, r);
+		return r;
+	}
+}
+
 static cv lw_prim(fctx *c, L form, int want, int *handled)
 {
 	L op = CAR(form), a = CDR(form);
@@ -3257,6 +3352,8 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* a loop gathering bytes big-endian becomes one load (be_gather_rewrite) */
 		if (!strcmp(n, "DOTIMES") && op->u.s.home == pkg_cl) {
 			L r = be_gather_rewrite(c, form);
+			if (!r)
+				r = be_scatter_rewrite(c, form);
 			if (r)
 				return lw(c, r, want);
 		}
@@ -3811,6 +3908,17 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 				      to_dom(nb, 0, form), w, where(form));
 			return w > 64 ? CV(e, lt_int(0, w)) : CV(fmt(PFX "lo64(%s)", e), lt_int(0, w));
 		}
+	}
+	if (!strcmp(n, "%BE-SCATTER")) { /* (%be-scatter a b n v): be_scatter_rewrite's */
+		cv arr = lw(c, car(a), 1), b, nb, v;
+		b = need_int(lw(c, car(CDR(a)), 1), form);
+		nb = need_int(lw(c, car(CDR(CDR(a))), 1), form);
+		v = need_int(lw(c, car(CDR(CDR(CDR(a)))), 1), form);
+		if (arr.t->k != LT_ARRAY || arr.t->elem->k != LT_INT || arr.t->elem->bits != 8 || arr.t->elem->sgn)
+			ctil_error(form, "%%BE-SCATTER into %s, not a byte array", lt_str(arr.t));
+		emit(c, PFX "be_scatter((uint8_t *)(%s), %ld, %s, %s, %s, %s);", arr.e, arr.t->n, to_dom(b, 0, form),
+		     to_dom(nb, 0, form), conv(c, v, lt_int(0, 128), form), where(form));
+		return CV("0", lt_k(LT_NIL));
 	}
 	if (!strcmp(n, "%STRUCT-REF"))
 		return lw_struct_ref(c, form, 0);

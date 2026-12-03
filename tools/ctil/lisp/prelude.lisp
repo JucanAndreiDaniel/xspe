@@ -463,6 +463,12 @@
   (dotimes (k n (ldb (byte w 0) v))
     (setq v (logior (ash v 8) (aref a (+ b k))))))
 
+;; the low N bytes of V into A from B, big-endian: the form ctil's lowering gives a loop storing bytes
+;; (be_scatter_rewrite, lower.c), here as that loop
+(defun %be-scatter (a b n v)
+  (dotimes (k n nil)
+    (setf (aref a (+ b k)) (ldb (byte 8 (* 8 (- n 1 k))) v))))
+
 (defmacro dotimes ((var count &optional result) &body body)
   (let ((n (gensym "N")))
     (multiple-value-bind (decls forms) (%split-decls body)

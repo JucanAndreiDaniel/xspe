@@ -693,6 +693,27 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(be_gather)(CTIL_N(u128) v, const uint8_t *a, uin
 			    : CTIL_N(mk128)(r.hi & (((uint64_t)1 << (w - 64)) - 1), r.lo);
 	return r;
 }
+/* the low N (at most 16) bytes of V, big-endian, into A from B: be_scatter_rewrite's loop storing them a byte at
+   a time; B + N within SIZE. The shifts are ones a compiler turns into a byte swap and one store. */
+CTIL_INLINE void CTIL_N(be_put)(uint8_t *p, uint64_t x, unsigned n)
+{
+	unsigned k;
+	for (k = 0; k < n; k++)
+		p[k] = (uint8_t)(x >> (8 * (n - 1 - k)));
+}
+
+CTIL_INLINE void CTIL_N(be_scatter)(uint8_t *a, uint64_t size, uint64_t b, uint64_t n, CTIL_N(u128) v,
+				    const char *where)
+{
+	uint8_t *p = a + b;
+	CTIL_CHECK(n <= 16 && b <= size && n <= size - b, "index out of bounds", where);
+	if (n > 8) {
+		CTIL_N(be_put)(p, v.hi, (unsigned)(n - 8));
+		CTIL_N(be_put)(p + n - 8, v.lo, 8);
+	} else {
+		CTIL_N(be_put)(p, v.lo, (unsigned)n);
+	}
+}
 CTIL_INLINE CTIL_N(u128) CTIL_N(and128)(CTIL_N(u128) a, CTIL_N(u128) b) { return CTIL_N(mk128)(a.hi & b.hi, a.lo & b.lo); }
 CTIL_INLINE CTIL_N(u128) CTIL_N(xor128)(CTIL_N(u128) a, CTIL_N(u128) b) { return CTIL_N(mk128)(a.hi ^ b.hi, a.lo ^ b.lo); }
 CTIL_INLINE CTIL_N(u128) CTIL_N(not128)(CTIL_N(u128) a) { return CTIL_N(mk128)(~a.hi, ~a.lo); }
