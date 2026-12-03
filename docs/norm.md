@@ -342,7 +342,7 @@ MIPS, converted, reads its traps through it (`symexec-traps`).
   :rel-base (mips-rel-base))             ; :next, or :npc for the VR4300 (a model form)
 
 (defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
-(defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :align 4 :insn-bytes 4 :rel-base :pc)
+(defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :storage 32 :align 4 :insn-bytes 4 :rel-base :pc)
 ```
 
 The model, for every ISA: `pc` is the instruction executing; `npc` the
@@ -486,7 +486,9 @@ local store). Either kind of declared space has a **write hook**,
 `<state>-mem-wrote` (or `:write-hook NAME`), called after each write with
 `(cpu addr nbytes)` (`(addr nbytes)` for the wide space, which no state
 holds): core defines it empty, and a recompiler whose guest keeps code in
-the space redefines it to drop the blocks written over. `:instances N` says
+the space redefines it to drop the blocks written over. It returns true
+when code was written over: recompiled code that stored there then leaves
+its block (docs/rec.md). `:instances N` says
 how many states of the ISA a machine runs at once, each with its own space:
 what a table of code held in local memory is sized by. Both are read from
 `(core::find-mem state)`. isel sees neither hook nor array: CANON reads the
