@@ -18,7 +18,7 @@
 ;;;;     leaves a hole that the next object takes, as sf numbers them.
 ;;;;
 ;;;; The results: Switchbrew "Error codes", module 10 (sf), 11 (sf's HIPC
-;;;; part), 21 (sm), 105 (settings), description << 9 | module, as
+;;;; part), description << 9 | module, as
 ;;;; ScarletNX's result_codes.inc names them.
 
 (in-package :sys.horizon.ipc)
@@ -35,10 +35,6 @@
 (defconstant rc-hipc-invalid-request #x3480B)      ; 11-420 InvalidCmifRequest
 (defconstant rc-hipc-target-not-domain #x3D60B)    ; 11-491 TargetNotDomain
 (defconstant rc-hipc-object-not-found #x3D80B)     ; 11-492 DomainObjectNotFound
-(defconstant rc-sm-invalid-name #xC15)             ; 21-6 InvalidServiceName
-(defconstant rc-sm-not-registered #xE15)           ; 21-7 NotRegistered
-(defconstant rc-sm-not-allowed #x1015)             ; 21-8 NotAllowed
-(defconstant rc-set-language-out-of-range #x4E269) ; 105-625 LanguageOutOfRange
 
 ;;; ---- what the kit says ------------------------------------------------------------------------
 
@@ -207,6 +203,10 @@
   (when (and (= kind handle-session) (< index ses-max) (= (aref *ses-used* index) 1))
     (ses-free index))
   nil)
+
+;; the services' state at the reset: the service area (src/sys/horizon/service) defines it again
+(declaim (notinline services-reset))
+(defun services-reset () nil)
 
 ;;; ---- the reset -------------------------------------------------------------------------------
 
