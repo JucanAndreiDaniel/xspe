@@ -40,7 +40,7 @@
          (type (simple-array u8 (1048576)) *rec-len*)
          (type (simple-array u64 (1048576)) *rec-mask*)
          (type u32 *rec-held*)
-         (type u64 *rec-blocks* *rec-native* *rec-fallback* *rec-resets* *rec-lock-waits* *rec-generation*))
+         (type u64 *rec-blocks* *rec-native* *rec-fallback* *rec-resets* *rec-lock-waits*))
 
 (defparameter *rec-tag* (make-array 1048576 :element-type '(unsigned-byte 64) :initial-element 0)
   "the guest address + 1 of the block in each slot (0: none)")
@@ -52,8 +52,6 @@
   "which of the block's guest instructions are native (bit i: the i-th)")
 (defparameter *rec-held* 0 "blocks in the table")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
-(defparameter *rec-generation* 0 "times every block was dropped, for any reason: another table of blocks
-  in the region (lcode.lisp) drops its own when this moves")
 (defparameter *rec-blocks* 0 "blocks translated")
 (defparameter *rec-native* 0 "guest instructions translated to native code")
 (defparameter *rec-fallback* 0 "guest instructions translated to interpreter calls")
@@ -74,11 +72,18 @@
     (setq *rec-lock-waits* (+ *rec-lock-waits* 1)))
   nil)
 
+;; the other tables of blocks in the region (lcode.lisp's) drop theirs with
+;; this one's, in the same pause of the other threads
+(declaim (notinline rec-reset-others))
+(defun rec-reset-others () nil)
+
 (defun rec-reset ()
-  "drop every block (no other thread running or looking up one)"
+  "drop every block, of every table in the region (no other thread running
+   or looking up one)"
   (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
-  (setq *rec-held* 0 *rec-generation* (wrap 64 (+ *rec-generation* 1)))
+  (setq *rec-held* 0)
   (host-code-reset)
+  (rec-reset-others)
   nil)
 
 (defun rec-slot (pc)

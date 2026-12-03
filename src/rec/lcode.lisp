@@ -20,8 +20,8 @@
 ;;;;     in two instances, find the block translated once;
 ;;;;   - each instance has an *epoch* and a fast table (address -> block,
 ;;;;     with the epoch it was checked in): a hit at the instance's current
-;;;;     epoch needs no compare. Epoch values come from one counter and only
-;;;;     grow, so a value is never current twice;
+;;;;     epoch needs no compare. An instance's epoch only grows, so a value is
+;;;;     never current twice for it;
 ;;;;   - each instance has a mask of the *code pages* (the memory in 64
 ;;;;     pages) that hold a block checked in its current epoch. A write that
 ;;;;     touches one of them starts a new epoch (and an empty mask): every
@@ -32,25 +32,65 @@
 ;;;; by whoever writes outside a run (the HLE's loader of jobs), and
 ;;;; (lcode-written addr nbytes) by the guest's own writers (its stores
 ;;;; and its DMA, through the ISA's write hook), which counts for the
-;;;; instance the run loop armed (*lcode-current*) and sets *lcode-leave*
-;;;; and returns true when it hit a code page: the block that made the
-;;;; write leaves after it (an interpreter entry by *lcode-leave*, a native
-;;;; store by the hook's result), so the rest of a block changed under it
-;;;; never runs.
+;;;; instance the run loop armed on this host thread (host-lcode-arm) and
+;;;; marks the thread to leave (host-lcode-leave) and returns true when it
+;;;; hit a code page: the block that made the write leaves after it (an
+;;;; interpreter entry by the mark, a native store by the hook's result), so
+;;;; the rest of a block changed under it never runs.
+;;;;
+;;;; Several host threads may run instances at once (block.lisp): an
+;;;; instance's epoch, pages and fast table are written only by the thread
+;;;; that runs it, or by the HLE while it is stopped; lcode-find reads the
+;;;; shared table with no lock, and lcode-commit runs under the translation
+;;;; lock, its tag stored last. The counters are each thread's own.
 ;;;;
 ;;;; With *lcode-check* 1 (the lockstep harness) every entry compares the
 ;;;; block's words, and a block whose memory changed with no write told is
-;;;; said with its instance and address, counted in *lcode-stale*, and
+;;;; said with its instance and address, counted (lcode-stale-count), and
 ;;;; found again by content: such a write is a writer the table was not
 ;;;; told of, which this mode exists to find.
 ;;;;
 ;;;; The code itself is in the region block.lisp shares (hosts.lisp): a
 ;;;; full region or a full table drops every block of every guest
-;;;; (rec-reset), and this table follows block.lisp's *rec-generation*.
+;;;; (rec-reset, which drops this table's through rec-reset-others).
 
 (in-package :rec)
 
 (defconstant +lcode-none+ #xFFFFFFFF)
+
+;; the instance the run loop of this host thread armed (+lcode-none+ for
+;; none), and its mark to leave the block: each thread's own (unix resolute)
+(defvar *ref-lcode-unit* +lcode-none+ "reference only")
+(defvar *ref-lcode-leave* 0 "reference only")
+
+(defhost host-lcode-unit () u32
+  *ref-lcode-unit*)
+
+(defhost host-lcode-arm ((inst u32)) nil
+  (setq *ref-lcode-unit* inst *ref-lcode-leave* 0)
+  nil)
+
+(defhost host-lcode-leave () u8
+  *ref-lcode-leave*)
+
+(defhost host-lcode-leave-set ((v u8)) nil
+  (setq *ref-lcode-leave* v)
+  nil)
+
+;; the counters of a local table (host-rec-count-add's, after block.lisp's)
+(defconstant +lcode-count-found+ 3 "blocks found by content (compared and equal) where the fast table had none")
+(defconstant +lcode-count-bumps+ 4 "new epochs: writes that hit a code page")
+(defconstant +lcode-count-stale+ 5 "check mode: blocks whose memory changed with no write told")
+(defconstant +lcode-count-entered+ 6 "blocks run")
+(defconstant +lcode-count-ran+ 7 "guest instructions run by blocks")
+(defconstant +lcode-count-ran-native+ 8 "of those, natively")
+
+(defun lcode-found () (host-rec-count +lcode-count-found+))
+(defun lcode-bumps () (host-rec-count +lcode-count-bumps+))
+(defun lcode-stale-count () (host-rec-count +lcode-count-stale+))
+(defun lcode-entered () (host-rec-count +lcode-count-entered+))
+(defun lcode-ran () (host-rec-count +lcode-count-ran+))
+(defun lcode-ran-native () (host-rec-count +lcode-count-ran-native+))
 
 (defmacro define-local-code (isa &key instances machine fetch mem-type (fast-bits 10) (slot-bits 16) (pool-bits 20))
   "the block table of the guest ISA whose code is in memories of its own:
@@ -96,10 +136,9 @@
                 (type (simple-array u8 (,slots)) *lcode-len*)
                 (type (simple-array u64 (,slots)) *lcode-mask*)
                 (type (simple-array ,word (,pool)) *lcode-pool*)
-                (type u64 *lcode-next* *lcode-generation* *lcode-blocks* *lcode-found* *lcode-bumps*
-                      *lcode-stale* *lcode-entered* *lcode-ran* *lcode-ran-native*)
-                (type u32 *lcode-used* *lcode-held* *lcode-current*)
-                (type u8 *lcode-leave* *lcode-check*))
+                (type u64 *lcode-blocks*)
+                (type u32 *lcode-used* *lcode-held*)
+                (type u8 *lcode-check*))
        ;; a fast table is the instance's own, so an epoch only has to be new
        ;; for its instance: values only grow
        (defparameter *lcode-epoch* (make-array ,instances :element-type '(unsigned-byte 64) :initial-element 0)
@@ -127,37 +166,38 @@
          "the words of every block, one block after another")
        (defparameter *lcode-used* 0 "words of *lcode-pool* in use")
        (defparameter *lcode-held* 0 "blocks in the table")
-       (defparameter *lcode-next* 1 "the next epoch value")
-       (defparameter *lcode-generation* 0 "the *rec-generation* the table was made in")
-       (defparameter *lcode-current* +lcode-none+ "the instance a run loop armed for lcode-written, or none")
-       (defparameter *lcode-leave* 0 "1: a write of the armed instance hit one of its code pages")
-       (defparameter *lcode-check* 0 "1: compare a block's words on every entry (the lockstep harness)")
-       (defparameter *lcode-blocks* 0 "blocks put in the table (translated)")
-       (defparameter *lcode-found* 0 "blocks found by content (compared and equal) where the fast table had none")
-       (defparameter *lcode-bumps* 0 "new epochs: writes that hit a code page")
-       (defparameter *lcode-stale* 0 "check mode: blocks whose memory changed with no write told")
-       (defparameter *lcode-entered* 0 "blocks run")
-       (defparameter *lcode-ran* 0 "guest instructions run by blocks")
-       (defparameter *lcode-ran-native* 0 "of those, natively")
+       (defparameter *lcode-check* 0 "1: compare a block's words on every entry (the lockstep harness; set
+         before any thread runs)")
+       (defparameter *lcode-blocks* 0 "blocks put in the table (translated, under the translation lock)")
+
+       ;; a translated block's tag is stored after its fields and read before
+       ;; them (block.lisp's rule, on this table's tags)
+       (defhost host-lcode-tag ((tags (simple-array u32 (,slots))) (i u32)) u32
+         (aref tags i))
+       (defhost host-lcode-tag-set ((tags (simple-array u32 (,slots))) (i u32) (v u32)) nil
+         (setf (aref tags i) v)
+         nil)
 
        (defun lcode-bump (inst)
          "a new epoch for instance INST: its blocks are compared again"
          (declare (type u32 inst))
-         (setf (aref *lcode-epoch* inst) *lcode-next*
+         (setf (aref *lcode-epoch* inst) (wrap 64 (+ (aref *lcode-epoch* inst) 1))
                (aref *lcode-pages* inst) 0)
-         (setq *lcode-next* (wrap 64 (+ *lcode-next* 1))
-               *lcode-bumps* (wrap 64 (+ *lcode-bumps* 1)))
+         (host-rec-count-add +lcode-count-bumps+ 1)
          nil)
 
        (defun lcode-reset ()
          "drop every block (their code is gone with the region, or the table
-          is full); every instance starts a new epoch"
+          is full); every instance starts a new epoch. With rec-reset: no
+          other thread runs or looks up a block"
          (dotimes (i +lcode-slots+) (setf (aref *lcode-tag* i) 0))
-         (setq *lcode-used* 0 *lcode-held* 0 *lcode-generation* *rec-generation*)
+         (setq *lcode-used* 0 *lcode-held* 0)
          (dotimes (i +lcode-instances+)
-           (setf (aref *lcode-epoch* i) *lcode-next* (aref *lcode-pages* i) 0)
-           (setq *lcode-next* (wrap 64 (+ *lcode-next* 1))))
+           (setf (aref *lcode-epoch* i) (wrap 64 (+ (aref *lcode-epoch* i) 1)) (aref *lcode-pages* i) 0))
          nil)
+
+       ;; a full region drops this table's blocks with block.lisp's
+       (defun rec-reset-others () (lcode-reset))
 
        (defun lcode-range-pages (addr nbytes)
          "the code pages NBYTES (> 0) at ADDR cover, wrapping at the memory's end"
@@ -185,9 +225,10 @@
           the run loop: a hit on a code page leaves the block after it ->
           t then (the ISA's write hook: a native store's block leaves on t)"
          (declare (type u32 addr nbytes))
-         (if (and (/= *lcode-current* +lcode-none+) (lcode-wrote *lcode-current* addr nbytes))
-             (progn (setq *lcode-leave* 1) t)
-             nil))
+         (let ((inst (host-lcode-unit)))
+           (if (and (/= inst +lcode-none+) (lcode-wrote inst addr nbytes))
+               (progn (host-lcode-leave-set 1) t)
+               nil)))
 
        (defun lcode-same-p (slot mem pc)
          "does MEM hold block SLOT's words at PC?"
@@ -213,7 +254,7 @@
          (let ((s (lcode-home pc)) (key (+ pc 1)))
            (declare (type u32 s key))
            (loop
-             (let ((tag (aref *lcode-tag* s)))
+             (let ((tag (host-lcode-tag *lcode-tag* s)))
                (when (= tag 0) (return +lcode-none+))
                (when (and (= tag key) (lcode-same-p s mem pc)) (return s)))
              (setq s (logand (+ s 1) (- +lcode-slots+ 1))))))
@@ -240,7 +281,7 @@
        (defun lcode-stale (inst pc)
          "check mode: the block at PC of INST changed with no write told"
          (declare (type u32 inst pc))
-         (setq *lcode-stale* (wrap 64 (+ *lcode-stale* 1)))
+         (host-rec-count-add +lcode-count-stale+ 1)
          (host-write-string "local code: instance ") (host-write-udec inst)
          (host-write-string ", block at ") (host-write-hex pc 8)
          (host-write-string ": its memory changed and no write was told")
@@ -251,7 +292,6 @@
          "the block of instance INST at PC (its memory MEM), or none: it is
           to be translated (lcode-commit)"
          (declare (type u32 inst pc) (type ,mem-type mem))
-         (unless (= *lcode-generation* *rec-generation*) (lcode-reset))
          (let* ((f (lcode-fast inst pc))
                 (hit (and (= (aref *lcode-ftag* f) (+ pc 1)) (= (aref *lcode-fepoch* f) (aref *lcode-epoch* inst)))))
            (when (and hit (= *lcode-check* 1) (not (lcode-same-p (aref *lcode-fslot* f) mem pc)))
@@ -262,7 +302,7 @@
                (let ((s (lcode-probe mem pc)))
                  (if (= s +lcode-none+)
                      s
-                     (progn (setq *lcode-found* (wrap 64 (+ *lcode-found* 1)))
+                     (progn (host-rec-count-add +lcode-count-found+ 1)
                             (lcode-checked inst pc s)))))))
 
        (defun lcode-room-p (n)
@@ -280,11 +320,11 @@
                  (setq s (logand (+ s 1) (- +lcode-slots+ 1))))
            (dotimes (i n)
              (setf (aref *lcode-pool* (+ at i)) (,fetch mem (logand (+ pc (* +lcode-insn-bytes+ i)) +lcode-addr-mask+))))
-           (setf (aref *lcode-tag* s) (+ pc 1)
-                 (aref *lcode-at* s) at
+           (setf (aref *lcode-at* s) at
                  (aref *lcode-len* s) n
                  (aref *lcode-entry* s) entry
                  (aref *lcode-mask* s) mask)
+           (host-lcode-tag-set *lcode-tag* s (+ pc 1))
            (setq *lcode-used* (+ at n)
                  *lcode-held* (+ *lcode-held* 1)
                  *lcode-blocks* (wrap 64 (+ *lcode-blocks* 1)))
@@ -294,7 +334,7 @@
          "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its
           entry in them) for the N words at PC of INST: copied to the
           region and put in the table -> its slot. A full region or table
-          drops every block first (rec-reset)"
+          drops every block first (rec-reset). The translation lock held"
          (declare (type u32 inst pc n entry) (type u64 mask) (type ,mem-type mem))
          (let ((at (if (lcode-room-p n) (host-code-commit *rec-code* *rec-pos*) +code-full+)))
            (declare (type u32 at))
@@ -302,16 +342,15 @@
              (rec-reset)
              (setq *rec-resets* (+ *rec-resets* 1))
              (setq at (host-code-commit *rec-code* *rec-pos*)))
-           (unless (= *lcode-generation* *rec-generation*) (lcode-reset))
            (lcode-insert inst mem pc n (+ at entry) mask)))
 
        (defun lcode-count-run (slot n)
          "count a run of block SLOT that ran N guest instructions (the first N)"
          (declare (type u32 slot n))
-         (setq *lcode-entered* (wrap 64 (+ *lcode-entered* 1))
-               *lcode-ran* (wrap 64 (+ *lcode-ran* n))
-               *lcode-ran-native* (wrap 64 (+ *lcode-ran-native*
-                                              (logcount (if (>= n 64)
-                                                            (aref *lcode-mask* slot)
-                                                            (logand (aref *lcode-mask* slot) (- (ash 1 n) 1)))))))
+         (host-rec-count-add +lcode-count-entered+ 1)
+         (host-rec-count-add +lcode-count-ran+ n)
+         (host-rec-count-add +lcode-count-ran-native+
+                             (logcount (if (>= n 64)
+                                           (aref *lcode-mask* slot)
+                                           (logand (aref *lcode-mask* slot) (- (ash 1 n) 1)))))
          n))))

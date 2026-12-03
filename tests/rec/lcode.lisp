@@ -77,8 +77,8 @@
   (host-write-string " slot ") (host-write-udec s)
   (host-write-string " words ") (host-write-udec (aref *lcode-len* s))
   (host-write-string ", blocks ") (host-write-udec *lcode-blocks*)
-  (host-write-string " found ") (host-write-udec *lcode-found*)
-  (host-write-string " epochs ") (host-write-udec *lcode-bumps*)
+  (host-write-string " found ") (host-write-udec (lcode-found))
+  (host-write-string " epochs ") (host-write-udec (lcode-bumps))
   (host-write-string " held ") (host-write-udec *lcode-held*)
   (host-newline))
 
@@ -120,14 +120,14 @@
       (host-write-string "A back") (show 0 (block-at 0))
       ;; the SPU's own store into its code, while the run loop armed SPU 0:
       ;; the block that stored leaves after the store
-      (setq *lcode-current* 0 *lcode-leave* 0)
+      (host-lcode-arm 0)
       (host-write-string "own store into code: said ") (host-write-udec (if (lcode-written #x4C04 16) 1 0))
-      (host-write-string ", leave ") (host-write-udec *lcode-leave*)
-      (host-write-string ", epochs ") (host-write-udec *lcode-bumps*)
+      (host-write-string ", leave ") (host-write-udec (host-lcode-leave))
+      (host-write-string ", epochs ") (host-write-udec (lcode-bumps))
       (host-newline)
-      (setq *lcode-current* +lcode-none+ *lcode-leave* 0)
+      (host-lcode-arm +lcode-none+)
       (host-write-string "a write with no instance armed: said ") (host-write-udec (if (lcode-written #x4C04 16) 1 0))
-      (host-write-string ", leave ") (host-write-udec *lcode-leave*)
+      (host-write-string ", leave ") (host-write-udec (host-lcode-leave))
       (host-newline)
       ;; B over A in SPU 1 and nobody tells the table: the fast table still
       ;; gives A (what check mode is for); in check mode B is found and the
@@ -144,7 +144,7 @@
         (declare (type u32 s))
         (host-write-string "untold write, check: slot ") (host-write-udec s)
         (if (= s b) (host-write-string " (B's)") (host-write-string " (not B's)"))
-        (host-write-string ", stale ") (host-write-udec *lcode-stale*)
+        (host-write-string ", stale ") (host-write-udec (lcode-stale-count))
         (host-newline))
       (setq *lcode-check* 0)))
   ;; every block dropped (a full region, a loaded state): the table follows
