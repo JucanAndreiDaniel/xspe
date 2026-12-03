@@ -78,6 +78,8 @@ xspe_eval_test(rec_poolops ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE
     ${rec_core}/space.lisp ${rec_core}/gen.lisp ${rec_t}/poolops.lisp)
 # a second guest's map that differs in a shared role: refused, both said
 xspe_eval_test(rec_regmapmix ${rec_lisp} ${rec_t}/regmapmix.lisp)
+# the vector scratch, all sixteen XMM registers, shared by the build's guests
+xspe_eval_test(rec_regmapvec ${rec_lisp} ${rec_t}/regmapvec.lisp)
 
 # the real disc (tests/sys/ps3/loader/tests.cmake's XSPE_TEST_DISC), compiled,
 # interpreted and recompiled: both runs must end alike. A game run

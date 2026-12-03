@@ -19,7 +19,7 @@
 ;;;;               registers that are not hot live there
 ;;;;   :gpr-alias  hot guest GPRs of a block, chosen per block by use count
 ;;;;   :vec-scratch  pinned for x86 forms that need a fixed vector operand
-;;;;   :vec-alias  hot guest vector registers
+;;;;   :vec-alias  hot guest vector registers (none until vec.lisp keeps one)
 ;;;;   :scratch    the allocator's temporaries, dead at the end of each
 ;;;;               guest instruction, taken in this order (the caller-saved
 ;;;;               first: a block saves rbx and rbp only when it needs that
