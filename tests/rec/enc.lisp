@@ -51,7 +51,13 @@
                    (list (second op) (third op) 'isa.x86::seto.r/m8 'isa.x86::movzx.r32.r/m8))
                   ;; a result in an implicit register: its form (RAX and RDX moved around it)
                   ((and (consp op) (eq (car op) :out)) (list (second op)))
-                  ((consp op) (list (second op)))
+                  ;; one form's carry or overflow: the form, SETB or SETO, MOVZX
+                  ((and (consp op) (eq (car op) :cfout1))
+                   (list (second op) 'isa.x86::setb.r/m8 'isa.x86::movzx.r32.r/m8))
+                  ((and (consp op) (eq (car op) :ofout1))
+                   (list (second op) 'isa.x86::seto.r/m8 'isa.x86::movzx.r32.r/m8))
+                  ((and (consp op) (eq (car op) :mem)) (list (second op)))
+                  ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                   (t (list op))))
           (mapcan #'isel::plan-ops (variant-plans name))))
 

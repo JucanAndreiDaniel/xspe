@@ -83,6 +83,9 @@
                           (push `(setq ,v (rec-state-in (rec-state-off ,(second x)) (rec-state-width ,(second x))))
                                 forms)
                           v))
+                       ;; a place of the state this emitter cannot load is no constant
+                       ((and (consp x) (keywordp (car x)))
+                        (error "no emitter for the leaf ~S" x))
                        ((eq kind :i64)
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-const-in (wrap 64 ,x))) forms)
@@ -189,6 +192,46 @@
                            when (eq k :i64)
                              do (push `(rec-temp-free ,x ,r) forms))
                      r)))
+               (flag-node (p want)
+                 "one form's carry or overflow (:cfout1 form), (:ofout1 form):
+                  the form on the operands, its destination (if it has one)
+                  a scratch copy of that operand, then SETB or SETO and MOVZX
+                  r32, r/m8 into the result (a move between keeps the flags)"
+                 (destructuring-bind ((fkind name) rkind okinds &rest children) (cdr p)
+                   (declare (ignore rkind))
+                   (let* ((params (getf (tile-of (second p)) :params))
+                          (args (loop for c in children for k in okinds collect (node c k 255)))
+                          (form (if (x86-form-host-p name)
+                                    (find-x86-form name)
+                                    (error "~S: the build CPU cannot run ~S" (second p) name)))
+                          (ops (x86f-operands form))
+                          (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
+                          (regargs (loop for a in args for k in okinds for pn in params
+                                         when (and (eq k :i64) (not (eq pn (first dest)))) collect a))
+                          (rwin (let ((i (and dest (position (first dest) params)))) (if i (nth i args) 255)))
+                          (r (and dest (new-var 'u8)))
+                          (out (new-var 'u8)))
+                     (when (> (length regargs) 2)
+                       (error "~S: more than two register inputs" (second p)))
+                     (when r
+                       (push `(setq ,r (rec-dest 255 ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))
+                             forms))
+                     (flet ((role (role)
+                              (let ((o (or (find role ops :key #'second)
+                                           (and (eq role :rm) (find :opreg ops :key #'second)))))
+                                (cond ((null o) 0)
+                                      ((eq o dest) r)
+                                      (t (let ((i (position (first o) params))) (if i (nth i args) 0)))))))
+                       (push `(rec-x86 (x86-form-index ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
+                             forms))
+                     (push `(setq ,out (rec-cc-dest ,want 255 255)) forms)
+                     (push (form-call (if (eq fkind :cfout1) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8) (list out)) forms)
+                     (push (form-call 'isa.x86::movzx.r32.r/m8 (list out out)) forms)
+                     (when r (push `(rec-temp-free ,r ,out) forms))
+                     (loop for a in args for k in okinds
+                           when (eq k :i64)
+                             do (push `(rec-temp-free ,a ,out) forms))
+                     out)))
                (branch (p kind want)
                  "-> the forms of P (nil: none, a guard excludes it) and its result"
                  (let ((saved forms))
@@ -214,9 +257,17 @@
                     (carry-node p want))
                    ((and (consp (second p)) (eq (car (second p)) :out))
                     (out-node p want))
+                   ((and (consp (second p)) (member (car (second p)) '(:cfout1 :ofout1)))
+                    (flag-node p want))
+                   ;; a node kind with no emitter here must not pass as its form:
+                   ;; (:cfout1 form) emitted as the form gave the sum for the carry
+                   ((and (consp (second p)) (not (eq (car (second p)) :mem)))
+                    (error "no emitter for the plan node ~S" (second p)))
                    (t
                     (destructuring-bind (op rkind okinds &rest children) (cdr p)
-                      (declare (ignore rkind))
+                      ;; this emitter's registers are general ones
+                      (when (or (eq rkind :v128) (member :v128 okinds))
+                        (error "no emitter for a 128-bit operand: ~S" op))
                       (let* ((tile (tile-of op))
                              (name (if (consp op) (second op) op))
                              (params (getf tile :params))
@@ -290,6 +341,9 @@
                    ;; RAX and RDX, which a result in an implicit register
                    ;; passes over (REC-TEMP-AVOIDING)
                    ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
+                   ;; the form's scratch destination and the flag's register
+                   ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
+                    (values (max need (+ held 2)) 1))
                    ;; the result in an operand's register: SETcc's after
                    ;; the compare read them (REC-CC-DEST), a two-address
                    ;; form's in its destination operand's (REC-DEST). Each

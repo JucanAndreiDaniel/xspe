@@ -65,6 +65,7 @@ generated code walks it in post order:
 | memory form | the r/m is `[r9 + addr]`, the address register a child |
 | flags pair `(:cc producer consumer)` | the producer (CMP, TEST, BT) on the first two children, then SETcc and MOVZX r32, r/m8, or CMOVcc into a copy of `dest` (`rec-dest-cmov`: the copy is a move, which keeps the flags) |
 | carry pair `(:cf producer consumer)`, `(:cfout ...)`, `(:ofout ...)` | the producer (BT, CMP) on the first two children sets CF, then the consumer's destination is copied in (a move keeps the flags) and the consumer (ADC, SBB) runs; `:cfout` and `:ofout` are its carry out or overflow, SETB or SETO then MOVZX r32, r/m8 |
+| one form's flag `(:cfout1 form)`, `(:ofout1 form)` | the form (ADD, SUB, CMP ...) on the children, its destination a scratch copy, then SETB or SETO and MOVZX r32, r/m8: the carry or the overflow as a value |
 | implicit result `(:out form result)` | a one-operand MUL or IMUL r/m64: `rec-mul-high` puts one operand in RAX (either way round), pushes and pops the temporaries the instruction holds in RAX and RDX, and moves RDX (the high half) or RAX out; the plan counts the two registers it passes over |
 
 A form's operands are computed in order and each holds its scratch register
@@ -74,6 +75,10 @@ most registers its plans hold at once (`plan-temps`, `writes-temps`: every
 write's result is held until the commits), not one per node: a compare
 into a CR field (four CMP + SETcc, the field put in CR) takes 5 of the 8,
 where counting one per node made it 27, and it was never emitted.
+
+A node kind or a leaf the emitter has no code for (a 128-bit operand, a
+declared space's access, a register no slot names) stops the build: it is
+never emitted as the form it names.
 
 The form's operand list (from the SDM) says which role each plan child has.
 Two-address forms (`ADD dest, src` reads `dest`) get their first input copied
