@@ -166,14 +166,16 @@
   (and (logbitp 0 (d-ctrl)) (not (logbitp 16 (io-reg #x1000F590)))))
 
 (defun dma-start (ch)
-  "start channel CH if the DMAC lets it: run it, then STR clears and its CIS is set"
+  "start channel CH if the DMAC lets it, and the GIF's channel if PATH3 is not masked: run it, then STR clears
+   and its CIS is set"
   (declare (type (unsigned-byte 8) ch))
-  (when (and (dma-enabled-p) (not (logbitp ch *dma-busy*)))
+  (when (and (dma-enabled-p) (not (logbitp ch *dma-busy*)) (not (and (= ch 2) (path3-masked-p))))
     (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
     (dma-run ch)
     (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
     (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
-    (setf (d-stat) (logior (d-stat) (ash 1 ch))))
+    (setf (d-stat) (logior (d-stat) (ash 1 ch)))
+    (when (= ch 1) (path3-unmasked)))
   nil)
 
 (defun dmac-kick-all ()
@@ -209,6 +211,27 @@
 ;;; PATH1 (VU1's XGKICK), PATH2 (VIF1's DIRECT/DIRECTHL) and PATH3 (DMA
 ;;; channel 2, or the GIF FIFO) each have their packet state; as transfers
 ;;; run to their end, one path's packets are never cut by another's.
+;;; PATH3 is masked by GIF_MODE's M3R (bit 0) or by VIF1's MSKPATH3 (GIF_STAT's
+;;; M3P, bit 1) [EEUM] "GIF_STAT", "MSKPATH3": the GIF takes no PATH3 data
+;;; while masked, so a GIF channel started then waits, and starts when the mask
+;;; goes: at GIF_MODE's write, or for MSKPATH3 once the VIF1 transfer (or the
+;;; EE's write to VIF1's FIFO) that carried it ends, as the GIF serves PATH2
+;;; and PATH1 before PATH3. On the console the mask takes effect at the end of
+;;; the PATH3 packet in progress; here none is ever in progress. The EE's own
+;;; writes to the GIF FIFO still go through while masked (TODO: they wait on
+;;; the console).
+
+(declaim (type (unsigned-byte 1) *m3p*))
+(defparameter *m3p* 0)                  ; VIF1's MSKPATH3
+
+(defun path3-masked-p ()
+  (or (logbitp 0 (io-reg #x10003010)) (= *m3p* 1)))
+
+(defun path3-unmasked ()
+  "the mask went: the GIF channel that waited for it starts"
+  (when (and (not (path3-masked-p)) (logbitp 8 (d-chcr 2)))
+    (dma-start 2))
+  nil)
 
 (declaim (type (simple-array (unsigned-byte 8) (1)) *gif-dummy*))
 (defparameter *gif-dummy* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -226,12 +249,13 @@
   nil)
 
 (defun gif-stat ()
-  "GIF_STAT: idle (transfers run to their end), M3R from GIF_MODE"
-  (logand (io-reg #x10003010) 1))
+  "GIF_STAT: idle (transfers run to their end), M3R from GIF_MODE, M3P from VIF1's MSKPATH3"
+  (logior (logand (io-reg #x10003010) 1) (ash *m3p* 1)))
 
 (defun gif-reg-write (p v)
   (declare (type (unsigned-byte 32) p v))
   (setf (io-reg p) v)
   (when (and (= p #x10003000) (logbitp 0 v))
     (gif-reset *gif1*) (gif-reset *gif2*) (gif-reset *gif3*))
+  (when (= p #x10003010) (path3-unmasked))
   nil)
