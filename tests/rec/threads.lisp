@@ -5,9 +5,10 @@
 ;; translated once (a translation looks again under the lock), and the run
 ;; counters, each thread's own, add up to the four runs'. Then the four again
 ;; with no stop, so that their blocks go on through their links (the chain
-;; record each thread's own, the cells filled by all of them), each for the
-;; instructions that bring it to done: each again as the interpreter. The
-;; reference host-test-threads (and ECL) runs the four in turn.
+;; record each thread's own, the cells filled by all of them), up to the
+;; invalid word put at done, which most of them reach through a link: each
+;; again as the interpreter, pc and exception included. The reference
+;; host-test-threads (and ECL) runs the four in turn.
 (in-package :rec)
 
 (defun lv2-syscall (cpu)
@@ -65,7 +66,7 @@
   (declare (type ppu cpu) (type u32 i))
   (dotimes (r 32) (setf (aref (ppu-gpr cpu) r) 0))
   (setf (aref (ppu-gpr cpu) 5) (thread-turns i)
-        (ppu-pc cpu) +org+ (ppu-npc cpu) (+ +org+ 4)))
+        (ppu-pc cpu) +org+ (ppu-npc cpu) (+ +org+ 4) (ppu-exc cpu) 0))
 
 ;; thread I's run (threads.c starts it on a host thread of its own)
 (declaim (type u8 *threads-linked*))
@@ -73,30 +74,22 @@
 
 (define-entry rec-thread-body "rec_thread_body" (i)
   (declare (type u32 i))
-  (if (= *threads-linked* 1)
-      (rec-run (thread-cpu i) #xFFFFFFFFFFFFFFFF (thread-steps i))
-      (rec-run (thread-cpu i) (threads-done-pc) #xFFFFFFFF))
+  (rec-run (thread-cpu i) (if (= *threads-linked* 1) #xFFFFFFFFFFFFFFFF (threads-done-pc)) #xFFFFFFFF)
   nil)
 
-(defun thread-steps (i)
-  "the instructions from the start to done: 4, then 200 blocks of 5 a turn"
-  (declare (type u32 i))
-  (+ 4 (* 1000 (thread-turns i))))
-
-(defun threads-check (linked)
-  "each thread's state against the interpreter's from the same start, up to
-   done (LINKED 0) or for its instructions to done (1)"
-  (declare (type u8 linked))
+(defun threads-check (stop)
+  "each thread's state against the interpreter's from the same start, up to STOP"
+  (declare (type u64 stop))
   (dotimes (i 4)
     (let ((cpu (thread-cpu i)))
       (thread-init *tref* i)
-      (if (= linked 1)
-          (ppu-run *tref* #xFFFFFFFFFFFFFFFF (thread-steps i))
-          (ppu-run *tref* (threads-done-pc) #xFFFFFFFF))
+      (ppu-run *tref* stop #xFFFFFFFF)
       (host-write-string "thread ") (host-write-udec i)
       (host-write-string ": r3 ") (host-write-hex (aref (ppu-gpr cpu) 3) 8)
       (host-write-string ", r6 ") (host-write-hex (aref (ppu-gpr cpu) 6) 8)
       (host-write-string ", r8 ") (host-write-hex (aref (ppu-gpr cpu) 8) 16)
+      (host-write-string ", pc ") (host-write-hex (ppu-pc cpu) 8)
+      (host-write-string ", exception ") (host-write-udec (ppu-exc cpu))
       (host-write-string (if (and (= (aref (ppu-gpr cpu) 3) (aref (ppu-gpr *tref*) 3))
                                   (= (aref (ppu-gpr cpu) 6) (aref (ppu-gpr *tref*) 6))
                                   (= (aref (ppu-gpr cpu) 8) (aref (ppu-gpr *tref*) 8))
@@ -104,9 +97,8 @@
                                   (= (ppu-exc cpu) (ppu-exc *tref*)))
                              ", as the interpreter" ", NOT as the interpreter"))
       (unless (and (= (ppu-pc cpu) (ppu-pc *tref*)) (= (ppu-exc cpu) (ppu-exc *tref*)))
-        (host-write-string ": pc ") (host-write-hex (ppu-pc cpu) 8) (host-write-string " exc ") (host-write-hex (ppu-exc cpu) 8)
-        (host-write-string ", the interpreter's pc ") (host-write-hex (ppu-pc *tref*) 8)
-        (host-write-string " exc ") (host-write-hex (ppu-exc *tref*) 8))
+        (host-write-string ": the interpreter's pc ") (host-write-hex (ppu-pc *tref*) 8)
+        (host-write-string ", exception ") (host-write-udec (ppu-exc *tref*)))
       (host-newline))))
 
 (defhost host-test-threads ((n u32)) nil
@@ -118,18 +110,19 @@
     (mem-write 32 (+ +org+ (* 4 i)) (aref *threads-prog* i)))
   (dotimes (i 4) (thread-init (thread-cpu i) i))
   (host-test-threads 4)
-  (threads-check 0)
+  (threads-check (threads-done-pc))
   (host-write-string "blocks translated ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec (rec-entered))
   (host-write-string ", instructions in them ") (host-write-udec (rec-ran))
   (host-write-string ", natively ") (host-write-udec (rec-ran-native))
   (host-newline)
-  ;; no stop: each run is given the instructions that bring it to done
+  ;; no stop: the runs end on the invalid word at done
+  (mem-write 32 (threads-done-pc) 0)
   (dotimes (i 4) (thread-init (thread-cpu i) i))
   (let ((linked (rec-linked)))
     (setq *threads-linked* 1)
     (host-test-threads 4)
     (setq *threads-linked* 0)
-    (threads-check 1)
+    (threads-check #xFFFFFFFFFFFFFFFF)
     (host-write-string (if (> (rec-linked) linked) "linked runs: some" "linked runs: none"))
     (host-newline)))
