@@ -1399,7 +1399,21 @@ static uint8_t *code_base; /* the region where code runs: read-execute */
 static uint8_t *code_view; /* the same memory, where blocks are written: read-write */
 static size_t code_used;
 
-void CTIL_N(host_code_reset)(void) { code_used = 0; }
+/* a reset fills the code it drops with a trap (int3 on x86-64; zeros are an undefined instruction on
+ * AArch64 and RISC-V): a host thread still running there, with no stop around the reset, faults at once
+ * rather than running the blocks written over it next */
+void CTIL_N(host_code_reset)(void)
+{
+	if (code_view && code_used) {
+#if defined(__x86_64__) || defined(__i386__)
+		memset(code_view, 0xCC, code_used);
+#else
+		memset(code_view, 0, code_used);
+#endif
+		__builtin___clear_cache((char *)code_base, (char *)(code_base + code_used));
+	}
+	code_used = 0;
+}
 
 uint32_t CTIL_N(host_code_used)(void) { return (uint32_t)code_used; }
 
