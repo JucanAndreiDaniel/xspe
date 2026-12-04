@@ -406,6 +406,16 @@ they belong to.
   version, the choice of a variant), `os_sync.c` (the SDK's locks, events,
   semaphores and message queues on the guest's words), `alloc.c` and the C
   library's hooks (`libc.c`, `libc_std.c`), which the bodies describe.
+  The Switch's GPU as its host sees it (src/isa/maxwell): at this commit,
+  `src/nx/gpu/pushbuffer.h` (the GPFIFO entries, the command headers, the
+  puller's methods; its field widths from NVIDIA's `cla16f.h`) and
+  `src/nx/gpu/gpu.c` (the decoder, the puller, the waits, the jobs; ported
+  from Eden's `src/video_core/dma_pusher.cpp` and `engines/puller.cpp`,
+  copyright 2025 and 2026 Eden Emulator Project, 2018, 2019, 2021 and 2022
+  yuzu Emulator Project, GPL-2.0-or-later), the GPU's address space of
+  `src/nx/hle/services/nvdrv.c` (its runs, as Eden's
+  `src/video_core/memory_manager.h` lays it out), and `tests/gpu_park.c`,
+  whose cases and values the test maxwell_puller repeats.
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned

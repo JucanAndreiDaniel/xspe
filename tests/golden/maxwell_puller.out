@@ -1,0 +1,27 @@
+ok channel 21 waits for its acquire: ( 1)
+ok the releasing channel, then the waiting one's entries and jobs: B1 A1 A2 A3
+ok the release wrote one word: (1 0)
+ok an equal acquire waits, another channel runs: D2
+ok the CPU's release ended the wait: D1
+ok an acquire already met does not wait: DD
+ok a submission waits for its fence: 
+ok the syncpoint increment started the submission: E1
+ok the stream stops at the puller's syncpoint wait: F1
+ok it resumes after the wait, in the middle of the batch: (F2 2254833268 2254898804)
+ok SYNCPOINTB increments; a job ends with its increments: (C1 1 2)
+ok a 16-byte release: (C2 81 0 9839022593)
+ok a wait nothing ends still waits at 2 s less 1 us: ( 0)
+maxwell: channel 27 waited 2 s for a value that did not come (9), and goes on
+ok and goes on at 2 s: (7A1 1)
+maxwell: a pushbuffer header 0x00000123 of an old mode is skipped
+ok the calls of each mode: ((28 3 45463 256 10 0) (28 3 45463 257 11 0) (28 3 45463 258 12 1) (28 3 45463 512 20 0) (28 3 45463 512 21 1) (28 3 45463 768 30 0) (28 3 45463 769 31 0) (28 3 45463 769 32 1) (28 3 45463 1024 8191 1) (28 3 45463 1280 50 0) (28 3 45463 1281 51 1))
+ok the subchannel's class, the old-mode header skipped: (45463 1)
+ok the counts: (13 0)
+maxwell: channel 29 closed with a job still waiting: it goes
+ok a closed channel's job goes: ( 0 2)
+ok a mapping over another splits it: (3 33570812 50331664 33579008 254 0)
+ok an own unmap leaves what was mapped over it: (1 0 50331648)
+ok a kind set on one page of a run: (2 254 219)
+ok an unmap of the range: (0 0)
+ok the last page of the 40 bits: 24572
+[exit 0]

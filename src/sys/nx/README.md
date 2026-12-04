@@ -6,8 +6,9 @@ binary's entry), on Horizon's shared area (`SYS.HORIZON`,
 src/sys/horizon/README.md), which the build loads first
 (`XSPE_MACHINE_BASE`).
 
-Guests: `a64` (the CPU, src/isa/a64, interpreted: `XSPE_MACHINE_INTERP`)
-and `sm53` (the GPU's shaders, src/isa/sm53). The binary takes an NRO or an
+Guests: `a64` (the CPU, src/isa/a64, interpreted: `XSPE_MACHINE_INTERP`),
+`sm53` (the GPU's shaders, src/isa/sm53) and `maxwell` (the GPU's channels:
+GPFIFO entries, pushbuffers, its address space; src/isa/maxwell). The binary takes an NRO or an
 ExeFS folder, loads and relocates it in the wide space. In a build with
 the kernel (the hle switch, the default), the step that boots the kernel
 resets the kernel, IPC and the services, launches the file system (the
