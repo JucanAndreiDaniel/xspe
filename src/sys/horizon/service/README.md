@@ -4,7 +4,8 @@
 Package `SYS.HORIZON.SERVICE`. Each service is a file of `defservice`
 forms (src/sys/horizon/ipc/iface.lisp): the bodies of its IPC commands, on
 the interface table that `tools/swipcgen` generates from ScarletNX's
-`.swipc` files, and from the copies that xspe keeps here (`fs.swipc`)
+`.swipc` files, and from the copies that xspe keeps here of the files
+that ScarletNX removed (`fs.swipc`, `time.swipc`, `pl.swipc`)
 (src/sys/horizon/ipc/gen/ifaces.lisp). The IPC area
 (src/sys/horizon/ipc/README.md) loads this area before its `dispatch.lisp`,
 which makes each interface's dispatch from the bodies. The behaviour is
@@ -16,6 +17,7 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `sm.lisp` | `sm:`: GetServiceHandle (a stand-in for a service the kit does not have), RegisterService, UnregisterService, their TIPC forms; sm's results |
 | `set.lisp` | `set` and `set:sys`: the 18 languages, the region, the nickname, the firmware version 12.1.0, the settings of the run (`set-reset`); the settings result |
 | `fs.swipc` | fsp-srv's interfaces: a copy of ScarletNX's at 3e55ae45, which it no longer has (it answers `nn::fs` natively) |
+| `time.swipc`, `pl.swipc` | the interfaces of time:a and time:s, and of pl:u and pl:s: copies of ScarletNX's at 8faabf08 and d0e7cedb, before it answered them natively; no bodies here yet, so each command answers as a stub, counted |
 | `fsp.lisp` | `fsp-srv`: the RomFS as an IStorage, the saves and the SD card as IFileSystems, their IFiles and IDirectories, on the storage of src/sys/horizon/fs (README.md there) |
 | `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `obj-freed` (fsp-srv's slots back when an object's last reference goes) |
 

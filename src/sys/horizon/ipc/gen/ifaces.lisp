@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -744,3 +744,268 @@
     :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
     :args (
      (pid "pid" :in :pid :size 8 :offset 0)))))
+
+(defipc-interface "nn::timesrv::detail::service::ISystemClock"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-current-time "GetCurrentTime" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (time "time" :out :int :size 8 :signed 1 :offset 0 :type "nn::time::PosixTime")))
+   (1 set-current-time "SetCurrentTime" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (time "time" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0 :type "nn::time::PosixTime")))
+   (2 get-system-clock-context "GetSystemClockContext" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 32
+    :args (
+     (context "context" :out :bytes :size 32 :align 8 :offset 0 :type "nn::time::SystemClockContext")))
+   (3 set-system-clock-context "SetSystemClockContext" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 0
+    :args (
+     (context "context" :in :bytes :size 32 :align 8 :offset 0 :tipc-offset 0 :type "nn::time::SystemClockContext")))
+   (4 get-operation-event-readable-handle "GetOperationEventReadableHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::timesrv::detail::service::ISteadyClock"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-current-time-point "GetCurrentTimePoint" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 24
+    :args (
+     (time-point "time_point" :out :bytes :size 24 :align 8 :offset 0 :type "nn::time::SteadyClockTimePoint")))
+   (2 get-test-offset "GetTestOffset" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (offset "offset" :out :int :size 8 :signed 1 :offset 0 :type "nn::TimeSpanType")))
+   (3 set-test-offset "SetTestOffset" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0 :type "nn::TimeSpanType")))
+   (100 get-rtc-value "GetRtcValue" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (value "value" :out :int :size 8 :signed 1 :offset 0)))
+   (200 get-internal-offset "GetInternalOffset" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (offset "offset" :out :int :size 8 :signed 1 :offset 0 :type "nn::TimeSpanType")))))
+
+(defipc-interface "nn::timesrv::detail::service::ITimeZoneService"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-device-location-name "GetDeviceLocationName" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 36
+    :args (
+     (name "name" :out :bytes :size 36 :align 1 :offset 0 :type "nn::time::LocationName")))
+   (1 set-device-location-name "SetDeviceLocationName" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 36 :tipc-in-size 36 :out-size 0
+    :args (
+     (name "name" :in :bytes :size 36 :align 1 :offset 0 :tipc-offset 0 :type "nn::time::LocationName")))
+   (2 get-total-location-name-count "GetTotalLocationNameCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (3 load-location-name-list "LoadLocationNameList" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (index "index" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (names "names" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 36)
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (4 load-time-zone-rule "LoadTimeZoneRule" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 36 :tipc-in-size 36 :out-size 0
+    :args (
+     (name "name" :in :bytes :size 36 :align 1 :offset 0 :tipc-offset 0 :type "nn::time::LocationName")
+     (rule "rule" :in :buffer :list :b :index 0 :attr #x16 :fixed-size #x4000 :element 16384)))
+   (5 get-time-zone-rule-version "GetTimeZoneRuleVersion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (version "version" :out :bytes :size 16 :align 1 :offset 0 :type "nn::time::TimeZoneRuleVersion")))
+   (6 get-device-location-name-and-updated-time "GetDeviceLocationNameAndUpdatedTime" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 64
+    :args (
+     (name "name" :out :bytes :size 36 :align 1 :offset 0 :type "nn::time::LocationName")
+     (time-point "time_point" :out :bytes :size 24 :align 8 :offset 40 :type "nn::time::SteadyClockTimePoint")))
+   (20 get-device-location-name-operation-event-readable-handle "GetDeviceLocationNameOperationEventReadableHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (100 to-calendar-time "ToCalendarTime" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 32
+    :args (
+     (time "time" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0 :type "nn::time::PosixTime")
+     (rule "rule" :in :buffer :list :a :index 0 :attr #x15 :fixed-size #x4000 :element 16384)
+     (calendar "calendar" :out :bytes :size 8 :align 2 :offset 0 :type "nn::time::CalendarTime")
+     (info "info" :out :bytes :size 24 :align 4 :offset 8 :type "nn::time::sf::CalendarAdditionalInfo")))
+   (101 to-calendar-time-with-my-rule "ToCalendarTimeWithMyRule" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 32
+    :args (
+     (time "time" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0 :type "nn::time::PosixTime")
+     (calendar "calendar" :out :bytes :size 8 :align 2 :offset 0 :type "nn::time::CalendarTime")
+     (info "info" :out :bytes :size 24 :align 4 :offset 8 :type "nn::time::sf::CalendarAdditionalInfo")))
+   (201 to-posix-time "ToPosixTime" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (calendar "calendar" :in :bytes :size 8 :align 2 :offset 0 :tipc-offset 0 :type "nn::time::CalendarTime")
+     (rule "rule" :in :buffer :list :a :index 0 :attr #x15 :fixed-size #x4000 :element 16384)
+     (times "times" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (202 to-posix-time-with-my-rule "ToPosixTimeWithMyRule" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (calendar "calendar" :in :bytes :size 8 :align 2 :offset 0 :tipc-offset 0 :type "nn::time::CalendarTime")
+     (times "times" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))))
+
+(defipc-interface "nn::timesrv::detail::service::IStaticService"
+  :services (("time:a" #x613A656D6974) ("time:s" #x733A656D6974))
+  :fallback "stub_ok"
+  :commands
+  ((0 get-standard-user-system-clock "GetStandardUserSystemClock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (clock "clock" :out :object :interface "nn::timesrv::detail::service::ISystemClock" :index 0)))
+   (1 get-standard-network-system-clock "GetStandardNetworkSystemClock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (clock "clock" :out :object :interface "nn::timesrv::detail::service::ISystemClock" :index 0)))
+   (2 get-standard-steady-clock "GetStandardSteadyClock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (clock "clock" :out :object :interface "nn::timesrv::detail::service::ISteadyClock" :index 0)))
+   (3 get-time-zone-service "GetTimeZoneService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (service "service" :out :object :interface "nn::timesrv::detail::service::ITimeZoneService" :index 0)))
+   (4 get-standard-local-system-clock "GetStandardLocalSystemClock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (clock "clock" :out :object :interface "nn::timesrv::detail::service::ISystemClock" :index 0)))
+   (5 get-ephemeral-network-system-clock "GetEphemeralNetworkSystemClock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (clock "clock" :out :object :interface "nn::timesrv::detail::service::ISystemClock" :index 0)))
+   (20 get-shared-memory-native-handle "GetSharedMemoryNativeHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (shared-memory "shared_memory" :out :handle :move 0 :index 0)))
+   (30 get-standard-network-clock-operation-event-readable-handle "GetStandardNetworkClockOperationEventReadableHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (31 get-ephemeral-network-clock-operation-event-readable-handle "GetEphemeralNetworkClockOperationEventReadableHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (50 set-standard-steady-clock-internal-offset "SetStandardSteadyClockInternalOffset" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0 :type "nn::TimeSpanType")))
+   (100 is-standard-user-system-clock-automatic-correction-enabled "IsStandardUserSystemClockAutomaticCorrectionEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (101 set-standard-user-system-clock-automatic-correction-enabled "SetStandardUserSystemClockAutomaticCorrectionEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (102 get-standard-user-system-clock-initial-year "GetStandardUserSystemClockInitialYear" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (year "year" :out :int :size 4 :signed 1 :offset 0)))
+   (200 is-standard-network-system-clock-accuracy-sufficient "IsStandardNetworkSystemClockAccuracySufficient" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (sufficient "sufficient" :out :bool :size 1 :signed 0 :offset 0)))
+   (300 calculate-monotonic-system-clock-base-time-point "CalculateMonotonicSystemClockBaseTimePoint" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 8
+    :args (
+     (context "context" :in :bytes :size 32 :align 8 :offset 0 :tipc-offset 0 :type "nn::time::SystemClockContext")
+     (time "time" :out :int :size 8 :signed 1 :offset 0)))
+   (400 get-clock-snapshot "GetClockSnapshot" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (type "type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (snapshot "snapshot" :in :buffer :list :c :index 0 :attr #x1A :fixed-size #xD0 :element 208)))
+   (401 get-clock-snapshot-from-system-clock-context "GetClockSnapshotFromSystemClockContext" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (type "type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (user-context "user_context" :in :bytes :size 32 :align 8 :offset 8 :tipc-offset 8 :type "nn::time::SystemClockContext")
+     (network-context "network_context" :in :bytes :size 32 :align 8 :offset 40 :tipc-offset 40 :type "nn::time::SystemClockContext")
+     (snapshot "snapshot" :in :buffer :list :c :index 0 :attr #x1A :fixed-size #xD0 :element 208)))
+   (500 calculate-standard-user-system-clock-difference-by-user "CalculateStandardUserSystemClockDifferenceByUser" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (a "a" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #xD0 :element 208)
+     (b "b" :in :buffer :list :x :index 1 :attr #x19 :fixed-size #xD0 :element 208)
+     (difference "difference" :out :int :size 8 :signed 1 :offset 0 :type "nn::TimeSpanType")))
+   (501 calculate-span-between "CalculateSpanBetween" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (a "a" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #xD0 :element 208)
+     (b "b" :in :buffer :list :x :index 1 :attr #x19 :fixed-size #xD0 :element 208)
+     (span "span" :out :int :size 8 :signed 1 :offset 0 :type "nn::TimeSpanType")))))
+
+(defipc-interface "nn::pl::detail::IPlatformServiceManager"
+  :services (("pl:u" #x753A6C70) ("pl:s" #x733A6C70))
+  :fallback "stub_ok"
+  :commands
+  ((0 request-load "RequestLoad" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (font-type "font_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (1 get-load-state "GetLoadState" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (font-type "font_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (state "state" :out :int :size 4 :signed 0 :offset 0)))
+   (2 get-size "GetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (font-type "font_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (3 get-shared-memory-address-offset "GetSharedMemoryAddressOffset" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (font-type "font_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (offset "offset" :out :int :size 4 :signed 0 :offset 0)))
+   (4 get-shared-memory-native-handle "GetSharedMemoryNativeHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (shared-memory "shared_memory" :out :handle :move 0 :index 0)))
+   (5 get-shared-font-in-order-of-priority "GetSharedFontInOrderOfPriority" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 3 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (language-code "language_code" :in :bytes :size 8 :align 1 :offset 0 :tipc-offset 0 :type "nn::settings::LanguageCode")
+     (font-codes "font_codes" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 4)
+     (offsets "offsets" :in :buffer :list :b :index 1 :attr #x6 :fixed-size #x0 :element 4)
+     (sizes "sizes" :in :buffer :list :b :index 2 :attr #x6 :fixed-size #x0 :element 4)
+     (loaded "loaded" :out :bool :size 1 :signed 0 :offset 0)
+     (count "count" :out :int :size 4 :signed 0 :offset 4)))
+   (6 get-shared-font-in-order-of-priority-for-system "GetSharedFontInOrderOfPriorityForSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 3 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (language-code "language_code" :in :bytes :size 8 :align 1 :offset 0 :tipc-offset 0 :type "nn::settings::LanguageCode")
+     (font-codes "font_codes" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 4)
+     (offsets "offsets" :in :buffer :list :b :index 1 :attr #x6 :fixed-size #x0 :element 4)
+     (sizes "sizes" :in :buffer :list :b :index 2 :attr #x6 :fixed-size #x0 :element 4)
+     (loaded "loaded" :out :bool :size 1 :signed 0 :offset 0)
+     (count "count" :out :int :size 4 :signed 0 :offset 4)))
+   (2000 get-built-in-font-shared-memory "GetBuiltInFontSharedMemory" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (size "size" :out :int :size 4 :signed 0 :offset 0)
+     (shared-memory "shared_memory" :out :handle :move 0 :index 0)))
+   (2010 get-built-in-font-data "GetBuiltInFontData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 2 :tipc-in-size 2 :out-size 16
+    :args (
+     (font-type "font_type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (flag "flag" :in :bool :size 1 :signed 0 :offset 1 :tipc-offset 1)
+     (found "found" :out :bool :size 1 :signed 0 :offset 0)
+     (data "data" :out :bytes :size 12 :align 4 :offset 4)))))

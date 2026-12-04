@@ -241,13 +241,20 @@ they belong to.
   lexer, parser and layout of each command xspe's tools/swipcgen ports.
   src/sys/horizon/ipc/gen/ifaces.lisp as committed is what swipcgen writes
   from this commit's `types.swipc`, `sm.swipc` and `set.swipc`, then
-  src/sys/horizon/service/fs.swipc. Horizon's file system service
-  (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp): at commit
-  `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its fsp-srv
-  went (3781d4c4: ScarletNX answers `nn::fs` natively since),
-  `src/nx/hle/filesystem/fs.swipc` (copied unchanged into
-  src/sys/horizon/service/fs.swipc), `fs.c` (the RomFS image from a
-  `romfs/` folder, ported from Eden's
+  src/sys/horizon/service/fs.swipc, time.swipc and pl.swipc. These three
+  are the .swipc files that ScarletNX removed when it answered their
+  services natively, each copied unchanged (below a note) from the last
+  commit that has it: `src/nx/hle/filesystem/fs.swipc` at
+  `3e55ae453d8ce31449e508785bdd5f0dd98e35e5` (removed by 3781d4c4),
+  `src/nx/hle/services/time.swipc` at
+  `8faabf0862601fbf283ea64115ba27eee4539bb1` (removed by d0e7cedb) and
+  `src/nx/hle/services/pl.swipc` at
+  `d0e7cedbc0c659a9640d8d25a5ad7ea43cc91dc4` (removed by 9d371eb8); its
+  `types.swipc` is the same at those commits and at this one. Horizon's
+  file system service (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp):
+  at commit `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its
+  fsp-srv went (3781d4c4: ScarletNX answers `nn::fs` natively since), `fs.c`
+  (the RomFS image from a `romfs/` folder, ported from Eden's
   `src/core/file_sys/fsmitm_romfsbuild.cpp`, copyright 2018 and 2019 yuzu
   Emulator Project, GPL-2.0-or-later; the save folders; the IStorage,
   IFileSystem, IFile and IDirectory handlers and their checks) and
