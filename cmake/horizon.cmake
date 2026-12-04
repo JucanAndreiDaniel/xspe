@@ -3,10 +3,11 @@
 #   src/sys/horizon/gen/svc.lisp          the SVC table (tools/svcgen) from src/nx/hle/svc/hos.svc
 #   src/sys/horizon/ipc/gen/ifaces.lisp   the IPC interfaces (tools/swipcgen) from its .swipc files and the
 #                                         copies xspe keeps (src/sys/horizon/service)
+#   src/sys/horizon/nn/gen/hooks.lisp     the nn hooks' declarations (tools/hookgen) from src/nx/nn/hooks.hook
 # A build reads the committed files and needs no ScarletNX tree. They are made again only on request: with
-# -DXSPE_REGEN=ON and -DXSPE_SCARLETNX_DIR=<a ScarletNX checkout>, the targets horizon_svc_gen and horizon_ipc_gen
-# rewrite them and the tests horizon_svc_regen and horizon_ipc_regen check them (docs/refs.md [SCARLETNX] names the
-# commit they were last made from).
+# -DXSPE_REGEN=ON and -DXSPE_SCARLETNX_DIR=<a ScarletNX checkout>, the targets horizon_svc_gen, horizon_ipc_gen and
+# horizon_hook_gen rewrite them and the tests horizon_svc_regen, horizon_ipc_regen and horizon_hook_regen check them
+# (docs/refs.md [SCARLETNX] names the commit they were last made from).
 set(XSPE_SCARLETNX_DIR "" CACHE PATH "a ScarletNX checkout: with XSPE_REGEN, the input of the tables made from it")
 set(XSPE_SVC_LISP ${PROJECT_SOURCE_DIR}/src/sys/horizon/gen/svc.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
@@ -33,6 +34,13 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
         --root ${PROJECT_SOURCE_DIR}/src sys/horizon/service/fs.swipc sys/horizon/service/time.swipc
         sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc
         sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc CACHE INTERNAL "")
+    # the nn hooks (tools/hookgen) from ScarletNX's hooks.hook
+    add_subdirectory(${PROJECT_SOURCE_DIR}/tools/hookgen)
+    set(XSPE_HOOKGEN_ARGS --root ${XSPE_SCARLETNX_DIR}/src nx/nn/hooks.hook CACHE INTERNAL "")
+    add_custom_target(horizon_hook_gen
+        COMMAND hookgen -o ${PROJECT_SOURCE_DIR}/src/sys/horizon/nn/gen/hooks.lisp ${XSPE_HOOKGEN_ARGS}
+        COMMENT "hookgen: src/sys/horizon/nn/gen/hooks.lisp from ScarletNX's hooks.hook"
+        VERBATIM)
     add_custom_target(horizon_ipc_gen
         COMMAND swipcgen -o ${PROJECT_SOURCE_DIR}/src/sys/horizon/ipc/gen/ifaces.lisp ${XSPE_SWIPCGEN_ARGS}
         COMMENT "swipcgen: src/sys/horizon/ipc/gen/ifaces.lisp from ScarletNX's .swipc files"

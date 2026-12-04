@@ -356,6 +356,15 @@ they belong to.
   Emulator Project, GPL-2.0-or-later; the save folders; the IStorage,
   IFileSystem, IFile and IDirectory handlers and their checks) and
   `src/common/filesystem/tree.c` (the paths, create, remove and rename).
+  Horizon's nn hooks (src/sys/horizon/nn): at this commit, `src/nx/nn/hooks.hook`
+  (the declarations, the struct layouts and their versions) and
+  `tools/hookgen/hookgen.c`, whose lexer, parser and checks xspe's
+  tools/hookgen ports (src/sys/horizon/nn/gen/hooks.lisp as committed is
+  what it writes from that file); `docs/platforms/nx/hooks.md`, and
+  `src/nx/nn/hook.c` and `version.c` (the install, the middleware label's
+  version, the choice of a variant), `os_sync.c` (the SDK's locks, events,
+  semaphores and message queues on the guest's words), `alloc.c` and the C
+  library's hooks (`libc.c`, `libc_std.c`), which the bodies describe.
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned
@@ -475,6 +484,11 @@ they belong to.
   6.1.2 (the base standard's parameter passing), 6.5 (the VFP variant's
   co-processor registers, back-filling), the results' places, as
   tools/vnidgen lays the HLE's arguments out.
+- **[AAPCS64]** Arm. *Procedure Call Standard for the Arm 64-bit
+  Architecture*, `aapcs64/aapcs64.rst` of https://github.com/ARM-software/abi-aa
+  (2024Q3): 6.4 (the integer arguments in X0-X7, the result in X0), 6.1.1
+  (IP0 and IP1, X16 and X17, which a veneer may change), as the nn hooks read
+  and give the SDK's arguments (src/sys/horizon/nn).
 - **[AAELF32]** Arm. *ELF for the Arm Architecture*, `aaelf32/aaelf32.rst` of
   the same repository (2024Q3), 5.6: the relocation codes
   src/sys/vita/loader/reloc.lisp applies (ABS32, REL32, PREL31, the
