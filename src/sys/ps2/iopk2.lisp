@@ -23,9 +23,12 @@
 ;;;; - modload (14): SetCheckKelfPathCallback taken; ReferModuleStatus(id,
 ;;;;   status) fills ModuleStatus (xmodload.h: the name, version, state
 ;;;;   flags as modload.c keeps them, id, entry, gp, text address, text, data
-;;;;   and bss sizes) and GetModuleIdListByName(name, ids, room, count) lists
-;;;;   ids from ids[0], as [PLAY] does, from the modules loaded here; a
-;;;;   module whose entry answered NO_RESIDENT_END is gone.
+;;;;   and bss sizes); GetModuleIdList(ids, room, count) and
+;;;;   GetModuleIdListByName(name, ids, room, count) list ids from ids[0], as
+;;;;   [PLAY] does, newest first, as loadcore.c's RegisterModule links them,
+;;;;   from the modules loaded here (the console's own ROM modules are the
+;;;;   HLE's libraries, with no id); a module whose entry answered
+;;;;   NO_RESIDENT_END is gone.
 ;;;; - secrman (15): the memory card handlers kept; SecrAuthCard answers 1,
 ;;;;   what a console answers for its own card (the HLE's MCSERV stands for
 ;;;;   the cards).
@@ -198,6 +201,21 @@
           ((= *iop-mod-starting* (+ i 1)) 2)
           (t 1))))
 
+(defun iop-mod-ids (name buf size countp)
+  "GetModuleIdListByName (NAME a string) or GetModuleIdList (NAME 0): the ids of the modules there (those whose
+   start ended without staying are gone), newest first as loadcore's list keeps them, at most SIZE into BUF from
+   its first word, their count at COUNTP (0: none) -> the ids written"
+  (declare (type (unsigned-byte 32) name buf size countp))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (loop for i from (- *iop-mods* 1) downto 0 do
+      (when (and (/= (logand (aref *iop-mod-start* i) 3) 1)
+                 (or (= name 0) (= (iop-strcmp name (+ +iop-mod-names+ (* 64 i))) 0)))
+        (when (< n size) (iop-mem-write32 (+ buf (* 4 n)) (+ i 1)))
+        (setq n (+ n 1))))
+    (unless (= countp 0) (iop-mem-write32 countp n))
+    (min n size)))
+
 (defun iop-modload (fn)
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
@@ -216,14 +234,8 @@
                 (iop-mem-write32 (+ a1 84) (aref *iop-mod-bss* i))
                 (iop-mem-write32 (+ a1 88) 0) (iop-mem-write32 (+ a1 92) 0)
                 (iop-return 0))))
-      (18 (let ((n 0))                                                          ; GetModuleIdListByName
-            (declare (type (unsigned-byte 32) n))
-            (dotimes (i *iop-mods*)
-              (when (= (iop-strcmp a0 (+ +iop-mod-names+ (* 64 i))) 0)
-                (when (< n a2) (iop-mem-write32 (+ a1 (* 4 n)) (+ i 1)))
-                (setq n (+ n 1))))
-            (unless (= a3 0) (iop-mem-write32 a3 n))
-            (iop-return (min n a2))))
+      (16 (iop-return (iop-mod-ids 0 a0 a1 a2)))                               ; GetModuleIdList
+      (18 (iop-return (iop-mod-ids a0 a1 a2 a3)))                              ; GetModuleIdListByName
       (t (iop-not-there "modload" fn))))
   nil)
 

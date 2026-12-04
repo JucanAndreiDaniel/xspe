@@ -89,6 +89,20 @@
   (check "ReferModuleStatus of no module: KE_UNKNOWN_MODULE" (kcall 14 17 9 #x61200) (wrap 32 -202))
   (check "GetModuleIdListByName(testM): one, id 1" (list (kcall 14 18 #x61100 #x61300 4 #x61310) (iop-ram #x61300) (iop-ram #x61310))
          '(1 1 1))
+  ;; two more: testN (2), testM again (3)
+  (multiple-value-bind (words relocs) (irx-assemble '(start (jr 31) (addiu 2 0 0)))
+    (iop-load-module #x100000 (put-file (make-irx words #() 8 relocs "testN" #x0101) #x100000))
+    (iop-load-module #x100000 (put-file (make-irx words #() 8 relocs "testM" #x0101) #x100000)))
+  (iop-put #x61304 #xEEEE)
+  (check "GetModuleIdList(room 1): 1 written, the newest (3), 3 there, the next word untouched"
+         (list (kcall 14 16 #x61300 1 #x61310) (iop-ram #x61300) (iop-ram #x61310) (iop-ram #x61304)) '(1 3 3 #xEEEE))
+  (check "room 4, no count: 3, 2, 1" (list (kcall 14 16 #x61300 4 0) (iop-ram #x61300) (iop-ram #x61304) (iop-ram #x61308))
+         '(3 3 2 1))
+  (setf (aref *iop-mod-start* 1) 1)          ; testN's start answered NO_RESIDENT_END: it is gone
+  (check "testN gone: 3, 1, 2 there" (list (kcall 14 16 #x61300 4 #x61310) (iop-ram #x61300) (iop-ram #x61304) (iop-ram #x61310))
+         '(2 3 1 2))
+  (check "GetModuleIdListByName(testM): 3, then 1" (list (kcall 14 18 #x61100 #x61300 4 #x61310) (iop-ram #x61300) (iop-ram #x61304))
+         '(2 3 1))
   (check "SecrAuthCard: 1" (kcall 15 6 0 0 0) 1)
   ;; ---- timrman (16): the counters in its order (2, 5, 4, 3, 0, 1), 5 threadman's; a handler run twice
   (check "AllocHardTimer(sysclock, 32, 1): counter 4" (kcall 16 4 1 32 1) #x51F80149)
