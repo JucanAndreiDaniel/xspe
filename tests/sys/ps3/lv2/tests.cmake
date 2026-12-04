@@ -17,6 +17,10 @@ xspe_eval_test(hle_watch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE
 if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
     add_test(NAME kit_watch_cli
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${hle_tests}/watchcli.cmake)
+    # the scheduler a run picks: host threads, or with --deterministic the deterministic one
+    add_test(NAME kit_threads
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DHOST=${XSPE_THREADS_HOST}
+            -P ${hle_tests}/threadsopt.cmake)
 endif()
 
 # Atomic increments of four threads with lwarx and stwcx. (casprg.lisp), and
