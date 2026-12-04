@@ -152,6 +152,10 @@ struct obj {
 	} u;
 };
 
+/* No object: what a lookup that found nothing returns, a slot never set. Not NIL, which is an object (the
+ * empty list, false): with handles, NIL is the word 0 and ABSENT a handle of its own. */
+#define ABSENT ((L)0)
+
 /* Every field of an object is read and written through these, so that where an object's fields live (one
  * struct per object now, one array per field and kind later) is this block alone. Each is an lvalue. */
 #define KIND(o) ((o)->kind)
@@ -479,7 +483,7 @@ int macro_key_eq(L key, L fenv);
 void load_file(const char *path);
 L parse_body(L body, L *decls, L *doc);
 L fn_name_sym(L name); /* NAME or (SETF NAME) -> symbol */
-extern L code_pkg;     /* package of the code being run or lowered (NULL: *PACKAGE*) */
+extern L code_pkg;     /* package of the code being run or lowered (ABSENT: *PACKAGE*) */
 L call_values(L list); /* set multiple values, return primary */
 extern int mv_set;
 extern L mv_list;

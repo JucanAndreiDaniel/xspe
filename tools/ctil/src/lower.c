@@ -410,7 +410,7 @@ const char *lt_ctype(const lt *t)
 	switch (t->k) {
 	case LT_INT:
 		if (t->bits > 256)
-			ctil_error(NULL, "%s has no runtime storage", lt_str(t));
+			ctil_error(ABSENT, "%s has no runtime storage", lt_str(t));
 		if (t->bits > 128)
 			return PFX "u256";
 		if (t->bits > 64)
@@ -588,8 +588,8 @@ static char *newtmp(fctx *c, const char *base) { return fmt("%s%d", base, ++c->t
 
 static char *where(L form)
 {
-	L w = form && OBJ_LINE(form) ? form : ctil_cur_form;
-	if (w && OBJ_LINE(w)) {
+	L w = form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form;
+	if (w != ABSENT && OBJ_LINE(w)) {
 		const char *f = ctil_file_name(OBJ_FILE(w)), *s = strrchr(f, '/');
 		return fmt("\"%s:%u\"", s ? s + 1 : f, OBJ_LINE(w));
 	}
@@ -723,13 +723,13 @@ static char *c_string(L s)
 /* ---- memoised expansions: the fixpoint keys types by form identity, so a
  * form must expand to the same forms (and gensyms) on every pass ---------- */
 
-static L memo_tab;
+static L memo_tab = ABSENT;
 
 static L memo_get(L form, int tag)
 {
 	int found;
 	L v;
-	if (!memo_tab) {
+	if (memo_tab == ABSENT) {
 		memo_tab = mk_hash(0);
 		gc_root(&memo_tab);
 	}
@@ -737,14 +737,14 @@ static L memo_get(L form, int tag)
 	for (; found && CONSP(v); v = CDR(v))
 		if (iv_to_i64(INT_IV(CAR(CAR(v)))) == tag)
 			return CDR(CAR(v));
-	return NULL;
+	return ABSENT;
 }
 
 static void memo_put(L form, int tag, L val)
 {
 	int found;
 	L old;
-	if (!memo_tab) {
+	if (memo_tab == ABSENT) {
 		memo_tab = mk_hash(0);
 		gc_root(&memo_tab);
 	}
@@ -760,7 +760,7 @@ static L mexpand(L form, L fenv)
 	/* memoised with the local macros it was expanded under (MACRO_KEY,
 	 * eval.c): a form shared by two WITH-ISA bodies expands in each */
 	r = memo_get(form, 0);
-	if (r && macro_key_eq(CAR(r), fenv))
+	if (r != ABSENT && macro_key_eq(CAR(r), fenv))
 		return CDR(r);
 	r = macroexpand(form, fenv);
 	memo_put(form, 0, cons(macro_key(fenv), r));
@@ -1845,7 +1845,7 @@ static cv lw_aref(fctx *c, L form, int set)
 {
 	/* (aref a i) / (svref a i) / set: (%set-svref a i v) or (funcall #'(setf aref) v a i) */
 	L a = CDR(form);
-	L af, idxf, vf = NULL;
+	L af, idxf, vf = ABSENT;
 	cv arr, idx;
 	char *lv;
 	if (set == 1) { /* %set-svref a i v */
@@ -1983,7 +1983,7 @@ static L decl_type_of(L types, L sym)
 	for (; CONSP(types); types = CDR(types))
 		if (CAR(CAR(types)) == sym)
 			return CDR(CAR(types));
-	return NULL;
+	return ABSENT;
 }
 
 static var *bind_local(fctx *c, L sym, lt *t, int declared, L key)
@@ -2084,7 +2084,7 @@ static cv lw_let(fctx *c, L form, int seq)
 				vals[i] = materialise(c, vals[i]);
 			if (seq) {
 				L dt = decl_type_of(types, syms[i]);
-				lt *t = dt ? below_type(c, dt, form) : NULL;
+				lt *t = dt != ABSENT ? below_type(c, dt, form) : NULL;
 				var *v;
 				if (!t) {
 					lt *st = store_get(c, form, syms[i]);
@@ -2109,7 +2109,7 @@ static cv lw_let(fctx *c, L form, int seq)
 		if (!seq)
 			for (i = 0; i < n; i++) {
 				L dt = decl_type_of(types, syms[i]);
-				lt *t = dt ? below_type(c, dt, form) : NULL;
+				lt *t = dt != ABSENT ? below_type(c, dt, form) : NULL;
 				var *v;
 				if (!t) {
 					lt *st = store_get(c, form, syms[i]);
@@ -2162,7 +2162,7 @@ static cv lw_setq(fctx *c, L form)
 		cv v = lw(c, car(CDR(p)), 1);
 		var *lv = find_var(c, sym);
 		if (lv) {
-			if (lv->key) {
+			if (lv->key != ABSENT) {
 				tstore *e = store_entry(c, lv->key, sym);
 				if (e && !e->assigned) {
 					e->assigned = 1;
@@ -2171,7 +2171,7 @@ static cv lw_setq(fctx *c, L form)
 				}
 				lv->has_const = 0;
 			}
-			if (!lv->declared && lv->key) {
+			if (!lv->declared && lv->key != ABSENT) {
 				lt *j = lt_clamp(lt_join(lv->t, lt_clamp(v.t)));
 				if (!lt_same(j, lv->t))
 					store_join(c, lv->key, sym, j);
@@ -2591,14 +2591,14 @@ static cv lw_go(fctx *c, L form)
 static L host_entry(L sym)
 {
 	L hosts = sym_in("CORE", "*CTIL-HOSTS*"), h;
-	if (!hosts)
+	if (hosts == ABSENT)
 		hosts = sym_in("COMMON-LISP-USER", "*CTIL-HOSTS*");
-	if (!hosts || !(SYM_FLAGS(hosts) & SF_BOUND))
-		return NULL;
+	if (hosts == ABSENT || !(SYM_FLAGS(hosts) & SF_BOUND))
+		return ABSENT;
 	for (h = SYM_VALUE(hosts); CONSP(h); h = CDR(h))
 		if (car(CAR(h)) == sym)
 			return CAR(h);
-	return NULL;
+	return ABSENT;
 }
 
 static cv lw_host_call(fctx *c, L h, L form)
@@ -2653,7 +2653,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 		for (p = params; CONSP(p); p = CDR(p))
 			if (CAR(p) == S_OPTIONAL || CAR(p) == S_KEY || CAR(p) == S_REST || CAR(p) == S_AUX)
 				has_opt = 1;
-		if (has_opt && memo_get(form, 1))
+		if (has_opt && memo_get(form, 1) != ABSENT)
 			return lw(c, memo_get(form, 1), 1);
 		if (has_opt) {
 			/* (let* ((g1 a1)...) (let* ((p1 g1) ... (pk default)) (f p1..pk))) */
@@ -2695,8 +2695,8 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 					} else
 						inner = cons(list2(var, init), inner);
 				} else {
-					L kw = CONSP(x) && CONSP(CAR(x)) ? CAR(CAR(x)) : NULL, q, found = NULL;
-					if (!kw) {
+					L kw = CONSP(x) && CONSP(CAR(x)) ? CAR(CAR(x)) : ABSENT, q, found = ABSENT;
+					if (kw == ABSENT) {
 						char buf[512];
 						snprintf(buf, sizeof buf, ":%s", SYM_NAME(var));
 						kw = intern(buf);
@@ -2706,7 +2706,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 							found = CAR(CDR(q));
 							break;
 						}
-					if (found) {
+					if (found != ABSENT) {
 						L g = make_symbol("A");
 						outer = cons(list2(g, found), outer);
 						inner = cons(list2(var, g), inner);
@@ -2751,7 +2751,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 		for (i = 0, p = params; i < n; i++, p = CDR(p), a2 = CDR(a2)) {
 			L dt = decl_type_of(types, CAR(p));
 			iv k;
-			if (dt)
+			if (dt != ABSENT)
 				plt[i] = lt_parse(dt, form);
 			else {
 				if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
@@ -2879,7 +2879,7 @@ static int ieee_width(L x) { return kw_is(x, "F32") ? 32 : kw_is(x, "F64") ? 64 
  * so that each operand is evaluated once and the reference, the primitive's
  * own expansion, runs on the same values. */
 
-static L s_ieee_dir; /* %IEEE-DIR, uninterned: only ieee_dir_form makes it */
+static L s_ieee_dir = ABSENT; /* %IEEE-DIR, uninterned: only ieee_dir_form makes it */
 
 static const struct {
 	const char *name, *cname;
@@ -2914,7 +2914,7 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 		if (core_sym(op, ieee_dir_ops[k].name))
 			break;
 	if (k == IEEE_DIR_NOPS || !(w = ieee_width(car(a))))
-		return NULL;
+		return ABSENT;
 	n = ieee_dir_ops[k].nargs;
 	for (i = 0, x = a; i < n + 2 && CONSP(x); i++)
 		x = CDR(x); /* x: the flags' options */
@@ -2923,14 +2923,14 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 	else if (len == n + 2)
 		out = flags ? 1 : 0;
 	else
-		return NULL;
+		return ABSENT;
 	if (flags && !out)
-		return NULL; /* the reference's expansion reports the option */
+		return ABSENT; /* the reference's expansion reports the option */
 	rm = car(CDR(a));
 	code = ieee_rm_code(rm);
 	if (code == -2 || code == 1 || (code == 0 && !flags))
-		return NULL;
-	if (!s_ieee_dir) {
+		return ABSENT;
+	if (s_ieee_dir == ABSENT) {
 		s_ieee_dir = make_symbol("%IEEE-DIR");
 		gc_root(&s_ieee_dir);
 	}
@@ -3015,13 +3015,13 @@ static cv lw_ieee(fctx *c, L form, int *handled)
 	{
 		int flags = core_sym(op, "FFLAGS");
 		L r = memo_get(form, 3);
-		if (!r && (flags || core_sym(op, "FADD") || core_sym(op, "FSUB") || core_sym(op, "FMUL") ||
+		if (r == ABSENT && (flags || core_sym(op, "FADD") || core_sym(op, "FSUB") || core_sym(op, "FMUL") ||
 			   core_sym(op, "FFMA") || core_sym(op, "FDIV") || core_sym(op, "FSQRT"))) {
 			r = ieee_dir_form(c, form, flags);
-			if (r)
+			if (r != ABSENT)
 				memo_put(form, 3, r);
 		}
-		if (r) {
+		if (r != ABSENT) {
 			*handled = 1;
 			return lw(c, r, 1);
 		}
@@ -3118,7 +3118,7 @@ static cv lw(fctx *c, L form, int want)
 				r = lw(c, m, want);
 			else if (SYMBOLP(op)) {
 				L h = host_entry(op);
-				if (h)
+				if (h != ABSENT)
 					r = lw_host_call(c, h, form);
 				else
 					r = lw_call(c, op, CDR(form), form);
@@ -3199,53 +3199,53 @@ static L be_gather_rewrite(fctx *c, L form)
 	iv wv, mv;
 	uint64_t m;
 	int k;
-	if (memo_get(form, 5)) /* a fallback loop this made */
-		return NULL;
+	if (memo_get(form, 5) != ABSENT) /* a fallback loop this made */
+		return ABSENT;
 	/* the same form each time it is lowered (its gensyms keep their types) */
-	if ((fallback = memo_get(form, 6)))
+	if ((fallback = memo_get(form, 6)) != ABSENT)
 		return fallback;
 	spec = car(CDR(form));
 	body = CDR(CDR(form));
 	if (!CONSP(spec) || list_length(spec) != 2 || !SYMBOLP(CAR(spec)) || list_length(body) != 1)
-		return NULL;
+		return ABSENT;
 	i = CAR(spec);
 	n = car(CDR(spec));
 	set = CAR(body);
 	if (!CONSP(set) || !sym_is(CAR(set), "SETQ") || list_length(CDR(set)) != 2 || !SYMBOLP(car(CDR(set))))
-		return NULL;
+		return ABSENT;
 	v = car(CDR(set));
 	if (v == i || !binop(car(CDR(CDR(set))), "WRAP", &wf, &y) || !const_int(c, wf, &wv) || !iv_fits_u64(wv) ||
 	    iv_lo(wv) == 0 || iv_lo(wv) > 128)
-		return NULL;
+		return ABSENT;
 	if (!binop(y, "LOGIOR", &p, &q))
-		return NULL;
+		return ABSENT;
 	if (binop(q, "ASH", &x1, &x2) && x1 == v && INTP(x2) && iv_eq(INT_IV(x2), iv_from_i64(8))) {
 		L t = p; p = q; q = t;
 	}
 	if (!binop(p, "ASH", &x1, &x2) || x1 != v || !INTP(x2) || !iv_eq(INT_IV(x2), iv_from_i64(8)))
-		return NULL;
+		return ABSENT;
 	for (byte = q, k = 0; CONSP(byte) && !sym_is(CAR(byte), "AREF") && k < 8; k++)
 		byte = mexpand(byte, c->fenv);
 	if (!binop(byte, "AREF", &arr, &idx) || !binop(idx, "LOGAND", &s, &mf))
-		return NULL;
+		return ABSENT;
 	if (!const_int(c, mf, &mv)) {
 		L t = s; s = mf; mf = t;
 		if (!const_int(c, mf, &mv))
-			return NULL;
+			return ABSENT;
 	}
 	if (!iv_fits_u64(mv) || (m = iv_lo(mv)) == 0 || ((m + 1) & m) != 0 || m > ((uint64_t)1 << 32))
-		return NULL;
+		return ABSENT;
 	if (!binop(s, "+", &x1, &x2))
-		return NULL;
+		return ABSENT;
 	if (x1 == i)
 		base = x2;
 	else if (x2 == i)
 		base = x1;
 	else
-		return NULL;
+		return ABSENT;
 	if (!(INTP(base) || (SYMBOLP(base) && base != v && base != i)) || tree_has(arr, v) || tree_has(arr, i) ||
 	    tree_has(n, v))
-		return NULL;
+		return ABSENT;
 	{ /* the array's type: bytes, M + 1 of them (its code is made again by the form below) */
 		sbuf scratch = {0, 0, 0};
 		sbuf *save = c->out;
@@ -3256,7 +3256,7 @@ static L be_gather_rewrite(fctx *c, L form)
 		free(scratch.p);
 		if (at.t->k != LT_ARRAY || at.t->elem->k != LT_INT || at.t->elem->bits != 8 || at.t->elem->sgn ||
 		    (uint64_t)at.t->n != m + 1)
-			return NULL;
+			return ABSENT;
 	}
 	nn = make_symbol("N");
 	bb = make_symbol("B");
@@ -3295,8 +3295,8 @@ static int be_byte_shift(L f, L n, L i)
 	L x, y, d;
 	if (!binop(f, "*", &x, &y))
 		return 0;
-	d = INTP(x) && iv_eq(INT_IV(x), iv_from_i64(8)) ? y : INTP(y) && iv_eq(INT_IV(y), iv_from_i64(8)) ? x : NULL;
-	return d && CONSP(d) && sym_is(CAR(d), "-") && list_length(CDR(d)) == 3 && car(CDR(d)) == n &&
+	d = INTP(x) && iv_eq(INT_IV(x), iv_from_i64(8)) ? y : INTP(y) && iv_eq(INT_IV(y), iv_from_i64(8)) ? x : ABSENT;
+	return d != ABSENT && CONSP(d) && sym_is(CAR(d), "-") && list_length(CDR(d)) == 3 && car(CDR(d)) == n &&
 	       INTP(car(CDR(CDR(d)))) && iv_eq(INT_IV(car(CDR(CDR(d)))), iv_from_i64(1)) && car(CDR(CDR(CDR(d)))) == i;
 }
 
@@ -3306,42 +3306,42 @@ static L be_scatter_rewrite(fctx *c, L form)
 	iv mv;
 	uint64_t m;
 	int k;
-	if (memo_get(form, 5))
-		return NULL;
-	if ((fallback = memo_get(form, 6)))
+	if (memo_get(form, 5) != ABSENT)
+		return ABSENT;
+	if ((fallback = memo_get(form, 6)) != ABSENT)
 		return fallback;
 	spec = car(CDR(form));
 	body = CDR(CDR(form));
 	if (!CONSP(spec) || list_length(spec) != 2 || !SYMBOLP(CAR(spec)) || list_length(body) != 1)
-		return NULL;
+		return ABSENT;
 	i = CAR(spec);
 	n = car(CDR(spec));
 	set = CAR(body);
 	if (!binop(set, "SETF", &place, &val) || !binop(val, "LDB", &bs, &v) || !binop(bs, "BYTE", &w, &pos) ||
 	    !INTP(w) || !iv_eq(INT_IV(w), iv_from_i64(8)) || !SYMBOLP(n) || n == i || !be_byte_shift(pos, n, i) ||
 	    tree_has(v, i))
-		return NULL;
+		return ABSENT;
 	for (k = 0; CONSP(place) && !sym_is(CAR(place), "AREF") && k < 8; k++)
 		place = mexpand(place, c->fenv);
 	if (!binop(place, "AREF", &arr, &idx) || !binop(idx, "LOGAND", &s, &mf))
-		return NULL;
+		return ABSENT;
 	if (!const_int(c, mf, &mv)) {
 		L t = s; s = mf; mf = t;
 		if (!const_int(c, mf, &mv))
-			return NULL;
+			return ABSENT;
 	}
 	if (!iv_fits_u64(mv) || (m = iv_lo(mv)) == 0 || ((m + 1) & m) != 0 || m > ((uint64_t)1 << 32))
-		return NULL;
+		return ABSENT;
 	if (!binop(s, "+", &x1, &x2))
-		return NULL;
+		return ABSENT;
 	if (x1 == i)
 		base = x2;
 	else if (x2 == i)
 		base = x1;
 	else
-		return NULL;
+		return ABSENT;
 	if (!(INTP(base) || (SYMBOLP(base) && base != i)) || tree_has(arr, i))
-		return NULL;
+		return ABSENT;
 	{ /* bytes, M + 1 of them */
 		sbuf scratch = {0, 0, 0};
 		sbuf *save = c->out;
@@ -3352,7 +3352,7 @@ static L be_scatter_rewrite(fctx *c, L form)
 		free(scratch.p);
 		if (at.t->k != LT_ARRAY || at.t->elem->k != LT_INT || at.t->elem->bits != 8 || at.t->elem->sgn ||
 		    (uint64_t)at.t->n != m + 1)
-			return NULL;
+			return ABSENT;
 	}
 	nn = make_symbol("N");
 	bb = make_symbol("B");
@@ -3385,7 +3385,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		return CV(NULL, NULL);
 	}
 	n = SYM_NAME(op);
-	if (op == s_ieee_dir && s_ieee_dir)
+	if (op == s_ieee_dir && s_ieee_dir != ABSENT)
 		return lw_ieee_dir(c, form);
 	/* local macros (macrolet) shadow everything below */
 	if (SYM_FLAGS(op) & SF_SPECOP) {
@@ -3440,7 +3440,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		if (!strcmp(n, "MULTIPLE-VALUE-BIND")) {
 			/* single-valued forms only: the first variable gets the value */
 			L vars = car(a);
-			if (memo_get(form, 2))
+			if (memo_get(form, 2) != ABSENT)
 				return lw(c, memo_get(form, 2), want);
 			L f2 = list3(intern("LET"), list1(list2(car(vars), car(CDR(a)))), NIL);
 			L rest = NIL, v;
@@ -3460,9 +3460,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* a loop gathering bytes big-endian becomes one load (be_gather_rewrite) */
 		if (!strcmp(n, "DOTIMES") && SYM_HOME(op) == pkg_cl) {
 			L r = be_gather_rewrite(c, form);
-			if (!r)
+			if (r == ABSENT)
 				r = be_scatter_rewrite(c, form);
-			if (r)
+			if (r != ABSENT)
 				return lw(c, r, want);
 		}
 		/* integer CASE becomes a C switch */
@@ -3503,12 +3503,12 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* (logand MASK e): e is needed modulo 2^(integer-length MASK) */
 		if (o == '&' && list_length(a) == 2) {
 			iv m;
-			L other = NULL;
+			L other = ABSENT;
 			if (const_int(c, car(a), &m))
 				other = car(CDR(a));
 			else if (const_int(c, car(CDR(a)), &m))
 				other = car(a);
-			if (other && !iv_negp(m) && iv_length(m) <= 64) {
+			if (other != ABSENT && !iv_negp(m) && iv_length(m) <= 64) {
 				int len = iv_length(m);
 				char *e = lw_mod(c, other, len ? len : 1);
 				return CV(fmt("(%s & %s)", e, u64_lit(iv_lo(m))), lt_int(0, len));
@@ -4057,10 +4057,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	}
 	if (!strcmp(n, "FUNCALL")) {
 		L f = car(a);
-		L name = NULL;
+		L name = ABSENT;
 		if (CONSP(f) && (CAR(f) == S_FUNCTION || CAR(f) == S_QUOTE))
 			name = fn_name_sym(car(CDR(f)));
-		if (!name)
+		if (name == ABSENT)
 			ctil_error(form, "FUNCALL at run time needs a constant function name");
 		if (!strcmp(SYM_NAME(name), "(SETF AREF)") || !strcmp(SYM_NAME(name), "(SETF SVREF)") ||
 		    !strcmp(SYM_NAME(name), "(SETF ELT)"))
@@ -4070,7 +4070,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			L f2 = cons(name, CDR(a));
 			OBJ_FILE(f2) = OBJ_FILE(form);
 			OBJ_LINE(f2) = OBJ_LINE(form);
-			if (h)
+			if (h != ABSENT)
 				return lw_host_call(c, h, f2);
 			return lw_call(c, name, CDR(a), f2);
 		}
@@ -4131,9 +4131,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		L name = car(a), entries = sym_in("CORE", "*CTIL-ENTRIES*"), e;
 		if (CONSP(name) && CAR(name) == S_QUOTE)
 			name = car(CDR(name));
-		if (!entries)
+		if (entries == ABSENT)
 			entries = sym_in("COMMON-LISP-USER", "*CTIL-ENTRIES*");
-		if (entries && (SYM_FLAGS(entries) & SF_BOUND))
+		if (entries != ABSENT && (SYM_FLAGS(entries) & SF_BOUND))
 			for (e = SYM_VALUE(entries); CONSP(e); e = CDR(e))
 				if (car(CAR(e)) == name)
 					return CV(fmt("((uint64_t)(uintptr_t)&" PFX "%s)", STR_P(cdr(CAR(e)))), lt_int(0, 64));
@@ -4206,7 +4206,7 @@ static void lower_spec(spec *s)
 		s->redo = 0;
 		s->provisional = 0;
 		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
-			var *v = bind_local(&c, CAR(p), s->plt[i], 1, NULL);
+			var *v = bind_local(&c, CAR(p), s->plt[i], 1, ABSENT);
 			v->c = param_name(CAR(p), i);
 			if (s->plt[i]->k == LT_INT && s->plt[i]->isconst) {
 				v->has_const = 1;
@@ -4443,8 +4443,8 @@ static int in_state(L sym, L parts)
 static void emit_state(FILE *out)
 {
 	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
-	L parts = st && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
-	L except = ex && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
+	L parts = st != ABSENT && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
+	L except = ex != ABSENT && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
 	gvar *g;
 	fprintf(out, "const struct ctil_state_var " PFX "state[] = {\n");
 	for (g = gvars; g; g = g->next)
@@ -4483,15 +4483,15 @@ void lower_note_toplevel(L form) { (void)form; }
 void lower_program(FILE *out, const char *resolutes)
 {
 	L entries = sym_in("CORE", "*CTIL-ENTRIES*"), e;
-	if (!entries)
+	if (entries == ABSENT)
 		entries = sym_in("COMMON-LISP-USER", "*CTIL-ENTRIES*");
-	if (!entries)
-		ctil_error(NULL, "no entry points (define-entry)");
+	if (entries == ABSENT)
+		ctil_error(ABSENT, "no entry points (define-entry)");
 	sbuf wrappers = {0, 0, 0}, wprotos = {0, 0, 0};
 	spec *s;
 	gvar *g;
 	if (!(SYM_FLAGS(entries) & SF_BOUND) || SYM_VALUE(entries) == NIL)
-		ctil_error(NULL, "no entry points (define-entry)");
+		ctil_error(ABSENT, "no entry points (define-entry)");
 	for (e = SYM_VALUE(entries); CONSP(e); e = CDR(e)) {
 		L sym = car(CAR(e)), cname = cdr(CAR(e)), p, decls = NIL, types = NIL;
 		L fn;
@@ -4509,7 +4509,7 @@ void lower_program(FILE *out, const char *resolutes)
 		plt = ctil_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
 		for (i = 0, p = FN_PARAMS(fn); i < n; i++, p = CDR(p)) {
 			L dt = decl_type_of(types, CAR(p));
-			if (!dt)
+			if (dt == ABSENT)
 				ctil_error(fn, "entry parameter %s needs a declared type", SYM_NAME(CAR(p)));
 			plt[i] = lt_parse(dt, fn);
 		}
@@ -4543,7 +4543,7 @@ void lower_program(FILE *out, const char *resolutes)
 	FILE *final = out;
 	out = tmpfile();
 	if (!out)
-		ctil_error(NULL, "cannot make a temporary file");
+		ctil_error(ABSENT, "cannot make a temporary file");
 	fprintf(out, "/* Generated by ctil from the description. Do not edit. */\n");
 	fprintf(out, "#define CTIL_PREFIX %s\n#define CTIL_ENV_PREFIX \"", ctil_prefix);
 	{

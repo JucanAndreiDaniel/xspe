@@ -496,7 +496,7 @@ static int equalp(L a, L b)
 		return 1;
 	}
 	if (numberp(a) && numberp(b))
-		return num_cmp(a, b, NULL) == 0;
+		return num_cmp(a, b, ABSENT) == 0;
 	if (CONSP(a) && CONSP(b))
 		return equalp(CAR(a), CAR(b)) && equalp(CDR(a), CDR(b));
 	if (KIND(a) == K_VEC && KIND(b) == K_VEC) {
@@ -872,61 +872,61 @@ static struct native {
 	native_fn fn;
 	int values; /* it sets its values itself (else it returns one) */
 	L def;      /* the Lisp definition it stands for: a later definition of the name is run as written */
-} natives[] = {{"ENDP", native_endp, 0, NULL},
-	       {"MEMBER", native_member, 0, NULL},
-	       {"ASSOC", native_assoc, 0, NULL},
-	       {"GETF", native_getf, 0, NULL},
-	       {"FIND-IF", native_find_if, 0, NULL},
+} natives[] = {{"ENDP", native_endp, 0, ABSENT},
+	       {"MEMBER", native_member, 0, ABSENT},
+	       {"ASSOC", native_assoc, 0, ABSENT},
+	       {"GETF", native_getf, 0, ABSENT},
+	       {"FIND-IF", native_find_if, 0, ABSENT},
 	       /* src/isel/egraph.lisp's (egraph.c) */
-	       {"EG-FIND", eg_native_find, 0, NULL},
-	       {"EG-CANON", eg_native_canon, 0, NULL},
-	       {"EG-CLASSES", eg_native_classes, 0, NULL},
-	       {"EG-CLASS-NODES", eg_native_class_nodes, 1, NULL},
-	       {"EG-CONST", eg_native_const, 1, NULL},
-	       {"EG-STATIC-P", eg_native_static_p, 1, NULL},
-	       {"EG-UWIDTH", eg_native_uwidth, 1, NULL},
-	       {"EG-NODE-STATIC-P", eg_native_node_static_p, 1, NULL},
-	       {"EG-ADD-NODE", eg_native_add_node, 0, NULL},
-	       {"EG-ADD", eg_native_add, 0, NULL},
-	       {"EG-UNION", eg_native_union, 0, NULL},
-	       {"EG-REBUILD", eg_native_rebuild, 0, NULL},
-	       {"EG-BEST-TERMS", eg_native_best_terms, 0, NULL},
-	       {"EG-TERM", eg_native_term, 0, NULL},
-	       {"EG-OP-CLASSES", eg_native_op_classes, 0, NULL},
-	       {"EMATCH", eg_native_ematch, 0, NULL},
-	       {"TMATCH", eg_native_tmatch, 0, NULL},
+	       {"EG-FIND", eg_native_find, 0, ABSENT},
+	       {"EG-CANON", eg_native_canon, 0, ABSENT},
+	       {"EG-CLASSES", eg_native_classes, 0, ABSENT},
+	       {"EG-CLASS-NODES", eg_native_class_nodes, 1, ABSENT},
+	       {"EG-CONST", eg_native_const, 1, ABSENT},
+	       {"EG-STATIC-P", eg_native_static_p, 1, ABSENT},
+	       {"EG-UWIDTH", eg_native_uwidth, 1, ABSENT},
+	       {"EG-NODE-STATIC-P", eg_native_node_static_p, 1, ABSENT},
+	       {"EG-ADD-NODE", eg_native_add_node, 0, ABSENT},
+	       {"EG-ADD", eg_native_add, 0, ABSENT},
+	       {"EG-UNION", eg_native_union, 0, ABSENT},
+	       {"EG-REBUILD", eg_native_rebuild, 0, ABSENT},
+	       {"EG-BEST-TERMS", eg_native_best_terms, 0, ABSENT},
+	       {"EG-TERM", eg_native_term, 0, ABSENT},
+	       {"EG-OP-CLASSES", eg_native_op_classes, 0, ABSENT},
+	       {"EMATCH", eg_native_ematch, 0, ABSENT},
+	       {"TMATCH", eg_native_tmatch, 0, ABSENT},
 	       /* src/isel/synth.lisp's (synth.c) */
-	       {"SYNTH-ENUMERATE", synth_native_enumerate, 0, NULL},
+	       {"SYNTH-ENUMERATE", synth_native_enumerate, 0, ABSENT},
 	       /* src/isel/prove.lisp's (blast.c) */
-	       {"AIG-AND", blast_native_aig_and, 0, NULL},
-	       {"AIG-OR", blast_native_aig_or, 0, NULL},
-	       {"AIG-XOR", blast_native_aig_xor, 0, NULL},
-	       {"AIG-MUX", blast_native_aig_mux, 0, NULL},
-	       {"BV-BIT", blast_native_bit, 0, NULL},
-	       {"BV-CONST", blast_native_const, 0, NULL},
-	       {"BV-TRIM", blast_native_trim, 0, NULL},
-	       {"BV-BEFORE", blast_native_before, 0, NULL},
-	       {"BV-UNSIGNED", blast_native_unsigned, 0, NULL},
-	       {"BV-INPUT", blast_native_input, 0, NULL},
-	       {"BV-LOW", blast_native_low, 0, NULL},
-	       {"BV-SEXT", blast_native_sext, 0, NULL},
-	       {"BV-NOT", blast_native_not, 0, NULL},
-	       {"BV-LOGIC", blast_native_logic, 0, NULL},
-	       {"BV-ADD", blast_native_add, 0, NULL},
-	       {"BV-NEG", blast_native_neg, 0, NULL},
-	       {"BV-SUB", blast_native_sub, 0, NULL},
-	       {"BV-MUL", blast_native_mul, 0, NULL},
-	       {"BV-MUX", blast_native_mux, 0, NULL},
-	       {"BV-EQ", blast_native_eq, 0, NULL},
-	       {"BV-LT", blast_native_lt, 0, NULL},
-	       {"BV-ZEROP", blast_native_zerop, 0, NULL},
-	       {"BV-SHL-CONST", blast_native_shl_const, 0, NULL},
-	       {"BV-SHR-CONST", blast_native_shr_const, 0, NULL},
-	       {"BV-SHL-VAR", blast_native_shl_var, 0, NULL},
-	       {"BV-SHR-VAR", blast_native_shr_var, 0, NULL},
-	       {"BV-INTEGER-LENGTH", blast_native_integer_length, 0, NULL},
-	       {"BV-LOGCOUNT", blast_native_logcount, 0, NULL},
-	       {"LITS-EQUAL", blast_native_lits_equal, 0, NULL}};
+	       {"AIG-AND", blast_native_aig_and, 0, ABSENT},
+	       {"AIG-OR", blast_native_aig_or, 0, ABSENT},
+	       {"AIG-XOR", blast_native_aig_xor, 0, ABSENT},
+	       {"AIG-MUX", blast_native_aig_mux, 0, ABSENT},
+	       {"BV-BIT", blast_native_bit, 0, ABSENT},
+	       {"BV-CONST", blast_native_const, 0, ABSENT},
+	       {"BV-TRIM", blast_native_trim, 0, ABSENT},
+	       {"BV-BEFORE", blast_native_before, 0, ABSENT},
+	       {"BV-UNSIGNED", blast_native_unsigned, 0, ABSENT},
+	       {"BV-INPUT", blast_native_input, 0, ABSENT},
+	       {"BV-LOW", blast_native_low, 0, ABSENT},
+	       {"BV-SEXT", blast_native_sext, 0, ABSENT},
+	       {"BV-NOT", blast_native_not, 0, ABSENT},
+	       {"BV-LOGIC", blast_native_logic, 0, ABSENT},
+	       {"BV-ADD", blast_native_add, 0, ABSENT},
+	       {"BV-NEG", blast_native_neg, 0, ABSENT},
+	       {"BV-SUB", blast_native_sub, 0, ABSENT},
+	       {"BV-MUL", blast_native_mul, 0, ABSENT},
+	       {"BV-MUX", blast_native_mux, 0, ABSENT},
+	       {"BV-EQ", blast_native_eq, 0, ABSENT},
+	       {"BV-LT", blast_native_lt, 0, ABSENT},
+	       {"BV-ZEROP", blast_native_zerop, 0, ABSENT},
+	       {"BV-SHL-CONST", blast_native_shl_const, 0, ABSENT},
+	       {"BV-SHR-CONST", blast_native_shr_const, 0, ABSENT},
+	       {"BV-SHL-VAR", blast_native_shl_var, 0, ABSENT},
+	       {"BV-SHR-VAR", blast_native_shr_var, 0, ABSENT},
+	       {"BV-INTEGER-LENGTH", blast_native_integer_length, 0, ABSENT},
+	       {"BV-LOGCOUNT", blast_native_logcount, 0, ABSENT},
+	       {"LITS-EQUAL", blast_native_lits_equal, 0, ABSENT}};
 
 static int natives_on = 1;
 
@@ -953,7 +953,7 @@ DEF(p_native_eval)
 		ctil_error(form, "%%NATIVE-EVAL: %s is not a Lisp function", print_to_string(sym, 1));
 	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
 		if (!strcmp(natives[i].name, SYM_NAME(sym))) {
-			if (!natives[i].def)
+			if (natives[i].def == ABSENT)
 				gc_root(&natives[i].def); /* kept, so that its address names no other function */
 			natives[i].def = SYM_FN(sym);
 			SYM_FLAGS(sym) |= SF_NATIVE;
@@ -1081,7 +1081,7 @@ DEF(p_intern)
 	pkg *p = CDR(args) != NIL ? pkg_designator(A1, form) : cur_pkg();
 	int st;
 	L sym = pkg_find_symbol(p, s, strlen(s), &st);
-	if (sym)
+	if (sym != ABSENT)
 		return call_values(list2(sym, status_kw(st)));
 	return call_values(list2(pkg_intern(p, s, strlen(s)), NIL));
 }
@@ -1098,7 +1098,7 @@ DEF(p_find_symbol)
 		sym = pkg_find_symbol(p, buf, strlen(buf), &st);
 	} else
 		sym = pkg_find_symbol(p, s, strlen(s), &st);
-	return call_values(list2(sym ? sym : NIL, status_kw(st)));
+	return call_values(list2(sym != ABSENT ? sym : NIL, status_kw(st)));
 }
 
 DEF(p_find_package)
@@ -1178,15 +1178,15 @@ DEF(p_defpackage)
 		p = pkg_make(n);
 	for (l = A1; CONSP(l); l = CDR(l)) {
 		const char *nn = STRP(CAR(l)) ? STR_P(CAR(l)) : str_arg(CAR(l), form);
-		p->nicknames = cons(mk_str(nn, strlen(nn)), p->nicknames ? p->nicknames : NIL);
+		p->nicknames = cons(mk_str(nn, strlen(nn)), p->nicknames != ABSENT ? p->nicknames : NIL);
 	}
-	if (!p->nicknames)
+	if (p->nicknames == ABSENT)
 		p->nicknames = NIL;
 	for (l = shadows; CONSP(l); l = CDR(l)) {
 		const char *sn = str_arg(CAR(l), form);
 		int st;
 		L s = pkg_find_symbol(p, sn, strlen(sn), &st);
-		if (!s || st == 3) {
+		if (s == ABSENT || st == 3) {
 			L ns = make_symbol(sn);
 			SYM_FLAGS(ns) &= ~SF_UNINTERNED;
 			SYM_NAME(ns) = ctil_strdup(sn, strlen(sn));
@@ -1201,7 +1201,7 @@ DEF(p_defpackage)
 			const char *nm = str_arg(CAR(sn), form);
 			int st;
 			L s = pkg_find_symbol(from, nm, strlen(nm), &st);
-			if (!s)
+			if (s == ABSENT)
 				ctil_error(form, "symbol %s not found in %s", nm, from->name);
 			pkg_import(p, s);
 		}
@@ -1595,10 +1595,10 @@ DEF(p_string_concat)
 static int sort_cmp_le(L pred, L key, L a, L b)
 {
 	if (key != NIL) {
-		a = call1(to_fn(key, NULL), a);
-		b = call1(to_fn(key, NULL), b);
+		a = call1(to_fn(key, ABSENT), a);
+		b = call1(to_fn(key, ABSENT), b);
 	}
-	return call2(to_fn(pred, NULL), a, b) != NIL;
+	return call2(to_fn(pred, ABSENT), a, b) != NIL;
 }
 
 static L merge_sort(L l, L pred, L key)
@@ -1705,7 +1705,7 @@ static size_t hash_slot(L h, L key, int *found)
 	size_t mask = HASH_CAP(h) - 1, i = hash_obj(key, HASH_TEST(h)) & mask, tomb = (size_t)-1;
 	for (;;) {
 		L k = HASH_KEYS(h)[i];
-		if (!k) {
+		if (k == ABSENT) {
 			*found = 0;
 			return tomb != (size_t)-1 ? tomb : i;
 		}
@@ -1743,7 +1743,7 @@ void hash_put(L h, L key, L val)
 		HASH_COUNT(h) = 0;
 		HASH_TOMBS(h) = 0;
 		for (j = 0; j < oc; j++)
-			if (ok[j] && ok[j] != TOMB)
+			if (ok[j] != ABSENT && ok[j] != TOMB)
 				hash_put(h, ok[j], ov[j]);
 		free(ok);
 		free(ov);
@@ -1818,7 +1818,7 @@ DEF(p_hash_pairs)
 	L h = A0, r = NIL;
 	size_t i;
 	for (i = HASH_CAP(h); i-- > 0;)
-		if (HASH_KEYS(h)[i] && HASH_KEYS(h)[i] != TOMB)
+		if (HASH_KEYS(h)[i] != ABSENT && HASH_KEYS(h)[i] != TOMB)
 			r = cons(cons(HASH_KEYS(h)[i], HASH_VALS(h)[i]), r);
 	return r;
 }
@@ -1918,7 +1918,7 @@ DEF(p_copy_struct)
 
 /* ---- streams and output -------------------------------------------------- */
 
-static L stdout_stream;
+static L stdout_stream = ABSENT;
 
 L mk_string_stream(int input, const char *s, size_t n)
 {
@@ -1935,7 +1935,7 @@ L mk_string_stream(int input, const char *s, size_t n)
 
 L std_output(void)
 {
-	if (!stdout_stream) {
+	if (stdout_stream == ABSENT) {
 		stdout_stream = mk_string_stream(0, NULL, 0);
 		STREAM_F(stdout_stream) = stdout;
 	}
@@ -2578,7 +2578,7 @@ DEF(p_error)
 DEF(p_warn)
 {
 	L msg = p_format(estk_cons(NIL, args), form);
-	if (form && OBJ_LINE(form))
+	if (form != ABSENT && OBJ_LINE(form))
 		fprintf(stderr, "%s:%u: warning: %s\n", ctil_file_name(OBJ_FILE(form)), OBJ_LINE(form), STR_P(msg));
 	else
 		fprintf(stderr, "warning: %s\n", STR_P(msg));

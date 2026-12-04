@@ -7,11 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static L features = NULL;
+static L features = ABSENT;
 
 void add_feature(const char *kw)
 {
-	if (!features) {
+	if (features == ABSENT) {
 		features = NIL;
 		gc_root(&features);
 	}
@@ -33,7 +33,7 @@ static void rerr(reader *r, const char *msg)
 	KIND(&where) = K_CONS;
 	OBJ_FILE(&where) = (unsigned short)r->file;
 	OBJ_LINE(&where) = r->line;
-	CAR(&where) = NULL;
+	CAR(&where) = ABSENT;
 	CDR(&where) = NIL;
 	ctil_error(&where, "read error: %s", msg);
 }
@@ -292,7 +292,7 @@ static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 		if (dbl || p == pkg_cl) /* every COMMON-LISP symbol is external */
 			return pkg_intern(p, rest, strlen(rest));
 		sym = pkg_find_symbol(p, rest, strlen(rest), &st);
-		if (!sym || (st != 2 && !(SYM_FLAGS(sym) & SF_EXTERNAL))) {
+		if (sym == ABSENT || (st != 2 && !(SYM_FLAGS(sym) & SF_EXTERNAL))) {
 			char msg[600];
 			snprintf(msg, sizeof msg, "symbol %s is not external in package %s", rest, p->name);
 			rerr(r, msg);
@@ -309,13 +309,13 @@ static int feature_true(L e)
 	if (SYMBOLP(e)) {
 		L f;
 		const char *nm = SYM_NAME(e);
-		L kw = nm[0] == ':' ? e : NULL;
-		if (!kw) {
+		L kw = nm[0] == ':' ? e : ABSENT;
+		if (kw == ABSENT) {
 			char tmp[256];
 			snprintf(tmp, sizeof tmp, ":%s", nm);
 			kw = intern(tmp);
 		}
-		for (f = features ? features : NIL; CONSP(f); f = CDR(f))
+		for (f = features != ABSENT ? features : NIL; CONSP(f); f = CDR(f))
 			if (CAR(f) == kw)
 				return 1;
 		return 0;
@@ -572,7 +572,7 @@ L read_from_string(const char *s, size_t n, size_t *consumed)
 	L x = NIL;
 	reader_init(&r, s, n, 0);
 	if (!read_form(&r, &x))
-		ctil_error(NULL, "end of string while reading");
+		ctil_error(ABSENT, "end of string while reading");
 	if (consumed)
 		*consumed = (size_t)(r.p - s);
 	return x;
@@ -587,14 +587,14 @@ L read_file(const char *path)
 	L head = NIL, tail = NIL, x;
 	int id;
 	if (!f)
-		ctil_error(NULL, "cannot open %s", path);
+		ctil_error(ABSENT, "cannot open %s", path);
 	fseek(f, 0, SEEK_END);
 	sz = ftell(f);
 	fseek(f, 0, SEEK_SET);
 	buf = malloc((size_t)sz + 1);
 	if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
 		fclose(f);
-		ctil_error(NULL, "cannot read %s", path);
+		ctil_error(ABSENT, "cannot read %s", path);
 	}
 	fclose(f);
 	id = ctil_add_file(path);

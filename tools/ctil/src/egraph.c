@@ -22,7 +22,8 @@ static const char *const slot_names[G_NSLOTS] = {"MEMO", "PARENT", "NODES", "USE
 static int slot_ix[G_NSLOTS];
 static L eg_type;					    /* the structure type SLOT_IX was read from */
 static L k_leaf, k_class, k_term, k_none, k_fail;	    /* keywords */
-static L s_analyse, s_leaf_static_p, s_never, s_pure, s_hook; /* EGRAPH.LISP's package's */
+static L s_analyse = ABSENT, s_leaf_static_p = ABSENT, s_never = ABSENT, s_pure = ABSENT,
+    s_hook = ABSENT; /* EGRAPH.LISP's package's */
 
 #define SLOT(g, s) (STRUCT_SLOTS(g)[slot_ix[s]])
 
@@ -30,14 +31,14 @@ static L find_in(L fn, const char *name)
 {
 	int st = 0;
 	L p = FN_PKG(fn);
-	L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : NULL;
-	return s && st ? s : NULL;
+	L s = p != ABSENT && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : ABSENT;
+	return s != ABSENT && st ? s : ABSENT;
 }
 
 /* the symbols, from the package of the definition FN stands for: 0 when one is missing */
 static int eg_symbols(L fn)
 {
-	if (s_hook)
+	if (s_hook != ABSENT)
 		return 1;
 	k_leaf = intern(":LEAF");
 	k_class = intern(":CLASS");
@@ -49,7 +50,7 @@ static int eg_symbols(L fn)
 	s_never = find_in(fn, "*NEVER-STATIC*");
 	s_pure = find_in(fn, "*PURE-FNS*");
 	s_hook = find_in(fn, "*UNIFY-HOOK*");
-	return s_analyse && s_leaf_static_p && s_never && s_pure && s_hook;
+	return s_analyse != ABSENT && s_leaf_static_p != ABSENT && s_never != ABSENT && s_pure != ABSENT && s_hook != ABSENT;
 }
 
 /* is G an EGRAPH (DEFSTRUCT keeps its slots, in order, under %STRUCT-SLOTS)? */
@@ -172,7 +173,7 @@ static L eg_find(L g, L c)
 		if (n == cap) {
 			L *np = malloc(2 * cap * sizeof *np);
 			if (!np)
-				ctil_error(NULL, "out of memory");
+				ctil_error(ABSENT, "out of memory");
 			memcpy(np, path, n * sizeof *np);
 			if (path != buf)
 				free(path);
@@ -209,7 +210,7 @@ static L eg_classes(L g)
 	size_t i;
 	/* MAPHASH visits the slots upwards and EG-CLASSES pushes each key */
 	for (i = 0; i < HASH_CAP(h); i++)
-		if (HASH_KEYS(h)[i] && HASH_KEYS(h)[i] != hash_tomb())
+		if (HASH_KEYS(h)[i] != ABSENT && HASH_KEYS(h)[i] != hash_tomb())
 			out = cons(HASH_KEYS(h)[i], out);
 	return out;
 }

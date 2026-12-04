@@ -250,7 +250,7 @@ static void pr(sbuf *b, L x, int esc)
 		break;
 	case K_FN:
 		sb_puts(b, "#<FUNCTION ");
-		pr(b, FN_NAME(x) ? FN_NAME(x) : intern("LAMBDA"), esc);
+		pr(b, FN_NAME(x) != ABSENT ? FN_NAME(x) : intern("LAMBDA"), esc);
 		sb_putc(b, '>');
 		break;
 	case K_STRUCT: {

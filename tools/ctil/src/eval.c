@@ -17,10 +17,10 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
 
 int mv_set;
 L mv_list;
-static L exp_cache; /* form -> (macro key . expansion) */
+static L exp_cache = ABSENT; /* form -> (macro key . expansion) */
 static L macro_env_arg; /* the lexical environment a macro is expanded in (&environment) */
 
-static void exp_cache_clear(void) { exp_cache = NULL; }
+static void exp_cache_clear(void) { exp_cache = ABSENT; }
 
 int truthy(L x) { return x != NIL; }
 
@@ -100,7 +100,7 @@ static void throw_to(frame *f, L val)
 static void continue_unwind(void)
 {
 	if (!top_frame)
-		ctil_error(NULL, "internal: non-local exit with no frame");
+		ctil_error(ABSENT, "internal: non-local exit with no frame");
 	longjmp(top_frame->jb, 1);
 }
 
@@ -197,7 +197,7 @@ static L env_lookup_cell(L env, L sym)
 		} else if (k == sym)
 			return b;
 	}
-	return NULL;
+	return ABSENT;
 }
 
 /* the environment's cons whose entry (MARK . NAME) heads: its CAR is the entry as it is now, a closure
@@ -209,7 +209,7 @@ static L marked_lookup(L env, L mark, L name)
 		if (CONSP(k) && CAR(k) == mark && CDR(k) == name)
 			return env;
 	}
-	return NULL;
+	return ABSENT;
 }
 
 L fn_name_sym(L name)
@@ -229,12 +229,12 @@ L fn_name_sym(L name)
 static L fenv_lookup(L fenv, L name)
 {
 	L c = env_lookup_cell(fenv, name);
-	return c ? CDR(c) : NULL;
+	return c != ABSENT ? CDR(c) : ABSENT;
 }
 
 /* ---- closures ------------------------------------------------------------- */
 
-L code_pkg;
+L code_pkg = ABSENT;
 
 /* ---- what a closure captures ---------------------------------------------------------------------- */
 
@@ -244,8 +244,8 @@ L code_pkg;
  * there may also name a function or be a binding of the body's own. Kept per lambda form and local
  * macros, as expansions are, and cleared with them at each collection. */
 
-static L fv_cache; /* lambda form -> (macro key . sorted vector of symbols) */
-static void fv_cache_clear(void) { fv_cache = NULL; }
+static L fv_cache = ABSENT; /* lambda form -> (macro key . sorted vector of symbols) */
+static void fv_cache_clear(void) { fv_cache = ABSENT; }
 
 static L expand_form(L form, L fenv);
 static void fv_walk(L x, L fenv, L *acc);
@@ -390,7 +390,7 @@ static void fv_walk(L x, L fenv, L *acc)
 		fv_body(CDR(x), fenv, acc);
 		return;
 	}
-	if (SYMBOLP(op) && !(SYM_FLAGS(op) & SF_SPECOP) && macro_fn_of(op, fenv)) {
+	if (SYMBOLP(op) && !(SYM_FLAGS(op) & SF_SPECOP) && macro_fn_of(op, fenv) != ABSENT) {
 		fv_walk(expand_form(x, fenv), fenv, acc);
 		return;
 	}
@@ -412,7 +412,7 @@ static L fv_set(L key, L params, L body, L fenv, L shadows)
 	L acc = NIL, v, ent, p;
 	int found = 0;
 	size_t n = 0, i, k;
-	if (fv_cache) {
+	if (fv_cache != ABSENT) {
 		ent = hash_get(fv_cache, key, &found);
 		if (found && macro_key_eq(CAR(ent), fenv))
 			return CDR(ent);
@@ -433,7 +433,7 @@ static L fv_set(L key, L params, L body, L fenv, L shadows)
 	VEC_N(v) = k;
 	/* the entry first: making it may collect, which clears the cache */
 	ent = cons(macro_key(fenv), v);
-	if (!fv_cache)
+	if (fv_cache == ABSENT)
 		fv_cache = mk_hash(0);
 	hash_put(fv_cache, key, ent);
 	return v;
@@ -515,13 +515,13 @@ static L closure_env(L env, L key, L params, L body, L fenv, L shadows)
 static L mk_closure(L name, L params, L body, L env, L fenv)
 {
 	L o = obj_new(K_FN);
-	FN_PKG(o) = code_pkg ? code_pkg : cur_pkg()->obj;
+	FN_PKG(o) = code_pkg != ABSENT ? code_pkg : cur_pkg()->obj;
 	FN_NAME(o) = name;
 	FN_PARAMS(o) = params;
 	FN_BODY(o) = body;
 	FN_ENV(o) = env;
 	FN_FENV(o) = fenv;
-	if (ctil_cur_form) {
+	if (ctil_cur_form != ABSENT) {
 		OBJ_FILE(o) = OBJ_FILE(ctil_cur_form);
 		OBJ_LINE(o) = OBJ_LINE(ctil_cur_form);
 	}
@@ -693,7 +693,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 			args = CDR(args);
 			break;
 		case OPT: {
-			L var = x, init = NIL, svar = NULL;
+			L var = x, init = NIL, svar = ABSENT;
 			int supplied = CONSP(args);
 			if (CONSP(x)) {
 				var = CAR(x);
@@ -702,7 +702,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 					svar = CAR(CDR(CDR(x)));
 			}
 			BIND_PATTERN(var, supplied ? CAR(args) : eval(init, env, fenv));
-			if (svar)
+			if (svar != ABSENT)
 				BIND(svar, BOOL(supplied));
 			if (supplied)
 				args = CDR(args);
@@ -711,7 +711,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 		case REST:
 			ctil_error(form, "variable after &rest");
 		case KEY: {
-			L var = x, kw, init = NIL, svar = NULL, v;
+			L var = x, kw, init = NIL, svar = ABSENT, v;
 			int found;
 			if (CONSP(x)) {
 				var = CAR(x);
@@ -727,7 +727,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 			keys_seen = estk_cons(kw, keys_seen);
 			v = find_key(rest_args, kw, &found);
 			BIND_PATTERN(var, found ? v : eval(init, env, fenv));
-			if (svar)
+			if (svar != ABSENT)
 				BIND(svar, BOOL(found));
 			break;
 		}
@@ -776,7 +776,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 
 /* ---- apply ---------------------------------------------------------------- */
 
-static L cur_call_form;
+static L cur_call_form = ABSENT;
 
 L apply_fn(L fn, L args)
 {
@@ -786,11 +786,11 @@ L apply_fn(L fn, L args)
 			ctil_error(s, "undefined function");
 		fn = SYM_FN(s);
 	}
-	if (KIND(fn) == K_FN && FN_NAME(fn) && SYMBOLP(FN_NAME(fn)) && (SYM_FLAGS(FN_NAME(fn)) & SF_NATIVE)) {
+	if (KIND(fn) == K_FN && FN_NAME(fn) != ABSENT && SYMBOLP(FN_NAME(fn)) && (SYM_FLAGS(FN_NAME(fn)) & SF_NATIVE)) {
 		int values;
 		native_fn nf = native_of(fn, &values);
 		if (nf) {
-			L r = nf(fn, args, cur_call_form ? cur_call_form : fn);
+			L r = nf(fn, args, cur_call_form != ABSENT ? cur_call_form : fn);
 			if (!values)
 				mv_set = 0; /* one value, as its Lisp definition returns, whatever a function it called left */
 			return r;
@@ -817,7 +817,7 @@ L apply_lisp(L fn, L args)
 		L ml;
 		code_pkg = FN_PKG(fn);
 		env = bind_ll(FN_PARAMS(fn), args, FN_ENV(fn), FN_FENV(fn), 0, NIL,
-			      cur_call_form ? cur_call_form : fn);
+			      cur_call_form != ABSENT ? cur_call_form : fn);
 		r = eval_body(parse_body(FN_BODY(fn), NULL, NULL), env, FN_FENV(fn));
 		ms = mv_set;
 		ml = mv_list;
@@ -872,16 +872,16 @@ static L macro_fn_of(L op, L fenv)
 {
 	L local;
 	if (!SYMBOLP(op))
-		return NULL;
+		return ABSENT;
 	local = fenv_lookup(fenv, op);
-	if (local) {
+	if (local != ABSENT) {
 		if (CONSP(local) && CAR(local) == S_MACRO_MARK)
 			return CDR(local);
-		return NULL; /* local function shadows a global macro */
+		return ABSENT; /* local function shadows a global macro */
 	}
 	if (SYM_FLAGS(op) & SF_MACRO)
 		return SYM_FN(op);
-	return NULL;
+	return ABSENT;
 }
 
 static L call_macro(L mfn, L form, L fenv)
@@ -907,7 +907,7 @@ L macroexpand_1(L form, L fenv, int *expanded)
 	if (!CONSP(form))
 		return form;
 	m = macro_fn_of(CAR(form), fenv);
-	if (!m)
+	if (m == ABSENT)
 		return form;
 	*expanded = 1;
 	{
@@ -917,7 +917,7 @@ L macroexpand_1(L form, L fenv, int *expanded)
 		if (OBJ_LINE(form))
 			ctil_cur_form = form;
 		/* expand in the package of the code the form belongs to */
-		if (code_pkg)
+		if (code_pkg != ABSENT)
 			SYM_VALUE(pk) = code_pkg;
 		r = call_macro(m, form, fenv);
 		SYM_VALUE(pk) = save_pk;
@@ -937,8 +937,8 @@ L macroexpand_1(L form, L fenv, int *expanded)
 static L expand_form(L form, L fenv)
 {
 	int e, found = 0;
-	L exp = NULL, ent;
-	if (exp_cache)
+	L exp = ABSENT, ent;
+	if (exp_cache != ABSENT)
 		exp = hash_get(exp_cache, form, &found);
 	if (found && macro_key_eq(CAR(exp), fenv))
 		return CDR(exp);
@@ -946,7 +946,7 @@ static L expand_form(L form, L fenv)
 	/* the entry first: making it may collect, and a collection clears the cache (a C compiler may read
 	 * exp_cache before or after the entry's cons in one call's arguments) */
 	ent = cons(macro_key(fenv), exp);
-	if (!exp_cache)
+	if (exp_cache == ABSENT)
 		exp_cache = mk_hash(0);
 	hash_put(exp_cache, form, ent);
 	return exp;
@@ -1055,7 +1055,7 @@ static L function_of(L name, L env, L fenv, L form)
 				  closure_env(env, name, car(CDR(name)), CDR(CDR(name)), fenv, NIL), fenv);
 	{
 		L sym = fn_name_sym(name), local = fenv_lookup(fenv, sym);
-		if (local && !(CONSP(local) && CAR(local) == S_MACRO_MARK))
+		if (local != ABSENT && !(CONSP(local) && CAR(local) == S_MACRO_MARK))
 			return local;
 		if ((SYM_FLAGS(sym) & SF_FBOUND) && !(SYM_FLAGS(sym) & SF_MACRO))
 			return SYM_FN(sym);
@@ -1069,7 +1069,7 @@ static void set_var(L sym, L val, L env, L form)
 	if (!SYMBOLP(sym))
 		ctil_error(sym, "SETQ of non-symbol");
 	c = env_lookup_cell(env, sym);
-	if (c) {
+	if (c != ABSENT) {
 		CDR(c) = val;
 		return;
 	}
@@ -1351,7 +1351,7 @@ L eval(L form, L env, L fenv)
 		if (SYM_NAME(form)[0] == ':' || form == NIL || form == T)
 			return SYM_VALUE(form);
 		c = env_lookup_cell(env, form);
-		if (c)
+		if (c != ABSENT)
 			return CDR(c);
 		if (SYM_FLAGS(form) & SF_BOUND)
 			return SYM_VALUE(form);
@@ -1404,7 +1404,7 @@ L eval(L form, L env, L fenv)
 		else if (op == S_RETURN_FROM) {
 			L at = marked_lookup(env, S_BLOCK_MARK, car(CDR(form)));
 			L v;
-			if (!at)
+			if (at == ABSENT)
 				ctil_error(form, "RETURN-FROM unknown block");
 			v = CONSP(CDR(CDR(form))) ? eval(CAR(CDR(CDR(form))), env, fenv) : NIL;
 			throw_to(exit_frame(CAR(at), FR_BLOCK, form), v);
@@ -1412,7 +1412,7 @@ L eval(L form, L env, L fenv)
 			r = eval_tagbody(form, env, fenv);
 		else if (op == S_GO) {
 			L at = marked_lookup(env, S_TAG_MARK, car(CDR(form)));
-			if (!at)
+			if (at == ABSENT)
 				ctil_error(form, "GO to unknown tag");
 			throw_to(exit_frame(CAR(at), FR_TAGBODY, form), CDR(CDR(CAR(at))));
 		} else if (op == S_CATCH)
@@ -1474,7 +1474,7 @@ L eval(L form, L env, L fenv)
 	{
 		L m = macro_fn_of(op, fenv);
 		L r;
-		if (m) {
+		if (m != ABSENT) {
 			r = eval(expand_form(form, fenv), env, fenv);
 			ctil_cur_form = save;
 			return r;
@@ -1484,7 +1484,7 @@ L eval(L form, L env, L fenv)
 		L fn, args, r, stk = estk_top;
 		if (SYMBOLP(op)) {
 			L local = fenv_lookup(fenv, op);
-			if (local)
+			if (local != ABSENT)
 				fn = local;
 			else if (SYM_FLAGS(op) & SF_FBOUND)
 				fn = SYM_FN(op);
@@ -1535,14 +1535,14 @@ void load_file(const char *path)
 	L x;
 	int id;
 	if (!f)
-		ctil_error(NULL, "cannot open %s", path);
+		ctil_error(ABSENT, "cannot open %s", path);
 	fseek(f, 0, SEEK_END);
 	sz = ftell(f);
 	fseek(f, 0, SEEK_SET);
 	buf = malloc((size_t)sz + 1);
 	if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
 		fclose(f);
-		ctil_error(NULL, "cannot read %s", path);
+		ctil_error(ABSENT, "cannot read %s", path);
 	}
 	fclose(f);
 	id = ctil_add_file(path);
@@ -1616,7 +1616,7 @@ static L p_destructure_values(L args, L form)
 	L out = NIL, tail = NIL;
 	for (; CONSP(vars); vars = CDR(vars)) {
 		L c = env_lookup_cell(env, CAR(vars));
-		L v = c ? CDR(c) : SYM_VALUE(CAR(vars));
+		L v = c != ABSENT ? CDR(c) : SYM_VALUE(CAR(vars));
 		L cell = cons(v, NIL);
 		if (tail == NIL)
 			out = cell;

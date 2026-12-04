@@ -84,7 +84,7 @@ struct obj *estk, *estk_top, *estk_end;
 
 void estk_full(void)
 {
-	ctil_error(NULL, "the evaluator's stack is full: all %u of its conses hold argument lists and "
+	ctil_error(ABSENT, "the evaluator's stack is full: all %u of its conses hold argument lists and "
 			 "bindings of forms still running (a recursion with no end?)",
 		   ESTK_CELLS);
 }
@@ -109,8 +109,8 @@ static void estk_escaped(L o)
 		"ctil: internal error: a heap object or a root holds cons %zu of the evaluator's stack (%zu in use), "
 		"which a form running at %s:%u or below it pushed: an argument list or binding kept past its form\n",
 		(size_t)(o - estk), (size_t)(estk_top - estk),
-		ctil_cur_form && OBJ_LINE(ctil_cur_form) ? ctil_file_name(OBJ_FILE(ctil_cur_form)) : "?",
-		ctil_cur_form ? OBJ_LINE(ctil_cur_form) : 0);
+		ctil_cur_form != ABSENT && OBJ_LINE(ctil_cur_form) ? ctil_file_name(OBJ_FILE(ctil_cur_form)) : "?",
+		ctil_cur_form != ABSENT ? OBJ_LINE(ctil_cur_form) : 0);
 	abort();
 }
 
@@ -136,7 +136,7 @@ void gc_init(void *bottom)
 	stack_bottom = bottom;
 	gc_enabled = 1;
 	estk = malloc(ESTK_CELLS * sizeof *estk);
-	if (!estk) {
+	if (estk == ABSENT) {
 		fputs("ctil: out of memory\n", stderr);
 		exit(2);
 	}
@@ -172,7 +172,7 @@ static void add_chunk(void)
 	size_t i, j;
 	c.n = CHUNK_CELLS;
 	c.cells = malloc(c.n * sizeof(struct obj));
-	if (!c.cells) {
+	if (c.cells == ABSENT) {
 		fputs("ctil: out of memory\n", stderr);
 		exit(2);
 	}
@@ -210,10 +210,10 @@ static L cell_of(const void *p)
 			lo = mid + 1;
 		else {
 			L c = &chunks[mid].cells[(size_t)(a - base) / sizeof(struct obj)];
-			return KIND(c) == K_FREE ? NULL : c;
+			return KIND(c) == K_FREE ? ABSENT : c;
 		}
 	}
-	return NULL;
+	return ABSENT;
 }
 
 static void push_mark(L o)
@@ -227,9 +227,9 @@ static void push_mark(L o)
 
 void gc_mark(L o)
 {
-	if (!o || OBJ_GCMARK(o) || KIND(o) == K_FREE)
+	if (o == ABSENT || OBJ_GCMARK(o) || KIND(o) == K_FREE)
 		return;
-	if (!cell_of(o)) {
+	if (cell_of(o) == ABSENT) {
 		if (in_estk(o))
 			estk_escaped(o);
 		return; /* not a heap cell (static or arena object) */
@@ -270,7 +270,7 @@ static void trace(L o)
 		break;
 	case K_HASH:
 		for (i = 0; i < HASH_CAP(o); i++)
-			if (HASH_KEYS(o)[i]) {
+			if (HASH_KEYS(o)[i] != ABSENT) {
 				gc_mark(HASH_KEYS(o)[i]);
 				gc_mark(HASH_VALS(o)[i]);
 			}
@@ -345,7 +345,7 @@ static void gc_collect_inner(void)
 	while (mark_sp)
 		trace(mark_stack[--mark_sp]);
 	/* sweep */
-	free_list = NULL;
+	free_list = ABSENT;
 	for (i = 0; i < nchunks; i++)
 		for (j = 0; j < chunks[i].n; j++) {
 			L c = &chunks[i].cells[j];
@@ -395,11 +395,11 @@ L obj_new(int kind)
 	 * (and at least 2M cells) has been allocated since the last collection;
 	 * otherwise grow the heap. The cost of a collection is then spread over
 	 * that many allocations. */
-	if (!free_list) {
+	if (free_list == ABSENT) {
 		size_t due = 2 * live_after_gc > 2000000 ? 2 * live_after_gc : 2000000;
 		if (gc_enabled && alloc_since_gc >= due)
 			gc_collect();
-		while (!free_list || cells_free < cells_total / 2)
+		while (free_list == ABSENT || cells_free < cells_total / 2)
 			add_chunk();
 	}
 	o = free_list;
@@ -433,7 +433,7 @@ L cons(L a, L d)
 	L o = new_obj(K_CONS);
 	CAR(o) = a;
 	CDR(o) = d;
-	if (ctil_cur_form) {
+	if (ctil_cur_form != ABSENT) {
 		OBJ_FILE(o) = OBJ_FILE(ctil_cur_form);
 		OBJ_LINE(o) = OBJ_LINE(ctil_cur_form);
 	}
@@ -456,7 +456,7 @@ L mk_int(iv v)
 	L o;
 	if (iv_fits_i64(v) && iv_to_i64(v) >= SMALL_MIN && iv_to_i64(v) <= SMALL_MAX) {
 		int k = (int)iv_to_i64(v) - SMALL_MIN;
-		if (!small_ints[k]) {
+		if (small_ints[k] == ABSENT) {
 			static int rooted;
 			if (!rooted) {
 				rooted = 1;
@@ -527,9 +527,9 @@ static L new_symbol(const char *name)
 {
 	L s = new_obj(K_SYM);
 	SYM_NAME(s) = name;
-	SYM_VALUE(s) = NULL;
-	SYM_FN(s) = NULL;
-	SYM_PLIST(s) = NIL ? NIL : s;
+	SYM_VALUE(s) = ABSENT;
+	SYM_FN(s) = ABSENT;
+	SYM_PLIST(s) = NIL != ABSENT ? NIL : s;
 	SYM_ID(s) = sym_count++;
 	SYM_HOME(s) = NULL;
 	return s;
@@ -545,7 +545,7 @@ pkg *pkg_make(const char *name)
 {
 	pkg *p = calloc(1, sizeof *p);
 	p->name = ctil_strdup(name, strlen(name));
-	p->nicknames = NIL ? NIL : NULL;
+	p->nicknames = NIL != ABSENT ? NIL : ABSENT;
 	p->obj = new_obj(K_PKG);
 	PKG_P(p->obj) = p;
 	p->next = packages;
@@ -560,7 +560,7 @@ pkg *pkg_find(const char *name)
 		L n;
 		if (!strcmp(p->name, name))
 			return p;
-		for (n = p->nicknames; n && CONSP(n); n = CDR(n))
+		for (n = p->nicknames; n != ABSENT && CONSP(n); n = CDR(n))
 			if (!strcmp(STR_P(CAR(n)), name))
 				return p;
 	}
@@ -571,14 +571,14 @@ static L tab_get(pkg *p, const char *name, size_t n)
 {
 	size_t mask, i;
 	if (!p->cap)
-		return NULL;
+		return ABSENT;
 	mask = p->cap - 1;
-	for (i = hash_name(name, n) & mask; p->tab[i]; i = (i + 1) & mask) {
+	for (i = hash_name(name, n) & mask; p->tab[i] != ABSENT; i = (i + 1) & mask) {
 		L s = p->tab[i];
 		if (strlen(SYM_NAME(s)) == n && memcmp(SYM_NAME(s), name, n) == 0)
 			return s;
 	}
-	return NULL;
+	return ABSENT;
 }
 
 static void tab_put(pkg *p, L sym)
@@ -592,12 +592,12 @@ static void tab_put(pkg *p, L sym)
 		p->tab = calloc(p->cap, sizeof(L));
 		p->count = 0;
 		for (j = 0; j < oc; j++)
-			if (old[j])
+			if (old[j] != ABSENT)
 				tab_put(p, old[j]);
 		free(old);
 	}
 	mask = p->cap - 1;
-	for (i = hash_name(nm, strlen(nm)) & mask; p->tab[i]; i = (i + 1) & mask)
+	for (i = hash_name(nm, strlen(nm)) & mask; p->tab[i] != ABSENT; i = (i + 1) & mask)
 		if (p->tab[i] == sym)
 			return;
 	p->tab[i] = sym;
@@ -608,7 +608,7 @@ L pkg_find_symbol(pkg *p, const char *name, size_t n, int *status)
 {
 	L s = tab_get(p, name, n);
 	int i;
-	if (s) {
+	if (s != ABSENT) {
 		*status = (SYM_FLAGS(s) & SF_EXTERNAL) && SYM_HOME(s) == p ? 2 : 1;
 		if ((SYM_FLAGS(s) & SF_EXTERNAL) && SYM_HOME(s) != p)
 			*status = 1; /* imported */
@@ -616,20 +616,20 @@ L pkg_find_symbol(pkg *p, const char *name, size_t n, int *status)
 	}
 	for (i = 0; i < p->nuse; i++) {
 		s = tab_get(p->use[i], name, n);
-		if (s && (SYM_FLAGS(s) & SF_EXTERNAL)) {
+		if (s != ABSENT && (SYM_FLAGS(s) & SF_EXTERNAL)) {
 			*status = 3;
 			return s;
 		}
 	}
 	*status = 0;
-	return NULL;
+	return ABSENT;
 }
 
 L pkg_intern(pkg *p, const char *name, size_t n)
 {
 	int st;
 	L s = pkg_find_symbol(p, name, n, &st);
-	if (s)
+	if (s != ABSENT)
 		return s;
 	if (p == pkg_kw && name[0] != ':') {
 		char *buf = malloc(n + 2);
@@ -661,7 +661,7 @@ void pkg_seal_cl(L names)
 	L n;
 	for (i = 0; i < pkg_cl->cap; i++) {
 		L sym = pkg_cl->tab[i];
-		if (sym && SYM_HOME(sym) == pkg_cl && SYM_NAME(sym)[0] != '%')
+		if (sym != ABSENT && SYM_HOME(sym) == pkg_cl && SYM_NAME(sym)[0] != '%')
 			SYM_FLAGS(sym) &= ~SF_EXTERNAL;
 	}
 	for (n = names; CONSP(n); n = CDR(n)) {
@@ -683,7 +683,7 @@ void pkg_export(pkg *p, L sym)
 	int st;
 	const char *nm = SYM_NAME(sym);
 	L present = pkg_find_symbol(p, nm, strlen(nm), &st);
-	if (!present || st == 3)
+	if (present == ABSENT || st == 3)
 		pkg_import(p, sym);
 	if (SYM_HOME(sym) == p || !SYM_HOME(sym))
 		SYM_FLAGS(sym) |= SF_EXTERNAL;
@@ -716,11 +716,11 @@ L pkg_all(void)
 	return r;
 }
 
-static L S_PACKAGE;
+static L S_PACKAGE = ABSENT;
 
 pkg *cur_pkg(void)
 {
-	if (S_PACKAGE && (SYM_FLAGS(S_PACKAGE) & SF_BOUND) && SYM_VALUE(S_PACKAGE) &&
+	if (S_PACKAGE != ABSENT && (SYM_FLAGS(S_PACKAGE) & SF_BOUND) && SYM_VALUE(S_PACKAGE) != ABSENT &&
 	    KIND(SYM_VALUE(S_PACKAGE)) == K_PKG)
 		return PKG_P(SYM_VALUE(S_PACKAGE));
 	return pkg_user ? pkg_user : pkg_cl;
@@ -749,7 +749,7 @@ L sym_in(const char *pkgname, const char *name)
 	pkg *p = pkg_find(pkgname);
 	int st;
 	if (!p)
-		return NULL;
+		return ABSENT;
 	return pkg_find_symbol(p, name, strlen(name), &st);
 }
 
@@ -770,7 +770,7 @@ static L symtab_mark_all(void)
 		gc_mark(p->obj);
 		gc_mark(p->nicknames);
 		for (i = 0; i < p->cap; i++)
-			if (p->tab[i])
+			if (p->tab[i] != ABSENT)
 				gc_mark(p->tab[i]);
 	}
 	gc_mark(ctil_cur_form);
@@ -896,20 +896,20 @@ const char *ctil_file_name(int id) { return id > 0 && id < nfiles ? files[id] : 
 
 jmp_buf *ctil_err_jmp;
 char ctil_err_msg[1024];
-L ctil_cur_form;
+L ctil_cur_form = ABSENT;
 
 void ctil_error(L form, const char *fmt, ...)
 {
 	va_list ap;
 	int n = 0;
-	L where = form && OBJ_LINE(form) ? form : ctil_cur_form;
-	if (where && OBJ_LINE(where))
+	L where = form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form;
+	if (where != ABSENT && OBJ_LINE(where))
 		n = snprintf(ctil_err_msg, sizeof ctil_err_msg, "%s:%u: ", ctil_file_name(OBJ_FILE(where)),
 			     OBJ_LINE(where));
 	va_start(ap, fmt);
 	vsnprintf(ctil_err_msg + n, sizeof ctil_err_msg - (size_t)n, fmt, ap);
 	va_end(ap);
-	if (form && (KIND(form) != K_CONS || CAR(form))) {
+	if (form != ABSENT && (KIND(form) != K_CONS || CAR(form) != ABSENT)) {
 		char *s = print_to_string(form, 1);
 		size_t len = strlen(ctil_err_msg);
 		snprintf(ctil_err_msg + len, sizeof ctil_err_msg - len, ": %.300s", s);

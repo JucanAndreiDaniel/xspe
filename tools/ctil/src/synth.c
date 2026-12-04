@@ -13,20 +13,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-static L s_mem, s_tile_cost, s_leaf_cost, s_leaf_p, s_tile_fn, s_addr, s_val;
+static L s_mem = ABSENT, s_tile_cost = ABSENT, s_leaf_cost = ABSENT, s_leaf_p = ABSENT, s_tile_fn = ABSENT,
+    s_addr = ABSENT, s_val = ABSENT;
 static L k_op, k_params, k_okinds, k_i64, k_imm, k_sext, k_leaf;
 
 static L pkg_sym_of(L fn, const char *name)
 {
 	int st = 0;
 	L p = FN_PKG(fn);
-	L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : NULL;
-	return s && st ? s : NULL;
+	L s = p != ABSENT && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : ABSENT;
+	return s != ABSENT && st ? s : ABSENT;
 }
 
 static int symbols(L fn)
 {
-	if (s_val)
+	if (s_val != ABSENT)
 		return 1;
 	k_op = intern(":OP");
 	k_params = intern(":PARAMS");
@@ -42,7 +43,7 @@ static int symbols(L fn)
 	s_tile_fn = pkg_sym_of(fn, "SYNTH-TILE-FN");
 	s_addr = pkg_sym_of(fn, "ADDR");
 	s_val = pkg_sym_of(fn, "VAL");
-	return s_mem && s_tile_cost && s_leaf_cost && s_leaf_p && s_tile_fn && s_addr && s_val;
+	return s_mem != ABSENT && s_tile_cost != ABSENT && s_leaf_cost != ABSENT && s_leaf_p != ABSENT && s_tile_fn != ABSENT && s_addr != ABSENT && s_val != ABSENT;
 }
 
 /* the index of slot NAME in structure type T (DEFSTRUCT keeps the slots, in order, under %STRUCT-SLOTS), or -1 */
@@ -185,7 +186,7 @@ static void *xmalloc(size_t n)
 {
 	void *p = calloc(1, n ? n : 1);
 	if (!p)
-		ctil_error(NULL, "out of memory");
+		ctil_error(ABSENT, "out of memory");
 	return p;
 }
 

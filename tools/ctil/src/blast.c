@@ -377,11 +377,11 @@ NATIVE(blast_native_logic)
 	if (!nargs(args, a, 4) || !need_of(a[3], &has, &need))
 		return apply_lisp(fn, args);
 	for (i = 0; i < 3; i++) {
-		if (!syms[i]) {
+		if (syms[i] == ABSENT) {
 			int st = 0;
 			L p = FN_PKG(fn);
-			L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), gates[i], strlen(gates[i]), &st) : NULL;
-			if (!s || !st)
+			L s = p != ABSENT && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), gates[i], strlen(gates[i]), &st) : ABSENT;
+			if (s == ABSENT || !st)
 				return apply_lisp(fn, args);
 			syms[i] = s;
 		}
