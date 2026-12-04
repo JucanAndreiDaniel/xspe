@@ -115,6 +115,6 @@ no Vulkan (`nogpu`). A DOS resolute must give what `unix.c` gives through
 (`host-file-*`, `host-fs-*`), time (`host-real-usec`: the TSC or the PIT),
 the console, and an exit hook (O64's `O64_ATEXIT`). Still POSIX-only in the
 unix resolute: `mmap`/`mincore` (state save and load), `pthread`
-(`XSPE_THREADS=host`: a DOS build is `sched`), signals (`SIGALRM`, `SIGINT`),
+(`XSPE_THREADS_HOST`: a DOS build has it off), signals (`SIGALRM`, `SIGINT`),
 `setenv`, `dlopen` of nothing yet. See docs/handoffs/i386.md (local) for the
 loader's constraints.

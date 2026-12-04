@@ -19,7 +19,7 @@
 ;;;;   * The SPUs the HLE runs (spu.lisp) run after each slice, as many
 ;;;;     instructions as it ran; with no thread ready they run alone, a
 ;;;;     quantum a turn (os-busy-p, os-idle-run). In the host mode
-;;;;     (XSPE_THREADS=host) they run on the run loop's thread, under the
+;;;;     (host threads) they run on the run loop's thread, under the
 ;;;;     machine lock, whenever they have work; the PPU threads' calls come in
 ;;;;     between their turns.
 ;;;;   * HLE traps and sc are dispatched here, as ldr-run does, to stop at
