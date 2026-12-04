@@ -7,7 +7,7 @@ dma, stalls: ran 21 status 08 pc 00050 same
   resumed: ran 3 status 02 pc 0005C same
 store into the next block: ran 9 status 02 pc 00024 same
   stop 0003
-a cached block, then an interpreted store over it, no check: ran 1 status 02 pc 00014 same
+a cached block, then a native store over it, no check: ran 1 status 02 pc 00014 same
   first stop 0002
   store, then the block: ran 5 status 02 pc 00014 same
   stop 0003
@@ -31,8 +31,8 @@ job A again, SPU 0: ran 4 status 02 pc 04C10 same
 lockstep: blocks 77, of them up to a call into the machine 35, mismatches 0, stale 0
 context after the SPU's blocks: gprs 0, aliases 0, pc bytes 4
 after a PPU block: gprs 32, aliases 5, pc bytes 8
-table: translated 59, found by content 19, new epochs 22, blocks run 93, instructions in them 218, natively 143
-run: code cache at the end: region 9 KiB used of 262144 (blocks found by address 0 KiB, by content 8 KiB), table 1 blocks of 524288
-run: code made in the run, dropped blocks too: found by address 0 KiB, by content 8 KiB
+table: translated 59, found by content 19, new epochs 22, blocks run 93, instructions in them 218, natively 162
+run: code cache at the end: region 9 KiB used of 262144 (blocks found by address 0 KiB, by content 9 KiB), table 1 blocks of 524288
+run: code made in the run, dropped blocks too: found by address 0 KiB, by content 9 KiB
 run: code cache at the end: region 0 KiB used of 262144 (blocks found by address 0 KiB, by content 0 KiB), table 0 blocks of 524288
-run: code made in the run, dropped blocks too: found by address 0 KiB, by content 8 KiB
+run: code made in the run, dropped blocks too: found by address 0 KiB, by content 9 KiB
