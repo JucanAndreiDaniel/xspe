@@ -109,6 +109,10 @@
 (defmethod-mx :3d shadow-ram-control #x49 (ch v i last)
   (setf (aref *mx-shadow-mode* ch) (logand v 3)))
 
+(defmethod-mx :3d launch-dma #x6C (ch v i last)
+  (mx-i2m-launch ch 0 (mx-r3d ch #x60) (mx-r3d ch #x61) (mx-r3d ch #x62) (mx-r3d ch #x63) (mx-r3d ch #x64) v))
+(defmethod-mx :3d inline-data #x6D (ch v i last)
+  (mx-i2m-data ch v))
 
 (defmethod-mx :3d sync-info #xB2 (ch v i last)
   (if (logbitp 20 v)
