@@ -1,6 +1,7 @@
 elf: load 00010200 size 00000100 flags 00000005
 elf: load 00020000 size 00001000 flags 00000006
 elf: tls 00020110 file 0010 mem 0040
+elf: primary stack size 00000020 is outside 00001000..00100000: lv2 gives 00010000
 elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
 elf: library cellFooBar is not in the HLE
 elf: entry OPD 00020000 -> 00010200 toc 00028000
@@ -14,6 +15,8 @@ ok text loaded
 ok bss zeroed
 ok tls
 ok process param
+ok primary stack, 4 KiB to 1 MiB rounded up to 4 KiB
+ok primary stack, 64 KiB outside 4 KiB to 1 MiB
 ok imports
 ok strlen slot
 ok strlen OPD

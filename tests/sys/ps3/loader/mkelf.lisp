@@ -76,7 +76,8 @@
              (w32 (+ p #x10) name) (w32 (+ p #x14) fnids) (w32 (+ p #x18) fstubs)))
       (lib (+ d #x60) #x20030 3 #x20010 #x20020)
       (lib (+ d #x8C) #x20040 1 #x20050 #x20054))
-    ;; sys_process_param: size, magic, version, sdk, prio, stack 64K code, 1M pages
+    ;; sys_process_param: size, magic, version, sdk, prio, stack 0x20 bytes
+    ;; (under lv2's 4 KiB: its 64 KiB default), 1M pages
     (loop for v in (list #x20 #x13BCC5F6 #x330000 #x360001 1000 #x20 #x100000 0)
           for o from #xC0 by 4 do (w32 (+ d o) v))
     ;; sys_process_prx_param: libstubs at 0x20060..0x200B8

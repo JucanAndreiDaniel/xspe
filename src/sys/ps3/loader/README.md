@@ -32,8 +32,9 @@ and key values only; no code is translated from it.
 executable (an `.iso`: PARAM.SFO is shown and `PS3_GAME/USRDIR/EBOOT.BIN`
 booted; else a SELF or a plain ELF), decrypts a SELF to its ELF, loads it,
 binds its imports, and sets the main thread up as LV2 does without
-liblv2.sprx: a primary stack of the size `sys_process_param` asks for (HLE
-stack arena), argv/envp at its top and r1 0x70 below them,
+liblv2.sprx: a primary stack of the size `sys_process_param` asks for, in
+bytes, as lv2 gives it (4 KiB to 1 MiB rounded up to 4 KiB, else 64 KiB;
+HLE stack arena), argv/envp at its top and r1 0x70 below them,
 `sys_initialize_tls` run on the PT_TLS segment (r13), r3..r12 = argc, argv,
 envp, envc, thread id, TLS address / file size / memory size, entry OPD,
 malloc page size, pc and r2 from the entry OPD, LR the thunk of

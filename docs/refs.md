@@ -1330,6 +1330,8 @@ code is never translated or copied. Cite the file and the commit.
     `Modules/cellSpurs.cpp` (the CellSpursEventFlag layout, its checks, the
     attach's queue and SPU port, a PPU waiter's mask, slot and pending
     receive, the events the SPU side leaves for it).
+  * the primary thread's stack bounds (src/sys/ps3/loader/elf.lisp):
+    `lv2/sys_process.h` (`SYS_PROCESS_PARAM_STACK_SIZE_MIN` and `_MAX`).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes
@@ -1557,3 +1559,14 @@ code is never translated or copied. Cite the file and the commit.
   (VanGogh, gfx10.3 / RDNA2; RADV, Mesa 26.x) by ucas's GT 1030 corpus,
   2026-11-16, the mean of two runs: the vangogh cost model ([UCAS],
   `tests/vangogh`).
+- **[PS3CON]** Measured on a PS3 console, system software 4.92 with
+  PS3HEN, 2026-12-04, by homebrew built with PSL1GHT (ps3dev's nightly of
+  2026-11-16), each launched from the home menu. The main thread's stack
+  (`sys_ppu_thread_get_stack_information` in `main`) for the
+  `primary_stacksize` of `sys_process_param` (version 0x330000, SDK
+  0x192001): 0x2000, 0x4000, 0x8000, 0x20000 and 0x100000 give as much;
+  0x18800 gives 0x19000; 0x70, 0x800, 0xFFF, 0x100001, 0x101000, 0x400000
+  and 0x400800 give 0x10000. 0x70 gives 0x10000 with versions 0x1 and
+  0x9000 and SDK 0x330000 too. At 0x1000 the program does not reach its
+  first write, also one that uses no stdio, where 0xFFF runs on 64 KiB:
+  0x1000 is taken as 4 KiB, too small for its start *(inferred)*.

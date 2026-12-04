@@ -62,15 +62,33 @@
         *proc-sdk-version* #xFFFFFFFF *proc-prio* 1001
         *proc-stack-size* #x100000 *proc-malloc-pagesize* #x100000))
 
-(defun primary-stack-size (code)
-  "the primary thread's stack size for the process parameter CODE: one of
-   the SYS_PROCESS_PRIMARY_STACK_SIZE_ codes, or a byte count clamped to
-   64 KiB..1 MiB and rounded up to 4 KiB"
-  (declare (type u32 code))
-  (case code
-    (#x10 #x8000) (#x20 #x10000) (#x30 #x18000) (#x40 #x20000)
-    (#x50 #x40000) (#x60 #x80000) (#x70 #x100000)
-    (t (* 4096 (ceiling (min #x100000 (max #x10000 code)) 4096)))))
+;; The primary thread's stack as lv2 gives it for the process parameter's
+;; size, in bytes for every parameter version ([PS3CON]): from 4 KiB to
+;; 1 MiB (the SDK's SYS_PROCESS_PARAM_STACK_SIZE_MIN and _MAX, [RPCS3])
+;; rounded up to 4 KiB (0x18800 gives 0x19000), and 64 KiB for a size
+;; outside them (0x70, 0xFFF, 0x100001 and 0x400000 give 0x10000)
+(defconstant primary-stack-min #x1000)
+(defconstant primary-stack-max #x100000)
+(defconstant primary-stack-default #x10000)
+
+(defun primary-stack-in-range-p (size)
+  (declare (type u32 size))
+  (and (>= size primary-stack-min) (<= size primary-stack-max)))
+
+(defun primary-stack-size (size)
+  "the primary thread's stack for the process parameter's SIZE in bytes"
+  (declare (type u32 size))
+  (if (primary-stack-in-range-p size) (* 4096 (ceiling size 4096)) primary-stack-default))
+
+(defun say-primary-stack (size)
+  "say how lv2 takes the primary stack SIZE when it gives another"
+  (declare (type u32 size))
+  (cond ((not (primary-stack-in-range-p size))
+         (say 1 "elf: primary stack size " (hex size 8) " is outside " (hex primary-stack-min 8) ".."
+              (hex primary-stack-max 8) ": lv2 gives " (hex primary-stack-default 8)))
+        ((/= (primary-stack-size size) size)
+         (say 1 "elf: primary stack size " (hex size 8) " rounded up to 4 KiB: lv2 gives "
+              (hex (primary-stack-size size) 8)))))
 
 ;;; ---- imports ----------------------------------------------------------------------------
 
@@ -142,6 +160,7 @@
                          *process-sdk-version* *proc-sdk-version*
                          *proc-stack-size* (primary-stack-size (guest-ref proc-param primary-stacksize p))
                          *proc-malloc-pagesize* (guest-ref proc-param malloc-pagesize p))
+                   (say-primary-stack (guest-ref proc-param primary-stacksize p))
                    (when (and (< prio 3072) (>= prio -512)) (setq *proc-prio* prio))
                    (say 1 "elf: sdk " (hex *proc-sdk-version* 8) " prio " (dec *proc-prio*)
                         " stack " (hex *proc-stack-size* 8) " malloc page " (hex *proc-malloc-pagesize* 8))))))

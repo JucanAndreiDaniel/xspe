@@ -17,6 +17,13 @@
 (check "tls" (list *elf-tls-addr* *elf-tls-filesz* *elf-tls-memsz*) '(#x20110 16 #x40))
 (check "process param" (list *proc-sdk-version* *proc-prio* *proc-stack-size* *proc-malloc-pagesize*)
        '(#x360001 1000 #x10000 #x100000))
+;; the primary stack for the parameter's size in bytes, as a console gives it ([PS3CON])
+(check "primary stack, 4 KiB to 1 MiB rounded up to 4 KiB"
+       (mapcar #'primary-stack-size '(#x1000 #x2000 #x4000 #x8000 #x18800 #x20000 #x100000))
+       '(#x1000 #x2000 #x4000 #x8000 #x19000 #x20000 #x100000))
+(check "primary stack, 64 KiB outside 4 KiB to 1 MiB"
+       (mapcar #'primary-stack-size '(#x70 #x800 #xFFF #x100001 #x101000 #x400000 #x400800))
+       '(#x10000 #x10000 #x10000 #x10000 #x10000 #x10000 #x10000))
 (check "imports" (list *elf-imports* *elf-libs* *elf-unknown*) '(4 2 2))
 (check "strlen slot" (mem-read 32 #x20020)
        (hle-opd-address (hle-index "sysPrxForUser" "_sys_strlen")))
