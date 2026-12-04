@@ -1,0 +1,143 @@
+ok 7.1 reset: HcRevision 10h, HcControl USBRESET, HcCommandStatus, HcInterruptStatus 0
+ok 7.1.5, 7.1.6 reset: no enable set, MIE clear, read at both registers
+ok 7.2 reset: HcHCCA, the EDs' registers, HcDoneHead 0
+ok 7.3 reset: FrameInterval 2EDFh, FrameRemaining 0, FrameNumber 0, PeriodicStart 0, LSThreshold 628h
+ok 7.4 reset: NoPowerSwitching and 2 ports, HcRhDescriptorB 0, HcRhStatus 0, the ports powered
+ok reset: the line down, no frame due
+ok 7.1.2 HcControl keeps bits 0-10
+ok 7.2.1 HcHCCA written all ones: its 8 low bits read 0
+ok 7.2.3-7.2.6 the head and current ED registers: their 4 low bits read 0
+ok 7.3 HcFmInterval's FIT, FSMPS and FI, HcPeriodicStart's 14 bits, HcLSThreshold's 12
+ok HcRevision, HcPeriodCurrentED, HcDoneHead, HcFmRemaining, HcFmNumber are not written
+ok 7.1.3 HcCommandStatus: CLF and BLF written set
+ok 7.1.3 a 1 sets OCR, the 0s leave CLF and BLF; no OwnershipChange without an SMI pin (7.1.4)
+ok 7.1.3 SchedulingOverrunCount is not written
+ok 7.1.5 HcInterruptEnable: a 1 sets an enable; the eight events and MIE
+ok 7.1.6 HcInterruptDisable: a 1 clears an enable, a 0 leaves it
+ok 7.1.5 a 0 written to HcInterruptEnable leaves the enables
+ok 7.1.6 MIE and OC disabled
+ok a byte written to HcHCCA's lane 2: that byte
+ok a byte written to HcInterruptEnable's lane 0: its events only
+ok a byte written to HcInterruptDisable's lane 1: nothing there to clear
+ok a byte written to HcControl's lane 1: IR, RWC, RWE
+ok a byte written to HcCommandStatus's lane 1: no command there
+ok a byte written to HcInterruptStatus's lane 1 clears nothing of lane 0
+ok a byte written to a port's lane 3, to HcRhStatus's lane 2 with NoPowerSwitching: no command there
+ok a byte written to a port's lane 2: its change flags
+ok a byte written to HcRhStatus's lane 1: SetRemoteWakeupEnable, not the clear command of lane 3
+ok 7.4.1 HcRhDescriptorA: PSM, NPS, OCPM, NOCP, POTPGT written, NDP and DT not; 7.4.2 B's bits 0 and 16 reserved
+ok 7.1.3 HCR: done in the write, reads 0; USBSUSPEND with IR and RWC kept (7.1.2)
+ok 7.1.3 HCR: the other registers at their reset values, FrameInterval 2EDFh again (7.3.1)
+ok 7.1.3 HCR leaves the root hub
+ok 5.1.2.1 USBRESET written: the root hub is reset
+ok a hardware reset clears IR and RWC too
+ok 7.4.4 SetPortEnable with nothing connected: ConnectStatusChange, not PortEnableStatus; 6.5.7 RootHubStatusChange
+ok 6.5.7 the same command again changes nothing: no RootHubStatusChange
+ok 7.4.4 a 1 written to ConnectStatusChange clears it: a change, RootHubStatusChange
+ok 7.4.4 SetPortSuspend on port 2: its ConnectStatusChange
+ok 7.4.4 SetPortReset: ConnectStatusChange, PortResetStatus clear
+ok 7.4.4 ClearPortEnable and ClearSuspendStatus: nothing to clear, no change
+ok past HcRhPortStatus[NDP]: a plain register of the baseline device, no port
+ok 7.4.3 SetRemoteWakeupEnable: DeviceRemoteWakeupEnable, a change
+ok 7.4.3 ClearRemoteWakeupEnable
+ok 7.4.3 both written: clear, no change
+ok 7.4.4 with NoPowerSwitching ClearGlobalPower does nothing: PortPowerStatus reads 1
+ok 7.4.1 with NoPowerSwitching SetPortPower and SetGlobalPower do nothing either: no change
+ok 7.4.1 NoPowerSwitching cleared: the ports are switched, and off
+ok 7.4.3 SetGlobalPower, global mode: every port on whatever PortPowerControlMask, a change
+ok 7.4.4 ClearPortPower in global mode: not this port's command
+ok 7.4.3 ClearGlobalPower: every port off
+ok 7.4.2 per-port mode, port 2 masked: SetGlobalPower powers port 1 only
+ok 7.4.4 SetPortPower on the masked port 2; ClearPortPower not port 1's command
+ok 7.4.3 ClearGlobalPower leaves the masked port
+ok 7.4.4 ClearPortPower on the masked port
+ok 6.5 MIE set, StartOfFrame pending and another event enabled: the line down
+ok 6.5 MIE and StartOfFrame enabled, nothing pending: the line down
+ok 6.5 StartOfFrame pending: the line up
+ok 6.5 InterruptRouting set and no SMI pin: no interrupt
+ok 6.5 InterruptRouting clear again: the line up
+ok 6.5 MIE disabled: the line down, StartOfFrame's enable kept
+ok 7.1.4 a 1 written to StartOfFrame clears it: the line down
+ok 6.5.7 RootHubStatusChange enabled: a port's change raises the line
+ok 6.2.1 entering USBOPERATIONAL: FrameRemaining is FrameInterval, FrameNumber incremented, no SOF yet
+ok 7.3.2 FrameRemaining counts down a bit time
+ok 6.3.1 the frame's last bit time: FrameRemaining 0, FrameNumber as it was
+ok 6.3.1, 6.3.3 the frame boundary: FrameNumber 2 in HccaFrameNumber, its pad 0, StartOfFrame, FrameRemaining loaded
+ok 7.1.2 HcControl written in the same state: the frame goes on
+ok 5.4 a new FrameInterval and toggle: FrameRemaining's not yet
+ok 5.4, 7.3.2 at the next SOF FrameRemaining takes the interval and the toggle
+ok 6.3.1 a frame of FrameInterval + 1 bit times: 25 cross two boundaries
+ok 6.2.3 USBSUSPEND: no frame, FrameNumber does not increment
+ok 6.2.1 USBOPERATIONAL again: FrameNumber incremented, FrameRemaining loaded
+ok 6.5.6 FrameNumber 7FFFh to 8000h: FrameNumberOverflow with StartOfFrame
+ok 6.5.6 8000h to 8001h: no overflow
+ok 7.3.3, 6.5.6 FFFFh rolls over to 0: bit 15 changed, FrameNumberOverflow
+ok 6.5.6 3FFFh to 4000h: bit 15 as it was, no overflow
+ok 6.5.6 bit 15 changed on entering USBOPERATIONAL: no overflow before the next HccaFrameNumber
+ok 6.5.6 and then with it
+ok 7.1.3 ControlListFilled clear and HcControlCurrentED 0: the control list is not served
+ok 4.3.1.3.6.1 three errors in a row: DEVICENOTRESPONDING, ErrorCount 3, the TD retired
+ok 6.4.4.6 the ED's HeadP is the TD's NextTD, Halted; the TD's NextTD the old HcDoneHead; HcDoneHead the TD
+ok 4.5 the list ended with no TD left: ControlListFilled clear, HcControlCurrentED 0
+ok 6.4.5.1 the done queue is written at the next frame boundary, not before
+ok 6.4.5 HccaDoneHead the TD, HcDoneHead 0, WritebackDoneHead
+ok a second TD retired
+ok 6.4.5 WritebackDoneHead still set: HccaDoneHead is not written again
+ok 4.4.2.3 WritebackDoneHead cleared: written, bit 0 for the other enabled event pending (StartOfFrame)
+ok 6.4.4.6 a TD retired with an error clears the counter whatever its DelayInterrupt (111b): written at the next boundary
+ok 6.4.5.1 the counter is 111b again on entering USBOPERATIONAL: the done queue waits for the next TD's
+ok 4.3.1.3.4 a retired TD with T 11b: toggleCarry is its toggle, 1
+ok 4.3.1.3.4 T 10b: toggleCarry 0
+ok 4.3.1.3.4 T 00b, the toggle from the ED: toggleCarry as it was, 1
+ok 4.3.1.3.4 T 01b, its low bit ignored: toggleCarry as it was, 0
+ok 4.2.3 sKip: the TD is not touched, the list empties
+ok 4.2.3 Halted: not touched
+ok 4.2.3 HeadP at TailP: no TD
+ok 6.4.2.1 ControlListEnable clear: not served, ControlListFilled left
+ok 6.4.1.2 one transaction an ED at each visit: the second ED's TD, at ErrorCount 2, retires first
+ok 6.4.1.2 two EDs from the head: the first ED's TD retires first
+ok 6.4.2.2 HcControlCurrentED at the second ED: service goes on from it, ControlListFilled clear or not
+ohci: a general TD with the reserved PID (DP 11b) is refused: left on its queue, its ED as one with no TD
+ok 4.3.1.2 the reserved PID (DP 11b) with the PID left to the TD: refused once, the TD left, the list empties
+ok 4.2.2 with the ED's own direction the TD's DP is not looked at
+ok 6.4.2 the bulk list: its TD retired, BulkListFilled clear, HcBulkCurrentED 0
+ok 6.4.1.1.2 ratio 4:1: four control transactions, a bulk one, then the control TDs' third errors: they retire first
+ok 6.4.1.1.2 ratio 1:1: a bulk transaction after each control one: the bulk TD retires first
+ok 6.4.1.1.2 ratio 2:1, a skipped ED before the control one: only a transaction counts, so the control TD's three come before the bulk TD's second
+ok 6.4.1.1.2 ratio 4:1 from the start and after each bulk ED: four control transactions, the bulk TD's second error, four more, its third
+ok 6.4.2.2 the periodic list, each ED once a frame: one error
+ok the next frame: the second
+ok the third frame: retired, the ED halted; HcPeriodCurrentED at the list's end
+ok 4.4.2.1 HccaInterruptTable by FrameNumber's low 5 bits: frame 2 has no ED
+ok 4.4.2.1 frame 3 serves entry 3
+ok 4.4.2.1 frame 19 serves entry 19, not entry 3
+ok 6.4.2.1 PeriodicListEnable clear: not served
+ok table 4-4 frames FFFCh and FFFDh, before StartingFrame FFFEh: nothing
+ok table 4-4 frame FFFEh: packet 0; an IN nothing answers: PacketStatusWord DEVICENOTRESPONDING, size 0 (4.3.2.3.5.1)
+ok table 4-4 frames FFFFh and 0000h: packets 1 and 2
+ok table 4-4 frame 0001h: packet 3, the TD retired with NOERROR, the ED not halted (4.3.3.1)
+ok 4.3.2.3.5.1 an OUT: its loss cannot be seen, PacketStatusWord NOERROR, size 0; retired at FrameCount 0
+ok 6.4.4.6 DelayInterrupt 2: not written back for two more frame boundaries
+ok 6.4.5.1 and at the third
+ok two TDs retired in a frame, DelayInterrupt 1 then 5
+ok 6.4.4.6 a DelayInterrupt above the counter leaves it: written back at the second boundary
+ok table 4-5 frame FFFEh: packet 0
+ok table 4-5 the TD not processed for three frames
+ok table 4-5 frame 0002h, past its last: retired with DATAOVERRUN in its ConditionCode, the skipped packets not accessed
+ok 4.3.2.3.5.3 the ED is not halted and its next TD is processed in the same frame
+ok 6.4.2.1 an isochronous ED with IsochronousEnable clear ends the periodic list: HcPeriodCurrentED at it
+ok 6.4.2.1 the interrupt EDs before it are served
+ohci: an isochronous ED that names no direction (D 00b or 11b) is refused: its TDs are not served
+ok 4.2.2 an isochronous ED that names no direction: refused once, its TD left
+ok 7.1.4 an ED outside the controller's memory: UnrecoverableError, no further frame
+ok 7.1.4 no processing before a reset
+ok 7.1.4 after the software reset the frames run again
+ok 7.1.4 a TD outside the memory: UnrecoverableError
+ok HccaFrameNumber in the memory's last word: written
+ok 7.1.4 HccaFrameNumber just past the memory: UnrecoverableError
+ohci: a frame's lists still ask for service after 16384 endpoint descriptors were visited: the frame's service stops there (the time of a transaction on the bus, which ends a frame's service, is not described)
+ok an ED that is its own NextED: the frame's service is refused once after 16384 visits, the frame goes on
+ok and the next frame's the same way, said once
+ok a late isochronous TD that is its own NextTD, a queue that never empties: its retirements end with the frame's visits
+ok a hardware reset: USBRESET, the registers and the root hub at their reset values, no frame due
+[exit 0]

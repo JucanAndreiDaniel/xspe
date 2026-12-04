@@ -1,0 +1,51 @@
+ok the controller's reset values at 1F801600h: HcRevision, HcControl, HcFmInterval, two ports, both powered
+ok through kseg1, by 32, 16 and 8 bits
+ok none of these counted as not modelled
+iop: a write to the register 1F801680, not modelled: kept nowhere
+iop: a read of the register 1F801680, not modelled: it reads 0
+iop: a read of the register 1F80165C, not modelled: it reads 0
+ok 1F801680h and the word past the second port are not the controller's: not modelled, counted
+ok the program returns HcCommandStatus after HCR: 0
+ok the controller after it: USBRESET, no enable, HcControlHeadED 0
+ok DPCR2's bit 27 set; the controller in USBOPERATIONAL with its lists enabled; its first frame boundary 36864 cycles on
+ok the two port resets with no device: ConnectStatusChange, RootHubStatusChange, line 22
+ok the handler clears RootHubStatusChange: the line falls, no bit
+ok and a port's change flags: a change, the line rises again, line 22 again
+ok the other port's with the line already up: no rise, no bit
+ok MIE disabled then enabled with an event still pending: a rise, line 22
+ok 3 IOP cycles are less than a bit time
+ok 4 are one: FrameRemaining counts
+ok 100 are 32 bit times; the frame boundary still 36864 cycles from the frame's start
+ok a cycle before it: the frame's last bit time
+ok the boundary at the IOP's event: FrameNumber 2 in the HCCA in the IOP's RAM, StartOfFrame, the next one 36864 on
+ok StartOfFrame is not enabled: no line
+ok enabled with it pending: line 22
+ok and at the next frame boundary, raised by the event
+ok the controller's registers never counted as not modelled
+usb: the controller is in USBOPERATIONAL with its DMA channel off (DPCR2 bit 27 clear): refused, its frames are held until the bit is set (what the console does then is not known; said once)
+ok USBOPERATIONAL with the channel off: refused once, no frame boundary due
+ok its clock is held
+ok the bit set: the frame starts from there
+ok a frame later
+ok the bit cleared 1000 cycles into a frame: held at 325 bit times
+ok held, not said again
+ok set again: the frame's rest, 35864 cycles
+usb: the controller is in USBOPERATIONAL with its DMA channel off (DPCR2 bit 27 clear): refused, its frames are held until the bit is set (what the console does then is not known; said once)
+ok after the IOP's reset the refusal is said once again
+ok a frame of 10 bit times is 30.72 cycles: its boundary due at the 31st
+ok and the next one 31 cycles on again
+ok USBSUSPEND written 1000 cycles into a frame: the 325 bit times before the write counted
+ok a byte written to HcInterruptDisable's top lane: MIE only, the other enables stay
+ok a byte written to HcInterruptEnable's low lane sets its bit
+ok a byte written to HcInterruptStatus's lane 1 clears nothing of lane 0
+ok and to lane 0, its bit
+ok a port's upper half read by 16 bits: ConnectStatusChange
+ok a byte written to HcHCCA's lane 2: the other lanes stay
+ok a halfword written to HcControl: USBOPERATIONAL
+ok none counted as not modelled
+ok a control TD in the IOP's RAM, no device: DEVICENOTRESPONDING, retired, its ED halted, on the done queue
+ok a frame later: HccaDoneHead in the IOP's RAM, WritebackDoneHead, line 22
+ok the HCCA through the RAM's mirror at 200000h
+ok an HCCA past 800000h is no memory: UnrecoverableError, no further frame
+ok the IOP's reset resets the controller
+[exit 0]

@@ -18,7 +18,8 @@
 ;;;;
 ;;;; Each counter is brought up to the IOP's clock when read, written or due:
 ;;;; each has the IOP cycle of its next interrupt, and the run loop raises the
-;;;; lines at the first one (IOP-RUN).
+;;;; lines at the first one (IOP-RUN). The SPU2's and the USB controller's next
+;;;; events (spu2io.lisp, usb.lisp) are due the same way.
 
 (in-package :sys.ps2)
 
@@ -61,7 +62,7 @@
   (let ((w +rcnt-never+))
     (declare (type (unsigned-byte 64) w))
     (dotimes (i 6) (setq w (min w (aref *icnt-event* i))))
-    (setq *icnt-next* (min w *spu2-event*)))
+    (setq *icnt-next* (min w *spu2-event* *usb-event*)))
   nil)
 
 (defun icnt-sync (i)
@@ -91,6 +92,7 @@
       (icnt-sync i)
       (icnt-schedule i)))
   (when (<= *spu2-event* *iop-cycles*) (iop-spu2-sync))
+  (when (<= *usb-event* *iop-cycles*) (iop-usb-sync))
   nil)
 
 (defun icnt-index (p)

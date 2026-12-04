@@ -267,7 +267,14 @@ they belong to.
   DMA's end: interruptDMA4/7), `defs.h` (the port's write: TSA steps
   and wraps in 20 bits), `regs.h`. Where src/dev/spu2 does not follow
   it (a DMA here moves its data at once and meets IRQA at any of its
-  halfwords; the pace of AutoDMA's halves), the file says so.
+  halfwords; the pace of AutoDMA's halves), the file says so. For the USB
+  host controller (src/dev/ohci, src/sys/ps2/usb.lisp), of the same
+  commit and read the same way: `pcsx2/USB/USB.cpp` (an OHCI at
+  1F801600h with two ports; an access narrower than a word dropped),
+  `pcsx2/USB/qemu-usb/usb-ohci.cpp` and `USBinternal.h` (QEMU's OHCI: the
+  root hub's reset values). Where src/dev/ohci reads [OHCI] another way
+  (MIE after a reset, the error count of a retired TD, a TD retired at
+  its third error), the file says so.
 - **[GSUM]** Sony Computer Entertainment Inc. *GS User's Manual*
   (PlayStation 2 developer documentation): the GS's registers, local
   memory, drawing and transfers. *Version not pinned (not on the
@@ -283,6 +290,20 @@ they belong to.
   DMA" (channels 4 and 7) and "IOP Interrupts" (line 9:
   src/sys/ps2/spu2io.lisp). Its "Sound Processing Unit (SPU2)" section
   holds nothing else at this commit.
+  For the USB host controller (src/sys/ps2/usb.lisp): "IOP Interrupts"
+  (line 22) and "IOP DMA" (DPCR2's bits 24-27, channel 'U', "USB DMA,
+  controlled through USB registers"). It does not give the controller's
+  address.
+- **[OHCI]** Compaq, Microsoft, National Semiconductor. *OpenHCI: Open
+  Host Controller Interface Specification for USB*, Release 1.0a,
+  09/14/99 (`hcir1_0a.pdf`, PDF SHA-256
+  `588a27e934e3fd17ade596321d482ffb2269db17576293cd646065abd59f2a98`).
+  The USB host controller of src/dev/ohci: the endpoint and transfer
+  descriptors, the completion codes and the HCCA (chapter 4), the
+  states (5.1.2), the frame interval's toggle (5.4), frames, lists, the
+  done queue and interrupts (chapter 6), the operational registers and
+  the root hub (chapter 7); the sections are cited in the file and in
+  its tests (tests/dev/ohci).
 
 ### AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)
 
@@ -1611,7 +1632,14 @@ code is never translated or copied. Cite the file and the commit.
   transfer through the port, a DMA's BCR and CHCR), `freesd.c` (the
   reset's wait on STATX, the transfer handler's waits on STATX.7 and
   ATTR, Spu2Interrupt's IRQINFO and ATTR.6) and `block.c` (AutoDMA's
-  start by ADMAS).
+  start by ADMAS). For the USB host controller
+  (src/sys/ps2/usb.lisp, tests/sys/ps2/usb.lisp), how usbd drives it:
+  `iop/usb/usbd/src/usbdpriv.h` (the registers' base BF801600h),
+  `hcd.c` (the controller's reset, DPCR2's bit 27, the write to
+  BF801680h, the registers written at the start, the interrupt's
+  handling with MIE disabled and enabled again), `hub_resets.c` (the
+  two ports' resets and their change flags), `usbd_main.c` (the handler
+  of the USB line).
 - **[PS2AUTOTESTS]** ps2autotests,
   https://github.com/unknownbrackets/ps2autotests, commit
   `97469ffbed8631277b94e28d01dabd702aa97ef3` (2019-11-16), ISC. Test

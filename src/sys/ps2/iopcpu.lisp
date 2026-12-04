@@ -17,7 +17,8 @@
 ;;;;               gives it and clears it). The CPU's Cause.IP2 is
 ;;;;               I_STAT & I_MASK /= 0 with I_CTRL set. The DMA controller's
 ;;;;               registers, kept (IOP-DMA-WRITE); the root counters
-;;;;               (iopcnt.lisp); the SIO2 (sio2.lisp). Other registers read 0
+;;;;               (iopcnt.lisp); the SIO2 (sio2.lisp); the USB host
+;;;;               controller (usb.lisp). Other registers read 0
 ;;;;               and keep nothing: counted, and said at --log 1 (TODO: SIF,
 ;;;;               SPU2, CDVD, each with its step)
 ;;;;   #x1FC00000  the boot ROM: absent (the kernel is HLE), reads 0
@@ -134,6 +135,12 @@
                       (8 (mem-write 8 f (logand v #xFF)))
                       (16 (mem-write 16 f (bswap 16 (logand v #xFFFF))))
                       (t (mem-write 32 f (bswap 32 v)))))
+          ;; the USB controller takes a narrower write by its byte lanes (usb.lisp): a word read and written back
+          ;; would clear or set what its set and clear registers hold
+          ((and (>= p #x1F801600) (< p #x1F80165C) (/= bits 32))
+           (let ((sh (* 8 (logand p 3))))
+             (iop-usb-write32 (logand p #xFFFFFFFC) (wrap 32 (ash (ldb (byte bits 0) v) sh))
+                              (wrap 32 (ash (if (= bits 8) #xFF #xFFFF) sh)))))
           ((and (>= p #x1F801000) (< p #x1F810000))
            (if (= bits 32)
                (iop-io-write32 p v)
@@ -228,6 +235,8 @@
         (iop-dma-irq-update))
     (61 (setf (aref *iop-dma* 61) (logior (logand v #xC0FFFFFF) (logand (aref *iop-dma* 61) #x3F000000 (lognot v))))
         (iop-dma-irq-update))
+    ;; DPCR2: bit 27 enables the USB controller's channel (usb.lisp), whose time is brought up to the clock first
+    (60 (iop-usb-sync) (setf (aref *iop-dma* 60) v) (iop-usb-sync))
     (t (setf (aref *iop-dma* i) v)))
   ;; a CHCR with its start bit (24): channels 0-6 at words 2, 6 ... 26, 7-12 at 34, 38 ... 54
   (when (and (logbitp 24 v) (= (logand i 3) 2) (/= i 30) (< i 64))
@@ -253,6 +262,7 @@
          (cond ((< i 65) (aref *iop-dma* i))
                ((< c 6) (icnt-read c (logand p 15)))
                ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-read32 p))
+               ((and (>= p #x1F801600) (< p #x1F80165C)) (iop-usb-read32 p))
                (t (iop-io-unmodelled p 0) 0))))))
 
 (defun iop-io-write32 (p v)
@@ -266,6 +276,7 @@
          (cond ((< i 65) (iop-dma-write i v))
                ((< c 6) (icnt-write c (logand p 15) v))
                ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-write32 p v))
+               ((and (>= p #x1F801600) (< p #x1F80165C)) (iop-usb-write32 p v #xFFFFFFFF))
                (t (iop-io-unmodelled p 1))))))
   nil)
 
@@ -485,6 +496,7 @@
   (icnt-reset)
   (sio2-reset)
   (iop-spu2-reset)
+  (iop-usb-reset)
   ;; the exception vector, #x80000080: j #x1000; nop
   (iop-bus-write 32 #x80 (logior #x08000000 (ash +iop-trap-exception+ -2)))
   (iop-bus-write 32 #x84 0)

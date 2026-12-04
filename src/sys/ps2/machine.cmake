@@ -16,7 +16,8 @@ set(XSPE_MACHINE_AREAS)
 # (src/present) shows the GS's picture (present.lisp)
 set(XSPE_MIPS_BUS ON)
 # the IOP's root counters, a bank of the shared description (src/dev/rcnt); the
-# SPU2 (src/dev/spu2)
-set(XSPE_MACHINE_BASE dev/rcnt dev/spu2)
+# SPU2 (src/dev/spu2); the USB host controller (src/dev/ohci, on the baseline
+# device src/dev/dev)
+set(XSPE_MACHINE_BASE dev/rcnt dev/spu2 dev/dev dev/ohci)
 # the binary only: the picture shown through the presenter, the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

@@ -25,6 +25,7 @@ needed or read.
 | `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
 | `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits), a bank of src/dev/rcnt: their clocks and prescales, gates and interrupt lines; each with its event cycle; counter 5 is the kernel's timer |
 | `spu2io.lisp` | the SPU2 (src/dev/spu2: its registers, 2 MiB of sound RAM, the transfer port, DMA, AutoDMA's buffers, the interrupt at IRQA; no voices and no mixer yet) on the IOP: its registers at `#x1F900000`, the DMA channels 4 and 7, line 9, its clock of 768 IOP cycles a sample |
+| `usb.lisp` | the USB host controller (src/dev/ohci: an OpenHCI one, its registers, root hub with two ports, frames, lists and done queue; no device on a port yet) on the IOP: its registers at `#x1F801600`, line 22, its DMA channel's enable in DPCR2's bit 27 (clear: its clock held), its clock of 125 bit times in 384 IOP cycles |
 | `sio2.lisp` | the IOP's SIO2, the pads' and memory cards' serial port: its registers, the queue of transfers run on its start, bytes by PIO or by the DMA channels 11 and 12 (a block a transfer), the end's interrupt; the ports' devices |
 | `ds2.lisp` | the DualShock 2 on the SIO2's pad ports: its modes (digital, analog, with pressures), config mode and its commands, the host's buttons and sticks |
 | `mcard.lisp` | the 8 MB memory cards on the SIO2's card ports: sectors of 512 + 16 bytes, flash writes and block erases, the terminator, the card's size, SECRMAN's xor step; with --cards, one image file a slot under the fs root |
@@ -128,4 +129,6 @@ the picture is uploaded), bilinear filtering and mipmaps, IPU (MPEG-2
 video), the SPU2's voices, effects and mixer and so all sound (its
 registers, RAM and transfers are there, `spu2io.lisp`), the CDVD's
 timing, memory card files on the host, event flags, VU pipelines and
-VIF stalls, DMAC stall control and MFIFO, bus timing, the IOP in LLE.
+VIF stalls, DMAC stall control and MFIFO, bus timing, the IOP in LLE,
+USB devices (the host controller is there with nothing on its ports,
+`usb.lisp`).

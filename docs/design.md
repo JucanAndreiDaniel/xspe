@@ -73,7 +73,8 @@ by what things are, not by the PS3:
   its firmware (HLE) and its loader. `src/lib` has the formats any machine
   may use (ELF, ISO 9660, AES, inflate, SHA-1); `src/dev` the devices
   machines share, each described once and instantiated by each machine
-  (`src/dev/rcnt`, the root counters of the PS1 and of the PS2's IOP). The PS3 is the first; the
+  (`src/dev/rcnt`, the root counters of the PS1 and of the PS2's IOP; `src/dev/ohci`, a USB host
+  controller, the PS2's IOP's). The PS3 is the first; the
   PS1 (`-DXSPE_MACHINE=ps1`, src/sys/ps1/README.md) the second: its
   `machine.cmake` routes the R3000A's memory accesses through its memory
   map (the `mips-bus` switch) and runs its guests interpreted (`interp`),
@@ -258,6 +259,9 @@ src/dev/rcnt      root counters described once, a bank the PS1 and the PS2's IOP
 src/dev/spu       the voices of the PlayStation sound chips described once (ADPCM, interpolation, ADSR,
                   pitch, noise), a bank of 24 the PS1's SPU makes; the registers, the RAM and the mix
                   stay the chip's. Its files are XSPE_DEV_SPU: XSPE_SPU is the Cell's SPU (src/isa/spu)
+src/dev/ohci      an OpenHCI USB host controller on the baseline device (src/dev/dev), no device on its
+                  ports yet; the PS2 maps one for its IOP (its XSPE_MACHINE_BASE), and gives it its
+                  memory, its clock in bit times and its interrupt line
 src/present       the presenter: the abstract graphics state as Vulkan commands, shown
 src/isel          instruction selection: the generic matcher, pair front-ends
 src/rec           the recompiler (x86-64 host): the core, pair glue

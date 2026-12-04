@@ -7,7 +7,7 @@
 # memory map, src/isa/mips/bus.lisp, which XSPE_MIPS then holds).
 if(XSPE_MACHINE STREQUAL "ps2")
 set(ps2_t ${CMAKE_CURRENT_LIST_DIR})
-set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_RCNT} ${XSPE_SPU2} ${XSPE_PS2})
+set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_RCNT} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2})
 # lowered: the evaluator is too slow for programs of thousands of instructions
 xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
 # FILEIO's writes: the TTY's descriptors print, a disc file takes none (#121)
@@ -56,6 +56,8 @@ xspe_eval_test(ps2_mcard ${ps2_files} ${ps2_t}/mcard.lisp)
 xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 # the SPU2 on the bus, its DMA channels 4 and 7, its line 9 and its clock
 xspe_eval_test(ps2_spu2 ${ps2_files} ${ps2_t}/spu2.lisp)
+# the USB host controller on the bus, its line 22, its channel's enable in DPCR2 and its clock
+xspe_eval_test(ps2_usb ${ps2_files} ${ps2_t}/usb.lisp)
 # dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman, called as imports
 xspe_eval_test(ps2_iopk2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopk2.lisp)
 
