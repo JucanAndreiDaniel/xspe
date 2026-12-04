@@ -185,7 +185,7 @@
 (defmacro a32 (i) `(ram-read32 (+ args (* 4 ,i))))
 (defmacro r32 (i v) `(unless (or (= ret 0) (< ret-size (* 4 (+ ,i 1)))) (ram-write32 (+ ret (* 4 ,i)) (wrap 32 ,v))))
 
-;; open files of fileio: their disc sector, size and position
+;; open files of fileio: their disc sector, size and position; *FD-USED* 1 a disc file, 2 the TTY (tty:)
 (declaim (type (simple-array (unsigned-byte 32) (32)) *fd-lba* *fd-size* *fd-pos*)
          (type (simple-array (unsigned-byte 8) (32)) *fd-used*))
 (defparameter *fd-lba* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -195,33 +195,46 @@
 
 (defun iop-fileio (fn args ret ret-size)
   "FILEIO (#x80000001), the old protocol (Play!'s FileIoHandler1000): 0 open(flags, name), 1
-   close(fd), 2 read(fd, ee buffer, size), 3 write, 4 lseek(fd, offset, whence), 12 getstat
-   (stat, name) -> 1 (answered)"
+   close(fd), 2 read(fd, ee buffer, size), 3 write(fd, ee buffer, size), 4 lseek(fd, offset, whence),
+   12 getstat (stat, name) -> 1 (answered). Descriptors 1 and 2, and those of tty:, are the TTY: a
+   write's bytes go to the console as they are, as the PS3's sys_tty_write does; a disc file takes
+   no write (-5, EIO, as [PS2SDK] cdvdman.c's cdrom device answers one)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (case fn
     (0 (let ((name (+ args 4)))
-         (if (and (= (ram-read8 name) 99) (= (cd-lookup name (cstr-len name 256)) 0))   ; "c"drom0:
+         (if (bytes= name "tty")                                                       ; tty:, tty0:
              (let ((fd 0))
                (declare (type (unsigned-byte 32) fd))
                (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
-               (if (= fd 0)
-                   (r32 0 -24)
-                   (progn (setf (aref *fd-used* fd) 1 (aref *fd-lba* fd) *iso-file-lba* (aref *fd-size* fd) *iso-file-size*
-                                (aref *fd-pos* fd) 0)
-                          (when (>= *kern-log* 1) (say 0 "fileio: open " (text name (cstr-len name 256)) " -> " (udec fd)))
-                          (r32 0 fd))))
-             (progn
-               (when (>= *kern-log* 1) (say 0 "fileio: cannot open " (text name (cstr-len name 256))))
-               (r32 0 -2)))))
+               (if (= fd 0) (r32 0 -24) (progn (setf (aref *fd-used* fd) 2) (r32 0 fd))))
+             (if (and (= (ram-read8 name) 99) (= (cd-lookup name (cstr-len name 256)) 0))   ; "c"drom0:
+                 (let ((fd 0))
+                   (declare (type (unsigned-byte 32) fd))
+                   (loop for i from 3 below 32 do (when (= (aref *fd-used* i) 0) (setq fd i) (return)))
+                   (if (= fd 0)
+                       (r32 0 -24)
+                       (progn (setf (aref *fd-used* fd) 1 (aref *fd-lba* fd) *iso-file-lba* (aref *fd-size* fd) *iso-file-size*
+                                    (aref *fd-pos* fd) 0)
+                              (when (>= *kern-log* 1) (say 0 "fileio: open " (text name (cstr-len name 256)) " -> " (udec fd)))
+                              (r32 0 fd))))
+                 (progn
+                   (when (>= *kern-log* 1) (say 0 "fileio: cannot open " (text name (cstr-len name 256))))
+                   (r32 0 -2))))))
     (1 (let ((fd (logand (a32 0) 31))) (setf (aref *fd-used* fd) 0) (r32 0 0)))
     (2 (let* ((fd (logand (a32 0) 31)) (buf (ee-addr (a32 1))) (size (a32 2)))
-         (if (= (aref *fd-used* fd) 0)
-             (r32 0 -9)
-             (let ((n (min size (- (aref *fd-size* fd) (min (aref *fd-pos* fd) (aref *fd-size* fd))))))
-               (cd-read-bytes (aref *fd-lba* fd) (aref *fd-pos* fd) n buf)
-               (setf (aref *fd-pos* fd) (+ (aref *fd-pos* fd) n))
-               (r32 0 n)))))
-    (3 (r32 0 (a32 2)))
+         (cond
+           ((= (aref *fd-used* fd) 0) (r32 0 -9))
+           ((= (aref *fd-used* fd) 2) (r32 0 0))                                          ; the TTY: nothing to read
+           (t (let ((n (min size (- (aref *fd-size* fd) (min (aref *fd-pos* fd) (aref *fd-size* fd))))))
+                (cd-read-bytes (aref *fd-lba* fd) (aref *fd-pos* fd) n buf)
+                (setf (aref *fd-pos* fd) (+ (aref *fd-pos* fd) n))
+                (r32 0 n))))))
+    (3 (let* ((fd (logand (a32 0) 31)) (buf (ee-addr (a32 1))) (size (a32 2)))
+         (cond ((or (= fd 1) (= fd 2) (= (aref *fd-used* fd) 2))
+                (unless (or (= buf 0) (= size 0)) (host-write-bytes buf size))
+                (r32 0 size))
+               ((= (aref *fd-used* fd) 0) (r32 0 -9))
+               (t (r32 0 -5)))))
     (4 (let* ((fd (logand (a32 0) 31)) (off (sext 32 (a32 1))) (whence (a32 2))
               (base (case whence (0 0) (1 (aref *fd-pos* fd)) (t (aref *fd-size* fd)))))
          (setf (aref *fd-pos* fd) (wrap 32 (max 0 (+ base off))))

@@ -8,6 +8,8 @@ set(ps2_t ${CMAKE_CURRENT_LIST_DIR})
 set(ps2_files ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU} ${XSPE_PS2})
 # lowered: the evaluator is too slow for programs of thousands of instructions
 xspe_lower_test(ps2_kern ${ps2_files} ${ps2_t}/kern.lisp)
+# FILEIO's writes: the TTY's descriptors print, a disc file takes none (#121)
+xspe_eval_test(ps2_fileio ${ps2_files} ${ps2_t}/fileio.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)
