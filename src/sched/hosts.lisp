@@ -1,7 +1,7 @@
 ;;;; hosts.lisp - the host interfaces of the thread machinery: host threads, the machine lock, waits.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Only a build with XSPE_THREADS=host calls these (host.lisp). Each guest
+;;;; Only a run on host threads calls these (host.lisp). Each guest
 ;;;; thread is then a host thread, and one machine lock guards the kernel and
 ;;;; HLE state: a guest thread takes it for each call (an SVC, a syscall, an
 ;;;; HLE function) and lets it go while it runs guest code.
