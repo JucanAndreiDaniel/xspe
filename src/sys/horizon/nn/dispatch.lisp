@@ -326,6 +326,7 @@
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (alloc-reset)                                                         ; the allocator's window empty
   (libc-reset)                                                          ; strtok at no string
+  (libc-num-reset)                                                      ; rand at its first seed
   (dotimes (m *mod-count*)
     (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
     (let ((base (aref *mod-base* m)))

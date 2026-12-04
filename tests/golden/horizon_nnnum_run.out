@@ -1,0 +1,83 @@
+hooks: 35 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+sites                                        0000000023
+  no original                                0000000000
+stop                                         0000000006
+isalnum                                      1110000000
+isalpha                                      0110000000
+isblank                                      0001100000
+iscntrl                                      0000101000
+isdigit                                      1000000000
+isgraph                                      1110010000
+islower                                      0010000000
+isprint                                      1111010000
+ispunct                                      0000010000
+isspace                                      0001100000
+isupper                                      0100000000
+isxdigit                                     1010000000
+tolower('G')                                 103
+tolower(EOF)                                 -1
+tolower('[')                                 91
+toupper('f')                                 70
+toupper(0x141)                               321
+atoi("  -123abc")                            -123
+atoi("+42")                                  42
+atoi("2147483648")                           -2147483648
+atol("-9223372036854775808")                 -9223372036854775808
+atoll("\t\n 77")                             77
+strtol(" -0x1A", &end, 0)                    -26
+  end                                        +6
+strtol("0x", &end, 0)                        0
+  end                                        +1
+strtol("0x", &end, 16)                       0
+  end                                        +1
+strtol("0778", &end, 0)                      63
+  end                                        +3
+strtol("zz", &end, 36)                       1295
+  end                                        +2
+strtol("  +", &end, 10)                      0
+  end                                        +0
+strtol("9223372036854775807", &end, 10)      9223372036854775807
+  end                                        +19
+strtol("-9223372036854775808", &end, 10)     -9223372036854775808
+  end                                        +20
+strtol("9223372036854775808", &end, 10)      119
+  end                                        NULL
+strtol("1", &end, 1)                         119
+  end                                        NULL
+strtoul("18446744073709551615", &end, 10)    18446744073709551615
+  end                                        +20
+strtoul("18446744073709551616", &end, 10)    119
+  end                                        NULL
+strtoll("-12", &end, 10)                     -12
+  end                                        +3
+strtoull("FFFFFFFFFFFFFFFF", &end, 16)       18446744073709551615
+  end                                        +16
+strtoull("0X10", &end, 16)                   16
+  end                                        +4
+strtoul("-1", 0, 10)                         18446744073709551615
+div(7, -2)                                   00000001FFFFFFFD
+div(5, 0)                                    0000000500000000
+div(-2147483648, -1)                         0000000080000000
+ldiv(-7, 2): quot                            -3
+ldiv(-7, 2): rem                             -1
+ldiv(-9223372036854775808, -1): quot         -9223372036854775808
+ldiv(-9223372036854775808, -1): rem          0
+abs(-5)                                      5
+abs(INT_MIN)                                 -2147483648
+labs(-7)                                     7
+llabs(LLONG_MIN)                             -9223372036854775808
+ffs(0)                                       0
+ffs(0x80)                                    8
+ffs(INT_MIN)                                 32
+ffsl(1 << 40)                                41
+htonl(0x12345678)                            0000000078563412
+ntohl(0x12345678)                            0000000078563412
+htons(0xABCD1234)                            0000000000003412
+ntohs(0x1234)                                0000000000003412
+rand() first                                 0
+rand() second                                740882966
+rand() after srand(1)                        0
+rand() after srand(0)                        2049033599
+rand_r(&seed), seed 1                        1993684161
+rand_r(&seed) again                          1388323688
+[exit 0]

@@ -22,6 +22,7 @@ whose `horizon-boot` installs the hooks.
 | `alloc.lisp` | alloc: malloc, calloc, realloc, free, aligned_alloc, memalign, posix_memalign, strdup, strndup, every operator delete, and the SDK heap's GetSizeOf, Free, FreeWithSize, Realloc and Shrink for a block of malloc's: a block of a power of two, with a header, in the window `+alloc-lo+` to `+alloc-hi+` (params.lisp). A pointer from outside the window, or with no live header, goes to the function's own code; a second free is refused and counted |
 | `libc.lisp` | libc: memcpy and memmove (one body, memmove's: the source's bytes as they were before the copy, also when the ranges overlap), memset (the value's low 8 bits) |
 | `libcstr.lisp` | libc_str: the string and memory functions (memcmp, memchr, memset_s, the str* functions, strtok and strtok_r), as the SDK's musl does them in the C locale: a comparison gives the difference of the first bytes that differ |
+| `libcnum.lisp` | libc_str: the character classes, tolower and toupper, atoi and its kin, strtol and its kin (errno's cases run the function's own code), abs, div and ldiv, ffs, htonl and htons, rand, srand and rand_r, as musl does them in the C locale |
 | `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install; the trap |
 
 ## The mechanism
@@ -45,7 +46,8 @@ no body here (`*hook-undescribed*`: its own code runs), a second symbol of
 a hooked function (`*hook-aliases*`), a site with no original
 (`*hook-no-original*`), more than 1024 sites (`*hook-full*`).
 
-Not ported yet: operator new and the other declarations with a check line
+Not ported yet: qsort and bsearch (a body cannot call the program's
+comparison function yet), operator new and the other declarations with a check line
 (they run their own code), the patterns (`*` in a symbol), the hooks with a float
 argument or result (the A64 description has no FP registers), the hooks
 of a 32-bit program, the families' checks against the module (ScarletNX's
