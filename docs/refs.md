@@ -325,14 +325,19 @@ they belong to.
   Eden's `src/core/hle/service/psc/time/` and `glue/time/manager.cpp`,
   copyright 2026 Eden Emulator Project, 2023 yuzu Emulator Project,
   GPL-2.0-or-later), and `tests/time_service.c`, whose values its test checks.
-  At this commit, `src/nx/hle/services/acc.swipc`,
+  At this commit, `src/nx/hle/services/acc.swipc`, `vi.swipc` and `am.swipc`,
   copied unchanged (below a note) into src/sys/horizon/service and read by swipcgen
   after the three above;
   `src/nx/hle/services/acc.c` and `src/common/utilities/users.c` (the first
   user, the network service account; ported from Eden's
   `src/core/hle/service/acc/acc.cpp`, copyright 2026 Eden Emulator Project,
   2018 yuzu Emulator Project, GPL-2.0-or-later) and `tests/acc_service.c`
-  (src/sys/horizon/service/acc.lisp).
+  (src/sys/horizon/service/acc.lisp);
+  `src/nx/hle/services/am.c` (the proxy, the common state, the
+  controllers, the launch parameter and the storages; ported from Eden's
+  `src/core/hle/service/am/`, copyright 2026 Eden Emulator Project, 2018,
+  2021 and 2024 yuzu Emulator Project, GPL-2.0-or-later) and
+  `tests/am_service.c` (src/sys/horizon/service/am.lisp).
   Horizon's
   file system service (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp):
   at commit `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its

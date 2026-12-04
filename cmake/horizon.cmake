@@ -26,12 +26,14 @@ if(XSPE_SCARLETNX_DIR)
     # the IPC interfaces: the shared types first, then each service's file; then the files xspe keeps of its own
     # (src/sys/horizon/service: the .swipc files that ScarletNX removed when it answered them natively, each as
     # its last commit before the removal had it: fs.swipc, time.swipc, pl.swipc; and copies of the files of the
-    # services that xspe ports, at the commit docs/refs.md [SCARLETNX] names: acc.swipc)
+    # services that xspe ports, at the commit docs/refs.md [SCARLETNX] names: acc.swipc, vi.swipc (am.swipc
+    # names its IHOSBinderDriver), am.swipc)
     add_subdirectory(${PROJECT_SOURCE_DIR}/tools/swipcgen)
     set(XSPE_SWIPCGEN_ARGS --root ${XSPE_SCARLETNX_DIR}/src
         nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc
         --root ${PROJECT_SOURCE_DIR}/src sys/horizon/service/fs.swipc sys/horizon/service/time.swipc
-        sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc CACHE INTERNAL "")
+        sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc
+        sys/horizon/service/vi.swipc sys/horizon/service/am.swipc CACHE INTERNAL "")
     add_custom_target(horizon_ipc_gen
         COMMAND swipcgen -o ${PROJECT_SOURCE_DIR}/src/sys/horizon/ipc/gen/ifaces.lisp ${XSPE_SWIPCGEN_ARGS}
         COMMENT "swipcgen: src/sys/horizon/ipc/gen/ifaces.lisp from ScarletNX's .swipc files"

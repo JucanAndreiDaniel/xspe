@@ -13,9 +13,11 @@
   (fsp-reset)
   (time-reset)
   (acc-reset)
+  (am-reset)
   nil)
 
 (defun obj-freed (o)
   (declare (type u32 o))
   (fsp-obj-freed o)
+  (am-obj-freed o)
   nil)

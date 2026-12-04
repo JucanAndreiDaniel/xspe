@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -1471,3 +1471,1131 @@
    (3 get-result "GetResult" :stub 0 :unsorted 0
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
     :args ())))
+
+(defipc-interface "nn::visrv::sf::IApplicationRootService"
+  :services (("vi:u" #x753A6976))
+  :fallback "stub_ok"
+  :commands
+  ((0 get-display-service-with-workaround "GetDisplayServiceWithWorkaround" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (policy "policy" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))
+   (1 get-display-service "GetDisplayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (policy "policy" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))))
+
+(defipc-interface "nn::visrv::sf::ISystemRootService"
+  :services (("vi:s" #x733A6976))
+  :fallback "stub_ok"
+  :commands
+  ((1 get-display-service "GetDisplayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (policy "policy" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))
+   (3 get-display-service-with-proxy-name-exchange "GetDisplayServiceWithProxyNameExchange" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 12 :tipc-in-size 12 :out-size 0
+    :args (
+     (proxy-name "proxy_name" :in :bytes :size 8 :align 1 :offset 0 :tipc-offset 0 :type "nn::vi::ProxyName")
+     (policy "policy" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))))
+
+(defipc-interface "nn::visrv::sf::IManagerRootService"
+  :services (("vi:m" #x6D3A6976))
+  :fallback "stub_ok"
+  :commands
+  ((2 get-display-service "GetDisplayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (policy "policy" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))
+   (3 get-display-service-with-proxy-name-exchange "GetDisplayServiceWithProxyNameExchange" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 12 :tipc-in-size 12 :out-size 0
+    :args (
+     (proxy-name "proxy_name" :in :bytes :size 8 :align 1 :offset 0 :tipc-offset 0 :type "nn::vi::ProxyName")
+     (policy "policy" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (service "service" :out :object :interface "nn::visrv::sf::IApplicationDisplayService" :index 0)))))
+
+(defipc-interface "nn::visrv::sf::IApplicationDisplayService"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((100 get-relay-service "GetRelayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (service "service" :out :object :interface "nns::hosbinder::IHOSBinderDriver" :index 0)))
+   (101 get-system-display-service "GetSystemDisplayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (service "service" :out :object :interface "nn::visrv::sf::ISystemDisplayService" :index 0)))
+   (102 get-manager-display-service "GetManagerDisplayService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (service "service" :out :object :interface "nn::visrv::sf::IManagerDisplayService" :index 0)))
+   (103 get-indirect-display-transaction-service "GetIndirectDisplayTransactionService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (service "service" :out :object :interface "nns::hosbinder::IHOSBinderDriver" :index 0)))
+   (1000 list-displays "ListDisplays" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (displays "displays" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 96)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (1010 open-display "OpenDisplay" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 64 :tipc-in-size 64 :out-size 8
+    :args (
+     (name "name" :in :bytes :size 64 :align 1 :offset 0 :tipc-offset 0 :type "nn::vi::DisplayName")
+     (display-id "display_id" :out :int :size 8 :signed 0 :offset 0)))
+   (1011 open-default-display "OpenDefaultDisplay" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (display-id "display_id" :out :int :size 8 :signed 0 :offset 0)))
+   (1020 close-display "CloseDisplay" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (1101 set-display-enabled "SetDisplayEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (1102 get-display-resolution "GetDisplayResolution" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 16
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (width "width" :out :int :size 8 :signed 1 :offset 0)
+     (height "height" :out :int :size 8 :signed 1 :offset 8)))
+   (2020 open-layer "OpenLayer" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 80 :tipc-in-size 80 :out-size 8
+    :args (
+     (display-name "display_name" :in :bytes :size 64 :align 1 :offset 0 :tipc-offset 0 :type "nn::vi::DisplayName")
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 64 :tipc-offset 64)
+     (aruid "aruid" :in :aruid :size 8 :offset 72 :tipc-offset 72)
+     (native-window "native_window" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (native-window-size "native_window_size" :out :int :size 8 :signed 1 :offset 0)))
+   (2021 close-layer "CloseLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (2030 create-stray-layer "CreateStrayLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (layer-flags "layer_flags" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (native-window "native_window" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (layer-id "layer_id" :out :int :size 8 :signed 0 :offset 0)
+     (native-window-size "native_window_size" :out :int :size 8 :signed 1 :offset 8)))
+   (2031 destroy-stray-layer "DestroyStrayLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (2101 set-layer-scaling-mode "SetLayerScalingMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (scaling-mode "scaling_mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (2102 convert-scaling-mode "ConvertScalingMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 8
+    :args (
+     (mode "mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (converted "converted" :out :int :size 8 :signed 0 :offset 0)))
+   (2450 get-indirect-layer-image-map "GetIndirectLayerImageMap" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 16
+    :args (
+     (width "width" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (height "height" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (consumer-handle "consumer_handle" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (aruid "aruid" :in :aruid :size 8 :offset 24 :tipc-offset 24)
+     (image "image" :in :buffer :list :b :index 0 :attr #x46 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)
+     (stride "stride" :out :int :size 8 :signed 1 :offset 8)))
+   (2451 get-indirect-layer-image-crop-map "GetIndirectLayerImageCropMap" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 48 :tipc-in-size 48 :out-size 16
+    :args (
+     (x "x" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (y "y" :in :float :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (width "width" :in :float :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (height "height" :in :float :size 4 :signed 0 :offset 12 :tipc-offset 12)
+     (image-width "image_width" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (image-height "image_height" :in :int :size 8 :signed 1 :offset 24 :tipc-offset 24)
+     (consumer-handle "consumer_handle" :in :int :size 8 :signed 0 :offset 32 :tipc-offset 32)
+     (aruid "aruid" :in :aruid :size 8 :offset 40 :tipc-offset 40)
+     (image "image" :in :buffer :list :b :index 0 :attr #x46 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)
+     (stride "stride" :out :int :size 8 :signed 1 :offset 8)))
+   (2460 get-indirect-layer-image-required-memory-info "GetIndirectLayerImageRequiredMemoryInfo" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (width "width" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (height "height" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)
+     (alignment "alignment" :out :int :size 8 :signed 1 :offset 8)))
+   (5202 get-display-vsync-event "GetDisplayVsyncEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (5203 get-display-vsync-event-for-debug "GetDisplayVsyncEventForDebug" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::visrv::sf::ISystemDisplayService"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((1200 get-z-order-count-min "GetZOrderCountMin" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (1202 get-z-order-count-max "GetZOrderCountMax" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (1203 get-display-logical-resolution "GetDisplayLogicalResolution" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (width "width" :out :int :size 4 :signed 1 :offset 0)
+     (height "height" :out :int :size 4 :signed 1 :offset 4)))
+   (3200 get-display-mode "GetDisplayMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 16
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (mode "mode" :out :bytes :size 16 :align 4 :offset 0 :type "nn::vi::DisplayModeInfo")))))
+
+(defipc-interface "nn::visrv::sf::IManagerDisplayService"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((2010 create-managed-layer "CreateManagedLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 8
+    :args (
+     (layer-flags "layer_flags" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (aruid "aruid" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16 :type "nn::applet::AppletResourceUserId")
+     (layer-id "layer_id" :out :int :size 8 :signed 0 :offset 0)))
+   (2300 acquire-layer-texture-presenting-event "AcquireLayerTexturePresentingEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (2302 get-display-hotplug-event "GetDisplayHotplugEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (2303 get-display-mode-changed-event "GetDisplayModeChangedEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (display-id "display_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (6002 set-layer-visibility "SetLayerVisibility" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (visible "visible" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (layer-id "layer_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))))
+
+(defipc-interface "nns::hosbinder::IHOSBinderDriver"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 transact-parcel "TransactParcel" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 12 :tipc-in-size 12 :out-size 0
+    :args (
+     (binder-id "binder_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (code "code" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (parcel "parcel" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (reply "reply" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (flags "flags" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)))
+   (1 adjust-refcount "AdjustRefcount" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 12 :tipc-in-size 12 :out-size 0
+    :args (
+     (binder-id "binder_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (add-value "add_value" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (type "type" :in :int :size 4 :signed 1 :offset 8 :tipc-offset 8)))
+   (2 get-native-handle "GetNativeHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (binder-id "binder_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (type-id "type_id" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (event "event" :out :handle :move 0 :index 0)))
+   (3 transact-parcel-auto "TransactParcelAuto" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 1 :ncopy 0 :in-objs 0 :in-size 12 :tipc-in-size 12 :out-size 0
+    :args (
+     (binder-id "binder_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (code "code" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (parcel "parcel" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (reply "reply" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (flags "flags" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)))))
+
+(defipc-interface "nn::am::service::IApplicationProxyService"
+  :services (("appletOE" #x454F74656C707061))
+  :fallback "stub_ok"
+  :commands
+  ((0 open-application-proxy "OpenApplicationProxy" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (process "process" :in :handle :move 0 :index 0)
+     (proxy "proxy" :out :object :interface "nn::am::service::IApplicationProxy" :index 0)))
+   (10 open-application-proxy2 "OpenApplicationProxy2" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 4 :out-size 0
+    :args (
+     (version "version" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (pid "pid" :in :pid :size 8 :offset 8)
+     (process "process" :in :handle :move 0 :index 0)
+     (proxy "proxy" :out :object :interface "nn::am::service::IApplicationProxy" :index 0)))))
+
+(defipc-interface "nn::am::service::IAllSystemAppletProxiesService"
+  :services (("appletAE" #x454174656C707061))
+  :fallback "stub_ok"
+  :commands
+  ((350 open-system-application-proxy "OpenSystemApplicationProxy" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (process "process" :in :handle :move 0 :index 0)
+     (proxy "proxy" :out :object :interface "nn::am::service::IApplicationProxy" :index 0)))))
+
+(defipc-interface "nn::am::service::IApplicationProxy"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-common-state-getter "GetCommonStateGetter" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (getter "getter" :out :object :interface "nn::am::service::ICommonStateGetter" :index 0)))
+   (1 get-self-controller "GetSelfController" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (controller "controller" :out :object :interface "nn::am::service::ISelfController" :index 0)))
+   (2 get-window-controller "GetWindowController" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (controller "controller" :out :object :interface "nn::am::service::IWindowController" :index 0)))
+   (3 get-audio-controller "GetAudioController" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (controller "controller" :out :object :interface "nn::am::service::IAudioController" :index 0)))
+   (4 get-display-controller "GetDisplayController" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (controller "controller" :out :object :interface "nn::am::service::IDisplayController" :index 0)))
+   (10 get-process-winding-controller "GetProcessWindingController" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (controller "controller" :out :object :interface "nn::am::service::IProcessWindingController" :index 0)))
+   (11 get-library-applet-creator "GetLibraryAppletCreator" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (creator "creator" :out :object :interface "nn::am::service::ILibraryAppletCreator" :index 0)))
+   (20 get-application-functions "GetApplicationFunctions" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (functions "functions" :out :object :interface "nn::am::service::IApplicationFunctions" :index 0)))
+   (40 get-performance-functions "GetPerformanceFunctions" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (functions "functions" :out :object :interface "nn::am::service::IPerformanceFunctions" :index 0)))
+   (60 get-graphics-scaling-parameters-functions "GetGraphicsScalingParametersFunctions" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (functions "functions" :out :object :interface "nn::am::service::IGraphicsScalingParametersFunctions" :index 0)))
+   (1000 get-debug-functions "GetDebugFunctions" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (functions "functions" :out :object :interface "nn::am::service::IDebugFunctions" :index 0)))))
+
+(defipc-interface "nn::am::service::ICommonStateGetter"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-event-handle "GetEventHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (1 receive-message "ReceiveMessage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (message "message" :out :int :size 4 :signed 0 :offset 0 :type "nn::am::AppletMessage")))
+   (2 get-this-applet-kind "GetThisAppletKind" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (kind "kind" :out :int :size 8 :signed 0 :offset 0 :type "nn::am::service::AppletKind")))
+   (5 get-operation-mode "GetOperationMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (mode "mode" :out :int :size 1 :signed 0 :offset 0)))
+   (6 get-performance-mode "GetPerformanceMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (mode "mode" :out :int :size 4 :signed 0 :offset 0)))
+   (8 get-boot-mode "GetBootMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (mode "mode" :out :int :size 1 :signed 0 :offset 0)))
+   (9 get-current-focus-state "GetCurrentFocusState" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (state "state" :out :int :size 1 :signed 0 :offset 0)))
+   (10 request-to-acquire-sleep-lock "RequestToAcquireSleepLock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (11 release-sleep-lock "ReleaseSleepLock" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (12 release-sleep-lock-transiently "ReleaseSleepLockTransiently" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (13 get-acquired-sleep-lock-event "GetAcquiredSleepLockEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (30 get-home-button-reader-lock-accessor "GetHomeButtonReaderLockAccessor" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (accessor "accessor" :out :object :interface "nn::am::service::ILockAccessor" :index 0)))
+   (31 get-reader-lock-accessor-ex "GetReaderLockAccessorEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (button-type "button_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (accessor "accessor" :out :object :interface "nn::am::service::ILockAccessor" :index 0)))
+   (32 get-writer-lock-accessor-ex "GetWriterLockAccessorEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (button-type "button_type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (accessor "accessor" :out :object :interface "nn::am::service::ILockAccessor" :index 0)))
+   (50 is-vr-mode-enabled "IsVrModeEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (51 set-vr-mode-enabled "SetVrModeEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (52 set-lcd-backligh-off-enabled "SetLcdBacklighOffEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (53 begin-vr-mode-ex "BeginVrModeEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (54 end-vr-mode-ex "EndVrModeEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (55 is-in-controller-firmware-update-section "IsInControllerFirmwareUpdateSection" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (in-section "in_section" :out :bool :size 1 :signed 0 :offset 0)))
+   (59 set-vr-position-for-debug "SetVrPositionForDebug" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (x "x" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (y "y" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (width "width" :in :int :size 4 :signed 1 :offset 8 :tipc-offset 8)
+     (height "height" :in :int :size 4 :signed 1 :offset 12 :tipc-offset 12)))
+   (60 get-default-display-resolution "GetDefaultDisplayResolution" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (width "width" :out :int :size 4 :signed 1 :offset 0)
+     (height "height" :out :int :size 4 :signed 1 :offset 4)))
+   (61 get-default-display-resolution-change-event "GetDefaultDisplayResolutionChangeEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (62 get-hdcp-authentication-state "GetHdcpAuthenticationState" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (state "state" :out :int :size 4 :signed 1 :offset 0)))
+   (63 get-hdcp-authentication-state-change-event "GetHdcpAuthenticationStateChangeEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (66 set-cpu-boost-mode "SetCpuBoostMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (mode "mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (67 cancel-cpu-boost-mode "CancelCpuBoostMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (68 get-built-in-display-type "GetBuiltInDisplayType" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (type "type" :out :int :size 4 :signed 1 :offset 0)))
+   (91 get-current-performance-configuration "GetCurrentPerformanceConfiguration" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (configuration "configuration" :out :int :size 4 :signed 0 :offset 0)))
+   (130 enable-startup-logo-disappeared-message "EnableStartupLogoDisappearedMessage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (300 get-settings-platform-region "GetSettingsPlatformRegion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (region "region" :out :int :size 4 :signed 0 :offset 0)))
+   (900 set-request-exit-to-library-applet-at-execute-next-program-enabled "SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1000 begin-vr-mode3d "BeginVrMode3d" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1001 end-vr-mode3d "EndVrMode3d" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1002 is-vr-mode-enabled3d "IsVrModeEnabled3d" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::am::service::ILockAccessor"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((1 try-lock "TryLock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 4
+    :args (
+     (return-handle "return_handle" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (is-locked "is_locked" :out :bool :size 1 :signed 0 :offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (2 unlock "Unlock" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (3 get-event "GetEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (4 is-locked "IsLocked" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (is-locked "is_locked" :out :bool :size 1 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::am::service::ISelfController"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 exit "Exit" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1 lock-exit "LockExit" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (2 unlock-exit "UnlockExit" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (3 enter-fatal-section "EnterFatalSection" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (4 leave-fatal-section "LeaveFatalSection" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (9 get-library-applet-launchable-event "GetLibraryAppletLaunchableEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (10 set-screen-shot-permission "SetScreenShotPermission" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (permission "permission" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (11 set-operation-mode-changed-notification "SetOperationModeChangedNotification" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (12 set-performance-mode-changed-notification "SetPerformanceModeChangedNotification" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (13 set-focus-handling-mode "SetFocusHandlingMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 3 :tipc-in-size 3 :out-size 0
+    :args (
+     (notify "notify" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (background "background" :in :bool :size 1 :signed 0 :offset 1 :tipc-offset 1)
+     (suspend "suspend" :in :bool :size 1 :signed 0 :offset 2 :tipc-offset 2)))
+   (14 set-restart-message-enabled "SetRestartMessageEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (16 set-out-of-focus-suspending-enabled "SetOutOfFocusSuspendingEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (19 set-album-image-orientation "SetAlbumImageOrientation" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (orientation "orientation" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (40 create-managed-display-layer "CreateManagedDisplayLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (layer-id "layer_id" :out :int :size 8 :signed 0 :offset 0)))
+   (41 is-system-buffer-sharing-enabled "IsSystemBufferSharingEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (44 create-managed-display-separable-layer "CreateManagedDisplaySeparableLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (layer-id "layer_id" :out :int :size 8 :signed 0 :offset 0)
+     (recording-layer-id "recording_layer_id" :out :int :size 8 :signed 0 :offset 8)))
+   (62 set-idle-time-detection-extension "SetIdleTimeDetectionExtension" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (extension "extension" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (63 get-idle-time-detection-extension "GetIdleTimeDetectionExtension" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (extension "extension" :out :int :size 4 :signed 0 :offset 0)))
+   (68 set-auto-sleep-disabled "SetAutoSleepDisabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (disabled "disabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (69 is-auto-sleep-disabled "IsAutoSleepDisabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (disabled "disabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (90 get-accumulated-suspended-tick-value "GetAccumulatedSuspendedTickValue" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (tick "tick" :out :int :size 8 :signed 0 :offset 0)))
+   (91 get-accumulated-suspended-tick-changed-event "GetAccumulatedSuspendedTickChangedEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (100 set-album-image-taken-notification-enabled "SetAlbumImageTakenNotificationEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (110 set-application-album-user-data "SetApplicationAlbumUserData" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (data "data" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)))
+   (120 save-current-screenshot "SaveCurrentScreenshot" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (option "option" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)))
+   (2000 get-graphics-supervisor "GetGraphicsSupervisor" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (session "session" :out :handle :move 0 :index 0)))
+   (2400 set-rtc-screen-sharing-audio-enabled "SetRtcScreenSharingAudioEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))))
+
+(defipc-interface "nn::am::service::IWindowController"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((1 get-applet-resource-user-id "GetAppletResourceUserId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (aruid "aruid" :out :int :size 8 :signed 0 :offset 0 :type "nn::applet::AppletResourceUserId")))
+   (10 acquire-foreground-rights "AcquireForegroundRights" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (11 release-foreground-rights "ReleaseForegroundRights" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (12 reject-to-change-into-background "RejectToChangeIntoBackground" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())))
+
+(defipc-interface "nn::am::service::IAudioController"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 set-expected-master-volume "SetExpectedMasterVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (main-volume "main_volume" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (library-volume "library_volume" :in :float :size 4 :signed 0 :offset 4 :tipc-offset 4)))
+   (1 get-main-applet-expected-master-volume "GetMainAppletExpectedMasterVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (volume "volume" :out :float :size 4 :signed 0 :offset 0)))
+   (2 get-library-applet-expected-master-volume "GetLibraryAppletExpectedMasterVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (volume "volume" :out :float :size 4 :signed 0 :offset 0)))
+   (3 change-main-applet-master-volume "ChangeMainAppletMasterVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (volume "volume" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (fade-time-ns "fade_time_ns" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)))
+   (4 set-transparent-volume-rate "SetTransparentVolumeRate" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (rate "rate" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)))))
+
+(defipc-interface "nn::am::service::IDisplayController"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::am::service::IPerformanceFunctions"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::am::service::IProcessWindingController"
+  :services ()
+  :fallback "quiet_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::am::service::IDebugFunctions"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::am::service::IGraphicsScalingParametersFunctions"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((10 get-graphics-scaling-parameters "GetGraphicsScalingParameters" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 12
+    :args (
+     (graphics-scale "graphics_scale" :out :int :size 4 :signed 0 :offset 0)
+     (screen-ratio-numerator "screen_ratio_numerator" :out :int :size 4 :signed 0 :offset 4)
+     (screen-ratio-denominator "screen_ratio_denominator" :out :int :size 4 :signed 0 :offset 8)))
+   (1050 set-graphics-scale-changed-notification-enabled "SetGraphicsScaleChangedNotificationEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))))
+
+(defipc-interface "nn::am::service::IApplicationFunctions"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((1 pop-launch-parameter "PopLaunchParameter" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (kind "kind" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (20 ensure-save-data "EnsureSaveData" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 8
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (required-size "required_size" :out :int :size 8 :signed 0 :offset 0)))
+   (21 get-desired-language "GetDesiredLanguage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (code "code" :out :bytes :size 8 :align 1 :offset 0 :type "nn::settings::LanguageCode")))
+   (22 set-terminate-result "SetTerminateResult" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (result "result" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (23 get-display-version "GetDisplayVersion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (version "version" :out :bytes :size 16 :align 1 :offset 0 :type "nn::oe::DisplayVersion")))
+   (25 extend-save-data "ExtendSaveData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 40 :tipc-in-size 40 :out-size 8
+    :args (
+     (type "type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 8 :tipc-offset 8 :type "nn::account::Uid")
+     (normal-size "normal_size" :in :int :size 8 :signed 1 :offset 24 :tipc-offset 24)
+     (journal-size "journal_size" :in :int :size 8 :signed 1 :offset 32 :tipc-offset 32)
+     (required-size "required_size" :out :int :size 8 :signed 1 :offset 0)))
+   (26 get-save-data-size "GetSaveDataSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 16
+    :args (
+     (type "type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 8 :tipc-offset 8 :type "nn::account::Uid")
+     (normal-size "normal_size" :out :int :size 8 :signed 1 :offset 0)
+     (journal-size "journal_size" :out :int :size 8 :signed 1 :offset 8)))
+   (27 create-cache-storage "CreateCacheStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 16
+    :args (
+     (index "index" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)
+     (normal-size "normal_size" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (journal-size "journal_size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (target-media "target_media" :out :int :size 4 :signed 0 :offset 0)
+     (required-size "required_size" :out :int :size 8 :signed 1 :offset 8)))
+   (28 get-save-data-size-max "GetSaveDataSizeMax" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (normal-size "normal_size" :out :int :size 8 :signed 1 :offset 0)
+     (journal-size "journal_size" :out :int :size 8 :signed 1 :offset 8)))
+   (32 begin-blocking-home-button "BeginBlockingHomeButton" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (timeout-ns "timeout_ns" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)))
+   (33 end-blocking-home-button "EndBlockingHomeButton" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (34 select-application-license "SelectApplicationLicense" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (types "types" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (type "type" :out :int :size 1 :signed 0 :offset 0 :type "nn::oe::ApplicationLicenseType")))
+   (35 get-device-save-data-size-max "GetDeviceSaveDataSizeMax" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (normal-size "normal_size" :out :int :size 8 :signed 1 :offset 0)
+     (journal-size "journal_size" :out :int :size 8 :signed 1 :offset 8)))
+   (37 get-limited-application-license-upgradable-event "GetLimitedApplicationLicenseUpgradableEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (40 notify-running "NotifyRunning" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (became-running "became_running" :out :bool :size 1 :signed 0 :offset 0)))
+   (50 get-pseudo-device-id "GetPseudoDeviceId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (id "id" :out :bytes :size 16 :align 1 :offset 0 :type "nn::util::Uuid")))
+   (60 set-media-playback-state-for-application "SetMediaPlaybackStateForApplication" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (playing "playing" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (66 initialize-game-play-recording "InitializeGamePlayRecording" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)))
+   (67 set-game-play-recording-state "SetGamePlayRecordingState" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (state "state" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (68 request-flush-game-playing-movie-for-debug "RequestFlushGamePlayingMovieForDebug" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (90 enable-application-crash-report "EnableApplicationCrashReport" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (100 initialize-application-copyright-frame-buffer "InitializeApplicationCopyrightFrameBuffer" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (width "width" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (height "height" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (size "size" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)))
+   (101 set-application-copyright-image "SetApplicationCopyrightImage" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 20 :tipc-in-size 20 :out-size 0
+    :args (
+     (x "x" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (y "y" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (width "width" :in :int :size 4 :signed 1 :offset 8 :tipc-offset 8)
+     (height "height" :in :int :size 4 :signed 1 :offset 12 :tipc-offset 12)
+     (window-origin-mode "window_origin_mode" :in :int :size 4 :signed 1 :offset 16 :tipc-offset 16)
+     (image "image" :in :buffer :list :a :index 0 :attr #x45 :fixed-size #x0 :element 1)))
+   (110 query-application-play-statistics "QueryApplicationPlayStatistics" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (statistics "statistics" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 24)
+     (application-ids "application_ids" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (120 execute-program "ExecuteProgram" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (kind "kind" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (value "value" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (121 clear-user-channel "ClearUserChannel" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (122 unpop-to-user-channel "UnpopToUserChannel" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 1 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :in :object :interface "nn::am::service::IStorage" :index 0)))
+   (123 get-previous-program-index "GetPreviousProgramIndex" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (index "index" :out :int :size 4 :signed 1 :offset 0)))
+   (124 enable-application-all-thread-dump-on-crash "EnableApplicationAllThreadDumpOnCrash" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (130 get-gpu-error-detected-system-event "GetGpuErrorDetectedSystemEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (140 get-friend-invitation-storage-channel-event "GetFriendInvitationStorageChannelEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (141 try-pop-from-friend-invitation-storage-channel "TryPopFromFriendInvitationStorageChannel" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (150 get-notification-storage-channel-event "GetNotificationStorageChannelEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (151 try-pop-from-notification-storage-channel "TryPopFromNotificationStorageChannel" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (160 get-health-warning-disappeared-system-event "GetHealthWarningDisappearedSystemEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (170 set-hdcp-authentication-activated "SetHdcpAuthenticationActivated" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (activated "activated" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (210 get-unknown-event210 "GetUnknownEvent210" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (1000 create-movie-maker "CreateMovieMaker" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)
+     (movie-maker "movie_maker" :out :object :interface "nn::am::service::IMovieMaker" :index 0)))))
+
+(defipc-interface "nn::am::service::IMovieMaker"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-grc-movie-maker "GetGrcMovieMaker" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (movie-maker "movie_maker" :out :object :interface "nn::grcsrv::IMovieMaker" :index 0)))
+   (1 get-layer-handle "GetLayerHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (layer-handle "layer_handle" :out :int :size 8 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::grcsrv::IMovieMaker"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((2 create-video-proxy "CreateVideoProxy" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (proxy "proxy" :out :object :interface "nns::hosbinder::IHOSBinderDriver" :index 0)))
+   (9 set-album-shim-library-version "SetAlbumShimLibraryVersion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (version "version" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (10 open-offscreen-layer "OpenOffscreenLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (binder-id "binder_id" :out :int :size 4 :signed 1 :offset 0)))
+   (11 close-offscreen-layer "CloseOffscreenLayer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (20 start-offscreen-recording "StartOffscreenRecording" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (21 abort-offscreen-recording "AbortOffscreenRecording" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (22 request-offscreen-recording-finish-ready "RequestOffscreenRecordingFinishReady" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (23 complete-offscreen-recording-finish "CompleteOffscreenRecordingFinish" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (data "data" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (24 start-offscreen-recording-ex "StartOffscreenRecordingEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 136 :tipc-in-size 136 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (parameter "parameter" :in :bytes :size 128 :align 8 :offset 8 :tipc-offset 8 :type "nn::grcsrv::OffscreenRecordingParameter")))
+   (25 complete-offscreen-recording-finish-ex0 "CompleteOffscreenRecordingFinishEx0" :stub 0 :unsorted 0
+    :pid 0 :na 2 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (data "data" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (thumbnail "thumbnail" :in :buffer :list :a :index 1 :attr #x5 :fixed-size #x0 :element 1)
+     (thumbnail-width "thumbnail_width" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (thumbnail-height "thumbnail_height" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)))
+   (26 complete-offscreen-recording-finish-ex1 "CompleteOffscreenRecordingFinishEx1" :stub 0 :unsorted 0
+    :pid 0 :na 2 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 32
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (data "data" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (thumbnail "thumbnail" :in :buffer :list :a :index 1 :attr #x5 :fixed-size #x0 :element 1)
+     (thumbnail-width "thumbnail_width" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (thumbnail-height "thumbnail_height" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (entry "entry" :out :bytes :size 32 :align 8 :offset 0)))
+   (30 get-offscreen-layer-error "GetOffscreenLayerError" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (41 encode-offscreen-layer-audio-sample "EncodeOffscreenLayerAudioSample" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (sample "sample" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (encoded-size "encoded_size" :out :int :size 8 :signed 0 :offset 0)))
+   (50 get-offscreen-layer-recording-finish-ready-event "GetOffscreenLayerRecordingFinishReadyEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (52 get-offscreen-layer-audio-encode-ready-event "GetOffscreenLayerAudioEncodeReadyEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (layer-handle "layer_handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::am::service::ILibraryAppletCreator"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 create-library-applet "CreateLibraryApplet" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (applet-id "applet_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (library-applet-mode "library_applet_mode" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (accessor "accessor" :out :object :interface "nn::am::service::ILibraryAppletAccessor" :index 0)))
+   (3 create-library-applet-ex "CreateLibraryAppletEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (applet-id "applet_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (library-applet-mode "library_applet_mode" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (thread-id "thread_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (accessor "accessor" :out :object :interface "nn::am::service::ILibraryAppletAccessor" :index 0)))
+   (10 create-storage "CreateStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (11 create-transfer-memory-storage "CreateTransferMemoryStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (is-writable "is_writable" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (size "size" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (12 create-handle-storage "CreateHandleStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))))
+
+(defipc-interface "nn::am::service::ILibraryAppletAccessor"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-applet-state-changed-event "GetAppletStateChangedEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (1 is-completed "IsCompleted" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (completed "completed" :out :bool :size 1 :signed 0 :offset 0)))
+   (10 start "Start" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (20 request-exit "RequestExit" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (25 terminate "Terminate" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (30 get-result "GetResult" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (50 set-out-of-focus-application-suspending-enabled "SetOutOfFocusApplicationSuspendingEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (60 preset-library-applet-gpu-time-slice-zero "PresetLibraryAppletGpuTimeSliceZero" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (90 unknown90 "Unknown90" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (100 push-in-data "PushInData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 1 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :in :object :interface "nn::am::service::IStorage" :index 0)))
+   (101 pop-out-data "PopOutData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (103 push-interactive-in-data "PushInteractiveInData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 1 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :in :object :interface "nn::am::service::IStorage" :index 0)))
+   (104 pop-interactive-out-data "PopInteractiveOutData" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::am::service::IStorage" :index 0)))
+   (105 get-pop-out-data-event "GetPopOutDataEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (106 get-pop-interactive-out-data-event "GetPopInteractiveOutDataEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (120 get-library-applet-info "GetLibraryAppletInfo" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (info "info" :out :bytes :size 8 :align 4 :offset 0 :type "nn::am::service::LibraryAppletInfo")))
+   (150 request-for-applet-to-get-foreground "RequestForAppletToGetForeground" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (170 get-unknown170-event "GetUnknown170Event" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::am::service::IStorage"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 open "Open" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (accessor "accessor" :out :object :interface "nn::am::service::IStorageAccessor" :index 0)))
+   (1 open-transfer-storage "OpenTransferStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (accessor "accessor" :out :object :interface "nn::am::service::ITransferStorageAccessor" :index 0)))))
+
+(defipc-interface "nn::am::service::IStorageAccessor"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-size "GetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (10 write "Write" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (data "data" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)))
+   (11 read "Read" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (data "data" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)))))
+
+(defipc-interface "nn::am::service::ITransferStorageAccessor"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-size "GetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (1 get-handle "GetHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (size "size" :out :int :size 8 :signed 1 :offset 0)
+     (transfer-memory "transfer_memory" :out :handle :move 0 :index 0)))))

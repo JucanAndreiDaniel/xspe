@@ -1,0 +1,120 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle appletOE: 0
+OpenApplicationProxy: 0 handles 18002
+sm GetServiceHandle appletAE: 0
+appletAE OpenSystemApplicationProxy: 0 handles 28004
+
+---- the common state
+GetCommonStateGetter: 0 handles 30005
+GetEventHandle: 0 handles 38006
+   two messages wait: WaitSynchronization 0, index 0
+ReceiveMessage: 0 0000000F
+ok: FocusStateChanged first
+ReceiveMessage: 0 0000001F
+ok: then PerformanceModeChanged
+   none waits: WaitSynchronization EA01, index -1
+ReceiveMessage: 680
+ok: then NoMessages
+EnableStartupLogoDisappearedMessage: 0
+ReceiveMessage: 0 0000005F
+ok: StartupLogoDisappeared at once
+GetCurrentFocusState: 0 00000001
+ok: InFocus
+GetOperationMode: 0 00000001
+ok: Console, docked
+GetPerformanceMode: 0 00000001
+GetDefaultDisplayResolution: 0 00000780 00000438
+ok: 1920x1080
+GetCurrentPerformanceConfiguration: 0 00020003
+ok: apm's default, Config7
+GetHdcpAuthenticationState: 0 00000001
+GetSettingsPlatformRegion: 0 00000001
+SetVrModeEnabled 1: 0
+IsVrModeEnabled: 0 00000001
+ok: kept
+GetAcquiredSleepLockEvent: 0 handles 40007
+RequestToAcquireSleepLock: 0
+   acquired: WaitSynchronization 0, index 0
+GetThisAppletKind, a stub: 0 00000000 00000000
+
+---- a lock accessor
+GetReaderLockAccessorEx: 0 handles 48008
+TryLock with its event: 0 00000001 handles 50009
+ok: locked
+   its event, free until then: WaitSynchronization 0, index 0
+TryLock again: 0 00000000 handles 0
+ok: taken already
+IsLocked: 0 00000001
+Unlock: 0
+IsLocked: 0 00000000
+ok: free
+
+---- the self and window controllers
+GetSelfController: 0 handles 5800A
+GetLibraryAppletLaunchableEvent: 0 handles 6000B
+   launchable: WaitSynchronization 0, index 0
+CreateManagedDisplayLayer: 0 00000001 00000000
+CreateManagedDisplaySeparableLayer: 0 00000002 00000000 00000003 00000000
+ok: the next two layers
+SetIdleTimeDetectionExtension 7: 0
+GetIdleTimeDetectionExtension: 0 00000007
+ok: kept
+SetFocusHandlingMode, a stub: 0
+GetWindowController: 0 handles 6800C
+GetAppletResourceUserId: 0 00000051 00000000
+ok: the process's id
+
+---- the audio controller
+GetAudioController: 0 handles 7000D
+GetMainAppletExpectedMasterVolume: 0 3F800000
+ok: 1.0 at first
+SetExpectedMasterVolume 0.5 0.25: 0
+GetLibraryAppletExpectedMasterVolume: 0 3E800000
+ok: 0.25
+SetExpectedMasterVolume 1.5 -1.0: 0
+GetMainAppletExpectedMasterVolume: 0 3F800000
+ok: clamped to 1.0
+GetLibraryAppletExpectedMasterVolume: 0 00000000
+ok: clamped to 0.0
+
+---- the application's functions
+GetApplicationFunctions: 0 handles 7800E
+NotifyRunning: 0 00000001
+GetDesiredLanguage: 0 552D6E65 00000053
+ok: the system's: en-US
+GetDisplayVersion: 0 2E302E31 00000030 00000000 00000000
+ok: 1.0.0
+GetSaveDataSize, the account's: 0 04000000 00000000 04000000 00000000
+ok: 64 MiB each
+ExtendSaveData: 0 00000000 00000000
+GetSaveDataSize, extended: 0 00100000 00000000 00200000 00000000
+ok: the sizes given
+GetPreviousProgramIndex: 0 FFFFFFFF
+ok: none: -1
+PopLaunchParameter UserChannel: 480
+ok: the user channel: NotAvailable
+PopLaunchParameter 3: 480
+ok: kind 3: NotAvailable
+PopLaunchParameter PreselectedUser: 0 handles 8000F
+PopLaunchParameter PreselectedUser again: 480
+ok: once: NotAvailable after
+IStorage Open: 0 handles 88010
+IStorage OpenTransferStorage: 3FE80
+ok: OpenTransferStorage: OpenedAsWrongType
+IStorageAccessor GetSize: 0 00000088 00000000
+ok: 0x88 bytes
+IStorageAccessor Read: 0
+ok: the magic, 1, the user
+IStorageAccessor Read past the end: 3EE80
+ok: a read past the end: OutOfBounds
+IStorageAccessor Write at 0x84: 0
+IStorageAccessor Read at 0x84: 0
+ok: written
+
+---- the objects not ported
+GetLibraryAppletCreator: 0 handles 90011
+ipc: [todo] nn::am::service::ILibraryAppletCreator cmd 10 has no body here: answered as a stub
+ILibraryAppletCreator CreateStorage, not ported: 0
+LockExit, a stub: 0
+requests with no body here: 1, to undeclared commands: 0
+[exit 0]

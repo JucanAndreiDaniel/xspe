@@ -11,4 +11,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/fsp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/time.lisp
     ${CMAKE_CURRENT_LIST_DIR}/acc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/am.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hooks.lisp)
