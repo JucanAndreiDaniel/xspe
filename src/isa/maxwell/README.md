@@ -27,8 +27,9 @@ state (the maintainer's answer to question 2 of PR #221).
 | `puller.lisp` | the channels' state, the job queue, the pushbuffer decoder, the puller's methods and waits, `maxwell-run` |
 | `regs.lisp` | each engine's register file for each channel, the macro memory, the upload state: fixed arrays |
 | `defmx.lisp` | `defmethod-mx` and `define-mx-unrun`: the method table at build time; `define-mx-dispatch`; the counts |
+| `upload.lisp` | the inline-to-memory upload that the 3D, compute and I2M classes share |
 | `m3d.lisp` | the 3D engine: the macro upload and calls, the shadow RAM, the constant buffer upload, SYNC_INFO |
-| `compute.lisp` | compute, the I2M class and the 2D engine: what they do not do yet |
+| `compute.lisp` | compute, the I2M class and the 2D engine: their uploads and what they do not do yet |
 | `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
 
 ## The channels
@@ -82,9 +83,12 @@ with no known class is counted (`*mx-noclass*`).
   word comes. A macro's sends go back into the 3D engine, past the
   shadow RAM. The shadow RAM (0x49: track, replay, passthrough), firmware
   call 4, the constant buffer upload (0x8E4 to 0x8F3, at 0x8E1 to 0x8E3),
-  SYNC_INFO (0xB2, bit 20 increments the syncpoint).
-* **Compute** (`0xB1C0`), the **I2M class** (`0xA140`), **2D**
-  (`0x902D`) and **copy** (`0xB0B5`): their registers.
+  the inline-to-memory upload (0x60 to 0x6D), SYNC_INFO (0xB2, bit 20
+  increments the syncpoint).
+* **Compute** (`0xB1C0`) and the **I2M class** (`0xA140`): the upload.
+* **2D** (`0x902D`) and **copy** (`0xB0B5`): their registers.
+* **Uploads** write each data word to memory when it comes, with no
+  buffer, at the line and the column it fills.
 
 ## Not done yet
 
@@ -93,8 +97,8 @@ with no known class is counted (`*mx-noclass*`).
   (none parks yet) runs to its end.
 * Compute: LAUNCH (0xAF) and the report semaphore (0x6C3).
 * 2D: the blit (0x237).
-* The inline-to-memory upload (0x60 to 0x6D of 3D, compute and I2M) and
-  the copy engine's LAUNCH_DMA.
+* The copy engine's LAUNCH_DMA.
+* A block linear destination of an upload (counted, nothing written).
 * The semaphore operations ACQ_AND and REDUCTION (counted in
   `*mx-skipped*`, said once), as in ScarletNX.
 * The prefetch of an entry's words at the submission: each word is read
@@ -112,7 +116,7 @@ with no known class is counted (`*mx-noclass*`).
   `memory_manager.h` (GPL-2.0-or-later); `tests/gpu_park.c`, whose cases
   and values `maxwell_puller` repeats. The engines: `maxwell/engines.c`,
   `maxwell3d.c`, `mme.c`, `compute.c`, `fermi2d.c`, `dma.c` and their
-  `*_regs.h` (ported from Eden's
+  `*_regs.h`, the upload of `src/nx/gpu/gpu.c` (ported from Eden's
   `src/video_core/engines/`, GPL-2.0-or-later). `maxwell_engines`
   compares with a program that runs these files on the same words.
 * The field widths ScarletNX takes from NVIDIA's host class header
@@ -123,5 +127,5 @@ with no known class is counted (`*mx-noclass*`).
 
 | Test | What |
 |---|---|
-| `maxwell_engines` | the macro upload, 9 macros (the ALU, the carry, the bitfields, branches, delay slots, exits, sends to macro methods, a word that is no instruction), the three call modes, the shadow RAM and SYNC_INFO: the lines that ScarletNX's own engines print for the same words; then what is not done (counted) |
+| `maxwell_engines` | the macro upload, 9 macros (the ALU, the carry, the bitfields, branches, delay slots, exits, sends to macro methods, a word that is no instruction), the three call modes, the shadow RAM, the three uploads and SYNC_INFO: the lines that ScarletNX's own engines print for the same words; then the timestamp, and what is not done (counted) |
 | `maxwell_puller` | gpu_park.c's cases: a release on one channel ends an acquire on another, an equal acquire the CPU's write ends, an acquire already met, a job's fence, a syncpoint wait in the middle of a batch; then SYNCPOINTB increments, a job's increments, a 16-byte release, the 2 s timeout, each header mode, a channel closed with a job queued, and the address space's map, own unmap and kinds |

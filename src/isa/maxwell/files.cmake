@@ -13,6 +13,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
     ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/upload.lisp
     ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
     ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

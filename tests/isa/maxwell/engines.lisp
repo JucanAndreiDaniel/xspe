@@ -1,7 +1,7 @@
-;; The GPU's engines (src/isa/maxwell: m3d.lisp, compute.lisp, with the macro unit of src/isa/mme) on hand-built
-;; pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D engine and macro
-;; interpreter on the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to
-;; "syncpoint 50" are that program's output, line for line. Then the counts of what the kit does not describe yet.
+;; The GPU's engines (src/isa/maxwell: m3d.lisp, compute.lisp, upload.lisp, with the macro unit of
+;; src/isa/mme) on hand-built pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D
+;; engine, macro interpreter and inline-to-memory engine on the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to "syncpoint 50" are that
+;; program's output, line for line. Then the counts of what the kit does not describe yet.
 
 (in-package :isa.maxwell)
 
@@ -108,16 +108,31 @@
 (run +ch+)
 (pr "macros" +out+ 64)
 
+;; inline to memory through the 3D engine (7 bytes, one line), compute (3 lines of 6 bytes, 16 apart) and the
+;; inline-to-memory class (8 bytes)
+(w (h 1 0 #x60 6) 7 1 0 #x9000 0 0 (h 1 0 #x6C 1) 1 (h 3 0 #x6D 2) #x44332211 #x88776655)
+(w (h 1 1 #x60 5) 6 3 0 #x9040 16 (h 1 1 #x6C 1) 1
+   (h 3 1 #x6D 5) #xA3A2A1A0 #xB1B0A5A4 #xB5B4B3B2 #xC3C2C1C0 #xC7C6C5C4)
+(w (h 1 2 #x60 5) 8 1 0 #x9080 8 (h 1 2 #x6C 1) 1 (h 3 2 #x6D 2) #xDDCCBBAA #x11FFEE00)
+(run +ch+)
+(pr "i2m 3d" #x9000 3)
+(pr "i2m compute" #x9040 12)
+(pr "i2m class" #x9080 3)
+
 ;; SYNC_INFO: syncpoint 50 with bit 20, and without
 (w (h 1 0 #xB2 1) (logior 50 (ash 1 20)) (h 1 0 #xB2 1) 50)
 (run +ch+)
 (format t "syncpoint 50: ~D~%" (maxwell-syncpt-read 50))
 
-;;; past the program's lines: what is not described yet, each counted and named once: a 3D clear; a method
-;; past the 2D engine's registers; a method to a subchannel with no class
+;;; past the program's lines: what is not described yet, each counted and named once: an inline-to-memory
+;; launch to a block linear destination (its data words dropped), a 3D clear; a method past the 2D engine's
+;; registers; a method to a subchannel with no class; a launch too large (refused)
+(w (h 1 0 #x60 6) 8 1 0 #x9100 0 0 (h 1 0 #x6C 1) 0 (h 3 0 #x6D 2) #x11111111 #x22222222)
 (w (h 1 0 #x674 1) 0 (h 1 3 #x500 1) 1 (h 1 5 #x100 1) 1)
+(w (h 1 0 #x60 2) #x4000001 1 (h 1 0 #x6C 1) 1)
 (run +ch+)
+(pr "not written" #x9100 2)
 
 ;;; the kit's own counts: the runs ended, the calls, what it did not do
-(format t "runs ~D, jobs ~D, macros ~D, illegal ~D, skipped ~D, unrun ~D, past ~D, no class ~D~%"
-        (gget +done+) *mx-jobs* *mx-macros* isa.mme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past* *mx-noclass*)
+(format t "runs ~D, jobs ~D, macros ~D, illegal ~D, skipped ~D, unrun ~D, past ~D, no class ~D, refused ~D~%"
+        (gget +done+) *mx-jobs* *mx-macros* isa.mme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past* *mx-noclass* *mx-refused*)
