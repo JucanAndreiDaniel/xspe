@@ -1,0 +1,22 @@
+fs: the RomFS: made from romfs/, 2 folders, 2 files, 529 bytes
+stop                                     00000006
+ConnectToNamedPort sm:                   00000000
+GetServiceHandle fsp-srv: the SVC        00000000
+  the result                             00000000
+OpenDataStorageByCurrentProcess: the SVC 00000000
+  the result                             00000000
+Read the header: the SVC                 00000000
+  the result                             00000000
+Read the first file's entry: the SVC     00000000
+  the result                             00000000
+Read its data: the SVC                   00000000
+  the result                             00000000
+  its size                               0000000E
+CloseHandle the storage                  00000000
+CloseHandle fsp-srv                      00000000
+CloseHandle sm                           00000000
+the header: 0000000000000050 0000000000000050 000000000000000C 000000000000005C 0000000000000034 0000000000000090 000000000000000C 000000000000009C 0000000000000050 0000000000000200
+the entry: 00 00 00 00 FF FF FF FF 00 00 00 00 00 00 00 00 0E 00 00 00 00 00 00 00 FF FF FF FF 05 00 00 00
+the data: "the first file"
+sessions left: 0
+[exit 0]

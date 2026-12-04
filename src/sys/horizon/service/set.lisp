@@ -86,9 +86,9 @@
 (defparameter *set-speaker-auto-mute* 0)
 (defparameter *set-layout-set* 0)
 
-;; the IPC area's hook (src/sys/horizon/ipc/object.lisp), defined again
-(defun services-reset ()
-  "the services' state as on a console fresh from the factory"
+;; set's part of SERVICES-RESET (hooks.lisp)
+(defun set-reset ()
+  "set:sys's settings as on a console fresh from the factory"
   (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-lock-screen* 0
         *set-quest* 0 *set-battery-percentage* 1 *set-speaker-auto-mute* 0 *set-layout-set* 0)
   nil)

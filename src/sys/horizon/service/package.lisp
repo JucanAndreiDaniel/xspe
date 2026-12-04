@@ -7,7 +7,7 @@
 ;;;; the requests and makes the dispatch from these bodies.
 
 (defpackage :sys.horizon.service
-  (:use :cl :core :lib :isa.a64 :sys.horizon :sched :sys.horizon.kernel :sys.horizon.ipc)
+  (:use :cl :core :lib :isa.a64 :sys.horizon :sched :sys.horizon.kernel :sys.horizon.ipc :sys.horizon.fs)
   (:export
     ;; the results (sm.lisp, set.lisp)
     #:rc-sm-invalid-name #:rc-sm-not-registered #:rc-sm-not-allowed #:rc-set-language-out-of-range

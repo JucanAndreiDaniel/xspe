@@ -240,7 +240,18 @@ they belong to.
   `result_codes.inc` (the results' names), and `tools/swipc/swipc.c`, whose
   lexer, parser and layout of each command xspe's tools/swipcgen ports.
   src/sys/horizon/ipc/gen/ifaces.lisp as committed is what swipcgen writes
-  from this commit's `types.swipc`, `sm.swipc` and `set.swipc`.
+  from this commit's `types.swipc`, `sm.swipc` and `set.swipc`, then
+  src/sys/horizon/service/fs.swipc. Horizon's file system service
+  (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp): at commit
+  `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its fsp-srv
+  went (3781d4c4: ScarletNX answers `nn::fs` natively since),
+  `src/nx/hle/filesystem/fs.swipc` (copied unchanged into
+  src/sys/horizon/service/fs.swipc), `fs.c` (the RomFS image from a
+  `romfs/` folder, ported from Eden's
+  `src/core/file_sys/fsmitm_romfsbuild.cpp`, copyright 2018 and 2019 yuzu
+  Emulator Project, GPL-2.0-or-later; the save folders; the IStorage,
+  IFileSystem, IFile and IDirectory handlers and their checks) and
+  `src/common/filesystem/tree.c` (the paths, create, remove and rename).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned

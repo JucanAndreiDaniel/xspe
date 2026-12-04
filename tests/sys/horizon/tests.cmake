@@ -65,6 +65,11 @@ if(XSPE_SVC_LISP AND XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_ipc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/ipaths.lisp ${hz_t}/ipcrun.lisp)
     set_tests_properties(horizon_ipc_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    # fsp-srv from A64 code (src/sys/horizon/service/fsp.lisp): fsread.s's main
+    # thread opens a synthetic RomFS through sm and fsp-srv, and reads a file of it
+    xspe_eval_test(horizon_fs_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/ipaths.lisp ${hz_t}/fsrun.lisp)
+    set_tests_properties(horizon_fs_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
 # guest memory, served, and the replies of sm, set and set:sys, the kernel's
@@ -76,7 +81,11 @@ if(XSPE_SVC_LISP)
     set(hz_kernel_ipc ${XSPE_LISP})
     set(XSPE_LISP ${XSPE_LISP_SAVED})
     xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
-        ${hz_t}/ipc.lisp)
+        ${hz_t}/ipcmsg.lisp ${hz_t}/ipc.lisp)
+    # fsp-srv and its storage (src/sys/horizon/service/fsp.lisp, src/sys/horizon/fs): a
+    # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
+    xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+        ${hz_t}/ipcmsg.lisp ${hz_t}/fs.lisp)
 endif()
 # The committed interface table (src/sys/horizon/ipc/gen/ifaces.lisp) against
 # a fresh run of tools/swipcgen on the ScarletNX tree (cmake/horizon.cmake)

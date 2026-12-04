@@ -26,10 +26,11 @@ space, where A64 code runs.
 The kernel's threads and their synchronization are an HLE area of their
 own, on the thread machinery (`kernel/`, kernel/README.md). IPC and the
 first services load inside it: `ipc/` (ipc/README.md) and `service/`
-with sm and set (service/README.md).
+with sm, set and fsp-srv (service/README.md), after `fs/`, the storage of
+fsp-srv (fs/README.md).
 
 Not done yet: the TLS relocations, the SDK's imports bound to HLE functions,
-the NSO hashes, the RomFS and the NRO's assets, 32-bit programs.
+the NSO hashes, the NRO's assets (its RomFS in the file), 32-bit programs.
 
 Tests (`tests/sys/horizon`): `horizon_load` loads an NRO and a two-module
 ExeFS that `mkfix.cmake` makes from the directory's assembly (llvm-mc,

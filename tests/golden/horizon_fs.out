@@ -1,0 +1,455 @@
+
+---- the RomFS made from a game's romfs/
+fs: the RomFS: made from romfs/, 3 folders, 5 files, 597 bytes
+kind 2, 3 folders, 5 files, the tables 0x190 bytes, the data at 0x200, 0x255 bytes in all
+romfs-read of the whole image: 0
+0000 50 00 00 00 00 00 00 00 50 00 00 00 00 00 00 00
+0010 0C 00 00 00 00 00 00 00 5C 00 00 00 00 00 00 00
+0020 50 00 00 00 00 00 00 00 AC 00 00 00 00 00 00 00
+0030 14 00 00 00 00 00 00 00 C0 00 00 00 00 00 00 00
+0040 D0 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00
+0050 00 00 00 00 18 00 00 00 34 00 00 00 00 00 00 00
+0060 FF FF FF FF 18 00 00 00 00 00 00 00 FF FF FF FF
+0070 00 00 00 00 00 00 00 00 FF FF FF FF 34 00 00 00
+0080 54 00 00 00 FF FF FF FF 04 00 00 00 64 61 74 61
+0090 18 00 00 00 FF FF FF FF FF FF FF FF A4 00 00 00
+00A0 FF FF FF FF 04 00 00 00 64 65 65 70 FF FF FF FF
+00B0 00 00 00 00 54 00 00 00 2C 00 00 00 A4 00 00 00
+00C0 00 00 00 00 2C 00 00 00 00 00 00 00 00 00 00 00
+00D0 0E 00 00 00 00 00 00 00 FF FF FF FF 09 00 00 00
+00E0 68 65 6C 6C 6F 2E 74 78 74 00 00 00 00 00 00 00
+00F0 FF FF FF FF 10 00 00 00 00 00 00 00 02 00 00 00
+0100 00 00 00 00 FF FF FF FF 06 00 00 00 7A 7A 2E 74
+0110 78 74 00 00 18 00 00 00 7C 00 00 00 20 00 00 00
+0120 00 00 00 00 28 00 00 00 00 00 00 00 FF FF FF FF
+0130 07 00 00 00 6F 6E 65 2E 62 69 6E 00 18 00 00 00
+0140 FF FF FF FF 50 00 00 00 00 00 00 00 00 00 00 00
+0150 00 00 00 00 FF FF FF FF 07 00 00 00 74 77 6F 2E
+0160 62 69 6E 00 34 00 00 00 FF FF FF FF 50 00 00 00
+0170 00 00 00 00 05 00 00 00 00 00 00 00 7C 00 00 00
+0180 09 00 00 00 74 68 72 65 65 2E 74 78 74 00 00 00
+0190 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01A0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01B0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01C0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01D0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01E0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+01F0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0200 48 65 6C 6C 6F 2C 20 52 6F 6D 46 53 21 0A 00 00
+0210 7A 7A 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+0220 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+0230 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F
+0240 20 21 22 23 24 25 26 27 00 00 00 00 00 00 00 00
+0250 74 68 72 65 65
+
+---- fsp-srv
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle fsp-srv: 0
+   00000000 80000008 00000020 00010001 4F434653 00000000 00000000 00001234 2D707366 00767273 DEADBEEF DEADBEEF
+SetCurrentProcess (a stub): 0
+   00000000 00001234
+OpenFileSystem: PartitionNotFound: 0
+   0007D202
+OpenDataFileSystemByCurrentProcess: PartitionNotFound: 0
+   0007D202
+OpenFileSystemWithId: PartitionNotFound: 0
+   0007D202
+OpenBisFileSystem: PartitionNotFound: 0
+   0007D202
+OpenGameCardFileSystem: PartitionNotFound: 0
+   0007D202
+OpenPatchDataStorageByCurrentProcess: PartitionNotFound: 0
+   0007D202
+OpenRegisteredUpdatePartition: PartitionNotFound: 0
+   0007D202
+OpenDataFileSystemWithProgramIndex 0: PartitionNotFound: 0
+   0007D202
+OpenDataFileSystemWithProgramIndex 1: TargetNotFound: 0
+   0007D402
+OpenDataStorageByProgramId, another program: TargetNotFound: 0
+   0007D402
+OpenDataStorageWithProgramIndex 1: TargetNotFound: 0
+   0007D402
+IsSdCardAccessible: 0
+   00000000 00001234 00000001
+GetProgramIndexForAccessLog: 0
+   00000000 00001234 00000000 00000001
+ipc: [todo] nn::fssrv::sf::IFileSystemProxy cmd 60 has no body here: answered as a stub
+OpenSaveDataInfoReader (not ported: a stub): 0
+   00000000 00001234
+
+---- IStorage of the RomFS
+OpenDataStorageByCurrentProcess: 0
+   00000000 (a handle)
+OpenDataStorageByProgramId, the game: 0
+   00000000 (a handle)
+OpenDataStorageWithProgramIndex 0: 0
+   00000000 (a handle)
+GetSize: 0
+   00000000 00001234 00000255
+Read the header (0x50 at 0): 0
+   00000000
+   bytes 50 00 00 00 00 00 00 00 50 00 00 00 00 00 00 00 0C 00 00 00 00 00 00 00 5C 00 00 00 00 00 00 00 50 00 00 00 00 00 00 00 AC 00 00 00 00 00 00 00 14 00 00 00 00 00 00 00 C0 00 00 00 00 00 00 00 D0 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00
+Read the first file's entry (0x20 at the file table): 0
+   00000000
+   bytes 00 00 00 00 2C 00 00 00 00 00 00 00 00 00 00 00 0E 00 00 00 00 00 00 00 FF FF FF FF 09 00 00 00
+Read its data: 0
+   00000000
+   text "Hello, RomFS!
+"
+Read across a file's end and the padding (0x20 at the data + 0x20): 0
+   00000000
+   bytes 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F
+Read 0 bytes: 0
+   00000000
+Read at -1: InvalidOffset: 0
+   002F5A02
+Read -1 bytes: InvalidSize: 0
+   002F5C02
+Read 8 bytes into 4: InvalidSize: 0
+   002F5C02
+Read past the end: OutOfRange: 0
+   00177A02
+Write: UnsupportedOperation: 0
+   00313802
+Write at -1: InvalidOffset: 0
+   002F5A02
+SetSize -1: InvalidSize: 0
+   002F5C02
+SetSize 5: UnsupportedOperation: 0
+   00313802
+Flush: 0
+   00000000
+
+---- a save, made by the test
+OpenSaveDataFileSystem, the user's: 0
+   00000000 (a handle)
+GetEntryType /save.dat: 0
+   00000000 00001234 00000001
+GetEntryType / (a folder): 0
+   00000000 00001234 00000000
+GetEntryType \slots\.\a.sav: 0
+   00000000 00001234 00000001
+GetEntryType slots/../save.dat: 0
+   00000000 00001234 00000001
+GetEntryType /nope: PathNotFound: 0
+   00000202
+GetEntryType /slots/../..: DirectoryUnobtainable: 0
+   002EEC02
+GetEntryType /a:b: DirectoryUnobtainable: 0
+   002EEC02
+GetEntryType, no NUL in 0x301 bytes: TooLongPath: 0
+   002EE602
+GetEntryType, an empty buffer: DirectoryUnobtainable: 0
+   002EEC02
+
+-- files
+OpenFile /save.dat, read: 0
+   00000000 (a handle)
+Read 64 at 0: 0
+   00000000 00001234 00000013
+   text "level 7, 1234 coins"
+Read 4 at 6: 0
+   00000000 00001234 00000004
+   text "7, 1"
+Read 4 at 19 (the end): 0 bytes: 0
+   00000000 00001234 00000000
+Read 4 at 20: OutOfRange: 0
+   00177A02
+Read 0 at 20: 0
+   00000000 00001234 00000000
+Read at -1: InvalidOffset: 0
+   002F5A02
+GetSize: 0
+   00000000 00001234 00000013
+Write: WriteUnpermitted: 0
+   00307602
+SetSize: WriteUnpermitted: 0
+   00307602
+SetSize -1: InvalidSize: 0
+   002F5C02
+CreateFile /new.bin, 4 bytes: 0
+   00000000
+CreateFile /new.bin again: PathAlreadyExists: 0
+   00000402
+CreateFile /nodir/x: PathNotFound: 0
+   00000202
+CreateFile /save.dat/x: PathNotFound: 0
+   00000202
+CreateFile /: DirectoryUnobtainable: 0
+   002EEC02
+CreateFile, size -1: InvalidSize: 0
+   002F5C02
+OpenFile, mode 0: InvalidModeForFileOpen: 0
+   002F7002
+OpenFile /nope, mode 8: InvalidModeForFileOpen (before the path): 0
+   002F7002
+OpenFile /nope: PathNotFound: 0
+   00000202
+OpenFile /slots, a folder: PathNotFound: 0
+   00000202
+OpenFile /new.bin, write: 0
+   00000000 (a handle)
+GetSize: 0
+   00000000 00001234 00000004
+Write 4 at 0: 0
+   00000000
+Write 4 at 2: FileExtensionWithoutOpenModeAllowAppend: 0
+   00307202
+Read: ReadUnpermitted: 0
+   00307402
+OpenFile /new.bin, read, write and append: 0
+   00000000 (a handle)
+Write 4 at 2: 0
+   00000000
+GetSize: 0
+   00000000 00001234 00000006
+SetSize 5: 0
+   00000000
+Read 8 at 0: 0
+   00000000 00001234 00000005
+   bytes 11 22 55 66 77 AA AA AA
+Flush: 0
+   00000000
+
+-- folders
+CreateDirectory /dir: 0
+   00000000
+CreateDirectory /dir/sub: 0
+   00000000
+CreateDirectory /dir: PathAlreadyExists: 0
+   00000402
+CreateDirectory /: PathAlreadyExists: 0
+   00000402
+CreateFile /dir/sub/c.txt: 0
+   00000000
+CreateFile /dir/b.txt: 0
+   00000000
+OpenDirectory /, folders and files: 0
+   00000000 (a handle)
+GetEntryCount: 0
+   00000000 00001234 00000004
+Read 2: 0
+   00000000 00001234 00000002
+   "dir" type 0 size 0
+   "new.bin" type 1 size 5
+Read 2: 0
+   00000000 00001234 00000002
+   "save.dat" type 1 size 19
+   "slots" type 0 size 0
+Read 2: 0
+   00000000 00001234 00000000
+OpenDirectory /, files only: 0
+   00000000 (a handle)
+GetEntryCount: 0
+   00000000 00001234 00000002
+Read 8: 0
+   00000000 00001234 00000002
+   "new.bin" type 1 size 5
+   "save.dat" type 1 size 19
+OpenDirectory /dir, folders only, no file sizes: 0
+   00000000 (a handle)
+Read 8: 0
+   00000000 00001234 00000001
+   "sub" type 0 size 0
+OpenDirectory /, mode 0: InvalidModeForFileOpen: 0
+   002F7002
+OpenDirectory /, mode 5: InvalidModeForFileOpen: 0
+   002F7002
+OpenDirectory /save.dat: PathNotFound: 0
+   00000202
+
+-- renames and deletes
+RenameFile /new.bin /dir/renamed.bin: 0
+   00000000
+RenameFile /new.bin again: PathNotFound: 0
+   00000202
+RenameFile /dir: PathNotFound: 0
+   00000202
+RenameFile /save.dat /slots/a.sav: PathAlreadyExists: 0
+   00000402
+RenameFile /save.dat /nodir/x: PathNotFound: 0
+   00000202
+RenameDirectory /dir /dir/sub/x: DirectoryUnrenamable: 0
+   002F2002
+RenameDirectory /dir/sub /dir: DirectoryUnrenamable: 0
+   002F2002
+RenameDirectory / /x: DirectoryUnobtainable: 0
+   002EEC02
+RenameDirectory /dir /slots: PathAlreadyExists: 0
+   00000402
+RenameDirectory /dir /dirx (a prefix, not a parent): 0
+   00000000
+RenameDirectory /dirx /dir2: 0
+   00000000
+DeleteFile /dir2: PathNotFound: 0
+   00000202
+DeleteDirectory /save.dat: PathNotFound: 0
+   00000202
+DeleteDirectory /dir2: DirectoryNotEmpty: 0
+   00001002
+DeleteDirectory /: DirectoryUndeletable: 0
+   002F1E02
+DeleteDirectoryRecursively /: DirectoryUndeletable: 0
+   002F1E02
+DeleteFile /dir2/b.txt: 0
+   00000000
+CreateDirectory /dir2/empty: 0
+   00000000
+DeleteDirectory /dir2/empty: 0
+   00000000
+the save's folder:
+  save/
+  save/01000000000ab000/
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/dir2/
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/dir2/renamed.bin  5 bytes 11 22 55 66 77
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/dir2/sub/
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/dir2/sub/c.txt  3 bytes 00 00 00
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/save.dat  19 bytes 6C 65 76 65 6C 20 37 2C 20 31 32 33 34 20 63 6F
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/slots/
+  save/01000000000ab000/user.0123456789abcdef0fedcba987654321/slots/a.sav  8 bytes 01 02 03 04 05 06 07 08
+DeleteDirectoryRecursively /dir2: 0
+   00000000
+GetEntryType /dir2: PathNotFound: 0
+   00000202
+
+-- the rest
+GetFreeSpaceSize: 0
+   00000000 00001234 00000000 00000001
+GetTotalSpaceSize: 0
+   00000000 00001234 00000000 00000002
+GetFileTimeStampRaw /save.dat: 0
+   00000000 00001234 6553F100 00000000 6553F100 00000000 6553F100 00000000 00000001
+GetFileTimeStampRaw /nope: PathNotFound: 0
+   00000202
+Commit: 0
+   00000000
+QueryEntry (a @stub): 0
+   00000000
+open: 1 file systems, 3 files, 3 directories
+OpenFile /save.dat again (1): 0
+   00000000 (a handle)
+OpenFile /save.dat again (2): 0
+   00000000 (a handle)
+OpenFile /save.dat again (3): 0
+   00000000 (a handle)
+OpenFile /save.dat again (4): 0
+   00000000 (a handle)
+OpenFile /save.dat again (5): 0
+   00000000 (a handle)
+OpenFile /save.dat again (6): 0
+   00000000 (a handle)
+OpenFile /save.dat again (7): 0
+   00000000 (a handle)
+OpenFile /save.dat again (8): 0
+   00000000 (a handle)
+OpenFile /save.dat again (9): 0
+   00000000 (a handle)
+OpenFile /save.dat again (10): 0
+   00000000 (a handle)
+OpenFile /save.dat again (11): 0
+   00000000 (a handle)
+OpenFile /save.dat again (12): 0
+   00000000 (a handle)
+OpenFile /save.dat again (13): 0
+   00000000 (a handle)
+OpenFile /save.dat again (14): 0
+   00000000 (a handle)
+OpenFile /save.dat again (15): 0
+   00000000 (a handle)
+OpenFile /save.dat again (16): 0
+   00000000 (a handle)
+OpenFile /save.dat again (17): 0
+   00000000 (a handle)
+OpenFile /save.dat again (18): 0
+   00000000 (a handle)
+OpenFile /save.dat again (19): 0
+   00000000 (a handle)
+OpenFile /save.dat again (20): 0
+   00000000 (a handle)
+OpenFile /save.dat again (21): 0
+   00000000 (a handle)
+OpenFile /save.dat again (22): 0
+   00000000 (a handle)
+OpenFile /save.dat again (23): 0
+   00000000 (a handle)
+OpenFile /save.dat again (24): 0
+   00000000 (a handle)
+OpenFile /save.dat again (25): 0
+   00000000 (a handle)
+OpenFile /save.dat again (26): 0
+   00000000 (a handle)
+OpenFile /save.dat again (27): 0
+   00000000 (a handle)
+OpenFile /save.dat again (28): 0
+   00000000 (a handle)
+OpenFile /save.dat again (29): 0
+   00000000 (a handle)
+fs: all 32 files are open: the next is refused
+OpenFile /save.dat again (30): 0
+   0000D201
+29 more files opened
+after the handles are closed:
+open: 0 file systems, 0 files, 0 directories
+
+---- the other saves and the SD card
+OpenSaveDataFileSystemBySystemSaveDataId, a system save: 0
+   00000000 (a handle)
+CreateFile /s: 0
+   00000000
+OpenReadOnlySaveDataFileSystem, the device save: 0
+   00000000 (a handle)
+OpenSaveDataFileSystem, the temporary storage: 0
+   00000000 (a handle)
+OpenSdCardFileSystem: 0
+   00000000 (a handle)
+CreateDirectory /mods: 0
+   00000000
+CreateFile /mods/m.txt: 0
+   00000000
+open: 4 file systems, 0 files, 0 directories
+open: 0 file systems, 0 files, 0 directories
+the platform's file system:
+  nx/
+  nx/save/
+  nx/save/01000000000ab000/
+  nx/save/01000000000ab000/device/
+  nx/save/01000000000ab000/system/
+  nx/save/01000000000ab000/system/s  1 bytes 00
+  nx/save/01000000000ab000/temp/
+  nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/
+  nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/save.dat  19 bytes 6C 65 76 65 6C 20 37 2C 20 31 32 33 34 20 63 6F
+  nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/slots/
+  nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/slots/a.sav  8 bytes 01 02 03 04 05 06 07 08
+  nx/sdmc/
+  nx/sdmc/mods/
+  nx/sdmc/mods/m.txt  2 bytes 00 00
+
+---- a romfs.bin read in place
+fs: the RomFS: romfs.bin, 300 bytes
+OpenDataStorageByCurrentProcess: 0
+   00000000 (a handle)
+GetSize: 0
+   00000000 00001234 0000012C
+Read 8 at 290: 0
+   00000000
+   bytes EE F5 FC 03 0A 11 18 1F
+Read 16 at 290: OutOfRange: 0
+   00177A02
+
+---- a game with no RomFS
+fs: the game has no RomFS (no romfs.bin, nothing in romfs/)
+fsp-srv: the game has no RomFS: its storage is empty
+OpenDataStorageByCurrentProcess: 0
+   00000000 (a handle)
+OpenDataStorageByCurrentProcess again (said once): 0
+   00000000 (a handle)
+GetSize: 0
+   00000000 00001234 00000000
+Read 0 bytes: 0
+   00000000
+Read 1 byte: OutOfRange: 0
+   00177A02
+sessions left: 0
+[exit 0]

@@ -4,7 +4,8 @@
 Package `SYS.HORIZON.SERVICE`. Each service is a file of `defservice`
 forms (src/sys/horizon/ipc/iface.lisp): the bodies of its IPC commands, on
 the interface table that `tools/swipcgen` generates from ScarletNX's
-`.swipc` files (src/sys/horizon/ipc/gen/ifaces.lisp). The IPC area
+`.swipc` files, and from the copies that xspe keeps here (`fs.swipc`)
+(src/sys/horizon/ipc/gen/ifaces.lisp). The IPC area
 (src/sys/horizon/ipc/README.md) loads this area before its `dispatch.lisp`,
 which makes each interface's dispatch from the bodies. The behaviour is
 ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
@@ -13,15 +14,24 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 |---|---|
 | `package.lisp` | `SYS.HORIZON.SERVICE` |
 | `sm.lisp` | `sm:`: GetServiceHandle (a stand-in for a service the kit does not have), RegisterService, UnregisterService, their TIPC forms; sm's results |
-| `set.lisp` | `set` and `set:sys`: the 18 languages, the region, the nickname, the firmware version 12.1.0, the settings of the run (`services-reset`); the settings result |
+| `set.lisp` | `set` and `set:sys`: the 18 languages, the region, the nickname, the firmware version 12.1.0, the settings of the run (`set-reset`); the settings result |
+| `fs.swipc` | fsp-srv's interfaces: a copy of ScarletNX's at 3e55ae45, which it no longer has (it answers `nn::fs` natively) |
+| `fsp.lisp` | `fsp-srv`: the RomFS as an IStorage, the saves and the SD card as IFileSystems, their IFiles and IDirectories, on the storage of src/sys/horizon/fs (README.md there) |
+| `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `obj-freed` (fsp-srv's slots back when an object's last reference goes) |
 
 To add a service: add its `.swipc` file to `XSPE_SWIPCGEN_ARGS`
 (cmake/horizon.cmake), run the target `horizon_ipc_gen`, then write a file
-of `defservice` forms here and add it to `files.cmake`. A command with no
+of `defservice` forms here and add it to `files.cmake` before `hooks.lisp`;
+a service with state to reset or slots to free adds its part there. A
+`defservice` prefix makes names (PREFIX-COMMAND): choose one that names no
+function of the packages the area uses (`ifile`, not `file`). A command with no
 body is answered as a stub and counted (src/sys/horizon/ipc/README.md).
 
-Not ported yet: the key code maps of set (GetKeyCodeMap), the other
-services.
+Not ported yet: the key code maps of set (GetKeyCodeMap); fsp-srv's save
+data info readers, device operator, event notifiers and multi-commit
+manager (stubs, counted); the other services.
 
 Tests: `horizon_ipc` and `horizon_ipc_run` (tests/sys/horizon,
-src/sys/horizon/ipc/README.md).
+src/sys/horizon/ipc/README.md); `horizon_fs` (fsp-srv on a synthetic RomFS,
+save and SD card, with its refusals) and `horizon_fs_run` (`fsread.s`: A64
+code that reads a RomFS file through sm and fsp-srv).
