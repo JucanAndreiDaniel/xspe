@@ -7,12 +7,7 @@
 
 (in-package :sys.ps3.lv2)
 
-;;; ---- ids -----------------------------------------------------------------------
-
-;; a game is the process 0x01000500 of a retail console, started by the
-;; system process 0x01000300
-(defconstant process-pid #x01000500)
-(defconstant process-ppid #x01000300)
+;;; ---- ids (the numbers: lv2.lisp) --------------------------------------------------
 
 (deflv2 1 "sys_process_getpid" ()
   process-pid)

@@ -201,7 +201,7 @@ host, everything registered with `-todo`.
 |---|---|---|---|
 | `fsdir.lisp`, `fs.lisp` | sys_fs | `cellFsOpendir/Readdir/Closedir` (`.`, `..`, then the host's entries by name), `Unlink`, `Rmdir`, `Rename`, `Truncate`, `Ftruncate`, `Fsync` (syscall 820), `GetFreeSize` (each device's free blocks as LV2 reports them); the HLE path scratch | AIO, `Utime`, `Chmod`, block sizes, SDATA |
 | `game.lisp` | cellGame, cellSysutil | `BootCheck` (a disc game), `PatchCheck` (never a patch), `DataCheck` (disc, `/dev_hdd0/game/<dir>`), `CreateGameData` (a temporary `_GDATA_<n>` directory), `ContentPermit` (which makes it the data's, with its PARAM.SFO), `GetParamInt/String` (PARAM.SFO), `GetSizeKB`, `GetDiscContentInfoUpdatePath`; `cellSysCacheMount/Clear`; a PARAM.SFO reader and writer (`sfo-find`, `sfo-build`) | `DeleteGameData`, `SetParamString`, `ContentErrorDialog`, themes, web paths |
-| `audio.lisp` | cellAudio | `Init/Quit`, `PortOpen/Start/Stop/Close`, `GetPortConfig`, `GetPortTimestamp`, `GetPortBlockTag`, `SetPortLevel`, `AddData`; the mixer period | `Add2chData`, `Add6chData`, notify event queues (need LV2 event queues), personal devices, `SendAck` |
+| `audio.lisp` | cellAudio | `Init/Quit`, `PortOpen/Start/Stop/Close`, `GetPortConfig`, `GetPortTimestamp`, `GetPortBlockTag`, `SetPortLevel`, `AddData`; the mixer period; notify event queues (`CreateNotifyEventQueue(Ex)`, `SetNotifyEventQueue(Ex)`, `RemoveNotifyEventQueue(Ex)`: an event at the end of each period, thinned out or stopped by the flags), `SendAck` | `Add2chData`, `Add6chData`, personal devices, the HEADPHONE event |
 | `avconf.lisp` | cellSysutil, cellSysutilAvconfExt | `cellAudioOutGetState/Configure/GetConfiguration/GetSoundAvailability(2)/GetNumberOfDevice/GetDeviceInfo`; `cellVideoOutSetGamma/GetGamma/GetScreenSize`, available audio in/out device lists (empty) | device registration, `Configure2`, XV colour, cursor colour, copy control |
 | `sync2.lisp` | cellSync2 | attributes and buffer sizes of all four objects; mutex and semaphore init/finalize/lock/trylock/unlock/acquire/release/count without contention | waiting (needs the scheduler: logs and returns `CELL_SYNC2_ERROR_DEADLK`), conditions, queues |
 | `savedata.lisp` | cellSysutil, cellSaveData | `cellSaveDataListSave/Load(2)`, `AutoSave/Load(2)`, `ListDelete` | fixed, list-auto, user, delete, import/export, list items, overlay |
@@ -222,7 +222,8 @@ runs the periods due by `host-time-usec 0` (at most 32 at a time, then the
 clock is re-based): each started port's current block goes to
 `host-audio-block` and is cleared, `host-audio-period` ends the period, the
 port moves to its next block and stores its number in its read index (u64,
-which games poll). Every cellAudio call runs `audio-update`; the run loop
+which games poll), and each notify event queue the game set gets its
+event (a full queue loses it). Every cellAudio call runs `audio-update`; the run loop
 must call it too (exported), since a game waiting on the read index calls
 nothing. Port buffers (256 KiB each) and read indices live in one HLE
 arena block.

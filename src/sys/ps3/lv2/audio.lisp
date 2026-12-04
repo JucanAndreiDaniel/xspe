@@ -30,6 +30,7 @@
 (defconstant cell_audio_error_port_not_run #x80310708)
 (defconstant cell_audio_error_trans_event #x80310709)
 (defconstant cell_audio_error_port_open #x8031070A)
+(defconstant cell_audio_error_event_queue #x8031070D)
 (defconstant cell_audio_error_tag_not_found #x8031070F)
 
 (defconstant cell_audio_block_samples 256)
@@ -82,8 +83,73 @@
 (defparameter *audio-counter* 0)       ; periods since cellAudioInit
 (defparameter *audio-start-usec* 0)    ; the clock at period 0
 
+;;; ---- notify event queues ----------------------------------------------------------
+;;;; A game names event queues (by their IPC key) that the audio server
+;;;; sends an event to at the end of each period, to pace the thread that
+;;;; fills the ports: source = a number the server gives the registration
+;;;; (the process id above an event port id, the ids 0x100 apart), data1 =
+;;;; CELL_AUDIO_EVENT_MIX (0), data2 = 0, data3 = the source again for a
+;;;; queue set with CELL_AUDIO_EVENTFLAG_BEFOREMIX, else 0. The flags of
+;;;; cellAudioSetNotifyEventQueueEx thin the events out to one period in 2
+;;;; (DECIMATE_2), 4 (DECIMATE_4) or 8 (both), counted from the period it
+;;;; was set in, or stop them (NOMIX). A queue that is full loses the
+;;;; event. The checks, codes, flags, sources and the keys and depths of
+;;;; the queues cellAudioCreateNotifyEventQueue makes follow RPCS3's
+;;;; Modules/cellAudio.cpp and cellAudio.h [RPCS3] (facts only).
+
+(defconstant cell_audio_event_mix 0)
+(defconstant cell_audio_eventflag_beforemix #x80000000)
+(defconstant cell_audio_eventflag_nomix #x40000000)
+(defconstant cell_audio_eventflag_decimate_4 #x10000000)
+(defconstant cell_audio_eventflag_decimate_2 #x08000000)
+(defconstant audio-eventflag-unknown #x07FFFFFF)   ; the bits no flag has
+(defconstant cell_audio_createeventflag_spu 1)
+(defconstant audio-notify-max 64)                 ; the queues set at a time, and the keys tried for a new one
+(defconstant audio-notify-key #x80004D494F323221) ; the first key of a queue the server makes
+(defconstant audio-notify-source-count 8192)      ; the sources before they repeat
+
+;; a registration: the queue's slot + 1 (0: a free entry) and serial, its
+;; flags, its source and the period it was set in
+(declaim (type (simple-array (unsigned-byte 32) (64)) *audio-notify-queue* *audio-notify-flags*
+               *audio-notify-start*)
+         (type (simple-array (unsigned-byte 64) (64)) *audio-notify-source* *audio-notify-serial*)
+         (type (unsigned-byte 32) *audio-notify-next* *audio-event-period*))
+(defparameter *audio-notify-queue* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-notify-flags* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-notify-start* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *audio-notify-source* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *audio-notify-serial* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *audio-notify-next* 0)     ; the number of the next source
+(defparameter *audio-event-period* 0)    ; the periods that sent their events
+
+(defun audio-notify-reset ()
+  (setq *audio-notify-next* 0 *audio-event-period* 0)
+  (dotimes (i audio-notify-max) (setf (aref *audio-notify-queue* i) 0)))
+
+(defun audio-notify-live (i)
+  "the queue's slot when entry I names a queue that still is, else OBJ-MAX"
+  (declare (type (unsigned-byte 32) i))
+  (let ((q (aref *audio-notify-queue* i)))
+    (if (and (/= q 0) (= (aref *obj-kind* (- q 1)) obj-equeue)
+             (= (aref *obj-serial* (- q 1)) (aref *audio-notify-serial* i)))
+        (- q 1)
+        obj-max)))
+
+(defun audio-notify-send ()
+  "the events of the period that just ended"
+  (setq *audio-event-period* (wrap 32 (+ *audio-event-period* 1)))
+  (dotimes (i audio-notify-max)
+    (let ((q (audio-notify-live i)) (flags (aref *audio-notify-flags* i)))
+      (when (and (< q obj-max) (not (logtest flags cell_audio_eventflag_nomix)))
+        (let ((every (* (if (logtest flags cell_audio_eventflag_decimate_2) 2 1)
+                        (if (logtest flags cell_audio_eventflag_decimate_4) 4 1))))
+          (when (= (logand (logxor *audio-event-period* (aref *audio-notify-start* i)) (- every 1)) 0)
+            (eq-send q (aref *audio-notify-source* i) cell_audio_event_mix 0
+                     (if (logtest flags cell_audio_eventflag_beforemix) (aref *audio-notify-source* i) 0))))))))
+
 (defun audio-reset ()
   (setq *audio-init* 0 *audio-area* 0 *audio-counter* 0 *audio-start-usec* 0)
+  (audio-notify-reset)
   (dotimes (p audio-port-count)
     (setf (aref *audio-port-state* p) audio-closed)))
 
@@ -127,7 +193,8 @@
       (setf (aref *audio-port-counter* p) *audio-counter*
             (aref *audio-port-stamp* p) now
             (aref *audio-port-pos* p) (mod (+ (aref *audio-port-pos* p) 1) (aref *audio-port-blocks* p)))
-      (mem-write 64 (audio-index-addr p) (aref *audio-port-pos* p)))))
+      (mem-write 64 (audio-index-addr p) (aref *audio-port-pos* p))))
+  (audio-notify-send))
 
 (defun audio-period-start (k)
   "the clock at which period K begins"
@@ -155,6 +222,7 @@
   (let ((a (hle-alloc audio-area-size #x10000)))
     (when (= a 0) (return-from hle cell_audio_error_audiosystem))
     (setq *audio-area* a *audio-init* 1 *audio-counter* 0 *audio-start-usec* (clock-now))
+    (audio-notify-reset)
     (dotimes (p audio-port-count) (setf (aref *audio-port-state* p) audio-closed))
     cell_ok))
 
@@ -299,10 +367,83 @@
                                        (* (bits-f32 (mem-read 32 (+ src (* 4 i)))) v))))))
       cell_ok)))
 
+(defun audio-notify-create (cpu id key type)
+  "an event queue of TYPE for the server's events, its id at ID and its key at KEY"
+  (declare (type ppu cpu) (type (unsigned-byte 32) id key type))
+  (let ((attr (prx-scratch))
+        ;; 2 events deep for a game of an SDK up to 3.5x once the audio is on, else 8
+        (depth (if (and (/= *audio-init* 0) (<= *process-sdk-version* #x35FFFF)) 2 8)))
+    (guest-set sys-event-queue-attribute protocol attr sys_sync_fifo)
+    (guest-set sys-event-queue-attribute type attr type)
+    (guest-set sys-event-queue-attribute name attr 0)
+    (dotimes (i audio-notify-max cell_audio_error_event_queue)
+      (let ((r (call-lv2 "sys_event_queue_create" cpu id attr (+ audio-notify-key i) depth)))
+        (cond ((= r cell_ok) (mem-write 64 key (+ audio-notify-key i)) (return cell_ok))
+              ((/= r cell_eexist) (return r)))))))
+
+(defhle "cellAudio" "cellAudioCreateNotifyEventQueue" ((id u32) (key u32))
+  (audio-notify-create cpu id key sys_ppu_queue))
+
+(defhle "cellAudio" "cellAudioCreateNotifyEventQueueEx" ((id u32) (key u32) (flags u32))
+  (if (/= (logand flags (logxor #xFFFFFFFF cell_audio_createeventflag_spu)) 0)
+      cell_audio_error_param
+      (audio-notify-create cpu id key (if (logtest flags cell_audio_createeventflag_spu) sys_spu_queue sys_ppu_queue))))
+
+(defun audio-notify-set (key flags)
+  (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) flags))
+  (when (= *audio-init* 0) (return-from audio-notify-set cell_audio_error_not_init))
+  (audio-update)
+  (let ((q (eq-find-key key)) (free audio-notify-max))
+    (when (= q obj-max) (return-from audio-notify-set cell_audio_error_trans_event))
+    (dotimes (i audio-notify-max)
+      (let ((live (audio-notify-live i)))
+        (cond ((= live q) (return-from audio-notify-set cell_audio_error_trans_event))   ; set already
+              ((= live obj-max)
+               ;; a queue that is no more gives its entry back
+               (setf (aref *audio-notify-queue* i) 0)
+               (when (= free audio-notify-max) (setq free i))))))
+    (when (= free audio-notify-max)
+      (lib:say 0 "audio: the notify event queue of key " (hex key 16) " is not set: " (udec audio-notify-max)
+               " queues are set already, the most the HLE keeps")
+      (return-from audio-notify-set cell_audio_error_event_queue))
+    (setf (aref *audio-notify-queue* free) (+ q 1)
+          (aref *audio-notify-serial* free) (aref *obj-serial* q)
+          (aref *audio-notify-flags* free) flags
+          (aref *audio-notify-start* free) *audio-event-period*
+          (aref *audio-notify-source* free) (+ (ash process-pid 32) #x0E000000 (* #x100 *audio-notify-next*)))
+    (setq *audio-notify-next* (mod (+ *audio-notify-next* 1) audio-notify-source-count))
+    cell_ok))
+
+(defhle "cellAudio" "cellAudioSetNotifyEventQueue" ((key u64))
+  (audio-notify-set key 0))
+
+(defhle "cellAudio" "cellAudioSetNotifyEventQueueEx" ((key u64) (flags u32))
+  (if (logtest flags audio-eventflag-unknown) cell_audio_error_param (audio-notify-set key flags)))
+
+(defun audio-notify-remove (key flags)
+  (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) flags))
+  (when (= *audio-init* 0) (return-from audio-notify-remove cell_audio_error_not_init))
+  (audio-update)
+  (dotimes (i audio-notify-max cell_audio_error_trans_event)
+    (let ((live (audio-notify-live i)))
+      (when (and (< live obj-max) (= (aref *obj-key* live) key))
+        ;; set with other flags: it stays
+        (when (/= (aref *audio-notify-flags* i) flags) (return cell_audio_error_trans_event))
+        (setf (aref *audio-notify-queue* i) 0)
+        (return cell_ok)))))
+
+(defhle "cellAudio" "cellAudioRemoveNotifyEventQueue" ((key u64))
+  (audio-notify-remove key 0))
+
+(defhle "cellAudio" "cellAudioRemoveNotifyEventQueueEx" ((key u64) (flags u32))
+  (if (logtest flags audio-eventflag-unknown) cell_audio_error_param (audio-notify-remove key flags)))
+
+;; the game's word that it took an event: the server keeps the time of it,
+;; which nothing of the guest reads
+(defhle "cellAudio" "cellAudioSendAck" ((data3 u64))
+  (if (= *audio-init* 0) cell_audio_error_not_init cell_ok))
+
 (defhle-todo "cellAudio"
   "cellAudioAdd2chData" "cellAudioAdd6chData"
-  "cellAudioCreateNotifyEventQueue" "cellAudioCreateNotifyEventQueueEx"
-  "cellAudioSetNotifyEventQueue" "cellAudioSetNotifyEventQueueEx"
-  "cellAudioRemoveNotifyEventQueue" "cellAudioRemoveNotifyEventQueueEx"
-  "cellAudioMiscSetAccessoryVolume" "cellAudioSendAck"
+  "cellAudioMiscSetAccessoryVolume"
   "cellAudioSetPersonalDevice" "cellAudioUnsetPersonalDevice")

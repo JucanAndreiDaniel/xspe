@@ -51,7 +51,16 @@
 (defparameter *obj-name* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *obj-key* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 
+;; A slot serves one object after another, with the same id. Whoever keeps
+;; an object for later (the audio server its notify queues) keeps its
+;; serial too, the count of objects made when it was: the slot holds that
+;; object for as long as it has that serial.
+(declaim (type (simple-array (unsigned-byte 64) (512)) *obj-serial*) (type (unsigned-byte 64) *obj-serials*))
+(defparameter *obj-serial* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-serials* 0)
+
 (defun obj-reset ()
+  (setq *obj-serials* 0)
   (dotimes (i obj-max)
     (setf (aref *obj-kind* i) obj-free (aref *obj-proto* i) 0 (aref *obj-attr* i) 0
           (aref *obj-a* i) 0 (aref *obj-b* i) 0 (aref *obj-c* i) 0 (aref *obj-d* i) 0
@@ -86,6 +95,8 @@
       (setf (aref *obj-kind* i) kind (aref *obj-proto* i) protocol (aref *obj-attr* i) 0
             (aref *obj-a* i) 0 (aref *obj-b* i) 0 (aref *obj-c* i) 0 (aref *obj-d* i) 0
             (aref *obj-e* i) 0 (aref *obj-f* i) 0 (aref *obj-name* i) 0 (aref *obj-key* i) 0)
+      (setq *obj-serials* (+ *obj-serials* 1))
+      (setf (aref *obj-serial* i) *obj-serials*)
       (return i))))
 
 (defun obj-delete (slot)

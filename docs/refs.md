@@ -1510,6 +1510,11 @@ code is never translated or copied. Cite the file and the commit.
   * the system's background music (src/sys/ps3/lv2/sysutil.lisp):
     `Modules/cellSysutil.cpp`, `cellSysutil.h` (CellSysutilBgmPlaybackStatus,
     the state codes, the states at the start).
+  * cellAudio's notify event queues (src/sys/ps3/lv2/audio.lisp):
+    `Modules/cellAudio.cpp`, `cellAudio.h` (the checks and codes, the
+    event flags and what each does to the events, the event's source and
+    data, the keys and depths of the queues the server makes),
+    `lv2/sys_sync.h` (the ids' step and count).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

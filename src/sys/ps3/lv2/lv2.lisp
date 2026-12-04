@@ -24,6 +24,11 @@
 
 ;;; ---- process -------------------------------------------------------------------
 
+;; a game is the process 0x01000500 of a retail console, started by the
+;; system process 0x01000300
+(defconstant process-pid #x01000500)
+(defconstant process-ppid #x01000300)
+
 (deflv2 22 "_sys_process_exit" ((status s32) (arg2 u32) (arg3 u32))
   (:returns void)
   (hle-process-exit status))

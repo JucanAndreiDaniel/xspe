@@ -26,6 +26,36 @@ ok eighth port
 ok ports full
 ok quit
 ok quit twice
+ok a queue with a key
+ok set before init
+ok remove before init
+ok ack before init
+ok set: no queue has the key
+ok set
+ok set twice
+ok an event for each period
+ok the event
+ok ack
+ok remove with other flags
+ok remove: not a flag
+ok remove
+ok remove twice
+ok no event once removed
+ok set: not a flag
+ok set, one period in two
+ok an event each two periods
+ok the event with its source in data3
+ok remove with its flags
+ok one period in eight
+ok no event with NOMIX
+ok a full queue keeps its first 8 events
+ok the key's queue made again, with the id of the one destroyed
+ok no event for the new queue before it is set
+ok set for the new queue of the key
+ok create
+ok create for an SPU, an old SDK: the next key, 2 deep
+ok create: not a flag
+ok quit
 ok sound availability
 ok no AC3
 ok state: 2 channels
