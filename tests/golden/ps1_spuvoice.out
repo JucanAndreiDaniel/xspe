@@ -1,0 +1,26 @@
+1 keyed on: linear and exponential attacks, decays, a stream that ends without repeat (voice 4)
+  capture of voice 1 8F19DCE6, of voice 3 396114B5
+  ENVX 7FFF 5F82 7FFF 0E99 0000; ENDX 001F 0000; repeat 0200 0200 0200 0602 0400; volumes 7FFE 7FFE 4000 2000 2000 2000 7FFE 1000 7FFE 7FFE; STATX 0000
+2 pitch modulation of voices 1 and 3, sustain running
+  capture of voice 1 DDE3A1A1, of voice 3 F5719B79
+  ENVX 7FFF 5C02 7FFF 0193 0000; ENDX 001F 0000; repeat 0200 0200 0200 0602 0400; volumes 7FFE 7FFE 4000 2000 2000 2000 7FFE 1000 7FFE 7FFE; STATX 0000
+3 voices 1 and 3 keyed off: linear and exponential release
+  capture of voice 1 CE70F325, of voice 3 8956CE68
+  ENVX 7FFF 0000 7FFF 0000 0000; ENDX 001F 0000; repeat 0200 0200 0200 0602 0400; volumes 7FFE 7FFE 4000 2000 2000 2000 7FFE 1000 7FFE 7FFE; STATX 0000
+4 voice 1 at pitch 3FFFh to its end; voice 3 noise; volume sweeps
+  capture of voice 1 2644DC40, of voice 3 53000D1E
+  ENVX 7FFF 0000 7FFF 7FFF 0000; ENDX 001F 0000; repeat 0200 0400 0200 0200 0400; volumes 7FFE 7FFE 7FFE 7FFE 2000 2000 0000 7FFF 7FFE 7FFE; STATX 0000
+5 pitches 7FFFh and FFFFh with modulation; exponential attack, shift 10
+  capture of voice 1 DBB0CBC5, of voice 3 0D1CDB72
+  ENVX 7FFF 7FFF 7FFF 1C00 0000; ENDX 001F 0000; repeat 0200 0200 0200 0200 0400; volumes 7FFE 7FFE 7FFE 7FFE 2000 2000 7FFE 7FFE 7FFE 7FFE; STATX 0000
+6 exponential attacks at shifts 11 and 12, exponential sustain upwards
+  capture of voice 1 AC1BB626, of voice 3 F4FD9437
+  ENVX 7FFF 0E00 7FFF 0700 0000; ENDX 0017 0000; repeat 0200 0602 0200 0200 0400; volumes 7FFE 7FFE 7FFE 7FFE 2000 2000 7FFE 7FFE 7FFE 7FFE; STATX 0000
+7 ENVX and the repeat address written
+  capture of voice 1 5608C471, of voice 3 FA001CE1
+  ENVX 7FFF 3145 7FFF 0000 0000; ENDX 001F 0000; repeat 0200 0602 0200 0400 0400; volumes 7FFE 7FFE 7FFE 7FFE 2000 2000 7FFE 7FFE 7FFE 7FFE; STATX 0000
+8 the IRQ address in a stream: STATX bit 6
+  capture of voice 1 F9C589A1, of voice 3 1F116DC5
+  ENVX 7FFF 7FFF 7FFF 0000 0000; ENDX 001F 0000; repeat 0200 0200 0200 0400 0400; volumes 7FFE 7FFE 7FFE 7FFE 2000 2000 7FFE 7FFE 7FFE 7FFE; STATX 0040
+IRQ9 in I_STAT: 1
+[exit 0]
