@@ -32,6 +32,8 @@ xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
 xspe_eval_test(ps2_ioplf ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/ioplf.lisp)
 # the SIO2 and its DMA channels through their registers, sio2man's steps
 xspe_eval_test(ps2_sio2 ${ps2_files} ${ps2_t}/sio2.lisp)
+# the DualShock 2 on the SIO2's pad ports
+xspe_eval_test(ps2_ds2 ${ps2_files} ${ps2_t}/ds2.lisp)
 # the IOP's root counters through their registers
 xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 # dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman, called as imports

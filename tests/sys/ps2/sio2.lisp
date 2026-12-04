@@ -30,9 +30,9 @@
   ;; ---- CTRL: sio2man's #x3BC at its start; bits 0, 2 and 3 read back clear
   (wr #x1F808268 #x3BC)
   (check "CTRL #x3BC reads back #x3B0" (rd #x1F808268) #x3B0)
-  ;; ---- one transfer by PIO to port 0, nothing there
+  ;; ---- one transfer by PIO to port 2 (a card's), nothing there
   (wr #x1F808268 (logior (rd #x1F808268) #xC))
-  (wr #x1F808200 (slot 0 3 3))
+  (wr #x1F808200 (slot 2 3 3))
   (dolist (b '(1 #x42 0)) (wr #x1F808260 b))
   (check "RECV3: 3 bytes to send" (logand (rd #x1F808274) #x1FF) 3)
   (setq *iop-istat* 0)
@@ -43,9 +43,9 @@
   (check "the answer: FF FF FF" (data-in 3) '(#xFF #xFF #xFF))
   (wr #x1F808280 (rd #x1F808280))
   (check "ISTAT written back: clear" (rd #x1F808280) 0)
-  ;; ---- two transfers, ports 0 and 2, nothing there
+  ;; ---- two transfers, ports 2 and 3, nothing there
   (wr #x1F808268 (logior (rd #x1F808268) #xC))
-  (wr #x1F808200 (slot 0 2 2)) (wr #x1F808204 (slot 2 1 1)) (wr #x1F808208 0)
+  (wr #x1F808200 (slot 2 2 2)) (wr #x1F808204 (slot 3 1 1)) (wr #x1F808208 0)
   (dolist (b '(1 2 3)) (wr #x1F808260 b))
   (wr #x1F808268 (logior (rd #x1F808268) 1))
   (check "two, none answered: RECV1 #x3D200" (rd #x1F80826C) #x3D200)
