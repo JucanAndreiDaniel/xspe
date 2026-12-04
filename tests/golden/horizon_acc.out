@@ -1,0 +1,87 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle acc:u0: 0
+
+---- the users
+GetUserCount: 0 00000001
+ok: one user
+GetUserExistence, the user: 0 00000001
+ok: it exists
+GetUserExistence, another: 0 00000000
+ok: no other user
+ListAllUsers: 0
+ok: the user, then zeros to the list's end, the byte after it as it was
+ListOpenUsers: 0
+ok: open since the launch
+GetLastOpenedUser: 0 89ABCDEF 01234567 76543210 FEDCBA98
+ok: the last opened
+TrySelectUserWithoutInteraction: 0 89ABCDEF 01234567 76543210 FEDCBA98
+ok: chosen without asking
+TrySelectUserWithoutInteractionDeprecated: 0 89ABCDEF 01234567 76543210 FEDCBA98
+IsUserRegistrationRequestPermitted: 0 00000001
+IsUserAccountSwitchLocked: 0 00000000
+InitializeApplicationInfoV2: 0
+
+---- the profile
+GetProfile, another: 287C
+ok: GetProfile of another: InvalidUserId
+GetProfile: 0 handles 18002
+IProfile GetBase: 0 89ABCDEF 01234567 76543210 FEDCBA98 5C2AAD80 00000000 79616C50 00007265 00000000 00000000 00000000 00000000 00000000 00000000
+ok: the uid, edited 2019-01-01, "Player"
+IProfile Get: 0
+ok: the user data: zeros, the default
+acc: the user has no picture (no JPEG here): games get none
+IProfile GetImageSize: 0 00000000
+ok: no picture
+IProfile LoadImage: 0 00000000
+ok: nothing written
+
+---- the network service account
+GetBaasAccountManagerForApplication, another: 287C
+ok: a manager of another: InvalidUserId
+GetBaasAccountManagerForApplication: 0 handles 20003
+CheckAvailability: 0
+GetAccountId: 0 6503A9CE FC9A3057
+ok: the id: the uid's first half xor its second turned left by one
+EnsureIdTokenCacheAsync: 0 handles 28004
+IAsyncContext GetSystemEvent: 0 handles 30005
+   signaled: WaitSynchronization 0, index 0
+IAsyncContext HasDone: 0 00000001
+IAsyncContext GetResult: 0
+LoadIdTokenCache: 0 00000100
+ok: no token: 0x100 zeros
+LoadIdTokenCacheDeprecated: 0 00000000
+ok: no token: nothing
+
+---- the open context
+ListOpenContextStoredUsers: 0
+ok: none stored at the launch
+StoreOpenContext: 0
+ListOpenContextStoredUsersOld: 0
+ok: then the open user, at 5.0.0's 60 too
+
+---- the thumbnail
+StoreSaveDataThumbnail, no user: 287C
+ok: of no user: InvalidUserId
+StoreSaveDataThumbnail, 0x100 bytes: 407C
+ok: of another size: InvalidArrayLength
+StoreSaveDataThumbnail: 0
+
+---- acc:u1 and acc:su
+sm GetServiceHandle acc:u1: 0
+acc:u1 GetUserCount: 0 00000001
+acc:u1 GetPinCodeLength: 0 00000000
+acc:u1 GetBaasAccountManagerForSystemService: 0 handles 40007
+GetNetworkServiceLicenseCacheEx: 0 00000000 00000000 00000000 00000000
+IManagerForSystemService 130: 28F07C
+ok: the online account's cache: UnderMaintenance
+ipc: [undeclared] nn::account::baas::IManagerForSystemService cmd 999 -> ok
+IManagerForSystemService 999, undeclared: 0
+sm GetServiceHandle acc:su: 0
+acc:su GetBaasAccountAdministrator: 0 handles 50009
+IsLinkedWithNintendoAccount: 0 00000000
+IAdministrator 290: 28F07C
+ok: the online account's page: UnderMaintenance
+ipc: [todo] nn::account::IAccountServiceForAdministrator cmd 200 has no body here: answered as a stub
+acc:su BeginUserRegistration, not ported: 0 00000000 00000000 00000000 00000000
+requests with no body here: 1, to undeclared commands: 1
+[exit 0]

@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -1009,3 +1009,465 @@
      (flag "flag" :in :bool :size 1 :signed 0 :offset 1 :tipc-offset 1)
      (found "found" :out :bool :size 1 :signed 0 :offset 0)
      (data "data" :out :bytes :size 12 :align 4 :offset 4)))))
+
+(defipc-interface "nn::account::IAccountServiceForApplication"
+  :services (("acc:u0" #x30753A636361))
+  :fallback "stub_ok"
+  :commands
+  ((0 get-user-count "GetUserCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (1 get-user-existence "GetUserExistence" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (exists "exists" :out :bool :size 1 :signed 0 :offset 0)))
+   (2 list-all-users "ListAllUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (3 list-open-users "ListOpenUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (4 get-last-opened-user "GetLastOpenedUser" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (5 get-profile "GetProfile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (profile "profile" :out :object :interface "nn::account::profile::IProfile" :index 0)))
+   (6 get-profile-digest "GetProfileDigest" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (digest "digest" :out :bytes :size 16 :align 1 :offset 0 :type "nn::account::ProfileDigest")))
+   (50 is-user-registration-request-permitted "IsUserRegistrationRequestPermitted" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 4
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (permitted "permitted" :out :bool :size 1 :signed 0 :offset 0)))
+   (51 try-select-user-without-interaction-deprecated "TrySelectUserWithoutInteractionDeprecated" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (52 try-select-user-without-interaction "TrySelectUserWithoutInteraction" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (60 list-open-context-stored-users-old "ListOpenContextStoredUsersOld" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (100 initialize-application-info-v0 "InitializeApplicationInfoV0" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))
+   (101 get-baas-account-manager-for-application "GetBaasAccountManagerForApplication" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (manager "manager" :out :object :interface "nn::account::baas::IManagerForApplication" :index 0)))
+   (110 store-save-data-thumbnail "StoreSaveDataThumbnail" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (image "image" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (111 clear-save-data-thumbnail "ClearSaveDataThumbnail" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")))
+   (130 load-open-context "LoadOpenContext" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (manager "manager" :out :object :interface "nn::account::baas::IManagerForApplication" :index 0)))
+   (131 list-open-context-stored-users "ListOpenContextStoredUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (140 initialize-application-info "InitializeApplicationInfo" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))
+   (141 list-qualified-users "ListQualifiedUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (150 is-user-account-switch-locked "IsUserAccountSwitchLocked" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (locked "locked" :out :bool :size 1 :signed 0 :offset 0)))
+   (160 initialize-application-info-v2 "InitializeApplicationInfoV2" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))))
+
+(defipc-interface "nn::account::IAccountServiceForSystemService"
+  :services (("acc:u1" #x31753A636361))
+  :fallback "stub_ok"
+  :commands
+  ((0 get-user-count "GetUserCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (1 get-user-existence "GetUserExistence" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (exists "exists" :out :bool :size 1 :signed 0 :offset 0)))
+   (2 list-all-users "ListAllUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (3 list-open-users "ListOpenUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (4 get-last-opened-user "GetLastOpenedUser" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (5 get-profile "GetProfile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (profile "profile" :out :object :interface "nn::account::profile::IProfile" :index 0)))
+   (6 get-profile-digest "GetProfileDigest" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (digest "digest" :out :bytes :size 16 :align 1 :offset 0 :type "nn::account::ProfileDigest")))
+   (50 is-user-registration-request-permitted "IsUserRegistrationRequestPermitted" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 4
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (permitted "permitted" :out :bool :size 1 :signed 0 :offset 0)))
+   (51 try-select-user-without-interaction-deprecated "TrySelectUserWithoutInteractionDeprecated" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (52 try-select-user-without-interaction "TrySelectUserWithoutInteraction" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (60 list-open-context-stored-users-old "ListOpenContextStoredUsersOld" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (102 get-baas-account-manager-for-system-service "GetBaasAccountManagerForSystemService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (manager "manager" :out :object :interface "nn::account::baas::IManagerForSystemService" :index 0)))
+   (110 store-save-data-thumbnail "StoreSaveDataThumbnail" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (image "image" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (140 list-qualified-users "ListQualifiedUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (401 get-pin-code-length "GetPinCodeLength" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (length "length" :out :int :size 4 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::account::IAccountServiceForAdministrator"
+  :services (("acc:su" #x75733A636361))
+  :fallback "stub_ok"
+  :commands
+  ((0 get-user-count "GetUserCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (1 get-user-existence "GetUserExistence" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (exists "exists" :out :bool :size 1 :signed 0 :offset 0)))
+   (2 list-all-users "ListAllUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (3 list-open-users "ListOpenUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (4 get-last-opened-user "GetLastOpenedUser" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (5 get-profile "GetProfile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (profile "profile" :out :object :interface "nn::account::profile::IProfile" :index 0)))
+   (6 get-profile-digest "GetProfileDigest" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (digest "digest" :out :bytes :size 16 :align 1 :offset 0 :type "nn::account::ProfileDigest")))
+   (50 is-user-registration-request-permitted "IsUserRegistrationRequestPermitted" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 4
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (permitted "permitted" :out :bool :size 1 :signed 0 :offset 0)))
+   (51 try-select-user-without-interaction-deprecated "TrySelectUserWithoutInteractionDeprecated" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (52 try-select-user-without-interaction "TrySelectUserWithoutInteraction" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 16
+    :args (
+     (is-network-service-account-required "is_network_service_account_required" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (60 list-open-context-stored-users-old "ListOpenContextStoredUsersOld" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (102 get-baas-account-manager-for-system-service "GetBaasAccountManagerForSystemService" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (manager "manager" :out :object :interface "nn::account::baas::IManagerForSystemService" :index 0)))
+   (110 store-save-data-thumbnail "StoreSaveDataThumbnail" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16 :type "nn::ApplicationId")
+     (image "image" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (140 list-qualified-users "ListQualifiedUsers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (users "users" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 16)))
+   (200 begin-user-registration "BeginUserRegistration" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (uid "uid" :out :bytes :size 16 :align 8 :offset 0 :type "nn::account::Uid")))
+   (201 complete-user-registration "CompleteUserRegistration" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")))
+   (203 delete-user "DeleteUser" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")))
+   (204 set-user-position "SetUserPosition" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (position "position" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 8 :tipc-offset 8 :type "nn::account::Uid")))
+   (205 get-profile-editor "GetProfileEditor" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (editor "editor" :out :object :interface "nn::account::profile::IProfileEditor" :index 0)))
+   (250 get-baas-account-administrator "GetBaasAccountAdministrator" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (administrator "administrator" :out :object :interface "nn::account::baas::IAdministrator" :index 0)))
+   (401 get-pin-code-length "GetPinCodeLength" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (length "length" :out :int :size 4 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::account::profile::IProfile"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get "Get" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 56
+    :args (
+     (user-data "user_data" :in :buffer :list :c :index 0 :attr #x1A :fixed-size #x80 :element 128)
+     (base "base" :out :bytes :size 56 :align 8 :offset 0 :type "nn::account::profile::ProfileBase")))
+   (1 get-base "GetBase" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 56
+    :args (
+     (base "base" :out :bytes :size 56 :align 8 :offset 0 :type "nn::account::profile::ProfileBase")))
+   (10 get-image-size "GetImageSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (11 load-image "LoadImage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (image "image" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (20 get-large-image-size "GetLargeImageSize" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (21 load-large-image "LoadLargeImage" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (image "image" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (30 get-image-id "GetImageId" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (id "id" :out :bytes :size 16 :align 1 :offset 0)))))
+
+(defipc-interface "nn::account::profile::IProfileEditor"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get "Get" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 56
+    :args (
+     (user-data "user_data" :in :buffer :list :c :index 0 :attr #x1A :fixed-size #x80 :element 128)
+     (base "base" :out :bytes :size 56 :align 8 :offset 0 :type "nn::account::profile::ProfileBase")))
+   (1 get-base "GetBase" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 56
+    :args (
+     (base "base" :out :bytes :size 56 :align 8 :offset 0 :type "nn::account::profile::ProfileBase")))
+   (10 get-image-size "GetImageSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (11 load-image "LoadImage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (image "image" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (20 get-large-image-size "GetLargeImageSize" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (21 load-large-image "LoadLargeImage" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (image "image" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (30 get-image-id "GetImageId" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (id "id" :out :bytes :size 16 :align 1 :offset 0)))
+   (100 store "Store" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 56 :tipc-in-size 56 :out-size 0
+    :args (
+     (base "base" :in :bytes :size 56 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::profile::ProfileBase")
+     (user-data "user_data" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x80 :element 128)))
+   (101 store-with-image "StoreWithImage" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 56 :tipc-in-size 56 :out-size 0
+    :args (
+     (base "base" :in :bytes :size 56 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::profile::ProfileBase")
+     (user-data "user_data" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x80 :element 128)
+     (image "image" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))))
+
+(defipc-interface "nn::account::baas::IManagerForApplication"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 check-availability "CheckAvailability" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1 get-account-id "GetAccountId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (id "id" :out :int :size 8 :signed 0 :offset 0 :type "nn::account::NetworkServiceAccountId")))
+   (2 ensure-id-token-cache-async "EnsureIdTokenCacheAsync" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (context "context" :out :object :interface "nn::account::detail::IAsyncContext" :index 0)))
+   (3 load-id-token-cache-deprecated "LoadIdTokenCacheDeprecated" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (token "token" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (4 load-id-token-cache "LoadIdTokenCache" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (token "token" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (130 get-nintendo-account-user-resource-cache-for-application "GetNintendoAccountUserResourceCacheForApplication" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (base "base" :in :buffer :list :c :index 0 :attr #x1A :fixed-size #x68 :element 104)
+     (extra "extra" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (id "id" :out :int :size 8 :signed 0 :offset 0)))
+   (160 store-open-context "StoreOpenContext" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())))
+
+(defipc-interface "nn::account::baas::IManagerForSystemService"
+  :services ()
+  :fallback "acc_system_manager_other"
+  :commands
+  ((0 check-availability "CheckAvailability" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1 get-account-id "GetAccountId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (id "id" :out :int :size 8 :signed 0 :offset 0 :type "nn::account::NetworkServiceAccountId")))
+   (2 ensure-id-token-cache-async "EnsureIdTokenCacheAsync" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (context "context" :out :object :interface "nn::account::detail::IAsyncContext" :index 0)))
+   (3 load-id-token-cache-deprecated "LoadIdTokenCacheDeprecated" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (token "token" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (4 load-id-token-cache "LoadIdTokenCache" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (token "token" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (size "size" :out :int :size 4 :signed 0 :offset 0)))
+   (141 refresh-network-service-license-cache-async "RefreshNetworkServiceLicenseCacheAsync" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (context "context" :out :object :interface "nn::account::detail::IAsyncContext" :index 0)))
+   (143 get-network-service-license-cache-ex "GetNetworkServiceLicenseCacheEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (license "license" :out :int :size 4 :signed 0 :offset 0)
+     (expiration "expiration" :out :int :size 8 :signed 1 :offset 8)))))
+
+(defipc-interface "nn::account::baas::IAdministrator"
+  :services ()
+  :fallback "acc_administrator_other"
+  :commands
+  ((141 refresh-network-service-license-cache-async "RefreshNetworkServiceLicenseCacheAsync" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (context "context" :out :object :interface "nn::account::detail::IAsyncContext" :index 0)))
+   (143 get-network-service-license-cache-ex "GetNetworkServiceLicenseCacheEx" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (license "license" :out :int :size 4 :signed 0 :offset 0)
+     (expiration "expiration" :out :int :size 8 :signed 1 :offset 8)))
+   (250 is-linked-with-nintendo-account "IsLinkedWithNintendoAccount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (linked "linked" :out :bool :size 1 :signed 0 :offset 0)))))
+
+(defipc-interface "nn::account::detail::IAsyncContext"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-system-event "GetSystemEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (1 cancel "Cancel" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (2 has-done "HasDone" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (done "done" :out :bool :size 1 :signed 0 :offset 0)))
+   (3 get-result "GetResult" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())))

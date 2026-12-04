@@ -12,6 +12,7 @@
   (set-reset)
   (fsp-reset)
   (time-reset)
+  (acc-reset)
   nil)
 
 (defun obj-freed (o)
