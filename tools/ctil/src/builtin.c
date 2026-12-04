@@ -1419,13 +1419,13 @@ DEF(p_parse_integer)
 
 DEF(p_prin1_to_string)
 {
-	char *s = print_to_string(A0, 1);
+	char *s = print_lisp(A0, 1);
 	return mk_str(s, strlen(s));
 }
 
 DEF(p_princ_to_string)
 {
-	char *s = print_to_string(A0, 0);
+	char *s = print_lisp(A0, 0);
 	return mk_str(s, strlen(s));
 }
 
@@ -2043,7 +2043,7 @@ DEF(p_fresh_line)
 DEF(p_prin1)
 {
 	L s = out_stream(CDR(args) != NIL ? A1 : NIL, form);
-	char *p = print_to_string(A0, 1);
+	char *p = print_lisp(A0, 1);
 	out_str(s, p, strlen(p));
 	return A0;
 }
@@ -2051,7 +2051,7 @@ DEF(p_prin1)
 DEF(p_princ)
 {
 	L s = out_stream(CDR(args) != NIL ? A1 : NIL, form);
-	char *p = print_to_string(A0, 0);
+	char *p = print_lisp(A0, 0);
 	out_str(s, p, strlen(p));
 	return A0;
 }
@@ -2059,7 +2059,7 @@ DEF(p_princ)
 DEF(p_print)
 {
 	L s = out_stream(CDR(args) != NIL ? A1 : NIL, form);
-	char *p = print_to_string(A0, 1);
+	char *p = print_lisp(A0, 1);
 	out_str(s, "\n", 1);
 	out_str(s, p, strlen(p));
 	out_str(s, " ", 1);
@@ -2339,7 +2339,7 @@ static const char *fmt_run(L s, const char *f, const char *end, L *argsp, L all,
 		case 'A':
 		case 'S': {
 			L a = next_arg(argsp, form);
-			char *p = (colon && a == NIL) ? "()" : print_to_string(a, d == 'S');
+			char *p = (colon && a == NIL) ? "()" : print_lisp(a, d == 'S');
 			fmt_pad(s, p, params[0] < 0 ? 0 : params[0], params[1] == -1 ? ' ' : padc, at);
 			break;
 		}
@@ -2384,7 +2384,7 @@ static const char *fmt_run(L s, const char *f, const char *end, L *argsp, L all,
 				}
 				fmt_pad(s, buf, mincol < 0 ? 0 : mincol, pc, 1);
 			} else {
-				char *p = print_to_string(a, 0);
+				char *p = print_lisp(a, 0);
 				fmt_pad(s, p, mincol < 0 ? 0 : mincol, pc, 1);
 			}
 			break;
@@ -2840,5 +2840,11 @@ void builtins_init(void)
 		L pc = intern("*PRINT-CIRCLE*");
 		SYM_VALUE(pc) = NIL;
 		SYM_FLAGS(pc) |= SF_BOUND | SF_SPECIAL;
+	}
+	{
+		/* print.c: an error for an object that does not read back */
+		L pr = intern("*PRINT-READABLY*");
+		SYM_VALUE(pr) = NIL;
+		SYM_FLAGS(pr) |= SF_BOUND | SF_SPECIAL;
 	}
 }

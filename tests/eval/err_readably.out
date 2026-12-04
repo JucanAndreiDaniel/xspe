@@ -1,0 +1,5 @@
+(1 -2 1.5 2.5d0 "s" #\a SYM :KEY |a b| #(1 "v") #:G)
+T
+[] [#S(PT 1 2)]
+ctil: <src>/tests/eval/err_readably.lisp:<line>: *print-readably*: a hash table has no printed form that ctil reads back
+[exit 1]

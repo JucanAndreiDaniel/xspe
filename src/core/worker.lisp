@@ -6,10 +6,14 @@
 ;;;; (tools/ctil/src/worker.c). WORKER-MAP forks the workers after the setup
 ;;;; that the search needs. Each worker takes the next item that no worker
 ;;;; took yet, so a worker that ends a short item early takes the next one.
-;;;; At the end, a worker sends its results to ctil as one printed form. The
-;;;; printer labels what a result holds more than once (*PRINT-CIRCLE*), so
-;;;; the result that ctil reads back has the same structure, sharing
-;;;; included. What the function writes to *STANDARD-OUTPUT* comes back with
+;;;; A worker prints the result of each item when the item ends, and sends
+;;;; the printed results to ctil at its end. The printer labels what a result
+;;;; holds more than once (*PRINT-CIRCLE*), so the result that ctil reads
+;;;; back has the same structure, sharing included. Each result is printed
+;;;; alone: it shares nothing with the result of another item, whichever
+;;;; worker took the two. A result must read back (*PRINT-READABLY*): one
+;;;; that holds a hash table, a struct or a function is its item's error.
+;;;; What the function writes to *STANDARD-OUTPUT* comes back with
 ;;;; each item, and ctil writes it in item order. The tables of counts in
 ;;;; *WORKER-COUNTS* come back too: each worker counts its own items, and
 ;;;; ctil adds the counts to its tables. A worker that fails stops the
@@ -41,9 +45,11 @@
 
 (defun worker-print (x)
   "X as a string that WORKER-READ gives back the same: every symbol with
-   its package, and a label for what X holds more than once"
+   its package, and a label for what X holds more than once. An error when
+   X holds an object that does not read back"
   (let ((*package* (find-package :keyword))
         (*print-circle* t)
+        (*print-readably* t)
         (*print-pretty* nil))
     (prin1-to-string x)))
 
@@ -54,8 +60,10 @@
 #+ctil
 (defun worker-run (fn items)
   "in a worker: (((i result . output) ...) counts) for each item I that the
-   worker takes, with what FN writes to *STANDARD-OUTPUT*, and the counts of
-   *WORKER-COUNTS* (an alist each) that its items made"
+   worker takes: its result as WORKER-PRINT gives it, what FN writes to
+   *STANDARD-OUTPUT*, and the counts of *WORKER-COUNTS* (an alist each)
+   that its items made. A result is printed while its item is under way, so
+   one that does not read back is that item's error"
   (dolist (s *worker-counts*)
     (clrhash (symbol-value s)))
   (list (loop for i = (%worker-next)
@@ -63,7 +71,7 @@
               collect (let* ((result nil)
                              (output (with-output-to-string (*standard-output*)
                                        (setq result (funcall fn (nth i items))))))
-                        (list* i result output)))
+                        (list* i (worker-print result) output)))
         (mapcar (lambda (s)
                   (let ((counts nil))
                     (maphash (lambda (k v) (push (cons k v) counts)) (symbol-value s))
@@ -91,8 +99,9 @@
 (defun worker-map (fn items &key (what "worker-map") (name #'identity))
   "(MAPCAR FN ITEMS), with the items in WORKER-COUNT workers at once. A
    result comes back as a printed form, so it holds only what prints and
-   reads back. WHAT names the work in an error, and NAME gives the name of
-   an item there"
+   reads back (a hash table, a struct or a function in it is an error), and
+   it shares nothing with another item's result. WHAT names the work in an
+   error, and NAME gives the name of an item there"
   (let ((n (min (worker-count) (length items))))
     (if (<= n 1)
         (mapcar fn items)
@@ -122,4 +131,4 @@
                               (unless d
                                 (error "~A: no worker gave item ~D (~(~A~))" what i (funcall name (nth i items))))
                               (write-string (cdr d))
-                              (car d)))))))))
+                              (worker-read (car d))))))))))

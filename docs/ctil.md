@@ -9,7 +9,7 @@ into C99. It is C99 itself (`tools/ctil/src`).
 | `ival.c` | Exact 512-bit integer arithmetic for transpile-time constants |
 | `obj.c` | Cells, symbols, lists, errors, and the mark-and-sweep garbage collector |
 | `reader.c` | The standard CL reader: `#+`/`#-` (feature `:ctil`), radix integers, backquote, `#n=` and `#n#` (no circular object) |
-| `print.c` | `prin1` / `princ`, with `*print-circle*` labels |
+| `print.c` | `prin1` / `princ`, with `*print-circle*` labels and `*print-readably*` (an error for an object that does not read back) |
 | `worker.c` | Worker processes for a long search (below) |
 | `eval.c` | The evaluator: special operators, non-local exits, lambda lists, multiple values |
 | `builtin.c` | Built-in functions: numbers, lists, strings, hash tables, structs, `format`, streams |
@@ -43,12 +43,17 @@ The evaluator keeps its state in globals with no locks, so a long search
 runs on more cores in copies of ctil, not in threads (`worker.c`).
 `worker-map` (`src/core/worker.lisp`) forks the workers after the setup.
 The items wait in one pipe that every worker reads, so a worker that ends
-an item early takes the next. Each worker sends its results back as one
-printed form, with `*print-circle*` labels (`#1=`, `#1#`) for what a result
+an item early takes the next. A worker prints each item's result when the
+item ends, with `*print-circle*` labels (`#1=`, `#1#`) for what the result
 holds more than once, so the result that ctil reads back has the same
-sharing. ctil puts the results in item order, writes what each item printed
-in that order, and adds the counts of `*worker-counts*`. A worker that
-fails stops the others, and ctil stops with the item and the worker's error.
+sharing; two items' results share nothing, whichever worker took them. A
+result must read back (`*print-readably*`): a hash table, a struct or a
+function in it is the item's error. ctil puts the results in item order,
+writes what each item printed in that order, and adds the counts of
+`*worker-counts*`. A worker that fails stops the others, and ctil stops
+with the item and the worker's error. A function that leaves the map in a
+worker (a `throw` or a `return-from` to a place outside it) is such an
+error.
 
 * `CTIL_WORKERS=N` (1 to 256) gives the count. Not set, it is 1: the search
   runs in ctil alone. Where there is no `fork` (MS-DOS, Windows), the count

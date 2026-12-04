@@ -387,6 +387,7 @@ void prin1(FILE *f, L x);
 void princ(FILE *f, L x);
 /* to an allocated string */
 char *print_to_string(L x, int escape);
+char *print_lisp(L x, int escape); /* the same for PRIN1, PRINC and FORMAT: *PRINT-READABLY* */
 
 /* ---- hash tables, equality, streams (builtin.c) ------------------------- */
 

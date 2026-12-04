@@ -1,0 +1,2 @@
+ctil: <src>/src/core/worker.lisp:<line>: the test's search: 4, in one of 3 workers, failed: <src>/src/core/worker.lisp:<line>: *print-readably*: a struct of type FOUND has no printed form that ctil reads back: (ERROR "~A: ~:[a worker of ~D~;~:*~(~A~), in one of ~D workers,~] failed: ~A" WHAT (AND ITEM (NTH ITEM NAMES)) N (COND ((MINUSP STATUS) (FORMAT NIL "signal ~D" (- STATUS))) ((PLUSP (LENGTH TEXT)) TEXT) (T (FORMAT NIL "exit status ~D" STATUS))))
+[exit 1]

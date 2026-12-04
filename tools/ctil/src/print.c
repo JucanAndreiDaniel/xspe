@@ -236,11 +236,51 @@ static int circ_shared(L x)
 	return circ_on && circ_kind(x) && (v = circ_find(x)) && *v != 0;
 }
 
+/* ---- *PRINT-READABLY* (CLHS 22.1.3.x, the PRINT-NOT-READABLE error): an error for an object whose
+ * printed form the reader does not give back. A hash table and a stream print nothing; a struct, a
+ * function, a package, a NaN and an infinity print a form that ctil does not read. (An uninterned
+ * symbol comes back as another symbol of the same name.) ---- */
+
+static int readably;
+
+static void not_readable(const char *what, const char *name)
+{
+	readably = 0;
+	ctil_error(ABSENT, "*print-readably*: %s%s has no printed form that ctil reads back", what, name);
+}
+
 static void pr(sbuf *b, L x, int esc);
 
 static void pr_obj(sbuf *b, L x, int esc)
 {
 	char tmp[600];
+	if (readably)
+		switch (KIND(x)) {
+		case K_FLT:
+			if (isnan(FLT_V(x)) || isinf(FLT_V(x)))
+				not_readable(isnan(FLT_V(x)) ? "a NaN" : "an infinity", "");
+			break;
+		case K_PKG:
+			not_readable("the package ", PKG_P(x)->name);
+			break;
+		case K_PRIM:
+			not_readable("the function ", PRIM_NAME(x));
+			break;
+		case K_FN:
+			not_readable("a function", "");
+			break;
+		case K_STRUCT:
+			not_readable("a struct of type ", SYM_NAME(STRUCT_TYPE(x)));
+			break;
+		case K_HASH:
+			not_readable("a hash table", "");
+			break;
+		case K_STREAM:
+			not_readable("a stream", "");
+			break;
+		default:
+			break;
+		}
 	switch (KIND(x)) {
 	case K_SYM:
 		if (!esc) {
@@ -428,6 +468,21 @@ char *print_to_string(L x, int escape)
 		}
 	}
 	return b->p;
+}
+
+/* the printed form for the Lisp printing functions (PRIN1, PRINC, PRINT, their -TO-STRING forms,
+ * FORMAT's ~S and ~A): under *PRINT-READABLY*, an error for an object that does not read back. ctil's
+ * own messages print what they have, with print_to_string */
+char *print_lisp(L x, int escape)
+{
+	static L sym = ABSENT;
+	char *s;
+	if (sym == ABSENT)
+		sym = intern("*PRINT-READABLY*");
+	readably = (SYM_FLAGS(sym) & SF_BOUND) && SYM_VALUE(sym) != NIL;
+	s = print_to_string(x, escape);
+	readably = 0;
+	return s;
 }
 
 void prin1(FILE *f, L x) { fputs(print_to_string(x, 1), f); }
