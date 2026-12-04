@@ -20,6 +20,7 @@ whose `horizon-boot` installs the hooks.
 | `os.lisp` | os_sync: SleepThread and the yields, InternalCriticalSection and InternalConditionVariable, SdkMutexType, SdkRecursiveMutexType, SdkConditionVariableType: the SDK's words with the kernel's waits (svcArbitrateLock's and Unlock's, svcWaitProcessWideKeyAtomic's, svcSignalProcessWideKey's) |
 | `light.lisp` | os_light: LightEvent (both layouts), LightSemaphore, LightMessageQueue: their waiter words with the kernel's address arbiter |
 | `alloc.lisp` | alloc: malloc, calloc, realloc, free, aligned_alloc, memalign, posix_memalign, strdup, strndup, every operator delete, and the SDK heap's GetSizeOf, Free, FreeWithSize, Realloc and Shrink for a block of malloc's: a block of a power of two, with a header, in the window `+alloc-lo+` to `+alloc-hi+` (params.lisp). A pointer from outside the window, or with no live header, goes to the function's own code; a second free is refused and counted |
+| `libc.lisp` | libc: memcpy and memmove (one body, memmove's: the source's bytes as they were before the copy, also when the ranges overlap) |
 | `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install; the trap |
 
 ## The mechanism
