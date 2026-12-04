@@ -37,6 +37,9 @@
 ;;;; with two arguments finds it 16-aligned, and loads context from its
 ;;;; first argument; an interpreter call pushes the instruction word and
 ;;;; the state and pops them after.
+;;;; A linked block (define-rec-guest :chain t) takes a third argument, its host
+;;;; thread's chain record (hosts.lisp), and keeps it at [rsp] (sub rsp, 16 after
+;;;; the alignment), passing it on in rdx to the block it goes on to.
 
 (in-package :rec)
 
@@ -589,6 +592,8 @@
 
 (defun rec-emit-pops ()
   "undo the entry's pushes and alignment"
+  ;; a linked block's frame holds the chain record's address (rec-emit-prologue)
+  (when (= *rec-chain* 1) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 16))
   (let ((pad (rec-stack-pad)))
     (declare (type u8 pad))
     (when (> pad 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 pad)))
@@ -599,7 +604,7 @@
 (defun rec-emit-epilogue ()
   ;; a linked block returns the instructions of the blocks the chain ran before it too
   (when (= *rec-chain* 1)
-    (rec-x86 (rec-form mov.r64.imm64) 0 1 0 (host-code-chain-at))           ; rcx: the chain record
+    (rec-x86-at (rec-form mov.r64.r/m64) 1 4 0 0)                           ; rcx: the chain record
     (rec-x86-at (rec-form add.r32.r/m32) 0 1 0 0))                          ; eax += its total
   (rec-emit-pops)
   (rec-x86 (rec-form ret) 0 0 0 0))
@@ -609,7 +614,7 @@
    is left; then straight on to the block its cell names when there is one, the guest's pc is
    its and it fits in what is left; else return, with the cell recorded for the run loop"
   (declare (type u32 n))
-  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 1 0 (host-code-chain-at))             ; rcx: the chain record
+  (rec-x86-at (x86-form-index 'mov.r64.r/m64) 1 4 0 0)                             ; rcx: the chain record
   (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 0 n)                           ; total += n
   (rec-x86-at (x86-form-index 'sub.r/m32.imm32) 0 1 4 n)                           ; left -= n
   (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
@@ -630,6 +635,7 @@
     ;; the next block's entry takes the state and memory where a call would pass them
     (rec-mov 7 (rec-reg :context))
     (rec-mov 6 (rec-reg :membase))
+    (rec-x86-at (x86-form-index 'mov.r64.r/m64) 2 4 0 0)                         ; rdx: the chain record
     (rec-emit-pops)
     (rec-x86 (x86-form-index 'jmp.r/m64) 0 0 0 0)
     (rec-patch-rel32 none)
@@ -651,6 +657,10 @@
     (dotimes (i *rec-npush*)
       (rec-x86 (rec-form push.r64) 0 (aref *rec-push* i) 0 0))
     (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))
+    ;; rdx: this host thread's chain record (host-code-run-chain), kept in the frame (x86-64)
+    (when (= *rec-chain* 1)
+      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 16)
+      (rec-x86-at (rec-form mov.r/m64.r64) 2 4 0 0))
     (rec-host-case
       :x86-64 ((rec-mov (rec-reg :context) 7)                    ; rdi: the state
                (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
@@ -721,7 +731,7 @@
   (let ((patch (- *rec-pos* 1)))
     (when (= *rec-chain* 1)
       ;; the native instructions before this one, in the chain record
-      (rec-x86 (rec-form mov.r64.imm64) 0 1 0 (host-code-chain-at))
+      (rec-x86-at (rec-form mov.r64.r/m64) 1 4 0 0)
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*))
     (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ i 1))
     (rec-emit-jmp *rec-exit*)

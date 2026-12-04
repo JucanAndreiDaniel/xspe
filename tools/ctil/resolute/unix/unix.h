@@ -107,11 +107,14 @@ uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 /* the host address of guest memory, 32 bits (an IA-32 host's blocks) */
 uint32_t CTIL_N(host_mem_base)(void);
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu);
-uint64_t CTIL_N(host_code_chain_at)(void);
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell);
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len);
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left);
 uint32_t CTIL_N(host_code_chain_native)(void);
+void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen);
+uint32_t CTIL_N(host_rec_pending_cell)(void);
+uint64_t CTIL_N(host_rec_pending_pc)(void);
+uint32_t CTIL_N(host_rec_pending_gen)(void);
 uint32_t CTIL_N(host_code_last_cell)(void);
 
 /* blocks run by several host threads (src/rec/hosts.lisp): one translation at a

@@ -1556,14 +1556,16 @@ struct code_link {
 	uint32_t unused;
 };
 static struct code_link code_links[CODE_LINKS];
-static struct {
+/* each host thread's: its blocks get its address as their third argument */
+static __thread struct {
 	uint32_t total, left;
 	uint64_t last;   /* the address of the cell the run returned from, 0 for an early exit */
 	uint32_t native; /* of the instructions run, those run natively */
+	uint32_t pending_cell; /* the exit to fill at the next lookup (src/rec/ppcx86.lisp), CODE_FULL: none */
+	uint64_t pending_pc;
+	uint32_t pending_gen;
 	uint32_t unused;
-} code_chain;
-
-uint64_t CTIL_N(host_code_chain_at)(void) { return (uint64_t)(uintptr_t)&code_chain; }
+} code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0};
 
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 {
@@ -1571,23 +1573,43 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 	return (uint64_t)(uintptr_t)&code_links[cell];
 }
 
-/* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions */
+/* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions.
+ * The exit reads the entry first: emptied, it goes first; filled, it goes last, after the pc and
+ * length it vouches for. Threads that fill one cell at once fill it alike: the block at PC. */
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
 {
+	struct code_link *l;
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
-	code_links[cell].entry = entry == CODE_FULL ? 0 : (uint64_t)(uintptr_t)(code_base + entry);
-	code_links[cell].pc = pc;
-	code_links[cell].len = len;
+	l = &code_links[cell];
+	if (entry == CODE_FULL)
+		__atomic_store_n(&l->entry, 0, __ATOMIC_RELEASE);
+	__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
+	__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
+	if (entry != CODE_FULL)
+		__atomic_store_n(&l->entry, (uint64_t)(uintptr_t)(code_base + entry), __ATOMIC_RELEASE);
 }
+
+void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)
+{
+	code_chain.pending_cell = cell;
+	code_chain.pending_pc = pc;
+	code_chain.pending_gen = gen;
+}
+uint32_t CTIL_N(host_rec_pending_cell)(void) { return code_chain.pending_cell; }
+uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
+uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
 
 /* the block at ENTRY and the blocks its exits link to, within LEFT instructions -> those run */
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 {
+	uint32_t (*fn)(void *, uint8_t *, void *);
+	void *p = code_base + entry;
 	code_chain.total = 0;
 	code_chain.left = left;
 	code_chain.last = 0;
 	code_chain.native = 0;
-	return CTIL_N(host_code_run)(entry, cpu);
+	memcpy(&fn, &p, sizeof fn);
+	return fn(cpu, CTIL_N(mem), &code_chain);
 }
 
 /* of the instructions the last run ran, those its blocks ran natively */

@@ -95,10 +95,12 @@
 ;;; covers it, the exit goes straight to the block's entry instead of returning. The run loop fills
 ;;; the cell of the exit a run returned from with the block at the pc it left (block.lisp).
 ;;;
-;;;   (host-code-chain-at)          the address of the chain record: the instructions run so
-;;;                                 far (u32 at 0), the budget left (u32 at 4), the cell the
-;;;                                 run returned from (u64 at 8, 0 for an early exit), of the
-;;;                                 instructions run those run natively (u32 at 16)
+;;;   The chain record is each host thread's own: the instructions run so far
+;;;   (u32 at 0), the budget left (u32 at 4), the cell the run returned from (u64
+;;;   at 8, 0 for an early exit), of the instructions run those run natively (u32
+;;;   at 16). host-code-run-chain passes its address to the block as a third
+;;;   argument, which the block keeps in its frame (emit.lisp) and hands on to
+;;;   the block it goes on to.
 ;;;   (host-code-link-at cell)      the address of cell CELL: the entry (u64 at 0, 0 for
 ;;;                                 none), the guest pc (u64 at 8), the instructions (u32 at 16)
 ;;;   (host-code-link cell entry pc len)
@@ -110,6 +112,13 @@
 ;;;   (host-code-last-cell)         the cell the last run returned from, +code-full+ when it
 ;;;                                 left early
 ;;;   (host-code-chain-native)      of the instructions the last run ran, those run natively
+;;;   (host-rec-pending-set cell pc gen)
+;;;                                 this host thread's exit to fill: the cell the last run returned
+;;;                                 from, the pc it left, block.lisp's generation then
+;;;   (host-rec-pending-cell) (host-rec-pending-pc) (host-rec-pending-gen)
+;;;
+;;; A cell is filled with its entry stored last: the exit reads the entry first, and a thread that
+;;; reads it reads the guest pc and length stored before it.
 
 (defconstant +code-links+ (ash 1 20))
 
@@ -124,9 +133,23 @@
 (defparameter *ref-chain-left* 0)
 (defparameter *ref-chain-last* +code-full+)
 (defparameter *ref-chain-native* 0)
+(declaim (type u32 *ref-pending-cell* *ref-pending-gen*) (type u64 *ref-pending-pc*))
+(defparameter *ref-pending-cell* +code-full+)
+(defparameter *ref-pending-pc* 0)
+(defparameter *ref-pending-gen* 0)
 
-(defhost host-code-chain-at () u64
-  0)
+(defhost host-rec-pending-set ((cell u32) (pc u64) (gen u32)) nil
+  (setq *ref-pending-cell* cell *ref-pending-pc* pc *ref-pending-gen* gen)
+  nil)
+
+(defhost host-rec-pending-cell () u32
+  *ref-pending-cell*)
+
+(defhost host-rec-pending-pc () u64
+  *ref-pending-pc*)
+
+(defhost host-rec-pending-gen () u32
+  *ref-pending-gen*)
 
 (defhost host-code-link-at ((cell u32)) u64
   (declare (ignore cell))
