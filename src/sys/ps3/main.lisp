@@ -33,8 +33,10 @@
 
 ;;; ---- options ---------------------------------------------------------------------------------
 
-(declaim (type u64 *opt-interp* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
+(declaim (type u64 *opt-interp* *opt-spu-interp* *opt-spu-lockstep* *opt-quantum* *opt-profile*) (type u32 *opt-watch*))
 (defparameter *opt-interp* 0)
+(defparameter *opt-spu-interp* 0)
+(defparameter *opt-spu-lockstep* 0)
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
 (declaim (type u64 *opt-flip-log*))
 (defparameter *opt-flip-log* 0)
@@ -47,6 +49,9 @@
 (define-machine-options "IMAGE: a disc image (.iso), or a SELF or ELF executable"
   (:setting "--dump-programs" "RSX_DUMP" "DIR" "write each RSX vertex/fragment program to DIR")
   (:flag "--interp" *opt-interp* "interpret every instruction (no recompiler)")
+  (:flag "--spu-interp" *opt-spu-interp* "interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled)")
+  (:flag "--spu-lockstep" *opt-spu-lockstep*
+         "check every recompiled SPU block against the interpreter, every slot of its state (default: off)")
   (:number "--quantum" *opt-quantum* "N" "instructions a thread runs before the next one")
   (:setting "--dkey" "DISC_KEY" "KEY" "the disc key: 32 hex digits, or a .dkey file")
   (:setting "--keys" "KEYS_DIR" "DIR" "where <image name>.dkey is looked for")
@@ -160,7 +165,9 @@
         ;; a watch sees the PPU's stores only interpreted: recompiled blocks store straight to memory
         rec:*rec-enabled* (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
         ;; the guest threads on host threads, unless the run is to be the same every time
-        sched:*sched-host* (if (= *opt-deterministic* 1) 0 1))
+        sched:*sched-host* (if (= *opt-deterministic* 1) 0 1)
+        rec::*spu-rec-enabled* (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
+        rec::*spu-rec-lockstep* (if (= *opt-spu-lockstep* 1) 1 0))
   (unless (= *opt-quantum* 0)
     (setq *sched-quantum* *opt-quantum*)))
 
@@ -199,29 +206,40 @@
     (say 1 "run: watching " (udec *watch-arg-len*) " bytes from " (hex *watch-arg-ea* 8)
          "; the PPU runs interpreted")))
 
+(defconstant boot-refused-options 2 "the options asked for things that contradict each other (said)")
+
 (defun machine-boot ()
-  (if (or (/= (watch-option) 0)
-          ;; the watch checks the PPU's stores between the deterministic scheduler's slices
-          (and (/= *opt-watch* arg-none) (not (machine-deterministic-p))
-               (progn (watch-refuse)
-                      (host-write-string "the watch needs the deterministic scheduler, and this run's guest threads ")
-                      (host-write-string "are host threads: run it with --deterministic")
-                      (host-newline)
-                      t)))
-      2
-      (progn
-        (apply-options)
-        (cond ((sched:sched-host-mode-p)
-               (say 1 "run: the guest threads on host threads (--deterministic: on the deterministic scheduler)"))
-              ((build-has :threads-host)
-               (say 1 "run: the guest threads on the deterministic scheduler (--deterministic)"))
-              (t (say 1 "run: the guest threads on the deterministic scheduler (a build without host threads, "
-                      "XSPE_THREADS_HOST=OFF)")))
-        (let ((r (ldr-boot-arg *cpu* *opt-image*)))
-          (when (= r 0)
-            (watch-begin)
-            (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
-          r))))
+  (cond ((and (= *opt-spu-lockstep* 1) (or (= *opt-interp* 1) (= *opt-spu-interp* 1)))
+         (if (= *opt-interp* 1)
+             (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run")
+             (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run"))
+         boot-refused-options)
+        ((or (/= (watch-option) 0)
+             ;; the watch checks the PPU's stores between the deterministic scheduler's slices
+             (and (/= *opt-watch* arg-none) (not (machine-deterministic-p))
+                  (progn (watch-refuse)
+                         (host-write-string "the watch needs the deterministic scheduler, and this run's guest threads ")
+                         (host-write-string "are host threads: run it with --deterministic")
+                         (host-newline)
+                         t)))
+         2)
+        (t
+         (apply-options)
+         (cond ((sched:sched-host-mode-p)
+                (say 1 "run: the guest threads on host threads (--deterministic: on the deterministic scheduler)"))
+               ((build-has :threads-host)
+                (say 1 "run: the guest threads on the deterministic scheduler (--deterministic)"))
+               (t (say 1 "run: the guest threads on the deterministic scheduler (a build without host threads, "
+                       "XSPE_THREADS_HOST=OFF)")))
+         (when (and (= rec::*spu-rec-enabled* 0) (= *opt-interp* 0))
+           (say 1 "run: the SPUs interpreted, the PPU recompiled (--spu-interp)"))
+         (unless (= rec::*spu-rec-lockstep* 0)
+           (say 1 "run: every recompiled SPU block checked against the interpreter (--spu-lockstep)"))
+         (let ((r (ldr-boot-arg *cpu* *opt-image*)))
+           (when (= r 0)
+             (watch-begin)
+             (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
+           r))))
 
 (defun machine-stall-dump () (lv2-stall-report))
 
@@ -323,6 +341,14 @@
     (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
     (unless (= rec:*rec-lock-waits* 0)
       (say 1 "run: translations that waited for another thread's " (udec rec:*rec-lock-waits*)))
+    (unless (= (rec::lcode-entered) 0)
+      (say 1 "run: spu blocks " (udec rec::*lcode-blocks*) ", found by content " (udec (rec::lcode-found))
+           ", new epochs " (udec (rec::lcode-bumps)) ", entered " (udec (rec::lcode-entered))
+           ", instructions in them " (udec (rec::lcode-ran)) ", natively " (udec (rec::lcode-ran-native))))
+    (unless (= rec::*spu-rec-lockstep* 0)
+      (say 0 "run: spu lockstep: blocks checked " (udec rec::*spu-rec-checked*)
+           " (" (udec rec::*spu-rec-calls*) " up to a call into the machine)"
+           ", mismatches " (udec rec::*spu-rec-mismatches*) ", stale " (udec (rec::lcode-stale-count))))
     (when (= *opt-profile* 1)
       (hle-write-calls (max 1 (floor *run-total* 1000000)))
       (sched-profile-report 50))))

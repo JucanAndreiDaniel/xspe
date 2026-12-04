@@ -56,6 +56,8 @@ SELF, or a plain PPU ELF.
 | `--dump-frames DIR` | headless: write each flip as `DIR/frame-NNNNN.ppm` |
 | `--dump-programs DIR` | write each RSX vertex/fragment program a draw uses, once (below) |
 | `--interp` | interpret every instruction (no recompiler) |
+| `--spu-interp` | interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled) |
+| `--spu-lockstep` | check every recompiled SPU block against the interpreter, every slot of its state (default: off; with `--interp` or `--spu-interp` it is refused, naming the one given) |
 | `--deterministic` | virtual clock only, as fast as the host goes: the same run every time |
 | `--log N` | 0 quiet, 1 boot and summary (default), 2 every import too, 3 thread events |
 | `--quantum N` | instructions a thread runs before the next one gets the PPU (default 10000) |
@@ -111,6 +113,17 @@ flips that show a display buffer whose bytes changed since its previous flip
 with no RSX write into it (a PPU thread's or an SPU's: a frame not drawn by
 the RSX). Two lines follow when they apply: `run: first draw in frame N`
 and `run: first flip showing more than one colour: N`.
+
+Either SPU option is said at boot (`run: the SPUs interpreted, the PPU
+recompiled (--spu-interp)`, `run: every recompiled SPU block checked
+against the interpreter (--spu-lockstep)`). With SPUs running, a line
+counts their blocks (`run: spu blocks N, found
+by content N, new epochs N, entered N, instructions in them N, natively N`:
+docs/rec.md,
+"Code in a guest's own memory"); with `--spu-lockstep`, one says what the
+check found (`run: spu lockstep: blocks checked N (N up to a call into
+the machine), mismatches N, stale N`), each mismatch said as it happens
+with its SPU and block (docs/rec.md, "The SPU").
 
 *todo calls* counts calls of HLE functions and syscalls that have no body
 yet, and *unknown calls* counts calls of imports or syscalls the HLE does
