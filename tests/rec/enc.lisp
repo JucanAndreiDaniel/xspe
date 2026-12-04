@@ -134,7 +134,7 @@
     (rec-emit-fallback #x10004 1 (enc 'subf :rt 3 :ra 4 :rb 5))
     (show "fallback" (decoded p *rec-pos*))
     (setq p *rec-pos*)
-    (rec-emit-end #x10008 2)
+    (rec-emit-end #x10008 2 nil)
     (show "end" (decoded p *rec-pos*))))
 
 (format t "~D emitters, ~D mismatches~%" (length (rec-covered-names)) *fails*)
