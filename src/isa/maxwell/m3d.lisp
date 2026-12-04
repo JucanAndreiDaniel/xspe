@@ -77,7 +77,7 @@
   (declare (type (unsigned-byte 32) method value))
   (let ((m (logand method #xFFF)))
     (declare (type (unsigned-byte 32) m))
-    (if (>= m #xE00)
+    (if (>= m (mxr :3d call-mme-macro))
         (setf (mx-r3d *mx-mme-ch* m) value)
         (mx-3d-method *mx-mme-ch* m value 1)))
   nil)
@@ -96,39 +96,45 @@
 
 ;;; ---- the methods ------------------------------------------------------------------------------------------------
 
-(defmethod-mx :3d load-mme-instruction-ptr #x45 (ch v i last)
+(defmethod-mx :3d load-mme-instruction-ram-pointer (ch v i last)
   (setf (aref *mx-mme-upload* ch) v))
-(defmethod-mx :3d load-mme-instruction #x46 (ch v i last)
+(defmethod-mx :3d load-mme-instruction-ram (ch v i last)
   (setf (mx-mme-code ch (aref *mx-mme-upload* ch)) v
         (aref *mx-mme-upload* ch) (wrap 32 (+ (aref *mx-mme-upload* ch) 1))))
-(defmethod-mx :3d load-mme-start-address-ptr #x47 (ch v i last)
+(defmethod-mx :3d load-mme-start-address-ram-pointer (ch v i last)
   (setf (aref *mx-mme-start-ptr* ch) v))
-(defmethod-mx :3d load-mme-start-address #x48 (ch v i last)
+(defmethod-mx :3d load-mme-start-address-ram (ch v i last)
   (setf (mx-mme-start ch (aref *mx-mme-start-ptr* ch)) v
         (aref *mx-mme-start-ptr* ch) (wrap 32 (+ (aref *mx-mme-start-ptr* ch) 1))))
-(defmethod-mx :3d shadow-ram-control #x49 (ch v i last)
-  (setf (aref *mx-shadow-mode* ch) (logand v 3)))
+(defmethod-mx :3d set-mme-shadow-ram-control (ch v i last)
+  (setf (aref *mx-shadow-mode* ch) (mxf :3d set-mme-shadow-ram-control mode v)))
 
-(defmethod-mx :3d launch-dma #x6C (ch v i last)
-  (mx-i2m-launch ch 0 (mx-r3d ch #x60) (mx-r3d ch #x61) (mx-r3d ch #x62) (mx-r3d ch #x63) (mx-r3d ch #x64) v))
-(defmethod-mx :3d inline-data #x6D (ch v i last)
+(defmethod-mx :3d launch-dma (ch v i last)
+  (mx-i2m-launch ch 0 (reg-3d ch line-length-in) (reg-3d ch line-count) (reg-3d ch offset-out-upper)
+                 (reg-3d ch offset-out) (reg-3d ch pitch-out) v))
+(defmethod-mx :3d load-inline-data (ch v i last)
   (mx-i2m-data ch v))
 
-(defmethod-mx :3d sync-info #xB2 (ch v i last)
-  (if (logbitp 20 v)
-      (maxwell-syncpt-incr (logand v #xFFFF))
+(defmethod-mx :3d increment-sync-point (ch v i last)
+  (if (mx-is :3d increment-sync-point condition rop-writes-done v)
+      (maxwell-syncpt-incr (mxf :3d increment-sync-point index v))
       (progn (setq *mx-skipped* (+ *mx-skipped* 1))
              (when (mx-say-once 9)
                (say 0 "maxwell: SYNC_INFO 0x" (hex v 8) " without bit 20 does not increment its syncpoint")))))
 
-(defmethod-mx :3d firmware-call-4 #x8C4 (ch v i last)
-  (setf (mx-r3d ch #xD00) 1))
+(defmethod-mx :3d set-falcon04 (ch v i last)
+  (setf (reg-3d ch set-mme-shadow-scratch 0) 1))
 
-(defmethod-mx :3d const-buffer-data (#x8E4 16) (ch v i last)
-  (mx-write32 (+ (logior (ash (logand (mx-r3d ch #x8E1) #xFF) 32) (mx-r3d ch #x8E2)) (mx-r3d ch #x8E3)) v)
-  (setf (mx-r3d ch #x8E3) (wrap 32 (+ (mx-r3d ch #x8E3) 4))))
+(defmethod-mx :3d (load-constant-buffer 16) (ch v i last)
+  (mx-write32 (+ (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
+                                   (reg-3d ch set-constant-buffer-selector-b))
+                              32)
+                         (reg-3d ch set-constant-buffer-selector-c))
+                 (reg-3d ch load-constant-buffer-offset))
+               v)
+  (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ (reg-3d ch load-constant-buffer-offset) 4))))
 
-(defmethod-mx :3d macro (#xE00 512) (ch v i last)
+(defmethod-mx :3d (call-mme-macro 512) (ch v i last)
   (when (= (aref *mx-mme-collecting* ch) 0)
     (setf (aref *mx-mme-collecting* ch) 1 (aref *mx-mme-index* ch) (ash i -1) (aref *mx-mme-np* ch) 0))
   (if (< (aref *mx-mme-np* ch) +mme-params+)
@@ -140,21 +146,38 @@
     (setf (aref *mx-mme-collecting* ch) 0)
     (mx-macro-run ch (aref *mx-mme-index* ch) (aref *mx-mme-np* ch))))
 
+;; Methods that MAXWELL_B's header leaves as holes, which Eden's Maxwell3D::Regs and ScarletNX's
+;; maxwell_3d_regs.h ([SCARLETNX]) name: DRAW_TEXTURE's 12 registers (the destination's x, y, width and height
+;; in 20.12, du and dv in 32.32 with the low word first, the texture and the sampler, the source's x and y in
+;; 20.12; the last starts the draw) and two cache operations that only order work (ScarletNX names 0x3DD
+;; INVALIDATE_TEXTURE_DATA_CACHE; the header's method of that name is 0x4CE)
+(define-mx-extra :3d
+  (draw-texture-dst-x0 #x420 () ((v 31 0))) (draw-texture-dst-y0 #x421 () ((v 31 0)))
+  (draw-texture-dst-width #x422 () ((v 31 0))) (draw-texture-dst-height #x423 () ((v 31 0)))
+  (draw-texture-dx-du-frac #x424 () ((v 31 0))) (draw-texture-dx-du-int #x425 () ((v 31 0)))
+  (draw-texture-dy-dv-frac #x426 () ((v 31 0))) (draw-texture-dy-dv-int #x427 () ((v 31 0)))
+  (draw-texture-src-sampler #x428 () ((index 11 0))) (draw-texture-src-texture #x429 () ((index 19 0)))
+  (draw-texture-src-x0 #x42A () ((v 31 0))) (draw-texture-src-y0 #x42B () ((v 31 0)))
+  (texture-data-cache-3dd #x3DD () ((v 31 0))) (tiled-cache-barrier #x3DF () ((v 31 0))))
+
 (define-mx-unrun :3d
-  (xfb-start-offset-0 #xE4) (xfb-start-offset-1 #xEC) (xfb-start-offset-2 #xF4) (xfb-start-offset-3 #xFC)
-  (draw-texture-src-y0 #x42B) (vertex-array-instance (#x485 2)) (inline-index-4x8-index0 #x4C1)
-  (zpass-pixel-count-enable #x545) (clear-report-value #x54C) (render-enable-mode #x556)
-  (draw-inline-index #x57A) (inline-index-2x16-even #x57C) (draw-end #x585) (draw-begin #x586)
-  (index-buffer-small (#x5F9 6)) (render-enable-override #x651) (clear-surface #x674)
-  (report-semaphore-query #x6C3)
-  (bind-group-0 #x904) (bind-group-1 #x90C) (bind-group-2 #x914) (bind-group-3 #x91C) (bind-group-4 #x924))
+  (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)
+  (set-stream-out-buffer-load-write-pointer 1 2) (set-stream-out-buffer-load-write-pointer 1 3)
+  draw-texture-src-y0 (draw-vertex-array-begin-end-instance-first 2) draw-inline-index4x8
+  set-zpass-pixel-count clear-report-value set-render-enable-c draw-inline-index draw-inline-index2x16
+  end begin (draw-index-buffer32-begin-end-instance-first 6) set-render-enable-override clear-surface
+  set-report-semaphore-d
+  (bind-group-constant-buffer 1 0) (bind-group-constant-buffer 1 1) (bind-group-constant-buffer 1 2)
+  (bind-group-constant-buffer 1 3) (bind-group-constant-buffer 1 4))
 
 ;;; ---- the shadow RAM in front of the dispatch ----------------------------------------------------------------------
 
 (defun mx-shadowed (m)
   "a method whose write the shadow RAM tracks or replays: from 0x80 to the macros', but the data streams"
   (declare (type (unsigned-byte 32) m))
-  (and (>= m #x80) (< m #xE00) (/= m #x4C1) (/= m #x57A) (/= m #x57C) (not (and (>= m #x8E4) (<= m #x8F3)))))
+  (and (>= m #x80) (< m (mxr :3d call-mme-macro)) (/= m (mxr :3d draw-inline-index4x8))
+       (/= m (mxr :3d draw-inline-index)) (/= m (mxr :3d draw-inline-index2x16))
+       (not (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15))))))
 
 (defun mx-3d-method (ch m v last)
   "a 3D engine method of channel CH: the shadow RAM's part, then the store and the method's body"

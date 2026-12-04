@@ -4,7 +4,8 @@
 # syncpoints and the channels' numbers, the channels' puller, and the
 # engines' methods (3D with its macro unit, src/isa/mme; compute, inline to
 # memory, 2D, copy). dispatch.lisp comes after every file that defines
-# methods.
+# methods. gen/methods.lisp (the classes' methods, from NVIDIA's
+# open-gpu-doc) is made by tools/mxgen and committed (cmake/maxwell.cmake).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
@@ -13,6 +14,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
     ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/methods.lisp
     ${CMAKE_CURRENT_LIST_DIR}/upload.lisp
     ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
     ${CMAKE_CURRENT_LIST_DIR}/compute.lisp

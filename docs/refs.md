@@ -104,6 +104,18 @@ they belong to.
   `vulkan-sdk-1.4.363.0`. The spec's required limits and features in
   src/isa/vk/gen/limits.lisp (tools/vkgen/limits.cmake; cpmfile
   `vulkan-profiles`).
+- **[OPENGPUDOC]** NVIDIA. *open-gpu-doc*, the documentation NVIDIA
+  publishes of its GPUs, https://github.com/NVIDIA/open-gpu-doc, commit
+  `9fdf5c4062007929d9f4e6cbad9c9771fe61b880` (2026-06-10). MIT licence
+  (`LICENSE.md`; each class header carries its own copyright line and the
+  same notice). The class headers of the Switch's GPU (GM20B), as NVIDIA's
+  sw_header.pl writes them: `classes/3d/clb197.h` (MAXWELL_B),
+  `classes/compute/clb1c0.h` (MAXWELL_COMPUTE_B),
+  `classes/inline-to-memory/cla140.h` (KEPLER_INLINE_TO_MEMORY_B),
+  `classes/twod/cl902d.h` (FERMI_TWOD_A) and `classes/dma-copy/clb0b5.h`
+  (MAXWELL_DMA_COPY_A): each method's offset, its array strides, its
+  fields and their named values, in src/isa/maxwell/gen/methods.lisp
+  (tools/mxgen; cpmfile `open-gpu-doc`, fetched only with XSPE_REGEN).
 - **[GLSL450]** The Khronos Group. *GLSL.std.450*, the extended instruction
   set specification, version 1.00, revision 2 (its grammar is [SPIRV]'s
   `extinst.glsl.std.450.grammar.json`). The semantics of the GLSL.std.450

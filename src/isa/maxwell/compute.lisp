@@ -10,10 +10,11 @@
 ;;;; SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 ;;;; (Eden's code is GPL-2.0-or-later.)
 ;;;;
-;;;; * Compute (0xB1C0): the upload block (0x60 to 0x6D, upload.lisp). Its
-;;;;   cache invalidations (0x87, 0x5A6) only order work, as the 3D
-;;;;   engine's do. Not done yet: LAUNCH (0xAF, a dispatch of the
-;;;;   description at LAUNCH_DESC_LOC) and the report semaphore (0x6C3).
+;;;; * Compute (0xB1C0, MAXWELL_COMPUTE_B): the upload block (0x60 to 0x6D,
+;;;;   upload.lisp). Its cache invalidations (0x87, 0x5A6) only order work,
+;;;;   as the 3D engine's do. Not done yet: SEND_SIGNALING_PCAS_B (0xAF,
+;;;;   the launch of the description at SEND_PCAS_A) and the report
+;;;;   semaphore (0x6C3).
 ;;;; * The inline-to-memory class (0xA140): its 0x80 registers and the
 ;;;;   upload block.
 ;;;; * The 2D engine (0x902D): its 0x400 registers. Not done yet: the blit
@@ -21,16 +22,17 @@
 
 (in-package :isa.maxwell)
 
-(defmethod-mx :compute exec-upload #x6C (ch v i last)
-  (mx-i2m-launch ch 1 (mx-rcomp ch #x60) (mx-rcomp ch #x61) (mx-rcomp ch #x62) (mx-rcomp ch #x63)
-                 (mx-rcomp ch #x64) v))
-(defmethod-mx :compute data-upload #x6D (ch v i last)
+(defmethod-mx :compute launch-dma (ch v i last)
+  (mx-i2m-launch ch 1 (reg-comp ch line-length-in) (reg-comp ch line-count) (reg-comp ch offset-out-upper)
+                 (reg-comp ch offset-out) (reg-comp ch pitch-out) v))
+(defmethod-mx :compute load-inline-data (ch v i last)
   (mx-i2m-data ch v))
-(define-mx-unrun :compute (launch #xAF) (report-semaphore-query #x6C3))
+(define-mx-unrun :compute send-signaling-pcas-b set-report-semaphore-d)
 
-(defmethod-mx :i2m exec #x6C (ch v i last)
-  (mx-i2m-launch ch 2 (mx-ri2m ch #x60) (mx-ri2m ch #x61) (mx-ri2m ch #x62) (mx-ri2m ch #x63) (mx-ri2m ch #x64) v))
-(defmethod-mx :i2m data #x6D (ch v i last)
+(defmethod-mx :i2m launch-dma (ch v i last)
+  (mx-i2m-launch ch 2 (reg-i2m ch line-length-in) (reg-i2m ch line-count) (reg-i2m ch offset-out-upper)
+                 (reg-i2m ch offset-out) (reg-i2m ch pitch-out) v))
+(defmethod-mx :i2m load-inline-data (ch v i last)
   (mx-i2m-data ch v))
 
-(define-mx-unrun :2d (pixels-from-memory-src-y0-int #x237))
+(define-mx-unrun :2d pixels-from-memory-src-y0-int)

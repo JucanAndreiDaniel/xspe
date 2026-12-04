@@ -1,19 +1,37 @@
-;;;; defmx.lisp - the engines' methods as an ISA's instructions: DEFMETHOD-MX, the table, the dispatch of a class.
+;;;; defmx.lisp - the engines' methods as an ISA's instructions: the class tables, DEFMETHOD-MX, the dispatch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The classes' methods come from NVIDIA's class headers ([OPENGPUDOC]):
+;;;; tools/mxgen writes them as DEFINE-MX-CLASS forms in gen/methods.lisp,
+;;;; which is committed and made again only with XSPE_REGEN. Each method
+;;;; has its number (an index: the header's byte offset divided by 4), the
+;;;; strides of its indices, and its fields with their named values. The
+;;;; descriptions use the names, never the numbers:
+;;;;
+;;;;   (mxr :3d launch-dma)                   the method's number
+;;;;   (mxr :3d set-color-target-format 2)    element 2 of an array method
+;;;;   (mxf :3d set-color-target-format v x)  field V of value X
+;;;;   (mxv :3d set-mme-shadow-ram-control mode method-replay)   a named value
+;;;;
+;;;; A method that a program sends but no header names (the 3D engine's
+;;;; DRAW_TEXTURE registers, which MAXWELL_B's header leaves as a hole) is
+;;;; declared with DEFINE-MX-EXTRA, with its source.
 ;;;;
 ;;;; A method call is the GPU's instruction: a 32-bit value to a register
 ;;;; of the class bound to a subchannel. DEFMETHOD-MX gives the semantics of
 ;;;; a method that does more than store its value, as DEFMETHOD-RSX does for
 ;;;; the RSX (src/isa/rsx/defrsx.lisp):
 ;;;;
-;;;;   (defmethod-mx :3d load-mme-instruction #x46 (ch v i last)
+;;;;   (defmethod-mx :3d load-mme-instruction-ram (ch v i last)
 ;;;;     ...)                                     ; one method
-;;;;   (defmethod-mx :3d macro-call (#xE00 512) (ch v i last)
-;;;;     ...)                                     ; 512 methods, I is 0..511
+;;;;   (defmethod-mx :3d (call-mme-macro 512) (ch v i last)
+;;;;     ...)                                     ; 512 methods from it, I is 0..511
 ;;;;
-;;;; * The engine is :3D (MAXWELL_B), :COMPUTE (KEPLER_COMPUTE_B), :I2M
+;;;; * The engine is :3D (MAXWELL_B), :COMPUTE (MAXWELL_COMPUTE_B), :I2M
 ;;;;   (KEPLER_INLINE_TO_MEMORY_B), :2D (FERMI_TWOD_A) or :DMA
-;;;;   (MAXWELL_DMA_COPY_A). The address is a method index, or (BASE COUNT).
+;;;;   (MAXWELL_DMA_COPY_A). The address is a method's name, or (NAME COUNT):
+;;;;   COUNT methods from it, or (NAME COUNT INDEX...): from that element of
+;;;;   an array method.
 ;;;; * The body sees CH (the channel), V (the value, already stored in its
 ;;;;   register), I (the element) and LAST (1 for the last word of its
 ;;;;   command header's data).
@@ -26,6 +44,32 @@
 (in-package :isa.maxwell)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+
+  ;; the class tables: "ENGINE/METHOD" -> (index strides fields), fields ((name hi lo (value n) ...) ...)
+  (defvar *mx-class-methods* (make-hash-table :test 'equal))
+
+  (defun mx-key (engine name) (concatenate 'string (symbol-name engine) "/" (symbol-name name)))
+
+  (defun mx-class-register (engine methods)
+    (dolist (m methods)
+      (setf (gethash (mx-key engine (first m)) *mx-class-methods*) (rest m))))
+
+  (defun mx-method-find (engine name)
+    (or (gethash (mx-key engine name) *mx-class-methods*)
+        (error "~S has no method ~A in its class table (gen/methods.lisp)" engine name)))
+
+  (defun mx-method-index (engine name &rest idx)
+    "the number of method NAME of ENGINE, with the indices IDX of an array method (integers)"
+    (destructuring-bind (base strides fields) (mx-method-find engine name)
+      (declare (ignore fields))
+      (unless (<= (length idx) (length strides))
+        (error "~S ~A has ~D indices, not ~D" engine name (length strides) (length idx)))
+      (+ base (reduce #'+ (mapcar #'* idx strides)))))
+
+  (defun mx-field-find (engine method field)
+    (or (find (symbol-name field) (third (mx-method-find engine method))
+              :key (lambda (f) (symbol-name (first f))) :test #'string=)
+        (error "~S ~A has no field ~A" engine method field)))
 
   (defstruct (mx-method-info (:conc-name mxm-))
     engine name base count fn)          ; FN nil: a method DEFINE-MX-UNRUN names
@@ -56,13 +100,75 @@
                     (list m)))
       m))
 
-  (defun mx-address-spec (address)
-    (if (consp address) (list (first address) (or (second address) 1)) (list address 1))))
+  (defun mx-address-spec (engine address)
+    "(base count) of ADDRESS: a method's name, or (NAME COUNT INDEX...): COUNT methods from element INDEX... of
+     an array method"
+    (if (consp address)
+        (list (apply #'mx-method-index engine (first address) (cddr address)) (or (second address) 1))
+        (list (mx-method-index engine address) 1)))
 
-(defmacro defmethod-mx (engine name address (ch v i last) &body body)
-  (destructuring-bind (base count) (mx-address-spec address)
+  (defun mx-address-name (address)
+    "the name an address registers: the method's, with the element's indices"
+    (if (and (consp address) (cddr address))
+        (intern (format nil "~A~{-~D~}" (symbol-name (first address)) (cddr address)) :isa.maxwell)
+        (if (consp address) (first address) address))))
+
+(defmacro define-mx-class (engine class name header &rest methods)
+  "a class's methods, as tools/mxgen writes them from NVIDIA's header (gen/methods.lisp)"
+  (declare (ignore class name header))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (mx-class-register ,engine ',methods)))
+
+(defmacro define-mx-extra (engine &rest methods)
+  "methods a program sends that the class's header does not name: (name index (strides) fields), as in
+   DEFINE-MX-CLASS; each with its source where it is used"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (m ',methods)
+       (when (gethash (mx-key ,engine (first m)) *mx-class-methods*)
+         (error "~S ~A is in the class's header already" ,engine (first m))))
+     (mx-class-register ,engine ',methods)))
+
+(defmacro mxr (engine name &rest idx)
+  "the number of method NAME of ENGINE; IDX are the indices of an array method (forms)"
+  (destructuring-bind (base strides fields) (mx-method-find engine name)
+    (declare (ignore fields))
+    (unless (<= (length idx) (length strides))
+      (error "~S ~A has ~D indices, not ~D" engine name (length strides) (length idx)))
+    (if (every #'integerp idx)
+        (apply #'mx-method-index engine name idx)
+        `(+ ,base ,@(mapcar (lambda (x s) `(* ,x ,s)) idx strides)))))
+
+(defmacro mxf (engine method field value)
+  "field FIELD of a value of method METHOD"
+  (destructuring-bind (hi lo &rest values) (rest (mx-field-find engine method field))
+    (declare (ignore values))
+    `(ldb (byte ,(+ 1 (- hi lo)) ,lo) ,value)))
+
+(defmacro mxv (engine method field name)
+  "the value NAME of field FIELD of method METHOD"
+  (let ((v (find (symbol-name name) (cdddr (mx-field-find engine method field))
+                 :key (lambda (x) (symbol-name (first x))) :test #'string=)))
+    (unless v (error "~S ~A ~A has no value ~A" engine method field name))
+    (second v)))
+
+;; a register of channel CH by its method's name: (reg-3d ch load-constant-buffer-offset), (reg-3d ch
+;; set-color-target-format rt); places for SETF
+(defmacro reg-3d (ch name &rest idx) `(mx-r3d ,ch (mxr :3d ,name ,@idx)))
+(defmacro reg-comp (ch name &rest idx) `(mx-rcomp ,ch (mxr :compute ,name ,@idx)))
+(defmacro reg-i2m (ch name &rest idx) `(mx-ri2m ,ch (mxr :i2m ,name ,@idx)))
+(defmacro reg-2d (ch name &rest idx) `(mx-r2d ,ch (mxr :2d ,name ,@idx)))
+(defmacro reg-dma (ch name &rest idx) `(mx-rdma ,ch (mxr :dma ,name ,@idx)))
+
+(defmacro mx-is (engine method field name value)
+  "does field FIELD of VALUE, a value of METHOD, hold the value NAME?"
+  `(= (mxf ,engine ,method ,field ,value) (mxv ,engine ,method ,field ,name)))
+
+(defmacro defmethod-mx (engine address (ch v i last) &body body)
+  (destructuring-bind (base count) (mx-address-spec engine address)
     (let ((doc (and (stringp (car body)) (cdr body) (pop body)))
-          (fn (intern (format nil "MX/~A/~A" (symbol-name engine) (symbol-name name)) :isa.maxwell)))
+          (name (mx-address-name address))
+          (fn (intern (format nil "MX/~A/~A" (symbol-name engine) (symbol-name (mx-address-name address)))
+                      :isa.maxwell)))
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (mx-register-method ,engine ',name ,base ,count ',fn))
@@ -74,11 +180,11 @@
          ',name))))
 
 (defmacro define-mx-unrun (engine &rest methods)
-  "methods that act but are not described yet: (name address) ..., address as for DEFMETHOD-MX"
+  "methods that act but are not described yet: each an address, as for DEFMETHOD-MX"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      ,@(mapcar (lambda (m)
-                 (destructuring-bind (base count) (mx-address-spec (second m))
-                   `(mx-register-method ,engine ',(first m) ,base ,count nil)))
+                 (destructuring-bind (base count) (mx-address-spec engine m)
+                   `(mx-register-method ,engine ',(mx-address-name m) ,base ,count nil)))
                methods)))
 
 ;;; ---- what the kit does not do: counted, each named once ------------------------------------------------------------
