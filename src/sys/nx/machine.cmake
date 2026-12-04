@@ -2,10 +2,11 @@
 # The Nintendo Switch (README.md): its CPU runs A64 (src/isa/a64 as a guest,
 # interpreted: no A64 -> x86-64 pair yet), its GPU's shaders are SM53
 # (src/isa/sm53), its GPU's channels read GPFIFO entries and pushbuffers
-# (src/isa/maxwell). Horizon's shared area (src/sys/horizon: the loader, later
+# (src/isa/maxwell), and its 3D engine's macro unit is an ISA of its own
+# (src/isa/mme). Horizon's shared area (src/sys/horizon: the loader, later
 # the kernel and the services) comes first, XSPE_MACHINE_BASE, with its
 # parameters (src/sys/horizon/params.lisp, XSPE_HORIZON_PARAMS).
-set(XSPE_GUESTS a64 sm53 maxwell)
+set(XSPE_GUESTS a64 sm53 mme maxwell)
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_BASE sys/horizon)
 # the build fixes the machine's layout, and the list of the devices that can
