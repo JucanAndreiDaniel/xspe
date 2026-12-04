@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# mxgen: NVIDIA's class headers (open-gpu-doc) -> src/isa/maxwell/gen/methods.lisp (committed).
+# mxgen: NVIDIA's class headers (open-gpu-doc) -> src/isa/maxwell/gen/methods.lisp and formats.lisp (committed).
 # Built only with -DXSPE_REGEN=ON, where cmake/deps.cmake provides open-gpu-doc. The target maxwell_gen rewrites
-# the file; the test maxwell_regen checks it.
+# the files; the tests maxwell_regen and maxwell_formats_regen check them.
 add_executable(mxgen mxgen.c)
 target_compile_options(mxgen PRIVATE -std=c99 -Wall -Wextra)
 
@@ -11,7 +11,14 @@ string(JSON XSPE_OPEN_GPU_DOC_VERSION GET "${xspe_cpm_json}" open-gpu-doc versio
 set(XSPE_MXGEN_ARGS --root ${XSPE_OPEN_GPU_DOC_DIR} --version ${XSPE_OPEN_GPU_DOC_VERSION}
     3d=classes/3d/clb197.h compute=classes/compute/clb1c0.h i2m=classes/inline-to-memory/cla140.h
     2d=classes/twod/cl902d.h dma=classes/dma-copy/clb0b5.h CACHE INTERNAL "")
+# the formats: a texture header's components, a colour target's and the depth target's formats, as
+# KIND=HEADER:PREFIX
+set(XSPE_MXGEN_FORMAT_ARGS --root ${XSPE_OPEN_GPU_DOC_DIR} --version ${XSPE_OPEN_GPU_DOC_VERSION}
+    texture=classes/3d/clb197tex.h:NVB197_TEXHEAD_BL_COMPONENTS_SIZES_
+    color=classes/3d/clb197.h:NVB197_SET_COLOR_TARGET_FORMAT_V_ zeta=classes/3d/clb197.h:NVB197_SET_ZT_FORMAT_V_
+    CACHE INTERNAL "")
 add_custom_target(maxwell_gen
     COMMAND mxgen -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/methods.lisp ${XSPE_MXGEN_ARGS}
-    COMMENT "Regenerating src/isa/maxwell/gen/methods.lisp from open-gpu-doc ${XSPE_OPEN_GPU_DOC_VERSION}"
+    COMMAND mxgen --formats -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/formats.lisp ${XSPE_MXGEN_FORMAT_ARGS}
+    COMMENT "Regenerating src/isa/maxwell/gen/methods.lisp and formats.lisp from open-gpu-doc ${XSPE_OPEN_GPU_DOC_VERSION}"
     VERBATIM)
