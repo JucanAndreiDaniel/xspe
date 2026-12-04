@@ -100,13 +100,14 @@ add_custom_command(OUTPUT ${isel_x86_tiles}
     VERBATIM)
 add_custom_target(isel_x86_tiles ALL DEPENDS ${isel_x86_tiles})
 # The PPU -> x86-64 plans of that pinned selection, searched once per build as the kit's are
-# (cmake/kit.cmake) and loaded by the tests that read them, instead of each test searching again
+# (cmake/kit.cmake, in XSPE_CTIL_WORKERS workers too) and loaded by the tests that read them, instead
+# of each test searching again
 set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
 set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86})
 add_custom_command(OUTPUT ${isel_ppu_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
         -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${isel_ppu_plans}
-        -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        -DWORKERS=${XSPE_CTIL_WORKERS} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     DEPENDS ctil ${isel_ppu_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
     COMMENT "isel: the PPU -> x86-64 plans of the tests' pinned selection"
