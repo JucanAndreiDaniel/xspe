@@ -16,6 +16,15 @@
 
 #ifndef CTIL_FEG_STANDALONE
 #include "lisp.h"
+
+/* Each primitive's arguments, and its definition, as every ctil source spells them (mca.c) */
+#define A0 car(args)
+#define A1 car(cdr(args))
+#define A2 car(cdr(cdr(args)))
+#define A3 car(cdr(cdr(cdr(args))))
+#define A4 car(cdr(cdr(cdr(cdr(args)))))
+#define A5 car(cdr(cdr(cdr(cdr(cdr(args))))))
+#define DEF(name) static L name(L args, L form)
 #endif
 
 static void *feg_malloc(size_t sz)
@@ -971,7 +980,8 @@ static uint8_t feg_sym_to_op(L sym, L form)
 	const char *s;
 	if (!SYMBOLP(sym))
 		ctil_error(form, "%%feg: expected op symbol, got %s", print_to_string(sym, 1));
-	s = sym->u.s.name;
+	/* a keyword's name keeps its colon (obj.c's pkg_intern): the op is the name after it */
+	s = sym->u.s.name[0] == ':' ? sym->u.s.name + 1 : sym->u.s.name;
 	if (!strcmp(s, "ADD") || !strcmp(s, "+")) return FEG_ADD;
 	if (!strcmp(s, "SUB") || !strcmp(s, "-")) return FEG_SUB;
 	if (!strcmp(s, "MUL") || !strcmp(s, "*")) return FEG_MUL;

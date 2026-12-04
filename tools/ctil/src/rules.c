@@ -9,6 +9,14 @@
 
 #ifndef CTIL_RULES_STANDALONE
 #include "lisp.h"
+
+/* Each primitive's arguments, and its definition, as every ctil source spells them (mca.c) */
+#define A0 car(args)
+#define A1 car(cdr(args))
+#define A2 car(cdr(cdr(args)))
+#define A3 car(cdr(cdr(cdr(args))))
+#define A4 car(cdr(cdr(cdr(cdr(args)))))
+#define DEF(name) static L name(L args, L form)
 #endif
 
 static void *rules_malloc(size_t sz)
