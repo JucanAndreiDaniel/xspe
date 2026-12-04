@@ -8,9 +8,9 @@ sm GetServiceHandle set: 0
    00000000 80000008 00000020 00010001 4F434653 00000000 00000000 00001234 00746573 00000000 DEADBEEF DEADBEEF
 sm GetServiceHandle set:sys: 0
    00000000 80000008 00000020 00018002 4F434653 00000000 00000000 00001234 3A746573 00737973 DEADBEEF DEADBEEF
-sm: the service 0x007672732D707366 is not here: a stand-in answers its commands
-sm GetServiceHandle fsp-srv (a stand-in): 0
-   00000000 80000008 00000020 00020003 4F434653 00000000 00000000 00001234 2D707366 00767273 DEADBEEF DEADBEEF
+sm: the service 0x0000006376736F6E is not here: a stand-in answers its commands
+sm GetServiceHandle nosvc (a stand-in): 0
+   00000000 80000008 00000020 00020003 4F434653 00000000 00000000 00001234 76736F6E 00000063 DEADBEEF DEADBEEF
 sm GetServiceHandle "": InvalidServiceName: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000C15 00001234
 sm GetServiceHandle se\0\0\0\0t: InvalidServiceName: 0
@@ -74,8 +74,8 @@ set GetAvailableLanguageCodes, no buffer (C is not counted): 0
 ipc: [undeclared] nn::settings::ISettingsServer cmd 999 -> ok
 set cmd 999 (undeclared): success, the message zeroed: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000000 00001234 00000000 00000000 00000000 00000000
-ipc: [undeclared] a stand-in for the service 0x007672732D707366 cmd 0 -> ok
-fsp-srv (a stand-in) cmd 0: 0
+ipc: [undeclared] a stand-in for the service 0x0000006376736F6E cmd 0 -> ok
+nosvc (a stand-in) cmd 0: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000000 00001234 00000000 00000000 00000000 00000000
 set:sys GetFirmwareVersion: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000000 00001234

@@ -16,9 +16,10 @@
    For each command it writes its number, its names, the counts the request must send, the raw sizes and each
    argument with its kind and its place.
 
-   Usage: swipcgen --root DIR -o OUT.lisp FILE.swipc...
-   Each FILE is relative to --root; a file that defines shared types comes first. The output is only rewritten when it
-   changes. */
+   Usage: swipcgen --root DIR -o OUT.lisp FILE.swipc... [--root DIR FILE.swipc...]
+   Each FILE is relative to the --root before it (ScarletNX's src/, then xspe's src/ for a file that xspe keeps of
+   its own); a file that defines shared types comes first. The header names each FILE, not the roots, which are paths
+   of this machine. The output is only rewritten when it changes. */
 #include <ctype.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -979,8 +980,15 @@ int main(int argc, char** argv) {
          ";;;; SPDX-License-Identifier: GPL-3.0-or-later\n"
          ";;;; Copyright 2026 the ScarletNX contributors\n"
          ";;;;\n"
-         ";;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/:\n;;;;  ");
-    for (i = first; i < argc; i++) emit(" %s", argv[i]);
+         ";;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the\n"
+         ";;;; copies of them that xspe keeps, under xspe's src/ (sys/...):\n;;;;  ");
+    for (i = first; i < argc; i++) {
+        if (!strcmp(argv[i], "--root") && i + 1 < argc) {
+            i++;
+            continue;
+        }
+        emit(" %s", argv[i]);
+    }
     emit("\n;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test\n"
          ";;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.\n"
          ";;;; src/sys/horizon/ipc/iface.lisp reads the forms.\n\n"

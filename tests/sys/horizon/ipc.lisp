@@ -118,8 +118,8 @@
 (request 4 1 (name-words "set:sys"))
 (send *sm* "sm GetServiceHandle set:sys" 12)
 (defparameter *setsys* (reply-handle))
-(request 4 1 (name-words "fsp-srv"))
-(send *sm* "sm GetServiceHandle fsp-srv (a stand-in)" 12)
+(request 4 1 (name-words "nosvc"))
+(send *sm* "sm GetServiceHandle nosvc (a stand-in)" 12)
 (defparameter *standin* (reply-handle))
 (request 4 1 (name-words ""))
 (send *sm* "sm GetServiceHandle \"\": InvalidServiceName" 8)
@@ -187,7 +187,7 @@
 (request 4 999 '(1 2))
 (send *set* "set cmd 999 (undeclared): success, the message zeroed" 12)
 (request 4 0 '())
-(send *standin* "fsp-srv (a stand-in) cmd 0" 12)
+(send *standin* "nosvc (a stand-in) cmd 0" 12)
 
 ;;; ---- set:sys ---------------------------------------------------------------------------------
 

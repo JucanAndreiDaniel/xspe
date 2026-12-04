@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
-;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/:
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc
+;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
+;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -184,3 +185,562 @@
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
     :args (
      (layout "layout" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))))
+
+(defipc-interface "nn::fssrv::sf::IStorage"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 read "Read" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (buffer "buffer" :in :buffer :list :b :index 0 :attr #x46 :fixed-size #x0 :element 1)
+     (size "size" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)))
+   (1 write "Write" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (offset "offset" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)
+     (buffer "buffer" :in :buffer :list :a :index 0 :attr #x45 :fixed-size #x0 :element 1)
+     (size "size" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)))
+   (2 flush "Flush" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (3 set-size "SetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)))
+   (4 get-size "GetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (5 operate-range "OperateRange" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 64
+    :args (
+     (operation-id "operation_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (offset "offset" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (size "size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (info "info" :out :bytes :size 64 :align 4 :offset 0 :type "nn::fs::QueryRangeInfo")))))
+
+(defipc-interface "nn::fssrv::sf::IFile"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 read "Read" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 8
+    :args (
+     (option "option" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::ReadOption")
+     (offset "offset" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (buffer "buffer" :in :buffer :list :b :index 0 :attr #x46 :fixed-size #x0 :element 1)
+     (size "size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (bytes-read "bytes_read" :out :int :size 8 :signed 1 :offset 0)))
+   (1 write "Write" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (option "option" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::WriteOption")
+     (offset "offset" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (buffer "buffer" :in :buffer :list :a :index 0 :attr #x45 :fixed-size #x0 :element 1)
+     (size "size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)))
+   (2 flush "Flush" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (3 set-size "SetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (size "size" :in :int :size 8 :signed 1 :offset 0 :tipc-offset 0)))
+   (4 get-size "GetSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (5 operate-range "OperateRange" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 64
+    :args (
+     (operation-id "operation_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (offset "offset" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (size "size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (info "info" :out :bytes :size 64 :align 4 :offset 0 :type "nn::fs::QueryRangeInfo")))))
+
+(defipc-interface "nn::fssrv::sf::IDirectory"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 read "Read" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (entries "entries" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 784)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (1 get-entry-count "GetEntryCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))))
+
+(defipc-interface "nn::fssrv::sf::IFileSystem"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 create-file "CreateFile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (size "size" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8)
+     (option "option" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)))
+   (1 delete-file "DeleteFile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (2 create-directory "CreateDirectory" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (3 delete-directory "DeleteDirectory" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (4 delete-directory-recursively "DeleteDirectoryRecursively" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (5 rename-file "RenameFile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (old-path "old_path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (new-path "new_path" :in :buffer :list :x :index 1 :attr #x19 :fixed-size #x301 :element 769)))
+   (6 rename-directory "RenameDirectory" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (old-path "old_path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (new-path "new_path" :in :buffer :list :x :index 1 :attr #x19 :fixed-size #x301 :element 769)))
+   (7 get-entry-type "GetEntryType" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (type "type" :out :int :size 4 :signed 0 :offset 0)))
+   (8 open-file "OpenFile" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (mode "mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (file "file" :out :object :interface "nn::fssrv::sf::IFile" :index 0)))
+   (9 open-directory "OpenDirectory" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (mode "mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (directory "directory" :out :object :interface "nn::fssrv::sf::IDirectory" :index 0)))
+   (10 commit "Commit" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (11 get-free-space-size "GetFreeSpaceSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (12 get-total-space-size "GetTotalSpaceSize" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)))
+   (13 clean-directory-recursively "CleanDirectoryRecursively" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (14 get-file-time-stamp-raw "GetFileTimeStampRaw" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 32
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (timestamp "timestamp" :out :bytes :size 32 :align 8 :offset 0 :type "nn::fs::FileTimeStampRaw")))
+   (15 query-entry "QueryEntry" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (out-buffer "out_buffer" :in :buffer :list :b :index 0 :attr #x46 :fixed-size #x0 :element 1)
+     (in-buffer "in_buffer" :in :buffer :list :a :index 0 :attr #x45 :fixed-size #x0 :element 1)
+     (query-id "query_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)))
+   (16 get-file-system-attribute "GetFileSystemAttribute" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 192
+    :args (
+     (attribute "attribute" :out :bytes :size 192 :align 4 :offset 0 :type "nn::fs::FileSystemAttribute")))))
+
+(defipc-interface "nn::fssrv::sf::ISaveDataInfoReader"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 read-save-data-info "ReadSaveDataInfo" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (infos "infos" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 96)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))))
+
+(defipc-interface "nn::fssrv::sf::IDeviceOperator"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::fssrv::sf::IEventNotifier"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-event-handle "GetEventHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::fssrv::sf::ISaveDataTransferProhibiter"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ())
+
+(defipc-interface "nn::fssrv::sf::IMultiCommitManager"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((1 add "Add" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 1 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (filesystem "filesystem" :in :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (2 commit "Commit" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())))
+
+(defipc-interface "nn::fssrv::sf::IFileSystemProxy"
+  :services (("fsp-srv" #x7672732D707366))
+  :fallback "stub_ok"
+  :commands
+  ((0 open-file-system "OpenFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (type "type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::FileSystemProxyType")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (1 set-current-process "SetCurrentProcess" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))
+   (2 open-data-file-system-by-current-process "OpenDataFileSystemByCurrentProcess" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (7 open-file-system-with-patch "OpenFileSystemWithPatch" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (program-id "program_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::ncm::ProgramId")
+     (type "type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::FileSystemProxyType")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (8 open-file-system-with-id "OpenFileSystemWithId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (program-id "program_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::ncm::ProgramId")
+     (type "type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::FileSystemProxyType")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (9 open-data-file-system-by-program-id "OpenDataFileSystemByProgramId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (program-id "program_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ncm::ProgramId")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (11 open-bis-file-system "OpenBisFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (partition-id "partition_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (12 open-bis-storage "OpenBisStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (partition-id "partition_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (17 open-host-file-system "OpenHostFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (18 open-sd-card-file-system "OpenSdCardFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (19 format-sd-card-file-system "FormatSdCardFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (22 create-save-data-file-system "CreateSaveDataFileSystem" :stub 1 :unsorted 1
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 144 :tipc-in-size 144 :out-size 0
+    :args (
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataAttribute")
+     (creation-info "creation_info" :in :bytes :size 64 :align 8 :offset 64 :tipc-offset 64 :type "nn::fs::SaveDataCreationInfo")
+     (meta-info "meta_info" :in :bytes :size 16 :align 4 :offset 128 :tipc-offset 128 :type "nn::fs::SaveDataMetaInfo")))
+   (23 create-save-data-file-system-by-system-save-data-id "CreateSaveDataFileSystemBySystemSaveDataId" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 128 :tipc-in-size 128 :out-size 0
+    :args (
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataAttribute")
+     (creation-info "creation_info" :in :bytes :size 64 :align 8 :offset 64 :tipc-offset 64 :type "nn::fs::SaveDataCreationInfo")))
+   (25 delete-save-data-file-system-by-save-data-space-id "DeleteSaveDataFileSystemBySaveDataSpaceId" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (save-data-id "save_data_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (26 format-sd-card-dry-run "FormatSdCardDryRun" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (27 is-ex-fat-supported "IsExFatSupported" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (supported "supported" :out :bool :size 1 :signed 0 :offset 0)))
+   (28 delete-save-data-file-system-by-save-data-attribute "DeleteSaveDataFileSystemBySaveDataAttribute" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 8 :tipc-offset 8 :type "nn::fs::SaveDataAttribute")))
+   (30 open-game-card-storage "OpenGameCardStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (partition "partition" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (31 open-game-card-file-system "OpenGameCardFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (partition "partition" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (32 extend-save-data-file-system "ExtendSaveDataFileSystem" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (save-data-id "save_data_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (available-size "available_size" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16)
+     (journal-size "journal_size" :in :int :size 8 :signed 1 :offset 24 :tipc-offset 24)))
+   (33 delete-cache-storage "DeleteCacheStorage" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 2 :tipc-in-size 2 :out-size 0
+    :args (
+     (index "index" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)))
+   (34 get-cache-storage-size "GetCacheStorageSize" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 2 :tipc-in-size 2 :out-size 16
+    :args (
+     (index "index" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)
+     (size "size" :out :int :size 8 :signed 1 :offset 0)
+     (journal-size "journal_size" :out :int :size 8 :signed 1 :offset 8)))
+   (35 create-save-data-file-system-with-hash-salt "CreateSaveDataFileSystemWithHashSalt" :stub 1 :unsorted 1
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 176 :tipc-in-size 176 :out-size 0
+    :args (
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataAttribute")
+     (creation-info "creation_info" :in :bytes :size 64 :align 8 :offset 64 :tipc-offset 64 :type "nn::fs::SaveDataCreationInfo")
+     (meta-info "meta_info" :in :bytes :size 16 :align 4 :offset 128 :tipc-offset 128 :type "nn::fs::SaveDataMetaInfo")
+     (salt "salt" :in :bytes :size 32 :align 1 :offset 144 :tipc-offset 144 :type "nn::fs::HashSalt")))
+   (36 open-host-file-system-with-option "OpenHostFileSystemWithOption" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (option "option" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (37 create-save-data-file-system-with-creation-info2 "CreateSaveDataFileSystemWithCreationInfo2" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (creation-info "creation_info" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x200 :element 512)))
+   (51 open-save-data-file-system "OpenSaveDataFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 8 :tipc-offset 8 :type "nn::fs::SaveDataAttribute")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (52 open-save-data-file-system-by-system-save-data-id "OpenSaveDataFileSystemBySystemSaveDataId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 8 :tipc-offset 8 :type "nn::fs::SaveDataAttribute")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (53 open-read-only-save-data-file-system "OpenReadOnlySaveDataFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 8 :tipc-offset 8 :type "nn::fs::SaveDataAttribute")
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (60 open-save-data-info-reader "OpenSaveDataInfoReader" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (reader "reader" :out :object :interface "nn::fssrv::sf::ISaveDataInfoReader" :index 0)))
+   (61 open-save-data-info-reader-by-save-data-space-id "OpenSaveDataInfoReaderBySaveDataSpaceId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (reader "reader" :out :object :interface "nn::fssrv::sf::ISaveDataInfoReader" :index 0)))
+   (62 open-save-data-info-reader-only-cache-storage "OpenSaveDataInfoReaderOnlyCacheStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (reader "reader" :out :object :interface "nn::fssrv::sf::ISaveDataInfoReader" :index 0)))
+   (71 read-save-data-file-system-extra-data-with-mask-by-save-data-attribute "ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 72 :tipc-in-size 72 :out-size 0
+    :args (
+     (space-id "space_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::SaveDataSpaceId")
+     (attribute "attribute" :in :bytes :size 64 :align 8 :offset 8 :tipc-offset 8 :type "nn::fs::SaveDataAttribute")
+     (extra-data "extra_data" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (mask "mask" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (83 open-save-data-transfer-prohibiter "OpenSaveDataTransferProhibiter" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ncm::ApplicationId")
+     (prohibiter "prohibiter" :out :object :interface "nn::fssrv::sf::ISaveDataTransferProhibiter" :index 0)))
+   (100 open-image-directory-file-system "OpenImageDirectoryFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (storage-id "storage_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (110 open-content-storage-file-system "OpenContentStorageFileSystem" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (content-storage-id "content_storage_id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (200 open-data-storage-by-current-process "OpenDataStorageByCurrentProcess" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (201 open-data-storage-by-program-id "OpenDataStorageByProgramId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (program-id "program_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ncm::ProgramId")
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (202 open-data-storage-by-data-id "OpenDataStorageByDataId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (data-id "data_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::ncm::DataId")
+     (storage-id "storage_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ncm::StorageId")
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (203 open-patch-data-storage-by-current-process "OpenPatchDataStorageByCurrentProcess" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (204 open-data-file-system-with-program-index "OpenDataFileSystemWithProgramIndex" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (program-index "program_index" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (205 open-data-storage-with-program-index "OpenDataStorageWithProgramIndex" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (program-index "program_index" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (206 open-data-storage-by-path "OpenDataStorageByPath" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (path "path" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x301 :element 769)
+     (attributes "attributes" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0 :type "nn::fs::ContentAttributes")
+     (type "type" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (storage "storage" :out :object :interface "nn::fssrv::sf::IStorage" :index 0)))
+   (400 open-device-operator "OpenDeviceOperator" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (device-operator "device_operator" :out :object :interface "nn::fssrv::sf::IDeviceOperator" :index 0)))
+   (500 open-sd-card-detection-event-notifier "OpenSdCardDetectionEventNotifier" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (notifier "notifier" :out :object :interface "nn::fssrv::sf::IEventNotifier" :index 0)))
+   (501 open-game-card-detection-event-notifier "OpenGameCardDetectionEventNotifier" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (notifier "notifier" :out :object :interface "nn::fssrv::sf::IEventNotifier" :index 0)))
+   (510 open-system-data-update-event-notifier "OpenSystemDataUpdateEventNotifier" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (notifier "notifier" :out :object :interface "nn::fssrv::sf::IEventNotifier" :index 0)))
+   (620 set-sd-card-encryption-seed "SetSdCardEncryptionSeed" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (seed "seed" :in :bytes :size 16 :align 1 :offset 0 :tipc-offset 0 :type "nn::fs::EncryptionSeed")))
+   (630 set-sd-card-accessibility "SetSdCardAccessibility" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (accessible "accessible" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (631 is-sd-card-accessible "IsSdCardAccessible" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (accessible "accessible" :out :bool :size 1 :signed 0 :offset 0)))
+   (632 test-external-key "TestExternalKey" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (800 get-and-clear-error-info "GetAndClearErrorInfo" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 128
+    :args (
+     (info "info" :out :bytes :size 128 :align 4 :offset 0 :type "nn::fs::FileSystemProxyErrorInfo")))
+   (1003 disable-auto-save-data-creation "DisableAutoSaveDataCreation" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1004 set-global-access-log-mode "SetGlobalAccessLogMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (mode "mode" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (1005 get-global-access-log-mode "GetGlobalAccessLogMode" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (mode "mode" :out :int :size 4 :signed 0 :offset 0)))
+   (1006 output-access-log-to-sd-card "OutputAccessLogToSdCard" :stub 1 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (log "log" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (1007 register-update-partition "RegisterUpdatePartition" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1008 open-registered-update-partition "OpenRegisteredUpdatePartition" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (filesystem "filesystem" :out :object :interface "nn::fssrv::sf::IFileSystem" :index 0)))
+   (1009 get-and-clear-memory-report-info "GetAndClearMemoryReportInfo" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 128
+    :args (
+     (info "info" :out :bytes :size 128 :align 8 :offset 0 :type "nn::fs::MemoryReportInfo")))
+   (1011 get-program-index-for-access-log "GetProgramIndexForAccessLog" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (program-index "program_index" :out :int :size 4 :signed 0 :offset 0)
+     (program-count "program_count" :out :int :size 4 :signed 0 :offset 4)))
+   (1012 get-fs-stack-usage "GetFsStackUsage" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (type "type" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (usage "usage" :out :int :size 4 :signed 0 :offset 0)))
+   (1013 unset-save-data-root-path "UnsetSaveDataRootPath" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (1200 open-multi-commit-manager "OpenMultiCommitManager" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (manager "manager" :out :object :interface "nn::fssrv::sf::IMultiCommitManager" :index 0)))))
+
+(defipc-interface "nn::fssrv::sf::IProgramRegistry"
+  :services (("fsp-pr" #x72702D707366))
+  :fallback "stub_ok"
+  :commands
+  ((0 register-program "RegisterProgram" :stub 1 :unsorted 0
+    :pid 0 :na 2 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 40 :tipc-in-size 40 :out-size 0
+    :args (
+     (process-id "process_id" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (program-id "program_id" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (storage-id "storage_id" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (data "data" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (data-size "data_size" :in :int :size 8 :signed 1 :offset 24 :tipc-offset 24)
+     (desc "desc" :in :buffer :list :a :index 1 :attr #x5 :fixed-size #x0 :element 1)
+     (desc-size "desc_size" :in :int :size 8 :signed 1 :offset 32 :tipc-offset 32)))
+   (1 unregister-program "UnregisterProgram" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (process-id "process_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (2 set-current-process "SetCurrentProcess" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))
+   (256 set-enabled-program-verification "SetEnabledProgramVerification" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))))
+
+(defipc-interface "nn::fssrv::sf::IFileSystemProxyForLoader"
+  :services (("fsp-ldr" #x72646C2D707366))
+  :fallback "stub_ok"
+  :commands
+  ((1 is-archived-program "IsArchivedProgram" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (process-id "process_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (archived "archived" :out :bool :size 1 :signed 0 :offset 0)))
+   (2 set-current-process "SetCurrentProcess" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)))))
