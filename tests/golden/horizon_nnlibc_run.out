@@ -1,10 +1,12 @@
-hooks: 2 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
-sites                                        0000000002
+hooks: 3 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+sites                                        0000000003
   no original                                0000000000
 stop                                         0000000006
 memcpy(buf, text, 16) - buf                  0000000000
 memmove(buf + 2, buf, 8) - buf               0000000002
 memmove(buf, buf + 3, 6) - buf               0000000000
 memcpy(0, 0, 0)                              0000000000
-buf                                          1234564567abcdef
+memset(buf + 4, 0x141, 5) - buf              0000000004
+memset(0, 0, 0)                              0000000000
+buf                                          1234AAAAA7abcdef
 [exit 0]

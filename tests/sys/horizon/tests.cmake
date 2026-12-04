@@ -108,7 +108,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
         ${hz_out}/npaths.lisp ${hz_t}/nnallocr.lisp)
     set_tests_properties(horizon_nnalloc_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
     # the nn hooks' memory functions (src/sys/horizon/nn/libc.lisp): nnlibc.s's memcpy and memmove, with
-    # ranges that overlap both ways
+    # ranges that overlap both ways, and memset
     xspe_eval_test(horizon_nnlibc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/npaths.lisp ${hz_t}/nnlibcr.lisp)
     set_tests_properties(horizon_nnlibc_run PROPERTIES FIXTURES_REQUIRED horizon_fix)

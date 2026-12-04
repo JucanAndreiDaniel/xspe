@@ -28,4 +28,6 @@
       (show-word "memmove(buf + 2, buf, 8) - buf" (wr64 (+ res 8)))
       (show-word "memmove(buf, buf + 3, 6) - buf" (wr64 (+ res #x10)))
       (show-word "memcpy(0, 0, 0)" (wr64 (+ res #x18)))
+      (show-word "memset(buf + 4, 0x141, 5) - buf" (wr64 (+ res #x20)))
+      (show-word "memset(0, 0, 0)" (wr64 (+ res #x28)))
       (show-text "buf" (+ res #x40) 16)))

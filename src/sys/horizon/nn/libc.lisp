@@ -1,4 +1,4 @@
-;;;; libc.lisp - libc: memcpy and memmove on guest memory.
+;;;; libc.lisp - libc: memcpy, memmove and memset on guest memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/nn/libc.c ([SCARLETNX]).
@@ -8,7 +8,8 @@
 ;;;; have one body, memmove's: the bytes of the source as they were before
 ;;;; the copy, also when the two ranges overlap. An overlap is undefined for
 ;;;; memcpy, and memmove's result is what a program that overlaps them by
-;;;; mistake most plausibly meant (ScarletNX does the same). A size of 0
+;;;; mistake most plausibly meant (ScarletNX does the same). memset writes
+;;;; its value converted to an unsigned char, its low 8 bits. A size of 0
 ;;;; reads and writes nothing, so its addresses can be any value.
 
 (in-package :sys.horizon.nn)
@@ -29,4 +30,10 @@
 
 (defhook hook-memmove (dst src size)
   (mem-move dst src size)
+  dst)
+
+(defhook hook-memset (dst value size)
+  (let ((b (logand value #xFF)) (i 0))
+    (declare (type (unsigned-byte 8) b) (type (unsigned-byte 64) i))
+    (loop while (< i size) do (ww8 (+ dst i) b) (setq i (+ i 1))))
   dst)
