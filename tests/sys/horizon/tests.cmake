@@ -22,14 +22,33 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     set_tests_properties(horizon_load PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # In a build of the Switch (XSPE_MACHINE=nx): the emulator binary loads the
-# NRO and the ExeFS, relocates them and runs them to their SVC
+# NRO and the ExeFS and relocates them. With the kernel (the hle switch) the
+# step that boots it launches the file system and the main thread, which runs
+# on the kernel to its ExitProcess; without, the A64 interpreter runs it to
+# that SVC, where the run ends.
 if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "nx")
+    if(XSPE_HLE)
+        set(hz_kit_nro "0 unresolved, 0 unknown\nfs: an NRO has no game folder: no RomFS\nnx: the process exited")
+        set(hz_kit_exefs "0 unresolved, 0 unknown\nfs: the game has no RomFS [^\n]*\nnx: the process exited")
+    else()
+        set(hz_kit_nro "0 unresolved, 0 unknown\nnx: svc #07 ExitProcess at [0-9A-F]+: no kernel in this build")
+        set(hz_kit_exefs "${hz_kit_nro}")
+    endif()
     foreach(p hello.nro exefs)
         string(REPLACE "." "_" pn ${p})
-        add_test(NAME kit_nx_${pn} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu ${hz_out}/${p})
+        add_test(NAME kit_nx_${pn} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+            --fs-root ${hz_out}/kitfs ${hz_out}/${p})
         set_tests_properties(kit_nx_${pn} PROPERTIES FIXTURES_REQUIRED horizon_fix
-            PASS_REGULAR_EXPRESSION "0 unresolved, 0 unknown\nnx: svc #07 ExitProcess at [0-9A-F]+: no kernel yet")
+            PASS_REGULAR_EXPRESSION "${hz_kit_${pn}}")
     endforeach()
+    # the step that boots the kernel mounts the game folder's RomFS and empties
+    # the temporary storage (kitgame.cmake)
+    if(XSPE_HLE)
+        add_test(NAME kit_nx_game
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFIX=${hz_out} -DOUT=${hz_out}/kitgame
+                -P ${hz_t}/kitgame.cmake)
+        set_tests_properties(kit_nx_game PROPERTIES FIXTURES_REQUIRED horizon_fix PASS_REGULAR_EXPRESSION "PASS")
+    endif()
 endif()
 # The SVC table the build generates from ScarletNX's hos.svc (cmake/horizon.cmake), when XSPE_SCARLETNX_DIR is set
 if(XSPE_SVC_LISP)

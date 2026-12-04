@@ -8,8 +8,8 @@ set(XSPE_GUESTS a64 sm53)
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_BASE sys/horizon)
 # the kernel's threads and their synchronization, on the thread machinery
-# (src/sys/horizon/kernel, with the SVC table only; the binary does not run
-# it yet); the services are the next steps
+# (src/sys/horizon/kernel, with the SVC table only), IPC, the services and the
+# file system: the binary boots the program on them (main.lisp)
 set(XSPE_MACHINE_MODES hle lle)
 set(XSPE_MACHINE_AREAS sys/horizon/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/horizon/kernel)

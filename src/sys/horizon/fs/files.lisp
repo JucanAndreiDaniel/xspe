@@ -17,7 +17,8 @@
 ;;;;     two folders of 8 digits, and a user's save is user/ and its id in
 ;;;;     four folders of 8 digits (/nx/save/01000000/000ab000/user/...).
 ;;;;     The map is the same on each run, and no two ids share a path. The files are kept as they are, with no
-;;;;     journal: Commit has nothing to do.
+;;;;     journal: Commit has nothing to do. The temporary storage is
+;;;;     emptied at each launch (fs-launch).
 ;;;;   * the SD card: /nx/sdmc.
 ;;;;
 ;;;; A path is the normalized one of path.lisp's slot 0 (and slot 1 for a
@@ -197,6 +198,31 @@
              (put-hex (+ ea 9) (ldb (byte 32 0) v) 8)
              17)))
 
+(defun fss-save-path (p kind attr short)
+  "the host path of the save of nn::fs::SaveDataType KIND at flat P (room
+   for ROOT-MAX bytes), its SaveDataAttribute at wide ATTR (the user id at 8
+   and 16, read for a user's save only); SHORT 1 on a host with 8.3 names
+   (see FSS-OPEN-SAVE) -> its length"
+  (declare (type u32 p kind short) (type u64 attr))
+  (let ((len (put-literal p "/nx/save/")))
+    (declare (type u32 len))
+    (setq len (+ len (put-id (+ p len) *npdm-title* short)))
+    (mem-write 8 (+ p len) 47)
+    (setq len (+ len 1))
+    (if (= kind 1)
+        (progn (setq len (+ len (if (= short 1) (put-literal (+ p len) "user/") (put-literal (+ p len) "user."))))
+               (setq len (+ len (put-id (+ p len) (wr64 (+ attr 8)) short)))
+               (when (= short 1)
+                 (mem-write 8 (+ p len) 47)
+                 (setq len (+ len 1)))
+               (setq len (+ len (put-id (+ p len) (wr64 (+ attr 16)) short))))
+        (setq len (+ len (fss-root-literal (if (> kind 6) 6 kind) (+ p len)))))
+    len))
+
+(defun save-short ()
+  "1 on a host whose names are shorter than SAVE-NAME-LONG bytes (MS-DOS's 8.3), else 0"
+  (if (< (host-fs-name-max) save-name-long) 1 0))
+
 (defun fss-open-save (kind attr)
   "the save of nn::fs::SaveDataType KIND, its SaveDataAttribute at wide
    ATTR (the user id at 8 and 16) -> a file system, or FS-NONE. On a host
@@ -204,23 +230,11 @@
    16-digit id is two folders of 8 digits, and a user's save is the folder
    user, then the id's four folders"
   (declare (type u32 kind) (type u64 attr))
-  (let ((r (fss-new)) (short (if (< (host-fs-name-max) save-name-long) 1 0)))
-    (declare (type u32 r short))
+  (let ((r (fss-new)))
+    (declare (type u32 r))
     (when (/= r fs-none)
-      (let* ((top *stage-top*) (p (stage-alloc root-max)) (len (put-literal p "/nx/save/")))
-        (declare (type u32 len))
-        (setq len (+ len (put-id (+ p len) *npdm-title* short)))
-        (mem-write 8 (+ p len) 47)
-        (setq len (+ len 1))
-        (if (= kind 1)
-            (progn (setq len (+ len (if (= short 1) (put-literal (+ p len) "user/") (put-literal (+ p len) "user."))))
-                   (setq len (+ len (put-id (+ p len) (wr64 (+ attr 8)) short)))
-                   (when (= short 1)
-                     (mem-write 8 (+ p len) 47)
-                     (setq len (+ len 1)))
-                   (setq len (+ len (put-id (+ p len) (wr64 (+ attr 16)) short))))
-            (setq len (+ len (fss-root-literal (if (> kind 6) 6 kind) (+ p len)))))
-        (fss-finish r p len)
+      (let* ((top *stage-top*) (p (stage-alloc root-max)))
+        (fss-finish r p (fss-save-path p kind attr (save-short)))
         (setq *stage-top* top)))
     r))
 
@@ -552,4 +566,34 @@
 (defun dir-close (d)
   (declare (type u32 d))
   (when (< d dir-max) (setf (aref *dir-used* d) 0))
+  nil)
+
+;;; ---- the launch -----------------------------------------------------------------------------
+
+(defconstant save-kind-temp 4)            ; nn::fs::SaveDataType's temporary storage
+
+(defun fs-temp-empty ()
+  "the program's temporary storage emptied, as the console does when it
+   launches the program ([SCARLETNX] fs_init): a game finds it empty at
+   first use. The folder stays; nothing there, nothing to do -> a result"
+  (let* ((top *stage-top*) (p (stage-alloc dir-path-max)) (len (fss-save-path p save-kind-temp 0 (save-short)))
+         (r rc-ok))
+    (declare (type u32 len r))
+    (when (= (fs-kind p len) 2)
+      (setq r (fs-remove-tree p len 1)))
+    (unless (= r rc-ok)
+      (say 0 "fs: the temporary storage could not be emptied (" (hex r 8) ")"))
+    (setq *stage-top* top)
+    r))
+
+(defun fs-launch (dir len)
+  "the file system at the program's launch, after the services' reset:
+   its temporary storage emptied, then the RomFS of its game folder, the
+   LEN bytes at flat DIR (romfs-init). LEN 0: the program has no game
+   folder (an NRO), so no RomFS"
+  (declare (type u32 dir len))
+  (fs-temp-empty)
+  (if (= len 0)
+      (say 1 "fs: an NRO has no game folder: no RomFS")
+      (romfs-init dir len))
   nil)

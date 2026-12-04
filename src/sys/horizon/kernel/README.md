@@ -7,7 +7,8 @@ synchronization, on the thread machinery (src/sched/README.md), which runs
 them deterministically on one host thread or each on a host thread
 (`XSPE_THREADS`). The area needs the SVC table the build generates from
 ScarletNX's `hos.svc` (`XSPE_SCARLETNX_DIR`, cmake/horizon.cmake): without
-it the area is empty. The binary (src/sys/nx/main.lisp) does not run it yet.
+it the area is empty. The binary (src/sys/nx/main.lisp) boots the program
+on it (`boot.lisp`).
 
 | File | What |
 |---|---|
@@ -16,6 +17,7 @@ it the area is empty. The binary (src/sys/nx/main.lisp) does not run it yet.
 | `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs |
 | `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
+| `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the main thread) and its run (`horizon-run`), loaded after every area |
 
 The SVCs: CreateThread, StartThread, ExitThread, SleepThread (a sleep, or
 the three yields), GetThreadPriority, SetThreadPriority, GetThreadCoreMask,

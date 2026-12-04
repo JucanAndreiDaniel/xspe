@@ -31,12 +31,19 @@ the same on each run, and no two ids share a path.
 
 Not ported yet: the journal of a save (Commit has nothing to do), the
 save's size and extra data, a read-only save that refuses writes, the
-mods' and the update's RomFS laid over the game's. The kit binary does not
-run the kernel and its services yet, so nothing calls `romfs-init` in it.
+mods' and the update's RomFS laid over the game's.
+
+The launch (`fs-launch`, files.lisp): the step that boots the kernel in the
+kit binary (src/sys/horizon/kernel/boot.lisp, from src/sys/nx/main.lisp)
+empties the program's temporary storage, as the console does at each
+launch, then calls `romfs-init` with the game folder: the parent of the
+ExeFS folder, as the extraction leaves it. An NRO has no game folder, so
+no RomFS (said once). The maintainer chose this (PR #119, answer 6).
 
 Not done: the names that a game gives its own files in a save are kept
 as they are, also on an 8.3 host.
 
 Tests: `horizon_fs` and `horizon_fs_run` (tests/sys/horizon,
 src/sys/horizon/service/README.md); `horizon_fs_big`, a RomFS of 4201
-files, checked by a reader in the test.
+files, checked by a reader in the test; `kit_nx_game`, the binary on a game
+folder (its RomFS mounted, its temporary storage emptied).
