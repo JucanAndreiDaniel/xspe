@@ -186,3 +186,54 @@
           (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d (fneg :f64 e)) :fields doubles :assume finite))
     (show "  of the subtrahend itself (wrong)"
           (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))))
+
+;; 5. a value a LET names is read as the value written in place. The cover reads a guest's
+;; lane as one tree with no names; the prover meets the same lane with its LETs (a narrowing's
+;; double, VMAP's lane variable). Every fact must give both the same answer, or the prover
+;; spells the guest otherwise than the plan was made and refutes a plan that is right: an
+;; order of a named quotient left a free function where the plan compares integers, and the
+;; magic-number sum of a named word left free where the plan's product needs it finite.
+(let* ((*print-pretty* nil) (singles '((x . 32)))
+       (one #x3FF0000000000000) (magic #x4330000000000000)
+       (quotient `(fdiv :f64 :rtz ,one ,*wide-x*))
+       (narrow (macroexpand-1 '(isa.spu::spu-narrow d))))
+  (labels ((show (what r) (format t "~A: ~(~S~)~%" what (if (eq (car r) :refuted) :refuted r)))
+           ;; a narrowing of D as symexec hands it over (a magnitude is the sign cleared),
+           ;; D a name or a form written in place
+           (narrowing (d &optional (x narrow))
+             (cond ((eq x 'd) d)
+                   ((atom x) x)
+                   ((equal x '(fabs :f64 d)) `(wrap 63 ,d))
+                   (t (mapcar (lambda (y) (narrowing d y)) x))))
+           (named (form) `(let ((d ,form)) ,(narrowing 'd))))
+    ;; the facts, asked of the name and of the form
+    (let ((*fexact-bindings* (list (list* 'd quotient nil))))
+      (format t "a quotient no NaN: in place ~A, by its name ~A; its magnitude ordered by keys: in place ~D alternative, by its name ~D~%"
+              (and (fnonnan-p quotient) t) (and (fnonnan-p 'd) t)
+              (length (fexact-alternatives `(flt :f64 (wrap 63 ,quotient) ,isa.spu::+smin-d+)))
+              (length (fexact-alternatives `(flt :f64 (wrap 63 d) ,isa.spu::+smin-d+)))))
+    (let ((*fexact-bindings* (list (list* 'v '(lane 32 r 0) nil))))
+      (format t "a word's magic-number pattern: facts in place ~S, by its name ~S~%"
+              (multiple-value-list (double-facts `(logior (wrap 32 x) ,magic)))
+              (multiple-value-list (double-facts `(logior v ,magic)))))
+    ;; a name is its form where the form stands: d names a widened single outside (finite);
+    ;; inside, a d bound to 1 divided by that d (an infinity when it is zero, never a NaN)
+    (let* ((outer (list (list* 'd *wide-x* nil)))
+           (*fexact-bindings* (cons (list* 'd `(fdiv :f64 :rne ,one d) outer) outer)))
+      (format t "a name bound to a form of the outer name: finite ~A (the outer one alone: ~A), no NaN ~A~%"
+              (and (fexact-finite-p 'd) t) (let ((*fexact-bindings* outer)) (and (fexact-finite-p 'd) t))
+              (and (fnonnan-p 'd) t)))
+    ;; the prover's two readings of one lane: the guest's with its LET, the plan's in place
+    (show "1/x toward zero narrowed, its double named = written in place"
+          (prove-same (named quotient) (narrowing quotient) :fields singles))
+    (show "  the quotient to nearest even, no step toward zero (wrong)"
+          (prove-same (named quotient) (narrowing `(fdiv :f64 :rne ,one ,*wide-x*)) :fields singles))
+    (show "  the square root's quotient for it (wrong)"
+          (prove-same (named quotient)
+                      (narrowing `(fdiv :f64 :rtz ,one (fsqrt :f64 :rne (wrap 63 ,*wide-x*)))) :fields singles))
+    (show "an unsigned word converted and narrowed, the word named = written in place"
+          (prove-same `(let ((v (wrap 32 x))) ,(named `(fmul :f64 :rne (int-to-f :f64 :rne v) ,one)))
+                      (narrowing `(fmul :f64 :rne (int-to-f :f64 :rne (wrap 32 x)) ,one)) :fields singles))
+    (show "  the signed conversion for it (wrong)"
+          (prove-same `(let ((v (wrap 32 x))) ,(named `(fmul :f64 :rne (int-to-f :f64 :rne v) ,one)))
+                      (narrowing `(fmul :f64 :rne (int-to-f :f64 :rne (sext 32 (wrap 32 x))) ,one)) :fields singles))))

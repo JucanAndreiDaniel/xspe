@@ -48,7 +48,22 @@
           (t 0)))
 
   (defvar *fexact-bindings* nil
-    "alist: a LET variable -> its form, for facts of a value a LET names (the prover binds it)")
+    "((variable form . scope) ...): each LET variable the prover is under, the
+     form it names and the bindings that form was written under (SCOPE: a
+     variable in the form is the outer one of that name, never the one being
+     bound), for facts of a value a LET names")
+
+  (defun fexact-name-p (x)
+    "is X a LET variable the prover is under?"
+    (and x (symbolp x) (assoc x *fexact-bindings*) t))
+
+  (defun fexact-of-name (fact x)
+    "FACT (a function of an expression) of the form the LET variable X names,
+     under that form's bindings: every fact reads a named value as it reads
+     the value written in place, so the prover (LETs) and the cover (the same
+     tree, no names) spell an expression alike"
+    (let* ((b (assoc x *fexact-bindings*)) (*fexact-bindings* (cddr b)))
+      (funcall fact (cadr b))))
 
   (defvar *double-facts-memo* (make-hash-table :test 'eq)
     "an EQ table: an expression -> its DOUBLE-FACTS, while no LET binding is
@@ -97,9 +112,10 @@
                             (setq lo el hi eh)))
                          ;; a constant exponent (and sign)
                          ((and (integerp term) (>= k 52)) (setq lo (ldb (byte 11 52) term) hi lo))
-                         ;; a fraction: below 2^52, by its range or its width
+                         ;; a fraction: below 2^52, by its range or its width (a LET's
+                         ;; variable by the width of what it names)
                          ((or (and l (>= l 0) (< h (ash 1 52)))
-                              (let ((u (uwidth term))) (and u (<= u 52))))
+                              (let ((u (fexact-int-width term))) (and u (<= u 52))))
                           (setq z (min z k)))
                          (t (return nil))))))))
           ;; an exponent alone
@@ -159,7 +175,7 @@
                    ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
                    (t nil))))
           ;; a value a LET names (the prover's bindings)
-          ((and (symbolp x) x (assoc x *fexact-bindings*)) (double-facts (cdr (assoc x *fexact-bindings*))))
+          ((fexact-name-p x) (fexact-of-name #'double-facts x))
           (t nil)))
 
   (defparameter *f64-min-normal-exp* 1 "the lowest biased exponent of a normal binary64")
@@ -210,7 +226,8 @@
     "is the binary64 pattern X known not negative and finite: a sign bit
      cleared ((wrap 63 d) or (logand d 2^63-1) of a d DOUBLE-FACTS shows
      finite) or a constant"
-    (cond ((integerp x) (and (< x (ash 1 63)) (< (ldb (byte 11 52) x) 2047)))
+    (cond ((fexact-name-p x) (fexact-of-name #'fnonneg-finite-p x))
+          ((integerp x) (and (< x (ash 1 63)) (< (ldb (byte 11 52) x) 2047)))
           ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonneg-finite-p (symbol-value x)))
           ;; a choice of two such (simp moves a sign's clearing into the branches)
           ((and (consp x) (eq (car x) 'if) (= (length x) 4))
@@ -226,7 +243,8 @@
   (defun fnonnan-p (x)
     "is the binary64 pattern X known not a NaN: finite by DOUBLE-FACTS, not
      negative and finite, or a constant that is no NaN"
-    (cond ((integerp x) (not (and (= (ldb (byte 11 52) x) 2047) (/= (ldb (byte 52 0) x) 0))))
+    (cond ((fexact-name-p x) (fexact-of-name #'fnonnan-p x))
+          ((integerp x) (not (and (= (ldb (byte 11 52) x) 2047) (/= (ldb (byte 52 0) x) 0))))
           ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonnan-p (symbol-value x)))
           ((fnonneg-finite-p x) t)
           ;; the sign cleared: a NaN only if it was one
@@ -311,21 +329,23 @@
   (defun fexact-int-width (v)
     "the bits of the integer V, not negative: its UWIDTH, or for a LET's
      variable (the prover's lanes, VMAP's (lane w ...)) the width of what it names"
-    (let ((e (if (and (symbolp v) (assoc v *fexact-bindings*)) (cdr (assoc v *fexact-bindings*)) v)))
+    (let ((e (if (fexact-name-p v) (cadr (assoc v *fexact-bindings*)) v)))
       (or (uwidth e)
           (and (consp e) (member (car e) '(lane lane-le lane-be)) (integerp (second e)) (second e)))))
 
   (defun fexact-int-to-f (expr)
-    "a signed word converted to binary64, exactly: offset by 2^31 it is the
-     fraction of a pattern with 2^52's exponent, 2^52 + 2^31 + v exactly, and
-     less 2^52 + 2^31 it is v (Sterbenz)"
+    "an integer converted to binary64, exact below 2^52: the pattern with
+     that integer as its fraction and 2^52's exponent is 2^52 + v exactly,
+     and less 2^52 it is v (Sterbenz); a 32-bit signed one offset by 2^31
+     into that range first"
     (when (and (consp expr) (eq (car expr) 'int-to-f) (eq (second expr) :f64) (= (length expr) 4))
       (let ((v (fourth expr)) (magic #x4330000000000000))
         (cond ((and (consp v) (eq (car v) 'sext) (eql (second v) 32))
                (list `(fsub :f64 :rne (logior (logxor (wrap 32 ,(third v)) ,(ash 1 31)) ,magic)
                             ,(+ magic (ash 1 31)))))
-              ;; an unsigned one (cuflt) is left out: its covering is refuted by the
-              ;; prover though its samples and edge lanes agree, a cause not found yet
+              ;; an unsigned one below 2^52, a LET's variable by the width of what it names
+              ((let ((u (fexact-int-width v))) (and u (<= u 52)))
+               (list `(fsub :f64 :rne (logior ,v ,magic) ,magic)))
               (t nil)))))
 
   (defun integer-double-bits (k)
@@ -487,7 +507,7 @@
                                            (let ((e `(fdiv :f64 :rtz ,a (fsqrt :f64 :rne (wrap 63 ,wx)))))
                                              (list e (funcall spell e)))))))
                  (cons "exact integer conversion"
-                       (fexact-differences (loop for v in '((sext 32 x))
+                       (fexact-differences (loop for v in '((sext 32 x) (wrap 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))
                  ;; a quotient that may be infinite is no NaN
                  (cons "results no NaN by the operands' facts"

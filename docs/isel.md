@@ -485,13 +485,16 @@ guest is spelled by the exact cases first, and the row names those it used
 `isel_fexact` checks each on samples in every mode.
 
 `isel_spux86f` (an hle build: no FPSCR flags) covers and proves fm, fa, fs,
-fma, fms, fnms, fceq, fcgt, fcmeq, fcmgt, csflt, cflts and cfltu, and runs each plan on edge operands (exponent 255, results past the
+fma, fms, fnms, fceq, fcgt, fcmeq, fcmgt, csflt, cuflt, cflts, cfltu, frest and frsqest, refutes each
+estimate's and each word conversion's plan as the other's, and runs each plan on edge operands (exponent 255, results past the
 single range, underflow, exponent-0 operands, truncation) with each form's
 function of the x86 model (its SDM semantics, MXCSR at its reset value),
 against the SPU interpreter; MULPS, ADDPS and SUBPS on the singles as they
-are are shown to differ there. cuflt is left out: its covering by the
-unsigned magic number is refuted by the prover though its samples and edge
-lanes agree with the interpreter, a cause not found yet.
+are are shown to differ there. The prover meets a guest's lane with its LETs
+(a narrowing's double, VMAP's lane variable) where the cover read one tree, so
+every fact reads a LET's variable as the form it names, under that form's own
+bindings: a fact the names hid would spell the guest otherwise than its plan
+and refute a plan that is right (`isel_fexact`, its last part).
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 

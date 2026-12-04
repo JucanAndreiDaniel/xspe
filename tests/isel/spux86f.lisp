@@ -9,7 +9,7 @@
 ;; 1. the coverings and their proofs
 (defparameter *float-names* (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms 'isa.spu::fnms
                                    'isa.spu::fceq 'isa.spu::fcgt 'isa.spu::fcmeq 'isa.spu::fcmgt
-                                   'isa.spu::csflt 'isa.spu::cflts 'isa.spu::cfltu 'isa.spu::frest 'isa.spu::frsqest))
+                                   'isa.spu::csflt 'isa.spu::cuflt 'isa.spu::cflts 'isa.spu::cfltu 'isa.spu::frest 'isa.spu::frsqest))
 (defparameter *float-tilings* (spu-x86-search *float-names*))
 
 (defun plan-size (plan)
@@ -33,7 +33,13 @@
           (multiple-value-bind (dag tree) (plan-size (cdr (first (third v))))
             (format t "~(~A~): cost ~D, ~D tiles (~D as a tree)~%" (car x) (first v) dag tree))
           (format t "~(~A~): not covered~%" (car x)))))
-  (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*))
+  (print-guest-proofs "spu -> x86-64 floats" 'isa.spu::spu (isel-host :x86) *float-tilings*)
+  ;; mutants: one instruction's plan against another's meaning must be refuted (the
+  ;; reciprocal and the reciprocal root, a word converted as unsigned and as signed)
+  (dolist (m '((isa.spu::frest . isa.spu::frsqest) (isa.spu::frsqest . isa.spu::frest)
+               (isa.spu::cuflt . isa.spu::csflt) (isa.spu::csflt . isa.spu::cuflt)))
+    (let ((v (second (assoc (car m) *float-tilings*))))
+      (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-spu-variant (cdr m) v))))))
 
 ;; 2. the plans on edge operands, each form run by the x86 model (x86model.lisp)
 (defun spu-run-one (insn ra &optional rb rc)
@@ -192,6 +198,7 @@
 (edge-check 'isa.spu::fcmeq *compare-edges* nil)
 (edge-check 'isa.spu::fcmgt *compare-edges* nil)
 (edge-check-scaled 'isa.spu::csflt *int-words* '(0 1 31 127))
+(edge-check-scaled 'isa.spu::cuflt *int-words* '(0 1 31 127))
 (edge-check-scaled 'isa.spu::cflts *float-words* '(0 1 8 31))
 (edge-check-scaled 'isa.spu::cfltu *float-words* '(0 1 8 31))
 ;; the estimates on one operand: exponent 0 (the largest of its sign), 1, 2, 3, 0.75, the

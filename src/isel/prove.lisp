@@ -608,12 +608,8 @@
                  ((eql c 0) (blast (or (third args) 0) env need))
                  (t (bv-mux c (blast (second args) env need) (blast (or (third args) 0) env need) need)))))
         ((member op '(let let*))
-         (let ((new env) (*fexact-bindings* *fexact-bindings*))
-           (dolist (b (first args))
-             (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil)))
-               (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
-               (push (cons var init) *fexact-bindings*)))
-           (blast-body (cdr args) new need)))
+         (multiple-value-bind (new names) (blast-bindings op (first args) env)
+           (let ((*fexact-bindings* names)) (blast-body (cdr args) new need))))
         ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq int-to-f fcvt-to-int)) (keywordp (first args)))
          (blast-float x env))
         ;; a plan node: closed, the same vector wherever the plan uses it
@@ -673,6 +669,18 @@
               (not (member name '("MEM-WRITE" "X86-STORE" "WMEM-WRITE" "SMEM-WRITE" "X86-SSTORE") :test #'string=)))
          (blast (macroexpand-1 x) env need))
         (t (unprovable "an operation the prover does not know" op)))))
+
+  (defun blast-bindings (op bindings env)
+    "-> ENV with the variables of BINDINGS, an OP's (LET or LET*), and
+     *FEXACT-BINDINGS* with what each names: its form and the names that form
+     was written under (the ones outside a LET, the ones before it in a LET*),
+     so a fact of a variable is the fact of its form where it stands"
+    (let ((new env) (names *fexact-bindings*))
+      (dolist (b bindings (values new names))
+        (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil))
+              (*fexact-bindings* (if (eq op 'let*) names *fexact-bindings*)))
+          (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
+          (push (list* var init *fexact-bindings*) names)))))
 
   (defun blast-body (forms env need)
     (let ((v (bv-const 0)))
@@ -740,12 +748,8 @@
            ((eq op 'logtest)
             (logxor 1 (bv-zerop (bv-logic #'aig-and (blast (first args) env nil) (blast (second args) env nil) nil))))
            ((member op '(let let*))
-            (let ((new env) (*fexact-bindings* *fexact-bindings*))
-              (dolist (b (first args))
-                (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil)))
-                  (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
-                  (push (cons var init) *fexact-bindings*)))
-              (let ((r 1)) (dolist (f (cdr args) r) (setq r (blast-bool f new))))))
+            (multiple-value-bind (new names) (blast-bindings op (first args) env)
+              (let ((*fexact-bindings* names) (r 1)) (dolist (f (cdr args) r) (setq r (blast-bool f new))))))
            ((and (eq op 'fzero-p) (member (first args) '(:f32 :f64)))
             (let* ((w (float-width (first args))) (v (blast (second args) env w)) (r 1))
               (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))
@@ -766,11 +770,8 @@
         ;; a plan node marked shared (PLAN-EXPR): its store
         ((eq (car x) '%plan-node) (blast-store (third x) env))
         ((member (car x) '(let let*))
-         (let ((new env))
-           (dolist (b (second x))
-             (push (cons (if (consp b) (car b) b) (blast (if (consp b) (second b) nil) (if (eq (car x) 'let*) new env) nil))
-                   new))
-           (blast-store (car (last (cddr x))) new)))
+         (multiple-value-bind (new names) (blast-bindings (car x) (second x) env)
+           (let ((*fexact-bindings* names)) (blast-store (car (last (cddr x))) new))))
         ((or (string= name "MEM-WRITE") (string= name "X86-STORE"))
          (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (string= name "MEM-WRITE"))
                 (a (bv-low (blast (third x) env 32) 32)) (v (blast (fourth x) env n)))
