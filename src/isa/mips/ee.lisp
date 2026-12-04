@@ -164,12 +164,15 @@
 ;;; SA holds QFSRV's shift (mmi.lisp). Its contents are "meaningful only to
 ;;; MTSA" ([EECORE] MFSA); kept here as a byte count, as PCSX2 keeps it
 ;;; (MTSAB(): sa = (rs & 15) ^ (imm & 15); QFSRV shifts by sa * 8 bits).
+;;; It holds 4 bits: a console reads back from MFSA only the low 4 bits of
+;;; what MTSA wrote (16 gives 0, #xFFFF gives #xF; [PS2AUTOTESTS]
+;;; cpu/ee_simd/funnel.expected).
 
 (defmips mfsa (:asm "mfsa" rd) (:doc "Move from Shift Amount Register")
   (set-reg gpr rd (reg sa)))
 
 (defmips mtsa (:asm "mtsa" rs) (:doc "Move to Shift Amount Register")
-  (set-reg sa (wrap 32 (reg gpr rs))))
+  (set-reg sa (wrap 4 (reg gpr rs))))
 
 ;; MTSAB: "SA <- (GPR[rs]3..0 xor immediate3..0)" bytes
 (defmips mtsab (:asm "mtsab" rs imm) (:doc "Move Byte Count to Shift Amount Register")

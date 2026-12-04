@@ -149,6 +149,8 @@
     (ee-run cpu 'mtsah :rs 16 :imm 1) (ee-want "mtsah (7 xor 1) * 2" (mips-sa cpu) 12)
     (ee-run cpu 'mfsa :rd 17) (ee-want "mfsa" (r 17) 12)
     (ee-run cpu 'mtsa :rs 2) (ee-want "mtsa" (mips-sa cpu) 1)
+    (setr 16 16) (ee-run cpu 'mtsa :rs 16) (ee-run cpu 'mfsa :rd 17) (ee-want "mtsa 16: SA keeps 4 bits, 0" (r 17) 0)
+    (setr 16 #xFFFF) (ee-run cpu 'mtsa :rs 16) (ee-run cpu 'mfsa :rd 17) (ee-want "mtsa #xFFFF: #xF" (r 17) #xF)
     ;; ---- lq/sq: 128 bits, the low 4 address bits ignored
     (setr 18 #x3000)
     (setf (aref (mips-gprhi cpu) 4) #x0F0E0D0C0B0A0908)

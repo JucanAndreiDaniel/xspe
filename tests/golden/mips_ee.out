@@ -90,6 +90,8 @@ mtsab (15 xor 3) bytes               C
 mtsah (7 xor 1) * 2                  C
 mfsa                                 C
 mtsa                                 1
+mtsa 16: SA keeps 4 bits, 0          0
+mtsa #xFFFF: #xF                     F
 sq: byte at #x3000                   F0
 sq: byte at #x300F                   F
 lq                                   F0E0D0C0B0A0908123456789ABCDEF0
