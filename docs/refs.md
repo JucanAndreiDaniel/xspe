@@ -1221,6 +1221,22 @@ effects, rules) and short quotes, never their text as a whole.
   package cache, never into git; tools/ctrfont writes its bytes for APT's
   GetSharedFont (src/sys/ctr/service/font.lisp), as ScarletNX's
   cmake/ctr_system_archives.cmake serves it ([SCARLETNX]).
+- **[NOTOFONTS]** The Noto Project Authors. *Noto Sans*,
+  https://github.com/notofonts/notofonts.github.io, commit
+  `1849072fd17c2f59a818adde39331cddbbf77bec`
+  (`fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf`), and *Noto Sans CJK*,
+  https://github.com/notofonts/noto-cjk, commit
+  `f8d157532fbfaeda587e826d4cd5b21a49186f7c` (the region subsets
+  `Sans/SubsetOTF/JP/NotoSansJP-Regular.otf`, `SC/NotoSansSC-Regular.otf`
+  and `KR/NotoSansKR-Regular.otf`), all under the SIL Open Font License 1.1.
+  The open stand-ins of the PS3's firmware fonts
+  (src/sys/ps3/lv2/flash.lisp): Noto Sans for the Latin files, Noto Sans JP,
+  SC and KR for the Japanese, Chinese and Korean ones, one regular face for
+  every family and weight of a script. Pinned in cpmfile.json (`noto-sans`,
+  `noto-sans-jp`, `noto-sans-sc`, `noto-sans-kr`, SHA-512) and fetched by
+  cmake/ps3.cmake into the package cache, never into git. Which firmware
+  file is of which script is [RPCS3]'s (`Modules/cellFont.cpp`,
+  `cellFontOpenFontset`; `rpcs3/Emu/RSX/Overlays/overlay_fonts.cpp`).
 - **[3DBREW]** 3DBrew, the Nintendo 3DS wiki, https://www.3dbrew.org/, as
   [SCARLETNX]'s 3DS sources cite it (not read directly for xspe): "CIA", "Title metadata", "Certificates", "NCSD", "NCCH",
   "NCCH/Extended Header", "ExeFS", "RomFS", "SMDH", "3DSX Format",

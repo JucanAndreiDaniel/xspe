@@ -1,7 +1,8 @@
 # src/sys/ps3/lv2 - the HLE firmware
 
 LV2 syscalls and the PRX libraries (sysPrxForUser, cellSysutil, sys_fs, ...)
-written in Lisp. No firmware files are used. Function bodies are runtime
+written in Lisp. No firmware files are used: the font files of the firmware's
+flash open as open stand-ins (`flash.lisp`). Function bodies are runtime
 code (static subset, `docs/lisp.md`); the tables, NIDs and dispatchers are
 built at compile time.
 
@@ -35,6 +36,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `net.lisp` | sys_net (libnet) and cellNetCtl: no network, the state Disconnected |
 | `np.lisp` | sceNp and sceNpCommerce2: signed out of PSN (SCE_NP_MANAGER_STATUS_OFFLINE) |
 | `spu.lisp` | the SPU pool: SPU contexts (src/isa/spu, interpreted) the libraries and the SPU thread groups start, run by the scheduler beside the PPU threads |
+| `flash.lisp` | the firmware's fonts, `/dev_flash/data/font/SCE-PS3-*.TTF`, for a program that reads them as files: each of the 17 font files opens read-only as the open font of its script ([NOTOFONTS]: Noto Sans for `-LATIN` and `-LATIN2`, Noto Sans JP for `-JPN`, Noto Sans SC for `-CGB`, Noto Sans KR for `-KOR`), one regular face for every family and weight; the build fetches the four files (cmake/ps3.cmake), and one it could not fetch has its fonts refused by name. A descriptor holds no host file (each read opens and closes it), so a save state keeps it |
 | `codec.lisp` | the firmware's flashMP3.pic: an SPU ELF of ours whose entry stops into the HLE, which decodes the MP3 frame through the media layer (src/lib/media.lisp) into the caller's PCM area |
 | `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's side of LF queues (ANY2ANY and version 1) and SPURS queues, event flags a PPU thread waits on |
 | `spursjob.lisp` | cellSpurs job chains: the job manager's commands, guards, each job on an SPU of the pool |

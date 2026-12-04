@@ -1,0 +1,64 @@
+ok four stand-ins, each a file of its own
+ok RD-R-LATIN: stat, a read-only file of the stand-in's size
+ok RD-R-LATIN: the stand-in's bytes
+ok RD-L-LATIN: stat, a read-only file of the stand-in's size
+ok RD-L-LATIN: the stand-in's bytes
+ok RD-B-LATIN: stat, a read-only file of the stand-in's size
+ok RD-B-LATIN: the stand-in's bytes
+ok RD-R-LATIN2: stat, a read-only file of the stand-in's size
+ok RD-R-LATIN2: the stand-in's bytes
+ok RD-L-LATIN2: stat, a read-only file of the stand-in's size
+ok RD-L-LATIN2: the stand-in's bytes
+ok RD-B-LATIN2: stat, a read-only file of the stand-in's size
+ok RD-B-LATIN2: the stand-in's bytes
+ok MT-R-LATIN: stat, a read-only file of the stand-in's size
+ok MT-R-LATIN: the stand-in's bytes
+ok SR-R-LATIN: stat, a read-only file of the stand-in's size
+ok SR-R-LATIN: the stand-in's bytes
+ok SR-R-LATIN2: stat, a read-only file of the stand-in's size
+ok SR-R-LATIN2: the stand-in's bytes
+ok VR-R-LATIN: stat, a read-only file of the stand-in's size
+ok VR-R-LATIN: the stand-in's bytes
+ok VR-R-LATIN2: stat, a read-only file of the stand-in's size
+ok VR-R-LATIN2: the stand-in's bytes
+ok NR-R-JPN: stat, a read-only file of the stand-in's size
+ok NR-R-JPN: the stand-in's bytes
+ok NR-L-JPN: stat, a read-only file of the stand-in's size
+ok NR-L-JPN: the stand-in's bytes
+ok NR-B-JPN: stat, a read-only file of the stand-in's size
+ok NR-B-JPN: the stand-in's bytes
+ok SR-R-JPN: stat, a read-only file of the stand-in's size
+ok SR-R-JPN: the stand-in's bytes
+ok DH-R-CGB: stat, a read-only file of the stand-in's size
+ok DH-R-CGB: the stand-in's bytes
+ok YG-R-KOR: stat, a read-only file of the stand-in's size
+ok YG-R-KOR: the stand-in's bytes
+ok read 8
+ok read on
+ok read to the end
+ok read at the end
+ok seek from the end, read
+ok fstat
+ok write: no such descriptor for writing
+ok the 40th read
+ok close
+ok open for writing: read-only
+fs: /dev_flash/data/font/SCE-PS3-XX-R-LATIN.TTF is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/font/SCE-PS3-XX-R-LATIN.TTF
+fs: /dev_flash/data/font/SCE-PS3-SR-R-JPN.TTFx is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/font/SCE-PS3-SR-R-JPN.TTFx
+fs: /dev_flash/data/font/sce-ps3-sr-r-jpn.ttf is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/font/sce-ps3-sr-r-jpn.ttf
+fs: /dev_flash/data/font is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/font
+fs: /dev_flash/data/font is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/font/
+fs: /dev_flash/data/fonts/SCE-PS3-SR-R-JPN.TTF is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok no font: /dev_flash/data/fonts/SCE-PS3-SR-R-JPN.TTF
+ok a path with dots
+fs: /dev_flash/data/font/SCE-PS3-DH-R-CGB.TTF: the open font that stands in for it is not in this build (cmake/ps3.cmake could not fetch it): CELL_ENOENT
+ok open with no stand-in
+fs: /dev_flash/data/font/SCE-PS3-DH-R-CGB.TTF: the open font that stands in for it is not in this build (cmake/ps3.cmake could not fetch it): CELL_ENOENT
+ok stat with no stand-in
+ok another script's is there
+[exit 0]

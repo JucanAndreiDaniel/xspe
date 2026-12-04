@@ -52,6 +52,8 @@ include(cmake/horizon.cmake)
 include(cmake/ctr.cmake)
 # the Vita's NID table, the same way
 include(cmake/vita.cmake)
+# the PS3's firmware fonts' open stand-ins, fetched: <build>/gen/ps3font.lisp
+include(cmake/ps3.cmake)
 include(cmake/kit.cmake)
 # the MS-DOS loader XSPE.COM (XSPE_PLATFORM=dos programs run under it)
 add_subdirectory(tools/dosload)

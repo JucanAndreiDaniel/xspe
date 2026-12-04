@@ -5,6 +5,30 @@
         "url": "https://raw.githubusercontent.com/azahar-emu/azahar/7f1303a8344724598015a3e48a4bc5aef77090fc/externals/open_source_archives/include/shared_font.app.romfs.h",
         "version": "7f1303a8344724598015a3e48a4bc5aef77090fc"
     },
+    "noto-sans": {
+        "hash": "e56a55c162f87f80b5f3adad1d076b106b79b1fa28f2219a5b6d658d60500bbc9ef0c50df502ea2f6376269b33de59ceb72234c5ced85d0280f41f66773018b0",
+        "package": "NotoSans",
+        "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/1849072fd17c2f59a818adde39331cddbbf77bec/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf",
+        "version": "1849072fd17c2f59a818adde39331cddbbf77bec"
+    },
+    "noto-sans-jp": {
+        "hash": "3c272ff15e1783c33bc3b9bd2b5c6088092195559017bf0c50b96df43f5f6935acd4def885480a4a1f96e1751c555197048ad5e78251a180997888b015a841a4",
+        "package": "NotoSansJP",
+        "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/JP/NotoSansJP-Regular.otf",
+        "version": "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
+    },
+    "noto-sans-sc": {
+        "hash": "2ee83beb6658792c6b963010462515ff1187aafe64930c1a7465dc26e86ab5236dc98cb006986e5fcd60876bedef7f00e4e1cb86bbf590bba000a00187af0ee3",
+        "package": "NotoSansSC",
+        "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf",
+        "version": "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
+    },
+    "noto-sans-kr": {
+        "hash": "71d8db8b6078a68078dabe434cb2aecdb761694f65fb91800a62743bf987ab866c6b63fe7db93c709643608a3879041252748b1035f00a0c21f3f2b1f7037f9d",
+        "package": "NotoSansKR",
+        "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/KR/NotoSansKR-Regular.otf",
+        "version": "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
+    },
     "amd-gcn-ci-isa": {
         "hash": "25901878594d84854d9456393410b81360771beb221b5b95b4373f940968bbc09e9374ca9edc5df17c4c1d8cd870efc7f1d247241ed4bf99435454c9eb128955",
         "package": "AMDGCNISA",

@@ -187,6 +187,16 @@ the unix resolute keeps them as environment variables named
 | `KIT_INPUT` | | `none`: no SDL input (pad 0 stays connected, nothing pressed) |
 | `KIT_RAP_DIR`, `KIT_KLICENSEE` | | NPDRM licenses (`src/sys/ps3/loader/README.md`) |
 
+## The firmware's fonts
+
+No firmware is needed. A program that reads the firmware's fonts as files
+(`/dev_flash/data/font/SCE-PS3-*.TTF`) gets open fonts in their place, one
+regular face for each script: Noto Sans, Noto Sans JP, Noto Sans SC and Noto
+Sans KR (docs/refs.md [NOTOFONTS]; src/sys/ps3/lv2/README.md, `flash.lisp`).
+The build fetches the four files into the package cache (cmake/ps3.cmake,
+`CPM_SOURCE_CACHE`), which is where the kit reads them; one that could not be
+fetched is refused by the name of the font asked for.
+
 ## Keys
 
 A disc image that is still encrypted needs its disc key (Redump's `.dkey`
