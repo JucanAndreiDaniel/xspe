@@ -343,15 +343,12 @@
        (defun lcode-commit (inst mem pc n entry mask)
          "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its
           entry in them) for the N words at PC of INST: copied to the
-          region and put in the table -> its slot. A full region or table
-          drops every block first (rec-reset). The translation lock held"
+          region and put in the table -> its slot, or +rec-no-room+ when the
+          region or a table is full. The translation lock held"
          (declare (type u32 inst pc n entry) (type u64 mask) (type ,mem-type mem))
-         (let* ((room (rec-make-room *rec-pos* (if (lcode-room-p n) 0 1)))
-                (at (host-code-commit *rec-code* *rec-pos*)))
-           (declare (type u8 room) (type u32 at))
-           (let ((s (lcode-insert inst mem pc n (+ at entry) mask)))
-             (when (logtest room 2) (rec-resume-world))
-             s)))
+         (if (rec-no-room-p *rec-pos* (if (lcode-room-p n) 0 1))
+             +rec-no-room+
+             (lcode-insert inst mem pc n (+ (host-code-commit *rec-code* *rec-pos*) entry) mask)))
 
        (defun lcode-count-run (slot n)
          "count a run of block SLOT that ran N guest instructions (the first N)"

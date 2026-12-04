@@ -10,6 +10,7 @@
 ;;;;                                0 (32 bits: an IA-32 host's, which a block
 ;;;;                                adds to an offset; 0 in a Lisp)
 ;;;;   (host-code-reset)            forget every block
+;;;;   (host-code-used)             the bytes of the region in use
 ;;;;   (host-code-commit buf len)   copy LEN bytes of BUF into the region ->
 ;;;;                                their offset (16-byte aligned), or
 ;;;;                                +code-full+ when the region is full
@@ -91,9 +92,6 @@
 
 (defhost host-rec-count ((k u32)) u64
   (aref *ref-counts* k))
-
-(defhost host-rec-runners () u32
-  1)
 
 ;;; ---- links between blocks ----------------------------------------------------------------
 ;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a cell its normal exit

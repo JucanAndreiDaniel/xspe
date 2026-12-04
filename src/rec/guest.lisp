@@ -187,12 +187,14 @@
                 (declare (type u32 inst pc) (type ,*lcode-mem-type* mem))
                 (let ((slot (lcode-find inst mem pc)))
                   (if (= slot +lcode-none+)
-                      (progn
+                      (loop
                         (rec-lock)
                         (let* ((s (lcode-find inst mem pc))
-                               (r (if (= s +lcode-none+) (,translate inst mem pc) s)))
+                               (r (if (= s +lcode-none+) (,translate inst mem pc) s))
+                               (gen *rec-gen*) (cause *rec-room-cause*))
+                          (declare (type u32 s r gen) (type u8 cause))
                           (host-rec-unlock)
-                          r))
+                          (if (= r +rec-no-room+) (rec-room gen cause) (return r))))
                       slot)))
              `(defun ,lookup (pc)
                 "the slot of the block at PC, translated if need be: by one thread
@@ -201,12 +203,14 @@
                 (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
                   (if (= (host-rec-tag *rec-tag* slot) key)
                       slot
-                      (progn
+                      (loop
                         (rec-lock)
                         (let* ((s (rec-slot pc))
-                               (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc))))
+                               (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc)))
+                               (gen *rec-gen*) (cause *rec-room-cause*))
+                          (declare (type u32 s r gen) (type u8 cause))
                           (host-rec-unlock)
-                          r))))))))))
+                          (if (= r +rec-no-room+) (rec-room gen cause) (return r))))))))))))
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain)

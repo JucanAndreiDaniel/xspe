@@ -1564,8 +1564,6 @@ static struct code_link code_links[CODE_LINKS];
 static pthread_mutex_t code_link_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t code_runners;
 static __thread int code_runner;
-
-uint32_t CTIL_N(host_rec_runners)(void) { return __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE); }
 /* each host thread's: its blocks get its address as their third argument */
 static __thread struct {
 	uint32_t total, left;
