@@ -1,4 +1,4 @@
 the build's vector scratch: 16 registers, (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
 the PPU's :vec-alias: none
-ctil: <src>/src/rec/regmap.lisp:124: define-regmap: :OTHER gives :VEC-SCRATCH the registers (XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7), :PPU gives it (XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7 XMM8 XMM9 XMM10 XMM11 XMM12 XMM13 XMM14 XMM15): guests in one build share it: (ERROR "define-regmap: ~S gives ~S the registers ~S, ~S gives it ~S: guests in one build share it" GUEST ROLE (CDR (ASSOC ROLE TABLE)) (CAAR *REC-REGMAPS*) (CDR (ASSOC ROLE (CDAR *REC-REGMAPS*))))
+ctil: <src>/src/rec/regmap.lisp:<line>: define-regmap: :OTHER gives :VEC-SCRATCH the registers (XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7), :PPU gives it (XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7 XMM8 XMM9 XMM10 XMM11 XMM12 XMM13 XMM14 XMM15): guests in one build share it: (ERROR "define-regmap: ~S gives ~S the registers ~S, ~S gives it ~S: guests in one build share it" GUEST ROLE (CDR (ASSOC ROLE TABLE)) (CAAR *REC-REGMAPS*) (CDR (ASSOC ROLE (CDAR *REC-REGMAPS*))))
 [exit 1]

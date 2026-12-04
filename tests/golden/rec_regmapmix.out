@@ -1,2 +1,2 @@
-ctil: <src>/src/rec/regmap.lisp:124: define-regmap: :OTHER gives :CONTEXT the registers (R11), :PPU gives it (R10): guests in one build share it: (ERROR "define-regmap: ~S gives ~S the registers ~S, ~S gives it ~S: guests in one build share it" GUEST ROLE (CDR (ASSOC ROLE TABLE)) (CAAR *REC-REGMAPS*) (CDR (ASSOC ROLE (CDAR *REC-REGMAPS*))))
+ctil: <src>/src/rec/regmap.lisp:<line>: define-regmap: :OTHER gives :CONTEXT the registers (R11), :PPU gives it (R10): guests in one build share it: (ERROR "define-regmap: ~S gives ~S the registers ~S, ~S gives it ~S: guests in one build share it" GUEST ROLE (CDR (ASSOC ROLE TABLE)) (CAAR *REC-REGMAPS*) (CDR (ASSOC ROLE (CDAR *REC-REGMAPS*))))
 [exit 1]
