@@ -26,12 +26,14 @@
 # The result, for CMake, is each switch's variable set to ON or OFF; for the
 # Lisp, <build>/gen/build.lisp: the build as a model,
 #
-#   (defmodel build :family build :role :build :machine :ps1 :mode :hle :threads :sched
+#   (defmodel build :family build :role :build :machine :ps1 :mode :hle
 #     :features (:hle :interp :mips-bus))
 #
 # whose features are the switches that are on, read at transpile time with
-# build-has, build-case and build-value (src/core/model.lisp). Nothing is
-# decided at run time.
+# build-has, build-case and build-value (src/core/model.lisp). A switch puts
+# code in the build or keeps it out; what a run does with it is the run's
+# (threads-host: a run picks host threads or, with --deterministic, the
+# deterministic scheduler).
 
 set(XSPE_SWITCHES)
 
@@ -88,20 +90,9 @@ macro(xspe_switch name)
     set(XSPE_SWITCH_DOC_${name} "${xs_DOC}")
 endmacro()
 
-# The guest threads (src/sched/README.md): sched, the deterministic scheduler
-# on one host thread, or host, a host thread for each guest thread. A value,
-# not a switch: the threads-host switch below follows it.
-set(XSPE_THREADS sched CACHE STRING
-    "the guest threads: sched (deterministic, on one host thread) or host (a host thread each, src/sched)")
-set_property(CACHE XSPE_THREADS PROPERTY STRINGS sched host)
-if(NOT XSPE_THREADS MATCHES "^(sched|host)$")
-    message(FATAL_ERROR "XSPE_THREADS=${XSPE_THREADS}: sched or host")
-endif()
-if(XSPE_THREADS STREQUAL "host")
-    set(xspe_threads_host ON)
-else()
-    set(xspe_threads_host OFF)
-endif()
+# The old XSPE_THREADS, read and mapped to the threads-host switch below
+include(${CMAKE_CURRENT_LIST_DIR}/threads.cmake)
+xspe_threads_map()
 
 # ---- the switches ----
 
@@ -111,14 +102,14 @@ xspe_switch(interp VAR XSPE_MACHINE_INTERP
     DOC "the guests run in their interpreters only: the binary needs no isel pair and no recompiler onto the CPU host")
 xspe_switch(mips-bus VAR XSPE_MIPS_BUS
     DOC "the MIPS models' loads, stores and fetches go through the machine's memory map (src/isa/mips/bus.lisp)")
-xspe_switch(threads-host VAR XSPE_THREADS_HOST DEFAULT ${xspe_threads_host}
-    DOC "each guest thread on a host thread, one machine lock for the HLE (XSPE_THREADS=host, src/sched/host.lisp)")
-xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${xspe_threads_host}
-    DOC "A64's store-exclusives are host compare-and-swaps (src/isa/a64/ldst.lisp): on with XSPE_THREADS=host")
-xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${xspe_threads_host}
-    DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with XSPE_THREADS=host")
-xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${xspe_threads_host}
-    DOC "the SPU's getllar, putllc and putlluc take their line's stripe (src/isa/spu/mfc.lisp): on with XSPE_THREADS=host")
+xspe_switch(threads-host VAR XSPE_THREADS_HOST
+    DOC "the kit carries host threads, one machine lock for the HLE (src/sched/host.lisp): a run uses them unless --deterministic")
+xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${XSPE_THREADS_HOST}
+    DOC "A64's store-exclusives are host compare-and-swaps (src/isa/a64/ldst.lisp): on with threads-host")
+xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${XSPE_THREADS_HOST}
+    DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with threads-host")
+xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${XSPE_THREADS_HOST}
+    DOC "the SPU's getllar, putllc and putlluc take their line's stripe (src/isa/spu/mfc.lisp): on with threads-host")
 # a Debug build checks the {4:28} host map's aliasing (src/core/mem.lisp, HOST-EA); a release build has no check
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(xspe_alias_check ON)
@@ -186,7 +177,7 @@ string(CONCAT xspe_build_text
     ";;;; docs/design.md, \"Build switches\". Machine ${XSPE_MACHINE}, mode ${XSPE_MODE}:\n"
     "${xspe_doc}"
     "\n(in-package :core)\n\n"
-    "(defmodel build :family build :role :build :machine :${XSPE_MACHINE} :mode :${XSPE_MODE} :threads :${XSPE_THREADS}\n"
+    "(defmodel build :family build :role :build :machine :${XSPE_MACHINE} :mode :${XSPE_MODE}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size}\n"
     "  :features (${xspe_on}))\n")
 # rewritten only when it changes, so that a reconfigure does not retranspile

@@ -11,5 +11,7 @@ set(XSPE_MACHINE_AREAS sys/ps3/lv2 sys/ps3/loader)
 # the loader boots through them, so there is no lle PS3 yet
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_HLE_AREAS sys/ps3/lv2)
+# the PPU and the SPUs on host threads, unless a run is --deterministic (src/sched)
+set(XSPE_THREADS_HOST ON)
 # the entry of the emulator binary (main.lisp: boot, the run loop, the summary)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

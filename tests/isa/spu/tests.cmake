@@ -11,6 +11,6 @@ xspe_eval_test(spu_float ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/fl
 xspe_eval_test(spu_fpscr ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/fpscr.lisp)
 xspe_eval_test(spu_dma ${XSPE_CORE} ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/dma.lisp)
 # getllar, putllc and putlluc in their line's stripe (the spu-cas switch,
-# XSPE_THREADS=host): with one thread, the same results
+# XSPE_THREADS_HOST): with one thread, the same results
 ctil_golden(spu_dma_cas --eval ${XSPE_GOLDEN_DIR}/spu_dma.out
     ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_SPU} ${spu_t}/util.lisp ${spu_t}/dma.lisp)

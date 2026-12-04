@@ -324,7 +324,7 @@ static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 /* compare-and-swap (src/core/mem.lisp, MEM-CAS and WMEM-CAS): 1 when the
  * word held OLD and now holds NEW, else 0. The guest's exclusives and
  * reservations in a build whose guest threads are host threads
- * (XSPE_THREADS=host). Values come in the description's order (the flat
+ * (XSPE_THREADS_HOST). Values come in the description's order (the flat
  * space big-endian, the wide space little-endian) and are stored as its
  * other accesses store them. A word that wraps at the end of the flat
  * space, and anything the host cannot swap in one instruction, goes under

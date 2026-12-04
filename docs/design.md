@@ -141,11 +141,11 @@ run-time dispatch on it.
 | `hle` | `XSPE_HLE` | the mode (hle on, lle off) | the machine's HLE areas (`XSPE_MACHINE_HLE_AREAS`) are in the build |
 | `interp` | `XSPE_MACHINE_INTERP` | the machine (PS1, PS2, PS4, Switch, Vita); the user's `-DXSPE_MACHINE_INTERP=OFF` builds the Vita's recompiler, not complete yet (`src/sys/vita/README.md`) | the guests run in their interpreters only: no isel pair or recompiler onto the CPU host is needed, and none is loaded |
 | `mips-bus` | `XSPE_MIPS_BUS` | the machine (PS1, PS2) | the MIPS models' loads, stores and fetches go through the machine's memory map (`src/isa/mips/bus.lisp`) |
-| `threads-host` | `XSPE_THREADS_HOST` | `XSPE_THREADS` (`sched`, the default, or `host`) | the guest threads of the thread machinery (`src/sched`) run on host threads in parallel, one machine lock for the HLE; off, the deterministic scheduler runs them in turn on one host thread. The build model's `:threads` is `XSPE_THREADS` |
-| `a64-cas` | `XSPE_A64_CAS` | `XSPE_THREADS=host` | A64's store-exclusives (STXR, STXP and their ordered forms) are host compare-and-swaps on the wide space (`src/isa/a64/ldst.lisp`, core's `cas-mem`), in the stripe of their line (`line-locked`), so that guest threads on host threads keep their atomics |
-| `ppc-cas` | `XSPE_PPC_CAS` | `XSPE_THREADS=host` | the PowerPC's `stwcx.` and `stdcx.` are host compare-and-swaps (`src/isa/ppc/ldst.lisp`) |
+| `threads-host` | `XSPE_THREADS_HOST` | the machine (PS3, Switch) | the kit carries both schedulers of the thread machinery (`src/sched`): a run puts the guest threads on host threads in parallel, one machine lock for the HLE, or with `--deterministic` runs them in turn on one host thread, the deterministic scheduler; off, the kit has the deterministic scheduler alone. The old `XSPE_THREADS=host` or `sched` (a tree's cache, or given) is read as `ON` or `OFF`, with a note once (`cmake/threads.cmake`) |
+| `a64-cas` | `XSPE_A64_CAS` | `threads-host` | A64's store-exclusives (STXR, STXP and their ordered forms) are host compare-and-swaps on the wide space (`src/isa/a64/ldst.lisp`, core's `cas-mem`), in the stripe of their line (`line-locked`), so that guest threads on host threads keep their atomics |
+| `ppc-cas` | `XSPE_PPC_CAS` | `threads-host` | the PowerPC's `stwcx.` and `stdcx.` are host compare-and-swaps (`src/isa/ppc/ldst.lisp`) |
 | `mem-alias-check` | `XSPE_MEM_ALIAS_CHECK` | a Debug build (`CMAKE_BUILD_TYPE=Debug`) | a guest address whose bits 59:28 the {4:28} host map drops calls `host-mem-alias`, which stops the program (`src/core/mem.lisp`, `host-ea`); off, no check is emitted |
-| `spu-cas` | `XSPE_SPU_CAS` | `XSPE_THREADS=host` | the SPU's getllar, putllc and putlluc take the stripe of their 128-byte line (core's `line-locked`), as the A64's and the PowerPC's store-exclusives do under their switches; a plain store of another thread can still fall between a putllc's compare and its copy |
+| `spu-cas` | `XSPE_SPU_CAS` | `threads-host` | the SPU's getllar, putllc and putlluc take the stripe of their 128-byte line (core's `line-locked`), as the A64's and the PowerPC's store-exclusives do under their switches; a plain store of another thread can still fall between a putllc's compare and its copy |
 
 Configure prints the outcome (`-- Build switches: machine ps1, mode hle, on:
 :hle :interp :mips-bus`), and `build.lisp`'s header says where each value
@@ -204,7 +204,7 @@ src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,
-                  the run loop, deterministic or on host threads (XSPE_THREADS)
+                  the run loop, deterministic or on host threads (each run picks: --deterministic)
 src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler's policy, the sce libraries, by NID
 src/sys/ps3/loader  its loader: SELF/NPDRM, keys, PARAM.SFO, the disc, boot
 src/sys/ps1       the PlayStation: memory map, clock and interrupts, timers, DMA, CD-ROM, SIO
