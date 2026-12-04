@@ -26,7 +26,10 @@
 ;;;;   (machine-peek address)    a guest word, for --peek
 ;;;;   (machine-stall-dump)      the watchdog fired: every guest thread's
 ;;;;                             state, for a run that goes on with no new
-;;;;                             frame
+;;;;                             frame -> T when said now, NIL when the
+;;;;                             machine says it in its run's next turn
+;;;;                             (where its threads are at work), with the
+;;;;                             watchdog's last line
 ;;;;
 ;;;; Time: paced (the default) the virtual clock never runs ahead of real
 ;;;; time (pace.lisp); --deterministic runs on the virtual clock alone, the
@@ -110,7 +113,7 @@
 (defun machine-stall-dump ()
   (host-write-string "run: watchdog: this machine shows no thread state")
   (host-newline)
-  nil)
+  t)
 (defun machine-before-load () nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
@@ -165,8 +168,8 @@
         (when (watchdog-step (machine-frames) (machine-insns) (wrap 64 (- (host-real-usec) t0)))
           (say 0 "run: watchdog: " (udec *opt-watchdog*) " s of running with no new frame, at frame "
                (udec *wd-fired-frame*) ", " (udec *wd-fired-insns*) " instructions run meanwhile; the guest's threads:")
-          (machine-stall-dump)
-          (say 0 "run: watchdog: the run goes on"))
+          (when (machine-stall-dump)
+            (say 0 "run: watchdog: the run goes on")))
         (unless (= stop +run-go+)
           (return stop))))))
 
