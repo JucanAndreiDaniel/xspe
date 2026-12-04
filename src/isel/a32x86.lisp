@@ -370,10 +370,12 @@
 
   (defmacro with-a32-x86 (&body body)
     "BODY with the cover's hooks bound to the x86-64 host's table and the
-     AArch32 state"
+     AArch32 state; the pair has no 128-bit leaf, so it searches the host's
+     scalar tiles, as a guest of the generic front does"
     `(with-isel-host ((isel-host :x86))
        (let ((*static-p* #'static-p) (*uwidth-leaf* #'a32-uwidth-leaf) (*pure-fns* (a32-readers))
-             (*prove-isa* 'isa.a32::a32))
+             (*prove-isa* 'isa.a32::a32)
+             (*tile-source* (host-entry (isel-host :x86) :narrow-tiles)))
          ,@body)))
 
   (defun a32-front (insn)
