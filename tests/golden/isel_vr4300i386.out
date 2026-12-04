@@ -47,7 +47,7 @@ slt [22022] when (/= rd 0)
 sltu [22022] when (/= rd 0)
   (gpr rd): (%1 (cc cmp.r/m32.r32 setb.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%2 (cc cmp.r/m32.r32 sete.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%3 (cc cmp.r/m32.r32 setb.r/m8) (reg rs) (reg rt)) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4)
   (gpr-then (+ 32 rd)): (%1 sar.r/m32.imm8 (reg rd) 31)
-sltiu [24024] when (/= rt 0)
+sltiu [23023] when (/= rt 0)
   (gpr rt): (%1 (cc cmp.r/m32.r32 setb.r/m8) (reg (+ 32 rs)) (wrap 32 (ash (wrap 64 (sext 16 imm)) -32))) (%2 (cc cmp.r/m32.r32 sete.r/m8) (reg (+ 32 rs)) (wrap 32 (ash (wrap 64 (sext 16 imm)) -32))) (%3 (cc cmp.r/m32.imm32 setb.r/m8) (reg rs) (wrap 32 (sext 16 imm))) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4)
   (gpr-then (+ 32 rt)): (%1 sar.r/m32.imm8 (reg rt) 31)
 dsll32 [3003] when (/= rd 0)
@@ -100,9 +100,9 @@ beq [13013]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 sete.r/m8) (reg rs) (reg rt)) (%2 (cc cmp.r/m32.r32 sete.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%3 and.r/m32.r32 %1 %2)
 bne [13013]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setne.r/m8) (reg rs) (reg rt)) (%2 (cc cmp.r/m32.r32 setne.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%3 or.r/m32.r32 %1 %2)
-blez [25025]
+blez [23023]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setl.r/m8) 0 (reg (+ 32 rs))) (%2 (cc cmp.r/m32.r32 sete.r/m8) 0 (reg (+ 32 rs))) (%3 (cc cmp.r/m32.r32 setb.r/m8) 0 (reg rs)) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4) (%6 xor.r/m32.r32 %5 1)
-bgtz [23023]
+bgtz [21021]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setl.r/m8) 0 (reg (+ 32 rs))) (%2 (cc cmp.r/m32.r32 sete.r/m8) 0 (reg (+ 32 rs))) (%3 (cc cmp.r/m32.r32 setb.r/m8) 0 (reg rs)) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4)
 bltz [6006]
   (slot nnpc 32): (%1 (cc cmp.r/m32.imm32 setl.r/m8) (reg (+ 32 rs)) 0)
@@ -116,9 +116,9 @@ beql [13013]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 sete.r/m8) (reg rs) (reg rt)) (%2 (cc cmp.r/m32.r32 sete.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%3 and.r/m32.r32 %1 %2)
 bnel [13013]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setne.r/m8) (reg rs) (reg rt)) (%2 (cc cmp.r/m32.r32 setne.r/m8) (reg (+ 32 rs)) (reg (+ 32 rt))) (%3 or.r/m32.r32 %1 %2)
-blezl [25025]
+blezl [23023]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setl.r/m8) 0 (reg (+ 32 rs))) (%2 (cc cmp.r/m32.r32 sete.r/m8) 0 (reg (+ 32 rs))) (%3 (cc cmp.r/m32.r32 setb.r/m8) 0 (reg rs)) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4) (%6 xor.r/m32.r32 %5 1)
-bgtzl [23023]
+bgtzl [21021]
   (slot nnpc 32): (%1 (cc cmp.r/m32.r32 setl.r/m8) 0 (reg (+ 32 rs))) (%2 (cc cmp.r/m32.r32 sete.r/m8) 0 (reg (+ 32 rs))) (%3 (cc cmp.r/m32.r32 setb.r/m8) 0 (reg rs)) (%4 and.r/m32.r32 %2 %3) (%5 or.r/m32.r32 %1 %4)
 bltzl [6006]
   (slot nnpc 32): (%1 (cc cmp.r/m32.imm32 setl.r/m8) (reg (+ 32 rs)) 0)
