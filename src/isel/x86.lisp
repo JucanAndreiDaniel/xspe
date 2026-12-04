@@ -674,11 +674,23 @@
      execution domains (Intel's and AMD's optimization manuals: one cycle on
      the cores the cost models describe), which the models do not list")
 
+  (defvar *x86-float-domain* nil "(form-list . table): X86-FLOAT-DOMAIN-P's answers for that form list")
+
   (defun x86-float-domain-p (op)
     "does OP (a form's name) execute in the float domain: an SSE/AVX form
      named, as the SDM names them, for packed or scalar single or double
      values (ANDPS, XORPD, MOVAPS, SHUFPS, EXTRACTPS ...), not an integer
      one (P...)"
+    (and (symbolp op)
+         (let ((memo *x86-float-domain*))
+           (unless (and memo (eq (car memo) isa.x86::*x86-form-list*))
+             (setq memo (setq *x86-float-domain* (cons isa.x86::*x86-form-list* (make-hash-table :test 'eq)))))
+           (multiple-value-bind (hit found) (gethash op (cdr memo))
+             (if found
+                 hit
+                 (setf (gethash op (cdr memo)) (x86-float-domain-form-p op)))))))
+
+  (defun x86-float-domain-form-p (op)
     (and (symbolp op)
          (let* ((f (isa.x86:find-x86-form op))
                 (m (and f (isa.x86::x86-mnemonic f)))
@@ -765,11 +777,17 @@
     (clrhash *x86-mca-fallback-models*)
     t)
 
+  (defvar *x86-mca-noting* nil
+    "the notes (form-name . model-name) of each plan price X86-PLAN-COST is
+     computing, innermost first: a price found again in its memo notes them again")
+
   (defun x86-mca-note-fallback (form-name &optional model-name)
     (when form-name
       (incf (gethash form-name *x86-mca-fallback* 0)))
     (when model-name
-      (incf (gethash model-name *x86-mca-fallback-models* 0))))
+      (incf (gethash model-name *x86-mca-fallback-models* 0)))
+    (dolist (cell *x86-mca-noting*)
+      (push (cons form-name model-name) (car cell))))
 
   (defun x86-mca-fallback-list ()
     "((form-name . count) ...) sorted by form name."
@@ -809,13 +827,15 @@
       text))
 
   (defun x86-mca-memo ()
-    "Per-cost-memo cache: (cost-memo model-table form-table class-table)."
+    "Per-cost-memo cache: (cost-memo model-table form-table class-table
+     model -> X86-MCA-FORM-TABLE)."
     (let ((cm (isa.x86::x86-cost-memo)))
       (if (and *x86-mca-memo* (eq (first *x86-mca-memo*) cm))
           *x86-mca-memo*
           (setq *x86-mca-memo*
                 (list cm (make-hash-table :test 'eq)
-                      (make-hash-table :test 'equal) (make-hash-table :test 'equal))))))
+                      (make-hash-table :test 'equal) (make-hash-table :test 'equal)
+                      (make-hash-table :test 'eq))))))
 
   (defun x86-model-mca (&optional (model *cost-cpu*))
     "-> (width rob sched nport port-names) for MODEL, or nil when MODEL lacks MCA data."
@@ -860,6 +880,12 @@
                   (let ((val (and class (x86-mca-entry-from-cost entry (fifth um)))))
                     (setf (gethash key ftab) (or val :none))
                     val))))))))
+
+  (defun x86-mca-form-table (&optional (model *cost-cpu*))
+    "MODEL's table of form name -> X86-MCA-FORM-ENTRY (nil included), kept with
+     the memo, for a caller that looks up many forms of one model"
+    (let* ((memo (x86-mca-memo)) (m (find-cost-model model)) (tabs (fifth memo)))
+      (or (gethash m tabs) (setf (gethash m tabs) (make-hash-table :test 'eq)))))
 
   (defun x86-mca-class-entry (class width &optional (model *cost-cpu*))
     "-> (lat rtp uops port-mask) for CLASS/WIDTH under MODEL, or nil."
@@ -939,7 +965,8 @@
       (unless um
         (dolist (pk pairs) (x86-note-plan-forms-fallback (car pk) (costm-name (find-cost-model model))))
         (return-from x86-lower-mca (values nil (loop for pk in pairs sum (x86-plan-scalar-cost (car pk) (cdr pk))))))
-      (let ((insns nil) (n 0) (extra 0) (seen (and share (make-hash-table :test 'equal))) (added nil))
+      (let* ((insns nil) (n 0) (extra 0) (seen (and share (make-hash-table :test 'equal))) (added nil)
+             (forms (x86-mca-form-table model)))
         (labels
             ((lower (p k)
                (cond ((or (null seen) (null p) (eq (car p) :leaf))
@@ -962,7 +989,10 @@
                  (push (list (first e) (second e) (third e) (fourth e) d0 d1 d2) insns)
                  (prog1 n (incf n))))
              (emit-form (form-name dep-list)
-               (let ((e (x86-mca-form-entry form-name model)))
+               (let ((e (multiple-value-bind (hit found) (gethash form-name forms)
+                          (if found
+                              hit
+                              (setf (gethash form-name forms) (x86-mca-form-entry form-name model))))))
                  (if e
                      (emit-entry e dep-list)
                      (progn
@@ -1090,12 +1120,32 @@
         (- (x86-writes-block-cost writes kind-of nil) (x86-writes-block-cost writes kind-of t))
         (- (writes-tree-cost writes kind-of) (writes-shared-cost writes kind-of))))
 
+  (defvar *x86-plan-costs* nil
+    "(form-list cost-memo table): X86-PLAN-COST's prices by (plan kind model
+     bypass), each with the fallbacks it noted; the cover prices the same
+     candidate plans many times (the SPU's lane covers: 31192 prices of 6970 plans)")
+
   (defun x86-plan-cost (plan &optional (kind :i64) (model *cost-cpu*))
     "Whole-plan cost in matcher units under MODEL using block/DAG MCA.
      Falls back per unpriced form (or whole plan if MODEL lacks MCA) to scalar cost."
+    (unless *x86-mca-enabled*
+      (return-from x86-plan-cost (let ((*cost-cpu* model)) (x86-plan-scalar-cost plan kind))))
+    (let ((memo *x86-plan-costs*) (cm (isa.x86::x86-cost-memo)))
+      (unless (and memo (eq (first memo) isa.x86::*x86-form-list*) (eq (second memo) cm))
+        (setq memo (setq *x86-plan-costs* (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal)))))
+      (let ((key (list plan kind (find-cost-model model) *x86-domain-bypass-cycles*)))
+        (multiple-value-bind (hit found) (gethash key (third memo))
+          (if found
+              (progn (dolist (note (cdr hit)) (x86-mca-note-fallback (car note) (cdr note)))
+                     (car hit))
+              (let* ((cell (list nil))
+                     (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
+                              (x86-plan-cost-1 plan kind model))))
+                (setf (gethash key (third memo)) (cons price (reverse (car cell))))
+                price))))))
+
+  (defun x86-plan-cost-1 (plan kind model)
     (let ((*cost-cpu* model))
-      (unless *x86-mca-enabled*
-        (return-from x86-plan-cost (x86-plan-scalar-cost plan kind)))
       (multiple-value-bind (insns extra) (x86-plan-lower-mca plan kind model)
         (if (null insns)
             extra
