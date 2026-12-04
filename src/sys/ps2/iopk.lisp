@@ -161,6 +161,8 @@
   ;; cdvdman's handler holds the CDVD line, enabled
   (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-cdvd-line+)))
+  ;; intrman's handler holds the DMA line
+  (setf (aref *iop-intr-func* 3) +iop-trap-intrman-dma+ (aref *iop-intr-arg* 3) 0)
   (iop-sif-reset)
   (iop-mem-reset)
   (iop-thr-reset)
@@ -507,25 +509,127 @@
         (when (or (/= x y) (= x 0)) (return (- x y)))
         (setq i (+ i 1))))))
 
+(defun iop-dma-irq (ch)
+  "DMA channel CH's interrupt code: #x20-#x26 for 0-6, #x28-#x2D for 7-12, #x27 being the bus error's ([PS2SDK]
+   intrman.h)"
+  (declare (type (unsigned-byte 32) ch))
+  (if (< ch 7) (+ #x20 ch) (+ #x21 ch)))
+
+(defun iop-dma-intr-enable (irq)
+  "EnableIntr of a DMA channel's code (IRQ's low byte; bits 8 and 9 the options it writes to DICR's and DICR2's low
+   bits): its enable in DICR or DICR2, DICR's master enable and the DMA line in I_MASK, as intrman.c's EnableIntr
+   -> 0, or KE_ILLEGAL_INTRCODE (-101)"
+  (declare (type (unsigned-byte 32) irq))
+  (let ((i (logand irq #xFF)) (o (logand (ash irq -8) 3)) (r 0))
+    (declare (type (unsigned-byte 32) i o) (type (signed-byte 32) r))
+    (cond ((and (>= i #x20) (<= i #x26))
+           (let ((c (- i #x20)))
+             (iop-dma-write 29 (logior (logand (aref *iop-dma* 29) #xFFFFFF (lognot (ash 1 c)))
+                                       (if (logbitp 0 o) (ash 1 c) 0) (ash 1 (+ 16 c)) #x800000))
+             (iop-dma-write 61 (logior (logand (aref *iop-dma* 61) #xFFFFFF (lognot (ash 1 c)))
+                                       (if (logbitp 1 o) (ash 1 c) 0)))))
+          ((and (>= i #x28) (<= i #x2D))
+           (let ((k (- i #x28)))
+             (iop-dma-write 61 (logior (logand (aref *iop-dma* 61) #xFFFFFF (lognot (ash 1 (+ k 7))))
+                                       (if (logbitp 1 o) (ash 1 (+ k 7)) 0) (ash 1 (+ 16 k))))
+             (iop-dma-write 29 (logior (logand (aref *iop-dma* 29) #x7FFFFF) #x800000))))
+          (t (setq r -101)))
+    (when (= r 0)
+      (setq *iop-imask* (logior *iop-imask* 8))
+      (iop-intc-update))
+    r))
+
+(defun iop-dma-intr-disable (i res)
+  "DisableIntr of DMA channel code I, its old state (the code and its options, or KE_INTRDISABLE) at RES (0: none):
+   the channel's enable cleared, as intrman.c's DisableIntr; the caller set to return 0, KE_INTRDISABLE (-103) or
+   KE_ILLEGAL_INTRCODE (-101)"
+  (declare (type (unsigned-byte 32) i res))
+  (let ((r 0) (old #xFFFFFF99))
+    (declare (type (signed-byte 32) r) (type (unsigned-byte 32) old))
+    (cond ((and (>= i #x20) (<= i #x26))
+           (let ((c (- i #x20)) (d (logand (aref *iop-dma* 29) #xFFFFFF)))
+             (if (logbitp (+ 16 c) d)
+                 (progn (setq old (logior i (if (logbitp c d) #x100 0) (if (logbitp c (aref *iop-dma* 61)) #x200 0)))
+                        (iop-dma-write 29 (logand d (lognot (ash 1 (+ 16 c))))))
+                 (setq r -103))))
+          ((and (>= i #x28) (<= i #x2D))
+           (let ((k (- i #x28)) (d (logand (aref *iop-dma* 61) #xFFFFFF)))
+             (if (logbitp (+ 16 k) d)
+                 (progn (setq old (logior i (if (logbitp (+ k 7) d) #x200 0)))
+                        (iop-dma-write 61 (logand d (lognot (ash 1 (+ 16 k))))))
+                 (setq r -103))))
+          (t (setq r -101)))
+    (unless (= res 0) (iop-mem-write32 res old))
+    (iop-return (wrap 32 r)))
+  nil)
+
+(declaim (type (unsigned-byte 32) *iop-dma-calling*))
+(defparameter *iop-dma-calling* 0)        ; the channel whose handler intrman's DMA handler called
+
+(defun iop-dma-flagged ()
+  "the first channel whose flag is up, DICR's 0-6 then DICR2's 7-12 -> it, or 13 with none"
+  (let ((r 13))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (c 7) (when (and (= r 13) (logbitp (+ 24 c) (aref *iop-dma* 29))) (setq r c)))
+    (dotimes (k 6) (when (and (= r 13) (logbitp (+ 24 k) (aref *iop-dma* 61))) (setq r (+ k 7))))
+    r))
+
+(defun iop-dma-intr-off (ch)
+  "channel CH's interrupt turned off in DICR or DICR2"
+  (declare (type (unsigned-byte 32) ch))
+  (if (< ch 7)
+      (iop-dma-write 29 (logand (aref *iop-dma* 29) #xFFFFFF (lognot (ash 1 (+ 16 ch)))))
+      (iop-dma-write 61 (logand (aref *iop-dma* 61) #xFFFFFF (lognot (ash 1 (+ 9 ch))))))
+  nil)
+
+(defun iop-intrman-dma ()
+  "intrman's handler of the DMA line (3), at its trap ([PS2SDK] intrman.c's dma_interrupt_handler): each channel
+   whose flag is up, DICR's then DICR2's, its flag cleared and the handler of its code called; a channel with no
+   handler, or whose handler returns 0, has its interrupt turned off. With no flag left it returns 1"
+  (loop
+    (let ((ch (iop-dma-flagged)))
+      (declare (type (unsigned-byte 32) ch))
+      (when (= ch 13)
+        (iop-set-gpr 2 1)
+        (mips-reset *iop* +iop-trap-return+)
+        (return))
+      (if (< ch 7)
+          (iop-dma-write 29 (logior (logand (aref *iop-dma* 29) #xFFFFFF) (ash 1 (+ 24 ch))))
+          (iop-dma-write 61 (logior (logand (aref *iop-dma* 61) #xFFFFFF) (ash 1 (+ 17 ch)))))
+      (let ((irq (iop-dma-irq ch)))
+        (if (= (aref *iop-intr-func* irq) 0)
+            (iop-dma-intr-off ch)
+            (progn (setq *iop-dma-calling* ch)
+                   (iop-call-guest (aref *iop-intr-func* irq) (aref *iop-intr-arg* irq) 0 0 +iop-cont-dmach+)
+                   (return))))))
+  nil)
+
+(defun iop-dma-handler-returned (v)
+  "the handler of channel *IOP-DMA-CALLING* returned V: 0 turns its interrupt off; intrman's handler goes on"
+  (declare (type (unsigned-byte 32) v))
+  (when (= v 0) (iop-dma-intr-off *iop-dma-calling*))
+  (iop-intrman-dma)
+  nil)
+
 (defun iop-intrman (fn)
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
     (declare (type (unsigned-byte 32) a0 a1 a2 a3))
     (case fn
       (4 (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))  ; RegisterIntrHandler(irq, mode,
-               ((> a0 31) (iop-return (wrap 32 -101)))                           ; handler, arg); DMA lines: TODO
-               ((or (= a0 +iop-kernel-timer-line+) (= a0 0) (= a0 11) (/= (aref *iop-intr-func* a0) 0))
+               ((> a0 #x2D) (iop-return (wrap 32 -101)))                         ; handler, arg): a line or a DMA
+               ((or (= a0 +iop-kernel-timer-line+) (= a0 0) (= a0 11) (/= (aref *iop-intr-func* a0) 0))   ; channel
                 (iop-return (wrap 32 -104)))
                (t (setf (aref *iop-intr-func* a0) a2 (aref *iop-intr-arg* a0) a3) (iop-return 0))))
-      (5 (cond ((> a0 31) (iop-return (wrap 32 -101)))                           ; ReleaseIntrHandler
+      (5 (cond ((> a0 #x2D) (iop-return (wrap 32 -101)))                         ; ReleaseIntrHandler
                ((= (aref *iop-intr-func* a0) 0) (iop-return (wrap 32 -105)))
                (t (setf (aref *iop-intr-func* a0) 0) (iop-return 0))))
       (6 (if (> (logand a0 #xFF) 31)                                             ; EnableIntr
-             (iop-return (wrap 32 -101))
+             (iop-return (wrap 32 (iop-dma-intr-enable a0)))
              (progn (setq *iop-imask* (logior *iop-imask* (ash 1 (logand a0 #xFF)))) (iop-intc-update) (iop-return 0))))
       (7 (let ((line (logand a0 #xFF)))                                         ; DisableIntr(irq, res)
            (if (> line 31)
-               (iop-return (wrap 32 -101))
+               (iop-dma-intr-disable line a1)
                (let ((was (logbitp line *iop-imask*)))
                  (setq *iop-imask* (logand *iop-imask* (lognot (ash 1 line))))
                  (iop-intc-update)

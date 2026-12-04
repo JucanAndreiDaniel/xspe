@@ -39,6 +39,8 @@
 ;;;;           sceSifExecRequest (iopsif.lisp)
 ;;;;   #x1018  cdvdman's interrupt handler of the CDVD line (iopk2.lisp)
 ;;;;   #x101C  timrman's interrupt handler of a counter (iopk2.lisp)
+;;;;   #x1020  intrman's handler of the DMA line, which calls the channels'
+;;;;           handlers (iopk.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
@@ -70,6 +72,7 @@
 (defconstant +iop-trap-start-return+ #x100C) ; a module's entry returned (iopk.lisp)
 (defconstant +iop-trap-cdvdman+ #x1018)  ; cdvdman's interrupt handler of the CDVD line (iopk2.lisp)
 (defconstant +iop-trap-timrman+ #x101C)  ; timrman's interrupt handler of a counter (iopk2.lisp)
+(defconstant +iop-trap-intrman-dma+ #x1020) ; intrman's handler of the DMA line (iopk.lisp)
 (defconstant +iop-trap-first-lib+ 16)    ; the first slot of the libraries' functions
 (defconstant +iop-intr-stack+ #x0000F000) ; the kernel's stack while an interrupt handler runs
 
@@ -272,6 +275,7 @@
 (defconstant +iop-cont-timer+ 4)         ; a hard timer's handler, called by timrman's (iopk2.lisp)
 (defconstant +iop-cont-cdcb+ 5)          ; the CD callback, called by cdvdman's handler (iopk2.lisp)
 (defconstant +iop-cont-alarm+ 6)         ; an alarm's handler, called by the kernel's timer (iopthr.lisp)
+(defconstant +iop-cont-dmach+ 7)         ; a DMA channel's handler, called by intrman's of the DMA line (iopk.lisp)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -300,11 +304,12 @@
 
 ;; what an exception interrupted: the registers, hi and lo, EPC and SR as the exception left them
 (declaim (type (simple-array (unsigned-byte 32) (36)) *iop-exc-ctx*)
-         (type (simple-array (unsigned-byte 32) (32)) *iop-intr-func* *iop-intr-arg*)
+         (type (simple-array (unsigned-byte 32) (48)) *iop-intr-func* *iop-intr-arg*)
          (type (unsigned-byte 32) *iop-intr-lines*))
 (defparameter *iop-exc-ctx* (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *iop-intr-func* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *iop-intr-arg* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+;; by intrman's interrupt code: the lines 0-31, then the DMA channels' #x20-#x2D (IOP-DMA-IRQ)
+(defparameter *iop-intr-func* (make-array 48 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-intr-arg* (make-array 48 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-lines* 0)        ; the lines still to serve in this interrupt
 (declaim (type (unsigned-byte 32) *iop-intr-line*))
 (defparameter *iop-intr-line* 0)         ; the line whose handler runs
@@ -413,6 +418,7 @@
           (4 (iop-timer-handler-returned (iop-gpr 2)))
           (5 (iop-cdvdman-intr-end))
           (6 (iop-alarm-returned (iop-gpr 2)))
+          (7 (iop-dma-handler-returned (iop-gpr 2)))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 
@@ -426,6 +432,7 @@
         ((= pc +iop-trap-start-return+) (iop-module-started (iop-gpr 2)))
         ((= pc +iop-trap-cdvdman+) (iop-cdvdman-intr))
         ((= pc +iop-trap-timrman+) (iop-timrman-intr (iop-gpr 4)))
+        ((= pc +iop-trap-intrman-dma+) (iop-intrman-dma))
         ((= pc #x1010) (iop-rpc-done))                    ; iopsif.lisp's traps
         ((= pc #x1014) (iop-exec-returned))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))
@@ -445,7 +452,7 @@
         *iop-intr-idle* 0 *iop-intr-lines* 0 *iop-insns* 0 *iop-intrs* 0 *iop-syscalls* 0
         *iop-intr-nohandler* 0 *iop-intr-said* 0 *iop-dma-said* 0)
   (dotimes (i 65) (setf (aref *iop-dma* i) 0))
-  (dotimes (i 32) (setf (aref *iop-intr-func* i) 0))
+  (dotimes (i 48) (setf (aref *iop-intr-func* i) 0))
   (icnt-reset)
   (sio2-reset)
   ;; the exception vector, #x80000080: j #x1000; nop
