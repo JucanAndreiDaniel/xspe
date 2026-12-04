@@ -19,7 +19,8 @@
 (in-package :rec)
 
 (defmacro define-vec-tables ()
-  (let ((scratch (regmap-numbers :vec-scratch)))
+  ;; a host with no XMM register in its map (IA-32) has no temporary, so no plan with a 128-bit operand fits
+  (let ((scratch (mapcar #'host-reg-number (regmap-opt :vec-scratch))))
     `(progn
        (defconstant +rec-nvscratch+ ,(length scratch))
        (declaim (type (simple-array u8 (,(length scratch))) *rec-vscratch*))
