@@ -68,6 +68,11 @@
     (check "no delimiter string: the whole string, then none, none"
            (list (str (kcall 2 35 #x61D80 0)) (str (kcall 2 35 0 0)) (str (kcall 2 35 0 0)))
            '("val1,val2,val3,val4" "null" "null")))
+  ;; ---- thbase (3): GetSystemTimeLow, the system clock's low word
+  (let ((was *iop-cycles*))
+    (setq *iop-cycles* #x123456789)
+    (check "GetSystemTimeLow at #x123456789: #x23456789" (kcall 3 43) #x23456789)
+    (setq *iop-cycles* was))
   ;; ---- dmacman (11): channel 11, SIO2's input, at #x1F801540
   (check "sceSetSliceDMA(11, addr, 16, 4, to the device): 1" (kcall 11 28 11 #x12345678 16 4 1) 1)
   (check "MADR, BCR, CHCR" (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801548))

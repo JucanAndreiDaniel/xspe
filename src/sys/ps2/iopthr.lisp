@@ -562,6 +562,7 @@
                      (iop-next-wake-update))))
       (34 (iop-mem-write32 a0 (ldb (byte 32 0) *iop-cycles*))             ; GetSystemTime
           (iop-mem-write32 (+ a0 4) (ldb (byte 32 32) *iop-cycles*)) (iop-return 0))
+      (43 (iop-return (ldb (byte 32 0) *iop-cycles*)))                      ; GetSystemTimeLow
       ((35 36) (iop-set-alarm fn a0 a1 (iop-gpr 6)))                     ; SetAlarm, iSetAlarm
       ((37 38) (iop-cancel-alarm fn a0 a1))                              ; CancelAlarm, iCancelAlarm
       (39 (let ((c64 (* a0 36864)))                                       ; USec2SysClock(usec, clock)

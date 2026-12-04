@@ -9,6 +9,7 @@ ok "o17" -> 15, "0b101" -> 5 whatever the base
 ok base 37 is 10: "19z" -> 19
 ok strtok("val1, val2,   val3,val4", ", ") then on: val1, val2, val3, val4, none
 ok no delimiter string: the whole string, then none, none
+ok GetSystemTimeLow at #x123456789: #x23456789
 ok sceSetSliceDMA(11, addr, 16, 4, to the device): 1
 ok MADR, BCR, CHCR
 ok to memory: CHCR #x40000200
