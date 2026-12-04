@@ -29,4 +29,5 @@ fnms, 256 pairs of edge lanes in 64 runs: same
 fnms, ra = rb, 256 pairs of edge lanes in 64 runs: same
 fnms, rt = ra, 256 pairs of edge lanes in 64 runs: same
 covered by isel, no variant fits the scratch registers: 0
+block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
 failures: 0

@@ -382,11 +382,18 @@
 
 ;;; ---- the block's end: pc and npc at their width ------------------------------------------
 
+(defmacro end-width-word ()
+  "the block's one instruction, one the run covers: ai, or fm in a run of
+   the float instructions alone"
+  (if (assoc 'isa.spu::ai *tilings*)
+      `(spu-word ai :rt 7 :ra 7 :i10 1)
+      `(spu-word fm :rt 7 :ra 7 :rb 7)))
+
 (defun check-end-width ()
-  "a block of ai r7,r7,1 from an FPSCR whose every byte is set: the end
-   stores pc and npc (32 bits each on the SPU) and leaves the FPSCR after
-   them as the interpreter does"
-  (setf (aref *block* 0) (spu-word ai :rt 7 :ra 7 :i10 1))
+  "a block of one instruction (END-WIDTH-WORD) from an FPSCR whose every
+   byte is set: the end stores pc and npc (32 bits each on the SPU) and
+   leaves the FPSCR after them as the interpreter does"
+  (setf (aref *block* 0) (end-width-word))
   (setq *block-n* 1)
   (init *a* 11)
   (init *b* 11)
