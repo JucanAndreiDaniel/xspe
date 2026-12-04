@@ -1401,6 +1401,8 @@ static size_t code_used;
 
 void CTIL_N(host_code_reset)(void) { code_used = 0; }
 
+uint32_t CTIL_N(host_code_used)(void) { return (uint32_t)code_used; }
+
 /* one memory with no file behind it, mapped twice: a page of code is never
  * writable where it runs, and writing a block never takes the execute right
  * from a page another thread runs (as an mprotect of it would) */
@@ -1562,6 +1564,8 @@ static struct code_link code_links[CODE_LINKS];
 static pthread_mutex_t code_link_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t code_runners;
 static __thread int code_runner;
+
+uint32_t CTIL_N(host_rec_runners)(void) { return __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE); }
 /* each host thread's: its blocks get its address as their third argument */
 static __thread struct {
 	uint32_t total, left;

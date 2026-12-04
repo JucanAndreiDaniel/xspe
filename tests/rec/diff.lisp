@@ -461,6 +461,17 @@
   (dotimes (k +nprogs+) (run-linked k))
   (run-linked-budgets 80)
   (run-linked-rewrite)
-  (run-linked-fault))
+  (run-linked-fault)
+  ;; a code region of 2 KiB (*rec-region-limit*), every block dropped first:
+  ;; the blocks fill it again and again, each time a reset for the region, and
+  ;; every program runs as the interpreter does
+  (let ((r0 *rec-resets-region*) (t0 *rec-resets-table*))
+    (rec-reset)
+    (setq *rec-region-limit* 2048)
+    (dotimes (k 4) (run-one k 0 100000))
+    (setq *rec-region-limit* +code-size+)
+    (host-write-string "under a region of 2 KiB: resets for the region ") (host-write-udec (- *rec-resets-region* r0))
+    (host-write-string ", for the table ") (host-write-udec (- *rec-resets-table* t0))
+    (host-newline)))
 
 #-ctil (main)

@@ -119,6 +119,25 @@
     (setq *rec-lock-waits* (+ *rec-lock-waits* 1)))
   nil)
 
+;; why the region was emptied, the numbers at the last time of each cause (the run's summary)
+(declaim (type u32 *rec-region-limit* *rec-reset-used* *rec-reset-held*)
+         (type u64 *rec-resets-region* *rec-resets-table* *rec-resets-local*))
+(defparameter *rec-region-limit* +code-size+
+  "bytes of the code region the blocks may take: a reset comes when the next block would pass them (one
+   block always goes in after a reset, whatever the limit)")
+(defparameter *rec-resets-region* 0 "resets because a block did not fit in the region")
+(defparameter *rec-resets-table* 0 "resets because the table was half full")
+(defparameter *rec-resets-local* 0 "resets because a local code table was full (lcode.lisp)")
+(defparameter *rec-reset-used* 0 "the region's bytes in use at the last reset for the region")
+(defparameter *rec-reset-held* 0 "the table's blocks at the last reset for the table")
+
+;; the system's thread machinery stops every other host thread that runs
+;; blocks while the region is reset (its stop-the-world: the system's glue
+;; gives it); with none, one thread runs blocks
+(declaim (notinline rec-stop-world rec-resume-world))
+(defun rec-stop-world () nil)
+(defun rec-resume-world () nil)
+
 ;; the other tables of blocks in the region (lcode.lisp's) drop theirs with
 ;; this one's, in the same pause of the other threads
 (declaim (notinline rec-reset-others))
@@ -165,20 +184,56 @@
     (host-code-link c +code-full+ 0 0)
     c))
 
+(defun rec-full-cause (len local)
+  "why a block of LEN bytes cannot go in now: 0 it can, 1 the region, 2 the
+   table, 3 the local code table (LOCAL 1: it is full)"
+  (declare (type u32 len) (type u8 local))
+  (cond ((> (+ (host-code-used) len) *rec-region-limit*) 1)
+        ((>= *rec-held* +rec-held-max+) 2)
+        ((= local 1) 3)
+        (t 0)))
+
+(defun rec-reset-for (cause)
+  "every block dropped for CAUSE (rec-full-cause), counted with its numbers"
+  (declare (type u8 cause))
+  (cond ((= cause 1) (setq *rec-resets-region* (+ *rec-resets-region* 1) *rec-reset-used* (host-code-used)))
+        ((= cause 2) (setq *rec-resets-table* (+ *rec-resets-table* 1) *rec-reset-held* *rec-held*))
+        (t (setq *rec-resets-local* (+ *rec-resets-local* 1))))
+  (setq *rec-resets* (+ *rec-resets* 1))
+  (rec-reset))
+
+(defun rec-make-room (len local)
+  "room for a block of LEN bytes (the translation lock held), LOCAL as
+   rec-full-cause's: when there is none, every block is dropped. With other
+   host threads running blocks, it lets the lock go while they all stop (a
+   thread waiting for it runs on to its stop), takes it again, and drops
+   them only if the room is still missing (another thread's reset may have
+   made it) -> bit 0: they were dropped; bit 1: the others wait for
+   rec-resume-world after the caller's commit"
+  (declare (type u32 len) (type u8 local))
+  (if (= (rec-full-cause len local) 0)
+      0
+      (let ((alone (<= (host-rec-runners) 1)))
+        (unless alone
+          (host-rec-unlock)
+          (rec-stop-world)
+          (rec-lock))
+        (let ((c (rec-full-cause len local)))
+          (unless (= c 0) (rec-reset-for c))
+          (logior (if (= c 0) 0 1) (if alone 0 2))))))
+
 (defun rec-commit-block (key n entry mask &optional (cell 0))
   "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its entry
    in them) for the N guest instructions of KEY (its address, and its mode:
    rec-block-begin), MASK its native ones, CELL its link cell (0, a guest
    through block.lisp's hooks: none): copied to the region and put in the
    table, its tag last -> its slot. A full region or table drops every
-   block first (the translation lock held)"
+   block first (rec-make-room; the translation lock held)"
   (declare (type u64 key mask) (type u32 n entry cell))
-  (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
-    (when (= at +code-full+)
-      (rec-reset)
-      ;; the block keeps its cell: the next ones are given out after it
-      (setq *rec-resets* (+ *rec-resets* 1) *rec-cells* (+ cell 1))
-      (setq at (host-code-commit *rec-code* *rec-pos*)))
+  (let* ((room (rec-make-room *rec-pos* 0)) (at (host-code-commit *rec-code* *rec-pos*)))
+    (declare (type u8 room) (type u32 at))
+    ;; the block keeps its cell: the next ones are given out after it
+    (when (logtest room 1) (setq *rec-cells* (+ cell 1)))
     ;; the slot after the reset, if any: the probe starts again in an empty table
     (let ((slot (rec-slot key)))
       (setf (aref *rec-entry* slot) (+ at entry)
@@ -187,6 +242,7 @@
             (aref *rec-cell* slot) cell)
       (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
       (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
+      (when (logtest room 2) (rec-resume-world))
       slot)))
 
 (defun rec-translate-key (pc key)

@@ -47,6 +47,9 @@
   (setq *ref-code-used* 0)
   nil)
 
+(defhost host-code-used () u32
+  *ref-code-used*)
+
 (defhost host-code-commit ((buf (simple-array (unsigned-byte 8) (16384))) (len u32)) u32
   (declare (ignore buf))
   (let ((at *ref-code-used*))
@@ -88,6 +91,9 @@
 
 (defhost host-rec-count ((k u32)) u64
   (aref *ref-counts* k))
+
+(defhost host-rec-runners () u32
+  1)
 
 ;;; ---- links between blocks ----------------------------------------------------------------
 ;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a cell its normal exit
