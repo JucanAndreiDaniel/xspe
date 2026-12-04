@@ -17,4 +17,6 @@ ok I_CTRL off: a pending line does not reach Cause.IP2
 ok I_CTRL on: it does
 iop: interrupt line 5 has no handler: acknowledged, nothing called (said once)
 ok a line with no handler: acknowledged, the mask kept, counted
+ok a handler returning 0: its line masked after it
+ok a handler returning 1: its line on again
 [exit 0]

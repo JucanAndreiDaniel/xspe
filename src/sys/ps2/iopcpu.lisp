@@ -226,6 +226,8 @@
 (defparameter *iop-intr-func* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-arg* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-intr-lines* 0)        ; the lines still to serve in this interrupt
+(declaim (type (unsigned-byte 32) *iop-intr-line*))
+(defparameter *iop-intr-line* 0)         ; the line whose handler runs
 (declaim (type (unsigned-byte 32) *iop-intr-nohandler* *iop-intr-said*))
 (defparameter *iop-intr-nohandler* 0)    ; interrupts of a line with no handler
 (defparameter *iop-intr-said* 0)         ; the lines with no handler already said (a bit each)
@@ -263,7 +265,8 @@
 
 (defun iop-intr-next ()
   "the next pending line of this interrupt: acknowledged in I_STAT, its handler called (the kernel's own, for its
-   timer, in Lisp); with none left, the interrupt ends"
+   timer, in Lisp); with none left, the interrupt ends. A guest handler runs with its line masked, which its result
+   0 leaves so ([PS2SDK] intrman.c's exception handler)"
   (loop
     (when (= *iop-intr-lines* 0)
       (iop-intr-end)
@@ -280,7 +283,9 @@
              (unless (logbitp line *iop-intr-said*)
                (setq *iop-intr-said* (logior *iop-intr-said* (ash 1 line)))
                (say 0 "iop: interrupt line " (udec line) " has no handler: acknowledged, nothing called (said once)")))
-            (t (setq *iop-in-intr* 1)
+            ;; intrman's dispatcher masks the line while its handler runs; the handler's result puts it back
+            (t (setq *iop-in-intr* 1 *iop-intr-line* line *iop-imask* (logand *iop-imask* (lognot (ash 1 line))))
+               (iop-intc-update)
                (iop-call-guest (aref *iop-intr-func* line) (aref *iop-intr-arg* line) 0 +iop-intr-stack+
                                +iop-cont-intr+)
                (return)))))
@@ -318,7 +323,10 @@
       (let ((kind (aref *iop-cont* (- *iop-cont-depth* 1))))
         (setq *iop-cont-depth* (- *iop-cont-depth* 1))
         (case kind
-          (1 (iop-intr-next))
+          (1 (unless (= (iop-gpr 2) 0)
+               (setq *iop-imask* (logior *iop-imask* (ash 1 *iop-intr-line*)))
+               (iop-intc-update))
+             (iop-intr-next))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 

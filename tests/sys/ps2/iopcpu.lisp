@@ -17,7 +17,7 @@
 ;;;; Then: a function returning with a load in its delay slot gives the
 ;;;; loaded word; I_CTRL reads once and then 0, and without it a pending
 ;;;; line does not reach the CPU; a line with no handler is acknowledged,
-;;;; nothing called.
+;;;; nothing called; a handler's 0 leaves its line masked, 1 puts it back.
 
 (in-package :sys.ps2)
 
@@ -57,7 +57,8 @@
    '((lui 8 #x8003) (lw 9 #x20 8) (sll 0 0 0) (addiu 9 9 1) (sw 9 #x20 8)   ; count
      (sw 4 #x24 8)                                                           ; its argument
      (lui 9 #x1F80) (ori 9 9 #x1070) (addiu 10 0 -9) (sw 10 0 9)             ; line 3 cleared
-     (jr 31) (addiu 8 0 0))                                                  ; t0 changed
+     (addiu 8 0 0)                                                           ; t0 changed
+     (jr 31) (addiu 2 0 1))                                                  ; its line back on
    #x80021000))
 
 (defun iopcpu-main ()
@@ -105,6 +106,17 @@
   (iop-run 50)
   (check "a line with no handler: acknowledged, the mask kept, counted" (list *iop-istat* *iop-imask* *iop-intr-nohandler*)
          '(0 #x28 1))
+  ;; a handler's result: 0 leaves its line masked, as intrman's dispatcher does; non-zero puts it back
+  (put-iop (isa.mips:mips-assemble :r3000a '((jr 31) (addiu 2 0 0)) #x80024000) #x24000)
+  (setf (aref *iop-intr-func* 3) #x80024000)
+  (iop-intc-raise 3)
+  (iop-run 50)
+  (check "a handler returning 0: its line masked after it" (list *iop-istat* *iop-imask*) '(0 #x20))
+  (setf (aref *iop-intr-func* 3) #x80021000)
+  (setq *iop-imask* #x28)
+  (iop-intc-raise 3)
+  (iop-run 50)
+  (check "a handler returning 1: its line on again" (list *iop-istat* *iop-imask*) '(0 #x28))
   nil)
 
 (iopcpu-main)
