@@ -7,11 +7,13 @@
 ;;;; guest instructions that have no plan. Every byte goes through x86-emit
 ;;;; or x86-emit-mem (src/isa/x86/enc.lisp), from the forms' encodings.
 ;;;;
-;;;; What the guest provides (its pair glue, ppcx86.lisp): (rec-gpr-off g), (rec-pc-off),
-;;;; (rec-npc-off): offsets in its state struct; (rec-step-address insn): its
-;;;; one-instruction interpreter entry for the instruction word INSN, which
-;;;; takes the state and the word and returns true when the block must be
-;;;; left.
+;;;; The guest being translated is a context (src/rec/guest.lisp sets it at
+;;;; the start of each of its blocks, from its declarations): where its GPRs,
+;;;; its FPRs, its pc and npc are in its state struct, how wide they are,
+;;;; how many GPRs host registers may hold, and its aliases. A fallback
+;;;; takes the guest's one-instruction interpreter entry for the
+;;;; instruction (its step address), which takes the state and the word and
+;;;; returns true when the block must be left.
 ;;;;
 ;;;; A block is a function uint32_t block(state *cpu, uint8_t *mem):
 ;;;;
@@ -27,19 +29,49 @@
 
 (in-package :rec)
 
+(defmacro define-rec-context ()
+  "the guest context's globals, sized for every guest of the build and set
+   by a guest's begin (P-begin, guest.lisp): its translator calls it first,
+   and a test that emits without one calls it itself. Until then they hold
+   no guest (0: a ctil global's initial value cannot be an offset)"
+  (let* ((cs (mapcar (lambda (g) (guest-context (car g))) *rec-regmaps*))
+         (gprs (max 1 (reduce #'max (mapcar (lambda (x) (getf x :gprs)) cs))))
+         (aliases (max 1 (reduce #'max (mapcar (lambda (x) (length (getf x :aliases))) cs)))))
+    (when (> gprs 32)
+      (error "a guest of this build holds ~D GPRs in host registers: the dirty mask has 32 bits" gprs))
+    `(progn
+       (defconstant +rec-gpr-capacity+ ,gprs "the most GPRs a guest of the build holds in host registers")
+       (declaim (type (simple-array u8 (,gprs)) *rec-alias* *rec-uses*)
+                (type (simple-array u8 (,aliases)) *rec-alias-regs*)
+                (type u8 *rec-gprs* *rec-gpr-bytes* *rec-pc-bytes* *rec-nalias*)
+                (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at*))
+       (defparameter *rec-alias* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 255)
+         "guest GPR -> its host alias in this block, or 255")
+       (defparameter *rec-uses* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 0)
+         "guest GPR -> uses by the block's native instructions (to choose the hot ones)")
+       (defparameter *rec-alias-regs*
+         (make-array ,aliases :element-type '(unsigned-byte 8) :initial-element 255)
+         "the translated guest's alias registers")
+       (defparameter *rec-nalias* 0 "how many it has")
+       (defparameter *rec-gprs* 0 "the translated guest's GPRs host registers may hold")
+       (defparameter *rec-gpr-bytes* (/ (rec-gpr-bits) 8)
+         "the size of one of its GPRs (a guest with no P-begin, block.lisp's hooks: the map's)")
+       (defparameter *rec-gpr-base* 0 "where its GPRs start in its state")
+       (defparameter *rec-fpr-base* 0 "where its FPRs start, for a guest that has a file of them (FPR)")
+       (defparameter *rec-pc-at* 0 "its pc in its state")
+       (defparameter *rec-npc-at* 0 "its npc")
+       (defparameter *rec-pc-bytes* (/ (rec-pc-bits) 8) "the size of its pc and npc"))))
+
+(define-rec-context)
+
 (declaim (type (simple-array (unsigned-byte 8) (16384)) *rec-code*)
          (type u32 *rec-pos* *rec-dirty* *rec-exit*)
-         (type u8 *rec-ntemp*)
-         (type (simple-array u8 (32)) *rec-alias* *rec-uses*))
+         (type u8 *rec-ntemp*))
 
 (defparameter *rec-code* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written")
 (defparameter *rec-pos* 0 "the write position in *rec-code*")
 (defparameter *rec-exit* 0 "where the block's exit sequence starts")
-(defparameter *rec-alias* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 255)
-  "guest GPR -> its host alias in this block, or 255")
-(defparameter *rec-uses* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
-  "guest GPR -> uses by the block's native instructions (to choose the hot ones)")
 (defparameter *rec-dirty* 0 "a bit per guest GPR whose alias holds a value not yet stored")
 (defparameter *rec-ntemp* 0 "scratch registers taken by the current guest instruction")
 
@@ -83,16 +115,28 @@
   (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form 0 (rec-reg :context) 16 1 disp 0 imm))
   nil)
 
-;; a guest GPR narrower than 64 bits (rec-gpr-bits) is held zero-extended:
-;; MOV r32, r/m32 clears the high half
+(defun rec-gpr-off (g)
+  "the offset of the translated guest's GPR G in its state"
+  (declare (type u8 g))
+  (+ *rec-gpr-base* (* *rec-gpr-bytes* g)))
+
+(defun rec-fpr-off (f)
+  "the offset of the translated guest's FPR F (its double's bits)"
+  (declare (type u8 f))
+  (+ *rec-fpr-base* (* 8 f)))
+
+(defun rec-pc-off () *rec-pc-at*)
+(defun rec-npc-off () *rec-npc-at*)
+
+;; a guest GPR narrower than 64 bits is held zero-extended: MOV r32, r/m32 clears the high half
 (defun rec-load-gpr (r g)
   (declare (type u8 r g))
-  (rec-x86-ctx (if (= (rec-gpr-bits) 64) (x86-form-index 'mov.r64.r/m64) (x86-form-index 'mov.r32.r/m32))
+  (rec-x86-ctx (if (= *rec-gpr-bytes* 8) (x86-form-index 'mov.r64.r/m64) (x86-form-index 'mov.r32.r/m32))
                r (rec-gpr-off g)))
 
 (defun rec-store-gpr (g r)
   (declare (type u8 r g))
-  (rec-x86-ctx (if (= (rec-gpr-bits) 64) (x86-form-index 'mov.r/m64.r64) (x86-form-index 'mov.r/m32.r32))
+  (rec-x86-ctx (if (= *rec-gpr-bytes* 8) (x86-form-index 'mov.r/m64.r64) (x86-form-index 'mov.r/m32.r32))
                r (rec-gpr-off g)))
 
 (defun rec-state-in (off width)
@@ -123,9 +167,9 @@
   (rec-x86-ctx (x86-form-index 'mov.r/m64.r64) 0 off))
 
 (defun rec-store-pc (off v)
-  "the guest's pc or npc at [context + OFF] = V (rec-pc-bits wide)"
+  "the guest's pc or npc at [context + OFF] = V, at its width"
   (declare (type u32 off) (type u64 v))
-  (if (= (rec-pc-bits) 64)
+  (if (= *rec-pc-bytes* 8)
       (rec-store-u64 off v)
       (rec-x86-ctx-imm (x86-form-index 'mov.r/m32.imm32) off (wrap 32 v))))
 
@@ -306,25 +350,25 @@
 
 (defun rec-choose-hot ()
   "give the most used guest GPRs (two uses at least) the alias registers"
-  (dotimes (g 32) (setf (aref *rec-alias* g) +no-reg+))
-  (dotimes (k +rec-nalias+)
-    (let ((best 32) (most 1))
-      (dotimes (g 32)
+  (dotimes (g *rec-gprs*) (setf (aref *rec-alias* g) +no-reg+))
+  (dotimes (k *rec-nalias*)
+    (let ((best *rec-gprs*) (most 1))
+      (dotimes (g *rec-gprs*)
         (when (and (> (aref *rec-uses* g) most) (= (aref *rec-alias* g) +no-reg+))
           (setq best g most (aref *rec-uses* g))))
-      (when (< best 32)
+      (when (< best *rec-gprs*)
         (setf (aref *rec-alias* best) (aref *rec-alias-regs* k)))))
   nil)
 
 (defun rec-load-hot ()
-  (dotimes (g 32)
+  (dotimes (g *rec-gprs*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
   nil)
 
 (defun rec-flush-dirty ()
   "store the aliases whose guest register was written"
-  (dotimes (g 32)
+  (dotimes (g *rec-gprs*)
     (when (logbitp g *rec-dirty*)
       (rec-store-gpr g (aref *rec-alias* g))))
   (setq *rec-dirty* 0)
@@ -337,7 +381,7 @@
    register within the most any of its instructions takes"
   (declare (type u8 r))
   (let ((used nil))
-    (dotimes (g 32) (when (= (aref *rec-alias* g) r) (setq used t)))
+    (dotimes (g *rec-gprs*) (when (= (aref *rec-alias* g) r) (setq used t)))
     (dotimes (i *rec-temps-max*) (when (= (aref *rec-scratch* i) r) (setq used t)))
     used))
 
@@ -383,7 +427,7 @@
   (declare (type u64 pc) (type u32 n))
   (rec-flush-dirty)
   (if (= *rec-npc-set* 1)
-      (if (= (rec-pc-bits) 64)
+      (if (= *rec-pc-bytes* 8)
           (progn (rec-x86-ctx (x86-form-index 'mov.r64.r/m64) 0 (rec-npc-off))
                  (rec-x86-ctx (x86-form-index 'mov.r/m64.r64) 0 (rec-pc-off)))
           (progn (rec-x86-ctx (x86-form-index 'mov.r32.r/m32) 0 (rec-npc-off))
@@ -395,12 +439,12 @@
   ;; the block's 128-bit constants, after its last instruction (vec.lisp)
   (rec-pool-flush))
 
-(defun rec-emit-fallback (pc i insn)
+(defun rec-emit-fallback (pc i insn step)
   "guest instruction I of the block (at PC, the word INSN) through the
    interpreter: the state is made exact, then the guest's step entry for
-   INSN runs it; a nonzero result (it branched or raised an exception)
-   leaves the block with I + 1 run"
-  (declare (type u64 pc) (type u32 i insn))
+   INSN (at STEP) runs it; a nonzero result (it branched or raised an
+   exception) leaves the block with I + 1 run"
+  (declare (type u64 pc step) (type u32 i insn))
   (rec-flush-dirty)
   (rec-store-pc (rec-pc-off) pc)
   ;; SysV: membase and context are caller-saved; two pushes keep rsp aligned
@@ -408,7 +452,7 @@
   (rec-x86 (x86-form-index 'push.r64) 0 (rec-reg :context) 0 0)
   (rec-mov 7 (rec-reg :context))                                  ; rdi: the state
   (rec-x86 (x86-form-index 'mov.r32.imm32) 0 6 0 insn)             ; esi: the instruction word
-  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 0 0 (rec-step-address insn))
+  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 0 0 step)
   (rec-x86 (x86-form-index 'call.r/m64) 0 0 0 0)
   (rec-x86 (x86-form-index 'pop.r64) 0 (rec-reg :context) 0 0)
   (rec-x86 (x86-form-index 'pop.r64) 0 (rec-reg :membase) 0 0)

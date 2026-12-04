@@ -14,7 +14,7 @@
 
 (in-package :rec)
 
-(define-regmap
+(define-regmap :a32
     ((:membase r9)
      (:context r10)
      (:gpr-alias r11 r12 r13 r14 r15)
