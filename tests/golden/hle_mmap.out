@@ -10,6 +10,20 @@ ok alignment
 ok free area
 ok free area twice
 ok free inside an area
+ok reservation: main memory
+ok reservation: user memory
+ok reservation: an area
+ok reservation: an area's end, both kinds of SPU
+ok reservation: a freed area
+ok reservation: no memory of the process
+ok reservation: no kind of SPU
+ok reservation: a PPU thread's right
+ok reservation: a flag past the SPUs'
+ok reservation: a PPU stack
+ok reservation: RSX local memory
+ok reservation: the raw SPUs' area
+ok reservation: the SPU threads' area, an SPU thread
+ok reservation: the SPU threads' area, a raw SPU
 ok allocate
 ok user memory taken
 ok allocate 1M pages, odd size

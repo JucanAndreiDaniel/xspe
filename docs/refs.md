@@ -1484,6 +1484,10 @@ code is never translated or copied. Cite the file and the commit.
   * cellVideoOut's refresh-rate codes (src/sys/ps3/lv2/vidout.lisp):
     `Modules/cellVideoOut.h` (`CELL_VIDEO_OUT_REFRESH_RATE_59_94HZ` 1,
     `_50HZ` 2, `_60HZ` 4, `_30HZ` 8).
+  * where an SPU may take a lock line reservation, syscall 14
+    (src/sys/ps3/lv2/proc.lisp): `lv2/sys_process.cpp`
+    (`process_is_spu_lock_line_reservation_address`: the answer by 256 MiB
+    region), `lv2/sys_memory.h` (the access right flags).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

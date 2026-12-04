@@ -168,7 +168,8 @@ run-loop globals becoming thread-local.
 
 ## Coverage
 
-Working: SHA-1/NIDs; dispatch, binding, trap; syscalls 1, 22, 41, 43-49,
+Working: SHA-1/NIDs; dispatch, binding, trap; syscalls 1, 14 (where an SPU
+may take a lock line reservation), 22, 41, 43-49,
 52, 53, 56 (threads), 70-76 (timers), 82, 83, 85-87, 118, 132, 139 (event
 flags), 90-94, 114 (semaphores), 95-99, 111, 112 (lwmutex, lwcond),
 100-110 (mutex, cond), 120-127 (rwlock), 128-131, 133-138, 140 (event

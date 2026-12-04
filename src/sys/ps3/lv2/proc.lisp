@@ -64,6 +64,38 @@
           ((= nump 0) cell_efault)
           (t (mem-write 32 nump n) cell_ok))))
 
+;;; ---- memory an SPU may reserve ---------------------------------------------------
+;;;; sys_process_is_spu_lock_line_reservation_address (14): may an SPU of
+;;;; the kinds FLAGS names take a lock line reservation (getllar) at ADDR?
+;;;; A library asks before it shares a line of its objects with its SPU
+;;;; side. The answer goes by the 256 MiB region of the address; the checks
+;;;; and codes follow RPCS3's lv2/sys_process.cpp
+;;;; (process_is_spu_lock_line_reservation_address) and the flags its
+;;;; lv2/sys_memory.h [RPCS3] (facts only):
+;;;;   - no flag, or one that is not an SPU's: CELL_EINVAL;
+;;;;   - the PPU stacks (0xD): CELL_EPERM;
+;;;;   - the SPU threads' own area (0xF): CELL_EPERM for a raw SPU;
+;;;;   - a region with no memory of the process: CELL_EINVAL.
+;;;; The regions with memory here are the ones the mmapper keeps for the
+;;;; machine below 0x50000000 (main memory, the HLE's objects, the user
+;;;; memory, the RSX context), the RSX's local memory (0xC), the raw SPUs'
+;;;; (0xE) and the mmapper's areas. The HLE has no sys_vm areas, which LV2
+;;;; refuses with CELL_EPERM.
+
+(defconstant sys_memory_access_right_raw_spu 1)
+(defconstant sys_memory_access_right_spu_thr 2)
+
+(deflv2 14 "sys_process_is_spu_lock_line_reservation_address" ((addr u32) (flags u64))
+  (let ((region (ash addr -28)))
+    (cond ((or (= flags 0)
+               (/= (logand flags (logior sys_memory_access_right_raw_spu sys_memory_access_right_spu_thr)) flags))
+           cell_einval)
+          ((= region #xD) cell_eperm)
+          ((= region #xF) (if (logtest flags sys_memory_access_right_raw_spu) cell_eperm cell_ok))
+          ((or (< region 5) (= region #xC) (= region #xE)) cell_ok)
+          ((< (mm-area-of addr) mm-area-max) cell_ok)
+          (t cell_einval))))
+
 ;;; ---- parameters ----------------------------------------------------------------
 
 ;; the sdk_version of the executable's sys_process_param (the loader sets
