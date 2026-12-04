@@ -1,0 +1,15 @@
+ok the module loads
+ok the words kept
+ok create: #x200 #x1234 #x2000: attr 200, option 1234, no waiters, size and free size 8152
+ok attributes 2 and ~0: -401
+ok sizes #x20000000 and -#x2000: a pool, its sizes -4
+ok attribute ~0 and size -#x2000: -401
+ok pallocate alone: 128 129 137 256 2048 4096 32768 -1 -5 -8 -128
+ok pallocate after #x800, #x400, #x200, #x100
+ok no pool ~0: -411, -411; iReferVplStatus from a thread: -100
+ok AllocateVpl waits (one waiter); FreeVpl gives W the block, W runs at once; DeleteVpl ends W's second wait
+ok blocks from the top down, 264 bytes apart (#x100 and 8)
+ok the middle block freed: 0; again, and an address no block starts at: -1
+ok the three freed in the order middle, top, bottom: the pool whole again, 4056 free, 4048 bytes taken
+ok the start returned 0
+[exit 0]

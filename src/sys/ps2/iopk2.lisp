@@ -1,11 +1,12 @@
-;;;; iopk2.lisp - more of the IOP kernel as HLE: dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman, ioman.
+;;;; iopk2.lisp - more of the IOP kernel as HLE: dmacman, vblank, thfpool, thvpool, modload, secrman, timrman, cdvdman,
+;;;; ioman.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The libraries the games' modules import past the first ones (iopk.lisp,
 ;;;; iopthr.lisp, iopsif.lisp), each as ps2sdk's header and reimplementation
 ;;;; describe it [PS2SDK] (iop/system/dmacman, vblank, threadman/thfpool.c,
-;;;; modload, timrman; iop/security/secrman; iop/cdvd/cdvdman;
-;;;; iop/system/ioman), library numbers 11 to 18:
+;;;; threadman/thvpool.c, heaplib, modload, timrman; iop/security/secrman;
+;;;; iop/cdvd/cdvdman; iop/system/ioman), library numbers 11 to 18 and 20:
 ;;;;
 ;;;; - dmacman (11): the DMA controller's registers through iopcpu.lisp's
 ;;;;   register file: a channel's MADR, BCR, CHCR, TADR (channels 0-6 at
@@ -21,6 +22,10 @@
 ;;;; - thfpool (13): fixed-size block pools in sysmem memory (from the top
 ;;;;   with attribute #x200), their free blocks a ring in the blocks' first
 ;;;;   words, taken from the front and given back at the back.
+;;;; - thvpool (20): variable-size pools, each a heaplib heap laid out in
+;;;;   the pool's memory (from the top with attribute #x200) as heaplib keeps
+;;;;   it; AllocateVpl waits for a FreeVpl that makes room (thvpool's
+;;;;   section below).
 ;;;; - modload (14): SetCheckKelfPathCallback taken; ReferModuleStatus(id,
 ;;;;   status) fills ModuleStatus (xmodload.h: the name, version, state
 ;;;;   flags as modload.c keeps them, id, entry, gp, text address, text, data
@@ -192,6 +197,233 @@
                        (iop-return (wrap 32 -426))
                        (progn (iop-fpl-give k a1) (iop-return 0))))))
           (t (iop-not-there "thfpool" fn)))))
+  nil)
+
+;;; ---- thvpool and heaplib ---------------------------------------------------------------------
+;;;
+;;; A variable-size pool is a heaplib heap of the pool's size in sysmem memory, laid out in the guest's
+;;; memory as heaplib keeps it ([PS2SDK] heaplib.c, from SDK 1.3.4's module), so blocks land where a console's
+;;; land and its sizes come out as a console's ([PS2AUTOTESTS] kernel/iop/vpool):
+;;;   the heap: +0 its key (its address + 1), +4 its flags, +8 its chunk list (one chunk: thvpool never grows it)
+;;;   the chunk, at +16: +0 its key (its address - 1), +4 its size, +8 the 8-byte units in use, +12 the free
+;;;   fragment the last search ended at, +16 the first fragment; a fragment is its next fragment's address (the
+;;;   chunk's, while in use) then its size in units, its first unit that header
+;;; thvpool's own ([PS2SDK] thvpool.c): the size a pool's ReferVplStatus gives is its heap's free size at its
+;;; creation; a heap sysmem could not give is no heap, whose sizes are -4, and the pool is made all the same. Its
+;;; memory comes from the top with attribute #x200, as thfpool's.
+
+(defconstant +tsw-vpl+ 6)
+(defconstant +ke-unknown-vplid+ -411)
+(defconstant +ke-illegal-memsize+ -427)
+
+(declaim (type (simple-array (unsigned-byte 32) (32)) *vpl-used* *vpl-heap* *vpl-attr* *vpl-option* *vpl-size*))
+(defsrv *vpl-used* 32) (defsrv *vpl-heap* 32) (defsrv *vpl-attr* 32) (defsrv *vpl-option* 32) (defsrv *vpl-size* 32)
+
+(defun heap-chunk-prepare (c size)
+  "heaplib's HeapPrepare: chunk C of SIZE bytes, one free fragment and the end's zero-size one (none below #x29)"
+  (declare (type (unsigned-byte 32) c size))
+  (when (>= size #x29)
+    (let* ((units (ash (wrap 32 (- size 16)) -3)) (end (wrap 32 (+ c 8 (* 8 units)))))
+      (declare (type (unsigned-byte 32) units end))
+      (iop-mem-write32 c (wrap 32 (- c 1))) (iop-mem-write32 (+ c 4) size) (iop-mem-write32 (+ c 8) 0)
+      (iop-mem-write32 (+ c 12) (+ c 16))
+      (iop-mem-write32 (+ c 16) end) (iop-mem-write32 (+ c 20) (wrap 32 (- units 1)))
+      (iop-mem-write32 end (+ c 16)) (iop-mem-write32 (wrap 32 (+ end 4)) 0)))
+  nil)
+
+(defun heap-frag-next (a) "fragment A's next" (declare (type (unsigned-byte 32) a)) (iop-mem32 a))
+
+(defun heap-frag-units (a)
+  "fragment A's size in 8-byte units"
+  (declare (type (unsigned-byte 32) a))
+  (iop-mem32 (wrap 32 (+ a 4))))
+
+(defun heap-frag-end (a)
+  "the address past fragment A"
+  (declare (type (unsigned-byte 32) a))
+  (wrap 32 (+ a (* 8 (heap-frag-units a)))))
+
+(defun heap-chunk-ok (c)
+  (declare (type (unsigned-byte 32) c))
+  (and (/= c 0) (= (iop-mem32 c) (wrap 32 (- c 1)))))
+
+(defun heap-chunk-alloc (c n)
+  "heaplib's chunk allocation of N bytes in chunk C: the first fragment large enough, from the one after the last
+   search's, cut at its top -> the block's address, or 0"
+  (declare (type (unsigned-byte 32) c n))
+  (if (not (heap-chunk-ok c))
+      0
+      (let* ((want (+ (ash (if (< n 8) 15 (wrap 32 (+ n 7))) -3) 1)) (last (iop-mem32 (+ c 12))) (prev last)
+             (f (iop-mem32 prev)) (units 0))
+        (declare (type (unsigned-byte 32) want last prev f units))
+        (loop
+          (setq units (heap-frag-units f))
+          (when (>= (sext 32 units) (sext 32 want)) (return))
+          (setq prev f)
+          (when (= f last) (return-from heap-chunk-alloc 0))
+          (setq f (iop-mem32 f)))
+        (if (= units want)
+            (iop-mem-write32 prev (iop-mem32 f))
+            (progn (iop-mem-write32 (wrap 32 (+ f 4)) (wrap 32 (- units want)))
+                   (setq f (heap-frag-end f))
+                   (iop-mem-write32 (wrap 32 (+ f 4)) want)))
+        (iop-mem-write32 (+ c 12) prev)
+        (iop-mem-write32 f c)
+        (iop-mem-write32 (+ c 8) (wrap 32 (+ (iop-mem32 (+ c 8)) (heap-frag-units f))))
+        (wrap 32 (+ f 8)))))
+
+(defun heap-chunk-free (c ptr)
+  "heaplib's chunk free of the block at PTR in chunk C, joined to the free fragments beside it -> 0, or -4 (no
+   chunk), -1 (no block of this chunk), -2 (outside it), -3 (it overlaps a free fragment)"
+  (declare (type (unsigned-byte 32) c ptr))
+  (cond ((not (heap-chunk-ok c)) (wrap 32 -4))
+        ((= ptr 0) (wrap 32 -1))
+        (t
+         (let ((h (wrap 32 (- ptr 8))))
+           (declare (type (unsigned-byte 32) h))
+           (cond ((or (/= (iop-mem32 h) c) (<= (sext 32 (heap-frag-units h)) 0)) (wrap 32 -1))
+                 ((or (< h (+ c 16)) (>= h (wrap 32 (+ c (iop-mem32 (+ c 4)))))) (wrap 32 -2))
+                 (t
+                  ;; the free fragment F before H in address order (heap_chunk_do_iterate's walk): 20 when H must
+                  ;; also end before F's next, 21 when F is the last fragment and H past it, 3 a block freed twice
+                  (let ((f (iop-mem32 (+ c 12))) (to 0))
+                    (declare (type (unsigned-byte 32) f to))
+                    (if (and (< f h) (< h (heap-frag-next f)))
+                        (setq to 20)
+                        (loop
+                          (when (= h f) (setq to 3) (return))
+                          (let ((f2 (heap-frag-next f)))
+                            (declare (type (unsigned-byte 32) f2))
+                            ;; heaplib's tests in its order: F not below its next and H below that: 20; F below
+                            ;; its next, or at or past H: the next fragment; else 21
+                            (cond ((and (>= f (heap-frag-next f)) (< h (heap-frag-next f))) (setq to 20) (return))
+                                  ((or (< f (heap-frag-next f)) (>= f h))
+                                   (setq f f2)
+                                   (unless (or (>= f2 h) (>= h (heap-frag-next f2))) (setq to 20) (return)))
+                                  (t (setq to 21) (return))))))
+                    (cond ((= to 3) (wrap 32 -3))
+                          ((and (= to 20) (< (heap-frag-next f) (heap-frag-end h))) (wrap 32 -3))
+                          ((and (< f h) (< h (heap-frag-end f))) (wrap 32 -3))
+                          (t
+                           (iop-mem-write32 (+ c 8) (wrap 32 (- (iop-mem32 (+ c 8)) (heap-frag-units h))))
+                           (let ((next (heap-frag-end h)))
+                             (declare (type (unsigned-byte 32) next))
+                             (if (or (/= next (heap-frag-next f)) (<= (sext 32 (heap-frag-units next)) 0))
+                                 (iop-mem-write32 h (heap-frag-next f))
+                                 (progn (iop-mem-write32 (wrap 32 (+ h 4))
+                                                         (wrap 32 (+ (heap-frag-units h) (heap-frag-units next))))
+                                        (iop-mem-write32 h (heap-frag-next (heap-frag-next f))))))
+                           (if (= h (heap-frag-end f))
+                               (progn (iop-mem-write32 (wrap 32 (+ f 4))
+                                                       (wrap 32 (+ (heap-frag-units f) (heap-frag-units h))))
+                                      (iop-mem-write32 f (heap-frag-next h)))
+                               (iop-mem-write32 f h))
+                           (iop-mem-write32 (+ c 12) f)
+                           0)))))))))
+
+(defun heap-free-size (heap)
+  "heaplib's HeapTotalFreeSize: the bytes its chunk has free, past the headers -> that, or -4 with no heap"
+  (declare (type (unsigned-byte 32) heap))
+  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+      (wrap 32 -4)
+      (let ((c (+ heap 16)))
+        (wrap 32 (* 8 (- (ash (wrap 32 (- (iop-mem32 (+ c 4)) 16)) -3) (iop-mem32 (+ c 8)) 1))))))
+
+(defun heap-create (size mode)
+  "heaplib's CreateHeap(SIZE) with no growth, its memory from sysmem's MODE (0 the lowest, 1 the highest) -> the
+   heap, or 0"
+  (declare (type (unsigned-byte 32) size mode))
+  (let* ((n (logand (wrap 32 (+ size 3)) #xFFFFFFFC)) (heap (iop-alloc mode n 0)))
+    (declare (type (unsigned-byte 32) n heap))
+    (unless (= heap 0)
+      (iop-mem-write32 heap (+ heap 1)) (iop-mem-write32 (+ heap 4) mode)
+      (iop-mem-write32 (+ heap 8) (+ heap 8)) (iop-mem-write32 (+ heap 12) (+ heap 8))
+      (heap-chunk-prepare (+ heap 16) (wrap 32 (- n 16))))
+    heap))
+
+(defun heap-alloc (heap n)
+  (declare (type (unsigned-byte 32) heap n))
+  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1)))) 0 (heap-chunk-alloc (+ heap 16) n)))
+
+(defun heap-free (heap ptr)
+  "heaplib's FreeHeapMemory -> 0, -4 with no heap, -1 when PTR is no block of it"
+  (declare (type (unsigned-byte 32) heap ptr))
+  (cond ((or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1)))) (wrap 32 -4))
+        ((= (heap-chunk-free (+ heap 16) ptr) 0) 0)
+        (t (wrap 32 -1))))
+
+(defun heap-delete (heap)
+  (declare (type (unsigned-byte 32) heap))
+  (when (and (/= heap 0) (= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+    (iop-mem-write32 heap 0) (iop-mem-write32 (+ heap 16) 0)
+    (iop-free heap))
+  nil)
+
+(defun iop-vpl-waiters (k)
+  "the threads waiting in AllocateVpl on pool K"
+  (declare (type (unsigned-byte 32) k))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (loop for i from 1 below +iop-thr-max+ do
+      (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vpl+) (= (aref *ithr-wid* i) k))
+        (setq n (+ n 1))))
+    n))
+
+(defun iop-thvpool (fn)
+  (declare (type (unsigned-byte 16) fn))
+  (let* ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (k (if (and (>= a0 1) (<= a0 32) (= (aref *vpl-used* (- a0 1)) 1)) a0 0))
+         (heap (if (= k 0) 0 (aref *vpl-heap* (- k 1)))))
+    (declare (type (unsigned-byte 32) a0 a1 k heap))
+    (cond
+      ((or (< fn 4) (= fn 10) (> fn 12)) (iop-not-there "thvpool" fn))
+      ((/= *iop-in-intr* (if (or (= fn 8) (= fn 12)) 1 0)) (iop-return (wrap 32 +ke-illegal-context+)))
+      ((= fn 4)                                                                  ; CreateVpl(param)
+       (let ((attr (iop-mem32 a0)) (size (iop-mem32 (+ a0 8))) (j 32))
+         (declare (type (unsigned-byte 32) attr size j))
+         (dotimes (i 32) (when (and (= j 32) (= (aref *vpl-used* i) 0)) (setq j i)))
+         (cond ((/= (logand attr (lognot #x201)) 0) (iop-return (wrap 32 +ke-illegal-attr+)))
+               ((= size 0) (iop-return (wrap 32 +ke-illegal-memsize+)))
+               ((= j 32) (iop-return (wrap 32 +ke-no-memory+)))
+               (t (let ((h (heap-create size (ash (logand attr #x200) -9))))
+                    (setf (aref *vpl-used* j) 1 (aref *vpl-heap* j) h (aref *vpl-attr* j) attr
+                          (aref *vpl-option* j) (iop-mem32 (+ a0 4)) (aref *vpl-size* j) (heap-free-size h))
+                    (iop-return (+ j 1)))))))
+      ((= k 0) (iop-return (wrap 32 +ke-unknown-vplid+)))
+      ((= fn 5)                                                                  ; DeleteVpl(id)
+       (let ((n 0))
+         (declare (type (unsigned-byte 32) n))
+         (loop for i from 1 below +iop-thr-max+ do
+           (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vpl+)
+                      (= (aref *ithr-wid* i) k))
+             (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
+         (heap-delete heap)
+         (setf (aref *vpl-used* (- k 1)) 0)
+         (iop-return 0)
+         (unless (= n 0) (iop-preempt))))
+      ((<= fn 8)                                                  ; AllocateVpl, pAllocateVpl, ipAllocateVpl(id, size)
+       (if (and (/= fn 8) (or (= a1 0) (< (sext 32 (aref *vpl-size* (- k 1))) (sext 32 a1))))
+           (iop-return (wrap 32 +ke-illegal-memsize+))
+           (let ((m (heap-alloc heap a1)))
+             (declare (type (unsigned-byte 32) m))
+             (cond ((/= m 0) (iop-return m))
+                   ((/= fn 6) (iop-return (wrap 32 +ke-no-memory+)))
+                   ;; it waits for a FreeVpl, the size it asks for in its v0 meanwhile
+                   (t (iop-wait +tsw-vpl+ k a1))))))
+      ((= fn 9)                                                                  ; FreeVpl(id, block)
+       (if (/= (heap-free heap a1) 0)
+           (iop-return (wrap 32 -1))
+           (let ((w (iop-first-waiter +tsw-vpl+ k (logand (aref *vpl-attr* (- k 1)) 1))))
+             (declare (type (unsigned-byte 32) w))
+             (iop-return 0)
+             (unless (= w 0)
+               (let ((m (heap-alloc heap (aref *iop-ctx* (+ (* w 40) 2)))))
+                 (declare (type (unsigned-byte 32) m))
+                 (unless (= m 0) (iop-release w m) (iop-preempt)))))))
+      (t                                                                         ; ReferVplStatus, iReferVplStatus
+       (iop-mem-write32 a1 (aref *vpl-attr* (- k 1))) (iop-mem-write32 (+ a1 4) (aref *vpl-option* (- k 1)))
+       (iop-mem-write32 (+ a1 8) (aref *vpl-size* (- k 1))) (iop-mem-write32 (+ a1 12) (heap-free-size heap))
+       (iop-mem-write32 (+ a1 16) (iop-vpl-waiters k))
+       (iop-return 0))))
   nil)
 
 ;;; ---- modload ---------------------------------------------------------------------------------

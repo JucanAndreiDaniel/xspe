@@ -155,8 +155,9 @@
   (iop-lib-add #x64766463 #x006E616D #x0101 0 0 17)         ; cdvdman
   (iop-lib-add #x616D6F69 #x0000006E #x0101 0 0 18)         ; ioman
   (iop-lib-add #x736D6874 #x00786267 #x0101 0 0 19)         ; thmsgbx (iopthr.lisp)
+  (iop-lib-add #x70766874 #x006C6F6F #x0101 0 0 20)         ; thvpool (iopk2.lisp)
   (iop-timrman-reset)
-  (dotimes (k 32) (setf (aref *fpl-used* k) 0))
+  (dotimes (k 32) (setf (aref *fpl-used* k) 0 (aref *vpl-used* k) 0))
   (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
   ;; cdvdman's handler holds the CDVD line, enabled
   (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
@@ -978,6 +979,7 @@
     (17 (iop-cdvdman fn))
     (18 (iop-ioman fn))
     (19 (iop-thmsgbx fn))
+    (20 (iop-thvpool fn))
     (t (say 0 "iop: a trap of library " (udec lib) ", which the kernel has not: it returns -1")
        (iop-return #xFFFFFFFF)))
   nil)
