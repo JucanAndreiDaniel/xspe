@@ -23,7 +23,9 @@
 ;;;; the EE's address). A command the EE sends goes to the handler a module
 ;;;; set for it (sceSifAddCmdHandler: a system command's, #x80000000 + 0-31,
 ;;;; in sifcmd's table; a user command's in the module's table that
-;;;; sceSifSetCmdBuffer gave, as sifcmd.c keeps them): the packet lands in
+;;;; sceSifSetCmdBuffer gave, as sifcmd.c keeps them; it returns the table it
+;;;; replaces, which a disc's network module copies over its own, though
+;;;; ps2sdk's sifcmd.c returns nothing): the packet lands in
 ;;;; sifcmd's buffer with SIF1's channel interrupt, whose handler, sifcmd's,
 ;;;; calls the module's with the packet and its harg, one packet an
 ;;;; interrupt. A command no module took is the HLE's (iop.lisp's
@@ -303,6 +305,9 @@
 (defun iop-sif-to-module (p)
   "the EE's command packet at flat P, for a module's handler: into sifcmd's buffer, with SIF1's transfer done"
   (declare (type (unsigned-byte 32) p))
+  (when (>= *kern-log* 2)
+    (say 0 "sif: command " (hex (ram-read32 (+ p 8)) 8) " to a module's handler, payload " (hex (ram-read32 (+ p 16)) 8)
+         " " (hex (ram-read32 (+ p 20)) 8)))
   (if (>= (wrap 32 (- *sifc-tail* *sifc-head*)) 32)
       (progn (setq *iop-cmd-lost* (+ *iop-cmd-lost* 1))
              (iop-sif-say-once 1 "iop: sifcmd's buffer holds 32 packets the modules' handlers have not taken: SIF "
@@ -356,7 +361,12 @@
       ((4 5 14) (iop-return 0))                                             ; InitCmd, ExitCmd, InitRpc
       (6 (iop-return (aref *sif-sreg* (logand a0 7))))                      ; GetSreg
       (7 (setf (aref *sif-sreg* (logand a0 7)) a1) (iop-return 0))          ; SetSreg
-      (8 (setq *sif-usr-table* a0 *sif-usr-n* a1) (iop-return 0))            ; SetCmdBuffer(table, size)
+      ;; SetCmdBuffer(table, size) -> the table it replaces, which a module that sets its own copies over so the
+      ;; commands of the modules before it still come
+      (8 (say 1 "iop: sifcmd's table of user commands now at " (hex a0 8) ", " (udec a1) " of them")
+         (let ((old *sif-usr-table*))
+           (setq *sif-usr-table* a0 *sif-usr-n* a1)
+           (iop-return old)))
       (9 (iop-sif-say-once 2 "iop: a module moves sifcmd's table of system commands to its own (SetSysCmdBuffer): "
                            "the kit keeps its own")
          (iop-return 0))

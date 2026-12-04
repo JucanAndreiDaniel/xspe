@@ -177,6 +177,8 @@
           (check "sifcmd's table of user commands in the module: command 2's handler and harg"
                  (list (iop-ram (+ (adr 'utab) 16)) (iop-ram (+ (adr 'utab) 20))) (list (adr 'uh) #x55))
           (setq *iop-in-intr* 0)
+          (check "sceSifSetCmdBuffer gives back the table it replaces: the module's, then the new one"
+                 (list (kcall 9 8 #x61000 16) (kcall 9 8 (adr 'utab) 4)) (list (adr 'utab) #x61000))
           (kcall 9 11 2)
           (send-packet (list 20 0 2 0 #xCAFE))
           (iop-run 50000)

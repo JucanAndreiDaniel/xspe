@@ -361,7 +361,10 @@
          (sifq-push 16)))
       ((#x80000000 #x80000003) nil)
       (otherwise
-       (say 0 "sif: command " (hex cid 8) " not handled"))))
+       (say 0 "sif: command " (hex cid 8) " not handled")
+       (when (>= *kern-log* 2)
+         (say 0 "sif: its packet " (hex (ram-read32 p) 8) " " (hex (ram-read32 (+ p 4)) 8) " " (hex (ram-read32 (+ p 12)) 8)
+              " " (hex (ram-read32 (+ p 16)) 8) " " (hex (ram-read32 (+ p 20)) 8) " " (hex (ram-read32 (+ p 24)) 8))))))
   nil)
 
 ;;; ---- the RPC servers --------------------------------------------------------------------------

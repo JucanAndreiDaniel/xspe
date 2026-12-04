@@ -1,5 +1,6 @@
 ok the module loads
 ok at the kernel's start, SIF0's and SIF1's channels enabled in DICR2, DICR's master, the DMA line
+iop: sifcmd's table of user commands now at 000103DC, 4 of them
 iop: SIF command 00000002 goes to a module's handler at 00010260
 iop: SIF command 80000019 goes to a module's handler at 000102BC
 ok SIO2in's code registered and enabled: 0, 0; its enable in DICR2
@@ -16,6 +17,9 @@ ok #x8000001A, no module's: the HLE's answer
 ok user command 2's handler: both packets in order, its harg, the second in sifcmd's next slot
 ok system command #x80000019's: its payload and harg; no answer from the HLE
 ok sifcmd's table of user commands in the module: command 2's handler and harg
+iop: sifcmd's table of user commands now at 00061000, 16 of them
+iop: sifcmd's table of user commands now at 000103DC, 4 of them
+ok sceSifSetCmdBuffer gives back the table it replaces: the module's, then the new one
 iop: SIF command 00000002 has no module's handler now
 sif: command 00000002 not handled
 ok after RemoveCmdHandler(2): no one's, the handler not called
