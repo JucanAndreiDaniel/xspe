@@ -1,0 +1,95 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle time:u: 0
+sm GetServiceHandle time:s: 0
+
+---- the clocks
+time:u GetStandardUserSystemClock: 0 handles 20003
+ISystemClock GetCurrentTime: 0 6955B900 00000000
+ok: the time at the boot is the epoch of a deterministic run
+ISystemClock GetCurrentTime, 10 s on: 0 6955B90A 00000000
+ok: the time goes on with the virtual clock
+ISystemClock GetSystemClockContext: 0 6955B900 00000000 00000000 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+time:u GetStandardSteadyClock: 0 handles 28004
+ISteadyClock GetCurrentTimePoint: 0 0000000A 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: the steady clock's seconds
+ok: a version 4 UUID as the source
+ok: the context's source is the steady clock's
+ok: the context's offset and the time point make the time
+ISystemClock GetOperationEventReadableHandle: 0 handles 30005
+   not signaled: WaitSynchronization EA01, index -1
+
+---- writes: refused to time:u, not kept for time:s
+time:s GetStandardUserSystemClock: 0 handles 38006
+time:u ISystemClock SetCurrentTime: 274
+ok: time:u SetCurrentTime: NoCapability
+time:u ISystemClock SetSystemClockContext: 274
+ok: time:u SetSystemClockContext: NoCapability
+time:u ISteadyClock SetTestOffset: 274
+ok: time:u SetTestOffset: NoCapability
+time:u SetStandardUserSystemClockAutomaticCorrectionEnabled: 274
+ok: time:u SetStandardUserSystemClockAutomaticCorrectionEnabled: NoCapability
+time: a clock or a setting is written: not kept, the clocks are the run's
+time:s ISystemClock SetCurrentTime: 0
+ok: time:s SetCurrentTime
+time:s ISystemClock GetCurrentTime: 0 6955B90A 00000000
+ok: the write is not kept
+IsStandardUserSystemClockAutomaticCorrectionEnabled: 0 00000001
+GetStandardUserSystemClockInitialYear: 0 000007E3
+ok: the initial year
+IsStandardNetworkSystemClockAccuracySufficient: 0 00000001
+CalculateMonotonicSystemClockBaseTimePoint: 0 6955B900 00000000
+ok: the base time point: the time when the steady clock was 0
+
+---- the time zone
+time:u GetTimeZoneService: 0 handles 40007
+GetDeviceLocationName: 0 00435455 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: the device's location
+GetTotalLocationNameCount: 0 00000001
+LoadLocationNameList from 0: 0 00000001
+ok: the list
+LoadLocationNameList from 1: 0 00000000
+LoadLocationNameList from -1: InvalidPointer: 70A74
+GetTimeZoneRuleVersion: 0 32303232 00006131 00000000 00000000
+GetDeviceLocationNameAndUpdatedTime: 0 00435455 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+LoadTimeZoneRule Asia/Tokyo: 7BA74
+ok: LoadTimeZoneRule of another zone: NotFound
+LoadTimeZoneRule Etc/UTC: 0
+   the rule: 5A584E53 00000000 00435455 00000000
+ToCalendarTime 1709219045: 0 1D0207E8 0005040F 00000004 0000003B 00435455 00000000 00000000 00000000
+ok: 2024-02-29 15:04:05
+ok: a Thursday, day 59 of the year, offset 0
+ToCalendarTimeWithMyRule -1: 0 1F0C07B1 003B3B17 00000003 0000016C 00435455 00000000 00000000 00000000
+ok: 1969-12-31 23:59:59, a Wednesday, day 364
+ToCalendarTimeWithMyRule, year 40000: 70C74
+ok: a year past i16: OutOfRange
+ToPosixTime 2024-02-29 15:04:05: 0 00000001
+ok: one time, 1709219045
+ToPosixTimeWithMyRule 2024-13-01: 70A74
+ok: month 13: InvalidPointer
+ToCalendarTime with no rule: 70A74
+ok: a rule with no magic: InvalidPointer
+
+---- the shared memory
+GetSharedMemoryNativeHandle: 0 handles 48008
+MapSharedMemory read-write: D801
+MapSharedMemory: 0
+ok: the steady clock's base: counter 1, the second copy, 0 ns
+ok: its source
+ok: the user's context
+ok: the network's context
+ok: automatic correction on
+   the adjustment: 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 4E4C2A5F0B31C977 6D1F0E54A9B3D284
+
+---- the snapshots
+GetClockSnapshot: 0
+GetClockSnapshot, 90 s on: 0
+ok: the user times
+ok: automatic correction and the location
+CalculateSpanBetween: 0 F46B0400 00000014
+ok: 90 s
+CalculateStandardUserSystemClockDifferenceByUser: 0 00000000 00000000
+ok: the user moved nothing
+GetClockSnapshotFromSystemClockContext: 0
+ok: its user time
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

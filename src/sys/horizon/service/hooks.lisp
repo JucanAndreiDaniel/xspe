@@ -11,6 +11,7 @@
   "the services' state as on a console fresh from the factory"
   (set-reset)
   (fsp-reset)
+  (time-reset)
   nil)
 
 (defun obj-freed (o)

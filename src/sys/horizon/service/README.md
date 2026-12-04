@@ -17,8 +17,9 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `sm.lisp` | `sm:`: GetServiceHandle (a stand-in for a service the kit does not have), RegisterService, UnregisterService, their TIPC forms; sm's results |
 | `set.lisp` | `set` and `set:sys`: the 18 languages, the region, the nickname, the firmware version 12.1.0, the settings of the run (`set-reset`); the settings result |
 | `fs.swipc` | fsp-srv's interfaces: a copy of ScarletNX's at 3e55ae45, which it no longer has (it answers `nn::fs` natively) |
-| `time.swipc`, `pl.swipc` | the interfaces of time:a and time:s, and of pl:u and pl:s: copies of ScarletNX's at 8faabf08 and d0e7cedb, before it answered them natively; no bodies here yet, so each command answers as a stub, counted |
+| `time.swipc`, `pl.swipc` | the interfaces of time:a and time:s, and of pl:u and pl:s: copies of ScarletNX's at 8faabf08 and d0e7cedb, before it answered them natively; pl has no bodies here yet, so each of its commands answers as a stub, counted |
 | `fsp.lisp` | `fsp-srv`: the RomFS as an IStorage, the saves and the SD card as IFileSystems, their IFiles and IDirectories, on the storage of src/sys/horizon/fs (README.md there) |
+| `time.lisp` | `time:u`, `time:a`, `time:s`: the steady clock and the system clocks on the virtual clock (2026-01-01 at the boot of a deterministic run, the host's time in the host mode), their shared memory, the UTC zone and its calendar, the snapshots; time:u's writes refused (NoCapability); time's results |
 | `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `obj-freed` (fsp-srv's slots back when an object's last reference goes) |
 
 To add a service: add its `.swipc` file to `XSPE_SWIPCGEN_ARGS`
@@ -31,9 +32,9 @@ body is answered as a stub and counted (src/sys/horizon/ipc/README.md).
 
 Not ported yet: the key code maps of set (GetKeyCodeMap); fsp-srv's save
 data info readers, device operator, event notifiers and multi-commit
-manager (stubs, counted); the other services.
+manager (stubs, counted) (each answered as a stub, counted); pl and the other services.
 
 Tests: `horizon_ipc` and `horizon_ipc_run` (tests/sys/horizon,
 src/sys/horizon/ipc/README.md); `horizon_fs` (fsp-srv on a synthetic RomFS,
 save and SD card, with its refusals) and `horizon_fs_run` (`fsread.s`: A64
-code that reads a RomFS file through sm and fsp-srv).
+code that reads a RomFS file through sm and fsp-srv); `horizon_time` (each service through sm, as a program calls it at its boot: each `ok` line checks an answer against ScarletNX's).

@@ -319,6 +319,13 @@ they belong to.
   `src/nx/hle/services/pl.swipc` at
   `d0e7cedbc0c659a9640d8d25a5ad7ea43cc91dc4` (removed by 9d371eb8); its
   `types.swipc` is the same at those commits and at this one. Horizon's
+  time service (src/sys/horizon/service/time.lisp): `src/nx/hle/services/time.c`
+  at `8faabf0862601fbf283ea64115ba27eee4539bb1`, the last commit that has it
+  (the clocks, the shared memory, the snapshots, the calendar; ported from
+  Eden's `src/core/hle/service/psc/time/` and `glue/time/manager.cpp`,
+  copyright 2026 Eden Emulator Project, 2023 yuzu Emulator Project,
+  GPL-2.0-or-later), and `tests/time_service.c`, whose values its test checks.
+  Horizon's
   file system service (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp):
   at commit `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its
   fsp-srv went (3781d4c4: ScarletNX answers `nn::fs` natively since), `fs.c`

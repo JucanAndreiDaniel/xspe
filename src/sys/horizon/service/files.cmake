@@ -9,4 +9,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/set.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fsp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/time.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hooks.lisp)
