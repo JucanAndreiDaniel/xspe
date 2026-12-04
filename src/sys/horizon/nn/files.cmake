@@ -9,4 +9,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/hook.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/hooks.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/os.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/light.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

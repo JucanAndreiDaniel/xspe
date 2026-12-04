@@ -1,0 +1,18 @@
+hooks: 16 functions take their hook, 0 declared run their own code, 0 of no version that holds, 1 aliases
+sites                                        00000010
+  aliases                                    00000001
+main's handle                                00008000
+stop                                         00000006
+CreateThread B                               00000000
+StartThread B                                00000000
+the section's word while B waits             40008000
+B held the section                           00000001
+the section's word after the cv wait         00008000
+B acquired the semaphore                     00000002
+B's TimedWait (timed out)                    00000000
+the SdkMutex's word after it                 00010001
+B's TrySend                                  00000001
+the message main received                    00005A5A
+the event's word after main's wait           00000000
+calls of the section's Enter                 00000002
+[exit 0]

@@ -17,12 +17,14 @@ whose `horizon-boot` installs the hooks.
 | `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook-decl`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original` |
 | `gen/hooks.lisp` | the declarations, from tools/hookgen: do not edit |
 | `core.lisp` | os_core: GetCurrentCoreNumber, the thread's core |
+| `os.lisp` | os_sync: SleepThread and the yields, InternalCriticalSection and InternalConditionVariable, SdkMutexType, SdkRecursiveMutexType, SdkConditionVariableType: the SDK's words with the kernel's waits (svcArbitrateLock's and Unlock's, svcWaitProcessWideKeyAtomic's, svcSignalProcessWideKey's) |
+| `light.lisp` | os_light: LightEvent (both layouts), LightSemaphore, LightMessageQueue: their waiter words with the kernel's address arbiter |
 | `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install; the trap |
 
 ## The mechanism
 
 At the install, each function a module exports whose entry is described
-(a body, integer types, no pattern) gets `svc #(0x8001 + site)` at its
+(a body, integer types, at most 8 arguments, no pattern) gets `svc #(0x8001 + site)` at its
 entry, and its first instruction goes into the site's trampoline in the
 hook area (`+hook-base+`, params.lisp). The kernel gives each SVC of
 0x8000 or above to the hooks (`os-call`, kernel/thread.lisp): the body runs
@@ -30,7 +32,8 @@ with the arguments in X0-X7 ([AAPCS64]), its result goes to X0, and the
 thread returns to X30. A body that waits uses the kernel's wait, with no
 SVC: `hook-block` returns from the function when the thread is woken,
 and `hook-block-resume` runs the body again (`svc #0x8000`, the hook
-area's resume word). `hook-original` runs the function's own code, through
+area's resume word). `hook-retry` calls the function again after the
+other threads' turn (a spinlock that the SDK's own code holds). `hook-original` runs the function's own code, through
 the trampoline; a function whose first instruction reads the pc has none.
 
 Each refusal is counted, and said once: a symbol none of whose variants

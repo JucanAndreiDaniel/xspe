@@ -40,6 +40,10 @@
 ;;;;     woken it runs the body again with the same arguments,
 ;;;;     (hook-resumed) 1 and (hook-woke) the result that ended the wait.
 ;;;;
+;;;; (hook-retry cpu) ends the call with no effect, and the thread calls the
+;;;; function again after the others had a turn: for a lock word the SDK's
+;;;; own code (a function that is not hooked) holds while it is preempted.
+;;;;
 ;;;; (hook-original cpu) runs the function's own code instead, from its entry
 ;;;; with the registers as the call left them: a tail call to the original
 ;;;; first instruction, kept in the site's trampoline, then a jump back past
@@ -167,6 +171,13 @@
           (a64-pc cpu) +hook-base+)
     (setq *hook-pc-set* 1)
     (sched-block slot kind obj usec)))
+
+(defun hook-retry (cpu)
+  "the call starts again at the function's entry, after the other threads' turn"
+  (declare (type a64 cpu))
+  (setf (a64-pc cpu) (aref *hook-site-addr* *hook-site*))
+  (setq *hook-pc-set* 1 *sched-switch* 1)
+  nil)
 
 (defun hook-original (cpu)
   "the function's own code runs for this call -> 1, or 0 when its site has

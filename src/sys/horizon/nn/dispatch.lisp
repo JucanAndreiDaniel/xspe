@@ -8,7 +8,8 @@
 ;;;; becomes a branch of HOOK-RUN, which reads its arguments and calls its
 ;;;; body, and its symbol a branch of HOOK-FIND, by the FNV-1a hash of the
 ;;;; name ([FNV]); no table at run time. An entry is described when its
-;;;; handler has a body and its types are integers; the others stay
+;;;; handler has a body, its types are integers and it has at most 8
+;;;; arguments (none on the stack); the others stay
 ;;;; declarations, and their functions run their own code.
 ;;;;
 ;;;; (hook-install), after the loader relocated the program: for each
@@ -57,7 +58,7 @@
   (defun hook-described-decl-p (decl)
     "DECL has a body, no pattern and integer types only"
     (let ((p (second decl)))
-      (and (hook-body-of decl) (= (getf p :pattern) 0)
+      (and (hook-body-of decl) (= (getf p :pattern) 0) (<= (length (getf p :args)) 8)
            (not (hook-float-p (getf p :ret)))
            (notany (lambda (a) (hook-float-p (second a))) (getf p :args)))))
 

@@ -31,4 +31,4 @@
     ;; what the nn hooks (src/sys/horizon/nn) describe their functions with: the trap, the threads' handles,
     ;; the words of mutexes and condition variables and their waits (thread.lisp, sync.lisp)
     #:+hook-trap+ #:hook-trap #:*k-handle* #:+handle-wait+ #:word-cas #:mutex-hand-on #:cv-take-mutex
-    #:addr-wake #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+))
+    #:thread-object #:addr-wake #:addr-signal #:cv-signal #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+))

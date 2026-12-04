@@ -14,7 +14,7 @@
     ;; the forms (hook.lisp, gen/hooks.lisp)
     #:defhook-family #:defhook-struct #:defhook-decl #:defhook #:field #:struct-size
     ;; a body's helpers (hook.lisp)
-    #:hook-tag #:hook-block #:hook-block-resume #:hook-resumed #:hook-woke #:hook-original
+    #:hook-tag #:hook-block #:hook-block-resume #:hook-resumed #:hook-woke #:hook-retry #:hook-original
     ;; the install and the counts (dispatch.lisp)
     #:hook-install #:+hook-entries+ #:*hook-sites* #:*hook-site-addr* #:*hook-site-entry*
     #:*hook-calls* #:*hook-missed* #:*hook-undescribed* #:*hook-aliases* #:*hook-no-original*

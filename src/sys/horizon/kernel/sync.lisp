@@ -124,9 +124,11 @@
           (t (sched-wake w rc-invalid-state)))
     nil))
 
-(defsvc signal-process-wide-key
-  (let ((key (logand cv-key (lognot 3))) (n 0))
-    (declare (type (unsigned-byte 64) key) (type (signed-byte 32) n))
+(defun cv-signal (key count)
+  "wake up to COUNT (all when <= 0) waiters on the condition variable's KEY"
+  (declare (type (unsigned-byte 64) key) (type (signed-byte 32) count))
+  (let ((n 0))
+    (declare (type (signed-byte 32) n))
     (loop
       (when (and (> count 0) (>= n count)) (return))
       (let ((w (sched-waiter wait-cv key 2)))
@@ -134,7 +136,11 @@
         (cv-take-mutex w)
         (setq n (+ n 1))))
     (when (and (= (sched-waiters wait-cv key) 0) (<= key (- (ash 1 +aspace-bits+) 4)))
-      (ww32 key 0))))
+      (ww32 key 0))
+    nil))
+
+(defsvc signal-process-wide-key
+  (cv-signal (logand cv-key (lognot 3)) count))
 
 ;;; ---- address arbitration ---------------------------------------------------------------------
 
@@ -175,11 +181,13 @@
         (sched-wake w rc-ok)
         (setq n (+ n 1))))))
 
-(defsvc signal-to-address
-  (let ((r (check-word address)) (v (wrap 32 value)))
-    (declare (type (unsigned-byte 32) r v))
-    (cond ((/= r rc-ok) r)
-          ((> signal-type 2) rc-invalid-enum-value)
+(defun addr-signal (address signal-type value count)
+  "SignalToAddress on the checked word at ADDRESS -> the result"
+  (declare (type (unsigned-byte 64) address) (type (unsigned-byte 32) signal-type)
+           (type (signed-byte 32) value count))
+  (let ((v (wrap 32 value)))
+    (declare (type (unsigned-byte 32) v))
+    (cond ((> signal-type 2) rc-invalid-enum-value)
           ((= signal-type 0) (addr-wake address count) rc-ok)
           (t
            (let* ((waiting (sched-waiters wait-addr address))
@@ -192,6 +200,11 @@
              (if (if (= nv v) (= (word address) v) (word-cas address v nv))
                  (progn (addr-wake address count) rc-ok)
                  rc-invalid-state))))))
+
+(defsvc signal-to-address
+  (let ((r (check-word address)))
+    (declare (type (unsigned-byte 32) r))
+    (if (/= r rc-ok) r (addr-signal address signal-type value count))))
 
 ;;; ---- WaitSynchronization ---------------------------------------------------------------------
 

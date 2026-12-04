@@ -97,6 +97,11 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_nn_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/npaths.lisp ${hz_t}/nnrun.lisp)
     set_tests_properties(horizon_nn_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    # nn::os's locks and waits (src/sys/horizon/nn/os.lisp, light.lisp): two threads of nnos.s hand a critical
+    # section, a condition variable, a semaphore, a message queue and an event to each other
+    xspe_eval_test(horizon_nnos_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/npaths.lisp ${hz_t}/nnosrun.lisp)
+    set_tests_properties(horizon_nnos_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
 # guest memory, served, and the replies of sm, set and set:sys, the kernel's
