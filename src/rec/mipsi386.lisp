@@ -299,8 +299,9 @@
 (defun rec-emit-load (at i insn)
   "load INSN at AT, the block's I-th: from RDRAM natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn))
-  (let ((n (rec-load-bits insn)) (base (host-mem-base)) (p1 0) (p2 0) (p3 0) (pj 0))
-    (declare (type u32 n base p1 p2 p3 pj))
+  ;; base is a displacement, [k1 + base]: the host address's 32 bits as the signed value the encoder takes
+  (let ((n (rec-load-bits insn)) (base (sext 32 (host-mem-base))) (p1 0) (p2 0) (p3 0) (pj 0))
+    (declare (type u32 n p1 p2 p3 pj) (type (signed-byte 32) base))
     (rec-flush-dirty)
     (setq *rec-reserved* 0)
     (rec-load-addr insn t)
@@ -327,7 +328,7 @@
             (rec-x86 (rec-form shr.r/m32.imm8) 0 k0 0 16))
         (32 (rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1 base 0 0)
             (rec-x86 (rec-form bswap.r32) 0 k0 0 0))
-        (t (rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1 (wrap 32 (+ base 4)) 0 0)
+        (t (rec-emit-m (rec-form mov.r32.r/m32) k0 k1 (rec-no-index) 1 (sext 32 (wrap 32 (+ base 4))) 0 0)
            (rec-x86 (rec-form bswap.r32) 0 k0 0 0)
            (rec-emit-m (rec-form mov.r32.r/m32) k1 k1 (rec-no-index) 1 base 0 0)
            (rec-x86 (rec-form bswap.r32) 0 k1 0 0)))
