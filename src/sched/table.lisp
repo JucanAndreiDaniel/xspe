@@ -15,10 +15,10 @@
 ;;;; (wait.lisp).
 ;;;;
 ;;;; The virtual clock counts microseconds. In the deterministic mode
-;;;; (XSPE_THREADS=sched, run.lisp) it is one microsecond per *CLOCK-IPUS*
+;;;; (run.lisp) it is one microsecond per *CLOCK-IPUS*
 ;;;; instructions run by any thread, plus the time skipped while every thread
 ;;;; slept (the clock jumps to the next deadline). In the host mode
-;;;; (XSPE_THREADS=host, host.lisp) it is the host's monotonic clock since the
+;;;; (host.lisp) it is the host's monotonic clock since the
 ;;;; reset.
 
 (in-package :sched)
@@ -41,9 +41,16 @@
 (defconstant wait-none 0)
 (defconstant no-deadline #xFFFFFFFFFFFFFFFF)
 
-;; T in a build whose guest threads are host threads (XSPE_THREADS=host): a
-;; constant of the build (docs/design.md, "Build switches")
-(defmacro sched-host-mode-p () (if (build-has :threads-host) t nil))
+;; T when this run's guest threads are host threads (host.lisp). A build
+;; with the threads-host switch carries both schedulers and *SCHED-HOST*
+;; picks one per run: the system's options set it before the boot
+;; (--deterministic the deterministic one) and nothing changes it during the
+;; run. A build without the switch has the deterministic one alone, and this
+;; is NIL at its compile time (docs/design.md, "Build switches")
+(declaim (type (unsigned-byte 8) *sched-host*))
+(defparameter *sched-host* (if (build-has :threads-host) 1 0)
+  "1: this run's guest threads are host threads (a build with the threads-host switch)")
+(defmacro sched-host-mode-p () (if (build-has :threads-host) '(= *sched-host* 1) nil))
 
 (declaim (type (simple-array (unsigned-byte 8) (64)) *thr-state* *thr-fresh* *thr-wait* *thr-mark* *thr-host*
                *thr-core*)

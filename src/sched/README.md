@@ -37,14 +37,18 @@ The operations every system has, and who does each:
 
 ## The two modes
 
-`XSPE_THREADS` selects the mode at build time (the `threads-host` switch,
-docs/design.md "Build switches"); nothing is decided at run time.
+A build with the `threads-host` switch (`XSPE_THREADS_HOST`, on for the
+PS3 and the Switch; docs/design.md "Build switches") carries both modes,
+and each run picks one: `*sched-host*`, which the system's options set
+before the boot (`--deterministic` picks the deterministic scheduler, host
+threads otherwise) and nothing changes during the run. A build without the
+switch has the deterministic scheduler alone.
 
-* **sched** (the default): the deterministic scheduler on one host thread,
+* **deterministic**: the deterministic scheduler on one host thread,
   as LV2's was before the machinery: slices of `*sched-quantum*`
   instructions, the virtual clock, the same run each time. The Lisp tests
   (ctil `--eval`, the ECL oracle) and the lowered tests check this mode.
-* **host**: each guest thread on a host thread, the guest code of all of
+* **host threads**: each guest thread on a host thread, the guest code of all of
   them in parallel. One machine lock guards the kernel and HLE state: a
   thread takes it for each call and lets it go while it runs guest code.
   A call that must wait checks under the lock and blocks under it (the

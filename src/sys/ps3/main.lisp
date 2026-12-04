@@ -159,7 +159,9 @@
         *sched-log* (if (>= *opt-log* 3) 1 0)
         *sched-profile* (if (= *opt-profile* 1) 1 0)
         ;; a watch sees the PPU's stores only interpreted: recompiled blocks store straight to memory
-        rec:*rec-enabled* (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1))
+        rec:*rec-enabled* (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
+        ;; the guest threads on host threads, unless the run is to be the same every time
+        sched:*sched-host* (if (= *opt-deterministic* 1) 0 1))
   (unless (= *opt-quantum* 0)
     (setq *sched-quantum* *opt-quantum*)))
 
@@ -203,6 +205,12 @@
       2
       (progn
         (apply-options)
+        (cond ((sched:sched-host-mode-p)
+               (say 1 "run: the guest threads on host threads (--deterministic: on the deterministic scheduler)"))
+              ((build-has :threads-host)
+               (say 1 "run: the guest threads on the deterministic scheduler (--deterministic)"))
+              (t (say 1 "run: the guest threads on the deterministic scheduler (a build without host threads, "
+                      "XSPE_THREADS_HOST=OFF)")))
         (let ((r (ldr-boot-arg *cpu* *opt-image*)))
           (when (= r 0)
             (watch-begin)

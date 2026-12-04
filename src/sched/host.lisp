@@ -1,7 +1,7 @@
 ;;;; host.lisp - the host mode: each guest thread on a host thread, one machine lock.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; In a build with XSPE_THREADS=host the guest threads run their guest code
+;;;; In a run on host threads (sched-host-mode-p) the guest threads run their guest code
 ;;;; in parallel, each on a host thread (host-sched-start). One machine lock
 ;;;; (host-sched-lock) guards the kernel and HLE state, this machinery's
 ;;;; table included:
