@@ -1,0 +1,3 @@
+(k) with its own memo table: cost 0, (:LEAF (L))
+the same inside another cover: cost 0, (:LEAF (L))
+[exit 0]

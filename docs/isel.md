@@ -70,7 +70,9 @@ one front-end per pair:
   (memoised), with rewrites. A cover that met an expression whose own
   cover was under way (a cycle) left out the ways through it, so the memo
   table does not keep it: it is kept only until the cover from the top
-  ends (`*cover-scratch*`). An instruction's plan is then the same whatever
+  of its memo table ends (`*cover-scratch*`; a cover with another memo
+  table, as a lane's body has, is a cover from the top of its own). An
+  instruction's plan is then the same whatever
   the search did before it, which the search in workers needs (below). The
   tile set, the costs, what counts as a
   leaf come from the host's table (`define-isel-host`, bound by

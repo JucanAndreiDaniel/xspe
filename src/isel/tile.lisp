@@ -105,21 +105,27 @@
     "set when a cover met an expression whose own cover was under way")
 
   (defvar *cover-scratch* nil
-    "the covers that met a cycle, during one cover from the top (COVER): such a
-     cover left out the ways through an expression whose cover was under way,
-     so it is true only there. The memo table keeps only the other covers, so
-     a cover from the top gives the same plan whatever was covered before")
+    "((memo . table) ...), an entry for each memo table that has a cover from
+     the top (COVER) under way: the covers that met a cycle during it (TABLE
+     is nil until the first is kept). Such a cover left out the ways through
+     an expression whose cover was under way, so it is true only there. The
+     memo table keeps only the other covers, so a cover from the top gives the
+     same plan whatever was covered before. A cover with another memo table
+     (a lane's body, with its own operands) is a cover from the top of its
+     own: it does not read these")
 
   (defun cover-keep (memo key cost plan)
-    "keep the cover of KEY: in MEMO when it met no cycle, else in
-     *COVER-SCRATCH* (a failure met that way not at all when
+    "keep the cover of KEY: in MEMO when it met no cycle, else in MEMO's table
+     of *COVER-SCRATCH* (a failure met that way not at all when
      *COVER-RETRY-CYCLES*)"
     (cond ((not *cover-cycle*)
            (setf (gethash key memo) (cons cost plan)))
           (t
            (remhash key memo)
            (unless (and (null cost) *cover-retry-cycles*)
-             (setf (gethash key *cover-scratch*) (cons cost plan))))))
+             (let ((entry (assoc memo *cover-scratch* :test #'eq)))
+               (setf (gethash key (or (cdr entry) (setf (cdr entry) (make-hash-table :test 'equal))))
+                     (cons cost plan)))))))
 
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
@@ -303,9 +309,9 @@
   (defun cover (expr kind leaves memo)
     "-> cost and plan of the cheapest cover of EXPR as a lane of KIND; LEAVES
      are the free operands. A plan is (:leaf x) or (:op name kind plan...)."
-    (if *cover-scratch*
+    (if (assoc memo *cover-scratch* :test #'eq)
         (cover-1 expr kind leaves memo)
-        (let ((*cover-scratch* (make-hash-table :test 'equal)))
+        (let ((*cover-scratch* (cons (cons memo nil) *cover-scratch*)))
           (cover-1 expr kind leaves memo))))
 
   (defun cover-1 (expr kind leaves memo)
@@ -316,10 +322,12 @@
             (setq *cover-cycle* t)
             (return-from cover-1 (values nil nil)))
           (return-from cover-1 (values (car hit) (cdr hit)))))
-      (multiple-value-bind (hit found) (gethash key *cover-scratch*)
-        (when found
-          (setq *cover-cycle* t)        ; true only under the cover under way
-          (return-from cover-1 (values (car hit) (cdr hit)))))
+      (let ((scratch (cdr (assoc memo *cover-scratch* :test #'eq))))
+        (when scratch
+          (multiple-value-bind (hit found) (gethash key scratch)
+            (when found
+              (setq *cover-cycle* t)    ; true only under the cover under way
+              (return-from cover-1 (values (car hit) (cdr hit)))))))
       (setf (gethash key memo) :pending) ; cycle guard
       (let ((best nil) (best-plan nil) (outer *cover-cycle*))
         (setq *cover-cycle* nil)
