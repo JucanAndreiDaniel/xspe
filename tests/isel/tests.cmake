@@ -274,3 +274,6 @@ xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE
 xspe_eval_test(isel_spux86f ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_SPU}
     ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/x86model.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spux86f.lisp)
+# the SPU's searches over the whole table run up to 1793 s on the slowest host measured: an hour
+# each, whatever a run's global --timeout
+set_tests_properties(isel_spux86 isel_spux86l isel_spux86f PROPERTIES TIMEOUT 3600)
