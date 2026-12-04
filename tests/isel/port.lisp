@@ -111,3 +111,17 @@
           (null mpyu-off) (not (null mpyu-on))
           (null addx-off) (not (null addx-on))
           (>= gained 2) (= dearer 0) (= unproved 0)))
+
+;; A test is no value of a width. The PPU's overflow writes are tests of two registers (mullwo's
+;; product against its own 32 bits); the snippet search and STOKE evaluate (wrap W spec) on their
+;; points, which a test has no value for, and the kit's plan search stopped there with "NIL is
+;; not an integer". The engines that need a value are not asked; the search goes on.
+(with-ppu-x86
+  (let* ((ra '(:reg isa.ppc::ra)) (rb '(:reg isa.ppc::rb))
+         (product `(* (sext 32 ,ra) (sext 32 ,rb)))
+         (test `(/= ,product (sext 32 ,product))))
+    (multiple-value-bind (c p)
+        (let ((*isel-superopt-enabled* t))
+          (port-improve-cover test :i64 64 nil nil :reg-width 64 :allow-stoke t))
+      (format t "port test expression (an overflow test of two registers): searched=T cost=~A plan=~A~%"
+              c (not (null p))))))

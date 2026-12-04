@@ -327,6 +327,12 @@
             (values ls t)
             (values nil nil)))))
 
+  ;; a test is no integer: the snippet search and STOKE take a value of WIDTH bits, and (wrap W test) has none
+  (defun port-test-p (expr)
+    (and (consp expr)
+         (member (car expr) '(= /= < > <= >= and or not null logbitp logtest zerop plusp minusp oddp evenp eql))
+         t))
+
   (defun port-collect-subterms (expr)
     (let ((out nil))
       (labels ((walk (x)
@@ -352,7 +358,7 @@
             (declare (ignore sp))
             (unless sc
               (multiple-value-bind (sleaves pure) (port-pure-int-leaves st cover-leaves fields)
-                (when (and pure (<= 1 (length sleaves) 2))
+                (when (and pure (<= 1 (length sleaves) 2) (not (port-test-p st)))
                   (let* ((sfields (if cover-leaves
                                       (mapcar (lambda (p) (cons p width)) sleaves)
                                       fields))
@@ -416,7 +422,7 @@
           ;; 2. Piece 4: O(1) snippet DB + constant-hole templates (for pure modular exprs)
           (when (and (not (eq kind :effect)) (member width '(8 16 32 64)))
             (multiple-value-bind (leaves pure) (port-pure-int-leaves orig-expr cover-leaves fields)
-              (when pure
+              (when (and pure (not (port-test-p orig-expr)))
                 (when (<= (length leaves) 2)
                   (dolist (h (synth-snip-candidates (list 'wrap width orig-expr) leaves width
                                                     :max-cost 2 :max-hits 6))
