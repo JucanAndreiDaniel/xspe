@@ -4,8 +4,7 @@
 # summary; prints only the run's own lines (no byte of the image).
 # -DKIT= -DROM= -DFRAMES=
 if(NOT EXISTS "${ROM}")
-    message("SKIP: no ROM image (set XSPE_TEST_N64_ROM)")
-    return()
+    message(FATAL_ERROR "no ROM image at ${ROM}")
 endif()
 execute_process(COMMAND ${KIT} --no-gpu --deterministic --log 1 --frames ${FRAMES} "${ROM}"
     OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)

@@ -3,11 +3,10 @@
 # for FRAMES flips at most, and require that it reaches its frame loop: at
 # least MIN_FLIPS flips, no call of an unknown import or syscall and of no
 # HLE function without a body. The frames are left in OUT/frames (PPM), the
-# log in OUT/log.txt. Prints "SKIP: ..." when the image is absent.
+# log in OUT/log.txt. An absent image is an error (configure checked it).
 # cmake -DKIT=<binary> -DDISC=<image> -DOUT=<dir> -DFRAMES=N -DMIN_FLIPS=K -P kitdisc.cmake
 if(NOT EXISTS "${DISC}")
-    message("SKIP: no disc image at ${DISC}")
-    return()
+    message(FATAL_ERROR "no disc image at ${DISC}")
 endif()
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT}/frames ${OUT}/fs)

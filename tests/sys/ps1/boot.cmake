@@ -3,14 +3,13 @@
 # deterministic and without a presenter, for FRAMES frames, printing the hash
 # of the displayed picture every EVERY frames; the hash lines and the
 # summary's counts are compared with EXPECTED (tests/goldcmp.cmake;
-# -DACCEPT=ON writes it). The log is left in OUT/log.txt. Prints "SKIP: ..."
-# when the image is absent.
+# -DACCEPT=ON writes it). The log is left in OUT/log.txt. An absent image is
+# an error (configure checked it); "SKIP: ..." only when there is no Vulkan device.
 # With -DPAD=<file> pad 0 follows that pad script (docs/run.md).
 # cmake -DKIT=... -DDISC=... -DEXPECTED=... -DOUT=... -DFRAMES=N -DEVERY=K [-DPAD=...] -P boot.cmake
 include(${CMAKE_CURRENT_LIST_DIR}/../../goldcmp.cmake)
 if(NOT EXISTS "${DISC}")
-    message("SKIP: no disc image at ${DISC}")
-    return()
+    message(FATAL_ERROR "no disc image at ${DISC}")
 endif()
 file(MAKE_DIRECTORY ${OUT})
 set(pad)

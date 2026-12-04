@@ -3,8 +3,8 @@
 # CPU accesses go through its memory map, src/isa/mips/bus.lisp): the
 # devices on hand-made cases (ps1_dev), the MDEC against xps1emu's
 # (ps1_mdecdiff), and a real disc in the emulator
-# binary (ps1_disc, label disc, XSPE_TEST_PS1_DISC's .cue, skipped when
-# absent): booted by the HLE BIOS, run headless and deterministic, the
+# binary (ps1_disc, label disc, XSPE_TEST_PS1_CUE's .cue, not registered when
+# empty): booted by the HLE BIOS, run headless and deterministic, the
 # hashes of its displayed frames against ps1_disc.out; ps1_game the same
 # into the first stage with a pad script (game.pad); ps1_game_raster the
 # same with the primitives drawn on Vulkan too, VRAM compared.
@@ -26,9 +26,9 @@ if(XSPE_MACHINE STREQUAL "ps1")
         set_tests_properties(ps1_mdecdiff lower_ps1_mdecdiff PROPERTIES FIXTURES_REQUIRED ps1_mdeccases)
     endif()
 
-    set(XSPE_TEST_PS1_CUE "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
-        CACHE FILEPATH "a PS1 disc's CUE sheet for the test ps1_disc (golden: Vib-Ribbon (Europe)'s frames)")
-    if(TARGET ${XSPE_PREFIX})
+    include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
+    xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the tests ps1_disc, ps1_game and ps1_game_raster (golden: Vib-Ribbon (Europe)'s frames)" ps1_disc ps1_game ps1_game_raster)
+    if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_PS1_CUE_GIVEN)
         add_test(NAME ps1_disc
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_PS1_CUE}"
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_disc.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_disc

@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Boot a real disc image in the compiled program, interpreted and with the
 # recompiler, and require the same end (instructions run, stop, pc, state).
-# Prints "SKIP: ..." (the test is then skipped) when the image is absent.
+# An absent image is an error (configure checked it).
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DOUT=<dir>
 #       -DDISC=<image> -DINPUT="a;b" -P disc.cmake
 if(NOT EXISTS "${DISC}")
-    message("SKIP: no disc image at ${DISC}")
-    return()
+    message(FATAL_ERROR "no disc image at ${DISC}")
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
