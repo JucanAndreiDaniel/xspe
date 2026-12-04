@@ -15,12 +15,14 @@
   (acc-reset)
   (am-reset)
   (hid-reset)
+  (nvdrv-reset)
   nil)
 
 (defun services-tick (now)
   "the services' timed work at virtual time NOW, microseconds"
   (declare (type u64 now))
   (hid-tick now)
+  (nvdrv-tick now)
   nil)
 
 (defun obj-freed (o)

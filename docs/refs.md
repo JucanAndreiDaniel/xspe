@@ -416,6 +416,18 @@ they belong to.
   `src/nx/hle/services/nvdrv.c` (its runs, as Eden's
   `src/video_core/memory_manager.h` lays it out), and `tests/gpu_park.c`,
   whose cases and values the test maxwell_puller repeats.
+  At this commit, `src/nx/hle/services/nvdrv.swipc`, copied unchanged (below
+  a note) into src/sys/horizon/service and read by swipcgen after hid.swipc;
+  `src/nx/hle/services/nvdrv.c`, `nvdrv.h`, `nvdrv_ioctl.h`,
+  `nvdrv_nvmap.h`, `nvdrv_as_gpu.h`, `nvdrv_ctrl.h`, `nvdrv_ctrl_gpu.h` and
+  `nvdrv_gpu.h` (the devices, the syncpoints and their event slots, the
+  GM20B's characteristics; ported from Eden's
+  `src/core/hle/service/nvdrv/devices/` and `core/syncpoint_manager.h`,
+  copyright 2026 Eden Emulator Project, 2018, 2021 and 2022 yuzu Emulator
+  Project, 2021 and 2022 Skyline Team and Contributors,
+  GPL-2.0-or-later) and `tests/nvdrv_service.c`, whose cases and values the
+  test horizon_nvdrv repeats (src/sys/horizon/service/nvmem.lisp,
+  nvdrv.lisp).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned

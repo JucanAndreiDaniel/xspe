@@ -65,7 +65,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     set(XSPE_LISP_SAVED ${XSPE_LISP})
     set(XSPE_LISP)
     include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
-    set(hz_kernel ${XSPE_LISP})
+    set(hz_kernel ${XSPE_MAXWELL} ${XSPE_LISP})
     set(XSPE_LISP ${XSPE_LISP_SAVED})
     xspe_eval_test(horizon_kernel ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/kpaths.lisp ${hz_t}/kernprog.lisp ${hz_t}/kernel.lisp)
@@ -129,7 +129,7 @@ endif()
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
-set(hz_kernel_ipc ${XSPE_LISP})
+set(hz_kernel_ipc ${XSPE_MAXWELL} ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/ipc.lisp)
@@ -150,6 +150,10 @@ foreach(svc time acc am hid)
     xspe_eval_test(horizon_${svc} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/${svc}svc.lisp)
 endforeach()
+# nvdrv (src/sys/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
+# nvdrv_service.c, and a pushbuffer that a GPU channel of src/isa/maxwell runs
+xspe_eval_test(horizon_nvdrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvdrvsvc.lisp)
 # HID's shared memory layout (src/sys/horizon/service/hidlay.lisp), and its golden file against
 # ScarletNX's hid_layout.h (hidlay.cmake)
 xspe_eval_test(horizon_hid_layout ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}

@@ -1,0 +1,102 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle nvdrv: 0
+
+---- Open: the devices, another path
+ok: fds 1 to 5, each its device
+nvdrv: ioctl 0xC0040001 is not done: answered with success
+ok: another path opens, its ioctls answered with success
+
+---- nvmap (test_nvmap_as)
+ok: FROM_ID: the id is the handle's number
+ok: FREE of a reference not the last: no address, the handle lives
+ok: PARAM heap, base, alignment, size
+ok: GET_ID
+ok: the last reference reports the memory
+ok: then FREE and PARAM answer 1
+ok: GET_ID and FROM_ID of no live handle
+ok: the freed number is not the next one out
+ok: the last number, one freed
+ok: the freed ones in the order they were freed
+nvdrv: nvmap has no handle left (8192 in all)
+ok: a full table: InsufficientMemory, handle 0
+ok: every one freed
+ok: the first freed goes out first
+
+---- nvhost-as-gpu (test_nvmap_as)
+ok: ALLOC_SPACE: allocator VA at a multiple of the alignment, from VA_BASE up
+ok: a page size that is not a power of two
+ok: a mapping from the allocator
+ok: a fixed one over its second page
+ok: UNMAP_BUFFER clears only its own pages
+ok: first fit takes the freed VA again
+ok: FREE_SPACE clears every page of its range
+ok: past the 40-bit space
+ok: MAP_BUFFER_EX's kind
+ok: its remap of the kind alone (handle 0)
+ok: the kinds, the memory kept, pitch where nothing is mapped
+ok: UNMAP_BUFFER: pitch again
+ok: REMAP in big pages, a bad handle skipped
+ok: REMAP with handle 0 unmaps
+ok: GET_VA_REGIONS: the big-page region starts where the allocator does
+ok: ALLOC_AS_EX: 0 is 128K big pages
+ok: ALLOC_AS_EX: 64K
+ok: a 128 MiB..768 GiB space with no big-page split
+ok: a GPU mapping pins the handle: FREE reports no memory
+ok: UNMAP_BUFFER of the last mapping ends it
+
+---- nvhost-ctrl (test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds)
+ok: SYNCPT_INCR, SYNCPT_READ
+ok: an id past the table is refused
+ok: an async wait arms the slot and answers Timeout
+ok: the event value names the slot and the syncpoint
+ok: UNREGISTER disarms
+ok: an unregistered slot is not signaled
+ok: a wait for 4
+ok: CLEAR_WAIT cancels with no signal
+ok: and a later increment signals nothing
+ok: the event used again waits for the new value
+ok: which the increment signals
+ok: CLEAR_WAIT clears a signaled event
+ok: GET_CONFIG finds no setting
+ok: each ctrl fd has slots of its own
+ok: two waits on slot 0 of two fds
+ok: one increment signals the first only
+ok: polling the other's fence leaves its wait and this fd's signal
+ok: a poll does not arm
+ok: the next increment signals the other
+ok: its slots go with it
+
+---- nvhost-gpu (test_ioctl2)
+ok: SUBMIT_GPFIFO_EX: three entries, FenceIncrement
+ok: the fence promises the host's two increments
+ok: the channel ran the job (the test's entries, ScarletNX's, have no words), the increments made
+ok: two entries
+nvdrv: SUBMIT_GPFIFO of 3 entries in a buffer of 1
+ok: the count cut to what the second input holds
+ok: FenceWait: the job waits for the fence first, the ioctl returns at once
+ok: IncrementWithValue with FenceIncrement: the fence promises all five
+
+---- nvhost-ctrl-gpu (test_ioctl3)
+ok: GET_CHARACTERISTICS through Ioctl3: GM20B in the second output
+ok: the first output: the size, the address left, the characteristics
+ok: a second output of 0x10 bytes
+ok: Ioctl2's second buffer is an input: nothing written to it
+ok: VSMS_MAPPING: {gpc, tpc} of each SM in its own buffer and the second output
+ok: ZBC_GET_ACTIVE_SLOT_MASK
+ok: GET_GPU_TIME's ticks of 16014034169 ns
+
+---- a pushbuffer through a second channel
+ok: SUBMIT_GPFIFO: the fence promises three, the stream's one and the host's two, and the syncpoint reaches it
+
+---- QueryEvent, Close
+ok: QueryEvent: a ctrl slot, a channel's event
+ok: Close and an ioctl of an fd not open answer 8
+
+---- waits, the syncpoint limit
+ok: SYNCPT_WAITEX reached: the value back at 12
+ok: not reached, no time: Timeout
+nvdrv: a syncpoint wait with a timeout is answered Timeout at once: the kit cannot block an IPC request
+ok: not reached with a timeout: Timeout at once, counted
+nvdrv: all 108 syncpoints are in use (NVIDIA's stream library has room for 128 ids): a GPU channel gets none
+ok: each channel its own syncpoint, 20 to 127, then none
+[exit 0]

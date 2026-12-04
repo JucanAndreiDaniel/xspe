@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc sys/horizon/service/nvdrv.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -3200,3 +3200,94 @@
   :fallback "stub_ok"
   :commands
   ())
+
+(defipc-interface "nns::nvdrv::INvDrvServices"
+  :services (("nvdrv" #x767264766E) ("nvdrv:a" #x613A767264766E) ("nvdrv:s" #x733A767264766E) ("nvdrv:t" #x743A767264766E))
+  :fallback "stub_ok"
+  :commands
+  ((0 open "Open" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (path "path" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)
+     (fd "fd" :out :int :size 4 :signed 0 :offset 0)
+     (error "error" :out :int :size 4 :signed 0 :offset 4)))
+   (1 ioctl "Ioctl" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (request "request" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (in "in" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (out "out" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (2 close "Close" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (3 initialize "Initialize" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 2 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (transfer-memory-size "transfer_memory_size" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (process "process" :in :handle :move 0 :index 0)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 1)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (4 query-event "QueryEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (event-id "event_id" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (5 map-shared-mem "MapSharedMem" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (nvmap-handle "nvmap_handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (6 get-status "GetStatus" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 36
+    :args (
+     (status "status" :out :bytes :size 32 :align 4 :offset 0 :type "nns::nvdrv::NvDrvStatus")
+     (error "error" :out :int :size 4 :signed 0 :offset 32)))
+   (7 set-aruid-without-check "SetAruidWithoutCheck" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (aruid "aruid" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::applet::AppletResourceUserId")
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (8 set-aruid "SetAruid" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (9 dump-status "DumpStatus" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (10 initialize-devtools "InitializeDevtools" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 4
+    :args (
+     (size "size" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (transfer-memory "transfer_memory" :in :handle :move 0 :index 0)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (11 ioctl2 "Ioctl2" :stub 0 :unsorted 0
+    :pid 0 :na 2 :nb 1 :nx 2 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (request "request" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (in "in" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (inline-in "inline_in" :in :buffer :list :auto-in :index 1 :index2 1 :attr #x21 :fixed-size #x0 :element 1)
+     (out "out" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (12 ioctl3 "Ioctl3" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 2 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (fd "fd" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (request "request" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (in "in" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 1)
+     (out "out" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 1)
+     (inline-out "inline_out" :in :buffer :list :auto-out :index 1 :index2 1 :attr #x22 :fixed-size #x0 :element 1)
+     (error "error" :out :int :size 4 :signed 0 :offset 0)))
+   (13 set-graphics-firmware-memory-margin-enabled "SetGraphicsFirmwareMemoryMarginEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (enabled "enabled" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))))

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Horizon's services (README.md), in load order: their DEFSERVICE bodies on the
-# IPC area's interface table, after the storage of fsp-srv (../fs). hooks.lisp
+# IPC area's interface table, after the storage of fsp-srv (../fs). nvdrv
+# drives the GPU's channels of src/isa/maxwell (a guest ISA of the Switch,
+# loaded before the machine's areas; the tests put XSPE_MAXWELL first). hooks.lisp
 # comes last. ipc/files.cmake includes this file before its
 # dispatch.lisp, which makes each interface's dispatch from the bodies.
 include(${CMAKE_CURRENT_LIST_DIR}/../fs/files.cmake)
@@ -14,4 +16,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/am.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hidlay.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hid.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvmem.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvdrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hooks.lisp)

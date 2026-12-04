@@ -33,7 +33,8 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
         nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc
         --root ${PROJECT_SOURCE_DIR}/src sys/horizon/service/fs.swipc sys/horizon/service/time.swipc
         sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc
-        sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc CACHE INTERNAL "")
+        sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc
+        sys/horizon/service/nvdrv.swipc CACHE INTERNAL "")
     # the nn hooks (tools/hookgen) from ScarletNX's hooks.hook
     add_subdirectory(${PROJECT_SOURCE_DIR}/tools/hookgen)
     set(XSPE_HOOKGEN_ARGS --root ${XSPE_SCARLETNX_DIR}/src nx/nn/hooks.hook CACHE INTERNAL "")
