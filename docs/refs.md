@@ -253,7 +253,8 @@ they belong to.
 - **[PS2TEK]** psi-rockin, *ps2tek*, https://github.com/psi-rockin/ps2tek,
   commit `1c9166066c3ab9ad089a4d12088acaa9476df4b6` (`index.html`):
   the PS2's memory maps (EE, IOP), registers, DMAC, GIF, VIF, SIF, and
-  "IOP Timers" (the IOP's six root counters: src/sys/ps2/iopcnt.lisp).
+  "IOP Timers" (the IOP's six root counters: src/sys/ps2/iopcnt.lisp),
+  "SIO2 Registers" and "IOP DMA" (src/sys/ps2/sio2.lisp, iopcpu.lisp).
 
 ### AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)
 
@@ -1116,7 +1117,11 @@ code is never translated or copied. Cite the file and the commit.
   `iop/system/sysmem/src/sysmem.c`; `iop/system/modload/src/modload.c`;
   `iop/system/dmacman/src/dmacman.c`; `iop/system/timrman/src/timrman.c`
   and `include/timrman.h` (the counters' table and clock rates);
-  `iop/system/vblank/src/vblank.c`; `iop/cdvd/cdvdman/src/cdvdman.c`; the
+  `iop/system/vblank/src/vblank.c`; `iop/cdvd/cdvdman/src/cdvdman.c`;
+  `iop/sio/sio2man/src/sio2man.c` and `iop/sio/mx4sio_bd/src/sio2regs.h`
+  (the SIO2's registers and sio2man's steps),
+  `iop/memorycard/mcman/src/mcsio2.c` and `iop/input/padman/src/sio2Cmds.c`
+  (how the card's and the pads' transfers are laid out); the
   headers of each library's exports under `iop/system/*/include`,
   `iop/security/secrman/include/secrman.h` and
   `iop/cdvd/cdvdman/include/cdvdman.h`.

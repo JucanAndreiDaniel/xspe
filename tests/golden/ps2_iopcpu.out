@@ -20,6 +20,6 @@ ok a line with no handler: acknowledged, the mask kept, counted
 ok a handler returning 0: its line masked after it
 ok a handler returning 1: its line on again
 ok channel 11's MADR and BCR, DPCR2, channel 2's MADR: kept
-iop: DMA channel 11 started: no device takes it yet, it stays started (said once)
-ok channel 11 started with no device to take it: it stays started, said
+iop: DMA channel 8 started: no device takes it yet, it stays started (said once)
+ok channel 8 (DEV9) started with no device to take it: it stays started, said
 [exit 0]

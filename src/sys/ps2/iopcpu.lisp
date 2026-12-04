@@ -17,9 +17,9 @@
 ;;;;               gives it and clears it). The CPU's Cause.IP2 is
 ;;;;               I_STAT & I_MASK /= 0 with I_CTRL set. The DMA controller's
 ;;;;               registers, kept (IOP-DMA-WRITE); the root counters
-;;;;               (iopcnt.lisp). Other registers read 0 and keep nothing:
-;;;;               counted, and said at --log 1 (TODO: SIF, SIO2, SPU2, CDVD,
-;;;;               each with its step)
+;;;;               (iopcnt.lisp); the SIO2 (sio2.lisp). Other registers read 0
+;;;;               and keep nothing: counted, and said at --log 1 (TODO: SIF,
+;;;;               SPU2, CDVD, each with its step)
 ;;;;   #x1FC00000  the boot ROM: absent (the kernel is HLE), reads 0
 ;;;;
 ;;;; Both CPUs use src/isa/mips's one bus: *IOP-BUS* (mem.lisp) is 1 while
@@ -170,15 +170,50 @@
         ((= p #x1F8015F0) 64)
         (t 65)))
 
+(defun iop-dma-irq-update ()
+  "DICR's master flag (bit 31): its bus error, or its master enable (23) with a channel's flag in DICR or DICR2; its
+   rise sends line 3 to the interrupt controller, unless DMACINTEN's bit 1 holds DMA interrupts back"
+  (let* ((d (aref *iop-dma* 29)) (was (logbitp 31 d))
+         (m (or (logbitp 15 d)
+                (and (logbitp 23 d)
+                     (or (/= (logand d #x7F000000) 0) (/= (logand (aref *iop-dma* 61) #x3F000000) 0))))))
+    (setf (aref *iop-dma* 29) (if m (logior d #x80000000) (logand d #x7FFFFFFF)))
+    (when (and m (not was) (not (logbitp 1 (aref *iop-dma* 63))))
+      (iop-intc-raise 3)))
+  nil)
+
+(defun iop-dma-done (ch)
+  "channel CH's transfer done: its CHCR's start bit clear, its flag raised in DICR or DICR2 when its interrupt is
+   enabled there"
+  (declare (type (unsigned-byte 32) ch))
+  (let ((c (if (< ch 7) (+ (* 4 ch) 2) (+ 32 (* 4 (- ch 7)) 2))))
+    (setf (aref *iop-dma* c) (logand (aref *iop-dma* c) (lognot #x1000000)))
+    (if (< ch 7)
+        (when (logbitp (+ 16 ch) (aref *iop-dma* 29))
+          (setf (aref *iop-dma* 29) (logior (aref *iop-dma* 29) (ash 1 (+ 24 ch)))))
+        (when (logbitp (+ 16 (- ch 7)) (aref *iop-dma* 61))
+          (setf (aref *iop-dma* 61) (logior (aref *iop-dma* 61) (ash 1 (+ 24 (- ch 7))))))))
+  (iop-dma-irq-update)
+  nil)
+
 (defun iop-dma-write (i v)
   (declare (type (unsigned-byte 32) i v))
-  (setf (aref *iop-dma* i) v)
+  (case i
+    ;; DICR, DICR2: a 1 written to a channel's flag clears it ([PS2TEK] "IOP DMA"); DICR.31 is computed
+    (29 (setf (aref *iop-dma* 29) (logior (logand v #x00FFFFFF) (logand (aref *iop-dma* 29) #x7F000000 (lognot v))))
+        (iop-dma-irq-update))
+    (61 (setf (aref *iop-dma* 61) (logior (logand v #xC0FFFFFF) (logand (aref *iop-dma* 61) #x3F000000 (lognot v))))
+        (iop-dma-irq-update))
+    (t (setf (aref *iop-dma* i) v)))
   ;; a CHCR with its start bit (24): channels 0-6 at words 2, 6 ... 26, 7-12 at 34, 38 ... 54
   (when (and (logbitp 24 v) (= (logand i 3) 2) (/= i 30) (< i 64))
     (let ((ch (if (< i 32) (ash i -2) (+ 7 (ash (- i 32) -2)))))
-      (unless (logbitp ch *iop-dma-said*)
-        (setq *iop-dma-said* (logior *iop-dma-said* (ash 1 ch)))
-        (say 1 "iop: DMA channel " (udec ch) " started: no device takes it yet, it stays started (said once)"))))
+      (case ch
+        (11 (sio2-dma-in))
+        (12 (sio2-dma-out))
+        (t (unless (logbitp ch *iop-dma-said*)
+             (setq *iop-dma-said* (logior *iop-dma-said* (ash 1 ch)))
+             (say 1 "iop: DMA channel " (udec ch) " started: no device takes it yet, it stays started (said once)"))))))
   nil)
 
 (defun iop-io-read32 (p)
@@ -191,6 +226,7 @@
     (t (let ((i (iop-dma-index p)) (c (icnt-index p)))
          (cond ((< i 65) (aref *iop-dma* i))
                ((< c 6) (icnt-read c (logand p 15)))
+               ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-read32 p))
                (t (iop-io-unmodelled p 0) 0))))))
 
 (defun iop-io-write32 (p v)
@@ -203,6 +239,7 @@
     (t (let ((i (iop-dma-index p)) (c (icnt-index p)))
          (cond ((< i 65) (iop-dma-write i v))
                ((< c 6) (icnt-write c (logand p 15) v))
+               ((and (>= p #x1F808200) (< p #x1F808284)) (sio2-write32 p v))
                (t (iop-io-unmodelled p 1))))))
   nil)
 
@@ -407,6 +444,7 @@
   (dotimes (i 65) (setf (aref *iop-dma* i) 0))
   (dotimes (i 32) (setf (aref *iop-intr-func* i) 0))
   (icnt-reset)
+  (sio2-reset)
   ;; the exception vector, #x80000080: j #x1000; nop
   (iop-bus-write 32 #x80 (logior #x08000000 (ash +iop-trap-exception+ -2)))
   (iop-bus-write 32 #x84 0)

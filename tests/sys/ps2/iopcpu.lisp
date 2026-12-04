@@ -124,8 +124,9 @@
   (check "channel 11's MADR and BCR, DPCR2, channel 2's MADR: kept"
          (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801570) (iop-io-read32 #x1F8010A0))
          '(#x12345 #x40010 #x8000 7))
-  (iop-io-write32 #x1F801548 #x01000201)
-  (check "channel 11 started with no device to take it: it stays started, said" (iop-io-read32 #x1F801548) #x01000201)
+  (iop-io-write32 #x1F801518 #x01000201)
+  (check "channel 8 (DEV9) started with no device to take it: it stays started, said" (iop-io-read32 #x1F801518)
+         #x01000201)
   nil)
 
 (iopcpu-main)

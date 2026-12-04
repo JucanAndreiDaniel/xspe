@@ -1,8 +1,8 @@
 ok sceSetSliceDMA(11, addr, 16, 4, to the device): 1
 ok MADR, BCR, CHCR
 ok to memory: CHCR #x40000200
-iop: DMA channel 11 started: no device takes it yet, it stays started (said once)
-ok sceStartDMA: CHCR's bit 24
+iop: DMA channel 8 started: no device takes it yet, it stays started (said once)
+ok sceStartDMA (channel 8, DEV9, no device here): CHCR's bit 24
 ok the OTC (6) has no slice: 0
 ok priority 5 and enabled: DPCR2's nibble 4
 ok disabled

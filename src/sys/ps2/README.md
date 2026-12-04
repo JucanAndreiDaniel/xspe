@@ -24,6 +24,7 @@ needed or read.
 | `iopk.lisp` | the IOP's kernel as HLE: its libraries (loadcore, sysclib, intrman, sysmem, stdio with printf), IRX modules loaded, relocated, their imports linked (to a kernel trap, or to a module's registered export table, as loadcore.c links), their entry run as modload runs it (a thread of priority 8), sysmem's blocks |
 | `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
 | `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits), a bank of src/dev/rcnt: their clocks and prescales, gates and interrupt lines; each with its event cycle; counter 5 is the kernel's timer |
+| `sio2.lisp` | the IOP's SIO2, the pads' and memory cards' serial port: its registers, the queue of transfers run on its start, bytes by PIO or by the DMA channels 11 and 12 (a block a transfer), the end's interrupt; the ports' devices |
 | `iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
 | `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap) and event flags (thevent), as ps2sdk's threadman describes them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
@@ -74,7 +75,8 @@ intrman, sysmem, stdio, sifcmd's RPC servers, sifman, dmacman, vblank,
 thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
 them is described: the interrupt controller, the DMA controller's
 registers (no device takes a transfer yet: said once per channel), the
-six root counters (`iopcnt.lisp`), whose counter 5 is the kernel's
+the SIO2 and its DMA channels (`sio2.lisp`), the six root counters
+(`iopcnt.lisp`), whose counter 5 is the kernel's
 timer, as threadman takes it at boot. A module importing a library the
 kernel has not does not load (-200, said); the memory card's modules
 (mcman, mcserv) stay the HLE's. Until a game's module runs there, the
