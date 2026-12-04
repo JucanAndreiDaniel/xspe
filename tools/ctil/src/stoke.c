@@ -300,9 +300,9 @@ uint32_t ctil_stoke_cost(const struct ctil_stoke_cfg *cfg,
 	perf = ctil_stoke_perf(p, cfg->len, cfg->width, cfg->op_cost, live_n_out);
 	if (d > 0u) {
 		uint32_t nt = (cfg->nt > 0) ? (uint32_t)cfg->nt : 1u;
-		/* Normalize distance per test point so Metropolis acceptance stays well-tempered
-		 * regardless of test count nt, while keeping every dist==0 program strictly
-		 * cheaper than any dist>0 program (the 8-unit offset cancels between dist>0 states). */
+		/* Per-test distance keeps Metropolis well-tempered across nt; the 8-unit barrier
+		 * cancels between dist>0 states and favors dist==0 over dist>0 while perf diff
+		 * stays below 8 units + ceil(d*unit/nt) (best-program selection requires dist==0). */
 		d_ticks = (8u * CTIL_ST_COST_UNIT) + ((d * CTIL_ST_COST_UNIT + nt - 1u) / nt);
 	}
 	if (dist_out != NULL)

@@ -80,7 +80,7 @@ struct ctil_stoke_cfg {
 	uint64_t seed;
 	int bmi1;           /* 1 = include ANDN/BLSR/BLSI/BLSMSK */
 	int cmp_ops;        /* 1 = include LTU/LTS/EQ/SEL */
-	int has_start;      /* 1 = start_prog seeds even-numbered chains */
+	int has_start;      /* 1 = start_prog seeds chain 0 */
 	struct ctil_stoke_prog start_prog;
 
 	uint32_t op_cost[ST_SO_N];  /* per-op cost in CTIL_ST_COST_UNIT (1/64) ticks */
