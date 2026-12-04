@@ -309,7 +309,8 @@ L parse_body(L body, L *decls, L *doc)
 		*doc = NIL;
 	for (;;) {
 		if (CONSP(body) && CONSP(CAR(body)) && CAR(CAR(body)) == S_DECLARE) {
-			d = cons(CAR(body), d);
+			if (decls)
+				d = cons(CAR(body), d);
 			body = CDR(body);
 			continue;
 		}
