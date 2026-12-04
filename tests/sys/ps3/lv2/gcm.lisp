@@ -182,3 +182,14 @@
        (list t t #x12340))
 
 (format t "gcm: ~D commands, ~D flips~%" (rsx-commands *gcm-rsx*) (rsx-flips *gcm-rsx*))
+
+;;; the system mode: with CELL_GCM_SYSTEM_MODE_IOMAP_512MB the IO space is 512 MiB; a new init keeps the mode
+(check "system mode 512 MiB" (gcm "cellGcmInitSystemMode" 1) cell_ok)
+(check "init again" (gcm "_cellGcmInitBody" (+ *m* #x700) #x10000 #x100000 *io*) cell_ok)
+(check "max io at 512 MiB" (hexs (gcm "cellGcmGetMaxIoMapSize")) "20000000")
+(check "map past 256 MiB" (gcm "cellGcmMapEaIoAddress" #x50000000 #x18000000 #x100000) cell_ok)
+(check "the RSX sees it" (hexs (rsx-io *gcm-rsx* #x18000010)) "50000010")
+(check "map past 512 MiB" (gcm "cellGcmMapEaIoAddress" #x50100000 #x20000000 #x100000) cell_gcm_error_failure)
+(check "system mode with unknown bits" (gcm "cellGcmInitSystemMode" #x12) cell_ok)
+(check "max io at 256 MiB" (hexs (gcm "cellGcmGetMaxIoMapSize")) "10000000")
+(check "map past 256 MiB, refused" (gcm "cellGcmMapEaIoAddress" #x50200000 #x19000000 #x100000) cell_gcm_error_failure)

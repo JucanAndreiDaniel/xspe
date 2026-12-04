@@ -55,4 +55,14 @@ ok the next call waits for it
 ok the game creates a thread
 ok the next call runs beside it
 gcm: 15338 commands, 6 flips
+ok system mode 512 MiB
+ok init again
+ok max io at 512 MiB
+ok map past 256 MiB
+ok the RSX sees it
+ok map past 512 MiB
+gcm: cellGcmInitSystemMode: mode 0000000000000012 has bits past CELL_GCM_SYSTEM_MODE_IOMAP_512MB (1), which are not modelled; the IO space is 256 MiB
+ok system mode with unknown bits
+ok max io at 256 MiB
+ok map past 256 MiB, refused
 [exit 0]

@@ -51,7 +51,7 @@
 (defconstant rsx-local-base #xC0000000)
 (defconstant rsx-local-size #x0F900000)
 (defconstant gcm-segment #x8000)          ; the default command buffer's segments: 32 KiB
-(defconstant gcm-io-pages 256)            ; IO space for main memory: 256 MiB
+(defconstant cell_gcm_system_mode_iomap_512mb 1)
 (defconstant gcm-label-area #x9400)       ; 256 labels, then 2048 reports at +#x1400
 (defconstant gcm-report-main #x0E000000)  ; IO offset of the main-memory reports
 (defconstant lv2-rsx-control #x40100040)  ; put, get, ref in LV2's DMA control area
@@ -118,6 +118,18 @@
 (defparameter *gcm-last-flip-time* 0)
 (defparameter *gcm-last-vblank-time* 0)  ; the clock at the last vblank (cellGcmGetLastSecondVTime)
 (defparameter *gcm-trace* 0)
+
+;; cellGcmInitSystemMode's mode, which a game sets before cellGcmInit and
+;; which a new cellGcmInit keeps. RPCS3's Modules/cellGcmSys.cpp keeps it
+;; and names the IO space it stands for: 256 MiB, or 512 MiB with
+;; CELL_GCM_SYSTEM_MODE_IOMAP_512MB (rpcs3/Emu/RSX/gcm_enums.h) [RPCS3]
+;; (facts only). Here it is the limit of every check of the IO space.
+(declaim (type (unsigned-byte 64) *gcm-system-mode*))
+(defparameter *gcm-system-mode* 0)
+
+(defun gcm-io-pages ()
+  "the IO space for main memory, in MiB"
+  (if (logtest *gcm-system-mode* cell_gcm_system_mode_iomap_512mb) 512 256))
 
 (defun gcm-reset ()
   (rsx-reset *gcm-rsx*)
@@ -316,7 +328,7 @@
   (cond ((or (= context 0) (= io-address 0)) cell_gcm_error_failure)
         ((or (/= (logand io-address #xFFFFF) 0) (/= (logand io-size #xFFFFF) 0) (< cmd-size gcm-segment))
          cell_gcm_error_invalid_alignment)
-        ((> io-size (ash gcm-io-pages 20)) cell_gcm_error_invalid_value)
+        ((> io-size (ash (gcm-io-pages) 20)) cell_gcm_error_invalid_value)
         (t
          (gcm-reset)
          (let ((r *gcm-rsx*))
@@ -459,11 +471,11 @@
 
 (defhle "cellGcmSys" "cellGcmGetMaxIoMapSize" ()
   (:returns u32)
-  (- (ash gcm-io-pages 20) *gcm-reserved*))
+  (- (ash (gcm-io-pages) 20) *gcm-reserved*))
 
 (defhle "cellGcmSys" "cellGcmReserveIoMapSize" ((size u32))
   (cond ((/= (logand size #xFFFFF) 0) cell_gcm_error_invalid_alignment)
-        ((> (+ size *gcm-reserved*) (ash gcm-io-pages 20)) cell_gcm_error_invalid_value)
+        ((> (+ size *gcm-reserved*) (ash (gcm-io-pages) 20)) cell_gcm_error_invalid_value)
         (t (setq *gcm-reserved* (+ *gcm-reserved* size)) cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmUnreserveIoMapSize" ((size u32))
@@ -475,7 +487,7 @@
   (declare (type (unsigned-byte 32) ea io size))
   (cond ((or (= size 0) (/= (logand ea #xFFFFF) 0) (/= (logand io #xFFFFF) 0) (/= (logand size #xFFFFF) 0))
          cell_gcm_error_failure)
-        ((or (= *gcm-control* 0) (> (+ (ash io -20) (ash size -20)) gcm-io-pages)) cell_gcm_error_failure)
+        ((or (= *gcm-control* 0) (> (+ (ash io -20) (ash size -20)) (gcm-io-pages))) cell_gcm_error_failure)
         (t (gcm-map ea io size) cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmMapEaIoAddress" ((ea u32) (io u32) (size u32))
@@ -490,7 +502,7 @@
   (gcm-trace "cellGcmMapMainMemory" ea size)
   (if (or (= size 0) (/= (logand ea #xFFFFF) 0) (/= (logand size #xFFFFF) 0) (= *gcm-control* 0))
       cell_gcm_error_failure
-      (let ((pages (ash size -20)) (limit (- gcm-io-pages (ash *gcm-reserved* -20))))
+      (let ((pages (ash size -20)) (limit (- (gcm-io-pages) (ash *gcm-reserved* -20))))
         (dotimes (io limit cell_gcm_error_no_io_page_table)
           (when (and (<= (+ io pages) limit) (gcm-io-free-p io pages))
             (gcm-map ea (ash io 20) size)
@@ -767,8 +779,17 @@
   (:returns u32)
   (gcm-tiled-pitch size))
 
+;; the bits past CELL_GCM_SYSTEM_MODE_MASK (1) have no meaning here: said
+(defhle "cellGcmSys" "cellGcmInitSystemMode" ((mode u64))
+  (gcm-trace "cellGcmInitSystemMode" mode)
+  (setq *gcm-system-mode* mode)
+  (when (/= (logand mode #xFFFFFFFFFFFFFFFE) 0)
+    (lib:say 0 "gcm: cellGcmInitSystemMode: mode " (hex mode 16) " has bits past CELL_GCM_SYSTEM_MODE_IOMAP_512MB"
+             " (1), which are not modelled; the IO space is " (udec (gcm-io-pages)) " MiB"))
+  cell_ok)
+
 (defhle-todo "cellGcmSys"
-  "cellGcmInitSystemMode" "cellGcmTerminate" "cellGcmGetNotifyDataAddress"
+  "cellGcmTerminate" "cellGcmGetNotifyDataAddress"
   "cellGcmDumpGraphicsError" "cellGcmSortRemapEaIoAddress" "cellGcmInitCursor"
   "cellGcmSetCursorPosition" "cellGcmSetCursorDisable" "cellGcmSetCursorEnable" "cellGcmUpdateCursor"
   "cellGcmSetCursorImageOffset" "cellGcmGetDisplayBufferByFlipIndex")

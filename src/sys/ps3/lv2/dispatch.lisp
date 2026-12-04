@@ -246,7 +246,8 @@
         *hle-unbound-count* 0
         *prx-scratch* 0
         *pad-max-connect* 0
-        *process-sdk-version* #xFFFFFFFF)
+        *process-sdk-version* #xFFFFFFFF
+        *gcm-system-mode* 0)
   (arena-reset *user-arena*)
   (arena-reset *sys-arena*)
   (arena-reset *stack-arena*)

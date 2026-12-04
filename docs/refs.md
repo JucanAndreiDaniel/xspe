@@ -1503,6 +1503,10 @@ code is never translated or copied. Cite the file and the commit.
   * `sys_get_random_number`'s size limit (src/sys/ps3/lv2/prx4user.lisp):
     `Modules/sysPrxForUser.cpp`, `sysPrxForUser.h`
     (`RANDOM_NUMBER_MAX_SIZE`).
+  * `cellGcmInitSystemMode` (src/sys/ps3/lv2/gcmsys.lisp):
+    `Modules/cellGcmSys.cpp` (the mode kept, the IO space of 256 or 512
+    MiB it names), `rpcs3/Emu/RSX/gcm_enums.h`
+    (`CELL_GCM_SYSTEM_MODE_IOMAP_512MB`).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes
