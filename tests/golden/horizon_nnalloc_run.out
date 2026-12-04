@@ -1,0 +1,18 @@
+hooks: 7 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+sites                                        0000000007
+  no original                                0000000000
+stop                                         0000000006
+malloc(100)                                  window + 10
+realloc of it to 5000                        window + 2000
+  its byte 3                                 0000000003
+calloc(10, 8)                                window + 10
+  its first 8 bytes                          0000000000
+posix_memalign(64, 100)                      window + 5040
+  its result                                 0000000000
+strdup("hook")                               window + 5110
+  its byte 3                                 000000006B
+malloc(80) after the calloc block's free     window + 10
+free's own code ran for a foreign pointer    0000000001
+blocks freed twice                           0000000001
+pointers in the window of no block           0000000000
+[exit 0]
