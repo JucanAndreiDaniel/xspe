@@ -187,7 +187,7 @@
 (defun rec-x86-at (form reg base disp imm)
   "form FORM with the memory operand [BASE + DISP], BASE a host register"
   (declare (type u32 form) (type u8 reg base) (type (signed-byte 32) disp) (type u64 imm))
-  (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg base 16 1 disp 0 imm))
+  (rec-emit-m form reg base (rec-no-index) 1 disp 0 imm)
   nil)
 
 (defun rec-patch-rel32 (at)
@@ -614,36 +614,39 @@
    is left; then straight on to the block its cell names when there is one, the guest's pc is
    its and it fits in what is left; else return, with the cell recorded for the run loop"
   (declare (type u32 n))
-  (rec-x86-at (x86-form-index 'mov.r64.r/m64) 1 4 0 0)                             ; rcx: the chain record
-  (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 0 n)                           ; total += n
-  (rec-x86-at (x86-form-index 'sub.r/m32.imm32) 0 1 4 n)                           ; left -= n
-  (rec-x86-at (x86-form-index 'add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
-  (rec-x86 (x86-form-index 'mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
-  (rec-x86-at (x86-form-index 'mov.r64.r/m64) 0 2 0 0)                             ; rax: its entry
-  (rec-x86 (x86-form-index 'test.r/m64.r64) 0 0 0 0)
-  (rec-x86 (x86-form-index 'je.rel32) 0 0 0 0)
-  (let ((none *rec-pos*) (short 0) (other 0))
-    (rec-x86-at (x86-form-index 'mov.r32.r/m32) 8 2 16 0)                         ; r8d: its length
-    (rec-x86-at (x86-form-index 'cmp.r/m32.r32) 8 1 4 0)                          ; left < length?
-    (rec-x86 (x86-form-index 'jb.rel32) 0 0 0 0)
-    (setq short *rec-pos*)
-    (rec-x86-at (x86-form-index 'mov.r64.r/m64) 8 2 8 0)                          ; r8: its guest pc
-    (rec-x86-ctx (if (= *rec-pc-bytes* 8) (x86-form-index 'cmp.r64.r/m64) (x86-form-index 'cmp.r32.r/m32))
-                 8 (rec-pc-off))
-    (rec-x86 (x86-form-index 'jne.rel32) 0 0 0 0)
-    (setq other *rec-pos*)
-    ;; the next block's entry takes the state and memory where a call would pass them
-    (rec-mov 7 (rec-reg :context))
-    (rec-mov 6 (rec-reg :membase))
-    (rec-x86-at (x86-form-index 'mov.r64.r/m64) 2 4 0 0)                         ; rdx: the chain record
-    (rec-emit-pops)
-    (rec-x86 (x86-form-index 'jmp.r/m64) 0 0 0 0)
-    (rec-patch-rel32 none)
-    (rec-patch-rel32 short)
-    (rec-patch-rel32 other)
-    (rec-x86-at (x86-form-index 'mov.r/m64.r64) 2 1 8 0)                          ; the cell, for the run loop
-    (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 0)                              ; n is in the total
-    (rec-emit-jmp *rec-exit*))
+  ;; linked blocks are x86-64 only (define-rec-guest :chain t)
+  (rec-host-case
+    :x86-64 (
+      (rec-x86-at (rec-form mov.r64.r/m64) 1 4 0 0)                             ; rcx: the chain record
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n
+      (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 n)                           ; left -= n
+      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
+      (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
+      (rec-x86-at (rec-form mov.r64.r/m64) 0 2 0 0)                             ; rax: its entry
+      (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      (let ((none *rec-pos*) (short 0) (other 0))
+        (rec-x86-at (rec-form mov.r32.r/m32) 8 2 16 0)                         ; r8d: its length
+        (rec-x86-at (rec-form cmp.r/m32.r32) 8 1 4 0)                          ; left < length?
+        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+        (setq short *rec-pos*)
+        (rec-x86-at (rec-form mov.r64.r/m64) 8 2 8 0)                          ; r8: its guest pc
+        (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-form cmp.r64.r/m64) (rec-form cmp.r32.r/m32))
+                     8 (rec-pc-off))
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq other *rec-pos*)
+        ;; the next block's entry takes the state and memory where a call would pass them
+        (rec-mov 7 (rec-reg :context))
+        (rec-mov 6 (rec-reg :membase))
+        (rec-x86-at (rec-form mov.r64.r/m64) 2 4 0 0)                         ; rdx: the chain record
+        (rec-emit-pops)
+        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0)
+        (rec-patch-rel32 none)
+        (rec-patch-rel32 short)
+        (rec-patch-rel32 other)
+        (rec-x86-at (rec-form mov.r/m64.r64) 2 1 8 0)                          ; the cell, for the run loop
+        (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)                              ; n is in the total
+        (rec-emit-jmp *rec-exit*))))
   nil)
 
 (defun rec-emit-prologue ()

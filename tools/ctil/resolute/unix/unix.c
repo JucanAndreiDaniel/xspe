@@ -1606,23 +1606,23 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	l = &code_links[cell];
 	if (entry == CODE_FULL) {
 		/* a new block's cell (the translation lock held): no thread reads it yet */
-		__atomic_store_n(&l->entry, 0, __ATOMIC_RELEASE);
-		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
-		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
-		__atomic_store_n(&l->taken, 0, __ATOMIC_RELEASE);
+		REC_ATOMIC_STORE(&l->entry, 0, __ATOMIC_RELEASE);
+		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->taken, 0, __ATOMIC_RELEASE);
 		return;
 	}
 	e = (uint64_t)(uintptr_t)(code_base + entry);
-	if (__atomic_load_n(&l->entry, __ATOMIC_ACQUIRE) == e)
+	if (REC_ATOMIC_LOAD(&l->entry, __ATOMIC_ACQUIRE) == e)
 		return;
-	if (__atomic_load_n(&l->taken, __ATOMIC_ACQUIRE) && __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) > 1)
+	if (REC_ATOMIC_LOAD(&l->taken, __ATOMIC_ACQUIRE) && REC_ATOMIC_LOAD(&code_runners, __ATOMIC_ACQUIRE) > 1)
 		return;
 	pthread_mutex_lock(&code_link_lock);
 	if (!(l->taken && code_runners > 1)) {
-		__atomic_store_n(&l->taken, 1, __ATOMIC_RELAXED);
-		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
-		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
-		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		REC_ATOMIC_STORE(&l->taken, 1, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
 	}
 	pthread_mutex_unlock(&code_link_lock);
 }
@@ -1644,7 +1644,7 @@ uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 	void *p = code_base + entry;
 	if (!code_runner) {
 		pthread_mutex_lock(&code_link_lock);
-		__atomic_store_n(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
+		REC_ATOMIC_STORE(&code_runners, code_runners + 1, __ATOMIC_RELEASE);
 		pthread_mutex_unlock(&code_link_lock);
 		code_runner = 1;
 	}
