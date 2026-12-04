@@ -51,7 +51,7 @@ foreach(f ${reader_rejects})
     get_filename_component(t ${f} NAME_WE)
     ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${f})
 endforeach()
-foreach(t basic package menv shadow native estack coerce)
+foreach(t basic package menv shadow native estack coerce exits)
     ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
     if(XSPE_ECL_ORACLE)
         add_test(NAME eval_${t}_ecl

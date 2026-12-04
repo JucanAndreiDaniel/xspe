@@ -76,7 +76,9 @@ enum { FR_BLOCK, FR_TAGBODY, FR_CATCH, FR_UNWIND };
 typedef struct frame {
 	jmp_buf jb;
 	int kind;
-	L tag;          /* block/tagbody: liveness cell; catch: catch tag */
+	L tag;          /* catch: catch tag */
+	L ents, ents_end; /* block/tagbody: the environment's conses holding its exit entries, newest first,
+			   * from ENTS down to ENTS_END (not included) */
 	struct frame *prev;
 	size_t sp;
 	L stk;          /* the evaluator's stack as a non-local exit to this frame leaves it */
@@ -102,21 +104,37 @@ static void continue_unwind(void)
 	longjmp(top_frame->jb, 1);
 }
 
-/* a liveness cell for lexical exit points: an integer object holding a
- * frame pointer while the frame is live, 0 after */
-static L mk_exit_cell(frame *f)
+/* A BLOCK's or a TAGBODY's exit entries: ((BLOCK-MARK . name) . live) and ((TAG-MARK . tag) . (live .
+ * body tail)), where live is T while the form runs and NIL once it is left. A closure that captures one
+ * shares it with the stack's environment (env_to_heap puts the heap copy in the stack's cons), so the
+ * form's end clears the flag it sees too. The entries are found through the environment's conses, never
+ * copied by hand: no heap object per exit point. */
+static L *exit_live(L entry, int kind)
 {
-	L c = obj_new(K_INT); /* a fresh cell: small integers are shared */
-	c->u.i.w[0] = (uint64_t)(uintptr_t)f;
-	return c;
+	return kind == FR_BLOCK ? &CDR(entry) : &CAR(CDR(entry));
 }
 
-static frame *cell_frame(L c, L form)
+static void exits_end(frame *f)
 {
-	frame *f = (frame *)(uintptr_t)c->u.i.w[0];
-	if (!f)
+	L e;
+	for (e = f->ents; e != f->ents_end; e = CDR(e))
+		*exit_live(CAR(e), f->kind) = NIL;
+}
+
+/* the frame of a live exit entry: from the newest frame down, through the frames a non-local exit to
+ * it leaves anyway */
+static frame *exit_frame(L entry, int kind, L form)
+{
+	frame *f;
+	L e;
+	if (*exit_live(entry, kind) == NIL)
 		ctil_error(form, "exit point is no longer active");
-	return f;
+	for (f = top_frame; f; f = f->prev)
+		if (f->kind == kind)
+			for (e = f->ents; e != f->ents_end; e = CDR(e))
+				if (CAR(e) == entry)
+					return f;
+	ctil_error(form, "internal: an exit point marked live has no frame running");
 }
 
 /* ---- environment helpers ------------------------------------------------- */
@@ -190,12 +208,14 @@ static L env_lookup_cell(L env, L sym)
 	return NULL;
 }
 
+/* the environment's cons whose entry (MARK . NAME) heads: its CAR is the entry as it is now, a closure
+ * made since the lookup having moved it to the heap */
 static L marked_lookup(L env, L mark, L name)
 {
 	for (; env != NIL; env = CDR(env)) {
 		L k = CAR(CAR(env));
 		if (CONSP(k) && CAR(k) == mark && CDR(k) == name)
-			return CDR(CAR(env));
+			return env;
 	}
 	return NULL;
 }
@@ -859,46 +879,48 @@ static L eval_let(L form, L env, L fenv, int seq)
 static L eval_block(L form, L env, L fenv)
 {
 	frame fr;
-	L name = car(CDR(form)), cell;
+	L name = car(CDR(form));
 	volatile L r = NIL;
 	fr.kind = FR_BLOCK;
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.stk = estk_top;
-	cell = mk_exit_cell(&fr);
-	fr.tag = cell;
+	fr.tag = NIL;
+	fr.ents_end = env;
+	fr.ents = estk_cons(estk_cons(estk_cons(S_BLOCK_MARK, name), T), env);
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
+		exits_end(&fr);
 		estk_release(fr.stk);
-		cell->u.i.w[0] = 0;
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
 	}
-	r = eval_body(CDR(CDR(form)), estk_cons(estk_cons(estk_cons(S_BLOCK_MARK, name), cell), env), fenv);
+	r = eval_body(CDR(CDR(form)), fr.ents, fenv);
 	top_frame = fr.prev;
+	exits_end(&fr);
 	estk_release(fr.stk);
-	cell->u.i.w[0] = 0;
 	return r;
 }
 
 static L eval_tagbody(L form, L env, L fenv)
 {
 	frame fr;
-	L body = CDR(form), p, cell;
+	L body = CDR(form), p;
 	L newenv = env, stk = estk_top;
 	volatile L start;
 	int idx = 0;
 	fr.kind = FR_TAGBODY;
 	fr.prev = top_frame;
 	fr.sp = sp;
-	cell = mk_exit_cell(&fr);
-	fr.tag = cell;
+	fr.tag = NIL;
 	for (p = body; CONSP(p); p = CDR(p), idx++)
 		if (!CONSP(CAR(p)))
-			newenv = estk_cons(estk_cons(estk_cons(S_TAG_MARK, CAR(p)), estk_cons(cell, p)), newenv);
+			newenv = estk_cons(estk_cons(estk_cons(S_TAG_MARK, CAR(p)), estk_cons(T, p)), newenv);
+	fr.ents = newenv;
+	fr.ents_end = env;
 	fr.stk = estk_top;
 	start = body;
 	top_frame = &fr;
@@ -907,7 +929,7 @@ static L eval_tagbody(L form, L env, L fenv)
 		unbind_to(fr.sp);
 		estk_release(fr.stk);
 		if (pending_target != &fr) {
-			cell->u.i.w[0] = 0;
+			exits_end(&fr);
 			continue_unwind();
 		}
 		start = CDR(pending_val); /* the body tail after the tag */
@@ -917,8 +939,8 @@ static L eval_tagbody(L form, L env, L fenv)
 		if (CONSP(CAR(p)))
 			eval(CAR(p), newenv, fenv);
 	top_frame = fr.prev;
+	exits_end(&fr);
 	estk_release(stk);
-	cell->u.i.w[0] = 0;
 	(void)pending_go;
 	mv_set = 0;
 	return NIL;
@@ -931,6 +953,7 @@ static L eval_catch(L form, L env, L fenv)
 	fr.kind = FR_CATCH;
 	fr.prev = top_frame;
 	fr.sp = sp;
+	fr.ents = fr.ents_end = NIL;
 	fr.tag = eval(car(CDR(form)), env, fenv);
 	fr.stk = estk_top;
 	top_frame = &fr;
@@ -967,6 +990,7 @@ static L eval_unwind_protect(L form, L env, L fenv)
 	fr.sp = sp;
 	fr.stk = estk_top;
 	fr.tag = NIL;
+	fr.ents = fr.ents_end = NIL;
 	top_frame = &fr;
 	if (setjmp(fr.jb)) {
 		frame *target = pending_target;
@@ -1126,19 +1150,19 @@ L eval(L form, L env, L fenv)
 		else if (op == S_BLOCK)
 			r = eval_block(form, env, fenv);
 		else if (op == S_RETURN_FROM) {
-			L cell = marked_lookup(env, S_BLOCK_MARK, car(CDR(form)));
+			L at = marked_lookup(env, S_BLOCK_MARK, car(CDR(form)));
 			L v;
-			if (!cell)
+			if (!at)
 				ctil_error(form, "RETURN-FROM unknown block");
 			v = CONSP(CDR(CDR(form))) ? eval(CAR(CDR(CDR(form))), env, fenv) : NIL;
-			throw_to(cell_frame(cell, form), v);
+			throw_to(exit_frame(CAR(at), FR_BLOCK, form), v);
 		} else if (op == S_TAGBODY)
 			r = eval_tagbody(form, env, fenv);
 		else if (op == S_GO) {
-			L t = marked_lookup(env, S_TAG_MARK, car(CDR(form)));
-			if (!t)
+			L at = marked_lookup(env, S_TAG_MARK, car(CDR(form)));
+			if (!at)
 				ctil_error(form, "GO to unknown tag");
-			throw_to(cell_frame(CAR(t), form), CDR(t));
+			throw_to(exit_frame(CAR(at), FR_TAGBODY, form), CDR(CDR(CAR(at))));
 		} else if (op == S_CATCH)
 			r = eval_catch(form, env, fenv);
 		else if (op == S_THROW)

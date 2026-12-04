@@ -1,0 +1,2 @@
+ctil: <src>/tests/eval/err_go_dead.lisp:<line>: exit point is no longer active: (GO A)
+[exit 1]

@@ -1,0 +1,13 @@
+loop 249500
+dolist 3
+go 100
+closure return OUT
+closure go 3
+two closures FIRST
+outer block OUT
+outer tagbody (2 END)
+value closes over 6
+kept ENDED
+kept reads 7
+unwind (1 (CLEANUP))
+[exit 0]
