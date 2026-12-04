@@ -24,8 +24,10 @@ if(CTIL_VULKAN_INCLUDE AND CTIL_VULKAN_LIB AND (CTIL_GLSLANG OR CTIL_GLSLC))
         VERBATIM)
     add_custom_target(ctil_stoke_spv_gen DEPENDS ${CTIL_STOKE_SPV} ${CTIL_STOKE_SPV_H})
     set(ctil_stoke_spv_deps ${CTIL_STOKE_SPV_H})
+    message(STATUS "ctil STOKE Vulkan backend: ON (headers=${CTIL_VULKAN_INCLUDE}, lib=${CTIL_VULKAN_LIB})")
 else()
     set(CTIL_STOKE_HAVE_VULKAN OFF CACHE INTERNAL "ctil STOKE Vulkan GPU backend enabled")
+    message(STATUS "ctil STOKE Vulkan backend: OFF (CTIL_VULKAN_INCLUDE=${CTIL_VULKAN_INCLUDE}, CTIL_VULKAN_LIB=${CTIL_VULKAN_LIB}, CTIL_GLSLANG=${CTIL_GLSLANG}, CTIL_GLSLC=${CTIL_GLSLC})")
 endif()
 
 add_executable(ctil

@@ -166,10 +166,12 @@ if(XSPE_STOKE_GPU)
     add_test(NAME ctil_stoke_gpu COMMAND $<TARGET_FILE:ctil_stoke_gpu>)
     set_tests_properties(ctil_stoke_gpu PROPERTIES RUN_SERIAL TRUE)
 else()
-    message(STATUS "ctil_stoke_gpu: not registered (pass -DXSPE_STOKE_GPU=ON on a system with a Vulkan compute device)")
+    message(STATUS "ctil_stoke_gpu: not registered (XSPE_STOKE_GPU is ${XSPE_STOKE_GPU}; pass -DXSPE_STOKE_GPU=ON on a system with a Vulkan compute device)")
 endif()
 if(CTIL_STOKE_HAVE_VULKAN AND XSPE_SPIRV_VAL)
     add_test(NAME ctil_stoke_spv_val COMMAND ${XSPE_SPIRV_VAL} ${CTIL_STOKE_SPV})
+else()
+    message(STATUS "ctil_stoke_spv_val: not registered (CTIL_STOKE_HAVE_VULKAN is ${CTIL_STOKE_HAVE_VULKAN}, XSPE_SPIRV_VAL is ${XSPE_SPIRV_VAL})")
 endif()
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}

@@ -43,7 +43,7 @@
                                (:reg isa.ppc::ra))
                             (:reg isa.ppc::ra)))))
   (multiple-value-bind (cand cost stats)
-      (stoke-optimize-expr bloated :width 64 :len 6 :steps 4000 :nchains 8
+      (stoke-optimize-expr bloated :width 64 :len 6 :steps 6000 :nchains 8
                                    :seed 424242 :bmi1 t :backend :cpu :reg-width 64)
     (let ((pr (and cand (prove-same bloated cand :reg-width 64))))
       (format t "stoke compress 4*ra: proved=~A live=1=~A cost<=64=~A~%"
@@ -78,7 +78,7 @@
         (cover bloated :i64 nil (make-hash-table :test 'equal))
       (let ((orig-cost (and orig-c (if *plan-cost* (funcall *plan-cost* orig-plan :i64) orig-c))))
         (multiple-value-bind (new-cost new-plan new-expr stats)
-            (stoke-cover bloated :width 64 :steps 4000 :nchains 8 :seed 424242
+            (stoke-cover bloated :width 64 :steps 6000 :nchains 8 :seed 424242
                                  :bmi1 t :backend :cpu :reg-width 64)
           (declare (ignore stats))
           (let* ((h (and new-plan (host-plan-expr new-plan host)))

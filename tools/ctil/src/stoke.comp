@@ -366,9 +366,14 @@ uint prog_cost(Ins prog[ST_MAXLEN], out uint dist_out, out uint perf_out, out ui
         if (bad) d += cfg.width;
     }
     uint perf = prog_perf(prog, live_n_out);
+    uint d_ticks = 0u;
+    if (d > 0u) {
+        uint nt = (cfg.nt > 0u) ? cfg.nt : 1u;
+        d_ticks = (8u * ST_COST_UNIT) + ((d * ST_COST_UNIT + nt - 1u) / nt);
+    }
     dist_out = d;
     perf_out = perf;
-    return d * ST_COST_UNIT + perf;
+    return d_ticks + perf;
 }
 
 void propose(inout Ins prog[ST_MAXLEN], inout uvec2 rng) {
@@ -478,7 +483,7 @@ void main() {
         best_prog[i] = zero_ins();
     }
 
-    if (cfg.has_start != 0u && (cid & 1u) == 0u) {
+    if (cfg.has_start != 0u && cid == 0u) {
         unpack_start(cur);
     } else {
         for (uint i = 0u; i < cfg.len; i++) {

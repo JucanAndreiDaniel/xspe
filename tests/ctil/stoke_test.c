@@ -73,7 +73,7 @@ static void test_run_and_shift_bad(void)
 		cfg.tout[0] = 0ULL; /* matches r==0, so only bad penalty contributes to dist */
 		ctil_stoke_cfg_prepare(&cfg);
 		total = ctil_stoke_cost(&cfg, &p, &dist, &perf, NULL);
-		check(dist == 32u && total == 32u * CTIL_ST_COST_UNIT + perf,
+		check(dist == 32u && total == (8u * CTIL_ST_COST_UNIT) + 32u * CTIL_ST_COST_UNIT + perf,
 		      "bad shift adds width penalty to distance");
 	}
 
@@ -246,7 +246,7 @@ static void test_synth_and_determinism(void)
 	/* 3. Optimization compression: bloated 5-op 4*x -> 1-op x << 2 */
 	ctil_stoke_cfg_defaults(&cfg, 64, 1);
 	cfg.len = 6;
-	cfg.steps = 4000u;
+	cfg.steps = 6000u;
 	cfg.nchains = 8u;
 	cfg.seed = 0x4242424212345678ULL;
 	cfg.has_start = 1;

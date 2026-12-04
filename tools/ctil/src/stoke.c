@@ -286,6 +286,7 @@ uint32_t ctil_stoke_cost(const struct ctil_stoke_cfg *cfg,
                          uint32_t *dist_out, uint32_t *perf_out, int *live_n_out)
 {
 	uint32_t d = 0u;
+	uint32_t d_ticks = 0u;
 	uint32_t perf;
 	int t;
 
@@ -297,11 +298,18 @@ uint32_t ctil_stoke_cost(const struct ctil_stoke_cfg *cfg,
 			d += (uint32_t)cfg->width;
 	}
 	perf = ctil_stoke_perf(p, cfg->len, cfg->width, cfg->op_cost, live_n_out);
+	if (d > 0u) {
+		uint32_t nt = (cfg->nt > 0) ? (uint32_t)cfg->nt : 1u;
+		/* Normalize distance per test point so Metropolis acceptance stays well-tempered
+		 * regardless of test count nt, while keeping every dist==0 program strictly
+		 * cheaper than any dist>0 program (the 8-unit offset cancels between dist>0 states). */
+		d_ticks = (8u * CTIL_ST_COST_UNIT) + ((d * CTIL_ST_COST_UNIT + nt - 1u) / nt);
+	}
 	if (dist_out != NULL)
 		*dist_out = d;
 	if (perf_out != NULL)
 		*perf_out = perf;
-	return (d * CTIL_ST_COST_UNIT) + perf;
+	return d_ticks + perf;
 }
 
 void ctil_stoke_pack_prog(const struct ctil_stoke_prog *p, uint32_t out[CTIL_ST_MAXLEN * 8])
@@ -527,7 +535,7 @@ void ctil_stoke_run_chain_cpu(const struct ctil_stoke_cfg *cfg, uint32_t cid,
 	memset(out, 0, sizeof *out);
 	memset(&cur, 0, sizeof cur);
 
-	if (cfg->has_start && (cid & 1u) == 0u) {
+	if (cfg->has_start && cid == 0u) {
 		cur = cfg->start_prog;
 	} else {
 		for (i = 0; i < cfg->len; i++) {
