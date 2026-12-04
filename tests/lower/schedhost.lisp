@@ -62,4 +62,10 @@
   ;; thread notifies it 20000 times: 20001 - 20000 + 60000
   (show-word "the guard's count with three SPUs" (run-program-g *cpu* 20000 20000 100000000))
   (show-stop)
-  (show-marks))
+  (show-marks)
+  ;; S (sputhrprg.lisp): an SPU thread group of two threads, each on its
+  ;; host thread, sending 2000 events each to a PPU thread at once:
+  ;; 2000 x 1000 + 2000 x 2000 + 2 x 1999000
+  (show-word "the group's events" (run-program-s *cpu* 2000 100000000))
+  (show-stop)
+  (show-program-s))

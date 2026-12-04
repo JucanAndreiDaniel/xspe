@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The Cell's SPUs run guest SPU programs (src/isa/spu, interpreted) for
-;;;; the HLE libraries that use them (cellSpurs, spurs.lisp). A pool slot
+;;;; the HLE libraries that use them (cellSpurs, spurs.lisp) and for the
+;;;; threads of SPU thread groups (sputhr.lisp). A pool slot
 ;;;; is one SPU context, its local store and MFC; the library that takes
 ;;;; one (SPU-ALLOC) loads it and starts it, and the scheduler runs every
 ;;;; running slot after each PPU slice, for as many instructions as the
@@ -44,6 +45,7 @@
 (defconstant spu-owner-none 0)
 (defconstant spu-owner-spurs 1)          ; a SPURS task (spurs.lisp)
 (defconstant spu-owner-job 2)            ; a job of a SPURS job chain (spursjob.lisp)
+(defconstant spu-owner-thread 3)         ; a thread of an SPU thread group (sputhr.lisp)
 
 (declaim (type (simple-array isa.spu:spu (8)) *spu*)
          (type (simple-array (unsigned-byte 8) (8)) *spu-state* *spu-owner*)
@@ -305,14 +307,16 @@
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 1) halted))
   (cond ((= (aref *spu-owner* slot) spu-owner-spurs) (spurs-spu-stop slot halted))
         ((= (aref *spu-owner* slot) spu-owner-job) (jc-spu-stop slot halted))
+        ((= (aref *spu-owner* slot) spu-owner-thread) (sputhr-spu-stop slot halted))
         (t nil)))
 
 (defun spu-owner-events (slot)
   "what SLOT's SPU wrote for its owner to see (the SPU events of a SPURS task or job)"
   (declare (type (unsigned-byte 32) slot))
-  (when (and (or (= (aref *spu-owner* slot) spu-owner-spurs) (= (aref *spu-owner* slot) spu-owner-job))
-             (/= (aref *spu-state* slot) spu-free))
-    (spurs-spu-events slot)))
+  (when (/= (aref *spu-state* slot) spu-free)
+    (cond ((or (= (aref *spu-owner* slot) spu-owner-spurs) (= (aref *spu-owner* slot) spu-owner-job))
+           (spurs-spu-events slot))
+          ((= (aref *spu-owner* slot) spu-owner-thread) (sputhr-spu-events slot)))))
 
 (defun spu-busy-p ()
   "T when an SPU runs (not blocked on a channel)"
@@ -327,6 +331,7 @@
   "run every running SPU for at most BUDGET instructions -> the most any ran"
   (declare (type (unsigned-byte 64) budget))
   (spurs-dispatch)
+  (sputhr-dispatch)
   (let ((most 0))
     (declare (type (unsigned-byte 64) most))
     (dotimes (i spu-max)
@@ -349,15 +354,16 @@
 ;;; ---- LV2 ------------------------------------------------------------------------------------------
 
 ;; The SPUs a process may use, and how many of them raw (RPCS3's sys_spu.cpp
-;; [RPCS3], facts only): at most 5 raw. The HLE makes no raw SPU and no SPU
-;; thread group, so no limit is ever in use and the call takes the new one.
+;; [RPCS3], facts only): at most 5 raw. The HLE makes no raw SPU and does not
+;; count the SPUs its thread groups use (sputhr.lisp), so the call takes the new one.
 (deflv2 169 "sys_spu_initialize" ((max-usable u32) (max-raw u32))
   (cond ((> max-raw 5) cell_einval)
         (t (setq *spu-max-raw* max-raw) cell_ok)))
 
 ;; sysPrxForUser keeps the SPU printf server's four callbacks (RPCS3's
 ;; sys_spu_.cpp [RPCS3], facts only); they are called when an SPU thread
-;; group or thread is attached, which the HLE never does.
+;; group or thread is attached (sys_spu_printf_attach_group and the others),
+;; which the HLE does not do yet.
 (defhle "sysPrxForUser" "_sys_spu_printf_initialize" ((agcb u32) (dgcb u32) (atcb u32) (dtcb u32))
   (setf (aref *spu-printf-cb* 0) agcb (aref *spu-printf-cb* 1) dgcb
         (aref *spu-printf-cb* 2) atcb (aref *spu-printf-cb* 3) dtcb)

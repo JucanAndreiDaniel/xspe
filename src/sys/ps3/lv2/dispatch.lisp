@@ -263,6 +263,7 @@
   (spurs-reset)
   (spurs-ef-reset)
   (prx-reset)
+  (sputhr-reset)
   (jc-reset)
   (sq-reset)
   (fsdir-reset) (game-reset) (audio-reset) (avconf-reset) (savedata-reset) (trophy-reset)

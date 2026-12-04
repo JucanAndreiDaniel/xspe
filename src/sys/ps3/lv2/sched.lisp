@@ -186,7 +186,7 @@
 
 ;; the host mode: each SPU of the pool is a unit of the machinery, on a host
 ;; thread of its own (spu.lisp, "The host mode")
-(defun os-units-dispatch () (spurs-dispatch))
+(defun os-units-dispatch () (spurs-dispatch) (sputhr-dispatch))
 (defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u)) (spu-runnable-p u))
 (defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u)) (spu-recheck-usec u))
 (defun os-unit-begin (u) (declare (type (unsigned-byte 32) u)) (spu-slot-before u))
@@ -197,6 +197,7 @@
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n))
   (setq *time-spu* (+ *time-spu* (aref *spu-run-us* u)))
   (spu-slot-after u n)
+  (sputhr-dispatch)                           ; an SPU thread that ended during the turn
   nil)
 
 (defun os-idle-run ()
@@ -307,6 +308,7 @@
                            ((= w wait-lwmutex) "lwmutex") ((= w wait-cond) "cond") ((= w wait-lwcond) "lwcond")
                            ((= w wait-sema) "semaphore") ((= w wait-rlock) "rwlock read") ((= w wait-wlock) "rwlock write")
                            ((= w wait-eflag) "event flag") ((= w wait-equeue) "event queue") ((= w wait-retry) "a retried call")
+                           ((= w wait-spu-group) "SPU thread group")
                            (t "?"))))
 
 (defun lv2-stall-body ()

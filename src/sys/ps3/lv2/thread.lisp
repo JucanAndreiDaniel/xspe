@@ -64,6 +64,7 @@
 (defconstant wait-eflag 10)               ; WARG0 bit pattern, WARG1 mode, WARG2 result ptr
 (defconstant wait-equeue 11)
 (defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
+(defconstant wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
 
 ;; LV2's own arrays by slot, beside the machinery's (src/sched/table.lisp)
 (declaim (type (simple-array ppu (64)) *thr-cpu*)

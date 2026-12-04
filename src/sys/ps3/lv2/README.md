@@ -34,11 +34,12 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `rtc.lisp` | cellRtc: the current clock, ticks and dates, time_t, weekdays |
 | `net.lisp` | sys_net (libnet) and cellNetCtl: no network, the state Disconnected |
 | `np.lisp` | sceNp and sceNpCommerce2: signed out of PSN (SCE_NP_MANAGER_STATUS_OFFLINE) |
-| `spu.lisp` | the SPU pool: SPU contexts (src/isa/spu, interpreted) the libraries start, run by the scheduler beside the PPU threads |
+| `spu.lisp` | the SPU pool: SPU contexts (src/isa/spu, interpreted) the libraries and the SPU thread groups start, run by the scheduler beside the PPU threads |
 | `codec.lisp` | the firmware's flashMP3.pic: an SPU ELF of ours whose entry stops into the HLE, which decodes the MP3 frame through the media layer (src/lib/media.lisp) into the caller's PCM area |
 | `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's side of LF queues (ANY2ANY and version 1) and SPURS queues, event flags a PPU thread waits on |
 | `spursjob.lisp` | cellSpurs job chains: the job manager's commands, guards, each job on an SPU of the pool |
 | `prx.lisp` | PRX modules a game loads: `_sys_prx_load_module` (480) and `_sys_prx_start_module` (481), sysPrxForUser's `sys_prx_load_module` and `sys_prx_start_module` (module_start through a tail call), the module table and the PRX arena's place, the linker of a started module's exports into the import stubs of the executable and of the other modules; the image itself is the loader's (`src/sys/ps3/loader/prx.lisp`) |
+| `sputhr.lisp` | SPU thread groups: create, initialize, start, terminate, join, destroy, the thread's exit status, the group's RUN event and the threads' SPU ports to event queues; each thread on an SPU of the pool, a group started when there is one for each of its threads; what the SPU asks (send and throw events, event flag bits, yield, thread and group exit); sysPrxForUser's `sys_spu_image_import` (DIRECT), `sys_spu_image_close`, `sys_spu_elf_get_information` and `_segments` |
 | `dispatch.lisp` | generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `lv2-syscall`; `hle-reset`. Loads last. |
 
 ## ABI
@@ -168,6 +169,7 @@ flags), 90-94, 114 (semaphores), 95-99, 111, 112 (lwmutex, lwcond),
 queues and ports), 141, 142, 144, 145, 147 (time), 329-332, 334, 335,
 337 (mmapper; the areas skip the loader's staging area at 0x60000000,
 one mapping of a memory object at a time), 348, 349, 352, 403;
+165, 170-173, 177, 178, 185, 186, 191, 192 (SPU thread groups); 480, 481 (PRX modules);
 the scheduler; sysPrxForUser TLS, lwmutex, lwcond, spinlocks, thread
 create/exit/get_id/once/atexit, process exit, exitspawn (ends the
 process), system time, `_sys_memset/memcpy/strlen`; cellSysutil callbacks (delivered

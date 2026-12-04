@@ -42,3 +42,8 @@
   (format t "the guard's count with three SPUs ~D, stop ~D~%" n *sched-stop*)
   (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
 (setq *sched-quantum* 10000)
+;; an SPU thread group of two threads sending events to a PPU thread
+;; (sputhrprg.lisp, S): 2 x 50 events, 50 x 1000 + 50 x 2000 + 2 x 1225
+(let ((n (run-program-s *cpu* 50 10000000)))
+  (format t "the group's events ~D, stop ~D~%" n *sched-stop*)
+  (show-program-s))
