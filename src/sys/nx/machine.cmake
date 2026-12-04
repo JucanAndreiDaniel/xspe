@@ -13,5 +13,7 @@ set(XSPE_MACHINE_BASE sys/horizon)
 set(XSPE_MACHINE_MODES hle lle)
 set(XSPE_MACHINE_AREAS sys/horizon/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/horizon/kernel)
+# the kernel's threads on host threads, unless a run is --deterministic (src/sched)
+set(XSPE_THREADS_HOST ON)
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
