@@ -9,6 +9,14 @@ ok "o17" -> 15, "0b101" -> 5 whatever the base
 ok base 37 is 10: "19z" -> 19
 ok strtok("val1, val2,   val3,val4", ", ") then on: val1, val2, val3, val4, none
 ok no delimiter string: the whole string, then none, none
+ok %d %03d %3d
+ok %3.3d of 87: 087; %s%3.3d of myfile, 0: myfile000
+ok %+6d of 948, -948; %6d, %06d, %+06d
+ok %+d of 0 and 4: +0, +4 (lsu's offsets)
+ok %u of -948
+ok %x %X %08x %8x
+ok %p of #x01234567: 1234567, as %x
+ok %c
 ok GetSystemTimeLow at #x123456789: #x23456789
 ok sceSetSliceDMA(11, addr, 16, 4, to the device): 1
 ok MADR, BCR, CHCR

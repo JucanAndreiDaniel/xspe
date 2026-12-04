@@ -67,7 +67,29 @@
            '("val1" "val2" "val3" "val4" "null"))
     (check "no delimiter string: the whole string, then none, none"
            (list (str (kcall 2 35 #x61D80 0)) (str (kcall 2 35 0 0)) (str (kcall 2 35 0 0)))
-           '("val1,val2,val3,val4" "null" "null")))
+           '("val1,val2,val3,val4" "null" "null"))
+    ;; sprintf (19) as a console prints ([PS2AUTOTESTS] kernel/iop/libc/sprintf); + and a precision on %d,
+    ;; and %p, also as cpu/iop/lsu prints its offsets
+    (flet ((sprintf (fmt &rest args)
+             (put #x61E00 fmt)
+             (let ((n (apply #'kcall 2 19 #x61F00 #x61E00 args)))
+               (list (str #x61F00) n))))
+      (check "%d %03d %3d"
+             (list (sprintf "%d" 32) (sprintf "%03d" 45) (sprintf "%3d" 12)) '(("32" 2) ("045" 3) (" 12" 3)))
+      (check "%3.3d of 87: 087; %s%3.3d of myfile, 0: myfile000"
+             (list (sprintf "%3.3d" 87) (progn (put #x61E80 "myfile") (sprintf "%s%3.3d" #x61E80 0)))
+             '(("087" 3) ("myfile000" 9)))
+      (check "%+6d of 948, -948; %6d, %06d, %+06d"
+             (list (sprintf "%+6d" 948) (sprintf "%+6d" -948) (sprintf "%6d" -948) (sprintf "%06d" -948)
+                   (sprintf "%+06d" 948))
+             '(("  +948" 6) ("  -948" 6) ("  -948" 6) ("-00948" 6) ("+00948" 6)))
+      (check "%+d of 0 and 4: +0, +4 (lsu's offsets)" (list (sprintf "%+d" 0) (sprintf "%+d" 4)) '(("+0" 2) ("+4" 2)))
+      (check "%u of -948" (sprintf "%u" -948) '("4294966348" 10))
+      (check "%x %X %08x %8x"
+             (list (sprintf "%x" #xDEADBEEF) (sprintf "%X" #xDEADBEEF) (sprintf "%08x" 23) (sprintf "%8x" 12))
+             '(("deadbeef" 8) ("DEADBEEF" 8) ("00000017" 8) ("       c" 8)))
+      (check "%p of #x01234567: 1234567, as %x" (sprintf "%p" #x01234567) '("1234567" 7))
+      (check "%c" (sprintf "%c" 106) '("j" 1))))
   ;; ---- thbase (3): GetSystemTimeLow, the system clock's low word
   (let ((was *iop-cycles*))
     (setq *iop-cycles* #x123456789)
