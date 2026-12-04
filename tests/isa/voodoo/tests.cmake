@@ -11,7 +11,8 @@ xspe_eval_test(voodoo_plan ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/plan.lisp)
 xspe_eval_test(voodoo_display ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/display.lisp)
 # the combine matcher (src/isel/vd.lisp): search, samples, then SAT (about 7 minutes)
 xspe_eval_test(voodoo_combine ${XSPE_CORE} ${XSPE_VOODOO} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp ${PROJECT_SOURCE_DIR}/src/isel/vd.lisp ${voodoo_t}/combine.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp ${PROJECT_SOURCE_DIR}/src/isel/vd.lisp
+    ${voodoo_t}/combine.lisp)
 set_tests_properties(voodoo_combine PROPERTIES TIMEOUT 1500)
 set_property(TEST voodoo_combine APPEND PROPERTY LABELS slow)
 xspe_lower_test(voodoo_lower ${XSPE_CORE} ${XSPE_VOODOO} ${voodoo_t}/lower.lisp)
