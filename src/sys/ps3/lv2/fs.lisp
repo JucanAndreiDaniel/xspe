@@ -5,9 +5,10 @@
 ;;;; are resolved first, as LV2 does (FS-WITH-PATH: a ".." above the root is
 ;;;; refused), into a scratch copy that the checks and the host then see. It
 ;;;; is accepted only when it is absolute, at most 1023 bytes and under one
-;;;; of the mounts below. The host (hosts.lisp host-fs-*) maps it below its
-;;;; sandbox root. Descriptors are 3.. (as LV2 numbers them), each
-;;;; standing for a host handle.
+;;;; of the mounts below; one on no mount is refused and said (FS-REFUSAL).
+;;;; The host (hosts.lisp host-fs-*) maps it below its sandbox root.
+;;;; Descriptors are 3.. (as LV2 numbers them), each standing for a host
+;;;; handle.
 
 (in-package :sys.ps3.lv2)
 
@@ -67,6 +68,14 @@
   (let ((n (length m)))
     `(and (>= ,len ,n) (guest-bytes= ,ea ,m)
           (or (= ,len ,n) (= (mem-read 8 (+ ,ea ,n)) ascii-slash)))))
+
+;; the mounts, in the order a refusal names them
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fs-mounts* '("/dev_hdd0" "/dev_hdd1" "/dev_bdvd" "/app_home" "/dev_usb000")))
+
+;; T when the LEN-byte path at EA is a mount or lies below one
+(defmacro fs-under-a-mount (ea len)
+  `(or ,@(mapcar (lambda (m) `(fs-under-mount ,ea ,len ,m)) *fs-mounts*)))
 
 ;; two scratch paths in the HLE's memory, for a call's one or two paths (rename)
 (declaim (type (unsigned-byte 32) *fs-path-norm*))
@@ -130,12 +139,7 @@
   (cond ((= len 0) cell_enoent)
         ((>= len cell_fs_max_fs_path_length) cell_enametoolong)
         ((/= (mem-read 8 ea) ascii-slash) cell_enoent)
-        ((not (or (fs-under-mount ea len "/dev_hdd0")
-                  (fs-under-mount ea len "/dev_hdd1")
-                  (fs-under-mount ea len "/dev_bdvd")
-                  (fs-under-mount ea len "/app_home")
-                  (fs-under-mount ea len "/dev_usb000")))
-         cell_enotmounted)
+        ((not (fs-under-a-mount ea len)) cell_enotmounted)
         (t
          ;; no ".." component: the sandbox must not be left
          (let ((bad 0))
@@ -148,6 +152,22 @@
                         (or (= (+ i 3) len) (= (mem-read 8 (+ ea i 3)) ascii-slash)))
                (setq bad 1)))
            (if (= bad 1) cell_enoent cell_ok)))))
+
+;; "fs: PATH is on no mount (the mounts: /dev_hdd0, ...): CELL_ENOTMOUNTED"
+(defmacro fs-say-not-mounted (ea len)
+  (let ((mounts (first *fs-mounts*)))
+    (dolist (m (rest *fs-mounts*)) (setq mounts (concatenate 'string mounts ", " m)))
+    `(lib:say 0 "fs: " (text ,ea ,len)
+              ,(concatenate 'string " is on no mount (the mounts: " mounts "): CELL_ENOTMOUNTED"))))
+
+(defun fs-refusal (err ea len)
+  "ERR, what FS-WITH-PATH said of the LEN-byte path at EA, for the call to answer. A path on
+   no mount is said with the mounts there are: a device this file system lacks (the
+   firmware's flash, a second USB disk) shows in the log, where the guest only sees a file
+   that is not there"
+  (declare (type (unsigned-byte 32) err ea len))
+  (when (= err cell_enotmounted) (fs-say-not-mounted ea len))
+  err)
 
 ;;; ---- the disc ---------------------------------------------------------------------
 ;;; /dev_bdvd is the disc image the game booted from. The loader, which reads
@@ -241,7 +261,7 @@
               (aref *fs-fd-lba* slot) codec (aref *fs-fd-size* slot) codec-image-size (aref *fs-fd-pos* slot) 0)
         (mem-write 32 fd (+ fs-fd-base slot))
         (return-from hle cell_ok))))
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((slot fs-fd-max))
       (dotimes (i fs-fd-max)
         (when (and (= slot fs-fd-max) (< (aref *fs-fd-host* i) 0)) (setq slot i)))
@@ -332,7 +352,7 @@
     (unless (= (codec-flash-path path len) 0)
       (fs-write-stat sb (logior cell_fs_s_ifreg #o444) codec-image-size)
       (return-from hle cell_ok))
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((d (fs-disc-path path len)))
       (cond ((= d disc-not-found) (return-from hle cell_enoent))
             ((= d 0)
@@ -359,7 +379,7 @@
 (deflv2 811 "sys_fs_mkdir" ((path u32) (mode s32))
   (when (= path 0) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((r (host-fs-mkdir path len)))
       (if (< r 0) (fs-host-error r) cell_ok))))
 

@@ -42,7 +42,8 @@ unlink 00000000
 unlink dir 80010012
 rmdir sub 00000000
 rmdir 00000000
-outside 8001003A
+outside fs: /x is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+8001003A
 sfo 00000001
 boot check 00000000
 title id 00000000

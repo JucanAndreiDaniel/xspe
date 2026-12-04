@@ -7,6 +7,7 @@ ok the code: stop 0x3F70, bi r0
 ok read at the end
 ok close
 ok open for writing: read-only
+fs: /dev_flash/sys/external/flashATRAC.pic is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
 ok another flash file: not mounted
 ok MPEG audio frames: 128k at 48 kHz, 128k at 44.1 kHz padded, MPEG-2 64k at 22.05 kHz, layer II
 ok the SPU came back from the codec to its stop 0

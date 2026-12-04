@@ -53,6 +53,7 @@ ok unlink
 ok unlink again
 ok unlink a directory
 ok rmdir
+fs: /etc is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
 ok unlink outside
 ok fsync
 ok fsync closed

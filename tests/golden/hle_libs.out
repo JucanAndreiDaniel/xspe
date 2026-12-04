@@ -28,9 +28,28 @@ ok dotdot inside a mount
 ok dotdot read
 ok dot, empty and dotdot
 ok out of the mount and back
+fs: / is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
 ok up to the root
+fs: /etc/passwd is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
 ok not mounted
+fs: /dev_hdd00/x is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
 ok mount prefix
+fs: /dev_usb001/stat is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok stat on no mount
+fs: /dev_usb001/mkdir is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok mkdir on no mount
+fs: /dev_usb001/unlink is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok unlink on no mount
+fs: /dev_usb001/rmdir is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok rmdir on no mount
+fs: /dev_usb001/truncate is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok truncate on no mount
+fs: /dev_usb001/opendir is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok opendir on no mount
+fs: /dev_usb001/rename-from is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok rename from no mount
+fs: /dev_usb001/rename-to is on no mount (the mounts: /dev_hdd0, /dev_hdd1, /dev_bdvd, /app_home, /dev_usb000): CELL_ENOTMOUNTED
+ok rename to no mount
 ok null fd
 ok mkdir
 ok mkdir again

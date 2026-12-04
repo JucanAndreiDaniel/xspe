@@ -157,14 +157,14 @@
 (deflv2 814 "sys_fs_unlink" ((path u32))
   (when (= path 0) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((r (host-fs-unlink path len)))
       (if (< r 0) (fs-host-error r) cell_ok))))
 
 (deflv2 813 "sys_fs_rmdir" ((path u32))
   (when (= path 0) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((r (host-fs-rmdir path len)))
       (cond ((= r host-fs-enotempty) cell_enotempty)
             ((< r 0) (fs-host-error r))
@@ -174,8 +174,8 @@
   (when (or (= from 0) (= to 0)) (return-from hle cell_efault))
   (fs-with-path (from flen e1) from 0
     (fs-with-path (to tlen e2) to 1
-      (cond ((/= e1 cell_ok) e1)
-            ((/= e2 cell_ok) e2)
+      (cond ((/= e1 cell_ok) (fs-refusal e1 from flen))
+            ((/= e2 cell_ok) (fs-refusal e2 to tlen))
             (t (let ((r (host-fs-rename from flen to tlen)))
                  (cond ((= r host-fs-enotempty) cell_enotempty)
                        ((< r 0) (fs-host-error r))
@@ -191,7 +191,7 @@
 (deflv2 831 "sys_fs_truncate" ((path u32) (size u64))
   (when (= path 0) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((h (host-fs-open path len cell_fs_o_wronly)))
       (if (< h 0)
           (fs-host-error h)
@@ -237,7 +237,7 @@
 (deflv2 805 "sys_fs_opendir" ((path u32) (fd u32))
   (when (or (= path 0) (= fd 0)) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
-    (when (/= err cell_ok) (return-from hle err))
+    (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((st (host-fs-stat path len)))
       (when (/= st host-fs-eisdir)
         (return-from hle (if (< st 0) (fs-host-error st) cell_enotdir))))
