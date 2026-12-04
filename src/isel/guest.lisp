@@ -58,9 +58,12 @@
     (getf (getf (find-control (insn-isa insn) nil) :load-delay) :reg))
 
   (defun resolve-field-alias (x aliases fields)
-    "the field symbol in FIELDS that X names directly or through LET aliases, or nil"
-    (let ((y (or (cdr (assoc x aliases)) x)))
-      (and (member y fields) y)))
+    "the field symbol in FIELDS that X names directly or through LET aliases,
+     or nil; a LET name bound to anything but a field hides the field of
+     that name (A32's (let ((n (logior (ash n 3) rn))) ...) reads no field N)"
+    (let* ((a (assoc x aliases))
+           (y (if a (cdr a) x)))
+      (and y (member y fields) y)))
 
   (defun walk-with-field-aliases (body fields fn)
     "walk BODY tracking trivial LET/LET* aliases of FIELDS, calling (FN form aliases)
