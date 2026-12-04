@@ -257,7 +257,26 @@
   ;; it from its register and from SifGetReg
   (check "SMFLAG: SIFINIT, CMDINIT and BOOTEND, both ways" (list (io-read32 #x1000F230) (sif-get-reg 4))
          '(#x70000 #x70000))
+  (sif-two-packets)
   (setq *iop-fileio-version* 1000 *fio-reply* 0)
   nil)
+
+(defun sif-two-packets ()
+  "two packets for the EE queued at once: the second lands only after the EE sets its DMA chain again (its
+   handler clears the first's size before that, as the console's sifcmd does)"
+  (setq *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *sif-ee-recv* (ee-addr #x1F0000))
+  (let ((s *sifq-stage*))
+    (setf (aref s 0) 48 (aref s 1) 0 (aref s 2) #x80000008 (aref s 3) 0) (sifq-push 12)
+    (setf (aref s 0) 24 (aref s 1) 0 (aref s 2) #x80000001 (aref s 3) 0) (sifq-push 6))
+  (sif-deliver)
+  (check "the first lands: RPC_END" (ram-read32 (+ *sif-ee-recv* 8)) #x80000008)
+  (ram-write8 *sif-ee-recv* 0)
+  (sif-deliver)
+  (check "its size cleared by the handler, the chain not set again: the second waits" (list (ram-read32 (+ *sif-ee-recv* 8)) (- *sifq-tail* *sifq-head*))
+         '(#x80000008 1))
+  (sif-packet-processed)
+  (sif-deliver)
+  (check "after sceSifSetDChain: SET_SREG lands" (list (ram-read32 (+ *sif-ee-recv* 8)) (- *sifq-tail* *sifq-head*)) '(#x80000001 0))
+  (setq *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *sif-ee-recv* 0))
 
 (iop-main)

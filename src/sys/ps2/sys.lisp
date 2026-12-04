@@ -336,7 +336,7 @@
                 (let ((x (+ p (* 16 i))))
                   (sif-dma (peek32 x) (peek32 (+ x 4)) (peek32 (+ x 8)) (peek32 (+ x 12)))))
               (setq r 1)))
-      (#x78 (when (< n 0) (sif-packet-processed)) (setq r 0))                   ; SifSetDChain
+      (#x78 (sif-packet-processed) (setq r 0))                                  ; SifSetDChain, iSifSetDChain
       (#x79 (sif-set-reg (arg 0) (arg 1)) (setq r 0))                            ; SifSetReg
       (#x7A (setq r (sif-get-reg (arg 0))))                                      ; SifGetReg
       ((#x7B #x7D) (setq r 0))                                                   ; ExecOSD, PSMode

@@ -103,12 +103,14 @@
   nil)
 
 (defun sif-deliver ()
-  "the next queued packet into the EE's command buffer, with SIF0's interrupt, when the last one
-   was taken (isceSifSetDChain, or the handler cleared its header's size)"
-  (when (and (= *sif-busy* 1) (/= *sif-ee-recv* 0) (= (ram-read8 *sif-ee-recv*) 0))
-    (setq *sif-busy* 0))
+  "the next queued packet into the EE's command buffer, with SIF0's interrupt, once the EE set its SIF0 DMA chain
+   again after the last one (sceSifSetDChain), as the IOP's DMA lands nothing before; a handler that only cleared
+   the header's size has not taken it"
   (when (and (= *sif-busy* 0) (/= *sifq-head* *sifq-tail*) (/= *sif-ee-recv* 0))
     (let ((slot (* 16 (logand *sifq-head* 63))) (words (ceiling (logand (aref *sifq* (* 16 (logand *sifq-head* 63))) #xFF) 4)))
+      (when (>= *kern-log* 2)
+        (say 0 "sif: to the EE, command " (hex (aref *sifq* (+ slot 2)) 8) " (" (udec (* 4 words)) " bytes), "
+             (udec (wrap 32 (- *sifq-tail* *sifq-head* 1))) " more waiting"))
       (dotimes (i words) (ram-write32 (+ *sif-ee-recv* (* 4 i)) (aref *sifq* (+ slot i))))
       (setq *sifq-head* (wrap 32 (+ *sifq-head* 1)) *sif-busy* 1)
       (setf (d-stat) (logior (d-stat) (ash 1 5)))))
