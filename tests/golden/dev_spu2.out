@@ -89,6 +89,8 @@ ok it reads the block that holds core 0's IRQA: core 0's interrupt
 ok sound data playing: the event when the output is full
 ok AutoDMA's block is core 0's sound data input: times BVOL and MVOL, then through core 1
 ok MMIX of core 0 without the sound data input: silence
+ok the sound data input read at 2003h and 2004h: no interrupt
+ok its read at IRQA, 2005h: the interrupt
 ok KON's bit 15 keys voice 15 at its 20-bit SSA; its second halfword voice 16
 ok KOFF's second halfword keys off voice 16, released to 0 in two samples; voice 15 plays on
 ok voice 1 modulated by voice 0, 19 samples: in its first block still

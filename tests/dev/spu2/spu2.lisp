@@ -351,6 +351,13 @@
   (setf (spu2-out-n *s*) 0)
   (wr #x198 #xF30) (spu2-advance *s* 1)
   (check "MMIX of core 0 without the sound data input: silence" (frame 0) '(0 0))
+  ;; three samples of the block were read (2000h to 2002h); IRQA at the sixth, set after the block was written
+  (set-irqa 0 #x2005)
+  (wr #x19A #x8060)
+  (spu2-advance *s* 2)
+  (check "the sound data input read at 2003h and 2004h: no interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
+  (spu2-advance *s* 1)
+  (check "its read at IRQA, 2005h: the interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(4 1))
   ;; ---- KON's bit 15, KOFF's second halfword, SSA's high half
   (spu2-reset *s*)
   (blk #x13000 #x00 0 #x44)
