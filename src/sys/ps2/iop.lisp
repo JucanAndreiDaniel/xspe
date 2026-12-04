@@ -256,9 +256,18 @@
       (= sid #x80000400) (= sid #x80000100) (= sid #x80000101) (= sid #x8000010F) (= sid #x8000011F)))
 
 (defun sif-command (p)
-  "a command packet at flat P"
+  "a command packet at flat P: to the handler a module set for its command (iopsif.lisp), else the HLE's"
   (declare (type (unsigned-byte 32) p))
   (let ((cid (ram-read32 (+ p 8))))
+    (if (/= (iop-sif-handler cid) 0)
+        (iop-sif-to-module p)
+        (sif-command-hle p cid)))
+  nil)
+
+(defun sif-command-hle (p cid)
+  "a command packet at flat P that no module took: sifcmd's and sifrpc's own, and MSIFRPC's while no module serves it"
+  (declare (type (unsigned-byte 32) p cid))
+  (progn
     (case cid
       (#x80000002
        (if (= (ram-read32 (+ p 12)) 0)
@@ -299,8 +308,8 @@
          (setf (aref s 0) 24 (aref s 1) 0 (aref s 2) #x80000001 (aref s 3) 0
                (aref s 4) (ram-read32 (+ p 16)) (aref s 5) (ram-read32 (+ p 20)))
          (sifq-push 6)))
-      ;; MSIFRPC (multi-threaded RPC, ps2sdk's iop/system/msifrpc [PS2SDK]), answered with
-      ;; #x80000018 packets as that module's server threads answer: a bind (#x80000019) with the
+      ;; MSIFRPC (multi-threaded RPC, ps2sdk's iop/system/msifrpc [PS2SDK]) while its module does not run,
+      ;; answered with #x80000018 packets as that module's server threads answer: a bind (#x80000019) with the
       ;; request's packet address and client, a server (its id xor #xACACACAC) and a receive
       ;; buffer, as if every server existed (the network modules' are not HLE: the games' network
       ;; libraries wait for them); a call (#x8000001A) at once, its answer's first word 0; an

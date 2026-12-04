@@ -161,8 +161,11 @@
   ;; cdvdman's handler holds the CDVD line, enabled
   (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-cdvd-line+)))
-  ;; intrman's handler holds the DMA line
-  (setf (aref *iop-intr-func* 3) +iop-trap-intrman-dma+ (aref *iop-intr-arg* 3) 0)
+  ;; intrman's handler holds the DMA line; sifcmd's holds SIF1's channel, enabled as its start enables it
+  ;; ([PS2SDK] sifcmd.c's _start)
+  (setf (aref *iop-intr-func* 3) +iop-trap-intrman-dma+ (aref *iop-intr-arg* 3) 0
+        (aref *iop-intr-func* #x2B) +iop-trap-sifcmd+ (aref *iop-intr-arg* #x2B) 0)
+  (iop-dma-intr-enable #x22B)
   (iop-sif-reset)
   (iop-mem-reset)
   (iop-thr-reset)

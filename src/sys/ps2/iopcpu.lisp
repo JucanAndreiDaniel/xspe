@@ -41,6 +41,7 @@
 ;;;;   #x101C  timrman's interrupt handler of a counter (iopk2.lisp)
 ;;;;   #x1020  intrman's handler of the DMA line, which calls the channels'
 ;;;;           handlers (iopk.lisp)
+;;;;   #x1028  sifcmd's handler of SIF1's channel (iopsif.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
@@ -73,6 +74,7 @@
 (defconstant +iop-trap-cdvdman+ #x1018)  ; cdvdman's interrupt handler of the CDVD line (iopk2.lisp)
 (defconstant +iop-trap-timrman+ #x101C)  ; timrman's interrupt handler of a counter (iopk2.lisp)
 (defconstant +iop-trap-intrman-dma+ #x1020) ; intrman's handler of the DMA line (iopk.lisp)
+(defconstant +iop-trap-sifcmd+ #x1028)  ; sifcmd's handler of SIF1's channel (iopsif.lisp)
 (defconstant +iop-trap-first-lib+ 16)    ; the first slot of the libraries' functions
 (defconstant +iop-intr-stack+ #x0000F000) ; the kernel's stack while an interrupt handler runs
 
@@ -276,6 +278,7 @@
 (defconstant +iop-cont-cdcb+ 5)          ; the CD callback, called by cdvdman's handler (iopk2.lisp)
 (defconstant +iop-cont-alarm+ 6)         ; an alarm's handler, called by the kernel's timer (iopthr.lisp)
 (defconstant +iop-cont-dmach+ 7)         ; a DMA channel's handler, called by intrman's of the DMA line (iopk.lisp)
+(defconstant +iop-cont-sifcmd+ 8)        ; a module's SIF command handler, called by sifcmd's (iopsif.lisp)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -419,6 +422,7 @@
           (5 (iop-cdvdman-intr-end))
           (6 (iop-alarm-returned (iop-gpr 2)))
           (7 (iop-dma-handler-returned (iop-gpr 2)))
+          (8 (iop-sifcmd-intr-end))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 
@@ -433,6 +437,7 @@
         ((= pc +iop-trap-cdvdman+) (iop-cdvdman-intr))
         ((= pc +iop-trap-timrman+) (iop-timrman-intr (iop-gpr 4)))
         ((= pc +iop-trap-intrman-dma+) (iop-intrman-dma))
+        ((= pc +iop-trap-sifcmd+) (iop-sifcmd-intr))
         ((= pc #x1010) (iop-rpc-done))                    ; iopsif.lisp's traps
         ((= pc #x1014) (iop-exec-returned))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))

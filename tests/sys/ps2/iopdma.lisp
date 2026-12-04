@@ -1,14 +1,19 @@
-;;;; iopdma.lisp - tests of intrman's DMA channel interrupts, run by an IRX.
+;;;; iopdma.lisp - tests of intrman's DMA channel interrupts and sifcmd's command handlers, run by an IRX.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; An IRX made here (irx.lisp) whose start:
 ;;;;  - registers a handler for SIO2in's channel (code #x2C) and enables it;
-;;;;    the DMA line, which intrman holds, is refused as taken, #x2E as no
-;;;;    code; DisableIntr of SIO2out's before and after enabling it with
-;;;;    option #x200.
+;;;;    the codes sifcmd and intrman hold (#x2B, line 3) are
+;;;;    refused as taken, #x2E as no code; DisableIntr of SIO2out's before and
+;;;;    after enabling it with option #x200;
+;;;;  - sets a table of 4 user command handlers, a handler for user command
+;;;;    2 and one for system command #x80000019 (MSIFRPC's bind).
 ;;;; The test then ends SIO2in's transfer twice: its handler runs in the DMA
 ;;;; line's interrupt and returns 0, which turns the channel's interrupt off,
-;;;; so the second end raises nothing.
+;;;; so the second end raises nothing. It sends commands as the EE: two to
+;;;; user command 2 and one to #x80000019 reach the module's handlers in
+;;;; order, with their hargs; #x8000001A, which no module took, is the HLE's
+;;;; answer; command 2 after RemoveCmdHandler is no one's.
 
 (in-package :sys.ps2)
 
@@ -25,6 +30,7 @@
     (addiu 29 29 -32) (sw 31 28 29)
     (addiu 4 0 #x2C) (addiu 5 0 1) (:la 6 dh) (addiu 7 0 #x77) (:call RegisterIntrHandler) (:store 2 r-reg)
     (addiu 4 0 #x2C) (:call EnableIntr) (:store 2 r-en)
+    (addiu 4 0 #x2B) (addiu 5 0 1) (:la 6 dh) (addiu 7 0 0) (:call RegisterIntrHandler) (:store 2 r-reg-sif1)
     (addiu 4 0 3) (addiu 5 0 1) (:la 6 dh) (addiu 7 0 0) (:call RegisterIntrHandler) (:store 2 r-reg-dma)
     (addiu 4 0 #x2E) (addiu 5 0 1) (:la 6 dh) (addiu 7 0 0) (:call RegisterIntrHandler) (:store 2 r-reg-bad)
     (addiu 4 0 #x2D) (:la 5 res1) (:call DisableIntr) (:store 2 r-dis1)
@@ -32,6 +38,9 @@
     (:call dicr2) (:store 2 dicr2-on)
     (addiu 4 0 #x2D) (:la 5 res2) (:call DisableIntr) (:store 2 r-dis2)
     (:call dicr2) (:store 2 dicr2-off)
+    (:la 4 utab) (addiu 5 0 4) (:call SetCmdBuffer)
+    (addiu 4 0 2) (:la 5 uh) (addiu 6 0 #x55) (:call AddCmdHandler)
+    (:li 4 #x80000019) (:la 5 sh) (addiu 6 0 #x66) (:call AddCmdHandler)
     (lw 31 28 29) (addiu 29 29 32) (jr 31) (addiu 2 0 2)
     ;; ---- dicr2(): DICR2 as read
     dicr2 (:li 8 #x1F801574) (lw 2 0 8) (jr 31) (sll 0 0 0)
@@ -40,12 +49,35 @@
     (:store 4 d-arg) (:call QueryIntrContext) (:store 2 d-intr)
     (:load 8 d-count) (addiu 8 8 1) (:store 8 d-count)
     (lw 31 20 29) (addiu 29 29 24) (jr 31) (addiu 2 0 0)
+    ;; ---- user command 2's handler (packet, harg): the packet's address, harg and payloads (word 4) kept
+    uh (:store 4 u-pkt) (:store 5 u-harg) (lw 8 16 4) (sll 0 0 0)
+    (:load 9 u-count) (sll 10 9 2) (:la 11 u-pay) (addu 11 11 10) (sw 8 0 11) (addiu 9 9 1) (:store 9 u-count)
+    (jr 31) (sll 0 0 0)
+    ;; ---- system command #x80000019's
+    sh (:store 4 s-pkt) (:store 5 s-harg) (lw 8 16 4) (sll 0 0 0) (:store 8 s-pay) (jr 31) (sll 0 0 0)
     ;; ---- imports
     (:import "intrman" #x0102 (4 RegisterIntrHandler) (6 EnableIntr) (7 DisableIntr) (23 QueryIntrContext))
+    (:import "sifcmd" #x0101 (8 SetCmdBuffer) (10 AddCmdHandler))
     ;; ---- data
-    r-reg 0 r-en 0 r-reg-dma 0 r-reg-bad 0 r-dis1 0 res1 0 r-dis2 0 res2 0
+    utab 0 0 0 0 0 0 0 0
+    r-reg 0 r-en 0 r-reg-sif1 0 r-reg-dma 0 r-reg-bad 0 r-dis1 0 res1 0 r-dis2 0 res2 0
     dicr2-on 0 dicr2-off 0
-    d-arg 0 d-intr 0 d-count 0))
+    d-arg 0 d-intr 0 d-count 0
+    u-pkt 0 u-harg 0 u-count 0 u-pay 0 0 0 0
+    s-pkt 0 s-harg 0 s-pay 0))
+
+(defun send-packet (words)
+  "a command packet from the EE (flat #x40000)"
+  (dotimes (i 16) (ram-write32 (+ #x40000 (* 4 i)) 0))
+  (loop for w in words for i from 0 do (ram-write32 (+ #x40000 (* 4 i)) w))
+  (sif-command #x40000))
+
+(defun kcall (lib fn &rest args)
+  "library LIB's function FN with ARGS, as a thread's import calls it -> v0"
+  (loop for a in args for r from 4 below 8 do (iop-set-gpr r (ldb (byte 32 0) a)))
+  (iop-set-gpr 31 #x6FF00)
+  (iop-library-call lib fn)
+  (iop-gpr 2))
 
 (defun iopdma-main ()
   (stage-reset)
@@ -59,13 +91,17 @@
       (flet ((adr (l) (+ base (irx-label labels l)))
              (at (l) (iop-ram (+ base (irx-label labels l)))))
         (check "the module loads" id 1)
+        (check "at the kernel's start, SIF1's channel enabled in DICR2, DICR's master, the DMA line"
+               (list (logand (aref *iop-dma* 61) #xC0400) (logbitp 23 (aref *iop-dma* 29)) (logbitp 3 *iop-imask*))
+               (list #x80400 t t))
         (mem-write 8 #x180010 109) (mem-write 8 #x180011 0)
         (iop-start-module 1 #x180010 1 0 0)
         (iop-run 50000)
         (check "SIO2in's code registered and enabled: 0, 0; its enable in DICR2"
                (list (at 'r-reg) (at 'r-en) (logbitp 20 (aref *iop-dma* 61))) '(0 0 t))
-        (check "the DMA line intrman's (KE_FOUND_HANDLER), #x2E no code (KE_ILLEGAL_INTRCODE)"
-               (list (at 'r-reg-dma) (at 'r-reg-bad)) (list (wrap 32 -104) (wrap 32 -101)))
+        (check "sifcmd's and intrman's taken (KE_FOUND_HANDLER), #x2E no code (KE_ILLEGAL_INTRCODE)"
+               (list (at 'r-reg-sif1) (at 'r-reg-dma) (at 'r-reg-bad))
+               (list (wrap 32 -104) (wrap 32 -104) (wrap 32 -101)))
         (check "DisableIntr of SIO2out's: KE_INTRDISABLE; enabled with #x200 (bits 21 and 12), then 0 and #x22D"
                (list (at 'r-dis1) (at 'res1) (logand (at 'dicr2-on) #x201000) (at 'r-dis2) (at 'res2)
                      (logand (at 'dicr2-off) #x200000))
@@ -83,7 +119,28 @@
         (iop-run 50000)
         (check "a second end raises nothing: the handler not called again" (list (at 'd-count) (logbitp 28 (aref *iop-dma* 61)))
                '(1 nil))
-)))
+        ;; commands from the EE: (header with the packet's size, its data's address, cid, opt, payload...)
+        (let ((tail *sifq-tail*))
+          (send-packet (list 20 0 2 0 #xABCD))
+          (send-packet (list 20 0 2 0 #xBEEF))
+          (send-packet (list 64 0 #x80000019 0 #x1234 #x40000 0 0 #x77))
+          (check "packets for modules: nothing to the EE yet, SIF1's flag up" (list (- *sifq-tail* tail) (logbitp 27 (aref *iop-dma* 61)))
+                 '(0 t))
+          (send-packet (list 64 0 #x8000001A 0 #x1234 #x40000 0 0 #x77))
+          (check "#x8000001A, no module's: the HLE's answer" (- *sifq-tail* tail) 1)
+          (iop-run 50000)
+          (check "user command 2's handler: both packets in order, its harg, the second in sifcmd's next slot"
+                 (list (at 'u-count) (at 'u-pay) (iop-ram (+ (adr 'u-pay) 4)) (at 'u-harg) (at 'u-pkt))
+                 (list 2 #xABCD #xBEEF #x55 #xA080))
+          (check "system command #x80000019's: its payload and harg; no answer from the HLE"
+                 (list (at 's-pay) (at 's-harg) (at 's-pkt) (- *sifq-tail* tail)) (list #x1234 #x66 #xA100 1))
+          (check "sifcmd's table of user commands in the module: command 2's handler and harg"
+                 (list (iop-ram (+ (adr 'utab) 16)) (iop-ram (+ (adr 'utab) 20))) (list (adr 'uh) #x55))
+          (setq *iop-in-intr* 0)
+          (kcall 9 11 2)
+          (send-packet (list 20 0 2 0 #xCAFE))
+          (iop-run 50000)
+          (check "after RemoveCmdHandler(2): no one's, the handler not called" (at 'u-count) 2)))))
   nil)
 
 (iopdma-main)

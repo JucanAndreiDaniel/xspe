@@ -17,9 +17,16 @@
 ;;;;
 ;;;; sifman's sceSifSetDma copies each transfer {src, dest, size, attr} from
 ;;;; the IOP's memory to the EE's at once (TODO: its timing); sceSifDmaStat
-;;;; then says done (-1). sifcmd's sceSifSendCmd queues the packet for the EE
-;;;; (its data first, to the EE's address). Commands from the EE to a handler a
-;;;; module added (sceSifAddCmdHandler) are not delivered yet: counted, said.
+;;;; then says done (-1). sifcmd's sceSifSendCmd queues the packet for the EE (its data first, to
+;;;; the EE's address). A command the EE sends goes to the handler a module
+;;;; set for it (sceSifAddCmdHandler: a system command's, #x80000000 + 0-31,
+;;;; in sifcmd's table; a user command's in the module's table that
+;;;; sceSifSetCmdBuffer gave, as sifcmd.c keeps them): the packet lands in
+;;;; sifcmd's buffer with SIF1's channel interrupt, whose handler, sifcmd's,
+;;;; calls the module's with the packet and its harg, one packet an
+;;;; interrupt. A command no module took is the HLE's (iop.lisp's
+;;;; SIF-COMMAND): sifcmd's and sifrpc's own, and MSIFRPC's while its module
+;;;; does not run.
 
 (in-package :sys.ps2)
 
@@ -49,11 +56,24 @@
 (defsrv *call-rsize* 32) (defsrv *call-w1* 32) (defsrv *call-w4* 32) (defsrv *call-w5* 32) (defsrv *call-w6* 32)
 (defsrv *call-w7* 32) (defsrv *call-seq* 32)
 (defparameter *call-seq-next* 1)
-(defparameter *iop-cmd-lost* 0)           ; commands from the EE for a module's handler, not delivered
+(defparameter *iop-cmd-lost* 0)           ; commands from the EE for a module's handler, not delivered: the buffer full
+
+;; the command handlers modules set: system commands #x80000000 + 0-31 here; user ones in the module's table
+(defconstant +iop-sifc-buf+ #xA000)       ; sifcmd's buffer of packets for modules' handlers: 32 of 128 bytes
+(declaim (type (simple-array (unsigned-byte 32) (32)) *sif-sys-func* *sif-sys-harg*)
+         (type (unsigned-byte 32) *sif-usr-table* *sif-usr-n* *sifc-head* *sifc-tail* *sif-said*))
+(defsrv *sif-sys-func* 32) (defsrv *sif-sys-harg* 32)
+(defparameter *sif-usr-table* 0)          ; sceSifSetCmdBuffer's table of {handler, harg} (IOP), *SIF-USR-N* of them
+(defparameter *sif-usr-n* 0)
+(defparameter *sifc-head* 0)              ; the packets waiting in +IOP-SIFC-BUF+, by count
+(defparameter *sifc-tail* 0)
+(defparameter *sif-said* 0)               ; what was said once: 1 a full buffer, 2 a system table moved, 4 a system
+                                          ; command past 31, 8 a user table not set
 
 (defun iop-sif-reset ()
-  (setq *srvs* 0 *rqs* 0 *call-seq-next* 1 *iop-lle-on* 0 *iop-cmd-lost* 0)
-  (dotimes (i 32) (setf (aref *call-used* i) 0))
+  (setq *srvs* 0 *rqs* 0 *call-seq-next* 1 *iop-lle-on* 0 *iop-cmd-lost* 0
+        *sif-usr-table* 0 *sif-usr-n* 0 *sifc-head* 0 *sifc-tail* 0)
+  (dotimes (i 32) (setf (aref *call-used* i) 0 (aref *sif-sys-func* i) 0 (aref *sif-sys-harg* i) 0))
   nil)
 
 (defun iop-server-of-sid (sid)
@@ -238,6 +258,76 @@
   (declare (type (unsigned-byte 32) qd))
   (dotimes (i *rqs* -1) (when (= (aref *rq-qd* i) qd) (return i))))
 
+(defmacro iop-sif-say-once (bit &rest items)
+  `(when (= (logand *sif-said* ,bit) 0)
+     (setq *sif-said* (logior *sif-said* ,bit))
+     (say 0 ,@items " (said once)")))
+
+(defun iop-sif-set-handler (cid func harg)
+  "sceSifAddCmdHandler: FUNC and HARG for command CID, a system one in sifcmd's table, a user one in the module's"
+  (declare (type (unsigned-byte 32) cid func harg))
+  (if (= func 0)
+      (say 1 "iop: SIF command " (hex cid 8) " has no module's handler now")
+      (say 1 "iop: SIF command " (hex cid 8) " goes to a module's handler at " (hex func 8)))
+  (cond ((logbitp 31 cid)
+         (let ((i (logand cid #x7FFFFFFF)))
+           (if (< i 32)
+               (setf (aref *sif-sys-func* i) func (aref *sif-sys-harg* i) harg)
+               (iop-sif-say-once 4 "iop: a handler for SIF command " (hex cid 8)
+                                 ", past sifcmd's 32 system commands: kept nowhere"))))
+        ((= *sif-usr-table* 0)
+         (iop-sif-say-once 8 "iop: a handler for user SIF command " (hex cid 8)
+                           " with no table from sceSifSetCmdBuffer: kept nowhere, as sifcmd never calls it"))
+        (t (iop-mem-write32 (+ *sif-usr-table* (* 8 cid)) func) (iop-mem-write32 (+ *sif-usr-table* (* 8 cid) 4) harg)))
+  nil)
+
+(defun iop-sif-handler (cid)
+  "the handler a module set for SIF command CID -> its address, or 0 (the HLE's)"
+  (declare (type (unsigned-byte 32) cid))
+  (cond ((logbitp 31 cid) (let ((i (logand cid #x7FFFFFFF))) (if (< i 32) (aref *sif-sys-func* i) 0)))
+        ((< cid *sif-usr-n*) (iop-mem32 (+ *sif-usr-table* (* 8 cid))))
+        (t 0)))
+
+(defun iop-sif-harg (cid)
+  (declare (type (unsigned-byte 32) cid))
+  (if (logbitp 31 cid) (aref *sif-sys-harg* (logand cid 31)) (iop-mem32 (+ *sif-usr-table* (* 8 cid) 4))))
+
+(defun iop-sif-to-module (p)
+  "the EE's command packet at flat P, for a module's handler: into sifcmd's buffer, with SIF1's transfer done"
+  (declare (type (unsigned-byte 32) p))
+  (if (>= (wrap 32 (- *sifc-tail* *sifc-head*)) 32)
+      (progn (setq *iop-cmd-lost* (+ *iop-cmd-lost* 1))
+             (iop-sif-say-once 1 "iop: sifcmd's buffer holds 32 packets the modules' handlers have not taken: SIF "
+                               "command packets are lost, counted"))
+      (let ((dst (iop-flat (+ +iop-sifc-buf+ (* 128 (logand *sifc-tail* 31)))))
+            (n (min 128 (logand (ram-read32 p) #xFF))))
+        (guest-move dst p (logand (+ n 3) (lognot 3)))
+        (setq *sifc-tail* (wrap 32 (+ *sifc-tail* 1)))
+        (iop-dma-done 10)))
+  nil)
+
+(defun iop-sifcmd-intr ()
+  "sifcmd's handler of SIF1's channel, at its trap ([PS2SDK] sifcmd.c's _sceSifCmdIntrHdlr): the oldest packet for
+   a module's handler, which is called with it (in sifcmd's buffer) and its harg; one packet a transfer, so with
+   more waiting the channel's flag comes up again. It returns 1"
+  (if (= *sifc-head* *sifc-tail*)
+      (iop-sifcmd-intr-end)
+      (let* ((pkt (+ +iop-sifc-buf+ (* 128 (logand *sifc-head* 31)))) (cid (iop-mem32 (+ pkt 8)))
+             (f (iop-sif-handler cid)))
+        (declare (type (unsigned-byte 32) pkt cid f))
+        (setq *sifc-head* (wrap 32 (+ *sifc-head* 1)))
+        (if (= f 0)
+            (iop-sifcmd-intr-end)
+            (iop-call-guest f pkt (iop-sif-harg cid) 0 +iop-cont-sifcmd+))))
+  nil)
+
+(defun iop-sifcmd-intr-end ()
+  "sifcmd's handler returns 1, the next packet's transfer done when one waits"
+  (unless (= *sifc-head* *sifc-tail*) (iop-dma-done 10))
+  (iop-set-gpr 2 1)
+  (mips-reset *iop* +iop-trap-return+)
+  nil)
+
 (defun iop-sifcmd (fn)
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
@@ -246,11 +336,12 @@
       ((4 5 14) (iop-return 0))                                             ; InitCmd, ExitCmd, InitRpc
       (6 (iop-return (aref *sif-sreg* (logand a0 7))))                      ; GetSreg
       (7 (setf (aref *sif-sreg* (logand a0 7)) a1) (iop-return 0))          ; SetSreg
-      ((8 9) (iop-return 0))                                                ; SetCmdBuffer, SetSysCmdBuffer
-      (10 (say 1 "iop: a module adds a handler for SIF command " (hex a0 8)   ; AddCmdHandler(cid, func, data)
-               ": commands to it are not delivered")
-          (iop-return 0))
-      (11 (iop-return 0))
+      (8 (setq *sif-usr-table* a0 *sif-usr-n* a1) (iop-return 0))            ; SetCmdBuffer(table, size)
+      (9 (iop-sif-say-once 2 "iop: a module moves sifcmd's table of system commands to its own (SetSysCmdBuffer): "
+                           "the kit keeps its own")
+         (iop-return 0))
+      (10 (iop-sif-set-handler a0 a1 a2) (iop-return 0))                    ; AddCmdHandler(cid, func, harg)
+      (11 (iop-sif-set-handler a0 0 0) (iop-return 0))                      ; RemoveCmdHandler(cid)
       ((12 13) (let ((size (iop-mem32 (+ (iop-gpr 29) 20))) (dst (iop-mem32 (+ (iop-gpr 29) 16))))   ; SendCmd(cid, pkt,
                  ;; psize, src, dest, size): the data first, then the packet with its cid
                  (unless (or (= size 0) (= dst 0) (= (ee-addr dst) 0))
