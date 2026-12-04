@@ -1,3 +1,5 @@
+ok AllocSysMemory of #xFFFFFC00 (a -1 KB): none
+ok of 0: none; of 1: a block
 ok sceSetSliceDMA(11, addr, 16, 4, to the device): 1
 ok MADR, BCR, CHCR
 ok to memory: CHCR #x40000200

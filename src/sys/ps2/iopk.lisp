@@ -186,11 +186,13 @@
   (if (< (+ k 1) *iop-blks*) (aref *iop-blk-start* (+ k 1)) +iop-size+))
 
 (defun iop-alloc (mode size addr)
-  "AllocSysMemory(MODE, SIZE, ADDR): 0 the lowest room, 1 the highest, 2 at ADDR -> the block's address, or 0"
+  "AllocSysMemory(MODE, SIZE, ADDR): 0 the lowest room, 1 the highest, 2 at ADDR -> the block's address, or 0.
+   SIZE is rounded up to 256 in 32 bits, as [PS2SDK] sysmem.c's allocSysMemory_internal does: 0, and a size the
+   rounding wraps (a negative one), make no block"
   (declare (type (unsigned-byte 32) mode size addr))
-  (let ((n (* 256 (ceiling (max size 1) 256))) (at 0) (after 0) (found 0))
-    (declare (type (unsigned-byte 32) n at after found))
-    (when (>= *iop-blks* 256) (return-from iop-alloc 0))
+  (let* ((blocks (ash (wrap 32 (+ size 255)) -8)) (n (* 256 blocks)) (at 0) (after 0) (found 0))
+    (declare (type (unsigned-byte 32) blocks n at after found))
+    (when (or (= blocks 0) (>= *iop-blks* 256)) (return-from iop-alloc 0))
     (dotimes (k *iop-blks*)
       (let ((gap (+ (aref *iop-blk-start* k) (aref *iop-blk-size* k))) (end (iop-gap-end k)))
         (declare (type (unsigned-byte 32) gap end))

@@ -37,6 +37,9 @@
   (iop-cpu-reset)
   (iop-kernel-reset)
   (iop-alloc 2 #x2000 #x60000)                 ; the test's code and data
+  ;; ---- sysmem (7): sizes rounded in 32 bits
+  (check "AllocSysMemory of #xFFFFFC00 (a -1 KB): none" (kcall 7 4 0 #xFFFFFC00 0) 0)
+  (check "of 0: none; of 1: a block" (list (kcall 7 4 0 0 0) (/= (kcall 7 4 0 1 0) 0)) '(0 t))
   ;; ---- dmacman (11): channel 11, SIO2's input, at #x1F801540
   (check "sceSetSliceDMA(11, addr, 16, 4, to the device): 1" (kcall 11 28 11 #x12345678 16 4 1) 1)
   (check "MADR, BCR, CHCR" (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801548))
