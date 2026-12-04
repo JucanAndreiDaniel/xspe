@@ -224,7 +224,7 @@
     (if (/= slot thread-max)
         slot
         (let ((e (handle-object h handle-event)))
-          (if (= e handle-max) sync-none (+ sync-event e))))))
+          (if (= e handle-none) sync-none (+ sync-event e))))))
 
 (defun sync-ready-p (o)
   (declare (type (unsigned-byte 32) o))

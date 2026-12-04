@@ -105,11 +105,13 @@
 (defconstant handle-max 128)
 (defconstant handle-thread 0)    ; the kinds of object a handle names: a thread slot
 (defconstant handle-session 1)   ; an IPC session (src/sys/horizon/ipc/object.lisp)
-(declaim (type (simple-array (unsigned-byte 8) (128)) *h-used* *h-slot* *h-kind*)
+(defconstant handle-none #xFFFFFFFF)   ; handle-object's answer when the handle names no object of the kind
+(declaim (type (simple-array (unsigned-byte 8) (128)) *h-used* *h-kind*)
+         (type (simple-array (unsigned-byte 32) (128)) *h-slot*)   ; an event's index passes 255
          (type (simple-array (unsigned-byte 16) (128)) *h-serial*)
          (type (unsigned-byte 16) *h-next*))
 (defparameter *h-used* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *h-slot* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *h-slot* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *h-kind* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *h-serial* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *h-next* 1)
@@ -137,11 +139,11 @@
         handle-max)))
 
 (defun handle-object (h kind)
-  "the index of the object of KIND handle H names, or HANDLE-MAX (no such
+  "the index of the object of KIND handle H names, or HANDLE-NONE (no such
    handle, or one of another kind)"
   (declare (type (unsigned-byte 32) h kind))
   (let ((i (handle-index h)))
-    (if (or (= i handle-max) (/= (aref *h-kind* i) kind)) handle-max (aref *h-slot* i))))
+    (if (or (= i handle-max) (/= (aref *h-kind* i) kind)) handle-none (aref *h-slot* i))))
 
 (defun thread-handle (h)
   "the slot of the thread handle H names (the pseudo-handle: the caller), or THREAD-MAX"
@@ -149,7 +151,7 @@
   (if (= h +pseudo-thread+)
       *thr-current*
       (let ((i (handle-object h handle-thread)))
-        (if (= i handle-max) thread-max i))))
+        (if (= i handle-none) thread-max i))))
 
 (defun thread-object (h)
   "as thread-handle, but a pseudo-handle names no object to wait on"

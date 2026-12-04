@@ -23,9 +23,12 @@
 ;;;;     maintainer's answer to question 2 of PR #221). An nvhost-gpu fd
 ;;;;     opens a channel on its first use, and the channel's number is its
 ;;;;     syncpoint's id, from 20 to 127. None free: the fd gets none.
-;;;;   * nvhost-ctrl: each fd has 64 event slots, each a kernel event once
-;;;;     registered (or asked for with QueryEvent). EVENT_WAIT_ASYNC arms a
-;;;;     slot for a syncpoint's value and answers Timeout with the event
+;;;;   * nvhost-ctrl: each fd has 64 event slots, each with its kernel
+;;;;     event at a fixed place (params.lisp, +EV-NV-CTRL+: the maintainer's
+;;;;     answer to question 3 of PR #221), and another fd its events 1 to 3
+;;;;     (+EV-NV-FD+). A slot is registered with EVENT_REGISTER or
+;;;;     QueryEvent, until the fd closes. EVENT_WAIT_ASYNC arms a
+;;;;     registered slot for a syncpoint's value and answers Timeout with the event
 ;;;;     value naming the slot (1 << 28 | the id's 12 bits << 16 | slot);
 ;;;;     each increment signals and disarms the armed slots whose value is
 ;;;;     reached. CLEAR_WAIT, UNREGISTER and KILL disarm and clear.
@@ -53,7 +56,7 @@
 
 (in-package :sys.horizon.service)
 
-(defconstant nv-fds 256)
+(defconstant nv-fds +nv-fds+)
 (defconstant dev-none 0)
 (defconstant dev-nvmap 1)
 (defconstant dev-as 2)
@@ -61,26 +64,26 @@
 (defconstant dev-ctrlgpu 4)
 (defconstant dev-gpu 5)
 (defconstant dev-other 6)
-(defconstant nv-slots 64)               ; a ctrl fd's event slots
-(defconstant nv-chev 4)                 ; a channel's events, ids 1 to 3
+(defconstant nv-slots +nv-ctrl-slots+)  ; a ctrl fd's event slots
+(defconstant nv-chev +nv-fd-events+)    ; another fd's events, ids 1 to 3
 
 (declaim (type (simple-array u8 (256)) *nvf-dev*)
          (type (simple-array u32 (256)) *nvf-chan*)
-         (type (simple-array u64 (256)) *nvf-user* *nvev-armed*)
-         (type (simple-array u32 (1024)) *nvf-ev*)
-         (type (simple-array u32 (16384)) *nvev-ev* *nvev-id* *nvev-thresh*)
+         (type (simple-array u64 (256)) *nvf-user* *nvev-reg* *nvev-armed*)
+         (type (simple-array u32 (16384)) *nvev-id* *nvev-thresh*)
          (type u64 *nv-short-waits*))
 (defparameter *nvf-dev* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *nvf-chan* (make-array 256 :element-type 'u32 :initial-element 0))     ; a GPU fd's channel
 (defparameter *nvf-user* (make-array 256 :element-type 'u64 :initial-element 0))
-(defparameter *nvf-ev* (make-array 1024 :element-type 'u32 :initial-element 0))      ; a channel's events, + 1
-(defparameter *nvev-ev* (make-array 16384 :element-type 'u32 :initial-element 0))    ; a ctrl slot's event, + 1
 (defparameter *nvev-id* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-thresh* (make-array 16384 :element-type 'u32 :initial-element 0))
+(defparameter *nvev-reg* (make-array 256 :element-type 'u64 :initial-element 0))     ; a ctrl fd's slots registered
 (defparameter *nvev-armed* (make-array 256 :element-type 'u64 :initial-element 0))
 (defparameter *nv-short-waits* 0)       ; blocking waits answered Timeout at once
 
 (defmacro nvev (fd slot) `(+ (* ,fd nv-slots) (logand ,slot 63)))
+(defmacro nvev-event (fd slot) `(+ +ev-nv-ctrl+ (nvev ,fd ,slot)))          ; the kernel event of a ctrl fd's slot
+(defmacro nvfd-event (fd id) `(+ +ev-nv-fd+ (* ,fd nv-chev) ,id))           ; another fd's event ID
 
 ;;; ---- the ctrl slots' waits on the GPU's syncpoints --------------------------------------------------------------
 
@@ -92,7 +95,7 @@
         (when (and (logbitp s (aref *nvev-armed* fd))
                    (maxwell-syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
           (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 s))))
-          (when (/= (aref *nvev-ev* (nvev fd s)) 0) (event-signal (- (aref *nvev-ev* (nvev fd s)) 1)))))))
+          (event-signal (nvev-event fd s))))))
   nil)
 
 ;;; ---- the GPU (src/isa/maxwell) on the system's clock -----------------------------------------
@@ -113,27 +116,18 @@
 
 ;;; ---- /dev/nvhost-ctrl -------------------------------------------------------------------------------------------
 
-(defun nvev-get (fd slot)
-  "the kernel event of ctrl fd FD's SLOT, made on first use -> its slot + 1, or 0 when the kernel has none free"
+(defun nvev-register (fd slot)
+  "ctrl fd FD's SLOT registered -> the kernel event of the slot"
   (declare (type u32 fd slot))
-  (let ((i (nvev fd slot)))
-    (declare (type u32 i))
-    (when (= (aref *nvev-ev* i) 0)
-      (let ((e (event-new 0)))
-        (declare (type u32 e))
-        (if (= e event-max)
-            (when (nv-say-once 5) (say 0 "nvdrv: the kernel has no event free for an nvhost-ctrl slot"))
-            (setf (aref *nvev-ev* i) (+ e 1)))))
-    (aref *nvev-ev* i)))
+  (setf (aref *nvev-reg* fd) (logior (aref *nvev-reg* fd) (ash 1 (logand slot 63))))
+  (nvev-event fd slot))
 
 (defun nvev-disarm (fd slot)
   "the slot disarmed and its event cleared: the wait was cancelled"
   (declare (type u32 fd slot))
-  (let ((i (nvev fd slot)))
-    (declare (type u32 i))
-    (when (/= (aref *nvev-ev* i) 0)
-      (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 (logand slot 63)))))
-      (event-clear (- (aref *nvev-ev* i) 1))))
+  (when (logbitp (logand slot 63) (aref *nvev-reg* fd))
+    (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 (logand slot 63)))))
+    (event-clear (nvev-event fd slot)))
   nil)
 
 (defun nv-short-wait ()
@@ -153,8 +147,8 @@
           ((= async 0) (nv-short-wait))
           (t (let ((i (nvev fd slot)))
                (declare (type u32 i))
-               (when (/= (aref *nvev-ev* i) 0)
-                 (event-clear (- (aref *nvev-ev* i) 1))
+               (when (logbitp slot (aref *nvev-reg* fd))
+                 (event-clear (nvev-event fd slot))
                  (setf (aref *nvev-id* i) id (aref *nvev-thresh* i) thresh
                        (aref *nvev-armed* fd) (logior (aref *nvev-armed* fd) (ash 1 slot)))))
              (nv-events-check)
@@ -187,7 +181,7 @@
           (#x1C (nvev-disarm fd id) nv-ok)                                  ; EVENT_CLEAR_WAIT
           (#x1D (ctrl-event-wait fd 0))
           (#x1E (ctrl-event-wait fd 1))
-          (#x1F (if (= (nvev-get fd (logand id 63)) 0) nv-insufficient-memory nv-ok))   ; EVENT_REGISTER
+          (#x1F (nvev-register fd id) nv-ok)                               ; EVENT_REGISTER
           (#x20 (nvev-disarm fd id) nv-ok)                                  ; EVENT_UNREGISTER
           (#x21 (let ((mask (d64 0)))                                       ; EVENT_KILL
                   (declare (type u64 mask))
@@ -304,22 +298,14 @@
         (t dev-other)))
 
 (defun nv-close (fd)
-  "fd FD's channel (its queue run first) and its events go"
+  "fd FD's channel (its queue run first) goes, its slots unregistered and its events cleared"
   (declare (type u32 fd))
   (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
     (nv-gpu-run)
     (maxwell-channel-close (aref *nvf-chan* fd)))
-  (dotimes (k nv-chev)
-    (let ((e (aref *nvf-ev* (+ (* fd nv-chev) k))))
-      (declare (type u32 e))
-      (when (/= e 0) (event-unref (- e 1)))
-      (setf (aref *nvf-ev* (+ (* fd nv-chev) k)) 0)))
-  (dotimes (s nv-slots)
-    (let ((e (aref *nvev-ev* (nvev fd s))))
-      (declare (type u32 e))
-      (when (/= e 0) (event-unref (- e 1)))
-      (setf (aref *nvev-ev* (nvev fd s)) 0)))
-  (setf (aref *nvev-armed* fd) 0 (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-user* fd) 0)
+  (dotimes (k nv-chev) (event-clear (nvfd-event fd k)))
+  (dotimes (s nv-slots) (event-clear (nvev-event fd s)))
+  (setf (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0 (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-user* fd) 0)
   nil)
 
 (defun nv-ioctl (fd cmd in in-size out out-size extra extra-size extra-out)
@@ -376,22 +362,15 @@
      (cond ((= dev dev-none) (setq error nv-invalid-state event 0) rc-ok)
            (t
             (cond ((and (/= dev dev-ctrl) (>= event-id 1) (< event-id nv-chev))
-                   (let ((i (+ (* fd nv-chev) event-id)))
-                     (declare (type u32 i))
-                     (when (= (aref *nvf-ev* i) 0)
-                       (let ((k (event-new 0)))
-                         (declare (type u32 k))
-                         (unless (= k event-max) (setf (aref *nvf-ev* i) (+ k 1)))))
-                     (setq e (aref *nvf-ev* i))))
+                   (setq e (+ (nvfd-event fd event-id) 1)))
                   ((and (= dev dev-ctrl) (or (< event-id nv-slots) (= (ash event-id -28) 1)))
-                   (setq e (nvev-get fd (logand event-id 63)))))
+                   (setq e (+ (nvev-register fd (logand event-id 63)) 1))))
             (setq event (if (= e 0) (event-give 0) (event-new-handle (- e 1))) error nv-ok)
             (if (= event 0) rc-out-of-handles rc-ok))))))
 
 (defun nvdrv-reset ()
-  (dotimes (fd nv-fds) (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-armed* fd) 0))
-  (dotimes (i (* nv-fds nv-chev)) (setf (aref *nvf-ev* i) 0))
-  (dotimes (i (* nv-fds nv-slots)) (setf (aref *nvev-ev* i) 0))
+  (dotimes (fd nv-fds)
+    (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0))
   (setq *nv-said* 0 *nv-short-waits* 0)
   (maxwell-reset)
   (nvmem-reset)

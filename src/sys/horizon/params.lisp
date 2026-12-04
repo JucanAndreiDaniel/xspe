@@ -31,3 +31,26 @@
 (defconstant +hook-base+ #x7FE0000000)     ; the nn hooks' resume word and trampolines, 64 KiB
 (defconstant +alloc-lo+ #x7800000000)      ; the window of the nn hooks' allocator (malloc's blocks)
 (defconstant +alloc-hi+ #x7FE0000000)
+
+;;; The kernel's events (src/sys/horizon/kernel/event.lisp). The build fixes
+;;; the table from the devices: each device has its events at fixed slots
+;;; from the boot on, and no event comes into existence on first use (the
+;;; maintainer's answer to question 3 of PR #221). After them come the
+;;; events that a request makes for one handle or one service object (an
+;;; event that nobody signals, an am lock accessor's): each has a handle
+;;; or an object that keeps it, so the kernel's 128 handles and IPC's 128
+;;; service objects bound them, and the table is never full.
+
+(defconstant +am-events+ 4)               ; am: the message, sleep lock, applet launchable and resolution events
+(defconstant +npad-entries+ 10)           ; hid: a style set update event for each Npad entry
+(defconstant +nv-fds+ 256)                ; nvdrv's fds (0 is never one)
+(defconstant +nv-ctrl-slots+ 64)          ; the event slots of an nvhost-ctrl fd
+(defconstant +nv-fd-events+ 4)            ; the events of another fd: ids 1 to 3 (0 is not one)
+(defconstant +ev-requests+ (+ 128 128))   ; the kernel's handles (handle-max), IPC's service objects (obj-max)
+
+(defconstant +ev-am+ 0)
+(defconstant +ev-hid+ (+ +ev-am+ +am-events+))
+(defconstant +ev-nv-ctrl+ (+ +ev-hid+ +npad-entries+))
+(defconstant +ev-nv-fd+ (+ +ev-nv-ctrl+ (* +nv-fds+ +nv-ctrl-slots+)))
+(defconstant +ev-devices+ (+ +ev-nv-fd+ (* +nv-fds+ +nv-fd-events+)))
+(defconstant +event-max+ (+ +ev-devices+ +ev-requests+))

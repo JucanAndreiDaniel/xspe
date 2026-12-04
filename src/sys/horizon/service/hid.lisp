@@ -61,7 +61,7 @@
 (defconstant style-joy-left2 #x2000)
 (defconstant style-all #x307F)
 
-(defconstant hid-entries 10)                         ; No1 to No8, Handheld, Other
+(defconstant hid-entries +npad-entries+)             ; No1 to No8, Handheld, Other (params.lisp)
 (defconstant hid-period 16667)                       ; a 60th of a second, microseconds
 (defconstant hid-stick-press #x4000)
 (defconstant hid-body-color #xFF323232)
@@ -313,7 +313,7 @@
       (ipc-say 0 "hid: no shared memory is free")
       (progn
         (dotimes (e hid-entries)
-          (setf (aref *hid-style* e) #xFFFFFFFF (aref *hid-style-ev* e) (event-new 1)))
+          (setf (aref *hid-style* e) #xFFFFFFFF (aref *hid-style-ev* e) (+ +ev-hid+ e)))
         (hid-layout)
         (dotimes (e hid-entries) (event-signal (aref *hid-style-ev* e)))
         (hid-write-condition)

@@ -20,7 +20,7 @@
     ;; the threads (thread.lisp)
     #:*k-cpu* #:*k-tls* #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
     ;; the handles (thread.lisp): the kinds, and what another kind's area uses
-    #:handle-max #:handle-thread #:handle-session #:handle-new-kind #:handle-object #:handle-close
+    #:handle-max #:handle-none #:handle-thread #:handle-session #:handle-new-kind #:handle-object #:handle-close
     #:handle-closed
     ;; events (event.lisp) and shared memory (shmem.lisp), which the services keep and hand out
     #:handle-event #:event-max #:event-new #:event-new-handle #:event-give #:event-signal #:event-clear

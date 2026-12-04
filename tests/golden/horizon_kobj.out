@@ -1,6 +1,6 @@
 
 ---- events
-event 0, handles 8000 10001, references 3
+event 17422, handles 8000 10001, references 3
 WaitSynchronization, not signaled, timeout 0: EA01, index -1
 ResetSignal, not signaled: FA01
 signaled: WaitSynchronization 0, index 0
@@ -10,11 +10,14 @@ ClearEvent on a thread's handle: E401
 ClearEvent on no handle: E401
 WaitSynchronization on no handle: E401, index -1
 the handles closed: references 1
-the service's reference gone: references 0, a new event takes slot 0
+the service's reference gone: references 0, a new event takes slot 17422
 an event for one handle, signaled: 0, index 0, then closed: 0
+the table: 17678 slots, the devices' 17422 first; hid's first event 4 kept by hid: references 1
+an unref of a device's event: references 1
+the handle table full of events: 128 handles, the next event at 17551
 
 ---- shared memory
-shared memory 0 of 1800 bytes, handle 20000, at 7FF0000000
+shared memory 0 of 1800 bytes, handle 420000, at 7FF0000000
 Map at an address off a page: CC01
 Map of size 0: CA01
 Map of a size off a page: CA01

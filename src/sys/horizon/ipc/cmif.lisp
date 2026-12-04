@@ -273,7 +273,7 @@
   (let ((s (handle-object h handle-session)))
     (declare (type (unsigned-byte 32) s))
     (cond
-      ((= s handle-max)
+      ((= s handle-none)
        (when (ipc-say-once said-not-session)
          (ipc-say 1 "ipc: a request on handle 0x" (hex h 8) ", which is not a session: InvalidHandle"))
        rc-invalid-handle)

@@ -16,7 +16,7 @@ on it (`boot.lisp`).
 | `svc.lisp` | `defsvc`: an SVC's body, its arguments and results in the registers the table gives |
 | `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs; an SVC of 0x8000 or above goes to the nn hooks' trap (`hook-trap`, src/sys/horizon/nn) |
 | `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization (on threads and events) |
-| `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal |
+| `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal. The machine's parameters fix the table (`+event-max+`, src/sys/horizon/params.lisp): each device's events at fixed slots from the boot on, then one slot for each handle and each service object, for the events a request makes |
 | `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block while it is not mapped (`+shm-base+`); MapSharedMemory, UnmapSharedMemory |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
 | `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the nn hooks' install, the main thread) and its run (`horizon-run`), loaded after every area |
@@ -53,4 +53,6 @@ Tests (tests/sys/horizon): `horizon_kernel` runs the four parts of
 deterministic mode, and `lower_horizon_kernel_host` lowers the same in the
 host mode; both print the results the parts wrote, with golden files.
 `horizon_kobj` calls the SVCs of events and shared memory on a thread's
-registers: the waits, the clears, the maps and their refusals.
+registers: the waits, the clears, the maps and their refusals; then the
+event table's size, a device's event that an unref does not free, and a
+handle table full of events with slots still free.

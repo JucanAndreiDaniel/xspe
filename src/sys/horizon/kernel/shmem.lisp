@@ -116,7 +116,7 @@
           ((and (/= map-perm 1) (/= map-perm 3)) rc-invalid-new-memory-permission)
           (t
            (let ((s (handle-object shmem-handle handle-shmem)))
-             (cond ((= s handle-max) rc-invalid-handle)
+             (cond ((= s handle-none) rc-invalid-handle)
                    ((/= (logand map-perm (lognot (aref *shm-perm* s))) 0) rc-invalid-new-memory-permission)
                    ((/= (aref *shm-addr* s) 0) rc-invalid-state)
                    (t
@@ -134,7 +134,7 @@
     (if (/= r rc-ok)
         r
         (let ((s (handle-object shmem-handle handle-shmem)))
-          (cond ((= s handle-max) rc-invalid-handle)
+          (cond ((= s handle-none) rc-invalid-handle)
                 ((or (= (aref *shm-addr* s) 0) (/= (aref *shm-addr* s) address)) rc-invalid-current-memory)
                 (t (shm-copy address (shm-backing s) (shm-pages s))
                    (setf (aref *shm-addr* s) 0)

@@ -168,7 +168,7 @@
 (format t "~%---- nvhost-ctrl (test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds)~%")
 (defun ctl (fd req n) (io fd req n))
 (defun sp (id) (isa.maxwell:maxwell-syncpt-read id))
-(defun slot-ev (fd s) (- (aref sys.horizon.service::*nvev-ev* (+ (* fd 64) s)) 1))
+(defun slot-ev (fd s) (+ sys.horizon:+ev-nv-ctrl+ (* fd 64) s))
 (defun signaled (fd s) (if (sys.horizon.kernel::event-signaled-p (slot-ev fd s)) 1 0))
 (defun armed (fd s) (if (logbitp s (aref sys.horizon.service::*nvev-armed* fd)) 1 0))
 (defun incr (fd id) (clear-in 4) (put 0 id) (ctl fd #x40040015 4))
@@ -213,7 +213,22 @@
        (list (ev-wait *other* 41 (+ *base* 2) 0 0) (armed *other* 0) (signaled *ctrl* 0)) '(5 1 1))
 (check "a poll does not arm" (list (ev-wait *ctrl* 41 (+ *base* 2) 0 0) (signaled *ctrl* 0) (armed *ctrl* 0)) '(5 1 0))
 (check "the next increment signals the other" (list (incr *ctrl* 41) (signaled *other* 0) (armed *other* 0)) '(0 1 0))
-(check "its slots go with it" (list (nv-close *other*) (aref sys.horizon.service::*nvev-ev* (* *other* 64))) '(0 0))
+(check "its slots go with it" (list (nv-close *other*) (aref sys.horizon.service::*nvev-reg* *other*)) '(0 0))
+;; the kernel's event table, which the build computes from the devices (params.lisp: question 3 of PR #221): each
+;; slot of each ctrl fd has its own event, and a register never runs out
+(defparameter *third* (first (nv-open "/dev/nvhost-ctrl")))
+(check "the 64 slots of a third fd register, each with its own event, none of the kernel's taken"
+       (let ((free (count 0 sys.horizon.kernel::*ev-refs*)))
+         (list (loop for s below 64 count (= (reg *third* s) 0))
+               (length (remove-duplicates (loop for s below 64 collect (slot-ev *third* s))))
+               (- free (count 0 sys.horizon.kernel::*ev-refs*))))
+       '(64 64 0))
+(check "the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, then 256 for requests"
+       (list sys.horizon:+ev-hid+ sys.horizon:+ev-nv-ctrl+ sys.horizon:+ev-nv-fd+ sys.horizon:+ev-devices+
+             sys.horizon.kernel:event-max (= sys.horizon:+ev-requests+
+                                             (+ sys.horizon.kernel:handle-max sys.horizon.ipc::obj-max)))
+       '(4 14 16398 17422 17678 t))
+(nv-close *third*)
 
 ;;; test_ioctl2: SUBMIT_GPFIFO_EX through Ioctl2
 (format t "~%---- nvhost-gpu (test_ioctl2)~%")

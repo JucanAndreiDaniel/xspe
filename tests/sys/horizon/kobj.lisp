@@ -51,6 +51,15 @@
         (aref *ev-refs* *e*) (event-new 1))
 (let ((h (event-give 1)))
   (format t "an event for one handle, signaled: ~A, then closed: ~X~%" (wait-on (list h) 0) (handle-close h)))
+;; the table that the build computes (params.lisp): a device's events at fixed slots from the boot on, which an
+;; unref does not free, and a request's events after them, at most one for each handle
+(format t "the table: ~D slots, the devices' ~D first; hid's first event ~D kept by hid: references ~D~%"
+        event-max +ev-devices+ +ev-hid+ (aref *ev-refs* +ev-hid+))
+(event-unref +ev-hid+)
+(format t "an unref of a device's event: references ~D~%" (aref *ev-refs* +ev-hid+))
+(let ((hs (loop for h = (event-give 0) until (= h 0) collect h)))
+  (format t "the handle table full of events: ~D handles, the next event at ~D~%" (length hs) (event-new 0))
+  (mapc #'handle-close hs))
 
 (format t "~%---- shared memory~%")
 (defparameter *s* (shm-new #x1800 1))      ; two pages' worth, read only for the program

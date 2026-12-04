@@ -12,6 +12,8 @@
   (:export
     ;; the machine's parameters (params.lisp)
     #:+aspace-bits+ #:+code-base+ #:+code-end+ #:+stack-size-default+ #:+max-modules+ #:+tls-base+ #:+shm-base+ #:+hook-base+ #:+alloc-lo+ #:+alloc-hi+
+    #:+am-events+ #:+npad-entries+ #:+nv-fds+ #:+nv-ctrl-slots+ #:+nv-fd-events+ #:+ev-requests+ #:+ev-am+
+    #:+ev-hid+ #:+ev-nv-ctrl+ #:+ev-nv-fd+ #:+ev-devices+ #:+event-max+
     ;; the wide space (loader/lz4.lisp)
     #:wr8 #:wr32 #:wr64 #:ww8 #:ww32 #:ww64 #:lz4-decode
     ;; the module table (loader/nso.lisp, nro.lisp, mod0.lisp)
