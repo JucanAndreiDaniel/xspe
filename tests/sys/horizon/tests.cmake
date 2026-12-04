@@ -112,6 +112,11 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_nnlibc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/npaths.lisp ${hz_t}/nnlibcr.lisp)
     set_tests_properties(horizon_nnlibc_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    # the nn hooks' string and memory functions (src/sys/horizon/nn/libcstr.lisp): nnstr.s's 55 calls of
+    # the comparisons, searches, copies, memset_s, strtok and strtok_r
+    xspe_eval_test(horizon_nnstr_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/npaths.lisp ${hz_t}/nnstrr.lisp)
+    set_tests_properties(horizon_nnstr_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
 # guest memory, served, and the replies of sm, set and set:sys, the kernel's

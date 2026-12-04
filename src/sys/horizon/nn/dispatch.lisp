@@ -325,6 +325,7 @@
   (dotimes (i 64) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (alloc-reset)                                                         ; the allocator's window empty
+  (libc-reset)                                                          ; strtok at no string
   (dotimes (m *mod-count*)
     (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
     (let ((base (aref *mod-base* m)))

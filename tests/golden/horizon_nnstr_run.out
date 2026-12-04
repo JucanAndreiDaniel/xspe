@@ -1,0 +1,66 @@
+hooks: 27 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+sites                                        000000001B
+  no original                                0000000000
+stop                                         0000000006
+strlen("Hello, World")                       12
+strnlen(.., 5)                               5
+strcmp("Hello, World", "Hello, Wp")          -1
+strcmp("\351", "a")                          136
+strcoll("Hello, World", "Hello, Wp")         -1
+strncmp(.., 8)                               0
+strncmp(.., 9)                               -1
+strncmp(.., 0)                               0
+strcasecmp("World", "wORLD")                 0
+strcasecmp("Hello, World", "Hello, Wp")      -1
+strncasecmp("World", "WORLX", 5)             -20
+strncasecmp(.., 4)                           0
+strncasecmp_l(.., 5, 0)                      -20
+memcmp("Hello, World", "Hello, Wp", 8)       0
+memcmp(.., 9)                                -1
+memcmp("\351", "a", 1)                       136
+memcmp(0, 0, 0)                              0
+memchr("Hello, World", 0x157, 12)            +7
+memchr(.., 0x57, 7)                          NULL
+strchr("Hello, World", 'o')                  +4
+strrchr(.., 'o')                             +8
+strchr(.., 0)                                +12
+strchr(.., 'z')                              NULL
+strrchr(.., 0)                               +12
+strstr("Hello, World", "World")              +7
+strstr(.., "")                               +0
+strstr("World", "Hello, World")              NULL
+strcasestr("Hello, World", "wORLD")          +7
+strpbrk("Hello, World", ", ")                +5
+strpbrk("World", ", ")                       NULL
+strspn("Hello, World", "Hel")                4
+strcspn("Hello, World", ", ")                5
+strcpy(b1, "Hello, World")                   +0
+stpcpy(b1, "World")                          +5
+strcat(b1, "!!")                             +0
+strncat(b1, "Hello, World", 3)               +0
+strlen(b1)                                   10
+strncpy(b2, "World", 8)                      +0
+strncpy(b2 + 8, "Hello, World", 3)           +8
+strlcpy(b3, "Hello, World", 6)               12
+strlcat(b3, "World", 9)                      10
+strlcat(b3, "World", 4)                      9
+memset_s(b4, 4, 'z', 6)                      22
+memset_s(0, 1, 1, 1)                         22
+memset_s(b4 + 4, 4, 'y', 2)                  0
+strcpy(b5, "  a,b,,c  ")                     +0
+strtok_r(b5, " ,", &save)                    +2
+strtok_r(0, " ,", &save)                     +4
+strtok_r(0, " ,", &save) again               +7
+strtok_r(0, " ,", &save) at the end          NULL
+strtok_r(0, " ,", &save) after it            NULL
+strcpy(b6, "a b")                            +0
+strtok(b6, " ")                              +0
+strtok(0, " ")                               +2
+strtok(0, " ") at the end                    NULL
+b1                                           World!!Hel.d....
+b2                                           World...Helxxxxx
+b3                                           HelloWor........
+b4                                           zzzzyyxx
+b5                                             a.b.,c. ......
+b6                                           a.b.....
+[exit 0]
