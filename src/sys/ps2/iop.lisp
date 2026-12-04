@@ -199,7 +199,8 @@
    \"rom0:UDNL\" then the image to load, such as \"cdrom0:\\IOP\\IOPRP280.IMG;1\"): the modules are the
    image's, FILEIO's and LOADFILE's versions with them: each module's own in the image, else the one the image's
    name says (as Play!'s IopBios.cpp); without an image, or one that says no version, the console's own (FILEIO
-   1000, as Play!; LOADFILE's below)"
+   1000, as Play!; LOADFILE's below). The IOP starts again: no module, thread, server or memory block of the
+   ones before stays"
   (declare (type (unsigned-byte 32) p))
   (let* ((arg (+ p 24)) (len (cstr-len arg (min (ram-read32 (+ p 16)) 80))) (sp 0))
     (declare (type (unsigned-byte 32) arg len sp))
@@ -218,6 +219,8 @@
           (say 0 "iop: reset with " (text path plen) ": FILEIO version " (udec *iop-fileio-version*)
                ", LOADFILE " (udec *iop-loadfile-version*))))))
   (setq *fio-reply* 0)
+  (iop-cpu-reset)
+  (iop-kernel-reset)
   nil)
 
 (declaim (type (unsigned-byte 32) *sif-call-packet*))

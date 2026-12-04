@@ -13,7 +13,9 @@
 ;;;;    of FILEIO still by the HLE;
 ;;;;  - calls sent before the IOP runs (one, then three) are answered in order: each one's
 ;;;;    data, sent to the buffer as the EE's library does, comes back changed
-;;;;    in the EE's receive buffer, with an RPC_END each.
+;;;;    in the EE's receive buffer, with an RPC_END each;
+;;;;  - an IOP reset leaves no module, server or thread, and sysmem as it was
+;;;;    before the module; a bind of the module's server is then none.
 
 (in-package :sys.ps2)
 
@@ -69,11 +71,14 @@
   (loop for w in words for i from 0 do (ram-write32 (+ #x40000 (* 4 i)) w))
   (sif-command #x40000))
 
+(defparameter *free0* 0)                 ; sysmem's free room before the module
+
 (defun iopsif-main ()
   (stage-reset)
   (iop-cpu-reset)
   (iop-kernel-reset)
   (setq *kern-log* 0 *sifq-head* 0 *sifq-tail* 0 *iop-bind-none* 0)
+  (setq *free0* (iop-free-sizes 0))
   (multiple-value-bind (words relocs labels) (irx-assemble *sif-items*)
     (let* ((v (make-irx words #() (* 4 (length words)) relocs "testS" #x0101))
            (id (iop-load-module #x100000 (put-file v #x100000)))
@@ -121,7 +126,16 @@
           (check "three calls answered in order" (list (ee-bytes #x161000 4) (ee-bytes #x162000 4) (ee-bytes #x163000 4)
                                                        (nth 4 (sif-packet 2)) (nth 4 (sif-packet 1)) (nth 4 (sif-packet 0)))
                  '((11 11 11 11) (13 13 13 13) (17 17 17 17) #x51 #x61 #x71))
-          (check "the server waits again" (list *iop-idle* (- *sifq-tail* tail)) '(1 4))))))
+          (check "the server waits again" (list *iop-idle* (- *sifq-tail* tail)) '(1 4)))
+        ;; an IOP reset (SifIopReset's command, no image): the IOP starts again, empty
+        (dotimes (i 16) (ram-write32 (+ #x41000 (* 4 i)) 0))
+        (ram-write32 #x41008 #x80000003)
+        (iop-reset #x41000)
+        (check "after an IOP reset: no module, no server, no thread, sysmem as at the start"
+               (list *iop-mods* (iop-server-of-sid #x12345) (aref *ithr-status* 1) (iop-free-sizes 0))
+               (list 0 -1 0 *free0*))
+        (send-packet (list 36 0 #x80000009 0 #x11 #x40000 #x22 #x33 #x12345))
+        (check "and a bind of the module's server: none" (subseq (sif-packet 0) 8 11) '(#x80000009 0 0)))))
   nil)
 
 (iopsif-main)

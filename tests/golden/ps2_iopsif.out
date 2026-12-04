@@ -13,4 +13,6 @@ ok its answer: each byte + 3, size 8
 ok its RPC_END: the call's words, cid #x8000000A
 ok three calls answered in order
 ok the server waits again
+ok after an IOP reset: no module, no server, no thread, sysmem as at the start
+ok and a bind of the module's server: none
 [exit 0]
