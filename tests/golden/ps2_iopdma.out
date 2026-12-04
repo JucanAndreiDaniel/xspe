@@ -1,10 +1,12 @@
 ok the module loads
-ok at the kernel's start, SIF1's channel enabled in DICR2, DICR's master, the DMA line
-iop: SIF command 00000002 goes to a module's handler at 000101F8
-iop: SIF command 80000019 goes to a module's handler at 00010254
+ok at the kernel's start, SIF0's and SIF1's channels enabled in DICR2, DICR's master, the DMA line
+iop: SIF command 00000002 goes to a module's handler at 00010260
+iop: SIF command 80000019 goes to a module's handler at 000102BC
 ok SIO2in's code registered and enabled: 0, 0; its enable in DICR2
-ok sifcmd's and intrman's taken (KE_FOUND_HANDLER), #x2E no code (KE_ILLEGAL_INTRCODE)
+ok sifman's, sifcmd's and intrman's taken (KE_FOUND_HANDLER), #x2E no code (KE_ILLEGAL_INTRCODE)
 ok DisableIntr of SIO2out's: KE_INTRDISABLE; enabled with #x200 (bits 21 and 12), then 0 and #x22D
+ok SetDmaIntr: 1; the bytes at the EE's
+ok its function ran once, in SIF0's interrupt, with its argument; SetDma's had none
 ok the module waits for nothing: the IOP idles
 ok SIO2in's flag up in DICR2, DICR's master flag
 ok its handler ran in the interrupt with its argument; the flag cleared, its 0 turned the channel off

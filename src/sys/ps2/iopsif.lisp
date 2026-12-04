@@ -17,7 +17,9 @@
 ;;;;
 ;;;; sifman's sceSifSetDma copies each transfer {src, dest, size, attr} from
 ;;;; the IOP's memory to the EE's at once (TODO: its timing); sceSifDmaStat
-;;;; then says done (-1). sifcmd's sceSifSendCmd queues the packet for the EE (its data first, to
+;;;; then says done (-1); the transfer's end is SIF0's channel interrupt,
+;;;; whose handler, sifman's, calls the functions sceSifSetDmaIntr gave.
+;;;; sifcmd's sceSifSendCmd queues the packet for the EE (its data first, to
 ;;;; the EE's address). A command the EE sends goes to the handler a module
 ;;;; set for it (sceSifAddCmdHandler: a system command's, #x80000000 + 0-31,
 ;;;; in sifcmd's table; a user command's in the module's table that
@@ -61,18 +63,24 @@
 ;; the command handlers modules set: system commands #x80000000 + 0-31 here; user ones in the module's table
 (defconstant +iop-sifc-buf+ #xA000)       ; sifcmd's buffer of packets for modules' handlers: 32 of 128 bytes
 (declaim (type (simple-array (unsigned-byte 32) (32)) *sif-sys-func* *sif-sys-harg*)
-         (type (unsigned-byte 32) *sif-usr-table* *sif-usr-n* *sifc-head* *sifc-tail* *sif-said*))
+         (type (simple-array (unsigned-byte 32) (16)) *sifd-func* *sifd-data*)
+         (type (unsigned-byte 32) *sif-usr-table* *sif-usr-n* *sifc-head* *sifc-tail* *sifd-n* *sifd-i*
+               *sif-said*))
 (defsrv *sif-sys-func* 32) (defsrv *sif-sys-harg* 32)
 (defparameter *sif-usr-table* 0)          ; sceSifSetCmdBuffer's table of {handler, harg} (IOP), *SIF-USR-N* of them
 (defparameter *sif-usr-n* 0)
 (defparameter *sifc-head* 0)              ; the packets waiting in +IOP-SIFC-BUF+, by count
 (defparameter *sifc-tail* 0)
+;; the functions sceSifSetDmaIntr gave, for the end of their transfers (SIF0's interrupt)
+(defsrv *sifd-func* 16) (defsrv *sifd-data* 16)
+(defparameter *sifd-n* 0)
+(defparameter *sifd-i* 0)                 ; the next one sifman's handler calls
 (defparameter *sif-said* 0)               ; what was said once: 1 a full buffer, 2 a system table moved, 4 a system
-                                          ; command past 31, 8 a user table not set
+                                          ; command past 31, 8 a user table not set, 16 too many SetDmaIntr
 
 (defun iop-sif-reset ()
   (setq *srvs* 0 *rqs* 0 *call-seq-next* 1 *iop-lle-on* 0 *iop-cmd-lost* 0
-        *sif-usr-table* 0 *sif-usr-n* 0 *sifc-head* 0 *sifc-tail* 0)
+        *sif-usr-table* 0 *sif-usr-n* 0 *sifc-head* 0 *sifc-tail* 0 *sifd-n* 0 *sifd-i* 0)
   (dotimes (i 32) (setf (aref *call-used* i) 0 (aref *sif-sys-func* i) 0 (aref *sif-sys-harg* i) 0))
   nil)
 
@@ -328,6 +336,18 @@
   (mips-reset *iop* +iop-trap-return+)
   nil)
 
+(defun iop-sifman-intr ()
+  "sifman's handler of SIF0's channel, at its trap ([PS2SDK] sifman.c's sifman_interrupt_handler): the functions
+   sceSifSetDmaIntr gave, each called with its data in turn; then it returns 1"
+  (if (< *sifd-i* *sifd-n*)
+      (let ((k *sifd-i*))
+        (setq *sifd-i* (+ k 1))
+        (iop-call-guest (aref *sifd-func* k) (aref *sifd-data* k) 0 0 +iop-cont-sifdma+))
+      (progn (setq *sifd-n* 0 *sifd-i* 0)
+             (iop-set-gpr 2 1)
+             (mips-reset *iop* +iop-trap-return+)))
+  nil)
+
 (defun iop-sifcmd (fn)
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
@@ -423,11 +443,19 @@
     (declare (type (unsigned-byte 32) a0 a1))
     (case fn
       ((4 5) (iop-return 0))                                                ; Dma2Init, Init
-      ((7 9) (let ((n (if (= fn 9) 1 a1)))                                  ; SetDma(dmat, count), SetOneDma
-               (dotimes (i n)
+      ((7 9 32) (let ((n (if (= fn 9) 1 a1)) (f (iop-gpr 6)))                ; SetDma(dmat, count), SetOneDma,
+               (dotimes (i n)                                                ; SetDmaIntr(dmat, count, func, data)
                  (let* ((d (+ a0 (* 16 i))) (src (iop-mem32 d)) (dst (iop-mem32 (+ d 4))) (size (iop-mem32 (+ d 8))))
                    (unless (= (ee-addr dst) 0)
                      (guest-move (ee-addr dst) (iop-cstr src) (min size #x400000)))))
+               (when (and (= fn 32) (/= f 0))
+                 (if (>= *sifd-n* 16)
+                     (iop-sif-say-once 16 "iop: sceSifSetDmaIntr with 16 functions waiting for their transfers' end: "
+                                       "the 17th is not called")
+                     (setf (aref *sifd-func* *sifd-n*) f (aref *sifd-data* *sifd-n*) (iop-gpr 7)
+                           *sifd-n* (+ *sifd-n* 1))))
+               ;; the transfers end at once: SIF0's channel interrupt
+               (iop-dma-done 9)
                (iop-return 1)))
       (8 (iop-return #xFFFFFFFF))                                           ; DmaStat: done
       ((10 11) (iop-return 0))                                              ; SendSync, IsSending
