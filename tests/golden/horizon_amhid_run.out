@@ -1,0 +1,47 @@
+stop                                         00000006
+ConnectToNamedPort sm:                       00000000
+GetServiceHandle appletOE: the SVC           00000000
+  the result                                 00000000
+OpenApplicationProxy: the SVC                00000000
+  the result                                 00000000
+GetCommonStateGetter: the SVC                00000000
+  the result                                 00000000
+GetEventHandle: the SVC                      00000000
+  the result                                 00000000
+WaitSynchronization on the event             00000000
+ReceiveMessage: the result                   00000000
+  the message                                0000000F
+ReceiveMessage: the result                   00000000
+  the message                                0000001F
+GetCurrentFocusState: the result             00000000
+  the state                                  00000001
+GetOperationMode: the result                 00000000
+  the mode                                   00000001
+GetServiceHandle hid: the SVC                00000000
+  the result                                 00000000
+CreateAppletResource: the SVC                00000000
+  the result                                 00000000
+GetSharedMemoryHandle: the SVC               00000000
+  the result                                 00000000
+MapSharedMemory                              00000000
+SetSupportedNpadStyleSet: the SVC            00000000
+  the result                                 00000000
+SetSupportedNpadIdType: the SVC              00000000
+  the result                                 00000000
+Npad No1's style                             00000001
+  the full-key ring's tail                   00000002
+  the latest state's sampling number         00000002
+  its buttons                                00000001
+  its attributes                             00000001
+UnmapSharedMemory                            00000000
+CloseHandle the shared memory                00000000
+CloseHandle IAppletResource                  00000000
+CloseHandle hid                              00000000
+CloseHandle the event                        00000000
+CloseHandle ICommonStateGetter               00000000
+CloseHandle IApplicationProxy                00000000
+CloseHandle appletOE                         00000000
+CloseHandle sm                               00000000
+the styles hid keeps: 1F, the ids: 103
+sessions left: 0
+[exit 0]

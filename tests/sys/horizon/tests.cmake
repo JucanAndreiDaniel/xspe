@@ -87,6 +87,11 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_fs_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/ipaths.lisp ${hz_t}/fsrun.lisp)
     set_tests_properties(horizon_fs_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    # am and hid from A64 code (src/sys/horizon/service/am.lisp, hid.lisp): amhid.s's main thread opens the
+    # application proxy and its message event, then hid's applet resource and shared memory, and reads Npad No1
+    xspe_eval_test(horizon_amhid_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/ipaths.lisp ${hz_t}/amhid.lisp)
+    set_tests_properties(horizon_amhid_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
 # guest memory, served, and the replies of sm, set and set:sys, the kernel's
