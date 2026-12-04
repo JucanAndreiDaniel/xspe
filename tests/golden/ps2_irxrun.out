@@ -1,0 +1,13 @@
+ok the IRX boots as the program: 0, kept for the IOP
+ok the EE has no thread
+ok it loads and starts on the IOP: 0, module 1
+-- TEST BEGIN
+value: 42
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+-- TEST END
+iop: the program's start returned 00000000
+ok its start returned 0 and ended the run
+ok argc 1, argv[0] the file's path
+elf: entry 00000000 gp 00000000
+ok an EE executable (type 2) is not taken for an IRX
+[exit 0]

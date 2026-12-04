@@ -122,20 +122,39 @@
         (return-from cnf-boot2 len))))
   0)
 
+(declaim (type (unsigned-byte 32) *boot-irx* *boot-irx-size* *boot-irx-id*))
+(defparameter *boot-irx* 0)               ; the IRX given as the program (staged), 0 none
+(defparameter *boot-irx-size* 0)
+(defparameter *boot-irx-id* 0)            ; its module's id on the IOP, 0 none
+
+(defun ps2-start-irx ()
+  "the IRX given as the program loaded and started on the IOP, as ps2link's execiop runs one: argv[0] its path, the
+   EE with no program; the run ends when its start returns (IOP-MODULE-STARTED) -> 0, or the load's error"
+  (let ((id (iop-load-module *boot-irx* *boot-irx-size*)))
+    (declare (type (signed-byte 32) id))
+    (if (< id 0)
+        (progn (say 0 "load: the IRX does not load (" (dec id) ")") id)
+        (progn (setq *iop-lle-on* 1 *boot-irx-id* id)
+               (iop-start-module id *boot-path* *boot-path-len* 0 0)
+               0))))
+
 (defun ps2-boot-image (path len)
   "boot the image or executable whose host path is LEN bytes at flat PATH -> 0 or an error"
   (declare (type (unsigned-byte 32) path len))
-  (setq *ldr-buf* (stage-alloc 4096))
+  (setq *ldr-buf* (stage-alloc 4096) *boot-irx* 0 *boot-irx-id* 0)
   (let ((h (host-file-open path len)))
     (when (< h 0)
       (say 0 "load: cannot open the image")
       (return-from ps2-boot-image fmt-e-io))
     (let ((size (host-file-size h)))
-      ;; an ELF executable as it is
+      ;; an ELF executable as it is; an IRX (type #xFF80) is the IOP's (PS2-START-IRX)
       (when (and (= (host-file-read h 0 *ldr-buf* 4) 4) (= (mem-read 32 *ldr-buf*) #x7F454C46))
         (let ((elf (stage-alloc size)))
           (host-file-read h 0 elf size)
           (setq *boot-path* path *boot-path-len* len)
+          (when (and (>= size 52) (= (logior (mem-read 8 (+ elf 16)) (ash (mem-read 8 (+ elf 17)) 8)) #xFF80))
+            (setq *boot-irx* elf *boot-irx-size* size)
+            (return-from ps2-boot-image 0))
           (return-from ps2-boot-image (ps2-load-elf elf size))))
       (let ((r (disc-open h)))
         (unless (= r 0)

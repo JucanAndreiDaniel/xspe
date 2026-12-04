@@ -351,6 +351,13 @@
     (kern-reschedule))
   nil)
 
+(defun kern-boot-idle ()
+  "the EE's kernel with no thread, the IOP as KERN-BOOT leaves it: a run of an IRX alone"
+  (kern-boot 0 0)
+  (setf (aref *thr-status* 1) 0)
+  (setq *cur* 0)
+  nil)
+
 (defun kern-boot (entry gp)
   "the main thread (1) at ENTRY, running"
   (declare (type (unsigned-byte 32) entry gp))

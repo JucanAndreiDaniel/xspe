@@ -19,7 +19,7 @@
 (defparameter *opt-hashes* 0)
 (defparameter *opt-cards* 0)
 
-(define-machine-options "IMAGE: a PS2 disc image (.iso, or a .bin of 2352-byte sectors) or an ELF executable"
+(define-machine-options "IMAGE: a PS2 disc image (.iso, or a .bin of 2352-byte sectors), an ELF executable, or an IRX the IOP runs alone (as ps2link's execiop)"
   (:flag "--frame-hashes" *opt-hashes* "say each new picture's size and hash")
   (:flag "--interp" *opt-interp* "interpret every instruction (always: no recompiler for the EE yet)")
   (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps2/mcard0.bin, mcard1.bin"))
@@ -50,7 +50,10 @@
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
          (r (if (<= n 0) fmt-e-io (ps2-boot-image p n))))
     (when (= r 0)
-      (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*)
+      (if (= sys.ps2::*boot-irx* 0)
+          (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*)
+          (progn (sys.ps2::kern-boot-idle)
+                 (setq r (sys.ps2::ps2-start-irx))))
       (sys.ps2::mc-reset)
       (when (= *opt-cards* 1)
         (sys.ps2::mc-open 0)
