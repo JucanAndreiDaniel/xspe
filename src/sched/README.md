@@ -27,7 +27,7 @@ The operations every system has, and who does each:
 | start | the state `thread-ready`, fresh: the registers are set when it first runs | `os-setup`: the registers, the TLS register (LV2's r13, A64's TPIDRRO_EL0) |
 | exit | the state `thread-zombie` or `thread-free`, waiters woken | what a join or a wait on the thread gets |
 | yield | `*sched-switch*` ends the slice; the pick takes the least recently run | which yields there are (Horizon has three) |
-| sleep | `sched-block` with a deadline; the clock jumps to it when all wait | the call |
+| sleep | `sched-block` with a deadline from the clock rounded up to a whole microsecond (`clock-deadline`), so it never ends early; the clock jumps to it when all wait | the call |
 | wait on a sync object | `sched-block slot kind obj timeout` and the context words, after the check | the check, the kinds, the objects |
 | wake | `sched-wake slot result`, `sched-waiter` (FIFO or priority order), `sched-waiters`, `sched-requeue`, `sched-resume` | `os-set-result`: where the result goes (r3, w0); the result codes |
 | timeout | the deadlines (`sched-expire`) | `os-timeout`: what each kind returns |

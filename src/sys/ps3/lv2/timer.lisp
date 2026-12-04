@@ -85,7 +85,7 @@
           ((= (tm-queue s) 0) cell_enotconn)
           (t (setf (tm-state s) sys_timer_state_run
                    (tm-period s) period
-                   (tm-next s) (if (= base 0) (wrap 64 (+ (clock-now) period)) base))
+                   (tm-next s) (if (= base 0) (wrap 64 (+ (clock-now-up) period)) base))
              (setq *timer-due* (min *timer-due* (tm-next s)))
              cell_ok))))
 

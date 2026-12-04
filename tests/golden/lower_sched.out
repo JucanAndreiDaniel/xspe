@@ -1,12 +1,12 @@
 ran 1405 stop 6 clock 14 threads 2
 join 00000000
 sum 000000D2
-ran 141 stop 6 clock 7001 threads 2
+ran 141 stop 6 clock 7004 threads 2
 sum 00000042
 last receive 8001000B
 sources 00000003
-elapsed 00001B59
-ran 120 stop 6 clock 101 threads 3
+elapsed 00001B5C
+ran 120 stop 6 clock 102 threads 3
 count 00000002
 worker 1 0000000B
 worker 2 00000016

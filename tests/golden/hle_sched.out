@@ -6,17 +6,17 @@ ok A join
 ok A sum
 ok A threads
 ok A consumer gone
-ran 141 stop 6 clock 7001 threads 2
+ran 141 stop 6 clock 7004 threads 2
 sum 00000042
 last receive 8001000B
 sources 00000003
-elapsed 00001B59
+elapsed 00001B5C
 ok B exits
 ok B sum
 ok B timeout
 ok B sources
 ok B slept: 3 sends 1 ms apart, then the 5 ms receive timeout
-ran 120 stop 6 clock 101 threads 3
+ran 120 stop 6 clock 102 threads 3
 count 00000002
 worker 1 0000000B
 worker 2 00000016

@@ -2,4 +2,4 @@ ran 2000000 instructions; the dump:
   scheduler: deterministic, clock 20000 us, stop 0, threads created 3, the last one run 01000000
   thread 01000000 ready, prio 1000, pc 0003008C lr 0003008C, last call sysPrxForUser::sys_ppu_thread_create
   thread 01000001 waiting on lwmutex 00000000, prio 500, pc 000300AC lr 000300AC, last call sysPrxForUser::sys_lwmutex_lock
-  thread 01000002 waiting on sleep 00000000 until 10000000 us, prio 600, pc 000300C0 lr 2DF00100, last call syscall 141 sys_timer_usleep
+  thread 01000002 waiting on sleep 00000000 until 10000001 us, prio 600, pc 000300C0 lr 2DF00100, last call syscall 141 sys_timer_usleep

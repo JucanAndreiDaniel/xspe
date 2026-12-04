@@ -176,3 +176,21 @@
     (setq *thr-current* 0)
     (check "joined" (list (aref (ppu-gpr (thr-cpu 0)) 3) (mem-read 64 val) (aref *thr-state* 0) (aref *thr-state* 1))
            (list cell_ok 42 thread-ready thread-free))))
+
+;;; a wait or a timer started half a microsecond past a whole one: neither ends before its
+;;; time, so both end at the next whole microsecond plus their time
+(let ((cpu (make-cpu)) (tid (+ *m* #x300)) (qid (+ *m* #x304)) (qattr (+ *m* #x310))
+      (info (+ *m* #x340)))
+  (setq *sched-steps* (+ (* (ceiling *sched-steps* *clock-ipus*) *clock-ipus*) (floor *clock-ipus* 2)))
+  (check "a wait of 1000 us ends 1001 after the clock's microsecond" (- (clock-deadline 1000) (clock-now)) 1001)
+  (guest-fill qattr 16 0)
+  (mem-write 32 qattr sys_sync_fifo)
+  (mem-write 32 (+ qattr 4) sys_ppu_queue)
+  (sc cpu 128 qid qattr 0 8)
+  (sc cpu 70 tid)
+  (sc cpu 75 (mem-read 32 tid) (mem-read 32 qid) 0 0 0)
+  (sc cpu 73 (mem-read 32 tid) 0 1000)
+  (check "the timer starts" (r3 cpu) cell_ok)
+  (sc cpu 72 (mem-read 32 tid) info)
+  (check "its first expiry 1001 after the clock's microsecond" (- (mem-read 64 info) (clock-now)) 1001)
+  (sc cpu 74 (mem-read 32 tid)))

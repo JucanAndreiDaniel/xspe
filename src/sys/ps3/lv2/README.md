@@ -145,7 +145,9 @@ thread is left). `sys_time_get_system_time`, `sys_time_get_current_time`
 deterministic scheduler, the host's on host threads), timeouts, sleeps and
 timers all read it, so runs are deterministic. The PPU's `mftb` reads it
 too (`ppu-timebase`, at the model's 79.8 MHz); on host threads it reads
-the host's `host-timebase`, as the clock is then the host's. The vertical
+the host's `host-timebase`, as the clock is then the host's. A wait or a
+timer counts from the clock rounded up to a whole microsecond
+(`clock-now-up`), so none ends before its time by `mftb`. The vertical
 blank comes at the refresh rate of the video output's mode
 (`video-refresh-rate`): 59.94 Hz (60000 in 1001 s), 50 Hz at 576.
 

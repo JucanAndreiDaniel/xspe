@@ -129,10 +129,19 @@
       (when (> when now)
         (setq *clock-skip* (wrap 64 (+ *clock-skip* (- when now))))))))
 
+(defun clock-now-up ()
+  "the clock rounded up to a whole microsecond: a wait of T from it ends no
+   sooner than T after now. The deterministic clock is between two while
+   the instructions of its last microsecond are not all run; the host's
+   counts finer than microseconds, so it is between two all the time"
+  (if (sched-host-mode-p)
+      (wrap 64 (+ (clock-now) 1))
+      (wrap 64 (+ *clock-skip* (ceiling *sched-steps* *clock-ipus*)))))
+
 (defun clock-deadline (timeout)
   "the deadline of a wait of TIMEOUT microseconds from now; 0 waits forever"
   (declare (type (unsigned-byte 64) timeout))
-  (if (= timeout 0) no-deadline (min no-deadline (+ (clock-now) timeout))))
+  (if (= timeout 0) no-deadline (min no-deadline (+ (clock-now-up) timeout))))
 
 (defun clock-reset ()
   (setq *sched-steps* 0 *clock-skip* 0)

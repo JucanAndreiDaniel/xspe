@@ -410,6 +410,9 @@ xspe_lower_test(stallreport ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${X
 # the PPU's time base on the deterministic scheduler: the virtual clock's, the same in every run
 xspe_lower_test(timebase ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/timebase.lisp)
+# the PS3's time sources together: a sleep never ends before its time by mftb, lv2's clocks keep pace with it
+xspe_lower_test(ps3time ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/ps3time.lisp)
 # the time of the files the guest changes on the deterministic scheduler: the guest's date, the same in every run
 xspe_lower_test(fstime ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/fstime.lisp)
