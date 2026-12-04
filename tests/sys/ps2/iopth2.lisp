@@ -9,7 +9,8 @@
 ;;;;    rounding to 256 wraps), TH_NO_FILLSTACK and TH_CLEAR_STACK (-401),
 ;;;;    priorities 0 and 127 (-403);
 ;;;;  - stat: thread L (priority 9) created: its current priority is 0 until
-;;;;    it starts, 9 after.
+;;;;    it starts, 9 after;
+;;;;  - delete: DeleteThread of TH_SELF (-406), of its own id (-414).
 
 (in-package :sys.ps2)
 
@@ -38,12 +39,16 @@
     (:load 4 lid) (:la 5 info) (:call ReferThreadStatus) (:load 8 info-prio) (:store 8 l-prio0)
     (:load 4 lid) (addiu 5 0 0) (:call StartThread)
     (:load 4 lid) (:la 5 info) (:call ReferThreadStatus) (:load 8 info-prio) (:store 8 l-prio1)
+    ;; ---- delete
+    (addiu 4 0 0) (:call DeleteThread) (:store 2 r-del-self)
+    (:call GetThreadId) (:store 2 myid) (addu 4 2 0) (:call DeleteThread) (:store 2 r-del-mine)
     (lw 31 28 29) (addiu 29 29 32) (jr 31) (addiu 2 0 0)
     ;; ---- L, M: nothing
     l (jr 31) (sll 0 0 0)
     ;; ---- logc(a0): the next letter of the log
     logc (:load 8 logpos) (:la 9 logbuf) (addu 9 9 8) (sb 4 0 9) (addiu 8 8 1) (:store 8 logpos) (jr 31) (sll 0 0 0)
-    (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (22 ReferThreadStatus))
+    (:import "thbase" #x0101 (4 CreateThread) (5 DeleteThread) (6 StartThread) (20 GetThreadId)
+             (22 ReferThreadStatus))
     ;; iop_thread_t: attr, option, entry, stack size, priority
     thHuge #x02000000 0 (:ptr l) #xFFFFFFFF 10
     thNoFill #x00100000 0 (:ptr l) #x800 10
@@ -76,6 +81,8 @@
                (list (at 'r-huge) (at 'r-nofill) (at 'r-clear) (at 'r-prio0) (at 'r-prio127))
                (mapcar (lambda (e) (wrap 32 e)) '(-400 -401 -401 -403 -403)))
         (check "stat: L's current priority 0 before its start, 9 after" (list (at 'l-prio0) (at 'l-prio1)) '(0 9))
+        (check "delete: TH_SELF -406, its own id -414"
+               (list (at 'r-del-self) (at 'r-del-mine)) (list (wrap 32 -406) (wrap 32 -414)))
         (check "the start returned 0" (aref *iop-mod-start* 0) 0))))
   nil)
 

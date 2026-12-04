@@ -533,7 +533,9 @@
     (case fn
       (4 (iop-return (wrap 32 (iop-create-thread a0))))
       (5 (let ((t0 (iop-thr-id a0)))                                   ; DeleteThread
-           (cond ((or (= a0 0) (= t0 0)) (iop-return (wrap 32 +ke-unknown-thid+)))
+           (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))
+                 ((= a0 0) (iop-return (wrap 32 +ke-illegal-thid+)))
+                 ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                  ((/= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-not-dormant+)))
                  (t (iop-free (aref *ithr-stack* t0)) (setf (aref *ithr-status* t0) 0) (iop-return 0)))))
       (6 (let ((t0 (iop-thr-id a0)))                                   ; StartThread
