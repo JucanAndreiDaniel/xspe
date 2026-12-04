@@ -7,25 +7,49 @@ plan calls the interpreter. So coverage only changes speed, never results.
 
 | File | What |
 |---|---|
-| `regmap.lisp` | the register map mechanism: `define-regmap` installs a guest's table, checks it at build time, makes the run-time tables |
+| `regmap.lisp` | the register map mechanism: `define-regmap` installs a guest's table, checks it at build time (the roles guests share must agree), makes the run-time tables; `guest-context`, what the emitter reads of a guest from its declarations |
 | `ppcx86m.lisp` | the PowerPC guest's table (the first half of the pair's glue: before `emit.lisp`) |
 | `hosts.lisp` | the code cache as host interfaces (`host-code-reset`, `host-code-commit`) |
 | `emit.lisp` | placing guest registers in host registers; trampolines; interpreter calls |
 | `vec.lisp` | 128-bit operands: XMM temporaries, the block's constant pool |
 | `space.lisp` | a guest's declared memory space: its accesses, its write hook after a store |
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
-| `block.lisp` | translating blocks, the block table |
-| `a32x86m.lisp`, `a32x86.lisp` | the AArch32 guest's map and glue (below, "AArch32") |
-| `ppcx86.lisp` | the PowerPC guest's glue (it makes `REC` use `ISA.PPC`): `define-ppu-emitters` and the decode dispatch, its state offsets, the `rec_step` entry, `host-code-run`, `rec-run`, `rec-run-one`, the scheduler's step |
+| `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
+| `guest.lisp` | `define-rec-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
+| `a32x86m.lisp`, `a32x86.lisp` | the AArch32 guest's map and glue (below, "AArch32"): it gives block.lisp's hooks and is translated by `rec-translate-key` |
+| `ppcx86.lisp` | the PowerPC guest's glue (it makes `REC` use `ISA.PPC`): its `define-rec-guest`, its fetch, the `rec_step` entry, `host-code-run`, `rec-run`, `rec-run-one`, the scheduler's step |
 
-Everything but `ppcx86m.lisp` and `ppcx86.lisp` (the pair PowerPC/x86-64,
+Everything but `<guest>x86m.lisp` and `<guest>x86.lisp` (a pair's glue,
 loaded by `src/rec/files.cmake` for a build with that guest and host) is
-guest-neutral. A guest
-provides `rec-native`, `rec-ends-block-p`, `rec-hook-p`, `rec-fetch` (its
-instruction word), `rec-gpr-off`, `rec-pc-off`, `rec-npc-off` (offsets in its
-state struct) and `rec-step-address` (its one-instruction interpreter entry for an instruction word,
-which returns true when the block must be left), and declares
-`host-code-run` with its state type (the C takes a `void *`).
+guest-neutral, and several guests share a build (the PS3's PPU and SPU).
+A guest declares two things:
+
+* its register map, `(define-regmap :ppu (...) :state ppu)` in its
+  `<guest>x86m.lisp`, before the emitter. The roles the trampolines use
+  (`:membase`, `:context`, `:scratch`, `:vec-scratch`) are the same for every
+  guest of a build, and a map that differs there is refused with both; the
+  aliases are each guest's own;
+* itself, `(define-rec-guest :ppu :isa ppu :prefix rec ...)` in its glue
+  (`guest.lisp`): its emitters from its plans, its block ends and hooks, an
+  interpreter entry per instruction (C name `<prefix>_step_<index>`), its
+  translator and lookup, all named from the prefix (the PPU's is `rec`:
+  `rec-native`, `rec-translate`, `rec_step_<index>`). The state slots its
+  emitters read and write are its own (`rec-state-off` and `rec-state-width`
+  resolved against its state, isel's `guest-slots`).
+  `(define-rec-emitters guest :isa :prefix :decode :plans)` makes the
+  emitter context and the emitters alone, for a test that writes its
+  blocks itself (`tests/rec/spuglue.lisp`).
+
+What the emitter needs of a guest comes from its declarations
+(`guest-context`): its GPR file (DEFREGS `:role :gpr`: where, how wide, and
+how many of them host registers may hold, none for a file wider than 64
+bits), its file named FPR if it has one, its pc and npc (DEFCONTROL: the
+slots of its `:pc` and `:npc` places, as wide as the smallest unsigned of
+`:addr-width` bits), the size of its instructions and its aliases. A
+translator sets them as the emitter's context (`<prefix>-begin`) before its
+first byte; the arrays of that context are sized for the largest guest of
+the build. Its run loops and its `host-code-run` (whose state type is its
+own; the C takes a `void *`) stay in its glue.
 
 Another CPU host needs its own versions of the x86-specific parts
 (`regmap.lisp`, `emit.lisp`, `gen.lisp`); [isa.md](isa.md), "As a host",
@@ -46,8 +70,8 @@ the instruction's fields under which the plan holds. The plans assume
 assumption in turn and keeps the ones that change what the instruction
 writes, giving `(= rc 0)`, `(/= ra 0)` and so on.
 
-`define-ppu-emitters` (`gen.lisp`) turns each plan into a static-subset
-function, lowered by ctil to C:
+`define-rec-guest` turns each plan into a static-subset function with
+`gen-emitter` (`gen.lisp`), lowered by ctil to C:
 
 ```lisp
 (rec-native/add insn emit)   ; -> t, or nil when a guard fails
@@ -169,8 +193,8 @@ role is a one-line change; build-time checks keep the roles apart and keep `rsp`
 | `r9` | guest memory: the unix resolute maps the 4 GiB effective address space flat, so its base is a one-level page table; a guest access at `a` is `[r9 + (wrap 32 a)]` |
 | `r10` | the runtime context: the PPU state struct (`src/isa/ppc/state.lisp`) |
 | `r11`–`r15` | the block's hot guest GPRs |
-| `xmm0` | pinned scratch for forms that need a fixed vector operand |
-| `xmm1`–`xmm15` | hot guest vector registers (VMX/FPR; no emitter uses them yet) |
+| `xmm0`–`xmm7` | vector scratch, shared by every guest of a build (128-bit plans take up to eight) |
+| `xmm8`–`xmm15` | hot guest vector registers (VMX/FPR; no emitter uses them yet) |
 | `rax rcx rdx rsi rdi r8 rbx rbp` | scratch, taken in this order, dead at the end of each guest instruction; `rax` and `rdi` are also the call sequence's |
 
 **Assumption, to confirm:** the request named `%r10` both as the runtime
@@ -210,7 +234,8 @@ becomes an **interpreter call**: the aliases written so far are stored, `pc`
 is set, `r9` and `r10` are pushed (SysV: they, `r11` and all of `xmm` are
 caller-saved), and the instruction's own interpreter entry is called with
 the state and the instruction word (`rec_step_<index>`, one per PPU
-instruction, made by `define-ppu-steps`; `rec-step-address` picks it at
+instruction, made by `define-rec-guest` from the guest's step body;
+`rec-step-address` picks it at
 translation time). It does what `ppu-step` does with the decoding done
 already, and returns true when the block must be left (an exception, or the
 instruction went elsewhere than the next one): the block then returns with
@@ -284,7 +309,7 @@ instructions blocks ran and how many ran natively (the kit's summary:
 |---|---|
 | `rec_enc` | each emitter's bytes decoded with `x86-decode` and compared with its plan (the plan's forms in order, only moves between), with and without hot registers, aliased operands, the guards, the trampolines (golden output) |
 | `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
-| `rec_spuvec` | the recompiler's core with a test's own SPU glue: each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
+| `rec_spuvec` | the recompiler's core with a test's own SPU glue (`define-rec-emitters`): each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
 | `rec_unfit` | an instruction isel covers whose plans a one-XMM map cannot hold: the line that says it stays interpreted, with what it needs and what the map gives |
 | `rec_spuvecf` | the SPU's single-precision instructions (fm, fa, fs, fma, fms, fnms) in an hle build, recompiled against interpreted: random states, every pair of 16 edge lanes, squares, the result over an operand |
 | `rec_poolfull` | the constant pool filled past its end: the run stops and says the counts |
@@ -464,4 +489,4 @@ and how xspe describes them:
 * rotates and masks, shifts, high multiplies, divisions (isel.md);
 * writing back only the aliases an interpreted instruction reads;
 * invalidation on guest code writes (`icbi`, stores into translated pages);
-* the vector aliases (`xmm1`–`xmm15`) for FPR/VMX plans.
+* the vector aliases (`xmm8`–`xmm15`) for FPR/VMX plans.

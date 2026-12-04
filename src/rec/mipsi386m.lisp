@@ -25,7 +25,7 @@
 
 (in-package :rec)
 
-(define-regmap
+(define-regmap :vr4300
     ((:host :i386)
      (:context ebp)
      (:gpr-alias esi edi)

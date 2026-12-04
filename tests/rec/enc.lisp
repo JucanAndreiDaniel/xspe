@@ -92,6 +92,7 @@
 
 (defun emit-one (insn)
   (setq *rec-pos* 0)
+  (rec-begin)
   (rec-begin-insn)
   (rec-native insn t))
 
@@ -126,6 +127,7 @@
           (first c) (emit-one (second c)) (rec-ends-block-p (second c))))
 
 ;; the trampolines: entry, an interpreter call, the end
+(rec-begin)
 (dotimes (g 32) (setf (aref *rec-uses* g) 0))
 (rec-count 3) (rec-count 3) (rec-count 4) (rec-count 4) (rec-count 4) (rec-count 5)
 (rec-choose-hot)
@@ -137,7 +139,8 @@
     (show "entry" (decoded entry p))
     (rec-native (enc 'add :rt 3 :ra 4 :rb 5) t)
     (setq p *rec-pos*)
-    (rec-emit-fallback #x10004 1 (enc 'subf :rt 3 :ra 4 :rb 5))
+    (let ((w (enc 'subf :rt 3 :ra 4 :rb 5)))
+      (rec-emit-fallback #x10004 1 w (rec-step-address w)))
     (show "fallback" (decoded p *rec-pos*))
     (setq p *rec-pos*)
     (rec-emit-end #x10008 2 nil)

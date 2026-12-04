@@ -65,7 +65,8 @@
   "translate *block*'s words as one block at +org+ and run it on CPU -> the
    instructions it says it ran, or 99 when one of them has no native code"
   (declare (type spu cpu))
-  (dotimes (g 32) (setf (aref *rec-alias* g) 255 (aref *rec-uses* g) 0))
+  (rec-begin)
+  (dotimes (g *rec-gprs*) (setf (aref *rec-alias* g) 255 (aref *rec-uses* g) 0))
   (setq *rec-temps-max* 0)
   (let ((native t))
     (dotimes (i *block-n*)
@@ -379,6 +380,27 @@
                                       (length *unfit*) *unfit*))
           (host-newline)))
 
+;;; ---- the block's end: pc and npc at their width ------------------------------------------
+
+(defun check-end-width ()
+  "a block of ai r7,r7,1 from an FPSCR whose every byte is set: the end
+   stores pc and npc (32 bits each on the SPU) and leaves the FPSCR after
+   them as the interpreter does"
+  (setf (aref *block* 0) (spu-word ai :rt 7 :ra 7 :i10 1))
+  (setq *block-n* 1)
+  (init *a* 11)
+  (init *b* 11)
+  (let ((ones (logior (ash #xFFFFFFFFFFFFFFFF 64) #xFFFFFFFFFFFFFFFF)))
+    (setf (spu-fpscr *a*) ones (spu-fpscr *b*) ones))
+  (spu-step *a*)
+  (let ((ran (run-block *b*)))
+    (host-write-string "block end, FPSCR all ones: ran ") (host-write-dec ran)
+    (host-write-string ", pc ") (host-write-hex (spu-pc *b*) 5)
+    (host-write-string ", npc ") (host-write-hex (spu-npc *b*) 5)
+    (host-write-string ", FPSCR low word ") (host-write-hex (ldb (byte 32 0) (spu-fpscr *b*)) 8)
+    (host-write-string (if (and (= ran 1) (same-p) (= (spu-npc *a*) (spu-npc *b*))) ", same" ", DIFFERENT"))
+    (host-newline)
+    (unless (and (= ran 1) (same-p) (= (spu-npc *a*) (spu-npc *b*))) (setq *fails* (+ *fails* 1)))))
 (defmacro all-or-floats (all floats)
   "ALL in the run of every covered instruction, FLOATS in the float run
    (spufloat.lisp sets isel's tilings to the float instructions alone)"
@@ -399,6 +421,7 @@
                      (isa.spu::fma isa.spu::fms) (isa.spu::fms isa.spu::fnms) (isa.spu::fnms isa.spu::fma)))
      (check-floats)))
   (say-unfit)
+  (check-end-width)
   (host-write-string "failures: ") (host-write-dec *fails*) (host-newline)
   0)
 #-ctil (main)

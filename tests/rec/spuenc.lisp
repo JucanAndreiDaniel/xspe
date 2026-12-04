@@ -64,6 +64,7 @@
 (defun emit-one (insn)
   "INSN's code alone, then the pool -> where the code ends"
   (setq *rec-pos* 0 *rec-insn-pc* #x100 *rec-insn-index* 0)
+  (rec-begin)
   (rec-begin-insn)
   (unless (rec-native insn t) (error "~X is not native" insn))
   (let ((end *rec-pos*))

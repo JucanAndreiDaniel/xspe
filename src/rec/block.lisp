@@ -1,7 +1,11 @@
 ;;;; block.lisp - translating blocks, and the block table.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What the guest provides (its pair glue, ppcx86.lisp, a32x86.lisp):
+;;;; A guest declared with define-rec-guest (guest.lisp: the PS3's PPU and
+;;;; SPU) has a translator of its own, which writes a block and commits it
+;;;; here (rec-commit-block); its lookup probes this table. A guest that gives
+;;;; the hooks below instead (its pair glue: a32x86.lisp, mipsi386.lisp) goes
+;;;; through rec-lookup-key and rec-translate-key:
 ;;;; (rec-fetch addr) its instruction word at ADDR, (rec-insn-bytes insn) its
 ;;;; length, (rec-count-one insn) and (rec-emit-one at i insn) the first and
 ;;;; second pass of one instruction (its emitters, gen.lisp, or an
@@ -108,7 +112,27 @@
         (when (or (= at tag) (= at 0)) (return s)))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
-(defun rec-translate (pc key)
+(defun rec-commit-block (key n entry mask)
+  "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its entry
+   in them) for the N guest instructions of KEY (its address, and its mode:
+   rec-block-begin), MASK its native ones: copied to the region and put in
+   the table -> its slot. A full region or table drops every block first"
+  (declare (type u64 key mask) (type u32 n entry))
+  (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
+    (when (= at +code-full+)
+      (rec-reset)
+      (setq *rec-resets* (+ *rec-resets* 1))
+      (setq at (host-code-commit *rec-code* *rec-pos*)))
+    ;; the slot after the reset, if any: the probe starts again in an empty table
+    (let ((slot (rec-slot key)))
+      (setf (aref *rec-tag* slot) (wrap 64 (+ key 1))
+            (aref *rec-entry* slot) (+ at entry)
+            (aref *rec-len* slot) n
+            (aref *rec-mask* slot) mask)
+      (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
+      slot)))
+
+(defun rec-translate-key (pc key)
   "translate the block at guest address PC, in the guest's mode KEY (its
    instruction set, its static state: rec-block-begin) -> its slot"
   (declare (type u64 pc key))
@@ -159,19 +183,7 @@
           (setq at (wrap 64 (+ at (rec-insn-bytes insn))))))
       (rec-block-end-sync at)
       (rec-emit-end at n (rec-block-end-pc at))
-      (let ((code (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
-        (when (= code +code-full+)
-          (rec-reset)
-          (setq *rec-resets* (+ *rec-resets* 1))
-          (setq code (host-code-commit *rec-code* *rec-pos*)))
-        ;; the slot after the reset, if any: the probe starts again in an empty table
-        (let ((slot (rec-slot key)))
-          (setf (aref *rec-tag* slot) (wrap 64 (+ key 1))
-                (aref *rec-entry* slot) (+ code entry)
-                (aref *rec-len* slot) n
-                (aref *rec-mask* slot) mask)
-          (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
-          slot)))))
+      (rec-commit-block key n entry mask))))
 
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"
@@ -189,10 +201,11 @@
   (let ((slot (rec-slot key)))
     (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
         slot
-        (rec-translate pc key))))
+        (rec-translate-key pc key))))
 
 (defun rec-lookup (pc)
-  "the slot of the block at PC (a guest of one mode: the key is the address)"
+  "the slot of the block at PC (a guest of one mode through the hooks: the
+   key is the address; a define-rec-guest guest named rec makes its own)"
   (declare (type u64 pc))
   (rec-lookup-key pc pc))
 

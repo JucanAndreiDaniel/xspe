@@ -1,0 +1,191 @@
+;;;; guest.lisp - a guest of the recompiler: its interface made from its declarations, one form a guest.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Several guests share a build (the PS3's PPU and SPU). Each declares its
+;;;; register map (define-regmap, before emit.lisp) and then, in its pair
+;;;; glue, itself:
+;;;;
+;;;;   (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode
+;;;;     :fetch rec-fetch :plans (ppu-x86-tilings) :ends-block-p ppu-ends-block-p
+;;;;     :hook-p ppu-hook-p :step ppu-step-body :step-default rec-step)
+;;;;
+;;;; which makes, named from PREFIX (rec-native for the prefix rec):
+;;;;
+;;;;   (P-begin)              the emitter's guest context (emit.lisp): its
+;;;;                          GPR file, FPR file, pc and npc where its state
+;;;;                          has them (DEFREGS, DEFCONTROL), its aliases
+;;;;   (P-native insn emit)   its emitters, from PLANS (gen.lisp), their
+;;;;                          state slots its own (rec-state-off and
+;;;;                          rec-state-width resolved against its state)
+;;;;   (P-ends-block-p insn) (P-hook-p insn)
+;;;;                          from the compile-time predicates ENDS-BLOCK-P
+;;;;                          and HOOK-P on its instructions
+;;;;   P-step/NAME            an interpreter entry per instruction (C name
+;;;;                          P_step_<index>): STEP, a macro of the
+;;;;                          instruction's function, is its body
+;;;;   (P-step-address insn)  that entry's address for a word; STEP-DEFAULT's
+;;;;                          for a word with no instruction
+;;;;   (P-translate pc) (P-lookup pc)
+;;;;                          its blocks in block.lisp's table (keyed by
+;;;;                          address: code that does not change once run),
+;;;;                          FETCH reading its words
+;;;;
+;;;; Its run loops and its HOST-CODE-RUN (whose state type is its own) stay
+;;;; in its glue: what "run until" means is the guest's (docs/rec.md).
+;;;; (define-rec-emitters guest :isa :prefix :decode :plans) makes P-begin,
+;;;; P-native and the emitters alone, for a test that writes its blocks.
+
+(in-package :rec)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-address-guest* nil "the guest whose blocks block.lisp's table keeps")
+
+  (defun rec-guest-name (prefix suffix)
+    (intern (concatenate 'string (symbol-name prefix) "-" suffix) :rec))
+
+  (defun rec-guest-slots (form state)
+    "FORM, an emitter gen.lisp made, with its state slots STATE's: each
+     (rec-state-off SLOT) the slot's offset, each (rec-state-width SLOT) its
+     bits (isel's GUEST-SLOTS, from DEFREGS and DEFCONTROL)"
+    (cond ((atom form) form)
+          ((and (eq (car form) 'rec-state-off) (symbolp (second form)))
+           `(slot-offset ,state ,(intern (symbol-name (second form)) (symbol-package state))))
+          ((and (eq (car form) 'rec-state-width) (symbolp (second form)))
+           (or (cdr (assoc (symbol-name (second form)) (isel::guest-slots state)
+                           :key #'symbol-name :test #'string=))
+               (error "~S has no state slot ~S (DEFREGS, DEFCONTROL)" state (second form))))
+          (t (cons (rec-guest-slots (car form) state) (rec-guest-slots (cdr form) state)))))
+
+  (defun rec-guest-emitters (guest isa prefix plans)
+    "GUEST's emitters from PLANS ((name variant...) ...): (values the
+     definitions, the native dispatch's cases, the names covered)"
+    (let ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil))
+      (dolist (x plans)
+        (destructuring-bind (name &rest variants) x
+          ;; one that isel covers and the map cannot hold says so, with the numbers
+          (when (rec-say-unfit (find-insn isa name) variants)
+            (let ((insn (find-insn isa name))
+                  (fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name name)))))
+              (push (rec-guest-slots (gen-emitter fn insn variants) state) defs)
+              (push `(,(insn-index insn) (,fn insn emit)) cases)
+              (push name names)))))
+      (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)))))
+
+(defmacro define-rec-emitters (guest &key isa prefix decode plans)
+  "GUEST's emitter context and emitters alone (P-begin, P-native,
+   P-native/NAME, P-covered-names; the file's header): what a test that
+   writes its blocks itself needs"
+  (let* ((c (guest-context guest))
+         (state (getf c :state))
+         (aliases (getf c :aliases)))
+    (when (> (length aliases) (length (remove-duplicates aliases)))
+      (error "define-rec-guest: ~S names an alias register twice" guest))
+    (multiple-value-bind (defs cases names) (rec-guest-emitters guest isa prefix (eval plans))
+      `(progn
+         (defun ,(rec-guest-name prefix "BEGIN") ()
+           "the emitter's guest context: this guest's"
+           (setq *rec-gprs* ,(getf c :gprs)
+                 *rec-gpr-bytes* ,(getf c :gpr-bytes)
+                 *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
+                 *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
+                 *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
+                 *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
+                 *rec-pc-bytes* ,(getf c :pc-bytes)
+                 *rec-nalias* ,(length aliases))
+           ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
+           nil)
+         ,@defs
+         (defun ,(rec-guest-name prefix "NATIVE") (insn emit)
+           "INSN's native emitter (EMIT: write its code, else count its
+            registers) -> t, or nil: no plan or a guard fails"
+           (declare (type u32 insn))
+           (case (,decode insn)
+             ,@cases
+             (t nil)))
+         (eval-when (:compile-toplevel :load-toplevel :execute)
+           (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names))))))
+
+(defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default)
+  "GUEST's interface for the recompiler (the file's header)"
+  (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
+    (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
+           *rec-address-guest* guest))
+  (setq *rec-address-guest* guest)
+  (let* ((c (guest-context guest))
+         (state (getf c :state))
+         (n (lambda (s) (rec-guest-name prefix s)))
+         (begin (funcall n "BEGIN"))
+         (native (funcall n "NATIVE"))
+         (ends (funcall n "ENDS-BLOCK-P"))
+         (hook (funcall n "HOOK-P"))
+         (step-address (funcall n "STEP-ADDRESS"))
+         (translate (funcall n "TRANSLATE"))
+         (lookup (funcall n "LOOKUP"))
+         (cprefix (string-downcase (substitute #\_ #\- (symbol-name prefix))))
+         (insns (isa-insn-list isa))
+         (ib (getf c :insn-bytes)))
+    (unless (integerp ib)
+      (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest ib))
+    (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
+      `(progn
+         (define-rec-emitters ,guest :isa ,isa :prefix ,prefix :decode ,decode :plans ,plans)
+         (defun ,ends (insn)
+           (declare (type u32 insn))
+           (case (,decode insn)
+             (,(loop for i in insns when (funcall ends-block-p i) collect (insn-index i)) t)
+             (t nil)))
+         (defun ,hook (insn)
+           (declare (type u32 insn))
+           (case (,decode insn)
+             (,(loop for i in insns when (funcall hook-p i) collect (insn-index i)) t)
+             (t nil)))
+         ,@(loop for i in insns
+                 collect `(define-entry ,(step-name i) ,(format nil "~A_step_~D" cprefix (insn-index i)) (cpu insn)
+                            (declare (type ,state cpu) (type u32 insn))
+                            (,step ,(insn-fn i))))
+         (defun ,step-address (insn)
+           "the interpreter entry for INSN: (cpu insn) -> true to leave the block"
+           (declare (type u32 insn))
+           (case (,decode insn)
+             ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(step-name i))))
+             (t (entry-address ,step-default))))
+         (defun ,translate (pc)
+           "translate the block at guest address PC -> its slot"
+           (declare (type u64 pc))
+           (,begin)
+           (let ((n 0) (end nil))
+             (declare (type u32 n))
+             ;; pass 1: the block's extent and its register uses
+             (dotimes (g *rec-gprs*) (setf (aref *rec-uses* g) 0))
+             (setq *rec-temps-max* 0)
+             (loop
+               (when (or end (>= n +rec-max-insns+)) (return))
+               (let ((insn (,fetch (wrap 64 (+ pc (* ,ib n))))))
+                 (if (and (> n 0) (,hook insn))
+                     (setq end t)                ; a hook starts its own block
+                     (progn
+                       (setq *rec-insn-pc* (wrap 64 (+ pc (* ,ib n))))
+                       (,native insn nil)
+                       (setq end (,ends insn))
+                       (setq n (+ n 1))))))
+             (rec-choose-hot)
+             ;; pass 2: the code
+             (let ((entry (rec-emit-prologue)) (mask 0))
+               (declare (type u64 mask))
+               (dotimes (i n)
+                 (let* ((at (wrap 64 (+ pc (* ,ib i)))) (insn (,fetch at)))
+                   (rec-begin-insn)
+                   (setq *rec-insn-pc* at *rec-insn-index* i)
+                   (if (,native insn t)
+                       (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
+                       (progn (rec-emit-fallback at i insn (,step-address insn))
+                              (setq *rec-fallback* (+ *rec-fallback* 1))))))
+               (rec-emit-end (wrap 64 (+ pc (* ,ib n))) n nil)
+               (rec-commit-block pc n entry mask))))
+         (defun ,lookup (pc)
+           "the slot of the block at PC, translated if need be"
+           (declare (type u64 pc))
+           (let ((slot (rec-slot pc)))
+             (if (= (aref *rec-tag* slot) (wrap 64 (+ pc 1)))
+                 slot
+                 (,translate pc))))))))
