@@ -38,6 +38,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `codec.lisp` | the firmware's flashMP3.pic: an SPU ELF of ours whose entry stops into the HLE, which decodes the MP3 frame through the media layer (src/lib/media.lisp) into the caller's PCM area |
 | `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's side of LF queues (ANY2ANY and version 1) and SPURS queues, event flags a PPU thread waits on |
 | `spursjob.lisp` | cellSpurs job chains: the job manager's commands, guards, each job on an SPU of the pool |
+| `csync.lisp` | cellSync (libsync): the mutex, a ticket lock in one word of the game's memory, each change a compare-and-swap in the line's stripe; a lock that must wait makes its call again |
 | `prx.lisp` | PRX modules a game loads: `_sys_prx_load_module` (480) and `_sys_prx_start_module` (481), sysPrxForUser's `sys_prx_load_module` and `sys_prx_start_module` (module_start through a tail call), the module table and the PRX arena's place, the linker of a started module's exports into the import stubs of the executable and of the other modules; the image itself is the loader's (`src/sys/ps3/loader/prx.lisp`) |
 | `sputhr.lisp` | SPU thread groups: create, initialize, start, terminate, join, destroy, the thread's exit status, the group's RUN event and the threads' SPU ports to event queues; each thread on an SPU of the pool, a group started when there is one for each of its threads; what the SPU asks (send and throw events, event flag bits, yield, thread and group exit); sysPrxForUser's `sys_spu_image_import` (DIRECT), `sys_spu_image_close`, `sys_spu_elf_get_information` and `_segments` |
 | `dispatch.lisp` | generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `lv2-syscall`; `hle-reset`. Loads last. |
@@ -180,7 +181,7 @@ one mapping of a memory object at a time), 348, 349, 352, 403;
 the scheduler; sysPrxForUser TLS, lwmutex, lwcond, spinlocks, thread
 create/exit/get_id/once/atexit, process exit, exitspawn (ends the
 process), system time, `_sys_memset/memcpy/strlen`; cellSysutil callbacks (delivered
-by tail calls that re-enter the checker) and system params; cellSysmodule;
+by tail calls that re-enter the checker) and system params; cellSysmodule; cellSync's mutex;
 cellVideoOut state/resolution/configure; cellPad init/data/info2; cellGcmSys
 (the RSX's driver: init, IO map, labels and reports, the command buffer
 and its wrap, display buffers, flips and flip status, handlers, tiles,

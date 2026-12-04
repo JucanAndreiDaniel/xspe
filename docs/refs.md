@@ -1488,6 +1488,9 @@ code is never translated or copied. Cite the file and the commit.
     (src/sys/ps3/lv2/proc.lisp): `lv2/sys_process.cpp`
     (`process_is_spu_lock_line_reservation_address`: the answer by 256 MiB
     region), `lv2/sys_memory.h` (the access right flags).
+  * cellSync's mutex (src/sys/ps3/lv2/csync.lisp): `Modules/cellSync.h`
+    (the two counters of CellSyncMutex), `Modules/cellSync.cpp` (the
+    checks and codes, the lock by ticket).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

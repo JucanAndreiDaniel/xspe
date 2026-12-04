@@ -1,0 +1,23 @@
+ok initialize: no mutex
+ok initialize: not at a word
+ok initialize
+ok lock: no mutex
+ok trylock: not at a word
+ok unlock: no mutex
+ok trylock
+ok trylock held
+ok unlock
+ok lock
+ok lock held: a ticket, and the call again
+ok a second waiter
+ok trylock with waiters
+ok the call again: the same ticket
+ok unlock wakes the waiters
+ok the later ticket waits on
+ok the first ticket holds the mutex
+ok then the second
+ok a waiter
+ok an unlock from outside the HLE
+ok acq wraps
+ok rel wraps
+[exit 0]
