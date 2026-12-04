@@ -78,13 +78,33 @@
   (cond ((ref-host-file h) (setf (aref *ref-host-handles* h) nil) 0)
         (t host-file-ebadf)))
 
+(defun ref-host-dir-entries (dir)
+  "Reference only: the names directly in the host directory DIR that the
+   registered files make, in byte order, each (name . directory-p)"
+  (let ((pre (concatenate 'string dir "/")) (names nil))
+    (maphash (lambda (k v)
+               (declare (ignore v))
+               (when (and (> (length k) (length pre)) (string= pre k :end2 (length pre)))
+                 (let* ((rest (subseq k (length pre))) (slash (position #\/ rest))
+                        (n (subseq rest 0 slash)) (old (assoc n names :test #'string=)))
+                   (cond ((null old) (push (cons n (and slash t)) names))
+                         (slash (setf (cdr old) t))))))
+             *ref-host-files*)
+    (sort names #'string< :key #'car)))
+
 ;; entry INDEX of the host directory named by the LEN bytes at PATH, by name
 ;; in byte order: its name (at most MAX bytes, no NUL) at guest NAME -> its
 ;; length, plus #x10000 for a directory; HOST-FILE-ENOENT past the last
-;; (unix: as host-fs-dirent lists the platform's file system). Reference: no
-;; directory.
+;; (unix: as host-fs-dirent lists the platform's file system). Reference: the
+;; directories that the registered files' paths make (REF-HOST-FILE-PUT); a
+;; directory with no file in it is not there.
 (defhost host-file-dirent ((path u32) (len u32) (index u32) (name u32) (max u32)) s32
-  host-file-enoent)
+  (let ((e (nth index (ref-host-dir-entries (ref-host-string path len)))))
+    (if (null e)
+        host-file-enoent
+        (let ((k (min max (length (car e)))))
+          (dotimes (i k) (mem-write 8 (+ name i) (char-code (char (car e) i))))
+          (+ k (if (cdr e) #x10000 0))))))
 
 ;;; ---- console -----------------------------------------------------------------------
 
