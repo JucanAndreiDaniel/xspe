@@ -747,11 +747,27 @@ static int native_keys(L args, const char *const *names, L *vals, int n)
 	return args == NIL;
 }
 
+/* FN applied to (A) and to (A B), the argument list on the evaluator's stack as eval_args makes a call's:
+ * the call returns before it goes back, and a function that keeps its arguments copies them */
+static L call1(L fn, L a)
+{
+	L stk = estk_top, r = apply_fn(fn, estk_cons(a, NIL));
+	estk_release(stk);
+	return r;
+}
+
+static L call2(L fn, L a, L b)
+{
+	L stk = estk_top, r = apply_fn(fn, estk_cons(a, estk_cons(b, NIL)));
+	estk_release(stk);
+	return r;
+}
+
 /* the test of TEST and TEST-NOT (the prelude's %TEST-FN) applied to A and B */
 static int native_test(L test, L test_not, L a, L b)
 {
 	if (test_not != NIL)
-		return apply_fn(test_not, list2(a, b)) == NIL;
+		return call2(test_not, a, b) == NIL;
 	if (test == NIL)
 		return eql(a, b);
 	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_eql)
@@ -761,7 +777,7 @@ static int native_test(L test, L test_not, L a, L b)
 		       (KIND(a) == K_CHR && KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
 	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_equal)
 		return equal(a, b);
-	return apply_fn(test, list2(a, b)) != NIL;
+	return call2(test, a, b) != NIL;
 }
 
 /* KEY (the prelude's %KEY-FN) applied to X */
@@ -769,7 +785,7 @@ static L native_key(L key, L x)
 {
 	if (key == NIL || (KIND(key) == K_PRIM && PRIM_FN(key) == p_identity))
 		return x;
-	return apply_fn(key, list1(x));
+	return call1(key, x);
 }
 
 /* X, the atom a list ended in: the error the prelude's ENDP gives for it */
@@ -846,7 +862,7 @@ static L native_find_if(L fn, L args, L form)
 		return apply_lisp(fn, args);
 	pred = CAR(args);
 	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
-		if (apply_fn(pred, list1(native_key(kv[0], CAR(l)))) != NIL)
+		if (call1(pred, native_key(kv[0], CAR(l))) != NIL)
 			return CAR(l);
 	return l == NIL ? NIL : native_not_list(l);
 }
@@ -1579,10 +1595,10 @@ DEF(p_string_concat)
 static int sort_cmp_le(L pred, L key, L a, L b)
 {
 	if (key != NIL) {
-		a = apply_fn(to_fn(key, NULL), list1(a));
-		b = apply_fn(to_fn(key, NULL), list1(b));
+		a = call1(to_fn(key, NULL), a);
+		b = call1(to_fn(key, NULL), b);
 	}
-	return apply_fn(to_fn(pred, NULL), list2(a, b)) != NIL;
+	return call2(to_fn(pred, NULL), a, b) != NIL;
 }
 
 static L merge_sort(L l, L pred, L key)
