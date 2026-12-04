@@ -14,6 +14,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/shmem.lisp)
 # IPC and its services (src/sys/horizon/ipc): their SVCs come before the dispatch
 include(${CMAKE_CURRENT_LIST_DIR}/../ipc/files.cmake)
+# the nn hooks (src/sys/horizon/nn): their trap goes through os-call; boot.lisp installs them
+include(${CMAKE_CURRENT_LIST_DIR}/../nn/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)

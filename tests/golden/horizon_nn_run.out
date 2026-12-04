@@ -1,0 +1,15 @@
+hooks: 2 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+sites                                        00000002
+  the module's SDK version                   00090300
+  declared, their own code                   00000001
+  no original                                00000001
+  aliases                                    00000000
+site 0: the trap
+site 1: the trap
+stop                                         00000006
+GetCurrentCoreNumber                         00000002
+ThreadManagerImplByHorizon's                 00000002
+putchar                                      0000004F
+calls of GetCurrentCoreNumber                00000001
+calls of ThreadManagerImplByHorizon's        00000001
+[exit 0]

@@ -1,0 +1,45 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# src/sys/horizon/nn: the nn hooks
+
+Package `SYS.HORIZON.NN`. A hook takes a function that a program's module
+exports (nn::os's locks, the C library's, the allocators') at its entry,
+and does what the function does, on the guest's own data. The
+declarations are ScarletNX's `src/nx/nn/hooks.hook` ([SCARLETNX]):
+`tools/hookgen` writes them as Lisp forms into `gen/hooks.lisp`, which is
+committed (the target `horizon_hook_gen`, the test `horizon_hook_regen`).
+The bodies are `defhook` forms here. The area loads inside the kernel's
+(src/sys/horizon/kernel/files.cmake), after IPC and before `boot.lisp`,
+whose `horizon-boot` installs the hooks.
+
+| File | What |
+|---|---|
+| `package.lisp` | `SYS.HORIZON.NN` |
+| `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook-decl`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original` |
+| `gen/hooks.lisp` | the declarations, from tools/hookgen: do not edit |
+| `core.lisp` | os_core: GetCurrentCoreNumber, the thread's core |
+| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install; the trap |
+
+## The mechanism
+
+At the install, each function a module exports whose entry is described
+(a body, integer types, no pattern) gets `svc #(0x8001 + site)` at its
+entry, and its first instruction goes into the site's trampoline in the
+hook area (`+hook-base+`, params.lisp). The kernel gives each SVC of
+0x8000 or above to the hooks (`os-call`, kernel/thread.lisp): the body runs
+with the arguments in X0-X7 ([AAPCS64]), its result goes to X0, and the
+thread returns to X30. A body that waits uses the kernel's wait, with no
+SVC: `hook-block` returns from the function when the thread is woken,
+and `hook-block-resume` runs the body again (`svc #0x8000`, the hook
+area's resume word). `hook-original` runs the function's own code, through
+the trampoline; a function whose first instruction reads the pc has none.
+
+Each refusal is counted, and said once: a symbol none of whose variants
+holds for the module's version (`*hook-missed*`), a declared function with
+no body here (`*hook-undescribed*`: its own code runs), a second symbol of
+a hooked function (`*hook-aliases*`), a site with no original
+(`*hook-no-original*`), more than 1024 sites (`*hook-full*`).
+
+Not ported yet: the patterns (`*` in a symbol), the hooks with a float
+argument or result (the A64 description has no FP registers), the hooks
+of a 32-bit program, the families' checks against the module (ScarletNX's
+`check` lines and the verify mode), and the hooks of other `.hook` files.

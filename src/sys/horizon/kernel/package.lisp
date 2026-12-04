@@ -27,4 +27,8 @@
     #:event-signaled-p #:event-unref
     #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-unref
     ;; the SVCs (svc.lisp, dispatch.lisp)
-    #:defsvc #:svc-dispatch))
+    #:defsvc #:svc-dispatch
+    ;; what the nn hooks (src/sys/horizon/nn) describe their functions with: the trap, the threads' handles,
+    ;; the words of mutexes and condition variables and their waits (thread.lisp, sync.lisp)
+    #:+hook-trap+ #:hook-trap #:*k-handle* #:+handle-wait+ #:word-cas #:mutex-hand-on #:cv-take-mutex
+    #:addr-wake #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+))

@@ -14,12 +14,12 @@ on it (`boot.lisp`).
 |---|---|
 | `package.lisp` | `SYS.HORIZON.KERNEL` |
 | `svc.lisp` | `defsvc`: an SVC's body, its arguments and results in the registers the table gives |
-| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs |
+| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs; an SVC of 0x8000 or above goes to the nn hooks' trap (`hook-trap`, src/sys/horizon/nn) |
 | `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization (on threads and events) |
 | `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal |
 | `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block while it is not mapped (`+shm-base+`); MapSharedMemory, UnmapSharedMemory |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
-| `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the main thread) and its run (`horizon-run`), loaded after every area |
+| `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the nn hooks' install, the main thread) and its run (`horizon-run`), loaded after every area |
 
 The SVCs: CreateThread, StartThread, ExitThread, SleepThread (a sleep, or
 the three yields), GetThreadPriority, SetThreadPriority, GetThreadCoreMask,

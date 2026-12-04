@@ -14,7 +14,9 @@
 ;;;; mapped in the last 256 MiB of the space (src/sys/horizon/kernel/
 ;;;; shmem.lisp), which no region of a 39-bit space's program reaches: its
 ;;;; stack and its heap are below 0x7800000000 (Switchbrew "Address
-;;;; space") *(unverified)*.
+;;;; space") *(unverified)*. Below that, the nn hooks (src/sys/horizon/nn)
+;;;; keep their trampolines in the 64 KiB at 0x7FE0000000, which no program
+;;;; region reaches either.
 
 (in-package :sys.horizon)
 
@@ -25,3 +27,4 @@
 (defconstant +max-modules+ 13)            ; rtld, main, subsdk0-9, sdk
 (defconstant +tls-base+ #x06000000)       ; the threads' TLS blocks, 0x200 bytes a slot (the kernel's)
 (defconstant +shm-base+ #x7FF0000000)      ; the backing blocks of shared memory (the kernel's)
+(defconstant +hook-base+ #x7FE0000000)     ; the nn hooks' resume word and trampolines, 64 KiB

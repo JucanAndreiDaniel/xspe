@@ -254,12 +254,21 @@
   (declare (type (unsigned-byte 32) slot))
   (= (a64-exc (aref *k-cpu* slot)) +exc-syscall+))
 
+;; an SVC of +HOOK-TRAP+ or above is no SVC of Horizon's: the nn hooks'
+;; trap at a hooked function's entry (src/sys/horizon/nn/hook.lisp, which
+;; defines this again) -> 0, or 2 when nothing answers it
+(defconstant +hook-trap+ #x8000)
+(declaim (notinline hook-trap))
+(defun hook-trap (cpu n)
+  (declare (type a64 cpu) (type (unsigned-byte 32) n) (ignorable cpu n))
+  2)
+
 (defun os-call (slot)
   "the SVC thread SLOT stopped on -> 0, or the SCHED-STOP- code that ends the run"
   (declare (type (unsigned-byte 32) slot))
   (let* ((cpu (aref *k-cpu* slot)) (pc (a64-pc cpu)) (n (ldb (byte 16 5) (wr32 pc))))
     (setf (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4)))
-    (let ((r (svc-dispatch cpu n)))
+    (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
       (cond ((= *k-exit* 1) sched-stop-exit)
             ((= r 1) sched-stop-syscall-todo)
             ((= r 2) sched-stop-syscall-unknown)

@@ -1,0 +1,374 @@
+;;;; dispatch.lisp - the hooks' table made from the declarations and the bodies, their install and their trap.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; After ScarletNX's src/nx/nn/hook.c (hook_install) and version.c
+;;;; (hook_label_version, hook_select) ([SCARLETNX]).
+;;;;
+;;;; Loaded after every DEFHOOK. At transpile time each entry of the table
+;;;; becomes a branch of HOOK-RUN, which reads its arguments and calls its
+;;;; body, and its symbol a branch of HOOK-FIND, by the FNV-1a hash of the
+;;;; name ([FNV]); no table at run time. An entry is described when its
+;;;; handler has a body and its types are integers; the others stay
+;;;; declarations, and their functions run their own code.
+;;;;
+;;;; (hook-install), after the loader relocated the program: for each
+;;;; module, its SDK version from its middleware label in its read-only
+;;;; data (`SDK MW+<vendor>+<vendor>SDK_nnSdk-x_y_z`, an Ounce's with its
+;;;; platform before the version; `..._movie-x_y_z` for the movie key),
+;;;; then each function it exports (STT_FUNC, global or weak, defined):
+;;;; the entry of its symbol whose versions hold the module's (an
+;;;; unversioned one always, a versioned one only for a known version), and
+;;;; when that entry is described, a site: its first instruction kept in
+;;;; the site's trampoline and `svc #(+HOOK-TRAP+ + 1 + site)` written in
+;;;; its place. A second symbol of a function already hooked (an alias) is
+;;;; counted. The kernel gives each SVC of +HOOK-TRAP+ or above to
+;;;; HOOK-TRAP: +HOOK-TRAP+ itself resumes a body after its wait.
+
+(in-package :sys.horizon.nn)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun hook-int-bits (type)
+    (ecase type
+      ((:bool :u8 :i8) 8) ((:u16 :i16) 16) ((:u32 :i32) 32) ((:u64 :i64 :addr :usize :isize) 64)))
+
+  (defun hook-signed-p (type) (member type '(:i8 :i16 :i32 :i64 :isize)))
+
+  (defun hook-lisp-type (type)
+    (if (hook-signed-p type)
+        `(signed-byte ,(hook-int-bits type))
+        `(unsigned-byte ,(hook-int-bits type))))
+
+  (defun hook-arg-form (type reg)
+    "the argument of TYPE in X<REG>"
+    (let ((x `(aref (a64-x cpu) ,reg)) (bits (hook-int-bits type)))
+      (cond ((eq type :bool) `(if (= (wrap 8 ,x) 0) 0 1))
+            ((and (hook-signed-p type) (= bits 64)) `(sext 64 ,x))
+            ((hook-signed-p type) `(sext ,bits (wrap ,bits ,x)))
+            ((= bits 64) x)
+            (t `(wrap ,bits ,x)))))
+
+  (defun hook-float-p (type) (member type '(:f32 :f64)))
+
+  (defun hook-decl-list () (reverse *hook-decls*))
+
+  (defun hook-body-of (decl)
+    (find (getf (second decl) :handler) *hook-bodies* :key #'first))
+
+  (defun hook-described-decl-p (decl)
+    "DECL has a body, no pattern and integer types only"
+    (let ((p (second decl)))
+      (and (hook-body-of decl) (= (getf p :pattern) 0)
+           (not (hook-float-p (getf p :ret)))
+           (notany (lambda (a) (hook-float-p (second a))) (getf p :args)))))
+
+  (defun hook-fn-name (handler layouts)
+    (intern (format nil "HK/~A~{/~A~}" (symbol-name handler)
+                    (mapcar (lambda (u) (format nil "~A-~D" (symbol-name (first u)) (second u))) layouts))
+            (find-package "SYS.HORIZON.NN")))
+
+  (defun hook-functions ()
+    "a DEFUN for each body and each set of layouts an entry of its handler takes"
+    (let ((done nil) (forms nil))
+      (dolist (d (hook-decl-list))
+        (when (hook-described-decl-p d)
+          (let* ((p (second d)) (handler (getf p :handler)) (layouts (getf p :layouts))
+                 (name (hook-fn-name handler layouts)) (b (hook-body-of d)) (params (second b)))
+            (unless (= (length params) (length (getf p :args)))
+              (error "DEFHOOK ~A takes ~D arguments, and ~A's declaration ~D" handler (length params) (first d)
+                     (length (getf p :args))))
+            (unless (member name done)
+              (push name done)
+              (push `(defun ,name (cpu ,@params)
+                       (declare (type a64 cpu) (ignorable cpu ,@params)
+                                ,@(mapcar (lambda (v a) `(type ,(hook-lisp-type (second a)) ,v))
+                                          params (getf p :args)))
+                       ,@(if (eq (getf p :ret) :void)
+                             `(,@(hook-subst-fields (third b) layouts) 0)
+                             (hook-subst-fields (third b) layouts)))
+                    forms)))))
+      (nreverse forms)))
+
+  (defun hook-run-branch (k decl)
+    (let* ((p (second decl)) (ret (getf p :ret))
+           (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu
+                   ,@(loop for a in (getf p :args) for i from 0 collect (hook-arg-form (second a) i)))))
+      `(,k ,(if (eq ret :void)
+                call
+                `(let ((v ,call))
+                   (when (= *hook-pc-set* 0)
+                     (setf (aref (a64-x cpu) 0)
+                           ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
+                                  ((= (hook-int-bits ret) 64) '(wrap 64 v))
+                                  (t `(wrap ,(hook-int-bits ret) v))))))))))
+
+  (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3))))
+
+(defmacro define-hook-dispatch ()
+  (let* ((decls (hook-decl-list)) (n (length decls)) (symbols nil))
+    ;; each symbol's first entry and how many it has, in the table's order (sorted by symbol)
+    (loop for d in decls for k from 0
+          do (let ((s (assoc (first d) symbols :test #'string=)))
+               (if s (incf (third s)) (push (list (first d) k 1) symbols))))
+    (setq symbols (remove-if (lambda (s) (find #\* (first s))) (nreverse symbols)))
+    (let ((hashes (mapcar (lambda (s) (hook-fnv (first s))) symbols)))
+      (unless (= (length (remove-duplicates hashes)) (length hashes))
+        (error "two hooked symbols have one FNV-1a hash"))
+      `(progn
+         (defconstant +hook-entries+ ,n)
+         ,@(hook-functions)
+         (defun hook-find (hash len)
+           "the first entry of the symbol of LEN bytes whose FNV-1a hash is HASH, or -1"
+           (declare (type (unsigned-byte 64) hash) (type (unsigned-byte 32) len))
+           (case hash
+             ,@(mapcar (lambda (s h) `(,h (if (= len ,(length (first s))) ,(second s) -1))) symbols hashes)
+             (t -1)))
+         (defun hook-span (k)
+           "how many entries the symbol of entry K has from K"
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(mapcar (lambda (s) `(,(second s) ,(third s))) symbols) (t 1)))
+         (defun hook-key (k)
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(loop for d in decls for i from 0
+                           unless (eq (getf (second d) :key) :any)
+                             collect `(,i ,(hook-key-code (getf (second d) :key))))
+             (t 0)))
+         (defun hook-lo (k)
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(loop for d in decls for i from 0
+                           unless (= (getf (second d) :lo) 0) collect `(,i ,(getf (second d) :lo)))
+             (t 0)))
+         (defun hook-hi (k)
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(loop for d in decls for i from 0
+                           unless (= (getf (second d) :hi) #xFFFFFFFF) collect `(,i ,(getf (second d) :hi)))
+             (t #xFFFFFFFF)))
+         (defun hook-described-p (k)
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(loop for d in decls for i from 0 when (hook-described-decl-p d) collect `(,i t))
+             (t nil)))
+         (defun hook-say-name (k)
+           "write entry K's symbol"
+           (declare (type (unsigned-byte 32) k))
+           (case k ,@(loop for d in decls for i from 0 collect `(,i (host-write-string ,(first d))))
+             (t (host-write-string "?")))
+           nil)
+         (defun hook-run (cpu k)
+           "run the body of entry K for the call in CPU's registers"
+           (declare (type a64 cpu) (type (unsigned-byte 32) k))
+           (case k
+             ,@(loop for d in decls for i from 0 when (hook-described-decl-p d) collect (hook-run-branch i d))
+             (t nil))
+           nil)))))
+
+(define-hook-dispatch)
+
+;;; ---- a module's version, from its middleware label ---------------------------------------------------------
+
+;; (bytes-at-p A "TEXT"): the bytes at A are TEXT's
+(defmacro bytes-at-p (a text)
+  (let ((g (gensym "A")))
+    `(let ((,g ,a))
+       (declare (type (unsigned-byte 64) ,g))
+       (and ,@(loop for c across text for i from 0 collect `(= (wr8 (+ ,g ,i)) ,(char-code c)))))))
+
+(defun ascii-letter-p (c)
+  (declare (type (unsigned-byte 8) c))
+  (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122))))
+
+(defun letters-at (a end)
+  "how many letters are at A, before END"
+  (declare (type (unsigned-byte 64) a end))
+  (let ((n 0))
+    (declare (type (unsigned-byte 64) n))
+    (loop while (and (< (+ a n) end) (ascii-letter-p (wr8 (+ a n)))) do (setq n (+ n 1)))
+    n))
+
+(declaim (type (unsigned-byte 32) *label-part*))
+(defparameter *label-part* 0)
+
+(defun label-part (a end)
+  "the number of at most 255 at A: its digits' count (its value in
+   *LABEL-PART*), 0 for none, too large or more than 3 digits"
+  (declare (type (unsigned-byte 64) a end))
+  (let ((n 0) (v 0))
+    (declare (type (unsigned-byte 64) n) (type (unsigned-byte 32) v))
+    (loop while (and (< (+ a n) end) (< n 3) (>= (wr8 (+ a n)) 48) (<= (wr8 (+ a n)) 57))
+          do (setq v (+ (* v 10) (- (wr8 (+ a n)) 48)) n (+ n 1)))
+    (setq *label-part* v)
+    (if (or (= n 0) (> v 255) (and (< (+ a n) end) (>= (wr8 (+ a n)) 48) (<= (wr8 (+ a n)) 57))) 0 n)))
+
+;; (define-label-reader NAME "LIB"): (NAME a end) the version of the label
+;; "SDK MW+<vendor>+<vendor>SDK_LIB-x_y_z" at A, packed x << 16 | y << 8 | z,
+;; 0 when the bytes at A are not one
+(defmacro define-label-reader (name lib)
+  `(defun ,name (a end)
+     (declare (type (unsigned-byte 64) a end))
+     (if (or (> (+ a 7) end) (not (bytes-at-p a "SDK MW+")))
+         0
+         (let* ((q (+ a 7)) (n (letters-at q end)) (v 0) (ok 1))
+           (declare (type (unsigned-byte 64) q n) (type (unsigned-byte 32) v ok))
+           (if (or (= n 0) (>= (+ q n) end) (/= (wr8 (+ q n)) 43))           ; '+'
+               0
+               (progn
+                 (setq q (+ q n 1) n (letters-at q end))
+                 ;; the second vendor part ends in SDK or Sdk, and an underscore follows it
+                 (if (or (< n 4) (>= (+ q n) end) (/= (wr8 (+ q n)) 95) (/= (wr8 (+ q n -3)) 83)
+                         (and (/= (wr8 (+ q n -2)) 68) (/= (wr8 (+ q n -2)) 100))
+                         (and (/= (wr8 (+ q n -1)) 75) (/= (wr8 (+ q n -1)) 107)))
+                     0
+                     (progn
+                       (setq q (+ q n 1))
+                       (if (or (> (+ q ,(length lib) 1) end) (not (bytes-at-p q ,lib))
+                               (/= (wr8 (+ q ,(length lib))) 45))                ; '-'
+                           0
+                           (progn
+                             (setq q (+ q ,(length lib) 1) n (letters-at q end))
+                             (when (and (> n 0) (< (+ q n) end) (= (wr8 (+ q n)) 95)) (setq q (+ q n 1)))
+                             (dotimes (i 3)
+                               (let ((d (if (= ok 1) (label-part q end) 0)))
+                                 (declare (type (unsigned-byte 64) d))
+                                 (if (= d 0)
+                                     (setq ok 0)
+                                     (progn
+                                       (setq v (logior (ash v 8) *label-part*) q (+ q d))
+                                       (when (< i 2)
+                                         (if (or (>= q end) (/= (wr8 q) 95)) (setq ok 0) (setq q (+ q 1))))))))
+                             (if (= ok 1) v 0)))))))))))
+
+(define-label-reader label-sdk-at "nnSdk")
+(define-label-reader label-movie-at "movie")
+
+(defun module-version (m key)
+  "module M's version of KEY (1 sdk, 3 movie) from its read-only data, 0 unknown"
+  (declare (type (unsigned-byte 32) m key))
+  (let* ((a (+ (aref *mod-base* m) (aref *mod-ro* m))) (end (+ a (aref *mod-ro-size* m))) (v 0))
+    (declare (type (unsigned-byte 64) a end) (type (unsigned-byte 32) v))
+    (loop while (and (= v 0) (< a end))
+          do (when (= (wr8 a) 83)                                                 ; 'S'
+               (setq v (if (= key 1) (label-sdk-at a end) (label-movie-at a end))))
+             (setq a (+ a 1)))
+    v))
+
+;;; ---- the install --------------------------------------------------------------------------------------------
+
+(declaim (type (unsigned-byte 32) *hook-missed* *hook-undescribed* *hook-aliases* *hook-no-original* *hook-full*)
+         (type (simple-array (unsigned-byte 64) (1024)) *hook-calls*)
+         (type (simple-array (unsigned-byte 32) (16)) *hook-mod-sdk* *hook-mod-movie*))
+(defparameter *hook-missed* 0)       ; symbols with entries, none of which holds for the module's version
+(defparameter *hook-undescribed* 0)  ; functions whose entry has no body here: their own code runs
+(defparameter *hook-aliases* 0)      ; a second symbol of a function hooked already
+(defparameter *hook-no-original* 0)  ; sites whose first instruction reads the pc
+(defparameter *hook-full* 0)         ; functions left for want of a site
+(defparameter *hook-calls* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)) ; by entry
+(defparameter *hook-mod-sdk* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-mod-movie* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun hook-name-hash (a)
+  "FNV-1a 64 of the NUL-terminated name at A (at most 1024 bytes); its length in *LABEL-PART*"
+  (declare (type (unsigned-byte 64) a))
+  (let ((h #xCBF29CE484222325) (n 0))
+    (declare (type (unsigned-byte 64) h) (type (unsigned-byte 32) n))
+    (loop while (and (< n 1024) (/= (wr8 (+ a n)) 0))
+          do (setq h (wrap 64 (* (logxor h (wr8 (+ a n))) #x100000001B3)) n (+ n 1)))
+    (setq *label-part* n)
+    h))
+
+(defun pc-relative-p (w)
+  "the A64 word W reads the pc: ADR, ADRP, B, BL, B.cond, CBZ, CBNZ, TBZ, TBNZ, a literal load"
+  (declare (type (unsigned-byte 32) w))
+  (or (= (logand w #x1F000000) #x10000000) (= (logand w #x7C000000) #x14000000)
+      (= (logand w #xFF000010) #x54000000) (= (logand w #x7E000000) #x34000000)
+      (= (logand w #x7E000000) #x36000000) (= (logand w #x3B000000) #x18000000)))
+
+(defun hook-select (first m)
+  "the entry of the symbol whose entries begin at FIRST that holds for
+   module M's version, or -1"
+  (declare (type (unsigned-byte 32) first m))
+  (let ((found -1))
+    (declare (type (signed-byte 32) found))
+    (dotimes (i (hook-span first))
+      (let* ((k (+ first i)) (key (hook-key k))
+             (v (cond ((= key 1) (aref *hook-mod-sdk* m)) ((= key 3) (aref *hook-mod-movie* m)) (t 0))))
+        (declare (type (unsigned-byte 32) k key v))
+        (when (and (< found 0) (or (= key 0) (and (/= v 0) (>= v (hook-lo k)) (< v (hook-hi k)))))
+          (setq found k))))
+    found))
+
+(defun hook-site-add (addr k)
+  "the function at ADDR takes entry K"
+  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) k))
+  (let ((w (wr32 addr)))
+    (cond ((and (= (logand w #xFFE0001F) #xD4000001) (>= (ldb (byte 16 5) w) (+ +hook-trap+ 1)))
+           (setq *hook-aliases* (+ *hook-aliases* 1)))
+          ((>= *hook-sites* hook-site-max) (setq *hook-full* (+ *hook-full* 1)))
+          (t (let* ((site *hook-sites*) (tr (hook-tramp-at site)))
+               (if (pc-relative-p w)
+                   (setf (aref *hook-site-tramp* site) 0 *hook-no-original* (+ *hook-no-original* 1))
+                   (progn (ww32 tr w)
+                          (ww32 (+ tr 4) #x58000071)                   ; ldr x17, #12
+                          (ww32 (+ tr 8) #xD61F0220)                   ; br x17
+                          (ww32 (+ tr 12) 0)
+                          (ww64 (+ tr 16) (+ addr 4))
+                          (setf (aref *hook-site-tramp* site) 1)))
+               (setf (aref *hook-site-addr* site) addr (aref *hook-site-entry* site) k)
+               (ww32 addr (hook-svc-word (+ +hook-trap+ 1 site)))
+               (setq *hook-sites* (+ site 1)))))
+    nil))
+
+(defun hook-install ()
+  "hook every described function the program's modules export -> the sites made"
+  (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
+        *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0)
+  (dotimes (i 1024) (setf (aref *hook-calls* i) 0))
+  (dotimes (i 64) (setf (aref *hook-resume* i) 0))
+  (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
+  (dotimes (m *mod-count*)
+    (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
+    (let ((base (aref *mod-base* m)))
+      (dotimes (i (aref *mod-nsyms* m))
+        (let* ((s (+ base (aref *mod-symtab* m) (* i +sym-size+)))
+               (info (wr8 (+ s 4))) (shndx (ash (wr32 (+ s 4)) -16)) (value (wr64 (+ s 8))))
+          (when (and (= (logand info 15) 2) (or (= (ash info -4) 1) (= (ash info -4) 2)) (/= shndx 0) (/= value 0))
+            (let* ((h (hook-name-hash (+ base (aref *mod-strtab* m) (wr32 s)))) (first (hook-find h *label-part*)))
+              (declare (type (signed-byte 32) first))
+              (when (>= first 0)
+                (let ((k (hook-select first m)))
+                  (declare (type (signed-byte 32) k))
+                  (cond ((< k 0) (setq *hook-missed* (+ *hook-missed* 1)))
+                        ((not (hook-described-p k)) (setq *hook-undescribed* (+ *hook-undescribed* 1)))
+                        (t (hook-site-add (+ base value) k)))))))))))
+  (when (> (+ *hook-sites* *hook-missed*) 0)
+    (say 1 "hooks: " (udec *hook-sites*) " functions take their hook, " (udec *hook-undescribed*)
+         " declared run their own code, " (udec *hook-missed*) " of no version that holds, "
+         (udec *hook-aliases*) " aliases"))
+  (when (> *hook-full* 0)
+    (say 0 "hooks: " (udec *hook-full*) " functions left with their own code: more than "
+         (udec hook-site-max) " sites"))
+  *hook-sites*)
+
+;;; ---- the trap --------------------------------------------------------------------------------------------------
+
+(defun hook-enter (cpu site resumed)
+  (declare (type a64 cpu) (type (unsigned-byte 32) site resumed))
+  (let ((k (aref *hook-site-entry* site)))
+    (setq *hook-site* site *hook-resumed* resumed *hook-pc-set* 0)
+    (setf (aref *hook-calls* k) (wrap 64 (+ (aref *hook-calls* k) 1)))
+    (hook-run cpu k)
+    (when (= *hook-pc-set* 0) (setf (a64-pc cpu) (aref (a64-x cpu) 30)))
+    (setq *hook-resumed* 0)
+    0))
+
+(defun hook-trap (cpu n)
+  (declare (type a64 cpu) (type (unsigned-byte 32) n))
+  (let ((slot *thr-current*))
+    (if (= n +hook-trap+)
+        (let ((site (aref *hook-resume* slot)))
+          (if (= site 0)
+              2
+              (progn
+                (setf (aref *hook-resume* slot) 0)
+                (setq *hook-woke* (wrap 32 (aref (a64-x cpu) 0)))
+                (dotimes (i 8) (setf (aref (a64-x cpu) i) (aref *hook-save* (+ (* slot 8) i))))
+                (hook-enter cpu (- site 1) 1))))
+        (let ((site (- n +hook-trap+ 1)))
+          (if (>= site *hook-sites*) 2 (hook-enter cpu site 0))))))

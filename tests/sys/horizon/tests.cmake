@@ -92,6 +92,11 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(horizon_amhid_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
         ${hz_out}/ipaths.lisp ${hz_t}/amhid.lisp)
     set_tests_properties(horizon_amhid_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    # the nn hooks from A64 code (src/sys/horizon/nn): nn.s exports functions the table declares, with bodies that
+    # answer wrong; the install traps the described ones, and the hooks answer
+    xspe_eval_test(horizon_nn_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel}
+        ${hz_out}/npaths.lisp ${hz_t}/nnrun.lisp)
+    set_tests_properties(horizon_nn_run PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # Horizon's IPC (src/sys/horizon/ipc): CMIF and TIPC messages written into
 # guest memory, served, and the replies of sm, set and set:sys, the kernel's
