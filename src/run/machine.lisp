@@ -30,6 +30,10 @@
 ;;;;                             machine says it in its run's next turn
 ;;;;                             (where its threads are at work), with the
 ;;;;                             watchdog's last line
+;;;;   (machine-deterministic-p) T when this run's guest threads are on the
+;;;;                             deterministic scheduler (or the machine has
+;;;;                             none on host threads): states are saved and
+;;;;                             loaded only then (state-refused-p)
 ;;;;
 ;;;; Time: paced (the default) the virtual clock never runs ahead of real
 ;;;; time (pace.lisp); --deterministic runs on the virtual clock alone, the
@@ -99,7 +103,7 @@
 
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
                     machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
-                    machine-before-load machine-state-check))
+                    machine-before-load machine-state-check machine-deterministic-p))
 
 (defun machine-boot () -1)
 (defun machine-open () 0)
@@ -114,6 +118,7 @@
   (host-write-string "run: watchdog: this machine shows no thread state")
   (host-newline)
   t)
+(defun machine-deterministic-p () t)
 (defun machine-before-load () nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
@@ -184,6 +189,20 @@
       (machine-loaded))
     r))
 
+(defun state-refused-p (what)
+  "T, after saying why, when WHAT (a state's save or load: --load-state, or the control mode's save or load)
+   cannot be done in this run: its guest threads are host threads, whose places in their code a state does not
+   hold; on the deterministic scheduler a state holds the whole machine"
+  (declare (type string what))
+  (if (machine-deterministic-p)
+      nil
+      (progn
+        (host-write-string what)
+        (host-write-string " needs the deterministic scheduler, and this run's guest threads are host threads: ")
+        (host-write-string "run it with --deterministic")
+        (host-newline)
+        t)))
+
 (defun control-loop ()
   "commands from the platform until quit or the end of the run -> the last stop code"
   (loop
@@ -201,16 +220,18 @@
         (3 (present:present-shot "kit-shot.ppm")
            (say 0 "ok shot kit-shot.ppm frame " (udec (machine-frames))))
         (4 (machine-status))
-        (6 (let ((r (host-state-save)))
-             (if (= r 0)
-                 (say 0 "ok saved frame " (udec (machine-frames)))
-                 (say 0 "error: the state was not saved (" (dec r) ")"))))
-        (7 (let ((r (load-state)))
-             (cond ((= r 0) (say 0 "ok loaded frame " (udec (machine-frames))))
-                   ((= r +state-refused+)
-                    (say 0 "error: the state was not loaded (" (dec r) "): it replaced the machine's globals, so the run stops")
-                    (return +run-fault+))
-                   (t (say 0 "error: the state was not loaded (" (dec r) ")")))))
+        (6 (unless (state-refused-p "error: save")
+             (let ((r (host-state-save)))
+               (if (= r 0)
+                   (say 0 "ok saved frame " (udec (machine-frames)))
+                   (say 0 "error: the state was not saved (" (dec r) ")")))))
+        (7 (unless (state-refused-p "error: load")
+             (let ((r (load-state)))
+               (cond ((= r 0) (say 0 "ok loaded frame " (udec (machine-frames))))
+                     ((= r +state-refused+)
+                      (say 0 "error: the state was not loaded (" (dec r) "): it replaced the machine's globals, so the run stops")
+                      (return +run-fault+))
+                     (t (say 0 "error: the state was not loaded (" (dec r) ")"))))))
         (8 (if (= (machine-trace (+ (machine-frames) (host-control-arg))) 0)
                (say 0 "ok trace to frame " (udec (+ (machine-frames) (host-control-arg))))
                (say 0 "error: no trace on this machine")))
@@ -223,6 +244,8 @@
     (host-newline)
     (usage)
     (return-from run-main (if (= *opt-help* 1) 0 2)))
+  (when (and (= (host-state-given) 1) (state-refused-p "run: --load-state"))
+    (return-from run-main 2))
   (let ((r (machine-boot)))
     (unless (= r 0)
       (say 0 "run: the image did not boot (" (dec r) ")")

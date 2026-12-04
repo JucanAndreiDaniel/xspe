@@ -89,6 +89,11 @@
 (defhost host-state-save () s32
   -1)
 
+;; 1 when a load has a file to read (the last save or load command's, or
+;; LOAD_STATE), 0 when it has none
+(defhost host-state-given () u8
+  (if (gethash "LOAD_STATE" *ref-host-settings*) 1 0))
+
 ;; load the machine's state -> 0, 1 when there is no file to load, or
 ;; negative: no state in this build (-1), no such file (-2), not a state of
 ;; this machine (-3; nothing changed but the guest's open host files)
