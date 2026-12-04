@@ -3,10 +3,12 @@
 ;;;;
 ;;;; (sched-loop max) runs the process's threads for at most MAX
 ;;;; instructions in all and returns the number run, with the reason it
-;;;; stopped in *SCHED-STOP*. XSPE_THREADS selects the mode at build time
-;;;; (the threads-host switch, docs/design.md "Build switches"):
+;;;; stopped in *SCHED-STOP*. A build with the threads-host switch carries
+;;;; both modes, and each run picks one (*SCHED-HOST*: the system's options,
+;;;; --deterministic the deterministic one); a build without it has the
+;;;; deterministic mode alone (docs/design.md "Build switches"):
 ;;;;
-;;;; sched (the default): cooperative and deterministic, on one host thread.
+;;;; deterministic: cooperative, on one host thread.
 ;;;;
 ;;;;   * A slice runs one ready thread for up to *SCHED-QUANTUM*
 ;;;;     instructions; it ends early when the thread blocks, yields, exits,
