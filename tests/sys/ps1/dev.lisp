@@ -137,7 +137,7 @@
   (bus-store16 #x1F801D88 1)               ; key on
   (advance (* 768 40))
   (say-hex "voice 0's ENVX after 40 samples, ENDX" (list (mips-bus-read16 #x1F801C0C) (mips-bus-read16 #x1F801D9C)))
-  (say-hex "decoded samples 0 1 (7 << 12, -8 << 12)" (list (logand (aref *v-buf* 3) #xFFFF) (logand (aref *v-buf* 4) #xFFFF)))
+  (say-hex "decoded samples 0 1 (7 << 12, -8 << 12)" (list (logand (aref (spuv-buf *spu-voices*) 3) #xFFFF) (logand (aref (spuv-buf *spu-voices*) 4) #xFFFF)))
   ;; ---- reverb: voice 0 into a work area at 40000h, written with ATTR.7
   (bus-store16 #x1F801DA2 #x8000)          ; ESA 40000h
   (dolist (rv '((#x1DD4 #x100) (#x1DD6 #x200) (#x1DE4 #x300) (#x1DE6 #x400) (#x1DD8 #x80) (#x1DDA #x180)

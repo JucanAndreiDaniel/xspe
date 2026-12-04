@@ -202,7 +202,8 @@ they belong to.
   "I/O Map", "Interrupts", "DMA Channels", "Timers", "Graphics Processing
   Unit (GPU)" (commands, rendering attributes, masking, wrapping, GPUSTAT,
   GP1, timings, dithering), "Sound Processing Unit (SPU)" (ADPCM, pitch,
-  the Gaussian table, envelopes, voice flags, noise, transfers, IRQ),
+  the Gaussian table, envelopes, voice flags, noise: the voices of
+  src/dev/spu, which the PS2's SPU2 shares; transfers, IRQ),
   "CDROM Drive" (ports, commands, responses, delays, stat, GetID, sector
   delivery) and "CDROM Format", "Serial Interfaces (SIO)", "Controllers and
   Memory Cards" (the pad's sequence), "Kernel (BIOS)" (the function tables,

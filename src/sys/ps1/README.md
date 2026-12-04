@@ -29,7 +29,7 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
 | `cdrom.lisp` | the CD-ROM controller: commands, responses, queued interrupts, reads, CD-DA play, XA-ADPCM routing |
 | `card.lisp` | memory cards: the SIO sequences (read, write, get ID), blank cards, their files (`--cards`) |
 | `sio.lisp` | SIO0: the controller and memory card ports, a digital pad on port 1 |
-| `spu.lisp` | the SPU: 24 ADPCM voices, ADSR, noise, pitch modulation, SPU RAM and transfers, IRQ9, the capture buffers, reverb, CD audio (CD-DA, XA-ADPCM) mixing, audio out at 48 kHz |
+| `spu.lisp` | the SPU: its 24 voices a bank of src/dev/spu (ADPCM, ADSR, noise, pitch modulation: shared with the PS2's SPU2), SPU RAM and transfers, IRQ9, the capture buffers, reverb, CD audio (CD-DA, XA-ADPCM) mixing, audio out at 48 kHz |
 | `mdec.lisp` | the MDEC: run-length decoding, IDCT, YUV to RGB, monochrome; DMA0/DMA1 |
 | `bus.lisp` | the memory map: RAM mirrors, scratchpad, I/O ports, the BIOS ROM, bus errors, cache isolation; the CPU's loads, stores and fetches (`mips-bus-*`) |
 | `present.lisp` | showing the display area of VRAM through Vulkan at each vblank; frame hashes |
@@ -144,6 +144,7 @@ pads, multitaps, SIO1, the expansion port.
 | Test | What |
 |---|---|
 | `ps1_dev` | the devices on hand-made cases: the interrupt controller, a timer's target IRQ and prescaler, DMA6 (OTC) and DICR, the CD-ROM without a disc, the pad's SIO sequence, a memory card read and written, an SPU voice, the reverb |
+| `ps1_spuvoice` | the SPU's voices through its ports: five voices over eight phases of 512 samples (every ADPCM filter, the ADSR's modes, pitch modulation, noise, the flags), every sample of the two captured voices hashed |
 | `ps1_mdecdiff`, `lower_ps1_mdecdiff` | random colour macroblocks decoded by [XPS1EMU]'s mdec.c (built on the host, `mdecdiff.c`) and here: every output word |
 | `ps1_disc` (label `disc`) | `XSPE_TEST_PS1_CUE` (Vib-Ribbon) booted in the binary, headless, deterministic, 1000 frames: the hashes of every 100th frame and the run's counts against `tests/golden/ps1_disc.out`; skipped without the image |
 | `ps1_game` (label `disc`) | the same for 3000 frames with `game.pad`: the menus, then the first stage playing |

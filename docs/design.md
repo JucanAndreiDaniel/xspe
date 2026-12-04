@@ -255,6 +255,9 @@ src/sys/<other>   31 skeletons (3DO to Q35): a README each, future planning work
                   machine.cmake that stops a build; docs/machines.md lists them
 src/dev/rcnt      root counters described once, a bank the PS1 and the PS2's IOP each make (their
                   XSPE_MACHINE_BASE); the clocks, events and lines stay the machine's
+src/dev/spu       the voices of the PlayStation sound chips described once (ADPCM, interpolation, ADSR,
+                  pitch, noise), a bank of 24 the PS1's SPU makes; the registers, the RAM and the mix
+                  stay the chip's. Its files are XSPE_DEV_SPU: XSPE_SPU is the Cell's SPU (src/isa/spu)
 src/present       the presenter: the abstract graphics state as Vulkan commands, shown
 src/isel          instruction selection: the generic matcher, pair front-ends
 src/rec           the recompiler (x86-64 host): the core, pair glue

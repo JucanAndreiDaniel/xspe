@@ -10,7 +10,7 @@
 # same with the primitives drawn on Vulkan too, VRAM compared.
 if(XSPE_MACHINE STREQUAL "ps1")
     set(ps1_t ${CMAKE_CURRENT_LIST_DIR})
-    set(ps1_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_PS1})
+    set(ps1_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_DEV_SPU} ${XSPE_PS1})
     xspe_eval_test(ps1_dev ${ps1_lisp} ${ps1_t}/dev.lisp)
     # the SPU's voices through its ports: every sample of the two captured voices, hashed
     xspe_eval_test(ps1_spuvoice ${ps1_lisp} ${ps1_t}/spuvoice.lisp)

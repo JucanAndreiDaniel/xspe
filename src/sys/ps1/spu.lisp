@@ -1,5 +1,10 @@
-;;;; spu.lisp - the SPU: 24 ADPCM voices, ADSR, noise, CD audio input, SPU RAM, IRQ9; audio out.
+;;;; spu.lisp - the SPU: 24 voices (src/dev/spu), the CD audio input, SPU RAM, capture, reverb, IRQ9; audio out.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The voices are a bank of src/dev/spu's description, which the PS2's SPU2
+;;;; makes too: the ADPCM decoding, the interpolation, the envelope, the
+;;;; pitch counter and the noise generator are there; the registers, the
+;;;; sound RAM, the IRQ address and the mix are here.
 ;;;;
 ;;;; [PSXSPX] "Sound Processing Unit (SPU)": 512 KiB of sound RAM, 24 voices
 ;;;; playing SPU-ADPCM (16-byte blocks of 28 samples: a shift/filter byte, a
@@ -45,76 +50,17 @@
 (defconstant spu-cycles 768)            ; 33868800 / 44100
 (defconstant spu-batch 32)              ; samples an event
 
-;; [PSXSPX] "4-Point Gaussian Interpolation": the 512 entries
-(declaim (type (simple-array (signed-byte 32) (512)) *gauss*))
-(defparameter *gauss*
-  (make-array 512 :element-type '(signed-byte 32) :initial-contents '(
-    -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
-    0 0 0 0 0 0 0 1 1 1 1 2 2 2 3 3
-    3 4 4 5 5 6 7 7 8 9 9 10 11 12 13 14
-    15 16 17 18 19 21 22 24 25 27 28 30 32 33 35 37
-    39 41 44 46 48 51 53 56 58 61 64 67 70 73 77 80
-    84 87 91 95 99 103 107 111 116 120 125 130 135 140 145 150
-    156 161 167 173 179 186 192 199 205 212 219 227 234 242 250 257
-    266 274 283 291 300 309 319 328 338 348 358 369 379 390 401 412
-    424 436 448 460 473 485 498 512 525 539 553 567 582 597 612 627
-    643 659 675 692 708 726 743 761 779 797 816 835 854 874 894 914
-    935 956 977 999 1020 1043 1066 1089 1112 1136 1160 1184 1209 1234 1260 1286
-    1312 1339 1366 1394 1422 1450 1479 1508 1537 1567 1598 1628 1660 1691 1723 1756
-    1789 1822 1856 1890 1924 1959 1995 2031 2067 2104 2141 2179 2217 2256 2295 2334
-    2374 2415 2456 2497 2539 2582 2624 2668 2712 2756 2801 2846 2892 2938 2985 3032
-    3079 3128 3176 3225 3275 3325 3376 3427 3479 3531 3584 3637 3691 3745 3799 3855
-    3910 3967 4023 4081 4138 4197 4255 4315 4374 4435 4495 4557 4619 4681 4744 4807
-    4871 4935 5000 5065 5131 5197 5264 5332 5399 5468 5536 5606 5676 5746 5817 5888
-    5959 6032 6104 6177 6251 6325 6400 6475 6550 6626 6702 6779 6856 6934 7012 7091
-    7170 7249 7329 7409 7490 7571 7653 7735 7817 7900 7983 8066 8150 8234 8319 8404
-    8489 8575 8661 8748 8834 8922 9009 9097 9185 9273 9362 9451 9541 9630 9720 9811
-    9901 9992 10083 10174 10266 10358 10450 10542 10635 10727 10820 10913 11007 11100 11194 11288
-    11382 11476 11571 11665 11760 11855 11950 12045 12140 12236 12331 12427 12522 12618 12714 12809
-    12905 13001 13097 13193 13289 13385 13481 13577 13673 13769 13865 13961 14056 14152 14248 14343
-    14439 14534 14630 14725 14820 14915 15010 15104 15199 15293 15387 15481 15575 15669 15762 15855
-    15948 16041 16133 16226 16317 16409 16500 16592 16682 16773 16863 16953 17042 17131 17220 17308
-    17396 17484 17571 17658 17744 17830 17916 18001 18086 18170 18254 18337 18420 18502 18584 18665
-    18746 18826 18905 18985 19063 19141 19219 19295 19372 19447 19522 19597 19671 19744 19816 19888
-    19959 20030 20100 20169 20238 20306 20373 20439 20505 20570 20634 20698 20760 20822 20884 20944
-    21004 21063 21121 21178 21235 21290 21345 21399 21452 21505 21556 21607 21657 21706 21754 21801
-    21848 21893 21938 21982 22025 22066 22107 22148 22187 22225 22262 22299 22334 22369 22402 22435
-    22467 22498 22527 22556 22584 22611 22637 22662 22686 22709 22731 22752 22772 22791 22809 22826
-    22842 22857 22872 22885 22897 22908 22918 22927 22935 22942 22948 22953 22957 22960 22962 22963  )))
-
 (declaim (type (simple-array (unsigned-byte 16) (512)) *spu-reg*)
          (type (simple-array (unsigned-byte 8) (524288)) *spu-ram*)
-         (type (simple-array (unsigned-byte 32) (24)) *v-addr* *v-repeat* *v-counter* *v-envctr* *v-flags*)
-         (type (simple-array (signed-byte 32) (24)) *v-env* *v-prev1* *v-prev2* *v-out* *v-voll* *v-volr*)
-         (type (simple-array (unsigned-byte 8) (24)) *v-phase*)
-         (type (simple-array (signed-byte 16) (768)) *v-buf*)
-         (type u32 *spu-tsa* *spu-endx* *spu-stat-irq* *spu-noise-timer* *spu-out-n* *spu-out-buf*
-               *cd-wr* *cd-rd* *spu-rs-acc*)
-         (type s32 *spu-noise*)
+         (type u32 *spu-tsa* *spu-stat-irq* *spu-out-n* *spu-out-buf* *cd-wr* *cd-rd* *spu-rs-acc*)
          (type u64 *spu-next* *spu-periods*)
          (type (simple-array (signed-byte 16) (16384)) *cd-ring-l* *cd-ring-r*)
          (type u8 *audio-on*))
 (defparameter *spu-reg* (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *spu-ram* (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *v-addr* (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *v-repeat* (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *v-counter* (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *v-envctr* (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *v-flags* (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0))  ; the block's flag byte
-(defparameter *v-env* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-prev1* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-prev2* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-out* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-voll* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-volr* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *v-phase* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0))  ; 0 off 1 attack 2 decay 3 sustain 4 release
-;; each voice's decoded block: 3 samples of the block before, then its 28
-(defparameter *v-buf* (make-array 768 :element-type '(signed-byte 16) :initial-element 0))
+(defvar *spu-voices* (make-spu-voices) "the 24 voices")
 (defparameter *spu-tsa* 0)              ; the transfer's current byte address
-(defparameter *spu-endx* 0)
 (defparameter *spu-stat-irq* 0)
-(defparameter *spu-noise* 1)
-(defparameter *spu-noise-timer* 0)
 (defparameter *spu-next* #xFFFFFFFFFFFFFFFF)  ; the cycle of the next sample
 (defparameter *spu-out-n* 0)            ; frames in the output block
 (defparameter *spu-out-buf* 0)          ; staging: 256 frames of big-endian f32 L R
@@ -141,10 +87,6 @@
 (defmacro sreg (off) `(aref *spu-reg* (ash ,off -1)))   ; OFF: from 1F801C00h
 (defmacro vreg (v r) `(aref *spu-reg* (+ (* 8 ,v) (ash ,r -1))))
 
-(defmacro clamp16 (x)
-  (let ((s (gensym "X")))
-    `(let ((,s ,x)) (cond ((< ,s -32768) -32768) ((> ,s 32767) 32767) (t ,s)))))
-
 (defun spu-irq-check (addr)
   "SPU RAM byte ADDR is accessed: IRQ9 when it is the IRQ address's 16-byte block"
   (declare (type u32 addr))
@@ -157,123 +99,26 @@
 
 (defun spu-reset ()
   (dotimes (i 512) (setf (aref *spu-reg* i) 0))
-  (dotimes (v 24) (setf (aref *v-phase* v) 0 (aref *v-env* v) 0))
-  (setq *spu-tsa* 0 *spu-endx* 0 *spu-stat-irq* 0 *spu-noise* 1 *spu-noise-timer* 0 *spu-out-n* 0
+  (spuv-reset *spu-voices*)
+  (setq *spu-tsa* 0 *spu-stat-irq* 0 *spu-out-n* 0
         *cd-wr* 0 *cd-rd* 0 *spu-rs-acc* 0
         *spu-out-buf* (stage-alloc 2048))
   (setq *spu-next* (+ *now* (* spu-cycles spu-batch)))
   (sched-at ev-spu *spu-next*)
   nil)
 
-;;; ---- ADPCM -------------------------------------------------------------------------------
-
-(defun adpcm-pos (f) (declare (type u32 f)) (case f (0 0) (1 60) (2 115) (3 98) (t 122)))
-(defun adpcm-neg (f) (declare (type u32 f)) (case f (0 0) (1 0) (2 -52) (3 -55) (t -60)))
+;;; ---- a voice's block ---------------------------------------------------------------------
 
 (defun v-decode (v)
-  "voice V's block at its address into its buffer (the last 3 samples kept before it)"
+  "voice V's block at its address to the voices (the IRQ address checked): its 16 bytes read, decoded"
   (declare (type u8 v))
-  (let* ((a (logand (aref *v-addr* v) #x7FFF0)) (b (* 32 v))
-         (hdr (aref *spu-ram* a)) (shift (logand hdr 15)) (filter (logand (ash hdr -4) 7))
-         (shift2 (if (> shift 12) 9 shift))
-         (p1 (aref *v-prev1* v)) (p2 (aref *v-prev2* v)))
-    (declare (type s32 p1 p2))
+  (let ((a (logand (aref (spuv-addr *spu-voices*) v) #x7FFF0)) (blk (spuv-block *spu-voices*)))
     (spu-irq-check a)
-    (setf (aref *v-flags* v) (aref *spu-ram* (+ a 1)))
-    (dotimes (k 3) (setf (aref *v-buf* (+ b k)) (aref *v-buf* (+ b 28 k))))
-    (dotimes (i 28)
-      (let* ((byte (aref *spu-ram* (+ a 2 (ash i -1))))
-             (nib (if (logbitp 0 i) (ash byte -4) (logand byte 15)))
-             (s (* (sext 4 nib) (ash 1 (- 12 shift2))))
-             (x (clamp16 (+ s (ash (+ (* p1 (adpcm-pos filter)) (* p2 (adpcm-neg filter)) 32) -6)))))
-        (declare (type s32 s x))
-        (setf (aref *v-buf* (+ b 3 i)) x)
-        (setq p2 p1 p1 x)))
-    (setf (aref *v-prev1* v) p1 (aref *v-prev2* v) p2)
-    ;; "Loop Start: Copy current address to [1F801C0Eh+N*10h]"
-    (when (logbitp 2 (aref *v-flags* v))
-      (setf (aref *v-repeat* v) a)))
+    (dotimes (k 16) (setf (aref blk k) (aref *spu-ram* (+ a k))))
+    (spuv-decode *spu-voices* v a))
   nil)
-
-(defun v-next-block (v)
-  "voice V leaves its block: \"Loop End\" jumps to the repeat address (and
-   without \"Loop Repeat\" releases, the envelope at zero), else the next block"
-  (declare (type u8 v))
-  (let ((f (aref *v-flags* v)))
-    (if (logbitp 0 f)
-        (progn
-          (setq *spu-endx* (logior *spu-endx* (ash 1 v)))
-          (setf (aref *v-addr* v) (aref *v-repeat* v))
-          (unless (logbitp 1 f)
-            (setf (aref *v-phase* v) 4 (aref *v-env* v) 0)))
-        (setf (aref *v-addr* v) (logand (+ (aref *v-addr* v) 16) #x7FFFF))))
-  (v-decode v))
-
-;;; ---- envelopes ----------------------------------------------------------------------------
-
-(defun env-step (level counter exp decr shift step)
-  "one 44.1 kHz step of an envelope at LEVEL with its COUNTER, by [PSXSPX]'s
-   \"Envelope Operation\" -> the new level + 65536 * the new counter"
-  (declare (type s32 level) (type u32 counter exp decr shift step))
-  (let* ((st (if (= decr 1) (- step 8) (- 7 step)))
-         (adsr-step (* st (ash 1 (max 0 (- 11 shift)))))   ; (a product: ash of a negative traps in ctil)
-         (inc (ash #x8000 (- (max 0 (- shift 11))))))
-    (declare (type s32 st adsr-step inc))
-    (cond ((and (= exp 1) (= decr 0) (> level #x6000))
-           (cond ((< shift 10) (setq adsr-step (ash adsr-step -2)))
-                 ((>= shift 11) (setq inc (ash inc -2)))
-                 (t (setq adsr-step (ash adsr-step -1) inc (ash inc -1)))))
-          ((and (= exp 1) (= decr 1))
-           (setq adsr-step (ash (* adsr-step level) -15))))
-    (unless (and (= step 3) (= shift 31))
-      (setq inc (max inc 1)))
-    (let ((c (+ counter inc)))
-      (if (not (logbitp 15 c))
-          (+ (logand level #xFFFF) (* 65536 c))
-          (let ((l (+ level adsr-step)))
-            (setq l (if (= decr 0) (clamp16 l) (max l 0)))
-            (+ (logand l #xFFFF) 0))))))
-
-(defun v-envelope (v)
-  "voice V's ADSR, a sample"
-  (declare (type u8 v))
-  (let* ((ph (aref *v-phase* v)) (a1 (vreg v 8)) (a2 (vreg v #xA)) (lv (aref *v-env* v))
-         (r 0))
-    (declare (type u64 r))
-    (case ph
-      (1 (setq r (env-step lv (aref *v-envctr* v) (bit-at a1 15) 0 (bit-field a1 10 5) (bit-field a1 8 2))))
-      (2 (setq r (env-step lv (aref *v-envctr* v) 1 1 (bit-field a1 4 4) 0)))
-      (3 (setq r (env-step lv (aref *v-envctr* v) (bit-at a2 15) (bit-at a2 14) (bit-field a2 8 5) (bit-field a2 6 2))))
-      (4 (setq r (env-step lv (aref *v-envctr* v) (bit-at a2 5) 1 (bit-field a2 0 5) 0)))
-      (t (return-from v-envelope nil)))
-    (let ((l (sext 16 (logand r #xFFFF))))
-      (setf (aref *v-env* v) l (aref *v-envctr* v) (logand (ash r -16) #xFFFF))
-      (cond ((and (= ph 1) (>= l #x7FFF)) (setf (aref *v-phase* v) 2 (aref *v-envctr* v) 0))
-            ((and (= ph 2) (<= l (* (+ (logand a1 15) 1) #x800))) (setf (aref *v-phase* v) 3 (aref *v-envctr* v) 0))
-            ((and (= ph 4) (<= l 0)) (setf (aref *v-env* v) 0 (aref *v-phase* v) 0)))))
-  nil)
-
-(defun vol-level (r)
-  "a volume register: direct mode's level (bit 15 0: the value * 2); a sweep's target end (approximate)"
-  (declare (type u16 r))
-  (if (logbitp 15 r)
-      (if (logbitp 13 r) 0 #x7FFF)
-      (* 2 (sext 15 (logand r #x7FFF)))))
 
 ;;; ---- a sample ------------------------------------------------------------------------------
-
-(defun spu-noise-step ()
-  (let* ((attr (sreg #x1AA)) (nshift (bit-field attr 10 4)) (nstep (+ 4 (bit-field attr 8 2)))
-         (tm (- (sext 32 *spu-noise-timer*) nstep))
-         (n *spu-noise*)
-         (parity (logxor (bit-at n 15) (bit-at n 12) (bit-at n 11) (bit-at n 10) 1)))
-    (declare (type s32 tm))
-    (when (< tm 0)
-      (setq *spu-noise* (sext 16 (wrap 16 (+ (* n 2) parity))))
-      (setq tm (+ tm (ash #x20000 (- nshift))))
-      (when (< tm 0) (setq tm (+ tm (ash #x20000 (- nshift))))))
-    (setq *spu-noise-timer* (wrap 32 tm)))
-  nil)
 
 (defun cd-ring-push (l r)
   (declare (type s32 l r))
@@ -378,33 +223,20 @@
         (non (logior (sreg #x194) (ash (sreg #x196) 16))) (eon (logior (sreg #x198) (ash (sreg #x19A) 16)))
         (revl 0) (revr 0))
     (declare (type s32 suml sumr revl revr))
-    (spu-noise-step)
+    (spuv-noise-step *spu-voices* (bit-field attr 10 4) (+ 4 (bit-field attr 8 2)))
     (dotimes (v 24)
-      (let* ((pitch (vreg v 4))
-             (step (if (and (> v 0) (logbitp v pmon))
-                       (logand (ash (* (sext 16 pitch) (+ (aref *v-out* (- v 1)) #x8000)) -15) #xFFFF)
-                       pitch))
-             (c (aref *v-counter* v)) (i (min 27 (ash c -12))) (g (bit-field c 4 8)) (b (+ (* 32 v) i))
-             (s (if (logbitp v non)
-                    *spu-noise*
-                    (+ (ash (* (aref *gauss* (- 255 g)) (aref *v-buf* b)) -15)
-                       (ash (* (aref *gauss* (- 511 g)) (aref *v-buf* (+ b 1))) -15)
-                       (ash (* (aref *gauss* (+ 256 g)) (aref *v-buf* (+ b 2))) -15)
-                       (ash (* (aref *gauss* g) (aref *v-buf* (+ b 3))) -15))))
-             (out (ash (* (clamp16 s) (aref *v-env* v)) -15)))
-        (declare (type s32 s out))
-        (setf (aref *v-out* v) out)
-        (unless (= (aref *v-phase* v) 0)
-          (let ((vl (ash (* out (vol-level (vreg v 0))) -15)) (vr (ash (* out (vol-level (vreg v 2))) -15)))
+      (let* ((step (spuv-step *spu-voices* v (vreg v 4) (if (and (> v 0) (logbitp v pmon)) 1 0)))
+             (out (spuv-sample *spu-voices* v (bit-at non v))))
+        (declare (type s32 out))
+        (unless (= (aref (spuv-phase *spu-voices*) v) 0)
+          (let ((vl (ash (* out (spu-volume-level (vreg v 0))) -15)) (vr (ash (* out (spu-volume-level (vreg v 2))) -15)))
             (setq suml (+ suml vl) sumr (+ sumr vr))
             (when (logbitp v eon) (setq revl (+ revl vl) revr (+ revr vr)))))
-        (v-envelope v)
+        (spuv-envelope *spu-voices* v (vreg v 8) (vreg v #xA))
         ;; the pitch counter: past sample 28 the next block
-        (let ((nc (+ c (min step #x4000))))
-          (loop while (>= nc (ash 28 12)) do
-            (setq nc (- nc (ash 28 12)))
-            (v-next-block v))
-          (setf (aref *v-counter* v) nc))))
+        (when (= (spuv-advance *spu-voices* v step) 1)
+          (spuv-next-address *spu-voices* v 16 #x7FFFF)
+          (v-decode v))))
     ;; the CD input (ATTR.0) at AVOLL/AVOLR
     (let ((cl 0) (cr 0))
       (declare (type s32 cl cr))
@@ -412,8 +244,8 @@
         (setq cl (aref *cd-ring-l* *cd-rd*) cr (aref *cd-ring-r* *cd-rd*) *cd-rd* (wrap 14 (+ *cd-rd* 1))))
       (spu-capture-write 0 cl)
       (spu-capture-write #x400 cr)
-      (spu-capture-write #x800 (aref *v-out* 1))
-      (spu-capture-write #xC00 (aref *v-out* 3))
+      (spu-capture-write #x800 (aref (spuv-out *spu-voices*) 1))
+      (spu-capture-write #xC00 (aref (spuv-out *spu-voices*) 3))
       (setq *spu-capture* (logand (+ *spu-capture* 1) #x1FF))
       (when (logbitp 0 attr)
         (let ((ql (ash (* cl (sext 16 (sreg #x1B0))) -15)) (qr (ash (* cr (sext 16 (sreg #x1B2))) -15)))
@@ -428,8 +260,8 @@
       (setq *rv-inl* 0 *rv-inr* 0))
     (setq *rv-phase* (logxor *rv-phase* 1))
     (setq suml (+ suml *rv-outl*) sumr (+ sumr *rv-outr*))
-    (let ((l (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 suml) (vol-level (sreg #x180))) -15)) 0))
-          (r (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 sumr) (vol-level (sreg #x182))) -15)) 0)))
+    (let ((l (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 suml) (spu-volume-level (sreg #x180))) -15)) 0))
+          (r (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 sumr) (spu-volume-level (sreg #x182))) -15)) 0)))
       ;; 44.1 kHz to 48 kHz: a frame each time 48000 steps of 44100 pass (nearest)
       (setq *spu-rs-acc* (+ *spu-rs-acc* 48000))
       (loop while (>= *spu-rs-acc* 44100) do
@@ -450,20 +282,14 @@
   (declare (type u32 bits))
   (dotimes (v 24)
     (when (logbitp v bits)
-      (setf (aref *v-addr* v) (logand (* 8 (vreg v 6)) #x7FFF8)
-            (aref *v-repeat* v) (logand (* 8 (vreg v 6)) #x7FFF8)
-            (aref *v-counter* v) 0 (aref *v-env* v) 0 (aref *v-envctr* v) 0 (aref *v-phase* v) 1
-            (aref *v-prev1* v) 0 (aref *v-prev2* v) 0)
-      (dotimes (k 32) (setf (aref *v-buf* (+ (* 32 v) k)) 0))
-      (setq *spu-endx* (logand *spu-endx* (lognot (ash 1 v))))
+      (spuv-key-on *spu-voices* v (logand (* 8 (vreg v 6)) #x7FFF8))
       (v-decode v)))
   nil)
 
 (defun spu-key-off (bits)
   (declare (type u32 bits))
   (dotimes (v 24)
-    (when (and (logbitp v bits) (/= (aref *v-phase* v) 0))
-      (setf (aref *v-phase* v) 4 (aref *v-envctr* v) 0)))
+    (when (logbitp v bits) (spuv-key-off *spu-voices* v)))
   nil)
 
 (defun spu-ram-write (h)
@@ -493,10 +319,10 @@
   "the SPU register at offset O (C00h-FFFh from 1F801000h)"
   (declare (type u32 o))
   (let ((r (- o #xC00)))
-    (cond ((and (< r #x180) (= (logand r 15) #xC)) (logand (aref *v-env* (ash r -4)) #xFFFF))   ; ENVX
-          ((and (< r #x180) (= (logand r 15) #xE)) (ash (aref *v-repeat* (ash r -4)) -3))        ; LSAX
-          ((= r #x19C) (logand *spu-endx* #xFFFF))
-          ((= r #x19E) (ash *spu-endx* -16))
+    (cond ((and (< r #x180) (= (logand r 15) #xC)) (logand (aref (spuv-env *spu-voices*) (ash r -4)) #xFFFF))   ; ENVX
+          ((and (< r #x180) (= (logand r 15) #xE)) (ash (aref (spuv-repeat *spu-voices*) (ash r -4)) -3))        ; LSAX
+          ((= r #x19C) (logand (spuv-endx *spu-voices*) #xFFFF))
+          ((= r #x19E) (ash (spuv-endx *spu-voices*) -16))
           ((= r #x1AE)                                  ; STATX
            (let* ((attr (sreg #x1AA)) (mode (bit-field attr 4 2)))
              (logior (logand attr #x3F) (ash *spu-stat-irq* 6) (if (>= *spu-capture* #x100) #x800 0)
@@ -504,7 +330,7 @@
           ((= r #x1A6) (sreg #x1A6))
           ((and (>= r #x200) (< r #x260))               ; current voice volumes
            (let ((v (ash (- r #x200) -2)))
-             (logand (vol-level (vreg v (if (logbitp 1 r) 2 0))) #xFFFF)))
+             (logand (spu-volume-level (vreg v (if (logbitp 1 r) 2 0))) #xFFFF)))
           (t (aref *spu-reg* (ash (logand r #x3FF) -1))))))
 
 (defun spu-write16 (o h)
@@ -513,9 +339,9 @@
   (let ((r (- o #xC00)))
     (setf (aref *spu-reg* (ash (logand r #x3FF) -1)) h)
     (cond ((and (< r #x180) (= (logand r 15) #xE))
-           (setf (aref *v-repeat* (ash r -4)) (logand (* 8 h) #x7FFF8)))
+           (setf (aref (spuv-repeat *spu-voices*) (ash r -4)) (logand (* 8 h) #x7FFF8)))
           ((and (< r #x180) (= (logand r 15) #xC))
-           (setf (aref *v-env* (ash r -4)) (sext 16 h)))
+           (setf (aref (spuv-env *spu-voices*) (ash r -4)) (sext 16 h)))
           ((= r #x188) (spu-key-on h))
           ((= r #x18A) (spu-key-on (ash h 16)))
           ((= r #x18C) (spu-key-off h))
