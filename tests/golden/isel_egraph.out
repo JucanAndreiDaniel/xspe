@@ -33,7 +33,7 @@ wrap-narrow: proved, 6 instances
 wrap-+-l: proved, 10 instances
 wrap---l: proved, 10 instances
 wrap---r: proved, 10 instances
-wrap-*-l: proved for operands of its width, 10 instances (wider operands: unknown)
+wrap-*-l: proved, 10 instances
 wrap-and-l: proved, 10 instances
 wrap-or-l: proved, 10 instances
 wrap-xor-l: proved, 10 instances
