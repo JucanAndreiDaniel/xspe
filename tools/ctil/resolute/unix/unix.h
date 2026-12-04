@@ -63,6 +63,7 @@ uint64_t CTIL_N(host_control_arg)(void);
 int32_t CTIL_N(host_state_save)(void);
 int32_t CTIL_N(host_state_load)(void);
 void CTIL_N(host_fs_guest_time)(int64_t seconds);
+uint8_t CTIL_N(host_state_given)(void);
 int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags);
 int32_t CTIL_N(host_fs_close)(uint32_t h);
 int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n);

@@ -1145,6 +1145,8 @@ void CTIL_N(host_mem_outside)(uint32_t ea)
 	abort();
 }
 
+uint8_t CTIL_N(host_state_given)(void) { return state_path() ? 1 : 0; }
+
 int32_t CTIL_N(host_state_save)(void)
 {
 	const char *path = state_path();

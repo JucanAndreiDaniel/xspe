@@ -201,7 +201,14 @@
          "; the PPU runs interpreted")))
 
 (defun machine-boot ()
-  (if (/= (watch-option) 0)
+  (if (or (/= (watch-option) 0)
+          ;; the watch checks the PPU's stores between the deterministic scheduler's slices
+          (and (/= *opt-watch* arg-none) (not (machine-deterministic-p))
+               (progn (watch-refuse)
+                      (host-write-string "the watch needs the deterministic scheduler, and this run's guest threads ")
+                      (host-write-string "are host threads: run it with --deterministic")
+                      (host-newline)
+                      t)))
       2
       (progn
         (apply-options)
@@ -218,6 +225,10 @@
           r))))
 
 (defun machine-stall-dump () (lv2-stall-report))
+
+(defun machine-deterministic-p ()
+  "the guest threads on the deterministic scheduler: --deterministic, or a build without host threads"
+  (or (= *opt-deterministic* 1) (not (build-has :threads-host))))
 
 (defun machine-before-load () (hle-state-before-load))
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) (hle-state-after-load r))
