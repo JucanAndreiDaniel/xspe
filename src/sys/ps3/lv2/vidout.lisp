@@ -25,6 +25,7 @@
 (defconstant cell_video_out_aspect_16_9 2)
 (defconstant cell_video_out_scan_mode_progressive 1)
 (defconstant cell_video_out_refresh_rate_59_94hz 1)
+(defconstant cell_video_out_refresh_rate_50hz 2)   ; [RPCS3] Modules/cellVideoOut.h
 
 (define-guest-struct cell-video-out-state
   (state u8) (color-space u8) (reserved u8 6)
@@ -117,7 +118,6 @@
 (defconstant cell_video_out_device_state_available 1)
 (defconstant cell_video_out_rgb_output_range_full 1)
 (defconstant cell_video_out_aspect_4_3 1)
-(defconstant cell_video_out_refresh_rate_50hz 8)
 
 (define-guest-struct cell-video-out-display-mode
   (resolution-id u8) (scan-mode u8) (conversion u8) (aspect u8) (reserved u8 2) (refresh-rates u16))

@@ -1332,6 +1332,9 @@ code is never translated or copied. Cite the file and the commit.
     receive, the events the SPU side leaves for it).
   * the primary thread's stack bounds (src/sys/ps3/loader/elf.lisp):
     `lv2/sys_process.h` (`SYS_PROCESS_PARAM_STACK_SIZE_MIN` and `_MAX`).
+  * cellVideoOut's refresh-rate codes (src/sys/ps3/lv2/vidout.lisp):
+    `Modules/cellVideoOut.h` (`CELL_VIDEO_OUT_REFRESH_RATE_59_94HZ` 1,
+    `_50HZ` 2, `_60HZ` 4, `_30HZ` 8).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

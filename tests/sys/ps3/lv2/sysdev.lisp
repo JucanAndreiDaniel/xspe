@@ -54,6 +54,10 @@
          (list (r3 cpu) (mem-read 8 info) (mem-read 8 (+ info 4)) (mem-read 8 (+ info 5)) (mem-read 32 (+ info 28))
                (mem-read 8 (+ info 32)) (mem-read 8 (+ info 40)))
          (list cell_ok 1 4 1 #x400CCCCD 1 2))
+  (check "the device's modes: 1080, 720 and 480 at 59.94 Hz, 576 at 50 Hz"
+         (list (mem-read 16 (+ info 38)) (mem-read 16 (+ info 46)) (mem-read 16 (+ info 54))
+               (mem-read 16 (+ info 62)))
+         (list 1 1 1 2))
   (call cpu su (nid "cellVideoOutGetDeviceInfo") 0 1 info)
   (check "device 1" (r3 cpu) cell_video_out_error_device_not_found)
   (call cpu su (nid "cellVideoOutGetConfiguration") 0 info 0)

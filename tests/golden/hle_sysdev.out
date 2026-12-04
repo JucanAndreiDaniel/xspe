@@ -16,6 +16,7 @@ ok yes/no -> no
 ok primary devices
 ok secondary devices
 ok device info
+ok the device's modes: 1080, 720 and 480 at 59.94 Hz, 576 at 50 Hz
 ok device 1
 ok configuration
 ok setting before init
