@@ -233,7 +233,7 @@
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+) (< (aref *ithr-wake* i) w))
         (setq w (aref *ithr-wake* i))))
     (icnt-sync 5)
-    (icnt-write 5 8 (wrap 32 (+ (aref *icnt-count* 5)
+    (icnt-write 5 8 (wrap 32 (+ (aref (rcnt-count *icnt*) 5)
                                 (cond ((= w +iop-no-wake+) #xFFFFFFFF)
                                       ((<= w *iop-cycles*) 1)
                                       (t (min #xFFFFFFFF (- w *iop-cycles*))))))))

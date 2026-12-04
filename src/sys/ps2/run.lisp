@@ -37,6 +37,7 @@
 (defun vblank-start ()
   (intc-raise 2)
   (when (= *iop-lle-on* 1) (iop-intc-raise 0))       ; the IOP's VBLANK start
+  (icnt-vblank)
   (gs-vsync *gsm*)
   (unless (= *vsync-flag* 0)
     (poke32 *vsync-flag* 1))

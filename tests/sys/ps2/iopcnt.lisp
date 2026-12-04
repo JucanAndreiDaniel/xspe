@@ -3,8 +3,10 @@
 ;;;;
 ;;;; The counters through their registers, the IOP's clock moved by the
 ;;;; test: the clocks and prescales ([PS2TEK] "IOP Timers", [PS2SDK]
-;;;; timrman.h's rates), a target's and the top's interrupts, zero return,
-;;;; one shot and LEVL, and the event cycle each one is due at; then the
+;;;; timrman.h's rates), a target's and the top's interrupts (the top's at
+;;;; the wrap), zero return, one shot and LEVL ([PSXSPX]'s reading, which
+;;;; the PS1's counters share), the event cycle each one is due at, the
+;;;; gates of the IOP's counters; then the
 ;;;; kernel's delays, which end at counter 5's target.
 
 (in-package :sys.ps2)
@@ -17,7 +19,7 @@
 (defun later (n) (setq *iop-cycles* (+ *iop-cycles* n)) (icnt-due))
 (defun rd (a) (iop-io-read32 a))
 (defun wr (a v) (iop-io-write32 a v))
-(defun due-in () (if (= *icnt-next* +icnt-never+) :never (- *icnt-next* *iop-cycles*)))
+(defun due-in () (if (= *icnt-next* +rcnt-never+) :never (- *icnt-next* *iop-cycles*)))
 (defun iop-ram (a) (ram-read32 (+ +iop-flat+ a)))
 (defun iop-put (a w) (ram-write32 (+ +iop-flat+ a) w))
 (defun put-code (a items) (loop for w in (isa.mips:mips-assemble :r3000a items a) for k from 0 do (iop-put (+ a (* 4 k)) w)))
@@ -71,17 +73,19 @@
   (check "the count restarted at 0" (rd #x1F8014A0) 0)
   (later 100)
   (check "and again at 100" (logbitp 16 *iop-istat*) t)
-  ;; ---- one shot: MODE.10 falls, nothing more until TARGET or MODE is written
+  ;; ---- one shot: one interrupt, MODE.10 a pulse; nothing more until MODE is written
   (setq *iop-istat* 0)
   (wr #x1F8014A4 #x18)
   (later 100)
-  (check "one shot: raised, MODE.10 fallen" (list (logbitp 16 *iop-istat*) (logand (rd #x1F8014A4) #x400)) '(t 0))
+  (check "one shot: raised, MODE.10 still set (a pulse)" (list (logbitp 16 *iop-istat*) (logand (rd #x1F8014A4) #x400))
+         '(t #x400))
   (check "no event after it" (due-in) :never)
   (setq *iop-istat* 0) (later 500)
   (check "nothing in 500 cycles" (logbitp 16 *iop-istat*) nil)
   (wr #x1F8014A8 100)
-  (check "a TARGET write sets MODE.10 again" (logand (rd #x1F8014A4) #x400) #x400)
-  (check "its event: count 95 (600 mod 101), 5 on" (due-in) 5)
+  (check "a TARGET write does not rearm it" (due-in) :never)
+  (wr #x1F8014A4 #x18)
+  (check "a MODE write does: the target 100 on, from 0" (due-in) 100)
   (wr #x1F8014A4 0)
   ;; ---- LEVL (MODE.7) with repeat: MODE.10 toggles, the line every second time
   (setq *iop-istat* 0)
@@ -96,11 +100,12 @@
   ;; ---- the top: timer 2 from FFF0, its overflow's interrupt with repeat (line 6)
   (setq *iop-istat* 0)
   (wr #x1F801124 #x60) (wr #x1F801120 #xFFF0)
-  (check "its event: 15 counts on" (due-in) 15)
-  (later 15)
-  (check "at FFFF: line 6 and MODE.12" (list (logbitp 6 *iop-istat*) (logand (rd #x1F801124) #x1000)) '(t #x1000))
+  (check "its event at the wrap: 16 counts on" (due-in) 16)
+  (later 16)
+  (check "at the wrap: line 6, MODE.12, the count 0"
+         (list (logbitp 6 *iop-istat*) (logand (rd #x1F801124) #x1000) (rd #x1F801120)) '(t #x1000 0))
   (setq *iop-istat* 0) (later 1)
-  (check "wrapped to 0, not raised again" (list (rd #x1F801120) (logbitp 6 *iop-istat*)) '(0 nil))
+  (check "not raised again" (logbitp 6 *iop-istat*) nil)
   (check "the next a turn on" (due-in) #xFFFF)
   ;; ---- a target below the count: reached after the wrap
   (wr #x1F801124 #x50) (wr #x1F801120 #xFFF0) (wr #x1F801128 5)
@@ -112,10 +117,22 @@
   (check "with zero return too: reached after the wrap, 3 counts past it: 2" (list (logbitp 6 *iop-istat*) (rd #x1F801120))
          '(t 2))
   (check "then the target 3 counts on" (due-in) 3)
+  ;; ---- the gates: counter 2 has no gate signal, counter 1 the vblank's
+  (wr #x1F801124 1) (later 100)
+  (check "counter 2, gate on in mode 0: stopped" (rd #x1F801120) 0)
+  (wr #x1F801124 3) (later 100)
+  (check "in mode 1: free" (rd #x1F801120) 100)
+  (wr #x1F801114 3) (later 50)
+  (check "counter 1, gate on in mode 1: 50" (rd #x1F801110) 50)
+  (icnt-vblank) (later 7)
+  (check "restarted at 0 at the vblank: 7" (rd #x1F801110) 7)
+  (wr #x1F801104 3) (later 20) (icnt-vblank)
+  (check "counter 0 (the hblank's) runs on at the vblank" (rd #x1F801100) 20)
+  (dolist (a '(#x1F801104 #x1F801114 #x1F801124)) (wr a 0))
   ;; ---- the 32-bit top
   (wr #x1F801494 #x60) (wr #x1F801490 #xFFFFFFFE)
-  (setq *iop-istat* 0) (later 1)
-  (check "timer 4 at FFFFFFFF: line 15" (logbitp 15 *iop-istat*) t)
+  (setq *iop-istat* 0) (later 2)
+  (check "timer 4 past FFFFFFFF: line 15" (logbitp 15 *iop-istat*) t)
   ;; ---- the kernel's timer is counter 5 (threadman's): a thread reads it around DelayThread(100 us)
   (iop-kernel-reset)
   (iop-alloc 2 #x2000 #x60000)
