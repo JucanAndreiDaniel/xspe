@@ -4,7 +4,7 @@
 ;;;;
 ;;;; From ScarletNX's .swipc files ([SCARLETNX]), under its src/ (nx/...), and the
 ;;;; copies of them that xspe keeps, under xspe's src/ (sys/...):
-;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc
+;;;;   nx/hle/services/types.swipc nx/hle/services/sm.swipc nx/hle/services/set.swipc sys/horizon/service/fs.swipc sys/horizon/service/time.swipc sys/horizon/service/pl.swipc sys/horizon/service/acc.swipc sys/horizon/service/vi.swipc sys/horizon/service/am.swipc sys/horizon/service/hid.swipc
 ;;;; Made again with the target horizon_ipc_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_ipc_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/ipc/iface.lisp reads the forms.
@@ -2599,3 +2599,604 @@
     :args (
      (size "size" :out :int :size 8 :signed 1 :offset 0)
      (transfer-memory "transfer_memory" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::hid::IHidServer"
+  :services (("hid" #x646968))
+  :fallback "stub_ok"
+  :commands
+  ((0 create-applet-resource "CreateAppletResource" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (resource "resource" :out :object :interface "nn::hid::IAppletResource" :index 0)))
+   (1 activate-debug-pad "ActivateDebugPad" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (11 activate-touch-screen "ActivateTouchScreen" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (21 activate-mouse "ActivateMouse" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (31 activate-keyboard "ActivateKeyboard" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (32 send-keyboard-lock-key-event "SendKeyboardLockKeyEvent" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (events "events" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (40 acquire-xpad-id-event-handle "AcquireXpadIdEventHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (unknown "unknown" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (event "event" :out :handle :move 0 :index 0)))
+   (51 activate-xpad "ActivateXpad" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::BasicXpadId")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (55 get-xpad-ids "GetXpadIds" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (ids "ids" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 4)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (56 activate-joy-xpad "ActivateJoyXpad" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::JoyXpadId")))
+   (58 get-joy-xpad-lifo-handle "GetJoyXpadLifoHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::JoyXpadId")
+     (lifo "lifo" :out :handle :move 0 :index 0)))
+   (59 get-joy-xpad-ids "GetJoyXpadIds" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (ids "ids" :in :buffer :list :c :index 0 :attr #xA :fixed-size #x0 :element 4)
+     (count "count" :out :int :size 8 :signed 1 :offset 0)))
+   (60 activate-six-axis-sensor "ActivateSixAxisSensor" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::BasicXpadId")))
+   (61 deactivate-six-axis-sensor "DeactivateSixAxisSensor" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::BasicXpadId")))
+   (62 get-six-axis-sensor-lifo-handle "GetSixAxisSensorLifoHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::BasicXpadId")
+     (lifo "lifo" :out :handle :move 0 :index 0)))
+   (63 activate-joy-six-axis-sensor "ActivateJoySixAxisSensor" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::JoyXpadId")))
+   (64 deactivate-joy-six-axis-sensor "DeactivateJoySixAxisSensor" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::JoyXpadId")))
+   (65 get-joy-six-axis-sensor-lifo-handle "GetJoySixAxisSensorLifoHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::JoyXpadId")
+     (lifo "lifo" :out :handle :move 0 :index 0)))
+   (66 start-six-axis-sensor "StartSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (67 stop-six-axis-sensor "StopSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (68 is-six-axis-sensor-fusion-enabled "IsSixAxisSensorFusionEnabled" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (69 enable-six-axis-sensor-fusion "EnableSixAxisSensorFusion" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (70 set-six-axis-sensor-fusion-parameters "SetSixAxisSensorFusionParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (parameters "parameters" :in :bytes :size 8 :align 4 :offset 4 :tipc-offset 4 :type "nn::hid::SixAxisSensorFusionParameters")
+     (aruid "aruid" :in :aruid :size 8 :offset 16 :tipc-offset 16)))
+   (71 get-six-axis-sensor-fusion-parameters "GetSixAxisSensorFusionParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (parameters "parameters" :out :bytes :size 8 :align 4 :offset 0 :type "nn::hid::SixAxisSensorFusionParameters")))
+   (72 reset-six-axis-sensor-fusion-parameters "ResetSixAxisSensorFusionParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (73 set-accelerometer-parameters "SetAccelerometerParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (parameters "parameters" :in :bytes :size 8 :align 4 :offset 4 :tipc-offset 4 :type "nn::hid::AccelerometerParameters")
+     (aruid "aruid" :in :aruid :size 8 :offset 16 :tipc-offset 16)))
+   (74 get-accelerometer-parameters "GetAccelerometerParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (parameters "parameters" :out :bytes :size 8 :align 4 :offset 0 :type "nn::hid::AccelerometerParameters")))
+   (75 reset-accelerometer-parameters "ResetAccelerometerParameters" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (76 set-accelerometer-play-mode "SetAccelerometerPlayMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (mode "mode" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (77 get-accelerometer-play-mode "GetAccelerometerPlayMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (mode "mode" :out :int :size 4 :signed 0 :offset 0)))
+   (78 reset-accelerometer-play-mode "ResetAccelerometerPlayMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (79 set-gyroscope-zero-drift-mode "SetGyroscopeZeroDriftMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (mode "mode" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (80 get-gyroscope-zero-drift-mode "GetGyroscopeZeroDriftMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (mode "mode" :out :int :size 4 :signed 0 :offset 0)))
+   (81 reset-gyroscope-zero-drift-mode "ResetGyroscopeZeroDriftMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (82 is-six-axis-sensor-at-rest "IsSixAxisSensorAtRest" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (at-rest "at_rest" :out :bool :size 1 :signed 0 :offset 0)))
+   (83 is-firmware-update-available-for-six-axis-sensor "IsFirmwareUpdateAvailableForSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::SixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (available "available" :out :bool :size 1 :signed 0 :offset 0)))
+   (91 activate-gesture "ActivateGesture" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (basic-gesture-id "basic_gesture_id" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (100 set-supported-npad-style-set "SetSupportedNpadStyleSet" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (style-set "style_set" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadStyleSet")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (101 get-supported-npad-style-set "GetSupportedNpadStyleSet" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (style-set "style_set" :out :int :size 4 :signed 0 :offset 0 :type "nn::hid::NpadStyleSet")))
+   (102 set-supported-npad-id-type "SetSupportedNpadIdType" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (ids "ids" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 4)))
+   (103 activate-npad "ActivateNpad" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (104 deactivate-npad "DeactivateNpad" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (106 acquire-npad-style-set-update-event-handle "AcquireNpadStyleSetUpdateEventHandle" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (event-ptr "event_ptr" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (event "event" :out :handle :move 0 :index 0)))
+   (107 disconnect-npad "DisconnectNpad" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (108 get-player-led-pattern "GetPlayerLedPattern" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 8
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (pattern "pattern" :out :int :size 8 :signed 0 :offset 0)))
+   (109 activate-npad-with-revision "ActivateNpadWithRevision" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (revision "revision" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (120 set-npad-joy-hold-type "SetNpadJoyHoldType" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (hold-type "hold_type" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8 :type "nn::hid::NpadJoyHoldType")))
+   (121 get-npad-joy-hold-type "GetNpadJoyHoldType" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (hold-type "hold_type" :out :int :size 8 :signed 1 :offset 0 :type "nn::hid::NpadJoyHoldType")))
+   (122 set-npad-joy-assignment-mode-single-by-default "SetNpadJoyAssignmentModeSingleByDefault" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (123 set-npad-joy-assignment-mode-single "SetNpadJoyAssignmentModeSingle" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (type "type" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16 :type "nn::hid::NpadJoyDeviceType")))
+   (124 set-npad-joy-assignment-mode-dual "SetNpadJoyAssignmentModeDual" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (125 merge-single-joy-as-dual-joy "MergeSingleJoyAsDualJoy" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id1 "id1" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (id2 "id2" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (126 start-lr-assignment-mode "StartLrAssignmentMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (127 stop-lr-assignment-mode "StopLrAssignmentMode" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (128 set-npad-handheld-activation-mode "SetNpadHandheldActivationMode" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (mode "mode" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8 :type "nn::hid::NpadHandheldActivationMode")))
+   (129 get-npad-handheld-activation-mode "GetNpadHandheldActivationMode" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (mode "mode" :out :int :size 8 :signed 1 :offset 0 :type "nn::hid::NpadHandheldActivationMode")))
+   (130 swap-npad-assignment "SwapNpadAssignment" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (id1 "id1" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (id2 "id2" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (131 is-unintended-home-button-input-protection-enabled "IsUnintendedHomeButtonInputProtectionEnabled" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (132 enable-unintended-home-button-input-protection "EnableUnintendedHomeButtonInputProtection" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (id "id" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (133 set-npad-joy-assignment-mode-single-with-destination "SetNpadJoyAssignmentModeSingleWithDestination" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 8
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (type "type" :in :int :size 8 :signed 1 :offset 16 :tipc-offset 16 :type "nn::hid::NpadJoyDeviceType")
+     (is-reassigned "is_reassigned" :out :bool :size 1 :signed 0 :offset 0)
+     (new-id "new_id" :out :int :size 4 :signed 0 :offset 4 :type "nn::hid::NpadIdType")))
+   (134 set-npad-analog-stick-use-center-clamp "SetNpadAnalogStickUseCenterClamp" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (use-center-clamp "use_center_clamp" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (135 set-npad-capture-button-assignment "SetNpadCaptureButtonAssignment" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (style "style" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadStyleSet")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (buttons "buttons" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)))
+   (136 clear-npad-capture-button-assignment "ClearNpadCaptureButtonAssignment" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (200 get-vibration-device-info "GetVibrationDeviceInfo" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (info "info" :out :bytes :size 8 :align 4 :offset 0 :type "nn::hid::VibrationDeviceInfo")))
+   (201 send-vibration-value "SendVibrationValue" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (value "value" :in :bytes :size 16 :align 4 :offset 4 :tipc-offset 4 :type "nn::hid::VibrationValue")
+     (aruid "aruid" :in :aruid :size 8 :offset 24 :tipc-offset 24)))
+   (202 get-actual-vibration-value "GetActualVibrationValue" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (value "value" :out :bytes :size 16 :align 4 :offset 0 :type "nn::hid::VibrationValue")))
+   (203 create-active-vibration-device-list "CreateActiveVibrationDeviceList" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (list "list" :out :object :interface "nn::hid::IActiveVibrationDeviceList" :index 0)))
+   (204 permit-vibration "PermitVibration" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (permitted "permitted" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (205 is-vibration-permitted "IsVibrationPermitted" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (permitted "permitted" :out :bool :size 1 :signed 0 :offset 0)))
+   (206 send-vibration-values "SendVibrationValues" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::applet::AppletResourceUserId")
+     (handles "handles" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 4)
+     (values "values" :in :buffer :list :x :index 1 :attr #x9 :fixed-size #x0 :element 16)))
+   (207 send-vibration-gc-erm-command "SendVibrationGcErmCommand" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (command "command" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16 :type "nn::hid::VibrationGcErmCommand")))
+   (208 get-actual-vibration-gc-erm-command "GetActualVibrationGcErmCommand" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (command "command" :out :int :size 8 :signed 0 :offset 0 :type "nn::hid::VibrationGcErmCommand")))
+   (209 begin-permit-vibration-session "BeginPermitVibrationSession" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::applet::AppletResourceUserId")))
+   (210 end-permit-vibration-session "EndPermitVibrationSession" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (211 is-vibration-device-mounted "IsVibrationDeviceMounted" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (mounted "mounted" :out :bool :size 1 :signed 0 :offset 0)))
+   (212 send-vibration-value-in-bool "SendVibrationValueInBool" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (value "value" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4 :type "nn::hid::VibrationDeviceHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (214 send-vibration-values-with-mode "SendVibrationValuesWithMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 2 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (mode "mode" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::applet::AppletResourceUserId")
+     (handles "handles" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 4)
+     (values "values" :in :buffer :list :x :index 1 :attr #x9 :fixed-size #x0 :element 16)))
+   (300 activate-console-six-axis-sensor "ActivateConsoleSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (301 start-console-six-axis-sensor "StartConsoleSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::ConsoleSixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (302 stop-console-six-axis-sensor "StopConsoleSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::ConsoleSixAxisSensorHandle")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (303 activate-seven-six-axis-sensor "ActivateSevenSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (304 start-seven-six-axis-sensor "StartSevenSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (305 stop-seven-six-axis-sensor "StopSevenSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (306 initialize-seven-six-axis-sensor "InitializeSevenSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 2 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (tmem1-size "tmem1_size" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (tmem2-size "tmem2_size" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (tmem1 "tmem1" :in :handle :move 0 :index 0)
+     (tmem2 "tmem2" :in :handle :move 0 :index 1)))
+   (307 finalize-seven-six-axis-sensor "FinalizeSevenSixAxisSensor" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (308 set-seven-six-axis-sensor-fusion-strength "SetSevenSixAxisSensorFusionStrength" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (strength "strength" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (309 get-seven-six-axis-sensor-fusion-strength "GetSevenSixAxisSensorFusionStrength" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (strength "strength" :out :float :size 4 :signed 0 :offset 0)))
+   (310 reset-seven-six-axis-sensor-timestamp "ResetSevenSixAxisSensorTimestamp" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (400 is-usb-full-key-controller-enabled "IsUsbFullKeyControllerEnabled" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (1000 set-npad-communication-mode "SetNpadCommunicationMode" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (mode "mode" :in :int :size 8 :signed 1 :offset 8 :tipc-offset 8 :type "nn::hid::NpadCommunicationMode")))
+   (1001 get-npad-communication-mode "GetNpadCommunicationMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (mode "mode" :out :int :size 8 :signed 1 :offset 0 :type "nn::hid::NpadCommunicationMode")))
+   (1002 set-touch-screen-configuration "SetTouchScreenConfiguration" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (config "config" :in :bytes :size 16 :align 1 :offset 0 :tipc-offset 0 :type "nn::hid::TouchScreenConfigurationForNx")
+     (aruid "aruid" :in :aruid :size 8 :offset 16 :tipc-offset 16)))
+   (1003 is-firmware-update-needed-for-notification "IsFirmwareUpdateNeededForNotification" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (unknown "unknown" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (needed "needed" :out :bool :size 1 :signed 0 :offset 0)))
+   (1004 set-touch-screen-resolution "SetTouchScreenResolution" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (width "width" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (height "height" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3110 initialize-jcms "InitializeJcms" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (size "size" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (tmem "tmem" :in :handle :move 0 :index 0)))
+   (3111 finalize-jcms "FinalizeJcms" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (3112 start-jcms "StartJcms" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3113 stop-jcms "StopJcms" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3130 initialize-nmouse "InitializeNmouse" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 0
+    :args (
+     (unknown "unknown" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (width "width" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (height "height" :in :int :size 4 :signed 1 :offset 8 :tipc-offset 8)
+     (aruid "aruid" :in :aruid :size 8 :offset 16 :tipc-offset 16)
+     (size "size" :in :int :size 8 :signed 0 :offset 24 :tipc-offset 24)
+     (tmem "tmem" :in :handle :move 0 :index 0)))
+   (3131 finalize-nmouse "FinalizeNmouse" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)))
+   (3132 set-nmouse-pointer-ranges "SetNmousePointerRanges" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (width "width" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (height "height" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3133 get-nmouse-pointer-ranges "GetNmousePointerRanges" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (width "width" :out :int :size 4 :signed 1 :offset 0)
+     (height "height" :out :int :size 4 :signed 1 :offset 4)))
+   (3135 enable-showing-cursor "EnableShowingCursor" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (enable "enable" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3136 set-nmouse-button-config-joy-left-jcms "SetNmouseButtonConfigJoyLeftJcms" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (config "config" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (3137 set-nmouse-button-config-joy-right-jcms "SetNmouseButtonConfigJoyRightJcms" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (config "config" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (3138 set-merged-nmouse-source-types "SetMergedNmouseSourceTypes" :stub 1 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (types "types" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (3139 initialize-nmouse2 "InitializeNmouse2" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 32 :tipc-in-size 32 :out-size 0
+    :args (
+     (pointer-type "pointer_type" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (width "width" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (height "height" :in :int :size 4 :signed 1 :offset 8 :tipc-offset 8)
+     (unknown "unknown" :in :int :size 4 :signed 0 :offset 12 :tipc-offset 12)
+     (aruid "aruid" :in :aruid :size 8 :offset 16 :tipc-offset 16)
+     (size "size" :in :int :size 8 :signed 0 :offset 24 :tipc-offset 24)
+     (tmem "tmem" :in :handle :move 0 :index 0)))
+   (3140 set-nmouse-pointer-position "SetNmousePointerPosition" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (x "x" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (y "y" :in :int :size 4 :signed 1 :offset 4 :tipc-offset 4)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)))
+   (3141 enable-nmouse-pointer "EnableNmousePointer" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (enable "enable" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)))
+   (3150 set-mouse-library-version "SetMouseLibraryVersion" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (version "version" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))))
+
+(defipc-interface "nn::hid::IAppletResource"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-shared-memory-handle "GetSharedMemoryHandle" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (shared-memory "shared_memory" :out :handle :move 0 :index 0)))))
+
+(defipc-interface "nn::hid::IActiveVibrationDeviceList"
+  :services ()
+  :fallback "quiet_ok"
+  :commands
+  ((0 activate-vibration-device "ActivateVibrationDevice" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::VibrationDeviceHandle")))))
+
+(defipc-interface "nn::hid::IHidSystemServer"
+  :services (("hid:sys" #x7379733A646968))
+  :fallback "stub_ok"
+  :commands
+  ())

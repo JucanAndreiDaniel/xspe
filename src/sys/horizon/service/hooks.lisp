@@ -1,9 +1,9 @@
 ;;;; hooks.lisp - the IPC area's hooks, defined again for the services: their reset, an object's last reference.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; src/sys/horizon/ipc/object.lisp declares SERVICES-RESET and OBJ-FREED
-;;;; notinline and defines them empty; this file, after every service, gives
-;;;; each service its part.
+;;;; src/sys/horizon/ipc/object.lisp declares SERVICES-RESET, SERVICES-TICK
+;;;; and OBJ-FREED notinline and defines them empty; this file, after every
+;;;; service, gives each service its part.
 
 (in-package :sys.horizon.service)
 
@@ -14,6 +14,13 @@
   (time-reset)
   (acc-reset)
   (am-reset)
+  (hid-reset)
+  nil)
+
+(defun services-tick (now)
+  "the services' timed work at virtual time NOW, microseconds"
+  (declare (type u64 now))
+  (hid-tick now)
   nil)
 
 (defun obj-freed (o)

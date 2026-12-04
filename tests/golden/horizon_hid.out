@@ -1,0 +1,61 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle hid: 0
+
+---- the set-up
+CreateAppletResource: 0 handles 18002
+IAppletResource GetSharedMemoryHandle: 0 handles 20003
+MapSharedMemory 0x40000: 0
+SetSupportedNpadStyleSet FullKey|Handheld|JoyDual|JoyLeft|JoyRight: 0
+SetSupportedNpadIdType No1 No2 Handheld: 0
+SetNpadJoyHoldType Horizontal: 0
+AcquireNpadStyleSetUpdateEventHandle No1: 0 handles 28004
+   signaled at first: WaitSynchronization 0, index 0
+Acquire... id 9: 1589CA
+ok: AcquireNpadStyleSetUpdateEventHandle of id 9: InvalidNpadId
+GetPlayerLedPattern No3: 0 00000007 00000000
+ok: three lights
+GetSupportedNpadStyleSet: 0 0000001F
+GetNpadJoyHoldType: 0 00000001 00000000
+
+---- the shared memory
+ok: No1's style: FullKey
+ok: its colours: Ok, body and buttons; the Joy-Cons' NoController
+ok: device type, properties, battery, footer: a Pro Controller
+ok: its full-key sensor assigned
+ok: No2 and Handheld: no style
+ok: the condition: initialized, Horizontal, valid
+ok: the full-key ring after the reset's two samples: 17 entries, tail 2, count 2
+ok: its entries' stamps: twice the sampling numbers 1 and 2, whole
+ok: the latest state: sampling number 2, nothing pressed, the sticks centred, connected
+ok: its attributes
+ok: the handheld ring: a state with nothing in it
+ok: the touch screen: sampled, no touch
+ok: the keyboard: sampled, no key
+
+---- the samples
+ok: no sample before a 60th of a second
+ok: a sample after a 60th: tail 3, count 3
+ok: A, Plus, Up, the left stick's up, the right stick's right
+ok: the sticks: left (-259, 32767), right (32767, 0)
+ok: after 20 more: the tail wrapped, count at most 16
+
+---- the styles and the Npads the program takes
+SetSupportedNpadStyleSet JoyDual: 0
+ok: No1's style: JoyDual, its header a pair's
+ok: the JoyDual ring has the state, its attributes a pair's
+SetSupportedNpadIdType No2: 0
+ok: No1 not taken: no style
+SetSupportedNpadIdType No1, the pad gone: 0
+ok: no controller: no style
+
+---- the rest
+GetXpadIds: 0 00000004 00000000
+GetSixAxisSensorLifoHandle: 0 handles 30005
+IsSixAxisSensorAtRest: 0 00000001
+GetVibrationDeviceInfo right: 0 00000001 00000002
+GetActualVibrationValue, no controller: 0 00000000 43200000 00000000 43A00000
+GetNpadCommunicationMode: 0 00000000 00000000
+ipc: [todo] nn::hid::IHidServer cmd 3110 has no body here: answered as a stub
+InitializeJcms, not ported: 0
+samples: 24; requests with no body here: 1, to undeclared commands: 0
+[exit 0]

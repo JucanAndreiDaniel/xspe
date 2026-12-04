@@ -18,7 +18,7 @@
     #:rc-sf-invalid-in-objects #:rc-sf-target-not-found #:rc-hipc-out-of-domains #:rc-hipc-invalid-request
     #:rc-hipc-target-not-domain #:rc-hipc-object-not-found
     ;; objects, domains and sessions (object.lisp)
-    #:ipc-reset #:services-reset #:ipc-say #:obj-new #:obj-ref #:obj-unref #:obj-freed #:obj-max #:session-new
+    #:ipc-reset #:services-reset #:services-tick #:ipc-say #:obj-new #:obj-ref #:obj-unref #:obj-freed #:obj-max #:session-new
     #:*obj-iface* #:*obj-data* #:*obj-refs* #:*obj-name*
     #:*ipc-todo* #:*ipc-unknown*
     ;; a request (hipc.lisp, cmif.lisp): what a service's body reads and writes

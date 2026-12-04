@@ -112,12 +112,22 @@ if(XSPE_SVC_LISP)
     # a RomFS of more than 4096 files, its tables sized when the folder is read
     xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/fsbig.lisp)
-    # the services a program opens at its boot (src/sys/horizon/service): time, acc and am through
+    # the services a program opens at its boot (src/sys/horizon/service): time, acc, am and hid through
     # sm, each answer checked against ScarletNX's (svcmsg.lisp's CHECK lines)
-    foreach(svc time acc am)
+    foreach(svc time acc am hid)
         xspe_eval_test(horizon_${svc} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
             ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/${svc}svc.lisp)
     endforeach()
+    # HID's shared memory layout (src/sys/horizon/service/hidlay.lisp), and its golden file against
+    # ScarletNX's hid_layout.h (hidlay.cmake)
+    xspe_eval_test(horizon_hid_layout ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+        ${hz_t}/hidlay.lisp)
+    if(XSPE_SCARLETNX_DIR)
+        add_test(NAME horizon_hid_layout_scarletnx
+            COMMAND ${CMAKE_COMMAND} -DGOLDEN=${XSPE_GOLDEN_DIR}/horizon_hid_layout.out
+                -DHEADER=${XSPE_SCARLETNX_DIR}/src/nx/hle/services/hid_layout.h -P ${hz_t}/hidlay.cmake)
+        set_tests_properties(horizon_hid_layout_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    endif()
 endif()
 # The committed interface table (src/sys/horizon/ipc/gen/ifaces.lisp) against
 # a fresh run of tools/swipcgen on the ScarletNX tree (cmake/horizon.cmake)

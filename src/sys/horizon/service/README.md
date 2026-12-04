@@ -6,7 +6,7 @@ forms (src/sys/horizon/ipc/iface.lisp): the bodies of its IPC commands, on
 the interface table that `tools/swipcgen` generates from ScarletNX's
 `.swipc` files, and from the copies that xspe keeps here of the files
 that ScarletNX removed (`fs.swipc`, `time.swipc`, `pl.swipc`) and the copies of the files of the services it ports
-(`acc.swipc`, `vi.swipc`, `am.swipc`)
+(`acc.swipc`, `vi.swipc`, `am.swipc`, `hid.swipc`)
 (src/sys/horizon/ipc/gen/ifaces.lisp). The IPC area
 (src/sys/horizon/ipc/README.md) loads this area before its `dispatch.lisp`,
 which makes each interface's dispatch from the bodies. The behaviour is
@@ -20,11 +20,13 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `fs.swipc` | fsp-srv's interfaces: a copy of ScarletNX's at 3e55ae45, which it no longer has (it answers `nn::fs` natively) |
 | `time.swipc`, `pl.swipc` | the interfaces of time:a and time:s, and of pl:u and pl:s: copies of ScarletNX's at 8faabf08 and d0e7cedb, before it answered them natively; pl has no bodies here yet, so each of its commands answers as a stub, counted |
 | `fsp.lisp` | `fsp-srv`: the RomFS as an IStorage, the saves and the SD card as IFileSystems, their IFiles and IDirectories, on the storage of src/sys/horizon/fs (README.md there) |
-| `acc.swipc`, `vi.swipc`, `am.swipc` | copies of ScarletNX's at 6954af42 (`vi.swipc` because `am.swipc` names its IHOSBinderDriver: vi has no bodies here yet) |
+| `acc.swipc`, `vi.swipc`, `am.swipc`, `hid.swipc` | copies of ScarletNX's at 6954af42 (`vi.swipc` because `am.swipc` names its IHOSBinderDriver: vi has no bodies here yet) |
 | `time.lisp` | `time:u`, `time:a`, `time:s`: the steady clock and the system clocks on the virtual clock (2026-01-01 at the boot of a deterministic run, the host's time in the host mode), their shared memory, the UTC zone and its calendar, the snapshots; time:u's writes refused (NoCapability); time's results |
 | `acc.lisp` | `acc:u0`, `acc:u1`, `acc:su`: one user (ScarletNX's first, "Player"), open since the launch; its profile with no picture; a network service account with no server (no token, no license, no online account); acc's results |
 | `am.lisp` | `appletOE`, `appletAE`: the application proxy and its objects; the message queue (focus, performance mode, the start-up logo), focus and operation mode (*AM-DOCKED*), the self and window controllers, the lock accessors, the expected volumes, the launch parameter (the preselected user) in a storage; am's results |
-| `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `obj-freed` (fsp-srv's slots, am's storages and lock accessors back when an object's last reference goes) |
+| `hidlay.lisp` | HID's shared memory layout: each size and offset of ScarletNX's `hid_layout.h`, under its name there, and their checks |
+| `hid.lisp` | `hid`: the shared memory and its rings, sampled at 60 Hz of the virtual clock (`services-tick`); one controller, the host's pad 0 (HOST-PAD-STATE, HOST-PAD-AXES) on Npad No1; the styles and Npad ids the program takes, the hold type, the style set update events; the touch screen, keyboard, mouse and debug pad sampled empty; vibration values kept; hid's results |
+| `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `services-tick` (hid's samples), `obj-freed` (fsp-srv's slots, am's storages and lock accessors back when an object's last reference goes) |
 
 To add a service: add its `.swipc` file to `XSPE_SWIPCGEN_ARGS`
 (cmake/horizon.cmake), run the target `horizon_ipc_gen`, then write a file
@@ -36,9 +38,9 @@ body is answered as a stub and counted (src/sys/horizon/ipc/README.md).
 
 Not ported yet: the key code maps of set (GetKeyCodeMap); fsp-srv's save
 data info readers, device operator, event notifiers and multi-commit
-manager (stubs, counted); acc:su's registration, deletion and profile editor (it writes ScarletNX's users.ini); am's library applets, ExecuteProgram and the user channel, the movie maker, the graphics supervisor (each answered as a stub, counted); pl and the other services.
+manager (stubs, counted); acc:su's registration, deletion and profile editor (it writes ScarletNX's users.ini); am's library applets, ExecuteProgram and the user channel, the movie maker, the graphics supervisor; hid:sys, the six-axis sensors (their rings stay empty), Joy-Con splits and merges, an Ounce's mouse modes (each answered as a stub, counted); pl and the other services.
 
 Tests: `horizon_ipc` and `horizon_ipc_run` (tests/sys/horizon,
 src/sys/horizon/ipc/README.md); `horizon_fs` (fsp-srv on a synthetic RomFS,
 save and SD card, with its refusals) and `horizon_fs_run` (`fsread.s`: A64
-code that reads a RomFS file through sm and fsp-srv); `horizon_time`, `horizon_acc`, `horizon_am` (each service through sm, as a program calls it at its boot: each `ok` line checks an answer against ScarletNX's).
+code that reads a RomFS file through sm and fsp-srv); `horizon_time`, `horizon_acc`, `horizon_am`, `horizon_hid` (each service through sm, as a program calls it at its boot: each `ok` line checks an answer against ScarletNX's); `horizon_hid_layout` (the layout's values with their names) and `horizon_hid_layout_scarletnx` (that test's golden file against ScarletNX's `hid_layout.h`, tests/sys/horizon/hidlay.cmake).

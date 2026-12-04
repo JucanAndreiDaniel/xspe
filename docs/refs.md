@@ -325,7 +325,7 @@ they belong to.
   Eden's `src/core/hle/service/psc/time/` and `glue/time/manager.cpp`,
   copyright 2026 Eden Emulator Project, 2023 yuzu Emulator Project,
   GPL-2.0-or-later), and `tests/time_service.c`, whose values its test checks.
-  At this commit, `src/nx/hle/services/acc.swipc`, `vi.swipc` and `am.swipc`,
+  At this commit, `src/nx/hle/services/acc.swipc`, `vi.swipc`, `am.swipc` and `hid.swipc`,
   copied unchanged (below a note) into src/sys/horizon/service and read by swipcgen
   after the three above;
   `src/nx/hle/services/acc.c` and `src/common/utilities/users.c` (the first
@@ -337,7 +337,13 @@ they belong to.
   controllers, the launch parameter and the storages; ported from Eden's
   `src/core/hle/service/am/`, copyright 2026 Eden Emulator Project, 2018,
   2021 and 2024 yuzu Emulator Project, GPL-2.0-or-later) and
-  `tests/am_service.c` (src/sys/horizon/service/am.lisp).
+  `tests/am_service.c` (src/sys/horizon/service/am.lisp);
+  `src/nx/hle/services/hid.c` and `hid_layout.h` (the shared memory, its
+  rings, the npads' headers and states; ported from Eden's `src/hid_core/`,
+  copyright 2025 and 2026 Eden Emulator Project, 2018, 2021 and 2023 yuzu
+  Emulator Project, GPL-2.0-or-later), whose `#define` lines the test
+  horizon_hid_layout_scarletnx reads (src/sys/horizon/service/hid.lisp,
+  hidlay.lisp).
   Horizon's
   file system service (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp):
   at commit `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its

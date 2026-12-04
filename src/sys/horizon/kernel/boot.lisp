@@ -11,8 +11,9 @@
 ;;;;       game folder, the LEN bytes at flat DIR, LEN 0 for none); the main
 ;;;;       thread ready at ENTRY, its stack pointer at STACK, with the
 ;;;;       NPDM's priority and core -> 0, or 1 (said)
-;;;;   (horizon-run until max) the threads for at most MAX instructions and
-;;;;       to virtual time UNTIL -> 0 on, 1 the process exited, 2 a stop
+;;;;   (horizon-run until max) the services' timed work (services-tick: hid's
+;;;;       samples), then the threads for at most MAX instructions and to
+;;;;       virtual time UNTIL -> 0 on, 1 the process exited, 2 a stop
 ;;;;       (said); the instructions run in *HORIZON-RAN*
 ;;;;   (horizon-clock) the virtual clock, microseconds
 
@@ -53,6 +54,7 @@
 (defun horizon-run (until max)
   (declare (type (unsigned-byte 64) until max))
   (setq *sched-until* until)
+  (sys.horizon.ipc:services-tick (clock-now))
   (setq *horizon-ran* (kernel-run max))
   (let ((stop *sched-stop*))
     (cond ((= stop sched-stop-max-steps) 0)

@@ -220,6 +220,13 @@
 (declaim (notinline services-reset))
 (defun services-reset () nil)
 
+;; the services' timed work (hid's samples) at virtual time NOW, microseconds, which the kernel's run
+;; calls between its slices: the service area defines it again
+(declaim (notinline services-tick))
+(defun services-tick (now)
+  (declare (type (unsigned-byte 64) now) (ignorable now))
+  nil)
+
 ;;; ---- the reset -------------------------------------------------------------------------------
 
 (defun ipc-reset ()
