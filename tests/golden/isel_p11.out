@@ -1,13 +1,87 @@
-j11 -> j11: 0 j11 tiles (prices: the model's times, ns)
-j11: 0 instructions with one register result or a store, 0 covered
+j11 -> j11: 25 j11 tiles (prices: the model's times, ns)
+mov [0] when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+movb [267] (%1 movb (reg ss)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bic [267] (%1 bic (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bicb [267] (%1 bicb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bis [267] (%1 bis (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bisb [267] (%1 bisb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+add [267] (%1 add (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+sub [267] (%1 sub (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+clr [267] (%1 clr) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+clrb [267] (%1 clrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+com [267] (%1 com (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+comb [267] (%1 comb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+inc [267] (%1 inc (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+incb [267] (%1 incb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+dec [267] (%1 dec (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+decb [267] (%1 decb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+neg [267] (%1 neg (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+negb [267] (%1 negb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asr [267] (%1 asr (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asrb [267] (%1 asrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asl [267] (%1 asl (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+aslb [267] (%1 aslb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+swab [267] (%1 swab (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+xor [267] (%1 xor (reg r) (reg dd)) when (/= r 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+ash [1068] (%1 ash (reg r) (reg ss)) when (/= r 7) (< ss 8) (/= ss 7) psw not covered verified 50/50
+j11: 25 instructions with one register result or a store, 25 covered
 not covered:
-141 others: no result to cover (an effective address, control flow, other state)
-lsi11 -> j11: 0 j11 tiles (prices: the model's times, ns)
-lsi11: 0 instructions with one register result or a store, 0 covered
+116 others: no result to cover (an effective address, control flow, other state)
+lsi11 -> j11: 25 j11 tiles (prices: the model's times, ns)
+mov [0] when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+movb [267] (%1 movb (reg ss)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bic [267] (%1 bic (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bicb [267] (%1 bicb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bis [267] (%1 bis (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bisb [267] (%1 bisb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+add [267] (%1 add (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+sub [267] (%1 sub (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+clr [267] (%1 clr) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+clrb [267] (%1 clrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+com [267] (%1 com (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+comb [267] (%1 comb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+inc [267] (%1 inc (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+incb [267] (%1 incb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+dec [267] (%1 dec (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+decb [267] (%1 decb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+neg [267] (%1 neg (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+negb [267] (%1 negb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asr [267] (%1 asr (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asrb [267] (%1 asrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asl [267] (%1 asl (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+aslb [267] (%1 aslb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+swab [267] (%1 swab (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+xor [267] (%1 xor (reg r) (reg dd)) when (/= r 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+lsi11: 24 instructions with one register result or a store, 24 covered
 not covered:
-106 others: no result to cover (an effective address, control flow, other state)
-pdp1170 -> pdp1170: 0 pdp1170 tiles (prices: the model's times, ns)
-pdp1170: 0 instructions with one register result or a store, 0 covered
+82 others: no result to cover (an effective address, control flow, other state)
+pdp1170 -> pdp1170: 25 pdp1170 tiles (prices: the model's times, ns)
+mov [0] when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+movb [300] (%1 movb (reg ss)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bic [300] (%1 bic (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bicb [300] (%1 bicb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bis [300] (%1 bis (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+bisb [300] (%1 bisb (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+add [300] (%1 add (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+sub [300] (%1 sub (reg ss) (reg dd)) when (< ss 8) (/= ss 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+clr [300] (%1 clr) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+clrb [300] (%1 clrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+com [300] (%1 com (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+comb [300] (%1 comb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+inc [300] (%1 inc (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+incb [300] (%1 incb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+dec [300] (%1 dec (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+decb [300] (%1 decb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+neg [750] (%1 neg (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+negb [750] (%1 negb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asr [300] (%1 asr (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asrb [300] (%1 asrb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+asl [300] (%1 asl (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+aslb [300] (%1 aslb (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+swab [300] (%1 swab (reg dd)) when (< dd 8) (/= dd 7) psw not covered verified 50/50
+xor [300] (%1 xor (reg r) (reg dd)) when (/= r 7) (< dd 8) (/= dd 7) psw not covered verified 50/50
+ash [750] (%1 ash (reg r) (reg ss)) when (/= r 7) (< ss 8) (/= ss 7) psw not covered verified 50/50
+pdp1170: 25 instructions with one register result or a store, 25 covered
 not covered:
-109 others: no result to cover (an effective address, control flow, other state)
+84 others: no result to cover (an effective address, control flow, other state)
 [exit 0]
