@@ -1,0 +1,11 @@
+gf2 affine diff (C vs Lisp): 6 cases, 0 diffs
+gf2 AES affine imm=#x63: T, nonlinear x*x rejected: T
+const holes xor/and/affine/pdep: T T T T
+snipdb O(1) blsr cost=1: T, hole affine hit: T
+sat-holes affine 9x+17: T (a=9 b=17)
+sat-holes bit-blend: T (m0=15 m1=240)
+sat-holes magic udiv16/3: T (m=43691)
+sat-holes cegis refute point-7: rejected=T status=unsat iters>1=T
+synth hidden-xor: holes cheaper (T), proved (T)
+synth hidden-affine 37*ra+19: holes cheaper (T), proved (T)
+[exit 0]

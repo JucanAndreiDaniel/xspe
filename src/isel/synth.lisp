@@ -465,10 +465,17 @@
             (let* ((fn (synth-fn spec leaves fields))
                    (target (mapcar (lambda (s) (ldb (byte width 0) (sample-eval fn s))) samples))
                    (found (synth-enumerate tiles vals imms samples target width *synth-bound*))
+                   (hole-found (when *synth-holes-enabled*
+                                 (synth-holes-candidates spec leaves fields
+                                                         (mapcar (lambda (v) (list (val-plan v) (val-cost v) (val-sig v))) vals)
+                                                         target width *synth-bound*)))
+                   (all-found (if hole-found
+                                  (stable-sort (append found hole-found) #'< :key #'car)
+                                  found))
                    (cexes nil))
               ;; each counterexample becomes a sample at once: a candidate
               ;; that fails one is dropped without asking the prover
-              (dolist (f found)
+              (dolist (f all-found)
                 (when (every (lambda (s) (= (ldb (byte width 0) (synth-plan-eval (cdr f) s leaves fields))
                                             (ldb (byte width 0) (sample-eval fn s))))
                              cexes)
