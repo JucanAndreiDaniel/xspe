@@ -15,8 +15,9 @@
 ;;;;   size, count, dir): MADR addr & #xFFFFFF, BCR size | count << 16, CHCR
 ;;;;   dir | #x200 (and #x40000000 to memory); sceStartDMA sets CHCR's bit 24.
 ;;;; - vblank (12): WaitVblankStart and WaitVblankEnd wait for the next
-;;;;   edge of the IOP's VBLANK lines (0 and 11), which the kernel holds:
-;;;;   vblank.c sets its flag's bit at the edge and clears it at once.
+;;;;   edge of the IOP's VBLANK lines (0 and 11), whose handlers are vblank's
+;;;;   own, intrman entries a module may release and take: vblank.c sets its
+;;;;   flag's bit at the edge and clears it at once.
 ;;;; - thfpool (13): fixed-size block pools in sysmem memory (from the top
 ;;;;   with attribute #x200), their free blocks a ring in the blocks' first
 ;;;;   words, taken from the front and given back at the back.
