@@ -97,5 +97,5 @@ sw [2] (%1 sw (reg rs) (reg rt) imm) unless (/= (wrap 2 (+ (reg rs) imm)) 0) ver
 swl [1] (%1 swl (reg rs) (reg rt) imm) verified 50/50
 r3000a: 34 instructions with one GPR result or a store, 31 covered
 not covered: sra srav swr
-no result to cover (control flow, other state...): mult multu div divu mfhi mflo mthi mtlo lwl lwr beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr syscall break mfc0 mtc0 rfe lwc0 swc0 bc0f bc0t mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 mtc2 ctc2 lwc2 swc2 bc2f bc2t rtps rtpt nclip avsz3 avsz4 mvmva sqr op gpf gpl dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp c2
+no result to cover (control flow, other state...): mult multu div divu mfhi mflo mthi mtlo lwl lwr beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr syscall break mfc0 mtc0 rfe c0 lwc0 swc0 bc0f bc0t mfc1 mtc1 cfc1 ctc1 bc1f bc1t lwc1 swc1 c1 mfc3 mtc3 cfc3 ctc3 bc3f bc3t lwc3 swc3 c3 mfc2 cfc2 mtc2 ctc2 lwc2 swc2 bc2f bc2t rtps rtpt nclip avsz3 avsz4 mvmva sqr op gpf gpl dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp c2
 [exit 0]
