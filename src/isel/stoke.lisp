@@ -174,25 +174,27 @@
                           (dec (third x))))
                    ((eq (car x) :blsr)
                     (let ((a (dec (second x))))
+                      ;; (src - 1) AND src, the order the manual's BLSR has: the cover matches a
+                      ;; tile's body as written, and does not swap a LOGAND's operands
                       (if (stoke-simple-leaf-p a)
-                          (list 'logand a (list '- a 1))
+                          (list 'logand (list '- a 1) a)
                           (let ((v (intern "ST-BLSR" :isel)))
                             (list 'let (list (list v (list 'wrap width a)))
-                                  (list 'logand v (list '- v 1)))))))
+                                  (list 'logand (list '- v 1) v))))))
                    ((eq (car x) :blsi)
                     (let ((a (dec (second x))))
                       (if (stoke-simple-leaf-p a)
-                          (list 'logand a (list '- a))
+                          (list 'logand (list '- a) a)
                           (let ((v (intern "ST-BLSI" :isel)))
                             (list 'let (list (list v (list 'wrap width a)))
-                                  (list 'logand v (list '- v)))))))
+                                  (list 'logand (list '- v) v))))))
                    ((eq (car x) :blsmsk)
                     (let ((a (dec (second x))))
                       (if (stoke-simple-leaf-p a)
-                          (list 'logxor a (list '- a 1))
+                          (list 'logxor (list '- a 1) a)
                           (let ((v (intern "ST-BLSMSK" :isel)))
                             (list 'let (list (list v (list 'wrap width a)))
-                                  (list 'logxor v (list '- v 1)))))))
+                                  (list 'logxor (list '- v 1) v))))))
                    ((eq (car x) :shl)
                     (let ((b (dec (third x))))
                       (list 'ash (dec (second x)) (if (integerp b) b (list 'wrap width b)))))
@@ -397,9 +399,13 @@
                                 (reg-width 64) (fields nil) (slots nil) (isa nil))
     "Run STOKE optimization on EXPR, cover both original and STOKE candidate with
      the active host tiles (COVER / *PLAN-COST*), verify via PROVE-SAME, and return
-     (values best-cost best-plan best-expr stats) picking the strictly cheaper plan."
+     (values best-cost best-plan best-expr stats) picking the strictly cheaper plan.
+     Each is covered in SIMP's normal form with its static choices lifted, as
+     the plan search covers a write (COVER-STRATEGY): the tiles' bodies are in
+     that form, so (wrap 64 (:reg ra)) is the leaf and (wrap 64 (logand ...))
+     of 64-bit operands the LOGAND a tile has."
     (multiple-value-bind (orig-c orig-plan)
-        (cover expr kind nil (make-hash-table :test 'equal))
+        (cover (static-split (simp expr)) kind nil (make-hash-table :test 'equal))
       (let ((orig-cost (and orig-c (if *plan-cost* (funcall *plan-cost* orig-plan kind) orig-c))))
         (multiple-value-bind (cand st-cost stats)
             (stoke-optimize-expr expr :width width :steps steps :nchains nchains
@@ -410,7 +416,7 @@
           (if (null cand)
               (values orig-cost orig-plan expr stats)
               (multiple-value-bind (new-c new-plan)
-                  (cover cand kind nil (make-hash-table :test 'equal))
+                  (cover (static-split (simp cand)) kind nil (make-hash-table :test 'equal))
                 (let ((new-cost (and new-c (if *plan-cost* (funcall *plan-cost* new-plan kind) new-c))))
                   (if (and new-cost (or (null orig-cost) (< new-cost orig-cost)))
                       (values new-cost new-plan cand stats)

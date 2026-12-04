@@ -4,4 +4,7 @@ stoke synth andn64: proved=T live<=1=T cost<=64=T
 stoke compress 4*ra: proved=T live=1=T cost<=64=T
 stoke cegis refine (2*ra+1 from x=0): proved=T cex>=1=T rounds>=2=T
 stoke-cover x86 4*ra: cheaper=T proved=T expr-ok=T
+stoke-cover x86 xor-cancel: search ops=1 cost=0 tile=the register proved=T
+stoke-cover x86 blsr: search ops=1 cost=252 tile=blsr.r64.r/m64 proved=T
+stoke-cover x86 andn: search ops=1 cost=252 tile=andn.r64a.r64b.r/m64 proved=T
 [exit 0]

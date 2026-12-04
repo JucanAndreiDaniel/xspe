@@ -87,3 +87,24 @@
                     (and orig-cost new-cost (< new-cost orig-cost))
                     (eq (car pr) :proved)
                     (not (null new-expr)))))))))
+
+;; 7. STOKE-COVER keeps what the search finds: three specs the cover takes only in SIMP's
+;; normal form (a register under a redundant wrap; BMI1's ANDN and BLSR), each covered,
+;; at the one tile's cost or none, and its plan proved. Before, the search found each
+;; program (1 op) and STOKE-COVER returned no plan.
+(with-ppu-x86
+  (let ((host (isel-host :x86)) (ra '(:reg isa.ppc::ra)) (rb '(:reg isa.ppc::rb)))
+    (dolist (c (list (list "xor-cancel" `(wrap 64 (logxor (logxor ,ra ,rb) ,rb)) 4000 8 111111)
+                     (list "blsr" `(wrap 64 (logand ,ra (- ,ra 1))) 6000 16 12345)
+                     (list "andn" `(wrap 64 (logand (wrap 64 (lognot ,ra)) ,rb)) 6000 16 54321)))
+      (destructuring-bind (name expr steps nchains seed) c
+        (multiple-value-bind (new-cost new-plan new-expr stats)
+            (stoke-cover expr :width 64 :steps steps :nchains nchains :seed seed
+                              :bmi1 t :backend :cpu :reg-width 64)
+          (declare (ignore new-expr))
+          (let* ((h (and new-plan (host-plan-expr new-plan host)))
+                 (pr (and h (prove-same expr `(wrap 64 ,h) :reg-width 64))))
+            (format t "stoke-cover x86 ~A: search ops=~A cost=~A tile=~(~A~) proved=~A~%"
+                    name (getf stats :live-n) new-cost
+                    (cond ((null new-plan) "no plan") ((eq (car new-plan) :leaf) "the register") (t (second new-plan)))
+                    (and pr (eq (car pr) :proved)))))))))
