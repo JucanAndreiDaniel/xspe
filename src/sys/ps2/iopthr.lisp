@@ -573,8 +573,10 @@
                 ((> (aref *ithr-wakeups* c) 0)
                  (setf (aref *ithr-wakeups* c) (- (aref *ithr-wakeups* c) 1)) (iop-return 0))
                 (t (iop-wait +tsw-sleep+ 0 0))))
-      ((25 26) (let ((t0 (iop-thr-id a0)))                              ; WakeupThread, iWakeupThread
-                 (cond ((or (= a0 0) (= t0 c)) (iop-return (wrap 32 +ke-illegal-thid+)))
+      ;; WakeupThread, iWakeupThread ([PS2SDK] thbase.c): the calling thread cannot wake itself; an interrupt's
+      ;; handler has no calling thread, and may wake the thread it interrupted, which then counts a wakeup
+      ((25 26) (let ((t0 (iop-thr-id a0)))
+                 (cond ((or (= a0 0) (and (= fn 25) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
                        ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                        ((= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-dormant+)))
                        ((and (= (aref *ithr-status* t0) +ths-wait+) (= (aref *ithr-wtype* t0) +tsw-sleep+))

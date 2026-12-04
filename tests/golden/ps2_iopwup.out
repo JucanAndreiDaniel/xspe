@@ -1,0 +1,7 @@
+ok the module loads
+ok the start has its handler on line 9 and runs on: nothing logged
+ok the line raised while the thread runs: its handler's iWakeupThread of that thread is KE_OK
+ok the wakeup was counted: the thread's SleepThread returns 0 at once, and it goes on
+ok WakeupThread of its own id from the thread: KE_ILLEGAL_THID
+ok the start returned 0
+[exit 0]
