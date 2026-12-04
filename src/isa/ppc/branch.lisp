@@ -117,6 +117,13 @@
 (defhost host-timebase () (unsigned-byte 64)
   (setq *reference-timebase* (wrap 64 (+ *reference-timebase* 1))))
 
+;; what mftb and mfspr read: the host's time base. A system whose threads
+;; run on a virtual clock defines it again from that clock, so that a run on
+;; it reads the same time base every time (src/sys/ps3/lv2/sched.lisp)
+(defconstant +ppu-timebase-hz+ (with-isa (ppu) (model-value :timebase-hz)))
+(declaim (notinline ppu-timebase))
+(defun ppu-timebase () (host-timebase))
+
 (defppu mfspr ((31 6) "rt:5 spr:10" (339 10) ".") (:asm "mfspr" rt (spr spr))
   (:doc "Move From Special Purpose Register")
   (let ((n (spr-number spr)))
@@ -124,8 +131,8 @@
           ((= n +spr-lr+) (set-reg gpr rt (reg lr)))
           ((= n +spr-ctr+) (set-reg gpr rt (reg ctr)))
           ((= n +spr-vrsave+) (set-reg gpr rt (reg vrsave)))
-          ((= n +spr-tb+) (set-reg gpr rt (host-timebase)))
-          ((= n +spr-tbu+) (set-reg gpr rt (ash (host-timebase) -32)))
+          ((= n +spr-tb+) (set-reg gpr rt (ppu-timebase)))
+          ((= n +spr-tbu+) (set-reg gpr rt (ash (ppu-timebase) -32)))
           (t (raise :privileged)))))
 
 (defppu mtspr ((31 6) "rs:5 spr:10" (467 10) ".") (:asm "mtspr" (spr spr) rs)
@@ -140,8 +147,8 @@
 (defppu mftb ((31 6) "rt:5 tbr:10" (371 10) ".") (:asm "mftb" rt (spr tbr))
   (:doc "Move From Time Base")
   (let ((n (spr-number tbr)))
-    (cond ((= n +spr-tb+) (set-reg gpr rt (host-timebase)))
-          ((= n +spr-tbu+) (set-reg gpr rt (ash (host-timebase) -32)))
+    (cond ((= n +spr-tb+) (set-reg gpr rt (ppu-timebase)))
+          ((= n +spr-tbu+) (set-reg gpr rt (ash (ppu-timebase) -32)))
           (t (raise :privileged)))))
 
 ;;; system call, traps elsewhere (alu.lisp)

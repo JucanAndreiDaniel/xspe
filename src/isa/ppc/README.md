@@ -88,7 +88,8 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
   `frsqrte` give the Cell's estimates under `:estimate-tables`.)
 * The timebase frequency is the model's (`:timebase-hz`), but the unix
   resolute's `host-timebase` counts at the Cell's 79.8 MHz; a second model
-  needs the frequency passed to the host.
+  needs the frequency passed to the host. `mftb` reads `ppu-timebase`, the
+  host's unless a system defines it again (LV2: its virtual clock's).
 * Privileged instructions (`mfmsr`, `rfid`, `mtmsr`, SLB/TLB), `eciwx`/`ecowx`.
 * `mcrxr` (not in 64-bit PowerISA) and other SPRs (CTRL, PIR, ...) as needed by
   the HLE.

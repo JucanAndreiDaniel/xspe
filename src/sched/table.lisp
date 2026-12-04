@@ -81,6 +81,17 @@
       (wrap 64 (- (host-sched-usec) *clock-host0*))
       (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*)))))
 
+(defun clock-ticks (hz)
+  "the virtual clock in ticks of HZ (a counter's frequency): finer than
+   clock-now, from the instructions run since its last microsecond. The
+   deterministic mode's: the host mode's clock is the host's own"
+  (declare (type (unsigned-byte 32) hz))
+  (let* ((us (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*))))
+         (part (mod *sched-steps* *clock-ipus*)))
+    (declare (type (unsigned-byte 64) us part))
+    (wrap 64 (+ (* (floor us 1000000) hz) (floor (* (mod us 1000000) hz) 1000000)
+                (floor (* part hz) (* *clock-ipus* 1000000))))))
+
 (defun clock-advance-to (when)
   "let the clock jump forward to WHEN (nothing ran meanwhile); the host's
    clock does not jump"

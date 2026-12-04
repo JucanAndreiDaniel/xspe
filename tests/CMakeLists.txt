@@ -329,6 +329,9 @@ if(XSPE_ECL_ORACLE)
 endif()
 xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched.lisp)
+# the PPU's time base on the deterministic scheduler: the virtual clock's, the same in every run
+xspe_lower_test(timebase ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/timebase.lisp)
 # the same programs in the host mode (src/sched/host.lisp): a host thread for
 # each PPU thread. No ECL oracle: the reference has no threads (src/sched/hosts.lisp).
 add_test(NAME lower_sched_host

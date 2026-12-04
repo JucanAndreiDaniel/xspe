@@ -88,6 +88,13 @@
 
 (defun os-pick () (sched-pick))
 
+(defun ppu-timebase ()
+  "the PPU's time base (mftb): on the deterministic scheduler, its virtual
+   clock's at the model's frequency (the Cell's 79.8 MHz), so a run reads
+   the same values every time; on host threads the host's, as the virtual
+   clock is then the host's too"
+  (if (sched-host-mode-p) (host-timebase) (clock-ticks +ppu-timebase-hz+)))
+
 ;; the ordinary (not HLE) instructions at pc, at most MAX (> 0) -> how many
 ;; ran. The interpreter steps one; the recompiler (src/rec, loaded after
 ;; this) redefines it to run a block of recompiled code. Blocks never hold

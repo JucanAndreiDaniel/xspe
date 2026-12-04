@@ -142,8 +142,9 @@ jumps to the next deadline (a timed wait, a sleep, a timer) when no
 thread is ready; with no deadline the run stops (deadlock, or exit when no
 thread is left). `sys_time_get_system_time`, `sys_time_get_current_time`
 (the host's Unix time at the reset + the clock), timeouts, sleeps and
-timers all read it, so runs are deterministic. The PPU's `mftb` still
-reads `host-timebase`, a separate clock.
+timers all read it, so runs are deterministic. The PPU's `mftb` reads it
+too (`ppu-timebase`, at the model's 79.8 MHz); on host threads it reads
+the host's `host-timebase`, as the clock is then the host's.
 
 **Host threads later.** The design keeps all per-thread state in the
 thread's `ppu` and its slot, so threads could run on host threads with: a

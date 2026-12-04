@@ -16,7 +16,8 @@
 ;;;; real and an idle game sleeps. --deterministic runs on the virtual
 ;;;; clock alone, as fast as the host goes: the same instructions, the
 ;;;; same frames, every time (the tests' mode). The PPU's time base
-;;;; (mftb) is the host's either way.
+;;;; (mftb) is the virtual clock's on the deterministic scheduler, the
+;;;; host's on host threads (src/sys/ps3/lv2/sched.lisp).
 ;;;;
 ;;;; HLE functions without a body, unknown imports and syscalls are
 ;;;; logged when called and the run goes on with the HLE's default result;
@@ -276,6 +277,9 @@
     (unless (= (isa.rsx:rsx-first-content *gcm-rsx*) 0)
       (say 0 "run: first flip showing more than one colour: " (udec (isa.rsx:rsx-first-content *gcm-rsx*))))
     (say 0 "run: todo calls " (udec *run-todo*) ", unknown calls " (udec *run-unknown*))
+    (if (sched:sched-host-mode-p)
+        (say 1 "run: the PPU's time base (mftb) is the host's (host threads)")
+        (say 1 "run: the PPU's time base (mftb) is the virtual clock's (the deterministic scheduler)"))
     (host-write-string "run: virtual ")
     (say-hundredths (ratio100 virtual 1000000))
     (host-write-string " s, real ")
