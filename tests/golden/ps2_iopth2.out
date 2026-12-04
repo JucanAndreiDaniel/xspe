@@ -1,4 +1,5 @@
 ok the module loads
 ok create: stack size #xFFFFFFFF -400; TH_NO_FILLSTACK, TH_CLEAR_STACK -401; priority 0, 127 -403
+ok stat: L's current priority 0 before its start, 9 after
 ok the start returned 0
 [exit 0]

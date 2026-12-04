@@ -434,7 +434,7 @@
   "CreateThread(param) -> the thread's id, or an error. As a console's threadman answers ([PS2AUTOTESTS]
    kernel/iop/thread/create): of the attributes only TH_C, TH_ASM and TH_UMODE (TH_NO_FILLSTACK and TH_CLEAR_STACK
    refused), priorities 1 to 126; the stack size rounded up to 256 in 32 bits, so one the rounding wraps asks for no
-   memory"
+   memory; the thread's current priority 0 until it starts"
   (declare (type (unsigned-byte 32) param))
   (let ((attr (iop-mem32 param)) (entry (iop-mem32 (+ param 8))) (ssize (iop-mem32 (+ param 12)))
         (prio (iop-mem32 (+ param 16))) (id 0))
@@ -451,7 +451,7 @@
              (if (or (= id 0) (= stack 0))
                  +ke-no-memory+
                  (progn
-                   (setf (aref *ithr-status* id) +ths-dormant+ (aref *ithr-iprio* id) prio (aref *ithr-prio* id) prio
+                   (setf (aref *ithr-status* id) +ths-dormant+ (aref *ithr-iprio* id) prio (aref *ithr-prio* id) 0
                          (aref *ithr-attr* id) attr (aref *ithr-option* id) (iop-mem32 (+ param 4))
                          (aref *ithr-entry* id) entry (aref *ithr-stack* id) stack (aref *ithr-ssize* id) size
                          (aref *ithr-gp* id) (iop-gpr 28) (aref *ithr-wakeups* id) 0 (aref *ithr-wtype* id) 0)

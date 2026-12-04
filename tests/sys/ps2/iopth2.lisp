@@ -7,7 +7,9 @@
 ;;;; .expected files [PS2AUTOTESTS]:
 ;;;;  - create: CreateThread with a stack size of #xFFFFFFFF (-400, the
 ;;;;    rounding to 256 wraps), TH_NO_FILLSTACK and TH_CLEAR_STACK (-401),
-;;;;    priorities 0 and 127 (-403).
+;;;;    priorities 0 and 127 (-403);
+;;;;  - stat: thread L (priority 9) created: its current priority is 0 until
+;;;;    it starts, 9 after.
 
 (in-package :sys.ps2)
 
@@ -31,18 +33,24 @@
     ,@(create 'thHuge 'r-huge)
     ,@(create 'thNoFill 'r-nofill) ,@(create 'thClear 'r-clear) ,@(create 'thPrio0 'r-prio0)
     ,@(create 'thPrio127 'r-prio127)
+    ;; ---- stat: L's current priority before and after its start
+    ,@(create 'thL 'lid)
+    (:load 4 lid) (:la 5 info) (:call ReferThreadStatus) (:load 8 info-prio) (:store 8 l-prio0)
+    (:load 4 lid) (addiu 5 0 0) (:call StartThread)
+    (:load 4 lid) (:la 5 info) (:call ReferThreadStatus) (:load 8 info-prio) (:store 8 l-prio1)
     (lw 31 28 29) (addiu 29 29 32) (jr 31) (addiu 2 0 0)
     ;; ---- L, M: nothing
     l (jr 31) (sll 0 0 0)
     ;; ---- logc(a0): the next letter of the log
     logc (:load 8 logpos) (:la 9 logbuf) (addu 9 9 8) (sb 4 0 9) (addiu 8 8 1) (:store 8 logpos) (jr 31) (sll 0 0 0)
-    (:import "thbase" #x0101 (4 CreateThread))
+    (:import "thbase" #x0101 (4 CreateThread) (6 StartThread) (22 ReferThreadStatus))
     ;; iop_thread_t: attr, option, entry, stack size, priority
     thHuge #x02000000 0 (:ptr l) #xFFFFFFFF 10
     thNoFill #x00100000 0 (:ptr l) #x800 10
     thClear #x00200000 0 (:ptr l) #x800 10
     thPrio0 #x02000000 0 (:ptr l) #x800 0
     thPrio127 #x02000000 0 (:ptr l) #x800 127
+    thL #x02000000 0 (:ptr l) #x800 9
     ;; iop_thread_info_t: its current priority at +32
     info 0 0 0 0 0 0 0 0 info-prio 0 0 0 0 0 0 0 0 0
     lid 0 l-prio0 0 l-prio1 0 r-huge 0 r-nofill 0 r-clear 0 r-prio0 0 r-prio127 0
@@ -67,6 +75,7 @@
         (check "create: stack size #xFFFFFFFF -400; TH_NO_FILLSTACK, TH_CLEAR_STACK -401; priority 0, 127 -403"
                (list (at 'r-huge) (at 'r-nofill) (at 'r-clear) (at 'r-prio0) (at 'r-prio127))
                (mapcar (lambda (e) (wrap 32 e)) '(-400 -401 -401 -403 -403)))
+        (check "stat: L's current priority 0 before its start, 9 after" (list (at 'l-prio0) (at 'l-prio1)) '(0 9))
         (check "the start returned 0" (aref *iop-mod-start* 0) 0))))
   nil)
 
