@@ -171,8 +171,10 @@
 ;; 4. the prover's floats (src/isel/prove.lisp): an IEEE operation is a function of its
 ;; operands' bits (equal operands, swapped ones for a product, give equal results), its
 ;; result free when an operand is not finite, and the guest is spelled by the exact
-;; cases first; each wrong question must be refuted
+;; cases first; each wrong question must be refuted (as an hle build answers: a wrong
+;; question's model often sits at an input where the sides agree, part 6)
 (let ((*print-pretty* nil) (singles '((x . 32) (y . 32) (z . 32))) (doubles '((d . 64) (e . 64)))
+      (*prove-build-mode* :hle)
       (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047))))
   (flet ((show (what r) (format t "~A: ~(~S~)~%" what (status-shown r))))
     (show "a product of widened singles toward zero = to nearest even"
@@ -201,7 +203,7 @@
 ;; spells the guest otherwise than the plan was made and refutes a plan that is right: an
 ;; order of a named quotient left a free function where the plan compares integers, and the
 ;; magic-number sum of a named word left free where the plan's product needs it finite.
-(let* ((*print-pretty* nil) (singles '((x . 32)))
+(let* ((*print-pretty* nil) (singles '((x . 32))) (*prove-build-mode* :hle)
        (one #x3FF0000000000000) (magic #x4330000000000000)
        (quotient `(fdiv :f64 :rtz ,one ,*wide-x*))
        (narrow (macroexpand-1 '(isa.spu::spu-narrow d))))
@@ -312,26 +314,47 @@
                          "")
                      (if (getf (cddr r) :not-run) (format nil ", not run: ~A" (getf (cddr r) :not-run)) "")
                      (if (getf (cddr r) :sampled) ", by a sampled input" ""))))
-    ;; the model's: an order left a free function on one side, compared by keys on the other
-    ;; (equal on finite doubles: part 3 samples it)
-    (show "an order of two doubles against their keys' order"
-          (prove-same '(flt :f64 d e) keys :fields doubles :assume finite) nil)
-    ;; the same under an assumption the model holds by a free value and the run does not
-    (show "  the keys' order against 1, the order assumed"
-          (prove-same keys 1 :fields doubles :assume `(and ,finite (= (flt :f64 d e) 1))) nil)
-    ;; truly wrong: each stays a refutation, with the values of a run
-    (show "a difference against the sum (wrong)"
-          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite)
-          (lambda (d e) (fsub :f64 :rne d e)))
-    (show "a product against itself with a bit flipped (wrong)"
-          (prove-same '(fmul :f64 :rne d e) '(logxor (fmul :f64 :rne d e) 1) :fields doubles :assume finite)
-          (lambda (d e) (fmul :f64 :rne d e)))
-    (show "a product toward zero against to nearest even, plain doubles (wrong)"
-          (prove-same '(fmul :f64 :rtz d e) '(fmul :f64 :rne d e) :fields doubles :assume finite)
-          (lambda (d e) (fmul :f64 :rtz d e)))
-    ;; a host form fed a value that is not finite is a refutation though the primitives agree
-    (show "one product against itself, an operand not finite"
-          (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne d e) :fields doubles) nil)
+    (format t "this build answers as ~(~A~)~%" (prove-build-mode))
+    ;; the maintainer's rule: a sampled input may refute for HLE; on LLE a counterexample that
+    ;; was the model's is unknown. Each question as each build answers it
+    (dolist (mode '(:hle :lle))
+      (let ((*prove-build-mode* mode))
+        (format t "as an ~(~A~) build:~%" mode)
+        ;; the model's: an order left a free function on one side, compared by keys on the other
+        ;; (equal on finite doubles: part 3 samples it)
+        (show "  an order of two doubles against their keys' order"
+              (prove-same '(flt :f64 d e) keys :fields doubles :assume finite) nil)
+        ;; the same under an assumption the model holds by a free value and the run does not
+        (show "  the keys' order against 1, the order assumed"
+              (prove-same keys 1 :fields doubles :assume `(and ,finite (= (flt :f64 d e) 1))) nil)
+        ;; truly wrong, and the model's counterexample sits where the sides agree: a sampled
+        ;; input refutes in hle; unknown in lle; proved in neither
+        (show "  a difference against the sum (wrong)"
+              (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite)
+              (lambda (d e) (fsub :f64 :rne d e)))
+        (show "  a product toward zero against to nearest even, plain doubles (wrong)"
+              (prove-same '(fmul :f64 :rtz d e) '(fmul :f64 :rne d e) :fields doubles :assume finite)
+              (lambda (d e) (fmul :f64 :rtz d e)))
+        (show "  a product against the sum (wrong)"
+              (prove-same '(fmul :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite)
+              (lambda (d e) (fmul :f64 :rne d e)))
+        (show "  an unsigned word converted against the signed one (wrong)"
+              (prove-same '(int-to-f :f64 :rne (wrap 32 d)) '(int-to-f :f64 :rne (sext 32 (wrap 32 d))) :fields doubles)
+              (lambda (d e) (declare (ignore e)) (int-to-f :f64 :rne (wrap 32 d))))
+        ;; truly wrong at the model's own counterexample: refuted in both, with the values of the run
+        (show "  a product against itself with a bit flipped (wrong)"
+              (prove-same '(fmul :f64 :rne d e) '(logxor (fmul :f64 :rne d e) 1) :fields doubles :assume finite)
+              (lambda (d e) (fmul :f64 :rne d e)))
+        ;; a host form fed a value that is not finite is a refutation though the primitives agree
+        (show "  one product against itself, an operand not finite"
+              (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne d e) :fields doubles) nil)))
+    ;; the reason says which applied
+    (let ((why (lambda (mode)
+                 (let* ((*prove-build-mode* mode)
+                        (r (prove-same '(flt :f64 d e) keys :fields doubles :assume finite)))
+                   (subseq (second r) (+ 2 (or (search "; an hle build" (second r))
+                                               (search "; an lle build" (second r)))))))))
+      (format t "the reason's end, hle: ~A~%the reason's end, lle: ~A~%" (funcall why :hle) (funcall why :lle)))
     ;; what cannot be run keeps its refutation, and says the applications with no pair
     (let ((r (prove-same '(flt :f64 d e) `(logxor ,keys (logand (undefined 64) 0)) :fields doubles :assume finite)))
       (show "an order against its keys' order beside an undefined value" r nil)
@@ -340,7 +363,7 @@
           (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne e d) :fields doubles :assume finite) nil)
     ;; the rows a report prints
     (prove-report "the report's rows"
-                  (list (list "the model's" (list :unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0") 0)
+                  (list (list "the model's" (list :unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; an lle build: no sampled input is run") 0)
                         (list "wrong" (list :refuted '((d . 1) (e . 2)) :values (list 5 6)) 0)
                         (list "fed" (list :refuted '((d . 1) (e . 2)) :values (list 5 6) :fed (list (list '(fmul :f64 :rne) 1 2))) 0)
                         (list "fed, any value" (list :refuted '((d . 1) (e . 2)) :values (list 5 6)

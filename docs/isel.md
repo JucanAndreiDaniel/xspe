@@ -505,11 +505,13 @@ value IEEE 754 does not. Both sides are blasted again with the model's inputs
 as constants: the graph folds them, each float operation is the core's
 primitive (the guest's as its description writes it, no exact case), and each
 side comes out a constant. The sides differ there: a refutation, its row with
-both values. They agree: the counterexample was the model's. The question is
-then put to sampled inputs, and one where the sides differ refutes as well;
-none, and the answer is `unknown` with the reason ("the counterexample is the
-model's: both sides give V"), the float applications that had no pair on the
-other side counted, never a proof. A host float form fed a value that is not
+both values. They agree: the counterexample was the model's. In an hle build
+the question is then put to 32 sampled inputs, and one where the sides differ
+refutes as well; an lle build runs no sample (the maintainer's rule: sampling
+for HLE, and on LLE those cases are `unknown`). With no refutation the answer
+is `unknown` with the reason ("the counterexample is the model's: both sides
+give V") and which of the two applied, the float applications that had no
+pair on the other side counted, never a proof. A host float form fed a value that is not
 finite is run twice, with the primitive's value and with another: its result
 there is any value, so a difference with either refutes. A question with no
 float form has an exact model and is not run. `isel_fexact`, part 6.

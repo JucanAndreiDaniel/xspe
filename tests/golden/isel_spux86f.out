@@ -32,10 +32,10 @@ csflt: proved, host float operands finite, by the exact cases: exact integer con
 cuflt: proved, host float operands finite, by the exact cases: exact integer conversion (0 of 400 sampled differ), sign-bit spelling (0 of 2000 sampled differ), finite results by the operands' facts (0 of 800 sampled differ)
 spu -> x86-64 floats: 16 coverings, 16 proved, 0 refuted, 0 unknown, 0 unsupported
 spu -> x86-64 floats: 0 proved only under the variant's register numbers
-frest's plan as frsqest: refuted
-frsqest's plan as frest: refuted
-cuflt's plan as csflt: refuted
-csflt's plan as cuflt: refuted
+frest's plan as frsqest: refuted; in an lle build: refuted
+frsqest's plan as frest: refuted; in an lle build: refuted
+cuflt's plan as csflt: refuted; in an lle build: unknown
+csflt's plan as cuflt: refuted; in an lle build: unknown
 fm on edge operands, the plan run by the x86 model: 24 of 24 lanes as the interpreter
   mulps.xmm.xmm/m128 on the singles as they are (wrong): 10 of 24 lanes differ
 fa on edge operands, the plan run by the x86 model: 12 of 12 lanes as the interpreter

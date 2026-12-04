@@ -61,20 +61,35 @@ an unsigned word converted and narrowed, the word named = written in place: (:pr
   the signed conversion for it (wrong): :refuted
 1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("rtz quotient by the fma residual" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
   the root's quotient for it (wrong): :refuted
-an order of two doubles against their keys' order: unknown "the counterexample is the model's: both sides"
+this build answers as lle
+as an hle build:
+  an order of two doubles against their keys' order: unknown "the counterexample is the model's: both sides"
   the keys' order against 1, the order assumed: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
-a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
-a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
-a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
-one product against itself, an operand not finite: refuted, values differ T, 1 host form fed a value not finite (the sides agree with the primitive's value there)
+  a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  an unsigned word converted against the signed one (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+  a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
+  one product against itself, an operand not finite: refuted, values differ T, 1 host form fed a value not finite (the sides agree with the primitive's value there)
+as an lle build:
+  an order of two doubles against their keys' order: unknown "the counterexample is the model's: both sides"
+  the keys' order against 1, the order assumed: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
+  a difference against the sum (wrong): unknown "the counterexample is the model's: both sides"
+  a product toward zero against to nearest even, plain doubles (wrong): unknown "the counterexample is the model's: both sides"
+  a product against the sum (wrong): unknown "the counterexample is the model's: both sides"
+  an unsigned word converted against the signed one (wrong): unknown "the counterexample is the model's: both sides"
+  a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
+  one product against itself, an operand not finite: refuted, values differ T, 1 host form fed a value not finite (the sides agree with the primitive's value there)
+the reason's end, hle: an hle build: 32 sampled inputs that hold the assumption run the same on both sides
+the reason's end, lle: an lle build: no sampled input is run
 an order against its keys' order beside an undefined value: refuted, not run: an undefined value
   unpaired (1 1 1 0 0 0)
 a product against its operands swapped: proved
-the model's: unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0"
+the model's: unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; an lle build: no sampled input is run"
 wrong: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6
 fed: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6; 1 of the plan's host float forms are fed a value that is not finite (their results taken as the primitive's)
 fed, any value: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6; 1 of the plan's host float forms are fed a value that is not finite: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)
-sampled: refuted ((D . 3) (E . 4)), a sampled input (the model's own counterexample was not the machine's): the guest gives #x7 and the plan #x8
+sampled: refuted ((D . 3) (E . 4)), a sampled input of an hle build (the model's own counterexample was not the machine's): the guest gives #x7 and the plan #x8
 not run: refuted ((D . 1)), it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; not run there: an undefined value
 the report's rows: 6 coverings, 0 proved, 5 refuted, 1 unknown, 0 unsupported
 [exit 0]

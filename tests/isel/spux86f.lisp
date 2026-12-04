@@ -38,8 +38,12 @@
   ;; reciprocal and the reciprocal root, a word converted as unsigned and as signed)
   (dolist (m '((isa.spu::frest . isa.spu::frsqest) (isa.spu::frsqest . isa.spu::frest)
                (isa.spu::cuflt . isa.spu::csflt) (isa.spu::csflt . isa.spu::cuflt)))
+    ;; as this hle build answers, and as an lle build does (no sampled input: a
+    ;; counterexample that was the model's is then unknown); proved in neither
     (let ((v (second (assoc (car m) *float-tilings*))))
-      (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-spu-variant (cdr m) v))))))
+      (format t "~(~A~)'s plan as ~(~A~): ~(~A~); in an lle build: ~(~A~)~%" (car m) (cdr m)
+              (car (prove-spu-variant (cdr m) v))
+              (let ((*prove-build-mode* :lle)) (car (prove-spu-variant (cdr m) v)))))))
 
 ;; 2. the plans on edge operands, each form run by the x86 model (x86model.lisp)
 (defun spu-run-one (insn ra &optional rb rc)

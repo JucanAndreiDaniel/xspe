@@ -1133,7 +1133,7 @@
     "MORE (a refutation's :values, :fed, :other and :sampled) as the words its row carries"
     (format nil "~A the guest gives ~A and the plan ~A~A"
             (if (getf more :sampled)
-                "a sampled input (the model's own counterexample was not the machine's):"
+                "a sampled input of an hle build (the model's own counterexample was not the machine's):"
                 "run there")
             (run-value-text (first (getf more :values))) (run-value-text (second (getf more :values)))
             (cond ((null (getf more :fed)) "")
@@ -1210,7 +1210,18 @@
                     (progn (push (cons (cons file number) (cdr i)) seen) (push i out))))
               (push i out))))))
 
-  (defvar *prove-run-samples* 32 "the sampled inputs REFUTE runs after a counterexample that was the model's")
+  (defvar *prove-run-samples* 32
+    "the sampled inputs REFUTE runs after a counterexample that was the model's, in an hle build")
+
+  (defvar *prove-build-mode* nil
+    ":hle or :lle to answer as that build does; nil: as the build this is (PROVE-BUILD-MODE)")
+
+  (defun prove-build-mode ()
+    ":hle in an hle build (its build model has the switch, docs/design.md
+     \"Build switches\"), else :lle: an lle build, or a load with no build
+     model. The maintainer's rule: a sampled input may refute for HLE; on LLE
+     a counterexample that was the model's is unknown, sampled or not"
+    (or *prove-build-mode* (if (member :hle (core::build-features)) :hle :lle)))
 
   (defun refute (sides assume)
     "the answer to a question that has a counterexample (the last model).
@@ -1222,11 +1233,12 @@
      finite, and :other when the sides differ only once such a form gives
      another value than the primitive's). The sides agree there: the
      counterexample was the model's.
-     The question is then put to *PROVE-RUN-SAMPLES* sampled inputs (every
-     leaf of the model a random value of its width; the fields as the model
-     had them where the assumption asks it), and one where the sides differ
-     is a refutation as well (:sampled). None: :unknown with the reason,
-     never a proof. A counterexample that cannot be run keeps its refutation
+     In an hle build (PROVE-BUILD-MODE) the question is then put to
+     *PROVE-RUN-SAMPLES* sampled inputs (every leaf of the model a random
+     value of its width; the fields as the model had them where the
+     assumption asks it), and one where the sides differ is a refutation as
+     well (:sampled). None, or an lle build, which runs no sample: :unknown
+     with the reason and which of the two applied, never a proof. A counterexample that cannot be run keeps its refutation
      and says which float applications it reads that have no pair on the
      other side (:unpaired, FLOAT-UNPAIRED) and why (:not-run)"
     (let* ((cex (counterexample))
@@ -1246,8 +1258,8 @@
           (:differ (refuted cex run))
           ((:same :assumption)
            ;; the model's: sampled inputs, the generator's seed kept (a caller's samples do not move)
-           (let ((*seed* 20261204) (ran 0))
-             (dotimes (k *prove-run-samples*)
+           (let ((*seed* 20261204) (ran 0) (hle (eq (prove-build-mode) :hle)))
+             (dotimes (k (if hle *prove-run-samples* 0))
                (let* ((all (mapcar (lambda (w) (cons (car w) (ldb (byte (cdr w) 12) (rnd (+ (cdr w) 12))))) widths))
                       (r (let ((one (one-register-one-value all)))
                            (if one (run-verdict (setq all one) bytes sides assume) (list :assumption)))))
@@ -1259,12 +1271,15 @@
                  (when (eq (car r) :differ)
                    (return-from refute (refuted (reverse all) r t)))))
              (list :unknown
-                   (format nil "the counterexample is the model's: ~A when run at ~S~@[; ~A~]; ~D sampled input~A that hold~A the assumption run the same on both sides"
+                   (format nil "the counterexample is the model's: ~A when run at ~S~@[; ~A~]; ~A"
                            (if (eq (car run) :same)
                                (format nil "both sides give ~A" (run-value-text (second run)))
                                "its inputs do not hold the question's assumption")
                            cex (and unpaired (float-unpaired-text unpaired))
-                           ran (if (= ran 1) "" "s") (if (= ran 1) "s" "")))))
+                           (if hle
+                               (format nil "an hle build: ~D sampled input~A that hold~A the assumption run the same on both sides"
+                                       ran (if (= ran 1) "" "s") (if (= ran 1) "s" ""))
+                               "an lle build: no sampled input is run")))))
           (t (append (list :refuted cex)
                      (and unpaired (list :unpaired unpaired))
                      (and run (list :not-run (second run)))))))))
