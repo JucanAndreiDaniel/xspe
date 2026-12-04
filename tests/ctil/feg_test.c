@@ -322,14 +322,17 @@ static void test_identities_and_alts(void)
 	ctil_feg_expr_free(&ex);
 	ctil_feg_free(&g);
 
-	/* (a << 3) + a -> a * 9 (via shift_to_mul + distributivity + const fold) */
+	/* (a << 3) + (a << 1) -> a * 10, via shift_to_mul, distributivity and the constant fold.
+	 * Not (a << 3) + a: like ucas's e-graph (egraph.c skips a rule side that is a bare
+	 * variable), this one never writes a as a * 1, so a * 8 + a has no factor in common */
 	ctil_feg_init(&g, 64, 8192);
 	a = ctil_feg_add_var(&g, 0);
 	lhs = ctil_feg_add_node(&g, FEG_ADD,
-	          ctil_feg_add_node(&g, FEG_SHL, a, ctil_feg_add_const(&g, 3), 0), a, 0);
-	rhs = ctil_feg_add_node(&g, FEG_MUL, a, ctil_feg_add_const(&g, 9), 0);
+	          ctil_feg_add_node(&g, FEG_SHL, a, ctil_feg_add_const(&g, 3), 0),
+	          ctil_feg_add_node(&g, FEG_SHL, a, ctil_feg_add_const(&g, 1), 0), 0);
+	rhs = ctil_feg_add_node(&g, FEG_MUL, a, ctil_feg_add_const(&g, 10), 0);
 	ctil_feg_saturate(&g, core_rules, n_core_rules, 6);
-	CHECK(ctil_feg_find(&g, lhs) == ctil_feg_find(&g, rhs), "(a << 3) + a == a * 9");
+	CHECK(ctil_feg_find(&g, lhs) == ctil_feg_find(&g, rhs), "(a << 3) + (a << 1) == a * 10");
 	ctil_feg_free(&g);
 }
 
