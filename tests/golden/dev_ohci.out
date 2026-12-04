@@ -133,6 +133,7 @@ ok 7.1.4 an ED outside the controller's memory: UnrecoverableError, no further f
 ok 7.1.4 no processing before a reset
 ok 7.1.4 after the software reset the frames run again
 ok 7.1.4 a TD outside the memory: UnrecoverableError
+ok an ED whose NextED is the memory's last word: read, no error
 ok HccaFrameNumber in the memory's last word: written
 ok 7.1.4 HccaFrameNumber just past the memory: UnrecoverableError
 ohci: a frame's lists still ask for service after 16384 endpoint descriptors were visited: the frame's service stops there (the time of a transaction on the bus, which ends a frame's service, is not described)
