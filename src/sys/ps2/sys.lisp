@@ -147,6 +147,7 @@
     (declare (type (signed-byte 64) r) (type (unsigned-byte 1) set))
     (setf (mips-exc *ee*) 0)
     (setq *kern-syscalls* (wrap 32 (+ *kern-syscalls* 1)))
+    (when (and (/= *cur* 0) (= *in-irq* 0) (/= n -4096) (/= n -4097)) (setf (aref *thr-last-sc* *cur*) (wrap 32 n)))
     (say-syscall n)
     (when (= n -4096)                   ; the interrupt stub: a handler returned
       (irq-return)

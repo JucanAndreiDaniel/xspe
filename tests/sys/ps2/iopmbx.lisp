@@ -229,6 +229,8 @@
           (check "V got h1 after the handler, Q went on (its s0 kept), then the start's delay ended"
                  (list (at 'vmsg) (at 'qkept) (text-at 'logbuf (at 'logpos))) (list (adr 'h1) #x5A5 "ra112233|312213|xdhvqD"))
           (check "the start returned 0" (aref *iop-mod-start* 0) 0)
+          ;; the summary's lines of the IOP's threads: each one left, dormant, with the last kernel call it made
+          (iop-say-threads)
           ;; a ring broken by the program: q1's next points at q3, which points at itself
           (setq *iop-in-intr* 0)
           (let ((b (kcall 19 4 (adr 'brkparam))))

@@ -110,6 +110,8 @@
 (defithr *ithr-status*) (defithr *ithr-prio*) (defithr *ithr-iprio*) (defithr *ithr-attr*) (defithr *ithr-option*)
 (defithr *ithr-entry*) (defithr *ithr-stack*) (defithr *ithr-ssize*) (defithr *ithr-gp*) (defithr *ithr-wtype*)
 (defithr *ithr-wid*) (defithr *ithr-wakeups*) (defithr *ithr-seq*) (defithr *ithr-evbits*) (defithr *ithr-evmode*)
+(declaim (type (simple-array (unsigned-byte 32) (128)) *ithr-lastcall*))
+(defithr *ithr-lastcall*)                ; the last kernel function the thread called: library * 256 + function
 (defparameter *ithr-wake* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *iop-ctx* (make-array 5120 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-cur* 0)               ; the thread running, 0 none
@@ -406,6 +408,20 @@
   nil)
 
 ;;; ---- thbase ----------------------------------------------------------------------------------
+
+(defun iop-say-threads ()
+  "the IOP's threads, for the summary (--log 1): status, priority, wait, pc, ra, the last kernel function called"
+  (say 0 "iop: running " (udec *iop-cur*) ", idle " (udec *iop-idle*) ", in an interrupt " (udec *iop-in-intr*)
+       ", I_STAT " (hex *iop-istat* 8) " I_MASK " (hex *iop-imask* 8) " DICR " (hex (aref *iop-dma* 29) 8)
+       " DICR2 " (hex (aref *iop-dma* 61) 8))
+  (loop for i from 1 below +iop-thr-max+ do
+    (unless (= (aref *ithr-status* i) 0)
+      (say 0 "iop: thread " (udec i) " status " (udec (aref *ithr-status* i)) " prio " (udec (aref *ithr-prio* i))
+           " wait " (udec (aref *ithr-wtype* i)) " id " (udec (aref *ithr-wid* i))
+           " pc " (hex (aref *iop-ctx* (+ (* i 40) 34)) 8) " ra " (hex (aref *iop-ctx* (+ (* i 40) 31)) 8)
+           " last call library " (udec (ash (aref *ithr-lastcall* i) -8))
+           " function " (udec (logand (aref *ithr-lastcall* i) 255)))))
+  nil)
 
 (defun iop-thr-id (id)
   "a thread id a call names (0 the caller) -> the index, or 0 when there is no such thread"

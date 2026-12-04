@@ -936,6 +936,7 @@
 (defun iop-library-call (lib fn)
   "the kernel's function FN of HLE library LIB, called from its trap"
   (declare (type (unsigned-byte 16) lib fn))
+  (when (and (/= *iop-cur* 0) (= *iop-in-intr* 0)) (setf (aref *ithr-lastcall* *iop-cur*) (logior (ash lib 8) fn)))
   (case lib
     (1 (iop-loadcore fn))
     (2 (iop-sysclib fn))
