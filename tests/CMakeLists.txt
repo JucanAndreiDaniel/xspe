@@ -219,6 +219,9 @@ xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 # a large global that is mostly zeros: its values (lower_gzero), and in the C no initialiser for it,
 # so that it is in .bss, and its nonzero leaves stored by a constructor (lower_gzero_c)
 xspe_lower_test(gzero ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp)
+# a macro form shared under two sets of local macros expands once under each, so the
+# types of the function lowering it settle (lower_mexpand)
+xspe_lower_test(mexpand ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mexpand.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"

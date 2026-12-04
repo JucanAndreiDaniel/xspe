@@ -758,11 +758,18 @@ static L mexpand(L form, L fenv)
 	L r;
 	if (!CONSP(form))
 		return form;
-	/* memoised with the local macros it was expanded under (MACRO_KEY,
-	 * eval.c): a form shared by two WITH-ISA bodies expands in each */
-	r = memo_get(form, 0);
-	if (r != ABSENT && macro_key_eq(CAR(r), fenv))
-		return CDR(r);
+	/* memoised once for each set of local macros it was expanded under
+	 * (MACRO_KEY, eval.c): a form shared by two WITH-ISA bodies, or by two
+	 * operands one of which sits inside the other's MACROLET, would
+	 * otherwise expand again each time, with new gensyms, and the types of
+	 * the function lowering it would never settle */
+	if (memo_get(form, 0) != ABSENT) {
+		int found;
+		L v = hash_get(memo_tab, form, &found);
+		for (; found && CONSP(v); v = CDR(v))
+			if (iv_to_i64(INT_IV(CAR(CAR(v)))) == 0 && macro_key_eq(CAR(CDR(CAR(v))), fenv))
+				return CDR(CDR(CAR(v)));
+	}
 	r = macroexpand(form, fenv);
 	memo_put(form, 0, cons(macro_key(fenv), r));
 	return r;
