@@ -260,8 +260,9 @@ src/sys/<other>   31 skeletons (3DO to Q35): a README each, future planning work
 src/dev/rcnt      root counters described once, a bank the PS1 and the PS2's IOP each make (their
                   XSPE_MACHINE_BASE); the clocks, events and lines stay the machine's
 src/dev/spu       the voices of the PlayStation sound chips described once (ADPCM, interpolation, ADSR,
-                  pitch, noise), a bank of 24 the PS1's SPU makes; the registers, the RAM and the mix
-                  stay the chip's. Its files are XSPE_DEV_SPU: XSPE_SPU is the Cell's SPU (src/isa/spu)
+                  pitch, noise), a bank of 24 the PS1's SPU makes and each core of the PS2's SPU2; the
+                  registers, the RAM and the mix stay the chip's. Its files are XSPE_DEV_SPU: XSPE_SPU
+                  is the Cell's SPU (src/isa/spu)
 src/dev/ohci      an OpenHCI USB host controller on the baseline device (src/dev/dev), no device on its
                   ports yet; the PS2 maps one for its IOP (its XSPE_MACHINE_BASE), and gives it its
                   memory, its clock in bit times and its interrupt line

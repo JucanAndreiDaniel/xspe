@@ -302,14 +302,23 @@ they belong to.
   DMA's end: interruptDMA4/7), `defs.h` (the port's write: TSA steps
   and wraps in 20 bits), `regs.h`. Where src/dev/spu2 does not follow
   it (a DMA here moves its data at once and meets IRQA at any of its
-  halfwords; the pace of AutoDMA's halves), the file says so. For the USB
-  host controller (src/dev/ohci, src/sys/ps2/usb.lisp), of the same
-  commit and read the same way: `pcsx2/USB/USB.cpp` (an OHCI at
-  1F801600h with two ports; an access narrower than a word dropped),
-  `pcsx2/USB/qemu-usb/usb-ohci.cpp` and `USBinternal.h` (QEMU's OHCI: the
-  root hub's reset values). Where src/dev/ohci reads [OHCI] another way
-  (MIE after a reset, the error count of a retired TD, a TD retired at
-  its third error), the file says so.
+  halfwords; the pace of AutoDMA's halves), the file says so. For its
+  voices and mix: `regs.h` (the voices' registers and addresses, PMON,
+  NON, VMIXL, VMIXR, MMIX, KON, KOFF, ENDX, the volumes at 760h),
+  `spu2sys.cpp` (MMIX's bits and its values after the reset, ENDX's
+  halves cleared by a write, a voice's start), `Mixer.cpp` (the order
+  of a sample: both cores' voices, core 0's mix times AVOL into core
+  1's; the gates; a voice's reads meeting IRQA; NextA). The voice
+  itself is src/dev/spu's, from [PSXSPX]; where the SPU2 here differs
+  from [PCSX2] (a block read whole, the noise generator, a voice
+  started at once, LSAX against the loop start flag) the file says so.
+  For the USB host controller (src/dev/ohci, src/sys/ps2/usb.lisp), of
+  the same commit and read the same way: `pcsx2/USB/USB.cpp` (an OHCI
+  at 1F801600h with two ports; an access narrower than a word
+  dropped), `pcsx2/USB/qemu-usb/usb-ohci.cpp` and `USBinternal.h`
+  (QEMU's OHCI: the root hub's reset values). Where src/dev/ohci reads
+  [OHCI] another way (MIE after a reset, the error count of a retired
+  TD, a TD retired at its third error), the file says so.
 - **[GSUM]** Sony Computer Entertainment Inc. *GS User's Manual*
   (PlayStation 2 developer documentation): the GS's registers, local
   memory, drawing and transfers. *Version not pinned (not on the

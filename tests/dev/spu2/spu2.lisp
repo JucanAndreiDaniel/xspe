@@ -10,7 +10,11 @@
 ;;;; the test's; the interrupt at IRQA, once until ATTR.6 clears it ([PCSX2]
 ;;;; SetIrqCall, [PS2SDK] freesd.c's Spu2Interrupt); AutoDMA's blocks in
 ;;;; MEMIN's halves ([PS2TEK] "SPU2 AutoDMA") and their pace, which is this
-;;;; description's own: a half plays 256 samples, then frees.
+;;;; description's own: a half plays 256 samples, then frees. The voices
+;;;; (src/dev/spu's, tests/dev/spu) through the SPU2's registers ([PCSX2]
+;;;; regs.h): KON, KOFF, SSA, LSAX, NAX, ENVX, ENDX's halves; the mix by
+;;;; VMIXL, VMIXR, MMIX, MVOL, AVOL and BVOL ([PCSX2] Mixer.cpp's order),
+;;;; each frame's value worked in a comment; a voice's read at IRQA.
 
 (in-package :dev.spu2)
 
@@ -34,6 +38,20 @@
   "N halfwords at the test's memory: FIRST, FIRST + 1 ..."
   (dotimes (k n) (mem-write 16 (+ +buf+ (* 2 k)) (logand (+ first k) #xFFFF) :le)))
 (defun buf (n) (loop for k below n collect (mem-read 16 (+ +buf+ (* 2 k)) :le)))
+
+(defun adv (n)
+  "N samples, the output's frames taken each time it is full, as the machine takes them"
+  (loop while (> n 0) do
+    (let ((k (min n (- 256 (spu2-out-n *s*)))))
+      (spu2-advance *s* k)
+      (setq n (- n k))
+      (when (= (spu2-out-n *s*) 256) (setf (spu2-out-n *s*) 0)))))
+
+(defun blk (a header flags data)
+  "an ADPCM block at sound RAM halfword A: its header and flag bytes, every data byte DATA"
+  (setf (aref (spu2-ram *s*) a) (logior header (ash flags 8)))
+  (dotimes (k 7) (setf (aref (spu2-ram *s*) (+ a 1 k)) (logior data (ash data 8)))))
+(defun frame (n) "output frame N: left, right" (list (aref (spu2-out *s*) (* 2 n)) (aref (spu2-out *s*) (+ (* 2 n) 1))))
 
 (defun spu2-main ()
   (spu2-reset *s*)
@@ -158,22 +176,22 @@
   (check "a third block: no free half, the DMA waits" (spu2-dma-start *s* 0 1 +buf+ 512) 0)
   (check "waiting: STATX.10 set, .7 clear; half 0 still the first block's" (list (statx 0) (ram #x2000)) '(#x400 #x1000))
   (check "the half playing has 256 samples left: the event" (spu2-to-event *s*) 256)
-  (spu2-advance *s* 255)
+  (adv 255)
   (check "255 samples on: still waiting, 1 to go" (list (spu2-take-dma-ends *s*) (spu2-to-event *s*) (ram #x2000)) '(0 1 #x1000))
-  (spu2-advance *s* 1)
-  (check "256: half 0 freed and filled with the third block, the DMA ended"
+  (adv 1)
+  (check "256: half 0 freed and filled with the third block, the DMA ended; the other half plays: the output's event"
          (list (spu2-take-dma-ends *s*) (ram #x2000) (ram #x2200) (statx 0) (spu2-to-event *s*))
-         (list 1 #x3000 #x3100 #x80 +spu2-never+))
+         (list 1 #x3000 #x3100 #x80 256))
   (check "its end is taken once" (spu2-take-dma-ends *s*) 0)
   ;; a DMA of two blocks while a half is filled: one block now, one when the half playing frees
   (fill-buf 1024 #x4000)
   (check "two blocks with one half free: it waits" (spu2-dma-start *s* 0 1 +buf+ 1024) 0)
   (check "nothing free yet: half 1 still the second block's, the event 256 on" (list (ram #x2100) (spu2-to-event *s*))
          '(#x2000 256))
-  (spu2-advance *s* 256)
+  (adv 256)
   (check "256 on: its first block in half 1, not ended" (list (ram #x2100) (ram #x2300) (spu2-take-dma-ends *s*))
          '(#x4000 #x4100 0))
-  (spu2-advance *s* 256)
+  (adv 256)
   (check "256 more: its second block in half 0, ended" (list (ram #x2000) (ram #x2200) (spu2-take-dma-ends *s*))
          '(#x4200 #x4300 1))
   ;; AutoDMA turned off under a waiting DMA
@@ -181,7 +199,7 @@
   (wr #x1B0 0)
   (check "ADMAS written 0: the waiting DMA ends, nothing to wait for" (list (spu2-take-dma-ends *s*) (statx 0) (spu2-to-event *s*))
          (list 1 #x80 +spu2-never+))
-  (spu2-advance *s* 1000)
+  (adv 1000)
   (check "and no half plays: nothing ends later" (spu2-take-dma-ends *s*) 0)
   (fill-buf 4 #x5000)
   (check "a DMA with AutoDMA off is a plain one, to TSA" (list (spu2-dma-start *s* 0 1 +buf+ 4) (rams #x7000 4) (tsa 0))
@@ -203,6 +221,132 @@
   (wr #x1B0 1)
   (spu2-dma-start *s* 0 1 +buf+ 512)
   (check "an AutoDMA block over IRQA (2201h): the interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(4 1))
+  ;; ---- the voices (src/dev/spu's, a bank a core) and the mix
+  (spu2-reset *s*)
+  (check "reset: MMIX FF0h and FFCh, ENDX 0, no voice on: no event" (list (rd #x198) (rd #x598) (rd #x340) (rd #x342) (spu2-to-event *s*))
+         (list #xFF0 #xFFC 0 0 +spu2-never+))
+  ;; core 1's voice 0: blocks of 4000h samples (filter 0, shift 0, nibbles 4) at 3000h and 3008h, the second ending
+  ;; with repeat; attack at its fastest, sustain upwards: the envelope 0, 3800h, 7000h, 7FFFh, 3FFFh, 77FFh, 7FFFh
+  (blk #x3000 #x00 0 #x44) (blk #x3008 #x00 3 #x44)
+  (wr #x5C0 0) (wr #x5C2 #x3000)
+  (wr #x404 #x1000) (wr #x406 #x000F) (wr #x408 0)
+  (wr #x400 #x3FFF) (wr #x402 #x2000)
+  (wr #x588 1) (wr #x590 1)
+  (wr #x788 #x3FFF) (wr #x78A #x3FFF)
+  (wr #x5A0 1)
+  (check "KON: the voice at SSA's block; NAX the block + 1; a voice is on: the event when the output is full"
+         (list (rd #x5C8) (rd #x5CA) (rd #x40A) (spu2-to-event *s*)) '(0 #x3001 0 256))
+  (spu2-advance *s* 7)
+  ;; a voice's output: 4000h through the taps, 16318, times the envelope; times VOLL's level 7FFEh and VOLR's 4000h;
+  ;; times MVOL's 7FFEh: 16317 -> 16316 -> 16315 left, 16317 -> 8158 -> 8157 right
+  (check "the first frames: the envelope 0, then the taps filling" (list (frame 0) (frame 3) (frame 6))
+         '((0 0) (16315 8157) (16315 8157)))
+  ;; at the envelope 3FFFh: 16318 * 3FFFh >> 15 = 8158 -> 8157 -> 8156 left, 8158 -> 4079 -> 4078 right
+  (check "the frame at the envelope's decay step" (frame 4) '(8156 4078))
+  (check "ENVX reads the envelope; VOLXL and VOLXR the volumes' levels; the frames counted"
+         (list (rd #x40A) (rd #x40C) (rd #x40E) (spu2-out-n *s*) (spu2-to-event *s*)) '(#x7FFF #x7FFE #x4000 7 249))
+  (wr #x40A #x1234) (wr #x40C 1) (wr #x40E 1)
+  (check "ENVX, VOLXL, VOLXR are not written" (list (rd #x40A) (rd #x40C) (rd #x40E)) '(#x7FFF #x7FFE #x4000))
+  (check "NAX seven samples in: the block + 1 + a halfword every four samples" (rd #x5CA) #x3002)
+  (spu2-advance *s* 21)
+  (check "28 samples: the next block; ENDX clear" (list (rd #x5CA) (rd #x740)) '(#x3009 0))
+  (spu2-advance *s* 28)
+  (check "its loop end with repeat: back at the start, ENDX's bit; core 0's ENDX its own" (list (rd #x5CA) (rd #x740) (rd #x340))
+         '(#x3001 1 0))
+  (wr #x740 0)
+  (check "a write of ENDX's half clears it" (rd #x740) 0)
+  (check "LSAX reads the repeat address: the start" (list (rd #x5C4) (rd #x5C6)) '(0 #x3000))
+  (wr #x5C4 1) (wr #x5C6 #x2345)
+  (check "LSAX written: 20 bits, a block's address" (list (rd #x5C4) (rd #x5C6)) '(1 #x2340))
+  (wr #x5C4 0) (wr #x5C6 #x3008)
+  (spu2-advance *s* 56)
+  (check "the next loop end goes to the written repeat address" (list (rd #x5CA) (rd #x740)) '(#x3009 1))
+  (blk #x3008 #x00 7 #x44)
+  (wr #x5C6 #x3000)
+  (spu2-advance *s* 56)                    ; to the written 3000h, then into the block at 3008h as it is now
+  (check "a block with the loop start flag makes its address the repeat address" (list (rd #x5C6) (rd #x5CA)) '(#x3008 #x3009))
+  (wr #x5CA #x4000)
+  (wr #x5C8 0)
+  (check "a write of NAX is refused, said once: the voice reads on" (rd #x5CA) #x3009)
+  ;; the gates
+  (setf (spu2-out-n *s*) 0)
+  (wr #x588 0) (spu2-advance *s* 1)
+  (wr #x588 1) (wr #x598 #x7FC) (spu2-advance *s* 1)
+  (wr #x598 #xFFC) (wr #x788 0) (spu2-advance *s* 1)
+  (wr #x788 #x3FFF) (spu2-advance *s* 1)
+  (check "VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both"
+         (list (frame 0) (frame 1) (frame 2) (frame 3)) '((0 8157) (0 8157) (0 8157) (16315 8157)))
+  ;; key off: release, linear at its fastest, - 4000h a sample
+  (wr #x5A4 1)
+  (spu2-advance *s* 2)
+  (check "KOFF: the envelope released, 7FFFh, 3FFFh, off at 0; no voice on: no event" (list (rd #x40A) (spu2-to-event *s*))
+         (list 0 +spu2-never+))
+  ;; a block that ends without repeat
+  (blk #x3010 #x00 1 #x44)
+  (wr #x5C2 #x3010) (wr #x5A0 1)
+  (spu2-advance *s* 27)
+  (check "a voice on its last block" (list (rd #x40A) (rd #x740)) '(#x7FFF 0))
+  (spu2-advance *s* 1)
+  (check "a loop end without repeat: released with the envelope 0, ENDX's bit" (list (rd #x40A) (rd #x740)) '(0 1))
+  (spu2-advance *s* 1)
+  (check "and off at the next sample: no voice on, no event" (spu2-to-event *s*) +spu2-never+)
+  ;; voices 16-23 in the second halfwords; core 0's bank its own
+  (wr #x004 #x1000) (wr #x006 #x000F) (wr #x104 #x1000) (wr #x106 #x000F)
+  (wr #x1C0 0) (wr #x1C2 #x3010)
+  (wr #x280 0) (wr #x282 #x3010)
+  (wr #x1A0 1) (wr #x1A2 1)
+  (spu2-advance *s* 28)
+  (check "core 0's voices 0 and 16 keyed on by KON's two halfwords, at their end: ENDX's two halves; core 1's as it was"
+         (list (rd #x340) (rd #x342) (rd #x740) (rd #x742)) '(1 1 1 0))
+  (wr #x342 0)
+  (check "ENDX's second half cleared by its own write" (list (rd #x340) (rd #x342)) '(1 0))
+  ;; core 0's output is core 1's external input: 16315 * AVOL 7FFFh -> 16314, * core 1's MVOL 7FFEh -> 16313
+  (spu2-reset *s*)
+  (blk #x3000 #x00 0 #x44) (blk #x3008 #x00 3 #x44)
+  (wr #x1C2 #x3000) (wr #x004 #x1000) (wr #x006 #x000F) (wr #x000 #x3FFF) (wr #x002 #x3FFF)
+  (wr #x188 1) (wr #x190 1)
+  (wr #x760 #x3FFF) (wr #x762 #x3FFF) (wr #x788 #x3FFF) (wr #x78A #x3FFF)
+  (wr #x790 #x7FFF) (wr #x792 #x4000)
+  (wr #x1A0 1)
+  (spu2-advance *s* 7)
+  ;; right: 16315 * AVOLR 4000h -> 8157, * 7FFEh -> 8156
+  (check "core 0's voice through core 1: its output times AVOL, times core 1's MVOL" (frame 6) '(16313 8156))
+  (setf (spu2-out-n *s*) 0)
+  (wr #x598 #xFF0) (spu2-advance *s* 1)
+  (check "MMIX of core 1 without the external input: silence" (frame 0) '(0 0))
+  ;; an off voice still reads: pitch without key on runs through the RAM, and makes no sound
+  (spu2-reset *s*)
+  (wr #x054 #x1000) (wr #x188 #x20) (wr #x190 #x20) (wr #x050 #x3FFF) (wr #x760 #x3FFF)
+  (spu2-advance *s* 28)
+  (check "a voice never keyed on reads on from 0: NAX in the next block; ENVX 0, no frame's sound" (list (rd #x206) (rd #x05A) (frame 27))
+         '(9 0 (0 0)))
+  ;; a voice's read at IRQA: the interrupt of the core whose IRQA it is, whichever core the voice is of
+  (spu2-reset *s*)
+  (blk #x3000 #x00 0 #x44) (blk #x3008 #x00 3 #x44)
+  (wr #x5C2 #x3000) (wr #x404 #x1000)
+  (set-irqa 0 #x300C)
+  (wr #x19A #x8040)
+  (check "a core's interrupt enabled: the event every sample" (spu2-to-event *s*) 1)
+  (wr #x5A0 1)
+  (spu2-advance *s* 27)
+  (check "core 1's voice in its first block: no interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
+  (spu2-advance *s* 1)
+  (check "it reads the block that holds core 0's IRQA: core 0's interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(4 1))
+  ;; the sound data input: AutoDMA's block playing, 4000h, times BVOL 7FFFh -> 16383, * MVOL 7FFEh -> 16382,
+  ;; * core 1's AVOL 7FFFh -> 16381, * its MVOL 7FFEh -> 16380; the right buffer 2000h: 8191 -> 8190 -> 8189 -> 8188
+  (spu2-reset *s*)
+  (dotimes (k 256) (mem-write 16 (+ +buf+ (* 2 k)) #x4000 :le) (mem-write 16 (+ +buf+ 512 (* 2 k)) #x2000 :le))
+  (wr #x19A #x8020) (wr #x1B0 1)
+  (wr #x76C #x7FFF) (wr #x76E #x7FFF) (wr #x760 #x3FFF) (wr #x762 #x3FFF)
+  (wr #x788 #x3FFF) (wr #x78A #x3FFF) (wr #x790 #x7FFF) (wr #x792 #x7FFF)
+  (spu2-dma-start *s* 0 1 +buf+ 512)
+  (check "sound data playing: the event when the output is full" (spu2-to-event *s*) 256)
+  (spu2-advance *s* 2)
+  (check "AutoDMA's block is core 0's sound data input: times BVOL and MVOL, then through core 1" (list (frame 0) (frame 1))
+         '((16380 8188) (16380 8188)))
+  (setf (spu2-out-n *s*) 0)
+  (wr #x198 #xF30) (spu2-advance *s* 1)
+  (check "MMIX of core 0 without the sound data input: silence" (frame 0) '(0 0))
   ;; ---- the reset again
   (spu2-reset *s*)
   (check "reset: registers 0, STATX 80h, no AutoDMA, nothing waiting"

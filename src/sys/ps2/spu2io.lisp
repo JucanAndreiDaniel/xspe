@@ -8,8 +8,12 @@
 ;;;; it DMA channel 4 (core 0) and 7 (core 1), whose BCR counts words in blocks
 ;;;; and whose CHCR bit 0 says to the SPU2, and takes its interrupt on line 9.
 ;;;; Its time runs at 48 kHz, 768 of the IOP's cycles a sample: it is brought
-;;;; up to the IOP's clock at each access, and at the event a DMA waiting on
-;;;; AutoDMA's halves is due (the counters' event, iopcnt.lisp).
+;;;; up to the IOP's clock at each access, and at its event (the counters'
+;;;; event, iopcnt.lisp): each sample while a core's interrupt is enabled,
+;;;; each block of output while a voice is on or sound data plays, and when
+;;;; a DMA waiting on AutoDMA's halves is due. Its output, 256 stereo frames
+;;;; a block, goes to the platform as the PS1's SPU's does (host-audio-block,
+;;;; host-audio-period, src/lib/hosts.lisp).
 
 (in-package :sys.ps2)
 
@@ -18,23 +22,42 @@
 (defconstant +iop-spu2-line+ 9)
 (declaim (type (unsigned-byte 64) *spu2-last* *spu2-event*))
 (defparameter *spu2-last* 0)              ; the IOP cycle the SPU2's time was brought to, a whole sample
-(defparameter *spu2-event* #xFFFFFFFFFFFFFFFF) ; the IOP cycle a waiting DMA may go on
+(defparameter *spu2-event* #xFFFFFFFFFFFFFFFF) ; the IOP cycle of the SPU2's next event
+(declaim (type (unsigned-byte 32) *spu2-out-buf*) (type (unsigned-byte 64) *spu2-periods*))
+(defparameter *spu2-out-buf* 0)           ; staging: 256 frames of big-endian f32 L R, made at the first block
+(defparameter *spu2-periods* 0)           ; blocks of output given to the platform
 
 (defun iop-spu2-reset ()
   (spu2-reset *spu2*)
   (setq *spu2-last* *iop-cycles* *spu2-event* #xFFFFFFFFFFFFFFFF)
   nil)
 
+(defun iop-spu2-out ()
+  "the SPU2's 256 frames to the platform's audio: a block, a period"
+  (when (= *spu2-out-buf* 0) (setq *spu2-out-buf* (stage-alloc 2048)))
+  (dotimes (k 512)
+    (mem-write 32 (+ *spu2-out-buf* (* 4 k)) (f32-bits (/ (float (aref (spu2-out *spu2*) k) 1.0) 32768.0))))
+  (host-audio-block 0 *spu2-out-buf* 2 #x3F800000)
+  (host-audio-period *spu2-periods*)
+  (setf (spu2-out-n *spu2*) 0)
+  (setq *spu2-periods* (+ *spu2-periods* 1))
+  nil)
+
 (defun iop-spu2-sync ()
-  "the SPU2 brought up to the IOP's clock in whole samples; the DMAs that ended done, its interrupt raised, its next
-   event set"
+  "the SPU2 brought up to the IOP's clock in whole samples, its output given to the platform a block at a time; the
+   DMAs that ended done, its interrupt raised, its next event set"
   ;; the IOP's clock starts again at its kernel's reset
   (when (< *iop-cycles* *spu2-last*) (setq *spu2-last* *iop-cycles*))
   (let ((n (floor (- *iop-cycles* *spu2-last*) +spu2-cycles+)))
     (declare (type (unsigned-byte 64) n))
-    (unless (= n 0)
-      (spu2-advance *spu2* (min n #xFFFFFFFF))
-      (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))))
+    (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))
+    ;; a block of output at a time: its frames taken before the SPU2 makes more
+    (loop while (> n 0) do
+      (let ((k (wrap 32 (min n (- 256 (spu2-out-n *spu2*))))))
+        (declare (type (unsigned-byte 32) k))
+        (spu2-advance *spu2* k)
+        (setq n (- n k))
+        (when (= (spu2-out-n *spu2*) 256) (iop-spu2-out)))))
   (let ((e (spu2-take-dma-ends *spu2*)) (i (spu2-take-irq *spu2*)) (w (spu2-to-event *spu2*)))
     (declare (type (unsigned-byte 32) e i w))
     (when (logbitp 0 e) (iop-dma-done 4))

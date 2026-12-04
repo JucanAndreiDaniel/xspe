@@ -25,9 +25,18 @@ ok a third: it stays started, no line, STATX.10 set
 ok the IOP's next event: the cycle the half playing frees, 256 samples on
 ok a cycle before: still started
 ok at it: done, its flag and line 3, the block in half 0
-ok no event of the SPU2 left
+ok the DMA ended, the sound data still plays: the SPU2's event is where its 256 frames of output are full
 ok a block with both halves filled: it waits
 ok ADMAS written 0: it ends, with its flag and line
 ok still none counted as not modelled
+ok nothing on, no interrupt enabled: no event
+ok a core's interrupt enabled: the SPU2's event every sample, 768 cycles
+ok a voice 27 samples in, in its first block: no line
+ok the 28th sample: it reads the block at IRQA; line 9, raised at the event; IRQINFO
+ok the interrupt disabled with a voice on: the event when the 256 frames of output are full
+ok a sample before: no block yet
+ok 256 samples: a block of 256 stereo frames to the platform, a period, not silence
+ok keyed off and released, as a read of its ENVX finds: no event again
+ok the voices' registers are not counted as not modelled
 ok after the IOP's reset: ATTR 0, STATX 80h, no event
 [exit 0]

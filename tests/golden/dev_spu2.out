@@ -44,7 +44,7 @@ ok a third block: no free half, the DMA waits
 ok waiting: STATX.10 set, .7 clear; half 0 still the first block's
 ok the half playing has 256 samples left: the event
 ok 255 samples on: still waiting, 1 to go
-ok 256: half 0 freed and filled with the third block, the DMA ended
+ok 256: half 0 freed and filled with the third block, the DMA ended; the other half plays: the output's event
 ok its end is taken once
 ok two blocks with one half free: it waits
 ok nothing free yet: half 1 still the second block's, the event 256 on
@@ -57,5 +57,37 @@ ok a DMA with AutoDMA off is a plain one, to TSA
 ok core 1 with ADMAS bit 0 only: a plain DMA
 ok core 1 with ADMAS bit 1: a block at 2400h and 2600h
 ok an AutoDMA block over IRQA (2201h): the interrupt
+ok reset: MMIX FF0h and FFCh, ENDX 0, no voice on: no event
+ok KON: the voice at SSA's block; NAX the block + 1; a voice is on: the event when the output is full
+ok the first frames: the envelope 0, then the taps filling
+ok the frame at the envelope's decay step
+ok ENVX reads the envelope; VOLXL and VOLXR the volumes' levels; the frames counted
+ok ENVX, VOLXL, VOLXR are not written
+ok NAX seven samples in: the block + 1 + a halfword every four samples
+ok 28 samples: the next block; ENDX clear
+ok its loop end with repeat: back at the start, ENDX's bit; core 0's ENDX its own
+ok a write of ENDX's half clears it
+ok LSAX reads the repeat address: the start
+ok LSAX written: 20 bits, a block's address
+ok the next loop end goes to the written repeat address
+ok a block with the loop start flag makes its address the repeat address
+spu2: a write of a voice's NAX is refused: the voice reads on where it was (said once)
+ok a write of NAX is refused, said once: the voice reads on
+ok VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both
+ok KOFF: the envelope released, 7FFFh, 3FFFh, off at 0; no voice on: no event
+ok a voice on its last block
+ok a loop end without repeat: released with the envelope 0, ENDX's bit
+ok and off at the next sample: no voice on, no event
+ok core 0's voices 0 and 16 keyed on by KON's two halfwords, at their end: ENDX's two halves; core 1's as it was
+ok ENDX's second half cleared by its own write
+ok core 0's voice through core 1: its output times AVOL, times core 1's MVOL
+ok MMIX of core 1 without the external input: silence
+ok a voice never keyed on reads on from 0: NAX in the next block; ENVX 0, no frame's sound
+ok a core's interrupt enabled: the event every sample
+ok core 1's voice in its first block: no interrupt
+ok it reads the block that holds core 0's IRQA: core 0's interrupt
+ok sound data playing: the event when the output is full
+ok AutoDMA's block is core 0's sound data input: times BVOL and MVOL, then through core 1
+ok MMIX of core 0 without the sound data input: silence
 ok reset: registers 0, STATX 80h, no AutoDMA, nothing waiting
 [exit 0]
