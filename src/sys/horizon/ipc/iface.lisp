@@ -35,7 +35,8 @@
 ;;;;   * a scalar output: a variable at 0 that the body sets; bytes out: the
 ;;;;     offset of their place in the reply's data (*RP-OUT*, OUT-PUT); a
 ;;;;     handle out: a handle that the body sets; an object out: an object's
-;;;;     index + 1, with a reference.
+;;;;     index + 1, with a reference ((obj-new (iface-of "Interface") 0) makes
+;;;;     one, its number a constant).
 ;;;;
 ;;;; Objects and handles out go into the reply whatever the result, and the
 ;;;; reply drops a failed request's (respond); the raw outputs only with
@@ -179,6 +180,12 @@
                           args)
                 (setq *rp-size* ,(getf plist :out-size)))
               ,r)))))))
+
+(defmacro iface-of (name)
+  "the number of the interface NAME (a string), a constant: what OBJ-NEW takes
+   for an object of it"
+  (iface-entry name)
+  (iface-number name))
 
 (defmacro defipc-interface (name &rest plist)
   `(eval-when (:compile-toplevel :load-toplevel :execute)

@@ -18,10 +18,11 @@
     #:rc-sf-invalid-in-objects #:rc-sf-target-not-found #:rc-hipc-out-of-domains #:rc-hipc-invalid-request
     #:rc-hipc-target-not-domain #:rc-hipc-object-not-found
     ;; objects, domains and sessions (object.lisp)
-    #:ipc-reset #:services-reset #:ipc-say #:obj-new #:obj-unref #:obj-max #:session-new #:*obj-iface*
+    #:ipc-reset #:services-reset #:ipc-say #:obj-new #:obj-ref #:obj-unref #:obj-freed #:obj-max #:session-new
+    #:*obj-iface* #:*obj-data* #:*obj-refs*
     #:*ipc-todo* #:*ipc-unknown*
     ;; a request (hipc.lisp, cmif.lisp): what a service's body reads and writes
     #:ipc-request #:+msg-size+ #:+process-id+ #:*rq-tipc* #:*rq-raw* #:*rq-raw-size* #:*rq-ncopy* #:*rq-nbuf*
     #:buf-a #:buf-b #:buf-w #:buf-x #:buf-c #:raw-read #:out-put #:ipc-say-once #:ipc-bad-request
     ;; the interfaces (iface.lisp, gen/ifaces.lisp, dispatch.lisp)
-    #:defipc-interface #:defservice #:service-iface #:iface-say-name #:+iface-count+))
+    #:defipc-interface #:defservice #:iface-of #:service-iface #:iface-say-name #:+iface-count+))

@@ -8,7 +8,10 @@
 ;;;;   * A service object is an instance of an interface (its number in
 ;;;;     the interface table, iface.lisp; 0 is the stand-in for a service
 ;;;;     the kit does not have), with a count of references: its sessions,
-;;;;     the domains that hold it, a request that serves it.
+;;;;     the domains that hold it, a request that serves it. Its service
+;;;;     keeps a number of its own in it (*OBJ-DATA*: a slot of its own
+;;;;     tables, an open file's), and hears when the last reference goes
+;;;;     (OBJ-FREED, which the service area defines again).
 ;;;;   * A session is what a handle of the kernel's kind HANDLE-SESSION
 ;;;;     names: an object, and from ConvertCurrentObjectToDomain on, a
 ;;;;     domain, which its clones share. Its handle closed, it goes, and
@@ -62,12 +65,13 @@
 ;;; ---- service objects -------------------------------------------------------------------------
 
 (declaim (type (simple-array (unsigned-byte 16) (128)) *obj-iface*)
-         (type (simple-array (unsigned-byte 32) (128)) *obj-refs*)
+         (type (simple-array (unsigned-byte 32) (128)) *obj-refs* *obj-data*)
          (type (simple-array (unsigned-byte 64) (128)) *obj-name*)
          (type (unsigned-byte 32) *ipc-todo* *ipc-unknown*))
 (defparameter *obj-iface* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *obj-refs* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *obj-name* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-data* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)) ; the service's
 (defparameter *ipc-todo* 0)      ; requests to a declared command with no body here
 (defparameter *ipc-unknown* 0)   ; requests to a command no interface declares
 
@@ -77,8 +81,15 @@
   (declare (type (unsigned-byte 32) iface) (type (unsigned-byte 64) name))
   (dotimes (i obj-max obj-max)
     (when (= (aref *obj-refs* i) 0)
-      (setf (aref *obj-refs* i) 1 (aref *obj-iface* i) iface (aref *obj-name* i) name)
+      (setf (aref *obj-refs* i) 1 (aref *obj-iface* i) iface (aref *obj-name* i) name (aref *obj-data* i) 0)
       (return i))))
+
+;; the last reference to object O went: the service area defines it again,
+;; to let go of what O's service keeps for it (src/sys/horizon/service/hooks.lisp)
+(declaim (notinline obj-freed))
+(defun obj-freed (o)
+  (declare (type (unsigned-byte 32) o) (ignorable o))
+  nil)
 
 (defun obj-ref (o)
   (declare (type (unsigned-byte 32) o))
@@ -89,7 +100,8 @@
   "drop a reference to O: the last frees it"
   (declare (type (unsigned-byte 32) o))
   (when (and (< o obj-max) (> (aref *obj-refs* o) 0))
-    (setf (aref *obj-refs* o) (- (aref *obj-refs* o) 1)))
+    (setf (aref *obj-refs* o) (- (aref *obj-refs* o) 1))
+    (when (= (aref *obj-refs* o) 0) (obj-freed o)))
   nil)
 
 ;;; ---- domains ---------------------------------------------------------------------------------
@@ -212,7 +224,7 @@
 
 (defun ipc-reset ()
   "no objects, domains or sessions (after kernel-reset, which empties the handle table)"
-  (dotimes (i obj-max) (setf (aref *obj-refs* i) 0 (aref *obj-iface* i) 0 (aref *obj-name* i) 0))
+  (dotimes (i obj-max) (setf (aref *obj-refs* i) 0 (aref *obj-iface* i) 0 (aref *obj-name* i) 0 (aref *obj-data* i) 0))
   (dotimes (d dom-max) (setf (aref *dom-refs* d) 0 (aref *dom-n* d) 0))
   (dotimes (i ses-max) (setf (aref *ses-used* i) 0 (aref *ses-dom* i) 0 (aref *ses-closed* i) 0 (aref *ses-obj* i) 0))
   (setq *ipc-todo* 0 *ipc-unknown* 0)
