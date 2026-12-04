@@ -159,11 +159,6 @@
 
 ;;; ---- LOADFILE's loads ------------------------------------------------------------------------
 
-;; The modules kept HLE by their .iopmod name: the memory card's, whose RPC the HLE's MCSERV answers
-(defun iop-module-kept-hle (name)
-  (declare (type (unsigned-byte 32) name))
-  (or (bytes= name "mcman") (bytes= name "mcserv")))
-
 (declaim (type (unsigned-byte 32) *iop-nofile*))
 (defparameter *iop-nofile* 0)              ; LOADFILE's loads of a path no device has
 
@@ -207,20 +202,10 @@
 
 (defun iop-loadfile-start (elf size path path-len argp arg-len ret ret-size)
   "the IRX at flat ELF (SIZE bytes at most) loaded and started on the IOP with argv[0] PATH and the arguments at
-   ARGP; LOADFILE's call kept to answer when its start returns -> 0; a kernel error; 1 for a module kept HLE"
+   ARGP; LOADFILE's call kept to answer when its start returns -> 0, or a kernel error"
   (declare (type (unsigned-byte 32) elf size path path-len argp arg-len ret ret-size))
   (let ((id 0) (k 32))
     (declare (type (signed-byte 32) id) (type (unsigned-byte 32) k))
-    ;; the .iopmod's name: the module's
-    (when (and (>= size 52) (= (ram-read32 elf) #x464C457F))
-      (let ((phoff (ram-read32 (+ elf 28))) (name 0))
-        (declare (type (unsigned-byte 32) phoff name))
-        (when (<= (+ phoff (* 32 (ram-read16 (+ elf 44)))) size)
-          (dotimes (i (ram-read16 (+ elf 44)))
-            (when (= (ram-read32 (+ elf phoff (* 32 i))) #x70000080)
-              (setq name (+ elf (ram-read32 (+ elf phoff (* 32 i) 4)) 26)))))
-        (when (and (/= name 0) (iop-module-kept-hle name))
-          (return-from iop-loadfile-start 1))))
     (setq id (iop-load-module elf size))
     (when (< id 0) (return-from iop-loadfile-start id))
     (setq *iop-lle-on* 1)

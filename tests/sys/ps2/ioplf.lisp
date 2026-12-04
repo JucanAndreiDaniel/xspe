@@ -3,15 +3,16 @@
 ;;;;
 ;;;; A disc made here (irx.lisp) holds three IRX files in IOP: GOOD.IRX, whose
 ;;;; start keeps argc, argv[1] and argv[0] and returns 2 (it stays, removable);
-;;;; BAD.IRX, which imports a library no one has; MCMAN.IRX, named "mcman",
-;;;; which the HLE stands for. The EE's calls of LOADFILE's load (function 0)
+;;;; BAD.IRX, which imports a library no one has; MCMAN.IRX, named "mcman"
+;;;; and importing that library too. The EE's calls of LOADFILE's load (function 0)
 ;;;; go through iop.lisp's SIF-CALL-HLE, the IOP running beside the EE's
 ;;;; clock (IOP-CATCH-UP):
 ;;;;  - GOOD.IRX: no answer while its start has not returned; then the answer
 ;;;;    (its id and 2) in the EE's receive buffer and an RPC_END; modules now
 ;;;;    run on the IOP;
 ;;;;  - BAD.IRX: answered at once, -200;
-;;;;  - MCMAN.IRX: answered at once by the HLE;
+;;;;  - MCMAN.IRX: loaded as any module, so its missing import answers -200
+;;;;    (a disc's card modules run on the IOP, over the SIO2's cards);
 ;;;;  - a path the disc has not, and one of a device that is not here:
 ;;;;    KE_NOFILE (-203) at once;
 ;;;;  - GOOD.IRX's bytes in a block of the IOP heap (sysmem's), loaded from
@@ -103,8 +104,8 @@
     (check "BAD.IRX: answered at once, -200" (list (- *sifq-tail* tail) (ram-read32 #x160000)) (list 1 (wrap 32 -200))))
   (let ((tail *sifq-tail*) (mods *iop-mods*))
     (lf-call "cdrom0:\\IOP\\MCMAN.IRX;1" #x73)
-    (check "MCMAN.IRX: the HLE's answer at once (its count of modules), no module on the IOP"
-           (list (- *sifq-tail* tail) (ram-read32 #x160000) (- *iop-mods* mods)) (list 1 (+ 1 *iop-modules*) 0)))
+    (check "MCMAN.IRX: a module as any other, its missing import -200, no module on the IOP"
+           (list (- *sifq-tail* tail) (ram-read32 #x160000) (- *iop-mods* mods)) (list 1 (wrap 32 -200) 0)))
   (let ((tail *sifq-tail*))
     (lf-call "cdrom0:\\IOP\\TRUNC.IRX;1" #x7C)
     (check "an IRX cut after its header: KE_ILLEGAL_OBJECT at once" (list (- *sifq-tail* tail) (ram-read32 #x160000))

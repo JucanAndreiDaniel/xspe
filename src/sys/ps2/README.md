@@ -26,6 +26,7 @@ needed or read.
 | `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits), a bank of src/dev/rcnt: their clocks and prescales, gates and interrupt lines; each with its event cycle; counter 5 is the kernel's timer |
 | `sio2.lisp` | the IOP's SIO2, the pads' and memory cards' serial port: its registers, the queue of transfers run on its start, bytes by PIO or by the DMA channels 11 and 12 (a block a transfer), the end's interrupt; the ports' devices |
 | `ds2.lisp` | the DualShock 2 on the SIO2's pad ports: its modes (digital, analog, with pressures), config mode and its commands, the host's buttons and sticks |
+| `mcard.lisp` | the 8 MB memory cards on the SIO2's card ports: sectors of 512 + 16 bytes, flash writes and block erases, the terminator, the card's size, SECRMAN's xor step; with --cards, one image file a slot under the fs root |
 | `iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
 | `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap) and event flags (thevent), as ps2sdk's threadman describes them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
@@ -79,8 +80,10 @@ registers (no device takes a transfer yet: said once per channel), the
 the SIO2 and its DMA channels (`sio2.lisp`), the six root counters
 (`iopcnt.lisp`), whose counter 5 is the kernel's
 timer, as threadman takes it at boot. A module importing a library the
-kernel has not does not load (-200, said); the memory card's modules
-(mcman, mcserv) stay the HLE's. Until a game's module runs there, the
+kernel has not does not load (-200, said); a disc's memory card modules
+(mcman, mcserv) run there too, over the SIO2's cards (`mcard.lisp`,
+`--cards`), and the HLE's MCSERV stands only for the console's own
+(rom0:). Until a game's module runs there, the
 EE's SIF libraries talk to the HLE's servers below. The EE's
 SIF libraries, in the game, talk to the description: SifSetDma's
 transfers to the IOP's command buffer are commands (INIT, BIND, CALL,

@@ -34,6 +34,8 @@ xspe_eval_test(ps2_ioplf ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/ioplf.lisp)
 xspe_eval_test(ps2_sio2 ${ps2_files} ${ps2_t}/sio2.lisp)
 # the DualShock 2 on the SIO2's pad ports
 xspe_eval_test(ps2_ds2 ${ps2_files} ${ps2_t}/ds2.lisp)
+# the memory cards on the SIO2's card ports
+xspe_eval_test(ps2_mcard ${ps2_files} ${ps2_t}/mcard.lisp)
 # the IOP's root counters through their registers
 xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 # dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman, called as imports

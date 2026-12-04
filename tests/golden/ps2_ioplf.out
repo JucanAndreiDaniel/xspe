@@ -5,7 +5,8 @@ ok then its answer: the id, the start's 2; an RPC_END
 ok its start saw argc 2 and argv[1] "x"
 iop: bad imports nolib 1.1: no library of that name and major version: the module does not load (-200)
 ok BAD.IRX: answered at once, -200
-ok MCMAN.IRX: the HLE's answer at once (its count of modules), no module on the IOP
+iop: mcman imports nolib 1.1: no library of that name and major version: the module does not load (-200)
+ok MCMAN.IRX: a module as any other, its missing import -200, no module on the IOP
 iop: an IRX whose program headers end past its 52 bytes: it does not load (-201)
 ok an IRX cut after its header: KE_ILLEGAL_OBJECT at once
 iop: LOADFILE's load of cdrom0:\IOP\NONE.IRX;1: the disc has no such file and no other device is here: KE_NOFILE (-203) (said once, counted)

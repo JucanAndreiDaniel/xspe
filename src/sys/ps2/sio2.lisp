@@ -31,8 +31,9 @@
 ;;;; next block of the SIO2out DMA (channel 12). The queue runs at once when
 ;;;; CTRL's bit 0 is written, and its end raises the IOP's line 17. The ports:
 ;;;; 0 and 1 the pads, 2 and 3 the memory cards (sio2man's callers: padman's
-;;;; ports 0-1, mcman's port + 2). The pads are DualShock 2s (ds2.lisp);
-;;;; the cards' ports have no device yet, which answers FFh to every byte.
+;;;; ports 0-1, mcman's port + 2). The pads are DualShock 2s (ds2.lisp),
+;;;; the cards 8 MB memory cards (mcard.lisp); with none there, every byte
+;;;; comes back FFh.
 ;;;; Not modelled: the time a transfer takes.
 
 (in-package :sys.ps2)
@@ -85,10 +86,10 @@
 
 (defun sio2-device (port n)
   "the device on PORT answers the N bytes of *SIO2-CMD* in *SIO2-ANS* -> 1, or 0 with no device there: the pads on
-   ports 0 and 1 (ds2.lisp); the cards' ports have none yet"
+   ports 0 and 1 (ds2.lisp), the memory cards on 2 and 3 (mcard.lisp)"
   (declare (type (unsigned-byte 32) port n))
   (dotimes (k n) (setf (aref *sio2-ans* k) #xFF))
-  (if (< port 2) (ds2-answer port n) 0))
+  (if (< port 2) (ds2-answer port n) (mc-answer (- port 2) n)))
 
 (defun sio2-run ()
   "CTRL's bit 0: the queue's transfers, each with the device on its port; then the end's interrupt"

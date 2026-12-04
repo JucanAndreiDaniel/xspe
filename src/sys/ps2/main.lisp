@@ -14,13 +14,15 @@
 
 (in-package :sys.ps2.main)
 
-(declaim (type u64 *opt-interp* *opt-hashes*))
+(declaim (type u64 *opt-interp* *opt-hashes* *opt-cards*))
 (defparameter *opt-interp* 0)
 (defparameter *opt-hashes* 0)
+(defparameter *opt-cards* 0)
 
 (define-machine-options "IMAGE: a PS2 disc image (.iso, or a .bin of 2352-byte sectors) or an ELF executable"
   (:flag "--frame-hashes" *opt-hashes* "say each new picture's size and hash")
-  (:flag "--interp" *opt-interp* "interpret every instruction (always: no recompiler for the EE yet)"))
+  (:flag "--interp" *opt-interp* "interpret every instruction (always: no recompiler for the EE yet)")
+  (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps2/mcard0.bin, mcard1.bin"))
 
 ;; the machine's state, for save states: the EE, the GS, the VUs, the kernel
 ;; and IOP HLE, the devices; RAM in guest memory
@@ -48,7 +50,11 @@
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
          (r (if (<= n 0) fmt-e-io (ps2-boot-image p n))))
     (when (= r 0)
-      (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*))
+      (kern-boot sys.ps2::*elf-entry* sys.ps2::*elf-gp*)
+      (sys.ps2::mc-reset)
+      (when (= *opt-cards* 1)
+        (sys.ps2::mc-open 0)
+        (sys.ps2::mc-open 1)))
     r))
 
 (defun machine-run (until)
