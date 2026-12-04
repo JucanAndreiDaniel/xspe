@@ -140,6 +140,12 @@ ctil_golden(core_workesc --eval ${XSPE_GOLDEN_DIR}/core_workesc.out ${XSPE_CORE}
 # a result that does not read back (a struct in it): an error with the item, not a read error in ctil
 ctil_golden(core_workunr --eval ${XSPE_GOLDEN_DIR}/core_workunr.out ${XSPE_CORE} ${xspe_tests}/core/workunr.lisp)
 set_tests_properties(core_worker core_workerr core_workesc core_workunr PROPERTIES ENVIRONMENT CTIL_WORKERS=3)
+# ctil killed while its workers run: they stop at the item under way, they do not search the rest
+if(UNIX)
+    add_test(NAME core_workkill
+        COMMAND sh ${xspe_tests}/core/workkill.sh $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
+    set_tests_properties(core_workkill PROPERTIES ENVIRONMENT CTIL_WORKERS=3 TIMEOUT 120)
+endif()
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # XSPE_COST_CPU=auto and XSPE_COST_GPU=auto: the model of each CPU core and GPU (cmake/costauto.cmake)

@@ -11,7 +11,8 @@
  *                           N-1) in the worker K
  *   (%WORKER-NEXT)          in a worker: the next item that no worker took yet, or NIL when there is none.
  *                           The items wait in one pipe that all the workers read, so a worker that ends
- *                           an item early takes the next one
+ *                           an item early takes the next one. When ctil itself has ended, the worker
+ *                           takes no item: it says so on stderr and ends (status 3)
  *   (%WORKER-DONE STRING)   in a worker: writes STRING to its pipe and ends the worker (status 0)
  *   (%WORKER-RESULTS)       in ctil: reads each worker's pipe to its end and waits for it; returns
  *                           ((status item . text) ...) in worker order. Status 0: TEXT is what the worker
@@ -47,6 +48,7 @@
 static int worker_fd = -1;          /* in a worker: the write end of its pipe */
 static int worker_jobs = -1;        /* in a worker: the read end of the items' pipe */
 static long worker_item = -1;       /* in a worker: the item under way (-1: none) */
+static pid_t worker_ctil;           /* in a worker: the ctil that started it */
 static pid_t worker_pid[CTIL_MAX_WORKERS];
 static int worker_in[CTIL_MAX_WORKERS]; /* in ctil: the read end of each worker's pipe */
 static int workers;                 /* in ctil: how many run */
@@ -148,6 +150,7 @@ DEF(p_worker_fork)
 	int n = (int)count_arg(car(args), 1, CTIL_MAX_WORKERS, "a count of workers", form);
 	long items = count_arg(car(cdr(args)), 0, 0x7FFFFFFFL, "a count of items", form), i;
 	int jobs[2], k;
+	pid_t ctil = getpid();
 	void (*old_pipe)(int);
 	if (worker_fd >= 0 || workers)
 		ctil_error(form, "%%worker-fork: workers already run");
@@ -184,6 +187,7 @@ DEF(p_worker_fork)
 			workers = 0;
 			worker_fd = p[1];
 			worker_jobs = jobs[0];
+			worker_ctil = ctil;
 			return mk_int64(k);
 		}
 		close(p[1]);
@@ -217,6 +221,13 @@ DEF(p_worker_next)
 	(void)args;
 	if (worker_jobs < 0)
 		ctil_error(form, "%%worker-next outside a worker");
+	/* ctil has ended (killed, a timeout): nothing reads this worker's results, and the items that
+	 * still wait in the pipe would keep every worker at work to the end of the search */
+	if (getppid() != worker_ctil) {
+		fprintf(stderr, "ctil: a worker stops with items left: the ctil that started it (pid %ld) has ended\n",
+			(long)worker_ctil);
+		_exit(3);
+	}
 	do
 		got = read(worker_jobs, b, 4);
 	while (got < 0 && errno == EINTR);
