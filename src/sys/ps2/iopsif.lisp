@@ -107,6 +107,12 @@
         (say 0 "iop: more than 32 calls wait for their servers: the call to " (hex (aref *srv-sid* srv) 8)
              " is lost")
         (let ((recv (ram-read32 (+ p 40))))
+          (when (>= *kern-log* 2)
+            (let ((th (aref *rq-thread* (aref *srv-q* srv))))
+              (say 0 "sif: call " (hex (aref *srv-sid* srv) 8) " fn " (hex (ram-read32 (+ p 32)) 4) " to a module's server: "
+                   "queue " (udec (aref *srv-q* srv)) ", its thread " (udec th) " status "
+                   (udec (if (< th +iop-thr-max+) (aref *ithr-status* th) 0)) " wait "
+                   (udec (if (< th +iop-thr-max+) (aref *ithr-wtype* th) 0)))))
           (setf (aref *call-used* free) 1 (aref *call-srv* free) srv (aref *call-fn* free) (ram-read32 (+ p 32))
                 (aref *call-size* free) (ram-read32 (+ p 36)) (aref *call-recv* free) (if (= recv 0) 0 (ee-addr recv))
                 (aref *call-rsize* free) (ram-read32 (+ p 44)) (aref *call-w1* free) (ram-read32 (+ p 4))
