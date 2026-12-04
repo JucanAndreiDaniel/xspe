@@ -36,5 +36,5 @@ vertex S1: 00000000
 vertex UB: 00000000
 vertex CMP: 00000000
 frames 34 draws 34 skipped 0 uploads 24
-push descriptors no: texture sets bound 29, bindings 29; model: draws 34
+push descriptors no: texture sets made 16; model: draws 34
 [exit 0]

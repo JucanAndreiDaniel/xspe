@@ -1,4 +1,4 @@
-machine gfx: state gfx, 264 registers
+machine gfx: state gfx, 271 registers
   primitive-topology count NIL width 8 (primitive topology)
   viewport-x count 16 width 32 (viewport x)
   viewport-count count NIL width 8 (viewport count)
@@ -13,6 +13,8 @@ clear (aspects attachment r g b a depth stencil x y width height): writes ((clea
   made by (("vkCmdBeginRendering" (:ASPECTS 1 :DEPTH 0.0 :STENCIL 0)) ("vkCmdBeginRendering" (:ATTACHMENT 0 :R 0.0 :G 0.0 :B 0.0 :A 0.0)) ("vkCmdClearAttachments" NIL))
 clear-masked (aspects attachment mask r g b a depth stencil x y width height): writes ((clear aspects) (clear attachment) (clear r) (clear g) (clear b) (clear a) (clear depth) (clear stencil) (clear x) (clear y) (clear width) (clear height) (clear write-mask) (clear serial))
   made by NIL
+descriptor (binding type view sampler layout): writes ((descriptor bound) (descriptor type) (descriptor view) (descriptor sampler) (descriptor layout))
+  made by (("vkCmdPushDescriptorSet" NIL) ("vkCmdBindDescriptorSets" NIL))
 flip (buffer address width height pitch format): writes ((flip buffer) (flip address) (flip width) (flip height) (flip pitch) (flip format) (flip serial))
   made by NIL
 texel (format address): a format primitive, matched per format for :texture :shadow (rsx_fmtdiff)
@@ -20,11 +22,11 @@ vertex-element (format address): a format primitive, matched per format for :ver
 sample-nearest (format address pitch width height u v): a read primitive, its meaning only (no host form matched yet)
 sample-linear (format address pitch width height u v bits): a read primitive, its meaning only (no host form matched yet)
 write-back (format address): a format primitive, matched per format for :color :depth (rsx_fmtdiff)
-(draw :kind 0 :vertex-offset 0) -> (:OP DRAW :COMMAND "vkCmdDraw" :COST 4 :FIXES (:KIND 0 :VERTEX-OFFSET 0))
-(draw :kind 1) -> (:OP DRAW :COMMAND "vkCmdDrawIndexed" :COST 4 :FIXES (:KIND 1))
+(draw :kind 0 :vertex-offset 0) -> (:OP DRAW :COMMAND "vkCmdDraw" :COST 4 :FIXES (:KIND 0 :VERTEX-OFFSET 0) :REQUIRES NIL)
+(draw :kind 1) -> (:OP DRAW :COMMAND "vkCmdDrawIndexed" :COST 4 :FIXES (:KIND 1) :REQUIRES NIL)
 (draw :kind 0 :vertex-offset 5) -> (:OP DRAW :COMMAND NIL :HOST :PRESENTER)
-(draw-indirect :kind 3) -> (:OP DRAW-INDIRECT :COMMAND "vkCmdDrawIndexedIndirect" :COST 4 :FIXES (:KIND 3))
-(clear :aspects 1) -> (:OP CLEAR :COMMAND "vkCmdClearAttachments" :COST 4 :FIXES NIL)
+(draw-indirect :kind 3) -> (:OP DRAW-INDIRECT :COMMAND "vkCmdDrawIndexedIndirect" :COST 4 :FIXES (:KIND 3) :REQUIRES NIL)
+(clear :aspects 1) -> (:OP CLEAR :COMMAND "vkCmdClearAttachments" :COST 4 :FIXES NIL :REQUIRES NIL)
 (clear-masked :mask 7) -> (:OP CLEAR-MASKED :COMMAND NIL :HOST :PRESENTER)
 (flip) -> (:OP FLIP :COMMAND NIL :HOST :PRESENTER)
 quad-list -> triangle-list, indexed 1: (0 1 2 0 2 3 4 5 6 4 6 7)
