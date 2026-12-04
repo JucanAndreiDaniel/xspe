@@ -329,6 +329,9 @@ if(XSPE_ECL_ORACLE)
 endif()
 xspe_lower_test(sched ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched.lisp)
+# the watchdog's dump on the PS3 for a program built to livelock: each thread's state, wait, pc and last call
+xspe_lower_test(stallreport ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/stallreport.lisp)
 # the same programs in the host mode (src/sched/host.lisp): a host thread for
 # each PPU thread. No ECL oracle: the reference has no threads (src/sched/hosts.lisp).
 add_test(NAME lower_sched_host
