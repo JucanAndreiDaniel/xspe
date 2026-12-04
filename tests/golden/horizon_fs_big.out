@@ -1,0 +1,8 @@
+fs: the RomFS: made from romfs/, 43 folders, 4201 files, 253571 bytes
+kind 2, 43 folders, 4201 files, the tables 0x2D7B8 bytes, the data at 0x2D800, 0x3DE83 bytes in all
+romfs-read of the whole image: 0
+the header: 50 50 AC FC 4B0 5AC 41A4 4750 29068 2D800
+buckets: 43 for the folders, 4201 for the files
+folders walked: 43, found again by their hash chains: 42
+files: 4201 expected, 4201 found again by their hash chains, 4201 with the right bytes
+[exit 0]

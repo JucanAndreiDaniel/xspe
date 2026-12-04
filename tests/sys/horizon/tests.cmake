@@ -86,6 +86,9 @@ if(XSPE_SVC_LISP)
     # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
     xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/fs.lisp)
+    # a RomFS of more than 4096 files, its tables sized when the folder is read
+    xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+        ${hz_t}/fsbig.lisp)
 endif()
 # The committed interface table (src/sys/horizon/ipc/gen/ifaces.lisp) against
 # a fresh run of tools/swipcgen on the ScarletNX tree (cmake/horizon.cmake)
