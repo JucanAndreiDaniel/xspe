@@ -15,9 +15,11 @@
 ;;;;               clears it, as the PS1's), #x1F801074 I_MASK, #x1F801078
 ;;;;               I_CTRL (bit 0 lets the controller interrupt the CPU; a read
 ;;;;               gives it and clears it). The CPU's Cause.IP2 is
-;;;;               I_STAT & I_MASK /= 0 with I_CTRL set. Other registers read
-;;;;               0 and keep nothing: counted, and said at --log 1 (TODO:
-;;;;               DMA, timers, SIF, SIO2, SPU2, CDVD, each with its step)
+;;;;               I_STAT & I_MASK /= 0 with I_CTRL set. The DMA controller's
+;;;;               registers, kept (IOP-DMA-WRITE); the root counters
+;;;;               (iopcnt.lisp). Other registers read 0 and keep nothing:
+;;;;               counted, and said at --log 1 (TODO: SIF, SIO2, SPU2, CDVD,
+;;;;               each with its step)
 ;;;;   #x1FC00000  the boot ROM: absent (the kernel is HLE), reads 0
 ;;;;
 ;;;; Both CPUs use src/isa/mips's one bus: *IOP-BUS* (mem.lisp) is 1 while
@@ -147,6 +149,34 @@
         (say 1 "iop: a read of the register " (hex p 8) ", not modelled: it reads 0")))
   nil)
 
+;; the DMA controller's registers [PS2TEK] "IOP DMA": channels 0-6 at #x1F801080 (MADR, BCR, CHCR, TADR every 16
+;; bytes), DPCR #x1F8010F0, DICR #x1F8010F4; channels 7-12 at #x1F801500, DPCR2 #x1F801570, DICR2 #x1F801574,
+;; #x1F801578 and #x1F80157C; DPCR3 #x1F8015F0. Kept as written: no device takes a transfer yet (a started
+;; channel stays started, said once a channel at --log 1; SIO2 and the others with their steps)
+(declaim (type (simple-array (unsigned-byte 32) (65)) *iop-dma*)
+         (type (unsigned-byte 32) *iop-dma-said*))
+(defparameter *iop-dma* (make-array 65 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-dma-said* 0)
+
+(defun iop-dma-index (p)
+  "the register file's index of DMA register P, or 65 when P is none"
+  (declare (type (unsigned-byte 32) p))
+  (cond ((and (>= p #x1F801080) (< p #x1F801100)) (ash (- p #x1F801080) -2))
+        ((and (>= p #x1F801500) (< p #x1F801580)) (+ 32 (ash (- p #x1F801500) -2)))
+        ((= p #x1F8015F0) 64)
+        (t 65)))
+
+(defun iop-dma-write (i v)
+  (declare (type (unsigned-byte 32) i v))
+  (setf (aref *iop-dma* i) v)
+  ;; a CHCR with its start bit (24): channels 0-6 at words 2, 6 ... 26, 7-12 at 34, 38 ... 54
+  (when (and (logbitp 24 v) (= (logand i 3) 2) (/= i 30) (< i 64))
+    (let ((ch (if (< i 32) (ash i -2) (+ 7 (ash (- i 32) -2)))))
+      (unless (logbitp ch *iop-dma-said*)
+        (setq *iop-dma-said* (logior *iop-dma-said* (ash 1 ch)))
+        (say 1 "iop: DMA channel " (udec ch) " started: no device takes it yet, it stays started (said once)"))))
+  nil)
+
 (defun iop-io-read32 (p)
   "a word of the IOP's I/O register at physical P"
   (declare (type (unsigned-byte 32) p))
@@ -154,7 +184,10 @@
     (#x1F801070 *iop-istat*)
     (#x1F801074 *iop-imask*)
     (#x1F801078 (let ((v *iop-ictrl*)) (setq *iop-ictrl* 0) (iop-intc-update) v))
-    (t (iop-io-unmodelled p 0) 0)))
+    (t (let ((i (iop-dma-index p)) (c (icnt-index p)))
+         (cond ((< i 65) (aref *iop-dma* i))
+               ((< c 6) (icnt-read c (logand p 15)))
+               (t (iop-io-unmodelled p 0) 0))))))
 
 (defun iop-io-write32 (p v)
   "a word V to the IOP's I/O register at physical P"
@@ -163,7 +196,10 @@
     (#x1F801070 (setq *iop-istat* (logand *iop-istat* v)) (iop-intc-update))
     (#x1F801074 (setq *iop-imask* v) (iop-intc-update))
     (#x1F801078 (setq *iop-ictrl* (logand v 1)) (iop-intc-update))
-    (t (iop-io-unmodelled p 1)))
+    (t (let ((i (iop-dma-index p)) (c (icnt-index p)))
+         (cond ((< i 65) (iop-dma-write i v))
+               ((< c 6) (icnt-write c (logand p 15) v))
+               (t (iop-io-unmodelled p 1))))))
   nil)
 
 ;;; ---- traps and guest calls ---------------------------------------------------------------------
@@ -355,8 +391,10 @@
   (r3000a-reset *iop*)
   (setq *iop-istat* 0 *iop-imask* 0 *iop-ictrl* 0 *iop-cont-depth* 0 *iop-halt* 0 *iop-idle* 1
         *iop-intr-idle* 0 *iop-intr-lines* 0 *iop-insns* 0 *iop-intrs* 0 *iop-syscalls* 0
-        *iop-intr-nohandler* 0 *iop-intr-said* 0)
+        *iop-intr-nohandler* 0 *iop-intr-said* 0 *iop-dma-said* 0)
+  (dotimes (i 65) (setf (aref *iop-dma* i) 0))
   (dotimes (i 32) (setf (aref *iop-intr-func* i) 0))
+  (icnt-reset)
   ;; the exception vector, #x80000080: j #x1000; nop
   (iop-bus-write 32 #x80 (logior #x08000000 (ash +iop-trap-exception+ -2)))
   (iop-bus-write 32 #x84 0)
@@ -372,11 +410,11 @@
     (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) end))
     (setq *iop-bus* 1)
     (loop while (and (< *iop-cycles* end) (= *iop-halt* 0)) do
-      (when (>= *iop-cycles* *iop-next-wake*) (iop-intc-raise +iop-kernel-timer-line+))
+      (when (>= *iop-cycles* *icnt-next*) (icnt-due))
       (if (= *iop-idle* 1)
           (cond ((and (logbitp 0 *iop-ictrl*) (/= (logand *iop-istat* *iop-imask*) 0)) (iop-idle-interrupt))
                 ((/= (iop-best-ready) 0) (iop-schedule))
-                (t (setq *iop-cycles* (min end (max *iop-next-wake* (+ *iop-cycles* 1))))))
+                (t (setq *iop-cycles* (min end (max *icnt-next* (+ *iop-cycles* 1))))))
           (let ((pc (logand (mips-pc cpu) #x1FFFFFFF)))
             (if (and (>= pc +iop-trap-base+) (< pc +iop-trap-end+))
                 (iop-trap pc)

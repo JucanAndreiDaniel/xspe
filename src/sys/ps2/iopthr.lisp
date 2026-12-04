@@ -50,7 +50,7 @@
 (defconstant +tsw-delay+ 2)
 (defconstant +tsw-sema+ 3)
 (defconstant +tsw-evf+ 4)
-(defconstant +iop-kernel-timer-line+ 16)
+(defconstant +iop-kernel-timer-line+ 16)  ; counter 5's (iopcnt.lisp)
 (defconstant +iop-no-wake+ #xFFFFFFFFFFFFFFFF)
 (defconstant +ke-ok+ 0)
 (defconstant +ke-illegal-context+ -100)
@@ -79,7 +79,7 @@
          (type (simple-array (unsigned-byte 64) (128)) *ithr-wake*)
          (type (simple-array (unsigned-byte 32) (5120)) *iop-ctx*)
          (type (unsigned-byte 32) *iop-cur* *iop-seq-back* *iop-seq-front* *iop-in-intr*)
-         (type (unsigned-byte 64) *iop-cycles* *iop-next-wake*))
+         (type (unsigned-byte 64) *iop-cycles*))
 (defmacro defithr (name) `(defparameter ,name (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)))
 (defithr *ithr-status*) (defithr *ithr-prio*) (defithr *ithr-iprio*) (defithr *ithr-attr*) (defithr *ithr-option*)
 (defithr *ithr-entry*) (defithr *ithr-stack*) (defithr *ithr-ssize*) (defithr *ithr-gp*) (defithr *ithr-wtype*)
@@ -91,7 +91,6 @@
 (defparameter *iop-seq-front* #x7FFFFFFF) ; front ones down
 (defparameter *iop-in-intr* 0)           ; 1 while interrupt handlers run (QueryIntrContext)
 (defparameter *iop-cycles* 0)            ; the IOP's clock: its cycles since the reset
-(defparameter *iop-next-wake* +iop-no-wake+)
 
 ;; semaphores and event flags: 1 to 127
 (declaim (type (simple-array (unsigned-byte 32) (128)) *isem-used* *isem-count* *isem-max* *isem-init* *isem-attr*
@@ -103,8 +102,13 @@
   "no thread, semaphore or event flag; the kernel's timer line enabled"
   (dotimes (i +iop-thr-max+)
     (setf (aref *ithr-status* i) 0 (aref *isem-used* i) 0 (aref *ievf-used* i) 0))
-  (setq *iop-cur* 0 *iop-in-intr* 0 *iop-cycles* 0 *iop-next-wake* +iop-no-wake+
+  (setq *iop-cur* 0 *iop-in-intr* 0 *iop-cycles* 0
         *iop-seq-back* #x80000000 *iop-seq-front* #x7FFFFFFF)
+  ;; the kernel's counter, 5 (threadman's AllocHardTimer(1, 32, 1) at boot takes it, [PS2SDK] thcommon.c): the
+  ;; system clock, running free, its line at each target
+  (icnt-reset)
+  (icnt-write 5 4 #x50)
+  (iop-next-wake-update)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-kernel-timer-line+)))
   nil)
 
@@ -221,16 +225,23 @@
   (floor (* us 36864) 1000))
 
 (defun iop-next-wake-update ()
+  "the kernel's counter's target at the first delay's end (with none, a turn of the counter away)"
   (let ((w +iop-no-wake+))
     (declare (type (unsigned-byte 64) w))
     (loop for i from 1 below +iop-thr-max+ do
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+) (< (aref *ithr-wake* i) w))
         (setq w (aref *ithr-wake* i))))
-    (setq *iop-next-wake* w))
+    (icnt-sync 5)
+    (icnt-write 5 8 (wrap 32 (+ (aref *icnt-count* 5)
+                                (cond ((= w +iop-no-wake+) #xFFFFFFFF)
+                                      ((<= w *iop-cycles*) 1)
+                                      (t (min #xFFFFFFFF (- w *iop-cycles*))))))))
   nil)
 
 (defun iop-kernel-timer ()
-  "the kernel's timer interrupt: the threads whose delay is over become ready"
+  "the kernel's timer interrupt: the counter's status read (and so cleared, as threadman's handler does), the threads
+   whose delay is over ready"
+  (icnt-read 5 4)
   (loop for i from 1 below +iop-thr-max+ do
     (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+)
                (<= (aref *ithr-wake* i) *iop-cycles*))

@@ -19,4 +19,7 @@ iop: interrupt line 5 has no handler: acknowledged, nothing called (said once)
 ok a line with no handler: acknowledged, the mask kept, counted
 ok a handler returning 0: its line masked after it
 ok a handler returning 1: its line on again
+ok channel 11's MADR and BCR, DPCR2, channel 2's MADR: kept
+iop: DMA channel 11 started: no device takes it yet, it stays started (said once)
+ok channel 11 started with no device to take it: it stays started, said
 [exit 0]

@@ -30,6 +30,8 @@ xspe_eval_test(ps2_iopthr ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopthr.lisp)
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
 # LOADFILE's loads of a disc's modules on the IOP, beside the EE's clock
 xspe_eval_test(ps2_ioplf ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/ioplf.lisp)
+# the IOP's root counters through their registers
+xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)

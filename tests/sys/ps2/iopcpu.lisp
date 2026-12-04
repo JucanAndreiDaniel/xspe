@@ -17,7 +17,8 @@
 ;;;; Then: a function returning with a load in its delay slot gives the
 ;;;; loaded word; I_CTRL reads once and then 0, and without it a pending
 ;;;; line does not reach the CPU; a line with no handler is acknowledged,
-;;;; nothing called; a handler's 0 leaves its line masked, 1 puts it back.
+;;;; nothing called; a handler's 0 leaves its line masked, 1 puts it back;
+;;;; the DMA controller's registers keep what is written.
 
 (in-package :sys.ps2)
 
@@ -117,6 +118,14 @@
   (iop-intc-raise 3)
   (iop-run 50)
   (check "a handler returning 1: its line on again" (list *iop-istat* *iop-imask*) '(0 #x28))
+  ;; the DMA controller's registers, kept as written ([PS2TEK] "IOP DMA")
+  (iop-io-write32 #x1F801540 #x12345) (iop-io-write32 #x1F801544 #x40010) (iop-io-write32 #x1F801570 #x8000)
+  (iop-io-write32 #x1F8010A0 7)
+  (check "channel 11's MADR and BCR, DPCR2, channel 2's MADR: kept"
+         (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801570) (iop-io-read32 #x1F8010A0))
+         '(#x12345 #x40010 #x8000 7))
+  (iop-io-write32 #x1F801548 #x01000201)
+  (check "channel 11 started with no device to take it: it stays started, said" (iop-io-read32 #x1F801548) #x01000201)
   nil)
 
 (iopcpu-main)
