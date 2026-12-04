@@ -170,3 +170,21 @@
   (check "50 vblanks more in a second at 576" (- (r3 cpu) count0) 60050)
   (mem-write 8 config cell_video_out_resolution_720)
   (call cpu su (nid "cellVideoOutConfigure") cell_video_out_primary config 0 0))
+
+;;; the system's background music: never playing, enabled when the game says so
+(let ((cpu (make-cpu)) (su (hle-module "cellSysutil")) (st (+ *m* #x900)))
+  (call cpu su (nid "cellSysutilGetBgmPlaybackStatus") 0)
+  (check "bgm status: no buffer" (r3 cpu) cell_sysutil_bgmplayback_error_param)
+  (guest-fill st 36 #xEE)
+  (call cpu su (nid "cellSysutilGetBgmPlaybackStatus") st)
+  (check "bgm status: stopped, disabled"
+         (list (r3 cpu) (mem-read 8 st) (mem-read 8 (+ st 1)) (mem-read 64 (+ st 2)) (mem-read 8 (+ st 18))
+               (mem-read 8 (+ st 31)) (mem-read 8 (+ st 32)))
+         (list cell_ok 1 1 0 0 0 #xEE))
+  (call cpu su (nid "cellSysutilEnableBgmPlayback"))
+  (check "bgm enable" (r3 cpu) cell_ok)
+  (call cpu su (nid "cellSysutilGetBgmPlaybackStatus") st)
+  (check "bgm status: stopped, enabled" (list (mem-read 8 st) (mem-read 8 (+ st 1))) (list 1 0))
+  (call cpu su (nid "cellSysutilDisableBgmPlayback"))
+  (call cpu su (nid "cellSysutilGetBgmPlaybackStatus") st)
+  (check "bgm status: disabled again" (list (r3 cpu) (mem-read 8 st) (mem-read 8 (+ st 1))) (list cell_ok 1 1)))

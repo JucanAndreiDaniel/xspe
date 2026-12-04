@@ -45,10 +45,16 @@
 (defparameter *sysutil-cur-param* 0)
 (defparameter *sysutil-ret-lr* 0)
 
+;; 1 once the game lets the system's background music play over its own
+;; sound (cellSysutilEnableBgmPlayback)
+(declaim (type (unsigned-byte 32) *sysutil-bgm-enabled*))
+(defparameter *sysutil-bgm-enabled* 0)
+
 (defun sysutil-reset ()
   (dotimes (i 4) (setf (aref *sysutil-cb-func* i) 0 (aref *sysutil-cb-data* i) 0))
   (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-next-slot* 4 *sysutil-in-check* 0
-        *sysutil-cur-status* 0 *sysutil-cur-param* 0 *sysutil-ret-lr* 0))
+        *sysutil-cur-status* 0 *sysutil-cur-param* 0 *sysutil-ret-lr* 0
+        *sysutil-bgm-enabled* 0))
 
 ;; the platform's way in: queue an event (e.g. CELL_SYSUTIL_REQUEST_EXITGAME
 ;; when the window closes); -> 1, or 0 when the queue is full
@@ -177,9 +183,44 @@
              (progn (guest-fill buf bufsize 0) (guest-write-literal buf "User") cell_ok)))
         (t cell_einval)))
 
+;;; ---- the system's background music ------------------------------------------------
+;;;; A game may let the music the user chose in the system menu play in
+;;;; place of its own (enable), and asks what the player does. There is no
+;;;; system menu here, so nothing ever plays: the player's state is always
+;;;; STOP, and the enable state is what the game set last (disabled at the
+;;;; start). The status layout, the two state codes and the error follow
+;;;; RPCS3's Modules/cellSysutil.cpp and cellSysutil.h [RPCS3] (facts only).
+
+(defconstant cell_sysutil_bgmplayback_error_param #x8002B101)
+(defconstant cell_sysutil_bgmplayback_status_stop 1)
+(defconstant cell_sysutil_bgmplayback_status_enable 0)
+(defconstant cell_sysutil_bgmplayback_status_disable 1)
+
+(define-guest-struct cell-sysutil-bgm-playback-status
+  (player-state u8) (enable-state u8) (content-id u8 16) (current-fade-ratio u8) (reserved u8 13))
+
+(defhle "cellSysutil" "cellSysutilEnableBgmPlayback" ()
+  (setq *sysutil-bgm-enabled* 1)
+  cell_ok)
+
+(defhle "cellSysutil" "cellSysutilDisableBgmPlayback" ()
+  (setq *sysutil-bgm-enabled* 0)
+  cell_ok)
+
+(defhle "cellSysutil" "cellSysutilGetBgmPlaybackStatus" ((status u32))
+  (cond ((= status 0) cell_sysutil_bgmplayback_error_param)
+        (t (guest-fill status (guest-sizeof cell-sysutil-bgm-playback-status) 0)
+           (guest-set cell-sysutil-bgm-playback-status player-state status cell_sysutil_bgmplayback_status_stop)
+           (guest-set cell-sysutil-bgm-playback-status enable-state status
+                      (if (= *sysutil-bgm-enabled* 1)
+                          cell_sysutil_bgmplayback_status_enable
+                          cell_sysutil_bgmplayback_status_disable))
+           cell_ok)))
+
 ;; cellSysCache: game.lisp; cellSaveData: savedata.lisp; cellAudioOut: avconf.lisp; cellMsgDialog: msgdlg.lisp
 (defhle-todo "cellSysutil"
-  "cellSysutilEnableBgmPlayback" "cellSysutilDisableBgmPlayback" "cellSysutilGetBgmPlaybackStatus"
+  "cellSysutilEnableBgmPlaybackEx" "cellSysutilDisableBgmPlaybackEx" "cellSysutilGetBgmPlaybackStatus2"
+  "cellSysutilSetBgmPlaybackExtraParam"
   "cellOskDialogLoadAsync" "cellOskDialogUnloadAsync")
 
 ;;; ---- cellSysmodule: every library is HLE and always present -------------------------------

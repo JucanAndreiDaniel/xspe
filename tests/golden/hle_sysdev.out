@@ -52,4 +52,9 @@ ok 60000 vblanks in 1001 s
 ok 576 at 50 Hz
 ok 49 vblanks more a microsecond before the next second at 576
 ok 50 vblanks more in a second at 576
+ok bgm status: no buffer
+ok bgm status: stopped, disabled
+ok bgm enable
+ok bgm status: stopped, enabled
+ok bgm status: disabled again
 [exit 0]

@@ -1507,6 +1507,9 @@ code is never translated or copied. Cite the file and the commit.
     `Modules/cellGcmSys.cpp` (the mode kept, the IO space of 256 or 512
     MiB it names), `rpcs3/Emu/RSX/gcm_enums.h`
     (`CELL_GCM_SYSTEM_MODE_IOMAP_512MB`).
+  * the system's background music (src/sys/ps3/lv2/sysutil.lisp):
+    `Modules/cellSysutil.cpp`, `cellSysutil.h` (CellSysutilBgmPlaybackStatus,
+    the state codes, the states at the start).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes
