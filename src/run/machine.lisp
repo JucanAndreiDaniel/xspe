@@ -24,6 +24,9 @@
 ;;;;   (machine-loaded)          a state was loaded: settings again, host caches reset
 ;;;;   (machine-summary real-us) the "run:" lines
 ;;;;   (machine-peek address)    a guest word, for --peek
+;;;;   (machine-stall-dump)      the watchdog fired: every guest thread's
+;;;;                             state, for a run that goes on with no new
+;;;;                             frame
 ;;;;
 ;;;; Time: paced (the default) the virtual clock never runs ahead of real
 ;;;; time (pace.lisp); --deterministic runs on the virtual clock alone, the
@@ -45,7 +48,7 @@
 
 (declaim (type u32 *opt-image*)
          (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-log*
-               *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot*))
+               *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot* *opt-watchdog*))
 (defparameter *opt-image* arg-none)
 (defparameter *opt-headless* 0)
 (defparameter *opt-no-gpu* 0)
@@ -58,6 +61,7 @@
 (defparameter *opt-width* 0)           ; 0: the machine's (machine-size)
 (defparameter *opt-height* 0)
 (defparameter *opt-help* 0)
+(defparameter *opt-watchdog* 60)       ; seconds of running with no new frame; 0: no watchdog
 (defparameter *opt-shot* 0)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -77,6 +81,7 @@
       (:number "--width" *opt-width* "N" "the presenter's width")
       (:number "--height" *opt-height* "N" "the presenter's height")
       (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
+      (:number "--watchdog" *opt-watchdog* "S" "after S seconds of running with no new frame, every guest thread's state, once (default 60; 0: never)")
       (:flag "--shot" *opt-shot* "headless: at the end, the shown frame to kit-shot.ppm")
       (:flag "--help" *opt-help* "this text"))))
 
@@ -90,7 +95,7 @@
 ;;; Defined again by the machine's main.lisp: no direct calls.
 
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
-                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size
+                    machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
                     machine-before-load machine-state-check))
 
 (defun machine-boot () -1)
@@ -102,6 +107,10 @@
 (defun machine-status () (host-write-string "ok") (host-newline) nil)
 (defun machine-trace (frames) (declare (type u64 frames) (ignorable frames)) -1)
 (defun machine-loaded () nil)
+(defun machine-stall-dump ()
+  (host-write-string "run: watchdog: this machine shows no thread state")
+  (host-newline)
+  nil)
 (defun machine-before-load () nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
@@ -115,6 +124,32 @@
       (and (/= *opt-insns* 0) (>= (machine-insns) *opt-insns*))
       (= (present:present-poll) 1)))
 
+;;; ---- the watchdog --------------------------------------------------------------------------------
+;;; A run that goes on with no new frame (its guest threads run, livelocked, and show nothing) says once, after
+;;; --watchdog seconds of it, what every guest thread is doing (machine-stall-dump), and goes on; the summary
+;;; says it fired. The seconds are those the guest ran (machine-run): the control mode's pauses and the
+;;; pacer's sleeps do not count, and a guest that runs no instruction (stopped, or deadlocked) does not fire it.
+
+(declaim (type u64 *wd-frames* *wd-insns* *wd-run-us* *wd-fired-frame* *wd-fired-insns*) (type u8 *wd-fired*))
+(defparameter *wd-frames* 0 "the frames at the last new one")
+(defparameter *wd-insns* 0 "the instructions run at the last new frame")
+(defparameter *wd-run-us* 0 "microseconds of running since the last new frame")
+(defparameter *wd-fired* 0 "1: the watchdog fired (once a run)")
+(defparameter *wd-fired-frame* 0 "the frame it fired at")
+(defparameter *wd-fired-insns* 0 "the instructions run with no new frame when it fired")
+
+(defun watchdog-step (frames insns us)
+  "a machine-run of US real microseconds ended at FRAMES and INSNS -> T when the watchdog fires now"
+  (declare (type u64 frames insns us))
+  (if (/= frames *wd-frames*)
+      (progn (setq *wd-frames* frames *wd-insns* insns *wd-run-us* 0) nil)
+      (progn
+        (setq *wd-run-us* (wrap 64 (+ *wd-run-us* us)))
+        (when (and (/= *opt-watchdog* 0) (= *wd-fired* 0) (> insns *wd-insns*)
+                   (>= *wd-run-us* (wrap 64 (* *opt-watchdog* 1000000))))
+          (setq *wd-fired* 1 *wd-fired-frame* frames *wd-fired-insns* (- insns *wd-insns*))
+          t))))
+
 (defun run-loop ()
   "run until a limit or the end -> the last stop code"
   (pace-reset (machine-clock))
@@ -125,7 +160,13 @@
     (let ((until (if (= *opt-deterministic* 1)
                      #xFFFFFFFFFFFFFFFF
                      (progn (pace-wait (machine-clock)) (pace-limit)))))
-      (let ((stop (machine-run until)))
+      (let* ((t0 (host-real-usec)) (stop (machine-run until)))
+        (declare (type u64 t0))
+        (when (watchdog-step (machine-frames) (machine-insns) (wrap 64 (- (host-real-usec) t0)))
+          (say 0 "run: watchdog: " (udec *opt-watchdog*) " s of running with no new frame, at frame "
+               (udec *wd-fired-frame*) ", " (udec *wd-fired-insns*) " instructions run meanwhile; the guest's threads:")
+          (machine-stall-dump)
+          (say 0 "run: watchdog: the run goes on"))
         (unless (= stop +run-go+)
           (return stop))))))
 
@@ -204,6 +245,9 @@
     (when (= stop +run-exit+) (say 1 "run: the program ended"))
     (when (= stop +run-stopped+) (say 0 "run: stopped by signal " (dec (host-stop-requested))))
     (machine-summary real)
+    (unless (= *wd-fired* 0)
+      (say 0 "run: the watchdog fired at frame " (udec *wd-fired-frame*) ": " (udec *opt-watchdog*)
+           " s of running with no new frame (--watchdog), " (udec *wd-fired-insns*) " instructions run meanwhile"))
     ;; the control mode waits for its commands in real time, which no machine time stands for
     (when (and (= *opt-deterministic* 0) (= *opt-control* 0))
       (say-pace (wrap 64 (- (machine-clock) v0)) real))
