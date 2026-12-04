@@ -89,9 +89,7 @@ lsl-i-t1/2: proved
 lsr-i-t1: proved
 lsr-i-t1/2: proved
 uxtb-t1: proved
-uxtb-t1/2: proved
 uxth-t1: proved
-uxth-t1/2: proved
 ldr-i-t1: proved
 ldr-i-t2: proved
 ldr-l-t1: proved
@@ -116,6 +114,6 @@ cbnz-t1: proved
 it-t1: proved
 it-t1/2: proved
 it-t1/3: proved
-a32 -> x86-64: 157 coverings, 153 proved, 4 refuted, 0 unknown, 0 unsupported
-a32 -> x86-64: 84 proved only under the variant's register numbers
+a32 -> x86-64: 101 coverings, 101 proved, 0 refuted, 0 unknown, 0 unsupported
+a32 -> x86-64: 52 proved only under the variant's register numbers
 [exit 0]

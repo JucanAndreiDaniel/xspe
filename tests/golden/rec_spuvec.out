@@ -37,7 +37,6 @@ orbi: 3 of 3 same
 xori: 3 of 3 same
 xorhi: 3 of 3 same
 xorbi: 3 of 3 same
-orx: 3 of 3 same
 il: 3 of 3 same
 ilh: 3 of 3 same
 ilhu: 3 of 3 same
@@ -110,5 +109,5 @@ brz recompiled against brnz interpreted: differs
 store at 00800, no code there: 16 bytes stored, hook heard 1 (00800, 16), ran 2, pc 00108, next run
 store at 00800, code there: 16 bytes stored, hook heard 1 (00800, 16), ran 1, pc 00104, next not run
 store at 00C40, code there: 16 bytes stored, hook heard 1 (00C40, 16), ran 1, pc 00104, next not run
-covered by isel, no variant fits the scratch registers: 10 bg shufb cbd chd cwd cdd cbx chx cwx cdx
+covered by isel, no variant fits the scratch registers: 11 bg orx shufb cbd chd cwd cdd cbx chx cwx cdx
 failures: 0
