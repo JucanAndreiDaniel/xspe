@@ -274,6 +274,7 @@
   (sputhr-reset)
   (jc-reset)
   (csync-reset)
+  (random-reset)
   (sq-reset)
   (fsdir-reset) (game-reset) (audio-reset) (avconf-reset) (savedata-reset) (trophy-reset)
   (temperature-reset)

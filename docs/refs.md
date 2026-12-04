@@ -1315,6 +1315,15 @@ effects, rules) and short quotes, never their text as a whole.
   replacing it by a conditional or a loop. src/isel/gcnspvt.lisp
   ("structured control flow": the forms a compiler emits, without the
   movements).
+- **[SPLITMIX]** G. L. Steele Jr., D. Lea, C. H. Flood. Fast splittable
+  pseudorandom number generators. *Proc. 2014 ACM International Conference
+  on Object Oriented Programming Systems Languages & Applications (OOPSLA
+  '14)*, pp. 453-472, 2014. doi:10.1145/2660193.2660195. The SplitMix64
+  sequence (the increment 0x9E3779B97F4A7C15 and the two multipliers of its
+  mixing function); pages *(unverified)*, the constants checked against
+  the sequence's published first words from seed 0 (0xE220A8397B1DCDAF,
+  0x6E789E6AA1B965F4, 0x06C45D188009454F; tests/sys/ps3/lv2/libs.lisp). The
+  bytes of `sys_get_random_number` (src/sys/ps3/lv2/prx4user.lisp).
 
 ## Projects read as facts references
 
@@ -1491,6 +1500,9 @@ code is never translated or copied. Cite the file and the commit.
   * cellSync's mutex (src/sys/ps3/lv2/csync.lisp): `Modules/cellSync.h`
     (the two counters of CellSyncMutex), `Modules/cellSync.cpp` (the
     checks and codes, the lock by ticket).
+  * `sys_get_random_number`'s size limit (src/sys/ps3/lv2/prx4user.lisp):
+    `Modules/sysPrxForUser.cpp`, `sysPrxForUser.h`
+    (`RANDOM_NUMBER_MAX_SIZE`).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

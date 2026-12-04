@@ -50,4 +50,9 @@ ok pad init twice
 ok pad data
 ok pad 1 absent
 ok pad info
+ok random: more than 4096 bytes
+lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's date 1767225600000000 us (no console's generator to read)
+ok random: no bytes
+ok random: 20 bytes
+ok random: 4096 bytes, the sequence goes on
 [exit 0]

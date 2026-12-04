@@ -401,3 +401,42 @@
   "_sys_strcmp" "_sys_strncmp" "_sys_strcpy" "_sys_strncpy" "_sys_strcat"
   "sys_prx_stop_module" "sys_prx_unload_module"
   "sys_prx_register_library" "sys_prx_get_module_list")
+
+;;; ---- random numbers -----------------------------------------------------------------
+;;;; sys_get_random_number fills SIZE bytes, 4096 at most (CELL_EINVAL
+;;;; past it: RPCS3's Modules/sysPrxForUser.cpp and sysPrxForUser.h,
+;;;; RANDOM_NUMBER_MAX_SIZE [RPCS3], facts only), from LV2's generator.
+;;;; There is no console here: the bytes are a SplitMix64 sequence
+;;;; [SPLITMIX], its seed the guest's date at the first call, so that a
+;;;; run on the deterministic scheduler gets the same bytes each time.
+;;;; Said once.
+
+(defconstant random-number-max-size 4096)
+
+(declaim (type (unsigned-byte 64) *random-state*) (type (unsigned-byte 1) *random-seeded*))
+(defparameter *random-state* 0)
+(defparameter *random-seeded* 0)
+
+(defun random-reset () (setq *random-state* 0 *random-seeded* 0))
+
+(defun random-next ()
+  "the next 64 bits of the sequence"
+  (setq *random-state* (wrap 64 (+ *random-state* #x9E3779B97F4A7C15)))
+  (let* ((z *random-state*)
+         (z (wrap 64 (* (logxor z (ash z -30)) #xBF58476D1CE4E5B9)))
+         (z (wrap 64 (* (logxor z (ash z -27)) #x94D049BB133111EB))))
+    (declare (type (unsigned-byte 64) z))
+    (logxor z (ash z -31))))
+
+(defhle "sysPrxForUser" "sys_get_random_number" ((addr u32) (size u64))
+  (cond ((> size random-number-max-size) cell_einval)
+        (t (when (= *random-seeded* 0)
+             (setq *random-seeded* 1 *random-state* (wrap 64 (+ *clock-epoch* (clock-now))))
+             (lib:say 0 "lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's date "
+                      (udec *random-state*) " us (no console's generator to read)"))
+           (let ((word 0))
+             (declare (type (unsigned-byte 64) word))
+             (dotimes (i size)
+               (when (= (logand i 7) 0) (setq word (random-next)))
+               (mem-write 8 (+ addr i) (ldb (byte 8 0) (ash word (- (* 8 (logand i 7))))))))
+           cell_ok)))

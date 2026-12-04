@@ -180,7 +180,8 @@ one mapping of a memory object at a time), 348, 349, 352, 403;
 165, 170-173, 177, 178, 185, 186, 191, 192 (SPU thread groups); 480, 481 (PRX modules);
 the scheduler; sysPrxForUser TLS, lwmutex, lwcond, spinlocks, thread
 create/exit/get_id/once/atexit, process exit, exitspawn (ends the
-process), system time, `_sys_memset/memcpy/strlen`; cellSysutil callbacks (delivered
+process), system time, `_sys_memset/memcpy/strlen`, `sys_get_random_number`
+(a SplitMix64 sequence seeded with the guest's date, said once); cellSysutil callbacks (delivered
 by tail calls that re-enter the checker) and system params; cellSysmodule; cellSync's mutex;
 cellVideoOut state/resolution/configure; cellPad init/data/info2; cellGcmSys
 (the RSX's driver: init, IO map, labels and reports, the command buffer

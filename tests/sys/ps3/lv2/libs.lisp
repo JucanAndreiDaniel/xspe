@@ -152,3 +152,20 @@
   (check "pad 1 absent" (r3 cpu) cell_pad_error_no_device)
   (call cpu io (nid "cellPadGetInfo2") p)
   (check "pad info" (list (mem-read 32 p) (mem-read 32 (+ p 4)) (mem-read 32 (+ p 12))) (list 7 1 1)))
+
+;;; sys_get_random_number: 4096 bytes at most, a SplitMix64 sequence's words, low byte first
+(let ((cpu (make-cpu)) (px (hle-module "sysPrxForUser")) (buf (+ *m* #xA00)))
+  (guest-fill buf 64 #x55)
+  (call cpu px (nid "sys_get_random_number") buf 4097)
+  (check "random: more than 4096 bytes" (list (r3 cpu) (mem-read 8 buf)) (list cell_einval #x55))
+  (call cpu px (nid "sys_get_random_number") buf 0)
+  (check "random: no bytes" (list (r3 cpu) (mem-read 8 buf)) (list cell_ok #x55))
+  ;; the seed is the guest's date; from seed 0 the sequence is the published one
+  (setq *random-state* 0)
+  (call cpu px (nid "sys_get_random_number") buf 20)
+  (check "random: 20 bytes"
+         (list (r3 cpu) (hexs (mem-read 32 buf)) (hexs (mem-read 32 (+ buf 4))) (hexs (mem-read 32 (+ buf 8)))
+               (hexs (mem-read 32 (+ buf 12))) (hexs (mem-read 32 (+ buf 16))) (mem-read 8 (+ buf 20)))
+         (list cell_ok "AFCD1D7B" "39A820E2" "F465B9A1" "6A9E786E" "4F450980" #x55))
+  (call cpu px (nid "sys_get_random_number") buf 4096)
+  (check "random: 4096 bytes, the sequence goes on" (list (r3 cpu) (hexs (mem-read 32 buf))) (list cell_ok "EC814C72")))
