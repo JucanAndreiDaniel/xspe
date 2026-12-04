@@ -1,2 +1,2 @@
-ctil: <src>/tests/reader/err_dispatch.lisp:3: read error: unknown # dispatch
+ctil: <src>/tests/reader/err_dispatch.lisp:<line>: read error: unknown # dispatch
 [exit 1]

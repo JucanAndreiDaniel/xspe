@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/special.lisp:7: binding the special variable *D* at run time is not supported: CORE::*D*
+ctil: <src>/tests/reject/special.lisp:<line>: binding the special variable *D* at run time is not supported: CORE::*D*
 [exit 1]

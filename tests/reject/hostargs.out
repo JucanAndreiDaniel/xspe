@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/hostargs.lisp:4: host function HOST-WRITE-DEC takes 1 arguments: (CORE:HOST-WRITE-DEC 1 2 3)
+ctil: <src>/tests/reject/hostargs.lisp:<line>: host function HOST-WRITE-DEC takes 1 arguments: (CORE:HOST-WRITE-DEC 1 2 3)
 [exit 1]

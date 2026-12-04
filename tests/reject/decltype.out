@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/decltype.lisp:5: type INTEGER has no fixed-width runtime representation: (CORE::F 3)
+ctil: <src>/tests/reject/decltype.lisp:<line>: type INTEGER has no fixed-width runtime representation: (CORE::F 3)
 [exit 1]

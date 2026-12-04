@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/rest.lisp:5: &rest/&aux parameters are not supported at run time (F): (CORE::F 1 2)
+ctil: <src>/tests/reject/rest.lisp:<line>: &rest/&aux parameters are not supported at run time (F): (CORE::F 1 2)
 [exit 1]

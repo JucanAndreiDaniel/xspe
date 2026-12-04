@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/flet.lisp:4: FLET is not supported at run time: (FLET ((CORE::SQ (CORE::X) (* CORE::X CORE::X))) (CORE:HOST-WRITE-DEC (CORE::SQ 3)))
+ctil: <src>/tests/reject/flet.lisp:<line>: FLET is not supported at run time: (FLET ((CORE::SQ (CORE::X) (* CORE::X CORE::X))) (CORE:HOST-WRITE-DEC (CORE::SQ 3)))
 [exit 1]

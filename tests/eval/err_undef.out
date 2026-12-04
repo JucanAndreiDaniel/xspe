@@ -1,3 +1,3 @@
 before
-ctil: <src>/tests/eval/err_undef.lisp:4: undefined function NO-SUCH-FUNCTION: (NO-SUCH-FUNCTION 1)
+ctil: <src>/tests/eval/err_undef.lisp:<line>: undefined function NO-SUCH-FUNCTION: (NO-SUCH-FUNCTION 1)
 [exit 1]

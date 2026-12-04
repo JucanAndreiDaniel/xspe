@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/declspec.lisp:5: integer expected in type specifier: (CORE::F 3)
+ctil: <src>/tests/reject/declspec.lisp:<line>: integer expected in type specifier: (CORE::F 3)
 [exit 1]

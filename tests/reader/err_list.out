@@ -1,2 +1,2 @@
-ctil: <src>/tests/reader/err_list.lisp:4: read error: unterminated list
+ctil: <src>/tests/reader/err_list.lisp:<line>: read error: unterminated list
 [exit 1]

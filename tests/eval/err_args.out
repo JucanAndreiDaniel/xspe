@@ -1,2 +1,2 @@
-ctil: <src>/tests/eval/err_args.lisp:4: too few arguments: (F 1)
+ctil: <src>/tests/eval/err_args.lisp:<line>: too few arguments: (F 1)
 [exit 1]

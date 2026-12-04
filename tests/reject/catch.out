@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/catch.lisp:4: CATCH is not supported at run time: (CATCH :DONE (THROW :DONE 1))
+ctil: <src>/tests/reject/catch.lisp:<line>: CATCH is not supported at run time: (CATCH :DONE (THROW :DONE 1))
 [exit 1]

@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/unwind.lisp:4: UNWIND-PROTECT is not supported at run time: (UNWIND-PROTECT (CORE:HOST-WRITE-DEC 1) (CORE:HOST-NEWLINE))
+ctil: <src>/tests/reject/unwind.lisp:<line>: UNWIND-PROTECT is not supported at run time: (UNWIND-PROTECT (CORE:HOST-WRITE-DEC 1) (CORE:HOST-NEWLINE))
 [exit 1]

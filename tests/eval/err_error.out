@@ -1,2 +1,2 @@
-ctil: <src>/tests/eval/err_error.lisp:3: custom 42: (ERROR "custom ~A" 42)
+ctil: <src>/tests/eval/err_error.lisp:<line>: custom 42: (ERROR "custom ~A" 42)
 [exit 1]

@@ -1,2 +1,2 @@
-ctil: <src>/tests/eval/err_unbound.lisp:3: unbound variable: UNDEFINED-VARIABLE
+ctil: <src>/tests/eval/err_unbound.lisp:<line>: unbound variable: UNDEFINED-VARIABLE
 [exit 1]

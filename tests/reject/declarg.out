@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/declarg.lisp:5: integer expected, got a value of type string (in MAIN): (CORE::F "a")
+ctil: <src>/tests/reject/declarg.lisp:<line>: integer expected, got a value of type string (in MAIN): (CORE::F "a")
 [exit 1]

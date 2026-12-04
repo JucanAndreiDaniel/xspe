@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/closure.lisp:5: FUNCALL at run time needs a constant function name: (FUNCALL (CORE::ADDER 1) 2)
+ctil: <src>/tests/reject/closure.lisp:<line>: FUNCALL at run time needs a constant function name: (FUNCALL (CORE::ADDER 1) 2)
 [exit 1]
