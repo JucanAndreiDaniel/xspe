@@ -80,29 +80,35 @@
           (not (null (find :affine hits-aff :key #'third)))))
 
 ;; 4. SAT-hole CEGIS (SYNTH-SAT-HOLES)
-(multiple-value-bind (f1 h1 i1)
-    (synth-sat-holes '(+ (ash x 3) x 17)
-                     '(+ (* x (:hole a 16)) (:hole b 16))
-                     '((x . 16)) 16)
-  (declare (ignore i1))
-  (format t "sat-holes affine 9x+17: ~A (a=~D b=~D)~%"
-          (not (null f1)) (cdr (assoc 'a h1)) (cdr (assoc 'b h1))))
+(flet ((hole-val (h key)
+         (if (consp h) (cdr (assoc key h)) h)))
+  (multiple-value-bind (f1 h1 i1)
+      (synth-sat-holes '(+ (ash x 3) x 17)
+                       '(+ (* x (:hole a 16)) (:hole b 16))
+                       '((x . 16)) 16)
+    (declare (ignore i1))
+    (format t "sat-holes affine 9x+17: ~A (a=~A b=~A)~%"
+            (not (null f1)) (hole-val h1 'a) (hole-val h1 'b)))
 
-(multiple-value-bind (f2 h2 i2)
-    (synth-sat-holes '(logior (logand x 15) (logand y 240))
-                     '(logior (logand x (:hole m0 8)) (logand y (:hole m1 8)))
-                     '((x . 8) (y . 8)) 8)
-  (declare (ignore i2))
-  (format t "sat-holes bit-blend: ~A (m0=~D m1=~D)~%"
-          (not (null f2)) (cdr (assoc 'm0 h2)) (cdr (assoc 'm1 h2))))
+  (multiple-value-bind (f2 h2 i2)
+      (synth-sat-holes '(logior (logand x 15) (logand y 240))
+                       '(logior (logand x (:hole m0 8)) (logand y (:hole m1 8)))
+                       '((x . 8) (y . 8)) 8)
+    (declare (ignore i2))
+    (format t "sat-holes bit-blend: ~A (m0=~A m1=~A)~%"
+            (not (null f2)) (hole-val h2 'm0) (hole-val h2 'm1)))
 
-(multiple-value-bind (f3 h3 i3)
-    (synth-sat-holes '(truncate x 3)
-                     '(ash (* x (:hole m 17)) -17)
-                     '((x . 16)) 16)
-  (declare (ignore i3))
-  (format t "sat-holes magic udiv16/3: ~A (m=~D)~%"
-          (not (null f3)) (cdr (assoc 'm h3))))
+  ;; SAT finds m=43691 on iteration 1, but proving 16-bit restoring division
+  ;; (truncate x 3) equal to (ash (* x 43691) -17) over all 2^16 inputs needs
+  ;; more than the default 50000 CDCL conflicts (proves at 100000).
+  (multiple-value-bind (f3 h3 i3)
+      (synth-sat-holes '(truncate x 3)
+                       '(ash (* x (:hole m 17)) -17)
+                       '((x . 16)) 16
+                       :verify-budget 100000)
+    (declare (ignore i3))
+    (format t "sat-holes magic udiv16/3: ~A (m=~A)~%"
+            (not (null f3)) (hole-val h3 'm))))
 
 ;; Sketch that passes all 4 initial points (0, 1, 255, 128) with k=0 but fails at x=7:
 ;; must be refuted by PROVE-SAME and rejected as :UNSAT!
