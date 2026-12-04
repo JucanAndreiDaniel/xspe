@@ -2,6 +2,6 @@ rules infer: cands > 0 (T), proved > 0 (T), derived >= 0 (T)
 rules re-verify SAT: 0 unproved
 rules refute false: T
 p2 ppu sample: checked > 0 (T), lost 0, dearer 0, improved > 0 (T)
-p2 andc selects ANDN: T
+p2 e-graph extracts rs & ~rb as ANDN: T
 p2 ppu sample SAT proved: 0 unproved
 [exit 0]
