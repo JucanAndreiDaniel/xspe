@@ -50,6 +50,9 @@
 (defparameter *iop-modules* 0)            ; modules "loaded"
 (defparameter *iop-calls* 0)
 (defparameter *iop-unknown* 0)
+(declaim (type (unsigned-byte 32) *iop-bind-none* *iop-bind-none-sid*))
+(defparameter *iop-bind-none* 0)          ; binds answered none, and the first such server
+(defparameter *iop-bind-none-sid* 0)
 (declaim (type (unsigned-byte 32) *iop-fileio-version* *fio-reply* *fio-said*))
 (defparameter *iop-fileio-version* 1000)  ; FILEIO's version: the console's own modules' (Play!'s default),
                                           ; or the one in the image an IOP reset loaded
@@ -234,6 +237,16 @@
       (sif-rend p cid 0 0)))
   nil)
 
+(defun iop-bind-none (sid)
+  "a bind of SID, a server no one stands for: counted, the first said"
+  (declare (type (unsigned-byte 32) sid))
+  (setq *iop-bind-none* (+ *iop-bind-none* 1))
+  (when (= *iop-bind-none* 1)
+    (setq *iop-bind-none-sid* sid)
+    (say 0 "iop: a bind of server " (hex sid 8) ", which no module registered and the HLE does not stand for: "
+         "none, and the EE binds again (said once, counted)"))
+  nil)
+
 (defun iop-hle-server-p (sid)
   "is SID one of the HLE's servers (IOP-RPC): fileio, the heap, loadfile, cdvdfsv's, mcserv, padman's"
   (declare (type (unsigned-byte 32) sid))
@@ -256,7 +269,9 @@
          (declare (type (signed-byte 32) srv))
          (when (>= *kern-log* 1) (say 0 "sif: bind " (hex sid 8)))
          (cond ((>= srv 0) (sif-rend p cid (aref *srv-sd* srv) (aref *srv-buf* srv)))  ; a module's (iopsif.lisp)
-               ((and (= *iop-lle-on* 1) (not (iop-hle-server-p sid))) (sif-rend p cid 0 0)) ; none yet: try again
+               ;; no module registered it and the HLE does not stand for it: none, and the EE's library binds
+               ;; again later
+               ((not (iop-hle-server-p sid)) (iop-bind-none sid) (sif-rend p cid 0 0))
                (t (sif-rend p cid (logxor sid +rpc-xor+) +rpc-recv+)))))
       (#x8000000A
        (let ((srv (iop-server-of-sd (ram-read32 (+ p 52)))))

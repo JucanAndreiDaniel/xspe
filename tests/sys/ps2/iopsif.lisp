@@ -8,7 +8,7 @@
 ;;;; to the EE with sceSifSetDma and a command #x80000020 with sceSifSendCmd.
 ;;;; The test is the EE's side, through the packets of iop.lisp's
 ;;;; SIF-COMMAND:
-;;;;  - with modules running here, a bind of a server no one registered is
+;;;;  - before and after modules run here, a bind of a server no one registered is
 ;;;;    answered with none, a bind of #x12345 with its sd and buffer, a bind
 ;;;;    of FILEIO still by the HLE;
 ;;;;  - calls sent before the IOP runs (one, then three) are answered in order: each one's
@@ -73,7 +73,7 @@
   (stage-reset)
   (iop-cpu-reset)
   (iop-kernel-reset)
-  (setq *kern-log* 0 *sifq-head* 0 *sifq-tail* 0)
+  (setq *kern-log* 0 *sifq-head* 0 *sifq-tail* 0 *iop-bind-none* 0)
   (multiple-value-bind (words relocs labels) (irx-assemble *sif-items*)
     (let* ((v (make-irx words #() (* 4 (length words)) relocs "testS" #x0101))
            (id (iop-load-module #x100000 (put-file v #x100000)))
@@ -87,10 +87,14 @@
                "sent by sifman!")
         (check "sifcmd's command queued: 16 bytes, its cid" (subseq (sif-packet 0) 0 3) '(16 0 #x80000020))
         (check "the server waits in its loop" (list (iop-server-of-sid #x12345) *iop-idle*) '(0 1))
-        (setq *iop-lle-on* 1)
         ;; binds: (header, packet address, rpc id, client, sid)
+        (send-packet (list 36 0 #x80000009 0 #x11 #x40000 #x22 #x33 #x998))
+        (check "before LOADFILE ran a module, a bind of no one's server: none" (subseq (sif-packet 0) 8 11)
+               '(#x80000009 0 0))
+        (setq *iop-lle-on* 1)
         (send-packet (list 36 0 #x80000009 0 #x11 #x40000 #x22 #x33 #x999))
         (check "a bind of no one's server: none" (subseq (sif-packet 0) 8 11) '(#x80000009 0 0))
+        (check "counted, the first's server kept for the summary" (list *iop-bind-none* *iop-bind-none-sid*) '(2 #x998))
         (send-packet (list 36 0 #x80000009 0 #x11 #x40000 #x22 #x33 #x12345))
         (check "a bind of the module's: its sd and buffer" (subseq (sif-packet 0) 8 11)
                (list #x80000009 (lab 'sd) (lab 'rbuf)))

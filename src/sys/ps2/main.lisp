@@ -89,6 +89,9 @@
              (text sys.ps2::*iop-last-module* sys.ps2::*iop-last-module-len*)))
     (unless (= sys.ps2::*iop-calls* 0)
       (say 0 "run: iop last call: server " (hex sys.ps2::*iop-last-sid* 8) " function " (hex sys.ps2::*iop-last-fn* 8)))
+    (unless (= sys.ps2::*iop-bind-none* 0)
+      (say 0 "run: iop binds answered none " (udec sys.ps2::*iop-bind-none*) ", the first of server "
+           (hex sys.ps2::*iop-bind-none-sid* 8)))
     (host-write-string "run: virtual ")
     (say-hundredths (floor (* (clock-usec) 100) 1000000))
     (host-write-string " s, real ")

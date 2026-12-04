@@ -28,7 +28,7 @@
 (defconstant +tsw-rpc+ 8)
 
 (declaim (type (unsigned-byte 8) *iop-lle-on*))
-(defparameter *iop-lle-on* 0)             ; 1: IOP modules run here (binds of unknown servers wait for them)
+(defparameter *iop-lle-on* 0)             ; 1: IOP modules run here
 
 ;; servers: sd (IOP), sid, func, buf, the queue's index
 (declaim (type (simple-array (unsigned-byte 32) (64)) *srv-sd* *srv-sid* *srv-func* *srv-buf* *srv-q*)
