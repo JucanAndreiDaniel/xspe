@@ -1471,6 +1471,7 @@ uint8_t CTIL_N(host_rec_lock)(void)
 void CTIL_N(host_rec_unlock)(void) { pthread_mutex_unlock(&rec_lock); }
 
 __thread struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
+__thread struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
 static struct CTIL_N(rec_counts) *rec_counts_all; /* every thread's that counted and runs */
 static uint64_t rec_counts_gone[REC_COUNTS];       /* those of the threads that ended */
 static pthread_mutex_t rec_counts_lock = PTHREAD_MUTEX_INITIALIZER;

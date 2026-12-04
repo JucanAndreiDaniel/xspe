@@ -1,2 +1,2 @@
-ctil: <src>/src/rec/lcode.lisp:76: define-local-code: ISA.SPU:SPU runs 8 instances (the machine's), its table has 6 (:instances): (ERROR "define-local-code: ~S runs ~D instances (the machine's), its table has ~D (~A)" ISA MACHINE INSTANCES FROM)
+ctil: <src>/src/rec/lcode.lisp:116: define-local-code: ISA.SPU:SPU runs 8 instances (the machine's), its table has 6 (:instances): (ERROR "define-local-code: ~S runs ~D instances (the machine's), its table has ~D (~A)" ISA MACHINE INSTANCES FROM)
 [exit 1]

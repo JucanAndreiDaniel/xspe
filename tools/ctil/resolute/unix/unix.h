@@ -135,6 +135,31 @@ struct CTIL_N(rec_counts) {
 extern __thread struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
 void CTIL_N(rec_counts_join)(void);
 uint64_t CTIL_N(host_rec_count)(uint32_t k);
+/* a local code table (src/rec/lcode.lisp): its tags as the block table's, and
+ * this host thread's armed instance (stored + 1, so 0 is none: +lcode-none+)
+ * and its mark to leave the block */
+static inline uint32_t CTIL_N(host_lcode_tag)(const uint32_t *tags, uint32_t i)
+{
+	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
+}
+static inline void CTIL_N(host_lcode_tag_set)(uint32_t *tags, uint32_t i, uint32_t v)
+{
+	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
+}
+struct CTIL_N(lcode_thread) {
+	uint32_t unit_1; /* the armed instance + 1, 0: none */
+	uint8_t leave;
+};
+extern __thread struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
+static inline uint32_t CTIL_N(host_lcode_unit)(void) { return CTIL_N(lcode_mine).unit_1 - 1u; }
+static inline void CTIL_N(host_lcode_arm)(uint32_t inst)
+{
+	CTIL_N(lcode_mine).unit_1 = inst + 1u;
+	CTIL_N(lcode_mine).leave = 0;
+}
+static inline uint8_t CTIL_N(host_lcode_leave)(void) { return CTIL_N(lcode_mine).leave; }
+static inline void CTIL_N(host_lcode_leave_set)(uint8_t v) { CTIL_N(lcode_mine).leave = v; }
+
 /* only this thread writes its counters: a plain add, stored whole for the summing reader */
 static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
 {

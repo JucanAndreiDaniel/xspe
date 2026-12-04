@@ -105,5 +105,7 @@ add_test(NAME rec_bench
 # blocks of code in a guest's own memory (lcode.lisp), found by content, on
 # SPU local stores: jobs loaded over each other, writes told and not told
 xspe_lower_run(rec_lcode rec_lcode ${rec_lisp} ${rec_t}/lcode.lisp)
+# the same table found, filled and written by four host threads at once
+xspe_lower_run(rec_lcode_threads rec_lcode_threads ${rec_lisp} ${rec_t}/lcodethreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach ${rec_lisp} ${rec_t}/lcodemach.lisp)
