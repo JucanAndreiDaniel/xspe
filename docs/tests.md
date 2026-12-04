@@ -105,35 +105,47 @@ cross-checks, with the label `oracle`:
   `cost_regen`, which also needs `-DXSPE_UCAS_DIR`) is checked against its generator when
   the inputs are available (`-DXSPE_REGEN=ON`, inputs from `cpmfile.json`;
   `CPM_SOURCE_CACHE` may point at an existing cache).
-* **The real disc** (`rec_disc`, `-DXSPE_TEST_DISC=<image>`, skipped when
-  absent) boots it in the lowered program, interpreted and recompiled, and
-  requires both runs to end alike. `rec_bench` prints the recompiler's speed.
+* `rec_bench` prints the recompiler's speed.
+* **Inputs git never holds** (a disc, a ROM, a suite's checkout) are named by a variable
+  (`tests/input.cmake`): empty, what needs it is left out and configure says so; a path
+  that does not exist stops configure, naming the variable and its value. Nothing is
+  skipped at run time for a missing input.
 * **Vulkan** (`vk_layout`, `vk_resolute`, `present_gpu`, `present_sdl3`)
   run where the headers, the library or a device are found.
 * **PS3 autotests** (`tests/sys/ps3/auto/`, `auto_<name>`, label `auto`) boot the prebuilt programs of a
-  [ps3autotests](https://github.com/AlexAltea/ps3autotests) checkout
-  (`-DXSPE_AUTOTESTS=<dir>`, default `~/ps3autotests`, skipped when absent)
+  [RPCS3/ps3autotests](https://github.com/RPCS3/ps3autotests) checkout
+  (`-DXSPE_AUTOTESTS=<dir>`; the fork with `tests/rsx` and `lv2/sys_semaphore`)
   in the emulator binary (`--no-gpu --deterministic`, [run.md](run.md)) and
   compare their TTY output or `/app_home/output.txt` with the `.expected` of
   a real PS3, as its `run-tests.py` does. A run leaves `log.txt`, `tty.log`,
   the files written (`fs/`) and, on a mismatch, `got.txt` in
   `build/tests/auto/<name>/`. Known failures are listed, with the reason, in
   `tests/sys/ps3/auto/tests.cmake`.
-* **The disc in the binary** (`kit_disc`, label `disc`): the binary boots
-  `XSPE_TEST_DISC` (GTA San Andreas) headless and deterministic for 120
-  flips and requires 100 at least, with no call of an unknown import or of
-  an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`; the
-  frames stay in `build/tests/kit_disc/frames`).
+The autotests run the `kit` target ([run.md](run.md)), which `cmake --build
+build` builds with everything else.
 
-The autotests and `kit_disc` run the `kit` target ([run.md](run.md)),
-which `cmake --build build` builds with everything else.
+## Game runs
+
+A run of a real disc or ROM is not a test: the suite runs anywhere from the repository
+alone. Each is a build target, `gamerun_<name>`, registered when its image is given
+(`tests/input.cmake`), run with `cmake --build build --target gamerun_<name>`:
+
+* `gamerun_kit_disc`: the binary boots `XSPE_TEST_DISC` headless and deterministic for
+  120 flips and requires 100 at least, with no call of an unknown import or of an HLE
+  function without a body (`tests/sys/ps3/loader/kitdisc.cmake`; the frames stay in
+  `build/tests/kit_disc/frames`).
+* `gamerun_rec_disc`: the same image in the lowered program, interpreted and recompiled;
+  both runs must end alike.
+* `gamerun_ps1_disc`, `gamerun_ps1_game`, `gamerun_ps1_game_raster` (`XSPE_TEST_PS1_CUE`),
+  `gamerun_ps2_disc`, `gamerun_ps2_disc_3d` (`XSPE_TEST_PS2_DISC`) and `gamerun_n64_rom`
+  (`XSPE_TEST_N64_ROM`): frame hashes against their files, as below.
 
 * **Another machine's build** (`-DXSPE_MACHINE=ps1`) runs its own tests
   besides the ISAs' and the core's: tests/sys/ps1 (`ps1_dev`, the MDEC
-  against xps1emu's `ps1_mdecdiff`, and with the disc `ps1_disc` and
-  `ps1_game`, which boot Vib-Ribbon in that build's binary and compare
-  frame hashes; label `disc`). The PS3's machine tests (lv2, loader,
-  `kit_disc`, the autotests) and the presenter's are left out of it. The
+  against xps1emu's `ps1_mdecdiff`; the game runs `gamerun_ps1_disc` and
+  `gamerun_ps1_game` boot Vib-Ribbon in that build's binary and compare
+  frame hashes). The PS3's machine tests (lv2, loader, the autotests) and
+  the presenter's are left out of it. The
   GPU's tests (`psxgpu_cmd`, `psxgpu_rastdiff` against xps1emu's
   rasterizer) are an ISA's and run in every build.
   A PS5 build (`-DXSPE_MACHINE=ps5`) runs tests/sys/ps5's `ps5_load`:

@@ -203,7 +203,7 @@ CPU.
 `x86_cost`, `spirv_cost` ...) pin `znver4`, `gt1030` and a CPU with every
 feature (`src/isa/x86/hostall.lisp`), so their output does not change with
 the machine. The tests that run the recompiled code (`rec_diff`, `rec_bench`,
-`rec_disc`) use the build's own selection, as the kit does.
+`gamerun_rec_disc`) use the build's own selection, as the kit does.
 
 ## Where the numbers come from
 

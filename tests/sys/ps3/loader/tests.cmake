@@ -9,13 +9,14 @@ foreach(t crypto elf self iso)
 endforeach()
 
 # The real disc, when there is one: the emulator binary boots it headless
-# and runs it to its frame loop (kit_disc: kitdisc.cmake). -DXSPE_TEST_DISC=<image>
+# and runs it to its frame loop: the game run gamerun_kit_disc (kitdisc.cmake),
+# not a test, so the suite runs anywhere. -DXSPE_TEST_DISC=<image>
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
-xspe_test_input(XSPE_TEST_DISC FILEPATH "a PS3 disc image the kit_disc and rec_disc tests boot" kit_disc)
+xspe_test_input(XSPE_TEST_DISC FILEPATH "a PS3 disc image the game runs gamerun_kit_disc and gamerun_rec_disc boot" gamerun_kit_disc)
 if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND XSPE_TEST_DISC_GIVEN)
-    add_test(NAME kit_disc
+    add_custom_target(gamerun_kit_disc
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_DISC}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/kit_disc -DFRAMES=120 -DMIN_FLIPS=100
-            -P ${ldr_tests}/kitdisc.cmake)
-    set_tests_properties(kit_disc PROPERTIES TIMEOUT 900 LABELS disc RUN_SERIAL TRUE)
+            -P ${ldr_tests}/kitdisc.cmake
+        DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
 endif()

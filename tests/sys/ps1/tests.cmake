@@ -27,28 +27,26 @@ if(XSPE_MACHINE STREQUAL "ps1")
     endif()
 
     include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
-    xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the tests ps1_disc, ps1_game and ps1_game_raster (golden: Vib-Ribbon (Europe)'s frames)" ps1_disc ps1_game ps1_game_raster)
+    xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the game runs gamerun_ps1_disc, gamerun_ps1_game and gamerun_ps1_game_raster (their hashes: Vib-Ribbon (Europe)'s frames)" gamerun_ps1_disc gamerun_ps1_game gamerun_ps1_game_raster)
     if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_PS1_CUE_GIVEN)
-        add_test(NAME ps1_disc
+        add_custom_target(gamerun_ps1_disc
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_PS1_CUE}"
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_disc.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_disc
-                -DFRAMES=1000 -DEVERY=100 ${xspe_golden_args} -P ${ps1_t}/boot.cmake)
-        set_tests_properties(ps1_disc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 600 LABELS "disc;golden")
+                -DFRAMES=1000 -DEVERY=100 ${xspe_golden_args} -P ${ps1_t}/boot.cmake
+            DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
         # into the game: the menus by a pad script, the first stage (CD-DA
         # playing, the SPU's capture buffers feeding the level generator)
-        add_test(NAME ps1_game
+        add_custom_target(gamerun_ps1_game
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_PS1_CUE}"
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_game.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_game
-                -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad ${xspe_golden_args} -P ${ps1_t}/boot.cmake)
-        set_tests_properties(ps1_game PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900 LABELS "disc;golden"
-            RUN_SERIAL TRUE)
+                -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad ${xspe_golden_args} -P ${ps1_t}/boot.cmake
+            DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
         # the same with the GPU's primitives drawn on Vulkan too: the presenter's VRAM equal to the
         # reference's at every frame hashed (src/present/raster.lisp)
-        add_test(NAME ps1_game_raster
+        add_custom_target(gamerun_ps1_game_raster
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DDISC=${XSPE_TEST_PS1_CUE}"
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_game_raster.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_game_raster
-                -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad -DRASTER=1 ${xspe_golden_args} -P ${ps1_t}/boot.cmake)
-        set_tests_properties(ps1_game_raster PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " TIMEOUT 900
-            LABELS "disc;golden" RUN_SERIAL TRUE)
+                -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad -DRASTER=1 ${xspe_golden_args} -P ${ps1_t}/boot.cmake
+            DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
     endif()
 endif()

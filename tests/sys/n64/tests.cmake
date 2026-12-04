@@ -19,11 +19,11 @@ endif()
 # a cartridge the user has (never in git): the binary boots it and runs
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
 if(XSPE_MACHINE STREQUAL "n64")
-    xspe_test_input(XSPE_TEST_N64_ROM FILEPATH "an N64 ROM image for the test n64_rom" n64_rom)
+    xspe_test_input(XSPE_TEST_N64_ROM FILEPATH "an N64 ROM image for the game run gamerun_n64_rom" gamerun_n64_rom)
 endif()
 if(XSPE_MACHINE STREQUAL "n64" AND TARGET ${XSPE_PREFIX} AND XSPE_TEST_N64_ROM_GIVEN)
-    add_test(NAME n64_rom
+    add_custom_target(gamerun_n64_rom
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROM=${XSPE_TEST_N64_ROM}" -DFRAMES=60
-            -P ${CMAKE_CURRENT_LIST_DIR}/rom.cmake)
-    set_tests_properties(n64_rom PROPERTIES TIMEOUT 600 LABELS rom)
+            -P ${CMAKE_CURRENT_LIST_DIR}/rom.cmake
+        DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
 endif()

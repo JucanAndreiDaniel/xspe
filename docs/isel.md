@@ -282,7 +282,7 @@ instruction is covered yet):
 The plans are searched once per build into `<build>/gen/ppcx86pl.lisp`
 (`cmake/isplans.cmake`), with the tiles they use (`*x86-plan-tiles*`,
 `x86-tile-of`), which the kit's lowering and the tests that run the
-build's recompiled code (rec_diff, rec_bench, rec_disc) load instead of
+build's recompiled code (rec_diff, rec_bench, gamerun_rec_disc) load instead of
 searching again (`*ppu-x86-tilings*`): the kit's lowering went from about
 87 s to 31-48 s, rec_diff and rec_bench from minutes to 20-30 s.
 

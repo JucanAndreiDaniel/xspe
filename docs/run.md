@@ -367,7 +367,7 @@ SYSTEM.CNF's BOOT2 is booted, or a PS2 ELF executable.
 | `--frames N` | stop after N vertical blanks (59.94 a virtual second) |
 | `--insns N` | stop after N EE instructions |
 | `--dump-frames DIR` | headless: each new picture as `DIR/frame-NNNNN.ppm` (a vertical blank whose picture could have changed) |
-| `--frame-hashes` | say each new picture's size and 64-bit hash (what test `ps2_disc` checks) |
+| `--frame-hashes` | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
 | `--deterministic` | the virtual clock alone: the same run every time |
 | `--log N` | 0 quiet, 1 boot, modules, binds and the summary, 2 every syscall and RPC call |
 | `--pad-script FILE` | pad 0 from a script, as the PS3's ("Scripted input"); frames are vertical blanks |
@@ -403,9 +403,9 @@ The functions of the lowered description keep their names
 
 | Test | |
 |---|---|
-| `auto_<name>` (label `auto`) | each ps3autotests program (`-DXSPE_AUTOTESTS`, default `~/ps3autotests`) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
-| `ps2_disc` (label `disc`) | a PS2 build: `XSPE_TEST_PS2_DISC` (default Vib-Ripple's image on the server) with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
-| `kit_disc` (label `disc`) | the disc image `XSPE_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
+| `auto_<name>` (label `auto`) | each ps3autotests program (`-DXSPE_AUTOTESTS`, an RPCS3/ps3autotests checkout) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
+| `gamerun_ps2_disc` (a game run, a build target) | a PS2 build: `XSPE_TEST_PS2_DISC` with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
+| `gamerun_kit_disc` (a game run, a build target) | the disc image `XSPE_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
 
 ## The PS1
 
@@ -471,11 +471,11 @@ KIT_AUDIO_OUT=/tmp/vib.raw build-ps1/kit --no-gpu --deterministic --frames 3000 
     --pad-script tests/sys/ps1/game.pad "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib-Ribbon (Europe) (En,Fr,De,Es,It).cue"
 ```
 
-Its tests (in a ps1 build): `ps1_dev`, `ps1_mdecdiff`, and with the disc
-(`XSPE_TEST_PS1_CUE`, label `disc`) `ps1_disc` (1000 frames of boot) and
-`ps1_game` (3000 frames into the first stage), frame hashes against
-golden files, and `ps1_game_raster` (the same with `--raster 1`, VRAM
-compared every 250 frames) (tests/sys/ps1/tests.cmake).
+Its tests (in a ps1 build): `ps1_dev` and `ps1_mdecdiff`. With the disc
+(`XSPE_TEST_PS1_CUE`) the game runs `gamerun_ps1_disc` (1000 frames of boot) and
+`gamerun_ps1_game` (3000 frames into the first stage), frame hashes against
+golden files, and `gamerun_ps1_game_raster` (the same with `--raster 1`, VRAM
+compared every 250 frames) (tests/sys/ps1/tests.cmake; docs/tests.md, "Game runs").
 
 ## The N64
 
@@ -531,7 +531,7 @@ bad options.
 Its tests (in an n64 build): `n64_dev` (in an lle build `n64_dev_lle`,
 the hardware on hand-made cases), `n64_low` and `lower_n64_low` (a boot,
 DMA, frames and their hashes, evaluated and lowered to C), and with a ROM
-image (`XSPE_TEST_N64_ROM`, label `rom`) `n64_rom` (60 frames)
+image (`XSPE_TEST_N64_ROM`) the game run `gamerun_n64_rom` (60 frames)
 (tests/sys/n64/tests.cmake).
 
 ## The Vita

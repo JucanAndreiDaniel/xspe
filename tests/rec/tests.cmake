@@ -21,17 +21,18 @@ set(rec_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD
 xspe_lower_run(rec_diff rec_diff ${rec_lisp} ${rec_t}/diff.lisp)
 
 # the real disc (tests/sys/ps3/loader/tests.cmake's XSPE_TEST_DISC), compiled,
-# interpreted and recompiled: both runs must end alike
+# interpreted and recompiled: both runs must end alike. A game run
+# (gamerun_rec_disc), not a test, so the suite runs anywhere
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
-xspe_test_input(XSPE_TEST_DISC FILEPATH "a PS3 disc image the kit_disc and rec_disc tests boot" rec_disc)
+xspe_test_input(XSPE_TEST_DISC FILEPATH "a PS3 disc image the game runs gamerun_kit_disc and gamerun_rec_disc boot" gamerun_rec_disc)
 if(XSPE_TEST_DISC_GIVEN)
-add_test(NAME rec_disc
+add_custom_target(gamerun_rec_disc
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/disc
         "-DDISC=${XSPE_TEST_DISC}"
         "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_SPIRV};${XSPE_X86_BUILD};${XSPE_RSX};${XSPE_LV2};${XSPE_LOADER};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_SPUSPV};${XSPE_ISEL_X86};${XSPE_ISEL_PPCX86};${rec_plans};${XSPE_REC};${rec_t}/disc.lisp"
-        -P ${rec_t}/disc.cmake)
-set_tests_properties(rec_disc PROPERTIES TIMEOUT 600)
+        -P ${rec_t}/disc.cmake
+    DEPENDS ctil USES_TERMINAL VERBATIM)
 endif()
 
 # the speed of recompiled code against the interpreter's (prints its times)
