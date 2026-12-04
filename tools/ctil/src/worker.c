@@ -5,7 +5,8 @@
  * work goes to copies of the process, not to threads. src/core/worker.lisp (WORKER-MAP) uses these:
  *
  *   (%WORKER-COUNT)         the workers ctil may start: CTIL_WORKERS (1 when it is not set), and 1 where
- *                           there is no fork (MS-DOS, Windows)
+ *                           there is no fork (MS-DOS, Windows) and in a worker (a map inside a map runs
+ *                           in the worker itself)
  *   (%WORKER-FORK N ITEMS)  forks N workers for the items 0 to ITEMS-1; returns NIL in ctil, and K (0 to
  *                           N-1) in the worker K
  *   (%WORKER-NEXT)          in a worker: the next item that no worker took yet, or NIL when there is none.
@@ -42,12 +43,25 @@
 #define DEF(name) static L name(L args, L form)
 #define CTIL_MAX_WORKERS 256
 
+#ifdef CTIL_HAVE_FORK
+static int worker_fd = -1;          /* in a worker: the write end of its pipe */
+static int worker_jobs = -1;        /* in a worker: the read end of the items' pipe */
+static long worker_item = -1;       /* in a worker: the item under way (-1: none) */
+static pid_t worker_pid[CTIL_MAX_WORKERS];
+static int worker_in[CTIL_MAX_WORKERS]; /* in ctil: the read end of each worker's pipe */
+static int workers;                 /* in ctil: how many run */
+#endif
+
 DEF(p_worker_count)
 {
 	const char *e = getenv("CTIL_WORKERS");
 	char *end;
 	long n;
 	(void)args;
+#ifdef CTIL_HAVE_FORK
+	if (worker_fd >= 0)
+		return mk_int64(1); /* in a worker: a map inside the map runs in the worker itself */
+#endif
 	if (!e || !*e)
 		return mk_int64(1);
 	n = strtol(e, &end, 10);
@@ -61,13 +75,6 @@ DEF(p_worker_count)
 }
 
 #ifdef CTIL_HAVE_FORK
-
-static int worker_fd = -1;          /* in a worker: the write end of its pipe */
-static int worker_jobs = -1;        /* in a worker: the read end of the items' pipe */
-static long worker_item = -1;       /* in a worker: the item under way (-1: none) */
-static pid_t worker_pid[CTIL_MAX_WORKERS];
-static int worker_in[CTIL_MAX_WORKERS]; /* in ctil: the read end of each worker's pipe */
-static int workers;                 /* in ctil: how many run */
 
 static int write_all(int fd, const char *p, size_t n)
 {

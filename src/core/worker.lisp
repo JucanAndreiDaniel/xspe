@@ -26,7 +26,8 @@
 ;;;; memo table keeps only such results: tile.lisp, *COVER-SCRATCH*).
 ;;;;
 ;;;; CTIL_WORKERS gives the count (docs/ctil.md). With 1 worker, and in ECL
-;;;; and where ctil has no fork (MS-DOS), WORKER-MAP is MAPCAR.
+;;;; and where ctil has no fork (MS-DOS), WORKER-MAP is MAPCAR. It is MAPCAR
+;;;; in a worker too: a map inside a map runs in the worker that meets it.
 
 (in-package :core)
 

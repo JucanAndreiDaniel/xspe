@@ -4,8 +4,8 @@
 ;;;; The results and the output come back in item order, with the sharing of
 ;;;; each result. The items run in other processes: the count that the
 ;;;; function increments stays 0 in ctil. With *WORKERS* 1, WORKER-MAP is a
-;;;; MAPCAR in ctil itself. (tests/eval/circle.lisp tests the printer's
-;;;; labels and the reader's.)
+;;;; MAPCAR in ctil itself, and it is one in a worker (a map inside a map).
+;;;; (tests/eval/circle.lisp tests the printer's labels and the reader's.)
 
 (in-package :core)
 
@@ -34,6 +34,9 @@
 (format t "~S~%" (worker-map (lambda (i) (* i 10)) '(1 2)))
 ;; no items
 (format t "~S~%" (worker-map #'work nil))
+;; a map inside a map: a MAPCAR in the worker that meets it
+(format t "~S~%" (worker-map (lambda (i) (list (worker-count) (worker-map (lambda (j) (* i j)) '(1 2 3))))
+                             '(1 2 3 4)))
 
 ;; *workers* 1: a MAPCAR in ctil
 (let ((*workers* 1))
