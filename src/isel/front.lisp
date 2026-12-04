@@ -467,7 +467,8 @@
 
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat)
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
-     STRATEGY: :cover, :egraph or :synth (SEARCH-VARIANTS)"
+     STRATEGY: :cover, :egraph or :synth (SEARCH-VARIANTS). The
+     instructions are searched in WORKER-COUNT workers at once (WORKER-MAP)"
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
            (front (guest-front isa host :no-stores (or no-stores (eq strategy :synth))
@@ -488,12 +489,16 @@
                                    (mine nil))
                                (lambda ()
                                  (or mine (setq mine (guest-tiles isa source :slots sl :files fl :narrow narrow)))))))
-          (let ((todo (remove-if-not (lambda (i) (or (null names) (member (insn-name i) names)))
-                                     (isa-insn-list isa))))
-            (loop for insn in todo
-                  for done from 0
-                  collect (progn
-                            (pair-search-check done (length todo))
+          ;; the tiles made once before the workers start, not once in each
+          (when (> (worker-count) 1)
+            (funcall *tile-source*))
+          (let* ((todo (remove-if-not (lambda (i) (or (null names) (member (insn-name i) names)))
+                                      (isa-insn-list isa)))
+                 (total (length todo)))
+            ;; each instruction with its place in TODO: the instructions before it were begun
+            (worker-map (lambda (x)
+                          (destructuring-bind (done . insn) x
+                            (pair-search-check done total)
                             (let ((*field-widths* (guest-field-widths isa insn))
                                   (*uwidth-memo* (make-hash-table :test 'equal))
                                   (*synth-cache* (make-hash-table :test 'equal)))
@@ -502,7 +507,10 @@
                                                      (ecase strategy
                                                        (:cover (cover-strategy (guest-memo isa insn memos) sl))
                                                        (:egraph (egraph-strategy))
-                                                       (:synth (synth-strategy :slots sl :isa isa)))))))))))))
+                                                       (:synth (synth-strategy :slots sl :isa isa))))))))
+                        (loop for insn in todo for done from 0 collect (cons done insn))
+                        :what (format nil "the ~(~A~) plan search" (core::isa-key isa))
+                        :name (lambda (x) (insn-name (cdr x)))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers)
     "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST"

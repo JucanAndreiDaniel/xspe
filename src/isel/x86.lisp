@@ -772,6 +772,10 @@
   (defvar *x86-mca-fallback-models* (make-hash-table :test 'equal)
     "model-name -> count of plans where the model itself lacked MCA parameters.")
 
+  ;; a search in workers (WORKER-MAP) counts the fallbacks of each worker here too
+  (pushnew '*x86-mca-fallback* *worker-counts*)
+  (pushnew '*x86-mca-fallback-models* *worker-counts*)
+
   (defun x86-mca-reset-fallback ()
     (clrhash *x86-mca-fallback*)
     (clrhash *x86-mca-fallback-models*)

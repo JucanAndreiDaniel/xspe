@@ -404,18 +404,26 @@
     "for each AArch32 instruction (of NAMES, or all), (name isa variant ...);
      a variant is (cost guards writes assume), as the PowerPC's
      (PPU-X86-SEARCH): the first whose guards hold is used. SHARD of
-     SHARDS: every SHARDS-th instruction of each ISA from the SHARD-th"
+     SHARDS: every SHARDS-th instruction of each ISA from the SHARD-th. The
+     instructions are searched in WORKER-COUNT workers at once (WORKER-MAP)"
     (with-a32-x86
       (let ((memos (make-hash-table :test 'equal)))
-        (loop for isa in *a32-isas*
-              append (loop for insn in (isa-insn-list isa)
-                           for k from 0
-                           when (and (or (null names) (member (insn-name insn) names))
-                                     (= (mod k shards) shard))
-                             collect (let ((*field-widths* (a32-field-widths insn)))
-                                       (list* (insn-name insn) isa
-                                              (search-variants insn #'a32-front
-                                                               (cover-strategy (a32-memo insn memos))))))))))
+        (when (> (worker-count) 1)
+          (funcall *tile-source*))      ; the tiles made once before the workers start
+        (worker-map (lambda (x)
+                      (destructuring-bind (isa . insn) x
+                        (let ((*field-widths* (a32-field-widths insn)))
+                          (list* (insn-name insn) isa
+                                 (search-variants insn #'a32-front
+                                                  (cover-strategy (a32-memo insn memos)))))))
+                    (loop for isa in *a32-isas*
+                          append (loop for insn in (isa-insn-list isa)
+                                       for k from 0
+                                       when (and (or (null names) (member (insn-name insn) names))
+                                                 (= (mod k shards) shard))
+                                         collect (cons isa insn)))
+                    :what "the AArch32 plan search"
+                    :name (lambda (x) (insn-name (cdr x)))))))
 
   ;; ---- verification ------------------------------------------------------------
 

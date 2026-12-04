@@ -55,7 +55,7 @@ elseif(NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
         add_custom_command(OUTPUT ${kit_plans}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${kit_plans}
-                -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+                -DWORKERS=${XSPE_CTIL_WORKERS} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
             DEPENDS ctil ${kit_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
                 ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
             COMMENT "isel: the PPU -> x86-64 plans"
@@ -74,13 +74,16 @@ elseif(NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
         set(a32_plans_in ${XSPE_CORE} ${XSPE_A32} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
             ${PROJECT_SOURCE_DIR}/src/isel/a32x86.lisp)
         math(EXPR a32_last "${a32_shards} - 1")
+        # the parts run at once: the workers shared among them
+        math(EXPR a32_workers "(${XSPE_CTIL_WORKERS} + ${a32_shards} - 1) / ${a32_shards}")
         foreach(k RANGE ${a32_last})
             set(out ${XSPE_GEN_DIR}/a32x86pl${k}.lisp)
             set(script ${XSPE_GEN_DIR}/a32x86pl${k}.in.lisp)
             file(WRITE ${script} "(in-package :isel)\n(dump-a32-x86-tilings ${k} ${a32_shards})\n")
             add_custom_command(OUTPUT ${out}
                 COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${a32_plans_in}"
-                    -DSCRIPT=${script} -DOUT=${out} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+                    -DSCRIPT=${script} -DOUT=${out} -DWORKERS=${a32_workers}
+                    -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
                 DEPENDS ctil ${a32_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
                     ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
                 COMMENT "isel: the AArch32 -> x86-64 plans, part ${k}"
@@ -115,7 +118,8 @@ elseif(NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
         set(xspe_resolutes ${xspe_resolutes},voodoo)
     endif()
     add_custom_command(OUTPUT ${kit_c}
-        COMMAND $<TARGET_FILE:ctil> --emit ${kit_c} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} ${kit_lisp} ${XSPE_MAIN}
+        COMMAND ${CMAKE_COMMAND} -E env CTIL_WORKERS=${XSPE_CTIL_WORKERS}
+            $<TARGET_FILE:ctil> --emit ${kit_c} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} ${kit_lisp} ${XSPE_MAIN}
         DEPENDS ctil vk_limits ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "ctil: the ${XSPE_MACHINE} machine to C"
         VERBATIM)

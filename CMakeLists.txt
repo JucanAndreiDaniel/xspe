@@ -30,6 +30,19 @@ add_compile_options(-ffp-contract=off)
 
 # the C prefix of the code ctil emits (ctil --prefix; tests/prefix.cmake)
 set(XSPE_PREFIX kit CACHE STRING "the C prefix of the generated code and the resolutes")
+# the worker processes of ctil's plan searches in the build's own steps (CTIL_WORKERS, docs/ctil.md);
+# 1 searches in ctil alone. By default one for each physical core, and at most one for each 2 GiB of
+# memory: a worker of the AArch32 search grows to about 1.2 GiB
+cmake_host_system_information(RESULT xspe_cores QUERY NUMBER_OF_PHYSICAL_CORES)
+cmake_host_system_information(RESULT xspe_mem_mib QUERY TOTAL_PHYSICAL_MEMORY)
+math(EXPR xspe_mem_workers "${xspe_mem_mib} / 2048")
+if(xspe_mem_workers LESS xspe_cores)
+    set(xspe_cores ${xspe_mem_workers})
+endif()
+if(xspe_cores LESS 1)
+    set(xspe_cores 1)
+endif()
+set(XSPE_CTIL_WORKERS ${xspe_cores} CACHE STRING "the workers of ctil's plan searches in the build (CTIL_WORKERS)")
 # the Vulkan limits: <build>/gen/vklimits.{lisp,h} (XSPE_VK_LIMITS, XSPE_VK_API, XSPE_VK_GPU)
 include(cmake/vklimits.cmake)
 # the building CPU's x86-64 features and cost model: <build>/gen/hostcpu.{lisp,h} (XSPE_X86_FEATURES)
