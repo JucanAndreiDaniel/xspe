@@ -1526,13 +1526,19 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k)
 	return n;
 }
 
-/* a block: uint32_t block(ppu *cpu, uint8_t *mem) -> instructions run */
+/* a block: uint32_t block(state *cpu, uint8_t *mem) -> instructions run;
+ * the same for every guest, whose state type its Lisp declaration gives */
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
 {
 	uint32_t (*fn)(void *, uint8_t *);
 	void *p = code_base + entry;
 	memcpy(&fn, &p, sizeof fn);
 	return fn(cpu, CTIL_N(mem));
+}
+
+uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
+{
+	return CTIL_N(host_code_run)(entry, cpu);
 }
 
 /* ---- dumping RSX programs (src/sys/ps3/present.lisp): $KIT_RSX_DUMP/vp-NNNN.txt, fp-NNNN.txt ---- */

@@ -324,6 +324,44 @@ found in another SPU, rewritten in place (found again), another job over it
 (the block leaves), a write not told (stale in the fast table, said in
 check mode), and `rec-reset`.
 
+### The SPU
+
+The SPU's glue (`spux86m.lisp`, `spux86.lisp`) declares it
+`(define-rec-guest :spu ... :table :local)`: its blocks are in the local
+code table (`define-local-code isa.spu::spu`, one instance per local
+store, refused at build time when the HLE's SPU pool is larger), its
+own writes reach the table through the local store's write hook
+(`spu-mem-wrote`), its block ends come from its semantics (a write of npc,
+or a call into the machine: a channel, a stop, a halt). An instruction
+isel covers on the x86-64 table (`isel:spu-x86-tilings`) is emitted from
+its plan, its 128-bit registers in XMM temporaries (`vec.lisp`) and its
+local store through the declared space (`(define-rec-space isa.spu::spu)`,
+`space.lisp`: a native store calls `spu-mem-wrote`, and a hit on a code
+page leaves the block); every other one is a direct call of its
+interpreter entry (`spu_rec_step_<index>`). The runs count how many of
+their instructions ran natively (`*lcode-ran-native*`). `(spu-rec-run cpu inst limit)` is `spu-run`'s
+contract with blocks. With `*spu-rec-lockstep*` 1 every block is checked
+against the interpreter run from the same state, every slot of the state
+compared (`define-state-mirror`, src/core/host.lisp), a difference said
+with its SPU and block and counted. A block that ends by a call into the
+machine is checked up to the call: the interpreter's state before it
+against the state the call's entry began from, and the entry and word
+the call was given against the word there. The call runs once (what the
+MFC does reaches main memory, which a second run would see changed: a
+putllc over the line the first one wrote fails). When the PS3's HLE is in
+the build its pool runs a slot's SPU
+through `spu-rec-run` (`spu-exec-slice`) and tells the table of its writes
+(`spu-ls-changed`).
+
+`rec_spudiff` runs SPU programs interpreted and recompiled from the same
+state and compares every slot after each, in lockstep: a loop with a call,
+halts and an invalid word, DMA with a channel stall and its resume, a store
+into its own block (the block leaves, the new word runs), a block that
+rewrites itself, an atomic update (getllar, putllc), a block across the
+local store's end, two jobs in turn at one address in two SPUs, and a
+budget ending inside a block; then the emitter's guest context after the
+SPU's blocks and after a PPU block.
+
 ### Where a program runs
 
 The SPU has two hosts: x86-64 (src/isel's `:x86` table) and SPIR-V

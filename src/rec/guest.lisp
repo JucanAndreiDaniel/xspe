@@ -116,12 +116,89 @@
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names))))))
 
-(defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-guest-translator (table begin translate lookup fetch hook native ends step-address ib)
+    "a guest's translator and lookup: in block.lisp's table (TABLE :address,
+     PC a guest address), or in its local code table (:local, lcode.lisp:
+     INST its instance, MEM its memory, PC an address in it, wrapping)"
+    (let* ((local (eq table :local))
+           (args (if local '(inst mem pc) '(pc)))
+           (decl (if local `(declare (type u32 inst pc) (type ,*lcode-mem-type* mem)) '(declare (type u64 pc))))
+           (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ pc (* ,ib ,k))))))
+           (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a)))))
+      `((defun ,translate ,args
+          "translate the block at PC -> its slot"
+          ,decl
+          (,begin)
+          (let ((n 0) (end nil))
+            (declare (type u32 n))
+            ;; pass 1: the block's extent and its register uses
+            (dotimes (g *rec-gprs*) (setf (aref *rec-uses* g) 0))
+            (setq *rec-temps-max* 0)
+            (loop
+              (when (or end (>= n +rec-max-insns+)) (return))
+              (let ((insn ,(funcall word (funcall at 'n))))
+                (if (and (> n 0) (,hook insn))
+                    (setq end t)                ; a hook starts its own block
+                    (progn
+                      (setq *rec-insn-pc* ,(funcall at 'n))
+                      (,native insn nil)
+                      (setq end (,ends insn))
+                      (setq n (+ n 1))))))
+            (rec-choose-hot)
+            ;; pass 2: the code, ending the block before an instruction
+            ;; that might not fit (rec-room-p)
+            (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
+              (declare (type u64 mask) (type u32 i))
+              (loop
+                (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
+                (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
+                  (rec-begin-insn)
+                  (setq *rec-insn-pc* at *rec-insn-index* i)
+                  ;; block.lisp's counts are the address guest's (the PPU's
+                  ;; summary line); a local table counts its runs (lcode-count-run)
+                  (if (,native insn t)
+                      ,(if local
+                           '(setq mask (logior mask (ash 1 i)))
+                           '(setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i))))
+                      (progn (rec-emit-fallback at i insn (,step-address insn))
+                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1)))))))
+                (setq i (+ i 1)))
+              (setq n i)
+              (rec-emit-end ,(funcall at 'n) n nil)
+              ,(if local
+                   '(lcode-commit inst mem pc n entry mask)
+                   '(rec-commit-block pc n entry mask)))))
+        ,(if local
+             `(defun ,lookup (inst mem pc)
+                "the slot of INST's block at PC of its memory MEM, translated if need be"
+                (declare (type u32 inst pc) (type ,*lcode-mem-type* mem))
+                (let ((slot (lcode-find inst mem pc)))
+                  (if (= slot +lcode-none+) (,translate inst mem pc) slot)))
+             `(defun ,lookup (pc)
+                "the slot of the block at PC, translated if need be: by one thread
+                 at a time, which looks again first (block.lisp)"
+                (declare (type u64 pc))
+                (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
+                  (if (= (host-rec-tag *rec-tag* slot) key)
+                      slot
+                      (progn
+                        (rec-lock)
+                        (let* ((s (rec-slot pc))
+                               (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc))))
+                          (host-rec-unlock)
+                          r))))))))))
+
+(defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
+                                       (table :address))
   "GUEST's interface for the recompiler (the file's header)"
-  (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
-    (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
-           *rec-address-guest* guest))
-  (setq *rec-address-guest* guest)
+  (unless (member table '(:address :local))
+    (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
+  (when (eq table :address)
+    (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
+      (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
+             *rec-address-guest* guest))
+    (setq *rec-address-guest* guest))
   (let* ((c (guest-context guest))
          (state (getf c :state))
          (n (lambda (s) (rec-guest-name prefix s)))
@@ -160,53 +237,4 @@
            (case (,decode insn)
              ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(step-name i))))
              (t (entry-address ,step-default))))
-         (defun ,translate (pc)
-           "translate the block at guest address PC -> its slot"
-           (declare (type u64 pc))
-           (,begin)
-           (let ((n 0) (end nil))
-             (declare (type u32 n))
-             ;; pass 1: the block's extent and its register uses
-             (dotimes (g *rec-gprs*) (setf (aref *rec-uses* g) 0))
-             (setq *rec-temps-max* 0)
-             (loop
-               (when (or end (>= n +rec-max-insns+)) (return))
-               (let ((insn (,fetch (wrap 64 (+ pc (* ,ib n))))))
-                 (if (and (> n 0) (,hook insn))
-                     (setq end t)                ; a hook starts its own block
-                     (progn
-                       (setq *rec-insn-pc* (wrap 64 (+ pc (* ,ib n))))
-                       (,native insn nil)
-                       (setq end (,ends insn))
-                       (setq n (+ n 1))))))
-             (rec-choose-hot)
-             ;; pass 2: the code, ending the block before an instruction
-             ;; that might not fit (rec-room-p)
-             (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
-               (declare (type u64 mask) (type u32 i))
-               (loop
-                 (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
-                 (let* ((at (wrap 64 (+ pc (* ,ib i)))) (insn (,fetch at)))
-                   (rec-begin-insn)
-                   (setq *rec-insn-pc* at *rec-insn-index* i)
-                   (if (,native insn t)
-                       (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
-                       (progn (rec-emit-fallback at i insn (,step-address insn))
-                              (setq *rec-fallback* (+ *rec-fallback* 1)))))
-                 (setq i (+ i 1)))
-               (setq n i)
-               (rec-emit-end (wrap 64 (+ pc (* ,ib n))) n nil)
-               (rec-commit-block pc n entry mask))))
-         (defun ,lookup (pc)
-           "the slot of the block at PC, translated if need be: by one thread
-            at a time, which looks again first (block.lisp)"
-           (declare (type u64 pc))
-           (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
-             (if (= (host-rec-tag *rec-tag* slot) key)
-                 slot
-                 (progn
-                   (rec-lock)
-                   (let* ((s (rec-slot pc))
-                          (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc))))
-                     (host-rec-unlock)
-                     r)))))))))
+         ,@(rec-guest-translator table begin translate lookup fetch hook native ends step-address ib)))))

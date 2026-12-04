@@ -1,0 +1,34 @@
+loop: ran 47 status 02 pc 00058 same
+loop, budget 7: ran 7 status 01 pc 00010 same
+  then on: ran 40 status 02 pc 00058 same
+halt: ran 2 status 04 pc 00008 same
+invalid word: ran 2 status 44 pc 00008 same
+dma, stalls: ran 21 status 08 pc 00050 same
+  resumed: ran 3 status 02 pc 0005C same
+store into the next block: ran 9 status 02 pc 00024 same
+  stop 0003
+a cached block, then an interpreted store over it, no check: ran 1 status 02 pc 00014 same
+  first stop 0002
+  store, then the block: ran 5 status 02 pc 00014 same
+  stop 0003
+a cached block, then a DMA get over it, no check: ran 1 status 02 pc 00054 same
+  first stop 0002
+  the get, then the block: ran 19 status 02 pc 00054 same
+  stop 0003
+a block rewriting itself: ran 17 status 02 pc 00024 same
+  r4 33, stop 0005
+an atomic update: ran 20 status 02 pc 00050 same
+  r7 0, memory 01010102
+native, then a stop: ran 4 status 02 pc 06010 same
+  stop 0031, resumes at 06010, npc 06010
+  restarted there: ran 2 status 02 pc 06018 same
+  stop 0032
+a block across the end: ran 4 status 02 pc 00008 same
+job A, SPU 0: ran 4 status 02 pc 04C10 same
+job A, SPU 1: ran 4 status 02 pc 04C10 same
+job B over A, SPU 0: ran 4 status 02 pc 04C10 same
+job A again, SPU 0: ran 4 status 02 pc 04C10 same
+lockstep: blocks 77, of them up to a call into the machine 35, mismatches 0, stale 0
+context after the SPU's blocks: gprs 0, aliases 0, pc bytes 4
+after a PPU block: gprs 32, aliases 5, pc bytes 8
+table: translated 59, found by content 19, new epochs 22, blocks run 93, instructions in them 218, natively 143

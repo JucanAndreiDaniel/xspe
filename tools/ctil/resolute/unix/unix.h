@@ -106,6 +106,7 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 /* the host address of guest memory, 32 bits (an IA-32 host's blocks) */
 uint32_t CTIL_N(host_mem_base)(void);
+uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu);
 
 /* blocks run by several host threads (src/rec/hosts.lisp): one translation at a
  * time, a block's tag stored after its fields and read before them, and the run
