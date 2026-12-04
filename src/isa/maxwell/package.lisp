@@ -13,8 +13,11 @@
     #:+gmmu-va-bits+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:+gmmu-runs+ #:gmmu-reset #:gmmu-map #:gmmu-unmap
     #:gmmu-set-kind #:gmmu-translate #:gmmu-kind #:*gmmu-n* #:*gmmu-full*
     ;; the puller (puller.lisp)
-    #:+channels+ #:+jobs+ #:+job-entries+ #:+syncpt-ids+ #:+no-syncpt+ #:maxwell-reset #:maxwell-submit-begin
-    #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close #:maxwell-method #:maxwell-syncpt-read
-    #:maxwell-syncpt-incr #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
+    ;; the syncpoints and the channels' numbers (syncpt.lisp)
+    #:+syncpt-ids+ #:+syncpt-first+ #:+channels+ #:+no-syncpt+ #:maxwell-syncpt-read #:maxwell-syncpt-max
+    #:maxwell-syncpt-reached-p #:maxwell-syncpt-incr #:maxwell-syncpt-promise #:maxwell-channel-open
+    #:+jobs+ #:+job-entries+ #:maxwell-reset #:maxwell-submit-begin
+    #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close #:maxwell-method
+    #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
     #:*mx-skipped* #:*mx-words*
     #:mx-parked #:mx-sub-class #:mx-puller))

@@ -18,14 +18,11 @@
 ;;;;     argument through the scratch buffer (nvmem.lisp). Its size is the
 ;;;;     one the ioctl number gives, else the larger buffer's; as-gpu and a
 ;;;;     GPU channel read up to the input's size past it.
-;;;;   * Syncpoints: 256 counters, each with the value it has reached and
-;;;;     the value submissions have promised it will reach (the maximum).
-;;;;     A GPU channel takes one on its first use, the lowest free from 20
-;;;;     to 127: NVIDIA's stream library sizes its tables for 128 ids, and
-;;;;     an id past them writes into the program's heap (ScarletNX's
-;;;;     lesson). None free is fatal there; here it is said and the channel
-;;;;     gets none. A value is reached when the counter is at it or past it
-;;;;     across the 32-bit wrap.
+;;;;   * Syncpoints and channels are the GPU device's
+;;;;     (src/isa/maxwell/syncpt.lisp): nvdrv keeps no syncpoint state (the
+;;;;     maintainer's answer to question 2 of PR #221). An nvhost-gpu fd
+;;;;     opens a channel on its first use, and the channel's number is its
+;;;;     syncpoint's id, from 20 to 127. None free: the fd gets none.
 ;;;;   * nvhost-ctrl: each fd has 64 event slots, each a kernel event once
 ;;;;     registered (or asked for with QueryEvent). EVENT_WAIT_ASYNC arms a
 ;;;;     slot for a syncpoint's value and answers Timeout with the event
@@ -66,40 +63,26 @@
 (defconstant dev-other 6)
 (defconstant nv-slots 64)               ; a ctrl fd's event slots
 (defconstant nv-chev 4)                 ; a channel's events, ids 1 to 3
-(defconstant syncpt-ids 256)
-(defconstant syncpt-first 20)
-(defconstant syncpt-n 128)
-(defconstant no-syncpt #xFFFFFFFF)
 
 (declaim (type (simple-array u8 (256)) *nvf-dev*)
-         (type (simple-array u32 (256)) *nvf-syncpt*)
+         (type (simple-array u32 (256)) *nvf-chan*)
          (type (simple-array u64 (256)) *nvf-user* *nvev-armed*)
          (type (simple-array u32 (1024)) *nvf-ev*)
          (type (simple-array u32 (16384)) *nvev-ev* *nvev-id* *nvev-thresh*)
-         (type (simple-array u32 (256)) *sp-val* *sp-max*)
-         (type (simple-array u8 (256)) *sp-used*)
          (type u64 *nv-short-waits*))
 (defparameter *nvf-dev* (make-array 256 :element-type 'u8 :initial-element 0))
-(defparameter *nvf-syncpt* (make-array 256 :element-type 'u32 :initial-element 0))
+(defparameter *nvf-chan* (make-array 256 :element-type 'u32 :initial-element 0))     ; a GPU fd's channel
 (defparameter *nvf-user* (make-array 256 :element-type 'u64 :initial-element 0))
 (defparameter *nvf-ev* (make-array 1024 :element-type 'u32 :initial-element 0))      ; a channel's events, + 1
 (defparameter *nvev-ev* (make-array 16384 :element-type 'u32 :initial-element 0))    ; a ctrl slot's event, + 1
 (defparameter *nvev-id* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-thresh* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-armed* (make-array 256 :element-type 'u64 :initial-element 0))
-(defparameter *sp-val* (make-array 256 :element-type 'u32 :initial-element 0))
-(defparameter *sp-max* (make-array 256 :element-type 'u32 :initial-element 0))
-(defparameter *sp-used* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *nv-short-waits* 0)       ; blocking waits answered Timeout at once
 
 (defmacro nvev (fd slot) `(+ (* ,fd nv-slots) (logand ,slot 63)))
 
-;;; ---- syncpoints (ScarletNX's syncpt_*) ------------------------------------------------------------------------
-
-(defun syncpt-read (id) (declare (type u32 id)) (if (< id syncpt-ids) (aref *sp-val* id) 0))
-(defun syncpt-reached-p (id thresh)
-  (declare (type u32 id thresh))
-  (not (logbitp 31 (wrap 32 (- (syncpt-read id) thresh)))))
+;;; ---- the ctrl slots' waits on the GPU's syncpoints --------------------------------------------------------------
 
 (defun nv-events-check ()
   "the armed slots whose value is reached: signaled and disarmed"
@@ -107,48 +90,12 @@
     (when (/= (aref *nvev-armed* fd) 0)
       (dotimes (s nv-slots)
         (when (and (logbitp s (aref *nvev-armed* fd))
-                   (syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
+                   (maxwell-syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
           (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 s))))
           (when (/= (aref *nvev-ev* (nvev fd s)) 0) (event-signal (- (aref *nvev-ev* (nvev fd s)) 1)))))))
   nil)
 
-(defun syncpt-bump (id n)
-  "syncpoint ID moves by N -> T, or NIL for none"
-  (declare (type u32 id n))
-  (if (or (>= id syncpt-ids) (= n 0))
-      nil
-      (let ((v (wrap 32 (+ (aref *sp-val* id) n))))
-        (declare (type u32 v))
-        (setf (aref *sp-val* id) v)
-        (when (logbitp 31 (wrap 32 (- (aref *sp-max* id) v)))         ; the CPU promises nothing first
-          (setf (aref *sp-max* id) v))
-        t)))
-
-(defun syncpt-promise (id n)
-  "the promised maximum raised by N, from at least the value -> what a fence handed back now will reach"
-  (declare (type u32 id n))
-  (if (>= id syncpt-ids)
-      0
-      (progn (when (logbitp 31 (wrap 32 (- (aref *sp-max* id) (aref *sp-val* id))))
-               (setf (aref *sp-max* id) (aref *sp-val* id)))
-             (setf (aref *sp-max* id) (wrap 32 (+ (aref *sp-max* id) n))))))
-
-(defun syncpt-alloc ()
-  "the lowest free id from 20 to 127, its maximum its value -> the id, or 0 when none is free (said once)"
-  (let ((id 0))
-    (declare (type u32 id))
-    (dotimes (k (- syncpt-n syncpt-first))
-      (when (and (= id 0) (= (aref *sp-used* (+ k syncpt-first)) 0)) (setq id (+ k syncpt-first))))
-    (if (= id 0)
-        (when (nv-say-once 4)
-          (say 0 "nvdrv: all " (udec (- syncpt-n syncpt-first)) " syncpoints are in use (NVIDIA's stream library has "
-               "room for " (udec syncpt-n) " ids): a GPU channel gets none"))
-        (setf (aref *sp-used* id) 1 (aref *sp-max* id) (aref *sp-val* id)))
-    id))
-
-(defun syncpt-free (id) (declare (type u32 id)) (when (< id syncpt-n) (setf (aref *sp-used* id) 0)) nil)
-
-;;; ---- the GPU (src/isa/maxwell) on the system's syncpoints and clock -----------------------------------------
+;;; ---- the GPU (src/isa/maxwell) on the system's clock -----------------------------------------
 
 (defun gpu-ticks-of-ns (ns)
   "384 ticks every 625 ns (ScarletNX's snx_gpu_ticks_of_ns), with no overflow of the product"
@@ -158,17 +105,10 @@
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
 (defun nv-gpu-run ()
-  "the channels' queue runs now"
+  "the channels' queue runs now, then the ctrl slots whose value it reached are signaled"
   (setq *maxwell-ticks* (gpu-ticks))
   (maxwell-run (clock-now))
-  nil)
-
-(defun maxwell-syncpt-read (id) (declare (type u32 id)) (syncpt-read id))
-(defun maxwell-syncpt-incr (id)
-  (declare (type u32 id))
-  (when (syncpt-bump id 1)
-    (nv-events-check)
-    (maxwell-run (clock-now)))
+  (nv-events-check)
   nil)
 
 ;;; ---- /dev/nvhost-ctrl -------------------------------------------------------------------------------------------
@@ -207,8 +147,8 @@
   (declare (type u32 fd) (type u8 async))
   (let ((id (d32 0)) (thresh (d32 4)) (slot (logand (d32 12) 63)) (timeout (d32 8)))
     (declare (type u32 id thresh slot timeout))
-    (when (and (/= timeout 0) (not (syncpt-reached-p id thresh))) (nv-gpu-run))
-    (cond ((syncpt-reached-p id thresh) (sd32 12 (syncpt-read id)) nv-ok)
+    (when (and (/= timeout 0) (not (maxwell-syncpt-reached-p id thresh))) (nv-gpu-run))
+    (cond ((maxwell-syncpt-reached-p id thresh) (sd32 12 (maxwell-syncpt-read id)) nv-ok)
           ((= timeout 0) nv-timeout)
           ((= async 0) (nv-short-wait))
           (t (let ((i (nvev fd slot)))
@@ -229,18 +169,20 @@
   (declare (type u32 fd cmd n))
   (let ((c (nv-ioctl-cmd cmd)) (id (d32 0)))
     (declare (type u32 c id))
-    (if (and (ctrl-takes-syncpt-p c) (>= id syncpt-ids))
+    (if (and (ctrl-takes-syncpt-p c) (>= id +syncpt-ids+))
         nv-bad-parameter
         (case c
-          (#x14 (sd32 4 (syncpt-read id)) nv-ok)                           ; SYNCPT_READ
-          (#x15 (maxwell-syncpt-incr id) nv-ok)                             ; SYNCPT_INCR
+          (#x14 (sd32 4 (maxwell-syncpt-read id)) nv-ok)                    ; SYNCPT_READ
+          (#x15 (when (maxwell-syncpt-incr id) (nv-gpu-run)) nv-ok)         ; SYNCPT_INCR
           ((#x16 #x19)                                                      ; SYNCPT_WAIT, WAITEX
-           (when (and (/= (d32 8) 0) (not (syncpt-reached-p id (d32 4)))) (nv-gpu-run))
-           (let ((r (cond ((syncpt-reached-p id (d32 4)) nv-ok) ((= (d32 8) 0) nv-timeout) (t (nv-short-wait)))))
+           (when (and (/= (d32 8) 0) (not (maxwell-syncpt-reached-p id (d32 4)))) (nv-gpu-run))
+           (let ((r (cond ((maxwell-syncpt-reached-p id (d32 4)) nv-ok)
+                          ((= (d32 8) 0) nv-timeout)
+                          (t (nv-short-wait)))))
              (declare (type u32 r))
-             (when (>= n 16) (sd32 12 (syncpt-read id)))
+             (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
-          (#x1A (sd32 4 (aref *sp-max* id)) nv-ok)                          ; SYNCPT_READ_MAX
+          (#x1A (sd32 4 (maxwell-syncpt-max id)) nv-ok)                     ; SYNCPT_READ_MAX
           (#x1B nv-config-var-not-found)                                    ; GET_CONFIG: a production console's
           (#x1C (nvev-disarm fd id) nv-ok)                                  ; EVENT_CLEAR_WAIT
           (#x1D (ctrl-event-wait fd 0))
@@ -294,28 +236,28 @@
 
 ;;; ---- /dev/nvhost-gpu: a GPU channel ---------------------------------------------------------------------------
 
-(defun gpu-channel-syncpt (fd)
-  "the channel's syncpoint, taken on first use"
+(defun gpu-channel (fd)
+  "the fd's channel, opened on first use -> its number, which is its syncpoint's id, or 0 when none is free"
   (declare (type u32 fd))
-  (when (= (aref *nvf-syncpt* fd) 0) (setf (aref *nvf-syncpt* fd) (syncpt-alloc)))
-  (aref *nvf-syncpt* fd))
+  (when (= (aref *nvf-chan* fd) 0) (setf (aref *nvf-chan* fd) (maxwell-channel-open)))
+  (aref *nvf-chan* fd))
 
 (defun gpu-submit (fd cmd n extra extra-size)
   "SUBMIT_GPFIFO (the entries after the 24-byte header) or SUBMIT_GPFIFO_EX (in EXTRA, guest memory)"
   (declare (type u32 fd cmd n) (type u64 extra extra-size))
   (let* ((num (d32 8)) (flags (d32 12)) (fid (d32 16)) (fval (d32 20)) (ex (= (nv-ioctl-cmd cmd) #x1B))
          (room (if ex (floor extra-size 8) (if (> n 24) (floor (- n 24) 8) 0)))
-         (sp (gpu-channel-syncpt fd))
+         (sp (gpu-channel fd))
          (host (if (logbitp 1 flags) 2 0))
          (incs (+ host (if (logbitp 8 flags) fval 0)))
-         (wait-id (if (and (logbitp 0 flags) (/= fid no-syncpt)) fid no-syncpt)))
+         (wait-id (if (and (logbitp 0 flags) (/= fid +no-syncpt+)) fid +no-syncpt+)))
     (declare (type u32 num flags fid fval room sp host incs wait-id))
     (when (> num room)
       (when (nv-say-once 7) (say 0 "nvdrv: SUBMIT_GPFIFO of " (udec num) " entries in a buffer of " (udec room)))
       (setq num room))
     (if (= sp 0)
         nv-insufficient-memory
-        (let ((promised (syncpt-promise sp incs)))
+        (let ((promised (maxwell-syncpt-promise sp incs)))
           (declare (type u32 promised))
           (when (= (maxwell-submit-begin sp num host wait-id fval) 1)
             (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
@@ -333,9 +275,9 @@
     (#x14 (setf (aref *nvf-user* fd) (d64 0)) nv-ok)                        ; SET_USER_DATA
     (#x15 (sd64 0 (aref *nvf-user* fd)) nv-ok)                              ; GET_USER_DATA
     (#x16 (dotimes (i n) (sd8 i 0)) nv-ok)                                  ; GET_ERROR_NOTIFICATION: none
-    (#x1A (let ((sp (gpu-channel-syncpt fd)))                               ; ALLOC_GPFIFO_EX2: the fence as it stands
+    (#x1A (let ((sp (gpu-channel fd)))                               ; ALLOC_GPFIFO_EX2: the fence as it stands
             (declare (type u32 sp))
-            (sd32 12 sp) (sd32 16 (syncpt-read sp)))
+            (sd32 12 sp) (sd32 16 (maxwell-syncpt-read sp)))
           nv-ok)
     (otherwise (nv-unknown-ioctl cmd))))
 
@@ -362,12 +304,11 @@
         (t dev-other)))
 
 (defun nv-close (fd)
-  "fd FD's channel (its queue run first), its syncpoint and its events go"
+  "fd FD's channel (its queue run first) and its events go"
   (declare (type u32 fd))
-  (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-syncpt* fd) 0))
+  (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
     (nv-gpu-run)
-    (maxwell-channel-close (aref *nvf-syncpt* fd))
-    (syncpt-free (aref *nvf-syncpt* fd)))
+    (maxwell-channel-close (aref *nvf-chan* fd)))
   (dotimes (k nv-chev)
     (let ((e (aref *nvf-ev* (+ (* fd nv-chev) k))))
       (declare (type u32 e))
@@ -378,7 +319,7 @@
       (declare (type u32 e))
       (when (/= e 0) (event-unref (- e 1)))
       (setf (aref *nvev-ev* (nvev fd s)) 0)))
-  (setf (aref *nvev-armed* fd) 0 (aref *nvf-dev* fd) dev-none (aref *nvf-syncpt* fd) 0 (aref *nvf-user* fd) 0)
+  (setf (aref *nvev-armed* fd) 0 (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-user* fd) 0)
   nil)
 
 (defun nv-ioctl (fd cmd in in-size out out-size extra extra-size extra-out)
@@ -448,10 +389,9 @@
             (if (= event 0) rc-out-of-handles rc-ok))))))
 
 (defun nvdrv-reset ()
-  (dotimes (fd nv-fds) (setf (aref *nvf-dev* fd) dev-none (aref *nvf-syncpt* fd) 0 (aref *nvev-armed* fd) 0))
+  (dotimes (fd nv-fds) (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-armed* fd) 0))
   (dotimes (i (* nv-fds nv-chev)) (setf (aref *nvf-ev* i) 0))
   (dotimes (i (* nv-fds nv-slots)) (setf (aref *nvev-ev* i) 0))
-  (dotimes (i syncpt-ids) (setf (aref *sp-val* i) 0 (aref *sp-max* i) 0 (aref *sp-used* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0)
   (maxwell-reset)
   (nvmem-reset)

@@ -167,7 +167,7 @@
 ;;; test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds
 (format t "~%---- nvhost-ctrl (test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds)~%")
 (defun ctl (fd req n) (io fd req n))
-(defun sp (id) (sys.horizon.service::syncpt-read id))
+(defun sp (id) (isa.maxwell:maxwell-syncpt-read id))
 (defun slot-ev (fd s) (- (aref sys.horizon.service::*nvev-ev* (+ (* fd 64) s)) 1))
 (defun signaled (fd s) (if (sys.horizon.kernel::event-signaled-p (slot-ev fd s)) 1 0))
 (defun armed (fd s) (if (logbitp s (aref sys.horizon.service::*nvev-armed* fd)) 1 0))
@@ -221,7 +221,7 @@
 (defun submit-header (num flags &optional (fid 0) (fval 0))
   (clear-in #x18) (put 8 num) (put 12 flags) (put 16 fid) (put 20 fval))
 (loop for e in '(#x0000000100200000 #x0000000100300000 #x0000000400400000) for i from 0 do (ww64 (+ +x+ (* 8 i)) e))
-(defun gpu-sp () (aref sys.horizon.service::*nvf-syncpt* *gpu*))
+(defun gpu-sp () (aref sys.horizon.service::*nvf-chan* *gpu*))
 (submit-header 3 2)
 (bfill +out+ #x18 #xCC)
 (check "SUBMIT_GPFIFO_EX: three entries, FenceIncrement" (io *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 24) 0)

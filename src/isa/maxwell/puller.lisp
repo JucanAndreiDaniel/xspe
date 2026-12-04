@@ -13,8 +13,8 @@
 ;;;; SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 ;;;; (Eden's code is GPL-2.0-or-later.)
 ;;;;
-;;;; A channel (+CHANNELS+ of them, by number: nvdrv gives a GPU channel its
-;;;; syncpoint's id, which is below 128) has the decode state of its
+;;;; A channel (+CHANNELS+ of them, by number: maxwell-channel-open gives a
+;;;; channel its syncpoint's id, syncpt.lisp) has the decode state of its
 ;;;; pushbuffer (the header whose data words are still owed: a count can
 ;;;; run past the end of an entry into the next), the class bound to each
 ;;;; of its 8 subchannels, the puller's registers, and a wait (a park).
@@ -43,9 +43,8 @@
 ;;;; bytes), or 16 bytes (the payload, 0, the GPU's timestamp
 ;;;; *MAXWELL-TICKS*); ACQ_AND and REDUCTION are not done (counted, said
 ;;;; once), as in ScarletNX. SYNCPOINTB increments its syncpoint, or waits
-;;;; for it to reach SYNCPOINTA (a wrapping compare). The syncpoints are the
-;;;; system's: MAXWELL-SYNCPT-READ and MAXWELL-SYNCPT-INCR, defined again by
-;;;; it (src/sys/horizon/service/nvdrv.lisp).
+;;;; for it to reach SYNCPOINTA (a wrapping compare), on the syncpoints of
+;;;; syncpt.lisp.
 ;;;;
 ;;;; A wait that nothing ends: the console raises an interrupt; here, as in
 ;;;; ScarletNX, the stream goes on after 2 seconds (of virtual time),
@@ -61,11 +60,8 @@
 
 (in-package :isa.maxwell)
 
-(defconstant +channels+ 128)
 (defconstant +jobs+ 256)                ; ScarletNX's QUEUE_ROOM
 (defconstant +job-entries+ 32768)       ; the queued jobs' GPFIFO entries
-(defconstant +syncpt-ids+ 256)          ; ScarletNX's SYNCPT_IDS: a wait for an id past them does not wait
-(defconstant +no-syncpt+ #xFFFFFFFF)
 (defconstant +park-semaphore+ 1)
 (defconstant +park-syncpoint+ 2)
 (defconstant +park-fence+ 3)
@@ -134,7 +130,7 @@
 
 ;;; ---- the system's hooks --------------------------------------------------------------------------------------
 
-(declaim (notinline maxwell-method maxwell-syncpt-read maxwell-syncpt-incr))
+(declaim (notinline maxwell-method))
 
 (defun maxwell-method (ch sub class method value last)
   "a method call for the engine of CLASS: none is described yet, so it is counted and its class named once"
@@ -147,18 +143,6 @@
       (setf (aref *mx-said-class* *mx-nsaid*) class)
       (setq *mx-nsaid* (+ *mx-nsaid* 1))
       (say 1 "maxwell: no engine of class 0x" (hex class 4) " is described yet: its methods are counted")))
-  nil)
-
-(defun maxwell-syncpt-read (id)
-  "syncpoint ID's value: the system defines it again"
-  (declare (type (unsigned-byte 32) id) (ignorable id))
-  (when (mx-say-once 0) (say 0 "maxwell: no syncpoints in this build: each reads 0"))
-  0)
-
-(defun maxwell-syncpt-incr (id)
-  "syncpoint ID moves by one: the system defines it again"
-  (declare (type (unsigned-byte 32) id) (ignorable id))
-  (when (mx-say-once 0) (say 0 "maxwell: no syncpoints in this build: each reads 0"))
   nil)
 
 ;;; ---- memory through the GPU's address space ------------------------------------------------------------------
@@ -195,6 +179,7 @@
 (defun maxwell-reset ()
   "every channel as at power on, no job queued, nothing mapped"
   (dotimes (ch +channels+) (mx-channel-reset ch))
+  (mx-syncpt-reset)
   (gmmu-reset)
   (setq *mx-njobs* 0 *mx-nent* 0 *mx-nsaid* 0 *mx-said* 0 *mx-running* 0 *mx-again* 0 *mx-methods* 0
         *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0)
@@ -420,7 +405,7 @@
   nil)
 
 (defun maxwell-channel-close (ch)
-  "channel CH closes: its jobs still queued go (counted, said once), its state is reset"
+  "channel CH closes: its jobs still queued go (counted, said once), its state is reset, its syncpoint is free"
   (declare (type (unsigned-byte 32) ch))
   (when (< ch +channels+)
     (let ((k 0))
@@ -433,5 +418,6 @@
                      (say 0 "maxwell: channel " (udec ch) " closed with a job still waiting: it goes"))
                    (mx-job-drop k))
             (setq k (+ k 1)))))
-    (mx-channel-reset ch))
+    (mx-channel-reset ch)
+    (when (>= ch +syncpt-first+) (setf (aref *sp-used* ch) 0)))
   nil)

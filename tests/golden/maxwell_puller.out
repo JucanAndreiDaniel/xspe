@@ -24,4 +24,10 @@ ok an own unmap leaves what was mapped over it: (1 0 50331648)
 ok a kind set on one page of a run: (2 254 219)
 ok an unmap of the range: (0 0)
 ok the last page of the 40 bits: 24572
+maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
+ok a channel's number is its syncpoint's id, 20 to 127, then none: (20 127 2 109)
+ok a closed channel's id is the next one taken: 50
+ok a fence promises from the value: 2, then 3 more: (2 5 5)
+ok an increment of the CPU, the value reached and not the next: (1 T NIL)
+ok an id past the table: no increment, it reads 0: (NIL 0)
 [exit 0]

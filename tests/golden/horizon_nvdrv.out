@@ -97,6 +97,6 @@ ok: SYNCPT_WAITEX reached: the value back at 12
 ok: not reached, no time: Timeout
 nvdrv: a syncpoint wait with a timeout is answered Timeout at once: the kit cannot block an IPC request
 ok: not reached with a timeout: Timeout at once, counted
-nvdrv: all 108 syncpoints are in use (NVIDIA's stream library has room for 128 ids): a GPU channel gets none
+maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
 ok: each channel its own syncpoint, 20 to 127, then none
 [exit 0]

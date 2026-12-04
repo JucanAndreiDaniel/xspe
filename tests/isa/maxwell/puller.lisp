@@ -6,11 +6,10 @@
 
 (host-wmem-reserve 39)
 
-;;; the system's part, as the test stands in for it: syncpoints in an array, the sink keeps the marks
+;;; the system's part, as the test stands in for it: the virtual time, the sink keeps the marks. The syncpoints are
+;;; the GPU's (syncpt.lisp): the CPU's increment runs the queue after it, as nvdrv's SYNCPT_INCR does.
 (defvar *now* 0)
-(defvar *syncpt* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defun maxwell-syncpt-read (id) (aref *syncpt* id))
-(defun maxwell-syncpt-incr (id) (setf (aref *syncpt* id) (wrap 32 (+ (aref *syncpt* id) 1))) (maxwell-run *now*))
+(defun cpu-incr (id) (maxwell-syncpt-incr id) (maxwell-run *now*))
 (defvar *marks* nil)
 (defvar *calls* nil)                    ; every engine call: (ch sub class method value last)
 (defun maxwell-method (ch sub class method value last)
@@ -68,7 +67,7 @@
 ;; a submission that waits for a syncpoint's fence (syncpoint 30 to reach 1), and the increment that starts it
 (submit-wait (list (mark #xE1)) 23 30 1)
 (check "a submission waits for its fence" (marks) "")
-(maxwell-syncpt-incr 30)
+(cpu-incr 30)
 (check "the syncpoint increment started the submission" (marks) "E1")
 
 ;; the puller's syncpoint wait in the middle of an incrementing batch: 0x1C the threshold 1, 0x1D a wait for
@@ -78,7 +77,7 @@
               (pbuf (imm +clear+ #xF2)))
         24)
 (check "the stream stops at the puller's syncpoint wait" (marks) "F1")
-(maxwell-syncpt-incr 31)
+(cpu-incr 31)
 (check "it resumes after the wait, in the middle of the batch" (list (marks) (mx-puller 24 #x1E) (mx-puller 24 #x1F))
        (list "F2" (imm +clear+ #x666) (imm +clear+ #x667)))
 
@@ -87,7 +86,7 @@
 (maxwell-submit-begin 26 1 2 +no-syncpt+ 0)
 (maxwell-submit-entry (mark #xC1))
 (maxwell-run *now*)
-(check "SYNCPOINTB increments; a job ends with its increments" (list (marks) (aref *syncpt* 40) (aref *syncpt* 26))
+(check "SYNCPOINTB increments; a job ends with its increments" (list (marks) (maxwell-syncpt-read 40) (maxwell-syncpt-read 26))
        '("C1" 1 2))
 
 ;; a 16-byte release: the payload, 0, the GPU's timestamp (ScarletNX's ticks of 16014034169 ns, nvdrv_service.c)
@@ -149,3 +148,18 @@
 (check "an unmap of the range" (list *gmmu-n* (gmmu-translate #x105000)) '(0 0))
 (gmmu-map #xFFFFFFF000 #x5000 #x1000 0)
 (check "the last page of the 40 bits" (gmmu-translate #xFFFFFFFFFC) #x5FFC)
+
+;;; the syncpoints and the channels' numbers (syncpt.lisp): the GPU's own, after the question 2 of PR #221
+(maxwell-reset)
+(defparameter *chans* (loop repeat 110 collect (maxwell-channel-open)))
+(check "a channel's number is its syncpoint's id, 20 to 127, then none"
+       (list (first *chans*) (nth 107 *chans*) (count 0 *chans*) (length (remove-duplicates *chans*))) '(20 127 2 109))
+(maxwell-channel-close 50)
+(check "a closed channel's id is the next one taken" (maxwell-channel-open) 50)
+(check "a fence promises from the value: 2, then 3 more"
+       (list (maxwell-syncpt-promise 50 2) (maxwell-syncpt-promise 50 3) (maxwell-syncpt-max 50)) '(2 5 5))
+(cpu-incr 50)
+(check "an increment of the CPU, the value reached and not the next"
+       (list (maxwell-syncpt-read 50) (maxwell-syncpt-reached-p 50 1) (maxwell-syncpt-reached-p 50 2)) '(1 t nil))
+(check "an id past the table: no increment, it reads 0" (list (maxwell-syncpt-incr 256) (maxwell-syncpt-read 256))
+       '(nil 0))

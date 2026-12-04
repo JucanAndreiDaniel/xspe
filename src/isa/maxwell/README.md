@@ -12,22 +12,28 @@ as the RSX's methods (`src/isa/rsx`) and the PS4's PM4 packets
 maxwell`). The shaders the engines run are SM53 (`src/isa/sm53`).
 
 Nothing here is Horizon's: nvdrv (`src/sys/horizon/service/nvdrv.lisp`)
-maps the address space and submits the jobs for the program, as a
-program's own nvgpu calls would in lle mode.
+maps the address space, opens the channels and submits the jobs for the
+program, as a program's own nvgpu calls would in lle mode. The syncpoints
+and the channels are the GPU device's, here, and nvdrv keeps no syncpoint
+state (the maintainer's answer to question 2 of PR #221).
 
 | File | What |
 |---|---|
 | `package.lisp` | `ISA.MAXWELL` |
 | `host.lisp` | GPFIFO entries, command headers and their modes, the classes, the puller's methods |
 | `mmu.lisp` | the GPU's address space: 40 bits, 4 KiB pages, sorted runs of pages with a PTE kind; map, unmap (all, or one buffer's own pages), set the kind, translate |
-| `puller.lisp` | the channels (128), the job queue, the pushbuffer decoder, the puller's methods and waits, `maxwell-run` |
+| `syncpt.lisp` | the host1x syncpoints (256): their values and promised maxima; the channels' numbers (20 to 127), each the id of its syncpoint |
+| `puller.lisp` | the channels' state, the job queue, the pushbuffer decoder, the puller's methods and waits, `maxwell-run` |
 
 ## The channels
 
+`(maxwell-channel-open)` opens a channel: the lowest free id from 20 to
+127, which is also its syncpoint's id (NVIDIA's stream library has room
+for 128 ids). `(maxwell-channel-close ch)` gives it back.
 `(maxwell-submit-begin ch n incs wait-id wait-val)` and
 `(maxwell-submit-entry e)` queue a job: N GPFIFO entries for channel CH, a
 syncpoint fence it waits for first, and INCS increments of syncpoint CH
-at its end (nvdrv numbers a channel by its syncpoint). `(maxwell-run
+at its end. `(maxwell-run
 now)` runs the queue, at once and in order:
 
 * **One order per channel.** A job runs when no earlier job of its
@@ -48,9 +54,10 @@ now)` runs the queue, at once and in order:
   file's definition counts the calls (`*mx-unrun*`) and names each
   class once. Step 8 of the Switch port describes the engines; a test
   defines it again to record the calls.
-* **Syncpoints** are the system's: `maxwell-syncpt-read` and
-  `maxwell-syncpt-incr`, which nvdrv defines again
-  (`src/sys/horizon/service/nvdrv.lisp`).
+* **Syncpoints** (`syncpt.lisp`): `maxwell-syncpt-read`,
+  `maxwell-syncpt-max`, `maxwell-syncpt-reached-p`, `maxwell-syncpt-incr`
+  (also the CPU's, through nvdrv, which then runs the queue) and
+  `maxwell-syncpt-promise` (a fence's value).
 
 ## Not done yet
 
