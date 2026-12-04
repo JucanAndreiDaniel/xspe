@@ -37,9 +37,22 @@
   (iop-cpu-reset)
   (iop-kernel-reset)
   (iop-alloc 2 #x2000 #x60000)                 ; the test's code and data
-  ;; ---- sysmem (7): sizes rounded in 32 bits
+  ;; ---- sysmem (7): sizes rounded in 32 bits; sysclib (2): look_ctype_table, strtol
   (check "AllocSysMemory of #xFFFFFC00 (a -1 KB): none" (kcall 7 4 0 #xFFFFFC00 0) 0)
   (check "of 0: none; of 1: a block" (list (kcall 7 4 0 0 0) (/= (kcall 7 4 0 1 0) 0)) '(0 t))
+  (check "look_ctype_table: A, a, 7, space, tab, !, DEL, 200"
+         (mapcar (lambda (c) (kcall 2 8 c)) '(65 97 55 32 9 33 127 200)) '(#x41 #x42 #x04 #x18 #x08 #x10 #x20 0))
+  (flet ((strtol (s base)
+           (dotimes (i (length s)) (ram-write8 (+ +iop-flat+ #x61C00 i) (char-code (char s i))))
+           (ram-write8 (+ +iop-flat+ #x61C00 (length s)) 0)
+           (let ((v (kcall 2 36 #x61C00 #x61C80 base)))
+             (list (if (logbitp 31 v) (- v #x100000000) v) (- (iop-ram #x61C80) #x61C00)))))
+    (check "strtol: \"  -0x1F\" -> -31, 7 taken" (strtol "  -0x1F" 10) '(-31 7))
+    (check "\"--12\" -> 12" (strtol "--12" 10) '(12 4))
+    (check "\"123abc\" base 10 -> 123, stops at a" (strtol "123abc" 10) '(123 3))
+    (check "\"ff\" base 16 -> 255" (strtol "ff" 16) '(255 2))
+    (check "\"o17\" -> 15, \"0b101\" -> 5 whatever the base" (list (strtol "o17" 10) (strtol "0b101" 16)) '((15 3) (5 5)))
+    (check "base 37 is 10: \"19z\" -> 19" (strtol "19z" 37) '(19 2)))
   ;; ---- dmacman (11): channel 11, SIO2's input, at #x1F801540
   (check "sceSetSliceDMA(11, addr, 16, 4, to the device): 1" (kcall 11 28 11 #x12345678 16 4 1) 1)
   (check "MADR, BCR, CHCR" (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801548))

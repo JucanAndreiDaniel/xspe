@@ -685,12 +685,58 @@
   (when (= mode 1) (iop-bus-write 8 (+ *iop-out* *iop-out-n*) 0))
   *iop-out-n*)
 
+(defun iop-ctype (c)
+  "sysclib's look_ctype_table: the class bits of character C ([PS2SDK] sysclib's ctype.c): #x20 control,
+   #x08 space, #x10 punctuation, #x04 digit, #x01 upper, #x02 lower, #x40 hex letter; past its 128 characters, 0"
+  (declare (type (unsigned-byte 32) c))
+  (cond ((or (< c 9) (and (>= c 14) (< c 32)) (= c 127)) #x20)
+        ((< c 14) #x08)
+        ((= c 32) #x18)
+        ((and (>= c 48) (<= c 57)) #x04)
+        ((and (>= c 65) (<= c 70)) #x41)
+        ((and (>= c 71) (<= c 90)) #x01)
+        ((and (>= c 97) (<= c 102)) #x42)
+        ((and (>= c 103) (<= c 122)) #x02)
+        ((< c 127) #x10)
+        (t 0)))
+
+(defun iop-strtol (s endp base)
+  "sysclib's strtol as the module does it ([PS2SDK] sysclib's strtol.c): spaces skipped, each '-' turns the sign, a
+   base outside 2-36 taken as 10; then, whatever the base, 0x gives 16, 0b gives 2, a leading o gives 8; digits
+   while below the base, no overflow kept; *ENDP the first character not taken"
+  (declare (type (unsigned-byte 32) s endp base))
+  (if (= s 0)
+      0
+      (let ((p s) (neg 0) (b (if (or (< base 2) (> base 36)) 10 base)) (v 0))
+        (declare (type (unsigned-byte 32) p neg b v))
+        (loop while (= (logand (iop-ctype (iop-bus-read 8 p)) #x08) #x08) do (setq p (+ p 1)))
+        (loop while (= (iop-bus-read 8 p) 45) do (setq p (+ p 1) neg (logxor neg 1)))
+        (let ((c (iop-bus-read 8 p)))
+          (if (= c 48)
+              (let ((d (iop-bus-read 8 (+ p 1))))
+                (setq p (+ p 1))
+                (cond ((or (= d 88) (= d 120)) (setq p (+ p 1) b 16))
+                      ((or (= d 66) (= d 98)) (setq p (+ p 1) b 2))))
+              (when (or (= c 79) (= c 111)) (setq p (+ p 1) b 8))))
+        (loop
+          (let* ((c (iop-bus-read 8 p))
+                 (d (cond ((and (>= c 48) (<= c 57)) (- c 48))
+                          ((and (>= c 65) (<= c 90)) (- c 55))
+                          ((and (>= c 97) (<= c 122)) (- c 87))
+                          (t 9999999))))
+            (when (>= d b) (return))
+            (setq v (wrap 32 (+ (* v b) d)) p (+ p 1))))
+        (unless (= endp 0) (iop-bus-write 32 endp p))
+        (if (= neg 1) (wrap 32 (- 0 v)) v))))
+
 (defun iop-sysclib-more (fn a0 a1 a2)
   "sysclib's functions past the first few"
   (declare (type (unsigned-byte 16) fn) (type (unsigned-byte 32) a0 a1 a2))
   (case fn
     (6 (iop-return (if (and (>= (logand a0 #xFF) 97) (<= (logand a0 #xFF) 122)) (- (logand a0 #xFF) 32) (logand a0 #xFF))))
     (7 (iop-return (if (and (>= (logand a0 #xFF) 65) (<= (logand a0 #xFF) 90)) (+ (logand a0 #xFF) 32) (logand a0 #xFF))))
+    (8 (iop-return (iop-ctype (logand a0 #xFF))))                             ; look_ctype_table
+    (36 (iop-return (iop-strtol a0 a1 a2)))                                   ; strtol(s, endptr, base)
     (10 (let ((r 0))                                                          ; memchr
           (declare (type (unsigned-byte 32) r))
           (dotimes (k a2) (when (and (= r 0) (= (iop-bus-read 8 (+ a0 k)) (logand a1 #xFF))) (setq r (+ a0 k))))
