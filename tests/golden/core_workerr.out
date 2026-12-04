@@ -1,0 +1,2 @@
+ctil: <src>/src/core/worker.lisp:<line>: the test's search: 5, in one of 3 workers, failed: <src>/tests/core/workerr.lisp:<line>: no plan for 5: (ERROR "no plan for ~D" I): (ERROR "~A: ~:[a worker of ~D~;~:*~(~A~), in one of ~D workers,~] failed: ~A" WHAT (AND ITEM (NTH ITEM NAMES)) N (COND ((MINUSP STATUS) (FORMAT NIL "signal ~D" (- STATUS))) ((PLUSP (LENGTH TEXT)) TEXT) (T (FORMAT NIL "exit status ~D" STATUS))))
+[exit 1]

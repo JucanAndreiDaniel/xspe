@@ -370,6 +370,7 @@ typedef struct reader {
 	int file;
 	unsigned line;
 	int suppress; /* *READ-SUPPRESS*: skipping a #+/#- form */
+	L labels;     /* #n= labels of the form: an EQL table n -> object (the table while it is read), or NIL */
 } reader;
 
 void reader_init(reader *r, const char *text, size_t n, int file);
@@ -407,6 +408,8 @@ void rules_init(void); /* rules.c: Ruler-style rule inference primitives */
 void poly_init(void); /* poly.c: exact modular polynomial identity prover mod 2^w */
 void holes_init(void); /* holes.c: constant-hole templates, GF(2) affine, snippet DB */
 void stoke_init(void); /* stoke.c: STOKE MCMC superoptimizer (CPU + Vulkan GPU) */
+void worker_init(void); /* worker.c: worker processes for a search on all cores */
+void worker_fail(const char *msg); /* in a worker: send MSG to ctil and end; else nothing */
 L std_output(void);
 
 /* ---- evaluator ----------------------------------------------------------- */

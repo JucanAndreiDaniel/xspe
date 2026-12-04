@@ -1,0 +1,42 @@
+;;;; worker.lisp - WORKER-MAP (src/core/worker.lisp) in 3 workers (CTIL_WORKERS=3).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The results and the output come back in item order, with the sharing of
+;;;; each result. The items run in other processes: the count that the
+;;;; function increments stays 0 in ctil. With *WORKERS* 1, WORKER-MAP is a
+;;;; MAPCAR in ctil itself. (tests/eval/circle.lisp tests the printer's
+;;;; labels and the reader's.)
+
+(in-package :core)
+
+(defvar *calls* 0)
+
+(defun work (i)
+  (incf *calls*)
+  (format t "item ~D~%" i)
+  (let* ((l (list i (* i i)))
+         (g (make-symbol "G")))
+    (list i l l (cons 'tail l) g g (format nil "s~D" i))))
+
+(defun shared-p (r)
+  "whether R holds the same list two times, and the same symbol two times"
+  (list (eq (third r) (second (cdr r))) (eq (third r) (cdr (fourth r))) (eq (fifth r) (sixth r))))
+
+(format t "workers: ~D~%" (worker-count))
+(let ((rs (worker-map #'work '(1 2 3 4 5 6 7))))
+  (let ((*print-circle* t))
+    (format t "~S~%" (first rs)))
+  (format t "~S~%" (mapcar #'first rs))
+  (format t "shared: ~S~%" (mapcar #'shared-p rs))
+  (format t "calls in ctil: ~D~%" *calls*))
+
+;; more workers than items: one worker for each item
+(format t "~S~%" (worker-map (lambda (i) (* i 10)) '(1 2)))
+;; no items
+(format t "~S~%" (worker-map #'work nil))
+
+;; *workers* 1: a MAPCAR in ctil
+(let ((*workers* 1))
+  (format t "workers: ~D~%" (worker-count))
+  (format t "~S~%" (mapcar #'first (worker-map #'work '(8 9))))
+  (format t "calls in ctil: ~D~%" *calls*))

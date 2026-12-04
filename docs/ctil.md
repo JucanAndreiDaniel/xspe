@@ -8,8 +8,9 @@ into C99. It is C99 itself (`tools/ctil/src`).
 | `lisp.h` | Object model (conses, symbols, 512-bit integers, floats, strings, vectors, structs, hash tables, streams) and the GC interface |
 | `ival.c` | Exact 512-bit integer arithmetic for transpile-time constants |
 | `obj.c` | Cells, symbols, lists, errors, and the mark-and-sweep garbage collector |
-| `reader.c` | The standard CL reader: `#+`/`#-` (feature `:ctil`), radix integers, backquote |
-| `print.c` | `prin1` / `princ` |
+| `reader.c` | The standard CL reader: `#+`/`#-` (feature `:ctil`), radix integers, backquote, `#n=` and `#n#` (no circular object) |
+| `print.c` | `prin1` / `princ`, with `*print-circle*` labels |
+| `worker.c` | Worker processes for a long search (below) |
 | `eval.c` | The evaluator: special operators, non-local exits, lambda lists, multiple values |
 | `builtin.c` | Built-in functions: numbers, lists, strings, hash tables, structs, `format`, streams |
 | `lower.c` | Lowering of the static subset to C99 |
@@ -35,6 +36,31 @@ by a heap object or a root stops ctil with an internal error.
 
 * `CTIL_GC_STATS=1` prints each collection.
 * `CTIL_GC_STRESS=N` collects every N allocations (to test the GC).
+
+## Workers
+
+The evaluator keeps its state in globals with no locks, so a long search
+runs on more cores in copies of ctil, not in threads (`worker.c`).
+`worker-map` (`src/core/worker.lisp`) forks the workers after the setup.
+The items wait in one pipe that every worker reads, so a worker that ends
+an item early takes the next. Each worker sends its results back as one
+printed form, with `*print-circle*` labels (`#1=`, `#1#`) for what a result
+holds more than once, so the result that ctil reads back has the same
+sharing. ctil puts the results in item order, writes what each item printed
+in that order, and adds the counts of `*worker-counts*`. A worker that
+fails stops the others, and ctil stops with the item and the worker's error.
+
+* `CTIL_WORKERS=N` (1 to 256) gives the count. Not set, it is 1: the search
+  runs in ctil alone. Where there is no `fork` (MS-DOS, Windows), the count
+  is always 1. The build's searches take `XSPE_CTIL_WORKERS`; a test takes
+  the variable from the environment of ctest.
+* The plans are the same with any count only when a search gives an item
+  the same result whatever items it did before it (`isel_workers`).
+* A worker repeats the work that a cache of the search shares between
+  items (the prices of the plans, the lane tiles), so the time does not
+  fall as 1/N.
+* A worker is a copy of ctil, and the memory that it fills is its own: about
+  0.3 GiB for an SPU or PPU worker, 1.2 GiB for an AArch32 worker.
 
 ## Usage
 

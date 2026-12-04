@@ -5,6 +5,8 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,7 +124,121 @@ static void fmt_float(sbuf *b, double v, int dbl)
 	sb_puts(b, out);
 }
 
-static void pr(sbuf *b, L x, int esc)
+/* ---- *PRINT-CIRCLE* (CLHS 22.1.3.x): an object that the printed object holds more than once (a cons,
+ * a vector, a struct, a string, an uninterned symbol) gets a label, #n= where it is printed first and #n#
+ * at each other place. A first pass counts the places; the table keys an object to 0 (one place), -1
+ * (more places, no label yet) or its label n. ---- */
+
+typedef struct {
+	L *key;
+	int *val;
+	size_t cap, n;
+	int next; /* the last label given */
+} ctab;
+
+static ctab circ;
+static int circ_on;
+
+static int circ_kind(L x)
+{
+	switch (KIND(x)) {
+	case K_CONS:
+	case K_VEC:
+	case K_STRUCT:
+	case K_STR:
+		return 1;
+	case K_SYM:
+		return !SYM_HOME(x);
+	default:
+		return 0;
+	}
+}
+
+static size_t circ_slot(L x)
+{
+	size_t i = (size_t)(((uintptr_t)x >> 4) * 0x9E3779B97F4A7C15ull) & (circ.cap - 1);
+	while (circ.key[i] && circ.key[i] != x)
+		i = (i + 1) & (circ.cap - 1);
+	return i;
+}
+
+static int *circ_find(L x)
+{
+	size_t i;
+	if (!circ.n)
+		return NULL;
+	i = circ_slot(x);
+	return circ.key[i] ? &circ.val[i] : NULL;
+}
+
+static void circ_add(L x)
+{
+	size_t i;
+	if ((circ.n + 1) * 2 > circ.cap) {
+		ctab old = circ;
+		size_t j;
+		circ.cap = old.cap ? old.cap * 2 : 1024;
+		circ.key = calloc(circ.cap, sizeof *circ.key);
+		circ.val = calloc(circ.cap, sizeof *circ.val);
+		if (!circ.key || !circ.val)
+			ctil_error(ABSENT, "*print-circle*: out of memory");
+		circ.n = 0;
+		for (j = 0; j < old.cap; j++)
+			if (old.key[j]) {
+				i = circ_slot(old.key[j]);
+				circ.key[i] = old.key[j];
+				circ.val[i] = old.val[j];
+				circ.n++;
+			}
+		free(old.key);
+		free(old.val);
+	}
+	i = circ_slot(x);
+	circ.key[i] = x;
+	circ.val[i] = 0;
+	circ.n++;
+}
+
+/* the first pass: each place of an object that can be labelled */
+static void circ_scan(L x)
+{
+	while (circ_kind(x)) {
+		int *v = circ_find(x);
+		size_t i;
+		if (v) {
+			*v = -1;
+			return;
+		}
+		circ_add(x);
+		switch (KIND(x)) {
+		case K_CONS:
+			circ_scan(CAR(x));
+			x = CDR(x);
+			continue;
+		case K_VEC:
+			for (i = 0; i < VEC_N(x); i++)
+				circ_scan(VEC_P(x)[i]);
+			return;
+		case K_STRUCT:
+			for (i = 0; i < STRUCT_N(x); i++)
+				circ_scan(STRUCT_SLOTS(x)[i]);
+			return;
+		default:
+			return;
+		}
+	}
+}
+
+/* whether x is printed as a label (a place of an object held more than once) */
+static int circ_shared(L x)
+{
+	int *v;
+	return circ_on && circ_kind(x) && (v = circ_find(x)) && *v != 0;
+}
+
+static void pr(sbuf *b, L x, int esc);
+
+static void pr_obj(sbuf *b, L x, int esc)
 {
 	char tmp[600];
 	switch (KIND(x)) {
@@ -201,7 +317,7 @@ static void pr(sbuf *b, L x, int esc)
 		break;
 	case K_CONS: {
 		L h = CAR(x);
-		if (CONSP(CDR(x)) && CDR(CDR(x)) == NIL &&
+		if (CONSP(CDR(x)) && CDR(CDR(x)) == NIL && !circ_shared(CDR(x)) &&
 		    (h == S_QUOTE || h == S_FUNCTION || h == S_QUASI || h == S_UNQUOTE ||
 		     h == S_UNQUOTE_SPLICING)) {
 			sb_puts(b, h == S_QUOTE      ? "'"
@@ -218,7 +334,7 @@ static void pr(sbuf *b, L x, int esc)
 			x = CDR(x);
 			if (x == NIL)
 				break;
-			if (!CONSP(x)) {
+			if (!CONSP(x) || circ_shared(x)) {
 				sb_puts(b, " . ");
 				pr(b, x, esc);
 				break;
@@ -269,15 +385,48 @@ static void pr(sbuf *b, L x, int esc)
 	}
 }
 
+static void pr(sbuf *b, L x, int esc)
+{
+	int *v;
+	char tmp[32];
+	if (circ_on && circ_kind(x) && (v = circ_find(x)) && *v != 0) {
+		if (*v > 0) {
+			snprintf(tmp, sizeof tmp, "#%d#", *v);
+			sb_puts(b, tmp);
+			return;
+		}
+		*v = ++circ.next;
+		snprintf(tmp, sizeof tmp, "#%d=", *v);
+		sb_puts(b, tmp);
+	}
+	pr_obj(b, x, esc);
+}
+
 /* the result is valid until the second next call (two rotating buffers) */
 char *print_to_string(L x, int escape)
 {
 	static sbuf bufs[2];
 	static int which;
+	static L circle = ABSENT;
 	sbuf *b = &bufs[which ^= 1];
+	int outer = circ_on;
+	if (circle == ABSENT)
+		circle = intern("*PRINT-CIRCLE*");
 	b->n = 0;
 	sb_puts(b, "");
+	if (!outer && (SYM_FLAGS(circle) & SF_BOUND) && SYM_VALUE(circle) != NIL) {
+		circ_on = 1;
+		circ.next = 0;
+		circ_scan(x);
+	}
 	pr(b, x, escape);
+	if (!outer && circ_on) {
+		circ_on = 0;
+		if (circ.cap) {
+			memset(circ.key, 0, circ.cap * sizeof *circ.key);
+			circ.n = 0;
+		}
+	}
 	return b->p;
 }
 

@@ -1,0 +1,2 @@
+ctil: <src>/tests/reader/err_circle.lisp:<line>: read error: #n# inside its own #n= object: ctil reads no circular object
+[exit 1]

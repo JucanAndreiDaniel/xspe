@@ -2835,4 +2835,10 @@ void builtins_init(void)
 		SYM_VALUE(so) = std_output();
 		SYM_FLAGS(so) |= SF_BOUND | SF_SPECIAL;
 	}
+	{
+		/* print.c: labels for what the printed object holds more than once */
+		L pc = intern("*PRINT-CIRCLE*");
+		SYM_VALUE(pc) = NIL;
+		SYM_FLAGS(pc) |= SF_BOUND | SF_SPECIAL;
+	}
 }

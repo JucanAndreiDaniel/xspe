@@ -25,6 +25,7 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 	r->file = file;
 	r->line = 1;
 	r->suppress = 0;
+	r->labels = NIL;
 }
 
 static void rerr(reader *r, const char *msg)
@@ -477,6 +478,45 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 		}
 		return 0;
 	}
+	case '=': {
+		/* #n=object: the object, kept for #n# (*PRINT-CIRCLE*'s output) */
+		L key = mk_int64(arg), x;
+		int found;
+		if (arg < 0)
+			rerr(r, "#= with no label number");
+		if (r->suppress) {
+			*out = read_req(r, "missing object after #n=");
+			return 1;
+		}
+		if (r->labels == NIL)
+			r->labels = mk_hash(1);
+		hash_get(r->labels, key, &found);
+		if (found)
+			rerr(r, "a #n= label defined twice");
+		hash_put(r->labels, key, r->labels); /* the table itself: the object is being read */
+		x = read_req(r, "missing object after #n=");
+		hash_put(r->labels, key, x);
+		*out = x;
+		return 1;
+	}
+	case '#': {
+		L x;
+		int found = 0;
+		if (arg < 0)
+			rerr(r, "## with no label number");
+		if (r->suppress) {
+			*out = NIL;
+			return 1;
+		}
+		x = r->labels == NIL ? NIL : hash_get(r->labels, mk_int64(arg), &found);
+		if (!found)
+			rerr(r, "#n# with no #n= before it");
+		if (x == r->labels)
+			rerr(r, "#n# inside its own #n= object: ctil reads no circular object");
+		*out = x;
+		return 1;
+	}
+	/* fallthrough not reached */
 	case '.':
 		rerr(r, "#. read-time evaluation is not supported");
 	default:
@@ -560,6 +600,7 @@ int read_form(reader *r, L *out)
 		skip_ws(r);
 		if (r->p >= r->end)
 			return 0;
+		r->labels = NIL; /* a label's scope: one form read from the top */
 		k = read1(r, out);
 		if (k != 2)
 			return k;

@@ -51,7 +51,7 @@ foreach(f ${reader_rejects})
     get_filename_component(t ${f} NAME_WE)
     ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${f})
 endforeach()
-foreach(t basic package menv shadow native estack coerce exits closures)
+foreach(t basic package menv shadow native estack coerce exits closures circle)
     ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
     if(XSPE_ECL_ORACLE)
         add_test(NAME eval_${t}_ecl
@@ -131,6 +131,11 @@ xspe_eval_test(core_float ${XSPE_CORE} ${xspe_tests}/core/float.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${xspe_tests}/core/bc.lisp)
 # the build's switches as a model (cmake/switch.cmake, docs/design.md "Build switches")
 xspe_eval_test(core_build ${XSPE_CORE} ${xspe_tests}/core/build.lisp)
+# WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/ctil/src/worker.c): the results in
+# item order with their sharing, the output, and a worker that fails
+ctil_golden(core_worker --eval ${XSPE_GOLDEN_DIR}/core_worker.out ${XSPE_CORE} ${xspe_tests}/core/worker.lisp)
+ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out ${XSPE_CORE} ${xspe_tests}/core/workerr.lisp)
+set_tests_properties(core_worker core_workerr PROPERTIES ENVIRONMENT CTIL_WORKERS=3)
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # XSPE_COST_CPU=auto and XSPE_COST_GPU=auto: the model of each CPU core and GPU (cmake/costauto.cmake)

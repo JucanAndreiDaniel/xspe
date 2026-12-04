@@ -42,6 +42,7 @@ int main(int argc, char **argv)
 	add_feature(":CTIL");
 	ctil_err_jmp = &top;
 	if (setjmp(top)) {
+		worker_fail(ctil_err_msg); /* in a worker: the message to ctil, and the worker ends */
 		fprintf(stderr, "ctil: %s\n", ctil_err_msg);
 		return 1;
 	}
@@ -73,6 +74,7 @@ int main(int argc, char **argv)
 		poly_init();
 		holes_init();
 		stoke_init();
+		worker_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);
@@ -116,6 +118,7 @@ int main(int argc, char **argv)
 		poly_init();
 		holes_init();
 		stoke_init();
+		worker_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);
