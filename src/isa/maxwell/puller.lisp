@@ -170,6 +170,7 @@
   (dotimes (i +subchannels+) (setf (mx-sub-class ch i) 0))
   (dotimes (i +puller-methods+) (setf (mx-puller ch i) 0))
   (mx-engines-reset ch)
+  (mx-3d-reset ch)                      ; m3d.lisp: the registers' defaults
   nil)
 
 (defun maxwell-reset ()

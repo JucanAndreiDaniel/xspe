@@ -46,9 +46,8 @@
 ;;;; methods that draw, clear, report or bind (DEFINE-MX-UNRUN below) come
 ;;;; with the 3D state.
 ;;;;
-;;;; Not done yet: the register defaults a channel starts from (ScarletNX's
-;;;; reset_3d: Eden's InitializeRegisterDefaults and ScarletNX's own), with
-;;;; the 3D state's registers. A macro that a method stops (a report
+;;;; A channel starts from the register defaults of MX-3D-RESET (below).
+;;;; A macro that a method stops (a report
 ;;;; acquire that waits) goes on from there in ScarletNX; no method here
 ;;;; waits yet, so each macro runs to its end.
 
@@ -190,4 +189,87 @@
         (cond ((= mode 3) (setq v (mx-r3d-shadow ch m)))
               ((<= mode 1) (setf (mx-r3d-shadow ch m) v)))))
     (mx-3d-dispatch ch m v last))
+  nil)
+
+;;; ---- the state a channel starts from (ScarletNX's reset_3d and channel_reset) -----------------------------------
+;;;
+;;; Every register is 0 (mx-engines-reset), but for what games expect without setting it (Eden's
+;;; InitializeRegisterDefaults, as ScarletNX's reset_3d keeps it) and ScarletNX's own:
+;;;   * each viewport's far depth 1.0 and an identity swizzle (+x +y +z +w)
+;;;   * blending off in effect, the common state's and each target's: dst = src * ONE + dst * ZERO (D3D values)
+;;;   * stencil: both faces keep each value and always pass, masks all ones, two-sided on; depth test ALWAYS
+;;;   * clockwise front faces (NVN's default; Eden starts counter-clockwise), cull the back faces
+;;;   * point size, line widths and the six tessellation levels 1.0 (a patch drawn with no control program and no
+;;;     level set is not culled), every sample of the sample masks (as deko3d), filled polygons
+;;;   * each vertex attribute inactive (it reads a constant) until set
+;;;   * the rasterizer and multiple render targets on, sRGB writes on (else sRGB targets come out too dark)
+;;;   * each target's colour write on: R, G, B and A, the class header's four fields. ScarletNX writes
+;;;     #x11111111, a 1 also in bits 16 to 28, which the header does not name: this is the header's #x1111
+;;;   * rendering enabled (SET_RENDER_ENABLE_C TRUE; deko3d never writes it), its override USE_RENDER_ENABLE
+;;;   * the 2D engine's source and destination depth 1, as NVIDIA's driver assumes (Eden's Fermi2D)
+;;; ScarletNX copies the defaults into the shadow RAM too: a replay before any tracked write gives them.
+
+(defconstant +mx-f32-one+ #x3F800000)   ; 1.0 as an IEEE single
+
+(defun mx-3d-reset (ch)
+  "channel CH's 3D and 2D registers as a channel starts them, and its shadow RAM the same"
+  (declare (type (unsigned-byte 32) ch))
+  (dotimes (i 16)
+    (setf (reg-3d ch set-viewport-clip-max-z i) +mx-f32-one+
+          (reg-3d ch set-viewport-coordinate-swizzle i)
+          (mxw :3d set-viewport-coordinate-swizzle (x pos-x) (y pos-y) (z pos-z) (w pos-w))))
+  (setf (reg-3d ch set-blend-color-op) (mxv :3d set-blend-color-op v d3d-add)
+        (reg-3d ch set-blend-color-source-coeff) (mxv :3d set-blend-color-source-coeff v d3d-one)
+        (reg-3d ch set-blend-color-dest-coeff) (mxv :3d set-blend-color-dest-coeff v d3d-zero)
+        (reg-3d ch set-blend-alpha-op) (mxv :3d set-blend-alpha-op v d3d-add)
+        (reg-3d ch set-blend-alpha-source-coeff) (mxv :3d set-blend-alpha-source-coeff v d3d-one)
+        (reg-3d ch set-blend-alpha-dest-coeff) (mxv :3d set-blend-alpha-dest-coeff v d3d-zero))
+  (dotimes (i 8)
+    (setf (reg-3d ch set-blend-per-target-color-op i) (mxv :3d set-blend-per-target-color-op v d3d-add)
+          (reg-3d ch set-blend-per-target-color-source-coeff i)
+          (mxv :3d set-blend-per-target-color-source-coeff v d3d-one)
+          (reg-3d ch set-blend-per-target-color-dest-coeff i) (mxv :3d set-blend-per-target-color-dest-coeff v d3d-zero)
+          (reg-3d ch set-blend-per-target-alpha-op i) (mxv :3d set-blend-per-target-alpha-op v d3d-add)
+          (reg-3d ch set-blend-per-target-alpha-source-coeff i)
+          (mxv :3d set-blend-per-target-alpha-source-coeff v d3d-one)
+          (reg-3d ch set-blend-per-target-alpha-dest-coeff i) (mxv :3d set-blend-per-target-alpha-dest-coeff v d3d-zero)
+          (reg-3d ch set-ct-write i) (mxw :3d set-ct-write (r-enable true) (g-enable true) (b-enable true) (a-enable true))))
+  (setf (reg-3d ch set-stencil-op-fail) (mxv :3d set-stencil-op-fail v d3d-keep)
+        (reg-3d ch set-stencil-op-zfail) (mxv :3d set-stencil-op-zfail v d3d-keep)
+        (reg-3d ch set-stencil-op-zpass) (mxv :3d set-stencil-op-zpass v d3d-keep)
+        (reg-3d ch set-stencil-func) (mxv :3d set-stencil-func v ogl-always)
+        (reg-3d ch set-back-stencil-op-fail) (mxv :3d set-back-stencil-op-fail v d3d-keep)
+        (reg-3d ch set-back-stencil-op-zfail) (mxv :3d set-back-stencil-op-zfail v d3d-keep)
+        (reg-3d ch set-back-stencil-op-zpass) (mxv :3d set-back-stencil-op-zpass v d3d-keep)
+        (reg-3d ch set-back-stencil-func) (mxv :3d set-back-stencil-func v ogl-always)
+        ;; the masks' words all ones, as a method write of #xFFFFFFFF leaves them (the fields are 8 bits)
+        (reg-3d ch set-stencil-func-mask) #xFFFFFFFF (reg-3d ch set-stencil-mask) #xFFFFFFFF
+        (reg-3d ch set-back-stencil-func-mask) #xFFFFFFFF (reg-3d ch set-back-stencil-mask) #xFFFFFFFF
+        (reg-3d ch set-two-sided-stencil-test) (mxv :3d set-two-sided-stencil-test enable true)
+        (reg-3d ch set-depth-func) (mxv :3d set-depth-func v ogl-always)
+        (reg-3d ch ogl-set-front-face) (mxv :3d ogl-set-front-face v cw)
+        (reg-3d ch ogl-set-cull-face) (mxv :3d ogl-set-cull-face v back)
+        (reg-3d ch set-point-size) +mx-f32-one+
+        (reg-3d ch set-tessellation-lod-u0-or-density) +mx-f32-one+
+        (reg-3d ch set-tessellation-lod-v0-or-detail) +mx-f32-one+
+        (reg-3d ch set-tessellation-lod-u1-or-w0) +mx-f32-one+
+        (reg-3d ch set-tessellation-lod-v1) +mx-f32-one+
+        (reg-3d ch set-tg-lod-interior-u) +mx-f32-one+
+        (reg-3d ch set-tg-lod-interior-v) +mx-f32-one+
+        (reg-3d ch set-sample-mask-x0-y0) #xFFFF (reg-3d ch set-sample-mask-x1-y0) #xFFFF
+        (reg-3d ch set-sample-mask-x0-y1) #xFFFF (reg-3d ch set-sample-mask-x1-y1) #xFFFF)
+  (dotimes (i 32)
+    (setf (reg-3d ch set-vertex-attribute-a i) (mxw :3d set-vertex-attribute-a (source inactive))))
+  (setf (reg-3d ch set-raster-enable) (mxv :3d set-raster-enable v true)
+        (reg-3d ch set-ct-mrt-enable) (mxv :3d set-ct-mrt-enable v true)
+        (reg-3d ch set-line-width-float) +mx-f32-one+
+        (reg-3d ch set-aliased-line-width-float) +mx-f32-one+
+        (reg-3d ch set-front-polygon-mode) (mxv :3d set-front-polygon-mode v fill)
+        (reg-3d ch set-back-polygon-mode) (mxv :3d set-back-polygon-mode v fill)
+        (reg-3d ch set-srgb-write) (mxv :3d set-srgb-write enable true)
+        (reg-3d ch set-render-enable-c) (mxv :3d set-render-enable-c mode true)
+        (reg-3d ch set-render-enable-override) (mxv :3d set-render-enable-override mode use-render-enable)
+        (reg-2d ch set-dst-depth) 1
+        (reg-2d ch set-src-depth) 1)
+  (dotimes (m +m3d-shadow-regs+) (setf (mx-r3d-shadow ch m) (mx-r3d ch m)))
   nil)
