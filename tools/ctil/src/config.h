@@ -3,26 +3,17 @@
  *
  * Every container of objects has a fixed upper bound, a macro here that CMake may set (-DCTIL_MAX_CONS=...):
  * reaching it is an error naming the kind, the macro, its value and the count asked for. The value word's
- * tags and immediate ranges are here too, so that a change of range is this file alone (value.h's encode
- * and decode follow the macros; their round trip is proved by ucas, see value.h).
+ * tag and immediate range are here too, so that a change of range is this file alone (value.h's encode and
+ * decode follow the macros; their round trip is proved by ucas, see value.h).
  */
 #ifndef CTIL_CONFIG_H
 #define CTIL_CONFIG_H
 
-/* ---- the value word: uint32_t, its top two bits a tag ---- */
-#define CTIL_TAG_SHIFT 30
-#define CTIL_PAYLOAD_MASK 0x3FFFFFFFu
-#define CTIL_TAG_HANDLE 0u /* 00: a handle, the index of an object; the word 0 is NIL and the invalid handle */
-#define CTIL_TAG_POS 1u    /* 01: an integer immediate, CTIL_IMM_POS_MIN .. CTIL_IMM_POS_MAX */
-#define CTIL_TAG_NEG 2u    /* 10: an integer immediate, CTIL_IMM_NEG_MIN .. -1 */
-#define CTIL_TAG_HIGH 3u   /* 11: a u32 immediate, CTIL_IMM_HIGH_MIN .. CTIL_IMM_HIGH_MAX */
-/* Liz's ranges: 01 covers 0 .. 2^30-1, 10 covers -2^30 .. -1, 11 the rest up to 2^31-1; every other integer
- * (below -2^30, from 2^31) is a bignum */
-#define CTIL_IMM_POS_MIN 0LL
-#define CTIL_IMM_POS_MAX 0x3FFFFFFFLL   /* 2^30 - 1 */
-#define CTIL_IMM_NEG_MIN (-0x40000000LL) /* -2^30 */
-#define CTIL_IMM_HIGH_MIN 0x40000000LL   /* 2^30: the 01 range's end */
-#define CTIL_IMM_HIGH_MAX 0x7FFFFFFFLL   /* 2^31 - 1 */
+/* ---- the value word: uint32_t, its top bit a tag (Liz) ---- */
+#define CTIL_IMM_BIT 0x80000000u   /* 1: an integer immediate, the low 31 bits; 0: a handle */
+#define CTIL_HANDLE_MASK 0x7FFFFFFFu /* a handle: 31 bits, the word 0 NIL and the invalid handle */
+#define CTIL_IMM_MIN 0LL
+#define CTIL_IMM_MAX 0x7FFFFFFFLL   /* 2^31 - 1; a negative integer and one from 2^31 are bignums */
 
 /* ---- the containers' bounds (objects of each kind alive at once) ---- */
 #ifndef CTIL_MAX_CONS
