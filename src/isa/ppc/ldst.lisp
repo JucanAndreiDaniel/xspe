@@ -168,7 +168,7 @@
 ;; the store conditional of n bits: store if the reservation holds, CR0 <-
 ;; 0 0 success SO, and the reservation is gone either way. The reservation
 ;; holds while the memory keeps the value lwarx/ldarx read; with the ppc-cas
-;; switch (XSPE_THREADS=host: guest threads on host threads, src/sched)
+;; switch (XSPE_THREADS_HOST: guest threads on host threads, src/sched)
 ;; that compare and the store are one host compare-and-swap (core's
 ;; cas-mem), so that no other thread's store comes between them. It runs in
 ;; the stripe of its 128-byte line (core's line-locked), atomic with the

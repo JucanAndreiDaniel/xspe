@@ -8,7 +8,7 @@ xspe_lower_test(a64 ${XSPE_CORE} ${XSPE_A64} ${a64_t}/prog.lisp)
 # the loads and stores, the exclusives, the ordered accesses, SVC and BRK
 xspe_eval_test(a64_ldst ${XSPE_CORE} ${XSPE_A64} ${a64_t}/ldst.lisp)
 # the store-exclusives as host compare-and-swaps (the a64-cas switch,
-# XSPE_THREADS=host): with one thread, the same results, evaluated and lowered
+# XSPE_THREADS_HOST): with one thread, the same results, evaluated and lowered
 ctil_golden(a64_ldst_cas --eval ${XSPE_GOLDEN_DIR}/a64_ldst.out
     ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_A64} ${a64_t}/ldst.lisp)
 add_test(NAME lower_a64_cas
