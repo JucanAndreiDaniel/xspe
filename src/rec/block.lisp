@@ -152,9 +152,29 @@
 (declaim (notinline rec-reset-others))
 (defun rec-reset-others () nil)
 
+;; the region's bytes by the kind of table that holds their blocks: in use
+;; since the last reset, and made since the run began (dropped ones too)
+(defconstant +rec-by-address+ 0 "blocks found by guest address (this table)")
+(defconstant +rec-by-content+ 1 "blocks found by content in a guest's own memory (lcode.lisp)")
+(declaim (type (simple-array (unsigned-byte 32) (2)) *rec-used-by*)
+         (type (simple-array (unsigned-byte 64) (2)) *rec-made-by*))
+(defparameter *rec-used-by* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-made-by* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun rec-code-commit (kind)
+  "the block in *rec-code* (*rec-pos* bytes) copied to the region and
+   counted for KIND (+rec-by-address+ or +rec-by-content+) -> its offset"
+  (declare (type u8 kind))
+  (let* ((u0 (host-code-used)) (at (host-code-commit *rec-code* *rec-pos*)) (n (- (host-code-used) u0)))
+    (declare (type u32 u0 at n))
+    (setf (aref *rec-used-by* kind) (+ (aref *rec-used-by* kind) n)
+          (aref *rec-made-by* kind) (wrap 64 (+ (aref *rec-made-by* kind) n)))
+    at))
+
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
+  (dotimes (k 2) (setf (aref *rec-used-by* k) 0))
   (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
   (setq *rec-held* 0 *rec-cells* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1)))
   (host-code-reset)
@@ -231,8 +251,14 @@
     (host-write-udec *rec-resets-local*) (host-newline))
   (host-write-string "run: code cache at the end: region ") (host-write-udec (floor (host-code-used) 1024))
   (host-write-string " KiB used of ") (host-write-udec (floor (min *rec-region-limit* +code-size+) 1024))
-  (host-write-string ", table ") (host-write-udec *rec-held*) (host-write-string " blocks of ")
+  (host-write-string " (blocks found by address ") (host-write-udec (floor (aref *rec-used-by* +rec-by-address+) 1024))
+  (host-write-string " KiB, by content ") (host-write-udec (floor (aref *rec-used-by* +rec-by-content+) 1024))
+  (host-write-string " KiB), table ") (host-write-udec *rec-held*) (host-write-string " blocks of ")
   (host-write-udec +rec-held-max+) (host-newline)
+  (host-write-string "run: code made in the run, dropped blocks too: found by address ")
+  (host-write-udec (floor (aref *rec-made-by* +rec-by-address+) 1024))
+  (host-write-string " KiB, by content ") (host-write-udec (floor (aref *rec-made-by* +rec-by-content+) 1024))
+  (host-write-string " KiB") (host-newline)
   nil)
 
 (defun rec-no-room-p (len local)
@@ -269,7 +295,7 @@
   (declare (type u64 key mask) (type u32 n entry cell))
   (if (rec-no-room-p *rec-pos* 0)
       +rec-no-room+
-      (let ((at (host-code-commit *rec-code* *rec-pos*)) (slot (rec-slot key)))
+      (let ((at (rec-code-commit +rec-by-address+)) (slot (rec-slot key)))
         (declare (type u32 at slot))
         (setf (aref *rec-entry* slot) (+ at entry)
               (aref *rec-len* slot) n

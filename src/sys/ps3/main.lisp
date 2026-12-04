@@ -305,7 +305,16 @@
          ;; the RSX's own counts, which --no-gpu keeps too (the presenter's above stay 0)
          " rsx draws " (udec (isa.rsx:rsx-draws *gcm-rsx*)) " clears " (udec (isa.rsx:rsx-clears *gcm-rsx*))
          " transfers " (udec (isa.rsx:rsx-transfers *gcm-rsx*)) " blits " (udec (isa.rsx:rsx-blits *gcm-rsx*))
-         " cpu frames " (udec (isa.rsx:rsx-cpu-frames *gcm-rsx*)))))
+         " cpu frames " (udec (isa.rsx:rsx-cpu-frames *gcm-rsx*))
+         ;; the code cache: KiB in use (the PPU's blocks are found by address, the SPUs' by content), KiB
+         ;; made since the boot, blocks in the PPU's table, the SPUs' translations, resets, the SPUs' epochs
+         " code KiB " (udec (floor (rec::host-code-used) 1024))
+         " ppu " (udec (floor (aref rec::*rec-used-by* rec::+rec-by-address+) 1024))
+         " spu " (udec (floor (aref rec::*rec-used-by* rec::+rec-by-content+) 1024))
+         " made ppu " (udec (floor (aref rec::*rec-made-by* rec::+rec-by-address+) 1024))
+         " spu " (udec (floor (aref rec::*rec-made-by* rec::+rec-by-content+) 1024))
+         " ppu blocks " (udec rec::*rec-held*) " spu blocks " (udec rec::*lcode-blocks*)
+         " resets " (udec rec:*rec-resets*) " spu epochs " (udec (rec::lcode-bumps)))))
 
 (defun machine-summary (real-us)
   "the run's summary lines"
