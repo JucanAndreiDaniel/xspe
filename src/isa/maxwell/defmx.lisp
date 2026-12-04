@@ -144,6 +144,19 @@
     (declare (ignore values))
     `(ldb (byte ,(+ 1 (- hi lo)) ,lo) ,value)))
 
+(defmacro mxw (engine method &rest fields)
+  "a value of METHOD with each (FIELD VALUE) in its place: VALUE a name of the field's values or a number"
+  (let ((w 0))
+    (dolist (f fields w)
+      (destructuring-bind (hi lo &rest values) (rest (mx-field-find engine method (first f)))
+        (let ((v (if (integerp (second f))
+                     (second f)
+                     (or (second (find (symbol-name (second f)) values :key (lambda (x) (symbol-name (first x)))
+                                       :test #'string=))
+                         (error "~S ~A ~A has no value ~A" engine method (first f) (second f))))))
+          (unless (< v (ash 1 (+ 1 (- hi lo)))) (error "~S ~A ~A: ~D does not fit" engine method (first f) v))
+          (setq w (dpb v (byte (+ 1 (- hi lo)) lo) w)))))))
+
 (defmacro mxv (engine method field name)
   "the value NAME of field FIELD of method METHOD"
   (let ((v (find (symbol-name name) (cdddr (mx-field-find engine method field))

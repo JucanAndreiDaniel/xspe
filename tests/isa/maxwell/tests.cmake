@@ -22,8 +22,18 @@ endif()
 # the formats (src/isa/maxwell/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
 # renderer gives the same codes
 xspe_eval_test(maxwell_formats ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/fmts.lisp)
-# the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh run of tools/mxgen on the pinned
-# open-gpu-doc (XSPE_REGEN)
+# the registers a channel starts from (m3d.lisp, mx-3d-reset); rsref.c prints ScarletNX's reset_3d the same way
+# (maxwell_reset_scarletnx.out, with a checkout): the two differ only in the colour write words
+xspe_eval_test(maxwell_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/reset.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_reset_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/rsref.c -DSCARLETNX=${XSPE_SCARLETNX_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsref -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_reset_scarletnx.out
+            -P ${maxwell_t}/rsref.cmake)
+    set_tests_properties(maxwell_reset_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
+# the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh
+# run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
     add_test(NAME maxwell_regen
         COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;-o;@OUT@;${XSPE_MXGEN_ARGS}"
