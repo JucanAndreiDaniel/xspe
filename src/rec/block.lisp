@@ -85,6 +85,11 @@
 (defparameter *rec-native* 0 "guest instructions translated to native code")
 (defparameter *rec-fallback* 0 "guest instructions translated to interpreter calls")
 (defparameter *rec-lock-waits* 0 "translations that waited for another thread's (rec-lock)")
+;; a guest through block.lisp's hooks (one host thread) counts its runs in these; a define-rec-guest
+;; guest's are each host thread's own (host-rec-count-add)
+(defparameter *rec-entered* 0 "blocks run")
+(defparameter *rec-ran* 0 "guest instructions run by blocks")
+(defparameter *rec-ran-native* 0 "of those, natively")
 
 ;; the run counters, each host thread's own (host-rec-count-add)
 (defconstant +rec-count-entered+ 0 "blocks run")

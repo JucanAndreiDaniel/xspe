@@ -1448,6 +1448,16 @@ uint32_t CTIL_N(host_mem_base)(void) { return (uint32_t)(uintptr_t)CTIL_N(mem); 
 
 /* ---- blocks run by several host threads (src/rec/hosts.lisp) ---- */
 
+/* what several host threads read and write; a 32-bit host (IA-32) runs its blocks on one host thread,
+ * and its uint64_t is only 4-aligned */
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define REC_ATOMIC_LOAD(p, o) __atomic_load_n((p), (o))
+#define REC_ATOMIC_STORE(p, v, o) __atomic_store_n((p), (v), (o))
+#else
+#define REC_ATOMIC_LOAD(p, o) (*(p))
+#define REC_ATOMIC_STORE(p, v, o) ((void)(*(p) = (v)))
+#endif
+
 static pthread_mutex_t rec_lock = PTHREAD_MUTEX_INITIALIZER;
 
 uint8_t CTIL_N(host_rec_lock)(void)
@@ -1510,7 +1520,7 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k)
 	pthread_mutex_lock(&rec_counts_lock);
 	n = rec_counts_gone[k];
 	for (c = rec_counts_all; c; c = c->next)
-		n += __atomic_load_n(&c->n[k], __ATOMIC_RELAXED);
+		n += REC_ATOMIC_LOAD(&c->n[k], __ATOMIC_RELAXED);
 	pthread_mutex_unlock(&rec_counts_lock);
 	return n;
 }

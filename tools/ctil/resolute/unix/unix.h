@@ -112,6 +112,7 @@ uint32_t CTIL_N(host_mem_base)(void);
  * counters kept per thread, summed when read */
 uint8_t CTIL_N(host_rec_lock)(void);
 void CTIL_N(host_rec_unlock)(void);
+#if UINTPTR_MAX > 0xFFFFFFFFu
 static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i)
 {
 	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
@@ -120,6 +121,11 @@ static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t
 {
 	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
 }
+#else
+/* a 32-bit host (IA-32) runs its blocks on one host thread, and its uint64_t is 4-aligned */
+static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i) { return tags[i]; }
+static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v) { tags[i] = v; }
+#endif
 #define REC_COUNTS 16 /* +rec-counts+ */
 struct CTIL_N(rec_counts) {
 	uint64_t n[REC_COUNTS];
@@ -136,7 +142,11 @@ static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
 	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count_add)");
 	if (!c->joined)
 		CTIL_N(rec_counts_join)();
+#if UINTPTR_MAX > 0xFFFFFFFFu
 	__atomic_store_n(&c->n[k], c->n[k] + n, __ATOMIC_RELAXED);
+#else
+	c->n[k] += n; /* one host thread on a 32-bit host */
+#endif
 }
 
 /* an emulator binary (src/run/hosts.lisp): the command line byte by byte,

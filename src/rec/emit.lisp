@@ -260,9 +260,9 @@
               (rec-store-pc (rec-nnpc-off) (+ ,pc ,(* 2 k)))))))
 
 (defun rec-store-pc (off v)
-  "the guest's pc or npc at [context + OFF] = V (rec-pc-bits wide)"
+  "the guest's pc or npc at [context + OFF] = V, at its width"
   (declare (type u32 off) (type u64 v))
-  (if (= (rec-pc-bits) 64)
+  (if (= *rec-pc-bytes* 8)
       (rec-store-u64 off v)
       (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) off (wrap 32 v))))
 
@@ -282,15 +282,6 @@
     (rec-x86-ctx-imm (rec-form and.r/m32.imm32) off (wrap 32 (lognot mask)))
     (rec-x86-ctx (rec-form or.r/m32.r32) v off)
     nil))
-
-(defun rec-store-pc (off v)
-  "the guest's pc or npc at OFF = V, at its width"
-  (declare (type u32 off) (type u64 v))
-  (if (= *rec-pc-bytes* 8)
-      (rec-store-u64 off v)
-      (setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (x86-form-index 'mov.r/m32.imm32) 0 (rec-reg :context)
-                                    16 1 off 0 (wrap 32 v))))
-  nil)
 
 ;;; ---- guest registers in host registers ----------------------------------------------------------
 
