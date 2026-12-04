@@ -17,6 +17,8 @@
 
 (defmacro rec-state-off (slot)
   `(slot-offset spu ,(intern (symbol-name slot) :isa.spu)))
+(defmacro rec-state-width (slot)
+  (or (cdr (assoc slot (isel::guest-slots 'isa.spu::spu))) (error "no SPU slot ~S" slot)))
 
 (defun rec-gpr-off (g)
   (declare (type u8 g))
