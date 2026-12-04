@@ -101,6 +101,10 @@ if(XSPE_SVC_LISP)
     set(XSPE_LISP ${XSPE_LISP_SAVED})
     xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/ipc.lisp)
+    # the kernel's events and shared memory (src/sys/horizon/kernel/event.lisp, shmem.lisp), which the
+    # services keep and hand out: their handles, the waits and the maps, with the refusals
+    xspe_eval_test(horizon_kobj ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}
+        ${hz_t}/kobj.lisp)
     # fsp-srv and its storage (src/sys/horizon/service/fsp.lisp, src/sys/horizon/fs): a
     # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
     xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${hz_area_svc} ${hz_kernel_ipc}

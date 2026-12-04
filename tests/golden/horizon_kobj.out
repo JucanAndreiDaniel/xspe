@@ -1,0 +1,34 @@
+
+---- events
+event 0, handles 8000 10001, references 3
+WaitSynchronization, not signaled, timeout 0: EA01, index -1
+ResetSignal, not signaled: FA01
+signaled: WaitSynchronization 0, index 0
+ClearEvent: 0, signaled NIL
+ResetSignal, signaled: 0, signaled NIL
+ClearEvent on a thread's handle: E401
+ClearEvent on no handle: E401
+WaitSynchronization on no handle: E401, index -1
+the handles closed: references 1
+the service's reference gone: references 0, a new event takes slot 0
+an event for one handle, signaled: 0, index 0, then closed: 0
+
+---- shared memory
+shared memory 0 of 1800 bytes, handle 20000, at 7FF0000000
+Map at an address off a page: CC01
+Map of size 0: CA01
+Map of a size off a page: CA01
+Map that wraps: D401
+Map with permission W: D801
+Map with permission RW, the object's R: D801
+Map of no handle: E401
+Map: 0, at 10000000, the word CAFEF00D
+Map again: FA01
+the program reads 12345678
+Unmap where it is not: D401
+Unmap: 0, at 7FF0000000, the words CAFEF00D 12345678
+kernel: the program maps a shared memory of 00002000 bytes as 00004000: its own size is mapped
+Map with a size of more pages (mapped as its own): 0
+references: 3; the handle closed: 0, 2
+a shared memory too large: 8
+[exit 0]

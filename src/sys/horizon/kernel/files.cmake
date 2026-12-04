@@ -11,7 +11,9 @@ if(XSPE_SVC_LISP)
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/svc.lisp
         ${CMAKE_CURRENT_LIST_DIR}/thread.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/sync.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/sync.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/event.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/shmem.lisp)
     # IPC and its services (src/sys/horizon/ipc): their SVCs come before the dispatch
     include(${CMAKE_CURRENT_LIST_DIR}/../ipc/files.cmake)
     list(APPEND XSPE_LISP

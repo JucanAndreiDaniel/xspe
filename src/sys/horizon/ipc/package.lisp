@@ -19,10 +19,12 @@
     #:rc-hipc-target-not-domain #:rc-hipc-object-not-found
     ;; objects, domains and sessions (object.lisp)
     #:ipc-reset #:services-reset #:ipc-say #:obj-new #:obj-ref #:obj-unref #:obj-freed #:obj-max #:session-new
-    #:*obj-iface* #:*obj-data* #:*obj-refs*
+    #:*obj-iface* #:*obj-data* #:*obj-refs* #:*obj-name*
     #:*ipc-todo* #:*ipc-unknown*
     ;; a request (hipc.lisp, cmif.lisp): what a service's body reads and writes
     #:ipc-request #:+msg-size+ #:+process-id+ #:*rq-tipc* #:*rq-raw* #:*rq-raw-size* #:*rq-ncopy* #:*rq-nbuf*
     #:buf-a #:buf-b #:buf-w #:buf-x #:buf-c #:raw-read #:out-put #:ipc-say-once #:ipc-bad-request
     ;; the interfaces (iface.lisp, gen/ifaces.lisp, dispatch.lisp)
-    #:defipc-interface #:defservice #:iface-of #:service-iface #:iface-say-name #:+iface-count+))
+    #:defipc-interface #:defservice #:iface-of #:service-iface #:iface-say-name #:+iface-count+
+    ;; a service's other names and the fallbacks of its interfaces (iface.lisp, cmif.lisp)
+    #:defipc-alias #:defipc-fallback #:ipc-stub-ok #:*rq-cmd*))

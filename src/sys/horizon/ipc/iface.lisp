@@ -19,7 +19,12 @@
 ;;;;
 ;;;;   (defservice prefix "Interface" (lisp-name body...) ...)
 ;;;;
-;;;; defines for each command named the function PREFIX-LISP-NAME of one
+;;;;   (defipc-alias "time:u" "Interface")   another service name of an interface
+;;;;   (defipc-fallback "name" function)     a service's answer to the commands
+;;;;                                         that an interface with @fallback(name)
+;;;;                                         does not declare
+;;;;
+;;;; DEFSERVICE defines for each command named the function PREFIX-LISP-NAME of one
 ;;;; argument, SELF (the object), that unpacks the request, runs the body and
 ;;;; packs the reply. The body's value is the command's result (0, or a
 ;;;; Result). It sees, as variables of their names (in PREFIX's package):
@@ -49,6 +54,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *ipc-ifaces* nil "((\"Interface\" plist) ...), in the table's order")
   (defvar *ipc-bodies* nil "((\"Interface\" command-id . function) ...): the commands with a body")
+  (defvar *ipc-aliases* nil "((\"name\" \"Interface\") ...): more services an interface serves")
+  (defvar *ipc-fallbacks* nil "((\"fallback\" . function) ...): the fallbacks the services define")
 
   (defun iface-entry (name)
     (or (find name *ipc-ifaces* :key #'first :test #'string=)
@@ -191,6 +198,23 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (unless (find ,name *ipc-ifaces* :key #'first :test #'string=)
        (setq *ipc-ifaces* (append *ipc-ifaces* (list (list ,name ',plist)))))
+     nil))
+
+(defmacro defipc-alias (service name)
+  "the service SERVICE (a string, 8 characters at most) is served by the
+   interface NAME too, as ScarletNX's services.c registers a name that its
+   .swipc file does not give"
+  (iface-entry name)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (unless (find ,service *ipc-aliases* :key #'first :test #'string=)
+       (setq *ipc-aliases* (append *ipc-aliases* (list (list ,service ,name)))))
+     nil))
+
+(defmacro defipc-fallback (fallback fn)
+  "the function FN of one argument, the object, answers a command that an
+   interface with the @fallback FALLBACK (a string) does not declare"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *ipc-fallbacks* (cons (cons ,fallback ',fn) (remove ,fallback *ipc-fallbacks* :key #'car :test #'string=)))
      nil))
 
 (defmacro defservice (prefix name &body commands)

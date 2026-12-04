@@ -12,9 +12,10 @@
 ;;;; InvalidCmifRequest; a command that takes objects on a plain session,
 ;;;; NotSupported; then its body, or for a command with none the answer of
 ;;;; iface.lisp's header. A command the interface does not declare goes to
-;;;; its fallback: stub_ok (ipc-stub-ok), quiet_ok (success) or ipc_unknown
-;;;; (UnknownMethodId). The stand-in (interface 0) answers each command as
-;;;; stub_ok does.
+;;;; its fallback: stub_ok (ipc-stub-ok), quiet_ok (success), ipc_unknown
+;;;; (UnknownMethodId), or a function of the service area (defipc-fallback).
+;;;; The stand-in (interface 0) answers each command as stub_ok does. The
+;;;; services by name are the table's and the aliases (defipc-alias).
 ;;;;
 ;;;; The SVCs (Switchbrew "SVC", [SWITCHBREW]; ScarletNX's svc.c):
 ;;;;
@@ -37,7 +38,12 @@
     (cond ((string= fallback "stub_ok") '(ipc-stub-ok o))
           ((string= fallback "quiet_ok") 'rc-ok)
           ((string= fallback "ipc_unknown") '(ipc-unknown o))
+          ((assoc fallback *ipc-fallbacks* :test #'string=) `(,(cdr (assoc fallback *ipc-fallbacks* :test #'string=)) o))
           (t (error "~A: the fallback ~A is not ported" name fallback))))
+
+  (defun service-word (s)
+    "the 8 bytes of the service name S as sm reads them"
+    (let ((w 0)) (dotimes (i (length s) w) (setq w (logior w (ash (char-code (char s i)) (* 8 i)))))))
 
   (defun command-case (name n entry)
     (let* ((id (first entry)) (plist (nthcdr 3 entry)) (fn (ipc-body name id)) (in-objs (getf plist :in-objs)))
@@ -89,7 +95,10 @@
                (dolist (f *ipc-ifaces* (nreverse cases))
                  (incf k)
                  (dolist (s (getf (second f) :services))
-                   (push `(,(second s) ,k) cases))))
+                   (push `(,(second s) ,k) cases))
+                 (dolist (a *ipc-aliases*)
+                   (when (string= (second a) (first f))
+                     (push `(,(service-word (first a)) ,k) cases)))))
            (t 0)))
        (defun iface-say-name (n)
          "write interface N's name"

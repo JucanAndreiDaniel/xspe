@@ -15,7 +15,9 @@ on it (`boot.lisp`).
 | `package.lisp` | `SYS.HORIZON.KERNEL` |
 | `svc.lisp` | `defsvc`: an SVC's body, its arguments and results in the registers the table gives |
 | `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs |
-| `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization |
+| `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization (on threads and events) |
+| `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal |
+| `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block while it is not mapped (`+shm-base+`); MapSharedMemory, UnmapSharedMemory |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
 | `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the main thread) and its run (`horizon-run`), loaded after every area |
 
@@ -23,7 +25,8 @@ The SVCs: CreateThread, StartThread, ExitThread, SleepThread (a sleep, or
 the three yields), GetThreadPriority, SetThreadPriority, GetThreadCoreMask,
 SetThreadCoreMask, CloseHandle (of a thread or a session), ExitProcess, ArbitrateLock,
 ArbitrateUnlock, WaitProcessWideKeyAtomic, SignalProcessWideKey,
-WaitForAddress, SignalToAddress, WaitSynchronization (on threads). Their
+WaitForAddress, SignalToAddress, WaitSynchronization (on threads and
+events), ClearEvent, ResetSignal, MapSharedMemory, UnmapSharedMemory. Their
 checks, results and their order are ScarletNX's (`svc.c`, `sync.c`, ported
 from Eden), with the process's defaults before an NPDM says: cores 0-3,
 priorities 4-63. IPC (src/sys/horizon/ipc, with the services of src/sys/horizon/service,
@@ -40,7 +43,8 @@ host compare-and-swaps, as the guest's exclusives are (the `a64-cas`
 switch).
 
 Not done yet: priority inheritance, the memory map's checks (a word's page
-mapped), events and the other objects WaitSynchronization takes,
+mapped, the region of a shared memory's map), CreateEvent and
+SignalEvent, the other objects WaitSynchronization takes,
 CancelSynchronization, the thread's TLS contents beyond its address, and
 the binary's use of the kernel.
 
@@ -48,3 +52,5 @@ Tests (tests/sys/horizon): `horizon_kernel` runs the four parts of
 `kern.s` (an NRO that `mkfix.cmake` makes, no game content) in the
 deterministic mode, and `lower_horizon_kernel_host` lowers the same in the
 host mode; both print the results the parts wrote, with golden files.
+`horizon_kobj` calls the SVCs of events and shared memory on a thread's
+registers: the waits, the clears, the maps and their refusals.

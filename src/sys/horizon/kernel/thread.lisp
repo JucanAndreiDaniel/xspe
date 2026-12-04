@@ -7,7 +7,8 @@
 ;;;; (*K-CPU*), entry, argument, stack, TLS, ideal core and handle. A handle
 ;;;; is (serial << 15) | index into the handle table, its serial never 0;
 ;;;; 0xFFFF8000 is the calling thread's pseudo-handle. A handle names a
-;;;; thread or an IPC session (its kind); the IPC area (src/sys/horizon/ipc)
+;;;; thread, an IPC session, an event (event.lisp) or a shared memory
+;;;; (shmem.lisp): its kind. The IPC area (src/sys/horizon/ipc)
 ;;;; frees a session when its handle closes (handle-closed). A thread that exits
 ;;;; is a zombie while a handle names it: its handle is signaled, which
 ;;;; WaitSynchronization sees (sync.lisp); CloseHandle then frees its slot.
@@ -35,10 +36,12 @@
 ;;; ---- results -------------------------------------------------------------------------------
 
 (defconstant rc-ok 0)
+(defconstant rc-invalid-size #xCA01)           ; 101
 (defconstant rc-invalid-address #xCC01)        ; 102
 (defconstant rc-out-of-resource #xCE01)        ; 103
 (defconstant rc-out-of-handles #xD201)         ; 105
 (defconstant rc-invalid-current-memory #xD401) ; 106
+(defconstant rc-invalid-new-memory-permission #xD801) ; 108
 (defconstant rc-invalid-priority #xE001)       ; 112
 (defconstant rc-invalid-core-id #xE201)        ; 113
 (defconstant rc-invalid-handle #xE401)         ; 114
@@ -206,6 +209,8 @@
   (dotimes (i thread-max)
     (setf (aref *k-entry* i) 0 (aref *k-arg* i) 0 (aref *k-stack* i) 0 (aref *k-tls* i) 0
           (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0))
+  (event-reset)
+  (shm-reset)
   (setq *h-next* 1 *k-exit* 0 *k-turn* 0))
 
 (defun kernel-boot (entry arg stack prio core)
@@ -396,7 +401,9 @@
         rc-invalid-handle
         (let ((slot (aref *h-slot* i)) (kind (aref *h-kind* i)))
           (setf (aref *h-used* i) 0)
-          (cond ((/= kind handle-thread) (handle-closed kind slot))
+          (cond ((= kind handle-event) (event-unref slot))
+                ((= kind handle-shmem) (shm-unref slot))
+                ((/= kind handle-thread) (handle-closed kind slot))
                 ((= (aref *thr-state* slot) thread-zombie) (setf (aref *thr-state* slot) thread-free))
                 (t (setf (aref *k-closed* slot) 1)))
           rc-ok))))

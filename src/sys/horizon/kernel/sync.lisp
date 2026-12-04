@@ -27,10 +27,12 @@
 ;;;;     and becomes VALUE + 1 (1), or VALUE changed by how many wait and wake
 ;;;;     (2: VALUE + 1 with none, VALUE - 1 when all wake, VALUE - 2 with
 ;;;;     COUNT <= 0, VALUE when some stay).
-;;;;   * WaitSynchronization: up to 64 handles of threads, the lowest index
-;;;;     of one that exited at once, else a wait for the first to exit; 0 as
-;;;;     a timeout times out at once. The handles are read again when a
-;;;;     thread exits (the console copies them when the wait starts).
+;;;;   * WaitSynchronization: up to 64 handles of threads and events
+;;;;     (event.lisp), the lowest index of one that is signaled (a thread
+;;;;     that exited, an event signaled) at once, else a wait for the first
+;;;;     to be; 0 as a timeout times out at once. The handles are read again
+;;;;     when an object is signaled (the console copies them when the wait
+;;;;     starts).
 ;;;;
 ;;;; As ScarletNX's sync.c (ported from Eden's KConditionVariable,
 ;;;; KAddressArbiter and KSynchronizationObject) does, except that a
@@ -193,10 +195,27 @@
 
 ;;; ---- WaitSynchronization ---------------------------------------------------------------------
 
+;; what a thread waits on: a thread's slot, or SYNC-EVENT + an event's slot
+(defconstant sync-event #x10000)
+(defconstant sync-none #xFFFFFFFF)
+
 (defun sync-signaled-p (slot)
   "a thread's handle is signaled once it exited"
   (declare (type (unsigned-byte 32) slot))
   (or (= (aref *thr-state* slot) thread-zombie) (= (aref *thr-state* slot) thread-free)))
+
+(defun sync-object (h)
+  "the object handle H names that a thread can wait on, or SYNC-NONE"
+  (declare (type (unsigned-byte 32) h))
+  (let ((slot (thread-object h)))
+    (if (/= slot thread-max)
+        slot
+        (let ((e (handle-object h handle-event)))
+          (if (= e handle-max) sync-none (+ sync-event e))))))
+
+(defun sync-ready-p (o)
+  (declare (type (unsigned-byte 32) o))
+  (if (< o sync-event) (sync-signaled-p o) (event-signaled-p (- o sync-event))))
 
 (defsvc wait-synchronization
   (let ((bad 0) (hit0 -1))
@@ -205,9 +224,9 @@
     (cond ((or (< num-handles 0) (> num-handles 64)) rc-out-of-range)
           (t
            (dotimes (i num-handles)
-             (let ((slot (thread-object (word (+ handles (* 4 i))))))
-               (cond ((= slot thread-max) (setq bad 1))
-                     ((and (< hit0 0) (sync-signaled-p slot)) (setq hit0 i)))))
+             (let ((o (sync-object (word (+ handles (* 4 i))))))
+               (cond ((= o sync-none) (setq bad 1))
+                     ((and (< hit0 0) (sync-ready-p o)) (setq hit0 i)))))
            (cond ((= bad 1) rc-invalid-handle)
                  ((>= hit0 0) (setq out-index hit0) rc-ok)
                  ((= timeout-ns 0) rc-timed-out)
@@ -216,17 +235,22 @@
                       (setf (aref *thr-warg0* me) handles (aref *thr-warg1* me) num-handles)
                       rc-ok)))))))
 
-(defun sync-thread-exited (slot)
-  "thread SLOT exited: each WaitSynchronization that names it ends, its
+(defun sync-wake (o)
+  "object O is signaled: each WaitSynchronization that names it ends, its
    index in X1"
-  (declare (type (unsigned-byte 32) slot))
+  (declare (type (unsigned-byte 32) o))
   (dotimes (w thread-max)
     (when (and (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync))
       (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)) (hit -1))
         (declare (type (unsigned-byte 64) hs n) (type (signed-byte 32) hit))
         (dotimes (i n)
-          (when (and (< hit 0) (= (thread-object (word (+ hs (* 4 i)))) slot))
+          (when (and (< hit 0) (= (sync-object (word (+ hs (* 4 i)))) o))
             (setq hit i)))
         (when (>= hit 0)
           (setf (aref (a64-x (aref *k-cpu* w)) 1) hit)
           (sched-wake w rc-ok))))))
+
+(defun sync-thread-exited (slot)
+  "thread SLOT exited: each wait on it ends"
+  (declare (type (unsigned-byte 32) slot))
+  (sync-wake slot))
