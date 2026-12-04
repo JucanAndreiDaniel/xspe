@@ -77,10 +77,12 @@
 (define-rec-table)
 (declaim (type u32 *rec-held*)
          (type u64 *rec-blocks* *rec-native* *rec-fallback* *rec-entered* *rec-ran* *rec-ran-native*
-               *rec-resets* *rec-lock-waits*))
+               *rec-resets* *rec-lock-waits* *rec-generation*))
 
 (defparameter *rec-held* 0 "blocks in the table")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
+(defparameter *rec-generation* 0 "times every block was dropped, for any reason: another table of blocks
+  in the region (lcode.lisp) drops its own when this moves")
 (defparameter *rec-blocks* 0 "blocks translated")
 (defparameter *rec-native* 0 "guest instructions translated to native code")
 (defparameter *rec-fallback* 0 "guest instructions translated to interpreter calls")
@@ -109,7 +111,7 @@
 (defun rec-reset ()
   "drop every block (no other thread running or looking up one)"
   (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
-  (setq *rec-held* 0)
+  (setq *rec-held* 0 *rec-generation* (wrap 64 (+ *rec-generation* 1)))
   (host-code-reset)
   nil)
 

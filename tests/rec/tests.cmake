@@ -101,3 +101,7 @@ add_test(NAME rec_bench
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bench
         "-DINPUT=${rec_lisp};${rec_t}/bench.lisp" -P ${rec_t}/bench.cmake)
+
+# blocks of code in a guest's own memory (lcode.lisp), found by content, on
+# SPU local stores: jobs loaded over each other, writes told and not told
+xspe_lower_run(rec_lcode rec_lcode ${rec_lisp} ${rec_t}/lcode.lisp)

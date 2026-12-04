@@ -15,6 +15,7 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `space.lisp` | a guest's declared memory space: its accesses, its write hook after a store |
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
+| `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
 | `guest.lisp` | `define-rec-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
 | `a32x86m.lisp`, `a32x86.lisp` | the AArch32 guest's map and glue (below, "AArch32"): it gives block.lisp's hooks and is translated by `rec-translate-key` |
 | `ppcx86.lisp` | the PowerPC guest's glue (it makes `REC` use `ISA.PPC`): its `define-rec-guest`, its fetch, the `rec_step` entry, `host-code-run`, `rec-run`, `rec-run-one`, the scheduler's step |
@@ -276,6 +277,52 @@ spans tens of MiB, so two blocks that run in turn evict each other and are
 translated again each time; the copies then fill the region, which drops
 every block. A game translates a few hundred thousand block addresses.
 
+### Code in a guest's own memory
+
+A guest that runs code from a small memory of its own, which DMA, the
+system and the guest's stores rewrite while it runs (the SPU: the SPURS
+kernel loads one job after another at the same local store address), gets
+another table, made by `(define-local-code isa :instances N :fetch fn
+:mem-type type)` (`lcode.lisp`; the memory's size and word from the ISA's
+`defcontrol`):
+
+* a block is keyed by its *instance* (which copy of the memory: one SPU of
+  the HLE's pool, named by the run loop, so nothing is added to the guest's
+  state struct, which save states hold by size) and its address, and kept
+  with its words. It is found where the memory holds the same words,
+  compared word by word: no hash, so two jobs never share code by a
+  collision. Its words decide where it ends, so equal words are the same
+  block: a job loaded again, or in another SPU, is not translated again;
+* each instance has an **epoch** and a fast table (address to block, with
+  the epoch the block was checked in): a hit in the current epoch costs no
+  compare. Epoch values only grow;
+* each instance has a mask of its **code pages** (the memory in 64 pages:
+  4 KiB of the local store) holding a block checked in its current epoch.
+  A write that touches one starts a new epoch with an empty mask, and each
+  block is compared again when next entered (found again unless the write
+  changed it); a write elsewhere costs nothing.
+
+Writes are told with their range. Outside a run, the system's writers
+(the HLE's job loader) call `(lcode-wrote instance addr nbytes)`. The
+guest's own writes come through its ISA's write hook (the SPU's
+`spu-mem-wrote`, the hook `defmem` gives its space, called by every LS
+store and DMA into the LS) as
+`(lcode-written addr nbytes)`, which counts for the instance the run loop
+armed (`*lcode-current*`) and sets `*lcode-leave*` on a hit: the block that
+wrote leaves after the write, so the rest of a block changed under it does
+not run. With `*lcode-check*` 1 every entry compares the block's words, and
+a block whose memory changed with no write told is said with its instance
+and address and counted (`*lcode-stale*`): a writer the table was not told
+of, found by the lockstep harness. The code is in the region the PPU's
+blocks use: `rec-reset` (a full region, a loaded state) moves
+`*rec-generation*`, and the table drops its blocks with it.
+
+`rec_lcode` runs the table on SPU local stores: a job translated once and
+found in another SPU, rewritten in place (found again), another job over it
+(translated) and the first back (found), the SPU's own store into its code
+(the block leaves), a write not told (stale in the fast table, said in
+check mode), and `rec-reset`.
+
 ECL and `ctil --eval` cannot run machine code, so the reference
 implementation of `host-code-run` interprets the guest instructions the block
 was made from, with the block's exit rules. That is what the code must do,
@@ -347,6 +394,7 @@ instructions blocks ran and how many ran natively (the kit's summary:
 | `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |
 | `gamerun_rec_disc` (a game run, a build target) | GTA San Andreas booted in the compiled program and run with the scheduler, interpreted and recompiled: both stop at the first HLE function without a body after 1214665 instructions, and reach the same state after 200 M instructions past the stubs (11 threads) |
 | `rec_bench` | times the interpreter and the recompiler (prints) |
+| `rec_lcode` | the table of code in a guest's own memory on SPU local stores (golden output): jobs over each other, writes told and not told, `rec-reset` |
 
 ## Speed
 
