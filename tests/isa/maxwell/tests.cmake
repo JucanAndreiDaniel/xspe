@@ -7,6 +7,18 @@
 set(maxwell_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(maxwell_puller ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/puller.lisp)
 xspe_eval_test(maxwell_engines ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/engines.lisp)
+# the block linear layout (src/isa/maxwell/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
+# blref.c prints from ScarletNX's block linear code (with XSPE_REGEN and a checkout, as the *_regen tests are)
+xspe_eval_test(maxwell_blocklinear ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/blocklin.lisp)
+# ... and lowered to C, with the same lines (its golden file maxwell_blocklinear's lines but the last)
+xspe_lower_test(maxwell_gob ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/bllow.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_blocklinear_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/blref.c -DSCARLETNX=${XSPE_SCARLETNX_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/blref -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blocklinear.out
+            -P ${maxwell_t}/blref.cmake)
+    set_tests_properties(maxwell_blocklinear_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
 # the committed class tables (src/isa/maxwell/gen/methods.lisp) against a fresh run of tools/mxgen on the pinned
 # open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
