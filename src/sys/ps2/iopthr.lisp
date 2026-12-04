@@ -91,6 +91,8 @@
 (defconstant +ke-unknown-mbxid+ -410)
 (defconstant +ke-dormant+ -413)
 (defconstant +ke-not-dormant+ -414)
+(defconstant +ke-not-wait+ -416)
+(defconstant +ke-release-wait+ -418)
 (defconstant +ke-sema-zero+ -419)
 (defconstant +ke-sema-ovf+ -420)
 (defconstant +ke-evf-cond+ -421)
@@ -558,6 +560,13 @@
                    (let ((b (iop-best-ready)))
                      (when (and (/= b 0) (<= (aref *ithr-prio* b) p))
                        (iop-thr-save c) (iop-ready c 0) (iop-schedule))))))
+      ((18 19) (let ((t0 (iop-thr-id a0)))                              ; ReleaseWaitThread, iReleaseWaitThread
+                 (cond ((/= *iop-in-intr* (- fn 18)) (iop-return (wrap 32 +ke-illegal-context+)))
+                       ((or (= a0 0) (and (= fn 18) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
+                       ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
+                       ((/= (aref *ithr-status* t0) +ths-wait+) (iop-return (wrap 32 +ke-not-wait+)))
+                       (t (iop-release t0 (wrap 32 +ke-release-wait+)) (iop-next-wake-update) (iop-return 0)
+                          (when (= fn 18) (iop-preempt))))))
       (20 (iop-return (if (= *iop-in-intr* 1) (wrap 32 +ke-illegal-context+) c)))   ; GetThreadId
       ((22 23) (iop-return (wrap 32 (iop-refer-thread a0 a1))))
       (24 (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+))) ; SleepThread

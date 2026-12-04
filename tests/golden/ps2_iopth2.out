@@ -2,5 +2,7 @@ ok the module loads
 ok create: stack size #xFFFFFFFF -400; TH_NO_FILLSTACK, TH_CLEAR_STACK -401; priority 0, 127 -403
 ok stat: L's current priority 0 before its start, 9 after
 ok delete: TH_SELF -406, its own id -414
-ok the start returned 0
+ok releasewait: TH_SELF, its own id -406; no thread -407; M dormant, L ready -416; i- from a thread -100
+ok S asleep and D delayed released: 0 each; each runs at once (aSb, Dc) and its wait returns -418
+ok the start returned 0, well before D's 1 s delay
 [exit 0]
