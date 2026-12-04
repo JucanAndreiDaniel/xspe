@@ -19,11 +19,12 @@ file(MAKE_DIRECTORY ${OUT})
 set(ecl_args)
 set(lisp)
 set(extra_c)
+set(extra_h)
 foreach(f ${INPUT})
     if(f MATCHES "\\.c$")
         list(APPEND extra_c ${f})
     elseif(f MATCHES "\\.h$")
-        list(APPEND extra_c -include ${f})
+        list(APPEND extra_h ${f})
     else()
         list(APPEND lisp ${f})
         list(APPEND ecl_args --load ${f})
@@ -34,9 +35,29 @@ execute_process(COMMAND ${CTIL} --emit ${OUT}/${NAME}.c ${ctil_prefix} ${lisp}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
+# The headers given go before the generated C and the extra C only, each through a file that
+# includes them first: given to the whole command with -include they also went before unix.c's
+# feature macros, and their system includes hid pread under -std=c99.
+set(sources)
+set(n 0)
+foreach(src ${OUT}/${NAME}.c ${extra_c})
+    if(extra_h)
+        math(EXPR n "${n} + 1")
+        set(wrap ${OUT}/${NAME}-h${n}.c)
+        set(text "")
+        foreach(h ${extra_h})
+            string(APPEND text "#include \"${h}\"\n")
+        endforeach()
+        string(APPEND text "#include \"${src}\"\n")
+        file(WRITE ${wrap} "${text}")
+        list(APPEND sources ${wrap})
+    else()
+        list(APPEND sources ${src})
+    endif()
+endforeach()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${OUT}/${NAME}.c ${RT}/unix/unix.c ${RT}/unix/media.c ${extra_c} ${MEDIA} -lm
+        -I${RT}/common -I${RT}/unix ${sources} ${RT}/unix/unix.c ${RT}/unix/media.c ${MEDIA} -lm
         -pthread -o ${OUT}/${NAME}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
