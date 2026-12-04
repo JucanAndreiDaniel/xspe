@@ -387,7 +387,8 @@ static int parse_pexpr(struct pbuf *b, L x, L form)
 	if (!CONSP(x) || !SYMBOLP(CAR(x)))
 		return -1;
 	hd = CAR(x);
-	s = hd->u.s.name;
+	/* a keyword's name keeps its colon (obj.c's pkg_intern): the op is the name after it */
+	s = hd->u.s.name[0] == ':' ? hd->u.s.name + 1 : hd->u.s.name;
 	if (!strcmp(s, "VAR")) {
 		L id = car(CDR(x));
 		if (!INTP(id))
