@@ -51,6 +51,7 @@
   "an ADPCM block at sound RAM halfword A: its header and flag bytes, every data byte DATA"
   (setf (aref (spu2-ram *s*) a) (logior header (ash flags 8)))
   (dotimes (k 7) (setf (aref (spu2-ram *s*) (+ a 1 k)) (logior data (ash data 8)))))
+(defun cap (area pos) "the capture area's sample at POS, signed" (let ((h (ram (+ area pos)))) (if (>= h #x8000) (- h #x10000) h)))
 (defun frame (n) "output frame N: left, right" (list (aref (spu2-out *s*) (* 2 n)) (aref (spu2-out *s*) (+ (* 2 n) 1))))
 
 (defun spu2-main ()
@@ -274,8 +275,10 @@
   (wr #x588 1) (wr #x598 #x7FC) (spu2-advance *s* 1)
   (wr #x598 #xFFC) (wr #x788 0) (spu2-advance *s* 1)
   (wr #x788 #x3FFF) (spu2-advance *s* 1)
-  (check "VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both"
-         (list (frame 0) (frame 1) (frame 2) (frame 3)) '((0 8157) (0 8157) (0 8157) (16315 8157)))
+  (wr #x590 0) (spu2-advance *s* 1)
+  (wr #x590 1)
+  (check "VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both; VMIXR without it: no right"
+         (list (frame 0) (frame 1) (frame 2) (frame 3) (frame 4)) '((0 8157) (0 8157) (0 8157) (16315 8157) (16315 0)))
   ;; key off: release, linear at its fastest, - 4000h a sample
   (wr #x5A4 1)
   (spu2-advance *s* 2)
@@ -332,21 +335,94 @@
   (check "core 1's voice in its first block: no interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
   (spu2-advance *s* 1)
   (check "it reads the block that holds core 0's IRQA: core 0's interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(4 1))
-  ;; the sound data input: AutoDMA's block playing, 4000h, times BVOL 7FFFh -> 16383, * MVOL 7FFEh -> 16382,
-  ;; * core 1's AVOL 7FFFh -> 16381, * its MVOL 7FFEh -> 16380; the right buffer 2000h: 8191 -> 8190 -> 8189 -> 8188
+  ;; the sound data input: AutoDMA's block playing, 4000h, times BVOLL 4000h -> 8192, * MVOL 7FFEh -> 8191,
+  ;; * core 1's AVOL 7FFFh -> 8190, * its MVOL 7FFEh -> 8189; the right buffer 2000h, times BVOLR 7FFFh: 8191 ->
+  ;; 8190 -> 8189 -> 8188
   (spu2-reset *s*)
   (dotimes (k 256) (mem-write 16 (+ +buf+ (* 2 k)) #x4000 :le) (mem-write 16 (+ +buf+ 512 (* 2 k)) #x2000 :le))
   (wr #x19A #x8020) (wr #x1B0 1)
-  (wr #x76C #x7FFF) (wr #x76E #x7FFF) (wr #x760 #x3FFF) (wr #x762 #x3FFF)
+  (wr #x76C #x4000) (wr #x76E #x7FFF) (wr #x760 #x3FFF) (wr #x762 #x3FFF)
   (wr #x788 #x3FFF) (wr #x78A #x3FFF) (wr #x790 #x7FFF) (wr #x792 #x7FFF)
   (spu2-dma-start *s* 0 1 +buf+ 512)
   (check "sound data playing: the event when the output is full" (spu2-to-event *s*) 256)
   (spu2-advance *s* 2)
   (check "AutoDMA's block is core 0's sound data input: times BVOL and MVOL, then through core 1" (list (frame 0) (frame 1))
-         '((16380 8188) (16380 8188)))
+         '((8189 8188) (8189 8188)))
   (setf (spu2-out-n *s*) 0)
   (wr #x198 #xF30) (spu2-advance *s* 1)
   (check "MMIX of core 0 without the sound data input: silence" (frame 0) '(0 0))
+  ;; ---- KON's bit 15, KOFF's second halfword, SSA's high half
+  (spu2-reset *s*)
+  (blk #x13000 #x00 0 #x44)
+  (wr #x274 1) (wr #x276 #x3000)           ; voice 15's SSA: 13000h
+  (wr #x0F6 #x000F) (wr #x106 #x000F)
+  (wr #x1A0 #x8000) (wr #x1A2 1)
+  (spu2-advance *s* 3)
+  (check "KON's bit 15 keys voice 15 at its 20-bit SSA; its second halfword voice 16" (list (rd #x27C) (rd #x27E) (rd #x0FA) (rd #x10A))
+         '(1 #x3001 #x7FFF #x7FFF))
+  (wr #x1A6 1)
+  (spu2-advance *s* 2)
+  ;; voice 15's envelope goes on: its decay step to 3FFFh, then sustain upwards, 77FFh
+  (check "KOFF's second halfword keys off voice 16, released to 0 in two samples; voice 15 plays on" (list (rd #x0FA) (rd #x10A))
+         '(#x77FF 0))
+  ;; ---- pitch modulation and noise, seen in the capture of voice 1
+  (spu2-reset *s*)
+  (blk #x3000 #x00 0 #x44) (blk #x3008 #x00 3 #x44)
+  (dotimes (v 3)
+    (wr (+ #x1C2 (* 12 v)) #x3000) (wr (+ #x004 (* 16 v)) #x1000) (wr (+ #x006 (* 16 v)) #x000F))
+  (wr #x180 2)                             ; voice 1's pitch follows voice 0's output
+  (wr #x1A0 7)
+  (spu2-advance *s* 19)
+  (check "voice 1 modulated by voice 0, 19 samples: in its first block still" (list (rd #x1D6) (rd #x1E2)) '(#x3007 #x3005))
+  (spu2-advance *s* 1)
+  ;; its steps: 4096, 4229, 5617, 6135, 5115, 6008, then 6135 a sample: past 28 << 12 at the 20th
+  (check "the 20th: voice 1 is in its next block, the unmodulated voice 2 at its fifth halfword" (list (rd #x1D6) (rd #x1E2))
+         '(#x3009 #x3006))
+  (check "the capture of voice 1's output: a sample each sample at 400h on, 20 of them so far"
+         (list (cap #x400 0) (/= (cap #x400 19) 0) (cap #x400 20)) '(0 t 0))
+  (spu2-reset *s*)
+  (wr #x1CE #x3000) (wr #x016 #x000F) (wr #x184 2)
+  (wr #x1A0 2)
+  (spu2-advance *s* 4)
+  ;; the generator's first step from 1 is 3, held: 3 * 7FFFh >> 15 = 2
+  (check "voice 1 as noise: the generator's level times the envelope, captured" (list (cap #x400 0) (cap #x400 3)) '(0 2))
+  ;; ---- the capture areas and their interrupt
+  (spu2-reset *s*)
+  (blk #x3000 #x00 0 #x44) (blk #x3008 #x00 3 #x44)
+  (dolist (c '(0 #x400))
+    (dolist (v '(1 3))
+      (wr (+ c #x1C2 (* 12 v)) #x3000) (wr (+ c #x004 (* 16 v)) #x1000) (wr (+ c #x006 (* 16 v)) #x000F)
+      (wr (+ c (* 16 v)) #x3FFF) (wr (+ c 2 (* 16 v)) #x2000)))
+  (wr #x188 2) (wr #x190 2) (wr #x18C 8) (wr #x194 8)
+  (wr #x588 #xA) (wr #x590 #xA) (wr #x58C 2)
+  (wr #x760 #x3FFF) (wr #x762 #x3FFF)
+  (wr #x1A0 #xA) (wr #x5A0 #xA)
+  (spu2-advance *s* 7)
+  (check "voices 1 and 3 of both cores captured: 400h, 600h, C00h, E00h" (list (cap #x400 6) (cap #x600 6) (cap #xC00 6) (cap #xE00 6))
+         '(16317 16317 16317 16317))
+  ;; a voice's left 16317 * 7FFEh >> 15 = 16316, right * 4000h >> 15 = 8158; core 1's dry mix holds both voices
+  (check "core 0's dry mix (voice 1) at 1000h and 1200h, its wet mix (voice 3) at 1400h and 1600h"
+         (list (cap #x1000 6) (cap #x1200 6) (cap #x1400 6) (cap #x1600 6)) '(16316 8158 16316 8158))
+  (check "core 1's at 1800h, 1A00h (two voices), 1C00h (voice 1), 1E00h (none)"
+         (list (cap #x1800 6) (cap #x1A00 6) (cap #x1C00 6) (cap #x1E00 6)) '(32632 16316 16316 0))
+  ;; core 0's output: 16316 * MVOL 7FFEh >> 15 = 16315; 8158 -> 8157
+  (check "core 0's output at 800h and A00h" (list (cap #x800 6) (cap #xA00 6)) '(16315 8157))
+  (spu2-advance *s* 505)
+  (check "512 samples: the capture position is at 0 again" (list (cap #x400 511) (spu2-cap *s*)) '(16317 0))
+  (set-irqa 1 #x1C80)
+  (wr #x59A #x8040)
+  (spu2-advance *s* 128)
+  (check "IRQA in core 1's capture area, 80h in: no interrupt for 128 samples" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
+  (spu2-advance *s* 1)
+  (check "the 129th writes there: core 1's interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(8 2))
+  ;; ---- the output's room
+  (wr #x788 #x3FFF) (wr #x78A #x3FFF)
+  (setf (spu2-out-n *s*) 0)
+  (spu2-advance *s* 100)
+  (wr #x78A 0)
+  (spu2-advance *s* 200)
+  (check "300 samples with the output not taken: 256 frames kept, the first as it was, the later ones dropped"
+         (list (spu2-out-n *s*) (/= (cadr (frame 0)) 0) (cadr (frame 255))) '(256 t 0))
   ;; ---- the reset again
   (spu2-reset *s*)
   (check "reset: registers 0, STATX 80h, no AutoDMA, nothing waiting"

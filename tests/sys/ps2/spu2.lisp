@@ -204,6 +204,11 @@
     (later 768)
     (check "256 samples: a block of 256 stereo frames to the platform, a period, not silence"
            (list (- *ref-audio-blocks* blocks) (- *ref-audio-periods* periods) (/= *ref-audio-sum* sum)) '(1 1 t)))
+  (later (* 768 100))
+  (rd16 #x1F90000A)
+  (later (* 768 200))
+  (check "brought up to the clock at uneven times: 100 samples, then 200: a block given, 44 frames of the next kept"
+         (list (rd16 #x1F90000A) (spu2-out-n *spu2*)) '(#x7FFF 44))
   (wr16 #x1F9001A4 1)
   (later (* 768 3))
   (check "keyed off and released, as a read of its ENVX finds: no event again" (list (rd16 #x1F90000A) (due-in)) '(0 :never))

@@ -36,6 +36,7 @@ ok the 28th sample: it reads the block at IRQA; line 9, raised at the event; IRQ
 ok the interrupt disabled with a voice on: the event when the 256 frames of output are full
 ok a sample before: no block yet
 ok 256 samples: a block of 256 stereo frames to the platform, a period, not silence
+ok brought up to the clock at uneven times: 100 samples, then 200: a block given, 44 frames of the next kept
 ok keyed off and released, as a read of its ENVX finds: no event again
 ok the voices' registers are not counted as not modelled
 ok after the IOP's reset: ATTR 0, STATX 80h, no event

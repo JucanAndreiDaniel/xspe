@@ -73,7 +73,7 @@ ok the next loop end goes to the written repeat address
 ok a block with the loop start flag makes its address the repeat address
 spu2: a write of a voice's NAX is refused: the voice reads on where it was (said once)
 ok a write of NAX is refused, said once: the voice reads on
-ok VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both
+ok VMIXL without the voice, MMIX without the voices' left, MVOLL 0: no left; all three: both; VMIXR without it: no right
 ok KOFF: the envelope released, 7FFFh, 3FFFh, off at 0; no voice on: no event
 ok a voice on its last block
 ok a loop end without repeat: released with the envelope 0, ENDX's bit
@@ -89,5 +89,19 @@ ok it reads the block that holds core 0's IRQA: core 0's interrupt
 ok sound data playing: the event when the output is full
 ok AutoDMA's block is core 0's sound data input: times BVOL and MVOL, then through core 1
 ok MMIX of core 0 without the sound data input: silence
+ok KON's bit 15 keys voice 15 at its 20-bit SSA; its second halfword voice 16
+ok KOFF's second halfword keys off voice 16, released to 0 in two samples; voice 15 plays on
+ok voice 1 modulated by voice 0, 19 samples: in its first block still
+ok the 20th: voice 1 is in its next block, the unmodulated voice 2 at its fifth halfword
+ok the capture of voice 1's output: a sample each sample at 400h on, 20 of them so far
+ok voice 1 as noise: the generator's level times the envelope, captured
+ok voices 1 and 3 of both cores captured: 400h, 600h, C00h, E00h
+ok core 0's dry mix (voice 1) at 1000h and 1200h, its wet mix (voice 3) at 1400h and 1600h
+ok core 1's at 1800h, 1A00h (two voices), 1C00h (voice 1), 1E00h (none)
+ok core 0's output at 800h and A00h
+ok 512 samples: the capture position is at 0 again
+ok IRQA in core 1's capture area, 80h in: no interrupt for 128 samples
+ok the 129th writes there: core 1's interrupt
+ok 300 samples with the output not taken: 256 frames kept, the first as it was, the later ones dropped
 ok reset: registers 0, STATX 80h, no AutoDMA, nothing waiting
 [exit 0]
