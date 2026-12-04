@@ -330,8 +330,10 @@
         ;; tiles' lane bodies
         (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
           (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
-            (when (and c (or (null best) (< c best)))
-              (setq best c best-plan plan))))
+            ;; priced as the tiles' plans below are, by the host's plan cost when it has one
+            (let ((c (if (and c *plan-cost*) (funcall *plan-cost* plan kind) c)))
+              (when (and c (or (null best) (< c best)))
+                (setq best c best-plan plan)))))
         (when *alternatives*
           (dolist (r (funcall *alternatives* expr kind))
             (multiple-value-bind (c plan) (cover r kind leaves memo)
