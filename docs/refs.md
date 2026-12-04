@@ -416,6 +416,16 @@ they belong to.
   `src/nx/hle/services/nvdrv.c` (its runs, as Eden's
   `src/video_core/memory_manager.h` lays it out), and `tests/gpu_park.c`,
   whose cases and values the test maxwell_puller repeats.
+  The engines (src/isa/maxwell) and the macro unit (src/isa/mme): at this
+  commit, `src/nx/gpu/maxwell/engines.c`, `maxwell3d.c`, `mme.c`,
+  `compute.c`, `fermi2d.c`, `dma.c` and their `*_regs.h`, the
+  inline-to-memory upload of `src/nx/gpu/gpu.c` and
+  `tests/support/dma_ref.c` (ported from Eden's
+  `src/video_core/engines/` and `macro/macro_interpreter.cpp`, copyright
+  2025 and 2026 Eden Emulator Project, 2018 yuzu Emulator Project,
+  GPL-2.0-or-later). The test maxwell_engines compares with the output of
+  a program that runs these files and `tests/gpu_park.c`'s harness on the
+  same pushbuffers.
   At this commit, `src/nx/hle/services/nvdrv.swipc`, copied unchanged (below
   a note) into src/sys/horizon/service and read by swipcgen after hid.swipc;
   `src/nx/hle/services/nvdrv.c`, `nvdrv.h`, `nvdrv_ioctl.h`,
