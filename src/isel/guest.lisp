@@ -108,7 +108,9 @@
   (defun guest-register-specials (insn &optional (body (insn-canon insn)))
     "alist ((field k1 k2 ...) ...) of integer register constants K that BODY
      compares register field FIELD against (e.g. 0 for PowerPC reg0, 31 for
-     A64 XZR), plus the GPR file's declared :zero / :zero-reads when present"
+     A64 XZR), plus the GPR file's declared :zero / :zero-reads when present,
+     each one the field's width can hold (A32's 15, the pc, is no value of a
+     Thumb low register's 3-bit field)"
     (let* ((fields (guest-register-fields insn body))
            (gpr (find :gpr (core::find-regs (insn-isa insn) nil) :key #'core::rf-role))
            (dz (remove nil (remove-duplicates (list (and gpr (core::rf-zero gpr))
@@ -125,7 +127,11 @@
                    ((and f2 (integerp (second x)))
                     (pushnew (second x) (cdr (assoc f2 map)))))))))
       (dolist (p map map)
-        (setf (cdr p) (sort (cdr p) #'<)))))
+        (let ((w (third (find (car p) (insn-fields insn) :key #'first))))
+          (setf (cdr p) (sort (if (integerp w)
+                                  (remove-if-not (lambda (k) (< -1 k (ash 1 w))) (cdr p))
+                                  (cdr p))
+                              #'<))))))
 
   (defvar *register-field-names* (make-hash-table :test 'eq)
     "an ISA -> the names of its instructions' register fields, sorted")
