@@ -168,17 +168,47 @@
             (return-from image-name-version (if (< n 100) (* n 100) (* n 10))))))))
   0)
 
-(declaim (type (unsigned-byte 32) *img-fileio* *img-loadfile*))
+(declaim (type (unsigned-byte 32) *img-fileio* *img-loadfile* *img-cdvdman*))
 (defparameter *img-fileio* 0)
 (defparameter *img-loadfile* 0)
+(defparameter *img-cdvdman* 0)            ; the version the image's CDVDMAN carries in its .iopmod, 0 none
+
+(defun irx-iopmod-version (lba off)
+  "the version in the .iopmod of the IRX at byte OFF of the disc file at sector LBA -> it, or 0 when it is no IRX"
+  (declare (type (unsigned-byte 32) lba off))
+  (let* ((mark *stage-top*) (h (stage-alloc 512)) (v 0))
+    (declare (type (unsigned-byte 32) h v))
+    (cd-read-bytes lba off 512 h)
+    (when (= (ram-read32 h) #x464C457F)
+      (let ((phoff (ram-read32 (+ h 28))) (phnum (logior (ram-read8 (+ h 44)) (ash (ram-read8 (+ h 45)) 8))))
+        (dotimes (k (min phnum 8))
+          (let ((ph (+ h (min 480 (+ phoff (* 32 k))))))
+            (when (= (ram-read32 ph) #x70000080)
+              (cd-read-bytes lba (+ off (ram-read32 (+ ph 4))) 32 h)
+              (setq v (logior (ram-read8 (+ h 24)) (ash (ram-read8 (+ h 25)) 8)))
+              (return))))))
+    (setq *stage-top* mark)
+    v))
 
 (defun image-module-versions (path len)
   "the versions FILEIO's and LOADFILE's modules carry in the IOP image named at flat PATH (LEN bytes), in their
    idents (\"PsIIfileio  2800\", \"PsIIloadfile2800\"), read from the image on the disc: *IMG-FILEIO* and
-   *IMG-LOADFILE*, 0 for one the image has not (or no image)"
+   *IMG-LOADFILE*; and CDVDMAN's module version, *IMG-CDVDMAN*; 0 for one the image has not (or no image)"
   (declare (type (unsigned-byte 32) path len))
-  (setq *img-fileio* 0 *img-loadfile* 0)
+  (setq *img-fileio* 0 *img-loadfile* 0 *img-cdvdman* 0)
   (when (= (cd-lookup path len) 0)
+    ;; the image's directory (ROMDIR: entries of 16 bytes, a name of 10, its extended information's size, the
+    ;; file's size; the files one after the other at 16-byte steps): CDVDMAN's version, its .iopmod's
+    (let* ((mark *stage-top*) (dir (stage-alloc 2048)) (lba *iso-file-lba*) (size *iso-file-size*) (off 0))
+      (declare (type (unsigned-byte 32) dir lba size off))
+      (cd-read-bytes lba 0 (min 2048 size) dir)
+      (dotimes (k 128)
+        (let ((e (+ dir (* 16 k))))
+          (when (= (ram-read8 e) 0) (return))
+          (when (and (bytes= e "CDVDMAN") (= (ram-read8 (+ e 7)) 0) (< off size))
+            (setq *img-cdvdman* (irx-iopmod-version lba off)))
+          (setq off (+ off (logand (+ (ram-read32 (+ e 12)) 15) (lognot 15))))))
+      (setq *stage-top* mark))
     ;; sector by sector, the last 16 bytes of one kept in front of the next, for an ident across the two
     (let* ((mark *stage-top*) (buf (stage-alloc 2064)) (lba *iso-file-lba*) (size *iso-file-size*))
       (guest-zero buf 2064)

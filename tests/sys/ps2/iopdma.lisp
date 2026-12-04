@@ -15,7 +15,9 @@
 ;;;; so the second end raises nothing. It sends commands as the EE: two to
 ;;;; user command 2 and one to #x80000019 reach the module's handlers in
 ;;;; order, with their hargs; #x8000001A, which no module took, is the HLE's
-;;;; answer; command 2 after RemoveCmdHandler is no one's.
+;;;; answer; command 2 after RemoveCmdHandler is no one's. Last, an IOP image
+;;;; on a disc made here: sceCdSC(-9) gives the version its CDVDMAN carries,
+;;;; and with an image that has none, -1, said.
 
 (in-package :sys.ps2)
 
@@ -93,6 +95,25 @@
   (iop-library-call lib fn)
   (iop-gpr 2))
 
+(defun romdir-image (files)
+  "an IOP image: RESET, ROMDIR and EXTINFO, then FILES ((name . bytes) ...), each at the next 16-byte step after the
+   last, as a ROMDIR lays them"
+  (let* ((names (append (list "RESET" "ROMDIR" "EXTINFO") (mapcar #'car files)))
+         (dsize (* 16 (+ 1 (length names))))
+         (bodies (append (list (make-array 0 :element-type '(unsigned-byte 8)) nil
+                               (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+                         (mapcar #'cdr files)))
+         (sizes (mapcar (lambda (b) (if b (length b) dsize)) bodies))
+         (offs '()) (o 0))
+    (dolist (s sizes) (push o offs) (setq o (+ o (* 16 (ceiling s 16)))))
+    (setq offs (reverse offs))
+    (let ((v (make-array (+ o 16) :element-type '(unsigned-byte 8) :initial-element 0)))
+      (loop for name in names for s in sizes for k from 0
+            do (dotimes (i (length name)) (setf (aref v (+ (* 16 k) i)) (char-code (char name i))))
+               (v32 v (+ (* 16 k) 12) s))
+      (loop for b in bodies for at in offs when b do (dotimes (i (length b)) (setf (aref v (+ at i)) (aref b i))))
+      v)))
+
 (defun iopdma-main ()
   (stage-reset)
   (iop-cpu-reset)
@@ -160,6 +181,24 @@
           (send-packet (list 20 0 2 0 #xCAFE))
           (iop-run 50000)
           (check "after RemoveCmdHandler(2): no one's, the handler not called" (at 'u-count) 2)))))
+  ;; sceCdSC(-9): the version of the IOP image's CDVDMAN
+  (multiple-value-bind (words relocs) (irx-assemble '(start (jr 31) (addiu 2 0 1)))
+    (let ((cdvd (make-irx words #() 8 relocs "cdvd_driver" #x0226))
+          (junk (make-array 37 :element-type '(unsigned-byte 8) :initial-element #x5A)))
+      (make-iop-disc "/test/dma.iso" (list (cons "IOPRP.IMG" (romdir-image (list (cons "SYSMEM" junk) (cons "CDVDMAN" cdvd))))
+                                           (cons "NOCD.IMG" (romdir-image (list (cons "SYSMEM" junk))))))))
+  (setq *ldr-buf* (stage-alloc 4096))
+  (dotimes (i 13) (ram-write8 (+ #x7F000 i) (char-code (char "/test/dma.iso" i))))
+  (check "the disc opens" (disc-open (host-file-open #x7F000 13)) 0)
+  (flet ((image (name)
+           (dotimes (i (length name)) (ram-write8 (+ #x7F100 i) (char-code (char name i))))
+           (image-module-versions #x7F100 (length name))
+           *img-cdvdman*))
+    (check "an image with CDVDMAN: its .iopmod's version" (image "cdrom0:\\IOP\\IOPRP.IMG;1") #x0226)
+    (setq *iop-in-intr* 0)
+    (check "sceCdSC(-9): that version" (kcall 17 50 #xFFFFFFF7 #x60000) #x0226)
+    (check "an image without: none" (image "cdrom0:\\IOP\\NOCD.IMG;1") 0)
+    (check "sceCdSC(-9) then: -1, said" (kcall 17 50 #xFFFFFFF7 #x60000) #xFFFFFFFF))
   nil)
 
 (iopdma-main)

@@ -453,6 +453,16 @@
       (24 (iop-cd-clock a0) (iop-return 1))                                     ; sceCdReadClock
       (28 (iop-return #x0A))                                                    ; sceCdStatus: paused, spinning
       (37 (let ((old *cd-callback*)) (setq *cd-callback* a0) (iop-return old))) ; sceCdCallback, with none running
+      (50 (cond ((/= a0 #xFFFFFFF7)                                            ; sceCdSC(code, param)
+                 (setq *iop-hle-missing* (+ *iop-hle-missing* 1))
+                 (say 0 "iop: cdvdman's sceCdSC of code " (hex a0 8) " has no HLE: it returns -1")
+                 (iop-return #xFFFFFFFF))
+                ;; -9: cdvdman's module version ([PS2SDK] cdvdman.c), the one the IOP's image brought
+                ((/= *img-cdvdman* 0) (iop-return *img-cdvdman*))
+                (t (setq *iop-hle-missing* (+ *iop-hle-missing* 1))
+                   (say 0 "iop: sceCdSC asks cdvdman's version, and the IOP runs the console's own cdvdman, "
+                        "whose version the kit has not: it returns -1")
+                   (iop-return #xFFFFFFFF))))
       (t (iop-not-there "cdvdman" fn))))
   nil)
 

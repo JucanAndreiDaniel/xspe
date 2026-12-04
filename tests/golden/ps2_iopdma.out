@@ -19,4 +19,10 @@ ok sifcmd's table of user commands in the module: command 2's handler and harg
 iop: SIF command 00000002 has no module's handler now
 sif: command 00000002 not handled
 ok after RemoveCmdHandler(2): no one's, the handler not called
+ok the disc opens
+ok an image with CDVDMAN: its .iopmod's version
+ok sceCdSC(-9): that version
+ok an image without: none
+iop: sceCdSC asks cdvdman's version, and the IOP runs the console's own cdvdman, whose version the kit has not: it returns -1
+ok sceCdSC(-9) then: -1, said
 [exit 0]

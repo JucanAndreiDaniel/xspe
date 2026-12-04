@@ -32,7 +32,7 @@ xspe_eval_test(ps2_iopmbx ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmbx.lisp)
 xspe_eval_test(ps2_iopalm ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopalm.lisp)
 # sifcmd and sifman: an RPC server run by an IRX, called from the EE's side
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
-# intrman's DMA channel interrupts, sifcmd's command handlers and sifman's SetDmaIntr, run by an IRX
+# intrman's DMA channel interrupts, sifcmd's command handlers, sifman's SetDmaIntr and cdvdman's version, by an IRX
 xspe_eval_test(ps2_iopdma ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopdma.lisp)
 # LOADFILE's loads of a disc's modules on the IOP, beside the EE's clock
 xspe_eval_test(ps2_ioplf ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/ioplf.lisp)
