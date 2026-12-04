@@ -1,11 +1,11 @@
 1095 encoders checked, 0 wrong
-lsi11    add - add 6,6 - movb - br -/- jsr - mul -
-lsi11kev add - add 6,6 - movb - br -/- jsr - mul -
+lsi11    add 3500 add 6,6 13300 movb 3850 br 3500/3500 jsr 5950 mul 24350
+lsi11kev add 3500 add 6,6 13300 movb 3850 br 3500/3500 jsr 5950 mul 24350
 pdp1134  add 2030 add 6,6 7700 movb 1830 br 2180/1630 jsr 3320 mul 8820
 pdp1134f add 2030 add 6,6 7700 movb 1830 br 2180/1630 jsr 3320 mul 8820
-pdp1145  add - add 6,6 - movb - br -/- jsr - mul -
-pdp1145f add - add 6,6 - movb - br -/- jsr - mul -
+pdp1145  add 900 add 6,6 5460 movb 900 br 1130/900 jsr 2630 mul 3830
+pdp1145f add 900 add 6,6 5460 movb 900 br 1130/900 jsr 2630 mul 3830
 pdp1170  add 300 add 6,6 2400 movb 300 br 600/300 jsr 1950 mul 3300
 pdp1170f add 300 add 6,6 2400 movb 300 br 600/300 jsr 1950 mul 3300
-j11      add - add 6,6 - movb - br -/- jsr - mul -
+j11      add 267 add 6,6 2670 movb 267 br 1068/534 jsr 2403 mul 5874
 [exit 0]
