@@ -250,6 +250,10 @@
   (host-write-string ", blocks run ") (host-write-udec (lcode-entered))
   (host-write-string ", instructions in them ") (host-write-udec (lcode-ran))
   (host-write-string ", natively ") (host-write-udec (lcode-ran-native))
-  (host-newline))
+  (host-newline)
+  ;; the region holds the SPUs' blocks alone, found by content; none after a reset, the made count kept
+  (rec-say-cache)
+  (rec-reset)
+  (rec-say-cache))
 
 #-ctil (main)
