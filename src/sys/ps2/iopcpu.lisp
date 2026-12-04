@@ -114,7 +114,9 @@
     (cond ((/= f 0) (case bits (8 (mem-read 8 f)) (16 (bswap 16 (mem-read 16 f))) (t (bswap 32 (mem-read 32 f)))))
           ((and (>= p #x1F801000) (< p #x1F810000))
            (ldb (byte bits (* 8 (logand p 3))) (iop-io-read32 (logand p #xFFFFFFFC))))
-          (t 0))))
+          ;; outside the RAM and the registers described (the SPU2's at #x1F900000, for one): said and counted as a
+          ;; register not modelled
+          (t (iop-io-unmodelled p 0) 0))))
 
 (defun iop-bus-write (bits va v)
   "a write of BITS of V at the IOP's VA"
@@ -129,7 +131,7 @@
                (iop-io-write32 p v)
                (let* ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
                  (iop-io-write32 a (dpb (ldb (byte bits 0) v) (byte bits sh) (iop-io-read32 a))))))
-          (t nil)))
+          (t (iop-io-unmodelled p 1))))
   nil)
 
 ;;; ---- the interrupt controller and the other registers ------------------------------------------

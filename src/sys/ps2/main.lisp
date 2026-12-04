@@ -104,6 +104,9 @@
              (text sys.ps2::*iop-last-module* sys.ps2::*iop-last-module-len*)))
     (unless (= sys.ps2::*iop-calls* 0)
       (say 0 "run: iop last call: server " (hex sys.ps2::*iop-last-sid* 8) " function " (hex sys.ps2::*iop-last-fn* 8)))
+    (unless (= sys.ps2::*iop-io-unknown* 0)
+      (say 0 "run: iop accesses to registers not modelled " (udec sys.ps2::*iop-io-unknown*)
+           " (the first 16 said at --log 1)"))
     (unless (= sys.ps2::*iop-bind-none* 0)
       (say 0 "run: iop binds answered none " (udec sys.ps2::*iop-bind-none*) ", the first of server "
            (hex sys.ps2::*iop-bind-none-sid* 8)))
