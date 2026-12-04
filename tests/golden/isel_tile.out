@@ -4,6 +4,10 @@ sf [4006] (%1 "OpISub" (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) verified 16/16
 sfi [4006] (%1 "OpISub" (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA)) verified 16/16
 cg [20006] (%1 "OpIAdd" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) (%2 "OpULessThan" %1 (:REG ISA.SPU::RA)) (%3 "OpSelect" %2 1 0) verified 16/16
 bg [16000] (%1 "OpUGreaterThanEqual" (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 "OpSelect" %1 1 0) verified 16/16
+addx [12012] (%1 "OpIAdd" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) (%2 "OpBitwiseAnd" (:REG ISA.SPU::RT) 1) (%3 "OpIAdd" %1 %2) verified 16/16
+sfx [16012] (%1 "OpISub" (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) (%2 "OpNot" (:REG ISA.SPU::RT)) (%3 "OpBitwiseAnd" %2 1) (%4 "OpISub" %1 %3) verified 16/16
+mpyu [20014] (%1 "OpBitwiseAnd" (:REG ISA.SPU::RA) 65535) (%2 "OpBitwiseAnd" (:REG ISA.SPU::RB) 65535) (%3 "OpIMul" %1 %2) verified 16/16
+mpyui [20014] (%1 "OpBitwiseAnd" (:REG ISA.SPU::RA) 65535) (%2 "OpBitwiseAnd" (VSPLAT 32 (WRAP 32 (SEXT 10 ISA.SPU::I10))) 65535) (%3 "OpIMul" %1 %2) verified 16/16
 and [4000] (%1 "OpBitwiseAnd" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) verified 16/16
 or [4000] (%1 "OpBitwiseOr" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) verified 16/16
 xor [4000] (%1 "OpBitwiseXor" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) verified 16/16
@@ -22,6 +26,6 @@ cgt [16000] (%1 "OpSGreaterThan" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) (%2 "OpS
 cgti [16000] (%1 "OpSGreaterThan" (:REG ISA.SPU::RA) (VSPLAT 32 (WRAP 32 (SEXT 10 ISA.SPU::I10)))) (%2 "OpSelect" %1 4294967295 0) verified 16/16
 clgt [16000] (%1 "OpUGreaterThan" (:REG ISA.SPU::RA) (:REG ISA.SPU::RB)) (%2 "OpSelect" %1 4294967295 0) verified 16/16
 clgti [16000] (%1 "OpUGreaterThan" (:REG ISA.SPU::RA) (VSPLAT 32 (WRAP 32 (SEXT 10 ISA.SPU::I10)))) (%2 "OpSelect" %1 4294967295 0) verified 16/16
-spu: 62 32-bit lane maps, 24 covered by SPIR-V operations
-not covered: addx sfx cgx bgx mpy mpyu mpyi mpyui mpya mpyh mpys mpyhh mpyhha mpyhhu mpyhhau clz xshw shl rot roti rotm rotma fa fs fm fma fms fnms frest frsqest fceq fcgt fcmeq fcmgt cflts cfltu csflt cuflt
+spu: 62 32-bit lane maps, 28 covered by SPIR-V operations
+not covered: cgx bgx mpy mpyi mpya mpyh mpys mpyhh mpyhha mpyhhu mpyhhau clz xshw shl rot roti rotm rotma fa fs fm fma fms fnms frest frsqest fceq fcgt fcmeq fcmgt cflts cfltu csflt cuflt
 [exit 0]
