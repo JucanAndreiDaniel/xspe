@@ -43,6 +43,14 @@
 
 (defconstant +i2m-max+ (ash 64 20))     ; ScarletNX's I2M_MAX
 
+;; the three classes' upload blocks lie at the same methods, with the same launch fields (gen/methods.lisp)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (m '(line-length-in line-count offset-out-upper offset-out pitch-out launch-dma load-inline-data))
+    (unless (= (mx-method-index :3d m) (mx-method-index :compute m) (mx-method-index :i2m m))
+      (error "the upload method ~A differs between the 3D, compute and inline-to-memory classes" m)))
+  (unless (equal (mx-field-find :3d 'launch-dma 'dst-memory-layout) (mx-field-find :i2m 'launch-dma 'dst-memory-layout))
+    (error "the upload's launch differs between the 3D and inline-to-memory classes")))
+
 (defun mx-i2m-launch (ch e len lines hi lo pitch exec)
   "the launch of engine E's upload block on channel CH: the destination latched, the bytes owed"
   (declare (type (unsigned-byte 32) ch len lines hi lo pitch exec) (type (unsigned-byte 8) e))
@@ -53,8 +61,10 @@
         (mx-refuse-once 0)
         (progn
           (setf (aref *mx-i2m-addr* ch) (logior (ash (logand hi #xFF) 32) lo) (aref *mx-i2m-len* ch) len
-                (aref *mx-i2m-pitch* ch) pitch (aref *mx-i2m-size* ch) size (aref *mx-i2m-linear* ch) (logand exec 1))
-          (when (= (logand exec 1) 0) (mx-unrun e #x6C 1)))))
+                (aref *mx-i2m-pitch* ch) pitch (aref *mx-i2m-size* ch) size
+                (aref *mx-i2m-linear* ch) (mxf :i2m launch-dma dst-memory-layout exec))
+          (when (mx-is :i2m launch-dma dst-memory-layout blocklinear exec)
+            (mx-unrun e (mxr :i2m launch-dma) 1)))))
   nil)
 
 (defun mx-i2m-data (ch v)

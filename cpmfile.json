@@ -86,6 +86,12 @@
         "repo": "riscv/riscv-opcodes",
         "version": "0d854ad60bdd23ddbd13986563005a7187313e78"
     },
+    "open-gpu-doc": {
+        "hash": "8e6856f1f73cbb779018a71e494713598de40f53b773f9589edb8a3703184e9c3acdc2411f04e9950b945ca51e7f0032785b8b2838d8cb3c8d2974c462b8cfb6",
+        "package": "open-gpu-doc",
+        "repo": "NVIDIA/open-gpu-doc",
+        "version": "9fdf5c4062007929d9f4e6cbad9c9771fe61b880"
+    },
     "binutils": {
         "hash": "b85d3bbc0e334cf67a96219d3c7c65fbf3e832b2c98a7417bf131f3645a0307057ec81cd2b29ff2563cec53e3d42f73e2c60cc5708e80d4a730efdcc6ae14ad7",
         "package": "binutils",
