@@ -1,4 +1,33 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+find_path(CTIL_VULKAN_INCLUDE vulkan/vulkan.h)
+find_library(CTIL_VULKAN_LIB vulkan)
+find_program(CTIL_GLSLANG glslangValidator)
+find_program(CTIL_GLSLC glslc)
+
+set(ctil_stoke_spv_deps)
+if(CTIL_VULKAN_INCLUDE AND CTIL_VULKAN_LIB AND (CTIL_GLSLANG OR CTIL_GLSLC))
+    set(CTIL_STOKE_SPV "${CMAKE_CURRENT_BINARY_DIR}/stoke.spv" CACHE INTERNAL "Compiled STOKE compute SPIR-V")
+    set(CTIL_STOKE_SPV_H "${CMAKE_CURRENT_BINARY_DIR}/stoke_spv.h" CACHE INTERNAL "Compiled STOKE SPIR-V header")
+    set(CTIL_STOKE_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}" CACHE INTERNAL "Directory of stoke_spv.h")
+    set(CTIL_STOKE_HAVE_VULKAN ON CACHE INTERNAL "ctil STOKE Vulkan GPU backend enabled")
+    add_custom_command(
+        OUTPUT ${CTIL_STOKE_SPV} ${CTIL_STOKE_SPV_H}
+        COMMAND ${CMAKE_COMMAND}
+            -DGLSLANG=${CTIL_GLSLANG}
+            -DGLSLC=${CTIL_GLSLC}
+            -DIN_COMP=${CMAKE_CURRENT_SOURCE_DIR}/src/stoke.comp
+            -DOUT_SPV=${CTIL_STOKE_SPV}
+            -DOUT_H=${CTIL_STOKE_SPV_H}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/stoke_spv.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/stoke.comp ${CMAKE_CURRENT_SOURCE_DIR}/stoke_spv.cmake
+        COMMENT "ctil: compiling STOKE Vulkan compute shader (stoke.comp -> SPIR-V)"
+        VERBATIM)
+    add_custom_target(ctil_stoke_spv_gen DEPENDS ${CTIL_STOKE_SPV} ${CTIL_STOKE_SPV_H})
+    set(ctil_stoke_spv_deps ${CTIL_STOKE_SPV_H})
+else()
+    set(CTIL_STOKE_HAVE_VULKAN OFF CACHE INTERNAL "ctil STOKE Vulkan GPU backend enabled")
+endif()
+
 add_executable(ctil
     src/main.c
     src/obj.c
@@ -15,9 +44,18 @@ add_executable(ctil
     src/rules.c
     src/poly.c
     src/holes.c
+    src/stoke.c
+    src/stoke_vk.c
     src/egraph.c
-    src/synth.c src/blast.c)
+    src/synth.c src/blast.c
+    ${ctil_stoke_spv_deps})
 target_compile_options(ctil PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(ctil PRIVATE m)
+if(CTIL_STOKE_HAVE_VULKAN)
+    target_compile_definitions(ctil PRIVATE CTIL_HAVE_VULKAN=1)
+    target_include_directories(ctil PRIVATE ${CTIL_VULKAN_INCLUDE} ${CTIL_STOKE_SPV_DIR})
+    target_link_libraries(ctil PRIVATE ${CTIL_VULKAN_LIB})
+    add_dependencies(ctil ctil_stoke_spv_gen)
+endif()
 target_compile_definitions(ctil PRIVATE CTIL_PRELUDE="${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp"
     CTIL_CLSYMS="${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp")

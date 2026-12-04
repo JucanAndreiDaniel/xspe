@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// stoke.comp - Vulkan GLSL 450 compute shader for GPU-parallel STOKE MCMC chains.
+// Uses pure 32-bit uint / uvec2 arithmetic (no shaderInt64 required) so it runs
+// on every Vulkan 1.1+ GPU and matches tools/ctil/src/stoke.c bit-for-bit.
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+const uint ST_MAXLEN    = 12u;
+const uint ST_COST_UNIT = 64u;
+
+const uint SO_UNUSED = 0u;
+const uint SO_ADD    = 1u;
+const uint SO_SUB    = 2u;
+const uint SO_MUL    = 3u;
+const uint SO_AND    = 4u;
+const uint SO_OR     = 5u;
+const uint SO_XOR    = 6u;
+const uint SO_SHL    = 7u;
+const uint SO_SHR    = 8u;
+const uint SO_SAR    = 9u;
+const uint SO_NOT    = 10u;
+const uint SO_NEG    = 11u;
+const uint SO_ANDN   = 12u;
+const uint SO_BLSR   = 13u;
+const uint SO_BLSI   = 14u;
+const uint SO_BLSMSK = 15u;
+const uint SO_LTU    = 16u;
+const uint SO_LTS    = 17u;
+const uint SO_EQ     = 18u;
+const uint SO_SEL    = 19u;
+
+layout(std430, set = 0, binding = 0) readonly buffer ConfigBuf {
+    uint width;
+    uint np;
+    uint nt;
+    uint len;
+    uint steps;
+    uint nchains;
+    uint beta_q10;
+    uint nops;
+    uint npool;
+    uint has_start;
+    uint seed_lo;
+    uint seed_hi;
+    uint mask_lo;
+    uint mask_hi;
+    uint ops[20];
+    uint op_cost[20];
+    uint pool_lo[24];
+    uint pool_hi[24];
+    uint start_prog[96];
+    uint tin_lo[256];
+    uint tin_hi[256];
+    uint tout_lo[64];
+    uint tout_hi[64];
+} cfg;
+
+struct ChainOut {
+    uint found;
+    uint best_perf;
+    uint proposals;
+    uint accepted;
+    uint zeros;
+    uint live_n;
+    uint pad0;
+    uint pad1;
+    uint prog[96];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer OutBuf {
+    ChainOut chains[];
+} outbuf;
+
+struct Opnd {
+    uint kind;
+    uint ix;
+    uvec2 k;
+};
+
+struct Ins {
+    uint op;
+    Opnd a;
+    Opnd b;
+    Opnd c;
+};
+
+// ---- Bit-exact 64-bit unsigned helpers using uvec2 (lo, hi) ----
+
+uvec2 u64_mask(uvec2 v) {
+    return uvec2(v.x & cfg.mask_lo, v.y & cfg.mask_hi);
+}
+
+uvec2 u64_add(uvec2 a, uvec2 b) {
+    uint lo = a.x + b.x;
+    uint carry = (lo < a.x) ? 1u : 0u;
+    return uvec2(lo, a.y + b.y + carry);
+}
+
+uvec2 u64_sub(uvec2 a, uvec2 b) {
+    uint borrow = (a.x < b.x) ? 1u : 0u;
+    return uvec2(a.x - b.x, a.y - b.y - borrow);
+}
+
+uvec2 u64_mul(uvec2 a, uvec2 b) {
+    uint hi, lo;
+    umulExtended(a.x, b.x, hi, lo);
+    return uvec2(lo, hi + a.x * b.y + a.y * b.x);
+}
+
+uvec2 u64_shl(uvec2 a, uint s) {
+    if (s == 0u) return a;
+    if (s < 32u) return uvec2(a.x << s, (a.y << s) | (a.x >> (32u - s)));
+    if (s == 32u) return uvec2(0u, a.x);
+    return uvec2(0u, a.x << (s - 32u));
+}
+
+uvec2 u64_shr(uvec2 a, uint s) {
+    if (s == 0u) return a;
+    if (s < 32u) return uvec2((a.x >> s) | (a.y << (32u - s)), a.y >> s);
+    if (s == 32u) return uvec2(a.y, 0u);
+    return uvec2(a.y >> (s - 32u), 0u);
+}
+
+uvec2 u64_sext(uvec2 v, uint w) {
+    v = u64_mask(v);
+    if (w == 0u || w >= 64u) return v;
+    uint sb = w - 1u;
+    bool neg = (sb < 32u) ? (((v.x >> sb) & 1u) != 0u) : (((v.y >> (sb - 32u)) & 1u) != 0u);
+    if (neg) {
+        v.x |= ~cfg.mask_lo;
+        v.y |= ~cfg.mask_hi;
+    }
+    return v;
+}
+
+uvec2 u64_sar(uvec2 a, uint s, uint w) {
+    uvec2 sa = u64_sext(a, w);
+    if (s == 0u) return sa;
+    uvec2 r = u64_shr(sa, s);
+    if ((sa.y & 0x80000000u) != 0u) {
+        uvec2 fill = u64_shl(uvec2(0xFFFFFFFFu, 0xFFFFFFFFu), 64u - s);
+        r.x |= fill.x;
+        r.y |= fill.y;
+    }
+    return r;
+}
+
+bool u64_ltu(uvec2 a, uvec2 b) {
+    return (a.y < b.y) || (a.y == b.y && a.x < b.x);
+}
+
+bool u64_lts(uvec2 a, uvec2 b, uint w) {
+    uvec2 sa = u64_sext(a, w);
+    uvec2 sb = u64_sext(b, w);
+    sa.y ^= 0x80000000u;
+    sb.y ^= 0x80000000u;
+    return u64_ltu(sa, sb);
+}
+
+uint u64_popc(uvec2 v) {
+    return uint(bitCount(v.x) + bitCount(v.y));
+}
+
+// ---- Bit-exact xorshift64* PRNG and exp_neg_u32 ----
+
+uvec2 xorshift64s(inout uvec2 st) {
+    uvec2 x = st;
+    if (x.x == 0u && x.y == 0u)
+        x = uvec2(0x7f4a7c15u, 0x9e3779b9u);
+    x ^= u64_shr(x, 12u);
+    x ^= u64_shl(x, 25u);
+    x ^= u64_shr(x, 27u);
+    st = x;
+    return u64_mul(x, uvec2(0x4F6CDD1Du, 0x2545F491u));
+}
+
+uint rng32(inout uvec2 st) {
+    return xorshift64s(st).y;
+}
+
+uint exp_neg_u32(uint d_q16) {
+    if (d_q16 == 0u) return 0xFFFFFFFFu;
+    if (d_q16 >= 1441792u) return 0u;
+    uint hi, lo;
+    umulExtended(d_q16, 94548u, hi, lo);
+    uint q = (hi << 16u) | (lo >> 16u);
+    uint k = q >> 16u;
+    if (k >= 32u) return 0u;
+    uint f = q & 0xFFFFu;
+    uint x = (f * 45426u) >> 16u;
+    uint x2 = (x * x) >> 16u;
+    uint x3 = (x2 * x) >> 16u;
+    uint x4 = (x3 * x) >> 16u;
+    uint x5 = (x4 * x) >> 16u;
+    uint val = 65536u - x + (x2 >> 1u) - (x3 / 6u) + (x4 / 24u) - (x5 / 120u);
+    if (k == 0u) return (val >= 65536u) ? 0xFFFFFFFFu : (val << 16u);
+    return (val << 15u) >> (k - 1u);
+}
+
+// ---- Program helpers ----
+
+uint op_arity(uint op) {
+    if (op == SO_NOT || op == SO_NEG || op == SO_BLSR || op == SO_BLSI || op == SO_BLSMSK)
+        return 1u;
+    if (op == SO_SEL)
+        return 3u;
+    if (op == SO_UNUSED)
+        return 0u;
+    return 2u;
+}
+
+Ins zero_ins() {
+    Ins ins;
+    ins.op = SO_UNUSED;
+    ins.a = Opnd(0u, 0u, uvec2(0u));
+    ins.b = Opnd(0u, 0u, uvec2(0u));
+    ins.c = Opnd(0u, 0u, uvec2(0u));
+    return ins;
+}
+
+void rand_opnd(out Opnd o, uint at, inout uvec2 rng) {
+    uint r = rng32(rng) % 20u;
+    uint pick = rng32(rng);
+    o.kind = 0u;
+    o.ix = 0u;
+    o.k = uvec2(0u);
+    if (r < 8u || (at == 0u && r < 15u)) {
+        o.kind = 0u;
+        o.ix = pick % cfg.np;
+    } else if (r < 15u) {
+        o.kind = 1u;
+        o.ix = pick % at;
+    } else {
+        uint idx = pick % cfg.npool;
+        o.kind = 2u;
+        o.k = u64_mask(uvec2(cfg.pool_lo[idx], cfg.pool_hi[idx]));
+    }
+}
+
+void rand_op(inout Ins ins, uint at, inout uvec2 rng) {
+    ins.op = cfg.ops[rng32(rng) % cfg.nops];
+    if (op_arity(ins.op) == 3u)
+        rand_opnd(ins.c, at, rng);
+}
+
+void rand_ins(out Ins ins, uint at, inout uvec2 rng) {
+    ins = zero_ins();
+    rand_op(ins, at, rng);
+    rand_opnd(ins.a, at, rng);
+    rand_opnd(ins.b, at, rng);
+}
+
+uvec2 eval_opnd(Opnd o, uint t, uvec2 tmp[ST_MAXLEN]) {
+    if (o.kind == 0u) {
+        uint idx = t * 4u + o.ix;
+        return uvec2(cfg.tin_lo[idx], cfg.tin_hi[idx]);
+    }
+    if (o.kind == 1u)
+        return tmp[o.ix];
+    return o.k;
+}
+
+uvec2 run_prog(Ins prog[ST_MAXLEN], uint t, out bool bad) {
+    uvec2 tmp[ST_MAXLEN];
+    uvec2 outv = uvec2(0u);
+    bad = false;
+    for (uint i = 0u; i < cfg.len; i++) {
+        Ins ins = prog[i];
+        if (ins.op == SO_UNUSED) {
+            tmp[i] = uvec2(0u);
+            continue;
+        }
+        uvec2 a = u64_mask(eval_opnd(ins.a, t, tmp));
+        uvec2 b = u64_mask(eval_opnd(ins.b, t, tmp));
+        uvec2 c = u64_mask(eval_opnd(ins.c, t, tmp));
+        if (ins.op == SO_ADD) a = u64_add(a, b);
+        else if (ins.op == SO_SUB) a = u64_sub(a, b);
+        else if (ins.op == SO_MUL) a = u64_mul(a, b);
+        else if (ins.op == SO_AND) a = uvec2(a.x & b.x, a.y & b.y);
+        else if (ins.op == SO_OR)  a = uvec2(a.x | b.x, a.y | b.y);
+        else if (ins.op == SO_XOR) a = uvec2(a.x ^ b.x, a.y ^ b.y);
+        else if (ins.op == SO_SHL) {
+            if (b.y != 0u || b.x >= cfg.width) { bad = true; a = uvec2(0u); }
+            else a = u64_shl(a, b.x);
+        } else if (ins.op == SO_SHR) {
+            if (b.y != 0u || b.x >= cfg.width) { bad = true; a = uvec2(0u); }
+            else a = u64_shr(a, b.x);
+        } else if (ins.op == SO_SAR) {
+            if (b.y != 0u || b.x >= cfg.width) { bad = true; a = uvec2(0u); }
+            else a = u64_sar(a, b.x, cfg.width);
+        } else if (ins.op == SO_NOT) {
+            a = uvec2(~a.x, ~a.y);
+        } else if (ins.op == SO_NEG) {
+            a = u64_sub(uvec2(0u), a);
+        } else if (ins.op == SO_ANDN) {
+            a = uvec2((~a.x) & b.x, (~a.y) & b.y);
+        } else if (ins.op == SO_BLSR) {
+            uvec2 am1 = u64_sub(a, uvec2(1u, 0u));
+            a = uvec2(a.x & am1.x, a.y & am1.y);
+        } else if (ins.op == SO_BLSI) {
+            uvec2 na = u64_sub(uvec2(0u), a);
+            a = uvec2(a.x & na.x, a.y & na.y);
+        } else if (ins.op == SO_BLSMSK) {
+            uvec2 am1 = u64_sub(a, uvec2(1u, 0u));
+            a = uvec2(a.x ^ am1.x, a.y ^ am1.y);
+        } else if (ins.op == SO_LTU) {
+            a = u64_ltu(a, b) ? uvec2(1u, 0u) : uvec2(0u);
+        } else if (ins.op == SO_LTS) {
+            a = u64_lts(a, b, cfg.width) ? uvec2(1u, 0u) : uvec2(0u);
+        } else if (ins.op == SO_EQ) {
+            a = (a.x == b.x && a.y == b.y) ? uvec2(1u, 0u) : uvec2(0u);
+        } else if (ins.op == SO_SEL) {
+            a = (a.x != 0u || a.y != 0u) ? b : c;
+        } else {
+            a = uvec2(0u);
+        }
+        outv = u64_mask(a);
+        tmp[i] = outv;
+    }
+    return u64_mask(outv);
+}
+
+uint prog_perf(Ins prog[ST_MAXLEN], out uint live_n) {
+    bool live[ST_MAXLEN];
+    int last = -1;
+    for (uint i = 0u; i < ST_MAXLEN; i++) live[i] = false;
+    for (uint i = 0u; i < cfg.len; i++) {
+        if (prog[i].op != SO_UNUSED)
+            last = int(i);
+    }
+    if (last < 0) {
+        live_n = 0u;
+        return 0u;
+    }
+    live[last] = true;
+    for (int i = last; i >= 0; i--) {
+        if (!live[i]) continue;
+        uint ar = op_arity(prog[i].op);
+        if (ar >= 1u && prog[i].a.kind == 1u && int(prog[i].a.ix) < i && prog[prog[i].a.ix].op != SO_UNUSED)
+            live[prog[i].a.ix] = true;
+        if (ar >= 2u && prog[i].b.kind == 1u && int(prog[i].b.ix) < i && prog[prog[i].b.ix].op != SO_UNUSED)
+            live[prog[i].b.ix] = true;
+        if (ar >= 3u && prog[i].c.kind == 1u && int(prog[i].c.ix) < i && prog[prog[i].c.ix].op != SO_UNUSED)
+            live[prog[i].c.ix] = true;
+    }
+    uint perf = 0u;
+    uint cnt = 0u;
+    for (int i = 0; i <= last; i++) {
+        if (live[i]) {
+            perf += cfg.op_cost[prog[i].op];
+            cnt++;
+        }
+    }
+    live_n = cnt;
+    return perf;
+}
+
+uint prog_cost(Ins prog[ST_MAXLEN], out uint dist_out, out uint perf_out, out uint live_n_out) {
+    uint d = 0u;
+    for (uint t = 0u; t < cfg.nt; t++) {
+        bool bad = false;
+        uvec2 got = run_prog(prog, t, bad);
+        uvec2 want = uvec2(cfg.tout_lo[t], cfg.tout_hi[t]);
+        d += u64_popc(uvec2(got.x ^ want.x, got.y ^ want.y));
+        if (bad) d += cfg.width;
+    }
+    uint perf = prog_perf(prog, live_n_out);
+    dist_out = d;
+    perf_out = perf;
+    return d * ST_COST_UNIT + perf;
+}
+
+void propose(inout Ins prog[ST_MAXLEN], inout uvec2 rng) {
+    uint i = rng32(rng) % cfg.len;
+    uint r = rng32(rng) % 10u;
+    if (r < 2u) {
+        if (prog[i].op != SO_UNUSED)
+            rand_op(prog[i], i, rng);
+    } else if (r < 5u) {
+        uint ar = (prog[i].op == SO_UNUSED) ? 2u : op_arity(prog[i].op);
+        if (ar == 3u) {
+            uint which = rng32(rng) % 3u;
+            if (which == 0u) rand_opnd(prog[i].a, i, rng);
+            else if (which == 1u) rand_opnd(prog[i].b, i, rng);
+            else rand_opnd(prog[i].c, i, rng);
+        } else if (ar == 1u) {
+            rand_opnd(prog[i].a, i, rng);
+        } else {
+            if ((rng32(rng) & 1u) != 0u) rand_opnd(prog[i].a, i, rng);
+            else rand_opnd(prog[i].b, i, rng);
+        }
+    } else if (r < 6u) {
+        uint j = rng32(rng) % cfg.len;
+        Ins tmp = prog[i];
+        prog[i] = prog[j];
+        prog[j] = tmp;
+        for (uint k = 0u; k < cfg.len; k++) {
+            if (prog[k].a.kind == 1u && prog[k].a.ix >= k) rand_opnd(prog[k].a, k, rng);
+            if (prog[k].b.kind == 1u && prog[k].b.ix >= k) rand_opnd(prog[k].b, k, rng);
+            if (prog[k].c.kind == 1u && prog[k].c.ix >= k) rand_opnd(prog[k].c, k, rng);
+        }
+    } else if (r < 8u) {
+        if ((rng32(rng) & 1u) != 0u) prog[i].op = SO_UNUSED;
+        else rand_ins(prog[i], i, rng);
+    } else {
+        int which = (prog[i].b.kind == 2u) ? 1 : (prog[i].a.kind == 2u) ? 0 : -1;
+        if (which >= 0) {
+            uvec2 kv = (which == 1) ? prog[i].b.k : prog[i].a.k;
+            uint mode = rng32(rng) % 5u;
+            if (mode == 0u) kv = u64_add(kv, uvec2(1u, 0u));
+            else if (mode == 1u) kv = u64_sub(kv, uvec2(1u, 0u));
+            else if (mode == 2u) {
+                uint bit = rng32(rng) % cfg.width;
+                uvec2 bitv = u64_shl(uvec2(1u, 0u), bit);
+                kv = uvec2(kv.x ^ bitv.x, kv.y ^ bitv.y);
+            } else if (mode == 3u) kv = u64_shl(kv, 1u);
+            else kv = u64_shr(kv, 1u);
+            kv = u64_mask(kv);
+            if (which == 1) prog[i].b.k = kv;
+            else prog[i].a.k = kv;
+        }
+    }
+}
+
+void unpack_start(out Ins prog[ST_MAXLEN]) {
+    for (uint i = 0u; i < ST_MAXLEN; i++) {
+        uint base = i * 8u;
+        uint w0 = cfg.start_prog[base + 0u];
+        uint w1 = cfg.start_prog[base + 1u];
+        prog[i].op     = w0 & 0xFFu;
+        prog[i].a.kind = (w0 >> 8u) & 0xFFu;
+        prog[i].a.ix   = (w0 >> 16u) & 0xFFu;
+        prog[i].b.kind = (w0 >> 24u) & 0xFFu;
+        prog[i].b.ix   = w1 & 0xFFu;
+        prog[i].c.kind = (w1 >> 8u) & 0xFFu;
+        prog[i].c.ix   = (w1 >> 16u) & 0xFFu;
+        prog[i].a.k    = uvec2(cfg.start_prog[base + 2u], cfg.start_prog[base + 3u]);
+        prog[i].b.k    = uvec2(cfg.start_prog[base + 4u], cfg.start_prog[base + 5u]);
+        prog[i].c.k    = uvec2(cfg.start_prog[base + 6u], cfg.start_prog[base + 7u]);
+    }
+}
+
+void pack_out(uint cid, Ins prog[ST_MAXLEN]) {
+    for (uint i = 0u; i < ST_MAXLEN; i++) {
+        uint base = i * 8u;
+        outbuf.chains[cid].prog[base + 0u] = prog[i].op
+            | (prog[i].a.kind << 8u)
+            | (prog[i].a.ix << 16u)
+            | (prog[i].b.kind << 24u);
+        outbuf.chains[cid].prog[base + 1u] = prog[i].b.ix
+            | (prog[i].c.kind << 8u)
+            | (prog[i].c.ix << 16u);
+        outbuf.chains[cid].prog[base + 2u] = prog[i].a.k.x;
+        outbuf.chains[cid].prog[base + 3u] = prog[i].a.k.y;
+        outbuf.chains[cid].prog[base + 4u] = prog[i].b.k.x;
+        outbuf.chains[cid].prog[base + 5u] = prog[i].b.k.y;
+        outbuf.chains[cid].prog[base + 6u] = prog[i].c.k.x;
+        outbuf.chains[cid].prog[base + 7u] = prog[i].c.k.y;
+    }
+}
+
+void main() {
+    uint cid = gl_GlobalInvocationID.x;
+    if (cid >= cfg.nchains)
+        return;
+
+    uvec2 rng = uvec2(cfg.seed_lo, cfg.seed_hi)
+              ^ u64_mul(uvec2(cid + 1u, 0u), uvec2(0x7f4a7c15u, 0x9e3779b9u));
+    if (rng.x == 0u && rng.y == 0u)
+        rng = uvec2(0x4F6CDD1Du, 0x2545F491u);
+
+    Ins cur[ST_MAXLEN];
+    Ins prop[ST_MAXLEN];
+    Ins best_prog[ST_MAXLEN];
+    for (uint i = 0u; i < ST_MAXLEN; i++) {
+        cur[i] = zero_ins();
+        best_prog[i] = zero_ins();
+    }
+
+    if (cfg.has_start != 0u && (cid & 1u) == 0u) {
+        unpack_start(cur);
+    } else {
+        for (uint i = 0u; i < cfg.len; i++) {
+            if ((rng32(rng) & 1u) != 0u)
+                rand_ins(cur[i], i, rng);
+        }
+    }
+
+    uint found = 0u;
+    uint best_perf = 0u;
+    uint best_live = 0u;
+    uint proposals = 0u;
+    uint accepted = 0u;
+    uint zeros = 0u;
+
+    uint dist, cperf, clive;
+    uint ccur = prog_cost(cur, dist, cperf, clive);
+    if (dist == 0u) {
+        found = 1u;
+        best_perf = cperf;
+        best_live = clive;
+        for (uint i = 0u; i < ST_MAXLEN; i++) best_prog[i] = cur[i];
+        zeros = 1u;
+    }
+
+    for (uint s = 0u; s < cfg.steps; s++) {
+        for (uint i = 0u; i < ST_MAXLEN; i++) prop[i] = cur[i];
+        propose(prop, rng);
+        proposals++;
+
+        uint nd, nperf, nlive;
+        uint cprop = prog_cost(prop, nd, nperf, nlive);
+        bool accept;
+        if (cprop <= ccur) {
+            accept = true;
+        } else {
+            uint diff = cprop - ccur;
+            uint d_q16 = (diff > 0xFFFFu) ? 0xFFFFFFFFu : (diff * cfg.beta_q10);
+            uint thresh = exp_neg_u32(d_q16);
+            uint u = rng32(rng);
+            accept = (u < thresh);
+        }
+
+        if (accept) {
+            accepted++;
+            for (uint i = 0u; i < ST_MAXLEN; i++) cur[i] = prop[i];
+            ccur = cprop;
+            if (nd == 0u) {
+                zeros++;
+                if (found == 0u || nperf < best_perf || (nperf == best_perf && nlive < best_live)) {
+                    found = 1u;
+                    best_perf = nperf;
+                    best_live = nlive;
+                    for (uint i = 0u; i < ST_MAXLEN; i++) best_prog[i] = cur[i];
+                }
+            }
+        }
+    }
+
+    outbuf.chains[cid].found = found;
+    outbuf.chains[cid].best_perf = best_perf;
+    outbuf.chains[cid].proposals = proposals;
+    outbuf.chains[cid].accepted = accepted;
+    outbuf.chains[cid].zeros = zeros;
+    outbuf.chains[cid].live_n = best_live;
+    outbuf.chains[cid].pad0 = 0u;
+    outbuf.chains[cid].pad1 = 0u;
+    pack_out(cid, best_prog);
+}

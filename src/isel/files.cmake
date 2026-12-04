@@ -31,6 +31,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/fuse.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rules.lisp
     ${CMAKE_CURRENT_LIST_DIR}/holes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/stoke.lisp
     ${CMAKE_CURRENT_LIST_DIR}/verify.lisp
     ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp

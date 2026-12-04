@@ -72,6 +72,7 @@ int main(int argc, char **argv)
 		rules_init();
 		poly_init();
 		holes_init();
+		stoke_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);
@@ -114,6 +115,7 @@ int main(int argc, char **argv)
 		rules_init();
 		poly_init();
 		holes_init();
+		stoke_init();
 		eval_prims_init();
 		lower_init();
 		load_file(prelude);

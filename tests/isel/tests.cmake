@@ -131,6 +131,46 @@ target_compile_definitions(ctil_holes_test PRIVATE CTIL_HOLES_STANDALONE CTIL_RU
 target_include_directories(ctil_holes_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
 target_compile_options(ctil_holes_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
 add_test(NAME ctil_holes_test COMMAND $<TARGET_FILE:ctil_holes_test>)
+# STOKE MCMC superoptimizer (CPU reference + Vulkan GPU-parallel chains + CEGIS SAT)
+xspe_eval_test(isel_stoke ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/stoke.lisp)
+add_executable(ctil_stoke_test
+    ${PROJECT_SOURCE_DIR}/tests/ctil/stoke_test.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/stoke.c
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/stoke_vk.c)
+target_compile_definitions(ctil_stoke_test PRIVATE CTIL_STOKE_STANDALONE)
+target_include_directories(ctil_stoke_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/src)
+target_compile_options(ctil_stoke_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(ctil_stoke_test PRIVATE m)
+add_test(NAME ctil_stoke_test COMMAND $<TARGET_FILE:ctil_stoke_test>)
+option(XSPE_STOKE_GPU "register ctil_stoke_gpu Vulkan differential test (requires Vulkan compute device)" OFF)
+if(XSPE_STOKE_GPU)
+    if(NOT CTIL_STOKE_HAVE_VULKAN)
+        message(FATAL_ERROR "XSPE_STOKE_GPU=${XSPE_STOKE_GPU}: Vulkan backend not compiled (need vulkan/vulkan.h, libvulkan, and glslangValidator or glslc)")
+    endif()
+    if(NOT XSPE_VK_LIMITS STREQUAL "device")
+        message(FATAL_ERROR "XSPE_STOKE_GPU=${XSPE_STOKE_GPU}: requires a Vulkan device (XSPE_VK_LIMITS=${XSPE_VK_LIMITS}, expected device)")
+    endif()
+    add_executable(ctil_stoke_gpu
+        ${PROJECT_SOURCE_DIR}/tests/ctil/stoke_gpu_test.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/src/stoke.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/src/stoke_vk.c
+        ${CTIL_STOKE_SPV_H})
+    target_compile_definitions(ctil_stoke_gpu PRIVATE CTIL_STOKE_STANDALONE CTIL_HAVE_VULKAN=1)
+    target_include_directories(ctil_stoke_gpu PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/src
+        ${CTIL_VULKAN_INCLUDE}
+        ${CTIL_STOKE_SPV_DIR})
+    target_compile_options(ctil_stoke_gpu PRIVATE -Wall -Wextra -Wno-unused-parameter)
+    target_link_libraries(ctil_stoke_gpu PRIVATE ${CTIL_VULKAN_LIB} m)
+    add_dependencies(ctil_stoke_gpu ctil_stoke_spv_gen)
+    add_test(NAME ctil_stoke_gpu COMMAND $<TARGET_FILE:ctil_stoke_gpu>)
+    set_tests_properties(ctil_stoke_gpu PROPERTIES RUN_SERIAL TRUE)
+else()
+    message(STATUS "ctil_stoke_gpu: not registered (pass -DXSPE_STOKE_GPU=ON on a system with a Vulkan compute device)")
+endif()
+if(CTIL_STOKE_HAVE_VULKAN AND XSPE_SPIRV_VAL)
+    add_test(NAME ctil_stoke_spv_val COMMAND ${XSPE_SPIRV_VAL} ${CTIL_STOKE_SPV})
+endif()
 # the tiles the build made once (tests/CMakeLists.txt) against the ones made here
 xspe_eval_test(isel_x86tiles ${isel_x86_tiles_in} ${CMAKE_CURRENT_LIST_DIR}/x86tiles1.lisp ${isel_x86_tiles}
     ${CMAKE_CURRENT_LIST_DIR}/x86tiles2.lisp)

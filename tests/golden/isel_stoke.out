@@ -1,0 +1,7 @@
+stoke gpu-info contract: T
+stoke synth blsr32: proved=T live<=1=T cost<=64=T backend=cpu
+stoke synth andn64: proved=T live<=1=T cost<=64=T
+stoke compress 4*ra: proved=T live=1=T cost<=64=T
+stoke cegis refine (2*ra+1 from x=0): proved=T cex>=1=T rounds>=2=T
+stoke-cover x86 4*ra: cheaper=T proved=T expr-ok=T
+[exit 0]
