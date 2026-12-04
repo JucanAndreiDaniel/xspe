@@ -17,7 +17,7 @@
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
-    #:unit-max #:*unit-host* #:*unit-running*
+    #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
     #:*sched-steps* #:*clock-skip* #:*clock-ipus* #:clock-now #:clock-ticks #:clock-advance-to #:clock-deadline
     #:clock-reset
@@ -37,4 +37,4 @@
     #:*sched-until* #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-host-mode-p #:sched-unit-wake #:sched-unit-locked #:sched-stop-world #:sched-resume-world
     ;; the host's threads (hosts.lisp)
-    #:host-sched-usec))
+    #:host-sched-usec #:host-sched-lock #:host-sched-unlock))

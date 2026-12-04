@@ -104,9 +104,16 @@
   (ppu-step cpu)
   1)
 
+;; each thread's last call, for the watchdog's dump (lv2-stall-report): an HLE
+;; function (bit 31 and its index) or a syscall's number, NO-CALL before any
+(defconstant no-call #xFFFFFFFF)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *thr-last-call*))
+(defparameter *thr-last-call* (make-array 64 :element-type '(unsigned-byte 32) :initial-element no-call))
+
 (defun os-setup (slot)
-  "the registers of a thread that starts (ppu-thread-setup-cpu)"
+  "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))
+  (setf (aref *thr-last-call* slot) no-call)
   (ppu-thread-setup-cpu (thr-cpu slot) slot (thread-exit-lr)))
 
 (defun os-call-p (slot)
@@ -124,6 +131,8 @@
   (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn))
          (stop 0))
     (declare (type (unsigned-byte 8) stop))
+    (setf (aref *thr-last-call* slot)
+          (if (>= k 0) (logior #x80000000 (logand k #x7FFFFFFF)) (wrap 32 (aref (ppu-gpr cpu) 11))))
     (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
     (if (>= k 0)
         (let ((r (hle-call-index cpu k)))
@@ -286,6 +295,62 @@
                " events")))
   (spu-report)
   (gcm-report))
+
+(defun lv2-write-state (s)
+  (declare (type (unsigned-byte 8) s))
+  (host-write-string (cond ((= s thread-created) "created") ((= s thread-ready) "ready") ((= s thread-waiting) "waiting")
+                           ((= s thread-zombie) "exited") (t "?"))))
+
+(defun lv2-write-wait (w)
+  (declare (type (unsigned-byte 8) w))
+  (host-write-string (cond ((= w wait-sleep) "sleep") ((= w wait-join) "join") ((= w wait-mutex) "mutex")
+                           ((= w wait-lwmutex) "lwmutex") ((= w wait-cond) "cond") ((= w wait-lwcond) "lwcond")
+                           ((= w wait-sema) "semaphore") ((= w wait-rlock) "rwlock read") ((= w wait-wlock) "rwlock write")
+                           ((= w wait-eflag) "event flag") ((= w wait-equeue) "event queue") ((= w wait-retry) "a retried call")
+                           (t "?"))))
+
+(defun lv2-stall-report ()
+  "the watchdog's dump (the kit's machine-stall-dump): the scheduler, every PPU thread (its state, what it waits
+   on, its pc and lr, its last call), the SPUs' units, the event queues holding events, the SPUs and the RSX. On
+   host threads under the machine lock; a thread running its code then shows the pc of its last stop"
+  (when (sched-host-mode-p) (host-sched-lock))
+  (host-write-string (if (sched-host-mode-p) "  scheduler: host threads" "  scheduler: deterministic"))
+  (lib:say 0 ", clock " (udec (clock-now)) " us, stop " (dec *sched-stop*) ", threads created " (udec *thr-created*)
+           ", the last one run " (hex (ppu-thread-current-id) 8))
+  (dotimes (i ppu-thread-max)
+    (unless (= (aref *thr-state* i) thread-free)
+      (let ((cpu (thr-cpu i)) (w (aref *thr-wait* i)))
+        (host-write-string "  thread ") (host-write-hex (ppu-thread-id i) 8)
+        (host-write-string " ") (lv2-write-state (aref *thr-state* i))
+        (when (and (= (aref *thr-state* i) thread-waiting) (/= w wait-none))
+          (host-write-string " on ") (lv2-write-wait w)
+          (host-write-string " ") (host-write-hex (aref *thr-wobj* i) 8)
+          (unless (= (aref *thr-deadline* i) no-deadline)
+            (host-write-string " until ") (host-write-udec (aref *thr-deadline* i)) (host-write-string " us")))
+        (when (sched-host-mode-p)
+          (host-write-string (if (= (aref *thr-host* i) 1) ", on a host thread" ", no host thread")))
+        (host-write-string ", prio ") (host-write-dec (aref *thr-prio* i))
+        (host-write-string ", pc ") (host-write-hex (ppu-pc cpu) 8)
+        (host-write-string " lr ") (host-write-hex (ppu-lr cpu) 8)
+        (host-write-string ", last call ")
+        (if (= (aref *thr-last-call* i) no-call) (host-write-string "none") (hle-write-call-name (aref *thr-last-call* i)))
+        (host-newline))))
+  (dotimes (u unit-max)
+    (when (or (= (aref *unit-host* u) 1) (os-unit-ready-p u))
+      (host-write-string "  unit ") (host-write-udec u)
+      (host-write-string (if (os-unit-ready-p u) ": has code to run" ": nothing to run"))
+      (when (= (aref *unit-host* u) 1) (host-write-string ", on a host thread"))
+      (when (= (aref *unit-running* u) 1) (host-write-string ", running"))
+      (when (= (aref *unit-parked* u) 1) (host-write-string ", parked"))
+      (host-newline)))
+  (dotimes (i obj-max)
+    (when (and (= (aref *obj-kind* i) obj-equeue) (> (eq-count i) 0))
+      (lib:say 0 "  equeue " (hex (obj-id i) 8) " (name " (hex (aref *obj-name* i) 16) ") holds " (udec (eq-count i))
+               " events")))
+  (spu-report)
+  (gcm-report)
+  (when (sched-host-mode-p) (host-sched-unlock))
+  nil)
 
 (defun sched-run (boot max)
   "run the process's threads for at most MAX instructions -> the number

@@ -209,6 +209,8 @@
             (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
           r))))
 
+(defun machine-stall-dump () (lv2-stall-report))
+
 (defun machine-before-load () (hle-state-before-load))
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) (hle-state-after-load r))
 

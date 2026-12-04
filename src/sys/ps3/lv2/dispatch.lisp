@@ -99,6 +99,20 @@
                (host-write-udec i)
                (host-newline)))))
 
+       (defun hle-write-call-name (call)
+         "the name of CALL (a thread's last, *thr-last-call*): an HLE function (bit 31 and its index) or a syscall"
+         (declare (type (unsigned-byte 32) call))
+         (if (logbitp 31 call)
+             (case (logand call #x7FFFFFFF)
+               ,@(mapcar (lambda (f) `(,(hfn-index f) (host-write-string ,(format nil "~A::~A" (hfn-module f) (hfn-name f)))))
+                         fns)
+               (otherwise (host-write-string "HLE function ") (host-write-udec (logand call #x7FFFFFFF))))
+             (case call
+               ,@(mapcar (lambda (s) `(,(lv2-number s) (host-write-string ,(format nil "syscall ~D ~A" (lv2-number s) (lv2-name s)))))
+                         (lv2-list))
+               (otherwise (host-write-string "syscall ") (host-write-udec call))))
+         nil)
+
        (defun hle-call-index (cpu index)
          (declare (type ppu cpu) (type (unsigned-byte 32) index))
          (when (< index hle-function-count)
