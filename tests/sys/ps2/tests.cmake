@@ -28,6 +28,8 @@ xspe_eval_test(ps2_iopmod ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmod.lisp)
 xspe_eval_test(ps2_iopthr ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopthr.lisp)
 # CreateThread with a stack size near 2^32, lowered as the kit runs it
 xspe_lower_test(ps2_iopcrt ${ps2_files} ${ps2_t}/iopcrt.lisp)
+# thbase's answers as a console's, from ps2autotests' thread programs, run by an IRX made in the test
+xspe_eval_test(ps2_iopth2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopth2.lisp)
 # the kernel's message boxes, as ps2autotests' cases, run by an IRX made in the test
 xspe_eval_test(ps2_iopmbx ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmbx.lisp)
 # the kernel's alarms beside its delays, run by an IRX made in the test
