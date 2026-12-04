@@ -1,9 +1,9 @@
-;;;; iopthr.lisp - the IOP kernel's threads (thbase), semaphores (thsemap), event flags (thevent), delays and the system clock, as HLE.
+;;;; iopthr.lisp - the IOP kernel's threads (thbase), semaphores (thsemap), event flags (thevent), message boxes (thmsgbx), delays and the system clock, as HLE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The behaviour of the IOP's threadman as ps2sdk's reimplementation of it
 ;;;; describes it [PS2SDK] iop/system/threadman (thbase.c, thsemap.c,
-;;;; thevent.c, thcommon.c), with its error codes (kerr.h):
+;;;; thevent.c, thmsgbx.c, thcommon.c), with its error codes (kerr.h):
 ;;;;
 ;;;; - a thread has a priority from 1 (highest) to 126; each priority has a
 ;;;;   ready queue in order; the highest priority ready thread runs. A thread
@@ -31,6 +31,19 @@
 ;;;;   the bits, 1 any of them, #x10 clear the flag when satisfied; one waiter
 ;;;;   only unless the flag's attribute is 2 (KE_EVF_MULTI); SetEventFlag
 ;;;;   readies the waiters it satisfies, writing their resbits.
+;;;; - Message boxes: a message is the sender's own memory, its first word
+;;;;   the next message and its byte 4 its priority; a box keeps a ring of
+;;;;   them through that word, by its newest. SendMbx gives the message to
+;;;;   the first waiting receiver (in arrival order, or by priority with
+;;;;   attribute 1), writing it to the receiver's msgvar, else puts it at the
+;;;;   ring's end (with attribute 4: after those of its priority or a higher
+;;;;   one); ReceiveMbx takes the oldest or waits; PollMbx KE_MBOX_NOMSG with
+;;;;   none; DeleteMbx readies its waiters with KE_WAIT_DELETE. Receivers
+;;;;   waiting in arrival order are counted and woken as those by priority
+;;;;   are, as a console shows ([PS2AUTOTESTS] kernel/iop/messagebox; ps2sdk's
+;;;;   thmsgbx.c counts only the latter, so its SendMbx would queue). The calls
+;;;;   without i- are refused in an interrupt handler, iSendMbx and
+;;;;   iReferMbxStatus outside one (KE_ILLEGAL_CONTEXT).
 ;;;; Thread and object ids are small numbers here, not the real kernel's
 ;;;; handles (an address and a tag), which programs only pass back.
 ;;;;
@@ -50,6 +63,7 @@
 (defconstant +tsw-delay+ 2)
 (defconstant +tsw-sema+ 3)
 (defconstant +tsw-evf+ 4)
+(defconstant +tsw-mbx+ 5)
 (defconstant +iop-kernel-timer-line+ 16)  ; counter 5's (iopcnt.lisp)
 (defconstant +iop-no-wake+ #xFFFFFFFFFFFFFFFF)
 (defconstant +ke-ok+ 0)
@@ -64,6 +78,7 @@
 (defconstant +ke-unknown-thid+ -407)
 (defconstant +ke-unknown-semid+ -408)
 (defconstant +ke-unknown-evfid+ -409)
+(defconstant +ke-unknown-mbxid+ -410)
 (defconstant +ke-dormant+ -413)
 (defconstant +ke-not-dormant+ -414)
 (defconstant +ke-sema-zero+ -419)
@@ -71,6 +86,7 @@
 (defconstant +ke-evf-cond+ -421)
 (defconstant +ke-evf-multi+ -422)
 (defconstant +ke-evf-ilpat+ -423)
+(defconstant +ke-mbox-nomsg+ -424)
 (defconstant +ke-wait-delete+ -425)
 
 (declaim (type (simple-array (unsigned-byte 32) (128)) *ithr-status* *ithr-prio* *ithr-iprio* *ithr-attr* *ithr-option*
@@ -92,16 +108,20 @@
 (defparameter *iop-in-intr* 0)           ; 1 while interrupt handlers run (QueryIntrContext)
 (defparameter *iop-cycles* 0)            ; the IOP's clock: its cycles since the reset
 
-;; semaphores and event flags: 1 to 127
+;; semaphores, event flags and message boxes: 1 to 127
 (declaim (type (simple-array (unsigned-byte 32) (128)) *isem-used* *isem-count* *isem-max* *isem-init* *isem-attr*
                *isem-option* *ievf-used* *ievf-bits* *ievf-init* *ievf-attr* *ievf-option*))
 (defithr *isem-used*) (defithr *isem-count*) (defithr *isem-max*) (defithr *isem-init*) (defithr *isem-attr*) (defithr *isem-option*)
 (defithr *ievf-used*) (defithr *ievf-bits*) (defithr *ievf-init*) (defithr *ievf-attr*) (defithr *ievf-option*)
+(declaim (type (simple-array (unsigned-byte 32) (128)) *imbx-used* *imbx-attr* *imbx-option* *imbx-newest* *imbx-count*))
+(defithr *imbx-used*) (defithr *imbx-attr*) (defithr *imbx-option*)
+(defithr *imbx-newest*)                  ; the ring's newest message (its next is the oldest), 0 none
+(defithr *imbx-count*)                   ; the messages in the ring
 
 (defun iop-thr-reset ()
-  "no thread, semaphore or event flag; the kernel's timer line enabled"
+  "no thread, semaphore, event flag or message box; the kernel's timer line enabled"
   (dotimes (i +iop-thr-max+)
-    (setf (aref *ithr-status* i) 0 (aref *isem-used* i) 0 (aref *ievf-used* i) 0))
+    (setf (aref *ithr-status* i) 0 (aref *isem-used* i) 0 (aref *ievf-used* i) 0 (aref *imbx-used* i) 0))
   (setq *iop-cur* 0 *iop-in-intr* 0 *iop-cycles* 0
         *iop-seq-back* #x80000000 *iop-seq-front* #x7FFFFFFF)
   ;; the kernel's counter, 5 (threadman's AllocHardTimer(1, 32, 1) at boot takes it, [PS2SDK] thcommon.c): the
@@ -572,3 +592,114 @@
 (defun iop-first-evf-waiter (id)
   (declare (type (unsigned-byte 32) id))
   (iop-first-waiter +tsw-evf+ id 0))
+
+;;; ---- thmsgbx ---------------------------------------------------------------------------------
+
+(defun iop-mbx-ok (id) (declare (type (unsigned-byte 32) id)) (and (> id 0) (< id 128) (= (aref *imbx-used* id) 1)))
+
+(defun iop-mbx-waiters (id)
+  (declare (type (unsigned-byte 32) id))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (loop for i from 1 below +iop-thr-max+ do
+      (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-mbx+) (= (aref *ithr-wid* i) id))
+        (setq n (+ n 1))))
+    n))
+
+(defun iop-mbx-put (id msg)
+  "message MSG into box ID's ring: after its newest, or with attribute 4 after the messages of its priority or a
+   higher one (a lower number) -> 0, or 1 when the ring does not come back to its newest within its count (a
+   message sent twice breaks it): the IOP stops, as the kernel's walk would not end"
+  (declare (type (unsigned-byte 32) id msg))
+  (let ((last (aref *imbx-newest* id)) (n (aref *imbx-count* id)))
+    (declare (type (unsigned-byte 32) last n))
+    (setf (aref *imbx-count* id) (wrap 32 (+ n 1)))
+    (cond ((= last 0) (iop-mem-write32 msg msg) (setf (aref *imbx-newest* id) msg) 0)
+          ((= (logand (aref *imbx-attr* id) 4) 0)
+           (iop-mem-write32 msg (iop-mem32 last)) (iop-mem-write32 last msg) (setf (aref *imbx-newest* id) msg) 0)
+          (t (let ((prev last) (cur (iop-mem32 last)) (p (iop-bus-read 8 (+ msg 4)))
+                   (k 0))
+               (declare (type (unsigned-byte 32) prev cur p k))
+               (loop while (>= p (iop-bus-read 8 (+ cur 4))) do
+                 (setq prev cur)
+                 (when (= cur last) (setf (aref *imbx-newest* id) msg) (return))
+                 (setq cur (iop-mem32 cur) k (+ k 1))
+                 (when (> k n)
+                   (say 0 "iop: message box " (udec id) "'s ring does not come back to its newest message "
+                        (hex last 8) " in its " (udec n) " messages: the IOP stops")
+                   (setq *iop-halt* 1)
+                   (return-from iop-mbx-put 1)))
+               (iop-mem-write32 msg (iop-mem32 prev)) (iop-mem-write32 prev msg)
+               0)))))
+
+(defun iop-mbx-take (id)
+  "box ID's oldest message (it has one) out of its ring -> its address"
+  (declare (type (unsigned-byte 32) id))
+  (let* ((last (aref *imbx-newest* id)) (msg (iop-mem32 last)))
+    (declare (type (unsigned-byte 32) last msg))
+    (setf (aref *imbx-count* id) (- (aref *imbx-count* id) 1))
+    (if (= msg (iop-mem32 msg))
+        (setf (aref *imbx-newest* id) 0)
+        (iop-mem-write32 last (iop-mem32 msg)))
+    msg))
+
+(defun iop-mbx-send (fn id msg)
+  "SendMbx (FN 6) or iSendMbx (7): MSG to the first waiting receiver, written to its msgvar (its a0), or into the
+   ring"
+  (declare (type (unsigned-byte 32) fn id msg))
+  (if (not (iop-mbx-ok id))
+      (iop-return (wrap 32 +ke-unknown-mbxid+))
+      (let ((w (iop-first-waiter +tsw-mbx+ id (logand (aref *imbx-attr* id) 1))))
+        (declare (type (unsigned-byte 32) w))
+        (if (= w 0)
+            (when (= (iop-mbx-put id msg) 0) (iop-return 0))
+            (let ((var (aref *iop-ctx* (+ (* w 40) 4))))
+              (unless (= var 0) (iop-mem-write32 var msg))
+              (iop-release w 0)
+              (iop-return 0)
+              (when (= fn 6) (iop-preempt))))))
+  nil)
+
+(defun iop-thmsgbx (fn)
+  (declare (type (unsigned-byte 16) fn))
+  (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)))
+    (declare (type (unsigned-byte 32) a0 a1))
+    (case fn
+      ((4 5 6 7 8 9 11 12)
+       (if (/= (if (or (= fn 7) (= fn 12)) 1 0) *iop-in-intr*)
+           (iop-return (wrap 32 +ke-illegal-context+))
+           (case fn
+             (4 (let ((attr (iop-mem32 a0)) (id 0))                     ; CreateMbx(param {attr, option})
+                  (declare (type (unsigned-byte 32) attr id))
+                  (loop for i from 1 below 128 do (when (= (aref *imbx-used* i) 0) (setq id i) (return)))
+                  (cond ((/= (logand attr (lognot 5)) 0) (iop-return (wrap 32 +ke-illegal-attr+)))
+                        ((= id 0) (iop-return (wrap 32 +ke-no-memory+)))
+                        (t (setf (aref *imbx-used* id) 1 (aref *imbx-attr* id) attr
+                                 (aref *imbx-option* id) (iop-mem32 (+ a0 4))
+                                 (aref *imbx-newest* id) 0 (aref *imbx-count* id) 0)
+                           (iop-return id)))))
+             (5 (if (not (iop-mbx-ok a0))                               ; DeleteMbx
+                    (iop-return (wrap 32 +ke-unknown-mbxid+))
+                    (let ((n 0))
+                      (declare (type (unsigned-byte 32) n))
+                      (loop for i from 1 below +iop-thr-max+ do
+                        (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-mbx+)
+                                   (= (aref *ithr-wid* i) a0))
+                          (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
+                      (setf (aref *imbx-used* a0) 0)
+                      (iop-return 0)
+                      (unless (= n 0) (iop-preempt)))))
+             ((6 7) (iop-mbx-send fn a0 a1))
+             ((8 9) (cond ((not (iop-mbx-ok a1)) (iop-return (wrap 32 +ke-unknown-mbxid+)))   ; Receive, Poll(msgvar, id)
+                          ((> (aref *imbx-count* a1) 0) (iop-mem-write32 a0 (iop-mbx-take a1)) (iop-return 0))
+                          ((= fn 9) (iop-return (wrap 32 +ke-mbox-nomsg+)))
+                          (t (iop-wait +tsw-mbx+ a1 0))))
+             (t (if (not (iop-mbx-ok a0))                               ; ReferMbxStatus, iReferMbxStatus
+                    (iop-return (wrap 32 +ke-unknown-mbxid+))
+                    (let ((last (aref *imbx-newest* a0)))
+                      (iop-mem-write32 a1 (aref *imbx-attr* a0)) (iop-mem-write32 (+ a1 4) (aref *imbx-option* a0))
+                      (iop-mem-write32 (+ a1 8) (iop-mbx-waiters a0)) (iop-mem-write32 (+ a1 12) (aref *imbx-count* a0))
+                      (iop-mem-write32 (+ a1 16) (if (= last 0) 0 (iop-mem32 last)))
+                      (iop-return 0)))))))
+      (t (iop-not-there "thmsgbx" fn))))
+  nil)

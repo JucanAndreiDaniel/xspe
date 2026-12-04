@@ -28,7 +28,7 @@ needed or read.
 | `ds2.lisp` | the DualShock 2 on the SIO2's pad ports: its modes (digital, analog, with pressures), config mode and its commands, the host's buttons and sticks |
 | `mcard.lisp` | the 8 MB memory cards on the SIO2's card ports: sectors of 512 + 16 bytes, flash writes and block erases, the terminator, the card's size, SECRMAN's xor step; with --cards, one image file a slot under the fs root |
 | `iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
-| `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap) and event flags (thevent), as ps2sdk's threadman describes them |
+| `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap), event flags (thevent) and message boxes (thmsgbx), as ps2sdk's threadman describes them and a console's ps2autotests outputs show them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
 | `run.lisp` | the loop: EE slices, syscalls, interrupts, vertical blanks, timers, the IOP's answers |
 | `main.lisp` | the binary's entry (docs/run.md, "The PS2") |
@@ -73,7 +73,7 @@ LOADFILE loads from the disc and starts (it answers the EE when a
 module's start returns), beside the EE at an eighth of its clock; the
 kernel is HLE (`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`, `iopsif.lisp`,
 `iopk2.lisp`): loadcore, sysclib, threads, semaphores, event flags,
-intrman, sysmem, stdio, sifcmd's RPC servers, sifman, dmacman, vblank,
+message boxes, intrman, sysmem, stdio, sifcmd's RPC servers, sifman, dmacman, vblank,
 thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
 them is described: the interrupt controller, the DMA controller's
 registers (no device takes a transfer yet: said once per channel), the

@@ -1114,7 +1114,7 @@ code is never translated or copied. Cite the file and the commit.
   firmware's modules, read for their numbers, error codes and behaviour:
   `iop/kernel/include/irx.h`, `kerr.h`; `iop/system/loadcore/src/loadcore.c`;
   `iop/system/threadman/src/thbase.c`, `thsemap.c`, `thevent.c`,
-  `thcommon.c`, `thfpool.c`; `iop/system/intrman/src/intrman.c` (its
+  `thmsgbx.c`, `thcommon.c`, `thfpool.c`; `iop/system/intrman/src/intrman.c` (its
   exception handler: a line masked while its handler runs);
   `iop/system/sysmem/src/sysmem.c`; `iop/system/modload/src/modload.c`;
   `iop/system/dmacman/src/dmacman.c`; `iop/system/timrman/src/timrman.c`
@@ -1127,6 +1127,11 @@ code is never translated or copied. Cite the file and the commit.
   headers of each library's exports under `iop/system/*/include`,
   `iop/security/secrman/include/secrman.h` and
   `iop/cdvd/cdvdman/include/cdvdman.h`.
+- **[PS2AUTOTESTS]** ps2autotests, https://github.com/jpd002/ps2autotests,
+  commit `97469ffbed8631277b94e28d01dabd702aa97ef3` (2019-11-16), ISC. Test
+  programs for the PS2 and the output a console printed for each (their
+  `.expected` files), read for what the console gives (src/isa/mips/ee.lisp's
+  SA).
 - **[PS3AUTO]** RPCS3's PS3 autotests, https://github.com/RPCS3/ps3autotests,
   commit `b5cff063354cbfaa8027621f39561e4a2a1543dc` (2022-01-16). Expected
   outputs from real hardware (tests/sys/ps3/auto).

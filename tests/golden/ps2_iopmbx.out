@@ -1,0 +1,21 @@
+ok the module loads
+ok in arrival order: attr 0, option #x55, no waiter, 3 messages, the top m1
+ok their payloads from the top: 1, 2, 3, then m1 again
+ok by priority (attribute 4): the top n3, payloads 3, 2, 1; a fourth of priority 2 after the one there
+ok a message sent into an empty box points at itself
+ok R waits: one waiting thread, no message
+ok the send gives R #xBEEF at once: 0, R logged before the start
+ok after it: no waiter, no message
+ok three receivers waiting
+ok messages 1, 2, 3 to receivers 1, 2, 3 in arrival order, to 3, 2, 1 by priority
+ok PollMbx: KE_MBOX_NOMSG, then 0 and q1; one message left, q2
+ok unknown boxes: KE_UNKNOWN_MBXID for send, receive, poll and status
+ok attribute 2: KE_ILLEGAL_ATTR; iSendMbx from a thread: KE_ILLEGAL_CONTEXT
+ok DeleteMbx: 0, X gets KE_WAIT_DELETE and runs first; the box gone
+ok the start delays, V waits, Q spins
+ok in the handler: SendMbx and ReferMbxStatus KE_ILLEGAL_CONTEXT, iSendMbx 0, then no waiter
+ok V got h1 after the handler, Q went on (its s0 kept), then the start's delay ended
+ok the start returned 0
+iop: message box 9's ring does not come back to its newest message 00010A5C in its 1 messages: the IOP stops
+ok a send into that ring: the IOP stops
+[exit 0]

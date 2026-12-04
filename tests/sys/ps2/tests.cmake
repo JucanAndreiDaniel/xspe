@@ -26,6 +26,8 @@ xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)
 xspe_eval_test(ps2_iopmod ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmod.lisp)
 # the kernel's threads, semaphores, event flags, interrupts, memory and printf, run by an IRX made in the test
 xspe_eval_test(ps2_iopthr ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopthr.lisp)
+# the kernel's message boxes, as ps2autotests' cases, run by an IRX made in the test
+xspe_eval_test(ps2_iopmbx ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmbx.lisp)
 # sifcmd and sifman: an RPC server run by an IRX, called from the EE's side
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
 # LOADFILE's loads of a disc's modules on the IOP, beside the EE's clock

@@ -47,8 +47,8 @@
 ;;;; The kernel's libraries here, by number: 1 loadcore, 2 sysclib, 3 thbase,
 ;;;; 4 thsemap, 5 thevent (iopthr.lisp), 6 intrman, 7 sysmem, 8 stdio, 9 sifcmd,
 ;;;; 10 sifman (iopsif.lisp), 11 dmacman, 12 vblank, 13 thfpool, 14 modload,
-;;;; 15 secrman, 16 timrman, 17 cdvdman, 18 ioman (iopk2.lisp). A
-;;;; function without HLE returns -1, counted and said.
+;;;; 15 secrman, 16 timrman, 17 cdvdman, 18 ioman (iopk2.lisp), 19 thmsgbx
+;;;; (iopthr.lisp). A function without HLE returns -1, counted and said.
 
 (in-package :sys.ps2)
 
@@ -154,6 +154,7 @@
   (iop-lib-add #x726D6974 #x006E616D #x0101 0 0 16)         ; timrman
   (iop-lib-add #x64766463 #x006E616D #x0101 0 0 17)         ; cdvdman
   (iop-lib-add #x616D6F69 #x0000006E #x0101 0 0 18)         ; ioman
+  (iop-lib-add #x736D6874 #x00786267 #x0101 0 0 19)         ; thmsgbx (iopthr.lisp)
   (iop-timrman-reset)
   (dotimes (k 32) (setf (aref *fpl-used* k) 0))
   (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
@@ -809,6 +810,7 @@
     (16 (iop-timrman fn))
     (17 (iop-cdvdman fn))
     (18 (iop-ioman fn))
+    (19 (iop-thmsgbx fn))
     (t (say 0 "iop: a trap of library " (udec lib) ", which the kernel has not: it returns -1")
        (iop-return #xFFFFFFFF)))
   nil)
