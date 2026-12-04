@@ -1,0 +1,3 @@
+before the map
+ctil: <src>/src/core/worker.lisp:<line>: the test's search: 5, in one of 3 workers, failed: <src>/src/core/worker.lisp:<line>: the function left the map with a throw or a return-from, which a worker cannot follow: (ERROR "the function left the map with a throw or a return-from, which a worker cannot follow"): (ERROR "~A: ~:[a worker of ~D~;~:*~(~A~), in one of ~D workers,~] failed: ~A" WHAT (AND ITEM (NTH ITEM NAMES)) N (COND ((MINUSP STATUS) (FORMAT NIL "signal ~D" (- STATUS))) ((PLUSP (LENGTH TEXT)) TEXT) (T (FORMAT NIL "exit status ~D" STATUS))))
+[exit 1]

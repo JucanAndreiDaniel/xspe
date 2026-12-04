@@ -13,7 +13,9 @@
 ;;;; each item, and ctil writes it in item order. The tables of counts in
 ;;;; *WORKER-COUNTS* come back too: each worker counts its own items, and
 ;;;; ctil adds the counts to its tables. A worker that fails stops the
-;;;; others, and the error names the item and the worker's own error.
+;;;; others, and the error names the item and the worker's own error. A
+;;;; function that leaves the map (a THROW or a RETURN-FROM to a place outside
+;;;; it) is such an error: only ctil itself goes on past the map.
 ;;;;
 ;;;; The results are the same with any count of workers only when FN gives
 ;;;; the same result for an item whatever items it did before (the cover's
@@ -98,7 +100,11 @@
         #+ctil
         (progn
           (when (%worker-fork n (length items))
-            (%worker-done (worker-print (worker-run fn items))))
+            ;; in a worker, which ends in %WORKER-DONE: a THROW or a RETURN-FROM
+            ;; of FN to a place outside the map would run the rest of ctil's
+            ;; program in the worker too
+            (unwind-protect (%worker-done (worker-print (worker-run fn items)))
+              (error "the function left the map with a throw or a return-from, which a worker cannot follow")))
           (let* ((results (%worker-results))
                  ;; (status item . text); status 0: done, nil: stopped by ctil
                  (bad (position-if (lambda (r) (and (first r) (not (eql (first r) 0)))) results)))

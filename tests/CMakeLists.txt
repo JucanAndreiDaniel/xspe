@@ -135,7 +135,9 @@ xspe_eval_test(core_build ${XSPE_CORE} ${xspe_tests}/core/build.lisp)
 # item order with their sharing, the output, and a worker that fails
 ctil_golden(core_worker --eval ${XSPE_GOLDEN_DIR}/core_worker.out ${XSPE_CORE} ${xspe_tests}/core/worker.lisp)
 ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out ${XSPE_CORE} ${xspe_tests}/core/workerr.lisp)
-set_tests_properties(core_worker core_workerr PROPERTIES ENVIRONMENT CTIL_WORKERS=3)
+# a function that leaves the map in a worker (a RETURN-FROM to a block outside it): an error with the item
+ctil_golden(core_workesc --eval ${XSPE_GOLDEN_DIR}/core_workesc.out ${XSPE_CORE} ${xspe_tests}/core/workesc.lisp)
+set_tests_properties(core_worker core_workerr core_workesc PROPERTIES ENVIRONMENT CTIL_WORKERS=3)
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # XSPE_COST_CPU=auto and XSPE_COST_GPU=auto: the model of each CPU core and GPU (cmake/costauto.cmake)
