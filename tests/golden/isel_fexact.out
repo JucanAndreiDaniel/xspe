@@ -61,12 +61,13 @@ no NaN, the sign cleared or flipped: T T T T T T T T T T T T T T
   ordered by keys under each: 1 1 1 1 alternative
 a quotient of a constant by its name's name: no NaN T, 1 alternative toward zero
 named parts of a pattern: low zero bits 29, width 61, an exponent's range (896 1151), the word's (NIL), facts (0 896 1151)
-1/x toward zero narrowed, its double named = written in place: (:proved :exact ("rtz quotient by the fma residual" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
-  the quotient to nearest even, no step toward zero: (:unknown "the counterexample is the model's: both sides")
+1/x toward zero narrowed, its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
+  the quotient to nearest even, no step toward zero: (:proved :exact ("quotient to nearest even under a reader of single precision" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
+  its field from bit 28, of the quotient to nearest even (no such reader): (:unknown "the counterexample is the model's: both sides")
   the square root's quotient for it (wrong): :refuted
 an unsigned word converted and narrowed, the word named = written in place: (:proved :exact ("exact integer conversion" "sign-bit spelling" "finite results by the operands' facts") :lemma "host float operands finite")
   the signed conversion for it (wrong): :refuted
-1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("rtz quotient by the fma residual" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
+1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float operands finite")
   the root's quotient for it (wrong): :refuted
 this build answers as lle
 as an hle build:
@@ -99,4 +100,23 @@ fed, any value: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the
 sampled: refuted ((D . 3) (E . 4)), a sampled input of an hle build (the model's own counterexample was not the machine's): the guest gives #x7 and the plan #x8
 not run: refuted ((D . 1)), it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; not run there: an undefined value
 the report's rows: 6 coverings, 0 proved, 5 refuted, 1 unknown, 0 unsupported
+1/x toward zero and to nearest even, as doubles: 136 of 300 differ
+x/y toward zero and to nearest even, as doubles: 89 of 300 differ
+(bit-field q 29 23): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(bit-field q 52 11): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(fsign :f64 q): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(fzero-p :f64 (wrap 63 q)): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(flt :f64 (fabs :f64 q) isa.spu::+smin-d+): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(flt :f64 isa.spu::+smax-d+ (wrap 63 q)): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(fle :f64 (fneg :f64 q) wy): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+(feq :f64 wy q): of 1/x 0 of 300 differ, of x/y 0 of 300 differ
+a field of 1/x's magnitude: of the quotient to nearest even T, by a name's name the same tree T
+an order against the quotient to nearest even (53 bits): no spelling; made by hand 89 of 300 differ
+operands of 53 bits: no spelling; the field toward zero #x0, to nearest even #x1
+a quotient past the largest finite value: no spelling; the field toward zero #x7FFFFF, to nearest even #x0
+1 over a root toward zero: no spelling
+a field from bit 28: no spelling
+the rule with its bound at bit 22 (a mutant): a spelling; at that pair toward zero #x3F800000, the spelling #x3F800001
+the rule with its bound at bit 23 (as far as the argument reaches): a spelling; at that pair toward zero #x1FC00000, the spelling #x1FC00000
+quotient to nearest even under a reader of single precision, sampled by the run: 0 of 3600 differ
 [exit 0]

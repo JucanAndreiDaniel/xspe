@@ -242,6 +242,25 @@ trailing zero fraction bits and its exponent range:
   and finite (a `(wrap 63 d)` of a `d` whose facts show it finite, or such a
   constant) is the order of the integers they are.
 
+One rule is of another kind: it spells what reads an operation, not the
+operation.
+
+* a reader of single precision (`fexact-single-read`): the quotient of two
+  24-bit values rounded toward zero and the one rounded to nearest even
+  differ as doubles (in the last bit, for half the operands), but a bit field
+  from bit 29 up, the sign, a zero test and an order against a 24-bit value
+  read them alike, of the quotient, its magnitude or its negation. With
+  integer significands A and B below 2^24, a/b is a 24-bit value m/2^23 or
+  more than 2^-47 from it (`|A' - m B| / (2^23 B)`, an integer over less
+  than 2^47), and a rounding to 53 bits moves it by less than 2^-52: both
+  roundings stay on the same side of every 24-bit value. The quotient must
+  be normal and finite by its operands' exponents; a zero operand gives the
+  same zero, infinity or NaN in every mode. The SPU's frest is such a
+  quotient (1 over a widened single) read by its narrowing only, so its
+  plan divides once, to nearest even, with no step toward zero. The bits
+  agree down to bit 23 by the same count; the rule asks for no more than a
+  single holds.
+
 The facts carry through a sign operation (`fneg`, `fabs`: the same
 magnitude) and an exact product (significands of 53-za and 53-zb bits make
 one of at most 106-za-zb, so za+zb-53 trailing zeros; the biased exponent is
@@ -251,7 +270,12 @@ finite and its narrowing's comparisons read as integer ones.
 `isel_fexact` checks each on sampled operands in every mode against the
 reference primitives, and that each condition is needed (the same rules on
 plain doubles, or with the step the other way, differ), and the product's
-facts against the products themselves.
+facts against the products themselves. For the reader's rule it shows each
+reader on 1/x and x/y, the conditions (an order against a 53-bit value,
+operands of 53 bits, a quotient past the largest finite value: each a
+difference when spelled by hand), and its bound: the rule moved to bit 22
+is caught by one pair of singles, built so that the quotient lies less than
+half a unit under a 30-bit value.
 
 ## Tests
 

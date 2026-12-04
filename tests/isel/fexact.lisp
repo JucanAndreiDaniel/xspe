@@ -278,10 +278,14 @@
     ;; the prover's two readings of one lane: the guest's with its LET, the plan's in place
     (show "1/x toward zero narrowed, its double named = written in place"
           (prove-same (named quotient) (narrowing quotient) :fields singles))
-    ;; not a refutation: the narrowing cuts the place the step moves (the model's counterexample
-    ;; runs the same, and so do the sampled inputs); the prover cannot prove it either
+    ;; the narrowing cuts the place the step moves: each of its readers is one of single
+    ;; precision (part 7), so the guest's quotient is read as the one to nearest even
     (show "  the quotient to nearest even, no step toward zero"
           (prove-same (named quotient) (narrowing `(fdiv :f64 :rne ,one ,*wide-x*)) :fields singles))
+    ;; a field from a lower bit is no reader of single precision: not proved
+    (show "  its field from bit 28, of the quotient to nearest even (no such reader)"
+          (prove-same `(let ((d ,quotient)) (bit-field d 28 24)) `(bit-field (fdiv :f64 :rne ,one ,*wide-x*) 28 24)
+                      :fields singles))
     (show "  the square root's quotient for it (wrong)"
           (prove-same (named quotient)
                       (narrowing `(fdiv :f64 :rtz ,one (fsqrt :f64 :rne (wrap 63 ,*wide-x*)))) :fields singles))
@@ -386,3 +390,74 @@
                                                      :fed (list (list '(fmul :f64 :rne) 1 2)) :other t) 0)
                         (list "sampled" (list :refuted '((d . 3) (e . 4)) :values (list 7 8) :sampled t) 0)
                         (list "not run" (list :refuted '((d . 1)) :unpaired (list 1 1 1 0 0 0) :not-run "an undefined value") 0)))))
+
+;; 7. a reader of single precision (FEXACT-SINGLE-READ): a rule of what reads a quotient, not
+;; of the quotient. 1/x and x/y of widened singles toward zero and to nearest even differ as
+;; doubles; each reader the SPU's narrowing has (a field from bit 29 up, the sign, a zero
+;; test, an order against a 24-bit value) reads them alike, of the quotient, its magnitude
+;; and its negation, in place and by a LET's name. Where a condition breaks the rule gives
+;; no spelling, and the spelling made by hand differs: an order against a value of 53
+;; bits, operands of 53 bits, a quotient past the largest finite value. A field from bit 28
+;; gets no spelling either (no reader of single precision), though the header's argument
+;; reaches down to bit 23. The mutant is the rule with its bound at bit 22: it gives a
+;; spelling, and one pair of singles catches it (no sample would: the two quotients differ
+;; in bit 0, and bit 22 moves only when the 22 bits under it carry).
+(let* ((*print-pretty* nil)
+       (singles (loop repeat 300 collect (cons (sample-single) (sample-single))))
+       (one #x3FF0000000000000)
+       (quotients (list (list "1/x" `(fdiv :f64 :rtz ,one ,*wide-x*)) (list "x/y" `(fdiv :f64 :rtz ,*wide-x* ,*wide-y*)))))
+  (labels ((rne (q) (list* 'fdiv :f64 :rne (cdddr q)))
+           (differ (a b) (count-differences a b singles '(x y)))
+           (bool (e) (if (and (consp e) (eq (car e) 'fzero-p)) `(b2i ,e) e))
+           (at (e x y) (funcall (eval `(function (lambda (x y) (declare (ignorable x y)) ,e))) x y)))
+    (dolist (q quotients)
+      (format t "~A toward zero and to nearest even, as doubles: ~D of 300 differ~%" (first q)
+              (differ (second q) (rne (second q)))))
+    ;; each reader of q, wy the widened y
+    (dolist (reader '((bit-field q 29 23) (bit-field q 52 11) (fsign :f64 q) (fzero-p :f64 (wrap 63 q))
+                      (flt :f64 (fabs :f64 q) isa.spu::+smin-d+) (flt :f64 isa.spu::+smax-d+ (wrap 63 q))
+                      (fle :f64 (fneg :f64 q) wy) (feq :f64 wy q)))
+      (format t "~(~S~):~{ ~A~^,~}~%" reader
+              (loop for q in quotients
+                    collect (let* ((e (sublis (list (cons 'q (second q)) (cons 'wy *wide-y*)) reader))
+                                   (r (fexact-single-read e)))
+                              (if r
+                                  (format nil "of ~A ~D of 300 differ" (first q) (differ (bool e) (bool r)))
+                                  (format nil "of ~A no spelling" (first q)))))))
+    ;; the spelling is the reader of the quotient to nearest even, and by a LET's name the
+    ;; same tree as in place (no name left in it)
+    (let* ((q (second (first quotients)))
+           (in-place (fexact-single-read `(bit-field (wrap 63 ,q) 29 23)))
+           (named (let ((*fexact-bindings* (list (list* 'm '(wrap 63 d) (list (list* 'd q nil))) (list* 'd q nil))))
+                    (fexact-single-read '(bit-field m 29 23)))))
+      (format t "a field of 1/x's magnitude: of the quotient to nearest even ~A, by a name's name the same tree ~A~%"
+              (if (equal in-place `(bit-field (wrap 63 ,(rne q)) 29 23)) "T" "NIL") (if (equal in-place named) "T" "NIL")))
+    ;; the conditions, each needed
+    (let ((q (second (second quotients))))
+      (format t "an order against the quotient to nearest even (53 bits): ~:[no spelling~;a spelling~]; made by hand ~D of 300 differ~%"
+              (fexact-single-read `(feq :f64 ,q ,(rne q))) (differ `(feq :f64 ,q ,(rne q)) `(feq :f64 ,(rne q) ,(rne q)))))
+    ;; operands of 53 bits: (1 + 2^-23 + 2^-52) / (1 + 2^-52) is within 2^-75 under 1 + 2^-23
+    (let* ((q `(fdiv :f64 :rtz #x3FF0000020000001 #x3FF0000000000001)) (e `(bit-field ,q 29 23)))
+      (format t "operands of 53 bits: ~:[no spelling~;a spelling~]; the field toward zero #x~X, to nearest even #x~X~%"
+              (fexact-single-read e) (eval e) (eval `(bit-field ,(rne q) 29 23))))
+    ;; 2^1023 / 2^-1, two 24-bit values: the largest finite value toward zero, an infinity to nearest
+    (let* ((q `(fdiv :f64 :rtz #x7FE0000000000000 #x3FE0000000000000)) (e `(bit-field ,q 29 23)))
+      (format t "a quotient past the largest finite value: ~:[no spelling~;a spelling~]; the field toward zero #x~X, to nearest even #x~X~%"
+              (fexact-single-read e) (eval e) (eval `(bit-field ,(rne q) 29 23))))
+    ;; the root's quotient (frsqest): its divisor is a root of 53 bits
+    (format t "1 over a root toward zero: ~:[no spelling~;a spelling~]~%"
+            (fexact-single-read `(bit-field (fdiv :f64 :rtz ,one (fsqrt :f64 :rne (wrap 63 ,*wide-x*))) 29 23)))
+    ;; the bound. x/y with significands A = 2^24 - 2^16 + 2 and B = 2^23 + 1: v B - A 2^30 = 1
+    ;; for v = 2^31 - 2^23 + 1, so the quotient is 1 / (2^30 B) under v / 2^30, less than
+    ;; half a unit of 53 bits: to nearest even it is v / 2^30, toward zero one unit less,
+    ;; and bit 22 differs. From bit 23 up they agree, as the argument says
+    (let* ((q (second (second quotients))) (x #x3FFF0002) (y #x3F800001))
+      (format t "a field from bit 28: ~:[no spelling~;a spelling~]~%" (fexact-single-read `(bit-field ,q 28 24)))
+      (dolist (p '(22 23))
+        (let* ((e `(bit-field ,q ,p ,(- 52 p)))
+               (mutant (let ((*f64-single-low-bits* p)) (fexact-single-read e))))
+          (format t "the rule with its bound at bit ~D~A: ~:[no spelling~;a spelling~]; at that pair toward zero #x~X, the spelling #x~X~%"
+                  p (if (= p 22) " (a mutant)" " (as far as the argument reaches)") mutant (at e x y) (if mutant (at mutant x y) 0)))))
+    ;; the sampled check of the run that trusts the rule
+    (let ((c (assoc *fexact-single-read-case* (fexact-check) :test #'string=)))
+      (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c)))))

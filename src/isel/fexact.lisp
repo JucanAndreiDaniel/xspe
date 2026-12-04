@@ -30,11 +30,37 @@
 ;;;; DOUBLE-FACTS shows its condition; tests/isel/fexact.lisp checks both
 ;;;; on sampled operands in every mode against the reference, and that the
 ;;;; conditions are needed.
+;;;;
+;;;; A rule of another kind spells not an operation but what reads it
+;;;; (FEXACT-SINGLE-READ):
+;;;;
+;;;;  - a reader of single precision reads a quotient of two 24-bit values
+;;;;    rounded toward zero as it reads the one rounded to nearest even. The
+;;;;    two quotients differ as doubles (half of them, in the last bit); the
+;;;;    readers of the SPU's narrowing cannot tell: a bit field from bit 29
+;;;;    up, the sign, a zero test, an order against a 24-bit value. Let a
+;;;;    and b have significands A and B, integers in [2^23, 2^24), and q =
+;;;;    a/b fall in [1, 2) after scaling (in [1/2, 1) likewise, one bit
+;;;;    finer). A 24-bit value there is m/2^23, and
+;;;;        |q - m/2^23| = |A' - m B| / (2^23 B),  A' = A 2^23 or A 2^24,
+;;;;    an integer over less than 2^47: 0, or more than 2^-47. A rounding to
+;;;;    53 bits moves q by less than 2^-52. So when q is no 24-bit value,
+;;;;    both roundings stay strictly between the same two neighbouring
+;;;;    24-bit values, on the same side of every 24-bit value, and when it
+;;;;    is one, both are q. Their bits from 29 up are then equal, and so is
+;;;;    every order against a 24-bit value. The operands' exponents must
+;;;;    keep the quotient normal (the 53 bits above) and finite (toward
+;;;;    zero an overflow is the largest finite value, to nearest an
+;;;;    infinity); a zero operand gives a zero, an infinity or the NaN, the
+;;;;    same in every mode. (The same count holds for a value of up to 30
+;;;;    bits, so the bits agree from 23 up and bit 22 is the first that can
+;;;;    differ: tests/isel/fexact.lisp has the pair of singles where it
+;;;;    does. The rule asks for no more than a single holds.)
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(double-facts fexact-product fexact-sum fexact-alternatives))
+  (export '(double-facts fexact-product fexact-sum fexact-alternatives fexact-single-read))
 
   ;; ---- one reading of a form, for every fact ------------------------------------------
   ;; The cover reads a guest's lane as one tree; the prover meets the same lane
@@ -477,6 +503,101 @@
                                  (logbitp 63 (logxor ,r ,b ,q)))))
                 (list `(if ,away (wrap 64 (- ,q 1)) ,q)))))))))
 
+  ;; ---- readers of single precision -----------------------------------------------------
+  ;; The header's rule of another kind. It is asked of the reader, never of
+  ;; the quotient: the quotient toward zero is no other spelling of anything.
+
+  (defparameter *f64-single-low-bits* 29
+    "the fraction bits of a binary64 below a single's 23: zero in a 24-bit
+     value, and what a reader of single precision does not read")
+
+  (defparameter *fexact-single-read-case* "quotient to nearest even under a reader of single precision"
+    "the rule's name, as FEXACT-CHECK samples it and the prover cites it")
+
+  (defun fexact-single-p (x)
+    "is the binary64 pattern X known a finite 24-bit value (DOUBLE-FACTS: its
+     low fraction bits zero, as a widened single's)?"
+    (let* ((x (or (fexact-constant x) x))   ; a constant by its name too (the SPU's Smin, Smax)
+           (z (double-facts x)))
+      (and z (>= z *f64-single-low-bits*) (fexact-finite-p x))))
+
+  (defun fexact-single-quotient-p (a b)
+    "is A / B a quotient of two finite 24-bit values, exact (an operand
+     always zero) or normal and finite by their exponents (the header)?"
+    (multiple-value-bind (za la ha) (double-facts a)
+      (declare (ignore za))
+      (multiple-value-bind (zb lb hb) (double-facts b)
+        (declare (ignore zb))
+        (and (fexact-single-p a) (fexact-single-p b)
+             (or (null la) (null lb)
+                 ;; above 2^(la - hb - 1) and below 2^(ha - lb + 1), unbiased
+                 (and (>= (+ (- la hb) 1022) *f64-min-normal-exp*)
+                      (<= (+ (- ha lb) 1023) *f64-max-exp*)))))))
+
+  (defun fexact-closed-p (x)
+    "has X no LET of its own? Then, its outer variables put in
+     (FEXACT-INLINE), it reads the same wherever it is written"
+    (or (atom x)
+        (eq (car x) 'quote)
+        (and (not (member (car x) '(let let* lambda)))
+             (every #'fexact-closed-p (cdr x)))))
+
+  (defun fexact-rne-quotient (x)
+    "-> X with the quotient it holds rounded to nearest even, when X is
+     (fdiv :f64 :rtz a b) of two 24-bit values (FEXACT-SINGLE-QUOTIENT-P),
+     its sign cleared or flipped or not, however spelled and through any
+     LET's variable: a tree with none of those variables, so that it stands
+     where the reader does. nil for anything else"
+    (with-fexact-form (x sign operand)
+      (cond (sign (let ((q (fexact-rne-quotient operand)))
+                    (and q (mapcar (lambda (part) (if (eq part operand) q part)) x))))
+            ((and (consp x) (eq (car x) 'fdiv) (eq (second x) :f64) (eq (third x) :rtz) (= (length x) 5)
+                  (fexact-single-quotient-p (fourth x) (fifth x)))
+             (multiple-value-bind (e ok) (fexact-inline `(fdiv :f64 :rne ,(fourth x) ,(fifth x)))
+               (and ok (fexact-closed-p e) e)))
+            (t nil))))
+
+  (defun fexact-single-read (expr)
+    "EXPR, a reader of single precision of a quotient of two 24-bit values
+     rounded toward zero, as the same reader of that quotient rounded to
+     nearest even (the header); nil when EXPR is no such reader. The
+     readers: a bit field from bit 29 up, the sign, a zero test, and flt,
+     fle or feq against a finite 24-bit value, of the quotient, its
+     magnitude or its negation"
+    (when (consp expr)
+      (case (car expr)
+        (bit-field
+         (and (= (length expr) 4) (integerp (third expr)) (integerp (fourth expr))
+              (>= (third expr) *f64-single-low-bits*) (<= (+ (third expr) (fourth expr)) 64)
+              (let ((q (fexact-rne-quotient (second expr))))
+                (and q (list 'bit-field q (third expr) (fourth expr))))))
+        ((fsign fzero-p)
+         (and (eq (second expr) :f64) (= (length expr) 3)
+              (let ((q (fexact-rne-quotient (third expr))))
+                (and q (list (car expr) :f64 q)))))
+        ((flt fle feq)
+         (and (eq (second expr) :f64) (= (length expr) 4)
+              (destructuring-bind (a b) (cddr expr)
+                (let ((qa (and (fexact-single-p b) (fexact-rne-quotient a))))
+                  (if qa
+                      (list (car expr) :f64 qa b)
+                      (let ((qb (and (fexact-single-p a) (fexact-rne-quotient b))))
+                        (and qb (list (car expr) :f64 a qb))))))))
+        (t nil))))
+
+  (defun fexact-single-read-test (test)
+    "TEST with each reader of single precision in it read off the quotient
+     to nearest even (FEXACT-SINGLE-READ), through AND, OR, NOT and a
+     reader compared with a constant; nil when it holds none"
+    (let ((changed nil))
+      (labels ((read-1 (x)
+                 (let ((r (fexact-single-read x)))
+                   (cond (r (setq changed t) r)
+                         ((atom x) x)
+                         ((member (car x) '(and or not = /=)) (cons (car x) (mapcar #'read-1 (cdr x))))
+                         (t x)))))
+        (let ((r (read-1 test))) (and changed r)))))
+
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
      conditions hold"
@@ -596,5 +717,19 @@
                                         (list `(let ((r ,e)) (if (= (ldb (byte 63 0) r) 0) 1
                                                                  (b2i (and (<= ,(or lo 0) (ldb (byte 11 52) r) ,(or hi -1))
                                                                            (< (ldb (byte 11 52) r) 2047)))))
-                                              1))))))))))
+                                              1)))))
+                 ;; each reader of single precision, of 1/x and of x/y toward zero and
+                 ;; of their magnitude and negation, against the one FEXACT-SINGLE-READ
+                 ;; gives (of the quotient to nearest even)
+                 (cons *fexact-single-read-case*
+                       (fexact-differences
+                        (loop for q in (list `(fdiv :f64 :rtz #x3FF0000000000000 ,wx) `(fdiv :f64 :rtz ,wx ,wy))
+                              append (loop for e in (list `(bit-field ,q 29 23) `(bit-field ,q 52 11) `(fsign :f64 ,q)
+                                                          `(bit-field (fneg :f64 ,q) 29 35)
+                                                          `(flt :f64 (fabs :f64 ,q) #x3810000000000000)
+                                                          `(flt :f64 #x47FFFFFFE0000000 (fabs :f64 ,q))
+                                                          `(fle :f64 ,q ,wz) `(feq :f64 ,wz (fneg :f64 ,q)))
+                                           collect (list e (fexact-single-read e)))
+                              collect (let ((e `(fzero-p :f64 (fabs :f64 ,q))))
+                                        (list `(b2i ,e) (let ((r (fexact-single-read e))) (and r `(b2i ,r)))))))))))))
 )

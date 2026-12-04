@@ -484,7 +484,11 @@ packed by two gathers and an OR. The float exact cases (docs/float.md) are
 among the lane spellings, so a product of widened singles in `:rtz` is the
 `:rne` product, a sum in `:rtz` TwoSum's step, and the narrowing's zero
 tests and comparisons the integer ones of the patterns
-(`fexact-spell-test`).
+(`fexact-spell-test`). A reader of single precision of a quotient of two
+24-bit values toward zero is the reader of the quotient to nearest even
+(`fexact-single-read`, docs/float.md), offered for a lane of any width and
+in a choice's test: frest's narrowing reads its quotient so, and its plan is
+one DIVPD with no step toward zero (113 tiles for 157).
 
 The prover has no IEEE circuits: a float operation is a function of its
 operands' bits (one fresh value per application, equal operands giving equal
@@ -502,7 +506,12 @@ SPU value reaches the host forms finite (a widened single's exponent 255 is
 1151, not 2047), proved by the SAT for all 2^32 values of each lane. The
 guest is spelled by the exact cases first, and the row names those it used
 (`by the exact cases: exact product`): the proof holds modulo them, and
-`isel_fexact` checks each on samples in every mode.
+`isel_fexact` checks each on samples in every mode. A reader of single
+precision is blasted as `fexact-single-read` spells it, the quotient with
+its LET's variables put in so that it stands where the reader does; the
+variable that names such a quotient is blasted only when something reads it
+as it is, so a quotient every reader reads the other way is no part of the
+question and its row names no step toward zero.
 
 `isel_spux86f` (an hle build: no FPSCR flags) covers and proves fm, fa, fs,
 fma, fms, fnms, fceq, fcgt, fcmeq, fcmgt, csflt, cuflt, cflts, cfltu, frest and frsqest, refutes each

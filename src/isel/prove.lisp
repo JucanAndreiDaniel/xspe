@@ -529,7 +529,8 @@
       ((integerp x) (bv-const x))
       ((symbolp x)
        (let ((b (assoc x env)))
-         (cond (b (cdr b))
+         ;; a variable left for its first reader (BLAST-BINDINGS) is blasted now
+         (cond (b (if (functionp (cdr b)) (setf (cdr b) (funcall (cdr b))) (cdr b)))
                ((assoc x *prove-fields*) (leaf-input x (cdr (assoc x *prove-fields*))))
                ((and (constantp x) (boundp x) (integerp (symbol-value x))) (bv-const (symbol-value x)))
                (t (unprovable "a free variable" x)))))
@@ -545,7 +546,19 @@
          (unless w (unprovable "a state slot of unknown width" x))
          (leaf-input x w)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
-      (t (blast-form x env need))))
+      (t (let ((read (single-read-spelling x)))
+           (if read (blast read env need) (blast-form x env need))))))
+
+  (defun single-read-spelling (x)
+    "X, a reader of single precision of a quotient toward zero, as the reader
+     of the quotient to nearest even (fexact.lisp's FEXACT-SINGLE-READ: the
+     quotient with no LET's variable, so it is blasted where the reader
+     stands), the case noted in *PROVE-EXACT*; nil for anything else, and in
+     a counterexample's run, which takes the guest as its description writes it"
+    (unless *prove-run*
+      (let ((read (fexact-single-read x)))
+        (when read (pushnew *fexact-single-read-case* *prove-exact* :test #'string=))
+        read)))
 
   (defun blast-args (args env need)
     (mapcar (lambda (a) (blast a env need)) args))
@@ -690,12 +703,20 @@
     "-> ENV with the variables of BINDINGS, an OP's (LET or LET*), and
      *FEXACT-BINDINGS* with what each names: its form and the names that form
      was written under (the ones outside a LET, the ones before it in a LET*),
-     so a fact of a variable is the fact of its form where it stands"
+     so a fact of a variable is the fact of its form where it stands. A
+     quotient that readers of single precision read otherwise
+     (FEXACT-RNE-QUOTIENT) is left for the first that reads it as it is: one
+     no reader does is no part of the question, and the row names no exact
+     case for it"
     (let ((new env) (names *fexact-bindings*))
       (dolist (b bindings (values new names))
-        (let ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil))
-              (*fexact-bindings* (if (eq op 'let*) names *fexact-bindings*)))
-          (push (cons var (blast init (if (eq op 'let*) new env) nil)) new)
+        (let* ((var (if (consp b) (car b) b)) (init (if (consp b) (second b) nil))
+               (*fexact-bindings* (if (eq op 'let*) names *fexact-bindings*))
+               (scope *fexact-bindings*) (inner (if (eq op 'let*) new env)))
+          (push (cons var (if (and (not *prove-run*) (fexact-rne-quotient init))
+                              (lambda () (let ((*fexact-bindings* scope)) (blast init inner nil)))
+                              (blast init inner nil)))
+                new)
           (push (list* var init *fexact-bindings*) names)))))
 
   (defun blast-body (forms env need)
@@ -766,6 +787,7 @@
            ((member op '(let let*))
             (multiple-value-bind (new names) (blast-bindings op (first args) env)
               (let ((*fexact-bindings* names) (r 1)) (dolist (f (cdr args) r) (setq r (blast-bool f new))))))
+           ((and (eq op 'fzero-p) (single-read-spelling x)) (blast-bool (single-read-spelling x) env))
            ((and (eq op 'fzero-p) (member (first args) '(:f32 :f64)))
             (let* ((w (float-width (first args))) (v (blast (second args) env w)) (r 1))
               (dotimes (i (1- w) r) (setq r (aig-and r (logxor 1 (bv-bit v i)))))))

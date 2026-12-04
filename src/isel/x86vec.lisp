@@ -477,6 +477,14 @@
       (let* ((w (x86-lane-kind-width kind)) (top (ash 1 (1- w)))
              ;; the float exact cases (fexact.lisp)
              (out (and (= w 64) (reverse (fexact-alternatives expr)))))
+        ;; a reader of single precision off the quotient to nearest even
+        ;; (fexact.lisp): its value is no binary64, so a lane of any width,
+        ;; and in a choice's test as well
+        (let ((read (fexact-single-read expr)))
+          (when read (push read out)))
+        (when (and (eq (car expr) 'if) (= (length expr) 4))
+          (let ((test (fexact-single-read-test (second expr))))
+            (when test (push `(if ,test ,(third expr) ,(fourth expr)) out))))
         (labels ((fits (x)
                    ;; a value of at most w bits
                    (cond ((member x *x86-lane-leaves*) t)
