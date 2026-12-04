@@ -114,8 +114,12 @@ they belong to.
   `classes/inline-to-memory/cla140.h` (KEPLER_INLINE_TO_MEMORY_B),
   `classes/twod/cl902d.h` (FERMI_TWOD_A) and `classes/dma-copy/clb0b5.h`
   (MAXWELL_DMA_COPY_A): each method's offset, its array strides, its
-  fields and their named values, in src/isa/maxwell/gen/methods.lisp
-  (tools/mxgen; cpmfile `open-gpu-doc`, fetched only with XSPE_REGEN).
+  fields and their named values, in src/isa/maxwell/gen/methods.lisp;
+  `classes/3d/clb197tex.h` (the texture header's
+  TEXHEAD_BL_COMPONENTS_SIZES) and `clb197.h`'s SET_COLOR_TARGET_FORMAT
+  and SET_ZT_FORMAT values: the formats, in
+  src/isa/maxwell/gen/formats.lisp (tools/mxgen; cpmfile `open-gpu-doc`,
+  fetched only with XSPE_REGEN).
 - **[GLSL450]** The Khronos Group. *GLSL.std.450*, the extended instruction
   set specification, version 1.00, revision 2 (its grammar is [SPIRV]'s
   `extinst.glsl.std.450.grammar.json`). The semantics of the GLSL.std.450

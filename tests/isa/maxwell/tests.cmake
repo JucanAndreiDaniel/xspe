@@ -19,12 +19,20 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -P ${maxwell_t}/blref.cmake)
     set_tests_properties(maxwell_blocklinear_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
-# the committed class tables (src/isa/maxwell/gen/methods.lisp) against a fresh run of tools/mxgen on the pinned
+# the formats (src/isa/maxwell/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
+# renderer gives the same codes
+xspe_eval_test(maxwell_formats ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/fmts.lisp)
+# the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh run of tools/mxgen on the pinned
 # open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
     add_test(NAME maxwell_regen
         COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;-o;@OUT@;${XSPE_MXGEN_ARGS}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen/methods.lisp
             -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/methods.lisp
+            -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
+    add_test(NAME maxwell_formats_regen
+        COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--formats;-o;@OUT@;${XSPE_MXGEN_FORMAT_ARGS}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-formats/formats.lisp
+            -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/formats.lisp
             -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
 endif()

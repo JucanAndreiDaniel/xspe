@@ -25,8 +25,17 @@
    set-color-target-a, its field V is v). A name that starts with a digit gets a 'v' in front (a Lisp reader takes
    1E5 as a number).
 
+   With --formats it writes the GPU's formats instead (src/isa/maxwell/gen/formats.lisp; format.lisp reads them):
+
+     (define-mx-formats KIND "HEADER" "PREFIX"
+       (FORMAT #xCODE WIDTH HEIGHT BITS) ...)
+
+   each define PREFIX<FORMAT> with a number, as a block of WIDTH by HEIGHT texels in BITS bits (format_block below:
+   from the format's name, and for the compressed formats from a table of the Vulkan registry's blocks).
+
    Usage: mxgen --root DIR --version V -o OUT.lisp ENGINE=HEADER...  (each HEADER relative to DIR, the
-   open-gpu-doc tree; the file names each HEADER and V, not DIR, which is a path of this machine)
+          open-gpu-doc tree; the file names each HEADER and V, not DIR, which is a path of this machine)
+          mxgen --formats --root DIR --version V -o OUT.lisp KIND=HEADER:PREFIX...
    The output is only rewritten when it changes. */
 #include <ctype.h>
 #include <stdarg.h>
@@ -200,8 +209,102 @@ static void read_class(const char* root, const char* engine, const char* header)
     emit(")\n");
 }
 
+/* ---- the formats (--formats) ------------------------------------------------------------------------------------ */
+
+/* The block-compressed formats: a block's texels across and down, and its bits. The headers name these formats but
+   not their blocks; the blocks are the Vulkan registry's for the same codecs ([VKXML] <format> blockSize and
+   blockExtent: BC1 to BC7, ETC2, EAC, ASTC) */
+static const struct {
+    const char* name;
+    unsigned w, h, bits;
+} blocks[] = {
+    {"DXT1", 4, 4, 64},       {"DXT23", 4, 4, 128},      {"DXT45", 4, 4, 128},     {"DXN1", 4, 4, 64},
+    {"DXN2", 4, 4, 128},      {"BC6H_SF16", 4, 4, 128},  {"BC6H_UF16", 4, 4, 128}, {"BC7U", 4, 4, 128},
+    {"ETC2_RGB", 4, 4, 64},   {"ETC2_RGB_PTA", 4, 4, 64}, {"ETC2_RGBA", 4, 4, 128}, {"EAC", 4, 4, 64},
+    {"EACX2", 4, 4, 128},
+};
+
+/* the names that are not formats: the field's width marker and a target's "none" */
+static int not_a_format(const char* n) { return !strcmp(n, "CS_BITFIELD_SIZE") || !strcmp(n, "DISABLED"); }
+
+/* a format's block from its name: a compressed one from the table above, ASTC_2D_WxH a block of W by H texels in
+   128 bits, any other the sum of the widths in its name (each letter group followed by digits: RF32_GF32 is 64 bits,
+   A2B10G10R10 is 32), up to the "__" that names a coverage format's other part; a name that has a colour component
+   twice (G8B8G8R8, the 4:2:2 formats) is a block of 2 texels across. 0: no block */
+static int format_block(const char* name, unsigned* w, unsigned* h, unsigned* bits) {
+    size_t k;
+    const char* p;
+    char seen[32] = {0};
+    int nseen = 0, twice = 0;
+    for (k = 0; k < sizeof blocks / sizeof blocks[0]; k++)
+        if (!strcmp(name, blocks[k].name)) {
+            *w = blocks[k].w, *h = blocks[k].h, *bits = blocks[k].bits;
+            return 1;
+        }
+    if (sscanf(name, "ASTC_2D_%uX%u", w, h) == 2) {
+        *bits = 128;
+        return 1;
+    }
+    *w = 1, *h = 1, *bits = 0;
+    for (p = name; *p && !(p[0] == '_' && p[1] == '_');) {
+        const char* start = p;
+        if (!isupper((unsigned char)*p)) {
+            p++;
+            continue;
+        }
+        while (isupper((unsigned char)*p)) p++;
+        if (!isdigit((unsigned char)*p)) continue;
+        if (*start == 'R' || *start == 'G' || *start == 'B') {
+            int j;
+            for (j = 0; j < nseen; j++)
+                if (seen[j] == *start) twice = 1;
+            if (nseen < (int)sizeof seen) seen[nseen++] = *start;
+        }
+        *bits += (unsigned)strtoul(p, (char**)&p, 10);
+    }
+    if (twice) *w = 2;
+    return *bits > 0;
+}
+
+/* KIND=HEADER:PREFIX: each define PREFIX<NAME> with a number is a format */
+static void read_formats(const char* root, const char* kind, const char* spec) {
+    char path[4096], header[1024], line[MAX_LINE];
+    const char* colon = strchr(spec, ':');
+    const char* prefix;
+    FILE* f;
+    int lineno = 0, n = 0;
+    if (!colon || (size_t)(colon - spec) >= sizeof header) die("bad format table %s", spec);
+    memcpy(header, spec, (size_t)(colon - spec));
+    header[colon - spec] = 0;
+    prefix = colon + 1;
+    snprintf(path, sizeof path, "%s/%s", root, header);
+    f = fopen(path, "r");
+    if (!f) die("cannot read %s", path);
+    emit("\n(define-mx-formats :%s \"%s\" \"%s\"", kind, header, prefix);
+    while (fgets(line, sizeof line, f)) {
+        char name[MAX_NAME], value[MAX_NAME];
+        unsigned long code;
+        unsigned w, h, bits;
+        lineno++;
+        if (sscanf(line, " #define %127s %127s", name, value) != 2 || !starts(name, prefix)) continue;
+        if (!parse_hex(value, &code)) continue; /* the field itself: 6:0, MW(6:0) */
+        if (not_a_format(name + strlen(prefix))) continue;
+        if (!format_block(name + strlen(prefix), &w, &h, &bits))
+            die("%s:%d: the format %s has no size in its name and is not in mxgen's block table", header, lineno,
+                name);
+        emit("\n  (");
+        emit_name(name + strlen(prefix));
+        emit(" #x%02lX %u %u %u)", code, w, h, bits);
+        n++;
+    }
+    fclose(f);
+    if (!n) die("%s has no %s formats", header, prefix);
+    emit(")\n");
+}
+
 int main(int argc, char** argv) {
     const char *root = NULL, *version = NULL, *outp = NULL;
+    int formats = 0;
     const char* specs[MAX_CLASSES];
     int nspecs = 0, i;
     FILE* f;
@@ -210,20 +313,37 @@ int main(int argc, char** argv) {
             root = argv[++i];
         else if (!strcmp(argv[i], "--version") && i + 1 < argc)
             version = argv[++i];
+        else if (!strcmp(argv[i], "--formats"))
+            formats = 1;
         else if (!strcmp(argv[i], "-o") && i + 1 < argc)
             outp = argv[++i];
         else if (strchr(argv[i], '=') && nspecs < MAX_CLASSES)
             specs[nspecs++] = argv[i];
         else
-            die("usage: mxgen --root DIR --version V -o OUT.lisp ENGINE=HEADER...");
+            die("usage: mxgen [--formats] --root DIR --version V -o OUT.lisp ENGINE=HEADER[:PREFIX]...");
     }
     if (!root || !version || !outp || !nspecs) die("usage: mxgen --root DIR --version V -o OUT.lisp ENGINE=HEADER...");
     out = malloc(MAX_OUT);
     if (!out) die("out of memory");
-    emit(";;;; methods.lisp - the Maxwell classes' methods, generated by tools/mxgen: do not edit.\n");
+    if (formats)
+        emit(";;;; formats.lisp - the Maxwell GPU's formats and their blocks, generated by tools/mxgen: do not edit.\n");
+    else
+        emit(";;;; methods.lisp - the Maxwell classes' methods, generated by tools/mxgen: do not edit.\n");
     emit(";;;; SPDX-License-Identifier: GPL-3.0-or-later\n;;;;\n");
     emit(";;;; From NVIDIA's open-gpu-doc ([OPENGPUDOC]), commit %s, whose files' copyright lines are:\n", version);
-    for (i = 0; i < nspecs; i++) emit_copyright(root, strchr(specs[i], '=') + 1);
+    for (i = 0; i < nspecs; i++) {
+        char header[1024];
+        const char* h = strchr(specs[i], '=') + 1;
+        size_t n = formats && strchr(h, ':') ? (size_t)(strchr(h, ':') - h) : strlen(h);
+        if (n >= sizeof header) die("bad spec %s", specs[i]);
+        memcpy(header, h, n);
+        header[n] = 0;
+        {
+            int j, dup = 0;
+            for (j = 0; j < i; j++) dup |= !strncmp(strchr(specs[j], '=') + 1, header, n);
+            if (!dup) emit_copyright(root, header);
+        }
+    }
     emit(";;;; whose licence is MIT:\n");
     emit(";;;;   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and\n");
     emit(";;;;   associated documentation files (the \"Software\"), to deal in the Software without restriction,\n");
@@ -237,9 +357,16 @@ int main(int argc, char** argv) {
     emit(";;;;   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES\n");
     emit(";;;;   OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN\n");
     emit(";;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n;;;;\n");
-    emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_regen checks this file against a\n");
-    emit(";;;; fresh run. src/isa/maxwell/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
-    emit(";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.\n\n");
+    if (formats) {
+        emit(";;;; The blocks of the compressed formats are the Vulkan registry's for the same codecs ([VKXML]).\n;;;;\n");
+        emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_formats_regen checks this file\n");
+        emit(";;;; against a fresh run. src/isa/maxwell/format.lisp reads the forms: (define-mx-formats KIND HEADER\n");
+        emit(";;;; PREFIX (FORMAT CODE WIDTH HEIGHT BITS)...): a block of WIDTH by HEIGHT texels in BITS bits.\n\n");
+    } else {
+        emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_regen checks this file against a\n");
+        emit(";;;; fresh run. src/isa/maxwell/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
+        emit(";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.\n\n");
+    }
     emit("(in-package :isa.maxwell)\n");
     for (i = 0; i < nspecs; i++) {
         char engine[32];
@@ -248,7 +375,10 @@ int main(int argc, char** argv) {
         if (n == 0 || n >= sizeof engine) die("bad class %s", specs[i]);
         memcpy(engine, specs[i], n);
         engine[n] = 0;
-        read_class(root, engine, eq + 1);
+        if (formats)
+            read_formats(root, engine, eq + 1);
+        else
+            read_class(root, engine, eq + 1);
     }
     /* rewrite only on a change */
     f = fopen(outp, "rb");
