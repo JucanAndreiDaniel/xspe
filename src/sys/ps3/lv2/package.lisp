@@ -15,7 +15,7 @@
     ;; what the loader binds and boots with
     #:hle-resolve #:hle-find-module #:hle-install-thunks #:hle-bind-unknown
     #:hle-opd-address #:hle-thunk-address #:hle-reset #:hle-init-main-thread
-    #:hle-state-before-load #:hle-state-after-load
+    #:hle-state-before-load #:hle-state-after-load #:define-lv2-state
     #:arena-alloc #:*stack-arena* #:*hle-stop*
     ;; the run loop and the loader: audio periods, the game's PARAM.SFO
     #:audio-update #:hle-set-game-sfo #:*process-sdk-version*

@@ -1054,20 +1054,22 @@ void CTIL_N(host_audio_period)(uint64_t counter)
  * guest mapped instead). Layout, host byte order (a state is for the
  * building system, like the binary):
  *
- *   "KITSTAT3" | pad digital u32, axes u32 | guest clock u64 | files u32, each:
+ *   "KITSTAT4" | pad digital u32, axes u32 | guest clock u64 | files u32, each:
  *   handle u32, flags u32, position s64, kind u32, path length u32, path |
  *   globals u32, each: name length u32, name, size u64, bytes | pages: index
  *   u32 and 4096 bytes each, then index 0xFFFFFFFF
  *
  * The guest clock is the nanoseconds the timebase and the counters read at
  * the save; loading shifts the host's monotonic clock so they go on from it,
- * on another boot too. "KITSTAT2" has no clock, "KITSTAT1" neither.
+ * on another boot too.
  *
  * A file's path is the guest's (kind 1), which loading maps again as an open
  * does, under the fs, disc and app_home roots it runs with; kind 0, a host
- * path, is reopened as it is. "KITSTAT1", the older layout, has no kind: its
- * paths are the host paths of the run that saved it. A state with no clock
- * leaves the guest's clock on the host's, which starts again at each boot.
+ * path, is reopened as it is.
+ *
+ * A state of an earlier version is refused, naming both: before KITSTAT4 the
+ * PS3's and the Switch's held none of the thread machinery's globals
+ * (src/sched: the threads, their waits, the clock).
  *
  * Loading checks the globals first (a size that differs is an error: the
  * build's machine changed; a global missing on either side is reported and
@@ -1172,7 +1174,7 @@ int32_t CTIL_N(host_state_save)(void)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
 	clock_ns = guest_clock_ns();
-	err |= state_put(f, "KITSTAT3", 8);
+	err |= state_put(f, "KITSTAT4", 8);
 	err |= state_put(f, &pad_digital, 4);
 	err |= state_put(f, &pad_axes, 4);
 	err |= state_put(f, &clock_ns, 8);
@@ -1233,7 +1235,6 @@ int32_t CTIL_N(host_state_save)(void)
 
 int32_t CTIL_N(host_state_load)(void)
 {
-	static int v1_said;
 	const char *path = state_path();
 	const struct ctil_state_var *v;
 	char magic[8], name[256];
@@ -1241,9 +1242,8 @@ int32_t CTIL_N(host_state_load)(void)
 	uint8_t *saved;
 	size_t at, cap, k;
 	FILE *f;
-	int v1, version;
 	uint64_t clock_ns = 0;
-	static int clock_said;
+	struct timespec ts;
 	if (!path)
 		return 1;
 	if (!CTIL_N(state)[0].name)
@@ -1252,24 +1252,17 @@ int32_t CTIL_N(host_state_load)(void)
 	if (!f)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
-	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT", 7) || magic[7] < '1' || magic[7] > '3')
+	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT", 7))
 		goto bad;
-	version = magic[7] - '0';
-	if (state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) || (version >= 3 && state_get(f, &clock_ns, 8)) ||
-	    state_get(f, &n, 4))
+	if (magic[7] >= '1' && magic[7] <= '3') {
+		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT4 only: before 4 a state held "
+				"none of the thread machinery (its threads, their waits, the clock), so it is not loaded\n",
+			path, magic[7]);
 		goto bad;
-	v1 = version == 1;
-	if (version < 3 && !clock_said) {
-		fprintf(stderr, "state: %s is a KITSTAT%d state, which records no clock: the guest's timebase goes on "
-				"from this host's monotonic clock, which starts again at each boot, so it goes back when the "
-				"state was saved later after an earlier boot\n", path, version);
-		clock_said = 1;
 	}
-	if (v1 && n && !v1_said) {
-		fprintf(stderr, "state: %s is a KITSTAT1 state: its files are reopened at the host paths of the run that "
-				"saved it, not under the fs root %s\n", path, fs_root());
-		v1_said = 1;
-	}
+	if (magic[7] != '4' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
+	    state_get(f, &clock_ns, 8) || state_get(f, &n, 4))
+		goto bad;
 	for (h = 0; h < FS_MAX; h++)
 		if (fs_fd_used[h]) {
 			close(fs_fd[h]);
@@ -1281,7 +1274,7 @@ int32_t CTIL_N(host_state_load)(void)
 		char saved_name[1024], p[4096];
 		int of, fd;
 		if (state_get(f, &h, 4) || state_get(f, &flags, 4) || state_get(f, &pos, 8) ||
-		    (!v1 && state_get(f, &kind, 4)) || state_get(f, &len, 4) || h >= FS_MAX || kind > 1 ||
+		    state_get(f, &kind, 4) || state_get(f, &len, 4) || h >= FS_MAX || kind > 1 ||
 		    len >= sizeof saved_name || state_get(f, saved_name, len))
 			goto bad;
 		saved_name[len] = 0;
@@ -1379,12 +1372,8 @@ int32_t CTIL_N(host_state_load)(void)
 			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
 	}
 	fclose(f);
-	if (version >= 3) {
-		struct timespec ts;
-		clock_gettime(CLOCK_MONOTONIC, &ts);
-		guest_clock_shift_ns = (int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec));
-	} else
-		guest_clock_shift_ns = 0;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	guest_clock_shift_ns = (int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec));
 	control_path[0] = 0;
 	return 0;
 bad_saved:

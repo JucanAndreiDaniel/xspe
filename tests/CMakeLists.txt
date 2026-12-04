@@ -375,9 +375,8 @@ xspe_lower_test(mutual ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mutual.lis
 # define-state's table: the packages' globals and the variables named, less :except's
 xspe_lower_test(state ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.c)
-# a save state's open files: named by the guest's path, reopened under the fs root the state is loaded with; a
-# KITSTAT1 state's host paths still reopened; a file that cannot be is said with both paths; the guest's clock goes
-# on from the saved one
+# a save state's open files: named by the guest's path, reopened under the fs root the state is loaded with; a file
+# that cannot be is said with both paths; the guest's clock goes on from the saved one; KITSTAT1 to 3 refused
 xspe_lower_test(statefs ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.c)
 xspe_lower_test(condmod ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/condmod.lisp)
@@ -410,6 +409,10 @@ xspe_lower_test(stallreport ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${X
 # the PPU's time base on the deterministic scheduler: the virtual clock's, the same in every run
 xspe_lower_test(timebase ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/timebase.lisp)
+# a PS3 save state holds the thread machinery: threads saved asleep are back, with the clock, in a new process
+xspe_lower_test(statethr ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethr.h ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
+    ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethr.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethr.c)
 # the PS3's time sources together: a sleep never ends before its time by mftb, lv2's clocks keep pace with it
 xspe_lower_test(ps3time ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/ps3time.lisp)

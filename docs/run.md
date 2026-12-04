@@ -274,10 +274,13 @@ printf 'run 2850\nsave st/f2850.st\nrun 550\nsave st/f3400.st\nquit\n' |
 build/kit --headless --deterministic --control --pad-script bike.pad --load-state st/f3400.st game.iso
 ```
 
-What a state holds is declared by the machine (`define-state` in
-`src/sys/ps3/main.lisp`): every global of the HLE (the scheduler, threads,
-kernel objects, the RSX and its registers), the boot thread's PPU and the
-run's counters, less the HLE's call counters (`:except`: they are for profiles and hang reports). ctil lists those
+What a state holds is declared by the machine (`define-lv2-state` in
+`src/sys/ps3/lv2/dispatch.lisp`, from `src/sys/ps3/main.lisp`): every global
+of the HLE (kernel objects, the RSX and its registers) and of the thread
+machinery (`define-machine-state` in `src/sched`: the threads, their waits,
+the clock), the boot thread's PPU and the run's counters, less the HLE's call
+counters (they are for profiles and hang reports) and the thread machinery's
+host-mode bookkeeping and run-loop controls. ctil lists those
 globals for the platform
 (`<prefix>_state[]`: C name, address, size), which writes them with the
 platform's share of the machine (pad 0, the guest's open files, by the guest's
@@ -294,12 +297,12 @@ globals changed size, and reports (keeping the booted value) a global that
 is only on one side. Its open files are reopened under the roots the load
 runs with (`--fs-root`, the disc, `--app-home`), so a state saved from one
 copy of the guest's files goes on in another; a file that cannot be reopened
-is said with the path tried and the guest's. A state from before (its magic
-`KITSTAT1`) names the saving run's host paths, reopened as they are, with a
-line saying so. The guest's clock (the timebase, which reads the host's
-monotonic clock) goes on from the one the state recorded, so a state saved
-before a reboot does not see time go back by the host's uptime; a state from
-before that (`KITSTAT2` or `KITSTAT1`) records no clock, and loading it says so. The PS3 also checks its HLE function list: guest memory
+is said with the path tried and the guest's. A state of an earlier version (its
+magic `KITSTAT1` to `KITSTAT3`) is refused, naming both: before `KITSTAT4`
+the PS3's and the Switch's held none of the thread machinery. The guest's
+clock (the timebase, which reads the host's monotonic clock) goes on from the
+one the state recorded, so a state saved before a reboot does not see time go
+back by the host's uptime. The PS3 also checks its HLE function list: guest memory
 holds the thunks and import stubs of the build that saved it, each trap index
 a position in that build's list, so the state records the list's count and
 hash, and a state from another list, or from before the list was recorded,

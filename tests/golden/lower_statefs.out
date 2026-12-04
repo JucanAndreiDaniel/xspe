@@ -5,14 +5,13 @@ loaded under statefs/b: 0
 the handle, reopened under statefs/b: read 4, "4567"
 a state saved 1000000 s further into its host's boot, loaded: 0
 its timebase goes on from the saved clock
-KITSTAT2 loaded under statefs/b: 0
-the handle, reopened under statefs/b: read 4, "4567"
-its timebase is this host's clock again
-KITSTAT1 loaded under statefs/b: 0
-the handle, reopened at its host path: read 4, "0123"
-KITSTAT1 loaded again: 0
+a KITSTAT3 state: -3
+a KITSTAT2 state: -3
+a KITSTAT1 state: -3
+the handle, as the last state loaded left it: read 4, "4567"
 loaded under statefs/b with its file gone: 0
 the handle: read -4, ""
-state: statefs/s2.st is a KITSTAT2 state, which records no clock: the guest's timebase goes on from this host's monotonic clock, which starts again at each boot, so it goes back when the state was saved later after an earlier boot
-state: statefs/s1.st is a KITSTAT1 state: its files are reopened at the host paths of the run that saved it, not under the fs root statefs/b
+state: statefs/s3.st is a KITSTAT3 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
+state: statefs/s2.st is a KITSTAT2 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
+state: statefs/s1.st is a KITSTAT1 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
 state: cannot reopen statefs/b/dev_hdd0/f.txt, saved as the guest's /dev_hdd0/f.txt: No such file or directory

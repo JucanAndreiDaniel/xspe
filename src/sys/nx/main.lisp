@@ -30,7 +30,7 @@
 
 (define-machine-options "IMAGE: a Switch program, an NRO or an ExeFS folder (main.npdm, main, subsdk*)")
 
-(define-state :packages (:sys.horizon :sys.nx))
+(sched:define-machine-state :packages (:sys.horizon :sys.nx))
 
 ;; the main thread's stack: below the code region
 (defconstant +stack-top+ +code-base+)

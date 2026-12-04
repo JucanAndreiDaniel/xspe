@@ -169,6 +169,14 @@
 (defparameter *hle-table* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hle-table-kept* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
 
+;; (define-lv2-state :variables (sym ...)): the PS3's save state, main.lisp's and the tests': LV2's globals and
+;; the thread machinery's (sched's define-machine-state), less the call counters. Those are for profiles and hang
+;; reports, not the machine's: a state keeps none, so it does not depend on how many HLE functions the build has
+;; (the list itself is checked: hle-state-after-load).
+(defmacro define-lv2-state (&key variables)
+  `(define-machine-state :packages (:sys.ps3.lv2) :variables ,variables
+                         :except (*hle-calls* *lv2-calls* *hle-table-kept*)))
+
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"
   (setf (aref *hle-table-kept* 0) (aref *hle-table* 0) (aref *hle-table-kept* 1) (aref *hle-table* 1)

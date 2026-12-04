@@ -164,6 +164,19 @@
   (when (sched-host-mode-p)
     (setq *clock-host0* (host-sched-usec))))
 
+;;; ---- the save state -------------------------------------------------------------------
+
+;; (define-machine-state :packages (pkg ...) :variables (sym ...) :except (sym ...)): define-state for a system
+;; on this machinery. Its threads, their waits and the clock are the machine's too, so SCHED's globals go in the
+;; state, less the host mode's bookkeeping (a state is saved and loaded on the deterministic scheduler only), the
+;; run loop's controls, which each run sets again, and the reference's clock.
+(defmacro define-machine-state (&key packages variables except)
+  `(define-state :packages (,@packages :sched) :variables ,variables
+                 :except (,@except *sched-host* *thr-host* *unit-host* *unit-running* *unit-parked*
+                          *sched-world-stop* *sched-world-who* *sched-unlocked* *clock-host0*
+                          *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
+                          *ref-sched-usec*)))
+
 ;;; ---- the reset ------------------------------------------------------------------------
 
 (defun sched-threads-reset ()

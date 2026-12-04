@@ -1,0 +1,7 @@
+at 1500 us: | 3 1 2002 | 3 11 6002 | 0 0 - | 0 0 - | clock 150000
+saved: 0
+a new process: | 0 0 - | 0 0 - | 0 0 - | 0 0 - | clock 0
+loaded: 0
+the state loaded: | 3 1 2002 | 3 11 6002 | 0 0 - | 0 0 - | clock 150000
+ran 51 stop 6 clock 7003 threads 2
+elapsed 00001B5B
