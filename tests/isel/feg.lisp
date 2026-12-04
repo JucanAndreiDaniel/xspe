@@ -24,7 +24,7 @@
 (let ((alts-andc (feg-rewrite-alts '(logand (:reg isa.ppc::ra) (lognot (:reg isa.ppc::rb)))))
       (alts-sub  (feg-rewrite-alts '(+ (lognot (:reg isa.ppc::ra)) (:reg isa.ppc::rb) 1))))
   (format t "feg rewrite andc: ~A~%"
-          (equal (first alts-andc) '(logand (lognot (:reg isa.ppc::rb)) (:reg isa.ppc::ra))))
+          (equal (first alts-andc) '(logand (wrap 64 (lognot (:reg isa.ppc::rb))) (:reg isa.ppc::ra))))
   (format t "feg rewrite not-add-1: ~A~%"
           (equal (first alts-sub) '(- (:reg isa.ppc::rb) (:reg isa.ppc::ra)))))
 

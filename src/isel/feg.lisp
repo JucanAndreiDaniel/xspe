@@ -88,8 +88,12 @@
                  ((eq (car x) :or)  (list 'logior (dec (second x)) (dec (third x))))
                  ((eq (car x) :xor) (list 'logxor (dec (second x)) (dec (third x))))
                  ((eq (car x) :neg) (list '- (dec (second x))))
-                 ((eq (car x) :not) (list 'lognot (dec (second x))))
-                 ((eq (car x) :andn) (list 'logand (list 'lognot (dec (second x))) (dec (third x))))
+                 ;; The e-graph's NOT is WIDTH bits wide, so its complement is wrapped to them, as
+                 ;; an x86 form's body spells it (ANDN: (logand (wrap 64 (lognot src1)) src2)):
+                 ;; a bare LOGNOT is a negative integer, which no tile's body matches.
+                 ((eq (car x) :not) (list 'wrap width (list 'lognot (dec (second x)))))
+                 ((eq (car x) :andn)
+                  (list 'logand (list 'wrap width (list 'lognot (dec (second x)))) (dec (third x))))
                  ((eq (car x) :shl) (list 'ash (dec (second x)) (dec (third x))))
                  ((eq (car x) :shr)
                   (let ((b (dec (third x))))

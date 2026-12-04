@@ -109,9 +109,9 @@ nor hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) or.r/m64.r64(14,0) not.r/m64(2
 eqv: mov.r64.r/m64[mem] mov.r64.r/m64[mem] xor.r/m64.r64(1,0) not.r/m64(2,0) mov.r/m64.r64[mem]
 eqv hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] xor.r/m64.r64(1,0) mov.r/m64.r64(0,11) not.r/m64(2,11)
 eqv hot r3->13 r5->14 r6->15: mov.r/m64.r64(15,0) xor.r/m64.r64(14,0) not.r/m64(2,0) mov.r/m64.r64[mem]
-andc: mov.r64.r/m64[mem] mov.r64.r/m64[mem] not.r/m64(2,1) and.r/m64.r64(1,0) mov.r/m64.r64[mem]
-andc hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] not.r/m64(2,1) mov.r/m64.r64(0,11) and.r/m64.r64(1,11)
-andc hot r3->13 r5->14 r6->15: mov.r/m64.r64(14,0) not.r/m64(2,0) mov.r/m64.r64(15,1) and.r/m64.r64(0,1) mov.r/m64.r64[mem]
+andc: mov.r64.r/m64[mem] mov.r64.r/m64[mem] andn.r64a.r64b.r/m64(2,1) mov.r/m64.r64[mem]
+andc hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] andn.r64a.r64b.r/m64(11,1)
+andc hot r3->13 r5->14 r6->15: andn.r64a.r64b.r/m64(0,15) mov.r/m64.r64[mem]
 orc: mov.r64.r/m64[mem] mov.r64.r/m64[mem] not.r/m64(2,1) or.r/m64.r64(1,0) mov.r/m64.r64[mem]
 orc hot r4->11 r3->12: mov.r64.r/m64[mem] mov.r64.r/m64[mem] not.r/m64(2,1) mov.r/m64.r64(0,11) or.r/m64.r64(1,11)
 orc hot r3->13 r5->14 r6->15: mov.r/m64.r64(14,0) not.r/m64(2,0) mov.r/m64.r64(15,1) or.r/m64.r64(0,1) mov.r/m64.r64[mem]

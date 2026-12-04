@@ -154,8 +154,11 @@
                 (multiple-value-bind (dc dp) (cover dexpr kind nil memo)
                   (when (and dc (or (null best-c) (< dc best-c)))
                     (setq best-c dc best-p dp))))
-              (dolist (cand (p2-feg-candidates dexpr))
-                (multiple-value-bind (fc fp) (cover cand kind nil memo)
+              ;; A register's write is its expression wrapped to 64 bits, which SIMP drops
+              ;; once it is redundant: the e-graph rewrites only wrapped regions, so it is
+              ;; given the wrap back, and each candidate is simplified as EXPR was.
+              (dolist (cand (p2-feg-candidates (if store dexpr `(wrap 64 ,dexpr))))
+                (multiple-value-bind (fc fp) (cover (static-split (simp cand)) kind nil memo)
                   (when (and fc (or (null best-c) (< fc best-c)))
                     (setq best-c fc best-p fp))))))
           (values best-c best-p)))))
