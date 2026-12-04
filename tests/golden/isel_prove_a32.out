@@ -15,23 +15,32 @@ cond 13: proved
 a32 conditions -> x86-64: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
 add-i-a1: proved
 add-i-a1/2: proved
+add-i-a1/3: proved
+add-i-a1/4: proved
 cmp-i-a1: proved
+cmp-i-a1/2: proved
 mov-r-a1: proved
 mov-r-a1/2: proved
+mov-r-a1/3: proved
+mov-r-a1/4: proved
 ldr-i-a1: proved
 ldr-i-a1/2: proved
 ldr-i-a1/3: proved
+ldr-i-a1/4: proved
 b-a1: proved
 bl-i-a1: proved
 bx-a1: proved
+bx-a1/2: proved
 add-i-t3: proved
 add-i-t3/2: proved
 cmp-i-t2: proved
 mov-i-t2: proved
 mov-i-t2/2: proved
 ldr-i-t3: proved
+ldr-i-t3/2: proved
 ldr-i-t4: proved
 ldr-i-t4/2: proved
+str-i-t3: proved
 b-t4: proved
 b-t4/2: proved
 bl-i-t1: proved
@@ -53,7 +62,11 @@ cmp-r-t1: proved
 add-r-t2: proved
 add-r-t2/2: proved
 add-r-t2/3: proved
+add-r-t2/4: proved
+add-r-t2/5: proved
+add-r-t2/6: proved
 cmp-r-t2: proved
+cmp-r-t2/2: proved
 add-sp-i-t1: proved
 add-sp-i-t2: proved
 sub-sp-i-t1: proved
@@ -67,6 +80,9 @@ mov-i-t1/2: proved
 mov-r-t1: proved
 mov-r-t1/2: proved
 mov-r-t1/3: proved
+mov-r-t1/4: proved
+mov-r-t1/5: proved
+mov-r-t1/6: proved
 mov-r-t2: proved
 lsl-i-t1: proved
 lsl-i-t1/2: proved
@@ -90,13 +106,14 @@ b-t2: proved
 b-t2/2: proved
 bx-t1: proved
 bx-t1/2: proved
+bx-t1/3: proved
+bx-t1/4: proved
 blx-r-t1: proved
 blx-r-t1/2: proved
-blx-r-t1/3: proved
 cbnz-t1: proved
 it-t1: proved
 it-t1/2: proved
 it-t1/3: proved
-a32 -> x86-64: 84 coverings, 84 proved, 0 refuted, 0 unknown, 0 unsupported
-a32 -> x86-64: 42 proved only under the variant's register numbers
+a32 -> x86-64: 101 coverings, 101 proved, 0 refuted, 0 unknown, 0 unsupported
+a32 -> x86-64: 52 proved only under the variant's register numbers
 [exit 0]

@@ -1,573 +1,655 @@
-ev67 -> ev67: 155 ev67 tiles (prices: the model's latency tables)
-addl [1001] (%1 addl (reg ra) (reg rb)) verified 50/50
-addl.i [1001] (%1 addl.i (reg ra) lit) verified 50/50
-addq [1001] (%1 addq (reg ra) (reg rb)) verified 50/50
-addq.i [1001] (%1 addq.i (reg ra) lit) verified 50/50
-subl [1001] (%1 subl (reg ra) (reg rb)) verified 50/50
-subl.i [1001] (%1 subl.i (reg ra) lit) verified 50/50
-subq [1001] (%1 subq (reg ra) (reg rb)) verified 50/50
-subq.i [1001] (%1 subq.i (reg ra) lit) verified 50/50
-s4addl [1001] (%1 s4addl (reg ra) (reg rb)) verified 50/50
-s4addl.i [1001] (%1 s4addl.i (reg ra) lit) verified 50/50
-s8addl [1001] (%1 s8addl (reg ra) (reg rb)) verified 50/50
-s8addl.i [1001] (%1 s8addl.i (reg ra) lit) verified 50/50
-s4subl [1001] (%1 s4subl (reg ra) (reg rb)) verified 50/50
-s4subl.i [1001] (%1 s4subl.i (reg ra) lit) verified 50/50
-s8subl [1001] (%1 s8subl (reg ra) (reg rb)) verified 50/50
-s8subl.i [1001] (%1 s8subl.i (reg ra) lit) verified 50/50
-s4addq [1001] (%1 s4addq (reg ra) (reg rb)) verified 50/50
-s4addq.i [1001] (%1 s4addq.i (reg ra) lit) verified 50/50
-s8addq [1001] (%1 s8addq (reg ra) (reg rb)) verified 50/50
-s8addq.i [1001] (%1 s8addq.i (reg ra) lit) verified 50/50
-s4subq [1001] (%1 s4subq (reg ra) (reg rb)) verified 50/50
-s4subq.i [1001] (%1 s4subq.i (reg ra) lit) verified 50/50
-s8subq [1001] (%1 s8subq (reg ra) (reg rb)) verified 50/50
-s8subq.i [1001] (%1 s8subq.i (reg ra) lit) verified 50/50
-addl/v [1001] (%1 addl (reg ra) (reg rb)) unless (= (add-overflow 32 (reg ra) (reg rb)) 1) verified 50/50
-addl/v.i [1001] (%1 addl.i (reg ra) lit) unless (= (add-overflow 32 (reg ra) lit) 1) verified 50/50
-addq/v [1001] (%1 addq (reg ra) (reg rb)) unless (= (add-overflow 64 (reg ra) (reg rb)) 1) verified 50/50
-addq/v.i [1001] (%1 addq.i (reg ra) lit) unless (= (add-overflow 64 (reg ra) lit) 1) verified 50/50
-subl/v [1001] (%1 subl (reg ra) (reg rb)) unless (= (sub-overflow 32 (reg ra) (reg rb)) 1) verified 50/50
-subl/v.i [1001] (%1 subl.i (reg ra) lit) unless (= (sub-overflow 32 (reg ra) lit) 1) verified 50/50
-subq/v [1001] (%1 subq (reg ra) (reg rb)) unless (= (sub-overflow 64 (reg ra) (reg rb)) 1) verified 50/50
-subq/v.i [1001] (%1 subq.i (reg ra) lit) unless (= (sub-overflow 64 (reg ra) lit) 1) verified 50/50
-mull [1007] (%1 mull (reg ra) (reg rb)) verified 50/50
-mull.i [1007] (%1 mull.i (reg ra) lit) verified 50/50
-mulq [1007] (%1 mulq (reg ra) (reg rb)) verified 50/50
-mulq.i [1007] (%1 mulq.i (reg ra) lit) verified 50/50
-umulh [1007] (%1 umulh (reg ra) (reg rb)) verified 50/50
-umulh.i [1007] (%1 umulh.i (reg ra) lit) verified 50/50
-mull/v [1007] (%1 mull (reg ra) (reg rb)) unless (/= (* (sext 32 (reg ra)) (sext 32 (reg rb))) (sext 32 (* (reg ra) (reg rb)))) verified 50/50
-mull/v.i [1007] (%1 mull.i (reg ra) lit) unless (/= (* (sext 32 (reg ra)) lit) (sext 32 (* (reg ra) lit))) verified 50/50
-mulq/v [1007] (%1 mulq (reg ra) (reg rb)) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) (sext 64 (reg rb))) -64)) (if (= (bit-at (wrap 64 (* (reg ra) (reg rb))) 63) 1) (ones 64) 0)) verified 50/50
-mulq/v.i [1007] (%1 mulq.i (reg ra) lit) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) lit) -64)) (if (= (bit-at (wrap 64 (* (reg ra) lit)) 63) 1) (ones 64) 0)) verified 50/50
-cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) verified 50/50
-cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) verified 50/50
-cmplt [1001] (%1 cmplt (reg ra) (reg rb)) verified 50/50
-cmplt.i [1001] (%1 cmplt.i (reg ra) lit) verified 50/50
-cmple [1001] (%1 cmple (reg ra) (reg rb)) verified 50/50
-cmple.i [1001] (%1 cmple.i (reg ra) lit) verified 50/50
-cmpult [1001] (%1 cmpult (reg ra) (reg rb)) verified 50/50
-cmpult.i [1001] (%1 cmpult.i (reg ra) lit) verified 50/50
-cmpule [1001] (%1 cmpule (reg ra) (reg rb)) verified 50/50
-cmpule.i [1001] (%1 cmpule.i (reg ra) lit) verified 50/50
-cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) verified 50/50
-cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) verified 50/50
-and [1001] (%1 and (reg ra) (reg rb)) verified 50/50
-and.i [1001] (%1 and.i (reg ra) lit) verified 50/50
-andnot [1001] (%1 andnot (reg ra) (reg rb)) verified 50/50
-andnot.i [1001] (%1 andnot.i (reg ra) lit) verified 50/50
-or [1001] (%1 or (reg ra) (reg rb)) verified 50/50
-or.i [1001] (%1 or.i (reg ra) lit) verified 50/50
-ornot [1001] (%1 ornot (reg ra) (reg rb)) verified 50/50
-ornot.i [1001] (%1 ornot.i (reg ra) lit) verified 50/50
-xor [1001] (%1 xor (reg ra) (reg rb)) verified 50/50
-xor.i [1001] (%1 xor.i (reg ra) lit) verified 50/50
-eqv [1001] (%1 eqv (reg ra) (reg rb)) verified 50/50
-eqv.i [1001] (%1 eqv.i (reg ra) lit) verified 50/50
-cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) verified 50/50
-cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) verified 50/50
-cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) verified 50/50
-cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) verified 50/50
-cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) verified 50/50
-cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) verified 50/50
-cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) verified 50/50
-sll [1001] (%1 sll (reg ra) (reg rb)) verified 50/50
-sll.i [1001] (%1 sll.i (reg ra) lit) verified 50/50
-srl [1001] (%1 srl (reg ra) (reg rb)) verified 50/50
-srl.i [1001] (%1 srl.i (reg ra) lit) verified 50/50
-sra [1001] (%1 sra (reg ra) (reg rb)) verified 50/50
-sra.i [1001] (%1 sra.i (reg ra) lit) verified 50/50
-amask [1001] (%1 amask (reg rb)) verified 50/50
-amask.i [1001] (%1 amask.i lit) verified 50/50
-implver [1001] (%1 implver) verified 50/50
-lda [1001] (%1 lda (reg rb) disp) verified 50/50
-ldah [1001] (%1 ldah (reg rb) disp) verified 50/50
-ldl [1005] (%1 ldl (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
-ldq [1005] (%1 ldq (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
-ldq_u [1003] (%1 ldq_u (reg rb) disp) verified 50/50
+ev67 -> ev67: 179 ev67 tiles (prices: the model's latency tables)
+addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addq.i [1001] (%1 addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+subl [1001] (%1 subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subl.i [1001] (%1 subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+subq [1001] (%1 subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subq.i [1001] (%1 subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addl [1001] (%1 s4addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addl.i [1001] (%1 s4addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addl [1001] (%1 s8addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addl.i [1001] (%1 s8addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subl [1001] (%1 s4subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subl.i [1001] (%1 s4subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subl [1001] (%1 s8subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subl.i [1001] (%1 s8subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addq [1001] (%1 s4addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addq.i [1001] (%1 s4addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addq [1001] (%1 s8addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addq.i [1001] (%1 s8addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subq [1001] (%1 s4subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subq.i [1001] (%1 s4subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subq [1001] (%1 s8subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subq.i [1001] (%1 s8subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+addl/v [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) unless (= (add-overflow 32 (reg ra) (reg rb)) 1) verified 50/50
+addl/v.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) unless (= (add-overflow 32 (reg ra) lit) 1) verified 50/50
+addq/v [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) unless (= (add-overflow 64 (reg ra) (reg rb)) 1) verified 50/50
+addq/v.i [1001] (%1 addq.i (reg ra) lit) when (/= rc 31) unless (= (add-overflow 64 (reg ra) lit) 1) verified 50/50
+subl/v [1001] (%1 subl (reg ra) (reg rb)) when (/= rc 31) unless (= (sub-overflow 32 (reg ra) (reg rb)) 1) verified 50/50
+subl/v.i [1001] (%1 subl.i (reg ra) lit) when (/= rc 31) unless (= (sub-overflow 32 (reg ra) lit) 1) verified 50/50
+subq/v [1001] (%1 subq (reg ra) (reg rb)) when (/= rc 31) unless (= (sub-overflow 64 (reg ra) (reg rb)) 1) verified 50/50
+subq/v.i [1001] (%1 subq.i (reg ra) lit) when (/= rc 31) unless (= (sub-overflow 64 (reg ra) lit) 1) verified 50/50
+mull [1007] (%1 mull (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mull.i [1007] (%1 mull.i (reg ra) lit) when (/= rc 31) verified 50/50
+mulq [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mulq.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) verified 50/50
+umulh [1007] (%1 umulh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+umulh.i [1007] (%1 umulh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mull/v [1007] (%1 mull (reg ra) (reg rb)) when (/= rc 31) unless (/= (* (sext 32 (reg ra)) (sext 32 (reg rb))) (sext 32 (* (reg ra) (reg rb)))) verified 50/50
+mull/v.i [1007] (%1 mull.i (reg ra) lit) when (/= rc 31) unless (/= (* (sext 32 (reg ra)) lit) (sext 32 (* (reg ra) lit))) verified 50/50
+mulq/v [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) (sext 64 (reg rb))) -64)) (if (= (bit-at (wrap 64 (* (reg ra) (reg rb))) 63) 1) (ones 64) 0)) verified 50/50
+mulq/v.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) lit) -64)) (if (= (bit-at (wrap 64 (* (reg ra) lit)) 63) 1) (ones 64) 0)) verified 50/50
+cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmplt [1001] (%1 cmplt (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmplt.i [1001] (%1 cmplt.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmple [1001] (%1 cmple (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmple.i [1001] (%1 cmple.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpult [1001] (%1 cmpult (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpult.i [1001] (%1 cmpult.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpule [1001] (%1 cmpule (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpule.i [1001] (%1 cmpule.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) when (/= rc 31) verified 50/50
+and [1001] (%1 and (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+and.i [1001] (%1 and.i (reg ra) lit) when (/= rc 31) verified 50/50
+andnot [1001] (%1 andnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+andnot.i [1001] (%1 andnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+or [1001] (%1 or (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+or.i [1001] (%1 or.i (reg ra) lit) when (/= rc 31) verified 50/50
+ornot [1001] (%1 ornot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+ornot.i [1001] (%1 ornot.i (reg ra) lit) when (/= rc 31) verified 50/50
+xor [1001] (%1 xor (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+xor.i [1001] (%1 xor.i (reg ra) lit) when (/= rc 31) verified 50/50
+eqv [1001] (%1 eqv (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+eqv.i [1001] (%1 eqv.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+sll [1001] (%1 sll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sll.i [1001] (%1 sll.i (reg ra) lit) when (/= rc 31) verified 50/50
+srl [1001] (%1 srl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
+sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
+amask [1001] (%1 amask (reg rb)) when (/= rc 31) verified 50/50
+amask.i [1001] (%1 amask.i lit) when (/= rc 31) verified 50/50
+implver [1001] (%1 implver) when (/= rc 31) verified 50/50
+lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
+ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
+ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldq [1005] (%1 ldq (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+ldq_u [1003] (%1 ldq_u (reg rb) disp) when (/= ra 31) verified 50/50
 stl [1003] (%1 stl (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 stq [1003] (%1 stq (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 stq_u [1003] (%1 stq_u (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (logandc2 (wrap 64 (+ (reg rb) (sext 16 disp))) 7)) 7) 0) lock not covered verified 50/50
-ldbu [1003] (%1 ldbu (reg rb) disp) verified 50/50
-ldwu [1005] (%1 ldwu (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) verified 50/50
+ldbu [1003] (%1 ldbu (reg rb) disp) when (/= ra 31) verified 50/50
+ldwu [1005] (%1 ldwu (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) verified 50/50
 stb [1001] (%1 stb (reg ra) (reg rb) disp) lock not covered verified 50/50
 stw [1003] (%1 stw (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) lock not covered verified 50/50
-extbl [1001] (%1 extbl (reg ra) (reg rb)) verified 50/50
-extbl.i [1001] (%1 extbl.i (reg ra) lit) verified 50/50
-insbl [1001] (%1 insbl (reg ra) (reg rb)) verified 50/50
-insbl.i [1001] (%1 insbl.i (reg ra) lit) verified 50/50
-mskbl [1001] (%1 mskbl (reg ra) (reg rb)) verified 50/50
-mskbl.i [1001] (%1 mskbl.i (reg ra) lit) verified 50/50
-extwl [1001] (%1 extwl (reg ra) (reg rb)) verified 50/50
-extwl.i [1001] (%1 extwl.i (reg ra) lit) verified 50/50
-extwh [1001] (%1 extwh (reg ra) (reg rb)) verified 50/50
-extwh.i [1001] (%1 extwh.i (reg ra) lit) verified 50/50
-inswl [1001] (%1 inswl (reg ra) (reg rb)) verified 50/50
-inswl.i [1001] (%1 inswl.i (reg ra) lit) verified 50/50
-inswh [1001] (%1 inswh (reg ra) (reg rb)) verified 50/50
-inswh.i [1001] (%1 inswh.i (reg ra) lit) verified 50/50
-mskwl [1001] (%1 mskwl (reg ra) (reg rb)) verified 50/50
-mskwl.i [1001] (%1 mskwl.i (reg ra) lit) verified 50/50
-mskwh [1001] (%1 mskwh (reg ra) (reg rb)) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) verified 50/50
-extll [1001] (%1 extll (reg ra) (reg rb)) verified 50/50
-extll.i [1001] (%1 extll.i (reg ra) lit) verified 50/50
-extlh [1001] (%1 extlh (reg ra) (reg rb)) verified 50/50
-extlh.i [1001] (%1 extlh.i (reg ra) lit) verified 50/50
-insll [1001] (%1 insll (reg ra) (reg rb)) verified 50/50
-insll.i [1001] (%1 insll.i (reg ra) lit) verified 50/50
-inslh [1001] (%1 inslh (reg ra) (reg rb)) verified 50/50
-inslh.i [1001] (%1 inslh.i (reg ra) lit) verified 50/50
-mskll [1001] (%1 mskll (reg ra) (reg rb)) verified 50/50
-mskll.i [1001] (%1 mskll.i (reg ra) lit) verified 50/50
-msklh [1001] (%1 msklh (reg ra) (reg rb)) verified 50/50
-msklh.i [1001] (%1 msklh.i (reg ra) lit) verified 50/50
-extql [1001] (%1 extql (reg ra) (reg rb)) verified 50/50
-extql.i [1001] (%1 extql.i (reg ra) lit) verified 50/50
-extqh [1001] (%1 extqh (reg ra) (reg rb)) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) verified 50/50
-insql [1001] (%1 insql (reg ra) (reg rb)) verified 50/50
-insql.i [1001] (%1 insql.i (reg ra) lit) verified 50/50
-insqh [1001] (%1 insqh (reg ra) (reg rb)) verified 50/50
-insqh.i [1001] (%1 insqh.i (reg ra) lit) verified 50/50
-mskql [1001] (%1 mskql (reg ra) (reg rb)) verified 50/50
-mskql.i [1001] (%1 mskql.i (reg ra) lit) verified 50/50
-mskqh [1001] (%1 mskqh (reg ra) (reg rb)) verified 50/50
-mskqh.i [1001] (%1 mskqh.i (reg ra) lit) verified 50/50
-zap [1001] (%1 zap (reg ra) (reg rb)) verified 50/50
-zap.i [1001] (%1 zap.i (reg ra) lit) verified 50/50
-zapnot [1001] (%1 zapnot (reg ra) (reg rb)) verified 50/50
-zapnot.i [1001] (%1 zapnot.i (reg ra) lit) verified 50/50
-sextb [1001] (%1 sextb (reg rb)) verified 50/50
-sextw [1001] (%1 sextw (reg rb)) verified 50/50
-ctpop [1003] (%1 ctpop (reg rb)) verified 50/50
-ctlz [1003] (%1 ctlz (reg rb)) verified 50/50
-cttz [1003] (%1 cttz (reg rb)) verified 50/50
-perr [1003] (%1 perr (reg ra) (reg rb)) verified 50/50
-ev67: 155 instructions with one register result or a store, 155 covered
+extbl [1001] (%1 extbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extbl.i [1001] (%1 extbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+insbl [1001] (%1 insbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insbl.i [1001] (%1 insbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskbl [1001] (%1 mskbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskbl.i [1001] (%1 mskbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwl [1001] (%1 extwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwl.i [1001] (%1 extwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwh [1001] (%1 extwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwh.i [1001] (%1 extwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswl [1001] (%1 inswl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswl.i [1001] (%1 inswl.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswh [1001] (%1 inswh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
+extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extlh.i [1001] (%1 extlh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insll [1001] (%1 insll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insll.i [1001] (%1 insll.i (reg ra) lit) when (/= rc 31) verified 50/50
+inslh [1001] (%1 inslh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inslh.i [1001] (%1 inslh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskll [1001] (%1 mskll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskll.i [1001] (%1 mskll.i (reg ra) lit) when (/= rc 31) verified 50/50
+msklh [1001] (%1 msklh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
+insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insqh.i [1001] (%1 insqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskql [1001] (%1 mskql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskql.i [1001] (%1 mskql.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskqh [1001] (%1 mskqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskqh.i [1001] (%1 mskqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+zap [1001] (%1 zap (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zap.i [1001] (%1 zap.i (reg ra) lit) when (/= rc 31) verified 50/50
+zapnot [1001] (%1 zapnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zapnot.i [1001] (%1 zapnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+sextb [1001] (%1 sextb (reg rb)) when (/= rc 31) verified 50/50
+sextw [1001] (%1 sextw (reg rb)) when (/= rc 31) verified 50/50
+ctpop [1003] (%1 ctpop (reg rb)) when (/= rc 31) verified 50/50
+ctlz [1003] (%1 ctlz (reg rb)) when (/= rc 31) verified 50/50
+cttz [1003] (%1 cttz (reg rb)) when (/= rc 31) verified 50/50
+perr [1003] (%1 perr (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
+cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpysn [1004] (%1 cpysn (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpyse [1004] (%1 cpyse (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+fcmoveq [1004] (%1 fcmoveq (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovne [1004] (%1 fcmovne (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovlt [1004] (%1 fcmovlt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovge [1004] (%1 fcmovge (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovle [1004] (%1 fcmovle (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovgt [1004] (%1 fcmovgt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+mf_fpcr [1004] (%1 mf_fpcr) when (/= fa 31) verified 50/50
+lds [1005] (%1 lds (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldt [1005] (%1 ldt (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+sts [1003] (%1 sts (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+stt [1003] (%1 stt (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+itofs [1004] (%1 itofs (reg ra)) when (/= fc 31) verified 50/50
+itoft [1004] (%1 itoft (reg ra)) when (/= fc 31) verified 50/50
+ftois [1003] (%1 ftois (rf f fa)) when (/= rc 31) verified 50/50
+ftoit [1003] (%1 ftoit (rf f fa)) when (/= rc 31) verified 50/50
+ldf [1005] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+itoff [1004] (%1 itoff (reg ra)) when (/= fc 31) verified 50/50
+ev67: 179 instructions with one register result or a store, 179 covered
 not covered:
-430 others: no result to cover (floating point, control flow, other state)
-ev4 -> ev67: 155 ev67 tiles (prices: the model's latency tables)
-addl [1001] (%1 addl (reg ra) (reg rb)) verified 50/50
-addl.i [1001] (%1 addl.i (reg ra) lit) verified 50/50
-addq [1001] (%1 addq (reg ra) (reg rb)) verified 50/50
-addq.i [1001] (%1 addq.i (reg ra) lit) verified 50/50
-subl [1001] (%1 subl (reg ra) (reg rb)) verified 50/50
-subl.i [1001] (%1 subl.i (reg ra) lit) verified 50/50
-subq [1001] (%1 subq (reg ra) (reg rb)) verified 50/50
-subq.i [1001] (%1 subq.i (reg ra) lit) verified 50/50
-s4addl [1001] (%1 s4addl (reg ra) (reg rb)) verified 50/50
-s4addl.i [1001] (%1 s4addl.i (reg ra) lit) verified 50/50
-s8addl [1001] (%1 s8addl (reg ra) (reg rb)) verified 50/50
-s8addl.i [1001] (%1 s8addl.i (reg ra) lit) verified 50/50
-s4subl [1001] (%1 s4subl (reg ra) (reg rb)) verified 50/50
-s4subl.i [1001] (%1 s4subl.i (reg ra) lit) verified 50/50
-s8subl [1001] (%1 s8subl (reg ra) (reg rb)) verified 50/50
-s8subl.i [1001] (%1 s8subl.i (reg ra) lit) verified 50/50
-s4addq [1001] (%1 s4addq (reg ra) (reg rb)) verified 50/50
-s4addq.i [1001] (%1 s4addq.i (reg ra) lit) verified 50/50
-s8addq [1001] (%1 s8addq (reg ra) (reg rb)) verified 50/50
-s8addq.i [1001] (%1 s8addq.i (reg ra) lit) verified 50/50
-s4subq [1001] (%1 s4subq (reg ra) (reg rb)) verified 50/50
-s4subq.i [1001] (%1 s4subq.i (reg ra) lit) verified 50/50
-s8subq [1001] (%1 s8subq (reg ra) (reg rb)) verified 50/50
-s8subq.i [1001] (%1 s8subq.i (reg ra) lit) verified 50/50
-mull [1007] (%1 mull (reg ra) (reg rb)) verified 50/50
-mull.i [1007] (%1 mull.i (reg ra) lit) verified 50/50
-mulq [1007] (%1 mulq (reg ra) (reg rb)) verified 50/50
-mulq.i [1007] (%1 mulq.i (reg ra) lit) verified 50/50
-umulh [1007] (%1 umulh (reg ra) (reg rb)) verified 50/50
-umulh.i [1007] (%1 umulh.i (reg ra) lit) verified 50/50
-cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) verified 50/50
-cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) verified 50/50
-cmplt [1001] (%1 cmplt (reg ra) (reg rb)) verified 50/50
-cmplt.i [1001] (%1 cmplt.i (reg ra) lit) verified 50/50
-cmple [1001] (%1 cmple (reg ra) (reg rb)) verified 50/50
-cmple.i [1001] (%1 cmple.i (reg ra) lit) verified 50/50
-cmpult [1001] (%1 cmpult (reg ra) (reg rb)) verified 50/50
-cmpult.i [1001] (%1 cmpult.i (reg ra) lit) verified 50/50
-cmpule [1001] (%1 cmpule (reg ra) (reg rb)) verified 50/50
-cmpule.i [1001] (%1 cmpule.i (reg ra) lit) verified 50/50
-cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) verified 50/50
-cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) verified 50/50
-and [1001] (%1 and (reg ra) (reg rb)) verified 50/50
-and.i [1001] (%1 and.i (reg ra) lit) verified 50/50
-andnot [1001] (%1 andnot (reg ra) (reg rb)) verified 50/50
-andnot.i [1001] (%1 andnot.i (reg ra) lit) verified 50/50
-or [1001] (%1 or (reg ra) (reg rb)) verified 50/50
-or.i [1001] (%1 or.i (reg ra) lit) verified 50/50
-ornot [1001] (%1 ornot (reg ra) (reg rb)) verified 50/50
-ornot.i [1001] (%1 ornot.i (reg ra) lit) verified 50/50
-xor [1001] (%1 xor (reg ra) (reg rb)) verified 50/50
-xor.i [1001] (%1 xor.i (reg ra) lit) verified 50/50
-eqv [1001] (%1 eqv (reg ra) (reg rb)) verified 50/50
-eqv.i [1001] (%1 eqv.i (reg ra) lit) verified 50/50
-cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) verified 50/50
-cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) verified 50/50
-cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) verified 50/50
-cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) verified 50/50
-cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) verified 50/50
-cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) verified 50/50
-cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) verified 50/50
-sll [1001] (%1 sll (reg ra) (reg rb)) verified 50/50
-sll.i [1001] (%1 sll.i (reg ra) lit) verified 50/50
-srl [1001] (%1 srl (reg ra) (reg rb)) verified 50/50
-srl.i [1001] (%1 srl.i (reg ra) lit) verified 50/50
-sra [1001] (%1 sra (reg ra) (reg rb)) verified 50/50
-sra.i [1001] (%1 sra.i (reg ra) lit) verified 50/50
-amask [1001] (%1 andnot.i (reg rb) 0) verified 50/50
-lda [1001] (%1 lda (reg rb) disp) verified 50/50
-ldah [1001] (%1 ldah (reg rb) disp) verified 50/50
-ldl [1005] (%1 ldl (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
-ldq [1005] (%1 ldq (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
-ldq_u [1003] (%1 ldq_u (reg rb) disp) verified 50/50
+406 others: no result to cover (control flow, other state, a trap held in the shadow)
+ev4 -> ev67: 179 ev67 tiles (prices: the model's latency tables)
+addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addq.i [1001] (%1 addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+subl [1001] (%1 subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subl.i [1001] (%1 subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+subq [1001] (%1 subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subq.i [1001] (%1 subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addl [1001] (%1 s4addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addl.i [1001] (%1 s4addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addl [1001] (%1 s8addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addl.i [1001] (%1 s8addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subl [1001] (%1 s4subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subl.i [1001] (%1 s4subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subl [1001] (%1 s8subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subl.i [1001] (%1 s8subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addq [1001] (%1 s4addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addq.i [1001] (%1 s4addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addq [1001] (%1 s8addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addq.i [1001] (%1 s8addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subq [1001] (%1 s4subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subq.i [1001] (%1 s4subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subq [1001] (%1 s8subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subq.i [1001] (%1 s8subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+mull [1007] (%1 mull (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mull.i [1007] (%1 mull.i (reg ra) lit) when (/= rc 31) verified 50/50
+mulq [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mulq.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) verified 50/50
+umulh [1007] (%1 umulh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+umulh.i [1007] (%1 umulh.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmplt [1001] (%1 cmplt (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmplt.i [1001] (%1 cmplt.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmple [1001] (%1 cmple (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmple.i [1001] (%1 cmple.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpult [1001] (%1 cmpult (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpult.i [1001] (%1 cmpult.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpule [1001] (%1 cmpule (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpule.i [1001] (%1 cmpule.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) when (/= rc 31) verified 50/50
+and [1001] (%1 and (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+and.i [1001] (%1 and.i (reg ra) lit) when (/= rc 31) verified 50/50
+andnot [1001] (%1 andnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+andnot.i [1001] (%1 andnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+or [1001] (%1 or (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+or.i [1001] (%1 or.i (reg ra) lit) when (/= rc 31) verified 50/50
+ornot [1001] (%1 ornot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+ornot.i [1001] (%1 ornot.i (reg ra) lit) when (/= rc 31) verified 50/50
+xor [1001] (%1 xor (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+xor.i [1001] (%1 xor.i (reg ra) lit) when (/= rc 31) verified 50/50
+eqv [1001] (%1 eqv (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+eqv.i [1001] (%1 eqv.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+sll [1001] (%1 sll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sll.i [1001] (%1 sll.i (reg ra) lit) when (/= rc 31) verified 50/50
+srl [1001] (%1 srl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
+sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
+amask [1001] (%1 andnot.i (reg rb) 0) when (/= rc 31) verified 50/50
+lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
+ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
+ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldq [1005] (%1 ldq (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+ldq_u [1003] (%1 ldq_u (reg rb) disp) when (/= ra 31) verified 50/50
 stl [1003] (%1 stl (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 stq [1003] (%1 stq (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 stq_u [1003] (%1 stq_u (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (logandc2 (wrap 64 (+ (reg rb) (sext 16 disp))) 7)) 7) 0) lock not covered verified 50/50
-extbl [1001] (%1 extbl (reg ra) (reg rb)) verified 50/50
-extbl.i [1001] (%1 extbl.i (reg ra) lit) verified 50/50
-insbl [1001] (%1 insbl (reg ra) (reg rb)) verified 50/50
-insbl.i [1001] (%1 insbl.i (reg ra) lit) verified 50/50
-mskbl [1001] (%1 mskbl (reg ra) (reg rb)) verified 50/50
-mskbl.i [1001] (%1 mskbl.i (reg ra) lit) verified 50/50
-extwl [1001] (%1 extwl (reg ra) (reg rb)) verified 50/50
-extwl.i [1001] (%1 extwl.i (reg ra) lit) verified 50/50
-extwh [1001] (%1 extwh (reg ra) (reg rb)) verified 50/50
-extwh.i [1001] (%1 extwh.i (reg ra) lit) verified 50/50
-inswl [1001] (%1 inswl (reg ra) (reg rb)) verified 50/50
-inswl.i [1001] (%1 inswl.i (reg ra) lit) verified 50/50
-inswh [1001] (%1 inswh (reg ra) (reg rb)) verified 50/50
-inswh.i [1001] (%1 inswh.i (reg ra) lit) verified 50/50
-mskwl [1001] (%1 mskwl (reg ra) (reg rb)) verified 50/50
-mskwl.i [1001] (%1 mskwl.i (reg ra) lit) verified 50/50
-mskwh [1001] (%1 mskwh (reg ra) (reg rb)) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) verified 50/50
-extll [1001] (%1 extll (reg ra) (reg rb)) verified 50/50
-extll.i [1001] (%1 extll.i (reg ra) lit) verified 50/50
-extlh [1001] (%1 extlh (reg ra) (reg rb)) verified 50/50
-extlh.i [1001] (%1 extlh.i (reg ra) lit) verified 50/50
-insll [1001] (%1 insll (reg ra) (reg rb)) verified 50/50
-insll.i [1001] (%1 insll.i (reg ra) lit) verified 50/50
-inslh [1001] (%1 inslh (reg ra) (reg rb)) verified 50/50
-inslh.i [1001] (%1 inslh.i (reg ra) lit) verified 50/50
-mskll [1001] (%1 mskll (reg ra) (reg rb)) verified 50/50
-mskll.i [1001] (%1 mskll.i (reg ra) lit) verified 50/50
-msklh [1001] (%1 msklh (reg ra) (reg rb)) verified 50/50
-msklh.i [1001] (%1 msklh.i (reg ra) lit) verified 50/50
-extql [1001] (%1 extql (reg ra) (reg rb)) verified 50/50
-extql.i [1001] (%1 extql.i (reg ra) lit) verified 50/50
-extqh [1001] (%1 extqh (reg ra) (reg rb)) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) verified 50/50
-insql [1001] (%1 insql (reg ra) (reg rb)) verified 50/50
-insql.i [1001] (%1 insql.i (reg ra) lit) verified 50/50
-insqh [1001] (%1 insqh (reg ra) (reg rb)) verified 50/50
-insqh.i [1001] (%1 insqh.i (reg ra) lit) verified 50/50
-mskql [1001] (%1 mskql (reg ra) (reg rb)) verified 50/50
-mskql.i [1001] (%1 mskql.i (reg ra) lit) verified 50/50
-mskqh [1001] (%1 mskqh (reg ra) (reg rb)) verified 50/50
-mskqh.i [1001] (%1 mskqh.i (reg ra) lit) verified 50/50
-zap [1001] (%1 zap (reg ra) (reg rb)) verified 50/50
-zap.i [1001] (%1 zap.i (reg ra) lit) verified 50/50
-zapnot [1001] (%1 zapnot (reg ra) (reg rb)) verified 50/50
-zapnot.i [1001] (%1 zapnot.i (reg ra) lit) verified 50/50
-ev4: 133 instructions with one register result or a store, 131 covered
-not covered: amask.i implver
-369 others: no result to cover (floating point, control flow, other state)
-ev56 -> ev67: 155 ev67 tiles (prices: the model's latency tables)
-addl [1001] (%1 addl (reg ra) (reg rb)) verified 50/50
-addl.i [1001] (%1 addl.i (reg ra) lit) verified 50/50
-addq [1001] (%1 addq (reg ra) (reg rb)) verified 50/50
-addq.i [1001] (%1 addq.i (reg ra) lit) verified 50/50
-subl [1001] (%1 subl (reg ra) (reg rb)) verified 50/50
-subl.i [1001] (%1 subl.i (reg ra) lit) verified 50/50
-subq [1001] (%1 subq (reg ra) (reg rb)) verified 50/50
-subq.i [1001] (%1 subq.i (reg ra) lit) verified 50/50
-s4addl [1001] (%1 s4addl (reg ra) (reg rb)) verified 50/50
-s4addl.i [1001] (%1 s4addl.i (reg ra) lit) verified 50/50
-s8addl [1001] (%1 s8addl (reg ra) (reg rb)) verified 50/50
-s8addl.i [1001] (%1 s8addl.i (reg ra) lit) verified 50/50
-s4subl [1001] (%1 s4subl (reg ra) (reg rb)) verified 50/50
-s4subl.i [1001] (%1 s4subl.i (reg ra) lit) verified 50/50
-s8subl [1001] (%1 s8subl (reg ra) (reg rb)) verified 50/50
-s8subl.i [1001] (%1 s8subl.i (reg ra) lit) verified 50/50
-s4addq [1001] (%1 s4addq (reg ra) (reg rb)) verified 50/50
-s4addq.i [1001] (%1 s4addq.i (reg ra) lit) verified 50/50
-s8addq [1001] (%1 s8addq (reg ra) (reg rb)) verified 50/50
-s8addq.i [1001] (%1 s8addq.i (reg ra) lit) verified 50/50
-s4subq [1001] (%1 s4subq (reg ra) (reg rb)) verified 50/50
-s4subq.i [1001] (%1 s4subq.i (reg ra) lit) verified 50/50
-s8subq [1001] (%1 s8subq (reg ra) (reg rb)) verified 50/50
-s8subq.i [1001] (%1 s8subq.i (reg ra) lit) verified 50/50
-mull [1007] (%1 mull (reg ra) (reg rb)) verified 50/50
-mull.i [1007] (%1 mull.i (reg ra) lit) verified 50/50
-mulq [1007] (%1 mulq (reg ra) (reg rb)) verified 50/50
-mulq.i [1007] (%1 mulq.i (reg ra) lit) verified 50/50
-umulh [1007] (%1 umulh (reg ra) (reg rb)) verified 50/50
-umulh.i [1007] (%1 umulh.i (reg ra) lit) verified 50/50
-cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) verified 50/50
-cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) verified 50/50
-cmplt [1001] (%1 cmplt (reg ra) (reg rb)) verified 50/50
-cmplt.i [1001] (%1 cmplt.i (reg ra) lit) verified 50/50
-cmple [1001] (%1 cmple (reg ra) (reg rb)) verified 50/50
-cmple.i [1001] (%1 cmple.i (reg ra) lit) verified 50/50
-cmpult [1001] (%1 cmpult (reg ra) (reg rb)) verified 50/50
-cmpult.i [1001] (%1 cmpult.i (reg ra) lit) verified 50/50
-cmpule [1001] (%1 cmpule (reg ra) (reg rb)) verified 50/50
-cmpule.i [1001] (%1 cmpule.i (reg ra) lit) verified 50/50
-cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) verified 50/50
-cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) verified 50/50
-and [1001] (%1 and (reg ra) (reg rb)) verified 50/50
-and.i [1001] (%1 and.i (reg ra) lit) verified 50/50
-andnot [1001] (%1 andnot (reg ra) (reg rb)) verified 50/50
-andnot.i [1001] (%1 andnot.i (reg ra) lit) verified 50/50
-or [1001] (%1 or (reg ra) (reg rb)) verified 50/50
-or.i [1001] (%1 or.i (reg ra) lit) verified 50/50
-ornot [1001] (%1 ornot (reg ra) (reg rb)) verified 50/50
-ornot.i [1001] (%1 ornot.i (reg ra) lit) verified 50/50
-xor [1001] (%1 xor (reg ra) (reg rb)) verified 50/50
-xor.i [1001] (%1 xor.i (reg ra) lit) verified 50/50
-eqv [1001] (%1 eqv (reg ra) (reg rb)) verified 50/50
-eqv.i [1001] (%1 eqv.i (reg ra) lit) verified 50/50
-cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) verified 50/50
-cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) verified 50/50
-cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) verified 50/50
-cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) verified 50/50
-cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) verified 50/50
-cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) verified 50/50
-cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) verified 50/50
-sll [1001] (%1 sll (reg ra) (reg rb)) verified 50/50
-sll.i [1001] (%1 sll.i (reg ra) lit) verified 50/50
-srl [1001] (%1 srl (reg ra) (reg rb)) verified 50/50
-srl.i [1001] (%1 srl.i (reg ra) lit) verified 50/50
-sra [1001] (%1 sra (reg ra) (reg rb)) verified 50/50
-sra.i [1001] (%1 sra.i (reg ra) lit) verified 50/50
-amask [1001] (%1 andnot.i (reg rb) 1) verified 50/50
-lda [1001] (%1 lda (reg rb) disp) verified 50/50
-ldah [1001] (%1 ldah (reg rb) disp) verified 50/50
-ldl [1005] (%1 ldl (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
-ldq [1005] (%1 ldq (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
-ldq_u [1003] (%1 ldq_u (reg rb) disp) verified 50/50
+extbl [1001] (%1 extbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extbl.i [1001] (%1 extbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+insbl [1001] (%1 insbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insbl.i [1001] (%1 insbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskbl [1001] (%1 mskbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskbl.i [1001] (%1 mskbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwl [1001] (%1 extwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwl.i [1001] (%1 extwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwh [1001] (%1 extwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwh.i [1001] (%1 extwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswl [1001] (%1 inswl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswl.i [1001] (%1 inswl.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswh [1001] (%1 inswh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
+extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extlh.i [1001] (%1 extlh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insll [1001] (%1 insll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insll.i [1001] (%1 insll.i (reg ra) lit) when (/= rc 31) verified 50/50
+inslh [1001] (%1 inslh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inslh.i [1001] (%1 inslh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskll [1001] (%1 mskll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskll.i [1001] (%1 mskll.i (reg ra) lit) when (/= rc 31) verified 50/50
+msklh [1001] (%1 msklh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
+insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insqh.i [1001] (%1 insqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskql [1001] (%1 mskql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskql.i [1001] (%1 mskql.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskqh [1001] (%1 mskqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskqh.i [1001] (%1 mskqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+zap [1001] (%1 zap (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zap.i [1001] (%1 zap.i (reg ra) lit) when (/= rc 31) verified 50/50
+zapnot [1001] (%1 zapnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zapnot.i [1001] (%1 zapnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
+cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpysn [1004] (%1 cpysn (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpyse [1004] (%1 cpyse (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+fcmoveq [1004] (%1 fcmoveq (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovne [1004] (%1 fcmovne (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovlt [1004] (%1 fcmovlt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovge [1004] (%1 fcmovge (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovle [1004] (%1 fcmovle (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovgt [1004] (%1 fcmovgt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+mf_fpcr [1004] (%1 mf_fpcr) when (/= fa 31) verified 50/50
+lds [1005] (%1 lds (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldt [1005] (%1 ldt (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+sts [1003] (%1 sts (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+stt [1003] (%1 stt (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ldf [1005] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ev4: 153 instructions with one register result or a store, 150 covered
+not covered: amask.i implver cvtql
+349 others: no result to cover (control flow, other state, a trap held in the shadow)
+ev56 -> ev67: 179 ev67 tiles (prices: the model's latency tables)
+addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addq.i [1001] (%1 addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+subl [1001] (%1 subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subl.i [1001] (%1 subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+subq [1001] (%1 subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subq.i [1001] (%1 subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addl [1001] (%1 s4addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addl.i [1001] (%1 s4addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addl [1001] (%1 s8addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addl.i [1001] (%1 s8addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subl [1001] (%1 s4subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subl.i [1001] (%1 s4subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subl [1001] (%1 s8subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subl.i [1001] (%1 s8subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addq [1001] (%1 s4addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addq.i [1001] (%1 s4addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addq [1001] (%1 s8addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addq.i [1001] (%1 s8addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subq [1001] (%1 s4subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subq.i [1001] (%1 s4subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subq [1001] (%1 s8subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subq.i [1001] (%1 s8subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+mull [1007] (%1 mull (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mull.i [1007] (%1 mull.i (reg ra) lit) when (/= rc 31) verified 50/50
+mulq [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mulq.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) verified 50/50
+umulh [1007] (%1 umulh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+umulh.i [1007] (%1 umulh.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmplt [1001] (%1 cmplt (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmplt.i [1001] (%1 cmplt.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmple [1001] (%1 cmple (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmple.i [1001] (%1 cmple.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpult [1001] (%1 cmpult (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpult.i [1001] (%1 cmpult.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpule [1001] (%1 cmpule (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpule.i [1001] (%1 cmpule.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) when (/= rc 31) verified 50/50
+and [1001] (%1 and (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+and.i [1001] (%1 and.i (reg ra) lit) when (/= rc 31) verified 50/50
+andnot [1001] (%1 andnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+andnot.i [1001] (%1 andnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+or [1001] (%1 or (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+or.i [1001] (%1 or.i (reg ra) lit) when (/= rc 31) verified 50/50
+ornot [1001] (%1 ornot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+ornot.i [1001] (%1 ornot.i (reg ra) lit) when (/= rc 31) verified 50/50
+xor [1001] (%1 xor (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+xor.i [1001] (%1 xor.i (reg ra) lit) when (/= rc 31) verified 50/50
+eqv [1001] (%1 eqv (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+eqv.i [1001] (%1 eqv.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+sll [1001] (%1 sll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sll.i [1001] (%1 sll.i (reg ra) lit) when (/= rc 31) verified 50/50
+srl [1001] (%1 srl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
+sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
+amask [1001] (%1 andnot.i (reg rb) 1) when (/= rc 31) verified 50/50
+lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
+ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
+ldl [1005] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldq [1005] (%1 ldq (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+ldq_u [1003] (%1 ldq_u (reg rb) disp) when (/= ra 31) verified 50/50
 stl [1003] (%1 stl (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 stq [1003] (%1 stq (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 stq_u [1003] (%1 stq_u (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (logandc2 (wrap 64 (+ (reg rb) (sext 16 disp))) 7)) 7) 0) lock not covered verified 50/50
-ldbu [1003] (%1 ldbu (reg rb) disp) verified 50/50
-ldwu [1005] (%1 ldwu (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) verified 50/50
+ldbu [1003] (%1 ldbu (reg rb) disp) when (/= ra 31) verified 50/50
+ldwu [1005] (%1 ldwu (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) verified 50/50
 stb [1001] (%1 stb (reg ra) (reg rb) disp) lock not covered verified 50/50
 stw [1003] (%1 stw (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 1) 0) lock not covered verified 50/50
-extbl [1001] (%1 extbl (reg ra) (reg rb)) verified 50/50
-extbl.i [1001] (%1 extbl.i (reg ra) lit) verified 50/50
-insbl [1001] (%1 insbl (reg ra) (reg rb)) verified 50/50
-insbl.i [1001] (%1 insbl.i (reg ra) lit) verified 50/50
-mskbl [1001] (%1 mskbl (reg ra) (reg rb)) verified 50/50
-mskbl.i [1001] (%1 mskbl.i (reg ra) lit) verified 50/50
-extwl [1001] (%1 extwl (reg ra) (reg rb)) verified 50/50
-extwl.i [1001] (%1 extwl.i (reg ra) lit) verified 50/50
-extwh [1001] (%1 extwh (reg ra) (reg rb)) verified 50/50
-extwh.i [1001] (%1 extwh.i (reg ra) lit) verified 50/50
-inswl [1001] (%1 inswl (reg ra) (reg rb)) verified 50/50
-inswl.i [1001] (%1 inswl.i (reg ra) lit) verified 50/50
-inswh [1001] (%1 inswh (reg ra) (reg rb)) verified 50/50
-inswh.i [1001] (%1 inswh.i (reg ra) lit) verified 50/50
-mskwl [1001] (%1 mskwl (reg ra) (reg rb)) verified 50/50
-mskwl.i [1001] (%1 mskwl.i (reg ra) lit) verified 50/50
-mskwh [1001] (%1 mskwh (reg ra) (reg rb)) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) verified 50/50
-extll [1001] (%1 extll (reg ra) (reg rb)) verified 50/50
-extll.i [1001] (%1 extll.i (reg ra) lit) verified 50/50
-extlh [1001] (%1 extlh (reg ra) (reg rb)) verified 50/50
-extlh.i [1001] (%1 extlh.i (reg ra) lit) verified 50/50
-insll [1001] (%1 insll (reg ra) (reg rb)) verified 50/50
-insll.i [1001] (%1 insll.i (reg ra) lit) verified 50/50
-inslh [1001] (%1 inslh (reg ra) (reg rb)) verified 50/50
-inslh.i [1001] (%1 inslh.i (reg ra) lit) verified 50/50
-mskll [1001] (%1 mskll (reg ra) (reg rb)) verified 50/50
-mskll.i [1001] (%1 mskll.i (reg ra) lit) verified 50/50
-msklh [1001] (%1 msklh (reg ra) (reg rb)) verified 50/50
-msklh.i [1001] (%1 msklh.i (reg ra) lit) verified 50/50
-extql [1001] (%1 extql (reg ra) (reg rb)) verified 50/50
-extql.i [1001] (%1 extql.i (reg ra) lit) verified 50/50
-extqh [1001] (%1 extqh (reg ra) (reg rb)) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) verified 50/50
-insql [1001] (%1 insql (reg ra) (reg rb)) verified 50/50
-insql.i [1001] (%1 insql.i (reg ra) lit) verified 50/50
-insqh [1001] (%1 insqh (reg ra) (reg rb)) verified 50/50
-insqh.i [1001] (%1 insqh.i (reg ra) lit) verified 50/50
-mskql [1001] (%1 mskql (reg ra) (reg rb)) verified 50/50
-mskql.i [1001] (%1 mskql.i (reg ra) lit) verified 50/50
-mskqh [1001] (%1 mskqh (reg ra) (reg rb)) verified 50/50
-mskqh.i [1001] (%1 mskqh.i (reg ra) lit) verified 50/50
-zap [1001] (%1 zap (reg ra) (reg rb)) verified 50/50
-zap.i [1001] (%1 zap.i (reg ra) lit) verified 50/50
-zapnot [1001] (%1 zapnot (reg ra) (reg rb)) verified 50/50
-zapnot.i [1001] (%1 zapnot.i (reg ra) lit) verified 50/50
-sextb [1001] (%1 sextb (reg rb)) verified 50/50
-sextw [1001] (%1 sextw (reg rb)) verified 50/50
-ev56: 139 instructions with one register result or a store, 137 covered
-not covered: amask.i implver
-369 others: no result to cover (floating point, control flow, other state)
-ev5 -> ev5: 133 ev5 tiles (prices: the model's latency tables)
-addl [1001] (%1 addl (reg ra) (reg rb)) verified 50/50
-addl.i [1001] (%1 addl.i (reg ra) lit) verified 50/50
-addq [1001] (%1 addq (reg ra) (reg rb)) verified 50/50
-addq.i [1001] (%1 addq.i (reg ra) lit) verified 50/50
-subl [1001] (%1 subl (reg ra) (reg rb)) verified 50/50
-subl.i [1001] (%1 subl.i (reg ra) lit) verified 50/50
-subq [1001] (%1 subq (reg ra) (reg rb)) verified 50/50
-subq.i [1001] (%1 subq.i (reg ra) lit) verified 50/50
-s4addl [1001] (%1 s4addl (reg ra) (reg rb)) verified 50/50
-s4addl.i [1001] (%1 s4addl.i (reg ra) lit) verified 50/50
-s8addl [1001] (%1 s8addl (reg ra) (reg rb)) verified 50/50
-s8addl.i [1001] (%1 s8addl.i (reg ra) lit) verified 50/50
-s4subl [1001] (%1 s4subl (reg ra) (reg rb)) verified 50/50
-s4subl.i [1001] (%1 s4subl.i (reg ra) lit) verified 50/50
-s8subl [1001] (%1 s8subl (reg ra) (reg rb)) verified 50/50
-s8subl.i [1001] (%1 s8subl.i (reg ra) lit) verified 50/50
-s4addq [1001] (%1 s4addq (reg ra) (reg rb)) verified 50/50
-s4addq.i [1001] (%1 s4addq.i (reg ra) lit) verified 50/50
-s8addq [1001] (%1 s8addq (reg ra) (reg rb)) verified 50/50
-s8addq.i [1001] (%1 s8addq.i (reg ra) lit) verified 50/50
-s4subq [1001] (%1 s4subq (reg ra) (reg rb)) verified 50/50
-s4subq.i [1001] (%1 s4subq.i (reg ra) lit) verified 50/50
-s8subq [1001] (%1 s8subq (reg ra) (reg rb)) verified 50/50
-s8subq.i [1001] (%1 s8subq.i (reg ra) lit) verified 50/50
-mull [4008] (%1 mull (reg ra) (reg rb)) verified 50/50
-mull.i [4008] (%1 mull.i (reg ra) lit) verified 50/50
-mulq [8012] (%1 mulq (reg ra) (reg rb)) verified 50/50
-mulq.i [8012] (%1 mulq.i (reg ra) lit) verified 50/50
-umulh [8014] (%1 umulh (reg ra) (reg rb)) verified 50/50
-umulh.i [8014] (%1 umulh.i (reg ra) lit) verified 50/50
-cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) verified 50/50
-cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) verified 50/50
-cmplt [1001] (%1 cmplt (reg ra) (reg rb)) verified 50/50
-cmplt.i [1001] (%1 cmplt.i (reg ra) lit) verified 50/50
-cmple [1001] (%1 cmple (reg ra) (reg rb)) verified 50/50
-cmple.i [1001] (%1 cmple.i (reg ra) lit) verified 50/50
-cmpult [1001] (%1 cmpult (reg ra) (reg rb)) verified 50/50
-cmpult.i [1001] (%1 cmpult.i (reg ra) lit) verified 50/50
-cmpule [1001] (%1 cmpule (reg ra) (reg rb)) verified 50/50
-cmpule.i [1001] (%1 cmpule.i (reg ra) lit) verified 50/50
-cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) verified 50/50
-cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) verified 50/50
-and [1001] (%1 and (reg ra) (reg rb)) verified 50/50
-and.i [1001] (%1 and.i (reg ra) lit) verified 50/50
-andnot [1001] (%1 andnot (reg ra) (reg rb)) verified 50/50
-andnot.i [1001] (%1 andnot.i (reg ra) lit) verified 50/50
-or [1001] (%1 or (reg ra) (reg rb)) verified 50/50
-or.i [1001] (%1 or.i (reg ra) lit) verified 50/50
-ornot [1001] (%1 ornot (reg ra) (reg rb)) verified 50/50
-ornot.i [1001] (%1 ornot.i (reg ra) lit) verified 50/50
-xor [1001] (%1 xor (reg ra) (reg rb)) verified 50/50
-xor.i [1001] (%1 xor.i (reg ra) lit) verified 50/50
-eqv [1001] (%1 eqv (reg ra) (reg rb)) verified 50/50
-eqv.i [1001] (%1 eqv.i (reg ra) lit) verified 50/50
-cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) verified 50/50
-cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) verified 50/50
-cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) verified 50/50
-cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) verified 50/50
-cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) verified 50/50
-cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) verified 50/50
-cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) verified 50/50
-cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) verified 50/50
-cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) verified 50/50
-sll [1001] (%1 sll (reg ra) (reg rb)) verified 50/50
-sll.i [1001] (%1 sll.i (reg ra) lit) verified 50/50
-srl [1001] (%1 srl (reg ra) (reg rb)) verified 50/50
-srl.i [1001] (%1 srl.i (reg ra) lit) verified 50/50
-sra [1001] (%1 sra (reg ra) (reg rb)) verified 50/50
-sra.i [1001] (%1 sra.i (reg ra) lit) verified 50/50
-amask [1001] (%1 andnot.i (reg rb) 0) verified 50/50
-amask.i [1001] (%1 amask.i lit) verified 50/50
-implver [1001] (%1 implver) verified 50/50
-lda [1001] (%1 lda (reg rb) disp) verified 50/50
-ldah [1001] (%1 ldah (reg rb) disp) verified 50/50
-ldl [1004] (%1 ldl (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
-ldq [1004] (%1 ldq (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
-ldq_u [1002] (%1 ldq_u (reg rb) disp) verified 50/50
+extbl [1001] (%1 extbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extbl.i [1001] (%1 extbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+insbl [1001] (%1 insbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insbl.i [1001] (%1 insbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskbl [1001] (%1 mskbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskbl.i [1001] (%1 mskbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwl [1001] (%1 extwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwl.i [1001] (%1 extwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwh [1001] (%1 extwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwh.i [1001] (%1 extwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswl [1001] (%1 inswl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswl.i [1001] (%1 inswl.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswh [1001] (%1 inswh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
+extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extlh.i [1001] (%1 extlh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insll [1001] (%1 insll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insll.i [1001] (%1 insll.i (reg ra) lit) when (/= rc 31) verified 50/50
+inslh [1001] (%1 inslh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inslh.i [1001] (%1 inslh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskll [1001] (%1 mskll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskll.i [1001] (%1 mskll.i (reg ra) lit) when (/= rc 31) verified 50/50
+msklh [1001] (%1 msklh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
+insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insqh.i [1001] (%1 insqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskql [1001] (%1 mskql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskql.i [1001] (%1 mskql.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskqh [1001] (%1 mskqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskqh.i [1001] (%1 mskqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+zap [1001] (%1 zap (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zap.i [1001] (%1 zap.i (reg ra) lit) when (/= rc 31) verified 50/50
+zapnot [1001] (%1 zapnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zapnot.i [1001] (%1 zapnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+sextb [1001] (%1 sextb (reg rb)) when (/= rc 31) verified 50/50
+sextw [1001] (%1 sextw (reg rb)) when (/= rc 31) verified 50/50
+cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
+cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpysn [1004] (%1 cpysn (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpyse [1004] (%1 cpyse (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+fcmoveq [1004] (%1 fcmoveq (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovne [1004] (%1 fcmovne (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovlt [1004] (%1 fcmovlt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovge [1004] (%1 fcmovge (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovle [1004] (%1 fcmovle (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovgt [1004] (%1 fcmovgt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+mf_fpcr [1004] (%1 mf_fpcr) when (/= fa 31) verified 50/50
+lds [1005] (%1 lds (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldt [1005] (%1 ldt (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+sts [1003] (%1 sts (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+stt [1003] (%1 stt (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ldf [1005] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ev56: 159 instructions with one register result or a store, 156 covered
+not covered: amask.i implver cvtql
+349 others: no result to cover (control flow, other state, a trap held in the shadow)
+ev5 -> ev5: 153 ev5 tiles (prices: the model's latency tables)
+addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+addq.i [1001] (%1 addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+subl [1001] (%1 subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subl.i [1001] (%1 subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+subq [1001] (%1 subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+subq.i [1001] (%1 subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addl [1001] (%1 s4addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addl.i [1001] (%1 s4addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addl [1001] (%1 s8addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addl.i [1001] (%1 s8addl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subl [1001] (%1 s4subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subl.i [1001] (%1 s4subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subl [1001] (%1 s8subl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subl.i [1001] (%1 s8subl.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4addq [1001] (%1 s4addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4addq.i [1001] (%1 s4addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8addq [1001] (%1 s8addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8addq.i [1001] (%1 s8addq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s4subq [1001] (%1 s4subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s4subq.i [1001] (%1 s4subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+s8subq [1001] (%1 s8subq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+s8subq.i [1001] (%1 s8subq.i (reg ra) lit) when (/= rc 31) verified 50/50
+mull [4008] (%1 mull (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mull.i [4008] (%1 mull.i (reg ra) lit) when (/= rc 31) verified 50/50
+mulq [8012] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mulq.i [8012] (%1 mulq.i (reg ra) lit) when (/= rc 31) verified 50/50
+umulh [8014] (%1 umulh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+umulh.i [8014] (%1 umulh.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmplt [1001] (%1 cmplt (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmplt.i [1001] (%1 cmplt.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmple [1001] (%1 cmple (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmple.i [1001] (%1 cmple.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpult [1001] (%1 cmpult (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpult.i [1001] (%1 cmpult.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpule [1001] (%1 cmpule (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpule.i [1001] (%1 cmpule.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmpbge [1001] (%1 cmpbge (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+cmpbge.i [1001] (%1 cmpbge.i (reg ra) lit) when (/= rc 31) verified 50/50
+and [1001] (%1 and (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+and.i [1001] (%1 and.i (reg ra) lit) when (/= rc 31) verified 50/50
+andnot [1001] (%1 andnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+andnot.i [1001] (%1 andnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+or [1001] (%1 or (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+or.i [1001] (%1 or.i (reg ra) lit) when (/= rc 31) verified 50/50
+ornot [1001] (%1 ornot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+ornot.i [1001] (%1 ornot.i (reg ra) lit) when (/= rc 31) verified 50/50
+xor [1001] (%1 xor (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+xor.i [1001] (%1 xor.i (reg ra) lit) when (/= rc 31) verified 50/50
+eqv [1001] (%1 eqv (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+eqv.i [1001] (%1 eqv.i (reg ra) lit) when (/= rc 31) verified 50/50
+cmoveq [1002] (%1 cmoveq (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmoveq.i [1002] (%1 cmoveq.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovne [1002] (%1 cmovne (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovne.i [1002] (%1 cmovne.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlt [1002] (%1 cmovlt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlt.i [1002] (%1 cmovlt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovge [1002] (%1 cmovge (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovge.i [1002] (%1 cmovge.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovle [1002] (%1 cmovle (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovle.i [1002] (%1 cmovle.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovgt [1002] (%1 cmovgt (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovgt.i [1002] (%1 cmovgt.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbs [1002] (%1 cmovlbs (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbs.i [1002] (%1 cmovlbs.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+cmovlbc [1002] (%1 cmovlbc (reg ra) (reg rb) (reg rc)) when (/= rc 31) verified 50/50
+cmovlbc.i [1002] (%1 cmovlbc.i (reg ra) (reg rc) lit) when (/= rc 31) verified 50/50
+sll [1001] (%1 sll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sll.i [1001] (%1 sll.i (reg ra) lit) when (/= rc 31) verified 50/50
+srl [1001] (%1 srl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+srl.i [1001] (%1 srl.i (reg ra) lit) when (/= rc 31) verified 50/50
+sra [1001] (%1 sra (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+sra.i [1001] (%1 sra.i (reg ra) lit) when (/= rc 31) verified 50/50
+amask [1001] (%1 andnot.i (reg rb) 0) when (/= rc 31) verified 50/50
+amask.i [1001] (%1 amask.i lit) when (/= rc 31) verified 50/50
+implver [1001] (%1 implver) when (/= rc 31) verified 50/50
+lda [1001] (%1 lda (reg rb) disp) when (/= ra 31) verified 50/50
+ldah [1001] (%1 ldah (reg rb) disp) when (/= ra 31) verified 50/50
+ldl [1004] (%1 ldl (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldq [1004] (%1 ldq (reg rb) disp) when (/= ra 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+ldq_u [1002] (%1 ldq_u (reg rb) disp) when (/= ra 31) verified 50/50
 stl [1003] (%1 stl (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
 stq [1003] (%1 stq (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 stq_u [1003] (%1 stq_u (reg ra) (reg rb) disp) unless (/= (logand (wrap 64 (logandc2 (wrap 64 (+ (reg rb) (sext 16 disp))) 7)) 7) 0) lock not covered verified 50/50
-extbl [1001] (%1 extbl (reg ra) (reg rb)) verified 50/50
-extbl.i [1001] (%1 extbl.i (reg ra) lit) verified 50/50
-insbl [1001] (%1 insbl (reg ra) (reg rb)) verified 50/50
-insbl.i [1001] (%1 insbl.i (reg ra) lit) verified 50/50
-mskbl [1001] (%1 mskbl (reg ra) (reg rb)) verified 50/50
-mskbl.i [1001] (%1 mskbl.i (reg ra) lit) verified 50/50
-extwl [1001] (%1 extwl (reg ra) (reg rb)) verified 50/50
-extwl.i [1001] (%1 extwl.i (reg ra) lit) verified 50/50
-extwh [1001] (%1 extwh (reg ra) (reg rb)) verified 50/50
-extwh.i [1001] (%1 extwh.i (reg ra) lit) verified 50/50
-inswl [1001] (%1 inswl (reg ra) (reg rb)) verified 50/50
-inswl.i [1001] (%1 inswl.i (reg ra) lit) verified 50/50
-inswh [1001] (%1 inswh (reg ra) (reg rb)) verified 50/50
-inswh.i [1001] (%1 inswh.i (reg ra) lit) verified 50/50
-mskwl [1001] (%1 mskwl (reg ra) (reg rb)) verified 50/50
-mskwl.i [1001] (%1 mskwl.i (reg ra) lit) verified 50/50
-mskwh [1001] (%1 mskwh (reg ra) (reg rb)) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) verified 50/50
-extll [1001] (%1 extll (reg ra) (reg rb)) verified 50/50
-extll.i [1001] (%1 extll.i (reg ra) lit) verified 50/50
-extlh [1001] (%1 extlh (reg ra) (reg rb)) verified 50/50
-extlh.i [1001] (%1 extlh.i (reg ra) lit) verified 50/50
-insll [1001] (%1 insll (reg ra) (reg rb)) verified 50/50
-insll.i [1001] (%1 insll.i (reg ra) lit) verified 50/50
-inslh [1001] (%1 inslh (reg ra) (reg rb)) verified 50/50
-inslh.i [1001] (%1 inslh.i (reg ra) lit) verified 50/50
-mskll [1001] (%1 mskll (reg ra) (reg rb)) verified 50/50
-mskll.i [1001] (%1 mskll.i (reg ra) lit) verified 50/50
-msklh [1001] (%1 msklh (reg ra) (reg rb)) verified 50/50
-msklh.i [1001] (%1 msklh.i (reg ra) lit) verified 50/50
-extql [1001] (%1 extql (reg ra) (reg rb)) verified 50/50
-extql.i [1001] (%1 extql.i (reg ra) lit) verified 50/50
-extqh [1001] (%1 extqh (reg ra) (reg rb)) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) verified 50/50
-insql [1001] (%1 insql (reg ra) (reg rb)) verified 50/50
-insql.i [1001] (%1 insql.i (reg ra) lit) verified 50/50
-insqh [1001] (%1 insqh (reg ra) (reg rb)) verified 50/50
-insqh.i [1001] (%1 insqh.i (reg ra) lit) verified 50/50
-mskql [1001] (%1 mskql (reg ra) (reg rb)) verified 50/50
-mskql.i [1001] (%1 mskql.i (reg ra) lit) verified 50/50
-mskqh [1001] (%1 mskqh (reg ra) (reg rb)) verified 50/50
-mskqh.i [1001] (%1 mskqh.i (reg ra) lit) verified 50/50
-zap [1001] (%1 zap (reg ra) (reg rb)) verified 50/50
-zap.i [1001] (%1 zap.i (reg ra) lit) verified 50/50
-zapnot [1001] (%1 zapnot (reg ra) (reg rb)) verified 50/50
-zapnot.i [1001] (%1 zapnot.i (reg ra) lit) verified 50/50
-ev5: 133 instructions with one register result or a store, 133 covered
+extbl [1001] (%1 extbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extbl.i [1001] (%1 extbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+insbl [1001] (%1 insbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insbl.i [1001] (%1 insbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskbl [1001] (%1 mskbl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskbl.i [1001] (%1 mskbl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwl [1001] (%1 extwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwl.i [1001] (%1 extwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+extwh [1001] (%1 extwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extwh.i [1001] (%1 extwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswl [1001] (%1 inswl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswl.i [1001] (%1 inswl.i (reg ra) lit) when (/= rc 31) verified 50/50
+inswh [1001] (%1 inswh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
+extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extlh.i [1001] (%1 extlh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insll [1001] (%1 insll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insll.i [1001] (%1 insll.i (reg ra) lit) when (/= rc 31) verified 50/50
+inslh [1001] (%1 inslh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+inslh.i [1001] (%1 inslh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskll [1001] (%1 mskll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskll.i [1001] (%1 mskll.i (reg ra) lit) when (/= rc 31) verified 50/50
+msklh [1001] (%1 msklh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
+insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+insqh.i [1001] (%1 insqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskql [1001] (%1 mskql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskql.i [1001] (%1 mskql.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskqh [1001] (%1 mskqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+mskqh.i [1001] (%1 mskqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+zap [1001] (%1 zap (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zap.i [1001] (%1 zap.i (reg ra) lit) when (/= rc 31) verified 50/50
+zapnot [1001] (%1 zapnot (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+zapnot.i [1001] (%1 zapnot.i (reg ra) lit) when (/= rc 31) verified 50/50
+cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
+cvtql [1004] (%1 cvtql (rf f fb)) when (/= fc 31) fpcr not covered verified 50/50
+cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpysn [1004] (%1 cpysn (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+cpyse [1004] (%1 cpyse (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
+fcmoveq [1004] (%1 fcmoveq (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovne [1004] (%1 fcmovne (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovlt [1004] (%1 fcmovlt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovge [1004] (%1 fcmovge (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovle [1004] (%1 fcmovle (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+fcmovgt [1004] (%1 fcmovgt (rf f fa) (rf f fb) (rf f fc)) when (/= fc 31) verified 50/50
+mf_fpcr [1004] (%1 mf_fpcr) when (/= fa 31) verified 50/50
+lds [1004] (%1 lds (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+ldt [1004] (%1 ldt (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+sts [1003] (%1 sts (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+stt [1003] (%1 stt (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ldf [1004] (%1 ldf (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) verified 50/50
+stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 3) 0) lock not covered verified 50/50
+ldg [1004] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
+stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
+ev5: 153 instructions with one register result or a store, 153 covered
 not covered:
-369 others: no result to cover (floating point, control flow, other state)
+349 others: no result to cover (control flow, other state, a trap held in the shadow)
 [exit 0]
