@@ -339,12 +339,19 @@
     (setq n2 (rec-run *b* +no-stop+ max))
     (and (= n1 n2) (= m1 (data-hash)) (same-p *a* *b*))))
 
+(defun write-chains (e r)
+  "the chains entered since E (rec-entered) and the instructions they ran since R (rec-ran), after a
+   count of linked runs: longer chains are fewer runs past their first block, so that count alone
+   falls when linking does more"
+  (host-write-string ", chains entered ") (host-write-udec (- (rec-entered) e))
+  (host-write-string ", instructions in them ") (host-write-udec (- (rec-ran) r)))
+
 (defun run-linked (k)
   (declare (type u32 k))
-  (let ((l (rec-linked)) (ok (run-linked-pair k 100000)))
+  (let ((l (rec-linked)) (e (rec-entered)) (r (rec-ran)) (ok (run-linked-pair k 100000)))
     (host-write-string "linked prog ") (host-write-dec k) (host-write-string ": ")
     (host-write-dec *linked-steps*) (host-write-string " steps, linked runs ")
-    (host-write-udec (- (rec-linked) l)) (host-write-string (if ok " same" " DIFFER")) (host-newline)))
+    (host-write-udec (- (rec-linked) l)) (write-chains e r) (host-write-string (if ok " same" " DIFFER")) (host-newline)))
 
 ;; every budget from 1 to MAX: an event that cuts the slice short at each instruction of a
 ;; chain of linked blocks (sched-slice's budget). The stride loop's blocks are two and three
@@ -356,7 +363,7 @@
 
 (defun run-linked-budgets (max)
   (declare (type u32 max))
-  (let ((bad 0) (l (rec-linked)))
+  (let ((bad 0) (l (rec-linked)) (e (rec-entered)) (r (rec-ran)))
     (declare (type u32 bad))
     (load-stride)
     (init *b* 0)
@@ -370,6 +377,7 @@
     (host-write-string "linked stride loop, every budget from 1 to ") (host-write-dec max)
     (host-write-string ": ") (host-write-dec (- max bad)) (host-write-string " same, ")
     (host-write-dec bad) (host-write-string " differ, linked runs ") (host-write-udec (- (rec-linked) l))
+    (write-chains e r)
     (host-newline)))
 
 ;; Code rewritten after its blocks were linked: the stride program's called function adds 2 now,
@@ -378,7 +386,7 @@
 (defmacro add-2-word () (first (ppu-assemble '((addi 3 3 2)) 0)))
 
 (defun run-linked-rewrite ()
-  (let ((end (+ +org+ (* 4 (length *near*)))) (n1 0) (n2 0) (l (rec-linked)))
+  (let ((end (+ +org+ (* 4 (length *near*)))) (n1 0) (n2 0) (l (rec-linked)) (e (rec-entered)) (r (rec-ran)))
     (declare (type u32 n1 n2))
     (load-stride)
     (init *b* 0)
@@ -394,7 +402,7 @@
     (setq n2 (rec-run-to *b* end))              ; then followed
     (host-write-string "rewritten and dropped, then linked: ") (host-write-dec n1)
     (host-write-string " steps, r3 ") (host-write-udec (aref (ppu-gpr *b*) 3))
-    (host-write-string ", linked runs ") (host-write-udec (- (rec-linked) l))
+    (host-write-string ", linked runs ") (host-write-udec (- (rec-linked) l)) (write-chains e r)
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)
     (dotimes (i (length *far*)) (mem-write 32 (+ +org+ 12 +stride+ (* 4 i)) (aref *far* i)))))
@@ -422,7 +430,7 @@
 (define-fault-prog)
 
 (defun run-linked-fault ()
-  (let ((n1 0) (n2 0) (l (rec-linked)))
+  (let ((n1 0) (n2 0) (l (rec-linked)) (e (rec-entered)) (r (rec-ran)))
     (declare (type u32 n1 n2))
     (dotimes (i (length *fault-prog*)) (mem-write 32 (+ +org+ (* 4 i)) (aref *fault-prog* i)))
     (mem-write 32 (+ +org+ 20) 0)
@@ -434,7 +442,7 @@
     (init *b* 0)
     (setq n2 (rec-run-one *b* +no-stop+ 100))
     (host-write-string "a fault in a chain's second block: ") (host-write-dec n2)
-    (host-write-string " steps in one run, linked runs ") (host-write-udec (- (rec-linked) l))
+    (host-write-string " steps in one run, linked runs ") (host-write-udec (- (rec-linked) l)) (write-chains e r)
     (host-write-string ", pc ") (host-write-hex (ppu-pc *b*) 8) (host-write-string " word ")
     (host-write-hex (rec-fetch (ppu-pc *b*)) 8)
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
