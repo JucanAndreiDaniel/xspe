@@ -144,7 +144,7 @@
 (defparameter *rec-code-limit* 16384
   "the bytes of *rec-code* a block may take (its size; a test sets less): a translator ends a block before
    an instruction that might not fit with the block's end and pool (guest.lisp, rec-room-p)")
-(defconstant +rec-insn-max-bytes+ 1024
+(defconstant +rec-insn-max-bytes+ 2048
   "the most code one guest instruction may take, its plan's or its interpreter call's (rec_enc and
    rec_spuenc check every emitter under it)")
 (defparameter *rec-pos* 0 "the write position in *rec-code*")

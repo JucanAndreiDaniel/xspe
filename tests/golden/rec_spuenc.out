@@ -119,7 +119,7 @@ sync:
 dsync:
 mfspr pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
 mtspr:
-the largest instruction's code: 75 bytes, under the bound of 1024
+the largest instruction's code: 1124 bytes, under the bound of 2048
 a's code against sf's plan: rejected
 and's code against or's plan: rejected
 ai's code against andi's plan: rejected
