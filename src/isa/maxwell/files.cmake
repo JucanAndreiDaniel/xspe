@@ -1,11 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Switch's GPU (GM20B) as its host sees it (src/isa/maxwell/README.md):
 # the GPFIFO and pushbuffer formats, the GPU's address space, the host1x
-# syncpoints and the channels' numbers, and the channels' puller. The
-# engines (3D, compute, 2D, copy, inline) come later.
+# syncpoints and the channels' numbers, the channels' puller, and the
+# engines' methods (3D with its macro unit, src/isa/mme; compute, inline to
+# memory, 2D, copy). dispatch.lisp comes after every file that defines
+# methods.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/puller.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

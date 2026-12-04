@@ -8,8 +8,9 @@ puller's own (bind a class to a subchannel, semaphores, syncpoints); the
 others go to the engine bound to the call's subchannel. The GPU reads and
 writes memory through its own address space. This is an ISA of its own,
 as the RSX's methods (`src/isa/rsx`) and the PS4's PM4 packets
-(`src/isa/pm4`) are, a guest of the Switch (`XSPE_GUESTS a64 sm53
-maxwell`). The shaders the engines run are SM53 (`src/isa/sm53`).
+(`src/isa/pm4`) are, a guest of the Switch (`XSPE_GUESTS a64 sm53 mme
+maxwell`). The shaders the engines run are SM53 (`src/isa/sm53`); the 3D
+engine's macros run on the macro unit (`src/isa/mme`).
 
 Nothing here is Horizon's: nvdrv (`src/sys/horizon/service/nvdrv.lisp`)
 maps the address space, opens the channels and submits the jobs for the
@@ -24,6 +25,11 @@ state (the maintainer's answer to question 2 of PR #221).
 | `mmu.lisp` | the GPU's address space: 40 bits, 4 KiB pages, sorted runs of pages with a PTE kind; map, unmap (all, or one buffer's own pages), set the kind, translate |
 | `syncpt.lisp` | the host1x syncpoints (256): their values and promised maxima; the channels' numbers (20 to 127), each the id of its syncpoint |
 | `puller.lisp` | the channels' state, the job queue, the pushbuffer decoder, the puller's methods and waits, `maxwell-run` |
+| `regs.lisp` | each engine's register file for each channel, the macro memory, the upload state: fixed arrays |
+| `defmx.lisp` | `defmethod-mx` and `define-mx-unrun`: the method table at build time; `define-mx-dispatch`; the counts |
+| `m3d.lisp` | the 3D engine: the macro upload and calls, the shadow RAM, the constant buffer upload, SYNC_INFO |
+| `compute.lisp` | compute, the I2M class and the 2D engine: what they do not do yet |
+| `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
 
 ## The channels
 
@@ -50,19 +56,45 @@ now)` runs the queue, at once and in order:
   bytes: the payload, 0, and the GPU's timestamp `*maxwell-ticks*`, which
   the system sets (nvdrv: the virtual time in ns times 384 / 625).
 * **Engines.** Each call above the puller's goes to `(maxwell-method ch
-  sub class method value last)`. No engine is described yet: this
-  file's definition counts the calls (`*mx-unrun*`) and names each
-  class once. Step 8 of the Switch port describes the engines; a test
-  defines it again to record the calls.
+  sub class method value last)` (`dispatch.lisp`), and from it to the
+  engine of the class's low byte (below). A test may define it again to
+  record the calls.
 * **Syncpoints** (`syncpt.lisp`): `maxwell-syncpt-read`,
   `maxwell-syncpt-max`, `maxwell-syncpt-reached-p`, `maxwell-syncpt-incr`
-  (also the CPU's, through nvdrv, which then runs the queue) and
-  `maxwell-syncpt-promise` (a fence's value).
+  (also the CPU's, through nvdrv, which then runs the queue, and the 3D
+  engine's SYNC_INFO) and `maxwell-syncpt-promise` (a fence's value).
+
+## The engines
+
+The layout is fixed at build time: each of the 128 channels has its own
+register file for each engine (3D and compute 0x1000 registers, 2D
+0x400, copy 0x200, I2M 0x80), the 3D engine's shadow copy below 0xE00,
+0x2000 words of macro code and 0x80 macro starts, and 0x1FFF parameters
+for the macro that runs. Nothing is made at run time. A method writes its
+register, then runs what `defmethod-mx` gives for it, or is counted
+(`*mx-unrun*`) and named once if `define-mx-unrun` lists it. A method past
+an engine's registers is dropped (`*mx-past*`); a method to a subchannel
+with no known class is counted (`*mx-noclass*`).
+
+* **3D** (`0xB197`): the macro upload (0x45 to 0x48) and the calls of
+  0xE00 and up (even: the start and the first parameter; odd: one more
+  parameter), each run to its end on the macro unit when the call's last
+  word comes. A macro's sends go back into the 3D engine, past the
+  shadow RAM. The shadow RAM (0x49: track, replay, passthrough), firmware
+  call 4, the constant buffer upload (0x8E4 to 0x8F3, at 0x8E1 to 0x8E3),
+  SYNC_INFO (0xB2, bit 20 increments the syncpoint).
+* **Compute** (`0xB1C0`), the **I2M class** (`0xA140`), **2D**
+  (`0x902D`) and **copy** (`0xB0B5`): their registers.
 
 ## Not done yet
 
-* The engines: 3D (`0xB197`), compute (`0xB1C0`), inline to memory
-  (`0xA140`), 2D (`0x902D`), copy (`0xB0B5`), and the macro unit (MME).
+* 3D: the draws, the clears, the reports, the defaults of a reset (the
+  methods are counted). A macro that would wait for a method that parks
+  (none parks yet) runs to its end.
+* Compute: LAUNCH (0xAF) and the report semaphore (0x6C3).
+* 2D: the blit (0x237).
+* The inline-to-memory upload (0x60 to 0x6D of 3D, compute and I2M) and
+  the copy engine's LAUNCH_DMA.
 * The semaphore operations ACQ_AND and REDUCTION (counted in
   `*mx-skipped*`, said once), as in ScarletNX.
 * The prefetch of an entry's words at the submission: each word is read
@@ -78,7 +110,11 @@ now)` runs the queue, at once and in order:
   and `nvdrv.h` (the address space's runs), ported from Eden's
   `src/video_core/dma_pusher.cpp`, `engines/puller.cpp` and
   `memory_manager.h` (GPL-2.0-or-later); `tests/gpu_park.c`, whose cases
-  and values `maxwell_puller` repeats.
+  and values `maxwell_puller` repeats. The engines: `maxwell/engines.c`,
+  `maxwell3d.c`, `mme.c`, `compute.c`, `fermi2d.c`, `dma.c` and their
+  `*_regs.h` (ported from Eden's
+  `src/video_core/engines/`, GPL-2.0-or-later). `maxwell_engines`
+  compares with a program that runs these files on the same words.
 * The field widths ScarletNX takes from NVIDIA's host class header
   (`cla16f.h`, as `pushbuffer.h` says): the method's 12 bits, the
   syncpoint's 12.
@@ -87,4 +123,5 @@ now)` runs the queue, at once and in order:
 
 | Test | What |
 |---|---|
+| `maxwell_engines` | the macro upload, 9 macros (the ALU, the carry, the bitfields, branches, delay slots, exits, sends to macro methods, a word that is no instruction), the three call modes, the shadow RAM and SYNC_INFO: the lines that ScarletNX's own engines print for the same words; then what is not done (counted) |
 | `maxwell_puller` | gpu_park.c's cases: a release on one channel ends an acquire on another, an equal acquire the CPU's write ends, an acquire already met, a job's fence, a syncpoint wait in the middle of a batch; then SYNCPOINTB increments, a job's increments, a 16-byte release, the 2 s timeout, each header mode, a channel closed with a job queued, and the address space's map, own unmap and kinds |

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :isa.maxwell
-  (:use :cl :core :lib)
+  (:use :cl :core :lib :isa.mme)
   (:export
     ;; the host interface (host.lisp)
     #:gpfifo-addr #:gpfifo-size #:gpfifo-sync #:pb-header #:pb-header-method #:pb-header-subchannel
@@ -20,4 +20,11 @@
     #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close #:maxwell-method
     #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
     #:*mx-skipped* #:*mx-words*
-    #:mx-parked #:mx-sub-class #:mx-puller))
+    #:mx-parked #:mx-sub-class #:mx-puller #:mx-read8 #:mx-write8 #:mx-read32 #:mx-write32
+    ;; the engines' register files and their state (regs.lisp)
+    #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+ #:+mme-code-words+
+    #:+mme-starts+ #:+mme-params+ #:mx-r3d #:mx-rcomp #:mx-ri2m #:mx-r2d #:mx-rdma #:mx-r3d-shadow #:mx-mme-code
+    #:mx-mme-start #:mx-engines-reset #:*mx-past* #:*mx-noclass* #:*mx-refused*
+    ;; the engines (m3d.lisp, compute.lisp, upload.lisp, dma.lisp, dispatch.lisp)
+    #:mx-3d-method #:mx-compute-method #:mx-i2m-method #:mx-2d-method #:mx-dma-method #:mx-i2m-launch
+    #:mx-i2m-data #:*mx-macros* #:*mx-dma-copies*))

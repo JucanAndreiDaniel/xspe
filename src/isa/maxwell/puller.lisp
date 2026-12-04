@@ -31,10 +31,9 @@
 ;;;;
 ;;;; Each word that is a method call goes to the puller (a method below
 ;;;; +PULLER-METHODS+) or to the engine bound to its subchannel:
-;;;; (maxwell-method ch sub class method value last). The engines are not
-;;;; described yet: this file's MAXWELL-METHOD counts each such call
-;;;; (*MX-UNRUN*) and names each class once. A consumer defines it again
-;;;; (src/isa/maxwell/README.md).
+;;;; (maxwell-method ch sub class method value last), which dispatch.lisp
+;;;; defines from the engines' methods (src/isa/maxwell/README.md). A test
+;;;; may define it again, as a sink.
 ;;;;
 ;;;; The puller's methods: BIND_OBJECT binds the class (bits 15:0) to the
 ;;;; subchannel. SEMAPHORED runs its operation on the semaphore at the
@@ -112,7 +111,7 @@
 (defparameter *mx-again* 0)
 (defparameter *maxwell-ticks* 0)        ; the GPU's timestamp: the system sets it before a run
 (defparameter *mx-methods* 0)           ; method calls decoded
-(defparameter *mx-unrun* 0)             ; of them, to an engine not described
+(defparameter *mx-unrun* 0)             ; of them, methods that act but are not described yet (defmx.lisp)
 (defparameter *mx-jobs* 0)              ; jobs that ended
 (defparameter *mx-unmapped* 0)          ; words read or written at a GPU page not mapped
 (defparameter *mx-timeouts* 0)          ; waits that nothing ended
@@ -127,23 +126,6 @@
   "T the first time message BIT comes"
   (declare (type (unsigned-byte 8) bit))
   (if (logbitp bit *mx-said*) nil (progn (setq *mx-said* (logior *mx-said* (ash 1 bit))) t)))
-
-;;; ---- the system's hooks --------------------------------------------------------------------------------------
-
-(declaim (notinline maxwell-method))
-
-(defun maxwell-method (ch sub class method value last)
-  "a method call for the engine of CLASS: none is described yet, so it is counted and its class named once"
-  (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)
-           (ignorable ch sub method value last))
-  (setq *mx-unrun* (+ *mx-unrun* 1))
-  (let ((seen nil))
-    (dotimes (i *mx-nsaid*) (when (= (aref *mx-said-class* i) class) (setq seen t)))
-    (unless (or seen (>= *mx-nsaid* 8))
-      (setf (aref *mx-said-class* *mx-nsaid*) class)
-      (setq *mx-nsaid* (+ *mx-nsaid* 1))
-      (say 1 "maxwell: no engine of class 0x" (hex class 4) " is described yet: its methods are counted")))
-  nil)
 
 ;;; ---- memory through the GPU's address space ------------------------------------------------------------------
 
@@ -166,6 +148,19 @@
     (if (= cpu 0) (mx-unmapped gva) (wmem-write 32 (ldb (byte 39 0) cpu) v)))
   nil)
 
+(defun mx-read8 (gva)
+  (declare (type (unsigned-byte 64) gva))
+  (let ((cpu (gmmu-translate gva)))
+    (declare (type (unsigned-byte 64) cpu))
+    (if (= cpu 0) (progn (mx-unmapped gva) 0) (wmem-read 8 (ldb (byte 39 0) cpu)))))
+
+(defun mx-write8 (gva v)
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (let ((cpu (gmmu-translate gva)))
+    (declare (type (unsigned-byte 64) cpu))
+    (if (= cpu 0) (mx-unmapped gva) (wmem-write 8 (ldb (byte 39 0) cpu) v)))
+  nil)
+
 ;;; ---- channels ------------------------------------------------------------------------------------------------
 
 (defun mx-channel-reset (ch)
@@ -174,6 +169,7 @@
         (aref *mx-park* ch) 0)
   (dotimes (i +subchannels+) (setf (mx-sub-class ch i) 0))
   (dotimes (i +puller-methods+) (setf (mx-puller ch i) 0))
+  (mx-engines-reset ch)
   nil)
 
 (defun maxwell-reset ()
@@ -183,6 +179,7 @@
   (gmmu-reset)
   (setq *mx-njobs* 0 *mx-nent* 0 *mx-nsaid* 0 *mx-said* 0 *mx-running* 0 *mx-again* 0 *mx-methods* 0
         *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0)
+  (mx-counts-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------

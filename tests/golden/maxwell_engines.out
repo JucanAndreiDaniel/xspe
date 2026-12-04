@@ -1,0 +1,9 @@
+mme: the word 0x00000006 at 0x0064 is no instruction: it is skipped, and the macro goes on
+macros: 10 11 FFFFFFD0 FFFFFFD0 FFFFFFD0 FFFFFFF0 20 FFFFFFD0 FFFFFFDF FFFFFFFF 30 30 FFFFFFF0 FFFFFFEF 30 30 0 10 FFFFFFFF FFFFFFFF 1234567D 123F0678 DEF0 CD00 8800 12345678 1111 2222 3333 5 FFFFFFFE 0 77 A 4 52 61 63 72 74 75 82 84 85 1234 95 102 111 0 111 1 333 1 111 1 0 0 0 0 0 0 0 0 0
+maxwell: SYNC_INFO 0x00000032 without bit 20 does not increment its syncpoint
+syncpoint 50: 1
+maxwell: method 0x674 of class 0xB197 acts, but is not described yet: its calls are counted
+maxwell: method 0x500 is past the registers of class 0x902D: it is dropped
+maxwell: method 0x100 to class 0x0000, which no engine here runs: its calls are counted
+runs 6, jobs 6, macros 13, illegal 1, skipped 1, unrun 1, past 1, no class 1
+[exit 0]
