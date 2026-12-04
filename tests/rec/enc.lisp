@@ -96,12 +96,15 @@
   (rec-begin-insn)
   (rec-native insn t))
 
+(defvar *largest* 0 "the most bytes an emitter wrote")
+
 ;; every covered instruction: all in the state, then with hot registers
 (dolist (name (rec-covered-names))
   (dolist (aliases (list nil (list 4 11 3 12) (list 3 13 5 14 6 15)))
     (apply #'hot aliases)
     (let* ((ok (emit-one (sample name))) (forms (decoded 0 *rec-pos*))
            (good (and ok (check-plan name forms))))
+      (setq *largest* (max *largest* *rec-pos*))
       (unless good (incf *fails*))
       (show (format nil "~(~A~)~@[ hot ~{r~D->~D~^ ~}~]~:[ MISMATCH~;~]" name aliases good) forms))))
 
@@ -142,8 +145,12 @@
     (let ((w (enc 'subf :rt 3 :ra 4 :rb 5)))
       (rec-emit-fallback #x10004 1 w (rec-step-address w)))
     (show "fallback" (decoded p *rec-pos*))
+    (setq *largest* (max *largest* (- *rec-pos* p)))
     (setq p *rec-pos*)
     (rec-emit-end #x10008 2 nil)
     (show "end" (decoded p *rec-pos*))))
 
 (format t "~D emitters, ~D mismatches~%" (length (rec-covered-names)) *fails*)
+;; a translator ends a block before an instruction that might not fit, sized by this bound
+(format t "the largest instruction's code: ~D bytes, ~:[OVER~;under~] the bound of ~D~%"
+        *largest* (<= *largest* +rec-insn-max-bytes+) +rec-insn-max-bytes+)

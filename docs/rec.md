@@ -213,7 +213,12 @@ in the state struct, addressed off `r10`.
 
 A block is the straight run of guest instructions from its address to the
 first that may change the flow of control (one that writes `npc`), at most
-64. An HLE thunk or `sc` only ever starts a block, so a run loop that
+64, and fewer when its code would not fit: the translator ends it before an
+instruction when the code so far, one more instruction at its bound
+(`+rec-insn-max-bytes+`, 1024: rec_enc and rec_spuenc print the largest
+emitter, 230 and 75 bytes), the block's end and its constant pool would pass
+`*rec-code-limit*` (the 16384-byte buffer), or the pool would be full
+(`rec-room-p`). An HLE thunk or `sc` only ever starts a block, so a run loop that
 dispatches those itself (the scheduler's) sees each one first. A block is a
 function `uint32_t block(ppu *cpu, uint8_t *mem)` returning the number of
 guest instructions it ran:

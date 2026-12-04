@@ -71,11 +71,18 @@
     (rec-pool-flush)
     end))
 
+(defvar *largest* 0 "the most bytes an emitter wrote (its code; the pool is counted apart)")
+
 (dolist (x (remove 'isa.spu::stqd *tilings* :key #'car))
   (let* ((name (car x)) (end (emit-one (sample name))) (forms (decoded 0 end))
          (good (check-plan name forms)))
+    (setq *largest* (max *largest* end))
     (unless good (incf *fails*))
     (show (format nil "~(~A~)~:[ MISMATCH~;~]~@[ pool ~D~]" name good (and (> *rec-pos* end) (- *rec-pos* end))) forms)))
+
+;; a translator ends a block before an instruction that might not fit, sized by this bound
+(format t "the largest instruction's code: ~D bytes, ~:[OVER~;under~] the bound of ~D~%"
+        *largest* (<= *largest* +rec-insn-max-bytes+) +rec-insn-max-bytes+)
 
 ;; the check on a mutant: one instruction's code is not another's plan
 (dolist (m '((isa.spu::a . isa.spu::sf) (isa.spu::and . isa.spu::or) (isa.spu::ai . isa.spu::andi)))

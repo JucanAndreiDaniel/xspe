@@ -264,6 +264,39 @@
     (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
     (host-newline)))
 
+;; A block that would not fit: 64 of the largest plan (addic.), translated
+;; under a code limit of 4096 bytes, ends before the instruction that might
+;; not fit with the block's end, and runs the same; then under the full
+;; buffer.
+(defmacro define-big ()
+  (let ((w (ppu-assemble (loop repeat 64 collect '(addic. 3 3 1)) +org+)))
+    `(progn
+       (declaim (type (simple-array u32 (,(length w))) *big*))
+       (defparameter *big* (make-array ,(length w) :element-type '(unsigned-byte 32) :initial-contents ',w)))))
+(define-big)
+
+(defun run-big (limit)
+  (declare (type u32 limit))
+  (let ((end (+ +org+ (* 4 (length *big*)))) (n1 0) (n2 0) (size 0) (len 0))
+    (declare (type u32 n1 n2 size len))
+    (dotimes (i (length *big*)) (mem-write 32 (+ +org+ (* 4 i)) (aref *big* i)))
+    (rec-reset)
+    (setq *rec-code-limit* limit)
+    (rec-translate +org+)
+    (setq size *rec-pos* len (aref *rec-len* (rec-slot +org+)))
+    (init *a* 0)
+    (setq n1 (ppu-run *a* end 100000))
+    (init *b* 0)
+    (setq n2 (rec-run *b* end 100000))
+    (setq *rec-code-limit* 16384)
+    (host-write-string "64 addic. under a code limit of ") (host-write-udec limit)
+    (host-write-string ": the first block ") (host-write-udec len)
+    (host-write-string " instructions, ") (host-write-udec size)
+    (host-write-string (if (<= size limit) " bytes, within it; " " bytes, PAST IT; "))
+    (host-write-dec n1) (host-write-string " steps")
+    (host-write-string (if (and (= n1 n2) (same-p *a* *b*)) " same" " DIFFER"))
+    (host-newline)))
+
 ;; A budget that ends inside a block: the run steps the interpreter through
 ;; it, translating the block at its start and no other.
 (defun run-budget (k max)
@@ -292,6 +325,8 @@
   (run-one 0 (+ +org+ 36) 100000)
   (dotimes (k 8) (run-one (+ k 2) 0 (+ 3 (* 4 k))))
   (run-stride)
+  (run-big 4096)
+  (run-big 16384)
   (run-budget 0 7)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
   (host-write-string ", run ") (host-write-udec *rec-entered*)

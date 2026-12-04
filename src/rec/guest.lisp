@@ -71,6 +71,17 @@
               (push name names)))))
       (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)))))
 
+(defun rec-room-p ()
+  "is there room in *rec-code* (up to *rec-code-limit*) and in the block's
+   pool for one more instruction and then the block's end? The end: the
+   dirty aliases stored, pc and npc, the count, the exit sequence (at most
+   *rec-nalias* + 16 forms of 15 bytes) and the pool, 16-aligned, with the
+   values the next instruction may add"
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 16)) 15 (* 16 (+ *rec-npool* +rec-pool-insn+)))
+           *rec-code-limit*)
+       (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
+       (<= (+ *rec-nfix* +rec-pool-insn+) +rec-pool-max+)))
+
 (defmacro define-rec-emitters (guest &key isa prefix decode plans)
   "GUEST's emitter context and emitters alone (P-begin, P-native,
    P-native/NAME, P-covered-names; the file's header): what a test that
@@ -169,17 +180,21 @@
                        (setq end (,ends insn))
                        (setq n (+ n 1))))))
              (rec-choose-hot)
-             ;; pass 2: the code
-             (let ((entry (rec-emit-prologue)) (mask 0))
-               (declare (type u64 mask))
-               (dotimes (i n)
+             ;; pass 2: the code, ending the block before an instruction
+             ;; that might not fit (rec-room-p)
+             (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
+               (declare (type u64 mask) (type u32 i))
+               (loop
+                 (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
                  (let* ((at (wrap 64 (+ pc (* ,ib i)))) (insn (,fetch at)))
                    (rec-begin-insn)
                    (setq *rec-insn-pc* at *rec-insn-index* i)
                    (if (,native insn t)
                        (setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i)))
                        (progn (rec-emit-fallback at i insn (,step-address insn))
-                              (setq *rec-fallback* (+ *rec-fallback* 1))))))
+                              (setq *rec-fallback* (+ *rec-fallback* 1)))))
+                 (setq i (+ i 1)))
+               (setq n i)
                (rec-emit-end (wrap 64 (+ pc (* ,ib n))) n nil)
                (rec-commit-block pc n entry mask))))
          (defun ,lookup (pc)

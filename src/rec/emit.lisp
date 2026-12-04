@@ -140,6 +140,13 @@
 
 (defparameter *rec-code* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written")
+(declaim (type u32 *rec-code-limit*))
+(defparameter *rec-code-limit* 16384
+  "the bytes of *rec-code* a block may take (its size; a test sets less): a translator ends a block before
+   an instruction that might not fit with the block's end and pool (guest.lisp, rec-room-p)")
+(defconstant +rec-insn-max-bytes+ 1024
+  "the most code one guest instruction may take, its plan's or its interpreter call's (rec_enc and
+   rec_spuenc check every emitter under it)")
 (defparameter *rec-pos* 0 "the write position in *rec-code*")
 (defparameter *rec-exit* 0 "where the block's exit sequence starts")
 (defparameter *rec-dirty* 0 "a bit per guest GPR whose alias holds a value not yet stored")
