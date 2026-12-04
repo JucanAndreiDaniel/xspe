@@ -133,6 +133,8 @@ target_compile_options(ctil_holes_test PRIVATE -Wall -Wextra -Wno-unused-paramet
 add_test(NAME ctil_holes_test COMMAND $<TARGET_FILE:ctil_holes_test>)
 # STOKE MCMC superoptimizer (CPU reference + Vulkan GPU-parallel chains + CEGIS SAT)
 xspe_eval_test(isel_stoke ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/stoke.lisp)
+# Unified ported engines wired into isel plan search (PPU + SPU + CEGIS)
+xspe_eval_test(isel_port ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/port.lisp)
 add_executable(ctil_stoke_test
     ${PROJECT_SOURCE_DIR}/tests/ctil/stoke_test.c
     ${PROJECT_SOURCE_DIR}/tools/ctil/src/stoke.c
@@ -142,7 +144,7 @@ target_include_directories(ctil_stoke_test PRIVATE ${PROJECT_SOURCE_DIR}/tools/c
 target_compile_options(ctil_stoke_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(ctil_stoke_test PRIVATE m)
 add_test(NAME ctil_stoke_test COMMAND $<TARGET_FILE:ctil_stoke_test>)
-option(XSPE_STOKE_GPU "register ctil_stoke_gpu Vulkan differential test (requires Vulkan compute device)" OFF)
+# XSPE_STOKE_GPU is declared by xspe_switch(stoke-gpu ...) in cmake/switch.cmake
 if(XSPE_STOKE_GPU)
     if(NOT CTIL_STOKE_HAVE_VULKAN)
         message(FATAL_ERROR "XSPE_STOKE_GPU=${XSPE_STOKE_GPU}: Vulkan backend not compiled (need vulkan/vulkan.h, libvulkan, and glslangValidator or glslc)")

@@ -136,6 +136,10 @@ xspe_switch(mem-alias-check VAR XSPE_MEM_ALIAS_CHECK DEFAULT ${xspe_alias_check}
     DOC "a guest address whose bits 59:28 the {4:28} host map drops stops the program (HOST-EA): no cost when off")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK
     DOC "the PS4's flipped GPU-drawn buffers are copied back to guest memory (re-tiled) at every flip: waits for the device")
+xspe_switch(isel-superopt VAR XSPE_ISEL_SUPEROPT DEFAULT ON
+    DOC "run the ported superoptimization engines (e-graph/fusion, SAT holes/snippet DB, STOKE MCMC) during isel plan search")
+xspe_switch(stoke-gpu VAR XSPE_STOKE_GPU DEFAULT OFF
+    DOC "use Vulkan GPU-parallel chains in STOKE MCMC during isel plan search and register ctil_stoke_gpu")
 
 # ---- <build>/gen/build.lisp ----
 
@@ -203,4 +207,5 @@ get_property(xspe_switches_reported GLOBAL PROPERTY XSPE_SWITCHES_REPORTED)
 if(NOT xspe_switches_reported)
     set_property(GLOBAL PROPERTY XSPE_SWITCHES_REPORTED TRUE)
     message(STATUS "Build switches: machine ${XSPE_MACHINE}, mode ${XSPE_MODE}, on: ${xspe_on}")
+    message(STATUS "isel superopt engines: ${XSPE_ISEL_SUPEROPT} (XSPE_ISEL_SUPEROPT, from ${XSPE_SWITCH_FROM_isel-superopt}); STOKE GPU: ${XSPE_STOKE_GPU} (XSPE_STOKE_GPU, from ${XSPE_SWITCH_FROM_stoke-gpu})")
 endif()

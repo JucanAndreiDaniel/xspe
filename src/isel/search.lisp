@@ -140,28 +140,23 @@
   (defun cover-strategy (memo)
     "the tree cover as a strategy: a write's expression (wrapped to 64 bits,
      its static choices lifted) covered with the memo table MEMO; when
-     *P2-EGRAPH-FUSE-ENABLED* is non-nil, also tries FUSE-SIMPLIFY-DEMANDED
-     and flat C e-graph rewrites, keeping the strictly cheapest plan."
+     *P2-EGRAPH-FUSE-ENABLED* and ISEL-SUPEROPT-ENABLED-P are true, runs the
+     ported superoptimization engines (Pieces 2, 4, 5) with PROVE-SAME proof
+     gating and host MCA cost comparison (Piece 1)."
     (lambda (target e assume guards)
-      (declare (ignore assume guards))
+      (declare (ignore assume))
       (let* ((store (eq (car target) :store))
              (kind (write-kind target))
+             (w (if (eq (car target) :slot) (third target) 64))
              (expr (static-split (simp (if store e `(wrap 64 ,e))))))
         (multiple-value-bind (best-c best-p) (cover expr kind nil memo)
-          (when *p2-egraph-fuse-enabled*
-            (let ((dexpr (fuse-simplify-demanded expr)))
-              (unless (equal dexpr expr)
-                (multiple-value-bind (dc dp) (cover dexpr kind nil memo)
-                  (when (and dc (or (null best-c) (< dc best-c)))
-                    (setq best-c dc best-p dp))))
-              ;; A register's write is its expression wrapped to 64 bits, which SIMP drops
-              ;; once it is redundant: the e-graph rewrites only wrapped regions, so it is
-              ;; given the wrap back, and each candidate is simplified as EXPR was.
-              (dolist (cand (p2-feg-candidates (if store dexpr `(wrap 64 ,dexpr))))
-                (multiple-value-bind (fc fp) (cover (static-split (simp cand)) kind nil memo)
-                  (when (and fc (or (null best-c) (< fc best-c)))
-                    (setq best-c fc best-p fp))))))
-          (values best-c best-p)))))
+          (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
+              (port-improve-cover expr kind w best-c best-p
+                                  :memo memo :fields *field-widths*
+                                  :reg-width 64 :slots (port-active-slots)
+                                  :isa *prove-isa* :guards-fn guards
+                                  :allow-stoke t)
+              (values best-c best-p))))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already
@@ -169,8 +164,18 @@
      are, LEAVES ((field . width) ...) the free operands, a fresh memo table
      per write"
     (lambda (target e assume guards-fn)
-      (declare (ignore assume guards-fn))
-      (cover e (write-kind target) leaves (make-hash-table :test 'equal))))
+      (declare (ignore assume))
+      (let* ((kind (write-kind target))
+             (memo (make-hash-table :test 'equal))
+             (w (if (eq (car target) :slot) (third target) 64)))
+        (multiple-value-bind (best-c best-p) (cover e kind leaves memo)
+          (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
+              (port-improve-cover e kind w best-c best-p
+                                  :memo memo :cover-leaves leaves
+                                  :fields leaves :reg-width w
+                                  :isa *prove-isa* :guards-fn guards-fn
+                                  :allow-stoke (null best-c))
+              (values best-c best-p))))))
 
   (defun one-write-result (insn front strategy)
     "for a front of one case with one write ((:gpr dest) or (:store)):

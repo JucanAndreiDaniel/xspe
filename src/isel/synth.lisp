@@ -465,12 +465,16 @@
             (let* ((fn (synth-fn spec leaves fields))
                    (target (mapcar (lambda (s) (ldb (byte width 0) (sample-eval fn s))) samples))
                    (found (synth-enumerate tiles vals imms samples target width *synth-bound*))
-                   (hole-found (when *synth-holes-enabled*
+                   (hole-found (when (and *synth-holes-enabled* (isel-superopt-enabled-p))
                                  (synth-holes-candidates spec leaves fields
                                                          (mapcar (lambda (v) (list (val-plan v) (val-cost v) (val-sig v))) vals)
                                                          target width *synth-bound*)))
-                   (all-found (if hole-found
-                                  (stable-sort (append found hole-found) #'< :key #'car)
+                   (stoke-found (when (and *synth-stoke-enabled* (isel-superopt-enabled-p))
+                                  (port-stoke-synth-candidates spec leaves fields
+                                                               (mapcar #'sample-leaves samples)
+                                                               target width *synth-bound*)))
+                   (all-found (if (or hole-found stoke-found)
+                                  (stable-sort (append found hole-found stoke-found) #'< :key #'car)
                                   found))
                    (cexes nil))
               ;; each counterexample becomes a sample at once: a candidate

@@ -51,7 +51,7 @@ elseif(NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
             COMMENT "isel: the x86-64 tiles"
             VERBATIM)
         set(kit_plans ${XSPE_GEN_DIR}/ppcx86pl.lisp)
-        set(kit_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${kit_tiles} ${XSPE_ISEL_PPCX86})
+        set(kit_plans_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${kit_tiles} ${XSPE_ISEL_PPCX86})
         add_custom_command(OUTPUT ${kit_plans}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_plans_in}"
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/isplans.lisp -DOUT=${kit_plans}

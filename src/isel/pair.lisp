@@ -48,24 +48,26 @@
            (safe (remove-if (lambda (tl) (getf tl :traps)) all))
            (out nil))
       (with-isel-host (host)
-        (dolist (insn (isa-insn-list guest) (nreverse out))
-          (multiple-value-bind (dest e traps) (funcall result insn)
-            (when e
-              (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
-                    (*uwidth-leaf* (cond ((functionp uwidth) (funcall uwidth insn))
-                                         (uwidth (guest-uwidth-leaf insn))
-                                         (t *uwidth-leaf*)))
-                    (*field-widths* (if static-fields
-                                        (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
-                                        *field-widths*)))
-                (multiple-value-bind (cost plan guards)
-                    (one-write-result insn
-                                      (lambda (i) (list (list (guest-assumptions i)
-                                                              (list (cons (if dest (list :gpr dest) '(:store)) e))
-                                                              (lambda () (insn-pair-guards i)))))
-                                      (normal-cover-strategy
-                                       (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
-                  (push (list (insn-name insn) cost plan dest guards traps) out)))))))))
+        (let ((*prove-isa* guest)
+              (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal))))
+          (dolist (insn (isa-insn-list guest) (nreverse out))
+            (multiple-value-bind (dest e traps) (funcall result insn)
+              (when e
+                (let ((*tile-source* (if traps (lambda () all) (lambda () safe)))
+                      (*uwidth-leaf* (cond ((functionp uwidth) (funcall uwidth insn))
+                                           (uwidth (guest-uwidth-leaf insn))
+                                           (t *uwidth-leaf*)))
+                      (*field-widths* (if static-fields
+                                          (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
+                                          *field-widths*)))
+                  (multiple-value-bind (cost plan guards)
+                      (one-write-result insn
+                                        (lambda (i) (list (list (guest-assumptions i)
+                                                                (list (cons (if dest (list :gpr dest) '(:store)) e))
+                                                                (lambda () (insn-pair-guards i)))))
+                                        (normal-cover-strategy
+                                         (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))))
+                    (push (list (insn-name insn) cost plan dest guards traps) out))))))))))
 
   (defun verify-insn-pair (guest host name plan dest traps samples &key (image #'identity))
     "how many of SAMPLES random runs of GUEST instruction NAME agree with
@@ -102,13 +104,24 @@
     "for each of INSNS: (insn cost plan params args), PLAN covering the lane
      body LANE-MAP (insn -> lane variables, lane body, operands, or nil)
      gives with HOST's (a table) tiles as a result of lane KIND, its leaves
-     the lane variables; nothing for an instruction LANE-MAP gives none"
-    (let ((out nil))
+     the lane variables; nothing for an instruction LANE-MAP gives none.
+     When ISEL-SUPEROPT-ENABLED-P and KIND is :u32, also invokes the ported
+     superoptimization engines (Pieces 2, 4, 5) with PROVE-SAME proof gating."
+    (let ((out nil) (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal))))
       (with-isel-host (host)
         (let ((*alternatives* nil) (*uwidth-leaf* nil))
           (dolist (insn insns (nreverse out))
             (multiple-value-bind (params body args) (funcall lane-map insn)
               (when params
-                (multiple-value-bind (cost plan)
-                    (cover (explicit-conditions body) kind params (make-hash-table :test 'equal))
-                  (push (list insn cost plan params args) out))))))))))
+                (let ((expr (explicit-conditions body))
+                      (memo (make-hash-table :test 'equal)))
+                  (multiple-value-bind (cost plan)
+                      (cover expr kind params memo)
+                    (when (and (eq kind :u32) (isel-superopt-enabled-p))
+                      (multiple-value-bind (pc pp)
+                          (port-improve-cover expr kind 32 cost plan
+                                              :memo memo :cover-leaves params
+                                              :fields (mapcar (lambda (p) (cons p 32)) params)
+                                              :reg-width 32 :allow-stoke t)
+                        (setq cost pc plan pp)))
+                    (push (list insn cost plan params args) out)))))))))))

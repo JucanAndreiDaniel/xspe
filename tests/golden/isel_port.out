@@ -1,0 +1,8 @@
+port switch default=T off=NIL backend=cpu
+port win ppu-andc: cheaper=T proved=T
+port win ppu-4x: cheaper=T proved=T
+port win synth-stoke (ra+7): 1-op=T proved=T
+port cost-loss gate: rejected=T cost-kept=T
+port proof gate (unsound): rejected=T cost-kept=T
+port win spu-lanes: mpyu=T->T addx=T->T gained>=2=T dearer=0=T all-proved=T
+[exit 0]
