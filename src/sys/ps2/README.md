@@ -23,6 +23,8 @@ needed or read.
 | `iopcpu.lisp` | the IOP's R3000A (the r3000a model the PS1 runs): its memory map (2 MiB RAM, scratchpad, interrupt controller), the bus shared with the EE through a flag, the kernel's traps, exceptions (interrupt handlers called on the kernel's stack, syscalls), its run loop |
 | `iopk.lisp` | the IOP's kernel as HLE: its libraries (loadcore, sysclib, intrman, sysmem, stdio with printf), IRX modules loaded, relocated, their imports linked (to a kernel trap, or to a module's registered export table, as loadcore.c links), their entry run as modload runs it (a thread of priority 8), sysmem's blocks |
 | `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
+| `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits): their clocks and prescales, targets, tops, interrupt lines; counted lazily, each with its event cycle; counter 5 is the kernel's timer |
+| `iopk2.lisp` | the IOP kernel's other libraries the games' modules import, as HLE: dmacman (over the DMA registers), vblank, thfpool, modload, secrman, timrman (over the counters), cdvdman (its callback in the CDVD line's interrupt), ioman |
 | `iopthr.lisp` | the IOP kernel's threads (thbase: priorities, ready queues, preemption, sleep/wakeup, delays on the IOP's clock), semaphores (thsemap) and event flags (thevent), as ps2sdk's threadman describes them |
 | `present.lisp` | the picture at each vertical blank: read, hashed, shown through the presenter's device layer |
 | `run.lisp` | the loop: EE slices, syscalls, interrupts, vertical blanks, timers, the IOP's answers |
@@ -66,9 +68,14 @@ flags (counted as TODO calls), ExecPS2/LoadExecPS2, the TLB syscalls.
 The IOP in LLE: its R3000A runs the game's own IRX modules, which
 LOADFILE loads from the disc and starts (it answers the EE when a
 module's start returns), beside the EE at an eighth of its clock; the
-kernel is HLE (`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`, `iopsif.lisp`):
-loadcore, sysclib, threads, semaphores, event flags, intrman, sysmem,
-stdio, sifcmd's RPC servers, sifman. A module importing a library the
+kernel is HLE (`iopcpu.lisp`, `iopk.lisp`, `iopthr.lisp`, `iopsif.lisp`,
+`iopk2.lisp`): loadcore, sysclib, threads, semaphores, event flags,
+intrman, sysmem, stdio, sifcmd's RPC servers, sifman, dmacman, vblank,
+thfpool, modload, secrman, timrman, cdvdman, ioman. The hardware under
+them is described: the interrupt controller, the DMA controller's
+registers (no device takes a transfer yet: said once per channel), the
+six root counters (`iopcnt.lisp`), whose counter 5 is the kernel's
+timer, as threadman takes it at boot. A module importing a library the
 kernel has not does not load (-200, said); the memory card's modules
 (mcman, mcserv) stay the HLE's. Until a game's module runs there, the
 EE's SIF libraries talk to the HLE's servers below. The EE's

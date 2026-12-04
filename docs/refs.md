@@ -252,7 +252,8 @@ they belong to.
   [PS2TEK].*
 - **[PS2TEK]** psi-rockin, *ps2tek*, https://github.com/psi-rockin/ps2tek,
   commit `1c9166066c3ab9ad089a4d12088acaa9476df4b6` (`index.html`):
-  the PS2's memory maps (EE, IOP), registers, DMAC, GIF, VIF, SIF.
+  the PS2's memory maps (EE, IOP), registers, DMAC, GIF, VIF, SIF, and
+  "IOP Timers" (the IOP's six root counters: src/sys/ps2/iopcnt.lisp).
 
 ### AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)
 
@@ -1097,13 +1098,28 @@ code is never translated or copied. Cite the file and the commit.
   behaviour (src/sys/ps2): `Source/ee/PS2OS.cpp` (the syscalls, the
   interrupt dispatch, the custom syscall table at #x10000), `SIF.cpp`,
   `Source/SifDefs.h` (the SIF command protocol), `Source/iop/Iop_Cdvdfsv.cpp`,
-  `Iop_FileIoHandler1000.cpp`, `Iop_Loadcore.cpp` (the RPC servers).
+  `Iop_FileIoHandler1000.cpp`, `Iop_Loadcore.cpp` (the RPC servers);
+  `Iop_Timrman.cpp`, `Iop_Modload.cpp`, `Iop_Cdvdman.cpp`, `IopBios.cpp`
+  (the IOP kernel's libraries, where [PS2SDK]'s reading is in doubt).
 - **[PS2SDK]** ps2sdk, https://github.com/ps2dev/ps2sdk, commit
   `ed66925bd24ad521c3e5b2ccf94e968867a4e5a6` (AFL-2.0 / BSD): headers
   and sources read for facts: `ee/kernel/include/syscallnr.h` (syscall
   numbers), `sifcmd.h`, `sifdma.h`, `ee/kernel/src/sifcmd.c` (the EE's
   side of the command protocol), `iop/system/msifrpc/src/msifrpc.c` (the
-  multi-threaded RPC's packets), `common/include/sifcmd-common.h`.
+  multi-threaded RPC's packets), `common/include/sifcmd-common.h`. For
+  the IOP's kernel (src/sys/ps2/iop*.lisp), the reimplementations of the
+  firmware's modules, read for their numbers, error codes and behaviour:
+  `iop/kernel/include/irx.h`, `kerr.h`; `iop/system/loadcore/src/loadcore.c`;
+  `iop/system/threadman/src/thbase.c`, `thsemap.c`, `thevent.c`,
+  `thcommon.c`, `thfpool.c`; `iop/system/intrman/src/intrman.c` (its
+  exception handler: a line masked while its handler runs);
+  `iop/system/sysmem/src/sysmem.c`; `iop/system/modload/src/modload.c`;
+  `iop/system/dmacman/src/dmacman.c`; `iop/system/timrman/src/timrman.c`
+  and `include/timrman.h` (the counters' table and clock rates);
+  `iop/system/vblank/src/vblank.c`; `iop/cdvd/cdvdman/src/cdvdman.c`; the
+  headers of each library's exports under `iop/system/*/include`,
+  `iop/security/secrman/include/secrman.h` and
+  `iop/cdvd/cdvdman/include/cdvdman.h`.
 - **[PS3AUTO]** RPCS3's PS3 autotests, https://github.com/RPCS3/ps3autotests,
   commit `b5cff063354cbfaa8027621f39561e4a2a1543dc` (2022-01-16). Expected
   outputs from real hardware (tests/sys/ps3/auto).
