@@ -953,6 +953,13 @@
                              (let ((qidx (emit-form cons-form (list pidx))))
                                (emit-form 'isa.x86::movzx.r32.r/m8 (list qidx)))
                              (emit-form cons-form (list pidx (third cdeps) (fourth cdeps))))))
+                      ;; one form whose carry or overflow is the value (the front's (:cfout1 form)):
+                      ;; the form, then SETB or SETO and the MOVZX
+                      ((and (consp op) (member (car op) '(:cfout1 :ofout1)))
+                       (let* ((qidx (emit-form (second op) cdeps))
+                              (sidx (emit-form (if (eq (car op) :cfout1) 'isa.x86::setb.r/m8 'isa.x86::seto.r/m8)
+                                               (list qidx))))
+                         (emit-form 'isa.x86::movzx.r32.r/m8 (list sidx))))
                       ((and (consp op) (member (car op) '(:cf :cfout :ofout)))
                        (let* ((prod (second op))
                               (cons-form (third op))
@@ -980,7 +987,8 @@
                          (if (x86-implicit-gpr-p reg)
                              (emit-form 'isa.x86::mov.r64.r/m64 (list qidx))
                              qidx)))
-                      ((and (consp op) (eq (car op) :mem))
+                      ;; a memory operand, the flat memory's or a declared space's
+                      ((and (consp op) (member (car op) '(:mem :smem)))
                        (let* ((form (second op))
                               (f (isa.x86:find-x86-form form))
                               (m (find-if #'x86-mem-operand-p (isa.x86:x86f-operands f)))
