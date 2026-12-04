@@ -23,10 +23,18 @@ execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werr
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed: ${err}")
 endif()
-# level 0: to the first HLE function without a body; 2: past every stub
+# level 0: to the first HLE function without a body; 2: past every stub.
+# Interpreted twice, then recompiled: each run from an empty guest file
+# system of its own (./kit-fs: what one run writes, the next would read), so
+# the three must end alike, the deterministic scheduler's clock and time
+# base (src/sys/ps3/lv2/sched.lisp) being the same in every run.
 foreach(level 0 2)
-    foreach(mode interp rec)
-        execute_process(COMMAND ${OUT}/rec_disc ${DISC} ${mode} ${level}
+    foreach(mode interp interp2 rec)
+        string(REPLACE "2" "" arg ${mode})
+        set(dir ${OUT}/run-${mode}-${level})
+        file(REMOVE_RECURSE ${dir})
+        file(MAKE_DIRECTORY ${dir})
+        execute_process(COMMAND ${OUT}/rec_disc ${DISC} ${arg} ${level} WORKING_DIRECTORY ${dir}
             OUTPUT_VARIABLE out_${mode} ERROR_VARIABLE err RESULT_VARIABLE rc)
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "${mode} ${level} failed (${rc}): ${err}")
@@ -36,7 +44,10 @@ foreach(level 0 2)
         string(REGEX MATCH "blocks [^\n]*" blocks_${mode} "${out_${mode}}")
     endforeach()
     message("level ${level}: ${end_interp}\n  interpreter ${time_interp}, recompiled ${time_rec}; ${blocks_rec}")
-    if(NOT end_interp STREQUAL end_rec OR end_interp STREQUAL "")
+    if(end_interp STREQUAL "" OR NOT end_interp STREQUAL end_interp2)
+        message(FATAL_ERROR "the second interpreted run ends elsewhere: ${end_interp2}")
+    endif()
+    if(NOT end_interp STREQUAL end_rec)
         message(FATAL_ERROR "the recompiled run ends elsewhere: ${end_rec}")
     endif()
 endforeach()
