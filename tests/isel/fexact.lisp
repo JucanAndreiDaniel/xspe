@@ -160,13 +160,21 @@
       (format t "product of widened singles: ~D trailing zeros, exponents ~D..~D; ~D of 300 products outside~%"
               z lo hi bad))))
 
+;; a status as these lines show it: without what the solver chose (a counterexample, the
+;; values there), so a refutation is its name and an unknown its reason up to them
+(defun status-shown (r)
+  (cond ((eq (car r) :refuted) :refuted)
+        ((and (eq (car r) :unknown) (stringp (second r)) (search " when run at" (second r)))
+         (list :unknown (subseq (second r) 0 (or (search " give" (second r)) (search " when run at" (second r))))))
+        (t r)))
+
 ;; 4. the prover's floats (src/isel/prove.lisp): an IEEE operation is a function of its
 ;; operands' bits (equal operands, swapped ones for a product, give equal results), its
 ;; result free when an operand is not finite, and the guest is spelled by the exact
 ;; cases first; each wrong question must be refuted
 (let ((*print-pretty* nil) (singles '((x . 32) (y . 32) (z . 32))) (doubles '((d . 64) (e . 64)))
       (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047))))
-  (flet ((show (what r) (format t "~A: ~(~S~)~%" what (if (eq (car r) :refuted) :refuted r))))
+  (flet ((show (what r) (format t "~A: ~(~S~)~%" what (status-shown r))))
     (show "a product of widened singles toward zero = to nearest even"
           (prove-same `(fmul :f64 :rtz ,*wide-x* ,*wide-y*) `(fmul :f64 :rne ,*wide-x* ,*wide-y*) :fields singles))
     (show "  its operands swapped"
@@ -197,7 +205,7 @@
        (one #x3FF0000000000000) (magic #x4330000000000000)
        (quotient `(fdiv :f64 :rtz ,one ,*wide-x*))
        (narrow (macroexpand-1 '(isa.spu::spu-narrow d))))
-  (labels ((show (what r) (format t "~A: ~(~S~)~%" what (if (eq (car r) :refuted) :refuted r)))
+  (labels ((show (what r) (format t "~A: ~(~S~)~%" what (status-shown r)))
            ;; a narrowing of D as symexec hands it over (a magnitude is the sign cleared),
            ;; D a name or a form written in place
            (narrowing (d &optional (x narrow))
@@ -252,7 +260,9 @@
     ;; the prover's two readings of one lane: the guest's with its LET, the plan's in place
     (show "1/x toward zero narrowed, its double named = written in place"
           (prove-same (named quotient) (narrowing quotient) :fields singles))
-    (show "  the quotient to nearest even, no step toward zero (wrong)"
+    ;; not a refutation: the narrowing cuts the place the step moves (the model's counterexample
+    ;; runs the same, and so do the sampled inputs); the prover cannot prove it either
+    (show "  the quotient to nearest even, no step toward zero"
           (prove-same (named quotient) (narrowing `(fdiv :f64 :rne ,one ,*wide-x*)) :fields singles))
     (show "  the square root's quotient for it (wrong)"
           (prove-same (named quotient)
@@ -266,30 +276,74 @@
     ;; the narrowing as the description writes it (a magnitude by fabs), named and in place
     (show "1/x toward zero narrowed as written (fabs), its double named = written in place"
           (prove-same `(isa.spu::spu-narrow ,quotient) (subst quotient 'd narrow) :fields singles))
-    (show "  the quotient to nearest even, no step toward zero (wrong)"
-          (prove-same `(isa.spu::spu-narrow ,quotient) (subst `(fdiv :f64 :rne ,one ,*wide-x*) 'd narrow) :fields singles))))
+    (show "  the root's quotient for it (wrong)"
+          (prove-same `(isa.spu::spu-narrow ,quotient)
+                      (subst `(fdiv :f64 :rtz ,one (fsqrt :f64 :rne (wrap 63 ,*wide-x*))) 'd narrow) :fields singles))))
 
-;; 6. a counterexample that reads a float application the other side has no pair for says so.
-;; Such a value is free in the prover's model (no constraint ties it to the other side or to
-;; IEEE 754), so the refutation may be the model's and not the machine's: an order of two
-;; doubles left a function on one side and compared by keys on the other is refuted, though the
-;; two are equal (part 3 samples it). A refutation whose applications all have their pair, and
-;; a proof, carry no such line.
+;; 6. a counterexample is run before it refutes. A float operation is a free function in the
+;; solver's question, so a model may give one a value IEEE 754 does not: both sides are then
+;; blasted again with the model's inputs as constants, each float operation the primitive.
+;; Equal there, the counterexample was the model's and the answer is unknown, with that
+;; reason; different, it is a refutation with both values. (What the solver chose is left out
+;; of these lines: the values are checked against the primitives instead.)
 (let ((*print-pretty* nil) (doubles '((d . 64) (e . 64)))
-      (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047))))
-  (flet ((unpaired (r) (and (eq (car r) :refuted) (getf (cddr r) :unpaired))))
-    (let ((free (prove-same '(fmul :f64 :rne d e) `(b2i (< ,(fkey 'd) ,(fkey 'e))) :fields doubles :assume finite))
-          (paired (prove-same '(fmul :f64 :rne d e) '(logxor (fmul :f64 :rne d e) 1) :fields doubles :assume finite))
-          (wrong (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))
-          (proved (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne e d) :fields doubles :assume finite)))
-      (format t "a product against an integer comparison: ~(~A~), unpaired ~S~%" (car free) (unpaired free))
-      (format t "a product against itself with a bit flipped (wrong, every application paired): ~(~A~), unpaired ~S~%"
-              (car paired) (unpaired paired))
-      (format t "a difference against the sum (wrong, each side's sum on other operands): ~(~A~), unpaired ~S~%"
-              (car wrong) (and (unpaired wrong) (list (first (unpaired wrong)) (second (unpaired wrong))
-                                                      (fourth (unpaired wrong)) (fifth (unpaired wrong)))))
-      (format t "a product against its operands swapped: ~(~A~), unpaired ~S~%" (car proved) (getf (cdr proved) :unpaired))
-      ;; the line a report prints (the counterexample left out here: the solver's choice)
-      (format t "~A~%" (float-unpaired-text (list 1 1 1 0 0 0)))
-      (prove-report "the report's rows" (list (list "paired" (list :refuted nil) 0)
-                                               (list "free" (list :refuted nil :unpaired (list 2 4 1 0 3 0)) 0))))))
+      (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047)))
+      (keys `(b2i (< ,(fkey 'd) ,(fkey 'e)))))
+  (labels ((at (r name) (cdr (assoc name (second r))))
+           (head (r) (second (status-shown r)))
+           (values-of (r) (getf (cddr r) :values))
+           (show (what r guest)
+             ;; the status; for a refutation that was run, that the sides differ and that the
+             ;; guest's value is the primitive's at the counterexample's inputs
+             (format t "~A: ~(~A~)~A~A~A~A~A~%"
+                     what (car r)
+                     (if (eq (car r) :unknown) (format nil " ~S" (head r)) "")
+                     (if (values-of r)
+                         (format nil ", values differ ~A~A"
+                                 (if (equal (first (values-of r)) (second (values-of r))) "NIL" "T")
+                                 (if guest
+                                     (format nil ", the guest's is the primitive's ~A"
+                                             (if (eql (first (values-of r)) (funcall guest (at r 'd) (at r 'e))) "T" "NIL"))
+                                     ""))
+                         "")
+                     (if (getf (cddr r) :fed)
+                         (format nil ", ~D host form fed a value not finite~A" (length (getf (cddr r) :fed))
+                                 (if (getf (cddr r) :other) " (the sides agree with the primitive's value there)" ""))
+                         "")
+                     (if (getf (cddr r) :not-run) (format nil ", not run: ~A" (getf (cddr r) :not-run)) "")
+                     (if (getf (cddr r) :sampled) ", by a sampled input" ""))))
+    ;; the model's: an order left a free function on one side, compared by keys on the other
+    ;; (equal on finite doubles: part 3 samples it)
+    (show "an order of two doubles against their keys' order"
+          (prove-same '(flt :f64 d e) keys :fields doubles :assume finite) nil)
+    ;; the same under an assumption the model holds by a free value and the run does not
+    (show "  the keys' order against 1, the order assumed"
+          (prove-same keys 1 :fields doubles :assume `(and ,finite (= (flt :f64 d e) 1))) nil)
+    ;; truly wrong: each stays a refutation, with the values of a run
+    (show "a difference against the sum (wrong)"
+          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite)
+          (lambda (d e) (fsub :f64 :rne d e)))
+    (show "a product against itself with a bit flipped (wrong)"
+          (prove-same '(fmul :f64 :rne d e) '(logxor (fmul :f64 :rne d e) 1) :fields doubles :assume finite)
+          (lambda (d e) (fmul :f64 :rne d e)))
+    (show "a product toward zero against to nearest even, plain doubles (wrong)"
+          (prove-same '(fmul :f64 :rtz d e) '(fmul :f64 :rne d e) :fields doubles :assume finite)
+          (lambda (d e) (fmul :f64 :rtz d e)))
+    ;; a host form fed a value that is not finite is a refutation though the primitives agree
+    (show "one product against itself, an operand not finite"
+          (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne d e) :fields doubles) nil)
+    ;; what cannot be run keeps its refutation, and says the applications with no pair
+    (let ((r (prove-same '(flt :f64 d e) `(logxor ,keys (logand (undefined 64) 0)) :fields doubles :assume finite)))
+      (show "an order against its keys' order beside an undefined value" r nil)
+      (format t "  unpaired ~S~%" (getf (cddr r) :unpaired)))
+    (show "a product against its operands swapped"
+          (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne e d) :fields doubles :assume finite) nil)
+    ;; the rows a report prints
+    (prove-report "the report's rows"
+                  (list (list "the model's" (list :unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0") 0)
+                        (list "wrong" (list :refuted '((d . 1) (e . 2)) :values (list 5 6)) 0)
+                        (list "fed" (list :refuted '((d . 1) (e . 2)) :values (list 5 6) :fed (list (list '(fmul :f64 :rne) 1 2))) 0)
+                        (list "fed, any value" (list :refuted '((d . 1) (e . 2)) :values (list 5 6)
+                                                     :fed (list (list '(fmul :f64 :rne) 1 2)) :other t) 0)
+                        (list "sampled" (list :refuted '((d . 3) (e . 4)) :values (list 7 8) :sampled t) 0)
+                        (list "not run" (list :refuted '((d . 1)) :unpaired (list 1 1 1 0 0 0) :not-run "an undefined value") 0)))))

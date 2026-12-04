@@ -499,11 +499,20 @@ own bindings, and a sign is one form however spelled. A fact the names or a
 spelling hid would spell the guest otherwise than its plan and refute a plan
 that is right (`isel_fexact`, part 5).
 
-A counterexample that reads a float application the other side does not apply
-to the same operands says so in its row, with the count on each side and how
-many of them hold a value the IEEE primitive does not give: such a value is
-free in the prover's model, so the refutation may be the model's and not the
-machine's (`float-unpaired`; `isel_fexact`, part 6).
+A counterexample is run before it refutes (`refute`). A float operation is a
+free function in the question the solver gets, so a model may give one a
+value IEEE 754 does not. Both sides are blasted again with the model's inputs
+as constants: the graph folds them, each float operation is the core's
+primitive (the guest's as its description writes it, no exact case), and each
+side comes out a constant. The sides differ there: a refutation, its row with
+both values. They agree: the counterexample was the model's. The question is
+then put to sampled inputs, and one where the sides differ refutes as well;
+none, and the answer is `unknown` with the reason ("the counterexample is the
+model's: both sides give V"), the float applications that had no pair on the
+other side counted, never a proof. A host float form fed a value that is not
+finite is run twice, with the primitive's value and with another: its result
+there is any value, so a difference with either refutes. A question with no
+float form has an exact model and is not run. `isel_fexact`, part 6.
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 

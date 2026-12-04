@@ -415,15 +415,23 @@
   (defvar *prove-node-memo* (make-hash-table) "plan node number -> its vector (PLAN-EXPR's %PLAN-NODE)")
   (defvar *prove-host* nil "t while the host's side is blasted: its float forms are the core primitive for finite operands only")
   (defvar *prove-float-facts* nil "literals: float results DOUBLE-FACTS shows finite are")
+  (defvar *prove-run* nil "t while a counterexample is run (RUN-COUNTEREXAMPLE): every input is its value there")
+  (defvar *prove-run-inputs* nil "alist: leaf -> its value in the counterexample being run")
+  (defvar *prove-run-bytes* nil "((space . ((address . byte) ...)) ...): the memory of the counterexample being run")
+  (defvar *prove-run-fed* nil "the host float forms the run fed a value that is not finite: ((form . operands) ...)")
+  (defvar *prove-run-other* nil "t: a host float form fed such a value gives the complement of the primitive's (its result is any value)")
 
   (defun unprovable (why x)
     (throw 'unprovable (list :unsupported (format nil "~A: ~S" why x))))
 
   (defun leaf-input (key width)
-    (or (cdr (assoc key *prove-inputs* :test #'equal))
-        (let ((v (bv-input width)))
-          (push (cons key v) *prove-inputs*)
-          v)))
+    (if *prove-run*
+        ;; a leaf the model never read (the run took another branch) is 0: any value is an input
+        (bv-const (ldb (byte width 0) (or (cdr (assoc key *prove-run-inputs* :test #'equal)) 0)))
+        (or (cdr (assoc key *prove-inputs* :test #'equal))
+            (let ((v (bv-input width)))
+              (push (cons key v) *prove-inputs*)
+              v))))
 
   (defun prove-file (x)
     "the register file X ((:rf F ...) or (:flag F ...)) names, of *PROVE-ISA*"
@@ -467,6 +475,12 @@
   (defun mem-byte (addr &optional (space :flat))
     "the byte at ADDR in memory SPACE (:flat, :wide, or an integer bit-width):
      fresh inputs per address"
+    (when *prove-run*
+      (let ((a (bv-constant addr)))
+        (unless a (throw 'prove-run "an address that is no constant"))
+        ;; a byte the model never read is 0
+        (return-from mem-byte
+          (bv-const (or (cdr (assoc a (cdr (assoc space *prove-run-bytes* :test #'equal)))) 0)))))
     (if (eq space :flat)
         (let ((hit (find-if (lambda (b) (lits-equal (car b) addr)) *prove-bytes*)))
           (if hit
@@ -664,6 +678,7 @@
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any value
         ((and name (string= name "UNDEFINED"))
+         (when *prove-run* (throw 'prove-run "an undefined value"))
          (bv-input (or (const-int (first args) nil) 64)))
         ((and (macro-function op)
               (not (member name '("MEM-WRITE" "X86-STORE" "WMEM-WRITE" "SMEM-WRITE" "X86-SSTORE") :test #'string=)))
@@ -868,6 +883,7 @@
   (defun blast-float (x env)
     (let* ((op (car x)) (fmt (second x)) (w (float-width fmt)))
       (unless w (unprovable "a float format the prover does not know" x))
+      (when *prove-run* (return-from blast-float (run-float x env w)))
       (multiple-value-bind (alt case) (float-exact-spelling x)
         (when alt
           (when case (pushnew case *prove-exact* :test #'string=))
@@ -914,6 +930,94 @@
            (let ((out (if *prove-host* (bv-mux other (bv-input rw) result nil) result)))
              (push (list key operands result *prove-host* out) *prove-floats*)
              out)))))))
+
+  ;; ---- a counterexample run ----------------------------------------------------------
+  ;; A float operation is a free function in the question the solver gets, so
+  ;; a model may give one a value IEEE 754 does not. RUN-COUNTEREXAMPLE blasts
+  ;; both sides again with every input the constant the model gave it: the
+  ;; graph folds constants, each float operation is then the core's primitive
+  ;; of constants (the guest's as its description writes it, no exact case;
+  ;; the host's form as its tile's body), and each side comes out a constant.
+  ;; Equal constants: the counterexample was the model's, no refutation
+  ;; (REFUTE). The same run takes any inputs, sampled ones too.
+
+  (defun bv-constant (v)
+    "the value of V when every bit of it is a constant, else nil"
+    (let ((n 0) (len (length v)))
+      (dotimes (i len)
+        (let ((l (svref v i)))
+          (cond ((eql l 1) (setq n (logior n (ash 1 i))))
+                ((eql l 0))
+                (t (return-from bv-constant nil)))))
+      (if (eql (svref v (1- len)) 1) (- n (ash 1 len)) n)))
+
+  (defun run-float (x env w)
+    "float form X of constants (a counterexample run): the core's primitive"
+    (let* ((op (car x)) (fmt (second x))
+           (rm (and (keywordp (third x)) (third x)))
+           (vals (loop for a in (if rm (cdddr x) (cddr x)) for i from 0
+                       collect (let ((k (bv-constant (blast a env nil))))
+                                 (unless k (throw 'prove-run "a float operand that is no constant"))
+                                 ;; an integer operand as it is, a pattern as its format's bits
+                                 (if (or (and (eq op 'int-to-f) (= i 0)) (and (eq op 'fcvt-to-int) (> i 0)))
+                                     k
+                                     (ldb (byte w 0) k))))))
+      ;; a host form fed what its tile does not hold for (BLAST-FLOAT's free value)
+      (when (and *prove-host* (member op '(fadd fsub fmul fdiv ffma fsqrt flt fle feq)))
+        (flet ((nonfinite (k) (= (ldb (byte (if (= w 64) 11 8) (if (= w 64) 52 23)) k) (if (= w 64) 2047 255)))
+               (zero (k) (= (ldb (byte (1- w) 0) k) 0)))
+          (when (or (some #'nonfinite vals)
+                    (and (eq op 'fdiv) (zero (first vals)) (zero (second vals)))
+                    (and (eq op 'fsqrt) (logbitp (1- w) (first vals)) (not (zero (first vals)))))
+            (push (cons (list op fmt rm) vals) *prove-run-fed*)
+            (when *prove-run-other*
+              (return-from run-float
+                (bv-const (logxor (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals))
+                                  (if (member op '(flt fle feq)) 1 (1- (ash 1 w))))))))))
+      (bv-const (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
+
+  (defun run-once (inputs bytes sides assume other)
+    "both sides blasted with INPUTS (alist leaf -> value) and BYTES ((space .
+     ((address . byte) ...)) ...) as constants. SIDES: a function that blasts
+     them and returns their two values (integers, or lists of them), nil for
+     one that is no constant; ASSUME: the question's assumption (a test) or
+     nil; OTHER: *PROVE-RUN-OTHER*. -> (:values a b fed), FED the host float
+     forms fed a value that is not finite; (:assumption) when the inputs do
+     not hold ASSUME; (:not-run why) when a side cannot be run"
+    (let* ((*prove-run-inputs* inputs) (*prove-run-bytes* bytes) (*prove-run-other* other)
+           (*prove-run-fed* nil) (*prove-node-memo* (make-hash-table)) (*prove-host* nil)
+           (*fexact-bindings* nil) (*prove-run* t)
+           (r (catch 'prove-run
+                (catch 'unprovable
+                  (let ((holds (if assume (blast-bool assume nil) 1)))
+                    (cond ((eql holds 0) (list :assumption))
+                          ((not (eql holds 1)) (list :not-run "an assumption that is no constant"))
+                          (t (let ((v (funcall sides)))
+                               (if (and (first v) (second v))
+                                   (list :values (first v) (second v) (reverse *prove-run-fed*))
+                                   (list :not-run "a side that is no constant"))))))))))
+      (cond ((stringp r) (list :not-run r))
+            ((and (consp r) (eq (car r) :unsupported)) (list :not-run (second r)))
+            (t r))))
+
+  (defun run-verdict (inputs bytes sides assume)
+    "-> (:differ a b fed other) when the sides differ at INPUTS: as they run
+     (OTHER nil), or, where they agree, once a host float form fed a value
+     that is not finite gives another value than the primitive's (OTHER t:
+     its result there is any value, so the plan is not the guest's);
+     (:same a) when they agree whatever such a form gives; else RUN-ONCE's
+     (:assumption) or (:not-run why)"
+    (let ((r (run-once inputs bytes sides assume nil)))
+      (cond ((not (eq (car r) :values)) r)
+            ((not (equal (second r) (third r))) (list :differ (second r) (third r) (fourth r) nil))
+            ((null (fourth r)) (list :same (second r)))
+            (t (let ((o (run-once inputs bytes sides assume t)))
+                 (if (and (eq (car o) :values) (not (equal (second o) (third o))))
+                     (list :differ (second o) (third o) (fourth o) t)
+                     (list :same (second r))))))))
+
+  (defun run-value-text (v)
+    (if (integerp v) (format nil "#x~X" v) (format nil "~S" v)))
 
   (defun float-facts ()
     (let ((r 1)) (dolist (l *prove-float-facts* r) (setq r (aig-and r l)))))
@@ -1025,6 +1129,20 @@
               (side "guest" (first counts) (second counts) (third counts))
               (side "host" (fourth counts) (fifth counts) (sixth counts)))))
 
+  (defun refuted-values-text (more)
+    "MORE (a refutation's :values, :fed, :other and :sampled) as the words its row carries"
+    (format nil "~A the guest gives ~A and the plan ~A~A"
+            (if (getf more :sampled)
+                "a sampled input (the model's own counterexample was not the machine's):"
+                "run there")
+            (run-value-text (first (getf more :values))) (run-value-text (second (getf more :values)))
+            (cond ((null (getf more :fed)) "")
+                  ((getf more :other)
+                   (format nil "; ~D of the plan's host float forms are fed a value that is not finite: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)"
+                           (length (getf more :fed))))
+                  (t (format nil "; ~D of the plan's host float forms are fed a value that is not finite (their results taken as the primitive's)"
+                             (length (getf more :fed)))))))
+
   (defun host-float-lemma (context)
     "-> \"host float operands finite\" when no input, under CONTEXT (the
      question's assumptions and constraints), gives a host float form an
@@ -1044,12 +1162,11 @@
             (:sat "a host float operand may not be finite")
             (t "host float operands' finiteness unknown (past the SAT budget)"))))))
 
-  (defun miter (differ assume)
+  (defun miter (differ assume &key sides assume-test)
     "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
      with float forms says which exact cases it used (:exact) and whether
-     every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA); a
-     counterexample says which float applications it reads that have no pair
-     on the other side (:unpaired, FLOAT-UNPAIRED)"
+     every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA). A
+     counterexample is REFUTE's to judge (SIDES and ASSUME-TEST: RUN-ONCE's)"
     (let* ((context (aig-and assume (aig-and (ackermann) (aig-and (float-ackermann) (float-facts)))))
            (goal (aig-and differ context))
            (r (aig-sat goal *prove-budget*)))
@@ -1070,10 +1187,87 @@
                       (append (list :proved)
                               (and *prove-exact* (list :exact (reverse *prove-exact*)))
                               (and lemma (list :lemma lemma))))))
-        ;; a counterexample that reads a float application with no pair says so
-        (:sat (let ((unpaired (float-unpaired)))
-                (append (list :refuted (counterexample)) (and unpaired (list :unpaired unpaired)))))
+        (:sat (refute sides assume-test))
         (t (list :unknown)))))
+
+  (defun one-register-one-value (inputs)
+    "INPUTS (alist leaf -> value, sampled) with the registers of one file
+     whose numbers are equal there given one value, as a state has them
+     (ACKERMANN's constraint on a model); nil when a register's number is no
+     constant or field, so equal numbers cannot be told"
+    (let ((seen nil) (out nil))
+      (dolist (i inputs (nreverse out))
+        (let ((k (car i)))
+          (if (and (consp k) (or (eq (car k) :reg) (and (eq (car k) :rf) (cddr k))))
+              (let* ((n (if (eq (car k) :reg) (second k) (third k)))
+                     (file (if (eq (car k) :reg) :reg (second k)))
+                     (number (cond ((integerp n) n)
+                                   ((and (symbolp n) (assoc n inputs)) (cdr (assoc n inputs)))
+                                   (t (return-from one-register-one-value nil))))
+                     (same (assoc (cons file number) seen :test #'equal)))
+                (if same
+                    (push (cons k (cdr same)) out)
+                    (progn (push (cons (cons file number) (cdr i)) seen) (push i out))))
+              (push i out))))))
+
+  (defvar *prove-run-samples* 32 "the sampled inputs REFUTE runs after a counterexample that was the model's")
+
+  (defun refute (sides assume)
+    "the answer to a question that has a counterexample (the last model).
+     With no float form the model is exact: (:refuted counterexample). With
+     some, a float operation was a free function and the model may have given
+     one a value IEEE 754 does not, so the counterexample is run
+     (RUN-VERDICT): the sides differ there and it is a refutation with both
+     values (:values; :fed the host float forms fed a value that is not
+     finite, and :other when the sides differ only once such a form gives
+     another value than the primitive's). The sides agree there: the
+     counterexample was the model's.
+     The question is then put to *PROVE-RUN-SAMPLES* sampled inputs (every
+     leaf of the model a random value of its width; the fields as the model
+     had them where the assumption asks it), and one where the sides differ
+     is a refutation as well (:sampled). None: :unknown with the reason,
+     never a proof. A counterexample that cannot be run keeps its refutation
+     and says which float applications it reads that have no pair on the
+     other side (:unpaired, FLOAT-UNPAIRED) and why (:not-run)"
+    (let* ((cex (counterexample))
+           (unpaired (float-unpaired))
+           (inputs (mapcar (lambda (i) (cons (car i) (bv-value (cdr i)))) *prove-inputs*))
+           (widths (mapcar (lambda (i) (cons (car i) (1- (length (cdr i))))) *prove-inputs*))
+           (bytes (flet ((values-of (bs) (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b)))) bs)))
+                    (cons (cons :flat (values-of *prove-bytes*))
+                          (mapcar (lambda (c) (cons (car c) (values-of (cdr c)))) *prove-space-bytes*))))
+           (run (and sides *prove-floats* (run-verdict inputs bytes sides assume))))
+      (flet ((refuted (at r &optional sampled)
+               (append (list :refuted at :values (list (second r) (third r)))
+                       (and (fourth r) (list :fed (fourth r)))
+                       (and (fifth r) (list :other t))
+                       (and sampled (list :sampled t)))))
+        (case (car run)
+          (:differ (refuted cex run))
+          ((:same :assumption)
+           ;; the model's: sampled inputs, the generator's seed kept (a caller's samples do not move)
+           (let ((*seed* 20261204) (ran 0))
+             (dotimes (k *prove-run-samples*)
+               (let* ((all (mapcar (lambda (w) (cons (car w) (ldb (byte (cdr w) 12) (rnd (+ (cdr w) 12))))) widths))
+                      (r (let ((one (one-register-one-value all)))
+                           (if one (run-verdict (setq all one) bytes sides assume) (list :assumption)))))
+                 ;; the assumption not held: the fields as the model had them
+                 (when (eq (car r) :assumption)
+                   (let ((one (one-register-one-value (mapcar (lambda (v i) (if (symbolp (car i)) i v)) all inputs))))
+                     (when one (setq all one r (run-verdict all bytes sides assume)))))
+                 (unless (eq (car r) :assumption) (incf ran))
+                 (when (eq (car r) :differ)
+                   (return-from refute (refuted (reverse all) r t)))))
+             (list :unknown
+                   (format nil "the counterexample is the model's: ~A when run at ~S~@[; ~A~]; ~D sampled input~A that hold~A the assumption run the same on both sides"
+                           (if (eq (car run) :same)
+                               (format nil "both sides give ~A" (run-value-text (second run)))
+                               "its inputs do not hold the question's assumption")
+                           cex (and unpaired (float-unpaired-text unpaired))
+                           ran (if (= ran 1) "" "s") (if (= ran 1) "s" "")))))
+          (t (append (list :refuted cex)
+                     (and unpaired (list :unpaired unpaired))
+                     (and run (list :not-run (second run)))))))))
 
   (defmacro with-prover ((fields reg-width slots isa) &body body)
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
@@ -1106,8 +1300,9 @@
         (t nil))))
 
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
-    "-> (:proved), (:refuted counterexample [:unpaired counts]), (:unknown) or
-     (:unsupported why): is integer expression A equal to B for every value of the guest
+    "-> (:proved), (:refuted counterexample [:values (a b)] [:fed forms]
+     [:other t] [:sampled t] [:unpaired counts] [:not-run why]), (:unknown [why]) or
+     (:unsupported why) (MITER, REFUTE): is integer expression A equal to B for every value of the guest
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
      of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
      other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
@@ -1119,7 +1314,10 @@
     (with-prover (fields reg-width slots isa)
       (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
              (pre (if assume (blast-bool assume nil) 1)))
-        (miter (logxor 1 (bv-eq va vb)) pre))))
+        (miter (logxor 1 (bv-eq va vb)) pre
+               :assume-test assume
+               :sides (lambda () (list (bv-constant (blast a nil nil))
+                                       (let ((*prove-host* t)) (bv-constant (blast b nil nil)))))))))
 
   (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "as PROVE-SAME for two stores: the same bytes at the same addresses in the same space"
@@ -1135,7 +1333,14 @@
                    (let ((same 1))
                      (loop for (aa . ab) in sa for (ba . bb) in sb
                            do (setq same (aig-and same (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
-                     (miter (logxor 1 same) pre)))))))))
+                     (flet ((run (store host)
+                              ;; a store's bytes as ((address . byte) ...), nil when one is no constant
+                              (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab))))
+                                                   (let ((*prove-host* host)) (blast-store store nil)))))
+                                (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes))))
+                       (miter (logxor 1 same) pre
+                              :assume-test assume
+                              :sides (lambda () (list (run a nil) (run b t)))))))))))))
 
   ;; ---- plans as expressions --------------------------------------------------------
 
@@ -1210,8 +1415,11 @@
                 (and (member (car (second r)) '(:refuted :unsupported :unknown)) (second (second r))
                      (format nil "~S" (second (second r))))
                 (cond ((eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
+                      ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :values))
+                       (refuted-values-text (cddr (second r))))
                       ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :unpaired))
-                       (float-unpaired-text (getf (cddr (second r)) :unpaired))))
+                       (format nil "~A~@[; not run there: ~A~]" (float-unpaired-text (getf (cddr (second r)) :unpaired))
+                               (getf (cddr (second r)) :not-run))))
                 ;; each with its samples of this run (FEXACT-CHECK)
                 (and (eq (car (second r)) :proved)
                      (mapcar (lambda (c) (let ((e (cdr (assoc c *fexact-checked* :test #'string=))))

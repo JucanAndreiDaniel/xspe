@@ -55,18 +55,26 @@ no NaN, the sign cleared or flipped: T T T T T T T T T T T T T T
 a quotient of a constant by its name's name: no NaN T, 1 alternative toward zero
 named parts of a pattern: low zero bits 29, width 61, an exponent's range (896 1151), the word's (NIL), facts (0 896 1151)
 1/x toward zero narrowed, its double named = written in place: (:proved :exact ("rtz quotient by the fma residual" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
-  the quotient to nearest even, no step toward zero (wrong): :refuted
+  the quotient to nearest even, no step toward zero: (:unknown "the counterexample is the model's: both sides")
   the square root's quotient for it (wrong): :refuted
 an unsigned word converted and narrowed, the word named = written in place: (:proved :exact ("exact integer conversion" "sign-bit spelling" "finite results by the operands' facts") :lemma "host float operands finite")
   the signed conversion for it (wrong): :refuted
 1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("rtz quotient by the fma residual" "results no nan by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
-  the quotient to nearest even, no step toward zero (wrong): :refuted
-a product against an integer comparison: refuted, unpaired (1 1 1 0 0 0)
-a product against itself with a bit flipped (wrong, every application paired): refuted, unpaired NIL
-a difference against the sum (wrong, each side's sum on other operands): refuted, unpaired (1 1 1 1)
-a product against its operands swapped: proved, unpaired NIL
-it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0
-paired: refuted
-free: refuted, it reads float applications the other side has no pair for, free values in the prover's model: 2 of the guest's 4 (1 not the IEEE value), 0 of the host's 3
-the report's rows: 2 coverings, 0 proved, 2 refuted, 0 unknown, 0 unsupported
+  the root's quotient for it (wrong): :refuted
+an order of two doubles against their keys' order: unknown "the counterexample is the model's: both sides"
+  the keys' order against 1, the order assumed: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
+a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+a product against itself with a bit flipped (wrong): refuted, values differ T, the guest's is the primitive's T
+a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
+one product against itself, an operand not finite: refuted, values differ T, 1 host form fed a value not finite (the sides agree with the primitive's value there)
+an order against its keys' order beside an undefined value: refuted, not run: an undefined value
+  unpaired (1 1 1 0 0 0)
+a product against its operands swapped: proved
+the model's: unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0"
+wrong: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6
+fed: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6; 1 of the plan's host float forms are fed a value that is not finite (their results taken as the primitive's)
+fed, any value: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6; 1 of the plan's host float forms are fed a value that is not finite: their results there are any value, here the complement of the primitive's (with the primitive's the sides agree)
+sampled: refuted ((D . 3) (E . 4)), a sampled input (the model's own counterexample was not the machine's): the guest gives #x7 and the plan #x8
+not run: refuted ((D . 1)), it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; not run there: an undefined value
+the report's rows: 6 coverings, 0 proved, 5 refuted, 1 unknown, 0 unsupported
 [exit 0]
