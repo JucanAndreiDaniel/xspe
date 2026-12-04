@@ -128,3 +128,8 @@
 (ask *hid* "InitializeJcms, not ported" 0)
 (format t "samples: ~D; requests with no body here: ~D, to undeclared commands: ~D~%"
         sys.horizon.service::*hid-samples* *ipc-todo* *ipc-unknown*)
+
+;; the hotplug list that the build fixes (params.lisp): the controllers on No1 to No8 and Handheld, and hid's entries
+;; from it, with Other
+(check "the hotplug list: npad, 9; hid's entries: 10" (list sys.horizon:*hotplug* sys.horizon.service::hid-entries)
+       (list (list (list 'sys.horizon::npad 9)) 10))

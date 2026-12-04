@@ -32,6 +32,24 @@
 (defconstant +alloc-lo+ #x7800000000)      ; the window of the nn hooks' allocator (malloc's blocks)
 (defconstant +alloc-hi+ #x7FE0000000)
 
+;;; Hotplug. The build fixes the layout of the machine, and also the list of
+;;; the devices that can attach and detach while a program runs, each with
+;;; its bound: nothing else hotplugs (the maintainer's rule). The Switch's
+;;; list, *HOTPLUG*, as (device bound):
+;;;
+;;;   * npad: the controllers on the Npads. A Pro Controller or a Joy-Con
+;;;     connects to one of No1 to No8, and a Joy-Con attaches to the
+;;;     console (Handheld) or detaches from it. Other never has one.
+;;;   * USB comes later.
+;;;
+;;; The kit does not hotplug yet: the list fixes the bounds that the
+;;; devices size their tables with.
+
+(defconstant +npad-max+ 8)                          ; No1 to No8
+(defconstant +npad-hotplug+ (+ +npad-max+ 1))       ; and Handheld
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *hotplug* `((npad ,+npad-hotplug+))))
+
 ;;; The kernel's events (src/sys/horizon/kernel/event.lisp). The build fixes
 ;;; the table from the devices: each device has its events at fixed slots
 ;;; from the boot on, and no event comes into existence on first use (the
@@ -42,7 +60,7 @@
 ;;; service objects bound them, and the table is never full.
 
 (defconstant +am-events+ 4)               ; am: the message, sleep lock, applet launchable and resolution events
-(defconstant +npad-entries+ 10)           ; hid: a style set update event for each Npad entry
+(defconstant +npad-entries+ (+ +npad-hotplug+ 1))   ; hid: a style set update event for each Npad entry, and Other
 (defconstant +nv-fds+ 256)                ; nvdrv's fds (0 is never one)
 (defconstant +nv-ctrl-slots+ 64)          ; the event slots of an nvhost-ctrl fd
 (defconstant +nv-fd-events+ 4)            ; the events of another fd: ids 1 to 3 (0 is not one)

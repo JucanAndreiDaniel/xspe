@@ -58,4 +58,5 @@ GetNpadCommunicationMode: 0 00000000 00000000
 ipc: [todo] nn::hid::IHidServer cmd 3110 has no body here: answered as a stub
 InitializeJcms, not ported: 0
 samples: 24; requests with no body here: 1, to undeclared commands: 0
+ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]

@@ -8,6 +8,11 @@
 set(XSPE_GUESTS a64 sm53 maxwell)
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MACHINE_BASE sys/horizon)
+# the build fixes the machine's layout, and the list of the devices that can
+# hotplug with the bound of each: *hotplug* in the Horizon parameters
+# (src/sys/horizon/params.lisp), now the controllers on the Npads (No1 to No8
+# and Handheld), later USB. The kernel's event table is sized from the
+# devices there too. Nothing else hotplugs.
 # the modes (cmake/switch.cmake): lle runs the console's own software on the
 # modelled T210 (Hekate, Atmosphère, then Horizon's kernel); mle runs a
 # program on Horizon's kernel and SwIPC services as xspe answers them; hle adds
