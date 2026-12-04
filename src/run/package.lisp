@@ -18,6 +18,6 @@
     #:*opt-control* #:*opt-peek* #:*opt-width* #:*opt-height* #:*opt-help*
     #:+run-go+ #:+run-exit+ #:+run-fault+ #:+run-stopped+
     #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
-    #:machine-status #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
+    #:machine-status #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size #:machine-stall-dump
     #:machine-before-load #:machine-state-check
     #:ratio100 #:say-hundredths))
