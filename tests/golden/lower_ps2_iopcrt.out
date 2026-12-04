@@ -1,0 +1,3 @@
+ok stack size #xFFFFFFFF: KE_NO_MEMORY, its rounding to 256 wraps to 0
+ok #xFFFFFF00: KE_NO_MEMORY, more than the IOP has
+ok #x800: a thread

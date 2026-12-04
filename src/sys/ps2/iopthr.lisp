@@ -431,7 +431,8 @@
         (t 0)))
 
 (defun iop-create-thread (param)
-  "CreateThread(param) -> the thread's id, or an error"
+  "CreateThread(param) -> the thread's id, or an error. The stack size is rounded up to 256 in 32 bits, so one the
+   rounding wraps asks for no memory ([PS2AUTOTESTS] kernel/iop/thread/create)"
   (declare (type (unsigned-byte 32) param))
   (let ((attr (iop-mem32 param)) (entry (iop-mem32 (+ param 8))) (ssize (iop-mem32 (+ param 12)))
         (prio (iop-mem32 (+ param 16))) (id 0))
@@ -443,7 +444,7 @@
           ((< ssize #x130) +ke-illegal-stack-size+)
           (t
            (loop for i from 1 below +iop-thr-max+ do (when (= (aref *ithr-status* i) 0) (setq id i) (return)))
-           (let* ((size (* 256 (ceiling ssize 256))) (stack (if (= id 0) 0 (iop-alloc 1 size 0))))
+           (let* ((size (logand (wrap 32 (+ ssize 255)) #xFFFFFF00)) (stack (if (= id 0) 0 (iop-alloc 1 size 0))))
              (declare (type (unsigned-byte 32) size stack))
              (if (or (= id 0) (= stack 0))
                  +ke-no-memory+

@@ -26,6 +26,8 @@ xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)
 xspe_eval_test(ps2_iopmod ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmod.lisp)
 # the kernel's threads, semaphores, event flags, interrupts, memory and printf, run by an IRX made in the test
 xspe_eval_test(ps2_iopthr ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopthr.lisp)
+# CreateThread with a stack size near 2^32, lowered as the kit runs it
+xspe_lower_test(ps2_iopcrt ${ps2_files} ${ps2_t}/iopcrt.lisp)
 # the kernel's message boxes, as ps2autotests' cases, run by an IRX made in the test
 xspe_eval_test(ps2_iopmbx ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmbx.lisp)
 # the kernel's alarms beside its delays, run by an IRX made in the test
