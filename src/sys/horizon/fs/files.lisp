@@ -16,7 +16,10 @@
 ;;;;     host-fs-name-max tells), the names are mapped to fit: the title is
 ;;;;     two folders of 8 digits, and a user's save is user/ and its id in
 ;;;;     four folders of 8 digits (/nx/save/01000000/000ab000/user/...).
-;;;;     The map is the same on each run, and no two ids share a path. The files are kept as they are, with no
+;;;;     The map is the same on each run, and no two ids share a path. The
+;;;;     names of a game's own files and folders in a save are not mapped:
+;;;;     the maintainer chose this for now (PR #119, answer 8), and a map
+;;;;     file in each save stays open (issue #156). The files are kept as they are, with no
 ;;;;     journal: Commit has nothing to do. The temporary storage is
 ;;;;     emptied at each launch (fs-launch).
 ;;;;   * the SD card: /nx/sdmc.

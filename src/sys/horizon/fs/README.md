@@ -41,7 +41,9 @@ ExeFS folder, as the extraction leaves it. An NRO has no game folder, so
 no RomFS (said once). The maintainer chose this (PR #119, answer 6).
 
 Not done: the names that a game gives its own files in a save are kept
-as they are, also on an 8.3 host.
+as they are, also on an 8.3 host. The maintainer chose this for now (PR
+#119, answer 8). A map of them, with a map file in each save, is open
+work: issue #156.
 
 Tests: `horizon_fs` and `horizon_fs_run` (tests/sys/horizon,
 src/sys/horizon/service/README.md); `horizon_fs_big`, a RomFS of 4201
