@@ -253,6 +253,10 @@
   (new-protocol)
   (resets)
   (summary)
+  ;; SMFLAG: SIFINIT (the IOP's sifman), CMDINIT (its sifcmd, what sceSifInitCmd waits for), BOOTEND; the EE reads
+  ;; it from its register and from SifGetReg
+  (check "SMFLAG: SIFINIT, CMDINIT and BOOTEND, both ways" (list (io-read32 #x1000F230) (sif-get-reg 4))
+         '(#x70000 #x70000))
   (setq *iop-fileio-version* 1000 *fio-reply* 0)
   nil)
 

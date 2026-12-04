@@ -69,4 +69,5 @@ ok reset: no image, the console's FILEIO
 iop: LOADFILE's load of cdrom0:\IOP\SIO2MAN.IRX;1: the disc has no such file and no other device is here: KE_NOFILE (-203) (said once, counted)
 ok LOADFILE's load: counted, its path kept
 ok a call: its server and function kept
+ok SMFLAG: SIFINIT, CMDINIT and BOOTEND, both ways
 [exit 0]
