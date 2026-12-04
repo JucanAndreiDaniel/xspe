@@ -15,7 +15,8 @@
     (guest-search 'isa.spu::spu (isel-host :x86) :names names :strategy strategy))
 
   (defun spu-x86-tilings ()
-    (or *spu-x86-tilings* (spu-x86-search)))
+    "SPU-X86-SEARCH's result, from the build's file when there is one, its search limited (PAIR-SEARCH)"
+    (or *spu-x86-tilings* (pair-search "SPU -> x86-64" #'spu-x86-search)))
 
   (defun verify-spu-x86 (name variant samples)
     (verify-guest-variant 'isa.spu::spu (isel-host :x86) name variant samples))

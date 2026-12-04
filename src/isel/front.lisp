@@ -441,6 +441,30 @@
                    #'string<)))
       (or (gethash k memos) (setf (gethash k memos) (make-hash-table :test 'equal)))))
 
+  ;; ---- a pair's search, limited -------------------------------------------------
+
+  (defvar *pair-search-limit* 3600
+    "the seconds a pair's plan search may take where a build asks for it (the
+     kit's lowering searches the PPU's and the SPU's): one past it stops with
+     the pair and the limit said, where a build would seem to hang (the SPU's
+     isel suites get the same hour)")
+
+  (defvar *pair-search* nil "the pair whose search runs and when it began: (what microseconds), or nil")
+
+  (defun pair-search (what search)
+    "SEARCH called for WHAT's plans, stopped past *PAIR-SEARCH-LIMIT* seconds (GUEST-SEARCH checks it)"
+    (let ((*pair-search* (list what (get-internal-real-time))))
+      (funcall search)))
+
+  (defun pair-search-check (done total)
+    "before the next instruction's search: an error when the pair's search ran
+     past its limit, with DONE of TOTAL instructions searched"
+    (when (and *pair-search* (> done 0)
+               (>= (- (get-internal-real-time) (second *pair-search*))
+                   (* *pair-search-limit* internal-time-units-per-second)))
+      (error "isel: the ~A plans' search ran past its limit of ~D s, ~D of ~D instructions searched"
+             (first *pair-search*) *pair-search-limit* done total)))
+
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat)
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
      STRATEGY: :cover, :egraph or :synth (SEARCH-VARIANTS)"
@@ -464,17 +488,21 @@
                                    (mine nil))
                                (lambda ()
                                  (or mine (setq mine (guest-tiles isa source :slots sl :files fl :narrow narrow)))))))
-          (loop for insn in (isa-insn-list isa)
-                when (or (null names) (member (insn-name insn) names))
-                  collect (let ((*field-widths* (guest-field-widths isa insn))
-                                (*uwidth-memo* (make-hash-table :test 'equal))
-                                (*synth-cache* (make-hash-table :test 'equal)))
-                            (cons (insn-name insn)
-                                  (search-variants insn front
-                                                   (ecase strategy
-                                                     (:cover (cover-strategy (guest-memo isa insn memos) sl))
-                                                     (:egraph (egraph-strategy))
-                                                     (:synth (synth-strategy :slots sl :isa isa)))))))))))
+          (let ((todo (remove-if-not (lambda (i) (or (null names) (member (insn-name i) names)))
+                                     (isa-insn-list isa))))
+            (loop for insn in todo
+                  for done from 0
+                  collect (progn
+                            (pair-search-check done (length todo))
+                            (let ((*field-widths* (guest-field-widths isa insn))
+                                  (*uwidth-memo* (make-hash-table :test 'equal))
+                                  (*synth-cache* (make-hash-table :test 'equal)))
+                              (cons (insn-name insn)
+                                    (search-variants insn front
+                                                     (ecase strategy
+                                                       (:cover (cover-strategy (guest-memo isa insn memos) sl))
+                                                       (:egraph (egraph-strategy))
+                                                       (:synth (synth-strategy :slots sl :isa isa)))))))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers)
     "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST"

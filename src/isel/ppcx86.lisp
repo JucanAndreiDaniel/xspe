@@ -45,7 +45,7 @@
 
   (defun ppu-x86-tilings ()
     "PPU-X86-SEARCH's result, from the build's file when there is one"
-    (or *ppu-x86-tilings* (ppu-x86-search)))
+    (or *ppu-x86-tilings* (pair-search "PPU -> x86-64" #'ppu-x86-search)))
 
   (defun dump-ppu-x86-tilings ()
     "print the plans as a file that sets *ppu-x86-tilings* (every symbol
