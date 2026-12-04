@@ -269,6 +269,7 @@
 (defun machine-summary (real-us)
   "the run's summary lines"
   (declare (type u64 real-us))
+  (lv2-stall-pending)
   (let ((virtual (clock-now)) (n (flips)))
     ;; what made the frames, from the RSX itself: with --no-gpu the presenter counts nothing
     (say 0 "run: instructions " (udec *run-total*) ", threads " (udec *thr-created*)

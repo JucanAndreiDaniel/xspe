@@ -48,6 +48,10 @@
 (defparameter *sched-stamp* 0)           ; slices run, the "last run" order
 (defparameter *sched-last* 64)           ; the slot of the last slice (THREAD-MAX: none)
 (defparameter *sched-idle* 0)
+;; 1: the host mode's loop runs os-stall-dump in its next turn, after a wait, so the units are seen at work
+;; rather than parked between runs
+(declaim (type (unsigned-byte 8) *sched-dump*))
+(defparameter *sched-dump* 0)
 ;; a run loop pacing the machine to real time (src/run/pace.lisp) stops each
 ;; sched-loop at this virtual time: the run returns (SCHED-STOP-MAX-STEPS)
 ;; once the clock reaches it, and an idle clock jumps no further than it

@@ -383,6 +383,13 @@ add_test(NAME lower_stop_world
         -DNAME=stop_world -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_stop_world.out ${xspe_golden_args}
         -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_stop_world PROPERTIES LABELS golden TIMEOUT 300)
+# the watchdog's dump on host threads: said in the run's next turn, the units at work, not parked
+add_test(NAME lower_dump_host
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower/dumphost
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/dumphost.lisp"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/sched/dumphost.cmake)
+set_tests_properties(lower_dump_host PROPERTIES TIMEOUT 300)
 xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
 # cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
 if(TARGET FFmpeg::avcodec)

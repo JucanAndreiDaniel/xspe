@@ -309,11 +309,10 @@
                            ((= w wait-eflag) "event flag") ((= w wait-equeue) "event queue") ((= w wait-retry) "a retried call")
                            (t "?"))))
 
-(defun lv2-stall-report ()
-  "the watchdog's dump (the kit's machine-stall-dump): the scheduler, every PPU thread (its state, what it waits
-   on, its pc and lr, its last call), the SPUs' units, the event queues holding events, the SPUs and the RSX. On
-   host threads under the machine lock; a thread running its code then shows the pc of its last stop"
-  (when (sched-host-mode-p) (host-sched-lock))
+(defun lv2-stall-body ()
+  "the watchdog's dump: the scheduler, every PPU thread (its state, what it waits on, its pc and lr, its last
+   call), the SPUs' units, the event queues holding events, the SPUs and the RSX. On host threads the caller
+   holds the machine lock; a thread running its code then shows the pc of its last stop"
   (host-write-string (if (sched-host-mode-p) "  scheduler: host threads" "  scheduler: deterministic"))
   (lib:say 0 ", clock " (udec (clock-now)) " us, stop " (dec *sched-stop*) ", threads created " (udec *thr-created*)
            ", the last one run " (hex (ppu-thread-current-id) 8))
@@ -349,7 +348,32 @@
                " events")))
   (spu-report)
   (gcm-report)
-  (when (sched-host-mode-p) (host-sched-unlock))
+  nil)
+
+(defun lv2-stall-report ()
+  "the kit's machine-stall-dump: on the deterministic scheduler the dump now -> T; on host threads the run's
+   next turn says it (os-stall-dump), as between runs every unit is parked -> NIL"
+  (if (sched-host-mode-p)
+      (progn
+        (lib:say 0 "  (host threads: said in the run's next turn, with the units at work)")
+        (setq *sched-dump* 1)
+        nil)
+      (progn (lv2-stall-body) t)))
+
+(defun os-stall-dump ()
+  "the host mode's loop, the lock held: the dump lv2-stall-report asked for"
+  (lv2-stall-body)
+  (lib:say 0 "run: watchdog: the run goes on")
+  nil)
+
+(defun lv2-stall-pending ()
+  "a dump asked for whose run ended before its next turn: said as the run ended, the units parked"
+  (unless (= *sched-dump* 0)
+    (setq *sched-dump* 0)
+    (lib:say 0 "run: watchdog: the run ended before its next turn; its threads as it ended, the units parked:")
+    (when (sched-host-mode-p) (host-sched-lock))
+    (lv2-stall-body)
+    (when (sched-host-mode-p) (host-sched-unlock)))
   nil)
 
 (defun sched-run (boot max)

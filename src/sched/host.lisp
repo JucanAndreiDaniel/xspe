@@ -218,6 +218,12 @@
     (os-tick)
     (sched-expire (clock-now))
     (sched-host-spawn)
+    ;; asked for between runs, the dump waits for a turn that follows a wait: by then the units the run's start
+    ;; woke run again
+    (when (= *sched-dump* 2)
+      (setq *sched-dump* 0)
+      (os-stall-dump))
+    (when (= *sched-dump* 1) (setq *sched-dump* 2))
     (let ((now (clock-now)) (next (sched-next-deadline)))
       (declare (type (unsigned-byte 64) now next))
       (cond

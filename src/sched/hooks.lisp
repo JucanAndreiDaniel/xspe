@@ -55,12 +55,17 @@
 ;;;;
 ;;;; Who makes a unit ready (a start, a resume, a write to a channel it waits
 ;;;; on) calls sched-unit-wake with the lock held.
+;;;;
+;;;;   (os-stall-dump)            the host mode's loop, the lock held, the
+;;;;                              units where they are: the system's dump of
+;;;;                              its threads that *SCHED-DUMP* asked for
 
 (in-package :sched)
 
 (declaim (notinline os-setup os-call-p os-call os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
-                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end))
+                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end
+                    os-stall-dump))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -84,6 +89,7 @@
 (defun os-exit-p () nil)
 (defun os-busy-p () nil)
 (defun os-idle-run () 0)
+(defun os-stall-dump () nil)
 (defun os-units-dispatch () nil)
 (defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u) (ignorable u)) nil)
 (defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u) (ignorable u)) 0)
