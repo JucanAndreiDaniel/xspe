@@ -11,6 +11,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gob.lisp
     ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
     ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
