@@ -408,11 +408,26 @@ CreateDirectory /mods: 0
    00000000
 CreateFile /mods/m.txt: 0
    00000000
-open: 4 file systems, 0 files, 0 directories
+OpenSaveDataFileSystem, the user's, on a host with 8.3 names: 0
+   00000000 (a handle)
+CreateFile /save.dat: 0
+   00000000
+OpenSaveDataFileSystemBySystemSaveDataId, on a host with 8.3 names: 0
+   00000000 (a handle)
+open: 6 file systems, 0 files, 0 directories
 open: 0 file systems, 0 files, 0 directories
 the platform's file system:
   nx/
   nx/save/
+  nx/save/01000000/
+  nx/save/01000000/000ab000/
+  nx/save/01000000/000ab000/system/
+  nx/save/01000000/000ab000/user/
+  nx/save/01000000/000ab000/user/01234567/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/save.dat  2 bytes 00 00
   nx/save/01000000000ab000/
   nx/save/01000000000ab000/device/
   nx/save/01000000000ab000/system/

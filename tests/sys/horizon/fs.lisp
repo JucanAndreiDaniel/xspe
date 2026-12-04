@@ -3,7 +3,8 @@
 ;; a RomFS image (the image's bytes printed, for a check by an independent
 ;; reader), read through fsp-srv's IStorage; a synthetic save folder that the
 ;; test makes, opened, read, written and listed through IFileSystem, IFile
-;; and IDirectory, with the refusals; the SD card; a romfs.bin read in place;
+;; and IDirectory, with the refusals; the SD card; the saves' names on a
+;; host with 8.3 names; a romfs.bin read in place;
 ;; a game with no RomFS. Each line: what was sent, the SVC's result, then the
 ;; reply's words from the CmifOutHeader's result on.
 (in-package :sys.horizon.ipc)
@@ -341,8 +342,15 @@
 (defparameter *sd* (call *fsp* "OpenSdCardFileSystem" 1))
 (fs-call *sd* 2 "CreateDirectory /mods" "/mods" '() 1)
 (fs-call *sd* 0 "CreateFile /mods/m.txt" "/mods/m.txt" '(0 0 2 0) 1)
+(setq sys.horizon.fs:*ref-nx-name-max* 12)
+(request 4 51 (save-raw 1 1))
+(defparameter *short* (call *fsp* "OpenSaveDataFileSystem, the user's, on a host with 8.3 names" 1))
+(fs-call *short* 0 "CreateFile /save.dat" "/save.dat" '(0 0 2 0) 1)
+(request 4 52 (save-raw 0 0))
+(defparameter *short-sys* (call *fsp* "OpenSaveDataFileSystemBySystemSaveDataId, on a host with 8.3 names" 1))
+(setq sys.horizon.fs:*ref-nx-name-max* 255)
 (fs-tables)
-(dolist (h (list *sys* *dev* *tmp* *sd*)) (handle-close h))
+(dolist (h (list *sys* *dev* *tmp* *sd* *short* *short-sys*)) (handle-close h))
 (fs-tables)
 (format t "the platform's file system:~%")
 (sys.horizon.fs:ref-nx-fs-dump "")

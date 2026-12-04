@@ -12,7 +12,11 @@
 ;;;;   * a save: /nx/save/<the title, 16 hex digits>/<its kind>, the kind
 ;;;;     by nn::fs::SaveDataType: system, user.<the user id, 32 hex
 ;;;;     digits>, bcat, device, temp, cache, sysbcat. The folder is made
-;;;;     when the game opens it. The files are kept as they are, with no
+;;;;     when the game opens it. On a host with 8.3 names (MS-DOS, which
+;;;;     host-fs-name-max tells), the names are mapped to fit: the title is
+;;;;     two folders of 8 digits, and a user's save is user/ and its id in
+;;;;     four folders of 8 digits (/nx/save/01000000/000ab000/user/...).
+;;;;     The map is the same on each run, and no two ids share a path. The files are kept as they are, with no
 ;;;;     journal: Commit has nothing to do.
 ;;;;   * the SD card: /nx/sdmc.
 ;;;;
@@ -180,23 +184,41 @@
   (fs-mkdirs p len)
   r)
 
+(defconstant save-name-long 37)           ; the longest name of a save's long path: "user." and 32 digits
+
+(defun put-id (ea v short)
+  "the 64-bit id V as 16 lower-case hex digits at flat EA, split into two
+   folders of 8 when SHORT is 1 -> the bytes written"
+  (declare (type u32 ea short) (type u64 v))
+  (if (= short 0)
+      (progn (put-hex ea v 16) 16)
+      (progn (put-hex ea (ash v -32) 8)
+             (mem-write 8 (+ ea 8) 47)
+             (put-hex (+ ea 9) (ldb (byte 32 0) v) 8)
+             17)))
+
 (defun fss-open-save (kind attr)
   "the save of nn::fs::SaveDataType KIND, its SaveDataAttribute at wide
-   ATTR (the user id at 8 and 16) -> a file system, or FS-NONE"
+   ATTR (the user id at 8 and 16) -> a file system, or FS-NONE. On a host
+   whose names are shorter than SAVE-NAME-LONG bytes (MS-DOS's 8.3), each
+   16-digit id is two folders of 8 digits, and a user's save is the folder
+   user, then the id's four folders"
   (declare (type u32 kind) (type u64 attr))
-  (let ((r (fss-new)))
-    (declare (type u32 r))
+  (let ((r (fss-new)) (short (if (< (host-fs-name-max) save-name-long) 1 0)))
+    (declare (type u32 r short))
     (when (/= r fs-none)
       (let* ((top *stage-top*) (p (stage-alloc root-max)) (len (put-literal p "/nx/save/")))
         (declare (type u32 len))
-        (put-hex (+ p len) *npdm-title* 16)
-        (mem-write 8 (+ p len 16) 47)
-        (setq len (+ len 17))
+        (setq len (+ len (put-id (+ p len) *npdm-title* short)))
+        (mem-write 8 (+ p len) 47)
+        (setq len (+ len 1))
         (if (= kind 1)
-            (progn (setq len (+ len (put-literal (+ p len) "user.")))
-                   (put-hex (+ p len) (wr64 (+ attr 8)) 16)
-                   (put-hex (+ p len 16) (wr64 (+ attr 16)) 16)
-                   (setq len (+ len 32)))
+            (progn (setq len (+ len (if (= short 1) (put-literal (+ p len) "user/") (put-literal (+ p len) "user."))))
+                   (setq len (+ len (put-id (+ p len) (wr64 (+ attr 8)) short)))
+                   (when (= short 1)
+                     (mem-write 8 (+ p len) 47)
+                     (setq len (+ len 1)))
+                   (setq len (+ len (put-id (+ p len) (wr64 (+ attr 16)) short))))
             (setq len (+ len (fss-root-literal (if (> kind 6) 6 kind) (+ p len)))))
         (fss-finish r p len)
         (setq *stage-top* top)))

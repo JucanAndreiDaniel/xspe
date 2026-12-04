@@ -28,4 +28,4 @@
     #:file-flush #:file-set-size #:file-size #:file-close #:dir-read #:dir-count #:dir-close #:fs-files-reset
     #:fs-free-space #:fs-total-space #:*fss-used* #:*file-used* #:*dir-used*
     ;; the reference's platform file system, for the tests (host.lisp)
-    #:ref-nx-fs-reset #:ref-nx-fs-put #:ref-nx-fs-dump))
+    #:ref-nx-fs-reset #:ref-nx-fs-put #:ref-nx-fs-dump #:*ref-nx-name-max*))

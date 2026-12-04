@@ -233,6 +233,13 @@
           (setf (gethash (aref e 0) *ref-nx-files*) v)
           0))))
 
+;; the longest name that the platform's file system takes in a folder, in
+;; bytes (unix: pathconf's NAME_MAX of its root; an 8.3 file system: 12).
+;; Reference: *REF-NX-NAME-MAX*, 255 unless a test sets it
+(defvar *ref-nx-name-max* 255 "Reference only: what host-fs-name-max answers")
+(defhost host-fs-name-max () u32
+  *ref-nx-name-max*)
+
 ;; when PATH was last modified, in seconds since 1970 -> that, or an error.
 ;; Reference: every entry at the same time, 2023-11-14 22:13:20 UTC
 (defhost host-fs-mtime ((path u32) (len u32)) s64

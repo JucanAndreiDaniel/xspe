@@ -855,6 +855,14 @@ int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len)
 	return stat(p, &st) == 0 ? (int64_t)st.st_mtime : fs_error(errno);
 }
 
+/* the longest name that a folder of the guest file system takes: NAME_MAX
+ * of its root (255 when the host does not say) */
+uint32_t CTIL_N(host_fs_name_max)(void)
+{
+	long n = pathconf(fs_root(), _PC_NAME_MAX);
+	return n > 0 && n < 65536 ? (uint32_t)n : 255;
+}
+
 int32_t CTIL_N(host_fs_ftruncate)(uint32_t h, uint64_t size)
 {
 	int fd = fs_handle(h);
