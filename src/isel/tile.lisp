@@ -104,6 +104,23 @@
   (defvar *cover-cycle* nil
     "set when a cover met an expression whose own cover was under way")
 
+  (defvar *cover-scratch* nil
+    "the covers that met a cycle, during one cover from the top (COVER): such a
+     cover left out the ways through an expression whose cover was under way,
+     so it is true only there. The memo table keeps only the other covers, so
+     a cover from the top gives the same plan whatever was covered before")
+
+  (defun cover-keep (memo key cost plan)
+    "keep the cover of KEY: in MEMO when it met no cycle, else in
+     *COVER-SCRATCH* (a failure met that way not at all when
+     *COVER-RETRY-CYCLES*)"
+    (cond ((not *cover-cycle*)
+           (setf (gethash key memo) (cons cost plan)))
+          (t
+           (remhash key memo)
+           (unless (and (null cost) *cover-retry-cycles*)
+             (setf (gethash key *cover-scratch*) (cons cost plan))))))
+
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
      translated (built of its fields); nil: nothing is. A (if TEST a b) whose
@@ -286,13 +303,23 @@
   (defun cover (expr kind leaves memo)
     "-> cost and plan of the cheapest cover of EXPR as a lane of KIND; LEAVES
      are the free operands. A plan is (:leaf x) or (:op name kind plan...)."
+    (if *cover-scratch*
+        (cover-1 expr kind leaves memo)
+        (let ((*cover-scratch* (make-hash-table :test 'equal)))
+          (cover-1 expr kind leaves memo))))
+
+  (defun cover-1 (expr kind leaves memo)
     (let ((key (list expr kind)))
       (multiple-value-bind (hit found) (gethash key memo)
         (when found
           (when (eq hit :pending)
             (setq *cover-cycle* t)
-            (return-from cover (values nil nil)))
-          (return-from cover (values (car hit) (cdr hit)))))
+            (return-from cover-1 (values nil nil)))
+          (return-from cover-1 (values (car hit) (cdr hit)))))
+      (multiple-value-bind (hit found) (gethash key *cover-scratch*)
+        (when found
+          (setq *cover-cycle* t)        ; true only under the cover under way
+          (return-from cover-1 (values (car hit) (cdr hit)))))
       (setf (gethash key memo) :pending) ; cycle guard
       (let ((best nil) (best-plan nil) (outer *cover-cycle*))
         (setq *cover-cycle* nil)
@@ -309,18 +336,16 @@
                   best-plan lp)))
         (when (and (consp kind) (null best)) ; an immediate that does not fit
           (setf (gethash key memo) (cons nil nil) *cover-cycle* outer)
-          (return-from cover (values nil nil)))
+          (return-from cover-1 (values nil nil)))
         ;; a choice made when the instruction is translated
         (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                    (funcall *static-p* (second expr)))
           (multiple-value-bind (ca pa) (cover (third expr) kind leaves memo)
             (multiple-value-bind (cb pb) (cover (fourth expr) kind leaves memo)
               (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
-                (if (and (null c) *cover-cycle* *cover-retry-cycles*)
-                    (remhash key memo)
-                    (setf (gethash key memo) (cons c (and c (list :static (second expr) pa pb)))))
+                (cover-keep memo key c (and c (list :static (second expr) pa pb)))
                 (setq *cover-cycle* (or outer *cover-cycle*))
-                (return-from cover (values c (and c (list :static (second expr) pa pb))))))))
+                (return-from cover-1 (values c (and c (list :static (second expr) pa pb))))))))
         ;; a 0/1 flag as a lane: select 1 or 0 on the condition
         (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
           (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
@@ -366,9 +391,7 @@
                              (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
                         (when (or (null best) (< cost best))
                           (setq best cost best-plan cand))))))))))
-        (if (and (null best) *cover-cycle* *cover-retry-cycles*)
-            (remhash key memo)
-            (setf (gethash key memo) (cons best best-plan)))
+        (cover-keep memo key best best-plan)
         (setq *cover-cycle* (or outer *cover-cycle*))
         (values best best-plan))))
   (defun plan-children (plan)

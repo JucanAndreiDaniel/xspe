@@ -67,7 +67,12 @@ one front-end per pair:
 * `match.lisp`: canonical forms (`canon`, `simp`), immediates lifted out
   of lane maps, unification;
 * `tile.lisp`: `cover`, the cheapest covering of an expression by tiles
-  (memoised), with rewrites; the tile set, the costs, what counts as a
+  (memoised), with rewrites. A cover that met an expression whose own
+  cover was under way (a cycle) left out the ways through it, so the memo
+  table does not keep it: it is kept only until the cover from the top
+  ends (`*cover-scratch*`). An instruction's plan is then the same whatever
+  the search did before it. The
+  tile set, the costs, what counts as a
   leaf come from the host's table (`define-isel-host`, bound by
   `with-isel-host`: tiles, search tiles, leaf kinds, cost, leaf cost, unify
   hook, bind target, operand view, memory map, emitter; `:x86` in
