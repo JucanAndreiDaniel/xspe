@@ -491,10 +491,13 @@ single range, underflow, exponent-0 operands, truncation) with each form's
 function of the x86 model (its SDM semantics, MXCSR at its reset value),
 against the SPU interpreter; MULPS, ADDPS and SUBPS on the singles as they
 are are shown to differ there. The prover meets a guest's lane with its LETs
-(a narrowing's double, VMAP's lane variable) where the cover read one tree, so
-every fact reads a LET's variable as the form it names, under that form's own
-bindings: a fact the names hid would spell the guest otherwise than its plan
-and refute a plan that is right (`isel_fexact`, its last part).
+(a narrowing's double, VMAP's lane variable) where the cover read one tree, and
+a sign is cleared or flipped in several spellings (`fabs`, `(wrap 63 d)`, a
+mask; `fneg`, an exclusive or). Every fact reads a form through one reader
+(`with-fexact-form`): a LET's variable is the form it names, under that form's
+own bindings, and a sign is one form however spelled. A fact the names or a
+spelling hid would spell the guest otherwise than its plan and refute a plan
+that is right (`isel_fexact`, part 5).
 
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 

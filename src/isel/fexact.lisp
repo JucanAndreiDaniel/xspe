@@ -36,16 +36,13 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(double-facts fexact-product fexact-sum fexact-alternatives))
 
-  (defun low-zero-bits (x)
-    "how many low bits of the integer X are known to be 0"
-    (cond ((integerp x) (if (= x 0) 64 (loop for k from 0 until (logbitp k x) finally (return k))))
-          ((atom x) 0)
-          ((and (eq (car x) 'ash) (integerp (third x)) (> (third x) 0))
-           (+ (third x) (low-zero-bits (second x))))
-          ((member (car x) '(logior logxor)) (reduce #'min (mapcar #'low-zero-bits (cdr x))))
-          ((eq (car x) 'logand) (reduce #'max (mapcar #'low-zero-bits (cdr x))))
-          ((and (eq (car x) 'if) (= (length x) 4)) (min (low-zero-bits (third x)) (low-zero-bits (fourth x))))
-          (t 0)))
+  ;; ---- one reading of a form, for every fact ------------------------------------------
+  ;; The cover reads a guest's lane as one tree; the prover meets the same lane
+  ;; with its LETs (a narrowing's double, VMAP's lane variable), and a sign is
+  ;; cleared or flipped in several spellings. A fact that read only some of
+  ;; them would spell the guest otherwise than its plan was made, and the
+  ;; prover would refute a plan that is right. So every fact below looks at a
+  ;; form through WITH-FEXACT-FORM, never at the form as it was written.
 
   (defvar *fexact-bindings* nil
     "((variable form . scope) ...): each LET variable the prover is under, the
@@ -57,13 +54,106 @@
     "is X a LET variable the prover is under?"
     (and x (symbolp x) (assoc x *fexact-bindings*) t))
 
-  (defun fexact-of-name (fact x)
-    "FACT (a function of an expression) of the form the LET variable X names,
-     under that form's bindings: every fact reads a named value as it reads
-     the value written in place, so the prover (LETs) and the cover (the same
-     tree, no names) spell an expression alike"
-    (let* ((b (assoc x *fexact-bindings*)) (*fexact-bindings* (cddr b)))
-      (funcall fact (cadr b))))
+  (defun fexact-form (x &optional (scope *fexact-bindings*))
+    "-> the form X stands for and the bindings it was written under: a LET's
+     variable is the form it names, that one's too when it is a variable
+     again; anything else is itself"
+    (let ((b (and x (symbolp x) (assoc x scope))))
+      (if b (fexact-form (cadr b) (cddr b)) (values x scope))))
+
+  (defun fexact-sign (x)
+    "-> :abs and d when the binary64 pattern X is d with its sign cleared,
+     however spelled ((fabs :f64 d), (wrap 63 d), (logand d 2^63-1) either way
+     round); :neg and d for its sign flipped ((fneg :f64 d), (logxor d 2^63));
+     nil for anything else"
+    (when (consp x)
+      (let ((n (length x)) (m (1- (ash 1 63))) (top (ash 1 63)))
+        (cond ((and (eq (car x) 'fabs) (eq (second x) :f64) (= n 3)) (values :abs (third x)))
+              ((and (eq (car x) 'fneg) (eq (second x) :f64) (= n 3)) (values :neg (third x)))
+              ((and (eq (car x) 'wrap) (eql (second x) 63) (= n 3)) (values :abs (third x)))
+              ((and (eq (car x) 'logand) (= n 3) (eql (third x) m)) (values :abs (second x)))
+              ((and (eq (car x) 'logand) (= n 3) (eql (second x) m)) (values :abs (third x)))
+              ((and (eq (car x) 'logxor) (= n 3) (eql (third x) top)) (values :neg (second x)))
+              ((and (eq (car x) 'logxor) (= n 3) (eql (second x) top)) (values :neg (third x)))
+              (t nil)))))
+
+  (defmacro with-fexact-form ((x &optional sign operand) &body body)
+    "BODY with X the form it stands for (FEXACT-FORM) under that form's
+     bindings, and, when named, SIGN and OPERAND as FEXACT-SIGN reads it"
+    (let ((scope (gensym "SCOPE")))
+      `(multiple-value-bind (,x ,scope) (fexact-form ,x)
+         (let ((*fexact-bindings* ,scope))
+           ,@(if sign
+                 `((multiple-value-bind (,sign ,operand) (fexact-sign ,x) ,@body))
+                 body)))))
+
+  (defun fexact-constant (x)
+    "the integer X stands for (a number, a constant's name, or a LET's
+     variable that names one), or nil"
+    (with-fexact-form (x)
+      (cond ((integerp x) x)
+            ((and x (symbolp x) (not (eq x t)) (not (keywordp x)) (constantp x) (integerp (symbol-value x)))
+             (symbol-value x))
+            (t nil))))
+
+  (defun low-zero-bits (x)
+    "how many low bits of the integer X are known to be 0"
+    (with-fexact-form (x)
+      (cond ((integerp x) (if (= x 0) 64 (loop for k from 0 until (logbitp k x) finally (return k))))
+            ((atom x) 0)
+            ((and (eq (car x) 'ash) (integerp (third x)) (> (third x) 0))
+             (+ (third x) (low-zero-bits (second x))))
+            ((member (car x) '(logior logxor)) (reduce #'min (mapcar #'low-zero-bits (cdr x))))
+            ((eq (car x) 'logand) (reduce #'max (mapcar #'low-zero-bits (cdr x))))
+            ((and (eq (car x) 'if) (= (length x) 4)) (min (low-zero-bits (third x)) (low-zero-bits (fourth x))))
+            (t 0))))
+
+  (defun fexact-lane-width (x)
+    "w for (lane w ...), a lane of a register: a value of w bits"
+    (and (consp x) (member (car x) '(lane lane-le lane-be)) (integerp (second x)) (second x)))
+
+  (defvar *fexact-inline-room* 0 "the lists FEXACT-INLINE may still copy")
+
+  (defun fexact-inline (x)
+    "-> X with each LET's variable in it replaced by the form it names (that
+     form's variables too, each under its own bindings), and t: the tree the
+     cover reads, for the readers of other files that know no names
+     (UWIDTH, CONST-RANGE; a field of a variable's name is another thing).
+     A LET inside X stays as it is. nil and nil when the tree would pass
+     4096 lists (a host's nested operands): its facts are then unknown"
+    (if (null *fexact-bindings*)
+        (values x t)
+        (let* ((*fexact-inline-room* 4096)
+               (r (catch 'fexact-inline (list (fexact-inline-1 x)))))
+          (if (consp r) (values (car r) t) (values nil nil)))))
+
+  (defun fexact-inline-1 (x)
+    (cond ((fexact-name-p x) (with-fexact-form (x) (fexact-inline-1 x)))
+          ((atom x) x)
+          ((member (car x) '(quote let let* lambda)) x)
+          (t (when (< (decf *fexact-inline-room*) 0) (throw 'fexact-inline nil))
+             (mapcar #'fexact-inline-1 x))))
+
+  (defun fexact-lane-width (x)
+    "w for (lane w ...), a lane of a register: a value of w bits"
+    (and (consp x) (member (car x) '(lane lane-le lane-be)) (integerp (second x)) (second x)))
+
+  (defun fexact-int-width (v)
+    "the bits of the integer V, not negative: its UWIDTH, each LET's variable
+     in it read as the form it names (the prover's lanes: VMAP's (lane w
+     ...) is w bits)"
+    (if (null *fexact-bindings*)
+        (or (uwidth v) (fexact-lane-width v))
+        (multiple-value-bind (e ok) (fexact-inline v)
+          (and ok
+               (let* ((outer *uwidth-leaf*)
+                      (*uwidth-leaf* (lambda (y) (or (fexact-lane-width y) (and outer (funcall outer y))))))
+                 (uwidth e))))))
+
+  (defun fexact-range (x)
+    "CONST-RANGE of X, each LET's variable in it read as the form it names"
+    (multiple-value-bind (e ok) (fexact-inline x)
+      (if ok (const-range e) nil)))
 
   (defvar *double-facts-memo* (make-hash-table :test 'eq)
     "an EQ table: an expression -> its DOUBLE-FACTS, while no LET binding is
@@ -80,6 +170,10 @@
         (double-facts-1 x)))
 
   (defun double-facts-1 (x)
+    (with-fexact-form (x sign operand)
+      (double-facts-2 x sign operand)))
+
+  (defun double-facts-2 (x sign operand)
     (cond ((integerp x)
            (if (= (ldb (byte 63 0) x) 0)
                (values 52 nil nil)
@@ -104,10 +198,10 @@
            (let ((z 52) (lo 0) (hi 0))
              (dolist (term (cdr x) (values z lo hi))
                (let ((k (low-zero-bits term)))
-                 (multiple-value-bind (l h) (const-range term)
+                 (multiple-value-bind (l h) (fexact-range term)
                    (cond ((>= k 63) nil)                                ; the sign
                          ((and (= k 52) (consp term) (eq (car term) 'ash) (eql (third term) 52))
-                          (multiple-value-bind (el eh) (const-range (second term))
+                          (multiple-value-bind (el eh) (fexact-range (second term))
                             (unless (and el (>= el 0) (< eh 2048)) (return nil))
                             (setq lo el hi eh)))
                          ;; a constant exponent (and sign)
@@ -120,15 +214,9 @@
                          (t (return nil))))))))
           ;; an exponent alone
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 52)) (double-facts-1 (list 'logior x)))
-          ;; the sign cleared: the same magnitude
-          ((and (consp x) (eq (car x) 'wrap) (eql (second x) 63)) (double-facts (third x)))
+          ;; the sign cleared or flipped, however spelled: the same magnitude
+          (sign (double-facts operand))
           ((and (consp x) (eq (car x) 'ash) (eql (third x) 63)) (values 52 nil nil))
-          ;; a sign changed: the same magnitude (fneg and fabs, or the forms they expand to)
-          ((and (consp x) (member (car x) '(fneg fabs)) (eq (second x) :f64)) (double-facts (third x)))
-          ((and (consp x) (member (car x) '(logxor logand)) (= (length x) 3)
-                (let ((k (if (eq (car x) 'logxor) (ash 1 63) (1- (ash 1 63)))))
-                  (or (eql (third x) k) (eql (second x) k))))
-           (double-facts (if (integerp (second x)) (third x) (second x))))
           ;; an exact product (FEXACT-PRODUCT): significands of 53-za and 53-zb
           ;; bits make one of at most 106-za-zb, so za+zb-53 trailing zeros; the
           ;; biased exponent is ea+eb-1023, or one more when the product carries
@@ -174,8 +262,6 @@
              (cond ((and (null lo) (null hi) (double-facts (fourth x))) (values 52 nil nil))
                    ((and lo hi) (values 0 (max 0 (+ 1022 (floor (- lo 1023) 2))) (+ 1024 (ceiling (- hi 1023) 2))))
                    (t nil))))
-          ;; a value a LET names (the prover's bindings)
-          ((fexact-name-p x) (fexact-of-name #'double-facts x))
           (t nil)))
 
   (defparameter *f64-min-normal-exp* 1 "the lowest biased exponent of a normal binary64")
@@ -223,41 +309,33 @@
           (:rup `(if ,toward (if (= (fsign :f64 ,s) 0) (wrap 64 (+ ,s 1)) (wrap 64 (- ,s 1))) ,s))))))
 
   (defun fnonneg-finite-p (x)
-    "is the binary64 pattern X known not negative and finite: a sign bit
-     cleared ((wrap 63 d) or (logand d 2^63-1) of a d DOUBLE-FACTS shows
-     finite) or a constant"
-    (cond ((fexact-name-p x) (fexact-of-name #'fnonneg-finite-p x))
-          ((integerp x) (and (< x (ash 1 63)) (< (ldb (byte 11 52) x) 2047)))
-          ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonneg-finite-p (symbol-value x)))
-          ;; a choice of two such (simp moves a sign's clearing into the branches)
-          ((and (consp x) (eq (car x) 'if) (= (length x) 4))
-           (and (fnonneg-finite-p (third x)) (fnonneg-finite-p (fourth x))))
-          ((or (and (consp x) (eq (car x) 'wrap) (eql (second x) 63))
-               (and (consp x) (eq (car x) 'logand) (= (length x) 3) (eql (third x) (1- (ash 1 63)))))
-           ;; (wrap 63 d) or (logand d 2^63-1): d with its sign cleared
-           (multiple-value-bind (z lo hi) (double-facts (if (eq (car x) 'wrap) (third x) (second x)))
-             (declare (ignore lo))
-             (and z (or (null hi) (< hi 2047)))))
-          (t nil)))
+    "is the binary64 pattern X known not negative and finite: the sign
+     cleared (FEXACT-SIGN) of a d DOUBLE-FACTS shows finite, or a constant"
+    (with-fexact-form (x sign operand)
+      (cond ((fexact-constant x) (let ((k (fexact-constant x))) (and (<= 0 k) (< k (ash 1 63)) (< (ldb (byte 11 52) k) 2047))))
+            ;; a choice of two such (simp moves a sign's clearing into the branches)
+            ((and (consp x) (eq (car x) 'if) (= (length x) 4))
+             (and (fnonneg-finite-p (third x)) (fnonneg-finite-p (fourth x))))
+            ((eq sign :abs) (fexact-finite-p operand))
+            (t nil))))
 
   (defun fnonnan-p (x)
     "is the binary64 pattern X known not a NaN: finite by DOUBLE-FACTS, not
      negative and finite, or a constant that is no NaN"
-    (cond ((fexact-name-p x) (fexact-of-name #'fnonnan-p x))
-          ((integerp x) (not (and (= (ldb (byte 11 52) x) 2047) (/= (ldb (byte 52 0) x) 0))))
-          ((and (symbolp x) (constantp x) (integerp (symbol-value x))) (fnonnan-p (symbol-value x)))
-          ((fnonneg-finite-p x) t)
-          ;; the sign cleared: a NaN only if it was one
-          ((and (consp x) (or (and (eq (car x) 'wrap) (eql (second x) 63))
-                              (and (eq (car x) 'logand) (= (length x) 3) (eql (third x) (1- (ash 1 63))))))
-           (fnonnan-p (if (eq (car x) 'wrap) (third x) (second x))))
-          ;; a quotient of a finite nonzero constant: an infinity at worst (x/0), never 0/0 or inf/inf
-          ((and (consp x) (eq (car x) 'fdiv) (eq (second x) :f64) (= (length x) 5)
-                (integerp (fourth x)) (/= (ldb (byte 63 0) (fourth x)) 0) (< (ldb (byte 11 52) (fourth x)) 2047))
-           (fexact-finite-p (fifth x)))
-          ;; the root of a value not negative
-          ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4)) (fnonneg-finite-p (fourth x)))
-          (t (fexact-finite-p x))))
+    (with-fexact-form (x sign operand)
+      (cond ((fexact-constant x)
+             (let ((k (fexact-constant x))) (not (and (= (ldb (byte 11 52) k) 2047) (/= (ldb (byte 52 0) k) 0)))))
+            ((fnonneg-finite-p x) t)
+            ;; the sign cleared or flipped: a NaN only if it was one
+            (sign (fnonnan-p operand))
+            ;; a quotient of a finite nonzero constant: an infinity at worst (x/0), never 0/0 or inf/inf
+            ((and (consp x) (eq (car x) 'fdiv) (eq (second x) :f64) (= (length x) 5)
+                  (let ((a (fexact-constant (fourth x))))
+                    (and a (/= (ldb (byte 63 0) a) 0) (< (ldb (byte 11 52) a) 2047))))
+             (fexact-finite-p (fifth x)))
+            ;; the root of a value not negative
+            ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4)) (fnonneg-finite-p (fourth x)))
+            (t (fexact-finite-p x)))))
 
   (defun fexact-finite-p (x)
     "is the binary64 pattern X known finite (DOUBLE-FACTS)?"
@@ -326,13 +404,6 @@
                        (t x))))
         (let ((r (spell test))) (and changed r)))))
 
-  (defun fexact-int-width (v)
-    "the bits of the integer V, not negative: its UWIDTH, or for a LET's
-     variable (the prover's lanes, VMAP's (lane w ...)) the width of what it names"
-    (let ((e (if (fexact-name-p v) (cadr (assoc v *fexact-bindings*)) v)))
-      (or (uwidth e)
-          (and (consp e) (member (car e) '(lane lane-le lane-be)) (integerp (second e)) (second e)))))
-
   (defun fexact-int-to-f (expr)
     "an integer converted to binary64, exact below 2^52: the pattern with
      that integer as its fraction and 2^52's exponent is 2^52 + v exactly,
@@ -390,8 +461,8 @@
      fused multiply-add, the quotient being normal) says against q's and
      b's; a quotient by zero is the infinity itself"
     (when (and (consp expr) (eq (car expr) 'fdiv) (eq (second expr) :f64) (eq (third expr) :rtz) (= (length expr) 5))
-      (let ((a (fourth expr)) (b (fifth expr)))
-        (when (and (integerp a) (/= (ldb (byte 63 0) a) 0) (>= (ldb (byte 11 52) a) 107)
+      (let ((a (fexact-constant (fourth expr))) (b (fifth expr)))
+        (when (and a (/= (ldb (byte 63 0) a) 0) (>= (ldb (byte 11 52) a) 107)
                    (< (ldb (byte 11 52) a) 2047) (fexact-finite-p b))
           (multiple-value-bind (zb lb hb) (double-facts b)
             (declare (ignore zb lb))

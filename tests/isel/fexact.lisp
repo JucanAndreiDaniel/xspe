@@ -223,6 +223,32 @@
       (format t "a name bound to a form of the outer name: finite ~A (the outer one alone: ~A), no NaN ~A~%"
               (and (fexact-finite-p 'd) t) (let ((*fexact-bindings* outer)) (and (fexact-finite-p 'd) t))
               (and (fnonnan-p 'd) t)))
+    ;; one reading for every fact (FEXACT-FORM, FEXACT-SIGN): a sign cleared or flipped in each
+    ;; of its spellings, of the quotient in place and by its name; a constant by a name; the
+    ;; low zero bits, the range and the width of what a name names, a name's name too
+    (let ((*fexact-bindings* (list (list* 'd quotient nil))) (m (1- (ash 1 63))) (top (ash 1 63)))
+      (format t "no NaN, the sign cleared or flipped:~{ ~A~}~%"
+              (loop for q in (list quotient 'd)
+                    append (loop for e in (list `(fabs :f64 ,q) `(wrap 63 ,q) `(logand ,q ,m) `(logand ,m ,q)
+                                                `(fneg :f64 ,q) `(logxor ,q ,top) `(logxor ,top ,q))
+                                 collect (if (fnonnan-p e) "T" "NIL"))))
+      (format t "  ordered by keys under each: ~{~D~^ ~} alternative~%"
+              (loop for e in (list `(fabs :f64 d) `(wrap 63 d) `(logand ,m d) `(fneg :f64 d))
+                    collect (length (fexact-alternatives `(flt :f64 ,e ,isa.spu::+smin-d+))))))
+    (let* ((names (list (list* 'k one nil)))
+           (*fexact-bindings* (cons (list* 'c 'k names) names)))
+      (format t "a quotient of a constant by its name's name: no NaN ~A, ~D alternative toward zero~%"
+              (and (fnonnan-p `(fdiv :f64 :rne c ,*wide-x*)) t)
+              (length (fexact-alternatives `(fdiv :f64 :rtz c ,*wide-x*)))))
+    (let* ((n1 (list (list* 'w '(lane 32 r 0) nil)))
+           (n2 (cons (list* 'f '(ash w 29) n1) n1))
+           (*fexact-bindings* (cons (list* 'e '(+ (bit-field w 23 8) 896) n2) n2))
+           (*field-widths* '((w . 5))))
+      ;; (w is a field's name too, 5 bits wide: the variable is not the field)
+      (format t "named parts of a pattern: low zero bits ~D, width ~S, an exponent's range ~S, the word's ~S, facts ~S~%"
+              (low-zero-bits 'f) (fexact-int-width '(logior f 1))
+              (multiple-value-list (fexact-range 'e)) (multiple-value-list (fexact-range 'w))
+              (multiple-value-list (double-facts '(logior (ash e 52) (wrap 52 f))))))
     ;; the prover's two readings of one lane: the guest's with its LET, the plan's in place
     (show "1/x toward zero narrowed, its double named = written in place"
           (prove-same (named quotient) (narrowing quotient) :fields singles))
@@ -236,4 +262,9 @@
                       (narrowing `(fmul :f64 :rne (int-to-f :f64 :rne (wrap 32 x)) ,one)) :fields singles))
     (show "  the signed conversion for it (wrong)"
           (prove-same `(let ((v (wrap 32 x))) ,(named `(fmul :f64 :rne (int-to-f :f64 :rne v) ,one)))
-                      (narrowing `(fmul :f64 :rne (int-to-f :f64 :rne (sext 32 (wrap 32 x))) ,one)) :fields singles))))
+                      (narrowing `(fmul :f64 :rne (int-to-f :f64 :rne (sext 32 (wrap 32 x))) ,one)) :fields singles))
+    ;; the narrowing as the description writes it (a magnitude by fabs), named and in place
+    (show "1/x toward zero narrowed as written (fabs), its double named = written in place"
+          (prove-same `(isa.spu::spu-narrow ,quotient) (subst quotient 'd narrow) :fields singles))
+    (show "  the quotient to nearest even, no step toward zero (wrong)"
+          (prove-same `(isa.spu::spu-narrow ,quotient) (subst `(fdiv :f64 :rne ,one ,*wide-x*) 'd narrow) :fields singles))))
