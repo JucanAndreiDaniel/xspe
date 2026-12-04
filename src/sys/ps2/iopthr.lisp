@@ -109,7 +109,8 @@
   (icnt-reset)
   (icnt-write 5 4 #x50)
   (iop-next-wake-update)
-  (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-kernel-timer-line+)))
+  ;; the lines the kernel holds: its timer, and VBLANK start and end (vblank.irx's)
+  (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-kernel-timer-line+) 1 (ash 1 11)))
   nil)
 
 ;;; ---- contexts and the ready queues -----------------------------------------------------------

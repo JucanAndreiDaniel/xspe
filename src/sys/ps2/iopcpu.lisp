@@ -37,6 +37,8 @@
 ;;;;   #x100C  a module's entry returned (iopk.lisp)
 ;;;;   #x1010  an RPC server's func returned in sceSifRpcLoop, #x1014 in
 ;;;;           sceSifExecRequest (iopsif.lisp)
+;;;;   #x1018  cdvdman's interrupt handler of the CDVD line (iopk2.lisp)
+;;;;   #x101C  timrman's interrupt handler of a counter (iopk2.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
@@ -66,6 +68,8 @@
 (defconstant +iop-trap-return+ #x1004)
 (defconstant +iop-trap-thread-exit+ #x1008) ; a thread's function returned (ExitThread)
 (defconstant +iop-trap-start-return+ #x100C) ; a module's entry returned (iopk.lisp)
+(defconstant +iop-trap-cdvdman+ #x1018)  ; cdvdman's interrupt handler of the CDVD line (iopk2.lisp)
+(defconstant +iop-trap-timrman+ #x101C)  ; timrman's interrupt handler of a counter (iopk2.lisp)
 (defconstant +iop-trap-first-lib+ 16)    ; the first slot of the libraries' functions
 (defconstant +iop-intr-stack+ #x0000F000) ; the kernel's stack while an interrupt handler runs
 
@@ -228,6 +232,8 @@
 ;; the guest functions the kernel is calling, innermost last: what to do when each returns (IOP-GUEST-RETURNED)
 (defconstant +iop-cont-intr+ 1)          ; an interrupt handler: the next line's, or back to the interrupted code
 (defconstant +iop-cont-test+ 2)          ; a call of a test or of IOP-CALL: the IOP stops (*IOP-HALT*)
+(defconstant +iop-cont-timer+ 4)         ; a hard timer's handler, called by timrman's (iopk2.lisp)
+(defconstant +iop-cont-cdcb+ 5)          ; the CD callback, called by cdvdman's handler (iopk2.lisp)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -314,6 +320,8 @@
             *iop-istat* (logand *iop-istat* (lognot (ash 1 line))))
       (iop-intc-update)
       (cond ((= line +iop-kernel-timer-line+) (iop-kernel-timer))
+            ((= line 0) (iop-vblank-edge 0))                 ; the VBLANK lines are the kernel's (vblank.irx's)
+            ((= line 11) (iop-vblank-edge 1))
             ((= (aref *iop-intr-func* line) 0)
              (setq *iop-intr-nohandler* (+ *iop-intr-nohandler* 1))
              (unless (logbitp line *iop-intr-said*)
@@ -363,6 +371,8 @@
                (setq *iop-imask* (logior *iop-imask* (ash 1 *iop-intr-line*)))
                (iop-intc-update))
              (iop-intr-next))
+          (4 (iop-timer-handler-returned (iop-gpr 2)))
+          (5 (iop-cdvdman-intr-end))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 
@@ -374,6 +384,8 @@
         ((= pc +iop-trap-return+) (iop-guest-returned))
         ((= pc +iop-trap-thread-exit+) (iop-thread-ended 0))
         ((= pc +iop-trap-start-return+) (iop-module-started (iop-gpr 2)))
+        ((= pc +iop-trap-cdvdman+) (iop-cdvdman-intr))
+        ((= pc +iop-trap-timrman+) (iop-timrman-intr (iop-gpr 4)))
         ((= pc #x1010) (iop-rpc-done))                    ; iopsif.lisp's traps
         ((= pc #x1014) (iop-exec-returned))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))

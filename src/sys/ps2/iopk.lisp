@@ -46,7 +46,8 @@
 ;;;;
 ;;;; The kernel's libraries here, by number: 1 loadcore, 2 sysclib, 3 thbase,
 ;;;; 4 thsemap, 5 thevent (iopthr.lisp), 6 intrman, 7 sysmem, 8 stdio, 9 sifcmd,
-;;;; 10 sifman (iopsif.lisp). A
+;;;; 10 sifman (iopsif.lisp), 11 dmacman, 12 vblank, 13 thfpool, 14 modload,
+;;;; 15 secrman, 16 timrman, 17 cdvdman, 18 ioman (iopk2.lisp). A
 ;;;; function without HLE returns -1, counted and said.
 
 (in-package :sys.ps2)
@@ -79,7 +80,8 @@
 (defparameter *iop-libs-used* 0)
 
 (declaim (type (simple-array (unsigned-byte 32) (64)) *iop-mod-base* *iop-mod-size* *iop-mod-entry* *iop-mod-gp*
-               *iop-mod-version* *iop-mod-start* *iop-mod-n0* *iop-mod-n1*)
+               *iop-mod-version* *iop-mod-start* *iop-mod-n0* *iop-mod-n1* *iop-mod-text* *iop-mod-data*
+               *iop-mod-bss*)
          (type (unsigned-byte 32) *iop-mods* *iop-mem-next* *iop-mod-starting*))
 (defparameter *iop-mod-base* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-mod-size* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -89,6 +91,9 @@
 (defparameter *iop-mod-start* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; the entry's result
 (defparameter *iop-mod-n0* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; the name's first 8 bytes
 (defparameter *iop-mod-n1* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-mod-text* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; .iopmod's sizes
+(defparameter *iop-mod-data* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *iop-mod-bss* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iop-mods* 0)               ; modules loaded; a module's id is its index + 1
 (defparameter *iop-mem-next* +iop-mem-base+)   ; (unused since sysmem)
 (defparameter *iop-mod-starting* 0)       ; the module whose entry runs (its id), 0: none
@@ -141,6 +146,20 @@
   (iop-lib-add #x69647473 #x0000006F #x0102 0 0 8)          ; stdio
   (iop-lib-add #x63666973 #x0000646D #x0101 0 0 9)          ; sifcmd
   (iop-lib-add #x6D666973 #x00006E61 #x0101 0 0 10)         ; sifman
+  (iop-lib-add #x63616D64 #x006E616D #x0101 0 0 11)         ; dmacman (iopk2.lisp)
+  (iop-lib-add #x616C6276 #x00006B6E #x0101 0 0 12)         ; vblank
+  (iop-lib-add #x70666874 #x006C6F6F #x0101 0 0 13)         ; thfpool
+  (iop-lib-add #x6C646F6D #x0064616F #x0101 0 0 14)         ; modload
+  (iop-lib-add #x72636573 #x006E616D #x0101 0 0 15)         ; secrman
+  (iop-lib-add #x726D6974 #x006E616D #x0101 0 0 16)         ; timrman
+  (iop-lib-add #x64766463 #x006E616D #x0101 0 0 17)         ; cdvdman
+  (iop-lib-add #x616D6F69 #x0000006E #x0101 0 0 18)         ; ioman
+  (iop-timrman-reset)
+  (dotimes (k 32) (setf (aref *fpl-used* k) 0))
+  (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
+  ;; cdvdman's handler holds the CDVD line, enabled
+  (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
+  (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-cdvd-line+)))
   (iop-sif-reset)
   (iop-mem-reset)
   (iop-thr-reset)
@@ -341,13 +360,19 @@
       (let ((r (iop-link-imports base filesz (+ iopmod 26))))
         (unless (= r 0) (iop-free base) (return-from iop-load-module r)))
       (let ((i *iop-mods*))
+        ;; its name, for modload (iopk2.lisp's +IOP-MOD-NAMES+)
+        (let ((n (min 63 (cstr-len (+ iopmod 26) 63))))
+          (guest-zero (iop-flat (+ +iop-mod-names+ (* 64 i))) 64)
+          (guest-move (iop-flat (+ +iop-mod-names+ (* 64 i))) (+ iopmod 26) n))
         (setf (aref *iop-mod-base* i) base (aref *iop-mod-size* i) memsz
               (aref *iop-mod-entry* i) (wrap 32 (+ base (ram-read32 (+ elf 24))))
               (aref *iop-mod-gp* i) (wrap 32 (+ base (ram-read32 (+ iopmod 8))))
               (aref *iop-mod-version* i) (ram-read16 (+ iopmod 24))
               (aref *iop-mod-start* i) #xFFFFFFFF
               (aref *iop-mod-n0* i) (iop-name-word (+ iopmod 26) 0)
-              (aref *iop-mod-n1* i) (iop-name-word (+ iopmod 26) 4)))
+              (aref *iop-mod-n1* i) (iop-name-word (+ iopmod 26) 4)
+              (aref *iop-mod-text* i) (ram-read32 (+ iopmod 12)) (aref *iop-mod-data* i) (ram-read32 (+ iopmod 16))
+              (aref *iop-mod-bss* i) (ram-read32 (+ iopmod 20))))
       (setq *iop-mods* id)
       (when (>= *kern-log* 1)
         (say 0 "iop: module " (udec id) " " (text (+ iopmod 26) (cstr-len (+ iopmod 26) 64)) " at " (hex base 8)
@@ -483,7 +508,8 @@
     (case fn
       (4 (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))  ; RegisterIntrHandler(irq, mode,
                ((> a0 31) (iop-return (wrap 32 -101)))                           ; handler, arg); DMA lines: TODO
-               ((or (= a0 +iop-kernel-timer-line+) (/= (aref *iop-intr-func* a0) 0)) (iop-return (wrap 32 -104)))
+               ((or (= a0 +iop-kernel-timer-line+) (= a0 0) (= a0 11) (/= (aref *iop-intr-func* a0) 0))
+                (iop-return (wrap 32 -104)))
                (t (setf (aref *iop-intr-func* a0) a2 (aref *iop-intr-arg* a0) a3) (iop-return 0))))
       (5 (cond ((> a0 31) (iop-return (wrap 32 -101)))                           ; ReleaseIntrHandler
                ((= (aref *iop-intr-func* a0) 0) (iop-return (wrap 32 -105)))
@@ -724,6 +750,14 @@
     (8 (iop-stdio fn))
     (9 (iop-sifcmd fn))
     (10 (iop-sifman fn))
+    (11 (iop-dmacman fn))
+    (12 (iop-vblank fn))
+    (13 (iop-thfpool fn))
+    (14 (iop-modload fn))
+    (15 (iop-secrman fn))
+    (16 (iop-timrman fn))
+    (17 (iop-cdvdman fn))
+    (18 (iop-ioman fn))
     (t (say 0 "iop: a trap of library " (udec lib) ", which the kernel has not: it returns -1")
        (iop-return #xFFFFFFFF)))
   nil)
