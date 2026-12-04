@@ -141,7 +141,8 @@ microsecond per `*clock-ipus*` (100) instructions run by any thread, and
 jumps to the next deadline (a timed wait, a sleep, a timer) when no
 thread is ready; with no deadline the run stops (deadlock, or exit when no
 thread is left). `sys_time_get_system_time`, `sys_time_get_current_time`
-(the host's Unix time at the reset + the clock), timeouts, sleeps and
+(the date at the reset + the clock: 2026-01-01 00:00:00 UTC on the
+deterministic scheduler, the host's on host threads), timeouts, sleeps and
 timers all read it, so runs are deterministic. The PPU's `mftb` reads it
 too (`ppu-timebase`, at the model's 79.8 MHz); on host threads it reads
 the host's `host-timebase`, as the clock is then the host's.

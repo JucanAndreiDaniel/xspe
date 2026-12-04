@@ -3,7 +3,8 @@
 ;; program reads the same values in every run, lowered and evaluated alike,
 ;; and the time base keeps pace with the clock its sleeps and timers use. The
 ;; program reads it, sleeps 1 ms (sys_timer_usleep), reads it, runs a loop
-;; of 131072 turns, reads it, and reads its upper word (TBU).
+;; of 131072 turns, reads it, and reads its upper word (TBU); then the date
+;; (sys_time_get_current_time), from 2026-01-01 00:00:00 UTC.
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -18,6 +19,7 @@
       (addi 5 5 -1) (cmpwi 5 0) (bne t-loop)
       (mftb 22 268) (std 22 #x110 30)
       (mftb 23 269) (std 23 #x118 30)
+      (addi 3 30 #x120) (addi 4 30 #x128) ,@(syscall 145)
       (li 3 0) ,@(syscall 41))))
 
 (defconstant tb-org #x30000)
@@ -45,6 +47,9 @@
     (host-write-string " ticks, at least 79800: ") (host-write-udec (if (>= (- t1 t0) 79800) 1 0)) (host-newline)
     (host-write-string "across the loop ") (host-write-udec (- t2 t1)) (host-write-string " ticks") (host-newline)
     (host-write-string "upper word as the last read's: ") (host-write-udec (if (= tbu (ash t2 -32)) 1 0))
+    (host-newline)
+    (host-write-string "the date, seconds since the Unix epoch: ") (host-write-udec (mem-read 64 (+ prog-data #x120)))
+    (host-write-string ", nanoseconds ") (host-write-udec (mem-read 64 (+ prog-data #x128)))
     (host-newline)))
 
 #-ctil (main)

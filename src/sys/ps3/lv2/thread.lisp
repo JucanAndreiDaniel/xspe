@@ -98,6 +98,12 @@
 (declaim (type (unsigned-byte 64) *clock-epoch*))
 (defparameter *clock-epoch* 0)   ; the Unix time (usec) at the reset
 
+;; the date a run on the deterministic scheduler starts on, so that its clock
+;; (sys_time_get_current_time, cellRtc) reads the same every time: 2026-01-01
+;; 00:00:00 UTC, in microseconds since the Unix epoch. On host threads a run
+;; starts at the host's date.
+(defconstant lv2-deterministic-epoch (* 1767225600 1000000))
+
 ;;; ---- slots and ids -----------------------------------------------------------------------
 
 (defun ppu-thread-reset ()
@@ -109,7 +115,7 @@
           (aref *thr-arg2* i) 0 (aref *thr-exit* i) 0))
   (setq *thr-names* 0 *thr-created* 0 *sched-adopt* 0)
   (clock-reset)
-  (setq *clock-epoch* (host-time-usec 1)))
+  (setq *clock-epoch* (if (sched-host-mode-p) (host-time-usec 1) lv2-deterministic-epoch)))
 
 (defun ppu-thread-slot (tid)
   "the table slot of thread id TID, or PPU-THREAD-MAX when there is none"

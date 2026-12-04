@@ -2,3 +2,4 @@ first read 0
 across the 1 ms sleep 79804 ticks, at least 79800: 1
 across the loop 313788 ticks
 upper word as the last read's: 1
+the date, seconds since the Unix epoch: 1767225600, nanoseconds 4932000
