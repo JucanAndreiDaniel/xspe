@@ -1,3 +1,3 @@
 rec: the block's constant pool is full: 512 values of 512 and 512 reads of 6144; an instruction may add 32 and 96
-ctil: <src>/tools/ctil/lisp/prelude.lisp:1123: index 1536 out of range: (%SET-SVREF COMMON-LISP::A (CAR COMMON-LISP::SUBS) COMMON-LISP::V)
+ctil: <src>/tools/ctil/lisp/prelude.lisp:<line>: index 1536 out of range: (%SET-SVREF COMMON-LISP::A (CAR COMMON-LISP::SUBS) COMMON-LISP::V)
 [exit 1]
