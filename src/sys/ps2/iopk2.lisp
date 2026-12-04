@@ -109,13 +109,16 @@
 
 ;;; ---- vblank ----------------------------------------------------------------------------------
 
-(defun iop-vblank-edge (which)
-  "the IOP's VBLANK start (0) or end (1): the threads waiting for it ready"
+(defun iop-vblank-intr (which)
+  "vblank's handler of the VBLANK start (WHICH 0) or end (1) line, at its trap: the threads waiting for it ready;
+   it returns 1, which keeps the line on"
   (declare (type (unsigned-byte 32) which))
   (loop for i from 1 below +iop-thr-max+ do
     (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vblank+)
                (= (aref *ithr-wid* i) which))
       (iop-release i 0)))
+  (iop-set-gpr 2 1)
+  (mips-reset *iop* +iop-trap-return+)
   nil)
 
 (defun iop-vblank (fn)

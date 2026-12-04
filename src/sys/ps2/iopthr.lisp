@@ -156,7 +156,7 @@
   (icnt-reset)
   (icnt-write 5 4 #x50)
   (iop-next-wake-update)
-  ;; the lines the kernel holds: its timer, and VBLANK start and end (vblank.irx's)
+  ;; the kernel's timer line, and the VBLANK start and end lines that vblank's start enables (iopk.lisp)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-kernel-timer-line+) 1 (ash 1 11)))
   nil)
 

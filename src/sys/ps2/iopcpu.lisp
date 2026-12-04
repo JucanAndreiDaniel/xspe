@@ -43,6 +43,8 @@
 ;;;;           handlers (iopk.lisp)
 ;;;;   #x1024  sifman's handler of SIF0's channel, #x1028 sifcmd's of SIF1's
 ;;;;           (iopsif.lisp)
+;;;;   #x102C  vblank's handler of the VBLANK start line, #x1030 of its end
+;;;;           (iopk2.lisp)
 ;;;;   #x1040  on: the kernel's library functions, a slot each: 16 + 128
 ;;;;           (library - 1) + function (iopk.lisp)
 ;;;;
@@ -77,6 +79,8 @@
 (defconstant +iop-trap-intrman-dma+ #x1020) ; intrman's handler of the DMA line (iopk.lisp)
 (defconstant +iop-trap-sifman+ #x1024)  ; sifman's handler of SIF0's channel (iopsif.lisp)
 (defconstant +iop-trap-sifcmd+ #x1028)  ; sifcmd's handler of SIF1's channel (iopsif.lisp)
+(defconstant +iop-trap-vblank-start+ #x102C) ; vblank's handler of the VBLANK start line (iopk2.lisp)
+(defconstant +iop-trap-vblank-end+ #x1030)   ; and of the VBLANK end line
 (defconstant +iop-trap-first-lib+ 16)    ; the first slot of the libraries' functions
 (defconstant +iop-intr-stack+ #x0000F000) ; the kernel's stack while an interrupt handler runs
 
@@ -385,8 +389,6 @@
       (iop-intc-update)
       (cond ((= line +iop-kernel-timer-line+)
              (when (= (iop-kernel-timer) 1) (return)))                ; an alarm's handler runs
-            ((= line 0) (iop-vblank-edge 0))                 ; the VBLANK lines are the kernel's (vblank.irx's)
-            ((= line 11) (iop-vblank-edge 1))
             ((= (aref *iop-intr-func* line) 0)
              (setq *iop-intr-nohandler* (+ *iop-intr-nohandler* 1))
              (unless (logbitp line *iop-intr-said*)
@@ -458,6 +460,8 @@
         ((= pc +iop-trap-intrman-dma+) (iop-intrman-dma))
         ((= pc +iop-trap-sifman+) (iop-sifman-intr))
         ((= pc +iop-trap-sifcmd+) (iop-sifcmd-intr))
+        ((= pc +iop-trap-vblank-start+) (iop-vblank-intr 0))
+        ((= pc +iop-trap-vblank-end+) (iop-vblank-intr 1))
         ((= pc #x1010) (iop-rpc-done))                    ; iopsif.lisp's traps
         ((= pc #x1014) (iop-exec-returned))
         (t (let ((k (- (ash (- pc +iop-trap-base+) -2) +iop-trap-first-lib+)))

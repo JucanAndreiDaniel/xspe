@@ -30,6 +30,8 @@ xspe_eval_test(ps2_iopthr ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopthr.lisp)
 xspe_eval_test(ps2_iopmbx ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopmbx.lisp)
 # the kernel's alarms beside its delays, run by an IRX made in the test
 xspe_eval_test(ps2_iopalm ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopalm.lisp)
+# the VBLANK line: vblank's own handler on it, and a module's after releasing it, run by an IRX made in the test
+xspe_eval_test(ps2_iopvbl ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopvbl.lisp)
 # sifcmd and sifman: an RPC server run by an IRX, called from the EE's side
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
 # intrman's DMA channel interrupts, sifcmd's command handlers, sifman's SetDmaIntr and cdvdman's version, by an IRX

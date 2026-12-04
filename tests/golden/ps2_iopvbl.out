@@ -1,0 +1,12 @@
+ok the module loads
+ok line 0 holds vblank's handler at the kernel's start
+ok W waits for the VBLANK start, the start delays: nothing logged
+ok the VBLANK start: vblank's handler readies W
+ok the start's delay ended; it waits on its semaphore
+ok ReleaseIntrHandler of line 0: 0; its own handler 0, a second KE_FOUND_HANDLER
+ok the VBLANK start calls the module's handler, its argument #xAAAA; the start goes on, its release 0
+ok null handlers: 0, 0, -104 after a handler, 0 for a handler after one
+ok a release after a null handler, after a release: KE_NOTFOUND_HANDLER
+ok line #xFFFFFFFF: KE_ILLEGAL_INTRCODE to both
+ok the start returned 0
+[exit 0]

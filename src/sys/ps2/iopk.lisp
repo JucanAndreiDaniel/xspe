@@ -161,6 +161,10 @@
   ;; cdvdman's handler holds the CDVD line, enabled
   (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-cdvd-line+)))
+  ;; vblank's handlers hold the VBLANK lines, as an intrman entry each that a module may release and take
+  ;; ([PS2AUTOTESTS] kernel/iop/interrupt/register)
+  (setf (aref *iop-intr-func* 0) +iop-trap-vblank-start+ (aref *iop-intr-arg* 0) 0
+        (aref *iop-intr-func* 11) +iop-trap-vblank-end+ (aref *iop-intr-arg* 11) 0)
   ;; intrman's handler holds the DMA line; sifman's and sifcmd's hold SIF0's and SIF1's channels, enabled as their
   ;; starts enable them ([PS2SDK] sifman.c's sif_dma_init, sifcmd.c's _start)
   (setf (aref *iop-intr-func* 3) +iop-trap-intrman-dma+ (aref *iop-intr-arg* 3) 0
@@ -627,7 +631,7 @@
     (case fn
       (4 (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))  ; RegisterIntrHandler(irq, mode,
                ((> a0 #x2D) (iop-return (wrap 32 -101)))                         ; handler, arg): a line or a DMA
-               ((or (= a0 +iop-kernel-timer-line+) (= a0 0) (= a0 11) (/= (aref *iop-intr-func* a0) 0))   ; channel
+               ((or (= a0 +iop-kernel-timer-line+) (/= (aref *iop-intr-func* a0) 0))   ; channel
                 (iop-return (wrap 32 -104)))
                (t (setf (aref *iop-intr-func* a0) a2 (aref *iop-intr-arg* a0) a3) (iop-return 0))))
       (5 (cond ((> a0 #x2D) (iop-return (wrap 32 -101)))                         ; ReleaseIntrHandler
