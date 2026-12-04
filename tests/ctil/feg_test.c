@@ -275,6 +275,17 @@ static void test_const_fold_and_shift(void)
 		mul = ctil_feg_add_node(&g, FEG_MUL, x, k8, 0);
 		ctil_feg_rebuild(&g);
 		CHECK(ctil_feg_find(&g, sh) == ctil_feg_find(&g, mul), "shift_to_mul merges x<<3 == x*8");
+
+		/* a class that is a constant only once a union makes it one: the rebuild folds what
+		 * uses it (x + 1 is 42 once x is 41), where adding a node folds only constant operands */
+		x = ctil_feg_add_var(&g, 1);
+		sum = ctil_feg_add_node(&g, FEG_ADD, x, ctil_feg_add_const(&g, 1), 0);
+		ctil_feg_union(&g, x, ctil_feg_add_const(&g, 41));
+		ctil_feg_rebuild(&g);
+		ctil_feg_extract(&g, sum, NULL, &ex);
+		CHECK(ex.n == 1 && ex.op[ex.root] == FEG_CONST && ex.ki[ex.root] == 42,
+		      "a class made constant by a union folds its users on rebuild");
+		ctil_feg_expr_free(&ex);
 		ctil_feg_free(&g);
 	}
 }
