@@ -619,6 +619,61 @@ static char *fs_fd_guest[FS_MAX]; /* the guest path it was opened by: a save sta
 
 static int fs_handle(uint32_t h) { return h < FS_MAX && fs_fd_used[h] ? fs_fd[h] : -1; }
 
+/* The time of the files and directories the guest changes. A system whose clock is virtual (LV2 on the
+ * deterministic scheduler) defines the entry fs_clock, which gives the guest's date through
+ * host_fs_guest_time, so that a file's time reads the same in every run; with no entry, or a date below 0
+ * (host threads), the host's own times stand. */
+#if defined(__GNUC__)
+__attribute__((weak))
+#endif
+void CTIL_N(fs_clock)(void);
+static int64_t fs_guest_seconds = -1;
+
+void CTIL_N(host_fs_guest_time)(int64_t seconds) { fs_guest_seconds = seconds; }
+
+static int fs_guest_now(struct timespec ts[2])
+{
+	if (!CTIL_N(fs_clock))
+		return 0;
+	fs_guest_seconds = -1;
+	CTIL_N(fs_clock)();
+	if (fs_guest_seconds < 0)
+		return 0;
+	ts[0].tv_sec = ts[1].tv_sec = (time_t)fs_guest_seconds;
+	ts[0].tv_nsec = ts[1].tv_nsec = 0;
+	return 1;
+}
+
+static void fs_stamp_fd(int fd)
+{
+	struct timespec ts[2];
+	if (fs_guest_now(ts))
+		futimens(fd, ts);
+}
+
+static void fs_stamp_path(const char *p)
+{
+	struct timespec ts[2];
+	if (fs_guest_now(ts))
+		utimensat(AT_FDCWD, p, ts, 0);
+}
+
+/* the directory that holds P, whose entries changed */
+static void fs_stamp_parent(const char *p)
+{
+	char d[4096];
+	char *slash;
+	size_t n = strlen(p);
+	if (n >= sizeof d)
+		return;
+	memcpy(d, p, n + 1);
+	slash = strrchr(d, '/');
+	if (!slash || slash == d)
+		return;
+	*slash = 0;
+	fs_stamp_path(d);
+}
+
 int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 {
 	char g[1024], p[4096];
@@ -639,11 +694,18 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 	if (flags & 0200) of |= O_EXCL;
 	if (flags & 01000) of |= O_TRUNC;
 	if (flags & 02000) of |= O_APPEND;
-	if (stat(p, &st) == 0 && S_ISDIR(st.st_mode))
-		return FS_EISDIR;
-	fd = open(p, of, 0666);
-	if (fd < 0)
-		return fs_error(errno);
+	{
+		int existed = stat(p, &st) == 0;
+		if (existed && S_ISDIR(st.st_mode))
+			return FS_EISDIR;
+		fd = open(p, of, 0666);
+		if (fd < 0)
+			return fs_error(errno);
+		if (!existed)
+			fs_stamp_parent(p);
+		if (!existed || (of & O_TRUNC))
+			fs_stamp_fd(fd);
+	}
 	fs_fd[h] = fd;
 	fs_fd_used[h] = 1;
 	fs_fd_flags[h] = flags;
@@ -697,6 +759,7 @@ int64_t CTIL_N(host_fs_write)(uint32_t h, uint32_t ea, uint64_t n)
 			return FS_EIO;
 		done += (uint64_t)k;
 	}
+	fs_stamp_fd(fd);
 	return (int64_t)done;
 }
 
@@ -735,7 +798,11 @@ int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len)
 	char p[4096];
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	return mkdir(p, 0777) == 0 ? 0 : fs_error(errno);
+	if (mkdir(p, 0777) != 0)
+		return fs_error(errno);
+	fs_stamp_path(p);
+	fs_stamp_parent(p);
+	return 0;
 }
 
 int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
@@ -748,7 +815,10 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 		return fs_error(errno);
 	if (S_ISDIR(st.st_mode))
 		return FS_EISDIR;
-	return unlink(p) == 0 ? 0 : fs_error(errno);
+	if (unlink(p) != 0)
+		return fs_error(errno);
+	fs_stamp_parent(p);
+	return 0;
 }
 
 int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
@@ -761,8 +831,10 @@ int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
 		return fs_error(errno);
 	if (!S_ISDIR(st.st_mode))
 		return FS_ENOTDIR;
-	if (rmdir(p) == 0)
+	if (rmdir(p) == 0) {
+		fs_stamp_parent(p);
 		return 0;
+	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);   /* POSIX allows either */
 }
 
@@ -771,8 +843,11 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 	char f[4096], t[4096];
 	if (!fs_path(from, flen, f, sizeof f) || !fs_path(to, tlen, t, sizeof t))
 		return FS_EINVAL;
-	if (rename(f, t) == 0)
+	if (rename(f, t) == 0) {
+		fs_stamp_parent(f);
+		fs_stamp_parent(t);
 		return 0;
+	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
 }
 
@@ -863,7 +938,10 @@ int32_t CTIL_N(host_fs_ftruncate)(uint32_t h, uint64_t size)
 	int fd = fs_handle(h);
 	if (fd < 0 || (fs_fd_flags[h] & 3) == 0)
 		return FS_EBADF;
-	return ftruncate(fd, (off_t)size) == 0 ? 0 : fs_error(errno);
+	if (ftruncate(fd, (off_t)size) != 0)
+		return fs_error(errno);
+	fs_stamp_fd(fd);
+	return 0;
 }
 
 /* -- audio: the ports' blocks are mixed to stereo 48 kHz s16le, then

@@ -101,6 +101,22 @@
           (setf (gethash (aref e 0) *ref-fs-files*) v)
           0))))
 
+;; the date the host gives the files and directories the guest changes,
+;; seconds since the Unix epoch, asked by the resolute through fs_clock below;
+;; below 0 the host's own times stand. Reference: nothing to give it to
+(defhost host-fs-guest-time ((seconds s64)) nil
+  (declare (ignore seconds))
+  nil)
+
+;; the resolute's fs_clock: on the deterministic scheduler a file the guest
+;; changes takes the guest's date (*clock-epoch* and the virtual clock), so
+;; its time (host-fs-mtime: the save data's times) reads the same in every
+;; run; on host threads the host's own time stands
+(define-entry fs-clock-entry "fs_clock" ()
+  (unless (sched-host-mode-p)
+    (host-fs-guest-time (floor (+ *clock-epoch* (clock-now)) 1000000)))
+  nil)
+
 ;; the modification time of PATH in seconds since the Unix epoch, or an
 ;; error. Reference: every entry was modified at the same instant.
 (defhost host-fs-mtime ((path u32) (len u32)) s64
