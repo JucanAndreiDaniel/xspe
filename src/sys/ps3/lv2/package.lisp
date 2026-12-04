@@ -19,6 +19,13 @@
     #:arena-alloc #:*stack-arena* #:*hle-stop*
     ;; the run loop and the loader: audio periods, the game's PARAM.SFO
     #:audio-update #:hle-set-game-sfo #:*process-sdk-version*
+    ;; PRX modules (prx.lisp): the table the loader fills (src/sys/ps3/loader/prx.lisp)
+    #:prx-load-image #:prx-arena-place #:*prx-arena* #:*prx-seg* #:prx-seg-max #:*prx-toc*
+    #:*prx-exports* #:*prx-exports-end* #:*prx-imports* #:*prx-imports-end* #:*prx-start* #:*prx-stop*
+    #:*prx-main-imports* #:*prx-main-imports-end* #:prx-lib-next #:prx-link-started-into
+    #:prx-attr-management #:prx-nid-module-start #:prx-nid-module-stop
+    #:cell_ok #:cell_enomem #:cell_prx_error_unsupported_prx_type #:cell_prx_error_unsupported_elf_type
+    #:cell_prx_error_unsupported_relocation_type
     ;; the disc (/dev_bdvd), defined over the boot image by the loader
     #:disc-lookup #:disc-read #:*disc-lba* #:*disc-size* #:*disc-dir* #:disc-none #:disc-not-found
     ;; the scheduler

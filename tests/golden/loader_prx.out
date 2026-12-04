@@ -1,0 +1,75 @@
+ok ADDR32
+ok ADDR16_LO
+ok ADDR16_HI
+ok ADDR16_HA carries bit 15
+ok ADDR16_HA without it
+ok REL24 keeps the opcode and LK
+ok REL24 backwards
+ok REL14 keeps BO, BI and the hints
+ok ADDR64
+ok REL64
+ok ADDR16_LO_DS keeps the low two bits
+prx: relocation type 99 at 58000100 is not modelled
+ok an unknown type is refused
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+boot: main thread 01000000 stack D0000000+010000 r13 2E007030 pc 00010200
+ok self: boot
+ok self: the export's slot is unbound at boot
+prx: module testPrx, toc 00040080, module_start 00040008
+prx: /dev_hdd0/test.sprx is module 23000001 at 00030000
+prx: module 23000001 starts, 1 import slots linked to it
+process exit 0
+run: 81 instructions, stop 6 at pc 00010254 insn 04000007 lr 00010254
+ok self: runs to its exit
+ok self: the module's id
+ok self: sys_prx_start_module's result and module_start's
+ok self: segments above the executable, 64 KiB apart
+ok self: module_start ran, through the module's own import
+ok self: the module's import is bound to the HLE
+ok self: the executable's import is linked to the export
+ok self: the export's OPD
+ok self: the exported function, its data relocated
+ok self: one PRX object
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+boot: main thread 01000000 stack D0000000+010000 r13 2E007030 pc 00010200
+ok elf: boot
+ok elf: the export's slot is unbound at boot
+prx: module testPrx, toc 00040080, module_start 00040008
+prx: /dev_hdd0/test.sprx is module 23000001 at 00030000
+prx: module 23000001 starts, 1 import slots linked to it
+process exit 0
+run: 81 instructions, stop 6 at pc 00010254 insn 04000007 lr 00010254
+ok elf: runs to its exit
+ok elf: the module's id
+ok elf: sys_prx_start_module's result and module_start's
+ok elf: segments above the executable, 64 KiB apart
+ok elf: module_start ran, through the module's own import
+ok elf: the module's import is bound to the HLE
+ok elf: the executable's import is linked to the export
+ok elf: the export's OPD
+ok elf: the exported function, its data relocated
+ok elf: one PRX object
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library testPrxLib is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 1 not in the HLE
+boot: main thread 01000000 stack D0000000+010000 r13 2E007030 pc 00010200
+ok missing: boot
+prx: /dev_hdd0/test.sprx is not loaded: 80010006
+hle: unknown NID ? 0x1234ABCD
+run: 42 instructions, stop 3 at pc 00010248 insn 040001F0 lr 00010248
+ok missing: sys_prx_load_module answers ENOENT
+ok missing: no PRX object
+[exit 0]

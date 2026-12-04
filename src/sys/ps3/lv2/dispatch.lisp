@@ -262,6 +262,7 @@
   (codec-reset)
   (spurs-reset)
   (spurs-ef-reset)
+  (prx-reset)
   (jc-reset)
   (sq-reset)
   (fsdir-reset) (game-reset) (audio-reset) (avconf-reset) (savedata-reset) (trophy-reset)

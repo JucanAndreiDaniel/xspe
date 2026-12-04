@@ -7,6 +7,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/keys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/self.lisp
     ${CMAKE_CURRENT_LIST_DIR}/elf.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/prx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/psf.lisp
     ${CMAKE_CURRENT_LIST_DIR}/disc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)

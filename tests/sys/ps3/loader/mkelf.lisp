@@ -106,9 +106,11 @@
    NPDRM (LICENSE 2 local with KLICENSEE, the 16 key octets, or 3 free);
    COMPRESS stores the segments as zlib streams; DEBUG leaves it in the clear"
   (let* ((phnum (mem-read 16 (+ elf 56)))
+         ;; the loaded segments and a PRX's relocations (0x700000A4) are sections
          (loads (loop for i below phnum
                       for ph = (+ elf #x40 (* i #x38))
-                      when (and (= (mem-read 32 ph) 1) (> (mem-read 64 (+ ph 32)) 0)) collect i))
+                      when (and (member (mem-read 32 ph) '(1 #x700000A4)) (> (mem-read 64 (+ ph 32)) 0))
+                        collect i))
          (nsec (length loads))
          (segext #x1F0) (supp (+ segext (* phnum #x20)))
          (supp-size (if (= type 8) #x90 0))

@@ -44,8 +44,9 @@
        (dotimes (i fs-fd-max) (when (>= (aref *fs-fd-host* i) 0) (setq n (+ n 1))))
        (dotimes (i fs-dir-max) (when (/= (aref *fs-dir-open* i) 0) (setq n (+ n 1))))
        n))
+    ((= type sys_prx_object) (prx-count))
     ((or (= type sys_intr_tag_object) (= type sys_intr_service_handle_object)
-         (= type sys_trace_object) (= type sys_spuimage_object) (= type sys_prx_object)
+         (= type sys_trace_object) (= type sys_spuimage_object)
          (= type sys_spuport_object) (= type sys_overlay_object))
      0)
     (t

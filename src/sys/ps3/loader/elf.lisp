@@ -181,12 +181,16 @@
     (return-from ldr-load-elf ldr-e-unsupported))
   (let ((r (elf-load-segments elf size)))
     (when (< r 0) (return-from ldr-load-elf r)))
+  (prx-arena-place *elf-high*)                ; the PRX modules go above the executable
   (setq *elf-entry* (wrap 32 (guest-ref elf64-ehdr entry elf)))
   (let ((prx (elf-read-params elf size)))
     (when (/= prx 0)
       (let ((r (elf-bind-imports (guest-ref prx-param libstub-start prx)
                                  (guest-ref prx-param libstub-end prx))))
-        (when (< r 0) (return-from ldr-load-elf r)))))
+        (when (< r 0) (return-from ldr-load-elf r)))
+      ;; where a PRX module the process starts links its exports (src/sys/ps3/lv2/prx.lisp)
+      (setq *prx-main-imports* (guest-ref prx-param libstub-start prx)
+            *prx-main-imports-end* (guest-ref prx-param libstub-end prx))))
   (say 1 "elf: entry OPD " (hex *elf-entry* 8) " -> " (hex (mem-read 32 *elf-entry*) 8)
        " toc " (hex (mem-read 32 (+ *elf-entry* 4)) 8))
   (say 1 "elf: " (dec *elf-imports*) " imports from " (dec *elf-libs*) " libraries, "

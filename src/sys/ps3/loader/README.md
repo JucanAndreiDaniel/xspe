@@ -18,6 +18,7 @@ and key values only; no code is translated from it.
 | `elf.lisp` | ELF64 PPU executables (headers and PT_LOAD by `src/lib/elf.lisp`): PT_TLS, `sys_process_param`, the libstub import table bound to HLE thunks |
 | `psf.lisp` | PARAM.SFO |
 | `disc.lisp` | the PS3 disc over `src/lib/iso.lisp`: the region table, disc sector decryption (`iso-read` defined again), `iso-open`, `/dev_bdvd` |
+| `prx.lisp` | `prx-load-image`, which `_sys_prx_load_module` calls: a PRX's SELF to its ELF (type 0xFFA4), its segments in the PRX arena, its relocations (`R_PPC64_` ADDR32, ADDR16_LO/HI/HA, REL24, REL14, ADDR64, REL64, ADDR16_LO_DS), its module information, its imports bound |
 | `boot.lisp` | `ldr-boot`: the main thread's stack, argv, TLS and registers; `ldr-run` |
 
 ## Boot
@@ -90,7 +91,8 @@ each block type), `elf` (a test executable: loading, binding, registers, a
 run through HLE thunks to its exit), `self` (SELF containers built with the
 real key tables: APP, zlib, debug, NPDRM free and `.rap`, wrong keys,
 corrupt metadata), `iso` (PARAM.SFO; decrypted and encrypted disc images,
-with no, a wrong and the right key; an image with a Joliet tree), `disc` (ECL, compiled: the real disc
+with no, a wrong and the right key; an image with a Joliet tree), `prx` (each relocation type; an
+executable that loads a PRX, as a SELF and as a plain ELF, starts it and calls its export), `disc` (ECL, compiled: the real disc
 of `XSPE_TEST_DISC`, skipped when absent). `tests/lower/loader.lisp`
 lowers AES and inflate to C.
 
@@ -100,8 +102,8 @@ Working: everything above, on the disc it was built against (a decrypted
 Redump image: the EBOOT, an APP SELF of key revision 0x1C, decrypts and
 runs 1.2 M instructions to the first HLE TODO).
 
-TODO: PRX loading (relocations, exports, module start/stop: the HLE's
-sys_prx_load_module), imported variables and TLS variables (logged), the
+TODO: stopping and unloading PRX modules, a PRX's fixed address (load
+flags), exported, imported and TLS variables (logged), the
 0x2000 FNID reference tables, SPU ELFs, ELF32, 3K3Y images, files over 4
 GiB on disc (multi-extent records), section hash (HMAC-SHA1) checks,
 `act.dat` + IDPS licenses in the loader itself (the host may supply the

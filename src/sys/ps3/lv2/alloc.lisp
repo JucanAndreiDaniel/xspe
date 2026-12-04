@@ -12,8 +12,11 @@
 ;;;;   *sys-arena*    HLE-internal objects (TLS, GCM context, ...):
 ;;;;                  0x2E000000, 16 MiB in 4 KiB granules
 ;;;;   *stack-arena*  PPU thread stacks: 0xD0000000, 16 MiB in 4 KiB granules
+;;;;   *prx-arena*    the segments of PRX modules (prx.lisp): the main region
+;;;;                  above the executable, up to 0x10000000, in 64 KiB
+;;;;                  granules; empty until the loader places it
 ;;;; The addresses inside the user and stack regions follow LV2's layout; the
-;;;; HLE system region is this implementation's choice.
+;;;; HLE system region and the PRX arena are this implementation's choice.
 
 (in-package :sys.ps3.lv2)
 
@@ -29,10 +32,11 @@
   (used (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (4096))))
 
-(declaim (type arena *user-arena* *sys-arena* *stack-arena*))
+(declaim (type arena *user-arena* *sys-arena* *stack-arena* *prx-arena*))
 (defparameter *user-arena* (make-arena :base #x30000000 :shift 16 :count (ash #x0D500000 -16)))
 (defparameter *sys-arena* (make-arena :base #x2E000000 :shift 12 :count 4096))
 (defparameter *stack-arena* (make-arena :base #xD0000000 :shift 12 :count 4096))
+(defparameter *prx-arena* (make-arena :base 0 :shift 16 :count 0))
 
 (defun arena-size (a)
   (declare (type arena a))

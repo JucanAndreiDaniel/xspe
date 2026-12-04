@@ -38,6 +38,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `codec.lisp` | the firmware's flashMP3.pic: an SPU ELF of ours whose entry stops into the HLE, which decodes the MP3 frame through the media layer (src/lib/media.lisp) into the caller's PCM area |
 | `spurs.lisp` | cellSpurs: instances, tasksets, each task on an SPU of the pool, the taskset's system calls, signals, SPU events to LV2 queues, the PPU's side of LF queues (ANY2ANY and version 1) and SPURS queues, event flags a PPU thread waits on |
 | `spursjob.lisp` | cellSpurs job chains: the job manager's commands, guards, each job on an SPU of the pool |
+| `prx.lisp` | PRX modules a game loads: `_sys_prx_load_module` (480) and `_sys_prx_start_module` (481), sysPrxForUser's `sys_prx_load_module` and `sys_prx_start_module` (module_start through a tail call), the module table and the PRX arena's place, the linker of a started module's exports into the import stubs of the executable and of the other modules; the image itself is the loader's (`src/sys/ps3/loader/prx.lisp`) |
 | `dispatch.lisp` | generated `hle-call`, `hle-call-index`, `hle-resolve`, `hle-find-module`, `lv2-syscall`; `hle-reset`. Loads last. |
 
 ## ABI
@@ -178,7 +179,7 @@ z-cull; `gcm-service` runs the FIFO, see src/isa/rsx/README.md); cellFs
 open/read/write/lseek/close/stat/fstat/mkdir with a sandboxed path check.
 
 TODO: interrupt threads, the raw lwcond syscalls (113, 115, 116),
-`_sys_lwmutex_unlock2`, priority inheritance, printf family, heap, PRX loading, the scheduler calling
+`_sys_lwmutex_unlock2`, priority inheritance, printf family, heap, stopping and unloading PRX modules, the scheduler calling
 gcm-service / gcm-vblank / gcm-next-handler, SDATA, pad pressure/sensors from the
 host, everything registered with `-todo`.
 
