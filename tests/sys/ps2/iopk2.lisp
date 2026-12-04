@@ -37,7 +37,7 @@
   (iop-cpu-reset)
   (iop-kernel-reset)
   (iop-alloc 2 #x2000 #x60000)                 ; the test's code and data
-  ;; ---- sysmem (7): sizes rounded in 32 bits; sysclib (2): look_ctype_table, strtol
+  ;; ---- sysmem (7): sizes rounded in 32 bits; sysclib (2): look_ctype_table, strtol, strtok
   (check "AllocSysMemory of #xFFFFFC00 (a -1 KB): none" (kcall 7 4 0 #xFFFFFC00 0) 0)
   (check "of 0: none; of 1: a block" (list (kcall 7 4 0 0 0) (/= (kcall 7 4 0 1 0) 0)) '(0 t))
   (check "look_ctype_table: A, a, 7, space, tab, !, DEL, 200"
@@ -53,6 +53,21 @@
     (check "\"ff\" base 16 -> 255" (strtol "ff" 16) '(255 2))
     (check "\"o17\" -> 15, \"0b101\" -> 5 whatever the base" (list (strtol "o17" 10) (strtol "0b101" 16)) '((15 3) (5 5)))
     (check "base 37 is 10: \"19z\" -> 19" (strtol "19z" 37) '(19 2)))
+  (flet ((put (a s) (dotimes (i (length s)) (ram-write8 (+ +iop-flat+ a i) (char-code (char s i))))
+           (ram-write8 (+ +iop-flat+ a (length s)) 0))
+         (str (a) (if (= a 0)
+                      "null"
+                      (coerce (loop for i below (cstr-len (+ +iop-flat+ a) 64) collect (code-char (ram-read8 (+ +iop-flat+ a i))))
+                              'string))))
+    ;; a console's outputs ([PS2AUTOTESTS] kernel/iop/libc/strtok)
+    (put #x61D00 "val1, val2,   val3,val4") (put #x61D40 ", ") (put #x61D80 "val1,val2,val3,val4")
+    (check "strtok(\"val1, val2,   val3,val4\", \", \") then on: val1, val2, val3, val4, none"
+           (list (str (kcall 2 35 #x61D00 #x61D40)) (str (kcall 2 35 0 #x61D40)) (str (kcall 2 35 0 #x61D40))
+                 (str (kcall 2 35 0 #x61D40)) (str (kcall 2 35 0 #x61D40)))
+           '("val1" "val2" "val3" "val4" "null"))
+    (check "no delimiter string: the whole string, then none, none"
+           (list (str (kcall 2 35 #x61D80 0)) (str (kcall 2 35 0 0)) (str (kcall 2 35 0 0)))
+           '("val1,val2,val3,val4" "null" "null")))
   ;; ---- dmacman (11): channel 11, SIO2's input, at #x1F801540
   (check "sceSetSliceDMA(11, addr, 16, 4, to the device): 1" (kcall 11 28 11 #x12345678 16 4 1) 1)
   (check "MADR, BCR, CHCR" (list (iop-io-read32 #x1F801540) (iop-io-read32 #x1F801544) (iop-io-read32 #x1F801548))

@@ -164,7 +164,7 @@
   (iop-sif-reset)
   (iop-mem-reset)
   (iop-thr-reset)
-  (setq *iop-ictrl* 1 *iop-tty-n* 0)
+  (setq *iop-ictrl* 1 *iop-tty-n* 0 *iop-strtok* 0)
   (iop-intc-update)
   nil)
 
@@ -730,6 +730,41 @@
         (unless (= endp 0) (iop-bus-write 32 endp p))
         (if (= neg 1) (wrap 32 (- 0 v)) v))))
 
+(declaim (type (unsigned-byte 32) *iop-strtok*))
+(defparameter *iop-strtok* 0)             ; where strtok's last token ended (the next call's string), 0 none
+
+(defun iop-in-set (c set)
+  "is byte C one of the string at SET's (SET 0: a string of none)"
+  (declare (type (unsigned-byte 32) c set))
+  (let ((k 0) (r nil))
+    (declare (type (unsigned-byte 32) k))
+    (unless (= set 0)
+      (loop (let ((d (iop-bus-read 8 (+ set k))))
+              (when (= d 0) (return))
+              (when (= d c) (setq r t) (return))
+              (setq k (+ k 1)))))
+    r))
+
+(defun iop-strtok (s delim)
+  "strtok(s, delim): the next token of S, or with S 0 of the string the last call left (its end written 0, the
+   rest kept for the next call) -> its address, or 0 when none is left. A DELIM of 0 holds no delimiter, as a
+   console's strtok takes it ([PS2AUTOTESTS] kernel/iop/libc/strtok)"
+  (declare (type (unsigned-byte 32) s delim))
+  (let ((p (if (= s 0) *iop-strtok* s)) (tok 0))
+    (declare (type (unsigned-byte 32) p tok))
+    (unless (= p 0)
+      (loop while (and (/= (iop-bus-read 8 p) 0) (iop-in-set (iop-bus-read 8 p) delim)) do (setq p (+ p 1)))
+      (if (= (iop-bus-read 8 p) 0)
+          (setq *iop-strtok* 0)
+          (progn
+            (setq tok p)
+            (loop while (and (/= (iop-bus-read 8 p) 0) (not (iop-in-set (iop-bus-read 8 p) delim))) do
+              (setq p (+ p 1)))
+            (if (= (iop-bus-read 8 p) 0)
+                (setq *iop-strtok* 0)
+                (progn (iop-bus-write 8 p 0) (setq *iop-strtok* (+ p 1)))))))
+    tok))
+
 (defun iop-sysclib-more (fn a0 a1 a2)
   "sysclib's functions past the first few"
   (declare (type (unsigned-byte 16) fn) (type (unsigned-byte 32) a0 a1 a2))
@@ -737,6 +772,7 @@
     (6 (iop-return (if (and (>= (logand a0 #xFF) 97) (<= (logand a0 #xFF) 122)) (- (logand a0 #xFF) 32) (logand a0 #xFF))))
     (7 (iop-return (if (and (>= (logand a0 #xFF) 65) (<= (logand a0 #xFF) 90)) (+ (logand a0 #xFF) 32) (logand a0 #xFF))))
     (8 (iop-return (iop-ctype (logand a0 #xFF))))                             ; look_ctype_table
+    (35 (iop-return (iop-strtok a0 a1)))                                      ; strtok(s, delim)
     (36 (iop-return (iop-strtol a0 a1 a2)))                                   ; strtol(s, endptr, base)
     (10 (let ((r 0))                                                          ; memchr
           (declare (type (unsigned-byte 32) r))
