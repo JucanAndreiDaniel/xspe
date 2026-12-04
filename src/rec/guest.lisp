@@ -171,10 +171,18 @@
                    '(rec-commit-block pc n entry mask)))))
         ,(if local
              `(defun ,lookup (inst mem pc)
-                "the slot of INST's block at PC of its memory MEM, translated if need be"
+                "the slot of INST's block at PC of its memory MEM, translated if
+                 need be: by one thread at a time, which looks again first"
                 (declare (type u32 inst pc) (type ,*lcode-mem-type* mem))
                 (let ((slot (lcode-find inst mem pc)))
-                  (if (= slot +lcode-none+) (,translate inst mem pc) slot)))
+                  (if (= slot +lcode-none+)
+                      (progn
+                        (rec-lock)
+                        (let* ((s (lcode-find inst mem pc))
+                               (r (if (= s +lcode-none+) (,translate inst mem pc) s)))
+                          (host-rec-unlock)
+                          r))
+                      slot)))
              `(defun ,lookup (pc)
                 "the slot of the block at PC, translated if need be: by one thread
                  at a time, which looks again first (block.lisp)"

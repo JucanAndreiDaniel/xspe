@@ -115,3 +115,5 @@ xspe_eval_test(rec_place ${rec_lisp} ${rec_t}/place.lisp)
 # the SPU recompiled (spux86.lisp) against interpreted: every slot of the
 # state after each program, and each block in lockstep
 xspe_lower_run(rec_spudiff rec_spudiff ${rec_lisp} ${rec_t}/spudiff.lisp)
+# four SPUs' blocks run, translated and found by content on four host threads at once
+xspe_lower_run(rec_sputhreads rec_sputhreads ${rec_lisp} ${rec_t}/sputhreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)

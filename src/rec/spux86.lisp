@@ -89,7 +89,14 @@
          (type u8 *spu-rec-pre-taken*) (type u32 *spu-rec-pre-word* *spu-rec-pre-index*)
          (type isa.spu:spu *spu-rec-ref* *spu-rec-pre*))
 (defparameter *spu-rec-enabled* 1 "0: SPUs run interpreted")
-(defparameter *spu-rec-lockstep* 0 "1: every block checked against the interpreter")
+(defparameter *spu-rec-lockstep* 0 "1: every block checked against the interpreter (spu-rec-set-lockstep)")
+
+(defun spu-rec-set-lockstep (v)
+  "lockstep on (V 1) or off, the table's compare on every entry with it: set
+   before any SPU runs, so the run loops of several threads only read them"
+  (declare (type u8 v))
+  (setq *spu-rec-lockstep* v *lcode-check* v)
+  nil)
 (defparameter *spu-rec-checked* 0 "blocks checked against the interpreter")
 (defparameter *spu-rec-mismatches* 0 "blocks whose state differed from the interpreter's")
 (defparameter *spu-rec-calls* 0
@@ -215,7 +222,6 @@
              (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0))
     (setf (isa.spu:spu-status cpu) isa.spu::+spu-running+))
   (host-lcode-arm inst)
-  (setq *lcode-check* *spu-rec-lockstep*)
   (let ((ran 0) (ls (isa.spu:spu-ls cpu)))
     (declare (type u64 ran))
     (loop while (and (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+) (< ran limit)) do

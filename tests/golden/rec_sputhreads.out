@@ -1,0 +1,5 @@
+SPU 0: ran 2504, r4 0001E942, as the interpreter
+SPU 1: ran 5004, r4 0007A314, as the interpreter
+SPU 2: ran 7504, r4 00112D76, as the interpreter
+SPU 3: ran 10004, r4 001E8868, as the interpreter
+blocks 4, found by content 10000, new epochs 5000, run 10004, instructions in them 25016

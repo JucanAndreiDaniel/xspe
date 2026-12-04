@@ -166,8 +166,8 @@
         rec:*rec-enabled* (if (or (= *opt-interp* 1) (/= *watch-arg-len* 0)) 0 1)
         ;; the guest threads on host threads, unless the run is to be the same every time
         sched:*sched-host* (if (= *opt-deterministic* 1) 0 1)
-        rec::*spu-rec-enabled* (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1)
-        rec::*spu-rec-lockstep* (if (= *opt-spu-lockstep* 1) 1 0))
+        rec::*spu-rec-enabled* (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1))
+  (rec::spu-rec-set-lockstep (if (= *opt-spu-lockstep* 1) 1 0))
   (unless (= *opt-quantum* 0)
     (setq *sched-quantum* *opt-quantum*)))
 
@@ -209,10 +209,13 @@
 (defconstant boot-refused-options 2 "the options asked for things that contradict each other (said)")
 
 (defun machine-boot ()
-  (cond ((and (= *opt-spu-lockstep* 1) (or (= *opt-interp* 1) (= *opt-spu-interp* 1)))
-         (if (= *opt-interp* 1)
-             (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run")
-             (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run"))
+  (cond ((and (= *opt-spu-lockstep* 1) (or (= *opt-interp* 1) (= *opt-spu-interp* 1) (build-has :threads-host)))
+         (cond ((= *opt-interp* 1)
+                (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run"))
+               ((= *opt-spu-interp* 1)
+                (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run"))
+               (t (say 0 "run: --spu-lockstep keeps one interpreter copy for every SPU, and this build runs"
+                       " each SPU on a host thread of its own (XSPE_THREADS=host): not run")))
          boot-refused-options)
         ((or (/= (watch-option) 0)
              ;; the watch checks the PPU's stores between the deterministic scheduler's slices
