@@ -1,10 +1,15 @@
 ok np status before init
+ok manager callback before init
+ok no manager callback before init
 ok commerce2 before np
 ok np pool too small
 ok np no pool
 ok np init
 ok np init twice
 ok offline
+ok manager callback: none given
+ok manager callback
+ok no manager callback
 ok commerce2 init
 ok commerce2 init twice
 ok commerce2 term

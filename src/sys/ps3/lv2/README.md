@@ -184,6 +184,7 @@ process), system time, `_sys_memset/memcpy/strlen`, `sys_get_random_number`
 (a SplitMix64 sequence seeded with the guest's date, said once); cellSysutil callbacks (delivered
 by tail calls that re-enter the checker), system params and the system's
 background music (never playing); cellSysmodule; cellSync's mutex;
+sceNp's manager callback (kept, never called while signed out);
 cellVideoOut state/resolution/configure; cellPad init/data/info2; cellGcmSys
 (the RSX's driver: init, the system mode's IO space of 256 or 512 MiB, IO map, labels and reports, the command buffer
 and its wrap, display buffers, flips and flip status, handlers, tiles,

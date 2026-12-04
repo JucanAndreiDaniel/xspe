@@ -1515,6 +1515,8 @@ code is never translated or copied. Cite the file and the commit.
     event flags and what each does to the events, the event's source and
     data, the keys and depths of the queues the server makes),
     `lv2/sys_sync.h` (the ids' step and count).
+  * sceNp's manager callback (src/sys/ps3/lv2/np.lisp): `Modules/sceNp.cpp`
+    (the checks), `rpcs3/Emu/NP/np_requests.cpp` (called for a ticket).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

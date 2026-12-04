@@ -17,11 +17,13 @@
 (defconstant sce_np_manager_status_offline -1)
 (defconstant sce_np_commerce2_error_already_initialized #x80023002)
 
-(declaim (type (unsigned-byte 32) *np-init* *np-commerce2-init*))
+(declaim (type (unsigned-byte 32) *np-init* *np-commerce2-init* *np-manager-cb* *np-manager-cb-arg*))
 (defparameter *np-init* 0)
 (defparameter *np-commerce2-init* 0)
+(defparameter *np-manager-cb* 0)        ; sceNpManagerRegisterCallback's function (an OPD), 0 for none
+(defparameter *np-manager-cb-arg* 0)
 
-(defun np-reset () (setq *np-init* 0 *np-commerce2-init* 0))
+(defun np-reset () (setq *np-init* 0 *np-commerce2-init* 0 *np-manager-cb* 0 *np-manager-cb-arg* 0))
 
 (defhle "sceNp" "sceNpInit" ((poolsize u32) (pool u32))
   (cond ((= *np-init* 1) sce_np_error_already_initialized)
@@ -37,6 +39,18 @@
   (cond ((= *np-init* 0) sce_np_error_not_initialized)
         ((= status 0) sce_np_error_invalid_argument)
         (t (mem-write 32 status (wrap 32 sce_np_manager_status_offline)) cell_ok)))
+
+;; The manager calls the game back when the connection to PSN changes its
+;; state or a ticket comes. Signed out for good, neither happens: the
+;; callback is kept and never called.
+(defhle "sceNp" "sceNpManagerRegisterCallback" ((callback u32) (arg u32))
+  (cond ((= *np-init* 0) sce_np_error_not_initialized)
+        ((= callback 0) sce_np_error_invalid_argument)
+        (t (setq *np-manager-cb* callback *np-manager-cb-arg* arg) cell_ok)))
+
+(defhle "sceNp" "sceNpManagerUnregisterCallback" ()
+  (cond ((= *np-init* 0) sce_np_error_not_initialized)
+        (t (setq *np-manager-cb* 0 *np-manager-cb-arg* 0) cell_ok)))
 
 (defhle "sceNpCommerce2" "sceNpCommerce2Init" ()
   (cond ((= *np-commerce2-init* 1) sce_np_commerce2_error_already_initialized)
