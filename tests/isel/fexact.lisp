@@ -268,3 +268,28 @@
           (prove-same `(isa.spu::spu-narrow ,quotient) (subst quotient 'd narrow) :fields singles))
     (show "  the quotient to nearest even, no step toward zero (wrong)"
           (prove-same `(isa.spu::spu-narrow ,quotient) (subst `(fdiv :f64 :rne ,one ,*wide-x*) 'd narrow) :fields singles))))
+
+;; 6. a counterexample that reads a float application the other side has no pair for says so.
+;; Such a value is free in the prover's model (no constraint ties it to the other side or to
+;; IEEE 754), so the refutation may be the model's and not the machine's: an order of two
+;; doubles left a function on one side and compared by keys on the other is refuted, though the
+;; two are equal (part 3 samples it). A refutation whose applications all have their pair, and
+;; a proof, carry no such line.
+(let ((*print-pretty* nil) (doubles '((d . 64) (e . 64)))
+      (finite '(and (/= (bit-field d 52 11) 2047) (/= (bit-field e 52 11) 2047))))
+  (flet ((unpaired (r) (and (eq (car r) :refuted) (getf (cddr r) :unpaired))))
+    (let ((free (prove-same '(fmul :f64 :rne d e) `(b2i (< ,(fkey 'd) ,(fkey 'e))) :fields doubles :assume finite))
+          (paired (prove-same '(fmul :f64 :rne d e) '(logxor (fmul :f64 :rne d e) 1) :fields doubles :assume finite))
+          (wrong (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))
+          (proved (prove-same '(fmul :f64 :rne d e) '(fmul :f64 :rne e d) :fields doubles :assume finite)))
+      (format t "a product against an integer comparison: ~(~A~), unpaired ~S~%" (car free) (unpaired free))
+      (format t "a product against itself with a bit flipped (wrong, every application paired): ~(~A~), unpaired ~S~%"
+              (car paired) (unpaired paired))
+      (format t "a difference against the sum (wrong, each side's sum on other operands): ~(~A~), unpaired ~S~%"
+              (car wrong) (and (unpaired wrong) (list (first (unpaired wrong)) (second (unpaired wrong))
+                                                      (fourth (unpaired wrong)) (fifth (unpaired wrong)))))
+      (format t "a product against its operands swapped: ~(~A~), unpaired ~S~%" (car proved) (getf (cdr proved) :unpaired))
+      ;; the line a report prints (the counterexample left out here: the solver's choice)
+      (format t "~A~%" (float-unpaired-text (list 1 1 1 0 0 0)))
+      (prove-report "the report's rows" (list (list "paired" (list :refuted nil) 0)
+                                               (list "free" (list :refuted nil :unpaired (list 2 4 1 0 3 0)) 0))))))

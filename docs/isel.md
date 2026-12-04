@@ -499,6 +499,12 @@ own bindings, and a sign is one form however spelled. A fact the names or a
 spelling hid would spell the guest otherwise than its plan and refute a plan
 that is right (`isel_fexact`, part 5).
 
+A counterexample that reads a float application the other side does not apply
+to the same operands says so in its row, with the count on each side and how
+many of them hold a value the IEEE primitive does not give: such a value is
+free in the prover's model, so the refutation may be the model's and not the
+machine's (`float-unpaired`; `isel_fexact`, part 6).
+
 ### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
 
 The host layer makes tiles from any MIPS model's semantics, so the R5900

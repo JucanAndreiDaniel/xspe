@@ -992,6 +992,39 @@
                                   (mapcar (lambda (b) (cons (bv-value (car b)) (bv-value (cdr b))))
                                           (reverse bs))))))
 
+  (defun float-unpaired ()
+    "-> nil, or (guest-unpaired guest-all guest-other host-unpaired host-all
+     host-other) read off the last model: of each side's float applications,
+     how many the other side does not apply to the same operands (swapped
+     ones too where FLOAT-ACKERMANN swaps them), and of those how many hold a
+     value the IEEE primitive does not give there. Such a value is free: no
+     constraint ties it to the other side or to IEEE 754, so a counterexample
+     that reads one is the model's, and the machine may not have it. nil when
+     every application has its pair"
+    (let* ((rows (mapcar (lambda (a) (list (first a) (fourth a) (mapcar #'bv-value (second a)) (bv-value (fifth a))))
+                         *prove-floats*))
+           (counts (list 0 0 0 0 0 0)))
+      (dolist (r rows)
+        (destructuring-bind (key host ops out) r
+          (let ((at (if host 3 0))
+                (swapped (and (member (car key) '(fadd fmul ffma feq)) (list* (second ops) (first ops) (cddr ops)))))
+            (incf (nth (+ at 1) counts))
+            (unless (find-if (lambda (q) (and (not (eq (second q) host)) (equal (first q) key)
+                                              (or (equal (third q) ops) (and swapped (equal (third q) swapped)))))
+                             rows)
+              (incf (nth at counts))
+              (unless (eql out (eval `(,(first key) ,(second key) ,@(and (third key) (list (third key))) ,@ops)))
+                (incf (nth (+ at 2) counts)))))))
+      (and (> (+ (first counts) (fourth counts)) 0) counts)))
+
+  (defun float-unpaired-text (counts)
+    "COUNTS (FLOAT-UNPAIRED's) as the words a refutation carries"
+    (flet ((side (name n all other)
+             (format nil "~D of the ~A's ~D~@[ (~D not the IEEE value)~]" n name all (and (> other 0) other))))
+      (format nil "it reads float applications the other side has no pair for, free values in the prover's model: ~A, ~A"
+              (side "guest" (first counts) (second counts) (third counts))
+              (side "host" (fourth counts) (fifth counts) (sixth counts)))))
+
   (defun host-float-lemma (context)
     "-> \"host float operands finite\" when no input, under CONTEXT (the
      question's assumptions and constraints), gives a host float form an
@@ -1014,7 +1047,9 @@
   (defun miter (differ assume)
     "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
      with float forms says which exact cases it used (:exact) and whether
-     every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA)"
+     every host float form's operands are finite (:lemma, HOST-FLOAT-LEMMA); a
+     counterexample says which float applications it reads that have no pair
+     on the other side (:unpaired, FLOAT-UNPAIRED)"
     (let* ((context (aig-and assume (aig-and (ackermann) (aig-and (float-ackermann) (float-facts)))))
            (goal (aig-and differ context))
            (r (aig-sat goal *prove-budget*)))
@@ -1035,7 +1070,9 @@
                       (append (list :proved)
                               (and *prove-exact* (list :exact (reverse *prove-exact*)))
                               (and lemma (list :lemma lemma))))))
-        (:sat (list :refuted (counterexample)))
+        ;; a counterexample that reads a float application with no pair says so
+        (:sat (let ((unpaired (float-unpaired)))
+                (append (list :refuted (counterexample)) (and unpaired (list :unpaired unpaired)))))
         (t (list :unknown)))))
 
   (defmacro with-prover ((fields reg-width slots isa) &body body)
@@ -1069,8 +1106,8 @@
         (t nil))))
 
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
-    "-> (:proved), (:refuted counterexample), (:unknown) or (:unsupported
-     why): is integer expression A equal to B for every value of the guest
+    "-> (:proved), (:refuted counterexample [:unpaired counts]), (:unknown) or
+     (:unsupported why): is integer expression A equal to B for every value of the guest
      registers (:reg r) (REG-WIDTH bits), of FIELDS ((symbol . width) ...),
      of the state SLOTS ((name . width) ...: (:slot name) leaves), of ISA's
      other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
@@ -1172,7 +1209,9 @@
         (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
                 (and (member (car (second r)) '(:refuted :unsupported :unknown)) (second (second r))
                      (format nil "~S" (second (second r))))
-                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
+                (cond ((eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
+                      ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :unpaired))
+                       (float-unpaired-text (getf (cddr (second r)) :unpaired))))
                 ;; each with its samples of this run (FEXACT-CHECK)
                 (and (eq (car (second r)) :proved)
                      (mapcar (lambda (c) (let ((e (cdr (assoc c *fexact-checked* :test #'string=))))
