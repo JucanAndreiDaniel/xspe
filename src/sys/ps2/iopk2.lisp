@@ -27,8 +27,9 @@
 ;;;;   GetModuleIdListByName(name, ids, room, count) list ids from ids[0], as
 ;;;;   [PLAY] does, newest first, as loadcore.c's RegisterModule links them,
 ;;;;   from the modules loaded here (the console's own ROM modules are the
-;;;;   HLE's libraries, with no id); a module whose entry answered
-;;;;   NO_RESIDENT_END is gone.
+;;;;   HLE's libraries, with no id); SearchModuleByName(name) the highest id
+;;;;   of that name, or KE_UNKNOWN_MODULE (-202); a module whose entry
+;;;;   answered NO_RESIDENT_END is gone.
 ;;;; - secrman (15): the memory card handlers kept; SecrAuthCard answers 1,
 ;;;;   what a console answers for its own card (the HLE's MCSERV stands for
 ;;;;   the cards).
@@ -236,6 +237,13 @@
                 (iop-return 0))))
       (16 (iop-return (iop-mod-ids 0 a0 a1 a2)))                               ; GetModuleIdList
       (18 (iop-return (iop-mod-ids a0 a1 a2 a3)))                              ; GetModuleIdListByName
+      (22 (let ((r 0))                                                          ; SearchModuleByName(name)
+            (declare (type (unsigned-byte 32) r))
+            (dotimes (i *iop-mods*)
+              (when (and (/= (logand (aref *iop-mod-start* i) 3) 1)
+                         (= (iop-strcmp a0 (+ +iop-mod-names+ (* 64 i))) 0))
+                (setq r (+ i 1))))
+            (iop-return (if (= r 0) (wrap 32 -202) r))))
       (t (iop-not-there "modload" fn))))
   nil)
 

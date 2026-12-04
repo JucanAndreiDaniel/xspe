@@ -123,6 +123,10 @@
          '(2 3 1 2))
   (check "GetModuleIdListByName(testM): 3, then 1" (list (kcall 14 18 #x61100 #x61300 4 #x61310) (iop-ram #x61300) (iop-ram #x61304))
          '(2 3 1))
+  (dotimes (k 6) (ram-write8 (+ +iop-flat+ #x61180 k) (char-code (char "testN" (min k 4))))) (ram-write8 (+ +iop-flat+ #x61185) 0)
+  (dotimes (k 6) (ram-write8 (+ +iop-flat+ #x611C0 k) (char-code (char "testQ" (min k 4))))) (ram-write8 (+ +iop-flat+ #x611C5) 0)
+  (check "SearchModuleByName: testM the highest id, 3; testN gone and testQ none: KE_UNKNOWN_MODULE"
+         (list (kcall 14 22 #x61100) (kcall 14 22 #x61180) (kcall 14 22 #x611C0)) (list 3 (wrap 32 -202) (wrap 32 -202)))
   (check "SecrAuthCard: 1" (kcall 15 6 0 0 0) 1)
   ;; ---- timrman (16): the counters in its order (2, 5, 4, 3, 0, 1), 5 threadman's; a handler run twice
   (check "AllocHardTimer(sysclock, 32, 1): counter 4" (kcall 16 4 1 32 1) #x51F80149)

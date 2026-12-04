@@ -32,6 +32,7 @@ ok GetModuleIdList(room 1): 1 written, the newest (3), 3 there, the next word un
 ok room 4, no count: 3, 2, 1
 ok testN gone: 3, 1, 2 there
 ok GetModuleIdListByName(testM): 3, then 1
+ok SearchModuleByName: testM the highest id, 3; testN gone and testQ none: KE_UNKNOWN_MODULE
 ok SecrAuthCard: 1
 ok AllocHardTimer(sysclock, 32, 1): counter 4
 ok 32 bits, prescale 256, with 4 taken: none (3 has no prescale)
