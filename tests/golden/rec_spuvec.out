@@ -133,5 +133,5 @@ shufb, 111xxxxx: 0x80: same
 shufb, every kind in one control: same
 shufb, a random control: same
 shufb, another random control: same
-covered by isel, no variant fits the scratch registers: 0
+covered by isel, no variant fits the scratch registers: 6 fceq fcgt fcmeq fcmgt cflts cfltu
 failures: 0
