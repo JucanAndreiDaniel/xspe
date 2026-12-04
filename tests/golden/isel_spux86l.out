@@ -176,6 +176,7 @@ a rotate is two shifts: proved
 a 0/1 lane is the all-ones lane shifted down: proved
 a complement is an exclusive or with all ones: proved
 a bit field is a shift and a mask: proved
+alternatives of a clamped arithmetic shift that clamp again: 0
 ai with paddd.xmm.xmm/m128's + as -: refuted
 clgt with pcmpgtd.xmm.xmm/m128's > as >=: refuted
 rotmai with psrad.xmm.imm8's sext as wrap: refuted

@@ -407,13 +407,17 @@
             (let ((n (neg-count (third expr))))
               (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,(second expr) (- ,n)))) out)
               (push `(wrap ,w (ash ,(second expr) (- ,n))) out)))
-          ;; arithmetic right shift of a lane: the count clamped to w
+          ;; arithmetic right shift of a lane: the count clamped to w, once (a
+          ;; count already clamped is not again: an if of known values is
+          ;; itself known, and the clamp of a clamp would nest without end)
           (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
                      (eq (car (third expr)) 'ash) (neg-count (third (third expr)))
                      (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
                      (eql (second (second (third expr))) w))
             (let ((x (second (third expr))) (n (neg-count (third (third expr)))))
-              (push `(wrap ,w (ash ,x (- (if (> ,n ,(1- w)) ,w ,n)))) out)))
+              (unless (and (consp n) (eq (car n) 'if) (= (length n) 4) (equal (second n) `(> ,(fourth n) ,(1- w)))
+                           (eql (third n) w))
+                (push `(wrap ,w (ash ,x (- (if (> ,n ,(1- w)) ,w ,n)))) out))))
           ;; unsigned comparisons of w-bit values as signed ones of the
           ;; values with their sign bits flipped
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
