@@ -270,6 +270,16 @@ xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64} ${XSPE_X86} ${XSPE_ISEL_CORE
 # to hang (src/isel/front.lisp, pair-search)
 xspe_eval_test(isel_pairsearch ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/pairsearch.lisp)
+# its golden file is the search's own error: in workers the error comes through WORKER-MAP, with the
+# instruction of the worker that met the limit first, which changes from run to run
+set_tests_properties(isel_pairsearch PROPERTIES ENVIRONMENT CTIL_WORKERS=1)
+# the same limit in 4 workers: the search stops, and the error names the work, an instruction and the limit
+add_test(NAME isel_pairsearchw
+    COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/pairsearch.lisp)
+set_tests_properties(isel_pairsearchw PROPERTIES ENVIRONMENT CTIL_WORKERS=4
+    PASS_REGULAR_EXPRESSION "the spu plan search: [a-z0-9]+, in one of 4 workers, failed: [^\n]*search ran past its limit of 0 s"
+    FAIL_REGULAR_EXPRESSION "not reached")
 # the float exact cases (src/isel/fexact.lisp): facts, conditions, sampled checks in every mode,
 # and the prover's float questions
 xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp)
