@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The watchdog's dump on host threads (dumphost.lisp): asked for between runs
+# it is not said then (lv2-stall-report gives NIL) but once in the run's next
+# turn, with its last line, the units shown at work (none parked), and the
+# run still adds every increment.
+# cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DOUT=<dir> -DINPUT="a;b" -P dumphost.cmake
+include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
+file(MAKE_DIRECTORY ${OUT})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/dumphost.c ${ctil_prefix} ${INPUT} ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ctil --emit failed: ${err}")
+endif()
+execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
+        -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
+        -I${RT}/common -I${RT}/unix ${OUT}/dumphost.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/dumphost
+    ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "compiling the generated C failed: ${err}")
+endif()
+execute_process(COMMAND ${OUT}/dumphost OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+set(all "${out}${err}")
+string(REGEX MATCHALL "  scheduler: host threads" dumps "${all}")
+list(LENGTH dumps ndumps)
+string(REGEX MATCHALL "\n  unit [0-9]+:[^\n]*" units "${all}")
+list(LENGTH units nunits)
+string(REGEX MATCHALL "\n  unit [0-9]+:[^\n]*parked" parked "${all}")
+list(LENGTH parked nparked)
+string(REGEX MATCHALL "run: watchdog: the run goes on" ends "${all}")
+list(LENGTH ends nends)
+set(failed "")
+if(NOT rc EQUAL 0)
+    string(APPEND failed " exit ${rc};")
+endif()
+if(NOT all MATCHES "asked now: 0\n" OR NOT all MATCHES "asked still: 0\n")
+    string(APPEND failed " the ask was said at once, or never taken;")
+endif()
+if(NOT ndumps EQUAL 1 OR NOT nends EQUAL 1)
+    string(APPEND failed " ${ndumps} dumps and ${nends} last lines, not 1;")
+endif()
+if(nunits EQUAL 0 OR NOT nparked EQUAL 0)
+    string(APPEND failed " ${nunits} units shown, ${nparked} of them parked;")
+endif()
+if(NOT all MATCHES "atomic count with three SPUs 000222E0")
+    string(APPEND failed " the count is not 4N + 3M;")
+endif()
+message("${all}")
+if(failed)
+    message(FATAL_ERROR "the dump on host threads:${failed}")
+endif()

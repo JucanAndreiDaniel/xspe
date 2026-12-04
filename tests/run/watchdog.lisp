@@ -33,7 +33,7 @@
   (host-write-udec *wd-test-insns*)
   (host-write-string " instructions")
   (host-newline)
-  nil)
+  t)
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))

@@ -24,7 +24,7 @@
     ;; the hooks a system defines again (hooks.lisp)
     #:os-setup #:os-call-p #:os-call #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
-    #:os-idle-run #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
+    #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
     #:os-unit-end
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
