@@ -99,9 +99,7 @@
   (declare (type ppu cpu) (type u64 stop) (type u32 max))
   (let* ((pc (ppu-pc cpu)) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
     (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* 4 len))))))
-        (progn
-          (setq *rec-entered* (+ *rec-entered* 1))
-          (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu)))
+        (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))
         ;; the block at each next address reaches at least as far as this
         ;; one, so it would not fit either: stepping here rather than through
         ;; the run loop translates none of them

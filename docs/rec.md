@@ -257,10 +257,12 @@ Lisp running the description, which runs no machine code, gets 0.
 
 ## The code cache
 
-`hosts.lisp` declares it; the unix resolute implements it: a 256 MiB region
-of address space mapped read-execute, whose pages are made read-write for a
-copy and read-execute again after it (W^X, FreeBSD and Linux amd64); a page
-takes memory once code is written to it. Blocks are keyed by guest address
+`hosts.lisp` declares it; the unix resolute implements it: 256 MiB of
+memory with no file behind it (memfd), mapped twice, read-execute where code
+runs and read-write where blocks are written, so no page is writable and
+executable at once and writing a block never takes a page from a thread that
+runs code on it (FreeBSD and Linux amd64); a page takes memory once code is
+written to it. Blocks are keyed by guest address
 in a hash table of 2^20 slots (open addressing: linear probing from a
 multiplicative hash of the word address), which keeps every block of the
 region, so a block is translated once until the region is full or the table
@@ -279,6 +281,29 @@ implementation of `host-code-run` interprets the guest instructions the block
 was made from, with the block's exit rules. That is what the code must do,
 and it is the reference the C, whose blocks are real x86-64, is checked
 against (golden output, and ECL under `XSPE_ECL_ORACLE`).
+
+## Several threads
+
+The host mode of the thread machinery (`src/sched`) runs guest threads on
+host threads, so blocks are looked up, translated and run by several at once:
+
+* A lookup reads the table with no lock. A miss takes the translation lock
+  (`rec-lock`; the waits are counted in `*rec-lock-waits*`, in the run's
+  summary when there are any), looks again, since another thread may have
+  just made the block, and translates: the emitter's state and the region are
+  the lock's.
+* A block goes in with its tag stored last (`host-rec-tag-set`, a release)
+  and is found by its tag read first (`host-rec-tag`, an acquire), so a thread
+  that finds a tag finds the block's entry, length and mask whole.
+* The run counters (`rec-entered`, `rec-ran`, `rec-ran-native`) are each host
+  thread's own (`host-rec-count-add`) and summed when read, exact once the
+  threads stopped.
+* `rec-reset` reuses the region: it runs only while no other thread runs a
+  block or looks one up.
+
+`rec_threads` runs one program of 200 blocks on four host threads at once
+(`tests/rec/threads.lisp`, its threads in `threads.c`): each ends as the
+interpreter does, every block is translated once, and the counters add up.
 
 ## Running
 

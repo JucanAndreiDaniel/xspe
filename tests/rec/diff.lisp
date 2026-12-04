@@ -329,7 +329,7 @@
   (run-big 16384)
   (run-budget 0 7)
   (host-write-string "blocks ") (host-write-udec *rec-blocks*)
-  (host-write-string ", run ") (host-write-udec *rec-entered*)
+  (host-write-string ", run ") (host-write-udec (rec-entered))
   (host-write-string "; instructions native ") (host-write-udec *rec-native*)
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
   (host-newline))

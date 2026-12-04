@@ -35,6 +35,14 @@
 ;;;; code is in the region, so it is translated once until the region or the
 ;;;; table is full, when everything is dropped. Guest code is assumed not to change once run (no invalidation
 ;;;; yet; rec-reset drops every block).
+;;;;
+;;;; Several host threads may run blocks at once (hosts.lisp): a lookup reads
+;;;; the table without a lock, and a translation takes the translation lock
+;;;; (rec-lock), looks again (another thread may have just made the block)
+;;;; and puts the block in with its tag stored last, so a lookup that finds
+;;;; the tag finds the block whole. rec-reset reuses the region: it runs only
+;;;; while no other thread runs or looks up a block. The run counters are
+;;;; each host thread's own, summed when read (rec-entered and the others).
 
 (in-package :rec)
 
@@ -69,19 +77,32 @@
 (define-rec-table)
 (declaim (type u32 *rec-held*)
          (type u64 *rec-blocks* *rec-native* *rec-fallback* *rec-entered* *rec-ran* *rec-ran-native*
-               *rec-resets*))
+               *rec-resets* *rec-lock-waits*))
 
 (defparameter *rec-held* 0 "blocks in the table")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
 (defparameter *rec-blocks* 0 "blocks translated")
 (defparameter *rec-native* 0 "guest instructions translated to native code")
 (defparameter *rec-fallback* 0 "guest instructions translated to interpreter calls")
-(defparameter *rec-entered* 0 "blocks run")
-(defparameter *rec-ran* 0 "guest instructions run by blocks")
-(defparameter *rec-ran-native* 0 "of those, natively")
+(defparameter *rec-lock-waits* 0 "translations that waited for another thread's (rec-lock)")
+
+;; the run counters, each host thread's own (host-rec-count-add)
+(defconstant +rec-count-entered+ 0 "blocks run")
+(defconstant +rec-count-ran+ 1 "guest instructions run by blocks")
+(defconstant +rec-count-ran-native+ 2 "of those, natively")
+
+(defun rec-entered () (host-rec-count +rec-count-entered+))
+(defun rec-ran () (host-rec-count +rec-count-ran+))
+(defun rec-ran-native () (host-rec-count +rec-count-ran-native+))
+
+(defun rec-lock ()
+  "take the translation lock, counting a wait for another thread"
+  (when (= (host-rec-lock) 1)
+    (setq *rec-lock-waits* (+ *rec-lock-waits* 1)))
+  nil)
 
 (defun rec-reset ()
-  "drop every block"
+  "drop every block (no other thread running or looking up one)"
   (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
   (setq *rec-held* 0)
   (host-code-reset)
@@ -108,7 +129,7 @@
         (tag (wrap 64 (+ key 1))))
     (declare (type u32 s))
     (loop
-      (let ((at (aref *rec-tag* s)))
+      (let ((at (host-rec-tag *rec-tag* s)))
         (when (or (= at tag) (= at 0)) (return s)))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
@@ -116,7 +137,8 @@
   "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its entry
    in them) for the N guest instructions of KEY (its address, and its mode:
    rec-block-begin), MASK its native ones: copied to the region and put in
-   the table -> its slot. A full region or table drops every block first"
+   the table, its tag last -> its slot. A full region or table drops every
+   block first (the translation lock held)"
   (declare (type u64 key mask) (type u32 n entry))
   (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
     (when (= at +code-full+)
@@ -125,10 +147,10 @@
       (setq at (host-code-commit *rec-code* *rec-pos*)))
     ;; the slot after the reset, if any: the probe starts again in an empty table
     (let ((slot (rec-slot key)))
-      (setf (aref *rec-tag* slot) (wrap 64 (+ key 1))
-            (aref *rec-entry* slot) (+ at entry)
+      (setf (aref *rec-entry* slot) (+ at entry)
             (aref *rec-len* slot) n
             (aref *rec-mask* slot) mask)
+      (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
       (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
       slot)))
 
@@ -188,11 +210,12 @@
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"
   (declare (type u32 n))
-  (setq *rec-ran* (+ *rec-ran* n)
-        *rec-ran-native* (+ *rec-ran-native*
-                            (logcount (if (>= n 64)
-                                          (aref *rec-mask* slot)
-                                          (logand (aref *rec-mask* slot) (- (ash 1 n) 1))))))
+  (host-rec-count-add +rec-count-entered+ 1)
+  (host-rec-count-add +rec-count-ran+ n)
+  (host-rec-count-add +rec-count-ran-native+
+                      (logcount (if (>= n 64)
+                                    (aref *rec-mask* slot)
+                                    (logand (aref *rec-mask* slot) (- (ash 1 n) 1)))))
   n)
 
 (defun rec-lookup-key (pc key)

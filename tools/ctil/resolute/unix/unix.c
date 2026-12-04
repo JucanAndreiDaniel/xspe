@@ -15,6 +15,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -1392,32 +1395,46 @@ bad:
 #define CODE_SIZE ((size_t)256 << 20) /* +code-size+ */
 #define CODE_FULL 0xFFFFFFFFu        /* +code-full+ */
 
-static uint8_t *code_base;
-static size_t code_used, code_page;
+static uint8_t *code_base; /* the region where code runs: read-execute */
+static uint8_t *code_view; /* the same memory, where blocks are written: read-write */
+static size_t code_used;
 
 void CTIL_N(host_code_reset)(void) { code_used = 0; }
 
-/* copy LEN bytes into the region at a 16-byte boundary: the pages written
- * are made read-write for the copy and read-execute after (W^X) */
+/* one memory with no file behind it, mapped twice: a page of code is never
+ * writable where it runs, and writing a block never takes the execute right
+ * from a page another thread runs (as an mprotect of it would) */
+static void code_map(void)
+{
+#if defined(__linux__)
+	int fd = (int)syscall(SYS_memfd_create, "xspe-code", 1u /* MFD_CLOEXEC */);
+#else
+	int fd = memfd_create("xspe-code", MFD_CLOEXEC);
+#endif
+	void *rw, *rx;
+	if (fd < 0)
+		CTIL_N(trap)("memfd_create of the code cache failed", "code_map");
+	if (ftruncate(fd, (off_t)CODE_SIZE) != 0)
+		CTIL_N(trap)("ftruncate of the code cache failed", "code_map");
+	rw = mmap(NULL, CODE_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	rx = mmap(NULL, CODE_SIZE, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+	if (rw == MAP_FAILED || rx == MAP_FAILED)
+		CTIL_N(trap)("mmap of the code cache failed", "code_map");
+	close(fd);
+	code_view = rw;
+	code_base = rx;
+}
+
+/* copy LEN bytes into the region at a 16-byte boundary (the translation lock
+ * held, src/rec/hosts.lisp) */
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 {
-	size_t at = code_used, lo, hi;
-	if (!code_base) {
-		void *m = mmap(NULL, CODE_SIZE, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
-		if (m == MAP_FAILED)
-			CTIL_N(trap)("mmap of the code cache failed", "CTIL_N(host_code_commit)");
-		code_base = m;
-		code_page = (size_t)sysconf(_SC_PAGESIZE);
-	}
+	size_t at = code_used;
+	if (!code_base)
+		code_map();
 	if (at + len > CODE_SIZE)
 		return CODE_FULL;
-	lo = at / code_page * code_page;
-	hi = (at + len + code_page - 1) / code_page * code_page;
-	if (mprotect(code_base + lo, hi - lo, PROT_READ | PROT_WRITE) != 0)
-		CTIL_N(trap)("mprotect of the code cache (rw) failed", "CTIL_N(host_code_commit)");
-	memcpy(code_base + at, buf, len);
-	if (mprotect(code_base + lo, hi - lo, PROT_READ | PROT_EXEC) != 0)
-		CTIL_N(trap)("mprotect of the code cache (rx) failed", "CTIL_N(host_code_commit)");
+	memcpy(code_view + at, buf, len);
 	/* hosts whose instruction cache does not snoop stores (AArch64, RISC-V)
 	 * must see the new code: nothing on x86-64 (docs/isa.md, "The code cache") */
 	__builtin___clear_cache((char *)(code_base + at), (char *)(code_base + at + len));
@@ -1428,6 +1445,75 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 /* the host address of guest memory's offset 0, for an IA-32 host's blocks
  * (src/rec/hosts.lisp); a 64-bit host's is not 32 bits and is not used */
 uint32_t CTIL_N(host_mem_base)(void) { return (uint32_t)(uintptr_t)CTIL_N(mem); }
+
+/* ---- blocks run by several host threads (src/rec/hosts.lisp) ---- */
+
+static pthread_mutex_t rec_lock = PTHREAD_MUTEX_INITIALIZER;
+
+uint8_t CTIL_N(host_rec_lock)(void)
+{
+	if (pthread_mutex_trylock(&rec_lock) == 0)
+		return 0;
+	pthread_mutex_lock(&rec_lock);
+	return 1;
+}
+
+void CTIL_N(host_rec_unlock)(void) { pthread_mutex_unlock(&rec_lock); }
+
+__thread struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
+static struct CTIL_N(rec_counts) *rec_counts_all; /* every thread's that counted and runs */
+static uint64_t rec_counts_gone[REC_COUNTS];       /* those of the threads that ended */
+static pthread_mutex_t rec_counts_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t rec_counts_key;
+static pthread_once_t rec_counts_once = PTHREAD_ONCE_INIT;
+
+/* a thread that counted ends: its counts stay in the sum */
+static void rec_counts_leave(void *p)
+{
+	struct CTIL_N(rec_counts) *c = p, **q;
+	int k;
+	pthread_mutex_lock(&rec_counts_lock);
+	for (k = 0; k < REC_COUNTS; k++)
+		rec_counts_gone[k] += c->n[k];
+	for (q = &rec_counts_all; *q; q = &(*q)->next)
+		if (*q == c) {
+			*q = c->next;
+			break;
+		}
+	pthread_mutex_unlock(&rec_counts_lock);
+}
+
+static void rec_counts_key_make(void)
+{
+	if (pthread_key_create(&rec_counts_key, rec_counts_leave) != 0)
+		CTIL_N(trap)("pthread_key_create for the rec counters failed", "rec_counts_key_make");
+}
+
+void CTIL_N(rec_counts_join)(void)
+{
+	struct CTIL_N(rec_counts) *c = &CTIL_N(rec_counts_mine);
+	pthread_once(&rec_counts_once, rec_counts_key_make);
+	pthread_mutex_lock(&rec_counts_lock);
+	c->next = rec_counts_all;
+	rec_counts_all = c;
+	c->joined = 1;
+	pthread_mutex_unlock(&rec_counts_lock);
+	if (pthread_setspecific(rec_counts_key, c) != 0)
+		CTIL_N(trap)("pthread_setspecific for the rec counters failed", "CTIL_N(rec_counts_join)");
+}
+
+uint64_t CTIL_N(host_rec_count)(uint32_t k)
+{
+	struct CTIL_N(rec_counts) *c;
+	uint64_t n;
+	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count)");
+	pthread_mutex_lock(&rec_counts_lock);
+	n = rec_counts_gone[k];
+	for (c = rec_counts_all; c; c = c->next)
+		n += __atomic_load_n(&c->n[k], __ATOMIC_RELAXED);
+	pthread_mutex_unlock(&rec_counts_lock);
+	return n;
+}
 
 /* a block: uint32_t block(ppu *cpu, uint8_t *mem) -> instructions run */
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)

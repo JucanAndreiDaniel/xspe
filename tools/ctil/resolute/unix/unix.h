@@ -100,12 +100,44 @@ uint32_t CTIL_N(host_media_color)(uint32_t h);
 int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32_t format);
 
 /* the recompiler's code cache (src/rec/hosts.lisp): an executable region,
- * written while read-write, run while read-execute */
+ * written through a read-write view, run from a read-execute one */
 void CTIL_N(host_code_reset)(void);
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 /* the host address of guest memory, 32 bits (an IA-32 host's blocks) */
 uint32_t CTIL_N(host_mem_base)(void);
+
+/* blocks run by several host threads (src/rec/hosts.lisp): one translation at a
+ * time, a block's tag stored after its fields and read before them, and the run
+ * counters kept per thread, summed when read */
+uint8_t CTIL_N(host_rec_lock)(void);
+void CTIL_N(host_rec_unlock)(void);
+static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i)
+{
+	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
+}
+static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v)
+{
+	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
+}
+#define REC_COUNTS 16 /* +rec-counts+ */
+struct CTIL_N(rec_counts) {
+	uint64_t n[REC_COUNTS];
+	struct CTIL_N(rec_counts) *next; /* the next thread's, in rec_counts_all */
+	int joined;                      /* in rec_counts_all */
+};
+extern __thread struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
+void CTIL_N(rec_counts_join)(void);
+uint64_t CTIL_N(host_rec_count)(uint32_t k);
+/* only this thread writes its counters: a plain add, stored whole for the summing reader */
+static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
+{
+	struct CTIL_N(rec_counts) *c = &CTIL_N(rec_counts_mine);
+	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count_add)");
+	if (!c->joined)
+		CTIL_N(rec_counts_join)();
+	__atomic_store_n(&c->n[k], c->n[k] + n, __ATOMIC_RELAXED);
+}
 
 /* an emulator binary (src/run/hosts.lisp): the command line byte by byte,
  * options that are settings (environment variables <PREFIX>_<NAME>), real

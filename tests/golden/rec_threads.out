@@ -1,0 +1,5 @@
+thread 0: r3 0132B3A0, r6 012FA660, r8 000000290A92FF00, as the interpreter
+thread 1: r3 02656740, r6 025F4CC0, r8 000000A3DFAF66C0, as the interpreter
+thread 2: r3 03981AE0, r6 038EF320, r8 000001393EAB11C0, as the interpreter
+thread 3: r3 04CACE80, r6 04BE9980, r8 0000029027D0C800, as the interpreter
+blocks translated 201, run 2000000, instructions in them 10000016, natively 9990016

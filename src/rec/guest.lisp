@@ -198,9 +198,15 @@
                (rec-emit-end (wrap 64 (+ pc (* ,ib n))) n nil)
                (rec-commit-block pc n entry mask))))
          (defun ,lookup (pc)
-           "the slot of the block at PC, translated if need be"
+           "the slot of the block at PC, translated if need be: by one thread
+            at a time, which looks again first (block.lisp)"
            (declare (type u64 pc))
-           (let ((slot (rec-slot pc)))
-             (if (= (aref *rec-tag* slot) (wrap 64 (+ pc 1)))
+           (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
+             (if (= (host-rec-tag *rec-tag* slot) key)
                  slot
-                 (,translate pc))))))))
+                 (progn
+                   (rec-lock)
+                   (let* ((s (rec-slot pc))
+                          (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc))))
+                     (host-rec-unlock)
+                     r)))))))))

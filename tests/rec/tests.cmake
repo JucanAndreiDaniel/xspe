@@ -42,6 +42,8 @@ if(kit_plans)
 endif()
 set(rec_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${rec_plans} ${XSPE_REC})
 xspe_lower_run(rec_diff rec_diff ${rec_lisp} ${rec_t}/diff.lisp)
+# four host threads run one program's blocks at once, translating them as they meet them
+xspe_lower_run(rec_threads rec_threads ${rec_lisp} ${rec_t}/threads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
 # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
 # x86-64 table, emitted from its plan and run against the interpreter (the recompiler's core with the
 # test's own SPU glue: the build's PowerPC pair is not in it)
