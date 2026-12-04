@@ -46,4 +46,10 @@ ok mouse data: none
 ok mouse data, no buffer
 ok mouse clear: none
 ok mouse init twice
+ok 720p at 59.94 Hz
+ok 59999 vblanks a microsecond before 1001 s
+ok 60000 vblanks in 1001 s
+ok 576 at 50 Hz
+ok 49 vblanks more a microsecond before the next second at 576
+ok 50 vblanks more in a second at 576
 [exit 0]

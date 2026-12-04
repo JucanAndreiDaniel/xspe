@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; On a PS3 these happen beside the PPU threads: the RSX consumes its FIFO,
-;;;; the display raises a vertical blank 60 times a second, the audio
+;;;; the display raises a vertical blank at its mode's refresh rate (59.94
+;;;; or 50 times a second, vidout.lisp's VIDEO-REFRESH-RATE), the audio
 ;;;; hardware finishes a period every 5.33 ms, and LV2 runs the game's flip
 ;;;; and vblank handlers on an interrupt thread. Here the scheduler calls
 ;;;; PLAT-TICK between slices and while every thread sleeps, so everything
@@ -21,20 +22,43 @@
 
 (in-package :sys.ps3.lv2)
 
-(defconstant vblank-hz 60)
 (defconstant handler-stack-size #x4000)
 
-(declaim (type (unsigned-byte 64) *plat-vblanks*))
+(declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time*))
 (defparameter *plat-vblanks* 0)       ; vblanks raised since the reset
+(defparameter *plat-rate-vblank* 0)   ; the vblank the mode's rate counts from
+(defparameter *plat-rate-time* 0)     ; ... and its time
 ;; *plat-handler*, the slot of the running handler thread, is thread.lisp's: the thread's end clears it
 
 (defun plat-reset ()
-  (setq *plat-vblanks* 0 *plat-handler* ppu-thread-max))
+  (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-handler* ppu-thread-max))
+
+;; A refresh rate as vblanks a second, PER over SECONDS: 59.94 Hz is
+;; 60000 in 1001 s (on a console 59.9398 a second by mftb, [PS3CON]).
+(defun vblank-per (rate)
+  (declare (type (unsigned-byte 32) rate))
+  (if (= rate cell_video_out_refresh_rate_50hz) 50 60000))
+
+(defun vblank-seconds (rate)
+  (declare (type (unsigned-byte 32) rate))
+  (if (= rate cell_video_out_refresh_rate_50hz) 1 1001))
+
+(defun vblank-time-at (rate n)
+  "the virtual time of vblank N, the vblanks since the last change of rate at RATE"
+  (declare (type (unsigned-byte 32) rate) (type (unsigned-byte 64) n))
+  (+ *plat-rate-time* (floor (* (- n *plat-rate-vblank*) 1000000 (vblank-seconds rate)) (vblank-per rate))))
 
 (defun vblank-time (n)
   "the virtual time of vblank N (the first is one frame after the reset)"
   (declare (type (unsigned-byte 64) n))
-  (floor (* n 1000000) vblank-hz))
+  (vblank-time-at (video-refresh-rate) n))
+
+(defun plat-vblank-rate-change (rate)
+  "the video mode leaves RATE: the vblanks after the last one come at the
+   new mode's rate from it"
+  (declare (type (unsigned-byte 32) rate))
+  (setq *plat-rate-time* (vblank-time-at rate *plat-vblanks*) *plat-rate-vblank* *plat-vblanks*)
+  nil)
 
 (defun plat-next-deadline ()
   "the next moment the platform has something for the game, or NO-DEADLINE"

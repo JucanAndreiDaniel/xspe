@@ -3,6 +3,8 @@
 ;;;;
 ;;;; One primary output, an HDMI device, enabled, at the configured
 ;;;; resolution (720p until the game configures another); no secondary.
+;;;; Its mode's refresh rate (VIDEO-REFRESH-RATE) is the one the vertical
+;;;; blank keeps (plat.lisp): 50 Hz at 576, 59.94 Hz at the others.
 
 (in-package :sys.ps3.lv2)
 
@@ -48,6 +50,14 @@
   (declare (type (unsigned-byte 32) id))
   (case id (1 1920) (2 1280) (4 720) (5 720) (10 1600) (11 1440) (12 1280) (13 960) (t 0)))
 
+(defun video-refresh-rate ()
+  "the refresh rate of the primary output's mode, a CELL_VIDEO_OUT_REFRESH_RATE_
+   code: 576 lines is the 50 Hz mode, the others are 59.94 Hz, as the device's
+   modes say (cellVideoOutGetDeviceInfo)"
+  (if (= *video-resolution-id* cell_video_out_resolution_576)
+      cell_video_out_refresh_rate_50hz
+      cell_video_out_refresh_rate_59_94hz))
+
 (defun video-resolution-height (id)
   (declare (type (unsigned-byte 32) id))
   (case id ((1 10 11 12 13) 1080) (2 720) (4 480) (5 576) (t 0)))
@@ -66,7 +76,7 @@
          (guest-set cell-video-out-state resolution-id state *video-resolution-id*)
          (guest-set cell-video-out-state scan-mode state cell_video_out_scan_mode_progressive)
          (guest-set cell-video-out-state aspect state *video-aspect*)
-         (guest-set cell-video-out-state refresh-rates state cell_video_out_refresh_rate_59_94hz)
+         (guest-set cell-video-out-state refresh-rates state (video-refresh-rate))
          cell_ok)))
 
 (defhle "cellSysutil" "cellVideoOutGetResolution" ((resolution-id u32) (resolution u32))
@@ -82,7 +92,9 @@
         ((/= video-out cell_video_out_primary) cell_video_out_error_unsupported_video_out)
         (t
          ;; TODO: tell the presenter (RSX) about the new mode
-         (setq *video-resolution-id* (guest-ref cell-video-out-configuration resolution-id config))
+         (let ((rate (video-refresh-rate)))
+           (setq *video-resolution-id* (guest-ref cell-video-out-configuration resolution-id config))
+           (unless (= rate (video-refresh-rate)) (plat-vblank-rate-change rate)))
          (unless (= (guest-ref cell-video-out-configuration aspect config) 0)
            (setq *video-aspect* (guest-ref cell-video-out-configuration aspect config)))
          (setq *video-pitch* (guest-ref cell-video-out-configuration pitch config))

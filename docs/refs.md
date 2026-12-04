@@ -1573,3 +1573,10 @@ code is never translated or copied. Cite the file and the commit.
   0x9000 and SDK 0x330000 too. At 0x1000 the program does not reach its
   first write, also one that uses no stdio, where 0xFFF runs on 64 KiB:
   0x1000 is taken as 4 KiB, too small for its start *(inferred)*.
+  Amberlith's clocks family (scarletnx/amberlith, commit `27ca678`), whole:
+  `videoGetState` says the mode is 59.94 Hz; `gcmGetVBlankCount` comes
+  59.9398 times a second by `mftb` (-4.8 parts in a million from
+  60000/1001), and `mftb` counts 79800385 a second against it; over 120
+  vblanks `sys_time_get_current_time` and the C library's clocks agree
+  with `mftb` within 0.9 parts in a million; `nanosleep` of 1, 5 and 20 ms
+  (`sys_timer_usleep`) ends 9 to 16 us late by `mftb`, never early.

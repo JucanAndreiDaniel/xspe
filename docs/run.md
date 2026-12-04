@@ -129,14 +129,14 @@ for a fault or a deadlock, and 128 + the signal for SIGTERM or SIGINT.
 The machine keeps time on a virtual clock (`src/sys/ps3/lv2/thread.lisp`).
 It advances one microsecond per 100 guest instructions run, and jumps to
 the next deadline (a sleep, a timeout, a timer, the next vblank) when no
-thread is ready. Vblanks (60 Hz), the audio periods and the system times
-the game reads are all on it.
+thread is ready. Vblanks (at the video mode's rate: 59.94 Hz, 50 Hz at
+576), the audio periods and the system times the game reads are all on it.
 
 * **Paced** (the default): the virtual clock is not allowed to run more
   than 2 ms ahead of real time (`src/run/pace.lisp`). Each scheduler run
   stops at the pace limit (`*sched-until*`), and the loop sleeps until real
   time catches up. A machine fast enough for the game thus runs it at real
-  speed: vblanks at 60 Hz real, an idle game sleeping. A slower one never
+  speed: vblanks at the mode's rate in real time, an idle game sleeping. A slower one never
   waits; its clock falls behind, as a loaded console's would.
   Every machine's run (the shared run loop, `src/run/machine.lisp`) ends a
   paced run with a line that says whether it kept up: `run: paced, kept up

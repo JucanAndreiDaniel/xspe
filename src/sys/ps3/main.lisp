@@ -12,13 +12,14 @@
 ;;;;
 ;;;; Time. Paced (the default), the virtual clock never runs ahead of real
 ;;;; time (src/run/pace.lisp): each sched-run stops at the pace limit, and
-;;;; the run loop sleeps until real time catches up, so vblanks come at 60 Hz
-;;;; real and an idle game sleeps. --deterministic runs on the virtual
-;;;; clock alone, as fast as the host goes: the same instructions, the
-;;;; same frames, every time (the tests' mode). The PPU's time base
-;;;; (mftb) and the guest's date are the virtual clock's on the
-;;;; deterministic scheduler (from 2026-01-01 00:00:00 UTC), the host's on
-;;;; host threads (src/sys/ps3/lv2/sched.lisp, thread.lisp).
+;;;; the run loop sleeps until real time catches up, so vblanks come at the
+;;;; video mode's rate in real time and an idle game sleeps.
+;;;; --deterministic runs on the virtual clock alone, as fast as the host
+;;;; goes: the same instructions, the same frames, every time (the tests'
+;;;; mode). The PPU's time base (mftb) and the guest's date are the
+;;;; virtual clock's on the deterministic scheduler (from 2026-01-01
+;;;; 00:00:00 UTC), the host's on host threads (src/sys/ps3/lv2/sched.lisp,
+;;;; thread.lisp).
 ;;;;
 ;;;; HLE functions without a body, unknown imports and syscalls are
 ;;;; logged when called and the run goes on with the HLE's default result;
