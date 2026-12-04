@@ -19,8 +19,8 @@ static L k_op, k_params, k_okinds, k_i64, k_imm, k_sext, k_leaf;
 static L pkg_sym_of(L fn, const char *name)
 {
 	int st = 0;
-	L p = fn->u.fn.pkg;
-	L s = p && p->kind == K_PKG ? pkg_find_symbol(p->u.pk.p, name, strlen(name), &st) : NULL;
+	L p = FN_PKG(fn);
+	L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : NULL;
 	return s && st ? s : NULL;
 }
 
@@ -52,13 +52,13 @@ static int slot_of(L t, const char *name)
 	int n;
 	if (!SYMBOLP(t))
 		return -1;
-	for (pl = t->u.s.plist; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
-		if (SYMBOLP(CAR(pl)) && !strcmp(CAR(pl)->u.s.name, "%STRUCT-SLOTS"))
+	for (pl = SYM_PLIST(t); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
+		if (SYMBOLP(CAR(pl)) && !strcmp(SYM_NAME(CAR(pl)), "%STRUCT-SLOTS"))
 			break;
 	if (!CONSP(pl) || !CONSP(CDR(pl)))
 		return -1;
 	for (s = CAR(CDR(pl)), n = 0; CONSP(s); s = CDR(s), n++)
-		if (CONSP(CAR(s)) && SYMBOLP(CAR(CAR(s))) && !strcmp(CAR(CAR(s))->u.s.name, name))
+		if (CONSP(CAR(s)) && SYMBOLP(CAR(CAR(s))) && !strcmp(SYM_NAME(CAR(CAR(s))), name))
 			return n;
 	return -1;
 }
@@ -68,8 +68,8 @@ static int v_cost, v_plan, v_sig, v_addr, v_n, s_memslot;
 static int slot_count(L t)
 {
 	L pl;
-	for (pl = t->u.s.plist; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
-		if (SYMBOLP(CAR(pl)) && !strcmp(CAR(pl)->u.s.name, "%STRUCT-SLOTS"))
+	for (pl = SYM_PLIST(t); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
+		if (SYMBOLP(CAR(pl)) && !strcmp(SYM_NAME(CAR(pl)), "%STRUCT-SLOTS"))
 			return list_length(CAR(CDR(pl)));
 	return -1;
 }
@@ -116,13 +116,13 @@ static L ldb_low(L x, int w)
 	int ovf = 0;
 	if (!INTP(x))
 		return apply_fn(intern("LDB"), list2(cons(mk_int64(w), mk_int64(0)), x));
-	return mk_int(iv_and(x->u.i, iv_sub(iv_shl(iv_from_i64(1), w, &ovf), iv_from_i64(1), &ovf)));
+	return mk_int(iv_and(INT_IV(x), iv_sub(iv_shl(iv_from_i64(1), w, &ovf), iv_from_i64(1), &ovf)));
 }
 
 static int ldb_eq(L x, int w, L y)
 {
 	L v = ldb_low(x, w);
-	return INTP(y) && iv_eq(v->u.i, y->u.i);
+	return INTP(y) && iv_eq(INT_IV(v), INT_IV(y));
 }
 
 /* OPERAND-NUMBER: V as a host operand of KIND holds it */
@@ -131,10 +131,10 @@ static L operand_number(L kind, L v)
 	if (kind == k_i64)
 		return ldb_low(v, 64);
 	if (CONSP(kind) && CAR(kind) == k_imm && CONSP(CDR(kind)) && INTP(CAR(CDR(kind)))) {
-		int w = (int)iv_to_i64(CAR(CDR(kind))->u.i), ovf = 0;
+		int w = (int)iv_to_i64(INT_IV(CAR(CDR(kind)))), ovf = 0;
 		L u = ldb_low(v, w);
-		if (car(cdr(CDR(kind))) == k_sext && iv_bit(u->u.i, w - 1))
-			return mk_int(iv_sub(u->u.i, iv_shl(iv_from_i64(1), w, &ovf), &ovf));
+		if (car(cdr(CDR(kind))) == k_sext && iv_bit(INT_IV(u), w - 1))
+			return mk_int(iv_sub(INT_IV(u), iv_shl(iv_from_i64(1), w, &ovf), &ovf));
 		return u;
 	}
 	return v;
@@ -142,11 +142,11 @@ static L operand_number(L kind, L v)
 
 static int64_t int_of(L x, int *ok)
 {
-	if (!INTP(x) || !iv_fits_i64(x->u.i)) {
+	if (!INTP(x) || !iv_fits_i64(INT_IV(x))) {
 		*ok = 0;
 		return 0;
 	}
-	return iv_to_i64(x->u.i);
+	return iv_to_i64(INT_IV(x));
 }
 
 static L plist_get(L pl, L key)
@@ -307,7 +307,7 @@ static int imm_fits(immi *im, L kind)
 			return CDR(CAR(k)) != NIL;
 	{
 		L m = estk_top;
-		L r = apply_fn(s_leaf_p->u.s.value, estk_cons(im->term, estk_cons(kind, estk_cons(NIL, NIL))));
+		L r = apply_fn(SYM_VALUE(s_leaf_p), estk_cons(im->term, estk_cons(kind, estk_cons(NIL, NIL))));
 		estk_release(m);
 		im->kinds = kept(cons(cons(kind, BOOL(r != NIL)), im->kinds));
 		return r != NIL;
@@ -338,15 +338,15 @@ static pool choices(search *st, L k, L p, L vals, immi *imms, int nimm)
 				PUSH_CHOICE(k, 0, list2(k_leaf, imms[i].term), imms[i].sig, 0);
 	} else if (p == s_addr) {
 		for (v = vals; CONSP(v); v = CDR(v))
-			if (CAR(v)->u.st.slots[v_addr] != NIL) {
+			if (STRUCT_SLOTS(CAR(v))[v_addr] != NIL) {
 				int ok = 1;
-				PUSH_CHOICE(k, int_of(CAR(v)->u.st.slots[v_cost], &ok), CAR(v)->u.st.slots[v_plan],
-					    CAR(v)->u.st.slots[v_sig], 0);
+				PUSH_CHOICE(k, int_of(STRUCT_SLOTS(CAR(v))[v_cost], &ok), STRUCT_SLOTS(CAR(v))[v_plan],
+					    STRUCT_SLOTS(CAR(v))[v_sig], 0);
 			}
 	} else {
 		for (v = vals; CONSP(v); v = CDR(v)) {
 			int ok = 1;
-			PUSH_CHOICE(k, int_of(CAR(v)->u.st.slots[v_cost], &ok), CAR(v)->u.st.slots[v_plan], CAR(v)->u.st.slots[v_sig],
+			PUSH_CHOICE(k, int_of(STRUCT_SLOTS(CAR(v))[v_cost], &ok), STRUCT_SLOTS(CAR(v))[v_plan], STRUCT_SLOTS(CAR(v))[v_sig],
 				    0);
 		}
 		for (i = 0; i < nimm; i++)
@@ -389,14 +389,14 @@ static L make_val(int64_t cost, L plan, L sig)
 {
 	L o = kept(obj_new(K_STRUCT));
 	int i;
-	o->u.st.type = s_val;
-	o->u.st.n = (size_t)v_n;
-	o->u.st.slots = xmalloc((size_t)v_n * sizeof(L));
+	STRUCT_TYPE(o) = s_val;
+	STRUCT_N(o) = (size_t)v_n;
+	STRUCT_SLOTS(o) = xmalloc((size_t)v_n * sizeof(L));
 	for (i = 0; i < v_n; i++)
-		o->u.st.slots[i] = NIL;
-	o->u.st.slots[v_cost] = mk_int64(cost);
-	o->u.st.slots[v_plan] = plan;
-	o->u.st.slots[v_sig] = sig;
+		STRUCT_SLOTS(o)[i] = NIL;
+	STRUCT_SLOTS(o)[v_cost] = mk_int64(cost);
+	STRUCT_SLOTS(o)[v_plan] = plan;
+	STRUCT_SLOTS(o)[v_sig] = sig;
 	return o;
 }
 
@@ -412,7 +412,7 @@ static void level1_rec(search *st, tileinfo *t, pool *pools, int np, int i, choi
 		int found;
 		note(st, t, acc, np, cost, sig);
 		old = hash_get(st->seen, sig, &found);
-		if (old == NIL || cost < iv_to_i64(old->u.st.slots[v_cost]->u.i)) {
+		if (old == NIL || cost < iv_to_i64(INT_IV(STRUCT_SLOTS(old)[v_cost]))) {
 			L v = make_val(cost, plan_of(t, acc, np), sig);
 			hash_put(st->seen, sig, v);
 			vec_push(level1, v);
@@ -528,16 +528,16 @@ L synth_native_enumerate(L fn, L args, L form)
 			return apply_lisp(fn, args);
 		v[i] = CAR(a);
 	}
-	if (a != NIL || !symbols(fn) || !INTP(v[5]) || !INTP(v[6]) || !iv_fits_i64(v[6]->u.i) ||
-	    !CONSP(v[3]) || CAR(v[3])->kind != K_STRUCT || !layouts(CAR(v[3])->u.st.type))
+	if (a != NIL || !symbols(fn) || !INTP(v[5]) || !INTP(v[6]) || !iv_fits_i64(INT_IV(v[6])) ||
+	    !CONSP(v[3]) || KIND(CAR(v[3])) != K_STRUCT || !layouts(STRUCT_TYPE(CAR(v[3]))))
 		return apply_lisp(fn, args);
 	/* TILES, VALS, IMMS, SAMPLES, TARGET: lists of what the search makes */
 	for (x = v[0]; CONSP(x); x = CDR(x), nt++)
 		if (!CONSP(CAR(x)))
 			return apply_lisp(fn, args);
 	for (x = v[1]; CONSP(x); x = CDR(x))
-		if (CAR(x)->kind != K_STRUCT || CAR(x)->u.st.type != s_val || (int)CAR(x)->u.st.n < v_n ||
-		    !INTP(CAR(x)->u.st.slots[v_cost]) || !iv_fits_i64(CAR(x)->u.st.slots[v_cost]->u.i))
+		if (KIND(CAR(x)) != K_STRUCT || STRUCT_TYPE(CAR(x)) != s_val || (int)STRUCT_N(CAR(x)) < v_n ||
+		    !INTP(STRUCT_SLOTS(CAR(x))[v_cost]) || !iv_fits_i64(INT_IV(STRUCT_SLOTS(CAR(x))[v_cost])))
 			return apply_lisp(fn, args);
 	for (x = v[2]; CONSP(x); x = CDR(x), nimm++)
 		if (!CONSP(CAR(x)))
@@ -545,26 +545,26 @@ L synth_native_enumerate(L fn, L args, L form)
 	st.ns = list_length(v[3]);
 	if (st.ns < 1 || list_length(v[4]) != st.ns)
 		return apply_lisp(fn, args);
-	st.width = (int)iv_to_i64(v[5]->u.i);
+	st.width = (int)iv_to_i64(INT_IV(v[5]));
 	if (st.width < 0 || st.width > 510)
 		return apply_lisp(fn, args);
-	st.best = iv_to_i64(v[6]->u.i);
+	st.best = iv_to_i64(INT_IV(v[6]));
 	st.mems = xmalloc((size_t)st.ns * sizeof(L));
 	st.target = xmalloc((size_t)st.ns * sizeof(L));
 	for (x = v[3], i = 0; CONSP(x); x = CDR(x), i++) {
-		if (CAR(x)->kind != K_STRUCT || (int)CAR(x)->u.st.n <= s_memslot) {
+		if (KIND(CAR(x)) != K_STRUCT || (int)STRUCT_N(CAR(x)) <= s_memslot) {
 			free(st.mems);
 			free(st.target);
 			return apply_lisp(fn, args);
 		}
-		st.mems[i] = CAR(x)->u.st.slots[s_memslot];
+		st.mems[i] = STRUCT_SLOTS(CAR(x))[s_memslot];
 	}
 	for (x = v[4], i = 0; CONSP(x); x = CDR(x), i++)
 		st.target[i] = CAR(x);
 	st.found = NIL;
 	st.seen = mk_hash(2);
 	for (x = v[1]; CONSP(x); x = CDR(x))
-		hash_put(st.seen, CAR(x)->u.st.slots[v_sig], CAR(x));
+		hash_put(st.seen, STRUCT_SLOTS(CAR(x))[v_sig], CAR(x));
 
 	/* what is asked of Lisp, once each: the tiles' functions and costs, the immediates' costs and fits */
 	tiles = xmalloc((size_t)(nt ? nt : 1) * sizeof(tileinfo));
@@ -576,7 +576,7 @@ L synth_native_enumerate(L fn, L args, L form)
 		tiles[i].kinds = plist_get(CAR(x), k_okinds);
 		tiles[i].np = list_length(tiles[i].params);
 		tiles[i].fn = apply_fn(s_tile_fn, estk_cons(CAR(x), NIL));
-		tiles[i].tc = int_of(apply_fn(s_tile_cost->u.s.value, estk_cons(tiles[i].op, estk_cons(k_i64, NIL))), &ok);
+		tiles[i].tc = int_of(apply_fn(SYM_VALUE(s_tile_cost), estk_cons(tiles[i].op, estk_cons(k_i64, NIL))), &ok);
 		estk_release(m);
 		if (tiles[i].np < 0 || list_length(tiles[i].kinds) < tiles[i].np)
 			ok = 0;
@@ -590,7 +590,7 @@ L synth_native_enumerate(L fn, L args, L form)
 		imms[i].cost_i64 = 0;
 		if (imms[i].fits_i64) {
 			L m = estk_top;
-			imms[i].cost_i64 = int_of(apply_fn(s_leaf_cost->u.s.value, estk_cons(imms[i].term, estk_cons(k_i64, NIL))), &ok);
+			imms[i].cost_i64 = int_of(apply_fn(SYM_VALUE(s_leaf_cost), estk_cons(imms[i].term, estk_cons(k_i64, NIL))), &ok);
 			estk_release(m);
 		}
 	}
@@ -636,9 +636,9 @@ L synth_native_enumerate(L fn, L args, L form)
 		for (i = level1.n; i-- > 0;) {
 			int found;
 			L vv = level1.v[i];
-			if (hash_get(st.seen, vv->u.st.slots[v_sig], &found) == vv) {
+			if (hash_get(st.seen, STRUCT_SLOTS(vv)[v_sig], &found) == vv) {
 				l1[n1] = vv;
-				key[n1++] = iv_to_i64(vv->u.st.slots[v_cost]->u.i);
+				key[n1++] = iv_to_i64(INT_IV(STRUCT_SLOTS(vv)[v_cost]));
 			}
 		}
 		stable_sort(l1, key, n1);
@@ -647,7 +647,7 @@ L synth_native_enumerate(L fn, L args, L form)
 		l1c.n = n1;
 		l1c.c = xmalloc((size_t)(n1 ? n1 : 1) * sizeof(choice));
 		for (i = 0; i < n1; i++)
-			make_choice(&st, &l1c.c[i], k_i64, key[i], l1[i]->u.st.slots[v_plan], l1[i]->u.st.slots[v_sig], 0);
+			make_choice(&st, &l1c.c[i], k_i64, key[i], STRUCT_SLOTS(l1[i])[v_plan], STRUCT_SLOTS(l1[i])[v_sig], 0);
 		memset(&hole, 0, sizeof hole);
 		hole.plan = hole.sig = hole.n1 = NIL;
 		special_bind(s_mem, st.mems[0]);
@@ -722,7 +722,7 @@ L synth_native_enumerate(L fn, L args, L form)
 		int64_t *k2 = xmalloc((size_t)(n ? n : 1) * sizeof(int64_t));
 		for (x = st.found, j = 0; CONSP(x); x = CDR(x), j++) {
 			a2[j] = CAR(x);
-			k2[j] = iv_to_i64(CAR(CAR(x))->u.i);
+			k2[j] = iv_to_i64(INT_IV(CAR(CAR(x))));
 		}
 		stable_sort(a2, k2, n);
 		for (j = n; j-- > 0;)

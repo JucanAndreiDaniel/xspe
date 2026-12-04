@@ -48,19 +48,19 @@ static void bind_special(L sym, L val)
 		spstack = realloc(spstack, spcap * sizeof *spstack);
 	}
 	spstack[sp].sym = sym;
-	spstack[sp].old = sym->u.s.value;
-	spstack[sp].oldflags = sym->u.s.flags;
+	spstack[sp].old = SYM_VALUE(sym);
+	spstack[sp].oldflags = SYM_FLAGS(sym);
 	sp++;
-	sym->u.s.value = val;
-	sym->u.s.flags |= SF_BOUND;
+	SYM_VALUE(sym) = val;
+	SYM_FLAGS(sym) |= SF_BOUND;
 }
 
 static void unbind_to(size_t to)
 {
 	while (sp > to) {
 		sp--;
-		spstack[sp].sym->u.s.value = spstack[sp].old;
-		spstack[sp].sym->u.s.flags = spstack[sp].oldflags;
+		SYM_VALUE(spstack[sp].sym) = spstack[sp].old;
+		SYM_FLAGS(spstack[sp].sym) = spstack[sp].oldflags;
 	}
 }
 
@@ -169,9 +169,9 @@ static void frame_bind(fbuild *fb, L var, L val)
 	L h = CAR(fb->entry);
 	if (!SYMBOLP(var))
 		ctil_error(var, "variable name is not a symbol");
-	if (var->u.s.flags & SF_CONST)
+	if (SYM_FLAGS(var) & SF_CONST)
 		ctil_error(var, "cannot bind a constant");
-	if (var->u.s.flags & SF_SPECIAL) {
+	if (SYM_FLAGS(var) & SF_SPECIAL) {
 		bind_special(var, val);
 		fb->next++;
 		return;
@@ -228,8 +228,8 @@ L fn_name_sym(L name)
 		/* (setf x) names a symbol in x's own package */
 		char buf[512];
 		L x = CAR(CDR(name));
-		snprintf(buf, sizeof buf, "(SETF %s)", x->u.s.name);
-		return pkg_intern(x->u.s.home ? x->u.s.home : pkg_cl, buf, strlen(buf));
+		snprintf(buf, sizeof buf, "(SETF %s)", SYM_NAME(x));
+		return pkg_intern(SYM_HOME(x) ? SYM_HOME(x) : pkg_cl, buf, strlen(buf));
 	}
 	ctil_error(name, "invalid function name");
 }
@@ -289,15 +289,15 @@ static L mk_closure(L name, L params, L body, L env, L fenv)
 	L o;
 	env = env_to_heap(env);
 	o = obj_new(K_FN);
-	o->u.fn.pkg = code_pkg ? code_pkg : cur_pkg()->obj;
-	o->u.fn.name = name;
-	o->u.fn.params = params;
-	o->u.fn.body = body;
-	o->u.fn.env = env;
-	o->u.fn.fenv = fenv;
+	FN_PKG(o) = code_pkg ? code_pkg : cur_pkg()->obj;
+	FN_NAME(o) = name;
+	FN_PARAMS(o) = params;
+	FN_BODY(o) = body;
+	FN_ENV(o) = env;
+	FN_FENV(o) = fenv;
 	if (ctil_cur_form) {
-		o->file = ctil_cur_form->file;
-		o->line = ctil_cur_form->line;
+		OBJ_FILE(o) = OBJ_FILE(ctil_cur_form);
+		OBJ_LINE(o) = OBJ_LINE(ctil_cur_form);
 	}
 	return o;
 }
@@ -340,9 +340,9 @@ static L bind_var(L var, L val, L env)
 {
 	if (!SYMBOLP(var))
 		ctil_error(var, "variable name is not a symbol");
-	if (var->u.s.flags & SF_CONST)
+	if (SYM_FLAGS(var) & SF_CONST)
 		ctil_error(var, "cannot bind a constant");
-	if (var->u.s.flags & SF_SPECIAL) {
+	if (SYM_FLAGS(var) & SF_SPECIAL) {
 		bind_special(var, val);
 		return env;
 	}
@@ -373,7 +373,7 @@ static L find_key(L args, L kw, int *found)
 static L keyword_of(L sym)
 {
 	char buf[512];
-	snprintf(buf, sizeof buf, ":%s", sym->u.s.name);
+	snprintf(buf, sizeof buf, ":%s", SYM_NAME(sym));
 	return intern(buf);
 }
 
@@ -533,7 +533,7 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 							ok = 1;
 					if (!ok)
 						ctil_error(form, "unknown keyword argument %s",
-							  SYMBOLP(k) ? k->u.s.name : "?");
+							  SYMBOLP(k) ? SYM_NAME(k) : "?");
 				}
 		}
 		if (list_length(rest_args) % 2)
@@ -555,11 +555,11 @@ L apply_fn(L fn, L args)
 {
 	if (SYMBOLP(fn)) {
 		L s = fn;
-		if (!(s->u.s.flags & SF_FBOUND) || (s->u.s.flags & SF_MACRO))
+		if (!(SYM_FLAGS(s) & SF_FBOUND) || (SYM_FLAGS(s) & SF_MACRO))
 			ctil_error(s, "undefined function");
-		fn = s->u.s.fn;
+		fn = SYM_FN(s);
 	}
-	if (fn->kind == K_FN && fn->u.fn.name && SYMBOLP(fn->u.fn.name) && (fn->u.fn.name->u.s.flags & SF_NATIVE)) {
+	if (KIND(fn) == K_FN && FN_NAME(fn) && SYMBOLP(FN_NAME(fn)) && (SYM_FLAGS(FN_NAME(fn)) & SF_NATIVE)) {
 		int values;
 		native_fn nf = native_of(fn, &values);
 		if (nf) {
@@ -575,23 +575,23 @@ L apply_fn(L fn, L args)
 /* FN applied to ARGS as its definition says (a primitive, or a Lisp function's body), never its native */
 L apply_lisp(L fn, L args)
 {
-	if (fn->kind == K_PRIM) {
+	if (KIND(fn) == K_PRIM) {
 		int n = list_length(args);
-		if (n < fn->u.prim.min || (fn->u.prim.max >= 0 && n > fn->u.prim.max))
-			ctil_error(cur_call_form, "%s: wrong number of arguments (%d)", fn->u.prim.name, n);
+		if (n < PRIM_MIN(fn) || (PRIM_MAX(fn) >= 0 && n > PRIM_MAX(fn)))
+			ctil_error(cur_call_form, "%s: wrong number of arguments (%d)", PRIM_NAME(fn), n);
 		mv_set = 0;
-		return fn->u.prim.fn(args, cur_call_form);
+		return PRIM_FN(fn)(args, cur_call_form);
 	}
-	if (fn->kind == K_FN) {
+	if (KIND(fn) == K_FN) {
 		size_t save_sp = sp;
 		L save_pkg = code_pkg, stk = estk_top;
 		L env, r;
 		int ms;
 		L ml;
-		code_pkg = fn->u.fn.pkg;
-		env = bind_ll(fn->u.fn.params, args, fn->u.fn.env, fn->u.fn.fenv, 0, NIL,
+		code_pkg = FN_PKG(fn);
+		env = bind_ll(FN_PARAMS(fn), args, FN_ENV(fn), FN_FENV(fn), 0, NIL,
 			      cur_call_form ? cur_call_form : fn);
-		r = eval_body(parse_body(fn->u.fn.body, NULL, NULL), env, fn->u.fn.fenv);
+		r = eval_body(parse_body(FN_BODY(fn), NULL, NULL), env, FN_FENV(fn));
 		ms = mv_set;
 		ml = mv_list;
 		unbind_to(save_sp);
@@ -615,7 +615,7 @@ L macro_key(L fenv)
 	for (l = fenv; CONSP(l); l = CDR(l)) {
 		L c = CAR(l);
 		if (CONSP(c) && CONSP(CDR(c)) && CAR(CDR(c)) == S_MACRO_MARK) {
-			L cell = cons(CDR(CDR(c))->u.fn.body, NIL);
+			L cell = cons(FN_BODY(CDR(CDR(c))), NIL);
 			if (tail == NIL)
 				k = cell;
 			else
@@ -633,7 +633,7 @@ int macro_key_eq(L key, L fenv)
 	for (l = fenv; CONSP(l); l = CDR(l)) {
 		L c = CAR(l);
 		if (CONSP(c) && CONSP(CDR(c)) && CAR(CDR(c)) == S_MACRO_MARK) {
-			if (!CONSP(key) || CAR(key) != CDR(CDR(c))->u.fn.body)
+			if (!CONSP(key) || CAR(key) != FN_BODY(CDR(CDR(c))))
 				return 0;
 			key = CDR(key);
 		}
@@ -652,8 +652,8 @@ static L macro_fn_of(L op, L fenv)
 			return CDR(local);
 		return NULL; /* local function shadows a global macro */
 	}
-	if (op->u.s.flags & SF_MACRO)
-		return op->u.s.fn;
+	if (SYM_FLAGS(op) & SF_MACRO)
+		return SYM_FN(op);
 	return NULL;
 }
 
@@ -665,9 +665,9 @@ static L call_macro(L mfn, L form, L fenv)
 	L env, r;
 	/* &environment is the call site's: its local macros (MACROLET) */
 	macro_env_arg = fenv;
-	env = bind_ll(mfn->u.fn.params, CDR(form), mfn->u.fn.env, mfn->u.fn.fenv, 1, form, form);
+	env = bind_ll(FN_PARAMS(mfn), CDR(form), FN_ENV(mfn), FN_FENV(mfn), 1, form, form);
 	macro_env_arg = save_menv;
-	r = eval_body(parse_body(mfn->u.fn.body, NULL, NULL), env, mfn->u.fn.fenv);
+	r = eval_body(parse_body(FN_BODY(mfn), NULL, NULL), env, FN_FENV(mfn));
 	unbind_to(save_sp);
 	estk_release(stk);
 	return r;
@@ -686,18 +686,18 @@ L macroexpand_1(L form, L fenv, int *expanded)
 	{
 		L save = ctil_cur_form;
 		L r;
-		L pk = intern("*PACKAGE*"), save_pk = pk->u.s.value;
-		if (form->line)
+		L pk = intern("*PACKAGE*"), save_pk = SYM_VALUE(pk);
+		if (OBJ_LINE(form))
 			ctil_cur_form = form;
 		/* expand in the package of the code the form belongs to */
 		if (code_pkg)
-			pk->u.s.value = code_pkg;
+			SYM_VALUE(pk) = code_pkg;
 		r = call_macro(m, form, fenv);
-		pk->u.s.value = save_pk;
+		SYM_VALUE(pk) = save_pk;
 		/* keep the source position on the expansion */
-		if (CONSP(r) && !r->line) {
-			r->file = form->file;
-			r->line = form->line;
+		if (CONSP(r) && !OBJ_LINE(r)) {
+			OBJ_FILE(r) = OBJ_FILE(form);
+			OBJ_LINE(r) = OBJ_LINE(form);
 		}
 		ctil_cur_form = save;
 		return r;
@@ -717,15 +717,15 @@ L macroexpand(L form, L fenv)
 
 L qq_expand_eval(L x, L env, L fenv, int depth)
 {
-	if (x->kind == K_VEC) {
+	if (KIND(x) == K_VEC) {
 		L l = NIL, r;
 		size_t i;
-		for (i = x->u.vec.n; i-- > 0;)
-			l = cons(x->u.vec.p[i], l);
+		for (i = VEC_N(x); i-- > 0;)
+			l = cons(VEC_P(x)[i], l);
 		l = qq_expand_eval(l, env, fenv, depth);
 		r = mk_vec((size_t)list_length(l), NIL);
 		for (i = 0; CONSP(l); l = CDR(l), i++)
-			r->u.vec.p[i] = CAR(l);
+			VEC_P(r)[i] = CAR(l);
 		return r;
 	}
 	if (!CONSP(x))
@@ -808,9 +808,9 @@ static L function_of(L name, L env, L fenv, L form)
 		L sym = fn_name_sym(name), local = fenv_lookup(fenv, sym);
 		if (local && !(CONSP(local) && CAR(local) == S_MACRO_MARK))
 			return local;
-		if ((sym->u.s.flags & SF_FBOUND) && !(sym->u.s.flags & SF_MACRO))
-			return sym->u.s.fn;
-		ctil_error(form, "undefined function %s", sym->u.s.name);
+		if ((SYM_FLAGS(sym) & SF_FBOUND) && !(SYM_FLAGS(sym) & SF_MACRO))
+			return SYM_FN(sym);
+		ctil_error(form, "undefined function %s", SYM_NAME(sym));
 	}
 }
 
@@ -824,10 +824,10 @@ static void set_var(L sym, L val, L env, L form)
 		CDR(c) = val;
 		return;
 	}
-	if (sym->u.s.flags & SF_CONST)
-		ctil_error(form, "cannot set constant %s", sym->u.s.name);
-	sym->u.s.value = val;
-	sym->u.s.flags |= SF_BOUND;
+	if (SYM_FLAGS(sym) & SF_CONST)
+		ctil_error(form, "cannot set constant %s", SYM_NAME(sym));
+	SYM_VALUE(sym) = val;
+	SYM_FLAGS(sym) |= SF_BOUND;
 }
 
 static L eval_let(L form, L env, L fenv, int seq)
@@ -1042,7 +1042,7 @@ static L eval_flet(L form, L env, L fenv, int labels)
 	}
 	if (labels)
 		for (; CONSP(cells); cells = CDR(cells))
-			CAR(cells)->u.fn.fenv = newfenv;
+			FN_FENV(CAR(cells)) = newfenv;
 	return eval_body(parse_body(body, NULL, NULL), env, newfenv);
 }
 
@@ -1094,28 +1094,28 @@ static L values_of(L form, L env, L fenv)
 L eval(L form, L env, L fenv)
 {
 	L op, save;
-	if (form->kind == K_SYM) {
+	if (KIND(form) == K_SYM) {
 		L c;
 		mv_set = 0;
-		if (form->u.s.name[0] == ':' || form == NIL || form == T)
-			return form->u.s.value;
+		if (SYM_NAME(form)[0] == ':' || form == NIL || form == T)
+			return SYM_VALUE(form);
 		c = env_lookup_cell(env, form);
 		if (c)
 			return CDR(c);
-		if (form->u.s.flags & SF_BOUND)
-			return form->u.s.value;
+		if (SYM_FLAGS(form) & SF_BOUND)
+			return SYM_VALUE(form);
 		ctil_error(form, "unbound variable");
 	}
-	if (form->kind != K_CONS) {
+	if (KIND(form) != K_CONS) {
 		mv_set = 0;
 		return form;
 	}
 	save = ctil_cur_form;
-	if (form->line)
+	if (OBJ_LINE(form))
 		ctil_cur_form = form;
 	op = CAR(form);
 	mv_set = 0;
-	if (SYMBOLP(op) && (op->u.s.flags & SF_SPECOP)) {
+	if (SYMBOLP(op) && (SYM_FLAGS(op) & SF_SPECOP)) {
 		L r = NIL;
 		if (op == S_QUOTE)
 			r = car(CDR(form));
@@ -1202,14 +1202,14 @@ L eval(L form, L env, L fenv)
 			L bname = SYMBOLP(car(CDR(form))) ? car(CDR(form)) : car(CDR(car(CDR(form))));
 			L clo = mk_closure(name, car(CDR(CDR(form))),
 					   append2(decls, list1(cons(S_BLOCK, cons(bname, body)))), env, fenv);
-			name->u.s.fn = clo;
-			name->u.s.flags = (name->u.s.flags | SF_FBOUND) & ~SF_MACRO;
+			SYM_FN(name) = clo;
+			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND) & ~SF_MACRO;
 			r = name;
 		} else if (op == S_DEFMACRO_) {
 			L name = car(CDR(form));
 			L clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))), env, fenv);
-			name->u.s.fn = clo;
-			name->u.s.flags |= SF_FBOUND | SF_MACRO;
+			SYM_FN(name) = clo;
+			SYM_FLAGS(name) |= SF_FBOUND | SF_MACRO;
 			r = name;
 		} else if (op == S_SYMBOL_MACROLET)
 			ctil_error(form, "SYMBOL-MACROLET is not supported");
@@ -1253,10 +1253,10 @@ L eval(L form, L env, L fenv)
 			L local = fenv_lookup(fenv, op);
 			if (local)
 				fn = local;
-			else if (op->u.s.flags & SF_FBOUND)
-				fn = op->u.s.fn;
+			else if (SYM_FLAGS(op) & SF_FBOUND)
+				fn = SYM_FN(op);
 			else
-				ctil_error(form, "undefined function %s", op->u.s.name);
+				ctil_error(form, "undefined function %s", SYM_NAME(op));
 		} else if (CONSP(op) && CAR(op) == S_LAMBDA)
 			fn = mk_closure(NIL, car(CDR(op)), CDR(CDR(op)), env, fenv);
 		else
@@ -1293,7 +1293,7 @@ L eval_null_env(L form)
  * one at a time, so IN-PACKAGE affects how the rest of the file reads. */
 void load_file(const char *path)
 {
-	L pk = intern("*PACKAGE*"), saved = pk->u.s.value;
+	L pk = intern("*PACKAGE*"), saved = SYM_VALUE(pk);
 	FILE *f = fopen(path, "rb");
 	char *buf;
 	long sz;
@@ -1316,22 +1316,22 @@ void load_file(const char *path)
 	while (read_form(&r, &x))
 		eval_toplevel(x);
 	free(buf);
-	pk->u.s.value = saved;
+	SYM_VALUE(pk) = saved;
 }
 
 static L specop(const char *name)
 {
 	L s = intern(name);
-	s->u.s.flags |= SF_SPECOP;
+	SYM_FLAGS(s) |= SF_SPECOP;
 	return s;
 }
 
 void eval_init(void)
 {
-	S_QUOTE->u.s.flags |= SF_SPECOP;
-	S_FUNCTION->u.s.flags |= SF_SPECOP;
-	S_LAMBDA->u.s.flags |= SF_SPECOP;
-	S_QUASI->u.s.flags |= SF_SPECOP;
+	SYM_FLAGS(S_QUOTE) |= SF_SPECOP;
+	SYM_FLAGS(S_FUNCTION) |= SF_SPECOP;
+	SYM_FLAGS(S_LAMBDA) |= SF_SPECOP;
+	SYM_FLAGS(S_QUASI) |= SF_SPECOP;
 	S_IF = specop("IF");
 	S_PROGN = specop("PROGN");
 	S_LET = specop("LET");
@@ -1369,7 +1369,7 @@ void eval_init(void)
 
 /* used by builtins: mark a symbol special (defvar) */
 void mark_special(L sym);
-void mark_special(L sym) { sym->u.s.flags |= SF_SPECIAL; }
+void mark_special(L sym) { SYM_FLAGS(sym) |= SF_SPECIAL; }
 
 /* (%destructure-values lambda-list value vars) -> list of the vars' values
  * after binding value against a macro lambda list */
@@ -1381,7 +1381,7 @@ static L p_destructure_values(L args, L form)
 	L out = NIL, tail = NIL;
 	for (; CONSP(vars); vars = CDR(vars)) {
 		L c = env_lookup_cell(env, CAR(vars));
-		L v = c ? CDR(c) : CAR(vars)->u.s.value;
+		L v = c ? CDR(c) : SYM_VALUE(CAR(vars));
 		L cell = cons(v, NIL);
 		if (tail == NIL)
 			out = cell;

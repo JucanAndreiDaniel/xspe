@@ -152,6 +152,56 @@ struct obj {
 	} u;
 };
 
+/* Every field of an object is read and written through these, so that where an object's fields live (one
+ * struct per object now, one array per field and kind later) is this block alone. Each is an lvalue. */
+#define KIND(o) ((o)->kind)
+#define OBJ_GCMARK(o) ((o)->gcmark)
+#define OBJ_FILE(o) ((o)->file)
+#define OBJ_LINE(o) ((o)->line)
+#define CAR(x) ((x)->u.c.car)
+#define CDR(x) ((x)->u.c.cdr)
+#define SYM_NAME(o) ((o)->u.s.name)
+#define SYM_VALUE(o) ((o)->u.s.value)
+#define SYM_FN(o) ((o)->u.s.fn)
+#define SYM_PLIST(o) ((o)->u.s.plist)
+#define SYM_FLAGS(o) ((o)->u.s.flags)
+#define SYM_ID(o) ((o)->u.s.id)
+#define SYM_HOME(o) ((o)->u.s.home)
+#define INT_IV(o) ((o)->u.i)
+#define FLT_V(o) ((o)->u.f.v)
+#define FLT_DBL(o) ((o)->u.f.dbl)
+#define STR_P(o) ((o)->u.str.p)
+#define STR_N(o) ((o)->u.str.n)
+#define CHR_CODE(o) ((o)->u.ch)
+#define PRIM_NAME(o) ((o)->u.prim.name)
+#define PRIM_FN(o) ((o)->u.prim.fn)
+#define PRIM_MIN(o) ((o)->u.prim.min)
+#define PRIM_MAX(o) ((o)->u.prim.max)
+#define FN_NAME(o) ((o)->u.fn.name)
+#define FN_PARAMS(o) ((o)->u.fn.params)
+#define FN_BODY(o) ((o)->u.fn.body)
+#define FN_ENV(o) ((o)->u.fn.env)
+#define FN_FENV(o) ((o)->u.fn.fenv)
+#define FN_PKG(o) ((o)->u.fn.pkg)
+#define VEC_P(o) ((o)->u.vec.p)
+#define VEC_N(o) ((o)->u.vec.n)
+#define STRUCT_TYPE(o) ((o)->u.st.type)
+#define STRUCT_SLOTS(o) ((o)->u.st.slots)
+#define STRUCT_N(o) ((o)->u.st.n)
+#define HASH_KEYS(o) ((o)->u.h.keys)
+#define HASH_VALS(o) ((o)->u.h.vals)
+#define HASH_CAP(o) ((o)->u.h.cap)
+#define HASH_COUNT(o) ((o)->u.h.count)
+#define HASH_TOMBS(o) ((o)->u.h.tombs)
+#define HASH_TEST(o) ((o)->u.h.test)
+#define PKG_P(o) ((o)->u.pk.p)
+#define STREAM_F(o) ((o)->u.sm.f)
+#define STREAM_BUF(o) ((o)->u.sm.buf)
+#define STREAM_N(o) ((o)->u.sm.n)
+#define STREAM_CAP(o) ((o)->u.sm.cap)
+#define STREAM_POS(o) ((o)->u.sm.pos)
+#define STREAM_INPUT(o) ((o)->u.sm.input)
+
 extern L NIL, T;
 /* frequently used symbols */
 extern L S_QUOTE, S_QUASI, S_UNQUOTE, S_UNQUOTE_SPLICING, S_FUNCTION,
@@ -212,12 +262,12 @@ static inline L estk_cons(L a, L d)
 #ifdef CTIL_ASAN
 	ASAN_UNPOISON_MEMORY_REGION(c, sizeof *c);
 #endif
-	c->kind = K_CONS;
-	c->gcmark = 0;
-	c->file = 0;
-	c->line = 0;
-	c->u.c.car = a;
-	c->u.c.cdr = d;
+	KIND(c) = K_CONS;
+	OBJ_GCMARK(c) = 0;
+	OBJ_FILE(c) = 0;
+	OBJ_LINE(c) = 0;
+	CAR(c) = a;
+	CDR(c) = d;
 	return c;
 }
 L estk_copy(L x); /* X with every cons of the evaluator's stack it reaches copied to the heap */
@@ -275,12 +325,10 @@ L make_symbol(const char *name);     /* uninterned (gensym) */
 L mk_prim(const char *name, prim_fn fn, int min, int max);
 void defprim(const char *name, prim_fn fn, int min, int max);
 
-#define CAR(x) ((x)->u.c.car)
-#define CDR(x) ((x)->u.c.cdr)
-#define CONSP(x) ((x)->kind == K_CONS)
-#define SYMBOLP(x) ((x)->kind == K_SYM)
-#define INTP(x) ((x)->kind == K_INT)
-#define STRP(x) ((x)->kind == K_STR)
+#define CONSP(x) (KIND(x) == K_CONS)
+#define SYMBOLP(x) (KIND(x) == K_SYM)
+#define INTP(x) (KIND(x) == K_INT)
+#define STRP(x) (KIND(x) == K_STR)
 #define LISTP(x) ((x) == NIL || CONSP(x))
 
 L car(L x);

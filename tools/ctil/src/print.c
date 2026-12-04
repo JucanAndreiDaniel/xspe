@@ -125,27 +125,27 @@ static void fmt_float(sbuf *b, double v, int dbl)
 static void pr(sbuf *b, L x, int esc)
 {
 	char tmp[600];
-	switch (x->kind) {
+	switch (KIND(x)) {
 	case K_SYM:
 		if (!esc) {
-			const char *n = x->u.s.name;
+			const char *n = SYM_NAME(x);
 			sb_puts(b, n[0] == ':' && n[1] ? n + 1 : n);
 			break;
 		}
-		if (!x->u.s.home)
+		if (!SYM_HOME(x))
 			sb_puts(b, "#:");
-		else if (x->u.s.name[0] != ':') {
+		else if (SYM_NAME(x)[0] != ':') {
 			/* a package prefix unless the symbol is accessible here */
 			int st;
 			pkg *cp = cur_pkg();
-			const char *nm = x->u.s.name;
+			const char *nm = SYM_NAME(x);
 			if (pkg_find_symbol(cp, nm, strlen(nm), &st) != x) {
-				sb_puts(b, x->u.s.home->name);
-				sb_puts(b, (x->u.s.flags & SF_EXTERNAL) ? ":" : "::");
+				sb_puts(b, SYM_HOME(x)->name);
+				sb_puts(b, (SYM_FLAGS(x) & SF_EXTERNAL) ? ":" : "::");
 			}
 		}
-		if (sym_needs_bars(x->u.s.name)) {
-			const char *p = x->u.s.name;
+		if (sym_needs_bars(SYM_NAME(x))) {
+			const char *p = SYM_NAME(x);
 			if (*p == ':') {
 				sb_putc(b, ':');
 				p++;
@@ -158,31 +158,31 @@ static void pr(sbuf *b, L x, int esc)
 			}
 			sb_putc(b, '|');
 		} else
-			sb_puts(b, x->u.s.name);
+			sb_puts(b, SYM_NAME(x));
 		break;
 	case K_INT:
-		sb_puts(b, iv_to_str(x->u.i, 10, tmp));
+		sb_puts(b, iv_to_str(INT_IV(x), 10, tmp));
 		break;
 	case K_FLT:
-		fmt_float(b, x->u.f.v, x->u.f.dbl);
+		fmt_float(b, FLT_V(x), FLT_DBL(x));
 		break;
 	case K_STR:
 		if (esc) {
 			size_t i;
 			sb_putc(b, '"');
-			for (i = 0; i < x->u.str.n; i++) {
-				char c = x->u.str.p[i];
+			for (i = 0; i < STR_N(x); i++) {
+				char c = STR_P(x)[i];
 				if (c == '"' || c == '\\')
 					sb_putc(b, '\\');
 				sb_putc(b, c);
 			}
 			sb_putc(b, '"');
 		} else
-			sb_putn(b, x->u.str.p, x->u.str.n);
+			sb_putn(b, STR_P(x), STR_N(x));
 		break;
 	case K_CHR:
 		if (esc) {
-			int c = x->u.ch;
+			int c = CHR_CODE(x);
 			sb_puts(b, "#\\");
 			if (c == ' ')
 				sb_puts(b, "Space");
@@ -197,7 +197,7 @@ static void pr(sbuf *b, L x, int esc)
 			else
 				sb_putc(b, (char)c);
 		} else
-			sb_putc(b, (char)x->u.ch);
+			sb_putc(b, (char)CHR_CODE(x));
 		break;
 	case K_CONS: {
 		L h = CAR(x);
@@ -231,37 +231,37 @@ static void pr(sbuf *b, L x, int esc)
 	case K_VEC: {
 		size_t i;
 		sb_puts(b, "#(");
-		for (i = 0; i < x->u.vec.n; i++) {
+		for (i = 0; i < VEC_N(x); i++) {
 			if (i)
 				sb_putc(b, ' ');
-			pr(b, x->u.vec.p[i], esc);
+			pr(b, VEC_P(x)[i], esc);
 		}
 		sb_putc(b, ')');
 		break;
 	}
 	case K_PKG:
 		sb_puts(b, "#<PACKAGE ");
-		sb_puts(b, x->u.pk.p->name);
+		sb_puts(b, PKG_P(x)->name);
 		sb_puts(b, ">");
 		break;
 	case K_PRIM:
-		snprintf(tmp, sizeof tmp, "#<FUNCTION %s>", x->u.prim.name);
+		snprintf(tmp, sizeof tmp, "#<FUNCTION %s>", PRIM_NAME(x));
 		sb_puts(b, tmp);
 		break;
 	case K_FN:
 		sb_puts(b, "#<FUNCTION ");
-		pr(b, x->u.fn.name ? x->u.fn.name : intern("LAMBDA"), esc);
+		pr(b, FN_NAME(x) ? FN_NAME(x) : intern("LAMBDA"), esc);
 		sb_putc(b, '>');
 		break;
 	case K_STRUCT: {
 		size_t i;
-		L names = x->u.st.type->u.s.plist;
+		L names = SYM_PLIST(STRUCT_TYPE(x));
 		(void)names;
 		sb_puts(b, "#S(");
-		pr(b, x->u.st.type, esc);
-		for (i = 0; i < x->u.st.n; i++) {
+		pr(b, STRUCT_TYPE(x), esc);
+		for (i = 0; i < STRUCT_N(x); i++) {
 			sb_putc(b, ' ');
-			pr(b, x->u.st.slots[i], esc);
+			pr(b, STRUCT_SLOTS(x)[i], esc);
 		}
 		sb_putc(b, ')');
 		break;

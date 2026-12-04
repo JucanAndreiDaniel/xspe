@@ -30,11 +30,11 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 static void rerr(reader *r, const char *msg)
 {
 	static struct obj where;
-	where.kind = K_CONS;
-	where.file = (unsigned short)r->file;
-	where.line = r->line;
-	where.u.c.car = NULL;
-	where.u.c.cdr = NIL;
+	KIND(&where) = K_CONS;
+	OBJ_FILE(&where) = (unsigned short)r->file;
+	OBJ_LINE(&where) = r->line;
+	CAR(&where) = NULL;
+	CDR(&where) = NIL;
 	ctil_error(&where, "read error: %s", msg);
 }
 
@@ -97,8 +97,8 @@ static void skip_ws(reader *r)
 static L located(reader *r, L x, unsigned line)
 {
 	if (CONSP(x)) {
-		x->file = (unsigned short)r->file;
-		x->line = line;
+		OBJ_FILE(x) = (unsigned short)r->file;
+		OBJ_LINE(x) = line;
 	}
 	return x;
 }
@@ -292,7 +292,7 @@ static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 		if (dbl || p == pkg_cl) /* every COMMON-LISP symbol is external */
 			return pkg_intern(p, rest, strlen(rest));
 		sym = pkg_find_symbol(p, rest, strlen(rest), &st);
-		if (!sym || (st != 2 && !(sym->u.s.flags & SF_EXTERNAL))) {
+		if (!sym || (st != 2 && !(SYM_FLAGS(sym) & SF_EXTERNAL))) {
 			char msg[600];
 			snprintf(msg, sizeof msg, "symbol %s is not external in package %s", rest, p->name);
 			rerr(r, msg);
@@ -308,7 +308,7 @@ static int feature_true(L e)
 {
 	if (SYMBOLP(e)) {
 		L f;
-		const char *nm = e->u.s.name;
+		const char *nm = SYM_NAME(e);
 		L kw = nm[0] == ':' ? e : NULL;
 		if (!kw) {
 			char tmp[256];
@@ -322,7 +322,7 @@ static int feature_true(L e)
 	}
 	if (CONSP(e)) {
 		L op = CAR(e), a;
-		const char *nm = SYMBOLP(op) ? op->u.s.name : "";
+		const char *nm = SYMBOLP(op) ? SYM_NAME(op) : "";
 		if (nm[0] == ':')
 			nm++;
 		if (!strcmp(nm, "NOT"))
@@ -378,8 +378,8 @@ static L read_list(reader *r, int close)
 			continue; /* a #+/#- that skipped its form */
 		{
 			L cell = cons(x, NIL);
-			cell->file = (unsigned short)r->file;
-			cell->line = r->line;
+			OBJ_FILE(cell) = (unsigned short)r->file;
+			OBJ_LINE(cell) = r->line;
 			if (tail == NIL)
 				head = cell;
 			else
@@ -449,7 +449,7 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 		int n = list_length(l), i;
 		L v = mk_vec((size_t)n, NIL);
 		for (i = 0; i < n; i++, l = CDR(l))
-			v->u.vec.p[i] = CAR(l);
+			VEC_P(v)[i] = CAR(l);
 		*out = v;
 		return 1;
 	}

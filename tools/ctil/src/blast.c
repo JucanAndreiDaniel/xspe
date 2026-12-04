@@ -68,9 +68,9 @@ static int nargs(L args, L *a, int n)
 
 static int int_of(L x, int64_t *v)
 {
-	if (!INTP(x) || !iv_fits_i64(x->u.i))
+	if (!INTP(x) || !iv_fits_i64(INT_IV(x)))
 		return 0;
-	*v = iv_to_i64(x->u.i);
+	*v = iv_to_i64(INT_IV(x));
 	return 1;
 }
 
@@ -91,7 +91,7 @@ static int lit_of(L x, lit *l)
 	return 1;
 }
 
-static int vec_of(L x) { return x->kind == K_VEC && x->u.vec.n >= 1; }
+static int vec_of(L x) { return KIND(x) == K_VEC && VEC_N(x) >= 1; }
 
 /* V's literals: 0 when V is not a vector of literals of the graph */
 static int lits_of(L v, struct bv *out)
@@ -100,9 +100,9 @@ static int lits_of(L v, struct bv *out)
 	out->b = NULL;
 	if (!vec_of(v))
 		return 0;
-	*out = bv_new(v->u.vec.n);
+	*out = bv_new(VEC_N(v));
 	for (i = 0; i < out->n; i++)
-		if (!lit_of(v->u.vec.p[i], &out->b[i])) {
+		if (!lit_of(VEC_P(v)[i], &out->b[i])) {
 			free(out->b);
 			out->b = NULL;
 			return 0;
@@ -116,7 +116,7 @@ static L vec_from(struct bv v)
 	L o = mk_vec(v.n, mk_int64(0));
 	size_t i;
 	for (i = 0; i < v.n; i++)
-		o->u.vec.p[i] = mk_int64((int64_t)v.b[i]);
+		VEC_P(o)[i] = mk_int64((int64_t)v.b[i]);
 	free(v.b);
 	return o;
 }
@@ -239,7 +239,7 @@ NATIVE(blast_native_bit)
 	(void)form;
 	if (!nargs(args, a, 2) || !vec_of(a[0]) || !int_of(a[1], &i) || i < 0)
 		return apply_lisp(fn, args);
-	return a[0]->u.vec.p[(uint64_t)i < a[0]->u.vec.n ? (size_t)i : a[0]->u.vec.n - 1];
+	return VEC_P(a[0])[(uint64_t)i < VEC_N(a[0]) ? (size_t)i : VEC_N(a[0]) - 1];
 }
 
 /* (bv-const k) */
@@ -249,7 +249,7 @@ NATIVE(blast_native_const)
 	(void)form;
 	if (!nargs(args, a, 1) || !INTP(a[0]))
 		return apply_lisp(fn, args);
-	return vec_from(c_const(a[0]->u.i));
+	return vec_from(c_const(INT_IV(a[0])));
 }
 
 /* (bv-trim v): V itself when no top bit repeats the one below it */
@@ -261,14 +261,14 @@ NATIVE(blast_native_trim)
 	if (!nargs(args, a, 1) || !vec_of(a[0]))
 		return apply_lisp(fn, args);
 	v = a[0];
-	n = v->u.vec.n;
-	while (n > 1 && eql(v->u.vec.p[n - 1], v->u.vec.p[n - 2]))
+	n = VEC_N(v);
+	while (n > 1 && eql(VEC_P(v)[n - 1], VEC_P(v)[n - 2]))
 		n--;
-	if (n == v->u.vec.n)
+	if (n == VEC_N(v))
 		return v;
 	o = mk_vec(n, mk_int64(0));
 	for (i = 0; i < n; i++)
-		o->u.vec.p[i] = v->u.vec.p[i];
+		VEC_P(o)[i] = VEC_P(v)[i];
 	return o;
 }
 
@@ -278,17 +278,17 @@ NATIVE(blast_native_before)
 	L a[2];
 	size_t i;
 	(void)form;
-	if (!nargs(args, a, 2) || a[0]->kind != K_VEC || a[1]->kind != K_VEC)
+	if (!nargs(args, a, 2) || KIND(a[0]) != K_VEC || KIND(a[1]) != K_VEC)
 		return apply_lisp(fn, args);
-	if (a[0]->u.vec.n != a[1]->u.vec.n)
-		return BOOL(a[0]->u.vec.n < a[1]->u.vec.n);
-	for (i = 0; i < a[0]->u.vec.n; i++) {
-		L x = a[0]->u.vec.p[i], y = a[1]->u.vec.p[i];
+	if (VEC_N(a[0]) != VEC_N(a[1]))
+		return BOOL(VEC_N(a[0]) < VEC_N(a[1]));
+	for (i = 0; i < VEC_N(a[0]); i++) {
+		L x = VEC_P(a[0])[i], y = VEC_P(a[1])[i];
 		if (eql(x, y))
 			continue;
 		if (!INTP(x) || !INTP(y))
 			return apply_lisp(fn, args);
-		return BOOL(iv_cmp(x->u.i, y->u.i) < 0);
+		return BOOL(iv_cmp(INT_IV(x), INT_IV(y)) < 0);
 	}
 	return NIL;
 }
@@ -299,11 +299,11 @@ NATIVE(blast_native_unsigned)
 	L a[1], o;
 	size_t i;
 	(void)form;
-	if (!nargs(args, a, 1) || a[0]->kind != K_VEC)
+	if (!nargs(args, a, 1) || KIND(a[0]) != K_VEC)
 		return apply_lisp(fn, args);
-	o = mk_vec(a[0]->u.vec.n + 1, mk_int64(0));
-	for (i = 0; i < a[0]->u.vec.n; i++)
-		o->u.vec.p[i] = a[0]->u.vec.p[i];
+	o = mk_vec(VEC_N(a[0]) + 1, mk_int64(0));
+	for (i = 0; i < VEC_N(a[0]); i++)
+		VEC_P(o)[i] = VEC_P(a[0])[i];
 	return o;
 }
 
@@ -332,7 +332,7 @@ NATIVE(blast_native_low)
 		return apply_lisp(fn, args);
 	o = mk_vec((size_t)n + 1, mk_int64(0));
 	for (i = 0; i < n; i++)
-		o->u.vec.p[i] = a[0]->u.vec.p[(uint64_t)i < a[0]->u.vec.n ? (size_t)i : a[0]->u.vec.n - 1];
+		VEC_P(o)[i] = VEC_P(a[0])[(uint64_t)i < VEC_N(a[0]) ? (size_t)i : VEC_N(a[0]) - 1];
 	return o;
 }
 
@@ -346,7 +346,7 @@ NATIVE(blast_native_sext)
 		return apply_lisp(fn, args);
 	o = mk_vec((size_t)n, mk_int64(0));
 	for (i = 0; i < n; i++)
-		o->u.vec.p[i] = a[0]->u.vec.p[(uint64_t)i < a[0]->u.vec.n ? (size_t)i : a[0]->u.vec.n - 1];
+		VEC_P(o)[i] = VEC_P(a[0])[(uint64_t)i < VEC_N(a[0]) ? (size_t)i : VEC_N(a[0]) - 1];
 	return o;
 }
 
@@ -379,13 +379,13 @@ NATIVE(blast_native_logic)
 	for (i = 0; i < 3; i++) {
 		if (!syms[i]) {
 			int st = 0;
-			L p = fn->u.fn.pkg;
-			L s = p && p->kind == K_PKG ? pkg_find_symbol(p->u.pk.p, gates[i], strlen(gates[i]), &st) : NULL;
+			L p = FN_PKG(fn);
+			L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), gates[i], strlen(gates[i]), &st) : NULL;
 			if (!s || !st)
 				return apply_lisp(fn, args);
 			syms[i] = s;
 		}
-		if ((syms[i]->u.s.flags & SF_FBOUND) && syms[i]->u.s.fn == a[0])
+		if ((SYM_FLAGS(syms[i]) & SF_FBOUND) && SYM_FN(syms[i]) == a[0])
 			op = (int)i;
 	}
 	if (op < 0 || !lits_of(a[1], &x))
@@ -573,10 +573,10 @@ NATIVE(blast_native_shl_const)
 	if (has && k >= need)
 		return mk_vec(1, mk_int64(0));
 	v = a[0];
-	n = width(v->u.vec.n + (size_t)k, has, need);
+	n = width(VEC_N(v) + (size_t)k, has, need);
 	o = mk_vec(n, mk_int64(0));
 	for (i = (size_t)k; i < n; i++)
-		o->u.vec.p[i] = v->u.vec.p[i - (size_t)k < v->u.vec.n ? i - (size_t)k : v->u.vec.n - 1];
+		VEC_P(o)[i] = VEC_P(v)[i - (size_t)k < VEC_N(v) ? i - (size_t)k : VEC_N(v) - 1];
 	return o;
 }
 
@@ -590,10 +590,10 @@ NATIVE(blast_native_shr_const)
 	if (!nargs(args, a, 2) || !vec_of(a[0]) || !int_of(a[1], &k) || k < 0 || k > 1 << 20)
 		return apply_lisp(fn, args);
 	v = a[0];
-	n = v->u.vec.n > (size_t)k + 1 ? v->u.vec.n - (size_t)k : 1;
+	n = VEC_N(v) > (size_t)k + 1 ? VEC_N(v) - (size_t)k : 1;
 	o = mk_vec(n, mk_int64(0));
 	for (i = 0; i < n; i++)
-		o->u.vec.p[i] = v->u.vec.p[i + (size_t)k < v->u.vec.n ? i + (size_t)k : v->u.vec.n - 1];
+		VEC_P(o)[i] = VEC_P(v)[i + (size_t)k < VEC_N(v) ? i + (size_t)k : VEC_N(v) - 1];
 	return o;
 }
 
@@ -733,12 +733,12 @@ NATIVE(blast_native_lits_equal)
 	L a[2];
 	size_t i;
 	(void)form;
-	if (!nargs(args, a, 2) || a[0]->kind != K_VEC || a[1]->kind != K_VEC)
+	if (!nargs(args, a, 2) || KIND(a[0]) != K_VEC || KIND(a[1]) != K_VEC)
 		return apply_lisp(fn, args);
-	if (a[0]->u.vec.n != a[1]->u.vec.n)
+	if (VEC_N(a[0]) != VEC_N(a[1]))
 		return NIL;
-	for (i = 0; i < a[0]->u.vec.n; i++)
-		if (!eql(a[0]->u.vec.p[i], a[1]->u.vec.p[i]))
+	for (i = 0; i < VEC_N(a[0]); i++)
+		if (!eql(VEC_P(a[0])[i], VEC_P(a[1])[i]))
 			return NIL;
 	return T;
 }

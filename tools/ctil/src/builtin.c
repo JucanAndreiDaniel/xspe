@@ -31,7 +31,7 @@ static iv int_arg(L x, L form)
 {
 	if (!INTP(x))
 		type_err(x, "an integer", form);
-	return x->u.i;
+	return INT_IV(x);
 }
 
 static int small_int(L x, L form)
@@ -51,24 +51,24 @@ static L chk_ovf(iv v, int ovf, L form)
 
 static double flt_val(L x, L form)
 {
-	if (x->kind == K_FLT)
-		return x->u.f.v;
+	if (KIND(x) == K_FLT)
+		return FLT_V(x);
 	if (INTP(x))
-		return iv_to_double(x->u.i);
+		return iv_to_double(INT_IV(x));
 	type_err(x, "a number", form);
 }
 
-static int numberp(L x) { return x->kind == K_INT || x->kind == K_FLT; }
+static int numberp(L x) { return KIND(x) == K_INT || KIND(x) == K_FLT; }
 
 static const char *str_arg(L x, L form)
 {
 	if (STRP(x))
-		return x->u.str.p;
+		return STR_P(x);
 	if (SYMBOLP(x))
-		return x->u.s.name[0] == ':' && x->u.s.name[1] ? x->u.s.name + 1 : x->u.s.name;
-	if (x->kind == K_CHR) {
+		return SYM_NAME(x)[0] == ':' && SYM_NAME(x)[1] ? SYM_NAME(x) + 1 : SYM_NAME(x);
+	if (KIND(x) == K_CHR) {
 		static char b[2];
-		b[0] = (char)x->u.ch;
+		b[0] = (char)CHR_CODE(x);
 		b[1] = 0;
 		return b;
 	}
@@ -83,14 +83,14 @@ static L arith2(int op, L a, L b, L form)
 {
 	if (INTP(a) && INTP(b)) {
 		int ovf = 0;
-		iv r = op == OP_ADD ? iv_add(a->u.i, b->u.i, &ovf)
-			 : op == OP_SUB ? iv_sub(a->u.i, b->u.i, &ovf)
-					: iv_mul(a->u.i, b->u.i, &ovf);
+		iv r = op == OP_ADD ? iv_add(INT_IV(a), INT_IV(b), &ovf)
+			 : op == OP_SUB ? iv_sub(INT_IV(a), INT_IV(b), &ovf)
+					: iv_mul(INT_IV(a), INT_IV(b), &ovf);
 		return chk_ovf(r, ovf, form);
 	}
 	{
 		double x = flt_val(a, form), y = flt_val(b, form), r;
-		int dbl = (a->kind == K_FLT && a->u.f.dbl) || (b->kind == K_FLT && b->u.f.dbl);
+		int dbl = (KIND(a) == K_FLT && FLT_DBL(a)) || (KIND(b) == K_FLT && FLT_DBL(b));
 		r = op == OP_ADD ? x + y : op == OP_SUB ? x - y : x * y;
 		if (!dbl)
 			r = (float)r;
@@ -118,8 +118,8 @@ DEF(p_sub)
 {
 	L r = A0;
 	if (CDR(args) == NIL) {
-		if (r->kind == K_FLT) /* negation, not 0 - x: (- 0.0) is -0.0 */
-			return mk_flt(-r->u.f.v, r->u.f.dbl);
+		if (KIND(r) == K_FLT) /* negation, not 0 - x: (- 0.0) is -0.0 */
+			return mk_flt(-FLT_V(r), FLT_DBL(r));
 		return arith2(OP_SUB, mk_int64(0), r, form);
 	}
 	for (args = CDR(args); CONSP(args); args = CDR(args))
@@ -137,14 +137,14 @@ DEF(p_div)
 		if (INTP(r) && INTP(b)) {
 			iv rem;
 			int ovf = 0;
-			iv q = iv_div(r->u.i, b->u.i, 0, &rem, &ovf);
+			iv q = iv_div(INT_IV(r), INT_IV(b), 0, &rem, &ovf);
 			if (ovf)
 				ctil_error(form, "division by zero");
 			if (iv_sign(rem))
 				ctil_error(form, "/ would make a ratio (not supported); use FLOOR or TRUNCATE");
 			r = mk_int(q);
 		} else {
-			int dbl = (r->kind == K_FLT && r->u.f.dbl) || (b->kind == K_FLT && b->u.f.dbl);
+			int dbl = (KIND(r) == K_FLT && FLT_DBL(r)) || (KIND(b) == K_FLT && FLT_DBL(b));
 			double v = flt_val(r, form) / flt_val(b, form);
 			r = mk_flt(dbl ? v : (float)v, dbl);
 		}
@@ -155,7 +155,7 @@ DEF(p_div)
 static int num_cmp(L a, L b, L form)
 {
 	if (INTP(a) && INTP(b))
-		return iv_cmp(a->u.i, b->u.i);
+		return iv_cmp(INT_IV(a), INT_IV(b));
 	{
 		double x = flt_val(a, form), y = flt_val(b, form);
 		return x < y ? -1 : x > y ? 1 : x == y ? 0 : 2; /* 2: unordered (a NaN) */
@@ -214,24 +214,24 @@ static L divide(L args, L form, int mode)
 	L a = A0, b = CDR(args) != NIL ? A1 : mk_int64(1);
 	if (INTP(a) && INTP(b)) {
 		int ovf = 0;
-		iv rem, q = iv_div(a->u.i, b->u.i, mode == 0, &rem, &ovf);
-		if (iv_sign(b->u.i) == 0)
+		iv rem, q = iv_div(INT_IV(a), INT_IV(b), mode == 0, &rem, &ovf);
+		if (iv_sign(INT_IV(b)) == 0)
 			ctil_error(form, "division by zero");
-		if (mode == 2 && iv_sign(rem) && iv_negp(rem) == iv_negp(b->u.i)) {
+		if (mode == 2 && iv_sign(rem) && iv_negp(rem) == iv_negp(INT_IV(b))) {
 			/* ceiling from truncate */
 			q = iv_add(q, iv_from_i64(1), &ovf);
-			rem = iv_sub(rem, b->u.i, &ovf);
+			rem = iv_sub(rem, INT_IV(b), &ovf);
 		}
 		if (mode == 3) { /* round to even */
 			iv r2, babs, rabs;
 			int o2 = 0;
-			q = iv_div(a->u.i, b->u.i, 1, &rem, &ovf);
+			q = iv_div(INT_IV(a), INT_IV(b), 1, &rem, &ovf);
 			r2 = iv_shl(rem, 1, &o2);
-			babs = iv_negp(b->u.i) ? iv_neg(b->u.i, &o2) : b->u.i;
+			babs = iv_negp(INT_IV(b)) ? iv_neg(INT_IV(b), &o2) : INT_IV(b);
 			rabs = iv_negp(r2) ? iv_neg(r2, &o2) : r2;
 			if (iv_cmp(rabs, babs) > 0 || (iv_cmp(rabs, babs) == 0 && (iv_lo(q) & 1))) {
 				q = iv_add(q, iv_from_i64(1), &ovf);
-				rem = iv_sub(rem, b->u.i, &ovf);
+				rem = iv_sub(rem, INT_IV(b), &ovf);
 			}
 		}
 		return call_values(list2(chk_ovf(q, ovf, form), mk_int(rem)));
@@ -241,7 +241,7 @@ static L divide(L args, L form, int mode)
 		double qq = x / y;
 		q = mode == 0 ? floor(qq) : mode == 1 ? trunc(qq) : mode == 2 ? ceil(qq) : nearbyint(qq);
 		{
-			int dbl = (a->kind == K_FLT && a->u.f.dbl) || (b->kind == K_FLT && b->u.f.dbl);
+			int dbl = (KIND(a) == K_FLT && FLT_DBL(a)) || (KIND(b) == K_FLT && FLT_DBL(b));
 			iv qi;
 			if (fabs(q) < 9.2e18)
 				qi = iv_from_i64((int64_t)q);
@@ -273,23 +273,23 @@ DEF(p_abs)
 {
 	if (INTP(A0)) {
 		int ovf = 0;
-		return iv_negp(A0->u.i) ? chk_ovf(iv_neg(A0->u.i, &ovf), ovf, form) : A0;
+		return iv_negp(INT_IV(A0)) ? chk_ovf(iv_neg(INT_IV(A0), &ovf), ovf, form) : A0;
 	}
-	return mk_flt(fabs(flt_val(A0, form)), A0->u.f.dbl);
+	return mk_flt(fabs(flt_val(A0, form)), FLT_DBL(A0));
 }
 
 DEF(p_expt)
 {
 	L b = A0, e = A1;
-	if (INTP(b) && INTP(e) && iv_sign(e->u.i) >= 0) {
-		int64_t n = iv_to_i64(e->u.i);
+	if (INTP(b) && INTP(e) && iv_sign(INT_IV(e)) >= 0) {
+		int64_t n = iv_to_i64(INT_IV(e));
 		L r = mk_int64(1);
 		while (n-- > 0)
 			r = arith2(OP_MUL, r, b, form);
 		return r;
 	}
 	{
-		int dbl = (b->kind == K_FLT && b->u.f.dbl) || (e->kind == K_FLT && e->u.f.dbl);
+		int dbl = (KIND(b) == K_FLT && FLT_DBL(b)) || (KIND(e) == K_FLT && FLT_DBL(e));
 		double v = pow(flt_val(b, form), flt_val(e, form));
 		return mk_flt(dbl ? v : (float)v, dbl);
 	}
@@ -297,7 +297,7 @@ DEF(p_expt)
 
 DEF(p_sqrt)
 {
-	int dbl = A0->kind == K_FLT && A0->u.f.dbl;
+	int dbl = KIND(A0) == K_FLT && FLT_DBL(A0);
 	double v = sqrt(flt_val(A0, form));
 	return mk_flt(dbl ? v : (float)v, dbl);
 }
@@ -306,7 +306,7 @@ DEF(p_sqrt)
    negative LOG or SQRT argument gives a NaN, as the C the lowering emits) */
 static L flt_fn(L args, L form, double (*f)(double))
 {
-	int dbl = A0->kind == K_FLT && A0->u.f.dbl;
+	int dbl = KIND(A0) == K_FLT && FLT_DBL(A0);
 	double v = f(flt_val(A0, form));
 	return mk_flt(dbl ? v : (float)v, dbl);
 }
@@ -319,13 +319,13 @@ DEF(p_acos) { return flt_fn(args, form, acos); }
 /* (atan y) or (atan y x), the angle of the point (x, y) */
 DEF(p_atan)
 {
-	int dbl = (A0->kind == K_FLT && A0->u.f.dbl) || (CDR(args) != NIL && A1->kind == K_FLT && A1->u.f.dbl);
+	int dbl = (KIND(A0) == K_FLT && FLT_DBL(A0)) || (CDR(args) != NIL && KIND(A1) == K_FLT && FLT_DBL(A1));
 	double v = CDR(args) == NIL ? atan(flt_val(A0, form)) : atan2(flt_val(A0, form), flt_val(A1, form));
 	return mk_flt(dbl ? v : (float)v, dbl);
 }
 DEF(p_log)
 {
-	int dbl = (A0->kind == K_FLT && A0->u.f.dbl) || (CDR(args) != NIL && A1->kind == K_FLT && A1->u.f.dbl);
+	int dbl = (KIND(A0) == K_FLT && FLT_DBL(A0)) || (CDR(args) != NIL && KIND(A1) == K_FLT && FLT_DBL(A1));
 	double x = flt_val(A0, form), v;
 	if (CDR(args) == NIL)
 		v = log(x);
@@ -340,8 +340,8 @@ DEF(p_float)
 {
 	int dbl = 0;
 	if (CDR(args) != NIL)
-		dbl = A1->kind == K_FLT && A1->u.f.dbl;
-	else if (A0->kind == K_FLT)
+		dbl = KIND(A1) == K_FLT && FLT_DBL(A1);
+	else if (KIND(A0) == K_FLT)
 		return A0;
 	{
 		double v = flt_val(A0, form);
@@ -353,14 +353,14 @@ DEF(p_float_bits)
 {
 	/* (%float-bits x) -> IEEE bits of a single or double float */
 	L x = A0;
-	if (x->kind != K_FLT)
+	if (KIND(x) != K_FLT)
 		type_err(x, "a float", form);
-	if (x->u.f.dbl) {
+	if (FLT_DBL(x)) {
 		uint64_t u;
-		memcpy(&u, &x->u.f.v, 8);
+		memcpy(&u, &FLT_V(x), 8);
 		return mk_int(iv_from_u64(u));
 	} else {
-		float f = (float)x->u.f.v;
+		float f = (float)FLT_V(x);
 		uint32_t u;
 		memcpy(&u, &f, 4);
 		return mk_int(iv_from_u64(u));
@@ -460,14 +460,14 @@ int eql(L a, L b)
 {
 	if (a == b)
 		return 1;
-	if (a->kind != b->kind)
+	if (KIND(a) != KIND(b))
 		return 0;
-	if (a->kind == K_INT)
-		return iv_eq(a->u.i, b->u.i);
-	if (a->kind == K_FLT)
-		return a->u.f.dbl == b->u.f.dbl && a->u.f.v == b->u.f.v;
-	if (a->kind == K_CHR)
-		return a->u.ch == b->u.ch;
+	if (KIND(a) == K_INT)
+		return iv_eq(INT_IV(a), INT_IV(b));
+	if (KIND(a) == K_FLT)
+		return FLT_DBL(a) == FLT_DBL(b) && FLT_V(a) == FLT_V(b);
+	if (KIND(a) == K_CHR)
+		return CHR_CODE(a) == CHR_CODE(b);
 	return 0;
 }
 
@@ -480,7 +480,7 @@ int equal(L a, L b)
 		b = CDR(b);
 	}
 	if (STRP(a) && STRP(b))
-		return a->u.str.n == b->u.str.n && !memcmp(a->u.str.p, b->u.str.p, a->u.str.n);
+		return STR_N(a) == STR_N(b) && !memcmp(STR_P(a), STR_P(b), STR_N(a));
 	return eql(a, b);
 }
 
@@ -488,10 +488,10 @@ static int equalp(L a, L b)
 {
 	if (STRP(a) && STRP(b)) {
 		size_t i;
-		if (a->u.str.n != b->u.str.n)
+		if (STR_N(a) != STR_N(b))
 			return 0;
-		for (i = 0; i < a->u.str.n; i++)
-			if (toupper((unsigned char)a->u.str.p[i]) != toupper((unsigned char)b->u.str.p[i]))
+		for (i = 0; i < STR_N(a); i++)
+			if (toupper((unsigned char)STR_P(a)[i]) != toupper((unsigned char)STR_P(b)[i]))
 				return 0;
 		return 1;
 	}
@@ -499,20 +499,20 @@ static int equalp(L a, L b)
 		return num_cmp(a, b, NULL) == 0;
 	if (CONSP(a) && CONSP(b))
 		return equalp(CAR(a), CAR(b)) && equalp(CDR(a), CDR(b));
-	if (a->kind == K_VEC && b->kind == K_VEC) {
+	if (KIND(a) == K_VEC && KIND(b) == K_VEC) {
 		size_t i;
-		if (a->u.vec.n != b->u.vec.n)
+		if (VEC_N(a) != VEC_N(b))
 			return 0;
-		for (i = 0; i < a->u.vec.n; i++)
-			if (!equalp(a->u.vec.p[i], b->u.vec.p[i]))
+		for (i = 0; i < VEC_N(a); i++)
+			if (!equalp(VEC_P(a)[i], VEC_P(b)[i]))
 				return 0;
 		return 1;
 	}
 	return eql(a, b);
 }
 
-DEF(p_eq) { return BOOL(A0 == A1 || (INTP(A0) && INTP(A1) && iv_eq(A0->u.i, A1->u.i)) ||
-		       (A0->kind == K_CHR && A1->kind == K_CHR && A0->u.ch == A1->u.ch)); }
+DEF(p_eq) { return BOOL(A0 == A1 || (INTP(A0) && INTP(A1) && iv_eq(INT_IV(A0), INT_IV(A1))) ||
+		       (KIND(A0) == K_CHR && KIND(A1) == K_CHR && CHR_CODE(A0) == CHR_CODE(A1))); }
 DEF(p_eql) { return BOOL(eql(A0, A1)); }
 DEF(p_equal) { return BOOL(equal(A0, A1)); }
 DEF(p_equalp) { return BOOL(equalp(A0, A1)); }
@@ -528,11 +528,11 @@ DEF(p_keywordp) { return BOOL(is_keyword(A0)); }
 DEF(p_stringp) { return BOOL(STRP(A0)); }
 DEF(p_numberp) { return BOOL(numberp(A0)); }
 DEF(p_integerp) { return BOOL(INTP(A0)); }
-DEF(p_floatp) { return BOOL(A0->kind == K_FLT); }
-DEF(p_characterp) { return BOOL(A0->kind == K_CHR); }
-DEF(p_functionp) { return BOOL(A0->kind == K_FN || A0->kind == K_PRIM); }
-DEF(p_vectorp) { return BOOL(A0->kind == K_VEC || STRP(A0)); }
-DEF(p_hash_table_p) { return BOOL(A0->kind == K_HASH); }
+DEF(p_floatp) { return BOOL(KIND(A0) == K_FLT); }
+DEF(p_characterp) { return BOOL(KIND(A0) == K_CHR); }
+DEF(p_functionp) { return BOOL(KIND(A0) == K_FN || KIND(A0) == K_PRIM); }
+DEF(p_vectorp) { return BOOL(KIND(A0) == K_VEC || STRP(A0)); }
+DEF(p_hash_table_p) { return BOOL(KIND(A0) == K_HASH); }
 
 /* ---- lists ------------------------------------------------------------------ */
 
@@ -614,17 +614,17 @@ DEF(p_reverse)
 {
 	L r = NIL, x = A0;
 	if (STRP(x)) {
-		L s = mk_str(x->u.str.p, x->u.str.n);
-		size_t i, n = x->u.str.n;
+		L s = mk_str(STR_P(x), STR_N(x));
+		size_t i, n = STR_N(x);
 		for (i = 0; i < n; i++)
-			s->u.str.p[i] = x->u.str.p[n - 1 - i];
+			STR_P(s)[i] = STR_P(x)[n - 1 - i];
 		return s;
 	}
-	if (x->kind == K_VEC) {
-		L v = mk_vec(x->u.vec.n, NIL);
-		size_t i, n = x->u.vec.n;
+	if (KIND(x) == K_VEC) {
+		L v = mk_vec(VEC_N(x), NIL);
+		size_t i, n = VEC_N(x);
 		for (i = 0; i < n; i++)
-			v->u.vec.p[i] = x->u.vec.p[n - 1 - i];
+			VEC_P(v)[i] = VEC_P(x)[n - 1 - i];
 		return v;
 	}
 	for (; CONSP(x); x = CDR(x))
@@ -643,9 +643,9 @@ DEF(p_length)
 {
 	L x = A0;
 	if (STRP(x))
-		return mk_int64((int64_t)x->u.str.n);
-	if (x->kind == K_VEC)
-		return mk_int64((int64_t)x->u.vec.n);
+		return mk_int64((int64_t)STR_N(x));
+	if (KIND(x) == K_VEC)
+		return mk_int64((int64_t)VEC_N(x));
 	{
 		int n = list_length(x);
 		if (n < 0)
@@ -688,11 +688,11 @@ DEF(p_copy_tree)
 static L to_fn(L f, L form)
 {
 	if (SYMBOLP(f)) {
-		if (!(f->u.s.flags & SF_FBOUND) || (f->u.s.flags & SF_MACRO))
-			ctil_error(form, "undefined function %s", f->u.s.name);
-		return f->u.s.fn;
+		if (!(SYM_FLAGS(f) & SF_FBOUND) || (SYM_FLAGS(f) & SF_MACRO))
+			ctil_error(form, "undefined function %s", SYM_NAME(f));
+		return SYM_FN(f);
 	}
-	if (f->kind != K_FN && f->kind != K_PRIM)
+	if (KIND(f) != K_FN && KIND(f) != K_PRIM)
 		type_err(f, "a function", form);
 	return f;
 }
@@ -735,7 +735,7 @@ static int native_keys(L args, const char *const *names, L *vals, int n)
 		if (!CONSP(CDR(args)) || !SYMBOLP(k) || !is_keyword(k))
 			return 0;
 		for (i = 0; i < n; i++)
-			if (!strcmp(k->u.s.name + 1, names[i]))
+			if (!strcmp(SYM_NAME(k) + 1, names[i]))
 				break;
 		if (i == n)
 			return 0;
@@ -754,12 +754,12 @@ static int native_test(L test, L test_not, L a, L b)
 		return apply_fn(test_not, list2(a, b)) == NIL;
 	if (test == NIL)
 		return eql(a, b);
-	if (test->kind == K_PRIM && test->u.prim.fn == p_eql)
+	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_eql)
 		return eql(a, b);
-	if (test->kind == K_PRIM && test->u.prim.fn == p_eq)
-		return a == b || (INTP(a) && INTP(b) && iv_eq(a->u.i, b->u.i)) ||
-		       (a->kind == K_CHR && b->kind == K_CHR && a->u.ch == b->u.ch);
-	if (test->kind == K_PRIM && test->u.prim.fn == p_equal)
+	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_eq)
+		return a == b || (INTP(a) && INTP(b) && iv_eq(INT_IV(a), INT_IV(b))) ||
+		       (KIND(a) == K_CHR && KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
+	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_equal)
 		return equal(a, b);
 	return apply_fn(test, list2(a, b)) != NIL;
 }
@@ -767,7 +767,7 @@ static int native_test(L test, L test_not, L a, L b)
 /* KEY (the prelude's %KEY-FN) applied to X */
 static L native_key(L key, L x)
 {
-	if (key == NIL || (key->kind == K_PRIM && key->u.prim.fn == p_identity))
+	if (key == NIL || (KIND(key) == K_PRIM && PRIM_FN(key) == p_identity))
 		return x;
 	return apply_fn(key, list1(x));
 }
@@ -776,7 +776,7 @@ static L native_key(L key, L x)
 static L native_not_list(L x)
 {
 	L e = intern("ENDP");
-	return apply_lisp(e->u.s.fn, list1(x));
+	return apply_lisp(SYM_FN(e), list1(x));
 }
 
 static L native_endp(L fn, L args, L form)
@@ -842,7 +842,7 @@ static L native_find_if(L fn, L args, L form)
 	L kv[4], pred, l;
 	(void)form;
 	if (!CONSP(args) || !CONSP(CDR(args)) || !LISTP(CAR(CDR(args))) || !native_keys(CDR(CDR(args)), names, kv, 4) ||
-	    (kv[1] != NIL && !(INTP(kv[1]) && iv_sign(kv[1]->u.i) == 0)) || kv[2] != NIL || kv[3] != NIL)
+	    (kv[1] != NIL && !(INTP(kv[1]) && iv_sign(INT_IV(kv[1])) == 0)) || kv[2] != NIL || kv[3] != NIL)
 		return apply_lisp(fn, args);
 	pred = CAR(args);
 	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
@@ -933,17 +933,17 @@ DEF(p_native_eval)
 {
 	L sym = A0;
 	size_t i;
-	if (!SYMBOLP(sym) || !(sym->u.s.flags & SF_FBOUND) || sym->u.s.fn->kind != K_FN)
+	if (!SYMBOLP(sym) || !(SYM_FLAGS(sym) & SF_FBOUND) || KIND(SYM_FN(sym)) != K_FN)
 		ctil_error(form, "%%NATIVE-EVAL: %s is not a Lisp function", print_to_string(sym, 1));
 	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
-		if (!strcmp(natives[i].name, sym->u.s.name)) {
+		if (!strcmp(natives[i].name, SYM_NAME(sym))) {
 			if (!natives[i].def)
 				gc_root(&natives[i].def); /* kept, so that its address names no other function */
-			natives[i].def = sym->u.s.fn;
-			sym->u.s.flags |= SF_NATIVE;
+			natives[i].def = SYM_FN(sym);
+			SYM_FLAGS(sym) |= SF_NATIVE;
 			return sym;
 		}
-	ctil_error(form, "%%NATIVE-EVAL: no native for %s (builtin.c's natives[] names them)", sym->u.s.name);
+	ctil_error(form, "%%NATIVE-EVAL: no native for %s (builtin.c's natives[] names them)", SYM_NAME(sym));
 	return NIL;
 }
 
@@ -960,9 +960,9 @@ DEF(p_natives)
 DEF(p_apply_lisp)
 {
 	L sym = A0;
-	if (!SYMBOLP(sym) || !(sym->u.s.flags & SF_FBOUND))
+	if (!SYMBOLP(sym) || !(SYM_FLAGS(sym) & SF_FBOUND))
 		ctil_error(form, "%%APPLY-LISP: %s is not a function", print_to_string(sym, 1));
-	return apply_lisp(sym->u.s.fn, cdr(args));
+	return apply_lisp(SYM_FN(sym), cdr(args));
 }
 
 DEF(p_symbol_function)
@@ -976,26 +976,26 @@ DEF(p_set_fdefinition)
 {
 	/* (%set-fdefinition name fn) */
 	L s = fn_name_sym(A0);
-	s->u.s.fn = A1;
-	s->u.s.flags = (s->u.s.flags | SF_FBOUND) & ~SF_MACRO;
+	SYM_FN(s) = A1;
+	SYM_FLAGS(s) = (SYM_FLAGS(s) | SF_FBOUND) & ~SF_MACRO;
 	return A1;
 }
 
 DEF(p_special_operator_p)
 {
-	return BOOL(SYMBOLP(A0) && (A0->u.s.flags & SF_SPECOP));
+	return BOOL(SYMBOLP(A0) && (SYM_FLAGS(A0) & SF_SPECOP));
 }
 
 DEF(p_fboundp)
 {
 	L s = fn_name_sym(A0);
-	return BOOL(s->u.s.flags & SF_FBOUND);
+	return BOOL(SYM_FLAGS(s) & SF_FBOUND);
 }
 
 DEF(p_macro_function)
 {
 	L s = A0;
-	return (SYMBOLP(s) && (s->u.s.flags & SF_MACRO)) ? s->u.s.fn : NIL;
+	return (SYMBOLP(s) && (SYM_FLAGS(s) & SF_MACRO)) ? SYM_FN(s) : NIL;
 }
 
 DEF(p_macroexpand_1)
@@ -1032,25 +1032,25 @@ DEF(p_symbol_name)
 
 DEF(p_symbol_value)
 {
-	if (!SYMBOLP(A0) || !(A0->u.s.flags & SF_BOUND))
+	if (!SYMBOLP(A0) || !(SYM_FLAGS(A0) & SF_BOUND))
 		ctil_error(form, "unbound variable %s", print_to_string(A0, 1));
-	return A0->u.s.value;
+	return SYM_VALUE(A0);
 }
 
 DEF(p_set)
 {
-	if (!SYMBOLP(A0) || (A0->u.s.flags & SF_CONST))
+	if (!SYMBOLP(A0) || (SYM_FLAGS(A0) & SF_CONST))
 		type_err(A0, "a settable symbol", form);
-	A0->u.s.value = A1;
-	A0->u.s.flags |= SF_BOUND;
+	SYM_VALUE(A0) = A1;
+	SYM_FLAGS(A0) |= SF_BOUND;
 	return A1;
 }
 
-DEF(p_boundp) { return BOOL(SYMBOLP(A0) && (A0->u.s.flags & SF_BOUND)); }
+DEF(p_boundp) { return BOOL(SYMBOLP(A0) && (SYM_FLAGS(A0) & SF_BOUND)); }
 
 DEF(p_makunbound)
 {
-	A0->u.s.flags &= ~SF_BOUND;
+	SYM_FLAGS(A0) &= ~SF_BOUND;
 	return A0;
 }
 
@@ -1061,7 +1061,7 @@ static L status_kw(int st)
 
 DEF(p_intern)
 {
-	const char *s = STRP(A0) ? A0->u.str.p : str_arg(A0, form);
+	const char *s = STRP(A0) ? STR_P(A0) : str_arg(A0, form);
 	pkg *p = CDR(args) != NIL ? pkg_designator(A1, form) : cur_pkg();
 	int st;
 	L sym = pkg_find_symbol(p, s, strlen(s), &st);
@@ -1072,7 +1072,7 @@ DEF(p_intern)
 
 DEF(p_find_symbol)
 {
-	const char *s = STRP(A0) ? A0->u.str.p : str_arg(A0, form);
+	const char *s = STRP(A0) ? STR_P(A0) : str_arg(A0, form);
 	pkg *p = CDR(args) != NIL ? pkg_designator(A1, form) : cur_pkg();
 	int st;
 	L sym;
@@ -1088,21 +1088,21 @@ DEF(p_find_symbol)
 DEF(p_find_package)
 {
 	pkg *p;
-	if (A0->kind == K_PKG)
+	if (KIND(A0) == K_PKG)
 		return A0;
-	p = pkg_find(STRP(A0) ? A0->u.str.p : str_arg(A0, form));
+	p = pkg_find(STRP(A0) ? STR_P(A0) : str_arg(A0, form));
 	return p ? p->obj : NIL;
 }
 
 DEF(p_package_name) { return mk_str(pkg_designator(A0, form)->name, strlen(pkg_designator(A0, form)->name)); }
-DEF(p_packagep) { return BOOL(A0->kind == K_PKG); }
+DEF(p_packagep) { return BOOL(KIND(A0) == K_PKG); }
 DEF(p_list_all_packages) { (void)args; return pkg_all(); }
 
 DEF(p_symbol_package)
 {
 	if (!SYMBOLP(A0))
 		type_err(A0, "a symbol", form);
-	return A0->u.s.home ? A0->u.s.home->obj : NIL;
+	return SYM_HOME(A0) ? SYM_HOME(A0)->obj : NIL;
 }
 
 static L sym_list(L x) { return LISTP(x) ? x : list1(x); }
@@ -1154,14 +1154,14 @@ DEF(p_package_use_list)
  * list of (package-designator symbol-name...) */
 DEF(p_defpackage)
 {
-	const char *n = STRP(A0) ? A0->u.str.p : str_arg(A0, form);
+	const char *n = STRP(A0) ? STR_P(A0) : str_arg(A0, form);
 	pkg *p = pkg_find(n);
 	L l, rest = CDR(CDR(CDR(args)));
 	L exports = car(rest), shadows = car(cdr(rest)), imports = car(cdr(cdr(rest)));
 	if (!p)
 		p = pkg_make(n);
 	for (l = A1; CONSP(l); l = CDR(l)) {
-		const char *nn = STRP(CAR(l)) ? CAR(l)->u.str.p : str_arg(CAR(l), form);
+		const char *nn = STRP(CAR(l)) ? STR_P(CAR(l)) : str_arg(CAR(l), form);
 		p->nicknames = cons(mk_str(nn, strlen(nn)), p->nicknames ? p->nicknames : NIL);
 	}
 	if (!p->nicknames)
@@ -1172,9 +1172,9 @@ DEF(p_defpackage)
 		L s = pkg_find_symbol(p, sn, strlen(sn), &st);
 		if (!s || st == 3) {
 			L ns = make_symbol(sn);
-			ns->u.s.flags &= ~SF_UNINTERNED;
-			ns->u.s.name = ctil_strdup(sn, strlen(sn));
-			ns->u.s.home = p;
+			SYM_FLAGS(ns) &= ~SF_UNINTERNED;
+			SYM_NAME(ns) = ctil_strdup(sn, strlen(sn));
+			SYM_HOME(ns) = p;
 			pkg_import(p, ns);
 		}
 	}
@@ -1208,14 +1208,14 @@ DEF(p_gensym)
 	char buf[256];
 	const char *prefix = "G";
 	if (CONSP(args) && STRP(A0))
-		prefix = A0->u.str.p;
+		prefix = STR_P(A0);
 	snprintf(buf, sizeof buf, "%s%u", prefix, gensym_counter++);
 	return make_symbol(buf);
 }
 
 DEF(p_get)
 {
-	L pl = A0->u.s.plist;
+	L pl = SYM_PLIST(A0);
 	for (; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 		if (CAR(pl) == A1)
 			return CAR(CDR(pl));
@@ -1226,16 +1226,16 @@ DEF(p_put)
 {
 	/* (%put sym ind val) */
 	L s = A0, pl;
-	for (pl = s->u.s.plist; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
+	for (pl = SYM_PLIST(s); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 		if (CAR(pl) == A1) {
 			CAR(CDR(pl)) = A2;
 			return A2;
 		}
-	s->u.s.plist = cons(A1, cons(A2, s->u.s.plist));
+	SYM_PLIST(s) = cons(A1, cons(A2, SYM_PLIST(s)));
 	return A2;
 }
 
-DEF(p_symbol_plist) { return A0->u.s.plist; }
+DEF(p_symbol_plist) { return SYM_PLIST(A0); }
 
 DEF(p_mark_special)
 {
@@ -1245,7 +1245,7 @@ DEF(p_mark_special)
 
 DEF(p_mark_constant)
 {
-	A0->u.s.flags |= SF_CONST | SF_BOUND;
+	SYM_FLAGS(A0) |= SF_CONST | SF_BOUND;
 	return A0;
 }
 
@@ -1253,48 +1253,48 @@ DEF(p_constantp)
 {
 	L x = A0;
 	if (SYMBOLP(x))
-		return BOOL(x->u.s.flags & SF_CONST);
+		return BOOL(SYM_FLAGS(x) & SF_CONST);
 	if (CONSP(x))
 		return BOOL(CAR(x) == S_QUOTE);
 	return T;
 }
 
-DEF(p_special_var_p) { return BOOL(SYMBOLP(A0) && (A0->u.s.flags & SF_SPECIAL)); }
+DEF(p_special_var_p) { return BOOL(SYMBOLP(A0) && (SYM_FLAGS(A0) & SF_SPECIAL)); }
 
 /* ---- characters and strings -------------------------------------------- */
 
 DEF(p_char_code)
 {
-	if (A0->kind != K_CHR)
+	if (KIND(A0) != K_CHR)
 		type_err(A0, "a character", form);
-	return mk_int64(A0->u.ch);
+	return mk_int64(CHR_CODE(A0));
 }
 
 DEF(p_code_char) { return mk_chr(small_int(A0, form)); }
 
-DEF(p_char_upcase) { return mk_chr(toupper(A0->u.ch)); }
-DEF(p_char_downcase) { return mk_chr(tolower(A0->u.ch)); }
-DEF(p_char_eq) { return BOOL(A0->kind == K_CHR && A1->kind == K_CHR && A0->u.ch == A1->u.ch); }
-DEF(p_char_lt) { return BOOL(A0->u.ch < A1->u.ch); }
+DEF(p_char_upcase) { return mk_chr(toupper(CHR_CODE(A0))); }
+DEF(p_char_downcase) { return mk_chr(tolower(CHR_CODE(A0))); }
+DEF(p_char_eq) { return BOOL(KIND(A0) == K_CHR && KIND(A1) == K_CHR && CHR_CODE(A0) == CHR_CODE(A1)); }
+DEF(p_char_lt) { return BOOL(CHR_CODE(A0) < CHR_CODE(A1)); }
 DEF(p_digit_char_p)
 {
 	int radix = CDR(args) != NIL ? small_int(A1, form) : 10;
-	int c = toupper(A0->u.ch), d;
+	int c = toupper(CHR_CODE(A0)), d;
 	d = isdigit(c) ? c - '0' : isalpha(c) ? c - 'A' + 10 : 99;
 	return d < radix ? mk_int64(d) : NIL;
 }
-DEF(p_alpha_char_p) { return BOOL(isalpha(A0->u.ch)); }
-DEF(p_alphanumericp) { return BOOL(isalnum(A0->u.ch)); }
-DEF(p_upper_case_p) { return BOOL(isupper(A0->u.ch)); }
-DEF(p_lower_case_p) { return BOOL(islower(A0->u.ch)); }
+DEF(p_alpha_char_p) { return BOOL(isalpha(CHR_CODE(A0))); }
+DEF(p_alphanumericp) { return BOOL(isalnum(CHR_CODE(A0))); }
+DEF(p_upper_case_p) { return BOOL(isupper(CHR_CODE(A0))); }
+DEF(p_lower_case_p) { return BOOL(islower(CHR_CODE(A0))); }
 
 DEF(p_char)
 {
 	L s = A0;
 	int i = small_int(A1, form);
-	if (!STRP(s) || i < 0 || (size_t)i >= s->u.str.n)
+	if (!STRP(s) || i < 0 || (size_t)i >= STR_N(s))
 		ctil_error(form, "CHAR index out of range");
-	return mk_chr((unsigned char)s->u.str.p[i]);
+	return mk_chr((unsigned char)STR_P(s)[i]);
 }
 
 DEF(p_set_char)
@@ -1302,9 +1302,9 @@ DEF(p_set_char)
 	/* (%set-char string index char) */
 	L s = A0;
 	int i = small_int(A1, form);
-	if (!STRP(s) || i < 0 || (size_t)i >= s->u.str.n)
+	if (!STRP(s) || i < 0 || (size_t)i >= STR_N(s))
 		ctil_error(form, "CHAR index out of range");
-	s->u.str.p[i] = (char)A2->u.ch;
+	STR_P(s)[i] = (char)CHR_CODE(A2);
 	return A2;
 }
 
@@ -1313,8 +1313,8 @@ DEF(p_string)
 	const char *s;
 	if (STRP(A0))
 		return A0;
-	if (A0->kind == K_CHR) {
-		char c = (char)A0->u.ch;
+	if (KIND(A0) == K_CHR) {
+		char c = (char)CHR_CODE(A0);
 		return mk_str(&c, 1);
 	}
 	s = str_arg(A0, form);
@@ -1326,9 +1326,9 @@ static L str_case(L args, L form, int up)
 	const char *s = str_arg(A0, form);
 	L r = mk_str(s, strlen(s));
 	size_t i;
-	for (i = 0; i < r->u.str.n; i++)
-		r->u.str.p[i] = (char)(up ? toupper((unsigned char)r->u.str.p[i])
-					  : tolower((unsigned char)r->u.str.p[i]));
+	for (i = 0; i < STR_N(r); i++)
+		STR_P(r)[i] = (char)(up ? toupper((unsigned char)STR_P(r)[i])
+					  : tolower((unsigned char)STR_P(r)[i]));
 	return r;
 }
 
@@ -1362,7 +1362,7 @@ DEF(p_make_string)
 	int n = small_int(A0, form);
 	char *buf = malloc((size_t)n + 1);
 	L r;
-	memset(buf, CDR(args) != NIL && A1 != NIL ? A1->u.ch : ' ', (size_t)n);
+	memset(buf, CDR(args) != NIL && A1 != NIL ? CHR_CODE(A1) : ' ', (size_t)n);
 	r = mk_str(buf, (size_t)n);
 	free(buf);
 	return r;
@@ -1428,20 +1428,20 @@ DEF(p_subseq)
 	L x = A0;
 	int start = small_int(A1, form);
 	if (STRP(x)) {
-		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)x->u.str.n;
-		if (start < 0 || end > (int)x->u.str.n || start > end)
+		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)STR_N(x);
+		if (start < 0 || end > (int)STR_N(x) || start > end)
 			ctil_error(form, "SUBSEQ bounds");
-		return mk_str(x->u.str.p + start, (size_t)(end - start));
+		return mk_str(STR_P(x) + start, (size_t)(end - start));
 	}
-	if (x->kind == K_VEC) {
-		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)x->u.vec.n;
+	if (KIND(x) == K_VEC) {
+		int end = CDR(CDR(args)) != NIL && A2 != NIL ? small_int(A2, form) : (int)VEC_N(x);
 		L v;
 		int i;
-		if (start < 0 || end > (int)x->u.vec.n || start > end)
+		if (start < 0 || end > (int)VEC_N(x) || start > end)
 			ctil_error(form, "SUBSEQ bounds");
 		v = mk_vec((size_t)(end - start), NIL);
 		for (i = start; i < end; i++)
-			v->u.vec.p[i - start] = x->u.vec.p[i];
+			VEC_P(v)[i - start] = VEC_P(x)[i];
 		return v;
 	}
 	{
@@ -1467,10 +1467,10 @@ DEF(p_elt)
 	int i = small_int(A1, form);
 	if (STRP(x))
 		return p_char(args, form);
-	if (x->kind == K_VEC) {
-		if (i < 0 || (size_t)i >= x->u.vec.n)
+	if (KIND(x) == K_VEC) {
+		if (i < 0 || (size_t)i >= VEC_N(x))
 			ctil_error(form, "index %d out of range", i);
-		return x->u.vec.p[i];
+		return VEC_P(x)[i];
 	}
 	return nth(i, x);
 }
@@ -1480,7 +1480,7 @@ DEF(p_vector)
 	int n = list_length(args), i;
 	L v = mk_vec((size_t)n, NIL);
 	for (i = 0; i < n; i++, args = CDR(args))
-		v->u.vec.p[i] = CAR(args);
+		VEC_P(v)[i] = CAR(args);
 	return v;
 }
 
@@ -1494,13 +1494,13 @@ DEF(p_svref)
 {
 	L v = A0;
 	int i = small_int(A1, form);
-	if (v->kind == K_STR)
+	if (KIND(v) == K_STR)
 		return p_char(args, form);
-	if (v->kind != K_VEC)
+	if (KIND(v) != K_VEC)
 		type_err(v, "a vector", form);
-	if (i < 0 || (size_t)i >= v->u.vec.n)
-		ctil_error(form, "index %d out of range for vector of length %zu", i, v->u.vec.n);
-	return v->u.vec.p[i];
+	if (i < 0 || (size_t)i >= VEC_N(v))
+		ctil_error(form, "index %d out of range for vector of length %zu", i, VEC_N(v));
+	return VEC_P(v)[i];
 }
 
 DEF(p_set_svref)
@@ -1508,13 +1508,13 @@ DEF(p_set_svref)
 	/* (%set-svref v i x) */
 	L v = A0;
 	int i = small_int(A1, form);
-	if (v->kind == K_STR)
+	if (KIND(v) == K_STR)
 		return p_set_char(args, form);
-	if (v->kind != K_VEC)
+	if (KIND(v) != K_VEC)
 		type_err(v, "a vector", form);
-	if (i < 0 || (size_t)i >= v->u.vec.n)
+	if (i < 0 || (size_t)i >= VEC_N(v))
 		ctil_error(form, "index %d out of range", i);
-	v->u.vec.p[i] = A2;
+	VEC_P(v)[i] = A2;
 	return A2;
 }
 
@@ -1528,14 +1528,14 @@ DEF(p_vector_to_list)
 	L v = A0, r = NIL;
 	size_t i;
 	if (STRP(v)) {
-		for (i = v->u.str.n; i-- > 0;)
-			r = cons(mk_chr((unsigned char)v->u.str.p[i]), r);
+		for (i = STR_N(v); i-- > 0;)
+			r = cons(mk_chr((unsigned char)STR_P(v)[i]), r);
 		return r;
 	}
-	if (v->kind != K_VEC)
+	if (KIND(v) != K_VEC)
 		return v;
-	for (i = v->u.vec.n; i-- > 0;)
-		r = cons(v->u.vec.p[i], r);
+	for (i = VEC_N(v); i-- > 0;)
+		r = cons(VEC_P(v)[i], r);
 	return r;
 }
 
@@ -1546,9 +1546,9 @@ DEF(p_chars_to_string)
 	char *buf = malloc((size_t)n + 1);
 	L r;
 	for (i = 0; i < n; i++, l = CDR(l)) {
-		if (CAR(l)->kind != K_CHR)
+		if (KIND(CAR(l)) != K_CHR)
 			type_err(CAR(l), "a character", form);
-		buf[i] = (char)CAR(l)->u.ch;
+		buf[i] = (char)CHR_CODE(CAR(l));
 	}
 	r = mk_str(buf, (size_t)n);
 	free(buf);
@@ -1629,23 +1629,23 @@ DEF(p_sort)
 
 static unsigned long hash_obj(L x, int test)
 {
-	switch (x->kind) {
+	switch (KIND(x)) {
 	case K_INT:
-		return (unsigned long)(x->u.i.w[0] * 0x9E3779B97F4A7C15ull ^ x->u.i.w[1] ^ x->u.i.w[3]);
+		return (unsigned long)(INT_IV(x).w[0] * 0x9E3779B97F4A7C15ull ^ INT_IV(x).w[1] ^ INT_IV(x).w[3]);
 	case K_CHR:
-		return (unsigned long)x->u.ch * 31u;
+		return (unsigned long)CHR_CODE(x) * 31u;
 	case K_FLT: {
 		uint64_t u;
-		memcpy(&u, &x->u.f.v, 8);
+		memcpy(&u, &FLT_V(x), 8);
 		return (unsigned long)(u * 0x9E3779B97F4A7C15ull);
 	}
 	case K_STR:
 		if (test >= 2) {
 			unsigned long h = 5381;
 			size_t i;
-			for (i = 0; i < x->u.str.n; i++)
-				h = h * 33 + (unsigned char)(test == 3 ? toupper((unsigned char)x->u.str.p[i])
-								       : x->u.str.p[i]);
+			for (i = 0; i < STR_N(x); i++)
+				h = h * 33 + (unsigned char)(test == 3 ? toupper((unsigned char)STR_P(x)[i])
+								       : STR_P(x)[i]);
 			return h;
 		}
 		break;
@@ -1672,10 +1672,10 @@ static int hash_test(L a, L b, int test)
 L mk_hash(int test)
 {
 	L h = obj_new(K_HASH);
-	h->u.h.test = test;
-	h->u.h.cap = 16;
-	h->u.h.keys = calloc(16, sizeof(L));
-	h->u.h.vals = calloc(16, sizeof(L));
+	HASH_TEST(h) = test;
+	HASH_CAP(h) = 16;
+	HASH_KEYS(h) = calloc(16, sizeof(L));
+	HASH_VALS(h) = calloc(16, sizeof(L));
 	return h;
 }
 
@@ -1686,9 +1686,9 @@ L hash_tomb(void) { return TOMB; }
 
 static size_t hash_slot(L h, L key, int *found)
 {
-	size_t mask = h->u.h.cap - 1, i = hash_obj(key, h->u.h.test) & mask, tomb = (size_t)-1;
+	size_t mask = HASH_CAP(h) - 1, i = hash_obj(key, HASH_TEST(h)) & mask, tomb = (size_t)-1;
 	for (;;) {
-		L k = h->u.h.keys[i];
+		L k = HASH_KEYS(h)[i];
 		if (!k) {
 			*found = 0;
 			return tomb != (size_t)-1 ? tomb : i;
@@ -1696,7 +1696,7 @@ static size_t hash_slot(L h, L key, int *found)
 		if (k == TOMB) {
 			if (tomb == (size_t)-1)
 				tomb = i;
-		} else if (hash_test(k, key, h->u.h.test)) {
+		} else if (hash_test(k, key, HASH_TEST(h))) {
 			*found = 1;
 			return i;
 		}
@@ -1707,7 +1707,7 @@ static size_t hash_slot(L h, L key, int *found)
 L hash_get(L h, L key, int *found)
 {
 	size_t i = hash_slot(h, key, found);
-	return *found ? h->u.h.vals[i] : NIL;
+	return *found ? HASH_VALS(h)[i] : NIL;
 }
 
 void hash_put(L h, L key, L val)
@@ -1717,15 +1717,15 @@ void hash_put(L h, L key, L val)
 	/* removed slots count as used: a table full of them would never end a
 	   probe for a missing key. Rehash, doubling only when the live keys
 	   need it */
-	if ((h->u.h.count + h->u.h.tombs + 1) * 2 > h->u.h.cap) {
-		L *ok = h->u.h.keys, *ov = h->u.h.vals;
-		size_t oc = h->u.h.cap, j;
-		if ((h->u.h.count + 1) * 4 > h->u.h.cap)
-			h->u.h.cap *= 2;
-		h->u.h.keys = calloc(h->u.h.cap, sizeof(L));
-		h->u.h.vals = calloc(h->u.h.cap, sizeof(L));
-		h->u.h.count = 0;
-		h->u.h.tombs = 0;
+	if ((HASH_COUNT(h) + HASH_TOMBS(h) + 1) * 2 > HASH_CAP(h)) {
+		L *ok = HASH_KEYS(h), *ov = HASH_VALS(h);
+		size_t oc = HASH_CAP(h), j;
+		if ((HASH_COUNT(h) + 1) * 4 > HASH_CAP(h))
+			HASH_CAP(h) *= 2;
+		HASH_KEYS(h) = calloc(HASH_CAP(h), sizeof(L));
+		HASH_VALS(h) = calloc(HASH_CAP(h), sizeof(L));
+		HASH_COUNT(h) = 0;
+		HASH_TOMBS(h) = 0;
 		for (j = 0; j < oc; j++)
 			if (ok[j] && ok[j] != TOMB)
 				hash_put(h, ok[j], ov[j]);
@@ -1734,12 +1734,12 @@ void hash_put(L h, L key, L val)
 	}
 	i = hash_slot(h, key, &found);
 	if (!found) {
-		h->u.h.count++;
-		if (h->u.h.keys[i] == TOMB)
-			h->u.h.tombs--;
+		HASH_COUNT(h)++;
+		if (HASH_KEYS(h)[i] == TOMB)
+			HASH_TOMBS(h)--;
 	}
-	h->u.h.keys[i] = key;
-	h->u.h.vals[i] = val;
+	HASH_KEYS(h)[i] = key;
+	HASH_VALS(h)[i] = val;
 }
 
 int hash_rem(L h, L key)
@@ -1747,9 +1747,9 @@ int hash_rem(L h, L key)
 	int found;
 	size_t i = hash_slot(h, key, &found);
 	if (found) {
-		h->u.h.keys[i] = TOMB;
-		h->u.h.count--;
-		h->u.h.tombs++;
+		HASH_KEYS(h)[i] = TOMB;
+		HASH_COUNT(h)--;
+		HASH_TOMBS(h)++;
 	}
 	return found;
 }
@@ -1758,7 +1758,7 @@ DEF(p_make_hash_table)
 {
 	/* (%make-hash-table test-symbol) */
 	L t = A0;
-	const char *n = SYMBOLP(t) ? t->u.s.name : "EQL";
+	const char *n = SYMBOLP(t) ? SYM_NAME(t) : "EQL";
 	int test = !strcmp(n, "EQ") ? 0 : !strcmp(n, "EQUAL") ? 2 : !strcmp(n, "EQUALP") ? 3 : 1;
 	return mk_hash(test);
 }
@@ -1767,7 +1767,7 @@ DEF(p_gethash)
 {
 	int found;
 	L v;
-	if (A1->kind != K_HASH)
+	if (KIND(A1) != K_HASH)
 		type_err(A1, "a hash table", form);
 	v = hash_get(A1, A0, &found);
 	if (!found && CDR(CDR(args)) != NIL)
@@ -1778,7 +1778,7 @@ DEF(p_gethash)
 DEF(p_puthash)
 {
 	/* (%puthash key table value) */
-	if (A1->kind != K_HASH)
+	if (KIND(A1) != K_HASH)
 		type_err(A1, "a hash table", form);
 	hash_put(A1, A0, A2);
 	return A2;
@@ -1788,22 +1788,22 @@ DEF(p_remhash) { return BOOL(hash_rem(A1, A0)); }
 
 DEF(p_clrhash)
 {
-	memset(A0->u.h.keys, 0, A0->u.h.cap * sizeof(L));
-	A0->u.h.count = 0;
-	A0->u.h.tombs = 0;
+	memset(HASH_KEYS(A0), 0, HASH_CAP(A0) * sizeof(L));
+	HASH_COUNT(A0) = 0;
+	HASH_TOMBS(A0) = 0;
 	return A0;
 }
 
-DEF(p_hash_table_count) { return mk_int64((int64_t)A0->u.h.count); }
+DEF(p_hash_table_count) { return mk_int64((int64_t)HASH_COUNT(A0)); }
 
 DEF(p_hash_pairs)
 {
 	/* (%hash-pairs table) -> ((k . v) ...) in insertion-independent slot order */
 	L h = A0, r = NIL;
 	size_t i;
-	for (i = h->u.h.cap; i-- > 0;)
-		if (h->u.h.keys[i] && h->u.h.keys[i] != TOMB)
-			r = cons(cons(h->u.h.keys[i], h->u.h.vals[i]), r);
+	for (i = HASH_CAP(h); i-- > 0;)
+		if (HASH_KEYS(h)[i] && HASH_KEYS(h)[i] != TOMB)
+			r = cons(cons(HASH_KEYS(h)[i], HASH_VALS(h)[i]), r);
 	return r;
 }
 
@@ -1815,24 +1815,24 @@ DEF(p_make_struct)
 	int n = list_length(CDR(args)), i;
 	L o = obj_new(K_STRUCT);
 	L a = CDR(args);
-	o->u.st.type = A0;
-	o->u.st.n = (size_t)n;
-	o->u.st.slots = malloc((size_t)(n ? n : 1) * sizeof(L));
+	STRUCT_TYPE(o) = A0;
+	STRUCT_N(o) = (size_t)n;
+	STRUCT_SLOTS(o) = malloc((size_t)(n ? n : 1) * sizeof(L));
 	for (i = 0; i < n; i++, a = CDR(a))
-		o->u.st.slots[i] = CAR(a);
+		STRUCT_SLOTS(o)[i] = CAR(a);
 	return o;
 }
 
 static L struct_check(L o, L type, L form)
 {
-	if (o->kind != K_STRUCT)
+	if (KIND(o) != K_STRUCT)
 		type_err(o, "a structure", form);
 	if (type != NIL) {
 		/* include: a struct is of its type or any type it includes */
-		L t = o->u.st.type;
+		L t = STRUCT_TYPE(o);
 		L incl = intern("%STRUCT-INCLUDE");
 		while (t != NIL && t != type) {
-			L pl = t->u.s.plist;
+			L pl = SYM_PLIST(t);
 			L next = NIL;
 			for (; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 				if (CAR(pl) == incl)
@@ -1840,7 +1840,7 @@ static L struct_check(L o, L type, L form)
 			t = next;
 		}
 		if (t == NIL)
-			ctil_error(form, "%s is not a %s", print_to_string(o, 1), type->u.s.name);
+			ctil_error(form, "%s is not a %s", print_to_string(o, 1), SYM_NAME(type));
 	}
 	return o;
 }
@@ -1850,7 +1850,7 @@ DEF(p_struct_ref)
 	/* (%struct-ref obj type index) */
 	L o = struct_check(A0, A1, form);
 	int i = small_int(A2, form);
-	return o->u.st.slots[i];
+	return STRUCT_SLOTS(o)[i];
 }
 
 DEF(p_struct_set)
@@ -1858,7 +1858,7 @@ DEF(p_struct_set)
 	/* (%struct-set obj type index value) */
 	L o = struct_check(A0, A1, form);
 	int i = small_int(A2, form);
-	o->u.st.slots[i] = A3;
+	STRUCT_SLOTS(o)[i] = A3;
 	return A3;
 }
 
@@ -1876,10 +1876,10 @@ DEF(p_struct_typep)
 {
 	/* (%struct-typep obj type) */
 	L o = A0, t, incl = intern("%STRUCT-INCLUDE");
-	if (o->kind != K_STRUCT)
+	if (KIND(o) != K_STRUCT)
 		return NIL;
-	for (t = o->u.st.type; t != NIL;) {
-		L pl = t->u.s.plist, next = NIL;
+	for (t = STRUCT_TYPE(o); t != NIL;) {
+		L pl = SYM_PLIST(t), next = NIL;
 		if (t == A1)
 			return T;
 		for (; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
@@ -1890,13 +1890,13 @@ DEF(p_struct_typep)
 	return NIL;
 }
 
-DEF(p_struct_type) { return A0->kind == K_STRUCT ? A0->u.st.type : NIL; }
+DEF(p_struct_type) { return KIND(A0) == K_STRUCT ? STRUCT_TYPE(A0) : NIL; }
 
 DEF(p_copy_struct)
 {
 	L o = struct_check(A0, NIL, form), c = obj_clone(o);
-	c->u.st.slots = malloc(o->u.st.n * sizeof(L) + 1);
-	memcpy(c->u.st.slots, o->u.st.slots, o->u.st.n * sizeof(L));
+	STRUCT_SLOTS(c) = malloc(STRUCT_N(o) * sizeof(L) + 1);
+	memcpy(STRUCT_SLOTS(c), STRUCT_SLOTS(o), STRUCT_N(o) * sizeof(L));
 	return c;
 }
 
@@ -1907,12 +1907,12 @@ static L stdout_stream;
 L mk_string_stream(int input, const char *s, size_t n)
 {
 	L o = obj_new(K_STREAM);
-	o->u.sm.input = input;
+	STREAM_INPUT(o) = input;
 	if (s) {
-		o->u.sm.buf = malloc(n + 1);
-		memcpy(o->u.sm.buf, s, n);
-		o->u.sm.n = n;
-		o->u.sm.cap = n + 1;
+		STREAM_BUF(o) = malloc(n + 1);
+		memcpy(STREAM_BUF(o), s, n);
+		STREAM_N(o) = n;
+		STREAM_CAP(o) = n + 1;
 	}
 	return o;
 }
@@ -1921,36 +1921,36 @@ L std_output(void)
 {
 	if (!stdout_stream) {
 		stdout_stream = mk_string_stream(0, NULL, 0);
-		stdout_stream->u.sm.f = stdout;
+		STREAM_F(stdout_stream) = stdout;
 	}
 	return stdout_stream;
 }
 
 void stream_write(L s, const char *p, size_t n)
 {
-	if (s->u.sm.f) {
-		fwrite(p, 1, n, s->u.sm.f);
+	if (STREAM_F(s)) {
+		fwrite(p, 1, n, STREAM_F(s));
 		return;
 	}
-	if (s->u.sm.n + n + 1 > s->u.sm.cap) {
-		s->u.sm.cap = (s->u.sm.n + n + 1) * 2;
-		s->u.sm.buf = realloc(s->u.sm.buf, s->u.sm.cap);
+	if (STREAM_N(s) + n + 1 > STREAM_CAP(s)) {
+		STREAM_CAP(s) = (STREAM_N(s) + n + 1) * 2;
+		STREAM_BUF(s) = realloc(STREAM_BUF(s), STREAM_CAP(s));
 	}
-	memcpy(s->u.sm.buf + s->u.sm.n, p, n);
-	s->u.sm.n += n;
+	memcpy(STREAM_BUF(s) + STREAM_N(s), p, n);
+	STREAM_N(s) += n;
 }
 
-L stream_string(L s) { return mk_str(s->u.sm.buf ? s->u.sm.buf : "", s->u.sm.n); }
+L stream_string(L s) { return mk_str(STREAM_BUF(s) ? STREAM_BUF(s) : "", STREAM_N(s)); }
 
 static int stream_col(L s)
 {
 	size_t i;
-	if (s->u.sm.f)
+	if (STREAM_F(s))
 		return 0;
-	for (i = s->u.sm.n; i > 0; i--)
-		if (s->u.sm.buf[i - 1] == '\n')
-			return (int)(s->u.sm.n - i);
-	return (int)s->u.sm.n;
+	for (i = STREAM_N(s); i > 0; i--)
+		if (STREAM_BUF(s)[i - 1] == '\n')
+			return (int)(STREAM_N(s) - i);
+	return (int)STREAM_N(s);
 }
 
 static int stdout_col;
@@ -1959,11 +1959,11 @@ static L out_stream(L x, L form)
 {
 	if (x == NIL || x == T) {
 		L s = intern("*STANDARD-OUTPUT*");
-		if (s->u.s.flags & SF_BOUND)
-			return s->u.s.value;
+		if (SYM_FLAGS(s) & SF_BOUND)
+			return SYM_VALUE(s);
 		return std_output();
 	}
-	if (x->kind != K_STREAM)
+	if (KIND(x) != K_STREAM)
 		type_err(x, "a stream", form);
 	return x;
 }
@@ -1971,7 +1971,7 @@ static L out_stream(L x, L form)
 static void out_str(L s, const char *p, size_t n)
 {
 	stream_write(s, p, n);
-	if (s->u.sm.f && n) {
+	if (STREAM_F(s) && n) {
 		const char *nl = NULL;
 		size_t i;
 		for (i = 0; i < n; i++)
@@ -1981,13 +1981,13 @@ static void out_str(L s, const char *p, size_t n)
 	}
 }
 
-static int col_of(L s) { return s->u.sm.f ? stdout_col : stream_col(s); }
+static int col_of(L s) { return STREAM_F(s) ? stdout_col : stream_col(s); }
 
 DEF(p_make_string_output_stream) { return mk_string_stream(0, NULL, 0); }
 DEF(p_get_output_stream_string)
 {
 	L r = stream_string(A0);
-	A0->u.sm.n = 0;
+	STREAM_N(A0) = 0;
 	return r;
 }
 
@@ -2002,7 +2002,7 @@ DEF(p_write_string)
 DEF(p_write_char)
 {
 	L s = out_stream(CDR(args) != NIL ? A1 : NIL, form);
-	char c = (char)A0->u.ch;
+	char c = (char)CHR_CODE(A0);
 	out_str(s, &c, 1);
 	return A0;
 }
@@ -2077,7 +2077,7 @@ DEF(p_open)
 	if (!f)
 		ctil_error(form, "cannot open %s", path);
 	o = mk_string_stream(A1 == NIL, NULL, 0);
-	o->u.sm.f = f;
+	STREAM_F(o) = f;
 	return o;
 }
 
@@ -2095,9 +2095,9 @@ DEF(p_close)
 {
 	if (A0 == NIL)
 		return NIL;
-	if (A0->kind == K_STREAM && A0->u.sm.f && A0->u.sm.f != stdout) {
-		fclose(A0->u.sm.f);
-		A0->u.sm.f = NULL;
+	if (KIND(A0) == K_STREAM && STREAM_F(A0) && STREAM_F(A0) != stdout) {
+		fclose(STREAM_F(A0));
+		STREAM_F(A0) = NULL;
 	}
 	return T;
 }
@@ -2106,9 +2106,9 @@ DEF(p_write_byte)
 {
 	L s = A1;
 	unsigned char b = (unsigned char)iv_lo(int_arg(A0, form));
-	if (s->kind != K_STREAM || !s->u.sm.f)
+	if (KIND(s) != K_STREAM || !STREAM_F(s))
 		type_err(s, "an open file stream", form);
-	fputc(b, s->u.sm.f);
+	fputc(b, STREAM_F(s));
 	return A0;
 }
 
@@ -2116,9 +2116,9 @@ DEF(p_read_byte)
 {
 	L s = A0;
 	int c;
-	if (s->kind != K_STREAM || !s->u.sm.f)
+	if (KIND(s) != K_STREAM || !STREAM_F(s))
 		type_err(s, "an open file stream", form);
-	c = fgetc(s->u.sm.f);
+	c = fgetc(STREAM_F(s));
 	if (c == EOF)
 		return CDR(args) != NIL ? A1 : NIL;
 	return mk_int64(c);
@@ -2128,9 +2128,9 @@ DEF(p_read_line)
 {
 	L s = A0;
 	char buf[8192];
-	if (s->kind != K_STREAM || !s->u.sm.f)
+	if (KIND(s) != K_STREAM || !STREAM_F(s))
 		type_err(s, "an open file stream", form);
-	if (!fgets(buf, sizeof buf, s->u.sm.f))
+	if (!fgets(buf, sizeof buf, STREAM_F(s)))
 		return call_values(list2(NIL, T));
 	{
 		size_t n = strlen(buf);
@@ -2143,9 +2143,9 @@ DEF(p_read_line)
 
 static FILE *file_of(L s, L form)
 {
-	if (s->kind != K_STREAM || !s->u.sm.f)
+	if (KIND(s) != K_STREAM || !STREAM_F(s))
 		type_err(s, "an open file stream", form);
-	return s->u.sm.f;
+	return STREAM_F(s);
 }
 
 /* (%read-sequence seq stream start end) -> index after the last element read */
@@ -2154,18 +2154,18 @@ DEF(p_read_sequence)
 	L seq = A0;
 	FILE *f = file_of(A1, form);
 	size_t start = A2 != NIL ? (size_t)small_int(A2, form) : 0, i;
-	size_t len = STRP(seq) ? seq->u.str.n : seq->kind == K_VEC ? seq->u.vec.n : 0;
+	size_t len = STRP(seq) ? STR_N(seq) : KIND(seq) == K_VEC ? VEC_N(seq) : 0;
 	size_t end = A3 != NIL ? (size_t)small_int(A3, form) : len;
-	if (!STRP(seq) && seq->kind != K_VEC)
+	if (!STRP(seq) && KIND(seq) != K_VEC)
 		type_err(seq, "a vector", form);
 	for (i = start; i < end; i++) {
 		int ch = fgetc(f);
 		if (ch == EOF)
 			break;
 		if (STRP(seq))
-			seq->u.str.p[i] = (char)ch;
+			STR_P(seq)[i] = (char)ch;
 		else
-			seq->u.vec.p[i] = mk_int64(ch);
+			VEC_P(seq)[i] = mk_int64(ch);
 	}
 	return mk_int64((int64_t)i);
 }
@@ -2176,10 +2176,10 @@ DEF(p_write_sequence)
 	L seq = A0;
 	FILE *f = file_of(A1, form);
 	size_t start = A2 != NIL ? (size_t)small_int(A2, form) : 0, i;
-	size_t len = STRP(seq) ? seq->u.str.n : seq->kind == K_VEC ? seq->u.vec.n : 0;
+	size_t len = STRP(seq) ? STR_N(seq) : KIND(seq) == K_VEC ? VEC_N(seq) : 0;
 	size_t end = A3 != NIL ? (size_t)small_int(A3, form) : len;
 	for (i = start; i < end; i++)
-		fputc(STRP(seq) ? (unsigned char)seq->u.str.p[i] : (int)iv_lo(int_arg(seq->u.vec.p[i], form)), f);
+		fputc(STRP(seq) ? (unsigned char)STR_P(seq)[i] : (int)iv_lo(int_arg(VEC_P(seq)[i], form)), f);
 	return seq;
 }
 
@@ -2190,9 +2190,9 @@ DEF(p_file_position)
 	if (CDR(args) != NIL) {
 		L pos = A1;
 		int r;
-		if (SYMBOLP(pos) && !strcmp(pos->u.s.name, ":START"))
+		if (SYMBOLP(pos) && !strcmp(SYM_NAME(pos), ":START"))
 			r = fseek(f, 0, SEEK_SET);
-		else if (SYMBOLP(pos) && !strcmp(pos->u.s.name, ":END"))
+		else if (SYMBOLP(pos) && !strcmp(SYM_NAME(pos), ":END"))
 			r = fseek(f, 0, SEEK_END);
 		else
 			r = fseek(f, (long)iv_to_i64(int_arg(pos, form)), SEEK_SET);
@@ -2338,8 +2338,8 @@ static const char *fmt_run(L s, const char *f, const char *end, L *argsp, L all,
 			char pc = (d == 'R' ? params[2] : params[1]) >= 0 ? padc : ' ';
 			char buf[600];
 			if (INTP(a)) {
-				iv_to_str(a->u.i, radix, buf);
-				if (at && !iv_negp(a->u.i)) {
+				iv_to_str(INT_IV(a), radix, buf);
+				if (at && !iv_negp(INT_IV(a))) {
 					memmove(buf + 1, buf, strlen(buf) + 1);
 					buf[0] = '+';
 				}
@@ -2375,10 +2375,10 @@ static const char *fmt_run(L s, const char *f, const char *end, L *argsp, L all,
 		}
 		case 'C': {
 			L a = next_arg(argsp, form);
-			if (colon && a->u.ch == ' ')
+			if (colon && CHR_CODE(a) == ' ')
 				out_str(s, "Space", 5);
 			else {
-				char c = (char)a->u.ch;
+				char c = (char)CHR_CODE(a);
 				out_str(s, &c, 1);
 			}
 			break;
@@ -2434,20 +2434,20 @@ static const char *fmt_run(L s, const char *f, const char *end, L *argsp, L all,
 			L str;
 			fmt_run(sub, f, close, argsp, all, form, &st);
 			str = stream_string(sub);
-			for (i = 0; i < str->u.str.n; i++) {
-				char *c = &str->u.str.p[i];
+			for (i = 0; i < STR_N(str); i++) {
+				char *c = &STR_P(str)[i];
 				if (colon && at)
 					*c = (char)toupper((unsigned char)*c);
 				else if (!colon && !at)
 					*c = (char)tolower((unsigned char)*c);
 				else if (colon)
-					*c = (char)((i == 0 || !isalnum((unsigned char)str->u.str.p[i - 1]))
+					*c = (char)((i == 0 || !isalnum((unsigned char)STR_P(str)[i - 1]))
 							? toupper((unsigned char)*c)
 							: tolower((unsigned char)*c));
 				else
 					*c = (char)(i == 0 ? toupper((unsigned char)*c) : tolower((unsigned char)*c));
 			}
-			out_str(s, str->u.str.p, str->u.str.n);
+			out_str(s, STR_P(str), STR_N(str));
 			f = close + 2;
 			break;
 		}
@@ -2543,7 +2543,7 @@ DEF(p_format)
 	if (!STRP(fmt))
 		type_err(fmt, "a format string", form);
 	s = dest == NIL ? mk_string_stream(0, NULL, 0) : out_stream(dest, form);
-	fmt_run(s, fmt->u.str.p, fmt->u.str.p + fmt->u.str.n, &rest, rest, form, &st);
+	fmt_run(s, STR_P(fmt), STR_P(fmt) + STR_N(fmt), &rest, rest, form, &st);
 	if (dest == NIL)
 		return stream_string(s);
 	return NIL;
@@ -2554,7 +2554,7 @@ DEF(p_error)
 	L x = A0;
 	if (STRP(x)) {
 		L msg = p_format(estk_cons(NIL, args), form);
-		ctil_error(form, "%s", msg->u.str.p);
+		ctil_error(form, "%s", STR_P(msg));
 	}
 	ctil_error(form, "error: %s", print_to_string(args, 0));
 }
@@ -2562,10 +2562,10 @@ DEF(p_error)
 DEF(p_warn)
 {
 	L msg = p_format(estk_cons(NIL, args), form);
-	if (form && form->line)
-		fprintf(stderr, "%s:%u: warning: %s\n", ctil_file_name(form->file), form->line, msg->u.str.p);
+	if (form && OBJ_LINE(form))
+		fprintf(stderr, "%s:%u: warning: %s\n", ctil_file_name(OBJ_FILE(form)), OBJ_LINE(form), STR_P(msg));
 	else
-		fprintf(stderr, "warning: %s\n", msg->u.str.p);
+		fprintf(stderr, "warning: %s\n", STR_P(msg));
 	return NIL;
 }
 
@@ -2580,9 +2580,9 @@ DEF(p_type_of_kind)
 	L x = A0;
 	if (x == NIL)
 		return intern(":NULL");
-	if (x->kind == K_FLT)
-		return intern(x->u.f.dbl ? ":DOUBLE-FLOAT" : ":SINGLE-FLOAT");
-	return intern(names[x->kind]);
+	if (KIND(x) == K_FLT)
+		return intern(FLT_DBL(x) ? ":DOUBLE-FLOAT" : ":SINGLE-FLOAT");
+	return intern(names[KIND(x)]);
 }
 
 DEF(p_getenv)
@@ -2816,7 +2816,7 @@ void builtins_init(void)
 	defprim("LOAD", p_load, 1, 1);
 	{
 		L so = intern("*STANDARD-OUTPUT*");
-		so->u.s.value = std_output();
-		so->u.s.flags |= SF_BOUND | SF_SPECIAL;
+		SYM_VALUE(so) = std_output();
+		SYM_FLAGS(so) |= SF_BOUND | SF_SPECIAL;
 	}
 }

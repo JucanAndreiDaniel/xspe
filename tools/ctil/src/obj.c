@@ -94,10 +94,10 @@ static void estk_mark(void)
 {
 	L c;
 	for (c = estk; c < estk_top; c++) {
-		if (!in_estk(c->u.c.car))
-			gc_mark(c->u.c.car);
-		if (!in_estk(c->u.c.cdr))
-			gc_mark(c->u.c.cdr);
+		if (!in_estk(CAR(c)))
+			gc_mark(CAR(c));
+		if (!in_estk(CDR(c)))
+			gc_mark(CDR(c));
 	}
 }
 
@@ -109,8 +109,8 @@ static void estk_escaped(L o)
 		"ctil: internal error: a heap object or a root holds cons %zu of the evaluator's stack (%zu in use), "
 		"which a form running at %s:%u or below it pushed: an argument list or binding kept past its form\n",
 		(size_t)(o - estk), (size_t)(estk_top - estk),
-		ctil_cur_form && ctil_cur_form->line ? ctil_file_name(ctil_cur_form->file) : "?",
-		ctil_cur_form ? ctil_cur_form->line : 0);
+		ctil_cur_form && OBJ_LINE(ctil_cur_form) ? ctil_file_name(OBJ_FILE(ctil_cur_form)) : "?",
+		ctil_cur_form ? OBJ_LINE(ctil_cur_form) : 0);
 	abort();
 }
 
@@ -177,8 +177,8 @@ static void add_chunk(void)
 		exit(2);
 	}
 	for (i = 0; i < c.n; i++) {
-		c.cells[i].kind = K_FREE;
-		c.cells[i].u.c.car = free_list;
+		KIND(&c.cells[i]) = K_FREE;
+		CAR(&c.cells[i]) = free_list;
 		free_list = &c.cells[i];
 	}
 	if (nchunks == chunks_cap) {
@@ -210,7 +210,7 @@ static L cell_of(const void *p)
 			lo = mid + 1;
 		else {
 			L c = &chunks[mid].cells[(size_t)(a - base) / sizeof(struct obj)];
-			return c->kind == K_FREE ? NULL : c;
+			return KIND(c) == K_FREE ? NULL : c;
 		}
 	}
 	return NULL;
@@ -227,52 +227,52 @@ static void push_mark(L o)
 
 void gc_mark(L o)
 {
-	if (!o || o->gcmark || o->kind == K_FREE)
+	if (!o || OBJ_GCMARK(o) || KIND(o) == K_FREE)
 		return;
 	if (!cell_of(o)) {
 		if (in_estk(o))
 			estk_escaped(o);
 		return; /* not a heap cell (static or arena object) */
 	}
-	o->gcmark = 1;
+	OBJ_GCMARK(o) = 1;
 	push_mark(o);
 }
 
 static void trace(L o)
 {
 	size_t i;
-	switch (o->kind) {
+	switch (KIND(o)) {
 	case K_CONS:
-		gc_mark(o->u.c.car);
-		gc_mark(o->u.c.cdr);
+		gc_mark(CAR(o));
+		gc_mark(CDR(o));
 		break;
 	case K_SYM:
-		gc_mark(o->u.s.value);
-		gc_mark(o->u.s.fn);
-		gc_mark(o->u.s.plist);
+		gc_mark(SYM_VALUE(o));
+		gc_mark(SYM_FN(o));
+		gc_mark(SYM_PLIST(o));
 		break;
 	case K_FN:
-		gc_mark(o->u.fn.name);
-		gc_mark(o->u.fn.params);
-		gc_mark(o->u.fn.body);
-		gc_mark(o->u.fn.env);
-		gc_mark(o->u.fn.fenv);
-		gc_mark(o->u.fn.pkg);
+		gc_mark(FN_NAME(o));
+		gc_mark(FN_PARAMS(o));
+		gc_mark(FN_BODY(o));
+		gc_mark(FN_ENV(o));
+		gc_mark(FN_FENV(o));
+		gc_mark(FN_PKG(o));
 		break;
 	case K_VEC:
-		for (i = 0; i < o->u.vec.n; i++)
-			gc_mark(o->u.vec.p[i]);
+		for (i = 0; i < VEC_N(o); i++)
+			gc_mark(VEC_P(o)[i]);
 		break;
 	case K_STRUCT:
-		gc_mark(o->u.st.type);
-		for (i = 0; i < o->u.st.n; i++)
-			gc_mark(o->u.st.slots[i]);
+		gc_mark(STRUCT_TYPE(o));
+		for (i = 0; i < STRUCT_N(o); i++)
+			gc_mark(STRUCT_SLOTS(o)[i]);
 		break;
 	case K_HASH:
-		for (i = 0; i < o->u.h.cap; i++)
-			if (o->u.h.keys[i]) {
-				gc_mark(o->u.h.keys[i]);
-				gc_mark(o->u.h.vals[i]);
+		for (i = 0; i < HASH_CAP(o); i++)
+			if (HASH_KEYS(o)[i]) {
+				gc_mark(HASH_KEYS(o)[i]);
+				gc_mark(HASH_VALS(o)[i]);
 			}
 		break;
 	default:
@@ -299,26 +299,26 @@ static L symtab_mark_all(void);
 
 static void finalize(L o)
 {
-	switch (o->kind) {
+	switch (KIND(o)) {
 	case K_STR:
-		free(o->u.str.p);
+		free(STR_P(o));
 		break;
 	case K_VEC:
-		free(o->u.vec.p);
+		free(VEC_P(o));
 		break;
 	case K_STRUCT:
-		free(o->u.st.slots);
+		free(STRUCT_SLOTS(o));
 		break;
 	case K_HASH:
-		free(o->u.h.keys);
-		free(o->u.h.vals);
+		free(HASH_KEYS(o));
+		free(HASH_VALS(o));
 		break;
 	case K_STREAM:
-		free(o->u.sm.buf);
+		free(STREAM_BUF(o));
 		break;
 	case K_SYM:
-		if (o->u.s.flags & SF_UNINTERNED)
-			free((char *)o->u.s.name);
+		if (SYM_FLAGS(o) & SF_UNINTERNED)
+			free((char *)SYM_NAME(o));
 		break;
 	default:
 		break;
@@ -349,18 +349,18 @@ static void gc_collect_inner(void)
 	for (i = 0; i < nchunks; i++)
 		for (j = 0; j < chunks[i].n; j++) {
 			L c = &chunks[i].cells[j];
-			if (c->kind == K_FREE) {
-				c->u.c.car = free_list;
+			if (KIND(c) == K_FREE) {
+				CAR(c) = free_list;
 				free_list = c;
 				freed++;
-			} else if (!c->gcmark) {
+			} else if (!OBJ_GCMARK(c)) {
 				finalize(c);
-				c->kind = K_FREE;
-				c->u.c.car = free_list;
+				KIND(c) = K_FREE;
+				CAR(c) = free_list;
 				free_list = c;
 				freed++;
 			} else
-				c->gcmark = 0;
+				OBJ_GCMARK(c) = 0;
 		}
 	cells_free = freed;
 	live_after_gc = cells_total - freed;
@@ -403,21 +403,21 @@ L obj_new(int kind)
 			add_chunk();
 	}
 	o = free_list;
-	free_list = o->u.c.car;
+	free_list = CAR(o);
 	cells_free--;
 	alloc_since_gc++;
 	memset(o, 0, sizeof *o);
-	o->kind = (unsigned char)kind;
+	KIND(o) = (unsigned char)kind;
 	return o;
 }
 
 L obj_clone(L o)
 {
-	L c = obj_new(o->kind);
-	unsigned char k = c->kind;
+	L c = obj_new(KIND(o));
+	unsigned char k = KIND(c);
 	*c = *o;
-	c->kind = k;
-	c->gcmark = 0;
+	KIND(c) = k;
+	OBJ_GCMARK(c) = 0;
 	return c;
 }
 
@@ -431,11 +431,11 @@ L S_QUOTE, S_QUASI, S_UNQUOTE, S_UNQUOTE_SPLICING, S_FUNCTION, S_LAMBDA,
 L cons(L a, L d)
 {
 	L o = new_obj(K_CONS);
-	o->u.c.car = a;
-	o->u.c.cdr = d;
+	CAR(o) = a;
+	CDR(o) = d;
 	if (ctil_cur_form) {
-		o->file = ctil_cur_form->file;
-		o->line = ctil_cur_form->line;
+		OBJ_FILE(o) = OBJ_FILE(ctil_cur_form);
+		OBJ_LINE(o) = OBJ_LINE(ctil_cur_form);
 	}
 	return o;
 }
@@ -463,12 +463,12 @@ L mk_int(iv v)
 				gc_root_fn(mark_small_ints);
 			}
 			small_ints[k] = new_obj(K_INT);
-			small_ints[k]->u.i = v;
+			INT_IV(small_ints[k]) = v;
 		}
 		return small_ints[k];
 	}
 	o = new_obj(K_INT);
-	o->u.i = v;
+	INT_IV(o) = v;
 	return o;
 }
 
@@ -477,25 +477,25 @@ L mk_int64(int64_t v) { return mk_int(iv_from_i64(v)); }
 L mk_flt(double v, int dbl)
 {
 	L o = new_obj(K_FLT);
-	o->u.f.v = v;
-	o->u.f.dbl = dbl;
+	FLT_V(o) = v;
+	FLT_DBL(o) = dbl;
 	return o;
 }
 
 L mk_str(const char *p, size_t n)
 {
 	L o = new_obj(K_STR);
-	o->u.str.p = malloc(n + 1);
-	memcpy(o->u.str.p, p, n);
-	o->u.str.p[n] = 0;
-	o->u.str.n = n;
+	STR_P(o) = malloc(n + 1);
+	memcpy(STR_P(o), p, n);
+	STR_P(o)[n] = 0;
+	STR_N(o) = n;
 	return o;
 }
 
 L mk_chr(int c)
 {
 	L o = new_obj(K_CHR);
-	o->u.ch = c;
+	CHR_CODE(o) = c;
 	return o;
 }
 
@@ -503,10 +503,10 @@ L mk_vec(size_t n, L init)
 {
 	L o = new_obj(K_VEC);
 	size_t i;
-	o->u.vec.p = malloc((n ? n : 1) * sizeof(L));
-	o->u.vec.n = n;
+	VEC_P(o) = malloc((n ? n : 1) * sizeof(L));
+	VEC_N(o) = n;
 	for (i = 0; i < n; i++)
-		o->u.vec.p[i] = init;
+		VEC_P(o)[i] = init;
 	return o;
 }
 
@@ -526,12 +526,12 @@ static unsigned hash_name(const char *s, size_t n)
 static L new_symbol(const char *name)
 {
 	L s = new_obj(K_SYM);
-	s->u.s.name = name;
-	s->u.s.value = NULL;
-	s->u.s.fn = NULL;
-	s->u.s.plist = NIL ? NIL : s;
-	s->u.s.id = sym_count++;
-	s->u.s.home = NULL;
+	SYM_NAME(s) = name;
+	SYM_VALUE(s) = NULL;
+	SYM_FN(s) = NULL;
+	SYM_PLIST(s) = NIL ? NIL : s;
+	SYM_ID(s) = sym_count++;
+	SYM_HOME(s) = NULL;
 	return s;
 }
 
@@ -547,7 +547,7 @@ pkg *pkg_make(const char *name)
 	p->name = ctil_strdup(name, strlen(name));
 	p->nicknames = NIL ? NIL : NULL;
 	p->obj = new_obj(K_PKG);
-	p->obj->u.pk.p = p;
+	PKG_P(p->obj) = p;
 	p->next = packages;
 	packages = p;
 	return p;
@@ -561,7 +561,7 @@ pkg *pkg_find(const char *name)
 		if (!strcmp(p->name, name))
 			return p;
 		for (n = p->nicknames; n && CONSP(n); n = CDR(n))
-			if (!strcmp(CAR(n)->u.str.p, name))
+			if (!strcmp(STR_P(CAR(n)), name))
 				return p;
 	}
 	return NULL;
@@ -575,7 +575,7 @@ static L tab_get(pkg *p, const char *name, size_t n)
 	mask = p->cap - 1;
 	for (i = hash_name(name, n) & mask; p->tab[i]; i = (i + 1) & mask) {
 		L s = p->tab[i];
-		if (strlen(s->u.s.name) == n && memcmp(s->u.s.name, name, n) == 0)
+		if (strlen(SYM_NAME(s)) == n && memcmp(SYM_NAME(s), name, n) == 0)
 			return s;
 	}
 	return NULL;
@@ -584,7 +584,7 @@ static L tab_get(pkg *p, const char *name, size_t n)
 static void tab_put(pkg *p, L sym)
 {
 	size_t mask, i;
-	const char *nm = sym->u.s.name;
+	const char *nm = SYM_NAME(sym);
 	if ((p->count + 1) * 2 > p->cap) {
 		L *old = p->tab;
 		size_t oc = p->cap, j;
@@ -609,14 +609,14 @@ L pkg_find_symbol(pkg *p, const char *name, size_t n, int *status)
 	L s = tab_get(p, name, n);
 	int i;
 	if (s) {
-		*status = (s->u.s.flags & SF_EXTERNAL) && s->u.s.home == p ? 2 : 1;
-		if ((s->u.s.flags & SF_EXTERNAL) && s->u.s.home != p)
+		*status = (SYM_FLAGS(s) & SF_EXTERNAL) && SYM_HOME(s) == p ? 2 : 1;
+		if ((SYM_FLAGS(s) & SF_EXTERNAL) && SYM_HOME(s) != p)
 			*status = 1; /* imported */
 		return s;
 	}
 	for (i = 0; i < p->nuse; i++) {
 		s = tab_get(p->use[i], name, n);
-		if (s && (s->u.s.flags & SF_EXTERNAL)) {
+		if (s && (SYM_FLAGS(s) & SF_EXTERNAL)) {
 			*status = 3;
 			return s;
 		}
@@ -641,16 +641,16 @@ L pkg_intern(pkg *p, const char *name, size_t n)
 		return r;
 	}
 	s = new_symbol(ctil_strdup(name, n));
-	s->u.s.home = p;
+	SYM_HOME(s) = p;
 	tab_put(p, s);
 	if (p == pkg_kw) {
-		s->u.s.value = s;
-		s->u.s.flags |= SF_CONST | SF_BOUND | SF_EXTERNAL;
+		SYM_VALUE(s) = s;
+		SYM_FLAGS(s) |= SF_CONST | SF_BOUND | SF_EXTERNAL;
 	}
 	/* COMMON-LISP: until it is sealed (after the prelude) everything is
 	 * external; afterwards only ctil's %-prefixed builtins become so */
 	if (p == pkg_cl && (!cl_sealed || name[0] == '%'))
-		s->u.s.flags |= SF_EXTERNAL;
+		SYM_FLAGS(s) |= SF_EXTERNAL;
 	return s;
 }
 
@@ -661,36 +661,36 @@ void pkg_seal_cl(L names)
 	L n;
 	for (i = 0; i < pkg_cl->cap; i++) {
 		L sym = pkg_cl->tab[i];
-		if (sym && sym->u.s.home == pkg_cl && sym->u.s.name[0] != '%')
-			sym->u.s.flags &= ~SF_EXTERNAL;
+		if (sym && SYM_HOME(sym) == pkg_cl && SYM_NAME(sym)[0] != '%')
+			SYM_FLAGS(sym) &= ~SF_EXTERNAL;
 	}
 	for (n = names; CONSP(n); n = CDR(n)) {
-		const char *nm = CAR(n)->u.str.p;
-		pkg_intern(pkg_cl, nm, strlen(nm))->u.s.flags |= SF_EXTERNAL;
+		const char *nm = STR_P(CAR(n));
+		SYM_FLAGS(pkg_intern(pkg_cl, nm, strlen(nm))) |= SF_EXTERNAL;
 	}
 	cl_sealed = 1;
 }
 
 void pkg_import(pkg *p, L sym)
 {
-	if (!sym->u.s.home)
-		sym->u.s.home = p;
+	if (!SYM_HOME(sym))
+		SYM_HOME(sym) = p;
 	tab_put(p, sym);
 }
 
 void pkg_export(pkg *p, L sym)
 {
 	int st;
-	const char *nm = sym->u.s.name;
+	const char *nm = SYM_NAME(sym);
 	L present = pkg_find_symbol(p, nm, strlen(nm), &st);
 	if (!present || st == 3)
 		pkg_import(p, sym);
-	if (sym->u.s.home == p || !sym->u.s.home)
-		sym->u.s.flags |= SF_EXTERNAL;
+	if (SYM_HOME(sym) == p || !SYM_HOME(sym))
+		SYM_FLAGS(sym) |= SF_EXTERNAL;
 	else {
 		/* re-exporting an imported symbol: its external status lives on
 		 * the symbol, which is shared */
-		sym->u.s.flags |= SF_EXTERNAL;
+		SYM_FLAGS(sym) |= SF_EXTERNAL;
 	}
 }
 
@@ -720,9 +720,9 @@ static L S_PACKAGE;
 
 pkg *cur_pkg(void)
 {
-	if (S_PACKAGE && (S_PACKAGE->u.s.flags & SF_BOUND) && S_PACKAGE->u.s.value &&
-	    S_PACKAGE->u.s.value->kind == K_PKG)
-		return S_PACKAGE->u.s.value->u.pk.p;
+	if (S_PACKAGE && (SYM_FLAGS(S_PACKAGE) & SF_BOUND) && SYM_VALUE(S_PACKAGE) &&
+	    KIND(SYM_VALUE(S_PACKAGE)) == K_PKG)
+		return PKG_P(SYM_VALUE(S_PACKAGE));
 	return pkg_user ? pkg_user : pkg_cl;
 }
 
@@ -730,12 +730,12 @@ pkg *pkg_designator(L x, L form)
 {
 	pkg *p;
 	const char *n;
-	if (x->kind == K_PKG)
-		return x->u.pk.p;
+	if (KIND(x) == K_PKG)
+		return PKG_P(x);
 	if (STRP(x))
-		n = x->u.str.p;
+		n = STR_P(x);
 	else if (SYMBOLP(x))
-		n = x->u.s.name[0] == ':' ? x->u.s.name + 1 : x->u.s.name;
+		n = SYM_NAME(x)[0] == ':' ? SYM_NAME(x) + 1 : SYM_NAME(x);
 	else
 		ctil_error(form, "not a package designator");
 	p = pkg_find(n);
@@ -784,28 +784,28 @@ L make_symbol(const char *name)
 	L s;
 	memcpy(copy, name, n + 1);
 	s = new_symbol(copy);
-	s->u.s.flags |= SF_UNINTERNED;
-	s->u.s.plist = NIL;
+	SYM_FLAGS(s) |= SF_UNINTERNED;
+	SYM_PLIST(s) = NIL;
 	return s;
 }
 
-int is_keyword(L x) { return x->kind == K_SYM && x->u.s.name[0] == ':'; }
+int is_keyword(L x) { return KIND(x) == K_SYM && SYM_NAME(x)[0] == ':'; }
 
 L mk_prim(const char *name, prim_fn fn, int min, int max)
 {
 	L o = new_obj(K_PRIM);
-	o->u.prim.name = name;
-	o->u.prim.fn = fn;
-	o->u.prim.min = min;
-	o->u.prim.max = max;
+	PRIM_NAME(o) = name;
+	PRIM_FN(o) = fn;
+	PRIM_MIN(o) = min;
+	PRIM_MAX(o) = max;
 	return o;
 }
 
 void defprim(const char *name, prim_fn fn, int min, int max)
 {
 	L s = intern(name);
-	s->u.s.fn = mk_prim(s->u.s.name, fn, min, max);
-	s->u.s.flags |= SF_FBOUND;
+	SYM_FN(s) = mk_prim(SYM_NAME(s), fn, min, max);
+	SYM_FLAGS(s) |= SF_FBOUND;
 }
 
 /* ---- lists ---------------------------------------------------------------- */
@@ -902,14 +902,14 @@ void ctil_error(L form, const char *fmt, ...)
 {
 	va_list ap;
 	int n = 0;
-	L where = form && form->line ? form : ctil_cur_form;
-	if (where && where->line)
-		n = snprintf(ctil_err_msg, sizeof ctil_err_msg, "%s:%u: ", ctil_file_name(where->file),
-			     where->line);
+	L where = form && OBJ_LINE(form) ? form : ctil_cur_form;
+	if (where && OBJ_LINE(where))
+		n = snprintf(ctil_err_msg, sizeof ctil_err_msg, "%s:%u: ", ctil_file_name(OBJ_FILE(where)),
+			     OBJ_LINE(where));
 	va_start(ap, fmt);
 	vsnprintf(ctil_err_msg + n, sizeof ctil_err_msg - (size_t)n, fmt, ap);
 	va_end(ap);
-	if (form && (form->kind != K_CONS || form->u.c.car)) {
+	if (form && (KIND(form) != K_CONS || CAR(form))) {
 		char *s = print_to_string(form, 1);
 		size_t len = strlen(ctil_err_msg);
 		snprintf(ctil_err_msg + len, sizeof ctil_err_msg - len, ": %.300s", s);
@@ -928,13 +928,13 @@ void lisp_init_symbols(void)
 	pkg_cl = pkg_make("COMMON-LISP");
 	pkg_kw = pkg_make("KEYWORD");
 	NIL = intern("NIL");
-	NIL->u.s.plist = NIL;
-	NIL->u.s.value = NIL;
-	NIL->u.s.flags |= SF_CONST | SF_BOUND;
+	SYM_PLIST(NIL) = NIL;
+	SYM_VALUE(NIL) = NIL;
+	SYM_FLAGS(NIL) |= SF_CONST | SF_BOUND;
 	T = intern("T");
-	T->u.s.plist = NIL;
-	T->u.s.value = T;
-	T->u.s.flags |= SF_CONST | SF_BOUND;
+	SYM_PLIST(T) = NIL;
+	SYM_VALUE(T) = T;
+	SYM_FLAGS(T) |= SF_CONST | SF_BOUND;
 	S_QUOTE = intern("QUOTE");
 	S_QUASI = intern("QUASIQUOTE");
 	S_UNQUOTE = intern("UNQUOTE");
@@ -956,6 +956,6 @@ void lisp_init_symbols(void)
 	pkg_user->nicknames = cons(mk_str("CL-USER", 7), NIL);
 	pkg_use(pkg_user, pkg_cl);
 	S_PACKAGE = intern("*PACKAGE*");
-	S_PACKAGE->u.s.flags |= SF_SPECIAL | SF_BOUND;
-	S_PACKAGE->u.s.value = pkg_cl->obj; /* the prelude loads into CL */
+	SYM_FLAGS(S_PACKAGE) |= SF_SPECIAL | SF_BOUND;
+	SYM_VALUE(S_PACKAGE) = pkg_cl->obj; /* the prelude loads into CL */
 }

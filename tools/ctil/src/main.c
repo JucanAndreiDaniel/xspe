@@ -46,7 +46,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if (!strcmp(argv[1], "--read")) {
-		intern("*PACKAGE*")->u.s.value = pkg_user->obj;
+		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		for (i = 2; i < argc; i++) {
 			L forms = read_file(argv[i]);
 			for (; CONSP(forms); forms = CDR(forms)) {
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
 		lower_init();
 		load_file(prelude);
 		load_file(CTIL_CLSYMS);
-		intern("*PACKAGE*")->u.s.value = pkg_user->obj;
+		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		for (; i < argc; i++)
 			load_file(argv[i]);
 		fflush(stdout);
@@ -106,7 +106,7 @@ int main(int argc, char **argv)
 		lower_init();
 		load_file(prelude);
 		load_file(CTIL_CLSYMS);
-		intern("*PACKAGE*")->u.s.value = pkg_user->obj;
+		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		for (; i < argc; i++)
 			load_file(argv[i]);
 		fflush(stdout);

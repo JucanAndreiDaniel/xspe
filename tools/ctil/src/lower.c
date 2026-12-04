@@ -104,13 +104,13 @@ static L getprop(L sym, const char *ind)
 	L pl, k = intern(ind);
 	if (!SYMBOLP(sym))
 		return NIL;
-	for (pl = sym->u.s.plist; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
+	for (pl = SYM_PLIST(sym); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 		if (CAR(pl) == k)
 			return CAR(CDR(pl));
 	return NIL;
 }
 
-static int sym_is(L x, const char *name) { return SYMBOLP(x) && !strcmp(x->u.s.name, name); }
+static int sym_is(L x, const char *name) { return SYMBOLP(x) && !strcmp(SYM_NAME(x), name); }
 
 /* ---- types --------------------------------------------------------------------- */
 
@@ -232,9 +232,9 @@ static L expand_deftype(L spec)
 
 static int int_of(L x, L form)
 {
-	if (!INTP(x) || !iv_fits_i64(x->u.i))
+	if (!INTP(x) || !iv_fits_i64(INT_IV(x)))
 		ctil_error(form, "integer expected in type specifier");
-	return (int)iv_to_i64(x->u.i);
+	return (int)iv_to_i64(INT_IV(x));
 }
 
 static int len_of_iv(iv v) { return iv_length(v); }
@@ -245,7 +245,7 @@ lt *lt_parse(L spec, L form)
 	if (spec == T)
 		return NULL;
 	if (SYMBOLP(spec)) {
-		const char *n = spec->u.s.name;
+		const char *n = SYM_NAME(spec);
 		if (!strcmp(n, "BIT"))
 			return lt_int(0, 1);
 		if (!strcmp(n, "FIXNUM"))
@@ -276,16 +276,16 @@ lt *lt_parse(L spec, L form)
 			return lt_int(1, int_of(car(a), form));
 		if (sym_is(h, "MOD")) {
 			int o = 0;
-			return lt_int(0, len_of_iv(iv_sub(car(a)->u.i, iv_from_i64(1), &o)));
+			return lt_int(0, len_of_iv(iv_sub(INT_IV(car(a)), iv_from_i64(1), &o)));
 		}
 		if (sym_is(h, "INTEGER")) {
 			L lo = car(a), hi = car(cdr(a));
 			if (!INTP(lo) || !INTP(hi))
 				ctil_error(form, "unbounded INTEGER type has no runtime representation");
-			if (iv_sign(lo->u.i) >= 0)
-				return lt_int(0, len_of_iv(hi->u.i));
+			if (iv_sign(INT_IV(lo)) >= 0)
+				return lt_int(0, len_of_iv(INT_IV(hi)));
 			{
-				int l1 = len_of_iv(lo->u.i), l2 = len_of_iv(hi->u.i);
+				int l1 = len_of_iv(INT_IV(lo)), l2 = len_of_iv(INT_IV(hi));
 				return lt_int(1, (l1 > l2 ? l1 : l2) + 1);
 			}
 		}
@@ -307,7 +307,7 @@ lt *lt_parse(L spec, L form)
 		    ((car(a) == T && car(cdr(a)) == NIL) || (car(a) == NIL && car(cdr(a)) == T)))
 			return lt_k(LT_BOOL);
 		if (sym_is(h, "EQL") && INTP(car(a))) {
-			iv v = car(a)->u.i;
+			iv v = INT_IV(car(a));
 			return iv_negp(v) ? lt_int(1, len_of_iv(v) + 1) : lt_int(0, len_of_iv(v));
 		}
 	}
@@ -332,7 +332,7 @@ char *lt_str(const lt *t)
 	case LT_F64:
 		return "double-float";
 	case LT_STRUCT:
-		return fmt("%s", t->sname->u.s.name);
+		return fmt("%s", SYM_NAME(t->sname));
 	case LT_ARRAY:
 		return fmt("(simple-array %s (%ld))", lt_str(t->elem), t->n);
 	case LT_STR:
@@ -345,13 +345,13 @@ char *lt_str(const lt *t)
 static char *mangle(const char *prefix, L sym)
 {
 	sbuf b = {0, 0, 0};
-	const char *p = sym->u.s.name;
+	const char *p = SYM_NAME(sym);
 	sb_add(&b, prefix);
 	/* symbols of the description's packages carry the last component of the
 	 * package name: ISA.PPC::GPR -> ppc__gpr */
-	if (strcmp(prefix, PFX "host_") && sym->u.s.home && sym->u.s.home != pkg_cl &&
-	    sym->u.s.home != pkg_user && sym->u.s.home != pkg_kw) {
-		const char *pn = sym->u.s.home->name, *dot = strrchr(pn, '.');
+	if (strcmp(prefix, PFX "host_") && SYM_HOME(sym) && SYM_HOME(sym) != pkg_cl &&
+	    SYM_HOME(sym) != pkg_user && SYM_HOME(sym) != pkg_kw) {
+		const char *pn = SYM_HOME(sym)->name, *dot = strrchr(pn, '.');
 		for (pn = dot ? dot + 1 : pn; *pn; pn++)
 			sb_printf(&b, "%c", isalnum((unsigned char)*pn) ? tolower((unsigned char)*pn) : '_');
 		sb_add(&b, "__");
@@ -384,7 +384,7 @@ static char *mangle_var(const char *prefix, L sym)
 {
 	char *m = mangle(prefix, sym);
 	size_t k = strlen(m), lo = strlen(prefix);
-	if (!sym->u.s.home)
+	if (!SYM_HOME(sym))
 		while (k > lo && isdigit((unsigned char)m[k - 1]))
 			m[--k] = 0;
 	return m;
@@ -393,7 +393,7 @@ static char *mangle_var(const char *prefix, L sym)
 /* parameter I's C name */
 static char *param_name(L sym, int i)
 {
-	return sym->u.s.home ? mangle("p_", sym) : fmt("%s_%d", mangle_var("p_", sym), i);
+	return SYM_HOME(sym) ? mangle("p_", sym) : fmt("%s_%d", mangle_var("p_", sym), i);
 }
 
 static const char *int_ctype(int sgn, int bits)
@@ -588,10 +588,10 @@ static char *newtmp(fctx *c, const char *base) { return fmt("%s%d", base, ++c->t
 
 static char *where(L form)
 {
-	L w = form && form->line ? form : ctil_cur_form;
-	if (w && w->line) {
-		const char *f = ctil_file_name(w->file), *s = strrchr(f, '/');
-		return fmt("\"%s:%u\"", s ? s + 1 : f, w->line);
+	L w = form && OBJ_LINE(form) ? form : ctil_cur_form;
+	if (w && OBJ_LINE(w)) {
+		const char *f = ctil_file_name(OBJ_FILE(w)), *s = strrchr(f, '/');
+		return fmt("\"%s:%u\"", s ? s + 1 : f, OBJ_LINE(w));
 	}
 	return "\"?\"";
 }
@@ -705,8 +705,8 @@ static char *c_string(L s)
 	sbuf b = {0, 0, 0};
 	size_t i;
 	sb_add(&b, "\"");
-	for (i = 0; i < s->u.str.n; i++) {
-		unsigned char ch = (unsigned char)s->u.str.p[i];
+	for (i = 0; i < STR_N(s); i++) {
+		unsigned char ch = (unsigned char)STR_P(s)[i];
 		if (ch == '"' || ch == '\\')
 			sb_printf(&b, "\\%c", ch);
 		else if (ch == '\n')
@@ -735,7 +735,7 @@ static L memo_get(L form, int tag)
 	}
 	v = hash_get(memo_tab, form, &found);
 	for (; found && CONSP(v); v = CDR(v))
-		if (iv_to_i64(CAR(CAR(v))->u.i) == tag)
+		if (iv_to_i64(INT_IV(CAR(CAR(v)))) == tag)
 			return CDR(CAR(v));
 	return NULL;
 }
@@ -995,14 +995,14 @@ static int pure_form(fctx *c, L form, int depth)
 		    "EQL", "%STRUCT-REF", "AREF", "SVREF", "PROGN", "LET", "LET*", "FLOAT", NULL};
 		int i;
 		for (i = 0; pure[i]; i++)
-			if (!strcmp(op->u.s.name, pure[i])) {
+			if (!strcmp(SYM_NAME(op), pure[i])) {
 				L a;
 				for (a = CDR(form); CONSP(a); a = CDR(a))
 					if (!pure_form(c, CAR(a), depth + 1))
 						return 0;
 				return 1;
 			}
-		if (op->u.s.flags & SF_MACRO) {
+		if (SYM_FLAGS(op) & SF_MACRO) {
 			L e = mexpand(form, c->fenv);
 			return pure_form(c, e, depth + 1);
 		}
@@ -1154,7 +1154,7 @@ static int const_bool_d(fctx *c, L form, int depth);
 static int const_int_d(fctx *c, L form, iv *out, int depth)
 {
 	if (INTP(form)) {
-		*out = form->u.i;
+		*out = INT_IV(form);
 		return 1;
 	}
 	if (SYMBOLP(form)) {
@@ -1167,8 +1167,8 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 				}
 				return 0;
 			}
-		if ((form->u.s.flags & SF_CONST) && (form->u.s.flags & SF_BOUND) && INTP(form->u.s.value)) {
-			*out = form->u.s.value->u.i;
+		if ((SYM_FLAGS(form) & SF_CONST) && (SYM_FLAGS(form) & SF_BOUND) && INTP(SYM_VALUE(form))) {
+			*out = INT_IV(SYM_VALUE(form));
 			return 1;
 		}
 		return 0;
@@ -1176,7 +1176,7 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 	if (!CONSP(form) || depth > 30)
 		return 0;
 	if (CAR(form) == S_QUOTE && INTP(car(CDR(form)))) {
-		*out = car(CDR(form))->u.i;
+		*out = INT_IV(car(CDR(form)));
 		return 1;
 	}
 	if (CAR(form) == intern("IF")) {
@@ -1191,14 +1191,14 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 						 "REM", "FLOOR", "TRUNCATE", "CEILING", NULL};
 		L op = CAR(form), a, vals = NIL;
 		int i;
-		if (op->u.s.flags & SF_MACRO) {
+		if (SYM_FLAGS(op) & SF_MACRO) {
 			L e = mexpand(form, c->fenv);
 			return e != form && const_int_d(c, e, out, depth + 1);
 		}
 		for (i = 0; foldable[i]; i++)
-			if (!strcmp(op->u.s.name, foldable[i]))
+			if (!strcmp(SYM_NAME(op), foldable[i]))
 				break;
-		if (!foldable[i] || !(op->u.s.flags & SF_FBOUND))
+		if (!foldable[i] || !(SYM_FLAGS(op) & SF_FBOUND))
 			return 0;
 		for (a = CDR(form); CONSP(a); a = CDR(a)) {
 			iv v;
@@ -1207,10 +1207,10 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 			vals = cons(mk_int(v), vals);
 		}
 		{
-			L r = apply_fn(op->u.s.fn, nreverse(vals));
+			L r = apply_fn(SYM_FN(op), nreverse(vals));
 			if (!INTP(r))
 				return 0;
-			*out = r->u.i;
+			*out = INT_IV(r);
 			return 1;
 		}
 	}
@@ -1253,9 +1253,9 @@ static int const_bool_d(fctx *c, L form, int depth)
 					return -1;
 				vals = cons(mk_int(v), vals);
 			}
-			return apply_fn(CAR(form)->u.s.fn, nreverse(vals)) != NIL;
+			return apply_fn(SYM_FN(CAR(form)), nreverse(vals)) != NIL;
 		}
-	if (CAR(form)->u.s.flags & SF_MACRO) {
+	if (SYM_FLAGS(CAR(form)) & SF_MACRO) {
 		L e = mexpand(form, c->fenv);
 		return e != form ? const_bool_d(c, e, depth + 1) : -1;
 	}
@@ -1788,7 +1788,7 @@ static lt *slot_type(L s, int idx, L form)
 	L slot = nth(idx, struct_slots(s));
 	lt *t = lt_parse(car(CDR(CDR(slot))), form);
 	if (!t)
-		ctil_error(form, "slot %s of %s needs a :type for run time", car(slot)->u.s.name, s->u.s.name);
+		ctil_error(form, "slot %s of %s needs a :type for run time", SYM_NAME(car(slot)), SYM_NAME(s));
 	return t;
 }
 
@@ -1929,23 +1929,23 @@ static cv lw_symbol(fctx *c, L sym, L form)
 	v = find_var(c, sym);
 	if (v)
 		return CV(v->c, v->t);
-	if ((sym->u.s.flags & SF_CONST) && (sym->u.s.flags & SF_BOUND)) {
-		L val = sym->u.s.value;
+	if ((SYM_FLAGS(sym) & SF_CONST) && (SYM_FLAGS(sym) & SF_BOUND)) {
+		L val = SYM_VALUE(sym);
 		if (INTP(val)) {
-			cv r = int_lit(val->u.i);
+			cv r = int_lit(INT_IV(val));
 			if (!r.e)
-				ctil_error(form, "constant %s exceeds 64 bits", sym->u.s.name);
+				ctil_error(form, "constant %s exceeds 64 bits", SYM_NAME(sym));
 			return r;
 		}
-		if (val->kind == K_FLT)
-			return CV(flt_lit(val->u.f.v, val->u.f.dbl), lt_k(val->u.f.dbl ? LT_F64 : LT_F32));
+		if (KIND(val) == K_FLT)
+			return CV(flt_lit(FLT_V(val), FLT_DBL(val)), lt_k(FLT_DBL(val) ? LT_F64 : LT_F32));
 		if (val == T)
 			return CV("1", lt_k(LT_BOOL));
 		if (val == NIL)
 			return CV("0", lt_k(LT_NIL));
 		ctil_error(sym, "constant has no runtime representation");
 	}
-	if (sym->u.s.flags & SF_SPECIAL) {
+	if (SYM_FLAGS(sym) & SF_SPECIAL) {
 		gvar *g = get_gvar(sym, form);
 		return place_value(g->cname, g->t);
 	}
@@ -1989,8 +1989,8 @@ static L decl_type_of(L types, L sym)
 static var *bind_local(fctx *c, L sym, lt *t, int declared, L key)
 {
 	var *v = ctil_alloc(sizeof *v);
-	if (sym->u.s.flags & SF_SPECIAL)
-		ctil_error(sym, "binding the special variable %s at run time is not supported", sym->u.s.name);
+	if (SYM_FLAGS(sym) & SF_SPECIAL)
+		ctil_error(sym, "binding the special variable %s at run time is not supported", SYM_NAME(sym));
 	v->sym = sym;
 	v->c = fmt("%s_%d", mangle_var("v_", sym), ++c->tmp);
 	v->t = t;
@@ -2098,7 +2098,7 @@ static cv lw_let(fctx *c, L form, int seq)
 				if (t->k == LT_BOT && c->changed)
 					t = lt_int(0, 1); /* a recursive call's result, not known yet: the next pass has it */
 				if (t->k == LT_NONE || t->k == LT_BOT)
-					ctil_error(form, "cannot infer a runtime type for %s", syms[i]->u.s.name);
+					ctil_error(form, "cannot infer a runtime type for %s", SYM_NAME(syms[i]));
 				v = bind_local(c, syms[i], t, dt != NULL, form);
 				if (t->k == LT_NIL)
 					t = lt_k(LT_BOOL), v->t = t;
@@ -2125,7 +2125,7 @@ static cv lw_let(fctx *c, L form, int seq)
 				if (t->k == LT_BOT && c->changed)
 					t = lt_int(0, 1); /* a recursive call's result, not known yet: the next pass has it */
 				if (t->k == LT_NONE || t->k == LT_BOT)
-					ctil_error(form, "cannot infer a runtime type for %s", syms[i]->u.s.name);
+					ctil_error(form, "cannot infer a runtime type for %s", SYM_NAME(syms[i]));
 				v = bind_local(c, syms[i], t, dt != NULL, form);
 				note_const(c, v, inits[i], form);
 				emit(c, "%s %s = %s;", lt_ctype(t), v->c, conv(c, vals[i], t, form));
@@ -2178,14 +2178,14 @@ static cv lw_setq(fctx *c, L form)
 			}
 			emit(c, "%s = %s;", lv->c, conv(c, v, lv->t, form));
 			r = CV(lv->c, lv->t);
-		} else if (SYMBOLP(sym) && (sym->u.s.flags & SF_SPECIAL) && !(sym->u.s.flags & SF_CONST)) {
+		} else if (SYMBOLP(sym) && (SYM_FLAGS(sym) & SF_SPECIAL) && !(SYM_FLAGS(sym) & SF_CONST)) {
 			gvar *g = get_gvar(sym, form);
 			if (g->t->k == LT_STRUCT || g->t->k == LT_ARRAY)
 				ctil_error(form, "a struct or array global cannot be replaced at run time");
 			emit(c, "%s = %s;", g->cname, conv(c, v, g->t, form));
 			r = CV(g->cname, g->t);
 		} else
-			ctil_error(form, "SETQ of %s at run time", SYMBOLP(sym) ? sym->u.s.name : "?");
+			ctil_error(form, "SETQ of %s at run time", SYMBOLP(sym) ? SYM_NAME(sym) : "?");
 	}
 	return r;
 }
@@ -2406,12 +2406,12 @@ static cv lw_case(fctx *c, L form, int want)
 				L s2;
 				int dup = 0;
 				for (s2 = seen; CONSP(s2); s2 = CDR(s2))
-					if (iv_eq(CAR(s2)->u.i, CAR(k)->u.i))
+					if (iv_eq(INT_IV(CAR(s2)), INT_IV(CAR(k))))
 						dup = 1;
-				if (dup || !key_fits(key, CAR(k)->u.i))
+				if (dup || !key_fits(key, INT_IV(CAR(k))))
 					continue;
 				seen = cons(CAR(k), seen);
-				sb_printf(&lb, "%scase %s:", any ? " " : "", int_lit(CAR(k)->u.i).e);
+				sb_printf(&lb, "%scase %s:", any ? " " : "", int_lit(INT_IV(CAR(k))).e);
 				any = 1;
 			}
 		}
@@ -2518,7 +2518,7 @@ static cv lw_return_from(fctx *c, L form)
 			break;
 	if (!b)
 		ctil_error(form, "RETURN-FROM %s outside its block (at run time, blocks are lexical in one function)",
-			  SYMBOLP(name) ? name->u.s.name : "?");
+			  SYMBOLP(name) ? SYM_NAME(name) : "?");
 	{
 		cv v = lw(c, car(CDR(CDR(form))), b->want);
 		if (b->want) {
@@ -2593,9 +2593,9 @@ static L host_entry(L sym)
 	L hosts = sym_in("CORE", "*CTIL-HOSTS*"), h;
 	if (!hosts)
 		hosts = sym_in("COMMON-LISP-USER", "*CTIL-HOSTS*");
-	if (!hosts || !(hosts->u.s.flags & SF_BOUND))
+	if (!hosts || !(SYM_FLAGS(hosts) & SF_BOUND))
 		return NULL;
-	for (h = hosts->u.s.value; CONSP(h); h = CDR(h))
+	for (h = SYM_VALUE(hosts); CONSP(h); h = CDR(h))
 		if (car(CAR(h)) == sym)
 			return CAR(h);
 	return NULL;
@@ -2608,9 +2608,9 @@ static cv lw_host_call(fctx *c, L h, L form)
 	cv *v = lw_args(c, CDR(form), &n);
 	sbuf b = {0, 0, 0};
 	if (n != list_length(params))
-		ctil_error(form, "host function %s takes %d arguments", CAR(h)->u.s.name, list_length(params));
+		ctil_error(form, "host function %s takes %d arguments", SYM_NAME(CAR(h)), list_length(params));
 	{
-		const char *hn = CAR(h)->u.s.name;
+		const char *hn = SYM_NAME(CAR(h));
 		if (!strncmp(hn, "HOST-", 5))
 			sb_printf(&b, "%s(", mangle(PFX "host_", make_symbol(hn + 5)));
 		else
@@ -2641,12 +2641,12 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 	lt **plt;
 	spec *s;
 	L decls = NIL, types = NIL;
-	if (!(fsym->u.s.flags & SF_FBOUND) || fsym->u.s.fn->kind != K_FN)
-		ctil_error(form, "%s has no runtime definition", fsym->u.s.name);
-	fn = fsym->u.s.fn;
-	if (fn->u.fn.env != NIL)
-		ctil_error(form, "%s is a closure; closures have no runtime representation", fsym->u.s.name);
-	params = fn->u.fn.params;
+	if (!(SYM_FLAGS(fsym) & SF_FBOUND) || KIND(SYM_FN(fsym)) != K_FN)
+		ctil_error(form, "%s has no runtime definition", SYM_NAME(fsym));
+	fn = SYM_FN(fsym);
+	if (FN_ENV(fn) != NIL)
+		ctil_error(form, "%s is a closure; closures have no runtime representation", SYM_NAME(fsym));
+	params = FN_PARAMS(fn);
 	/* &optional / &key are resolved here: rebuild the call with all arguments */
 	{
 		int has_opt = 0;
@@ -2673,7 +2673,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				}
 				if (x == S_REST || x == S_AUX || x == S_ALLOW_OTHER_KEYS)
 					ctil_error(form, "&rest/&aux parameters are not supported at run time (%s)",
-						  fsym->u.s.name);
+						  SYM_NAME(fsym));
 				var = CONSP(x) ? CAR(x) : x;
 				if (CONSP(var))
 					var = car(CDR(var));
@@ -2682,7 +2682,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				if (state == 0) {
 					L g = make_symbol("A");
 					if (!CONSP(a))
-						ctil_error(form, "too few arguments to %s", fsym->u.s.name);
+						ctil_error(form, "too few arguments to %s", SYM_NAME(fsym));
 					outer = cons(list2(g, CAR(a)), outer);
 					inner = cons(list2(var, g), inner);
 					a = CDR(a);
@@ -2698,7 +2698,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 					L kw = CONSP(x) && CONSP(CAR(x)) ? CAR(CAR(x)) : NULL, q, found = NULL;
 					if (!kw) {
 						char buf[512];
-						snprintf(buf, sizeof buf, ":%s", var->u.s.name);
+						snprintf(buf, sizeof buf, ":%s", SYM_NAME(var));
 						kw = intern(buf);
 					}
 					for (q = supplied_keys; CONSP(q) && CONSP(CDR(q)); q = CDR(CDR(q)))
@@ -2716,13 +2716,13 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				callargs = cons(var, callargs);
 			}
 			if (state != 2 && a != NIL)
-				ctil_error(form, "too many arguments to %s", fsym->u.s.name);
+				ctil_error(form, "too many arguments to %s", SYM_NAME(fsym));
 			{
 				L call = cons(intern("%CALL-REQUIRED"), cons(fsym, nreverse(callargs)));
 				L f2 = list3(intern("LET*"), nreverse(outer),
 					     list3(intern("LET*"), nreverse(inner), call));
-				f2->file = form->file;
-				f2->line = form->line;
+				OBJ_FILE(f2) = OBJ_FILE(form);
+				OBJ_LINE(f2) = OBJ_LINE(form);
 				memo_put(form, 1, f2);
 				return lw(c, f2, 1);
 			}
@@ -2731,8 +2731,8 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 	v = lw_args(c, argforms, &n);
 	np = list_length(params);
 	if (np != n)
-		ctil_error(form, "%s takes %d arguments, got %d", fsym->u.s.name, np, n);
-	parse_body(fn->u.fn.body, &decls, NULL);
+		ctil_error(form, "%s takes %d arguments, got %d", SYM_NAME(fsym), np, n);
+	parse_body(FN_BODY(fn), &decls, NULL);
 	decl_types(decls, &types);
 	plt = ctil_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
 	{
@@ -2755,7 +2755,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				plt[i] = lt_parse(dt, form);
 			else {
 				if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
-					ctil_error(form, "argument %d of %s has no runtime value", i + 1, fsym->u.s.name);
+					ctil_error(form, "argument %d of %s has no runtime value", i + 1, SYM_NAME(fsym));
 				plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
 			}
 			if (plt[i] && plt[i]->k == LT_INT && nconst < 8 && const_int(c, CAR(a2), &k) && iv_fits_i64(k)) {
@@ -2861,10 +2861,10 @@ static cv flt_arith(cv *v, int n, char op, L form)
 
 static int core_sym(L s, const char *name)
 {
-	return SYMBOLP(s) && s->u.s.home && !strcmp(s->u.s.home->name, "CORE") && !strcmp(s->u.s.name, name);
+	return SYMBOLP(s) && SYM_HOME(s) && !strcmp(SYM_HOME(s)->name, "CORE") && !strcmp(SYM_NAME(s), name);
 }
 
-static int kw_is(L x, const char *name) { return SYMBOLP(x) && is_keyword(x) && !strcmp(x->u.s.name + 1, name); }
+static int kw_is(L x, const char *name) { return SYMBOLP(x) && is_keyword(x) && !strcmp(SYM_NAME(x) + 1, name); }
 
 /* 32 for :F32, 64 for :F64, else 0 */
 static int ieee_width(L x) { return kw_is(x, "F32") ? 32 : kw_is(x, "F64") ? 64 : 0; }
@@ -2954,8 +2954,8 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 	dir = cons(s_ieee_dir, cons(mk_int64(k), cons(mk_int64(w), cons(mk_int64(out),
 		    cons(code == -1 ? rmarg : mk_int64(code), append2(gs, list1(ref)))))));
 	r = list3(intern("LET"), binds, dir);
-	r->file = form->file;
-	r->line = form->line;
+	OBJ_FILE(r) = OBJ_FILE(form);
+	OBJ_LINE(r) = OBJ_LINE(form);
 	return r;
 }
 
@@ -2964,8 +2964,8 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 static cv lw_ieee_dir(fctx *c, L form)
 {
 	L a = CDR(form), x;
-	int k = (int)iv_to_i64(car(a)->u.i), w = (int)iv_to_i64(car(CDR(a))->u.i);
-	int out = (int)iv_to_i64(car(CDR(CDR(a)))->u.i), n = ieee_dir_ops[k].nargs, i;
+	int k = (int)iv_to_i64(INT_IV(car(a))), w = (int)iv_to_i64(INT_IV(car(CDR(a))));
+	int out = (int)iv_to_i64(INT_IV(car(CDR(CDR(a))))), n = ieee_dir_ops[k].nargs, i;
 	sbuf b = {0, 0, 0}, ref = {0, 0, 0}, *save = c->out;
 	cv rm, v, fb;
 	char *res, *bits, *fl;
@@ -3084,19 +3084,19 @@ static cv lw(fctx *c, L form, int want)
 {
 	L save = ctil_cur_form;
 	cv r;
-	if (form->line)
+	if (OBJ_LINE(form))
 		ctil_cur_form = form;
-	if (form->kind == K_SYM)
+	if (KIND(form) == K_SYM)
 		r = lw_symbol(c, form, form);
-	else if (form->kind == K_INT) {
-		r = int_lit(form->u.i);
+	else if (KIND(form) == K_INT) {
+		r = int_lit(INT_IV(form));
 		if (!r.e)
 			ctil_error(form, "integer literal exceeds 64 bits outside a modular context");
-	} else if (form->kind == K_FLT)
-		r = CV(flt_lit(form->u.f.v, form->u.f.dbl), lt_k(form->u.f.dbl ? LT_F64 : LT_F32));
-	else if (form->kind == K_STR)
+	} else if (KIND(form) == K_FLT)
+		r = CV(flt_lit(FLT_V(form), FLT_DBL(form)), lt_k(FLT_DBL(form) ? LT_F64 : LT_F32));
+	else if (KIND(form) == K_STR)
 		r = CV(c_string(form), lt_k(LT_STR));
-	else if (form->kind != K_CONS)
+	else if (KIND(form) != K_CONS)
 		ctil_error(form, "this object has no runtime representation");
 	else {
 		int handled = 0;
@@ -3219,10 +3219,10 @@ static L be_gather_rewrite(fctx *c, L form)
 		return NULL;
 	if (!binop(y, "LOGIOR", &p, &q))
 		return NULL;
-	if (binop(q, "ASH", &x1, &x2) && x1 == v && INTP(x2) && iv_eq(x2->u.i, iv_from_i64(8))) {
+	if (binop(q, "ASH", &x1, &x2) && x1 == v && INTP(x2) && iv_eq(INT_IV(x2), iv_from_i64(8))) {
 		L t = p; p = q; q = t;
 	}
-	if (!binop(p, "ASH", &x1, &x2) || x1 != v || !INTP(x2) || !iv_eq(x2->u.i, iv_from_i64(8)))
+	if (!binop(p, "ASH", &x1, &x2) || x1 != v || !INTP(x2) || !iv_eq(INT_IV(x2), iv_from_i64(8)))
 		return NULL;
 	for (byte = q, k = 0; CONSP(byte) && !sym_is(CAR(byte), "AREF") && k < 8; k++)
 		byte = mexpand(byte, c->fenv);
@@ -3262,8 +3262,8 @@ static L be_gather_rewrite(fctx *c, L form)
 	bb = make_symbol("B");
 	/* the loop where the bytes wrap: the same, marked so as not to be matched again */
 	fallback = list3(cl_sym("DOTIMES"), list2(i, nn), set);
-	fallback->file = form->file;
-	fallback->line = form->line;
+	OBJ_FILE(fallback) = OBJ_FILE(form);
+	OBJ_LINE(fallback) = OBJ_LINE(form);
 	memo_put(fallback, 5, T);
 	{
 		L m1 = mk_int(iv_add(mv, iv_from_i64(1), &k));
@@ -3273,8 +3273,8 @@ static L be_gather_rewrite(fctx *c, L form)
 			       cons(cl_sym("%BE-GATHER"), cons(wf, cons(v, cons(arr, list2(bb, nn))))));
 		L r = list3(cl_sym("LET*"), list2(list2(nn, n), list2(bb, list3(cl_sym("LOGAND"), base, mf))),
 			    list4(cl_sym("IF"), test, fast, fallback));
-		r->file = form->file;
-		r->line = form->line;
+		OBJ_FILE(r) = OBJ_FILE(form);
+		OBJ_LINE(r) = OBJ_LINE(form);
 		memo_put(form, 6, r);
 		return r;
 	}
@@ -3295,9 +3295,9 @@ static int be_byte_shift(L f, L n, L i)
 	L x, y, d;
 	if (!binop(f, "*", &x, &y))
 		return 0;
-	d = INTP(x) && iv_eq(x->u.i, iv_from_i64(8)) ? y : INTP(y) && iv_eq(y->u.i, iv_from_i64(8)) ? x : NULL;
+	d = INTP(x) && iv_eq(INT_IV(x), iv_from_i64(8)) ? y : INTP(y) && iv_eq(INT_IV(y), iv_from_i64(8)) ? x : NULL;
 	return d && CONSP(d) && sym_is(CAR(d), "-") && list_length(CDR(d)) == 3 && car(CDR(d)) == n &&
-	       INTP(car(CDR(CDR(d)))) && iv_eq(car(CDR(CDR(d)))->u.i, iv_from_i64(1)) && car(CDR(CDR(CDR(d)))) == i;
+	       INTP(car(CDR(CDR(d)))) && iv_eq(INT_IV(car(CDR(CDR(d)))), iv_from_i64(1)) && car(CDR(CDR(CDR(d)))) == i;
 }
 
 static L be_scatter_rewrite(fctx *c, L form)
@@ -3318,7 +3318,7 @@ static L be_scatter_rewrite(fctx *c, L form)
 	n = car(CDR(spec));
 	set = CAR(body);
 	if (!binop(set, "SETF", &place, &val) || !binop(val, "LDB", &bs, &v) || !binop(bs, "BYTE", &w, &pos) ||
-	    !INTP(w) || !iv_eq(w->u.i, iv_from_i64(8)) || !SYMBOLP(n) || n == i || !be_byte_shift(pos, n, i) ||
+	    !INTP(w) || !iv_eq(INT_IV(w), iv_from_i64(8)) || !SYMBOLP(n) || n == i || !be_byte_shift(pos, n, i) ||
 	    tree_has(v, i))
 		return NULL;
 	for (k = 0; CONSP(place) && !sym_is(CAR(place), "AREF") && k < 8; k++)
@@ -3358,8 +3358,8 @@ static L be_scatter_rewrite(fctx *c, L form)
 	bb = make_symbol("B");
 	/* the loop as written, for where the bytes wrap; N there is the original count, which it does not change */
 	fallback = list3(cl_sym("DOTIMES"), list2(i, nn), set);
-	fallback->file = form->file;
-	fallback->line = form->line;
+	OBJ_FILE(fallback) = OBJ_FILE(form);
+	OBJ_LINE(fallback) = OBJ_LINE(form);
 	memo_put(fallback, 5, T);
 	{
 		L m1 = mk_int(iv_add(mv, iv_from_i64(1), &k));
@@ -3368,8 +3368,8 @@ static L be_scatter_rewrite(fctx *c, L form)
 		L fast = cons(cl_sym("%BE-SCATTER"), cons(arr, cons(bb, list2(nn, v))));
 		L r = list3(cl_sym("LET*"), list2(list2(nn, n), list2(bb, list3(cl_sym("LOGAND"), base, mf))),
 			    list4(cl_sym("IF"), test, fast, fallback));
-		r->file = form->file;
-		r->line = form->line;
+		OBJ_FILE(r) = OBJ_FILE(form);
+		OBJ_LINE(r) = OBJ_LINE(form);
 		memo_put(form, 6, r);
 		return r;
 	}
@@ -3384,14 +3384,14 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		*handled = 0;
 		return CV(NULL, NULL);
 	}
-	n = op->u.s.name;
+	n = SYM_NAME(op);
 	if (op == s_ieee_dir && s_ieee_dir)
 		return lw_ieee_dir(c, form);
 	/* local macros (macrolet) shadow everything below */
-	if (op->u.s.flags & SF_SPECOP) {
+	if (SYM_FLAGS(op) & SF_SPECOP) {
 		if (op == S_QUOTE) {
 			L x = car(a);
-			if (INTP(x) || x->kind == K_FLT)
+			if (INTP(x) || KIND(x) == K_FLT)
 				return lw(c, x, want);
 			if (x == NIL)
 				return CV("0", lt_k(LT_NIL));
@@ -3449,16 +3449,16 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			if (rest != NIL)
 				ctil_error(form, "MULTIPLE-VALUE-BIND of more than one value is not supported at run time yet");
 			CDR(CDR(f2)) = CDR(CDR(a));
-			f2->file = form->file;
-			f2->line = form->line;
+			OBJ_FILE(f2) = OBJ_FILE(form);
+			OBJ_LINE(f2) = OBJ_LINE(form);
 			memo_put(form, 2, f2);
 			return lw(c, f2, want);
 		}
 		ctil_error(form, "%s is not supported at run time", n);
 	}
-	if (op->u.s.flags & SF_MACRO) {
+	if (SYM_FLAGS(op) & SF_MACRO) {
 		/* a loop gathering bytes big-endian becomes one load (be_gather_rewrite) */
-		if (!strcmp(n, "DOTIMES") && op->u.s.home == pkg_cl) {
+		if (!strcmp(n, "DOTIMES") && SYM_HOME(op) == pkg_cl) {
 			L r = be_gather_rewrite(c, form);
 			if (!r)
 				r = be_scatter_rewrite(c, form);
@@ -3466,10 +3466,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 				return lw(c, r, want);
 		}
 		/* integer CASE becomes a C switch */
-		if (!strcmp(n, "CASE") && op->u.s.home == pkg_cl && case_lowerable(form))
+		if (!strcmp(n, "CASE") && SYM_HOME(op) == pkg_cl && case_lowerable(form))
 			return lw_case(c, form, want);
 		/* CORE's IEEE primitives on the host's floats where they can be */
-		if (op->u.s.home && !strcmp(op->u.s.home->name, "CORE")) {
+		if (SYM_HOME(op) && !strcmp(SYM_HOME(op)->name, "CORE")) {
 			int ieee = 0;
 			cv r = lw_ieee(c, form, &ieee);
 			if (ieee)
@@ -3934,8 +3934,8 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		int k = LT_F32;
 		if (CDR(a) != NIL) {
 			L proto = car(CDR(a));
-			if (proto->kind == K_FLT)
-				k = proto->u.f.dbl ? LT_F64 : LT_F32;
+			if (KIND(proto) == K_FLT)
+				k = FLT_DBL(proto) ? LT_F64 : LT_F32;
 			else {
 				cv pv = lw(c, proto, 1);
 				k = pv.t->k;
@@ -3967,7 +3967,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			return CV(fmt("log%s(%s)", sf, to_flt(x, k).e), lt_k(k));
 		{
 			L b = car(CDR(a));
-			if ((b->kind == K_FLT && b->u.f.v == 2.0) || (INTP(b) && iv_to_i64(b->u.i) == 2))
+			if ((KIND(b) == K_FLT && FLT_V(b) == 2.0) || (INTP(b) && iv_to_i64(INT_IV(b)) == 2))
 				return CV(fmt("log2%s(%s)", sf, to_flt(x, k).e), lt_k(k));
 			{
 				cv y = lw(c, b, 1);
@@ -4062,14 +4062,14 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			name = fn_name_sym(car(CDR(f)));
 		if (!name)
 			ctil_error(form, "FUNCALL at run time needs a constant function name");
-		if (!strcmp(name->u.s.name, "(SETF AREF)") || !strcmp(name->u.s.name, "(SETF SVREF)") ||
-		    !strcmp(name->u.s.name, "(SETF ELT)"))
+		if (!strcmp(SYM_NAME(name), "(SETF AREF)") || !strcmp(SYM_NAME(name), "(SETF SVREF)") ||
+		    !strcmp(SYM_NAME(name), "(SETF ELT)"))
 			return lw_aref(c, form, 2);
 		{
 			L h = host_entry(name);
 			L f2 = cons(name, CDR(a));
-			f2->file = form->file;
-			f2->line = form->line;
+			OBJ_FILE(f2) = OBJ_FILE(form);
+			OBJ_LINE(f2) = OBJ_LINE(form);
 			if (h)
 				return lw_host_call(c, h, f2);
 			return lw_call(c, name, CDR(a), f2);
@@ -4078,9 +4078,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (!strcmp(n, "%CALL-REQUIRED")) {
 		/* a call whose &optional/&key arguments are all supplied positionally */
 		L fsym = car(a);
-		L fn = fsym->u.s.fn, p, req = NIL;
+		L fn = SYM_FN(fsym), p, req = NIL;
 		/* strip lambda-list keywords into a positional list */
-		for (p = fn->u.fn.params; CONSP(p); p = CDR(p))
+		for (p = FN_PARAMS(fn); CONSP(p); p = CDR(p))
 			if (CAR(p) != S_OPTIONAL && CAR(p) != S_KEY && CAR(p) != S_ALLOW_OTHER_KEYS) {
 				L x = CAR(p);
 				L var = CONSP(x) ? CAR(x) : x;
@@ -4095,14 +4095,14 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			if (twin_name == NIL) {
 				L clo = obj_clone(fn);
 				char buf[600];
-				clo->u.fn.params = req;
-				snprintf(buf, sizeof buf, "%s/POS", fsym->u.s.name);
+				FN_PARAMS(clo) = req;
+				snprintf(buf, sizeof buf, "%s/POS", SYM_NAME(fsym));
 				twin_name = make_symbol(buf);
-				twin_name->u.s.fn = clo;
-				twin_name->u.s.flags |= SF_FBOUND;
+				SYM_FN(twin_name) = clo;
+				SYM_FLAGS(twin_name) |= SF_FBOUND;
 				{
-					L pl = fsym->u.s.plist;
-					fsym->u.s.plist = cons(intern("%POSITIONAL-TWIN"), cons(twin_name, pl));
+					L pl = SYM_PLIST(fsym);
+					SYM_PLIST(fsym) = cons(intern("%POSITIONAL-TWIN"), cons(twin_name, pl));
 				}
 			}
 			return lw_call(c, twin_name, CDR(a), form);
@@ -4119,10 +4119,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		if (!is_struct_name(ts) || !SYMBOLP(sl))
 			ctil_error(form, "%%SLOT-OFFSET needs a struct name and a slot name");
 		for (s = struct_slots(ts); CONSP(s); s = CDR(s), idx++)
-			if (!strcmp(car(CAR(s))->u.s.name, sl->u.s.name))
+			if (!strcmp(SYM_NAME(car(CAR(s))), SYM_NAME(sl)))
 				break;
 		if (!CONSP(s))
-			ctil_error(form, "%s has no slot %s", ts->u.s.name, sl->u.s.name);
+			ctil_error(form, "%s has no slot %s", SYM_NAME(ts), SYM_NAME(sl));
 		need_struct(ts);
 		return CV(fmt("((uint32_t)offsetof(struct %s, %s))", mangle("s_", ts), slot_path(ts, idx)), lt_int(0, 32));
 	}
@@ -4133,11 +4133,11 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			name = car(CDR(name));
 		if (!entries)
 			entries = sym_in("COMMON-LISP-USER", "*CTIL-ENTRIES*");
-		if (entries && (entries->u.s.flags & SF_BOUND))
-			for (e = entries->u.s.value; CONSP(e); e = CDR(e))
+		if (entries && (SYM_FLAGS(entries) & SF_BOUND))
+			for (e = SYM_VALUE(entries); CONSP(e); e = CDR(e))
 				if (car(CAR(e)) == name)
-					return CV(fmt("((uint64_t)(uintptr_t)&" PFX "%s)", cdr(CAR(e))->u.str.p), lt_int(0, 64));
-		ctil_error(form, "%%ENTRY-ADDRESS: %s is not an entry (define-entry)", SYMBOLP(name) ? name->u.s.name : "?");
+					return CV(fmt("((uint64_t)(uintptr_t)&" PFX "%s)", STR_P(cdr(CAR(e)))), lt_int(0, 64));
+		ctil_error(form, "%%ENTRY-ADDRESS: %s is not an entry (define-entry)", SYMBOLP(name) ? SYM_NAME(name) : "?");
 	}
 	if (!strcmp(n, "%STRUCT-TYPEP")) {
 		cv x = lw(c, car(a), 1);
@@ -4184,12 +4184,12 @@ static spec *get_spec(L sym, L fn, lt **plt, int n, L form)
 static void lower_spec(spec *s)
 {
 	int iter;
-	L params = s->fn->u.fn.params, body;
+	L params = FN_PARAMS(s->fn), body;
 	L save_pkg = code_pkg;
 	const char *save_fn = lowering_fn;
 	s->state = 1;
-	code_pkg = s->fn->u.fn.pkg;
-	lowering_fn = s->sym->u.s.name;
+	code_pkg = FN_PKG(s->fn);
+	lowering_fn = SYM_NAME(s->sym);
 	for (iter = 0; iter < 32; iter++) {
 		fctx c;
 		sbuf out = {0, 0, 0}, proto = {0, 0, 0};
@@ -4201,7 +4201,7 @@ static void lower_spec(spec *s)
 		c.out = &out;
 		c.ind = 1;
 		c.sp = s;
-		c.fenv = s->fn->u.fn.fenv;
+		c.fenv = FN_FENV(s->fn);
 		s->ret_used_while_lowering = 0;
 		s->redo = 0;
 		s->provisional = 0;
@@ -4213,7 +4213,7 @@ static void lower_spec(spec *s)
 				v->cval = s->plt[i]->cval;
 			}
 		}
-		body = parse_body(s->fn->u.fn.body, NULL, NULL);
+		body = parse_body(FN_BODY(s->fn), NULL, NULL);
 		r = lw_progn(&c, body, 1);
 		ret = (r.e && r.t->k != LT_NONE) ? lt_clamp(r.t) : (r.t && r.t->k == LT_BOT ? lt_k(LT_BOT) : lt_k(LT_NONE));
 		if (r.e && r.t->k != LT_NONE && r.t->k != LT_BOT && ret->k != LT_NONE && ret->k != LT_NIL)
@@ -4236,7 +4236,7 @@ static void lower_spec(spec *s)
 		}
 	}
 	if (iter == 32)
-		ctil_error(s->fn, "types of %s do not settle", s->sym->u.s.name);
+		ctil_error(s->fn, "types of %s do not settle", SYM_NAME(s->sym));
 	if (s->ret->k == LT_BOT && !s->provisional)
 		s->ret = lt_k(LT_NONE);
 	/* lowered with an outer spec's unknown return: lowered again at its next call
@@ -4250,17 +4250,17 @@ static void lower_spec(spec *s)
 
 static lt *type_of_value(L v, L form)
 {
-	if (v->kind == K_STRUCT) {
+	if (KIND(v) == K_STRUCT) {
 		lt *t = lt_new(LT_STRUCT);
-		t->sname = v->u.st.type;
+		t->sname = STRUCT_TYPE(v);
 		return t;
 	}
-	if (v->kind == K_FLT)
-		return lt_k(v->u.f.dbl ? LT_F64 : LT_F32);
+	if (KIND(v) == K_FLT)
+		return lt_k(FLT_DBL(v) ? LT_F64 : LT_F32);
 	if (v == T || v == NIL)
 		return lt_k(LT_BOOL);
 	if (INTP(v))
-		return iv_negp(v->u.i) ? lt_int(1, 64) : lt_int(0, 64);
+		return iv_negp(INT_IV(v)) ? lt_int(1, 64) : lt_int(0, 64);
 	ctil_error(form, "declaim the type of this global: its value has no default runtime type");
 }
 
@@ -4271,13 +4271,13 @@ static gvar *get_gvar(L sym, L form)
 	for (g = gvars; g; g = g->next)
 		if (g->sym == sym)
 			return g;
-	if (!(sym->u.s.flags & SF_BOUND))
-		ctil_error(form, "global %s has no value", sym->u.s.name);
+	if (!(SYM_FLAGS(sym) & SF_BOUND))
+		ctil_error(form, "global %s has no value", SYM_NAME(sym));
 	g = ctil_alloc(sizeof *g);
 	g->sym = sym;
 	g->cname = mangle("g_", sym);
 	ty = getprop(sym, "%TYPE");
-	g->t = ty != NIL ? lt_parse(ty, form) : type_of_value(sym->u.s.value, form);
+	g->t = ty != NIL ? lt_parse(ty, form) : type_of_value(SYM_VALUE(sym), form);
 	if (g->t->k == LT_STRUCT)
 		need_struct(g->t->sname);
 	if (g->t->k == LT_ARRAY && g->t->elem->k == LT_STRUCT)
@@ -4317,7 +4317,7 @@ static void need_struct(L name)
 		lt *t = lt_parse(car(CDR(CDR(CAR(s)))), CAR(s));
 		char *f = mangle("f_", car(CAR(s)));
 		if (!t)
-			ctil_error(CAR(s), "slot %s of %s needs a :type for run time", car(CAR(s))->u.s.name, name->u.s.name);
+			ctil_error(CAR(s), "slot %s of %s needs a :type for run time", SYM_NAME(car(CAR(s))), SYM_NAME(name));
 		if (t->k == LT_STRUCT)
 			sb_printf(&structs_out, "\tstruct %s %s;\n", mangle("s_", t->sname), f);
 		else if (t->k == LT_ARRAY)
@@ -4339,13 +4339,13 @@ static void emit_struct_init(sbuf *b, L v, L sname, L form)
 	L slots = struct_slots(sname), parent = struct_parent(sname);
 	int np = parent != NIL ? list_length(struct_slots(parent)) : 0, i;
 	L s;
-	if (v->kind != K_STRUCT)
+	if (KIND(v) != K_STRUCT)
 		ctil_error(form, "struct value expected in global initialiser");
 	sb_add(b, "{");
 	if (parent != NIL) {
 		/* the parent's part, from the first np slots */
 		struct obj pv = *v;
-		pv.u.st.type = parent;
+		STRUCT_TYPE(&pv) = parent;
 		emit_struct_init(b, &pv, parent, form);
 		sb_add(b, ", ");
 	}
@@ -4354,7 +4354,7 @@ static void emit_struct_init(sbuf *b, L v, L sname, L form)
 			continue;
 		if (i > np)
 			sb_add(b, ", ");
-		emit_init(b, v->u.st.slots[i], lt_parse(car(CDR(CDR(CAR(s)))), CAR(s)), form);
+		emit_init(b, STRUCT_SLOTS(v)[i], lt_parse(car(CDR(CDR(CAR(s)))), CAR(s)), form);
 	}
 	if (i == 0 && parent == NIL)
 		sb_add(b, "0");
@@ -4369,13 +4369,13 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 			ctil_error(form, "integer expected in initialiser, got %s", print_to_string(v, 1));
 		if (wcls_t(t) == 256)
 			sb_printf(b, "{{UINT64_C(0x%llx), UINT64_C(0x%llx)}, {UINT64_C(0x%llx), UINT64_C(0x%llx)}}",
-				  (unsigned long long)v->u.i.w[0], (unsigned long long)v->u.i.w[1], (unsigned long long)v->u.i.w[2],
-				  (unsigned long long)v->u.i.w[3]);
+				  (unsigned long long)INT_IV(v).w[0], (unsigned long long)INT_IV(v).w[1], (unsigned long long)INT_IV(v).w[2],
+				  (unsigned long long)INT_IV(v).w[3]);
 		else if (is_wide_t(t))
-			sb_printf(b, "{UINT64_C(0x%llx), UINT64_C(0x%llx)}", (unsigned long long)v->u.i.w[0],
-				  (unsigned long long)v->u.i.w[1]);
+			sb_printf(b, "{UINT64_C(0x%llx), UINT64_C(0x%llx)}", (unsigned long long)INT_IV(v).w[0],
+				  (unsigned long long)INT_IV(v).w[1]);
 		else {
-			cv lit = int_lit(v->u.i);
+			cv lit = int_lit(INT_IV(v));
 			if (!lit.e)
 				ctil_error(form, "initial value exceeds 64 bits");
 			sb_add(b, lit.e);
@@ -4386,31 +4386,31 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 		break;
 	case LT_F32:
 	case LT_F64:
-		sb_add(b, flt_lit(v->kind == K_FLT ? v->u.f.v : iv_to_double(v->u.i), t->k == LT_F64));
+		sb_add(b, flt_lit(KIND(v) == K_FLT ? FLT_V(v) : iv_to_double(INT_IV(v)), t->k == LT_F64));
 		break;
 	case LT_STRUCT:
 		emit_struct_init(b, v, t->sname, form);
 		break;
 	case LT_ARRAY: {
 		size_t i, n;
-		if (v->kind != K_VEC && v->kind != K_STR)
+		if (KIND(v) != K_VEC && KIND(v) != K_STR)
 			ctil_error(form, "vector expected in array initialiser");
-		n = v->kind == K_VEC ? v->u.vec.n : v->u.str.n;
+		n = KIND(v) == K_VEC ? VEC_N(v) : STR_N(v);
 		if ((long)n != t->n)
 			ctil_error(form, "array initialiser has %zu elements, type says %ld", n, t->n);
 		/* trailing zeros are implicit in C */
-		if (v->kind == K_VEC && (t->elem->k == LT_INT || t->elem->k == LT_BOOL))
-			while (n > 0 && (v->u.vec.p[n - 1] == NIL ||
-					 (INTP(v->u.vec.p[n - 1]) && iv_sign(v->u.vec.p[n - 1]->u.i) == 0)))
+		if (KIND(v) == K_VEC && (t->elem->k == LT_INT || t->elem->k == LT_BOOL))
+			while (n > 0 && (VEC_P(v)[n - 1] == NIL ||
+					 (INTP(VEC_P(v)[n - 1]) && iv_sign(INT_IV(VEC_P(v)[n - 1])) == 0)))
 				n--;
 		sb_add(b, "{");
 		for (i = 0; i < n; i++) {
 			if (i)
 				sb_add(b, i % 16 ? ", " : ",\n\t");
-			if (v->kind == K_STR)
-				sb_printf(b, "%u", (unsigned char)v->u.str.p[i]);
+			if (KIND(v) == K_STR)
+				sb_printf(b, "%u", (unsigned char)STR_P(v)[i]);
 			else
-				emit_init(b, v->u.vec.p[i], t->elem, form);
+				emit_init(b, VEC_P(v)[i], t->elem, form);
 		}
 		if (!n)
 			sb_add(b, "0");
@@ -4434,7 +4434,7 @@ static int in_state(L sym, L parts)
 		L p = CAR(parts);
 		if (p == sym)
 			return 1;
-		if (STRP(p) && sym->u.s.home && !strcmp(sym->u.s.home->name, p->u.str.p))
+		if (STRP(p) && SYM_HOME(sym) && !strcmp(SYM_HOME(sym)->name, STR_P(p)))
 			return 1;
 	}
 	return 0;
@@ -4443,8 +4443,8 @@ static int in_state(L sym, L parts)
 static void emit_state(FILE *out)
 {
 	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
-	L parts = st && (st->u.s.flags & SF_BOUND) ? st->u.s.value : NIL;
-	L except = ex && (ex->u.s.flags & SF_BOUND) ? ex->u.s.value : NIL;
+	L parts = st && (SYM_FLAGS(st) & SF_BOUND) ? SYM_VALUE(st) : NIL;
+	L except = ex && (SYM_FLAGS(ex) & SF_BOUND) ? SYM_VALUE(ex) : NIL;
 	gvar *g;
 	fprintf(out, "const struct ctil_state_var " PFX "state[] = {\n");
 	for (g = gvars; g; g = g->next)
@@ -4490,35 +4490,35 @@ void lower_program(FILE *out, const char *resolutes)
 	sbuf wrappers = {0, 0, 0}, wprotos = {0, 0, 0};
 	spec *s;
 	gvar *g;
-	if (!(entries->u.s.flags & SF_BOUND) || entries->u.s.value == NIL)
+	if (!(SYM_FLAGS(entries) & SF_BOUND) || SYM_VALUE(entries) == NIL)
 		ctil_error(NULL, "no entry points (define-entry)");
-	for (e = entries->u.s.value; CONSP(e); e = CDR(e)) {
+	for (e = SYM_VALUE(entries); CONSP(e); e = CDR(e)) {
 		L sym = car(CAR(e)), cname = cdr(CAR(e)), p, decls = NIL, types = NIL;
 		L fn;
 		int n, i;
 		lt **plt;
 		spec *sp;
-		if (!(sym->u.s.flags & SF_FBOUND) || sym->u.s.fn->kind != K_FN)
-			ctil_error(sym, "entry %s is not a function", sym->u.s.name);
-		fn = sym->u.s.fn;
-		n = list_length(fn->u.fn.params);
+		if (!(SYM_FLAGS(sym) & SF_FBOUND) || KIND(SYM_FN(sym)) != K_FN)
+			ctil_error(sym, "entry %s is not a function", SYM_NAME(sym));
+		fn = SYM_FN(sym);
+		n = list_length(FN_PARAMS(fn));
 		if (n < 0)
 			ctil_error(fn, "entry with a non-simple lambda list");
-		parse_body(fn->u.fn.body, &decls, NULL);
+		parse_body(FN_BODY(fn), &decls, NULL);
 		decl_types(decls, &types);
 		plt = ctil_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
-		for (i = 0, p = fn->u.fn.params; i < n; i++, p = CDR(p)) {
+		for (i = 0, p = FN_PARAMS(fn); i < n; i++, p = CDR(p)) {
 			L dt = decl_type_of(types, CAR(p));
 			if (!dt)
-				ctil_error(fn, "entry parameter %s needs a declared type", CAR(p)->u.s.name);
+				ctil_error(fn, "entry parameter %s needs a declared type", SYM_NAME(CAR(p)));
 			plt[i] = lt_parse(dt, fn);
 		}
 		sp = get_spec(sym, fn, plt, n, fn);
 		if (sp->state == 0)
 			lower_spec(sp);
 		int vd = sp->ret->k == LT_NONE || sp->ret->k == LT_NIL;
-		sb_printf(&wrappers, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), cname->u.str.p);
-		sb_printf(&wprotos, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), cname->u.str.p);
+		sb_printf(&wrappers, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
+		sb_printf(&wprotos, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
 		for (i = 0; i < n; i++) {
 			sb_printf(&wrappers, "%s%s a%d", i ? ", " : "", lt_ctype(plt[i]), i);
 			sb_printf(&wprotos, "%s%s", i ? ", " : "", lt_ctype(plt[i]));
@@ -4538,7 +4538,7 @@ void lower_program(FILE *out, const char *resolutes)
 			break;
 		lower_spec(q);
 		if (q->state == 0)
-			ctil_error(q->fn, "types of %s do not settle", q->sym->u.s.name);
+			ctil_error(q->fn, "types of %s do not settle", SYM_NAME(q->sym));
 	}
 	FILE *final = out;
 	out = tmpfile();
@@ -4569,7 +4569,7 @@ void lower_program(FILE *out, const char *resolutes)
 	fprintf(out, "\n");
 	for (g = gvars; g; g = g->next) {
 		sbuf b = {0, 0, 0};
-		emit_init(&b, g->sym->u.s.value, g->t, g->sym);
+		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
 		if (g->t->k == LT_STRUCT)
 			fprintf(out, "static struct %s %s = %s;\n", mangle("s_", g->t->sname), g->cname, b.p);
 		else if (g->t->k == LT_ARRAY)

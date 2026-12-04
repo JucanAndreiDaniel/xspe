@@ -24,13 +24,13 @@ static L eg_type;					    /* the structure type SLOT_IX was read from */
 static L k_leaf, k_class, k_term, k_none, k_fail;	    /* keywords */
 static L s_analyse, s_leaf_static_p, s_never, s_pure, s_hook; /* EGRAPH.LISP's package's */
 
-#define SLOT(g, s) ((g)->u.st.slots[slot_ix[s]])
+#define SLOT(g, s) (STRUCT_SLOTS(g)[slot_ix[s]])
 
 static L find_in(L fn, const char *name)
 {
 	int st = 0;
-	L p = fn->u.fn.pkg;
-	L s = p && p->kind == K_PKG ? pkg_find_symbol(p->u.pk.p, name, strlen(name), &st) : NULL;
+	L p = FN_PKG(fn);
+	L s = p && KIND(p) == K_PKG ? pkg_find_symbol(PKG_P(p), name, strlen(name), &st) : NULL;
 	return s && st ? s : NULL;
 }
 
@@ -57,40 +57,40 @@ static int egraph_p(L g)
 {
 	L t, pl, s;
 	int i, n;
-	if (g->kind != K_STRUCT)
+	if (KIND(g) != K_STRUCT)
 		return 0;
-	t = g->u.st.type;
+	t = STRUCT_TYPE(g);
 	if (t != eg_type) {
-		if (!SYMBOLP(t) || strcmp(t->u.s.name, "EGRAPH"))
+		if (!SYMBOLP(t) || strcmp(SYM_NAME(t), "EGRAPH"))
 			return 0;
-		for (pl = t->u.s.plist; CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
-			if (SYMBOLP(CAR(pl)) && !strcmp(CAR(pl)->u.s.name, "%STRUCT-SLOTS"))
+		for (pl = SYM_PLIST(t); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
+			if (SYMBOLP(CAR(pl)) && !strcmp(SYM_NAME(CAR(pl)), "%STRUCT-SLOTS"))
 				break;
 		if (!CONSP(pl) || !CONSP(CDR(pl)))
 			return 0;
 		for (i = 0; i < G_NSLOTS; i++) {
 			slot_ix[i] = -1;
 			for (s = CAR(CDR(pl)), n = 0; CONSP(s); s = CDR(s), n++)
-				if (CONSP(CAR(s)) && SYMBOLP(CAR(CAR(s))) && !strcmp(CAR(CAR(s))->u.s.name, slot_names[i])) {
+				if (CONSP(CAR(s)) && SYMBOLP(CAR(CAR(s))) && !strcmp(SYM_NAME(CAR(CAR(s))), slot_names[i])) {
 					slot_ix[i] = n;
 					break;
 				}
-			if (slot_ix[i] < 0 || (size_t)slot_ix[i] >= g->u.st.n)
+			if (slot_ix[i] < 0 || (size_t)slot_ix[i] >= STRUCT_N(g))
 				return 0;
 		}
 		eg_type = t;
 	}
 	for (i = G_MEMO; i <= G_UW; i++)
-		if (SLOT(g, i)->kind != K_HASH)
+		if (KIND(SLOT(g, i)) != K_HASH)
 			return 0;
-	return SLOT(g, G_TERMS)->kind == K_HASH && INTP(SLOT(g, G_NEXT)) && INTP(SLOT(g, G_COUNT));
+	return KIND(SLOT(g, G_TERMS)) == K_HASH && INTP(SLOT(g, G_NEXT)) && INTP(SLOT(g, G_COUNT));
 }
 
 /* ---- small helpers ---------------------------------------------------------------------- */
 
-static int num_eq(L a, L b) { return INTP(a) && INTP(b) && iv_eq(a->u.i, b->u.i); }
-static int num_lt(L a, L b) { return INTP(a) && INTP(b) && iv_cmp(a->u.i, b->u.i) < 0; }
-static L inc(L x) { return mk_int64(iv_to_i64(x->u.i) + 1); }
+static int num_eq(L a, L b) { return INTP(a) && INTP(b) && iv_eq(INT_IV(a), INT_IV(b)); }
+static int num_lt(L a, L b) { return INTP(a) && INTP(b) && iv_cmp(INT_IV(a), INT_IV(b)) < 0; }
+static L inc(L x) { return mk_int64(iv_to_i64(INT_IV(x)) + 1); }
 
 static L get(L g, int slot, L key)
 {
@@ -208,9 +208,9 @@ static L eg_classes(L g)
 	L h = SLOT(g, G_NODES), out = NIL;
 	size_t i;
 	/* MAPHASH visits the slots upwards and EG-CLASSES pushes each key */
-	for (i = 0; i < h->u.h.cap; i++)
-		if (h->u.h.keys[i] && h->u.h.keys[i] != hash_tomb())
-			out = cons(h->u.h.keys[i], out);
+	for (i = 0; i < HASH_CAP(h); i++)
+		if (HASH_KEYS(h)[i] && HASH_KEYS(h)[i] != hash_tomb())
+			out = cons(HASH_KEYS(h)[i], out);
 	return out;
 }
 
@@ -223,7 +223,7 @@ static L node_static_p(L g, L node)
 	L a;
 	if (CAR(node) == k_leaf)
 		return call2(s_leaf_static_p, g, CDR(node));
-	if (memq(CAR(node), s_never->u.s.value) || memq(CAR(node), s_pure->u.s.value))
+	if (memq(CAR(node), SYM_VALUE(s_never)) || memq(CAR(node), SYM_VALUE(s_pure)))
 		return NIL;
 	for (a = CDR(node); CONSP(a); a = CDR(a))
 		if (class_static(g, CAR(a)) == NIL)
@@ -333,7 +333,7 @@ static L eg_best_terms(L g)
 					if (all) {
 						for (k = kids; CONSP(k); k = CDR(k)) {
 							L cell = cons(CDR(CAR(k)), NIL);
-							size += iv_to_i64(CAR(CAR(k))->u.i);
+							size += iv_to_i64(INT_IV(CAR(CAR(k))));
 							if (tt == NIL)
 								terms = cell;
 							else
@@ -491,7 +491,7 @@ static L ematch(L g, L pat, L c, L vars, L b, int tm)
 		}
 		out = append2(bs, out);
 	}
-	if (tm && out == NIL && s_hook->u.s.value != NIL && class_static(g, c) != NIL) {
+	if (tm && out == NIL && SYM_VALUE(s_hook) != NIL && class_static(g, c) != NIL) {
 		L tb = NIL, tt = NIL, x, h;
 		for (x = b; CONSP(x); x = CDR(x)) {
 			L v = INTP(CDR(CAR(x))) ? eg_term(g, CDR(CAR(x))) : car(cdr(CDR(CAR(x))));
@@ -502,7 +502,7 @@ static L ematch(L g, L pat, L c, L vars, L b, int tm)
 				CDR(tt) = cell;
 			tt = cell;
 		}
-		h = call4(s_hook->u.s.value, pat, eg_term(g, c), vars, tb);
+		h = call4(SYM_VALUE(s_hook), pat, eg_term(g, c), vars, tb);
 		if (!eql(h, k_none) && !eql(h, k_fail)) {
 			for (x = h; CONSP(x); x = CDR(x))
 				if (assq(car(CAR(x)), b) == NIL)

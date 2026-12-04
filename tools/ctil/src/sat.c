@@ -641,9 +641,9 @@ static int aig_sat(lit goal, long budget)
 static lit lit_arg(L x, L form)
 {
 	int64_t v;
-	if (!INTP(x) || !iv_fits_i64(x->u.i))
+	if (!INTP(x) || !iv_fits_i64(INT_IV(x)))
 		ctil_error(form, "%s is not an AIG literal", print_to_string(x, 1));
-	v = iv_to_i64(x->u.i);
+	v = iv_to_i64(INT_IV(x));
 	if (v < 0 || G.f0 == NULL || VAR((lit)v) >= (uint32_t)G.n)
 		ctil_error(form, "%s is not an AIG literal", print_to_string(x, 1));
 	return (lit)v;
@@ -671,8 +671,8 @@ DEF(p_aig_sat)
 	lit g = lit_arg(A0, form);
 	long budget = 0;
 	int r;
-	if (INTP(A1) && iv_fits_i64(A1->u.i))
-		budget = (long)iv_to_i64(A1->u.i);
+	if (INTP(A1) && iv_fits_i64(INT_IV(A1)))
+		budget = (long)iv_to_i64(INT_IV(A1));
 	r = aig_sat(g, budget);
 	return intern(r == 1 ? ":SAT" : r == 0 ? ":UNSAT" : ":UNKNOWN");
 }
@@ -699,9 +699,9 @@ DEF(p_aig_value)
 DEF(p_aig_node)
 {
 	int64_t n;
-	if (!INTP(A0) || !iv_fits_i64(A0->u.i))
+	if (!INTP(A0) || !iv_fits_i64(INT_IV(A0)))
 		ctil_error(form, "%s is not a node number", print_to_string(A0, 1));
-	n = iv_to_i64(A0->u.i);
+	n = iv_to_i64(INT_IV(A0));
 	if (n < 0 || !G.f0 || n >= G.n)
 		return NIL;
 	return list2(lit_obj(G.f0[n]), lit_obj(G.f1[n]));
