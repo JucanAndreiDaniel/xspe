@@ -55,6 +55,7 @@ ilh [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 16 ISA.SPU::I16)) verified 8/8
 ilhu [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 32 (ASH ISA.SPU::I16 16))) verified 8/8
 ila [251] (:GPR ISA.SPU::RT): (:LEAF (VSPLAT 32 ISA.SPU::I18)) verified 8/8
 iohl [502] (:GPR ISA.SPU::RT): (%1 ISA.X86::POR.XMM.XMM/M128 (VSPLAT 32 ISA.SPU::I16) (:REG ISA.SPU::RT)) verified 8/8
+fsmbi [251] (:GPR ISA.SPU::RT): (:LEAF (LOGIOR (ASH (WRAP 8 (IF (LOGBITP (- 15 15) ISA.SPU::I16) 255 0)) 0) (ASH (WRAP 8 (IF (LOGBITP (- 15 14) ISA.SPU::I16) 255 0)) 8) (ASH (WRAP 8 (IF (LOGBITP (- 15 13) ISA.SPU::I16) 255 0)) 16) (ASH (WRAP 8 (IF (LOGBITP (- 15 12) ISA.SPU::I16) 255 0)) 24) (ASH (WRAP 8 (IF (LOGBITP (- 15 11) ISA.SPU::I16) 255 0)) 32) (ASH (WRAP 8 (IF (LOGBITP (- 15 10) ISA.SPU::I16) 255 0)) 40) (ASH (WRAP 8 (IF (LOGBITP (- 15 9) ISA.SPU::I16) 255 0)) 48) (ASH (WRAP 8 (IF (LOGBITP (- 15 8) ISA.SPU::I16) 255 0)) 56) (ASH (WRAP 8 (IF (LOGBITP (- 15 7) ISA.SPU::I16) 255 0)) 64) (ASH (WRAP 8 (IF (LOGBITP (- 15 6) ISA.SPU::I16) 255 0)) 72) (ASH (WRAP 8 (IF (LOGBITP (- 15 5) ISA.SPU::I16) 255 0)) 80) (ASH (WRAP 8 (IF (LOGBITP (- 15 4) ISA.SPU::I16) 255 0)) 88) (ASH (WRAP 8 (IF (LOGBITP (- 15 3) ISA.SPU::I16) 255 0)) 96) (ASH (WRAP 8 (IF (LOGBITP (- 15 2) ISA.SPU::I16) 255 0)) 104) (ASH (WRAP 8 (IF (LOGBITP (- 15 1) ISA.SPU::I16) 255 0)) 112) (ASH (WRAP 8 (IF (LOGBITP (- 15 0) ISA.SPU::I16) 255 0)) 120))) verified 8/8
 selb [753] (:GPR ISA.SPU::RT): (%1 ISA.X86::PANDN.XMM.XMM/M128 (:REG ISA.SPU::RC) (:REG ISA.SPU::RA)) (%2 ISA.X86::PAND.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RC)) (%3 ISA.X86::POR.XMM.XMM/M128 %1 %2) verified 8/8
 shufb [8030] (:GPR ISA.SPU::RT): (%1 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 192) (:REG ISA.SPU::RC)) (%2 ISA.X86::PCMPEQB.XMM.XMM/M128 (VSPLAT 8 128) %1) (%3 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 224) (:REG ISA.SPU::RC)) (%4 ISA.X86::PCMPEQB.XMM.XMM/M128 (VSPLAT 8 192) %3) (%5 ISA.X86::PCMPEQB.XMM.XMM/M128 (VSPLAT 8 224) %3) (%6 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 16) (:REG ISA.SPU::RC)) (%7 ISA.X86::PCMPEQB.XMM.XMM/M128 %6 (VSPLAT 8 0)) (%8 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 15) (:REG ISA.SPU::RC)) (%9 ISA.X86::PSUBB.XMM.XMM/M128 (VSPLAT 8 15) %8) (%10 ISA.X86::PSHUFB.XMM.XMM/M128 (:REG ISA.SPU::RB) %9) (%11 ISA.X86::PANDN.XMM.XMM/M128 %7 %10) (%12 ISA.X86::PSHUFB.XMM.XMM/M128 (:REG ISA.SPU::RA) %9) (%13 ISA.X86::PAND.XMM.XMM/M128 %12 %7) (%14 ISA.X86::POR.XMM.XMM/M128 %11 %13) (%15 ISA.X86::PANDN.XMM.XMM/M128 %5 %14) (%16 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 128) %5) (%17 ISA.X86::POR.XMM.XMM/M128 %15 %16) (%18 ISA.X86::PANDN.XMM.XMM/M128 %4 %17) (%19 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 255) %4) (%20 ISA.X86::POR.XMM.XMM/M128 %18 %19) (%21 ISA.X86::PANDN.XMM.XMM/M128 %2 %20) (%22 ISA.X86::PAND.XMM.XMM/M128 (VSPLAT 8 0) %2) (%23 ISA.X86::POR.XMM.XMM/M128 %21 %22) verified 8/8
 cbd [5771] (:GPR ISA.SPU::RT): (%1 ISA.X86::PEXTRD.R/M32.XMM.IMM8 (:REG ISA.SPU::RA) 3) (%2 ISA.X86::ADD.R/M64.IMM32 %1 (SEXT 7 ISA.SPU::I7)) (%3 ISA.X86::AND.R/M64.IMM32 %2 15) (%4 ISA.X86::MOVQ.XMM.R/M64 %3) (%5 ISA.X86::VPBROADCASTB.XMM.XMM/M8 %4) (%6 ISA.X86::PCMPEQB.XMM.XMM/M128 5233100606242806050955395731361295 %5) (%7 ISA.X86::PANDN.XMM.XMM/M128 %6 21356283574076891493948969979685445151) (%8 ISA.X86::PSUBB.XMM.XMM/M128 5233100606242806050955395731361295 %5) (%9 ISA.X86::PADDB.XMM.XMM/M128 (VSPLAT 8 3) %8) (%10 ISA.X86::PAND.XMM.XMM/M128 %9 %6) (%11 ISA.X86::POR.XMM.XMM/M128 %7 %10) verified 8/8
@@ -128,8 +129,8 @@ sync [0] verified 8/8
 dsync [0] verified 8/8
 mfspr [0] (:GPR ISA.SPU::RT): (:LEAF 0) verified 8/8
 mtspr [0] verified 8/8
-spu: 199 instructions, 120 with native code
-not native: sfx cgx bgx mpys clz cntb xswd absdb sumb fsmbi gb gbh gbb fsm fsmh fsmb shl shlh rot roth rotm rothm rotma rotmah rotqby rotqbybi rotqbi rotqbii rotqmby rotqmbybi rotqmbi rotqmbii shlqby shlqbybi shlqbi shlqbii fa fs fm fma fms fnms frest frsqest csflt cuflt dfa dfs dfm dfma dfms dfnms dfnma dfceq dfcgt dfcmeq dfcmgt dftsv fesd frds bi bisl iret bisled biz binz bihz bihnz stop stopd heq hgt hlgt heqi hgti hlgti rdch wrch rchcnt
+spu: 199 instructions, 121 with native code
+not native: sfx cgx bgx mpys clz cntb xswd absdb sumb gb gbh gbb fsm fsmh fsmb shl shlh rot roth rotm rothm rotma rotmah rotqby rotqbybi rotqbi rotqbii rotqmby rotqmbybi rotqmbi rotqmbii shlqby shlqbybi shlqbi shlqbii fa fs fm fma fms fnms frest frsqest csflt cuflt dfa dfs dfm dfma dfms dfnms dfnma dfceq dfcgt dfcmeq dfcmgt dftsv fesd frds bi bisl iret bisled biz binz bihz bihnz stop stopd heq hgt hlgt heqi hgti hlgti rdch wrch rchcnt
 a: proved
 ah: proved
 ai: proved
@@ -177,6 +178,7 @@ ilh: proved
 ilhu: proved
 ila: proved
 iohl: proved
+fsmbi: proved
 selb: proved
 shufb: proved
 cbd: proved
@@ -251,7 +253,7 @@ sync: proved
 dsync: proved
 mfspr: proved
 mtspr: proved
-spu -> x86-64: 120 coverings, 119 proved, 0 refuted, 1 unknown, 0 unsupported
+spu -> x86-64: 121 coverings, 120 proved, 0 refuted, 1 unknown, 0 unsupported
 spu -> x86-64: 0 proved only under the variant's register numbers
 a's plan as sf: refuted
 ah's plan as a: refuted
@@ -262,5 +264,7 @@ andi's plan as andhi: refuted
 brz's plan as brnz: refuted
 il's plan as ilh: refuted
 rotqmbyi's plan as rotqbyi: refuted
+fsmbi's plan as ilh: refuted
 rotqmbyi at 128 values of i7, the plan run by the x86 model: 384 of 384 runs as the interpreter
+fsmbi at 53 values of i16, the plan run by the x86 model: 53 of 53 runs as the interpreter
 [exit 0]

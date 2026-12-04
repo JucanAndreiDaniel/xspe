@@ -414,10 +414,15 @@ non-temporal store (VMOVNTDQ as MOVNTDQ) is never selected.
 
 **Lanes from their index, registers read by index.** A value built lane by
 lane from the lane's index (`vlanes-be`, `vlanes-le`) is, as CANON reads it,
-a map over the vector of lane indices. In a lane map, a lane of a register
-at the lane's own index is a lane of it; a lane at another index the lanes
-compute is a read of the whole register, which PSHUFB's lane body (read off
-its SDM body like the others: byte k is 0 or the data's byte at the
+a map over the vector of lane indices, when its body, canonical, is in the
+core vocabulary: an ISA's macro that spells core forms (the SPU's
+`lane-mask`) is put in, one that reads state no leaf names (the R5900's
+`(vf r l)`) keeps the form whole. A map of a constant index vector whose
+body reads only fields is a constant of the block's pool: fsmbi's mask. In
+a lane map, a lane of a register at the lane's own index is a lane of it; a
+lane at another index the lanes compute is a read of the whole register,
+which PSHUFB's lane body (read off its SDM body like the others: byte k is 0
+or the data's byte at the
 control's low bits) covers; a scalar every lane reads alike is splatted by a
 broadcast form found by its bytes (VPBROADCASTB ...); a choice between two
 lanes is each masked by the test's lane; a bit field compared with a

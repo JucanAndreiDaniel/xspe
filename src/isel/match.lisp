@@ -118,16 +118,17 @@
              (list 'lane-le w (canon v) (if (integerp i) (- top i) (list '- top i))))))
         ;; lanes made from their index: a map over the vector holding each
         ;; lane's index, so that lane i of the result is the body at i; only
-        ;; for a body in the core vocabulary (a state read an ISA's macro
-        ;; makes, as the R5900's (vf r l) of VU0, stays inside the form)
+        ;; for a body in the core vocabulary once canonical: an ISA's macro
+        ;; that spells core forms (the SPU's lane-mask) is put in, while a
+        ;; state read one makes (the R5900's (vf r l) of VU0) stays inside the form
         ((and (string= op "VLANES-BE") (integerp (second form)) (consp (third form))
-              (= (length (third form)) 1) (null (cddddr form)) (core-vocabulary-p (fourth form)))
+              (= (length (third form)) 1) (null (cddddr form)) (core-vocabulary-p (canon (fourth form))))
          (let* ((w (second form)) (n (floor 128 w)) (iota 0))
            (dotimes (k n) (setq iota (logior iota (ash k (* w (- n 1 k))))))
            (list 'vmap w (list 'lambda (third form) (canon (fourth form))) iota)))
         ((and (string= op "VLANES-LE") (integerp (second form)) (integerp (third form))
               (= (* (second form) (third form)) 128) (consp (fourth form)) (= (length (fourth form)) 1)
-              (core-vocabulary-p (fifth form)))
+              (core-vocabulary-p (canon (fifth form))))
          (let* ((w (second form)) (iota 0))
            (dotimes (k (third form)) (setq iota (logior iota (ash k (* w k)))))
            (list 'vmap w (list 'lambda (fourth form) (canon (fifth form))) iota)))

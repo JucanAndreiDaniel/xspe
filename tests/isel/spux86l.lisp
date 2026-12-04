@@ -111,11 +111,21 @@
   (print-spu-x86 0 names)
   (print-spu-x86-proofs names))
 
-;; 7. a lane body CANON reads as a map over the lane index only when it is in the core
-;; vocabulary: an ISA's macro may read state no leaf names (the R5900's (vf r l) of VU0)
+;; 7. a lane body CANON reads as a map over the lane index only when, canonical, it is in the
+;; core vocabulary: an ISA's macro that spells core forms (the SPU's lane-mask) is put in, one
+;; that reads state no leaf names (the local store's ls-byte, the R5900's (vf r l) of VU0) is not
 (let ((*print-pretty* nil))
   (format t "canon of lanes from their index: ~S~%"
           (car (canon '(vlanes-be 8 (i) (let ((c (lane-be 8 (:reg isa.spu::rc) i)))
                                           (cond ((= (logand c 3) 0) (lane-be 8 (:reg isa.spu::ra) i)) (t 0)))))))
-  (format t "  with an ISA's macro in the body: ~S~%"
-          (car (canon '(vlanes-be 8 (i) (isa.spu::lane-mask 8 (logbitp i 5)))))))
+  (format t "  with an ISA's macro of core forms in the body: ~S~%"
+          (car (canon '(vlanes-be 8 (i) (isa.spu::lane-mask 8 (logbitp i 5))))))
+  (format t "  with an ISA's macro that reads state: ~S~%"
+          (car (canon '(vlanes-be 8 (i) (isa.spu::ls-byte i))))))
+;; 8. values known when the instruction is translated (STATIC-P), as a lane constant reads them: the
+;; fields, a pure function of them and an if among them, not a register
+(let ((*print-pretty* nil) (*field-widths* '((isa.spu::i16 . 16) (isa.spu::i7 . 7))))
+  (dolist (x '((logbitp 3 isa.spu::i16) (if (logbitp 3 isa.spu::i16) 255 0)
+               (logior 1 (if (= isa.spu::i7 0) isa.spu::i16 (+ isa.spu::i16 1)))
+               (if (logbitp 3 isa.spu::i16) (:reg isa.spu::ra) 0)))
+    (format t "known at translation ~S: ~S~%" x (and (static-p x) t))))
