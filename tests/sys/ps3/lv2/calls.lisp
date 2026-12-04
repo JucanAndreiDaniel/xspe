@@ -178,11 +178,18 @@
            (list cell_ok 42 thread-ready thread-free))))
 
 ;;; a wait or a timer started half a microsecond past a whole one: neither ends before its
-;;; time, so both end at the next whole microsecond plus their time
+;;; time, so both end at the next whole microsecond plus their time; with every thread
+;;; asleep the clock jumps to that deadline exactly, its half microsecond not kept
 (let ((cpu (make-cpu)) (tid (+ *m* #x300)) (qid (+ *m* #x304)) (qattr (+ *m* #x310))
-      (info (+ *m* #x340)))
-  (setq *sched-steps* (+ (* (ceiling *sched-steps* *clock-ipus*) *clock-ipus*) (floor *clock-ipus* 2)))
+      (info (+ *m* #x340)) (hundredths (* *clock-ipus* 1000000)))
+  (clock-advance-to (+ (clock-now) 1))
+  (setq *sched-steps* (+ *sched-steps* (floor *clock-ipus* 2)))
   (check "a wait of 1000 us ends 1001 after the clock's microsecond" (- (clock-deadline 1000) (clock-now)) 1001)
+  (let ((deadline (clock-deadline 1000)))
+    (clock-advance-to deadline)
+    (check "the clock jumps to the deadline exactly" (clock-ticks hundredths) (* deadline *clock-ipus*)))
+  (clock-advance-to (+ (clock-now) 1))
+  (setq *sched-steps* (+ *sched-steps* (floor *clock-ipus* 2)))
   (guest-fill qattr 16 0)
   (mem-write 32 qattr sys_sync_fifo)
   (mem-write 32 (+ qattr 4) sys_ppu_queue)

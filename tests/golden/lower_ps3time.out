@@ -1,3 +1,3 @@
-sleeps of 1 ms that ended under 79800 ticks: 0 of 16, the shortest 79816
-over the sleeps: mftb 1279834 ticks, sys_time_get_system_time 16038 us, sys_time_get_current_time 16038 us
+sleeps of 1 ms that ended under 79800 ticks: 0 of 16, the shortest 79811
+over the sleeps: mftb 1279749 ticks, sys_time_get_system_time 16037 us, sys_time_get_current_time 16037 us
 each within 500 parts in a million of mftb: 1 1

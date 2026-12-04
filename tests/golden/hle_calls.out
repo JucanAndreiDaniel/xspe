@@ -77,6 +77,7 @@ ok join none
 ok join running blocks
 ok joined
 ok a wait of 1000 us ends 1001 after the clock's microsecond
+ok the clock jumps to the deadline exactly
 ok the timer starts
 ok its first expiry 1001 after the clock's microsecond
 [exit 0]

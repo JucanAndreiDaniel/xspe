@@ -33,7 +33,7 @@ The operations every system has, and who does each:
 | timeout | the deadlines (`sched-expire`) | `os-timeout`: what each kind returns |
 | priority | lower runs first; a woken thread of higher priority ends the slice | the range, the checks |
 | affinity | `*thr-core*`, `*thr-mask*` | `os-pick`: which thread runs (LV2: the best two ready; Horizon: each core's best whose mask has it) |
-| the clock | microseconds, virtual (deterministic) or the host's (host mode) | its units (LV2's system time, Horizon's nanoseconds) |
+| the clock | microseconds, virtual (deterministic: counted in instructions' time, 1/`*clock-ipus*` us, so a jump to a deadline lands on it exactly) or the host's (host mode) | its units (LV2's system time, Horizon's nanoseconds) |
 
 ## The two modes
 

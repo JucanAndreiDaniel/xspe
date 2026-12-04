@@ -86,13 +86,13 @@
 
 (defun sched-budget (max)
   "the instructions the next slice may run: a quantum, at most MAX, and no
-   further than the next deadline"
+   further than the next deadline (the start of its microsecond)"
   (declare (type (unsigned-byte 64) max))
   (let ((n (min *sched-quantum* max))
         (next (sched-next-deadline))
         (now (clock-now)))
-    (when (and (/= next no-deadline) (> next now))
-      (setq n (min n (max 1 (* (- next now) *clock-ipus*)))))
+    (when (and (/= next no-deadline) (> next now) (<= next (floor #xFFFFFFFFFFFFFFFF *clock-ipus*)))
+      (setq n (min n (max 1 (- (* next *clock-ipus*) (clock-steps))))))
     n))
 
 (defun sched-slice (slot budget)
@@ -146,7 +146,7 @@
          (setq *sched-idle* 0)
          (let ((n (os-idle-run)))
            (setq *sched-ran* (+ *sched-ran* n))
-           (clock-advance-to (+ (clock-now) (max 1 (floor n *clock-ipus*))))))
+           (clock-skip (max 1 (floor n *clock-ipus*)))))
         (t
          (let ((next (sched-next-deadline)))
            (setq *sched-idle* (+ *sched-idle* 1))

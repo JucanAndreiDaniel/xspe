@@ -96,38 +96,54 @@
 
 ;;; ---- the virtual clock ------------------------------------------------------------------
 
-(declaim (type (unsigned-byte 64) *sched-steps* *clock-skip* *clock-host0*)
+(declaim (type (unsigned-byte 64) *sched-steps* *clock-skip-steps* *clock-host0*)
          (type (unsigned-byte 32) *clock-ipus*))
-(defparameter *sched-steps* 0)   ; instructions run by every thread since the reset
-(defparameter *clock-skip* 0)    ; microseconds skipped while every thread slept
-(defparameter *clock-ipus* 100)  ; instructions per microsecond of guest time
-(defparameter *clock-host0* 0)   ; host mode: the host's clock at the reset
+(defparameter *sched-steps* 0)      ; instructions run by every thread since the reset
+(defparameter *clock-skip-steps* 0) ; the time skipped while every thread slept, in instructions' time
+(defparameter *clock-ipus* 100)     ; instructions per microsecond of guest time
+(defparameter *clock-host0* 0)      ; host mode: the host's clock at the reset
+
+;; The deterministic clock counts in instructions' time, 1/*clock-ipus* us:
+;; the instructions run and the time skipped. A jump to a deadline lands on
+;; it exactly, whatever part of a microsecond the clock was in.
+(defun clock-steps ()
+  "the deterministic clock in instructions' time since the reset"
+  (wrap 64 (+ *clock-skip-steps* *sched-steps*)))
 
 (defun clock-now ()
   "the virtual clock: microseconds since the reset"
   (if (sched-host-mode-p)
       (wrap 64 (- (host-sched-usec) *clock-host0*))
-      (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*)))))
+      (floor (clock-steps) *clock-ipus*)))
 
 (defun clock-ticks (hz)
   "the virtual clock in ticks of HZ (a counter's frequency): finer than
-   clock-now, from the instructions run since its last microsecond. The
+   clock-now, from the instructions' time since its last microsecond. The
    deterministic mode's: the host mode's clock is the host's own"
   (declare (type (unsigned-byte 32) hz))
-  (let* ((us (wrap 64 (+ *clock-skip* (floor *sched-steps* *clock-ipus*))))
-         (part (mod *sched-steps* *clock-ipus*)))
+  (let* ((us (floor (clock-steps) *clock-ipus*))
+         (part (mod (clock-steps) *clock-ipus*)))
     (declare (type (unsigned-byte 64) us part))
     (wrap 64 (+ (* (floor us 1000000) hz) (floor (* (mod us 1000000) hz) 1000000)
                 (floor (* part hz) (* *clock-ipus* 1000000))))))
 
 (defun clock-advance-to (when)
-  "let the clock jump forward to WHEN (nothing ran meanwhile); the host's
-   clock does not jump"
+  "let the clock jump forward to the start of microsecond WHEN (nothing ran
+   meanwhile); the host's clock does not jump"
   (declare (type (unsigned-byte 64) when))
   (unless (sched-host-mode-p)
-    (let ((now (clock-now)))
-      (when (> when now)
-        (setq *clock-skip* (wrap 64 (+ *clock-skip* (- when now))))))))
+    (let ((at (if (> when (floor #xFFFFFFFFFFFFFFFF *clock-ipus*))
+                  #xFFFFFFFFFFFFFFFF
+                  (* when *clock-ipus*))))
+      (declare (type (unsigned-byte 64) at))
+      (when (> at (clock-steps))
+        (setq *clock-skip-steps* (wrap 64 (- at *sched-steps*)))))))
+
+(defun clock-skip (us)
+  "the deterministic clock goes US microseconds on with nothing run"
+  (declare (type (unsigned-byte 64) us))
+  (unless (sched-host-mode-p)
+    (setq *clock-skip-steps* (wrap 64 (+ *clock-skip-steps* (* us *clock-ipus*))))))
 
 (defun clock-now-up ()
   "the clock rounded up to a whole microsecond: a wait of T from it ends no
@@ -136,7 +152,7 @@
    counts finer than microseconds, so it is between two all the time"
   (if (sched-host-mode-p)
       (wrap 64 (+ (clock-now) 1))
-      (wrap 64 (+ *clock-skip* (ceiling *sched-steps* *clock-ipus*)))))
+      (ceiling (clock-steps) *clock-ipus*)))
 
 (defun clock-deadline (timeout)
   "the deadline of a wait of TIMEOUT microseconds from now; 0 waits forever"
@@ -144,7 +160,7 @@
   (if (= timeout 0) no-deadline (min no-deadline (+ (clock-now-up) timeout))))
 
 (defun clock-reset ()
-  (setq *sched-steps* 0 *clock-skip* 0)
+  (setq *sched-steps* 0 *clock-skip-steps* 0)
   (when (sched-host-mode-p)
     (setq *clock-host0* (host-sched-usec))))
 

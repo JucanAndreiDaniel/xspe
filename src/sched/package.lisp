@@ -19,7 +19,8 @@
     #:*thr-host* #:*thr-current* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
-    #:*sched-steps* #:*clock-skip* #:*clock-ipus* #:clock-now #:clock-now-up #:clock-ticks #:clock-advance-to #:clock-deadline
+    #:*sched-steps* #:*clock-skip-steps* #:*clock-ipus* #:clock-steps #:clock-now #:clock-now-up #:clock-ticks
+    #:clock-advance-to #:clock-skip #:clock-deadline
     #:clock-reset
     ;; the hooks a system defines again (hooks.lisp)
     #:os-setup #:os-call-p #:os-call #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick

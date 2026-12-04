@@ -20,7 +20,7 @@
 (check "B sum" (mem-read 64 (data #x20)) 66)
 (check "B timeout" (mem-read 32 (data #x48)) cell_etimedout)
 (check "B sources" (mem-read 32 (data #x4C)) 3)
-(check "B slept: 3 sends 1 ms apart, then the 5 ms receive timeout" (- (mem-read 64 (data #x38)) (mem-read 64 (data #x30))) 7004)
+(check "B slept: 3 sends 1 ms apart, then the 5 ms receive timeout" (- (mem-read 64 (data #x38)) (mem-read 64 (data #x30))) 7003)
 
 (run-program-c *cpu*)
 (check "C exits" *sched-stop* sched-stop-exit)
