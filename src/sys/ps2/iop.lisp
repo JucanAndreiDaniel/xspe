@@ -34,7 +34,7 @@
 (defconstant +rpc-xor+ #xACACACAC)
 
 (declaim (type (unsigned-byte 32) *sif-ee-recv* *sif-data* *sif-data-size* *sif-mainaddr* *sifq-head*
-               *sifq-tail* *sif-busy* *iop-heap* *iop-modules* *iop-calls* *iop-unknown*)
+               *sifq-tail* *sif-busy* *iop-modules* *iop-calls* *iop-unknown*)
          (type (simple-array (unsigned-byte 32) (1024)) *sifq*)
          (type (simple-array (unsigned-byte 32) (8)) *sif-sreg*))
 (defparameter *sif-ee-recv* 0)            ; the EE's command buffer (physical)
@@ -46,7 +46,6 @@
 (defparameter *sifq-tail* 0)
 (defparameter *sif-busy* 0)               ; 1: a packet delivered and not yet taken
 (defparameter *sif-sreg* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *iop-heap* #x00100000)      ; the IOP heap's next block (sceSifAllocIopHeap)
 (defparameter *iop-modules* 0)            ; modules "loaded"
 (defparameter *iop-calls* 0)
 (defparameter *iop-unknown* 0)
@@ -617,10 +616,11 @@
   (declare (type (unsigned-byte 32) sid fn args args-size ret ret-size))
   (cond
     ((= sid #x80000001) (iop-fileio fn args ret ret-size))
-    ((= sid #x80000003)                                    ; the IOP heap: 1 alloc(size), 2 free
-     (if (= fn 1)
-         (let ((p *iop-heap*)) (setq *iop-heap* (+ *iop-heap* (* 256 (ceiling (a32 0) 256)))) (r32 0 p))
-         (r32 0 0))
+    ((= sid #x80000003)                                    ; the IOP heap: 1 alloc(size), 2 free(address),
+     (case fn                                              ; sysmem's blocks (iopk.lisp)
+       (1 (r32 0 (iop-alloc 0 (a32 0) 0)))
+       (2 (r32 0 (iop-free (a32 0))))
+       (t (r32 0 0)))
      1)
     ((= sid #x80000006)                                    ; LOADFILE: 0 load module (Play!'s Loadcore)
      (if (= fn #xFF)
@@ -630,6 +630,12 @@
          ;; Play!'s CLoadcore::Initialize answers "2020" or "2000" by game, else "....")
          (r32 0 (if (= *iop-loadfile-version* 0) #x30313732 (version-word *iop-loadfile-version*)))
          (progn
+           (when (= fn 6)                                  ; a module in IOP memory (SifExecModuleBuffer)
+             (setq *iop-modules* (+ *iop-modules* 1))
+             (let ((r (iop-loadfile-buffer args ret ret-size)))
+               (declare (type (signed-byte 32) r))
+               (cond ((= r 0) (return-from iop-rpc 0))
+                     ((< r 0) (r32 0 r) (r32 1 0) (return-from iop-rpc 1)))))
            (when (= fn 0)
              (setq *iop-modules* (+ *iop-modules* 1))
              (unless (= *iop-last-module* 0)
