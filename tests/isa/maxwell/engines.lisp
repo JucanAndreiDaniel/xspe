@@ -1,6 +1,7 @@
-;; The GPU's engines (src/isa/maxwell: m3d.lisp, compute.lisp, upload.lisp, with the macro unit of
+;; The GPU's engines (src/isa/maxwell: m3d.lisp, compute.lisp, upload.lisp, dma.lisp, with the macro unit of
 ;; src/isa/mme) on hand-built pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D
-;; engine, macro interpreter and inline-to-memory engine on the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to "syncpoint 50" are that
+;; engine, macro interpreter, inline-to-memory engine and copy engine (its CPU reference, tests/support/dma_ref.c) on
+;; the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to "syncpoint 50" are that
 ;; program's output, line for line. Then the counts of what the kit does not describe yet.
 
 (in-package :isa.maxwell)
@@ -119,20 +120,56 @@
 (pr "i2m compute" #x9040 12)
 (pr "i2m class" #x9080 3)
 
+;; the copy engine: the sources
+(dotimes (i 64) (gput (+ #xD000 (* 4 i)) (wrap 32 (+ #x03020100 (* #x04040404 i)))))
+(dotimes (i 64) (gput (+ #xE000 (* 4 i)) #xEEEEEEEE))
+;; one line of 13 bytes, a one-word release
+(w (h 1 4 #x90 3) 0 #x8100 #x5151 (h 1 4 #x100 8) 0 #xD001 0 #xE000 0 0 13 0 (h 1 4 #xC0 1) (logior #x180 (ash 1 3)))
+;; three lines of 8 bytes, 16 apart in, 12 apart out
+(w (h 1 4 #x100 8) 0 #xD040 0 #xE020 16 12 8 3 (h 1 4 #xC0 1) (logior #x180 (ash 1 9)))
+;; two lines, the destination's pitch -12
+(w (h 1 4 #x100 8) 0 #xD080 0 #xE070 8 #xFFFFFFF4 8 2 (h 1 4 #xC0 1) (logior #x180 (ash 1 9)))
+;; a remap: 2-byte components, 2 in, 3 out: src y, const a, src x; 4 elements
+(w (h 1 4 #x1C0 3) #xCAFEF00D #x0BADBEEF (logior 1 (ash 4 4) (ash 0 8) (ash 1 16) (ash 1 20) (ash 2 24))
+   (h 1 4 #x100 8) 0 #xD0C0 0 #xE0A0 0 0 4 0 (h 1 4 #xC0 1) (logior #x180 (ash 1 10)))
+;; a fill: 4-byte components, all constant b, 3 elements; then a remap that keeps a component (no write)
+(w (h 1 4 #x1C2 1) (logior 5 (ash 5 4) (ash 3 16) (ash 1 24))
+   (h 1 4 #x100 8) 0 #xD000 0 #xE0C0 0 0 3 0 (h 1 4 #xC0 1) (logior #x180 (ash 1 10)))
+(w (h 1 4 #x1C2 1) (logior 6 (ash 3 4) (ash 0 16) (ash 3 20) (ash 1 24))
+   (h 1 4 #x100 8) 0 #xD100 0 #xE0E0 0 0 5 0 (h 1 4 #xC0 1) (logior #x180 (ash 1 10)))
+;; the four-word release with no copy
+(w (h 1 4 #x90 3) 0 #x8110 #x6262 (h 1 4 #x106 1) 0 (h 1 4 #xC0 1) (logior #x180 (ash 2 3)))
 ;; SYNC_INFO: syncpoint 50 with bit 20, and without
 (w (h 1 0 #xB2 1) (logior 50 (ash 1 20)) (h 1 0 #xB2 1) 50)
 (run +ch+)
+(pr "dma 1d" #xE000 5)
+(pr "dma lines" #xE020 9)
+(pr "dma down" #xE060 8)
+(pr "dma remap" #xE0A0 6)
+(pr "dma fill" #xE0C0 8)
+(pr "dma keep" #xE0E0 4)
+(pr "dma release" #x8100 2)
+(pr "dma release4" #x8110 2)
 (format t "syncpoint 50: ~D~%" (maxwell-syncpt-read 50))
 
-;;; past the program's lines: what is not described yet, each counted and named once: an inline-to-memory
-;; launch to a block linear destination (its data words dropped), a 3D clear; a method past the 2D engine's
-;; registers; a method to a subchannel with no class; a launch too large (refused)
+;;; past the program's lines: what only the kit has. The four-word release's timestamp (*MAXWELL-TICKS*)
+(setq *maxwell-ticks* #x123456789A)
+(w (h 1 4 #x90 3) 0 #x8120 #x7373 (h 1 4 #xC0 1) (logior #x180 (ash 2 3)))
+(run +ch+)
+(pr "dma release4 stamped" #x8120 4)
+;; what is not described yet, each counted and named once: an inline-to-memory launch to a block linear destination
+;; (its data words dropped), a multi-line copy from a block linear source, a 3D clear; a method past the 2D engine's
+;; registers; a method to a subchannel with no class; launches too large (refused)
 (w (h 1 0 #x60 6) 8 1 0 #x9100 0 0 (h 1 0 #x6C 1) 0 (h 3 0 #x6D 2) #x11111111 #x22222222)
+(w (h 1 4 #x100 8) 0 #xD000 0 #x9140 16 16 4 2 (h 1 4 #xC0 1) (logior #x100 (ash 1 9)))
 (w (h 1 0 #x674 1) 0 (h 1 3 #x500 1) 1 (h 1 5 #x100 1) 1)
 (w (h 1 0 #x60 2) #x4000001 1 (h 1 0 #x6C 1) 1)
+(w (h 1 4 #x106 2) #x10000001 1 (h 1 4 #xC0 1) (logior #x180 (ash 1 9)))
 (run +ch+)
 (pr "not written" #x9100 2)
+(pr "not copied" #x9140 2)
 
-;;; the kit's own counts: the runs ended, the calls, what it did not do
-(format t "runs ~D, jobs ~D, macros ~D, illegal ~D, skipped ~D, unrun ~D, past ~D, no class ~D, refused ~D~%"
-        (gget +done+) *mx-jobs* *mx-macros* isa.mme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past* *mx-noclass* *mx-refused*)
+;;; the kit's own counts: the runs ended, the calls, the copies, what it did not do
+(format t "runs ~D, jobs ~D, macros ~D, copies ~D, illegal ~D, skipped ~D, unrun ~D, past ~D, no class ~D, refused ~D~%"
+        (gget +done+) *mx-jobs* *mx-macros* *mx-dma-copies* isa.mme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past*
+        *mx-noclass* *mx-refused*)
