@@ -440,15 +440,57 @@ host threads, so blocks are looked up, translated and run by several at once:
 (`tests/rec/threads.lisp`, its threads in `threads.c`): each ends as the
 interpreter does, every block is translated once, and the counters add up.
 
+## Links between blocks
+
+A guest whose `define-rec-guest` says `:chain t` (the PPU) links its blocks:
+a block's normal end goes straight on to the next block, without returning
+to the run loop, when it is known. The code region is never writable and
+executable at once, so no jump is patched: each block has a **cell**, data in
+the unix resolute (`host-code-link`: the next block's entry, its guest
+address, its length), and its normal end reads it:
+
+```
+        pc = npc = the next guest address (or npc after a native branch)
+        total += n; left -= n                        the chain record
+        rax = cell.entry; if 0, return
+        if left < cell.len, return                   the budget stays exact
+        if pc != cell.pc, return                     a branch may go elsewhere
+        rdi = r10; rsi = r9; [add rsp, 8]; pop ...
+        jmp rax                                      its entry, as a call would
+return: record the cell; eax = 0; jmp exit
+exit:   eax += total; [add rsp, 8]; pop ...; ret
+```
+
+so a run returns every instruction it ran. `host-code-run-chain` sets the
+record (no instructions, `left` the budget); the run loop, `rec-run-one`,
+fills the cell of the exit a run returned from with the block the next run
+starts with, when it starts at the pc that run left and no drop came between
+(`*rec-gen*`), and never with a block that starts with an HLE thunk or `sc`.
+A drop takes every link with it: cells are given out again from 0, each
+emptied as it is given. With a `stop` the run loop gives only the first
+block's length, so nothing past it runs.
+
+What the scheduler checks between two blocks (`sched-slice`) holds inside a
+chain: its budget, cut at the next timer event, is `left`; a thread switch,
+a stop or an HLE stop come only from thunks and `sc`, which the loop
+dispatches itself, or from an exception, which leaves its block early (an
+early exit never links); a watch (`--watch`) turns the recompiler off. The
+time base (`mftb`) reads the host's clock, in `--deterministic` runs too: a
+hole in determinism from before, which links do not change. A fault inside a
+chain leaves pc on the instruction that faulted, and the scheduler's step
+takes the fault report's word from there. PPU code written over after it ran
+is still not seen (no invalidation, as above): links change nothing there.
+
 ## Running
 
 * `(rec-run cpu stop max)` is a drop-in for `(ppu-run cpu stop max)` with the
   same contract. It enters a block only when `stop` is not inside it and the
   block fits in what is left of `max`, and steps the interpreter otherwise.
-* `(rec-run-one cpu stop max)` runs one block, or, when the block would pass
-  `stop` or `max`, steps the interpreter through the block's instructions up
-  to them (the block at each next address reaches at least as far as this
-  one, so none of them would fit, and none is translated).
+* `(rec-run-one cpu stop max)` runs one block, and the blocks its exits link
+  to while they fit in `max` and there is no `stop`, or, when the block would
+  pass `stop` or `max`, steps the interpreter through the block's
+  instructions up to them (the block at each next address reaches at least as
+  far as this one, so none of them would fit, and none is translated).
 * The HLE scheduler's `sched-slice` runs ordinary instructions through
   `sched-step` (`src/sys/ps3/lv2/sched.lisp`: one `ppu-step`). When `src/sys/ps3/lv2` is in the
   build, `src/rec` redefines it to run a block within the slice's budget;
@@ -473,7 +515,7 @@ instructions blocks ran and how many ran natively (the kit's summary:
 | Test | What |
 |---|---|
 | `rec_enc` | each emitter's bytes decoded with `x86-decode` and compared with its plan (the plan's forms in order, only moves between), with and without hot registers, aliased operands, the guards, the trampolines (golden output) |
-| `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; the C (real x86-64) against golden output (and ECL under the oracle) |
+| `rec_diff` | 50 programs (two written, 48 random: covered instructions with random fields, `rc`/`oe` set at times, other integer instructions, loads and stores around `r31`, forward branches, `sc`) run by `ppu-run` and by `rec-run` from the same state, compared in full (GPRs, FPRs, VRs, CR, XER, LR, CTR, pc, npc, the exception, the data), also with budgets and stops inside blocks; then with links (no stop): each program run twice, the second time through the cells the first filled, the stride loop at every budget from 1 to 80, code rewritten and dropped after its blocks were linked, and a fault in a chain's second block; the C (real x86-64) against golden output (and ECL under the oracle) |
 | `rec_spuvec` | the recompiler's core with a test's own SPU glue (`define-rec-emitters`): each of the 47 SPU instructions isel covers, emitted from its plan as a block and run on 3 random states against the interpreter's step (128 registers, pc, FPSCR, the local store), 6 mutants that must differ, and a store through the space with its hook call (heard once with the address and 16 bytes; a true result leaves the block before the next instruction) |
 | `rec_unfit` | an instruction isel covers whose plans a one-XMM map cannot hold: the line that says it stays interpreted, with what it needs and what the map gives |
 | `rec_spuvecf` | the SPU's single-precision instructions (fm, fa, fs, fma, fms, fnms) in an hle build, recompiled against interpreted: random states, every pair of 16 edge lanes, squares, the result over an operand |

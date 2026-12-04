@@ -43,6 +43,12 @@
 ;;;; the tag finds the block whole. rec-reset reuses the region: it runs only
 ;;;; while no other thread runs or looks up a block. The run counters are
 ;;;; each host thread's own, summed when read (rec-entered and the others).
+;;;;
+;;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a
+;;;; cell (hosts.lisp) its normal exit jumps through to the next block; the
+;;;; run loop fills it (rec-link-last). A drop empties nothing in place: the
+;;;; cells are given out again from 0, each emptied as it is given, and the
+;;;; generation tells a run loop that a drop came between a run and its fill.
 
 (in-package :rec)
 
@@ -80,6 +86,13 @@
                *rec-resets* *rec-lock-waits* *rec-generation*))
 
 (defparameter *rec-held* 0 "blocks in the table")
+(declaim (type (simple-array u32 (1048576)) *rec-cell*) (type u32 *rec-cells* *rec-gen*))
+(defparameter *rec-cell* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0)
+  "the link cell of the block in each slot (a guest whose blocks link)")
+(defparameter *rec-cells* 0 "link cells given out since the last drop")
+(defparameter *rec-gen* 0 "drops so far")
+(defconstant +rec-count-linked+ 9 "runs that went on through a link past their first block (after lcode.lisp's counters)")
+(defun rec-linked () (host-rec-count +rec-count-linked+))
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
 (defparameter *rec-blocks* 0 "blocks translated")
 (defparameter *rec-native* 0 "guest instructions translated to native code")
@@ -115,7 +128,7 @@
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
   (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
-  (setq *rec-held* 0)
+  (setq *rec-held* 0 *rec-cells* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1)))
   (host-code-reset)
   (rec-reset-others)
   nil)
@@ -145,23 +158,33 @@
         (when (or (= at tag) (= at 0)) (return s)))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
-(defun rec-commit-block (key n entry mask)
+(defun rec-new-cell ()
+  "a link cell for the block being written, emptied"
+  (let ((c (logand *rec-cells* (- +code-links+ 1))))
+    (setq *rec-cells* (+ *rec-cells* 1))
+    (host-code-link c +code-full+ 0 0)
+    c))
+
+(defun rec-commit-block (key n entry mask &optional (cell 0))
   "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its entry
    in them) for the N guest instructions of KEY (its address, and its mode:
-   rec-block-begin), MASK its native ones: copied to the region and put in
-   the table, its tag last -> its slot. A full region or table drops every
+   rec-block-begin), MASK its native ones, CELL its link cell (0, a guest
+   through block.lisp's hooks: none): copied to the region and put in the
+   table, its tag last -> its slot. A full region or table drops every
    block first (the translation lock held)"
-  (declare (type u64 key mask) (type u32 n entry))
+  (declare (type u64 key mask) (type u32 n entry cell))
   (let ((at (if (>= *rec-held* +rec-held-max+) +code-full+ (host-code-commit *rec-code* *rec-pos*))))
     (when (= at +code-full+)
       (rec-reset)
-      (setq *rec-resets* (+ *rec-resets* 1))
+      ;; the block keeps its cell: the next ones are given out after it
+      (setq *rec-resets* (+ *rec-resets* 1) *rec-cells* (+ cell 1))
       (setq at (host-code-commit *rec-code* *rec-pos*)))
     ;; the slot after the reset, if any: the probe starts again in an empty table
     (let ((slot (rec-slot key)))
       (setf (aref *rec-entry* slot) (+ at entry)
             (aref *rec-len* slot) n
-            (aref *rec-mask* slot) mask)
+            (aref *rec-mask* slot) mask
+            (aref *rec-cell* slot) cell)
       (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
       (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
       slot)))

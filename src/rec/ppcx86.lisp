@@ -80,7 +80,7 @@
 ;; machine use (rec-native, rec-translate, rec_step_<index>).
 (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
   :plans (ppu-x86-tilings) :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
-  :step ppu-step-body :step-default rec-step)
+  :step ppu-step-body :step-default rec-step :chain t)
 
 
 ;; a block of PPU code: uint32_t (*)(ppu *cpu, uint8_t *mem) -> the
@@ -91,15 +91,46 @@
 (defhost host-code-run ((entry u32) (cpu ppu)) u32
   (rec-reference-run entry cpu))
 
+;; the blocks' links (hosts.lisp): the block at ENTRY and those its normal exits link to, within LEFT
+;; instructions; the reference follows the cells as the exits' code does
+(defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
+  (rec-reference-chain entry cpu left))
+
 ;;; ---- run loops ------------------------------------------------------------------------
 
+(declaim (type u32 *rec-pending-cell* *rec-pending-gen*) (type u64 *rec-pending-pc*))
+(defparameter *rec-pending-cell* +code-full+ "the cell of the exit the last run returned from, to fill")
+(defparameter *rec-pending-pc* 0 "the guest pc that run left")
+(defparameter *rec-pending-gen* 0 "block.lisp's generation at that run")
+
+(defun rec-link-pending (pc slot)
+  "the run at PC (its block in SLOT) follows the exit the last run returned from: that exit's cell
+   names this block, unless a drop came in between or the block starts with an HLE hook, which a
+   run loop dispatches itself (sched-slice, the loader's)"
+  (declare (type u64 pc) (type u32 slot))
+  (when (and (/= *rec-pending-cell* +code-full+) (= pc *rec-pending-pc*) (= *rec-pending-gen* *rec-gen*)
+             (not (rec-hook-p (rec-fetch pc))))
+    (host-code-link *rec-pending-cell* (aref *rec-entry* slot) pc (aref *rec-len* slot)))
+  (setq *rec-pending-cell* +code-full+)
+  nil)
+
 (defun rec-run-one (cpu stop max)
-  "run the block at pc; when it would pass STOP or MAX (> 0), interpret its
-   instructions up to them instead -> the instructions run"
+  "run the block at pc, and the blocks its exits link to while they fit in MAX and STOP is not
+   within reach; when the block would pass STOP or MAX (> 0), interpret its instructions up to
+   them instead -> the instructions run"
   (declare (type ppu cpu) (type u64 stop) (type u32 max))
   (let* ((pc (ppu-pc cpu)) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
+    (rec-link-pending pc slot)
     (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* 4 len))))))
-        (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))
+        (progn
+          ;; a stop is never passed: with one, the first block alone
+          (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu (if (= stop #xFFFFFFFFFFFFFFFF) max len))))
+            (host-rec-count-add +rec-count-entered+ 1)
+            (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
+            (host-rec-count-add +rec-count-ran+ n)
+            (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+            (setq *rec-pending-cell* (host-code-last-cell) *rec-pending-pc* (ppu-pc cpu) *rec-pending-gen* *rec-gen*)
+            n))
         ;; the block at each next address reaches at least as far as this
         ;; one, so it would not fit either: stepping here rather than through
         ;; the run loop translates none of them
@@ -132,6 +163,44 @@
       (setq n (+ n 1))
       (when (rec-step cpu 0) (return n)))))
 
+;; the reference of host-code-run-chain: the blocks run as above, one after the other through the
+;; cells, as the exits' code takes them. An exit is the normal end when every instruction the
+;; interpreter stood in for went on to the next one (a native branch ends the block normally)
+(declaim (type u8 *ref-normal*))
+(defparameter *ref-normal* 0)
+
+(defun rec-reference-block (slot cpu)
+  "the block in SLOT run by the interpreter -> its instructions; *ref-normal* 1 when it ended normally"
+  (let ((len (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (n 0))
+    (setq *ref-normal* 1)
+    (loop
+      (when (>= n len) (return n))
+      (let ((leave (rec-step cpu 0)))
+        (setq n (+ n 1))
+        (when (and leave (not (logbitp (- n 1) mask)))
+          (setq *ref-normal* 0)
+          (return n))))))
+
+(defun rec-reference-chain (entry cpu left)
+  (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
+  (let ((slot (rec-slot (ppu-pc cpu))))
+    (unless (= (aref *rec-entry* slot) entry)
+      (error "no block at ~X has entry ~D" (ppu-pc cpu) entry))
+    (loop
+      (let* ((mask (aref *rec-mask* slot)) (n (rec-reference-block slot cpu))
+             (native (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1))))))
+        (when (= *ref-normal* 0)
+          ;; an early exit: the instruction that left was interpreted
+          (setq *ref-chain-native* (+ *ref-chain-native* native))
+          (return (+ *ref-chain-total* n)))
+        (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
+              *ref-chain-native* (+ *ref-chain-native* native))
+        (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell)) (pc (ppu-pc cpu)))
+          (if (and (/= e 0) (= (aref *ref-link-pc* cell) pc) (<= (aref *ref-link-len* cell) *ref-chain-left*))
+              (setq slot (rec-slot pc))
+              (progn (setq *ref-chain-last* cell)
+                     (return *ref-chain-total*))))))))
+
 ;;; ---- the HLE scheduler's step ---------------------------------------------------------
 
 (declaim (type u8 *rec-enabled*))
@@ -140,12 +209,17 @@
 ;; when the HLE is part of the build, its scheduler's step (sched-step, in
 ;; src/sys/ps3/lv2/sched.lisp: the ordinary instructions at pc) runs a block
 (defmacro define-sched-step ()
-  (let ((name (and (find-package :sys.ps3.lv2) (find-symbol "SCHED-STEP" :sys.ps3.lv2))))
+  (let ((name (and (find-package :sys.ps3.lv2) (find-symbol "SCHED-STEP" :sys.ps3.lv2)))
+        (insn (and (find-package :sys.ps3.lv2) (find-symbol "*SCHED-INSN*" :sys.ps3.lv2))))
     (when name
       `(defun ,name (cpu max)
          (declare (type ppu cpu) (type u64 max))
          (if (= *rec-enabled* 0)
              (progn (ppu-step cpu) 1)
-             (rec-run-one cpu #xFFFFFFFFFFFFFFFF (min max #xFFFFFFFF)))))))
+             (let ((n (rec-run-one cpu #xFFFFFFFFFFFFFFFF (min max #xFFFFFFFF))))
+               ;; a fault's report names the instruction that faulted (pc stays on it), not the
+               ;; first of the block or chain the slice took the word of
+               ,@(when insn `((unless (= (ppu-exc cpu) 0) (setq ,insn (rec-fetch (ppu-pc cpu))))))
+               n))))))
 
 (define-sched-step)

@@ -339,6 +339,7 @@
     (host-write-string " M instructions/s")
     (host-newline)
     (say 1 "run: blocks " (udec rec:*rec-blocks*) ", entered " (udec (rec:rec-entered))
+         ", went on through links " (udec (rec:rec-linked))
          ", native " (udec rec:*rec-native*) ", interpreted " (udec rec:*rec-fallback*)
          ", code cache full " (udec rec:*rec-resets*))
     (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))

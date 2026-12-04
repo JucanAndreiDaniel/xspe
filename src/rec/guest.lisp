@@ -30,6 +30,10 @@
 ;;;;                          address: code that does not change once run),
 ;;;;                          FETCH reading its words
 ;;;;
+;;;; With :chain t its blocks' normal exits link (hosts.lisp): each block
+;;;; gets a cell, and its run loop runs them with host-code-run-chain and
+;;;; fills the cells (rec-link-last, block.lisp).
+;;;;
 ;;;; Its run loops and its HOST-CODE-RUN (whose state type is its own) stay
 ;;;; in its glue: what "run until" means is the guest's (docs/rec.md).
 ;;;; (define-rec-emitters guest :isa :prefix :decode :plans) makes P-begin,
@@ -102,7 +106,8 @@
                  *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
                  *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
                  *rec-pc-bytes* ,(getf c :pc-bytes)
-                 *rec-nalias* ,(length aliases))
+                 *rec-nalias* ,(length aliases)
+                 *rec-chain* 0)                 ; a linking guest's translator sets it after
            ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
            nil)
          ,@defs
@@ -117,10 +122,11 @@
            (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-guest-translator (table begin translate lookup fetch hook native ends step-address ib)
+  (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
-     INST its instance, MEM its memory, PC an address in it, wrapping)"
+     INST its instance, MEM its memory, PC an address in it, wrapping); with
+     CHAIN, each block of the address table gets a link cell (hosts.lisp)"
     (let* ((local (eq table :local))
            (args (if local '(inst mem pc) '(pc)))
            (decl (if local `(declare (type u32 inst pc) (type ,*lcode-mem-type* mem)) '(declare (type u64 pc))))
@@ -130,6 +136,7 @@
           "translate the block at PC -> its slot"
           ,decl
           (,begin)
+          (setq *rec-chain* ,(if chain 1 0))
           (let ((n 0) (end nil))
             (declare (type u32 n))
             ;; pass 1: the block's extent and its register uses
@@ -155,6 +162,7 @@
                 (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
                   (rec-begin-insn)
                   (setq *rec-insn-pc* at *rec-insn-index* i)
+                  (setq *rec-native-before* (logcount mask))
                   ;; block.lisp's counts are the address guest's (the PPU's
                   ;; summary line); a local table counts its runs (lcode-count-run)
                   (if (,native insn t)
@@ -165,10 +173,13 @@
                              ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1)))))))
                 (setq i (+ i 1)))
               (setq n i)
-              (rec-emit-end ,(funcall at 'n) n nil)
-              ,(if local
-                   '(lcode-commit inst mem pc n entry mask)
-                   '(rec-commit-block pc n entry mask)))))
+              ,@(if local
+                    `((rec-emit-end ,(funcall at 'n) n nil)
+                      (lcode-commit inst mem pc n entry mask))
+                    `((let ((cell ,(if chain '(rec-new-cell) 0)))
+                        (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
+                        (rec-emit-end ,(funcall at 'n) n nil)
+                        (rec-commit-block pc n entry mask cell)))))))
         ,(if local
              `(defun ,lookup (inst mem pc)
                 "the slot of INST's block at PC of its memory MEM, translated if
@@ -198,10 +209,13 @@
                           r))))))))))
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
-                                       (table :address))
+                                       (table :address) chain)
   "GUEST's interface for the recompiler (the file's header)"
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
+  (when (and chain (eq table :local))
+    (error "define-rec-guest: ~S links its blocks (:chain t), and a local table (:table :local) gives them no cells"
+           guest))
   (when (eq table :address)
     (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
       (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
@@ -245,4 +259,4 @@
            (case (,decode insn)
              ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(step-name i))))
              (t (entry-address ,step-default))))
-         ,@(rec-guest-translator table begin translate lookup fetch hook native ends step-address ib)))))
+         ,@(rec-guest-translator table chain begin translate lookup fetch hook native ends step-address ib)))))

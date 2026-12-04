@@ -88,3 +88,57 @@
 
 (defhost host-rec-count ((k u32)) u64
   (aref *ref-counts* k))
+
+;;; ---- links between blocks ----------------------------------------------------------------
+;;; A guest whose blocks link (define-rec-guest :chain t) gives each block a cell its normal exit
+;;; jumps through: when the cell names a block, the guest's pc is that block's and the budget left
+;;; covers it, the exit goes straight to the block's entry instead of returning. The run loop fills
+;;; the cell of the exit a run returned from with the block at the pc it left (block.lisp).
+;;;
+;;;   (host-code-chain-at)          the address of the chain record: the instructions run so
+;;;                                 far (u32 at 0), the budget left (u32 at 4), the cell the
+;;;                                 run returned from (u64 at 8, 0 for an early exit), of the
+;;;                                 instructions run those run natively (u32 at 16)
+;;;   (host-code-link-at cell)      the address of cell CELL: the entry (u64 at 0, 0 for
+;;;                                 none), the guest pc (u64 at 8), the instructions (u32 at 16)
+;;;   (host-code-link cell entry pc len)
+;;;                                 cell CELL names the block at ENTRY (+code-full+: none)
+;;;   (host-code-run-chain entry cpu left)
+;;;                                 run the block at ENTRY and those its exits link to, within
+;;;                                 LEFT instructions -> those run (the guest's glue declares
+;;;                                 it, as host-code-run)
+;;;   (host-code-last-cell)         the cell the last run returned from, +code-full+ when it
+;;;                                 left early
+;;;   (host-code-chain-native)      of the instructions the last run ran, those run natively
+
+(defconstant +code-links+ (ash 1 20))
+
+(declaim (type (simple-array u32 (1048576)) *ref-link-entry* *ref-link-len*)
+         (type (simple-array u64 (1048576)) *ref-link-pc*)
+         (type u32 *ref-chain-total* *ref-chain-left* *ref-chain-last* *ref-chain-native*))
+(defparameter *ref-link-entry* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0)
+  "reference only: each cell's entry + 1, 0 for none")
+(defparameter *ref-link-pc* (make-array 1048576 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ref-link-len* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ref-chain-total* 0)
+(defparameter *ref-chain-left* 0)
+(defparameter *ref-chain-last* +code-full+)
+(defparameter *ref-chain-native* 0)
+
+(defhost host-code-chain-at () u64
+  0)
+
+(defhost host-code-link-at ((cell u32)) u64
+  (declare (ignore cell))
+  0)
+
+(defhost host-code-link ((cell u32) (entry u32) (pc u64) (len u32)) nil
+  (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (+ entry 1)))
+        (aref *ref-link-pc* cell) pc (aref *ref-link-len* cell) len)
+  nil)
+
+(defhost host-code-last-cell () u32
+  *ref-chain-last*)
+
+(defhost host-code-chain-native () u32
+  *ref-chain-native*)

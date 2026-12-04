@@ -1541,6 +1541,64 @@ uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
 	return CTIL_N(host_code_run)(entry, cpu);
 }
 
+/* ---- links between blocks (src/rec/hosts.lisp): a block's normal exit jumps through its cell
+ * straight to the next block's entry when the cell names it, the guest's pc is the cell's and
+ * what is left of the budget covers the block; the chain record keeps the instructions run so
+ * far (each block's exit adds its own; the exit sequence adds them all to what it returns), the
+ * budget left, and the cell of the exit that returned ---- */
+
+#define CODE_LINKS (1u << 20) /* +rec-slots+: a cell per block at most */
+
+struct code_link {
+	uint64_t entry; /* the next block's entry (an address in the region), 0 for none */
+	uint64_t pc;    /* its guest address */
+	uint32_t len;   /* its guest instructions */
+	uint32_t unused;
+};
+static struct code_link code_links[CODE_LINKS];
+static struct {
+	uint32_t total, left;
+	uint64_t last;   /* the address of the cell the run returned from, 0 for an early exit */
+	uint32_t native; /* of the instructions run, those run natively */
+	uint32_t unused;
+} code_chain;
+
+uint64_t CTIL_N(host_code_chain_at)(void) { return (uint64_t)(uintptr_t)&code_chain; }
+
+uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
+{
+	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link_at)");
+	return (uint64_t)(uintptr_t)&code_links[cell];
+}
+
+/* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions */
+void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
+{
+	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
+	code_links[cell].entry = entry == CODE_FULL ? 0 : (uint64_t)(uintptr_t)(code_base + entry);
+	code_links[cell].pc = pc;
+	code_links[cell].len = len;
+}
+
+/* the block at ENTRY and the blocks its exits link to, within LEFT instructions -> those run */
+uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
+{
+	code_chain.total = 0;
+	code_chain.left = left;
+	code_chain.last = 0;
+	code_chain.native = 0;
+	return CTIL_N(host_code_run)(entry, cpu);
+}
+
+/* of the instructions the last run ran, those its blocks ran natively */
+uint32_t CTIL_N(host_code_chain_native)(void) { return code_chain.native; }
+
+/* the cell of the exit the last run returned from, or CODE_FULL when it left early */
+uint32_t CTIL_N(host_code_last_cell)(void)
+{
+	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
+}
+
 /* ---- dumping RSX programs (src/sys/ps3/present.lisp): $KIT_RSX_DUMP/vp-NNNN.txt, fp-NNNN.txt ---- */
 
 static FILE *dump_file;
