@@ -195,7 +195,23 @@
     (show "a difference = the sum of the negated subtrahend"
           (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d (fneg :f64 e)) :fields doubles :assume finite))
     (show "  of the subtrahend itself (wrong)"
-          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))))
+          (prove-same '(fsub :f64 :rne d e) '(fadd :f64 :rne d e) :fields doubles :assume finite))
+    ;; a NaN in a comparison is a test of the operand's bits (IEEE 754-2019, 5.11), on both
+    ;; sides and for any operand: two values are unordered when one is a NaN, and a value is
+    ;; unequal to itself only when it is one (tile.lisp's rewrites of FUNORD, isel_egraph)
+    (show "unordered = either operand unequal to itself"
+          (prove-same '(funord :f64 d e) '(logior (- 1 (feq :f64 d d)) (- 1 (feq :f64 e e))) :fields doubles))
+    (show "  of singles"
+          (prove-same '(funord :f32 x y) '(logior (- 1 (feq :f32 x x)) (- 1 (feq :f32 y y))) :fields singles))
+    (show "  with a zero = the other unequal to itself"
+          (prove-same '(funord :f32 x 0) '(- 1 (feq :f32 x x)) :fields singles))
+    (show "  the first operand's test alone (wrong)"
+          (prove-same '(funord :f64 d e) '(- 1 (feq :f64 d d)) :fields doubles))
+    (show "a value equal to itself = it is no NaN"
+          (prove-same '(feq :f64 d d) '(b2i (not (fnan-p :f64 d))) :fields doubles))
+    (show "  always (wrong)" (prove-same '(feq :f64 d d) 1 :fields doubles))
+    (show "  equal to another value of the same bits but one (wrong)"
+          (prove-same '(feq :f64 d (logxor d 1)) '(b2i (not (fnan-p :f64 d))) :fields doubles))))
 
 ;; 5. a value a LET names is read as the value written in place. The cover reads a guest's
 ;; lane as one tree with no names; the prover meets the same lane with its LETs (a narrowing's

@@ -624,7 +624,8 @@
         ((member op '(let let*))
          (multiple-value-bind (new names) (blast-bindings op (first args) env)
            (let ((*fexact-bindings* names)) (blast-body (cdr args) new need))))
-        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq int-to-f fcvt-to-int)) (keywordp (first args)))
+        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq funord int-to-f fcvt-to-int))
+              (keywordp (first args)))
          (blast-float x env))
         ;; a plan node: closed, the same vector wherever the plan uses it
         ((and (eq op '%plan-node) (null env))
@@ -843,7 +844,11 @@
   ;; product or a fused multiply-add never make a NaN. A result DOUBLE-FACTS
   ;; shows finite is constrained so (*PROVE-FLOAT-FACTS*), or a host form fed
   ;; by another's result could never be shown fed a finite value. The sign
-  ;; operations are exact bit operations. An operation is first spelled by
+  ;; operations are exact bit operations, and so is what IEEE 754-2019, 5.11
+  ;; says of a NaN in a comparison: two values are unordered when one is a
+  ;; NaN (FUNORD), and a value equals itself unless it is one (FEQ of one
+  ;; operand twice), on either side: a test of the operand's bits is no
+  ;; operation a host form could do otherwise. An operation is first spelled by
   ;; the exact cases (fexact.lisp), whose conditions are read off the
   ;; expression; a proof holds modulo those cases, and *PROVE-EXACT* names the
   ;; ones it used.
@@ -896,6 +901,8 @@
         (fabs (let ((v (blast (third x) env w)))
                 (bv-make (1+ w) (lambda (i) (if (< i (1- w)) (bv-bit v i) 0)))))
         (fsign (let ((v (blast (third x) env w))) (bv-unsigned (vector (bv-bit v (1- w))))))
+        (funord (let ((a (bv-low (blast (third x) env w) w)) (b (bv-low (blast (fourth x) env w) w)))
+                  (bv-unsigned (vector (aig-or (bv-fnan a w) (bv-fnan b w))))))
         (t
          (let* ((rm (and (keywordp (third x)) (third x)))
                 (operands (mapcar (lambda (a) (bv-low (blast a env w) w)) (if rm (cdddr x) (cddr x))))
@@ -913,6 +920,9 @@
                 (same (find-if (lambda (a) (and (equal (first a) key) (eq (fourth a) *prove-host*)
                                                 (every #'lits-equal (second a) operands)))
                                *prove-floats*)))
+           ;; a value against itself: equal unless it is a NaN
+           (when (and (eq op 'feq) (lits-equal (first operands) (second operands)))
+             (return-from blast-float (bv-unsigned (vector (logxor 1 (bv-fnan (first operands) w))))))
            ;; the same operation of the same operands on the same side: its value
            ;; (a host form is deterministic for any operands, as the kit's primitive is)
            (when same (return-from blast-float (fifth same)))
@@ -966,9 +976,11 @@
       (when (and *prove-host* (member op '(fadd fsub fmul fdiv ffma fsqrt flt fle feq)))
         (flet ((nonfinite (k) (= (ldb (byte (if (= w 64) 11 8) (if (= w 64) 52 23)) k) (if (= w 64) 2047 255)))
                (zero (k) (= (ldb (byte (1- w) 0) k) 0)))
-          (when (or (some #'nonfinite vals)
-                    (and (eq op 'fdiv) (zero (first vals)) (zero (second vals)))
-                    (and (eq op 'fsqrt) (logbitp (1- w) (first vals)) (not (zero (first vals)))))
+          (when (and (or (some #'nonfinite vals)
+                         (and (eq op 'fdiv) (zero (first vals)) (zero (second vals)))
+                         (and (eq op 'fsqrt) (logbitp (1- w) (first vals)) (not (zero (first vals)))))
+                     ;; a value against itself is a test of its bits (BLAST-FLOAT)
+                     (not (and (eq op 'feq) (= (first vals) (second vals)))))
             (push (cons (list op fmt rm) vals) *prove-run-fed*)
             (when *prove-run-other*
               (return-from run-float

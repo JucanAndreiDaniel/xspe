@@ -47,6 +47,13 @@ one product of plain doubles against itself (an operand may not be finite): :ref
 a fused multiply-add of widened singles = the sum of the product: (:proved :exact ("exact product of a fused multiply-add" "twosum step" "finite results by the operands' facts" "sign-bit spelling") :lemma "host float operands finite")
 a difference = the sum of the negated subtrahend: (:proved :exact ("sign-bit spelling") :lemma "host float operands finite")
   of the subtrahend itself (wrong): :refuted
+unordered = either operand unequal to itself: (:proved)
+  of singles: (:proved)
+  with a zero = the other unequal to itself: (:proved)
+  the first operand's test alone (wrong): :refuted
+a value equal to itself = it is no NaN: (:proved)
+  always (wrong): :refuted
+  equal to another value of the same bits but one (wrong): :refuted
 a quotient no NaN: in place T, by its name T; its magnitude ordered by keys: in place 1 alternative, by its name 1
 a word's magic-number pattern: facts in place (0 1075 1075), by its name (0 1075 1075)
 a name bound to a form of the outer name: finite NIL (the outer one alone: T), no NaN T

@@ -63,7 +63,9 @@ b2i-is-one: proved, 1 instances
 one-minus-is-one: proved, 1 instances
 b2i-is-zero: proved, 1 instances
 not-equal: proved, 1 instances
-axioms: 65, 0 not proved
+unordered-is-self-unequal: proved, 1 instances
+unordered-zero-is-self-unequal: proved, 1 instances
+axioms: 67, 0 not proved
 a false axiom, (a | b) & m = a | (b & m): refuted
 a false axiom on a test, b2i (b2i t = 1) = b2i (not t): refuted
 ~a + b + 1 and b - a: apart before saturation, one class after 5 rounds

@@ -472,7 +472,11 @@ tests and comparisons the integer ones of the patterns
 
 The prover has no IEEE circuits: a float operation is a function of its
 operands' bits (one fresh value per application, equal operands giving equal
-results, swapped ones too for a sum or a product). A host form's result is
+results, swapped ones too for a sum or a product). What IEEE 754 says of a
+NaN in a comparison is a test of the operand's bits, on both sides: two
+values are unordered (`funord`) when one is a NaN, and a value equals itself
+(`feq` of one operand twice) unless it is one; so the rewrites of `funord`
+(tile.lisp) are proved as every axiom is (`isel_egraph`). A host form's result is
 free when an operand is not finite, so a plan that may feed an infinity or
 a NaN where the guest's does not is refuted; a result `double-facts` shows
 finite is constrained so. After a proof, a second question asks whether any
