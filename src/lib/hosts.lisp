@@ -31,8 +31,11 @@
         (dotimes (i (length seq)) (setf (aref v i) (aref seq i))))
     v))
 
+(defvar *ref-host-dir-cache* nil "Reference only: the last folder listed, (folder . entries)")
+
 (defun ref-host-file-put (path octets)
   "Reference only (tests): the host file PATH holds OCTETS (a sequence)."
+  (setq *ref-host-dir-cache* nil)
   (setf (gethash path *ref-host-files*) (ref-octets octets)))
 
 (defun ref-host-file-slurp (path)
@@ -80,7 +83,13 @@
 
 (defun ref-host-dir-entries (dir)
   "Reference only: the names directly in the host directory DIR that the
-   registered files make, in byte order, each (name . directory-p)"
+   registered files make, in byte order, each (name . directory-p); the
+   last folder's list is kept, as a folder is listed entry by entry"
+  (if (and *ref-host-dir-cache* (string= (car *ref-host-dir-cache*) dir))
+      (cdr *ref-host-dir-cache*)
+      (cdr (setq *ref-host-dir-cache* (cons dir (ref-host-dir-list dir))))))
+
+(defun ref-host-dir-list (dir)
   (let ((pre (concatenate 'string dir "/")) (names nil))
     (maphash (lambda (k v)
                (declare (ignore v))
