@@ -271,6 +271,7 @@
 (defconstant +iop-cont-test+ 2)          ; a call of a test or of IOP-CALL: the IOP stops (*IOP-HALT*)
 (defconstant +iop-cont-timer+ 4)         ; a hard timer's handler, called by timrman's (iopk2.lisp)
 (defconstant +iop-cont-cdcb+ 5)          ; the CD callback, called by cdvdman's handler (iopk2.lisp)
+(defconstant +iop-cont-alarm+ 6)         ; an alarm's handler, called by the kernel's timer (iopthr.lisp)
 (declaim (type (simple-array (unsigned-byte 8) (8)) *iop-cont*)
          (type (unsigned-byte 8) *iop-cont-depth* *iop-halt* *iop-idle* *iop-intr-idle*)
          (type (unsigned-byte 32) *iop-result*))
@@ -344,7 +345,7 @@
 
 (defun iop-intr-next ()
   "the next pending line of this interrupt: acknowledged in I_STAT, its handler called (the kernel's own, for its
-   timer, in Lisp); with none left, the interrupt ends. A guest handler runs with its line masked, which its result
+   timer, in Lisp, which calls the alarms' handlers); with none left, the interrupt ends. A guest handler runs with its line masked, which its result
    0 leaves so ([PS2SDK] intrman.c's exception handler)"
   (loop
     (when (= *iop-intr-lines* 0)
@@ -356,7 +357,8 @@
       (setq *iop-intr-lines* (logand *iop-intr-lines* (lognot (ash 1 line)))
             *iop-istat* (logand *iop-istat* (lognot (ash 1 line))))
       (iop-intc-update)
-      (cond ((= line +iop-kernel-timer-line+) (iop-kernel-timer))
+      (cond ((= line +iop-kernel-timer-line+)
+             (when (= (iop-kernel-timer) 1) (return)))                ; an alarm's handler runs
             ((= line 0) (iop-vblank-edge 0))                 ; the VBLANK lines are the kernel's (vblank.irx's)
             ((= line 11) (iop-vblank-edge 1))
             ((= (aref *iop-intr-func* line) 0)
@@ -410,6 +412,7 @@
              (iop-intr-next))
           (4 (iop-timer-handler-returned (iop-gpr 2)))
           (5 (iop-cdvdman-intr-end))
+          (6 (iop-alarm-returned (iop-gpr 2)))
           (t (setq *iop-result* (iop-gpr 2) *iop-halt* 1 *iop-idle* 1)))))
   nil)
 

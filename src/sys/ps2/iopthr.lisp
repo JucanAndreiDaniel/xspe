@@ -1,4 +1,4 @@
-;;;; iopthr.lisp - the IOP kernel's threads (thbase), semaphores (thsemap), event flags (thevent), message boxes (thmsgbx), delays and the system clock, as HLE.
+;;;; iopthr.lisp - the IOP kernel's threads (thbase), semaphores (thsemap), event flags (thevent), message boxes (thmsgbx), delays, alarms and the system clock, as HLE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The behaviour of the IOP's threadman as ps2sdk's reimplementation of it
@@ -44,6 +44,14 @@
 ;;;;   thmsgbx.c counts only the latter, so its SendMbx would queue). The calls
 ;;;;   without i- are refused in an interrupt handler, iSendMbx and
 ;;;;   iReferMbxStatus outside one (KE_ILLEGAL_CONTEXT).
+;;;; - Alarms: SetAlarm(clock, handler, arg) calls handler(arg) from the
+;;;;   kernel's timer interrupt CLOCK from now (at least USec2SysClock(100),
+;;;;   written back to CLOCK); the handler's result is the next interval
+;;;;   (raised to that least) or 0, which ends the alarm. One handler and
+;;;;   argument pair is set once (KE_FOUND_HANDLER); CancelAlarm ends it
+;;;;   (KE_NOTFOUND_HANDLER when not set, as during its own call). Due
+;;;;   delays and alarms are served earliest first, equal ones in the order
+;;;;   they were set, as threadman keeps both in one list.
 ;;;; Thread and object ids are small numbers here, not the real kernel's
 ;;;; handles (an address and a tag), which programs only pass back.
 ;;;;
@@ -69,6 +77,8 @@
 (defconstant +ke-ok+ 0)
 (defconstant +ke-illegal-context+ -100)
 (defconstant +ke-cpudi+ -102)
+(defconstant +ke-found-handler+ -104)
+(defconstant +ke-notfound-handler+ -105)
 (defconstant +ke-illegal-attr+ -401)
 (defconstant +ke-illegal-entry+ -402)
 (defconstant +ke-illegal-priority+ -403)
@@ -118,11 +128,26 @@
 (defithr *imbx-newest*)                  ; the ring's newest message (its next is the oldest), 0 none
 (defithr *imbx-count*)                   ; the messages in the ring
 
+;; alarms: 1 to 63, each a handler and its argument called at a time of the system clock
+(defconstant +iop-alarms+ 64)
+(defconstant +iop-min-wait+ 3686)        ; USec2SysClock(100): threadman's least wait ([PS2SDK] thcommon.c init_timer)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *ialm-used* *ialm-cb* *ialm-arg* *ialm-seq*)
+         (type (simple-array (unsigned-byte 64) (64)) *ialm-target*)
+         (type (unsigned-byte 32) *ialm-calling* *ialm-full-said*))
+(defparameter *ialm-used* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; 1 set, 2 its handler runs
+(defparameter *ialm-cb* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ialm-arg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ialm-seq* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; its order among equal times
+(defparameter *ialm-target* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ialm-calling* 0)          ; the alarm whose handler runs, 0 none
+(defparameter *ialm-full-said* 0)        ; 1: a SetAlarm with all the alarms set was said
+
 (defun iop-thr-reset ()
-  "no thread, semaphore, event flag or message box; the kernel's timer line enabled"
+  "no thread, semaphore, event flag, message box or alarm; the kernel's timer line enabled"
   (dotimes (i +iop-thr-max+)
     (setf (aref *ithr-status* i) 0 (aref *isem-used* i) 0 (aref *ievf-used* i) 0 (aref *imbx-used* i) 0))
-  (setq *iop-cur* 0 *iop-in-intr* 0 *iop-cycles* 0
+  (dotimes (i +iop-alarms+) (setf (aref *ialm-used* i) 0))
+  (setq *iop-cur* 0 *iop-in-intr* 0 *iop-cycles* 0 *ialm-calling* 0
         *iop-seq-back* #x80000000 *iop-seq-front* #x7FFFFFFF)
   ;; the kernel's counter, 5 (threadman's AllocHardTimer(1, 32, 1) at boot takes it, [PS2SDK] thcommon.c): the
   ;; system clock, running free, its line at each target
@@ -246,12 +271,15 @@
   (floor (* us 36864) 1000))
 
 (defun iop-next-wake-update ()
-  "the kernel's counter's target at the first delay's end (with none, a turn of the counter away)"
+  "the kernel's counter's target at the first delay's or alarm's end (with none, a turn of the counter away)"
   (let ((w +iop-no-wake+))
     (declare (type (unsigned-byte 64) w))
     (loop for i from 1 below +iop-thr-max+ do
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+) (< (aref *ithr-wake* i) w))
         (setq w (aref *ithr-wake* i))))
+    (loop for i from 1 below +iop-alarms+ do
+      (when (and (= (aref *ialm-used* i) 1) (< (aref *ialm-target* i) w))
+        (setq w (aref *ialm-target* i))))
     (icnt-sync 5)
     (icnt-write 5 8 (wrap 32 (+ (aref (rcnt-count *icnt*) 5)
                                 (cond ((= w +iop-no-wake+) #xFFFFFFFF)
@@ -260,14 +288,121 @@
   nil)
 
 (defun iop-kernel-timer ()
-  "the kernel's timer interrupt: the counter's status read (and so cleared, as threadman's handler does), the threads
-   whose delay is over ready"
+  "the kernel's timer interrupt: the counter's status read (and so cleared, as threadman's handler does), then the
+   delays and alarms due -> 1 when an alarm's handler was called (its return goes on with them), else 0"
   (icnt-read 5 4)
-  (loop for i from 1 below +iop-thr-max+ do
-    (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+)
-               (<= (aref *ithr-wake* i) *iop-cycles*))
-      (iop-release i 0)))
-  (iop-next-wake-update)
+  (iop-kernel-timer-go))
+
+(defun iop-earlier (t1 s1 t2 s2)
+  "is the time T1 set in order S1 before T2 set in S2"
+  (declare (type (unsigned-byte 64) t1 t2) (type (unsigned-byte 32) s1 s2))
+  (or (< t1 t2) (and (= t1 t2) (< s1 s2))))
+
+(defun iop-due-delay ()
+  "the thread whose delay is over, earliest first -> its id, or 0"
+  (let ((d 0))
+    (declare (type (unsigned-byte 32) d))
+    (loop for i from 1 below +iop-thr-max+ do
+      (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-delay+)
+                 (<= (aref *ithr-wake* i) *iop-cycles*)
+                 (or (= d 0) (iop-earlier (aref *ithr-wake* i) (aref *ithr-seq* i) (aref *ithr-wake* d) (aref *ithr-seq* d))))
+        (setq d i)))
+    d))
+
+(defun iop-due-alarm ()
+  "the alarm whose time came, earliest first -> its index, or 0"
+  (let ((a 0))
+    (declare (type (unsigned-byte 32) a))
+    (loop for i from 1 below +iop-alarms+ do
+      (when (and (= (aref *ialm-used* i) 1) (<= (aref *ialm-target* i) *iop-cycles*)
+                 (or (= a 0) (iop-earlier (aref *ialm-target* i) (aref *ialm-seq* i) (aref *ialm-target* a) (aref *ialm-seq* a))))
+        (setq a i)))
+    a))
+
+(defun iop-kernel-timer-go ()
+  "the delays and alarms due, earliest first: a delay's thread ready; an alarm's handler called in the interrupt
+   (-> 1, IOP-ALARM-RETURNED goes on); none left: the counter's next target (-> 0)"
+  (let ((r 0))
+    (declare (type (unsigned-byte 32) r))
+    (loop
+      (let ((d (iop-due-delay)) (a (iop-due-alarm)))
+        (declare (type (unsigned-byte 32) d a))
+        (cond ((and (= d 0) (= a 0))
+               (iop-next-wake-update)
+               (return))
+              ((or (= a 0)
+                   (and (/= d 0) (iop-earlier (aref *ithr-wake* d) (aref *ithr-seq* d)
+                                              (aref *ialm-target* a) (aref *ialm-seq* a))))
+               (iop-release d 0))
+              (t (setf (aref *ialm-used* a) 2)
+                 (setq *ialm-calling* a *iop-in-intr* 1 r 1)
+                 (iop-call-guest (aref *ialm-cb* a) (aref *ialm-arg* a) 0 +iop-intr-stack+ +iop-cont-alarm+)
+                 (return)))))
+    r))
+
+(defun iop-alarm-returned (v)
+  "the handler of alarm *IALM-CALLING* returned V: 0 ends the alarm, else its next time is V on (at least the
+   least wait); the interrupt goes on with the delays and alarms still due, then the next line"
+  (declare (type (unsigned-byte 32) v))
+  (let ((a *ialm-calling*))
+    (setq *ialm-calling* 0)
+    (if (= v 0)
+        (setf (aref *ialm-used* a) 0)
+        (setf (aref *ialm-used* a) 1
+              (aref *ialm-target* a) (wrap 64 (+ (aref *ialm-target* a) (max v +iop-min-wait+)))
+              (aref *ialm-seq* a) *iop-seq-back*
+              *iop-seq-back* (+ *iop-seq-back* 1)))
+    (when (= (iop-kernel-timer-go) 0) (iop-intr-next)))
+  nil)
+
+(defun iop-alarm-find (cb arg)
+  "the alarm set with handler CB and argument ARG (not one whose handler runs) -> its index, or 0"
+  (declare (type (unsigned-byte 32) cb arg))
+  (let ((k 0))
+    (declare (type (unsigned-byte 32) k))
+    (loop for i from 1 below +iop-alarms+ do
+      (when (and (= (aref *ialm-used* i) 1) (= (aref *ialm-cb* i) cb) (= (aref *ialm-arg* i) arg))
+        (setq k i)
+        (return)))
+    k))
+
+(defun iop-set-alarm (fn clock cb arg)
+  "SetAlarm (FN 35) or iSetAlarm (36) (clock, cb, arg): CB(ARG) called in the kernel's timer interrupt when the 64-bit
+   count at CLOCK (raised to the least wait, and written back so) has passed"
+  (declare (type (unsigned-byte 32) fn clock cb arg))
+  (cond ((/= (if (= fn 36) 1 0) *iop-in-intr*) (iop-return (wrap 32 +ke-illegal-context+)))
+        ((/= (iop-alarm-find cb arg) 0) (iop-return (wrap 32 +ke-found-handler+)))
+        (t (let ((k 0))
+             (declare (type (unsigned-byte 32) k))
+             (loop for i from 1 below +iop-alarms+ do (when (= (aref *ialm-used* i) 0) (setq k i) (return)))
+             (if (= k 0)
+                 (progn (when (= *ialm-full-said* 0)
+                          (setq *ialm-full-said* 1)
+                          (say 0 "iop: SetAlarm with the kit's " (udec (- +iop-alarms+ 1))
+                               " alarms all set: it returns KE_NO_MEMORY (-400) (said once)"))
+                        (iop-return (wrap 32 +ke-no-memory+)))
+                 (progn
+                   (when (and (= (iop-mem32 (+ clock 4)) 0) (< (iop-mem32 clock) +iop-min-wait+))
+                     (iop-mem-write32 clock +iop-min-wait+))
+                   (setf (aref *ialm-used* k) 1 (aref *ialm-cb* k) cb (aref *ialm-arg* k) arg
+                         (aref *ialm-target* k) (wrap 64 (+ *iop-cycles* (logior (iop-mem32 clock)
+                                                                                (ash (iop-mem32 (+ clock 4)) 32))))
+                         (aref *ialm-seq* k) *iop-seq-back*)
+                   (setq *iop-seq-back* (+ *iop-seq-back* 1))
+                   (iop-next-wake-update)
+                   (iop-return 0))))))
+  nil)
+
+(defun iop-cancel-alarm (fn cb arg)
+  "CancelAlarm (FN 37) or iCancelAlarm (38) (cb, arg): the alarm ends; the counter's target stays (threadman's
+   handler finds nothing due there)"
+  (declare (type (unsigned-byte 32) fn cb arg))
+  (if (/= (if (= fn 38) 1 0) *iop-in-intr*)
+      (iop-return (wrap 32 +ke-illegal-context+))
+      (let ((k (iop-alarm-find cb arg)))
+        (if (= k 0)
+            (iop-return (wrap 32 +ke-notfound-handler+))
+            (progn (setf (aref *ialm-used* k) 0) (iop-return 0)))))
   nil)
 
 ;;; ---- thbase ----------------------------------------------------------------------------------
@@ -427,6 +562,8 @@
                      (iop-next-wake-update))))
       (34 (iop-mem-write32 a0 (ldb (byte 32 0) *iop-cycles*))             ; GetSystemTime
           (iop-mem-write32 (+ a0 4) (ldb (byte 32 32) *iop-cycles*)) (iop-return 0))
+      ((35 36) (iop-set-alarm fn a0 a1 (iop-gpr 6)))                     ; SetAlarm, iSetAlarm
+      ((37 38) (iop-cancel-alarm fn a0 a1))                              ; CancelAlarm, iCancelAlarm
       (39 (let ((c64 (* a0 36864)))                                       ; USec2SysClock(usec, clock)
             (setq c64 (floor c64 1000))
             (iop-mem-write32 a1 (ldb (byte 32 0) c64)) (iop-mem-write32 (+ a1 4) (ldb (byte 32 32) c64))
