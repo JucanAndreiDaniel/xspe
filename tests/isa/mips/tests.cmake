@@ -81,6 +81,9 @@ if(r3000a IN_LIST XSPE_MIPS_MODELS AND EXISTS "${XSPE_TEST_PS1_DISC}")
     set_tests_properties(mips_disc PROPERTIES FIXTURES_REQUIRED mips_exe)
 endif()
 xspe_eval_test(mips_mmi ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/mmi.lisp)
+# QFSRV for each byte count, evaluated and lowered: no value past 128 bits on the way
+xspe_eval_test(mips_qfsrv ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/qfsrv.lisp ${mips_t}/run.lisp)
+xspe_lower_test(mips_qfsrv ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/qfsrv.lisp)
 xspe_eval_test(mips_fpu ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/fpu.lisp)
 # eefloat.lisp (primitives and rules) against the integer implementation it replaced
 xspe_eval_test(mips_eefloat ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/eeref.lisp)

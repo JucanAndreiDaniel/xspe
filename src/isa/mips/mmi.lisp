@@ -178,13 +178,14 @@
 
 ;; QFSRV: "GPR[rd] <- (GPR[rs] || GPR[rt]) >> SA", 256 bits shifted right,
 ;; the low 128 kept. SA holds a byte count (ee.lisp); its low 4 bits are
-;; used. Written so that no intermediate value exceeds 128 bits.
+;; used. Of rs, the low N bits stay, above rt's; written so that no
+;; intermediate value exceeds 128 bits.
 (defmips qfsrv (:asm "qfsrv" rd rs rt) (:doc "Quadword Funnel Shift Right Variable")
   (let ((n (* 8 (wrap 4 (reg sa)))) (s (gprq rs)) (tt (gprq rt)))
     (set-gprq rd (if (= n 0)
                      tt
                      (logior (ash tt (- n))
-                             (ash (logand s (1- (ash 1 (- 128 n)))) (- 128 n)))))))
+                             (ash (logand s (1- (ash 1 n))) (- 128 n)))))))
 
 ;;; ---- leading sign bits ([EECORE] PLZCW) ---------------------------------------------
 ;;; "the number of leading bits equal to the sign bit, minus one", for words
