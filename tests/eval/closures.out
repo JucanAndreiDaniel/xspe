@@ -1,0 +1,12 @@
+setq (21 21 100)
+nested 3
+global macro 42
+local macros (5 10)
+labels shadow 6
+labels inside 8
+let* (7 (7 2) 2)
+shadowing INNER
+backquote (P 1 Q 2)
+macro lambda 81
+per iteration (0 10 20)
+[exit 0]

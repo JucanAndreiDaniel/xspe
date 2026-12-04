@@ -13,7 +13,7 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
     S_BLOCK, S_RETURN_FROM, S_TAGBODY, S_GO, S_CATCH, S_THROW, S_UNWIND_PROTECT,
     S_THE, S_LOCALLY, S_EVAL_WHEN, S_MVB, S_MVL, S_MVPROG1, S_MVCALL,
     S_LOAD_TIME_VALUE, S_DEFUN_, S_DEFMACRO_, S_SYMBOL_MACROLET, S_SETF,
-    S_BLOCK_MARK, S_TAG_MARK, S_MACRO_MARK, S_SPECIAL, S_FRAME_MARK, S_FRAME_HEAP;
+    S_BLOCK_MARK, S_TAG_MARK, S_MACRO_MARK, S_SPECIAL, S_FRAME_MARK, S_FRAME_FWD;
 
 int mv_set;
 L mv_list;
@@ -106,7 +106,7 @@ static void continue_unwind(void)
 
 /* A BLOCK's or a TAGBODY's exit entries: ((BLOCK-MARK . name) . live) and ((TAG-MARK . tag) . (live .
  * body tail)), where live is T while the form runs and NIL once it is left. A closure that captures one
- * shares it with the stack's environment (env_to_heap puts the heap copy in the stack's cons), so the
+ * shares it with the stack's environment (closure_env puts the heap copy in the stack's cons), so the
  * form's end clears the flag it sees too. The entries are found through the environment's conses, never
  * copied by hand: no heap object per exit point. */
 static L *exit_live(L entry, int kind)
@@ -144,8 +144,9 @@ static frame *exit_frame(L entry, int kind, L form)
  * contiguous on the evaluator's stack, so the environment gets one entry per contour rather than one
  * per variable, and a lookup scans the span from its newest slot down. The slots are reserved before
  * any init form runs (whose own conses go above them); a special variable's slot stays (NIL . NIL).
- * A closure that captures the frame turns its header into (FRAME-HEAP . the bound slots, newest
- * first, on the heap), which the stack's entry and the closure's share (env_to_heap). */
+ * A closure takes only the variables its body may reference (closure_env): each of those slots moves to
+ * a heap cell (variable . value) the closure lists, and the slot becomes (FRAME-FWD . that cell), so an
+ * assignment on either side is seen by both; the frame itself stays on the stack. */
 
 typedef struct {
 	L entry; /* the environment's cons holding the header */
@@ -176,12 +177,6 @@ static void frame_bind(fbuild *fb, L var, L val)
 		fb->next++;
 		return;
 	}
-	if (CAR(h) == S_FRAME_HEAP) {
-		/* a closure holds the header: this binding is after it, so a new header, not seen by it */
-		CAR(fb->entry) = cons(S_FRAME_HEAP, cons(cons(var, val), CDR(h)));
-		fb->next++;
-		return;
-	}
 	CAR(fb->next) = var;
 	CDR(fb->next) = val;
 	CDR(h) = fb->next;
@@ -197,11 +192,8 @@ static L env_lookup_cell(L env, L sym)
 			for (c = CDR(b); c != b; c--)
 				if (CAR(c) == sym)
 					return c;
-		} else if (k == S_FRAME_HEAP) {
-			L l;
-			for (l = CDR(b); l != NIL; l = CDR(l))
-				if (CAR(CAR(l)) == sym)
-					return CAR(l);
+				else if (CAR(c) == S_FRAME_FWD && CAR(CDR(c)) == sym)
+					return CDR(c);
 		} else if (k == sym)
 			return b;
 	}
@@ -244,51 +236,285 @@ static L fenv_lookup(L fenv, L name)
 
 L code_pkg;
 
-/* ENV for a closure, which may outlive the forms that pushed its bindings on the evaluator's stack:
- * those bindings are copied to the heap, and the stack's own list is made to reach the copies, so
- * that an assignment made on either side is seen by both */
-static L env_to_heap(L env)
+/* ---- what a closure captures ---------------------------------------------------------------------- */
+
+/* The symbols a LAMBDA's lambda list and body may reference as a variable, a block or a tag: every symbol
+ * they hold once their macros are expanded (as the evaluator expands them, through the same cache), but
+ * for quoted data, declarations and type specifiers. A superset of what the body can reach: a symbol
+ * there may also name a function or be a binding of the body's own. Kept per lambda form and local
+ * macros, as expansions are, and cleared with them at each collection. */
+
+static L fv_cache; /* lambda form -> (macro key . sorted vector of symbols) */
+static void fv_cache_clear(void) { fv_cache = NULL; }
+
+static L expand_form(L form, L fenv);
+static void fv_walk(L x, L fenv, L *acc);
+L fenv_add_macrolet(L defs, L fenv);
+
+static void fv_add(L x, L *acc)
 {
-	L head = NIL, tail = NIL, e;
-	for (e = env; in_estk(e); e = CDR(e)) {
-		L c;
-		if (in_estk(CAR(e)) && CAR(CAR(e)) == S_FRAME_MARK) {
-			/* its bound slots to the heap, newest first, in a header the copy below takes */
-			L h = CAR(e), s, l = NIL, t = NIL;
-			for (s = CDR(h); s != h; s--) {
-				L cell;
-				if (CAR(s) == NIL)
-					continue;
-				cell = cons(cons(CAR(s), CDR(s)), NIL);
-				if (t == NIL)
-					l = cell;
-				else
-					CDR(t) = cell;
-				t = cell;
-			}
-			CAR(h) = S_FRAME_HEAP;
-			CDR(h) = l;
+	if (SYMBOLP(x))
+		*acc = cons(x, *acc);
+}
+
+static void fv_body(L body, L fenv, L *acc)
+{
+	for (; CONSP(body); body = CDR(body))
+		fv_walk(CAR(body), fenv, acc);
+}
+
+/* a lambda list: its variables, and its init forms walked */
+static void fv_ll(L ll, L fenv, L *acc)
+{
+	for (; CONSP(ll); ll = CDR(ll)) {
+		L e = CAR(ll);
+		if (!CONSP(e)) {
+			fv_add(e, acc);
+			continue;
 		}
-		if (in_estk(CAR(e)))
-			CAR(e) = estk_copy(CAR(e));
-		c = cons(CAR(e), NIL);
-		if (tail == NIL)
-			head = c;
+		if (CONSP(CAR(e)))
+			fv_ll(CAR(e), fenv, acc); /* ((:key var) init) or a destructuring pattern */
 		else
-			CDR(tail) = c;
-		tail = c;
+			fv_add(CAR(e), acc);
+		if (CONSP(CDR(e))) {
+			fv_walk(CAR(CDR(e)), fenv, acc);
+			if (CONSP(CDR(CDR(e))))
+				fv_add(CAR(CDR(CDR(e))), acc);
+		}
 	}
+	fv_add(ll, acc); /* a dotted rest variable */
+}
+
+static void fv_lambda(L params, L body, L fenv, L *acc)
+{
+	fv_ll(params, fenv, acc);
+	fv_body(body, fenv, acc);
+}
+
+/* a backquote template at DEPTH: only what its unquotes evaluate */
+static void fv_qq(L x, int depth, L fenv, L *acc)
+{
+	while (CONSP(x)) {
+		if (CAR(x) == S_UNQUOTE || CAR(x) == S_UNQUOTE_SPLICING) {
+			if (depth == 1)
+				fv_walk(car(CDR(x)), fenv, acc);
+			else
+				fv_qq(car(CDR(x)), depth - 1, fenv, acc);
+			return;
+		}
+		if (CAR(x) == S_QUASI) {
+			fv_qq(car(CDR(x)), depth + 1, fenv, acc);
+			return;
+		}
+		fv_qq(CAR(x), depth, fenv, acc);
+		x = CDR(x);
+	}
+}
+
+static L macro_fn_of(L op, L fenv);
+
+static void fv_walk(L x, L fenv, L *acc)
+{
+	L op, p;
+	if (!CONSP(x)) {
+		if (SYMBOLP(x))
+			fv_add(x, acc);
+		return;
+	}
+	op = CAR(x);
+	if (op == S_QUOTE || op == S_DECLARE)
+		return;
+	if (op == S_FUNCTION) {
+		L a = car(CDR(x));
+		if (CONSP(a) && CAR(a) == S_LAMBDA)
+			fv_lambda(car(CDR(a)), CDR(CDR(a)), fenv, acc);
+		return;
+	}
+	if (op == S_LAMBDA) {
+		fv_lambda(car(CDR(x)), CDR(CDR(x)), fenv, acc);
+		return;
+	}
+	if (op == S_QUASI) {
+		fv_qq(car(CDR(x)), 1, fenv, acc);
+		return;
+	}
+	if (op == S_THE) {
+		fv_walk(car(CDR(CDR(x))), fenv, acc);
+		return;
+	}
+	if (op == S_EVAL_WHEN) {
+		fv_body(CDR(CDR(x)), fenv, acc);
+		return;
+	}
+	if (op == S_LET || op == S_LETX) {
+		for (p = car(CDR(x)); CONSP(p); p = CDR(p))
+			if (CONSP(CAR(p))) {
+				fv_add(CAR(CAR(p)), acc);
+				fv_walk(car(CDR(CAR(p))), fenv, acc);
+			} else
+				fv_add(CAR(p), acc);
+		fv_body(CDR(CDR(x)), fenv, acc);
+		return;
+	}
+	if (op == S_MVB) {
+		for (p = car(CDR(x)); CONSP(p); p = CDR(p))
+			fv_add(CAR(p), acc);
+		fv_body(CDR(CDR(x)), fenv, acc);
+		return;
+	}
+	if (op == S_FLET || op == S_LABELS) {
+		L inner = fenv;
+		for (p = car(CDR(x)); CONSP(p); p = CDR(p))
+			if (CONSP(CAR(p)))
+				inner = cons(cons(fn_name_sym(CAR(CAR(p))), T), inner); /* shadows a macro of that name */
+		for (p = car(CDR(x)); CONSP(p); p = CDR(p))
+			if (CONSP(CAR(p))) {
+				fv_add(fn_name_sym(CAR(CAR(p))), acc); /* its implicit block */
+				fv_lambda(car(CDR(CAR(p))), CDR(CDR(CAR(p))), op == S_LABELS ? inner : fenv, acc);
+			}
+		fv_body(CDR(CDR(x)), inner, acc);
+		return;
+	}
+	if (op == S_MACROLET) {
+		fv_body(CDR(CDR(x)), fenv_add_macrolet(car(CDR(x)), fenv), acc);
+		return;
+	}
+	if (op == S_DEFUN_ || op == S_DEFMACRO_) {
+		L name = car(CDR(x));
+		fv_add(SYMBOLP(name) ? name : car(CDR(name)), acc);
+		fv_lambda(car(CDR(CDR(x))), CDR(CDR(CDR(x))), fenv, acc);
+		return;
+	}
+	if (CONSP(op) && CAR(op) == S_LAMBDA) {
+		fv_lambda(car(CDR(op)), CDR(CDR(op)), fenv, acc);
+		fv_body(CDR(x), fenv, acc);
+		return;
+	}
+	if (SYMBOLP(op) && !(SYM_FLAGS(op) & SF_SPECOP) && macro_fn_of(op, fenv)) {
+		fv_walk(expand_form(x, fenv), fenv, acc);
+		return;
+	}
+	/* a special form's other parts, or a call's arguments: symbols and forms */
+	for (p = CDR(x); CONSP(p); p = CDR(p))
+		fv_walk(CAR(p), fenv, acc);
+}
+
+static int fv_cmp(const void *a, const void *b)
+{
+	uintptr_t x = (uintptr_t) * (const L *)a, y = (uintptr_t) * (const L *)b;
+	return x < y ? -1 : x > y;
+}
+
+/* the sorted symbols LAMBDA (keyed by its form KEY) may reference, under the local macros of FENV and,
+ * for LABELS, the functions SHADOWS defines */
+static L fv_set(L key, L params, L body, L fenv, L shadows)
+{
+	L acc = NIL, v, ent, p;
+	int found = 0;
+	size_t n = 0, i, k;
+	if (fv_cache) {
+		ent = hash_get(fv_cache, key, &found);
+		if (found && macro_key_eq(CAR(ent), fenv))
+			return CDR(ent);
+	}
+	for (p = shadows; CONSP(p); p = CDR(p))
+		if (CONSP(CAR(p)))
+			fenv = cons(cons(fn_name_sym(CAR(CAR(p))), T), fenv);
+	fv_lambda(params, body, fenv, &acc);
+	for (p = acc; CONSP(p); p = CDR(p))
+		n++;
+	v = mk_vec(n, NIL);
+	for (p = acc, i = 0; CONSP(p); p = CDR(p))
+		VEC_P(v)[i++] = CAR(p);
+	qsort(VEC_P(v), n, sizeof(L), fv_cmp);
+	for (i = k = 0; i < n; i++)
+		if (k == 0 || VEC_P(v)[k - 1] != VEC_P(v)[i])
+			VEC_P(v)[k++] = VEC_P(v)[i];
+	VEC_N(v) = k;
+	/* the entry first: making it may collect, which clears the cache */
+	ent = cons(macro_key(fenv), v);
+	if (!fv_cache)
+		fv_cache = mk_hash(0);
+	hash_put(fv_cache, key, ent);
+	return v;
+}
+
+static int fv_has(L set, L x)
+{
+	size_t lo = 0, hi = VEC_N(set);
+	while (lo < hi) {
+		size_t m = lo + (hi - lo) / 2;
+		if (VEC_P(set)[m] == x)
+			return 1;
+		if ((uintptr_t)VEC_P(set)[m] < (uintptr_t)x)
+			lo = m + 1;
+		else
+			hi = m;
+	}
+	return 0;
+}
+
+/* stands for a closure over an environment it takes nothing from: still not NIL, which the lowering
+ * reads as a function that closes over nothing */
+static L closed_env;
+
+/* The environment of a closure made in ENV by the lambda form KEY (PARAMS, BODY; FENV its local macros,
+ * SHADOWS the LABELS definitions it is one of): the part of ENV on the evaluator's stack reduced to what
+ * the body may reference, each binding moved to the heap where the stack's environment still reaches it
+ * (a frame's slot forwards to its cell; a single binding or an exit entry is replaced by its copy), and
+ * the part already on the heap shared as it is. */
+static L closure_env(L env, L key, L params, L body, L fenv, L shadows)
+{
+	L head = NIL, tail = NIL, e, set;
+	if (!in_estk(env))
+		return env;
+	set = fv_set(key, params, body, fenv, shadows);
+#define CE_PUSH(x)                                                                                         \
+	do {                                                                                               \
+		L c_ = cons((x), NIL);                                                                     \
+		if (tail == NIL)                                                                           \
+			head = c_;                                                                         \
+		else                                                                                       \
+			CDR(tail) = c_;                                                                    \
+		tail = c_;                                                                                 \
+	} while (0)
+	for (e = env; in_estk(e); e = CDR(e)) {
+		L b = CAR(e);
+		if (in_estk(b) && CAR(b) == S_FRAME_MARK) {
+			L s;
+			for (s = CDR(b); s != b; s--)
+				if (CAR(s) == S_FRAME_FWD) {
+					if (fv_has(set, CAR(CDR(s))))
+						CE_PUSH(CDR(s));
+				} else if (CAR(s) != NIL && fv_has(set, CAR(s))) {
+					L cell = cons(CAR(s), CDR(s));
+					CAR(s) = S_FRAME_FWD;
+					CDR(s) = cell;
+					CE_PUSH(cell);
+				}
+			continue;
+		}
+		{
+			/* a binding (variable . value), or an exit entry ((mark . name) . ...) */
+			L k = CAR(b), name = CONSP(k) ? CDR(k) : k;
+			if ((CONSP(k) && !SYMBOLP(name)) || fv_has(set, name)) {
+				if (in_estk(b))
+					CAR(e) = b = estk_copy(b);
+				CE_PUSH(b);
+			}
+		}
+	}
+#undef CE_PUSH
 	if (tail == NIL)
-		return e;
+		return e != NIL ? e : closed_env;
 	CDR(tail) = e;
 	return head;
 }
 
+/* ENV: closure_env's, or one on the heap */
 static L mk_closure(L name, L params, L body, L env, L fenv)
 {
-	L o;
-	env = env_to_heap(env);
-	o = obj_new(K_FN);
+	L o = obj_new(K_FN);
 	FN_PKG(o) = code_pkg ? code_pkg : cur_pkg()->obj;
 	FN_NAME(o) = name;
 	FN_PARAMS(o) = params;
@@ -705,6 +931,27 @@ L macroexpand_1(L form, L fenv, int *expanded)
 	}
 }
 
+/* FORM, a macro call, expanded once: expansions are cached per form (cleared at each collection, since
+ * freed cells are reused), with the local macros they were expanded under: one form (a body shared by
+ * two definitions) may expand under two MACROLETs (WITH-ISA) */
+static L expand_form(L form, L fenv)
+{
+	int e, found = 0;
+	L exp = NULL, ent;
+	if (exp_cache)
+		exp = hash_get(exp_cache, form, &found);
+	if (found && macro_key_eq(CAR(exp), fenv))
+		return CDR(exp);
+	exp = macroexpand_1(form, fenv, &e);
+	/* the entry first: making it may collect, and a collection clears the cache (a C compiler may read
+	 * exp_cache before or after the entry's cons in one call's arguments) */
+	ent = cons(macro_key(fenv), exp);
+	if (!exp_cache)
+		exp_cache = mk_hash(0);
+	hash_put(exp_cache, form, ent);
+	return exp;
+}
+
 L macroexpand(L form, L fenv)
 {
 	int e;
@@ -804,7 +1051,8 @@ static L eval_args(L args, L env, L fenv)
 static L function_of(L name, L env, L fenv, L form)
 {
 	if (CONSP(name) && CAR(name) == S_LAMBDA)
-		return mk_closure(NIL, car(CDR(name)), CDR(CDR(name)), env, fenv);
+		return mk_closure(NIL, car(CDR(name)), CDR(CDR(name)),
+				  closure_env(env, name, car(CDR(name)), CDR(CDR(name)), fenv, NIL), fenv);
 	{
 		L sym = fn_name_sym(name), local = fenv_lookup(fenv, sym);
 		if (local && !(CONSP(local) && CAR(local) == S_MACRO_MARK))
@@ -1035,7 +1283,9 @@ static L eval_flet(L form, L env, L fenv, int labels)
 		parse_body(CDR(CDR(def)), &decls, NULL);
 		b = append2(decls, list1(cons(S_BLOCK, cons(SYMBOLP(CAR(def)) ? name : car(CDR(CAR(def))), fbody))));
 		{
-			L clo = mk_closure(name, car(CDR(def)), b, env, labels ? NIL : fenv);
+			L clo = mk_closure(name, car(CDR(def)), b,
+					   closure_env(env, def, car(CDR(def)), b, fenv, labels ? defs : NIL),
+					   labels ? NIL : fenv);
 			L cell = cons(name, clo);
 			newfenv = cons(cell, newfenv);
 			cells = cons(clo, cells);
@@ -1141,7 +1391,8 @@ L eval(L form, L env, L fenv)
 		} else if (op == S_FUNCTION)
 			r = function_of(car(CDR(form)), env, fenv, form);
 		else if (op == S_LAMBDA)
-			r = mk_closure(NIL, car(CDR(form)), CDR(CDR(form)), env, fenv);
+			r = mk_closure(NIL, car(CDR(form)), CDR(CDR(form)),
+				       closure_env(env, form, car(CDR(form)), CDR(CDR(form)), fenv, NIL), fenv);
 		else if (op == S_FLET)
 			r = eval_flet(form, env, fenv, 0);
 		else if (op == S_LABELS)
@@ -1201,14 +1452,17 @@ L eval(L form, L env, L fenv)
 			L name = fn_name_sym(car(CDR(form)));
 			L decls, doc, body = parse_body(CDR(CDR(CDR(form))), &decls, &doc);
 			L bname = SYMBOLP(car(CDR(form))) ? car(CDR(form)) : car(CDR(car(CDR(form))));
-			L clo = mk_closure(name, car(CDR(CDR(form))),
-					   append2(decls, list1(cons(S_BLOCK, cons(bname, body)))), env, fenv);
+			L fbody = append2(decls, list1(cons(S_BLOCK, cons(bname, body))));
+			L clo = mk_closure(name, car(CDR(CDR(form))), fbody,
+					   closure_env(env, form, car(CDR(CDR(form))), fbody, fenv, NIL), fenv);
 			SYM_FN(name) = clo;
 			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND) & ~SF_MACRO;
 			r = name;
 		} else if (op == S_DEFMACRO_) {
 			L name = car(CDR(form));
-			L clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))), env, fenv);
+			L clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))),
+					   closure_env(env, form, car(CDR(CDR(form))), CDR(CDR(CDR(form))), fenv, NIL),
+					   fenv);
 			SYM_FN(name) = clo;
 			SYM_FLAGS(name) |= SF_FBOUND | SF_MACRO;
 			r = name;
@@ -1221,29 +1475,7 @@ L eval(L form, L env, L fenv)
 		L m = macro_fn_of(op, fenv);
 		L r;
 		if (m) {
-			int e, found = 0;
-			L exp = NULL;
-			/* expansions are cached per form (cleared at each collection,
-			 * since freed cells are reused), with the local macros they
-			 * were expanded under: one form (a body shared by two
-			 * definitions) may expand under two MACROLETs (WITH-ISA) */
-			if (exp_cache)
-				exp = hash_get(exp_cache, form, &found);
-			if (found && macro_key_eq(CAR(exp), fenv))
-				exp = CDR(exp);
-			else {
-				L ent;
-				exp = macroexpand_1(form, fenv, &e);
-				/* the entry first: making it may collect, and a collection
-				 * clears the cache (a C compiler may read exp_cache before
-				 * or after the entry's cons in one call's arguments) */
-				ent = cons(macro_key(fenv), exp);
-				if (!exp_cache) {
-					exp_cache = mk_hash(0);
-				}
-				hash_put(exp_cache, form, ent);
-			}
-			r = eval(exp, env, fenv);
+			r = eval(expand_form(form, fenv), env, fenv);
 			ctil_cur_form = save;
 			return r;
 		}
@@ -1259,7 +1491,8 @@ L eval(L form, L env, L fenv)
 			else
 				ctil_error(form, "undefined function %s", SYM_NAME(op));
 		} else if (CONSP(op) && CAR(op) == S_LAMBDA)
-			fn = mk_closure(NIL, car(CDR(op)), CDR(CDR(op)), env, fenv);
+			fn = mk_closure(NIL, car(CDR(op)), CDR(CDR(op)),
+					closure_env(env, op, car(CDR(op)), CDR(CDR(op)), fenv, NIL), fenv);
 		else
 			ctil_error(form, "illegal function call");
 		args = eval_args(CDR(form), env, fenv);
@@ -1365,7 +1598,8 @@ void eval_init(void)
 	S_TAG_MARK = make_symbol("TAG-MARK");
 	S_MACRO_MARK = make_symbol("MACRO-MARK");
 	S_FRAME_MARK = make_symbol("FRAME-MARK");
-	S_FRAME_HEAP = make_symbol("FRAME-HEAP");
+	S_FRAME_FWD = make_symbol("FRAME-FWD");
+	closed_env = cons(cons(S_FRAME_FWD, NIL), NIL);
 }
 
 /* used by builtins: mark a symbol special (defvar) */
@@ -1431,12 +1665,15 @@ void eval_prims_init(void)
 	gc_root(&S_TAG_MARK);
 	gc_root(&S_MACRO_MARK);
 	gc_root(&S_FRAME_MARK);
-	gc_root(&S_FRAME_HEAP);
+	gc_root(&S_FRAME_FWD);
+	gc_root(&closed_env);
+	gc_root(&fv_cache);
 	gc_root_fn(eval_roots);
 	gc_root(&exp_cache);
 	gc_root(&macro_env_arg);
 	gc_root(&code_pkg);
 	gc_pre_fn(exp_cache_clear);
+	gc_pre_fn(fv_cache_clear);
 }
 
 /* a function environment with MACROLET definitions added (for lower.c) */
