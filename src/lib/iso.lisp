@@ -105,21 +105,38 @@
             next (+ (mem-read 32 (+ r 6)) (ceiling (mem-read 32 (+ r 14)) iso-sector))))
     (min total #xFFFFFFFF)))
 
+(defun iso-name-char (n at unit)
+  "the character at byte AT of the record name at N: a byte (UNIT 1), or a
+   UCS-2 big-endian unit (UNIT 2), #xFFFF when its high byte is not 0"
+  (declare (type u32 n at unit))
+  (cond ((= unit 1) (mem-read 8 (+ n at)))
+        ((= (mem-read 8 (+ n at)) 0) (mem-read 8 (+ n at 1)))
+        (t #xFFFF)))
+
+(defun iso-name-end-p (n nlen at unit)
+  "T when the record name at N (NLEN bytes) ends at byte AT: nothing
+   follows, or a version (\";1\"), or the separator of an empty extension
+   with or without one (\".\", \".;1\"), which a name without an extension
+   is recorded with [ECMA119] 7.5.1"
+  (declare (type u32 n nlen at unit))
+  (or (>= at nlen)
+      (= (iso-name-char n at unit) 59)
+      (and (= (iso-name-char n at unit) 46)
+           (or (>= (+ at unit) nlen) (= (iso-name-char n (+ at unit) unit) 59)))))
+
 (defun iso-name-equal (n nlen name len)
   "T when the record name at N (NLEN bytes) is the LEN-byte ASCII NAME,
-   ignoring case, alone or before \";1\": bytes in a primary tree, UCS-2
-   big-endian units in a Joliet one"
+   ignoring case, and ends there (ISO-NAME-END-P): bytes in a primary
+   tree, UCS-2 big-endian units in a Joliet one"
   (declare (type u32 n nlen name len))
   (if (= *iso-joliet* 0)
-      (and (>= nlen len) (bytes-equal-ci n name len)
-           (or (= nlen len) (= (mem-read 8 (+ n len)) 59)))
+      (and (>= nlen len) (bytes-equal-ci n name len) (iso-name-end-p n nlen len 1))
       (and (>= nlen (* 2 len))
            (dotimes (i len t)
              (unless (and (= (mem-read 8 (+ n (* 2 i))) 0)
                           (= (upcase8 (mem-read 8 (+ n (* 2 i) 1))) (upcase8 (mem-read 8 (+ name i)))))
                (return nil)))
-           (or (= nlen (* 2 len))
-               (and (= (mem-read 8 (+ n (* 2 len))) 0) (= (mem-read 8 (+ n (* 2 len) 1)) 59))))))
+           (iso-name-end-p n nlen (* 2 len) 2))))
 
 (defun iso-find-in-dir (lba size name len)
   "the directory record of the LEN-byte NAME in the directory at LBA ->

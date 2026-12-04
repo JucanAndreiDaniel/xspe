@@ -93,9 +93,15 @@ ok no disc
 ok primary tree
 ok primary name
 ok no hyphen in the primary tree
+ok primary name without its empty extension
+ok primary name with its empty extension
 ok joliet tree
 ok joliet name, any case
 ok joliet name without ;1
 ok no primary name in the joliet tree
 ok joliet prefix only
+ok joliet name without its empty extension
+ok joliet name with its empty extension
+ok joliet name without its empty extension or a version
+ok joliet prefix of a name without an extension
 [exit 0]
