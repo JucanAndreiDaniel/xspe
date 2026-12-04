@@ -448,7 +448,11 @@
       (when (>= *kern-log* 1)
         (say 0 "iop: module " (udec id) "'s start returned " (hex v 8)))
       (when (= (logand v 3) 1) (iop-free (aref *iop-mod-base* (- id 1))))
-      (iop-loadfile-done id v))
+      (iop-loadfile-done id v)
+      ;; the IRX given as the program: its start's return ends the run
+      (when (= id *boot-irx-id*)
+        (say 1 "iop: the program's start returned " (hex v 8))
+        (setq *kern-exit* 1)))
     (iop-thread-ended 1))
   nil)
 
@@ -679,7 +683,7 @@
 
 ;;; ---- printf: the format and its output --------------------------------------------------------
 
-;; the IOP's console: a line kept (flat, +IOP-TTY-FLAT+) until its newline, then said (--log 1) as "iop tty:"
+;; the IOP's console: a line kept (flat, +IOP-TTY-FLAT+) until its newline, then written to the console's TTY
 (defconstant +iop-tty-flat+ #x1C220000)
 (declaim (type (unsigned-byte 32) *iop-tty-n* *iop-out* *iop-out-n* *iop-fmt-slot* *iop-fmt-va*)
          (type (unsigned-byte 8) *iop-out-mode*))
@@ -691,12 +695,19 @@
 (defparameter *iop-fmt-va* 0)             ; or, when not 0, its address in a va_list
 
 (defun iop-tty-byte (b)
+  "a byte of the IOP's console: lines go out whole to the console's TTY, as the EE's (FILEIO's tty:) do; a line
+   past the buffer goes out in pieces"
   (declare (type (unsigned-byte 8) b))
   (cond ((= b 10)
-         (say 1 "iop tty: " (text +iop-tty-flat+ *iop-tty-n*))
+         (host-write-bytes +iop-tty-flat+ *iop-tty-n*)
+         (host-newline)
          (setq *iop-tty-n* 0))
         ((= b 13))
-        ((< *iop-tty-n* 255) (mem-write 8 (+ +iop-tty-flat+ *iop-tty-n*) b) (setq *iop-tty-n* (+ *iop-tty-n* 1))))
+        (t (when (>= *iop-tty-n* 255)
+             (host-write-bytes +iop-tty-flat+ *iop-tty-n*)
+             (setq *iop-tty-n* 0))
+           (mem-write 8 (+ +iop-tty-flat+ *iop-tty-n*) b)
+           (setq *iop-tty-n* (+ *iop-tty-n* 1))))
   nil)
 
 (defun iop-out-byte (b)

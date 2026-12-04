@@ -1,5 +1,5 @@
 ok the module loads
-iop tty: t -12 beef hey Z|   42|ab  |007
+t -12 beef hey Z|   42|ab  |007
 ok the log so far: AHShsxeLd, then 1 w 2
 ok H got 7 and its id
 ok PollSema at 0, SignalSema past the maximum
