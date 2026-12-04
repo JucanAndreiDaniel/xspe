@@ -109,3 +109,6 @@ xspe_lower_run(rec_lcode rec_lcode ${rec_lisp} ${rec_t}/lcode.lisp)
 xspe_lower_run(rec_lcode_threads rec_lcode_threads ${rec_lisp} ${rec_t}/lcodethreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach ${rec_lisp} ${rec_t}/lcodemach.lisp)
+# each SPU instruction's price on the CPU host and on the GPU, and programs
+# priced whole at a job chain's parallelism (place.lisp)
+xspe_eval_test(rec_place ${rec_lisp} ${rec_t}/place.lisp)

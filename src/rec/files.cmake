@@ -27,7 +27,8 @@ if(xspe_rec_pairs)
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/guest.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/place.lisp)
     foreach(p ${xspe_rec_pairs})
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)
     endforeach()

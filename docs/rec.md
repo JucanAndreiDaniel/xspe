@@ -18,6 +18,7 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
 | `guest.lisp` | `define-rec-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
 | `a32x86m.lisp`, `a32x86.lisp` | the AArch32 guest's map and glue (below, "AArch32"): it gives block.lisp's hooks and is translated by `rec-translate-key` |
+| `place.lisp` | `define-place-prices`, `define-placement`: each instruction's price on the CPU host and on the GPU, and a program priced whole to choose where it runs |
 | `ppcx86.lisp` | the PowerPC guest's glue (it makes `REC` use `ISA.PPC`): its `define-rec-guest`, its fetch, the `rec_step` entry, `host-code-run`, `rec-run`, `rec-run-one`, the scheduler's step |
 
 Everything but `<guest>x86m.lisp` and `<guest>x86.lisp` (a pair's glue,
@@ -322,6 +323,41 @@ found in another SPU, rewritten in place (found again), another job over it
 (translated) and the first back (found), the SPU's own store into its code
 (the block leaves), a write not told (stale in the fast table, said in
 check mode), and `rec-reset`.
+
+### Where a program runs
+
+The SPU has two hosts: x86-64 (src/isel's `:x86` table) and SPIR-V
+(`spuspv.lisp`'s coverings). The maintainer's choice: match a whole
+program on both, price both with the cost models, take the cheaper
+(`place.lisp`).
+
+* `(define-place-prices isa :x86 plans :spv coverings)` makes two tables
+  by instruction index, at build time. On the CPU host an instruction costs
+  its plan's first variant (the base assumptions), or, without a plan, an
+  interpreter call: the sequence `rec-emit-fallback` writes, decoded and
+  priced form by form, plus the dearest operation of its semantics
+  (`cost-sem-entry`). On the GPU it costs its covering, or has no price.
+* `(define-placement isa :decode fn)` prices a program at run time. A
+  program is what an instance runs from where its code was loaded
+  (`place-open`) to where it ends (`place-close`); its blocks are added as
+  they are entered (`place-block`), each once. Per instance, at the job
+  chain's parallelism N: the CPU host's price is the sum of its x86 prices;
+  the GPU's is (D + K x the sum of its SPIR-V prices x ceil(N / W)) / N,
+  with W the GPU model's warp, K the CPU units a GPU unit costs on this
+  build's machines (`+place-k-ppm+`, in millionths), and D the dispatch
+  (`+place-dispatch-units+`, 50 us until measured). An instruction with no
+  GPU price keeps the program on the CPU and is named; the stop or return
+  that ended the program is the shader's end, at no cost.
+* The choice and both prices are said once per program
+  (`place: program at 04C00, 281 instructions in 1 blocks: x86 ..., gpu ...
+  per instance at 4096 (...): ...`). The CPU host's code runs either way:
+  there is no GPU runner for SPU programs yet, and when the GPU was cheaper
+  the line says so.
+
+`rec_place` prints both tables for the SPU and prices programs: a byte
+loop (not on the GPU, its first load named), lane maps at 1 and at 4096
+instances, a long one (the GPU cheaper at 4096), one said once over two
+runs, and one with a stop inside.
 
 ECL and `ctil --eval` cannot run machine code, so the reference
 implementation of `host-code-run` interprets the guest instructions the block
