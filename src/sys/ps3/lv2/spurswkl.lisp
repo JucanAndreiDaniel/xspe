@@ -498,6 +498,9 @@
   "the kernel of SPU K of instance S enters the workload it selected (R, of
    ks-select), or parks the SPU when that is none"
   (declare (type (unsigned-byte 32) s k slot r))
+  ;; a module is entered, and the kernel is come back to, with the
+  ;; interrupts disabled: the vector at LS 0 is the module's own
+  (setf (isa.spu:spu-ie (spu-cpu slot)) 0)
   (let* ((spurs (aref *sp-ea* s)) (wid (ash r -8)))
     (cond
       ((= wid spurs-sys-service)

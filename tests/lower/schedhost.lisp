@@ -63,6 +63,12 @@
   (show-word "the guard's count with three SPUs" (run-program-g *cpu* 20000 20000 100000000))
   (show-stop)
   (show-marks)
+  ;; I (spuhost.lisp): three SPUs blocked on a channel take the
+  ;; decrementer's interrupt, 80000 ticks (about a millisecond) after
+  ;; they wrote it; nobody wakes them
+  (show-word "SPUs through the decrementer's interrupt" (run-program-i *cpu* 80000 100000000))
+  (show-stop)
+  (show-marks)
   ;; S (sputhrprg.lisp): an SPU thread group of two threads, each on its
   ;; host thread, sending 2000 events each to a PPU thread at once:
   ;; 2000 x 1000 + 2000 x 2000 + 2 x 1999000

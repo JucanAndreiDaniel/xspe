@@ -14,6 +14,10 @@ the guard's count with three SPUs 1501, stop 6
 mark 5B000000
 mark 5B000001
 mark 5B000002
+SPUs through the decrementer's interrupt 3, stop 6
+mark 5C000001
+mark 5C000011
+mark 5C000021
 the group's events 100, stop 6
 import 00000000
 start 00000000

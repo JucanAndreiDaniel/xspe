@@ -30,6 +30,11 @@ stop 6 threads 1
 mark 5B000000
 mark 5B000001
 mark 5B000002
+SPUs through the decrementer's interrupt 00000003
+stop 6 threads 1
+mark 5C000001
+mark 5C000011
+mark 5C000021
 the group's events 00000FA0
 stop 6 threads 1
 import 00000000

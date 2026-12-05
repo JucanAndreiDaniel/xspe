@@ -42,6 +42,11 @@
   (format t "the guard's count with three SPUs ~D, stop ~D~%" n *sched-stop*)
   (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
 (setq *sched-quantum* 10000)
+;; three SPUs blocked on a channel take the decrementer's interrupt
+;; (spuhost.lisp, I): 8000 ticks of the time base, about 100 us
+(let ((n (run-program-i *cpu* 8000 10000000)))
+  (format t "SPUs through the decrementer's interrupt ~D, stop ~D~%" n *sched-stop*)
+  (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
 ;; an SPU thread group of two threads sending events to a PPU thread
 ;; (sputhrprg.lisp, S): 2 x 50 events, 50 x 1000 + 50 x 2000 + 2 x 1225
 (let ((n (run-program-s *cpu* 50 10000000)))

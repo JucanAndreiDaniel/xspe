@@ -61,12 +61,20 @@
 
 (defmacro spu-cpu (slot) `(aref *spu* ,slot))
 
+;; the SPU's decrementer counts by the PPU's time base (ppu-timebase,
+;; sched.lisp: the Cell's 79.8 MHz, the virtual clock's on the
+;; deterministic scheduler, the host's on host threads)
+(defun isa.spu:spu-timebase (cpu)
+  (declare (type isa.spu:spu cpu) (ignore cpu))
+  (ppu-timebase))
+
 (defun spu-clear (cpu)
   "an SPU context as after a reset: registers, LS, MFC and channels zero, not running"
   (declare (type isa.spu:spu cpu))
   (dotimes (i 128) (setf (aref (isa.spu:spu-gpr cpu) i) 0))
   (dotimes (i 262144) (setf (aref (isa.spu:spu-ls cpu) i) 0))
   (setf (isa.spu:spu-pc cpu) 0 (isa.spu:spu-npc cpu) 0 (isa.spu:spu-fpscr cpu) 0 (isa.spu:spu-srr0 cpu) 0
+        (isa.spu:spu-ie cpu) 0 (isa.spu:spu-dec-tb cpu) 0 (isa.spu:spu-dec-frozen cpu) 0
         (isa.spu:spu-status cpu) 0 (isa.spu:spu-stop-code cpu) 0 (isa.spu:spu-wait-ch cpu) 0
         (isa.spu:spu-event-stat cpu) 0 (isa.spu:spu-event-mask cpu) 0
         (isa.spu:spu-sig1 cpu) 0 (isa.spu:spu-sig1-count cpu) 0 (isa.spu:spu-sig2 cpu) 0
@@ -361,25 +369,30 @@
 
 (defun spu-runnable-p (slot)
   "T when SLOT's SPU has code to run: it is running, and not blocked on a
-   channel whose count is still 0. A slot whose host thread runs it now is
-   taken as runnable without a look at its context, which is that
-   thread's (the host mode)"
+   channel whose count is still 0, or blocked with an interrupt to take. A
+   slot whose host thread runs it now is taken as runnable without a look
+   at its context, which is that thread's (the host mode)"
   (declare (type (unsigned-byte 32) slot))
   (and (= (aref *spu-state* slot) spu-running)
        (or (= (aref *unit-running* slot) 1)
            (let ((cpu (spu-cpu slot)))
              (or (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+))
-                 (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0))))))
+                 (progn
+                   ;; a lost reservation is an event too, and may be the interrupt
+                   (when (= (isa.spu:spu-ie cpu) 1) (spu-line-lost cpu))
+                   (or (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0)
+                       (isa.spu:spu-interrupt-pending cpu))))))))
 
 (defun spu-recheck-usec (slot)
-  "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, which a lost
-   reservation can satisfy with nobody to wake it, look again after a
-   millisecond; otherwise only a wake ends the wait (0)"
+  "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, or the SPU
+   has its interrupts enabled, a lost reservation or the decrementer can
+   end the wait with nobody to wake it: look again after a millisecond;
+   otherwise only a wake ends the wait (0)"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (if (and (= (aref *spu-state* slot) spu-running)
              (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
-             (= (isa.spu:spu-wait-ch cpu) 0))
+             (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1)))
         1000
         0)))
 

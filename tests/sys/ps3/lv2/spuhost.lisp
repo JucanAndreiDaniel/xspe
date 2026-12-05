@@ -19,6 +19,13 @@
 ;;      read-modify-write takes the line's stripe (spu-shared-line), then
 ;;      waits for the marks. The count must be N + 1 - N + 3M: one write
 ;;      landing between a putllc's check and its store loses a step.
+;;   I  three SPUs enable the decrementer's event and the interrupts, write
+;;      the decrementer and block on a channel that nobody writes. The
+;;      decrementer counts by the system's time base; when it passes 0 the
+;;      blocked SPU takes the interrupt at LS 0, whose handler counts and
+;;      sends the program on through SRR0 to put its mark. The PPU thread
+;;      of G waits for the three marks, each its SPU's own plus one
+;;      handler run. Nobody wakes the SPUs: the pool looks at them again.
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -35,6 +42,25 @@
       (il 23 16) (wrch 19 23) (il 23 0) (wrch 20 23) (il 23 #x20) (wrch 21 23)
       (il 23 1) (wrch 22 23) (il 23 2) (wrch 23 23) (rdch 24 24)
       (stop #x2003)))
+
+  ;; the vector at LS 0, the program from 4: r5 the ticks, r20 the mark, r21
+  ;; its EA; r3 counts the handler's runs
+  (defparameter *spui-asm*
+    '((br i-handler)
+      (il 2 #x20) (wrch 1 2)                         ; the event mask: the decrementer
+      (wrch 7 5) (wrch 2 2)                          ; the ticks; the new SPU's own underflow acknowledged
+      (ila 2 i-wait) (bi 2 :rb 16)                   ; bie
+      i-wait
+      (rdch 9 3)                                     ; the signal register: blocks for ever
+      (stop #x2004)
+      i-out
+      (a 20 20 3)
+      (ila 22 #x2000) (stqd 20 0 22) (wrch 16 22) (il 23 0) (wrch 17 23) (wrch 18 21)
+      (il 23 16) (wrch 19 23) (il 23 0) (wrch 20 23) (il 23 #x20) (wrch 21 23)
+      (il 23 1) (wrch 22 23) (il 23 2) (wrch 23 23) (rdch 24 24)
+      (stop #x2003)
+      i-handler
+      (rdch 11 0) (wrch 2 11) (ai 3 3 1) (ila 15 i-out) (wrch 14 15) (iret)))
 
   ;; the task: r21 the count's EA, r22 K; its system calls through LS 0xA70
   (defparameter *spuh-asm*
@@ -93,6 +119,7 @@
 
 (define-spu-words *spuf-prog* *spuf-asm*)
 (define-spu-words *spuh-prog* *spuh-asm*)
+(define-spu-words *spui-prog* *spui-asm*)
 (define-spu-words *spuh-call* *spuh-call-asm*)
 
 (defconstant ppuh-org #x28000)
@@ -192,3 +219,31 @@
         (spu-go slot 0)))
     (sched-run cpu max)
     (mem-read 32 (+ guard jg-ncount0))))
+
+(defun run-program-i (cpu ticks max)
+  "program I, the decrementer written with TICKS, run for at most MAX
+   instructions -> how many SPUs stopped at the end of the program; the
+   marks at prog-data 0x200, 0x210, 0x220"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ticks) (type (unsigned-byte 64) max))
+  (let ((guard (+ prog-data #x400)) (first spu-max) (done 0))
+    (declare (type (unsigned-byte 32) first done))
+    (sched-program cpu (ppug-label main-g))
+    (dotimes (i (length *ppug-prog*))
+      (mem-write 32 (+ ppug-org (* 4 i)) (aref *ppug-prog* i)))
+    ;; G's thread: one notify, then the wait for the marks
+    (mem-write 32 (+ prog-data #x380) 1)
+    (mem-write 32 (+ guard jg-ncount0) 2)
+    (mem-write 32 (+ guard jg-ncount1) 2)
+    (dotimes (k 3)
+      (let ((slot (spu-alloc spu-owner-none 0)))
+        (when (= k 0) (setq first slot))
+        (dotimes (i (length *spui-prog*))
+          (spu-ls-put32 slot (* 4 i) (aref *spui-prog* i)))
+        (spu-set-reg-word slot 5 ticks)
+        (spu-set-reg-word slot 20 (+ #x5C000000 (* 16 k)))
+        (spu-set-reg-word slot 21 (+ prog-data #x200 (* 16 k)))
+        (spu-go slot 4)))
+    (sched-run cpu max)
+    (dotimes (k 3)
+      (when (= (isa.spu:spu-stop-code (spu-cpu (+ first k))) #x2003) (setq done (+ done 1))))
+    done))
