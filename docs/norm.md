@@ -1,5 +1,35 @@
 # The normalized vocabulary
 
+## Index
+
+* [Contents](#contents)
+* [The ISA in scope](#the-isa-in-scope)
+* [1. Register files, zero registers, widths](#1-register-files-zero-registers-widths)
+  * [Declaring](#declaring)
+  * [Reading and writing](#reading-and-writing)
+* [2. Flags as registers](#2-flags-as-registers)
+  * [The lesson of cc0](#the-lesson-of-cc0)
+  * [Declaring fields](#declaring-fields)
+  * [Reading and writing](#reading-and-writing-1)
+* [3. Exceptions and traps](#3-exceptions-and-traps)
+  * [Raising](#raising)
+  * [Mapping, once per ISA](#mapping-once-per-isa)
+  * [Precise state, stated once](#precise-state-stated-once)
+  * [Trap conditions in isel](#trap-conditions-in-isel)
+* [4. Control flow and delay slots](#4-control-flow-and-delay-slots)
+  * [Declaring](#declaring-1)
+  * [Forms](#forms)
+* [5. Lanes](#5-lanes)
+* [6. Undefined values](#6-undefined-values)
+* [7. Arithmetic helpers](#7-arithmetic-helpers)
+* [8. Memory and byte order](#8-memory-and-byte-order)
+  * [The two layers](#the-two-layers)
+  * [The ISA's memory](#the-isas-memory)
+* [9. CPU models](#9-cpu-models)
+* [How isel, symexec and the prover read the forms](#how-isel-symexec-and-the-prover-read-the-forms)
+* [Per ISA: what to convert](#per-isa-what-to-convert)
+* [What is not done here](#what-is-not-done-here)
+
 Every ISA of the kit (x86-64, PowerPC, the SPU, RV64, MIPS R3000A/R5900,
 the VUs, SPIR-V, the RSX, the PS1 GPU, the GS, and later N64's VR4300 and
 AArch64) is described in **one** vocabulary, so that the transpiler, isel,

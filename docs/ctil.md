@@ -1,5 +1,18 @@
 # ctil
 
+## Index
+
+* [Memory](#memory)
+* [Workers](#workers)
+* [Usage](#usage)
+* [Lowering](#lowering)
+  * [Integers: exact, or trap](#integers-exact-or-trap)
+  * [Floats](#floats)
+  * [Partial evaluation](#partial-evaluation)
+  * [Data and control](#data-and-control)
+  * [The C prefix](#the-c-prefix)
+  * [Resolutes](#resolutes)
+
 ctil (Clisp TranspILer) is the build-time tool that turns the description
 into C99. It is C99 itself (`tools/ctil/src`).
 

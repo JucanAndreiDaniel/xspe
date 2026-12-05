@@ -1,5 +1,19 @@
 # Scaffolds from ScarletNX's Sail: SM53, SM86 and A64
 
+## Index
+
+* [What is generated and what is written by hand](#what-is-generated-and-what-is-written-by-hand)
+* [How sailscaf reads Sail](#how-sailscaf-reads-sail)
+* [Mapping, per source](#mapping-per-source)
+* [Primitives the core vocabulary does not have](#primitives-the-core-vocabulary-does-not-have)
+* [Decisions (the contributor's answers)](#decisions-the-contributors-answers)
+* [The prototype](#the-prototype)
+* [The normalized vocabulary](#the-normalized-vocabulary)
+* [Floating point](#floating-point)
+* [A64](#a64)
+* [Open questions](#open-questions)
+* [A64 on x86-64: the gap](#a64-on-x86-64-the-gap)
+
 ScarletNX keeps three instruction sets in Sail: A64 (sail-arm's model, cut
 to the instructions it recompiles, `src/common/cpu/aarch64/sail/a64.sail`
 with its fixups `nx.sail`), and the Switch GPU's SM53 and SM86

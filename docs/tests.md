@@ -1,5 +1,17 @@
 # Tests
 
+## Index
+
+* [Game content](#game-content)
+* [Golden tests](#golden-tests)
+  * [Accepting new output](#accepting-new-output)
+* [The ECL oracle](#the-ecl-oracle)
+* [Other tests](#other-tests)
+* [Discs: Amberlith](#discs-amberlith)
+* [Game runs](#game-runs)
+* [Continuous integration](#continuous-integration)
+* [The documentation's check](#the-documentations-check)
+
 `ctest --test-dir build` runs everything; nothing needs ECL. `tests/`
 mirrors `src/`: `tests/isa/<isa>`, `tests/sys/ps3/{lv2,loader,auto}`,
 `tests/isel`, `tests/rec`, `tests/present`, `tests/core`; `tests/lower`
@@ -208,3 +220,28 @@ The choice and its reasons open each job's summary. A push to main, the `ci: ful
 choices on fixed trees.
 
 Tests that fail for an open issue are left out by name (`KNOWN_FAILURES` in the workflow, with the issue).
+
+## The documentation's check
+
+`tools/ci/check-docs.py` holds the documentation to the checkout, so that a
+change to the binary's options cannot leave docs/run.md behind. Three tests
+run it (`tests/CMakeLists.txt`), and each failure is a line that names its
+file and line:
+
+| Test | |
+|---|---|
+| `docs_check` | the checkout: each option and setting the declarations have (`define-machine-options`) is in docs/run.md's tables and back, each setting the resolutes read is declared, the modes table is each machine's `XSPE_MACHINE_MODES`, an option a document names is one a machine declares, links resolve, a long document of docs/ has its `## Index`, README.md links every document of docs/ |
+| `ci_check_docs` | the check itself (`tools/ci/test-check-docs.py`): a small tree in order passes, and 22 changes that let it drift each give the one failure that names the change |
+| `kit_help_docs` | the build's own binary: each option and setting its `--help` lists has its row in docs/run.md |
+
+A new option needs its row in docs/run.md's table under its marker
+(`<!-- options: <machine> -->`), with a default. A new setting needs its
+declaration (`:setting` or `:env`) and its row under `<!-- settings -->`.
+`tools/ci/check-docs.py --index` writes each `## Index` again after a
+section is added or renamed. docs/run.md, "Keeping this document current",
+lists what the check holds.
+
+The command line has two tests of its own: `run_options` (a test machine,
+`tests/run/options.lisp`: every refusal as one line on stderr with exit
+status 2, `--help`'s groups, a run's first line) and `kit_options` (the
+build's own binary, whatever its machine).

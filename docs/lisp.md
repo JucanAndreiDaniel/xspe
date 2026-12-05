@@ -1,5 +1,15 @@
 # Writing the description
 
+## Index
+
+* [The static subset](#the-static-subset)
+* [The core vocabulary (`src/core`)](#the-core-vocabulary-srccore)
+* [Instruction sets](#instruction-sets)
+* [Host interfaces](#host-interfaces)
+* [Packages](#packages)
+* [Variants chosen at build time](#variants-chosen-at-build-time)
+* [File conventions](#file-conventions)
+
 The description is Common Lisp in two layers.
 
 * **Compile time**: macros, `eval-when`, tables, generators. Any Common Lisp

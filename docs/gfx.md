@@ -1,5 +1,18 @@
 # The abstract graphics state
 
+## Index
+
+* [Form](#form)
+* [The machine](#the-machine)
+* [The model](#the-model)
+  * [Combining](#combining)
+  * [Combine stages](#combine-stages)
+  * [Texels](#texels)
+  * [Formats and layouts (`texfmt.lisp`)](#formats-and-layouts-texfmtlisp)
+* [A GPU with a CPU assist (the Voodoo)](#a-gpu-with-a-cpu-assist-the-voodoo)
+* [Rasterization rules](#rasterization-rules)
+* [Exactness](#exactness)
+
 One model of rasterization, in the core (`src/core/gfx.lisp`, with the
 formats and layouts of `texfmt.lisp` and the programmable stages of
 `shade.lisp`, [shade.md](shade.md)), that every GPU writes: the guests'

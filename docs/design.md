@@ -1,5 +1,13 @@
 # Design
 
+## Index
+
+* [Decisions](#decisions)
+* [Guests, hosts and machines](#guests-hosts-and-machines)
+* [Build switches](#build-switches)
+* [Guest addresses on a 32-bit host](#guest-addresses-on-a-32-bit-host)
+* [Layout](#layout)
+
 xspe is a kit for emulators. Its first machine was the PlayStation 3 (the
 kit was called lisp-ps3 then); the PS1 and the PS2 have followed. An
 emulator is not written in C. It is written as a **machine behaviour

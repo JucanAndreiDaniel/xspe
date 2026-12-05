@@ -1,5 +1,36 @@
 # Adding an ISA
 
+## Index
+
+* [Contents](#contents)
+* [One description, two roles](#one-description-two-roles)
+* [Layout](#layout)
+  * [The directory and its package](#the-directory-and-its-package)
+  * [`files.cmake` and how the build finds it](#filescmake-and-how-the-build-finds-it)
+  * [Where else to mention it](#where-else-to-mention-it)
+* [State, encodings and decoding](#state-encodings-and-decoding)
+  * [`defisa` and the state](#defisa-and-the-state)
+  * [Encodings: `definsn` and fixed-width ISAs](#encodings-definsn-and-fixed-width-isas)
+  * [Variable-length ISAs: host-form registries](#variable-length-isas-host-form-registries)
+  * [Decoder and executor](#decoder-and-executor)
+  * [Emitter (host role)](#emitter-host-role)
+* [Semantics](#semantics)
+  * [The vocabulary](#the-vocabulary)
+  * [What symbolic execution understands](#what-symbolic-execution-understands)
+  * [Checking semantics](#checking-semantics)
+* [Generating from a specification](#generating-from-a-specification)
+  * [Candidate sources for the next ISAs](#candidate-sources-for-the-next-isas)
+* [As a guest](#as-a-guest)
+* [As a host](#as-a-host)
+  * [1. Tiles: the host layer `src/isel/<host>.lisp`](#1-tiles-the-host-layer-srcisellisp)
+  * [2. A cost model: `src/isa/<host>/cost/<model>.lisp`](#2-a-cost-model-srcisacostlisp)
+  * [3. The recompiler](#3-the-recompiler)
+  * [4. The pair: `src/isel/<guest><host>.lisp`](#4-the-pair-srcisellisp)
+* [GPU hosts](#gpu-hosts)
+* [Model variants](#model-variants)
+* [Tests](#tests)
+* [Checklist](#checklist)
+
 This is the guide for describing a new instruction set in the kit: a CPU such
 as RISC-V or AArch64, a guest such as SH-4 or VAX, or a GPU API. It assumes
 [design.md](design.md) (guests, hosts, machines) and [lisp.md](lisp.md) (the

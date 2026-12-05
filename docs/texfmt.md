@@ -1,5 +1,16 @@
 # Texture, vertex and surface formats
 
+## Index
+
+* [The vocabulary](#the-vocabulary)
+* [The match](#the-match)
+* [Layouts](#layouts)
+* [The remap and the texture state](#the-remap-and-the-texture-state)
+* [The texture cache (`src/isel/rsxvktx.lisp`)](#the-texture-cache-srciselrsxvktxlisp)
+* [Surfaces](#surfaces)
+* [Tests](#tests)
+* [Open](#open)
+
 A guest GPU's formats (texels, vertex attributes, render surfaces) are
 described once, in the core's vocabulary, and the host formats and
 conversions they need are **derived** at build time, the way isel derives

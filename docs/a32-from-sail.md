@@ -1,5 +1,20 @@
 # AArch32 from the Sail: A32, T32 and T16
 
+## Index
+
+* [The source](#the-source)
+* [The encodings](#the-encodings)
+* [The state](#the-state)
+* [The models](#the-models)
+* [The privileged state](#the-privileged-state)
+* [The condition and the IT block](#the-condition-and-the-it-block)
+* [Sharing the semantics](#sharing-the-semantics)
+* [Tests](#tests)
+* [Floating point](#floating-point)
+* [Advanced SIMD](#advanced-simd)
+* [The unconditional space](#the-unconditional-space)
+* [What has no form yet](#what-has-no-form-yet)
+
 xspe describes AArch32's three instruction sets as it describes A64
 ([a64-from-sail.md](a64-from-sail.md)): the encodings are generated from
 the Sail, and the semantics are written by hand from it in the normalized

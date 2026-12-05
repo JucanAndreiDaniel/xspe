@@ -1,5 +1,14 @@
 # Cost models
 
+## Index
+
+* [The generic models](#the-generic-models)
+* [The build CPU](#the-build-cpu)
+* [Where the numbers come from](#where-the-numbers-come-from)
+* [The interface](#the-interface)
+* [Coverage (znver4, gt1030; printed by the tests `x86_cost` and `spirv_cost`)](#coverage-znver4-gt1030-printed-by-the-tests-x86_cost-and-spirv_cost)
+* [Known gaps (ucas data as it is)](#known-gaps-ucas-data-as-it-is)
+
 The matcher ([isel.md](isel.md)) picks the cheapest host translation of each
 guest operation. A **cost model** gives the price of every host instruction
 class on one machine. The build loads one model per host ISA:

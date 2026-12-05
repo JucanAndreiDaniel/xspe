@@ -495,4 +495,13 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME claude_guard COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/hooks/test-guard.sh)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
+    # the documentation held to the checkout (tools/ci/check-docs.py): each option and setting the binary's
+    # declarations have is in docs/run.md and back, the modes, links, indexes; then the check itself on small
+    # trees; then the build's own binary, each option and setting its --help lists
+    add_test(NAME docs_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-docs.py)
+    add_test(NAME ci_check_docs COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-docs.py)
+    if(TARGET ${XSPE_PREFIX} AND NOT XSPE_PLATFORM STREQUAL "dos")
+        add_test(NAME kit_help_docs COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-docs.py
+            --kit $<TARGET_FILE:${XSPE_PREFIX}> --machine ${XSPE_MACHINE})
+    endif()
 endif()

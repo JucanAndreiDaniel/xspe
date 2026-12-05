@@ -1,5 +1,18 @@
 # Shader programs
 
+## Index
+
+* [The abstract programmable pipeline (`CORE`)](#the-abstract-programmable-pipeline-core)
+* [The RSX's programs (`ISA.RSX`)](#the-rsxs-programs-isarsx)
+* [Translation to SPIR-V](#translation-to-spir-v)
+  * [Matched at build time (`rsxspv.lisp`)](#matched-at-build-time-rsxspvlisp)
+  * [Written by hand (`rsxspvt.lisp`), and why](#written-by-hand-rsxspvtlisp-and-why)
+  * [The stage interface](#the-stage-interface)
+  * [Keys and caches](#keys-and-caches)
+* [The PS Vita's programs (`ISA.USSE`, `ussespv*.lisp`)](#the-ps-vitas-programs-isausse-ussespvlisp)
+* [Tests](#tests)
+* [Open](#open)
+
 A GPU's programmable stages are described the way its fixed state is
 ([design.md](design.md)): one guest- and host-neutral vocabulary in the
 core, the guest's programs as an ISA written in it, the host's shading

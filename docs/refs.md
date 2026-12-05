@@ -1,5 +1,35 @@
 # References
 
+## Index
+
+* [Specifications and manuals](#specifications-and-manuals)
+  * [Guest: PowerPC and Cell](#guest-powerpc-and-cell)
+  * [Host: x86-64, SPIR-V, Vulkan](#host-x86-64-spir-v-vulkan)
+  * [Host: Metal (src/isa/mtl)](#host-metal-srcisamtl)
+  * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
+  * [RISC-V (src/isa/rv64, the skeleton of docs/isa.md)](#risc-v-srcisarv64-the-skeleton-of-docsisamd)
+  * [MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900)](#mips-srcisamips-the-ps1s-r3000a-the-ps2s-r5900)
+  * [AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)](#aarch64-and-the-switchs-gpus-srcisaa64-srcisasm53-srcisasm86)
+  * [PlayStation Vita (src/sys/vita)](#playstation-vita-srcsysvita)
+  * [The PS Vita's GPU shaders (src/isa/usse, src/isel/ussespv*.lisp)](#the-ps-vitas-gpu-shaders-srcisausse-srciselussespvlisp)
+  * [AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)](#aarch32-srcisaa32-the-switchs-cortex-a57-the-ps-vitas-cortex-a9-the-dss-arm7tdmi-and-arm946e-s-the-3dss-arm11-mpcore)
+  * [Nintendo DS (src/sys/nds)](#nintendo-ds-srcsysnds)
+  * [PlayStation 5 (src/sys/ps5, src/isa/rdna)](#playstation-5-srcsysps5-srcisardna)
+  * [GPU: the 3dfx Voodoo (src/isa/voodoo)](#gpu-the-3dfx-voodoo-srcisavoodoo)
+  * [Nintendo 64 (src/sys/n64, src/isa/mips models vr4300 and rsp, src/isa/rdp)](#nintendo-64-srcsysn64-srcisamips-models-vr4300-and-rsp-srcisardp)
+  * [Motorola 680x0 (src/isa/m68k: the 68000 to the 68060, the CPU32, the SCC68070)](#motorola-680x0-srcisam68k-the-68000-to-the-68060-the-cpu32-the-scc68070)
+  * [The 6502 family (src/isa/m6502)](#the-6502-family-srcisam6502)
+  * [Hitachi/Renesas SuperH (src/isa/sh: the SH-1, SH-2, SH-3, SH-4)](#hitachirenesas-superh-srcisash-the-sh-1-sh-2-sh-3-sh-4)
+  * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
+  * [DEC PDP-11 (src/isa/pdp11: the LSI-11, 11/34, 11/45, 11/70, J-11)](#dec-pdp-11-srcisapdp11-the-lsi-11-1134-1145-1170-j-11)
+  * [DEC Alpha AXP (src/isa/alpha: the 21064 to the 21264)](#dec-alpha-axp-srcisaalpha-the-21064-to-the-21264)
+  * [DEC VAX (src/isa/vax: the VAX-11/780, MicroVAX II, VAX 8600, NVAX)](#dec-vax-srcisavax-the-vax-11780-microvax-ii-vax-8600-nvax)
+  * [The Java Virtual Machine (src/isa/jvm, src/lib/jclass.lisp)](#the-java-virtual-machine-srcisajvm-srclibjclasslisp)
+  * [File formats and algorithms](#file-formats-and-algorithms)
+* [Papers (methods)](#papers-methods)
+* [Projects read as facts references](#projects-read-as-facts-references)
+* [Measurements](#measurements)
+
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
 points at the entry by its key, e.g. `[BURS88]`. That includes

@@ -1,5 +1,19 @@
 # Floating point: the IEEE primitives
 
+## Index
+
+* [Values and formats](#values-and-formats)
+* [The primitives](#the-primitives)
+  * [NaN results](#nan-results)
+  * [Non-IEEE arithmetic](#non-ieee-arithmetic)
+  * [DEC's formats](#decs-formats)
+* [The reference implementation](#the-reference-implementation)
+* [Lowering (ctil)](#lowering-ctil)
+* [Exact cases for instruction selection](#exact-cases-for-instruction-selection)
+* [Tests](#tests)
+* [The ISAs](#the-isas)
+* [Changes to the shared contract](#changes-to-the-shared-contract)
+
 Every float semantics of the kit, whatever the ISA (x86 SSE/AVX, the
 PowerPC FPU and VMX, the SPU, SPIR-V, the RSX programs and
 `src/core/shade.lisp`, the R5900 FPU, VU0 macro and VU micro, and any later

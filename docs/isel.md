@@ -1,5 +1,15 @@
 # Guest to host translation
 
+## Index
+
+* [How the match works (plan)](#how-the-match-works-plan)
+* [Prior work](#prior-work)
+* [Status](#status)
+  * [PowerPC → x86-64 (`ppcx86.lisp`)](#powerpc--x86-64-ppcx86lisp)
+  * [The generic front (`front.lisp`)](#the-generic-front-frontlisp)
+  * [Lane maps on x86-64 (`x86vec.lisp`)](#lane-maps-on-x86-64-x86veclisp)
+  * [MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)](#mips--mips-mipslisp-mipsmipslisp)
+
 The kit's emulators are AOT. Guest code is translated once into host code
 and cached. Nobody writes the translation rules by hand. Both sides are
 described in the same Lisp vocabulary, and ctil derives the selection.

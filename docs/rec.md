@@ -1,5 +1,24 @@
 # The recompiler
 
+## Index
+
+* [From plan to emitter](#from-plan-to-emitter)
+* [Host registers](#host-registers)
+* [Blocks and trampolines](#blocks-and-trampolines)
+* [The code cache](#the-code-cache)
+  * [Code in a guest's own memory](#code-in-a-guests-own-memory)
+  * [The SPU](#the-spu)
+  * [Where a program runs](#where-a-program-runs)
+* [Several threads](#several-threads)
+* [Links between blocks](#links-between-blocks)
+* [Running](#running)
+* [Coverage](#coverage)
+* [Tests](#tests)
+* [Speed](#speed)
+* [AArch32 (the PS Vita)](#aarch32-the-ps-vita)
+* [The VR4300 on IA-32 (the N64)](#the-vr4300-on-ia-32-the-n64)
+* [Next](#next)
+
 `src/rec` (package `REC`) turns guest code into x86-64 machine code at run
 time; its first guest is the PowerPC (the PS3's PPU). Nobody wrote a translation rule for it: the emitters are made at build
 time from the isel plans ([isel.md](isel.md)), and an instruction without a

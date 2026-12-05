@@ -1,5 +1,24 @@
 # The meta-recompiler
 
+## Index
+
+* [A general recompiler](#a-general-recompiler)
+* [The model](#the-model)
+* [Build time: synthesising translation rules](#build-time-synthesising-translation-rules)
+  * [Specifications](#specifications)
+  * [The search](#the-search)
+  * [Costs and the building CPU](#costs-and-the-building-cpu)
+  * [Proofs](#proofs)
+  * [Rule cache](#rule-cache)
+* [Run time: an RVSDG per region](#run-time-an-rvsdg-per-region)
+  * [Base tokens and per-pair extensions](#base-tokens-and-per-pair-extensions)
+  * [Passes](#passes)
+  * [Compile-time budget](#compile-time-budget)
+* [Lightening ctil and isel](#lightening-ctil-and-isel)
+* [Plan and measurements](#plan-and-measurements)
+* [Prior work](#prior-work)
+* [Open problems](#open-problems)
+
 xspe does not contain a recompiler written by hand. It contains
 **behaviour descriptions** of ISAs (`src/isa`) and of machines (`src/sys`).
 **ctil**, together with the build-time Lisp in `src/isel`, **statically
