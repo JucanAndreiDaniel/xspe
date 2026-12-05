@@ -250,3 +250,41 @@
 
 (defhle "sysPrxForUser" "sys_mmapper_unmap_memory" ((addr u32) (mem-id u32))
   (call-lv2 "sys_mmapper_unmap_shared_memory" cpu addr mem-id))
+
+;;; ---- memory containers ------------------------------------------------------------
+;;;; A process takes a part of its user memory out into a memory container
+;;;; (sys_memory_container_create: whole MiB, the size rounded down), to
+;;;; give it to a library or to an SPU thread group, and puts it back when
+;;;; it destroys the container. At most 16 at a time. The checks, codes and
+;;;; that count follow RPCS3's lv2/sys_memory.cpp and sys_memory.h [RPCS3]
+;;;; (facts only). Nothing here allocates from a container yet
+;;;; (sys_memory_allocate_from_container has no body), so one is never busy.
+
+(defconstant mc-max 16)
+
+;; container words: A = its size, B = the bytes allocated from it
+(defmacro mc-size (s) `(aref *obj-a* ,s))
+(defmacro mc-used (s) `(aref *obj-b* ,s))
+
+(defun mc-count ()
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i obj-max n)
+      (when (= (aref *obj-kind* i) obj-mcont) (setq n (+ n 1))))))
+
+(deflv2 324 "sys_memory_container_create" ((cid u32) (size u64))
+  (let ((size (logand size #xFFFFFFFFFFF00000)))
+    (cond ((or (= size 0) (> size (user-memory-free))) cell_enomem)
+          ((>= (mc-count) mc-max) cell_eagain)
+          ((= cid 0) cell_efault)
+          (t (obj-create obj-mcont 0 cid
+               (setf (mc-size slot) size (mc-used slot) 0)
+               (setq *mm-used* (+ *mm-used* size)))))))
+
+(deflv2 325 "sys_memory_container_destroy" ((cid u32))
+  (let ((s (obj-find cid obj-mcont)))
+    (cond ((= s obj-max) cell_esrch)
+          ((/= (mc-used s) 0) cell_ebusy)
+          (t (setq *mm-used* (- *mm-used* (mc-size s)))
+             (obj-delete s)
+             cell_ok))))

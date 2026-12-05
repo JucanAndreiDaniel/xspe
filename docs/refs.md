@@ -1862,6 +1862,13 @@ code is never translated or copied. Cite the file and the commit.
     `lv2/sys_sync.h` (the ids' step and count).
   * sceNp's manager callback (src/sys/ps3/lv2/np.lisp): `Modules/sceNp.cpp`
     (the checks), `rpcs3/Emu/NP/np_requests.cpp` (called for a ticket).
+  * memory containers, syscalls 324 and 325 (src/sys/ps3/lv2/mmapper.lisp):
+    `lv2/sys_memory.cpp` (`sys_memory_container_create`, `_destroy`: the
+    size rounded down to 1 MiB, the checks and codes), `lv2/sys_memory.h`
+    (16 containers at most).
+  * syscall 988 (src/sys/ps3/lv2/lv2.lisp): `lv2/lv2.cpp` (the number,
+    `sys_dbg_..._ppu_exception_handler`, answered `CELL_OK` with nothing
+    done).
 
   The RSX programs (src/isa/rsx/vp.lisp, fp.lisp,
   src/isel/rsxspvt.lisp): the vertex program's word layout and opcodes

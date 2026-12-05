@@ -201,3 +201,8 @@
   (sc cpu 72 (mem-read 32 tid) info)
   (check "its first expiry 1001 after the clock's microsecond" (- (mem-read 64 info) (clock-now)) 1001)
   (sc cpu 74 (mem-read 32 tid)))
+
+;;; syscall 988, the process's PPU exception handler: answered, nothing kept
+(let ((cpu (make-cpu)))
+  (sc cpu 988 #x7000 0)
+  (check "exception handler" (r3 cpu) cell_ok))

@@ -67,4 +67,17 @@ ok allocate_memory
 ok map_memory
 ok unmap_memory
 ok free_memory
+ok container under 1 MiB
+ok container past the user memory
+ok container: nowhere for its id
+ok container of 2 MiB and a part
+ok its 2 MiB left the user memory
+ok one container
+ok destroy: no such container
+ok destroy
+ok destroy twice
+ok the user memory is whole again
+ok the 16th container
+ok a 17th
+ok all destroyed
 [exit 0]

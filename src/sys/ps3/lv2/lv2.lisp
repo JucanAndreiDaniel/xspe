@@ -37,6 +37,18 @@
   (3 "sys_process_exit3")
   (26 "_sys_process_exit2"))
 
+;;; ---- the process's exception handler ------------------------------------------------
+;;; Syscall 988 gives LV2 a handler for the exceptions of the process's PPU
+;;; threads (a game's crash reporter). RPCS3's lv2/lv2.cpp has the number
+;;; with part of its name (sys_dbg_..._ppu_exception_handler), does nothing
+;;; for it and answers CELL_OK [RPCS3] (facts only); the word "register" of
+;;; the name here and the arguments are *(unverified)*. An exception of a
+;;; PPU thread ends the run, and the kit says which, so no handler is ever
+;;; called: the call is answered and the handler not kept.
+
+(deflv2 988 "sys_dbg_register_ppu_exception_handler" ()
+  cell_ok)
+
 ;;; ---- tty -----------------------------------------------------------------------
 
 (deflv2 403 "sys_tty_write" ((ch s32) (buf u32) (len u32) (pwritelen u32))
@@ -91,7 +103,8 @@
   (total-user-memory u32)
   (available-user-memory u32))
 
-;; the bytes of user memory the mmapper's memory objects hold (mmapper.lisp)
+;; the bytes of user memory the mmapper's memory objects and the memory
+;; containers hold (mmapper.lisp)
 (declaim (type (unsigned-byte 32) *mm-used*))
 (defparameter *mm-used* 0)
 
@@ -124,8 +137,6 @@
         cell_ok)))
 
 (deflv2-todo
-  (324 "sys_memory_container_create")
-  (325 "sys_memory_container_destroy")
   (350 "sys_memory_allocate_from_container")
   (351 "sys_memory_get_page_attribute")
   (353 "sys_memory_get_user_memory_stat"))
