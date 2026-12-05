@@ -248,10 +248,11 @@
          rc-sf-unknown-method))))
 
 (defun serve (o)
-  "the request goes to object O's interface, and its result into the reply"
+  "the request goes to object O's interface, and its result into the reply; a request the service parked
+   (request-park) has no reply now: it comes again"
   (declare (type (unsigned-byte 32) o))
   (setq *rp-rc* (iface-dispatch o))
-  (respond))
+  (unless (= *k-parked* 1) (respond)))
 
 (defun serve-domain ()
   "a request in a domain message: Close, or the command of its object"
@@ -279,6 +280,7 @@
        rc-invalid-handle)
       ((= (aref *ses-closed* s) 1) rc-session-closed)
       (t
+       (setq *k-parked* 0)
        (rq-clear msg size s)
        (let ((o (aref *ses-obj* s)) (r rc-ok))
          (declare (type (unsigned-byte 32) o r))

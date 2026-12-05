@@ -168,6 +168,9 @@ endforeach()
 # nvdrv_service.c, and a pushbuffer that a GPU channel of src/isa/maxwell runs
 xspe_eval_test(horizon_nvdrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvdrvsvc.lisp)
+# the same in an hle build (hlebuild.lisp, right after core): the choices of nvdrv that differ by mode
+xspe_eval_test(horizon_nvdrv_hle ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
+    ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvdrvsvc.lisp)
 # HID's shared memory layout (src/sys/horizon/service/hidlay.lisp), and its golden file against
 # ScarletNX's hid_layout.h (hidlay.cmake)
 xspe_eval_test(horizon_hid_layout ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

@@ -14,7 +14,7 @@ on it (`boot.lisp`).
 |---|---|
 | `package.lisp` | `SYS.HORIZON.KERNEL` |
 | `svc.lisp` | `defsvc`: an SVC's body, its arguments and results in the registers the table gives |
-| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs; an SVC of 0x8000 or above goes to the nn hooks' trap (`hook-trap`, src/sys/horizon/nn) |
+| `thread.lisp` | the results, the threads beside the machinery's table (A64 registers, entry, stack, TLS, handle), the handles and their kinds (a thread, an IPC session), the policy hooks, the thread SVCs, a request that waits in the kernel (`request-park`: its SVC runs again when the wait ends, its reply written then); an SVC of 0x8000 or above goes to the nn hooks' trap (`hook-trap`, src/sys/horizon/nn) |
 | `sync.lisp` | mutexes and condition variables in guest memory, address arbitration, WaitSynchronization (on threads and events) |
 | `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal. The machine's parameters fix the table (`+event-max+`, src/sys/horizon/params.lisp): each device's events at fixed slots from the boot on, then one slot for each handle and each service object, for the events a request makes |
 | `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block (`+shm-base+`); MapSharedMemory, UnmapSharedMemory: mle copies the block to the mapping and back, hle makes the mapping a second view of the block (the `shm-alias` switch, `../alias.lisp`) |
@@ -58,4 +58,5 @@ event table's size, a device's event that an unref does not free, and a
 handle table full of events with slots still free. `horizon_kobj_hle` runs
 the same in an hle build, whose maps share the pages (the `shm-alias`
 switch); `horizon_alias` and `lower_horizon_alias` check those shared pages
-on the reference and on the unix resolute.
+on the reference and on the unix resolute. `horizon_nvdrv` (the services'
+tests) parks a request and lets it come again.

@@ -23,7 +23,8 @@
 ;;;;     (src/isa/a64/ldst.lisp); the kernel reads the number, steps past it
 ;;;;     and runs its handler (dispatch.lisp).
 ;;;;   * os-set-result: a wait's result in W0 (not for a sleep: SleepThread
-;;;;     returns nothing); os-timeout: TimedOut (0xEA01) for each kind.
+;;;;     returns nothing); os-timeout: TimedOut (0xEA01) for each kind, but
+;;;;     a parked request, which comes again marked late (request-park).
 ;;;;
 ;;;; Facts: Switchbrew "SVC" and "Error codes" (module 1, the kernel:
 ;;;; description << 9 | 1); ScarletNX's svc.c and sync.c, which port Eden's
@@ -81,13 +82,15 @@
 (defconstant wait-cv 3)          ; a condition variable's key WOBJ; WARG0 the mutex, WARG1 the tag
 (defconstant wait-addr 4)        ; WaitForAddress on the word WOBJ
 (defconstant wait-sync 5)        ; WaitSynchronization: WARG0 the handles, WARG1 how many
+(defconstant wait-request 6)     ; an IPC request parked (request-park): WOBJ a word of its service's
 
 (declaim (type (simple-array a64 (64)) *k-cpu*)
          (type (simple-array (unsigned-byte 64) (64)) *k-entry* *k-arg* *k-stack* *k-tls*)
          (type (simple-array (unsigned-byte 32) (64)) *k-handle*)
          (type (simple-array (signed-byte 32) (64)) *k-ideal*)
          (type (simple-array (unsigned-byte 8) (64)) *k-closed* *k-main*)
-         (type (unsigned-byte 8) *k-exit* *k-turn*))
+         (type (simple-array (unsigned-byte 8) (64)) *k-late*)
+         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked*))
 (defparameter *k-cpu* (let ((v (make-array 64))) (dotimes (i 64 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-arg* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -99,6 +102,8 @@
 (defparameter *k-main* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-exit* 0)        ; 1: the process asked to end (ExitProcess)
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
+(defparameter *k-late* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
+(defparameter *k-parked* 0)      ; 1: the SVC that runs now parked its request (request-park)
 
 ;;; ---- handles ---------------------------------------------------------------------------------
 
@@ -200,6 +205,44 @@
   (sync-thread-exited slot)
   (when (= slot *thr-current*) (setq *sched-switch* 1)))
 
+;;; ---- a request that waits in the kernel ------------------------------------------------------
+;;;
+;;; A service whose answer must wait for an event of its own (nvdrv's blocking syncpoint waits, in
+;;; an mle build) parks the request, as the console's server holds its reply: (request-park obj
+;;; timeout) blocks the calling thread with the kind WAIT-REQUEST on OBJ, a word of the service's,
+;;; for at most TIMEOUT microseconds (0: no deadline), and puts its pc back on the SVC. *K-PARKED* is
+;;; then 1, and the IPC area writes no reply. Whoever ends the wait calls (request-resume slot) (each
+;;; parked request: do-parked-requests); a deadline that passes does the same, and marks the thread
+;;; late (os-timeout). The thread then runs the SVC again: the request comes once more, and the
+;;; service answers it now, (request-late-p) telling whether its time ran out. The mark lives until
+;;; an SVC of the thread ends with no new park (os-call).
+
+(defun request-park (obj timeout)
+  "the calling thread's request waits for OBJ, at most TIMEOUT microseconds (0: no deadline); its SVC runs again"
+  (declare (type (unsigned-byte 64) obj timeout))
+  (let ((cpu (aref *k-cpu* *thr-current*)))
+    (setf (a64-pc cpu) (wrap 64 (- (a64-pc cpu) 4)))
+    (sched-block *thr-current* wait-request obj timeout)
+    (setq *k-parked* 1)
+    nil))
+
+(defun request-late-p ()
+  "T when the calling thread's parked request came again because its time ran out"
+  (= (aref *k-late* *thr-current*) 1))
+
+(defun request-resume (slot)
+  "the request parked by thread SLOT comes again"
+  (declare (type (unsigned-byte 32) slot))
+  (sched-resume slot))
+
+;; (do-parked-requests (slot obj) body...): BODY for each thread SLOT whose request is parked on OBJ
+(defmacro do-parked-requests ((slot obj) &body body)
+  `(dotimes (,slot thread-max)
+     (when (and (= (aref *thr-state* ,slot) thread-waiting) (= (aref *thr-wait* ,slot) wait-request))
+       (let ((,obj (aref *thr-wobj* ,slot)))
+         (declare (type (unsigned-byte 64) ,obj))
+         ,@body))))
+
 ;;; ---- the boot --------------------------------------------------------------------------------
 
 (defun kernel-reset ()
@@ -210,10 +253,10 @@
     (setf (aref *h-used* i) 0 (aref *h-slot* i) 0 (aref *h-kind* i) 0 (aref *h-serial* i) 0))
   (dotimes (i thread-max)
     (setf (aref *k-entry* i) 0 (aref *k-arg* i) 0 (aref *k-stack* i) 0 (aref *k-tls* i) 0
-          (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0))
+          (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0 (aref *k-late* i) 0))
   (event-reset)
   (shm-reset)
-  (setq *h-next* 1 *k-exit* 0 *k-turn* 0))
+  (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0))
 
 (defun kernel-boot (entry arg stack prio core)
   "the process's main thread, ready at ENTRY with ARG in X0, its handle in
@@ -275,7 +318,10 @@
   (declare (type (unsigned-byte 32) slot))
   (let* ((cpu (aref *k-cpu* slot)) (pc (a64-pc cpu)) (n (ldb (byte 16 5) (wr32 pc))))
     (setf (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4)))
+    (setq *k-parked* 0)
     (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
+      ;; a parked request's mark ends with the SVC that answered it
+      (when (= *k-parked* 0) (setf (aref *k-late* slot) 0))
       (cond ((= *k-exit* 1) sched-stop-exit)
             ((= r 1) sched-stop-syscall-todo)
             ((= r 2) sched-stop-syscall-unknown)
@@ -310,6 +356,9 @@
           ((= kind wait-sync)
            (setf (aref (a64-x (aref *k-cpu* slot)) 1) #xFFFFFFFF)
            (sched-wake slot rc-timed-out))
+          ((= kind wait-request)
+           (setf (aref *k-late* slot) 1)
+           (request-resume slot))
           (t (sched-wake slot rc-timed-out)))))
 
 (defun os-pick ()

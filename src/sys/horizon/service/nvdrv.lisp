@@ -45,11 +45,22 @@
 ;;;; increment the CPU makes, and at each services tick (a wait that a
 ;;;; CPU write ends, or the 2 s that end any wait).
 ;;;;
-;;;; Not done: a wait that blocks. SYNCPT_WAIT, SYNCPT_WAITEX and
-;;;; EVENT_WAIT with a timeout block the thread in ScarletNX until the
-;;;; value or the time comes; here the GPU runs first, and a value still
-;;;; not reached is answered Timeout at once (counted, said once). An IPC
-;;;; request has no way yet to wait in the kernel and be answered later.
+;;;; A wait that blocks: SYNCPT_WAIT, SYNCPT_WAITEX and EVENT_WAIT with a
+;;;; timeout (in ms; one past 2^31 has none) block the thread in ScarletNX
+;;;; until the value or the time comes. Here the GPU runs first; for a
+;;;; value still not reached the mode decides (the nv-short-wait switch,
+;;;; the maintainer's answer to question C2):
+;;;;
+;;;;   * mle (the switch off): the request parks in the kernel (its
+;;;;     request-park), on the syncpoint and the value, with the timeout as
+;;;;     its deadline. Each check of the armed slots (after each run of the
+;;;;     GPU, after each increment of the CPU) lets the requests whose value
+;;;;     is reached come again; a deadline that passes does too. The request
+;;;;     that comes again is answered: Success with the value, or Timeout
+;;;;     when its time ran out first (counted, *NV-LATE-WAITS*).
+;;;;   * hle (the switch on): Timeout at once (counted, *NV-SHORT-WAITS*,
+;;;;     said once).
+;;;;
 ;;;; The Ounce's devices (nvhost-tsg-gpu, the GPU channel's open and user
 ;;;; syncpoint) and the host1x channels (nvhost-nvdec, nvhost-vic) are
 ;;;; not here: they open as other paths.
@@ -71,7 +82,7 @@
          (type (simple-array u32 (256)) *nvf-chan*)
          (type (simple-array u64 (256)) *nvf-user* *nvev-reg* *nvev-armed*)
          (type (simple-array u32 (16384)) *nvev-id* *nvev-thresh*)
-         (type u64 *nv-short-waits*))
+         (type u64 *nv-short-waits* *nv-parked-waits* *nv-late-waits*))
 (defparameter *nvf-dev* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *nvf-chan* (make-array 256 :element-type 'u32 :initial-element 0))     ; a GPU fd's channel
 (defparameter *nvf-user* (make-array 256 :element-type 'u64 :initial-element 0))
@@ -79,7 +90,9 @@
 (defparameter *nvev-thresh* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-reg* (make-array 256 :element-type 'u64 :initial-element 0))     ; a ctrl fd's slots registered
 (defparameter *nvev-armed* (make-array 256 :element-type 'u64 :initial-element 0))
-(defparameter *nv-short-waits* 0)       ; blocking waits answered Timeout at once
+(defparameter *nv-short-waits* 0)       ; blocking waits answered Timeout at once (hle)
+(defparameter *nv-parked-waits* 0)      ; blocking waits parked in the kernel (mle)
+(defparameter *nv-late-waits* 0)        ; of them, waits whose time ran out first: Timeout (mle)
 
 (defmacro nvev (fd slot) `(+ (* ,fd nv-slots) (logand ,slot 63)))
 (defmacro nvev-event (fd slot) `(+ +ev-nv-ctrl+ (nvev ,fd ,slot)))          ; the kernel event of a ctrl fd's slot
@@ -87,8 +100,15 @@
 
 ;;; ---- the ctrl slots' waits on the GPU's syncpoints --------------------------------------------------------------
 
+(defconstant +nv-park-tag+ 1)           ; the top byte of a parked wait's word: nvdrv's syncpoint wait
+
+(defmacro nv-park-word (id thresh)
+  "the word a blocking wait parks on: the tag, the syncpoint's id, the value"
+  `(logior (ash +nv-park-tag+ 56) (ash ,id 32) ,thresh))
+
 (defun nv-events-check ()
-  "the armed slots whose value is reached: signaled and disarmed"
+  "the armed slots whose value is reached: signaled and disarmed; in an mle build, the parked waits whose value
+   is reached come again"
   (dotimes (fd nv-fds)
     (when (/= (aref *nvev-armed* fd) 0)
       (dotimes (s nv-slots)
@@ -96,6 +116,11 @@
                    (maxwell-syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
           (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 s))))
           (event-signal (nvev-event fd s))))))
+  (build-case (:nv-short-wait nil)
+              (t (do-parked-requests (slot w)
+                   (when (and (= (ash w -56) +nv-park-tag+)
+                              (maxwell-syncpt-reached-p (ldb (byte 24 32) w) (ldb (byte 32 0) w)))
+                     (request-resume slot)))))
   nil)
 
 ;;; ---- the GPU (src/isa/maxwell) on the system's clock -----------------------------------------
@@ -130,12 +155,23 @@
     (event-clear (nvev-event fd slot)))
   nil)
 
-(defun nv-short-wait ()
-  "a wait that would block: answered Timeout, counted, said once"
-  (setq *nv-short-waits* (+ *nv-short-waits* 1))
-  (when (nv-say-once 6)
-    (say 0 "nvdrv: a syncpoint wait with a timeout is answered Timeout at once: the kit cannot block an IPC request"))
-  nv-timeout)
+(defun nv-blocking-wait (id thresh timeout)
+  "a wait for syncpoint ID to reach THRESH that is not reached now, with TIMEOUT ms (past 2^31: none) -> the
+   NvResult. hle: Timeout at once, counted, said once. mle: the request parks until the value or the time comes;
+   when it comes again, its time ran out: Timeout, counted"
+  (declare (type u32 id thresh timeout) (ignorable id thresh timeout))
+  (build-case
+   (:nv-short-wait
+    (setq *nv-short-waits* (+ *nv-short-waits* 1))
+    (when (nv-say-once 6)
+      (say 0 "nvdrv: a syncpoint wait with a timeout is answered Timeout at once (hle)"))
+    nv-timeout)
+   (t
+    (if (request-late-p)
+        (progn (setq *nv-late-waits* (+ *nv-late-waits* 1)) nv-timeout)
+        (progn (setq *nv-parked-waits* (+ *nv-parked-waits* 1))
+               (request-park (nv-park-word id thresh) (if (logbitp 31 timeout) 0 (* (the u64 timeout) 1000)))
+               nv-ok)))))
 
 (defun ctrl-event-wait (fd async)
   (declare (type u32 fd) (type u8 async))
@@ -144,7 +180,7 @@
     (when (and (/= timeout 0) (not (maxwell-syncpt-reached-p id thresh))) (nv-gpu-run))
     (cond ((maxwell-syncpt-reached-p id thresh) (sd32 12 (maxwell-syncpt-read id)) nv-ok)
           ((= timeout 0) nv-timeout)
-          ((= async 0) (nv-short-wait))
+          ((= async 0) (nv-blocking-wait id thresh timeout))
           (t (let ((i (nvev fd slot)))
                (declare (type u32 i))
                (when (logbitp slot (aref *nvev-reg* fd))
@@ -172,7 +208,7 @@
            (when (and (/= (d32 8) 0) (not (maxwell-syncpt-reached-p id (d32 4)))) (nv-gpu-run))
            (let ((r (cond ((maxwell-syncpt-reached-p id (d32 4)) nv-ok)
                           ((= (d32 8) 0) nv-timeout)
-                          (t (nv-short-wait)))))
+                          (t (nv-blocking-wait id (d32 4) (d32 8))))))
              (declare (type u32 r))
              (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
@@ -330,8 +366,10 @@
                       ((= dev dev-gpu)
                        (ioctl-gpu fd cmd n (if (= extra-out 0) extra 0) (if (= extra-out 0) extra-size 0)))
                       (t (nv-unknown-ioctl cmd))))
-        (when (/= out 0) (dotimes (i nout) (ww8 (+ out i) (aref *nv-d* i))))
-        (when (and (= extra-out 1) (/= extra 0) (or (= dev dev-as) (= dev dev-ctrlgpu) (= dev dev-gpu)))
+        ;; a parked request writes nothing: it comes again
+        (when (and (/= out 0) (= *k-parked* 0)) (dotimes (i nout) (ww8 (+ out i) (aref *nv-d* i))))
+        (when (and (= extra-out 1) (= *k-parked* 0) (/= extra 0)
+                   (or (= dev dev-as) (= dev dev-ctrlgpu) (= dev dev-gpu)))
           (dotimes (i (min extra-size *nv-x-len*)) (ww8 (+ extra i) (d8 (+ *nv-x-off* i)))))
         r)))
 
@@ -371,7 +409,7 @@
 (defun nvdrv-reset ()
   (dotimes (fd nv-fds)
     (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0))
-  (setq *nv-said* 0 *nv-short-waits* 0)
+  (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0)
   (maxwell-reset)
   (nvmem-reset)
   nil)

@@ -1,7 +1,9 @@
 ;; nvdrv (src/sys/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
 ;; tests/nvdrv_service.c at 6954af42 ([SCARLETNX]): each "ok" line checks what ScarletNX's test checks there, named
 ;; by its function. Where ScarletNX's test has stand-ins for the GPU, the channels of src/isa/maxwell run here, and
-;; the lines say what they did. Then a blocking wait (answered Timeout at once here) and the syncpoint limit.
+;; the lines say what they did. Then the blocking waits and the syncpoint limit. In an mle build (horizon_nvdrv, no
+;; build model) a blocking wait parks the request in the kernel; in an hle build (horizon_nvdrv_hle, hlebuild.lisp
+;; first) it is answered Timeout at once.
 (in-package :sys.horizon.ipc)
 
 (defconstant +in+ (+ +buf+ #x1000))
@@ -311,9 +313,51 @@
 (defun sync-wait (id th to) (clear-in 16) (put 0 id) (put 4 th) (put 8 to) (ctl *ctrl* #xC0100019 16))
 (check "SYNCPT_WAITEX reached: the value back at 12" (list (sync-wait 40 4 100) (got 12)) '(0 4))
 (check "not reached, no time: Timeout" (sync-wait 40 5 0) 5)
-(check "not reached with a timeout: Timeout at once, counted"
-       (list (sync-wait 40 5 100) sys.horizon.service::*nv-short-waits*)
-       '(5 1))
+;; the request as thread 0's SVC sends it, at 0x10000: os-call moved the pc past it and cleared the mark
+(defun cpu0 () (aref sys.horizon.kernel:*k-cpu* 0))
+(defun send-wait (cmd id th to)
+  "the ctrl wait CMD sent, its reply not read"
+  (clear-in 16) (put 0 id) (put 4 th) (put 8 to) (bfill +out+ 16 #xCC)
+  (request 4 1 (list *ctrl* cmd) :x (list (list 0 0 0)) :a (list (list +in+ 16)) :b (list (list +out+ 16)))
+  (setf (isa.a64:a64-pc (cpu0)) #x10004)
+  (ipc-request *nv* +msg+ +msg-size+))
+(defun parked () (list (= (aref sched::*thr-state* 0) sched::thread-waiting)
+                       (= (aref sched::*thr-wait* 0) sys.horizon.kernel:wait-request)
+                       (isa.a64:a64-pc (cpu0))))
+(defun deadline ()
+  (let ((d (aref sched::*thr-deadline* 0))) (if (= d sched::no-deadline) :none (- d (sched::clock-now)))))
+(if (build-has :nv-short-wait)
+    (check "not reached with a timeout: Timeout at once, counted"
+           (list (sync-wait 40 5 100) sys.horizon.service::*nv-short-waits*)
+           '(5 1))
+    (progn
+      (check "not reached with a timeout of 100 ms: the request parks, with no reply, the pc back on the SVC"
+             (list (send-wait #xC0100019 40 5 100) (got 12) (logand (wr32 +msg+) #xFFFF) (parked) (deadline)
+                   sys.horizon.service::*nv-parked-waits*)
+             '(0 #xCCCCCCCC 4 (t t #x10000) 100000 1))
+      (setq *thr-current* 1)
+      (check "another thread's increment reaches the value: thread 0 runs again, to send the request again"
+             (list (incr *ctrl* 40) (aref sched::*thr-state* 0) (isa.a64:a64-pc (cpu0)))
+             (list 0 sched::thread-ready #x10000))
+      (setq *thr-current* 0)
+      (check "the request again: Success, the value back" (list (sync-wait 40 5 100) (got 12)) '(0 5))
+      (check "a wait for 9, 1 ms: parked" (list (send-wait #xC0100019 40 9 1) (parked) (deadline))
+             '(0 (t t #x10000) 1000))
+      (sched::sched-expire (+ (sched::clock-now) 1000))
+      (check "its deadline passes: thread 0 runs again, late"
+             (list (aref sched::*thr-state* 0) (aref sys.horizon.kernel:*k-late* 0))
+             (list sched::thread-ready 1))
+      (check "the request again: Timeout, counted"
+             (list (sync-wait 40 9 1) (got 12) sys.horizon.service::*nv-late-waits*) '(5 5 1))
+      (setf (aref sys.horizon.kernel:*k-late* 0) 0)        ; os-call clears the mark when the SVC ends
+      (check "EVENT_WAIT with no limit (timeout -1) parks with no deadline"
+             (list (send-wait #xC010001D 40 6 #xFFFFFFFF) (parked) (deadline)) '(0 (t t #x10000) :none))
+      (setq *thr-current* 1)
+      (check "the increment to 6 lets it come again" (list (incr *ctrl* 40) (aref sched::*thr-state* 0))
+             (list 0 sched::thread-ready))
+      (setq *thr-current* 0)
+      (check "EVENT_WAIT again: Success, the value at 12" (list (ev-wait *ctrl* 40 6 #xFFFFFFFF 0) (got 12)) '(0 6))
+      (check "no wait was answered Timeout at once" sys.horizon.service::*nv-short-waits* 0)))
 (defparameter *taken* (loop for i from 0 below 120
                             for fd = (first (nv-open "/dev/nvhost-gpu"))
                             collect (progn (clear-in 32) (io fd #xC020481A 32) (got 12))))

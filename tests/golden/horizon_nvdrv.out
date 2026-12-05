@@ -97,8 +97,16 @@ ok: Close and an ioctl of an fd not open answer 8
 ---- waits, the syncpoint limit
 ok: SYNCPT_WAITEX reached: the value back at 12
 ok: not reached, no time: Timeout
-nvdrv: a syncpoint wait with a timeout is answered Timeout at once: the kit cannot block an IPC request
-ok: not reached with a timeout: Timeout at once, counted
+ok: not reached with a timeout of 100 ms: the request parks, with no reply, the pc back on the SVC
+ok: another thread's increment reaches the value: thread 0 runs again, to send the request again
+ok: the request again: Success, the value back
+ok: a wait for 9, 1 ms: parked
+ok: its deadline passes: thread 0 runs again, late
+ok: the request again: Timeout, counted
+ok: EVENT_WAIT with no limit (timeout -1) parks with no deadline
+ok: the increment to 6 lets it come again
+ok: EVENT_WAIT again: Success, the value at 12
+ok: no wait was answered Timeout at once
 maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
 ok: each channel its own syncpoint, 20 to 127, then none
 [exit 0]

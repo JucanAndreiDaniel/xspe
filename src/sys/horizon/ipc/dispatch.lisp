@@ -25,7 +25,9 @@
 ;;;;     port is any service's name, not "sm:" alone. Not checked yet: that
 ;;;;     the name's pages are mapped (InvalidPointer).
 ;;;;   * SendSyncRequest (0x21): the request in the thread's TLS, its first
-;;;;     0x100 bytes, served at once on the calling thread.
+;;;;     0x100 bytes, served at once on the calling thread. A service may
+;;;;     park it (the kernel's request-park): no reply is written, and the
+;;;;     SVC runs again when the wait ends.
 ;;;;   * CloseHandle closes a session (the kernel's, object.lisp).
 
 (in-package :sys.horizon.ipc)
