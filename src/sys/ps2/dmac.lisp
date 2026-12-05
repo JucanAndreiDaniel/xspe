@@ -173,16 +173,18 @@
    and its CIS is set; the toIPU channel goes on as the IPU takes its quadwords"
   (declare (type (unsigned-byte 8) ch))
   (when (and (dma-enabled-p) (not (logbitp ch *dma-busy*)) (not (and (= ch 2) (path3-masked-p))))
-    (if (= ch 4)
-        ;; toIPU moves a quadword at a time, as the IPU's input FIFO takes them, and ends there (ipu.lisp)
-        (ipu-dma-start)
-        (progn
+    (cond
+      ;; toIPU moves a quadword at a time, as the IPU's input FIFO takes them, and fromIPU as the IPU has output;
+      ;; each ends there (ipu.lisp)
+      ((= ch 4) (ipu-dma-start))
+      ((= ch 3) (ipu-dma-out-start))
+      (t (progn
           (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
           (dma-run ch)
           (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
           (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
           (setf (d-stat) (logior (d-stat) (ash 1 ch)))
-          (dmac-cpcond0))))
+          (dmac-cpcond0)))))
   nil)
 
 (defun dmac-kick-all ()

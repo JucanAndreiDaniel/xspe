@@ -33,6 +33,19 @@
 ;;;;
 ;;;; Commands described so far:
 ;;;;   0 BCLR   clears the input FIFO and the buffer, BP = option's bits 0-6
+;;;;   2 BDEC   skips option's bits 0-5 of bits, then decodes one macroblock:
+;;;;            an intra one (option's bit 27; its six blocks, each a DC
+;;;;            difference and its coefficients) or a coded one (a coded
+;;;;            block pattern, then the blocks it names). Bits 16-20 are
+;;;;            the quantiser step, 26 resets the DC predictors, 25 is
+;;;;            field DCT. The coefficients are dequantised with SETIQ's
+;;;;            matrices, the blocks go through the inverse DCT, and the
+;;;;            macroblock leaves as 384 16-bit samples (Y 16 x 16, Cb, Cr:
+;;;;            48 quadwords) by DMA channel 3: an intra one's as 0-255, a
+;;;;            coded one's signed. It waits for that channel to be started
+;;;;            with room. After the macroblock, at a byte of zeros, it
+;;;;            looks for a start code: IPU_CTRL's SCD at 000001h, ECD at
+;;;;            another value
 ;;;;   3 VDEC   skips option's bits 0-5 of bits, then decodes one variable
 ;;;;            length code of the table option's bits 26-27 name: 0 the
 ;;;;            macroblock address increment, 1 the macroblock type (of
@@ -56,8 +69,18 @@
 ;;;; B.11), a row for a code: its length, its bits, its value; each was
 ;;;; checked against [PCSX2] mpeg2_vlc.h's tables (MBA, MB_I, MB_P, MB_B,
 ;;;; MV_4, MV_10, DMV_2).
-;;;; Not described yet: IDEC, BDEC, CSC, PACK, the output FIFO and DMA
-;;;; channel 3; the time a command takes.
+;;;; BDEC is [PCSX2] IPU.cpp's ipuBDEC and IPU_MultiISA.cpp's mpeg2_slice,
+;;;; slice_intra_DCT, slice_non_intra_DCT, get_intra_block,
+;;;; get_non_intra_block, the DC differences and IDCT_Block, whose integer
+;;;; steps are kept so that a block's samples are the same; as there, a
+;;;; block has no mismatch control (ISO/IEC 13818-2 7.4.4), and a coded
+;;;; block always goes through the whole inverse DCT. The coefficients'
+;;;; tables are mpeg2_vlc.h's (DCT's, DCtable's, CBP_7 and CBP_9), a row for
+;;;; each code once: they are Annex B's B.12 to B.15 and B.9.
+;;;; The output goes to memory by DMA channel 3 as the channel has room
+;;;; (IPU_CTRL's OFC says the quadwords waiting, 8 at the most); the EE's
+;;;; own read of the output FIFO's port (10007000h) is not described.
+;;;; Not described yet: IDEC, CSC, PACK; the time a command takes.
 
 (in-package :sys.ps2)
 
@@ -94,7 +117,9 @@
 (defun ipu-reset ()
   "the unit as the machine starts it"
   (setq *ipu-ctrl* 0 *ipu-cmd* #xFFFFFFFF *ipu-data* 0 *ipu-th* 0 *ipu-ifc* 0 *ipu-fifo-at* 0 *ipu-fp* 0 *ipu-bp* 0
-        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-end* 0 *ipu-said* 0 *ipu-pos* 0)
+        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-end* 0 *ipu-said* 0 *ipu-pos* 0
+        *ipu-step* 0 *ipu-block* 0 *ipu-coef* 0 *ipu-blk-on* 0 *ipu-cbp* 0 *ipu-qs* 0 *ipu-out-n* 0 *ipu-out-at* 0)
+  (dotimes (k 3) (setf (aref *ipu-dc* k) 0))
   (dotimes (k 64) (setf (aref *ipu-iq* k) 0 (aref *ipu-niq* k) 0))
   (dotimes (k 32) (setf (aref *ipu-vq* k) 0))
   nil)
@@ -321,6 +346,314 @@
              ((not (logbitp 30 bits)) (ipu-advance 2) #x20001)
              (t (ipu-advance 2) #xFFFFFFFF))))))
 
+;;; ---- BDEC: a macroblock -----------------------------------------------------------------------
+
+(declaim (type (simple-array (unsigned-byte 8) (452)) *ipu-b14*)
+         (type (simple-array (unsigned-byte 8) (492)) *ipu-b15*)
+         (type (simple-array (unsigned-byte 8) (192)) *ipu-cbp-codes*)
+         (type (simple-array (unsigned-byte 16) (36)) *ipu-dc-luma* *ipu-dc-chroma*)
+         (type (simple-array (unsigned-byte 8) (64)) *ipu-zigzag* *ipu-alternate*)
+         (type (simple-array (unsigned-byte 8) (32)) *ipu-nonlinear*)
+         (type (simple-array (signed-byte 32) (64)) *ipu-blk*)
+         (type (simple-array (signed-byte 32) (3)) *ipu-dc*)
+         (type (simple-array (unsigned-byte 16) (384)) *ipu-mb*)
+         (type (unsigned-byte 32) *ipu-step* *ipu-block* *ipu-coef* *ipu-blk-on* *ipu-cbp* *ipu-qs* *ipu-out-n*
+               *ipu-out-at*))
+;; B.14, the DCT coefficients' codes: length, bits, run, level; run 64 is the end of block, 65 the escape
+(defparameter *ipu-b14*
+  (make-array 452 :element-type '(unsigned-byte 8) :initial-contents
+              '(2 2 64 0  2 3 0 1  3 3 1 1  4 4 0 2  4 5 2 1  5 5 0 3  5 6 4 1  5 7 3 1  6 1 65 0  6 4 7 1
+                6 5 6 1  6 6 1 2  6 7 5 1  7 4 2 2  7 5 9 1  7 6 0 4  7 7 8 1  8 32 13 1  8 33 0 6  8 34 12 1
+                8 35 11 1  8 36 3 2  8 37 1 3  8 38 0 5  8 39 10 1  10 8 16 1  10 9 5 2  10 10 0 7  10 11 2 3
+                10 12 1 4  10 13 15 1  10 14 14 1  10 15 4 2  12 16 0 11  12 17 8 2  12 18 4 3  12 19 0 10
+                12 20 2 4  12 21 7 2  12 22 21 1  12 23 20 1  12 24 0 9  12 25 19 1  12 26 18 1  12 27 1 5
+                12 28 3 3  12 29 0 8  12 30 6 2  12 31 17 1  13 16 10 2  13 17 9 2  13 18 5 3  13 19 3 4
+                13 20 2 5  13 21 1 7  13 22 1 6  13 23 0 15  13 24 0 14  13 25 0 13  13 26 0 12  13 27 26 1
+                13 28 25 1  13 29 24 1  13 30 23 1  13 31 22 1  14 16 0 31  14 17 0 30  14 18 0 29  14 19 0 28
+                14 20 0 27  14 21 0 26  14 22 0 25  14 23 0 24  14 24 0 23  14 25 0 22  14 26 0 21  14 27 0 20
+                14 28 0 19  14 29 0 18  14 30 0 17  14 31 0 16  15 16 0 40  15 17 0 39  15 18 0 38  15 19 0 37
+                15 20 0 36  15 21 0 35  15 22 0 34  15 23 0 33  15 24 0 32  15 25 1 14  15 26 1 13  15 27 1 12
+                15 28 1 11  15 29 1 10  15 30 1 9  15 31 1 8  16 16 1 18  16 17 1 17  16 18 1 16  16 19 1 15
+                16 20 6 3  16 21 16 2  16 22 15 2  16 23 14 2  16 24 13 2  16 25 12 2  16 26 11 2  16 27 31 1
+                16 28 30 1  16 29 29 1  16 30 28 1  16 31 27 1)))
+;; B.15, an intra block's with IPU_CTRL's IVF
+(defparameter *ipu-b15*
+  (make-array 492 :element-type '(unsigned-byte 8) :initial-contents
+              '(2 2 0 1  3 2 1 1  3 6 0 2  4 6 64 0  4 7 0 3  5 5 2 1  5 6 1 2  5 7 3 1  5 28 0 4  5 29 0 5
+                6 1 65 0  6 4 0 7  6 5 0 6  6 6 4 1  6 7 5 1  7 4 7 1  7 5 8 1  7 6 6 1  7 7 2 2  7 120 9 1
+                7 121 1 3  7 122 10 1  7 123 0 8  7 124 0 9  8 32 1 5  8 33 11 1  8 34 0 11  8 35 0 10  8 36 13 1
+                8 37 12 1  8 38 3 2  8 39 1 4  8 250 0 12  8 251 0 13  8 252 2 3  8 253 4 2  8 254 0 14
+                8 255 0 15  9 4 5 2  9 5 14 1  9 7 15 1  10 12 2 4  10 13 16 1  12 16 0 11  12 17 8 2  12 18 4 3
+                12 19 0 10  12 20 2 4  12 21 7 2  12 22 21 1  12 23 20 1  12 24 0 9  12 25 19 1  12 26 18 1
+                12 27 1 5  12 28 3 3  12 29 0 8  12 30 6 2  12 31 17 1  13 16 10 2  13 17 9 2  13 18 5 3
+                13 19 3 4  13 20 2 5  13 21 1 7  13 22 1 6  13 23 0 15  13 24 0 14  13 25 0 13  13 26 0 12
+                13 27 26 1  13 28 25 1  13 29 24 1  13 30 23 1  13 31 22 1  14 16 0 31  14 17 0 30  14 18 0 29
+                14 19 0 28  14 20 0 27  14 21 0 26  14 22 0 25  14 23 0 24  14 24 0 23  14 25 0 22  14 26 0 21
+                14 27 0 20  14 28 0 19  14 29 0 18  14 30 0 17  14 31 0 16  15 16 0 40  15 17 0 39  15 18 0 38
+                15 19 0 37  15 20 0 36  15 21 0 35  15 22 0 34  15 23 0 33  15 24 0 32  15 25 1 14  15 26 1 13
+                15 27 1 12  15 28 1 11  15 29 1 10  15 30 1 9  15 31 1 8  16 16 1 18  16 17 1 17  16 18 1 16
+                16 19 1 15  16 20 6 3  16 21 16 2  16 22 15 2  16 23 14 2  16 24 13 2  16 25 12 2  16 26 11 2
+                16 27 31 1  16 28 30 1  16 29 29 1  16 30 28 1  16 31 27 1)))
+;; B.9, the coded block pattern: length, bits, the pattern (bit 5 the first luminance block ... bit 0 Cr)
+(defparameter *ipu-cbp-codes*
+  (make-array 192 :element-type '(unsigned-byte 8) :initial-contents
+              '(3 7 60  4 10 32  4 11 16  4 12 8  4 13 4  5 8 62  5 9 2  5 10 61  5 11 1  5 12 56  5 13 52
+                5 14 44  5 15 28  5 16 40  5 17 20  5 18 48  5 19 12  6 12 63  6 13 3  6 14 36  6 15 24  7 16 34
+                7 17 18  7 18 10  7 19 6  7 20 33  7 21 17  7 22 9  7 23 5  8 4 58  8 5 54  8 6 46  8 7 30  8 8 57
+                8 9 53  8 10 45  8 11 29  8 12 38  8 13 26  8 14 37  8 15 25  8 16 43  8 17 23  8 18 51  8 19 15
+                8 20 42  8 21 22  8 22 50  8 23 14  8 24 41  8 25 21  8 26 49  8 27 13  8 28 35  8 29 19  8 30 11
+                8 31 7  9 1 0  9 2 39  9 3 27  9 4 59  9 5 55  9 6 47  9 7 31)))
+;; B.12 and B.13, the size of a DC difference: length, bits, size
+(defparameter *ipu-dc-luma*
+  (make-array 36 :element-type '(unsigned-byte 16) :initial-contents
+              '(2 0 1  2 1 2  3 4 0  3 5 3  3 6 4  4 14 5  5 30 6  6 62 7  7 126 8  8 254 9  9 510 10  9 511 11)))
+(defparameter *ipu-dc-chroma*
+  (make-array 36 :element-type '(unsigned-byte 16) :initial-contents
+              '(2 0 0  2 1 1  2 2 2  3 6 3  4 14 4  5 30 5  6 62 6  7 126 7  8 254 8  9 510 9  10 1022 10  10 1023 11)))
+;; the place in a block, row by row, of the coefficient the stream gives at each place of the scan
+(defparameter *ipu-zigzag*
+  (make-array 64 :element-type '(unsigned-byte 8) :initial-contents
+              '(0 1 8 16 9 2 3 10 17 24 32 25 18 11 4 5 12 19 26 33 40 48 41 34 27 20 13 6 7 14 21 28
+                35 42 49 56 57 50 43 36 29 22 15 23 30 37 44 51 58 59 52 45 38 31 39 46 53 60 61 54 47 55 62 63)))
+(defparameter *ipu-alternate*
+  (make-array 64 :element-type '(unsigned-byte 8) :initial-contents
+              '(0 8 16 24 1 9 2 10 17 25 32 40 48 56 57 49 41 33 26 18 3 11 4 12 19 27 34 42 50 58 35 43
+                51 59 20 28 5 13 6 14 21 29 36 44 52 60 37 45 53 61 22 30 7 15 23 31 38 46 54 62 39 47 55 63)))
+;; the quantiser scale of a step with IPU_CTRL's QST (ISO/IEC 13818-2 table 7-6)
+(defparameter *ipu-nonlinear*
+  (make-array 32 :element-type '(unsigned-byte 8) :initial-contents
+              '(0 1 2 3 4 5 6 7 8 10 12 14 16 18 20 22 24 28 32 36 40 44 48 52 56 64 72 80 88 96 104 112)))
+(defparameter *ipu-blk* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))  ; a block, row by row
+(defparameter *ipu-dc* (make-array 3 :element-type '(signed-byte 32) :initial-element 0))    ; the DC predictors
+(defparameter *ipu-mb* (make-array 384 :element-type '(unsigned-byte 16) :initial-element 0)) ; Y 16 x 16, Cb, Cr
+(defparameter *ipu-step* 0)             ; where BDEC is: 0 the stream, 1 the channel, 2 the blocks, 3 the output,
+                                        ; 4 the start code, 5 IPU_TOP's bits
+(defparameter *ipu-block* 0)            ; the block it is at, 0-5; 6 after the last
+(defparameter *ipu-coef* 0)             ; the place in the scan it is at
+(defparameter *ipu-blk-on* 0)           ; the block is begun (its DC, or cleared): 1; a coded macroblock's pattern
+                                        ; is read: bit 1
+(defparameter *ipu-cbp* 0)              ; the coded block pattern
+(defparameter *ipu-qs* 0)               ; the quantiser scale
+(defparameter *ipu-out-n* 0)            ; quadwords of *IPU-MB* still to leave
+(defparameter *ipu-out-at* 0)           ; the next one
+
+(defmacro ipu-idct-pass (b at step round shift late)
+  "one pass of [PCSX2] IDCT_Block over the eight values of block B at AT, AT + STEP, ...: back in their places,
+   each kept in 16 bits as there. ROUND and SHIFT are the pass's; LATE is the column pass's form of the odd part.
+   A row whose values after the first are all 0 is the first times 8 (the row pass alone, SHIFT -8)"
+  `(let ((x0 (aref ,b ,at)) (x1 (aref ,b (+ ,at ,step))) (x2 (aref ,b (+ ,at (* 2 ,step))))
+         (x3 (aref ,b (+ ,at (* 3 ,step)))) (x4 (aref ,b (+ ,at (* 4 ,step)))) (x5 (aref ,b (+ ,at (* 5 ,step))))
+         (x6 (aref ,b (+ ,at (* 6 ,step)))) (x7 (aref ,b (+ ,at (* 7 ,step)))))
+     (declare (type (signed-byte 32) x0 x1 x2 x3 x4 x5 x6 x7))
+     (if ,(if late nil '(= (logior x1 x2 x3 x4 x5 x6 x7) 0))
+         (dotimes (k 8) (setf (aref ,b (+ ,at (* k ,step))) (sext 16 (wrap 16 (ash x0 3)))))
+         (let* ((d0 (+ (ash x0 11) ,round)) (d2 (ash x4 11))
+                (t0 (+ d0 d2)) (t1 (- d0 d2))
+                (m (* 1108 (+ x6 x2))) (t2 (+ m (* (- 2676 1108) x2))) (t3 (- m (* (+ 2676 1108) x6)))
+                (a0 (+ t0 t2)) (a1 (+ t1 t3)) (a2 (- t1 t3)) (a3 (- t0 t2))
+                (n (* 565 (+ x7 x1))) (u0 (+ n (* (- 2841 565) x1))) (u1 (- n (* (+ 2841 565) x7)))
+                (o (* 2408 (+ x3 x5))) (u2 (+ o (* (- 1609 2408) x5))) (u3 (- o (* (+ 1609 2408) x3)))
+                (b0 (+ u0 u2)) (b3 (+ u1 u3))
+                (v0 ,(if late '(ash (- u0 u2) -8) '(- u0 u2))) (v1 ,(if late '(ash (- u1 u3) -8) '(- u1 u3)))
+                (b1 ,(if late '(* (+ v0 v1) 181) '(ash (* (+ v0 v1) 181) -8)))
+                (b2 ,(if late '(* (- v0 v1) 181) '(ash (* (- v0 v1) 181) -8))))
+           (declare (type (signed-byte 64) d0 d2 t0 t1 m t2 t3 a0 a1 a2 a3 n u0 u1 o u2 u3 b0 b3 v0 v1 b1 b2))
+           (setf (aref ,b ,at) (sext 16 (wrap 16 (ash (+ a0 b0) ,shift)))
+                 (aref ,b (+ ,at ,step)) (sext 16 (wrap 16 (ash (+ a1 b1) ,shift)))
+                 (aref ,b (+ ,at (* 2 ,step))) (sext 16 (wrap 16 (ash (+ a2 b2) ,shift)))
+                 (aref ,b (+ ,at (* 3 ,step))) (sext 16 (wrap 16 (ash (+ a3 b3) ,shift)))
+                 (aref ,b (+ ,at (* 4 ,step))) (sext 16 (wrap 16 (ash (- a3 b3) ,shift)))
+                 (aref ,b (+ ,at (* 5 ,step))) (sext 16 (wrap 16 (ash (- a2 b2) ,shift)))
+                 (aref ,b (+ ,at (* 6 ,step))) (sext 16 (wrap 16 (ash (- a1 b1) ,shift)))
+                 (aref ,b (+ ,at (* 7 ,step))) (sext 16 (wrap 16 (ash (- a0 b0) ,shift))))))))
+
+(defun ipu-idct ()
+  "the inverse DCT of *IPU-BLK* in place, [PCSX2] IDCT_Block's steps: its rows, then its columns"
+  (dotimes (r 8) (ipu-idct-pass *ipu-blk* (* 8 r) 1 128 -8 nil))
+  (dotimes (c 8) (ipu-idct-pass *ipu-blk* c 8 65536 -17 t))
+  nil)
+
+(defun ipu-block-out (intra)
+  "the block decoded, through the inverse DCT, into its place of the macroblock: block 0-3 a quarter of Y (with
+   field DCT, option's bit 25, every other row), 4 Cb, 5 Cr; an intra block's samples kept in 0-255"
+  (declare (type (unsigned-byte 32) intra))
+  (ipu-idct)
+  (let* ((k *ipu-block*) (field (ldb (byte 1 25) *ipu-cmd*))
+         (base (cond ((= k 4) 256) ((= k 5) 320)
+                     ((= field 1) (+ (* 16 (ash k -1)) (* 8 (logand k 1))))
+                     (t (+ (* 128 (ash k -1)) (* 8 (logand k 1))))))
+         (stride (cond ((>= k 4) 8) ((= field 1) 32) (t 16))))
+    (declare (type (unsigned-byte 32) k field base stride))
+    (dotimes (y 8)
+      (dotimes (x 8)
+        (let ((v (aref *ipu-blk* (+ (* 8 y) x))))
+          (declare (type (signed-byte 32) v))
+          (setf (aref *ipu-mb* (+ base (* stride y) x))
+                (if (= intra 1) (max 0 (min 255 v)) (wrap 16 v)))))))
+  nil)
+
+(defun ipu-dc-diff (chroma)
+  "a DC difference at the position (32 bits in the buffer): its size's code, then its bits"
+  (declare (type (unsigned-byte 32) chroma))
+  (let ((bits (ipu-bits32)) (size 0) (len 0))
+    (declare (type (unsigned-byte 32) bits size len))
+    (dotimes (r 12)
+      (let ((l (if (= chroma 1) (aref *ipu-dc-chroma* (* 3 r)) (aref *ipu-dc-luma* (* 3 r))))
+            (c (if (= chroma 1) (aref *ipu-dc-chroma* (+ (* 3 r) 1)) (aref *ipu-dc-luma* (+ (* 3 r) 1)))))
+        (declare (type (unsigned-byte 32) l c))
+        (when (and (= len 0) (= (ldb (byte l (- 32 l)) bits) c))
+          (setq len l size (if (= chroma 1) (aref *ipu-dc-chroma* (+ (* 3 r) 2)) (aref *ipu-dc-luma* (+ (* 3 r) 2)))))))
+    (ipu-advance len)
+    (if (= size 0)
+        0
+        (let ((v (ldb (byte size (- 32 len size)) bits)))
+          (declare (type (unsigned-byte 32) v))
+          (ipu-advance size)
+          (if (logbitp (- size 1) v) v (- v (- (ash 1 size) 1)))))))
+
+(defun ipu-coefficient (intra)
+  "the block's next coefficient from the stream, which holds 32 bits -> 1 when the block has ended, else 0 with
+   the coefficient dequantised and saturated in its place"
+  (declare (type (unsigned-byte 32) intra))
+  (let* ((bits (ipu-bits32)) (mp1 (ldb (byte 1 23) *ipu-ctrl*))
+         (b15 (if (and (= intra 1) (logbitp 21 *ipu-ctrl*) (= mp1 0)) 1 0))
+         (len 0) (run 0) (level 0))
+    (declare (type (unsigned-byte 32) bits mp1 b15 len run level))
+    (if (and (= intra 0) (= *ipu-coef* 0) (logbitp 31 bits))
+        (setq len 1 run 0 level 1)        ; a coded block's first coefficient: 1 is run 0, level 1 (B.14's note)
+        (dotimes (r (if (= b15 1) 123 113))
+          (let ((l (if (= b15 1) (aref *ipu-b15* (* 4 r)) (aref *ipu-b14* (* 4 r))))
+                (c (if (= b15 1) (aref *ipu-b15* (+ (* 4 r) 1)) (aref *ipu-b14* (+ (* 4 r) 1)))))
+            (declare (type (unsigned-byte 32) l c))
+            (when (and (= len 0) (= (ldb (byte l (- 32 l)) bits) c))
+              (setq len l
+                    run (if (= b15 1) (aref *ipu-b15* (+ (* 4 r) 2)) (aref *ipu-b14* (+ (* 4 r) 2)))
+                    level (if (= b15 1) (aref *ipu-b15* (+ (* 4 r) 3)) (aref *ipu-b14* (+ (* 4 r) 3))))))))
+    (when (or (= len 0) (= run 64))       ; no code of the table, or the end of block
+      (ipu-advance len)
+      (return-from ipu-coefficient 1))
+    (let* ((escape (if (= run 65) 1 0)) (after (if (= escape 1) (+ len 6) len))
+           (i (+ *ipu-coef* (if (= escape 1) (ldb (byte 6 (- 26 len)) bits) run))))
+      (declare (type (unsigned-byte 32) escape after i))
+      (when (>= i 64)
+        (ipu-advance after)
+        (return-from ipu-coefficient 1))
+      (let* ((q (* *ipu-qs* (if (= intra 1) (aref *ipu-iq* i) (aref *ipu-niq* i)))) (val 0) (used 0))
+        (declare (type (signed-byte 64) q val) (type (unsigned-byte 32) used))
+        (cond ((and (= escape 1) (= mp1 0))
+               (let ((lv (sext 12 (ldb (byte 12 (- 20 after)) bits))))
+                 (declare (type (signed-byte 32) lv))
+                 (setq used 12
+                       val (if (= intra 1)
+                               (ash (* lv q) -4)
+                               (ash (* (+ (* 2 (+ lv (if (< lv 0) -1 0))) 1) q) -5)))))
+              ((= escape 1)
+               (let ((lv (sext 8 (ldb (byte 8 (- 24 after)) bits))))
+                 (declare (type (signed-byte 32) lv))
+                 (setq used 8)
+                 (when (= (logand lv #x7F) 0)
+                   (setq lv (+ (ldb (byte 8 (- 16 after)) bits) (* 2 lv)) used 16))
+                 (setq val (if (= intra 1)
+                               (ash (* lv q) -4)
+                               (let ((w (* (+ (* 2 (+ lv (if (< lv 0) -1 0))) 1) q)))       ; / 32, toward 0
+                                 (declare (type (signed-byte 64) w))
+                                 (if (< w 0) (- (ash (- w) -5)) (ash w -5)))))
+                 (setq val (logior (+ val (if (< val 0) 0 -1)) 1))))
+              (t
+               (setq used 1
+                     val (if (= intra 1) (ash (* level q) -4) (ash (* (+ (* 2 level) 1) q) -5)))
+               (when (and (= intra 1) (= mp1 1)) (setq val (logior (- val 1) 1)))
+               (when (logbitp (- 31 after) bits) (setq val (- val)))))
+        (ipu-advance (+ after used))
+        (setf (aref *ipu-blk* (if (logbitp 20 *ipu-ctrl*) (aref *ipu-alternate* i) (aref *ipu-zigzag* i)))
+              (max -2048 (min 2047 val)))
+        (setq *ipu-coef* (+ i 1)))))
+  0)
+
+(defun ipu-out-drain ()
+  "the macroblock's quadwords that wait, to memory by DMA channel 3 while it is started and has room; with its
+   last quadword the channel ends"
+  (loop while (and (> *ipu-out-n* 0) (logbitp 8 (d-chcr 3)) (> (d-qwc 3) 0)) do
+    (let ((f (dma-flat (d-madr 3))))
+      (declare (type (unsigned-byte 32) f))
+      (dotimes (k 8)
+        (mem-write 16 (+ f (* 2 k)) (bswap 16 (aref *ipu-mb* (+ (* 8 *ipu-out-at*) k)))))
+      (setf (d-madr 3) (wrap 32 (+ (d-madr 3) 16)) (d-qwc 3) (- (d-qwc 3) 1))
+      (setq *ipu-out-at* (+ *ipu-out-at* 1) *ipu-out-n* (- *ipu-out-n* 1) *dma-qwords* (+ *dma-qwords* 1))))
+  (when (and (logbitp 8 (d-chcr 3)) (= (d-qwc 3) 0))
+    (setf (d-chcr 3) (logand (d-chcr 3) (lognot #x100)))
+    (setf (d-stat) (logior (d-stat) (ash 1 3)))
+    (dmac-cpcond0))
+  nil)
+
+(defun ipu-bdec ()
+  "BDEC goes on from where it is -> T at its end, NIL while it waits (for the stream, or for channel 3)"
+  (let ((intra (ldb (byte 1 27) *ipu-cmd*)))
+    (declare (type (unsigned-byte 32) intra))
+    (when (= *ipu-step* 0)
+      (unless (ipu-fill 32) (return-from ipu-bdec nil))
+      (setq *ipu-step* 1))
+    (when (= *ipu-step* 1)
+      ;; the macroblock is decoded once channel 3 can take it: started, with room, nothing of the last one waiting
+      (unless (and (logbitp 8 (d-chcr 3)) (> (d-qwc 3) 0) (= *ipu-out-n* 0)) (return-from ipu-bdec nil))
+      (setq *ipu-step* 2))
+    (when (= *ipu-step* 2)
+      (when (and (= intra 0) (not (logbitp 1 *ipu-blk-on*)))
+        ;; a coded macroblock's pattern
+        (unless (ipu-fill 32) (return-from ipu-bdec nil))
+        (let ((bits (ipu-bits32)) (len 0))
+          (declare (type (unsigned-byte 32) bits len))
+          (dotimes (r 64)
+            (let ((l (aref *ipu-cbp-codes* (* 3 r))))
+              (declare (type (unsigned-byte 32) l))
+              (when (and (= len 0) (= (ldb (byte l (- 32 l)) bits) (aref *ipu-cbp-codes* (+ (* 3 r) 1))))
+                (setq len l *ipu-cbp* (aref *ipu-cbp-codes* (+ (* 3 r) 2))))))
+          (ipu-advance len))
+        (setq *ipu-blk-on* 2))
+      (loop while (< *ipu-block* 6) do
+        (if (logbitp (- 5 *ipu-block*) *ipu-cbp*)
+            (progn
+              (when (= (logand *ipu-blk-on* 1) 0)
+                (dotimes (k 64) (setf (aref *ipu-blk* k) 0))
+                (if (= intra 1)
+                    (let ((cc (if (< *ipu-block* 4) 0 (- *ipu-block* 3))))
+                      (declare (type (unsigned-byte 32) cc))
+                      (unless (ipu-fill 32) (return-from ipu-bdec nil))
+                      (setf (aref *ipu-dc* cc) (+ (aref *ipu-dc* cc) (ipu-dc-diff (if (= cc 0) 0 1))))
+                      (setf (aref *ipu-blk* 0) (ash (aref *ipu-dc* cc) (- 3 (ldb (byte 2 16) *ipu-ctrl*))))
+                      (setq *ipu-coef* 1))
+                    (setq *ipu-coef* 0))
+                (setq *ipu-blk-on* (logior *ipu-blk-on* 1)))
+              (loop
+                (unless (ipu-fill 32) (return-from ipu-bdec nil))
+                (when (= (ipu-coefficient intra) 1) (return)))
+              (ipu-block-out intra))
+            nil)
+        (setq *ipu-block* (+ *ipu-block* 1) *ipu-blk-on* (logand *ipu-blk-on* 2)))
+      ;; the macroblock leaves: SCD clear, the pattern in IPU_CTRL's CBP
+      (setq *ipu-ctrl* (logand *ipu-ctrl* (lognot #x8000)) *ipu-out-n* 48 *ipu-out-at* 0 *ipu-step* 3))
+    (when (= *ipu-step* 3)
+      (ipu-out-drain)
+      (unless (= *ipu-out-n* 0) (return-from ipu-bdec nil))
+      (setq *ipu-step* 4))
+    (when (= *ipu-step* 4)
+      ;; at a byte of zeros: to the next byte's start, then on a byte at a time to bits that are not 0: a start
+      ;; code (000001h) is SCD, another value ECD
+      (unless (ipu-fill 8) (return-from ipu-bdec nil))
+      (when (= (ipu-bits8) 0)
+        (ipu-advance (logand (- 8 (logand *ipu-bp* 7)) 7))
+        (loop
+          (unless (ipu-fill 32) (return-from ipu-bdec nil))
+          (let ((v (ash (ipu-bits32) -8)))
+            (declare (type (unsigned-byte 32) v))
+            (unless (= v 0)
+              (setq *ipu-ctrl* (logior *ipu-ctrl* (if (= v 1) #x8000 #x4000)))
+              (return)))
+          (ipu-advance 8)))
+      (setq *ipu-step* 5))
+    (unless (ipu-fill 32) (return-from ipu-bdec nil)))
+  t)
+
 ;;; ---- commands --------------------------------------------------------------------------------------
 
 (defun ipu-work ()
@@ -330,6 +663,7 @@
   (let ((code (ldb (byte 4 28) *ipu-cmd*)))
     (declare (type (unsigned-byte 32) code))
     (case code
+      (2 (unless (ipu-bdec) (return-from ipu-work nil)))
       (3 ;; the code needs 32 bits in the buffer, and after it IPU_TOP's 32 ([PCSX2] ipuVDEC)
          (when (= *ipu-pos* 0)
            (unless (ipu-fill 32) (return-from ipu-work nil))
@@ -364,6 +698,15 @@
          (intc-raise +ipu-line+))
       (t (when (<= code 5) (ipu-advance (logand v #x3F)))
          (when (or (= code 3) (= code 4)) (setq *ipu-wait* 1))
+         (when (= code 2)
+           ;; BDEC: the quantiser scale of its step, the DC predictors with its bit 26, an empty macroblock; an
+           ;; intra one has its six blocks
+           (setq *ipu-qs* (if (logbitp 22 *ipu-ctrl*) (aref *ipu-nonlinear* (ldb (byte 5 16) v)) (* 2 (ldb (byte 5 16) v)))
+                 *ipu-step* 0 *ipu-block* 0 *ipu-coef* 0 *ipu-blk-on* 0 *ipu-cbp* (if (logbitp 27 v) #x3F 0))
+           (setq *ipu-ctrl* (logand *ipu-ctrl* (lognot #x4000)))
+           (when (logbitp 26 v)
+             (dotimes (k 3) (setf (aref *ipu-dc* k) (ash 128 (ldb (byte 2 16) *ipu-ctrl*)))))
+           (dotimes (k 384) (setf (aref *ipu-mb* k) 0)))
          (setq *ipu-busy* 1)
          (ipu-work))))
   nil)
@@ -372,7 +715,8 @@
   "IPU_CTRL's RST: the FIFO, the buffer and the command gone, the EE's bits of IPU_CTRL kept as [PCSX2] keeps
    them (and 07F33F00h); INTC line 8 is raised"
   (setq *ipu-ifc* 0 *ipu-fifo-at* 0 *ipu-fp* 0 *ipu-bp* 0 *ipu-request* 1 *ipu-th* 0
-        *ipu-ctrl* (logand *ipu-ctrl* #x07F33F00) *ipu-cmd* #xFFFFFFFF *ipu-data* 0 *ipu-busy* 0 *ipu-wait* 0)
+        *ipu-ctrl* (logand *ipu-ctrl* #x07F33F00) *ipu-cmd* #xFFFFFFFF *ipu-data* 0 *ipu-busy* 0 *ipu-wait* 0
+        *ipu-cbp* 0 *ipu-out-n* 0 *ipu-out-at* 0 *ipu-step* 0)
   (intc-raise +ipu-line+)
   nil)
 
@@ -388,7 +732,8 @@
               (setq *ipu-data* (ipu-bits32))))
           *ipu-data*)
     (#x04 (ash *ipu-wait* 31))
-    (#x10 (logior (logand *ipu-ctrl* #x47F3C000) *ipu-ifc* (ash *ipu-busy* 31)))
+    (#x10 (logior (logand *ipu-ctrl* #x47F3C000) *ipu-ifc* (ash (min *ipu-out-n* 8) 4) (ash *ipu-cbp* 8)
+                  (ash *ipu-busy* 31)))
     (#x20 (logior (logand *ipu-bp* #x7F) (ash *ipu-ifc* 8) (ash *ipu-fp* 16)))
     (#x30 (if (ipu-fill 32) (ipu-bits32) 0))
     (#x34 (if (ipu-fill 32) 0 #x80000000))
@@ -419,6 +764,12 @@
     (setq *ipu-ifc* (+ *ipu-ifc* 1))
     (when (= *ipu-ifc* 8) (setq *ipu-request* 0))
     (ipu-work))
+  nil)
+
+(defun ipu-dma-out-start ()
+  "the fromIPU channel was started: what waits leaves, and a command that waited for it goes on"
+  (ipu-out-drain)
+  (ipu-work)
   nil)
 
 (defun ipu-dma-start ()

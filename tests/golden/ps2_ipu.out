@@ -34,6 +34,19 @@ ok motion codes: 0, +1, -1, -16; then a code of no size: 0 and ECD
 ok dual prime vectors: 0, 1, -1; IPU_TOP has the 32 bits after the last
 ok VDEC with no stream: the unit waits
 ok the stream came: the code read, the unit free
+ok BDEC with channel 3 not started: the unit waits, nothing decoded
+ok channel 3 started: the macroblock decoded and out, the unit free, line 8; the channel ended (STR clear, CIS)
+ok its six blocks, each its DC: Y 128, 131 (+3), 128 (-3), 129 (+1), Cb 128, Cr 127 (-1)
+ok IPU_CTRL: the pattern 3Fh, nothing waiting to leave, no error, no start code
+ok the bits after the macroblock are IPU_TOP's
+ok a DC of 1024 and a coefficient of 16: each sample within 1 of 128 + 16 / (4 sqrt 2) cos((2x + 1) pi / 16)
+ok the row's ends (130.77 and 125.23 to the nearest), and a block with its DC alone
+ok a coded block of DC 24: its samples 3, the other blocks 0; IPU_CTRL's pattern 32
+ok a start code after it: SCD, and IPU_TOP at it
+ok the coefficient negative: -3 as 16 bits; bits that are no start code after zeros: ECD
+ok field DCT: the third block (131) in the odd rows' left half, the first (128) in the even rows'
+ok a channel of 40 quadwords for the 48: it ended, 8 wait (OFC 8), the unit still busy
+ok the channel started again: the last 8 leave, the unit free
 ipu: command 7 (IPU_CMD 70000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]

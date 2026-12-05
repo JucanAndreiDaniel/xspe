@@ -185,6 +185,93 @@
     (check "VDEC with no stream: the unit waits" (list (ash (io-read32 #x10002010) -31) (ash (io-read32 #x10002004) -31)) '(1 1))
     (io-write128 #x10007010 #xFF #x0)
     (check "the stream came: the code read, the unit free" (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31)) '(#x10001 0)))
+  ;; BDEC: a macroblock from the stream, out by DMA channel 3 as 384 16-bit samples (Y 16 x 16, Cb, Cr)
+  (labels ((feed (bits)
+             "BCLR, then the stream of BITS (0 and 1, blanks left out) and ones after it, 4 quadwords"
+             (let* ((b (remove #\Space bits)) (bytes (make-list 64 :initial-element #xFF)))
+               (dotimes (i (length b))
+                 (when (char= (char b i) #\0)
+                   (setf (nth (floor i 8) bytes) (logand (nth (floor i 8) bytes) (lognot (ash 1 (- 7 (mod i 8))))))))
+               (io-write32 #x10002000 0)
+               (dotimes (q 4)
+                 (let ((lo 0) (hi 0))
+                   (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
+                                        hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
+                   (io-write128 #x10007010 lo hi)))))
+           (out-start ()
+             "channel 3 to #xB0000, 48 quadwords"
+             (dotimes (i 768) (mem-write 8 (+ #xB0000 i) #xEE))
+             (io-write32 #x1000E010 8)
+             (io-write32 #x1000B010 #xB0000) (io-write32 #x1000B020 48) (io-write32 #x1000B000 #x100))
+           (sample (i) (ram-read16 (+ #xB0000 (* 2 i))))
+           (y (row col) (sample (+ (* 16 row) col)))
+           (d3 (off) (io-read32 (+ #x1000B000 off)))
+           (busy () (ash (io-read32 #x10002010) -31)))
+    (io-write32 #x10002010 0)
+    ;; an intra macroblock of DC differences alone: Y 128, 131, 128, 129, Cb 128, Cr 127
+    (feed "100 10  01 11 10  01 00 10  00 1 10  00 10  01 0 10")
+    (line-clear)
+    (io-write32 #x10002000 #x2C080000)
+    (check "BDEC with channel 3 not started: the unit waits, nothing decoded" (list (busy) (ipu-line) *ipu-step*) '(1 0 1))
+    (out-start)
+    (check "channel 3 started: the macroblock decoded and out, the unit free, line 8; the channel ended (STR clear, CIS)"
+           (list (busy) (ipu-line) (ldb (byte 1 8) (d3 0)) (d3 #x20) (d3 #x10) (ldb (byte 1 3) (io-read32 #x1000E010)))
+           '(0 1 0 0 #xB0300 1))
+    (check "its six blocks, each its DC: Y 128, 131 (+3), 128 (-3), 129 (+1), Cb 128, Cr 127 (-1)"
+           (list (y 0 0) (y 7 7) (y 0 8) (y 7 15) (y 8 0) (y 15 7) (y 8 8) (y 15 15) (sample 256) (sample 319) (sample 320) (sample 383))
+           '(128 128 131 131 128 128 129 129 128 128 127 127))
+    (check "IPU_CTRL: the pattern 3Fh, nothing waiting to leave, no error, no start code"
+           (list (ldb (byte 6 8) (io-read32 #x10002010)) (ldb (byte 4 4) (io-read32 #x10002010)) (ldb (byte 2 14) (io-read32 #x10002010)))
+           '(#x3F 0 0))
+    (check "the bits after the macroblock are IPU_TOP's" (io-read32 #x10002030) #xFFFFFFFF)
+    ;; a coefficient: SETIQ's matrix of 16s, quantiser step 8 (scale 16): run 0, level 1 after the DC is 16 at the
+    ;; block's second place; the samples are the inverse DCT's, within 1 of the real one
+    (io-write32 #x10002000 0)
+    (dotimes (q 4) (io-write128 #x10007010 #x1010101010101010 #x1010101010101010))
+    (io-write32 #x10002000 #x50000000)
+    (dotimes (q 4) (io-write128 #x10007010 #x1010101010101010 #x1010101010101010))
+    (io-write32 #x10002000 #x58000000)                 ; and the non-intra one
+    (feed "100 110 10  100 10  100 10  100 10  00 10  00 10")
+    (out-start)
+    (io-write32 #x10002000 #x2C080000)
+    (check "a DC of 1024 and a coefficient of 16: each sample within 1 of 128 + 16 / (4 sqrt 2) cos((2x + 1) pi / 16)"
+           (loop for row below 8 always
+             (loop for col below 8 always
+               (<= (abs (- (y row col) (+ 128 (* (/ 16 (* 4 (sqrt 2d0))) (cos (/ (* (+ (* 2 col) 1) 3.141592653589793d0) 16)))))) 1)))
+           t)
+    (check "the row's ends (130.77 and 125.23 to the nearest), and a block with its DC alone"
+           (list (y 0 0) (y 0 7) (y 3 0) (y 0 8)) '(131 125 131 128))
+    ;; a coded macroblock: the pattern 32 (the first block alone), its first coefficient 1 with a sign: (2 + 1) x 16
+    ;; x 16 >> 5 = 24, as signed samples; then, at a byte of zeros, a start code
+    (feed "1010 1 0 10  00000000  00000000 00000000 00000001 10110101")
+    (out-start)
+    (io-write32 #x10002000 #x20080000)
+    (check "a coded block of DC 24: its samples 3, the other blocks 0; IPU_CTRL's pattern 32"
+           (list (y 0 0) (y 7 7) (y 0 8) (y 8 0) (sample 256) (sample 320) (ldb (byte 6 8) (io-read32 #x10002010)))
+           '(3 3 0 0 0 0 32))
+    (check "a start code after it: SCD, and IPU_TOP at it" (list (ldb (byte 2 14) (io-read32 #x10002010)) (io-read32 #x10002030))
+           '(2 #x000001B5))
+    (feed "1010 1 1 10  00000000  00000000 00000000 00000010 10110101")
+    (out-start)
+    (io-write32 #x10002000 #x20080000)
+    (check "the coefficient negative: -3 as 16 bits; bits that are no start code after zeros: ECD"
+           (list (y 0 0) (y 7 7) (ldb (byte 2 14) (io-read32 #x10002010))) '(#xFFFD #xFFFD 1))
+    ;; field DCT (option's bit 25): the luminance blocks take every other row
+    (feed "100 10  100 10  01 11 10  01 00 10  00 10  00 10")
+    (out-start)
+    (io-write32 #x10002000 #x2E080000)
+    (check "field DCT: the third block (131) in the odd rows' left half, the first (128) in the even rows'"
+           (list (y 0 0) (y 1 0) (y 2 0) (y 15 7) (y 14 7) (y 1 8) (y 15 15)) '(128 131 128 131 128 128 128))
+    ;; the macroblock larger than what the channel takes: the rest waits, IPU_CTRL's OFC says it, and leaves later
+    (feed "100 10  100 10  100 10  100 10  00 10  00 10")
+    (dotimes (i 768) (mem-write 8 (+ #xB0000 i) #xEE))
+    (io-write32 #x1000B010 #xB0000) (io-write32 #x1000B020 40) (io-write32 #x1000B000 #x100)
+    (io-write32 #x10002000 #x2C080000)
+    (check "a channel of 40 quadwords for the 48: it ended, 8 wait (OFC 8), the unit still busy"
+           (list (ldb (byte 1 8) (d3 0)) (ldb (byte 4 4) (io-read32 #x10002010)) (busy) (sample 319) (sample 320)) '(0 8 1 128 #xEEEE))
+    (io-write32 #x1000B010 #xB0280) (io-write32 #x1000B020 8) (io-write32 #x1000B000 #x100)
+    (check "the channel started again: the last 8 leave, the unit free" (list (busy) (sample 320) (sample 383) (ldb (byte 4 4) (io-read32 #x10002010)))
+           '(0 128 128 0)))
   ;; a command with no description yet: said once, the unit stays busy
   (io-write32 #x10002000 #x70000000)
   (io-write32 #x10002000 #x70000001)
