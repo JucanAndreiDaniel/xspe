@@ -149,6 +149,19 @@ xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with threads-host")
 xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "the SPU's getllar, putllc and putlluc take their line's stripe (src/isa/spu/mfc.lisp): on with threads-host")
+# HLE contention weakening (src/core/lock.lisp): the uncontended path of an HLE hook runs without the machine
+# lock, as its function on the console runs without entering the kernel. Only hle has it: in mle and lle the
+# guest's own code does that path, and what reaches xspe is the kernel or the hardware, always under the lock.
+xspe_switch(weak-locks VAR XSPE_WEAK_LOCKS HLE ${XSPE_THREADS_HOST} MLE OFF LLE OFF
+    DOC "the HLE's uncontended paths run without the machine lock (weak sections, src/core/lock.lisp): on in hle with threads-host")
+if(XSPE_WEAK_LOCKS AND NOT XSPE_MODE STREQUAL "hle")
+    message(FATAL_ERROR "XSPE_WEAK_LOCKS=ON with XSPE_MODE=${XSPE_MODE}: only an hle build weakens the machine lock; "
+        "-DXSPE_WEAK_LOCKS=OFF or leave it out")
+endif()
+if(XSPE_WEAK_LOCKS AND NOT XSPE_THREADS_HOST)
+    message(FATAL_ERROR "XSPE_WEAK_LOCKS=ON with XSPE_THREADS_HOST=${XSPE_THREADS_HOST}: without host threads there is "
+        "no machine lock to weaken; -DXSPE_WEAK_LOCKS=OFF or leave it out")
+endif()
 # a Debug build checks the {4:28} host map's aliasing (src/core/mem.lisp, HOST-EA); a release build has no check
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(xspe_alias_check ON)
