@@ -33,6 +33,13 @@
 ;;;;
 ;;;; Commands described so far:
 ;;;;   0 BCLR   clears the input FIFO and the buffer, BP = option's bits 0-6
+;;;;   3 VDEC   skips option's bits 0-5 of bits, then decodes one variable
+;;;;            length code of the table option's bits 26-27 name: 0 the
+;;;;            macroblock address increment, 1 the macroblock type (of
+;;;;            IPU_CTRL's picture type), 2 a motion code, 3 a dual prime
+;;;;            vector. IPU_CMD reads its value in bits 0-15 and the bits
+;;;;            taken in 16-31, as [PCSX2] ipuVDEC gives them; a code of no
+;;;;            table reads 0 and sets IPU_CTRL's ECD
 ;;;;   4 FDEC   skips option's bits 0-5 of bits, then IPU_CMD reads the next
 ;;;;            32 bits
 ;;;;   5 SETIQ  skips option's bits 0-5 of bits, then takes 64 bytes of the
@@ -45,7 +52,11 @@
 ;;;; unit stays busy until the channel or the FIFO brings it. Its end raises
 ;;;; INTC line 8. A command with no description here is said once with its
 ;;;; code, and the unit stays busy: the run shows where it stops.
-;;;; Not described yet: IDEC, BDEC, VDEC, CSC, PACK, the output FIFO and DMA
+;;;; The codes' tables are ISO/IEC 13818-2 Annex B's (B.1, B.2 to B.4, B.10,
+;;;; B.11), a row for a code: its length, its bits, its value; each was
+;;;; checked against [PCSX2] mpeg2_vlc.h's tables (MBA, MB_I, MB_P, MB_B,
+;;;; MV_4, MV_10, DMV_2).
+;;;; Not described yet: IDEC, BDEC, CSC, PACK, the output FIFO and DMA
 ;;;; channel 3; the time a command takes.
 
 (in-package :sys.ps2)
@@ -221,6 +232,95 @@
     (setq *ipu-pos* (+ *ipu-pos* 1)))
   t)
 
+;;; ---- VDEC's codes -------------------------------------------------------------------------------
+;;; A table is rows of three: a code's length, its bits, its value.
+
+(declaim (type (simple-array (unsigned-byte 8) (99)) *ipu-mbai*)
+         (type (simple-array (unsigned-byte 8) (21)) *ipu-mb-p*)
+         (type (simple-array (unsigned-byte 8) (33)) *ipu-mb-b*)
+         (type (simple-array (unsigned-byte 8) (48)) *ipu-mv*))
+;; B.1, the macroblock address increment, 1 to 33
+(defparameter *ipu-mbai*
+  (make-array 99 :element-type '(unsigned-byte 8) :initial-contents
+              '(1 1 1  3 3 2  3 2 3  4 3 4  4 2 5  5 3 6  5 2 7  7 7 8  7 6 9  8 11 10  8 10 11  8 9 12  8 8 13  8 7 14
+                8 6 15  10 23 16  10 22 17  10 21 18  10 20 19  10 19 20  10 18 21  11 35 22  11 34 23  11 33 24
+                11 32 25  11 31 26  11 30 27  11 29 28  11 28 29  11 27 30  11 26 31  11 25 32  11 24 33)))
+;; B.3, a P picture's macroblock types: the value is the modes, 1 intra, 2 pattern, 8 motion forward, 16 quant
+(defparameter *ipu-mb-p*
+  (make-array 21 :element-type '(unsigned-byte 8) :initial-contents
+              '(1 1 10  2 1 2  3 1 8  5 3 1  5 2 26  5 1 18  6 1 17)))
+;; B.4, a B picture's: 4 motion backward
+(defparameter *ipu-mb-b*
+  (make-array 33 :element-type '(unsigned-byte 8) :initial-contents
+              '(2 2 12  2 3 14  3 2 4  3 3 6  4 2 8  4 3 10  5 3 1  5 2 30  6 3 26  6 2 22  6 1 17)))
+;; B.10, a motion code's size, 1 to 16, after which its sign bit comes (the code 1 alone is 0)
+(defparameter *ipu-mv*
+  (make-array 48 :element-type '(unsigned-byte 8) :initial-contents
+              '(2 1 1  3 1 2  4 1 3  6 3 4  7 5 5  7 4 6  7 3 7  9 11 8  9 10 9  9 9 10  10 17 11  10 16 12  10 15 13
+                10 14 14  10 13 15  10 12 16)))
+
+(defmacro ipu-vlc (table rows)
+  "the row of TABLE (ROWS of them) whose code the stream's next bits are -> length + 256 * value, or 0 for none.
+   The buffer holds 32 bits (IPU-FILL 32)"
+  `(let ((bits (ipu-bits32)) (found 0))
+     (declare (type (unsigned-byte 32) bits found))
+     (dotimes (r ,rows)
+       (let ((len (aref ,table (* 3 r))))
+         (when (and (= found 0) (= (ldb (byte len (- 32 len)) bits) (aref ,table (+ (* 3 r) 1))))
+           (setq found (logior len (ash (aref ,table (+ (* 3 r) 2)) 8))))))
+     found))
+
+(defun ipu-vdec ()
+  "VDEC's code at the position, the buffer holding 32 bits -> IPU_CMD's read; the position is past the code"
+  (let ((bits (ipu-bits32)) (pct (ldb (byte 3 24) *ipu-ctrl*)))
+    (declare (type (unsigned-byte 32) bits pct))
+    (case (ldb (byte 2 26) *ipu-cmd*)
+      (0 ;; the macroblock address increment: 1 to 33 as its value, the escape 35, MPEG-1's stuffing 34
+       (let ((f (ipu-vlc *ipu-mbai* 33)))
+         (declare (type (unsigned-byte 32) f))
+         (cond ((/= f 0) (ipu-advance (logand f 255)) (logior (ash f -8) (ash (logand f 255) 16)))
+               ((= (ldb (byte 11 21) bits) 8) (ipu-advance 11) #xB0023)
+               ((and (= (ldb (byte 11 21) bits) 15) (logbitp 23 *ipu-ctrl*)) (ipu-advance 11) #xB0022)
+               (t 0))))
+      (1 ;; the macroblock type of the picture type (0 as an I picture's): its modes, with frame motion (128) for a
+         ;; type with motion; [PCSX2] GetMacroblockModes gives the code's length in bits 16-31 for a B picture's
+         ;; alone, and so does this
+       (case (if (= pct 0) 1 pct)
+         (1 (cond ((logbitp 31 bits) (ipu-advance 1) 1)
+                  ((logbitp 30 bits) (ipu-advance 2) 17)
+                  (t 0)))
+         (2 (let ((f (ipu-vlc *ipu-mb-p* 7)))
+              (declare (type (unsigned-byte 32) f))
+              (if (= f 0)
+                  0
+                  (let ((modes (ash f -8)))
+                    (declare (type (unsigned-byte 32) modes))
+                    (ipu-advance (logand f 255))
+                    (if (logbitp 3 modes) (logior modes 128) modes)))))
+         (3 (let ((f (ipu-vlc *ipu-mb-b* 11)))
+              (declare (type (unsigned-byte 32) f))
+              (if (= f 0)
+                  0
+                  (progn (ipu-advance (logand f 255))
+                         (logior (ash f -8) 128 (ash (logand f 255) 16))))))
+         (4 (ipu-advance 1) (if (logbitp 31 bits) #x10001 0))     ; a D picture's: its one bit is taken either way
+         (t 0)))
+      (2 ;; a motion code: 0, or its size with its sign, as a signed word, the size's length in bits 16-31
+       (if (logbitp 31 bits)
+           (progn (ipu-advance 1) #x10000)
+           (let ((f (ipu-vlc *ipu-mv* 16)))
+             (declare (type (unsigned-byte 32) f))
+             (if (= f 0)
+                 0
+                 (let* ((len (logand f 255)) (size (ash f -8)) (negative (logbitp (- 31 len) bits)))
+                   (declare (type (unsigned-byte 32) len size))
+                   (ipu-advance (+ len 1))
+                   (logior (if negative (wrap 32 (- size)) size) (ash len 16)))))))
+      (t ;; a dual prime vector: 0, 1 or -1
+       (cond ((not (logbitp 31 bits)) (ipu-advance 1) #x10000)
+             ((not (logbitp 30 bits)) (ipu-advance 2) #x20001)
+             (t (ipu-advance 2) #xFFFFFFFF))))))
+
 ;;; ---- commands --------------------------------------------------------------------------------------
 
 (defun ipu-work ()
@@ -230,6 +330,13 @@
   (let ((code (ldb (byte 4 28) *ipu-cmd*)))
     (declare (type (unsigned-byte 32) code))
     (case code
+      (3 ;; the code needs 32 bits in the buffer, and after it IPU_TOP's 32 ([PCSX2] ipuVDEC)
+         (when (= *ipu-pos* 0)
+           (unless (ipu-fill 32) (return-from ipu-work nil))
+           (setq *ipu-data* (ipu-vdec) *ipu-pos* 1)
+           (when (= *ipu-data* 0) (setq *ipu-ctrl* (logior *ipu-ctrl* #x4000))))    ; ECD
+         (unless (ipu-fill 32) (return-from ipu-work nil))
+         (setq *ipu-wait* 0))
       (4 (unless (ipu-fill 32) (return-from ipu-work nil))
          (setq *ipu-data* (ipu-bits32) *ipu-wait* 0))
       (5 (unless (ipu-take-bytes (ldb (byte 1 27) *ipu-cmd*) 64) (return-from ipu-work nil)))

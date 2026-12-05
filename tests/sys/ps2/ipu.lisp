@@ -142,6 +142,49 @@
     (io-write32 #x10002000 #x60000000)
     (check "SETVQ: the 16 colours' 32 bytes, the unit free"
            (list (ash (io-read32 #x10002010) -31) (aref *ipu-vq* 0) (aref *ipu-vq* 31)) (list 0 (stream-byte 300) (stream-byte 331))))
+  ;; VDEC: a code of each table, ISO/IEC 13818-2 Annex B's; the value in bits 0-15, the bits taken in 16-31
+  (flet ((feed (bits)
+           "BCLR, then the stream of BITS (a string of 0 and 1, blanks left out) with zeros after it"
+           (let* ((b (remove #\Space bits)) (bytes (make-list 32 :initial-element 0)))
+             (dotimes (i (length b))
+               (when (char= (char b i) #\1) (setf (nth (floor i 8) bytes) (logior (nth (floor i 8) bytes) (ash 1 (- 7 (mod i 8)))))))
+             (io-write32 #x10002000 0)
+             (dotimes (q 2)
+               (let ((lo 0) (hi 0))
+                 (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
+                                      hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
+                 (io-write128 #x10007010 lo hi)))))
+         (vdec (table) (io-write32 #x10002000 (logior #x30000000 (ash table 26))) (io-read32 #x10002000))
+         (ecd () (ldb (byte 1 14) (io-read32 #x10002010))))
+    (io-write32 #x10002010 0)
+    (feed "1 011 00000011000 00000001000 00000001111 0000000")
+    (check "the macroblock address increment: 1, 2, 33, the escape (35); MPEG-1's stuffing is no MPEG-2 code: 0 and ECD"
+           (list (vdec 0) (vdec 0) (vdec 0) (vdec 0) (ecd) (vdec 0) (ecd)) '(#x10001 #x30002 #xB0021 #xB0023 0 0 1))
+    (io-write32 #x10002010 #x00800000)
+    (check "with IPU_CTRL's MP1 the stuffing is a code (34), ECD clear" (list (vdec 0) (ecd)) '(#xB0022 0))
+    (io-write32 #x10002010 #x01000000)
+    (feed "1 01 00")
+    (check "an I picture's macroblock types: intra, intra with quant, none" (list (vdec 1) (vdec 1) (vdec 1) (ecd)) '(1 17 0 1))
+    (io-write32 #x10002010 #x02000000)
+    (feed "1 001 01 000001 00011")
+    (check "a P picture's: motion and pattern, motion (each with frame motion), pattern, intra with quant, intra"
+           (list (vdec 1) (vdec 1) (vdec 1) (vdec 1) (vdec 1)) '(138 136 2 17 1))
+    (io-write32 #x10002010 #x03000000)
+    (feed "10 00011 000011")
+    (check "a B picture's, with the code's length: both motions, intra, forward with pattern and quant"
+           (list (vdec 1) (vdec 1) (vdec 1)) '(#x2008C #x50081 #x6009A))
+    (feed "1 010 011 00000011001 0000001")
+    (check "motion codes: 0, +1, -1, -16; then a code of no size: 0 and ECD"
+           (list (vdec 2) (vdec 2) (vdec 2) (vdec 2) (vdec 2) (ecd)) '(#x10000 #x20001 #xFFFFFFFF #xFFFFFFF0 0 1))
+    (feed "0 10 11 1010 1010 1010 1010 1010 1010 1010 1010 1010")
+    (check "dual prime vectors: 0, 1, -1; IPU_TOP has the 32 bits after the last"
+           (list (vdec 3) (vdec 3) (vdec 3) (io-read32 #x10002030)) '(#x10000 #x20001 #xFFFFFFFF #xAAAAAAAA))
+    ;; a code whose 32 bits are not there yet: the unit waits
+    (io-write32 #x10002000 0)
+    (io-write32 #x10002000 #x30000000)
+    (check "VDEC with no stream: the unit waits" (list (ash (io-read32 #x10002010) -31) (ash (io-read32 #x10002004) -31)) '(1 1))
+    (io-write128 #x10007010 #xFF #x0)
+    (check "the stream came: the code read, the unit free" (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31)) '(#x10001 0)))
   ;; a command with no description yet: said once, the unit stays busy
   (io-write32 #x10002000 #x70000000)
   (io-write32 #x10002000 #x70000001)

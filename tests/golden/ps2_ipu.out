@@ -25,6 +25,15 @@ ok SETIQ with 32 of its 64 bytes: the unit waits, the 32 taken
 ok the rest came: the intra matrix is the stream's 64 bytes in their order, the unit free, line 8
 ok SETIQ with bit 27, 4 bits skipped first: the non-intra matrix, its bytes from the stream's bit 4; the intra one as it was
 ok SETVQ: the 16 colours' 32 bytes, the unit free
+ok the macroblock address increment: 1, 2, 33, the escape (35); MPEG-1's stuffing is no MPEG-2 code: 0 and ECD
+ok with IPU_CTRL's MP1 the stuffing is a code (34), ECD clear
+ok an I picture's macroblock types: intra, intra with quant, none
+ok a P picture's: motion and pattern, motion (each with frame motion), pattern, intra with quant, intra
+ok a B picture's, with the code's length: both motions, intra, forward with pattern and quant
+ok motion codes: 0, +1, -1, -16; then a code of no size: 0 and ECD
+ok dual prime vectors: 0, 1, -1; IPU_TOP has the 32 bits after the last
+ok VDEC with no stream: the unit waits
+ok the stream came: the code read, the unit free
 ipu: command 7 (IPU_CMD 70000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]

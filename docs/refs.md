@@ -348,7 +348,16 @@ they belong to.
   dropped), `pcsx2/USB/qemu-usb/usb-ohci.cpp` and `USBinternal.h`
   (QEMU's OHCI: the root hub's reset values). Where src/dev/ohci reads
   [OHCI] another way (MIE after a reset, the error count of a retired
-  TD, a TD retired at its third error), the file says so.
+  TD, a TD retired at its third error), the file says so. For the IPU
+  (src/sys/ps2/ipu.lisp), of the same commit: `pcsx2/IPU/IPU.cpp` and
+  `IPU.h` (the registers' reads and writes, IPU_CTRL's writable bits
+  and what a reset keeps, BCLR, the bit position and the buffer of two
+  quadwords), `IPU_Fifo.cpp` (the input FIFO: when it asks the channel
+  for data), `IPUdma.cpp` (the toIPU channel, a chain taken up again),
+  `IPU_MultiISA.cpp` (FDEC, VDEC and what it reads back, SETIQ, SETVQ)
+  and `mpeg2_vlc.h` (its code tables, against which the file's rows,
+  written from ISO/IEC 13818-2 Annex B, were checked). Where the file
+  differs (IPU_TOP read as [PS2TEK] has it) it says so.
 - **[GSUM]** Sony Computer Entertainment Inc. *GS User's Manual*
   (PlayStation 2 developer documentation): the GS's registers, local
   memory, drawing and transfers. *Version not pinned (not on the
@@ -362,8 +371,10 @@ they belong to.
   "SPU2 AutoDMA" (ADMAS's bits, MEMIN's eight buffers and a block's
   layout: src/dev/spu2), the SPU2's place in "Memory Map", "IOP
   DMA" (channels 4 and 7) and "IOP Interrupts" (line 9:
-  src/sys/ps2/spu2io.lisp). Its "Sound Processing Unit (SPU2)" section
-  holds nothing else at this commit.
+  src/sys/ps2/spu2io.lisp), "Image Processing Unit
+  (IPU)" (its registers and commands, IPU_CMD read with no command,
+  IPU_TOP's busy bit: src/sys/ps2/ipu.lisp). Its "Sound Processing
+  Unit (SPU2)" section holds nothing else at this commit.
   For the USB host controller (src/sys/ps2/usb.lisp): "IOP Interrupts"
   (line 22) and "IOP DMA" (DPCR2's bits 24-27, channel 'U', "USB DMA,
   controlled through USB registers"). It does not give the controller's
