@@ -35,13 +35,18 @@
 ;;;;   0 BCLR   clears the input FIFO and the buffer, BP = option's bits 0-6
 ;;;;   4 FDEC   skips option's bits 0-5 of bits, then IPU_CMD reads the next
 ;;;;            32 bits
+;;;;   5 SETIQ  skips option's bits 0-5 of bits, then takes 64 bytes of the
+;;;;            stream as a quantisation matrix: the intra one, or with
+;;;;            option's bit 27 the non-intra one, in the stream's order
+;;;;   6 SETVQ  takes 32 bytes of the stream as the 16 colours (16 bits
+;;;;            each) PACK's 4-bit output indexes
 ;;;;   9 SETTH  keeps its two thresholds (bits 0-8 and 16-24)
 ;;;; A command ends at once when the stream holds what it needs; else the
 ;;;; unit stays busy until the channel or the FIFO brings it. Its end raises
 ;;;; INTC line 8. A command with no description here is said once with its
 ;;;; code, and the unit stays busy: the run shows where it stops.
-;;;; Not described yet: IDEC, BDEC, VDEC, SETIQ, SETVQ, CSC, PACK, the output
-;;;; FIFO and DMA channel 3; the time a command takes.
+;;;; Not described yet: IDEC, BDEC, VDEC, CSC, PACK, the output FIFO and DMA
+;;;; channel 3; the time a command takes.
 
 (in-package :sys.ps2)
 
@@ -67,10 +72,20 @@
 (defparameter *ipu-dma-end* 0)          ; the channel ends with the quadwords it has left
 (defparameter *ipu-said* 0)             ; the commands with no description already said, a bit a code
 
+(declaim (type (simple-array (unsigned-byte 8) (64)) *ipu-iq* *ipu-niq*)
+         (type (simple-array (unsigned-byte 8) (32)) *ipu-vq*)
+         (type (unsigned-byte 32) *ipu-pos*))
+(defparameter *ipu-iq* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))   ; SETIQ's intra matrix
+(defparameter *ipu-niq* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))  ; and non-intra one
+(defparameter *ipu-vq* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))   ; SETVQ's 16 colours
+(defparameter *ipu-pos* 0)              ; how far the command that runs has got (SETIQ, SETVQ: bytes taken)
+
 (defun ipu-reset ()
   "the unit as the machine starts it"
   (setq *ipu-ctrl* 0 *ipu-cmd* #xFFFFFFFF *ipu-data* 0 *ipu-th* 0 *ipu-ifc* 0 *ipu-fifo-at* 0 *ipu-fp* 0 *ipu-bp* 0
-        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-end* 0 *ipu-said* 0)
+        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-end* 0 *ipu-said* 0 *ipu-pos* 0)
+  (dotimes (k 64) (setf (aref *ipu-iq* k) 0 (aref *ipu-niq* k) 0))
+  (dotimes (k 32) (setf (aref *ipu-vq* k) 0))
   nil)
 
 ;;; ---- DMA channel 4, a quadword at a time ---------------------------------------------------------
@@ -183,6 +198,29 @@
     (declare (type (unsigned-byte 32) at shift) (type (unsigned-byte 64) v))
     (ldb (byte 32 (- 8 shift)) v)))
 
+(defun ipu-bits8 ()
+  "the 8 bits at the position; the buffer holds them (IPU-FILL 8)"
+  (let* ((at (ash *ipu-bp* -3)) (shift (logand *ipu-bp* 7)))
+    (declare (type (unsigned-byte 32) at shift))
+    (ldb (byte 8 (- 8 shift)) (logior (ash (aref *ipu-buf* at) 8) (aref *ipu-buf* (logand (+ at 1) 31))))))
+
+(defun ipu-take-bytes (which n)
+  "the stream's next bytes into table WHICH (0 SETIQ's intra matrix, 1 its non-intra one, 2 SETVQ's colours)
+   until it has N of them, from *IPU-POS* on -> T, or NIL when the stream ran short (the command goes on from
+   there)"
+  (declare (type (unsigned-byte 32) which n))
+  (loop while (< *ipu-pos* n) do
+    (unless (ipu-fill 8) (return-from ipu-take-bytes nil))
+    (let ((b (ipu-bits8)))
+      (declare (type (unsigned-byte 8) b))
+      (case which
+        (0 (setf (aref *ipu-iq* *ipu-pos*) b))
+        (1 (setf (aref *ipu-niq* *ipu-pos*) b))
+        (t (setf (aref *ipu-vq* *ipu-pos*) b))))
+    (ipu-advance 8)
+    (setq *ipu-pos* (+ *ipu-pos* 1)))
+  t)
+
 ;;; ---- commands --------------------------------------------------------------------------------------
 
 (defun ipu-work ()
@@ -194,6 +232,8 @@
     (case code
       (4 (unless (ipu-fill 32) (return-from ipu-work nil))
          (setq *ipu-data* (ipu-bits32) *ipu-wait* 0))
+      (5 (unless (ipu-take-bytes (ldb (byte 1 27) *ipu-cmd*) 64) (return-from ipu-work nil)))
+      (6 (unless (ipu-take-bytes 2 32) (return-from ipu-work nil)))
       (t (unless (logbitp code *ipu-said*)
            (setq *ipu-said* (logior *ipu-said* (ash 1 code)))
            (say 0 "ipu: command " (udec code) " (IPU_CMD " (hex *ipu-cmd* 8) ") has no description here yet: the unit "
@@ -208,7 +248,7 @@
   (declare (type (unsigned-byte 32) v))
   (let ((code (ldb (byte 4 28) v)))
     (declare (type (unsigned-byte 32) code))
-    (setq *ipu-ctrl* (logand *ipu-ctrl* (lognot #xC000)) *ipu-cmd* v *ipu-wait* 0)   ; ECD and SCD clear
+    (setq *ipu-ctrl* (logand *ipu-ctrl* (lognot #xC000)) *ipu-cmd* v *ipu-wait* 0 *ipu-pos* 0)   ; ECD and SCD clear
     (case code
       (0 (setq *ipu-ifc* 0 *ipu-fifo-at* 0 *ipu-fp* 0 *ipu-bp* (logand v #x7F) *ipu-busy* 0 *ipu-request* 1)
          (ipu-fifo-fill)

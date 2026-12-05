@@ -110,6 +110,38 @@
   (io-write32 #x10002010 #x40A10000)
   (check "RST: the FIFO and the buffer empty, the bits the reset keeps, line 8"
          (list (io-read32 #x10002010) (io-read32 #x10002020) (ipu-line)) '(#x00A10000 0 1))
+  ;; SETIQ: 64 bytes of the stream as a matrix; the stream short, it goes on when the rest comes
+  (io-write32 #x10002000 0)
+  (line-clear)
+  (flet ((fifo (from)
+           (let ((lo 0) (hi 0))
+             (dotimes (k 8) (setq lo (logior lo (ash (stream-byte (+ from k)) (* 8 k)))
+                                  hi (logior hi (ash (stream-byte (+ from 8 k)) (* 8 k)))))
+             (io-write128 #x10007010 lo hi))))
+    (fifo 100) (fifo 116)
+    (io-write32 #x10002000 #x50000000)
+    (check "SETIQ with 32 of its 64 bytes: the unit waits, the 32 taken"
+           (list (ash (io-read32 #x10002010) -31) (ipu-line) *ipu-pos* (aref *ipu-iq* 0) (aref *ipu-iq* 31))
+           (list 1 0 32 (stream-byte 100) (stream-byte 131)))
+    (fifo 132) (fifo 148)
+    (check "the rest came: the intra matrix is the stream's 64 bytes in their order, the unit free, line 8"
+           (list (ash (io-read32 #x10002010) -31) (ipu-line) (loop for k below 64 always (= (aref *ipu-iq* k) (stream-byte (+ 100 k))))
+                 (aref *ipu-niq* 0))
+           '(0 1 t 0))
+    (dotimes (q 4) (fifo (+ 200 (* 16 q))))
+    (io-write32 #x10002000 #x58000004)
+    (check "SETIQ with bit 27, 4 bits skipped first: the non-intra matrix, its bytes from the stream's bit 4; the intra one as it was"
+           (list (aref *ipu-niq* 0) (aref *ipu-niq* 62)
+                 (aref *ipu-iq* 5))
+           (list (logand (logior (ash (stream-byte 200) 4) (ash (stream-byte 201) -4)) #xFF)
+                 (logand (logior (ash (stream-byte 262) 4) (ash (stream-byte 263) -4)) #xFF)
+                 (stream-byte 105)))
+    ;; SETVQ: 32 bytes
+    (io-write32 #x10002000 0)
+    (fifo 300) (fifo 316)
+    (io-write32 #x10002000 #x60000000)
+    (check "SETVQ: the 16 colours' 32 bytes, the unit free"
+           (list (ash (io-read32 #x10002010) -31) (aref *ipu-vq* 0) (aref *ipu-vq* 31)) (list 0 (stream-byte 300) (stream-byte 331))))
   ;; a command with no description yet: said once, the unit stays busy
   (io-write32 #x10002000 #x70000000)
   (io-write32 #x10002000 #x70000001)

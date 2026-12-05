@@ -21,6 +21,10 @@ ok IPU_CTRL keeps the bits the EE sets (those of 47F30000h; RST not written here
 ipu: IPU_CTRL's IDP 3 is no intra DC precision: it is 1 (9 bits), and 3 was given
 ok IDP 3 is none: it is 1, and said
 ok RST: the FIFO and the buffer empty, the bits the reset keeps, line 8
+ok SETIQ with 32 of its 64 bytes: the unit waits, the 32 taken
+ok the rest came: the intra matrix is the stream's 64 bytes in their order, the unit free, line 8
+ok SETIQ with bit 27, 4 bits skipped first: the non-intra matrix, its bytes from the stream's bit 4; the intra one as it was
+ok SETVQ: the 16 colours' 32 bytes, the unit free
 ipu: command 7 (IPU_CMD 70000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]
