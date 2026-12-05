@@ -68,4 +68,11 @@ ok free //
 ok free long
 ok free unknown
 ok free null
+ok no directory name
+ok a directory name of 32 bytes
+ok the game's directory
+ok boot check of a game on the HDD
+ok its title id, from the directory's PARAM.SFO
+ok its paths
+ok boot check without a name
 [exit 0]

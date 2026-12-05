@@ -188,13 +188,42 @@
           (host-fs-close h)
           (if (and (> n 0) (sfo-valid dst n)) n 0)))))
 
+;; A game installed on the HDD (a PSN title, CATEGORY HG) runs from
+;; /dev_hdd0/game/<dir>/USRDIR/EBOOT.BIN, and its PARAM.SFO is
+;; /dev_hdd0/game/<dir>/PARAM.SFO. The loader, which sees where the
+;; executable is, gives the directory's name; none means a disc game.
+(declaim (type (unsigned-byte 32) *boot-dir* *boot-dir-len*))
+(defparameter *boot-dir* 0)         ; guest buffer: the directory of a game booted from the HDD
+(defparameter *boot-dir-len* 0)     ; 0: booted from the disc
+
+(defun hle-set-game-dir (ea len)
+  "the process is the game installed in /dev_hdd0/game/<the LEN bytes at EA> -> 1, or 0 for a
+   name of no byte or of more than LV2's 31"
+  (declare (type (unsigned-byte 32) ea len))
+  (cond ((or (= len 0) (>= len cell_game_dirname_size)) 0)
+        (t (when (= *boot-dir* 0) (setq *boot-dir* (hle-alloc cell_game_dirname_size 16)))
+           (guest-copy *boot-dir* ea len)
+           ;; its PARAM.SFO is another file than a disc's: read on first use
+           (setq *boot-dir-len* len *game-sfo-size* 0)
+           1)))
+
+(defun game-boot-sfo-path (dst)
+  "write the path of the booted game's PARAM.SFO at DST -> its length"
+  (declare (type (unsigned-byte 32) dst))
+  (if (= *boot-dir-len* 0)
+      (fs-put-literal dst 0 "/dev_bdvd/PS3_GAME/PARAM.SFO")
+      (let ((n (fs-put-literal dst 0 "/dev_hdd0/game/")))
+        (guest-copy (+ dst n) *boot-dir* *boot-dir-len*)
+        (fs-put-literal dst (+ n *boot-dir-len*) "/PARAM.SFO"))))
+
 (defun game-sfo-ready ()
-  "T when the game's PARAM.SFO is known (read from the disc on first use)"
+  "T when the game's PARAM.SFO is known (read from the disc, or from the game's directory on
+   the HDD, on first use)"
   (when (= *game-sfo-size* 0)
     (let ((s (+ (fs-scratch) #x400)))
       (when (= *game-sfo* 0) (setq *game-sfo* (hle-alloc sfo-max-size 16)))
       (setq *game-sfo-size*
-            (game-read-file-sfo s (fs-put-literal s 0 "/dev_bdvd/PS3_GAME/PARAM.SFO") *game-sfo* sfo-max-size))))
+            (game-read-file-sfo s (game-boot-sfo-path s) *game-sfo* sfo-max-size))))
   (/= *game-sfo-size* 0))
 
 ;;; ---- content permission -------------------------------------------------------------
@@ -222,7 +251,7 @@
 (defparameter *game-init* 0)        ; guest buffer: the CellGameSetInitParams it was given
 
 (defun game-reset ()
-  (setq *game-sfo* 0 *game-sfo-size* 0 *game-mode* game-mode-none
+  (setq *game-sfo* 0 *game-sfo-size* 0 *boot-dir* 0 *boot-dir-len* 0 *game-mode* game-mode-none
         *game-dir* 0 *game-dir-len* 0 *game-exists* 0
         *data-sfo* 0 *cur-sfo* 0 *cur-sfo-size* 0 *syscache-mounted* 0
         *game-can-create* 0 *game-temp* 0 *game-temp-count* 0 *game-init* 0))
@@ -241,16 +270,27 @@
 (defhle "cellGame" "cellGameBootCheck" ((type u32) (attributes u32) (size u32) (dir-name u32))
   (when (or (= type 0) (= attributes 0)) (return-from hle cell_game_error_param))
   (when (/= *game-mode* game-mode-none) (return-from hle cell_game_error_busy))
-  ;; TODO: games booted from the HDD (category HG): type HDD and their directory
-  (mem-write 32 type cell_game_gametype_disc)
+  ;; a game booted from the HDD is of type HDD, and the check is of its own
+  ;; directory, whose name the caller gets; else a disc game. RPCS3's
+  ;; Modules/cellGame.cpp [RPCS3] (facts only). TODO: a patch (CATEGORY GD)
+  ;; is a disc game with CELL_GAME_ATTRIBUTE_PATCH
+  (mem-write 32 type (if (= *boot-dir-len* 0) cell_game_gametype_disc cell_game_gametype_hdd))
   (mem-write 32 attributes 0)
   (when (/= size 0)
     (game-write-size size cell_game_sizekb_notcalc)
     (guest-set cell-game-content-size sys-size-kb size 4))
   (game-sfo-ready)
   (game-use-disc-sfo)
-  ;; the disc is there even when its PARAM.SFO could not be read
-  (setq *game-mode* game-mode-disc *game-dir-len* 0 *game-exists* 1)
+  (cond ((= *boot-dir-len* 0) (setq *game-dir-len* 0))
+        (t (when (= *game-dir* 0) (setq *game-dir* (hle-alloc cell_game_dirname_size 16)))
+           (guest-copy *game-dir* *boot-dir* *boot-dir-len*)
+           (setq *game-dir-len* *boot-dir-len*)
+           (when (/= dir-name 0)
+             (guest-copy dir-name *boot-dir* *boot-dir-len*)
+             (mem-write 8 (+ dir-name *boot-dir-len*) 0))))
+  ;; the disc, or the directory the game runs from, is there even when its
+  ;; PARAM.SFO could not be read
+  (setq *game-mode* game-mode-disc *game-exists* 1)
   cell_ok)
 
 (defhle "cellGame" "cellGamePatchCheck" ((size u32) (reserved u32))

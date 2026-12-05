@@ -1764,7 +1764,9 @@ code is never translated or copied. Cite the file and the commit.
     0xC0000002, the mount points' block sizes), `Modules/cellFs.cpp`;
   * cellGame's game data creation (src/sys/ps3/lv2/game.lisp):
     `Modules/cellGame.cpp` (`cellGameCreateGameData`,
-    `cellGameContentPermit`), `Modules/cellGame.h`;
+    `cellGameContentPermit`), `Modules/cellGame.h`; the boot check of a
+    game installed on the HDD (`cellGameBootCheck`: the type, the
+    directory's name, the PARAM.SFO of the directory);
   * cellKb and cellMouse with nothing connected
     (src/sys/ps3/lv2/kbmouse.lisp): `Modules/cellKb.cpp`, `cellKb.h`,
     `Modules/cellMouse.cpp`, `cellMouse.h`, `Emu/Io/Keyboard.h`;

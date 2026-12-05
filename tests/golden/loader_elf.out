@@ -40,4 +40,12 @@ ok exit
 ok strlen result
 ok tls image
 ok tls copy
+ok an installed game's executable
+ok from the root
+ok another executable of its USRDIR
+ok an EBOOT.BIN elsewhere
+ok no directory
+ok a directory name of 32 bytes
+ok a directory name of 31 bytes
+ok a path of one name
 [exit 0]

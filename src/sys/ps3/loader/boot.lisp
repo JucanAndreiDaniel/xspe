@@ -75,6 +75,30 @@
     (set-argv0 "/dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN")
     0))
 
+;; A game installed on the HDD is /dev_hdd0/game/<dir>/USRDIR/EBOOT.BIN of
+;; the console's file system: a host path that ends that way is such a
+;; game's executable, <dir> its directory (31 bytes at most, LV2's
+;; CELL_GAME_DIRNAME_SIZE less the NUL). The process then sees that path as
+;; argv[0], and cellGame is told the directory (hle-set-game-dir).
+(declaim (type u32 *ldr-game-dir* *ldr-game-dir-len*))
+(defparameter *ldr-game-dir* 0)      ; the guest address of <dir> in the boot path
+(defparameter *ldr-game-dir-len* 0)  ; 0: not a game installed on the HDD
+
+(defun ldr-find-game-dir (path len)
+  "does the host PATH (LEN bytes) name the executable of a game installed on the HDD? -> T with
+   *LDR-GAME-DIR* and its length set, else NIL with the length 0"
+  (declare (type u32 path len))
+  (setq *ldr-game-dir* 0 *ldr-game-dir-len* 0)
+  (when (path-has-suffix path len "/USRDIR/EBOOT.BIN")
+    (let* ((end (- len 17)) (start end))
+      (declare (type u32 end start))
+      (loop while (and (> start 0) (/= (mem-read 8 (+ path start -1)) 47)) do
+        (setq start (- start 1)))
+      (when (and (> start 0) (> end start) (< (- end start) 32)
+                 (path-has-suffix path (- start 1) "/dev_hdd0/game"))
+        (setq *ldr-game-dir* (+ path start) *ldr-game-dir-len* (- end start))
+        t))))
+
 (defun ldr-load-file (path len)
   "read the executable named by the host PATH (LEN guest bytes) into
    staging -> 0 (*LDR-IMAGE*, *LDR-IMAGE-SIZE*) or an error"
@@ -94,7 +118,16 @@
             (host-file-close h)
             (when (/= n size) (return-from ldr-load-file ldr-e-io)))
           (setq *ldr-image* ea *ldr-image-size* size *ldr-source* 0)
-          (set-argv0 "/app_home/EBOOT.BIN")
+          (if (ldr-find-game-dir path len)
+              (let* ((s (stage-alloc 96)) (n (put-literal s "/dev_hdd0/game/")))
+                (guest-move (+ s n) *ldr-game-dir* *ldr-game-dir-len*)
+                (setq *ldr-argv0* s
+                      *ldr-argv0-len* (+ n *ldr-game-dir-len*
+                                         (put-literal (+ s n *ldr-game-dir-len*) "/USRDIR/EBOOT.BIN")))
+                (hle-set-game-dir *ldr-game-dir* *ldr-game-dir-len*)
+                (say 1 "boot: a game installed on the HDD, /dev_hdd0/game/"
+                     (text *ldr-game-dir* *ldr-game-dir-len*)))
+              (set-argv0 "/app_home/EBOOT.BIN"))
           0))))
 
 (defun ldr-setup-main-thread (cpu)

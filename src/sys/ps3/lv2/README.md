@@ -206,7 +206,7 @@ host, everything registered with `-todo`.
 | File | Module(s) | Implemented | TODO (`defhle-todo`) |
 |---|---|---|---|
 | `fsdir.lisp`, `fs.lisp` | sys_fs | `cellFsOpendir/Readdir/Closedir` (`.`, `..`, then the host's entries by name), `Unlink`, `Rmdir`, `Rename`, `Truncate`, `Ftruncate`, `Fsync` (syscall 820), `GetFreeSize` (each device's free blocks as LV2 reports them); the HLE path scratch | AIO, `Utime`, `Chmod`, block sizes, SDATA |
-| `game.lisp` | cellGame, cellSysutil | `BootCheck` (a disc game), `PatchCheck` (never a patch), `DataCheck` (disc, `/dev_hdd0/game/<dir>`), `CreateGameData` (a temporary `_GDATA_<n>` directory), `ContentPermit` (which makes it the data's, with its PARAM.SFO), `GetParamInt/String` (PARAM.SFO), `GetSizeKB`, `GetDiscContentInfoUpdatePath`; `cellSysCacheMount/Clear`; a PARAM.SFO reader and writer (`sfo-find`, `sfo-build`) | `DeleteGameData`, `SetParamString`, `ContentErrorDialog`, themes, web paths |
+| `game.lisp` | cellGame, cellSysutil | `BootCheck` (a disc game, or a game installed on the HDD: type HDD, its directory, the paths below `/dev_hdd0/game/<dir>`), `PatchCheck` (never a patch), `DataCheck` (disc, `/dev_hdd0/game/<dir>`), `CreateGameData` (a temporary `_GDATA_<n>` directory), `ContentPermit` (which makes it the data's, with its PARAM.SFO), `GetParamInt/String` (PARAM.SFO), `GetSizeKB`, `GetDiscContentInfoUpdatePath`; `cellSysCacheMount/Clear`; a PARAM.SFO reader and writer (`sfo-find`, `sfo-build`) | `DeleteGameData`, `SetParamString`, `ContentErrorDialog`, themes, web paths |
 | `audio.lisp` | cellAudio | `Init/Quit`, `PortOpen/Start/Stop/Close`, `GetPortConfig`, `GetPortTimestamp`, `GetPortBlockTag`, `SetPortLevel`, `AddData`; the mixer period; notify event queues (`CreateNotifyEventQueue(Ex)`, `SetNotifyEventQueue(Ex)`, `RemoveNotifyEventQueue(Ex)`: an event at the end of each period, thinned out or stopped by the flags), `SendAck` | `Add2chData`, `Add6chData`, personal devices, the HEADPHONE event |
 | `avconf.lisp` | cellSysutil, cellSysutilAvconfExt | `cellAudioOutGetState/Configure/GetConfiguration/GetSoundAvailability(2)/GetNumberOfDevice/GetDeviceInfo`; `cellVideoOutSetGamma/GetGamma/GetScreenSize`, available audio in/out device lists (empty) | device registration, `Configure2`, XV colour, cursor colour, copy control |
 | `sync2.lisp` | cellSync2 | attributes and buffer sizes of all four objects; mutex and semaphore init/finalize/lock/trylock/unlock/acquire/release/count without contention | waiting (needs the scheduler: logs and returns `CELL_SYNC2_ERROR_DEADLK`), conditions, queues |
@@ -236,7 +236,11 @@ arena block.
 
 **cellGame.** The game's PARAM.SFO comes from `(hle-set-game-sfo ea size)`
 (exported for the loader, which has read it from the disc) or else from
-`/dev_bdvd/PS3_GAME/PARAM.SFO` through the host.
+`/dev_bdvd/PS3_GAME/PARAM.SFO` through the host. A game installed on the
+HDD is booted from `<fs root>/dev_hdd0/game/<dir>/USRDIR/EBOOT.BIN`: the
+loader sees it by that path and gives the directory with
+`(hle-set-game-dir ea len)`; its PARAM.SFO is then
+`/dev_hdd0/game/<dir>/PARAM.SFO`, and argv[0] its path on the console.
 
 **Save data** is kept in `/dev_hdd0/home/00000001/savedata/<dir>/`: the
 game's files plus a PARAM.SFO written with `sfo-build` (ATTRIBUTE, CATEGORY

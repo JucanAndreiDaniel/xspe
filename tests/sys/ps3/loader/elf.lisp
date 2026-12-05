@@ -49,3 +49,22 @@
 (check "strlen result" (gpr 31) 5)
 (check "tls image" (gpr 30) (mem-read 32 #x20110))
 (check "tls copy" (gpr 29) (mem-read 64 #x20110))
+
+;; the executable of a game installed on the HDD, by its host path
+(defun game-dir-of (path)
+  "the directory LDR-FIND-GAME-DIR finds in the host PATH, or NIL"
+  (let ((p #x00300000))
+    (dotimes (i (length path)) (mem-write 8 (+ p i) (char-code (char path i))))
+    (when (ldr-find-game-dir p (length path))
+      (coerce (loop for i below *ldr-game-dir-len* collect (code-char (mem-read 8 (+ *ldr-game-dir* i)))) 'string))))
+(check "an installed game's executable" (game-dir-of "/data/ps3/dev_hdd0/game/NPXX00001/USRDIR/EBOOT.BIN") "NPXX00001")
+(check "from the root" (game-dir-of "/dev_hdd0/game/NPXX00001/USRDIR/EBOOT.BIN") "NPXX00001")
+(check "another executable of its USRDIR" (game-dir-of "/data/ps3/dev_hdd0/game/NPXX00001/USRDIR/OTHER.BIN") nil)
+(check "an EBOOT.BIN elsewhere" (game-dir-of "/data/ps3/games/NPXX00001/USRDIR/EBOOT.BIN") nil)
+(check "no directory" (game-dir-of "/data/ps3/dev_hdd0/game//USRDIR/EBOOT.BIN") nil)
+(check "a directory name of 32 bytes"
+       (game-dir-of "/data/ps3/dev_hdd0/game/ABCDEFGHIJKLMNOPQRSTUVWXYZ012345/USRDIR/EBOOT.BIN") nil)
+(check "a directory name of 31 bytes"
+       (game-dir-of "/data/ps3/dev_hdd0/game/ABCDEFGHIJKLMNOPQRSTUVWXYZ01234/USRDIR/EBOOT.BIN")
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
+(check "a path of one name" (game-dir-of "EBOOT.BIN") nil)
