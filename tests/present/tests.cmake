@@ -108,3 +108,17 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 -DT=${present_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/sdl3.cmake)
     endif()
 endif()
+# the Switch's 3D engine through the presenter (src/sys/nx/gpuvk.lisp): two clears, one of some channels, and a
+# draw that is refused (mxgpu.lisp); in ctil --eval against the reference device and model (mxtrace.lisp), and on the
+# real device
+set(present_mx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
+xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    add_test(NAME present_mxgpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxgpu.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxgpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgpu -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()

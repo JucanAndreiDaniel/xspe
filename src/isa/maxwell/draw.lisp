@@ -20,8 +20,8 @@
 ;;;; channel that draws, into the one state *MX-GFX*. Then the draw or the
 ;;;; clear is an operation of that state (GFX-DRAW, GFX-CLEAR-MASKED), and
 ;;;; (MX-EVENT CH KIND) is called while the state is that of the event.
-;;;; MX-EVENT does nothing here: a consumer (the presenter's pair, to come:
-;;;; maxwellvk) or a test defines it again. Nothing is drawn.
+;;;; MX-EVENT does nothing here: a consumer (the Switch machine's
+;;;; src/sys/nx/gpuvk.lisp, over the presenter) or a test defines it again.
 ;;;;
 ;;;; The registers, by the class header's names ([OPENGPUDOC] clb197.h):
 ;;;;

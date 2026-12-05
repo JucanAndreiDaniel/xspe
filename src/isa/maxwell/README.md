@@ -116,7 +116,9 @@ with no known class is counted (`*mx-noclass*`).
   blend, vertex input, index buffer, the vertex and pixel programs) into
   the one state `*mx-gfx*`; then the draw or the clear is an operation
   of that state, and `(mx-event ch kind)` is called. It does nothing
-  here: a consumer defines it again. Nothing is drawn. Each draw is one
+  here: a consumer defines it again (the Switch machine's
+  src/sys/nx/gpuvk.lisp: the presenter clears, and refuses the draws until
+  the programs are translated). Each draw is one
   instance (BEGIN's FIRST and SUBSEQUENT count them); the render enable
   (0x554 to 0x556, 0x651) holds a draw back (`*mx-render-off*`). The
   colour, depth and vertex formats are texel formats (`fmtgfx.lisp`:
