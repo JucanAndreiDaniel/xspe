@@ -3,8 +3,8 @@
 ;;;;
 ;;;; Through the registers the EE writes and VIF1's FIFO: a GIF channel
 ;;;; (DMA 2) started while PATH3 is masked waits, its packet not in the GS,
-;;;; and runs when the mask goes (MSKPATH3's: once the write to VIF1's FIFO,
-;;;; or VIF1's transfer, that carried it ends); GIF_STAT says the mask (M3R
+;;;; and runs when the mask goes (MSKPATH3's: at the VIF code that takes it
+;;;; away, before the codes after it); GIF_STAT says the mask (M3R
 ;;;; bit 0, M3P bit 1) and, while the channel waits, its request (P3Q) and
 ;;;; the quadwords in the GIF's FIFO (FQC: what the channel has to send, up
 ;;;; to 16) [EEUM] "GIF_STAT", "MSKPATH3".
@@ -69,7 +69,7 @@
   (vif1-codes #x06000000 0 0 0)
   (check "both gone: it ran" (list (ldb (byte 1 8) (io-read32 #x1000A000)) (test1) (cis2)) '(0 9 1))
   (io-write32 #x1000E010 4)
-  ;; MSKPATH3 off in a VIF1 transfer: the GIF channel runs once it ends
+  ;; MSKPATH3 off in a VIF1 transfer: the GIF channel runs at that code
   (vif1-codes #x06008000 0 0 0)
   (gif-packet #xB)
   (gif-dma)
@@ -78,6 +78,18 @@
   (check "MSKPATH3 0 in VIF1's transfer: both channels ran" (list (ldb (byte 1 8) (io-read32 #x10009000))
                                                                   (ldb (byte 1 8) (io-read32 #x1000A000)) (test1) (cis2))
          '(0 0 11 1))
+  ;; MSKPATH3 off, FLUSHA, then a DIRECT packet in one VIF1 transfer, as a game unmasks PATH3 for a texture and
+  ;; draws with it: the GIF channel that waited (TEST_1 = #xD) goes before the DIRECT's packet (TEST_1 = #xF)
+  (io-write32 #x1000E010 4)
+  (vif1-codes #x06008000 0 0 0)
+  (gif-packet #xD)
+  (gif-dma)
+  (ram-write64 #x81000 (logior #x06000000 (ash #x13000000 32))) (ram-write64 #x81008 (ash #x50000002 32))
+  (ram-write64 #x81010 (logior 1 (ash 1 15) (ash 1 60))) (ram-write64 #x81018 #xE)
+  (ram-write64 #x81020 #xF) (ram-write64 #x81028 #x47)
+  (io-write32 #x10009010 #x81000) (io-write32 #x10009020 3) (io-write32 #x10009000 #x101)
+  (check "MSKPATH3 0, FLUSHA, DIRECT: the waiting PATH3 packet first, then PATH2's"
+         (list (ldb (byte 1 8) (io-read32 #x10009000)) (ldb (byte 1 8) (io-read32 #x1000A000)) (test1) (cis2)) '(0 0 15 1))
   ;; chains: the FIFO's count follows the tags, up to 16
   (io-write32 #x1000E010 4)
   (vif1-codes #x06008000 0 0 0)

@@ -176,8 +176,7 @@
     (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
     (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
     (setf (d-stat) (logior (d-stat) (ash 1 ch)))
-    (dmac-cpcond0)
-    (when (= ch 1) (path3-unmasked)))
+    (dmac-cpcond0))
   nil)
 
 (defun dmac-kick-all ()
@@ -224,9 +223,12 @@
 ;;; PATH3 is masked by GIF_MODE's M3R (bit 0) or by VIF1's MSKPATH3 (GIF_STAT's
 ;;; M3P, bit 1) [EEUM] "GIF_STAT", "MSKPATH3": the GIF takes no PATH3 data
 ;;; while masked, so a GIF channel started then waits, and starts when the mask
-;;; goes: at GIF_MODE's write, or for MSKPATH3 once the VIF1 transfer (or the
-;;; EE's write to VIF1's FIFO) that carried it ends, as the GIF serves PATH2
-;;; and PATH1 before PATH3. Meanwhile the DMAC fills the GIF's FIFO (16
+;;; goes: at GIF_MODE's write, or at VIF1's MSKPATH3 code that takes it away,
+;;; inside the VIF1 transfer that carries it and before the codes after it
+;;; ([PCSX2] Vif_Codes.cpp vifCode_MSKPATH3 calls gifInterrupt there). A game
+;;; unmasks, waits with FLUSHA and draws with the textures PATH3 uploaded: run
+;;; at the transfer's end, the uploads came after the draws that used them.
+;;; Meanwhile the DMAC fills the GIF's FIFO (16
 ;;; quadwords) and stalls: GIF_STAT says the waiting request (P3Q, bit 6) and
 ;;; the FIFO's count (FQC, bits 24-28), the quadwords the channel has to send
 ;;; up to 16 (games wait for it before they start VIF1's side). On the console

@@ -12,6 +12,7 @@ ok both masks: GIF_STAT, the channel waits
 ok M3R gone, M3P still on: still waits
 ok both gone: it ran
 ok MSKPATH3 0 in VIF1's transfer: both channels ran
+ok MSKPATH3 0, FLUSHA, DIRECT: the waiting PATH3 packet first, then PATH2's
 ok a chain of cnt 3, next, end 2: FQC 5
 ok the chain ran
 ok refe of 40: FQC 16, the FIFO full
