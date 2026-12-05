@@ -61,11 +61,11 @@ int main(void) {
         const DsSurf* s = &t.color[i];
         u32 linear = (s->mem >> 12) & 1;
         printf("rt %" PRIu32 " fmt %" PRIX32 " addr %" PRIX64 " pitch %" PRIu32 " layout %u tile %" PRIX32 "\n", i,
-               0x18000 + s->format, s->gva, linear ? s->width : s->width * gpu_color_bpp(s->format), linear ? 0 : 10,
+               s->format, s->gva, linear ? s->width : s->width * gpu_color_bpp(s->format), linear ? 0 : 10,
                linear ? 0 : tile(s->mem));
     }
     printf("zt fmt %" PRIX32 " addr %" PRIX64 " pitch %" PRIu32 " tile %" PRIX32 "\n",
-           t.depth.gva ? 0x18100 + t.depth.format : 0, t.depth.gva, t.depth.gva ? t.depth.width * 4 : 0,
+           t.depth.gva ? t.depth.format : 0, t.depth.gva, t.depth.gva ? t.depth.width * 4 : 0,
            t.depth.gva ? tile(t.depth.mem) : 0);
     for (u32 j = 0; j < 2; j++) {
         float vx, vy, vw, vh, zn, zf;
@@ -125,7 +125,7 @@ int main(void) {
     }
     for (u32 i = 0; i < 3; i++)
         printf(" | %" PRIu32 " %u %" PRIX32 " %u", (f.constant >> i & 1) ^ 1, f.stream[i],
-               0x18200 + f.size[i] + (f.type[i] << 6) + ((f.bgra >> i & 1) << 9), f.offset[i]);
+               f.size[i] + (f.type[i] << 6) + ((f.bgra >> i & 1) << 9), f.offset[i]);
     printf("\n");
     printf("ix %" PRIX64 " %" PRIu64 " %" PRIu32 " restart %" PRIu32 " %" PRIX32 " patch %" PRIu32 "\n", x.addr,
            x.end >= x.addr ? x.end - x.addr + 1 : 0, index_type(x.format), x.restart, x.restart_index,

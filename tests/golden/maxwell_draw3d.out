@@ -1,10 +1,10 @@
 draw ch 22 kind 0 count 6 instances 1 first 3 voff 0 finst 0 topology 3
 state {
 rt 2
-rt 0 fmt 180D5 addr 100100000 pitch 5120 layout 10 tile 2
-rt 1 fmt 180E5 addr 20000000 pitch 4096 layout 0 tile 0
-zt fmt 18114 addr 30000000 pitch 5120 tile 3
-x zt stencil 18114 pass 0 0 1280 720 1
+rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
+rt 1 fmt E5 addr 20000000 pitch 4096 layout 0 tile 0
+zt fmt 14 addr 30000000 pitch 5120 tile 3
+x zt stencil 14 pass 0 0 1280 720 1
 vp 0 0 0 44A00000 44340000 3F000000 3F800000
 sc 0 10 20 90 180
 vp 1 43480000 43160000 43480000 42C80000 0 3F800000
@@ -19,7 +19,7 @@ bl 0 1 0 6 7 0 6 7 mask 7
 bl 1 0 2 1 0 4 8 9 mask 8
 bl 2 0 0 1 0 0 12 0 mask F
 bl const 3E800000 3F000000 3F400000 3F800000 logic 1 6
-vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 183C2 0 | 1 0 184AF 12 | 1 1 183D2 0
+vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D2 0
 ix 5000 4096 0 restart 1 FFFF patch 3
 pg 800000100 800000900
 }
@@ -46,10 +46,10 @@ maxwell: a draw with vertex attributes 16 to 31 active: the abstract state has 1
 draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
 state {
 rt 2
-rt 0 fmt 180D5 addr 100100000 pitch 5120 layout 10 tile 2
-rt 1 fmt 180E5 addr 20000000 pitch 4096 layout 0 tile 0
-zt fmt 18114 addr 30000000 pitch 5120 tile 3
-x zt stencil 18114 pass 0 0 1280 720 1
+rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
+rt 1 fmt E5 addr 20000000 pitch 4096 layout 0 tile 0
+zt fmt 14 addr 30000000 pitch 5120 tile 3
+x zt stencil 14 pass 0 0 1280 720 1
 vp 0 0 44340000 44A00000 C4340000 3F000000 3F800000
 sc 0 10 20 90 180
 vp 1 43480000 43160000 43480000 42C80000 0 3F800000
@@ -64,7 +64,7 @@ bl 0 1 0 1 7 0 1 7 mask 7
 bl 1 0 2 1 0 4 8 9 mask 8
 bl 2 0 0 1 0 0 12 0 mask F
 bl const 3E800000 3F000000 3F400000 3F800000 logic 1 6
-vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 183C2 0 | 1 0 184AF 12 | 1 1 183D2 0
+vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D2 0
 ix 5000 4096 0 restart 1 FFFF patch 3
 pg 800000100 800000900
 }

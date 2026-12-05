@@ -1,0 +1,253 @@
+color C0 rf32-gf32-bf32-af32: (R G B A) ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (B 32 SFLOAT)) (32 (A 32 SFLOAT))) -> VK_FORMAT_R32G32B32A32_SFLOAT copy; ScarletNX R32G32B32A32_SFLOAT copy
+color C1 rs32-gs32-bs32-as32: (R G B A) ((32 (R 32 SINT)) (32 (G 32 SINT)) (32 (B 32 SINT)) (32 (A 32 SINT))) -> none none; ScarletNX R32G32B32A32_SINT copy
+color C2 ru32-gu32-bu32-au32: (R G B A) ((32 (R 32 UINT)) (32 (G 32 UINT)) (32 (B 32 UINT)) (32 (A 32 UINT))) -> none none; ScarletNX R32G32B32A32_UINT copy
+color C3 rf32-gf32-bf32-x32: (R G B X1) ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (B 32 SFLOAT)) (32 (X1 32 SFLOAT))) -> VK_FORMAT_R32G32B32A32_SFLOAT copy; ScarletNX R32G32B32A32_SFLOAT copy
+color C4 rs32-gs32-bs32-x32: (R G B X1) ((32 (R 32 SINT)) (32 (G 32 SINT)) (32 (B 32 SINT)) (32 (X1 32 SINT))) -> none none; ScarletNX R32G32B32A32_SINT copy
+color C5 ru32-gu32-bu32-x32: (R G B X1) ((32 (R 32 UINT)) (32 (G 32 UINT)) (32 (B 32 UINT)) (32 (X1 32 UINT))) -> none none; ScarletNX R32G32B32A32_UINT copy
+color C6 r16-g16-b16-a16: (R G B A) ((16 (R 16 UNORM)) (16 (G 16 UNORM)) (16 (B 16 UNORM)) (16 (A 16 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX R16G16B16A16_UNORM copy
+color C7 rn16-gn16-bn16-an16: (R G B A) ((16 (R 16 SNORM)) (16 (G 16 SNORM)) (16 (B 16 SNORM)) (16 (A 16 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX R16G16B16A16_SNORM copy
+color C8 rs16-gs16-bs16-as16: (R G B A) ((16 (R 16 SINT)) (16 (G 16 SINT)) (16 (B 16 SINT)) (16 (A 16 SINT))) -> none none; ScarletNX R16G16B16A16_SINT copy
+color C9 ru16-gu16-bu16-au16: (R G B A) ((16 (R 16 UINT)) (16 (G 16 UINT)) (16 (B 16 UINT)) (16 (A 16 UINT))) -> none none; ScarletNX R16G16B16A16_UINT copy
+color CA rf16-gf16-bf16-af16: (R G B A) ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (B 16 SFLOAT)) (16 (A 16 SFLOAT))) -> VK_FORMAT_R16G16B16A16_SFLOAT copy; ScarletNX R16G16B16A16_SFLOAT copy
+color CB rf32-gf32: (R G 0 1) ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT))) -> VK_FORMAT_R32G32_SFLOAT copy; ScarletNX R32G32_SFLOAT copy
+color CC rs32-gs32: (R G 0 1) ((32 (R 32 SINT)) (32 (G 32 SINT))) -> none none; ScarletNX R32G32_SINT copy
+color CD ru32-gu32: (R G 0 1) ((32 (R 32 UINT)) (32 (G 32 UINT))) -> none none; ScarletNX R32G32_UINT copy
+color CE rf16-gf16-bf16-x16: (R G B X1) ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (B 16 SFLOAT)) (16 (X1 16 SFLOAT))) -> VK_FORMAT_R16G16B16A16_SFLOAT copy; ScarletNX R16G16B16A16_SFLOAT copy
+color CF a8r8g8b8: (R G B A) ((32 (A 8 UNORM) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_B8G8R8A8_UNORM copy; ScarletNX B8G8R8A8_UNORM copy
+color D0 a8rl8gl8bl8: (R G B A) ((32 (A 8 UNORM) (R 8 SRGB) (G 8 SRGB) (B 8 SRGB))) -> VK_FORMAT_B8G8R8A8_SRGB copy; ScarletNX B8G8R8A8_SRGB copy
+color D1 a2b10g10r10: (R G B A) ((32 (A 2 UNORM) (B 10 UNORM) (G 10 UNORM) (R 10 UNORM))) -> VK_FORMAT_A2B10G10R10_UNORM_PACK32 copy; ScarletNX A2B10G10R10_UNORM_PACK32 copy
+color D2 au2bu10gu10ru10: (R G B A) ((32 (A 2 UINT) (B 10 UINT) (G 10 UINT) (R 10 UINT))) -> none none; ScarletNX A2B10G10R10_UINT_PACK32 copy
+color D5 a8b8g8r8: (R G B A) ((32 (A 8 UNORM) (B 8 UNORM) (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM copy; ScarletNX R8G8B8A8_UNORM copy
+color D6 a8bl8gl8rl8: (R G B A) ((32 (A 8 UNORM) (B 8 SRGB) (G 8 SRGB) (R 8 SRGB))) -> VK_FORMAT_R8G8B8A8_SRGB copy; ScarletNX R8G8B8A8_SRGB copy
+color D7 an8bn8gn8rn8: (R G B A) ((32 (A 8 SNORM) (B 8 SNORM) (G 8 SNORM) (R 8 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX R8G8B8A8_SNORM copy
+color D8 as8bs8gs8rs8: (R G B A) ((32 (A 8 SINT) (B 8 SINT) (G 8 SINT) (R 8 SINT))) -> none none; ScarletNX R8G8B8A8_SINT copy
+color D9 au8bu8gu8ru8: (R G B A) ((32 (A 8 UINT) (B 8 UINT) (G 8 UINT) (R 8 UINT))) -> none none; ScarletNX R8G8B8A8_UINT copy
+color DA r16-g16: (R G 0 1) ((16 (R 16 UNORM)) (16 (G 16 UNORM))) -> VK_FORMAT_R32G32_SFLOAT repack; ScarletNX R16G16_UNORM copy
+color DB rn16-gn16: (R G 0 1) ((16 (R 16 SNORM)) (16 (G 16 SNORM))) -> VK_FORMAT_R32G32_SFLOAT repack; ScarletNX R16G16_SNORM copy
+color DC rs16-gs16: (R G 0 1) ((16 (R 16 SINT)) (16 (G 16 SINT))) -> none none; ScarletNX R16G16_SINT copy
+color DD ru16-gu16: (R G 0 1) ((16 (R 16 UINT)) (16 (G 16 UINT))) -> none none; ScarletNX R16G16_UINT copy
+color DE rf16-gf16: (R G 0 1) ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT))) -> VK_FORMAT_R16G16_SFLOAT copy; ScarletNX R16G16_SFLOAT copy
+color DF a2r10g10b10: (R G B A) ((32 (A 2 UNORM) (R 10 UNORM) (G 10 UNORM) (B 10 UNORM))) -> VK_FORMAT_A2B10G10R10_UNORM_PACK32 repack; ScarletNX A2R10G10B10_UNORM_PACK32 copy
+color E0 bf10gf11rf11: (R G B 1) ((32 (B 10 UFLOAT) (G 11 UFLOAT) (R 11 UFLOAT))) -> none none; ScarletNX B10G11R11_UFLOAT_PACK32 copy
+color E3 rs32: (R 0 0 1) ((32 (R 32 SINT))) -> none none; ScarletNX R32_SINT copy
+color E4 ru32: (R 0 0 1) ((32 (R 32 UINT))) -> none none; ScarletNX R32_UINT copy
+color E5 rf32: (R 0 0 1) ((32 (R 32 SFLOAT))) -> VK_FORMAT_R32_SFLOAT copy; ScarletNX R32_SFLOAT copy
+color E6 x8r8g8b8: (R G B X1) ((32 (X1 8 UNORM) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_B8G8R8A8_UNORM copy; ScarletNX B8G8R8A8_UNORM copy
+color E7 x8rl8gl8bl8: (R G B X1) ((32 (X1 8 UNORM) (R 8 SRGB) (G 8 SRGB) (B 8 SRGB))) -> VK_FORMAT_B8G8R8A8_SRGB copy; ScarletNX B8G8R8A8_SRGB copy
+color E8 r5g6b5: (R G B 1) ((16 (R 5 UNORM) (G 6 UNORM) (B 5 UNORM))) -> VK_FORMAT_R5G6B5_UNORM_PACK16 copy; ScarletNX R5G6B5_UNORM_PACK16 copy
+color E9 a1r5g5b5: (R G B A) ((16 (A 1 UNORM) (R 5 UNORM) (G 5 UNORM) (B 5 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX A1R5G5B5_UNORM_PACK16 copy
+color EA g8r8: (R G 0 1) ((16 (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R8G8_UNORM copy; ScarletNX R8G8_UNORM copy
+color EB gn8rn8: (R G 0 1) ((16 (G 8 SNORM) (R 8 SNORM))) -> VK_FORMAT_R32G32_SFLOAT repack; ScarletNX R8G8_SNORM copy
+color EC gs8rs8: (R G 0 1) ((16 (G 8 SINT) (R 8 SINT))) -> none none; ScarletNX R8G8_SINT copy
+color ED gu8ru8: (R G 0 1) ((16 (G 8 UINT) (R 8 UINT))) -> none none; ScarletNX R8G8_UINT copy
+color EE r16: (R 0 0 1) ((16 (R 16 UNORM))) -> VK_FORMAT_R32_SFLOAT repack; ScarletNX R16_UNORM copy
+color EF rn16: (R 0 0 1) ((16 (R 16 SNORM))) -> VK_FORMAT_R32_SFLOAT repack; ScarletNX R16_SNORM copy
+color F0 rs16: (R 0 0 1) ((16 (R 16 SINT))) -> none none; ScarletNX R16_SINT copy
+color F1 ru16: (R 0 0 1) ((16 (R 16 UINT))) -> none none; ScarletNX R16_UINT copy
+color F2 rf16: (R 0 0 1) ((16 (R 16 SFLOAT))) -> VK_FORMAT_R16_SFLOAT copy; ScarletNX R16_SFLOAT copy
+color F3 r8: (R 0 0 1) ((8 (R 8 UNORM))) -> VK_FORMAT_R8_UNORM copy; ScarletNX R8_UNORM copy
+color F4 rn8: (R 0 0 1) ((8 (R 8 SNORM))) -> VK_FORMAT_R32_SFLOAT repack; ScarletNX R8_SNORM copy
+color F5 rs8: (R 0 0 1) ((8 (R 8 SINT))) -> none none; ScarletNX R8_SINT copy
+color F6 ru8: (R 0 0 1) ((8 (R 8 UINT))) -> none none; ScarletNX R8_UINT copy
+color F7 a8: (0 0 0 A) ((8 (A 8 UNORM))) -> none none; ScarletNX -
+color F8 x1r5g5b5: (R G B X1) ((16 (X1 1 UNORM) (R 5 UNORM) (G 5 UNORM) (B 5 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX A1R5G5B5_UNORM_PACK16 copy
+color F9 x8b8g8r8: (R G B X1) ((32 (X1 8 UNORM) (B 8 UNORM) (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM copy; ScarletNX R8G8B8A8_UNORM copy
+color FA x8bl8gl8rl8: (R G B X1) ((32 (X1 8 UNORM) (B 8 SRGB) (G 8 SRGB) (R 8 SRGB))) -> VK_FORMAT_R8G8B8A8_SRGB copy; ScarletNX R8G8B8A8_SRGB copy
+color FB z1r5g5b5: (R G B Z1) ((16 (Z1 1 UNORM) (R 5 UNORM) (G 5 UNORM) (B 5 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX -
+color FC o1r5g5b5: (R G B O1) ((16 (O1 1 UNORM) (R 5 UNORM) (G 5 UNORM) (B 5 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack; ScarletNX -
+color FD z8r8g8b8: (R G B Z1) ((32 (Z1 8 UNORM) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_B8G8R8A8_UNORM copy; ScarletNX -
+color FE o8r8g8b8: (R G B O1) ((32 (O1 8 UNORM) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_B8G8R8A8_UNORM copy; ScarletNX -
+color FF r32: (R 0 0 1) ((32 (R 32 UNORM))) -> VK_FORMAT_R32_SFLOAT repack; ScarletNX -
+color 40 a16: (0 0 0 A) ((16 (A 16 UNORM))) -> none none; ScarletNX -
+color 41 af16: (0 0 0 A) ((16 (A 16 SFLOAT))) -> none none; ScarletNX -
+color 42 af32: (0 0 0 A) ((32 (A 32 SFLOAT))) -> none none; ScarletNX -
+color 43 a8r8: (R 0 0 A) ((16 (A 8 UNORM) (R 8 UNORM))) -> none none; ScarletNX -
+color 44 r16-a16: (R 0 0 A) ((16 (R 16 UNORM)) (16 (A 16 UNORM))) -> none none; ScarletNX -
+color 45 rf16-af16: (R 0 0 A) ((16 (R 16 SFLOAT)) (16 (A 16 SFLOAT))) -> none none; ScarletNX -
+color 46 rf32-af32: (R 0 0 A) ((32 (R 32 SFLOAT)) (32 (A 32 SFLOAT))) -> none none; ScarletNX -
+color 47 b8g8r8a8: (R G B A) ((32 (B 8 UNORM) (G 8 UNORM) (R 8 UNORM) (A 8 UNORM))) -> VK_FORMAT_B8G8R8A8_UNORM swap 4; ScarletNX -
+zeta 13 z16: (D 0 0 1) ((16 (D 16 UNORM))) -> VK_FORMAT_D16_UNORM copy; ScarletNX D16_UNORM copy
+zeta 14 z24s8: (D 0 0 1) ((32 (D 24 UNORM) (S 8 UINT))) -> one of VK_FORMAT_D24_UNORM_S8_UINT VK_FORMAT_D32_SFLOAT_S8_UINT repack; ScarletNX D24_UNORM_S8_UINT repack
+zeta 15 x8z24: (D 0 0 1) ((32 (X1 8 UINT) (D 24 UNORM))) -> one of VK_FORMAT_D24_UNORM_S8_UINT VK_FORMAT_D32_SFLOAT_S8_UINT copy; ScarletNX D24_UNORM_S8_UINT copy
+zeta 16 s8z24: (D 0 0 1) ((32 (S 8 UINT) (D 24 UNORM))) -> one of VK_FORMAT_D24_UNORM_S8_UINT VK_FORMAT_D32_SFLOAT_S8_UINT copy; ScarletNX D24_UNORM_S8_UINT copy
+zeta 17 s8: (S 0 0 1) ((8 (S 8 UINT))) -> none none; ScarletNX D24_UNORM_S8_UINT none
+zeta 18 v8z24: (D 0 0 1) ((32 (V1 8 UINT) (D 24 UNORM))) -> one of VK_FORMAT_D24_UNORM_S8_UINT VK_FORMAT_D32_SFLOAT_S8_UINT copy; ScarletNX D24_UNORM_S8_UINT copy
+zeta 0A zf32: (D 0 0 1) ((32 (D 32 SFLOAT))) -> one of VK_FORMAT_D32_SFLOAT_S8_UINT copy; ScarletNX D32_SFLOAT copy
+zeta 19 zf32-x24s8: (D 0 0 1) ((32 (D 32 SFLOAT)) (32 (X1 24 UINT) (S 8 UINT))) -> one of VK_FORMAT_D32_SFLOAT_S8_UINT repack; ScarletNX D32_SFLOAT_S8_UINT repack
+zeta 1D x8z24-x16v8s8: (D 0 0 1) ((32 (X1 8 UINT) (D 24 UNORM)) (32 (X2 16 UINT) (V3 8 UINT) (S 8 UINT))) -> one of VK_FORMAT_D24_UNORM_S8_UINT VK_FORMAT_D32_SFLOAT_S8_UINT repack; ScarletNX -
+zeta 1E zf32-x16v8x8: (D 0 0 1) ((32 (D 32 SFLOAT)) (32 (X1 16 UINT) (V2 8 UINT) (X3 8 UINT))) -> one of VK_FORMAT_D32_SFLOAT_S8_UINT repack; ScarletNX -
+zeta 1F zf32-x16v8s8: (D 0 0 1) ((32 (D 32 SFLOAT)) (32 (X1 16 UINT) (V2 8 UINT) (S 8 UINT))) -> one of VK_FORMAT_D32_SFLOAT_S8_UINT repack; ScarletNX -
+not described:
+ScarletNX's codes: 59 the same bytes, 3 not
+vertex 041 mx-vx-r32-g32-b32-a32-snorm: ((32 (R 32 SNORM)) (32 (G 32 SNORM)) (32 (B 32 SNORM)) (32 (A 32 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 241 mx-vx-r32-g32-b32-a32-snorm-swap: ((32 (B 32 SNORM)) (32 (G 32 SNORM)) (32 (R 32 SNORM)) (32 (A 32 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 081 mx-vx-r32-g32-b32-a32-unorm: ((32 (R 32 UNORM)) (32 (G 32 UNORM)) (32 (B 32 UNORM)) (32 (A 32 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 281 mx-vx-r32-g32-b32-a32-unorm-swap: ((32 (B 32 UNORM)) (32 (G 32 UNORM)) (32 (R 32 UNORM)) (32 (A 32 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 0C1 mx-vx-r32-g32-b32-a32-sint: ((32 (R 32 SINT)) (32 (G 32 SINT)) (32 (B 32 SINT)) (32 (A 32 SINT))) -> none none
+vertex 2C1 mx-vx-r32-g32-b32-a32-sint-swap: ((32 (B 32 SINT)) (32 (G 32 SINT)) (32 (R 32 SINT)) (32 (A 32 SINT))) -> none none
+vertex 101 mx-vx-r32-g32-b32-a32-uint: ((32 (R 32 UINT)) (32 (G 32 UINT)) (32 (B 32 UINT)) (32 (A 32 UINT))) -> none none
+vertex 301 mx-vx-r32-g32-b32-a32-uint-swap: ((32 (B 32 UINT)) (32 (G 32 UINT)) (32 (R 32 UINT)) (32 (A 32 UINT))) -> none none
+vertex 141 mx-vx-r32-g32-b32-a32-uscaled: ((32 (R 32 USCALED)) (32 (G 32 USCALED)) (32 (B 32 USCALED)) (32 (A 32 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 341 mx-vx-r32-g32-b32-a32-uscaled-swap: ((32 (B 32 USCALED)) (32 (G 32 USCALED)) (32 (R 32 USCALED)) (32 (A 32 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 181 mx-vx-r32-g32-b32-a32-sscaled: ((32 (R 32 SSCALED)) (32 (G 32 SSCALED)) (32 (B 32 SSCALED)) (32 (A 32 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 381 mx-vx-r32-g32-b32-a32-sscaled-swap: ((32 (B 32 SSCALED)) (32 (G 32 SSCALED)) (32 (R 32 SSCALED)) (32 (A 32 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 1C1 mx-vx-r32-g32-b32-a32-sfloat: ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (B 32 SFLOAT)) (32 (A 32 SFLOAT))) -> VK_FORMAT_R32G32B32A32_SFLOAT copy
+vertex 3C1 mx-vx-r32-g32-b32-a32-sfloat-swap: ((32 (B 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (R 32 SFLOAT)) (32 (A 32 SFLOAT))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 042 mx-vx-r32-g32-b32-snorm: ((32 (R 32 SNORM)) (32 (G 32 SNORM)) (32 (B 32 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 242 mx-vx-r32-g32-b32-snorm-swap: ((32 (B 32 SNORM)) (32 (G 32 SNORM)) (32 (R 32 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 082 mx-vx-r32-g32-b32-unorm: ((32 (R 32 UNORM)) (32 (G 32 UNORM)) (32 (B 32 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 282 mx-vx-r32-g32-b32-unorm-swap: ((32 (B 32 UNORM)) (32 (G 32 UNORM)) (32 (R 32 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 0C2 mx-vx-r32-g32-b32-sint: ((32 (R 32 SINT)) (32 (G 32 SINT)) (32 (B 32 SINT))) -> none none
+vertex 2C2 mx-vx-r32-g32-b32-sint-swap: ((32 (B 32 SINT)) (32 (G 32 SINT)) (32 (R 32 SINT))) -> none none
+vertex 102 mx-vx-r32-g32-b32-uint: ((32 (R 32 UINT)) (32 (G 32 UINT)) (32 (B 32 UINT))) -> none none
+vertex 302 mx-vx-r32-g32-b32-uint-swap: ((32 (B 32 UINT)) (32 (G 32 UINT)) (32 (R 32 UINT))) -> none none
+vertex 142 mx-vx-r32-g32-b32-uscaled: ((32 (R 32 USCALED)) (32 (G 32 USCALED)) (32 (B 32 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 342 mx-vx-r32-g32-b32-uscaled-swap: ((32 (B 32 USCALED)) (32 (G 32 USCALED)) (32 (R 32 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 182 mx-vx-r32-g32-b32-sscaled: ((32 (R 32 SSCALED)) (32 (G 32 SSCALED)) (32 (B 32 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 382 mx-vx-r32-g32-b32-sscaled-swap: ((32 (B 32 SSCALED)) (32 (G 32 SSCALED)) (32 (R 32 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 1C2 mx-vx-r32-g32-b32-sfloat: ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (B 32 SFLOAT))) -> VK_FORMAT_R32G32B32_SFLOAT copy
+vertex 3C2 mx-vx-r32-g32-b32-sfloat-swap: ((32 (B 32 SFLOAT)) (32 (G 32 SFLOAT)) (32 (R 32 SFLOAT))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 043 mx-vx-r16-g16-b16-a16-snorm: ((16 (R 16 SNORM)) (16 (G 16 SNORM)) (16 (B 16 SNORM)) (16 (A 16 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 243 mx-vx-r16-g16-b16-a16-snorm-swap: ((16 (B 16 SNORM)) (16 (G 16 SNORM)) (16 (R 16 SNORM)) (16 (A 16 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 083 mx-vx-r16-g16-b16-a16-unorm: ((16 (R 16 UNORM)) (16 (G 16 UNORM)) (16 (B 16 UNORM)) (16 (A 16 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 283 mx-vx-r16-g16-b16-a16-unorm-swap: ((16 (B 16 UNORM)) (16 (G 16 UNORM)) (16 (R 16 UNORM)) (16 (A 16 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 0C3 mx-vx-r16-g16-b16-a16-sint: ((16 (R 16 SINT)) (16 (G 16 SINT)) (16 (B 16 SINT)) (16 (A 16 SINT))) -> none none
+vertex 2C3 mx-vx-r16-g16-b16-a16-sint-swap: ((16 (B 16 SINT)) (16 (G 16 SINT)) (16 (R 16 SINT)) (16 (A 16 SINT))) -> none none
+vertex 103 mx-vx-r16-g16-b16-a16-uint: ((16 (R 16 UINT)) (16 (G 16 UINT)) (16 (B 16 UINT)) (16 (A 16 UINT))) -> none none
+vertex 303 mx-vx-r16-g16-b16-a16-uint-swap: ((16 (B 16 UINT)) (16 (G 16 UINT)) (16 (R 16 UINT)) (16 (A 16 UINT))) -> none none
+vertex 143 mx-vx-r16-g16-b16-a16-uscaled: ((16 (R 16 USCALED)) (16 (G 16 USCALED)) (16 (B 16 USCALED)) (16 (A 16 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 343 mx-vx-r16-g16-b16-a16-uscaled-swap: ((16 (B 16 USCALED)) (16 (G 16 USCALED)) (16 (R 16 USCALED)) (16 (A 16 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 183 mx-vx-r16-g16-b16-a16-sscaled: ((16 (R 16 SSCALED)) (16 (G 16 SSCALED)) (16 (B 16 SSCALED)) (16 (A 16 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 383 mx-vx-r16-g16-b16-a16-sscaled-swap: ((16 (B 16 SSCALED)) (16 (G 16 SSCALED)) (16 (R 16 SSCALED)) (16 (A 16 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 1C3 mx-vx-r16-g16-b16-a16-sfloat: ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (B 16 SFLOAT)) (16 (A 16 SFLOAT))) -> VK_FORMAT_R16G16B16A16_SFLOAT copy
+vertex 3C3 mx-vx-r16-g16-b16-a16-sfloat-swap: ((16 (B 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (R 16 SFLOAT)) (16 (A 16 SFLOAT))) -> VK_FORMAT_R16G16B16A16_SFLOAT repack
+vertex 044 mx-vx-r32-g32-snorm: ((32 (R 32 SNORM)) (32 (G 32 SNORM))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 084 mx-vx-r32-g32-unorm: ((32 (R 32 UNORM)) (32 (G 32 UNORM))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 0C4 mx-vx-r32-g32-sint: ((32 (R 32 SINT)) (32 (G 32 SINT))) -> none none
+vertex 104 mx-vx-r32-g32-uint: ((32 (R 32 UINT)) (32 (G 32 UINT))) -> none none
+vertex 144 mx-vx-r32-g32-uscaled: ((32 (R 32 USCALED)) (32 (G 32 USCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 184 mx-vx-r32-g32-sscaled: ((32 (R 32 SSCALED)) (32 (G 32 SSCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 1C4 mx-vx-r32-g32-sfloat: ((32 (R 32 SFLOAT)) (32 (G 32 SFLOAT))) -> VK_FORMAT_R32G32_SFLOAT copy
+vertex 045 mx-vx-r16-g16-b16-snorm: ((16 (R 16 SNORM)) (16 (G 16 SNORM)) (16 (B 16 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 245 mx-vx-r16-g16-b16-snorm-swap: ((16 (B 16 SNORM)) (16 (G 16 SNORM)) (16 (R 16 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 085 mx-vx-r16-g16-b16-unorm: ((16 (R 16 UNORM)) (16 (G 16 UNORM)) (16 (B 16 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 285 mx-vx-r16-g16-b16-unorm-swap: ((16 (B 16 UNORM)) (16 (G 16 UNORM)) (16 (R 16 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 0C5 mx-vx-r16-g16-b16-sint: ((16 (R 16 SINT)) (16 (G 16 SINT)) (16 (B 16 SINT))) -> none none
+vertex 2C5 mx-vx-r16-g16-b16-sint-swap: ((16 (B 16 SINT)) (16 (G 16 SINT)) (16 (R 16 SINT))) -> none none
+vertex 105 mx-vx-r16-g16-b16-uint: ((16 (R 16 UINT)) (16 (G 16 UINT)) (16 (B 16 UINT))) -> none none
+vertex 305 mx-vx-r16-g16-b16-uint-swap: ((16 (B 16 UINT)) (16 (G 16 UINT)) (16 (R 16 UINT))) -> none none
+vertex 145 mx-vx-r16-g16-b16-uscaled: ((16 (R 16 USCALED)) (16 (G 16 USCALED)) (16 (B 16 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 345 mx-vx-r16-g16-b16-uscaled-swap: ((16 (B 16 USCALED)) (16 (G 16 USCALED)) (16 (R 16 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 185 mx-vx-r16-g16-b16-sscaled: ((16 (R 16 SSCALED)) (16 (G 16 SSCALED)) (16 (B 16 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 385 mx-vx-r16-g16-b16-sscaled-swap: ((16 (B 16 SSCALED)) (16 (G 16 SSCALED)) (16 (R 16 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 1C5 mx-vx-r16-g16-b16-sfloat: ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (B 16 SFLOAT))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 3C5 mx-vx-r16-g16-b16-sfloat-swap: ((16 (B 16 SFLOAT)) (16 (G 16 SFLOAT)) (16 (R 16 SFLOAT))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 06F mx-vx-a8b8g8r8-snorm: ((32 (A 8 SNORM) (B 8 SNORM) (G 8 SNORM) (R 8 SNORM))) -> VK_FORMAT_R8G8B8A8_SNORM copy
+vertex 26F mx-vx-a8b8g8r8-snorm-swap: ((32 (A 8 SNORM) (R 8 SNORM) (G 8 SNORM) (B 8 SNORM))) -> VK_FORMAT_R8G8B8A8_SNORM repack
+vertex 0AF mx-vx-a8b8g8r8-unorm: ((32 (A 8 UNORM) (B 8 UNORM) (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM copy
+vertex 2AF mx-vx-a8b8g8r8-unorm-swap: ((32 (A 8 UNORM) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM repack
+vertex 0EF mx-vx-a8b8g8r8-sint: ((32 (A 8 SINT) (B 8 SINT) (G 8 SINT) (R 8 SINT))) -> none none
+vertex 2EF mx-vx-a8b8g8r8-sint-swap: ((32 (A 8 SINT) (R 8 SINT) (G 8 SINT) (B 8 SINT))) -> none none
+vertex 12F mx-vx-a8b8g8r8-uint: ((32 (A 8 UINT) (B 8 UINT) (G 8 UINT) (R 8 UINT))) -> none none
+vertex 32F mx-vx-a8b8g8r8-uint-swap: ((32 (A 8 UINT) (R 8 UINT) (G 8 UINT) (B 8 UINT))) -> none none
+vertex 16F mx-vx-a8b8g8r8-uscaled: ((32 (A 8 USCALED) (B 8 USCALED) (G 8 USCALED) (R 8 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 36F mx-vx-a8b8g8r8-uscaled-swap: ((32 (A 8 USCALED) (R 8 USCALED) (G 8 USCALED) (B 8 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 1AF mx-vx-a8b8g8r8-sscaled: ((32 (A 8 SSCALED) (B 8 SSCALED) (G 8 SSCALED) (R 8 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 3AF mx-vx-a8b8g8r8-sscaled-swap: ((32 (A 8 SSCALED) (R 8 SSCALED) (G 8 SSCALED) (B 8 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 04A mx-vx-r8-g8-b8-a8-snorm: ((8 (R 8 SNORM)) (8 (G 8 SNORM)) (8 (B 8 SNORM)) (8 (A 8 SNORM))) -> VK_FORMAT_R8G8B8A8_SNORM copy
+vertex 24A mx-vx-r8-g8-b8-a8-snorm-swap: ((8 (B 8 SNORM)) (8 (G 8 SNORM)) (8 (R 8 SNORM)) (8 (A 8 SNORM))) -> VK_FORMAT_R8G8B8A8_SNORM repack
+vertex 08A mx-vx-r8-g8-b8-a8-unorm: ((8 (R 8 UNORM)) (8 (G 8 UNORM)) (8 (B 8 UNORM)) (8 (A 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM copy
+vertex 28A mx-vx-r8-g8-b8-a8-unorm-swap: ((8 (B 8 UNORM)) (8 (G 8 UNORM)) (8 (R 8 UNORM)) (8 (A 8 UNORM))) -> VK_FORMAT_R8G8B8A8_UNORM repack
+vertex 0CA mx-vx-r8-g8-b8-a8-sint: ((8 (R 8 SINT)) (8 (G 8 SINT)) (8 (B 8 SINT)) (8 (A 8 SINT))) -> none none
+vertex 2CA mx-vx-r8-g8-b8-a8-sint-swap: ((8 (B 8 SINT)) (8 (G 8 SINT)) (8 (R 8 SINT)) (8 (A 8 SINT))) -> none none
+vertex 10A mx-vx-r8-g8-b8-a8-uint: ((8 (R 8 UINT)) (8 (G 8 UINT)) (8 (B 8 UINT)) (8 (A 8 UINT))) -> none none
+vertex 30A mx-vx-r8-g8-b8-a8-uint-swap: ((8 (B 8 UINT)) (8 (G 8 UINT)) (8 (R 8 UINT)) (8 (A 8 UINT))) -> none none
+vertex 14A mx-vx-r8-g8-b8-a8-uscaled: ((8 (R 8 USCALED)) (8 (G 8 USCALED)) (8 (B 8 USCALED)) (8 (A 8 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 34A mx-vx-r8-g8-b8-a8-uscaled-swap: ((8 (B 8 USCALED)) (8 (G 8 USCALED)) (8 (R 8 USCALED)) (8 (A 8 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 18A mx-vx-r8-g8-b8-a8-sscaled: ((8 (R 8 SSCALED)) (8 (G 8 SSCALED)) (8 (B 8 SSCALED)) (8 (A 8 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 38A mx-vx-r8-g8-b8-a8-sscaled-swap: ((8 (B 8 SSCALED)) (8 (G 8 SSCALED)) (8 (R 8 SSCALED)) (8 (A 8 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 073 mx-vx-x8b8g8r8-snorm: ((32 (X1 8 UINT) (B 8 SNORM) (G 8 SNORM) (R 8 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 273 mx-vx-x8b8g8r8-snorm-swap: ((32 (X1 8 UINT) (R 8 SNORM) (G 8 SNORM) (B 8 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 0B3 mx-vx-x8b8g8r8-unorm: ((32 (X1 8 UINT) (B 8 UNORM) (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 2B3 mx-vx-x8b8g8r8-unorm-swap: ((32 (X1 8 UINT) (R 8 UNORM) (G 8 UNORM) (B 8 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 0F3 mx-vx-x8b8g8r8-sint: ((32 (X1 8 UINT) (B 8 SINT) (G 8 SINT) (R 8 SINT))) -> none none
+vertex 2F3 mx-vx-x8b8g8r8-sint-swap: ((32 (X1 8 UINT) (R 8 SINT) (G 8 SINT) (B 8 SINT))) -> none none
+vertex 133 mx-vx-x8b8g8r8-uint: ((32 (X1 8 UINT) (B 8 UINT) (G 8 UINT) (R 8 UINT))) -> none none
+vertex 333 mx-vx-x8b8g8r8-uint-swap: ((32 (X1 8 UINT) (R 8 UINT) (G 8 UINT) (B 8 UINT))) -> none none
+vertex 173 mx-vx-x8b8g8r8-uscaled: ((32 (X1 8 UINT) (B 8 USCALED) (G 8 USCALED) (R 8 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 373 mx-vx-x8b8g8r8-uscaled-swap: ((32 (X1 8 UINT) (R 8 USCALED) (G 8 USCALED) (B 8 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 1B3 mx-vx-x8b8g8r8-sscaled: ((32 (X1 8 UINT) (B 8 SSCALED) (G 8 SSCALED) (R 8 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 3B3 mx-vx-x8b8g8r8-sscaled-swap: ((32 (X1 8 UINT) (R 8 SSCALED) (G 8 SSCALED) (B 8 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 070 mx-vx-a2b10g10r10-snorm: ((32 (A 2 SNORM) (B 10 SNORM) (G 10 SNORM) (R 10 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 270 mx-vx-a2b10g10r10-snorm-swap: ((32 (A 2 SNORM) (R 10 SNORM) (G 10 SNORM) (B 10 SNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 0B0 mx-vx-a2b10g10r10-unorm: ((32 (A 2 UNORM) (B 10 UNORM) (G 10 UNORM) (R 10 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 2B0 mx-vx-a2b10g10r10-unorm-swap: ((32 (A 2 UNORM) (R 10 UNORM) (G 10 UNORM) (B 10 UNORM))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 0F0 mx-vx-a2b10g10r10-sint: ((32 (A 2 SINT) (B 10 SINT) (G 10 SINT) (R 10 SINT))) -> none none
+vertex 2F0 mx-vx-a2b10g10r10-sint-swap: ((32 (A 2 SINT) (R 10 SINT) (G 10 SINT) (B 10 SINT))) -> none none
+vertex 130 mx-vx-a2b10g10r10-uint: ((32 (A 2 UINT) (B 10 UINT) (G 10 UINT) (R 10 UINT))) -> none none
+vertex 330 mx-vx-a2b10g10r10-uint-swap: ((32 (A 2 UINT) (R 10 UINT) (G 10 UINT) (B 10 UINT))) -> none none
+vertex 170 mx-vx-a2b10g10r10-uscaled: ((32 (A 2 USCALED) (B 10 USCALED) (G 10 USCALED) (R 10 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 370 mx-vx-a2b10g10r10-uscaled-swap: ((32 (A 2 USCALED) (R 10 USCALED) (G 10 USCALED) (B 10 USCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 1B0 mx-vx-a2b10g10r10-sscaled: ((32 (A 2 SSCALED) (B 10 SSCALED) (G 10 SSCALED) (R 10 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 3B0 mx-vx-a2b10g10r10-sscaled-swap: ((32 (A 2 SSCALED) (R 10 SSCALED) (G 10 SSCALED) (B 10 SSCALED))) -> VK_FORMAT_R32G32B32A32_SFLOAT repack
+vertex 1F1 mx-vx-b10g11r11-sfloat: ((32 (B 10 UFLOAT) (G 11 UFLOAT) (R 11 UFLOAT))) -> none none
+vertex 3F1 mx-vx-b10g11r11-sfloat-swap: ((32 (R 10 UFLOAT) (G 11 UFLOAT) (B 11 UFLOAT))) -> none none
+vertex 04F mx-vx-r16-g16-snorm: ((16 (R 16 SNORM)) (16 (G 16 SNORM))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 08F mx-vx-r16-g16-unorm: ((16 (R 16 UNORM)) (16 (G 16 UNORM))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 0CF mx-vx-r16-g16-sint: ((16 (R 16 SINT)) (16 (G 16 SINT))) -> none none
+vertex 10F mx-vx-r16-g16-uint: ((16 (R 16 UINT)) (16 (G 16 UINT))) -> none none
+vertex 14F mx-vx-r16-g16-uscaled: ((16 (R 16 USCALED)) (16 (G 16 USCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 18F mx-vx-r16-g16-sscaled: ((16 (R 16 SSCALED)) (16 (G 16 SSCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 1CF mx-vx-r16-g16-sfloat: ((16 (R 16 SFLOAT)) (16 (G 16 SFLOAT))) -> VK_FORMAT_R16G16_SFLOAT copy
+vertex 052 mx-vx-r32-snorm: ((32 (R 32 SNORM))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 092 mx-vx-r32-unorm: ((32 (R 32 UNORM))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 0D2 mx-vx-r32-sint: ((32 (R 32 SINT))) -> none none
+vertex 112 mx-vx-r32-uint: ((32 (R 32 UINT))) -> none none
+vertex 152 mx-vx-r32-uscaled: ((32 (R 32 USCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 192 mx-vx-r32-sscaled: ((32 (R 32 SSCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 1D2 mx-vx-r32-sfloat: ((32 (R 32 SFLOAT))) -> VK_FORMAT_R32_SFLOAT copy
+vertex 053 mx-vx-r8-g8-b8-snorm: ((8 (R 8 SNORM)) (8 (G 8 SNORM)) (8 (B 8 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 253 mx-vx-r8-g8-b8-snorm-swap: ((8 (B 8 SNORM)) (8 (G 8 SNORM)) (8 (R 8 SNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 093 mx-vx-r8-g8-b8-unorm: ((8 (R 8 UNORM)) (8 (G 8 UNORM)) (8 (B 8 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 293 mx-vx-r8-g8-b8-unorm-swap: ((8 (B 8 UNORM)) (8 (G 8 UNORM)) (8 (R 8 UNORM))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 0D3 mx-vx-r8-g8-b8-sint: ((8 (R 8 SINT)) (8 (G 8 SINT)) (8 (B 8 SINT))) -> none none
+vertex 2D3 mx-vx-r8-g8-b8-sint-swap: ((8 (B 8 SINT)) (8 (G 8 SINT)) (8 (R 8 SINT))) -> none none
+vertex 113 mx-vx-r8-g8-b8-uint: ((8 (R 8 UINT)) (8 (G 8 UINT)) (8 (B 8 UINT))) -> none none
+vertex 313 mx-vx-r8-g8-b8-uint-swap: ((8 (B 8 UINT)) (8 (G 8 UINT)) (8 (R 8 UINT))) -> none none
+vertex 153 mx-vx-r8-g8-b8-uscaled: ((8 (R 8 USCALED)) (8 (G 8 USCALED)) (8 (B 8 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 353 mx-vx-r8-g8-b8-uscaled-swap: ((8 (B 8 USCALED)) (8 (G 8 USCALED)) (8 (R 8 USCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 193 mx-vx-r8-g8-b8-sscaled: ((8 (R 8 SSCALED)) (8 (G 8 SSCALED)) (8 (B 8 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 393 mx-vx-r8-g8-b8-sscaled-swap: ((8 (B 8 SSCALED)) (8 (G 8 SSCALED)) (8 (R 8 SSCALED))) -> VK_FORMAT_R32G32B32_SFLOAT repack
+vertex 072 mx-vx-g8r8-snorm: ((16 (G 8 SNORM) (R 8 SNORM))) -> VK_FORMAT_R8G8_SNORM copy
+vertex 0B2 mx-vx-g8r8-unorm: ((16 (G 8 UNORM) (R 8 UNORM))) -> VK_FORMAT_R8G8_UNORM copy
+vertex 0F2 mx-vx-g8r8-sint: ((16 (G 8 SINT) (R 8 SINT))) -> none none
+vertex 132 mx-vx-g8r8-uint: ((16 (G 8 UINT) (R 8 UINT))) -> none none
+vertex 172 mx-vx-g8r8-uscaled: ((16 (G 8 USCALED) (R 8 USCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 1B2 mx-vx-g8r8-sscaled: ((16 (G 8 SSCALED) (R 8 SSCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 058 mx-vx-r8-g8-snorm: ((8 (R 8 SNORM)) (8 (G 8 SNORM))) -> VK_FORMAT_R8G8_SNORM copy
+vertex 098 mx-vx-r8-g8-unorm: ((8 (R 8 UNORM)) (8 (G 8 UNORM))) -> VK_FORMAT_R8G8_UNORM copy
+vertex 0D8 mx-vx-r8-g8-sint: ((8 (R 8 SINT)) (8 (G 8 SINT))) -> none none
+vertex 118 mx-vx-r8-g8-uint: ((8 (R 8 UINT)) (8 (G 8 UINT))) -> none none
+vertex 158 mx-vx-r8-g8-uscaled: ((8 (R 8 USCALED)) (8 (G 8 USCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 198 mx-vx-r8-g8-sscaled: ((8 (R 8 SSCALED)) (8 (G 8 SSCALED))) -> VK_FORMAT_R32G32_SFLOAT repack
+vertex 05B mx-vx-r16-snorm: ((16 (R 16 SNORM))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 09B mx-vx-r16-unorm: ((16 (R 16 UNORM))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 0DB mx-vx-r16-sint: ((16 (R 16 SINT))) -> none none
+vertex 11B mx-vx-r16-uint: ((16 (R 16 UINT))) -> none none
+vertex 15B mx-vx-r16-uscaled: ((16 (R 16 USCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 19B mx-vx-r16-sscaled: ((16 (R 16 SSCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 1DB mx-vx-r16-sfloat: ((16 (R 16 SFLOAT))) -> VK_FORMAT_R16_SFLOAT copy
+vertex 05D mx-vx-r8-snorm: ((8 (R 8 SNORM))) -> VK_FORMAT_R8_SNORM copy
+vertex 09D mx-vx-r8-unorm: ((8 (R 8 UNORM))) -> VK_FORMAT_R8_UNORM copy
+vertex 0DD mx-vx-r8-sint: ((8 (R 8 SINT))) -> none none
+vertex 11D mx-vx-r8-uint: ((8 (R 8 UINT))) -> none none
+vertex 15D mx-vx-r8-uscaled: ((8 (R 8 USCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 19D mx-vx-r8-sscaled: ((8 (R 8 SSCALED))) -> VK_FORMAT_R32_SFLOAT repack
+vertex 074 mx-vx-a8-snorm: ((8 (A 8 SNORM))) -> none none
+vertex 0B4 mx-vx-a8-unorm: ((8 (A 8 UNORM))) -> none none
+vertex 0F4 mx-vx-a8-sint: ((8 (A 8 SINT))) -> none none
+vertex 134 mx-vx-a8-uint: ((8 (A 8 UINT))) -> none none
+vertex 174 mx-vx-a8-uscaled: ((8 (A 8 USCALED))) -> none none
+vertex 1B4 mx-vx-a8-sscaled: ((8 (A 8 SSCALED))) -> none none
+vertex formats: 170, 112 with a Vulkan format
+[exit 0]

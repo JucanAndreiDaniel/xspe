@@ -59,14 +59,13 @@
 ;;;; A value the header does not name is taken as ScarletNX takes it (always,
 ;;;; zero, one, add), counted in *MX-ODD-VALUES* and said once.
 ;;;;
-;;;; The formats. The abstract state holds format codes; the GPU's are
-;;;; guest codes in their own ranges, with the format's code from the
-;;;; header in the low bits: #x18000 + a colour target's
-;;;; (SET_COLOR_TARGET_FORMAT), #x18100 + the depth target's (SET_ZT_FORMAT),
-;;;; #x18200 + a vertex attribute's (its type in bits 8:6, its size code
-;;;; in bits 5:0, R and B swapped in bit 9). Their DEFTEXFMT descriptions come
-;;;; with the presenter's pair. A target whose format code the header does
-;;;; not name is refused (format 0), counted and said once.
+;;;; The formats. The abstract state holds texel format codes: fmtgfx.lisp
+;;;; describes each colour, depth and vertex format of the header as a
+;;;; DEFTEXFMT, and MX-COLOR-TEXFMT, MX-ZETA-TEXFMT and MX-VERTEX-TEXFMT turn
+;;;; the registers' codes into them (a vertex attribute's: its type in bits
+;;;; 8:6, its size code in bits 5:0, R and B swapped in bit 9). A target whose
+;;;; format has no description is refused (format 0), and an active vertex
+;;;; attribute with one is off; each is counted and said once.
 ;;;;
 ;;;; The layouts. A pitch linear target lies in rows PITCH bytes apart
 ;;;; (LINEAR). A block linear one (BLOCK-LINEAR, gob.lisp) has TILE-MODE: log2
@@ -117,8 +116,8 @@
 ;;;;     (SET_INDEX_BUFFER_E), as Eden and ScarletNX take it
 ;;;;   * each draw is one instance, SET_GLOBAL_BASE_INSTANCE_INDEX plus the
 ;;;;     instance count: ScarletNX joins the instances of equal draws into one
-;;;;     draw (Eden's deferred draw), which is the consumer's choice, not the
-;;;;     GPU's
+;;;;     draw (Eden's deferred draw). The maintainer chose (PR #228, question
+;;;;     3) that equal draws are never merged by hand: ctil merges them later
 ;;;;   * SET_PRIMITIVE_TOPOLOGY replaces the draw's topology when
 ;;;;     SET_PRIMITIVE_TOPOLOGY_CONTROL says so: each value by its name
 ;;;;
@@ -192,9 +191,6 @@
 (defconstant +mx-event-draw+ 1)
 (defconstant +mx-event-clear+ 2)
 (defconstant +mx-event-launch+ 3)       ; compute.lisp
-(defconstant +mx-color-format-base+ #x18000)
-(defconstant +mx-zeta-format-base+ #x18100)
-(defconstant +mx-vertex-format-base+ #x18200)
 (defconstant +mx-scissor-full+ #x10000) ; a scissor that is off: the 16-bit coordinates' range
 
 (declaim (type gfx *mx-gfx*)
@@ -237,7 +233,7 @@
   "a part of a draw or a clear that the abstract state has no place for yet: counted, each said once"
   (declare (type (unsigned-byte 8) what))
   (setq *mx-undrawn* (+ *mx-undrawn* 1))
-  (when (mx-say-once (+ 37 what))
+  (when (mx-say-once (if (< what 5) (+ 37 what) 47))
     (case what
       (0 (say 0 "maxwell: a draw with program slot 0, 2, 3 or 4 on: the abstract state has the vertex and pixel"
               " slots only"))
@@ -245,7 +241,8 @@
       (2 (say 0 "maxwell: a viewport swizzle other than +x +y +z +w or +x -y +z +w: it is taken as +x +y +z +w"))
       (3 (say 0 "maxwell: a clear of a layer other than 0, or with the stencil mask kept: the clear has no place"
               " for it"))
-      (otherwise (say 0 "maxwell: a colour target of a format no header names: it is refused"))))
+      (4 (say 0 "maxwell: a colour or depth target of a format with no description (fmtgfx.lisp): it is refused"))
+      (otherwise (say 0 "maxwell: a vertex attribute of a format with no description (fmtgfx.lisp): it is off"))))
   nil)
 
 ;;; ---- the encodings ----------------------------------------------------------------------------------------------
@@ -388,14 +385,14 @@
       (let* ((s (logand (ash ctl (- (+ 4 (* 3 i)))) 7))
              (fmt (mxf :3d set-color-target-format v (reg-3d ch set-color-target-format s)))
              (mem (reg-3d ch set-color-target-memory s))
-             (bytes (mx-color-bytes fmt))
+             (bytes (mx-color-bytes fmt)) (code (mx-color-texfmt fmt))
              (linear (mx-is :3d set-color-target-memory layout pitch mem))
              (w (mxf :3d set-color-target-width v (reg-3d ch set-color-target-width s))))
-        (declare (type (unsigned-byte 32) s fmt mem bytes w))
-        (when (and (< i n) (/= fmt 0) (= bytes 0))
+        (declare (type (unsigned-byte 32) s fmt mem bytes code w))
+        (when (and (< i n) (/= fmt 0) (= code 0))
           (mx-undrawn 4))
-        (if (and (< i n) (/= bytes 0))
-            (setf (gs color-target i format) (+ +mx-color-format-base+ fmt)
+        (if (and (< i n) (/= code 0))
+            (setf (gs color-target i format) code
                   (gs attachment i address) (mx-addr (reg-3d ch set-color-target-a s) (reg-3d ch set-color-target-b s))
                   (gs attachment i layout) (if linear (gfx-code texture-layout linear)
                                                (gfx-code texture-layout block-linear))
@@ -408,14 +405,16 @@
     ;; the depth target: block linear, its block in SET_ZT_BLOCK_SIZE
     (let* ((on (mxf :3d set-zt-select target-count (reg-3d ch set-zt-select)))
            (fmt (mxf :3d set-zt-format v (reg-3d ch set-zt-format)))
-           (bytes (mx-zeta-bytes fmt)) (blk (reg-3d ch set-zt-block-size))
+           (bytes (mx-zeta-bytes fmt)) (code (mx-zeta-texfmt fmt)) (blk (reg-3d ch set-zt-block-size))
            (st (mx-value-case :3d set-zt-format v fmt
                  ((z24s8 s8z24 s8 zf32-x24s8 x8z24-x16v8s8 zf32-x16v8s8) 1)
                  (otherwise 0))))
-      (declare (type (unsigned-byte 32) on fmt bytes blk st))
-      (if (and (= on 1) (/= bytes 0))
-          (setf (gs depth-target format) (+ +mx-zeta-format-base+ fmt)
-                (gs depth-target stencil-format) (if (= st 1) (+ +mx-zeta-format-base+ fmt) 0)
+      (declare (type (unsigned-byte 32) on fmt bytes code blk st))
+      (when (and (= on 1) (= code 0))
+        (mx-undrawn 4))
+      (if (and (= on 1) (/= code 0))
+          (setf (gs depth-target format) code
+                (gs depth-target stencil-format) (if (= st 1) code 0)
                 (gs depth-attachment address) (mx-addr (reg-3d ch set-zt-a) (reg-3d ch set-zt-b))
                 (gs depth-attachment pitch) (* (mxf :3d set-zt-size-a width (reg-3d ch set-zt-size-a)) bytes)
                 (gs depth-attachment layout) (gfx-code texture-layout block-linear)
@@ -681,13 +680,15 @@
              (active (mx-is :3d set-vertex-attribute-a source active a)))
         (declare (type (unsigned-byte 32) a))
         (if (< i 16)
-            (setf (gs vertex-attribute i enable) (if active 1 0)
-                  (gs vertex-attribute i binding) (mxf :3d set-vertex-attribute-a stream a)
-                  (gs vertex-attribute i offset) (mxf :3d set-vertex-attribute-a offset a)
-                  (gs vertex-attribute i format)
-                  (+ +mx-vertex-format-base+ (mxf :3d set-vertex-attribute-a component-bit-widths a)
-                     (ash (mxf :3d set-vertex-attribute-a numerical-type a) 6)
-                     (ash (mxf :3d set-vertex-attribute-a swap-r-and-b a) 9)))
+            (let ((code (mx-vertex-texfmt (logior (mxf :3d set-vertex-attribute-a component-bit-widths a)
+                                                  (ash (mxf :3d set-vertex-attribute-a numerical-type a) 6)
+                                                  (ash (mxf :3d set-vertex-attribute-a swap-r-and-b a) 9)))))
+              (declare (type (unsigned-byte 32) code))
+              (when (and active (= code 0)) (mx-undrawn 5))
+              (setf (gs vertex-attribute i enable) (if (and active (/= code 0)) 1 0)
+                    (gs vertex-attribute i binding) (mxf :3d set-vertex-attribute-a stream a)
+                    (gs vertex-attribute i offset) (mxf :3d set-vertex-attribute-a offset a)
+                    (gs vertex-attribute i format) code))
             (when active (mx-undrawn 1)))))
     ;; the index buffer: its last byte at SET_INDEX_BUFFER_C/D
     (let ((start (mx-addr (reg-3d ch set-index-buffer-a) (reg-3d ch set-index-buffer-b)))

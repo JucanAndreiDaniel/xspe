@@ -22,6 +22,11 @@ endif()
 # the formats (src/isa/maxwell/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
 # renderer gives the same codes
 xspe_eval_test(maxwell_formats ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/fmts.lisp)
+# the colour and depth target formats as texel formats (format.lisp, DEFINE-MX-SURFACE-FORMATS): their words from the
+# header's names, the Vulkan format of each under the specification's limits, and whether ScarletNX's renderer takes a
+# Vulkan format with the same bytes for the same code
+xspe_eval_test(maxwell_rtvk ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${XSPE_SPIRV} ${XSPE_VK_PINNED}
+    ${maxwell_t}/rtvk.lisp)
 # the registers a channel starts from (m3d.lisp, mx-3d-reset); rsref.c prints ScarletNX's reset_3d the same way
 # (maxwell_reset_scarletnx.out, with a checkout): the two differ only in the colour write words
 xspe_eval_test(maxwell_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/reset.lisp)

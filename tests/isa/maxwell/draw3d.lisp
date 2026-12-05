@@ -32,7 +32,8 @@
 ;; the register words of a case: each (method value) as a header of its own on subchannel 0 (the 3D class)
 (defun regs (pairs) (dolist (p pairs) (w (h 1 0 (first p) 1) (second p))))
 
-;;; each event's state between "state {" and "}" (floats as their bits). The lines that do not start with "x" are
+;;; each event's state between "state {" and "}" (floats as their bits; a format as the GPU's code of its texel
+;;; format, MX-TEXFMT-GPU). The lines that do not start with "x" are
 ;;; those that dsref.c prints from ScarletNX's draw_state.c for the same register words; the "x" lines are fields that
 ;;; ScarletNX's draw state does not hold (it takes them elsewhere, or not at all)
 (defun fb (x) (f32-bits x))
@@ -40,11 +41,11 @@
   (let ((gfx *mx-gfx*))
     (format t "state {~%rt ~D~%" (gs color-target count))
     (dotimes (i (gs color-target count))
-      (format t "rt ~D fmt ~X addr ~X pitch ~D layout ~D tile ~X~%" i (gs color-target i format) (gs attachment i address)
+      (format t "rt ~D fmt ~X addr ~X pitch ~D layout ~D tile ~X~%" i (mx-texfmt-gpu (gs color-target i format)) (gs attachment i address)
               (gs attachment i pitch) (gs attachment i layout) (gs attachment i tile-mode)))
-    (format t "zt fmt ~X addr ~X pitch ~D tile ~X~%" (gs depth-target format) (gs depth-attachment address)
+    (format t "zt fmt ~X addr ~X pitch ~D tile ~X~%" (mx-texfmt-gpu (gs depth-target format)) (gs depth-attachment address)
             (gs depth-attachment pitch) (gs depth-attachment tile-mode))
-    (format t "x zt stencil ~X pass ~D ~D ~D ~D ~D~%" (gs depth-target stencil-format) (gs pass x) (gs pass y)
+    (format t "x zt stencil ~X pass ~D ~D ~D ~D ~D~%" (mx-texfmt-gpu (gs depth-target stencil-format)) (gs pass x) (gs pass y)
             (gs pass width) (gs pass height) (gs pass layers))
     (dotimes (j 2)
       (format t "vp ~D ~X ~X ~X ~X ~X ~X~%" j (fb (gs viewport j x)) (fb (gs viewport j y)) (fb (gs viewport j width))
@@ -80,7 +81,7 @@
               (gs vertex-binding s divisor) (gs vertex-buffer s address) (gs vertex-buffer s size)))
     (dotimes (i 3)
       (format t " | ~D ~D ~X ~D" (gs vertex-attribute i enable) (gs vertex-attribute i binding)
-              (gs vertex-attribute i format) (gs vertex-attribute i offset)))
+              (mx-texfmt-gpu (gs vertex-attribute i format)) (gs vertex-attribute i offset)))
     (terpri)
     (format t "ix ~X ~D ~D restart ~D ~X patch ~D~%" (gs index address) (gs index size) (gs index type)
             (gs primitive restart) (gs primitive restart-index) (gs primitive patch-points))
