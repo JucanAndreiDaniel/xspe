@@ -43,4 +43,5 @@ compare, FPSCR moves, single load/store
  f5=F0081040 f6=20081040 f7=20081040 f8=3FB9999980000000 f9=7FF8000000000000
 denormal single round trip
  36A0000000000000 1 80400000
+lfs by fields against the IEEE conversion, and stfs back: 5632 singles (20 NaNs), 0 differ
 [exit 0]

@@ -216,26 +216,37 @@
 ;;; lfd/stfd move bits
 
 ;; lfs: the double with the value of the single bits s ([PPCISA] 4.6.2,
-;; p. 103): exact; a NaN keeps its payload and stays signalling or quiet
-(defun single->double (s)
-  (declare (type (unsigned-byte 32) s))
-  (if (fnan-p :f32 s)
-      (logior (ash (fsign :f32 s) 63) #x7FF0000000000000 (ash (bit-field s 0 23) 29))
-      (fcvt :f64 :f32 :rne s)))
+;; p. 103), written by fields as the manual writes it: a normalized single's
+;; exponent rebased; a denormalized one normalized, its exponent counting
+;; the shift; a zero, an infinity and a NaN with the exponent's bits copied
+;; (a NaN keeps its payload and stays signalling or quiet). Every case is
+;; exact, so no float primitive is in it, and it is a macro: instruction
+;; selection reads the value an lfs writes as an expression of integers
+;; (ppu_fpu checks it against the IEEE conversion on every exponent).
+(defmacro single->double (s)
+  (let ((v (gensym "S")))
+    `(let* ((,v ,s)
+            (sign (ash (bit-at ,v 31) 63)) (e (bit-field ,v 23 8)) (f (bit-field ,v 0 23)))
+       (cond ((and (> e 0) (< e 255)) (logior sign (ash (+ e 896) 52) (ash f 29)))
+             ;; f * 2^-149, f's leading one at bit 63 - z: 1.x * 2^(-86 - z)
+             ((and (= e 0) (/= f 0))
+              (let ((z (clz 64 f)))
+                (logior sign (ash (- 937 z) 52) (wrap 52 (ash f (- z 11))))))
+             (t (logior sign (ash (if (= e 0) 0 2047) 52) (ash f 29)))))))
 
 ;; stfs: the single bits stored for the double d ([PPCISA] 4.6.3, p. 106):
 ;; bit selection for values in single range, zeros, infinities and NaNs;
 ;; denormalization below. No rounding. For exponents under 874 the result
-;; is undefined; the denormalization gives 0 there.
-(defun double->single-store (d)
-  (declare (type (unsigned-byte 64) d))
-  (let ((e (bit-field d 52 11)))
-    (if (or (> e 896) (fzero-p :f64 d))
-        (logior (ash (bit-field d 62 2) 30) (bit-field d 29 30))
-        (let ((shift (- 897 e)))                         ; >= 1
-          (logior (ash (fsign :f64 d) 31)
-                  (if (> shift 24) 0
-                      (bit-field (ash (logior (ash 1 52) (bit-field d 0 52)) (- shift)) 29 23)))))))
+;; is undefined; the denormalization gives 0 there. A macro, as lfs's.
+(defmacro double->single-store (d)
+  (let ((v (gensym "D")))
+    `(let* ((,v ,d) (e (bit-field ,v 52 11)))
+       (if (or (> e 896) (fzero-p :f64 ,v))
+           (logior (ash (bit-field ,v 62 2) 30) (bit-field ,v 29 30))
+           (let ((shift (- 897 e)))                         ; >= 1
+             (logior (ash (fsign :f64 ,v) 31)
+                     (if (> shift 24) 0
+                         (bit-field (ash (logior (ash 1 52) (bit-field ,v 0 52)) (- shift)) 29 23))))))))
 
 (defmacro def-fp-ldst ((d du x xu) dop xop doc load-p width)
   (flet ((body (ea-form update)

@@ -74,3 +74,20 @@
 (format t "denormal single round trip~%")
 (format t " ~X ~X ~X~%" (single->double 1) (double->single-store (single->double 1))
         (double->single-store (single->double #x80400000)))
+
+;; lfs's conversion is written by fields (src/isa/ppc/ldst.lisp); the IEEE conversion to the
+;; wider format gives the same double for every single that is no NaN, and a NaN keeps its
+;; bits. Every exponent with 11 fractions (0, 1, the largest, single bits, patterns), both signs.
+(let ((n 0) (bad 0) (nans 0))
+  (dotimes (e 256)
+    (dolist (f '(0 1 2 #x7FFFFF #x400000 #x200000 #x3FFFFF #x555555 #x2AAAAA #x000100 #x7FFFFE))
+      (dotimes (sign 2)
+        (let* ((s (logior (ash sign 31) (ash e 23) f)) (d (single->double s)))
+          (incf n)
+          (if (fnan-p :f32 s)
+              (progn (incf nans)
+                     (unless (= d (logior (ash sign 63) #x7FF0000000000000 (ash f 29))) (incf bad)))
+              (unless (= d (fcvt :f64 :f32 :rne s)) (incf bad)))
+          ;; and stfs gives the single back
+          (unless (= (double->single-store d) s) (incf bad))))))
+  (format t "lfs by fields against the IEEE conversion, and stfs back: ~D singles (~D NaNs), ~D differ~%" n nans bad))
