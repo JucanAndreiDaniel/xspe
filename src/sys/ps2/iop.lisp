@@ -660,11 +660,18 @@
   (declare (type (unsigned-byte 32) sid fn args args-size ret ret-size))
   (cond
     ((= sid #x80000001) (iop-fileio fn args ret ret-size))
-    ((= sid #x80000003)                                    ; the IOP heap: 1 alloc(size), 2 free(address),
-     (case fn                                              ; sysmem's blocks (iopk.lisp)
-       (1 (r32 0 (iop-alloc 0 (a32 0) 0)))
-       (2 (r32 0 (iop-free (a32 0))))
-       (t (r32 0 0)))
+    ((= sid #x80000003)                                    ; the IOP heap, sysmem's blocks (iopk.lisp), its functions
+     (case fn                                              ; as [PLAY] Iop_Sysmem.cpp's Invoke numbers them
+       (1 (r32 0 (iop-alloc 0 (a32 0) 0)))                 ; alloc(size)
+       (2 (r32 0 (iop-free (a32 0))))                      ; free(address)
+       ;; AllocSysMemory by the EE, the size first: a game's sound driver takes its stream buffers here, and
+       ;; reads the disc into the address it is answered
+       (4 (r32 0 (iop-alloc (a32 1) (a32 0) (logand (a32 2) #x1FFFFF))))
+       (5 (r32 0 +iop-size+))                              ; QueryMemSize
+       (6 (r32 0 (iop-free-sizes 1)))                      ; QueryMaxFreeMemSize
+       (7 (r32 0 (iop-free-sizes 0)))                      ; QueryTotalFreeMemSize
+       (t (say 0 "iop: the heap's function " (udec fn) " has no HLE: it answers 0")
+          (r32 0 0)))
      1)
     ((= sid #x80000006)                                    ; LOADFILE: 0 load module (Play!'s Loadcore)
      (if (= fn #xFF)

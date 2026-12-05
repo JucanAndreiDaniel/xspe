@@ -20,4 +20,14 @@ ok the module in a block of its own, not the heap's
 ok the heap block freed: 0
 iop: a module that is not an IRX (an ELF of type #xFF80 for MIPS): it does not load (-201)
 ok a buffer of 64 'x': KE_ILLEGAL_OBJECT at once
+ok the heap's function 5: the IOP memory's size
+ok function 7, all the free room: what sysmem says
+ok function 4, 300h bytes in mode 0: a block, the free room 300h smaller
+ok mode 1: the highest room, ending where the memory does
+ok the answer is the block sysmem holds: freed once, then not there
+ok mode 2: the block at the address asked for
+ok function 6: the largest free room
+ok a size of 0: no block, 0
+iop: the heap's function 9 has no HLE: it answers 0
+ok a function the heap has not: 0, said
 [exit 0]
