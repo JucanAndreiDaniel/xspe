@@ -105,6 +105,11 @@ ok: a wait for 9, 1 ms: parked
 ok: its deadline passes: thread 0 runs again, late
 ok: the request again: Timeout, counted
 ok: EVENT_WAIT with no limit (timeout -1) parks with no deadline
+nx: deadlock: every thread waits:
+nx:   thread 0 (handle 00000000) waits on a parked IPC request, the word 0100002800000006, no deadline, pc 0000010000
+nx:   thread 1 (handle 00028004) waits on WaitForAddress, the address 7000123450, no deadline, pc 0000000000
+ok: every thread waits with no deadline: the run stops at once, a deadlock, the clock not moved
+ok: the second thread gone
 ok: the increment to 6 lets it come again
 ok: EVENT_WAIT again: Success, the value at 12
 ok: no wait was answered Timeout at once

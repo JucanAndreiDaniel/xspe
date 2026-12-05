@@ -19,7 +19,7 @@ on it (`boot.lisp`).
 | `event.lisp` | events that the services keep and signal (kind `handle-event`), ClearEvent, ResetSignal. The machine's parameters fix the table (`+event-max+`, src/sys/horizon/params.lisp): each device's events at fixed slots from the boot on, then one slot for each handle and each service object, for the events a request makes |
 | `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block (`+shm-base+`); MapSharedMemory, UnmapSharedMemory: mle copies the block to the mapping and back, hle makes the mapping a second view of the block (the `shm-alias` switch, `../alias.lisp`) |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
-| `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the nn hooks' install, the main thread) and its run (`horizon-run`), loaded after every area |
+| `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the nn hooks' install, the main thread) and its run (`horizon-run`; a stop is said, and a deadlock names each thread that waits, its wait kind and the word or address it waits on: `horizon-say-waits`), loaded after every area |
 
 The SVCs: CreateThread, StartThread, ExitThread, SleepThread (a sleep, or
 the three yields), GetThreadPriority, SetThreadPriority, GetThreadCoreMask,
@@ -59,4 +59,6 @@ handle table full of events with slots still free. `horizon_kobj_hle` runs
 the same in an hle build, whose maps share the pages (the `shm-alias`
 switch); `horizon_alias` and `lower_horizon_alias` check those shared pages
 on the reference and on the unix resolute. `horizon_nvdrv` (the services'
-tests) parks a request and lets it come again.
+tests) parks a request and lets it come again. With the request parked with no
+deadline and a second thread on an address, it runs the threads: the run stops
+at once as a deadlock, and the report names both waits.

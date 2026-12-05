@@ -364,6 +364,16 @@
       (setf (aref sys.horizon.kernel:*k-late* 0) 0)        ; os-call clears the mark when the SVC ends
       (check "EVENT_WAIT with no limit (timeout -1) parks with no deadline"
              (list (send-wait #xC010001D 40 6 #xFFFFFFFF) (parked) (deadline)) '(0 (t t #x10000) :none))
+      ;; a second thread waits on an address with no deadline: every thread waits, and the deterministic run
+      ;; stops at once as a deadlock, which names each thread, its wait and the parked word
+      (let* ((s (sys.horizon.kernel::thread-new #x20000 0 0 44 1)) (h (aref sys.horizon.kernel:*k-handle* s)))
+        (sched::sched-block s sys.horizon.kernel:wait-addr #x7000123450 0)
+        (let* ((t0 (sched::clock-now)) (ran (kernel-run 100000)) (stop sched::*sched-stop*))
+          (sys.horizon.kernel::horizon-say-stop stop)
+          (check "every thread waits with no deadline: the run stops at once, a deadlock, the clock not moved"
+                 (list ran stop (- (sched::clock-now) t0)) (list 0 sched::sched-stop-deadlock 0)))
+        (sys.horizon.kernel::thread-exit s)
+        (check "the second thread gone" (list (handle-close h) (aref sched::*thr-state* s)) (list 0 sched::thread-free)))
       (setq *thr-current* 1)
       (check "the increment to 6 lets it come again" (list (incr *ctrl* 40) (aref sched::*thr-state* 0))
              (list 0 sched::thread-ready))

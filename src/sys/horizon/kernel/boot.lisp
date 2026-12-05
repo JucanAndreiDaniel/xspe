@@ -19,6 +19,13 @@
 ;;;;       virtual time UNTIL -> 0 on, 1 the process exited, 2 a stop
 ;;;;       (said); the instructions run in *HORIZON-RAN*
 ;;;;   (horizon-clock) the virtual clock, microseconds
+;;;;
+;;;; A stop is said as the other machines say theirs (a line, then the run
+;;;; ends as a fault: the kit's status 3). A deadlock (every thread waits,
+;;;; and no deadline or work of the system is left: src/sched/run.lisp) also
+;;;; names each thread that waits, its wait kind and the word or address it
+;;;; waits on (horizon-say-waits): a request parked with no deadline, in an
+;;;; mle build, is the case that the console has too, which waits for ever.
 
 (in-package :sys.horizon.kernel)
 
@@ -34,6 +41,38 @@
   (if (= (kernel-boot entry 0 stack *npdm-prio* *npdm-core*) 0)
       (progn (say 0 "nx: the kernel could not make the main thread") 1)
       0))
+
+(defun horizon-write-wait (w)
+  "the name of the wait kind W"
+  (declare (type (unsigned-byte 8) w))
+  (host-write-string (cond ((= w wait-sleep) "SleepThread") ((= w wait-lock) "a mutex")
+                           ((= w wait-cv) "a condition variable") ((= w wait-addr) "WaitForAddress")
+                           ((= w wait-sync) "WaitSynchronization") ((= w wait-request) "a parked IPC request")
+                           (t "?"))))
+
+(defun horizon-say-waits ()
+  "each thread that waits, on a line: its slot and handle, its wait kind, the word or address it waits on (the
+   handles of WaitSynchronization; a parked request's word of its service, which nvdrv makes of its tag, the
+   syncpoint's id and the value), its deadline and its pc"
+  (dotimes (i thread-max)
+    (when (= (aref *thr-state* i) thread-waiting)
+      (let ((w (aref *thr-wait* i)) (d (aref *thr-deadline* i)))
+        (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) d))
+        (host-write-string "nx:   thread ") (host-write-udec i)
+        (host-write-string " (handle ") (host-write-hex (aref *k-handle* i) 8)
+        (host-write-string ") waits on ") (horizon-write-wait w)
+        (cond ((= w wait-sync)
+               (host-write-string ", ") (host-write-udec (aref *thr-warg1* i))
+               (host-write-string " handles at ") (host-write-hex (aref *thr-warg0* i) 10))
+              ((= w wait-request)
+               (host-write-string ", the word ") (host-write-hex (aref *thr-wobj* i) 16))
+              ((/= w wait-sleep)
+               (host-write-string ", the address ") (host-write-hex (aref *thr-wobj* i) 10)))
+        (if (= d no-deadline)
+            (host-write-string ", no deadline")
+            (progn (host-write-string ", until ") (host-write-udec d) (host-write-string " us")))
+        (say 0 ", pc " (hex (a64-pc (aref *k-cpu* i)) 10)))))
+  nil)
 
 (defun horizon-say-stop (stop)
   "the run stopped for STOP, which is not a limit or the exit"
@@ -51,7 +90,9 @@
                  (say 0 " at " (hex (wrap 64 (- pc 4)) 10) ": no SVC has the number"))))
           ((= stop sched-stop-exception)
            (say 0 "nx: exception " (udec (a64-exc cpu)) " at " (hex pc 10)))
-          ((= stop sched-stop-deadlock) (say 0 "nx: deadlock: every thread waits"))
+          ((= stop sched-stop-deadlock)
+           (say 0 "nx: deadlock: every thread waits:")
+           (horizon-say-waits))
           (t (say 0 "nx: the run stopped (" (udec stop) ")")))
     nil))
 
