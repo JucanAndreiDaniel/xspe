@@ -13,8 +13,10 @@
 ;;;;   handler (the i- functions) the switch waits for the handler's end.
 ;;;; - CreateThread(param {attr, option, entry, stacksize, priority}): the
 ;;;;   stack (stacksize rounded up to 256) from sysmem, gp the creator's; the
-;;;;   thread is dormant. StartThread(id, arg): a0 = arg, sp the stack's top,
-;;;;   ra ExitThread (a return from the thread's function exits it), gp.
+;;;;   thread is dormant. StartThread(id, arg): a0 = arg, ra ExitThread (a
+;;;;   return from the thread's function exits it), gp; the thread's first
+;;;;   register context is written at the stack's end, #xB8 bytes zeroed
+;;;;   first, and sp is #x20 under the end (IOP-START-FRAME).
 ;;;; - SleepThread uses one of the thread's wakeups if it has any, else waits;
 ;;;;   WakeupThread readies a sleeping thread, else counts a wakeup;
 ;;;;   CancelWakeupThread returns the count and clears it.
@@ -475,6 +477,28 @@
     (iop-ready id 0))
   nil)
 
+(defun iop-start-frame (id arg)
+  "StartThread's part for thread ID, just set to run with a0 ARG, as [PS2SDK] threadman has it (thbase.c
+   StartThread, thcommon.c thread_init_and_start): the #xB8 bytes at the stack's end zeroed, the thread's first
+   register context written there (-2 in its first word, a0, gp, sp, fp, ra, sr #x404, pc, I_CTRL 1), sp and fp
+   after the context's 38 words, #x20 under the end. A function's first frames lie over that context: a local it
+   never writes reads 0 there, not the stack's fill (a game's serial driver takes its slot number from one) -> nil"
+  (declare (type (unsigned-byte 32) id arg))
+  (let* ((b (* id 40)) (regs (- (+ (aref *ithr-stack* id) (aref *ithr-ssize* id)) #xB8)) (sp (+ regs #x98)))
+    (declare (type (unsigned-byte 32) b regs sp))
+    (dotimes (k 46) (iop-mem-write32 (+ regs (* 4 k)) 0))
+    (iop-mem-write32 regs #xFFFFFFFE)
+    (iop-mem-write32 (+ regs #x10) arg)
+    (iop-mem-write32 (+ regs #x70) (aref *ithr-gp* id))
+    (iop-mem-write32 (+ regs #x74) sp)
+    (iop-mem-write32 (+ regs #x78) sp)
+    (iop-mem-write32 (+ regs #x7C) (aref *iop-ctx* (+ b 31)))
+    (iop-mem-write32 (+ regs #x88) (logior #x404 (logand (aref *ithr-attr* id) 8)))
+    (iop-mem-write32 (+ regs #x8C) (aref *ithr-entry* id))
+    (iop-mem-write32 (+ regs #x90) 1)
+    (setf (aref *iop-ctx* (+ b 29)) sp (aref *iop-ctx* (+ b 30)) sp))
+  nil)
+
 (defun iop-thread-ended (delete)
   "the current thread's function returned, or it called ExitThread (DELETE 1: ExitDeleteThread): dormant, or gone
    with its stack"
@@ -545,7 +569,8 @@
                  ((= a0 0) (iop-return (wrap 32 +ke-illegal-thid+)))
                  ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                  ((/= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-not-dormant+)))
-                 (t (iop-start-thread t0 a1 +iop-trap-thread-exit+) (iop-return 0) (iop-preempt)))))
+                 (t (iop-start-thread t0 a1 +iop-trap-thread-exit+) (iop-start-frame t0 a1) (iop-return 0)
+                    (iop-preempt)))))
       (8 (iop-thread-ended 0))                                         ; ExitThread
       (9 (iop-thread-ended 1))                                         ; ExitDeleteThread
       (10 (let ((t0 (iop-thr-id a0)))                                  ; TerminateThread

@@ -41,6 +41,7 @@ xspe_eval_test(ps2_iopalm ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopalm.lisp)
 xspe_eval_test(ps2_iopvbl ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopvbl.lisp)
 # iWakeupThread from a handler on the thread its interrupt came in: a wakeup counted, by an IRX made in the test
 xspe_eval_test(ps2_iopwup ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopwup.lisp)
+xspe_eval_test(ps2_iopstk ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopstk.lisp)
 # sifcmd and sifman: an RPC server run by an IRX, called from the EE's side
 xspe_eval_test(ps2_iopsif ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopsif.lisp)
 # intrman's DMA channel interrupts, sifcmd's command handlers, sifman's SetDmaIntr and cdvdman's version, by an IRX

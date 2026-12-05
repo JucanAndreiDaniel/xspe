@@ -1,0 +1,10 @@
+ok the module loads
+ok the thread started and ran: StartThread 0, its argument, a stack of #x500 bytes
+ok its sp and fp at the start: #x20 under the stack's end
+ok the local at 28(fp) of a first frame of 88 bytes: 0, not the stack's fill
+ok under the context, the fill; the context's first word -2
+ok the context's a0, sp, fp
+ok its ra where the thread's function returns to, its sr, pc and I_CTRL
+ok every other word of the context 0
+ok the thread returned and is gone; the start returned 0
+[exit 0]
