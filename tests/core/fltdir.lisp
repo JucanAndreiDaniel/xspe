@@ -1,4 +1,5 @@
-;; The lowering of fadd, fsub, fmul, ffma, fdiv and fsqrt on f32 and f64 in
+;; The lowering of fadd, fsub, fmul, ffma, fdiv and fsqrt on f32 and f64, and
+;; of fcvt from f64 to f32, in
 ;; every rounding mode, and of their fflags (lw_ieee's fdir helpers,
 ;; tools/ctil/resolute/common/ctilrt.h), against the reference functions they
 ;; stand for, called in the same program: random operands from the ranges
@@ -6,7 +7,10 @@
 ;; normals, around 2^(emin+p), around 1, near overflow, infinities and NaNs;
 ;; significands all ones, one bit, a few top bits or random), second and third
 ;; operands near the first or near minus the product (cancellations,
-;; alignments, ties), square roots mostly of positive numbers. Each mode as a
+;; alignments, ties), square roots mostly of positive numbers; for the
+;; conversion a single's value, a tie between two singles, the doubles next
+;; to a tie, a single with low bits added, and doubles around the smallest
+;; and the largest singles. Each mode as a
 ;; constant and as a value read at run time. Lowered only (lower_fltdir):
 ;; evaluated, both sides are the reference.
 (in-package :core)
@@ -133,12 +137,50 @@
 (fd-define fd-div64 fdiv ieee-div :f64 2)
 (fd-define fd-sqrt64 fsqrt ieee-sqrt :f64 1)
 
+;; a double to convert to single: any double; a single's value (exact); a tie
+;; between two singles; just past one; just under one; a single's value with
+;; low bits; a double around the subnormal singles and the smallest normal one,
+;; or around the largest
+(defun fd-cvt-operand ()
+  (let* ((r (fd-rand)) (d (fcvt :f64 :f32 :rne (fd-operand 32))))
+    (declare (type u64 r d))
+    (case (bit-field r 0 3)
+      (0 (fd-operand 64))
+      (1 d)
+      (2 (logxor d (ash 1 28)))
+      (3 (logxor d (logior (ash 1 28) (+ 1 (bit-field r 8 2)))))
+      (4 (wrap 64 (- (logxor d (ash 1 28)) 1)))
+      (5 (logxor d (bit-field r 8 29)))
+      (t (logior (ash (bit-at r 6) 63)
+                 (ash (if (= (bit-at r 7) 0) (+ 873 (mod (bit-field r 8 12) 30)) (+ 1148 (mod (bit-field r 8 12) 5))) 52)
+                 (bit-field (fd-rand) 0 52))))))
+
+;; the conversion's result and flags as FD-CHECK's, against the reference
+(defmacro fd-check-cvt (a)
+  (let ((fd (float-desc :f32)) (gd (float-desc :f64)))
+    `(progn
+       ,@(loop for (kw code) in '((:rne 0) (:rtz 2) (:rup 3) (:rdn 4))
+               append `((fd-same ,(* 3 code) (fcvt :f32 :f64 ,kw ,a) (ieee-cvt ,fd ,gd ,code ,a 0))
+                        (fd-same ,(+ (* 3 code) 1) (fflags fcvt :f32 :f64 ,kw ,a) (ieee-cvt ,fd ,gd ,code ,a 1))
+                        (fd-same ,(+ (* 3 code) 2) (fflags fcvt :f32 :f64 ,kw ,a :tiny :before)
+                                 (ieee-cvt ,fd ,gd ,code ,a 2))))
+       (dotimes (rm 5)
+         (fd-same (+ 15 (* 2 rm)) (fcvt :f32 :f64 rm ,a) (ieee-cvt ,fd ,gd rm ,a 0))
+         (fd-same (+ 16 (* 2 rm)) (fflags fcvt :f32 :f64 rm ,a) (ieee-cvt ,fd ,gd rm ,a 1))))))
+
+(defun fd-cvt ()
+  (let ((a (fd-cvt-operand)))
+    (declare (type u64 a))
+    (setf (aref *fd-ops* 0) a (aref *fd-ops* 1) 0 (aref *fd-ops* 2) 0)
+    (fd-check-cvt a)))
+
 (defconstant +fd-sets+ 100000)
 
 (define-entry main "main" ()
   (dotimes (i +fd-sets+)
     (fd-add32) (fd-sub32) (fd-mul32) (fd-fma32) (fd-div32) (fd-sqrt32)
-    (fd-add64) (fd-sub64) (fd-mul64) (fd-fma64) (fd-div64) (fd-sqrt64))
+    (fd-add64) (fd-sub64) (fd-mul64) (fd-fma64) (fd-div64) (fd-sqrt64)
+    (fd-cvt))
   (host-write-dec +fd-sets+)
   (host-write-string " operand sets per operation and format, ")
   (host-write-dec *fd-checks*)

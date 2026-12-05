@@ -177,7 +177,8 @@ not exact there). The CL float arithmetic of a description lowers through
 the same functions (`rf32`, `rf64`, `dmul`, `ddiv`). Tests: `lower_x87`
 and the `_i486` programs (tests/CMakeLists.txt).
 
-`fadd` `fsub` `fmul` `ffma` `fdiv` `fsqrt` on `:f32` and `:f64` in the
+`fadd` `fsub` `fmul` `ffma` `fdiv` `fsqrt` on `:f32` and `:f64`, and `fcvt`
+from `:f64` to `:f32`, in the
 other modes (a constant `:rtz`, `:rup` or `:rdn`, or a mode read from the
 state), and their `fflags` in those modes and `:rne`, lower to `ctilrt.h`'s
 `fdir` helpers, with the reference as the fallback the helper takes at run
@@ -189,6 +190,9 @@ time:
   `a - s*s` (floats, so `fma` gives them exactly) for a quotient and a square
   root, and Boldo and Muller's ErrFma for a fused multiply-add
   [BoldoMuller11], which splits `x - s` into a sum whose inner part is exact;
+  for a double as a single, the cast `s` and `x - s` itself, a double exactly
+  (`s` is within half a unit of a single of `x`, and both are multiples of
+  `x`'s unit in the last place);
 * `s` moved one unit in the last place toward `x` where the mode rounds `x`
   to that neighbour: when `x > s` in `:rup`, `x < s` in `:rdn`, `|x| < |s|`
   in `:rtz`; and an exact zero sum made -0 in `:rdn` unless both operands
@@ -203,7 +207,8 @@ time:
   a quotient whose remainder may not be a float (a subnormal divisor, or the
   exponents of quotient and divisor summing under emin + p - 1), and for
   `ffma` a result under 2^(emin + p), a product or addend above
-  2^(emax - 1), or ErrFma's intermediate sums under its Theorem 2's bounds.
+  2^(emax - 1), or ErrFma's intermediate sums under its Theorem 2's bounds;
+  for the conversion a single at the smallest normal or under it.
   Inside those
   bounds nothing overflows or is tiny, so the flags do not depend on when
   tininess is detected; `:rna` and mode codes above 4 always take the
@@ -296,7 +301,9 @@ half a unit under a 30-bit value.
 * `lower_fltdir` (`tests/core/fltdir.lisp`): the `fdir` helpers against the
   reference functions, called in the same lowered program, on operands drawn
   where the helpers' choices change (subnormals, around 2^(emin + p), near
-  overflow, cancellations, alignments and ties), every mode as a constant and
+  overflow, cancellations, alignments and ties; for the conversion to single
+  a single's value, a tie between two singles and the doubles next to it,
+  around the smallest and the largest singles), every mode as a constant and
   as a value, results and flags with both tininess rules.
 
 * `core_extdiff` and `lower_extdiff`: `tests/core/extdiff.c`, built with

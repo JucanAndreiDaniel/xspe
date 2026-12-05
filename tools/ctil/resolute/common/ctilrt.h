@@ -868,6 +868,44 @@ CTIL_FDIR(64, uint64_t, double, CTIL_XFMA, sqrt, UINT64_C(0x8000000000000000), U
 #undef CTIL_FDIR
 #undef CTIL_FDIR_NAN
 #undef CTIL_FDIR_STEP
+
+/* fdir_cvt32(a, rm, &r, &f): the double a as a single in mode rm, the same
+ * way. The cast gives the single s nearest a; a - s is a double exactly (s is
+ * within half a unit of a single of a, and both are multiples of a's unit in
+ * the last place, so their difference has under 30 bits), and its sign says
+ * where a lies; s moves one unit where the mode rounds the other way. The
+ * flags: invalid for a signaling NaN, inexact for a nonzero difference. 0
+ * (the reference) for a result at the largest finite single or past it, and
+ * for one at the smallest normal single or under it, unless a is a zero: a
+ * directed mode may round past the first, and the second may be tiny. */
+CTIL_INLINE int CTIL_N(fdir_cvt32)(uint64_t a, uint64_t rm, uint32_t *r, uint8_t *f)
+{
+	const uint64_t sign = UINT64_C(0x8000000000000000), inf = UINT64_C(0x7FF0000000000000);
+	double x = CTIL_N(bits_f64)(a), e;
+	float s = CTIL_N(rf32)((float)x);
+	uint32_t sb = CTIL_N(f32_bits)(s), m = sb & UINT32_C(0x7FFFFFFF);
+	uint64_t ma = a & ~sign;
+	int neg = (sb >> 31) != 0, step;
+	if (rm == 1 || rm > 4)
+		return 0;
+	if (ma > inf) {
+		*r = UINT32_C(0x7FC00000);
+		*f = (uint8_t)!(a & UINT64_C(0x0008000000000000));
+		return 1;
+	}
+	if (ma == inf || ma == 0) {
+		*r = sb;
+		*f = 0;
+		return 1;
+	}
+	if (m >= UINT32_C(0x7F7FFFFF) || m <= UINT32_C(0x00800000))
+		return 0;
+	e = CTIL_N(rf64)(x - (double)s);
+	step = e > 0 ? rm == 3 || (rm == 2 && neg) : e < 0 ? rm == 4 || (rm == 2 && !neg) : 0;
+	*r = step ? ((e > 0) != neg ? sb + 1 : sb - 1) : sb;
+	*f = e != 0 ? 16 : 0;
+	return 1;
+}
 #undef CTIL_FR
 
 CTIL_INLINE uint32_t CTIL_N(f32_from_s64)(int64_t i) { return CTIL_N(f32_bits)(CTIL_N(rf32)((float)i)); }
