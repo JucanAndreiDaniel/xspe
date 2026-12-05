@@ -41,9 +41,24 @@
 ;;;;     the host's, and with INCREMENT_VALUE the fence value's, which the
 ;;;;     entries make themselves. The queue then runs, before the reply.
 ;;;;
-;;;; The GPU runs on the calling thread: at each submission, at each
-;;;; increment the CPU makes, and at each services tick (a wait that a
-;;;; CPU write ends, or the 2 s that end any wait).
+;;;; When the GPU runs, the mode decides (the gpu-thread switch, the
+;;;; maintainer's answer to question C1):
+;;;;
+;;;;   * mle (the switch off): on the calling thread, at each submission,
+;;;;     at each increment the CPU makes, and at each services tick (a wait
+;;;;     that a CPU write ends, or the 2 s that end any wait).
+;;;;   * hle (the switch on): on a GPU thread of its own, unit +NV-GPU-UNIT+
+;;;;     of the thread machinery (src/sched), which in the host mode has its
+;;;;     own host thread, as the PS3's SPUs have. A submission, an increment
+;;;;     of the CPU and the services tick wake it; its turn takes the
+;;;;     machine lock, as a call does, and runs the queue while the guest
+;;;;     threads run their code. With jobs still queued (a stream that waits
+;;;;     for memory or a syncpoint) it looks again each +NV-GPU-POLL+
+;;;;     microseconds. In the deterministic mode its turn comes before each
+;;;;     pick (os-tick), and when no thread is ready.
+;;;;
+;;;; In both, a wait for a syncpoint and Close run the GPU on the calling
+;;;; thread first, and a CPU increment signals the slots it reaches at once.
 ;;;;
 ;;;; A wait that blocks: SYNCPT_WAIT, SYNCPT_WAITEX and EVENT_WAIT with a
 ;;;; timeout (in ms; one past 2^31 has none) block the thread in ScarletNX
@@ -139,6 +154,48 @@
   (nv-events-check)
   nil)
 
+;;; ---- the GPU thread (hle: the gpu-thread switch) --------------------------------------------------------------
+
+(defconstant +nv-gpu-unit+ 0)           ; the GPU thread: unit 0 of the thread machinery
+(defconstant +nv-gpu-poll+ 1000)        ; microseconds between two looks at jobs still queued
+
+(declaim (type u8 *nv-gpu-kick*) (type u64 *nv-gpu-look* *nv-gpu-turns*))
+(defparameter *nv-gpu-kick* 0)          ; 1: the GPU thread has new work
+(defparameter *nv-gpu-look* 0)          ; when the GPU thread looks again at jobs still queued
+(defparameter *nv-gpu-turns* 0)         ; the GPU thread's turns
+
+(defun nv-gpu-kick ()
+  "new work for the GPU: mle runs it now, on the calling thread; hle wakes the GPU thread"
+  (build-case (:gpu-thread (setq *nv-gpu-kick* 1) (sched-unit-wake +nv-gpu-unit+))
+              (t (nv-gpu-run)))
+  nil)
+
+(defun nv-gpu-due-p ()
+  "T when the GPU thread has a turn to take now: new work, or jobs still queued whose look is due"
+  (or (= *nv-gpu-kick* 1) (and (/= *mx-njobs* 0) (>= (clock-now) *nv-gpu-look*))))
+
+(defun nv-gpu-turn ()
+  "a turn of the GPU thread: the queue runs; with jobs still queued, the next look is +NV-GPU-POLL+ later"
+  (setq *nv-gpu-kick* 0 *nv-gpu-turns* (+ *nv-gpu-turns* 1))
+  (nv-gpu-run)
+  (setq *nv-gpu-look* (+ (clock-now) +nv-gpu-poll+))
+  nil)
+
+;; the machinery's hooks (src/sched/hooks.lisp) for the GPU thread
+(build-case
+ (:gpu-thread
+  (defun os-unit-ready-p (u) (declare (type u32 u)) (and (= u +nv-gpu-unit+) (nv-gpu-due-p)))
+  (defun os-unit-recheck (u)
+    (declare (type u32 u))
+    (if (and (= u +nv-gpu-unit+) (/= *mx-njobs* 0)) +nv-gpu-poll+ 0))
+  (defun os-unit-begin (u) (declare (type u32 u)) (when (= u +nv-gpu-unit+) (nv-gpu-turn)) nil)
+  ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
+  ;; jobs still queued give a deadline
+  (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)
+  (defun os-busy-p () (= *nv-gpu-kick* 1))
+  (defun os-idle-run () (nv-gpu-turn) 1)
+  (defun os-next-deadline () (if (= *mx-njobs* 0) no-deadline *nv-gpu-look*))))
+
 ;;; ---- /dev/nvhost-ctrl -------------------------------------------------------------------------------------------
 
 (defun nvev-register (fd slot)
@@ -203,7 +260,7 @@
         nv-bad-parameter
         (case c
           (#x14 (sd32 4 (maxwell-syncpt-read id)) nv-ok)                    ; SYNCPT_READ
-          (#x15 (when (maxwell-syncpt-incr id) (nv-gpu-run)) nv-ok)         ; SYNCPT_INCR
+          (#x15 (when (maxwell-syncpt-incr id) (nv-events-check) (nv-gpu-kick)) nv-ok)    ; SYNCPT_INCR
           ((#x16 #x19)                                                      ; SYNCPT_WAIT, WAITEX
            (when (and (/= (d32 8) 0) (not (maxwell-syncpt-reached-p id (d32 4)))) (nv-gpu-run))
            (let ((r (cond ((maxwell-syncpt-reached-p id (d32 4)) nv-ok)
@@ -291,7 +348,7 @@
           (declare (type u32 promised))
           (when (= (maxwell-submit-begin sp num host wait-id fval) 1)
             (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
-            (nv-gpu-run))
+            (nv-gpu-kick))
           (sd32 16 sp)
           (sd32 20 promised)
           nv-ok))))
@@ -409,7 +466,8 @@
 (defun nvdrv-reset ()
   (dotimes (fd nv-fds)
     (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0))
-  (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0)
+  (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
+        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0)
   (maxwell-reset)
   (nvmem-reset)
   nil)
@@ -417,5 +475,5 @@
 (defun nvdrv-tick (now)
   "the GPU looks again at its waits: a CPU write, or the 2 s that end any wait"
   (declare (type u64 now) (ignorable now))
-  (nv-gpu-run)
+  (nv-gpu-kick)
   nil)

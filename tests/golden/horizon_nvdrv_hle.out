@@ -71,11 +71,13 @@ ok: the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, then 
 ---- nvhost-gpu (test_ioctl2)
 ok: SUBMIT_GPFIFO_EX: three entries, FenceIncrement
 ok: the fence promises the host's two increments
+ok: at the reply the job ran (mle), or waits for the GPU thread, which has a turn to take (hle)
 ok: the channel ran the job (the test's entries, ScarletNX's, have no words), the increments made
 ok: two entries
 nvdrv: SUBMIT_GPFIFO of 3 entries in a buffer of 1
 ok: the count cut to what the second input holds
 ok: FenceWait: the job waits for the fence first, the ioctl returns at once
+ok: the GPU thread: no new work; it looks at the job still queued again 1 ms after its turn
 ok: IncrementWithValue with FenceIncrement: the fence promises all five
 
 ---- nvhost-ctrl-gpu (test_ioctl3)

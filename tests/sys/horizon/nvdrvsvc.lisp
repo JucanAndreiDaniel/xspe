@@ -2,8 +2,9 @@
 ;; tests/nvdrv_service.c at 6954af42 ([SCARLETNX]): each "ok" line checks what ScarletNX's test checks there, named
 ;; by its function. Where ScarletNX's test has stand-ins for the GPU, the channels of src/isa/maxwell run here, and
 ;; the lines say what they did. Then the blocking waits and the syncpoint limit. In an mle build (horizon_nvdrv, no
-;; build model) a blocking wait parks the request in the kernel; in an hle build (horizon_nvdrv_hle, hlebuild.lisp
-;; first) it is answered Timeout at once.
+;; build model) a submission runs the GPU before the reply, and a blocking wait parks the request in the kernel; in
+;; an hle build (horizon_nvdrv_hle, hlebuild.lisp first) the GPU thread runs the submissions (its turn here as the
+;; deterministic mode's, before a pick), and a blocking wait is answered Timeout at once.
 (in-package :sys.horizon.ipc)
 
 (defconstant +in+ (+ +buf+ #x1000))
@@ -239,27 +240,38 @@
   (clear-in #x18) (put 8 num) (put 12 flags) (put 16 fid) (put 20 fval))
 (loop for e in '(#x0000000100200000 #x0000000100300000 #x0000000400400000) for i from 0 do (ww64 (+ +x+ (* 8 i)) e))
 (defun gpu-sp () (aref sys.horizon.service::*nvf-chan* *gpu*))
+(defun gpu-turn () "the GPU thread's turn before a pick (hle); nothing in mle" (sched::os-tick))
+(defun io-gpu (&rest args) "a submission, then the GPU thread's turn" (prog1 (apply #'io args) (gpu-turn)))
 (submit-header 3 2)
 (bfill +out+ #x18 #xCC)
 (check "SUBMIT_GPFIFO_EX: three entries, FenceIncrement" (io *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 24) 0)
 (check "the fence promises the host's two increments" (list (<= 20 (gpu-sp) 127) (= (got 16) (gpu-sp)) (got 20))
        '(t t 2))
+(check "at the reply the job ran (mle), or waits for the GPU thread, which has a turn to take (hle)"
+       (list isa.maxwell:*mx-jobs* isa.maxwell:*mx-njobs* (sched::os-unit-ready-p 0))
+       (if (build-has :gpu-thread) '(0 1 t) '(1 0 nil)))
+(gpu-turn)
 (check "the channel ran the job (the test's entries, ScarletNX's, have no words), the increments made"
        (list isa.maxwell:*mx-jobs* isa.maxwell:*mx-words* (sp (gpu-sp))) '(1 0 2))
 (submit-header 2 2)
-(check "two entries" (list (io *gpu* +sub-ex+ #x18 :cmd 11 :x (+ +x+ 8) :xn 16) (got 20) isa.maxwell:*mx-jobs*)
+(check "two entries" (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x (+ +x+ 8) :xn 16) (got 20) isa.maxwell:*mx-jobs*)
        '(0 4 2))
 (submit-header 3 0)
-(check "the count cut to what the second input holds" (list (io *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8)
+(check "the count cut to what the second input holds" (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8)
                                                             isa.maxwell:*mx-jobs*)
        '(0 3))
 (submit-header 1 1 7 #x1234)
 (check "FenceWait: the job waits for the fence first, the ioctl returns at once"
-       (list (io *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (isa.maxwell:mx-parked (gpu-sp)) isa.maxwell:*mx-jobs*)
+       (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (isa.maxwell:mx-parked (gpu-sp)) isa.maxwell:*mx-jobs*)
        '(0 3 3))
+(when (build-has :gpu-thread)
+  (check "the GPU thread: no new work; it looks at the job still queued again 1 ms after its turn"
+         (list (sched::os-unit-ready-p 0) (sched::os-busy-p) (sched::os-unit-recheck 0)
+               (- (sched::os-next-deadline) (sched::clock-now)))
+         '(nil nil 1000 1000)))
 (submit-header 1 #x102 7 3)
 (check "IncrementWithValue with FenceIncrement: the fence promises all five"
-       (list (io *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (got 20)) '(0 9))
+       (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (got 20)) '(0 9))
 
 ;;; test_ioctl3
 (format t "~%---- nvhost-ctrl-gpu (test_ioctl3)~%")
@@ -300,7 +312,7 @@
 (submit-header 1 #x102 0 1)
 (put64 24 (logior *pbva* (ash 2 42)))
 (check "SUBMIT_GPFIFO: the fence promises three, the stream's one and the host's two, and the syncpoint reaches it"
-       (list (io *gpu2* #xC0204808 32) (- (got 20) (sp *sp2*)) (sp *sp2*) (got 16)) (list 0 0 3 *sp2*))
+       (list (io-gpu *gpu2* #xC0204808 32) (- (got 20) (sp *sp2*)) (sp *sp2*) (got 16)) (list 0 0 3 *sp2*))
 
 ;;; QueryEvent, Close, a bad fd
 (format t "~%---- QueryEvent, Close~%")

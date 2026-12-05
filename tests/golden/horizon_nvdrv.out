@@ -71,6 +71,7 @@ ok: the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, then 
 ---- nvhost-gpu (test_ioctl2)
 ok: SUBMIT_GPFIFO_EX: three entries, FenceIncrement
 ok: the fence promises the host's two increments
+ok: at the reply the job ran (mle), or waits for the GPU thread, which has a turn to take (hle)
 ok: the channel ran the job (the test's entries, ScarletNX's, have no words), the increments made
 ok: two entries
 nvdrv: SUBMIT_GPFIFO of 3 entries in a buffer of 1
