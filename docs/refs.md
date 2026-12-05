@@ -721,6 +721,61 @@ they belong to.
 - No document of the SGX's USSE from Imagination is used: none is public.
   What no source gives is marked *(unverified)* in the files.
 
+### Atari 2600 (src/sys/a2600)
+
+- **[VCSFACTS]** dbhq. *Atari 2600 fact sheets*: bus.md, cartridge.md,
+  region.md, riot.md, suite.md and tia.md of the 6502 repository,
+  https://github.com/dbhq-uk/6502, commit
+  `59a2d86a7ccc47826793d1158200e83492d42064` (2026-10-15), MIT licence. Each fact
+  in them carries its own tag, to the entries below (SPG, Towers, 2K6SPECS,
+  MCS6532, the suite) or marks itself an inference or a guess. xspe reads the
+  sheets for the resolutions of the ambiguities and the worked examples: the
+  decode of the console's three address lines and every mirror, the order
+  inside a cycle (all three colour clocks before the access), the WSYNC
+  halt's rules, RSYNC's restart three clocks after its write, the residue's
+  power-on value, the timer's readings and its re-arm, the region's clocks
+  and line counts, the picture window's choice, the input ports' worked
+  example. Our description is written from the sheets and the primary
+  sources, not translated from any emulator's code.
+- **[SPG]** Steve Wright, Atari. *Stella Programmer's Guide*, 3 December 1979,
+  reconstructed by Charles Sinnett (1993) and put into HTML by B. Watson
+  (2001), http://www.alienbill.com/2600/101/docs/stella.html (the copy at
+  https://www.atariage.com/2600/programming/2600_101/docs/stella.html, read
+  2026-12-05). The television protocol (a frame of 262 lines, 228 colour
+  clocks a line, 76 CPU cycles, the VSYNC, VBLANK and overscan lines), the
+  register tables, WSYNC and RSYNC, the PIA chapter (the timer's four
+  intervals and its underflow, the RAM, the switches, the controllers) and
+  the TIA 1A hardware description (the clock divider, the write's cycle, the
+  input ports and their latches).
+- **[TIAHWNOTES]** Andrew Towers. *Atari 2600 TIA Hardware Notes*, version
+  1.0, 6 March 2003, written from the TIA-1A schematics (Copyright (C) Andrew
+  Towers 2003), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. The
+  horizontal counter (57 counts of four colour clocks, the line's events),
+  the object position counters and their strobes, HMOVE's extra blank.
+- **[2K6SPECS]** Martin Korth (nocash). *Atari 2600 Specifications*,
+  https://problemkaputt.de/2k6specs.htm (read 2026-12-05). The memory
+  mirrors, the cartridge slot, the joystick ports, the paddles' pot and
+  capacitor with their measured 380 scanlines, the vertical timing, the
+  console switches.
+- **[MCS6532]** Commodore Semiconductor Group (MOS Technology). *6532
+  (Memory, I/O, Timer Array)* data sheet, dated 2/81,
+  http://www.6502.org/documents/datasheets/mos/mos_6532_riot.pdf; and MOS
+  Technology, *MCS6532* preliminary data sheet, February 1977,
+  http://www.6502.org/documents/datasheets/mos/mos_6532_riot_preliminary_feb_1977.pdf
+  (Figure 5: the count's fall, its underflow cycle and the readings of 52 at
+  divide by 8). The RIOT's pins, its register decode by address bit, its
+  ports and their direction registers, the timer, the flag register and the
+  PA7 edge.
+- **[FSM]** Atari Inc. *Atari Video Computer System Field Service Manual,
+  Model 2600/2600A Domestic (M/N)*, FD100133 Rev. 02, 1983,
+  http://www.atariguide.com/pdfs/Atari_2600_VCS_Domestic_Field_Service_Manual.pdf.
+  The console switches on port B, the joystick ports' wiring, the paddle
+  lines' 68 nF capacitors, and the RIOT's IRQ pin left unconnected.
+- **[HORTON]** Kevin Horton. *Cart Information*, version 6.00, 18 April 1997,
+  https://atariage.com/2600/programming/bankswitch_sizes.txt. The cartridge
+  sizes: 2 KiB and 4 KiB boards by their image's size, the window at $1000
+  and a 2 KiB board's A11 left unconnected.
+
 ### AArch32 (src/isa/a32: the Switch's Cortex-A57, the PS Vita's Cortex-A9, the DS's ARM7TDMI and ARM946E-S, the 3DS's ARM11 MPCore)
 
 - **[INSTRS32]** sail-arm's AArch32 instructions,

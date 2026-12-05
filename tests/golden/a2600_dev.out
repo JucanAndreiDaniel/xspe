@@ -1,0 +1,108 @@
+4 KiB boot: at the reset vector: ok
+4 KiB boot: the reset's seven cycles: ok
+the window's first byte is the image's: ok
+a TIA write at $0142 is VBLANK at $01: ok
+a TIA write at $0041 is VBLANK at $01: ok
+a write at $0080 reads back at $0180: ok
+a write at $0181 reads back at $0081: ok
+a write at $0482 reads back at $0082: ok
+a write at $0D83 reads back at $0083: ok
+SWCHA at $0380 (A8 ignored): ok
+SWCHA at $02A0 (A5 not the chip's): ok
+INTIM at $02B6 (A5 not the chip's): ok
+a read at $0296 (TIM64T's address) is the timer read (A0 0): ok
+a read at $0297 (T1024T's address) is TIMINT (A0 1): ok
+TIMINT at $0295: ok
+a TIA read at $0030 is CXM0P at $00: ok
+a TIA read at $0070 is the same register: ok
+2 KiB boot: at the reset vector: ok
+2 KiB: $1800 answers the image's first byte: ok
+2 KiB: the reset vector at $1FFC is the image's last byte but three: ok
+a push at $0120 writes HMP0 (the stack page's mirror): ok
+a push at $01A0 writes the RAM at $00A0: ok
+the write's byte is the residue: ok
+the power-on residue is zero: ok
+a read at $002E drives nothing: the residue: ok
+a read at $002F drives nothing: the residue: ok
+the RAM write's byte is the residue: ok
+a cart read's byte is the residue: ok
+CXM0P at $70 over the residue: ok
+CXM0P at $0970 over its operand's byte: ok
+INPT4 at $3C with the fire up: ok
+INPT4 at $1C is the same port: ok
+port A all inputs reads the pull-ups: ok
+port A with a low nibble of outputs: ok
+port A's outputs read their register: ok
+port A all outputs: ok
+port A back to inputs: ok
+SWCHB at rest, both difficulties at B: ok
+SWCHB with player 0 at A: ok
+SWCHB with player 1 at A: ok
+SWCHB at black and white: ok
+SWCHB with game select held: ok
+SWCHB with game reset held: ok
+port B's outputs read its register: ok
+port B with its three bits set: ok
+TIM8T 52: 25 on cycle 213: ok
+TIM8T 52: 0 on cycle 415: ok
+TIM8T 52: $FF on cycle 417: ok
+the read on the underflow's cycle left the flag set: ok
+the free run: $AB on cycle 501: ok
+the read at 501 cleared the flag: ok
+the read re-arms the divider: $AA nine cycles later: ok
+TIM1T 3: 2 on cycle 1: ok
+TIM1T 3: 1 on cycle 2: ok
+TIM1T 3: 0 on cycle 3: ok
+TIM1T 3: $FF on cycle 4: ok
+the free run: $FE on cycle 5: ok
+the free run: $FD on cycle 6: ok
+TIMINT on cycle 4: the flag set: ok
+TIMINT on cycle 5 leaves it set: ok
+INTIM on cycle 6 clears the flag: ok
+TIMINT on cycle 7: the flag clear: ok
+TIM1T 0: $FF on the next cycle: ok
+TIM1T 0: the flag set: ok
+a timer write clears the flag: ok
+T1024T 2: 1 on cycle 1024: ok
+T1024T 2: 0 on cycle 2048: ok
+T1024T 2: $FF on cycle 2049: ok
+INTIM through the halt: 17 cycles of free run: ok
+INPT4, latches off, button up: ok
+INPT4, latches off, button held: ok
+INPT4, latches off, button up again: ok
+INPT4, latches on, button up: ok
+INPT4, latches on, button held: ok
+INPT4, latched after the release: ok
+INPT4, latches off again: ok
+INPT4, latches off, button held: ok
+INPT4, enabled while held: ok
+INPT5 is the other port's button: ok
+SWCHA with no direction pressed: ok
+SWCHA with up pressed (PA4): ok
+SWCHA with down and left pressed: ok
+SWCHA with right pressed (PA7): ok
+INPT0 dumped reads 0: ok
+INPT0 one colour clock short of full scale: ok
+INPT0 at the full scale's charge: ok
+INPT0 one colour clock short of the centre: ok
+INPT0 at the centre's charge: ok
+INPT0 at the fast end reads 1 at once: ok
+INPT0 dumped again reads 0: ok
+a WSYNC on the line's cycle 76 costs nothing: ok
+a WSYNC on the line's cycle 75 holds one cycle: ok
+a WSYNC on the line's cycle 74 holds two: ok
+a WSYNC on the line's cycle 73 holds three: ok
+a WSYNC early in the line holds to its end: ok
+two WSYNCs cost one line more than one: ok
+three WSYNCs cost one line more than two: ok
+two INC WSYNCs cost one line more than one: ok
+one WSYNC's timer reading: ok
+VSYNC's end is a frame's end: ok
+VSYNC's frame is the program's own cycles: ok
+the 400-line guard ends a frame: ok
+a guard frame is 400 lines of 76 cycles: ok
+RSYNC restarts the line three colour clocks after its write: ok
+RSYNC's line start counts a line: ok
+RSYNC's restart is one cycle after its write: ok
+failures: 0
+[exit 0]

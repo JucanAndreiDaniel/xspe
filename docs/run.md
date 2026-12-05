@@ -563,6 +563,56 @@ DMA, frames and their hashes, evaluated and lowered to C), and with a ROM
 image (`XSPE_TEST_N64_ROM`) the game run `gamerun_n64_rom` (60 frames)
 (tests/sys/n64/tests.cmake).
 
+## The Atari 2600
+
+A build with `-DXSPE_MACHINE=a2600` makes the Atari 2600's binary
+(src/sys/a2600/README.md): the 6507 interpreted, the TIA and the 6532 RIOT
+raced cycle by cycle. The three modes hle, mle and lle are the same
+machine: the console has no firmware.
+
+```sh
+cmake -S . -B build-a2600 -G Ninja -DXSPE_MACHINE=a2600 && cmake --build build-a2600 --target kit
+build-a2600/kit [options] IMAGE
+```
+
+`IMAGE` is a cartridge image of 2 KiB or 4 KiB, told apart by its size: a 2 KiB
+board answers twice in the window (`$1000` and `$1800`). The program is the
+cartridge, from its reset vector at `$FFFC`, which the 6507 sees at `$1FFC`.
+An image of another size names a bankswitching board, which is not
+described yet: the run refuses it and says so. The shared options mean
+the same as for the PS3's binary; the 2600's own:
+
+| Option | |
+|---|---|
+| `--tv N` | the TV standard: 1 NTSC (default), 2 PAL |
+| `--difficulty N` | the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A) |
+| `--bw` | the colour / black and white switch at black and white |
+| `--p0 N`, `--p1 N` | a port's controller: 0 a joystick (default), 1 paddles |
+
+Time is the machine's clock, the CPU's cycles: one is three of the TIA's
+colour clocks, so a cycle is 88/105 microseconds on NTSC and 3000000/3546895
+on PAL. A frame ends where the program ends VSYNC, or at 400 lines with
+no VSYNC (the guard), so a run is the same for the same image and input.
+
+The picture is not drawn yet: the playfield, the objects and the palette
+are not described (src/sys/a2600/README.md, "What is not described yet"),
+the window is black and the summary says so. The sound is not modelled
+either.
+
+The pad is the console's controllers. The joystick is the host pad's
+d-pad and its Cross button (the fire, on the TIA's INPT4 and INPT5, read
+through the VBLANK latch); the paddles are the two sticks (the left port's
+two paddles from pad 0's left stick, the right port's from pad 1's) with
+their triggers on Cross and Circle. The console's two slide switches are
+the options above; game select and game reset are the host pad's Select
+and Start buttons, held for as long as the script or the window presses
+them. A pad script's button names are the usual ones (up, down, left,
+right, cross, circle, select, start; docs/run.md, "Scripted input").
+
+A save state holds the whole machine: the CPU, the RIOT's RAM and
+registers, the TIA's latches, the cartridge and the counters (the console
+has no other state).
+
 ## MS-DOS
 
 A build with `-DXSPE_PLATFORM=dos -DXSPE_HOST=i386 -DXSPE_I386_MODEL=i486`

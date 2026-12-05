@@ -19,5 +19,7 @@
     #:m6502-model-opcodes
     ;; the guest role (exec.lisp, asm.lisp)
     #:m6502-reset #:m6502-assemble #:m6502-load-program
+    ;; a machine's bus (bus.lisp, XSPE_M6502_BUS), defined again by the machine
+    #:m6502-bus-read8 #:m6502-bus-write8 #:m6502-bus-peek8 #:m6502-bus-idle
     ;; the host role (enc.lisp, cost.lisp)
     #:m6502-encoder-name #:m6502-emit #:m6502-insn-cost #:m6502-insn-cost-units))

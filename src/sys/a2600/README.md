@@ -1,47 +1,102 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sys/a2600: Atari 2600 (a skeleton)
+# src/sys/a2600: Atari 2600 (Video Computer System)
 
-**Future planning work.** Nothing of this machine is written yet. This README says what the
-machine is, what xspe already has for it and where work can start. A build with
-`-DXSPE_MACHINE=a2600` stops at configure time (`machine.cmake`) and names what is missing.
+The machine: the MOS 6507 (a 6502 with 13 address lines and no interrupt pins,
+`src/isa/m6502`, model `mos6507`) at 1.19 MHz, the TIA (the picture and the
+sound) and the 6532 RIOT (128 bytes of RAM, two I/O ports, an interval timer).
+A build with `-DXSPE_MACHINE=a2600` runs it (`build-a2600/kit`, docs/run.md).
 
-The facts below are from general knowledge and are not checked against a source yet; each
-becomes a cited entry in `docs/refs.md` when the area that uses it is written (`CLAUDE.md`).
-"To check" marks the ones most in doubt.
+The 6507 runs in its interpreter (the interp switch: no 6502 -> x86-64
+recompiler yet) and every bus cycle goes through the machine's memory map
+(`XSPE_M6502_BUS`, `src/isa/m6502/bus.lisp`), which is where the devices are
+stepped: the TIA's three colour clocks a cycle and the RIOT's one. The machine
+has no firmware and no services, so hle, mle and lle are the same machine
+(`machine.cmake` lists the three modes with no areas for any of them).
 
-CPU status: the CPU is in xspe.
+## The areas
 
-## The hardware
+| File | What it holds |
+|---|---|
+| `sched.lisp` | the clock: the CPU's cycles, the colour clocks, the frames and the 400-line guard, power on, reset, the virtual clock |
+| `cart.lisp` | the cartridge: a 2 KiB or a 4 KiB board, its window and its reset vector |
+| `riot.lisp` | the 6532: its RAM, its two ports, the timer and its flags, the console switches and the joystick and paddle wiring |
+| `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the input ports, the collision latches' reads |
+| `mem.lisp` | the memory map: the 13-bit decode with its mirrors, the bus cycles, the WSYNC halt, the floating bus |
+| `loop.lisp` | the run loop: one instruction at a time, a frame at a time |
+| `main.lisp` | the binary's entry: its options, boot, a frame's run, the status and the summary |
 
-- CPU: MOS 6507 (a 6502 with 13 address lines, no interrupts) at 1.19 MHz
-- Memory: 128 bytes of RAM in the RIOT (6532), which also has the I/O ports and a timer
-- Video and sound: the TIA, raced by the program line by line (no frame buffer)
-- Cartridges: 4 KiB, larger ones bank-switched (F8, F6, F4, E0, 3F, ...)
+## The facts and where they come from
 
-## What xspe has for it
+Each fact is cited in `docs/refs.md`; the files name the key they used.
 
-- `src/isa/m6502`, model `mos6507`
+- The clocks: the TIA divides its colour clock by three and gives it to the
+  CPU, so one cycle is three colour clocks, and the line is 228 of them, 76
+  cycles [SPG TIA 1A 2.D; SPG 3.1, 3.2; VCSFACTS region.md].
+- The decode: A12 selects the cartridge, A7 low the TIA, A9 the RIOT's RAM or
+  its ports; A8, A10 and A11 are decoded by nothing, so every mirror the chips
+  list comes from the decode [VCSFACTS bus.md; 2K6SPECS "Memory mirrors"].
+- The RIOT's registers and its timer, and the data sheet's own readings
+  [MCS6532; SPG PIA 2; VCSFACTS riot.md].
+- WSYNC and the 6502's RDY, which holds a read and never a write
+  [MCS6500 "Ready"; VCSFACTS bus.md].
+- The floating bus: each line keeps the last byte driven onto it, and the TIA
+  drives only some [VCSFACTS bus.md].
+- The input ports: the two fire latches and the four dumped paddle ports
+  [SPG TIA 1A 8; SPG 12; VCSFACTS tia.md].
+- The console switches and the joystick ports' wiring [FSM; SPG PIA 5].
 
-## What is missing, in order
+## Choices this description makes
 
-1. The memory map with its mirrors (13 bits), the RIOT, the TIA (its WSYNC, the object positions, the collisions)
-2. The bank-switching schemes, detected by size or named
+Where no source gave a value, the model chose one, and says so:
+
+- The write lands at the end of the CPU cycle, so all three of the cycle's
+  colour clocks run before the access [VCSFACTS tia.md].
+- RSYNC restarts the line three colour clocks after its write, and releases a
+  pending WSYNC (a fit to the sources, not a reading of the schematic)
+  [VCSFACTS tia.md].
+- A read of the timer on the cycle its flag sets does not re-arm the divider
+  (the data sheet's own readings of 52 to TIM8T; VCSFACTS riot.md).
+- The power-on values no source gives: the RAM, the TIA's registers, the bus
+  residue and the dumped ports' capacitors are zero, the fire latches start
+  disabled and at true, and the timer's count falls once a cycle from power
+  on, as it does after its underflow, for the chip's RC releases before the
+  CPU's does and it counts phase two meanwhile [VCSFACTS bus.md, riot.md].
+- The pads are read once a frame (the joystick ports are read once a field in
+  practice); the paddles' charge time is in proportion to the pot, its full
+  scale the 380 scanlines 2K6SPECS measured [FSM; 2K6SPECS "Controllers:
+  Paddles"].
+- The picture window is 160 x 228 on NTSC and 160 x 264 on PAL, the 192 or
+  228 picture lines with the same margin above and below them (no source
+  gives the lines a television shows) [VCSFACTS region.md].
+
+## What is not described yet
+
+Named here so that a run says what it cannot do, and not silently:
+
+- The picture: the playfield, the two players, the two missiles and the ball,
+  HMOVE and the motion registers, the priority, the collisions (their latches
+  never set) and the palette. The registers latch, and a frame counts, but
+  nothing is drawn: the window is black, and the summary says so.
+- The sound: the TIA's two channels (AUDC, AUDF, AUDV) are not modelled.
+- The bankswitching boards (F8, F6, F4, E0, 3F, ...): an image whose size
+  names one is refused, with the name of what is needed (`cart.lisp`).
 
 ## Quirks to keep in mind
 
-- The program times itself to the TIA's colour clocks: the CPU must be cycle-exact with the TIA (3 colour clocks per CPU cycle)
+- The program times itself to the TIA's colour clocks: the CPU and the TIA
+  are cycle-exact together, and the bus cycles (the dummy reads and writes
+  included) are what the program races.
+- The stack is the RIOT's RAM through the $0100 page's mirror, and a push
+  below $0130 writes TIA registers [VCSFACTS bus.md].
 
 ## Inputs
 
-- Cartridge images (local only)
-- No game, ROM, BIOS, firmware or key goes into git; tests take them through `xspe_test_input`
-  (`tests/input.cmake`) or are left out (`docs/tests.md`).
+- Cartridge images, 2 KiB or 4 KiB (local only). No game, ROM, BIOS, firmware
+  or key goes into git; the game runs take them through `xspe_test_input`
+  (`tests/sys/a2600/tests.cmake`) or are left out (docs/tests.md).
 
-## Where to start
+## Tests
 
-- `docs/design.md`, "Guests, hosts and machines": what a machine area holds and how a build selects it
-- `src/sys/ps5`: a stub machine on an existing guest (machine.cmake, package.lisp, main.lisp, README.md)
-- `docs/isa.md`: how an ISA is described, for a CPU xspe does not have yet
-- `docs/tests.md`: tests take their inputs through `xspe_test_input`, or are left out
-- `CLAUDE.md`: describe, don't hack; refuse what is not described, by name; cite sources in `docs/refs.md`
-- `docs/machines.md`: every machine and its state
+`tests/sys/a2600/dev.lisp` (a2600_dev): the hardware on hand-made programs
+this area assembles itself, with the sources' worked examples as their
+expected values.

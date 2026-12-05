@@ -20,6 +20,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo 64 | `n64` | `src/sys/n64` |
 | Nintendo DS | `nds` | `src/sys/nds` |
 | Nintendo 3DS | `ctr` | `src/sys/ctr` |
+| Atari 2600 | `a2600` | `src/sys/a2600` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
 
 ## Skeletons
@@ -49,7 +50,6 @@ checks that it does). Replace both when the machine's first area is written.
 | Sega Saturn | `saturn` | SH | the CPU is in xspe |
 | Sega Dreamcast | `dc` | SH | the CPU is in xspe |
 | Sony PlayStation Portable | `psp` | MIPS | the ISA is in xspe, this CPU's model is not |
-| Atari 2600 | `a2600` | 8-bit | the CPU is in xspe |
 | Commodore 64 | `c64` | 8-bit | the CPU is in xspe |
 | NEC TurboGrafx-16 / PC Engine | `pce` | 8-bit | the ISA is in xspe, this CPU's model is not |
 | Nintendo Game Boy | `gb` | 8-bit | the CPU's ISA is not in xspe |

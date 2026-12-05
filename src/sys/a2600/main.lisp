@@ -1,0 +1,125 @@
+;;;; main.lisp - the Atari 2600 as a program: boot a cartridge, run its frames, show its window.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The entry of the emulator binary of an Atari 2600 build (XSPE_MACHINE=a2600,
+;;;; docs/run.md). It reads the command line, boots the cartridge (cart.lisp: a
+;;;; 2 KiB or a 4 KiB image, for the cartridge is the program and its reset
+;;;; vector at $FFFC, which the 6507 sees at $1FFC, starts it), opens the
+;;;; presenter at the picture window's size and runs a frame at a time until a
+;;;; limit (--frames, --insns) or the window's close.
+;;;;
+;;;; The picture is not drawn yet (README.md, "What is not described yet"), so
+;;;; the window is black and no frame hash is given: the frames count, the
+;;;; summary says what it can. The shared options, the run loop, the control
+;;;; mode and save states are the run interface's (src/run/machine.lisp); this
+;;;; file is the machine's part: its options, boot, a frame's run, its status
+;;;; and summary lines (which start with "run:").
+;;;;
+;;;; The console's switches are the program's to read: the two difficulty
+;;;; switches and the colour / black and white one are set here (the run's
+;;;; options), and game select and game reset are the host pad's select and
+;;;; start buttons, held for as long as the script or the window presses them
+;;;; (docs/run.md, "Window, pad and audio").
+
+(defpackage :sys.a2600.main
+  (:use :cl :core :lib :isa.m6502 :sys.a2600 :run))
+
+(in-package :sys.a2600.main)
+
+(declaim (type u64 *opt-tv* *opt-difficulty* *opt-bw* *opt-p0* *opt-p1*))
+(defparameter *opt-tv* 1)
+(defparameter *opt-difficulty* 0)
+(defparameter *opt-bw* 0)
+(defparameter *opt-p0* 0)
+(defparameter *opt-p1* 0)
+
+(define-machine-options "a cartridge image (2 KiB or 4 KiB; the bankswitching boards are not described yet)"
+    (:number "--tv" *opt-tv* "N" "the TV standard: 1 NTSC (default), 2 PAL")
+    (:number "--difficulty" *opt-difficulty* "N" "the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A)")
+    (:flag "--bw" *opt-bw* "the colour / black and white switch at black and white")
+    (:number "--p0" *opt-p0* "N" "the left port's controller: 0 joystick (default), 1 paddles")
+    (:number "--p1" *opt-p1* "N" "the right port's controller: 0 joystick (default), 1 paddles"))
+
+;; the picture window (region.md, section 3: no source gives the lines a television shows,
+;; and the window is a choice): 160 pixels of 228 colour clocks, with the picture lines and
+;; the same margin above and below them
+(defconstant +win-w+ 160)
+(defconstant +win-h-ntsc+ 228)
+(defconstant +win-h-pal+ 264)
+
+;; the machine's state, for save states: the processors, the devices, the cartridge
+(define-state :packages (:sys.a2600))
+
+(defun apply-options ()
+  "the options that set the machine's globals (again after a state is loaded)"
+  (setq *region* (if (= *opt-tv* 2) +pal+ +ntsc+)
+        *sw-colour* (if (= *opt-bw* 1) 0 1)
+        *sw-difficulty-p0* (logand *opt-difficulty* 1)
+        *sw-difficulty-p1* (logand (ash *opt-difficulty* -1) 1)
+        *ctrl-p0* (if (= *opt-p0* 1) +ctrl-paddle+ +ctrl-joy+)
+        *ctrl-p1* (if (= *opt-p1* 1) +ctrl-paddle+ +ctrl-joy+))
+  nil)
+
+(defun virtual-usec ()
+  "the machine's time in microseconds (sched.lisp's)"
+  (a2600-clock-usec))
+
+;;; ---- the run interface's hooks (src/run/machine.lisp) --------------------------------------------
+
+(defun machine-size ()
+  (+ +win-w+ (* 65536 (if (= *region* +pal+) +win-h-pal+ +win-h-ntsc+))))
+
+(defun machine-frames () *frames*)
+(defun machine-clock () (virtual-usec))
+(defun machine-insns () *insns*)
+(defun machine-peek (address) (declare (type u32 address)) (m6502-bus-peek8 (wrap 13 address)))
+
+(defun machine-boot ()
+  (apply-options)
+  (a2600-power-on)
+  (let ((r (cart-load *opt-image*)))
+    (when (= r 0)
+      (cart-say)
+      (a2600-reset))
+    r))
+
+(defun machine-open () 0)
+
+(defun machine-run (until)
+  "a frame (the program's VSYNC, or 400 lines), or to the instruction limit"
+  (declare (type u64 until) (ignore until))
+  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *a2600-stop* 0)
+  (a2600-run)
+  +run-go+)
+
+(defun machine-loaded ()
+  (apply-options)
+  nil)
+
+(defun machine-status ()
+  (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " line " (udec *frame-lines*)
+       " clock " (udec *hclk*) " pc " (hex (m6502-pc *cpu*) 4))
+  nil)
+
+(defun machine-summary (real-us)
+  (declare (type u64 real-us))
+  (let ((virtual (virtual-usec)))
+    (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
+         ", cycles " (udec *cycles*) " pc " (hex (m6502-pc *cpu*) 4))
+    (host-write-string "run: virtual ")
+    (say-hundredths (ratio100 virtual 1000000))
+    (host-write-string " s, real ")
+    (say-hundredths (ratio100 real-us 1000000))
+    (host-write-string " s; fps emulated ")
+    (say-hundredths (ratio100 (* *frames* 1000000) virtual))
+    (host-write-string ", real ")
+    (say-hundredths (ratio100 (* *frames* 1000000) real-us))
+    (host-write-string "; ")
+    (host-write-udec (if (= real-us 0) 0 (floor *insns* real-us)))
+    (host-write-string " M instructions/s")
+    (host-newline)
+    (say 1 "run: the picture is not drawn yet: the playfield, the objects and the palette "
+          "are not described (src/sys/a2600/README.md)"))
+  nil)
+
+(define-machine-entry)
