@@ -1,0 +1,26 @@
+ok after the reset: IPU_CTRL, IPU_BP 0; IPU_TOP has no 32 bits
+ok FDEC with no stream: the unit busy, IPU_CMD's result not there, no interrupt
+ok the channel started: the FIFO took 8 quadwords and gave the buffer one; FDEC's 32 bits, the unit free, line 8
+ok IPU_BP: BP 0, IFC 7, FP 1
+ok the channel waits with what is left: MADR, QWC 4, STR, no CIS
+ok FDEC 8: the 32 bits from bit 8
+ok it raised line 8 again
+ok IPU_TOP: the same 32 bits, there
+ok FDEC 32, three times: bits 40, 72, 104 (the last across the quadword)
+ok IPU_BP: BP 104, IFC 6, FP 2
+ok FDEC 32 past the quadword: bit 136, BP 8 in the next one, FP 1
+ok 14 FDECs of 63 bits: each the stream's 32 bits at its place
+ok the FIFO asked again: the channel moved its last 4 quadwords and ended (STR clear, CIS)
+ok at bit 1459: FDEC 63 has 14 bits left, not 32: the unit waits, IPU_TOP too
+ok a quadword written to the FIFO: the command ends with the stream's last 14 bits and the quadword's first 18
+ok BCLR 5: the FIFO and the buffer empty, BP 5, the unit free, line 8
+ok a chain of cnt 2 and end 1: the FIFO has its 3 quadwords, the channel ended, TADR after the end tag
+ok no FDEC: IPU_CMD reads the stream's 32 bits at BP 5
+ok FDEC 0 after it: the same bits, and on
+ok IPU_CTRL keeps the bits the EE sets (those of 47F30000h; RST not written here) and not the others
+ipu: IPU_CTRL's IDP 3 is no intra DC precision: it is 1 (9 bits), and 3 was given
+ok IDP 3 is none: it is 1, and said
+ok RST: the FIFO and the buffer empty, the bits the reset keeps, line 8
+ipu: command 7 (IPU_CMD 70000000) has no description here yet: the unit stays busy (said once for this command)
+ok a command not described yet: the unit busy
+[exit 0]

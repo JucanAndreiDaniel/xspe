@@ -1,0 +1,119 @@
+;;;; ipu.lisp - tests of the IPU's registers, input FIFO and bit stream in the machine (src/sys/ps2/ipu.lisp).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Through the registers the EE reads and writes and DMA channel 4: a
+;;;; stream of known bytes at #x90000 goes to the IPU a quadword at a time
+;;;; as its input FIFO asks ([PCSX2] IPU_Fifo.cpp: it asks with one
+;;;; quadword or none, and after a clear, and takes until it holds 8), FDEC
+;;;; skips bits and IPU_CMD reads the next 32, the first bit the most
+;;;; significant ([PS2TEK] "IPU I/O Registers", "IPU Commands"); IPU_CTRL
+;;;; and IPU_BP say what the unit holds, and the channel's MADR and QWC what
+;;;; it has moved; a command short of data keeps the unit busy until the
+;;;; stream brings it; a command's end raises INTC line 8.
+
+(in-package :sys.ps2)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defun stream-byte (i) (logand (+ (* i 37) 11 (ash i -3)) #xFF))
+
+(defun stream-bits (pos)
+  "the 32 bits of the stream from bit POS, the first the most significant"
+  (let ((v 0))
+    (dotimes (k 5) (setq v (logior (ash v 8) (stream-byte (+ (floor pos 8) k)))))
+    (ldb (byte 32 (- 8 (mod pos 8))) v)))
+
+(defun fdec (skip)
+  "FDEC with SKIP bits -> IPU_CMD's read, its busy bit"
+  (io-write32 #x10002000 (logior #x40000000 skip))
+  (list (io-read32 #x10002000) (ash (io-read32 #x10002004) -31)))
+
+(defun ipu-line () (ldb (byte 1 8) *intc-stat*))
+(defun line-clear () (io-write32 #x1000F000 #x100))
+(defun d4 (off) (io-read32 (+ #x1000B400 off)))
+(defun cis4 () (ldb (byte 1 4) (io-read32 #x1000E010)))
+
+(defun ipu-main ()
+  (stage-reset)
+  (ipu-reset)
+  (io-write32 #x1000E000 1)                         ; D_CTRL: DMAE
+  (dotimes (i 512) (mem-write 8 (+ #x90000 i) (stream-byte i)))
+  (check "after the reset: IPU_CTRL, IPU_BP 0; IPU_TOP has no 32 bits" (list (io-read32 #x10002010) (io-read32 #x10002020) (io-read32 #x10002034))
+         '(0 0 #x80000000))
+  ;; FDEC with no stream: the unit waits
+  (io-write32 #x10002000 #x40000000)
+  (check "FDEC with no stream: the unit busy, IPU_CMD's result not there, no interrupt"
+         (list (ash (io-read32 #x10002010) -31) (ash (io-read32 #x10002004) -31) (ipu-line)) '(1 1 0))
+  ;; the channel in normal mode, 12 quadwords: the FIFO takes 8, the command its 32 bits
+  (io-write32 #x1000B410 #x90000) (io-write32 #x1000B420 12) (io-write32 #x1000B400 #x101)
+  (check "the channel started: the FIFO took 8 quadwords and gave the buffer one; FDEC's 32 bits, the unit free, line 8"
+         (list (io-read32 #x10002000) (io-read32 #x10002004) (io-read32 #x10002010) (ipu-line))
+         (list (stream-bits 0) 0 7 1))
+  (check "IPU_BP: BP 0, IFC 7, FP 1" (io-read32 #x10002020) (logior 0 (ash 7 8) (ash 1 16)))
+  (check "the channel waits with what is left: MADR, QWC 4, STR, no CIS" (list (d4 #x10) (d4 #x20) (ldb (byte 1 8) (d4 0)) (cis4))
+         '(#x90080 4 1 0))
+  (line-clear)
+  (check "FDEC 8: the 32 bits from bit 8" (fdec 8) (list (stream-bits 8) 0))
+  (check "it raised line 8 again" (ipu-line) 1)
+  (check "IPU_TOP: the same 32 bits, there" (list (io-read32 #x10002030) (io-read32 #x10002034)) (list (stream-bits 8) 0))
+  (check "FDEC 32, three times: bits 40, 72, 104 (the last across the quadword)"
+         (list (first (fdec 32)) (first (fdec 32)) (first (fdec 32))) (list (stream-bits 40) (stream-bits 72) (stream-bits 104)))
+  (check "IPU_BP: BP 104, IFC 6, FP 2" (io-read32 #x10002020) (logior 104 (ash 6 8) (ash 2 16)))
+  (check "FDEC 32 past the quadword: bit 136, BP 8 in the next one, FP 1"
+         (list (first (fdec 32)) (io-read32 #x10002020)) (list (stream-bits 136) (logior 8 (ash 6 8) (ash 1 16))))
+  ;; on through the stream: with one quadword left the FIFO asks, the channel gives its last four and ends
+  (let ((pos 136) (ok t))
+    (dotimes (k 14)
+      (setq pos (+ pos 63))
+      (unless (equal (fdec 63) (list (stream-bits pos) 0)) (setq ok nil)))
+    (check "14 FDECs of 63 bits: each the stream's 32 bits at its place" (list ok pos) '(t 1018))
+    (check "the FIFO asked again: the channel moved its last 4 quadwords and ended (STR clear, CIS)"
+           (list (d4 #x10) (d4 #x20) (ldb (byte 1 8) (d4 0)) (cis4)) '(#x900C0 0 0 1))
+    (io-write32 #x1000E010 #x10)
+    ;; to the stream's end: 12 quadwords are 1536 bits
+    (dotimes (k 7) (setq pos (+ pos 63)) (fdec 63))
+    (check "at bit 1459: FDEC 63 has 14 bits left, not 32: the unit waits, IPU_TOP too"
+           (list pos (progn (io-write32 #x10002000 (logior #x40000000 63)) (ash (io-read32 #x10002010) -31))
+                 (ash (io-read32 #x10002004) -31) (io-read32 #x10002034))
+           '(1459 1 1 #x80000000))
+    (line-clear)
+    ;; the EE writes the next quadword to the FIFO itself: the command ends
+    (io-write128 #x10007010 #x0807060504030201 #x100F0E0D0C0B0A09)
+    (check "a quadword written to the FIFO: the command ends with the stream's last 14 bits and the quadword's first 18"
+           (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31) (ipu-line))
+           (list (logior (ash (ldb (byte 14 0) (stream-bits (- 1536 32))) 18) (ash #x010203 -6)) 0 1)))
+  ;; BCLR
+  (line-clear)
+  (io-write32 #x10002000 5)
+  (check "BCLR 5: the FIFO and the buffer empty, BP 5, the unit free, line 8"
+         (list (io-read32 #x10002020) (ash (io-read32 #x10002010) -31) (ipu-line)) '(5 0 1))
+  ;; a source chain: cnt of 2 quadwords, then end with 1; with no FDEC or VDEC, IPU_CMD reads the stream's next bits
+  (mem-write 64 #xA0000 (bswap 64 (logior 2 (ash 1 28)))) (mem-write 64 #xA0008 0)
+  (dotimes (i 32) (mem-write 8 (+ #xA0010 i) (stream-byte i)))
+  (mem-write 64 #xA0030 (bswap 64 (logior 1 (ash 7 28)))) (mem-write 64 #xA0038 0)
+  (dotimes (i 16) (mem-write 8 (+ #xA0040 i) (stream-byte (+ 32 i))))
+  (io-write32 #x1000B430 #xA0000) (io-write32 #x1000B420 0) (io-write32 #x1000B400 #x105)
+  (check "a chain of cnt 2 and end 1: the FIFO has its 3 quadwords, the channel ended, TADR after the end tag"
+         (list (logand (io-read32 #x10002010) 15) (ldb (byte 1 8) (d4 0)) (cis4) (d4 #x30) (d4 #x10)) '(3 0 1 #xA0030 #xA0050))
+  (check "no FDEC: IPU_CMD reads the stream's 32 bits at BP 5" (io-read32 #x10002000) (stream-bits 5))
+  (check "FDEC 0 after it: the same bits, and on" (list (fdec 0) (first (fdec 16))) (list (list (stream-bits 5) 0) (stream-bits 21)))
+  ;; IPU_CTRL: the EE's bits, IDP 3 refused for 1, RST
+  (io-write32 #x10002010 #xBFA1FFFF)
+  (check "IPU_CTRL keeps the bits the EE sets (those of 47F30000h; RST not written here) and not the others"
+         (logand (io-read32 #x10002010) #x7FFFFFF0) #x07A10000)
+  (io-write32 #x10002010 #x00030000)
+  (check "IDP 3 is none: it is 1, and said" (ldb (byte 2 16) (io-read32 #x10002010)) 1)
+  (line-clear)
+  (io-write32 #x10002010 #x40A10000)
+  (check "RST: the FIFO and the buffer empty, the bits the reset keeps, line 8"
+         (list (io-read32 #x10002010) (io-read32 #x10002020) (ipu-line)) '(#x00A10000 0 1))
+  ;; a command with no description yet: said once, the unit stays busy
+  (io-write32 #x10002000 #x70000000)
+  (io-write32 #x10002000 #x70000001)
+  (check "a command not described yet: the unit busy" (ash (io-read32 #x10002010) -31) 1)
+  nil)
+
+(ipu-main)

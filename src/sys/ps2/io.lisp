@@ -186,6 +186,7 @@
   "a 32-bit read of the EE register at physical P"
   (declare (type (unsigned-byte 32) p))
   (cond ((< p #x10002000) (timer-read p))
+        ((< p #x10002100) (ipu-read32 p))
         ((= p #x10003020) (gif-stat))
         ((and (>= p #x10003800) (< p #x10004000)) (vif-reg-read p))
         ((and (>= p #x10008000) (< p #x1000E000)) (dmac-reg-read p))
@@ -208,6 +209,7 @@
   "a 32-bit write of V to the EE register at physical P"
   (declare (type (unsigned-byte 32) p v))
   (cond ((< p #x10002000) (timer-write p v))
+        ((< p #x10002100) (ipu-write32 p v))
         ((and (>= p #x10003000) (< p #x10003800)) (gif-reg-write p v))
         ((and (>= p #x10003800) (< p #x10004000)) (vif-reg-write p v))
         ((and (>= p #x10008000) (< p #x1000F000)) (dmac-reg-write p v))
@@ -226,6 +228,7 @@
     (#x10004000 (vif-fifo-qword 0 lo hi))
     (#x10005000 (vif-fifo-qword 1 lo hi))
     (#x10006000 (gif-path-qword 3 lo hi))
+    (#x10007000 (when (= (logand p #xFF0) #x010) (ipu-fifo-write lo hi)))
     (t (io-write32 p (ldb (byte 32 0) lo)) (io-write32 (+ p 4) (ldb (byte 32 32) lo))
        (io-write32 (+ p 8) (ldb (byte 32 0) hi)) (io-write32 (+ p 12) (ldb (byte 32 32) hi))))
   nil)

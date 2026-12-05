@@ -20,6 +20,7 @@ add_test(NAME ps2_defs_once COMMAND ${CMAKE_COMMAND} -DDIR=${PROJECT_SOURCE_DIR}
 # the IOP's RPC servers called directly, the GIF and the DMAC through their registers (no EE program)
 xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
+xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
 # the IOP's R3000A on its memory map, a program assembled in the test
 xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)

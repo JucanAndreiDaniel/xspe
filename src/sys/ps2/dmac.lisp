@@ -26,7 +26,9 @@
 ;;;; With TTE a VIF channel sends the tag's upper 64 bits to the VIF
 ;;;; first (the GIF never takes tags). IRQ with TIE stops the chain. An
 ;;;; address with bit 31 (SPR) is the scratchpad. Stall control and the
-;;;; MFIFO (D_CTRL STS, STD, MFD) are not modelled yet.
+;;;; MFIFO (D_CTRL STS, STD, MFD) are not modelled yet. The toIPU channel
+;;;; alone does not run to its end at once: the IPU's input FIFO takes its
+;;;; quadwords as it has room (ipu.lisp).
 
 (in-package :sys.ps2)
 
@@ -136,7 +138,7 @@
   (declare (type (unsigned-byte 8) ch))
   (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)))
     (case ch
-      ((0 1 2 4 9)
+      ((0 1 2 9)
        (if (and (= ch 1) (not from-memory))
            ;; VIF1 to memory: the GS's local -> host transfer through the VIF1 FIFO
            (let ((a (d-madr 1)))
@@ -168,15 +170,19 @@
 
 (defun dma-start (ch)
   "start channel CH if the DMAC lets it, and the GIF's channel if PATH3 is not masked: run it, then STR clears
-   and its CIS is set"
+   and its CIS is set; the toIPU channel goes on as the IPU takes its quadwords"
   (declare (type (unsigned-byte 8) ch))
   (when (and (dma-enabled-p) (not (logbitp ch *dma-busy*)) (not (and (= ch 2) (path3-masked-p))))
-    (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
-    (dma-run ch)
-    (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
-    (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
-    (setf (d-stat) (logior (d-stat) (ash 1 ch)))
-    (dmac-cpcond0))
+    (if (= ch 4)
+        ;; toIPU moves a quadword at a time, as the IPU's input FIFO takes them, and ends there (ipu.lisp)
+        (ipu-dma-start)
+        (progn
+          (setq *dma-busy* (logior *dma-busy* (ash 1 ch)))
+          (dma-run ch)
+          (setq *dma-busy* (logand *dma-busy* (lognot (ash 1 ch))))
+          (setf (d-chcr ch) (logand (d-chcr ch) (lognot #x100)))
+          (setf (d-stat) (logior (d-stat) (ash 1 ch)))
+          (dmac-cpcond0))))
   nil)
 
 (defun dmac-kick-all ()
