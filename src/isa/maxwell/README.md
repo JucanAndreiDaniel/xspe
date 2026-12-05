@@ -33,6 +33,7 @@ state (the maintainer's answer to question 2 of PR #221).
 | `upload.lisp` | the inline-to-memory upload that the 3D, compute and I2M classes share |
 | `m3d.lisp` | the 3D engine: the macro upload and calls, the shadow RAM, the constant buffer upload, SYNC_INFO, and the registers a channel starts from (`mx-3d-reset`, ScarletNX's `reset_3d`) |
 | `draw.lisp` | the 3D draws and clears: the abstract graphics state (`src/core/gfx.lisp`) derived from a channel's registers at each one, then `gfx-draw` or `gfx-clear-masked` and the event `mx-event` (ScarletNX's `draw_state.c`); the render enable |
+| `blit.lisp` | the 2D engine's blit from memory, in guest memory: pitch and block linear surfaces, nearest sampled in exact 32.32 fixed point, the bytes copied or float components converted (ScarletNX's `fermi2d.c` and `fermi2d_ref.c`) |
 | `compute.lisp` | compute, the I2M class and the 2D engine: their uploads and what they do not do yet |
 | `dma.lisp` | the copy engine: pitch linear copies, the remap, the completion semaphore |
 | `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
@@ -120,6 +121,12 @@ with no known class is counted (`*mx-noclass*`).
   #x18200 plus the header's code, with no `deftexfmt` yet.
 * **Compute** (`0xB1C0`, MAXWELL_COMPUTE_B) and the **I2M class**
   (`0xA140`): the upload.
+* **2D** (`0x902D`, `blit.lisp`): PIXELS_FROM_MEMORY_SRC_Y0_INT (0x237)
+  blits the destination rectangle, cut to the destination surface, from
+  the source pixels its centres fall on (DU_DX, DV_DY, the corner or
+  centre origin), between pitch and block linear surfaces (a 2D array's
+  layer, a 3D surface's slice). The same format copies the bytes; two
+  float formats convert each component.
 * **Copy** (`0xB0B5`): LAUNCH_DMA (0xC0) copies one line or many between
   pitch linear operands, with signed pitches and the remap (components,
   two constants, a component kept), then writes its semaphore. The copy
@@ -139,7 +146,10 @@ with no known class is counted (`*mx-noclass*`).
   yet) runs to its end.
 * Compute: SEND_SIGNALING_PCAS_B (0xAF, the launch) and the report
   semaphore (0x6C3).
-* 2D: the blit (0x237).
+* 2D: a blit between formats that differ and are not both float
+  formats (`*mx-blits-unconverted*`, nothing written), the bilinear
+  filter (the nearest pixel is taken), operations other than SRC_COPY
+  (done as a copy).
 * Block linear operands of the copy engine and of the uploads, and a 1D
   copy between pitch and block linear PTE kinds (counted, nothing
   written).
@@ -187,6 +197,8 @@ with no known class is counted (`*mx-noclass*`).
 | `maxwell_engines` | the macro upload, 9 macros (the ALU, the carry, the bitfields, branches, delay slots, exits, sends to macro methods, a word that is no instruction), the three call modes, the shadow RAM, the three uploads, six copies, both releases and SYNC_INFO: the lines that ScarletNX's own engines print for the same words; then the timestamp, and what is not done (counted) |
 | `maxwell_draw3d` | two cases of register words (two targets, the depth target, two viewports, the raster and depth bias, two-sided stencil, per-target blend in both numberings, two streams and three attributes, the index buffer, two programs), 14 draws of each kind (instances, indexed, one-method, the topology override), three clears (the clear rectangle, scissor 0, viewport 0's clip), the render enable, and what has no place yet (counted, said once) |
 | `maxwell_draw3d_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `dsref.c` runs ScarletNX's `draw_state.c` on the same words (over its `reset_3d`) and prints the first state block of `maxwell_draw3d.out` but its `x` lines |
+| `maxwell_blit2d` | seven blits: pitch to pitch, scaled with the corner origin and a rectangle cut at the left, pitch to a block linear 2D array's layer, block linear to a 3D surface's slice at half size, RGBA32F to RGBA16F, R32F to RG16F, RGBX16F to RGBA32F; then a conversion not described, a step refused, the bilinear filter |
+| `maxwell_blit2d_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `f2ref.c` runs ScarletNX's `fermi2d.c`, with `fermi2d_ref.c` as the renderer, on the same words: the lines of `maxwell_blit2d.out` before `kit:` |
 | `maxwell_blocklinear` | a GOB's offsets, and the offsets and sizes of 400 random surfaces (100 past 4 GiB): the lines of `blref.c`, which runs ScarletNX's `blocklinear.h` and `gpu.c`'s `bl_offset` |
 | `lower_maxwell_gob` | the same cases lowered to C: the same lines |
 | `maxwell_blocklinear_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) builds `blref.c` on the checkout and compares its lines with `maxwell_blocklinear`'s golden file |

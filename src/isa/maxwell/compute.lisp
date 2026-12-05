@@ -17,8 +17,8 @@
 ;;;;   semaphore (0x6C3).
 ;;;; * The inline-to-memory class (0xA140): its 0x80 registers and the
 ;;;;   upload block.
-;;;; * The 2D engine (0x902D): its 0x400 registers. Not done yet: the blit
-;;;;   that PIXELS_FROM_MEMORY_SRC_Y0_INT (0x237) starts.
+;;;; * The 2D engine (0x902D): its 0x400 registers. The blit that
+;;;;   PIXELS_FROM_MEMORY_SRC_Y0_INT (0x237) starts is blit.lisp's.
 
 (in-package :isa.maxwell)
 
@@ -35,4 +35,3 @@
 (defmethod-mx :i2m load-inline-data (ch v i last)
   (mx-i2m-data ch v))
 
-(define-mx-unrun :2d pixels-from-memory-src-y0-int)

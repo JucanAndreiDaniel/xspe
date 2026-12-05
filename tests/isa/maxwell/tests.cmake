@@ -43,6 +43,18 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_draw3d.out -P ${maxwell_t}/dsref.cmake)
     set_tests_properties(maxwell_draw3d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# the 2D engine's blit (blit.lisp): seven blits (pitch and block linear, a 2D array's layer, a 3D slice, scaled with
+# the corner origin and a cut rectangle, float conversions), then what is not done; f2ref.c runs ScarletNX's
+# fermi2d.c with its CPU reference fermi2d_ref.c as the renderer on the same words (with a checkout), which must give
+# the lines of maxwell_blit2d.out before "kit:"
+xspe_eval_test(maxwell_blit2d ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/blit2d.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_blit2d_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/f2ref.c -DLISP=${maxwell_t}/blit2d.lisp
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/f2ref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blit2d.out -P ${maxwell_t}/f2ref.cmake)
+    set_tests_properties(maxwell_blit2d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
 # the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh
 # run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)

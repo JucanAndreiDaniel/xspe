@@ -246,6 +246,8 @@
     (case what
       (0 (say 0 "maxwell: an inline-to-memory launch of more than 64 MiB is refused: nothing is written"))
       (1 (say 0 "maxwell: a DMA copy of more than 256 MiB is refused: nothing is copied"))
+      (2 (say 0 "maxwell: a 2D blit with a step of 256 pixels or more, an origin past 2^25 pixels or a destination"
+              " past 2^20 pixels is refused: nothing is written"))
       (otherwise (say 0 "maxwell: a launch is refused"))))
   nil)
 
