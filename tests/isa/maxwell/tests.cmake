@@ -55,7 +55,19 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blit2d.out -P ${maxwell_t}/f2ref.cmake)
     set_tests_properties(maxwell_blit2d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
-# the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh
+# the compute launch (compute.lisp, gen/qmd.lisp): a QMD and the registers, the launch as an event; cxref.c runs
+# ScarletNX's mx_dispatch_state on the same words (with a checkout), which must give the lines of maxwell_launch.out
+# before "kit:"
+xspe_eval_test(maxwell_launch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/launch.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_launch_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/cxref.c -DLISP=${maxwell_t}/launch.lisp
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cxref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_launch.out -P ${maxwell_t}/cxref.cmake)
+    set_tests_properties(maxwell_launch_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
+# the committed class tables (src/isa/maxwell/gen/methods.lisp), formats (gen/formats.lisp) and QMD fields
+# (gen/qmd.lisp) against a fresh
 # run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
     add_test(NAME maxwell_regen
@@ -67,5 +79,10 @@ if(XSPE_REGEN AND TARGET mxgen)
         COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--formats;-o;@OUT@;${XSPE_MXGEN_FORMAT_ARGS}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-formats/formats.lisp
             -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/formats.lisp
+            -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
+    add_test(NAME maxwell_qmd_regen
+        COMMAND ${CMAKE_COMMAND} "-DCMD=$<TARGET_FILE:mxgen>;--qmd;-o;@OUT@;${XSPE_MXGEN_QMD_ARGS}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgen-qmd/qmd.lisp
+            -DREF=${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/qmd.lisp
             -P ${PROJECT_SOURCE_DIR}/tests/regenfile.cmake)
 endif()

@@ -183,6 +183,7 @@
   (mx-counts-reset)
   (mx-draw-reset)
   (mx-blit-reset)
+  (mx-launch-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------

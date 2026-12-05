@@ -164,6 +164,43 @@
     (unless v (error "~S ~A ~A has no value ~A" engine method field name))
     (second v)))
 
+;; the fields of a compute class's launch descriptor (the QMD), as tools/mxgen --qmd writes them (gen/qmd.lisp):
+;; NAME -> (hi lo (stride) (value n)...), bits of the descriptor's words (bit 32 w + b is bit b of word w)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *mx-qmd-fields* (make-hash-table :test 'equal))
+  (defun mx-qmd-find (name)
+    (or (gethash (symbol-name name) *mx-qmd-fields*)
+        (error "the QMD has no field ~A (gen/qmd.lisp)" name))))
+
+(defmacro define-mx-qmd (engine header prefix &rest fields)
+  "a compute class's QMD fields, as tools/mxgen --qmd writes them from NVIDIA's header (gen/qmd.lisp)"
+  (declare (ignore engine header prefix))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (f ',fields) (setf (gethash (symbol-name (first f)) *mx-qmd-fields*) (rest f)))))
+
+(defmacro mxq (words name &rest idx)
+  "field NAME (of element IDX of an array field) of the QMD in WORDS, a (simple-array (unsigned-byte 32) (64))"
+  (destructuring-bind (hi lo strides &rest values) (mx-qmd-find name)
+    (declare (ignore values))
+    (let ((w (+ 1 (- hi lo))))
+      (unless (= (length idx) (length strides)) (error "the QMD field ~A has ~D indices" name (length strides)))
+      (if (null strides)
+          `(ldb (byte ,w ,(mod lo 32)) (aref ,words ,(floor lo 32)))
+          ;; each element in one word: one bit, or a stride of whole words
+          (progn
+            (unless (or (= w 1) (= (mod (first strides) 32) 0))
+              (error "the QMD field ~A's elements cross words" name))
+            `(let ((b (+ ,lo (* ,(first idx) ,(first strides)))))
+               (declare (type (unsigned-byte 32) b))
+               (logand (ash (aref ,words (ash b -5)) (- (logand b 31))) ,(- (ash 1 w) 1))))))))
+
+(defmacro mxqv (name value)
+  "the value VALUE of the QMD's field NAME"
+  (let ((v (find (symbol-name value) (cdddr (mx-qmd-find name)) :key (lambda (x) (symbol-name (first x)))
+                 :test #'string=)))
+    (unless v (error "the QMD field ~A has no value ~A" name value))
+    (second v)))
+
 ;; a register of channel CH by its method's name: (reg-3d ch load-constant-buffer-offset), (reg-3d ch
 ;; set-color-target-format rt); places for SETF
 (defmacro reg-3d (ch name &rest idx) `(mx-r3d ,ch (mxr :3d ,name ,@idx)))

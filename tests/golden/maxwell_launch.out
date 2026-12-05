@@ -1,0 +1,14 @@
+launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
+cb 0 100040000 4096
+cb 2 50000 65536
+cb 7 FF00060000 512
+pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
+kit:
+maxwell: a SEND_SIGNALING_PCAS_B without SCHEDULE only invalidates: no launch
+launch ch 24 code 180001200 grid 2147483653 3 2 block 64 4 2 shared 8192 cbs 85
+cb 0 100040000 4096
+cb 2 50000 65536
+cb 7 FF00060000 512
+pools tex FF00070000 smp 71000 max 4194303 1048575 mode 1 bank 3
+launches 2, unscheduled 1, unrun 0
+[exit 0]

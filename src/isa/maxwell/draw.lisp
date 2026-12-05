@@ -211,7 +211,7 @@
 (declaim (notinline mx-event))
 (defun mx-event (ch kind)
   "a draw (+MX-EVENT-DRAW+), a clear (+MX-EVENT-CLEAR+) or a compute launch (+MX-EVENT-LAUNCH+) of channel CH, with
-   *MX-GFX* (or *MX-LAUNCH*) its state: a consumer defines this again"
+   *MX-GFX* (or compute.lisp's *MX-LAUNCH-...*) its state: a consumer defines this again"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind) (ignorable ch kind))
   nil)
 
