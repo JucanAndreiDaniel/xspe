@@ -38,9 +38,14 @@
 ;;;; with borrow (the carry clear), 8 xor, 9 or, 10 and, 11 and-not, 12
 ;;;; nand. The add and subtract set the carry (an add's carry out; a
 ;;;; subtract's carry is 1 when it does not borrow); the others keep it.
-;;;; ScarletNX gives an unknown ALU operation the result 0, with its result
-;;;; operation; here it is no instruction (exec.lisp counts it), as
-;;;; operation 6 is in both.
+;;;; The other codes (4 to 7, 13 to 31) are no operation of the hardware.
+;;;; The mode decides what such a word does (the mme-alu-zero switch, the
+;;;; maintainer's answer to question D3):
+;;;;
+;;;;   * mle (the switch off): it is no instruction. exec.lisp skips it and
+;;;;     counts it (*MME-ILLEGAL*), as operation 6 is in both modes.
+;;;;   * hle (the switch on): the result is 0, with its result operation, as
+;;;;     ScarletNX gives it (mme.c, alu): counted (*MME-ALU-ZERO*), said once.
 
 (in-package :isa.mme)
 
@@ -146,3 +151,29 @@
           (branch-now (pc-rel (sext 18 imm)))
           (branch-to (pc-rel (sext 18 imm)))))
     nil))
+
+;;; ---- the ALU codes that do not exist, in an hle build (the header) ------------------------------------------------
+;;; Last, so that the other instructions keep their numbers in both modes.
+
+(declaim (type (unsigned-byte 64) *mme-alu-zero*))
+(defparameter *mme-alu-zero* 0)         ; words of an ALU code that does not exist, given the result 0 (hle)
+
+(defun mme-alu-none ()
+  "an ALU code that does not exist, in an hle build: counted, said once -> its result, 0"
+  (setq *mme-alu-zero* (+ *mme-alu-zero* 1))
+  (when (= *mme-alu-zero* 1)
+    (say 0 "mme: an ALU operation that does not exist gives the result 0, as in ScarletNX (hle)"))
+  0)
+
+;; (defalu-zero name field): the ALU codes FIELD (5 bits, - any) give the result 0, with their result operation
+(defmacro defalu-zero (name field)
+  `(definsn mme ,name ,(format nil "---------- ~A b:3 a:3 d:3 - rop:3 - 000" field)
+     (:doc "An ALU code that does not exist (hle): the result 0, with its result operation")
+     (mme-result rop d (mme-alu-none))))
+
+(build-case
+ (:mme-alu-zero
+  (defalu-zero alu-none-4 "001--")       ; 4 to 7
+  (defalu-zero alu-none-13 "01101")      ; 13
+  (defalu-zero alu-none-14 "0111-")      ; 14, 15
+  (defalu-zero alu-none-16 "1----")))    ; 16 to 31

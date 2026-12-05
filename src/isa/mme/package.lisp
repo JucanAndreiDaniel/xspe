@@ -10,4 +10,5 @@
     ;; what a macro reaches outside its unit: the engine defines them again
     #:mme-fetch #:mme-param #:mme-send #:mme-read
     ;; the guest role (exec.lisp)
-    #:mme-execute #:mme-decode #:mme-start #:mme-step #:mme-run #:*mme-illegal* #:*mme-cut* #:*mme-steps*))
+    #:mme-execute #:mme-decode #:mme-start #:mme-step #:mme-run #:*mme-illegal* #:*mme-cut* #:*mme-steps*
+    #:*mme-alu-zero*))

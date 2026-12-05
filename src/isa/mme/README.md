@@ -29,9 +29,11 @@ parameters and the engine's registers, through four hooks.
 * **Delay slots.** A branch that is not annulled runs the next word
   first. An exit bit ends the macro after one more word. An exit bit on a
   branch that is taken, or in a delay slot, does not count.
-* **Words that are no instruction** (operation 6, ALU operations 4 to 7
-  and 13 and up) are counted (`*mme-illegal*`), said once and skipped.
-  ScarletNX gives such an ALU operation the result 0 and goes on.
+* **Words that are no instruction** (operation 6, and in an mle build the
+  ALU operations 4 to 7 and 13 and up) are counted (`*mme-illegal*`), said
+  once and skipped. An hle build (the `mme-alu-zero` switch) gives such an
+  ALU operation the result 0 with its result operation, as ScarletNX does,
+  counted (`*mme-alu-zero*`) and said once.
 * **Cut.** A macro that runs `+mme-steps+` (5000000, ScarletNX's
   `MME_STEPS`) instructions stops, counted (`*mme-cut*`) and said once.
 

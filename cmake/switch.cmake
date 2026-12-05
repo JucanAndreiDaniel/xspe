@@ -167,6 +167,8 @@ xspe_switch(n64-gfx-check VAR XSPE_N64_GFX_CHECK
 # traditional emulator guarantees, hle does what is enough for a commercial game
 xspe_switch(shm-alias VAR XSPE_SHM_ALIAS HLE ON MLE OFF LLE OFF
     DOC "a shared memory's map is a second view of its pages, with no copy (src/sys/horizon/kernel/shmem.lisp); off, Map copies it in and Unmap back")
+xspe_switch(mme-alu-zero VAR XSPE_MME_ALU_ZERO HLE ON MLE OFF LLE OFF
+    DOC "an MME ALU operation that does not exist gives the result 0, as ScarletNX does (src/isa/mme/insn.lisp); off, the word is skipped and counted")
 xspe_switch(voodoo VAR XSPE_VOODOO_GPU
     DOC "the N64 RDP's drawing goes to a 3dfx Voodoo2 (src/isel/rdpvd.lisp; the card, or the reference without one): the Voodoo in the build as a GPU host")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK

@@ -164,6 +164,7 @@ run-time dispatch on it.
 | `mem-alias-check` | `XSPE_MEM_ALIAS_CHECK` | a Debug build (`CMAKE_BUILD_TYPE=Debug`) | a guest address whose bits 59:28 the {4:28} host map drops calls `host-mem-alias`, which stops the program (`src/core/mem.lisp`, `host-ea`); off, no check is emitted |
 | `spu-cas` | `XSPE_SPU_CAS` | `threads-host` | the SPU's getllar, putllc and putlluc take the stripe of their 128-byte line (core's `line-locked`), as the A64's and the PowerPC's store-exclusives do under their switches; a plain store of another thread can still fall between a putllc's compare and its copy |
 | `shm-alias` | `XSPE_SHM_ALIAS` | the mode (hle on, mle and lle off) | Horizon's MapSharedMemory makes the mapping a second view of the shared memory's pages, and UnmapSharedMemory takes it away (`src/sys/horizon/alias.lisp`); off, Map copies the bytes in and Unmap copies them back, as ScarletNX does (the maintainer's answer A2) |
+| `mme-alu-zero` | `XSPE_MME_ALU_ZERO` | the mode (hle on, mle and lle off) | an MME ALU operation that does not exist (4 to 7, 13 to 31) gives the result 0 with its result operation, as ScarletNX does (`src/isa/mme/insn.lisp`); off, the word is no instruction: skipped and counted (the maintainer's answer D3) |
 
 Configure prints the outcome (`-- Build switches: machine ps1, mode hle, on:
 :hle :interp :mips-bus`), and `build.lisp`'s header says where each value

@@ -33,11 +33,14 @@
   (format t "~A ~A: ~S~@[ (want ~S)~]~%" (if (equal got want) "ok" "FAIL") what got (unless (equal got want) want)))
 (defun r (n) (aref (mme-r *cpu*) n))
 
-;; decode: each operation and ALU code that is an instruction; ALU 4 to 7, 13 and up, and operation 6 are none
+;; decode: each operation and ALU code that is an instruction; operation 6 is none. ALU 4 to 7 and 13 and up are
+;; none in an mle build (mme_sem); an hle build (mme_sem_hle: hlebuild.lisp, the mme-alu-zero switch) has them
+;; last, after the branch
 (check "decode" (list (mme-decode (alu 0 0 0 0 0 0)) (mme-decode (alu 0 0 0 0 12 0)) (mme-decode (alu 0 0 0 0 4 0))
                       (mme-decode (alu 0 0 0 0 13 0)) (mme-decode (addi 0 0 0 0 0)) (mme-decode 6)
-                      (mme-decode (br 0 0 0 0 0)) (mme-decode (logior (br 0 0 0 0 0) (ash 1 3))))
-       '(0 8 -1 -1 9 -1 14 14))
+                      (mme-decode (br 0 0 0 0 0)) (mme-decode (logior (br 0 0 0 0 0) (ash 1 3)))
+                      (mme-decode (alu 0 0 0 0 15 0)) (mme-decode (alu 0 0 0 0 31 0)))
+       (if (build-has :mme-alu-zero) '(0 8 15 16 9 -1 14 14 17 18) '(0 8 -1 -1 9 -1 14 14 -1 -1)))
 
 ;; the method address: a send at 0xFFF with increment 2 goes on at 0x001 (12 bits); rop 7 sends the increment
 (check "the method address wraps in 12 bits"
@@ -92,6 +95,19 @@
        '((#x100 0) (#x100 4) (#x100 0)))
 
 ;; a word that is no instruction is counted and skipped; the macro goes on
+(setq *mme-illegal* 0)
 (check "no instruction, then a send"
-       (list (run 0 nil (alu 0 0 0 0 5 0) (addi 2 0 0 #x200 0) (addi 4 0 0 1 1) (addi 1 0 0 0 0)) *mme-illegal*)
+       (list (run 0 nil (logior 6 (ash 1 8)) (addi 2 0 0 #x200 0) (addi 4 0 0 1 1) (addi 1 0 0 0 0)) *mme-illegal*)
        '(((#x200 1)) 1))
+
+;; an ALU code that does not exist: skipped and counted in an mle build; the result 0 with its result operation in
+;; an hle build (ScarletNX's mme.c), counted apart
+(setq *mme-illegal* 0)
+(check "ALU codes 13 and 21"
+       (list (run 0 nil (addi 1 2 0 7 0)                   ; r2 = 7
+                  (addi 2 0 0 #x300 0)                      ; the method address 0x300
+                  (alu 4 3 2 2 13 0)                        ; r3 = the result, sent
+                  (alu 1 2 2 2 21 1)                        ; r2 = the result; the exit
+                  (addi 1 0 0 0 0))
+             (r 2) (r 3) *mme-illegal* *mme-alu-zero*)
+       (if (build-has :mme-alu-zero) '(((#x300 0)) 0 0 0 2) '(nil 7 0 2 0)))

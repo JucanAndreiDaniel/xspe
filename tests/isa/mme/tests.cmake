@@ -6,3 +6,6 @@
 set(mme_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(mme_sem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${mme_t}/sem.lisp)
 xspe_lower_test(mme ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${mme_t}/prog.lisp)
+# the same in an hle build (hlebuild.lisp, right after core): an ALU operation that does not exist gives the
+# result 0 (the mme-alu-zero switch)
+xspe_eval_test(mme_sem_hle ${XSPE_CORE} ${mme_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME} ${mme_t}/sem.lisp)
