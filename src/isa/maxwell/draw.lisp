@@ -219,7 +219,7 @@
   "a register value no header names: counted, the first of each kind said"
   (declare (type (unsigned-byte 8) what) (type (unsigned-byte 32) v))
   (setq *mx-odd-values* (+ *mx-odd-values* 1))
-  (when (mx-say-once (+ 16 what))
+  (when (mx-say-once (+ 32 what))
     (case what
         (0 (say 0 "maxwell: a compare function 0x" (hex v 4)
             " is no value the class header names: it is taken as ScarletNX takes it"))
@@ -237,7 +237,7 @@
   "a part of a draw or a clear that the abstract state has no place for yet: counted, each said once"
   (declare (type (unsigned-byte 8) what))
   (setq *mx-undrawn* (+ *mx-undrawn* 1))
-  (when (mx-say-once (+ 22 what))
+  (when (mx-say-once (+ 37 what))
     (case what
       (0 (say 0 "maxwell: a draw with program slot 0, 2, 3 or 4 on: the abstract state has the vertex and pixel"
               " slots only"))

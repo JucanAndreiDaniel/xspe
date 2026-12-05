@@ -66,6 +66,18 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_launch.out -P ${maxwell_t}/cxref.cmake)
     set_tests_properties(maxwell_launch_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# block linear operands (upload.lisp, dma.lisp): an upload to a 2D array's slice, copies pitch to block linear and
+# back with the remap, block linear to a 3D surface, one line through a block linear PTE kind and back; bxref.c runs
+# ScarletNX's inline-to-memory engine (gpu.c) and the decode of a copy (dma.c) with its CPU reference dma_ref.c on
+# the same words (with a checkout), which must give the lines of maxwell_blcopy.out before "kit:"
+xspe_eval_test(maxwell_blcopy ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/blcopy.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_blcopy_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/bxref.c -DLISP=${maxwell_t}/blcopy.lisp
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bxref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blcopy.out -P ${maxwell_t}/bxref.cmake)
+    set_tests_properties(maxwell_blcopy_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
 # the committed class tables (src/isa/maxwell/gen/methods.lisp), formats (gen/formats.lisp) and QMD fields
 # (gen/qmd.lisp) against a fresh
 # run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)

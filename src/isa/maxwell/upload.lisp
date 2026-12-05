@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/gpu/gpu.c (i2m_launch, i2m_data,
-;;;; upload_linear) and src/nx/gpu/maxwell/inline_to_memory_regs.h
+;;;; upload_linear, gpu_i2m_block_now) and src/nx/gpu/maxwell/inline_to_memory_regs.h
 ;;;; ([SCARLETNX]), which are ported from Eden
 ;;;; (src/video_core/engines/engine_upload.cpp and engine_upload.h):
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
@@ -26,6 +26,14 @@
 ;;;; place: line k at the address plus k x pitch. A data word past the
 ;;;; bytes owed does nothing.
 ;;;;
+;;;; A block linear destination (the launch's bit 0 clear) is a surface of
+;;;; SET_DST_WIDTH bytes by SET_DST_HEIGHT rows in blocks of SET_DST_
+;;;; BLOCK_SIZE (gob.lisp): byte c of line k goes to byte ORIGIN_BYTES_X + c
+;;;; of row ORIGIN_SAMPLES_Y + k of slice SET_DST_LAYER, as ScarletNX's
+;;;; gpu_i2m_block_now (Eden's SwizzleSubrect) places it. A block height
+;;;; or depth past the header's THIRTYTWO_GOBS (5) is refused (counted,
+;;;; said once): ScarletNX cuts it to 5.
+;;;;
 ;;;; ScarletNX collects the bytes in a buffer that grows to the launch's
 ;;;; size (64 MiB at most), and writes them all with the last data word.
 ;;;; Here each data word writes its bytes as it comes, as the engine
@@ -45,7 +53,9 @@
 
 ;; the three classes' upload blocks lie at the same methods, with the same launch fields (gen/methods.lisp)
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (m '(line-length-in line-count offset-out-upper offset-out pitch-out launch-dma load-inline-data))
+  (dolist (m '(line-length-in line-count offset-out-upper offset-out pitch-out set-dst-block-size set-dst-width
+               set-dst-height set-dst-depth set-dst-layer set-dst-origin-bytes-x set-dst-origin-samples-y launch-dma
+               load-inline-data))
     (unless (= (mx-method-index :3d m) (mx-method-index :compute m) (mx-method-index :i2m m))
       (error "the upload method ~A differs between the 3D, compute and inline-to-memory classes" m)))
   (unless (equal (mx-field-find :3d 'launch-dma 'dst-memory-layout) (mx-field-find :i2m 'launch-dma 'dst-memory-layout))
@@ -64,7 +74,27 @@
                 (aref *mx-i2m-pitch* ch) pitch (aref *mx-i2m-size* ch) size
                 (aref *mx-i2m-linear* ch) (mxf :i2m launch-dma dst-memory-layout exec))
           (when (mx-is :i2m launch-dma dst-memory-layout blocklinear exec)
-            (mx-unrun e (mxr :i2m launch-dma) 1)))))
+            (macrolet ((latch (reg)
+                         `(let ((blk (,reg ch set-dst-block-size)))
+                            (setf (aref *mx-i2m-x* ch) (,reg ch set-dst-origin-bytes-x)
+                                  (aref *mx-i2m-y* ch) (,reg ch set-dst-origin-samples-y)
+                                  (aref *mx-i2m-layer* ch) (,reg ch set-dst-layer)
+                                  (aref *mx-i2m-width* ch) (,reg ch set-dst-width)
+                                  (aref *mx-i2m-height* ch) (,reg ch set-dst-height)
+                                  (aref *mx-i2m-blk* ch) (logior (mxf :i2m set-dst-block-size height blk)
+                                                                 (ash (mxf :i2m set-dst-block-size depth blk) 4))))))
+              (case e (0 (latch reg-3d)) (1 (latch reg-comp)) (otherwise (latch reg-i2m))))
+            ;; the origin's fields: the 3D and compute classes' X is 20 bits and Y 16, the I2M class's 21 and 17
+            ;; (ScarletNX takes the whole words)
+            (setf (aref *mx-i2m-x* ch) (if (= e 2)
+                                           (mxf :i2m set-dst-origin-bytes-x v (aref *mx-i2m-x* ch))
+                                           (mxf :3d set-dst-origin-bytes-x v (aref *mx-i2m-x* ch)))
+                  (aref *mx-i2m-y* ch) (if (= e 2)
+                                           (mxf :i2m set-dst-origin-samples-y v (aref *mx-i2m-y* ch))
+                                           (mxf :3d set-dst-origin-samples-y v (aref *mx-i2m-y* ch))))
+            (when (or (> (logand (aref *mx-i2m-blk* ch) 15) 5) (> (ash (aref *mx-i2m-blk* ch) -4) 5))
+              (setf (aref *mx-i2m-size* ch) 0)
+              (mx-refuse-once 3))))))
   nil)
 
 (defun mx-i2m-data (ch v)
@@ -75,11 +105,18 @@
     (when (< off size)
       (let ((n (min 4 (- size off))) (len (aref *mx-i2m-len* ch)))
         (declare (type (unsigned-byte 32) n len))
-        (when (= (aref *mx-i2m-linear* ch) 1)
-          (dotimes (k n)
-            (let* ((o (+ off k)) (line (floor o len)) (col (- o (* line len))))
-              (declare (type (unsigned-byte 32) o line col))
-              (mx-write8 (+ (aref *mx-i2m-addr* ch) (* line (aref *mx-i2m-pitch* ch)) col)
-                         (ldb (byte 8 (* 8 k)) v)))))
+        (dotimes (k n)
+          (let* ((o (+ off k)) (line (floor o len)) (col (- o (* line len))))
+            (declare (type (unsigned-byte 32) o line col))
+            (mx-write8 (if (= (aref *mx-i2m-linear* ch) 1)
+                           (+ (aref *mx-i2m-addr* ch) (* line (aref *mx-i2m-pitch* ch)) col)
+                           (let ((blk (aref *mx-i2m-blk* ch)))
+                             (declare (type (unsigned-byte 32) blk))
+                             (wrap 64 (+ (aref *mx-i2m-addr* ch)
+                                         (mx-bl-offset (wrap 32 (+ (aref *mx-i2m-x* ch) col))
+                                                       (wrap 32 (+ (aref *mx-i2m-y* ch) line))
+                                                       (aref *mx-i2m-layer* ch) (aref *mx-i2m-width* ch)
+                                                       (aref *mx-i2m-height* ch) (logand blk 15) (ash blk -4))))))
+                       (ldb (byte 8 (* 8 k)) v))))
         (setf (aref *mx-i2m-off* ch) (+ off n)))))
   nil)

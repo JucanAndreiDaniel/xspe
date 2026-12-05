@@ -111,7 +111,7 @@
   (if (mx-is :compute send-signaling-pcas-b schedule true v)
       (mx-launch ch)
       (progn (setq *mx-launch-unscheduled* (+ *mx-launch-unscheduled* 1))
-             (when (mx-say-once 30)
+             (when (mx-say-once 45)
                (say 0 "maxwell: a SEND_SIGNALING_PCAS_B without SCHEDULE only invalidates: no launch")))))
 
 (defun mx-launch-reset ()

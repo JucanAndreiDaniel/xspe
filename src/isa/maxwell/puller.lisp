@@ -76,7 +76,8 @@
          (type (simple-array (unsigned-byte 8) (256)) *job-started*)
          (type (simple-array (unsigned-byte 64) (32768)) *mx-ent*)
          (type (simple-array (unsigned-byte 32) (8)) *mx-said-class*)
-         (type (unsigned-byte 32) *mx-njobs* *mx-nent* *mx-nsaid* *mx-said*)
+         (type (unsigned-byte 32) *mx-njobs* *mx-nent* *mx-nsaid*)
+         (type (unsigned-byte 64) *mx-said*)
          (type (unsigned-byte 8) *mx-running* *mx-again*)
          (type (unsigned-byte 64) *maxwell-ticks* *mx-methods* *mx-unrun* *mx-jobs* *mx-unmapped* *mx-timeouts*
                *mx-skipped* *mx-words*))
@@ -106,7 +107,7 @@
 (defparameter *mx-njobs* 0)
 (defparameter *mx-nent* 0)
 (defparameter *mx-nsaid* 0)
-(defparameter *mx-said* 0)              ; bit i: message i said (the 8 below)
+(defparameter *mx-said* 0)              ; bit i: message i said (64 at most; their numbers by file below)
 (defparameter *mx-running* 0)
 (defparameter *mx-again* 0)
 (defparameter *maxwell-ticks* 0)        ; the GPU's timestamp: the system sets it before a run
@@ -123,7 +124,8 @@
 (defmacro mx-parked (ch) `(aref *mx-park* ,ch))
 
 (defun mx-say-once (bit)
-  "T the first time message BIT comes"
+  "T the first time message BIT comes. The bits: 1 to 8 the puller's, 9 and 10 m3d.lisp's, 11 dma.lisp's, 12 to 16
+   the refusals (MX-REFUSE-ONCE), 32 to 41 draw.lisp's, 42 to 44 blit.lisp's, 45 compute.lisp's"
   (declare (type (unsigned-byte 8) bit))
   (if (logbitp bit *mx-said*) nil (progn (setq *mx-said* (logior *mx-said* (ash 1 bit))) t)))
 

@@ -285,6 +285,9 @@
       (1 (say 0 "maxwell: a DMA copy of more than 256 MiB is refused: nothing is copied"))
       (2 (say 0 "maxwell: a 2D blit with a step of 256 pixels or more, an origin past 2^25 pixels or a destination"
               " past 2^20 pixels is refused: nothing is written"))
+      (3 (say 0 "maxwell: an inline-to-memory launch to blocks of more than 32 GOBs is refused: nothing is written"))
+      (4 (say 0 "maxwell: a DMA copy of a block linear operand whose block the GM20B does not use (not one GOB wide,"
+              " or more than 32 GOBs) is refused: nothing is copied"))
       (otherwise (say 0 "maxwell: a launch is refused"))))
   nil)
 
