@@ -267,11 +267,18 @@ static int make_upload(void)
 	}
 	/* KIT_VK_UPLOAD_CHUNK=<MB>: chunks of at most that many megabytes (a power of two; for tests) */
 	if (getenv(CTIL_ENV("VK_UPLOAD_CHUNK"))) {
-		unsigned long mb = strtoul(getenv(CTIL_ENV("VK_UPLOAD_CHUNK")), NULL, 10);
-		while (chunk > UPLOAD_SIZE / UPLOAD_CHUNKS && (chunk >> 20) > mb)
-			chunk >>= 1;
-		if (chunk < UPLOAD_SIZE)
-			why = "KIT_VK_UPLOAD_CHUNK";
+		const char *given = getenv(CTIL_ENV("VK_UPLOAD_CHUNK"));
+		char *end;
+		unsigned long mb = strtoul(given, &end, 10);
+		if (end == given || *end || mb == 0)
+			fprintf(stderr, "present: " CTIL_ENV("VK_UPLOAD_CHUNK") "=%s is not a number of megabytes from 1: the "
+				"chunks stay %llu MB\n", given, (unsigned long long)(chunk >> 20));
+		else {
+			while (chunk > UPLOAD_SIZE / UPLOAD_CHUNKS && (chunk >> 20) > mb)
+				chunk >>= 1;
+			if (chunk < UPLOAD_SIZE)
+				why = "KIT_VK_UPLOAD_CHUNK";
+		}
 	}
 	/* the heap the upload memory comes from: one allocation at most a sixteenth of it */
 	memset(&bi, 0, sizeof bi);
@@ -488,9 +495,13 @@ static int pick_device(void)
 	if (vkEnumeratePhysicalDevices(P.inst, &n, pds) < 0 || n == 0)
 		return -1;
 	if (env) {
-		pick = (uint32_t)atoi(env);
-		if (pick >= n)
-			pick = 0;
+		char *end;
+		unsigned long given = strtoul(env, &end, 10);
+		if (end == env || *end || given >= n)
+			fprintf(stderr, "present: " CTIL_ENV("VK_DEVICE") "=%s is not a device of this system (0 to %u): "
+				"device 0 is opened\n", env, (unsigned)(n - 1));
+		else
+			pick = (uint32_t)given;
 	} else if (CTIL_VK_GPU >= 0 && (uint32_t)CTIL_VK_GPU < n) {
 		/* a device build: the GPU its limits were taken from (XSPE_VK_GPU) */
 		pick = (uint32_t)CTIL_VK_GPU;
@@ -1012,8 +1023,20 @@ static int make_program_set(void)
 
 uint32_t CTIL_N(host_vkp_shade_debug)(void)
 {
+	static int said;
 	const char *v = getenv(CTIL_ENV("SHADE_DEBUG"));
-	return v ? (uint32_t)strtoul(v, NULL, 10) : 0;
+	char *end;
+	unsigned long n;
+	if (!v || !*v)
+		return 0;
+	n = strtoul(v, &end, 10);
+	if (*end || n > 0xFFFFFFFFul) {
+		if (!said)
+			fprintf(stderr, "present: " CTIL_ENV("SHADE_DEBUG") "=%s is not a number: the debug view is 0, none\n", v);
+		said = 1;
+		return 0;
+	}
+	return (uint32_t)n;
 }
 
 /* the constant banks of the draws that follow: offsets into the upload buffer
@@ -1062,6 +1085,10 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		for (i = 0; i < n && next < 8; i++)
 			exts[next++] = se[i];
 		P.window = 1;
+		if (getenv(CTIL_ENV("PRESENT_DUMP")))
+			fprintf(stderr, "present: --dump-frames (" CTIL_ENV("PRESENT_DUMP") "=%s) writes the frames of a headless "
+				"run, and this one shows them in a window: none is written (give --headless)\n",
+				getenv(CTIL_ENV("PRESENT_DUMP")));
 	}
 #else
 	if (mode == 1) {

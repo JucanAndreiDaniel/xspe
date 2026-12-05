@@ -30,6 +30,9 @@
 ;;;;                             machine says it in its run's next turn
 ;;;;                             (where its threads are at work), with the
 ;;;;                             watchdog's last line
+;;;;   (machine-options-check)   the options parsed: 0, or -1 after saying
+;;;;                             (OPTION-ERROR) which the machine refuses
+;;;;                             together or without another
 ;;;;   (machine-deterministic-p) T when this run's guest threads are on the
 ;;;;                             deterministic scheduler (or the machine has
 ;;;;                             none on host threads): states are saved and
@@ -73,37 +76,105 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *shared-options*
-    '((:flag "--headless" *opt-headless* "render offscreen, no window")
+    '((:flag "--headless" *opt-headless* "render offscreen, no window (default: a window when a display is there)")
       (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws in the machine, nothing is shown")
-      (:number "--frames" *opt-frames* "N" "stop after N frames")
-      (:number "--insns" *opt-insns* "N" "stop after N guest instructions")
-      (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm")
-      (:flag "--deterministic" *opt-deterministic* "virtual clock only: as fast as possible, reproducible")
-      (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary, more: the machine's")
-      (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE (docs/run.md, \"Scripted input\")")
+      (:number "--frames" *opt-frames* "N" "stop after N frames (default 0: no limit)")
+      (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
+      (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
+      (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time (default: time paced)")
+      (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")
+      (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE (docs/run.md, \"Scripted input\"; default: the keyboard and the first gamepad)")
       (:flag "--control" *opt-control* "commands on stdin: run N, press/release B, stick L|R X Y, shot, status, save F, load F, trace N, quit")
-      (:setting "--control-log" "CONTROL_LOG" "FILE" "log the pad commands with their frames: a pad script")
+      (:setting "--control-log" "CONTROL_LOG" "FILE" "with --control: log the pad commands with their frames, a pad script (default: no log)")
       (:setting "--load-state" "LOAD_STATE" "FILE" "start from a save state (written by the control mode's save)")
       (:setting "--fs-root" "FS_ROOT" "DIR" "the platform's file system root (default ./kit-fs)")
-      (:number "--width" *opt-width* "N" "the presenter's width")
-      (:number "--height" *opt-height* "N" "the presenter's height")
+      (:number "--width" *opt-width* "N" "the presenter's width (default 0: the machine's)")
+      (:number "--height" *opt-height* "N" "the presenter's height (default 0: the machine's)")
       (:number "--peek" *opt-peek* "ADDR" "at the end: 64 guest words from ADDR (for a disassembler)")
       (:number "--watchdog" *opt-watchdog* "S" "after S seconds of running with no new frame, every guest thread's state, once (default 60; 0: never)")
       (:flag "--shot" *opt-shot* "headless: at the end, the shown frame to kit-shot.ppm")
-      (:flag "--help" *opt-help* "this text"))))
+      (:flag "--help" *opt-help* "this text"))
+    "the options every machine's binary takes")
+  ;; the platform's settings that no option sets (the resolutes read them)
+  (defparameter *shared-settings*
+    '((:env "VK_DEVICE" "N" "the Vulkan physical device by index (default: the build's XSPE_VK_GPU in a device build, else the first discrete GPU)")
+      (:env "VK_OFF" "KEYS" "Vulkan extensions and commands turned off, a comma list, as the driver table turns them off (default: none)")
+      (:env "VK_UPLOAD_CHUNK" "MB" "the upload buffer in allocations of at most MB megabytes (default: the driver's limit)")
+      (:env "SHADE_DEBUG" "N" "the presenter's shader debug view, the machine's (default 0: none)")
+      (:env "AUDIO_OUT" "FILE" "write the audio as raw 48 kHz stereo s16le to FILE instead of playing it")
+      (:env "AUDIO" "none" "none: no audio (default: played through SDL)")
+      (:env "INPUT" "none" "none: no SDL input, pad 0 connected with nothing pressed (default: the keyboard and the first gamepad)"))
+    "the settings every machine's binary reads"))
 
 ;; (define-machine-options "what IMAGE is" option...): the command line, the
-;; image, the shared options then the machine's (cli.lisp's forms):
-;; PARSE-ARGS and USAGE
+;; image, the shared options then the machine's (cli.lisp's forms; its :env
+;; forms are its settings with no option): PARSE-ARGS and USAGE
 (defmacro define-machine-options (image &rest options)
-  `(define-options parse-args usage (:arg *opt-image* "IMAGE" ,image) ,@*shared-options* ,@options))
+  (let ((own (remove :env options :key #'first))
+        (settings (remove :env options :key #'first :test-not #'eq)))
+    `(define-options parse-args usage
+       (:arg *opt-image* "IMAGE" ,image)
+       (:group "options of every machine:")
+       ,@*shared-options*
+       ,@(when own `((:group "options of this machine:") ,@own))
+       (:group "settings with no option (environment variables; an option's is named in [ ]):")
+       ,@*shared-settings* ,@settings)))
+
+;;; ---- what the binary is, and how a run goes -----------------------------------------------------
+;;; Three things, said in the same words by --help, by a run's first line and by docs/run.md:
+;;;   mode    hle, mle or lle: the build's (XSPE_MODE; docs/design.md, "HLE, MLE and LLE")
+;;;   time    paced (the default: the virtual clock never ahead of real time) or deterministic
+;;;           (--deterministic: the virtual clock alone)
+;;;   guest threads   on host threads, or on the deterministic scheduler (machine-deterministic-p)
+
+(defmacro build-words ()
+  "\"machine M, mode MODE\" of this build, at build time (a binary with no build model: a test's)"
+  (format nil "machine ~(~A~), mode ~(~A~)" (build-value :machine :none) (build-value :mode :none)))
+
+(defmacro build-modes-words ()
+  "the modes the build's machine has, at build time: \"hle, mle, lle\""
+  (format nil "~{~(~A~)~^, ~}" (or (build-value :modes nil) (list (build-value :mode :none)))))
+
+(defun say-build ()
+  "--help's lines after the usage line: the build's machine and mode, and what a run's first line says"
+  (host-write-string "this build: ")
+  (host-write-string (build-words))
+  (host-write-string " (the build's, -DXSPE_MODE; the machine's modes: ")
+  (host-write-string (build-modes-words))
+  (host-write-string ")")
+  (host-newline)
+  (host-write-string "a run's first line says them, its time and its scheduler: run: ")
+  (host-write-string (build-words))
+  (host-write-string "; time paced; guest threads on ")
+  (host-write-string (if (build-has :threads-host) "host threads" "the deterministic scheduler"))
+  (host-newline)
+  (host-write-string "  mode: hle hooks a game's known functions, mle answers the system's kernel and services, lle runs the system's own firmware on modelled hardware")
+  (host-newline)
+  (host-write-string "  time: paced (the default) keeps the virtual clock from running ahead of real time; deterministic (--deterministic) runs on the virtual clock alone")
+  (host-newline)
+  (host-write-string (if (build-has :threads-host)
+                         "  guest threads: on host threads (the default), or on the deterministic scheduler (--deterministic)"
+                         "  guest threads: on the deterministic scheduler (this build carries no host threads)"))
+  (host-newline)
+  nil)
+
+(defun say-run-mode ()
+  "a run's first line: the build's machine and mode, this run's time and scheduler"
+  (host-write-string "run: ")
+  (host-write-string (build-words))
+  (host-write-string (if (= *opt-deterministic* 1) "; time deterministic" "; time paced"))
+  (host-write-string (if (machine-deterministic-p)
+                         "; guest threads on the deterministic scheduler"
+                         "; guest threads on host threads"))
+  (host-newline)
+  nil)
 
 ;;; ---- the hooks ---------------------------------------------------------------------------------
 ;;; Defined again by the machine's main.lisp: no direct calls.
 
 (declaim (notinline machine-boot machine-open machine-frames machine-clock machine-insns machine-run
                     machine-status machine-trace machine-loaded machine-summary machine-peek machine-size machine-stall-dump
-                    machine-before-load machine-state-check machine-deterministic-p))
+                    machine-before-load machine-state-check machine-deterministic-p machine-options-check))
 
 (defun machine-boot () -1)
 (defun machine-open () 0)
@@ -119,6 +190,7 @@
   (host-newline)
   t)
 (defun machine-deterministic-p () t)
+(defun machine-options-check () 0)
 (defun machine-before-load () nil)
 (defun machine-state-check (r) (declare (type (signed-byte 32) r)) r)
 (defun machine-summary (real-us) (declare (type u64 real-us) (ignorable real-us)) nil)
@@ -190,8 +262,8 @@
     r))
 
 (defun state-refused-p (what)
-  "T, after saying why, when WHAT (a state's save or load: --load-state, or the control mode's save or load)
-   cannot be done in this run: its guest threads are host threads, whose places in their code a state does not
+  "T, after saying why, when WHAT (the control mode's save or load of a state; --load-state is refused with
+   the options, run-main) cannot be done in this run: its guest threads are host threads, whose places in their code a state does not
    hold; on the deterministic scheduler a state holds the whole machine"
   (declare (type string what))
   (if (machine-deterministic-p)
@@ -237,15 +309,42 @@
                (say 0 "error: no trace on this machine")))
         (otherwise (say 0 "error: not a command"))))))
 
+(defun shared-options-check ()
+  "the shared options that are given for nothing -> 0, or -1 after saying which"
+  (cond ((and (= *opt-no-gpu* 1) (= (host-setting-given "PRESENT_DUMP") 1))
+         (option-error
+           (host-write-string "--dump-frames (KIT_PRESENT_DUMP) writes the frames the presenter shows, and --no-gpu opens none: no frame would be written"))
+         -1)
+        ((and (= *opt-control* 0) (= (host-setting-given "CONTROL_LOG") 1))
+         (option-error
+           (host-write-string "--control-log (KIT_CONTROL_LOG) logs the control mode's pad commands, and --control is not given: nothing would be logged"))
+         -1)
+        (t 0)))
+
 (defun run-main ()
   "the binary: the command line, boot, the presenter, a state, the run, the summary -> the exit status"
-  (when (or (/= (parse-args) 0) (= *opt-help* 1) (= *opt-image* arg-none))
+  (unless (= (parse-args) 0)
+    (return-from run-main 2))
+  (when (= *opt-help* 1)
     (host-write-string "usage: kit [options] IMAGE")
     (host-newline)
+    (say-build)
     (usage)
-    (return-from run-main (if (= *opt-help* 1) 0 2)))
-  (when (and (= (host-state-given) 1) (state-refused-p "run: --load-state"))
+    (return-from run-main 0))
+  (when (= *opt-image* arg-none)
+    (option-error (host-write-string "no IMAGE given (kit [options] IMAGE)"))
     (return-from run-main 2))
+  (unless (= (shared-options-check) 0)
+    (return-from run-main 2))
+  (unless (= (machine-options-check) 0)
+    (return-from run-main 2))
+  (when (and (= (host-state-given) 1) (not (machine-deterministic-p)))
+    (option-error
+      (host-write-string "--load-state needs the deterministic scheduler, and this run's guest threads are host threads: ")
+      (host-write-string "run it with --deterministic"))
+    (return-from run-main 2))
+  (when (>= *opt-log* 1)
+    (say-run-mode))
   (let ((r (machine-boot)))
     (unless (= r 0)
       (say 0 "run: the image did not boot (" (dec r) ")")

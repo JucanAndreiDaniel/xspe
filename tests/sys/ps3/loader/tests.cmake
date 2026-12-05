@@ -23,6 +23,7 @@ endif()
 
 # the kit's SPU options: in its help with their defaults, a contradiction refused
 if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
-    add_test(NAME kit_spu_options COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${ldr_tests}/spuopts.cmake)
+    add_test(NAME kit_spu_options COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DHOST=${XSPE_THREADS_HOST}
+        -P ${ldr_tests}/spuopts.cmake)
     set_tests_properties(kit_spu_options PROPERTIES TIMEOUT 120)
 endif()

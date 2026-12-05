@@ -3,8 +3,12 @@
 # --spu-lockstep with their defaults; each, given, is said at boot from the
 # recompiler's setting it made (before the image is read: none is needed),
 # neither without them; and --spu-lockstep beside --interp or --spu-interp
-# is refused, naming the one given.
-# cmake -DKIT=<kit> -P spuopts.cmake
+# is refused, naming the one given: one line on stderr, nothing on stdout,
+# exit 2 (the options' refusals, src/run/cli.lisp).
+# In a build with host threads (-DHOST=ON, XSPE_THREADS_HOST) --spu-lockstep
+# is refused whatever goes with it: each SPU runs on a host thread of its
+# own there, and the check keeps one interpreter copy for them all.
+# cmake -DKIT=<kit> -DHOST=ON|OFF -P spuopts.cmake
 execute_process(COMMAND ${KIT} --help OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 foreach(want "--spu-interp +interpret the SPUs' instructions, the PPU's recompiled [(]default: both recompiled[)]"
              "--spu-lockstep +check every recompiled SPU block against the interpreter, every slot of its state [(]default: off[)]")
@@ -15,7 +19,20 @@ endforeach()
 message("--help: both options, with their defaults")
 set(said_interp "run: the SPUs interpreted, the PPU recompiled [(]--spu-interp[)]")
 set(said_lockstep "run: every recompiled SPU block checked against the interpreter [(]--spu-lockstep[)]")
-foreach(case "none" "--spu-interp" "--spu-lockstep")
+set(cases "none" "--spu-interp")
+if(HOST)
+    execute_process(COMMAND ${KIT} --no-gpu --spu-lockstep no-such-image.elf
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    set(want "kit: --spu-lockstep keeps one interpreter copy for every SPU, and this build runs each SPU on a host thread of its own (XSPE_THREADS_HOST=ON): not run")
+    string(FIND "${err}" "${want}" at)
+    if(NOT at EQUAL 0 OR NOT rc EQUAL 2 OR NOT out STREQUAL "")
+        message(FATAL_ERROR "--spu-lockstep in a build with host threads: exit ${rc} (wanted 2), stdout [${out}], stderr without \"${want}\":\n${err}")
+    endif()
+    message("--spu-lockstep: refused in a build with host threads (exit ${rc})")
+else()
+    list(APPEND cases "--spu-lockstep")
+endif()
+foreach(case ${cases})
     if(case STREQUAL "none")
         set(args "")
     else()
@@ -43,9 +60,9 @@ endforeach()
 foreach(other --interp --spu-interp)
     execute_process(COMMAND ${KIT} --no-gpu --spu-lockstep ${other} no-such-image.elf
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
-    set(want "run: --spu-lockstep checks the recompiled SPU blocks, and ${other} leaves none: not run")
-    string(FIND "${out}${err}" "${want}" at)
-    if(at EQUAL -1 OR rc EQUAL 0)
+    set(want "kit: --spu-lockstep checks the recompiled SPU blocks, and ${other} leaves none: not run")
+    string(FIND "${err}" "${want}" at)
+    if(NOT at EQUAL 0 OR NOT rc EQUAL 2 OR NOT out STREQUAL "")
         message(FATAL_ERROR "--spu-lockstep ${other}: exit ${rc}, without \"${want}\":\n${out}${err}")
     endif()
     message("--spu-lockstep ${other}: refused (exit ${rc})")

@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The kit's scheduler, said at boot (before the image is read: none is
-# needed). A build with host threads (-DHOST=ON, XSPE_THREADS_HOST) runs the
-# guest threads on them, and on the deterministic scheduler with
-# --deterministic; a build without them says so either way. On host threads
-# --watch and --load-state, which need the deterministic scheduler, are
-# refused naming the option; with --deterministic, or in a build without
-# host threads, they are not.
+# The kit's scheduler, said in a run's first line (before the image is read:
+# none is needed). A build with host threads (-DHOST=ON, XSPE_THREADS_HOST)
+# runs the guest threads on them, and on the deterministic scheduler with
+# --deterministic; a build without them runs the deterministic scheduler
+# either way. On host threads --watch and --load-state, which need the
+# deterministic scheduler, are refused naming the option (exit 2); with
+# --deterministic, or in a build without host threads, they are not.
 # cmake -DKIT=<kit> -DHOST=ON|OFF -P threadsopt.cmake
-set(said_host "run: the guest threads on host threads [(]--deterministic: on the deterministic scheduler[)]")
-set(said_det "run: the guest threads on the deterministic scheduler [(]--deterministic[)]")
-set(said_none "run: the guest threads on the deterministic scheduler [(]a build without host threads, XSPE_THREADS_HOST=OFF[)]")
+set(said_host "^run: machine ps3, mode hle; time paced; guest threads on host threads\n")
+set(said_det "^run: machine ps3, mode hle; time deterministic; guest threads on the deterministic scheduler\n")
+set(said_none "^run: machine ps3, mode hle; time paced; guest threads on the deterministic scheduler\n")
 foreach(case "none" "--deterministic")
     if(case STREQUAL "none")
         set(args "")
@@ -25,14 +25,14 @@ foreach(case "none" "--deterministic")
     else()
         set(want "${said_det}")
     endif()
-    if(NOT "${out}${err}" MATCHES "${want}")
-        message(FATAL_ERROR "options ${case} (host threads ${HOST}): wanted \"${want}\" at boot, got:\n${out}${err}")
+    if(NOT "${out}" MATCHES "${want}")
+        message(FATAL_ERROR "options ${case} (host threads ${HOST}): wanted \"${want}\" as the first line, got:\n${out}${err}")
     endif()
     message("options ${case}: said \"${want}\"")
 endforeach()
 
-set(refuse_watch "run: --watch 0x1000: the watch needs the deterministic scheduler, and this run's guest threads are host threads: run it with --deterministic")
-set(refuse_state "run: --load-state needs the deterministic scheduler, and this run's guest threads are host threads: run it with --deterministic")
+set(refuse_watch "kit: --watch 0x1000: the watch needs the deterministic scheduler, and this run's guest threads are host threads: run it with --deterministic")
+set(refuse_state "kit: --load-state needs the deterministic scheduler, and this run's guest threads are host threads: run it with --deterministic")
 foreach(case "--watch;0x1000|${refuse_watch}" "--load-state;no-such-state.st|${refuse_state}")
     string(REPLACE "|" ";" parts "${case}")
     list(GET parts 0 opt)

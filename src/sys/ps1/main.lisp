@@ -37,13 +37,14 @@
 (define-machine-options "IMAGE: a disc image (.cue with its .bin tracks, .bin, .iso), or a PS-X EXE with --exe"
   (:flag "--exe" *opt-exe* "IMAGE is a PS-X EXE, side-loaded")
   (:path "--bios" *opt-bios* "FILE" "a BIOS image (512 KiB) instead of the HLE BIOS")
-  (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps1/card1.mcd, card2.mcd")
-  (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames")
-  (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N)")
+  (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps1/card1.mcd, card2.mcd (default: no cards)")
+  (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames (default 0: never)")
+  (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N; default 1)" :range (1 nil))
   (:flag "--show-vram" *opt-vram* "show all of VRAM instead of the display area")
-  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on Vulkan too (exact), VRAM shown from there")
-  (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's")
-  (:number "--cpi" *opt-cpi* "N" "CPU cycles an instruction takes (default 2)"))
+  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on Vulkan too (exact), VRAM shown from there (default 0: in software only)" :range (0 1))
+  (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's (default 0: never)")
+  (:number "--cpi" *opt-cpi* "N" "CPU cycles an instruction takes, 1 to 64 (default 2)" :range (1 64))
+  (:env "PS1_GPU_RECORD" "FILE" "write every GPU port word to FILE as a Lisp form (w PORT WORD), for a replay"))
 
 ;; the machine's state, for save states: the R3000A and the HLE BIOS, the
 ;; devices and the GPU (VRAM in it), RAM in guest memory
@@ -52,7 +53,7 @@
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
   (setq *fmt-verbose* (min *opt-log* 3) *bios-log* (min *opt-log* 3)
-        *hash-every* *opt-hash* *cpi* (max 1 (min 64 *opt-cpi*)) *present-every* (max 1 *opt-every*))
+        *hash-every* *opt-hash* *cpi* *opt-cpi* *present-every* *opt-every*)
   (setq sys.ps1::*io-trace* (if (>= *opt-log* 4) 1 0) sys.ps1::*show-vram* (if (= *opt-vram* 1) 1 0)
         *gp0-trace* (if (>= *opt-log* 5) 1 0) sys.ps1::*raster-check* *opt-raster-check*))
 
@@ -67,6 +68,22 @@
 (defun machine-clock () (virtual-usec))
 (defun machine-insns () *insns*)
 (defun machine-peek (address) (declare (type u32 address)) (ram-read32 (logand address #x1FFFFC)))
+
+(defun machine-options-check ()
+  "the options that would be given for nothing -> 0, or -1 after saying which"
+  (cond ((and (= *opt-exe* 1) (/= *opt-bios* arg-none))
+         (option-error
+           (host-write-string "--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one"))
+         -1)
+        ((and (= *opt-raster* 1) (= *opt-no-gpu* 1))
+         (option-error
+           (host-write-string "--raster 1 draws the GPU's primitives on the presenter, and --no-gpu opens none"))
+         -1)
+        ((and (/= *opt-raster-check* 0) (= *opt-raster* 0))
+         (option-error
+           (host-write-string "--raster-check compares the VRAM --raster 1 draws, and --raster is 0: nothing would be compared"))
+         -1)
+        (t 0)))
 
 (defun machine-boot ()
   (apply-options)

@@ -102,6 +102,8 @@ void CTIL_N(host_write_udec)(uint64_t x) { put_num(x, 10, 1); }
 void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits) { put_num(x, 16, digits); }
 void CTIL_N(host_newline)(void) { dos_putc('\n'); }
 void CTIL_N(host_write_char)(uint32_t c) { dos_putc((int)c); }
+/* DOS has one console: an error's text goes where the rest does */
+void CTIL_N(host_console_error)(uint8_t on) { (void)on; }
 
 /* a thing the DOS host does not have: said once for each WHAT */
 static void dos_refuse(const char *what, unsigned *said)
@@ -291,6 +293,19 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 	settings[settings_n].value = CTIL_N(argv)[i + 1];
 	settings_n++;
 	return 0;
+}
+
+uint8_t CTIL_N(host_setting_given)(const char *name)
+{
+	char var[sizeof settings[0].name];
+	const char *v;
+	size_t p = strlen(CTIL_ENV_PREFIX), n = strlen(name);
+	if (p + n >= sizeof var)
+		return 0;
+	memcpy(var, CTIL_ENV_PREFIX, p);
+	memcpy(var + p, name, n + 1);
+	v = dos_getenv(var);
+	return v != NULL && *v != 0;
 }
 
 int32_t CTIL_N(host_arg)(uint32_t i, uint32_t ea, uint32_t max)

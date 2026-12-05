@@ -25,6 +25,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/pace.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pace -P ${CMAKE_CURRENT_LIST_DIR}/pace.cmake)
     set_tests_properties(run_pace PROPERTIES TIMEOUT 300)
+    # the command line: what it does not take is refused in one line on stderr; --help and a run's first line
+    # say the build's machine and mode
+    add_test(NAME run_options
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/options.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/options -P ${CMAKE_CURRENT_LIST_DIR}/options.cmake)
+    set_tests_properties(run_options PROPERTIES TIMEOUT 300)
     # a shot that writes nothing says so; a window wanted from a build without SDL3 is refused
     add_test(NAME run_shot
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
@@ -32,4 +40,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/watchdog.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/shot -P ${CMAKE_CURRENT_LIST_DIR}/shot.cmake)
     set_tests_properties(run_shot PROPERTIES TIMEOUT 300)
+endif()
+
+# The build's binary, whatever its machine: it refuses what it does not take in one line on stderr, and says
+# its machine, mode, time and scheduler (kitopts.cmake)
+if(TARGET ${XSPE_PREFIX} AND NOT XSPE_PLATFORM STREQUAL "dos")
+    add_test(NAME kit_options
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DMACHINE=${XSPE_MACHINE} -DMODE=${XSPE_MODE}
+            "-DMODES=${XSPE_MACHINE_MODES}" -P ${CMAKE_CURRENT_LIST_DIR}/kitopts.cmake)
+    set_tests_properties(kit_options PROPERTIES TIMEOUT 300)
 endif()

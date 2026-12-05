@@ -36,11 +36,42 @@ void CTIL_N(trap)(const char *what, const char *where)
 	abort();
 }
 
-void CTIL_N(host_write_string)(const char *s) { fputs(s, stdout); }
-void CTIL_N(host_write_dec)(int64_t x) { printf("%" PRId64, x); }
-void CTIL_N(host_write_udec)(uint64_t x) { printf("%" PRIu64, x); }
-void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits) { printf("%0*" PRIX64, (int)digits, x); }
-void CTIL_N(host_newline)(void) { putchar('\n'); }
+/* where the console text goes: stdout, or stderr while it is an error's (host_console_error) */
+static int console_error;
+#define CONSOLE (console_error ? stderr : stdout)
+
+void CTIL_N(host_write_string)(const char *s) { fputs(s, CONSOLE); }
+void CTIL_N(host_write_dec)(int64_t x) { fprintf(CONSOLE, "%" PRId64, x); }
+void CTIL_N(host_write_udec)(uint64_t x) { fprintf(CONSOLE, "%" PRIu64, x); }
+void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits) { fprintf(CONSOLE, "%0*" PRIX64, (int)digits, x); }
+void CTIL_N(host_newline)(void) { putc('\n', CONSOLE); }
+
+/* The file a setting names (KIT_<SETTING>=PATH), opened: one that does not open is said, with the setting, the
+ * path, why, and what the run does WITHOUT it */
+static FILE *setting_file(const char *setting, const char *path, const char *mode, const char *without)
+{
+	FILE *f = fopen(path, mode);
+	if (!f)
+		fprintf(stderr, CTIL_NAME ": " CTIL_ENV_PREFIX "%s=%s: cannot open it (%s): %s\n", setting, path,
+			strerror(errno), without);
+	return f;
+}
+
+/* A setting whose one word is none (VAR its variable, KIT_<SETTING>) -> 1 when it says none. Another word is
+ * said once, with what the run does WITH it as it is */
+static int setting_none(const char *var, int *said, const char *with)
+{
+	const char *v = getenv(var);
+	if (!v || !*v)
+		return 0;
+	if (!strcmp(v, "none"))
+		return 1;
+	if (!*said) {
+		*said = 1;
+		fprintf(stderr, CTIL_NAME ": %s=%s: the one value it takes is none: %s\n", var, v, with);
+	}
+	return 0;
+}
 
 /* what a save state's load adds to the host's monotonic clock, so the guest's clock goes on from the saved one
  * on another boot (where the host's starts again from 0) */
@@ -278,7 +309,7 @@ uint32_t CTIL_N(host_tty_write)(uint32_t ch, uint32_t ea, uint32_t len)
 	if (!opened) {
 		const char *path = getenv(CTIL_ENV("TTY_OUT"));
 		opened = 1;
-		tty = path && *path ? fopen(path, "ab") : NULL;
+		tty = path && *path ? setting_file("TTY_OUT", path, "ab", "the guest's TTY goes to stdout") : NULL;
 	}
 	for (i = 0; i < len; i++)
 		putc(*CTIL_N(mem_at)((uint32_t)(ea + i)), tty ? tty : stdout);
@@ -398,10 +429,12 @@ static int pad_command(const char *line)
 static void pad_logged(uint64_t frame, const char *line)
 {
 	if (!pad_log) {
+		static int tried;
 		const char *path = getenv(CTIL_ENV("CONTROL_LOG"));
-		if (!path || !*path)
+		if (!path || !*path || tried)
 			return;
-		pad_log = fopen(path, "w");
+		tried = 1;
+		pad_log = setting_file("CONTROL_LOG", path, "w", "the pad commands are not logged");
 		if (!pad_log)
 			return;
 	}
@@ -497,6 +530,15 @@ uint64_t CTIL_N(host_control_arg)(void)
 	return control_arg;
 }
 
+#ifdef CTIL_HAVE_SDL3
+/* KIT_INPUT=none: no SDL input */
+static int input_none(void)
+{
+	static int said;
+	return setting_none(CTIL_ENV("INPUT"), &said, "the keyboard and the first gamepad are read");
+}
+#endif
+
 /* pad 0 is connected; its buttons and sticks come from a pad script or the
  * control mode when one drives it, else from SDL 3 (the sdl3 resolute: a
  * gamepad, the window's keyboard) in a build with it, unless $KIT_INPUT is
@@ -509,8 +551,7 @@ static int pad_read(uint32_t port, uint32_t *digital, uint32_t *axes)
 		return port == 0 ? 0 : -1;
 	}
 #ifdef CTIL_HAVE_SDL3
-	const char *mode = getenv(CTIL_ENV("INPUT"));
-	if (!(mode && !strcmp(mode, "none")) && CTIL_N(sdl3_pad)(port, digital, axes) == 0)
+	if (!input_none() && CTIL_N(sdl3_pad)(port, digital, axes) == 0)
 		return 0;
 #endif
 	*digital = 0;
@@ -541,9 +582,8 @@ uint64_t CTIL_N(host_pointer)(uint32_t panel)
 		return pad_touch[panel];
 #ifdef CTIL_HAVE_SDL3
 	{
-		const char *mode = getenv(CTIL_ENV("INPUT"));
 		uint32_t x, y;
-		if (!(mode && !strcmp(mode, "none")) && CTIL_N(sdl3_pointer)(panel, &x, &y) == 0)
+		if (!input_none() && CTIL_N(sdl3_pointer)(panel, &x, &y) == 0)
 			return (uint64_t)1 << 32 | (uint64_t)x << 16 | y;
 	}
 #endif
@@ -975,17 +1015,19 @@ static int audio_sdl;
 
 static void audio_open(void)
 {
-	const char *path = getenv(CTIL_ENV("AUDIO_OUT")), *mode = getenv(CTIL_ENV("AUDIO"));
+	static int said;
+	const char *path = getenv(CTIL_ENV("AUDIO_OUT"));
+	int none = setting_none(CTIL_ENV("AUDIO"), &said, "the audio plays");
 	audio_opened = 1;
 	if (path && *path) {
-		audio_out = fopen(path, "wb");
+		audio_out = setting_file("AUDIO_OUT", path, "wb", "the audio is neither written nor played");
 		return;
 	}
 #ifdef CTIL_HAVE_SDL3
-	if (!(mode && !strcmp(mode, "none")))
+	if (!none)
 		audio_sdl = CTIL_N(sdl3_audio_open)() == 0;
 #else
-	(void)mode;
+	(void)none;
 #endif
 }
 
@@ -1678,7 +1720,7 @@ void CTIL_N(host_ps1_gpu_record)(uint32_t port, uint32_t w)
 {
 	if (gpu_record_state == 0) {
 		const char *path = getenv(CTIL_ENV("PS1_GPU_RECORD"));
-		gpu_record = path && *path ? fopen(path, "w") : NULL;
+		gpu_record = path && *path ? setting_file("PS1_GPU_RECORD", path, "w", "the GPU's words are not recorded") : NULL;
 		gpu_record_state = gpu_record ? 1 : 2;
 	}
 	if (gpu_record_state == 1) {
@@ -1699,11 +1741,18 @@ static void rdp_record_open(void)
 	const char *path = getenv(CTIL_ENV("N64_RDP_RECORD"));
 	const char *frames = getenv(CTIL_ENV("N64_RDP_FRAMES"));
 	unsigned long from = 0, to = 0;
-	if (frames && sscanf(frames, "%lu-%lu", &from, &to) < 2)
-		to = from;
+	if (frames && *frames) {
+		int n = sscanf(frames, "%lu-%lu", &from, &to);
+		if (n < 1) {
+			from = to = 0;
+			fprintf(stderr, CTIL_NAME ": " CTIL_ENV("N64_RDP_FRAMES") "=%s is not A-B or A (frame numbers): the "
+				"frames recorded are 0-0\n", frames);
+		} else if (n < 2)
+			to = from;
+	}
 	rdp_record_from = (uint32_t)from;
 	rdp_record_to = (uint32_t)to;
-	rdp_record = path && *path ? fopen(path, "w") : NULL;
+	rdp_record = path && *path ? setting_file("N64_RDP_RECORD", path, "w", "the RDP's lists are not recorded") : NULL;
 	rdp_record_state = rdp_record ? 1 : 2;
 }
 
@@ -1785,7 +1834,23 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 	return setenv(var, CTIL_N(argv)[i + 1], 1) == 0 ? 0 : -1;
 }
 
-void CTIL_N(host_write_char)(uint32_t c) { putchar((int)c); }
+void CTIL_N(host_write_char)(uint32_t c) { putc((int)c, CONSOLE); }
+
+/* an error's text follows what stdout holds, so that a terminal and a file that takes both show it last */
+void CTIL_N(host_console_error)(uint8_t on)
+{
+	fflush(console_error ? stderr : stdout);
+	console_error = on != 0;
+}
+
+uint8_t CTIL_N(host_setting_given)(const char *name)
+{
+	char var[256];
+	const char *v;
+	snprintf(var, sizeof var, CTIL_ENV("%s"), name);
+	v = getenv(var);
+	return v != NULL && *v != 0;
+}
 
 uint64_t CTIL_N(host_real_usec)(void)
 {

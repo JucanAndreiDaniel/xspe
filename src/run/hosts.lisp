@@ -32,6 +32,19 @@
         -1
         (progn (setf (gethash name *ref-host-settings*) a) 0))))
 
+;; 1 when the platform setting NAME has a value (from the command line or
+;; the platform's own: unix's environment), 0 when it has none or an empty one
+(defhost host-setting-given ((name string)) u8
+  (let ((a (gethash name *ref-host-settings*)))
+    (if (and a (> (length a) 0)) 1 0)))
+
+;; the console text that follows is an error's (ON 1) or the run's again (ON
+;; 0): unix writes an error's to stderr, after what stdout holds
+(defvar *ref-console-error* 0 "Reference only: 1 while the console text is an error's")
+(defhost host-console-error ((on u8)) nil
+  (setq *ref-console-error* on)
+  nil)
+
 ;; monotonic real time: microseconds since the first call
 (defhost host-real-usec () u64
   *ref-real-usec*)

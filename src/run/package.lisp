@@ -6,10 +6,10 @@
   (:export
     ;; the host interfaces (hosts.lisp)
     #:host-arg-byte #:host-arg-setting #:host-write-char #:host-real-usec #:host-sleep-usec #:host-exit-status
-    #:host-stop-requested #:*ref-host-settings* #:*ref-exit-status* #:*ref-stop-signal*
+    #:host-stop-requested #:host-setting-given #:host-console-error #:*ref-console-error* #:*ref-host-settings* #:*ref-exit-status* #:*ref-stop-signal*
     #:host-pad-script-step #:host-control-read #:host-control-arg #:host-state-save #:host-state-load
     ;; the command line (cli.lisp)
-    #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg
+    #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg #:option-error
     ;; pacing to real time (pace.lisp)
     #:pace-reset #:pace-limit #:pace-wait #:pace-real-usec #:*pace-slack*
     ;; the machine interface (machine.lisp): options, hooks, the entry
@@ -20,5 +20,5 @@
     #:machine-boot #:machine-open #:machine-frames #:machine-clock #:machine-insns #:machine-run
     #:machine-status #:machine-deterministic-p #:machine-trace #:machine-loaded #:machine-summary #:machine-peek #:machine-size
     #:machine-stall-dump
-    #:machine-before-load #:machine-state-check
+    #:machine-before-load #:machine-state-check #:machine-options-check
     #:ratio100 #:say-hundredths))

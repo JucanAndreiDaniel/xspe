@@ -41,17 +41,19 @@
 ;; the options of both modes, and those the mode adds
 (defmacro n64-options (&rest more)
   `(define-machine-options "a cartridge's ROM image (.z64, .v64 or .n64, in any byte order)"
-     (:number "--frame-hash" *opt-hash* "N" "print a hash of the VI's picture every N frames")
-     (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N)")
-     (:number "--cpi" *opt-cpi* "N" "PClocks an instruction takes (default 1)")
-     (:number "--rdram" *opt-rdram* "MIB" "RDRAM: 8 (the Expansion Pak, the default) or 4")
-     (:number "--cic" *opt-cic* "N" "the CIC: 1 6101, 2 6102, 3 6103, 4 6105, 5 6106, 6 7102, 7 8303 (default: from IPL3)")
-     (:number "--tv" *opt-tv* "N" "the TV standard: 1 PAL, 2 NTSC, 3 MPAL (default: from the country)")
-     (:flag "--saves" *opt-saves* "the saves in files: FS-ROOT/n64/<CRC1>.sra, .eep, .mpk")
-     (:flag "--no-audio" *opt-quiet-audio* "no audio out")
+     (:number "--frame-hash" *opt-hash* "N" "print a hash of the VI's picture every N frames (default 0: never)")
+     (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N; default 1)" :range (1 nil))
+     (:number "--cpi" *opt-cpi* "N" "PClocks an instruction takes, 1 to 64 (default 1)" :range (1 64))
+     (:number "--rdram" *opt-rdram* "MIB" "RDRAM: 8 (the Expansion Pak, the default) or 4" :one-of (4 8))
+     (:number "--cic" *opt-cic* "N" "the CIC: 1 6101, 2 6102, 3 6103, 4 6105, 5 6106, 6 7102, 7 8303 (default: from IPL3)" :range (1 7))
+     (:number "--tv" *opt-tv* "N" "the TV standard: 1 PAL, 2 NTSC, 3 MPAL (default: from the country)" :range (1 3))
+     (:flag "--saves" *opt-saves* "the saves in files: FS-ROOT/n64/<CRC1>.sra, .eep, .mpk (default: kept in memory for the run)")
+     (:flag "--no-audio" *opt-quiet-audio* "no audio out (default: the AI's samples played)")
      (:flag "--vi-shot" *opt-vi-shot* "at the end: the VI's picture to FS-ROOT/n64/vi-shot.ppm (no presenter needed)")
-     (:number "--trace" *opt-trace* "N" "print the CPU's next N instructions (pc, word, Status, Cause)")
-     (:number "--trace-at" *opt-trace-at* "N" "start --trace at the Nth instruction")
+     (:number "--trace" *opt-trace* "N" "print the CPU's next N instructions (pc, word, Status, Cause; default 0: none)")
+     (:number "--trace-at" *opt-trace-at* "N" "start --trace at the Nth instruction (default 0: the first)")
+     (:env "N64_RDP_RECORD" "FILE" "write the RDP's lists to FILE as Lisp forms, for a replay")
+     (:env "N64_RDP_FRAMES" "A-B" "with KIT_N64_RDP_RECORD: the frames recorded (default 0-0)")
      ,@more))
 
 ;; LLE: the PIF ROM (--pif: a user's image, run from the reset vector)
@@ -69,8 +71,8 @@
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
-  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* (max 1 (min 64 *opt-cpi*))
-        *present-every* (max 1 *opt-every*) *audio-on* (if (= *opt-quiet-audio* 1) 0 1)
+  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* *opt-cpi*
+        *present-every* *opt-every* *audio-on* (if (= *opt-quiet-audio* 1) 0 1)
         *trace-left* *opt-trace* *trace-at* *opt-trace-at*))
 
 (defun virtual-usec ()
@@ -116,16 +118,16 @@
   (let ((r (cart-load *opt-image*)))
     (when (= r 0)
       (cart-say)
-      (cart-resolve (min *opt-cic* 7) (min *opt-tv* 3))
+      (cart-resolve *opt-cic* *opt-tv*)
       (n64-reset)
       ;; the RDP's drawing to the Voodoo2: the card, or the reference without one
       (when (= *opt-rdp-software* 0)
         (n64-pair "VD-DISPLAY-OPEN")
         (n64-pair "RV-INSTALL" *rdp*))
       (build-case
-        (:hle (n64-hle-boot (min *opt-cic* 7)))
+        (:hle (n64-hle-boot *opt-cic*))
         (t (if (= *opt-pif* arg-none)
-               (n64-hle-boot (min *opt-cic* 7))
+               (n64-hle-boot *opt-cic*)
                (let ((p (n64-load-pif *opt-pif*)))
                  (if (= p 0)
                      (say 1 "boot: the PIF ROM from the reset vector")

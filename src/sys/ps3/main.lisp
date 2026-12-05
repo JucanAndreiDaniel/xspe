@@ -47,18 +47,21 @@
 (defparameter *opt-quantum* 0)         ; 0: the scheduler's default
 
 (define-machine-options "IMAGE: a disc image (.iso), or a SELF or ELF executable"
-  (:setting "--dump-programs" "RSX_DUMP" "DIR" "write each RSX vertex/fragment program to DIR")
-  (:flag "--interp" *opt-interp* "interpret every instruction (no recompiler)")
+  (:setting "--dump-programs" "RSX_DUMP" "DIR" "write each RSX vertex/fragment program to DIR (default: none written)")
+  (:flag "--interp" *opt-interp* "interpret every instruction (default: the PPU and the SPUs recompiled)")
   (:flag "--spu-interp" *opt-spu-interp* "interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled)")
   (:flag "--spu-lockstep" *opt-spu-lockstep*
          "check every recompiled SPU block against the interpreter, every slot of its state (default: off)")
-  (:number "--quantum" *opt-quantum* "N" "instructions a thread runs before the next one")
-  (:setting "--dkey" "DISC_KEY" "KEY" "the disc key: 32 hex digits, or a .dkey file")
-  (:setting "--keys" "KEYS_DIR" "DIR" "where <image name>.dkey is looked for")
+  (:number "--quantum" *opt-quantum* "N" "instructions a thread runs before the next one (default 10000)" :range (1 nil))
+  (:setting "--dkey" "DISC_KEY" "KEY" "the disc key: 32 hex digits, or a .dkey file (default: looked for, --keys)")
+  (:setting "--keys" "KEYS_DIR" "DIR" "where <image name>.dkey is looked for (default: keys/ beside the image)")
   (:setting "--app-home" "APP_HOME" "DIR" "the guest's /app_home (default FS-ROOT/app_home)")
-  (:setting "--tty" "TTY_OUT" "FILE" "append the guest's TTY to FILE instead of stdout")
+  (:setting "--tty" "TTY_OUT" "FILE" "append the guest's TTY to FILE (default: to stdout)")
   (:flag "--profile" *opt-profile* "at the end: HLE calls and where threads spend their slices")
   (:flag "--flip-log" *opt-flip-log* "a line per flip: wall and virtual time, the RSX's counts, PPU, SPU and platform time")
+  (:env "BDVD" "DIR" "/dev_bdvd as a host directory, when IMAGE is an executable (default: the image's disc)")
+  (:env "RAP_DIR" "DIR" "where an NPDRM content's <content id>.rap is looked for")
+  (:env "KLICENSEE" "HEX" "an NPDRM klicensee, 32 hex digits")
   (:path "--watch" *opt-watch* "ADDR[,LEN]" "log each write to LEN bytes (4; 1 to 64) from ADDR, its writer and pc; the PPU runs interpreted"))
 
 ;;; ---- the run --------------------------------------------------------------------------------
@@ -116,11 +119,13 @@
     (let ((c (host-arg-byte i *watch-k*)))
       (if (or (= digits 0) (> v #xFFFFFFFF) (not (or (= c -1) (= c 44)))) arg-bad-number v))))
 
-(defun watch-refuse ()
-  "the start of the line refusing --watch's argument"
-  (host-write-string "run: --watch ")
-  (say-arg *opt-watch*)
-  (host-write-string ": "))
+(defmacro watch-refused (&rest body)
+  "refuse --watch's argument: BODY writes why, after the option and the argument given"
+  `(option-error
+     (host-write-string "--watch ")
+     (say-arg *opt-watch*)
+     (host-write-string ": ")
+     ,@body))
 
 (defun watch-option ()
   "read --watch's ADDR[,LEN] -> 0, or 1 after saying what is wrong"
@@ -131,28 +136,20 @@
         (let ((ea (watch-field *opt-watch*)) (len 4))
           (declare (type u64 ea len))
           (when (= ea arg-bad-number)
-            (watch-refuse)
-            (host-write-string "ADDR is not a number (decimal, or hex after 0x or #x)")
-            (host-newline)
+            (watch-refused (host-write-string "ADDR is not a number (decimal, or hex after 0x or #x)"))
             (return-from watch-option 1))
           (when (= (host-arg-byte *opt-watch* *watch-k*) 44)
             (setq *watch-k* (+ *watch-k* 1) len (watch-field *opt-watch*))
             (when (or (= len arg-bad-number) (/= (host-arg-byte *opt-watch* *watch-k*) -1))
-              (watch-refuse)
-              (host-write-string "LEN is not a number (decimal, or hex after 0x or #x)")
-              (host-newline)
+              (watch-refused (host-write-string "LEN is not a number (decimal, or hex after 0x or #x)"))
               (return-from watch-option 1)))
           (when (or (= len 0) (> len 64))
-            (watch-refuse)
-            (host-write-string "LEN ")
-            (host-write-udec len)
-            (host-write-string " is not from 1 to 64")
-            (host-newline)
+            (watch-refused (host-write-string "LEN ")
+                           (host-write-udec len)
+                           (host-write-string " is not from 1 to 64"))
             (return-from watch-option 1))
           (when (> (+ ea len) #x100000000)
-            (watch-refuse)
-            (host-write-string "the range ends past the 4 GiB of guest addresses")
-            (host-newline)
+            (watch-refused (host-write-string "the range ends past the 4 GiB of guest addresses"))
             (return-from watch-option 1))
           (setq *watch-arg-ea* ea *watch-arg-len* len)
           0))))
@@ -168,7 +165,7 @@
         sched:*sched-host* (if (= *opt-deterministic* 1) 0 1)
         rec::*spu-rec-enabled* (if (or (= *opt-interp* 1) (= *opt-spu-interp* 1)) 0 1))
   (rec::spu-rec-set-lockstep (if (= *opt-spu-lockstep* 1) 1 0))
-  (unless (= *opt-quantum* 0)
+  (unless (= *opt-quantum* 0)                    ; 0: not given
     (setq *sched-quantum* *opt-quantum*)))
 
 (defun flips ()
@@ -206,43 +203,37 @@
     (say 1 "run: watching " (udec *watch-arg-len*) " bytes from " (hex *watch-arg-ea* 8)
          "; the PPU runs interpreted")))
 
-(defconstant boot-refused-options 2 "the options asked for things that contradict each other (said)")
+(defun machine-options-check ()
+  "the options that contradict each other, or the run's scheduler -> 0, or -1 after saying which"
+  (cond ((and (= *opt-spu-lockstep* 1) (or (= *opt-interp* 1) (= *opt-spu-interp* 1) (build-has :threads-host)))
+         (option-error
+           (host-write-string
+             (cond ((= *opt-interp* 1)
+                    "--spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run")
+                   ((= *opt-spu-interp* 1)
+                    "--spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run")
+                   (t "--spu-lockstep keeps one interpreter copy for every SPU, and this build runs each SPU on a host thread of its own (XSPE_THREADS_HOST=ON): not run"))))
+         -1)
+        ((/= (watch-option) 0) -1)
+        ;; the watch checks the PPU's stores between the deterministic scheduler's slices
+        ((and (/= *opt-watch* arg-none) (not (machine-deterministic-p)))
+         (watch-refused
+           (host-write-string "the watch needs the deterministic scheduler, and this run's guest threads ")
+           (host-write-string "are host threads: run it with --deterministic"))
+         -1)
+        (t 0)))
 
 (defun machine-boot ()
-  (cond ((and (= *opt-spu-lockstep* 1) (or (= *opt-interp* 1) (= *opt-spu-interp* 1) (build-has :threads-host)))
-         (cond ((= *opt-interp* 1)
-                (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run"))
-               ((= *opt-spu-interp* 1)
-                (say 0 "run: --spu-lockstep checks the recompiled SPU blocks, and --spu-interp leaves none: not run"))
-               (t (say 0 "run: --spu-lockstep keeps one interpreter copy for every SPU, and this build runs"
-                       " each SPU on a host thread of its own (XSPE_THREADS=host): not run")))
-         boot-refused-options)
-        ((or (/= (watch-option) 0)
-             ;; the watch checks the PPU's stores between the deterministic scheduler's slices
-             (and (/= *opt-watch* arg-none) (not (machine-deterministic-p))
-                  (progn (watch-refuse)
-                         (host-write-string "the watch needs the deterministic scheduler, and this run's guest threads ")
-                         (host-write-string "are host threads: run it with --deterministic")
-                         (host-newline)
-                         t)))
-         2)
-        (t
-         (apply-options)
-         (cond ((sched:sched-host-mode-p)
-                (say 1 "run: the guest threads on host threads (--deterministic: on the deterministic scheduler)"))
-               ((build-has :threads-host)
-                (say 1 "run: the guest threads on the deterministic scheduler (--deterministic)"))
-               (t (say 1 "run: the guest threads on the deterministic scheduler (a build without host threads, "
-                       "XSPE_THREADS_HOST=OFF)")))
-         (when (and (= rec::*spu-rec-enabled* 0) (= *opt-interp* 0))
-           (say 1 "run: the SPUs interpreted, the PPU recompiled (--spu-interp)"))
-         (unless (= rec::*spu-rec-lockstep* 0)
-           (say 1 "run: every recompiled SPU block checked against the interpreter (--spu-lockstep)"))
-         (let ((r (ldr-boot-arg *cpu* *opt-image*)))
-           (when (= r 0)
-             (watch-begin)
-             (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
-           r))))
+  (apply-options)
+  (when (and (= rec::*spu-rec-enabled* 0) (= *opt-interp* 0))
+    (say 1 "run: the SPUs interpreted, the PPU recompiled (--spu-interp)"))
+  (unless (= rec::*spu-rec-lockstep* 0)
+    (say 1 "run: every recompiled SPU block checked against the interpreter (--spu-lockstep)"))
+  (let ((r (ldr-boot-arg *cpu* *opt-image*)))
+    (when (= r 0)
+      (watch-begin)
+      (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
+    r))
 
 (defun machine-stall-dump () (lv2-stall-report))
 
