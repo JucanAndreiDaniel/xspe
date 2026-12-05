@@ -10,7 +10,9 @@
 ;;;;    and returns (ExitThread through the exit stub); main reads the value;
 ;;;;  - main adds an INTC handler for timer 0, enables the line, programs
 ;;;;    timer 0 (BUSCLK, compare 100, ZRET, CMPE) and spins until the
-;;;;    handler has run three times (it counts, and clears EQUF);
+;;;;    handler has run three times (it counts, clears EQUF, and leaves
+;;;;    Status with IE clear as a handler in the kernel's memory may: the
+;;;;    interrupted thread has its own Status back);
 ;;;;  - SetSyscall installs a function as syscall #x80, which main then
 ;;;;    calls: it runs as a call, its result in v0, ra kept;
 ;;;;  - then Exit.
@@ -87,6 +89,8 @@
      :r5900
      '((lui 8 #x20) (lw 9 #x300 8) (addiu 9 9 1) (sw 9 #x300 8)   ; count
        (lui 8 #x1000) (lw 9 #x10 8) (sw 9 #x10 8)                  ; MODE written back: EQUF cleared
+       ;; Status and #xFFE4: IE, EXL and KSU clear, as [PS2SDK] srcfile's ResumeIntrDispatch leaves it
+       (mfc0 9 12) (addiu 10 0 -28) (and 9 9 10) (mtc0 9 12)
        (jr 31) (addiu 2 0 0))
      #x102000))
   (defparameter *custom*
@@ -110,6 +114,7 @@
   (check "WaitSema returned the semaphore" (ram-read32 #x200208) (ram-read32 #x200220))
   (check "the handler's id" (min 1 (ram-read32 #x20020C)) 1)
   (check "the handler ran three times" (ram-read32 #x200300) 3)
+  (check "Status after the handlers: the thread's, IE set" (aref (mips-cop0 *ee*) 12) #x70030C01)
   (check "custom syscall: v0" (ram-read32 #x200210) 42)
   (check "custom syscall: ra kept" (ram-read32 #x200214) #x1234)
   (check "GetThreadId in main" (ram-read32 #x200218) 1)

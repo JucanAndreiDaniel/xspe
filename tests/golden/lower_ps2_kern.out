@@ -4,9 +4,10 @@ ok the thread's id
 ok WaitSema returned the semaphore
 ok the handler's id
 ok the handler ran three times
+ok Status after the handlers: the thread's, IE set
 ok custom syscall: v0
 ok custom syscall: ra kept
 ok GetThreadId in main
 ok the thread exited: dormant
 ok nothing todo or unknown
-instructions 2347 syscalls 18 cycles 4694
+instructions 2351 syscalls 18 cycles 4702

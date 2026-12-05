@@ -55,7 +55,7 @@
          (type (simple-array (unsigned-byte 64) (16384)) *ctx-gpr*)
          (type (simple-array (unsigned-byte 64) (2816)) *ctx-misc*)
          (type (simple-array (unsigned-byte 32) (8192)) *ctx-fpr*)
-         (type (unsigned-byte 32) *cur* *seq* *in-irq* *irq-kind* *irq-cause* *irq-pos* *kern-todo* *kern-unknown*
+         (type (unsigned-byte 32) *cur* *seq* *in-irq* *irq-kind* *irq-cause* *irq-pos* *irq-status* *kern-todo* *kern-unknown*
                *kern-log* *kern-exit* *kern-syscalls*))
 (defparameter *thr-status* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-prio* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -82,6 +82,7 @@
 (defparameter *irq-kind* 0)               ; 1 INTC, 2 DMAC, 3 an alarm
 (defparameter *irq-cause* 0)
 (defparameter *irq-pos* 0)                ; the queue position of the handler running
+(defparameter *irq-status* 0)             ; Status as the interrupt met it
 (defparameter *kern-todo* 0)              ; syscalls without a body called
 (defparameter *kern-unknown* 0)           ; unknown syscalls called
 (defparameter *kern-log* 1)               ; 2: every syscall
@@ -333,6 +334,10 @@
 (defun irq-end ()
   "the handlers are done: the interrupted context again, then the scheduler"
   (setq *in-irq* 0)
+  ;; Status is the interrupted context's, as the console's return from the exception gives it back: a handler in
+  ;; the kernel's own memory may leave IE clear ([PS2SDK] srcfile's ResumeIntrDispatch, the alarm patch a game's
+  ;; library puts on INTC line 12, ends its callback with Status and #xFFE4)
+  (setf (aref (mips-cop0 *ee*) 12) *irq-status*)
   (if (= *cur* 0)
       (setf (mips-exc *ee*) 0)
       (ctx-load 0))
@@ -342,7 +347,7 @@
 (defun irq-begin (kind cause)
   (declare (type (unsigned-byte 32) kind cause))
   (unless (= *cur* 0) (ctx-save 0))
-  (setq *in-irq* 1 *irq-kind* kind *irq-cause* cause *irq-pos* #x80000000)
+  (setq *in-irq* 1 *irq-kind* kind *irq-cause* cause *irq-pos* #x80000000 *irq-status* (aref (mips-cop0 *ee*) 12))
   (unless (irq-next)
     (irq-end))
   nil)
@@ -396,7 +401,7 @@
     (when (and (= (aref *alarm-used* i) 1) (<= (aref *alarm-due* i) *ee-cycles*))
       (setf (aref *alarm-used* i) 0)
       (unless (= *cur* 0) (ctx-save 0))
-      (setq *in-irq* 1 *irq-kind* 3 *irq-cause* (+ i 1))
+      (setq *in-irq* 1 *irq-kind* 3 *irq-cause* (+ i 1) *irq-status* (aref (mips-cop0 *ee*) 12))
       (irq-call (aref *alarm-addr* i) (+ i 1) (logand (aref *alarm-time* i) #xFFFF) (aref *alarm-arg* i)
                 (aref *alarm-gp* i))
       (return-from kern-interrupts t)))
