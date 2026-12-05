@@ -158,11 +158,11 @@
 (run +ch+)
 (pr "dma release4 stamped" #x8120 4)
 ;; what is not described yet, each counted and named once: an inline-to-memory launch to a block linear destination
-;; (its data words dropped), a multi-line copy from a block linear source, a 3D clear; a method past the 2D engine's
-;; registers; a method to a subchannel with no class; launches too large (refused)
+;; (its data words dropped), a multi-line copy from a block linear source, an inline index of a 3D draw; a method
+;; past the 2D engine's registers; a method to a subchannel with no class; launches too large (refused)
 (w (h 1 0 #x60 6) 8 1 0 #x9100 0 0 (h 1 0 #x6C 1) 0 (h 3 0 #x6D 2) #x11111111 #x22222222)
 (w (h 1 4 #x100 8) 0 #xD000 0 #x9140 16 16 4 2 (h 1 4 #xC0 1) (logior #x100 (ash 1 9)))
-(w (h 1 0 #x674 1) 0 (h 1 3 #x500 1) 1 (h 1 5 #x100 1) 1)
+(w (h 1 0 #x57A 1) 0 (h 1 3 #x500 1) 1 (h 1 5 #x100 1) 1)
 (w (h 1 0 #x60 2) #x4000001 1 (h 1 0 #x6C 1) 1)
 (w (h 1 4 #x106 2) #x10000001 1 (h 1 4 #xC0 1) (logior #x180 (ash 1 9)))
 (run +ch+)

@@ -209,9 +209,10 @@
 ;; (src/isa/pm4/tile.lisp); morton-yx: Z order with y in bit 0 (the PS Vita's swizzled textures and
 ;; surfaces); tile32: 32 x 32 tiles of rows, the tiles in rows (the PS Vita's tiled ones): src/isa/gxm/layout.lisp;
 ;; tile8: 8 x 8 tiles in Z order inside, the tiles in rows, the rows from the image's bottom up (the 3DS's
-;; textures and render targets): src/isa/pica/format.lisp
+;; textures and render targets): src/isa/pica/format.lisp; block-linear: NVIDIA's GOBs of 64 bytes by 8 rows
+;; in blocks of 2^h GOBs high and 2^d deep, TILE-MODE h in bits 3:0 and d in bits 7:4 (src/isa/maxwell/gob.lisp)
 (defgfxenum texture-layout linear morton gs-swizzle gs-swizzle-s gs-swizzle-z gs-swizzle-zs amd-tiled
-  morton-yx tile32 tile8)
+  morton-yx tile32 tile8 block-linear)
 (defgfxenum component-swizzle identity zero one r g b a)
 (defgfxenum address-mode repeat mirrored-repeat clamp-to-edge clamp-to-border mirror-clamp-to-edge
   clamp mirror-once-clamp-to-border mirror-once-clamp    ; the RSX's (GL's CLAMP, mirror once)
@@ -444,14 +445,16 @@
   (depth-target (:part :fragment-output)
     (format u32) (stencil-format u32))
   ;; LAYOUT is how a target lies in guest memory (texfmt.lisp): PITCH is
-  ;; the bytes between rows (linear), or the width in pixels (gs-swizzle).
+  ;; the bytes between rows (linear, and a row's bytes in block-linear), or
+  ;; the width in pixels (gs-swizzle). TILE-MODE: the tiled layout's mode,
+  ;; as TEXTURE's (block-linear: the block).
   ;; READ: the draws of the pass may read the attachment where they write
   ;; it (an input attachment: the pixel's colour), which its image's
   ;; layout in the pass allows (Vulkan: GENERAL)
   (attachment (:index 8 :binding t)
-    (view u64) (address u64) (pitch u32) (layout (enum texture-layout)) (read u1))
+    (view u64) (address u64) (pitch u32) (layout (enum texture-layout)) (read u1) (tile-mode u8))
   (depth-attachment (:binding t)
-    (view u64) (stencil-view u64) (address u64) (pitch u32) (layout (enum texture-layout)))
+    (view u64) (stencil-view u64) (address u64) (pitch u32) (layout (enum texture-layout)) (tile-mode u8))
   (pass (:binding t)
     (active u1) (x s32) (y s32) (width u32) (height u32) (layers u32 1))
   ;; bindings
@@ -482,7 +485,8 @@
   ;; (USE-ALPHA 0: the alpha stays the fragment's, the GS's TCC);
   ;; ZERO-DISCARD: a texel stored as 0 is not drawn (the PS1's); a texel
   ;; without alpha gets ALPHA1, or ALPHA0 for a clear 1-bit alpha, and with
-  ;; BLACK-CLEAR 0 when its colour is black (the GS's TEXA); TILE-MODE the amd-tiled layout's mode
+  ;; BLACK-CLEAR 0 when its colour is black (the GS's TEXA); TILE-MODE the amd-tiled layout's mode, or the
+  ;; block-linear layout's block (TEXTURE-LAYOUT)
   (texture (:index 20 :binding t)
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)

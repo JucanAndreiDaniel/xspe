@@ -16,7 +16,7 @@ syncpoint 50: 1
 dma release4 stamped: 7373 0 3456789A 12
 maxwell: method 0x06C of class 0xB197 has a block linear operand, which is not described yet: nothing is written
 maxwell: method 0x0C0 of class 0xB0B5 has a block linear operand, which is not described yet: nothing is written
-maxwell: method 0x674 of class 0xB197 acts, but is not described yet: its calls are counted
+maxwell: method 0x57A of class 0xB197 acts, but is not described yet: its calls are counted
 maxwell: method 0x500 is past the registers of class 0x902D: it is dropped
 maxwell: method 0x100 to class 0x0000, which no engine here runs: its calls are counted
 maxwell: an inline-to-memory launch of more than 64 MiB is refused: nothing is written

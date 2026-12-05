@@ -181,6 +181,7 @@
   (setq *mx-njobs* 0 *mx-nent* 0 *mx-nsaid* 0 *mx-said* 0 *mx-running* 0 *mx-again* 0 *mx-methods* 0
         *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0)
   (mx-counts-reset)
+  (mx-draw-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------

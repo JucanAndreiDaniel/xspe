@@ -22,6 +22,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gen/methods.lisp
     ${CMAKE_CURRENT_LIST_DIR}/upload.lisp
     ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

@@ -162,9 +162,8 @@
 (define-mx-unrun :3d
   (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)
   (set-stream-out-buffer-load-write-pointer 1 2) (set-stream-out-buffer-load-write-pointer 1 3)
-  draw-texture-src-y0 (draw-vertex-array-begin-end-instance-first 2) draw-inline-index4x8
-  set-zpass-pixel-count clear-report-value set-render-enable-c draw-inline-index draw-inline-index2x16
-  end begin (draw-index-buffer32-begin-end-instance-first 6) set-render-enable-override clear-surface
+  draw-texture-src-y0 draw-inline-index4x8
+  set-zpass-pixel-count clear-report-value draw-inline-index draw-inline-index2x16
   set-report-semaphore-d
   (bind-group-constant-buffer 1 0) (bind-group-constant-buffer 1 1) (bind-group-constant-buffer 1 2)
   (bind-group-constant-buffer 1 3) (bind-group-constant-buffer 1 4))

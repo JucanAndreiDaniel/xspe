@@ -32,6 +32,17 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -P ${maxwell_t}/rsref.cmake)
     set_tests_properties(maxwell_reset_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# the 3D engine's draws and clears (draw.lisp): the abstract state of each event, from hand-built pushbuffers;
+# dsref.c prints ScarletNX's draw state for the same register words (with a checkout), which must be the first
+# state of maxwell_draw3d.out but its "x" lines
+xspe_eval_test(maxwell_draw3d ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL} ${maxwell_t}/draw3d.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME maxwell_draw3d_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${maxwell_t}/dsref.c -DLISP=${maxwell_t}/draw3d.lisp
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dsref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_draw3d.out -P ${maxwell_t}/dsref.cmake)
+    set_tests_properties(maxwell_draw3d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
 # the committed class tables (src/isa/maxwell/gen/methods.lisp) and formats (gen/formats.lisp) against a fresh
 # run of tools/mxgen on the pinned open-gpu-doc (XSPE_REGEN)
 if(XSPE_REGEN AND TARGET mxgen)
