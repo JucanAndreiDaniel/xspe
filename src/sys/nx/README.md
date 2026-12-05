@@ -112,3 +112,21 @@ SVC table that the build generates from ScarletNX's `hos.svc`; IPC and the
 first services (src/sys/horizon/ipc: HIPC, CMIF, domains; src/sys/horizon/service: sm, set and
 fsp-srv, run by the binary); the file system; hid, time, am, acc; the nn hooks; nvdrv
 and GPFIFO; the Maxwell ISA; SM53 to SPIR-V; vi, present and NVN.
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+In `hle` and `mle` a build declares no option of its own; the two below are an `lle` build's.
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
+| `--keys FILE` | none | only in an `lle` build: a keys file (`name = hex`); with `tsec_key` and `tsec_root_key_0N` the TSEC answers its keygen firmware as HLE |

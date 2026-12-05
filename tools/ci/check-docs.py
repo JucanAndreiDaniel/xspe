@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The documentation held to the checkout, each failure a line that names its file and line (test docs_check):
+"""The documentation held to the checkout, each failure a line that names its file and line (test docs_check).
+No machine is named here: the machines are the folders of src/sys that have a main.lisp, read when the check
+runs, so a new machine is held from the commit that adds it.
 
 - options: the options the emulator binary takes are declared once, in src/run/machine.lisp (every machine's)
-  and in each machine's src/sys/<machine>/main.lisp (define-machine-options, src/run/cli.lisp). docs/run.md
-  has a table of them under a marker line, <!-- options: shared --> or <!-- options: <machine> -->, whose
-  header starts | Option | Default |. Each declared option has a row, each row's options are declared, and
-  each row says a default. A machine that declares options has its table, and no table is of a machine that
-  declares none
+  and in each machine's src/sys/<machine>/main.lisp (define-machine-options, src/run/cli.lisp). Each
+  declaration file has a page: docs/run.md for the shared ones, the machine's own src/sys/<machine>/README.md
+  for a machine's. The page has a table under the marker line <!-- options -->, whose header starts
+  | Option | Default |. Each declared option has a row, each row's options are declared there, and each row
+  says a default. A file that declares none has no such table
 - settings: the platform's settings (environment variables KIT_<NAME>) are the declarations' :setting and :env
-  forms. Each is one the resolutes read (CTIL_ENV("<NAME>") in tools/ctil/resolute), each one they read is
-  declared, and docs/run.md's table under <!-- settings -->, whose header starts | Variable | Option |, has a
-  row for each and no other, with the option that sets it
-- modes: docs/run.md's table under <!-- modes -->, whose header starts | Machine | Modes |, gives each machine
-  the modes its src/sys/<machine>/machine.cmake sets (XSPE_MACHINE_MODES, in its order; hle when it sets none)
+  forms. Each is one the resolutes read (CTIL_ENV("<NAME>") in tools/ctil/resolute), and each one they read is
+  declared. The page of the file that declares them has a table under <!-- settings -->, whose header starts
+  | Variable | Option |, with a row for each and no other, and the option that sets it
+- modes: a machine's page has the marker line <!-- modes --> and under it a line with the machine's modes in
+  code spans, as its src/sys/<machine>/machine.cmake sets them (XSPE_MACHINE_MODES, in its order; hle when it
+  sets none)
 - words: what a run says first (its time and scheduler) is said in the same words by src/run/machine.lisp and
   docs/run.md
 - mentions: in docs/run.md, README.md, docs/tests.md and the machines' READMEs, an option on a line of a code
@@ -28,8 +31,8 @@
   writes them
 - the front page: README.md links every document of docs/ (docs/handoffs aside)
 
-With --kit, a built binary's --help is held to docs/run.md too (test kit_help_docs): each option and
-setting it lists has its row in the shared table or the machine's, and each shared row is in it.
+With --kit, a built binary's --help is held to the two pages too (test kit_help_docs): each option and
+setting it lists has its row in docs/run.md's tables or the machine's page's, and each shared row is in it.
 
     tools/ci/check-docs.py [--root DIR] [--index] [--kit BINARY --machine NAME]
 
@@ -90,7 +93,7 @@ OPTION_FORM = re.compile(r'\(:(flag|number|setting|path)\s+"(--[a-z0-9-]+)"(?:\s
 ENV_FORM = re.compile(r'\(:env\s+"([A-Z0-9_]+)"')
 ENV_READ = re.compile(r'CTIL_ENV\("([A-Z0-9_]+)"\)')
 OPTION_WORD = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*')
-MARKER = re.compile(r'^<!--\s*(options:\s*([a-z0-9]+)|settings|modes)\s*-->\s*$')
+MARKER = re.compile(r'^<!--\s*(options|settings|modes)\s*-->\s*$')
 MODES_SET = re.compile(r'^\s*set\(XSPE_MACHINE_MODES\s+([a-z ]+)\)', re.M)
 KIT_LINE = re.compile(r'(^|[\s/|])kit(\.elf)?\s', re.I)
 
@@ -385,147 +388,160 @@ def declared_file(name):
     return SHARED if name == 'shared' else f'src/sys/{name}/main.lisp'
 
 
-# ---- docs/run.md's tables ----
+# ---- the pages' tables ----
+def page(name):
+    """the document that holds a declaration file's tables: docs/run.md for the shared ones, the machine's own
+    README for a machine's"""
+    return RUN_DOC if name == 'shared' else f'src/sys/{name}/README.md'
+
+
 def cells(line):
     """the cells of a table row, a \\| in one kept"""
     parts = re.split(r'(?<!\\)\|', line.strip())
     return [p.strip().replace('\\|', '|') for p in parts[1:-1]]
 
 
-def tables(text):
-    """[(marker, its line, header cells, [(line, cells)])] of each table that follows a marker line"""
+def spans(cell):
+    return [m.group(2).strip() for m in CODE_SPAN.finditer(cell)]
+
+
+def marked(text):
+    """[(kind, the marker's line, header cells, [(line, cells)])] of what follows each marker line: the table
+    under <!-- options --> or <!-- settings -->, the one line under <!-- modes --> (as a header, no rows)"""
     lines, out, k = text.split('\n'), [], 0
     while k < len(lines):
         m = MARKER.match(lines[k])
         if not m:
             k += 1
             continue
-        name, at = (m.group(2) or m.group(1)), k + 1
+        kind, at = m.group(1), k + 1
         k += 1
         while k < len(lines) and not lines[k].strip():
             k += 1
+        if kind == 'modes':
+            out.append((kind, at, [lines[k]] if k < len(lines) else [], []))
+            continue
         rows = []
         while k < len(lines) and lines[k].lstrip().startswith('|'):
             rows.append((k + 1, cells(lines[k])))
             k += 1
-        header = rows[0][1] if rows else []
-        out.append((name, at, header, [r for r in rows[2:]]))
+        out.append((kind, at, rows[0][1] if rows else [], rows[2:]))
     return out
 
 
-def spans(cell):
-    return [m.group(2).strip() for m in CODE_SPAN.finditer(cell)]
-
-
-def check_options(root, decl, failures):
-    """the tables of docs/run.md against the declarations -> ({table: {option}}, {SETTING}) as documented"""
-    doc = root / RUN_DOC
-    documented, settings_rows, seen = {}, {}, set()
-    for name, at, header, rows in tables(doc.read_text(encoding='utf-8')):
-        if name == 'modes':
-            check_modes(root, decl, at, header, rows, failures)
-            seen.add('<modes>')
+def check_page(root, name, decl, failures):
+    """a declaration file's page against it -> ({option}, {SETTING}) as the page documents them"""
+    d, file, doc = decl[name], declared_file(name), page(name)
+    path = root / doc
+    if not path.is_file():
+        failures.add(doc, 0, f'is not there: the page of the machine {name}, with its modes and its options ({file})')
+        return set(), set()
+    found = {}
+    for kind, at, header, rows in marked(path.read_text(encoding='utf-8')):
+        if kind in found:
+            failures.add(doc, at, f'a second <!-- {kind} -->: the first is at line {found[kind][0]}')
             continue
-        if name == 'settings':
-            if [h.lower() for h in header[:2]] != ['variable', 'option']:
-                failures.add(RUN_DOC, at, 'the table under <!-- settings --> does not start | Variable | Option |')
-                continue
+        found[kind] = (at, header, rows)
+    options, settings = {}, {}
+    # the options
+    if 'options' in found:
+        at, header, rows = found['options']
+        if not d.options:
+            failures.add(doc, at, f'a table under <!-- options -->, and {file} declares no option')
+        elif [h.lower() for h in header[:2]] != ['option', 'default']:
+            failures.add(doc, at, 'the table under <!-- options --> does not start | Option | Default |')
+        else:
+            for line, row in rows:
+                names = [s.split()[0] for s in spans(row[0]) if s.startswith('--')]
+                if not names:
+                    failures.add(doc, line, 'a row with no option in its first cell (`--name`)')
+                if len(row) < 2 or not row[1]:
+                    failures.add(doc, line, f'{", ".join(names)}: the Default cell is empty (a flag\'s is off)')
+                for n in names:
+                    if n in options:
+                        failures.add(doc, line, f'{n} has a row already, at line {options[n]}')
+                    options[n] = line
+                    if n not in d.options:
+                        where = next((k for k in decl if n in decl[k].options), None)
+                        hint = f'; {declared_file(where)} declares it: its row goes in {page(where)}' if where else ': no machine does'
+                        failures.add(doc, line, f'{n} is not an option {file} declares{hint}')
+            for n, line in sorted(d.options.items(), key=lambda kv: kv[1]):
+                if n not in options:
+                    failures.add(file, line, f'{n} has no row in {doc}\'s table under <!-- options -->')
+    elif d.options:
+        failures.add(
+            doc,
+            0,
+            f'no table under <!-- options --> for the {len(d.options)} options {file} declares '
+            f'({", ".join(sorted(d.options))})',
+        )
+    # the settings
+    if 'settings' in found:
+        at, header, rows = found['settings']
+        if not d.settings:
+            failures.add(doc, at, f'a table under <!-- settings -->, and {file} declares no setting')
+        elif [h.lower() for h in header[:2]] != ['variable', 'option']:
+            failures.add(doc, at, 'the table under <!-- settings --> does not start | Variable | Option |')
+        else:
             for line, row in rows:
                 names = [s[4:] for s in spans(row[0]) if s.startswith('KIT_')]
                 if len(names) != 1 or len(row) < 3:
-                    failures.add(RUN_DOC, line, 'a settings row is | `KIT_<NAME>` | its option or nothing | what |')
+                    failures.add(doc, line, 'a settings row is | `KIT_<NAME>` | its option or nothing | what |')
                     continue
+                n = names[0]
                 option = next((s.split()[0] for s in spans(row[1]) if s.startswith('--')), '')
-                if names[0] in settings_rows:
-                    failures.add(RUN_DOC, line, f'KIT_{names[0]} has a row already, at line {settings_rows[names[0]][0]}')
-                settings_rows[names[0]] = (line, option)
-            continue
-        if name in seen:
-            failures.add(RUN_DOC, at, f'a second table of <!-- options: {name} -->')
-            continue
-        seen.add(name)
-        if name not in decl or (name != 'shared' and not decl[name].options):
-            failures.add(
-                RUN_DOC,
-                at,
-                f'<!-- options: {name} -->: {declared_file(name)} declares no option (define-machine-options)',
-            )
-            continue
-        if [h.lower() for h in header[:2]] != ['option', 'default']:
-            failures.add(RUN_DOC, at, f'the table under <!-- options: {name} --> does not start | Option | Default |')
-            continue
-        documented[name] = {}
-        for line, row in rows:
-            names = [s.split()[0] for s in spans(row[0]) if s.startswith('--')]
-            if not names:
-                failures.add(RUN_DOC, line, 'a row with no option in its first cell (`--name`)')
-            if len(row) < 2 or not row[1]:
-                failures.add(RUN_DOC, line, f'{", ".join(names)}: the Default cell is empty (a flag\'s is off)')
-            for n in names:
-                if n in documented[name]:
-                    failures.add(RUN_DOC, line, f'{n} has a row already, at line {documented[name][n]}')
-                documented[name][n] = line
-                if n not in decl[name].options:
-                    where = next((k for k in decl if n in decl[k].options), None)
-                    hint = f'; {declared_file(where)} declares it' if where else ': no machine does'
-                    failures.add(RUN_DOC, line, f'{n} is not an option {declared_file(name)} declares{hint}')
-    if '<modes>' not in seen:
-        failures.add(RUN_DOC, 0, 'no table under <!-- modes --> of the modes each machine has')
-    for name, d in decl.items():
-        if not d.options:
-            continue
-        if name not in documented:
-            if name not in seen:
-                failures.add(
-                    RUN_DOC,
-                    0,
-                    f'no table under <!-- options: {name} --> for the {len(d.options)} options '
-                    f'{declared_file(name)} declares ({", ".join(sorted(d.options))})',
-                )
-            continue
-        for n, line in sorted(d.options.items(), key=lambda kv: kv[1]):
-            if n not in documented[name]:
-                failures.add(
-                    declared_file(name), line, f'{n} has no row in {RUN_DOC}\'s table under <!-- options: {name} -->'
-                )
-    check_settings(root, decl, settings_rows, failures)
-    return {k: set(v) for k, v in documented.items()}, set(settings_rows)
-
-
-def check_modes(root, decl, at, header, rows, failures):
-    """the table under <!-- modes --> against each machine's XSPE_MACHINE_MODES (hle alone when it sets none)"""
-    if [h.lower() for h in header[:2]] != ['machine', 'modes']:
-        failures.add(RUN_DOC, at, 'the table under <!-- modes --> does not start | Machine | Modes |')
-        return
-    said = {}
-    for line, row in rows:
-        names = spans(row[0])
-        if len(names) != 1 or len(row) < 2:
-            failures.add(RUN_DOC, line, 'a modes row is | `<machine>` | `hle`, `mle`, `lle` as it has them |')
-            continue
-        said[names[0]] = (line, spans(row[1]))
-    for name in decl:
-        if name == 'shared':
-            continue
-        file = f'src/sys/{name}/machine.cmake'
-        path = root / file
-        m = MODES_SET.search(path.read_text(encoding='utf-8')) if path.is_file() else None
+                if n in settings:
+                    failures.add(doc, line, f'KIT_{n} has a row already, at line {settings[n]}')
+                settings[n] = line
+                if n not in d.settings:
+                    where = next((k for k in decl if n in decl[k].settings), None)
+                    hint = f'; {declared_file(where)} declares it: its row goes in {page(where)}' if where else ': no machine does'
+                    failures.add(doc, line, f'KIT_{n} is not a setting {file} declares{hint}')
+                elif d.settings[n][1] != option:
+                    failures.add(
+                        doc,
+                        line,
+                        f'KIT_{n}: the Option cell says {option or "nothing"}, and {file} declares '
+                        f'{d.settings[n][1] or "no option for it"}',
+                    )
+            for n, (line, _) in sorted(d.settings.items(), key=lambda kv: kv[1][0]):
+                if n not in settings:
+                    failures.add(file, line, f'KIT_{n} has no row in {doc}\'s table under <!-- settings -->')
+    elif d.settings:
+        failures.add(
+            doc,
+            0,
+            f'no table under <!-- settings --> for the {len(d.settings)} settings {file} declares '
+            f'({", ".join("KIT_" + n for n in sorted(d.settings))})',
+        )
+    # the modes: a machine's
+    if name != 'shared':
+        cmake = f'src/sys/{name}/machine.cmake'
+        m = MODES_SET.search((root / cmake).read_text(encoding='utf-8')) if (root / cmake).is_file() else None
         modes = m.group(1).split() if m else ['hle']
-        if name not in said:
-            failures.add(file, 0, f'the machine has no row in {RUN_DOC}\'s table under <!-- modes --> ({", ".join(modes)})')
-        elif said[name][1] != modes:
-            failures.add(
-                RUN_DOC,
-                said[name][0],
-                f'{name}: the Modes cell says {", ".join(said[name][1]) or "nothing"}, and {file} sets '
-                f'{", ".join(modes)} (the first is the default)',
-            )
-    for name, (line, _) in said.items():
-        if name not in decl or name == 'shared':
-            failures.add(RUN_DOC, line, f'{name} is not a machine with a src/sys/{name}/main.lisp')
+        shown = ', '.join(f'`{x}`' for x in modes)
+        if 'modes' not in found:
+            failures.add(doc, 0, f'no line under <!-- modes --> with the machine\'s modes, as {cmake} sets them ({shown})')
+        else:
+            at, header, _ = found['modes']
+            said = [x for x in spans(header[0] if header else '') if x in ('hle', 'mle', 'lle')]
+            if said != modes:
+                failures.add(
+                    doc,
+                    at + 1,
+                    f'the line under <!-- modes --> says {", ".join(said) or "no mode"}, and {cmake} sets '
+                    f'{", ".join(modes)} (the first is the default)',
+                )
+    return set(options), set(settings)
 
 
-def check_settings(root, decl, rows, failures):
+def check_pages(root, decl, failures):
+    """every declaration file's page -> {name: ({option}, {SETTING})}"""
+    return {name: check_page(root, name, decl, failures) for name in decl}
+
+
+def check_settings_read(root, decl, failures):
+    """each setting the resolutes read is declared, each declared one is read, and one name has one option"""
     declared = {}  # NAME -> (file, line, option)
     for name, d in decl.items():
         for s, (line, option) in d.settings.items():
@@ -550,21 +566,9 @@ def check_settings(root, decl, rows, failures):
                 f'KIT_{s} is read here and no machine declares it: a (:setting "--option" "{s}" ...) or '
                 f'(:env "{s}" ...) in {SHARED} or the machine\'s main.lisp puts it in --help',
             )
-    for s, (file, line, option) in sorted(declared.items()):
+    for s, (file, line, _) in sorted(declared.items()):
         if s not in read:
             failures.add(file, line, f'the setting {s} is declared and no resolute reads it (CTIL_ENV("{s}"))')
-        if s not in rows:
-            failures.add(file, line, f'KIT_{s} has no row in {RUN_DOC}\'s table under <!-- settings -->')
-        elif rows[s][1] != option:
-            failures.add(
-                RUN_DOC,
-                rows[s][0],
-                f'KIT_{s}: the Option cell says {rows[s][1] or "nothing"}, and {file} declares '
-                f'{option or "no option for it"}',
-            )
-    for s, (line, _) in sorted(rows.items()):
-        if s not in declared:
-            failures.add(RUN_DOC, line, f'KIT_{s} is not a setting any machine declares')
 
 
 def check_words(root, failures):
@@ -588,8 +592,8 @@ def check_mentions(root, decl, failures):
         if name.startswith('src/sys/') and doc.name != 'README.md':
             continue
         text = doc.read_text(encoding='utf-8')
-        # the rows of the tables under a marker are held as rows (check_options): not said twice
-        held = {line for _, _, _, rows in tables(text) for line, _ in rows} if name == RUN_DOC else set()
+        # the rows of the tables under a marker are held as rows (check_page): not said twice
+        held = {line for _, _, _, rows in marked(text) for line, _ in rows}
         found, block, fenced = [], [], False  # found: (line, option, the code block it is in or None)
         for k, line in enumerate(text.split('\n'), 1):
             if k in held:
@@ -619,7 +623,7 @@ def check_mentions(root, decl, failures):
 
 
 # ---- a built binary's --help ----
-def check_kit(root, kit, machine, documented, settings, failures):
+def check_kit(root, kit, machine, pages, failures):
     try:
         done = subprocess.run([kit, '--help'], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -632,15 +636,13 @@ def check_kit(root, kit, machine, documented, settings, failures):
     variables = set(re.findall(r'^  KIT_([A-Z0-9_]+)', done.stdout, re.M)) | set(
         re.findall(r'\[KIT_([A-Z0-9_]+)\]$', done.stdout, re.M)
     )
-    rows = documented.get('shared', set()) | documented.get(machine, set())
-    for n in sorted(listed - rows):
-        failures.add(
-            kit, 0, f'--help lists {n}, which has no row in {RUN_DOC} under <!-- options: shared --> or {machine}'
-        )
-    for n in sorted(documented.get('shared', set()) - listed):
+    where = f'{RUN_DOC} or {page(machine)}'
+    for n in sorted(listed - pages['shared'][0] - pages[machine][0]):
+        failures.add(kit, 0, f'--help lists {n}, which has no row under <!-- options --> in {where}')
+    for n in sorted(pages['shared'][0] - listed):
         failures.add(RUN_DOC, 0, f'{n} is in the shared table and {kit} --help does not list it')
-    for s in sorted(variables - settings):
-        failures.add(kit, 0, f'--help lists KIT_{s}, which has no row in {RUN_DOC} under <!-- settings -->')
+    for s in sorted(variables - pages['shared'][1] - pages[machine][1]):
+        failures.add(kit, 0, f'--help lists KIT_{s}, which has no row under <!-- settings --> in {where}')
     if not re.search(rf'^this build: machine {re.escape(machine)}, mode (hle|mle|lle) ', done.stdout, re.M):
         failures.add(kit, 0, f'--help has no line "this build: machine {machine}, mode ..."')
 
@@ -657,14 +659,15 @@ def main():
     root = args.root.resolve()
     failures = Failures()
     decl = declarations(root)
-    documented, settings = check_options(root, decl, failures)
+    pages = check_pages(root, decl, failures)
     if args.kit:
-        if args.machine not in decl:
+        if args.machine not in decl or args.machine == 'shared':
             ap.error(f'--machine {args.machine}: no src/sys/{args.machine}/main.lisp')
         kit_failures = Failures()
-        check_kit(root, args.kit, args.machine, documented, settings, kit_failures)
+        check_kit(root, args.kit, args.machine, pages, kit_failures)
         failures = kit_failures  # the checkout's own failures are docs_check's
     else:
+        check_settings_read(root, decl, failures)
         check_words(root, failures)
         check_mentions(root, decl, failures)
         check_links(root, documents(root, LINKED), failures)

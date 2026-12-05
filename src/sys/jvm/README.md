@@ -51,3 +51,15 @@ does not guess.
   maintainer chose this).
 - The selection of `invokespecial` (`ACC_SUPER`) is the runtime's at resolution (the maintainer chose this).
 - One thread.
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+The machine declares no option of its own.

@@ -135,3 +135,20 @@ not known yet.
 - An MP4 demuxer (ScarletNX's is FFmpeg's, `src/vita/hle/mp4.c`): with it,
   the movies play through the media layer's H.264 and AAC decoders, and
   `hle/movie.lisp` gives their streams and units instead of an empty movie.
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--update DIR` | `patch/<title ID>` beside the game, when there | the game's update folder |
+| `--frame-hashes` | off | say each shown frame's 64-bit hash (headless: its pixels read back), what test vita_gxm checks |
+| `--state-hash` | off | at the end: a hash of the CPU's registers and of guest memory |

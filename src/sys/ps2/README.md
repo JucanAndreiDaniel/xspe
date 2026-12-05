@@ -132,3 +132,20 @@ timing, memory card files on the host, event flags, VU pipelines and
 VIF stalls, DMAC stall control and MFIFO, bus timing, the IOP in LLE,
 USB devices (the host controller is there with nothing on its ports,
 `usb.lisp`).
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hashes` | off | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
+| `--interp` | off | interpret every instruction; the EE has no recompiler yet, so a run is the same with and without it |
+| `--cards` | off: no cards | memory cards in both slots: `FS-ROOT/ps2/mcard0.bin` and `mcard1.bin` |

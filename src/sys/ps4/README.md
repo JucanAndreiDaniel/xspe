@@ -40,3 +40,15 @@ out lies below 2^32 (`params.lisp` has the layout), so the guest's
 Tests and runs read a game in place, from its directory (an extracted
 package: `eboot.bin`, `sce_module/`, `sce_sys/`, the game's data). No
 game content is in the tree (docs/design.md, "Game content").
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+The machine declares no option of its own.

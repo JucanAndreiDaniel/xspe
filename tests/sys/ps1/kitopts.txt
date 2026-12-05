@@ -1,0 +1,9 @@
+# The machine's own refusals, for the test kit_options (tests/run/kitopts.cmake): the arguments, a space
+# between them, then | and the line the binary writes on stderr after "kit: " (exit status 2).
+--cpi 0 no-such-image|--cpi takes 1 to 64, and was given 0
+--cpi 65 no-such-image|--cpi takes 1 to 64, and was given 65
+--present-every 0 no-such-image|--present-every takes 1 or more, and was given 0
+--raster 2 no-such-image|--raster takes 0 to 1, and was given 2
+--raster-check 5 no-such-image|--raster-check compares the VRAM --raster 1 draws, and --raster is 0: nothing would be compared
+--no-gpu --raster 1 no-such-image|--raster 1 draws the GPU's primitives on the presenter, and --no-gpu opens none
+--exe --bios no-such-bios no-such-image|--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one

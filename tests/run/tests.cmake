@@ -43,10 +43,12 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
 endif()
 
 # The build's binary, whatever its machine: it refuses what it does not take in one line on stderr, and says
-# its machine, mode, time and scheduler (kitopts.cmake)
+# its machine, mode, time and scheduler (kitopts.cmake); a machine's own refusals are its
+# tests/sys/<machine>/kitopts.txt, when it has one
 if(TARGET ${XSPE_PREFIX} AND NOT XSPE_PLATFORM STREQUAL "dos")
     add_test(NAME kit_options
         COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DMACHINE=${XSPE_MACHINE} -DMODE=${XSPE_MODE}
-            "-DMODES=${XSPE_MACHINE_MODES}" -P ${CMAKE_CURRENT_LIST_DIR}/kitopts.cmake)
+            "-DMODES=${XSPE_MACHINE_MODES}" -DCASES=${PROJECT_SOURCE_DIR}/tests/sys/${XSPE_MACHINE}/kitopts.txt
+            -P ${CMAKE_CURRENT_LIST_DIR}/kitopts.cmake)
     set_tests_properties(kit_options PROPERTIES TIMEOUT 300)
 endif()

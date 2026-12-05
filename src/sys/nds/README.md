@@ -38,3 +38,22 @@ The machine calls the HLE only through the hooks `sched.lisp` declares (`bios-ca
 Card images, and the ARM7 BIOS for an encrypted secure area, are the user's: no game, BIOS,
 firmware or key goes into git; tests take them through `xspe_test_input` (`tests/input.cmake`,
 `tests/sys/nds/tests.cmake`).
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area |
+| `--watch ADDR` | 0: none | say each write of the ARM9 to the word at ADDR: its width, value, frame and pc |
+| `--saves` | off: kept in memory for the run | the card's save memory in a file: `FS-ROOT/nds/<game code>.sav` |
+| `--frame-hashes` | off | say each frame's hash (its pixels, both screens) |
+| `--state-hash` | off | at the end: a hash of the ARM9's registers and of main memory |

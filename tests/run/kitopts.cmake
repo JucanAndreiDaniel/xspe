@@ -3,10 +3,10 @@
 # that is not a number and a command line with no IMAGE are each refused in
 # one line on stderr, with nothing on stdout (no usage text over the error)
 # and exit status 2, and so are the values and combinations the machine's
-# own options do not take (PS1, N64, PS3); --help names the build's machine, its mode and the
+# own options do not take (the machine's kitopts.txt, when it has one); --help names the build's machine, its mode and the
 # machine's modes; a run's first line says the machine, the mode, the time
 # and the scheduler (before the image is read: none is needed).
-# cmake -DKIT=<kit> -DMACHINE=ps3 -DMODE=hle "-DMODES=hle;mle;lle" -P kitopts.cmake
+# cmake -DKIT=<kit> -DMACHINE=ps3 -DMODE=hle "-DMODES=hle;mle;lle" [-DCASES=<file>] -P kitopts.cmake
 set(failed "")
 set(tail "; kit --help lists the options\n")
 # CASE: the arguments | the line wanted, a regex after "kit: "
@@ -27,30 +27,13 @@ foreach(case
     message("${parts}: ${err}")
 endforeach()
 
-# the machine's own: a number outside its option's values, options given for nothing
-# (CASE: the arguments, a space between them | the line wanted after "kit: ")
+# the machine's own, from its file of cases when it has one (tests/sys/<machine>/kitopts.txt): a line is the
+# arguments, a space between them, then | and the line wanted after "kit: "; a line that starts with # is a comment
 set(own "")
-if(MACHINE STREQUAL "ps1")
-    set(own
-        "--cpi 0 no-such-image|--cpi takes 1 to 64, and was given 0"
-        "--cpi 65 no-such-image|--cpi takes 1 to 64, and was given 65"
-        "--present-every 0 no-such-image|--present-every takes 1 or more, and was given 0"
-        "--raster 2 no-such-image|--raster takes 0 to 1, and was given 2"
-        "--raster-check 5 no-such-image|--raster-check compares the VRAM --raster 1 draws, and --raster is 0: nothing would be compared"
-        "--no-gpu --raster 1 no-such-image|--raster 1 draws the GPU's primitives on the presenter, and --no-gpu opens none"
-        "--exe --bios no-such-bios no-such-image|--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one")
-elseif(MACHINE STREQUAL "n64")
-    set(own
-        "--cpi 0 no-such-image|--cpi takes 1 to 64, and was given 0"
-        "--present-every 0 no-such-image|--present-every takes 1 or more, and was given 0"
-        "--rdram 5 no-such-image|--rdram takes 4 or 8, and was given 5"
-        "--cic 0 no-such-image|--cic takes 1 to 7, and was given 0"
-        "--cic 8 no-such-image|--cic takes 1 to 7, and was given 8"
-        "--tv 4 no-such-image|--tv takes 1 to 3, and was given 4")
-elseif(MACHINE STREQUAL "ps3")
-    set(own
-        "--quantum 0 no-such-image|--quantum takes 1 or more, and was given 0"
-        "--spu-lockstep --interp no-such-image|--spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run")
+if(CASES AND EXISTS ${CASES})
+    file(STRINGS ${CASES} own REGEX "^[^#].*[|]")
+    list(LENGTH own count)
+    message("${CASES}: ${count} cases")
 endif()
 foreach(case IN LISTS own)
     string(FIND "${case}" "|" at)

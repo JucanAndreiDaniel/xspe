@@ -1,0 +1,8 @@
+# The machine's own refusals, for the test kit_options (tests/run/kitopts.cmake): the arguments, a space
+# between them, then | and the line the binary writes on stderr after "kit: " (exit status 2).
+--cpi 0 no-such-image|--cpi takes 1 to 64, and was given 0
+--present-every 0 no-such-image|--present-every takes 1 or more, and was given 0
+--rdram 5 no-such-image|--rdram takes 4 or 8, and was given 5
+--cic 0 no-such-image|--cic takes 1 to 7, and was given 0
+--cic 8 no-such-image|--cic takes 1 to 7, and was given 8
+--tv 4 no-such-image|--tv takes 1 to 3, and was given 4

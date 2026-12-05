@@ -104,3 +104,15 @@ kit:
    gfx10 variant of the PS4's `tools/gcngen`), the semantics, the pair to
    SPIR-V; the command processor's PM4 packets on the abstract graphics
    state.
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+The machine declares no option of its own.

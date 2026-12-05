@@ -224,24 +224,29 @@ Tests that fail for an open issue are left out by name (`KNOWN_FAILURES` in the 
 ## The documentation's check
 
 `tools/ci/check-docs.py` holds the documentation to the checkout, so that a
-change to the binary's options cannot leave docs/run.md behind. Three tests
-run it (`tests/CMakeLists.txt`), and each failure is a line that names its
-file and line:
+change to the binary's options cannot leave the documents behind. It names
+no machine: the machines are the folders of `src/sys` with a `main.lisp`,
+read when it runs, so a new machine is held from the commit that adds it.
+Three tests run it (`tests/CMakeLists.txt`), and each failure is a line
+that names its file and line:
 
 | Test | |
 |---|---|
-| `docs_check` | the checkout: each option and setting the declarations have (`define-machine-options`) is in docs/run.md's tables and back, each setting the resolutes read is declared, the modes table is each machine's `XSPE_MACHINE_MODES`, an option a document names is one a machine declares, links resolve, a long document of docs/ has its `## Index`, README.md links every document of docs/ |
-| `ci_check_docs` | the check itself (`tools/ci/test-check-docs.py`): a small tree in order passes, and 22 changes that let it drift each give the one failure that names the change |
-| `kit_help_docs` | the build's own binary: each option and setting its `--help` lists has its row in docs/run.md |
+| `docs_check` | the checkout: each option and setting a declaration file has (`define-machine-options`) is in its page's tables and back (docs/run.md for `src/run/machine.lisp`, `src/sys/<machine>/README.md` for a machine's `main.lisp`), each setting the resolutes read is declared, a machine's page says the modes of its `XSPE_MACHINE_MODES`, an option a document names is one a machine declares, links resolve, a long document of docs/ has its `## Index`, README.md links every document of docs/ |
+| `ci_check_docs` | the check itself (`tools/ci/test-check-docs.py`): a small tree in order passes, a new machine with its page passes, and 23 changes that let a tree drift (a new machine with no page among them) each give the one failure that names the change |
+| `kit_help_docs` | the build's own binary: each option and setting its `--help` lists has its row in docs/run.md or in its machine's page |
 
-A new option needs its row in docs/run.md's table under its marker
-(`<!-- options: <machine> -->`), with a default. A new setting needs its
-declaration (`:setting` or `:env`) and its row under `<!-- settings -->`.
-`tools/ci/check-docs.py --index` writes each `## Index` again after a
-section is added or renamed. docs/run.md, "Keeping this document current",
-lists what the check holds.
+A new shared option needs its row in docs/run.md's table under
+`<!-- options -->`, with a default; a machine's option needs it in the
+table under the same marker in the machine's page. A new setting needs its
+declaration (`:setting` or `:env`) and its row under `<!-- settings -->` in
+the same page. A new machine needs its page with the line of its modes
+under `<!-- modes -->`. `tools/ci/check-docs.py --index` writes each
+`## Index` again after a section is added or renamed. docs/run.md, "Keeping
+this document current", lists what the check holds.
 
 The command line has two tests of its own: `run_options` (a test machine,
 `tests/run/options.lisp`: every refusal as one line on stderr with exit
 status 2, `--help`'s groups, a run's first line) and `kit_options` (the
-build's own binary, whatever its machine).
+build's own binary, whatever its machine; a machine's own refusals are the
+lines of its `tests/sys/<machine>/kitopts.txt`, when it has one).

@@ -84,3 +84,18 @@ stand-in session. That session answers each command with success, and says so on
 
 Applications and keys come from local paths given on the command line. No game, ROM, firmware
 or key goes into git. A golden file holds only hashes and counts (`docs/tests.md`).
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--state-hash` | off | at the end: a hash of the CPU's registers and of the code and heap |

@@ -172,3 +172,38 @@ address; the registers are the machine's (Lisp variables).
 
 Tests are our own programs, assembled from the description; no game or
 firmware goes into git (CLAUDE.md).
+
+## The command line
+
+`kit [options] IMAGE`. The options and settings of every machine, what the
+command line refuses and what a run says first are in
+[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
+the machine's own.
+
+<!-- modes -->
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | 0: never | print `frame F hash H size WxH` every N frames: an FNV-1a hash of the VI's picture (needs no GPU) |
+| `--present-every N` | 1 | show one frame in N (headless: write one PPM in N), 1 or more |
+| `--cpi N` | 1 | the PClocks (93.75 MHz) an instruction takes, 1 to 64 |
+| `--rdram MIB` | 8 | RDRAM's size: 8 (with the Expansion Pak) or 4 |
+| `--cic N` | from the IPL3 | the CIC: 1 6101, 2 6102, 3 6103, 4 6105, 5 6106, 6 7102, 7 8303 |
+| `--tv N` | from the country | the TV standard: 1 PAL, 2 NTSC, 3 MPAL |
+| `--saves` | off: kept in memory for the run | the cartridge's save and the Controller Paks in files: `FS-ROOT/n64/<CRC1>.sra` (SRAM or FlashRAM), `.eep`, `.mpk` |
+| `--no-audio` | off: the AI's samples played | no audio out |
+| `--vi-shot` | off | at the end, the VI's picture to `FS-ROOT/n64/vi-shot.ppm` (needs no presenter) |
+| `--trace N` | 0: none | print the CPU's next N instructions (count, pc, word, Status, Cause, BadVAddr, ra) |
+| `--trace-at N` | 0: the first | start `--trace` at the Nth instruction |
+| `--pif FILE` | the HLE boot | only in an `lle` build: a PIF ROM image (1984 bytes), run from the reset vector |
+| `--rdp-software` | off: through the Voodoo2 | only in a build with the Voodoo2 pair: the RDP draws with its own rasteriser |
+
+Its own settings (environment variables; the Option cell has the option that sets one):
+
+<!-- settings -->
+| Variable | Option | |
+|---|---|---|
+| `KIT_N64_RDP_RECORD` |  | a file the RDP's lists are written to as Lisp forms, for a replay (`src/isa/voodoo/README.md`) |
+| `KIT_N64_RDP_FRAMES` |  | with `KIT_N64_RDP_RECORD`: the frames recorded, `A-B` (default `0-0`) |

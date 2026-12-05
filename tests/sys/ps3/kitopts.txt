@@ -1,0 +1,4 @@
+# The machine's own refusals, for the test kit_options (tests/run/kitopts.cmake): the arguments, a space
+# between them, then | and the line the binary writes on stderr after "kit: " (exit status 2).
+--quantum 0 no-such-image|--quantum takes 1 or more, and was given 0
+--spu-lockstep --interp no-such-image|--spu-lockstep checks the recompiled SPU blocks, and --interp leaves none: not run
