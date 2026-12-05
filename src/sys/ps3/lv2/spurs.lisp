@@ -3,8 +3,9 @@
 ;;;;
 ;;;; SPURS runs workloads on a group of SPUs under a kernel that lives in
 ;;;; the SPUs' local stores. There is no firmware here, so the kernel is the
-;;;; HLE: an instance is a record of this file (and the game's CellSpurs,
-;;;; zeroed), a taskset is the game's CellSpursTaskset kept up to date, and
+;;;; HLE: an instance is a record of this file and the game's CellSpurs (its
+;;;; workload table: spurswkl.lisp), a taskset is a workload of it and the
+;;;; game's CellSpursTaskset kept up to date, and
 ;;;; each task runs on an SPU of the pool (spu.lisp) of its own from its
 ;;;; creation to its exit: no two tasks share an SPU, so a task's context is
 ;;;; never saved, and a SPURS instance's SPU count bounds nothing but its
@@ -55,10 +56,20 @@
 (defconstant cell_spurs_task_error_align #x80410910)
 (defconstant cell_spurs_task_error_null_pointer #x80410911)
 
+(defconstant spurs-flag-exit-if-no-work #x00000001)      ; SAF_EXIT_IF_NO_WORK
 (defconstant spurs-attr-printf #x10000000)       ; SAF_SPU_PRINTF_ENABLED
 (defconstant spurs-attr-exclusive #x20000000)    ; SAF_SPU_TGT_EXCLUSIVE_NON_CONTEXT
 (defconstant spurs-attr-container #x40000000)    ; SAF_SPU_MEMORY_CONTAINER_SET
 (defconstant sys_spu_thread_group_type_exclusive_non_context #x18)
+
+;; an instance's workloads (spurswkl.lisp) and whose policy module each one's is
+(defconstant spurs-max-workload 16)
+(defconstant wkl-kind-none 0)
+(defconstant wkl-kind-game 1)              ; guest code, which the HLE's kernel runs (spurswkl.lisp)
+(defconstant wkl-kind-taskset 2)           ; the firmware's, which this file stands for
+(defconstant wkl-kind-job-chain 3)         ; the firmware's job manager (spursjob.lisp)
+(defconstant spurs-image-taskset #x200)    ; the taskset policy module's image address and size
+(defconstant spurs-taskset-pm-size #x1E40)
 
 (defconstant spurs-max-task 128)
 (defconstant spurs-task-top #x3000)
@@ -130,7 +141,7 @@
 (defconstant tk-waiting 3)         ; parked in WAIT_SIGNAL
 
 (declaim (type (simple-array (unsigned-byte 32) (4)) *sp-ea* *sp-flags*)
-         (type (simple-array (unsigned-byte 8) (4)) *sp-nspu* *sp-wkl*)
+         (type (simple-array (unsigned-byte 8) (4)) *sp-nspu*)
          (type (simple-array (unsigned-byte 32) (256)) *sp-port*)
          (type (simple-array (unsigned-byte 32) (16)) *ts-ea*)
          (type (simple-array (unsigned-byte 8) (16)) *ts-sp*)
@@ -139,7 +150,6 @@
 (defparameter *sp-ea* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sp-flags* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sp-nspu* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sp-wkl* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 ;; the LV2 event queue (its id; 0 none) of SPU port p of instance i, at 64 i + p
 (defparameter *sp-port* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ts-ea* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -153,7 +163,8 @@
 
 (defun spurs-reset ()
   (setq *spurs-scratch* 0)
-  (dotimes (i spurs-max) (setf (aref *sp-ea* i) 0 (aref *sp-flags* i) 0 (aref *sp-nspu* i) 0 (aref *sp-wkl* i) 0))
+  (wkl-reset)
+  (dotimes (i spurs-max) (setf (aref *sp-ea* i) 0 (aref *sp-flags* i) 0 (aref *sp-nspu* i) 0))
   (dotimes (i 256) (setf (aref *sp-port* i) 0))
   (dotimes (i spurs-ts-max) (setf (aref *ts-ea* i) 0 (aref *ts-sp* i) 0))
   (dotimes (i spurs-tk-max)
@@ -246,11 +257,13 @@
                       (logand (guest-ref cell-spurs-attribute flags attr) (lognot spurs-attr-exclusive)))
            cell_ok)))
 
-(defun spurs-init (spurs nspus flags)
+(defun spurs-init (spurs revision sdk-version nspus spu-priority ppu-priority flags prefix prefix-size)
   "a new instance at SPURS -> CELL_OK or an error"
-  (declare (type (unsigned-byte 32) spurs nspus flags))
+  (declare (type (unsigned-byte 32) spurs revision sdk-version nspus flags prefix prefix-size)
+           (type (signed-byte 32) spu-priority ppu-priority))
   (cond ((= spurs 0) cell_spurs_core_error_null_pointer)
         ((/= (logand spurs 127) 0) cell_spurs_core_error_align)
+        ((> prefix-size 15) cell_spurs_core_error_inval)
         ((or (= nspus 0) (> nspus 6)) cell_spurs_core_error_inval)
         ((< (spurs-find spurs) spurs-max) cell_spurs_core_error_stat)
         (t (let ((slot (spurs-find 0)))
@@ -259,9 +272,8 @@
              (if (= slot spurs-max)
                  cell_spurs_core_error_again
                  (progn
-                   (guest-fill spurs 4096 0)
-                   (setf (aref *sp-ea* slot) spurs (aref *sp-nspu* slot) nspus (aref *sp-flags* slot) flags
-                         (aref *sp-wkl* slot) 0)
+                   (spurs-cs-init spurs revision sdk-version nspus spu-priority ppu-priority flags prefix prefix-size)
+                   (setf (aref *sp-ea* slot) spurs (aref *sp-nspu* slot) nspus (aref *sp-flags* slot) flags)
                    (dotimes (p 64) (setf (aref *sp-port* (+ (* 64 slot) p)) 0))
                    (spurs-log "spurs: instance " (hex spurs 8) " of " (udec nspus) " SPUs")
                    cell_ok))))))
@@ -269,19 +281,30 @@
 (defhle "cellSpurs" "cellSpursInitializeWithAttribute" ((spurs u32) (attr u32))
   (cond ((or (= spurs 0) (= attr 0)) cell_spurs_core_error_null_pointer)
         ((/= (logand attr 7) 0) cell_spurs_core_error_align)
-        (t (spurs-init spurs (guest-ref cell-spurs-attribute nspus attr)
-                       (guest-ref cell-spurs-attribute flags attr)))))
+        ((> (guest-ref cell-spurs-attribute revision attr) 2) cell_spurs_core_error_inval)
+        (t (spurs-init spurs (guest-ref cell-spurs-attribute revision attr)
+                       (guest-ref cell-spurs-attribute sdk-version attr)
+                       (guest-ref cell-spurs-attribute nspus attr)
+                       (guest-ref cell-spurs-attribute spu-priority attr)
+                       (guest-ref cell-spurs-attribute ppu-priority attr)
+                       (logior (guest-ref cell-spurs-attribute flags attr)
+                               (if (= (guest-ref cell-spurs-attribute exit-if-no-work attr) 0)
+                                   0
+                                   spurs-flag-exit-if-no-work))
+                       (+ attr (guest-offset cell-spurs-attribute prefix))
+                       (guest-ref cell-spurs-attribute prefix-size attr)))))
 
 (defhle "cellSpurs" "cellSpursInitialize"
     ((spurs u32) (nspus s32) (spu-priority s32) (ppu-priority s32) (exit-if-no-work u8))
-  (spurs-init spurs (wrap 32 nspus) 0))
+  (spurs-init spurs 0 0 (wrap 32 nspus) spu-priority ppu-priority
+              (if (= exit-if-no-work 0) 0 spurs-flag-exit-if-no-work) 0 0))
 
 (defhle "cellSpurs" "cellSpursFinalize" ((spurs u32))
   (let ((s (spurs-find spurs)))
     (cond ((= spurs 0) cell_spurs_core_error_null_pointer)
           ((/= (logand spurs 127) 0) cell_spurs_core_error_align)
           ((= s spurs-max) cell_spurs_core_error_stat)
-          (t (setf (aref *sp-ea* s) 0) cell_ok))))
+          (t (wkl-instance-end s) (setf (aref *sp-ea* s) 0) cell_ok))))
 
 (defun spurs-port-alloc (s queue dynamic port)
   "connect queue id QUEUE to an SPU port of instance S: the lowest free one
@@ -336,42 +359,49 @@
         ((/= (logand attr 7) 0) cell_spurs_task_error_align)
         (t (guest-set cell-spurs-taskset-attribute name attr name) cell_ok)))
 
-(defun spurs-taskset-create (spurs taskset args size clear-ls)
-  (declare (type (unsigned-byte 32) spurs taskset size) (type (unsigned-byte 64) args)
-           (type (signed-byte 32) clear-ls))
+(defun spurs-taskset-create (spurs taskset args priority max-contention name size clear-ls)
+  "a new taskset: a workload of the instance whose policy module is the
+   firmware's (its image address and size, 8 SPUs at least, as the console adds it)"
+  (declare (type (unsigned-byte 32) spurs taskset priority max-contention name size)
+           (type (unsigned-byte 64) args) (type (signed-byte 32) clear-ls))
   (let ((s (spurs-find spurs)))
     (cond ((or (= spurs 0) (= taskset 0)) cell_spurs_task_error_null_pointer)
           ((or (/= (logand spurs 127) 0) (/= (logand taskset 127) 0)) cell_spurs_task_error_align)
           ((= s spurs-max) cell_spurs_task_error_stat)
-          ((>= (aref *sp-wkl* s) 16) cell_spurs_task_error_again)
           (t (let ((slot (spurs-ts-find 0)))
                (dotimes (i spurs-ts-max)
                  (when (and (= slot spurs-ts-max) (= (aref *ts-ea* i) 0)) (setq slot i)))
                (if (= slot spurs-ts-max)
                    cell_spurs_task_error_again
-                   (progn
-                     (guest-fill taskset (max size cell-spurs-taskset-size) 0)
-                     (mem-write 64 (+ taskset ts-spurs) spurs)
-                     (mem-write 64 (+ taskset ts-args) args)
-                     (mem-write 8 (+ taskset ts-enable-clear-ls) (if (> clear-ls 0) 1 0))
-                     (mem-write 8 (+ taskset ts-wkl-flag-wait-task) #x80)
-                     (mem-write 32 (+ taskset ts-wid) (aref *sp-wkl* s))
-                     (mem-write 32 (+ taskset ts-size-field) size)
-                     (setf (aref *sp-wkl* s) (+ (aref *sp-wkl* s) 1)
-                           (aref *ts-ea* slot) taskset (aref *ts-sp* slot) s)
-                     cell_ok)))))))
+                   (let ((wid (spurs-wkl-add s wkl-kind-taskset spurs-image-taskset spurs-taskset-pm-size taskset
+                                             priority 8 max-contention 0 name 0 0)))
+                     (if (= wid spurs-max-workload)
+                         cell_spurs_task_error_again
+                         (progn
+                           (guest-fill taskset (max size cell-spurs-taskset-size) 0)
+                           (mem-write 64 (+ taskset ts-spurs) spurs)
+                           (mem-write 64 (+ taskset ts-args) args)
+                           (mem-write 8 (+ taskset ts-enable-clear-ls) (if (> clear-ls 0) 1 0))
+                           (mem-write 8 (+ taskset ts-wkl-flag-wait-task) #x80)
+                           (mem-write 32 (+ taskset ts-wid) wid)
+                           (mem-write 32 (+ taskset ts-size-field) size)
+                           (setf (aref *ts-ea* slot) taskset (aref *ts-sp* slot) s)
+                           cell_ok)))))))))
 
 (defhle "cellSpurs" "cellSpursCreateTasksetWithAttribute" ((spurs u32) (taskset u32) (attr u32))
   (cond ((= attr 0) cell_spurs_task_error_null_pointer)
         ((/= (logand attr 7) 0) cell_spurs_task_error_align)
         ((/= (guest-ref cell-spurs-taskset-attribute revision attr) 1) cell_spurs_task_error_inval)
         (t (spurs-taskset-create spurs taskset (guest-ref cell-spurs-taskset-attribute args attr)
+                                 (+ attr (guest-offset cell-spurs-taskset-attribute priority))
+                                 (guest-ref cell-spurs-taskset-attribute max-contention attr)
+                                 (guest-ref cell-spurs-taskset-attribute name attr)
                                  (guest-ref cell-spurs-taskset-attribute taskset-size attr)
                                  (guest-ref cell-spurs-taskset-attribute enable-clear-ls attr)))))
 
 (defhle "cellSpurs" "cellSpursCreateTaskset"
     ((spurs u32) (taskset u32) (args u64) (priority u32) (max-contention u32))
-  (spurs-taskset-create spurs taskset args cell-spurs-taskset-size 0))
+  (spurs-taskset-create spurs taskset args priority max-contention 0 cell-spurs-taskset-size 0))
 
 (defun spurs-taskset-live-p (ts)
   "T while a task of taskset slot TS has not exited"
@@ -394,7 +424,10 @@
           ((/= (logand taskset 127) 0) cell_spurs_task_error_align)
           ((= ts spurs-ts-max) cell_spurs_task_error_srch)
           ((spurs-taskset-live-p ts) (hle-retry cpu taskset))
-          (t (setf (aref *ts-ea* ts) 0) cell_ok))))
+          ;; its workload is removed with it: the id can be given again
+          (t (spurs-wkl-remove (aref *ts-sp* ts) (mem-read 32 (+ taskset ts-wid)))
+             (setf (aref *ts-ea* ts) 0)
+             cell_ok))))
 
 ;;; ---- tasks -------------------------------------------------------------------------------------
 
@@ -506,10 +539,12 @@
         (spu-go slot entry)))))
 
 (defun spurs-dispatch ()
-  "start the tasks that wait for an SPU, and the job chains' next jobs (spursjob.lisp)"
+  "start the tasks that wait for an SPU, the job chains' next jobs (spursjob.lisp)
+   and the workloads of a game that are ready (spurswkl.lisp)"
   (dotimes (i spurs-tk-max)
     (when (= (aref *tk-state* i) tk-pending) (spurs-task-launch i)))
-  (jc-dispatch))
+  (jc-dispatch)
+  (wkl-dispatch))
 
 (defun spurs-task-exit (tk code)
   "task TK ends with CODE (its exit code, or an error of the HLE)"
@@ -593,16 +628,16 @@
 (defconstant sys_spu_thread_event_user_key #xFFFFFFFF53505501)
 
 (defun spurs-spu-events (slot)
-  "a send_event or throw_event the SPU of a task or a job wrote
+  "a send_event or throw_event the SPU of a task, a job or a kernel wrote
    (SPU_WrOutIntrMbox): the event goes to the queue its port of the
    instance is connected to; send_event gets the result in SPU_RdInMbox"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (when (= (isa.spu:spu-out-intr-mbox-count cpu) 1)
       (let* ((v (isa.spu:spu-out-intr-mbox cpu)) (code (ash v -24))
-             (s (if (= (aref *spu-owner* slot) spu-owner-job)
-                    (aref *jc-sp* (aref *spu-tag* slot))
-                    (aref *ts-sp* (aref *tk-ts* (aref *spu-tag* slot)))))
+             (s (cond ((= (aref *spu-owner* slot) spu-owner-job) (aref *jc-sp* (aref *spu-tag* slot)))
+                      ((= (aref *spu-owner* slot) spu-owner-wkl) (ash (aref *spu-tag* slot) -3))
+                      (t (aref *ts-sp* (aref *tk-ts* (aref *spu-tag* slot))))))
              (port (logand code 63))
              (data (isa.spu:spu-out-mbox cpu)) (queue (aref *sp-port* (+ (* 64 s) port)))
              (q (obj-find queue obj-equeue))

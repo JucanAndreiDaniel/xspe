@@ -197,13 +197,19 @@
   "make chain CHAIN of instance slot S from ATTR in HLE slot SLOT"
   (declare (type (unsigned-byte 32) s chain attr slot))
   (cond ((= s spurs-max) cell_spurs_job_error_stat)
-        ((>= (aref *sp-wkl* s) cell_spurs_max_workload2) cell_spurs_job_error_again)
         ((= slot jc-max)
          (lib:say 1 "spurs: " (udec jc-max) " job chains exist already; job chain " (hex chain 8)
                   " is refused (CELL_SPURS_JOB_ERROR_AGAIN)")
          cell_spurs_job_error_again)
+        ;; a workload of the instance; its policy module, the firmware's job manager, is the HLE
+        ((= (wkl-free-id (aref *sp-ea* s)) spurs-max-workload) cell_spurs_job_error_again)
         (t
          (guest-fill chain #x110 0)
+         (mem-write 32 (+ chain jc-workload-id)
+                    (spurs-wkl-add s wkl-kind-job-chain 0 0 chain
+                                   (+ attr (guest-offset cell-spurs-job-chain-attribute priorities)) 1
+                                   (guest-ref cell-spurs-job-chain-attribute max-contention attr) 0
+                                   (guest-ref cell-spurs-job-chain-attribute name attr) 0 0))
          (mem-write 8 (+ chain jc-val2c)
                     (logior (ash (guest-ref cell-spurs-job-chain-attribute is-fixed-mem-alloc attr) 7)
                             (ash (logand (floor (- (guest-ref cell-spurs-job-chain-attribute max-size-job-descriptor attr)
@@ -217,14 +223,12 @@
          (mem-write 16 (+ chain jc-max-grabbed-job) (guest-ref cell-spurs-job-chain-attribute max-grabbed-job attr))
          (mem-write 16 (+ chain jc-size-job-descriptor) (guest-ref cell-spurs-job-chain-attribute size-job-descriptor attr))
          (mem-write 64 (+ chain jc-spurs) (aref *sp-ea* s))
-         (mem-write 32 (+ chain jc-workload-id) (aref *sp-wkl* s))
          (mem-write 8 (+ chain jc-init-spu-count) (guest-ref cell-spurs-job-chain-attribute init-spu-count attr))
          (mem-write 8 (+ chain jc-jm-ver) (guest-ref cell-spurs-job-chain-attribute jm-ver attr))
          (mem-write 32 (+ chain jc-sdk-ver) (guest-ref cell-spurs-job-chain-attribute sdk-ver attr))
          (mem-write 8 (+ chain jc-job-memory-check)
                     (ash (guest-ref cell-spurs-job-chain-attribute job-memory-check attr) 1))
-         (setf (aref *sp-wkl* s) (+ (aref *sp-wkl* s) 1)
-               (aref *jc-ea* slot) chain (aref *jc-sp* slot) s (aref *jc-state* slot) jcs-idle
+         (setf (aref *jc-ea* slot) chain (aref *jc-sp* slot) s (aref *jc-state* slot) jcs-idle
                (aref *jc-shutdown* slot) 0 (aref *jc-list* slot) 0)
          (spurs-log "spurs: job chain " (hex chain 8) " workload " (udec (mem-read 32 (+ chain jc-workload-id))))
          cell_ok)))
@@ -258,6 +262,7 @@
                (if (or (= (aref *jc-shutdown* c) 0) (= (aref *jc-state* c) jcs-job))
                    (hle-retry cpu chain)
                    (progn (setf (aref *jc-state* c) jcs-free)
+                          (spurs-wkl-remove (aref *jc-sp* c) (mem-read 32 (+ chain jc-workload-id)))
                           (mem-write 32 (+ chain jc-workload-id) cell_spurs_max_workload2)
                           (mem-read 32 (+ chain jc-error)))))))))
 

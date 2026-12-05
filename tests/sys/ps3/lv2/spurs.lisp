@@ -155,7 +155,7 @@
 (let* ((cpu (make-cpu)) (sp (hle-module "cellSpurs")) (id (+ *m* #x10))
        (q (+ *m* #xD000)) (buf (+ *m* #xD080)) (src (+ *m* #xD100)) (q1 (+ *m* #xD200)))
   (call cpu sp (nid "cellSpursCreateTaskset") *spurs* *ts2* 0 0 1)
-  (check "second taskset, workload 1" (list (r3 cpu) (mem-read 32 (+ *ts2* ts-wid))) (list cell_ok 1))
+  (check "second taskset: workload 0, the id of the joined one" (list (r3 cpu) (mem-read 32 (+ *ts2* ts-wid))) (list cell_ok 0))
   (call cpu sp (nid "_cellSpursLFQueueInitialize") (logior *spurs* 1) q buf 16 2 3)
   (check "queue: ANY2ANY, 2 entries of 16 bytes"
          (list (r3 cpu) (hexs (mem-read 32 (+ q #x1C))) (mem-read 32 (+ q #x24)) (hexs (mem-read 16 (+ q #x30))))
@@ -173,7 +173,7 @@
   (let ((c (mem-read 32 id)))
     (run-spus)
     (check "task C waits" (task-state c *ts2*) tk-waiting)
-    (mem-write 16 (+ q 4) 1) (mem-write 16 (+ q #x32) (logior #x100 c))
+    (mem-write 16 (+ q 4) 1) (mem-write 16 (+ q #x32) (logior (ash (mem-read 32 (+ *ts2* ts-wid)) 8) c))
     (call cpu sp (nid "_cellSpursLFQueuePushBody") q src 0)
     (check "push 1: entry 0, both push pointers 1, the waiter signalled (signalled 1)"
            (list (r3 cpu) (hexs (mem-read 32 buf)) (mem-read 16 (+ q #xE)) (mem-read 16 (+ q 8))
@@ -185,7 +185,7 @@
   (call cpu sp (nid "cellSpursCreateTask") *ts2* id (+ *m* #x8800) 0 0 0 (task-arg 4 0 (+ *res* #x100) (+ buf 16)))
   (let ((d (mem-read 32 id)))
     (run-spus)
-    (mem-write 16 (+ q 4) (logior (ash 29 10) (ash 29 5))) (mem-write 16 (+ q #x32 28) (logior #x100 d))
+    (mem-write 16 (+ q 4) (logior (ash 29 10) (ash 29 5))) (mem-write 16 (+ q #x32 28) (logior (ash (mem-read 32 (+ *ts2* ts-wid)) 8) d))
     (dotimes (i 16) (mem-write 8 (+ src i) (+ #xB0 i)))
     (call cpu sp (nid "_cellSpursLFQueuePushBody") q src 0)
     (check "push 2: entry 1, the waiter of slot 14 signalled, signalled 29 -> 0"
@@ -406,7 +406,7 @@
        (d2 (put-job (+ *m* #x16080) (+ in 16) (+ out 16) 11))
        (d3 (put-job (+ *m* #x16100) (+ in 32) (+ out 32) 21))
        (d4 (put-job (+ *m* #x16180) (+ in 48) (+ out 48) 31))
-       (wid (aref *sp-wkl* (spurs-find *spurs*))))
+       (wid (wkl-free-id *spurs*)))
   (dotimes (i 8) (mem-write 8 (+ prio i) 1))
   (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr 0 #x80 4 prio 1 0 0 0 0 #x100 1)
   (check "chain entry 0" (r3 cpu) cell_spurs_job_error_null_pointer)

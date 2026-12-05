@@ -18,7 +18,7 @@ ok detach port 5
 ok port 5 free
 ok join
 ok joined taskset is gone
-ok second taskset, workload 1
+ok second taskset: workload 0, the id of the joined one
 ok queue: ANY2ANY, 2 entries of 16 bytes
 ok attach
 ok push to no queue

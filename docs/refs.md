@@ -1813,6 +1813,22 @@ code is never translated or copied. Cite the file and the commit.
     manager). What a job sees (its descriptor's header and DMA lists, its
     binary's entry at 0x10, its context's fields) was read from a game's
     job binaries and descriptors.
+  * SPURS workloads (src/sys/ps3/lv2/spurswkl.lisp): `Modules/cellSpurs.h`
+    (the CellSpurs, CellSpursWorkloadAttribute, CellSpursInfo and
+    CellSpursWorkloadInfo layouts, the kernel's context at LS 0x100),
+    `Modules/cellSpurs.cpp` (what the instance's initialization writes, the
+    checks and codes of the attribute, of adding, shutting down and
+    removing a workload, of the ready count, the idle SPU request, the
+    priorities and the workload flag, a workload's unique id),
+    `Modules/cellSpursSpu.cpp` (the kernel's selection of a workload and
+    its weights, the poll, a policy module's registers at entry, the
+    system service's work on a workload that shuts down). RPCS3 has no
+    body for `cellSpursGetWorkloadInfo` and
+    `cellSpursSetExceptionEventHandler`: the first fills the structure's
+    fields from the workload's values of the same names, the second keeps
+    the handler where the CellSpurs layout's comment puts it; their checks
+    are those of the neighbouring functions *(unverified)*. That a joined
+    taskset or job chain gives its workload id back is *(unverified)*.
   * SPURS event flags (src/sys/ps3/lv2/spurs.lisp): `Modules/cellSpurs.h`,
     `Modules/cellSpurs.cpp` (the CellSpursEventFlag layout, its checks, the
     attach's queue and SPU port, a PPU waiter's mask, slot and pending

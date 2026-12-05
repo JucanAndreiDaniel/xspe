@@ -1,0 +1,71 @@
+ok instance of 3 SPUs
+ok its CellSpurs: SPUs, 16 ids free, no flag receiver, the flag not set, every SPU idle
+ok attribute at 0
+ok attribute not aligned
+ok no policy module
+ok policy module not aligned
+ok minimum contention 0
+ok a priority of 16
+ok attribute: module, size, argument, priorities, contention 1 to 2
+ok name of no attribute
+ok name
+ok add with no attribute
+ok add with no place for the id
+ok add to an instance not aligned
+ok add to no instance
+ok attribute revision 2
+ok workload 0
+ok its CellSpurs: runnable, enabled, module, argument, size, unique id 0, priorities, contention 1 to 2, names
+ok nothing ready: no SPU of the pool taken
+ok ready count of workload 16
+ok ready count 256
+ok ready count of a workload not added
+ok ready count of no instance
+ok ready count 1
+ok the module ran once on SPU 0: sequence 1, workload 0, poll status ready count, SPU 0
+ok it took the ready count and left: contention 0, the SPU parked, idle again
+ok 8 idle SPUs asked for
+ok idle SPUs for a workload not added
+ok 7 idle SPUs asked for
+ok ready count 1 with idle SPUs asked for: SPUs 0 and 1 enter (2 at most), not SPU 2 (priority 0)
+ok both ran: SPU 0 by the ready count, SPU 1 as an idle SPU
+ok priorities set
+ok a priority of 16 set
+ok priorities of a workload not added
+ok now only SPU 2 runs it
+ok workload A, priority 8
+ok workload B, priority 2 (served first), the module at another address
+ok workload C, with A's module
+ok unique ids: A 0, B 1, C A's
+ok B ran before A
+ok A polls: still in it, nothing about to switch
+ok B ready: A's next poll names it, the SPU is about to switch to it
+ok the poll gave B and its status; A left; B ran and left; A, still ready, is entered again
+ok A not ready any more: its poll gave the system service, the SPU is parked
+ok the flag's address
+ok C gives the flag up before it has it
+ok C receives the flag
+ok B asks for it too
+ok the flag woke C: poll status flag; the flag is not set again
+ok C gives the flag up
+ok info to 0
+ok the instance's info: 3 SPUs, priorities 100 and 2, no exit without work, first version, handler threads none
+ok info of a workload not added
+ok B's info: argument, priorities, module and size, contention 0 of 1 to 1, ready count
+ok B's exception handler kept
+ok B removed while it can run
+ok shutdown of a workload not added
+ok B shut down, on no SPU: removable at once
+ok a ready count for it
+ok the wait ends at once
+ok a second wait
+ok B removed: its id free
+ok A shut down while on the SPU: shutting down, active on SPU 0, the system service asked for there
+ok A removed while it shuts down
+ok its poll gave the system service; it left; removable
+ok a taskset takes the free id 1; its workload: the firmware's taskset module
+ok the kernel does not enter a taskset's module
+ok 13 more workloads
+ok a 17th
+ok finalize: the kernel's SPU back in the pool
+[exit 0]

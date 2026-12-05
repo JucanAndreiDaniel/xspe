@@ -46,6 +46,7 @@
 (defconstant spu-owner-spurs 1)          ; a SPURS task (spurs.lisp)
 (defconstant spu-owner-job 2)            ; a job of a SPURS job chain (spursjob.lisp)
 (defconstant spu-owner-thread 3)         ; a thread of an SPU thread group (sputhr.lisp)
+(defconstant spu-owner-wkl 4)            ; a SPURS instance's SPU, in a game's policy module (spurswkl.lisp)
 
 (declaim (type (simple-array isa.spu:spu (8)) *spu*)
          (type (simple-array (unsigned-byte 8) (8)) *spu-state* *spu-owner*)
@@ -308,13 +309,15 @@
   (cond ((= (aref *spu-owner* slot) spu-owner-spurs) (spurs-spu-stop slot halted))
         ((= (aref *spu-owner* slot) spu-owner-job) (jc-spu-stop slot halted))
         ((= (aref *spu-owner* slot) spu-owner-thread) (sputhr-spu-stop slot halted))
+        ((= (aref *spu-owner* slot) spu-owner-wkl) (wkl-spu-stop slot halted))
         (t nil)))
 
 (defun spu-owner-events (slot)
   "what SLOT's SPU wrote for its owner to see (the SPU events of a SPURS task or job)"
   (declare (type (unsigned-byte 32) slot))
   (when (/= (aref *spu-state* slot) spu-free)
-    (cond ((or (= (aref *spu-owner* slot) spu-owner-spurs) (= (aref *spu-owner* slot) spu-owner-job))
+    (cond ((or (= (aref *spu-owner* slot) spu-owner-spurs) (= (aref *spu-owner* slot) spu-owner-job)
+               (= (aref *spu-owner* slot) spu-owner-wkl))
            (spurs-spu-events slot))
           ((= (aref *spu-owner* slot) spu-owner-thread) (sputhr-spu-events slot)))))
 
