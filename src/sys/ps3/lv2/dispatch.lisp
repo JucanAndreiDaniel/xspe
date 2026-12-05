@@ -59,7 +59,8 @@
        (otherwise ,(funcall unknown "?")))))
 
 (defmacro define-hle-dispatch ()
-  (let ((fns (hle-fn-list)) (mods (hle-module-list)))
+  (let* ((fns (hle-fn-list)) (mods (hle-module-list))
+         (weak (remove-if-not #'hfn-weak fns)) (nweak (max 1 (length weak))))
     `(progn
        (defconstant hle-function-count ,(length fns))
        ;; what the trap indices of this build's thunks mean (nid.lisp, hle-list-hash)
@@ -76,19 +77,70 @@
        (defparameter *hle-calls* (make-array ,(max 1 (length fns)) :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *lv2-calls* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 
+       ;; the functions that have a path without the machine lock ((:lock :weak), abi.lisp), run without it
+       ;; (hle-call-weak): the calls of each by thread slot, counted by the thread itself, and those of them
+       ;; that took the lock on the way
+       (defconstant hle-weak-count ,(length weak))
+       (declaim (type (simple-array (unsigned-byte 64) (,(* 64 nweak))) *hle-weak-calls* *hle-weak-locked*))
+       (defparameter *hle-weak-calls* (make-array ,(* 64 nweak) :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *hle-weak-locked* (make-array ,(* 64 nweak) :element-type '(unsigned-byte 64) :initial-element 0))
+       (weak-globals :own *hle-weak-calls* *hle-weak-locked*)
+
        (defun hle-calls-reset ()
          (dotimes (i ,(max 1 (length fns))) (setf (aref *hle-calls* i) 0))
+         (dotimes (i ,(* 64 nweak)) (setf (aref *hle-weak-calls* i) 0 (aref *hle-weak-locked* i) 0))
          (dotimes (i 1024) (setf (aref *lv2-calls* i) 0)))
+
+       (defun hle-weak-sum (calls j)
+         "the count of weak function J over every thread slot, from CALLS"
+         (declare (type (simple-array (unsigned-byte 64) (,(* 64 nweak))) calls) (type (unsigned-byte 32) j))
+         (let ((n 0))
+           (declare (type (unsigned-byte 64) n))
+           (dotimes (slot 64 n)
+             (setq n (wrap 64 (+ n (aref calls (+ (* slot ,nweak) j))))))))
+
+       (defun hle-call-weak (cpu index slot)
+         "thread SLOT, without the machine lock, is at the trap of function INDEX: run it when it has a
+          path without the lock -> T; NIL, nothing run, for any other function"
+         (declare (type ppu cpu) (type (unsigned-byte 32) index slot) (ignorable cpu slot))
+         (case index
+           ,@(loop for f in weak for j from 0
+                   collect `(,(hfn-index f)
+                             (setf (aref *hle-weak-calls* (+ (* slot ,nweak) ,j))
+                                   (wrap 64 (+ (aref *hle-weak-calls* (+ (* slot ,nweak) ,j)) 1)))
+                             (,(hfn-sym f) cpu)
+                             (when (sched-weak-held-p slot)
+                               (setf (aref *hle-weak-locked* (+ (* slot ,nweak) ,j))
+                                     (wrap 64 (+ (aref *hle-weak-locked* (+ (* slot ,nweak) ,j)) 1))))
+                             t))
+           (otherwise nil)))
 
        (defun hle-write-calls (least)
          "print every HLE function and syscall called at least LEAST times, with its count"
          (declare (type (unsigned-byte 64) least))
          ,@(mapcar (lambda (f)
-                     `(let ((n (aref *hle-calls* ,(hfn-index f))))
-                        (when (and (> n 0) (>= n least))
-                          (host-write-string "calls ")
-                          (host-write-udec n)
-                          (host-write-string ,(format nil " ~A::~A~%" (hfn-module f) (hfn-name f))))))
+                     (if (hfn-weak f)
+                         ;; weak: done without the machine lock; strong: took it, on the way or before the call
+                         (let ((j (position f weak)))
+                           `(let* ((under (aref *hle-calls* ,(hfn-index f)))
+                                   (without (hle-weak-sum *hle-weak-calls* ,j))
+                                   (took (hle-weak-sum *hle-weak-locked* ,j))
+                                   (n (wrap 64 (+ under without))))
+                              (declare (type (unsigned-byte 64) under without took n))
+                              (when (and (> n 0) (>= n least))
+                                (host-write-string "calls ")
+                                (host-write-udec n)
+                                (host-write-string ,(format nil " ~A::~A (weak " (hfn-module f) (hfn-name f)))
+                                (host-write-udec (- without took))
+                                (host-write-string " strong ")
+                                (host-write-udec (wrap 64 (+ under took)))
+                                (host-write-string ")")
+                                (host-newline))))
+                         `(let ((n (aref *hle-calls* ,(hfn-index f))))
+                            (when (and (> n 0) (>= n least))
+                              (host-write-string "calls ")
+                              (host-write-udec n)
+                              (host-write-string ,(format nil " ~A::~A~%" (hfn-module f) (hfn-name f)))))))
                    fns)
          (dotimes (i 1024)
            (let ((n (aref *lv2-calls* i)))
@@ -175,7 +227,7 @@
 ;; (the list itself is checked: hle-state-after-load).
 (defmacro define-lv2-state (&key variables)
   `(define-machine-state :packages (:sys.ps3.lv2) :variables ,variables
-                         :except (*hle-calls* *lv2-calls* *hle-table-kept*)))
+                         :except (*hle-calls* *lv2-calls* *hle-weak-calls* *hle-weak-locked* *hle-table-kept*)))
 
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"

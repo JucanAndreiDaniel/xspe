@@ -138,6 +138,10 @@
 (defun ppu-thread-current-id ()
   (ppu-thread-id *thr-current*))
 
+(defun ppu-thread-self-id ()
+  "the id of the calling thread, for a function that may run without the machine lock ((:lock :weak))"
+  (ppu-thread-id (sched-self)))
+
 (defun thread-name-address (slot)
   "the 32-byte name buffer of SLOT (allocated with the first thread)"
   (declare (type (unsigned-byte 32) slot))

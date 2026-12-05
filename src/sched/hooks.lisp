@@ -12,6 +12,16 @@
 ;;;;   (os-call slot)             run that call -> 0, or a SCHED-STOP- code
 ;;;;                              that ends the run. In the host mode the
 ;;;;                              caller holds the machine lock.
+;;;;   (os-call-weak slot)        the host mode, a build with the weak-locks
+;;;;                              switch, the machine lock NOT held: when the
+;;;;                              call the thread is at has a path that needs
+;;;;                              no lock, run the call -> what os-call
+;;;;                              returns; else nothing, -> OS-CALL-NOT-WEAK.
+;;;;                              It runs inside a weak section
+;;;;                              (src/core/lock.lisp): ctil checks that what
+;;;;                              it reaches touches nothing the lock guards
+;;;;                              outside a STRONGLY, which takes the lock
+;;;;                              for the rest of the call.
 ;;;;   (os-step slot max)         run guest code, at least one instruction and
 ;;;;                              at most MAX, none of them a call -> how many.
 ;;;;                              In the host mode no lock is held: it reads
@@ -62,7 +72,7 @@
 
 (in-package :sched)
 
-(declaim (notinline os-setup os-call-p os-call os-step os-fault-p os-set-result os-timeout os-pick os-tick
+(declaim (notinline os-setup os-call-p os-call os-call-weak os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end
                     os-stall-dump))
@@ -70,6 +80,8 @@
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) 0)
+(defconstant os-call-not-weak #x100)       ; os-call-weak ran nothing: the call takes the machine lock
+(defun os-call-weak (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) os-call-not-weak)
 (defun os-step (slot max)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max) (ignorable slot max))
   1)

@@ -75,6 +75,16 @@
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
 
+;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
+;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
+;; the lock on the way (STRONGLY) and holds it; and what that call returned for the run (a SCHED-STOP- code, or 0)
+(declaim (type (simple-array (unsigned-byte 8) (64)) *thr-weak* *thr-weak-stop*))
+(defparameter *thr-weak* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-weak-stop* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(weak-globals :own *thr-weak* *thr-weak-stop*)
+;; the mode of a run is set before its boot
+(weak-globals :frozen *sched-host*)
+
 (defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-wait* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -172,7 +182,8 @@
 ;; run loop's controls, which each run sets again, and the reference's clock.
 (defmacro define-machine-state (&key packages variables except)
   `(define-state :packages (,@packages :sched) :variables ,variables
-                 :except (,@except *sched-host* *thr-host* *unit-host* *unit-running* *unit-parked*
+                 :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *unit-host* *unit-running*
+                          *unit-parked*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *clock-host0*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
                           *ref-sched-usec*)))

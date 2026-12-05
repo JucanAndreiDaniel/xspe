@@ -1,0 +1,9 @@
+rounds a thread 00001388
+count 00013880
+stop 6 threads 4
+workers done 00000003
+lwcond destroy 00000000
+lwmutex destroy 00000000
+owner FFFFFFFE
+waiter 00000000
+calls done without the machine lock 00000001

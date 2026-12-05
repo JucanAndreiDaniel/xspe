@@ -468,6 +468,43 @@ add_test(NAME lower_sched_host
         "-DMEMBERS_OK=by SPU 1 pc [0-9A-F]+: [0-9A-F]+ -> (5A0000)?01$|by SPU 2 pc [0-9A-F]+: [0-9A-F]+ -> (5A0000)?02$"
         -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_sched_host PROPERTIES LABELS golden TIMEOUT 300)
+# the same on host threads in a build that weakens the machine lock (the weak-locks switch, src/core/lock.lisp):
+# the uncontended lwmutex calls of program A run without it. The same golden file.
+add_test(NAME lower_sched_weak
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spuhost.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/sputhrprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/schedhost.lisp"
+        -DNAME=sched_weak -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_sched_host.out ${xspe_golden_args}
+        "-DMEMBERS=^watch: 0004023" -DMEMBERS_COUNT=2
+        "-DMEMBERS_OK=by SPU 1 pc [0-9A-F]+: [0-9A-F]+ -> (5A0000)?01$|by SPU 2 pc [0-9A-F]+: [0-9A-F]+ -> (5A0000)?02$"
+        -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_sched_weak PROPERTIES LABELS golden TIMEOUT 300)
+# one lwmutex, four threads, four adds a round under it (tests/sys/ps3/lv2/lwmprg.lisp): none lost on the
+# deterministic scheduler, on host threads under the machine lock, and on host threads without it for the
+# uncontended calls (the weak-locks switch)
+set(xspe_lwm_test HOSTFILE;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lwmprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/lwmutex.lisp)
+foreach(v "" host weak)
+    set(lwm_inputs ${xspe_lwm_test})
+    if(v STREQUAL "")
+        list(REMOVE_ITEM lwm_inputs HOSTFILE)
+        set(lwm_name lwmutex)
+    else()
+        if(v STREQUAL "host")
+            set(lwm_model hostmode)
+        else()
+            set(lwm_model hostweak)
+        endif()
+        list(TRANSFORM lwm_inputs REPLACE "^HOSTFILE$" ${CMAKE_CURRENT_SOURCE_DIR}/sched/${lwm_model}.lisp)
+        set(lwm_name lwmutex_${v})
+    endif()
+    add_test(NAME lower_${lwm_name}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${XSPE_CORE};${lwm_inputs}" -DNAME=${lwm_name}
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${lwm_name}.out ${xspe_golden_args}
+            -P ${xspe_tests}/lowcmp.cmake)
+    set_tests_properties(lower_${lwm_name} PROPERTIES LABELS golden TIMEOUT 300)
+endforeach()
 # sched-stop-world: a fourth SPU stops the world 50 times while program F runs
 add_test(NAME lower_stop_world
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

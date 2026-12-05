@@ -159,23 +159,36 @@
            (hle-set-result ,cpu ,type ,v)
            (setq *hle-retry* 0)))))
 
+;; (:lock :weak) among a DEFHLE's options: the function has a path that needs
+;; no machine lock, as on the console it does not enter the kernel there (an
+;; uncontended sys_lwmutex_lock). Its one body runs without the lock where
+;; the build weakens it (the weak-locks switch; sched.lisp, os-call-weak) and
+;; takes it where it reaches a (strongly (machine) ...); ctil checks the rest
+;; (src/core/lock.lisp). Such a function never asks to be called again
+;; (HLE-RETRY): *HLE-RETRY* is the lock's. A DEFLV2 refuses the option: a
+;; syscall is the kernel, always under the lock.
 (defmacro defhle (module name params &body body)
   (multiple-value-bind (opts body) (hle-split-options body)
     (let* ((ret (getf opts :returns 's32))
            (nid (or (getf opts :nid) (compute-nid name)))
+           (weak (hle-lock-option (format nil "DEFHLE ~A::~A" module name) opts))
            (info (register-hle module name nid nil))
            (sym (hfn-sym info))
            (bsym (hle-symbol "HLE" module name "BODY"))
            (call `(,bsym cpu ,@(hle-arg-forms params nil))))
       (hle-type-kind ret)
+      (setf (hfn-weak info) weak)
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
-           (register-hle ,module ,name ,nid nil))
+           (setf (hfn-weak (register-hle ,module ,name ,nid nil)) ,weak))
          ,(hle-body-defun bsym params body)
          (defun ,sym (cpu)
            (declare (type ppu cpu))
            (hle-return cpu)
-           ,(if (eq ret 'void) `(progn ,call (setq *hle-retry* 0)) `(hle-store-result cpu ,ret ,call))
+           ,(cond ((and weak (eq ret 'void)) call)
+                  (weak `(hle-set-result cpu ,ret ,call))
+                  ((eq ret 'void) `(progn ,call (setq *hle-retry* 0)))
+                  (t `(hle-store-result cpu ,ret ,call)))
            nil)
          ',sym))))
 
@@ -189,6 +202,9 @@
 
 (defmacro deflv2 (number name params &body body)
   (multiple-value-bind (opts body) (hle-split-options body)
+    (when (hle-lock-option (format nil "DEFLV2 ~D ~A" number name) opts)
+      (error "DEFLV2 ~D ~A: (:lock :weak) is for a DEFHLE; a syscall is the kernel, always under the machine lock"
+             number name))
     (let* ((ret (getf opts :returns 's32))
            (sym (lv2-sym (register-lv2 number name nil)))
            (bsym (hle-symbol "LV2" name "BODY"))

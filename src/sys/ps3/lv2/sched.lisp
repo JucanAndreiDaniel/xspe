@@ -109,6 +109,10 @@
 (defconstant no-call #xFFFFFFFF)
 (declaim (type (simple-array (unsigned-byte 32) (64)) *thr-last-call*))
 (defparameter *thr-last-call* (make-array 64 :element-type '(unsigned-byte 32) :initial-element no-call))
+;; what a call without the machine lock (os-call-weak) may touch: the thread's own registers and last call,
+;; and the watch, set before the run
+(weak-globals :own *thr-cpu* *thr-last-call*)
+(weak-globals :frozen *watch-len*)
 
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
@@ -147,6 +151,29 @@
     (cond ((= *hle-stop* hle-stop-thread) (setq *hle-stop* hle-stop-none))
           ((= *hle-stop* hle-stop-process) (setq stop sched-stop-exit)))
     stop))
+
+(defun os-call-weak (slot)
+  "thread SLOT, on its host thread without the machine lock, is at a call:
+   when it is the trap of a function with a path that needs no lock
+   ((:lock :weak), abi.lisp), run it -> 0, or the SCHED-STOP- code that ends
+   the run; any other call, and every call while a watch is set (its check
+   reads each call's writes under the lock) -> OS-CALL-NOT-WEAK, nothing run.
+   What os-call does after a call it does here once the call holds the lock;
+   a call that never took it stopped nothing"
+  (declare (type (unsigned-byte 32) slot))
+  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (k (hle-trap-index (mem-read 32 pc))))
+    (cond ((or (< k 0) (/= *watch-len* 0)) os-call-not-weak)
+          (t (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
+             (cond ((hle-call-weak cpu (logand k #x3FFFFFF) slot)
+                    (setf (aref *thr-last-call* slot) (logior #x80000000 (logand k #x7FFFFFFF))
+                          (ppu-pc cpu) (ppu-npc cpu))
+                    (if (sched-weak-held-p slot)
+                        (strongly (machine)
+                          (cond ((= *hle-stop* hle-stop-thread) (setq *hle-stop* hle-stop-none) 0)
+                                ((= *hle-stop* hle-stop-process) sched-stop-exit)
+                                (t 0)))
+                        0))
+                   (t os-call-not-weak))))))
 
 (defun os-step (slot max)
   "run ordinary instructions of thread SLOT, at most MAX -> how many"

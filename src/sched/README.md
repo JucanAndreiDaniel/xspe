@@ -12,7 +12,7 @@ not an area of `src/files.cmake`: each system that uses it includes
 | `package.lisp` | `SCHED` |
 | `hosts.lisp` | the host interfaces of the host mode: host threads, the machine lock, waits, the monotonic clock |
 | `table.lisp` | the thread table (state, priority, core and core mask, the wait record), the virtual clock |
-| `hooks.lisp` | the `os-` hooks, a system's policy: the registers of a new thread, its calls, its guest code, the pick, the timeouts, the platform |
+| `hooks.lisp` | the `os-` hooks, a system's policy: the registers of a new thread, its calls (and those that need no machine lock), its guest code, the pick, the timeouts, the platform |
 | `wait.lisp` | blocking and waking in the futex form; the waiter of an object in FIFO or priority order |
 | `run.lisp` | the slice and the deterministic loop, `sched-loop` |
 | `host.lisp` | the host mode: a host thread for each guest thread, the loop on the binary's main thread |
@@ -62,6 +62,24 @@ switch has the deterministic scheduler alone.
   a putllc's compare and its copy (then it is lost). Priorities and core masks do not choose who runs: the
   host's scheduler does. The references have no threads, so only lowered
   programs check this mode (`lower_sched_host`, `lower_horizon_kernel_host`).
+
+### Calls without the machine lock
+
+In an hle build (the `weak-locks` switch, docs/design.md "Build switches")
+the machine lock is weakened, as ctil understands it (`src/core/lock.lisp`,
+docs/ctil.md "Weak sections"). A guest thread that reaches a call first
+asks the system for it without the lock (`os-call-weak`, in
+`sched-host-weak`): a call whose function on the console does not enter the
+kernel when nothing contends (LV2's `sys_lwmutex_lock`, `(:lock :weak)` in
+`src/sys/ps3/lv2/abi.lisp`) runs there, changing guest memory by
+compare-and-swap, and the thread goes on in its guest code. Where the call
+needs the kernel (to sleep, to hand a mutex over) its code says
+`(strongly (machine) ...)`, which takes the lock (`sched-strengthen`); the
+thread then holds it as after any call. ctil refuses a build in which the
+code before a `strongly` touches what the lock guards. The calling thread
+is `(sched-self)` there: `*thr-current*` is the lock holder's. A call that
+has no such path, every call of an mle or lle build, and the deterministic
+mode run as before.
 
 Not done: save states in the host mode (the threads are not stopped at an
 instruction boundary for them).

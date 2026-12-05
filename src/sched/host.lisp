@@ -23,6 +23,14 @@
 ;;;;     the SPU's putllc (spu-cas). A plain store of another thread takes no
 ;;;;     stripe: it can still fall between a putllc's compare and its copy.
 ;;;;
+;;;;   * Where the build weakens the machine lock (the weak-locks switch,
+;;;;     src/core/lock.lisp: an hle build), a call that has a path needing no
+;;;;     lock runs before the thread takes it (sched-host-weak, os-call-weak):
+;;;;     the uncontended lock of a guest mutex, as on the console, where it
+;;;;     does not enter the kernel. The call takes the lock itself where it
+;;;;     reaches a STRONGLY (sched-strengthen), and the thread then goes on
+;;;;     as after any call.
+;;;;
 ;;;; The units (table.lisp, the PS3's SPUs) run each on a host thread too
 ;;;; (sched-host-unit), as the guest threads do: their code without the
 ;;;; lock, what they do around it (their calls to the system, the state they
@@ -139,13 +147,76 @@
     (host-sched-unlock))
   nil)
 
+(defmacro sched-weak-held-p (slot)
+  "T when thread SLOT is in a call that began without the machine lock and
+   took it on the way; NIL, a constant, in a build that does not weaken it"
+  (if (build-has :weak-locks) `(= (aref *thr-weak* ,slot) 2) nil))
+
+(defun sched-self ()
+  "the slot of the guest thread a call is for, where the machine lock may not
+   be held: on host threads the who of the calling host thread when it is a
+   guest thread's (*THR-CURRENT* is the lock holder's). Any other caller (the
+   run loop's thread before the threads start, a unit's) holds the lock, and
+   the deterministic scheduler has none: *THR-CURRENT*"
+  (let ((me (if (sched-host-mode-p) (host-sched-self) thread-max)))
+    (declare (type (unsigned-byte 32) me))
+    (if (< me thread-max)
+        me
+        (strongly (machine) *thr-current*))))
+
+(defun sched-strengthen ()
+  "the machine lock's upgrade (STRONGLY): a guest thread in a call that began
+   without the lock takes it, and holds it as one back from its guest code
+   does; anyone else holds it already, or runs where there is none"
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type (unsigned-byte 32) me))
+      (when (and (< me thread-max) (= (aref *thr-weak* me) 1))
+        (host-sched-lock)
+        (sched-host-relocked)
+        (setf (aref *thr-weak* me) 2)
+        (setq *thr-current* me))))
+  nil)
+
+(defun sched-host-weak (slot left)
+  "the calls thread SLOT is at that have a path needing no machine lock, run
+   without it, at most LEFT of them -> how many ran. It ends at guest code,
+   at a call that has no such path (nothing of it ran), or after a call
+   that took the lock (STRONGLY): *THR-WEAK* of SLOT is then 2, and what the
+   call returned for the run is in *THR-WEAK-STOP*"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) left))
+  (let ((n 0))
+    (declare (type (unsigned-byte 64) n))
+    (loop
+      (when (or (>= n left) (os-fault-p slot) (not (os-call-p slot))) (return))
+      (setf (aref *thr-weak* slot) 1)
+      (let ((r (weak-section (machine) (os-call-weak slot) os-call-not-weak)))
+        (declare (type (unsigned-byte 16) r))
+        (when (= r os-call-not-weak)
+          (setf (aref *thr-weak* slot) 0)
+          (return))
+        (setq n (+ n 1))
+        ;; a call that ends the run does so with the lock
+        (unless (= r 0) (sched-strengthen))
+        (when (= (aref *thr-weak* slot) 2)
+          (setf (aref *thr-weak-stop* slot) (ldb (byte 8 0) r))
+          (return))
+        (setf (aref *thr-weak* slot) 0)))
+    n))
+
 (defun sched-host-run (slot)
   "run guest code of SLOT, the lock not held, until a call, a fault or a
-   quantum -> the instructions run"
+   quantum -> the instructions run. Where the build weakens the lock, the
+   calls that need none run here too, each counted as an instruction; the
+   run then also ends after a call that took the lock (sched-weak-held-p)"
   (declare (type (unsigned-byte 32) slot))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
     (loop
+      (build-case
+        (:weak-locks
+         (setq n (+ n (sched-host-weak slot (if (< n *sched-quantum*) (- *sched-quantum* n) 0))))
+         (when (sched-weak-held-p slot) (return))))
       (when (or (>= n *sched-quantum*) (os-call-p slot) (os-fault-p slot)) (return))
       (setq n (+ n (os-step slot (- *sched-quantum* n)))))
     n))
@@ -174,11 +245,19 @@
          (setq *sched-unlocked* (+ *sched-unlocked* 1))
          (host-sched-unlock)
          (let ((n (sched-host-run slot)))
-           (host-sched-lock)
-           (sched-host-relocked)
+           ;; a call that began without the lock and took it holds it already
+           (unless (sched-weak-held-p slot)
+             (host-sched-lock)
+             (sched-host-relocked))
            (setq *thr-current* slot *sched-switch* 0
                  *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n))))
-         (cond ((os-fault-p slot) (sched-host-stop sched-stop-exception))
+         (cond ((sched-weak-held-p slot)
+                ;; that call is done (sched-host-weak counted it): what follows any call
+                (setf (aref *thr-weak* slot) 0)
+                (unless (= (aref *thr-weak-stop* slot) 0) (sched-host-stop (aref *thr-weak-stop* slot)))
+                (sched-host-spawn)
+                (when (os-exit-p) (host-sched-signal thread-max)))
+               ((os-fault-p slot) (sched-host-stop sched-stop-exception))
                ((os-call-p slot)
                 (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
                 (let ((r (os-call slot)))

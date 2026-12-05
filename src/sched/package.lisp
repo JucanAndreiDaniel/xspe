@@ -23,7 +23,7 @@
     #:clock-advance-to #:clock-skip #:clock-deadline #:define-machine-state
     #:clock-reset
     ;; the hooks a system defines again (hooks.lisp)
-    #:os-setup #:os-call-p #:os-call #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
+    #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
     #:os-unit-end
@@ -39,4 +39,6 @@
     #:sched-loop #:sched-host-mode-p #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
     #:sched-resume-world
     ;; the host's threads (hosts.lisp)
-    #:host-sched-usec #:host-sched-lock #:host-sched-unlock))
+    #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self
+    ;; calls without the machine lock (host.lisp)
+    #:sched-weak-held-p #:sched-self #:*thr-weak*))

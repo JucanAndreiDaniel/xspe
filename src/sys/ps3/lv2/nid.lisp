@@ -28,7 +28,7 @@
     name index (fns nil))
 
   (defstruct (hle-fn-info (:conc-name hfn-))
-    module name nid index sym todo)
+    module name nid index sym todo (weak nil))
 
   (defstruct (lv2-info (:conc-name lv2-))
     number name sym todo)
@@ -93,6 +93,14 @@
             (push f *hle-fns*)
             (push f (hmod-fns m))
             f))))
+
+  (defun hle-lock-option (who opts)
+    "the :lock option of a definition's OPTS -> T for :weak (the function has
+     a path that runs without the machine lock), NIL for :strong or none"
+    (let ((lock (getf opts :lock :strong)))
+      (unless (member lock '(:weak :strong))
+        (error "~A: (:lock ~S) is neither :weak nor :strong" who lock))
+      (eq lock :weak)))
 
   (defun register-lv2 (number name todo)
     (let ((old (find number *lv2-syscalls* :key #'lv2-number))

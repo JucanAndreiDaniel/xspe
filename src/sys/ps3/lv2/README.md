@@ -78,6 +78,19 @@ Call another body with `(call-hle "mod" "name" cpu args...)` /
 `guest-ref`, `guest-set`, `guest-offset`, `guest-sizeof`. Add the file to
 `files.cmake` (before `dispatch.lisp`) and a check to `tests/sys/ps3/lv2/`.
 
+`(:lock :weak)` among a `defhle`'s options: the function, on the console,
+does not enter the kernel when nothing contends, so here its one body runs
+without the machine lock on host threads (an hle build; src/sched/README.md,
+"Calls without the machine lock"). Before a `(strongly (machine) ...)` it
+may read guest memory, change it by compare-and-swap, write fields that a
+compare-and-swap made its thread's own, and use the thread's own registers;
+the thread is `(ppu-thread-self-id)`, never `*thr-current*`; it never asks
+to be called again (`hle-retry`). What needs the kernel (the object table,
+a wait, a wake) goes inside the `strongly`, which checks again what was
+read before it. ctil refuses the build otherwise. `sys_lwmutex_lock`,
+`_trylock`, `_unlock` and `sys_ppu_thread_get_id` are such functions; a
+`deflv2` refuses the option: a syscall is the kernel.
+
 ## Binding imports
 
 Function index k (definition order) has a thunk at `*hle-thunk-base*` + 8k

@@ -132,6 +132,12 @@
 ;;;; uncontended lock never enters the kernel. A contended one waits on the
 ;;;; kernel object named by sleep_queue, counted in the waiter field; the
 ;;;; last unlock hands the lwmutex to the first waiter (LWMUTEX-PASS).
+;;;;
+;;;; So lock, trylock and unlock are (:lock :weak) (abi.lisp): on host threads,
+;;;; in a build that weakens the machine lock, they run without it, changing
+;;;; owner and waiter by compare-and-swap (sync.lisp, lwmutex-swap), and take
+;;;; it (STRONGLY) only to sleep or to hand the lwmutex over. The calling
+;;;; thread is PPU-THREAD-SELF-ID there, not *THR-CURRENT*, the lock holder's.
 
 (defhle "sysPrxForUser" "sys_lwmutex_create" ((lwmutex u32) (attr u32))
   (let ((recursive (guest-ref sys-lwmutex-attribute recursive attr))
@@ -151,54 +157,69 @@
                (guest-set sys-lwmutex recursive-count lwmutex 0))
              r)))))
 
+(defun lwmutex-take-held (lwmutex owner tid)
+  "thread TID asks for the lwmutex that OWNER holds -> CELL_OK when it is the
+   owner and may lock again, CELL_EBUSY when another thread holds it, else an error"
+  (declare (type (unsigned-byte 32) lwmutex owner tid))
+  (cond ((= owner tid)
+         (let ((count (guest-ref sys-lwmutex recursive-count lwmutex)))
+           (cond ((not (logtest (guest-ref sys-lwmutex attribute lwmutex) sys_sync_recursive))
+                  cell_edeadlk)
+                 ((= count #xFFFFFFFF) cell_ekresource)
+                 (t (guest-set sys-lwmutex recursive-count lwmutex (+ count 1)) cell_ok))))
+        ((= owner lwmutex-dead) cell_einval)
+        (t cell_ebusy)))
+
 (defun lwmutex-take (cpu lwmutex)
   "-> CELL_OK when taken, CELL_EBUSY when another thread holds it, else an error"
   (declare (type ppu cpu) (type (unsigned-byte 32) lwmutex) (ignorable cpu))
-  (let ((tid (ppu-thread-current-id))
-        (owner (guest-ref sys-lwmutex owner lwmutex)))
-    (cond ((= owner lwmutex-free)
-           (guest-set sys-lwmutex owner lwmutex tid)
-           (guest-set sys-lwmutex recursive-count lwmutex 1)
-           cell_ok)
-          ((= owner tid)
-           (let ((count (guest-ref sys-lwmutex recursive-count lwmutex)))
-             (cond ((not (logtest (guest-ref sys-lwmutex attribute lwmutex) sys_sync_recursive))
-                    cell_edeadlk)
-                   ((= count #xFFFFFFFF) cell_ekresource)
-                   (t (guest-set sys-lwmutex recursive-count lwmutex (+ count 1)) cell_ok))))
-          ((= owner lwmutex-dead) cell_einval)
-          (t cell_ebusy))))
+  (let ((tid (ppu-thread-self-id)))
+    (loop
+      (let* ((word (mem-read 64 lwmutex)) (owner (lwmutex-word-owner word)))
+        (cond ((/= owner lwmutex-free) (return (lwmutex-take-held lwmutex owner tid)))
+              ((lwmutex-swap lwmutex word (lwmutex-word tid (lwmutex-word-waiter word)))
+               (guest-set sys-lwmutex recursive-count lwmutex 1)
+               (return cell_ok)))))))
 
 (defhle "sysPrxForUser" "sys_lwmutex_lock" ((lwmutex u32) (timeout u64))
+  (:lock :weak)
   (let ((r (lwmutex-take cpu lwmutex)))
     (if (= r cell_ebusy)
         ;; sleep until the owner hands it over (r3 is then CELL_OK) or the timeout
-        (lwmutex-sleep *thr-current* lwmutex timeout 1 cell_ok)
+        (strongly (machine) (lwmutex-sleep *thr-current* lwmutex timeout 1 cell_ok))
         r)))
 
 (defhle "sysPrxForUser" "sys_lwmutex_trylock" ((lwmutex u32))
+  (:lock :weak)
   (lwmutex-take cpu lwmutex))
 
 (defun lwmutex-release (lwmutex)
-  "the owner gives the lwmutex up: to the first waiter, or free"
+  "the owner gives the lwmutex up: free when no waiter is counted, else to
+   the first waiter, which the kernel side finds (LWMUTEX-PASS)"
   (declare (type (unsigned-byte 32) lwmutex))
   (guest-set sys-lwmutex recursive-count lwmutex 0)
-  (if (> (guest-ref sys-lwmutex waiter lwmutex) 0)
-      (lwmutex-pass lwmutex)
-      (guest-set sys-lwmutex owner lwmutex lwmutex-free)))
+  (loop
+    (let ((word (mem-read 64 lwmutex)))
+      (cond ((> (lwmutex-word-waiter word) 0) (strongly (machine) (lwmutex-pass lwmutex)) (return))
+            ((lwmutex-swap lwmutex word (lwmutex-word lwmutex-free 0)) (return))))))
 
 (defhle "sysPrxForUser" "sys_lwmutex_unlock" ((lwmutex u32))
+  (:lock :weak)
   (let ((count (guest-ref sys-lwmutex recursive-count lwmutex)))
-    (cond ((/= (guest-ref sys-lwmutex owner lwmutex) (ppu-thread-current-id)) cell_eperm)
+    (cond ((/= (guest-ref sys-lwmutex owner lwmutex) (ppu-thread-self-id)) cell_eperm)
           ((> count 1) (guest-set sys-lwmutex recursive-count lwmutex (- count 1)) cell_ok)
           (t (lwmutex-release lwmutex) cell_ok))))
 
 (defhle "sysPrxForUser" "sys_lwmutex_destroy" ((lwmutex u32))
-  (let ((owner (guest-ref sys-lwmutex owner lwmutex)))
+  (let* ((word (mem-read 64 lwmutex)) (owner (lwmutex-word-owner word))
+         (dead (lwmutex-word lwmutex-dead (lwmutex-word-waiter word))))
+    (declare (type (unsigned-byte 64) dead))
     (cond ((= owner lwmutex-dead) cell_einval)
           ((/= owner lwmutex-free) cell_ebusy)
+          ;; dead first, so that no locker takes it while the kernel object goes
+          ((not (lwmutex-swap lwmutex word dead)) cell_ebusy)
           (t (let ((r (call-lv2 "_sys_lwmutex_destroy" cpu (guest-ref sys-lwmutex sleep-queue lwmutex))))
-               (when (= r cell_ok) (guest-set sys-lwmutex owner lwmutex lwmutex-dead))
+               (unless (= r cell_ok) (lwmutex-swap lwmutex dead word))
                r)))))
 
 ;;; ---- lwcond -------------------------------------------------------------------------
@@ -325,9 +346,10 @@
                   (t (call-lv2 "sys_ppu_thread_start" cpu (mem-read 64 thread-id)))))))))
 
 (defhle "sysPrxForUser" "sys_ppu_thread_get_id" ((thread-id u32))
+  (:lock :weak)
   (if (= thread-id 0)
       cell_efault
-      (progn (mem-write 64 thread-id (ppu-thread-current-id)) cell_ok)))
+      (progn (mem-write 64 thread-id (ppu-thread-self-id)) cell_ok)))
 
 ;; Runs the registered atexit functions, each through a tail call that
 ;; returns to this function's thunk (*THR-ATEXIT* of the thread: 0 on the

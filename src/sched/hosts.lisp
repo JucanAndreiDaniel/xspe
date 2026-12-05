@@ -54,3 +54,12 @@
 
 (defhost host-sched-usec () (unsigned-byte 64)
   (setq *ref-sched-usec* (+ *ref-sched-usec* 1000)))
+
+;; The machine lock is weakenable (src/core/lock.lisp): where the build has
+;; the weak-locks switch, a guest thread runs a call's uncontended path
+;; without it (host.lisp, sched-host-weak), and a STRONGLY there takes it
+;; (sched-strengthen). The clock and the thread's own who need no lock.
+(deflock machine :take host-sched-lock :release host-sched-unlock
+  :waits (host-sched-wait host-sched-signal host-sched-broadcast)
+  :upgrade sched-strengthen :strength :weakenable)
+(lock-free-hosts host-sched-self host-sched-usec)

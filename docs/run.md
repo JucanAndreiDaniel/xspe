@@ -463,7 +463,10 @@ pad already), the rest as usual.
   HLE function and syscall called at least once per million instructions,
   then `slices N pc ADDR thread ID` for the guest addresses where at least
   50 scheduler slices ended. A thread that spins (polling a label,
-  retrying a lock) shows at the top.
+  retrying a lock) shows at the top. A function that has a path without
+  the machine lock (`sys_lwmutex_lock`; src/sched/README.md) says
+  `calls N module::function (weak W strong S)`: W calls done without the
+  lock, S that took it.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 
 ## Each machine's page

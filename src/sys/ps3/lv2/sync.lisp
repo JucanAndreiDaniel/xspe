@@ -124,6 +124,18 @@
 ;;;; for WAIT-LWMUTEX on the kernel object named by the struct's
 ;;;; sleep_queue. The kernel words: A = signalled (an unlock without
 ;;;; waiters, for the raw syscalls), C = the control struct.
+;;;;
+;;;; owner and waiter are the struct's first doubleword, and every change of
+;;;; either is a compare-and-swap of that doubleword (lwmutex-swap): the
+;;;; uncontended lock and unlock of sysPrxForUser run without the machine
+;;;; lock where the build weakens it (prx4user.lisp), beside the code here
+;;;; that holds it. What the swaps keep:
+;;;;   * a locker takes a free lwmutex whatever its waiter count; an unlocker
+;;;;     frees it only with no waiter counted ({owner, 0} -> {free, 0});
+;;;;   * a waiter is counted only under the machine lock, in the hold that
+;;;;     also blocks it, so an unlocker that sees it counted finds it blocked
+;;;;     once it holds the lock itself;
+;;;;   * recursive_count is the owner's alone.
 
 (define-guest-struct sys-lwmutex
   (owner u32) (waiter u32) (attribute u32) (recursive-count u32) (sleep-queue u32) (pad u32))
@@ -152,44 +164,83 @@
           ((> (sched-waiters wait-lwmutex s) 0) cell_ebusy)
           (t (obj-delete s) cell_ok))))
 
+(defmacro lwmutex-word (owner waiter)
+  "the first doubleword of a sys_lwmutex_t with OWNER and WAITER"
+  `(logior (ash ,owner 32) ,waiter))
+(defmacro lwmutex-word-owner (word) `(ldb (byte 32 32) ,word))
+(defmacro lwmutex-word-waiter (word) `(ldb (byte 32 0) ,word))
+
+(defun lwmutex-swap (ctl old new)
+  "the first doubleword of the lwmutex at CTL is OLD: it becomes NEW -> T"
+  (declare (type (unsigned-byte 32) ctl) (type (unsigned-byte 64) old new))
+  (= (mem-cas 64 ctl old new) 1))
+
 (defun lwmutex-waiter-decrement (ctl)
   (declare (type (unsigned-byte 32) ctl))
-  (let ((n (guest-ref sys-lwmutex waiter ctl)))
-    (when (> n 0) (guest-set sys-lwmutex waiter ctl (- n 1)))))
+  (loop
+    (let* ((word (mem-read 64 ctl)) (n (lwmutex-word-waiter word)))
+      (when (or (= n 0) (lwmutex-swap ctl word (lwmutex-word (lwmutex-word-owner word) (- n 1))))
+        (return)))))
 
-(defun lwmutex-grant (w ctl)
-  "the waiter W gets the lwmutex at CTL and wakes"
+(defun lwmutex-granted-word (w word)
+  "the first doubleword WORD of a lwmutex once the waiter W has it: a
+   sysPrxForUser locker (WARG0 1) owns it when it wakes, one waiter fewer
+   counted; a raw _sys_lwmutex_lock caller takes it itself"
+  (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) word))
+  (let ((n (lwmutex-word-waiter word)))
+    (if (= (aref *thr-warg0* w) 1)
+        (lwmutex-word (ppu-thread-id w) (if (> n 0) (- n 1) 0))
+        (lwmutex-word lwmutex-reserved n))))
+
+(defun lwmutex-granted (w ctl)
+  "the waiter W, which has the lwmutex at CTL now, wakes"
   (declare (type (unsigned-byte 32) w ctl))
-  (cond ((= (aref *thr-warg0* w) 1)
-         ;; a sysPrxForUser locker: it owns the lwmutex when it wakes
-         (guest-set sys-lwmutex owner ctl (ppu-thread-id w))
-         (guest-set sys-lwmutex recursive-count ctl (ldb (byte 32 0) (aref *thr-warg1* w)))
-         (lwmutex-waiter-decrement ctl))
-        ;; a raw _sys_lwmutex_lock caller takes it itself
-        (t (guest-set sys-lwmutex owner ctl lwmutex-reserved)))
+  (when (= (aref *thr-warg0* w) 1)
+    (guest-set sys-lwmutex recursive-count ctl (ldb (byte 32 0) (aref *thr-warg1* w))))
   (sched-wake w (ldb (byte 32 0) (aref *thr-warg2* w))))
 
+(defun lwmutex-grant (w ctl)
+  "the waiter W gets the lwmutex at CTL from its owner and wakes"
+  (declare (type (unsigned-byte 32) w ctl))
+  (loop
+    (let ((word (mem-read 64 ctl)))
+      (when (lwmutex-swap ctl word (lwmutex-granted-word w word)) (return))))
+  (lwmutex-granted w ctl))
+
 (defun lwmutex-pass (ctl)
-  "The owner of the lwmutex at CTL unlocks it for the last time: the first
-   waiter gets it, or it is free."
+  "The owner of the lwmutex at CTL unlocks it for the last time, with the
+   machine lock: the first waiter gets it, or it is free."
   (declare (type (unsigned-byte 32) ctl))
   (let* ((s (obj-find (guest-ref sys-lwmutex sleep-queue ctl) obj-lwmutex))
          (w (if (= s obj-max) ppu-thread-max (sched-waiter wait-lwmutex s (aref *obj-proto* s)))))
     (if (< w ppu-thread-max)
         (lwmutex-grant w ctl)
-        (guest-set sys-lwmutex owner ctl lwmutex-free))))
+        (loop
+          (let ((word (mem-read 64 ctl)))
+            (when (lwmutex-swap ctl word (lwmutex-word lwmutex-free (lwmutex-word-waiter word)))
+              (return)))))))
 
 (defun lwmutex-sleep (slot ctl timeout count result)
-  "thread SLOT (a sysPrxForUser locker) waits for the lwmutex at CTL, to
-   own it COUNT times and return RESULT -> CELL_OK, or CELL_ESRCH when the
-   kernel object is gone"
+  "thread SLOT (a sysPrxForUser locker) found the lwmutex at CTL held, and
+   has the machine lock now: it waits, to own it COUNT times and return
+   RESULT, or owns it at once when the owner let it go meanwhile -> what the
+   call returns for now: RESULT when it owns it, CELL_ESRCH when the kernel
+   object is gone, CELL_EINVAL when the lwmutex was destroyed"
   (declare (type (unsigned-byte 32) slot ctl count result) (type (unsigned-byte 64) timeout))
   (let ((s (obj-find (guest-ref sys-lwmutex sleep-queue ctl) obj-lwmutex)))
-    (cond ((= s obj-max) cell_esrch)
-          (t (guest-set sys-lwmutex waiter ctl (wrap 32 (+ (guest-ref sys-lwmutex waiter ctl) 1)))
-             (sched-block slot wait-lwmutex s timeout)
-             (setf (aref *thr-warg0* slot) 1 (aref *thr-warg1* slot) count (aref *thr-warg2* slot) result)
-             cell_ok))))
+    (if (= s obj-max)
+        cell_esrch
+        (loop
+          (let* ((word (mem-read 64 ctl)) (owner (lwmutex-word-owner word)) (n (lwmutex-word-waiter word)))
+            (cond ((= owner lwmutex-dead) (return cell_einval))
+                  ((= owner lwmutex-free)
+                   (when (lwmutex-swap ctl word (lwmutex-word (ppu-thread-id slot) n))
+                     (guest-set sys-lwmutex recursive-count ctl count)
+                     (return result)))
+                  ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (+ n 1))))
+                   (sched-block slot wait-lwmutex s timeout)
+                   (setf (aref *thr-warg0* slot) 1 (aref *thr-warg1* slot) count (aref *thr-warg2* slot) result)
+                   (return cell_ok))))))))
 
 (defun lwmutex-timeout (w)
   (declare (type (unsigned-byte 32) w))
@@ -258,12 +309,18 @@
   (declare (type (unsigned-byte 32) w))
   (let* ((ctl (ldb (byte 32 0) (lwc-lwmutex (aref *thr-wobj* w))))
          (m (obj-find (guest-ref sys-lwmutex sleep-queue ctl) obj-lwmutex)))
-    (cond ((= (guest-ref sys-lwmutex owner ctl) lwmutex-free)
-           (setf (aref *thr-warg0* w) 1)
-           (lwmutex-grant w ctl))
-          ((= m obj-max) (sched-wake w cell_esrch))
-          (t (guest-set sys-lwmutex waiter ctl (wrap 32 (+ (guest-ref sys-lwmutex waiter ctl) 1)))
-             (sched-requeue w wait-lwmutex m)))))
+    (loop
+      (let* ((word (mem-read 64 ctl)) (owner (lwmutex-word-owner word)) (n (lwmutex-word-waiter word)))
+        (cond ((= owner lwmutex-free)
+               ;; free, and a locker without the machine lock may take it first: the swap says
+               (setf (aref *thr-warg0* w) 1)
+               (when (lwmutex-swap ctl word (lwmutex-granted-word w word))
+                 (lwmutex-granted w ctl)
+                 (return)))
+              ((= m obj-max) (sched-wake w cell_esrch) (return))
+              ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (+ n 1))))
+               (sched-requeue w wait-lwmutex m)
+               (return)))))))
 
 (defun lwcond-timeout (w)
   (declare (type (unsigned-byte 32) w))
