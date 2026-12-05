@@ -26,8 +26,8 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
 
 * **Registers** are core's forms inside an instruction (`(reg gpr ra)`,
   `(reg0 gpr ra)`, `(set-reg fpr frt v)`, `(reg cr)`, `(reg-field xer ca)`):
-  the ISA is in scope there. A function outside one (fpu.lisp's FPSCR
-  helpers, a test) wraps its body in `(with-isa (ppu) ...)`.
+  the ISA is in scope there. A function outside one (a test) wraps its
+  body in `(with-isa (ppu) ...)`.
 
 * **64-bit mode.** Results, CR0 and branch targets are 64-bit; effective
   addresses are 64-bit (`ea`) and memory takes them modulo 2^32.
@@ -71,7 +71,16 @@ output against `tests/golden/`; ECL under `XSPE_ECL_ORACLE`).
   results, the VX* kinds, FR, single precision through round to odd.
 * **FPSCR** is exact with exceptions disabled: VX*, OX, UX (tiny before
   rounding and inexact), ZX, XX, FR, FI, FPRF, FX/VX/FEX summaries; NaN
-  results per Book I (first NaN of A, B, C, quieted).
+  results per Book I (first NaN of A, B, C, quieted). An hle build computes
+  the values only (docs/design.md, the HLE row): what an arithmetic
+  instruction, a conversion or a compare records there is left out
+  (`fp-flags`), the bits stay as mtfsf, mtfsfi, mtfsb0, mtfsb1 and mcrfs
+  put them, and RN and the enables are state in every build. Rc = 1 then
+  copies those bits as they stand (`ppu_fpu_hle`, `ppu_fpsum_hle`).
+* **The float arithmetic is macros** over an instruction's operands, not
+  functions, so that instruction selection reads what the instruction
+  writes as one expression of the core primitives (symexec reads no
+  function of this package).
 * **VMX floats**: round to nearest, no flags, NJ flushes denormal operands
   and results to zero of the same sign (`fdaz`, `fftz`), NaN = first NaN of
   vA, vB, vC quieted, invalid -> 0x7FC00000. SAT is sticky in VSCR.

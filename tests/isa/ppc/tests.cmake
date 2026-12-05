@@ -8,6 +8,15 @@ xspe_eval_test(ppu_flow ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/
 ctil_golden(ppu_flow_cas --eval ${XSPE_GOLDEN_DIR}/ppu_flow.out
     ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/flow.lisp)
 xspe_eval_test(ppu_fpu ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/fpu.lisp)
+# The same cases in an hle build (the build model first): the values of ppu_fpu, the FPSCR as
+# the moves left it (src/isa/ppc/fpu.lisp's fp-flags)
+set(ppu_hle ${PPU_T}/../spu/hlebuild.lisp)
+xspe_eval_test(ppu_fpu_hle ${XSPE_CORE} ${ppu_hle} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/fpu.lisp)
+# Every float instruction on 40 operand triples of every class, in each rounding mode and from
+# three FPSCR states: per instruction, the sums of FRT, of the FPSCR and of the CR. In an hle
+# build FRT's sums are the same and the FPSCR's are those of the moves alone
+xspe_eval_test(ppu_fpsum ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/fpsum.lisp)
+xspe_eval_test(ppu_fpsum_hle ${XSPE_CORE} ${ppu_hle} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/fpsum.lisp)
 xspe_eval_test(ppu_vmx ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/harness.lisp ${PPU_T}/vmx.lisp)
 # the whole-register shifts evaluated and lowered to C: both must print the same
 xspe_eval_test(ppu_vshift ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/vlower.lisp ${PPU_T}/run.lisp)
