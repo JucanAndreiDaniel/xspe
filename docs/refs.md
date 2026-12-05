@@ -1862,6 +1862,12 @@ code is never translated or copied. Cite the file and the commit.
     `lv2/sys_sync.h` (the ids' step and count).
   * sceNp's manager callback (src/sys/ps3/lv2/np.lisp): `Modules/sceNp.cpp`
     (the checks), `rpcs3/Emu/NP/np_requests.cpp` (called for a ticket).
+  * sceNp's basic handler, score board and upgrade licence
+    (src/sys/ps3/lv2/np.lisp): `Modules/sceNp.cpp` (the checks of
+    `sceNpBasicRegisterHandler`, `sceNpBasicUnregisterHandler`,
+    `sceNpScoreInit`, `sceNpScoreTerm`, `sceNpScoreDestroyTitleCtx`,
+    `npDrmVerifyUpgradeLicense`), `Modules/sceNp.h` (the codes),
+    `rpcs3/Emu/NP/np_handler.cpp` (`terminate_NP`: the handlers dropped).
   * memory containers, syscalls 324 and 325 (src/sys/ps3/lv2/mmapper.lisp):
     `lv2/sys_memory.cpp` (`sys_memory_container_create`, `_destroy`: the
     size rounded down to 1 MiB, the checks and codes), `lv2/sys_memory.h`

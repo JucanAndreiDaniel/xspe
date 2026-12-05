@@ -10,6 +10,25 @@ ok offline
 ok manager callback: none given
 ok manager callback
 ok no manager callback
+ok no basic handler to drop
+ok basic handler: no communication id
+ok basic handler: none given
+ok basic handler
+ok a second basic handler
+ok basic handler dropped
+ok score end before its start
+ok score context before the start
+ok score start
+ok score start twice
+ok no score context has that id
+ok score end
+ok upgrade licence: no content id
+np: the upgrade licence of XX0000-TEST00000_00-0000000000000000 is not looked for (the kit reads no upgrade licence): the game runs as its trial
+ok upgrade licence: none
+ok upgrade licence, the second call: none, not said again
+ok the end of sceNp drops the handlers
+ok basic handler before init
+ok score start before init
 ok commerce2 init
 ok commerce2 init twice
 ok commerce2 term
