@@ -516,6 +516,16 @@
     ;; BITS * TOP rounded to single, then to the nearest integer (ties to even), saturated
     (min top (fcvt-to-int :f32 :rne (fmul :f32 :rne bits (int-to-f :f32 :rne top)) 0 #xFFFFFF))))
 
+(defun texfmt-f32-uf (bits mbits)
+  "the unsigned small float (a 5-bit exponent over MBITS of mantissa: 6 or 5) nearest the single-float
+   BITS, rounded to nearest even: 0 from 0 down (a negative value, -0), all ones in the exponent past the
+   largest (an infinity), a NaN a NaN. The inverse of TEXFMT-UF-F32-BITS for every value it gives"
+  (declare (type u32 bits) (type (unsigned-byte 5) mbits))
+  (cond ((fnan-p :f32 bits) (logior (ash 31 mbits) (ash 1 (- mbits 1))))
+        ((= (fsign :f32 bits) 1) 0)
+        ((= mbits 6) (ldb (byte 11 0) (fcvt :f11 :f32 :rne bits)))
+        (t (ldb (byte 10 0) (fcvt :f10 :f32 :rne bits)))))
+
 (defun texfmt-uf-f32-bits (v mbits)
   "the single-float bits of an unsigned small float V: a 5-bit exponent (bias 15) over MBITS of
    mantissa (B10G11R11_UFLOAT's 11-bit and 10-bit fields)"
@@ -581,6 +591,94 @@
              (declare (ignorable ,@(mapcar #'cdr vars)))
              (logior (ash ,(first channels) 96) (ash ,(second channels) 64) (ash ,(third channels) 32)
                      ,(fourth channels))))))))
+
+;;; ---- a texel's canonical value read and written through a reader and a writer -------------------
+;;;
+;;; The same meaning for a texel that lies where the caller says: TEXFMT-LOAD-FORM reads each word
+;;; with (funcall READ width offset), a form the caller makes (its memory, its byte order), and puts
+;;; channel k's canonical value (single-float bits) with (funcall PUT k form). TEXFMT-STORE-FORM is
+;;; its inverse: each channel's canonical value (funcall GET k), a form, written into the fields that
+;;; hold it, each through its kind, and each word written with (funcall WRITE width offset form):
+;;;
+;;;   unorm, srgb  the nearest step, ties to even, saturated (TEXFMT-F32-UNORM; past 24 bits through a
+;;;                double); 0 for a NaN. sRGB is stored as it is read: no curve (the canonical value
+;;;                of an sRGB field is its stored value as unorm)
+;;;   snorm        the nearest step of [-1, 1], ties to even, saturated; 0 for a NaN
+;;;   uint, sint   (and the scaled kinds) the integer toward zero, saturated to the field; 0 for a NaN
+;;;   sfloat       16 bits: rounded to nearest even (F16-BITS); 32 bits: as it is
+;;;   ufloat       10 and 11 bits: TEXFMT-F32-UF
+;;;
+;;; A field that no channel names is padding: PAD gives its value from its name (default 0). A
+;;; format with a codec, a word that is not 8, 16, 32 or 64 bits wide, or a kind that has no form
+;;; here (a 24-bit ufloat) gives nil: no conversion of it is declared.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun texfmt-plain-p (f)
+    (not (or (tf-codec f) (notevery (lambda (w) (member (first w) '(8 16 32 64))) (tf-words f)))))
+
+  (defun texfmt-load-form (f read put &key channels)
+    "a form that puts the canonical value of each channel of the texel of F (CHANNELS: F's own, or the
+     caller's, each a field name, 0 or 1), its words read by READ; nil when F has none"
+    (when (texfmt-plain-p f)
+      (let* ((vars (mapcar (lambda (w) (cons (first w) (gensym "W"))) (texfmt-word-offsets f)))
+             (values (mapcar (lambda (ch)
+                               (cond ((eql ch 0) 0)
+                                     ((eql ch 1) #x3F800000)
+                                     (t (let ((fl (texfmt-field f ch)))
+                                          (texfmt-kind-value-form (texfmt-field-value-form f ch vars)
+                                                                  (second fl) (third fl))))))
+                             (or channels (texfmt-meaning-channels f)))))
+        (unless (member nil values)
+          `(let ,(mapcar (lambda (w v) `(,(cdr v) ,(funcall read (second w) (first w))))
+                         (texfmt-word-offsets f) vars)
+             (declare (ignorable ,@(mapcar #'cdr vars)))
+             ,@(loop for v in values for k from 0 collect (funcall put k v)))))))
+
+  (defun texfmt-store-kind-form (v bits kind)
+    "a form for the BITS-bit field of KIND that holds the canonical value V (single-float bits), or nil"
+    (let ((k (texfmt-kind-name kind)) (top (1- (ash 1 bits))) (half (1- (ash 1 (1- bits)))))
+      (cond ((member k '("UNORM" "SRGB") :test #'string=)
+             (if (<= bits 24)
+                 `(texfmt-f32-unorm ,v ,bits)
+                 `(fcvt-to-int :f64 :rne (fmul :f64 :rne (fcvt :f64 :f32 :rne ,v) (int-to-f :f64 :rne ,top)) 0 ,top)))
+            ((string= k "SNORM")
+             `(ldb (byte ,bits 0)
+                   ,(if (<= bits 24)
+                        `(fcvt-to-int :f32 :rne (fmul :f32 :rne ,v (int-to-f :f32 :rne ,half)) ,(- half) ,half)
+                        `(fcvt-to-int :f64 :rne (fmul :f64 :rne (fcvt :f64 :f32 :rne ,v) (int-to-f :f64 :rne ,half))
+                                      ,(- half) ,half))))
+            ((member k '("UINT" "USCALED") :test #'string=) `(fcvt-to-int :f32 :rtz ,v 0 ,top))
+            ((member k '("SINT" "SSCALED") :test #'string=)
+             `(ldb (byte ,bits 0) (fcvt-to-int :f32 :rtz ,v ,(- (1+ half)) ,half)))
+            ((string= k "SFLOAT") (case bits (16 `(f16-bits ,v)) (32 v) (t nil)))
+            ((string= k "UFLOAT") (case bits ((10 11) `(texfmt-f32-uf ,v ,(- bits 5))) (t nil)))
+            (t nil))))
+
+  (defun texfmt-store-form (f get write &key channels (pad (constantly 0)))
+    "a form that writes the texel of F from the canonical value of each channel, (funcall GET k) a form
+     (CHANNELS: F's own, or the caller's), every word by WRITE; padding (PAD name) -> its bits; nil when
+     F has none"
+    (when (texfmt-plain-p f)
+      (let* ((chs (or channels (tf-channels f)))
+             (vars (loop for k from 0 below 4 collect (gensym "C")))
+             (words
+               (mapcar
+                (lambda (w)
+                  (let ((hi (second w)) (parts nil))
+                    (dolist (fl (third w))
+                      (setq hi (- hi (second fl)))
+                      (let* ((k (position (symbol-name (first fl)) chs
+                                          :test (lambda (n c) (and (symbolp c) (string= n (symbol-name c))))))
+                             (form (if k
+                                       (texfmt-store-kind-form (nth k vars) (second fl) (third fl))
+                                       (logand (funcall pad (first fl)) (1- (ash 1 (second fl)))))))
+                        (unless form (return-from texfmt-store-form nil))
+                        (push (if (eql form 0) 0 `(ash (logand ,form ,(1- (ash 1 (second fl)))) ,hi)) parts)))
+                    (funcall write (second w) (first w) `(logior 0 ,@(remove 0 parts)))))
+                (texfmt-word-offsets f))))
+        `(let ,(loop for v in vars for k from 0 collect `(,v ,(funcall get k)))
+           (declare (ignorable ,@vars))
+           ,@words)))))
 
 (defmacro define-texfmt-texel ()
   "TEXFMT-TEXEL and TEXFMT-TEXEL-P over every format registered so far"

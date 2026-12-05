@@ -35,7 +35,7 @@ state (the maintainer's answer to question 2 of PR #221).
 | `upload.lisp` | the inline-to-memory upload that the 3D, compute and I2M classes share, to pitch or block linear memory |
 | `m3d.lisp` | the 3D engine: the macro upload and calls, the shadow RAM, the constant buffer upload, SYNC_INFO, and the registers a channel starts from (`mx-3d-reset`, ScarletNX's `reset_3d`) |
 | `draw.lisp` | the 3D draws and clears: the abstract graphics state (`src/core/gfx.lisp`) derived from a channel's registers at each one, then `gfx-draw` or `gfx-clear-masked` and the event `mx-event` (ScarletNX's `draw_state.c`); the render enable |
-| `blit.lisp` | the 2D engine's blit from memory, in guest memory: pitch and block linear surfaces, nearest sampled in exact 32.32 fixed point, the bytes copied or float components converted (ScarletNX's `fermi2d.c` and `fermi2d_ref.c`) |
+| `blit.lisp` | the 2D engine's blit from memory, in guest memory: pitch and block linear surfaces, nearest sampled in exact 32.32 fixed point, the bytes copied, or each pixel converted through its canonical value by loads and stores declared at build time from the texel formats (ScarletNX's `fermi2d.c` and `fermi2d_ref.c`) |
 | `compute.lisp` | compute, the I2M class and the 2D engine: their uploads and what they do not do yet |
 | `dma.lisp` | the copy engine: pitch and block linear operands, one line through a block linear PTE kind, the remap, the completion semaphore |
 | `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
@@ -134,7 +134,11 @@ with no known class is counted (`*mx-noclass*`).
   the source pixels its centres fall on (DU_DX, DV_DY, the corner or
   centre origin), between pitch and block linear surfaces (a 2D array's
   layer, a 3D surface's slice). The same format copies the bytes; two
-  float formats convert each component.
+  formats that differ convert each pixel through its canonical value
+  (four single floats): a load for each source format and a store for
+  each destination format, declared at build time from `fmtgfx.lisp`'s
+  texel formats (`define-mx-blit-conversions`, with the core's
+  `texfmt-load-form` and `texfmt-store-form`).
 * **Copy** (`0xB0B5`): LAUNCH_DMA (0xC0) copies one line or many between
   pitch linear operands, with signed pitches, and block linear operands
   (a slice of a 2D array or a 3D surface, from an origin; lines past its
@@ -158,8 +162,8 @@ with no known class is counted (`*mx-noclass*`).
   yet) runs to its end.
 * Compute: the report semaphore (0x6C3); the program of a launch is
   not run.
-* 2D: a blit between formats that differ and are not both float
-  formats (`*mx-blits-unconverted*`, nothing written), the bilinear
+* 2D: a blit from or to a format with no texel format (AY8, Y1_8X8;
+  `*mx-blits-unconverted*`, nothing written), the bilinear
   filter (the nearest pixel is taken), operations other than SRC_COPY
   (done as a copy).
 * A block linear operand of the copy engine or of an upload with a block
@@ -212,7 +216,7 @@ with no known class is counted (`*mx-noclass*`).
 | `maxwell_launch` | a QMD with a program offset, a 40 x 3 x 2 grid of 64 x 4 x 2 blocks, shared memory and three of eight constant buffers, the pools and the bindless bank: the launch event; then a write without SCHEDULE, a grid width past 31 bits and pool words past their fields |
 | `maxwell_launch_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `cxref.c` runs ScarletNX's `mx_dispatch_state` on the same words: the lines of `maxwell_launch.out` before `kit:` |
 | `maxwell_qmd_regen` | (`XSPE_REGEN`) `gen/qmd.lisp` against a fresh run of `tools/mxgen --qmd` |
-| `maxwell_blit2d` | seven blits: pitch to pitch, scaled with the corner origin and a rectangle cut at the left, pitch to a block linear 2D array's layer, block linear to a 3D surface's slice at half size, RGBA32F to RGBA16F, R32F to RG16F, RGBX16F to RGBA32F; then a conversion not described, a step refused, the bilinear filter |
+| `maxwell_blit2d` | seven blits: pitch to pitch, scaled with the corner origin and a rectangle cut at the left, pitch to a block linear 2D array's layer, block linear to a 3D surface's slice at half size, RGBA32F to RGBA16F, R32F to RG16F, RGBX16F to RGBA32F; then A8B8G8R8 to A8R8G8B8, a step refused, the bilinear filter, RGBA32F to A8B8G8R8, A8B8G8R8 to R5G6B5, X8R8G8B8, O8R8G8B8, X8B8G8R8 to A8B8G8R8, and AY8 refused |
 | `maxwell_rtvk` | each colour, depth and vertex format's texel format and its Vulkan plan, against ScarletNX's `rt_format` and `vk_zt_format` |
 | `maxwell_blit2d_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `f2ref.c` runs ScarletNX's `fermi2d.c`, with `fermi2d_ref.c` as the renderer, on the same words: the lines of `maxwell_blit2d.out` before `kit:` |
 | `maxwell_blcopy` | an upload to a 2D array's slice from an origin, a copy from pitch to block linear with the remap, the way back past the surface's rows, block linear to a 3D surface's slice with the remap and a constant, one line to a block linear PTE kind and back; then two blocks refused |

@@ -130,6 +130,8 @@ xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}
 xspe_eval_test(core_float ${XSPE_CORE} ${xspe_tests}/core/float.lisp)
 # BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/core/bc.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${xspe_tests}/core/bc.lisp)
+# a texel's canonical value written and read through a format, and the unsigned small floats (src/core/texfmt.lisp)
+xspe_eval_test(core_texstore ${XSPE_CORE} ${xspe_tests}/core/texstore.lisp)
 # the build's switches as a model (cmake/switch.cmake, docs/design.md "Build switches")
 xspe_eval_test(core_build ${XSPE_CORE} ${xspe_tests}/core/build.lisp)
 # WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/ctil/src/worker.c): the results in

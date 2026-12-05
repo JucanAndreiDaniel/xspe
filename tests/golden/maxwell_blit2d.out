@@ -470,14 +470,26 @@ case 7:
  3F800000 BF000000 3EAAA000 3F800000 7F800000 33800000 00000000 3F800000
  7F800000 C2F6E000 3DCCC000 3F800000 00000000 80000000 3F800000 3F800000
 kit:
-maxwell: a 2D blit from format 0xD5 to 0xCF converts pixels in a way not described yet: nothing is written
 case 8:
- 00000000 00000000 00000000 00000000
+ 7A0B3055 0E9FC4E9 A233587D 36C7EC11
 maxwell: a 2D blit with a step of 256 pixels or more, an origin past 2^25 pixels or a destination past 2^20 pixels is refused: nothing is written
 case 9:
- 00000000 00000000 00000000 00000000
+ 7A0B3055 0E9FC4E9 A233587D 36C7EC11
 maxwell: a 2D blit with the bilinear filter samples the nearest pixel, as ScarletNX's
 case 10:
  7A55300B 0EE9C49F A27D5833 3611ECC7
-blits 8, pixels 1772, unconverted 1, refused 1, unrun 0
+case 11:
+ FF5500FF 000000FF FF1A00FF FFFF0000
+case 12:
+ 9E1C098A C74232CF FF1A00FF FFFF0000
+case 13:
+ 7A0B3055 0E9FC4E9 A233587D 36C7EC11
+case 14:
+ FF0B3055 FF9FC4E9 FF33587D FFC7EC11
+case 15:
+ FF55300B FFE9C49F FF7D5833 FF11ECC7
+maxwell: a 2D blit of a format the class header does not size is refused: nothing is written
+case 16:
+ FF55300B FFE9C49F FF7D5833 FF11ECC7
+blits 14, pixels 1796, unconverted 0, refused 2, unrun 0
 [exit 0]

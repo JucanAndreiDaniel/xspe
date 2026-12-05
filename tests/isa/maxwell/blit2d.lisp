@@ -102,12 +102,38 @@
 ;;; }
 
 ;;; past ScarletNX's lines: what only the kit has. Formats that differ and are not both float formats (A8B8G8R8 to
-;;; A8R8G8B8: ScarletNX's renderer converts them, this kit does not yet): nothing is written, counted, said once. A
-;;; step of 256 pixels: refused. The bilinear filter: said once, the nearest pixel taken.
+;;; A8R8G8B8, which ScarletNX's renderer converts in a shader): each pixel through its canonical value; the source's
+;;; bytes 0B 30 55 7A (R G B A) become the word 7A0B3055. A step of 256 pixels: refused. The bilinear filter: said
+;;; once, the nearest pixel taken.
 (format t "kit:~%")
 (blit #x76000 4 (#x80 #xCF) (#x81 1) (#x85 128) (#x86 32) (#x87 16) (#x89 #x76000)
       (#x8C #xD5) (#x91 256) (#x92 64) (#x93 64) (#x95 #x10000) (#x22E 4) (#x22F 1) (#x237 0))
 (blit #x76000 4 (#x80 #xD5) (#x231 256) (#x237 0))
 (blit #x76000 4 (#x231 1) (#x223 #x10) (#x237 0))
+;;; the conversions declared at build time (blit.lisp, DEFINE-MX-BLIT-CONVERSIONS), 4 pixels of row 0 each, to
+;;; #x78000 (pitch 128), worked out by hand:
+;;; 11: RGBA32F to A8B8G8R8, the floats 1, -0.5, 1/3, 65504 | 65536, 2^-24, 2^-25, 2^-14 | +inf, -123.456, 0.1, pi |
+;;;     a denormal, -0, 0.99998474, 1.0001221: each to the nearest step of 255, saturated: FF 00 55 FF | FF 00 00 00 |
+;;;     FF 00 1A FF (0.1 * 255 is 25.5 in single precision, to even 26) | 00 00 FF FF: FF5500FF 000000FF FF1A00FF
+;;;     FFFF0000
+(defmacro cv (dst src saddr spitch)
+  `(blit #x78000 4 (#x80 ,dst) (#x81 1) (#x85 128) (#x86 32) (#x87 16) (#x88 0) (#x89 #x78000)
+         (#x8C ,src) (#x8D 1) (#x91 ,spitch) (#x92 16) (#x93 16) (#x94 0) (#x95 ,saddr)
+         (#x22C 0) (#x22D 0) (#x22E 4) (#x22F 1) (#x230 0) (#x231 1) (#x232 0) (#x233 1)
+         (#x234 0) (#x235 0) (#x236 0) (#x237 0)))
+(cv #xD5 #xC0 #x20000 256)
+;;; 12: A8B8G8R8 to R5G6B5, the source bytes 0B 30 55 7A, 9F C4 E9 0E: R 11 * 31 / 255 = 1.34 -> 1, G 48 * 63 / 255
+;;;     = 11.86 -> 12, B 85 * 31 / 255 = 10.33 -> 10: #x098A; R 159 -> 19, G 196 -> 48, B 233 -> 28: #x9E1C. Two
+;;;     pixels a word: 9E1C098A, then the next two
+(cv #xE8 #xD5 #x10000 256)
+;;; 13: A8B8G8R8 to X8R8G8B8: the alpha lands in the X padding, as in case 8: 7A0B3055 ...; 14: to O8R8G8B8, whose
+;;;     padding is written ones: FF0B3055 ...; 15: X8B8G8R8 to A8B8G8R8: the source's padding reads as alpha 1:
+;;;     FF55300B ...
+(cv #xE6 #xD5 #x10000 256)
+(cv #xFE #xD5 #x10000 256)
+(cv #xD5 #xF9 #x10000 256)
+;;; 16: AY8 (#x1D) has no texel format (and no size: the colour formats' codes have no #x1D): refused, counted, said
+;;;     once; nothing written (15's words stay)
+(cv #xD5 #x1D #x10000 256)
 (format t "blits ~D, pixels ~D, unconverted ~D, refused ~D, unrun ~D~%" *mx-blits* *mx-blit-pixels*
         *mx-blits-unconverted* *mx-refused* *mx-unrun*)

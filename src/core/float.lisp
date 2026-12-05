@@ -110,9 +110,12 @@
   (defparameter *float-formats*
     '((:f16 5 10) (:bf16 8 7) (:f32 8 23) (:f64 11 52)
       (:ext68k 15 63) (:ext68k/24 15 63) (:ext68k/53 15 63) (:ext68k/sgl 15 63)
-      (:ext68k/p53 15 63))
+      (:ext68k/p53 15 63) (:f11 5 6) (:f10 5 5))
     "each format keyword with its exponent and fraction widths (the fraction
-     without a stored integer bit)")
+     without a stored integer bit). :f11 and :f10 are the magnitudes of the
+     unsigned small floats of the texel formats (B10G11R11_UFLOAT's fields,
+     src/core/texfmt.lisp TEXFMT-F32-UF): binary16's exponent over 6 and 5
+     bits of fraction, the sign bit above them always 0 there")
   (defparameter *float-format-rules*
     '((:ext68k :explicit t) (:ext68k/24 :explicit t :round :f32) (:ext68k/53 :explicit t :round :f64)
       (:ext68k/sgl :explicit t :precision 24) (:ext68k/p53 :explicit t :precision 53))

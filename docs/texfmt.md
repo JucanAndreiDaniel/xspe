@@ -157,6 +157,22 @@ copied back to guest memory (`*present-write-back*`), so the CPU sees what
 the RSX drew; a flip to a display buffer no surface is at shows the
 buffer's memory (a frame the CPU drew), through the texture cache.
 
+## Conversions between formats
+
+`texfmt-load-form` and `texfmt-store-form` (`src/core/texfmt.lisp`) make,
+at build time, the code that reads a texel's canonical value (four single
+floats) through one format and writes it through another. The caller
+gives the reader and the writer of a word, so the same forms serve any
+memory and byte order. A store rounds to the nearest step (ties to even)
+and saturates: unorm, srgb (no curve), snorm, the integer kinds (toward
+zero), sfloat 16 (`f16-bits`) and the unsigned small floats
+(`texfmt-f32-uf`, through `float.lisp`'s `:f11` and `:f10`). Padding
+takes the value the caller names. A guest declares each conversion that
+can occur as one load for each source format and one store for each
+destination format (the Maxwell 2D engine: `define-mx-blit-conversions`,
+`src/isa/maxwell/blit.lisp`). Nothing is converted by a format pair
+written by hand. `core_texstore` tests the round trips.
+
 ## Tests
 
 | Test | What |

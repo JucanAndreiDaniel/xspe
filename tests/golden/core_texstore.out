@@ -1,0 +1,8 @@
+uf11: 1985 values, 0 not back
+uf10: 993 values, 0 not back
+uf11 1+2^-7 3C0, -2.0 0, 65536.0 7C0, NaN 7E0
+unorm8: not back NIL
+snorm8: not back ((128 129))
+a1r5g5b5 word FE08
+read back 3F800000 3F042108 3E842108 3F800000 (16/31 3F042108, 8/31 3E842108)
+[exit 0]
