@@ -1,0 +1,12 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;; a weak section that takes its own lock outside a STRONGLY
+(in-package :core)
+(defmodel build :family build :role :build :machine :test :mode :hle :features (:hle :weak-locks))
+(defhost host-wt-lock () nil nil)
+(defhost host-wt-unlock () nil nil)
+(defun wt-upgrade () (host-wt-lock))
+(deflock wt :take host-wt-lock :release host-wt-unlock :upgrade wt-upgrade :strength :weakenable)
+(defun wt-take (ea) (declare (type (unsigned-byte 32) ea)) (host-wt-lock) (mem-read 32 ea))
+(define-entry main "main" ()
+  (host-write-udec (weak-section (wt) (wt-take #x1000) 0))
+  (host-newline))

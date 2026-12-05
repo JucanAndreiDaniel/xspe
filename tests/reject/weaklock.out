@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weaklock.lisp:<line>: a section that runs without the lock WT takes the lock, by HOST-WT-LOCK (through MAIN -> WT-TAKE): (CORE::HOST-WT-LOCK)
+[exit 1]

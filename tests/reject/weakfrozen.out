@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weakfrozen.lisp:<line>: a section that runs without the lock WT assigns the global *WT-MODE*, declared :frozen (through MAIN -> WT-SET): only inside STRONGLY: (SETQ CORE::*WT-MODE* (+ CORE::*WT-MODE* CORE::V))
+[exit 1]

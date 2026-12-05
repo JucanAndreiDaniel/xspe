@@ -248,6 +248,12 @@ xspe_lower_test(gzero ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp)
 # a macro form shared under two sets of local macros expands once under each, so the
 # types of the function lowering it settle (lower_mexpand)
 xspe_lower_test(mexpand ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mexpand.lisp)
+# a weak section (src/core/lock.lisp): with the weak-locks switch its form runs without the lock, which STRONGLY
+# takes where the code needs it; with no build model the section is its ELSE and the caller takes the lock
+set(xspe_weak_test ${CMAKE_CURRENT_SOURCE_DIR}/lower/weak.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/weak.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/weak.c)
+xspe_lower_test(weak ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/weak-on.lisp ${xspe_weak_test})
+xspe_lower_test(weak_off ${XSPE_CORE} ${xspe_weak_test})
 # a host call's value dropped in a LET's last form beside NIL: the call still made (lower_dropeff)
 xspe_lower_test(dropeff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dropeff.lisp)
 add_test(NAME lower_gzero_c

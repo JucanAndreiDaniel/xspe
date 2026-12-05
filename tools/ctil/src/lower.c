@@ -3408,6 +3408,201 @@ static L be_scatter_rewrite(fctx *c, L form)
 	}
 }
 
+/* ---- weak sections (src/core/lock.lisp) --------------------------------------------
+ *
+ * (weak-section (LOCK) form else) runs FORM without LOCK where the build
+ * weakens it, so everything FORM reaches is walked first: outside a
+ * (strongly ...) it may call only the host
+ * functions CORE::*CTIL-LOCK-FREE-HOSTS* lists and refer only to the globals
+ * CORE::*CTIL-WEAK-GLOBALS* declares, never assigning a :frozen one. The walk
+ * takes every branch (a test that is constant for one caller is not folded),
+ * and a function is walked once, by the first chain of calls that reaches it. */
+
+typedef struct wchain {
+	L fn;
+	struct wchain *up;
+} wchain;
+
+static L weak_seen = ABSENT; /* the functions walked: a hash table */
+
+static L core_value(const char *name)
+{
+	L s = sym_in("CORE", name);
+	return s != ABSENT && (SYM_FLAGS(s) & SF_BOUND) ? SYM_VALUE(s) : NIL;
+}
+
+static char *weak_chain(wchain *ch)
+{
+	sbuf b = {0, 0, 0};
+	wchain *stack[64];
+	int n = 0;
+	for (; ch && n < 64; ch = ch->up)
+		stack[n++] = ch;
+	while (n--)
+		sb_printf(&b, "%s%s", SYM_NAME(stack[n]->fn), n ? " -> " : "");
+	return sb_take(&b);
+}
+
+static const char *weak_lock_role(L lock, L host)
+{
+	L l, p;
+	for (l = core_value("*CTIL-LOCKS*"); CONSP(l); l = CDR(l)) {
+		if (strcmp(SYM_NAME(car(CAR(l))), SYM_NAME(lock)))
+			continue;
+		for (p = CDR(CAR(l)); CONSP(p) && CONSP(CDR(p)); p = CDR(CDR(p))) {
+			L v = CAR(CDR(p)), w;
+			if (v == host)
+				return kw_is(CAR(p), "TAKE") ? "takes the lock" : "lets the lock go";
+			for (w = v; CONSP(w); w = CDR(w))
+				if (CAR(w) == host)
+					return "waits on the lock";
+		}
+	}
+	return NULL;
+}
+
+static void weak_global(L lock, L sym, L form, wchain *ch, int assigned)
+{
+	L g;
+	for (g = core_value("*CTIL-WEAK-GLOBALS*"); CONSP(g); g = CDR(g))
+		if (car(CAR(g)) == sym) {
+			if (assigned && kw_is(cdr(CAR(g)), "FROZEN"))
+				ctil_error(form, "a section that runs without the lock %s assigns the global %s, declared "
+						 ":frozen (through %s): only inside STRONGLY",
+					   SYM_NAME(lock), SYM_NAME(sym), weak_chain(ch));
+			return;
+		}
+	ctil_error(form, "a section that runs without the lock %s %s the global %s, which no WEAK-GLOBALS "
+			 "declares (through %s): only inside STRONGLY",
+		   SYM_NAME(lock), assigned ? "assigns" : "refers to", SYM_NAME(sym), weak_chain(ch));
+}
+
+static int weak_is_global(L x) { return SYMBOLP(x) && (SYM_FLAGS(x) & SF_SPECIAL) && !(SYM_FLAGS(x) & SF_CONST); }
+
+static void weak_walk(L lock, L form, L fenv, wchain *ch, int depth);
+
+static void weak_walk_list(L lock, L forms, L fenv, wchain *ch, int depth)
+{
+	for (; CONSP(forms); forms = CDR(forms))
+		weak_walk(lock, CAR(forms), fenv, ch, depth);
+}
+
+static void weak_walk_fn(L lock, L fsym, wchain *ch, int depth)
+{
+	L fn = SYM_FN(fsym), save_pkg = code_pkg;
+	wchain here;
+	int found;
+	if (weak_seen == ABSENT) {
+		weak_seen = mk_hash(0);
+		gc_root(&weak_seen);
+	}
+	hash_get(weak_seen, fsym, &found);
+	if (found)
+		return;
+	hash_put(weak_seen, fsym, lock);
+	here.fn = fsym;
+	here.up = ch;
+	code_pkg = FN_PKG(fn);
+	weak_walk_list(lock, parse_body(FN_BODY(fn), NULL, NULL), FN_FENV(fn), &here, depth + 1);
+	code_pkg = save_pkg;
+}
+
+static void weak_walk(L lock, L form, L fenv, wchain *ch, int depth)
+{
+	L op, a, m;
+	const char *n;
+	if (depth > 4000)
+		ctil_error(form, "a section that runs without the lock %s is too deep to check (through %s)",
+			   SYM_NAME(lock), weak_chain(ch));
+	if (weak_is_global(form)) {
+		weak_global(lock, form, form, ch, 0);
+		return;
+	}
+	if (!CONSP(form))
+		return;
+	op = CAR(form);
+	a = CDR(form);
+	if (!SYMBOLP(op)) {
+		weak_walk_list(lock, form, fenv, ch, depth + 1);
+		return;
+	}
+	n = SYM_NAME(op);
+	if (op == S_QUOTE || op == S_FUNCTION || op == S_DECLARE || !strcmp(n, "GO") || !strcmp(n, "%SLOT-OFFSET") ||
+	    !strcmp(n, "%ENTRY-ADDRESS") || !strcmp(n, "LOAD-TIME-VALUE") || core_sym(op, "STRONGLY"))
+		return;
+	if (SYM_FLAGS(op) & SF_SPECOP) {
+		if (!strcmp(n, "LET") || !strcmp(n, "LET*")) {
+			L b;
+			for (b = car(a); CONSP(b); b = CDR(b))
+				if (CONSP(CAR(b)))
+					weak_walk(lock, car(CDR(CAR(b))), fenv, ch, depth + 1);
+			weak_walk_list(lock, cdr(a), fenv, ch, depth + 1);
+		} else if (!strcmp(n, "SETQ")) {
+			for (; CONSP(a); a = cdr(CDR(a))) {
+				if (weak_is_global(CAR(a)))
+					weak_global(lock, CAR(a), form, ch, 1);
+				weak_walk(lock, car(CDR(a)), fenv, ch, depth + 1);
+			}
+		} else if (!strcmp(n, "MACROLET"))
+			weak_walk_list(lock, cdr(a), fenv_add_macrolet(car(a), fenv), ch, depth + 1);
+		else if (!strcmp(n, "BLOCK") || !strcmp(n, "RETURN-FROM") || !strcmp(n, "THE") ||
+			 !strcmp(n, "EVAL-WHEN") || !strcmp(n, "MULTIPLE-VALUE-BIND"))
+			weak_walk_list(lock, cdr(a), fenv, ch, depth + 1);
+		else if (!strcmp(n, "TAGBODY")) {
+			for (; CONSP(a); a = CDR(a))
+				if (CONSP(CAR(a)))
+					weak_walk(lock, CAR(a), fenv, ch, depth + 1);
+		} else
+			weak_walk_list(lock, a, fenv, ch, depth + 1);
+		return;
+	}
+	m = mexpand(form, fenv);
+	if (m != form) {
+		weak_walk(lock, m, fenv, ch, depth + 1);
+		return;
+	}
+	if (!strcmp(n, "FUNCALL") && CONSP(a) && CONSP(CAR(a)) && CAR(CAR(a)) == S_FUNCTION &&
+	    SYMBOLP(car(CDR(CAR(a))))) {
+		op = car(CDR(CAR(a)));
+		a = CDR(a);
+	}
+	if (host_entry(op) != ABSENT) {
+		L f;
+		const char *role = weak_lock_role(lock, op);
+		if (role)
+			ctil_error(form, "a section that runs without the lock %s %s, by %s (through %s)", SYM_NAME(lock),
+				   role, SYM_NAME(op), weak_chain(ch));
+		for (f = core_value("*CTIL-LOCK-FREE-HOSTS*"); CONSP(f); f = CDR(f))
+			if (CAR(f) == op)
+				break;
+		if (!CONSP(f))
+			ctil_error(form, "a section that runs without the lock %s calls the host function %s, which no "
+					 "LOCK-FREE-HOSTS lists (through %s): only inside STRONGLY",
+				   SYM_NAME(lock), SYM_NAME(op), weak_chain(ch));
+	} else if ((SYM_FLAGS(op) & SF_FBOUND) && KIND(SYM_FN(op)) == K_FN)
+		weak_walk_fn(lock, op, ch, depth);
+	weak_walk_list(lock, a, fenv, ch, depth + 1);
+}
+
+/* (weak-section (LOCK) form else): the macro gives FORM where the build
+ * weakens LOCK and ELSE elsewhere; here FORM is checked before it is lowered */
+static cv lw_weak_section(fctx *c, L form, int want)
+{
+	L lock = car(car(CDR(form))), body = car(CDR(CDR(form)));
+	L weakened = sym_in("CORE", "LOCK-WEAKENED-P");
+	if (weakened == ABSENT ||
+	    eval(list3(weakened, list2(S_QUOTE, lock), list2(S_QUOTE, form)), NIL, NIL) == NIL)
+		return lw(c, car(CDR(CDR(CDR(form)))), want);
+	if (memo_get(form, 7) == ABSENT) {
+		wchain here;
+		here.fn = c->sp->sym;
+		here.up = NULL;
+		weak_walk(lock, body, c->fenv, &here, 0);
+		memo_put(form, 7, T);
+	}
+	return lw(c, body, want);
+}
+
 static cv lw_prim(fctx *c, L form, int want, int *handled)
 {
 	L op = CAR(form), a = CDR(form);
@@ -3508,6 +3703,8 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			if (ieee)
 				return r;
 		}
+		if (core_sym(op, "WEAK-SECTION"))
+			return lw_weak_section(c, form, want);
 		/* a macro that is also one of our primitives is never expanded: the
 		 * primitive table below lists functions only */
 		*handled = 0;

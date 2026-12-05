@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weakglobal.lisp:<line>: a section that runs without the lock WT refers to the global *WT-COUNT*, which no WEAK-GLOBALS declares (through MAIN -> WT-OUTER -> WT-INNER): only inside STRONGLY: CORE::*WT-COUNT*
+[exit 1]

@@ -10,6 +10,7 @@
   * [Floats](#floats)
   * [Partial evaluation](#partial-evaluation)
   * [Data and control](#data-and-control)
+  * [Weak sections](#weak-sections)
   * [The C prefix](#the-c-prefix)
   * [Resolutes](#resolutes)
 
@@ -170,6 +171,33 @@ package `CORE` (or `CL-USER`).
   is always `nil` becomes `void`.
 * Not yet: multiple values, closures as values, `flet`/`labels`, special
   bindings, `catch`/`throw`/`unwind-protect`.
+
+### Weak sections
+
+ctil knows the description's host locks (`deflock`, `src/core/lock.lisp`). A
+lock is `:strong` (always taken: the stripes of the 128-byte lines, the guest
+hardware's own atomicity) or `:weakenable` (the machine lock of `src/sched`).
+A build with the `weak-locks` switch (docs/design.md, "Build switches": on in
+hle, off in mle and lle) runs `(weak-section (LOCK) form else)` as FORM
+without the lock; any other build lowers ELSE and FORM is not in the program.
+
+* A function is written once. What it does before a `(strongly (LOCK) ...)`
+  is its uncontended path; reaching a `strongly` without the lock takes it
+  (the lock's `:upgrade` function), and it stays taken to the section's end.
+* Before lowering FORM, ctil walks every function it reaches, every branch
+  taken, and refuses the program when code outside a `strongly` calls a host
+  function that `lock-free-hosts` does not list (the lock's own take,
+  release and waits among them), refers to a global that no `weak-globals`
+  declares (`:frozen`: changes only while no weak section runs; `:own`: an
+  array by thread), or assigns a `:frozen` one. The error names the chain of
+  calls and the global or host function (`tests/reject/weak*.lisp`).
+* The check is lexical: code after an `if` one of whose branches is a
+  `strongly` counts as outside it.
+* Not checked, the author's to keep: that an `:own` element is the running
+  thread's, that a `:frozen` array is not stored into through `setf`, that
+  guest memory is changed by compare-and-swap or in fields a compare-and-swap
+  made the thread's own, and that a `strongly` body checks again under the
+  lock what was read before it.
 
 ### The C prefix
 

@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/weakhost.lisp:<line>: a section that runs without the lock WT calls the host function HOST-WRITE-UDEC, which no LOCK-FREE-HOSTS lists (through MAIN -> WT-SAY): only inside STRONGLY: (CORE:HOST-WRITE-UDEC (CORE:MEM-READ 32 CORE:EA))
+[exit 1]
