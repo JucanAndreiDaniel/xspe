@@ -14,6 +14,8 @@ if(NOT DEFINED CACHE{XSPE_A32_MODEL})
     set(XSPE_A32_MODEL arm11 CACHE STRING "AArch32 CPU model: src/isa/a32/model/<model>.lisp (arm11, a9, ...)")
 endif()
 set(XSPE_MACHINE_MODES hle lle)
+# the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the ARM11's model
+set(XSPE_MACHINE_CPU ${XSPE_A32_MODEL})
 set(XSPE_MACHINE_AREAS sys/ctr/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/ctr/kernel)
 # the binary only: the entry

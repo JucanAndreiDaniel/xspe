@@ -307,6 +307,11 @@ int32_t CTIL_N(host_vkp_poll)(void)
 	return -1;
 }
 
+void CTIL_N(host_vkp_title)(uint32_t c)
+{
+	(void)c;
+}
+
 uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format)
 {
 	(void)width;

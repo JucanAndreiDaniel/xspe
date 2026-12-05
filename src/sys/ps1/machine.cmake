@@ -9,6 +9,8 @@
 set(XSPE_GUESTS mips psxgpu)
 # high-level emulated only: its BIOS is HLE (cmake/switch.cmake)
 set(XSPE_MACHINE_MODES hle)
+# the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the R3000A
+set(XSPE_MACHINE_CPU r3000a)
 # switches: interpreted, the CPU's accesses through the memory map
 set(XSPE_MACHINE_INTERP ON)
 set(XSPE_MIPS_BUS ON)

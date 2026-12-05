@@ -26,13 +26,20 @@ int CTIL_N(sdl3_open)(uint32_t width, uint32_t height)
 		SDL_Log(CTIL_NAME ": SDL_Init: %s", SDL_GetError());
 		return -1;
 	}
-	window = SDL_CreateWindow(CTIL_NAME, (int)width, (int)height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+	/* its title is the run's to write (sdl3_title), right after it opens */
+	window = SDL_CreateWindow("", (int)width, (int)height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
 	if (!window) {
 		SDL_Log(CTIL_NAME ": SDL_CreateWindow: %s", SDL_GetError());
 		return -1;
 	}
 	quit = 0;
 	return 0;
+}
+
+void CTIL_N(sdl3_title)(const char *text)
+{
+	if (window && !SDL_SetWindowTitle(window, text))
+		SDL_Log(CTIL_NAME ": SDL_SetWindowTitle(\"%s\"): %s", text, SDL_GetError());
 }
 
 const char *const *CTIL_N(sdl3_instance_extensions)(uint32_t *count)

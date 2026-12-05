@@ -39,6 +39,8 @@ int CTIL_N(sdl3_pointer)(uint32_t panel, uint32_t *x, uint32_t *y);
 int CTIL_N(sdl3_available)(void);
 /* open a window of WIDTH x HEIGHT -> 0, or -1 */
 int CTIL_N(sdl3_open)(uint32_t width, uint32_t height);
+/* the window's title is TEXT from now on; a failure is said */
+void CTIL_N(sdl3_title)(const char *text);
 /* the instance extensions a surface of the window needs */
 const char *const *CTIL_N(sdl3_instance_extensions)(uint32_t *count);
 /* the window's surface -> 0, or -1 */

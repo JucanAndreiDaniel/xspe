@@ -40,6 +40,16 @@
 ;; the window's events -> 1 once it was asked to close
 (defhost host-vkp-poll () s32 0)
 
+;; the window's title, a character a call: C joins the title being written, 0 ends it and the window takes it
+;; (no window: nothing). Here the title set last is kept in *REF-TITLE*
+(defvar *ref-title* "")
+(defvar *ref-title-chars* nil)
+(defhost host-vkp-title ((c u32)) nil
+  (if (= c 0)
+      (setq *ref-title* (coerce (reverse *ref-title-chars*) 'string) *ref-title-chars* nil)
+      (push (code-char c) *ref-title-chars*))
+  nil)
+
 ;; a render target image of FORMAT (a VkFormat: colour or depth), in its
 ;; attachment layout -> its number, 0 on failure
 (defhost host-vkp-image ((width u32) (height u32) (format u32)) u32

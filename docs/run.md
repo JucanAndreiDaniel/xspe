@@ -325,7 +325,12 @@ decrypted already (GTA San Andreas's) needs no key.
 ## Window, pad and audio
 
 With SDL 3 and a display (`DISPLAY` or `WAYLAND_DISPLAY`), the frames are
-shown in a window. Closing it ends the run. Pad 0 is the first gamepad
+shown in a window. Closing it ends the run. Its title says what runs, as
+`ps3-cell-hle (50 FPS) - FreeBSD clang 22`: the machine, its main CPU's
+model where the machine names one, and the mode; the frames shown in the
+last second of real time; after the hyphen, the system and the C compiler
+the binary was built for. The part before the hyphen fits in 32
+characters, for a title bar that cuts the rest. Pad 0 is the first gamepad
 (SDL's standard mapping) and, while the window has focus, the keyboard:
 
 | PS3 | Keyboard | Gamepad |

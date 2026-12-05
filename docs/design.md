@@ -127,7 +127,10 @@ run-time dispatch on it.
 * **The mode** is `XSPE_MODE`, `hle`, `mle` or `lle` (the Decisions table): a preset
   of switch defaults. A machine lists the modes it supports in
   `XSPE_MACHINE_MODES`, its default first (`hle` when it lists none); asking
-  for another fails at configure time. The areas in `XSPE_MACHINE_HLE_AREAS`
+  for another fails at configure time. A machine names its main CPU's model
+  in `XSPE_MACHINE_CPU` (the PS3's `cell`, the PS2's `r5900`): the build
+  model's `:cpu`, which a window's title says between the machine and the
+  mode (`ps3-cell-hle`; docs/run.md). The areas in `XSPE_MACHINE_HLE_AREAS`
   (the PS1's `sys/ps1/bios`, the PS3's `sys/ps3/lv2`) are in the build only
   with the `hle` switch on; those in `XSPE_MACHINE_DEVICE_AREAS` only with the
   `devices` switch on (the shared `dev/*` areas right after the machine's

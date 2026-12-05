@@ -250,3 +250,7 @@ The command line has two tests of its own: `run_options` (a test machine,
 status 2, `--help`'s groups, a run's first line) and `kit_options` (the
 build's own binary, whatever its machine; a machine's own refusals are the
 lines of its `tests/sys/<machine>/kitopts.txt`, when it has one).
+A window's title has `run_title` (`tests/run/title.lisp`, evaluated with
+the build model): the build's words, the frames a second, the host's words,
+and the first part within 32 characters; it runs in each machine's build
+with that build's words.

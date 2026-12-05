@@ -1263,6 +1263,26 @@ int32_t CTIL_N(host_vkp_poll)(void)
 	return 0;
 }
 
+/* the window's title, a character a call: 0 ends it and the window takes it; without a window it is dropped. A
+ * title past the room here keeps its start */
+void CTIL_N(host_vkp_title)(uint32_t c)
+{
+	static char text[192];
+	static size_t n;
+
+	if (c) {
+		if (n + 1 < sizeof text)
+			text[n++] = (char)c;
+		return;
+	}
+	text[n] = 0;
+	n = 0;
+#ifdef CTIL_HAVE_SDL3
+	if (P.window)
+		CTIL_N(sdl3_title)(text);
+#endif
+}
+
 /* ---- render targets ---------------------------------------------------------------------- */
 
 /* the first free image slot (a freed texture's), or the next new one */

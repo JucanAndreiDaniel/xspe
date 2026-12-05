@@ -131,6 +131,15 @@
   "\"machine M, mode MODE\" of this build, at build time (a binary with no build model: a test's)"
   (format nil "machine ~(~A~), mode ~(~A~)" (build-value :machine :none) (build-value :mode :none)))
 
+(defmacro build-title-words ()
+  "\"MACHINE-CPU-MODE\" of this build for a window's title, as \"ps3-cell-hle\": the machine, its main CPU's model
+   where its machine.cmake names one (XSPE_MACHINE_CPU), and the mode, at build time"
+  (format nil "~(~A~)~@[-~(~A~)~]-~(~A~)" (build-value :machine :none) (build-value :cpu nil) (build-value :mode :none)))
+
+(defmacro build-host-words ()
+  "the host this build is for, at build time: its system and its C compiler with its major version, \"FreeBSD clang 22\""
+  (format nil "~A" (build-value :host "an unknown host")))
+
 (defmacro build-modes-words ()
   "the modes the build's machine has, at build time: \"hle, mle, lle\""
   (format nil "~{~(~A~)~^, ~}" (or (build-value :modes nil) (list (build-value :mode :none)))))
@@ -167,6 +176,62 @@
                          "; guest threads on the deterministic scheduler"
                          "; guest threads on host threads"))
   (host-newline)
+  nil)
+
+;;; ---- the window's title ------------------------------------------------------------------------
+;;; "ps3-cell-hle (50 FPS) - FreeBSD clang 22": the build's words (BUILD-TITLE-WORDS), the frames shown in the last
+;;; second of real time, then the host's words. A title bar often shows 32 characters or so: the words and the frames
+;;; come first and fit in 32 (cmake/switch.cmake refuses a build whose words do not), what is after the hyphen may
+;;; be longer. The window takes it a character at a time (present's host-vkp-title).
+
+(defmacro title-literal (&rest parts)
+  "PARTS, strings known at build time (a macro's too), to the title being written"
+  `(progn ,@(loop for part in parts
+                  append (map 'list (lambda (c) `(present:host-vkp-title ,(char-code c)))
+                              (if (stringp part) part (macroexpand part))))))
+
+(defun title-number (v)
+  "V in decimal to the title being written"
+  (declare (type u32 v))
+  (let ((d 1))
+    (declare (type u32 d))
+    (loop while (>= (floor v d) 10) do (setq d (* d 10)))
+    (loop while (>= d 1) do
+      (present:host-vkp-title (+ 48 (mod (floor v d) 10)))
+      (setq d (floor d 10))))
+  nil)
+
+(defun run-title (fps)
+  "the window's title with FPS frames a second"
+  (declare (type u32 fps))
+  (title-literal (build-title-words) " (")
+  (title-number fps)
+  (title-literal " FPS) - " (build-host-words))
+  (present:host-vkp-title 0)
+  nil)
+
+(defun title-fps (frames us)
+  "FRAMES shown in US microseconds of real time as frames a second, to the nearest"
+  (declare (type u64 frames us))
+  (if (= us 0) 0 (wrap 32 (floor (+ (* frames 1000000) (floor us 2)) us))))
+
+(declaim (type u64 *title-at* *title-frames*))
+(defparameter *title-at* 0)             ; when the title was last written, real microseconds
+(defparameter *title-frames* 0)         ; the frames shown by then
+
+(defun title-reset ()
+  "the window is open: its title, no frame shown yet"
+  (setq *title-at* (host-real-usec) *title-frames* (present:pr-frames present:*present*))
+  (run-title 0)
+  nil)
+
+(defun title-step ()
+  "once a second of real time: the frames shown in it into the window's title"
+  (let* ((p present:*present*) (now (host-real-usec)) (us (wrap 64 (- now *title-at*))))
+    (declare (type u64 now us))
+    (when (and (= (present:pr-open p) 1) (>= us 1000000))
+      (run-title (title-fps (wrap 64 (- (present:pr-frames p) *title-frames*)) us))
+      (setq *title-at* now *title-frames* (present:pr-frames p))))
   nil)
 
 ;;; ---- the hooks ---------------------------------------------------------------------------------
@@ -247,6 +312,7 @@
                (udec *wd-fired-frame*) ", " (udec *wd-fired-insns*) " instructions run meanwhile; the guest's threads:")
           (when (machine-stall-dump)
             (say 0 "run: watchdog: the run goes on")))
+        (title-step)
         (unless (= stop +run-go+)
           (return stop))))))
 
@@ -354,7 +420,7 @@
            (r (present:present-open (if (= *opt-width* 0) (ldb (byte 16 0) size) *opt-width*)
                                     (if (= *opt-height* 0) (ldb (byte 16 16) size) *opt-height*)
                                     (if (= *opt-headless* 1) 2 0))))
-      (cond ((= r 0) (machine-open))
+      (cond ((= r 0) (title-reset) (machine-open))
             ((= r -5)
              (say 0 "run: refused: a display is there and this binary has no window, built without SDL3 "
                   "(XSPE_WITH_SDL3=OFF, or SDL3 not found); give --headless or --no-gpu, or build it with SDL3")

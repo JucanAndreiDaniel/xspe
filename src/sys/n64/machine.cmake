@@ -16,6 +16,8 @@ set(XSPE_MIPS_MODELS vr4300 rsp)
 # (src/sys/n64/README.md, "HLE and LLE"). The HLE's own area: the graphics
 # microcode in HLE (src/sys/n64/gfx, the n64-gfx switch).
 set(XSPE_MACHINE_MODES hle lle)
+# the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the VR4300
+set(XSPE_MACHINE_CPU vr4300)
 set(XSPE_MACHINE_AREAS sys/n64/gfx)
 set(XSPE_MACHINE_HLE_AREAS sys/n64/gfx)
 # switches: interpreted, the CPU's accesses through the memory map

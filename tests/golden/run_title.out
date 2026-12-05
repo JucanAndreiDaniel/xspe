@@ -1,0 +1,14 @@
+ok the build model names the machine, the mode and the host
+ok the words: the machine, its CPU's model where it names one, the mode
+ok the title at 50 frames a second
+ok it does not say kit
+ok the first part fits in 32 characters with three digits of frames
+ok the frames: none, one digit, four, the largest
+ok a title is whole each time: the one before leaves nothing in it
+ok frames a second: 100 in 2 s, 59 in 1.0005 s, 30 in 0.9 s, none, no time
+ok the window opened: no frame yet
+ok half a second later: the title as it was
+ok a second after it opened: 60 frames shown
+ok the second after: the 25 frames of that second
+ok no window: nothing written
+[exit 0]

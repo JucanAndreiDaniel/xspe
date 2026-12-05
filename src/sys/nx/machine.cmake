@@ -19,6 +19,8 @@ set(XSPE_MACHINE_BASE sys/horizon)
 # program on Horizon's kernel and SwIPC services as xspe answers them; hle adds
 # the nn hooks of a game's SDK functions on those. hle stays the default.
 set(XSPE_MACHINE_MODES hle mle lle)
+# the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the Cortex-A57, whichever model of it the mode loads
+set(XSPE_MACHINE_CPU a57)
 # mle and hle: the kernel's threads and their synchronization, on the thread
 # machinery (src/sys/horizon/kernel, with the SVC table only), IPC, the
 # services and the file system: the binary boots the program on them

@@ -3,6 +3,10 @@
 # run loop or, when the run is stuck, after its grace period. A paced run
 # (pace.lisp, pace.cmake) says whether it kept up with real time. Linked like the
 # kit (the vulkan resolute), so only where Vulkan's headers and library are.
+# a window's title: the build's words, the frames a second, the host's words; its first part within 32 characters
+# (title.lisp; the build model's words are this build's, so the test runs in every machine's build)
+xspe_eval_test(run_title ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+    ${CMAKE_CURRENT_LIST_DIR}/title.lisp)
 find_library(XSPE_VULKAN_LIB vulkan)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME run_stop
