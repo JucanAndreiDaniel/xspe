@@ -21,4 +21,8 @@
     #:*joy-port* #:*paddle-trig* #:*paddle-pos* #:*fire-pin*
     ;; the TIA: the line, WSYNC, the frame's edges, the input ports (tia.lisp)
     #:*hclk* #:*tia-r* #:*collide* #:tia-read #:tia-write #:tia-tick #:tia-power-on
-    #:*vsync* #:*wsync* #:*cclk* #:*latch0* #:*latch1* #:*inpt-charge*))
+    #:*vsync* #:*wsync* #:*cclk* #:*latch0* #:*latch1* #:*inpt-charge*
+    ;; the picture: the line's registers, the objects' positions, the frame (tia.lisp)
+    #:*pix* #:*op* #:*om* #:*obl* #:*blank-end* #:win-first #:+win-w+ #:+win-h+ #:pal-byte
+    ;; the palette (pal.lisp)
+    #:*pal-ntsc* #:*pal-pal*))

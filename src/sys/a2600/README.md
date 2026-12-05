@@ -20,7 +20,10 @@ has no firmware and no services, so hle, mle and lle are the same machine
 | `sched.lisp` | the clock: the CPU's cycles, the colour clocks, the frames and the 400-line guard, power on, reset, the virtual clock |
 | `cart.lisp` | the cartridge: a 2 KiB or a 4 KiB board, its window and its reset vector |
 | `riot.lisp` | the 6532: its RAM, its two ports, the timer and its flags, the console switches and the joystick and paddle wiring |
-| `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the input ports, the collision latches' reads |
+| `pal.lisp` | the TIA's palette: a colour byte to a pixel, on NTSC and on PAL |
+| `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the line drawn
+  one colour clock at a time (the playfield, the two players, the two missiles and the ball,
+  the priority encoder and the fifteen collision latches) and the input ports |
 | `mem.lisp` | the memory map: the 13-bit decode with its mirrors, the bus cycles, the WSYNC halt, the floating bus |
 | `loop.lisp` | the run loop: one instruction at a time, a frame at a time |
 | `main.lisp` | the binary's entry: its options, boot, a frame's run, the status and the summary |
@@ -73,11 +76,12 @@ Where no source gave a value, the model chose one, and says so:
 
 Named here so that a run says what it cannot do, and not silently:
 
-- The picture: the playfield, the two players, the two missiles and the ball,
-  HMOVE and the motion registers, the priority, the collisions (their latches
-  never set) and the palette. The registers latch, and a frame counts, but
-  nothing is drawn: the window is black, and the summary says so.
 - The sound: the TIA's two channels (AUDC, AUDF, AUDV) are not modelled.
+- The strobes' finer behaviour: the copies a reset arms are not carried
+  through, a player's reset at the line's colour clock 69 lands at pixel 6
+  where the suite measured 7, and the pulses a merged motion clock puts on
+  the drawn line do not disturb the objects. The suite's `collision/` and
+  `tia-render/` cases that need them fail on this; the rest pass.
 - The bankswitching boards (F8, F6, F4, E0, 3F, ...): an image whose size
   names one is refused, with the name of what is needed (`cart.lisp`).
 

@@ -8,12 +8,12 @@
 ;;;; presenter at the picture window's size and runs a frame at a time until a
 ;;;; limit (--frames, --insns) or the window's close.
 ;;;;
-;;;; The picture is not drawn yet (README.md, "What is not described yet"), so
-;;;; the window is black and no frame hash is given: the frames count, the
-;;;; summary says what it can. The shared options, the run loop, the control
-;;;; mode and save states are the run interface's (src/run/machine.lisp); this
-;;;; file is the machine's part: its options, boot, a frame's run, its status
-;;;; and summary lines (which start with "run:").
+;;;; The picture is drawn one colour clock at a time and reaches the presenter
+;;;; through the window's size; the sound is not modelled yet (README.md,
+;;;; "What is not described yet"), and the frames count. The shared options,
+;;;; the run loop, the control mode and save states are the run interface's
+;;;; (src/run/machine.lisp); this file is the machine's part: its options,
+;;;; boot, a frame's run, its status and summary lines (which start with "run:").
 ;;;;
 ;;;; The console's switches are the program's to read: the two difficulty
 ;;;; switches and the colour / black and white one are set here (the run's
@@ -118,8 +118,6 @@
     (host-write-udec (if (= real-us 0) 0 (floor *insns* real-us)))
     (host-write-string " M instructions/s")
     (host-newline)
-    (say 1 "run: the picture is not drawn yet: the playfield, the objects and the palette "
-          "are not described (src/sys/a2600/README.md)"))
-  nil)
+    nil))
 
 (define-machine-entry)
