@@ -59,10 +59,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <pthread.h>
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
 #include "bans.h"
+#include "handover.h"       /* the frame handed to the thread that shows it in the window */
 #include "swapcopy.h"       /* swap_copy: guest bytes to host bytes, every n reversed */
 #include "vklimits.h"       /* this build's Vulkan limits, features, extensions (<build>/gen) */
 
@@ -89,6 +91,17 @@ struct target {
 
 #define RASTER_PIPES 8 /* the rasterizers' compute pipelines kept (raster.lisp makes 4) */
 
+/* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
+   its submits, presents and waits one at a time: each takes this lock for the call alone. */
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence);
+static void device_wait_idle(void);
+#ifdef CTIL_HAVE_SDL3
+static int show_start(void);
+static void show_stop(void);
+#endif
+
 static struct {
 	int open, window;
 	VkInstance inst;
@@ -107,7 +120,19 @@ static struct {
 	VkImage sc_images[8];
 	uint32_t sc_count;
 	VkExtent2D sc_extent;
+	uint32_t sc_format;
 	VkSemaphore acquired, rendered;
+	/* window: the frame's end only copies the picture into SHOW and says so (HAND); the display's thread
+	   (show_thread) waits for the swapchain's next image, a vertical blank away, and copies SHOW to it.
+	   So nobody who ends a frame waits for the display: its caller holds the machine lock (src/sched).
+	   SHOW rests in TRANSFER_SRC_OPTIMAL between the commands of either thread. */
+	struct target show;
+	struct handover hand;
+	pthread_t shower;
+	int shower_on;
+	VkCommandPool show_pool;
+	VkCommandBuffer show_cb;
+	VkFence show_fence;
 	/* headless: the shown image and its read-back copy */
 	struct target out;
 	VkBuffer read_buf;
@@ -449,9 +474,27 @@ static void one_shot_end(VkCommandBuffer cb)
 	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	si.commandBufferCount = 1;
 	si.pCommandBuffers = &cb;
+	pthread_mutex_lock(&queue_lock);
 	vkQueueSubmit(P.queue, 1, &si, VK_NULL_HANDLE);
 	vkQueueWaitIdle(P.queue);
+	pthread_mutex_unlock(&queue_lock);
 	vkFreeCommandBuffers(P.dev, P.pool, 1, &cb);
+}
+
+static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence)
+{
+	VkResult r;
+	pthread_mutex_lock(&queue_lock);
+	r = vkQueueSubmit(P.queue, 1, si, fence);
+	pthread_mutex_unlock(&queue_lock);
+	return r;
+}
+
+static void device_wait_idle(void)
+{
+	pthread_mutex_lock(&queue_lock);
+	vkDeviceWaitIdle(P.dev);
+	pthread_mutex_unlock(&queue_lock);
 }
 
 static VkImageLayout attachment_layout(uint32_t format)
@@ -849,6 +892,7 @@ static int make_swapchain(void)
 		return -1;
 	}
 	P.sc_extent = si.imageExtent;
+	P.sc_format = (uint32_t)si.imageFormat;
 	P.sc_count = 8;
 	vkGetSwapchainImagesKHR(P.dev, P.swapchain, &P.sc_count, P.sc_images);
 	memset(&sem, 0, sizeof sem);
@@ -1157,7 +1201,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 #ifdef CTIL_HAVE_SDL3
 	if (P.window) {
-		if (make_swapchain())
+		if (make_swapchain() || show_start())
 			return -1;
 	} else
 #endif
@@ -1188,7 +1232,10 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.no_format > 1)
 		fprintf(stderr, "present: %u render targets of format 0 asked for in all, none made\n",
 			(unsigned)P.no_format);
-	vkDeviceWaitIdle(P.dev);
+#ifdef CTIL_HAVE_SDL3
+	show_stop();
+#endif
+	device_wait_idle();
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
 	destroy_image(&P.out);
@@ -1227,6 +1274,12 @@ void CTIL_N(host_vkp_close)(void)
 	vkDestroyCommandPool(P.dev, P.pool, NULL);
 #ifdef CTIL_HAVE_SDL3
 	if (P.window) {
+		destroy_image(&P.show);
+		if (P.show_pool) {
+			vkDestroyFence(P.dev, P.show_fence, NULL);
+			vkDestroyCommandPool(P.dev, P.show_pool, NULL);
+			P.show_pool = VK_NULL_HANDLE;
+		}
 		vkDestroySemaphore(P.dev, P.acquired, NULL);
 		vkDestroySemaphore(P.dev, P.rendered, NULL);
 		vkDestroySwapchainKHR(P.dev, P.swapchain, NULL);
@@ -1538,6 +1591,132 @@ static void clear_black(VkCommandBuffer cb, VkImage dst)
 	vkCmdClearColorImage(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
 }
 
+/* ---- the window's display thread ------------------------------------------------------------- */
+
+#ifdef CTIL_HAVE_SDL3
+/* Show the frames handed over (host_vkp_frame_end), each when the swapchain has an image for it: that wait
+   is the display's pace (FIFO), and here it holds nobody. Frames ended while one is shown are one to
+   show, the last. The swapchain and its two semaphores are this thread's alone; the queue is shared. */
+static void *show_thread(void *arg)
+{
+	(void)arg;
+	while (handover_take(&P.hand)) {
+		VkCommandBufferBeginInfo bi;
+		VkImageCopy c;
+		VkSubmitInfo si;
+		VkPresentInfoKHR pi;
+		VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
+		uint32_t index = 0;
+		VkResult r;
+		/* in turns of a tenth of a second, so that a window that gives no image (minimized) still closes */
+		do
+			r = vkAcquireNextImageKHR(P.dev, P.swapchain, 100000000ull, P.acquired, VK_NULL_HANDLE, &index);
+		while ((r == VK_TIMEOUT || r == VK_NOT_READY) && !handover_stopped(&P.hand));
+		if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR)
+			continue;
+		memset(&bi, 0, sizeof bi);
+		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+		bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		vkBeginCommandBuffer(P.show_cb, &bi);
+		barrier(P.show_cb, P.sc_images[index], P.show.format, VK_IMAGE_LAYOUT_UNDEFINED,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		memset(&c, 0, sizeof c);
+		c.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		c.srcSubresource.layerCount = 1;
+		c.dstSubresource = c.srcSubresource;
+		c.extent.width = P.sc_extent.width;
+		c.extent.height = P.sc_extent.height;
+		c.extent.depth = 1;
+		vkCmdCopyImage(P.show_cb, P.show.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.sc_images[index],
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+		barrier(P.show_cb, P.sc_images[index], P.show.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+		vkEndCommandBuffer(P.show_cb);
+		memset(&si, 0, sizeof si);
+		si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		si.commandBufferCount = 1;
+		si.pCommandBuffers = &P.show_cb;
+		si.waitSemaphoreCount = 1;
+		si.pWaitSemaphores = &P.acquired;
+		si.pWaitDstStageMask = &wait;
+		si.signalSemaphoreCount = 1;
+		si.pSignalSemaphores = &P.rendered;
+		memset(&pi, 0, sizeof pi);
+		pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+		pi.waitSemaphoreCount = 1;
+		pi.pWaitSemaphores = &P.rendered;
+		pi.swapchainCount = 1;
+		pi.pSwapchains = &P.swapchain;
+		pi.pImageIndices = &index;
+		pthread_mutex_lock(&queue_lock);
+		r = vkQueueSubmit(P.queue, 1, &si, P.show_fence);
+		if (r == VK_SUCCESS)
+			vkQueuePresentKHR(P.queue, &pi);
+		pthread_mutex_unlock(&queue_lock);
+		if (r != VK_SUCCESS) {
+			fail("vkQueueSubmit of the shown frame", r);
+			continue;
+		}
+		/* the command buffer is free for the next frame once this one ran */
+		vkWaitForFences(P.dev, 1, &P.show_fence, VK_TRUE, UINT64_MAX);
+		vkResetFences(P.dev, 1, &P.show_fence);
+	}
+	return NULL;
+}
+
+/* the picture the frames are shown from, the display thread's own command buffer, and the thread */
+static int show_start(void)
+{
+	VkCommandPoolCreateInfo pi;
+	VkCommandBufferAllocateInfo ai;
+	VkFenceCreateInfo fi;
+	VkCommandBuffer cb;
+	if (make_image(&P.show, P.sc_extent.width, P.sc_extent.height, P.sc_format,
+		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+		return -1;
+	cb = one_shot_begin();
+	barrier(cb, P.show.image, P.show.format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	clear_black(cb, P.show.image);
+	barrier(cb, P.show.image, P.show.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	one_shot_end(cb);
+	P.show.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	memset(&pi, 0, sizeof pi);
+	pi.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+	pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+	pi.queueFamilyIndex = P.family;
+	vkCreateCommandPool(P.dev, &pi, NULL, &P.show_pool);
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+	ai.commandPool = P.show_pool;
+	ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	ai.commandBufferCount = 1;
+	vkAllocateCommandBuffers(P.dev, &ai, &P.show_cb);
+	memset(&fi, 0, sizeof fi);
+	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+	vkCreateFence(P.dev, &fi, NULL, &P.show_fence);
+	handover_init(&P.hand);
+	if (pthread_create(&P.shower, NULL, show_thread, NULL) != 0) {
+		fprintf(stderr, "present: the display's thread did not start\n");
+		handover_destroy(&P.hand);
+		return -1;
+	}
+	P.shower_on = 1;
+	return 0;
+}
+
+/* the display's thread ends: the frame it shows is its last */
+static void show_stop(void)
+{
+	if (!P.shower_on)
+		return;
+	handover_stop(&P.hand);
+	pthread_join(P.shower, NULL);
+	handover_destroy(&P.hand);
+	P.shower_on = 0;
+}
+#endif
+
 static void dump_frame(void)
 {
 	const char *dir = getenv(CTIL_ENV("PRESENT_DUMP"));
@@ -1562,40 +1741,21 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 	si.pCommandBuffers = &P.cb;
 #ifdef CTIL_HAVE_SDL3
 	if (P.window) {
-		uint32_t index;
-		VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
-		VkPresentInfoKHR pi;
-		r = vkAcquireNextImageKHR(P.dev, P.swapchain, UINT64_MAX, P.acquired, VK_NULL_HANDLE, &index);
-		if (r < 0) {
-			vkEndCommandBuffer(P.cb);
-			P.recording = 0;
-			return -1;
-		}
-		barrier(P.cb, P.sc_images[index], VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED,
+		/* the picture goes into SHOW, and the display's thread is told: it does the waiting */
+		barrier(P.cb, P.show.image, P.show.format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 		if (src)
-			blit(P.cb, src, P.sc_images[index], P.sc_extent.width, P.sc_extent.height);
+			blit(P.cb, src, P.show.image, P.sc_extent.width, P.sc_extent.height);
 		else
-			clear_black(P.cb, P.sc_images[index]);
-		barrier(P.cb, P.sc_images[index], VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-			VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+			clear_black(P.cb, P.show.image);
+		barrier(P.cb, P.show.image, P.show.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 		vkEndCommandBuffer(P.cb);
-		si.waitSemaphoreCount = 1;
-		si.pWaitSemaphores = &P.acquired;
-		si.pWaitDstStageMask = &wait;
-		si.signalSemaphoreCount = 1;
-		si.pSignalSemaphores = &P.rendered;
-		r = vkQueueSubmit(P.queue, 1, &si, P.fence);
+		r = queue_submit(&si, P.fence);
 		P.recording = 0;
 		P.submitted = (r == VK_SUCCESS);
-		memset(&pi, 0, sizeof pi);
-		pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-		pi.waitSemaphoreCount = 1;
-		pi.pWaitSemaphores = &P.rendered;
-		pi.swapchainCount = 1;
-		pi.pSwapchains = &P.swapchain;
-		pi.pImageIndices = &index;
-		vkQueuePresentKHR(P.queue, &pi);
+		if (r == VK_SUCCESS)
+			handover_put(&P.hand);
 		P.frames++;
 		return r == VK_SUCCESS ? 0 : -1;
 	}
@@ -1618,7 +1778,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 		barrier(P.cb, P.out.image, P.out.format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 		vkEndCommandBuffer(P.cb);
-		r = vkQueueSubmit(P.queue, 1, &si, P.fence);
+		r = queue_submit(&si, P.fence);
 		P.recording = 0;
 		if (r != VK_SUCCESS) {
 			fail("vkQueueSubmit", r);
@@ -1737,7 +1897,7 @@ void CTIL_N(host_vkp_image_free)(uint32_t image)
 	if (image == 0 || image > P.nimg || !P.img[image - 1].image)
 		return;
 	if (P.recording || P.submitted)
-		vkDeviceWaitIdle(P.dev);      /* TODO: a deferred-free list per frame */
+		device_wait_idle();           /* TODO: a deferred-free list per frame */
 	destroy_image(&P.img[image - 1]);
 }
 
@@ -2116,7 +2276,7 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
 	/* the set is in the frame's commands: they run first */
 	CTIL_N(host_vkp_flush)();
 	CTIL_N(host_vkp_wait)();
-	vkDeviceWaitIdle(P.dev);
+	device_wait_idle();
 	if (P.raster_out)
 		destroy_image(&P.img[P.raster_out - 1]);
 	P.raster_out = 0;
@@ -2317,5 +2477,5 @@ void CTIL_N(host_vkp_flush)(void)
 	si.commandBufferCount = 1;
 	si.pCommandBuffers = &P.cb;
 	P.recording = 0;
-	P.submitted = (vkQueueSubmit(P.queue, 1, &si, P.fence) == VK_SUCCESS);
+	P.submitted = (queue_submit(&si, P.fence) == VK_SUCCESS);
 }

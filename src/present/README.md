@@ -180,8 +180,16 @@ images, the upload buffer, an empty pipeline layout, and showing a frame:
   `host-vkp-dump` read it;
 * window (built with `-DCTIL_HAVE_SDL3` and `tools/ctil/resolute/sdl3`):
   SDL3 opens the window and gives the instance extensions and the surface;
-  the image is blitted to the acquired swapchain image (FIFO present
-  mode) and presented; `host-vkp-poll` handles the window's events.
+  `host-vkp-poll` handles the window's events. The end of a frame blits
+  the image to a picture of the swapchain's size and says so
+  (`handover.h`); the display's thread (`show_thread`) waits for the
+  swapchain's next image (FIFO present mode: a vertical blank away),
+  copies the picture to it and presents. So the end of a frame never
+  waits for the display: its caller holds the machine lock of `src/sched`,
+  and the run loop that ends the guest's sleeps would stand still with it.
+  Frames ended while one is shown are one frame to the display, the last.
+  The queue has two users then, and each submit, present and wait of it
+  takes a lock of its own for the call.
 
 The description never calls SDL; the window is a mode of `host-vkp-open`.
 
