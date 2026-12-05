@@ -377,8 +377,10 @@ state and compares every slot after each, in lockstep: a loop with a call,
 halts and an invalid word, DMA with a channel stall and its resume, a store
 into its own block (the block leaves, the new word runs), a block that
 rewrites itself, an atomic update (getllar, putllc), a block across the
-local store's end, two jobs in turn at one address in two SPUs, and a
-budget ending inside a block; then the emitter's guest context after the
+local store's end, two jobs in turn at one address in two SPUs, a
+budget ending inside a block, and interrupts (on the inbound mailbox, on a
+list's stall-and-notify, on the decrementer), which `spu-rec-run` takes
+between two blocks; then the emitter's guest context after the
 SPU's blocks and after a PPU block.
 
 ### Where a program runs

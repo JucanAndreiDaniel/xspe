@@ -1798,6 +1798,15 @@ code is never translated or copied. Cite the file and the commit.
   `frsqrte` estimate tables, RSX method and format numbers, LV2 syscall
   numbers and error codes. The HLE's checks, error codes and structure
   layouts (paths below `rpcs3/Emu/Cell/`):
+  * the SPU's interrupts, list stall-and-notify and decrementer
+    (src/isa/spu/exec.lisp, mfc.lisp, chan.lisp): `SPUThread.cpp`
+    (`check_mfc_interrupts`: SRR0, the enable cleared, the entry at 0;
+    `do_list_transfer`: the stall after an element with the flag that is
+    not the last, the queue entry that keeps the rest; `do_mfc`: what
+    waits behind it; `MFC_WrListStallAck`; `read_dec`, `get_events` and
+    `SPU_WrDec`, `SPU_WrEventAck`: the underflow as the event, kept over a
+    write, the count stopped by an acknowledge out of the mask;
+    `SPU_RdMachStat`);
   * LV2's mmapper (src/sys/ps3/lv2/mmapper.lisp): syscalls 329-337
     (`lv2/sys_mmapper.cpp`), where areas are searched
     (`rpcs3/Emu/Memory/vm.cpp`, `_find_map`), the IPC key rules

@@ -4,7 +4,9 @@
 ;;;; (spu-assemble '(start (il 3 10) loop (ai 3 3 -1) (brnz 3 loop) (stop #x2000)))
 ;;;; -> a list of instruction words. A program is a list of
 ;;;;   symbol                a label: the address of what follows
-;;;;   (mnemonic op...)      an instruction; operands in the order of its :asm
+;;;;   (mnemonic op...)      an instruction; operands in the order of its :asm,
+;;;;                         then :field value for a field that list does not
+;;;;                         name: (bi 3 :rb 16) is bie, (bi 3 :rb 32) bid
 ;;;;   (:word w...)          raw 32-bit words
 ;;;;   (:quad v)             one 128-bit value (four words)
 ;;;;   (:align n)            pad with lnop to a multiple of n bytes
@@ -37,8 +39,11 @@
   (defun spu-asm-insn (item here labels)
     (let* ((insn (find-insn 'spu (car item)))
            (spec (cdr (insn-asm insn)))
-           (args (cdr item))
-           (plist nil))
+           (key (position-if #'keywordp (cdr item)))
+           (args (if key (subseq (cdr item) 0 key) (cdr item)))
+           (plist (when key
+                    (loop for (k v) on (nthcdr key (cdr item)) by #'cddr
+                          append (list k (spu-asm-value v labels))))))
       (unless (= (length spec) (length args))
         (error "SPU assembler: ~S wants operands ~S" (car item) spec))
       (loop for s in spec

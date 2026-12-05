@@ -62,9 +62,33 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
   resumes it when the channel's count is nonzero, and the rdch/wrch runs
   again. The PPU side uses `spu-write-in-mbox`, `spu-read-out-mbox`,
   `spu-write-signal`.
+* **Interrupts**: `ie` is the enable. A taken indirect branch (bi, bisl,
+  bisled, biz, binz, bihz, bihnz) and iret set it from their E bit
+  (instruction bit 13) and clear it from their D bit (12); with both, D
+  wins (undefined in the ISA). Between two instructions, with `ie` 1 and
+  an event pending that the mask lets through (`spu-events`), the SPU
+  saves the next instruction's address in SRR0, clears `ie` and goes on
+  at LS 0 (`spu-take-interrupt`, in `spu-run`; the recompiler takes it
+  between two blocks). An SPU blocked on a channel takes it too
+  (`spu-resume`): SRR0 is the blocked instruction. SPU_RdMachStat reads
+  `ie` in bit 0.
+* **Decrementer**: SPU_RdDec reads the value written less the ticks of
+  `spu-timebase` since. Alone, that time base is the SPU's count of
+  instructions run; a system defines it again from its clock. When the
+  count passes 0, and every 2^32 ticks after, SPU_EVENT_TM (0x20) becomes
+  pending; it is looked for when the events are read with TM in the mask,
+  when the decrementer is written and when TM is acknowledged.
+  Acknowledging TM with TM out of the mask stops the count until it is
+  written again. A new SPU's count is 0 at tick 0, so its first underflow
+  is one tick later.
 * **MFC**: writing MFC_Cmd enqueues and drains at once (synchronous DMA, in
   order). Main memory only through `mem-read`/`mem-write`, EA = EAL.
   A bad size/alignment sets `mfc-error` (0x100 | cmd) and halts the SPU.
+  A list stops after an element with the stall-and-notify flag that is not
+  its last: its tag group's bit is set in MFC_RdListStallStat, SPU_EVENT_SN
+  becomes pending, and the rest stays queued, the group busy, until
+  MFC_WrListStallAck names the group. Behind it wait the later commands of
+  its group, and an MFC barrier command with all that follows it.
 * **Assembler**: `(spu-assemble '(lbl (il 3 10) (brnz 3 lbl) (stop 0)))`.
   Operand order is each definsn's `:asm`; `lqd rt off ra` takes a byte
   offset, `cflts rt ra scale` the scale, branch operands labels.
@@ -73,9 +97,7 @@ All 199 SPU ISA 1.2 instructions (every opcode the SPU decoder knows) have a
 
 * frest/frsqest/fi: the hardware's table estimates (now the exact result,
   with fi passing it through).
-* fi's own flags (it passes its operand through), interrupts (D/E bits, iret
-  with real SRR0 flows), the decrementer counting, SPU_RdMachStat.
-* MFC: asynchronous completion and real queue occupancy, list
-  stall-and-notify suspension and MFC_WrListStallAck, sndsig to other SPUs,
+* fi's own flags (it passes its operand through).
+* MFC: asynchronous completion and real queue occupancy, sndsig to other SPUs,
   the PPU proxy command queue, barrier/fence ordering once asynchronous,
   lock-line reservation loss events from other writers.

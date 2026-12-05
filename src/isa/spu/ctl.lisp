@@ -5,8 +5,11 @@
 ;;;; npc (core's branch-to, defcontrol spu in state.lisp: targets masked
 ;;;; with 0x3FFFC; relative ones pc-rel). Link registers receive pc + 4 in
 ;;;; the preferred slot, 0 elsewhere. Conditional branches test the word (or
-;;;; halfword: bytes 2-3) preferred slot of rt. Branch hints and the D/E
-;;;; interrupt bits of indirect branches have no effect (TODO: interrupts).
+;;;; halfword: bytes 2-3) preferred slot of rt. Branch hints have no effect.
+;;;; An indirect branch that is taken, and iret, change the interrupt enable
+;;;; before the target runs: its D bit (instruction bit 12) disables the
+;;;; interrupts, its E bit (13) enables them (exec.lisp). Both set is
+;;;; undefined in the ISA: here D wins.
 ;;;;
 ;;;; stop / stopd end execution: the running flag is cleared, the stopped
 ;;;; flag set and the 14-bit code recorded; npc points after the stop (as the
@@ -20,6 +23,18 @@
 (defmacro rel-target () `(pc-rel (ash (sext 16 i16) 2)))
 (defmacro abs-target () `(ash (sext 16 i16) 2))
 (defmacro link-value () `(pref32 (wrap 18 (link-address))))
+
+(defun spu-branch-ie (cpu rb)
+  "the D and E bits of a taken indirect branch, bits 5 and 4 of its RB field"
+  (declare (type spu cpu) (type (unsigned-byte 7) rb))
+  (cond ((logbitp 5 rb) (setf (spu-ie cpu) 0))
+        ((logbitp 4 rb) (setf (spu-ie cpu) 1)))
+  nil)
+
+;; branch to TARGET through an indirect branch: its D and E bits first
+(defmacro branch-ind (target)
+  `(progn (when (/= (logand rb #x30) 0) (spu-branch-ie cpu rb))
+          (branch-to ,target)))
 
 (defun spu-stop (cpu code)
   (declare (type spu cpu))
@@ -53,26 +68,26 @@
 
 ;;; ---- indirect branches (target in the preferred slot of ra) ---------------------
 
-(defspu bi :rr #x1a8 (ra) (branch-to (slot32 ra)))
+(defspu bi :rr #x1a8 (ra) (branch-ind (slot32 ra)))
 (defspu bisl :rr #x1a9 (rt ra)
   (let ((target (slot32 ra)))
     (set-reg gpr rt (link-value))
-    (branch-to target)))
-(defspu iret :rr #x1aa () (branch-to (reg srr0)))
+    (branch-ind target)))
+(defspu iret :rr #x1aa () (branch-ind (reg srr0)))
 ;; branch indirect and set link if an (unmasked) event is pending
 (defspu bisled :rr #x1ab (rt ra)
   (let ((target (slot32 ra)))
     (set-reg gpr rt (link-value))
-    (when (/= (logand (spu-event-stat cpu) (spu-event-mask cpu)) 0)
-      (branch-to target))))
+    (when (/= (spu-events cpu) 0)
+      (branch-ind target))))
 (defspu biz :rr #x128 (rt ra)
-  (when (= (slot32 rt) 0) (branch-to (slot32 ra))))
+  (when (= (slot32 rt) 0) (branch-ind (slot32 ra))))
 (defspu binz :rr #x129 (rt ra)
-  (when (/= (slot32 rt) 0) (branch-to (slot32 ra))))
+  (when (/= (slot32 rt) 0) (branch-ind (slot32 ra))))
 (defspu bihz :rr #x12a (rt ra)
-  (when (= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (slot32 ra))))
+  (when (= (lane-be 16 (reg gpr rt) 1) 0) (branch-ind (slot32 ra))))
 (defspu bihnz :rr #x12b (rt ra)
-  (when (/= (lane-be 16 (reg gpr rt) 1) 0) (branch-to (slot32 ra))))
+  (when (/= (lane-be 16 (reg gpr rt) 1) 0) (branch-ind (slot32 ra))))
 
 ;;; ---- branch hints: no architectural effect ------------------------------------------
 

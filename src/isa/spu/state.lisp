@@ -29,6 +29,7 @@
   (npc 0 :type (unsigned-byte 32))      ; LS address of the next instruction
   (fpscr 0 :type (unsigned-byte 128))   ; FPSCR, SPU ISA layout
   (srr0 0 :type (unsigned-byte 32))     ; interrupt return address
+  (ie 0 :type (unsigned-byte 8))        ; 1: interrupts enabled (exec.lisp, spu-take-interrupt)
   (status 0 :type (unsigned-byte 32))   ; +spu-running+ ... flags
   (stop-code 0 :type (unsigned-byte 32)) ; 14-bit code of the last stop / stopd
   (wait-ch 0 :type (unsigned-byte 8))   ; channel of a +spu-waiting+ stall
@@ -40,7 +41,11 @@
   (sig1-count 0 :type (unsigned-byte 1))
   (sig2 0 :type (unsigned-byte 32))
   (sig2-count 0 :type (unsigned-byte 1))
-  (dec 0 :type (unsigned-byte 32))          ; decrementer (does not count yet)
+  ;; the decrementer (chan.lisp): the value last written, the time base
+  ;; then, and whether it stands still at that value
+  (dec 0 :type (unsigned-byte 32))
+  (dec-tb 0 :type (unsigned-byte 64))
+  (dec-frozen 0 :type (unsigned-byte 8))
   (in-mbox (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4)))  ; FIFO, element 0 oldest
   (in-mbox-count 0 :type (unsigned-byte 3))
@@ -63,7 +68,9 @@
   (mfc-atomic-count 0 :type (unsigned-byte 1))
   (mfc-error 0 :type (unsigned-byte 32))       ; command of a faulting DMA, 0 if none
   ;; the SPU command queue (16 entries). Commands are performed as they are
-  ;; enqueued for now, so the queue is empty between instructions.
+  ;; enqueued, so between instructions the queue holds only the lists that
+  ;; stalled (their tag marked +mfc-stalled+, with what is left of them)
+  ;; and the commands that wait behind them (mfc.lisp, mfc-drain).
   (mfc-qcmd (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (16)))
   (mfc-qtag (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)

@@ -161,6 +161,10 @@
   (defun lcg (n)
     (setq *seed* (ldb (byte 64 0) (+ (* *seed* 6364136223846793005) 1442695040888963407)))
     (mod (ash *seed* -24) n))
+  ;; fields of an instruction's first sample that are not random: iret
+  ;; without its D and E bits, the form that has native code (with one of
+  ;; them it changes the interrupt enable, through the interpreter)
+  (defparameter *first-sample* '((isa.spu::iret isa.spu::rb 0)))
   (defun word (name k)
     "the K-th sample word of instruction NAME: random fields; in the third
      sample every register field is one register"
@@ -168,9 +172,12 @@
       (apply #'isa-encode 'spu name
              (loop for (f pos width) in (insn-fields insn)
                    append (list (intern (symbol-name f) :keyword)
-                                (if (and (= k 2) (member f (isel:guest-register-fields insn)))
-                                    r
-                                    (lcg (ash 1 width)))))))))
+                                (let ((v (if (and (= k 2) (member f (isel:guest-register-fields insn)))
+                                             r
+                                             (lcg (ash 1 width))))
+                                      (fixed (and (= k 0) (find-if (lambda (x) (and (eq (first x) name) (eq (second x) f)))
+                                                                   *first-sample*))))
+                                  (if fixed (third fixed) v))))))))
 
 (defmacro check-covered ()
   `(progn

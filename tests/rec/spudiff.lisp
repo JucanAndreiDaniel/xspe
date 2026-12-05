@@ -12,6 +12,9 @@
 ;; checked up to it), native instructions then a stop (its resume address),
 ;; a block across the local store's end, two jobs loaded in
 ;; turn at one address in two SPUs, and budgets that end inside a block;
+;; interrupts, taken between two blocks as the interpreter takes them
+;; between two instructions (on the inbound mailbox while the program
+;; spins, on a list's stall-and-notify, on the decrementer);
 ;; then the emitter's guest context, the SPU's and again the PPU's.
 (in-package :rec)
 
@@ -126,6 +129,42 @@
 (defprogram *job-a* #x4C00 (il 3 1) (ai 3 3 2) (a 4 3 3) (stop #x20))
 (defprogram *job-b* #x4C00 (il 3 7) (sf 4 3 3) (ceqi 5 4 0) (stop #x21))
 
+;; interrupts: the vector at 0, the program from 4. The mailbox's event
+;; enabled, then the interrupts (bi with its E bit); the handler reads the
+;; word, acknowledges and returns with the interrupts enabled
+(defprogram *intr* 0
+  (br handler)
+  (il 1 #x10) (wrch 1 1) (ila 2 spin) (bi 2 :rb 16)
+  spin (brz 3 spin)
+  (rdch 20 13) (stop #x41)
+  handler (rdch 11 0) (rdch 12 29) (wrch 2 11) (rdch 14 15) (ai 3 3 1) (iret :rb 16))
+
+;; a getl of three elements, the first two with the stall-and-notify flag:
+;; the handler acknowledges each stall, the program waits for the tag group
+(defprogram *stall* 0
+  (br handler)
+  (il 1 2) (wrch 1 1) (ila 2 on) (bi 2 :rb 16)
+  on (ila 1 #x3000) (wrch 16 1) (ila 3 #x2000) (wrch 18 3) (il 4 24) (wrch 19 4)
+  (il 5 5) (wrch 20 5) (il 6 #x44) (wrch 21 6)
+  (il 7 #x20) (wrch 22 7) (il 8 2) (wrch 23 8) (rdch 24 24)
+  (lqa 40 #x3000) (lqa 41 #x3010) (lqa 42 #x3020)
+  (stop #x42)
+  handler (rdch 11 0) (rdch 12 25) (wrch 2 11) (ai 10 10 1)
+  (rdch 14 15) (il 15 5) (wrch 26 15) (iret :rb 16))
+(defprogram *stall-list* #x2000 (:word #x80000010 #x50000 #x80000010 #x50010 #x00000010 #x50020))
+
+;; the decrementer's interrupt out of a loop of one instruction; the
+;; handler sends the program on through SRR0. An SPU alone counts its time
+;; by the instructions it ran, and a block's are counted at its end: the
+;; write and the read of the decrementer are each the first instruction of
+;; a block, and the loop a block of one, so that both runs read one time
+(defprogram *dec* 0
+  (br handler)
+  (il 2 #x20) (il 1 20) (wrch 1 2) (wrch 7 1) (wrch 2 2) (ila 2 spin) (bi 2 :rb 16)
+  spin (br spin)
+  out (rdch 21 8) (stop #x43)
+  handler (rdch 11 0) (wrch 2 11) (rdch 14 15) (ila 15 out) (wrch 14 15) (ai 3 3 1) (iret))
+
 (declaim (type (simple-array isa.spu:spu (2)) *ref* *rec*))
 (defparameter *ref* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
 (defparameter *rec* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
@@ -134,7 +173,8 @@
 (defparameter *zero* (isa.spu:make-spu) "a cleared SPU")
 
 (defun mem-setup ()
-  (dotimes (i 8) (mem-write 32 (+ #x10000 (* 4 i)) (* #x01010101 (+ i 1)))))
+  (dotimes (i 8) (mem-write 32 (+ #x10000 (* 4 i)) (* #x01010101 (+ i 1))))
+  (dotimes (i 12) (mem-write 32 (+ #x50000 (* 4 i)) (+ #x11110000 i))))
 
 (defun compare (inst ran-ref ran-rec)
   "the two SPUs of instance INST after their runs: said, and whether they agree"
@@ -227,6 +267,27 @@
   (host-write-string "job A, SPU 1:") (fresh 1) (program 1 *job-a* #x4C00) (run-both 1 #x4C00 100)
   (host-write-string "job B over A, SPU 0:") (program 0 *job-b* #x4C00) (run-both 0 #x4C00 100)
   (host-write-string "job A again, SPU 0:") (program 0 *job-a* #x4C00) (run-both 0 #x4C00 100)
+  (host-write-string "interrupts, the program spins:") (fresh 0) (program 0 *intr*) (run-both 0 4 50)
+  (isa.spu::spu-write-in-mbox (aref *ref* 0) #xF00D)
+  (isa.spu::spu-write-in-mbox (aref *rec* 0) #xF00D)
+  (host-write-string "  a mailbox word:") (compare 0 (isa.spu:spu-run (aref *ref* 0) 1000)
+                                                   (spu-rec-run (aref *rec* 0) 0 1000))
+  (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+  (host-write-string ", handler runs ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 3)))
+  (host-write-string ", word ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 12)) 8)
+  (host-write-string ", SRR0 ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 14)) 5)
+  (host-write-string ", enabled ") (host-write-udec (isa.spu:spu-ie (aref *rec* 0))) (host-newline)
+  (host-write-string "a list's stalls by interrupt:") (fresh 0) (program 0 *stall*) (program 0 *stall-list* #x2000)
+  (run-both 0 4 1000)
+  (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+  (host-write-string ", handler runs ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 10)))
+  (host-write-string ", third element ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 42)) 8)
+  (host-write-string ", queue ") (host-write-udec (isa.spu:spu-mfc-qcount (aref *rec* 0))) (host-newline)
+  (host-write-string "the decrementer's interrupt:") (fresh 0) (program 0 *dec*) (run-both 0 4 1000)
+  (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+  (host-write-string ", handler runs ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 3)))
+  (host-write-string ", SRR0 ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 14)) 5)
+  (host-newline)
   (host-write-string "lockstep: blocks ") (host-write-udec *spu-rec-checked*)
   (host-write-string ", of them up to a call into the machine ") (host-write-udec *spu-rec-calls*)
   (host-write-string ", mismatches ") (host-write-udec *spu-rec-mismatches*)

@@ -218,13 +218,14 @@
 (defun spu-rec-run (cpu inst limit)
   "isa.spu:spu-run's contract with recompiled blocks, INST its local store's instance"
   (declare (type isa.spu:spu cpu) (type u32 inst) (type u64 limit))
-  (when (and (= (isa.spu:spu-status cpu) isa.spu::+spu-waiting+)
-             (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0))
-    (setf (isa.spu:spu-status cpu) isa.spu::+spu-running+))
+  (isa.spu:spu-resume cpu)
   (host-lcode-arm inst)
   (let ((ran 0) (ls (isa.spu:spu-ls cpu)))
     (declare (type u64 ran))
     (loop while (and (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+) (< ran limit)) do
+      ;; an interrupt is taken between two blocks: every branch and every
+      ;; channel instruction ends one (spu-ends-block-p)
+      (when (= (isa.spu:spu-ie cpu) 1) (isa.spu:spu-take-interrupt cpu))
       (let* ((pc (isa.spu:spu-pc cpu))
              (slot (spu-rec-lookup inst ls pc))
              (len (aref *lcode-len* slot)))

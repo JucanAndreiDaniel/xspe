@@ -7,6 +7,15 @@
 ;;;; instruction runs again when SPU-RUN resumes it (it resumes by itself once
 ;;;; the channel's count is nonzero, e.g. after the PPU side wrote the inbound
 ;;;; mailbox). Channels not modelled have count 1, read 0 and ignore writes.
+;;;;
+;;;; The decrementer (SPU_WrDec, SPU_RdDec) counts down by the time base
+;;;; (spu-timebase) from the value last written; when it passes 0 the
+;;;; event SPU_EVENT_TM becomes pending, and again every 2^32 ticks. The
+;;;; underflow is looked for when the events are read and TM is in the mask
+;;;; (spu-events), when the decrementer is written and when TM is
+;;;; acknowledged. Acknowledging TM while the mask leaves it out stops the
+;;;; decrementer at its value until it is written again. RPCS3's
+;;;; SPUThread.cpp [RPCS3] (facts only).
 
 (in-package :isa.spu)
 
@@ -39,6 +48,47 @@
 (defconstant +spu-rdinmbox+ 29)
 (defconstant +spu-wroutintrmbox+ 30)
 
+;; SPU_RdEventStat's decrementer bit (the other bits: mfc.lisp)
+(defconstant +spu-event-tm+ #x20)
+
+;; The time base the decrementer counts by. An SPU alone has no clock: this
+;; is the count of the instructions it ran, so that a run reads the same
+;; values every time (in recompiled code the count moves at a block's end:
+;; an instruction reads the time of its block's start). A system defines it
+;; again from its own clock (src/sys/ps3/lv2/spu.lisp).
+(declaim (notinline spu-timebase))
+(defun spu-timebase (cpu)
+  (declare (type spu cpu))
+  (spu-insn-count cpu))
+
+(defun spu-dec-collect (cpu)
+  "the decrementer passed 0 since it was last looked at: SPU_EVENT_TM is
+   pending, and its next underflow is 2^32 ticks after that one"
+  (declare (type spu cpu))
+  (when (= (spu-dec-frozen cpu) 0)
+    ;; the count as 64 bits: its high half is not 0 once it went below 0,
+    ;; and is 2^32 less the number of times it did
+    (let ((high (ash (wrap 64 (- (spu-dec cpu) (wrap 64 (- (spu-timebase cpu) (spu-dec-tb cpu))))) -32)))
+      (declare (type (unsigned-byte 32) high))
+      (when (/= high 0)
+        (setf (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-tm+)
+              (spu-dec-tb cpu) (wrap 64 (- (spu-dec-tb cpu) (ash high 32)))))))
+  nil)
+
+(defun spu-dec-value (cpu)
+  "what SPU_RdDec reads"
+  (declare (type spu cpu))
+  (if (= (spu-dec-frozen cpu) 0)
+      (wrap 32 (- (spu-dec cpu) (wrap 64 (- (spu-timebase cpu) (spu-dec-tb cpu)))))
+      (spu-dec cpu)))
+
+(defun spu-events (cpu)
+  "the pending events that the mask lets through (what SPU_RdEventStat
+   reads), the decrementer's underflow looked for first when TM is one"
+  (declare (type spu cpu))
+  (when (logtest (spu-event-mask cpu) +spu-event-tm+) (spu-dec-collect cpu))
+  (logand (spu-event-stat cpu) (spu-event-mask cpu)))
+
 (defun spu-tag-stat-ready (cpu)
   "a pending tag status update request is satisfied"
   (let* ((mask (spu-mfc-tag-mask cpu))
@@ -52,8 +102,7 @@
 (defun spu-chcnt (cpu ch)
   "the count of channel CH"
   (declare (type spu cpu) (type (unsigned-byte 7) ch))
-  (cond ((= ch +spu-rdeventstat+)
-         (b2i (/= (logand (spu-event-stat cpu) (spu-event-mask cpu)) 0)))
+  (cond ((= ch +spu-rdeventstat+) (b2i (/= (spu-events cpu) 0)))
         ((= ch +spu-rdsignotify1+) (spu-sig1-count cpu))
         ((= ch +spu-rdsignotify2+) (spu-sig2-count cpu))
         ((= ch +mfc-cmd+) (- 16 (spu-mfc-qcount cpu)))
@@ -68,13 +117,14 @@
 (defun spu-rdch (cpu ch)
   "read channel CH (its count is nonzero)"
   (declare (type spu cpu) (type (unsigned-byte 7) ch))
-  (cond ((= ch +spu-rdeventstat+) (logand (spu-event-stat cpu) (spu-event-mask cpu)))
+  (cond ((= ch +spu-rdeventstat+) (spu-events cpu))
         ((= ch +spu-rdsignotify1+)
          (prog1 (spu-sig1 cpu) (setf (spu-sig1 cpu) 0 (spu-sig1-count cpu) 0)))
         ((= ch +spu-rdsignotify2+)
          (prog1 (spu-sig2 cpu) (setf (spu-sig2 cpu) 0 (spu-sig2-count cpu) 0)))
-        ((= ch +spu-rddec+) (spu-dec cpu))
+        ((= ch +spu-rddec+) (spu-dec-value cpu))
         ((= ch +spu-rdeventmask+) (spu-event-mask cpu))
+        ((= ch +spu-rdmachstat+) (spu-ie cpu))     ; bit 0: interrupts enabled
         ((= ch +mfc-rdtagmask+) (spu-mfc-tag-mask cpu))
         ((= ch +spu-rdsrr0+) (spu-srr0 cpu))
         ((= ch +mfc-rdtagstat+)
@@ -97,8 +147,16 @@
   "write V to channel CH (its count is nonzero)"
   (declare (type spu cpu) (type (unsigned-byte 7) ch) (type (unsigned-byte 32) v))
   (cond ((= ch +spu-wreventmask+) (setf (spu-event-mask cpu) v))
-        ((= ch +spu-wreventack+) (setf (spu-event-stat cpu) (logand (spu-event-stat cpu) (lognot v))))
-        ((= ch +spu-wrdec+) (setf (spu-dec cpu) v))
+        ((= ch +spu-wreventack+)
+         ;; an underflow up to now is one of the events acknowledged
+         (when (logtest (logior v (spu-event-mask cpu)) +spu-event-tm+) (spu-dec-collect cpu))
+         (setf (spu-event-stat cpu) (logand (spu-event-stat cpu) (lognot v)))
+         (when (and (logtest v +spu-event-tm+) (not (logtest (spu-event-mask cpu) +spu-event-tm+))
+                    (= (spu-dec-frozen cpu) 0))
+           (setf (spu-dec cpu) (spu-dec-value cpu) (spu-dec-frozen cpu) 1)))
+        ((= ch +spu-wrdec+)
+         (spu-dec-collect cpu)          ; an underflow of the old count is not lost
+         (setf (spu-dec cpu) v (spu-dec-tb cpu) (spu-timebase cpu) (spu-dec-frozen cpu) 0))
         ((= ch +spu-wrsrr0+) (setf (spu-srr0 cpu) (logand v +spu-bmask+)))
         ((= ch +mfc-lsa+) (setf (spu-mfc-lsa cpu) v))
         ((= ch +mfc-eah+) (setf (spu-mfc-eah cpu) v))
@@ -108,8 +166,7 @@
         ((= ch +mfc-cmd+) (mfc-enqueue cpu v) (mfc-drain cpu))
         ((= ch +mfc-wrtagmask+) (setf (spu-mfc-tag-mask cpu) v))
         ((= ch +mfc-wrtagupdate+) (setf (spu-mfc-tag-update cpu) (bit-field v 0 2) (spu-mfc-tag-req cpu) 1))
-        ((= ch +mfc-wrliststallack+)    ; TODO: resume the stalled list
-         (setf (spu-mfc-stall-stat cpu) (logand (spu-mfc-stall-stat cpu) (lognot (ash 1 (bit-field v 0 5))))))
+        ((= ch +mfc-wrliststallack+) (mfc-stall-ack cpu (bit-field v 0 5)))
         ((= ch +spu-wroutmbox+) (setf (spu-out-mbox cpu) v (spu-out-mbox-count cpu) 1))
         ((= ch +spu-wroutintrmbox+) (setf (spu-out-intr-mbox cpu) v (spu-out-intr-mbox-count cpu) 1)))
   nil)
