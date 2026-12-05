@@ -175,10 +175,18 @@
     (declare (type u8 p0 p1))
     (logior p0 p1)))
 
-(defun pa-pin (bit)
-  "the PA7 pin the chip watches the edges of: 1 idle, 0 its switch closed"
+(defun pa-bit (bit)
+  "port A's pin BIT as the chip sees it, and as its edge detector watches it: an input pin's
+   wire (a pull-up holds it 1, a closed switch grounds it), or an output pin's data bit, which
+   a closed switch also holds low, for the port sources only a fraction of a milliamp
+   [MCS6532; VCSFACTS riot.md, pa7-edge]. The 6507 makes its own PA7 edges this way, by making
+   the pin an output (the suite's riot/pa7-edge)"
   (declare (type u8 bit))
-  (if (logtest (pa-drive) (ash 1 bit)) 0 1))
+  (let ((mask (ash 1 bit)))
+    (declare (type u32 mask))
+    (if (logtest *ddra* mask)
+        (if (and (logtest *ora* mask) (not (logtest (pa-drive) mask))) 1 0)
+        (if (logtest (pa-drive) mask) 0 1))))
 
 ;;; ---- the chip's registers and the timer ----------------------------------------------------------
 
@@ -228,7 +236,7 @@
          (setq *tim-count* #xFF *tim-flag* 1 *tim-free* 1 *tim-set* *cycles*)
          (progn (setq *tim-count* (wrap 8 (- *tim-count* 1)))
                 (setq *tim-next* (wrap 64 (+ *tim-next* *tim-div*)))))))
-  (let ((pin (pa-pin 7)))
+  (let ((pin (pa-bit 7)))
     (declare (type u8 pin))
     (when (/= pin *pa7-last*)
       (when (= pin *pa7-edge*)                     ; the armed polarity: 1 to 0 with 0, 0 to 1 with 1
@@ -254,8 +262,12 @@
   *tim-count*)
 
 (defun riot-tim-int-read ()
-  "TIMINT: bit 7 the timer's flag, bit 6 PA7's; a read clears PA7's only [MCS6532]"
-  (logior (ash *tim-flag* 7) (ash *pa7-flag* 6)))
+  "TIMINT: bit 7 the timer's flag, bit 6 PA7's; the read clears PA7's flag only and leaves the
+   timer's [MCS6532]"
+  (let ((v (logior (ash *tim-flag* 7) (ash *pa7-flag* 6))))
+    (declare (type u8 v))
+    (setq *pa7-flag* 0)
+    v))
 
 (defun riot-tim-write (a v)
   "an interval write: the count, its divider and the flag cleared, the interrupt enable from A3"
@@ -277,12 +289,13 @@
 ;;; ---- the ports' reads and writes ------------------------------------------------------------------
 
 (defun riot-pa-read ()
-  "port A: an input pin the wire, an output pin its output bit, a closed switch grounding either
-   (a port output sources a fraction of a milliamp, so a closed switch holds it low)"
-  (let* ((drive (pa-drive)) (up (wrap 8 (lognot drive))))
-    (declare (type u8 drive up))
-    (wrap 8 (logior (logand (wrap 8 (lognot *ddra*)) up)
-                    (logand *ddra* *ora* up)))))
+  "port A as the program reads it: every bit from its pin (PA-BIT), so a read and the edge
+   detector see one value"
+  (let ((v 0))
+    (declare (type u8 v))
+    (dotimes (k 8)
+      (when (= (pa-bit k) 1) (setq v (logior v (ash 1 k)))))
+    v))
 
 (defun riot-pb-read ()
   "port B: the bits it drives from its output register, the rest from the pins"
