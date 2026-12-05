@@ -1,5 +1,36 @@
 # Running the emulator
 
+## Index
+
+* [Building](#building)
+* [Usage](#usage)
+* [Mode, time and guest threads](#mode-time-and-guest-threads)
+* [Options of every machine](#options-of-every-machine)
+* [What the command line refuses](#what-the-command-line-refuses)
+* [Time](#time)
+* [Settings: options and environment variables](#settings-options-and-environment-variables)
+* [Keys](#keys)
+* [Window, pad and audio](#window-pad-and-audio)
+* [Scripted input](#scripted-input)
+* [Save states](#save-states)
+* [Dumps for debugging](#dumps-for-debugging)
+* [One machine interface](#one-machine-interface)
+* [The PS3](#the-ps3)
+* [The PS2](#the-ps2)
+* [The PS1](#the-ps1)
+* [The N64](#the-n64)
+* [MS-DOS](#ms-dos)
+* [The Vita](#the-vita)
+* [The Switch](#the-switch)
+* [The DS](#the-ds)
+* [The 3DS](#the-3ds)
+* [The PS4 and the PS5](#the-ps4-and-the-ps5)
+* [A synthetic emuMMC](#a-synthetic-emummc)
+* [The JVM](#the-jvm)
+* [Profiling the binary](#profiling-the-binary)
+* [Tests that run the binary](#tests-that-run-the-binary)
+* [Keeping this document current](#keeping-this-document-current)
+
 The build makes one emulator binary, named after the C prefix (`build/kit`
 with the default `XSPE_PREFIX`). It holds the machine the build selected
 (`XSPE_MACHINE=ps3`), the recompiler for the CPU host (`XSPE_HOST=x86`) and
@@ -44,53 +75,143 @@ overrides it. Copy a binary only to a system with the same CPU and GPU.
 kit [options] IMAGE
 ```
 
-`IMAGE` is a disc image (`.iso`; `PS3_GAME/USRDIR/EBOOT.BIN` is booted), a
-SELF, or a plain PPU ELF.
+`IMAGE` is what the build's machine boots: for the PS3 a disc image (`.iso`;
+`PS3_GAME/USRDIR/EBOOT.BIN` is booted), a SELF, or a plain PPU ELF. Each
+machine's section below says what its `IMAGE` is. One `IMAGE` is taken, and
+an option may come before or after it.
 
-| Option | |
+`kit --help` prints all of this for the build at hand: the build's machine
+and mode, the options of every machine, the options of this machine, and the
+settings that have no option. It is made from the same declarations as the
+parser (`define-options`, `src/run/cli.lisp`), and `tools/ci/check-docs.py`
+holds this document to them ("Keeping this document current").
+
+A number may be decimal or hex (`0x...`, `#x...`), and may carry a `k`, `M`
+or `G` suffix (`--insns 500M`).
+
+## Mode, time and guest threads
+
+A run's first line (at `--log 1`, the default) says what runs and how:
+
+```
+run: machine ps3, mode hle; time paced; guest threads on host threads
+```
+
+`--help` says the same of the build in its second line (`this build: machine
+ps3, mode hle (the build's, -DXSPE_MODE; the machine's modes: hle)`). The
+three parts are independent.
+
+**The mode** is the build's, one of three (`-DXSPE_MODE=hle|mle|lle`;
+docs/design.md, "HLE, MLE and LLE"). A binary has one mode and no option
+changes it:
+
+| Mode | What it is |
 |---|---|
-| `--headless` | render offscreen, no window (the default is a window when a display is there) |
-| `--no-gpu` | no presenter at all: the RSX still runs its FIFO, nothing is drawn |
-| `--frames N` | stop after N flips |
-| `--insns N` | stop after N guest instructions |
-| `--dump-frames DIR` | headless: write each flip as `DIR/frame-NNNNN.ppm` |
-| `--dump-programs DIR` | write each RSX vertex/fragment program a draw uses, once (below) |
-| `--interp` | interpret every instruction (no recompiler) |
-| `--spu-interp` | interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled) |
-| `--spu-lockstep` | check every recompiled SPU block against the interpreter, every slot of its state (default: off; with `--interp` or `--spu-interp` it is refused, naming the one given) |
-| `--deterministic` | virtual clock only, as fast as the host goes: the same run every time |
-| `--log N` | 0 quiet, 1 boot and summary (default), 2 every import too, 3 thread events |
-| `--quantum N` | instructions a thread runs before the next one gets the PPU (default 10000) |
-| `--profile` | at the end: HLE function and syscall call counts, and where threads spend their slices |
-| `--pad-script FILE` | pad 0 from a script (below, "Scripted input") |
-| `--control` | wait for commands on stdin between runs (below, "Scripted input") |
-| `--control-log FILE` | log the control mode's pad commands with their frames: a pad script |
-| `--load-state FILE` | start from a save state (below, "Save states") |
-| `--peek ADDR` | at the end: 64 guest words from ADDR, for a disassembler |
-| `--flip-log` | a line per flip: `flip N wall_us W virtual_us V draws D clears C transfers T blits B ppu_us P spu_us S plat_us R`, the host's and the virtual microseconds, the RSX's counts since the previous flip, and the host's microseconds since then in PPU slices, SPU runs and the platform's turns (the RSX and the presenter) |
-| `--watch ADDR[,LEN]` | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory) |
-| `--dkey KEY` | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
-| `--keys DIR` | where `<image name>.dkey` is looked for |
-| `--fs-root DIR` | the root of the guest's file systems (`/dev_hdd0`, ...; default `./kit-fs`) |
-| `--app-home DIR` | the guest's `/app_home` (default `FS-ROOT/app_home`) |
-| `--tty FILE` | append the guest's TTY to FILE instead of stdout |
-| `--help` | the list of options |
+| `hle` | Hooking. Known functions of a game (those of its SDK) are replaced by xspe's own. Its only aim is commercial games. |
+| `mle` | A traditional emulator. The CPU runs the program, and xspe answers the system's kernel and services. No hardware is modelled. It must run homebrew. |
+| `lle` | Full system emulation. The hardware is modelled, and the system's own firmware and boot chain run on it. |
 
-A number may be decimal or hex (`0x...`, `#x...`), and may carry a `k`, `M` or `G` suffix
-(`--insns 500M`). The options are declared once in `src/sys/ps3/main.lisp`
-with `define-options` (`src/run/cli.lisp`), which generates both the parser
-and `--help`.
+The modes each machine has (`XSPE_MACHINE_MODES` in its `machine.cmake`; the
+first is the default):
+
+<!-- modes -->
+| Machine | Modes |
+|---|---|
+| `ps1` | `hle` |
+| `ps2` | `hle` |
+| `ps3` | `hle` |
+| `ps4` | `hle`, `lle` |
+| `ps5` | `hle`, `lle` |
+| `vita` | `hle`, `lle` |
+| `nx` | `hle`, `mle`, `lle` |
+| `n64` | `hle`, `lle` |
+| `nds` | `hle` |
+| `ctr` | `hle`, `lle` |
+| `jvm` | `hle`, `lle` |
+
+Only the Switch is split in three so far. The other machines' `hle` still
+holds their system's services, which are `mle`'s by these definitions
+(docs/design.md).
+
+**The time** is the run's: `time paced` (the default) or `time deterministic`
+(`--deterministic`). See "Time".
+
+**The guest threads** are the run's too. A build with host threads
+(`XSPE_THREADS_HOST=ON`: the PS3's and the Switch's default) says `guest
+threads on host threads`: each guest thread runs on a host thread, in
+parallel. With `--deterministic`, and in every build without host threads,
+the line says `guest threads on the deterministic scheduler`: the guest
+threads run in turn on one host thread, the same way every time. Save
+states and the PS3's `--watch` need the deterministic scheduler, and are
+refused on host threads.
+
+## Options of every machine
+
+The shared options (`*shared-options*` in `src/run/machine.lisp`). Each
+machine's section below has the table of its own.
+
+<!-- options: shared -->
+| Option | Default | |
+|---|---|---|
+| `--headless` | off: a window when a display is there | render offscreen, no window |
+| `--no-gpu` | off | no presenter at all: the machine's GPU still runs, nothing is drawn or shown |
+| `--frames N` | 0: no limit | stop after N of the machine's frames (the PS3's flips, the others' vertical blanks) |
+| `--insns N` | 0: no limit | stop after N guest instructions |
+| `--dump-frames DIR` | none written | headless: write each frame shown as `DIR/frame-NNNNN.ppm`; refused with `--no-gpu` |
+| `--deterministic` | off: time paced | time deterministic: the virtual clock alone, as fast as the host goes, the same run every time; the guest threads on the deterministic scheduler |
+| `--log N` | 1 | 0 quiet, 1 boot and summary, more: the machine's (its section) |
+| `--pad-script FILE` | the keyboard and the first gamepad | pad 0 from a script ("Scripted input") |
+| `--control` | off | wait for commands on stdin between runs ("Scripted input") |
+| `--control-log FILE` | no log | with `--control`: log the pad commands with their frames, a pad script; refused without `--control` |
+| `--load-state FILE` | none | start from a save state ("Save states") |
+| `--fs-root DIR` | `./kit-fs` | the root of the guest's file systems on the host |
+| `--width N`, `--height N` | 0: the machine's size | the presenter's size |
+| `--peek ADDR` | 0: none | at the end: 64 guest words from ADDR, for a disassembler |
+| `--watchdog S` | 60 | after S seconds of running with no new frame, every guest thread's state, once; 0: never |
+| `--shot` | off | headless: at the end, the shown frame to `kit-shot.ppm` in the working directory |
+| `--help` | off | print the build's machine and mode, the options and the settings, and exit |
 
 Examples:
 
 ```sh
-# GTA San Andreas in a window (a gamepad or the keyboard is pad 0)
-build/kit "/tank/ps3/Grand Theft Auto - San Andreas (Europe) (En,Fr,De,Es,It,Ru).iso"
+# a game in a window (a gamepad or the keyboard is pad 0)
+build/kit game.iso
 # 300 frames offscreen, each written as a PPM
-build/kit --headless --deterministic --frames 300 --dump-frames /tmp/frames game.iso
+build/kit --headless --deterministic --frames 300 --dump-frames frames game.iso
 # a test program, its TTY in a file
 build/kit --no-gpu --deterministic --tty tty.log test.ppu.self
 ```
+
+## What the command line refuses
+
+Nothing wrong on the command line is taken silently. Each refusal is one
+line, the only thing the binary writes, on stderr, and the exit status is 2.
+The line names the value given, and for an option the binary does not have,
+the one it is near:
+
+```
+$ build-ps1/kit --bioses scph1001.bin game.cue
+kit: unknown option --bioses (did you mean --bios?); kit --help lists the options
+$ build-ps1/kit --cpi 0 game.cue
+kit: --cpi takes 1 to 64, and was given 0; kit --help lists the options
+```
+
+| Refused | The line |
+|---|---|
+| an option no declaration has | `unknown option --bioses (did you mean --bios?)` |
+| a value that is not a number | `--frames needs a number, and was given 'abc'` |
+| a value that is not there | `--frames needs a number, and the command line ends after it` |
+| a number outside the option's values | `--cpi takes 1 to 64, and was given 0`; `--rdram takes 4 or 8, and was given 5` |
+| a second `IMAGE` | `a second IMAGE, 'b.iso', after 'a.iso': one IMAGE is taken, and an option's value goes right after the option` |
+| no `IMAGE` | `no IMAGE given (kit [options] IMAGE)` |
+| an option that would do nothing | `--dump-frames (KIT_PRESENT_DUMP) writes the frames the presenter shows, and --no-gpu opens none: no frame would be written` |
+| options a machine does not take together | the machine's own line (its section) |
+
+A value is never clamped or replaced: an option's values are declared with
+it (`:range`, `:one-of` in `define-options`), and the machines'
+`machine-options-check` refuses the combinations that would leave an option
+without effect. Tests: `run_options` (a test machine, every refusal) and
+`kit_options` (the build's own binary).
 
 The run ends at a limit, when the process exits, at a fault, at a deadlock
 (every thread waits on something nothing will do), when the window is
@@ -133,9 +254,12 @@ emulated* is flips per virtual second, *real* flips per host second. The
 last line counts the recompiler's blocks and the static instructions it
 translated natively or through interpreter calls, and the times its code
 cache was full and dropped every block (each block is translated again
-after that: a number that grows during a run means the cache is too small). The exit status is 0 for
-a limit or an exit, 1 when the image did not boot, 2 for bad options, 3
-for a fault or a deadlock, and 128 + the signal for SIGTERM or SIGINT.
+after that: a number that grows during a run means the cache is too small).
+
+The exit status is 0 for a limit or an exit, 1 when the image did not boot
+(or a state did not load), 2 for a refused command line ("What the command
+line refuses"), 3 for a fault or a deadlock, and 128 + the signal for
+SIGTERM or SIGINT.
 
 ## Time
 
@@ -144,6 +268,9 @@ It advances one microsecond per 100 guest instructions run, and jumps to
 the next deadline (a sleep, a timeout, a timer, the next vblank) when no
 thread is ready. Vblanks (at the video mode's rate: 59.94 Hz, 50 Hz at
 576), the audio periods and the system times the game reads are all on it.
+
+A run's first line names which of the two it is, `time paced` or `time
+deterministic`:
 
 * **Paced** (the default): the virtual clock is not allowed to run more
   than 2 ms ahead of real time (`src/run/pace.lisp`). Each scheduler run
@@ -157,35 +284,55 @@ thread is ready. Vblanks (at the video mode's rate: 59.94 Hz, 50 Hz at
   least 98% of the real time it took, else `run: paced, fell behind real
   time: virtual 2.31 s in real 5.00 s, 0.46 of real speed`. The control mode
   (which waits for its commands in real time) has no such line.
-* **`--deterministic`**: the virtual clock alone, as fast as the host goes.
-  The same image and options give the same instructions, flips and frames
-  every time; the tests use it. (The PPU's time base, `mftb`, is the host's
-  in both modes.)
+* **Deterministic** (`--deterministic`): the virtual clock alone, as fast
+  as the host goes. The same image and options give the same instructions,
+  flips and frames every time; the tests use it. The option also puts the
+  guest threads on the deterministic scheduler ("Mode, time and guest
+  threads"). On the PS3 the guest's date and the PPU's time base (`mftb`)
+  are the host's on host threads, and a fixed date and the virtual clock's
+  on the deterministic scheduler (`src/sys/ps3/main.lisp`).
 
 ## Settings: options and environment variables
 
 Options that configure the platform rather than the machine are *settings*.
 `define-options` hands them to the platform with `host-arg-setting`, and
 the unix resolute keeps them as environment variables named
-`<PREFIX>_<NAME>`. Each can be set either way:
+`<PREFIX>_<NAME>`. A setting that has an option can be set either way (the
+option wins), and `--help` names its variable in `[ ]` at the end of the
+option's line. The others have the variable alone; `--help` lists them
+last. The Machine column says whose binary reads the setting.
 
-| Variable | Option | |
-|---|---|---|
-| `KIT_PRESENT_DUMP` | `--dump-frames` | the directory headless frames go to |
-| `KIT_RSX_DUMP` | `--dump-programs` | the directory RSX programs go to |
-| `KIT_DISC_KEY` | `--dkey` | the disc key (hex, or a `.dkey` file) |
-| `KIT_KEYS_DIR` | `--keys` | where `<image name>.dkey` is looked for |
-| `KIT_FS_ROOT` | `--fs-root` | the guest file systems' root (default `./kit-fs`) |
-| `KIT_APP_HOME` | `--app-home` | `/app_home` |
-| `KIT_TTY_OUT` | `--tty` | a file the TTY is appended to |
-| `KIT_BDVD` | | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
-| `KIT_VK_DEVICE` | | the Vulkan physical device by index (default: the build's `XSPE_VK_GPU` in a device build, else the first discrete GPU) |
-| `KIT_VK_OFF` | | keys turned off as the driver table (`tools/ctil/resolute/vulkan/bans.h`) turns them off, a comma list: an extension (`VK_KHR_push_descriptor`, `VK_KHR_dynamic_rendering_local_read`, `VK_EXT_depth_clip_control`, ...) or a command (`vkCmdPushDescriptorSet`); the planner takes another plan (a test of it) |
-| `KIT_VK_UPLOAD_CHUNK` | | the upload buffer in allocations of at most this many MB (a test of the split) |
-| `KIT_AUDIO_OUT` | | write the audio as raw 48 kHz stereo s16le to this file instead of playing it |
-| `KIT_AUDIO` | | `none`: no audio |
-| `KIT_INPUT` | | `none`: no SDL input (pad 0 stays connected, nothing pressed) |
-| `KIT_RAP_DIR`, `KIT_KLICENSEE` | | NPDRM licenses (`src/sys/ps3/loader/README.md`) |
+<!-- settings -->
+| Variable | Option | Machine | |
+|---|---|---|---|
+| `KIT_PRESENT_DUMP` | `--dump-frames` | every | the directory headless frames go to (default: none written) |
+| `KIT_PAD_SCRIPT` | `--pad-script` | every | a pad script ("Scripted input"; default: none) |
+| `KIT_CONTROL_LOG` | `--control-log` | every | a file the control mode's pad commands are logged to (default: none) |
+| `KIT_LOAD_STATE` | `--load-state` | every | a save state to start from (default: none) |
+| `KIT_FS_ROOT` | `--fs-root` | every | the guest file systems' root (default `./kit-fs`) |
+| `KIT_VK_DEVICE` | | every | the Vulkan physical device by index (default: the build's `XSPE_VK_GPU` in a device build, else the first discrete GPU) |
+| `KIT_VK_OFF` | | every | keys turned off as the driver table (`tools/ctil/resolute/vulkan/bans.h`) turns them off, a comma list: an extension (`VK_KHR_push_descriptor`, `VK_KHR_dynamic_rendering_local_read`, `VK_EXT_depth_clip_control`, ...) or a command (`vkCmdPushDescriptorSet`); the planner takes another plan (a test of it; default: none) |
+| `KIT_VK_UPLOAD_CHUNK` | | every | the upload buffer in allocations of at most this many MB (a test of the split; default: the driver's maximum allocation) |
+| `KIT_SHADE_DEBUG` | | every | a number the machine's presenter reads for a debug view of its shaders (default 0: none) |
+| `KIT_AUDIO_OUT` | | every | write the audio as raw 48 kHz stereo s16le to this file instead of playing it (default: played) |
+| `KIT_AUDIO` | | every | `none`: no audio (default: played through SDL) |
+| `KIT_INPUT` | | every | `none`: no SDL input, pad 0 stays connected with nothing pressed (default: the keyboard and the first gamepad) |
+| `KIT_RSX_DUMP` | `--dump-programs` | `ps3` | the directory RSX programs go to (default: none written) |
+| `KIT_DISC_KEY` | `--dkey` | `ps3` | the disc key (hex, or a `.dkey` file; "Keys") |
+| `KIT_KEYS_DIR` | `--keys` | `ps3` | where `<image name>.dkey` is looked for ("Keys") |
+| `KIT_APP_HOME` | `--app-home` | `ps3` | `/app_home` (default `FS-ROOT/app_home`) |
+| `KIT_TTY_OUT` | `--tty` | `ps3` | a file the TTY is appended to (default: stdout) |
+| `KIT_BDVD` | | `ps3` | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
+| `KIT_RAP_DIR` | | `ps3` | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |
+| `KIT_KLICENSEE` | | `ps3` | an NPDRM klicensee, 32 hex digits (`src/sys/ps3/loader/README.md`) |
+| `KIT_PS1_GPU_RECORD` | | `ps1` | a file every GPU port word is written to, as a Lisp form `(w PORT WORD)`, for a replay |
+| `KIT_N64_RDP_RECORD` | | `n64` | a file the RDP's lists are written to as Lisp forms, for a replay (`src/isa/voodoo/README.md`) |
+| `KIT_N64_RDP_FRAMES` | | `n64` | with `KIT_N64_RDP_RECORD`: the frames recorded, `A-B` (default `0-0`) |
+
+A setting is declared where its option would be: `(:setting "--option"
+"NAME" ...)`, or `(:env "NAME" ...)` for one with no option, in
+`src/run/machine.lisp` or the machine's `main.lisp`. One the resolutes read
+(`CTIL_ENV("NAME")`) and no declaration names fails the test `docs_check`.
 
 ## Keys
 
@@ -349,27 +496,55 @@ pad already), the rest as usual.
 ## One machine interface
 
 Every machine's binary is the same program around a different machine
-(`src/run/machine.lisp`). The shared part: the command line's common
-options (`--headless`, `--no-gpu`, `--frames`, `--insns`,
-`--dump-frames`, `--deterministic`, `--log`, `--pad-script`, `--control`,
-`--control-log`, `--load-state`, `--fs-root`, `--width`, `--height`,
-`--peek`, `--shot`, `--help`), the run loop and its pacing, pad scripts,
-the control mode (every command, `save`/`load` included), save states,
-the presenter (opened at the machine's default size), the exit status.
-A machine's `main.lisp` declares only its own options
+(`src/run/machine.lisp`). The shared part: the command line's shared
+options ("Options of every machine") and its refusals, the run's first
+line, the run loop and its pacing, pad scripts, the control mode (every
+command, `save`/`load` included), save states, the presenter (opened at the
+machine's default size), the exit status.
+A machine's `main.lisp` declares only its own options and settings
 (`define-machine-options`), its state (`define-state`) and the hooks
-the run calls (`machine-boot`, `machine-run`, `machine-frames`,
-`machine-clock`, `machine-insns`, `machine-status`, `machine-trace`,
-`machine-loaded`, `machine-summary`, `machine-peek`, `machine-size`,
-`machine-open`), then `(define-machine-entry)`. Pads and the audio sink
+the run calls (`machine-options-check`, `machine-boot`, `machine-run`,
+`machine-frames`, `machine-clock`, `machine-insns`, `machine-status`,
+`machine-trace`, `machine-loaded`, `machine-summary`, `machine-peek`,
+`machine-size`, `machine-open`, `machine-deterministic-p`), then
+`(define-machine-entry)`. Pads and the audio sink
 are the platform's host interfaces, declared once (`src/lib/hosts.lisp`).
 Frames are the machine's: flips (PS3), vblanks (PS1, PS2). The exit
 status: 0 at a limit or the program's end, 1 when the image did not boot
-(or a state did not load), 2 for bad options, 3 for a fault.
+(or a state did not load), 2 for a refused command line, 3 for a fault.
 
 Save states work for the three machines: the PS1's state is its
 packages' globals (`sys.ps1`, `sys.ps1.bios`: the CPU, the devices, the
 GPU with VRAM) with guest memory (RAM); the PS2's `sys.ps2`'s.
+
+## The PS3
+
+The default build (`-DXSPE_MACHINE=ps3`, src/sys/ps3): the PPU and the SPUs
+recompiled, LV2 and the firmware's libraries as HLE, the RSX through
+Vulkan. `IMAGE` is a disc image (`.iso`; `PS3_GAME/USRDIR/EBOOT.BIN` is
+booted), a SELF, or a plain PPU ELF. Most of this document's sections
+("Keys", "Window, pad and audio", "Save states", "Dumps for debugging")
+describe this machine. Its own options:
+
+<!-- options: ps3 -->
+| Option | Default | |
+|---|---|---|
+| `--dump-programs DIR` | none written | write each RSX vertex/fragment program a draw uses, once ("Dumps for debugging") |
+| `--interp` | off: the PPU and the SPUs recompiled | interpret every instruction (no recompiler) |
+| `--spu-interp` | off: both recompiled | interpret the SPUs' instructions, the PPU's recompiled |
+| `--spu-lockstep` | off | check every recompiled SPU block against the interpreter, every slot of its state; refused with `--interp` or `--spu-interp` (they leave no recompiled block), and in a build with host threads |
+| `--quantum N` | 10000 | instructions a thread runs before the next one gets the PPU, 1 or more |
+| `--dkey KEY` | looked for ("Keys") | the disc key of an encrypted image: 32 hex digits, or a `.dkey` file |
+| `--keys DIR` | `keys/` beside the image | where `<image name>.dkey` is looked for |
+| `--app-home DIR` | `FS-ROOT/app_home` | the guest's `/app_home` |
+| `--tty FILE` | stdout | append the guest's TTY to FILE |
+| `--profile` | off | at the end: HLE function and syscall call counts, and where threads spend their slices |
+| `--flip-log` | off | a line per flip: `flip N wall_us W virtual_us V draws D clears C transfers T blits B ppu_us P spu_us S plat_us R`, the host's and the virtual microseconds, the RSX's counts since the previous flip, and the host's microseconds since then in PPU slices, SPU runs and the platform's turns (the RSX and the presenter) |
+| `--watch ADDR[,LEN]` | none | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory); needs the deterministic scheduler, so it is refused without `--deterministic` in a build with host threads |
+
+`--log N`: 0 quiet, 1 boot and summary, 2 every import too, 3 thread
+events. Its settings with no option are `KIT_BDVD`, `KIT_RAP_DIR` and
+`KIT_KLICENSEE` ("Settings").
 
 ## The PS2
 
@@ -383,20 +558,22 @@ kit [options] IMAGE
 
 `IMAGE` is a disc image (a DVD's `.iso` of 2048-byte sectors, or a CD's
 `.bin` of 2352-byte sectors: give the `.bin`, not the `.cue`) whose
-SYSTEM.CNF's BOOT2 is booted, or a PS2 ELF executable.
+SYSTEM.CNF's BOOT2 is booted, a PS2 ELF executable, or an IRX the IOP runs
+alone (as ps2link's `execiop`).
 
-| Option | |
-|---|---|
-| `--headless`, `--no-gpu` | as the PS3's (the GS draws in software either way) |
-| `--frames N` | stop after N vertical blanks (59.94 a virtual second) |
-| `--insns N` | stop after N EE instructions |
-| `--dump-frames DIR` | headless: each new picture as `DIR/frame-NNNNN.ppm` (a vertical blank whose picture could have changed) |
-| `--frame-hashes` | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
-| `--deterministic` | the virtual clock alone: the same run every time |
-| `--log N` | 0 quiet, 1 boot, modules, binds and the summary, 2 every syscall and RPC call |
-| `--pad-script FILE` | pad 0 from a script, as the PS3's ("Scripted input"); frames are vertical blanks |
-| `--peek ADDR` | at the end: 64 words of EE memory from ADDR |
-| `--control`, `--load-state`, `--shot`, ... | the shared options ("One machine interface") |
+The shared options mean what they do for every machine ("Options of every
+machine"): the GS draws in software with or without a presenter, frames are
+vertical blanks (59.94 a virtual second), `--dump-frames` writes each new
+picture (a vertical blank whose picture could have changed), and `--peek`
+reads EE memory. `--log N`: 0 quiet, 1 boot, modules, binds and the
+summary, 2 every syscall and RPC call. Its own options:
+
+<!-- options: ps2 -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hashes` | off | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
+| `--interp` | off | interpret every instruction; the EE has no recompiler yet, so a run is the same with and without it |
+| `--cards` | off: no cards | memory cards in both slots: `FS-ROOT/ps2/mcard0.bin` and `mcard1.bin` |
 
 ```sh
 cmake -S . -B build-ps2 -G Ninja -DXSPE_MACHINE=ps2 && ninja -C build-ps2 kit
@@ -407,30 +584,8 @@ The summary: instructions, vertical blanks, pictures, threads, syscalls;
 the GS's primitives, pixels and transfers, DMA quadwords, VU programs;
 syscalls without a body (*todo*) or unknown, RPC calls and those to
 servers without HLE; virtual and real time. Exit status 0 at a limit or
-the program's exit, 1 when the image did not boot, 2 for bad options, 3
-for an exception or a deadlock.
-
-## Profiling the binary
-
-On FreeBSD, use `pmcstat` with `--no-gpu`. It stops sampling once the NVIDIA
-driver is loaded.
-
-```sh
-pmcstat -n 50000 -P CPU_CLK_UNHALTED.THREAD_P -O /tmp/kit.pmc build/kit --no-gpu --deterministic --frames 60 game.iso
-pmcstat -R /tmp/kit.pmc -G /tmp/kit.txt     # call graph, hottest functions first
-```
-
-The functions of the lowered description keep their names
-(`f_<package>__<name>_<n>`). Recompiled guest code shows as unknown.
-
-## Tests that run the binary
-
-| Test | |
-|---|---|
-| `auto_<name>` (label `auto`) | each ps3autotests program (`-DXSPE_AUTOTESTS`, an RPCS3/ps3autotests checkout) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
-| `gamerun_ps2_disc` (a game run, a build target) | a PS2 build: `XSPE_TEST_PS2_DISC` with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
-| `gamerun_n64_gfx` (a game run, a build target) | an N64 build with `-DXSPE_N64_GFX_CHECK=ON`: `XSPE_TEST_N64_ROM` for 600 fields with each graphics task run on the RSP and then in HLE from the same state; passes when tasks were compared and none differs (`tests/sys/n64/gfxrom.cmake`, src/sys/n64/gfx/README.md) |
-| `gamerun_kit_disc` (a game run, a build target) | the disc image `XSPE_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
+the program's exit, 1 when the image did not boot, 2 for a refused command
+line, 3 for an exception or a deadlock.
 
 ## The PS1
 
@@ -445,25 +600,29 @@ build-ps1/kit [options] IMAGE
 
 `IMAGE` is a CUE sheet with its BIN tracks (`.cue`), a raw single-track
 `.bin`, an `.iso` of 2048-byte sectors, or with `--exe` a PS-X EXE. The
-disc boots through SYSTEM.CNF's BOOT. The options the PS3's binary has
-mean the same where they exist (`--headless`, `--no-gpu`, `--frames`,
-`--insns`, `--dump-frames`, `--deterministic`, `--log`, `--pad-script`,
-`--control`, `--control-log`, `--fs-root`, `--peek`); its own:
+disc boots through SYSTEM.CNF's BOOT. The shared options mean what they do
+for every machine ("Options of every machine"); frames are vblanks (50 a
+second in PAL, 60 in NTSC), and the presenter's default size is 640 x 480:
+the display area is scaled to it, so with its own size (`--width 320
+--height 240`, say) the PPMs of `--dump-frames` are its exact pixels.
+`--log N`: 0 quiet, 1 boot and summary, 2 unknown BIOS calls, 3 the
+CD-ROM's commands and BIOS calls, 4 every I/O port access, 5 every GP0
+command. Its own options:
 
-| Option | |
-|---|---|
-| `--frames N` | stop after N frames: vblanks (50 a second in PAL, 60 in NTSC) |
-| `--log N` | as the PS3's, and 3 the CD-ROM's commands and BIOS calls, 4 every I/O port access, 5 every GP0 command |
-| `--exe` | IMAGE is a PS-X EXE, side-loaded with the HLE BIOS |
-| `--bios FILE` | a BIOS image (512 KiB) in the ROM instead of the HLE BIOS |
-| `--cards` | memory cards in both slots: `FS-ROOT/ps1/card1.mcd` and `card2.mcd`, made blank when absent (without: no cards) |
-| `--frame-hash N` | print `frame F hash H size WxH draws D` every N frames: an FNV-1a hash of the displayed picture's RGB (what the tests compare; needs no GPU) |
-| `--present-every N` | show one frame in N (headless: write one PPM in N) |
-| `--show-vram` | show all of VRAM (1024 x 512) instead of the display area |
-| `--raster 1` | the GPU's primitives also drawn on Vulkan, exactly (src/present/raster.lisp), and VRAM shown from there; the machine's VRAM stays the reference's |
-| `--raster-check N` | with `--raster 1`: every N frames shown, the Vulkan VRAM read back and compared with the reference's (`raster check frame F: VRAM equal`) |
-| `--width N`, `--height N` | the presenter's size (default 640 x 480); the display area is scaled to it, so with its own size (`--width 320 --height 240`, say) the PPMs are its exact pixels |
-| `--cpi N` | the CPU cycles an instruction counts (default 2) |
+<!-- options: ps1 -->
+| Option | Default | |
+|---|---|---|
+| `--exe` | off | IMAGE is a PS-X EXE, side-loaded with the HLE BIOS; refused with `--bios` |
+| `--bios FILE` | the HLE BIOS | a BIOS image (512 KiB) in the ROM, which boots the disc itself |
+| `--cards` | off: no cards | memory cards in both slots: `FS-ROOT/ps1/card1.mcd` and `card2.mcd`, made blank when absent |
+| `--frame-hash N` | 0: never | print `frame F hash H size WxH draws D` every N frames: an FNV-1a hash of the displayed picture's RGB (what the tests compare; needs no GPU) |
+| `--present-every N` | 1 | show one frame in N (headless: write one PPM in N), 1 or more |
+| `--show-vram` | off | show all of VRAM (1024 x 512) instead of the display area |
+| `--raster N` | 0 | 1: the GPU's primitives also drawn on Vulkan, exactly (src/present/raster.lisp), and VRAM shown from there; the machine's VRAM stays the reference's; 0 or 1, and 1 is refused with `--no-gpu` |
+| `--raster-check N` | 0: never | every N frames shown, the Vulkan VRAM read back and compared with the reference's (`raster check frame F: VRAM equal`); refused without `--raster 1` |
+| `--cpi N` | 2 | the CPU cycles an instruction counts, 1 to 64 |
+
+Its setting with no option is `KIT_PS1_GPU_RECORD` ("Settings").
 
 Time is the machine's clock, CPU cycles (33.8688 MHz): a run is the same
 for the same image and input whether paced or not; paced (the default),
@@ -484,7 +643,7 @@ run: virtual 60.11 s, real 15.34 s; fps emulated 49.90, real 195.56; 66 M instru
 *draws* the primitives drawn, *pixels* those written; *unknown calls*
 counts calls of BIOS functions the HLE does not have (each logged with
 `--log 2`). The exit status is 0 for a limit or the program's end, 1 when
-the image did not boot, 2 for bad options.
+the image did not boot, 2 for a refused command line.
 
 ```sh
 # Vib-Ribbon headless, every 100th frame as an exact 512 x 240 PPM
@@ -522,22 +681,29 @@ cartridge's IPL3 runs from DMEM with the registers and the RCP's state
 that the PIF and IPL2 leave (src/sys/n64/boot.lisp). The CIC comes from
 the IPL3's CRC-32, the TV standard from the header's country, the save
 chip from the header (`ED` homebrew header) or a list of known games. The
-shared options mean the same as for the PS3's binary; the N64's own:
+shared options mean what they do for every machine ("Options of every
+machine"); frames are vertical blanks (60 a second in NTSC, 50 in PAL).
+The N64's own:
 
-| Option | |
-|---|---|
-| `--frames N` | stop after N frames: vertical blanks (60 a second in NTSC, 50 in PAL) |
-| `--frame-hash N` | print `frame F hash H size WxH` every N frames: an FNV-1a hash of the VI's picture (needs no GPU) |
-| `--present-every N` | show one frame in N (headless: write one PPM in N) |
-| `--cpi N` | the PClocks (93.75 MHz) an instruction takes (default 1) |
-| `--rdram 4` | 4 MiB of RDRAM, no Expansion Pak (default 8) |
-| `--cic N` | the CIC: 1 6101, 2 6102, 3 6103, 4 6105, 5 6106, 6 7102, 7 8303 (default: from the IPL3) |
-| `--tv N` | the TV standard: 1 PAL, 2 NTSC, 3 MPAL (default: from the country) |
-| `--saves` | the cartridge's save and the Controller Paks in files: `FS-ROOT/n64/<CRC1>.sra` (SRAM or FlashRAM), `.eep`, `.mpk` |
-| `--no-audio` | no audio out |
-| `--pif FILE` | (lle builds) a PIF ROM image (1984 bytes), run from the reset vector instead of the HLE boot |
-| `--vi-shot` | at the end, the VI's picture to `FS-ROOT/n64/vi-shot.ppm` (needs no presenter) |
-| `--trace N`, `--trace-at N` | print the CPU's next N instructions (count, pc, word, Status, Cause, BadVAddr, ra) from the Nth |
+<!-- options: n64 -->
+| Option | Default | |
+|---|---|---|
+| `--frame-hash N` | 0: never | print `frame F hash H size WxH` every N frames: an FNV-1a hash of the VI's picture (needs no GPU) |
+| `--present-every N` | 1 | show one frame in N (headless: write one PPM in N), 1 or more |
+| `--cpi N` | 1 | the PClocks (93.75 MHz) an instruction takes, 1 to 64 |
+| `--rdram MIB` | 8 | RDRAM's size: 8 (with the Expansion Pak) or 4 |
+| `--cic N` | from the IPL3 | the CIC: 1 6101, 2 6102, 3 6103, 4 6105, 5 6106, 6 7102, 7 8303 |
+| `--tv N` | from the country | the TV standard: 1 PAL, 2 NTSC, 3 MPAL |
+| `--saves` | off: kept in memory for the run | the cartridge's save and the Controller Paks in files: `FS-ROOT/n64/<CRC1>.sra` (SRAM or FlashRAM), `.eep`, `.mpk` |
+| `--no-audio` | off: the AI's samples played | no audio out |
+| `--vi-shot` | off | at the end, the VI's picture to `FS-ROOT/n64/vi-shot.ppm` (needs no presenter) |
+| `--trace N` | 0: none | print the CPU's next N instructions (count, pc, word, Status, Cause, BadVAddr, ra) |
+| `--trace-at N` | 0: the first | start `--trace` at the Nth instruction |
+| `--pif FILE` | the HLE boot | only in an `lle` build: a PIF ROM image (1984 bytes), run from the reset vector |
+| `--rdp-software` | off: through the Voodoo2 | only in a build with the Voodoo2 pair: the RDP draws with its own rasteriser |
+
+Its settings with no option are `KIT_N64_RDP_RECORD` and
+`KIT_N64_RDP_FRAMES` ("Settings").
 
 Time is the machine's clock, PClocks: a run is the same for the same
 image and input. Each CPU instruction takes `--cpi` PClocks (its real
@@ -554,8 +720,8 @@ run: instructions 940172400, RSP instructions 118405057, frames 600, pc 80029FC4
 run: virtual 10.02 s, real 18.29 s; fps emulated 59.82, real 32.80; 51 M instructions/s
 ```
 
-The exit status is 0 for a limit, 1 when the image did not boot, 2 for
-bad options.
+The exit status is 0 for a limit, 1 when the image did not boot, 2 for a
+refused command line.
 
 Its tests (in an n64 build): `n64_dev` (in an lle build `n64_dev_lle`,
 the hardware on hand-made cases), `n64_low` and `lower_n64_low` (a boot,
@@ -631,15 +797,18 @@ beside it (`.../patch/<title ID>` for `.../app/<title ID>`) or given with
 `--update DIR`: its `eboot.bin` and `sce_module/` are the ones loaded, and
 its files are seen over the game's in app0:. Nothing is copied; files are
 read in place as the game asks for them. The shared options mean what they
-do for the other machines (`--headless`, `--no-gpu`, `--frames`, `--insns`,
-`--deterministic`, `--log`, `--peek`, `--fs-root`, ...); its own:
+do for every machine ("Options of every machine"); frames are vblanks (60 a
+virtual second). `--log N`: 1 the loader's summary, module starts, threads,
+unknown imports at their first call; 2 every import's binding, the files
+opened, memory blocks, the threads and HLE call counts at the end; 3 every
+HLE call and every unknown call. Its own options:
 
-| Option | |
-|---|---|
-| `--update DIR` | the game's update folder |
-| `--frames N` | stop after N vblanks (60 a virtual second) |
-| `--frame-hashes` | say each shown frame's 64-bit hash (headless: its pixels read back), what test vita_gxm checks |
-| `--log N` | 1 the loader's summary, module starts, threads, unknown imports at their first call; 2 every import's binding, the files opened, memory blocks, the threads and HLE call counts at the end; 3 every HLE call and every unknown call |
+<!-- options: vita -->
+| Option | Default | |
+|---|---|---|
+| `--update DIR` | `patch/<title ID>` beside the game, when there | the game's update folder |
+| `--frame-hashes` | off | say each shown frame's 64-bit hash (headless: its pixels read back), what test vita_gxm checks |
+| `--state-hash` | off | at the end: a hash of the CPU's registers and of guest memory |
 
 The guest's clock is its instructions at 444 MHz; an HLE call counts as
 one. Threads run one at a time on a deterministic scheduler, so a run is
@@ -666,7 +835,7 @@ build-vita/kit --no-gpu --deterministic --insns 5M /tank/vita/LittleBigPlanet/ap
 The summary: instructions, vblanks, frame buffers set and shown, HLE
 functions without a body (*todo*) and unknown imports called, virtual and
 real time. Exit status 0 at a limit or the program's exit, 1 when the game
-did not load, 2 for bad options, 3 for a CPU exception (an instruction the
+did not load, 2 for a refused command line, 3 for a CPU exception (an instruction the
 interpreter lacks: src/isa/a32 has no VFP, NEON, exclusives or CP15 yet) or
 a deadlock.
 
@@ -674,6 +843,57 @@ Its tests (in a vita build): `vita_load` (fixtures from our own assembly),
 tests/sys/vita/tests.cmake; its game runs (docs/tests.md, "Game runs"):
 `gamerun_vita_game` and `gamerun_vita_game_gxm`, registered when
 `XSPE_TEST_VITA_GAME` is given.
+
+## The Switch
+
+A build with `-DXSPE_MACHINE=nx` makes the Nintendo Switch's binary
+(src/sys/nx/README.md), in one of three modes ("Mode, time and guest
+threads"). In `hle` and `mle`, `IMAGE` is a Switch program: an NRO, or an
+ExeFS folder (`main.npdm`, `main`, `subsdk*`). Those builds declare no
+option of their own. In `lle`, `IMAGE` is a payload for the BPMP, as RCM
+loads one (Hekate's, say), and the binary takes two options:
+
+<!-- options: nx -->
+| Option | Default | |
+|---|---|---|
+| `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
+| `--keys FILE` | none | only in an `lle` build: a keys file (`name = hex`); with `tsec_key` and `tsec_root_key_0N` the TSEC answers its keygen firmware as HLE |
+
+"A synthetic emuMMC" makes the card image an `lle` run boots from.
+
+## The DS
+
+A build with `-DXSPE_MACHINE=nds` makes the Nintendo DS's binary
+(src/sys/nds/README.md): the ARM9 interpreted, the ARM7's side answered by
+an HLE. `IMAGE` is a DS card image (`.nds`). Its own options:
+
+<!-- options: nds -->
+| Option | Default | |
+|---|---|---|
+| `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area |
+| `--watch ADDR` | 0: none | say each write of the ARM9 to the word at ADDR: its width, value, frame and pc |
+| `--saves` | off: kept in memory for the run | the card's save memory in a file: `FS-ROOT/nds/<game code>.sav` |
+| `--frame-hashes` | off | say each frame's hash (its pixels, both screens) |
+| `--state-hash` | off | at the end: a hash of the ARM9's registers and of main memory |
+
+## The 3DS
+
+A build with `-DXSPE_MACHINE=ctr` makes the Nintendo 3DS's binary
+(src/sys/ctr/README.md): the ARM11 with Horizon's kernel and its services
+as HLE. `IMAGE` is a 3DS application that is not encrypted: `.cia`,
+`.3ds`/`.cci`, `.cxi` or `.3dsx`. Its own option:
+
+<!-- options: ctr -->
+| Option | Default | |
+|---|---|---|
+| `--state-hash` | off | at the end: a hash of the CPU's registers and of the code and heap |
+
+## The PS4 and the PS5
+
+Builds with `-DXSPE_MACHINE=ps4` and `-DXSPE_MACHINE=ps5`
+(src/sys/ps4/README.md, src/sys/ps5/README.md, src/sys/orbis/README.md)
+take the shared options alone. `IMAGE` is a game's directory (`eboot.bin`,
+`sce_module/`) or its executable.
 
 ## A synthetic emuMMC
 
@@ -730,3 +950,45 @@ slice of 1000000 instructions (for `--frames` and the watchdog); the
 virtual clock counts 1000 instructions a microsecond, a nominal rate. A
 run stops with a named reason when the runtime cannot do a thing (a
 second class, `<clinit>`, a full heap, ...), and exits with status 3.
+
+## Profiling the binary
+
+On FreeBSD, use `pmcstat` with `--no-gpu`. It stops sampling once the NVIDIA
+driver is loaded.
+
+```sh
+pmcstat -n 50000 -P CPU_CLK_UNHALTED.THREAD_P -O /tmp/kit.pmc build/kit --no-gpu --deterministic --frames 60 game.iso
+pmcstat -R /tmp/kit.pmc -G /tmp/kit.txt     # call graph, hottest functions first
+```
+
+The functions of the lowered description keep their names
+(`f_<package>__<name>_<n>`). Recompiled guest code shows as unknown.
+
+## Tests that run the binary
+
+| Test | |
+|---|---|
+| `auto_<name>` (label `auto`) | each ps3autotests program (`-DXSPE_AUTOTESTS`, an RPCS3/ps3autotests checkout) run with `--no-gpu --deterministic`, its TTY or `/app_home/output.txt` against the `.expected` (`tests/sys/ps3/auto`); known failures are listed there |
+| `gamerun_ps2_disc` (a game run, a build target) | a PS2 build: `XSPE_TEST_PS2_DISC` with `--no-gpu --deterministic --frame-hashes` for the frames `tests/sys/ps2/disc.txt` gives; the pictures it lists must appear, and no syscall without HLE be called (`tests/sys/ps2/kitdisc.cmake`; the log stays in `build-ps2/tests/sys/ps2/ps2_disc`) |
+| `gamerun_n64_gfx` (a game run, a build target) | an N64 build with `-DXSPE_N64_GFX_CHECK=ON`: `XSPE_TEST_N64_ROM` for 600 fields with each graphics task run on the RSP and then in HLE from the same state; passes when tasks were compared and none differs (`tests/sys/n64/gfxrom.cmake`, src/sys/n64/gfx/README.md) |
+| `gamerun_kit_disc` (a game run, a build target) | the disc image `XSPE_TEST_DISC` headless and deterministic for 120 flips: at least 100, no call of an unknown import or an HLE function without a body (`tests/sys/ps3/loader/kitdisc.cmake`); the frames stay in `build/tests/kit_disc/frames` |
+
+## Keeping this document current
+
+`tools/ci/check-docs.py` (test `docs_check`) holds this document to the
+checkout, and a change that adds an option without its row here fails it:
+
+* each option a `define-machine-options` declares has a row in the table
+  under its marker (`<!-- options: shared -->`, `<!-- options: ps3 -->`,
+  ...), with a default, and each row is of a declared option;
+* each setting the resolutes read (`CTIL_ENV("NAME")`) is declared, so that
+  `--help` lists it, and has its row under `<!-- settings -->`;
+* the modes under `<!-- modes -->` are each machine's `XSPE_MACHINE_MODES`;
+* the words of a run's first line are the ones this document uses;
+* an option named in this document, in README.md, in docs/tests.md or in a
+  machine's README is one a machine declares;
+* links resolve, and a long document of docs/ has its `## Index`
+  (`tools/ci/check-docs.py --index` writes it).
+
+The test `kit_help_docs` runs the build's own binary: each option and
+setting its `--help` lists has its row here.
