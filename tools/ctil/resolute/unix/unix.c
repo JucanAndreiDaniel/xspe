@@ -16,6 +16,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #if defined(__linux__)
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #endif
 #include <time.h>
@@ -1933,6 +1934,12 @@ int main(int argc, char **argv)
 	}
 	CTIL_N(argc) = argc;
 	CTIL_N(argv) = argv;
+#if defined(__linux__)
+	/* A timed wait of a Linux thread may end its timer slack late, 50 us unless set, and a guest asks for
+	   its sleeps to the microsecond (a guest's nanosleep ended 58 us late, 9 on the console). 1 ns is the
+	   least there is (0 asks for the default again); the threads started from here on inherit it. */
+	prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
+#endif
 	stop_handlers();
 	CTIL_N(main)();
 	fflush(stdout);
