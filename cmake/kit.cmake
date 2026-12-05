@@ -149,6 +149,12 @@ elseif(NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
     target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${xspe_rt}/vulkan
         ${xspe_rt}/voodoo ${XSPE_GEN_DIR})
+    # the checkout's commit for the window's title, looked up at each build (cmake/commit.cmake)
+    add_custom_target(${XSPE_PREFIX}_commit
+        COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${XSPE_GEN_DIR}/xspe_commit.h
+            -P ${PROJECT_SOURCE_DIR}/cmake/commit.cmake
+        BYPRODUCTS ${XSPE_GEN_DIR}/xspe_commit.h VERBATIM)
+    add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_commit)
     if(XSPE_WITH_VULKAN)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_INCLUDE})
     endif()

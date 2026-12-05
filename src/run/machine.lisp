@@ -137,8 +137,14 @@
   (format nil "~(~A~)~@[-~(~A~)~]-~(~A~)" (build-value :machine :none) (build-value :cpu nil) (build-value :mode :none)))
 
 (defmacro build-host-words ()
-  "the host this build is for, at build time: its system and its C compiler with its major version, \"FreeBSD clang 22\""
+  "the host this build is for, at build time: its system and its C compiler with their versions, \"FreeBSD 15.0 clang
+   22.1.8\""
   (format nil "~A" (build-value :host "an unknown host")))
+
+(defmacro build-cost-words ()
+  "the cost models the build selected (XSPE_COST_GPU, XSPE_COST_CPU), at build time, as \", gpu ga104, cpu znver4\":
+   one the build loads none of is left out, and both leave \"\""
+  (format nil "~@[, gpu ~(~A~)~]~@[, cpu ~(~A~)~]" *cost-gpu* *cost-cpu*))
 
 (defmacro build-modes-words ()
   "the modes the build's machine has, at build time: \"hle, mle, lle\""
@@ -179,10 +185,15 @@
   nil)
 
 ;;; ---- the window's title ------------------------------------------------------------------------
-;;; "ps3-cell-hle (50 FPS) - FreeBSD clang 22": the build's words (BUILD-TITLE-WORDS), the frames shown in the last
-;;; second of real time, then the host's words. A title bar often shows 32 characters or so: the words and the frames
-;;; come first and fit in 32 (cmake/switch.cmake refuses a build whose words do not), what is after the hyphen may
-;;; be longer. The window takes it a character at a time (present's host-vkp-title).
+;;; "ps3-cell-hle (50 FPS) - paced, host threads, 954cab1, FreeBSD 15.0 clang 22.1.8, <the Vulkan device>, gpu
+;;; ga104, cpu znver4": the build's words (BUILD-TITLE-WORDS) and the frames shown in the last second of real time;
+;;; then, after the hyphen, what a reader of a picture of the window wants to know of the run and the build, in
+;;; this order: the run's time (paced or deterministic) and its guest threads' scheduler, as a run's first line
+;;; has them (SAY-RUN-MODE); the checkout's commit; the host's system and C compiler with their versions; the
+;;; Vulkan device's name; the GPU and CPU cost models the build selected. A title bar often shows 32 characters
+;;; or so: the words and the frames come first and fit in 32 (cmake/switch.cmake refuses a build whose words do
+;;; not), what is after the hyphen is as long as it needs. The window takes it a character at a time (present's
+;;; host-vkp-title); the commit and the device's name are the platform's to add (host-vkp-title-fact).
 
 (defmacro title-literal (&rest parts)
   "PARTS, strings known at build time (a macro's too), to the title being written"
@@ -206,7 +217,13 @@
   (declare (type u32 fps))
   (title-literal (build-title-words) " (")
   (title-number fps)
-  (title-literal " FPS) - " (build-host-words))
+  (title-literal " FPS) - ")
+  (if (= *opt-deterministic* 1) (title-literal "deterministic, ") (title-literal "paced, "))
+  (if (machine-deterministic-p) (title-literal "deterministic scheduler, ") (title-literal "host threads, "))
+  (present:host-vkp-title-fact 2)
+  (title-literal ", " (build-host-words) ", ")
+  (present:host-vkp-title-fact 1)
+  (title-literal (build-cost-words))
   (present:host-vkp-title 0)
   nil)
 

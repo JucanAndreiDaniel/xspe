@@ -312,6 +312,11 @@ void CTIL_N(host_vkp_title)(uint32_t c)
 	(void)c;
 }
 
+void CTIL_N(host_vkp_title_fact)(uint32_t which)
+{
+	(void)which;
+}
+
 uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format)
 {
 	(void)width;

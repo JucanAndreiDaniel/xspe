@@ -251,6 +251,8 @@ status 2, `--help`'s groups, a run's first line) and `kit_options` (the
 build's own binary, whatever its machine; a machine's own refusals are the
 lines of its `tests/sys/<machine>/kitopts.txt`, when it has one).
 A window's title has `run_title` (`tests/run/title.lisp`, evaluated with
-the build model): the build's words, the frames a second, the host's words,
-and the first part within 32 characters; it runs in each machine's build
-with that build's words.
+the build model): the build's words, the frames a second, what follows the
+hyphen (the run's time and scheduler, the commit, the host, the device, the
+cost models), a ps2 build's and a ps3 build's title whole, and the first
+part within 32 characters; it runs in each machine's build with that
+build's words.

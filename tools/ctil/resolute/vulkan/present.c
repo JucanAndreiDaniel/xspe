@@ -1265,22 +1265,53 @@ int32_t CTIL_N(host_vkp_poll)(void)
 
 /* the window's title, a character a call: 0 ends it and the window takes it; without a window it is dropped. A
  * title past the room here keeps its start */
+static char title_text[384];
+static size_t title_n;
+
 void CTIL_N(host_vkp_title)(uint32_t c)
 {
-	static char text[192];
-	static size_t n;
-
 	if (c) {
-		if (n + 1 < sizeof text)
-			text[n++] = (char)c;
+		if (title_n + 1 < sizeof title_text)
+			title_text[title_n++] = (char)c;
 		return;
 	}
-	text[n] = 0;
-	n = 0;
+	title_text[title_n] = 0;
+	title_n = 0;
 #ifdef CTIL_HAVE_SDL3
 	if (P.window)
-		CTIL_N(sdl3_title)(text);
+		CTIL_N(sdl3_title)(title_text);
 #endif
+}
+
+/* the checkout's commit, from the header cmake/commit.cmake makes at each build of the binary; a binary built
+ * without it (a test's) has none to say */
+#if defined(__has_include)
+#if __has_include("xspe_commit.h")
+#include "xspe_commit.h"
+#endif
+#endif
+#ifndef XSPE_COMMIT
+#define XSPE_COMMIT "no commit"
+#endif
+
+/* a fact to the title being written: WHICH 1 the Vulkan device's name (before a device: "no device"), 2 the
+ * checkout's commit; another is a "?" */
+void CTIL_N(host_vkp_title_fact)(uint32_t which)
+{
+	VkPhysicalDeviceProperties pp;
+	const char *s = "?";
+
+	if (which == 1) {
+		s = "no device";
+		if (P.pd) {
+			vkGetPhysicalDeviceProperties(P.pd, &pp);
+			s = pp.deviceName;
+		}
+	} else if (which == 2) {
+		s = XSPE_COMMIT;
+	}
+	for (; *s; ++s)
+		CTIL_N(host_vkp_title)((uint32_t)(unsigned char)*s);
 }
 
 /* ---- render targets ---------------------------------------------------------------------- */

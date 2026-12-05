@@ -50,6 +50,13 @@
       (push (code-char c) *ref-title-chars*))
   nil)
 
+;; a fact the platform knows, to the title being written: WHICH 1 the Vulkan device's name, 2 the checkout's commit
+;; (short, with a + for changes not committed). Here: "the reference device", "0000000"
+(defhost host-vkp-title-fact ((which u32)) nil
+  (map nil (lambda (c) (push c *ref-title-chars*))
+       (case which (1 "the reference device") (2 "0000000") (t "?")))
+  nil)
+
 ;; a render target image of FORMAT (a VkFormat: colour or depth), in its
 ;; attachment layout -> its number, 0 on failure
 (defhost host-vkp-image ((width u32) (height u32) (format u32)) u32
