@@ -1961,6 +1961,65 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	CTIL_N(wmem) = m;
 }
 
+/* the ranges that are from of an alias (unix.h): each one memory with no file behind it, mapped at from */
+static struct {
+	uint64_t from, size;
+	int fd;
+} wmem_shared[CTIL_WMEM_ALIASES];
+static unsigned wmem_nshared;
+
+static int wmem_share(uint64_t from, uint64_t size)
+{
+	unsigned i;
+	int fd;
+	void *view;
+	for (i = 0; i < wmem_nshared; i++)
+		if (wmem_shared[i].from == from && wmem_shared[i].size >= size)
+			return wmem_shared[i].fd;
+	for (i = 0; i < wmem_nshared; i++)
+		if (wmem_shared[i].from == from)
+			break;
+	if (i == CTIL_WMEM_ALIASES)
+		CTIL_N(trap)("more ranges than CTIL_WMEM_ALIASES are from of an alias", "CTIL_N(host_wmem_alias)");
+#if defined(__linux__)
+	fd = (int)syscall(SYS_memfd_create, "xspe-wmem", 1u /* MFD_CLOEXEC */);
+#else
+	fd = memfd_create("xspe-wmem", MFD_CLOEXEC);
+#endif
+	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
+		CTIL_N(trap)("memfd_create of an alias failed", "CTIL_N(host_wmem_alias)");
+	/* the bytes at from now, then the memory in their place */
+	view = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (view == MAP_FAILED)
+		CTIL_N(trap)("mmap of an alias failed", "CTIL_N(host_wmem_alias)");
+	memcpy(view, CTIL_N(wmem) + from, size);
+	munmap(view, size);
+	if (mmap(CTIL_N(wmem) + from, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
+		CTIL_N(trap)("mmap of an alias failed", "CTIL_N(host_wmem_alias)");
+	if (i < wmem_nshared)
+		close(wmem_shared[i].fd); /* a smaller memory at from before: its bytes are in the new one */
+	else
+		wmem_nshared++;
+	wmem_shared[i].from = from;
+	wmem_shared[i].size = size;
+	wmem_shared[i].fd = fd;
+	return fd;
+}
+
+void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
+{
+	int fd = wmem_share(from, size);
+	if (mmap(CTIL_N(wmem) + to, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
+		CTIL_N(trap)("mmap of an alias failed", "CTIL_N(host_wmem_alias)");
+}
+
+void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
+{
+	if (mmap(CTIL_N(wmem) + to, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE,
+		 -1, 0) == MAP_FAILED)
+		CTIL_N(trap)("mmap of an unalias failed", "CTIL_N(host_wmem_unalias)");
+}
+
 /* the compare-and-swaps the host cannot do in one instruction (unix.h) */
 static pthread_mutex_t cas_lock = PTHREAD_MUTEX_INITIALIZER;
 void CTIL_N(host_cas_lock)(void) { pthread_mutex_lock(&cas_lock); }

@@ -853,6 +853,22 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	CTIL_N(wmem) = (uint8_t *)(uintptr_t)DOS_WMEM_BASE;
 }
 
+/* the loader's regions have no second view of a page: no machine of a dos build maps one */
+void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
+{
+	(void)to;
+	(void)from;
+	(void)size;
+	dos_fatal("a second view of the wide space's pages", "CTIL_N(host_wmem_alias)");
+}
+
+void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
+{
+	(void)to;
+	(void)size;
+	dos_fatal("a second view of the wide space's pages", "CTIL_N(host_wmem_unalias)");
+}
+
 void CTIL_N(host_cas_lock)(void) {}
 void CTIL_N(host_cas_unlock)(void) {}
 void CTIL_N(host_line_lock)(uint64_t ea) { (void)ea; }

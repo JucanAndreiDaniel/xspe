@@ -11,6 +11,7 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 |---|---|
 | `package.lisp` | `SYS.HORIZON` |
 | `params.lisp` | the address space (39 bits, the core's wide space), the code region from 0x08000000, the threads' TLS blocks, the NPDM defaults |
+| `alias.lisp` | two views of the same pages of the wide space (HOST-WMEM-ALIAS, HOST-WMEM-UNALIAS): the hle mode's map of a shared memory, with no copy (the `shm-alias` switch) |
 | `loader/lz4.lisp` | the wide space's accesses (`wr8` ... `ww64`), LZ4 blocks decoded from the flat staging area into it |
 | `loader/nso.lisp` | the module table; an NSO's segments placed, LZ4 or raw (the SHA-256s not checked: lib has no SHA-256 yet) |
 | `loader/nro.lisp` | an NRO's image placed (an NRO's assets are not mapped) |

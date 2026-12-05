@@ -353,6 +353,13 @@ uint64_t CTIL_N(host_sched_usec)(void);
  * bits before the access. Its accesses are little-endian. */
 extern uint8_t *CTIL_N(wmem);
 void CTIL_N(host_wmem_reserve)(uint8_t bits);
+/* two views of the same pages (src/sys/horizon/alias.lisp, HOST-WMEM-ALIAS): the size bytes at to are
+ * the pages at from until host_wmem_unalias, which gives to pages of its own again, zeroed. Each argument is on
+ * a page. The pages at from become one memory with no file behind it, mapped at both places; at most
+ * CTIL_WMEM_ALIASES ranges are from of an alias in a run */
+#define CTIL_WMEM_ALIASES 16
+void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size);
+void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size);
 
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 #define CTIL_WMEM_LE16(v) __builtin_bswap16(v)

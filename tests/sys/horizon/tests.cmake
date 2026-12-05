@@ -58,6 +58,11 @@ include(${PROJECT_SOURCE_DIR}/src/sys/horizon/files.cmake)
 set(hz_area_svc ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 xspe_eval_test(horizon_svc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_t}/svc.lisp)
+# two views of the same pages of the wide space (src/sys/horizon/alias.lisp, the hle mode's map of a shared
+# memory): the reference evaluated, and the unix resolute's memory with no file behind it, mapped at both places
+set(hz_alias ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_t}/wmalias.lisp)
+xspe_eval_test(horizon_alias ${hz_alias} ${hz_t}/wmaliasr.lisp)
+xspe_lower_run(lower_horizon_alias horizon_alias ${hz_alias})
 # Horizon's kernel on the thread machinery (src/sys/horizon/kernel, with IPC inside it): kern.s's
 # threads, mutexes, condition variables, address arbitration and exclusives,
 # in the deterministic mode (evaluated) and in the host mode (lowered, a host
@@ -142,6 +147,10 @@ xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_sv
 # services keep and hand out: their handles, the waits and the maps, with the refusals
 xspe_eval_test(horizon_kobj ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/kobj.lisp)
+# the same in an hle build (hlebuild.lisp, right after core): the map a second view of the pages, with no copy
+# (the shm-alias switch)
+xspe_eval_test(horizon_kobj_hle ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
+    ${hz_kernel_ipc} ${hz_t}/kobj.lisp)
 # fsp-srv and its storage (src/sys/horizon/service/fsp.lisp, src/sys/horizon/fs): a
 # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
 xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

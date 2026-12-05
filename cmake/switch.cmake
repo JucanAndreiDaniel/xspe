@@ -163,6 +163,10 @@ xspe_switch(n64-gfx VAR XSPE_N64_GFX_HLE HLE ON MLE OFF LLE OFF
     DOC "the N64's graphics tasks of a known microcode done in HLE, not on the RSP (src/sys/n64/gfx)")
 xspe_switch(n64-gfx-check VAR XSPE_N64_GFX_CHECK
     DOC "each graphics task the HLE does also runs on the RSP first; their RDP commands are compared (src/sys/n64/gfx)")
+# Horizon's choices that differ by mode (the maintainer's answers of 2026-12-05): mle keeps what a
+# traditional emulator guarantees, hle does what is enough for a commercial game
+xspe_switch(shm-alias VAR XSPE_SHM_ALIAS HLE ON MLE OFF LLE OFF
+    DOC "a shared memory's map is a second view of its pages, with no copy (src/sys/horizon/kernel/shmem.lisp); off, Map copies it in and Unmap back")
 xspe_switch(voodoo VAR XSPE_VOODOO_GPU
     DOC "the N64 RDP's drawing goes to a 3dfx Voodoo2 (src/isel/rdpvd.lisp; the card, or the reference without one): the Voodoo in the build as a GPU host")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK

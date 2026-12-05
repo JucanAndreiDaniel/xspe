@@ -10,15 +10,23 @@
 ;;;; its references and where the program mapped it. Its bytes are in a
 ;;;; backing block of the wide space that no program region uses
 ;;;; (+SHM-BASE+, params.lisp), one block of +SHM-SLOT+ bytes for each
-;;;; slot, while it is not mapped. MapSharedMemory copies them to the
-;;;; mapping, and UnmapSharedMemory copies them back, as ScarletNX does: one
-;;;; mapping at a time, which is what a program makes. A service writes at
-;;;; (shm-at s), the mapping or the backing block.
+;;;; slot. One mapping at a time, which is what a program makes. The mode
+;;;; decides how the mapping gets the bytes (the shm-alias switch, the
+;;;; maintainer's answer to question A2):
+;;;;
+;;;;   * mle (the switch off): MapSharedMemory copies the backing block to
+;;;;     the mapping, and UnmapSharedMemory copies the mapping back, as
+;;;;     ScarletNX does. A service writes at (shm-at s), the mapping or the
+;;;;     backing block.
+;;;;   * hle (the switch on): MapSharedMemory makes the mapping a second view
+;;;;     of the backing block's pages (HOST-WMEM-ALIAS, ../alias.lisp), with no copy,
+;;;;     and UnmapSharedMemory takes the view away: the range then reads as
+;;;;     zero. (shm-at s) is always the backing block.
 ;;;;
 ;;;;   * (shm-new size perm) a shared memory of SIZE bytes (at most
 ;;;;     +SHM-SLOT+), zeroed, that the caller keeps -> its slot, or SHM-MAX
 ;;;;   * (shm-new-handle s) a handle to it -> the handle, or 0
-;;;;   * (shm-at s) where its bytes are now
+;;;;   * (shm-at s) where a service reads and writes its bytes now
 ;;;;
 ;;;; The SVCs (Switchbrew "SVC"; the checks and their order ScarletNX's):
 ;;;;
@@ -37,6 +45,8 @@
 ;;;; of the mapped pages (the wide space has none).
 
 (in-package :sys.horizon.kernel)
+
+;;; ---- the shared memories ----------------------------------------------------------------------------------------
 
 (defconstant shm-max 8)
 (defconstant handle-shmem 3)     ; the handle kind: shared memory INDEX
@@ -62,9 +72,11 @@
   (+ +shm-base+ (* s +shm-slot+)))
 
 (defun shm-at (s)
-  "where the bytes of shared memory S are now: its mapping, else its backing block"
+  "where a service reads and writes the bytes of shared memory S now: its mapping, else its backing block (mle);
+   always its backing block, which the mapping shows (hle)"
   (declare (type (unsigned-byte 32) s))
-  (if (/= (aref *shm-addr* s) 0) (aref *shm-addr* s) (shm-backing s)))
+  (build-case (:shm-alias (shm-backing s))
+              (t (if (/= (aref *shm-addr* s) 0) (aref *shm-addr* s) (shm-backing s)))))
 
 (defun shm-pages (s)
   "the size of S in whole pages"
@@ -124,7 +136,8 @@
                       (setq *shm-said* (logior *shm-said* 1))
                       (say 1 "kernel: the program maps a shared memory of " (hex (shm-pages s) 8) " bytes as "
                            (hex size 8) ": its own size is mapped"))
-                    (shm-copy (shm-backing s) address (shm-pages s))
+                    (build-case (:shm-alias (host-wmem-alias address (shm-backing s) (shm-pages s)))
+                                (t (shm-copy (shm-backing s) address (shm-pages s))))
                     (setf (aref *shm-addr* s) address (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
                     rc-ok)))))))
 
@@ -136,7 +149,8 @@
         (let ((s (handle-object shmem-handle handle-shmem)))
           (cond ((= s handle-none) rc-invalid-handle)
                 ((or (= (aref *shm-addr* s) 0) (/= (aref *shm-addr* s) address)) rc-invalid-current-memory)
-                (t (shm-copy address (shm-backing s) (shm-pages s))
+                (t (build-case (:shm-alias (host-wmem-unalias address (shm-pages s)))
+                               (t (shm-copy address (shm-backing s) (shm-pages s))))
                    (setf (aref *shm-addr* s) 0)
                    (shm-unref s)
                    rc-ok))))))

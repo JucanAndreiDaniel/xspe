@@ -28,8 +28,10 @@ Map of no handle: E401
 Map: 0, at 10000000, the word CAFEF00D
 Map again: FA01
 the program reads 12345678
+the program writes at the mapping; the backing block reads 0
 Unmap where it is not: D401
 Unmap: 0, at 7FF0000000, the words CAFEF00D 12345678
+the unmapped range reads CAFEF00D ABCD1234 (mle: the bytes copied in stay; hle: zero)
 kernel: the program maps a shared memory of 00002000 bytes as 00004000: its own size is mapped
 Map with a size of more pages (mapped as its own): 0
 references: 3; the handle closed: 0, 2

@@ -2,9 +2,10 @@
 ;; shmem.lisp): an event a service keeps, its handles, WaitSynchronization
 ;; on it, ClearEvent and ResetSignal with their refusals, the slot freed
 ;; with its last reference; a shared memory's handle, MapSharedMemory and
-;; UnmapSharedMemory with their refusals and the bytes copied each way. The
-;; SVCs run on thread 0's registers, as the A64 code calls them. Each line:
-;; the call and its result.
+;; UnmapSharedMemory with their refusals and the bytes copied each way (mle,
+;; horizon_kobj) or the pages shared (hle, horizon_kobj_hle: hlebuild.lisp
+;; first, the shm-alias switch on). The SVCs run on thread 0's registers, as
+;; the A64 code calls them. Each line: the call and its result.
 (in-package :sys.horizon.kernel)
 
 (defconstant +handles+ #x06100000)   ; the handles WaitSynchronization reads
@@ -78,9 +79,13 @@
 (format t "Map again: ~X~%" (call #'svc-map-shared-memory *sh* (+ +map+ #x10000) #x2000 1))
 (ww32 (+ (shm-at *s*) #x14) #x12345678)    ; the service writes through the mapping
 (format t "the program reads ~X~%" (wr32 (+ +map+ #x14)))
+(ww32 (+ +map+ #x18) #xABCD1234)             ; the program writes: hle's backing block shows it at once
+(format t "the program writes at the mapping; the backing block reads ~X~%" (wr32 (+ (shm-backing *s*) #x18)))
 (format t "Unmap where it is not: ~X~%" (call #'svc-unmap-shared-memory *sh* (+ +map+ #x10000) #x2000))
 (format t "Unmap: ~X, at ~X, the words ~X ~X~%" (call #'svc-unmap-shared-memory *sh* +map+ #x2000) (shm-at *s*)
         (wr32 (+ (shm-at *s*) #x10)) (wr32 (+ (shm-at *s*) #x14)))
+(format t "the unmapped range reads ~X ~X (mle: the bytes copied in stay; hle: zero)~%" (wr32 (+ +map+ #x10))
+        (wr32 (+ +map+ #x18)))
 (format t "Map with a size of more pages (mapped as its own): ~X~%" (call #'svc-map-shared-memory *sh* +map+ #x4000 1))
 (format t "references: ~D; the handle closed: ~X, ~D~%" (aref *shm-refs* *s*) (handle-close *sh*) (aref *shm-refs* *s*))
 (format t "a shared memory too large: ~D~%" (shm-new (+ #x100000 1) 1))
