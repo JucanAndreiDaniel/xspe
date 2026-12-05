@@ -306,6 +306,8 @@
                       (cond
                         ((member x cover-leaves) (pushnew x leaves :test #'equal))
                         ((assoc x fields) (setq ok nil))
+                        ;; a format or a rounding mode: the operand of a float primitive, whatever its name
+                        ((keywordp x) (setq ok nil))
                         ((and (constantp x) (boundp x)))
                         (t (setq ok nil))))
                      ((not (consp x)) (setq ok nil))
@@ -314,7 +316,8 @@
                           (setq ok nil)
                           (pushnew x leaves :test #'equal)))
                      ((keywordp (car x)) (setq ok nil))
-                     ((eq (car x) 'byte))
+                     ;; a byte specifier's size and position are operands too (a field's place: (byte 4 (- 28 (* 4 bf))))
+                     ((eq (car x) 'byte) (mapc #'walk (cdr x)))
                      ((member (car x) *port-impure-heads*) (setq ok nil))
                      ((and (symbolp (car x))
                            (or (string= (symbol-name (car x)) "X86-MEM")

@@ -6,4 +6,6 @@ port cost-loss gate: rejected=T cost-kept=T
 port proof gate (unsound): rejected=T cost-kept=T
 port win spu-lanes: mpyu=T->T addx=T->T gained>=2=T dearer=0=T all-proved=T
 port test expression (an overflow test of two registers): searched=T cost=NIL plan=NIL
+port pure: a register's field at a constant place: pure, 1 leaf; at a field's place: not pure; a float order: not pure; a float sum: not pure
+port float compare into a CR field (no cover yet): searched=T cost=NIL plan=NIL
 [exit 0]

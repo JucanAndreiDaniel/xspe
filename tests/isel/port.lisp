@@ -125,3 +125,26 @@
           (port-improve-cover test :i64 64 nil nil :reg-width 64 :allow-stoke t))
       (format t "port test expression (an overflow test of two registers): searched=T cost=~A plan=~A~%"
               c (not (null p))))))
+
+;; What the snippet search and STOKE may evaluate is an integer expression of its leaves alone.
+;; A field in a byte specifier ((byte 4 (- 28 (* 4 bf))), a CR field's place) and a float form
+;; (its format is an operand) were passed as such, and STOKE ran the first with the field
+;; unbound: fcmpu's CR write, once an hle build reads it as a value, stopped the kit's plan
+;; search with "unbound variable: BF". Neither is taken; the search goes on without a cover.
+(let ((ra '(:reg isa.ppc::ra)) (fa '(:fpr isa.ppc::fra)) (fb '(:fpr isa.ppc::frb))
+      (fields '((isa.ppc::bf . 3))))
+  (flet ((pure (e) (multiple-value-bind (leaves ok) (port-pure-int-leaves e nil fields)
+                     (if ok (format nil "pure, ~D lea~:*~[ves~;f~:;ves~]" (length leaves)) "not pure"))))
+    (format t "port pure: a register's field at a constant place: ~A; at a field's place: ~A; a float order: ~A; a float sum: ~A~%"
+            (pure `(dpb 5 (byte 4 8) ,ra))
+            (pure `(dpb 5 (byte 4 (- 28 (* 4 isa.ppc::bf))) ,ra))
+            (pure `(flt :f64 ,fa ,fb))
+            (pure `(fadd :f64 :rne ,fa ,fb)))))
+(with-ppu-x86
+  (let* ((fa '(:fpr isa.ppc::fra)) (fb '(:fpr isa.ppc::frb))
+         (order `(if (= (funord :f64 ,fa ,fb) 1) 1 (if (= (flt :f64 ,fa ,fb) 1) 8 (if (= (flt :f64 ,fb ,fa) 1) 4 2))))
+         (write `(dpb ,order (byte 4 (- 28 (* 4 isa.ppc::bf))) (:slot isa.ppc::cr))))
+    (multiple-value-bind (c p)
+        (let ((*isel-superopt-enabled* t))
+          (port-improve-cover write :i64 32 nil nil :reg-width 64 :allow-stoke t :fields '((isa.ppc::bf . 3))))
+      (format t "port float compare into a CR field (no cover yet): searched=T cost=~A plan=~A~%" c (not (null p))))))
