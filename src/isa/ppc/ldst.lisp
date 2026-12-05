@@ -173,6 +173,8 @@
 ;; cas-mem), so that no other thread's store comes between them. It runs in
 ;; the stripe of its 128-byte line (core's line-locked), atomic with the
 ;; SPU's putllc of the line (src/isa/spu/mfc.lisp, the spu-cas switch).
+;; A store that succeeded is told to whoever sleeps until the line changes
+;; (core's line-stored), once the stripe is let go.
 (defmacro store-conditional (n ea value &environment env)
   (let ((a (gensym "EA")) (ok (gensym "OK"))
         (shift (- (integer-length (1- (static-value '(model-value :reservation) env))))))
@@ -182,6 +184,7 @@
                           (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
                           (= (line-locked ,a (cas-mem ,n ,a (wrap ,n (ppu-reserve-data cpu)) ,value)) 1))))
            (setf (ppu-reserve-valid cpu) 0)
+           (when ,ok (line-stored ,a))
            (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))
         `(let* ((,a ,ea)
                 (,ok (and (= (ppu-reserve-valid cpu) 1)

@@ -2097,13 +2097,24 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 	return r == 0 ? 0 : -1;
 }
 
+/* 1 while this host thread holds the machine lock; a wait gives the lock up and
+   has it again when it returns, so it leaves this alone */
+static __thread uint8_t sched_held;
+
 void CTIL_N(host_sched_lock)(void)
 {
 	pthread_once(&sched_once, sched_init);
 	pthread_mutex_lock(&sched_lock);
+	sched_held = 1;
 }
 
-void CTIL_N(host_sched_unlock)(void) { pthread_mutex_unlock(&sched_lock); }
+void CTIL_N(host_sched_unlock)(void)
+{
+	sched_held = 0;
+	pthread_mutex_unlock(&sched_lock);
+}
+
+uint8_t CTIL_N(host_sched_held)(void) { return sched_held; }
 
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 {

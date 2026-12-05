@@ -457,6 +457,17 @@
          (host-line-unlock ,a)
          ,r))))
 
+;; (line-stored ea): a reservation store has changed the 128-byte line that
+;; holds EA, and its stripe is let go. The stores that take a stripe call it
+;; in a build whose guest threads are host threads; a system where something
+;; sleeps until a line changes (the PS3's SPUs waiting for a lost
+;; reservation, src/sys/ps3/lv2/spu.lisp) defines it again to wake the
+;; sleeper at the store. A plain store calls nothing.
+(declaim (notinline line-stored))
+(defun line-stored (ea)
+  (declare (type (unsigned-byte 64) ea) (ignorable ea))
+  nil)
+
 ;; a 64-bit FNV-1a hash of BYTES of guest memory at EA: what a cache of
 ;; data derived from guest memory (textures) compares to see a change
 (defhost host-mem-hash ((ea (unsigned-byte 32)) (bytes (unsigned-byte 32))) (unsigned-byte 64)

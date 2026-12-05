@@ -22,6 +22,11 @@
 ;;;;   (host-sched-self)            the who of the calling host thread: its
 ;;;;                                slot, a unit's, thread-max for the run loop
 ;;;;   (host-sched-usec)            the host's monotonic clock, microseconds
+;;;;   (host-sched-held)            1 when the calling host thread holds the
+;;;;                                machine lock, else 0: for code that runs
+;;;;                                on both sides of it (a reservation store
+;;;;                                that wakes a unit: guest code holds none,
+;;;;                                the HLE does)
 ;;;;
 ;;;; The references have no threads: ctil --eval and ECL run the
 ;;;; deterministic scheduler only (docs/tests.md). They do what one thread
@@ -50,6 +55,10 @@
 (defhost host-sched-broadcast () nil
   nil)
 
+;; one thread has nobody to keep out: the references hold the lock always
+(defhost host-sched-held () (unsigned-byte 8)
+  1)
+
 (defvar *ref-sched-usec* 0 "Reference only: the clock, one millisecond a reading")
 
 (defhost host-sched-usec () (unsigned-byte 64)
@@ -62,4 +71,4 @@
 (deflock machine :take host-sched-lock :release host-sched-unlock
   :waits (host-sched-wait host-sched-signal host-sched-broadcast)
   :upgrade sched-strengthen :strength :weakenable)
-(lock-free-hosts host-sched-self host-sched-usec)
+(lock-free-hosts host-sched-self host-sched-usec host-sched-held)

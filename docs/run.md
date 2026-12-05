@@ -467,6 +467,8 @@ pad already), the rest as usual.
   the machine lock (`sys_lwmutex_lock`; src/sched/README.md) says
   `calls N module::function (weak W strong S)`: W calls done without the
   lock, S that took it.
+  On host threads, `run: spu sleeps for a lost reservation that a store
+  ended N` counts the SPUs woken at the store that took their reservation.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 
 ## Each machine's page

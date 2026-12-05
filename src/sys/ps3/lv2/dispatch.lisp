@@ -227,7 +227,8 @@
 ;; (the list itself is checked: hle-state-after-load).
 (defmacro define-lv2-state (&key variables)
   `(define-machine-state :packages (:sys.ps3.lv2) :variables ,variables
-                         :except (*hle-calls* *lv2-calls* *hle-weak-calls* *hle-weak-locked* *hle-table-kept*)))
+                         :except (*hle-calls* *lv2-calls* *hle-weak-calls* *hle-weak-locked* *hle-table-kept*
+                                  *spu-line-watch* *spu-line-watching* *spu-line-wakes*)))
 
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"

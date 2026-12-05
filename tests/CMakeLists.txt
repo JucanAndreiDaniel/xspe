@@ -505,6 +505,15 @@ foreach(v "" host weak)
             -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_${lwm_name} PROPERTIES LABELS golden TIMEOUT 300)
 endforeach()
+# an SPU asleep until its reservation is lost wakes at the store that takes it (src/sys/ps3/lv2/spu.lisp,
+# line-stored): 2000 sleeps, each ended by a PPU thread's stwcx.
+add_test(NAME lower_lr_wake
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/casprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/spucas.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/lrwake.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/lrwake.lisp"
+        -DNAME=lr_wake -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_lr_wake.out ${xspe_golden_args}
+        -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_lr_wake PROPERTIES LABELS golden TIMEOUT 300)
 # sched-stop-world: a fourth SPU stops the world 50 times while program F runs
 add_test(NAME lower_stop_world
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

@@ -350,6 +350,8 @@
       (say 1 "run: spu blocks " (udec rec::*lcode-blocks*) ", found by content " (udec (rec::lcode-found))
            ", new epochs " (udec (rec::lcode-bumps)) ", entered " (udec (rec::lcode-entered))
            ", instructions in them " (udec (rec::lcode-ran)) ", natively " (udec (rec::lcode-ran-native))))
+    (unless (= sys.ps3.lv2::*spu-line-wakes* 0)
+      (say 1 "run: spu sleeps for a lost reservation that a store ended " (udec sys.ps3.lv2::*spu-line-wakes*)))
     (unless (= rec::*spu-rec-lockstep* 0)
       (say 0 "run: spu lockstep: blocks checked " (udec rec::*spu-rec-checked*)
            " (" (udec rec::*spu-rec-calls*) " up to a call into the machine)"

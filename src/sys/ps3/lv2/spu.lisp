@@ -88,11 +88,23 @@
 (declaim (type (unsigned-byte 32) *spu-max-raw*))
 (defparameter *spu-max-raw* 0)
 
+;; the wait for a lost reservation on host threads (below, "the wait for a lost reservation")
+(defconstant spu-no-line #xFFFFFFFFFFFFFFFF)
+(declaim (type (simple-array (unsigned-byte 64) (8)) *spu-line-watch*)
+         (type (unsigned-byte 32) *spu-line-watching*)
+         (type (unsigned-byte 64) *spu-line-wakes*))
+(defparameter *spu-line-watch* (make-array 8 :element-type '(unsigned-byte 64) :initial-element spu-no-line)
+  "by SPU slot: the line it sleeps on until a store changes it, or SPU-NO-LINE")
+(defparameter *spu-line-watching* 0 "how many slots watch a line")
+(defparameter *spu-line-wakes* 0 "the sleeps for a lost reservation that a store ended")
+
 (defun spu-reset ()
   (setq *spu-ran* 0 *spu-max-raw* 0)
   (dotimes (i 4) (setf (aref *spu-printf-cb* i) 0))
   (dotimes (i spu-max)
-    (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0)))
+    (setf (aref *spu-state* i) spu-free (aref *spu-owner* i) spu-owner-none (aref *spu-tag* i) 0
+          (aref *spu-line-watch* i) spu-no-line))
+  (setq *spu-line-watching* 0 *spu-line-wakes* 0))
 
 (defun spu-alloc (owner tag)
   "a free slot, cleared, for OWNER's work TAG -> the slot, or SPU-MAX when every SPU is taken"
@@ -108,13 +120,21 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *spu-state* slot) spu-free (aref *spu-owner* slot) spu-owner-none (aref *spu-tag* slot) 0))
 
+(defmacro spu-shared-stripe (ea &body body)
+  "BODY with the stripe of EA's line, in a build that has stripes (spu-cas)"
+  (if (build-has :spu-cas) `(line-locked ,ea ,@body) `(progn ,@body)))
+
 ;; (spu-shared-line ea body...): BODY with the stripe of the 128-byte line
 ;; holding EA taken, in a build whose SPUs run beside the HLE (spu-cas): for
 ;; the HLE's read-modify-writes of guest memory that SPU code updates with
 ;; getllar and putllc (a queue's or a flag's control words, a taskset's
 ;; bits), which a putllc of a running SPU would otherwise lose or undo
 (defmacro spu-shared-line (ea &body body)
-  (if (build-has :spu-cas) `(line-locked ,ea ,@body) `(progn ,@body)))
+  (if (build-has :spu-cas)
+      (let ((a (gensym "EA")))
+        ;; the change is told to an SPU that sleeps until the line changes (line-stored, below)
+        `(let ((,a ,ea)) (prog1 (line-locked ,a ,@body) (line-stored ,a))))
+      `(progn ,@body)))
 
 (defun spu-wake (slot)
   "SLOT may have work again (a start, a write to a channel it waits on): its
@@ -194,6 +214,85 @@
       (when (= same 0)
         (setf (isa.spu:spu-llr-valid cpu) 0
               (isa.spu:spu-event-stat cpu) (logior (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-lr+))))))
+
+;;; ---- the wait for a lost reservation, on host threads ---------------------------------------
+;;;; An SPU that reads SPU_RdEventStat with nothing pending sleeps until an
+;;;; event comes, and one of them is the loss of its reservation
+;;;; (SPU_EVENT_LR): another processor stored into the line. In the
+;;;; deterministic mode it sees that at its next turn (spu-slot-before). On
+;;;; host threads its thread sleeps, and nobody would tell it: so before it
+;;;; sleeps it names the line it waits on (spu-line-watch), and every
+;;;; reservation store, which takes the line's stripe (the PPU's stwcx. and
+;;;; stdcx., another SPU's putllc and putlluc, the HLE's spu-shared-line and
+;;;; cellSync), looks for a watcher of its line once the stripe is let go and
+;;;; wakes it (line-stored, core's hook). The watch is set, and the line
+;;;; compared, in the line's stripe: a store either came before, and the
+;;;; compare sees it, or takes the stripe after, and finds the watch. A plain
+;;;; store takes no stripe and wakes nobody; the look of spu-recheck-usec
+;;;; stays for it.
+
+(defun spu-line-unwatch (slot)
+  "SLOT's SPU sleeps on no line (the machine lock held)"
+  (declare (type (unsigned-byte 32) slot))
+  (unless (= (aref *spu-line-watch* slot) spu-no-line)
+    (setf (aref *spu-line-watch* slot) spu-no-line)
+    (setq *spu-line-watching* (- *spu-line-watching* 1)))
+  nil)
+
+(defun spu-line-watch (slot)
+  "SLOT's SPU, not ready, is about to sleep (the machine lock held): when it
+   waits on SPU_RdEventStat with a reservation, the stores of its line wake
+   it from now on -> T when the line has changed already (the event is set:
+   it is ready)"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((cpu (spu-cpu slot)))
+    (cond ((and (= (aref *spu-state* slot) spu-running)
+                (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
+                (= (isa.spu:spu-wait-ch cpu) 0)
+                (= (isa.spu:spu-llr-valid cpu) 1))
+           (let ((line (isa.spu:spu-llr-ea cpu)))
+             (spu-shared-stripe line
+               (when (= (aref *spu-line-watch* slot) spu-no-line)
+                 (setq *spu-line-watching* (+ *spu-line-watching* 1)))
+               (setf (aref *spu-line-watch* slot) line)
+               (spu-line-lost cpu)
+               0))
+           (cond ((= (isa.spu:spu-llr-valid cpu) 0) (spu-line-unwatch slot) t)
+                 (t nil)))
+          (t (spu-line-unwatch slot) nil))))
+
+(defun spu-line-woken (slot)
+  "the machine lock held: SLOT's SPU still sleeps on its line, which a store changed"
+  (declare (type (unsigned-byte 32) slot))
+  (unless (= (aref *spu-line-watch* slot) spu-no-line)
+    (spu-line-unwatch slot)
+    (spu-line-lost (spu-cpu slot))
+    (setq *spu-line-wakes* (wrap 64 (+ *spu-line-wakes* 1)))
+    (sched-unit-wake slot))
+  nil)
+
+(defun spu-line-wake (slot)
+  "a store changed the line SLOT's SPU sleeps on; the storer may hold the
+   machine lock (the HLE, a watched SPU) or not (guest code)"
+  (declare (type (unsigned-byte 32) slot))
+  (if (= (host-sched-held) 1)
+      (spu-line-woken slot)
+      (progn (host-sched-lock)
+             (spu-line-woken slot)
+             (host-sched-unlock)))
+  nil)
+
+(defun line-stored (ea)
+  "a reservation store changed the line of EA: the SPUs that sleep on it lose
+   their reservation and wake"
+  (declare (type (unsigned-byte 64) ea))
+  (unless (= *spu-line-watching* 0)
+    (let ((line (logand ea (lognot 127))))
+      (declare (type (unsigned-byte 64) line))
+      (dotimes (slot spu-max)
+        (when (= (aref *spu-line-watch* slot) line)
+          (spu-line-wake slot)))))
+  nil)
 
 (defun spu-report-halt (slot)
   (declare (type (unsigned-byte 32) slot))

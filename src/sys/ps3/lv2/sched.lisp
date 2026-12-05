@@ -215,8 +215,15 @@
 ;; thread of its own (spu.lisp, "The host mode")
 (defun os-units-dispatch () (spurs-dispatch) (sputhr-dispatch))
 (defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u)) (spu-runnable-p u))
-(defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u)) (spu-recheck-usec u))
-(defun os-unit-begin (u) (declare (type (unsigned-byte 32) u)) (spu-slot-before u))
+;; a unit that is not ready and is about to sleep: an SPU that waits for a lost reservation has its line
+;; watched from now (spu.lisp); the line has changed already: look again at once
+(defun os-unit-recheck (u)
+  (declare (type (unsigned-byte 32) u))
+  (if (spu-line-watch u) 1 (spu-recheck-usec u)))
+(defun os-unit-begin (u)
+  (declare (type (unsigned-byte 32) u))
+  (spu-line-unwatch u)
+  (spu-slot-before u))
 (defun os-unit-run (u max)
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) max))
   (spu-slot-timed-run u max))

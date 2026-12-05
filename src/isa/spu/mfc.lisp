@@ -112,6 +112,11 @@
 (defmacro in-line-lock (line &body body)
   (if (build-has :spu-cas) `(line-locked ,line ,@body) `(progn ,@body)))
 
+;; a putllc that succeeded, or a putlluc, has changed LINE: told to whoever
+;; sleeps until the line changes (core's line-stored), the stripe let go
+(defmacro line-put (line)
+  (if (build-has :spu-cas) `(line-stored ,line) nil))
+
 (defun mfc-execute (cpu cmd tag size lsa ea)
   "perform one MFC command"
   (declare (type spu cpu) (type (unsigned-byte 8) cmd) (type (unsigned-byte 5) tag)
@@ -136,10 +141,12 @@
                (progn (mfc-transfer cpu nil (logand lsa #x3FF80) line 128)
                       (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-success+))
                (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+)))
+         (when (= (spu-mfc-atomic-stat cpu) +mfc-putllc-success+) (line-put line))
          (setf (spu-llr-valid cpu) 0 (spu-mfc-atomic-count cpu) 1)))
       ((or (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+))
        (let ((line (logand ea (lognot 127))))
          (in-line-lock line (mfc-transfer cpu nil (logand lsa #x3FF80) line 128))
+         (line-put line)
          (when (= (spu-llr-ea cpu) line) (setf (spu-llr-valid cpu) 0))
          (when (= cmd +mfc-putlluc+)
            (setf (spu-mfc-atomic-stat cpu) +mfc-putlluc-success+ (spu-mfc-atomic-count cpu) 1))))

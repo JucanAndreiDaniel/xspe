@@ -39,6 +39,6 @@
     #:sched-loop #:sched-host-mode-p #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
     #:sched-resume-world
     ;; the host's threads (hosts.lisp)
-    #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self
+    #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
     ;; calls without the machine lock (host.lisp)
     #:sched-weak-held-p #:sched-self #:*thr-weak*))

@@ -63,6 +63,13 @@ switch has the deterministic scheduler alone.
   host's scheduler does. The references have no threads, so only lowered
   programs check this mode (`lower_sched_host`, `lower_horizon_kernel_host`).
 
+A reservation store that takes a stripe also tells the system, once the
+stripe is let go (core's `line-stored`): the PS3 wakes there an SPU that
+sleeps until its reservation is lost (`src/sys/ps3/lv2/spu.lisp`). Guest
+code holds no machine lock and the HLE does, so the wake asks the host
+which it is (`host-sched-held`) and takes the lock only when it has a
+sleeper to wake and does not hold it.
+
 ### Calls without the machine lock
 
 In an hle build (the `weak-locks` switch, docs/design.md "Build switches")
