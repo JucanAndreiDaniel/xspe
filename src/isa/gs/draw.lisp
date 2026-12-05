@@ -460,15 +460,16 @@
 
 (defmacro gs-chan (c i) `(float (ldb (byte 8 ,i) ,c) 1.0))
 
-(defun gs-lerp-color (c0 c1 c2 w0 w1 w2)
-  "the colour W0 C0 + W1 C1 + W2 C2, channel by channel"
-  (declare (type (unsigned-byte 32) c0 c1 c2) (type single-float w0 w1 w2))
+(defun gs-lerp-color (c0 c1 c2 w1 w2)
+  "the colour C0 + W1 (C1 - C0) + W2 (C2 - C0), channel by channel: from one vertex by the other two's
+   differences, so that three vertices of one colour give exactly it at each pixel (three weights rounded apart
+   do not add up to 1)"
+  (declare (type (unsigned-byte 32) c0 c1 c2) (type single-float w1 w2))
   (let ((out 0))
     (declare (type (unsigned-byte 32) out))
     (dotimes (k 4)
-      (let* ((sh (* 8 k))
-             (v (+ (* w0 (float (ldb (byte 8 sh) c0) 1.0)) (* w1 (float (ldb (byte 8 sh) c1) 1.0))
-                   (* w2 (float (ldb (byte 8 sh) c2) 1.0))))
+      (let* ((sh (* 8 k)) (b0 (float (ldb (byte 8 sh) c0) 1.0))
+             (v (+ b0 (* w1 (- (float (ldb (byte 8 sh) c1) 1.0) b0)) (* w2 (- (float (ldb (byte 8 sh) c2) 1.0) b0))))
              (iv (satu 8 (floor v))))
         (setq out (logior out (ash iv sh)))))
     out))
@@ -535,11 +536,15 @@
             (when (and (or (> e0 0) (and (= e0 0) tl0)) (or (> e1 0) (and (= e1 0) tl1))
                        (or (> e2 0) (and (= e2 0) tl2)))
               (let* ((w0 (/ (float e0 1.0) fa)) (w1 (/ (float e1 1.0) fa)) (w2 (/ (float e2 1.0) fa))
+                     ;; the depth from vertex 0's, by the other two's differences: three weights rounded apart
+                     ;; do not add up to 1, and a triangle of one depth must have exactly it at each pixel (a
+                     ;; game's strip over a sprite of that depth, GEQUAL, was drawn with holes)
+                     (z0 (float (aref (gsm-vz g) 0) 1.0d0))
                      (z (max 0 (min #xFFFFFFFF
-                                    (floor (+ (* (float w0 1.0d0) (float (aref (gsm-vz g) 0) 1.0d0))
-                                              (* (float w1 1.0d0) (float (aref (gsm-vz g) i1) 1.0d0))
-                                              (* (float w2 1.0d0) (float (aref (gsm-vz g) i2) 1.0d0)))))))
-                     (color (if (= gouraud 1) (gs-lerp-color c0 c1 c2 w0 w1 w2) c2))
+                                    (floor (+ z0 (/ (+ (* (float e1 1.0d0) (- (float (aref (gsm-vz g) i1) 1.0d0) z0))
+                                                       (* (float e2 1.0d0) (- (float (aref (gsm-vz g) i2) 1.0d0) z0)))
+                                                    (float area 1.0d0)))))))
+                     (color (if (= gouraud 1) (gs-lerp-color c0 c1 c2 w1 w2) c2))
                      (fog (satu 8 (floor (+ (* w0 (float (aref (gsm-vf g) 0) 1.0))
                                             (* w1 (float (aref (gsm-vf g) i1) 1.0))
                                             (* w2 (float (aref (gsm-vf g) i2) 1.0)))))))
@@ -569,9 +574,9 @@
       (let* ((w1 (/ (float i 1.0) (float n 1.0))) (w0 (- 1.0 w1))
              (px (ash (+ x0 (floor (* w1 (float (- x1 x0) 1.0))) 8) -4))
              (py (ash (+ y0 (floor (* w1 (float (- y1 y0) 1.0))) 8) -4))
-             (z (floor (+ (* (float w0 1.0d0) (float (aref (gsm-vz g) 0) 1.0d0))
-                          (* (float w1 1.0d0) (float (aref (gsm-vz g) 1) 1.0d0)))))
-             (color (if (= (gd-iip d) 1) (gs-lerp-color c0 c1 c1 w0 w1 0.0) c1)))
+             (z0 (float (aref (gsm-vz g) 0) 1.0d0))
+             (z (floor (+ z0 (/ (* (float i 1.0d0) (- (float (aref (gsm-vz g) 1) 1.0d0) z0)) (float n 1.0d0)))))
+             (color (if (= (gd-iip d) 1) (gs-lerp-color c0 c1 c1 w1 0.0) c1)))
         (gs-pixel g d px py (max 0 (min #xFFFFFFFF z))
                   (if (= (gd-tme d) 0)
                       color

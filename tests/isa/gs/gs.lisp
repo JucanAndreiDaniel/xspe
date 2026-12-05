@@ -187,4 +187,30 @@
 (check "vsync interrupt" (gs-interrupt-p *g*) t)
 (gs-priv-write *g* #x1000 +gs-csr-vsint+ 32)
 (check "vsync cleared" (gs-interrupt-p *g*) nil)
+;; a quad of two Gouraud triangles (a strip) over a sprite of the same depth, Z24 and GEQUAL, as a racing game
+;; draws its loading bar: the three vertices of a triangle have one depth and one colour, so each of its pixels
+;; has exactly them, passes the test and is drawn. Rows 8 to 16 are looked at: 8 rows of 56 pixels are the quad's
+(clear-fb)
+(send-tag 6 1 0 1 #xE)
+(ad #x4E (logior 64 (ash 1 24)))                                    ; ZBUF_1: ZBP 64 (pages), Z24
+(ad #x47 (logior (ash 1 16) (ash 2 17)))                            ; TEST_1: ZTE, GEQUAL
+(ad #x00 6)                                                         ; PRIM: sprite
+(ad #x01 #x80101010)
+(ad #x05 (logior 0 (ash 0 16) (ash #xFFFFFF 32)))
+(ad #x05 (logior (* 64 16) (ash (* 64 16) 16) (ash #xFFFFFF 32)))
+(send-tag 6 1 0 1 #xE)
+(ad #x00 (logior 4 (ash 1 3)))                                      ; PRIM: triangle strip, Gouraud
+(ad #x01 #x80808080)
+(ad #x05 (logior (* 2 16) (ash (* 8 16) 16) (ash #xFFFFFF 32)))
+(ad #x05 (logior (* 2 16) (ash (* 16 16) 16) (ash #xFFFFFF 32)))
+(ad #x05 (logior (* 58 16) (ash (* 8 16) 16) (ash #xFFFFFF 32)))
+(ad #x05 (logior (* 58 16) (ash (* 16 16) 16) (ash #xFFFFFF 32)))
+(let ((drawn 0) (flat 0) (depth 0))
+  (loop for y from 8 to 16 do
+    (loop for x from 2 below 58 do
+      (unless (= (fb x y) #x80101010) (incf drawn))
+      (when (= (fb x y) #x80808080) (incf flat))
+      (when (= (gs-read-pixel *g* +psmz24+ (* 64 32) 1 x y) #xFFFFFF) (incf depth))))
+  (check "a strip at the depth under it: its 448 pixels drawn, of its one colour; the depth kept in the 9 rows"
+         (list drawn flat depth) (list 448 448 504)))
 (format t "draws ~D pixels ~D~%" (gsm-draws *g*) (gsm-pixels *g*))

@@ -50,5 +50,6 @@ ok display size
 ok display pixel
 ok vsync interrupt
 ok vsync cleared
-draws 6 pixels 416
+ok a strip at the depth under it: its 448 pixels drawn, of its one colour; the depth kept in the 9 rows
+draws 9 pixels 4960
 [exit 0]
