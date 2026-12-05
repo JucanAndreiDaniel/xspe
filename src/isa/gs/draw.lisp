@@ -508,9 +508,11 @@
                           (* (the (signed-byte 32) (- by ay)) (the (signed-byte 32) (- px ax))))))
 
 (defun gs-top-left-p (ax ay bx by)
-  "is the edge A -> B of a counter-clockwise (positive area) triangle a top or left edge"
+  "is the edge A -> B of a triangle of positive area (GS-EDGE's sign, y down: the inside is on the edge's right
+   hand) a top or left edge: a horizontal one that runs right, or one that runs up. A triangle's rows are then
+   those from its top's ceiling to under its bottom's, as [PCSX2] GSRasterizer.cpp DrawTriangle has them"
   (declare (type (signed-byte 32) ax ay bx by))
-  (or (and (= ay by) (< bx ax)) (> ay by)))
+  (or (and (= ay by) (> bx ax)) (> ay by)))
 
 (defun gs-triangle (g d)
   "a triangle of vertices 0, 1, 2"

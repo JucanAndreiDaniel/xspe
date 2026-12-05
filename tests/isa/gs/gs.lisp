@@ -213,4 +213,8 @@
       (when (= (gs-read-pixel *g* +psmz24+ (* 64 32) 1 x y) #xFFFFFF) (incf depth))))
   (check "a strip at the depth under it: its 448 pixels drawn, of its one colour; the depth kept in the 9 rows"
          (list drawn flat depth) (list 448 448 504)))
+;; the quad's rows are 8 to 15, as a sprite's between the same corners: its top edge's row is its own, the row
+;; of its bottom edge is not
+(check "the strip's rows: 8 its first, 16 not its own" (list (fb 2 7) (fb 2 8) (fb 57 8) (fb 2 15) (fb 57 15) (fb 2 16) (fb 58 8))
+       (list #x80101010 #x80808080 #x80808080 #x80808080 #x80808080 #x80101010 #x80101010))
 (format t "draws ~D pixels ~D~%" (gsm-draws *g*) (gsm-pixels *g*))
