@@ -16,7 +16,7 @@
     #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:+cart-f8+ #:+cart-f6+ #:+cart-f4+
     #:+cart-fa+ #:+cart-e0+ #:+cart-3f+ #:+cart-e7+ #:+cart-fe+
     #:cart-kind-by-size #:cart-byte #:cart-peek #:cart-write #:cart-snoop-bus
-    #:cart-power-on #:cart-cv-read #:cart-cv-write
+    #:cart-power-on
     ;; the mapper the command line tells: 0 auto, 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE
     #:*cart-mapper* #:+mapper-auto+ #:+mapper-cv+ #:+mapper-f8+ #:+mapper-f6+ #:+mapper-f4+
     #:+mapper-fa+ #:+mapper-e0+ #:+mapper-3f+ #:+mapper-e7+ #:+mapper-fe+
