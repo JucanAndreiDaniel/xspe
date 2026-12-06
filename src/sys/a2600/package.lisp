@@ -13,10 +13,14 @@
     #:m6502-bus-read8 #:m6502-bus-write8 #:m6502-bus-peek8 #:m6502-bus-idle #:*residue*
     ;; the cartridge (cart.lisp)
     #:cart-load #:*cart-kind* #:cart-say #:cart-entry #:+cart-base+
-    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:cart-kind-by-size #:cart-byte #:cart-peek
+    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:+cart-f8+ #:+cart-f6+ #:+cart-f4+
+    #:+cart-fa+ #:+cart-e0+ #:+cart-3f+ #:+cart-e7+ #:+cart-fe+
+    #:cart-kind-by-size #:cart-byte #:cart-peek #:cart-write #:cart-snoop-bus
     #:cart-power-on #:cart-cv-read #:cart-cv-write
-    ;; the mapper the command line tells: 0 a plain board by its size, 1 CommaVid
-    #:*cart-mapper* #:+mapper-auto+ #:+mapper-cv+ #:*cart-ram* #:+cart-ram-cells+
+    ;; the mapper the command line tells: 0 auto, 1 CV, 2 F8, 3 F6, 4 F4, 5 FA, 6 E0, 7 3F, 8 E7, 9 FE
+    #:*cart-mapper* #:+mapper-auto+ #:+mapper-cv+ #:+mapper-f8+ #:+mapper-f6+ #:+mapper-f4+
+    #:+mapper-fa+ #:+mapper-e0+ #:+mapper-3f+ #:+mapper-e7+ #:+mapper-fe+
+    #:*cart-ram* #:+cart-ram-cells+ #:*cart-sc* #:*cart-bank* #:*cart-size*
     ;; the RIOT: RAM, ports, timer, the wires (riot.lisp)
     #:*riot-ram* #:*ora* #:*orb* #:*ddra* #:*ddrb* #:riot-ram-byte #:riot-power-on #:riot-tick
     #:*sw-reset* #:*sw-select* #:*sw-colour* #:*sw-difficulty-p0* #:*sw-difficulty-p1*
@@ -30,4 +34,6 @@
     ;; the frame in a window (show.lisp)
     #:a2600-show
     ;; the palette (pal.lisp)
-    #:*pal-ntsc* #:*pal-pal*))
+    #:*pal-ntsc* #:*pal-pal* #:*pal-secam* #:+secam+
+    ;; the audio (audio.lisp)
+    #:*audio-on* #:tia-audio-power-on #:tia-audio-write #:tia-audio-tick #:tia-audio-sample))

@@ -75,10 +75,13 @@
 (defun a2600-read (a)
   "a read cycle's access at A: the byte on the data lines, the residue's bookkeeping"
   (declare (type u16 a))
-  (cond ((logbitp 12 a) (setq *residue* (cart-byte a)))  ; the cartridge drives all eight lines
-        ((not (logbitp 7 a)) (tia-read a))               ; the TIA only some of them (tia.lisp)
-        ((not (logbitp 9 a)) (setq *residue* (riot-ram-byte a)))
-        (t (setq *residue* (riot-io-read a)))))
+  (let ((v (cond ((logbitp 12 a) (setq *residue* (cart-byte a)))  ; the cartridge drives all eight lines
+                 ((not (logbitp 7 a)) (tia-read a))               ; the TIA only some of them (tia.lisp)
+                 ((not (logbitp 9 a)) (setq *residue* (riot-ram-byte a)))
+                 (t (setq *residue* (riot-io-read a))))))
+    (declare (type u8 v))
+    (cart-snoop-bus a v 0)
+    v))
 
 (defun a2600-write (a v)
   "a write cycle's access at A: the byte the CPU drives on the data lines becomes the residue"
@@ -87,6 +90,7 @@
         ((not (logbitp 7 a)) (tia-write a v))
         ((not (logbitp 9 a)) (riot-ram-write a v))
         (t (riot-io-write a v)))
+  (cart-snoop-bus a v 1)
   (setq *residue* v)
   nil)
 
