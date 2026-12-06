@@ -32,8 +32,10 @@
 (defparameter *opt-bw* 0)
 (defparameter *opt-p0* 0)
 (defparameter *opt-p1* 0)
+(defparameter *opt-mapper* 0)
 
 (define-machine-options "a cartridge image (2 KiB or 4 KiB; the bankswitching boards are not described yet)"
+    (:number "--mapper" *opt-mapper* "N" "the cartridge board: 0 a plain board, told by the image's size (default), 1 CommaVid: the image at $F800 with 1 KiB of RAM")
     (:number "--tv" *opt-tv* "N" "the TV standard: 1 NTSC (default), 2 PAL")
     (:number "--difficulty" *opt-difficulty* "N" "the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A)")
     (:flag "--bw" *opt-bw* "the colour / black and white switch at black and white")
@@ -42,17 +44,15 @@
 
 ;; the picture window (region.md, section 3: no source gives the lines a television shows,
 ;; and the window is a choice): 160 pixels of 228 colour clocks, with the picture lines and
-;; the same margin above and below them
-(defconstant +win-w+ 160)
-(defconstant +win-h-ntsc+ 228)
-(defconstant +win-h-pal+ 264)
+;; a margin above and below them; its size comes from tia.lisp (+win-w+, win-height)
 
 ;; the machine's state, for save states: the processors, the devices, the cartridge
 (define-state :packages (:sys.a2600))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
-  (setq *region* (if (= *opt-tv* 2) +pal+ +ntsc+)
+  (setq *cart-mapper* *opt-mapper*
+        *region* (if (= *opt-tv* 2) +pal+ +ntsc+)
         *sw-colour* (if (= *opt-bw* 1) 0 1)
         *sw-difficulty-p0* (logand *opt-difficulty* 1)
         *sw-difficulty-p1* (logand (ash *opt-difficulty* -1) 1)
@@ -67,7 +67,7 @@
 ;;; ---- the run interface's hooks (src/run/machine.lisp) --------------------------------------------
 
 (defun machine-size ()
-  (+ +win-w+ (* 65536 (if (= *region* +pal+) +win-h-pal+ +win-h-ntsc+))))
+  (+ +win-w+ (* 65536 (win-height))))
 
 (defun machine-frames () *frames*)
 (defun machine-clock () (virtual-usec))

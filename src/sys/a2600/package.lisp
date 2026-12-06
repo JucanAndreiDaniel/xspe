@@ -13,16 +13,21 @@
     #:m6502-bus-read8 #:m6502-bus-write8 #:m6502-bus-peek8 #:m6502-bus-idle #:*residue*
     ;; the cartridge (cart.lisp)
     #:cart-load #:*cart-kind* #:cart-say #:cart-entry #:+cart-base+
-    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:cart-kind-by-size #:cart-byte #:cart-power-on
+    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:cart-kind-by-size #:cart-byte
+    #:cart-power-on #:cart-cv-read #:cart-cv-write
+    ;; the mapper the command line tells: 0 a plain board by its size, 1 CommaVid
+    #:*cart-mapper* #:+mapper-auto+ #:+mapper-cv+ #:*cart-ram* #:+cart-ram-cells+
     ;; the RIOT: RAM, ports, timer, the wires (riot.lisp)
     #:*riot-ram* #:*ora* #:*orb* #:*ddra* #:*ddrb* #:riot-ram-byte #:riot-power-on #:riot-tick
     #:*sw-reset* #:*sw-select* #:*sw-colour* #:*sw-difficulty-p0* #:*sw-difficulty-p1*
     #:read-pads #:switch-pad #:*ctrl-p0* #:*ctrl-p1* #:+ctrl-joy+ #:+ctrl-paddle+
     #:*joy-port* #:*paddle-trig* #:*paddle-pos* #:*fire-pin*
     ;; the TIA: the line, WSYNC, the frame's edges, the input ports (tia.lisp)
-    #:*hclk* #:*tia-r* #:*collide* #:tia-read #:tia-write #:tia-tick #:tia-power-on
+    #:*hclk* #:*tia-r* #:tia-read #:tia-write #:tia-tick #:tia-power-on
     #:*vsync* #:*wsync* #:*cclk* #:*latch0* #:*latch1* #:*inpt-charge*
     ;; the picture: the line's registers, the objects' positions, the frame (tia.lisp)
-    #:*pix* #:*op* #:*om* #:*obl* #:*blank-end* #:win-first #:+win-w+ #:+win-h+ #:pal-byte
+    #:*pix* #:*pf-lat* #:win-first #:win-height #:+win-w+ #:+win-h+ #:pal-byte
+    ;; the frame in a window (show.lisp)
+    #:a2600-show
     ;; the palette (pal.lisp)
     #:*pal-ntsc* #:*pal-pal*))
