@@ -34,6 +34,7 @@
 (defconstant +ntsc+ 1)
 (defconstant +pal+ 2)
 
+(declaim (type u8 *region*))
 (defparameter *region* +ntsc+)
 
 ;;; ---- the processors and the counters ------------------------------------------------------------

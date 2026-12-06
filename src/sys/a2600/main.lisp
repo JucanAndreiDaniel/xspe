@@ -26,7 +26,7 @@
 
 (in-package :sys.a2600.main)
 
-(declaim (type u64 *opt-tv* *opt-difficulty* *opt-bw* *opt-p0* *opt-p1*))
+(declaim (type u64 *opt-tv* *opt-difficulty* *opt-bw* *opt-p0* *opt-p1* *opt-mapper*))
 (defparameter *opt-tv* 1)
 (defparameter *opt-difficulty* 0)
 (defparameter *opt-bw* 0)
@@ -51,7 +51,7 @@
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
-  (setq *cart-mapper* *opt-mapper*
+  (setq *cart-mapper* (wrap 8 *opt-mapper*)
         *region* (if (= *opt-tv* 2) +pal+ +ntsc+)
         *sw-colour* (if (= *opt-bw* 1) 0 1)
         *sw-difficulty-p0* (logand *opt-difficulty* 1)

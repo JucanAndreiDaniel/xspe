@@ -357,4 +357,4 @@
         (1 *ddra*)
         (2 (riot-pb-read))
         (t *ddrb*))
-      (if (not (logbitp 0 a)) *tim-count* (riot-tim-int-read))))
+      (if (not (logbitp 0 a)) *tim-count* (logior (ash *tim-flag* 7) (ash *pa7-flag* 6)))))

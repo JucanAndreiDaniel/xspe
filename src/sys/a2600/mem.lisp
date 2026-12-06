@@ -112,7 +112,7 @@
    A part that gives only some of the lines gives its own bits here, for the fetch's cycles
    read them again on the bus"
   (declare (type u16 a))
-  (cond ((logbitp 12 a) (cart-byte a))
+  (cond ((logbitp 12 a) (cart-peek a))
         ((not (logbitp 7 a)) (tia-peek a))
         ((not (logbitp 9 a)) (riot-ram-byte a))
         (t (riot-io-peek a))))

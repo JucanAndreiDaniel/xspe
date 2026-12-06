@@ -13,7 +13,7 @@
     #:m6502-bus-read8 #:m6502-bus-write8 #:m6502-bus-peek8 #:m6502-bus-idle #:*residue*
     ;; the cartridge (cart.lisp)
     #:cart-load #:*cart-kind* #:cart-say #:cart-entry #:+cart-base+
-    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:cart-kind-by-size #:cart-byte
+    #:+cart-none+ #:+cart-2k+ #:+cart-4k+ #:+cart-cv+ #:cart-kind-by-size #:cart-byte #:cart-peek
     #:cart-power-on #:cart-cv-read #:cart-cv-write
     ;; the mapper the command line tells: 0 a plain board by its size, 1 CommaVid
     #:*cart-mapper* #:+mapper-auto+ #:+mapper-cv+ #:*cart-ram* #:+cart-ram-cells+

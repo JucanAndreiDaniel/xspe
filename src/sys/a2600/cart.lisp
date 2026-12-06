@@ -124,6 +124,17 @@
              (cart-cv-read a)))                            ; the RAM's half
         (t (mem-read 8 (+ +cart-base+ (cart-offset a))))))
 
+(defun cart-peek (a)
+  "the byte at bus address A with no cycle and no effect: a CV write-port peek returns the
+   residue without latching it into RAM"
+  (declare (type u16 a))
+  (cond ((= *cart-kind* +cart-none+) 0)
+        ((= *cart-kind* +cart-cv+)
+         (cond ((>= a +cart-cv-rom-lo+) (mem-read 8 (+ +cart-base+ (cart-offset a))))
+               ((< a +cart-cv-write-lo+) (aref *cart-ram* (cart-ram-cell a)))
+               (t *residue*)))
+        (t (mem-read 8 (+ +cart-base+ (cart-offset a))))))
+
 (defun cart-write (a v)
   "a write into the window: the board sees the address and has no read/write line; a plain
    board does nothing, and a CV board's write port latches the byte into its cell (the
