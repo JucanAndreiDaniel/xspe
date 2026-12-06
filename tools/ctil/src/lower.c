@@ -5401,8 +5401,9 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 		n = KIND(v) == K_VEC ? VEC_N(v) : STR_N(v);
 		if ((long)n != t->n)
 			ctil_error(form, "array initialiser has %zu elements, type says %ld", n, t->n);
-		/* trailing zeros are implicit in C */
-		if (KIND(v) == K_VEC && (t->elem->k == LT_INT || t->elem->k == LT_BOOL))
+		/* trailing zeros are implicit in C; a boolean's zero is NIL, so an
+		   integer 0 in a boolean array is not one to drop (it reads as 1) */
+		if (KIND(v) == K_VEC && t->elem->k == LT_INT)
 			while (n > 0 && (VEC_P(v)[n - 1] == NIL ||
 					 (INTP(VEC_P(v)[n - 1]) && iv_sign(INT_IV(VEC_P(v)[n - 1])) == 0)))
 				n--;
@@ -5422,6 +5423,64 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 	}
 	default:
 		ctil_error(form, "unsupported global initialiser type %s", lt_str(t));
+	}
+}
+
+/* a value every leaf of which is zero: C takes one {0} for such a value, which no compiler
+   asks for more braces around (an all-zero vector of structs asked for them, and -Werror makes
+   the request an error) */
+static int value_zero(L v, lt *t)
+{
+	size_t i;
+	switch (t->k) {
+	case LT_INT:
+		return INTP(v) && iv_sign(INT_IV(v)) == 0;
+	case LT_BOOL:
+		return v == NIL;
+	case LT_F32:
+	case LT_F64: {
+		/* a float leaf writes as 0.0 (or -0.0, which is not zero) */
+		double d;
+		if (KIND(v) == K_FLT)
+			d = FLT_V(v);
+		else if (INTP(v))
+			d = iv_to_double(INT_IV(v));
+		else
+			return 0;
+		return d == 0.0 && !signbit(d);
+	}
+	case LT_ARRAY:
+		if (KIND(v) == K_VEC) {
+			/* one {0} stands for a value only when emit_init writes every leaf as
+			   zero, and it takes a vector of exactly the type's length: another
+			   length is emit_init's to refuse, so this does not decide it */
+			if ((long)VEC_N(v) != t->n)
+				return 0;
+			for (i = 0; i < VEC_N(v); i++)
+				if (!value_zero(VEC_P(v)[i], t->elem))
+					return 0;
+			return 1;
+		}
+		if (KIND(v) != K_STR)
+			return 0;
+		if ((long)STR_N(v) != t->n)
+			return 0;
+		for (i = 0; i < STR_N(v); i++)
+			if (STR_P(v)[i])
+				return 0;
+		return 1;
+	case LT_STRUCT: {
+		L sl;
+		int i = 0;
+		if (KIND(v) != K_STRUCT)
+			return 0;
+		for (sl = struct_slots(t->sname); CONSP(sl); sl = CDR(sl), i++)
+			if (!value_zero(STRUCT_SLOTS(v)[i], lt_parse(car(CDR(CDR(CAR(sl)))), CAR(sl))))
+				return 0;
+		return 1;
+	}
+	default:
+		return 0;
 	}
 }
 
@@ -5706,6 +5765,17 @@ void lower_program(FILE *out, const char *resolutes)
 				continue;
 			}
 			free(z.p);
+		}
+		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
+			/* one {0}: no compiler asks for more braces around an all-zero aggregate */
+			if (g->t->k == LT_STRUCT)
+				fprintf(out, "static struct %s %s = {0};\n", mangle("s_", g->t->sname), g->cname);
+			else
+				fprintf(out, "static %s %s[%ld] = {0};\n",
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->cname, g->t->n);
+			continue;
 		}
 		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
 		if (g->t->k == LT_STRUCT)

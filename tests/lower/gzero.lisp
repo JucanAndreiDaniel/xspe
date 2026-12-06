@@ -40,6 +40,26 @@
   (host-write-hex v 16)
   (host-newline))
 
+
+;; an all-zero aggregate: C takes one {0} for it, and asks for no more braces
+;; around it (-Wmissing-braces is an error). The {0} branch of lower.c only
+;; stands for a value that emit_init writes as zero on every leaf, so a
+;; shorter array, a boolean that holds an integer, or a nonzero leaf each keep
+;; their own initialiser.
+(defstruct (z-empty (:conc-name ze-))
+  (a 0 :type (unsigned-byte 32))
+  (b 0 :type (unsigned-byte 16)))
+
+(defstruct (z-nest (:conc-name zn-) (:include z-empty))
+  (c 0 :type (unsigned-byte 8))
+  (d 0 :type single-float))
+
+(defparameter *z-empty-vec* (make-array 8 :element-type 'z-nest :initial-element (make-z-nest)))
+(declaim (type (simple-array z-nest (8)) *z-empty-vec*))
+
+(defparameter *z-bool* (make-array 4 :element-type 'boolean :initial-contents (list 0 0)))
+(declaim (type (simple-array boolean (4)) *z-bool*))
+
 (define-entry main "main" ()
   (show "id" (gzb-id *gz*))
   (show "big 0" (aref (gz-big *gz*) 0))
@@ -54,4 +74,9 @@
     (show "pt y" (wrap 32 (gzp-y (aref (gz-pts *gz*) i)))))
   (show "top" (gz-top *gz*))
   (show "dense 0" (aref *gz-dense* 0))
-  (show "dense 69999" (aref *gz-dense* 69999)))
+  (show "dense 69999" (aref *gz-dense* 69999))
+  (dotimes (i 8)
+    (show "empty a" (ze-a (aref *z-empty-vec* i)))
+    (show "empty c" (zn-c (aref *z-empty-vec* i))))
+  (dotimes (i 4)
+    (show "bool" (if (aref *z-bool* i) 1 0))))

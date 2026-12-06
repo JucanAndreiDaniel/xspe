@@ -327,8 +327,8 @@ xspe_lower_test(fold ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"
-        "-DMATCH=^static struct s_core__gz g_core__SgzS\\;$;ctil_globals_init;g_core__SgzS\\.base\\.f_core__id = ;^static uint8_t g_core__Sgz_denseS\\[70000\\] = "
-        "-DNOMATCH=^static struct s_core__gz g_core__SgzS = "
+        "-DMATCH=^static struct s_core__gz g_core__SgzS\\;$;ctil_globals_init;g_core__SgzS\\.base\\.f_core__id = ;^static uint8_t g_core__Sgz_denseS\\[70000\\] = ;^static struct s_core__z_nest g_core__Sz_empty_vecS\\[8\\] = \\{0\\};$;^static int g_core__Sz_boolS\\[4\\] = \\{1, 1, 0, 0\\};$"
+        "-DNOMATCH=^static struct s_core__gz g_core__SgzS = ;^static struct s_core__z_nest g_core__Sz_empty_vecS\\[8\\] = \\{\\{"
         -P ${xspe_tests}/cmatch.cmake)
 # the same with every heap block the C library hands back filled with a pattern (glibc's
 # MALLOC_PERTURB_; the threshold keeps ctil's arena chunks off mmap's zeroed pages): ctil
