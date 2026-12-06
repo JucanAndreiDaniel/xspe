@@ -60,4 +60,8 @@ You are a reviewer of compilers, build systems and C99 for xspe. You audit ctil,
 
 ## Known past-bug shapes
 
-- (none recorded yet)
+- A constant folder that reads the constant operand's own type, not the variable's. A narrow literal (`0` is a one-bit type)
+  folds an answer that the variable's type does not settle.
+- A comparison folder that does not mirror the relation when the constant is the left operand. `(< 0 x)` folds as
+  `(x < 0)` and answers the other way.
+- A folder that replaces a pair and drops the operand's side effect (a host call in the dropped expression).

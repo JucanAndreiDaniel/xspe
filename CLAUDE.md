@@ -92,6 +92,9 @@ rules that sessions get wrong, and it points to the skills that hold the procedu
 - Never use `pkill` or `killall`. List the processes with `pgrep -a NAME`, then `kill PID`.
 - Do not use `sudo`, and do not install system packages. Tell the user what you need.
 - Never print a whole golden file, a whole log or a whole generated file. Use `grep -n`, `tail` or `diff -u`.
+- Change a source file with the `edit` tool, not with a script that finds text by index. A script took a whole section out of
+  `src/sys/a2600/tia.lisp`, because its index ran past the form that it meant to change. Count the top-level forms of a
+  large file after such an edit. The worktree's last state is in a `t3 checkpoint` commit: `git log --all -- <file>` finds it.
 
 ## Build and test
 
