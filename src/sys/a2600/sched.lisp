@@ -33,6 +33,7 @@
 
 (defconstant +ntsc+ 1)
 (defconstant +pal+ 2)
+(defconstant +secam+ 3)
 
 (declaim (type u8 *region*))
 (defparameter *region* +ntsc+)
@@ -74,7 +75,7 @@
 
 (defun a2600-clock-usec ()
   "the machine's time in microseconds: a cycle is the region's fraction of one"
-  (if (= *region* +pal+) (floor (* *cycles* 3000000) 3546895)
+  (if (/= *region* +ntsc+) (floor (* *cycles* 3000000) 3546895)
       (floor (* *cycles* 88) 105)))
 
 ;;; ---- power on and reset -------------------------------------------------------------------------

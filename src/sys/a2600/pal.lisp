@@ -170,14 +170,27 @@
           (setf (aref a (+ (ash h 3) l)) (pal-byte-value h l pal-p))))
       a))
 
-  (defparameter *pal-ntsc* (pal-build nil))
-  (defparameter *pal-pal* (pal-build t)))
+  (defun pal-build-secam ()
+    "the 128 SECAM colour entries: only the 3-bit luminance (bits 3..1) is wired, mapping to 8 fixed colours"
+    (let ((a (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+          (c8 #(#x000000FF #x2121FFFF #xF03C79FF #xFF50FFFF
+                #x7FFF00FF #x7FFFFFFF #xFFFF3FFF #xFFFFFFFF)))
+      (dotimes (h 16)
+        (dotimes (l 8)
+          (setf (aref a (+ (ash h 3) l)) (aref c8 l))))
+      a))
 
-(declaim (type (simple-array (unsigned-byte 32) (128)) *pal-ntsc* *pal-pal*))
+  (defparameter *pal-ntsc* (pal-build nil))
+  (defparameter *pal-pal* (pal-build t))
+  (defparameter *pal-secam* (pal-build-secam)))
+
+(declaim (type (simple-array (unsigned-byte 32) (128)) *pal-ntsc* *pal-pal* *pal-secam*))
 
 (defun pal-byte (c)
   "the pixel of the colour byte C, in the run's region, as #xRRGGBBAA"
   (declare (type u8 c))
-  (if (= *region* +pal+)
-      (aref *pal-pal* (logand (ash c -1) #x7F))
-      (aref *pal-ntsc* (logand (ash c -1) #x7F))))
+  (let ((idx (logand (ash c -1) #x7F)))
+    (declare (type u8 idx))
+    (cond ((= *region* +pal+) (aref *pal-pal* idx))
+          ((= *region* +secam+) (aref *pal-secam* idx))
+          (t (aref *pal-ntsc* idx)))))
