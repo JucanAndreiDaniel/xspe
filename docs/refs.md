@@ -935,6 +935,18 @@ they belong to.
   Towers 2003), https://www.atarihq.com/danb/files/TIA_HW_Notes.txt. The
   horizontal counter (57 counts of four colour clocks, the line's events),
   the object position counters and their strobes, HMOVE's extra blank.
+- **[MISSINGNO]** Andrew O'Neil (ajoneil). *missingno*, the Atari
+  2600 system of the MissingNo emulator,
+  https://github.com/ajoneil/missingno, commit
+  `1c54ae97480f0d5fde17da7e0960dbc868fdaf5f` (2026-10-13), MIT licence.
+  The TIA model the suite's ROMs are fitted to: each object's ÷4 two-phase
+  ring with its one-wrap START-pending latch, the NUSIZ copy decodes, the
+  player's pattern scan, the missile and ball width gates, HMOVE's
+  more-motion latch with its ripple comparator, and the timing of the
+  writes' commits. The suite's own ROMs measure each of those behaviours;
+  xspe reads this implementation for how the measures fit together, and it
+  writes the behaviour from the sheets ([VCSFACTS]) and the hardware notes
+  ([TIAHWNOTES]) that the reference also cites.
 - **[2K6SPECS]** Martin Korth (nocash). *Atari 2600 Specifications*,
   https://problemkaputt.de/2k6specs.htm (read 2026-12-05). The memory
   mirrors, the cartridge slot, the joystick ports, the paddles' pot and
