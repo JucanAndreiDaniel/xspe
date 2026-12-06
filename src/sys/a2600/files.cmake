@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/riot.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pal.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tia.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)

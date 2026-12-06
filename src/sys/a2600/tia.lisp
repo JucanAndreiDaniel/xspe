@@ -63,11 +63,11 @@
 
 (defun win-first ()
   "the window's first row, counted from a frame's first line (its VSYNC's end)"
-  (if (= *region* +pal+) 27 19))
+  (if (/= *region* +ntsc+) 27 19))
 
 (defun win-height ()
-  "the window's rows: 228 on NTSC, 264 on PAL (README.md, a choice)"
-  (if (= *region* +pal+) +win-h+ 228))
+  "the window's rows: 228 on NTSC, 264 on PAL/SECAM (README.md, a choice)"
+  (if (/= *region* +ntsc+) +win-h+ 228))
 
 ;; the collision latches, one byte each as the read registers put them
 ;; ([SPG read summary; 2K6SPECS "Video Collision"]); D7 and D6 are a pair
@@ -672,6 +672,7 @@
     (declare (type u16 pos) (type u8 motck p0 p1 m0 m1 bl pf))
     (tia-write-apply)
     (tia-reset-apply)
+    (tia-audio-tick)
     (tia-ext-decode)
     (dotimes (i 5)
       (declare (type u8 i))
@@ -899,6 +900,7 @@
               ((= r +tia-vblank+) (tia-vblank-write v old))
               ((= r +tia-wsync+) (setq *wsync* 1))
               ((= r +tia-rsync+) (tia-rsync))
+              ((and (>= r #x15) (<= r #x1A)) (tia-audio-write r v))
               ((= r +tia-cxclr+) (dotimes (i 8)
                                    (declare (type u8 i))
                                    (setf (aref *cx* i) 0)))
@@ -949,6 +951,7 @@
           (aref *pleft* i) 0 (aref *plag* i) 0))
   (dotimes (i 4) (setf (aref *inpt-charge* i) 0))
   (dotimes (i (* +win-w+ +win-h+)) (setf (aref *pix* i) #x000000FF))
+  (tia-audio-power-on)
   (read-pads)
   nil)
 
