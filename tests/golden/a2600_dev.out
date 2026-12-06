@@ -1,3 +1,13 @@
+a 2 KiB board: the window's first byte and the upper half's are one: ok
+the CV board: the window's upper half is the image: ok
+the CV board: the lower half starts zeroed: ok
+the CV board: a write port's store reads back at the read port: ok
+the CV board: the offset is the same on both ports: ok
+the CV board: the last cell is the window's top: ok
+the CV board: a load of the write port latches the bus residue: ok
+the CV board: the residue is what the destructive load returns: ok
+the CV board: a destructive load at $17FF latches cell 1023: ok
+the CV board: a write to the read port leaves the cell: ok
 4 KiB boot: at the reset vector: ok
 4 KiB boot: the reset's seven cycles: ok
 the window's first byte is the image's: ok
@@ -88,6 +98,40 @@ INPT0 one colour clock short of the centre: ok
 INPT0 at the centre's charge: ok
 INPT0 at the fast end reads 1 at once: ok
 INPT0 dumped again reads 0: ok
+INPT4 with the button up: ok
+INPT4 with the button held: ok
+INPT4 latched after the release: ok
+a colour register commits on its write's clock: ok
+CTRLPF waits one clock: ok
+CTRLPF waits two clocks: ok
+CTRLPF takes its byte two clocks after its write: ok
+PF0 waits its second clock: ok
+PF0 waits its third clock: ok
+PF0 takes its byte three clocks after its write: ok
+PF0's cell 0 lights pixel 0: ok
+PF0's cell 3 lights pixel 12: ok
+the right half repeats PF0's cells: pixel 88 is lit: ok
+PF1's cell leaves pixel 16 dark: ok
+PF1's cell leaves pixel 96 dark: ok
+the playfield in front, no score mode: COLUPF on the left half: ok
+the playfield in front, no score mode: COLUPF on the right half: ok
+no priority: player 0 takes COLUP0 over the playfield: ok
+no priority: player 1 takes COLUP1 over the playfield: ok
+no priority: the ball takes COLUPF over the playfield: ok
+the playfield in front, score mode: COLUP0 on the left half: ok
+the playfield in front, score mode: COLUP1 on the right half: ok
+the ball in front, score mode: the ball keeps COLUPF on the left: ok
+the ball in front, score mode: the ball keeps COLUPF on the right: ok
+a wrap held by a strobe's level does not count: ok
+a wrap held by a strobe's level does not retime the latch: ok
+a strobe's release plants the count at zero: ok
+the wrap's START started a scan: ok
+a START delivered on the write's own clock is taken back: ok
+the scan that START started does not run: ok
+the ball's wrap delivers a START: ok
+the ball's gate opens on that START: ok
+the ball's START is not taken back: ok
+the ball's gate stays open: ok
 a WSYNC on the line's cycle 76 costs nothing: ok
 a WSYNC on the line's cycle 75 holds one cycle: ok
 a WSYNC on the line's cycle 74 holds two: ok

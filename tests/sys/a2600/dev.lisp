@@ -46,6 +46,12 @@
                              (ldx :imm #xA0) (txs :imp) (pha :imp)
                              spin (jmp :abs spin)))
 
+  (defparameter *prog-button*
+    '((lda :imm #x40) (sta :abs #x0001)        ; VBLANK D6: the latches on
+      loop (lda :abs #x000C) (sta :abs #x0080) ; INPT4 -> $0080
+      (jmp :abs loop)))
+  (defparameter *img-button* (asm-image *prog-button*))
+
   (defun sync-prog (n form)
     "a program that arms TIM1T, strokes WSYNC N times with FORM (a quoted symbol, sta or inc)
      and reads the timer's count into $0080: each strobe costs one line, so the count falls
@@ -66,9 +72,9 @@
   (defparameter *img-sync-inc-1* (asm-image (sync-prog 1 'inc)))
   (defparameter *img-sync-inc-2* (asm-image (sync-prog 2 'inc))))
 
-(declaim (type (simple-array (unsigned-byte 8) (64)) *img-boot* *img-2k* *img-spin* *img-vsync*
-               *img-push* *img-sync-sta-1* *img-sync-sta-2* *img-sync-sta-3*
-               *img-sync-inc-1* *img-sync-inc-2*))
+(declaim (type (simple-array (unsigned-byte 8) (64)) *img-button* *img-boot* *img-2k*
+                *img-spin* *img-vsync* *img-push* *img-sync-sta-1* *img-sync-sta-2*
+                *img-sync-sta-3* *img-sync-inc-1* *img-sync-inc-2*))
 
 ;;; ---- the machine and its images -------------------------------------------------------------------
 
@@ -119,6 +125,53 @@
 
 ;;; ---- the decode and its mirrors ----------------------------------------------------------------------
 
+(defun test-cart-boards ()
+  "the boards: a plain 2 KiB board answers twice, and a CV board's RAM answers through its
+   split ports"
+  (let ((img (asm-image *prog-2k*)))
+    (declare (type (simple-array (unsigned-byte 8) (64)) img))
+    ;; a plain 2 KiB board: A11 does not reach the ROM, so the window answers twice
+    (put-image +cart-2k+ img #x1000)
+    (a2600-power-on)
+    (setq *cart-kind* +cart-2k+)
+    (check "a 2 KiB board: the window's first byte and the upper half's are one"
+           (cart-byte #x1000) (cart-byte #x1800))
+    ;; the CV board: its ROM is the window's upper half, and its RAM its lower half
+    (put-image +cart-cv+ img #x1800)
+    (a2600-power-on)
+    (setq *cart-kind* +cart-cv+)
+    (check "the CV board: the window's upper half is the image"
+           (cart-byte #x1800) (aref img 0))
+    (check "the CV board: the lower half starts zeroed"
+           (cart-byte #x1000) 0)
+    ;; the write port's store and the read port's load reach the same cell
+    (cart-write #x1400 #xA5)                 ; write port, cell 0
+    (cart-write #x1401 #x3C)                 ; write port, cell 1
+    (check "the CV board: a write port's store reads back at the read port"
+           (cart-byte #x1000) #xA5)
+    (check "the CV board: the offset is the same on both ports"
+           (cart-byte #x1001) #x3C)
+    (check "the CV board: the last cell is the window's top"
+           (progn (cart-write #x17FF #x5A) (cart-byte #x13FF)) #x5A)
+    ;; a load of the write port takes the access for a store of the bus residue
+    (setq *residue* #xF4)
+    (cart-byte #x1400)                      ; a load of the write port: a store of $F4
+    (check "the CV board: a load of the write port latches the bus residue"
+           (cart-byte #x1000) #xF4)
+    (setq *residue* #x3C)
+    (check "the CV board: the residue is what the destructive load returns"
+           (cart-byte #x1400) #x3C)
+    ;; a destructive load above cell 255 reaches its own cell (not truncated to 8 bits)
+    (setq *residue* #x9B)
+    (cart-byte #x17FF)
+    (check "the CV board: a destructive load at $17FF latches cell 1023"
+           (cart-byte #x13FF) #x9B)
+    ;; a write to the read port does nothing
+    (cart-write #x1000 #xEE)
+    (check "the CV board: a write to the read port leaves the cell"
+           (cart-byte #x1000) #x3C)
+    (setq *cart-kind* +cart-none+)))
+
 (defun test-decode ()
   (let ((n (boot-image +cart-4k+ *img-boot*)))
     (check "4 KiB boot: at the reset vector" (m6502-pc *cpu*) #x1000)
@@ -128,6 +181,7 @@
     (m6502-bus-write8 #x0142 #x00)               ; VBLANK through the mirror
     (check "a TIA write at $0142 is VBLANK at $01" (aref *tia-r* 1) #x00)
     (m6502-bus-write8 #x0041 #x80)               ; VBLANK at $01, dumping the paddle ports
+    (advance-cycles 1)                          ; the VBLANK register commits a clock later
     (check "a TIA write at $0041 is VBLANK at $01" (aref *tia-r* 1) #x80)
     (m6502-bus-write8 #x0141 #x00)
     ;; the RIOT's RAM: $0080 and $0180 are the same 128 bytes (the stack page's word)
@@ -408,6 +462,30 @@
   (check "one WSYNC's timer reading" (sync-marker *img-sync-sta-1*) #xBE)
   nil)
 
+;;; ---- the input wired ------------------------------------------------------------------------------------
+
+(defun test-button ()
+  "the fire button through the VBLANK latch: the button up, held, and a latched press after the
+   release, as the suite's riot/pa7-edge walks it"
+  (let ((cpu *cpu*))
+    (declare (type m6502 cpu))
+    (boot-image +cart-4k+ *img-button*)
+    (dotimes (i 30) (a2600-step cpu))
+    (setf (aref *fire-pin* 0) 1)
+    (setq *latch0* 1)
+    (tia-pins-update)
+    (dotimes (i 12) (a2600-step cpu))
+    (check "INPT4 with the button up" (logand (read-cycle #x0080) #x80) #x80)
+    (setf (aref *fire-pin* 0) 0)
+    (tia-pins-update)
+    (dotimes (i 12) (a2600-step cpu))
+    (check "INPT4 with the button held" (logand (read-cycle #x0080) #x80) 0)
+    (setf (aref *fire-pin* 0) 1)
+    (tia-pins-update)
+    (dotimes (i 12) (a2600-step cpu))
+    (check "INPT4 latched after the release" (logand (read-cycle #x0080) #x80) 0)
+    nil))
+
 ;;; ---- the frame's edges ----------------------------------------------------------------------------------
 
 (defun test-frame ()
@@ -433,14 +511,111 @@
     (check "RSYNC's restart is one cycle after its write" (- *cycles* c0) 1))
   nil)
 
+;;; ---- the picture ----------------------------------------------------------------------------------------
+
+(defun test-picture ()
+  "the write-commit grid, the priority encoder with the score mode, and the playfield's cells"
+  (boot-image +cart-4k+ *img-spin*)
+  ;; the write-commit grid: a colour register lands on its write's clock, CTRLPF one
+  ;; colour clock later and the playfield two clocks later [VCSFACTS tia.md, section 4]
+  (m6502-bus-write8 #x0006 #x44)                 ; COLUP0
+  (check "a colour register commits on its write's clock" (aref *tia-r* #x06) #x44)
+  (m6502-bus-write8 #x000A #x30)                 ; CTRLPF
+  (check "CTRLPF waits one clock" (aref *tia-r* #x0A) 0)
+  (tia-tick)
+  (check "CTRLPF waits two clocks" (aref *tia-r* #x0A) 0)
+  (tia-tick)
+  (check "CTRLPF takes its byte two clocks after its write" (aref *tia-r* #x0A) #x30)
+  (m6502-bus-write8 #x000D #xF0)                 ; PF0
+  (tia-tick)
+  (check "PF0 waits its second clock" (aref *tia-r* #x0D) 0)
+  (tia-tick)
+  (check "PF0 waits its third clock" (aref *tia-r* #x0D) 0)
+  (tia-tick)
+  (check "PF0 takes its byte three clocks after its write" (aref *tia-r* #x0D) #xF0)
+  ;; the playfield's cells: PF0's high nibble reversed over the left half's first four,
+  ;; and the same four cells again over the right half [SPG 5.0]
+  (setf (aref *tia-r* #x0E) 0 (aref *tia-r* #x0F) 0)
+  (tia-pf-latch)
+  (check "PF0's cell 0 lights pixel 0" (tia-pf-pixel 0) 1)
+  (check "PF0's cell 3 lights pixel 12" (tia-pf-pixel 12) 1)
+  (check "the right half repeats PF0's cells: pixel 88 is lit" (tia-pf-pixel 88) 1)
+  (check "PF1's cell leaves pixel 16 dark" (tia-pf-pixel 16) 0)
+  (check "PF1's cell leaves pixel 96 dark" (tia-pf-pixel 96) 0)
+  ;; the priority encoder, with the colours on hand [SPG TIA 1A 8.5C and 9B]
+  (setf (aref *tia-r* #x06) #x11                 ; COLUP0
+        (aref *tia-r* #x07) #x22                 ; COLUP1
+        (aref *tia-r* #x08) #x33                 ; COLUPF
+        (aref *tia-r* #x09) #x00)                ; COLUBK
+  (m6502-bus-write8 #x000A #x04)                 ; CTRLPF D2: the playfield and the ball in front
+  (tia-tick)
+  (tia-tick)
+  (check "the playfield in front, no score mode: COLUPF on the left half"
+         (tia-pixel 0 0 0 0 0 1 10) #x33)
+  (check "the playfield in front, no score mode: COLUPF on the right half"
+         (tia-pixel 0 0 0 0 0 1 90) #x33)
+  (m6502-bus-write8 #x000A #x00)                 ; no priority: the players win
+  (tia-tick)
+  (tia-tick)
+  (check "no priority: player 0 takes COLUP0 over the playfield"
+         (tia-pixel 1 0 0 0 0 1 10) #x11)
+  (check "no priority: player 1 takes COLUP1 over the playfield"
+         (tia-pixel 0 1 0 0 0 1 10) #x22)
+  (check "no priority: the ball takes COLUPF over the playfield"
+         (tia-pixel 0 0 0 0 1 1 10) #x33)
+  (m6502-bus-write8 #x000A #x06)                 ; D2 and D1: priority and the score mode
+  (tia-tick)
+  (tia-tick)
+  (check "the playfield in front, score mode: COLUP0 on the left half"
+         (tia-pixel 0 0 0 0 0 1 10) #x11)
+  (check "the playfield in front, score mode: COLUP1 on the right half"
+         (tia-pixel 0 0 0 0 0 1 90) #x22)
+  (check "the ball in front, score mode: the ball keeps COLUPF on the left"
+         (tia-pixel 0 0 0 0 1 0 10) #x33)
+  (check "the ball in front, score mode: the ball keeps COLUPF on the right"
+         (tia-pixel 0 0 0 0 1 0 90) #x33)
+  ;; a wrap that a strobe's level holds: neither the count nor the latch moves
+  ;; [MISSINGNO counter.rs]
+  (setq *hclk* 100)
+  (setf (aref *pcnt* 0) 39 (aref *cph* 0) 3 (aref *cpending* 0) 0)
+  (tia-reset-write 0 1)                          ; a strobe's level rises (RESP0)
+  (tia-tick)                                      ; the wrap lands on this MOTCK edge, held
+  (check "a wrap held by a strobe's level does not count" (aref *pcnt* 0) 39)
+  (check "a wrap held by a strobe's level does not retime the latch" (aref *cpending* 0) 0)
+  (tia-tick)                                      ; the release: the strobe plants the counter
+  (check "a strobe's release plants the count at zero" (aref *pcnt* 0) 0)
+  ;; the grip: the strobe's level rose on the write's bus cycle, so a START that
+  ;; the wrap before the write delivered is taken back, and no scan runs
+  (setq *hclk* 100)
+  (setf (aref *pcnt* 0) 39 (aref *cph* 0) 3 (aref *cpending* 0) 1)
+  (tia-tick)                                      ; the wrap delivers, and a scan starts
+  (check "the wrap's START started a scan" (aref *pscn* 0) 1)
+  (tia-reset-write 0 1)                           ; the strobe's grip takes it back
+  (check "a START delivered on the write's own clock is taken back"
+         (aref *cpending* 0) 1)
+  (check "the scan that START started does not run" (aref *pscn* 0) 0)
+  ;; the ball has no grip: RESBL's write itself starts a fresh ball scan
+  (setq *hclk* 100)
+  (setf (aref *pcnt* 4) 39 (aref *cph* 4) 3 (aref *cpending* 4) 1)
+  (tia-tick)                                      ; the ball's wrap delivers its START
+  (check "the ball's wrap delivers a START" (aref *cpending* 4) 1)
+  (check "the ball's gate opens on that START" (aref *gleft* 4) 1)
+  (tia-reset-write 4 1)                           ; RESBL: no grip takes it back
+  (check "the ball's START is not taken back" (aref *cpending* 4) 1)
+  (check "the ball's gate stays open" (aref *gleft* 4) 1)
+  nil)
+
 ;;; ---- the cases -------------------------------------------------------------------------------------------
 
 (defun dev-main ()
   (a2600-power-on)
+  (test-cart-boards)
   (test-decode)
   (test-bus)
   (test-riot)
   (test-input)
+  (test-button)
+  (test-picture)
   (test-wsync)
   (test-frame)
   (format t "failures: ~D~%" *fails*))
