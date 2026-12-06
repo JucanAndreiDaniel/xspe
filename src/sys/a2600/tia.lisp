@@ -1,13 +1,11 @@
-;;;; tia.lisp - the TIA: the line, WSYNC, the frame's edges, the input ports and the collision reads.
+;;;; tia.lisp - the TIA: the line, its objects, the picture, the collisions, HMOVE and the input ports.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; An MOS custom chip that makes the picture and the sound from what the
-;;;; program writes to it, and this file holds what the 6507's bus cycles race
-;;;; against (README.md): the horizontal counter, WSYNC (the CPU's halt), RSYNC,
-;;;; VSYNC and VBLANK (the frame's edges), the six input ports and the collision
-;;;; latches' reads. The playfield, the five movable objects, HMOVE and the
-;;;; palette (the picture) and the two sound channels are not described yet:
-;;;; their registers latch here, and README.md names them.
+;;;; program writes to it. This file holds the line's clock, WSYNC (the CPU's
+;;;; halt), RSYNC, VSYNC and VBLANK (the frame's edges), the playfield, the
+;;;; five movable objects, the collision latches, HMOVE and the six input ports;
+;;;; the palette is in pal.lisp, the sound is not described yet (README.md).
 ;;;;
 ;;;; The line: 228 colour clocks, one CPU cycle three of them [SPG 3.1, 3.2;
 ;;;; SPG TIA 1A 2.D], the pixel x at colour clock 68 + x [TIAHWNOTES]. The
@@ -19,14 +17,30 @@
 ;;;; The order in a cycle: a write is taken "when the 02 clock goes from high to
 ;;;; low", the end of the CPU cycle, so all three of the cycle's colour clocks
 ;;;; run before the access [SPG TIA 1A 1; VCSFACTS tia.md]. A write on cycle k
-;;;; lands at colour clock 3k.
+;;;; lands at colour clock 3k. What the write then reaches is on a grid fixed to
+;;;; the register: a colour register's latch is transparent to the output mux, so
+;;;; the pixel the write lands on already shows it, and a strobe's plant is one
+;;;; clock after its level rises; the rest commit one clock later than that and
+;;;; the playfield's two [VCSFACTS tia.md, sections 4, 8 and 9; MISSINGNO].
+;;;;
+;;;; The movable objects are not placed at a pixel; each has a position
+;;;; counter of 40 counts clocked by MOTCK, a two-phase clock that runs only
+;;;; while horizontal blank is off, and a serialiser that draws when the
+;;;; counter decodes a copy [TIAHWNOTES; VCSFACTS tia.md, sections 9 to 17].
+;;;; A strobe grounds the counter's divider to its pinned phase, and the next
+;;;; wraps give the landing: a missile or the ball at four clocks, a player at
+;;;; five, or at two and three clocks after a blank's end. The copies of NUSIZ
+;;;; are extra decodes of the same counter. HMOVE feeds each object extra
+;;;; clocks on a line-fixed grid, and its latch stretches the blank by eight
+;;;; clocks. The behaviour of the model is the one the MIT missingno emulator
+;;;; (commit 1c54ae9) fits to the suite [MISSINGNO], written here in the
+;;;; normalized vocabulary; the sources of each rule are [VCSFACTS tia.md].
 ;;;;
 ;;;; WSYNC drives the CPU's RDY low until the line's next colour clock 0 [SPG
 ;;;; TIA 1A 2.D, SPG WSYNC]; the 6502's RDY holds only a read, never a write, so
 ;;;; a write cycle always completes and the CPU holds at its next read
 ;;;; [MCS6500 "Ready"; VCSFACTS bus.md]. The halt is mem.lisp's; the RIOT counts
-;;;; through it (riot.lisp). RSYNC restarts the line three colour clocks after
-;;;; the write, and releases a pending WSYNC (a choice: no source says, README.md).
+;;;; through it (riot.lisp).
 
 (in-package :sys.a2600)
 
@@ -34,42 +48,61 @@
 
 (defconstant +line-clocks+ 228)   ; a line, and the 68 clocks of blank before its first
                                   ; pixel: one CPU cycle is three of them (SPG 3.1, 3.2)
+(defconstant +blank-end+ 68)      ; the line's horizontal blank [TIAHWNOTES]
+(defconstant +blank-late+ 76)     ; and with the HMOVE comb: eight clocks more [VCSFACTS tia.md]
 
 (defconstant +tia-regs+ #x2D)         ; the write registers $00 to $2C
 
-;; the collision latches: the fifteen pairs, as the read registers put them
-;; ([SPG read summary; 2K6SPECS "Video Collision"])
-(defconstant +cx-m0-p1+ 0)            ; CXM0P D7
-(defconstant +cx-m0-p0+ 1)            ; CXM0P D6
-(defconstant +cx-m1-p0+ 2)            ; CXM1P D7
-(defconstant +cx-m1-p1+ 3)            ; CXM1P D6
-(defconstant +cx-p0-pf+ 4)            ; CXP0FB D7
-(defconstant +cx-p0-bl+ 5)            ; CXP0FB D6
-(defconstant +cx-p1-pf+ 6)            ; CXP1FB D7
-(defconstant +cx-p1-bl+ 7)            ; CXP1FB D6
-(defconstant +cx-m0-pf+ 8)            ; CXM0FB D7
-(defconstant +cx-m0-bl+ 9)            ; CXM0FB D6
-(defconstant +cx-m1-pf+ 10)           ; CXM1FB D7
-(defconstant +cx-m1-bl+ 11)           ; CXM1FB D6
-(defconstant +cx-bl-pf+ 12)           ; CXBLPF D7 (D6 unused)
-(defconstant +cx-p0-p1+ 13)           ; CXPPMM D7
-(defconstant +cx-m0-m1+ 14)           ; CXPPMM D6
+;; the picture: one pixel a row, 160 across, the region's window's rows (README.md, a
+;; choice; the TIA has no frame buffer of its own, this one is ours, for the presenter)
+(defconstant +win-w+ 160)
+(defconstant +win-h+ 264)
 
-(declaim (type u16 *hclk*) (type u64 *cclk*) (type u8 *vsync* *wsync* *rsync-in*)
-         (type (simple-array (unsigned-byte 8) (45)) *tia-r*) (type u16 *collide*)
-         (type (simple-array (unsigned-byte 8) (4)) *inpt-charge*) (type u8 *latch0* *latch1*))
+(declaim (type (simple-array (unsigned-byte 32) (42240)) *pix*))
+(defparameter *pix* (make-array 42240 :element-type '(unsigned-byte 32) :initial-element #x000000FF))
+
+(defun win-first ()
+  "the window's first row, counted from a frame's first line (its VSYNC's end)"
+  (if (= *region* +pal+) 27 19))
+
+(defun win-height ()
+  "the window's rows: 228 on NTSC, 264 on PAL (README.md, a choice)"
+  (if (= *region* +pal+) +win-h+ 228))
+
+;; the collision latches, one byte each as the read registers put them
+;; ([SPG read summary; 2K6SPECS "Video Collision"]); D7 and D6 are a pair
+;; except in CXBLPF, which has D6 unused
+(defconstant +cx-m0p+ 0)              ; CXM0P: D7 M0-P1, D6 M0-P0
+(defconstant +cx-m1p+ 1)              ; CXM1P: D7 M1-P0, D6 M1-P1
+(defconstant +cx-p0fb+ 2)             ; CXP0FB: D7 P0-PF, D6 P0-BL
+(defconstant +cx-p1fb+ 3)             ; CXP1FB: D7 P1-PF, D6 P1-BL
+(defconstant +cx-m0fb+ 4)             ; CXM0FB: D7 M0-PF, D6 M0-BL
+(defconstant +cx-m1fb+ 5)             ; CXM1FB: D7 M1-PF, D6 M1-BL
+(defconstant +cx-blpf+ 6)             ; CXBLPF: D7 BL-PF (D6 unused)
+(defconstant +cx-ppmm+ 7)             ; CXPPMM: D7 P0-P1, D6 M0-M1
+
+(declaim (type u16 *hclk* *hbrelease*) (type u64 *cclk*) (type u8 *vsync* *wsync*)
+         (type (simple-array (unsigned-byte 8) (45)) *tia-r*)
+         (type (simple-array (unsigned-byte 8) (8)) *cx*)
+         (type (simple-array (unsigned-byte 64) (4)) *inpt-charge*) (type u8 *latch0* *latch1*)
+         (type u8 *wreg* *wval* *wdelay* *rsync-in*))
 (defparameter *hclk* 0)               ; the line's colour clock, 0 to 227
+(defparameter *hbrelease* 68)         ; where this line's blank ends: 68, or 76 with the comb
 (defparameter *cclk* 0)               ; the colour clocks since power on
 (defparameter *vsync* 0)              ; VSYNC D1
 (defparameter *wsync* 0)              ; the WSYNC latch: the CPU's RDY is low while it is set
-(defparameter *rsync-in* 0)           ; colour clocks until RSYNC restarts the line
 (defparameter *tia-r* (make-array 45 :element-type '(unsigned-byte 8) :initial-element 0)
   "the write registers $00 to $2C, latched as the hardware latches them")
-(defparameter *collide* 0)            ; the fifteen collision latches
+(defparameter *cx* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the eight collision read registers' latches")
 (defparameter *inpt-charge* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "per dumped port: the colour clock its dump last ended at")
 (defparameter *latch0* 1)             ; INPT4's latch
 (defparameter *latch1* 1)             ; INPT5's latch
+(defparameter *rsync-in* 0)           ; colour clocks until RSYNC restarts the line
+(defparameter *grp0o* 0)              ; player 0's old GRP, for VDELP0
+(defparameter *grp1o* 0)              ; player 1's old GRP, for VDELP1
+(defparameter *enablo* 0)             ; the ball's old enable bit, for VDELBL
 
 ;;; ---- VBLANK's three bits ------------------------------------------------------------------------
 
@@ -86,75 +119,14 @@
     (when (= (aref *fire-pin* 1) 0) (setq *latch1* 0)))
   nil)
 
-;;; ---- the picture ------------------------------------------------------------------------------------
-;;; The line is drawn one colour clock at a time (tia-tick), as the hardware
-;;; draws it: the playfield's cell, the five movable objects and the ball share
-;;; the line, one pixel a clock from the blank's end, and the priority encoder
-;;; picks one colour register for the pixel [SPG TIA 1A 8; VCSFACTS tia.md].
-;;;
-;;; Each object has one position: the first pixel of its main copy. A strobe
-;;; (RESP0, RESP1, RESM0, RESM1, RESBL) writes it with the landing rule of
-;;; tia-land, and the motion clocks (HMOVE) move it. A player or a missile's
-;;; strobe on the drawn line takes its position for the next line and cuts its
-;;; output at the write's clock; the ball strokes at once and can be retriggered
-;;; many times in a line [VCSFACTS tia.md].
-
-(defconstant +obj-period+ 160)      ; a position counter's period, in pixels
-(defconstant +blank-end+ 68)        ; the line's horizontal blank [TIAHWNOTES]
-(defconstant +blank-late+ 76)       ; and with the HMOVE comb (VCSFACTS tia.md)
-
-;; the copies' offsets from the main copy, in pixels [VCSFACTS tia.md]
-(defconstant +copy-close+ 16)
-(defconstant +copy-medium+ 32)
-(defconstant +copy-wide+ 64)
-
-(declaim (type (simple-array (unsigned-byte 8) (2)) *op* *om*)
-         (type u8 *obl* *grp0o* *grp1o* *enablo*)
-         (type (simple-array (unsigned-byte 8) (5)) *arm* *kill* *pulse-n*)
-         (type u16 *blank-end* *pulse-at*) (type u8 *comb* *comb-next* *pulse-wrap*))
-(defparameter *op* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per player: its main copy's first pixel")
-(defparameter *om* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per missile: its main copy's first pixel")
-(defparameter *obl* 0)                       ; the ball's main copy's first pixel
-(defparameter *grp0o* 0)                     ; player 0's old graphics register (VDEL)
-(defparameter *grp1o* 0)                     ; player 1's old one
-(defparameter *enablo* 0)                    ; the ball's old enable bit (VDELBL)
-(defparameter *arm* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per object (the players, the missiles, the ball): 1 while its strobe's position waits for
-   the next line")
-(defparameter *kill* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per object: 1 while its output is cut off at the line, after a mid-line strobe")
-(defparameter *blank-end* +blank-end+)       ; this line's blank's end
-(defparameter *pulse-at* #xFFFF)             ; the colour clock of the next motion pulse
-(defparameter *pulse-n* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per object: the motion pulses its HMOVE still owes it")
-(defparameter *comb* 0)                      ; 1: this line's blank ends late (the comb)
-(defparameter *comb-next* 0)                 ; 1: the next line's does
-(defparameter *pulse-wrap* 0)                ; 1: the next pulse's slot is on the next line
-
-;; the picture: one pixel a row, 160 across, the region's window's rows (README.md, a choice).
-;; The TIA has no frame buffer of its own; this one is ours, for the presenter.
-(defconstant +win-w+ 160)
-(defconstant +win-h+ 264)
-
-(declaim (type (simple-array (unsigned-byte 32) (42240)) *pix*))
-(defparameter *pix* (make-array 42240 :element-type '(unsigned-byte 32) :initial-element #xFF000000))
-
-(defun win-first ()
-  "the window's first row, counted from a frame's first line (its VSYNC's end)"
-  (if (= *region* +pal+) 27 19))
-
-(defun tia-step-left (pos)
-  "an object's position one pixel left, modulo the counter's period"
-  (declare (type u8 pos))
-  (mod (+ pos 159) +obj-period+))
-
-;;; ---- the registers the picture reads -----------------------------------------------------------------
-;;; The colour and control registers latch in *TIA-R* with every other write register
-;;; (tia-write); these read the bits the picture uses.
+;;; ---- the registers the picture reads --------------------------------------------------------------
 
 (defun tia-ctrlpf () (aref *tia-r* #x0A))
+
+(defun tia-nusiz (i)
+  "object I's NUSIZ: a missile shares its player's register"
+  (declare (type u8 i))
+  (if (< i 2) (aref *tia-r* (+ #x04 i)) (aref *tia-r* (+ #x04 (- i 2)))))
 
 (defun tia-grp (p)
   "player P's graphics register as it is drawn: its own with VDEL off, its old one with it on"
@@ -164,58 +136,303 @@
     (declare (type u8 old vdel))
     (if (= vdel 0) (aref *tia-r* (+ #x1B p)) old)))
 
-(defun tia-nusiz (p) (declare (type u8 p)) (aref *tia-r* (+ #x04 p)))
+(defun tia-reflect (p)
+  "player P's REFP D3"
+  (declare (type u8 p))
+  (logand (ash (aref *tia-r* (+ #x0B p)) -3) 1))
 
-(defun tia-player-size (nu)
-  "NUSIZ's low three bits as the width of one copy: 1, 4 or 2"
-  (declare (type u8 nu))
-  (let ((m (logand nu 7)))
+(defun tia-ball-enabled ()
+  "the ball's ENABL bit as the beam draws it, VDELBL-selected"
+  (if (= (logand (aref *tia-r* #x27) 1) 0)
+      (logand (ash (aref *tia-r* #x1F) -1) 1)
+      *enablo*))
+
+(defun tia-player-mode (i)
+  "the low three bits of object I's NUSIZ, the copy and width mode"
+  (declare (type u8 i))
+  (logand (tia-nusiz i) 7))
+
+(defun tia-player-pixel-clocks (mode)
+  "clocks one bit of a player lasts: 2 at double width, 4 at quad, else 1"
+  (declare (type u8 mode))
+  (let ((m (logand mode 7)))
     (declare (type u8 m))
-    (cond ((= m 7) 4) ((= m 5) 2) (t 1))))
+    (cond ((= m 5) 2) ((= m 7) 4) (t 1))))
 
-(defun tia-copy-mask (nu)
-  "NUSIZ's low three bits as its copies: bit 0 the close copy, bit 1 the medium, bit 2 the wide;
-   %101 and %111 ask for one copy of their width instead"
-  (declare (type u8 nu))
-  (case (logand nu 7)
-    (0 0) (1 1) (2 2) (3 3) (4 4) (5 0) (6 6) (t 0)))
+(defun tia-copy-decode-p (mode count)
+  "T when a counter's COUNT decodes a copy under MODE: the wrap (39), and the close
+   (3), medium (7) and wide (15) counts the low three bits enable [TIAHWNOTES]"
+  (declare (type u8 mode count))
+  (let ((m (logand mode 7)))
+    (declare (type u8 m))
+    (cond ((= count 39) 1)
+          ((= count 3) (if (or (= m 1) (= m 3)) 1 0))
+          ((= count 7) (if (or (= m 2) (= m 3) (= m 6)) 1 0))
+          ((= count 15) (if (or (= m 4) (= m 6)) 1 0))
+          (t 0))))
 
-;;; ---- the landing rule ---------------------------------------------------------------------------------
+;;; ---- the position counters -----------------------------------------------------------------------
+;;; Each object (0 and 1 the players, 2 and 3 the missiles, 4 the ball) has a
+;;; 40-count position and a two-phase clock's quarter. One MOTCK edge steps the
+;;; quarter; the quarter's wrap steps the count. A decode caught at one wrap is
+;;; delivered at the next, the silicon's "full cycle of the two-phase clock".
+;;; RESxx grounds the quarter to 2, two MOTCK edges short of a wrap, and the
+;;; landing follows from where MOTCK is gated.
 
-(defun tia-land (player w)
-  "an object's first pixel, a player's when PLAYER is 1 and a missile's or the ball's when it is
-   0: the later of the strobe's own arm (W + 5, or W + 4) and the blanking arm (three clocks
-   after the blank ends, or two) [VCSFACTS tia.md], taken modulo the counter's period"
-  (declare (type u8 player) (type u16 w))
-  (let* ((strobed (+ w (if (= player 1) 5 4)))
-         (blanking (+ *blank-end* (if (= player 1) 3 2)))
-         (first (max strobed blanking)))
-    (declare (type u32 strobed blanking first))
-    (logand (mod (- first *blank-end*) +obj-period+) #xFF)))
+(defconstant +counts+ 40)
+(defconstant +main-decode+ 39)
 
-(defun tia-strobe (obj player w)
-  "an object's reset strobe, written at the line's colour clock W: OBJ indexes the players (0, 1),
-   the missiles (2, 3) and the ball (4). In the blank the position is live at once; on the drawn
-   line a player's or a missile's waits for the next line, and every object's output is cut off
-   at the write's clock [VCSFACTS tia.md]"
-  (declare (type u8 obj player) (type u16 w))
-  (let ((pos (tia-land player w))
-        (blank (< w *blank-end*)))
-    (declare (type u8 pos) (type boolean blank))
-    (if (< obj 2)
-        (setf (aref *op* obj) pos)
-        (if (< obj 4) (setf (aref *om* (- obj 2)) pos)
-            (setq *obl* pos)))
-    (setf (aref *kill* obj) (if blank 0 1))
-    (setf (aref *arm* obj) (if (and (not blank) (/= obj 4)) 1 0)))
+(declaim (type (simple-array (unsigned-byte 8) (5)) *pcnt* *cph* *cpending* *chold* *rpend* *cdeliv* *cpre* *cscan* *cslead* *csbit* *csleft* *cslag*))
+(declaim (type (simple-array (unsigned-byte 64) (5)) *cwrap-clk*))
+(defparameter *pcnt* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cph* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the two-phase clock's quarter, 0 to 3")
+(defparameter *cpending* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: a START caught at a wrap, waiting for the next")
+(defparameter *chold* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: a reset strobe's level holds the decode at the wrap it spans")
+(defparameter *rpend* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: a reset strobe written on this clock, its plant on the next")
+(defparameter *cdeliv* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the last wrap delivered a START")
+(defparameter *cpre* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the START-pending value that wrap caught, before its retime")
+(defparameter *cwrap-clk* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per object: the colour clock its last wrap ran on")
+(defparameter *cscan* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per player: its scan as it stood before its last wrap")
+(defparameter *cslead* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *csbit* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *csleft* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *cslag* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun tia-pc-advance (i)
+  "one MOTCK edge for object I: T when the one-wrap START-pending latch delivers. A reset
+   strobe's level holds the wrap's whole body: the ring still steps, but a held wrap
+   neither retimes the latch nor counts [MISSINGNO counter.rs]"
+  (declare (type u8 i))
+  (setf (aref *cph* i) (logand (+ (aref *cph* i) 1) 3))
+  (if (/= (aref *chold* i) 0)
+      0
+      (if (/= (aref *cph* i) 0)
+          0
+          (let ((deliver (aref *cpending* i)))
+            (declare (type u8 deliver))
+            (setf (aref *cdeliv* i) (if (= deliver 1) 1 0)
+                  (aref *cpre* i) deliver
+                  (aref *cwrap-clk* i) *cclk*)
+            (setf (aref *cpending* i)
+                  (if (= i 4) (if (= (aref *pcnt* i) +main-decode+) 1 0)
+                      (tia-copy-decode-p (tia-player-mode i) (aref *pcnt* i))))
+            (setf (aref *pcnt* i) (mod (+ (aref *pcnt* i) 1) +counts+))
+            deliver))))
+
+(defun tia-pc-plant (i)
+  "RESxx: the count at zero, and the two-phase clock grounded two edges short of a wrap"
+  (declare (type u8 i))
+  (setf (aref *pcnt* i) 0 (aref *cph* i) 2)
   nil)
 
-;;; ---- the playfield -------------------------------------------------------------------------------------
+(defun tia-pc-inject (i)
+  "a START put straight into the pending latch (RESBL, or a re-homed missile tail)"
+  (declare (type u8 i))
+  (setf (aref *cpending* i) 1)
+  nil)
 
-(defun tia-pf-bit (x)
-  "the playfield's bit at pixel X: its 20 cells over the left half (PF0's high nibble reversed,
-   PF1's bits from D7 down, PF2's from D0 up), and over the right the same 20 cells in the same
-   order or, with CTRLPF D0 set, their mirror [SPG 5.0; VCSFACTS tia.md]"
+(defun tia-pc-clk (i)
+  "object I's colour-clock position in the line, 0 to 159"
+  (declare (type u8 i))
+  (mod (+ (* 4 (aref *pcnt* i)) (aref *cph* i)) 160))
+
+;;; ---- the players ---------------------------------------------------------------------------------
+
+(defconstant +player-start-latch+ 1)
+(defconstant +serial-tail+ 1)
+
+(declaim (type (simple-array (unsigned-byte 8) (2)) *pscn* *plead* *pbit* *pleft* *plag*))
+(defparameter *pscn* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per player: T while its serialiser walks the eight bits")
+(defparameter *plead* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *pbit* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *pleft* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *plag* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun tia-scan-advance (p)
+  "one MOTCK edge of player P's serialiser: its lead, its stretched lag, then its bits"
+  (declare (type u8 p))
+  (when (= (aref *pscn* p) 1)
+    (if (> (aref *plead* p) 0)
+        (setf (aref *plead* p) (- (aref *plead* p) 1))
+        (if (> (aref *plag* p) 0)
+            (setf (aref *plag* p) (- (aref *plag* p) 1))
+            (progn
+              (setf (aref *pleft* p) (- (aref *pleft* p) 1))
+              (when (= (aref *pleft* p) 0)
+                (let ((bit (+ (aref *pbit* p) 1)))
+                  (declare (type u8 bit))
+                  (if (= bit 8)
+                      (setf (aref *pscn* p) 0)
+                      (progn
+                        (setf (aref *pbit* p) bit)
+                        (setf (aref *pleft* p)
+                              (tia-player-pixel-clocks (tia-nusiz p)))))))))))
+  nil)
+
+(defun tia-player-tick (p)
+  "one MOTCK edge of player P, and a copy's START when the counter delivers one"
+  (declare (type u8 p))
+  (tia-scan-advance p)
+  (when (= (tia-pc-advance p) 1)
+    (setf (aref *cscan* p) (aref *pscn* p) (aref *cslead* p) (aref *plead* p)
+          (aref *csbit* p) (aref *pbit* p) (aref *csleft* p) (aref *pleft* p)
+          (aref *cslag* p) (aref *plag* p))
+    (let ((clocks (tia-player-pixel-clocks (tia-nusiz p))))
+      (declare (type u8 clocks))
+      (setf (aref *pscn* p) 1
+            (aref *plead* p) (+ +player-start-latch+ +serial-tail+)
+            (aref *pbit* p) 0
+            (aref *pleft* p) clocks
+            (aref *plag* p) (if (> clocks 1) 1 0))))
+  nil)
+
+(defun tia-player-output (p)
+  "T when player P's serialiser puts out a lit pixel on this colour clock"
+  (declare (type u8 p))
+  (if (and (= (aref *pscn* p) 1) (= (aref *plead* p) 0) (= (aref *plag* p) 0))
+      (let ((grp (tia-grp p))
+            (bit (if (= (tia-reflect p) 1) (aref *pbit* p) (- 7 (aref *pbit* p)))))
+        (declare (type u8 grp bit))
+        (ldb (byte 1 bit) grp))
+      0))
+
+;;; ---- the missiles and the ball -------------------------------------------------------------------
+;;; Both draw through a width gate: a delivered START burns one select-network
+;;; clock and then lights the object for its width in counts. A reset strobe
+;;; kills a gate that has not shown a pixel yet, including the one landing on
+;;; the kill clock (the ball's and the missile's erasure) [VCSFACTS tia.md,
+;;; section 12; the suite's collision/resbl-kill.asm].
+
+(declaim (type (simple-array (unsigned-byte 8) (5)) *glead* *gleft* *guns*))
+(defparameter *glead* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gleft* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *guns* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: a START delivered, its first pixel not yet sampled")
+
+(defun tia-gate-advance (i)
+  "one MOTCK edge of object I's width gate"
+  (declare (type u8 i))
+  (if (> (aref *glead* i) 0)
+      (setf (aref *glead* i) (- (aref *glead* i) 1))
+      (progn
+        (setf (aref *guns* i) 0)
+        (when (> (aref *gleft* i) 0)
+          (setf (aref *gleft* i) (- (aref *gleft* i) 1)))))
+  nil)
+
+(defun tia-gate-start (i width)
+  "a delivered START opens object I's gate WIDTH counts later"
+  (declare (type u8 i width))
+  (setf (aref *glead* i) +serial-tail+
+        (aref *gleft* i) width
+        (aref *guns* i) 1)
+  nil)
+
+(defun tia-gate-kill (i)
+  "a reset strobe clears a scan that has not shown a pixel yet"
+  (declare (type u8 i))
+  (when (or (> (aref *glead* i) 0) (= (aref *guns* i) 1))
+    (setf (aref *glead* i) 0 (aref *gleft* i) 0 (aref *guns* i) 0))
+  nil)
+
+(defun tia-missile-width (m)
+  "missile M's width from NUSIZ D5 and D4: 1, 2, 4 or 8 pixels"
+  (declare (type u8 m))
+  (ash 1 (logand (ash (tia-nusiz (+ 2 m)) -4) 3)))
+
+(defun tia-ball-width ()
+  "the ball's width from CTRLPF D5 and D4: 1, 2, 4 or 8 pixels"
+  (ash 1 (logand (ash (tia-ctrlpf) -4) 3)))
+
+(defun tia-missile-tick (m)
+  "one MOTCK edge of missile M, and a copy's START when the counter delivers one"
+  (declare (type u8 m))
+  (let ((i (+ 2 m)))
+    (tia-gate-advance i)
+    (when (= (tia-pc-advance i) 1)
+      (tia-gate-start i (tia-missile-width m))))
+  nil)
+
+(defun tia-ball-tick ()
+  "one MOTCK edge of the ball, and its START when the counter delivers one"
+  (tia-gate-advance 4)
+  (when (= (tia-pc-advance 4) 1)
+    (tia-gate-start 4 (tia-ball-width)))
+  nil)
+
+(defun tia-missile-output (m)
+  "T when missile M lights this clock: enabled, not held by RESMP, and its gate lit"
+  (declare (type u8 m))
+  (let ((i (+ 2 m)))
+    (if (and (= (logand (aref *tia-r* (+ #x1D m)) 2) 2)
+             (= (logand (aref *tia-r* (+ #x28 m)) 2) 0)
+             (= (aref *glead* i) 0)
+             (> (aref *gleft* i) 0))
+        1 0)))
+
+(defun tia-ball-output ()
+  "T when the ball lights this clock"
+  (if (and (= (tia-ball-enabled) 1)
+           (= (aref *glead* 4) 0)
+           (> (aref *gleft* 4) 0))
+      1 0))
+
+(defun tia-resmp-release (m)
+  "RESMP M cleared: the missile's counter re-homes five, eight or twelve counts before its
+   player's, which is six, nine or thirteen colour clocks, by the player's width
+   [VCSFACTS tia.md, section 11]"
+  (declare (type u8 m))
+  (let* ((mode (tia-player-mode m))
+         (centre (cond ((= mode 5) 8) ((= mode 7) 12) (t 5)))
+         (clk (mod (+ (tia-pc-clk m) 160 (- centre)) 160)))
+    (declare (type u8 mode centre) (type u16 clk))
+    (setf (aref *pcnt* (+ 2 m)) (floor clk 4)
+          (aref *cph* (+ 2 m)) (logand clk 3)))
+  nil)
+
+(defun tia-obj-tick (i)
+  "one MOTCK edge of object I"
+  (declare (type u8 i))
+  (cond ((< i 2) (tia-player-tick i))
+        ((< i 4) (tia-missile-tick (- i 2)))
+        (t (tia-ball-tick)))
+  nil)
+
+(defun tia-obj-output (i)
+  "T when object I puts out a pixel this clock"
+  (declare (type u8 i))
+  (cond ((< i 2) (tia-player-output i))
+        ((< i 4) (tia-missile-output (- i 2)))
+        (t (tia-ball-output))))
+
+;;; ---- the playfield -------------------------------------------------------------------------------
+;;; The playfield is beam-derived: its serialiser reads the registers once per
+;;; four-clock cell, so a write in the middle of a cell shows from the next.
+
+(declaim (type (simple-array (unsigned-byte 8) (3)) *pf-lat*))
+(defparameter *pf-lat* (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun tia-pf-latch ()
+  "latch the playfield's three registers for the cell that starts now"
+  (setf (aref *pf-lat* 0) (aref *tia-r* #x0D)
+        (aref *pf-lat* 1) (aref *tia-r* #x0E)
+        (aref *pf-lat* 2) (aref *tia-r* #x0F))
+  nil)
+
+(defun tia-pf-pixel (x)
+  "T when the playfield lights pixel X: its 20 cells over the left half (PF0's high
+   nibble reversed, PF1's bits from D7 down, PF2's from D0 up), and over the right
+   the same 20 cells in the same order or, with CTRLPF D0 set, their mirror
+   [SPG 5.0; VCSFACTS tia.md]"
   (declare (type u32 x))
   (let* ((right (>= x 80))
          (reflect (and right (/= (logand (tia-ctrlpf) 1) 0)))
@@ -224,265 +441,283 @@
                    (if reflect (- 19 (ash (- x 80) -2)) (ash (- x 80) -2))))
          (b 0))
     (declare (type u32 cell) (type u8 b))
-    (cond ((< cell 4) (setq b (ldb (byte 1 (+ 4 cell)) (aref *tia-r* #x0D))))
-          ((< cell 12) (setq b (ldb (byte 1 (- 11 cell)) (aref *tia-r* #x0E))))
-          (t (setq b (ldb (byte 1 (- cell 12)) (aref *tia-r* #x0F)))))
+    (cond ((< cell 4) (setq b (ldb (byte 1 (+ 4 cell)) (aref *pf-lat* 0))))
+          ((< cell 12) (setq b (ldb (byte 1 (- 11 cell)) (aref *pf-lat* 1))))
+          (t (setq b (ldb (byte 1 (- cell 12)) (aref *pf-lat* 2)))))
     b))
 
-;;; ---- the objects ---------------------------------------------------------------------------------------
+;;; ---- the pixel and the collisions -----------------------------------------------------------------
 
-(defun tia-missile-pos (m)
-  "missile M's position as it draws: its own, or the player's plus the offset RESMP locks it at
-   while it is set (four pixels at single width, six at double, ten at quad [VCSFACTS tia.md])"
-  (declare (type u8 m))
-  (if (/= (logand (aref *tia-r* (+ #x28 m)) 2) 0)
-      (let ((s (tia-player-size (tia-nusiz m))))
-        (declare (type u8 s))
-        (let ((off (cond ((= s 4) 10) ((= s 2) 6) (t 4))))
-          (declare (type u32 off))
-          (logand (+ (aref *op* m) off) #xFF)))
-      (aref *om* m)))
-
-(defun tia-player-at (start size grp reflect x)
-  "T when one copy of a player, at START and of the width SIZE, puts out a pixel at X: its bits
-   in order unless REFP draws them the other way"
-  (declare (type u32 start size x) (type u8 grp reflect))
-  (let ((span (* 8 size)))
-    (declare (type u32 span))
-    (if (and (>= x start) (< x (+ start span)))
-        (let ((bit (if (= reflect 0) (- x start) (- span (- x start) 1))))
-          (declare (type u32 bit))
-          (if (= (ldb (byte 1 bit) grp) 1) 1 0))
-        0)))
-
-(defun tia-player-drawn (p x)
-  "T when player P (0 or 1) puts out a pixel at X: its copies, their widths, and its register's
-   bits [SPG 6.0; VCSFACTS tia.md]"
-  (declare (type u8 p) (type u32 x))
-  (if (and (= (aref *kill* p) 0) (= (aref *arm* p) 0))
-      (let* ((nu (tia-nusiz p))
-             (grp (tia-grp p))
-             (size (tia-player-size nu))
-             (reflect (logand (ash (aref *tia-r* (+ #x0B p)) -3) 1))
-             (mask (tia-copy-mask nu))
-             (pos (aref *op* p))
-             (drawn 0))
-        (declare (type u8 nu size reflect mask drawn) (type u32 pos))
-        (when (= (tia-player-at pos size grp reflect x) 1) (setq drawn 1))
-        (when (and (= 1 (logand mask 1))
-                   (= (tia-player-at (logand (+ pos +copy-close+) #xFF) size grp reflect x) 1))
-          (setq drawn 1))
-        (when (and (= 2 (logand mask 2))
-                   (= (tia-player-at (logand (+ pos +copy-medium+) #xFF) size grp reflect x) 1))
-          (setq drawn 1))
-        (when (and (= 4 (logand mask 4))
-                   (= (tia-player-at (logand (+ pos +copy-wide+) #xFF) size grp reflect x) 1))
-          (setq drawn 1))
-        (if (= drawn 1) 1 0))
-      0))
-
-(defun tia-missile-drawn (m x)
-  "T when missile M (0 or 1) puts out a pixel at X: its copies and its width, or nothing while
-   RESMP hides it [SPG NUSIZ0; VCSFACTS tia.md]"
-  (declare (type u8 m) (type u32 x))
-  (if (and (= (logand (aref *tia-r* (+ #x28 m)) 2) 0)
-           (= (logand (aref *tia-r* (+ #x1D m)) 2) 2)
-           (= (aref *kill* (+ 2 m)) 0) (= (aref *arm* (+ 2 m)) 0))
-      (let* ((nu (tia-nusiz m))
-             (mask (tia-copy-mask nu))
-             (w (let ((b (logand (ash nu -4) 3)))
-                  (declare (type u8 b))
-                  (cond ((= b 0) 1) ((= b 1) 2) ((= b 2) 4) (t 8))))
-             (pos (tia-missile-pos m))
-             (drawn 0))
-        (declare (type u8 nu mask w drawn) (type u32 pos))
-        (when (and (>= x pos) (< x (+ pos w))) (setq drawn 1))
-        (when (and (= 1 (logand mask 1)) (>= x (logand (+ pos +copy-close+) #xFF))
-                   (< x (logand (+ pos +copy-close+ w) #xFF)))
-          (setq drawn 1))
-        (when (and (= 2 (logand mask 2)) (>= x (logand (+ pos +copy-medium+) #xFF))
-                   (< x (logand (+ pos +copy-medium+ w) #xFF)))
-          (setq drawn 1))
-        (when (and (= 4 (logand mask 4)) (>= x (logand (+ pos +copy-wide+) #xFF))
-                   (< x (logand (+ pos +copy-wide+ w) #xFF)))
-          (setq drawn 1))
-        (if (= drawn 1) 1 0))
-      0))
-
-(defun tia-ball-drawn (x)
-  "T when the ball puts out a pixel at X: its enable bit, its old one with VDELBL, its width"
-  (declare (type u32 x))
-  (if (and (= (aref *kill* 4) 0) (= (aref *arm* 4) 0))
-      (let ((ena (if (= (logand (aref *tia-r* #x27) 1) 0)
-                     (logand (ash (aref *tia-r* #x1F) -1) 1)
-                     *enablo*))
-            (w (let ((b (logand (ash (tia-ctrlpf) -4) 3)))
-                 (declare (type u8 b))
-                 (cond ((= b 0) 1) ((= b 1) 2) ((= b 2) 4) (t 8)))))
-        (declare (type u8 ena w))
-        (if (and (= ena 1) (>= x *obl*) (< x (+ *obl* w))) 1 0))
-      0))
-
-
-;;; ---- the pixel and the collisions ------------------------------------------------------------------------
-
-(defun tia-pixel (x)
-  "the colour byte of the pixel X: the blanking level during VBLANK, else the priority encoder's"
-  (declare (type u32 x))
+(defun tia-pixel (p0 p1 m0 m1 bl pf x)
+  "the colour byte of the pixel X from the six objects' outputs: the priority
+   encoder's choice [SPG TIA 1A 8.5C and 9B; 2K6SPECS]"
+  (declare (type u8 p0 p1 m0 m1 bl pf) (type u32 x))
   (if (/= (logand (aref *tia-r* 1) 2) 0)
       0
-      (let ((pf (tia-pf-bit x))
-            (b0 (tia-player-drawn 0 x))
-            (b1 (tia-player-drawn 1 x))
-            (m0 (tia-missile-drawn 0 x))
-            (m1 (tia-missile-drawn 1 x))
-            (bl (tia-ball-drawn x)))
-        (declare (type u8 pf b0 b1 m0 m1 bl))
-        (if (= (logand (tia-ctrlpf) 4) 0)
-            (cond ((or (= b0 1) (= m0 1)) (aref *tia-r* #x06))         ; COLUP0
-                  ((or (= b1 1) (= m1 1)) (aref *tia-r* #x07))         ; COLUP1
-                  ((= pf 1) (if (= (logand (tia-ctrlpf) 2) 0)          ; the score mode
-                                (aref *tia-r* #x08)                    ; COLUPF
-                                (if (< x 80) (aref *tia-r* #x06) (aref *tia-r* #x07))))
-                  ((= bl 1) (aref *tia-r* #x08))                       ; COLUPF
-                  (t (aref *tia-r* #x09)))                             ; COLUBK
-            (cond ((or (= pf 1) (= bl 1)) (aref *tia-r* #x08))         ; COLUPF in front
-                  ((or (= b0 1) (= m0 1)) (aref *tia-r* #x06))
-                  ((or (= b1 1) (= m1 1)) (aref *tia-r* #x07))
-                  (t (aref *tia-r* #x09)))))))
+      (if (= (logand (tia-ctrlpf) 4) 0)
+          (cond ((or (= p0 1) (= m0 1)) (aref *tia-r* #x06))       ; COLUP0
+                ((or (= p1 1) (= m1 1)) (aref *tia-r* #x07))       ; COLUP1
+                ((= bl 1) (aref *tia-r* #x08))                     ; COLUPF
+                ((= pf 1) (if (= (logand (tia-ctrlpf) 2) 0)
+                              (aref *tia-r* #x08)                  ; COLUPF
+                              (if (< x 80) (aref *tia-r* #x06)     ; the score mode
+                                  (aref *tia-r* #x07))))
+                (t (aref *tia-r* #x09)))                           ; COLUBK
+          (cond ((or (= pf 1) (= bl 1))
+                 (if (= pf 1)
+                     (if (= (logand (tia-ctrlpf) 2) 0) (aref *tia-r* #x08)   ; COLUPF
+                         (if (< x 80) (aref *tia-r* #x06)                    ; the score mode
+                             (aref *tia-r* #x07)))
+                     (aref *tia-r* #x08)))                                    ; the ball keeps it
+                ((or (= p0 1) (= m0 1)) (aref *tia-r* #x06))
+                ((or (= p1 1) (= m1 1)) (aref *tia-r* #x07))
+                (t (aref *tia-r* #x09))))))
 
-;; the fifteen collision pairs, in the read registers' order: the players (0, 1), the
-;; missiles (2, 3), the ball (4) and the playfield (5)
-(declaim (type (simple-array (unsigned-byte 8) (30)) *collide-pairs*))
-(defparameter *collide-pairs* (make-array 30 :element-type '(unsigned-byte 8)
-  :initial-contents '(2 1  2 0  3 0  3 1  0 5  0 4  1 5  1 4  2 5  2 4  3 5  3 4  4 5  0 1  2 3)))
-
-(defun tia-obj-drawn (o x)
-  "T when the object O puts out a pixel at X: the players 0 and 1, the missiles 2 and 3, the ball
-   4 and the playfield 5"
-  (declare (type u8 o) (type u32 x))
-  (case o
-    (0 (tia-player-drawn 0 x))
-    (1 (tia-player-drawn 1 x))
-    (2 (tia-missile-drawn 0 x))
-    (3 (tia-missile-drawn 1 x))
-    (4 (tia-ball-drawn x))
-    (t (tia-pf-bit x))))
-
-(defun tia-collide (x)
-  "the collision latches the pixel X's objects set: fifteen pairs of the six objects' serial
-   outputs, which only VBLANK D1 gates and the priority encoder does not touch [SPG 10.0;
-   VCSFACTS tia.md]"
-  (declare (type u32 x))
-  (when (= (logand (aref *tia-r* 1) 2) 0)
-    (dotimes (pair 15)
-      (declare (type u8 pair))
-      (when (and (= (tia-obj-drawn (aref *collide-pairs* (* 2 pair)) x) 1)
-                 (= (tia-obj-drawn (aref *collide-pairs* (+ 1 (* 2 pair))) x) 1))
-        (setq *collide* (logior *collide* (ash 1 pair))))))
+(defun tia-collide (p0 p1 m0 m1 bl pf)
+  "latch this clock's collision pairs: the serial outputs, gated only by VBLANK D1,
+   not by horizontal blank or the comb [SPG 10.0; VCSFACTS tia.md, section 14]"
+  (declare (type u8 p0 p1 m0 m1 bl pf))
+  (when (= p0 1)
+    (when (= p1 1) (setf (aref *cx* +cx-ppmm+) (logior (aref *cx* +cx-ppmm+) #x80)))
+    (when (= pf 1) (setf (aref *cx* +cx-p0fb+) (logior (aref *cx* +cx-p0fb+) #x80)))
+    (when (= bl 1) (setf (aref *cx* +cx-p0fb+) (logior (aref *cx* +cx-p0fb+) #x40))))
+  (when (= p1 1)
+    (when (= pf 1) (setf (aref *cx* +cx-p1fb+) (logior (aref *cx* +cx-p1fb+) #x80)))
+    (when (= bl 1) (setf (aref *cx* +cx-p1fb+) (logior (aref *cx* +cx-p1fb+) #x40))))
+  (when (= m0 1)
+    (when (= p0 1) (setf (aref *cx* +cx-m0p+) (logior (aref *cx* +cx-m0p+) #x40)))
+    (when (= p1 1) (setf (aref *cx* +cx-m0p+) (logior (aref *cx* +cx-m0p+) #x80)))
+    (when (= pf 1) (setf (aref *cx* +cx-m0fb+) (logior (aref *cx* +cx-m0fb+) #x80)))
+    (when (= bl 1) (setf (aref *cx* +cx-m0fb+) (logior (aref *cx* +cx-m0fb+) #x40)))
+    (when (= m1 1) (setf (aref *cx* +cx-ppmm+) (logior (aref *cx* +cx-ppmm+) #x40))))
+  (when (= m1 1)
+    (when (= p0 1) (setf (aref *cx* +cx-m1p+) (logior (aref *cx* +cx-m1p+) #x80)))
+    (when (= p1 1) (setf (aref *cx* +cx-m1p+) (logior (aref *cx* +cx-m1p+) #x40)))
+    (when (= pf 1) (setf (aref *cx* +cx-m1fb+) (logior (aref *cx* +cx-m1fb+) #x80)))
+    (when (= bl 1) (setf (aref *cx* +cx-m1fb+) (logior (aref *cx* +cx-m1fb+) #x40))))
+  (when (and (= bl 1) (= pf 1))
+    (setf (aref *cx* +cx-blpf+) (logior (aref *cx* +cx-blpf+) #x80)))
   nil)
 
-(defun tia-store (x)
-  "the pixel X's colour into the frame, at the window's row"
-  (declare (type u32 x))
-  (let ((c (tia-pixel x)))
-    (declare (type u8 c))
-    (when (>= *frame-lines* (win-first))
-      (let ((row (- *frame-lines* (win-first))))
-        (declare (type u32 row))
-        (when (< row +win-h+)
-          (setf (aref *pix* (+ (* row +win-w+) x)) (pal-byte c)))))
-  nil))
+;;; ---- the motion clocks ---------------------------------------------------------------------------
+;;; HMOVE latches SEC, which arms the five more-motion latches and loads a 4-bit
+;;; ripple counter with 15. On each H@1 grid clock every latched object gets an
+;;; extra clock, and its latch clears where the ripple equals its value's high
+;;; nibble with D7 inverted. On H@2 the ripple steps down. A latch that dodges
+;;; its match never clears and stuffs a clock every line (Cosmic Ark). A value
+;;; read at H@2 is compared, so a rewrite mid-count acts a clock later.
+;;; [TIAHWNOTES; VCSFACTS tia.md, sections 15 to 17; MISSINGNO]
 
+(declaim (type u8 *marm* *mjust* *mrip* *mextp* *mexta*)
+         (type (simple-array (unsigned-byte 8) (5)) *mmore* *mhm* *mhcap* *subsume* *merge*
+               *mergef* *mergeb*))
+(defparameter *marm* 0)               ; SEC: 0 idle, 1 set, 2 sampled, 3 clocked
+(defparameter *mjust* 0)              ; T on the strobe's own clock
+(defparameter *mrip* #xFF)            ; the ripple counter, 0 to 15; 255 at rest
+(defparameter *mextp* #xFF)           ; the comb's SEC countdown; 255 none
+(defparameter *mexta* 0)              ; T once the comb is armed for this line
+(defparameter *mmore* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mhm* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: HMP0, HMP1, HMM0, HMM1 or HMBL")
+(defparameter *mhcap* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the motion value captured at the last H@2")
+(defparameter *subsume* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: a merged pulse's stretched high covers the next MOTCK edge")
+(defparameter *merge* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: this grid clock's stuffed pulse rides a firing MOTCK")
+(defparameter *mergef* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the merge delivers its second advance before the next sample")
+(defparameter *mergeb* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per object: the player's bit-0 guard consumes the merge's second transfer")
 
-(defun tia-clock-pixel ()
-  "this colour clock's pixel: the clock less the blank's end on the line, and in the blank the
-   pixel the line's own run carries to, which is 160 to 227: an object whose scan runs off the
-   line's right edge keeps its output through the blank and so collides there [VCSFACTS tia.md]"
-  (if (>= *hclk* *blank-end*)
-      (- *hclk* *blank-end*)
-      (+ *hclk* (- +line-clocks+ *blank-end*))))
+(defun tia-move-step (motck)
+  "one colour clock of the motion engine: SEC, the ripple, the stuffed clocks"
+  (declare (type u8 motck))
+  ;; every H@2 captures the motion registers: the comparator reads this, never the file
+  (when (= (mod *hclk* 4) 3)
+    (dotimes (i 5)
+      (declare (type u8 i))
+      (setf (aref *mhcap* i) (aref *mhm* i))))
+  (let ((strobed *mjust*) (skip 0))
+    (declare (type u8 strobed skip))
+    (setq *mjust* 0)
+    (cond ((and (= *marm* 1) (= (mod *hclk* 4) 3) (= strobed 0))
+           (setq *marm* 2 skip 1))
+          ((and (= *marm* 2) (= (mod *hclk* 4) 1))
+           (setq *marm* 3 skip 1))
+          ((and (= *marm* 3) (= (mod *hclk* 4) 3))
+           (setq *marm* 0 skip 1)
+           (dotimes (i 5)
+             (declare (type u8 i))
+             (setf (aref *mmore* i) 1))
+           (setq *mrip* 15))
+          (t nil))
+    (when (= skip 0)
+      (cond
+        ((= (mod *hclk* 4) 3)
+         (if (or (= *mrip* #xFF) (= *mrip* 0))
+             (setq *mrip* #xFF)
+             (setq *mrip* (- *mrip* 1))))
+        ((and (= (mod *hclk* 4) 1) (= (tia-any-move) 1))
+         (let ((rip (if (= *mrip* #xFF) 15 *mrip*)))
+           (declare (type u8 rip))
+           (dotimes (i 5)
+             (declare (type u8 i))
+             (when (and (= (aref *mmore* i) 1)
+                        (= rip (logxor (ash (aref *mhcap* i) -4) 7)))
+               (setf (aref *mmore* i) 0))
+             (setf (aref *merge* i) (aref *mmore* i))
+             (when (= (aref *merge* i) 1)
+               (setf (aref *mergef* i) (tia-merge-fires i)
+                     (aref *mergeb* i) (tia-merge-blocked i))
+               (when (= motck 0)
+                 (tia-obj-tick i)
+                 (setf (aref *merge* i) 0))))))
+        (t nil)))
+    nil))
 
-;;; ---- the motion clocks ----------------------------------------------------------------------------------
+(defun tia-any-move ()
+  "T when any object's more-motion latch is still set"
+  (let ((any 0))
+    (declare (type u8 any))
+    (dotimes (i 5)
+      (declare (type u8 i))
+      (when (= (aref *mmore* i) 1) (setq any 1)))
+    any))
 
-(defun tia-hmove (w)
-  "HMOVE strobed at the line's colour clock W: each object's motion register gives it its pulses,
-   one on every grid slot (the line's clocks 1, 5, 9, ...) from the first slot at or after W + 7,
-   and a slot in a blank moves its object one pixel left [VCSFACTS tia.md]. An HMOVE strobed on
-   the line's first 20 cycles extends that line's blank (the comb), and one on its last two
-   extends the next line's"
-  (declare (type u16 w))
-  (dotimes (i 5)
-    (declare (type u8 i))
-    (let* ((reg (aref *tia-r* (+ #x20 i)))
-           (h (logand (ash reg -4) #x0F))
-           (v (logand (logxor h 8) #x0F)))
-      (declare (type u8 reg h v))
-      (setf (aref *pulse-n* i) v)))
-  (cond ((<= w 60) (setq *comb* 1))
-        ((>= w 225) (setq *comb-next* 1)))
-  (let ((slot (+ w 7)))
-    (declare (type u32 slot))
-    (setq slot (+ slot (mod (- 4 (mod slot 4)) 4)))
-    (setq *pulse-at* (logand slot #xFFFF)))
+(defun tia-ext-decode ()
+  "the comb's SEC countdown, one colour clock"
+  (when (/= *mextp* #xFF)
+    (if (= *mextp* 0)
+        (setq *mextp* #xFF *mexta* 1)
+        (setq *mextp* (- *mextp* 1))))
   nil)
 
-(defun tia-pulse-slots ()
-  "the motion pulses due on this colour clock: one on every grid slot (the line's clocks 1, 5, 9,
-   ...), each moving its object one pixel left in a blank"
-  (when (and (/= *pulse-at* #xFFFF) (= *pulse-at* *hclk*) (= *pulse-wrap* 0))
-    (let ((any 0))
-      (declare (type u8 any))
-      (dotimes (i 5)
-        (declare (type u8 i))
-        (when (/= (aref *pulse-n* i) 0)
-          (setq any 1)
-          (when (< *hclk* *blank-end*)
-            (cond ((= i 0) (setf (aref *op* 0) (tia-step-left (aref *op* 0))))
-                  ((= i 1) (setf (aref *op* 1) (tia-step-left (aref *op* 1))))
-                  ((= i 4) (setq *obl* (tia-step-left *obl*)))
-                  (t (setf (aref *om* (- i 2)) (tia-step-left (aref *om* (- i 2))))))))
-        (setf (aref *pulse-n* i) (if (= (aref *pulse-n* i) 0) 0 (- (aref *pulse-n* i) 1))))
-      (if (= any 1)
-          (let ((next (+ *pulse-at* 4)))
-            (declare (type u32 next))
-            (if (>= next 228)
-                (setq *pulse-at* (- next 228) *pulse-wrap* 1)
-                (setq *pulse-at* next)))
-          (setq *pulse-at* #xFFFF))))
+(defun tia-hmove-strobe ()
+  "HMOVE: start SEC and the comb's decode"
+  (setq *marm* 1 *mjust* 1 *mextp* 3)
   nil)
+
+(defun tia-merge-fires (i)
+  "T when a stuffed clock merging into object I's MOTCK delivers its second advance
+   before the next sample: the player's scan state, the missile's inert phase, the
+   ball always [MISSINGNO]"
+  (declare (type u8 i))
+  (cond ((< i 2)
+         (let ((clocks (tia-player-pixel-clocks (tia-nusiz i)))
+               (class (if (= (tia-player-pixel-clocks (tia-nusiz i)) 1) 1 3)))
+           (declare (type u8 clocks class))
+           (if (= (aref *pscn* i) 0)
+               (if (= (aref *cph* i) class) 1 0)
+               (if (= clocks 1)
+                   (if (or (> (aref *plead* i) 0)
+                           (= (aref *pbit* i) 0)
+                           (= (aref *cph* i) class)) 1 0)
+                   (if (or (> (aref *plead* i) 0) (> (aref *plag* i) 0))
+                       1
+                       (if (and (= clocks 2) (< (aref *pbit* i) 3)
+                                (= (aref *pleft* i) clocks))
+                           (if (= (mod (aref *pbit* i) 2) 1) 1 0)
+                           (if (= (aref *cph* i) class) 1 0)))))))
+        ((< i 4) (if (= (aref *cph* i) 1) 0 1))
+        (t 1)))
+
+(defun tia-merge-blocked (i)
+  "T when a firing merge's second transfer is consumed by the player's bit-0 guard"
+  (declare (type u8 i))
+  (if (< i 2)
+      (if (and (= (aref *pscn* i) 1) (= (aref *plead* i) 1) (= (aref *plag* i) 0)
+               (= (aref *pleft* i) 1) (= (aref *pbit* i) 0))
+          1 0)
+      0))
 
 ;;; ---- the line's clock -----------------------------------------------------------------------------
 
 (defun tia-line-start ()
-  "a line starts: the counter at 0, a line counted for the frame's guard, the objects' positions
-   that a strobe on the drawn line held for now, the blank's end (68 clocks, or 76 with the
-   comb), and a pulse slot held for this line"
-  (setq *hclk* 0)
-  (dotimes (i 5)
-    (declare (type u8 i))
-    (setf (aref *arm* i) 0 (aref *kill* i) 0))
-  (setq *comb* *comb-next* *comb-next* 0)
-  (setq *blank-end* (if (= *comb* 1) +blank-late+ +blank-end+))
-  (setq *pulse-wrap* 0)
+  "a line starts: the clock at 0, a line counted for the frame's guard, the blank's
+   end at its plain value, and the comb's latch released"
+  (setq *hclk* 0 *hbrelease* +blank-end+ *mexta* 0)
   (a2600-line)
   nil)
 
+(defun tia-rsync ()
+  "RSYNC: the line's counter is grounded and the line restarts three colour clocks after
+   the write, so the line ends where it stands with its undrawn pixels black [SPG RSYNC;
+   VCSFACTS tia.md]"
+  (setq *rsync-in* 3)
+  nil)
+
+(defun tia-rsync-restart ()
+  "the RSYNC's restart: the line's undrawn pixels black, and the next line starts"
+  (let ((drawn (if (>= *hclk* +blank-end+) (- *hclk* +blank-end+) 0)))
+    (declare (type u16 drawn))
+    (when (>= *frame-lines* (win-first))
+      (let ((row (- *frame-lines* (win-first))))
+        (declare (type u32 row))
+        (when (< row +win-h+)
+          (let ((x drawn))
+            (declare (type u16 x))
+            (loop while (< x +win-w+) do
+              (setf (aref *pix* (+ (* row +win-w+) x)) (pal-byte 0))
+              (setq x (+ x 1))))))))
+  (tia-line-start)
+  nil)
+
 (defun tia-tick ()
-  "one colour clock: the line's counter, its wrap or RSYNC's restart, the motion pulses due,
-   and the pixel it draws [TIAHWNOTES; VCSFACTS tia.md]"
-  (setq *cclk* (wrap 64 (+ *cclk* 1)))
-  (if (/= *rsync-in* 0)
-      (progn (setq *rsync-in* (wrap 8 (- *rsync-in* 1)))
-             (when (= *rsync-in* 0) (tia-line-start)))
-      (progn (setq *hclk* (wrap 16 (+ *hclk* 1)))
-             (when (= *hclk* +line-clocks+) (tia-line-start))))
-  (tia-pulse-slots)
-  (let ((x (tia-clock-pixel)))
-    (declare (type u32 x))
-    (when (and (>= *hclk* *blank-end*) (< *hclk* +line-clocks+))
-      (tia-store x))
-    (tia-collide x))
+  "one colour clock: the motion engine, the beam's pixel, the collisions, the
+   objects' MOTCK edges, and the line's advance [TIAHWNOTES; VCSFACTS tia.md]"
+  (let* ((pos *hclk*)
+         (motck (if (>= (mod (+ pos 1) +line-clocks+) *hbrelease*) 1 0))
+         (p0 0) (p1 0) (m0 0) (m1 0) (bl 0) (pf 0))
+    (declare (type u16 pos) (type u8 motck p0 p1 m0 m1 bl pf))
+    (tia-write-apply)
+    (tia-reset-apply)
+    (tia-ext-decode)
+    (dotimes (i 5)
+      (declare (type u8 i))
+      (setf (aref *merge* i) 0))
+    (tia-move-step motck)
+    (when (and (>= pos *hbrelease*) (= (mod pos 4) 0))
+      (tia-pf-latch))
+    (setq p0 (tia-player-output 0)
+          p1 (tia-player-output 1)
+          m0 (tia-missile-output 0)
+          m1 (tia-missile-output 1)
+          bl (tia-ball-output))
+    (when (= (vblank-bit 1) 0)
+      (when (>= pos *hbrelease*)
+        (setq pf (tia-pf-pixel (- pos +blank-end+))))
+      (tia-collide p0 p1 m0 m1 bl pf))
+    (when (and (>= *frame-lines* (win-first))
+               (< (- *frame-lines* (win-first)) +win-h+))
+      (let ((row (- *frame-lines* (win-first))))
+        (declare (type u32 row))
+        (cond ((< pos +blank-end+) nil)
+              ((< pos *hbrelease*)
+               (setf (aref *pix* (+ (* row +win-w+) (- pos +blank-end+))) (pal-byte 0)))
+              (t
+               (setf (aref *pix* (+ (* row +win-w+) (- pos +blank-end+)))
+                     (pal-byte (tia-pixel p0 p1 m0 m1 bl pf (- pos +blank-end+))))))))
+    (when (= motck 1)
+      (dotimes (i 5)
+        (declare (type u8 i))
+        (if (= (aref *subsume* i) 1)
+            (setf (aref *subsume* i) 0)
+            (tia-obj-tick i))
+        (when (and (= (aref *merge* i) 1)
+                   (= (aref *mergef* i) 1)
+                   (= (aref *mergeb* i) 0))
+          (tia-obj-tick i)
+          (setf (aref *subsume* i) 1))))
+    (when (= pos 64)
+      (setq *hbrelease* (if (= *mexta* 1) +blank-late+ +blank-end+)))
+    (if (/= *rsync-in* 0)
+        (progn (setq *rsync-in* (wrap 8 (- *rsync-in* 1)))
+               (when (= *rsync-in* 0) (tia-rsync-restart)))
+        (progn (setq *hclk* (+ pos 1))
+               (when (= *hclk* +line-clocks+)
+                 (tia-line-start))))
+    (setq *cclk* (wrap 64 (+ *cclk* 1))))
   nil)
 
 ;;; ---- the input ports ------------------------------------------------------------------------------
@@ -520,16 +755,9 @@
 ;;; ---- the reads -------------------------------------------------------------------------------------
 
 (defun collision-byte (r)
-  "collision read register R (0 to 7) as its byte: the pair at 2R drives D7 and the one at
-   2R+1 drives D6; CXBLPF (6), whose D6 is unused, drives D7 only"
+  "collision read register R (0 to 7) as its latched byte"
   (declare (type u8 r))
-  (let ((v 0))
-    (declare (type u8 v))
-    (when (/= (logand *collide* (ash 1 (ash r 1))) 0)
-      (setq v (logior v #x80)))
-    (when (and (/= r 6) (/= (logand *collide* (ash 1 (+ 1 (ash r 1)))) 0))
-      (setq v (logior v #x40)))
-    v))
+  (aref *cx* r))
 
 (defun tia-read (a)
   "a TIA read: the register the low four address lines name (A4 to A6 are not decoded for a
@@ -579,38 +807,118 @@
   (tia-pins-update)
   nil)
 
+(defun tia-reset-write (i player)
+  "a reset strobe for object I: its level grips the START decode from the write's bus cycle,
+   and its release two clocks later kills an unshown gate and plants the counter. A wrap that
+   ran on the bus cycle's first or second colour clock is taken back: its catch is not retimed
+   and its START is not delivered. The ball has no such grip, because RESBL's write itself
+   starts a fresh ball scan [VCSFACTS tia.md, section 12; MISSINGNO player.rs reset_rise, whose
+   console.rs match lists no RESBL; the suite's collision/merge-delivery and resbl-kill]"
+  (declare (type u8 i player))
+  (setf (aref *rpend* i) 2)
+  (when (/= i 4) (setf (aref *chold* i) 1))
+  ;; the strobe's decoded level rises at the write's bus cycle's first colour clock, two
+  ;; before the write lands here, so a wrap that ran on the cycle's first or second clock
+  ;; is taken back: its catch is not retimed and its START is not delivered [MISSINGNO
+  ;; player.rs reset_rise, console.rs TIA_RESET_HC; the suite's collision/merge-delivery
+  ;; leg 3, a stroke across the scan start]
+  (let ((span (- *cclk* (aref *cwrap-clk* i))))
+    (declare (type u64 span))
+    (when (and (< i 4) (= (aref *cdeliv* i) 1) (<= span 2))
+      (setf (aref *cpending* i) (aref *cpre* i))
+      (cond ((< i 2)
+             ;; the wrap's delivery replaced the scan that stood before it: that
+             ;; one runs on, as the reference's suppressed wrap body leaves it
+             (setf (aref *pscn* i) (aref *cscan* i) (aref *plead* i) (aref *cslead* i)
+                   (aref *pbit* i) (aref *csbit* i) (aref *pleft* i) (aref *csleft* i)
+                   (aref *plag* i) (aref *cslag* i)))
+            (t (setf (aref *glead* i) 0 (aref *gleft* i) 0 (aref *guns* i) 0))))
+    nil))
+
+(defun tia-reset-apply ()
+  "a reset strobe written on an earlier clock plants now, at this clock's start: its level
+   holds the decode from the write until the release, one clock later"
+  (dotimes (i 5)
+    (declare (type u8 i))
+    (when (> (aref *rpend* i) 0)
+      (setf (aref *rpend* i) (- (aref *rpend* i) 1))
+      (when (= (aref *rpend* i) 0)
+        (cond ((< i 2)
+               (tia-pc-plant i)
+               (setf (aref *chold* i) 0))
+              ((< i 4)
+               (let ((leading (if (> (aref *glead* i) 0) 1 0)))
+                 (declare (type u8 leading))
+                 (tia-gate-kill i)
+                 (tia-pc-plant i)
+                 (setf (aref *chold* i) 0)
+                 (when (= leading 1) (tia-pc-inject i))))
+              (t
+               (tia-gate-kill i)
+               (tia-pc-plant i)
+               (tia-pc-inject i))))))
+  nil)
+
+(defparameter *wreg* #xFF)            ; a write waiting for its commit: its register
+(defparameter *wval* 0)               ; and the byte it drives
+(defparameter *wdelay* 0)             ; and the clocks until the commit
+
 (defun tia-write (a v)
   "a TIA write: A0 to A5 name the register, so each appears at $xx00 and $xx40 of its window;
-   a strobe acts on any write, its data ignored [SPG 2.0]"
+   a strobe acts on any write, its data ignored [SPG 2.0]. The commit is on a grid fixed to
+   the register: the colour registers land on the write's own clock, their latches transparent
+   to the output mux, the playfield's two clocks later and the rest one, and a strobe's plant
+   one clock after its level rises [MISSINGNO]"
   (declare (type u16 a) (type u8 v))
   (let ((r (logand a #x3F)))
     (declare (type u8 r))
-    (when (< r +tia-regs+)
-      (let ((old (aref *tia-r* r)))
-        (declare (type u8 old))
-        (setf (aref *tia-r* r) v)
-        (cond ((= r +tia-vsync+) (tia-vsync-write v))
+    (cond ((>= r +tia-regs+) nil)
+          ((< r #x0A) (if (= r +tia-vblank+) (setq *wreg* r *wval* v *wdelay* 2)
+                        (tia-write-commit r v)))
+          ((< r #x0D) (setq *wreg* r *wval* v *wdelay* 2))   ; CTRLPF, REFP0, REFP1
+          ((< r #x10) (setq *wreg* r *wval* v *wdelay* 3))   ; PF0, PF1, PF2
+          ((< r #x15) (tia-reset-write (- r #x10) (if (< r #x12) 1 0)))
+          ((= r #x2A) (tia-write-commit r v))      ; HMOVE's SEC latches on the strobe's rise
+          (t (setq *wreg* r *wval* v *wdelay* 2))))
+  nil)
+
+(defun tia-write-apply ()
+  "the write whose commit clock is now: its register takes the byte and its own edges run"
+  (when (> *wdelay* 0)
+    (setq *wdelay* (- *wdelay* 1))
+    (when (= *wdelay* 0)
+      (tia-write-commit *wreg* *wval*)))
+  nil)
+
+(defun tia-write-commit (r v)
+  (declare (type u8 r v))
+  (let ((old (aref *tia-r* r)))
+    (declare (type u8 old))
+    (setf (aref *tia-r* r) v)
+    (cond ((= r +tia-vsync+) (tia-vsync-write v))
               ((= r +tia-vblank+) (tia-vblank-write v old))
               ((= r +tia-wsync+) (setq *wsync* 1))
-              ((= r +tia-rsync+) (setq *rsync-in* 3))
-              ((= r +tia-cxclr+) (setq *collide* 0))
-              ;; the objects' strobes: the position lands, and a player's or a missile's on the
-              ;; drawn line waits for the next line (tia-strobe)
-              ((= r #x10) (tia-strobe 0 1 *hclk*))
-              ((= r #x11) (tia-strobe 1 1 *hclk*))
-              ((= r #x12) (tia-strobe 2 0 *hclk*))
-              ((= r #x13) (tia-strobe 3 0 *hclk*))
-              ((= r #x14) (tia-strobe 4 0 *hclk*))
-              ;; the delayed copies: a GRP0 write keeps player 1's graphics for its VDEL, a
-              ;; GRP1 write keeps player 0's and the ball's (tia-grp, tia-ball-drawn)
+              ((= r +tia-rsync+) (tia-rsync))
+              ((= r +tia-cxclr+) (dotimes (i 8)
+                                   (declare (type u8 i))
+                                   (setf (aref *cx* i) 0)))
               ((= r #x1B) (setq *grp1o* (aref *tia-r* #x1C)))
               ((= r #x1C) (setq *grp0o* (aref *tia-r* #x1B)
                                *enablo* (logand (ash (aref *tia-r* #x1F) -1) 1)))
-              ((= r #x2A) (tia-hmove *hclk*))
+              ((= r #x20) (setf (aref *mhm* 0) v))
+              ((= r #x21) (setf (aref *mhm* 1) v))
+              ((= r #x22) (setf (aref *mhm* 2) v))
+              ((= r #x23) (setf (aref *mhm* 3) v))
+              ((= r #x24) (setf (aref *mhm* 4) v))
+              ((= r #x28) (when (and (= (logand old 2) 2) (= (logand v 2) 0))
+                            (tia-resmp-release 0)))
+              ((= r #x29) (when (and (= (logand old 2) 2) (= (logand v 2) 0))
+                            (tia-resmp-release 1)))
+              ((= r #x2A) (tia-hmove-strobe))
               ((= r #x2B) (dotimes (i 5)
                             (declare (type u8 i))
-                            (setf (aref *tia-r* (+ #x20 i)) 0)))
-              (t nil)))))
+                            (setf (aref *mhm* i) 0)))
+              (t nil)))
   nil)
 
 ;;; ---- power on ---------------------------------------------------------------------------------------
@@ -620,14 +928,27 @@
    power-on values; they are zeroed here, the line starts at its colour clock 0, the input
    latches start disabled and at true, and the dumped ports' capacitors start discharged
    (choices, README.md)"
-  (setq *hclk* 0 *cclk* 0 *vsync* 0 *wsync* 0 *rsync-in* 0 *collide* 0 *latch0* 1 *latch1* 1)
-  (setq *blank-end* +blank-end+ *pulse-at* #xFFFF *pulse-wrap* 0 *comb* 0 *comb-next* 0)
-  (setq *grp0o* 0 *grp1o* 0 *enablo* 0 *obl* 0)
+  (setq *hclk* 0 *hbrelease* +blank-end+ *cclk* 0 *vsync* 0 *wsync* 0 *latch0* 1 *latch1* 1)
+  (setq *grp0o* 0 *grp1o* 0 *enablo* 0)
+  (setq *marm* 0 *mjust* 0 *mrip* #xFF *mextp* #xFF *mexta* 0)
+  (setq *wreg* #xFF *wval* 0 *wdelay* 0 *rsync-in* 0)
   (dotimes (i 45) (setf (aref *tia-r* i) 0))
-  (dotimes (i 2) (setf (aref *op* i) 0 (aref *om* i) 0))
-  (dotimes (i 5) (setf (aref *arm* i) 0 (aref *kill* i) 0 (aref *pulse-n* i) 0))
+  (dotimes (i 8) (setf (aref *cx* i) 0))
+  (dotimes (i 3) (setf (aref *pf-lat* i) 0))
+  (dotimes (i 5)
+    (setf (aref *pcnt* i) 0 (aref *cph* i) 0 (aref *cpending* i) 0 (aref *chold* i) 0
+          (aref *rpend* i) 0 (aref *cdeliv* i) 0 (aref *cpre* i) 0 (aref *cwrap-clk* i) 0
+          (aref *cscan* i) 0 (aref *cslead* i) 0 (aref *csbit* i) 0
+          (aref *csleft* i) 0 (aref *cslag* i) 0
+          (aref *glead* i) 0 (aref *gleft* i) 0 (aref *guns* i) 0
+          (aref *mmore* i) 0 (aref *mhm* i) 0 (aref *mhcap* i) 0
+          (aref *subsume* i) 0 (aref *merge* i) 0
+          (aref *mergef* i) 0 (aref *mergeb* i) 0))
+  (dotimes (i 2)
+    (setf (aref *pscn* i) 0 (aref *plead* i) 0 (aref *pbit* i) 0
+          (aref *pleft* i) 0 (aref *plag* i) 0))
   (dotimes (i 4) (setf (aref *inpt-charge* i) 0))
-  (dotimes (i (* +win-w+ +win-h+)) (setf (aref *pix* i) #xFF000000))
+  (dotimes (i (* +win-w+ +win-h+)) (setf (aref *pix* i) #x000000FF))
   (read-pads)
   nil)
 

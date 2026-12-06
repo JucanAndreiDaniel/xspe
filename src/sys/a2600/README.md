@@ -13,17 +13,31 @@ stepped: the TIA's three colour clocks a cycle and the RIOT's one. The machine
 has no firmware and no services, so hle, mle and lle are the same machine
 (`machine.cmake` lists the three modes with no areas for any of them).
 
+<!-- modes -->
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--tv N` | 1 | the TV standard: 1 NTSC, 2 PAL |
+| `--difficulty N` | 0 | the console's difficulty switches: bit 0 player 0, bit 1 player 1; a bit set is pro (A) |
+| `--bw` | off: colour | the colour / black and white switch at black and white |
+| `--p0 N` | 0 | the left port's controller: 0 joystick, 1 paddles |
+| `--p1 N` | 0 | the right port's controller: 0 joystick, 1 paddles |
+| `--mapper N` | 0: the image's own size | the cartridge board when the image's size does not name it: 1 CommaVid (a 2 KiB image at the window's upper half, with 1 KiB of RAM in the lower half) |
+
 ## The areas
 
 | File | What it holds |
 |---|---|
 | `sched.lisp` | the clock: the CPU's cycles, the colour clocks, the frames and the 400-line guard, power on, reset, the virtual clock |
-| `cart.lisp` | the cartridge: a 2 KiB or a 4 KiB board, its window and its reset vector |
+| `cart.lisp` | the cartridge: a 2 KiB or a 4 KiB board, a CommaVid board, their windows and the reset vector |
 | `riot.lisp` | the 6532: its RAM, its two ports, the timer and its flags, the console switches and the joystick and paddle wiring |
 | `pal.lisp` | the TIA's palette: a colour byte to a pixel, on NTSC and on PAL |
-| `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the line drawn
-  one colour clock at a time (the playfield, the two players, the two missiles and the ball,
-  the priority encoder and the fifteen collision latches) and the input ports |
+| `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the five
+  movable objects (their position counters, their serialisers, HMOVE's motion clocks), the
+  line drawn one colour clock at a time (the playfield, the objects, the priority encoder and
+  the fifteen collision latches) and the input ports |
 | `mem.lisp` | the memory map: the 13-bit decode with its mirrors, the bus cycles, the WSYNC halt, the floating bus |
 | `loop.lisp` | the run loop: one instruction at a time, a frame at a time |
 | `main.lisp` | the binary's entry: its options, boot, a frame's run, the status and the summary |
@@ -35,6 +49,9 @@ Each fact is cited in `docs/refs.md`; the files name the key they used.
 - The clocks: the TIA divides its colour clock by three and gives it to the
   CPU, so one cycle is three colour clocks, and the line is 228 of them, 76
   cycles [SPG TIA 1A 2.D; SPG 3.1, 3.2; VCSFACTS region.md].
+- The two-phase clocks: the horizontal counter's and the five objects', with
+  the objects clocked by MOTCK only while horizontal blank is off, 160 rises a
+  line [TIAHWNOTES; VCSFACTS tia.md, section 9].
 - The decode: A12 selects the cartridge, A7 low the TIA, A9 the RIOT's RAM or
   its ports; A8, A10 and A11 are decoded by nothing, so every mirror the chips
   list comes from the decode [VCSFACTS bus.md; 2K6SPECS "Memory mirrors"].
@@ -68,20 +85,32 @@ Where no source gave a value, the model chose one, and says so:
   practice); the paddles' charge time is in proportion to the pot, its full
   scale the 380 scanlines 2K6SPECS measured [FSM; 2K6SPECS "Controllers:
   Paddles"].
-- The picture window is 160 x 228 on NTSC and 160 x 264 on PAL, the 192 or
-  228 picture lines with the same margin above and below them (no source
-  gives the lines a television shows) [VCSFACTS region.md].
+- The picture window is 160 x 228 on NTSC and 160 x 264 on PAL, of a 262 or
+  312 line frame: the window's first row is line 19 on NTSC and line 27 on
+  PAL, which leaves 19 lines above it and 15 below on NTSC, and 27 above and
+  21 below on PAL (no source gives the lines a television shows)
+  [VCSFACTS region.md].
 
 ## What is not described yet
 
 Named here so that a run says what it cannot do, and not silently:
 
 - The sound: the TIA's two channels (AUDC, AUDF, AUDV) are not modelled.
-- The strobes' finer behaviour: the copies a reset arms are not carried
-  through, a player's reset at the line's colour clock 69 lands at pixel 6
-  where the suite measured 7, and the pulses a merged motion clock puts on
-  the drawn line do not disturb the objects. The suite's `collision/` and
-  `tia-render/` cases that need them fail on this; the rest pass.
+- One of the suite's cases, a race that needs the die's decap photo to read:
+  `collision/merge-delivery-replant` measures when a motion step merged into
+  a moving object reaches that object while a reset strobe replants it,
+  and `tia-timing/hmove-strobe-line` and `tia-timing/hmove-values` measure
+  the same race on the strobe's own line. `collision/merge-delivery` passes:
+  a strobe's level grips the START decode from the write's bus cycle, so a
+  decode that wraps inside that grip is neither retimed nor delivered. The
+  rest of the suite's `collision/`, `tia-render` and `tia-timing` cases
+  pass. The suite is not a test of this repository: its ROMs stay in a local
+  cache and a run by hand of all six groups (375 ROMs, 300 frames each)
+  gives 159 cases that pass, 6 that fail and 210 with no verdict. The six
+  are the three `cartridge/ram-cv` ROMs, which pass with `--mapper 1`, and
+  the three `collision/merge-delivery-replant` ROMs (above). 132 of the
+  no-verdicts are the bankswitching boards this refuses (below); the rest
+  are ROMs whose verdict is the picture and not a byte at $80.
 - The bankswitching boards (F8, F6, F4, E0, 3F, ...): an image whose size
   names one is refused, with the name of what is needed (`cart.lisp`).
 
