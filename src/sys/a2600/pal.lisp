@@ -14,6 +14,14 @@
 ;;;; R = Y + 1.140 V, G = Y - 0.3947 U - 0.5808 V and B = Y + 2.033 U, each
 ;;;; clipped to 0 to 1 and times 255.
 ;;;;
+;;;; The display's gamma step *(unverified: no sheet that we cite names the CRT's
+;;;; exponent; 2.2 is the usual figure for a television's display)*: the picture's light
+;;;; comes from a cathode ray tube driven by a non-linear transfer, so a signal level of x
+;;;; is emitted as x to the power one over 2.2 [a choice: Ball 2003 left the gamma open,
+;;;; as [VCSFACTS tia.md, section 19.4] records]. The stage is a property of the display
+;;;; and not of the TIA, and it is applied after the conversion above, once each level is
+;;;; clipped to its range.
+;;;;
 ;;;; The 360/14 step is a choice: the delay that sets it is a potentiometer,
 ;;;; which the service manual adjusts until two bars match and a forum report
 ;;;; names those hues as 1 and 15 [VCSFACTS tia.md]. The design figure of 24
@@ -99,23 +107,60 @@
         (floor (* 3432 65536) 10000)))
 
   (defun pal-clip16 (n)
-    "a 16.16 level as a byte, clipped"
+    "a 16.16 level clipped to 0 to 1"
     (declare (type u64 n))
-    (max 0 (min 255 (floor (* n 255) +pal-one+))))
+    (max 0 (min +pal-one+ n)))
+
+  (defun pal-byte16 (n)
+    "a 16.16 level in 0 to 1 as a byte, rounded"
+    (declare (type u64 n))
+    (floor (+ (* n 255) 32768) +pal-one+))
+
+  (defun pal-sqrt16 (x)
+    "the square root of the 16.16 level X: sqrt(X) in 16.16, by the bit-by-bit method"
+    (declare (type u64 x))
+    (let ((n (* x 65536)) (bit 17179869184) (res 0) (sum 0))
+      (declare (type u64 n bit res sum))
+      (loop while (> bit n) do (setq bit (ash bit -2)))
+      (loop while (> bit 0) do
+        (setq sum (+ res bit))
+        (if (>= n sum)
+            (progn (setq n (- n sum))
+                   (setq res (+ (ash res -1) bit)))
+            (setq res (ash res -1)))
+        (setq bit (ash bit -2)))
+      res))
+
+  (defun pal-gamma16 (n)
+    "the display's gamma step on the 16.16 level N: N to the power 29/64, which is one over
+     2.2 to a part in 320 (29/64 is 0.453125 against 0.454545), built from six square roots
+     chained (ctil has no transcendental)"
+    (declare (type u64 n))
+    (let ((b (pal-sqrt16 n)) (c 0) (d 0) (e 0) (f 0) (g 0) (p 0))
+      (declare (type u64 b c d e f g p))
+      (setq c (pal-sqrt16 b) d (pal-sqrt16 c) e (pal-sqrt16 d)
+            f (pal-sqrt16 e) g (pal-sqrt16 f))
+      (setq p (ash (* c d) -16))
+      (setq p (ash (* p e) -16))
+      (setq p (ash (* p g) -16))
+      p))
 
   (defun pal-byte-value (h l pal-p)
-    "the pixel of the hue H and the luminance L, as #xRRGGBBAA"
+    "the pixel of the hue H and the luminance L, as #xRRGGBBAA: the colour decoded to the
+     display's three levels, clipped, and each put through the display's gamma"
     (declare (type u8 h l pal-p))
     (let* ((y (floor (* +pal-one+ l) 7))
            (sat (pal-sat16 h pal-p))
            (sc (pal-sincos16 (pal-angle16 h pal-p)))
            (u (ash (* sat (cdr sc)) -16))
            (v (ash (* sat (car sc)) -16))
-           (r (+ y (floor (* 1140 v) 1000)))
-           (g (- y (floor (* 3947 u) 10000) (floor (* 5808 v) 10000)))
-           (b (+ y (floor (* 2033 u) 1000))))
+           (r (pal-clip16 (+ y (floor (* 1140 v) 1000))))
+           (g (pal-clip16 (- y (floor (* 3947 u) 10000) (floor (* 5808 v) 10000))))
+           (b (pal-clip16 (+ y (floor (* 2033 u) 1000)))))
       (declare (type u64 y sat u v r g b))
-      (logior #xFF000000 (ash (pal-clip16 r) 16) (ash (pal-clip16 g) 8) (pal-clip16 b))))
+      (logior (ash (pal-byte16 (pal-gamma16 r)) 24)
+              (ash (pal-byte16 (pal-gamma16 g)) 16)
+              (ash (pal-byte16 (pal-gamma16 b)) 8) #xFF)))
 
   (defun pal-build (pal-p)
     "the 128 colour bytes' values for one region, indexed by (byte 7 1) of the byte"
