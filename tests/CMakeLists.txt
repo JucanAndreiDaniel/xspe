@@ -314,6 +314,16 @@ add_test(NAME lower_paged_c
         -P ${xspe_tests}/cmatch.cmake)
 # a host call's value dropped in a LET's last form beside NIL: the call still made (lower_dropeff)
 xspe_lower_test(dropeff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dropeff.lisp)
+# a comparison whose answer its own types already settle is folded, which keeps the
+# generated C free of the comparisons a compiler sees as always true or false; in the C,
+# the relation with the constant on the left answers the other way, so none is emitted
+add_test(NAME lower_fold_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=fold_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp"
+        "-DMATCH=\\(\\(0\\) \\? \\(\\(uint8_t\\)|\\(\\(1\\) \\? \\(\\(uint8_t\\)"
+        "-DNOMATCH=\\(\\(uint64_t\\)\\(t[0-9]+\\) < \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\);\\(\\(uint64_t\\)\\(t[0-9]+\\) >= \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\)"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_lower_test(fold ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"

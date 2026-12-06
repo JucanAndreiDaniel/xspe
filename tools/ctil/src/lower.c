@@ -1837,11 +1837,68 @@ static char *cmp2(cv a, cv b, const char *op, L form)
 	}
 }
 
+/* a comparison OP between A and B whose answer their own types already settle: 1 or 0,
+   or -1 when the comparison stands. The constant is the right operand, so the relation
+   reads as it is written; with it on the left the relation answers the other way, which
+   is cmp2's to handle, and a pair of constants is the compiler's to fold. The folded
+   answer replaces the pair, so an operand with a side effect must run first, which is
+   lw_compare's to arrange. Keeping the generated C free of the comparisons a compiler
+   sees as always true or false is the point: -Werror makes them an error. */
+static int cmp_folds(fctx *c, cv a, cv b, const char *op, L fa, L fb)
+{
+	iv ka, kb;
+	int ha = const_int(c, fa, &ka), hb = const_int(c, fb, &kb);
+	if (a.t->k != LT_INT || b.t->k != LT_INT || is_wide(a) || is_wide(b))
+		return -1;
+	if (ha || !hb)
+		return -1;
+	lt *t = a.t; /* the value's own type: the constant's type says nothing of its range */
+	if (t->k != LT_INT || t->bits < 1 || t->bits > 64)
+		return -1;
+	iv k = kb, lo, hi;
+	if (t->sgn) {
+		if (t->bits >= 64) {
+			lo = iv_from_i64(INT64_MIN);
+			hi = iv_from_i64(INT64_MAX);
+		} else {
+			int64_t m = (int64_t)1 << (t->bits - 1);
+			lo = iv_from_i64(-m);
+			hi = iv_from_i64(m - 1);
+		}
+	} else {
+		lo = iv_from_u64(0);
+		hi = t->bits >= 64 ? iv_from_u64(UINT64_MAX)
+					 : iv_from_u64((UINT64_C(1) << t->bits) - 1);
+	}
+	/* x OP k, with x in [lo, hi] */
+	int xlo = iv_cmp(lo, k), xhi = iv_cmp(hi, k);
+	if (!strcmp(op, "<"))
+		return xlo >= 0 ? 0 : xhi < 0 ? 1 : -1;
+	if (!strcmp(op, "<="))
+		return xlo > 0 ? 0 : xhi <= 0 ? 1 : -1;
+	if (!strcmp(op, ">"))
+		return xhi <= 0 ? 0 : xlo > 0 ? 1 : -1;
+	if (!strcmp(op, ">="))
+		return xhi < 0 ? 0 : xlo >= 0 ? 1 : -1;
+	if (!strcmp(op, "=="))
+		return xlo > 0 || xhi < 0 ? 0 : -1;
+	if (!strcmp(op, "/="))
+		return xlo > 0 || xhi < 0 ? 1 : -1;
+	return -1;
+}
+
+static int fold_pending(const char *e)
+{
+	/* an expression already a temporary or a literal: no side effect to keep */
+	return e && strncmp(e, "UINT64_C(", 9) && strncmp(e, "INT64_C(", 8) && strncmp(e, "t", 1);
+}
+
 static cv lw_compare(fctx *c, L form, const char *op)
 {
 	int n, i;
 	cv *v = lw_args(c, CDR(form), &n);
 	sbuf b = {0, 0, 0};
+	L fa;
 	if (n < 1)
 		ctil_error(form, "comparison needs arguments");
 	if (n == 1)
@@ -1849,12 +1906,29 @@ static cv lw_compare(fctx *c, L form, const char *op)
 	if (n > 2)
 		for (i = 1; i < n - 1; i++)
 			v[i] = materialise(c, v[i]);
-	for (i = 0; i + 1 < n; i++) {
-		if (i)
+	int first = 1;
+	for (i = 0, fa = CDR(form); i + 1 < n; i++, fa = CDR(fa)) {
+		/* the folded answer replaces the pair, so an operand's side effect runs first */
+		if (fold_pending(v[i].e))
+			v[i] = materialise(c, v[i]);
+		if (fold_pending(v[i + 1].e))
+			v[i + 1] = materialise(c, v[i + 1]);
+		int f = cmp_folds(c, v[i], v[i + 1], op, CAR(fa), CAR(CDR(fa)));
+		if (f == 0) {
+			for (int j = i + 2; j < n; j++)
+				if (fold_pending(v[j].e))
+					v[j] = materialise(c, v[j]);
+			free(b.p);
+			return CV("(0)", lt_k(LT_BOOL)); /* one settled false: the conjunction is false */
+		}
+		if (f == 1)
+			continue; /* settled true: it adds nothing to the conjunction */
+		if (!first)
 			sb_add(&b, " && ");
 		sb_add(&b, cmp2(v[i], v[i + 1], op, form));
+		first = 0;
 	}
-	return CV(fmt("(%s)", sb_take(&b)), lt_k(LT_BOOL));
+	return CV(first ? "(1)" : fmt("(%s)", sb_take(&b)), lt_k(LT_BOOL));
 }
 
 /* ---- struct access ------------------------------------------------------------ */
