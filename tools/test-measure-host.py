@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -229,6 +230,30 @@ class MeasureHostTests(unittest.TestCase):
         )
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("unknown step", p.stderr)
+
+
+class FindCCompilerTests(unittest.TestCase):
+    """#2970: the compiler comes from --cc, never from the CC environment variable."""
+
+    def test_cc_env_var_is_ignored(self):
+        with unittest.mock.patch.dict("os.environ", {"CC": "/nonexistent-xspe-cc"}), \
+                unittest.mock.patch.object(MH.shutil, "which", return_value=None) as which:
+            found, label = MH.find_c_compiler(None)
+        self.assertIsNone(found)
+        self.assertEqual(label, "unknown")
+        tried = [call.args[0] for call in which.call_args_list]
+        self.assertEqual(tried, ["clang", "cc", "gcc", "cl"])
+
+    def test_explicit_override_is_used(self):
+        proc = unittest.mock.Mock(stdout="", stderr="")
+        with unittest.mock.patch.object(
+                MH.shutil, "which",
+                side_effect=lambda name: "/custom/cc" if name == "/custom/cc" else None) as which, \
+                unittest.mock.patch.object(MH.subprocess, "run", return_value=proc):
+            found, label = MH.find_c_compiler("/custom/cc")
+        self.assertEqual(found, "/custom/cc")
+        self.assertEqual(label, "cc")
+        which.assert_called_once_with("/custom/cc")
 
 
 if __name__ == "__main__":

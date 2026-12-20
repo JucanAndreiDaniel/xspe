@@ -118,7 +118,7 @@ def detect_cpu_brand(os_kind: str) -> str:
 
 
 def find_c_compiler(override: str | None = None) -> tuple[str | None, str]:
-    candidates = [override] if override else [os.environ.get("CC"), "clang", "cc", "gcc", "cl"]
+    candidates = [override] if override else ["clang", "cc", "gcc", "cl"]
     for c in candidates:
         if not c:
             continue
