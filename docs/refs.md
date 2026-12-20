@@ -936,6 +936,38 @@ they belong to.
     `8829ae3793aaad80dc8e9b560882d4e900565de7ce7832c0ea0ceffe7fe12b08`)
   - `src/common/sdk/nvidia/inc/class/cl2080.h` (SHA-256
     `6f0c32970e6ba7e56dec28c44594b41570237bf74b1ea33ab5e8bcd139805351`)
+  - `src/common/sdk/nvidia/inc/alloc/alloc_channel.h` (SHA-256
+    `2c8469aab65859d44de580d43d1d01128cdf1752c1276c89002171cc7299576f`)
+  - `src/common/sdk/nvidia/inc/class/cl0070.h` (SHA-256
+    `6617fb96ec110b5d3cad0ecff9f1aac20fa824eb3134b3fefe5615e35c1ea01f`)
+  - `src/common/sdk/nvidia/inc/class/cl50a0.h` (SHA-256
+    `61e1b8009b320d686c537ee2d7abf73d60ac88ce15f2f48cc34620402205d93b`)
+  - `src/common/sdk/nvidia/inc/class/cl9067.h` (SHA-256
+    `d2266b0ba4b84897c4c3d1b0f5047c72a9d5247c61c5bf0bfcbb7812e0b53654`)
+  - `src/common/sdk/nvidia/inc/class/cl90f1.h` (SHA-256
+    `c1bd28c0a38f74b3e92c6a0b52b2e76bd6782ca6b112593dc69eda88913600b9`)
+  - `src/common/sdk/nvidia/inc/class/cla06c.h` (SHA-256
+    `30846382b0e34e930ce16d4ea9f31245b561509171a7df1bf1c0560a7b101053`)
+  - `src/common/sdk/nvidia/inc/class/clc361.h` (SHA-256
+    `65c33030f555713c63d3e8aba43f09738c46823bab141a9a07145ca22dc9f06b`)
+  - `src/common/sdk/nvidia/inc/class/clc461.h` (SHA-256
+    `b0bc3bad11a680f3a61b3cd98a3f84f46ffb164ff308351951dd807f1a5db047`)
+  - `src/common/sdk/nvidia/inc/class/clc561.h` (SHA-256
+    `a755fbb2c34063ca9a3bb707d5bf2481e92e28a0d3bdc7430937f5ee3dba8d43`)
+  - `src/common/sdk/nvidia/inc/class/clc661.h` (SHA-256
+    `6e9ff50400d4175448ed7348524eb2634f8536680b594989b9b08757df590393`)
+  - `src/common/sdk/nvidia/inc/class/clc56f.h` (SHA-256
+    `8b7a6d6d5d5e3538f2f3e3b975d00c4aa94bd2480008c49aefcfc2566e3f658e`)
+  - `src/common/sdk/nvidia/inc/class/clc7c0.h` (SHA-256
+    `4cc2a76fd66d9124b962adaa68ceadcf8928a2589f0e195dd1d73db260234d0c`)
+  - `src/common/sdk/nvidia/inc/class/clc9c0.h` (SHA-256
+    `abdfdcfdd2dd5e0a9c823cde3894beceebba79322dc0bbc0a82c15da81e1804a`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrla06c.h` (SHA-256
+    `b26e1dca4bc015e009b2ae2722d133009045680da2fd5f17d5f280207f25117a`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrla06f/ctrla06fgpfifo.h` (SHA-256
+    `8a174473111c3f6af2a231e2412aa94c2f9ed190e45b86026518d3ffb6671a12`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrlc36f.h` (SHA-256
+    `43c9b91089a609e76f68965d516bae20bcf7d41a2c7a9e7b744e9baa2462141`)
 
 ### GPU: AMD GCN (src/isa/gcn)
 

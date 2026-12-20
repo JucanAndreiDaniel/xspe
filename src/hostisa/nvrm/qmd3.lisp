@@ -152,6 +152,32 @@ On Ampere 0xC7C0 those bits are reserved (QMD_RESERVED11B/C) and remain 0."
        (,set32 (+ ,off 20) #xFF000000)
        24)))
 
+(defmacro nvrm-pb-emit-compute-bind-body (set32 arg-off class-id)
+  "Emit subchannel-1 compute object bind, SPA/CWD/exception/local-mem state and windows -> 84."
+  (let ((off (gensym "OFF")) (cls (gensym "CLS")) (subch (gensym "SUBCH")) (inc (gensym "INC")))
+    `(let ((,off ,arg-off)
+           (,cls ,class-id)
+           (,subch (nvrm-const "NVRM_COMPUTE_SUBCH"))
+           (,inc (nvrm-const "NV_PB_MODE_INCREMENT")))
+       (declare (type u32 ,off ,cls ,subch ,inc))
+       (,set32 ,off (nvrm-pb-header ,inc (nvrm-const "NVRM_COMP_SET_OBJECT") ,subch 1))
+       (,set32 (+ ,off 4) ,cls)
+       (,set32 (+ ,off 8) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SPA_VERSION") ,subch 1))
+       (,set32 (+ ,off 12) (nvrm-spa-version-for-class ,cls))
+       (,set32 (+ ,off 16) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_CWD_SLOT_COUNT") ,subch 1))
+       (,set32 (+ ,off 20) 1)
+       (,set32 (+ ,off 24) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SHADER_EXCEPTIONS") ,subch 1))
+       (,set32 (+ ,off 28) 0)
+       (,set32 (+ ,off 32) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SHADER_LOCAL_MEMORY_A") ,subch 2))
+       (,set32 (+ ,off 36) 0)
+       (,set32 (+ ,off 40) 0)
+       (,set32 (+ ,off 44) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SHADER_LOCAL_MEMORY_NON_THROTTLED_A") ,subch 3))
+       (,set32 (+ ,off 48) 0)
+       (,set32 (+ ,off 52) 0)
+       (,set32 (+ ,off 56) #x100)
+       (nvrm-pb-emit-compute-init-body ,set32 (+ ,off 60))
+       84)))
+
 (defmacro nvrm-pb-emit-qmd-launch-body (set32 arg-off qmd-gpu-va)
   "Emit shader cache invalidation + SEND_PCAS_A + SEND_SIGNALING_PCAS2_B -> 24."
   (let ((off (gensym "OFF")) (qva (gensym "QVA")) (subch (gensym "SUBCH")) (inc (gensym "INC")))
@@ -260,6 +286,12 @@ On Ampere 0xC7C0 those bits are reserved (QMD_RESERVED11B/C) and remain 0."
   (declare (type (simple-array u32 (*)) words) (type u32 byte-off))
   (macrolet ((w-set (o v) `(setf (aref words (ash ,o -2)) ,v)))
     (nvrm-pb-emit-compute-init-body w-set byte-off)))
+
+(defun nvrm-pb-emit-compute-bind (words byte-off class-id)
+  "Emit subchannel-1 compute object bind + init state into WORDS at BYTE-OFF -> 84 (bytes)."
+  (declare (type (simple-array u32 (*)) words) (type u32 byte-off class-id))
+  (macrolet ((w-set (o v) `(setf (aref words (ash ,o -2)) ,v)))
+    (nvrm-pb-emit-compute-bind-body w-set byte-off class-id)))
 
 (defun nvrm-pb-emit-qmd-launch (words byte-off qmd-gpu-va)
   "Emit shader cache invalidation + SEND_PCAS_A + SEND_SIGNALING_PCAS2_B into WORDS at BYTE-OFF -> 24."

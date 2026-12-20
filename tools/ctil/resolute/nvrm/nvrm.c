@@ -98,6 +98,15 @@ int32_t CTIL_N(host_nvrm_errno)(void) { return last_errno; }
 
 void CTIL_N(host_nvrm_say_errno)(int32_t e) { CTIL_N(host_write_string)(strerror(e)); }
 
+void CTIL_N(host_nvrm_fence)(void)
+{
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+    __asm__ __volatile__("mfence" ::: "memory");
+#elif defined(__GNUC__) || defined(__clang__)
+    __sync_synchronize();
+#endif
+}
+
 #if defined(__linux__)
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -201,6 +210,38 @@ uint64_t CTIL_N(host_nvrm_map_read64)(uint32_t map, uint64_t off)
     return *(volatile uint64_t *)map_at(map, off, 8);
 }
 
+static unsigned char *map_range(uint32_t map, uint64_t off, uint32_t bytes)
+{
+    static uint64_t none;
+    if (map < 1 || map > NVRM_MAPS || !maps[map - 1].p || off > maps[map - 1].size ||
+        maps[map - 1].size - off < (uint64_t)bytes) {
+        CTIL_N(trap)("a map range outside its mapping", "nvrm");
+        return (unsigned char *)&none;
+    }
+    return (unsigned char *)maps[map - 1].p + off;
+}
+
+void CTIL_N(host_nvrm_map_write_arg)(uint32_t map, uint64_t dst_off, uint32_t arg_off, uint32_t bytes)
+{
+    if (bytes == 0)
+        return;
+    memcpy(map_range(map, dst_off, bytes), arg_at(arg_off, bytes), bytes);
+}
+
+void CTIL_N(host_nvrm_map_read_arg)(uint32_t map, uint64_t src_off, uint32_t arg_off, uint32_t bytes)
+{
+    if (bytes == 0)
+        return;
+    memcpy(arg_at(arg_off, bytes), map_range(map, src_off, bytes), bytes);
+}
+
+void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes)
+{
+    if (bytes == 0)
+        return;
+    memset(map_range(map, dst_off, bytes), 0, bytes);
+}
+
 uint64_t CTIL_N(host_nvrm_now_ns)(void)
 {
     struct timespec ts;
@@ -268,6 +309,32 @@ uint64_t CTIL_N(host_nvrm_map_read64)(uint32_t map, uint64_t off)
     (void)off;
     CTIL_N(trap)("no mapping here", "nvrm");
     return 0;
+}
+
+void CTIL_N(host_nvrm_map_write_arg)(uint32_t map, uint64_t dst_off, uint32_t arg_off, uint32_t bytes)
+{
+    (void)map;
+    (void)dst_off;
+    (void)arg_off;
+    (void)bytes;
+    CTIL_N(trap)("no mapping here", "nvrm");
+}
+
+void CTIL_N(host_nvrm_map_read_arg)(uint32_t map, uint64_t src_off, uint32_t arg_off, uint32_t bytes)
+{
+    (void)map;
+    (void)src_off;
+    (void)arg_off;
+    (void)bytes;
+    CTIL_N(trap)("no mapping here", "nvrm");
+}
+
+void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes)
+{
+    (void)map;
+    (void)dst_off;
+    (void)bytes;
+    CTIL_N(trap)("no mapping here", "nvrm");
 }
 
 uint64_t CTIL_N(host_nvrm_now_ns)(void) { return 0; }

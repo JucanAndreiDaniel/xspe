@@ -47,7 +47,16 @@
 (format t "typedef struct { NvU32 subDeviceId; } NV2080_ALLOC_PARAMETERS;~%")
 (format t "typedef struct { NvU32 index; NvV32 flags; NvU64 vaSize NV_ALIGN(8); NvU64 vaStartInternal NV_ALIGN(8); NvU64 vaLimitInternal NV_ALIGN(8); NvU32 bigPageSize; NvU64 vaBase NV_ALIGN(8); NvU32 pasid; } NV_VASPACE_ALLOCATION_PARAMETERS;~%")
 (format t "typedef struct { NvU64 base NV_ALIGN(8); NvU64 size NV_ALIGN(8); NvU32 addressSpace; NvU32 cacheAttrib; } NV_MEMORY_DESC_PARAMS;~%")
-(format t "typedef struct { NvHandle hObjectError; NvHandle hObjectBuffer; NvU64 gpFifoOffset NV_ALIGN(8); NvU32 gpFifoEntries; NvU32 flags; NvHandle hContextShare; NvHandle hVASpace; NvHandle hHandleVASpace; NvHandle hUserdMemory[8]; NvU64 userdOffset[8] NV_ALIGN(8); NvU32 engineType; NvU32 cid; NvU32 subDeviceId; NvHandle hObjectEccError; NV_MEMORY_DESC_PARAMS instanceMem; NV_MEMORY_DESC_PARAMS userdMem; NV_MEMORY_DESC_PARAMS ramfcMem; NV_MEMORY_DESC_PARAMS mthdbufMem; NvHandle hPhysChannelGroup; NvU32 internalFlags; NV_MEMORY_DESC_PARAMS errorNotifierMem; NV_MEMORY_DESC_PARAMS eccErrorNotifierMem; NvU32 processId; NvU32 subProcessId; NvU32 encryptIv[3]; NvU32 decryptIv[3]; NvU32 hmacNonce[8]; NvU32 tpcConfigId; } NV_CHANNEL_ALLOC_PARAMS;~%~%")
+(format t "typedef struct { NvHandle hObjectError; NvHandle hObjectBuffer; NvU64 gpFifoOffset NV_ALIGN(8); NvU32 gpFifoEntries; NvU32 flags; NvHandle hContextShare; NvHandle hVASpace; NvHandle hHandleVASpace; NvHandle hUserdMemory[8]; NvU64 userdOffset[8] NV_ALIGN(8); NvU32 engineType; NvU32 cid; NvU32 subDeviceId; NvHandle hObjectEccError; NV_MEMORY_DESC_PARAMS instanceMem; NV_MEMORY_DESC_PARAMS userdMem; NV_MEMORY_DESC_PARAMS ramfcMem; NV_MEMORY_DESC_PARAMS mthdbufMem; NvHandle hPhysChannelGroup; NvU32 internalFlags; NV_MEMORY_DESC_PARAMS errorNotifierMem; NV_MEMORY_DESC_PARAMS eccErrorNotifierMem; NvU32 processId; NvU32 subProcessId; NvU32 encryptIv[3]; NvU32 decryptIv[3]; NvU32 hmacNonce[8]; NvU32 tpcConfigId; } NV_CHANNEL_ALLOC_PARAMS;~%")
+(format t "typedef struct { NvU32 owner; NvHandle hMemory; NvU32 type; NvU32 flags; NvU32 attr; NvU32 format; NvU32 comprCovg; NvU32 zcullCovg; NvU32 partitionStride; NvU32 width; NvU32 height; NvU64 size NV_ALIGN(8); NvU64 alignment NV_ALIGN(8); NvU64 offset NV_ALIGN(8); NvU64 limit NV_ALIGN(8); NvP64 address NV_ALIGN(8); NvU64 rangeBegin NV_ALIGN(8); NvU64 rangeEnd NV_ALIGN(8); NvU32 attr2; NvU32 ctagOffset; int32_t numaNode; } NVOS32_ALLOC_SIZE;~%")
+(format t "typedef struct { NvU32 owner; NvU32 type; NvU32 flags; NvU32 width; NvU32 height; int32_t pitch; NvU32 attr; NvU32 attr2; NvU32 format; NvU32 comprCovg; NvU32 zcullCovg; NvU64 rangeLo NV_ALIGN(8); NvU64 rangeHi NV_ALIGN(8); NvU64 size NV_ALIGN(8); NvU64 alignment NV_ALIGN(8); NvU64 offset NV_ALIGN(8); NvU64 limit NV_ALIGN(8); NvP64 address NV_ALIGN(8); NvU32 ctagOffset; NvHandle hVASpace; NvU32 internalflags; NvU32 tag; int32_t numaNode; } NV_MEMORY_ALLOCATION_PARAMS;~%")
+(format t "typedef struct { NvU64 offset NV_ALIGN(8); NvU64 limit NV_ALIGN(8); NvHandle hVASpace; } NV_MEMORY_VIRTUAL_ALLOCATION_PARAMS;~%")
+(format t "typedef struct { NvHandle hObjectError; NvHandle hObjectEccError; NvHandle hVASpace; NvU32 engineType; NvBool bIsCallingContextVgpuPlugin; NvU32 reserved; NvHandle reserved2; NvU32 internalFlags; } NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS;~%")
+(format t "typedef struct { NvHandle hVASpace; NvU32 flags; NvU32 subctxId; NvHandle reserved; } NV_CTXSHARE_ALLOCATION_PARAMETERS;~%")
+(format t "typedef struct { NvBool bEnable; NvBool bSkipSubmit; NvBool bSkipEnable; } NVA06F_CTRL_GPFIFO_SCHEDULE_PARAMS;~%")
+(format t "typedef struct { NvU32 workSubmitToken; } NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS;~%")
+(format t "typedef struct { NvU32 version; NvU32 flags; NvU32 size; NvU32 caps; } NV_GR_ALLOCATION_PARAMETERS;~%")
+(format t "typedef struct { NvBool bBar1Mapping; NvBool bPriv; } NV_HOPPER_USERMODE_A_PARAMS;~%~%")
 
 (format t "static int bad, n;~%")
 (format t "#define CHECK_EQ(lbl, a, b) do { n++; if ((uint64_t)(a) != (uint64_t)(b)) { bad++; printf(\"%s: got 0x%llx, want 0x%llx\\n\", (lbl), (unsigned long long)(a), (unsigned long long)(b)); } } while (0)~%~%")
@@ -159,7 +168,39 @@
   (chk-fields "nv_channel_alloc_params" "NV_CHANNEL_ALLOC_PARAMS"
               '(("h_object_error" "hObjectError") ("gp_fifo_offset" "gpFifoOffset")
                 ("userd_offset" "userdOffset") ("engine_type" "engineType")
-                ("instance_mem" "instanceMem") ("tpc_config_id" "tpcConfigId"))))
+                ("instance_mem" "instanceMem") ("tpc_config_id" "tpcConfigId")))
+  (chk-fields "nvos32_alloc_size" "NVOS32_ALLOC_SIZE"
+              '(("owner" "owner") ("h_memory" "hMemory") ("type" "type") ("flags" "flags")
+                ("attr" "attr") ("size" "size") ("alignment" "alignment") ("offset" "offset")
+                ("limit" "limit") ("address" "address") ("range_begin" "rangeBegin")
+                ("range_end" "rangeEnd") ("attr2" "attr2") ("ctag_offset" "ctagOffset")
+                ("numa_node" "numaNode")))
+  (chk-fields "nv_memory_allocation_params" "NV_MEMORY_ALLOCATION_PARAMS"
+              '(("owner" "owner") ("type" "type") ("flags" "flags") ("width" "width")
+                ("height" "height") ("pitch" "pitch") ("attr" "attr") ("attr2" "attr2")
+                ("format" "format") ("compr_covg" "comprCovg") ("zcull_covg" "zcullCovg")
+                ("range_lo" "rangeLo") ("range_hi" "rangeHi") ("size" "size")
+                ("alignment" "alignment") ("offset" "offset") ("limit" "limit")
+                ("address" "address") ("ctag_offset" "ctagOffset") ("h_vaspace" "hVASpace")
+                ("internal_flags" "internalflags") ("tag" "tag") ("numa_node" "numaNode")))
+  (chk-fields "nv_memory_virtual_allocation_params" "NV_MEMORY_VIRTUAL_ALLOCATION_PARAMS"
+              '(("offset" "offset") ("limit" "limit") ("h_vaspace" "hVASpace")))
+  (chk-fields "nv_channel_group_alloc_params" "NV_CHANNEL_GROUP_ALLOCATION_PARAMETERS"
+              '(("h_object_error" "hObjectError") ("h_object_ecc_error" "hObjectEccError")
+                ("h_vaspace" "hVASpace") ("engine_type" "engineType")
+                ("b_is_calling_context_vgpu_plugin" "bIsCallingContextVgpuPlugin")
+                ("reserved" "reserved") ("reserved2" "reserved2") ("internal_flags" "internalFlags")))
+  (chk-fields "nv_ctxshare_alloc_params" "NV_CTXSHARE_ALLOCATION_PARAMETERS"
+              '(("h_vaspace" "hVASpace") ("flags" "flags")
+                ("subctx_id" "subctxId") ("reserved" "reserved")))
+  (chk-fields "nva06f_ctrl_gpfifo_schedule_params" "NVA06F_CTRL_GPFIFO_SCHEDULE_PARAMS"
+              '(("b_enable" "bEnable") ("b_skip_submit" "bSkipSubmit") ("b_skip_enable" "bSkipEnable")))
+  (chk-fields "nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params" "NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN_PARAMS"
+              '(("work_submit_token" "workSubmitToken")))
+  (chk-fields "nv_gr_alloc_params" "NV_GR_ALLOCATION_PARAMETERS"
+              '(("version" "version") ("flags" "flags") ("size" "size") ("caps" "caps")))
+  (chk-fields "nv_hopper_usermode_a_params" "NV_HOPPER_USERMODE_A_PARAMS"
+              '(("b_bar1_mapping" "bBar1Mapping") ("b_priv" "bPriv"))))
 
 (format t "    CHECK_EQ(\"sizeof(nv_ioctl_card_info_t[32])\", sizeof(nv_ioctl_card_info_t[32]), ~DULL);~%"
         (second (kmd-struct "nv_ioctl_card_info_table")))

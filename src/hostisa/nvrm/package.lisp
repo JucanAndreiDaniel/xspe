@@ -11,7 +11,7 @@
     #:nvrm-linux-const #:nvrm-linux-const-value
     #:nvrm-sizeof #:nvrm-off #:nvrm-put #:nvrm-get
     ;; Architecture, SM, compute class and SPA/SASS helpers
-    #:nvrm-arch-sm-code #:nvrm-compute-class-for-sm
+    #:nvrm-arch-sm-code #:nvrm-compute-class-for-sm #:nvrm-usermode-class-for-sm
     #:nvrm-qmd3-sass-version #:nvrm-spa-version-for-class
     #:nvrm-qmd3-round-gpr-count #:nvrm-say-sm
     ;; GPFIFO and pushbuffer encoders
@@ -25,12 +25,12 @@
     #:nvrm-qmd3-init-body #:nvrm-qmd3-set-cbuf-body #:nvrm-qmd3-set-release-body
     #:nvrm-qmd3-set-shared-body #:nvrm-qmd3-set-dependent-body
     #:nvrm-qmd3-set-dependence-counter-body #:nvrm-qmd3-set-sm-disable-ext-body
-    #:nvrm-pb-emit-compute-init-body #:nvrm-pb-emit-qmd-launch-body
+    #:nvrm-pb-emit-compute-init-body #:nvrm-pb-emit-compute-bind-body #:nvrm-pb-emit-qmd-launch-body
     #:nvrm-qmd3-init #:nvrm-qmd3-set-cbuf #:nvrm-qmd3-set-release
     #:nvrm-qmd3-set-release0 #:nvrm-qmd3-set-release1
     #:nvrm-qmd3-set-shared #:nvrm-qmd3-set-dependent
     #:nvrm-qmd3-set-dependence-counter #:nvrm-qmd3-set-sm-disable-ext
-    #:nvrm-pb-emit-compute-init #:nvrm-pb-emit-qmd-launch
+    #:nvrm-pb-emit-compute-init #:nvrm-pb-emit-compute-bind #:nvrm-pb-emit-qmd-launch
     ;; Linux /dev/nvidia* reference kernel state and defhosts
     #:*nvrm-ref-mode* #:*nvrm-ref-vendor* #:*nvrm-ref-device*
     #:*nvrm-ref-arch* #:*nvrm-ref-impl* #:*nvrm-ref-rev* #:*nvrm-ref-subrev*
@@ -44,6 +44,8 @@
     #:host-nvrm-map #:host-nvrm-unmap
     #:host-nvrm-map-write32 #:host-nvrm-map-write64
     #:host-nvrm-map-read32 #:host-nvrm-map-read64
+    #:host-nvrm-map-write-arg #:host-nvrm-map-read-arg #:host-nvrm-map-zero
+    #:host-nvrm-fence
     #:host-nvrm-errno #:host-nvrm-say-errno #:host-nvrm-now-ns
     ;; Linux /dev/nvidia* client state and operations
     #:nvrm-linux #:make-nvrm-linux
@@ -58,4 +60,29 @@
     #:nvrm-linux-rm-alloc #:nvrm-linux-rm-alloc-root #:nvrm-linux-rm-alloc-device
     #:nvrm-linux-rm-alloc-subdevice #:nvrm-linux-rm-alloc-vaspace
     #:nvrm-linux-rm-control #:nvrm-linux-rm-get-attached-ids
-    #:nvrm-linux-rm-get-arch-info #:nvrm-linux-rm-free))
+    #:nvrm-linux-rm-get-arch-info #:nvrm-linux-rm-free
+    ;; Linux /dev/nvidia* memory, channel, doorbell and QMD v3.00 execution
+    #:nvrm-arg-qmd3-init #:nvrm-arg-qmd3-set-cbuf
+    #:nvrm-arg-qmd3-set-release0 #:nvrm-arg-qmd3-set-release1
+    #:nvrm-arg-qmd3-set-shared #:nvrm-arg-pb-emit-compute-bind
+    #:nvrm-arg-pb-emit-compute-init #:nvrm-arg-pb-emit-qmd-launch
+    #:nvrm-arg-pb-emit-sem-release
+    #:nvrm-linux-rm-alloc-sysmem #:nvrm-linux-rm-alloc-virt-range
+    #:nvrm-linux-rm-map-memory #:nvrm-linux-rm-unmap-memory
+    #:nvrm-linux-rm-map-memory-dma #:nvrm-linux-rm-unmap-memory-dma
+    #:nvrm-linux-rm-alloc-channel-group #:nvrm-linux-rm-alloc-ctxshare
+    #:nvrm-linux-rm-alloc-channel #:nvrm-linux-rm-alloc-compute
+    #:nvrm-linux-rm-schedule-group #:nvrm-linux-rm-get-work-submit-token
+    #:nvrm-linux-rm-alloc-usermode
+    #:nvrm-linux-exec #:make-nvrm-linux-exec
+    #:nvrmx-hvaspace #:nvrmx-hvirt #:nvrmx-huserd #:nvrmx-hbuf
+    #:nvrmx-htsg #:nvrmx-hctxshare #:nvrmx-hchannel #:nvrmx-hcompute #:nvrmx-husermode
+    #:nvrmx-userd-fd #:nvrmx-userd-map #:nvrmx-userd-lin
+    #:nvrmx-buf-fd #:nvrmx-buf-map #:nvrmx-buf-lin #:nvrmx-buf-gpu-va #:nvrmx-buf-bytes
+    #:nvrmx-um-fd #:nvrmx-um-map #:nvrmx-um-lin
+    #:nvrmx-gp-entries #:nvrmx-gp-put #:nvrmx-cmd-base #:nvrmx-cmd-bytes
+    #:nvrmx-sem-off #:nvrmx-compute-class #:nvrmx-usermode-class #:nvrmx-work-token
+    #:nvrmx-fail-step #:nvrmx-last-err #:nvrmx-free-err
+    #:nvrm-linux-exec-open #:nvrm-linux-exec-submit-pb
+    #:nvrm-linux-exec-wait-u32 #:nvrm-linux-exec-wait-sem
+    #:nvrm-linux-exec-close))
