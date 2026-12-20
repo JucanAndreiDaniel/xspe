@@ -37,6 +37,15 @@ static unsigned char *arg_at(uint32_t off, uint32_t bytes)
     return arg + off;
 }
 
+static unsigned char *arg_range(uint32_t off, uint32_t bytes)
+{
+    if (off > NVRM_ARG_BYTES || bytes > NVRM_ARG_BYTES - off) {
+        CTIL_N(trap)("an argument block access past its 16384 bytes", "nvrm");
+        return NULL;
+    }
+    return arg + off;
+}
+
 void CTIL_N(host_nvrm_arg_clear)(void) { memset(arg, 0, NVRM_ARG_BYTES); }
 
 void CTIL_N(host_nvrm_arg_set8)(uint32_t off, uint8_t v) { *arg_at(off, 1) = v; }
@@ -212,34 +221,44 @@ uint64_t CTIL_N(host_nvrm_map_read64)(uint32_t map, uint64_t off)
 
 static unsigned char *map_range(uint32_t map, uint64_t off, uint32_t bytes)
 {
-    static uint64_t none;
     if (map < 1 || map > NVRM_MAPS || !maps[map - 1].p || off > maps[map - 1].size ||
         maps[map - 1].size - off < (uint64_t)bytes) {
         CTIL_N(trap)("a map range outside its mapping", "nvrm");
-        return (unsigned char *)&none;
+        return NULL;
     }
     return (unsigned char *)maps[map - 1].p + off;
 }
 
 void CTIL_N(host_nvrm_map_write_arg)(uint32_t map, uint64_t dst_off, uint32_t arg_off, uint32_t bytes)
 {
+    unsigned char *dst, *src;
     if (bytes == 0)
         return;
-    memcpy(map_range(map, dst_off, bytes), arg_at(arg_off, bytes), bytes);
+    dst = map_range(map, dst_off, bytes);
+    src = arg_range(arg_off, bytes);
+    if (dst && src)
+        memcpy(dst, src, bytes);
 }
 
 void CTIL_N(host_nvrm_map_read_arg)(uint32_t map, uint64_t src_off, uint32_t arg_off, uint32_t bytes)
 {
+    unsigned char *dst, *src;
     if (bytes == 0)
         return;
-    memcpy(arg_at(arg_off, bytes), map_range(map, src_off, bytes), bytes);
+    dst = arg_range(arg_off, bytes);
+    src = map_range(map, src_off, bytes);
+    if (dst && src)
+        memcpy(dst, src, bytes);
 }
 
 void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes)
 {
+    unsigned char *dst;
     if (bytes == 0)
         return;
-    memset(map_range(map, dst_off, bytes), 0, bytes);
+    dst = map_range(map, dst_off, bytes);
+    if (dst)
+        memset(dst, 0, bytes);
 }
 
 uint64_t CTIL_N(host_nvrm_now_ns)(void)
