@@ -31,6 +31,28 @@
     #:nvrm-qmd3-set-shared #:nvrm-qmd3-set-dependent
     #:nvrm-qmd3-set-dependence-counter #:nvrm-qmd3-set-sm-disable-ext
     #:nvrm-pb-emit-compute-init #:nvrm-pb-emit-compute-bind #:nvrm-pb-emit-qmd-launch
+    ;; Shared SM86/SM89 SASS emitters, compute kernels and evaluated ref simulator (kernels.lisp)
+    #:define-nvrm-sm89-builders
+    #:nvrm-ref-read-bits #:nvrm-ref-write-bits
+    #:nvrm-ref-exec-sm89-cta #:nvrm-ref-exec-qmd3
+    #:nvrm-arg-sm89-set-bits #:nvrm-arg-sm89-clear-insn #:nvrm-arg-sm89-set-sched #:nvrm-arg-sm89-set-guard
+    #:nvrm-arg-sm89-emit-s2r #:nvrm-arg-sm89-emit-mov-cr #:nvrm-arg-sm89-emit-mov-ir
+    #:nvrm-arg-sm89-emit-iadd3-rr #:nvrm-arg-sm89-emit-imad-rr
+    #:nvrm-arg-sm89-emit-sel-rr #:nvrm-arg-sm89-emit-imnmx-rr #:nvrm-arg-sm89-emit-prmt-rr
+    #:nvrm-arg-sm89-emit-fadd-rr #:nvrm-arg-sm89-emit-fmul-rr #:nvrm-arg-sm89-emit-ffma-rr
+    #:nvrm-arg-sm89-emit-f2i-rr #:nvrm-arg-sm89-emit-i2f-rr
+    #:nvrm-arg-sm89-emit-isetp-ir #:nvrm-arg-sm89-emit-isetp-rr #:nvrm-arg-sm89-emit-bra
+    #:nvrm-arg-sm89-emit-shf-ir #:nvrm-arg-sm89-emit-shf-rr
+    #:nvrm-arg-sm89-emit-lop3-rr #:nvrm-arg-sm89-emit-shfl-ii
+    #:nvrm-arg-sm89-emit-ldg #:nvrm-arg-sm89-emit-stg
+    #:nvrm-arg-sm89-emit-lds #:nvrm-arg-sm89-emit-sts
+    #:nvrm-arg-sm89-emit-atomg-nou #:nvrm-arg-sm89-emit-red
+    #:nvrm-arg-sm89-emit-bar #:nvrm-arg-sm89-emit-exit
+    #:nvrm-arg-sm89-build-add-tid-kernel #:nvrm-arg-sm89-build-warp-shfl-bfly-kernel
+    #:nvrm-arg-sm89-build-grid-atomg-kernel
+    #:nvrm-arg-sm89-build-shfl-xor-kernel #:nvrm-arg-sm89-build-ldg-add-kernel
+    #:nvrm-arg-sm89-build-fill-kernel
+    #:nvrm-arg-sm89-build-blit-kernel #:nvrm-arg-sm89-build-tri-kernel
     ;; Linux /dev/nvidia* reference kernel state and defhosts
     #:*nvrm-ref-mode* #:*nvrm-ref-vendor* #:*nvrm-ref-device*
     #:*nvrm-ref-arch* #:*nvrm-ref-impl* #:*nvrm-ref-rev* #:*nvrm-ref-subrev*

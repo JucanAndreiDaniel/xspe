@@ -66,8 +66,8 @@ DEFPACKAGE_RE = re.compile(r'\(\s*defpackage\s+(?::|\')?([A-Za-z0-9_.*+-]+)', re
 
 BACKEND_STEM_RE = re.compile(
     r'(?:'
-    r'(?:vk|dx12|dxil|spirv|spv|mtl|metal|i915|amdgpu|voodoo|adreno|d3dkmt|swgrv|grvx64)$'
-    r'|^(?:vk|dx12|dxil|spirv|mtl|i915|amdgpu|voodoo|adreno|d3dkmt)[_-]'
+    r'(?:vk|dx12|dxil|spirv|spv|mtl|metal|i915|amdgpu|voodoo|adreno|d3dkmt|nvrm|swgrv|grvx64)$'
+    r'|^(?:vk|dx12|dxil|spirv|mtl|i915|amdgpu|voodoo|adreno|d3dkmt|nvrm)[_-]'
     r'|^(?:present|show)(?:a8|a8mem|am|i9|sw|swgrv|vd)$'
     r')'
 )

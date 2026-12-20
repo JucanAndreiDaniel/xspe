@@ -240,6 +240,19 @@
       (check-eq "closed-ctl" (nvrml-ctl-fd n) -1)
       (check-eq "closed-dev" (nvrml-dev-fd n) -1))))
 
+;; Shared SM86/SM89 SASS kernel builders instantiated over host-nvrm-arg-{get,set}32
+(dolist (spec `((add-tid ,(nvrm-arg-sm89-build-add-tid-kernel 0) 160)
+                (warp-shfl-bfly ,(nvrm-arg-sm89-build-warp-shfl-bfly-kernel 0) 176)
+                (grid-atomg ,(nvrm-arg-sm89-build-grid-atomg-kernel 0) 432)
+                (shfl-xor ,(nvrm-arg-sm89-build-shfl-xor-kernel 0) 240)
+                (ldg-add ,(nvrm-arg-sm89-build-ldg-add-kernel 0) 208)
+                (fill ,(nvrm-arg-sm89-build-fill-kernel 0) 432)))
+  (check-eq (string-downcase (symbol-name (first spec))) (second spec) (third spec)))
+(let ((blit-sz (nvrm-arg-sm89-build-blit-kernel 0))
+      (tri-sz (nvrm-arg-sm89-build-tri-kernel 0)))
+  (check-eq "blit-nonzero" (if (and (> blit-sz 0) (= (rem blit-sz 16) 0)) 1 0) 1)
+  (check-eq "tri-nonzero" (if (and (> tri-sz 0) (= (rem tri-sz 16) 0)) 1 0) 1))
+
 (format t "nvrm_kmd: ~D rm + ~D linux structs, ~D+~D constants, QMD3 C7C0/C9C0 & ref ok~%"
         (length *nvrm-rm-structs*) (length *nvrm-linux-structs*)
         (length *nvrm-constants*) (length *nvrm-linux-constants*))

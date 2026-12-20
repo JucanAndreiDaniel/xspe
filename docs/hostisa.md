@@ -621,6 +621,7 @@ table a host in `src/hostisa/<option>/<host>.lisp`.
 | DX12, CUDA, DXIL, SPIR-V, Voodoo | their src/isa dirs (no present waits annotated yet) |
 | DRM/KMS (atomic commit, page-flip event) | `src/hostisa/gpu/i915.lisp` |
 | D3DKMT (Windows WDDM thunks, NVIDIA WDDM escapes/RM) | `src/hostisa/d3dkmt/` and `src/hostisa/gpu/d3dkmt_nv.lisp` |
+| NVRM (Linux `/dev/nvidia*` ioctls, QMD v3.00, shared SM86/SM89 kernels) | `src/hostisa/nvrm/` and `src/hostisa/gpu/nvrm.lisp` |
 | X11 (XCB, Present, MIT-SHM) | `src/hostisa/window/x11_xcb.lisp` |
 | SDL 3's window, offscreen, Android's surface control | `src/hostisa/window/{sdl3,none,android}.lisp` |
 | Windows 98's window (win_gdi: StretchBlt, PeekMessage) | `src/hostisa/window/win_gdi.lisp` (measured by `tests/hostisa/gdical.c`) |

@@ -1,0 +1,5 @@
+hostisa nvrm row ("XSPE_GPU" "nvrm") clock monotonic
+rm-ioctl: kind sync on cpu reads (device) writes nil gives nil takes nil
+submit-pb: kind issue on cpu reads nil writes (device) gives done takes nil
+wait-sem: kind wait on gpu reads nil writes nil gives nil takes done
+[exit 0]

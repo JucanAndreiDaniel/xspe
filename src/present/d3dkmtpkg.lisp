@@ -17,7 +17,7 @@
     #:present-nv-pack-color #:present-nv-pack-color16 #:present-nv-pack-mask #:present-nv-pack-mask16
     #:present-nv-pack-depth #:present-nv-pack-depth-mask
     #:present-nv-prmt-sel #:present-nv-prmt-alpha-or #:present-nv-prmt-compose
-    #:define-d3dkmt-clear-pack
+    #:define-nv-clear-pack #:define-d3dkmt-clear-pack
     #:*d3dkmt-nv-ctx* #:*d3dkmt-nv-exec* #:*d3dkmt-nv-stg* #:*d3dkmt-exec-open*
     #:*d3dkmt-nv-gpu-clears* #:*d3dkmt-nv-fallback-clears*
     #:*d3dkmt-draws* #:*d3dkmt-nv-gpu-draws* #:*d3dkmt-nv-fallback-draws*

@@ -155,9 +155,19 @@ set(XSPE_PRESENT_MTL
 set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
+# on direct Linux NVIDIA RM (XSPE_GPU=nvrm): /dev/nvidiactl + /dev/nvidia* via tools/ctil/resolute/nvrm
+# and src/hostisa/nvrm/, sharing nvcommon.lisp with d3dkmt_nv and showing pictures on vdhosts.lisp
+set(XSPE_PRESENT_NVRM
+    ${CMAKE_CURRENT_LIST_DIR}/nvrmpkg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvrmframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvrmgrv.lisp)
+set(XSPE_PRESENT_NVRM_GRV ${CMAKE_CURRENT_LIST_DIR}/nvrmgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
 elseif(XSPE_GPU STREQUAL "i915")
@@ -192,6 +202,8 @@ elseif(XSPE_GPU STREQUAL "mtl")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_MTL})
 elseif(XSPE_GPU STREQUAL "d3dkmt_nv")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_D3DKMT_NV})
+elseif(XSPE_GPU STREQUAL "nvrm")
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_NVRM})
 else()
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VK})
 endif()
@@ -212,7 +224,7 @@ endif()
 if(XSPE_GPU MATCHES "^(amdgpu|adreno)$" OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
     set(XSPE_PRESENT_GRV_FP ON)
 endif()
-if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv)$")
+if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv|nvrm)$")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
 if(XSPE_GPU MATCHES "^(adreno|i915)$")

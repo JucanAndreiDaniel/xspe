@@ -26,7 +26,7 @@ function(xspe_gpu_host_allowed gpu machine_gpus guests ok_var)
     set(ok ON)
     if(NOT machine_gpus STREQUAL "")
         # Under XSPE_GPU=auto, only pick a GPU host the machine explicitly declares in XSPE_MACHINE_GPUS
-        # (do not auto-expand vk -> amdgpu/i915/adreno/d3dkmt_nv for machines whose glue is Vulkan-only, e.g. gc/wii/ctr),
+        # (do not auto-expand vk -> amdgpu/i915/adreno/d3dkmt_nv/nvrm for machines whose glue is Vulkan-only, e.g. gc/wii/ctr),
         # but adreno wherever it declares sw: the Adreno's presenter is the CPU's with a copy by its 2D engine
         if(NOT gpu IN_LIST machine_gpus AND NOT (gpu STREQUAL "adreno" AND "sw" IN_LIST machine_gpus))
             set(ok OFF)

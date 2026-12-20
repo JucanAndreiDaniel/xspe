@@ -207,6 +207,7 @@
 (defvar *nvrm-ref-buf-map* 0)
 (defvar *nvrm-ref-buf-va* 0)
 (defvar *nvrm-ref-gp-put* 0)
+(defvar *nvrm-ref-gp-get* 0)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun nvrm-ref-get (off bytes)
@@ -248,7 +249,8 @@
         *nvrm-ref-next-gpu-va* #x200000000
         *nvrm-ref-buf-map* 0
         *nvrm-ref-buf-va* 0
-        *nvrm-ref-gp-put* 0)
+        *nvrm-ref-gp-put* 0
+        *nvrm-ref-gp-get* 0)
   nil)
 
 (defun nvrm-ref-open (path n)
@@ -275,30 +277,82 @@
   (dotimes (i 4)
     (setf (aref vec (+ off i)) (ldb (byte 8 (* 8 i)) v))))
 
+(defun nvrm-ref-gpu-read-u32 (va)
+  (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
+    (if (and buf (/= *nvrm-ref-buf-va* 0))
+        (let ((off (- va *nvrm-ref-buf-va*)))
+          (if (and (>= off 0) (<= (+ off 4) (length buf)))
+              (nvrm-ref-vec-get32 buf off)
+              0))
+        0)))
+
+(defun nvrm-ref-gpu-write-u32 (va v)
+  (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
+    (when (and buf (/= *nvrm-ref-buf-va* 0))
+      (let ((off (- va *nvrm-ref-buf-va*)))
+        (when (and (>= off 0) (<= (+ off 4) (length buf)))
+          (nvrm-ref-vec-set32 buf off v)))))
+  nil)
+
 (defun nvrm-ref-fire-doorbell ()
   (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
-    (when (and buf (/= *nvrm-ref-buf-va* 0) (> *nvrm-ref-gp-put* 0))
-      (let* ((slot (logand (1- *nvrm-ref-gp-put*) #x3FF))
-             (goff (* slot 8))
-             (glo (nvrm-ref-vec-get32 buf goff))
-             (ghi (nvrm-ref-vec-get32 buf (+ goff 4)))
-             (pb-va (logior (logand glo #xFFFFFFFC)
-                            (ash (logand ghi #xFF) 32)))
-             (pb-bytes (* (logand (ash ghi -10) #x1FFFFF) 4))
-             (pb-off (- pb-va *nvrm-ref-buf-va*))
-             (pos 0))
-        (when (and (>= pb-off 0) (<= (+ pb-off pb-bytes) (length buf)))
-          (loop while (<= (+ pos 20) pb-bytes) do
-            (if (= (nvrm-ref-vec-get32 buf (+ pb-off pos)) #x20040004)
-                (let* ((shi (nvrm-ref-vec-get32 buf (+ pb-off pos 4)))
-                       (slo (nvrm-ref-vec-get32 buf (+ pb-off pos 8)))
-                       (pay (nvrm-ref-vec-get32 buf (+ pb-off pos 12)))
-                       (sva (logior (ash shi 32) slo))
-                       (soff (- sva *nvrm-ref-buf-va*)))
-                  (when (and (>= soff 0) (<= (+ soff 4) (length buf)))
-                    (nvrm-ref-vec-set32 buf soff pay))
-                  (incf pos 20))
-                (incf pos 4))))))))
+    (when (and buf (/= *nvrm-ref-buf-va* 0))
+      (loop while (/= *nvrm-ref-gp-get* *nvrm-ref-gp-put*) do
+        (let* ((slot (logand *nvrm-ref-gp-get* #x3FF))
+               (goff (* slot 8))
+               (glo (nvrm-ref-vec-get32 buf goff))
+               (ghi (nvrm-ref-vec-get32 buf (+ goff 4)))
+               (pb-va (logior (logand glo #xFFFFFFFC)
+                              (ash (logand ghi #xFF) 32)))
+               (pb-dwords (logand (ash ghi -10) #x1FFFFF))
+               (idx 0)
+               (i2m-len 0) (i2m-out-hi 0) (i2m-out-lo 0) (i2m-armed nil)
+               (qmd-va 0))
+          (setq *nvrm-ref-gp-get* (mod (1+ slot) 1024))
+          (loop while (< idx pb-dwords) do
+            (let ((hdr (nvrm-ref-gpu-read-u32 (+ pb-va (* idx 4)))))
+              (if (= hdr 0)
+                  (incf idx)
+                  (let ((mode (ldb (byte 3 29) hdr))
+                        (cnt (ldb (byte 13 16) hdr))
+                        (subch (ldb (byte 3 13) hdr))
+                        (meth (ash (ldb (byte 12 0) hdr) 2)))
+                    (incf idx)
+                    (when (or (= cnt 0) (> (+ idx cnt) pb-dwords))
+                      (return))
+                    (cond
+                      ((and (= subch 0) (= meth +nvrm-nvc56f-non-stall-intr+))
+                       nil)
+                      ((and (= subch 0) (= meth (nvrm-const "NVC56F_SEMAPHOREA")) (>= cnt 4))
+                       (let* ((hi (nvrm-ref-gpu-read-u32 (+ pb-va (* idx 4))))
+                              (lo (nvrm-ref-gpu-read-u32 (+ pb-va (* (1+ idx) 4))))
+                              (pay (nvrm-ref-gpu-read-u32 (+ pb-va (* (+ idx 2) 4))))
+                              (op (nvrm-ref-gpu-read-u32 (+ pb-va (* (+ idx 3) 4))))
+                              (addr (logior (ash hi 32) lo)))
+                         (when (= (logand op #x3) 2)
+                           (nvrm-ref-gpu-write-u32 addr pay))))
+                      ((= subch (nvrm-const "NVRM_COMPUTE_SUBCH"))
+                       (dotimes (k cnt)
+                         (let* ((m (+ meth (if (= mode 1) (* k 4) 0)))
+                                (w (nvrm-ref-gpu-read-u32 (+ pb-va (* (+ idx k) 4)))))
+                           (cond
+                             ((= m (nvrm-const "NVRM_LINE_LENGTH_IN")) (setq i2m-len w))
+                             ((= m (nvrm-const "NVRM_OFFSET_OUT_UPPER")) (setq i2m-out-hi w))
+                             ((= m (nvrm-const "NVRM_OFFSET_OUT")) (setq i2m-out-lo w))
+                             ((= m (nvrm-const "NVRM_LAUNCH_DMA")) (setq i2m-armed t))
+                             ((and i2m-armed (= m (nvrm-const "NVRM_LOAD_INLINE_DATA")) (>= i2m-len 4))
+                              (let ((dst (logior (ash i2m-out-hi 32) i2m-out-lo)))
+                                (nvrm-ref-gpu-write-u32 (+ dst (* k 4)) w)))
+                             ((= m (nvrm-const "NVRM_SEND_PCAS_A"))
+                              (setq qmd-va (ash w 8)))
+                             ((and (= m (nvrm-const "NVRM_SEND_SIGNALING_PCAS2_B")) (/= qmd-va 0))
+                              (let ((act (logand w #xF)))
+                                (when (or (= act (nvrm-const "NVRM_PCAS2_SCHEDULE"))
+                                          (= act (nvrm-const "NVRM_PCAS2_INVALIDATE_COPY_SCHEDULE"))
+                                          (= act (nvrm-const "NVRM_PCAS2_PREFETCH_SCHEDULE"))
+                                          (= act (nvrm-const "NVRM_PCAS2_INVALIDATE_PREFETCH_COPY_SCHEDULE")))
+                                  (nvrm-ref-exec-qmd3 #'nvrm-ref-gpu-read-u32 #'nvrm-ref-gpu-write-u32 qmd-va)))))))))
+                    (incf idx cnt))))))))))
 
 (defun nvrm-ref-ioctl (fd request)
   (declare (ignore fd))
@@ -442,7 +496,10 @@
         id)))
 (defhost host-nvrm-unmap ((map u32)) nil
   (setq *nvrm-ref-maps* (remove map *nvrm-ref-maps* :key #'car :test #'=))
-  (when (= map *nvrm-ref-buf-map*) (setq *nvrm-ref-buf-map* 0))
+  (when (= map *nvrm-ref-buf-map*)
+    (setq *nvrm-ref-buf-map* 0
+          *nvrm-ref-gp-put* 0
+          *nvrm-ref-gp-get* 0))
   nil)
 (defhost host-nvrm-map-write32 ((map u32) (off u64) (v u32)) nil
   (let ((b (cdr (assoc map *nvrm-ref-maps* :test #'=))))
@@ -806,6 +863,8 @@
   "Emit a 5-dword NVC56F_SEMAPHOREA..D WFI release packet in the argument block at ARG-OFF -> 20."
   (declare (type u32 arg-off payload) (type u64 gpu-va))
   (nvrm-pb-emit-sem-release-body host-nvrm-arg-set32 arg-off gpu-va payload))
+
+(define-nvrm-sm89-builders nvrm-arg-sm89 host-nvrm-arg-get32 host-nvrm-arg-set32)
 
 ;;; ---- Linux RM memory, VA, channel, TSG, usermode and compute wrappers -------------------------------
 

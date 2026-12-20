@@ -1,0 +1,4 @@
+present: nvrm: device 10DE:2489 (sm86) compute C7C0 vram 8192 MiB ready
+present: nvrm: gpu on, compute on, clears 0 (gpu 0, fallback 0), dispatches 1, draws skipped 0, frames 0
+nvrm_present_grv: PASS
+[exit 0]

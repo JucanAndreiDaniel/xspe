@@ -968,6 +968,13 @@ else()
 endif()
 xspe_switch(gpu-d3dkmt-nv VAR XSPE_GPU_D3DKMT_NV
     DOC "the GPU host is direct proprietary NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): tools/ctil/resolute/{d3dkmt,d3dkmt_nv} and src/hostisa/d3dkmt")
+if(XSPE_GPU STREQUAL "nvrm")
+    set(XSPE_GPU_NVRM ON)
+else()
+    set(XSPE_GPU_NVRM OFF)
+endif()
+xspe_switch(gpu-nvrm VAR XSPE_GPU_NVRM
+    DOC "the GPU host is direct Linux NVIDIA RM (XSPE_GPU=nvrm): tools/ctil/resolute/nvrm and src/hostisa/nvrm")
 xspe_switch(vd-hybrid VAR XSPE_VOODOO_HYBRID DEFAULT ON
     DOC "on the Voodoo: what the card cannot do, or does at a higher cost, goes to the CPU host (HYBRID, docs/gfx.md); off: FULL, only the card draws, the rest refused by name and counted")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK
@@ -1056,7 +1063,7 @@ endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native builds,
 # respecting the GPU host's window compatibility (Metal requires sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
 set(xspe_gpu_wayland_ok OFF)
-if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|sw)$")
+if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     set(xspe_gpu_wayland_ok ON)
 endif()
 # On Linux, probe whether Wayland is installed (libwayland-client, never linked since wayland_raw speaks the wire
@@ -1139,14 +1146,14 @@ endif()
 # wayland_raw shows a picture in memory alone: no WSI (VK_KHR_wayland_surface wants libwayland-client's objects),
 # no linux-dmabuf yet (docs/window.md, "wayland_raw"). The raw GPU hosts and sw store their picture in its buffer
 # wayland_lease is a display of our own, as android_kms: a picture, or a raw GPU host's scanout buffers; no WSI
-if(XSPE_WINDOW_HOST_IS STREQUAL "wayland_lease" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|sw)$")
+if(XSPE_WINDOW_HOST_IS STREQUAL "wayland_lease" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     message(FATAL_ERROR "XSPE_WINDOW_HOST=wayland_lease with XSPE_GPU=${XSPE_GPU}: a leased connector has no Vulkan "
-        "surface (it is driven by atomic KMS): a raw GPU host (-DXSPE_GPU=amdgpu, i915, sw), or another window host")
+        "surface (it is driven by atomic KMS): a raw GPU host (-DXSPE_GPU=amdgpu, i915, nvrm, sw), or another window host")
 endif()
-if(XSPE_WINDOW_HOST_IS MATCHES "^wayland_raw(_iouring)?$" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|sw)$")
+if(XSPE_WINDOW_HOST_IS MATCHES "^wayland_raw(_iouring)?$" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST_IS} with XSPE_GPU=${XSPE_GPU}: ${XSPE_WINDOW_HOST_IS} has no Vulkan surface "
         "(no libwayland-client) and shows no dma-buf yet, only a picture in memory: a raw GPU host "
-        "(-DXSPE_GPU=amdgpu, i915, sw), or another window host")
+        "(-DXSPE_GPU=amdgpu, i915, nvrm, sw), or another window host")
 endif()
 foreach(xspe_wh ${XSPE_WINDOW_HOST_NAMES})
     string(TOUPPER ${xspe_wh} xspe_wh_u)
