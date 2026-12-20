@@ -13,6 +13,7 @@
   * [Host: Direct3D 12 (src/isa/dx12)](#host-direct3d-12-srcisadx12)
   * [Host: DirectX Bytecode (src/isa/dxbc)](#host-directx-bytecode-srcisadxbc)
   * [Host: Windows WDDM / D3DKMT (tools/ctil/resolute/d3dkmt, tools/ctil/resolute/d3dkmt_nv, src/hostisa/d3dkmt)](#host-windows-wddm--d3dkmt-toolsctilresoluted3dkmt-toolsctilresoluted3dkmt_nv-srchostisad3dkmt)
+  * [Host: NVIDIA RM / Linux /dev/nvidia* (src/hostisa/nvrm, tools/ctil/resolute/nvrm)](#host-nvidia-rm--linux-devnvidia-srchostisanvrm-toolsctilresolutenvrm)
   * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
   * [GPU: Qualcomm Adreno (src/isa/adreno)](#gpu-qualcomm-adreno-srcisaadreno)
   * [GPU: Intel i915 (src/isa/i915)](#gpu-intel-i915-srcisai915)
@@ -478,7 +479,11 @@ they belong to.
   `classes/compute/clc7c0qmd.h`: the launch descriptor version 3.0
   (NVC7C0_QMDV03_00_), in src/dev/gpu/nvgpu/gen/qmd3.lisp (tools/isagen/mx.lisp
   `--qmd --model ga10f`); `classes/host/clc76f.h` (AMPERE_CHANNEL_GPFIFO_B):
-  the GPFIFO class number 0xC76F that the model names.
+  the GPFIFO class number 0xC76F that the model names. For shared host
+  NVRM QMD v3.00 builders (`src/hostisa/nvrm/qmd3.lisp`):
+  `classes/compute/clc7c0qmd.h` (`NVC7C0_QMDV03_00_`, Ampere `0xC7C0`),
+  `classes/compute/clc9c0.h` (`ADA_COMPUTE_A`, `0xC9C0`), and
+  `classes/compute/clc9c0qmd.h` (`NVC9C0_QMDV03_00_`, Ada `0xC9C0`).
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
   OE4T keeps it, https://github.com/OE4T/linux-nvgpu, commit
   `7fbefcbf4b39643ab414454e6e4154865b333757` (tag `l4t/l4t-r32.7.6`,
@@ -901,6 +906,36 @@ they belong to.
   `0x0500xxxx`), and RM parameter blocks (`src/common/abi/src/wddm.rs`,
   `src/common/abi/src/lib.rs`, `tools/live_wire_probe/src/main.rs`):
   `src/hostisa/d3dkmt/` and `tools/ctil/resolute/{d3dkmt,d3dkmt_nv}/`.
+
+### Host: NVIDIA RM / Linux /dev/nvidia* (src/hostisa/nvrm, tools/ctil/resolute/nvrm)
+
+- **[NVRM-ABI]** NVIDIA. *open-gpu-kernel-modules*,
+  https://github.com/NVIDIA/open-gpu-kernel-modules, tag `620.85.02`,
+  commit `f6913565e860631c94879f463d0f3e0a7e7da9e2`, dual MIT/GPL-2.0
+  (`SPDX-License-Identifier: MIT` on every header cited below; no
+  GPL-2.0-only code ported). Linux `/dev/nvidiactl` and `/dev/nvidia*`
+  ioctl escape numbers, `_IOWR('F', nr, T)` wire structs, RM object
+  classes, control command IDs, and `ctrl2080mc.h` architecture IDs
+  used in `src/hostisa/nvrm/` and `tools/ctil/resolute/nvrm/`:
+  - `kernel-open/common/inc/nv-ioctl-numbers.h` (SHA-256
+    `ac3392867047e528019e573a3ab905096c4158f783cf3d2a2a93f8394b8d883f`)
+  - `kernel-open/common/inc/nv-ioctl.h` (SHA-256
+    `c2aa6dad513c8dd1ae9bd412b649ccf1928c45dccf32adbbce8a3bed28420f48`)
+  - `src/nvidia/arch/nvalloc/unix/include/nv_escape.h` (SHA-256
+    `51da358aac86eba22c9ca9db137cd2b41e36f433b9848f99dbc1ce744f5115e7`)
+  - `src/nvidia/arch/nvalloc/unix/include/nv-unix-nvos-params-wrappers.h`
+    (SHA-256
+    `d3ff263781baae28ade28d5fd7a9f69d2019e8f4ca7bfb5675fa280be77792e5`)
+  - `src/common/sdk/nvidia/inc/nvos.h` (SHA-256
+    `17b397b1c8b40b6c47756ab8b529ba3bc8510f8a3e667bfd641a8ea11ea3e7d2`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrl2080/ctrl2080mc.h` (SHA-256
+    `553938b8287c2d1303f1bd5c89d08647c4d3f68c9e1b6a9fbd53407e97bd6ffb`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrl0000/ctrl0000gpu.h` (SHA-256
+    `af306168bc3f575c02b499e66a7631d8881d2cee897c680e15ea54cddf2ad6db`)
+  - `src/common/sdk/nvidia/inc/class/cl0080.h` (SHA-256
+    `8829ae3793aaad80dc8e9b560882d4e900565de7ce7832c0ea0ceffe7fe12b08`)
+  - `src/common/sdk/nvidia/inc/class/cl2080.h` (SHA-256
+    `6f0c32970e6ba7e56dec28c44594b41570237bf74b1ea33ab5e8bcd139805351`)
 
 ### GPU: AMD GCN (src/isa/gcn)
 

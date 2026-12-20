@@ -1,0 +1,61 @@
+;;;; package.lisp - HOSTISA.NVRM: OS-independent NVIDIA RM ABI, QMD v3.00 and Linux /dev/nvidia* interface.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(defpackage :hostisa.nvrm
+  (:use :cl :core)
+  (:export
+    ;; Shared RM and Linux wire struct/constant registries and accessors
+    #:*nvrm-rm-structs* #:*nvrm-linux-structs*
+    #:*nvrm-constants* #:*nvrm-linux-constants*
+    #:nvrm-const #:nvrm-const-value
+    #:nvrm-linux-const #:nvrm-linux-const-value
+    #:nvrm-sizeof #:nvrm-off #:nvrm-put #:nvrm-get
+    ;; Architecture, SM, compute class and SPA/SASS helpers
+    #:nvrm-arch-sm-code #:nvrm-compute-class-for-sm
+    #:nvrm-qmd3-sass-version #:nvrm-spa-version-for-class
+    #:nvrm-qmd3-round-gpr-count #:nvrm-say-sm
+    ;; GPFIFO and pushbuffer encoders
+    #:+nvrm-nvc56f-non-stall-intr+
+    #:nvrm-gpfifo-encode #:nvrm-pb-header
+    #:nvrm-set-bits-body
+    #:nvrm-pb-emit-sem-release-body #:nvrm-pb-emit-non-stall-intr-body #:nvrm-pb-emit-i2m-body
+    #:nvrm-pb-emit-sem-release #:nvrm-pb-emit-non-stall-intr #:nvrm-pb-emit-i2m
+    ;; QMD v3.00 builders (Ampere 0xC7C0 sm86 and Ada 0xC9C0 sm89)
+    #:nvrm-words-set-bits #:nvrm-words-get-bits
+    #:nvrm-qmd3-init-body #:nvrm-qmd3-set-cbuf-body #:nvrm-qmd3-set-release-body
+    #:nvrm-qmd3-set-shared-body #:nvrm-qmd3-set-dependent-body
+    #:nvrm-qmd3-set-dependence-counter-body #:nvrm-qmd3-set-sm-disable-ext-body
+    #:nvrm-pb-emit-compute-init-body #:nvrm-pb-emit-qmd-launch-body
+    #:nvrm-qmd3-init #:nvrm-qmd3-set-cbuf #:nvrm-qmd3-set-release
+    #:nvrm-qmd3-set-release0 #:nvrm-qmd3-set-release1
+    #:nvrm-qmd3-set-shared #:nvrm-qmd3-set-dependent
+    #:nvrm-qmd3-set-dependence-counter #:nvrm-qmd3-set-sm-disable-ext
+    #:nvrm-pb-emit-compute-init #:nvrm-pb-emit-qmd-launch
+    ;; Linux /dev/nvidia* reference kernel state and defhosts
+    #:*nvrm-ref-mode* #:*nvrm-ref-vendor* #:*nvrm-ref-device*
+    #:*nvrm-ref-arch* #:*nvrm-ref-impl* #:*nvrm-ref-rev* #:*nvrm-ref-subrev*
+    #:*nvrm-ref-version* #:*nvrm-ref-gpu-id* #:*nvrm-ref-fb-size*
+    #:*nvrm-ref-objects* #:nvrm-ref-enable
+    #:host-nvrm-open #:host-nvrm-close #:host-nvrm-ioctl
+    #:host-nvrm-arg-clear #:host-nvrm-arg-set8 #:host-nvrm-arg-set16
+    #:host-nvrm-arg-set32 #:host-nvrm-arg-set64
+    #:host-nvrm-arg-get8 #:host-nvrm-arg-get16 #:host-nvrm-arg-get32 #:host-nvrm-arg-get64
+    #:host-nvrm-arg-addr #:host-nvrm-arg-is #:host-nvrm-say-arg
+    #:host-nvrm-map #:host-nvrm-unmap
+    #:host-nvrm-map-write32 #:host-nvrm-map-write64
+    #:host-nvrm-map-read32 #:host-nvrm-map-read64
+    #:host-nvrm-errno #:host-nvrm-say-errno #:host-nvrm-now-ns
+    ;; Linux /dev/nvidia* client state and operations
+    #:nvrm-linux #:make-nvrm-linux
+    #:nvrml-ctl-fd #:nvrml-dev-fd #:nvrml-minor
+    #:nvrml-pci-domain #:nvrml-pci-bus #:nvrml-pci-slot #:nvrml-pci-func
+    #:nvrml-vendor-id #:nvrml-device-id #:nvrml-gpu-id #:nvrml-fb-size #:nvrml-ver-reply
+    #:nvrml-rm-client #:nvrml-hdevice #:nvrml-hsubdevice
+    #:nvrml-arch-id #:nvrml-impl-id #:nvrml-rev-id #:nvrml-subrev-id
+    #:nvrml-sm #:nvrml-compute-class
+    #:nvrm-linux-open-ctl #:nvrm-linux-check-version #:nvrm-linux-query-card-info
+    #:nvrm-linux-open-dev #:nvrm-linux-open #:nvrm-linux-close
+    #:nvrm-linux-rm-alloc #:nvrm-linux-rm-alloc-root #:nvrm-linux-rm-alloc-device
+    #:nvrm-linux-rm-alloc-subdevice #:nvrm-linux-rm-alloc-vaspace
+    #:nvrm-linux-rm-control #:nvrm-linux-rm-get-attached-ids
+    #:nvrm-linux-rm-get-arch-info #:nvrm-linux-rm-free))
