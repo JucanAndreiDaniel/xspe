@@ -68,47 +68,78 @@ enum {
 #define GRVK_ATOMIC_OR 2u
 #define KN_TRAP_BIT UINT32_C(0x80000000) /* of the counter word: an iteration failed a check (gpudisp.c) */
 
-/* the entry NAME of kernplan, or NULL in a ctil built without it (ctil1, ctil2); the names asked are few */
-static const struct ctil_engine_entry *kern_entry(const char *name)
+/* the entry NAME of registered kernel engine ENG (NULL defaults to "KERNPLAN"), or NULL in a ctil built
+ * without it (ctil1, ctil2); the (engine, entry) pairs asked are few */
+static const struct ctil_engine_entry *kern_entry_on(const char *eng, const char *name)
 {
-	static const char *seen[64];
-	static const struct ctil_engine_entry *found[64];
+	static const char *seen_eng[128];
+	static const char *seen_name[128];
+	static const struct ctil_engine_entry *found[128];
 	static int nseen;
 	int i, k;
+	if (!eng)
+		eng = "KERNPLAN";
 	for (i = 0; i < nseen; i++)
-		if (seen[i] == name || !strcmp(seen[i], name))
+		if ((seen_eng[i] == eng || !strcmp(seen_eng[i], eng)) &&
+		    (seen_name[i] == name || !strcmp(seen_name[i], name)))
 			return found[i];
 	for (i = 0; ctil_engines[i]; i++)
-		if (!strcmp(ctil_engines[i]->name, "KERNPLAN"))
+		if (!strcmp(ctil_engines[i]->name, eng))
 			for (k = 0; k < ctil_engines[i]->n; k++)
 				if (!strcmp(ctil_engines[i]->entries[k].name, name)) {
-					if (nseen < 64)
-						seen[nseen] = name, found[nseen++] = &ctil_engines[i]->entries[k];
+					if (nseen < 128) {
+						seen_eng[nseen] = ctil_engines[i]->name;
+						seen_name[nseen] = name;
+						found[nseen++] = &ctil_engines[i]->entries[k];
+					}
 					return &ctil_engines[i]->entries[k];
 				}
 	return NULL;
 }
 
-static uint64_t kern_call(const char *name, const uint64_t *a)
+static uint64_t kern_call_on(const char *eng, const char *name, const uint64_t *a)
 {
-	const struct ctil_engine_entry *e = kern_entry(name);
+	const struct ctil_engine_entry *e = kern_entry_on(eng, name);
 	if (!e)
-		ctil_error(ABSENT, "the kernplan engine has no entry %s", name);
+		ctil_error(ABSENT, "kernel engine %s has no entry %s", eng ? eng : "KERNPLAN", name);
 	return e->call(a);
 }
 
-static uint32_t kern_q(const char *name, uint64_t a0, uint64_t a1)
+static uint32_t kern_q_on(const char *eng, const char *name, uint64_t a0, uint64_t a1)
 {
 	uint64_t a[8];
 	a[0] = a0, a[1] = a1, a[2] = a[3] = a[4] = a[5] = a[6] = a[7] = 0;
-	return (uint32_t)kern_call(name, a);
+	return (uint32_t)kern_call_on(eng, name, a);
 }
 
-static void kern_target_name(uint32_t tid, char *buf, size_t cap)
+typedef struct {
+	const char *eng;
+	uint32_t local_tid;
+} kern_target_ref;
+
+/* enumerate all registered engines exposing KERN-RESET + KERN-TARGET-COUNT in ctil_engines[] order */
+static uint32_t kern_collect_targets(kern_target_ref *out, uint32_t cap)
+{
+	uint32_t nt = 0, i, k, cnt;
+	for (i = 0; ctil_engines[i] && nt < cap; i++) {
+		const char *ename = ctil_engines[i]->name;
+		if (!kern_entry_on(ename, "KERN-RESET") || !kern_entry_on(ename, "KERN-TARGET-COUNT"))
+			continue;
+		cnt = kern_q_on(ename, "KERN-TARGET-COUNT", 0, 0);
+		for (k = 0; k < cnt && nt < cap; k++) {
+			out[nt].eng = ename;
+			out[nt].local_tid = k;
+			nt++;
+		}
+	}
+	return nt;
+}
+
+static void kern_target_name_on(const char *eng, uint32_t local_tid, char *buf, size_t cap)
 {
 	size_t i = 0;
 	while (i + 1u < cap) {
-		uint32_t ch = kern_q("KERN-TARGET-NAME-BYTE", tid, (uint64_t)i);
+		uint32_t ch = kern_q_on(eng, "KERN-TARGET-NAME-BYTE", local_tid, (uint64_t)i);
 		if (!ch)
 			break;
 		buf[i++] = (char)ch;
@@ -160,6 +191,7 @@ typedef struct {
 } kexit;
 
 typedef struct {
+	const char *eng;     /* registered kernel engine name (e.g. "KERNPLAN", "KERNGFX9") */
 	fctx *c;             /* the function of the loop: its variables around the loop */
 	gpu_loop_info *gi;   /* the buffers and the parameters */
 	int pass;            /* 1: learn them (no buffer is final); 2: the kernel */
@@ -243,7 +275,7 @@ static uint32_t kg(kctx *k, const char *name, uint64_t a0, uint64_t a1, uint64_t
 	if (k->dry || k->failed)
 		return 0;
 	a[0] = a0, a[1] = a1, a[2] = a2, a[3] = a3, a[4] = a[5] = a[6] = a[7] = 0;
-	return (uint32_t)kern_call(name, a);
+	return (uint32_t)kern_call_on(k->eng, name, a);
 }
 
 static uint32_t kc32(kctx *k, uint32_t v) { return kg(k, "KERN-CONST", v, GRVK_TY_U32, 0, 0); }
@@ -2989,6 +3021,7 @@ static kval kn_expr(kctx *k, L form, int want, int modw)
 static void kn_init(kctx *k, fctx *c, gpu_loop_info *gi, int pass)
 {
 	memset(k, 0, sizeof *k);
+	k->eng = "KERNPLAN";
 	k->c = c;
 	k->gi = gi;
 	k->pass = pass;
@@ -3037,16 +3070,17 @@ static int kn_walk(kctx *k, L lvar, lt *it, L body)
 	return !k->failed;
 }
 
-/* kernplan compiles the graph for target TID: its blob's u32 words, or 0 (when REQUIRED, records the failure) */
-static uint32_t kn_compile_target(kctx *k, L form, uint32_t tid, int required)
+/* k->eng compiles the graph for target LOCAL_TID: its blob's u32 words, or 0 (when REQUIRED, records the failure) */
+static uint32_t kn_compile_target(kctx *k, L form, uint32_t local_tid, int required)
 {
 	/* Under --multi-target (without --gpu-plan/--gpu-cal), keep the SPIR-V workgroup SpecId 0 default
 	 * machine-independent (64); runtime gpudisp overrides SpecId 0 to the runtime device's probed wg_size. */
 	uint32_t wg = (ctil_opt.multi_target && !ctil_opt.gpu_plan) ? 64u : gpu_cal_wg_size;
-	uint32_t w = kg(k, "KERN-COMPILE-TARGET", tid, 1, wg, 0);
+	uint32_t w = kg(k, "KERN-COMPILE-TARGET", local_tid, 1, wg, 0);
 	if (!w || kg(k, "KERN-WHY", 0, 0, 0, 0)) {
 		if (required)
-			kn_fail(k, form, fmt("kernplan refused the graph (why %u, kind %u)",
+			kn_fail(k, form, fmt("%s refused the graph (why %u, kind %u)",
+					     k->eng ? k->eng : "KERNPLAN",
 					     kg(k, "KERN-WHY", 0, 0, 0, 0),
 					     kg(k, "KERN-WHY-KIND", 0, 0, 0, 0)), 0);
 		return 0;
@@ -3059,31 +3093,31 @@ static uint32_t kn_compile_target(kctx *k, L form, uint32_t tid, int required)
  * 64-bit integers), else PLNK_FLAG_NO_KERNEL and why. Nothing when neither calibrated nor --multi-target. */
 static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi)
 {
+	kern_target_ref trefs[GPU_MAX_TARGETS];
 	kctx *k;
 	int i, local = 0, written = 0;
-	uint32_t nt, t, req_tid = 0, wcnt = 0;
+	uint32_t nt, t, req_t = 0, wcnt = 0;
 	memset(gi, 0, sizeof *gi);
 	if (!plan_gpu_ok() && !ctil_opt.multi_target)
 		return;
-	if (!kern_entry("KERN-RESET") || !kern_entry("KERN-TARGET-COUNT")) {
+	nt = kern_collect_targets(trefs, GPU_MAX_TARGETS);
+	if (nt == 0) {
 		gi->flags |= PLNK_FLAG_NO_KERNEL;
 		gi->why = "this ctil has no kernplan (the third stage's has)";
 		gi->why_form = form;
 		return;
 	}
-	nt = kern_q("KERN-TARGET-COUNT", 0, 0);
-	if (nt > GPU_MAX_TARGETS)
-		nt = GPU_MAX_TARGETS;
 	for (t = 0; t < nt; t++) {
-		kern_target_name(t, gi->target_name[t], sizeof gi->target_name[t]);
-		if (kern_q("KERN-TARGET-REQUIRED", t, 0))
-			req_tid = t;
+		kern_target_name_on(trefs[t].eng, trefs[t].local_tid, gi->target_name[t], sizeof gi->target_name[t]);
+		if (kern_q_on(trefs[t].eng, "KERN-TARGET-REQUIRED", trefs[t].local_tid, 0))
+			req_t = t;
 	}
 	gi->ntargets = (int)nt;
 	k = kn_alloc(sizeof *k);
 	kn_init(k, c, gi, 1);
+	k->eng = trefs[req_t].eng;
 	if (kn_walk(k, lvar, it, body))
-		wcnt = kn_compile_target(k, form, req_tid, 1);
+		wcnt = kn_compile_target(k, form, trefs[req_t].local_tid, 1);
 	for (i = 0; i < gi->nbufs; i++) {
 		local |= gi->bufs[i].kind == KB_LOCAL;
 		written |= gi->bufs[i].write;
@@ -3100,16 +3134,17 @@ static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *g
 			gi->flags |= PLNK_FLAG_INT64;
 	}
 	{
-		uint32_t req_mp = kern_q("KERN-TARGET-MAX-PARAMS", req_tid, 0);
+		uint32_t req_mp = kern_q_on(trefs[req_t].eng, "KERN-TARGET-MAX-PARAMS", trefs[req_t].local_tid, 0);
 		gi->spill = 2 + gi->scalar_words + gi->nbufs > (int)req_mp;
 	}
 	/* Per-target keys & eligibility for calibration (--gpu-cal) and runtime passplan (--multi-target):
-	 * each target in *KERN-TARGETS* is compiled uniformly with its declared max push parameter budget. */
+	 * each target across all registered kernel engines is compiled uniformly with its declared max push
+	 * parameter budget. */
 	if (!k->failed && wcnt && (gpu_cal_nkernels > 0 || gpu_cal_nslots > 0 || ctil_opt.multi_target)) {
 		int saved_spill = gi->spill;
 		for (t = 0; t < nt; t++) {
-			uint32_t mp = kern_q("KERN-TARGET-MAX-PARAMS", t, 0);
-			int req = kern_q("KERN-TARGET-REQUIRED", t, 0) != 0;
+			uint32_t mp = kern_q_on(trefs[t].eng, "KERN-TARGET-MAX-PARAMS", trefs[t].local_tid, 0);
+			int req = kern_q_on(trefs[t].eng, "KERN-TARGET-REQUIRED", trefs[t].local_tid, 0) != 0;
 			kctx *kt;
 			uint32_t tw;
 			if (!req && gpu_cal_nslots == 0 && !ctil_opt.multi_target)
@@ -3117,7 +3152,8 @@ static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *g
 			kt = kn_alloc(sizeof *kt);
 			gi->spill = (2 + gi->scalar_words + gi->nbufs > (int)mp);
 			kn_init(kt, c, gi, 2);
-			if (kn_walk(kt, lvar, it, body) && (tw = kn_compile_target(kt, form, t, 0)) != 0) {
+			kt->eng = trefs[t].eng;
+			if (kn_walk(kt, lvar, it, body) && (tw = kn_compile_target(kt, form, trefs[t].local_tid, 0)) != 0) {
 				uint32_t *w = kn_alloc((size_t)tw * sizeof *w), j;
 				for (j = 0; j < tw; j++)
 					w[j] = kg(kt, "KERN-WORD", j, 0, 0, 0);
@@ -3135,13 +3171,14 @@ static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *g
 }
 
 /* the GPU plan (or machine-independent multi-target runtime passplan) of the independent loop FORM:
- * emits the compiled target blobs from kernplan's declarative target table, its buffers' and parameters'
- * descriptors, and either CTIL_GPU_FOR_KERNEL (when multi_target == 0) or CTIL_PASSPLAN_PICK. */
+ * emits the compiled target blobs from all registered kernel engines' declarative target tables, its buffers'
+ * and parameters' descriptors, and either CTIL_GPU_FOR_KERNEL (when multi_target == 0) or CTIL_PASSPLAN_PICK. */
 static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,
 			 const pfacts *pf, uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per,
 			 int multi_target, const char *serial_c, int base_ind, int small_plan,
 			 uint64_t cpu_small_mc, uint64_t cpu_wrk_start_mc, uint64_t cpu_wrk_per_mc, uint32_t wrk_avail)
 {
+	kern_target_ref trefs[GPU_MAX_TARGETS];
 	char *fname, *ctx, *sname;
 	uint32_t nt, t, i;
 	int needs_int64 = 0, nblobs = 0, saved_spill = gi->spill;
@@ -3152,19 +3189,18 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 		uint32_t max_params;
 	} blobs[GPU_MAX_TARGETS];
 	indep_outline(c, form, lvar, body, capt, it, &fname, &ctx, &sname);
-	nt = kern_q("KERN-TARGET-COUNT", 0, 0);
-	if (nt > GPU_MAX_TARGETS)
-		nt = GPU_MAX_TARGETS;
+	nt = kern_collect_targets(trefs, GPU_MAX_TARGETS);
 	for (t = 0; t < nt; t++) {
 		char bname[24];
-		uint32_t mp = kern_q("KERN-TARGET-MAX-PARAMS", t, 0);
-		int req = kern_q("KERN-TARGET-REQUIRED", t, 0) != 0;
+		uint32_t mp = kern_q_on(trefs[t].eng, "KERN-TARGET-MAX-PARAMS", trefs[t].local_tid, 0);
+		int req = kern_q_on(trefs[t].eng, "KERN-TARGET-REQUIRED", trefs[t].local_tid, 0) != 0;
 		kctx *kt = kn_alloc(sizeof *kt);
 		uint32_t tw = 0;
-		kern_target_name(t, bname, sizeof bname);
+		kern_target_name_on(trefs[t].eng, trefs[t].local_tid, bname, sizeof bname);
 		gi->spill = (2 + gi->scalar_words + gi->nbufs > (int)mp);
 		kn_init(kt, c, gi, 2);
-		if (!kn_walk(kt, lvar, it, body) || !(tw = kn_compile_target(kt, form, t, req))) {
+		kt->eng = trefs[t].eng;
+		if (!kn_walk(kt, lvar, it, body) || !(tw = kn_compile_target(kt, form, trefs[t].local_tid, req))) {
 			if (req)
 				ctil_error(kt->why_form != ABSENT ? kt->why_form : form,
 					   "the GPU kernel of a loop plancore planned on the GPU (%s): %s", bname,
