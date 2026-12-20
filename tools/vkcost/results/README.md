@@ -39,6 +39,7 @@ results being apart already.
 | nvidia | Ada | AD102 | NVIDIA GeForce RTX 4090 | 10de:2684:a1 | 1 | 2026-12-05 | NVIDIA 621.01 | `nvidia/ada/ad102/2684-a1/nvidia/v1` | `reference` | |
 | nvidia | Ada | AD102 | NVIDIA GeForce RTX 4090 | 10de:2684:a1 | 2 | 2026-12-07 | NVIDIA 621.01 | `nvidia/ada/ad102/2684-a1/nvidia/v2` | `reference` | `ad102` |
 | nvidia | Ada | AD104 | NVIDIA L4 | 10de:27b8:a1 | 2 | 2026-12-06 | NVIDIA 580.196.07 | `nvidia/ada/ad104/27b8-a1/nvidia/v2` | `reference` | |
+| nvidia | Ampere | GA104 | NVIDIA GeForce RTX 3060 Ti | 10de:2489:a1 | 2 | 2026-12-20 | NVIDIA 620.85.02 | `nvidia/ampere/ga104/2489-a1/nvidia/v2` | `reference` | `ga104` |
 | nvidia | Turing | TU104 | Tesla T4 | 10de:1eb8:a1 | 2 | 2026-12-06 | NVIDIA 580.196.07 | `nvidia/turing/tu104/1eb8-a1/nvidia/v2` | `reference` | |
 | qualcomm | Adreno6 | ADRENO610 | POCO M3 (Adreno 610) | 5143:6010000 | 1 | 2026-12-05 | PurpleVK public driver PurpleVK 26.3.0-devel | `qualcomm/adreno6/adreno610/sm6115/turnip/v1` | `reference` | |
 | qualcomm | Adreno6 | ADRENO610 | POCO M3 (Adreno 610) | 5143:6010000 | 2 | 2026-12-06 | PurpleVK public driver PurpleVK 26.3.0-devel | `qualcomm/adreno6/adreno610/sm6115/turnip/v2` | `missing` (completes `v1/reference`) | |

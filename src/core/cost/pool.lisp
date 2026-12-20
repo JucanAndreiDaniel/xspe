@@ -35,6 +35,10 @@
     ;; idle, clock 4.026 cycles/ns (start 78808, item 28.8, call 5.0)
     ("ZNVER2" :threads 16 :start 78808 :item 29 :call 5
      :machine "Ryzen 7 3700X, Gentoo Linux, clang 22, tools/ctil/tests/poolbench.c 2026-12-20")
+    ;; AMD Ryzen 5 3600 6-Core Processor (12 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
+    ;; clock 4.02 cycles/ns (start 107860, item 29.9, call 5.0)
+    ("ZNVER2" :threads 12 :start 107860 :item 30 :call 5
+     :machine "AMD Ryzen 5 3600 6-Core Processor, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
     ;; AMD Ryzen 5 7500F (Zen 4, 6 cores / 12 threads), Linux 6.18.60, clang 23.1.6, 2026-12-14:
     ;; idle, clock 5.20 cycles/ns (median of 3x9 runs: start 51746, item 44.3, call 6.0)
     ("ZNVER4" :threads 12 :start 51746 :item 44 :call 6

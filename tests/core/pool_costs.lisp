@@ -16,7 +16,22 @@
       (chk "1-arg SKL found" (and skl (= (getf skl :threads) 6)))
       (chk "1-arg ZNVER2 symbol found" (and z2 (= (getf z2 :threads) 16)))
       (chk "1-arg znver4 lowercase found" (and z4 (= (getf z4 :threads) 12)))
-      (chk "1-arg unknown returns nil" (null none)))
+      (chk "1-arg unknown returns nil" (null none))
+      (let ((z2-12 (pool-costs "ZNVER2" 12))
+            (z2-16 (pool-costs "ZNVER2" 16))
+            (z2-14 (pool-costs "ZNVER2" 14)))
+        (chk "2-arg committed ZNVER2 12T exact"
+             (and z2-12
+                  (= (getf z2-12 :threads) 12)
+                  (= (getf z2-12 :start) 107860)
+                  (= (getf z2-12 :item) 30)
+                  (= (getf z2-12 :call) 5)))
+        (chk "2-arg committed ZNVER2 16T exact"
+             (and z2-16
+                  (= (getf z2-16 :threads) 16)
+                  (= (getf z2-16 :start) 78808)))
+        (chk "2-arg committed ZNVER2 14T tie prefers fewer (12T)"
+             (and z2-14 (= (getf z2-14 :threads) 12)))))
 
     ;; 2. Multi-SKU (model, threads) lookup: exact match, nearest match, conservative tie-break
     (let ((*pool-costs*

@@ -647,7 +647,7 @@ Each host the build resolved (`XSPE_PLATFORM`, `XSPE_GPU`,
 `XSPE_WAIT_HOST`) loads `src/hostisa/<option>/<host>.lisp` where it
 exists; a Vulkan build also loads `src/isa/vk` and the lavapipe model.
 A build for one device sets `XSPE_HOSTISA_DEVICE` (`tensor-g4` for the
-Pixel 9): its rows `src/hostisa/<option>/<host>-<device>.lisp` load
+Pixel 9, `znver2` for a Zen 2 Linux host): its rows `src/hostisa/<option>/<host>-<device>.lisp` load
 after the host's table, and a call they declare again replaces that
 call's props (a later `DEFHOSTCMD`).
 `cmake/hostisa-kit.lisp` makes the kit's frame: the guest's (its host time

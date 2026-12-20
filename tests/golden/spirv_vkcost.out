@@ -13,7 +13,11 @@ vkQueueSubmit 8 command buffers cpu: 8985.7
 vkQueueSubmit 8 command buffers gpu (none measured): -
 an unknown command: -
 an unknown group: -
-ga104: 0 command fits
+ga104: 199 command fits, 14 groups of vkCmdDraw
+ga104 vkCmdDraw (:vertices 3 :pixels 0) gpu, trivial: 3.5
+ga104 vkCmdCopyBuffer 64 MiB device-local gpu: 311475.4
+ga104 vkCmdDispatch 1024 groups trivial gpu: 904.0
+ga104 vkQueueSubmit 8 command buffers cpu: 2430.9
 navi22: 195 command fits, 14 groups of vkCmdDraw
 navi22 vkQueueSubmit 1 command buffer cpu: 6505.5
 navi22 vkQueueSubmit 64 command buffers cpu: 56657.7

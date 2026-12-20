@@ -899,7 +899,8 @@ static const struct gpu_model gpu_models[] = {
 	    "NVIDIA GeForce RTX 3060 Ti (GA104, sm_86, warp 32) through SPIR-V, measured on "
 	    "the card (driver 620.70.06) by ucas's tests/gt1030 corpus (tests/ga104), on the "
 	    "prelude's sm86 for what the fit does not give: issue cost per SPIR-V operation "
-	    "relative to fadd", NULL, 0},
+	    "relative to fadd",
+	    "nvidia/ampere/ga104/2489-a1/nvidia/v2/reference", 0},
 	{"vangogh", "amd/rdna2", NULL, "vangogh", NULL, "tests/vangogh/results/2026-11-16/2026-11-16.md",
 	    "SPIR-V cost model vangogh, AMD Steam Deck GPU",
 	    "AMD Custom GPU 0932 of the Steam Deck (VanGogh, gfx10.3 / RDNA2) through SPIR-V, "

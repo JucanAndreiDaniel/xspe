@@ -8,6 +8,8 @@
 ;;;; inheritance and what the model does not list follow ucas's rules (model.c
 ;;;; model_new(), parse.c's model parser). Latencies: tests/ga104/results/2026-11-16/2026-11-16.md,
 ;;;; the primary tests of one operation (SM clocks a step in one warp).
+;;;; Vulkan commands: tools/vkcost/results/nvidia/ampere/ga104/2489-a1/nvidia/v2/reference/fits.csv,
+;;;; xspe's own measurements on the card (tools/vkcost/README.md, report.md above it).
 ;;;; Regenerate with cmake -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=<ucas> (target cost_gen);
 ;;;; the test cost_regen checks the committed files against a fresh run.
 ;;;;
@@ -98,3 +100,606 @@
    (:sg-shuffle (:x nil 6.88 nil nil :listed))
    (:sg-scan (:x nil 41.15 nil nil :listed))
    (:sg-deriv (:x nil 6.98 nil nil :listed))))
+
+;; Vulkan commands, measured on the card: for each command and group, the fit
+;; cost = A + B1*C1 + B2*C2 ... of tools/vkcost/fit.py in ns, for the GPU time (:gpu)
+;; and the CPU time (:cpu: the recording, or the call itself for one that records
+;; nothing). A term is (category value-ns stderr-ns), A's category :a; :resid is the
+;; worst |fit - median| / median of the group's points (core's COST-COMMAND-PRICE).
+(defvkcost ga104 "pair barrier+barrier" "copy 256KiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2295.36 73.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 717.34 2.61))))
+(defvkcost ga104 "pair barrier+barrier" "copy 256KiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2280.71 82.3)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 603.21 4.23))))
+(defvkcost ga104 "pair barrier+barrier" "copy 4KiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1078.11 7.27)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 533.01 1.91))))
+(defvkcost ga104 "pair barrier+barrier" "copy 4KiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1078.5 5)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 409.09 3.93))))
+(defvkcost ga104 "pair barrier+barrier" "copy 4MiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 21375.3 88.8)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 718.8 9.67))))
+(defvkcost ga104 "pair barrier+barrier" "copy 4MiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 21358.1 26.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 600.21 5.08))))
+(defvkcost ga104 "pair barrier+barrier" "copy 64B; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 947.58 0.133)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 526.96 2.87))))
+(defvkcost ga104 "pair barrier+barrier" "copy 64B; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 947.57 0.181)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 410.9 2.02))))
+(defvkcost ga104 "pair barrier+barrier" "idle: barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 355.18 3.18))))
+(defvkcost ga104 "pair barrier+barrier" "idle: one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 231.59 2.26))))
+(defvkcost ga104 "pair barrier+copy" "copy 256KiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2292.86 77.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 524.81 6.58))))
+(defvkcost ga104 "pair barrier+copy" "copy 4KiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1082.66 3.08)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 351.28 7.61))))
+(defvkcost ga104 "pair barrier+copy" "copy 4MiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 21359.8 12.3)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 528.93 5.56))))
+(defvkcost ga104 "pair barrier+copy" "copy 64B; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 947.51 0.172)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 346.93 3.65))))
+(defvkcost ga104 "pair clear+draw" "clear-image + barriers + pass(load) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6246.5 49.9)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 2090.36 31.1))))
+(defvkcost ga104 "pair clear+draw" "pass(dontcare) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3532.5 49.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 971.82 29))))
+(defvkcost ga104 "pair clear+draw" "pass(load op clear) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4016.75 587)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1155.2 19.2))))
+(defvkcost ga104 "pair clear+draw" "pass(load op clear), no draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 460.12 102)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1058.51 28.4))))
+(defvkcost ga104 "pair clear+draw" "pass(load) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3532.5 65.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 965.8 36.1))))
+(defvkcost ga104 "pair clear+draw" "pass(load) + vkCmdClearAttachments + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4041 583)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1237.85 19.9))))
+(defvkcost ga104 "pair copy+copy" "one call, two regions"
+  :gpu (:points 4 :resid 0.644 :terms ((:a 24.1581 10.7) (:bytes 0.00457315 0.00143)))
+  :cpu (:points 4 :resid 0.743 :terms ((:a 89.8347 31.4) (:bytes 4.45049e-05 2.83e-05))))
+(defvkcost ga104 "pair copy+copy" "two calls, disjoint"
+  :gpu (:points 4 :resid 0.644 :terms ((:a 24.158 10.7) (:bytes 0.00457191 0.00143)))
+  :cpu (:points 4 :resid 0.716 :terms ((:a 104.229 35) (:bytes 4.37217e-05 2.79e-05))))
+(defvkcost ga104 "pair dispatch+barrier" "dispatch 1 groups of 64; barrier compute->compute [medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 863.5 5.27)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 807.87 46.2))))
+(defvkcost ga104 "pair dispatch+barrier" "dispatch 1024 groups of 64; barrier compute->compute [medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1658 6.93)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 770.03 10.7))))
+(defvkcost ga104 "pair dispatch+barrier" "dispatch 16 groups of 64; barrier compute->compute [medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 867.62 5.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 772.88 51.8))))
+(defvkcost ga104 "pair dispatch+barrier" "dispatch 64 groups of 64; barrier compute->compute [medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 926.75 45.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 769.63 35.2))))
+(defvkcost ga104 "reorder copies" "copy A 256KiB; barrier; copy B 256KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3285.38 17.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 950.51 10.9))))
+(defvkcost ga104 "reorder copies" "copy A 256KiB; copy B 256KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3301.31 9.93)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 767.27 7.81))))
+(defvkcost ga104 "reorder copies" "copy A 4KiB; barrier; copy B 4KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1169.32 11.5)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 618.32 7.19))))
+(defvkcost ga104 "reorder copies" "copy A 4KiB; copy B 4KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1171.77 13)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 427.99 5.78))))
+(defvkcost ga104 "reorder copies" "copy A 4MiB; barrier; copy B 4MiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 41320.1 213)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 978.91 13.1))))
+(defvkcost ga104 "reorder copies" "copy A 4MiB; copy B 4MiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 41298.7 51.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 767.5 8.47))))
+(defvkcost ga104 "reorder copies" "copy A 64B; barrier; copy B 64B; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 946.93 2.23)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 620.32 4.37))))
+(defvkcost ga104 "reorder copies" "copy A 64B; copy B 64B; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 954.38 1.33)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 427.64 5.25))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "clear/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a -619.363 nil) (:color-attachments 1830.57 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 545.293 nil) (:color-attachments 194.807 nil))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "clear/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a -1622.67 nil) (:color-attachments 2081.07 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 546.397 nil) (:color-attachments 186.903 nil))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "dontcare/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 17.6433 nil) (:color-attachments 821.597 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 492.663 nil) (:color-attachments 121.617 nil))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "dontcare/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 35.2667 nil) (:color-attachments 2.12333 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 502.547 nil) (:color-attachments 111.333 nil))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "load/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 2.75333 nil) (:color-attachments 831.117 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 520.24 nil) (:color-attachments 106.97 nil))))
+(defvkcost ga104 "vkCmdBeginRenderPass+End" "load/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 35.1333 nil) (:color-attachments 2.24667 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 511.1 nil) (:color-attachments 108.92 nil))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "1 color rgba8 + depth d32 1024, clear/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1260.58 94.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1224.67 6.21))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "1 color rgba8 + depth d32 1024, load/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 40.53 0.262)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 915.2 28.4))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "1 color rgba8 + depth, clear/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4650.75 84.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1306.55 25.8))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "1 color rgba8 + depth, dontcare/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3509.5 53.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 986.03 19.8))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "1 color rgba8 + depth, load/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3532.5 55.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 975.72 33.2))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "clear/dontcare"
+  :gpu (:points 4 :resid 0.072 :terms ((:a -532.241 147) (:color-attachments 1717.95 97.9)))
+  :cpu (:points 4 :resid 0.004 :terms ((:a 673.025 4.47) (:color-attachments 236.6 1.95))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "clear/store"
+  :gpu (:points 4 :resid 0.040 :terms ((:a -1650.53 51.3) (:color-attachments 2111.38 46.3)))
+  :cpu (:points 4 :resid 0.015 :terms ((:a 677.809 22.9) (:color-attachments 226.039 9.94))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "dontcare/dontcare"
+  :gpu (:points 4 :resid 0.015 :terms ((:a 8.20227 19) (:color-attachments 815.895 11.3)))
+  :cpu (:points 4 :resid 0.037 :terms ((:a 640.743 36.9) (:color-attachments 141.237 15.3))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "dontcare/store"
+  :gpu (:points 4 :resid 0.011 :terms ((:a 35.2919 0.505) (:color-attachments 2.15833 0.193)))
+  :cpu (:points 4 :resid 0.013 :terms ((:a 636.327 12.8) (:color-attachments 131.849 5.29))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "load/dontcare"
+  :gpu (:points 4 :resid 0.004 :terms ((:a -2.01653 5.2) (:color-attachments 834.452 3.11)))
+  :cpu (:points 4 :resid 0.016 :terms ((:a 631.361 14.8) (:color-attachments 142.015 6.17))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "load/store"
+  :gpu (:points 4 :resid 0.001 :terms ((:a 35.815 0.0871) (:color-attachments 1.97891 0.0332)))
+  :cpu (:points 4 :resid 0.007 :terms ((:a 640.651 6.82) (:color-attachments 136.705 2.83))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "only depth d32 1024, clear/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 818.48 15.3)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 955.39 60))))
+(defvkcost ga104 "vkCmdBeginRendering+End" "only depth d32 1024, load/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 38.34 42.8)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 765.97 26.8))))
+(defvkcost ga104 "vkCmdBindDescriptorBuffersEXT+Offsets" "bind buffers + set offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 22.9 0.168))))
+(defvkcost ga104 "vkCmdBindDescriptorBuffersEXT+Offsets" "bind buffers + set offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6 0.0516)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 55.15 1.22))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "+draw"
+  :gpu (:points 4 :resid 0.000 :terms ((:a 3.5 0) (:sets 3.25 0)))
+  :cpu (:points 4 :resid 0.068 :terms ((:a 44.8354 5.25) (:sets 15.4759 2.29))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "1 set, one dynamic UBO offset, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.25 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 31.02 0.335))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "1 set, one dynamic UBO offset, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 61.28 1.29))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "alone"
+  :gpu (:points 4 :resid 0.012 :terms ((:a -0.0953331 0.0595) (:sets 3.33574 0.0358)))
+  :cpu (:points 4 :resid 0.007 :terms ((:a 23.0247 0.306) (:sets 9.56006 0.136))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "compute, 1 set, alternate [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 28.93 0.219))))
+(defvkcost ga104 "vkCmdBindDescriptorSets" "compute, 1 set, alternate, +dispatch(1) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 146.25 0.86)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 402.23 11.5))))
+(defvkcost ga104 "vkCmdBindIndexBuffer" "uint32, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 14.74 0.103))))
+(defvkcost ga104 "vkCmdBindIndexBuffer" "uint32, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 43.37 0.344))))
+(defvkcost ga104 "vkCmdBindPipeline" "compute, same pipeline again [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 41.01 1.07))))
+(defvkcost ga104 "vkCmdBindPipeline" "compute, same pipeline again, +dispatch(1) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 146.5 19.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 411.36 55.1))))
+(defvkcost ga104 "vkCmdBindPipeline" "compute, switch trivial<->medium [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 42.53 0.916))))
+(defvkcost ga104 "vkCmdBindPipeline" "compute, switch trivial<->medium, +dispatch(1) [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 193.5 19.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 435.15 51.1))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, same pipeline again [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 24.15 1.11))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, same pipeline again, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 55.08 2.63))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch shaders trivial<->medium [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 130.75 0.537)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 250.81 0.666))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 147.25 1.18)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 284.53 1.25))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch state blend off<->on [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 123.12 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 251.76 1.07))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch state blend off<->on, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 139.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 286.06 2.36))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch state depth off<->on [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 123 3.01)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 249.8 2.06))))
+(defvkcost ga104 "vkCmdBindPipeline" "graphics, switch state depth off<->on, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 139.25 1.07)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 283.28 1.96))))
+(defvkcost ga104 "vkCmdBindVertexBuffers" "1 binding, alternate buffers [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 7 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 17.31 0.34))))
+(defvkcost ga104 "vkCmdBindVertexBuffers" "1 binding, alternate buffers, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 9 0.752)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 47.18 1.25))))
+(defvkcost ga104 "vkCmdBlitImage" "rgba16f, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 20627.9 nil) (:dst-pixels 0.0179054 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 536.517 nil) (:dst-pixels 1.91243e-05 nil))))
+(defvkcost ga104 "vkCmdBlitImage" "rgba32f, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 38872.8 nil) (:dst-pixels 0.0362406 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 532.653 nil) (:dst-pixels 6.01832e-05 nil))))
+(defvkcost ga104 "vkCmdBlitImage" "rgba8, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 10858.5 nil) (:dst-pixels 0.00952562 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 538.3 nil) (:dst-pixels 1.0376e-05 nil))))
+(defvkcost ga104 "vkCmdBlitImage" "rgba8, nearest"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 13342.6 77.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 528.75 6.79))))
+(defvkcost ga104 "vkCmdBlitImage" "rgba8->rgba16f, linear"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 30419 43.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 554.11 6.59))))
+(defvkcost ga104 "vkCmdClearAttachments" "color, in pass"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 14.7578 nil) (:pixels 0.000425331 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 152.944 nil) (:pixels -3.46584e-06 nil))))
+(defvkcost ga104 "vkCmdClearAttachments" "depth, in pass"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 832.75 57.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.56 2.42))))
+(defvkcost ga104 "vkCmdClearColorImage" "color"
+  :gpu (:points 5 :resid 0.019 :terms ((:a -389.689 4.98) (:bytes 0.00220405 1.58e-05)))
+  :cpu (:points 5 :resid 0.027 :terms ((:a 357.404 4.51) (:bytes 5.62265e-07 1.54e-07))))
+(defvkcost ga104 "vkCmdClearDepthStencilImage" "depth d32 1024x1024"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 835.96 59)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 367.34 3.55))))
+(defvkcost ga104 "vkCmdCopyBuffer" "src device-local"
+  :gpu (:points 6 :resid 0.743 :terms ((:a 13.0282 4.54) (:bytes 0.00464115 0.00108)))
+  :cpu (:points 6 :resid 0.749 :terms ((:a 57.8282 15.5) (:bytes 2.99755e-06 1.93e-06))))
+(defvkcost ga104 "vkCmdCopyBuffer" "src host-visible"
+  :gpu (:points 6 :resid 0.936 :terms ((:a 13.1165 8.43) (:bytes 0.00491669 0.003)))
+  :cpu (:points 6 :resid 0.742 :terms ((:a 57.9514 15.4) (:bytes 4.71611e-06 2.69e-06))))
+(defvkcost ga104 "vkCmdCopyBufferToImage" "rgba8, src device-local"
+  :gpu (:points 6 :resid 0.279 :terms ((:a 17.7074 3.7) (:bytes 0.0198785 0.00194)))
+  :cpu (:points 6 :resid 0.081 :terms ((:a 216.829 4.35) (:bytes 7.51488e-07 1.88e-07))))
+(defvkcost ga104 "vkCmdCopyBufferToImage" "rgba8, src host-visible"
+  :gpu (:points 6 :resid 0.651 :terms ((:a 15.7655 11.7) (:bytes 0.0266724 0.00916)))
+  :cpu (:points 6 :resid 0.073 :terms ((:a 219.117 5.59) (:bytes 1.81605e-06 2.96e-07))))
+(defvkcost ga104 "vkCmdDispatch" "1 group, alone (the +dispatch baseline) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 145.75 19.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 358.02 27.1))))
+(defvkcost ga104 "vkCmdDispatch" "heavy"
+  :gpu (:points 4 :resid 0.053 :terms ((:a 207.404 10.4) (:groups-of-64 19.6497 0.547)))
+  :cpu (:points 4 :resid 0.101 :terms ((:a 348.539 17.4) (:groups-of-64 0.00857003 0.00273))))
+(defvkcost ga104 "vkCmdDispatch" "medium"
+  :gpu (:points 4 :resid 0.129 :terms ((:a 159.727 18.9) (:groups-of-64 0.737206 0.085)))
+  :cpu (:points 4 :resid 0.035 :terms ((:a 334.207 6.06) (:groups-of-64 0.00462483 0.000865))))
+(defvkcost ga104 "vkCmdDispatch" "trivial"
+  :gpu (:points 4 :resid 0.151 :terms ((:a 187.232 18.3) (:groups-of-64 0.700008 0.0701)))
+  :cpu (:points 4 :resid 0.008 :terms ((:a 359.823 1.46) (:groups-of-64 0.00505635 0.000209))))
+(defvkcost ga104 "vkCmdDispatchIndirect" "64 groups of 64 [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1522.25 1.81e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 395.03 81.5))))
+(defvkcost ga104 "vkCmdDraw" "3 vertices, 1px, alone (the +draw baseline) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 32.14 0.318))))
+(defvkcost ga104 "vkCmdDraw" "3 vertices, 1px, alone (the +draw baseline) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 32.22 0.322))))
+(defvkcost ga104 "vkCmdDraw" "heavy, blend off, depth off"
+  :gpu (:points 8 :resid 0.558 :terms ((:a 3.29223 1.09) (:vertices 0.0688929 0.0121) (:pixels 0.403557 0.0696)))
+  :cpu (:points 8 :resid 0.065 :terms ((:a 33.002 0.761) (:vertices 2.45668e-06 1.2e-06) (:pixels 6.28646e-06 1.98e-06))))
+(defvkcost ga104 "vkCmdDraw" "heavy, blend off, depth on"
+  :gpu (:points 8 :resid 0.559 :terms ((:a 3.29216 1.09) (:vertices 0.0689461 0.0122) (:pixels 0.403486 0.0696)))
+  :cpu (:points 8 :resid 0.068 :terms ((:a 32.8901 0.713) (:vertices 3.13429e-06 1.14e-06) (:pixels 7.06968e-06 1.86e-06))))
+(defvkcost ga104 "vkCmdDraw" "heavy, blend on, depth off"
+  :gpu (:points 8 :resid 0.558 :terms ((:a 3.29156 1.09) (:vertices 0.0691863 0.0122) (:pixels 0.403373 0.0696)))
+  :cpu (:points 8 :resid 0.063 :terms ((:a 33.1166 0.742) (:vertices 2.37355e-06 1.17e-06) (:pixels 6.18431e-06 1.93e-06))))
+(defvkcost ga104 "vkCmdDraw" "heavy, blend on, depth on"
+  :gpu (:points 8 :resid 0.559 :terms ((:a 3.29214 1.09) (:vertices 0.0689514 0.0122) (:pixels 0.403019 0.0698)))
+  :cpu (:points 8 :resid 0.062 :terms ((:a 33.1085 0.708) (:vertices 2.33696e-06 1.12e-06) (:pixels 6.37103e-06 1.84e-06))))
+(defvkcost ga104 "vkCmdDraw" "medium, blend off, depth off"
+  :gpu (:points 8 :resid 0.245 :terms ((:a 3.28428 0.607) (:vertices 0.0709253 0.00618) (:pixels 0.0200406 0.00227)))
+  :cpu (:points 8 :resid 0.065 :terms ((:a 33.3606 0.799) (:vertices 1.54121e-06 1.23e-06) (:pixels 3.77028e-06 2.05e-06))))
+(defvkcost ga104 "vkCmdDraw" "medium, blend off, depth on"
+  :gpu (:points 8 :resid 0.390 :terms ((:a 3.27422 1.02) (:vertices 0.0736241 0.0109) (:pixels 0.021064 0.00404)))
+  :cpu (:points 8 :resid 0.059 :terms ((:a 33.3039 0.746) (:vertices 1.57352e-06 1.15e-06) (:pixels 3.81869e-06 1.91e-06))))
+(defvkcost ga104 "vkCmdDraw" "medium, blend on, depth off"
+  :gpu (:points 8 :resid 0.317 :terms ((:a 3.28321 0.648) (:vertices 0.071164 0.00662) (:pixels 0.0206986 0.00248)))
+  :cpu (:points 8 :resid 0.056 :terms ((:a 33.4872 0.715) (:vertices 1.46854e-06 1.1e-06) (:pixels 3.47572e-06 1.83e-06))))
+(defvkcost ga104 "vkCmdDraw" "medium, blend on, depth on"
+  :gpu (:points 8 :resid 0.403 :terms ((:a 3.27446 0.951) (:vertices 0.0734165 0.0101) (:pixels 0.0212626 0.00374)))
+  :cpu (:points 8 :resid 0.062 :terms ((:a 33.2899 0.784) (:vertices 1.68177e-06 1.21e-06) (:pixels 3.79225e-06 2.01e-06))))
+(defvkcost ga104 "vkCmdDraw" "trivial, blend off, depth off"
+  :gpu (:points 8 :resid 0.148 :terms ((:a 3.28239 0.338) (:vertices 0.0714562 0.00333) (:pixels 0.00721942 0.000487)))
+  :cpu (:points 8 :resid 0.063 :terms ((:a 33.1767 0.808) (:vertices 1.7875e-06 1.26e-06) (:pixels 4.02703e-06 2.08e-06))))
+(defvkcost ga104 "vkCmdDraw" "trivial, blend off, depth on"
+  :gpu (:points 8 :resid 0.451 :terms ((:a 3.26968 0.903) (:vertices 0.0747832 0.00937) (:pixels 0.00772661 0.00137)))
+  :cpu (:points 8 :resid 0.061 :terms ((:a 33.2303 0.769) (:vertices 1.73065e-06 1.19e-06) (:pixels 3.91989e-06 1.97e-06))))
+(defvkcost ga104 "vkCmdDraw" "trivial, blend on, depth off"
+  :gpu (:points 8 :resid 0.151 :terms ((:a 3.28219 0.355) (:vertices 0.0715542 0.00351) (:pixels 0.00725079 0.000513)))
+  :cpu (:points 8 :resid 0.064 :terms ((:a 33.2715 0.796) (:vertices 1.6601e-06 1.23e-06) (:pixels 3.69967e-06 2.04e-06))))
+(defvkcost ga104 "vkCmdDraw" "trivial, blend on, depth on"
+  :gpu (:points 8 :resid 0.431 :terms ((:a 3.26831 0.943) (:vertices 0.0751003 0.00988) (:pixels 0.00758111 0.00141)))
+  :cpu (:points 8 :resid 0.063 :terms ((:a 33.1797 0.784) (:vertices 1.81882e-06 1.22e-06) (:pixels 3.9089e-06 2.01e-06))))
+(defvkcost ga104 "vkCmdDrawIndexed" "3 vertices, 1px [trivial, blend off, depth off]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 32.63 0.189))))
+(defvkcost ga104 "vkCmdDrawIndexed" "98304 vertices, half the target [trivial, blend off, depth off]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 12512 471)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 36.6 0.0344))))
+(defvkcost ga104 "vkCmdDrawIndexedIndirect" "1px"
+  :gpu (:points 4 :resid 0.140 :terms ((:a 12.7844 2.1) (:draws 2.71973 0.341)))
+  :cpu (:points 4 :resid 0.001 :terms ((:a 53.2214 0.0163) (:draws -0.00382884 0.000492))))
+(defvkcost ga104 "vkCmdDrawIndexedIndirect" "half the target"
+  :gpu (:points 4 :resid 0.003 :terms ((:a 21.838 11.6) (:draws 3595.15 5.99)))
+  :cpu (:points 4 :resid 0.021 :terms ((:a 59.7239 0.667) (:draws 0.0465172 0.0208))))
+(defvkcost ga104 "vkCmdDrawIndirect" "1px"
+  :gpu (:points 4 :resid 0.095 :terms ((:a 14.277 1.6) (:draws 1.56806 0.186)))
+  :cpu (:points 4 :resid 0.010 :terms ((:a 51.1514 0.289) (:draws -0.00177551 0.00874))))
+(defvkcost ga104 "vkCmdDrawIndirect" "half the target"
+  :gpu (:points 4 :resid 0.003 :terms ((:a 20.0394 15.1) (:draws 3595.29 7.75)))
+  :cpu (:points 4 :resid 0.031 :terms ((:a 56.5048 0.936) (:draws 0.051101 0.0292))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "buffer 256B transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 208.95 1.6))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "buffer 64MiB transfer->compute, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 213.91 1.34))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "buffer 64MiB transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 209.59 1.88))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "execution only all->all, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 149.31 1.82))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "image 1024 d32 depth-attachment<->shader-read, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 213.99 2.36))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "image 1024 rgba8 color-attachment<->shader-read, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 211.21 4.23))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "image 1024 rgba8 undefined->color-attachment (discard), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 210.78 2.44))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "image 4096 rgba8 transfer-dst<->general, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 214.52 2.1))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "image 4096 rgba8 transfer-dst<->transfer-src, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 214.44 3.33))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory all->all, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1539.5 0.176)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 327.87 6.84))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory color-attachment->fragment, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 218.71 4.19))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory compute->compute (same stage), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 218.34 2.02))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory compute->indirect+vertex-input, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1539.18 0.615)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 334.12 2.86))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory transfer->fragment, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 219.06 3.61))))
+(defvkcost ga104 "vkCmdPipelineBarrier" "memory transfer->transfer (same stage), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 220.55 3.04))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "buffer 256B transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.11 1.8))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "buffer 64MiB transfer->compute, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.99 2.12))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "buffer 64MiB transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.13 1.96))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "buffer barriers"
+  :gpu (:points 5 :resid 0.000 :terms ((:a 0 0) (:buffer-barriers 0 0)))
+  :cpu (:points 5 :resid 0.035 :terms ((:a 102.818 4.08) (:buffer-barriers 49.9629 1.25))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "execution only all->all, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 118.06 1.45))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image 1024 d32 depth-attachment<->shader-read, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.02 2.36))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image 1024 rgba8 color-attachment<->shader-read, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 174.68 1.64))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image 1024 rgba8 undefined->color-attachment (discard), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 172.4 0.993))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image 4096 rgba8 transfer-dst<->general, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 177.81 2.42))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image 4096 rgba8 transfer-dst<->transfer-src, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.66 1.12))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "image barriers"
+  :gpu (:points 3 :resid 0.000 :terms ((:a 0 0) (:image-barriers 0 0)))
+  :cpu (:points 3 :resid 0.011 :terms ((:a 91.8672 3.23) (:image-barriers 65.3354 1.7))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory all->all, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1539.56 0.146)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 293.1 3.17))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory color-attachment->fragment, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.93 2.61))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory compute->compute (same stage), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.63 3.43))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory compute->indirect+vertex-input, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1539.51 0.284)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 289.34 4.68))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory transfer->fragment, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 173.98 1.24))))
+(defvkcost ga104 "vkCmdPipelineBarrier2" "memory transfer->transfer (same stage), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 173.37 1.46))))
+(defvkcost ga104 "vkCmdPushConstants" "+draw"
+  :gpu (:points 3 :resid 0.008 :terms ((:a 4.29204 0.0613) (:bytes 0.0763784 0.00116)))
+  :cpu (:points 3 :resid 0.035 :terms ((:a 73.3534 3.43) (:bytes 0.0445887 0.0425))))
+(defvkcost ga104 "vkCmdPushConstants" "alone"
+  :gpu (:points 4 :resid 0.160 :terms ((:a 1.26703 0.24) (:bytes 0.0657854 0.0101)))
+  :cpu (:points 4 :resid 0.057 :terms ((:a 41.479 1.68) (:bytes -0.00564868 0.0231))))
+(defvkcost ga104 "vkCmdPushDescriptorSetKHR" "1 UBO, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23.84 0.825))))
+(defvkcost ga104 "vkCmdPushDescriptorSetKHR" "1 UBO, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 59.92 0.288))))
+(defvkcost ga104 "vkCmdSetBlendConstants" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 14.42 0.0817))))
+(defvkcost ga104 "vkCmdSetBlendConstants" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 43.15 0.873))))
+(defvkcost ga104 "vkCmdSetColorBlendEnableEXT" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.87 0.0774))))
+(defvkcost ga104 "vkCmdSetColorBlendEnableEXT" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 45.01 0.464))))
+(defvkcost ga104 "vkCmdSetColorWriteMaskEXT" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.83 0.236))))
+(defvkcost ga104 "vkCmdSetColorWriteMaskEXT" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 7.75 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 46.86 1.48))))
+(defvkcost ga104 "vkCmdSetCullMode" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 14.03 0.0989))))
+(defvkcost ga104 "vkCmdSetCullMode" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.25 0.0559)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 43.8 1.15))))
+(defvkcost ga104 "vkCmdSetDepthBias" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2 0.0516)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.91 0.4))))
+(defvkcost ga104 "vkCmdSetDepthBias" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 46.76 1.38))))
+(defvkcost ga104 "vkCmdSetDepthCompareOp" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 22.53 0.202))))
+(defvkcost ga104 "vkCmdSetDepthCompareOp" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 53.95 1.27))))
+(defvkcost ga104 "vkCmdSetDepthTestEnable" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 31.62 2.39))))
+(defvkcost ga104 "vkCmdSetDepthTestEnable" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 8.5 0.0516)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 61.53 2.82))))
+(defvkcost ga104 "vkCmdSetDepthWriteEnable" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 11.47 0.0473))))
+(defvkcost ga104 "vkCmdSetDepthWriteEnable" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 41.86 0.946))))
+(defvkcost ga104 "vkCmdSetDescriptorBufferOffsetsEXT" "offsets only, alternate [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.25 0.537)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 20.8 0.125))))
+(defvkcost ga104 "vkCmdSetDescriptorBufferOffsetsEXT" "offsets only, alternate, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 51.96 1.26))))
+(defvkcost ga104 "vkCmdSetEvent/vkCmdWaitEvents" "reset, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 817.11 1.89)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 48.64 1.74))))
+(defvkcost ga104 "vkCmdSetEvent/vkCmdWaitEvents" "set+wait+reset, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2216.11 19.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 338.05 12.9))))
+(defvkcost ga104 "vkCmdSetEvent/vkCmdWaitEvents" "set+wait, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 813.22 2.01)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 285.88 20))))
+(defvkcost ga104 "vkCmdSetEvent/vkCmdWaitEvents" "set, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 818.48 3.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 48.34 3.71))))
+(defvkcost ga104 "vkCmdSetEvent2/vkCmdWaitEvents2" "reset, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 818.68 0.899)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 63.15 2.12))))
+(defvkcost ga104 "vkCmdSetEvent2/vkCmdWaitEvents2" "set+wait+reset, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2156.88 24.1)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 350.21 8.85))))
+(defvkcost ga104 "vkCmdSetEvent2/vkCmdWaitEvents2" "set+wait, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 817.99 2.95)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 283.05 1.04))))
+(defvkcost ga104 "vkCmdSetEvent2/vkCmdWaitEvents2" "set, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 818.03 2.08)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 70.18 1.78))))
+(defvkcost ga104 "vkCmdSetFrontFace" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 12.02 0.0602))))
+(defvkcost ga104 "vkCmdSetFrontFace" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.75 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 41.42 0.469))))
+(defvkcost ga104 "vkCmdSetScissor" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 18.19 4.82))))
+(defvkcost ga104 "vkCmdSetScissor" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 47.5 0.31))))
+(defvkcost ga104 "vkCmdSetStencilReference" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23 0.679))))
+(defvkcost ga104 "vkCmdSetStencilReference" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 54.42 1.59))))
+(defvkcost ga104 "vkCmdSetViewport" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 97.81 1.02))))
+(defvkcost ga104 "vkCmdSetViewport" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 7 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 126.24 0.477))))
+(defvkcost ga104 "vkGetFenceStatus" "signaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 28.6 3.87))))
+(defvkcost ga104 "vkGetSemaphoreCounterValue" "timeline"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 30.83 0.168))))
+(defvkcost ga104 "vkQueueSubmit" "empty"
+  :gpu nil
+  :cpu (:points 7 :resid 0.008 :terms ((:a 1993.91 5.38) (:command-buffers 54.6244 0.347))))
+(defvkcost ga104 "vkQueueSubmit" "fill64"
+  :gpu nil
+  :cpu (:points 7 :resid 0.011 :terms ((:a 2000.09 8.65) (:command-buffers 54.277 0.557))))
+(defvkcost ga104 "vkQueueSubmit2" "1 command buffer empty, timeline signal"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 2016.25 36.5))))
+(defvkcost ga104 "vkQueueSubmit2" "empty"
+  :gpu nil
+  :cpu (:points 7 :resid 0.019 :terms ((:a 2017.31 19.6) (:command-buffers 52.4645 1.25))))
+(defvkcost ga104 "vkQueueSubmit2" "fill64"
+  :gpu nil
+  :cpu (:points 7 :resid 0.013 :terms ((:a 2013.78 9.28) (:command-buffers 50.8521 0.582))))
+(defvkcost ga104 "vkQueueWaitIdle" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 28060.2 5.74e+03))))
+(defvkcost ga104 "vkResetFences" "unsignaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 6.66 0.83))))
+(defvkcost ga104 "vkSignalSemaphore" "host signal"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 5032.27 26.7))))
+(defvkcost ga104 "vkWaitForFences" "signaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 77.51 1.18))))
+(defvkcost ga104 "vkWaitForFences" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 27954.6 718))))
+(defvkcost ga104 "vkWaitSemaphores" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 27826.1 5.73e+03))))
+(defvkcost ga104 "vkWaitSemaphores" "value reached"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 41.77 0.335))))

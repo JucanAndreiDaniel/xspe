@@ -1,4 +1,4 @@
-;;;; vkcost.lisp - the Vulkan command prices of the ad102 and navi22 models (DEFVKCOST, from tools/vkcost).
+;;;; vkcost.lisp - the Vulkan command prices of the ad102, ga104, navi22 and navi32 models (DEFVKCOST, from tools/vkcost).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.spirv)
@@ -39,9 +39,31 @@
                                                 (or (null (third term)) (numberp (third term)))))
                             (getf fit :terms))
                      (integerp (getf fit :points)) (numberp (getf fit :resid)))
-          (format t "bad fit: ~s~%" e)))))
-  ;; the models without measured commands have none
-  (format t "ga104: ~a command fits~%" (length (costm-commands (find-cost-model 'ga104)))))
+          (format t "bad fit: ~s~%" e))))))
+
+;; ga104: its own shader rows (ucas) and its own command prices (tools/vkcost)
+(let ((m (find-cost-model 'ga104)))
+  (format t "ga104: ~a command fits, ~a groups of vkCmdDraw~%"
+          (length (costm-commands m)) (length (cost-command-groups m "vkCmdDraw")))
+  (vkcost-show "ga104 vkCmdDraw (:vertices 3 :pixels 0) gpu, trivial"
+               (cost-command-price m "vkCmdDraw" :group "trivial, blend off, depth off"
+                                   :counts '(:vertices 3 :pixels 0)))
+  (vkcost-show "ga104 vkCmdCopyBuffer 64 MiB device-local gpu"
+               (cost-command-price m "vkCmdCopyBuffer" :group "src device-local" :counts '(:bytes 67108864)))
+  (vkcost-show "ga104 vkCmdDispatch 1024 groups trivial gpu"
+               (cost-command-price m "vkCmdDispatch" :group "trivial" :counts '(:groups-of-64 1024)))
+  (vkcost-show "ga104 vkQueueSubmit 8 command buffers cpu"
+               (cost-command-price m "vkQueueSubmit" :group "empty" :counts '(:command-buffers 8) :metric :cpu))
+  ;; every fit: a term per category, A first, and numbers in each
+  (dolist (e (costm-commands m))
+    (dolist (fit (cdr e))
+      (when fit
+        (unless (and (eq (first (first (getf fit :terms))) :a)
+                     (every (lambda (term) (and (keywordp (first term)) (numberp (second term))
+                                                (or (null (third term)) (numberp (third term)))))
+                            (getf fit :terms))
+                     (integerp (getf fit :points)) (numberp (getf fit :resid)))
+          (format t "bad fit: ~s~%" e))))))
 
 ;; navi22: its own command prices; its shader rows are vangogh's
 (let ((m (find-cost-model 'navi22)) (v (find-cost-model 'vangogh)))
