@@ -95,6 +95,21 @@
       (g9-check "elf rsrc2" rsrc2 #x00000084)
       (g9-check "elf props" props #x0008))))
 
+(let ((co (rdna-code-object (append (g9enc 's_endpgm)) :processor "gfx902" :vgprs 8 :sgprs 16)))
+  (flet ((rd (off n) (loop for i below n sum (ash (nth (+ off i) co) (* 8 i)))))
+    (let* ((shoff (rd 40 8))
+           (rodata-off (rd (+ shoff (* 64 5) 24) 8))
+           (flags (rd 48 4))
+           (rsrc1 (rd (+ rodata-off 48) 4))
+           (rsrc2 (rd (+ rodata-off 52) 4))
+           (props (rd (+ rodata-off 56) 2)))
+      (format t "elf gfx902: ~D bytes flags=~3,'0X rsrc1=~8,'0X rsrc2=~8,'0X props=~4,'0X~%"
+              (length co) flags rsrc1 rsrc2 props)
+      (g9-check "elf gfx902 flags" flags #x22D)
+      (g9-check "elf gfx902 rsrc1" rsrc1 #x00AC0041)
+      (g9-check "elf gfx902 rsrc2" rsrc2 #x00000084)
+      (g9-check "elf gfx902 props" props #x0008))))
+
 ;;; ---- 4. Wave64 compute kernel on rdnaexec (64 lanes: SMEM imm=1, v_add_u32, v_add3_u32, fma) ----
 
 (let ((wave (make-rdna))

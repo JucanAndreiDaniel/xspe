@@ -62,9 +62,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rdna-elf-mach*
     '(("gfx1030" . #x36) ("gfx1031" . #x37) ("gfx1032" . #x38) ("gfx1033" . #x39)
-      ("gfx1034" . #x3E) ("gfx1035" . #x3D) ("gfx1036" . #x45) ("gfx90c" . #x32))
+      ("gfx1034" . #x3E) ("gfx1035" . #x3D) ("gfx1036" . #x45) ("gfx902" . #x2D) ("gfx90c" . #x32))
     "EF_AMDGPU_MACH of the supported processors (LLVM's BinaryFormat/ELF.h; its assembler writes the same for
-     each), by the name the HSA agent gives: RDNA 2 (gfx1030-gfx1036) and Vega / GCN 5.1 (gfx90c). RDNA 1's
+     each), by the name the HSA agent gives: RDNA 2 (gfx1030-gfx1036) and Vega / GCN 5 (gfx902, gfx90c). RDNA 1's
      (gfx1010-gfx1013) are left out: no such device has loaded a file of ours")
 
   (defun rdna-elf-chars (s) (loop for c across s collect (char-code c))))

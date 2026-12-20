@@ -5,6 +5,7 @@ pm4 ib (128 dwords): C0027602 0000020C 00100100 00000000 C0027602 00000212 00AC0
 amdgpu: no render node of the amdgpu driver among /dev/dri/renderD128 to renderD191 is of the model's family 142
 kmd open (149 only): ok=0
 elf gfx90c: 2264 bytes flags=232 rsrc1=00AC0041 rsrc2=00000084 props=0008
+elf gfx902: 2264 bytes flags=22D rsrc1=00AC0041 rsrc2=00000084 props=0008
 w64 compute kernel (64 lanes): ok
 w64 exec-mask branch (64 lanes): ok
 carry + f64 + global atomics: ok

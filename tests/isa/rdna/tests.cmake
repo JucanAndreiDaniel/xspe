@@ -53,6 +53,9 @@ set(XSPE_RDNA_GFX90C ${rdna_src}/package.lisp ${rdna_src}/model/gfx90c.lisp ${rd
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp
     ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-gfx9.lisp ${rdna_src}/gen/unread-gfx9.lisp
     ${rdna_src}/rdnaexec.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
+# GCN 5.0 / Vega (gfx902, Raven Ridge / Picasso, wave64)
+set(XSPE_RDNA_GFX902 ${XSPE_RDNA_GFX90C})
+list(TRANSFORM XSPE_RDNA_GFX902 REPLACE "/model/gfx90c\\.lisp$" "/model/gfx902.lisp")
 set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${rdna_src}/tile.lisp ${rdna_src}/desc.lisp ${rdna_src}/gen/fmt-rdna1.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna1.lisp
     ${rdna_src}/add/bvh.lisp
@@ -121,13 +124,18 @@ add_test(NAME rdna_encode_llvm_gfx1201
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1201};${rdna_t}/encode12.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx1201 -P ${rdna_t}/encode.cmake)
 set_tests_properties(rdna_encode_llvm_gfx1201 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+add_test(NAME rdna_encode_llvm_gfx902
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_encode_llvm_gfx902.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx902
+        "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX902};${rdna_t}/encode9.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx902 -P ${rdna_t}/encode.cmake)
+set_tests_properties(rdna_encode_llvm_gfx902 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 add_test(NAME rdna_encode_llvm_gfx90c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_encode_llvm_gfx90c.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx90c
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX90C};${rdna_t}/encode9.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx90c -P ${rdna_t}/encode.cmake)
 set_tests_properties(rdna_encode_llvm_gfx90c PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 if(XSPE_REGEN AND XSPE_LLVM_MC)
-    foreach(m gfx90c gfx1030 gfx1013 gfx1100 gfx1201)
+    foreach(m gfx902 gfx90c gfx1030 gfx1013 gfx1100 gfx1201)
         string(TOUPPER ${m} M)
         set(xspe_mc ${XSPE_LLVM_MC})
         if((m STREQUAL gfx1100 OR m STREQUAL gfx1201) AND XSPE_LLVM_MC_NEW)
