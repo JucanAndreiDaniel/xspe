@@ -38,4 +38,10 @@ raven vkCmdCopyBuffer 64 MiB device-local gpu: 955912.5
 raven vkCmdCopyBuffer 4 MiB host-visible gpu: 166086.4
 raven vkCmdDispatch 1024 groups trivial gpu: 4340.6
 raven vkQueueSubmit 8 command buffers cpu: 32470.4
+gp107: 199 command fits, 14 groups of vkCmdDraw
+gp107 vkCmdDraw (:vertices 3 :pixels 0) gpu, trivial: 6.0
+gp107 vkCmdCopyBuffer 64 MiB device-local gpu: 1208961.9
+gp107 vkCmdCopyBuffer 4 MiB host-visible gpu: 71865.1
+gp107 vkCmdDispatch 1024 groups trivial gpu: 2885.3
+gp107 vkQueueSubmit 8 command buffers cpu: 19127.8
 [exit 0]

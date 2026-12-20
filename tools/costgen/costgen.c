@@ -953,7 +953,8 @@ static const struct gpu_model gpu_models[] = {
 	    "SPIR-V cost model gp107, NVIDIA GP107 (GeForce GTX 1050 3 GB)",
 	    "NVIDIA GeForce GTX 1050 3 GB (GP107, sm_61, 6 SMs, warp 32) through SPIR-V, measured on "
 	    "the card (PCI 10de:1c91, SM clock 1949 MHz) by ucas's tests/gt1030 corpus (tests/gp107): "
-	    "issue cost per SPIR-V operation relative to fadd", NULL, 0},
+	    "issue cost per SPIR-V operation relative to fadd",
+	    "nvidia/pascal/gp107/1c91-a1/nvidia/v2/reference", 0},
 	{"raven", "amd/gcn5", NULL, "gfx902", NULL, "tests/gfx902/results/2026-11-16/2026-11-16.md",
 	    "SPIR-V cost model raven, AMD Radeon Vega 8 of a Ryzen 5 3550H",
 	    "AMD Radeon Vega 8 of a Ryzen 5 3550H (Picasso, which Mesa names RAVEN; gfx902, GCN5, "

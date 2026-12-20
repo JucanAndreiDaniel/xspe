@@ -1,4 +1,4 @@
-;;;; vkcost.lisp - the Vulkan command prices of the ad102, ga104, raven, navi22 and navi32 models (DEFVKCOST, from tools/vkcost).
+;;;; vkcost.lisp - the Vulkan command prices of the ad102, ga104, gp107, raven, navi22 and navi32 models (DEFVKCOST, from tools/vkcost).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.spirv)
@@ -119,6 +119,32 @@
   (vkcost-show "raven vkCmdDispatch 1024 groups trivial gpu"
                (cost-command-price m "vkCmdDispatch" :group "trivial" :counts '(:groups-of-64 1024)))
   (vkcost-show "raven vkQueueSubmit 8 command buffers cpu"
+               (cost-command-price m "vkQueueSubmit" :group "empty" :counts '(:command-buffers 8) :metric :cpu))
+  ;; every fit: a term per category, A first, and numbers in each
+  (dolist (e (costm-commands m))
+    (dolist (fit (cdr e))
+      (when fit
+        (unless (and (eq (first (first (getf fit :terms))) :a)
+                     (every (lambda (term) (and (keywordp (first term)) (numberp (second term))
+                                                (or (null (third term)) (numberp (third term)))))
+                            (getf fit :terms))
+                     (integerp (getf fit :points)) (numberp (getf fit :resid)))
+          (format t "bad fit: ~s~%" e))))))
+
+;; gp107: its own shader rows (ucas) and its own command prices (tools/vkcost)
+(let ((m (find-cost-model 'gp107)))
+  (format t "gp107: ~a command fits, ~a groups of vkCmdDraw~%"
+          (length (costm-commands m)) (length (cost-command-groups m "vkCmdDraw")))
+  (vkcost-show "gp107 vkCmdDraw (:vertices 3 :pixels 0) gpu, trivial"
+               (cost-command-price m "vkCmdDraw" :group "trivial, blend off, depth off"
+                                   :counts '(:vertices 3 :pixels 0)))
+  (vkcost-show "gp107 vkCmdCopyBuffer 64 MiB device-local gpu"
+               (cost-command-price m "vkCmdCopyBuffer" :group "src device-local" :counts '(:bytes 67108864)))
+  (vkcost-show "gp107 vkCmdCopyBuffer 4 MiB host-visible gpu"
+               (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible" :counts '(:bytes 4194304)))
+  (vkcost-show "gp107 vkCmdDispatch 1024 groups trivial gpu"
+               (cost-command-price m "vkCmdDispatch" :group "trivial" :counts '(:groups-of-64 1024)))
+  (vkcost-show "gp107 vkQueueSubmit 8 command buffers cpu"
                (cost-command-price m "vkQueueSubmit" :group "empty" :counts '(:command-buffers 8) :metric :cpu))
   ;; every fit: a term per category, A first, and numbers in each
   (dolist (e (costm-commands m))
