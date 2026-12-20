@@ -493,7 +493,51 @@
                          (v_min_num_f32 'v_min_f32) (v_max_num_f32 'v_max_f32)
                          (v_min_num_f64 'v_min_f64) (v_max_num_f64 'v_max_f64)
                          (t nil))))
-            (when alias (find-rdna-sem alias)))))))
+            (when alias (find-rdna-sem alias))))))
+
+  (defun rdna-exec-case-chunks (cases &optional (size 32))
+    "split ascending CASE clauses into chunks of at most SIZE arms"
+    (loop while cases
+          collect (loop repeat size while cases collect (pop cases))))
+
+  (defun rdna-exec-chunk-dispatch (entries args)
+    "emit a balanced binary search over sorted (lo hi fn) chunk entries"
+    (cond
+      ((null entries) 0)
+      ((null (cdr entries))
+       `(,(third (car entries)) ,@args))
+      (t
+       (let* ((mid (floor (length entries) 2))
+              (left (subseq entries 0 mid))
+              (right (subseq entries mid))
+              (split (second (car (last left)))))
+         `(if (<= op-idx ,split)
+              ,(rdna-exec-chunk-dispatch left args)
+              ,(rdna-exec-chunk-dispatch right args))))))
+
+  (defun rdna-exec-emit-chunked (base-name params decls cases)
+    "emit helper defuns of at most 32 CASE arms and a balanced dispatcher"
+    (let* ((chunks (rdna-exec-case-chunks cases 32))
+           (args (mapcar #'car params))
+           (defs nil)
+           (entries nil))
+      (loop for chunk in chunks for k from 0
+            for fn = (intern (format nil "~A-~D" base-name k) :isa.rdna)
+            for lo = (caar chunk)
+            for hi = (caar (last chunk))
+            do (push `(defun ,fn ,args
+                        ,@decls
+                        (case op-idx
+                          ,@chunk
+                          (otherwise 0)))
+                     defs)
+               (push (list lo hi fn) entries))
+      (setq entries (nreverse entries))
+      `(progn
+         ,@(nreverse defs)
+         (defun ,base-name ,args
+           ,@decls
+           ,(rdna-exec-chunk-dispatch entries args))))))
 
 (defmacro define-rdna-alu-executors ()
   (let ((encs (rdna-encodings))
@@ -645,21 +689,22 @@
                            1))
                        valu-cases))))))
     `(progn
-       (defun rdna-exec-salu (wave op-idx sdst c0 c1 simm16 lit)
-         (declare (type rdna wave) (type (signed-byte 32) op-idx)
-                  (type u32 sdst c0 c1 simm16 lit)
-                  (ignorable wave sdst c0 c1 simm16 lit))
-         (case op-idx
-           ,@(nreverse salu-cases)
-           (otherwise 0)))
-       (defun rdna-exec-valu (wave op-idx vdst sdst c0 c1 c2 lit is-vop3 abs-m neg-m omod clmp)
-         (declare (type rdna wave) (type (signed-byte 32) op-idx)
-                  (type u32 vdst sdst c0 c1 c2 lit)
-                  (type u8 is-vop3 abs-m neg-m omod clmp)
-                  (ignorable wave vdst sdst c0 c1 c2 lit is-vop3 abs-m neg-m omod clmp))
-         (case op-idx
-           ,@(nreverse valu-cases)
-           (otherwise 0))))))
+       ,(rdna-exec-emit-chunked
+         'rdna-exec-salu
+         '((wave rdna) (op-idx (signed-byte 32)) (sdst u32) (c0 u32) (c1 u32) (simm16 u32) (lit u32))
+         '((declare (type rdna wave) (type (signed-byte 32) op-idx)
+                    (type u32 sdst c0 c1 simm16 lit)
+                    (ignorable wave sdst c0 c1 simm16 lit)))
+         (nreverse salu-cases))
+       ,(rdna-exec-emit-chunked
+         'rdna-exec-valu
+         '((wave rdna) (op-idx (signed-byte 32)) (vdst u32) (sdst u32) (c0 u32) (c1 u32) (c2 u32)
+           (lit u32) (is-vop3 u8) (abs-m u8) (neg-m u8) (omod u8) (clmp u8))
+         '((declare (type rdna wave) (type (signed-byte 32) op-idx)
+                    (type u32 vdst sdst c0 c1 c2 lit)
+                    (type u8 is-vop3 abs-m neg-m omod clmp)
+                    (ignorable wave vdst sdst c0 c1 c2 lit is-vop3 abs-m neg-m omod clmp)))
+         (nreverse valu-cases)))))
 
 (define-rdna-alu-executors)
 
