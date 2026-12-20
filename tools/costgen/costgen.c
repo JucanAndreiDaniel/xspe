@@ -958,7 +958,7 @@ static const struct gpu_model gpu_models[] = {
 	    "AMD Radeon Vega 8 of a Ryzen 5 3550H (Picasso, which Mesa names RAVEN; gfx902, GCN5, "
 	    "8 CUs, wave 64) through SPIR-V, measured on the device (PCI 1002:15d8) by ucas's "
 	    "tests/gt1030 corpus (tests/gfx902): issue cost per SPIR-V operation relative to fadd",
-	    NULL, 0},
+	    "amd/gcn5/raven/15d8-c2/radv/v2/reference", 0},
 	{"renoir", "amd/gcn5", NULL, "gfx90c", NULL, "tests/gfx90c/results/2026-11-16/2026-11-16.md",
 	    "SPIR-V cost model renoir, AMD Radeon Vega 8 of a Ryzen 7 5825U",
 	    "AMD Radeon Vega 8 of a Ryzen 7 5825U (Barcelo, which Mesa names RENOIR; gfx90c, GCN5.1, "

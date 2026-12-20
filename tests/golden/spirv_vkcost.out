@@ -32,4 +32,10 @@ navi32 vkCmdCopyBuffer 4 MiB host-visible gpu: 2242.3
 navi32 vkCmdDispatch 1024 groups trivial gpu: 577.2
 navi32's shader rows are phoenix's: T
 phoenix: 0 command fits
+raven: 199 command fits, 14 groups of vkCmdDraw
+raven vkCmdDraw (:vertices 3 :pixels 0) gpu, trivial: 40.7
+raven vkCmdCopyBuffer 64 MiB device-local gpu: 955912.5
+raven vkCmdCopyBuffer 4 MiB host-visible gpu: 166086.4
+raven vkCmdDispatch 1024 groups trivial gpu: 4340.6
+raven vkQueueSubmit 8 command buffers cpu: 32470.4
 [exit 0]

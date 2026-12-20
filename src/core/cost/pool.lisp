@@ -31,6 +31,10 @@
     ;; idle, clock 3.85 cycles/ns
     ("SKL" :threads 6 :start 22400 :item 72 :call 6
      :machine "i5-9400, FreeBSD 15.0, tools/ctil/tests/poolbench.c 2026-12-10")
+    ;; AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx (8 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
+    ;; clock 3.64 cycles/ns (start 69296, item 55.2, call 5.8)
+    ("ZNVER1" :threads 8 :start 69296 :item 55 :call 6
+     :machine "AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
     ;; AMD Ryzen 7 3700X (Zen 2, 8 cores / 16 threads), Gentoo Linux, clang 22, 2026-12-20:
     ;; idle, clock 4.026 cycles/ns (start 78808, item 28.8, call 5.0)
     ("ZNVER2" :threads 16 :start 78808 :item 29 :call 5

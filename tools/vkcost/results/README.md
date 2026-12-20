@@ -30,6 +30,7 @@ results being apart already.
 
 | vendor | family | chip | product | deviceID:revision | cases | measured | driver | folder | runs | model |
 |---|---|---|---|---|---|---|---|---|---|---|
+| amd | GCN5 | RAVEN | AMD Radeon Vega 8 (Ryzen 5 3550H) | 1002:15d8:c2 | 2 | 2026-12-20 | radv Mesa 26.3.2 | `amd/gcn5/raven/15d8-c2/radv/v2` | `reference` | `raven` |
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 1 | 2026-12-05 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v1` | `reference`, `cold` | `navi22` |
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 2 | 2026-12-05 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v2` | `dispatch-barrier` | |
 | amd | RDNA2 | RAPHAEL_MENDOCINO | AMD Radeon 610M (Ryzen 9 9950X3D) | 1002:13c0:c9 | 2 | 2026-12-11 | radv Mesa 26.3.1 | `amd/rdna2/raphael_mendocino/13c0-c9/radv/v2` | `reference` | `raphael` |

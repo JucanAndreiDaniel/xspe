@@ -10,13 +10,25 @@
              (incf fails))))
     ;; 1. Backward-compatible 1-arg lookup against committed *pool-costs*
     (let ((skl (pool-costs "SKL"))
+          (z1 (pool-costs 'znver1))
           (z2 (pool-costs 'znver2))
           (z4 (pool-costs "znver4"))
           (none (pool-costs "UNKNOWN-UARCH")))
       (chk "1-arg SKL found" (and skl (= (getf skl :threads) 6)))
+      (chk "1-arg ZNVER1 symbol found" (and z1 (= (getf z1 :threads) 8)))
       (chk "1-arg ZNVER2 symbol found" (and z2 (= (getf z2 :threads) 16)))
       (chk "1-arg znver4 lowercase found" (and z4 (= (getf z4 :threads) 12)))
       (chk "1-arg unknown returns nil" (null none))
+      (let ((z1-8 (pool-costs "ZNVER1" 8))
+            (z1-4 (pool-costs "ZNVER1" 4)))
+        (chk "2-arg committed ZNVER1 8T exact"
+             (and z1-8
+                  (= (getf z1-8 :threads) 8)
+                  (= (getf z1-8 :start) 69296)
+                  (= (getf z1-8 :item) 55)
+                  (= (getf z1-8 :call) 6)))
+        (chk "2-arg committed ZNVER1 4T falls back to 8T"
+             (and z1-4 (= (getf z1-4 :threads) 8))))
       (let ((z2-12 (pool-costs "ZNVER2" 12))
             (z2-16 (pool-costs "ZNVER2" 16))
             (z2-14 (pool-costs "ZNVER2" 14)))

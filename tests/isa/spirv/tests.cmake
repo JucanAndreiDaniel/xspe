@@ -40,6 +40,7 @@ xspe_eval_test(spirv_costall ${XSPE_CORE} ${XSPE_SPIRV} ${spv_cost_models} ${spv
 # the Vulkan command prices measured on the card (DEFVKCOST, tools/vkcost through costgen)
 set(spv_cost ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost)
 xspe_eval_test(spirv_vkcost ${XSPE_CORE} ${XSPE_SPIRV} ${spv_cost}/nvidia/ampere/ga104.lisp ${spv_cost}/nvidia/ada/ad102.lisp
+    ${spv_cost}/amd/gcn5/raven.lisp
     ${spv_cost}/amd/rdna2/vangogh.lisp ${spv_cost}/amd/rdna2/navi22.lisp
     ${spv_cost}/amd/rdna3/phoenix.lisp ${spv_cost}/amd/rdna3/navi32.lisp ${spv_dir}/vkcost.lisp)
 
