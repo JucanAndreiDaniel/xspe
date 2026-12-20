@@ -45,25 +45,46 @@
 ;;   GLI_INV [1:0]=1 (I$), GLK_INV [7] (sL0 K$), GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$, GFX10/11 only),
 ;;   GL2_INV [14] (L2 inv), GL2_WB [15] (L2 writeback).
 ;; COMPUTE_PGM_RSRC1 fixed bits:
+;;   GFX9:     IEEE_MODE [23] | DX10_CLAMP [21] (no WGP_MODE/MEM_ORDERED/FWD_PROGRESS)
 ;;   GFX10/11: FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] | IEEE_MODE [23] | DX10_CLAMP [21]
 ;;   GFX12:    FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] (bits 21/23 are WG_RR_EN/DISABLE_PERF = 0)
+;; GFX9 CP_COHER_CNTL bits (Mesa 26.3.1 [MESADEV], src/amd/registers/gfx9.json, ac_cmdbuf_cp.c):
+;;   TC_WB [18], TCL1 [22], TC [23], SH_KCACHE [27], SH_ICACHE [29], ME-only no-PFP-sync [31].
+(defconstant +gfx9-rsrc1-base+  #x00A00000)
 (defconstant +gfx10-rsrc1-base+ #xE0A00000)
 (defconstant +gfx12-rsrc1-base+ #xE0000000)
 
+;; COMPUTE_DISPATCH_INITIATOR:
+;;   GFX9:  COMPUTE_SHADER_EN (0) | FORCE_START_AT_000 (2) (wave64 only; no CS_W32_EN bit 15)
+;;   GFX10+: plus CS_W32_EN (15)
+(defconstant +gfx9-dispatch-w64+  #x00000005)
+(defconstant +gfx10-dispatch-w32+ #x00008005)
+
 (defmacro rdna-def-pm4-gen-consts ()
-  (if (>= (rdna-gfx) 12)
-      `(progn
-         (defconstant +rdna-rsrc1-base+ +gfx12-rsrc1-base+)
-         (defconstant +gcr-gl0-gl1-inv+ #x00000180)
-         (defconstant +gcr-icache-inv+  #x00000181)
-         (defconstant +gcr-gl2-wb-inv+  #x0000C180)
-         (defconstant +gcr-all-inv+     #x0000C181))
-      `(progn
-         (defconstant +rdna-rsrc1-base+ +gfx10-rsrc1-base+)
-         (defconstant +gcr-gl0-gl1-inv+ #x00000380)
-         (defconstant +gcr-icache-inv+  #x00000381)
-         (defconstant +gcr-gl2-wb-inv+  #x0000C380)
-         (defconstant +gcr-all-inv+     #x0000C381))))
+  (cond ((>= (rdna-gfx) 12)
+         `(progn
+            (defconstant +rdna-rsrc1-base+ +gfx12-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+ +gfx10-dispatch-w32+)
+            (defconstant +gcr-gl0-gl1-inv+ #x00000180)
+            (defconstant +gcr-icache-inv+  #x00000181)
+            (defconstant +gcr-gl2-wb-inv+  #x0000C180)
+            (defconstant +gcr-all-inv+     #x0000C181)))
+        ((< (rdna-gfx) 10)
+         `(progn
+            (defconstant +rdna-rsrc1-base+ +gfx9-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+ +gfx9-dispatch-w64+)
+            (defconstant +gcr-gl0-gl1-inv+ #x88400000)
+            (defconstant +gcr-icache-inv+  #xA8400000)
+            (defconstant +gcr-gl2-wb-inv+  #x88C40000)
+            (defconstant +gcr-all-inv+     #xA8C40000)))
+        (t
+         `(progn
+            (defconstant +rdna-rsrc1-base+ +gfx10-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+ +gfx10-dispatch-w32+)
+            (defconstant +gcr-gl0-gl1-inv+ #x00000380)
+            (defconstant +gcr-icache-inv+  #x00000381)
+            (defconstant +gcr-gl2-wb-inv+  #x0000C380)
+            (defconstant +gcr-all-inv+     #x0000C381)))))
 (rdna-def-pm4-gen-consts)
 
 ;; GFX10 SH register offsets (relative to SH_REG_BASE = 0x2C00 dwords)
@@ -76,8 +97,6 @@
 (defconstant +sh-compute-pgm-rsrc3+ #x228)
 (defconstant +sh-compute-user-data-0+ #x240)
 
-;; COMPUTE_DISPATCH_INITIATOR: COMPUTE_SHADER_EN (0) | FORCE_START_AT_000 (2) | CS_W32_EN (15)
-(defconstant +gfx10-dispatch-w32+ #x00008005)
 ;; V_028A90_CS_PARTIAL_FLUSH (7) | EVENT_INDEX(4) << 8
 (defconstant +gfx10-event-cs-partial-flush+ #x00000407)
 ;; PKT3_NOP one-dword filler (count = 0x3FFF)
@@ -153,18 +172,33 @@
   (rdna-ib-emit ib +gfx10-event-cs-partial-flush+)
   nil)
 
+(defmacro rdna-emit-acquire-mem-body (ib gcr-cntl)
+  (if (< (rdna-gfx) 10)
+      ;; GFX9 MEC compute-ring PKT3_ACQUIRE_MEM (6 body dwords, CP_COHER_CNTL in dword 1)
+      `(progn
+         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-acquire-mem+ 6))
+         (rdna-ib-emit ,ib ,gcr-cntl)
+         (rdna-ib-emit ,ib #xFFFFFFFF)
+         (rdna-ib-emit ,ib #x000000FF)
+         (rdna-ib-emit ,ib 0)
+         (rdna-ib-emit ,ib 0)
+         (rdna-ib-emit ,ib #x0000000A))
+      ;; GFX10+ compute-ring PKT3_ACQUIRE_MEM (7 body dwords, GCR_CNTL in dword 7)
+      `(progn
+         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-acquire-mem+ 7))
+         (rdna-ib-emit ,ib 0)
+         (rdna-ib-emit ,ib #xFFFFFFFF)
+         (rdna-ib-emit ,ib #x000000FF)
+         (rdna-ib-emit ,ib 0)
+         (rdna-ib-emit ,ib 0)
+         (rdna-ib-emit ,ib #x0000000A)
+         (rdna-ib-emit ,ib ,gcr-cntl))))
+
 (defun rdna-ib-acquire-mem (ib gcr-cntl)
-  "GFX10 compute-ring PKT3_ACQUIRE_MEM (7 body dwords): flush/invalidate caches per GCR-CNTL
-   (Mesa src/amd/common/ac_cmdbuf_cp.c ac_emit_cp_acquire_mem)"
+  "compute-ring PKT3_ACQUIRE_MEM: flush/invalidate caches per GCR-CNTL (GFX10+ 7 body dwords) or
+   CP_COHER_CNTL (GFX9 6 body dwords) (Mesa src/amd/common/ac_cmdbuf_cp.c ac_emit_cp_acquire_mem [MESADEV])"
   (declare (type rdna-ib ib) (type u32 gcr-cntl))
-  (rdna-ib-emit ib (rdna-pm4-hdr +pm4-acquire-mem+ 7))
-  (rdna-ib-emit ib 0)            ; engine_flag = 0 on compute ring
-  (rdna-ib-emit ib #xFFFFFFFF)   ; CP_COHER_SIZE
-  (rdna-ib-emit ib #x000000FF)   ; CP_COHER_SIZE_HI
-  (rdna-ib-emit ib 0)            ; CP_COHER_BASE
-  (rdna-ib-emit ib 0)            ; CP_COHER_BASE_HI
-  (rdna-ib-emit ib #x0000000A)   ; POLL_INTERVAL
-  (rdna-ib-emit ib gcr-cntl)     ; GCR_CNTL
+  (rdna-emit-acquire-mem-body ib gcr-cntl)
   nil)
 
 (defun rdna-ib-release-ts (ib dst-va)
@@ -192,6 +226,73 @@
           do (rdna-ib-emit ib +pm4-nop-1dw+)))
   nil)
 
+(defmacro rdna-emit-dispatch-body (ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode rsrc2)
+  (if (< (rdna-gfx) 10)
+      `(let* ((vgran (if (> ,vgprs 0) (floor (- ,vgprs 1) 4) 0))
+              (sgran (if (> ,sgprs 0) (floor (- ,sgprs 1) 8) 0))
+              ;; GFX9 COMPUTE_PGM_RSRC1: VGPRS [5:0] granule 4, SGPRS [9:6] granule 8, FLOAT_MODE [19:12],
+              ;; DX10_CLAMP [21], IEEE_MODE [23]; no COMPUTE_PGM_RSRC3 on GFX9
+              (rsrc1 (logior +rdna-rsrc1-base+
+                             (ash (ldb (byte 8 0) ,float-mode) 12)
+                             (ash (ldb (byte 4 0) sgran) 6)
+                             (ldb (byte 6 0) vgran))))
+         (declare (type u32 vgran sgran rsrc1))
+         (rdna-ib-set-sh2 ,ib +sh-compute-pgm-lo+ (ldb (byte 32 8) ,shader-va) (ldb (byte 24 40) ,shader-va))
+         (rdna-ib-set-sh2 ,ib +sh-compute-pgm-rsrc1+ rsrc1 ,rsrc2)
+         (rdna-ib-set-sh1 ,ib +sh-compute-resource-limits+ 0)
+         (rdna-ib-set-sh1 ,ib +sh-compute-tmpring-size+ 0)
+         (rdna-ib-set-sh3 ,ib +sh-compute-start-x+ 0 0 0)
+         (rdna-ib-set-sh3 ,ib +sh-compute-num-thread-x+ ,local-x 1 1)
+         (rdna-ib-set-sh2 ,ib +sh-compute-user-data-0+ (ldb (byte 32 0) ,kernarg-va) (ldb (byte 32 32) ,kernarg-va))
+         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-dispatch-direct+ 4))
+         (rdna-ib-emit ,ib ,gx)
+         (rdna-ib-emit ,ib ,gy)
+         (rdna-ib-emit ,ib 1)
+         (rdna-ib-emit ,ib +rdna-dispatch-init+))
+      `(let* ((gran (if (> ,vgprs 0) (floor (- ,vgprs 1) 8) 0))
+              (rsrc1 (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) ,float-mode) 12) (ldb (byte 6 0) gran))))
+         (declare (type u32 gran rsrc1))
+         (rdna-ib-set-sh2 ,ib +sh-compute-pgm-lo+ (ldb (byte 32 8) ,shader-va) (ldb (byte 24 40) ,shader-va))
+         (rdna-ib-set-sh2 ,ib +sh-compute-pgm-rsrc1+ rsrc1 ,rsrc2)
+         (rdna-ib-set-sh1 ,ib +sh-compute-pgm-rsrc3+ 0)
+         (rdna-ib-set-sh1 ,ib +sh-compute-resource-limits+ 0)
+         (rdna-ib-set-sh1 ,ib +sh-compute-tmpring-size+ 0)
+         (rdna-ib-set-sh3 ,ib +sh-compute-start-x+ 0 0 0)
+         (rdna-ib-set-sh3 ,ib +sh-compute-num-thread-x+ ,local-x 1 1)
+         (rdna-ib-set-sh2 ,ib +sh-compute-user-data-0+ (ldb (byte 32 0) ,kernarg-va) (ldb (byte 32 32) ,kernarg-va))
+         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-dispatch-direct+ 4))
+         (rdna-ib-emit ,ib ,gx)
+         (rdna-ib-emit ,ib ,gy)
+         (rdna-ib-emit ,ib 1)
+         (rdna-ib-emit ,ib +rdna-dispatch-init+))))
+
+(defun rdna-ib-dispatch-w64-mode (ib shader-va kernarg-va vgprs sgprs workgroups local-x float-mode)
+  "emit wave64 compute dispatch (GFX9: 4-VGPR / 8-SGPR RSRC1 granules, no RSRC3, DISPATCH_INITIATOR=5)"
+  (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs sgprs workgroups local-x float-mode))
+  (rdna-emit-dispatch-body ib shader-va kernarg-va vgprs sgprs workgroups 1 local-x float-mode #x00000084)
+  (rdna-ib-cs-flush ib)
+  nil)
+
+(defun rdna-ib-dispatch-w64 (ib shader-va kernarg-va vgprs sgprs workgroups local-x)
+  "emit wave64 compute dispatch with FLOAT_MODE C0h (f32 denormals flushed)"
+  (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs sgprs workgroups local-x))
+  (rdna-ib-dispatch-w64-mode ib shader-va kernarg-va vgprs sgprs workgroups local-x #xC0))
+
+(defun rdna-ib-dispatch-w64-2d-nosync (ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode)
+  "emit 2D wave64 compute dispatch without trailing CS_PARTIAL_FLUSH or ACQUIRE_MEM"
+  (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs sgprs gx gy local-x float-mode))
+  (rdna-emit-dispatch-body ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode #x00000184)
+  nil)
+
+(defun rdna-ib-dispatch-w64-2d (ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode gcr-cntl)
+  "emit 2D wave64 compute dispatch followed by CS_PARTIAL_FLUSH and PKT3_ACQUIRE_MEM when GCR-CNTL /= 0"
+  (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs sgprs gx gy local-x float-mode gcr-cntl))
+  (rdna-ib-dispatch-w64-2d-nosync ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode)
+  (rdna-ib-cs-flush ib)
+  (when (/= gcr-cntl 0)
+    (rdna-ib-acquire-mem ib gcr-cntl))
+  nil)
+
 (defun rdna-ib-dispatch-w32 (ib shader-va kernarg-va vgprs workgroups local-x)
   "emit GFX10 wave32 compute shader state + PKT3_DISPATCH_DIRECT matching rdnaxl.lisp's ABI
    (s[0:1] = KERNARG-VA, s2 = workgroup_id_x, v0 = thread_id_x, LOCAL-X threads per workgroup), FLOAT_MODE
@@ -203,49 +304,15 @@
   "RDNA-IB-DISPATCH-W32 with the kernel's FLOAT_MODE (COMPUTE_PGM_RSRC1 [19:12]: the round modes [3:0], the
    denormal modes [7:4], f32's [5:4] [LLVMAMDGPU]): the mode its code was proved under"
   (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs workgroups local-x float-mode))
-  (let* ((gran (if (> vgprs 0) (floor (- vgprs 1) 8) 0))
-         ;; COMPUTE_PGM_RSRC1: +RDNA-RSRC1-BASE+ (GFX10 vs GFX12), FLOAT_MODE [19:12], VGPRS [5:0] (wave32 granule 8)
-         (rsrc1 (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
-         ;; COMPUTE_PGM_RSRC2: USER_SGPR_COUNT=2 (bits 5:1), ENABLE_SGPR_WORKGROUP_ID_X (bit 7)
-         (rsrc2 #x00000084))
-    (declare (type u32 gran rsrc1 rsrc2))
-    (rdna-ib-set-sh2 ib +sh-compute-pgm-lo+ (ldb (byte 32 8) shader-va) (ldb (byte 24 40) shader-va))
-    (rdna-ib-set-sh2 ib +sh-compute-pgm-rsrc1+ rsrc1 rsrc2)
-    (rdna-ib-set-sh1 ib +sh-compute-pgm-rsrc3+ 0)
-    (rdna-ib-set-sh1 ib +sh-compute-resource-limits+ 0)
-    (rdna-ib-set-sh1 ib +sh-compute-tmpring-size+ 0)
-    (rdna-ib-set-sh3 ib +sh-compute-start-x+ 0 0 0)
-    (rdna-ib-set-sh3 ib +sh-compute-num-thread-x+ local-x 1 1)
-    (rdna-ib-set-sh2 ib +sh-compute-user-data-0+ (ldb (byte 32 0) kernarg-va) (ldb (byte 32 32) kernarg-va))
-    (rdna-ib-emit ib (rdna-pm4-hdr +pm4-dispatch-direct+ 4))
-    (rdna-ib-emit ib workgroups)
-    (rdna-ib-emit ib 1)
-    (rdna-ib-emit ib 1)
-    (rdna-ib-emit ib +gfx10-dispatch-w32+)
-    (rdna-ib-cs-flush ib))
+  (rdna-emit-dispatch-body ib shader-va kernarg-va vgprs 104 workgroups 1 local-x float-mode #x00000084)
+  (rdna-ib-cs-flush ib)
   nil)
 
 (defun rdna-ib-dispatch-w32-2d-nosync (ib shader-va kernarg-va vgprs gx gy local-x float-mode)
   "emit GFX10/GFX12 2D wave32 compute dispatch without trailing CS_PARTIAL_FLUSH or ACQUIRE_MEM
    (for DAG-independent disjoint tile dispatches proved hazard-free by core:passplan)"
   (declare (type rdna-ib ib) (type u64 shader-va kernarg-va) (type u32 vgprs gx gy local-x float-mode))
-  (let* ((gran (if (> vgprs 0) (floor (- vgprs 1) 8) 0))
-         (rsrc1 (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) float-mode) 12) (ldb (byte 6 0) gran)))
-         (rsrc2 #x00000184))
-    (declare (type u32 gran rsrc1 rsrc2))
-    (rdna-ib-set-sh2 ib +sh-compute-pgm-lo+ (ldb (byte 32 8) shader-va) (ldb (byte 24 40) shader-va))
-    (rdna-ib-set-sh2 ib +sh-compute-pgm-rsrc1+ rsrc1 rsrc2)
-    (rdna-ib-set-sh1 ib +sh-compute-pgm-rsrc3+ 0)
-    (rdna-ib-set-sh1 ib +sh-compute-resource-limits+ 0)
-    (rdna-ib-set-sh1 ib +sh-compute-tmpring-size+ 0)
-    (rdna-ib-set-sh3 ib +sh-compute-start-x+ 0 0 0)
-    (rdna-ib-set-sh3 ib +sh-compute-num-thread-x+ local-x 1 1)
-    (rdna-ib-set-sh2 ib +sh-compute-user-data-0+ (ldb (byte 32 0) kernarg-va) (ldb (byte 32 32) kernarg-va))
-    (rdna-ib-emit ib (rdna-pm4-hdr +pm4-dispatch-direct+ 4))
-    (rdna-ib-emit ib gx)
-    (rdna-ib-emit ib gy)
-    (rdna-ib-emit ib 1)
-    (rdna-ib-emit ib +gfx10-dispatch-w32+))
+  (rdna-emit-dispatch-body ib shader-va kernarg-va vgprs 104 gx gy local-x float-mode #x00000184)
   nil)
 
 (defun rdna-ib-dispatch-w32-2d (ib shader-va kernarg-va vgprs gx gy local-x float-mode gcr-cntl)

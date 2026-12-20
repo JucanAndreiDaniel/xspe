@@ -25,6 +25,7 @@ typedef struct { const char *model, *title, *key; } Guide;
 static const Guide k_guides[] = {
     {"rdna1", "\"RDNA 1.0\" Instruction Set Architecture Reference Guide, 25 September 2020", "RDNA1ISA"},
     {"rdna2", "\"RDNA 2\" Instruction Set Architecture Reference Guide, 30 November 2020", "RDNA2ISA"},
+    {"gfx9", "\"Vega\" Instruction Set Architecture Reference Guide, 27 January 2020", "VEGAISA"},
     {NULL, NULL, NULL}};
 
 static void lower(char* d, const char* s, size_t cap) {
@@ -121,7 +122,7 @@ static int gfx10_sem(const char* text, const char* sha, const char* dir, const c
     static char line[4096];
     char path[1024];
     const char* fmt = NULL;
-    int in12 = 0, name_col = 0, k;
+    int in12 = 0, name_col = 0, k, is_gfx9 = !strcmp(model, "gfx9");
     SemOp op;
     FILE *in, *out, *un;
     memset(&op, 0, sizeof op);
@@ -155,7 +156,9 @@ static int gfx10_sem(const char* text, const char* sha, const char* dir, const c
             continue;
         }
         if (!fmt) continue;
-        if (strstr(line, " of 283") || strstr(line, "Instruction Set Architecture") || strstr(line, "Opcode ")) continue;
+        if (strstr(line, " of 283") || (is_gfx9 && strstr(line, " of 288")) ||
+            strstr(line, "Instruction Set Architecture") || strstr(line, "Opcode "))
+            continue;
         while (*t == ' ') ++t;
         col = (int)(t - line);
         if (!*t) continue;
@@ -194,8 +197,22 @@ static int gfx10_sem(const char* text, const char* sha, const char* dir, const c
             }
         }
         if (op.code_ended) continue;
+        if (is_gfx9 && !strncmp(t, "for S_", 6)) {
+            if (op.in_code) op.code_ended = 1;
+            continue;
+        }
         if (code_start(t)) op.in_code = 1, sem_code_add(&op, t);
         else if (op.in_code && col > op.desc_col) sem_code_add(&op, t);
+        else if (is_gfx9 && op.in_code) {
+            /* Vega wraps long ternary expressions (e.g. V_ADDC_CO_U32) slightly left of desc_col */
+            int depth = 0;
+            const char* p;
+            for (p = op.code; *p; ++p)
+                if (*p == '(') ++depth;
+                else if (*p == ')') --depth;
+            if (depth > 0) sem_code_add(&op, t);
+            else op.code_ended = 1;
+        }
         else if (op.in_code) op.code_ended = 1; /* prose after the pseudo-code: examples, notes */
     }
     sem_flush(&op, out);

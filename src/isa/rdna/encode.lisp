@@ -57,16 +57,17 @@
         (rdna-fill name match fields (second f) values))))
 
   (defun rdna-encode-vop3 (name &rest values)
-    "instruction NAME's VOP3 (VOP3A) form with VALUES -> its dwords and their count: a VOP1, VOP2 or VOPC
-     opcode at its family's offset (DEFRDNAVOP3), a VOP3A opcode as it is (header)"
+    "instruction NAME's VOP3 (VOP3A, or VOP3B for a vop3b opcode or when :sdst is given) form with VALUES ->
+     its dwords and their count: a VOP1, VOP2 or VOPC opcode at its family's offset (DEFRDNAVOP3), a VOP3A or
+     VOP3B opcode as it is (header)"
     (let* ((e (or (assoc name (rdna-encodings) :test #'string-equal)
                   (error "no RDNA instruction ~A in the opcode table (gen/<table>.lisp)" name)))
            (fmt (second e))
-           (op (cond ((string-equal fmt 'vop3a) (third e))
+           (op (cond ((member fmt '(vop3a vop3b) :test #'string-equal) (third e))
                      ((assoc fmt (rdna-vop3-forms) :test #'string-equal)
                       (+ (third e) (second (assoc fmt (rdna-vop3-forms) :test #'string-equal))))
                      (t (error "RDNA ~A is ~(~A~): it has no VOP3 form" name fmt))))
-           (v3 (rdna-format 'vop3a)))
+           (v3 (rdna-format (if (or (string-equal fmt 'vop3b) (getf values :sdst)) 'vop3b 'vop3a))))
       (multiple-value-bind (match fields) (rdna-encoding-fields (third v3) 64)
         (when (getf values :op) (error "RDNA ~A: OP ~A given, it is the opcode's (~D)" name (getf values :op) op))
         ;; a source not given is the inline constant 0, as LLVM's assembler writes an operand the opcode does
@@ -88,8 +89,21 @@
           (t nil)))
 
   (defun rdna-gfx-sym (sym)
-    "resolve an RDNA 2 opcode symbol to its active-model ISA.RDNA symbol (RDNA 3/4 renames)"
+    "resolve an RDNA 2 opcode symbol to its active-model ISA.RDNA symbol (GFX9 wave64 / RDNA 3/4 renames)"
     (cond
+      ((< (rdna-gfx) 10)
+       (case sym
+         (s_and_b32          's_and_b64)
+         (s_or_b32           's_or_b64)
+         (s_xor_b32          's_xor_b64)
+         (s_not_b32          's_not_b64)
+         (s_andn2_b32        's_andn2_b64)
+         (s_and_saveexec_b32 's_and_saveexec_b64)
+         (v_add_nc_u32       'v_add_u32)
+         (v_sub_nc_u32       'v_sub_u32)
+         (v_add_co_ci_u32    'v_addc_co_u32)
+         (v_sub_co_ci_u32    'v_subb_co_u32)
+         (t sym)))
       ((and (>= (rdna-gfx) 12)
             (case sym
               (v_min_f32 'v_min_num_f32) (v_max_f32 'v_max_num_f32)

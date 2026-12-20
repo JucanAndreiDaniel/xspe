@@ -62,10 +62,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rdna-elf-mach*
     '(("gfx1030" . #x36) ("gfx1031" . #x37) ("gfx1032" . #x38) ("gfx1033" . #x39)
-      ("gfx1034" . #x3E) ("gfx1035" . #x3D) ("gfx1036" . #x45))
-    "EF_AMDGPU_MACH of the RDNA 2 processors (LLVM's BinaryFormat/ELF.h; its assembler writes the same for
-     each), by the name the HSA agent gives. RDNA 1's (gfx1010-gfx1013) are left out: LLVM sets the XNACK
-     feature flag with theirs, and no such device has loaded a file of ours")
+      ("gfx1034" . #x3E) ("gfx1035" . #x3D) ("gfx1036" . #x45) ("gfx90c" . #x32))
+    "EF_AMDGPU_MACH of the supported processors (LLVM's BinaryFormat/ELF.h; its assembler writes the same for
+     each), by the name the HSA agent gives: RDNA 2 (gfx1030-gfx1036) and Vega / GCN 5.1 (gfx90c). RDNA 1's
+     (gfx1010-gfx1013) are left out: no such device has loaded a file of ours")
 
   (defun rdna-elf-chars (s) (loop for c across s collect (char-code c))))
 
@@ -142,6 +142,14 @@
     (dotimes (i n) (setf (aref b (+ p i)) (aref (rdna-co-name co) i)))
     (if (= kd 1) (rdna-co-lit co (+ p n) ".kd") (+ p n))))
 
+(defmacro rdna-co-wavefront-byte () (if (< (rdna-gfx) 10) 64 32))
+(defmacro rdna-co-eflags (mach) (if (< (rdna-gfx) 10) `(logior ,mach #x200) mach))
+(defmacro rdna-co-rsrc1 (vgprs sgprs)
+  (if (< (rdna-gfx) 10)
+      `(logior #x00AC0000 (ash (ldb (byte 4 0) (floor (- ,sgprs 1) 8)) 6) (floor (- ,vgprs 1) 4))
+      `(logior #xE0AC0000 (floor (- ,vgprs 1) 8))))
+(defmacro rdna-co-props () (if (< (rdna-gfx) 10) (ash 1 3) (logior (ash 1 3) (ash 1 10))))
+
 (defun rdna-co-metadata (co at args vgprs sgprs max-workgroup)
   "the NT_AMDGPU_METADATA map of the one kernel (header) at AT, its keys in LLVM's order (sorted) -> the
    offset after it"
@@ -184,7 +192,7 @@
     (setq p (rdna-co-mp-str co p ".vgpr_count"))
     (setq p (rdna-co-mp-uint co p vgprs))
     (setq p (rdna-co-mp-str co p ".wavefront_size"))
-    (setq p (rdna-co-lit co p 32))
+    (setq p (rdna-co-lit co p (rdna-co-wavefront-byte)))
     (setq p (rdna-co-mp-str co p "amdhsa.version"))
     (rdna-co-lit co p #x92 1 2)))
 
@@ -308,7 +316,7 @@
              (setq p (rdna-co-le co p 0 8))
              (setq p (rdna-co-le co p phoff 8))
              (setq p (rdna-co-le co p shoff 8))
-             (setq p (rdna-co-le co p mach 4))
+             (setq p (rdna-co-le co p (rdna-co-eflags mach) 4))
              (setq p (rdna-co-le co p 64 2))
              (setq p (rdna-co-le co p 56 2))
              (setq p (rdna-co-le co p nphdr 2))
@@ -340,15 +348,14 @@
              ;; PRIVATE_SEGMENT_FIXED_SIZE 0; KERNARG_SIZE; KERNEL_CODE_ENTRY_BYTE_OFFSET at 16
              (rdna-co-le co (+ rodata-off 8) (* 8 args) 4)
              (rdna-co-le co (+ rodata-off 16) (- text-addr rodata-off) 8)
-             ;; COMPUTE_PGM_RSRC1 at 48: GRANULATED_WORKITEM_VGPR_COUNT [5:0] (wave32: units of 8, less one),
-             ;; FLOAT_MODE [19:12] C0h, ENABLE_DX10_CLAMP [21], ENABLE_IEEE_MODE [23], WGP_MODE [29],
-             ;; MEM_ORDERED [30], FWD_PROGRESS [31]
-             (rdna-co-le co (+ rodata-off 48) (logior #xE0AC0000 (floor (- vgprs 1) 8)) 4)
+             ;; COMPUTE_PGM_RSRC1 at 48: GFX9 uses 4-VGPR / 8-SGPR granules without WGP/MEM_ORDERED/FWD_PROGRESS;
+             ;; GFX10+ uses 8-VGPR granule with FWD_PROGRESS [31], MEM_ORDERED [30], WGP_MODE [29]
+             (rdna-co-le co (+ rodata-off 48) (rdna-co-rsrc1 vgprs sgprs) 4)
              ;; COMPUTE_PGM_RSRC2: USER_SGPR_COUNT [5:1] 2 (the argument segment's pointer),
              ;; ENABLE_SGPR_WORKGROUP_ID_X [7]
              (rdna-co-le co (+ rodata-off 52) (logior (ash 2 1) (ash 1 7)) 4)
-             ;; the code properties: ENABLE_SGPR_KERNARG_SEGMENT_PTR [3], ENABLE_WAVEFRONT_SIZE32 [10]
-             (rdna-co-le co (+ rodata-off 56) (logior (ash 1 3) (ash 1 10)) 2)
+             ;; the code properties: ENABLE_SGPR_KERNARG_SEGMENT_PTR [3], ENABLE_WAVEFRONT_SIZE32 [10] (GFX10+)
+             (rdna-co-le co (+ rodata-off 56) (rdna-co-props) 2)
              (dotimes (i n) (rdna-co-le co (+ text-off (* 4 i)) (aref dwords i) 4))
              ;; .dynamic: DT_SYMTAB, DT_SYMENT 24, DT_STRTAB, DT_STRSZ, DT_HASH, DT_NULL
              (setq p dynamic-off)

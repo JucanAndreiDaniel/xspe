@@ -47,6 +47,12 @@ set(XSPE_RDNA_GFX1201 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${
 set(XSPE_RDNA_GFX1201_COMPUTE ${XSPE_RDNA_GFX1201}
     ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-rdna2.lisp ${rdna_src}/gen/unread-rdna2.lisp
     ${rdna_src}/rdnaexec.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
+# GCN 5.1 / Vega (gfx90c, wave64) full compute stack: Vega ISA tables, semantics, KMD, GFX9 PM4, ELF, wave64 executor
+set(XSPE_RDNA_GFX90C ${rdna_src}/package.lisp ${rdna_src}/model/gfx90c.lisp ${rdna_src}/state.lisp
+    ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-gfx9.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/gfx9.lisp
+    ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp ${rdna_src}/elf.lisp
+    ${rdna_src}/sem.lisp ${rdna_src}/gen/sem-gfx9.lisp ${rdna_src}/gen/unread-gfx9.lisp
+    ${rdna_src}/rdnaexec.lisp ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
 set(XSPE_RDNA_GFX1013 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1013.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${rdna_src}/tile.lisp ${rdna_src}/desc.lisp ${rdna_src}/gen/fmt-rdna1.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna1.lisp
     ${rdna_src}/add/bvh.lisp
@@ -69,16 +75,21 @@ xspe_eval_test(rdna_decode_gfx1013 ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/d
 xspe_eval_test(rdna_decode_gfx1100 ${XSPE_CORE} ${XSPE_RDNA_GFX1100} ${rdna_t}/dectable.lisp ${rdna_t}/decode11.lisp)
 # RDNA 4 (gfx12): the gfx1201 model's table (gen/rdna4.lisp) against itself and llvm-mc's gfx1201 words
 xspe_eval_test(rdna_decode_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201} ${rdna_t}/dectable.lisp ${rdna_t}/decode12.lisp)
+# GCN 5.1 / Vega (gfx90c): table, llvm-mc vectors, KMD/PM4/ELF/wave64 executor, and C99 lowering
+xspe_eval_test(rdna_decode_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/dectable.lisp ${rdna_t}/decode9.lisp)
+xspe_eval_test(rdna_gfx9 ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/gfx9.lisp)
+xspe_lower_test(rdna_exec_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/execlow9.lisp)
 # the decoder lowered to C, with the build's machine's RDNA model replaced by gfx1030
 xspe_lower_test(rdna ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/lower.lisp)
-if(XSPE_REGEN AND TARGET gcngen AND XSPE_RDNA1_TEXT AND XSPE_RDNA2_TEXT AND XSPE_MRISA_RDNA1_XML AND XSPE_MRISA_RDNA2_XML
-        AND XSPE_MRISA_RDNA3_XML AND XSPE_MRISA_RDNA4_XML)
+if(XSPE_REGEN AND TARGET gcngen AND XSPE_RDNA1_TEXT AND XSPE_RDNA2_TEXT AND XSPE_VEGA_TEXT
+        AND XSPE_MRISA_RDNA1_XML AND XSPE_MRISA_RDNA2_XML AND XSPE_MRISA_RDNA3_XML AND XSPE_MRISA_RDNA4_XML)
     add_test(NAME rdna_regen
         COMMAND ${CMAKE_COMMAND} -DGCNGEN=$<TARGET_FILE:gcngen> -DXML1=${XSPE_MRISA_RDNA1_XML}
             -DXSHA1=${XSPE_MRISA_RDNA1_SHA256} -DXML2=${XSPE_MRISA_RDNA2_XML} -DXSHA2=${XSPE_MRISA_RDNA2_SHA256}
             -DXML3=${XSPE_MRISA_RDNA3_XML} -DXSHA3=${XSPE_MRISA_RDNA3_SHA256}
             -DXML4=${XSPE_MRISA_RDNA4_XML} -DXSHA4=${XSPE_MRISA_RDNA4_SHA256}
             -DTEXT1=${XSPE_RDNA1_TEXT} -DSHA1=${XSPE_RDNA1_SHA256} -DTEXT2=${XSPE_RDNA2_TEXT} -DSHA2=${XSPE_RDNA2_SHA256}
+            -DTEXT9=${XSPE_VEGA_TEXT} -DSHA9=${XSPE_VEGA_SHA256}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_regen -DREF=${rdna_src}/gen -P ${rdna_t}/regen.cmake)
 endif()
 # the ROCm host's combinations (rop.lisp): both modes' roles and who runs the pixel output, a set that is none refused
@@ -110,8 +121,13 @@ add_test(NAME rdna_encode_llvm_gfx1201
         "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1201};${rdna_t}/encode12.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx1201 -P ${rdna_t}/encode.cmake)
 set_tests_properties(rdna_encode_llvm_gfx1201 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+add_test(NAME rdna_encode_llvm_gfx90c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/rdna_encode_llvm_gfx90c.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx90c
+        "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX90C};${rdna_t}/encode9.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_encode_llvm_gfx90c -P ${rdna_t}/encode.cmake)
+set_tests_properties(rdna_encode_llvm_gfx90c PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 if(XSPE_REGEN AND XSPE_LLVM_MC)
-    foreach(m gfx1030 gfx1013 gfx1100 gfx1201)
+    foreach(m gfx90c gfx1030 gfx1013 gfx1100 gfx1201)
         string(TOUPPER ${m} M)
         set(xspe_mc ${XSPE_LLVM_MC})
         if((m STREQUAL gfx1100 OR m STREQUAL gfx1201) AND XSPE_LLVM_MC_NEW)

@@ -34,14 +34,18 @@
 (defrdnatail sopc :literal (ssrc0 ssrc1) :section "12.4")
 (defrdnatail sopk :literal-ops (s_setreg_imm32_b32) :section "12.2")
 (defrdnatail vop2 :literal (src0) :ext src0
-  :literal-ops (v_fmamk_f32 v_fmaak_f32 v_fmamk_f16 v_fmaak_f16 v_madmk_f32 v_madak_f32) :section "12.7")
+  :literal-ops (v_fmamk_f32 v_fmaak_f32 v_fmamk_f16 v_fmaak_f16 v_madmk_f32 v_madak_f32 v_madmk_f16 v_madak_f16)
+  :section "12.7")
 (defrdnatail vop1 :literal (src0) :ext src0 :section "12.8")
 (defrdnatail vopc :literal (src0) :ext src0 :section "12.9")
-(defrdnatail vop3a :literal (src0 src1 src2) :section "6.2")
-(defrdnatail vop3p :literal (src0 src1 src2) :section "6.2")
 (defmacro rdna-gfx-tails ()
   `(progn
-     ,@(when (< (rdna-gfx) 12)
+     ;; GFX10+ VOP3A/VOP3P allow a 32-bit literal constant; GFX9 VOP3 has no literal tail.
+     ,@(when (>= (rdna-gfx) 10)
+         `((defrdnatail vop3a :literal (src0 src1 src2) :section "6.2")
+           (defrdnatail vop3p :literal (src0 src1 src2) :section "6.2")))
+     ;; GFX10/11 MIMG carries NSA extra address dwords (GFX9 and GFX12 have no NSA field).
+     ,@(when (and (>= (rdna-gfx) 10) (< (rdna-gfx) 12))
          `((defrdnatail mimg :count nsa :section "8.2.2")))
      ;; RDNA 3 and RDNA 4 (gfx11 and gfx12): VOP3 and VOP3P with SRC0 250 or 233/234 take a DPP16 or DPP8 dword
      ;; after their two ([AMDMRISA]'s amdgpu_isa_rdna3.xml / rdna4.xml: VOP3_VOP_DPP16, VOP3P_VOP_DPP8 ... are

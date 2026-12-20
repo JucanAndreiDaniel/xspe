@@ -19,7 +19,8 @@ foreach(c
     "4098;29822;gfx1100;0"  # 1002:747e Navi 32 (RX 7800 XT) -> AMDGPU_FAMILY_GC_11_0_0 (145)
     "4098;30096;gfx1201;0"  # 1002:7590 Navi 44 (RX 9060 XT) -> AMDGPU_FAMILY_GC_12_0_0 (152)
     "4098;30032;gfx1201;0"  # 1002:7550 Navi 48 (RX 9070 XT) -> AMDGPU_FAMILY_GC_12_0_0 (152)
-    "4098;5607;;1"          # 1002:15e7 Renoir (GCN5, not RDNA) -> ""
+    "4098;5607;gfx90c;1"    # 1002:15e7 Renoir / Barcelo (Vega 8, GCN 5.1) -> AMDGPU_FAMILY_RV (142)
+    "4098;5592;;1"          # 1002:15d8 Raven / Picasso (GCN 5.0, no raw amdgpu model yet) -> ""
     "4318;9860;;0"          # 10de:2684 NVIDIA AD102 -> ""
 )
     list(GET c 0 vid)
@@ -96,6 +97,15 @@ xspe_rdna_model_native(m w ${SRC} "${s_audio}")
 message(STATUS "sysfs non-display -> ${m} (${w})")
 if(NOT m STREQUAL "gfx1036")
     string(APPEND failed "\n  sysfs non-display: got ${m} (${w}), want gfx1036")
+endif()
+
+# Case G: Renoir / Barcelo Vega 8 APU (1002:15e7) -> gfx90c
+set(s_renoir "${OUT}/renoir")
+make_pci("${s_renoir}" "0000:04:00.0" "0x030000" "0x1002" "0x15e7")
+xspe_rdna_model_native(m w ${SRC} "${s_renoir}")
+message(STATUS "sysfs renoir -> ${m} (${w})")
+if(NOT m STREQUAL "gfx90c")
+    string(APPEND failed "\n  sysfs renoir: got ${m} (${w}), want gfx90c")
 endif()
 
 if(failed)

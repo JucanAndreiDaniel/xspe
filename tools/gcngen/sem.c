@@ -54,6 +54,9 @@ static const SemErratum k_sem_errata_rdna[] = {
      "guide typo: printed D.f16 = 1.0 / sqrt(S0.f16)"},
     {"v_log_f16", "D.f16 = log2(S0.f16).",
      "guide typo: printed S0.f for S0.f16"},
+    {"v_subbrev_co_u32",
+     "D.u = S1.u - S0.u - VCC[threadId]; VCC[threadId] = (S0.u + VCC[threadId] > S1.u ? 1 : 0).",
+     "V-2: [VEGAISA] 12.7 prints S1.u + VCC[threadId] > S0.u, reversed from S1 - S0 - VCC"},
     {NULL, NULL, NULL}};
 
 /* the compare family's U: the guide prints D.u = (!isNaN(S0) || !isNaN(S1)), O's negation is meant */
@@ -260,6 +263,8 @@ static Node* primary(void) {
                     src += 3, n->num = 1;
             } else if (!strncmp(src, "[i]", 3))
                 src += 3, n->num = 1;
+            else if (rdna && !strncmp(src, "[threadId]", 10))
+                src += 10, n->num = 1;
             else if (rdna && *src == '[') {
                 /* dynamic bit index: S0.u[S1.u[4:0]] (s_bitcmp0/1_b32/b64) */
                 ++src;
@@ -839,6 +844,7 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
        "V_CMPX writes only EXEC, not also an SGPR"). The compare's operands are the name's type */
     if (rdna && !strncmp(src, "EXEC[threadId]", 14)) {
         Node* e;
+        int also_d = 0;
         src += 14;
         ws();
         if (*src != '=' || src[1] == '=') {
@@ -846,10 +852,21 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
             return 0;
         }
         ++src;
+        ws();
+        if (!strncmp(src, "D.u64[threadId]", 15)) {
+            src += 15;
+            ws();
+            if (*src == '=' && src[1] != '=') { ++src; also_d = 1; }
+        }
         e = expr();
         ws();
         while (*src == '.' || *src == ' ') ++src;
         if (*src && !why) fail("a statement after the result");
+        if (also_d) {
+            put("(gcn-d ");
+            lisp(e, T_U);
+            put(") ");
+        }
         put("(gcn-set-exec ");
         lisp(e, T_U);
         put(")");
@@ -873,6 +890,10 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
         cmp_dst = 1;
     }
     dtype = suffix();
+    if (rdna && !cmp_dst && !strncmp(src, "[threadId]", 10)) {
+        src += 10;
+        cmp_dst = 1;
+    }
     /* RDNA's D.u[31:0] / D.u[15:0] / D.i[15:0] */
     if (rdna && *src == '[' && isdigit((unsigned char)src[1])) {
         int hi, lo, used;

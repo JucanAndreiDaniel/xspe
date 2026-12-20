@@ -141,8 +141,8 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (sem && strcmp(family, "gfx10")) {
-        fprintf(stderr, "gcngen: --sem is gfx10's (gfx7 reads its semantics always), not --family %s's\n", family);
+    if (sem && strcmp(family, "gfx10") && strcmp(family, "gfx9")) {
+        fprintf(stderr, "gcngen: --sem is gfx9/gfx10's (gfx7 reads its semantics always), not --family %s's\n", family);
         return 2;
     }
     if (xml && (strcmp(family, "gfx10") || text || sem)) {
@@ -154,12 +154,14 @@ int main(int argc, char** argv) {
                         "opcodes are --xml's\n", text);
         return 2;
     }
+    if (!strcmp(family, "gfx9") && text && sha && dir)
+        return sem ? gfx10_main(text, sha, dir, model) : gfx9_text(text, sha, dir, model);
     if (!strcmp(family, "gfx10") && xml && sha && dir) return gfx10_xml(xml, sha, dir, model);
     if (!strcmp(family, "gfx10") && text && sha && dir) return gfx10_main(text, sha, dir, model);
     for (i = 0; k_families[i].family; ++i)
         if (!strcmp(k_families[i].family, family)) fam = &k_families[i];
     if (!text || !sha || !dir || !fam) {
-        fprintf(stderr, "usage: gcngen --text ISA.TXT | --xml ISA.XML --sha256 HEX --family gfx7|gfx10 [--model M] [--sem] -o DIR\n");
+        fprintf(stderr, "usage: gcngen --text ISA.TXT | --xml ISA.XML --sha256 HEX --family gfx7|gfx9|gfx10 [--model M] [--sem] -o DIR\n");
         return 2;
     }
     in = fopen(text, "r");

@@ -257,6 +257,8 @@
       ;; syncobj wait flags
       ("DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL" #x1)
       ;; families
+      ("AMDGPU_FAMILY_AI" 141)
+      ("AMDGPU_FAMILY_RV" 142)
       ("AMDGPU_FAMILY_NV" 143)
       ("AMDGPU_FAMILY_VGH" 144)
       ("AMDGPU_FAMILY_GC_11_0_1" 148)
@@ -358,7 +360,8 @@
                     (put "drm_amdgpu_info_device" ptr "virtual_address_offset" #x00200000)
                     (put "drm_amdgpu_info_device" ptr "virtual_address_max" #x1000000000)
                     (put "drm_amdgpu_info_device" ptr "virtual_address_alignment" 4096)
-                    (put "drm_amdgpu_info_device" ptr "wave_front_size" 32)
+                    (put "drm_amdgpu_info_device" ptr "wave_front_size"
+                         (if (= fam (amdgpu-const "AMDGPU_FAMILY_RV")) 64 32))
                     (let ((dgpu (or *amdgpu-ref-force-rebar*
                                     (= fam (amdgpu-const "AMDGPU_FAMILY_NV"))
                                     (= fam (amdgpu-const "AMDGPU_FAMILY_GC_12_0_0")))))
@@ -392,6 +395,13 @@
                        (put "drm_amdgpu_info_hw_ip" ptr "ib_size_alignment" 32)
                        (put "drm_amdgpu_info_hw_ip" ptr "available_rings" #x0F)
                        (put "drm_amdgpu_info_hw_ip" ptr "ip_discovery_version" #x0B0001))
+                      ((= fam (amdgpu-const "AMDGPU_FAMILY_RV"))
+                       (put "drm_amdgpu_info_hw_ip" ptr "hw_ip_version_major" 9)
+                       (put "drm_amdgpu_info_hw_ip" ptr "hw_ip_version_minor" 3)
+                       (put "drm_amdgpu_info_hw_ip" ptr "ib_start_alignment" 32)
+                       (put "drm_amdgpu_info_hw_ip" ptr "ib_size_alignment" 32)
+                       (put "drm_amdgpu_info_hw_ip" ptr "available_rings" #x0F)
+                       (put "drm_amdgpu_info_hw_ip" ptr "ip_discovery_version" #x09000C))
                       (t
                        (put "drm_amdgpu_info_hw_ip" ptr "hw_ip_version_major" 10)
                        (put "drm_amdgpu_info_hw_ip" ptr "hw_ip_version_minor" 3)

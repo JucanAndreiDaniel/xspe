@@ -113,6 +113,12 @@
         "url": "http://bitsavers.trailing-edge.com/components/intel/80486/1992_Intel_486_Programmers_Reference_Manual.pdf",
         "version": "1992"
     },
+    "amd-vega-isa": {
+        "hash": "abc8473be4223d02b69b93288f11659487f2d141206ffbda6bd53b89148535548dcedff13d741506cc12957c9df6abb485432e47ce1da40c946a198c6404d9a2",
+        "package": "AMD-VEGA-ISA",
+        "url": "https://docs.amd.com/api/khub/documents/7wRUzLpZ~JcaXrupC32ZVA/content",
+        "version": "2020-01-27"
+    },
     "amd-rdna1-isa": {
         "hash": "3e4cd94f61a285241968468bd975a974f4334d3fdf6c8d45f4b93251f5fd5761c516c3c95fc1133e382ad4b701b8ee59a8a0363749f7df36e2c69b919d81de00",
         "package": "AMD-RDNA1-ISA",

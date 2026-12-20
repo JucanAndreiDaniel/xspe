@@ -6,4 +6,5 @@
 #define GCNGEN_GFX10_H
 int gfx10_main(const char* text, const char* sha, const char* dir, const char* model);
 int gfx10_xml(const char* xml, const char* sha, const char* dir, const char* model);
+int gfx9_text(const char* text, const char* sha, const char* dir, const char* model);
 #endif

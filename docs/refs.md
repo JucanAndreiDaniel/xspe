@@ -2794,6 +2794,22 @@ they belong to.
   field tables and VOP3 offsets have RDNA 2's errata R-1 to R-3 too. Its
   licence lets it be read, not copied: it is not in the tree.
 
+- **[VEGAISA]** Advanced Micro Devices. *"Vega" Instruction Set
+  Architecture Reference Guide*, 27 January 2020 (AMD document 70656,
+  `vega-shader-instruction-set-architecture.pdf`, from AMD's
+  documentation portal:
+  https://docs.amd.com/api/khub/documents/7wRUzLpZ~JcaXrupC32ZVA/content;
+  288 pages, PDF SHA-256
+  `8d3eee735defd9264321fe4ad51137d9b0eb38db99502adfb8b783325ae5937c`;
+  cpmfile `amd-vega-isa`). Base GFX9 ISA (`gfx900`/`gfx902`/`gfx909`/
+  `gfx90c`, wave64): chapter 13's 24 microcode formats and opcodes,
+  chapter 12.7.1, 12.8.1, 12.9.1 and 12.11.1's VOP3 offsets, and chapter
+  12's ALU pseudo-code, read by tools/gcngen `--family gfx9`
+  (`gfx9.c`, `gfx10.c`) into `src/isa/rdna/gen/fmt-gfx9.lisp`,
+  `gfx9.lisp` and `sem-gfx9.lisp` for `model/gfx90c.lisp`. Errata V-1
+  and V-2 in `src/isa/rdna/README.md`. Its licence lets it be read, not
+  copied: it is not in the tree.
+
 - **[AMDMRISA]** Advanced Micro Devices. *Machine-Readable GPU ISA
   Specification*, `AMD_GPU_MR_ISA_XML_2026_08_06.zip` from
   https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip (cpmfile

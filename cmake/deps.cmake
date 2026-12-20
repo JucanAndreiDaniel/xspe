@@ -66,6 +66,25 @@ if(XSPE_REGEN)
     set(XSPE_GCN_SHA256 "${xspe_gcn_sha256}" CACHE INTERNAL "its SHA-256")
     message(STATUS "AMD GCN ISA: ${XSPE_GCN_PDF}")
 
+    # AMD's Vega (GCN 5 / gfx9) ISA guide: a PDF, kept as the SDM is (src/isa/rdna/gen, tools/gcngen --family gfx9).
+    string(JSON xspe_vega_url GET "${xspe_cpm_json}" amd-vega-isa url)
+    string(JSON xspe_vega_version GET "${xspe_cpm_json}" amd-vega-isa version)
+    string(JSON xspe_vega_package GET "${xspe_cpm_json}" amd-vega-isa package)
+    string(JSON xspe_vega_hash GET "${xspe_cpm_json}" amd-vega-isa hash)
+    string(TOLOWER "${xspe_vega_package}" xspe_vega_package)
+    set(xspe_vega_pdf "${xspe_sdm_cache}/${xspe_vega_package}/${xspe_vega_version}/isa.pdf")
+    if(NOT EXISTS "${xspe_vega_pdf}")
+        cpm_download("${xspe_vega_url}" "${xspe_vega_pdf}" "${xspe_vega_hash}")
+    endif()
+    file(SHA512 "${xspe_vega_pdf}" xspe_vega_got)
+    if(NOT xspe_vega_got STREQUAL xspe_vega_hash)
+        message(FATAL_ERROR "${xspe_vega_pdf} is not AMD's Vega guide ${xspe_vega_version} cpmfile.json pins (SHA-512 ${xspe_vega_got})")
+    endif()
+    file(SHA256 "${xspe_vega_pdf}" xspe_vega_sha256)
+    set(XSPE_VEGA_PDF "${xspe_vega_pdf}" CACHE INTERNAL "AMD Vega ISA PDF")
+    set(XSPE_VEGA_SHA256 "${xspe_vega_sha256}" CACHE INTERNAL "its SHA-256")
+    message(STATUS "AMD Vega ISA: ${XSPE_VEGA_PDF}")
+
     # AMD's RDNA 1 and RDNA 2 ISA guides: PDFs, kept as the SDM is (RDNA 2's is read: src/isa/rdna/gen's semantics,
     # tools/gcngen --family gfx10 --sem).
     # XSPE_RDNA<N>_PDF and _SHA256 for N 1 and 2.

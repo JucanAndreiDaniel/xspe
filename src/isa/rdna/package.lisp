@@ -10,11 +10,11 @@
     ;; the descriptors' formats (desc.lisp)
     #:rdna-desc-format
     ;; the state (state.lisp)
-    #:rdna #:make-rdna #:rdna-p #:copy-rdna #:rdna-gfx
+    #:rdna #:make-rdna #:rdna-p #:copy-rdna #:rdna-gfx #:rdna-wave-size
     #:rdna-sgpr #:rdna-vgpr #:rdna-scc #:rdna-wave64 #:rdna-mode #:rdna-status #:rdna-trapsts
     #:rdna-pc #:rdna-npc #:rdna-exc
     #:+exc-none+ #:+exc-illegal+ #:+rdna-lanes+ #:+rdna-vgprs+ #:rdna-vgpr-index
-    #:+src-vcc-lo+ #:+src-vcc-hi+ #:+src-ttmp0+ #:+src-m0+ #:+src-null+ #:+src-exec-lo+ #:+src-exec-hi+
+    #:+src-vcc-lo+ #:+src-vcc-hi+ #:+src-ttmp0+ #:+src-m0+ #:+src-null+ #:+src-saddr-off+ #:+src-exec-lo+ #:+src-exec-hi+
     #:+src-zero+ #:+src-sdwa+ #:+src-dpp16+ #:+src-dpp8+ #:+src-dpp8fi+ #:+src-vccz+ #:+src-execz+
     #:+src-scc+ #:+src-literal+ #:+src-vgpr0+
     ;; the encoding families and the opcode table (defrdna.lisp)
@@ -63,6 +63,7 @@
     #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq
     #:rdna-ib-indirect-buffer #:rdna-ib-cond-exec #:rdna-ib-pad
     #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode #:rdna-ib-dispatch-w32-2d #:rdna-ib-dispatch-w32-2d-nosync
+    #:rdna-ib-dispatch-w64 #:rdna-ib-dispatch-w64-mode #:rdna-ib-dispatch-w64-2d #:rdna-ib-dispatch-w64-2d-nosync
     #:rdna-pm4-gfx-hdr #:rdna-ib-set-ctx #:rdna-ib-set-ctx2 #:rdna-ib-set-ctx4 #:rdna-ib-set-ctx-seq-hdr
     #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg-idx
     #:rdna-ib-context-control #:rdna-ib-clear-state #:rdna-ib-gfx-event
@@ -107,7 +108,8 @@
     #:+reg-cb-color0-cmask-ext+ #:+reg-cb-color0-fmask-ext+ #:+reg-cb-color0-dcc-ext+
     #:+reg-cb-color0-attrib2+ #:+reg-cb-color0-attrib3+
     #:+pm4-acquire-mem+ #:+gcr-gl0-gl1-inv+ #:+gcr-icache-inv+ #:+gcr-gl2-wb-inv+ #:+gcr-all-inv+
-    #:+gfx10-rsrc1-base+ #:+gfx12-rsrc1-base+ #:+rdna-rsrc1-base+
+    #:+gfx9-rsrc1-base+ #:+gfx10-rsrc1-base+ #:+gfx12-rsrc1-base+ #:+rdna-rsrc1-base+
+    #:+gfx9-dispatch-w64+ #:+gfx10-dispatch-w32+ #:+rdna-dispatch-init+
     ;; the wave executor (rdnaexec.lisp)
     #:+rdna-exec-running+ #:+rdna-exec-ended+ #:+rdna-exec-refused+ #:+rdna-exec-limit+ #:+rdna-exec-fault+
     #:*rdna-exec-faults* #:*rdna-exec-status* #:*rdna-exec-steps* #:*rdna-exec-bad-op*
@@ -118,4 +120,4 @@
     #:rdna-sgpr-get32 #:rdna-sgpr-set32 #:rdna-sgpr-get64 #:rdna-sgpr-set64
     #:rdna-vgpr-get32 #:rdna-vgpr-set32 #:rdna-vgpr-get64 #:rdna-vgpr-set64
     #:rdna-exec-mask #:rdna-vcc-mask #:rdna-set-exec-mask #:rdna-set-vcc-mask
-    #:rdna-exec-step #:rdna-exec-run #:rdna-exec-dispatch-w32))
+    #:rdna-exec-step #:rdna-exec-run #:rdna-exec-dispatch-w32 #:rdna-exec-dispatch-w64))

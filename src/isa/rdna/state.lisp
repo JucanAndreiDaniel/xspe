@@ -59,13 +59,19 @@
 (defconstant +src-ttmp0+ 108)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rdna-gfx ()
-    "the build's RDNA model's generation: its :gfx, 10 (RDNA 1 and 2) when it gives none, 11 (RDNA 3), 12 (RDNA 4)"
-    (getf (find-model (isa-model 'rdna)) :gfx 10)))
+    "the build's RDNA model's generation: its :gfx, 9 (GCN 5 / Vega), 10 (RDNA 1 and 2, default), 11 (RDNA 3), 12 (RDNA 4)"
+    (getf (find-model (isa-model 'rdna)) :gfx 10))
+  (defun rdna-wave-size ()
+    "the build's model's default wavefront width (64 on gfx9, 32 on gfx10+)"
+    (getf (find-model (isa-model 'rdna)) :wave 32)))
 
 (defmacro rdna-def-m0-null ()
-  (if (>= (rdna-gfx) 11)
-      `(progn (defconstant +src-m0+ 125) (defconstant +src-null+ 124))
-      `(progn (defconstant +src-m0+ 124) (defconstant +src-null+ 125))))
+  (cond ((>= (rdna-gfx) 11)
+         `(progn (defconstant +src-m0+ 125) (defconstant +src-null+ 124) (defconstant +src-saddr-off+ 124)))
+        ((< (rdna-gfx) 10)
+         `(progn (defconstant +src-m0+ 124) (defconstant +src-null+ 125) (defconstant +src-saddr-off+ 127)))
+        (t
+         `(progn (defconstant +src-m0+ 124) (defconstant +src-null+ 125) (defconstant +src-saddr-off+ 125)))))
 (rdna-def-m0-null)
 (defconstant +src-exec-lo+ 126)
 (defconstant +src-exec-hi+ 127)

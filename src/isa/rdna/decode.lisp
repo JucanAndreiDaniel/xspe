@@ -68,9 +68,12 @@
              (count (rdna-tail fmt :count))
              (terms (append (when (or lit opt) (list `(b2i (or ,@lit ,@opt))))
                             (when ext
-                              ;; SRC0 249 is SDWA's only where the table has SDWA (gfx10; gfx11 has none)
+                              ;; SRC0 249 is SDWA's only where the table has SDWA (gfx9/gfx10);
+                              ;; SRC0 233/234 is DPP8's only where the table has DPP8 (gfx10+).
                               (let ((s (field ext)))
-                                (list `(b2i (or (= ,s +src-dpp16+) (= ,s +src-dpp8+) (= ,s +src-dpp8fi+)
+                                (list `(b2i (or (= ,s +src-dpp16+)
+                                                ,@(when (assoc 'dpp8 *rdna-formats* :test #'string=)
+                                                    `((= ,s +src-dpp8+) (= ,s +src-dpp8fi+)))
                                                 ,@(when (assoc 'sdwa *rdna-formats* :test #'string=)
                                                     `((= ,s +src-sdwa+))))))))
                             (when count (list (field count))))))
