@@ -11,12 +11,6 @@
 
 #include "gpudisp.h"
 
-void kit_trap(const char *what, const char *where)
-{
-	fprintf(stderr, "ctil trap: %s (%s)\n", what, where);
-	exit(2);
-}
-
 static void (*g_pre_cpu_fallback_fn)(void) = NULL;
 static uint8_t g_mid_expect_u8 = 0;
 static uint16_t g_mid_expect_u16 = 0;
@@ -37,6 +31,12 @@ void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
 }
 
 #include "kernels.c"
+
+void kit_trap(const char *what, const char *where)
+{
+	fprintf(stderr, "ctil trap: %s (%s)\n", what, where);
+	exit(2);
+}
 
 void kit_host_par_for(ctil_par_fn fn, void *ctx, uint32_t n)
 {
