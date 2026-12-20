@@ -87,7 +87,7 @@
     (multiple-value-bind (w n) (apply #'rdna-encode name fields)
       (loop for i below n collect (ldb (byte 32 (* 32 i)) w))))
   (defun am-fill-kernel ()
-    "the fill kernel's dwords (the header above; RDNA 2 / RDNA 3 / RDNA 4 by (RDNA-GFX))"
+    "the fill kernel's dwords (the header above; GFX9 / RDNA 2 / RDNA 3 / RDNA 4 by (RDNA-GFX))"
     (cond
       ((>= (rdna-gfx) 12)
        (append
@@ -111,6 +111,17 @@
         (am-enc 'global_store_b32 :addr 2 :data 3 :saddr 4 :offset 0)
         (am-enc 's_waitcnt_vscnt :sdst +src-null+ :simm16 0)
         (am-enc 's_endpgm)))
+      ((< (rdna-gfx) 10)
+       (append
+        (am-enc 's_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :imm 1)
+        (am-enc 's_lshl_b32 :sdst 10 :ssrc0 2 :ssrc1 (rdna-inline-operand 6))
+        (am-enc 'v_add_u32 :vdst 1 :src0 10 :vsrc1 0)
+        (am-enc 'v_lshlrev_b32 :vdst 2 :src0 (rdna-inline-operand 2) :vsrc1 1)
+        (am-enc 's_waitcnt :simm16 0)
+        (am-enc 'v_mov_b32 :vdst 3 :src0 6)
+        (am-enc 'global_store_dword :addr 2 :data 3 :saddr 4 :offset 0)
+        (am-enc 's_waitcnt :simm16 0)
+        (am-enc 's_endpgm)))
       (t
        (append
         (am-enc 's_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
@@ -123,7 +134,7 @@
         (am-enc 's_waitcnt :simm16 0)
         (am-enc 's_endpgm)))))
   (defun am-copy-kernel ()
-    "the copy kernel's dwords (the header above; RDNA 2 / RDNA 3 / RDNA 4 by (RDNA-GFX))"
+    "the copy kernel's dwords (the header above; GFX9 / RDNA 2 / RDNA 3 / RDNA 4 by (RDNA-GFX))"
     (cond
       ((>= (rdna-gfx) 12)
        (append
@@ -148,6 +159,18 @@
         (am-enc 's_waitcnt :simm16 #x03F7)
         (am-enc 'global_store_b32 :addr 2 :data 3 :saddr 6 :offset 0)
         (am-enc 's_waitcnt_vscnt :sdst +src-null+ :simm16 0)
+        (am-enc 's_endpgm)))
+      ((< (rdna-gfx) 10)
+       (append
+        (am-enc 's_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :imm 1)
+        (am-enc 's_lshl_b32 :sdst 10 :ssrc0 2 :ssrc1 (rdna-inline-operand 6))
+        (am-enc 'v_add_u32 :vdst 1 :src0 10 :vsrc1 0)
+        (am-enc 'v_lshlrev_b32 :vdst 2 :src0 (rdna-inline-operand 2) :vsrc1 1)
+        (am-enc 's_waitcnt :simm16 0)
+        (am-enc 'global_load_dword :vdst 3 :addr 2 :saddr 4 :offset 0)
+        (am-enc 's_waitcnt :simm16 0)
+        (am-enc 'global_store_dword :addr 2 :data 3 :saddr 6 :offset 0)
+        (am-enc 's_waitcnt :simm16 0)
         (am-enc 's_endpgm)))
       (t
        (append
@@ -356,6 +379,15 @@
 
 (defun am-groups (n) (declare (type u32 n)) (floor (+ n (- +am-group+ 1)) +am-group+))
 
+(defmacro am-dispatch (ib shader-va kernarg-va vgprs sgprs gx local-x)
+  (if (< (rdna-gfx) 10)
+      `(rdna-ib-dispatch-w64 ,ib ,shader-va ,kernarg-va ,vgprs ,sgprs ,gx ,local-x)
+      `(rdna-ib-dispatch-w32 ,ib ,shader-va ,kernarg-va ,vgprs ,gx ,local-x)))
+(defmacro am-dispatch-mode (ib shader-va kernarg-va vgprs sgprs gx local-x float-mode)
+  (if (< (rdna-gfx) 10)
+      `(rdna-ib-dispatch-w64-mode ,ib ,shader-va ,kernarg-va ,vgprs ,sgprs ,gx ,local-x ,float-mode)
+      `(rdna-ib-dispatch-w32-mode ,ib ,shader-va ,kernarg-va ,vgprs ,gx ,local-x ,float-mode)))
+
 (defun am-submit ()
   "the frame's job finished, submitted and waited for, its clears written to guest memory -> 1, or 0 (a failure:
    the GPU off). Nothing recorded: nothing submitted"
@@ -366,8 +398,8 @@
     (let ((m (aref (amdgpu-bo-map g) *am-bo-fill-out*)))
       (declare (type u32 m))
       (rdna-ib-cs-flush ib)
-      (rdna-ib-dispatch-w32 ib (+ (aref (amdgpu-bo-va g) 1) +am-copy-at+) (+ (aref (amdgpu-bo-va g) 2) +am-copy-args+)
-                            +am-vgprs+ (am-groups *am-batch-px*) +am-group+)
+      (am-dispatch ib (+ (aref (amdgpu-bo-va g) 1) +am-copy-at+) (+ (aref (amdgpu-bo-va g) 2) +am-copy-args+)
+                   +am-vgprs+ 16 (am-groups *am-batch-px*) +am-group+)
       (rdna-ib-pad ib (amdgpu-ib-size-align g))
       (setq *am-jobs* (+ *am-jobs* 1) *am-batch-n* 0 *am-gpu-copied* (+ *am-gpu-copied* (* 4 *am-batch-px*))
             *am-batch-px* 0)
@@ -394,8 +426,8 @@
       (rdna-ib-reset ib (aref (amdgpu-bo-map g) 0)))
     (host-amdgpu-map-write64 (aref (amdgpu-bo-map g) 2) args (+ (aref (amdgpu-bo-va g) *am-bo-fill-target*) (* at 4)))
     (host-amdgpu-map-write32 (aref (amdgpu-bo-map g) 2) (+ args 8) value)
-    (rdna-ib-dispatch-w32 ib (aref (amdgpu-bo-va g) 1) (+ (aref (amdgpu-bo-va g) 2) args) +am-vgprs+ (am-groups n)
-                          +am-group+)
+    (am-dispatch ib (aref (amdgpu-bo-va g) 1) (+ (aref (amdgpu-bo-va g) 2) args) +am-vgprs+ 16
+                 (am-groups n) +am-group+)
     (setf (aref *am-b-ea* c) ea (aref *am-b-pitch* c) pitch (aref *am-b-w* c) w (aref *am-b-h* c) h
           (aref *am-b-at* c) at)
     (setq *am-batch-n* (+ c 1) *am-batch-px* (+ at (* (am-groups n) +am-group+)))
@@ -467,9 +499,9 @@
     (dotimes (i 11)
       (host-amdgpu-map-write64 io (+ +am-kernarg-at+ 8 (* i 8)) 0))
     (rdna-ib-reset ib (aref (amdgpu-bo-map g) 0))
-    (rdna-ib-dispatch-w32-mode ib (+ (aref (amdgpu-bo-va g) 1) +am-user-at+)
-                               (+ (aref (amdgpu-bo-va g) 2) +am-kernarg-at+)
-                               vgprs 1 1 float-mode)
+    (am-dispatch-mode ib (+ (aref (amdgpu-bo-va g) 1) +am-user-at+)
+                      (+ (aref (amdgpu-bo-va g) 2) +am-kernarg-at+)
+                      vgprs 102 1 1 float-mode)
     (rdna-ib-pad ib (amdgpu-ib-size-align g))
     (setq *am-jobs* (+ *am-jobs* 1))
     (unless (and (= (amdgpu-submit g (amdgpu-const "AMDGPU_HW_IP_COMPUTE") 0 0 (rdna-ib-pos ib)

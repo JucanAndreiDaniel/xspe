@@ -4700,6 +4700,61 @@
     (setq *grv-expand-slot* prev-slot))
   1)
 
+(defun grv-p-valued-p (x)
+  "1 when node X needs an allocated register (atomic RMW or value node); 0 for const/param/ids/arg/state/tuple"
+  (declare (type u32 x))
+  (let ((k (aref *grv-kind* x)) (ty (aref *grv-type* x)))
+    (declare (type u32 k ty))
+    (if (= (grv-p-atomic-kind-p k) 1)
+        1
+        (if (or (= k (grv-kind "const")) (= k (grv-kind "param")) (= k (grv-kind "group-id"))
+                (= k (grv-kind "local-id")) (= k (grv-kind "arg")) (= ty +grv-state+) (= ty +grv-tuple+))
+            0 1))))
+
+(defun grv-p-wide-p (x)
+  "1 when node X has 64-bit type +GRV-U64+"
+  (declare (type u32 x))
+  (if (= (aref *grv-type* x) +grv-u64+) 1 0))
+
+(defun grv-p-bool-p (x)
+  "1 when node X has boolean mask type +GRV-BOOL+"
+  (declare (type u32 x))
+  (if (= (aref *grv-type* x) +grv-bool+) 1 0))
+
+(defun grv-p-ref-const-p (ref)
+  "1 when tagged 64-bit operand reference REF encodes an inline constant"
+  (declare (type u64 ref))
+  (if (/= (logand ref #x100000000) 0) 1 0))
+
+(defun grv-p-ref-const-val (ref)
+  "32-bit constant payload of tagged 64-bit operand reference REF"
+  (declare (type u64 ref))
+  (wrap 32 ref))
+
+(defmacro grv-p-slot-find (slots lo hi width step)
+  "Find WIDTH consecutive zero entries in SLOTS starting in [LO, HI) with stride STEP, else +GRV-NONE+."
+  (let ((l (gensym "L")) (h (gensym "H")) (w (gensym "W")) (st (gensym "ST"))
+        (r (gensym "R")) (i (gensym "I")) (ok (gensym "OK")))
+    `(let ((,l ,lo) (,h ,hi) (,w ,width) (,st ,step))
+       (declare (type u32 ,l ,h ,w ,st))
+       (let ((,r ,l))
+         (declare (type u32 ,r))
+         (loop
+           (when (>= (+ ,r (- ,w 1)) ,h) (return +grv-none+))
+           (let ((,ok 1))
+             (declare (type u32 ,ok))
+             (dotimes (,i ,w)
+               (when (/= (aref ,slots (+ ,r ,i)) 0) (setq ,ok 0)))
+             (when (= ,ok 1) (return ,r)))
+           (setq ,r (+ ,r ,st)))))))
+
+(defmacro grv-p-slot-mark (slots base width val)
+  "Write VAL into SLOTS[BASE .. BASE + WIDTH - 1]."
+  (let ((b (gensym "B")) (w (gensym "W")) (i (gensym "I")))
+    `(let ((,b ,base) (,w ,width))
+       (declare (type u32 ,b ,w))
+       (dotimes (,i ,w) (setf (aref ,slots (+ ,b ,i)) ,val)))))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((syms '(*grv-p-absorbed* *grv-p-uses* *grv-p-s-uses* *grv-p-fuse* *grv-p-pos* *grv-p-end* *grv-p-alias*
                 *grv-p-out-at* *grv-p-outs-tab* *grv-p-nouts* *grv-p-umin* *grv-p-umax* *grv-p-k0* *grv-p-k1*
@@ -4732,6 +4787,8 @@
                 grv-p-hoistable-in-theta-p grv-p-arm-hoistable-p grv-p-hoistable-gamma-p grv-p-rebuild-gamma
                 grv-p-stage-arm-results grv-p-set-map grv-p-rebuild-region grv-p-optimize-once grv-p-optimize
                 grv-p-expand-region grv-expand-graph
+                grv-p-valued-p grv-p-wide-p grv-p-bool-p grv-p-ref-const-p grv-p-ref-const-val
+                grv-p-slot-find grv-p-slot-mark
                 +grv-rt-peeps+ +grv-rt-peep-const+ *grv-rt-peep-root-k* *grv-rt-peep-nargs*
                 *grv-rt-peep-a-k* *grv-rt-peep-a-c* *grv-rt-peep-b-k* *grv-rt-peep-b-c*
                 *grv-rt-peep-eq-mask* *grv-rt-peep-res-mode* *grv-rt-peep-res-k* *grv-rt-peep-res-a*

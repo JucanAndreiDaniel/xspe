@@ -272,6 +272,7 @@
            (gfx (rdna-gfx))
            (gfx12 (>= gfx 12))
            (gfx11 (= gfx 11))
+           (gfx9 (< gfx 10))
            (load-op (if (>= gfx 11)
                         (if (= src-bits 16) 'isa.rdna::global_load_u16 'isa.rdna::global_load_b32)
                         (if (= src-bits 16) 'isa.rdna::global_load_ushort 'isa.rdna::global_load_dword)))
@@ -279,6 +280,9 @@
                          (if (= dst-bits 16) 'isa.rdna::global_store_b16 'isa.rdna::global_store_b32)
                          (if (= dst-bits 16) 'isa.rdna::global_store_short 'isa.rdna::global_store_dword)))
            (sadd-op (if gfx12 'isa.rdna::s_add_co_u32 'isa.rdna::s_add_u32))
+           (vadd-op (if gfx9 'isa.rdna::v_add_u32 'isa.rdna::v_add_nc_u32))
+           (r-sy (if gfx9 22 19))
+           (r-dy (if gfx9 23 20))
            (head (append
                   (cond
                     (gfx12
@@ -289,34 +293,48 @@
                      (append (am-enc 'isa.rdna::s_load_b128 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
                              (am-enc 'isa.rdna::s_load_b256 :sdata 8 :sbase 0 :offset 16 :soffset +src-null+)
                              (am-enc 'isa.rdna::s_waitcnt :simm16 #xFC07)))
+                    (gfx9
+                     (append (am-enc 'isa.rdna::s_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :imm 1)
+                             (am-enc 'isa.rdna::s_load_dwordx8 :sdata 8 :sbase 0 :offset 16 :imm 1)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 #xC07F)))
                     (t
                      (append (am-enc 'isa.rdna::s_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
                              (am-enc 'isa.rdna::s_load_dwordx8 :sdata 8 :sbase 0 :offset 16 :soffset +src-null+)
                              (am-enc 'isa.rdna::s_waitcnt :simm16 #xC07F))))
                   (am-enc 'isa.rdna::s_lshl_b32 :sdst 16 :ssrc0 2 :ssrc1 (rdna-inline-operand 5))
-                  (am-enc 'isa.rdna::v_add_nc_u32 :vdst 1 :src0 16 :vsrc1 0)
-                  (amr-enc3 'isa.rdna::v_cmp_lt_u32 :vdst 17 :src0 (rdna-vgpr-operand 1) :src1 12)
-                  (am-enc 'isa.rdna::s_and_saveexec_b32 :sdst 18 :ssrc0 17)))
+                  (am-enc vadd-op :vdst 1 :src0 16 :vsrc1 0)
+                  (if gfx9
+                      (append (amr-enc3 'isa.rdna::v_cmp_lt_u32 :vdst 18 :src0 (rdna-vgpr-operand 1) :src1 12)
+                              (am-enc 'isa.rdna::s_and_saveexec_b64 :sdst 20 :ssrc0 18))
+                      (append (amr-enc3 'isa.rdna::v_cmp_lt_u32 :vdst 17 :src0 (rdna-vgpr-operand 1) :src1 12)
+                              (am-enc 'isa.rdna::s_and_saveexec_b32 :sdst 18 :ssrc0 17)))))
            (body (append
-                  (am-enc sadd-op :sdst 19 :ssrc0 11 :ssrc1 3)
-                  (am-enc 'isa.rdna::s_mul_i32 :sdst 19 :ssrc0 19 :ssrc1 13)
-                  (am-enc sadd-op :sdst 19 :ssrc0 19 :ssrc1 10)
-                  (am-enc 'isa.rdna::v_add_nc_u32 :vdst 2 :src0 19 :vsrc1 1)
+                  (am-enc sadd-op :sdst r-sy :ssrc0 11 :ssrc1 3)
+                  (am-enc 'isa.rdna::s_mul_i32 :sdst r-sy :ssrc0 r-sy :ssrc1 13)
+                  (am-enc sadd-op :sdst r-sy :ssrc0 r-sy :ssrc1 10)
+                  (am-enc vadd-op :vdst 2 :src0 r-sy :vsrc1 1)
                   (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 2 :src0 (rdna-inline-operand src-shift) :vsrc1 2)
-                  (am-enc sadd-op :sdst 20 :ssrc0 9 :ssrc1 3)
-                  (am-enc 'isa.rdna::s_mul_i32 :sdst 20 :ssrc0 20 :ssrc1 14)
-                  (am-enc sadd-op :sdst 20 :ssrc0 20 :ssrc1 8)
-                  (am-enc 'isa.rdna::v_add_nc_u32 :vdst 3 :src0 20 :vsrc1 1)
+                  (am-enc sadd-op :sdst r-dy :ssrc0 9 :ssrc1 3)
+                  (am-enc 'isa.rdna::s_mul_i32 :sdst r-dy :ssrc0 r-dy :ssrc1 14)
+                  (am-enc sadd-op :sdst r-dy :ssrc0 r-dy :ssrc1 8)
+                  (am-enc vadd-op :vdst 3 :src0 r-dy :vsrc1 1)
                   (am-enc 'isa.rdna::v_lshlrev_b32 :vdst 3 :src0 (rdna-inline-operand dst-shift) :vsrc1 3)
-                  (if gfx12
-                      (append (am-enc load-op :vdst 4 :vaddr 2 :saddr 4 :ioffset 0)
-                              (am-enc 'isa.rdna::s_wait_loadcnt :simm16 0)
-                              (am-enc store-op :vaddr 3 :vsrc 4 :saddr 6 :ioffset 0)
-                              (am-enc 'isa.rdna::s_wait_storecnt :simm16 0))
-                      (append (am-enc load-op :vdst 4 :addr 2 :saddr 4 :offset 0)
-                              (am-enc 'isa.rdna::s_waitcnt :simm16 (if gfx11 #x03F7 #x3F70))
-                              (am-enc store-op :addr 3 :data 4 :saddr 6 :offset 0)
-                              (am-enc 'isa.rdna::s_waitcnt_vscnt :sdst +src-null+ :simm16 0)))))
+                  (cond
+                    (gfx12
+                     (append (am-enc load-op :vdst 4 :vaddr 2 :saddr 4 :ioffset 0)
+                             (am-enc 'isa.rdna::s_wait_loadcnt :simm16 0)
+                             (am-enc store-op :vaddr 3 :vsrc 4 :saddr 6 :ioffset 0)
+                             (am-enc 'isa.rdna::s_wait_storecnt :simm16 0)))
+                    (gfx9
+                     (append (am-enc load-op :vdst 4 :addr 2 :saddr 4 :offset 0)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 #x0F70)
+                             (am-enc store-op :addr 3 :data 4 :saddr 6 :offset 0)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 #x0F70)))
+                    (t
+                     (append (am-enc load-op :vdst 4 :addr 2 :saddr 4 :offset 0)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 (if gfx11 #x03F7 #x3F70))
+                             (am-enc store-op :addr 3 :data 4 :saddr 6 :offset 0)
+                             (am-enc 'isa.rdna::s_waitcnt_vscnt :sdst +src-null+ :simm16 0))))))
            (br (am-enc 'isa.rdna::s_cbranch_execz :simm16 (length body)))
            (tail (am-enc 'isa.rdna::s_endpgm)))
       (append head br body tail)))
@@ -1844,6 +1862,11 @@
                (setq *amr-barriers-host* (+ *amr-barriers-host* 1))))))
   nil)
 
+(defmacro amr-dispatch-2d-nosync (ib shader-va kernarg-va vgprs sgprs gx gy local-x float-mode)
+  (if (< (rdna-gfx) 10)
+      `(rdna-ib-dispatch-w64-2d-nosync ,ib ,shader-va ,kernarg-va ,vgprs ,sgprs ,gx ,gy ,local-x ,float-mode)
+      `(rdna-ib-dispatch-w32-2d-nosync ,ib ,shader-va ,kernarg-va ,vgprs ,gx ,gy ,local-x ,float-mode)))
+
 (defun amr-dispatch-with-b3 (pipeline at w h b3-va)
   "record a 2D wave32 compute dispatch of PIPELINE over W x H invocations with parameter block AT and
    binding 3 VA = B3-VA, preceded by its exact bufplan-barrier hazard barrier -> 1 or 0"
@@ -1896,10 +1919,11 @@
        (amr-not-written "inline parameter words in the command stream")))
     (amr-maybe-inv-icache)
     (amr-emit-pre-barrier pass 0)
-    (rdna-ib-dispatch-w32-2d-nosync *amr-ib*
-                                    (aref *amr-pipe-va* idx) ka-va
-                                    (aref *amr-pipe-vgprs* idx)
-                                    gx h 32 +amr-float-mode+)
+    (amr-dispatch-2d-nosync *amr-ib*
+                            (aref *amr-pipe-va* idx) ka-va
+                            (aref *amr-pipe-vgprs* idx)
+                            (aref *amr-pipe-sgprs* idx)
+                            gx h 32 +amr-float-mode+)
     (let* ((waves (* (wrap 64 gx) (wrap 64 h)))
            (w1 (if (= waves 0) 1 waves))
            (bulk (if (= at *amr-last-block-at*) *amr-last-block-bytes* 0))
@@ -1970,7 +1994,7 @@
     (host-amdgpu-map-write32 ka-m (+ ka-off 44) 0)
     (amr-maybe-inv-icache)
     (amr-emit-pre-barrier pass disjoint)
-    (rdna-ib-dispatch-w32-2d-nosync *amr-ib* sh-va ka-va +amr-copy-vgprs+ gx h 32 +amr-float-mode+)
+    (amr-dispatch-2d-nosync *amr-ib* sh-va ka-va +amr-copy-vgprs+ 24 gx h 32 +amr-float-mode+)
     (let ((waves (* (wrap 64 gx) (wrap 64 h))))
       (declare (type u64 waves))
       (setq *amr-pending* (+ *amr-pending* 1)

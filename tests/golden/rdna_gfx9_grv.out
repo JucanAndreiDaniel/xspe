@@ -1,0 +1,9 @@
+builtin am-fill/am-copy/amr-copy32 (wave64): ok
+grvrdna w64 kernel 1 (856 dwords, 21 vgprs, 58 sgprs, 130 lanes): ok
+grvrdna w64 kernel 2 (80 dwords, 19 vgprs, 54 sgprs, 130 lanes): ok
+grvrdna w64 kernel 4 (44 dwords, 17 vgprs, 54 sgprs, 64 lanes): ok
+grvrdna w64 kernel 5 (51 dwords, 17 vgprs, 54 sgprs, 130 lanes): ok
+grvrdna w64 theta (119 dwords, 23 vgprs, 58 sgprs): ok
+grvrdna w64 i64/f64/popcnt/clz (88 dwords, 22 vgprs, 34 sgprs): ok
+0 wrong
+[exit 0]

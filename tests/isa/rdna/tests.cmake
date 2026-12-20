@@ -333,4 +333,31 @@ if(EXISTS ${rdna_grvplans})
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm_gfx1201
             -P ${rdna_t}/grvllvm.cmake)
     set_tests_properties(isel_grvrdna_llvm_gfx1201 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    # GCN 5.1 / Vega (gfx90c, wave64): grvrdna, built-in fill/copy/rect-copy kernels, C99 lowering, and llvm-mc -mcpu=gfx90c
+    set(rdna_gfx9_base ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    xspe_eval_test(rdna_gfx9_grv ${rdna_gfx9_base} ${rdna_t}/grv9.lisp)
+    xspe_lower_test(grvrdna_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+        ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${rdna_t}/grvlow.lisp)
+    set(rdna_gfx9_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX90C}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    add_test(NAME isel_grvrdna_llvm_gfx90c
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm_gfx90c.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx90c
+            "-DINPUT=${rdna_gfx9_gs};${rdna_t}/grvllvm9.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm_gfx90c
+            -P ${rdna_t}/grvllvm.cmake)
+    set_tests_properties(isel_grvrdna_llvm_gfx90c PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 endif()
