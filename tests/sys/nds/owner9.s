@@ -1,0 +1,56 @@
+@ SPDX-License-Identifier: GPL-3.0-or-later
+@ owner9.s - nds_card_owner's ARM9 program (mkcard.cmake), at 02000000h: our own code, no game content. Each CPU asks
+@ the card for its chip ID (command B8h, 4 bytes, with the interrupt at its end) while EXMEMCNT's bit 11 gives the
+@ slot to the ARM7, as the boot leaves it, then the ARM9 with the slot its own. Left at 02300000h:
+@   00h  the ARM7's, the slot its own (owner7.s): the chip ID, 000100C2h
+@   04h  the ARM7's IF bit 19 after it: 00080000h
+@   08h  the ARM7's EXMEMCNT once it wrote FFFFh there: the ARM9's bits, its own low 7, E8FFh
+@   0Ch  08000010h as the ARM7 reads it at its own wait time 3: FFFFFFFFh
+@   10h  the ARM9's, the slot the ARM7's: 0
+@   14h  the ARM9's IF bit 19 after it: 0
+@   18h  the ARM9's EXMEMCNT after the ARM7's write: E880h
+@   1Ch  the ARM9's, the slot its own: 000100C2h
+@   20h  the ARM9's IF bit 19 after it: 00080000h
+@   24h  600D600Dh: both came to their ends
+        .syntax unified
+        .arm
+        .text
+start:
+        ldr     r9, =0x02300000
+        ldr     r3, =0x02300100         @ 1: the ARM7 is done
+1:      ldr     r0, [r3]
+        cmp     r0, #1
+        bne     1b
+        ldr     r8, =0x040001A0
+        mov     lr, pc
+        b       chip
+        str     r0, [r9, #0x10]
+        str     r1, [r9, #0x14]
+        ldr     r2, =0x04000204         @ EXMEMCNT
+        ldrh    r0, [r2]
+        str     r0, [r9, #0x18]
+        bic     r0, r0, #0x800
+        strh    r0, [r2]
+        mov     lr, pc
+        b       chip
+        str     r0, [r9, #0x1C]
+        str     r1, [r9, #0x20]
+        ldr     r0, =0x600D600D
+        str     r0, [r9, #0x24]
+2:      b       2b
+
+chip:   mov     r0, #0xC000             @ AUXSPICNT: the slot on, the interrupt at a block's end
+        strh    r0, [r8]
+        mov     r0, #0xB8
+        str     r0, [r8, #8]
+        mov     r0, #0
+        str     r0, [r8, #0x0C]
+        ldr     r0, =0xA7000000         @ ROMCTRL: start, 4 bytes
+        str     r0, [r8, #4]
+        ldr     r0, =0x04100010
+        ldr     r0, [r0]
+        ldr     r1, =0x04000214         @ IF
+        ldr     r1, [r1]
+        and     r1, r1, #0x80000
+        mov     pc, lr
+        .ltorg

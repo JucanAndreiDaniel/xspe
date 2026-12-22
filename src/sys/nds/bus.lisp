@@ -68,18 +68,23 @@
     (t 0)))
 
 (declaim (type u16 *exmemcnt*))
-(defparameter *exmemcnt* #xE880)         ; EXMEMCNT (io.lisp): bit 7 the GBA slot the ARM7's
+(defparameter *exmemcnt* #xE880)         ; EXMEMCNT (io.lisp): bit 7 the GBA slot the ARM7's, bit 11 the card's
+(declaim (type u8 *exmemcnt7*))
+(defparameter *exmemcnt7* 0)             ; the ARM7's own low 7 bits of it (io7.lisp): its GBA slot's wait times
+
+(defmacro card-cpu ()
+  "the CPU that has the card slot: with an ARM7 that runs its program, as EXMEMCNT's bit 11 says; else the ARM9"
+  '(if (and (= *arm7-lle* 1) (logbitp 11 *exmemcnt*)) 1 0))
 
 (defun slot-read (width a cpu)
   "WIDTH bits at A, where CPU (0 the ARM9, 1 the ARM7) has no memory: the GBA slot, which is empty. Its ROM's bus
    (08000000h-09FFFFFFh) keeps the address, each halfword A >> 1 ORed with what decays on the bus at the ROM's
-   wait time, EXMEMCNT's bits 2-3 (melonDS's SetGBASlotTimings, which takes the ARM7's from its own low 7 bits:
-   one register here); its save memory's (0A000000h) reads FFh; the CPU
+   wait time, bits 2-3 of CPU's own EXMEMCNT (melonDS's SetGBASlotTimings); its save memory's (0A000000h) reads FFh; the CPU
    EXMEMCNT's bit 7 does not give the slot reads 0 ([MELONDS]'s GBACartSlot, its NDS::ARM9Read and ARM7Read)"
   (declare (type u8 width cpu) (type u32 a))
   (cond ((/= (ldb (byte 1 7) *exmemcnt*) cpu) 0)
         ((= (ash a -25) 4)
-         (let ((h (logand (ash a -1) #xFFFF)) (decay (case (ldb (byte 2 2) *exmemcnt*) (0 #xFE08) (3 #xFFFF) (t 0))))
+         (let ((h (logand (ash a -1) #xFFFF)) (decay (case (ldb (byte 2 2) (if (= cpu 0) *exmemcnt* *exmemcnt7*)) (0 #xFE08) (3 #xFFFF) (t 0))))
            (declare (type u32 h decay))
            (case width
              (8 (logand (let ((v (logior h decay))) (if (logbitp 0 a) (ash v -8) v)) #xFF))

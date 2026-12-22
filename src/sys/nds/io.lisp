@@ -369,11 +369,20 @@
 
 ;;; ---- the dispatch ---------------------------------------------------------------------------------------
 
+(defun card-reg-p (off)
+  "the card slot's registers (card.lisp): AUXSPI, ROMCTRL, the command"
+  (declare (type u32 off))
+  (and (>= off #x1A0) (< off #x1B0)))
+
+;; the card slot the ARM7's: the ARM9 reads 0 there and writes nothing (as [MELONDS] src/NDS.cpp's ARM9IORead)
+(defmacro card-shut (off) `(and (= (card-cpu) 1) (or (card-reg-p ,off) (= ,off #x100010))))
+
 (defun io-read (width a)
   "WIDTH bits of the register at A (04xxxxxxh)"
   (declare (type u8 width) (type u32 a))
   (let ((off (logand a #xFFFFFF)))
     (cond ((gpu-reg-p off) (nds-gpu-io-read width a))
+          ((card-shut off) 0)
           ((= off #x100000) (if (= *arm7-lle* 1) (ipc2-recv 0) (ipc-recv-read)))
           ((= off #x100010) (card-data-read))
           ((>= off #x2000) 0)
@@ -386,6 +395,7 @@
   (declare (type u8 width) (type u32 a v))
   (let ((off (logand a #xFFFFFF)))
     (cond ((gpu-reg-p off) (nds-gpu-io-write width a v))
+          ((card-shut off) nil)
           ((= off #xFFFA1C) (debug-char 0 (logand v #xFF)))
           ((>= off #x2000) nil)
           ((= width 32)
@@ -433,6 +443,6 @@
 (defun io-reset ()
   (setq *keyinput* #x3FF *keycnt* 0 *extkeyin* #x7F *touching* 0 *divcnt* 0 *sqrtcnt* 0 *div-numer* 0
         *div-denom* 0 *div-quot* 0 *div-rem* 0 *sqrt-param* 0 *sqrt-result* 0 *ipcsync* 0 *ipcfifocnt* 0
-        *ipc-at* 0 *ipc-count* 0 *ipc-last* 0 *ipc-sq-at* 0 *ipc-sq-count* 0 *exmemcnt* #xE880 *postflg* 1 *ime* 0 *ie* 0 *if* 0 *wramcnt* 3)
+        *ipc-at* 0 *ipc-count* 0 *ipc-last* 0 *ipc-sq-at* 0 *ipc-sq-count* 0 *exmemcnt* #xE880 *exmemcnt7* 0 *postflg* 1 *ime* 0 *ie* 0 *if* 0 *wramcnt* 3)
   (dotimes (c 2) (setf (aref *debug-len* c) 0))
   nil)

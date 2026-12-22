@@ -14,9 +14,11 @@
 ;;;;   138h RTC        the RTC chip's serial port (rtc.lisp)
 ;;;;   180h-188h       the IPC port's ARM7 side (ipc.lisp), 04100000h its
 ;;;;                   receive FIFO
-;;;;   1A0h-1AFh, 04100010h  the card slot (card.lisp), while EXMEMCNT (204h,
-;;;;                   read only here) gives it to the ARM7: bit 11
+;;;;   1A0h-1AFh, 04100010h  the card slot (card.lisp), while EXMEMCNT
+;;;;                   gives it to the ARM7: bit 11
 ;;;;   1C0h SPICNT, 1C2h SPIDATA  the SPI bus (spi.lisp)
+;;;;   204h EXMEMSTAT  EXMEMCNT: its low 7 bits the ARM7's own, the
+;;;;                   others as the ARM9 set them
 ;;;;   208h IME, 210h IE, 214h IF  its own (the board's second CPU's: the
 ;;;;                   running CPU's *IME*, *IE*, *IF*)
 ;;;;   241h WRAMSTAT   WRAMCNT, as the ARM9 set it
@@ -27,7 +29,8 @@
 ;;;; The high halves of IME, IPCFIFOCNT and POWCNT2 read 0 and keep nothing
 ;;;; (a word's access reaches them). Every other register reads 0 and keeps
 ;;;; nothing: counted, its offset said
-;;;; the first time (*IO7-UNKNOWN*), and each one at --log 2.
+;;;; the first time (*IO7-UNKNOWN*), and each one at --log 2. So do the
+;;;; Wi-Fi's (04800000h on) and HALTCNT's GBA mode and sleep.
 
 (in-package :sys.nds)
 
@@ -55,10 +58,25 @@
     (if (= what 0) (say 2 "arm7 io: read " (hex a 8)) (say 2 "arm7 io: write " (hex a 8))))
   nil)
 
-(defun card-reg-p (off)
-  "the card slot's registers (card.lisp), the ARM7's while EXMEMCNT's bit 11 gives it the slot"
-  (declare (type u32 off))
-  (and (>= off #x1A0) (< off #x1B0)))
+(defun io7-wifi (what a)
+  "the Wi-Fi's registers and RAM (04800000h on), read or written: not described"
+  (declare (type u32 a))
+  (setq *io7-unknown* (+ *io7-unknown* 1))
+  (when (once 13) (say 0 "nds: the ARM7 reaches the Wi-Fi (the first at " (hex a 8) "), not described: it reads 0, keeps nothing"))
+  (when (>= *fmt-verbose* 2)
+    (if (= what 0) (say 2 "arm7 wifi: read " (hex a 8)) (say 2 "arm7 wifi: write " (hex a 8))))
+  nil)
+
+(defun haltcnt-write (mode)
+  "HALTCNT's bits 6-7: 2 halts the ARM7 until IE AND IF; 1 (the GBA mode) and 3 (sleep) are not described"
+  (declare (type u32 mode))
+  (cond ((= mode 2) (setq *arm7-halted* 1))
+        ((/= mode 0)
+         (setq *io7-unknown* (+ *io7-unknown* 1))
+         (when (once 14)
+           (say 0 "nds: the ARM7 writes HALTCNT's mode " (udec mode)
+                " (1 the GBA mode, 3 sleep), not described: it runs on"))))
+  nil)
 
 (defun read7-16 (off)
   "the ARM7's halfword register at OFF (even)"
@@ -78,7 +96,7 @@
         ((= off #x1C2) (spidata-read))
         ((or (= off #x186) (= off #x20A) (= off #x306)) 0)
         ((card-reg-p off) (if (logbitp 11 *exmemcnt*) (read16 off) 0))
-        ((= off #x204) *exmemcnt*)
+        ((= off #x204) (logior (logand *exmemcnt* #xFF80) *exmemcnt7*))
         ((= off #x208) *ime*)
         ((= off #x210) (logand *ie* #xFFFF))
         ((= off #x212) (ash *ie* -16))
@@ -114,7 +132,7 @@
           ((= off #x1C2) (when (/= (logand mask #xFF) 0) (spidata-write (logand v #xFF))))
           ((or (= off #x186) (= off #x20A) (= off #x306)) nil)
           ((card-reg-p off) (when (logbitp 11 *exmemcnt*) (write16 off v mask)))
-          ((= off #x204) nil)
+          ((= off #x204) (setq *exmemcnt7* (logand (merged *exmemcnt7*) #x7F)))   ; the rest the ARM9's to write
           ((= off #x208) (setq *ime* (logand (merged *ime*) 1)))
           ((= off #x210) (setq *ie* (logior (logand *ie* #xFFFF0000) (merged (logand *ie* #xFFFF)))))
           ((= off #x212) (setq *ie* (logior (logand *ie* #xFFFF) (ash (merged (ash *ie* -16)) 16))))
@@ -122,8 +140,8 @@
           ((= off #x216) (setq *if* (logand *if* (lognot (ash (logand v mask) 16)))))
           ((= off #x300)
            (when (/= (logand mask #xFF) 0) (setq *postflg7* (logior *postflg7* (logand v 1))))
-           ;; HALTCNT, the high byte: 2 halts the ARM7 until IE AND IF
-           (when (and (/= (logand mask #xFF00) 0) (= (ldb (byte 2 14) v) 2)) (setq *arm7-halted* 1)))
+           ;; HALTCNT, the high byte
+           (when (/= (logand mask #xFF00) 0) (haltcnt-write (ldb (byte 2 14) v))))
           ((= off #x304) (setq *powcnt2* (logand (merged *powcnt2*) 3)))
           ((= off #x308) (when (= *biosprot* 0) (setq *biosprot* (merged *biosprot*))))
           (t (io7-unknown 1 (+ #x04000000 off)))))
@@ -135,7 +153,7 @@
   (let ((off (logand a #xFFFFFF)))
     (cond ((= off #x100000) (ipc2-recv 1))
           ((= off #x100010) (if (logbitp 11 *exmemcnt*) (card-data-read) 0))
-          ((>= off #x800000) 0)                   ; the Wi-Fi registers and RAM: not described, 0
+          ((>= off #x800000) (io7-wifi 0 a) 0)
           ((and (>= off #x400) (< off #x520)) (spu-read width a))
           ((>= off #x2000) (io7-unknown 0 a) 0)
           ((= width 32) (logior (read7-16 (logand off #xFFFFFC)) (ash (read7-16 (+ (logand off #xFFFFFC) 2)) 16)))
@@ -147,7 +165,7 @@
   (declare (type u8 width) (type u32 a v))
   (let ((off (logand a #xFFFFFF)))
     (cond ((= off #xFFFA1C) (debug-char 1 (logand v #xFF)))
-          ((>= off #x800000) nil)
+          ((>= off #x800000) (io7-wifi 1 a))
           ((and (>= off #x400) (< off #x520)) (spu-write width a v))
           ((>= off #x2000) (io7-unknown 1 a))
           ((= width 32)

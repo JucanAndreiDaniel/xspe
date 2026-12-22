@@ -5,9 +5,11 @@
 ;;;; both CPUs start at their reset vectors, in the images the user gives,
 ;;;;
 ;;;;   --bios9 FILE     the ARM9's BIOS, 4 KiB, at FFFF0000h (bus.lisp)
-;;;;   --bios7 FILE     the ARM7's BIOS, 16 KiB, at 0 (bus7.lisp), its CRC-32
-;;;;                    checked (key1.lisp's +BIOS7-CRC32+)
-;;;;   --firmware FILE  the firmware's flash, 256 KiB (spi.lisp)
+;;;;   --bios7 FILE     the ARM7's BIOS, 16 KiB, at 0 (bus7.lisp)
+;;;;   --firmware FILE  the firmware's flash, 256 KiB (spi.lisp): each
+;;;;                    console's own, so no CRC to hold it to
+;;;;
+;;;; (a BIOS whose CRC-32 is not the DS's is said, and taken as it is)
 ;;;;
 ;;;; which are the console's own code: never in the tree, a golden or a log.
 ;;;; The ARM7's BIOS reads the firmware's programs from the flash and starts
@@ -34,13 +36,16 @@
          (let* ((name (stage-alloc 4096)) (len (host-arg arg name 4000)) (h (if (< len 0) -1 (host-file-open name len))))
            (if (< h 0)
                (progn (say 0 ,(format nil "nds: cannot open the ~A (~A)" what option)) fmt-e-io)
-               (let ((ok (and (= (host-file-size h) ,size) (= (host-file-read h 0 ,at ,size) ,size))))
+               (let* ((bytes (host-file-size h)) (got (if (= bytes ,size) (host-file-read h 0 ,at ,size) 0)))
                  (host-file-close h)
-                 (if ok
-                     0
-                     (progn (say 0 ,(format nil "nds: the file ~A names is not the DS's ~A: it is not read as ~D bytes"
-                                            option what size))
-                            fmt-e-format))))))))
+                 (cond ((/= bytes ,size)
+                        (say 0 ,(format nil "nds: the file ~A names is not the DS's ~A: " option what) (dec bytes)
+                             ,(format nil " bytes, not ~D" size))
+                        fmt-e-format)
+                       ((/= got ,size)
+                        (say 0 ,(format nil "nds: the ~A (~A) could not be read whole" what option))
+                        fmt-e-io)
+                       (t 0))))))))
 
 (def-load-image load-bios9 "ARM9 BIOS" "--bios9" +bios9-store+ #x1000)
 (def-load-image load-bios7 "ARM7 BIOS" "--bios7" +bios7-store+ #x4000)
@@ -57,15 +62,17 @@
         (when (= r 0) (setq r (load-bios7 bios7)))
         (when (= r 0) (setq r (load-firmware firmware)))
         (when (= r 0)
-          (let ((crc (crc32 +bios7-store+ +bios7-size+)))
-            (unless (= crc +bios7-crc32+)
-              (say 0 "nds: the ARM7 BIOS's CRC-32 is " (hex crc 8) ", the DS's is 1280F0D5 (taken as it is)"))))
+          (let ((crc9 (crc32 +bios9-store+ #x1000)) (crc7 (crc32 +bios7-store+ +bios7-size+)))
+            (unless (= crc9 #x2AB23573)
+              (say 0 "nds: the ARM9 BIOS's CRC-32 is " (hex crc9 8) ", the DS's is 2AB23573 (taken as it is)"))
+            (unless (= crc7 +bios7-crc32+)
+              (say 0 "nds: the ARM7 BIOS's CRC-32 is " (hex crc7 8) ", the DS's is 1280F0D5 (taken as it is)"))))
         r)))
 
 (defun cold-boot ()
   "both CPUs at their reset vectors, the board's registers as the reset has them"
   (devices-reset)
-  (setq *wramcnt* 0 *exmemcnt* #x6000 *postflg* 0 *others-at* 0)
+  (setq *wramcnt* 0 *exmemcnt* #x6000 *exmemcnt7* 0 *postflg* 0 *others-at* 0)
   (let* ((c *cpu*) (r (arm-cp15 c)))
     (dotimes (i 32) (setf (aref r i) 0))
     (setf (aref r +cp15-control+) #x2078)

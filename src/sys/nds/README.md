@@ -14,13 +14,16 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 
 The mode `lle` (`-DXSPE_MODE=lle`) has neither HLE: both CPUs start at their reset vectors in the user's own
 BIOSes and firmware, `kit.nds.arm946e.lle --bios9 FILE --bios7 FILE --firmware FILE`, with no card in the slot.
+The CPUs run in step there, one bus cycle at a time: 11.0 s of a firmware's start take 14.2 s, where a slice of 32
+cycles takes 9.9 s (measured on one PC, four runs at once).
+A save state of an `lle` run holds the guest's memory, the user's BIOSes and firmware with it: do not share one.
 
 ## Areas
 
 | Area | Files | What |
 |---|---|---|
 | `sys/gbads` (the base) | | what the DS shares with the GBA ([README](../gbads/README.md)): the board's clock, events and IE/IF/IME, the run loop, the four timers, the BIOS's IRQ stub, waits and the calls both have, the run interface's functions |
-| `sys/nds` (the machine) | `base.lisp` | the DS's parameters of `sys/gbads`: two CPUs (each its timers, IME, IE and IF), 12 event slots, IE and IF of 32 bits, the BIOS from FFFF0000h on, two instructions a bus cycle, the ARM7 catching up every 32 bus cycles |
+| `sys/nds` (the machine) | `base.lisp` | the DS's parameters of `sys/gbads`: two CPUs (each its timers, IME, IE and IF), 12 event slots, IE and IF of 32 bits, the BIOS from FFFF0000h on, two instructions a bus cycle, the ARM7 catching up every 32 bus cycles (in `lle`, each one) |
 | | `params.lisp`, `sched.lisp` | the board's constants, its event slots and interrupt bits, the hooks of the HLE ARM7 |
 | | `vram.lisp` | the nine VRAM banks, their mapping from VRAMCNT, the GPU's view (`nds-vram-read`, `-write`, `nds-pal-read`, `nds-oam-read`) |
 | | `bus.lisp` | the ARM9's memory map (`src/isa/a32/bus.lisp`, the a32-bus switch): ITCM, DTCM, main memory, the shared WRAM by WRAMCNT, the registers, palettes, VRAM, OAM |
@@ -66,6 +69,9 @@ The maintainer chose:
   channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
 - A card in `lle`: its start is encrypted (KEY1, then KEY2), so an IMAGE is refused there; the firmware file is not
   written back.
+- The touch screen's calibration in the user's firmware (`lle`): a touch lands beside its place.
+- HALTCNT's GBA mode and sleep, and the Wi-Fi's registers: counted with the ARM7's other registers not described, each
+  said once. The console's own code reaches them in `lle`.
 - In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
 - The ARM7's DMA from the card slot, and at a wireless interrupt or from the GBA slot (such a channel is said
   once and copies nothing: the ARM7 has none of the three yet), the RTC's 32 kHz output, the wireless.

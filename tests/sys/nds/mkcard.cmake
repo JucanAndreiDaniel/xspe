@@ -61,3 +61,5 @@ card_of(capture rec7 cap7 "")
 card_of(show show9 rec7 --defsym=SHOW=1)
 # nds_gba_slot's: the empty GBA slot, read by both CPUs, slot9.s and slot7.s
 card_of(slot slot9 slot7 "")
+# nds_card_owner's: the card slot by EXMEMCNT's bit 11, asked by both CPUs, owner9.s and owner7.s
+card_of(owner owner9 owner7 "")

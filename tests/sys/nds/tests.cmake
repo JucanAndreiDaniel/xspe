@@ -140,6 +140,12 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             --peek 0x02300000 ${nds_out}/slot.nds)
         set_tests_properties(nds_gba_slot PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "peek 02300000 00000000\npeek 02300004 FE09FE08\npeek 02300008 00000009\npeek 0230000C FFFFFFFF\npeek 02300010 FFFFFFFF\npeek 02300014 00000000\npeek 02300018 FE09FE08\npeek 0230001C 600D600D")
+        # nds_card_owner: owner.nds, whose two programs (owner9.s, owner7.s) ask the card for its chip ID with the
+        # slot theirs and not, and leave what they saw at 02300000h (owner9.s's header says what each word is)
+        add_test(NAME nds_card_owner COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --peek 0x02300000 ${nds_out}/owner.nds)
+        set_tests_properties(nds_card_owner PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 000100C2\npeek 02300004 00080000\npeek 02300008 0000E8FF\npeek 0230000C FFFFFFFF\npeek 02300010 00000000\npeek 02300014 00000000\npeek 02300018 0000E880\npeek 0230001C 000100C2\npeek 02300020 00080000\npeek 02300024 600D600D")
     endif()
 endif()
 # lle: both CPUs from their reset vectors in two BIOSes of our own, with a firmware of our own (bios9.s, bios7.s,
@@ -160,6 +166,20 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND NOT XSPE_SERVICES)
             --bios9 ${nds_out}/bios9.bin --bios7 ${nds_out}/bios7.bin --firmware ${nds_out}/firm.bin --peek 0x02000000)
         set_tests_properties(nds_cold_boot PROPERTIES FIXTURES_REQUIRED nds_cold_images
             PASS_REGULAR_EXPRESSION "peek 02000000 45505358\npeek 02000004 00000072\npeek 02000008 FFFFFFFF\npeek 0200000C 600D600D\npeek 02000010 00000042\npeek 02000014 B1059B10\npeek 02000018 00000000\npeek 0200001C 600D600D")
+        # nds_cold_boot_no_*: each other thing the run refuses, by its name: no ARM7 BIOS, no firmware, a file of
+        # another size (the ARM7 BIOS given as the ARM9's), a card image
+        function(nds_refused name says)
+            add_test(NAME nds_cold_boot_no_${name} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+                --frames 1 ${ARGN})
+            set_tests_properties(nds_cold_boot_no_${name} PROPERTIES FIXTURES_REQUIRED nds_cold_images
+                PASS_REGULAR_EXPRESSION "${says}")
+        endfunction()
+        nds_refused(bios7 "ARM7 BIOS: give the image of it" --bios9 ${nds_out}/bios9.bin)
+        nds_refused(firmware "firmware: give the image of it" --bios9 ${nds_out}/bios9.bin
+            --bios7 ${nds_out}/bios7.bin)
+        nds_refused(size "--bios9 names is not the DS's ARM9 BIOS: 16384 bytes, not 4096"
+            --bios9 ${nds_out}/bios7.bin)
+        nds_refused(card "lle takes no card image yet" ${nds_out}/firm.bin)
     endif()
     add_test(NAME nds_cold_boot_none COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --frames 1)
     set_tests_properties(nds_cold_boot_none PROPERTIES PASS_REGULAR_EXPRESSION "ARM9 BIOS: give the image of it \\(--bios9 FILE")

@@ -26,4 +26,5 @@
 (defconstant +board-cpus+ 2)          ; the ARM9 (0) and the ARM7 (1): each its timers and its IME, IE and IF
 (defconstant +code-lines+ 1056768)      ; the recompiler's lines of code: main memory's, the ITCM's 4-byte lines
 (defconstant +ev-timer7+ 8)            ; the ARM7's four timers' event slots, 8-11 (sched.lisp)
-(defconstant +board-slice+ 32)           ; the ARM9 runs this many bus cycles at most before the ARM7 catches up
+;; the ARM9 runs this many bus cycles at most before the ARM7 catches up: one in lle, which trades no accuracy for speed
+(defconstant +board-slice+ (build-case (:services 32) (t 1)))

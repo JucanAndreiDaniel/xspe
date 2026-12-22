@@ -391,10 +391,6 @@
 (defparameter *auxspidata* #xFF)
 (defparameter *card-commands* 0)
 
-(defmacro card-cpu ()
-  "the CPU that has the slot: with an ARM7 that runs its program, as EXMEMCNT's bit 11 says"
-  '(if (and (= *arm7-lle* 1) (logbitp 11 *exmemcnt*)) 1 0))
-
 (defun card-done ()
   (setq *romctrl* (logand *romctrl* (lognot #x80800000)) *card-left* 0)
   (when (logbitp 14 *auxspicnt*) (board-irq-raise-cpu (card-cpu) +irq-card-done+))
