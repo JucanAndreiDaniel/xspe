@@ -328,7 +328,7 @@ one front-end per pair:
 * `split.lisp`: host-neutral split of a guest value wider than a host
   register into N host-width limbs (`wide-limb-spec`, `wide-split`,
   `wide-normal`, `wide-sext-p`, `wide-reassemble`, `wide-reg-view`,
-  `wide-gpr-writes`, `wide-split-writes`, `wide-pair-tilings`,
+  `wide-gpr-writes`, `wide-pair-tilings`,
   `prove-wide-pair`): derives carries, borrows, shifts across limb
   boundaries, comparisons, narrow products, bit fields, byte swaps and
   multi-limb loads from the core-vocabulary semantics, and proves each

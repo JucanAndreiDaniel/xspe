@@ -24,8 +24,7 @@
 ;;;;     fill from the committed low limb instead of recomputing upper limbs);
 ;;;;   - WIDE-REASSEMBLE and WIDE-REG-VIEW reconstruct the full W-bit value from
 ;;;;     its N limbs for SAT equivalence proofs (WIDE-PROVE-SPLIT);
-;;;;   - WIDE-GPR-WRITES and WIDE-SPLIT-WRITES turn guest write effects into N
-;;;;     host-width writes;
+;;;;   - WIDE-GPR-WRITES turns a guest register write into N host-width writes;
 ;;;;   - WIDE-PAIR-TILINGS and PROVE-WIDE-PAIR cover and SAT-prove any wide
 ;;;;     DEFINSN guest on any DEFINSN host table with no pair file.
 
@@ -35,7 +34,7 @@
   (export '(wide-limb-spec wide-reg-limb wide-split-none-p wide-split
             wide-uwidth wide-bits wide-wraps wide-normal
             wide-sext-p wide-reassemble wide-reg-view wide-hi-name
-            wide-sequential-guards wide-gpr-writes wide-split-writes
+            wide-sequential-guards wide-gpr-writes
             wide-prove-split wide-pair-tilings prove-wide-pair)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -852,55 +851,6 @@
                                        (cons (list (if seq :gpr-seq :gpr) dst-k)
                                              (nth k norm-parts)))))
                seq-guards)))))))
-
-  (defun wide-split-writes (insn effects &key (limb-width 32) (limbs 2) (reg-stride 32)
-                                           reg-limb slot-limbs slots addr-slots space-read
-                                           fields isa normalizer (allow-sext-then t))
-    "split EFFECTS ((target . expr) ...) of guest instruction INSN into
-     LIMB-WIDTH host writes for :gpr, :slot and narrow :store targets; returns
-     nil when any effect cannot be split."
-    (let ((norm (or normalizer (lambda (expr) (wide-normal expr insn :limb-width limb-width))))
-          (out nil))
-      (dolist (ef effects (nreverse out))
-        (let ((target (car ef)) (v (cdr ef)))
-          (case (car target)
-            (:gpr
-             (let ((ws (wide-gpr-writes insn (second target) v
-                                        :limb-width limb-width :limbs limbs :reg-stride reg-stride
-                                        :reg-limb reg-limb :slot-limbs slot-limbs
-                                        :slots slots :addr-slots addr-slots :space-read space-read
-                                        :fields fields :isa isa :normalizer norm
-                                        :allow-sext-then allow-sext-then)))
-               (unless ws (return nil))
-               (dolist (w ws) (push w out))))
-            (:slot
-             (let ((parts (wide-split v :limb-width limb-width :limbs limbs :reg-stride reg-stride
-                                        :reg-limb reg-limb :slot-limbs slot-limbs
-                                        :slots slots :addr-slots addr-slots :space-read space-read)))
-               (unless (and parts (not (wide-split-none-p (first parts)))) (return nil))
-               (let ((s (second target)) (sw (third target)))
-                 (unless (or (<= sw limb-width)
-                             (and addr-slots (member (symbol-name s) addr-slots :test #'string=))
-                             (loop for k from 1 below limbs
-                                   always (equal (nth k parts)
-                                                 (if (= limbs 2) (list :slot-hi s) (list :slot-limb s k)))))
-                   (return nil)))
-               (push (cons target (funcall norm `(wrap ,limb-width ,(first parts)))) out)))
-            (:store
-             (unless (and (consp v) (eq (car v) 'le-store) (integerp (second v)) (<= (second v) limb-width))
-               (return nil))
-             (let ((a (wide-split (third v) :limb-width limb-width :limbs limbs :reg-stride reg-stride
-                                            :reg-limb reg-limb :slot-limbs slot-limbs
-                                            :slots slots :addr-slots addr-slots :space-read space-read))
-                   (d (wide-split (fourth v) :limb-width limb-width :limbs limbs :reg-stride reg-stride
-                                             :reg-limb reg-limb :slot-limbs slot-limbs
-                                             :slots slots :addr-slots addr-slots :space-read space-read)))
-               (unless (and a d (not (wide-split-none-p (list (first a) (first d))))) (return nil))
-               (push (cons target (list 'le-store (second v)
-                                        (funcall norm `(wrap ,limb-width ,(first a)))
-                                        (funcall norm `(wrap ,(second v) ,(first d)))))
-                     out)))
-            (t (return nil)))))))
 
   ;; ---- host-neutral proof and cross-ISA pairing ------------------------------------
 
