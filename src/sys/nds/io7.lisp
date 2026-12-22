@@ -21,6 +21,7 @@
 ;;;;                   others as the ARM9 set them
 ;;;;   208h IME, 210h IE, 214h IF  its own (the board's second CPU's: the
 ;;;;                   running CPU's *IME*, *IE*, *IF*)
+;;;;   240h VRAMSTAT  which of the VRAM banks C and D it has (vram.lisp)
 ;;;;   241h WRAMSTAT   WRAMCNT, as the ARM9 set it
 ;;;;   300h POSTFLG, 301h HALTCNT (2 halts it), 304h POWCNT2, 308h BIOSPROT
 ;;;;   400h-51Fh       the sound (spu.lisp)
@@ -102,7 +103,7 @@
         ((= off #x212) (ash *ie* -16))
         ((= off #x214) (logand *if* #xFFFF))
         ((= off #x216) (ash *if* -16))
-        ((= off #x240) (ash *wramcnt* 8))
+        ((= off #x240) (logior (ash *wramcnt* 8) (vramstat)))
         ((= off #x300) *postflg7*)
         ((= off #x304) *powcnt2*)
         ((= off #x308) *biosprot*)

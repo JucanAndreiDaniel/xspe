@@ -140,6 +140,12 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             --peek 0x02300000 ${nds_out}/slot.nds)
         set_tests_properties(nds_gba_slot PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "peek 02300000 00000000\npeek 02300004 FE09FE08\npeek 02300008 00000009\npeek 0230000C FFFFFFFF\npeek 02300010 FFFFFFFF\npeek 02300014 00000000\npeek 02300018 FE09FE08\npeek 0230001C 600D600D")
+        # nds_arm7_vram: vram.nds, whose ARM7 reads, writes and runs code in the VRAM banks that the ARM9 gives it (vram9.s's
+        # header says what each word is)
+        add_test(NAME nds_arm7_vram COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --peek 0x02300000 ${nds_out}/vram.nds)
+        set_tests_properties(nds_arm7_vram PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 00000300\npeek 02300004 00000303\npeek 02300008 0D0D0D0D\npeek 0230000C 0D0D0D0D\npeek 02300010 00000042\npeek 02300014 00000000\npeek 02300018 0C0C0C0C\npeek 0230001C 00000000\npeek 02300020 00000302\npeek 02300024 600D600D")
         # nds_card_owner: owner.nds, whose two programs (owner9.s, owner7.s) ask the card for its chip ID with the
         # slot theirs and not, and leave what they saw at 02300000h (owner9.s's header says what each word is)
         add_test(NAME nds_card_owner COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic

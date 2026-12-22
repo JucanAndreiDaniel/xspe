@@ -14,11 +14,12 @@
 ;;;;              second (2), 32 KiB (3), mirrored to 037FFFFFh
 ;;;;   03800000h  its own work RAM, 64 KiB, mirrored to 03FFFFFFh
 ;;;;   04000000h  its registers (io7.lisp); 04800000h the Wi-Fi's: 0
+;;;;   06000000h  VRAM's banks C and D while VRAMCNT gives them to it
+;;;;              (vram.lisp's VRAM7-ADDR), mirrored to 06FFFFFFh
 ;;;;   08000000h  the GBA slot, to 0AFFFFFFh: empty (bus.lisp's SLOT-READ)
 ;;;;
-;;;; and nothing elsewhere (VRAM's banks C and D given to it: not
-;;;; described): a read gives 0, a write is lost. Its bus drops a
-;;;; halfword's or a word's low address bits, as the ARM9's.
+;;;; and nothing elsewhere: a read gives 0, a write is lost. Its bus drops
+;;;; a halfword's or a word's low address bits, as the ARM9's.
 ;;;;
 ;;;; Both CPUs reach memory through src/isa/a32/bus.lisp's ARM-BUS-READ8 ..
 ;;;; ARM-BUS-WRITE64 (the a32-bus switch), defined again here: the ARM7's map
@@ -39,6 +40,7 @@
              (1 (+ +wram-base+ (logand a #x3FFF)))
              (2 (+ +wram-base+ #x4000 (logand a #x3FFF)))
              (t (+ +wram-base+ (logand a #x7FFF))))))
+    (6 (vram7-addr a))
     (t 0)))
 
 (defun bios7-read (width a)

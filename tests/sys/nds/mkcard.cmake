@@ -63,3 +63,5 @@ card_of(show show9 rec7 --defsym=SHOW=1)
 card_of(slot slot9 slot7 "")
 # nds_card_owner's: the card slot by EXMEMCNT's bit 11, asked by both CPUs, owner9.s and owner7.s
 card_of(owner owner9 owner7 "")
+# nds_arm7_vram's: the VRAM banks C and D the ARM7's, vram9.s and vram7.s
+card_of(vram vram9 vram7 "")

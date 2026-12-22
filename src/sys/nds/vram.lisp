@@ -98,7 +98,7 @@
                      (3 (bank-at +vram-tex+ (* ofs 8) bank size))
                      (4 (when (= bank 2) (bank-at +vram-bgb+ 0 bank size))
                         (when (= bank 3) (bank-at +vram-objb+ 0 bank size)))
-                     ;; C's and D's mode 2 is the ARM7's memory, which the ARM9 does not see
+                     ;; C's and D's mode 2 is the ARM7's memory, which the ARM9 does not see (VRAM7-ADDR)
                      (t nil)))
                   ((= bank 4)                  ; E
                    (case mode
@@ -206,6 +206,30 @@
       (2 (vram-addr +vram-obja+ (logand a #x3FFFF)))
       (3 (vram-addr +vram-objb+ (logand a #x1FFFF)))
       (t (vram-addr +vram-lcdc+ (logand a #xFFFFF))))))
+
+;;; ---- the ARM7's view: 06000000h-06FFFFFFh -----------------------------------------------------------
+
+(defun vram7-bank (bank slot)
+  "bank C (2) or D (3) is on, in mode 2, at the ARM7's 128 KiB SLOT (its offset's low bit)"
+  (declare (type u8 bank) (type u32 slot))
+  (let ((c (aref *vramcnt* bank)))
+    (declare (type u8 c))
+    (and (= (logand c #x87) #x82) (= (ldb (byte 1 3) c) slot))))
+
+(defun vram7-addr (a)
+  "the store's guest address of the ARM7's VRAM address A, 0 where no bank is: two slots of 128 KiB, mirrored
+   (GBATEK \"DS Memory Control - VRAM\" *(unverified)*, [MELONDS] src/GPU.h's ReadVRAM_ARM7); with both banks at one
+   slot D is the one seen, the later one, as in the other spaces"
+  (declare (type u32 a))
+  (let ((slot (ldb (byte 1 17) a)) (at (+ +vram-store+ (logand a #x1FFFF))))
+    (declare (type u32 slot at))
+    (cond ((vram7-bank 3 slot) (+ at (bank-lcdc 3)))
+          ((vram7-bank 2 slot) (+ at (bank-lcdc 2)))
+          (t 0))))
+
+(defun vramstat ()
+  "VRAMSTAT, the ARM7's 04000240h: bit 0 bank C is its, bit 1 bank D"
+  (logior (if (= (logand (aref *vramcnt* 2) #x87) #x82) 1 0) (if (= (logand (aref *vramcnt* 3) #x87) #x82) 2 0)))
 
 ;; FNV-1a's step over a 64-bit word [FNV]
 (defmacro fnv-mix (h w) `(setq ,h (wrap 64 (* (logxor ,h ,w) #x100000001B3))))
