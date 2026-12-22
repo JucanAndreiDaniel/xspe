@@ -26,6 +26,8 @@ Loaded in exact order by [src/present/files.cmake](../../present/files.cmake) af
 | [common.lisp](common.lisp) | `:present` | Backend-neutral presenter logic shared by Vulkan, Metal, and future backends, including render-target and texture refusal accounting |
 | [texcache.lisp](texcache.lisp) | `:present` | Generic guest texture cache keyed by address/format/extent with write invalidation |
 | [progs.lisp](progs.lisp) | `:present` | Generic translated shader-program cache with write invalidation |
+| [pairtab.lisp](pairtab.lisp) | `:present` | What a GPU's pair keeps between draws, on any host: samplers, views, textures and vertex arrays by key, the shader stages' cache, the replay state (`replay`) |
+| [replay.lisp](replay.lisp) | `:present` | `present-replay-*`: `core:gfx` draws replayed for any guest and host. The host gives its calls as the `rh-*` macros (`src/present/vkhook.lisp`) |
 | [input.lisp](input.lisp) | `:present` | Generic vertex-input and constant-buffer staging from guest memory |
 | [detilebody.lisp](detilebody.lisp) | `:present` | Sink-agnostic SX detile shader body shared by SPIR-V (`detile.lisp`) and `grv` (`detilegrv.lisp`) |
 | [texdeck.lisp](texdeck.lisp) | `:present` | The compressed texture codecs, one row each: the core function of a texel, its arguments and its result; the decoder graphs (`texdecg.lisp`), the codec numbers and names come from the rows |

@@ -21,8 +21,8 @@
   (check-tex "an RSX code that is no format has neither" (list (isa.vk:vk-format-of none :texture) (present-vkgfx-bc-codec none))
              (list 0 0))
   (set-texture g dxt1)
-  (present-vkgfx-texture-decoded *vkgfx* dxt1)
-  (present-vkgfx-texture-decoded *vkgfx* dxt1)
+  (present-replay-texture-decoded dxt1)
+  (present-replay-texture-decoded dxt1)
   (set-texture g none)
   (check-tex "a texture of no format gives no image" (present-texture-image present:*present* g 0 0) 0)
   (check-tex "two BC textures decoded and one without a format, two formats said"

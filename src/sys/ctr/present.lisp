@@ -87,7 +87,7 @@
                                          lw n x y))))
       (pair-texture-ensure
         (c p address key (+ (pr-frames p) 1) image slot
-         :vkfmt +pv-rgba8+ :w w :h h :layers layers :levels levels :flags cube
+         :format +pv-rgba8+ :w w :h h :layers layers :levels levels :flags cube
          :hash-form (isa.pica:pica-texture-hashes g address bytes layers)
          :on-upload-hit (when (= (dec image) 0) (setf (aref (pc-tex-hash c) slot) 0))
          :on-upload-new (when (= (dec image) 0)

@@ -1,4 +1,4 @@
-;;;; replay_api.lisp - backend-neutral present-replay-* facade delegation checks (src/present/vkgfx.lisp).
+;;;; replay_api.lisp - backend-neutral present-replay-* checks (src/core/gfx/replay.lisp, src/present/vkgfx.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -51,20 +51,20 @@
     (check "tex-image delegates to pc-tex-image" (present-replay-tex-image 0) 99)
     (check "srgb-by-view delegates"
            (list (present-replay-srgb-by-view 0 7) (present-replay-srgb-by-view 0 0))
-           (list (present-vkgfx-srgb-by-view 0 7) (present-vkgfx-srgb-by-view 0 0)))
+           '(0 0))
     (check "shade-debug delegates" (present-replay-shade-debug) (present-vkgfx-shade-debug))
     (check "topology delegates"
            (present-replay-topology (gfx-code topology triangle-list))
-           (present-vkgfx-topology (gfx-code topology triangle-list)))
+           (gfx-code topology triangle-list))
     (check "vertex-format-ok-p delegates"
            (present-replay-vertex-format-ok-p 0)
-           (present-vkgfx-vertex-format-ok-p 0))
+           nil)
     (check "target-at-for delegates"
            (present-replay-target-at-for p #x1000 0 64 64)
-           (present-vkgfx-target-at-for p #x1000 0 64 64))
+           0)
     (check "depth-target-at-p delegates"
            (present-replay-depth-target-at-p p #x1000 64 64)
-           (present-vkgfx-depth-target-at-p p #x1000 64 64))
+           nil)
     (check "target-current-p: 1 while the machine notes no target" (present-replay-target-current-p #x1000) 1)
     (check "overwritten delegates" (present-replay-overwritten) (vgx-overwritten vx))
     (present-vkgfx-reset vx 0))

@@ -30,7 +30,7 @@
         (gfx-ref g sampler 0 compare-enable) 1)
   (isa.vk:vka-reset *a*)
   (let* ((base (isa.vk:vk-alloc *a* isa.vk::VkSamplerCreateInfo))
-         (s1 (progn (isa.vk:vka-reset *a*) (present-vkgfx-sampler-normalized *vkgfx* *p* g 0)))
+         (s1 (progn (isa.vk:vka-reset *a*) (present-replay-sampler-normalized *p* g 0)))
          (after-unnorm (gfx-ref g texture 0 unnormalized))
          (unnorm-vk (isa.vk:vk-read *a* isa.vk::VkSamplerCreateInfo base :unnormalized-coordinates))
          (min-f (isa.vk:vk-read *a* isa.vk::VkSamplerCreateInfo base :min-filter))
@@ -40,7 +40,7 @@
          (addr-v (isa.vk:vk-read *a* isa.vk::VkSamplerCreateInfo base :address-mode-v))
          (cmp-en (isa.vk:vk-read *a* isa.vk::VkSamplerCreateInfo base :compare-enable)))
     (setf (gfx-ref g texture 0 unnormalized) 0)
-    (let ((s2 (present-vkgfx-sampler-normalized *vkgfx* *p* g 0)))
+    (let ((s2 (present-replay-sampler-normalized *p* g 0)))
       (format t "rsx-unnorm: ok=~D same=~D kept=~D vk-unnorm=~D min=~D mag=~D mip=~D u=~D v=~D cmp=~D~%"
               (if (/= s1 0) 1 0) (if (= s1 s2) 1 0) after-unnorm
               unnorm-vk min-f mag-f mip-m addr-u addr-v cmp-en))))

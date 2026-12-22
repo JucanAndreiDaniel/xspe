@@ -43,6 +43,7 @@ areas, before `src/isel` (whose pairs use it).
 | `covshade.lisp` | cached SPIR-V coverage-mask/resolve fragment shaders and multi-pass multisample/TIR/alpha-to-coverage/modulation draw driver (`present-cov-draw`, `present-cov-clear-ms-depth`) |
 | `vkcache.lisp` | generic Vulkan `VkImageView`, `VkSampler`, and render-target crop ring caches, constant-bank staging, paged guest-memory helpers, unit descriptor binding, and two-stage texture-unit continuation cache (`present-vkcache-*`, `present-texpart-*`, `present-stage-cbufs`) |
 | `texup.lisp` | generic Vulkan texture upload, detile/decode/repack staging, render-target alias/crop lookup, view/format/corner helpers, and mip/slice/band cache-sync orchestration (`present-vk-tex-*`, `present-upload-region-body`, `present-tex-cache-sync`) |
+| `vkhook.lisp` | what the shared replay layer (`src/core/gfx/pairtab.lisp`, `replay.lisp`: `present-replay-*`) asks of its host, as Vulkan's calls: the `rh-*` macros |
 | `vkgfx.lisp` | guest-agnostic `core:gfx` + `core:grv` Vulkan draw and compute replay layer (`vkgfx`, `*vkgfx*`, `present-vkgfx-module`, `-texture-image`, `-prepare-textures`, `-stage-draw-data`, `-draw`, `-dispatch`) |
 | `spvadapt.lisp` | SPIR-V shader interface type adapter (`present-spv-adapt-interface`) rewriting float-typed translated modules for UINT/SINT vertex attributes, colour targets, textures, and vertex position swizzles |
 | `raster.lisp` | Vulkan compute rasterizer primitives (`present-raster-memory`, `-module-pipeline`, `-block`, `-block-data`, `-dispatch`, `-upload*`, `-read`, `-output`, `-hash-*`) over `host-vkp-raster-*` |
@@ -133,7 +134,7 @@ device (default: the first discrete GPU).
   in `DEPTH_(STENCIL_)ATTACHMENT_OPTIMAL`. The guest memory behind a
   surface is not read or written yet: a frame the CPU draws shows black.
 * **A target or its memory.** A console's targets are its memory, so a texture at a target's address reads what
-  was written there last. The replay layer (`vkgfx.lisp`, `present-vkgfx-texture-target`) must know which of the
+  was written there last. The replay layer (`src/core/gfx/replay.lisp`, `present-replay-texture-target`) must know which of the
   two is newer: at most 33 lines of 64 bytes of the memory under a target are hashed when the GPU clears or draws
   it (`present-replay-mark-target`) and again when a texture, a flip or a write-back would read it. When the hashes
   differ, something else wrote the memory since: it is counted (`overwritten targets` of the PS3's status line) and
@@ -145,7 +146,7 @@ device (default: the first discrete GPU).
   between two draws to the same surfaces in one run of the FIFO; and, as the hash is taken when a clear or a draw is
   carried out and not when the program queued it, a write the program makes before that without waiting for the GPU.
   Tests: `present_rttreuse`, `present_rttreusegpu`.
-* **A texture the CPU goes on writing.** The pair cache (`paircache.lisp`: PS3, PS4, PS5, Vita) keeps a texture's image
+* **A texture the CPU goes on writing.** The pair cache (`src/core/gfx/pairtab.lisp`: PS3, PS4, PS5, Vita) keeps a texture's image
   with a hash of its guest bytes, all of them (`present-texture-hash`), taken again at the texture's first use in each
   frame; when it differs, the texture is uploaded again. A frame so reads the textures it uses once, however many
   draws use them. A texture that is written and used again inside one frame is seen in the next one: the RSX's

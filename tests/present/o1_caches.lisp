@@ -309,13 +309,13 @@
       (let ((addr (+ #x100000 (* i #x100)))
             (k (+ #x1000 i)))
         (pair-texture-ensure
-          (c p addr k 1 img sl :vkfmt 37 :w 16 :h 16 :hash-form (+ 1 i)))))
+          (c p addr k 1 img sl :format 37 :w 16 :h 16 :hash-form (+ 1 i)))))
     (o1-check "tex 1023 count" (pc-tex-count c) 1023)
 
     ;; Failed on-upload-new must NOT insert into HT
     (block fail-upload
       (pair-texture-ensure
-        (c p #x999000 #xDEAD 1 img sl :vkfmt 37 :w 16 :h 16 :hash-form 1
+        (c p #x999000 #xDEAD 1 img sl :format 37 :w 16 :h 16 :hash-form 1
          :on-upload-new (progn
                           (setf (aref (pc-tex-address c) sl) 0 (aref (pc-tex-key c) sl) 0)
                           (return-from fail-upload 0)))))
@@ -334,7 +334,7 @@
         (let ((addr (+ #x500000 (* j #x100)))
               (k (+ #x8000 j)))
           (pair-texture-ensure
-            (c p addr k 2 img sl :vkfmt 37 :w 16 :h 16 :hash-form (+ 9000 j)))))
+            (c p addr k 2 img sl :format 37 :w 16 :h 16 :hash-form (+ 9000 j)))))
       (o1-check "tex 16 evicts freed 16" (- *o1-img-frees* frees-before) 16))
     ;; Verify new 16 hit, evicted 16 miss, remaining 1007 hit
     (let ((new-ok t) (evicted-gone t) (surviving-ok t))

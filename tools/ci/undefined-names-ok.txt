@@ -10,7 +10,7 @@ ISA.PPC:HLE-TRAP ISA.PPC::PPU/HLETRAP right: the system of a PowerPC guest defin
 SYS.NX:NX-BOOT-IROM SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
 SYS.NX:NX-BOOT-DIRECT SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
 SYS.NX:NX-CPU-DIRECT-RESET SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
-- PRESENT:PRESENT-VKGFX-CONVERT-BE right: no entry of ctr reaches it (ctil --check passes), and a 24-bit format of ctr has no big-endian form
+- PRESENT:PRESENT-REPLAY-CONVERT-BE right: no entry of ctr reaches it (ctil --check passes), and a 24-bit format of ctr has no big-endian form
 REC::REC-BLOCK-BEGIN REC::REC-TRANSLATE-KEY right: block.lisp's own translator serves a guest whose glue defines these; a machine whose guests are all DEFINE-REC-GUEST's has a translator a guest, and calls this one nowhere
 REC::REC-DELAY-BRANCH-P REC::REC-TRANSLATE-KEY right: block.lisp's own translator serves a guest whose glue defines these; a machine whose guests are all DEFINE-REC-GUEST's has a translator a guest, and calls this one nowhere
 REC::REC-INSN-BYTES REC::REC-TRANSLATE-KEY right: block.lisp's own translator serves a guest whose glue defines these; a machine whose guests are all DEFINE-REC-GUEST's has a translator a guest, and calls this one nowhere

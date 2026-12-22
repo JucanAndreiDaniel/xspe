@@ -1,4 +1,4 @@
-;;;; replay_async.lisp - backend-neutral present-replay-async-* facade checks (src/present/vkgfx.lisp).
+;;;; replay_async.lisp - backend-neutral present-replay-async-* checks (src/core/gfx/replay.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)

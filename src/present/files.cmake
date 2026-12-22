@@ -40,6 +40,8 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/envshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/envgx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spvadapt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vkhook.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/pairtab.lisp
     ${CMAKE_CURRENT_LIST_DIR}/paircache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/picture.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
@@ -59,6 +61,8 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/texup.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkgfx.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/vkgfx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_VD
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdpkg.lisp

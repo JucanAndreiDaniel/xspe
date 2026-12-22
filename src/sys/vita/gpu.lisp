@@ -184,7 +184,7 @@
             (setq r (gpu-upload-level p g u image l f
                                       (wrap 32 (+ (gfx-ref g texture u address) (* f face)
                                                   (gxm-level-offset type (if (= levels 1) 1 0) w h bytes block l))))))))
-      (when (= r 0) (present:present-vkgfx-tex-finish-upload present:*vkgfx* image))
+      (when (= r 0) (present:present-replay-tex-finish-upload image))
       r)))
 
 (defun gpu-texture-image (p g u)
