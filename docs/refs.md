@@ -2918,7 +2918,9 @@ they belong to.
   GPL-3.0-or-later, Copyright 2016-2026 melonDS team. For an ARM7 that
   runs its program: `src/NDS.cpp`'s IPC registers (`ipc.lisp` ports them,
   its notice kept) and its ARM7 register map (`ARM7IORead`,
-  `ARM7IOWrite`: `io7.lisp` and `bus7.lisp` take the facts); `src/SPI.cpp`
+  `ARM7IOWrite`: `io7.lisp` and `bus7.lisp` take the facts); `src/DMA.cpp`
+  (the ARM7's channels: their counts, start modes and repeat: `dma7.lisp`
+  takes the facts); `src/SPI.cpp`
   (the SPI bus, the power chip, the firmware's flash, the touch screen:
   `spi.lisp`) and the DS's part of `src/RTC.cpp` (`rtc.lisp`), ported with
   their notice kept.

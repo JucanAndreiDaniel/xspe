@@ -60,7 +60,7 @@
   (bios-say-summary)
   (when (= *arm7-lle* 1)
     (say 0 "run: ARM7 instructions " (udec *arm7-insns*) ", its registers not described " (udec *io7-unknown*)
-         ", pc " (hex (arm-pc *arm7*) 8) ", halted " (udec *arm7-halted*)))
+         ", pc " (hex (arm-pc *arm7*) 8) ", halted " (udec *arm7-halted*) ", DMA units " (udec *dma7-units*)))
   (arm7-say-summary)
   (gpu-say-summary)
   (say 0 "run: ARM9 instructions " (udec *insns*) ", frames " (udec *frames*) ", bus cycles " (udec *cycles*)

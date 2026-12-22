@@ -12,8 +12,8 @@
 ;;;; start mode "line start" run on lines 2 to 193 and those of the main
 ;;;; memory display on the visible lines; the ARM7 sees the line (arm7/). At
 ;;;; line 192 the vertical blank begins: DISPSTAT's bit 0, NDS-GPU-VBLANK, its
-;;;; interrupt (bit 3), the channels of "vertical blank", and the frame is
-;;;; whole; bit 0 goes at line 262. VCOUNT is read only here (GBATEK
+;;;; interrupt (bit 3), the channels of "vertical blank" (the ARM7's too,
+;;;; dma7.lisp), and the frame is whole; bit 0 goes at line 262. VCOUNT is read only here (GBATEK
 ;;;; "DS Display Status" *(unverified)*: written, it moves the count; not
 ;;;; described yet).
 
@@ -69,6 +69,7 @@
            (nds-gpu-vblank)
            (when (logbitp 3 *dispstat*) (board-irq-raise +irq-vblank+))
            (dma-trigger +dma-vblank+)
+           (dma7-vblank)
            (spu-run)
            (setq *frames* (+ *frames* 1) *frame-done* 1))
           ((= line (- +frame-lines+ 1))

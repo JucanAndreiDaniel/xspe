@@ -6,8 +6,7 @@
 ;;;; src/NDS.cpp's ARM7IORead and ARM7IOWrite):
 ;;;;
 ;;;;   004h DISPSTAT   its own (lcd.lisp), 006h VCOUNT the line
-;;;;   0B0h-0DFh       DMA 4-7: kept, no transfer (a channel turned on is
-;;;;                   said once: the ARM7's DMA is not described)
+;;;;   0B0h-0DFh       DMA 4-7, its four channels (dma7.lisp)
 ;;;;   100h-10Eh       its four timers (src/sys/gbads/timers.lisp: the
 ;;;;                   running CPU's, the board's second)
 ;;;;   130h KEYINPUT   the keys (io.lisp's), 132h KEYCNT its own, 134h RCNT
@@ -30,9 +29,7 @@
 
 (in-package :sys.nds)
 
-(declaim (type u16 *keycnt7* *rcnt7* *powcnt2* *biosprot*) (type u8 *postflg7*) (type u64 *io7-unknown*)
-         (type (simple-array u16 (24)) *dma7-regs*))
-(defparameter *dma7-regs* (make-array 24 :element-type 'u16 :initial-element 0))   ; 0B0h-0DFh by halfword
+(declaim (type u16 *keycnt7* *rcnt7* *powcnt2* *biosprot*) (type u8 *postflg7*) (type u64 *io7-unknown*))
 (defparameter *keycnt7* 0)
 (defparameter *rcnt7* #x8000)
 (defparameter *powcnt2* 0)
@@ -42,7 +39,7 @@
 
 (defun io7-reset ()
   (setq *keycnt7* 0 *rcnt7* #x8000 *powcnt2* 0 *biosprot* 0 *postflg7* 1 *io7-unknown* 0)
-  (dotimes (i 24) (setf (aref *dma7-regs* i) 0))
+  (dma7-reset)
   (spi-reset)
   (rtc-reset)
   nil)
@@ -62,7 +59,7 @@
   (declare (type u32 off))
   (cond ((= off #x004) (dispstat7-read))
         ((= off #x006) *vcount*)
-        ((and (>= off #xB0) (< off #xE0)) (aref *dma7-regs* (ash (- off #xB0) -1)))
+        ((and (>= off #xB0) (< off #xE0)) (dma7-read (- off #xB0)))
         ((and (>= off #x100) (< off #x110)) (timer-read off))
         ((= off #x130) *keyinput*)
         ((= off #x132) *keycnt7*)
@@ -94,13 +91,7 @@
   (progn
     (cond ((= off #x004) (dispstat7-write v mask))
           ((= off #x006) nil)
-          ((and (>= off #xB0) (< off #xE0))
-           (let ((i (ash (- off #xB0) -1)))
-             (setf (aref *dma7-regs* i) (merged (aref *dma7-regs* i)))
-             ;; each channel's control's high half (0BAh, 0C6h, 0D2h, 0DEh): bit 15 starts it
-             (when (and (= (mod i 6) 5) (logbitp 15 (aref *dma7-regs* i)) (once 6))
-               (say 0 "nds: the ARM7 starts a DMA channel (" (hex (+ #x04000000 off) 8)
-                    "), which is not described: nothing is copied"))))
+          ((and (>= off #xB0) (< off #xE0)) (dma7-write (- off #xB0) v mask))
           ((and (>= off #x100) (< off #x110)) (timer-write off (merged (timer-written off))))
           ((= off #x130) nil)
           ((= off #x132) (setq *keycnt7* (merged *keycnt7*)))

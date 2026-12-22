@@ -22,6 +22,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/rtc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io7.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus7.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dma7.lisp
     ${CMAKE_CURRENT_LIST_DIR}/arm7cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)

@@ -60,6 +60,12 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
             --frames 60 ${nds_out}/arm7.nds)
         set_tests_properties(nds_arm7_card PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "card: 'XSPEARM7TEST' .*its own ARM7 program.*\nnds: arm7 debug: arm7: done\nnds: debug: arm9: ipc 00001235 rtc 04010126 jedec 00124020\nnds: the ARM7 turned the power off .*run: the program ended\n.*run: ARM7 instructions [0-9]+, its registers not described 0,")
+        # nds_arm7_dma: dma.nds, whose ARM7 program (dma7.s) copies with each of its DMA channels, at once and at the
+        # vertical blank, and leaves what it saw at 02300000h (dma7.s's header says what each word is)
+        add_test(NAME nds_arm7_dma COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
+            --peek 0x02300000 ${nds_out}/dma.nds)
+        set_tests_properties(nds_arm7_dma PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "does not reach here: nothing is copied.*peek 02300000 11111111\npeek 02300004 22222222\npeek 02300008 33333333\npeek 0230000C 00000000\npeek 02300010 44000003\npeek 02300014 00000100\npeek 02300018 11112222\npeek 0230001C 11111111\npeek 02300020 00000000\npeek 02300024 11112222\npeek 02300028 22222222\npeek 0230002C 96600001\npeek 02300030 00040000\npeek 02300034 A4000001\npeek 02300038 600D600D")
         # nds_sdk_card: the same programs behind an SDK's module parameters (sdk.nds). hle answers in the ARM7's
         # place and runs none of its instructions; mle has no HLE ARM7 and runs the card's, with the same lines
         add_test(NAME nds_sdk_card COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
