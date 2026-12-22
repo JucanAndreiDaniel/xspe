@@ -26,4 +26,5 @@
         (dolist (p proofs)
           (format t "  ~(~A~) ~(~A~)~%" (first p) (car (second p))))
         (format t "~A: ~D of ~D plans proved~%" title (count :proved proofs :key (lambda (p) (car (second p))))
-                (length proofs))))))
+                (length proofs))
+        (print-no-trap-report title proofs)))))

@@ -72,6 +72,18 @@ sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
 cdc6600: 70 instructions with results (X, A or B registers, or a store), 70 covered
 not covered:
 5 others: no results to cover rl wl xj no nocmu
+fx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+fxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+dx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+dxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+rx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+rxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+fm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+rm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+dm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+fd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+rd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+cdc6600 -> cdc6600: 22 plans with a tile that can trap, 11 proved to trap only where the guest does
 cyber865 -> cyber865: 58 cyber865 tiles (prices: the 6600's unit times)
 ps [1] (slot stop 8) (%1 (ps . 0)) (slot npc 20) (%1 (ps . 1)) verified 50/50 (proved)
 rc [1] (%1 rc) verified 50/50 (proved)
@@ -146,6 +158,18 @@ sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
 cyber865: 70 instructions with results (X, A or B registers, or a store), 70 covered
 not covered:
 8 others: no results to cover rj rl wl xj rxe wxe no nocmu
+fx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+fxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+dx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+dxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+rx: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+rxs: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FADD"
+fm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+rm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+dm: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FMUL"
+fd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+rd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+cyber865 -> cyber865: 22 plans with a tile that can trap, 11 proved to trap only where the guest does
 cdc6600 -> cyber865: 58 cyber865 tiles (prices: the 6600's unit times)
 jp [14] (%1 jp (rf breg i) q) verified 50/50 (proved)
 jzr [9] (%1 jzr (reg j) q) verified 50/50 (proved)
@@ -201,4 +225,7 @@ sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
 cdc6600: 70 instructions with results (X, A or B registers, or a store), 51 covered
 not covered: ps rj fx fxs dx dxs rx rxs fm rm dm sa-ak sa-bk sa-xk sa-xb sa-ab sa-amb sa-bb sa-bmb
 5 others: no results to cover rl wl xj no nocmu
+fd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+rd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
+cdc6600 -> cyber865: 4 plans with a tile that can trap, 2 proved to trap only where the guest does
 [exit 0]

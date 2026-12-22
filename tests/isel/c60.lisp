@@ -19,7 +19,8 @@
                                  :summary-label "instructions with results (X, A or B registers, or a store)"
                                  :others-fn (lambda (others)
                                               (format t "~D others: no results to cover~{ ~(~A~)~}~%"
-                                                      (length others) (mapcar #'insn-name others))))))))
+                                                      (length others) (mapcar #'insn-name others))))
+             (print-no-trap-report (format nil "~(~A -> ~A~)" guest host) proofs)))))
   (run-pair 'isa.cdc60::cdc6600 'isa.cdc60::cdc6600)
   (run-pair 'isa.cdc60::cyber865 'isa.cdc60::cyber865)
   (run-pair 'isa.cdc60::cdc6600 'isa.cdc60::cyber865))

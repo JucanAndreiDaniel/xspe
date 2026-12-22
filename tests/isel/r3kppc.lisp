@@ -44,7 +44,8 @@
       (dolist (p proofs)
         (format t "  ~(~A~) ~(~A~)~%" (first p) (car (second p))))
       (format t "r3000a -> ppu: ~D of ~D plans proved~%"
-              (count :proved proofs :key (lambda (p) (car (second p)))) (length proofs)))
+              (count :proved proofs :key (lambda (p) (car (second p)))) (length proofs))
+      (print-no-trap-report "r3000a -> ppu" proofs))
     (let ((ok 0) (tot 0))
       (dolist (r rows)
         (when (third r)

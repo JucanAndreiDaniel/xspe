@@ -125,6 +125,7 @@ sdl: proved
 sdr: proved
 plzcw: proved
 r5900 -> r5900: 61 coverings, 59 proved, 0 refuted, 0 unknown, 2 unsupported
+r5900 -> r5900: 8 plans with a tile that can trap, 8 proved to trap only where the guest does
 r3000a -> r5900: 80 r5900 tiles (no MIPS cost model: each costs 1, 2 if it can trap)
 add [1] (%1 addu (reg rs) (reg rt)) when (/= rd 0) unless (= (add-overflow 32 (wrap 32 (reg rs)) (wrap 32 (reg rt))) 1) verified 50/50
 addi [1] (%1 addiu (reg rs) imm) when (/= rt 0) unless (= (add-overflow 32 (wrap 32 (reg rs)) (sext 16 imm)) 1) verified 50/50
@@ -198,6 +199,7 @@ sw: proved
 swl: unsupported "a left shift by a count of more than 8 bits, in an exact context"
 swr: unsupported "a left shift by a count of more than 8 bits, in an exact context"
 r3000a -> r5900: 34 coverings, 32 proved, 0 refuted, 0 unknown, 2 unsupported
+r3000a -> r5900: 5 plans with a tile that can trap, 5 proved to trap only where the guest does
 r5900 -> r5900, the CPU's own instructions: 61 of 125 instructions covered
 r5900 -> r5900, coprocessor 0 (system control): 0 of 29 instructions covered
 r5900 -> r5900, coprocessor 1 (the FPU): 0 of 34 instructions covered

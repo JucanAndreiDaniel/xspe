@@ -117,6 +117,18 @@
           (walk plan)))
       (nreverse out)))
 
+  (defun prove-no-host-traps (writes host assume keys &optional image)
+    "-> (:proved), or the status of the first trap condition of a tile of WRITES' plans ((target . plan)
+     ...) that traps itself (PLAN-TRAP-EXPRS) not proved 0 where ASSUME holds, with :host-tile-traps;
+     KEYS as PROVE-SAME's, IMAGE as PROVE-WRITE's"
+    (dolist (w writes (list :proved))
+      (let ((trs (catch 'unprovable (plan-trap-exprs (cdr w) host))))
+        (when (and (consp trs) (eq (car trs) :unsupported)) (return trs))
+        (dolist (tr trs)
+          (let ((r (apply #'prove-same (image-leaves tr image) 0 :assume assume keys)))
+            (unless (eq (car r) :proved)
+              (return-from prove-no-host-traps (list* (car r) :host-tile-traps (cdr r)))))))))
+
   (defun prove-call-target (target guest plan)
     "Verify a :call target against its DEFCALL declaration and side-effect summary."
     (let* ((fn (second target))

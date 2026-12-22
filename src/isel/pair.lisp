@@ -212,14 +212,31 @@
                             :guards (insn-pair-guards insn) :assume (guest-assumptions insn) :traps traps
                             :host host :image (image-function image) :files files :slots slots :clobbered clobbered))))
 
+  (defun prove-pair-traps (guest host tiling image)
+    "nil when no tile in the plan of TILING (INSN-PAIR-TILINGS's) can trap itself, else the status of the goal that
+     none does where the guest instruction does not: under its fixed fields, its guards and none of its trap
+     conditions (PROVE-NO-HOST-TRAPS). Reported only: no covering is refused for it"
+    (destructuring-bind (name cost plan dest guards traps) tiling
+      (declare (ignore cost))
+      (let ((insn (find-insn guest name))
+            (writes (if (eq dest :writes) (cdr plan) (list (cons dest plan)))))
+        (when (some (lambda (w) (catch 'unprovable (plan-trap-exprs (cdr w) host))) writes)
+          (prove-no-host-traps writes host
+                               `(and ,@(loop for (f . v) in (guest-assumptions insn) collect `(= ,f ,v))
+                                     ,@guards ,@(mapcar (lambda (tr) `(= ,tr 0)) traps))
+                               (list :fields (guest-field-widths guest insn) :slots (guest-slots guest) :isa guest
+                                     :reg-width (or (guest-gpr-held-width guest) (target-width guest '(:gpr nil))))
+                               image)))))
+
   (defun prove-insn-pair (guest host tilings &key image raw-fn assume-fn)
-    "((name status microseconds) ...) for every covering of TILINGS
+    "((name status microseconds no-trap) ...) for every covering of TILINGS
      (INSN-PAIR-TILINGS of GUEST on HOST, a host table), proved against what
      the guest instruction writes as symexec finds it (not its normal form:
      WIDTH-NORMAL is checked too), or against RAW-FN (insn -> dest, raw-expr,
      traps) when supplied; IMAGE as PROVE-WRITE's, ASSUME-FN (insn, traps,
-     gwrite -> assume-form) overrides the default trap assumption"
-    (loop for (name cost plan dest guards traps) in tilings
+     gwrite -> assume-form) overrides the default trap assumption. NO-TRAP: PROVE-PAIR-TRAPS's"
+    (loop for x in tilings
+          for (name cost plan dest guards traps) = x
           when plan
             collect (multiple-value-bind (r us)
                         (timed
@@ -252,7 +269,7 @@
                                             '(:proved))
                                         (prove-write (dest-target dest) gwrite plan :host host :fields fields
                                                      :slots slots :assume assume :isa guest :image image)))))))
-                      (list name r us))))
+                      (list name r us (prove-pair-traps guest host x image)))))
 
   ;; ---- a covering is accepted only when its proof is not refuted ---------------------
   ;; The cover chooses a covering by cost, and sampled runs cannot show that it is right: a NaN or another
@@ -284,10 +301,10 @@
      prover takes that result as any value) is :unknown, not :refuted; every other row as it is"
     (let ((st (second row)))
       (if (and (eq (car st) :refuted) (getf (cddr st) :other))
-          (list (first row)
-                (list :unknown (format nil "refuted only by a host float result the prover leaves free: ~A"
-                                       (refuted-values-text (cddr st))))
-                (third row))
+          (list* (first row)
+                 (list :unknown (format nil "refuted only by a host float result the prover leaves free: ~A"
+                                        (refuted-values-text (cddr st))))
+                 (cddr row))
           row)))
 
   (defun prove-gate-tilings (guest host tilings &key image raw-fn assume-fn recover (retries 2))

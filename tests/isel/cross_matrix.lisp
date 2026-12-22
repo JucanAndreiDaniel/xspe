@@ -83,6 +83,7 @@
                       (error "~A ~A failed concrete verification: ~D/20" label name n))))))
           (unless (>= (length cov) min-cov)
             (error "~A coverage ~D below expected ~D" label (length cov) min-cov))
+          (print-no-trap-report label proofs)
           (unless (= proved (length cov))
             (dolist (p proofs)
               (unless (eq (car (second p)) :proved)

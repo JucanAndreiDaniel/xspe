@@ -2950,6 +2950,18 @@
 
   ;; ---- reports ---------------------------------------------------------------------
 
+  (defun print-no-trap-report (title rows)
+    "of ROWS ((name status microseconds no-trap) ...: PROVE-INSN-PAIR's), those whose plan holds a tile that can trap
+     itself: each not proved to trap only where the guest does, then the counts; nothing when there is none"
+    (let ((rows (remove nil rows :key #'fourth)) (*print-pretty* nil))
+      (dolist (r rows)
+        (unless (eq (car (fourth r)) :proved)
+          (format t "~(~A~): that its tiles trap only where the guest does: ~(~A~) ~S~%" (first r) (car (fourth r))
+                  (find-if-not #'keywordp (cdr (fourth r))))))
+      (when rows
+        (format t "~A: ~D plans with a tile that can trap, ~D proved to trap only where the guest does~%"
+                title (length rows) (count :proved rows :key (lambda (r) (car (fourth r))))))))
+
   (defun prove-report (title rows)
     "ROWS: ((name status microseconds) ...); prints the counts (times only
      with ctil's --set prove-times=1: golden files stay stable)"
@@ -2975,7 +2987,8 @@
               title (length rows)
               (count :proved rows :key #'caadr) (count :refuted rows :key #'caadr)
               (count :unknown rows :key #'caadr) (count :unsupported rows :key #'caadr)
-              (and times (round (reduce #'+ (mapcar #'third rows)) 1000)))))
+              (and times (round (reduce #'+ (mapcar #'third rows)) 1000)))
+      (print-no-trap-report title rows)))
 
   (defun %setting-safe (name)
     "ctil's --set NAME=VALUE, or nil (ECL has no settings)"

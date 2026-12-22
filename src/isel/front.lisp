@@ -1615,18 +1615,6 @@
                      (t (mapcar (lambda (y) (walk y path)) x)))))
       (walk x nil)))
 
-  (defun prove-no-host-traps (writes host assume keys)
-    "-> (:proved), or the status of the first trap condition of a tile of WRITES' plans ((target . plan)
-     ...) that traps itself (PLAN-TRAP-EXPRS) not proved 0 where ASSUME holds, with :host-tile-traps;
-     KEYS as PROVE-SAME's"
-    (dolist (w writes (list :proved))
-      (let ((trs (catch 'unprovable (plan-trap-exprs (cdr w) host))))
-        (when (and (consp trs) (eq (car trs) :unsupported)) (return trs))
-        (dolist (tr trs)
-          (let ((r (apply #'prove-same tr 0 :assume assume keys)))
-            (unless (eq (car r) :proved)
-              (return-from prove-no-host-traps (list* (car r) :host-tile-traps (cdr r)))))))))
-
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat
                                     seeds narrow-scalar (combine 1) (write-contract (guest-write-contract isa))
                                     limit failed why budget fresh (part 0) (parts 1) addr-slots post-fn)
@@ -1961,14 +1949,8 @@
       (let ((r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0))
                       :assume assume keys)))
         (unless (eq (car r) :proved) (return-from prove-trap-writes r)))
-      (dolist (w writes)
-        (unless (equal (car w) *guest-trap-place*)
-          (let ((trs (catch 'unprovable (plan-trap-exprs (cdr w) host))))
-            (when (and (consp trs) (eq (car trs) :unsupported)) (return-from prove-trap-writes trs))
-            (dolist (tr trs)
-              (let ((r (apply #'prove-same tr 0 :assume quiet keys)))
-                (unless (eq (car r) :proved)
-                  (return-from prove-trap-writes (list* (car r) :host-tile-traps (cdr r)))))))))
+      (let ((r (prove-no-host-traps (remove *guest-trap-place* writes :key #'car :test #'equal) host quiet keys)))
+        (unless (eq (car r) :proved) (return-from prove-trap-writes r)))
       (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal)
                     (remove *guest-trap-place* writes :key #'car :test #'equal)
                     :host host :fields fields :slots slots :assume quiet :isa isa)))
