@@ -99,7 +99,7 @@
     #:nvrm-arg-qmd-set-shared #:nvrm-arg-pb-emit-compute-bind
     #:nvrm-arg-pb-emit-compute-init #:nvrm-arg-pb-emit-qmd-launch
     #:nvrm-arg-pb-emit-sem-release
-    #:nvrm-linux-rm-alloc-sysmem #:nvrm-linux-rm-alloc-virt-range
+    #:nvrm-linux-rm-alloc-vram #:nvrm-linux-rm-alloc-sysmem #:nvrm-linux-rm-alloc-virt-range
     #:nvrm-linux-rm-map-memory #:nvrm-linux-rm-unmap-memory
     #:nvrm-linux-rm-map-memory-dma #:nvrm-linux-rm-unmap-memory-dma
     #:nvrm-linux-rm-alloc-channel-group #:nvrm-linux-rm-alloc-ctxshare

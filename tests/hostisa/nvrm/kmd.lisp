@@ -319,6 +319,8 @@
         (check-eq "exec-open" (nvrm-linux-exec-open ex n #x10000) 1)
         (check-eq "exec-class" (nvrmx-compute-class ex) (fifth card))
         (check-eq "exec-um-class" (nvrmx-usermode-class ex) (sixth card))
+        (check-eq "exec-userd-class" (fourth (find #xD0000012 *nvrm-ref-objects* :key #'third))
+                  (nvrm-const "NV01_MEMORY_LOCAL_USER"))
         (check-eq "exec-channel-class" (fourth (find #xD0000016 *nvrm-ref-objects* :key #'third)) (seventh card))
         (check-eq "get-vram" (nvrm-linux-rm-get-vram n #xD0000002) 0)
         (check-eq "vram-kib" (nvrml-vram-kib n) #x800000)

@@ -887,9 +887,9 @@ memory physically on the subdevice); updates vram-kib -> RM status."
 
 ;;; ---- Linux RM memory, VA, channel, TSG, usermode and compute wrappers -------------------------------
 
-(defun nvrm-linux-rm-alloc-sysmem (n hdevice hnew bytes attr attr2)
-  "Allocate an NV01_MEMORY_SYSTEM object HNEW of BYTES bytes under HDEVICE -> RM status."
-  (declare (type nvrm-linux n) (type u32 hdevice hnew attr attr2) (type u64 bytes))
+(defun nvrm-linux-rm-alloc-mem (n hdevice hnew class-id bytes attr attr2)
+  "Allocate an RM memory object HNEW of CLASS-ID and BYTES bytes under HDEVICE -> RM status."
+  (declare (type nvrm-linux n) (type u32 hdevice hnew class-id attr attr2) (type u64 bytes))
   (let ((poff 256))
     (declare (type u32 poff))
     (nvrm-arg-zero-range poff (nvrm-sizeof "nv_memory_allocation_params"))
@@ -900,8 +900,18 @@ memory physically on the subdevice); updates vram-kib -> RM status."
     (nvrm-put poff "nv_memory_allocation_params" "attr2" attr2)
     (nvrm-put poff "nv_memory_allocation_params" "size" bytes)
     (nvrm-put poff "nv_memory_allocation_params" "alignment" 4096)
-    (nvrm-linux-rm-alloc n (nvrml-rm-client n) hdevice hnew (nvrm-const "NV01_MEMORY_SYSTEM")
+    (nvrm-linux-rm-alloc n (nvrml-rm-client n) hdevice hnew class-id
                          poff (nvrm-sizeof "nv_memory_allocation_params"))))
+
+(defun nvrm-linux-rm-alloc-sysmem (n hdevice hnew bytes attr attr2)
+  "Allocate an NV01_MEMORY_SYSTEM object HNEW of BYTES bytes under HDEVICE -> RM status."
+  (declare (type nvrm-linux n) (type u32 hdevice hnew attr attr2) (type u64 bytes))
+  (nvrm-linux-rm-alloc-mem n hdevice hnew (nvrm-const "NV01_MEMORY_SYSTEM") bytes attr attr2))
+
+(defun nvrm-linux-rm-alloc-vram (n hdevice hnew bytes attr attr2)
+  "Allocate an NV01_MEMORY_LOCAL_USER (VRAM) object HNEW of BYTES bytes under HDEVICE -> RM status."
+  (declare (type nvrm-linux n) (type u32 hdevice hnew attr attr2) (type u64 bytes))
+  (nvrm-linux-rm-alloc-mem n hdevice hnew (nvrm-const "NV01_MEMORY_LOCAL_USER") bytes attr attr2))
 
 (defun nvrm-linux-rm-alloc-virt-range (n hdevice hvaspace hnew offset limit)
   "Allocate an NV01_MEMORY_VIRTUAL range [OFFSET, LIMIT] inside HVASPACE -> RM status."
@@ -1226,9 +1236,9 @@ memory physically on the subdevice); updates vram-kib -> RM status."
            (m 0)
            (pbase (nvrm-off "nv_ioctl_nvos33_with_fd" "params"))
            (attr-u (logior (nvrm-const "NVOS32_ATTR_PAGE_SIZE_4KB")
-                           (nvrm-const "NVOS32_ATTR_LOCATION_PCI")
+                           (nvrm-const "NVOS32_ATTR_LOCATION_VIDMEM")
                            (nvrm-const "NVOS32_ATTR_PHYSICALITY_CONTIGUOUS")
-                           (nvrm-const "NVOS32_ATTR_COHERENCY_CACHED")))
+                           (nvrm-const "NVOS32_ATTR_COHERENCY_UNCACHED")))
            (attr-b (logior (nvrm-const "NVOS32_ATTR_PAGE_SIZE_4KB")
                            (nvrm-const "NVOS32_ATTR_LOCATION_PCI")
                            (nvrm-const "NVOS32_ATTR_PHYSICALITY_NONCONTIGUOUS")
@@ -1253,11 +1263,13 @@ memory physically on the subdevice); updates vram-kib -> RM status."
       (setq st (nvrm-linux-rm-alloc-virt-range n hdev (nvrmx-hvaspace e) #xD0000011 #x200000000 #xFFFFFFFFFF))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 3 st)))
       (setf (nvrmx-hvirt e) #xD0000011)
-      ;; 4. USERD sysmem (4096B contiguous cached PCI) + fresh /dev/nvidiactl mmap
-      (setq st (nvrm-linux-rm-alloc-sysmem n hdev #xD0000012 4096 attr-u attr2))
+      ;; 4. USERD in 4096B VRAM (NV01_MEMORY_LOCAL_USER) + fresh /dev/nvidiaN BAR1 mmap
+      ;;    (sysmem USERD intermittently fails RM_ALLOC(channel) with NV_ERR_INVALID_ADDRESS = 30
+      ;;     when Linux allocates a physical page outside RM's USERD address window)
+      (setq st (nvrm-linux-rm-alloc-vram n hdev #xD0000012 4096 attr-u attr2))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 4 st)))
       (setf (nvrmx-huserd e) #xD0000012)
-      (setq fd (host-nvrm-open "/dev/nvidiactl" -1))
+      (setq fd (host-nvrm-open "/dev/nvidia" (sext 32 (nvrml-minor n))))
       (when (< fd 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 5 fd)))
       (setf (nvrmx-userd-fd e) fd)
       (setq st (nvrm-linux-rm-map-memory n hdev (nvrmx-huserd e) 0 4096 0 fd))
