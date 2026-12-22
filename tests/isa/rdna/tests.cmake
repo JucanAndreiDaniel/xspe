@@ -102,6 +102,13 @@ xspe_eval_test(rdna_cost ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/cost.lisp)
 # Phoenix / Radeon 780M (gfx1103, RDNA 3 APU) empirical opcode, hazard, occupancy, memory, PM4, KMD & passplan model
 xspe_eval_test(rdna_cost_phoenix ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna3/phoenix.lisp
     ${XSPE_RDNA_GFX1103} ${rdna_t}/cost_phoenix.lisp)
+xspe_eval_test(rdna_cost_gfx9 ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/gfx9/barcelo.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/gfx9/picasso.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna2/vangogh.lisp
+    ${rdna_t}/cost_gfx9.lisp)
 # the encoder (encode.lisp): the instructions it writes, and a value its field cannot hold refused with both named
 xspe_eval_test(rdna_encode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encode.lisp)
 xspe_eval_test(rdna_encode_refuse ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encerr.lisp)

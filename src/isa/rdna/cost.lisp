@@ -61,38 +61,40 @@
   (defun rdna-kmd-submit-us (model &key (nbos 0) (warm-p t) (wait-mode :wait-cs))
     "Estimate end-to-end Linux amdgpu compute submission RTT in microseconds under MODEL:
        WAIT-MODE :doorbell (PKT3_WAIT_REG_MEM), :spin (AMDGPU_CS + GTT spin), or :wait-cs (AMDGPU_CS + WAIT_CS).
-       NBOS is the number of non-VM_ALWAYS_VALID BOs in AMDGPU_CHUNK_ID_BO_HANDLES (0 when VM_ALWAYS_VALID)."
+       NBOS is the number of non-VM_ALWAYS_VALID BOs in AMDGPU_CHUNK_ID_BO_HANDLES (0 when VM_ALWAYS_VALID).
+       Nil when MODEL holds no measurement of a term: another chip's number is no estimate of this one."
     (let ((kmd (rdna-cost-prop :kmd model))
           (pm4 (rdna-cost-prop :pm4 model)))
-      (when (and kmd pm4)
-        (if (eq wait-mode :doorbell)
-            (/ (float (getf pm4 :doorbell-shader-ack-ns 1100) 1.0d0) 1000.0d0)
-            (let* ((base (cond ((not warm-p) (float (getf kmd :cold-cs-wait-rtt-us 140.6d0) 1.0d0))
-                               ((eq wait-mode :spin) (float (getf kmd :warm-cs-spin-rtt-us 20.9d0) 1.0d0))
-                               (t (float (getf kmd :warm-cs-wait-rtt-us 39.98d0) 1.0d0))))
-                   (bo-extra (if (> nbos 0)
-                                 (+ (float (getf kmd :cs-bo-chunk-setup-us 1.3d0) 1.0d0)
-                                    (* (float nbos 1.0d0) (float (getf kmd :cs-per-bo-us 0.68d0) 1.0d0)))
-                                 0.0d0)))
-              (+ base bo-extra))))))
+      (if (eq wait-mode :doorbell)
+          (let ((ack (or (getf pm4 :doorbell-shader-ack-ns) (getf pm4 :doorbell-ack-ns))))
+            (and ack (/ (float ack 1.0d0) 1000.0d0)))
+          (let ((base (getf kmd (cond ((not warm-p) :cold-cs-wait-rtt-us)
+                                      ((eq wait-mode :spin) :warm-cs-spin-rtt-us)
+                                      (t :warm-cs-wait-rtt-us))))
+                (setup (if (> nbos 0) (getf kmd :cs-bo-chunk-setup-us) 0))
+                (per-bo (if (> nbos 0) (getf kmd :cs-per-bo-us) 0)))
+            (and base setup per-bo
+                 (+ (float base 1.0d0)
+                    (+ (float setup 1.0d0) (* (float nbos 1.0d0) (float per-bo 1.0d0)))))))))
 
   (defun rdna-ib-amortized-ns (model batch-k &key (nbos 0) (warm-p t) (wait-mode :wait-cs) (sync-mode :nosync))
-    "Estimate amortized host wall time per dispatch in nanoseconds for BATCH-K dispatches in one IB under MODEL."
-    (let ((pm4 (rdna-cost-prop :pm4 model))
-          (kmd (rdna-cost-prop :kmd model))
-          (k (max 1 batch-k)))
-      (when (and pm4 kmd)
-        (let* ((sub-ns (* 1000.0d0 (rdna-kmd-submit-us model :nbos nbos :warm-p warm-p :wait-mode wait-mode)))
-               (per-disp (float (case sync-mode
-                                  (:naive (getf pm4 :dispatch-naive-clean-ns 694))
-                                  (:gl0   (getf pm4 :dispatch-shadow-gl0-ns 464))
-                                  (:cs-flush (getf pm4 :dispatch-shadow-csflush-ns 336))
-                                  (t (getf pm4 :dispatch-mec-floor-ns 120)))
-                                1.0d0))
+    "Estimate amortized host wall time per dispatch in nanoseconds for BATCH-K dispatches in one IB under MODEL,
+     or nil when MODEL holds no measurement of the submission or of SYNC-MODE's dispatch."
+    (let* ((pm4 (rdna-cost-prop :pm4 model))
+           (kmd (rdna-cost-prop :kmd model))
+           (k (max 1 batch-k))
+           (sub-us (rdna-kmd-submit-us model :nbos nbos :warm-p warm-p :wait-mode wait-mode))
+           (disp (getf pm4 (case sync-mode
+                             (:naive :dispatch-naive-clean-ns)
+                             (:gl0 :dispatch-shadow-gl0-ns)
+                             (:cs-flush :dispatch-shadow-csflush-ns)
+                             (t :dispatch-mec-floor-ns)))))
+      (when (and sub-us disp)
+        (let* ((per-disp (float disp 1.0d0))
                ;; Past L2 IB footprint (> 4096 dispatches = 82 KiB), MEC fetch incurs ~1.3x L2 spill penalty.
                (sweet-hi (getf kmd :ib-batch-sweet-hi 4096))
                (eff-disp (if (> k sweet-hi) (* per-disp 1.30d0) per-disp)))
-          (+ (/ sub-ns (float k 1.0d0)) eff-disp)))))
+          (+ (/ (* 1000.0d0 sub-us) (float k 1.0d0)) eff-disp)))))
 
   (defun rdna-ring-trap-prop (key &optional (model *rdna-cost*))
     "Empirical ring-scheduling, userspace ring-trap & MES per-queue reset metric KEY under MODEL."

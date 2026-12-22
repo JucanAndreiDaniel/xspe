@@ -1,0 +1,5 @@
+barcelo-rdna: wait-cs=35.27 us spin=18.65 us doorbell=33.94 us dma-fill=45.4 GB/s disp-floor=65.9 ns
+picasso-rdna: wait-cs=1979.94 us compute-nop=1938.66 us gfx-nop=82.90 us doorbell=6.08 us dma-fill=6.8 GB/s
+vangogh-rdna: write-flush gtt=530.0 ns vram=498.1 ns uc=706.1 ns trefi=3910 ns
+rdna_cost_gfx9: PASS
+[exit 0]
