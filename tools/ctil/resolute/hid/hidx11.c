@@ -46,11 +46,12 @@ static uint32_t x11_queue[256];
 static unsigned x11_q_at, x11_q_n;
 static uint64_t x11_stamp;
 static int x11_held;                     /* a key is down in x11_keys */
-/* the pointer: its place in window 0 (pixels), the buttons held (bit 0 left, bit 2 right) */
+/* the pointer: its place (pixels) in the window it is over, that window, the buttons held (bit 0 left, bit 2 right) */
 static int32_t x11_px, x11_py;
+static uint32_t x11_pw;
 static uint32_t x11_buttons;
 /* XI2's raw motion, summed (the device's own units, for a captured cursor) */
-static int64_t x11_rel_x, x11_rel_y;
+static int64_t x11_rel_x __attribute__((unused)), x11_rel_y __attribute__((unused));
 
 static int x11_focused(void)
 {
@@ -137,19 +138,19 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 	return 0;
 }
 
-/* the window's pointer as touch panel PANEL: its left button (0) or right (2) held -> its place, 0..65535 across
-   window 0 from the top left */
+/* the pointer as touch panel PANEL: its left button (0) or right (1) held over a window -> 0 with X and Y its
+   place in the machine's picture, 0..65535 across it from the top left (window.c win_point: the screen under the
+   pointer, in whichever window the multiplexer or the layout put it) */
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
-	uint32_t p = CTIL_N(win).pixels[0], w = p & 0xFFFF, h = p >> 16;
+	uint32_t k = x11_pw < CTIL_WIN_N ? x11_pw : 0;
+	uint32_t p = CTIL_N(win).pixels[k], w = p & 0xFFFF, h = p >> 16;
 	int32_t px = x11_px, py = x11_py;
 	if (panel > 1 || !(x11_buttons & (panel ? 4u : 1u)) || !w || !h)
 		return -1;
 	px = px < 0 ? 0 : px >= (int32_t)w ? (int32_t)w - 1 : px;
 	py = py < 0 ? 0 : py >= (int32_t)h ? (int32_t)h - 1 : py;
-	*x = (uint32_t)((uint64_t)px * 65535u / (w > 1 ? w - 1 : 1));
-	*y = (uint32_t)((uint64_t)py * 65535u / (h > 1 ? h - 1 : 1));
-	return 0;
+	return CTIL_N(win_point)(k, (uint32_t)px, (uint32_t)py, w, h, x, y);
 }
 
 uint64_t CTIL_N(hidb_now)(void)

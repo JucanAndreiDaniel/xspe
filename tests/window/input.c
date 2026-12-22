@@ -8,7 +8,8 @@
  *   keys     A (evdev 30, X keycode 38) pressed and released ROUNDS times: host_hid_key(04h) 1 then 0, each read
  *            in a loop of host_hid_sample (the guest's poll) with no sleep; host_key_event's events in order
  *   keypad   the Up arrow: slot 0's d-pad up (the keyboard as a pad)
- *   pointer  button 1 at (40, 30) of the 320x240 window: touch panel 0 at its place
+ *   pointer  button 1 at (40, 30) of the 320x240 window: touch panel 0 at its place; with two windows (CTIL_WIN_N 2,
+ *            a machine of two screens) also in the second one, which is the lower screen
  *   focus    the focus taken away: the keys let go, a key pressed then not taken
  * Prints the latency: min, median, p99, max from the fake input's request (the clock read before it is encoded)
  * to the HID state that has it, microseconds: the server's handling, its event's write, our read and parse.
@@ -80,6 +81,36 @@ static int cmp(const void *a, const void *b)
 	uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
 	return x < y ? -1 : x > y;
 }
+
+#if CTIL_WIN_N > 1
+/* the second window, of the lower screen, beside the first: button 1 at its (96, 72) is the lower screen's 64,48 */
+static void second_window(void)
+{
+	uint32_t at[2] = { 400, 0 }, x = 0, y = 0, wx = 64u * 65535u / 256u, wy = (192u + 48u) * 65535u / 384u;
+	uint64_t t0;
+	xcb_window_t win;
+	CHECK(CTIL_N(win_open)(1, 320, 240, CTIL_WIN_OPEN_PICTURE) == 0, "open, the second window");
+	win = (xcb_window_t)(uintptr_t)CTIL_N(win_native)(1, CTIL_WIN_NATIVE_XCB_WINDOW);
+	xcb_configure_window(tc, win, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, at);
+	sync_tc();
+	/* until the server shows it there and the back end has its size */
+	t0 = now_ns();
+	do
+		CTIL_N(host_hid_sample)(0);
+	while (now_ns() - t0 < 200000000ull);
+	fake(XCB_MOTION_NOTIFY, 0, 400 + 96, 72);
+	fake(XCB_BUTTON_PRESS, 1, 0, 0);
+	t0 = now_ns();
+	do
+		CTIL_N(host_hid_sample)(0);
+	while ((CTIL_N(hidb_pointer)(0, &x, &y) || x != wx || y != wy) && now_ns() - t0 < 2000000000ull);
+	CHECK(CTIL_N(hidb_pointer)(0, &x, &y) == 0, "button 1 not a touch in the second window");
+	CHECK(x == wx && y == wy, "touch at %u,%u in the second window, not %u,%u", x, y, wx, wy);
+	fake(XCB_BUTTON_RELEASE, 1, 0, 0);
+	sync_tc();
+	CTIL_N(win_close)(1);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -158,9 +189,17 @@ int main(int argc, char **argv)
 	while (CTIL_N(hidb_pointer)(0, &x, &y) && now_ns() - t0 < 2000000000ull);
 #ifndef CTIL_WINDOW_SDL
 	CHECK(CTIL_N(hidb_pointer)(0, &x, &y) == 0, "button 1 not a touch");
+#if CTIL_WIN_N > 1
+	/* the upper screen, 256x192, is centred in the window: 40,30 is its 8,6, in a picture of 256x384 */
+	CHECK(x == 8u * 65535u / 256u && y == 6u * 65535u / 384u, "touch at %u,%u, not 8,6 of the upper screen", x, y);
+#else
 	CHECK(x == 40u * 65535u / 319u && y == 30u * 65535u / 239u, "touch at %u,%u, not 40,30 of 320x240", x, y);
 #endif
+#endif
 	fake(XCB_BUTTON_RELEASE, 1, 0, 0);
+#if CTIL_WIN_N > 1
+	second_window();
+#endif
 	/* the focus gone: a key down is let go, and a press then is not taken */
 	fake(XCB_KEY_PRESS, KC_B, 0, 0);
 	CHECK(until_key(0x05, 1, now_ns()), "B not down");

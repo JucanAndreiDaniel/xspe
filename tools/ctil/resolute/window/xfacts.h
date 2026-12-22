@@ -42,7 +42,7 @@ struct xraw_facts {
 };
 
 #if KIT_MODEL_WINDOW_DYNAMIC
-static struct xraw_facts XF;
+static struct xraw_facts XF __attribute__((unused));
 /* every extension's code compiled; its presence a run-time test */
 #define XRAW_CAN(e) 1
 #else

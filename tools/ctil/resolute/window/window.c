@@ -43,7 +43,16 @@ void CTIL_N(win_vsync)(uint32_t w, uint64_t ust_ns, uint64_t msc)
 
 /* ---- the screens' layout (window.h; docs/window.md, "Layout") ---- */
 #if CTIL_SCREENS > 1
+/* the machine's screens: a flat x,y,w,h list, one struct each (cmake/window.cmake gives it so: a brace per
+   struct would be brace-expanded by a bash /bin/sh into one -D per element, the last one winning) */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-braces"
+#endif
 const struct ctil_win_rect CTIL_N(win_screens)[CTIL_SCREENS] = { CTIL_SCREEN_RECTS };
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 void CTIL_N(win_native_size)(uint32_t *w, uint32_t *h)
 {

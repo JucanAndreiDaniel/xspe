@@ -9,6 +9,8 @@ xspe_lower_test(window_state ${XSPE_CORE} ${XSPE_LIB} ${window_t}/state.lisp)
 add_executable(window_winfit ${window_t}/winfit.c)
 target_include_directories(window_winfit PRIVATE ${window_rt})
 add_test(NAME window_winfit COMMAND window_winfit)
+# a machine's screens as definitions (cmake/window.cmake) come through the shell as they are (screendefs.cmake)
+add_test(NAME window_screen_defs COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${window_t}/screendefs.cmake)
 # the back ends against real window systems (backend.c): the X11 ones (x11_raw, x11_xcb, x11_xlib) on an Xvfb of
 # their own, sdl3 on SDL's offscreen driver; one window, and two as a multiplexing build has them. Vulkan's surface
 # on lavapipe only. Each says "skipped" without its window system (no Xvfb, no SDL 3). The X11 ones run with the
@@ -161,6 +163,13 @@ foreach(pair ${window_inputs})
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window_hid -DHOST=${wh} -DINPUT=${ih} -DSDLINC=${XSPE_SDL3_INCLUDE}
             -DSDLLIB=${window_sdllib} -P ${window_t}/input.cmake)
     set_tests_properties(window_hid_${wh}_${ih} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
+    # a machine of two screens, a window each: the pointer in the second (SDL's is its own back end's)
+    if(NOT wh STREQUAL "sdl3")
+        add_test(NAME window_hid_${wh}_${ih}_two
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window_hid -DHOST=${wh} -DINPUT=${ih} -DN=2 -P ${window_t}/input.cmake)
+        set_tests_properties(window_hid_${wh}_${ih}_two PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
+    endif()
 endforeach()
 # Vulkan on x11_raw / x11_raw_iouring with no WSI (dmabuf.c): exported images, DRI3, Present; compiled only where
 # the device exports no dma-buf (lavapipe) or the server has no DRI3 (Xvfb), which it says

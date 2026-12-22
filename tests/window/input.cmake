@@ -3,12 +3,18 @@
 # compiles it, then run; the keys, the keypad, the pointer, the focus, and the latency from XTEST's flush to the HID
 # state printed. sdl3 runs on the same Xvfb through SDL's x11 video driver, for the comparison.
 # cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir -DHOST=x11_raw|x11_raw_iouring|x11_xcb|x11_xlib|sdl3
-#       -DINPUT=x11_raw|x11_raw_xi2|x11_raw_core|x11_xinput|x11_core|sdl3 [-DSDLINC=... -DSDLLIB=...] -P input.cmake
+#       -DINPUT=x11_raw|x11_raw_xi2|x11_raw_core|x11_xinput|x11_core|sdl3 [-DN=2: two screens, a window each] [-DSDLINC=... -DSDLLIB=...] -P input.cmake
 cmake_minimum_required(VERSION 3.28)
-set(tag ${HOST}_${INPUT})
+if(NOT N)
+    set(N 1)
+endif()
+set(tag ${HOST}_${INPUT}_${N})
 file(MAKE_DIRECTORY ${OUT}/${tag})
 set(defs -DCTIL_PREFIX=t_ "-DCTIL_WINDOW_HOST=\"${HOST}\"" "-DCTIL_INPUT_NAME=\"${INPUT}\"" -DCTIL_INPUT_EXTERN
-    -DCTIL_WINDOW_NO_VULKAN -DCTIL_SDL3_NO_VULKAN -DKIT_MODEL_WINDOW_DYNAMIC=1)
+    -DCTIL_WINDOW_NO_VULKAN -DCTIL_SDL3_NO_VULKAN -DKIT_MODEL_WINDOW_DYNAMIC=1 -DCTIL_WIN_N=${N})
+if(N GREATER 1)
+    list(APPEND defs -DCTIL_SCREENS=2 -DCTIL_SCREEN_RECTS=0,0,256,192,0,192,256,192)
+endif()
 set(inc -I${RT}/common -I${RT}/window -I${RT}/hid -I/usr/local/include)
 set(libs -L/usr/local/lib -lxcb -lxcb-xtest)
 set(env)

@@ -46,8 +46,14 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns)
 	}
 	if (t == XCB_MOTION_NOTIFY || t == XCB_BUTTON_PRESS || t == XCB_BUTTON_RELEASE) {
 		const xcb_motion_notify_event_t *m = (const xcb_motion_notify_event_t *)e;
+		uint32_t k;
 		x11_px = m->event_x;
 		x11_py = m->event_y;
+		for (k = 0; k < CTIL_WIN_N; k++)
+			if ((xcb_window_t)(uintptr_t)CTIL_N(win_native)(k, CTIL_WIN_NATIVE_XCB_WINDOW) == m->event) {
+				x11_pw = k;
+				break;
+			}
 	}
 	if (CTIL_N(xcb_xi_opcode))
 		return;   /* XI2's raw events have the keys and the buttons */
