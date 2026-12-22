@@ -182,9 +182,11 @@
   (sm89-reg-op rd mufu-rr (op 0 0 0 0 rb rd 0 +sass-pt+) :stall 15 :r1 rb :bar-p 1))
 
 (defun sass-sincos (op rd rb tmp)
-  "RD = the cosine (OP 0) or sine (OP 1) of RB"
-  (declare (type u32 op rd rb tmp) (ignorable tmp))
-  (sass-mufu op rd rb))
+  "RD = the cosine (OP 0) or sine (OP 1) of RB radians, by way of TMP: MUFU takes turns, RB / (2 pi)"
+  (declare (type u32 op rd rb tmp))
+  (sass-mov-i tmp #x3E22F983)
+  (sass-fmul tmp rb tmp 8)
+  (sass-mufu op rd tmp))
 
 (defun sass-ex2 (rd rb tmp)
   "RD = 2 to the power RB. EX2 takes its argument as it is."

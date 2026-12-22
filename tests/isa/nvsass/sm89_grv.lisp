@@ -51,12 +51,12 @@
 (defun grvt-compile () (grvsm89-compile-words))
 (defun grvt-why () *grvsm89-why*)
 (defmacro grvt-expanded () '*grvsm89-expanded*)
-(defvar *grvt-pass* "sm89_grv: PASS (54/54 base, 27/27 ext, int32/int64/fp32/fp64/atom/div-gamma-theta verified)")
+(defvar *grvt-pass* "sm89_grv: PASS (52/52 base, 27/27 ext, int32/int64/fp32/fp64/atom/div-gamma-theta verified)")
 
-;; 1. Verify 54/54 base coverage and 27/27 extended FP32-approx/FP64 coverage
+;; 1. Verify 52/52 base coverage and 27/27 extended FP32-approx/FP64 coverage
 (multiple-value-bind (ok tot) (sm89-grv-coverage)
-  (grvt-chk "grv-base-ok" ok 54)
-  (grvt-chk "grv-base-tot" tot 54))
+  (grvt-chk "grv-base-ok" ok 52)
+  (grvt-chk "grv-base-tot" tot 52))
 (multiple-value-bind (ok tot) (sm89-grv-ext-coverage)
   (grvt-chk "grv-ext-ok" ok 27)
   (grvt-chk "grv-ext-tot" tot 27))

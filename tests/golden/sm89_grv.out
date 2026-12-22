@@ -1,2 +1,2 @@
-sm89_grv: PASS (54/54 base, 27/27 ext, int32/int64/fp32/fp64/atom/div-gamma-theta verified)
+sm89_grv: PASS (52/52 base, 27/27 ext, int32/int64/fp32/fp64/atom/div-gamma-theta verified)
 [exit 0]

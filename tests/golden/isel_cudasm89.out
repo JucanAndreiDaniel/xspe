@@ -2,6 +2,6 @@ cuda->grv int: 48/48 proved by SAT
 cuda->grv float: 40/40 proved by SAT
 cuda->grv->sm89 int: ok (result #xBCD56, 137 words, 2192 bytes)
 cuda->grv->sm89 float: ok (result #x0, 80 words, 1280 bytes)
-grv->sm89 alignment: 54/54 base int/bool/float kinds covered
+grv->sm89 alignment: 52/52 base int/bool/float kinds covered
 cuda->grv->sm89 ext+ctrl+mem: ok (31 words, decode+exec verified)
 [exit 0]

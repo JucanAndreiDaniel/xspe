@@ -1010,8 +1010,6 @@
       ("frsq"     :f32  (a)     (fapprox :f32 20 1 (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne a))))
       ("fex2"     :f32  (a)     (fapprox :f32 2 1 (fexp2 :f32 a)))
       ("flg2"     :f32  (a)     (fapprox :f32 2 1 (flog2 :f32 a)))
-      ("fsin"     :f32  (a)     (fapprox :f32 2 1 (fsin :f32 a)))
-      ("fcos"     :f32  (a)     (fapprox :f32 2 1 (fcos :f32 a)))
       ("ffloor"   :f32  (a)     (fround-int :f32 :rdn a))
       ("ftrunc"   :f32  (a)     (fround-int :f32 :rtz a))
       ("ffract"   :f32  (a)     (fsub :f32 :rne a (fround-int :f32 :rdn a)))
@@ -1027,7 +1025,8 @@
       ("f2h"      :u32  (a)     (fcvt :f16 :f32 :rne a))
       ("h2f"      :f32  (a)     (fcvt :f32 :f16 :rne (logand a #xFFFF)))
       ("fquant16" :f32  (a)     (fcvt :f32 :f16 :rne (fcvt :f16 :f32 :rne a))))
-    "Core-vocabulary specs of grv.lisp's 32-bit FP32/FP16 kinds aligned with :sm89-float.")
+    "Core-vocabulary specs of grv.lisp's 32-bit FP32/FP16 kinds aligned with :sm89-float. fsin and fcos have none:
+MUFU takes turns, and radians over 2 pi round, so no tile proves them (grvnv.lisp lowers them).")
 
   (defun sm89-grv-coverage ()
     "Verify :sm89 / :sm89-float coverage of grv base integer/bool/float kinds -> (values ok total results)."

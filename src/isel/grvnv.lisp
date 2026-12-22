@@ -288,7 +288,7 @@
          (let ((rb (word 0 2))) (sass-frnd 4 rb 1 2) (sass-fadd rd rb 4 1)) 1)
         ((k-in "flt" "feq" "fle" "fne")
          (let* ((ra (word 0 2)) (rb (word 1 4)) (pd (nvg-bool-target-pred x)))
-           (sass-fsetp pd (if (k-in "flt") 1 (if (k-in "feq") 2 (if (k-in "fle") 3 13))) ra rb)
+           (sass-fsetp pd (if (k-in "flt") 1 (if (k-in "feq") 2 (if (k-in "fle") 3 5))) ra rb)
            (nvg-finish-bool x pd)) 1)
         ((k-in "f2i" "f2u") (sass-f2i rd (word 0 2) 2 2 (k-if "f2i")) 1)
         ((k-in "i2f" "u2f") (sass-i2f rd (word 0 2) 2 2 (k-if "i2f")) 1)

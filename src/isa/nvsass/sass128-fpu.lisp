@@ -174,7 +174,8 @@
   (when (and (/= r 255) (or (= r 254) (= (bit-at r 0) 1)))
     (raise :illegal)))
 
-;; COS/SIN on SM86 take turns (multiplied by 2*pi = #x40C90FDB before trig).
+;; COS and SIN take turns (multiplied by 2*pi = #x40C90FDB before trig). Seen on an RTX 3060 Ti (nvrm_exec_hw,
+;; k4_fn): the sine of 0.5 is 0 and its cosine -1.
 (defmacro mufu-trig (fn x)
   (let ((r (gensym "R")) (m (gensym "M")))
     `(let* ((,r (fmul :f32 :rne ,x #x40C90FDB))
@@ -206,8 +207,8 @@
 (defsm89-fn sm89-mufu-f32 (op x)
   "Single-precision MUFU multi-function unit operation OP (0..5, 8)."
   (case op
-    (0 (fapprox :f32 :abs -204 (fcos :f32 x)))
-    (1 (fapprox :f32 :abs -205 (fsin :f32 x)))
+    (0 (mufu-trig fcos x))
+    (1 (mufu-trig fsin x))
     (2 (fapprox :f32 :ulp 20 (fexp2 :f32 x)))
     (3 (fapprox :f32 :abs -220 (flog2 :f32 x)))
     (4 (fapprox :f32 :ulp 10 (fdiv :f32 :rne (fconst :f32 1.0) x)))
