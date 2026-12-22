@@ -108,15 +108,15 @@
       (mtl-set a MtlRenderPassDepthDesc depth
                :texture (gs depth-attachment view)
                :load-action load
-               :store-action (mtl-value MTLStoreActionDontCare)
-               :storage-mode (mtl-storage-mode-for-usage :transient)
+               :store-action (mtl-value MTLStoreActionStore)
+               :storage-mode (mtl-storage-mode-for-usage :gpu-only)
                :clear-depth (float (gs clear depth) 1.0d0)))
     (unless (= stencil 0)
       (mtl-set a MtlRenderPassStencilDesc stencil
                :texture (gs depth-attachment stencil-view)
                :load-action load
-               :store-action (mtl-value MTLStoreActionDontCare)
-               :storage-mode (mtl-storage-mode-for-usage :transient)
+               :store-action (mtl-value MTLStoreActionStore)
+               :storage-mode (mtl-storage-mode-for-usage :gpu-only)
                :clear-stencil (gs clear stencil)))
     (mtl-set a MtlRenderPassDesc desc
              :render-target-width (gs pass width)
