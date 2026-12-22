@@ -568,7 +568,10 @@
              (setq *rec-cond-patch* (rec-cond-skip (rec-cond-value c t))))
            (rec-native-set set idx word t)
            (when (/= *rec-cond-patch* 0)
-             (rec-patch-rel32 *rec-cond-patch*))
+             (rec-patch-rel32 *rec-cond-patch*)
+             ;; the target its plan noted is the next pc only where the condition holds: REC-EMIT-END must
+             ;; take the next pc from the state, not store that target over it
+             (setq *rec-exit-ntargets* 0))
            t))))
 
 (defun rec-count-one (insn)
