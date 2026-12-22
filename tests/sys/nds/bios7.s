@@ -6,6 +6,7 @@
 @   04h  the SVC's answer, 70h + 2: 72h
 @   08h  the BIOS's word at 20h as code outside the BIOS reads it: FFFFFFFFh
 @   0Ch  600D600Dh, once they are there
+@ and, once the pen is down (nds_cold_touch), the touch screen's samples as firm.s's calibration has them, 40h X, 44h Y
         .syntax unified
         .arm
         .text
@@ -47,6 +48,7 @@ reset:  mov     r9, #0x02000000
         str     r4, [r9]
         adr     r1, outside             @ the code to main memory, run there
         add     r2, r9, #0x100
+        adr     r10, pen
         mov     r3, #6
 3:      ldr     r0, [r1], #4
         str     r0, [r2], #4
@@ -59,8 +61,41 @@ outside:
         ldr     r0, [r0]
         str     r0, [r9, #8]
         str     r1, [r9, #0x0C]
-4:      b       4b
+        mov     pc, r10
         nop
+
+pen:    ldr     r1, =0x04000136         @ EXTKEYIN: bit 6 clear, the pen is down
+        ldrh    r0, [r1]
+        tst     r0, #0x40
+        bne     pen
+        mov     r6, #0xD0               @ the channel X, then Y
+        mov     lr, pc
+        b       sample
+        str     r4, [r9, #0x40]
+        mov     r6, #0x90
+        mov     lr, pc
+        b       sample
+        str     r4, [r9, #0x44]
+4:      b       4b
+
+sample: mov     r7, lr                  @ the touch screen's channel r6, 12 bits into r4
+        ldr     r0, =0x8A00             @ on, the touch screen, held
+        strh    r0, [r11]
+        mov     r0, r6
+        mov     lr, pc
+        b       spi
+        mov     r0, #0
+        mov     lr, pc
+        b       spi
+        mov     r4, r0, lsl #8
+        mov     r0, #0
+        mov     lr, pc
+        b       spi
+        orr     r4, r4, r0
+        mov     r4, r4, lsr #3
+        mov     r0, #0
+        strh    r0, [r11]
+        mov     pc, r7
 
 spi:    strh    r0, [r11, #2]           @ the byte r0 to the device, its answer into r0
 5:      ldrh    r0, [r11]

@@ -69,7 +69,6 @@ The maintainer chose:
   channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
 - A card in `lle`: its start is encrypted (KEY1, then KEY2), so an IMAGE is refused there; the firmware file is not
   written back.
-- The touch screen's calibration in the user's firmware (`lle`): a touch lands beside its place.
 - HALTCNT's GBA mode and sleep, and the Wi-Fi's registers: counted with the ARM7's other registers not described, each
   said once. The console's own code reaches them in `lle`.
 - In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).

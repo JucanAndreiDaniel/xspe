@@ -24,7 +24,8 @@
 ;;;;   the JEDEC ID (20h 40h 12h); another command answers FFh, said once.
 ;;;; - The touch screen: a control byte (bit 7) picks the channel, 1 Y, 5 X
 ;;;;   (the pointer's screen position x 16, as the firmware's calibration the
-;;;;   boot writes maps it; Y FFFh while nothing touches), 6 the microphone
+;;;;   boot writes maps it; in lle the sample that the calibration in the
+;;;;   user's firmware maps to it; Y FFFh while nothing touches), 6 the microphone
 ;;;;   (silence, 800h), another FFFh; the next two bytes give the 12-bit
 ;;;;   result's high 7 bits, then its low 5 bits shifted left by 3; bit 3 of
 ;;;;   the control byte keeps 8 bits.
@@ -94,6 +95,25 @@
            (setq *spi-data* #xFF))))
   nil)
 
+(defun calibrated (px k)
+  "lle: the sample of pixel PX on axis K (0 X, 1 Y) that the calibration in the user's firmware maps back to it: its
+   user settings (the flash's 20h, x 8; the newer of two copies by the count at 70h) hold two points at 58h, each a
+   sample and a pixel counted from 1 (GBATEK \"DS Firmware User Settings\" *(unverified)*); with no two points, PX x 16"
+  (declare (type u32 px k))
+  (let* ((s (+ +flash-store+ (logand (* 8 (mem-read 16 (+ +flash-store+ #x20) :le)) (- +flash-size+ #x200))))
+         (s (if (= (logand (+ (mem-read 8 (+ s #x70)) 1) #x7F) (mem-read 8 (+ s #x170))) (+ s #x100) s))
+         (adc1 (mem-read 16 (+ s #x58 (* 2 k)) :le)) (adc2 (mem-read 16 (+ s #x5E (* 2 k)) :le))
+         (px1 (mem-read 8 (+ s #x5C k))) (px2 (mem-read 8 (+ s #x62 k))))
+    (declare (type u32 s) (type s32 adc1 adc2 px1 px2))
+    (if (or (<= px2 px1) (<= adc2 adc1))
+        (ash px 4)
+        ;; the middle of the pixel
+        (let ((v (+ adc1 (floor (* (+ (* 2 (- (+ px 1) px1)) 1) (- adc2 adc1)) (* 2 (- px2 px1))))))
+          (declare (type s32 v))
+          (max 0 (min v #xFFF))))))
+
+(defmacro pen-sample (px k) `(build-case (:services (ash ,px 4)) (t (calibrated ,px ,k))))
+
 (defun tsc-write (v)
   "a byte to the touch screen's controller"
   (declare (type u8 v))
@@ -102,8 +122,8 @@
       (progn
         (setq *tsc-control* v *tsc-pos* 1)
         (setq *tsc-result* (case (logand v #x70)
-                             (#x10 (if (= *touching* 1) (ash *touch-y* 4) #xFFF))
-                             (#x50 (if (= *touching* 1) (ash *touch-x* 4) 0))
+                             (#x10 (if (= *touching* 1) (pen-sample *touch-y* 1) #xFFF))
+                             (#x50 (if (= *touching* 1) (pen-sample *touch-x* 0) 0))
                              (#x60 #x800)
                              (t #xFFF)))
         (when (logbitp 3 v) (setq *tsc-result* (logand *tsc-result* #xFF0))))
