@@ -405,6 +405,27 @@ if("a32" IN_LIST XSPE_GUESTS AND XSPE_HOST STREQUAL "x86")
     endforeach()
     xspe_eval_test(rec_fieldpin ${rec_fieldpin_lisp} ${CMAKE_CURRENT_LIST_DIR}/fieldpin.lisp)
 endif()
+# AArch32 blocks that end in a conditional branch, taken and not, against the interpreter (a32cond.lisp): the
+# condition is outside the branch's plan, so what the plan says of its target holds only where it is taken
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    xspe_isa_with_models(rec_a32_cond_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
+    set(rec_a32_cond_lisp ${XSPE_CORE} ${rec_a32_cond_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${XSPE_ISEL_A32X86} ${CMAKE_CURRENT_LIST_DIR}/a32plans.lisp)
+    foreach(f package regmap)
+        list(APPEND rec_a32_cond_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a32_cond_lisp "${rec_auto_gen}" a32 x86)
+    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest place a32)
+        list(APPEND rec_a32_cond_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_a32_cond
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a32_cond.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a32_cond_lisp};${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp" -DNAME=rec_a32_cond
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a32_cond.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a32_cond PROPERTIES LABELS golden)
+    set_property(GLOBAL PROPERTY xspe_input_rec_a32_cond "${rec_a32_cond_lisp};${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp")
+endif()
 # Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS), in any build: a stop
 # and a halt end theirs, as on x86-64
 i386_files(rec_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
