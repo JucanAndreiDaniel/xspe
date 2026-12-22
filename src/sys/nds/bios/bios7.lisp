@@ -20,7 +20,8 @@
 ;;;;   IsDebugger (0Fh) 0, SoundBias (08h) SOUNDBIAS at once (0 or 200h).
 ;;;;   GetSineTable (1Ah), GetPitchTable (1Bh) and GetVolumeTable (1Ch), which
 ;;;;   the SDK's sound driver plays by, give the entry R0 of their table
-;;;;   (bios7tab.lisp), 0 past its end *(unverified)*. SoftReset, Sleep,
+;;;;   (bios7tab.lisp); past its end, where GBATEK says that the console
+;;;;   "returns garbage", 0, and that is said once. SoftReset, Sleep,
 ;;;;   GetBootProcs and the numbers the BIOS7 does not have are said once each
 ;;;;   and return.
 
@@ -117,14 +118,22 @@
 (defnds7-swi #x15 "BIOS7::RLUnCompVram" :ret :u32 :args ((src :addr) (dst :addr))
   (bios-run-length src dst 1) (setf (gr 0) (ash (cr32 src) -8)) 0)
 
+(defun bios7-past-table (number index n)
+  "sound call NUMBER with an INDEX past the N entries of its table -> 0"
+  (declare (type u32 number index n))
+  (when (once 59)
+    (say 0 "bios7: SWI " (hex number 2) " asks for entry " (udec index) " of " (udec n)
+         ": 0 given, where the console gives garbage"))
+  0)
+
 (defnds7-swi #x1A "BIOS7::GetSineTable" :ret :u32 :args ((index :u32))
-  (setf (gr 0) (if (< index 64) (aref *bios7-sine-table* index) 0)) 0)
+  (setf (gr 0) (if (< index 64) (aref *bios7-sine-table* index) (bios7-past-table #x1A index 64))) 0)
 
 (defnds7-swi #x1B "BIOS7::GetPitchTable" :ret :u32 :args ((index :u32))
-  (setf (gr 0) (if (< index 768) (aref *bios7-pitch-table* index) 0)) 0)
+  (setf (gr 0) (if (< index 768) (aref *bios7-pitch-table* index) (bios7-past-table #x1B index 768))) 0)
 
 (defnds7-swi #x1C "BIOS7::GetVolumeTable" :ret :u32 :args ((index :u32))
-  (setf (gr 0) (if (< index 724) (aref *bios7-volume-table* index) 0)) 0)
+  (setf (gr 0) (if (< index 724) (aref *bios7-volume-table* index) (bios7-past-table #x1C index 724))) 0)
 
 (defnds7-swi #x1F "BIOS7::CustomHalt" :ret :void :args ((r0 :u32) (r1 :u32) (haltcnt :u32))
   (when (= (ldb (byte 2 6) haltcnt) 2) (setq *arm7-halted* 1)) 0)

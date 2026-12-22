@@ -4,8 +4,8 @@
 ;;;; Only the static subset (docs/lisp.md): ctil evaluates it (nds_bios7_sound,
 ;;;; with runboot.lisp) and lowers it to C (lower_nds_bios7_sound); both must
 ;;;; print tests/golden/nds_bios7_sound.out. For each call: the entries at the
-;;;; table's start, middle and end, one past the end, and the sum of all. By
-;;;; hand: the sine's entry 32 is 32767 sin(45 degrees) = 23170 (5A82h); the
+;;;; table's start, middle and end, one past the end (0, said once in the run),
+;;;; and the sum of all. By hand: the sine's entry 32 is 32767 sin(45 degrees) = 23170 (5A82h); the
 ;;;; pitch's 384 is 65536 (2^(1/2) - 1) = 27146 (6A0Ah); the volume's last is
 ;;;; 127 (7Fh), a channel's loudest.
 

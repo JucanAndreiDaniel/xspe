@@ -5,10 +5,10 @@
 ;;;;
 ;;;; [SCARLETNX-NDS] src/nds/hle/sound.c, which ports melonDS's
 ;;;; HLE_Retail/Sound_Nitro.cpp (melonHLE at b42e2f4, GPL-3.0-or-later): its
-;;;; tables are the SDK's own numbers (the volume in decibel steps, the
-;;;; pitch's 768 steps an octave, a quarter of the LFO's sine, and the volume
-;;;; table of the BIOS's GetVolumeTable), copied here; the two the BIOS gives
-;;;; are in bios/bios7tab.lisp, for its calls too. The C structures are
+;;;; tables, the SDK's, are worked out from their formulas as the program is
+;;;; built: the volume in decibel steps and a quarter of the LFO's sine here,
+;;;; the pitch's and the volume's steps in bios/bios7tab.lisp, for the BIOS's
+;;;; calls too. The C structures are
 ;;;; arrays by field, one element per channel, sequence or track; a link (a
 ;;;; channel's track, the next channel of a track's list, a track's first
 ;;;; channel) is an index, -1 for none. Each field keeps its C type's width
@@ -21,24 +21,23 @@
 (defmacro s8! (x) `(sext 8 (ldb (byte 8 0) ,x)))
 (defmacro s16! (x) `(sext 16 (ldb (byte 16 0) ,x)))
 
-(declaim (type (simple-array s32 (128)) *snd-base-volume-table*))
-(defparameter *snd-base-volume-table*
-  (make-array 128 :element-type '(signed-byte 32) :initial-contents '(
-    -32768 -722 -721 -651 -601 -562 -530 -503 -480 -460 -442 -425 -410 -396 -383 -371
-    -360 -349 -339 -330 -321 -313 -305 -297 -289 -282 -276 -269 -263 -257 -251 -245
-    -239 -234 -229 -224 -219 -214 -210 -205 -201 -196 -192 -188 -184 -180 -176 -173
-    -169 -165 -162 -158 -155 -152 -149 -145 -142 -139 -136 -133 -130 -127 -125 -122
-    -119 -116 -114 -111 -109 -106 -103 -101 -99 -96 -94 -91 -89 -87 -85 -82
-    -80 -78 -76 -74 -72 -70 -68 -66 -64 -62 -60 -58 -56 -54 -52 -50
-    -49 -47 -45 -43 -42 -40 -38 -36 -35 -33 -31 -30 -28 -27 -25 -23
-    -22 -20 -19 -17 -16 -14 -13 -11 -10 -8 -7 -6 -4 -3 -1 0)))
+;; a note's volume and velocity (0 to 127) in tenths of a decibel: round(400 log10(i / 127)), but for silence and for 1,
+;; which is the end of GetVolumeTable's steps; the LFO's quarter sine: round(127 sin(i pi / 64))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun snd-base-volume-entry (i)
+    (case i (0 -32768) (1 -722) (t (round (* 400 (log (/ i 127d0) 10d0))))))
+  (defun snd-modulation-entry (i) (round (* 127 (sin (/ (* i 3.141592653589793d0) 64d0))))))
 
-(declaim (type (simple-array s32 (33)) *snd-modulation-table*))
-(defparameter *snd-modulation-table*
-  (make-array 33 :element-type '(signed-byte 32) :initial-contents '(
-    0 6 12 19 25 31 37 43 49 54 60 65 71 76 81 85
-    90 94 98 102 106 109 112 115 117 120 122 123 125 126 126 127
-    127)))
+(defmacro def-snd-table (name n entry)
+  "NAME: the N entries that ENTRY gives for 0 on, worked out as the program is built"
+  `(progn
+     (declaim (type (simple-array s32 (,n)) ,name))
+     (defparameter ,name
+       (make-array ,n :element-type '(signed-byte 32)
+                      :initial-contents ',(loop for i below n collect (funcall entry i))))))
+
+(def-snd-table *snd-base-volume-table* 128 snd-base-volume-entry)
+(def-snd-table *snd-modulation-table* 33 snd-modulation-entry)
 
 ;;; ---- the state ------------------------------------------------------------------------------------------
 
