@@ -303,18 +303,25 @@
               (t (raise :illegal)))))
          (t (raise :illegal))))))
 
-(defmacro sm89-f2i-one (fmt dstfmt rnd ntz x)
+;; F2I (opcode 0x105) and F2I64 (0x111) are one conversion with different formats, and each body names its own
+;; alone: F2I a source of 16 or 32 bits and a result of up to 32, F2I64 a source of up to 64 bits and a result
+;; of 32 or 64 ([NAK] OpF2I; [DOCUMENTSASS] sidl-sm89.lisp, f2i__Ib_64b and f2i_Rd64__*). A format that only
+;; the raise kept out of F2I made the two values equal, and the matcher took F2I for F2I64 of a double.
+
+(defmacro sm89-f2i-one (fmt dstfmt rnd ntz x is64)
   `(if (and (= ,ntz 1) (fnan-p ,fmt ,x))
        0
        (case ,dstfmt
-         (0 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 255))
-         (1 (sm89-fcvt-to-int ,fmt ,rnd ,x -128 127))
-         (2 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 65535))
-         (3 (sm89-fcvt-to-int ,fmt ,rnd ,x -32768 32767))
+         ,@(unless is64
+             `((0 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 255))
+               (1 (sm89-fcvt-to-int ,fmt ,rnd ,x -128 127))
+               (2 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 65535))
+               (3 (sm89-fcvt-to-int ,fmt ,rnd ,x -32768 32767))))
          (4 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 ,(1- (ash 1 32))))
-         (5 (sm89-fcvt-to-int ,fmt ,rnd ,x ,(- (ash 1 31)) ,(1- (ash 1 31))))
-         (6 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 ,(1- (ash 1 64))))
-         (t (sm89-fcvt-to-int ,fmt ,rnd ,x ,(- (ash 1 63)) ,(1- (ash 1 63)))))))
+         (,(if is64 5 t) (sm89-fcvt-to-int ,fmt ,rnd ,x ,(- (ash 1 31)) ,(1- (ash 1 31))))
+         ,@(when is64
+             `((6 (sm89-fcvt-to-int ,fmt ,rnd ,x 0 ,(1- (ash 1 64))))
+               (t (sm89-fcvt-to-int ,fmt ,rnd ,x ,(- (ash 1 63)) ,(1- (ash 1 63)))))))))
 
 (defmacro sm89-f2i-exec (srcfmt dstfmt ftz rnd ntz lo hi hsel abs-b neg-b rd is64)
   (let ((g-sf (gensym "SF")) (g-df (gensym "DF")) (g-ftz (gensym "FTZ"))
@@ -328,11 +335,13 @@
          (raise :illegal))
        (let ((val (case ,g-sf
                     (1 (let ((x (sm89-daz :f16 ,g-ftz (sm89-fmod :f16 (if (= ,g-hsel 1) (bit-field ,g-lo 16 16) (wrap 16 ,g-lo)) ,g-abs ,g-neg))))
-                         (sm89-f2i-one :f16 ,g-df ,g-rnd ,g-ntz x)))
-                    (2 (let ((x (sm89-daz :f32 ,g-ftz (sm89-fmod :f32 ,g-lo ,g-abs ,g-neg))))
-                         (sm89-f2i-one :f32 ,g-df ,g-rnd ,g-ntz x)))
-                    (t (let ((x (sm89-fmod :f64 (f64-pair ,g-lo ,hi) ,g-abs ,g-neg)))
-                         (sm89-f2i-one :f64 ,g-df ,g-rnd ,g-ntz x))))))
+                         (sm89-f2i-one :f16 ,g-df ,g-rnd ,g-ntz x ,is64)))
+                    (,(if is64 2 t)
+                     (let ((x (sm89-daz :f32 ,g-ftz (sm89-fmod :f32 ,g-lo ,g-abs ,g-neg))))
+                       (sm89-f2i-one :f32 ,g-df ,g-rnd ,g-ntz x ,is64)))
+                    ,@(when is64
+                        `((t (let ((x (sm89-fmod :f64 (f64-pair ,g-lo ,hi) ,g-abs ,g-neg)))
+                               (sm89-f2i-one :f64 ,g-df ,g-rnd ,g-ntz x ,is64))))))))
          ,(if is64
               `(if (>= ,g-df 6)
                    (progn
@@ -537,7 +546,7 @@
               (defsm89-unary-b mufu "MUFU" sm89-mufu-exec (mufuop width) :no-hi t)
               (defsm89-unary-b f2f "F2F" sm89-f2f-exec (srcfmt dstfmt ftz rnd))
               (defsm89-unary-b f2i "F2I" sm89-f2i-exec (srcfmt (logior (ash dstfmt-hi 1) dstfmt-lo) ftz rnd ntz)
-                :pair-guard (= srcfmt 3) :tail-args (nil))
+                :tail-args (nil))
               (defsm89-i2f-forms i2f   "I2F")
               (defsm89-unary-b frnd "FRND" sm89-frnd-exec ((logior (ash fmt-hi 2) fmt-lo) ftz rnd))
               )

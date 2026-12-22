@@ -189,6 +189,15 @@
       (setf (aref (sm89-r cpu) 4) #x40700000) ; 3.75f
       (run1 cpu (sm89-assemble 'f2i-rr :rd 20 :rb 4 :srcfmt 2 :dstfmt-hi 2 :dstfmt-lo 1 :rnd 3))
       (chk "f2i-s32" (aref (sm89-r cpu) 20) 3)
+      ;; a double to 32 bits is F2I64's (the immediate the double's high word), illegal in F2I
+      (run1 cpu (sm89-assemble 'f2i64-ir :rd 20 :imm #x41F00000 :srcfmt 3 :dstfmt-hi 2 :dstfmt-lo 0 :rnd 3)) ; 2^32
+      (chk "f2i64-u32-f64-saturates" (aref (sm89-r cpu) 20) #xFFFFFFFF)
+      (run1 cpu (sm89-assemble 'f2i64-ir :rd 20 :imm #x3E100000 :srcfmt 3 :dstfmt-hi 2 :dstfmt-lo 0 :rnd 2)) ; 2^-30 up
+      (chk "f2i64-u32-f64-tiny-up" (aref (sm89-r cpu) 20) 1)
+      (run1 cpu (sm89-assemble 'f2i64-ir :rd 20 :imm #x3E100000 :srcfmt 3 :dstfmt-hi 2 :dstfmt-lo 0 :rnd 3))
+      (chk "f2i64-u32-f64-tiny-rtz" (aref (sm89-r cpu) 20) 0)
+      (run1 cpu (sm89-assemble 'f2i-ir :rd 20 :imm #x41F00000 :srcfmt 3 :dstfmt-hi 2 :dstfmt-lo 0 :rnd 3))
+      (chk "f2i-f64-illegal" (sm89-exc cpu) +exc-illegal+)
       (setf (aref (sm89-r cpu) 4) #xFFFFFFD6) ; -42
       (run1 cpu (sm89-assemble 'i2f-rr :rd 21 :rb 4 :srcfmt-hi 2 :srcfmt-lo 1 :dstfmt 2))
       (chk "i2f-s32" (aref (sm89-r cpu) 21) #xC2280000) ; -42.0f
