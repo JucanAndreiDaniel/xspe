@@ -90,6 +90,13 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
                 -P ${PROJECT_SOURCE_DIR}/tests/sys/gba/same.cmake)
             set_tests_properties(nds_rec_same PROPERTIES FIXTURES_REQUIRED nds_card)
         endif()
+        # nds_arm7_capture: capture.nds, whose ARM7 program (cap7.s) captures a channel's ramp with both units, then a
+        # buffer that a channel plays while it is captured, and leaves what it saw at 02300000h (cap7.s's header says
+        # what each word is)
+        add_test(NAME nds_arm7_capture COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --peek 0x02300000 ${nds_out}/capture.nds)
+        set_tests_properties(nds_arm7_capture PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 0000000F\npeek 02300004 0000000F\npeek 02300008 00000C04\npeek 0230000C 5AFE5AFE\npeek 02300010 5AFE5AFE\npeek 02300014 00000200\npeek 02300018 00000300\npeek 0230001C 00000380\npeek 02300020 600D600D")
         # nds_screens: show.nds (show9.s: a gradient on the top screen, magenta on the bottom) headless, then in the
         # build's windows on an Xvfb of its own (SDL's x11 driver, Vulkan on lavapipe only), each window's pixels
         # read back (xwd) and compared with the headless picture at the places of the layout picked

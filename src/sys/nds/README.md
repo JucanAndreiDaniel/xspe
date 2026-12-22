@@ -23,7 +23,7 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 | | `bus.lisp` | the ARM9's memory map (`src/isa/a32/bus.lisp`, the a32-bus switch): ITCM, DTCM, main memory, the shared WRAM by WRAMCNT, the registers, palettes, VRAM, OAM |
 | | `dma.lisp` | the four DMA channels and their start modes (the four timers are `sys/gbads/timers.lisp`'s) |
 | | `key1.lisp`, `card.lisp` | the card image's loader (the header, the two programs, the backwards LZ, the module parameters, the overlays and the FAT checked, the secure area: KEY1 only with `--bios7`), the card slot (ROMCTRL, the commands B7h, B8h, 90h, the data port), AUXSPI (nothing answers) |
-| | `spu.lisp` | the sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, square, noise), the mixer at 32728.5 Hz, out to the host at 48 kHz (`host-audio-block`); the capture units keep their registers |
+| | `spu.lisp` | the sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, square, noise), the mixer at 32728.5 Hz, out to the host at 48 kHz (`host-audio-block`); the two capture units, the mixer's sides to memory |
 | | `lcd.lisp` | 2130 cycles a line, 263 lines: DISPSTAT, VCOUNT, their interrupts, the DMA starts, `nds-gpu-line`, `nds-gpu-vblank` |
 | | `io.lisp` | the registers: keys, the divider, the square root, the IPC sync and FIFO, VRAMCNT, WRAMCNT, POSTFLG, EXMEMCNT; the GPU's ranges go to `nds-gpu-io-read`, `-write`; no$gba's debug port, a line for each CPU |
 | | `ipc.lisp` | the IPC port's two sides for an ARM7 that runs its program ([MELONDS]'s): the sync registers, two FIFOs of 16 words, their interrupts and the error bit |
@@ -57,7 +57,8 @@ The maintainer chose:
 
 ## Not described yet
 
-- The sound capture units (they keep their registers, capture nothing).
+- A sound capture unit's other sources (SNDCAPCNT bits 0-1: a channel's samples; the mixer's are taken), and
+  channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
 - The BIOS and firmware run (an LLE boot).
 - In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
 - The ARM7's DMA 4-7 (their registers are kept; a channel started is said once and copies nothing), the

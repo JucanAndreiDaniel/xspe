@@ -15,9 +15,23 @@
 ;;;; noise; 31 on), the source (in main memory), the timer (the low half of
 ;;;; +8: the sample's period, 10000h - n in 16.756 MHz cycles) and the loop's
 ;;;; start (its high half, in words), the length after the loop (+0Ch, in
-;;;; words). SOUNDCNT (04000500h): the master volume, the mixer's output
-;;;; selection (channels 1 and 3 kept out of it), bit 15 on. SOUNDBIAS, the
-;;;; capture units' registers: kept; the capture units capture nothing (said).
+;;;; words). SOUNDCNT (04000500h): the master volume, bits 12 and 13 channels 1
+;;;; and 3 kept out of the mixer, 15 on; bits 8-11, channels 1 and 3 as the
+;;;; output in the mixer's place: kept, the mixer is the output. SOUNDBIAS:
+;;;; kept.
+;;;;
+;;;; The two capture units (SNDCAPCNT 04000508h, a byte each: bit 2 once, else
+;;;; again from the start, 3 PCM8, else PCM16, 7 on, cleared at the end of one
+;;;; that runs once) write the mixer's left (unit 0) and right (unit 1) side,
+;;;; before the master volume, to memory as the ARM7 sees it: the address at
+;;;; 04000510h + 8k, the length in words at 04000514h + 8k (0 is 1), a sample
+;;;; each time channel 1's or 3's timer runs out (their +8's low half). The
+;;;; facts are melonDS's SPUCaptureUnit. A program that plays the buffer on
+;;;; those channels while it is captured hears the samples of one buffer
+;;;; before: melonDS's channels read their memory ahead. Here they read it as
+;;;; they play, so a unit writes 16 bytes once 32 wait, behind the channel that
+;;;; follows it. Bit 1, the source a channel instead of the mixer, and bit 0,
+;;;; its sum, are not described: said once, the mixer is captured.
 ;;;;
 ;;;; The mix is a sample every 1024 bus cycles (32728.5 Hz): each channel's
 ;;;; timer runs 512 of its cycles a sample, the channels' samples are panned,
@@ -40,7 +54,8 @@
 (declaim (type (simple-array u32 (16)) *ch-cnt* *ch-src* *ch-loop* *ch-len* *ch-reload* *ch-timer* *ch-noise*
                *ch-byte* *ch-keyon* *ch-vol* *ch-shift* *ch-pan*)
          (type (simple-array s32 (16)) *ch-pos* *ch-cur* *ch-adv* *ch-adi* *ch-adlv* *ch-adli*)
-         (type (simple-array u8 (2)) *cap-cnt*) (type (simple-array u32 (2)) *cap-to* *cap-len*)
+         (type (simple-array u8 (2)) *cap-cnt*) (type (simple-array u32 (2)) *cap-to* *cap-len* *cap-timer* *cap-pos* *cap-out* *cap-word* *cap-n*)
+         (type (simple-array u32 (16)) *cap-wait*)
          (type u16 *soundcnt* *soundbias*) (type u64 *spu-mixed-to* *spu-samples* *spu-periods*)
          (type u32 *spu-out-buf* *spu-out-n* *spu-acc*) (type u8 *audio-on*))
 (def16 *ch-cnt* 0)
@@ -65,6 +80,12 @@
 (defparameter *cap-cnt* (make-array 2 :element-type 'u8 :initial-element 0))
 (defparameter *cap-to* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *cap-len* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cap-timer* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cap-pos* (make-array 2 :element-type 'u32 :initial-element 0))    ; the next sample's byte
+(defparameter *cap-out* (make-array 2 :element-type 'u32 :initial-element 0))    ; the next word written's byte
+(defparameter *cap-word* (make-array 2 :element-type 'u32 :initial-element 0))   ; the word being filled
+(defparameter *cap-n* (make-array 2 :element-type 'u32 :initial-element 0))      ; the words that wait
+(defparameter *cap-wait* (make-array 16 :element-type 'u32 :initial-element 0))  ; they, 8 a unit, the oldest first
 (defparameter *soundcnt* 0)
 (defparameter *soundbias* #x200)
 (defparameter *spu-mixed-to* 0)          ; the bus cycle the mix reached
@@ -193,6 +214,64 @@
              (setq *spu-periods* (+ *spu-periods* 1) *spu-out-n* 0)))
   nil)
 
+;;; ---- the capture units ------------------------------------------------------------------------------------
+
+(defun cap-bytes (k) (declare (type u32 k)) (* 4 (max 1 (aref *cap-len* k))))
+
+(defun cap-flush (k count)
+  "the COUNT oldest words of unit K to memory"
+  (declare (type u32 k count))
+  (let ((n (aref *cap-n* k)) (at (* 8 k)))
+    (declare (type u32 n at))
+    (dotimes (i count)
+      (let ((g (mem7-addr (wrap 32 (+ (aref *cap-to* k) (aref *cap-out* k))))))
+        (plain-write 32 g (aref *cap-wait* (+ at i))))
+      (setf (aref *cap-out* k) (+ (aref *cap-out* k) 4))
+      (when (>= (aref *cap-out* k) (cap-bytes k)) (setf (aref *cap-out* k) 0)))
+    (loop for i from count below n do (setf (aref *cap-wait* (- (+ at i) count)) (aref *cap-wait* (+ at i))))
+    (setf (aref *cap-n* k) (- n count)))
+  nil)
+
+(defun cap-sample (k v)
+  "the 16-bit sample V into unit K's buffer"
+  (declare (type u32 k) (type s32 v))
+  (let* ((pcm8 (logbitp 3 (aref *cap-cnt* k))) (pos (aref *cap-pos* k)) (sh (* 8 (logand pos 3)))
+         (bits (if pcm8 (logand (ash v -8) #xFF) (logand v #xFFFF))))
+    (declare (type u32 pos sh bits))
+    (setf (aref *cap-word* k) (logior (aref *cap-word* k) (wrap 32 (ash bits sh))))
+    (setq pos (+ pos (if pcm8 1 2)))
+    (when (= (logand pos 3) 0)
+      (setf (aref *cap-wait* (+ (* 8 k) (aref *cap-n* k))) (aref *cap-word* k) (aref *cap-word* k) 0)
+      (setf (aref *cap-n* k) (+ (aref *cap-n* k) 1))
+      (when (= (aref *cap-n* k) 8) (cap-flush k 4)))
+    (when (>= pos (cap-bytes k))
+      (setq pos 0)
+      (when (logbitp 2 (aref *cap-cnt* k))
+        (cap-flush k (aref *cap-n* k))
+        (setf (aref *cap-cnt* k) (logand (aref *cap-cnt* k) #x7F))))
+    (setf (aref *cap-pos* k) pos))
+  nil)
+
+(defun cap-run (k v)
+  "unit K over one mixed sample, V its side of the mixer: 512 of its timer's cycles"
+  (declare (type u32 k) (type s32 v))
+  (setf (aref *cap-timer* k) (+ (aref *cap-timer* k) 512))
+  (loop while (and (/= (ash (aref *cap-timer* k) -16) 0) (logbitp 7 (aref *cap-cnt* k)))
+        do (setf (aref *cap-timer* k) (+ (aref *ch-reload* (+ 1 (* 2 k))) (- (aref *cap-timer* k) #x10000)))
+           (cap-sample k v))
+  nil)
+
+(defun cap-cnt-set (k v)
+  "unit K's control: one turned on starts"
+  (declare (type u32 k v))
+  (when (and (logbitp 7 v) (not (logbitp 7 (aref *cap-cnt* k))))
+    (setf (aref *cap-timer* k) (aref *ch-reload* (+ 1 (* 2 k)))
+          (aref *cap-pos* k) 0 (aref *cap-out* k) 0 (aref *cap-word* k) 0 (aref *cap-n* k) 0)
+    (when (and (/= (logand v 3) 0) (once 53))
+      (say 0 "spu: a capture unit asks for a channel's samples (bits 0-1), not described: it takes the mixer's")))
+  (setf (aref *cap-cnt* k) (logand v (if (logbitp 7 v) #x8F #x8E)))
+  nil)
+
 (defun spu-run ()
   "the samples up to the board's time now, mixed and sent"
   (loop while (>= (- *cycles* *spu-mixed-to*) +spu-sample-cycles+)
@@ -205,7 +284,9 @@
                    (declare (type s64 v))
                    (unless (or (and (= i 1) (logbitp 12 *soundcnt*)) (and (= i 3) (logbitp 13 *soundcnt*)))
                      (setq left (+ left (ash (* v (- 128 (aref *ch-pan* i))) -10))
-                           right (+ right (ash (* v (aref *ch-pan* i)) -10)))))))
+                           right (+ right (ash (* v (aref *ch-pan* i)) -10))))))
+               (when (logbitp 7 (aref *cap-cnt* 0)) (cap-run 0 (max -32768 (min 32767 (ash left -8)))))
+               (when (logbitp 7 (aref *cap-cnt* 1)) (cap-run 1 (max -32768 (min 32767 (ash right -8))))))
              (let ((master (if (= (logand *soundcnt* #x7F) 127) 128 (logand *soundcnt* #x7F))))
                (setq left (max -32768 (min 32767 (ash (ash (* left master) -7) -8)))
                      right (max -32768 (min 32767 (ash (ash (* right master) -7) -8)))))
@@ -226,6 +307,8 @@
 (defun spu-read (width a)
   "WIDTH bits of the sound register at A"
   (declare (type u8 width) (type u32 a))
+  ;; a program waits for a capture unit's end here: the mix up to now
+  (when (= (logand a #xFFC) #x508) (spu-run))
   (let* ((off (logand a #xFFF)) (w (logand off #xFFC))
          (v (cond ((and (>= off #x400) (< off #x500)) (if (= (logand off #xC) 0) (aref *ch-cnt* (ldb (byte 4 4) off)) 0))
                   ((= w #x500) *soundcnt*)
@@ -260,10 +343,8 @@
           ((= w #x500) (setq *soundcnt* (logand (logior (logand *soundcnt* (lognot mask)) v) #xBF7F)))
           ((= w #x504) (setq *soundbias* (logand (logior (logand *soundbias* (lognot mask)) v) #x3FF)))
           ((= w #x508)
-           (when (/= (logand mask #xFF) 0) (setf (aref *cap-cnt* 0) (logand v #x8F)))
-           (when (/= (logand mask #xFF00) 0) (setf (aref *cap-cnt* 1) (logand (ash v -8) #x8F)))
-           (when (and (/= (logand v #x8080) 0) (once 53))
-             (say 1 "spu: the capture units are not described yet: they capture nothing")))
+           (when (/= (logand mask #xFF) 0) (cap-cnt-set 0 (logand v #xFF)))
+           (when (/= (logand mask #xFF00) 0) (cap-cnt-set 1 (logand (ash v -8) #xFF))))
           ((or (= w #x510) (= w #x518))
            (let ((k (ldb (byte 1 3) off)))
              (setf (aref *cap-to* k) (logand (logior (logand (aref *cap-to* k) (lognot mask)) v) #x07FFFFFC))))
@@ -282,7 +363,9 @@
           (aref *ch-timer* i) 0 (aref *ch-noise* i) #x7FFF (aref *ch-byte* i) 0 (aref *ch-keyon* i) 0
           (aref *ch-vol* i) 0 (aref *ch-shift* i) 4 (aref *ch-pan* i) 0 (aref *ch-pos* i) 0 (aref *ch-cur* i) 0
           (aref *ch-adv* i) 0 (aref *ch-adi* i) 0 (aref *ch-adlv* i) 0 (aref *ch-adli* i) 0))
-  (dotimes (k 2) (setf (aref *cap-cnt* k) 0 (aref *cap-to* k) 0 (aref *cap-len* k) 0))
+  (dotimes (k 2) (setf (aref *cap-cnt* k) 0 (aref *cap-to* k) 0 (aref *cap-len* k) 0 (aref *cap-timer* k) 0
+                        (aref *cap-pos* k) 0 (aref *cap-out* k) 0 (aref *cap-word* k) 0 (aref *cap-n* k) 0))
+  (dotimes (i 16) (setf (aref *cap-wait* i) 0))
   (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0 *spu-out-n* 0 *spu-acc* 0)
   (when (= *spu-out-buf* 0) (setq *spu-out-buf* (stage-alloc 2048)))
   nil)
