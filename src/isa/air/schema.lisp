@@ -392,3 +392,21 @@
              ("air.wg.barrier" :barrier nil)
              ("air.simdgroup.barrier" :barrier nil)))
     (apply #'air-register-op spec)))
+
+;;; ---- an operation's code by its name ---------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun air-op-code (op)
+    "LLVM's code of the instruction that DEFAIR calls OP, and its class; nil: a call ([LLVMBC])"
+    (let ((dot (position #\. op))
+          (float (cdr (assoc op '(("fadd" . "add") ("fsub" . "sub") ("fmul" . "mul") ("fdiv" . "sdiv")) :test #'string=))))
+      (flet ((code (class name)
+               (let ((s (find-symbol (string-upcase (format nil "+~A-~A+" class name)) :isa.air)))
+                 (and s (symbol-value s)))))
+        (cond ((and dot (string= (subseq op 0 dot) "icmp")) (values (code "icmp" (subseq op (+ dot 1))) :icmp))
+              ((and dot (string= (subseq op 0 dot) "fcmp")) (values (code "fcmp" (subseq op (+ dot 1))) :fcmp))
+              ;; a float operation has the integer one's code, the signed one of a division
+              (float (values (code "binop" float) :fop))
+              ((code "binop" op) (values (code "binop" op) :binop))
+              ((code "cast" op) (values (code "cast" op) :cast))
+              ((string= op "fneg") (values +unop-fneg+ :unop)))))))

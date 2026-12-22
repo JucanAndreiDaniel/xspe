@@ -128,7 +128,7 @@
 (defconstant +ai-phi+ 19)
 (defconstant +ai-unreachable+ 20)
 (defconstant +ai-alloca+ 21)
-(defconstant +llvm-alloca+ 26)  ; LLVM Instruction::Alloca
+(defconstant +alloca-explicit-type+ 64)  ; AllocaPackedValues::ExplicitType, in the packed align field
 
 ;; Extern intrinsic IDs (1..14)
 (defconstant +ax-fma-f32+ 1)
@@ -568,7 +568,8 @@
 (defun ais-alloca (sh elem-ty ptr-ty align)
   "an alloca of ELEM-TY in the private address space -> its PTR-TY handle"
   (declare (type air-shader sh) (type u16 elem-ty ptr-ty) (type u32 align))
-  (ais-emit-inst sh +ai-alloca+ ptr-ty 0 elem-ty align 0 0 0 0))
+  ;; LLVM 23's ALLOCA record is [element type, size's type, size, packed align]: one element
+  (ais-emit-inst sh +ai-alloca+ ptr-ty 0 elem-ty (ais-const-i32 sh 1) align 0 0 0))
 
 (defun ais-buffer-load (sh ptr-handle elem-ty ptr-ty idx-u32 align)
   (declare (type air-shader sh) (type u32 ptr-handle idx-u32 align) (type u16 elem-ty ptr-ty))
@@ -798,6 +799,14 @@
 (defun ais-condbr (sh cond-i1 true-bb false-bb)
   (declare (type air-shader sh) (type u32 cond-i1 true-bb false-bb))
   (ais-emit-inst sh +ai-condbr+ +aty-void+ 0 true-bb false-bb cond-i1 0 0 0))
+
+(defun ais-set-target (sh ins k block)
+  "set target K of branch INS (0: a br's block, or a condbr's true; 1: a condbr's false) to BLOCK"
+  (declare (type air-shader sh) (type u32 ins k block))
+  (ecase k
+    (0 (setf (aref (ash-inst-a0 sh) ins) block))
+    (1 (setf (aref (ash-inst-a1 sh) ins) block)))
+  nil)
 
 (defun ais-phi (sh ty v0 b0 v1 b1)
   (declare (type air-shader sh) (type u16 ty) (type u32 v0 b0 v1 b1))
@@ -1594,7 +1603,8 @@
                 ((= op +ai-gep+)
                  (ab-unabbrev4 bc +fn-code-gep+ 1 sub (- cur (aref vid a0)) (- cur (aref vid a1))))
                 ((= op +ai-alloca+)
-                 (ab-unabbrev4 bc +fn-code-alloca+ +llvm-alloca+ a0 0 (ais-align-enc a1)))
+                 (ab-unabbrev4 bc +fn-code-alloca+ a0 +aty-i32+ (aref vid a1)
+                               (logior +alloca-explicit-type+ (ais-align-enc a2))))
                 ((= op +ai-load+)
                  (ab-unabbrev4 bc +fn-code-load+ (- cur (aref vid a0)) ty (ais-align-enc a1) 0))
                 ((= op +ai-store+)
@@ -1845,3 +1855,30 @@
   "The MTLB bytes of air shader SH after AIS-FINISH."
   (declare (type air-shader sh))
   (air-mtlb-bytes (ash-mtlb sh)))
+
+(defun ais-coords (sh cube a b c)
+  "f32 A and B, and C for a cube, as one coordinate vector"
+  (declare (type air-shader sh) (type u32 cube a b c))
+  (let* ((ty (if (= cube 1) +aty-v3f32+ +aty-v2f32+))
+         (v (ais-insertelt sh ty (ais-undef sh ty) a (ais-const-i32 sh 0)))
+         (v (ais-insertelt sh ty v b (ais-const-i32 sh 1))))
+    (declare (type u32 ty v))
+    (if (= cube 1) (ais-insertelt sh ty v c (ais-const-i32 sh 2)) v)))
+
+(defun ais-sample-by (sh tex smp cube shadow lod co ref level dx dy)
+  "the texel of a 2D (CUBE 0) or cube texture at CO by the shade-lod LOD: SHADOW 1 compares REF, LEVEL is the bias or
+   the explicit level, DX and DY the gradients"
+  (declare (type air-shader sh) (type u32 tex smp cube shadow lod co ref level dx dy))
+  (let ((exp (if (= lod (gfx-code shade-lod explicit)) 1 0)))
+    (declare (type u32 exp))
+    (if (= lod (gfx-code shade-lod gradient))
+        (cond ((and (= shadow 1) (= cube 1)) (ais-sample-compare-cube-grad sh tex smp co ref dx dy))
+              ((= shadow 1) (ais-sample-compare-2d-grad sh tex smp co ref dx dy))
+              ((= cube 1) (ais-sample-cube-grad sh tex smp co dx dy))
+              (t (ais-sample-grad sh tex smp co dx dy)))
+        (cond ((and (= shadow 1) (= cube 1)) (ais-sample-compare-cube sh tex smp co ref exp level))
+              ((= shadow 1) (ais-sample-compare-2d sh tex smp co ref exp level))
+              ((= cube 1) (ais-sample-cube sh tex smp co exp level))
+              ((= exp 1) (ais-sample-lod sh tex smp co level))
+              ((= lod (gfx-code shade-lod bias)) (ais-sample-bias sh tex smp co level))
+              (t (ais-sample sh tex smp co))))))
