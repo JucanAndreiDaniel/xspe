@@ -39,14 +39,20 @@
 (c9-assert (= (rdna-cost-prop :warp 'vangogh-rdna) 32) "vangogh wave32")
 (c9-assert (= (rdna-memory-prop :dram-trefi-ns 'vangogh-rdna) 3900) "vangogh 3.9 us tREFI")
 ;; an unmeasured term is nil, not the default of another chip
-(c9-assert (null (rdna-kmd-submit-us 'vangogh-rdna :wait-mode :wait-cs)) "vangogh warm submit is unmeasured")
 (c9-assert (null (rdna-kmd-submit-us 'vangogh-rdna :wait-mode :doorbell)) "vangogh doorbell is unmeasured")
-(c9-assert (null (rdna-ib-amortized-ns 'vangogh-rdna 256 :warm-p nil)) "vangogh dispatch is unmeasured")
+(c9-assert (null (rdna-ib-amortized-ns 'vangogh-rdna 256 :sync-mode :naive)) "vangogh naive dispatch is unmeasured")
 (c9-assert (null (rdna-kmd-submit-us 'barcelo-rdna :nbos 4)) "barcelo BO-list cost is unmeasured")
 (format t "vangogh-rdna: write-flush gtt=~,1F ns vram=~,1F ns uc=~,1F ns trefi=~D ns~%"
         (rdna-pm4-ns :write-flush-gtt-ns 'vangogh-rdna)
         (rdna-pm4-ns :write-flush-vram-ns 'vangogh-rdna)
         (rdna-pm4-ns :write-flush-uc-ns 'vangogh-rdna)
         (rdna-memory-prop :dram-trefi-measured-ns 'vangogh-rdna))
+(let ((v-cs (rdna-kmd-submit-us 'vangogh-rdna))
+      (v-sp (rdna-kmd-submit-us 'vangogh-rdna :wait-mode :spin))
+      (v-bo (rdna-kmd-submit-us 'vangogh-rdna :nbos 12)))
+  (c9-assert (< v-sp v-cs v-bo) "vangogh spin (~F) < wait-cs (~F) < 12 BOs (~F)" v-sp v-cs v-bo)
+  (format t "vangogh-rdna: wait-cs=~,2F us spin=~,2F us 12-bo=~,2F us dma-fill=~,1F GB/s disp-floor=~,1F ns ib256=~,1F ns~%"
+          v-cs v-sp v-bo (rdna-pm4-ns :dma-fill-1m-gbps 'vangogh-rdna)
+          (rdna-pm4-ns :dispatch-mec-floor-ns 'vangogh-rdna) (rdna-ib-amortized-ns 'vangogh-rdna 256)))
 
 (format t "rdna_cost_gfx9: PASS~%")
