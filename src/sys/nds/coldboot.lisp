@@ -20,8 +20,8 @@
 ;;;; CP15's control 2078h (the vectors high, no TCM), Supervisor mode with the
 ;;;; interrupts masked.
 ;;;;
-;;;; The card slot is empty: a card's commands from the reset on are encrypted
-;;;; (KEY1, then KEY2), which card.lisp does not answer, so an IMAGE is refused.
+;;;; An IMAGE is a card in the slot, which the firmware reads and starts by
+;;;; itself (card.lisp); without one the slot is empty.
 
 (in-package :sys.nds)
 
@@ -51,27 +51,45 @@
 (def-load-image load-bios7 "ARM7 BIOS" "--bios7" +bios7-store+ #x4000)
 (def-load-image load-firmware "firmware" "--firmware" +flash-store+ #x40000)
 
+(defun insert-card (image)
+  "the card image of command-line argument IMAGE in the slot, as the card holds it: a secure area that the image has
+   decrypted (its ID destroyed, E7FFDEFFh twice, or still \"encryObj\") is encrypted again, with the user's ARM7
+   BIOS's table -> 0, or an error (said)"
+  (declare (type u32 image))
+  (let ((r (card-read image)))
+    (if (/= r 0)
+        r
+        (let* ((off (hdr32 #x20)) (area (+ +card-base+ off)))
+          (declare (type u32 off area))
+          (setq *gamecode* (hdr32 #x0C) *chip-id* (chip-id-of *card-size*))
+          (when (and (>= off #x4000) (< off #x8000) (<= (+ off #x800) *card-size*))
+            (let ((w0 (mem-read 32 area :le)) (w1 (mem-read 32 (+ area 4) :le)))
+              (when (or (and (= w0 +secure-destroyed+) (= w1 +secure-destroyed+)
+                             (/= (mem-read 32 (+ area 16) :le) +secure-destroyed+))
+                        (and (= w0 #x72636E65) (= w1 #x6A624F79)))
+                (key1-secure-encrypt area (+ +bios7-store+ +key1-table-at+) *gamecode*))))
+          0))))
+
 (defun nds-load-firmware (image bios9 bios7 firmware)
   "the arguments' files into memory: the two BIOSes and the firmware -> 0, or an error (said)"
   (declare (type u32 image bios9 bios7 firmware))
   (setq *arm7-lle* 1 *card-size* 0 *chip-id* #xFFFFFFFF *gamecode* 0)
-  (if (/= image +no-arg+)
-      (progn (say 0 "nds: lle takes no card image yet: a card's encrypted start is not described (hle and mle run it)")
-             fmt-e-format)
-      (let ((r (load-bios9 bios9)))
-        (when (= r 0) (setq r (load-bios7 bios7)))
-        (when (= r 0) (setq r (load-firmware firmware)))
-        (when (= r 0)
-          (let ((crc9 (crc32 +bios9-store+ #x1000)) (crc7 (crc32 +bios7-store+ +bios7-size+)))
-            (unless (= crc9 #x2AB23573)
-              (say 0 "nds: the ARM9 BIOS's CRC-32 is " (hex crc9 8) ", the DS's is 2AB23573 (taken as it is)"))
-            (unless (= crc7 +bios7-crc32+)
-              (say 0 "nds: the ARM7 BIOS's CRC-32 is " (hex crc7 8) ", the DS's is 1280F0D5 (taken as it is)"))))
-        r)))
+  (let ((r (load-bios9 bios9)))
+    (when (= r 0) (setq r (load-bios7 bios7)))
+    (when (= r 0) (setq r (load-firmware firmware)))
+    (when (= r 0)
+      (let ((crc9 (crc32 +bios9-store+ #x1000)) (crc7 (crc32 +bios7-store+ +bios7-size+)))
+        (unless (= crc9 #x2AB23573)
+          (say 0 "nds: the ARM9 BIOS's CRC-32 is " (hex crc9 8) ", the DS's is 2AB23573 (taken as it is)"))
+        (unless (= crc7 +bios7-crc32+)
+          (say 0 "nds: the ARM7 BIOS's CRC-32 is " (hex crc7 8) ", the DS's is 1280F0D5 (taken as it is)"))))
+    (when (and (= r 0) (/= image +no-arg+)) (setq r (insert-card image)))
+    r))
 
 (defun cold-boot ()
   "both CPUs at their reset vectors, the board's registers as the reset has them"
   (devices-reset)
+  (setq *romctrl* 0 *card-mode* 0)
   (setq *wramcnt* 0 *exmemcnt* #x6000 *exmemcnt7* 0 *postflg* 0 *others-at* 0)
   (let* ((c *cpu*) (r (arm-cp15 c)))
     (dotimes (i 32) (setf (aref r i) 0))
@@ -98,5 +116,8 @@
 
 (defun board-load-say ()
   (build-case (:services (card-load-say))
-              (t (say 1 "nds: from the reset, on the BIOSes and the firmware given; the card slot is empty")))
+              (t (say-on 1 "nds: from the reset, on the BIOSes and the firmware given; ")
+                 (if (= *card-size* 0)
+                     (say 1 "the card slot is empty")
+                     (say 1 "a card of " (udec (ash *card-size* -10)) " KiB in the slot, chip ID " (hex *chip-id* 8)))))
   nil)

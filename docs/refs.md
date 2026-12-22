@@ -2922,7 +2922,9 @@ they belong to.
   its notice kept) and its ARM7 register map (`ARM7IORead`,
   `ARM7IOWrite`: `io7.lisp` and `bus7.lisp` take the facts); `src/DMA.cpp`
   (the ARM7's channels: their counts, start modes and repeat: `dma7.lisp`
-  takes the facts); `src/SPI.cpp`
+  takes the facts); `src/NDSCart/CartCommon.cpp` and `src/NDSCart.cpp` (a
+  card's commands from its reset, the secure area encrypted again:
+  `card.lisp` and `key1.lisp`); `src/SPI.cpp`
   (the SPI bus, the power chip, the firmware's flash, the touch screen:
   `spi.lisp`) and the DS's part of `src/RTC.cpp` (`rtc.lisp`), ported with
   their notice kept.

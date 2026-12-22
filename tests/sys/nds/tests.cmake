@@ -38,6 +38,13 @@ if(XSPE_MACHINE STREQUAL "nds")
         xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
         xspe_lower_test(nds_arm7 ${nds_arm7})
     endif()
+    # lle: a card's start from its reset (cardstart.lisp), on a table and a card of our own
+    if(NOT XSPE_SERVICES)
+        set(nds_card_start ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+            ${XSPE_GBADS} ${XSPE_NDS} ${nds_t}/cardstart.lisp)
+        xspe_eval_test(nds_card_start ${nds_card_start} ${nds_t}/runboot.lisp)
+        xspe_lower_test(nds_card_start ${nds_card_start})
+    endif()
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)
@@ -46,7 +53,7 @@ endif()
 # SDK's module parameters, so its ARM7 program runs: the ARM9 sends a word over the IPC FIFO and the ARM7 answers it
 # plus 1, reads the RTC's date (2026-01-01, a Thursday: --deterministic) and the firmware flash's JEDEC ID over SPI,
 # says a line on the debug port and sends both; the ARM9 says the three words, then the ARM7 turns the power off.
-# (hle and mle: lle takes no card image yet)
+# (hle and mle: lle starts a card through a firmware)
 if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
     find_program(XSPE_LLVM_MC llvm-mc)
     find_program(XSPE_LLVM_OBJCOPY llvm-objcopy)
@@ -66,7 +73,7 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
         add_test(NAME nds_arm7_dma COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
             --peek 0x02300000 ${nds_out}/dma.nds)
         set_tests_properties(nds_arm7_dma PROPERTIES FIXTURES_REQUIRED nds_card
-            PASS_REGULAR_EXPRESSION "does not reach here: nothing is copied.*peek 02300000 11111111\npeek 02300004 22222222\npeek 02300008 33333333\npeek 0230000C 00000000\npeek 02300010 44000003\npeek 02300014 00000100\npeek 02300018 11112222\npeek 0230001C 11111111\npeek 02300020 00000000\npeek 02300024 11112222\npeek 02300028 22222222\npeek 0230002C 96600001\npeek 02300030 00040000\npeek 02300034 A4000001\npeek 02300038 600D600D")
+            PASS_REGULAR_EXPRESSION "does not reach here: nothing is copied.*peek 02300000 11111111\npeek 02300004 22222222\npeek 02300008 33333333\npeek 0230000C 00000000\npeek 02300010 44000003\npeek 02300014 00000100\npeek 02300018 11112222\npeek 0230001C 11111111\npeek 02300020 00000000\npeek 02300024 11112222\npeek 02300028 22222222\npeek 0230002C 96600001\npeek 02300030 00040000\npeek 02300034 B4000001\npeek 02300038 600D600D")
         # nds_sdk_card: the same programs behind an SDK's module parameters (sdk.nds). hle answers in the ARM7's
         # place and runs none of its instructions; mle has no HLE ARM7 and runs the card's, with the same lines
         add_test(NAME nds_sdk_card COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
@@ -189,7 +196,7 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND NOT XSPE_SERVICES)
                 PASS_REGULAR_EXPRESSION "${says}")
         endforeach()
         # nds_cold_boot_no_*: each other thing the run refuses, by its name: no ARM7 BIOS, no firmware, a file of
-        # another size (the ARM7 BIOS given as the ARM9's), a card image
+        # another size (the ARM7 BIOS given as the ARM9's), a card image too short to be one
         function(nds_refused name says)
             add_test(NAME nds_cold_boot_no_${name} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
                 --frames 1 ${ARGN})
@@ -201,7 +208,8 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND NOT XSPE_SERVICES)
             --bios7 ${nds_out}/bios7.bin)
         nds_refused(size "--bios9 names is not the DS's ARM9 BIOS: 16384 bytes, not 4096"
             --bios9 ${nds_out}/bios7.bin)
-        nds_refused(card "lle takes no card image yet" ${nds_out}/firm.bin)
+        nds_refused(card "card: 9 bytes is no DS card image" --bios9 ${nds_out}/bios9.bin
+            --bios7 ${nds_out}/bios7.bin --firmware ${nds_out}/firm.bin ${nds_out}/short.nds)
     endif()
     add_test(NAME nds_cold_boot_none COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --frames 1)
     set_tests_properties(nds_cold_boot_none PROPERTIES PASS_REGULAR_EXPRESSION "ARM9 BIOS: give the image of it \\(--bios9 FILE")

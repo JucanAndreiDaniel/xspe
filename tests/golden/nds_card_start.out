@@ -1,0 +1,22 @@
+the secure area's word 2, encrypted 0479EB5D
+decrypted again C0004008
+in its reset, 90h 00000000
+9Fh FFFFFFFF
+00h, the header's word 3 C000000C
+90h 000000C2
+B7h, too early 00000000
+KEY1 1xh 000000C2
+KEY1 2xh, block 4 D5B61A96
+its word 2 0479EB5D
+KEY1 2xh, block 5 C0005000
+and round again C0005000
+B7h at 0 C0008000
+B7h at 9000h C0009000
+B8h 000000C2
+DMA, IF after a block 00080000
+its last word C00081FC
+the next 00000000
+IF after two 00080800
+the next C0009000
+DMA 7's control 65000100
+[exit 0]

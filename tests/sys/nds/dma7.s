@@ -13,7 +13,7 @@
 @   28h      channel 0 at the vertical blank, 1 word, repeated, the destination from its start each time: the
 @            second blank's word; 2Ch its control, still on
 @   30h      channel 1 at the vertical blank to the ARM7's own IE: what the ARM7 reads there
-@   34h      channel 2 for the card's data: still on, nothing copied (said once)
+@   34h      channel 2 at a wireless interrupt: still on, nothing copied (said once)
 @   38h      600D600Dh: the program came to its end
         .syntax unified
         .arm
@@ -101,10 +101,10 @@ start:
         beq     2b
         ldr     r0, [r11, #-4]
         str     r0, [r9, #0x30]
-        @ channel 2 for the card's data: it stays on
+        @ channel 2 at a wireless interrupt: it stays on
         add     r0, r9, #0x3C
         str     r0, [r8, #0x1C]
-        ldr     r0, =0xA4000001
+        ldr     r0, =0xB4000001
         str     r0, [r8, #0x20]
         ldr     r0, [r8, #0x20]
         str     r0, [r9, #0x34]

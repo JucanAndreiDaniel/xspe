@@ -95,7 +95,7 @@
         ((= off #x184) (ipc2-cnt-read 1))
         ((= off #x1C0) (spicnt-read))
         ((= off #x1C2) (spidata-read))
-        ((or (= off #x186) (= off #x20A) (= off #x306)) 0)
+        ((or (= off #x186) (= off #x20A) (= off #x306) (key2-seed-p off)) 0)
         ((card-reg-p off) (if (logbitp 11 *exmemcnt*) (read16 off) 0))
         ((= off #x204) (logior (logand *exmemcnt* #xFF80) *exmemcnt7*))
         ((= off #x208) *ime*)
@@ -131,7 +131,7 @@
           ((= off #x184) (ipc2-cnt-write 1 (logior (logand (aref *ipc2-cnt* 1) #xBFFF (lognot mask)) (logand v mask))))
           ((= off #x1C0) (spicnt-write (merged (logand *spicnt* #xCF03))))
           ((= off #x1C2) (when (/= (logand mask #xFF) 0) (spidata-write (logand v #xFF))))
-          ((or (= off #x186) (= off #x20A) (= off #x306)) nil)
+          ((or (= off #x186) (= off #x20A) (= off #x306) (key2-seed-p off)) nil)
           ((card-reg-p off) (when (logbitp 11 *exmemcnt*) (write16 off v mask)))
           ((= off #x204) (setq *exmemcnt7* (logand (merged *exmemcnt7*) #x7F)))   ; the rest the ARM9's to write
           ((= off #x208) (setq *ime* (logand (merged *ime*) 1)))

@@ -235,6 +235,11 @@
         (say 2 "nds io: a write of " (hex v 4) " to the unknown register " (hex (+ #x04000000 off) 8))))
   nil)
 
+(defun key2-seed-p (off)
+  "KEY2's seeds, 1B0h-1BBh, written only: the console's hardware does KEY2 on both ways, so nothing sees them"
+  (declare (type u32 off))
+  (and (>= off #x1B0) (< off #x1BC)))
+
 (defun gpu-reg-p (off)
   "the GPU's register at OFF (04000000h + OFF): the brief's ranges"
   (declare (type u32 off))
@@ -266,6 +271,7 @@
         ((and (>= off #x2A0) (< off #x2A8)) (part16 *div-quot* off))
         ((and (>= off #x2A8) (< off #x2B0)) (part16 *div-rem* off))
         ((and (>= off #x2B8) (< off #x2C0)) (part16 *sqrt-param* off))
+        ((key2-seed-p off) 0)
         (t (case off
              (#x130 *keyinput*)
              (#x132 *keycnt*)
@@ -332,6 +338,7 @@
          (if (< off #x298) (set-part16 *div-numer* off v mask) (set-part16 *div-denom* off v mask))
          (divide))
         ((and (>= off #x2B8) (< off #x2C0)) (set-part16 *sqrt-param* off v mask) (square-root))
+        ((key2-seed-p off) nil)
         (t (case off
              (#x130 nil)
              (#x132 (setq *keycnt* (logior (logand *keycnt* (lognot mask)) (logand v mask))) (keypad-irq-check))

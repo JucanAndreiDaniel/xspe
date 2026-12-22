@@ -97,6 +97,27 @@
   (mem-write 32 (+ ea 4) *k1-y* :le)
   nil)
 
+(defun key1-encrypt-at (ea)
+  (declare (type u32 ea))
+  (setq *k1-x* (mem-read 32 ea :le) *k1-y* (mem-read 32 (+ ea 4) :le))
+  (key1-encrypt)
+  (mem-write 32 ea *k1-x* :le)
+  (mem-write 32 (+ ea 4) *k1-y* :le)
+  nil)
+
+(defun key1-secure-encrypt (area table gamecode)
+  "KEY1-SECURE-DECRYPT's inverse: the 2 KiB at guest AREA, decrypted, as the card holds them, the ID \"encryObj\" first"
+  (declare (type u32 area table gamecode))
+  (mem-write 32 area #x72636E65 :le)
+  (mem-write 32 (+ area 4) #x6A624F79 :le)
+  (key1-init table gamecode 3)
+  (let ((at 0))
+    (declare (type u32 at))
+    (loop while (< at #x800) do (key1-encrypt-at (+ area at)) (setq at (+ at 8))))
+  (key1-init table gamecode 2)
+  (key1-encrypt-at area)
+  nil)
+
 (defun key1-secure-decrypt (area table gamecode)
   "the 2 KiB at guest AREA as the card holds them, decrypted in place as the firmware does: the first block
    at level 2, then every block at level 3 -> T when they start with the ID \"encryObj\""

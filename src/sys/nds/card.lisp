@@ -48,7 +48,15 @@
 ;;;; image from the big-endian address in bytes 1-4; below 8000h the card
 ;;;; gives the 512 bytes at 8000h again) and B8h or 90h (the chip ID); every
 ;;;; other command reads FFh. The commands are taken plain, as the firmware
-;;;; leaves the card after its KEY2 setup. A block is there at once: a DMA
+;;;; leaves the card after its KEY2 setup: the console's own hardware does
+;;;; KEY2 on both ways, and its seeds (040001B0h-1BBh) are taken and not
+;;;; used. In lle the card starts from its reset as a console's does
+;;;; ([MELONDS] src/NDSCart/CartCommon.cpp): plain commands first (9Fh, 00h
+;;;; the header, 90h the chip ID, 3Ch KEY1 on), then KEY1's, which the
+;;;; firmware encrypts with the table of its own BIOS (1xh the chip ID, 2xh a
+;;;; 4 KiB block of the secure area, 4xh KEY2 on, Axh the game's mode), then
+;;;; the game's. Both CPUs share one ROMCTRL, AUXSPICNT and command here, where
+;;;; the console has each its own. A block is there at once: a DMA
 ;;;; channel that waits for the card takes it whole. AUXSPICNT (040001A0h:
 ;;;; bit 14 the transfer-done interrupt, 15 the slot on) and AUXSPIDATA
 ;;;; (040001A2h): the save memory is on that serial bus, which the SDK drives
@@ -288,10 +296,18 @@
              (setq at (+ at 32)))
     (if (= bad 1) -1 n)))
 
-(defun nds-load-card (image-arg bios7-arg)
-  "the card image named by command-line argument IMAGE-ARG into +CARD-BASE+, its programs into memory
-   (BIOS7-ARG: the ARM7 BIOS's argument, or +NO-ARG+) -> 0, or an error (said)"
-  (declare (type u32 image-arg bios7-arg))
+(defun chip-id-of (size)
+  "the chip ID a card of SIZE bytes answers with, as melonDS makes it (a Macronix one), [SCARLETNX-NDS] rom.c"
+  (declare (type u32 size))
+  (logior #xC2 (ash (if (and (>= size #x100000) (<= size #x8000000))
+                        (- (ash size -20) 1)
+                        (- #x100 (ash size -28)))
+                    8)))
+
+(defun card-read (image-arg)
+  "the card image named by command-line argument IMAGE-ARG into +CARD-BASE+, *CARD-SIZE* its size -> 0, or an error
+   (said)"
+  (declare (type u32 image-arg))
   (let* ((name (stage-alloc 4096)) (len (host-arg image-arg name 4000))
          (h (if (< len 0) -1 (host-file-open name len))))
     (if (< h 0)
@@ -307,7 +323,14 @@
                  fmt-e-io)
                 (t (host-file-close h)
                    (setq *card-size* size)
-                   (card-parse bios7-arg)))))))
+                   0))))))
+
+(defun nds-load-card (image-arg bios7-arg)
+  "CARD-READ of IMAGE-ARG, then its programs into memory (BIOS7-ARG: the ARM7 BIOS's argument, or +NO-ARG+) -> 0, or an
+   error (said)"
+  (declare (type u32 image-arg bios7-arg))
+  (let ((r (card-read image-arg)))
+    (if (= r 0) (card-parse bios7-arg) r)))
 
 (defun card-parse (bios7-arg)
   (declare (type u32 bios7-arg))
@@ -315,11 +338,7 @@
         *arm7-entry* (hdr32 #x34) *arm7-addr* (hdr32 #x38) *arm7-size* (hdr32 #x3C)
         *secure-crc* (hdr16 #x6C) *header-crc* (hdr16 #x15E)
         *fat-files* (floor (hdr32 #x4C) 8) *ovl-compressed* 0 *blz-from* 0 *autoload-count* 0 *sdk-version* 0)
-  ;; the chip ID a card of this size answers with, as melonDS makes it (a Macronix one), [SCARLETNX-NDS] rom.c
-  (setq *chip-id* (logior #xC2 (ash (if (and (>= *card-size* #x100000) (<= *card-size* #x8000000))
-                                        (- (ash *card-size* -20) 1)
-                                        (- #x100 (ash *card-size* -28)))
-                                    8)))
+  (setq *chip-id* (chip-id-of *card-size*))
   (let ((hc (crc16 #xFFFF +card-base+ #x15E)))
     (unless (= hc *header-crc*)
       (say 1 "card: the header's CRC-16 is " (hex hc 4) ", the header says " (hex *header-crc* 4) " (taken as it is)")))
@@ -386,7 +405,9 @@
 (defparameter *romctrl* 0)
 (defparameter *card-cmd* (make-array 8 :element-type 'u8 :initial-element 0))
 (defparameter *card-addr* 0)             ; the next word's offset in the image
-(defparameter *card-kind* 0)             ; what the block reads: 0 nothing (FFh), 1 the image, 2 the chip ID
+(defparameter *card-kind* 0)             ; what the block reads: 0 nothing (FFh), 1 the image, 2 the chip ID, 3 zeros
+(declaim (type u8 *card-mode*))
+(defparameter *card-mode* 2)             ; how the card takes commands: 0 plain, 1 KEY1, 2 as a started game's
 (defparameter *auxspicnt* 0)
 (defparameter *auxspidata* 0)             ; 0 with no chip: FFh would be a status (05h) that is busy for ever
 (defparameter *card-commands* 0)
@@ -396,17 +417,45 @@
   (when (logbitp 14 *auxspicnt*) (board-irq-raise-cpu (card-cpu) +irq-card-done+))
   nil)
 
+(defmacro cmd32 (i)
+  "the four command bytes from I, big-endian"
+  `(logior (ash (aref *card-cmd* ,i) 24) (ash (aref *card-cmd* ,(+ i 1)) 16) (ash (aref *card-cmd* ,(+ i 2)) 8)
+           (aref *card-cmd* ,(+ i 3))))
+
+(defun card-start-command ()
+  "lle: a command of the card's start, *CARD-MODE* 0 or 1 ([MELONDS] src/NDSCart/CartCommon.cpp's ROMCommandStart)"
+  (setq *card-kind* 3)
+  (cond ((= *card-size* 0) (setq *card-kind* 0))   ; no card: the bus reads FFh
+        ((not (logbitp 29 *romctrl*)) nil)     ; held in its reset
+        ((= *card-mode* 0)
+         (case (aref *card-cmd* 0)
+           (#x9F (setq *card-kind* 0))
+           (#x00 (setq *card-kind* 1 *card-addr* (logand (cmd32 1) #xFFF)))
+           (#x90 (setq *card-kind* 2))
+           (#x3C (key1-init (+ +bios7-store+ +key1-table-at+) *gamecode* 2) (setq *card-mode* 1))
+           (t nil)))
+        (t
+         (setq *k1-x* (cmd32 4) *k1-y* (cmd32 0))
+         (key1-decrypt)
+         (case (ldb (byte 4 28) *k1-y*)
+           (1 (setq *card-kind* 2))
+           ;; a 4 KiB block of the secure area, by its number in the bits 12-15 of the command
+           (2 (setq *card-kind* 1 *card-addr* (logand *k1-y* #xF000)))
+           (#xA (setq *card-mode* 2))
+           (t nil))))                          ; 4: KEY2 on, which the console's hardware does and undoes
+  nil)
+
 (defun card-romctrl-write (v)
-  "ROMCTRL written whole: bit 31 starts the command in the eight bytes"
+  "ROMCTRL written whole: bit 31 starts the command in the eight bytes; bit 29, the card's reset released, stays"
   (declare (type u32 v))
-  (setq *romctrl* (logior (logand v #x7F7FFFFF) (logand *romctrl* #x80800000) (logand v #x20000000)))
+  (setq *romctrl* (logior (logand v #x7F7FFFFF) (logand *romctrl* #xA0800000)))
   (when (logbitp 31 v)
     (let* ((code (ldb (byte 3 24) v)) (bytes (case code (0 0) (7 4) (t (ash #x100 code)))) (c0 (aref *card-cmd* 0)))
       (declare (type u32 bytes))
       (setq *card-kind* 0 *card-commands* (+ *card-commands* 1))
-      (cond ((= c0 #xB7)
-             (let ((a (logior (ash (aref *card-cmd* 1) 24) (ash (aref *card-cmd* 2) 16) (ash (aref *card-cmd* 3) 8)
-                              (aref *card-cmd* 4))))
+      (cond ((/= *card-mode* 2) (card-start-command))
+            ((= c0 #xB7)
+             (let ((a (cmd32 1)))
                (declare (type u32 a))
                (setq *card-kind* 1 *card-addr* (if (< a #x8000) (+ #x8000 (logand a #x1FF)) a))))
             ((or (= c0 #xB8) (= c0 #x90)) (setq *card-kind* 2)))
@@ -414,7 +463,7 @@
       (if (= bytes 0)
           (card-done)
           (progn (setq *romctrl* (logior *romctrl* #x00800000))
-                 (when (= (card-cpu) 0) (dma-trigger +dma-card+))))))
+                 (if (= (card-cpu) 0) (dma-trigger +dma-card+) (dma7-card))))))
   nil)
 
 (defun card-data-read ()
@@ -425,17 +474,19 @@
         (declare (type u32 v))
         (case *card-kind*
           (2 (setq v *chip-id*))
+          (3 (setq v 0))
           (1 (let ((a *card-addr*))
                (setq v 0)
                (dotimes (i 4)
                  (setq v (logior v (ash (if (< (+ a i) *card-size*) (mem-read 8 (+ +card-base+ a i)) #xFF) (* 8 i)))))
-               (setq *card-addr* (wrap 32 (+ a 4)))))
+               ;; a read goes round in its 4 KiB
+               (setq *card-addr* (logior (logand a #xFFFFF000) (logand (+ a 4) #xFFF)))))
           (t nil))
         (setq *card-left* (if (> *card-left* 4) (- *card-left* 4) 0))
         (when (= *card-left* 0) (card-done))
         v)))
 
 (defun card-reset ()
-  (setq *romctrl* #x20000000 *card-left* 0 *card-addr* 0 *card-kind* 0 *auxspicnt* 0 *auxspidata* 0)
+  (setq *romctrl* #x20000000 *card-left* 0 *card-addr* 0 *card-kind* 0 *card-mode* 2 *auxspicnt* 0 *auxspidata* 0)
   (dotimes (i 8) (setf (aref *card-cmd* i) 0))
   nil)

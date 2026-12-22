@@ -13,7 +13,8 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 `build-nds/kit.nds.arm946e.hle [--bios7 FILE] [--saves] IMAGE.nds`.
 
 The mode `lle` (`-DXSPE_MODE=lle`) has neither HLE: both CPUs start at their reset vectors in the user's own
-BIOSes and firmware, `kit.nds.arm946e.lle --bios9 FILE --bios7 FILE --firmware FILE`, with no card in the slot.
+BIOSes and firmware, `kit.nds.arm946e.lle --bios9 FILE --bios7 FILE --firmware FILE [IMAGE.nds]`. The firmware
+starts the card by itself, from its reset through its KEY1 commands; without an IMAGE the slot is empty.
 The CPUs run in step there, one bus cycle at a time: 11.0 s of a firmware's start take 14.2 s, where a slice of 32
 cycles takes 9.9 s (measured on one PC, four runs at once).
 A save state of an `lle` run holds the guest's memory, the user's BIOSes and firmware with it: do not share one.
@@ -28,12 +29,12 @@ A save state of an `lle` run holds the guest's memory, the user's BIOSes and fir
 | | `vram.lisp` | the nine VRAM banks, their mapping from VRAMCNT, the GPU's view (`nds-vram-read`, `-write`, `nds-pal-read`, `nds-oam-read`) |
 | | `bus.lisp` | the ARM9's memory map (`src/isa/a32/bus.lisp`, the a32-bus switch): ITCM, DTCM, main memory, the shared WRAM by WRAMCNT, the registers, palettes, VRAM, OAM |
 | | `dma.lisp` | the four DMA channels and their start modes (the four timers are `sys/gbads/timers.lisp`'s) |
-| | `key1.lisp`, `card.lisp` | the card image's loader (the header, the two programs, the backwards LZ, the module parameters, the overlays and the FAT checked, the secure area: KEY1 only with `--bios7`), the card slot (ROMCTRL, the commands B7h, B8h, 90h, the data port), AUXSPI (nothing answers) |
+| | `key1.lisp`, `card.lisp` | the card image's loader (the header, the two programs, the backwards LZ, the module parameters, the overlays and the FAT checked, the secure area: KEY1 only with `--bios7`), the card slot (ROMCTRL, the commands B7h, B8h, 90h, in `lle` those of the card's start too, the data port), AUXSPI (nothing answers) |
 | | `spu.lisp` | the sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, square, noise), the mixer at 32728.5 Hz, out to the host at 48 kHz (`host-audio-block`); the two capture units, the mixer's sides to memory |
 | | `lcd.lisp` | 2130 cycles a line, 263 lines: DISPSTAT, VCOUNT, their interrupts, the DMA starts, `nds-gpu-line`, `nds-gpu-vblank` |
 | | `io.lisp` | the registers: keys, the divider, the square root, the IPC sync and FIFO, VRAMCNT, WRAMCNT, POSTFLG, EXMEMCNT; the GPU's ranges go to `nds-gpu-io-read`, `-write`; no$gba's debug port, a line for each CPU |
 | | `ipc.lisp` | the IPC port's two sides for an ARM7 that runs its program ([MELONDS]'s): the sync registers, two FIFOs of 16 words, their interrupts and the error bit |
-| | `dma7.lisp` | the ARM7's four DMA channels, DMA 4-7 ([MELONDS]'s): at once and at the vertical blank, on the ARM7's bus |
+| | `dma7.lisp` | the ARM7's four DMA channels, DMA 4-7 ([MELONDS]'s): at once, at the vertical blank and from the card, on the ARM7's bus |
 | | `arm7cpu.lisp`, `bus7.lisp`, `io7.lisp` | the ARM7 that runs its program: its steps on the model `arm7tdmi`, the build's second (an instruction a bus cycle), interrupts, HALTCNT and start state; its memory map (main memory, the shared WRAM by WRAMCNT, its own 64 KiB); its registers (DISPSTAT, the timers, the keys, the IPC side, IME/IE/IF, HALTCNT, POWCNT2, the sound; DMA 4-7 kept, nothing copied) |
 | | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, its interrupts (the alarms, each minute, 1 to 16 Hz) and its date set, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
 | | `gpu.lisp`, `gpushow.lisp` | the display's glue: the board's calls to the 2D and 3D engines (src/isa/nds2d, src/isa/ndsgx), both screens to the presenter (gpushow.lisp is part of XSPE_MACHINE_MAIN) |
@@ -67,13 +68,12 @@ The maintainer chose:
 
 - A sound capture unit's other sources (SNDCAPCNT bits 0-1: a channel's samples; the mixer's are taken), and
   channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
-- A card in `lle`: its start is encrypted (KEY1, then KEY2), so an IMAGE is refused there; the firmware file is not
-  written back.
+- In `lle`: the firmware file is not written back; both CPUs share one ROMCTRL, AUXSPICNT and card command, where the
+  console has each its own; a card's block is there at once.
 - HALTCNT's GBA mode and sleep, and the Wi-Fi's registers: counted with the ARM7's other registers not described, each
   said once. The console's own code reaches them in `lle`.
-- In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
-- The ARM7's DMA from the card slot, and at a wireless interrupt or from the GBA slot (such a channel is said
-  once and copies nothing: the ARM7 has none of the three yet), the RTC's 32 kHz output, the wireless.
+- In `mle` and `lle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
+- The ARM7's DMA at a wireless interrupt or from the GBA slot (such a channel is said once and copies nothing), the RTC's 32 kHz output, the wireless.
 - The protection unit's checks, the caches, wait states (the cycle counts are flat).
 
 ## Inputs
