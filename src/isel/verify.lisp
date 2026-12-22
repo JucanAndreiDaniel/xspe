@@ -95,6 +95,10 @@
     "PLAN-EXPR of PLAN with HOST's (a table) tiles (HOST-PLAN-TILES) and operand view; KEYS as PLAN-EXPR's"
     (apply #'plan-expr plan (host-plan-tiles host) (host-entry host :operand) keys))
 
+  (defun host-trap-ops (host)
+    "the :op of each of HOST's (a table) tiles that can trap itself (HOST-PLAN-TILES, its :traps)"
+    (loop for x in (host-plan-tiles host) when (getf x :traps) collect (getf x :op)))
+
   (defun plan-trap-exprs (plan host)
     "for each node of PLAN whose tile traps itself (its :traps, each 1 where it traps: x86's DIV), those
      conditions or'ed over what the node's operands compute (PLAN-EXPR); a node under a static choice as

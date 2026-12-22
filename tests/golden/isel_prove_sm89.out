@@ -54,6 +54,7 @@ sm89 -> sm89: 23 plans with a tile that can trap, 23 proved to trap only where t
 sm89 -> sm89: 0 refuted coverings not accepted:
 sm89 -> sm89: 18 coverings accepted on samples alone, their proof unknown or unsupported: f2i-rr f2i-ir f2i-cr f2i64-ir f2i64-cr hadd2-rr hadd2-ri hadd2-rc hadd2-ir hadd2-cr hmul2-rr hmul2-ir hmul2-cr hfma2-rr hfma2-ri hfma2-rc hfma2-ir hfma2-cr
 gate: popc-rr with brev-rr's plan: refuted, no plan
+no-trap: f2i64-ir with f2i-ir's plan: refuted
 (iadd3-rr (rc . 255) (b-neg . 1)): proved
 (iadd3-rr (ra . 255) (rc . 255) (b-neg . 1)): proved
 iadd3-rr: proved
