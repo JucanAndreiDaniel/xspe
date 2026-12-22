@@ -15,6 +15,7 @@
 @        nothing came, AF400001h (its destination fixed), then at 2Ch what its destination held, 12345678h
 @   30h  the same channel, the slot the ARM9's and a word of its own waiting there, from main memory: it came once,
 @        87654321h, and the channel ends its round with the word still there
+@   38h  the ARM7's, first of all: the status (05h) of the card's save memory, written over 5A5A5A5Ah: 0, not busy
 @   24h  600D600Dh: both came to their ends
         .syntax unified
         .arm

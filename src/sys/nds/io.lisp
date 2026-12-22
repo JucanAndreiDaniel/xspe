@@ -347,8 +347,7 @@
                         (ipcfifocnt-write v mask)))
              (#x186 nil)
              (#x1A0 (setq *auxspicnt* (logior (logand *auxspicnt* (lognot mask)) (logand v mask #xE043))))
-             (#x1A2 (when (once 3) (say 1 "nds: the ARM9 drives the card's serial bus (AUXSPI): nothing answers there"))
-                    (setq *auxspidata* #xFF))
+             (#x1A2 (when (once 3) (say 1 "nds: a CPU drives the card's serial bus (AUXSPI): nothing answers there, it reads 0")))
              (#x1A4 (setq *romctrl* (logior (logand *romctrl* #xFFFF0000)
                                             (logand (logior (logand *romctrl* (lognot mask)) (logand v mask)) #xFFFF))))
              (#x1A6 (card-romctrl-write

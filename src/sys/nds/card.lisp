@@ -52,7 +52,7 @@
 ;;;; channel that waits for the card takes it whole. AUXSPICNT (040001A0h:
 ;;;; bit 14 the transfer-done interrupt, 15 the slot on) and AUXSPIDATA
 ;;;; (040001A2h): the save memory is on that serial bus, which the SDK drives
-;;;; from the ARM7 (arm7/pxi.lisp); on the ARM9's side nothing answers (FFh).
+;;;; from the ARM7 (arm7/pxi.lisp); nothing answers there, and it reads 0.
 
 (in-package :sys.nds)
 
@@ -388,7 +388,7 @@
 (defparameter *card-addr* 0)             ; the next word's offset in the image
 (defparameter *card-kind* 0)             ; what the block reads: 0 nothing (FFh), 1 the image, 2 the chip ID
 (defparameter *auxspicnt* 0)
-(defparameter *auxspidata* #xFF)
+(defparameter *auxspidata* 0)             ; 0 with no chip: FFh would be a status (05h) that is busy for ever
 (defparameter *card-commands* 0)
 
 (defun card-done ()
@@ -436,6 +436,6 @@
         v)))
 
 (defun card-reset ()
-  (setq *romctrl* #x20000000 *card-left* 0 *card-addr* 0 *card-kind* 0 *auxspicnt* 0 *auxspidata* #xFF)
+  (setq *romctrl* #x20000000 *card-left* 0 *card-addr* 0 *card-kind* 0 *auxspicnt* 0 *auxspidata* 0)
   (dotimes (i 8) (setf (aref *card-cmd* i) 0))
   nil)

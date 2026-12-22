@@ -7,6 +7,24 @@
 start:
         ldr     r9, =0x02300000
         ldr     r8, =0x040001A0
+        ldr     r0, =0x5A5A5A5A
+        str     r0, [r9, #0x38]
+        ldr     r1, =0xA040             @ AUXSPICNT: the serial bus, the chip select held
+        strh    r1, [r8]
+        mov     r0, #0x05
+        strh    r0, [r8, #2]
+2:      ldrh    r0, [r8]
+        tst     r0, #0x80               @ a byte under way
+        bne     2b
+        mov     r1, #0xA000
+        strh    r1, [r8]
+        mov     r0, #0
+        strh    r0, [r8, #2]
+3:      ldrh    r0, [r8]
+        tst     r0, #0x80
+        bne     3b
+        ldrh    r0, [r8, #2]
+        str     r0, [r9, #0x38]
         mov     r0, #0xC000             @ AUXSPICNT, then the command and ROMCTRL, as owner9.s's
         strh    r0, [r8]
         mov     r0, #0xB8
