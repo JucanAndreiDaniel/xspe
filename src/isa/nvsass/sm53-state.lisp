@@ -20,9 +20,10 @@
 ;;;; warp's lane array; SM53-WARP-STEP (exec.lisp) runs a body once for each
 ;;;; active lane, with that lane's state as CPU. A body reads and writes its
 ;;;; own lane only (REG, PRED, CC's fields, LOCAL-WORD) and the shared state,
-;;;; so it is one lane's semantics, which isel reads as it is. The warp
-;;;; instructions (SHFL, VOTE, BAR, not written yet) are the only ones that
-;;;; read other lanes, and they will take the warp.
+;;;; so it is one lane's semantics, which isel reads as it is. SHFL reads
+;;;; another lane: the warp step keeps each running lane's Ra from before the
+;;;; instruction (*SM53-SHFL-RA*, *SM53-SHFL-LANES*). VOTE and BAR are one
+;;;; lane's.
 ;;;;
 ;;;; Control flow (flow.lisp): each lane has its own pc and its own copy
 ;;;; of the reconvergence stack (CRS: SSY, PBK, PCNT, PEXIT, CAL and PRET
@@ -114,6 +115,11 @@
   "the bound texture handles, the same for every lane"
   (declare (type sm53 cpu) (ignore cpu))
   *sm53-th*)
+
+;;; SHFL's view of the warp: Ra of each lane that runs it, and those lanes (a bit each; 0 for a lane stepped alone)
+(declaim (type (simple-array (unsigned-byte 32) (32)) *sm53-shfl-ra*) (type (unsigned-byte 32) *sm53-shfl-lanes*))
+(defvar *sm53-shfl-ra* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm53-shfl-lanes* 0)
 
 (defconstant +exc-none+ 0)
 (defconstant +exc-illegal+ 1)

@@ -36,7 +36,7 @@
    #:sm53-ain #:sm53-aout #:sm53-sv #:sm53-pix
    #:+crs-depth+ #:+crs-sync+ #:+crs-brk+ #:+crs-cont+ #:+crs-exit+ #:+crs-call+
    #:sm53-warp #:make-sm53-warp #:sm53-warp-lanes #:sm53-warp-mask #:sm53-warp-pc #:sm53-warp-exc
-   #:*sm53-cb* #:*sm53-shared*
+   #:*sm53-cb* #:*sm53-shared* #:*sm53-shfl-ra* #:*sm53-shfl-lanes*
    ;; SM53 encodings (sm53-defsm.lisp, gen/sm53-enc.lisp)
    #:defsm53enc #:defsm53 #:sm53-encoding #:sm53-encodings
    ;; SM53 guest role (sm53-exec.lisp)
@@ -104,8 +104,9 @@
    #:sass128-btag-make #:sass128-btag-mode #:sass128-btag-op #:sass128-btag-bank1 #:sass128-btag-off1
    #:sass128-btag-bank2 #:sass128-btag-off2 #:sass128-btag-imm #:sass128-combine-tags
    #:sass128-sph4-input #:sass128-sph4-output #:sass128-sph4-dual #:sass128-sph4-iface
-   ;; Unified 128-bit SIDL definsn, control-word, encode & disasm bridge (sidl-isa.lisp)
+   ;; Unified 64/128-bit SIDL definsn, control-word, encode & disasm bridge (sidl-isa.lisp)
    #:+nvsass-ctrl-mask+ #:+nvsass-ctrl-clear-mask+
+   #:nvsass-ctrl21-pack #:nvsass-ctrl21-unpack #:nvsass-ctrl64-pack #:nvsass-ctrl64-slot #:nvsass-insn-bits
    #:nvsass-ctrl-pack #:nvsass-set-ctrl #:nvsass-ctrl-unpack
    #:nvsass-sidl-bitstring #:nvsass-sidl-insn-symbol #:define-nvsass-sidl-isa #:nvsass-sidl
    #:nvsass-encode #:nvsass-disassemble))

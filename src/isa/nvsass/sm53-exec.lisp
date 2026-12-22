@@ -80,6 +80,22 @@
   `(and (= (bit-at (sm53-warp-mask ,w) ,lane) 1)
         (= (sm53-done (aref (sm53-warp-lanes ,w) ,lane)) 0)))
 
+;; 1 when INSN is an SHFL
+(defmacro sm53-shfl-p (insn)
+  (let ((i (find 'shfl (isa-insn-list 'sm53) :key #'insn-name)))
+    `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+;; the lanes of W that run the SHFL INSN at PC, with their Ra from before it
+(defun sm53-shfl-view (w pc insn)
+  (declare (type sm53-warp w) (type (unsigned-byte 64) pc insn))
+  (setq *sm53-shfl-lanes* 0)
+  (dotimes (lane +warp+)
+    (let ((cpu (aref (sm53-warp-lanes w) lane)))
+      (when (and (sm53-live-p w lane) (= (sm53-pc cpu) pc) (= (with-isa (sm53) (sm53-guard insn)) 1))
+        (setf (aref *sm53-shfl-ra* lane) (with-isa (sm53) (reg gpr (bit-field insn 8 8)))
+              *sm53-shfl-lanes* (logior *sm53-shfl-lanes* (ash 1 lane))))))
+  nil)
+
 ;; one step of the warp: the live lanes at the lowest pc run its
 ;; instruction. 1 when it ran, 0 when no lane is live or a lane's exception
 ;; stopped the warp before
@@ -94,13 +110,16 @@
     (if (or (= any 0) (/= (sm53-warp-exc w) 0))
         0
         (let ((insn (with-isa (sm53) (mem 64 pc))))
+          (declare (type (unsigned-byte 64) insn))
           (setf (sm53-warp-pc w) pc)
+          (when (= (sm53-shfl-p insn) 1) (sm53-shfl-view w pc insn))
           (dotimes (lane +warp+)
             (when (and (= (sm53-warp-exc w) 0) (sm53-live-p w lane))
               (let ((cpu (aref (sm53-warp-lanes w) lane)))
                 (when (= (sm53-pc cpu) pc)
                   (sm53-lane-step cpu insn)
                   (setf (sm53-warp-exc w) (sm53-exc cpu))))))
+          (setq *sm53-shfl-lanes* 0)
           1))))
 
 ;; steps until no lane is live, an exception, or LIMIT steps: the steps run

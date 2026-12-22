@@ -166,8 +166,10 @@
 ;; SHFL: single-lane shuffle ([SCARLETNX] sm53_thread.sail LaneModel()); index
 ;; is rb (bits 20-27) or 5-bit immediate (b28 = 1), clamp/seg mask is register
 ;; bits 39-46 or 13-bit immediate f34w13 (b29 = 1). Writes valid predicate to
-;; f48w3 and this lane's Ra to Rd. HYPOTHESIS: single-lane model as in
-;; [SCARLETNX] sm53_thread.sail; cross-lane reads require warp-level execution
+;; f48w3 and the source lane's Ra to Rd, or this lane's own where the source is
+;; not valid or does not run the instruction. A lane stepped with no warp reads
+;; its own ([SCARLETNX] sm53_thread.sail); the warp step gives the others'
+;; (*SM53-SHFL-RA*, exec.lisp). SHFL.BFLY across a warp: a GTX 1050 (nvrm_sm61_hw)
 (defsm53 shfl (:doc "SHFL: warp lane shuffle")
   (let* ((index (if (= b28 1) (bit-field rb 0 5) (reg gpr rb)))
          (mask (if (= b29 1) f34w13 (reg gpr (bit-field f34w13 5 8))))
@@ -184,7 +186,9 @@
                     (if (>= (- lane min-lane) index) 1 0)
                     (if (<= src max-lane) 1 0))))
     (set-pred f48w3 valid)
-    (set-reg gpr rd (reg gpr ra))))
+    (set-reg gpr rd (if (and (= valid 1) (= (bit-at *sm53-shfl-lanes* (logand src #x1F)) 1))
+                        (aref *sm53-shfl-ra* (logand src #x1F))
+                        (reg gpr ra)))))
 
 ;; BAR: barrier across the warp or workgroup ([SCARLETNX] forms.c accepts only
 ;; BAR.SYNC 0 for the whole workgroup: mode & #x9B = #x80, barrier 0 imm or RZ,
