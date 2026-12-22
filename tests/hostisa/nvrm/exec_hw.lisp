@@ -1,4 +1,4 @@
-;;;; exec_hw.lisp - Live Linux NVRM compute execution test for GRVSM89 kernels on the SM table's GPUs.
+;;;; exec_hw.lisp - Live Linux NVRM compute execution test of the GRV compiler's kernels on the SM table's GPUs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :hostisa.nvrm)
@@ -41,6 +41,44 @@
         (host-write-string " gpput=") (host-write-udec (host-nvrm-map-read32 (nvrmx-userd-map ex) (wrap 64 (nvrm-const "NVC56F_USERD_GPPUT"))))
         (host-newline))
       (if (and (= st 0) (= ws 1) (= qs (wrap 64 qsem-pay))) 1 0))))
+
+(defmacro define-hw-kernel (k)
+  "NVRM-HW-PUT-<K> writes the kernel for SM into the map -> its bytes, NVRM-HW-GPRS-<K> gives its registers."
+  (flet ((s (fmt) (intern (string-upcase (format nil fmt k)) :hostisa.nvrm)))
+    `(progn
+       (defun ,(s "nvrm-hw-put-~A") (sm map dst-off)
+         (declare (type u32 sm map) (type u64 dst-off))
+         (the u32 (if (< sm 75) (,(s "nvrm-hw61-write-~A") map dst-off) (,(s "nvrm-hw-write-~A") map dst-off))))
+       (defun ,(s "nvrm-hw-gprs-~A") (sm)
+         (declare (type u32 sm))
+         (the u32 (if (< sm 75) (,(s "nvrm-hw61-~A-gprs")) (,(s "nvrm-hw-~A-gprs"))))))))
+;; floor(4096 sin(t / 2)), floor(4096 cos(t / 2)) and floor(256 * 2^(t / 2)) for lane t, from Python's math
+(declaim (type (simple-array (signed-byte 32) (8)) *hw-sin*))
+(defvar *hw-sin* (make-array 8 :element-type '(signed-byte 32) :initial-contents '(0 1963 3446 4085 3724 2451 578 -1437)))
+(declaim (type (simple-array (signed-byte 32) (8)) *hw-cos*))
+(defvar *hw-cos* (make-array 8 :element-type '(signed-byte 32) :initial-contents '(4096 3594 2213 289 -1705 -3282 -4056 -3836)))
+(declaim (type (simple-array (signed-byte 32) (8)) *hw-ex2*))
+(defvar *hw-ex2* (make-array 8 :element-type '(signed-byte 32) :initial-contents '(256 362 512 724 1024 1448 2048 2896)))
+
+(define-hw-kernel k0)
+(define-hw-kernel k1)
+(define-hw-kernel k2)
+(define-hw-kernel k3)
+(define-hw-kernel k4)
+(define-hw-kernel k5)
+
+(defun k5-mix (v k)
+  (declare (type u32 v k))
+  (the u32 (wrap 32 (+ (* (logxor v k) 5) (ash v -3)))))
+(defun k5-want (lane)
+  "What kernel 5's nested branches leave in LANE"
+  (declare (type u32 lane))
+  (let ((v (+ lane 1)) (d 0))
+    (declare (type u32 v d))
+    (loop while (and (< d 8) (< lane (- 8 d))) do
+      (setq v (k5-mix v (+ d 1)))
+      (incf d))
+    (the u32 (if (= d 8) v (k5-mix v (+ d 100))))))
 
 (defvar *hw-nv* (make-nvrm-linux))
 (defvar *hw-ex* (make-nvrm-linux-exec))
@@ -91,18 +129,12 @@
         (host-write-string ")")
         (host-newline)
         (return-from main nil))
-      (when (< (nvrml-sm n) 75)
-        (nvrm-linux-close n)
-        (host-write-string "SKIP: no SM75+ SASS kernels for ")
-        (nvrm-say-sm (nvrml-sm n))
-        (host-newline)
-        (return-from main nil))
       (let ((ok 1)
-            (k0-ok 0) (k1-ok 0) (k2-ok 0) (k3-ok 0) (k3-run 1)
+            (k0-ok 0) (k1-ok 0) (k2-ok 0) (k3-ok 0) (k4-ok 0) (k5-ok 0) (k3-run 1)
             (exec-free -1) (sub-free -1) (dev-free -1) (root-free -1))
-        (declare (type u32 ok k0-ok k1-ok k2-ok k3-ok k3-run)
+        (declare (type u32 ok k0-ok k1-ok k2-ok k3-ok k4-ok k5-ok k3-run)
                  (type s32 exec-free sub-free dev-free root-free))
-        (if (= (nvrm-linux-exec-open ex n #x10000) 0)
+        (if (= (nvrm-linux-exec-open ex n #x14000) 0)
             (progn
               (setq ok 0
                     exec-free (nvrmx-free-err ex))
@@ -118,6 +150,8 @@
                    (k1-off (+ base-off #x2000))
                    (k2-off (+ base-off #x4800))
                    (k3-off (+ base-off #x6800))
+                   (k4-off (+ base-off #xA000))
+                   (k5-off (+ base-off #xC000))
                    (cb-off (+ base-off #x9000))
                    (qm-off (+ base-off #x9200))
                    (qs-off (+ base-off #x9400))
@@ -127,10 +161,10 @@
                    (o0-va (+ base-va (wrap 64 o0-off)))
                    (o1-va (+ base-va (wrap 64 o1-off)))
                    (o2-va (+ base-va (wrap 64 o2-off))))
-              (declare (type u32 m base-off k0-off k1-off k2-off k3-off cb-off qm-off qs-off o0-off o1-off o2-off)
+              (declare (type u32 m base-off k0-off k1-off k2-off k3-off k4-off k5-off cb-off qm-off qs-off o0-off o1-off o2-off)
                        (type u64 base-va o0-va o1-va o2-va))
               ;; --- Kernel 0: 32-lane vector add ---
-              (nvrm-hw-write-k0 m (wrap 64 k0-off))
+              (nvrm-hw-put-k0 (nvrml-sm n) m (wrap 64 k0-off))
               (host-nvrm-map-zero m (wrap 64 o0-off) 256)
               (dotimes (lane 32)
                 (host-nvrm-map-write32 m (wrap 64 (+ o1-off (* lane 4)))
@@ -142,7 +176,7 @@
               (host-nvrm-arg-set64 8 o1-va)
               (host-nvrm-arg-set64 16 o2-va)
               (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
-              (when (= (nvrm-hw-launch ex base-off 2 #xC0DE8601 k0-off cb-off qm-off qs-off 32 (nvrm-hw-k0-gprs)) 0)
+              (when (= (nvrm-hw-launch ex base-off 2 #xC0DE8601 k0-off cb-off qm-off qs-off 32 (nvrm-hw-gprs-k0 (nvrml-sm n))) 0)
                 (setq ok 0) (host-write-string "k0_vadd launch FAIL") (host-newline))
               (dotimes (lane 32)
                 (let* ((a (wrap 32 (+ #x10000000 (* lane #x01010101))))
@@ -159,14 +193,14 @@
                         (host-write-string " want ") (host-write-hex want 8) (host-newline)))))
 
               ;; --- Kernel 1: 64-bit integer + udiv + popcnt + clz (8 lanes) ---
-              (nvrm-hw-write-k1 m (wrap 64 k1-off))
+              (nvrm-hw-put-k1 (nvrml-sm n) m (wrap 64 k1-off))
               (host-nvrm-map-zero m (wrap 64 o0-off) 256)
               (host-nvrm-arg-clear)
               (host-nvrm-arg-set64 0 o0-va)
               (host-nvrm-arg-set32 64 #x12345)
               (host-nvrm-arg-set32 68 3)
               (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
-              (when (= (nvrm-hw-launch ex (+ base-off #x100) 3 #xC0DE8602 k1-off cb-off qm-off qs-off 8 (nvrm-hw-k1-gprs)) 0)
+              (when (= (nvrm-hw-launch ex (+ base-off #x100) 3 #xC0DE8602 k1-off cb-off qm-off qs-off 8 (nvrm-hw-gprs-k1 (nvrml-sm n))) 0)
                 (setq ok 0) (host-write-string "k1_i64 launch FAIL") (host-newline))
               (dotimes (lane 8)
                 (let* ((a (logior (wrap 32 (+ #xFFFFFFFE lane)) (ash 3 32)))
@@ -188,12 +222,12 @@
                         (host-write-string " want ") (host-write-hex want 16) (host-newline)))))
 
               ;; --- Kernel 2: FP32 + MUFU (fdiv/fpow) + FP64 + F2I64.S32.F64 (8 lanes) ---
-              (nvrm-hw-write-k2 m (wrap 64 k2-off))
+              (nvrm-hw-put-k2 (nvrml-sm n) m (wrap 64 k2-off))
               (host-nvrm-map-zero m (wrap 64 o0-off) 256)
               (host-nvrm-arg-clear)
               (host-nvrm-arg-set64 0 o0-va)
               (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
-              (when (= (nvrm-hw-launch ex (+ base-off #x200) 4 #xC0DE8603 k2-off cb-off qm-off qs-off 8 (nvrm-hw-k2-gprs)) 0)
+              (when (= (nvrm-hw-launch ex (+ base-off #x200) 4 #xC0DE8603 k2-off cb-off qm-off qs-off 8 (nvrm-hw-gprs-k2 (nvrml-sm n))) 0)
                 (setq ok 0) (host-write-string "k2_fp launch FAIL") (host-newline))
               (dotimes (lane 8)
                 (let* ((x (+ lane 2))
@@ -213,13 +247,13 @@
               ;; --- Kernel 3: store + barrier + atomics + load + divergent gamma/theta (8 lanes) ---
               ;; Its GRVSM89 atomics carry SM89's memory-order code: refused, named, on an SM that reads it
               ;; otherwise (nvrm-sass-sm89-op-runs-p), not run to a wrong result.
-              (let ((k3-bytes (nvrm-hw-write-k3 m (wrap 64 k3-off)))
+              (let ((k3-bytes (nvrm-hw-put-k3 (nvrml-sm n) m (wrap 64 k3-off)))
                     (i 0))
                 (declare (type u32 k3-bytes i))
                 (loop while (< i k3-bytes) do
-                  (when (= (nvrm-sass-sm89-op-runs-p (nvrml-sm n)
+                  (when (and (>= (nvrml-sm n) 75) (= (nvrm-sass-sm89-op-runs-p (nvrml-sm n)
                                                      (logand (host-nvrm-map-read32 m (wrap 64 (+ k3-off i))) #xFFF))
-                           0)
+                                0))
                     (setq k3-run 0))
                   (incf i 16)))
               (when (= k3-run 0)
@@ -233,7 +267,7 @@
                 (host-nvrm-arg-set64 0 o0-va)
                 (host-nvrm-arg-set64 8 o1-va)
                 (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
-                (when (= (nvrm-hw-launch ex (+ base-off #x300) 5 #xC0DE8604 k3-off cb-off qm-off qs-off 8 (nvrm-hw-k3-gprs)) 0)
+                (when (= (nvrm-hw-launch ex (+ base-off #x300) 5 #xC0DE8604 k3-off cb-off qm-off qs-off 8 (nvrm-hw-gprs-k3 (nvrml-sm n))) 0)
                   (setq ok 0) (host-write-string "k3_div launch FAIL") (host-newline))
                 (unless (= (host-nvrm-map-read32 m (wrap 64 o1-off)) 80)
                   (setq ok 0) (host-write-string "k3_div atom-add=")
@@ -259,6 +293,56 @@
                             (host-write-string "k3_div lane ") (host-write-udec lane)
                             (host-write-string " got ") (host-write-udec got)
                             (host-write-string " want ") (host-write-udec want) (host-newline)))))))
+
+              ;; --- Kernel 4: sine and cosine of radians, a power of 2, ordered compares with a NaN (8 lanes) ---
+              (nvrm-hw-put-k4 (nvrml-sm n) m (wrap 64 k4-off))
+              (host-nvrm-map-zero m (wrap 64 o0-off) 256)
+              (host-nvrm-arg-clear)
+              (host-nvrm-arg-set64 0 o0-va)
+              (host-nvrm-arg-set32 64 #x7FC00000)
+              (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
+              (when (= (nvrm-hw-launch ex (+ base-off #x400) 6 #xC0DE8605 k4-off cb-off qm-off qs-off 8 (nvrm-hw-gprs-k4 (nvrml-sm n))) 0)
+                (setq ok 0) (host-write-string "k4_fn launch FAIL") (host-newline))
+              (dotimes (lane 8)
+                (let ((good 1))
+                  (declare (type u32 good))
+                  (dotimes (w 4)
+                    (let* ((got (host-nvrm-map-read32 m (wrap 64 (+ o0-off (* 16 lane) (* 4 w)))))
+                           (want (case w
+                                   (0 (wrap 32 (aref *hw-sin* lane))) (1 (wrap 32 (aref *hw-cos* lane)))
+                                   (2 (wrap 32 (aref *hw-ex2* lane)))
+                                   ;; no compare with the NaN holds; x + 1 differs from 1 past lane 0; x < 1 to lane 1;
+                                   ;; above them the high word of 5:1 - 2:lane
+                                   (t (logior (if (= lane 0) 0 2) (if (< lane 2) 8 0) (if (< lane 2) #x30 #x20)))))
+                           (d (sext 32 (wrap 32 (- got want)))))
+                      (declare (type u32 got want) (type s32 d))
+                      ;; the functions are approximate: one step each way of the fixed point
+                      (unless (if (= w 3) (= d 0) (and (>= d -1) (<= d 1)))
+                        (setq ok 0 good 0)
+                        (host-write-string "k4_fn lane ") (host-write-udec lane)
+                        (host-write-string " word ") (host-write-udec w)
+                        (host-write-string " got ") (host-write-hex got 8)
+                        (host-write-string " want ") (host-write-hex want 8) (host-newline))))
+                  (incf k4-ok good)))
+
+              ;; --- Kernel 5: eight nested divergent branches (8 lanes) ---
+              (nvrm-hw-put-k5 (nvrml-sm n) m (wrap 64 k5-off))
+              (host-nvrm-map-zero m (wrap 64 o0-off) 256)
+              (host-nvrm-arg-clear)
+              (host-nvrm-arg-set64 0 o0-va)
+              (host-nvrm-map-write-arg m (wrap 64 cb-off) 0 256)
+              (when (= (nvrm-hw-launch ex (+ base-off #x500) 7 #xC0DE8606 k5-off cb-off qm-off qs-off 8 (nvrm-hw-gprs-k5 (nvrml-sm n))) 0)
+                (setq ok 0) (host-write-string "k5_nest launch FAIL") (host-newline))
+              (dotimes (lane 8)
+                (let ((got (host-nvrm-map-read32 m (wrap 64 (+ o0-off (* 4 lane))))) (want (k5-want lane)))
+                  (declare (type u32 got want))
+                  (if (= got want)
+                      (incf k5-ok)
+                      (progn
+                        (setq ok 0)
+                        (host-write-string "k5_nest lane ") (host-write-udec lane)
+                        (host-write-string " got ") (host-write-hex got 8)
+                        (host-write-string " want ") (host-write-hex want 8) (host-newline)))))
 
               (setq exec-free (nvrm-linux-exec-close ex n))))
         (setq sub-free (nvrm-linux-rm-free n hc #xD0000001 #xD0000002))
@@ -287,6 +371,8 @@
               (host-write-string "/8, k2_fp=") (host-write-udec k2-ok)
               (host-write-string "/8, k3_div=")
               (if (= k3-run 1) (host-write-udec k3-ok) (host-write-string "refused"))
+              (host-write-string "/8, k4_fn=") (host-write-udec k4-ok)
+              (host-write-string "/8, k5_nest=") (host-write-udec k5-ok)
               (host-write-string "/8, free_st=0)")
               (host-newline))
             (progn
@@ -294,6 +380,8 @@
               (host-write-string "/32, k1_i64=") (host-write-udec k1-ok)
               (host-write-string "/8, k2_fp=") (host-write-udec k2-ok)
               (host-write-string "/8, k3_div=") (host-write-udec k3-ok)
+              (host-write-string "/8, k4_fn=") (host-write-udec k4-ok)
+              (host-write-string "/8, k5_nest=") (host-write-udec k5-ok)
               (host-write-string "/8)")
               (host-newline))))))
   nil)

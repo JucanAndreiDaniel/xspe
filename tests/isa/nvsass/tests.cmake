@@ -12,7 +12,7 @@ xspe_eval_test(nvsass_all_costs ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_A
 xspe_eval_test(nvsass_sidl ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl.lisp)
 xspe_eval_test(nvsass_sidl_api ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sidl_api.lisp)
 # Pascal (SM60/SM61), models of SM53's files: every encoding of SM53's that NVIDIA's table for the model has too, SM53's
-# own semantics, assembler and warp program under the model, and what SM61 adds
+# own semantics, assembler and warp program under the model, what SM61 adds, and GRV
 foreach(_m 60 61)
     xspe_eval_test(nvsass_sm${_m}_sidl ${XSPE_CORE} ${XSPE_NVSASS_SM${_m}} ${nvsass_t}/pascal_sidl.lisp)
 endforeach()
@@ -20,6 +20,10 @@ xspe_eval_test(sm61_sem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}
 xspe_eval_test(sm61_asm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm53_asm.lisp)
 xspe_eval_test(sm61_prog ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp ${nvsass_t}/sm53_run.lisp)
 xspe_lower_test(sm61 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp)
+foreach(_m 60 61)
+    xspe_eval_test(sm${_m}_grv ${XSPE_CORE} ${XSPE_NVSASS_SM${_m}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm6x_grv.lisp ${nvsass_t}/grvkern.lisp)
+endforeach()
 xspe_eval_test(nvsass_sidl_isa ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl_isa.lisp)
 xspe_eval_test(sass128 ${XSPE_CORE} ${XSPE_NVSASS_SM90} ${nvsass_t}/sass128.lisp)
 

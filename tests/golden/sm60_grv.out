@@ -1,0 +1,2 @@
+sm6x_grv: PASS (int32/int64/fp32/fp64/atom/div-gamma-theta verified)
+[exit 0]

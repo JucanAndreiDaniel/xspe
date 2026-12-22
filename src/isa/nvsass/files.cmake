@@ -46,9 +46,13 @@ set(_xspe_nvsass_sm53_files
     ${CMAKE_CURRENT_LIST_DIR}/sm53-asm.lisp)
 set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 
-# Pascal is Maxwell's files and its own additions, with NVIDIA's encodings to check them
+# Pascal is Maxwell's files and its own additions, with NVIDIA's encodings to check them and a run-time emitter
 set(_xspe_nvsass_pascal_files ${_xspe_nvsass_sm53_files})
 list(INSERT _xspe_nvsass_pascal_files 3 ${CMAKE_CURRENT_LIST_DIR}/pascal.lisp)
+set(_xspe_nvsass_pascal_emit
+    ${CMAKE_CURRENT_LIST_DIR}/sasssch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm6x-emit.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sassseq.lisp)
 
 set(_xspe_nvsass_sass128_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
@@ -109,6 +113,9 @@ foreach(_m ${xspe_nvsass_models})
     endif()
     if(NOT _m STREQUAL "sm53")
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sidl-isa.lisp)
+    endif()
+    if(_m STREQUAL "sm60" OR _m STREQUAL "sm61")
+        list(APPEND _files ${_xspe_nvsass_pascal_emit})
     endif()
     set(XSPE_NVSASS_${_M} ${_files})
 endforeach()

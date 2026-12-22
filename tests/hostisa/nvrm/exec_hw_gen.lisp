@@ -1,4 +1,4 @@
-;;;; exec_hw_gen.lisp - Compile GRV RVSDG test kernels via GRVSM89 to static NVRM buffer writers.
+;;;; exec_hw_gen.lisp - Compile GRV RVSDG test kernels to static NVRM buffer writers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isel)
@@ -7,29 +7,26 @@
 (defun hwgen-st (b s off v) (grv-node (grv-kind "store") +grv-state+ b s off v 3))
 (defun hwgen-ld (b s off) (grv-node (grv-kind "load") +grv-u32+ b s off 0 2))
 
-(defun emit-kernel-fn (fn-name gpr-fn words cnt gprs)
-  (format t "(defun ~A (map dst-off)~%  (declare (type u32 map) (type u64 dst-off))~%" fn-name)
-  (let ((i 0))
-    (loop while (< i cnt) do
-      (let* ((chunk (min 64 (- cnt i)))
-             (chunk-bytes (* 16 chunk)))
-        (format t "  (host-nvrm-arg-clear)~%")
-        (dotimes (k chunk)
-          (let ((w (aref words (+ i k))))
-            (dotimes (j 4)
-              (let ((dw (logand (ash w (* -32 j)) #xFFFFFFFF)))
-                (format t "  (host-nvrm-arg-set32 ~D #x~8,'0X)~%"
-                        (+ (* 16 k) (* 4 j)) dw)))))
-        (format t "  (host-nvrm-map-write-arg map (+ dst-off ~D) 0 ~D)~%"
-                (* 16 i) chunk-bytes)
-        (incf i chunk))))
-  (format t "  ~D)~%(defun ~A () ~D)~%~%" (* 16 cnt) gpr-fn gprs))
+(defun emit-kernel-fn (fn-name gpr-fn what)
+  "Compile the current graph and print the function that writes its code through the argument block."
+  (multiple-value-bind (buf len gprs) (gen-compile what)
+    (format t "(defun ~A (map dst-off)~%  (declare (type u32 map) (type u64 dst-off))~%" (gen-fn fn-name))
+    (let ((i 0))
+      (loop while (< i len) do
+        (let ((chunk (min 1024 (- len i))))
+          (format t "  (host-nvrm-arg-clear)~%")
+          (loop for k from 0 below chunk by 4 do
+            (format t "  (host-nvrm-arg-set32 ~D #x~8,'0X)~%" k
+                    (loop for b below 4 sum (ash (aref buf (+ i k b)) (* 8 b)))))
+          (format t "  (host-nvrm-map-write-arg map (+ dst-off ~D) 0 ~D)~%" i chunk)
+          (incf i chunk))))
+    (format t "  ~D)~%(defun ~A () ~D)~%~%" len (gen-fn gpr-fn) gprs)))
 
-(format t ";;;; Auto-generated GRVSM89 machine words for live Linux NVRM HW dispatch.~%(in-package :hostisa.nvrm)~%~%")
+(format t ";;;; Auto-generated GRV machine words for live Linux NVRM HW dispatch.~%(in-package :hostisa.nvrm)~%~%")
 
 ;; Kernel 0: 32-lane vector add (out[tid] = a[tid] + b[tid])
 (grv-reset)
-(let ((*grv-kind-expand* *grvsm89-expanded*))
+(let ((*grv-kind-expand* (gen-expanded)))
   (let* ((s0  (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
          (s1  (grv-node (grv-kind "state0") +grv-state+ 1 0 0 0 0))
          (s2  (grv-node (grv-kind "state0") +grv-state+ 2 0 0 0 0))
@@ -39,13 +36,11 @@
          (vb  (hwgen-ld 2 s2 off))
          (st0 (hwgen-st 0 s0 off (grv "add" va vb))))
     (grv-root st0)))
-(multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
-  (unless w (error "k0_vadd compile failed: ~A" *grvsm89-why*))
-  (emit-kernel-fn "nvrm-hw-write-k0" "nvrm-hw-k0-gprs" w cnt gprs))
+(emit-kernel-fn "nvrm-hw-write-k0" "nvrm-hw-k0-gprs" "k0_vadd")
 
 ;; Kernel 1: 64-bit integer + param + tid + udiv + popcnt + clz (8 threads)
 (grv-reset)
-(let ((*grv-kind-expand* *grvsm89-expanded*))
+(let ((*grv-kind-expand* (gen-expanded)))
   (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
          (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0))
          (p0  (grv-node (grv-kind "param") +grv-u32+ 0 0 0 0 0))
@@ -62,13 +57,11 @@
          (st0 (hwgen-st 0 s0 off (grv "trunc64" val)))
          (st1 (hwgen-st 0 st0 (grv "add" off (hwgen-c32 4)) (grv "hi64" val))))
     (grv-root st1)))
-(multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
-  (unless w (error "k1_i64 compile failed: ~A" *grvsm89-why*))
-  (emit-kernel-fn "nvrm-hw-write-k1" "nvrm-hw-k1-gprs" w cnt gprs))
+(emit-kernel-fn "nvrm-hw-write-k1" "nvrm-hw-k1-gprs" "k1_i64")
 
 ;; Kernel 2: FP32 (fdiv, fpow, ffract) + FP64 (ffma64, ffloor64, d2i, d2u64, u64-to-f)
 (grv-reset)
-(let ((*grv-kind-expand* *grvsm89-expanded*))
+(let ((*grv-kind-expand* (gen-expanded)))
   (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
          (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0))
          (x   (grv "add" tid (hwgen-c32 2)))
@@ -87,13 +80,11 @@
          (fr3 (grv "f2u" (grv "fmul" (grv "ffract" (hwgen-c32 #x40700000)) (hwgen-c32 #x40800000))))
          (res (grv "add" (grv "add" di nsi) (grv "add" sum (grv "add" pw8 fr3)))))
     (grv-root (hwgen-st 0 s0 (grv "shl" tid (hwgen-c32 2)) res))))
-(multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
-  (unless w (error "k2_fp compile failed: ~A" *grvsm89-why*))
-  (emit-kernel-fn "nvrm-hw-write-k2" "nvrm-hw-k2-gprs" w cnt gprs))
+(emit-kernel-fn "nvrm-hw-write-k2" "nvrm-hw-k2-gprs" "k2_fp")
 
 ;; Kernel 3: store + barrier + atomic-add + atomic-or + load + divergent gamma + divergent theta swap loop
 (grv-reset)
-(let ((*grv-kind-expand* *grvsm89-expanded*))
+(let ((*grv-kind-expand* (gen-expanded)))
   (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
          (s1 (grv-node (grv-kind "state0") +grv-state+ 1 0 0 0 0))
          (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0))
@@ -126,6 +117,47 @@
     (grv-root (hwgen-st 0 a1-s0 (grv "shl" tid (hwgen-c32 2))
                         (grv "add" gv (grv "add" (grv "mul" ox (hwgen-c32 1000)) oy))))
     (grv-root (grv-out a1 2 +grv-state+))))
-(multiple-value-bind (w cnt gprs) (grvsm89-compile-words)
-  (unless w (error "k3_div compile failed: ~A" *grvsm89-why*))
-  (emit-kernel-fn "nvrm-hw-write-k3" "nvrm-hw-k3-gprs" w cnt gprs))
+(emit-kernel-fn "nvrm-hw-write-k3" "nvrm-hw-k3-gprs" "k3_div")
+
+;; Kernel 4: the approximate functions on radians and powers, ordered compares with a NaN, and a 64-bit difference
+;; that borrows (8 lanes, 4 words each)
+(grv-reset)
+(let ((*grv-kind-expand* (gen-expanded)))
+  (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
+         (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0))
+         (p0  (grv-node (grv-kind "param") +grv-u32+ 0 0 0 0 0)) ; the bits of a NaN
+         (x   (grv "fmul" (grv "u2f" tid) (hwgen-c32 #x3F000000)))
+         (one (hwgen-c32 #x3F800000))
+         (off (grv "shl" tid (hwgen-c32 4)))
+         (fix (lambda (v scale) (grv "f2i" (grv "ffloor" (grv "fmul" v (hwgen-c32 scale))))))
+         (bit (lambda (c n) (grv "select" c (hwgen-c32 (ash 1 n)) (hwgen-c32 0))))
+         (nand (grv "f2d" p0))
+         (flags (grv "or" (grv "or" (funcall bit (grv "fne" p0 one) 0) (funcall bit (grv "fne" (grv "fadd" x one) one) 1))
+                     (grv "or" (funcall bit (grv "fne64" nand (grv-const64 0)) 2) (funcall bit (grv "flt" x one) 3))))
+         ;; 5:1 - 2:lane has the high word 3, less the borrow from lane 2 on
+         (dif (grv "hi64" (grv "sub64" (grv "pack64" (hwgen-c32 1) (hwgen-c32 5)) (grv "pack64" tid (hwgen-c32 2)))))
+         (st0 (hwgen-st 0 s0 off (funcall fix (grv "fsin" x) #x45800000)))
+         (st1 (hwgen-st 0 st0 (grv "add" off (hwgen-c32 4)) (funcall fix (grv "fcos" x) #x45800000)))
+         (st2 (hwgen-st 0 st1 (grv "add" off (hwgen-c32 8)) (funcall fix (grv "fex2" x) #x43800000)))
+         (st3 (hwgen-st 0 st2 (grv "add" off (hwgen-c32 12)) (grv "or" flags (grv "shl" dif (hwgen-c32 4))))))
+    (grv-root st3)))
+(emit-kernel-fn "nvrm-hw-write-k4" "nvrm-hw-k4-gprs" "k4_fn")
+
+;; Kernel 5: eight divergent branches, each inside the one before; lane T enters the first 8 - T (8 lanes)
+(grv-reset)
+(let ((*grv-kind-expand* (gen-expanded)))
+  (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
+         (tid (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0)))
+    (labels ((mix (v k) (grv "add" (grv "mul" (grv "xor" v (hwgen-c32 k)) (hwgen-c32 5)) (grv "shr" v (hwgen-c32 3))))
+             (nest (v d)
+               (if (= d 8)
+                   v
+                   (let* ((c (grv "ult" tid (hwgen-c32 (- 8 d))))
+                          (rt (grv-region-open))
+                          (_t (progn (grv-stage 0 (nest (mix v (+ d 1)) (+ d 1))) (grv-region-close rt 1)))
+                          (re (grv-region-open))
+                          (_e (progn (grv-stage 0 (mix v (+ d 100))) (grv-region-close re 1))))
+                     (declare (ignore _t _e))
+                     (grv-out (grv-gamma c rt re) 0 +grv-u32+)))))
+      (grv-root (hwgen-st 0 s0 (grv "shl" tid (hwgen-c32 2)) (nest (grv "add" tid (hwgen-c32 1)) 0))))))
+(emit-kernel-fn "nvrm-hw-write-k5" "nvrm-hw-k5-gprs" "k5_nest")
