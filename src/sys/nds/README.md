@@ -66,8 +66,8 @@ The maintainer chose:
 
 ## Not described yet
 
-- A sound capture unit's other sources (SNDCAPCNT bits 0-1: a channel's samples; the mixer's are taken), and
-  channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
+- A sound capture unit's other sources (SNDCAPCNT bit 1, channel 0 or 2 instead of the mixer, and bit 0, the unit's
+  output added to that channel; the mixer's samples are taken): melonDS does not describe them.
 - In `lle`: the firmware file is not written back; both CPUs share one ROMCTRL, AUXSPICNT and card command, where the
   console has each its own; a card's block is there at once.
 - HALTCNT's GBA mode and sleep, and the Wi-Fi's registers: counted with the ARM7's other registers not described, each

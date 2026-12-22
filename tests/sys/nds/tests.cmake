@@ -45,6 +45,11 @@ if(XSPE_MACHINE STREQUAL "nds")
         xspe_eval_test(nds_card_start ${nds_card_start} ${nds_t}/runboot.lisp)
         xspe_lower_test(nds_card_start ${nds_card_start})
     endif()
+    # The sound output's sources on channels of its own (sndout.lisp): SOUNDCNT bits 8-13.
+    set(nds_sndo ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+        ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sndout.lisp)
+    xspe_eval_test(nds_sound_out ${nds_sndo} ${nds_t}/runsndo.lisp)
+    xspe_lower_test(nds_sound_out ${nds_sndo})
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)

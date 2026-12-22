@@ -1,0 +1,16 @@
+soundcnt 807F: left 1F00 right 0D00
+soundcnt 817F: left 1800 right 0D00
+soundcnt 827F: left FF00 right 0D00
+soundcnt 837F: left 1700 right 0D00
+soundcnt 847F: left 1F00 right 0800
+soundcnt 887F: left 1F00 right FD00
+soundcnt 8C7F: left 1F00 right 0500
+soundcnt 8F7F: left 1700 right 0500
+soundcnt 907F: left 0700 right 0500
+soundcnt A07F: left 2000 right 1000
+soundcnt B07F: left 0800 right 0800
+soundcnt B97F: left 1800 right FD00
+soundcnt 8F40: left 0B80 right 0280
+soundcnt 877F: left FF00 right 0000
+capture: 07000700
+[exit 0]

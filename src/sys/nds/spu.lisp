@@ -15,10 +15,10 @@
 ;;;; noise; 31 on), the source (in main memory), the timer (the low half of
 ;;;; +8: the sample's period, 10000h - n in 16.756 MHz cycles) and the loop's
 ;;;; start (its high half, in words), the length after the loop (+0Ch, in
-;;;; words). SOUNDCNT (04000500h): the master volume, bits 12 and 13 channels 1
-;;;; and 3 kept out of the mixer, 15 on; bits 8-11, channels 1 and 3 as the
-;;;; output in the mixer's place: kept, the mixer is the output. SOUNDBIAS:
-;;;; kept.
+;;;; words). SOUNDCNT (04000500h): the master volume, 8-9 the left output's source
+;;;; and 10-11 the right's (0 that side of the mixer, 1 channel 1, 2 channel 3,
+;;;; 3 their sum, each panned to the side as in the mixer), bits 12 and 13
+;;;; channels 1 and 3 kept out of the mixer, 15 on. SOUNDBIAS: kept.
 ;;;;
 ;;;; The two capture units (SNDCAPCNT 04000508h, a byte each: bit 2 once, else
 ;;;; again from the start, 3 PCM8, else PCM16, 7 on, cleared at the end of one
@@ -31,7 +31,8 @@
 ;;;; before: melonDS's channels read their memory ahead. Here they read it as
 ;;;; they play, so a unit writes 16 bytes once 32 wait, behind the channel that
 ;;;; follows it. Bit 1, the source a channel instead of the mixer, and bit 0,
-;;;; its sum, are not described: said once, the mixer is captured.
+;;;; its sum, are not described, by melonDS either: said once, the mixer is
+;;;; captured. SOUNDCNT's output source does not change what the units take.
 ;;;;
 ;;;; The mix is a sample every 1024 bus cycles (32728.5 Hz): each channel's
 ;;;; timer runs 512 of its cycles a sample, the channels' samples are panned,
@@ -272,21 +273,33 @@
   (setf (aref *cap-cnt* k) (logand v (if (logbitp 7 v) #x8F #x8E)))
   nil)
 
+(defun spu-side (source mix one three)
+  "one side of the output by SOURCE (SOUNDCNT's two bits for it): the MIX, or channels 1 and 3's shares of that side"
+  (declare (type u32 source) (type s64 mix one three))
+  (case source (0 mix) (1 one) (2 three) (t (+ one three))))
+
 (defun spu-run ()
   "the samples up to the board's time now, mixed and sent"
   (loop while (>= (- *cycles* *spu-mixed-to*) +spu-sample-cycles+)
         do (setq *spu-mixed-to* (+ *spu-mixed-to* +spu-sample-cycles+) *spu-samples* (+ *spu-samples* 1))
-           (let ((left 0) (right 0))
-             (declare (type s64 left right))
+           (let ((left 0) (right 0) (one 0) (three 0))
+             (declare (type s64 left right one three))
              (when (logbitp 15 *soundcnt*)
                (dotimes (i 16)
                  (let ((v (spu-channel i)))
                    (declare (type s64 v))
+                   (cond ((= i 1) (setq one v)) ((= i 3) (setq three v)))
                    (unless (or (and (= i 1) (logbitp 12 *soundcnt*)) (and (= i 3) (logbitp 13 *soundcnt*)))
                      (setq left (+ left (ash (* v (- 128 (aref *ch-pan* i))) -10))
                            right (+ right (ash (* v (aref *ch-pan* i)) -10))))))
                (when (logbitp 7 (aref *cap-cnt* 0)) (cap-run 0 (max -32768 (min 32767 (ash left -8)))))
-               (when (logbitp 7 (aref *cap-cnt* 1)) (cap-run 1 (max -32768 (min 32767 (ash right -8))))))
+               (when (logbitp 7 (aref *cap-cnt* 1)) (cap-run 1 (max -32768 (min 32767 (ash right -8)))))
+               (let ((pan1 (aref *ch-pan* 1)) (pan3 (aref *ch-pan* 3)))
+                 (declare (type u32 pan1 pan3))
+                 (setq left (spu-side (ldb (byte 2 8) *soundcnt*) left
+                                      (ash (* one (- 128 pan1)) -10) (ash (* three (- 128 pan3)) -10))
+                       right (spu-side (ldb (byte 2 10) *soundcnt*) right
+                                       (ash (* one pan1) -10) (ash (* three pan3) -10)))))
              (let ((master (if (= (logand *soundcnt* #x7F) 127) 128 (logand *soundcnt* #x7F))))
                (setq left (max -32768 (min 32767 (ash (ash (* left master) -7) -8)))
                      right (max -32768 (min 32767 (ash (ash (* right master) -7) -8)))))
