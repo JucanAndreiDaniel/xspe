@@ -1013,5 +1013,5 @@ The resolutes, each described in the comment at the top of its header:
 | `hsa` | an AMD GPU through ROCm's HSA runtime (`src/isa/rdna/host.lisp`) |
 | `d3dkmt` | shared Windows `gdi32.dll` `D3DKMT*` WDDM thunks, adapter queries, and escape transport (`src/hostisa/d3dkmt/wddm.lisp`) |
 | `d3dkmt_nv` | NVIDIA Windows D3DKMT escapes and RM channels on top of `d3dkmt` (`src/hostisa/d3dkmt/nv.lisp`) |
-| `nvrm` | Linux `/dev/nvidia*` RM ioctls, QMD v3.00 and SM86/SM89 compute channel (`src/hostisa/nvrm/linux.lisp`) |
+| `nvrm` | Linux `/dev/nvidia*` RM ioctls, QMD v2.01/v2.03/v3.00 and the SASS compute channel (`src/hostisa/nvrm/linux.lisp`) |
 | `pica` | a PICA200 through the 3DS's GSP (`src/isa/pica/host.lisp`); on unix every call answers that there is none |

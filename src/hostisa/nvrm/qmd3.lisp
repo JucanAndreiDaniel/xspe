@@ -184,9 +184,9 @@ On Ampere 0xC7C0 those bits are reserved (QMD_RESERVED11B/C) and remain 0."
 
 (defmacro nvrm-pb-emit-qmd-launch-class-body (set32 arg-off qmd-gpu-va class-id)
   "Emit shader cache invalidation, SEND_PCAS_A and the signalling method of CLASS-ID's QMD version -> 24.
-QMD v3 (Ampere, Ada): SEND_SIGNALING_PCAS2_B INVALIDATE_COPY_SCHEDULE ([OPENGPUDOC] clc7c0.h). QMD v2
-(Turing 0xC5C0, which has no PCAS2): SEND_SIGNALING_PCAS_B with INVALIDATE and SCHEDULE ([OPENGPUDOC]
-clc5c0.h; [MESATU] nvk_cmd_dispatch.c sends the same before Ampere)."
+QMD v3 (Ampere, Ada): SEND_SIGNALING_PCAS2_B INVALIDATE_COPY_SCHEDULE ([OPENGPUDOC] clc7c0.h). QMD v1
+(Pascal 0xC0C0/0xC1C0) and v2 (Turing 0xC5C0), which have no PCAS2: SEND_SIGNALING_PCAS_B with INVALIDATE and
+SCHEDULE ([OPENGPUDOC] clc0c0.h, clc5c0.h; [MESATU] nvk_cmd_dispatch.c sends the same before Ampere)."
   (let ((off (gensym "OFF")) (qva (gensym "QVA")) (cls (gensym "CLS")) (subch (gensym "SUBCH"))
         (inc (gensym "INC")))
     `(let ((,off ,arg-off) (,qva ,qmd-gpu-va) (,cls ,class-id)
@@ -197,7 +197,7 @@ clc5c0.h; [MESATU] nvk_cmd_dispatch.c sends the same before Ampere)."
        (,set32 (+ ,off 4) (nvrm-const "NVRM_INVALIDATE_SHADER_CACHES_ALL"))
        (,set32 (+ ,off 8) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_PCAS_A") ,subch 1))
        (,set32 (+ ,off 12) (wrap 32 (ash ,qva -8)))
-       (if (= (nvrm-qmd-major-for-class ,cls) 2)
+       (if (or (= (nvrm-qmd-major-for-class ,cls) 1) (= (nvrm-qmd-major-for-class ,cls) 2))
            (progn
              (,set32 (+ ,off 16) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_SIGNALING_PCAS_B") ,subch 1))
              (,set32 (+ ,off 20) (nvrm-const "NVRM_PCAS_B_INVALIDATE_SCHEDULE")))

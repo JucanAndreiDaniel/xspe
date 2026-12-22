@@ -1,4 +1,4 @@
-;;;; package.lisp - HOSTISA.NVRM: OS-independent NVIDIA RM ABI, QMD v2.03/v3.00 and Linux /dev/nvidia* interface.
+;;;; package.lisp - HOSTISA.NVRM: OS-independent NVIDIA RM ABI, QMD v2.01/v2.03/v3.00 and Linux /dev/nvidia* interface.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :hostisa.nvrm
@@ -15,7 +15,7 @@
     ;; The SM table (rm.lisp): the SMs xspe drives, their classes and QMD versions
     #:*nvrm-sms* #:defnvrm-sm #:nvrm-sm-select #:nvrm-class-select #:nvrm-say-supported-sms
     #:nvrm-channel-class-for-sm #:nvrm-qmd-major-for-class #:nvrm-smem-max-kib-for-class
-    #:nvrm-qmd3-sass-version #:nvrm-spa-version-for-class
+    #:nvrm-qmd3-sass-version #:nvrm-sass-version-for-sm #:nvrm-spa-version-for-class
     #:nvrm-qmd3-round-gpr-count #:nvrm-say-sm
     ;; GPFIFO and pushbuffer encoders
     #:+nvrm-nvc56f-non-stall-intr+
@@ -23,9 +23,11 @@
     #:nvrm-set-bits-body
     #:nvrm-pb-emit-sem-release-body #:nvrm-pb-emit-non-stall-intr-body #:nvrm-pb-emit-i2m-body
     #:nvrm-pb-emit-sem-release #:nvrm-pb-emit-non-stall-intr #:nvrm-pb-emit-i2m
-    ;; Declared QMD layouts (qmd.lisp) and QMD v2.03 builders (Turing 0xC5C0 sm75, qmd2.lisp)
+    ;; Declared QMD layouts (qmd.lisp), QMD v2.01 (Pascal 0xC0C0/0xC1C0, qmd1.lisp) and v2.03 (Turing, qmd2.lisp)
     #:*nvrm-qmd-layouts* #:defnvrm-qmd #:nvrm-qmd-put #:nvrm-qmd-sm-config
     #:nvrm-qmd-init-common-body #:nvrm-qmd-set-cbuf-layout-body
+    #:nvrm-qmd1-init-body #:nvrm-qmd1-set-cbuf-body #:nvrm-qmd1-set-release-body #:nvrm-qmd1-set-shared-body
+    #:nvrm-pb-emit-program-region-body #:nvrm-pb-emit-program-region
     #:nvrm-qmd2-init-body #:nvrm-qmd2-set-cbuf-body #:nvrm-qmd2-set-release-body #:nvrm-qmd2-set-shared-body
     #:nvrm-qmd-init-class-body #:nvrm-qmd-set-cbuf-class-body #:nvrm-qmd-set-release-class-body
     #:nvrm-qmd-set-shared-class-body #:nvrm-pb-emit-qmd-launch-class-body
@@ -64,6 +66,13 @@
     #:nvrm-arg-sm89-build-shfl-xor-kernel #:nvrm-arg-sm89-build-ldg-add-kernel
     #:nvrm-arg-sm89-build-fill-kernel
     #:nvrm-arg-sm89-build-blit-kernel #:nvrm-arg-sm89-build-tri-kernel
+    ;; Pascal (SM60/SM61) compute kernels (gen/sm61k.lisp) and the reference GPU's QMD v2.01 launch (qmd1.lisp)
+    #:defnvrm-sm61k #:define-nvrm-sm61-kernels #:*nvrm-ref-sm61-grid* #:nvrm-ref-release-qmd1 #:nvrm-ref-exec-qmd1
+    #:nvrm-arg-sm61-build-add-tid-kernel #:nvrm-arg-sm61-build-ldg-add-kernel
+    #:nvrm-arg-sm61-build-shfl-xor-kernel #:nvrm-arg-sm61-build-warp-shfl-bfly-kernel
+    #:nvrm-arg-sm61-build-grid-atomg-kernel #:nvrm-arg-sm61-build-fill-kernel
+    #:nvrm-arg-sm61-build-blit-kernel #:nvrm-arg-sm61-build-tri-kernel
+    #:nvrm-arg-sm61-build-idp4a-kernel
     ;; Linux /dev/nvidia* reference kernel state and defhosts
     #:*nvrm-ref-mode* #:*nvrm-ref-vendor* #:*nvrm-ref-device*
     #:*nvrm-ref-arch* #:*nvrm-ref-impl* #:*nvrm-ref-rev* #:*nvrm-ref-subrev*
@@ -98,7 +107,7 @@
     #:nvrm-arg-qmd-init #:nvrm-arg-qmd-set-cbuf #:nvrm-arg-qmd-set-release
     #:nvrm-arg-qmd-set-shared #:nvrm-arg-pb-emit-compute-bind
     #:nvrm-arg-pb-emit-compute-init #:nvrm-arg-pb-emit-qmd-launch
-    #:nvrm-arg-pb-emit-sem-release
+    #:nvrm-arg-pb-emit-program-region #:nvrm-arg-pb-emit-sem-release
     #:nvrm-linux-rm-alloc-vram #:nvrm-linux-rm-alloc-sysmem #:nvrm-linux-rm-alloc-virt-range
     #:nvrm-linux-rm-map-memory #:nvrm-linux-rm-unmap-memory
     #:nvrm-linux-rm-map-memory-dma #:nvrm-linux-rm-unmap-memory-dma

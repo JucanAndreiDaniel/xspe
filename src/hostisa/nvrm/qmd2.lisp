@@ -1,4 +1,5 @@
-;;;; qmd2.lisp - OS-independent QMD v2.03 builders for Turing 0xC5C0 (sm75).
+;;;; qmd2.lisp - OS-independent QMD v2.03 builders for Turing 0xC5C0 (sm75), and the dispatch of a
+;;;; compute class to its QMD version (v2.01 qmd1.lisp, v2.03 here, v3.00 qmd3.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The layout is [OPENGPUDOC] classes/compute/clc5c0qmd.h (TURING_COMPUTE_A's QMD, "Queue Meta Data,
@@ -108,28 +109,36 @@
 ;;; ---- QMD bodies by class: the version CLASS-ID's row of the SM table names -------------------------
 
 (defmacro nvrm-qmd-init-class-body (get32 set32 arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count)
-  "Populate the QMD of CLASS-ID's version (v2.03 Turing, v3.00 Ampere and Ada) -> 256."
+  "Populate the QMD of CLASS-ID's version (v2.01 Pascal, v2.03 Turing, v3.00 Ampere and Ada) -> 256."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 2)
        (nvrm-qmd2-init-body ,get32 ,set32 ,arg-off ,class-id ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count)
-       (nvrm-qmd3-init-body ,get32 ,set32 ,arg-off ,class-id ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count)))
+       (if (= (nvrm-qmd-major-for-class ,class-id) 1)
+           (nvrm-qmd1-init-body ,get32 ,set32 ,arg-off ,class-id ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count)
+           (nvrm-qmd3-init-body ,get32 ,set32 ,arg-off ,class-id ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count))))
 
 (defmacro nvrm-qmd-set-cbuf-class-body (get32 set32 arg-off class-id slot cb-gpu-va cb-bytes)
   "Configure constant buffer SLOT of the QMD of CLASS-ID's version at ARG-OFF."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 2)
        (nvrm-qmd2-set-cbuf-body ,get32 ,set32 ,arg-off ,slot ,cb-gpu-va ,cb-bytes)
-       (nvrm-qmd3-set-cbuf-body ,get32 ,set32 ,arg-off ,slot ,cb-gpu-va ,cb-bytes)))
+       (if (= (nvrm-qmd-major-for-class ,class-id) 1)
+           (nvrm-qmd1-set-cbuf-body ,get32 ,set32 ,arg-off ,slot ,cb-gpu-va ,cb-bytes)
+           (nvrm-qmd3-set-cbuf-body ,get32 ,set32 ,arg-off ,slot ,cb-gpu-va ,cb-bytes))))
 
 (defmacro nvrm-qmd-set-release-class-body (get32 set32 arg-off class-id slot sem-gpu-va payload)
   "Configure RELEASE slot SLOT of the QMD of CLASS-ID's version at ARG-OFF."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 2)
        (nvrm-qmd2-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
-       (nvrm-qmd3-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)))
+       (if (= (nvrm-qmd-major-for-class ,class-id) 1)
+           (nvrm-qmd1-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
+           (nvrm-qmd3-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload))))
 
 (defmacro nvrm-qmd-set-shared-class-body (get32 set32 arg-off class-id shared-bytes barrier-count)
   "Configure shared memory and BARRIER_COUNT of the QMD of CLASS-ID's version at ARG-OFF."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 2)
        (nvrm-qmd2-set-shared-body ,get32 ,set32 ,arg-off ,shared-bytes ,barrier-count)
-       (nvrm-qmd3-set-shared-body ,get32 ,set32 ,arg-off ,shared-bytes ,barrier-count)))
+       (if (= (nvrm-qmd-major-for-class ,class-id) 1)
+           (nvrm-qmd1-set-shared-body ,get32 ,set32 ,arg-off ,shared-bytes ,barrier-count)
+           (nvrm-qmd3-set-shared-body ,get32 ,set32 ,arg-off ,shared-bytes ,barrier-count))))
 
 ;;; ---- Pure word-array builders by class --------------------------------------------------------------
 

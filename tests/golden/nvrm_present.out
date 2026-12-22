@@ -1,5 +1,5 @@
-present: nvrm: unsupported GPU (sm60); only SM75/SM86/SM89 supported
-present: nvrm: gpu off, compute off, clears 0 (gpu 0, fallback 0), dispatches 0, draws skipped 0, frames 0
+present: nvrm: device 10DE:1C8D (sm61) compute C1C0 vram 8192 MiB ready
+present: nvrm: gpu on, compute on, clears 0 (gpu 0, fallback 0), dispatches 4, draws skipped 0, frames 0
 present: nvrm: device 10DE:2489 (sm86) compute C7C0 vram 8192 MiB ready
 present: nvrm: gpu on, compute on, clears 6 (gpu 5, fallback 1), dispatches 20, draws skipped 0, frames 1
 nvrm_present: PASS

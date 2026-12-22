@@ -20,14 +20,15 @@ from SM75 to SM89."
   (if (< sm 80) #xB #xA))
 
 (defun nvrm-sass-sm89-op-runs-p (sm op)
-  "1 when an SM89 instruction of 12-bit opcode OP means on SM what it means on SM89, else 0. Global ATOMG
-(#x9A8), ATOMG.NOU (#x3A8) and RED (#x98E) as src/isa/nvsass/gen/sm89-enc.lisp encodes them (the GRVSM89
-kernels) leave the memory-order field [80:77] 0, which from SM80 is .WEAK. Before SM80 that field is scope
-[78:77] and order [80:79] ([MESATU] sm70_encode.rs set_mem_order), so 0 is CTA scope with order .CONSTANT,
-which an atomic does not take: on the RTX 2080 (sm75) such an atomic did nothing, and the same kernel with
-#xA there ran. The GRVSM89 encodings leave [80:77] unnamed, so the kit cannot write the SM75 code yet."
+  "1 when an SM89 instruction of 12-bit opcode OP means on SM what it means on SM89, else 0. The SM89 encoding
+is the Volta-and-later one: on Pascal (SM60/61) it means nothing, so 0. Global ATOMG (#x9A8), ATOMG.NOU
+(#x3A8) and RED (#x98E) as src/isa/nvsass/gen/sm89-enc.lisp encodes them (the GRVSM89 kernels) leave the
+memory-order field [80:77] 0, which from SM80 is .WEAK. Before SM80 that field is scope [78:77] and order
+[80:79] ([MESATU] sm70_encode.rs set_mem_order), so 0 is CTA scope with order .CONSTANT, which an atomic does
+not take: on the RTX 2080 (sm75) such an atomic did nothing, and the same kernel with #xA there ran. The
+GRVSM89 encodings leave [80:77] unnamed, so the kit cannot write the SM75 code yet."
   (declare (type u32 sm op))
-  (if (and (< sm 80) (or (= op #x9A8) (= op #x3A8) (= op #x98E))) 0 1))
+  (if (< sm 75) 0 (if (and (< sm 80) (or (= op #x9A8) (= op #x3A8) (= op #x98E))) 0 1)))
 
 (defmacro define-nvrm-sm89-builders (prefix get32 set32)
   "Emit <PREFIX>-* SM75/SM86/SM89 instruction encoders and 8 pre-built compute kernels in *PACKAGE* over GET32/SET32."

@@ -6,8 +6,8 @@
 ;;;; 9fdf5c4062007929d9f4e6cbad9c9771fe61b880, MIT) with the prefix of its names, and the MW(HI:LO) bit range
 ;;;; of each field xspe writes, with the stride in bits of an array field. NVRM-QMD-PUT finds a field at
 ;;;; macroexpansion time: a body names fields, never bit numbers, and a field that a version does not have
-;;;; stops the build with its name. The layouts are qmd3.lisp's (v3.00: Ampere 0xC7C0, Ada 0xC9C0) and
-;;;; qmd2.lisp's (v2.03: Turing 0xC5C0).
+;;;; stops the build with its name. The layouts are qmd3.lisp's (v3.00: Ampere 0xC7C0, Ada 0xC9C0),
+;;;; qmd2.lisp's (v2.03: Turing 0xC5C0) and qmd1.lisp's (v2.01: Pascal 0xC0C0/0xC1C0).
 
 (in-package :hostisa.nvrm)
 

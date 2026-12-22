@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Emits tests/hostisa/nvrm/present_hw.lisp against platform + nvrm + headless screen,
-# compiles with C99, and exercises GPU clears, blits, triangle rasterisation and compute on Linux SM75/SM86/SM89.
+# compiles with C99, and exercises GPU clears, blits, triangle rasterisation and compute on Linux SM75/SM86/SM89 (skipping on Pascal
+# until its SASS encodings are described).
 cmake_minimum_required(VERSION 3.28)
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})

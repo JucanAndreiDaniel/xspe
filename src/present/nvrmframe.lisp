@@ -3,9 +3,11 @@
 ;;;;
 ;;;; Opens /dev/nvidiactl + /dev/nvidiaN directly through hostisa.nvrm (tools/ctil/resolute/nvrm),
 ;;;; refuses an SM that rm.lisp's SM table does not hold, once and named, creates a compute channel of the
-;;;; table's classes (QMD v2.03 0xC5C0 Turing sm75, QMD v3.00 0xC7C0 Ampere sm86 or 0xC9C0 Ada sm89),
-;;;; runs GPU clears, blits, triangle rasterisation and compute dispatches
-;;;; over a single mapped sysmem workspace, and shows pictures on the platform's screen (vdhosts.lisp).
+;;;; table's classes (QMD v2.01 0xC0C0/0xC1C0 Pascal sm60/sm61, QMD v2.03 0xC5C0 Turing sm75, QMD v3.00
+;;;; 0xC7C0 Ampere sm86 or 0xC9C0 Ada sm89), runs GPU clears, blits, triangle rasterisation and compute
+;;;; dispatches over a single mapped sysmem workspace, and shows pictures on the platform's screen
+;;;; (vdhosts.lisp). Pascal (SM60/SM61) uses 64-bit SASS kernels with scheduling control words
+;;;; (sm61k.lisp) and QMD v2.01 with SET_PROGRAM_REGION; SM75+ uses 128-bit SASS (kernels.lisp).
 
 (in-package :present)
 
@@ -71,7 +73,7 @@
   *nvrm-exec*)
 
 (defun present-nv-gpu ()
-  "Return 1 when Linux NVRM and its SM75/SM86/SM89 compute channel are open, else 0."
+  "Return 1 when Linux NVRM and its compute channel are open, else 0."
   (if (and (= *nvrm-gpu* 1) (= *nvrm-exec-open* 1)) 1 0))
 
 (defun present-nv-buf-map ()
@@ -129,9 +131,10 @@
          (copy-dw (min 64 (wrap 32 (ash (+ (wrap 64 cb0-bytes) 3) -2))))
          (copy-bytes (max 4 (* copy-dw 4)))
          (next-seq (wrap 32 (+ *nvrm-sem-seq* 1)))
+         (pb-len 0)
          (st 0))
     (declare (type nvrm-linux-exec ex)
-             (type u32 m cls slot slot-off slot-qmd-off slot-pb-off copy-dw copy-bytes next-seq)
+             (type u32 m cls slot slot-off slot-qmd-off slot-pb-off copy-dw copy-bytes next-seq pb-len)
              (type s32 st)
              (type u64 base-va slot-cb0-gpu slot-qmd-gpu csem-gpu))
     (host-nvrm-map-read-arg m (wrap 64 +nvrm-cb0-off+) 0 copy-bytes)
@@ -144,11 +147,13 @@
       (nvrm-arg-qmd-set-shared 0 cls shared-bytes 1))
     (host-nvrm-map-write-arg m (wrap 64 slot-qmd-off) 0 256)
     (host-nvrm-arg-clear)
-    (nvrm-arg-pb-emit-compute-init 0)
-    (nvrm-arg-pb-emit-qmd-launch 24 slot-qmd-gpu cls)
-    (nvrm-arg-pb-emit-sem-release 48 csem-gpu next-seq)
-    (host-nvrm-map-write-arg m (wrap 64 slot-pb-off) 0 68)
-    (setq st (nvrm-linux-exec-submit-pb ex slot-pb-off 68))
+    (setq pb-len (nvrm-arg-pb-emit-compute-init 0))
+    (when (= (nvrm-qmd-major-for-class cls) 1)
+      (incf pb-len (nvrm-arg-pb-emit-program-region pb-len (logand prog-gpu (lognot #xFFFFFFFF)))))
+    (incf pb-len (nvrm-arg-pb-emit-qmd-launch pb-len slot-qmd-gpu cls))
+    (incf pb-len (nvrm-arg-pb-emit-sem-release pb-len csem-gpu next-seq))
+    (host-nvrm-map-write-arg m (wrap 64 slot-pb-off) 0 pb-len)
+    (setq st (nvrm-linux-exec-submit-pb ex slot-pb-off pb-len))
     (when (/= st 0) (return-from nvrm-queue-qmd 0))
     (setq *nvrm-sem-seq* next-seq
           *nvrm-dispatches* (wrap 32 (+ *nvrm-dispatches* 1))
@@ -441,7 +446,8 @@
           (nvrm-queue-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)))))
 
 (defun nvrm-gpu-open ()
-  "Open /dev/nvidia*, refuse an SM the SM table does not hold, open the compute channel and upload kernels -> 1 or 0."
+  "Open /dev/nvidia*, refuse an SM the SM table does not hold, open the compute channel and, on SM75+,
+upload the kernels -> 1 or 0."
   (let ((n *nvrm-ctx*)
         (ex *nvrm-exec*))
     (setq *nvrm-exec-open* 0 *nvrm-sem-seq* 0 *nvrm-slot* 0 *nvrm-pending* 0)
@@ -483,18 +489,26 @@
       (return-from nvrm-gpu-open 0))
     (setq *nvrm-exec-open* 1 *nvrm-sem-seq* 1 *nvrm-slot* 0 *nvrm-pending* 0
           *nvrm-sass-sm* (nvrml-sm n))
+    ;; Upload the pre-built fill, blit and triangle rasteriser kernels for the device's SM generation:
+    ;; Pascal (SM60/SM61) uses 64-bit SASS with control words (sm61k.lisp); SM75+ uses 128-bit SASS.
     (let ((m (nvrmx-buf-map ex)))
       (declare (type u32 m))
       (host-nvrm-arg-clear)
-      (let ((kbytes (nvrm-arg-sm89-build-fill-kernel 0)))
+      (let ((kbytes (if (< *nvrm-sass-sm* 75)
+                        (nvrm-arg-sm61-build-fill-kernel 0)
+                        (nvrm-arg-sm89-build-fill-kernel 0))))
         (declare (type u32 kbytes))
         (host-nvrm-map-write-arg m (wrap 64 +nvrm-fill-off+) 0 kbytes))
       (host-nvrm-arg-clear)
-      (let ((kbytes (nvrm-arg-sm89-build-blit-kernel 0)))
+      (let ((kbytes (if (< *nvrm-sass-sm* 75)
+                        (nvrm-arg-sm61-build-blit-kernel 0)
+                        (nvrm-arg-sm89-build-blit-kernel 0))))
         (declare (type u32 kbytes))
         (host-nvrm-map-write-arg m (wrap 64 +nvrm-blit-off+) 0 kbytes))
       (host-nvrm-arg-clear)
-      (let ((kbytes (nvrm-arg-sm89-build-tri-kernel 0)))
+      (let ((kbytes (if (< *nvrm-sass-sm* 75)
+                        (nvrm-arg-sm61-build-tri-kernel 0)
+                        (nvrm-arg-sm89-build-tri-kernel 0))))
         (declare (type u32 kbytes))
         (host-nvrm-map-write-arg m (wrap 64 +nvrm-tri-off+) 0 kbytes)))
     (host-write-string "present: nvrm: device ")

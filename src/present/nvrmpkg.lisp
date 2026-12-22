@@ -8,7 +8,7 @@
     #:present-open #:present-close #:present-poll #:present-video-mode
     #:present-clear #:present-draw #:present-skip #:present-pair-summary
     #:present-frame #:present-frame-end #:present-flush
-    ;; direct Linux NVIDIA RM SM75/SM86/SM89 GPU compute & clear surface (nvrmframe.lisp + nvcommon.lisp)
+    ;; direct Linux NVIDIA RM channel and SM75+ GPU compute & clear surface (nvrmframe.lisp + nvcommon.lisp)
     #:present-nv-gpu #:present-nv-exec #:present-nv-sync
     #:present-nv-buf-map #:present-nv-kern-off #:present-nv-cb0-off
     #:present-nv-buf-off #:present-nv-buf-gpu #:present-nv-buf-cap
