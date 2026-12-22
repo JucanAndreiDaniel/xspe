@@ -41,7 +41,7 @@ xspe_eval_test(sm89_asm ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_asm.li
 xspe_eval_test(sm89_cost ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_cost.lisp)
 xspe_eval_test(sm89_emit ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_emit.lisp)
 xspe_eval_test(sm89_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvsm89.lisp ${nvsass_t}/sm89_grv.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm89_grv.lisp ${nvsass_t}/grvkern.lisp)
 
 # SM53 (Maxwell) encodings, semantics, guest warp/lane execution, assembler, and texture surface hooks
 xspe_eval_test(sm53_isa_standalone ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_isa_standalone.lisp)

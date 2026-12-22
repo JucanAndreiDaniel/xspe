@@ -830,7 +830,7 @@ builder in `tools/ctil/src/kernbase.lisp`, lower from the arch-neutral RVSDG cor
   GCN 5.1 / Vega GFX9 wave64 (`src/isa/rdna/model/gfx90c.lisp` `[VEGAISA]`, 2-word `'GFX9'` header,
   6-body-dword `PKT3_ACQUIRE_MEM` `[MESADEV]`, 4-VGPR / 8-SGPR `COMPUTE_PGM_RSRC1` granules, no
   `COMPUTE_PGM_RSRC3`, reusing `grvrdnapl.lisp`).
-* **`"d3dkmt_nv"` (`src/isel/grvsm89.lisp`):** raw Windows NVIDIA D3DKMT compute on SM89
+* **`"d3dkmt_nv"` (`src/isel/grvnv.lisp`):** raw Windows NVIDIA D3DKMT compute on SM89
   Ada SASS (`grvsm89-compile-static`).
 * **`"adreno"` (`src/isel/grvadreno.lisp`):** raw Qualcomm Adreno ir3 compute, compiled via SAT-proved ir3 tiles.
 * **`"i915"` (`src/isel/grvi915.lisp`):** raw Intel Gen9 EU SIMD16 compute, compiled via SAT-proved EU tiles.

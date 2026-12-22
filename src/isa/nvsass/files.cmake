@@ -80,7 +80,9 @@ foreach(_m ${xspe_nvsass_models})
             ${CMAKE_CURRENT_LIST_DIR}/sass128-asm.lisp
             ${CMAKE_CURRENT_LIST_DIR}/sass128-host.lisp)
         if(_m STREQUAL "sm89")
-            list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp)
+            list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp
+                ${CMAKE_CURRENT_LIST_DIR}/sasssch.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-emit.lisp
+                ${CMAKE_CURRENT_LIST_DIR}/sassseq.lisp)
         endif()
     endif()
     file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp _cm_line REGEX ":cost-model nvsass-sm[0-9]+")

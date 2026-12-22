@@ -2014,7 +2014,7 @@ static uint32_t g_nv_slot_luid_lo[CTIL_GPU_SLOTS_MAX];
 static int32_t g_nv_slot_luid_hi[CTIL_GPU_SLOTS_MAX];
 static struct nv_slot_dev g_nv_devs[CTIL_GPU_SLOTS_MAX];
 
-/* SM89 compute ALU calibration probe generated via src/isel/grvsm89.lisp:
+/* SM89 compute ALU calibration probe generated via src/isel/grvnv.lisp:
  * binding 0 = uint32_t dst[], param 0 = iters, param 1 = n_items, wg_size = 64. */
 static const uint32_t nv_sm89_probe[] = {
 	UINT32_C(0x534D3839), 18u, UINT32_C(0x00067A02), UINT32_C(0x00000000), UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00077A02), UINT32_C(0x00000100),

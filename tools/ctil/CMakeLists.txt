@@ -438,7 +438,10 @@ set(kernplan_sm89_rt
     ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sass128-state.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sass128-defsm.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm89-enc.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sm89-enc64.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sm89-enc64.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sasssch.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sm89-emit.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sassseq.lisp)
 set(kernplan_adreno_rt
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/model/a610.lisp
@@ -526,7 +529,8 @@ set(ctil_engine_lisp_kernplan
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
     ${kernplan_rdna_plans}
     ${kernplan_sm89_rt}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvsm89.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvalloc.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp
     ${kernplan_adreno_rt}
     ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp

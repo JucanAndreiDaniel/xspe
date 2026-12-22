@@ -24,7 +24,7 @@ CLEAN_TREE = {
     'src/isel/grvrdna.lisp': '(in-package :isel)\n',
     'src/isel/grvx64.lisp': '(in-package :isel)\n',
     'src/isel/rsxgrv.lisp': '(in-package :isel)\n',
-    'src/isel/grvsm89.lisp': '(in-package :isel)\n',
+    'src/isel/grvnv.lisp': '(in-package :isel)\n',
     'src/isel/ip2k.lisp': '(in-package :isel)\n',
     'src/isel/x86.lisp': '(in-package :isel)\n',
     'src/isel/x86vec.lisp': '(in-package :isel)\n',

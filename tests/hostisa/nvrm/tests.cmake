@@ -17,7 +17,7 @@ add_test(NAME nvrm_exec_hw
         -DCTIL_GEN_OPTS=@${xspe_ctil_optdir}/sm89_grv.rsp
         ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
-        "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM89};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvsm89.lisp;${nvrm_t}/exec_hw_gen.lisp"
+        "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM89};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp;${nvrm_t}/exec_hw_gen.lisp"
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM}" -DRUNNER=${nvrm_t}/exec_hw.lisp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_exec_hw -P ${nvrm_t}/exec_hw.cmake)
 set_tests_properties(nvrm_exec_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
@@ -27,7 +27,7 @@ xspe_eval_test(nvrm_present ${XSPE_CORE} ${XSPE_HOSTISA_NVRM}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
     ${nvrm_t}/present.lisp)
 xspe_eval_test(nvrm_present_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvsm89.lisp ${XSPE_HOSTISA_NVRM}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${XSPE_HOSTISA_NVRM}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
     ${nvrm_t}/present_grv.lisp)
 add_test(NAME nvrm_present_hw
@@ -42,7 +42,7 @@ add_test(NAME nvrm_present_grv_hw
         -DCTIL_OPTS=@${xspe_ctil_optdir}/nvrm_present_grv_hw.rsp
         -DCTIL_GEN_OPTS=@${xspe_ctil_optdir}/sm89_grv.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
-        "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM89};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvsm89.lisp;${nvrm_t}/present_grv_hw_gen.lisp"
+        "-DGEN_INPUT=${XSPE_CORE};${XSPE_NVSASS_SM89};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp;${nvrm_t}/present_grv_hw_gen.lisp"
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${XSPE_PRESENT_NVRM};${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp"
         -DRUNNER=${nvrm_t}/present_grv_hw.lisp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_present_grv_hw -P ${nvrm_t}/present_grv_hw.cmake)
