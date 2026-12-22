@@ -33,7 +33,7 @@ if(xspe_nds_arm9 STREQUAL "arm7tdmi" OR NOT arm7tdmi IN_LIST XSPE_A32_MODELS)
     message(FATAL_ERROR "XSPE_A32_MODELS=${xspe_nds_models}: the DS needs its ARM9's model first and arm7tdmi, its "
         "ARM7's, after it (-DXSPE_A32_MODELS=\"arm946e;arm7tdmi\")")
 endif()
-set(XSPE_MACHINE_MODES hle mle)
+set(XSPE_MACHINE_MODES hle mle lle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the ARM9's model
 list(GET XSPE_A32_MODELS 0 XSPE_MACHINE_CPU)
 set(XSPE_MACHINE_AREAS sys/nds/bios sys/nds/arm7)

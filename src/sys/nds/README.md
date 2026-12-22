@@ -12,6 +12,9 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 `src/nds` (`docs/refs.md`). Build with `-DXSPE_MACHINE=nds`; run
 `build-nds/kit.nds.arm946e.hle [--bios7 FILE] [--saves] IMAGE.nds`.
 
+The mode `lle` (`-DXSPE_MODE=lle`) has neither HLE: both CPUs start at their reset vectors in the user's own
+BIOSes and firmware, `kit.nds.arm946e.lle --bios9 FILE --bios7 FILE --firmware FILE`, with no card in the slot.
+
 ## Areas
 
 | Area | Files | What |
@@ -32,6 +35,7 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 | | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, its interrupts (the alarms, each minute, 1 to 16 Hz) and its date set, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
 | | `gpu.lisp`, `gpushow.lisp` | the display's glue: the board's calls to the 2D and 3D engines (src/isa/nds2d, src/isa/ndsgx), both screens to the presenter (gpushow.lisp is part of XSPE_MACHINE_MAIN) |
 | | `cpu.lisp`, `boot.lisp`, `main.lisp` | the CP15 hook (`arm-cp15-written`: the TCMs, the vectors, the wait for interrupt), the events the board's loop runs (a frame until line 192) and the run's summary, the direct boot, the program (options, frame hashes of the pixels, the state hash, `--watch ADDR`: the ARM9's writes to a word) |
+| | `coldboot.lisp` | the run's start: the direct boot, or in `lle` the user's BIOSes and firmware loaded and both CPUs at their reset vectors |
 | `sys/nds/bios` (service: `hle`, `mle`) | `bios7.lisp` | the ARM7 BIOS, for an ARM7 that runs its program: the IRQ stub and waits at its places (the handler at 0380FFFCh), its SWIs (WaitByLoop, IntrWait, VBlankIntrWait, Halt, CustomHalt, SoundBias, IsDebugger, GetCRC16 shared with the ARM9's; Div, CpuSet, CpuFastSet, Sqrt, BitUnPack and the decompressors are `sys/gbads/bios.lisp`'s) |
 | | `bios.lisp` | the ARM9 BIOS: its places and addresses for `sys/gbads/bios.lisp`'s IRQ stub and waits (the handler at the DTCM's end), the SWIs (GetCRC16, WaitByLoop, Halt, IntrWait, VBlankIntrWait, IsDebugger, CustomPost; Div, Sqrt, CpuSet, CpuFastSet, BitUnPack, LZ77, Huffman, RL and the diff filters are `sys/gbads/bios.lisp`'s, the GBA's too) |
 | `sys/nds/arm7` (HLE: `hle` only) | `pxi.lisp`, `sndtab.lisp`, `seq.lisp`, `sound.lisp`, `hooks.lisp` | the ARM7's services over the FIFO: the handshake, the firmware's flash, the RTC (the host's clock, UTC), touch, power, mic (silent), the save memory (`--saves`), the SDK's sound driver (its commands, alarms, the sequence player with its tracks, instruments, envelopes, sweeps and LFOs); wireless gets no answer |
@@ -60,7 +64,8 @@ The maintainer chose:
 
 - A sound capture unit's other sources (SNDCAPCNT bits 0-1: a channel's samples; the mixer's are taken), and
   channels 1 and 3 as the output in the mixer's place (SOUNDCNT bits 8-11).
-- The BIOS and firmware run (an LLE boot).
+- A card in `lle`: its start is encrypted (KEY1, then KEY2), so an IMAGE is refused there; the firmware file is not
+  written back.
 - In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
 - The ARM7's DMA from the card slot, and at a wireless interrupt or from the GBA slot (such a channel is said
   once and copies nothing: the ARM7 has none of the three yet), the RTC's 32 kHz output, the wireless.
@@ -80,12 +85,14 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle`, `mle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 
 <!-- options -->
 | Option | Default | |
 |---|---|---|
-| `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area |
+| `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area; `lle` runs it |
+| `--bios9 FILE` | none | `lle`: the DS's ARM9 BIOS (4 KiB), which the ARM9 starts in |
+| `--firmware FILE` | none | `lle`: the DS's firmware (256 KiB), which the ARM7's BIOS starts |
 | `--watch ADDR` | 0: none | say each write of the ARM9 to the word at ADDR: its width, value, frame and pc |
 | `--saves` | off: kept in memory for the run | the card's save memory in a file: `FS-ROOT/nds/<game code>.sav` |
 | `--frame-hashes` | off | say each frame's hash (its pixels, both screens) |

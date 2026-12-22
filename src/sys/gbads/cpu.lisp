@@ -161,9 +161,9 @@
   nil)
 
 (defun cpu-step ()
-  "the instructions at the pc, or the BIOS's code at a pc in its range"
+  "the instructions at the pc, or the BIOS's code at a pc in its range (in lle the BIOS is code as any other)"
   (let* ((c *cpu*) (pc (arm-pc c)))
-    (if (bios-pc-p pc)
+    (if (build-case (:services (bios-pc-p pc)) (t nil))
         (progn
           (setf (aref *cpu-trail* (wrap 4 *insns*)) pc)
           (setq *insns* (+ *insns* 1))

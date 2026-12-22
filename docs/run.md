@@ -123,7 +123,7 @@ two modes can be in one folder. The CMake target is always `kit`
 | N64 | `kit.n64.vr4300.hle` |
 | GameCube | `kit.gc.gekko.hle` |
 | 3DS | `kit.ctr.arm11.hle` |
-| DS | `kit.nds.arm946e.hle` (`kit.nds.arm946e.mle`) |
+| DS | `kit.nds.arm946e.hle` (`kit.nds.arm946e.mle`, `kit.nds.arm946e.lle`) |
 | GBA | `kit.gba.arm7tdmi.hle` |
 | Game Boy, Color | `kit.gb.gbsm83.hle`, `kit.gbc.gbsm83.hle` |
 | NES | `kit.nes.rp2a03.hle` |

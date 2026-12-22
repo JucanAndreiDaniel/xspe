@@ -121,6 +121,7 @@
   (let ((t0 (tcm-addr a)))
     (cond ((/= t0 0) (mem-rd width t0))
           ((= (ash a -24) 4) (io-read width a))
+          ((build-case (:services nil) (t (= (ash a -12) #xFFFF0))) (mem-rd width (+ +bios9-store+ (logand a #xFFF))))
           (t (let ((g (mem-addr a))) (if (= g 0) (slot-read width a 0) (mem-rd width g)))))))
 
 (defun peek (width a)

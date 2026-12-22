@@ -57,9 +57,8 @@
     (w8 (+ s #x66) 26))                  ; the year, from 2000
   nil)
 
-(defun board-boot ()
-  "the direct boot's state, the card loaded (card.lisp): memory, CP15, the registers, the ARM9 at its entry"
-  ;; the board's devices from their reset
+(defun devices-reset ()
+  "the board's devices from their reset"
   (setq *cycles* 0 *half* 0 *insns* 0 *frames* 0 *board-stop* 0 *frame-done* 0 *halted* 0 *swi-count* 0
         *irq-count* 0 *next-event* +ev-never+)
   (dotimes (i +ev-count+) (setf (aref *ev-at* i) +ev-never+))
@@ -71,6 +70,11 @@
   (dotimes (b 9) (setf (aref *vramcnt* b) 0))
   (vram-remap)
   (lcd-reset)
+  nil)
+
+(defun direct-boot ()
+  "the direct boot's state, the card loaded (card.lisp): memory, CP15, the registers, the ARM9 at its entry"
+  (devices-reset)
   ;; what the firmware leaves in main memory
   (guest-move (main-at #x027FFE00) +card-base+ #x170)
   (w32 #x027FF800 *chip-id*) (w32 #x027FF804 *chip-id*)

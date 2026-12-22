@@ -46,7 +46,8 @@ endif()
 # SDK's module parameters, so its ARM7 program runs: the ARM9 sends a word over the IPC FIFO and the ARM7 answers it
 # plus 1, reads the RTC's date (2026-01-01, a Thursday: --deterministic) and the firmware flash's JEDEC ID over SPI,
 # says a line on the debug port and sends both; the ARM9 says the three words, then the ARM7 turns the power off.
-if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
+# (hle and mle: lle takes no card image yet)
+if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
     find_program(XSPE_LLVM_MC llvm-mc)
     find_program(XSPE_LLVM_OBJCOPY llvm-objcopy)
     if(NOT XSPE_LLVM_MC OR NOT XSPE_LLVM_OBJCOPY)
@@ -140,4 +141,26 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
         set_tests_properties(nds_gba_slot PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "peek 02300000 00000000\npeek 02300004 FE09FE08\npeek 02300008 00000009\npeek 0230000C FFFFFFFF\npeek 02300010 FFFFFFFF\npeek 02300014 00000000\npeek 02300018 FE09FE08\npeek 0230001C 600D600D")
     endif()
+endif()
+# lle: both CPUs from their reset vectors in two BIOSes of our own, with a firmware of our own (bios9.s, bios7.s,
+# firm.s; mkcold.cmake): their SVC vectors, the BIOSes read as data, the ARM7's closed to code outside it, the
+# flash over SPI (bios9.s's and bios7.s's headers say what each word is). nds_cold_boot_none: without the images the
+# run is refused and says which it needs
+if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND NOT XSPE_SERVICES)
+    find_program(XSPE_LLVM_MC llvm-mc)
+    find_program(XSPE_LLVM_OBJCOPY llvm-objcopy)
+    if(NOT XSPE_LLVM_MC OR NOT XSPE_LLVM_OBJCOPY)
+        message(STATUS "nds_cold_boot: not registered, it needs llvm-mc and llvm-objcopy")
+    else()
+        set(nds_out ${CMAKE_CURRENT_BINARY_DIR}/nds)
+        add_test(NAME nds_cold_images COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY}
+            -DSRC=${nds_t} -DOUT=${nds_out} -P ${nds_t}/mkcold.cmake)
+        set_tests_properties(nds_cold_images PROPERTIES FIXTURES_SETUP nds_cold_images)
+        add_test(NAME nds_cold_boot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 5
+            --bios9 ${nds_out}/bios9.bin --bios7 ${nds_out}/bios7.bin --firmware ${nds_out}/firm.bin --peek 0x02000000)
+        set_tests_properties(nds_cold_boot PROPERTIES FIXTURES_REQUIRED nds_cold_images
+            PASS_REGULAR_EXPRESSION "peek 02000000 45505358\npeek 02000004 00000072\npeek 02000008 FFFFFFFF\npeek 0200000C 600D600D\npeek 02000010 00000042\npeek 02000014 B1059B10\npeek 02000018 00000000\npeek 0200001C 600D600D")
+    endif()
+    add_test(NAME nds_cold_boot_none COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --frames 1)
+    set_tests_properties(nds_cold_boot_none PROPERTIES PASS_REGULAR_EXPRESSION "ARM9 BIOS: give the image of it \\(--bios9 FILE")
 endif()

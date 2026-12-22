@@ -359,7 +359,7 @@
                            (setq *card-hash* h))
                          0)))))))))
 
-(defun board-load-say ()
+(defun card-load-say ()
   "the card's lines: its title and code, its programs, its tables"
   (say 1 "card: '" (text +card-base+ (cstr-len +card-base+ 12)) "' [" (text (+ +card-base+ 12) 4) "] v"
        (udec (mem-read 8 (+ +card-base+ #x1E))) ", " (udec (ash *card-size* -10)) " KiB, chip ID " (hex *chip-id* 8))
@@ -391,9 +391,13 @@
 (defparameter *auxspidata* #xFF)
 (defparameter *card-commands* 0)
 
+(defmacro card-cpu ()
+  "the CPU that has the slot: with an ARM7 that runs its program, as EXMEMCNT's bit 11 says"
+  '(if (and (= *arm7-lle* 1) (logbitp 11 *exmemcnt*)) 1 0))
+
 (defun card-done ()
   (setq *romctrl* (logand *romctrl* (lognot #x80800000)) *card-left* 0)
-  (when (logbitp 14 *auxspicnt*) (board-irq-raise +irq-card-done+))
+  (when (logbitp 14 *auxspicnt*) (board-irq-raise-cpu (card-cpu) +irq-card-done+))
   nil)
 
 (defun card-romctrl-write (v)
@@ -414,7 +418,7 @@
       (if (= bytes 0)
           (card-done)
           (progn (setq *romctrl* (logior *romctrl* #x00800000))
-                 (dma-trigger +dma-card+)))))
+                 (when (= (card-cpu) 0) (dma-trigger +dma-card+))))))
   nil)
 
 (defun card-data-read ()

@@ -5,8 +5,9 @@
 ;;;; its own map (GBATEK "DS Memory Map" *(unverified)*, [MELONDS]
 ;;;; src/NDS.cpp's ARM7Read and ARM7Write):
 ;;;;
-;;;;   00000000h  its BIOS, 16 KiB: no image is read (the HLE BIOS7 is not
-;;;;              code), its data reads 0
+;;;;   00000000h  its BIOS, 16 KiB: in lle the user's image (coldboot.lisp),
+;;;;              read by its own code; else no image (the HLE BIOS7 is
+;;;;              not code), its data reads 0
 ;;;;   02000000h  main memory, 4 MiB, mirrored to 02FFFFFFh (the ARM9's)
 ;;;;   03000000h  the shared work RAM as WRAMCNT gives the ARM7 its share: none
 ;;;;              (0: its own work RAM there instead), the first 16 KiB (1), the
@@ -40,12 +41,20 @@
              (t (+ +wram-base+ (logand a #x7FFF))))))
     (t 0)))
 
+(defun bios7-read (width a)
+  "lle: the ARM7's BIOS, which only code in it reads; below BIOSPROT only code below it ([MELONDS]'s ARM7Read8)"
+  (declare (type u8 width) (type u32 a))
+  (let ((pc (arm-pc *arm7*)))
+    (if (or (>= pc #x4000) (and (< a *biosprot*) (>= pc *biosprot*)))
+        (case width (8 #xFF) (16 #xFFFF) (t #xFFFFFFFF))
+        (mem-rd width (+ +bios7-store+ a)))))
+
 (defun bus7-read (width a)
   "WIDTH (8, 16, 32) bits at A as the ARM7 reads them, A aligned to the width"
   (declare (type u8 width) (type u32 a))
-  (if (= (ash a -24) 4)
-      (io7-read width a)
-      (let ((g (mem7-addr a))) (if (= g 0) (slot-read width a 1) (mem-rd width g)))))
+  (cond ((= (ash a -24) 4) (io7-read width a))
+        ((build-case (:services nil) (t (< a #x4000))) (bios7-read width a))
+        (t (let ((g (mem7-addr a))) (if (= g 0) (slot-read width a 1) (mem-rd width g))))))
 
 (defun bus7-write (width a v)
   "WIDTH bits of V at A as the ARM7 writes them"

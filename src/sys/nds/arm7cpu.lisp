@@ -47,7 +47,7 @@
   "one instruction of the ARM7, or its BIOS's code at a pc below 4000h"
   (let* ((c *arm7*) (pc (arm-pc c)))
     (setq *arm7-insns* (+ *arm7-insns* 1))
-    (if (< pc #x4000)
+    (if (build-case (:services (< pc #x4000)) (t nil))
         (unless (bios7-call pc)
           (say 0 "nds: the ARM7 is in its BIOS at " (hex pc 8) " (lr " (hex (gr7 14) 8) "), which runs no code there")
           (setq *board-stop* 3))

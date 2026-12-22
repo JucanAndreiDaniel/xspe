@@ -14,6 +14,8 @@
 ;;;;   138h RTC        the RTC chip's serial port (rtc.lisp)
 ;;;;   180h-188h       the IPC port's ARM7 side (ipc.lisp), 04100000h its
 ;;;;                   receive FIFO
+;;;;   1A0h-1AFh, 04100010h  the card slot (card.lisp), while EXMEMCNT (204h,
+;;;;                   read only here) gives it to the ARM7: bit 11
 ;;;;   1C0h SPICNT, 1C2h SPIDATA  the SPI bus (spi.lisp)
 ;;;;   208h IME, 210h IE, 214h IF  its own (the board's second CPU's: the
 ;;;;                   running CPU's *IME*, *IE*, *IF*)
@@ -53,6 +55,11 @@
     (if (= what 0) (say 2 "arm7 io: read " (hex a 8)) (say 2 "arm7 io: write " (hex a 8))))
   nil)
 
+(defun card-reg-p (off)
+  "the card slot's registers (card.lisp), the ARM7's while EXMEMCNT's bit 11 gives it the slot"
+  (declare (type u32 off))
+  (and (>= off #x1A0) (< off #x1B0)))
+
 (defun read7-16 (off)
   "the ARM7's halfword register at OFF (even)"
   (declare (type u32 off))
@@ -70,6 +77,8 @@
         ((= off #x1C0) (spicnt-read))
         ((= off #x1C2) (spidata-read))
         ((or (= off #x186) (= off #x20A) (= off #x306)) 0)
+        ((card-reg-p off) (if (logbitp 11 *exmemcnt*) (read16 off) 0))
+        ((= off #x204) *exmemcnt*)
         ((= off #x208) *ime*)
         ((= off #x210) (logand *ie* #xFFFF))
         ((= off #x212) (ash *ie* -16))
@@ -104,6 +113,8 @@
           ((= off #x1C0) (spicnt-write (merged (logand *spicnt* #xCF03))))
           ((= off #x1C2) (when (/= (logand mask #xFF) 0) (spidata-write (logand v #xFF))))
           ((or (= off #x186) (= off #x20A) (= off #x306)) nil)
+          ((card-reg-p off) (when (logbitp 11 *exmemcnt*) (write16 off v mask)))
+          ((= off #x204) nil)
           ((= off #x208) (setq *ime* (logand (merged *ime*) 1)))
           ((= off #x210) (setq *ie* (logior (logand *ie* #xFFFF0000) (merged (logand *ie* #xFFFF)))))
           ((= off #x212) (setq *ie* (logior (logand *ie* #xFFFF) (ash (merged (ash *ie* -16)) 16))))
@@ -123,6 +134,7 @@
   (declare (type u8 width) (type u32 a))
   (let ((off (logand a #xFFFFFF)))
     (cond ((= off #x100000) (ipc2-recv 1))
+          ((= off #x100010) (if (logbitp 11 *exmemcnt*) (card-data-read) 0))
           ((>= off #x800000) 0)                   ; the Wi-Fi registers and RAM: not described, 0
           ((and (>= off #x400) (< off #x520)) (spu-read width a))
           ((>= off #x2000) (io7-unknown 0 a) 0)
@@ -139,10 +151,10 @@
           ((and (>= off #x400) (< off #x520)) (spu-write width a v))
           ((>= off #x2000) (io7-unknown 1 a))
           ((= width 32)
-           (if (= off #x188)
-               (ipc2-send 1 v)
-               (progn (write7-16 off (ldb (byte 16 0) v) #xFFFF)
-                      (write7-16 (+ off 2) (ldb (byte 16 16) v) #xFFFF))))
+           (cond ((= off #x188) (ipc2-send 1 v))
+                 ((= off #x1A4) (when (logbitp 11 *exmemcnt*) (card-romctrl-write v)))
+                 (t (write7-16 off (ldb (byte 16 0) v) #xFFFF)
+                    (write7-16 (+ off 2) (ldb (byte 16 16) v) #xFFFF))))
           ((= width 16) (write7-16 off (ldb (byte 16 0) v) #xFFFF))
           (t (let ((sh (* 8 (logand off 1))))
                (write7-16 (logand off #xFFFFFE) (ash (logand v #xFF) sh) (ash #xFF sh))))))

@@ -56,6 +56,8 @@
 (defconstant +save-store+ #x10300000)       ; the card's save memory, at most 1 MiB (arm7/pxi.lisp)
 (defconstant +save-max+ #x100000)
 (defconstant +debug-store+ #x10400000)      ; the lines no$gba's debug port gathers, 4 KiB a CPU (io.lisp)
+(defconstant +bios9-store+ #x10402000)      ; lle: the ARM9's BIOS, 4 KiB, and the ARM7's, 16 KiB (coldboot.lisp)
+(defconstant +bios7-store+ #x10404000)
 (defconstant +card-base+ #x20000000)        ; the card image
 (defconstant +card-max+ #x20000000)         ; 512 MiB, the largest card *(unverified)*
 
