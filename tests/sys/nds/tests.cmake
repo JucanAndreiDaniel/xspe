@@ -166,12 +166,22 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND NOT XSPE_SERVICES)
             --bios9 ${nds_out}/bios9.bin --bios7 ${nds_out}/bios7.bin --firmware ${nds_out}/firm.bin --peek 0x02000000)
         set_tests_properties(nds_cold_boot PROPERTIES FIXTURES_REQUIRED nds_cold_images
             PASS_REGULAR_EXPRESSION "peek 02000000 45505358\npeek 02000004 00000072\npeek 02000008 FFFFFFFF\npeek 0200000C 600D600D\npeek 02000010 00000042\npeek 02000014 B1059B10\npeek 02000018 00000000\npeek 0200001C 600D600D")
-        # nds_cold_touch: the pen down (touch.pad): the samples that firm.s's calibration maps back to its pixel
-        add_test(NAME nds_cold_touch COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
-            --frames 5 --bios9 ${nds_out}/bios9.bin --bios7 ${nds_out}/bios7.bin --firmware ${nds_out}/firm.bin
-            --pad-script ${nds_t}/touch.pad --peek 0x02000040)
-        set_tests_properties(nds_cold_touch PROPERTIES FIXTURES_REQUIRED nds_cold_images
-            PASS_REGULAR_EXPRESSION "peek 02000040 000004D8\npeek 02000044 00000A3E")
+        # nds_cold_touch*: the pen down (touch.pad): the samples that the calibration in the firmware's user settings
+        # maps back to its pixel: the older copy's when the newer has a broken CRC, the second's when the first is
+        # erased, and 16 times the pixel, said, with no right CRC (mkcold.cmake)
+        foreach(t "|firm|peek 02000040 000004D8\npeek 02000044 00000A3E"
+                  "_second|firm2|peek 02000040 000004D8\npeek 02000044 00000A3E"
+                  "_none|firm0|hold no touch calibration.*peek 02000040 000004C0\npeek 02000044 00000730")
+            string(REPLACE "|" ";" t "${t}")
+            list(GET t 0 name)
+            list(GET t 1 firm)
+            list(GET t 2 says)
+            add_test(NAME nds_cold_touch${name} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+                --deterministic --frames 5 --bios9 ${nds_out}/bios9.bin --bios7 ${nds_out}/bios7.bin
+                --firmware ${nds_out}/${firm}.bin --pad-script ${nds_t}/touch.pad --peek 0x02000040)
+            set_tests_properties(nds_cold_touch${name} PROPERTIES FIXTURES_REQUIRED nds_cold_images
+                PASS_REGULAR_EXPRESSION "${says}")
+        endforeach()
         # nds_cold_boot_no_*: each other thing the run refuses, by its name: no ARM7 BIOS, no firmware, a file of
         # another size (the ARM7 BIOS given as the ARM9's), a card image
         function(nds_refused name says)

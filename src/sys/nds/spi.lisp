@@ -95,18 +95,29 @@
            (setq *spi-data* #xFF))))
   nil)
 
+(defun settings-whole (s)
+  "the copy of the user settings at S has the CRC its 72h says"
+  (declare (type u32 s))
+  (= (crc16 #xFFFF s #x70) (mem-read 16 (+ s #x72) :le)))
+
 (defun calibrated (px k)
   "lle: the sample of pixel PX on axis K (0 X, 1 Y) that the calibration in the user's firmware maps back to it: its
-   user settings (the flash's 20h, x 8; the newer of two copies by the count at 70h) hold two points at 58h, each a
-   sample and a pixel counted from 1 (GBATEK \"DS Firmware User Settings\" *(unverified)*); with no two points, PX x 16"
+   user settings (the flash's 20h, x 8; of two copies with a right CRC the newer by the count at 70h) hold two points
+   at 58h, each a sample and a pixel counted from 1 (GBATEK \"DS Firmware User Settings\" *(unverified)*); with no
+   whole copy, or no two points in it, PX x 16, said once"
   (declare (type u32 px k))
-  (let* ((s (+ +flash-store+ (logand (* 8 (mem-read 16 (+ +flash-store+ #x20) :le)) (- +flash-size+ #x200))))
-         (s (if (= (logand (+ (mem-read 8 (+ s #x70)) 1) #x7F) (mem-read 8 (+ s #x170))) (+ s #x100) s))
+  (let* ((s0 (+ +flash-store+ (logand (* 8 (mem-read 16 (+ +flash-store+ #x20) :le)) (- +flash-size+ #x200))))
+         (s1 (+ s0 #x100)) (ok0 (settings-whole s0)) (ok1 (settings-whole s1))
+         (s (if (and ok1 (or (not ok0) (= (logand (+ (mem-read 8 (+ s0 #x70)) 1) #x7F) (mem-read 8 (+ s1 #x70))))) s1 s0))
          (adc1 (mem-read 16 (+ s #x58 (* 2 k)) :le)) (adc2 (mem-read 16 (+ s #x5E (* 2 k)) :le))
          (px1 (mem-read 8 (+ s #x5C k))) (px2 (mem-read 8 (+ s #x62 k))))
-    (declare (type u32 s) (type s32 adc1 adc2 px1 px2))
-    (if (or (<= px2 px1) (<= adc2 adc1))
-        (ash px 4)
+    (declare (type u32 s0 s1 s) (type s32 adc1 adc2 px1 px2))
+    (if (or (not (or ok0 ok1)) (<= px2 px1) (<= adc2 adc1))
+        (progn
+          (when (once 57)
+            (say 0 "nds: the firmware's user settings hold no touch calibration (no copy with a right CRC, or no two"
+                 " points): a pixel's sample is 16 times its number"))
+          (ash px 4))
         ;; the middle of the pixel
         (let ((v (+ adc1 (floor (* (+ (* 2 (- (+ px 1) px1)) 1) (- adc2 adc1)) (* 2 (- px2 px1))))))
           (declare (type s32 v))
