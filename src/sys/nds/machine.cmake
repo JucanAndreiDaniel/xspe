@@ -4,11 +4,11 @@
 # interprets), every access of it through the DS's memory map (the
 # a32-bus switch, src/isa/a32/bus.lisp, src/sys/nds/bus.lisp). The machine's own area (src/sys/nds: the card
 # image's loader, the board: memory, VRAM banks, I/O, DMA, timers, the divider and the square root, the IPC
-# FIFO, the card slot, the LCD's timing; the direct boot; the run loop) depends on no HLE. Its HLE is two areas
-# (docs/design.md, "Build switches"), in the build with the hle switch on (XSPE_MODE=hle, the default and only
-# mode now): sys/nds/bios, the ARM9 BIOS's calls and its interrupt vector, and sys/nds/arm7, the ARM7's
-# answers over the IPC FIFO (the firmware, the clock, the touch screen, the power chip, the microphone, the save
-# memory, the sound driver). As [SCARLETNX-NDS] has it, no ARM7 runs: its program is loaded and kept, not run.
+# FIFO, the card slot, the LCD's timing; the direct boot; the run loop) depends on neither of its two other areas
+# (docs/design.md, "Build switches"): sys/nds/bios, both BIOSes' calls and interrupt vectors, a system service (the
+# services switch: XSPE_MODE=hle and mle), and sys/nds/arm7, an SDK card's ARM7 program answered over the IPC FIFO
+# in its place (the firmware, the clock, the touch screen, the power chip, the microphone, the save memory, the
+# sound driver; the hle switch: XSPE_MODE=hle, the default). In mle every card's own ARM7 program runs.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo DS")
 set(XSPE_MACHINE_MAKER "Nintendo")
@@ -33,11 +33,12 @@ if(xspe_nds_arm9 STREQUAL "arm7tdmi" OR NOT arm7tdmi IN_LIST XSPE_A32_MODELS)
     message(FATAL_ERROR "XSPE_A32_MODELS=${xspe_nds_models}: the DS needs its ARM9's model first and arm7tdmi, its "
         "ARM7's, after it (-DXSPE_A32_MODELS=\"arm946e;arm7tdmi\")")
 endif()
-set(XSPE_MACHINE_MODES hle)
+set(XSPE_MACHINE_MODES hle mle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the ARM9's model
 list(GET XSPE_A32_MODELS 0 XSPE_MACHINE_CPU)
 set(XSPE_MACHINE_AREAS sys/nds/bios sys/nds/arm7)
-set(XSPE_MACHINE_HLE_AREAS sys/nds/bios sys/nds/arm7)
+set(XSPE_MACHINE_SERVICE_AREAS sys/nds/bios)
+set(XSPE_MACHINE_HLE_AREAS sys/nds/arm7)
 set(XSPE_MACHINE_ABI aapcs32)
 # the binary only: the entry
 # the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through

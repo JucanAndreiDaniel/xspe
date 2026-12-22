@@ -7,7 +7,8 @@ recompiled to x86-64 by default, the pair a32x86, a block at a time on the inter
 firmware leaves it in (a direct boot). The ARM7 (an ARM7TDMI, the model `arm7tdmi`, the build's second: `XSPE_A32_MODELS`
 is `arm946e arm7tdmi`) runs the card's own program when the card has no SDK's module parameters
 (homebrew: calico's or libnds' ARM7 program, beside the ARM9 as the PS2's IOP beside its EE);
-an SDK's card has its ARM7 side answered by an HLE. A port of [SCARLETNX-NDS]'s
+an SDK's card has its ARM7 side answered by an HLE in the mode `hle`, and its own ARM7 program
+run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 `src/nds` (`docs/refs.md`). Build with `-DXSPE_MACHINE=nds`; run
 `build-nds/kit.nds.arm946e.hle [--bios7 FILE] [--saves] IMAGE.nds`.
 
@@ -30,12 +31,12 @@ an SDK's card has its ARM7 side answered by an HLE. A port of [SCARLETNX-NDS]'s
 | | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
 | | `gpu.lisp`, `gpushow.lisp` | the display's glue: the board's calls to the 2D and 3D engines (src/isa/nds2d, src/isa/ndsgx), both screens to the presenter (gpushow.lisp is part of XSPE_MACHINE_MAIN) |
 | | `cpu.lisp`, `boot.lisp`, `main.lisp` | the CP15 hook (`arm-cp15-written`: the TCMs, the vectors, the wait for interrupt), the events the board's loop runs (a frame until line 192) and the run's summary, the direct boot, the program (options, frame hashes of the pixels, the state hash, `--watch ADDR`: the ARM9's writes to a word) |
-| `sys/nds/bios` (HLE) | `bios7.lisp` | the ARM7 BIOS, for an ARM7 that runs its program: the IRQ stub and waits at its places (the handler at 0380FFFCh), its SWIs (WaitByLoop, IntrWait, VBlankIntrWait, Halt, CustomHalt, SoundBias, IsDebugger, GetCRC16 shared with the ARM9's; Div, CpuSet, CpuFastSet, Sqrt, BitUnPack and the decompressors are `sys/gbads/bios.lisp`'s) |
+| `sys/nds/bios` (service: `hle`, `mle`) | `bios7.lisp` | the ARM7 BIOS, for an ARM7 that runs its program: the IRQ stub and waits at its places (the handler at 0380FFFCh), its SWIs (WaitByLoop, IntrWait, VBlankIntrWait, Halt, CustomHalt, SoundBias, IsDebugger, GetCRC16 shared with the ARM9's; Div, CpuSet, CpuFastSet, Sqrt, BitUnPack and the decompressors are `sys/gbads/bios.lisp`'s) |
 | | `bios.lisp` | the ARM9 BIOS: its places and addresses for `sys/gbads/bios.lisp`'s IRQ stub and waits (the handler at the DTCM's end), the SWIs (GetCRC16, WaitByLoop, Halt, IntrWait, VBlankIntrWait, IsDebugger, CustomPost; Div, Sqrt, CpuSet, CpuFastSet, BitUnPack, LZ77, Huffman, RL and the diff filters are `sys/gbads/bios.lisp`'s, the GBA's too) |
-| `sys/nds/arm7` (HLE) | `pxi.lisp`, `sndtab.lisp`, `seq.lisp`, `sound.lisp`, `hooks.lisp` | the ARM7's services over the FIFO: the handshake, the firmware's flash, the RTC (the host's clock, UTC), touch, power, mic (silent), the save memory (`--saves`), the SDK's sound driver (its commands, alarms, the sequence player with its tracks, instruments, envelopes, sweeps and LFOs); wireless gets no answer |
+| `sys/nds/arm7` (HLE: `hle` only) | `pxi.lisp`, `sndtab.lisp`, `seq.lisp`, `sound.lisp`, `hooks.lisp` | the ARM7's services over the FIFO: the handshake, the firmware's flash, the RTC (the host's clock, UTC), touch, power, mic (silent), the save memory (`--saves`), the SDK's sound driver (its commands, alarms, the sequence player with its tracks, instruments, envelopes, sweeps and LFOs); wireless gets no answer |
 
 The machine calls the HLE only through the hooks `sys/gbads/board.lisp` and `sched.lisp` declare (`bios-call`,
-`arm7-send`, ...): without the hle mode they say what is missing, once.
+`arm7-send`, ...): in a build without an area they say what is missing, once.
 
 ## Choices
 
@@ -57,7 +58,8 @@ The maintainer chose:
 ## Not described yet
 
 - The sound capture units (they keep their registers, capture nothing).
-- The BIOS and firmware run (an LLE boot); the SDK's ARM7 program run (its side is the HLE's).
+- The BIOS and firmware run (an LLE boot).
+- In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
 - The ARM7's DMA 4-7 (their registers are kept; a channel started is said once and copies nothing), the
   RTC's alarm interrupts, a date or time the program writes to the RTC (the clock stays the host's), the
   wireless.
@@ -77,7 +79,7 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle` (the first is the default; `-DXSPE_MODE`).
 
 <!-- options -->
 | Option | Default | |

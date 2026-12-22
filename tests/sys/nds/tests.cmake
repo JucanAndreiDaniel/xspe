@@ -26,13 +26,18 @@ xspe_lower_test(nds_gpu_board ${nds_gpu_board})
 if(XSPE_MACHINE STREQUAL "nds")
     set(nds_boot ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/boot.lisp)
-    xspe_eval_test(nds_boot ${nds_boot} ${nds_t}/runboot.lisp)
-    xspe_lower_test(nds_boot ${nds_boot})
+    # its IPC half is the HLE ARM7's answer, so the hle mode's alone
+    if(XSPE_HLE)
+        xspe_eval_test(nds_boot ${nds_boot} ${nds_t}/runboot.lisp)
+        xspe_lower_test(nds_boot ${nds_boot})
+    endif()
     # The HLE ARM7 on requests of its own (arm7.lisp): the sound commands' numbering by SDK build, power request 61h.
-    set(nds_arm7 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
-        ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/arm7.lisp)
-    xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
-    xspe_lower_test(nds_arm7 ${nds_arm7})
+    if(XSPE_HLE)
+        set(nds_arm7 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+            ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/arm7.lisp)
+        xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
+        xspe_lower_test(nds_arm7 ${nds_arm7})
+    endif()
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)
@@ -55,6 +60,18 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
             --frames 60 ${nds_out}/arm7.nds)
         set_tests_properties(nds_arm7_card PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "card: 'XSPEARM7TEST' .*its own ARM7 program.*\nnds: arm7 debug: arm7: done\nnds: debug: arm9: ipc 00001235 rtc 04010126 jedec 00124020\nnds: the ARM7 turned the power off .*run: the program ended\n.*run: ARM7 instructions [0-9]+, its registers not described 0,")
+        # nds_sdk_card: the same programs behind an SDK's module parameters (sdk.nds). hle answers in the ARM7's
+        # place and runs none of its instructions; mle has no HLE ARM7 and runs the card's, with the same lines
+        add_test(NAME nds_sdk_card COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --log 1 --frames 60 ${nds_out}/sdk.nds)
+        if(XSPE_HLE)
+            set(nds_sdk_lines "SDK 04000000.*loaded; not run, the HLE ARM7 answers in its place")
+            set_tests_properties(nds_sdk_card PROPERTIES FAIL_REGULAR_EXPRESSION "run: ARM7 instructions")
+        else()
+            set(nds_sdk_lines "SDK 04000000.*run: this build has no HLE ARM7.*\nnds: debug: arm9: ipc 00001235 rtc 04010126 jedec 00124020\nnds: the ARM7 turned the power off")
+        endif()
+        set_tests_properties(nds_sdk_card PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "${nds_sdk_lines}")
         # nds_rec: rec.nds (rec9.s, rec7.s), the ARM9's code the recompiler runs a block at a time (rec9.s's
         # header lists what it checks); nds_rec_same (a build whose ARM9 is recompiled): both cards run
         # interpreted and recompiled, the same lines and state hash (tests/sys/gba/same.cmake)

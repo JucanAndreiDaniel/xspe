@@ -79,3 +79,10 @@ t_rtc:  .asciz  " rtc "
 t_jedec: .asciz " jedec "
         .balign 4
         .ltorg
+        .ifdef  SDK
+@ nds_sdk_card's: the module parameters the loader looks for (card.lisp, MODULE-PARAMS), all zero (no autoload
+@ blocks, not compressed) but the version, then the two words that mark them
+        .word   0, 0, 0, 0, 0, 0
+        .word   0x04000000
+        .word   0xDEC00621, 0x2106C0DE
+        .endif

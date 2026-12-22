@@ -3,7 +3,7 @@
 # (ARMv5TE) and card7.s (ARMv4T), llvm-objcopy takes each text section as its program, and card.s puts them behind
 # a DS card header. The header's CRC-16 (the BIOS's, polynomial A001h reflected, from FFFFh) covers its first 15Eh
 # bytes: card.s is assembled once with CRC 0, the CRC worked out here, then again with it.
-# -DMC= -DOBJCOPY= -DSRC= -DOUT=: OUT/arm7.nds, and nds_rec's OUT/rec.nds (rec9.s, rec7.s) and the window tests'
+# -DMC= -DOBJCOPY= -DSRC= -DOUT=: OUT/arm7.nds, nds_sdk_card's OUT/sdk.nds, and nds_rec's OUT/rec.nds (rec9.s, rec7.s) and the window tests'
 # OUT/show.nds (show9.s, rec7.s) the same way.
 cmake_minimum_required(VERSION 3.28)
 function(run)
@@ -21,7 +21,7 @@ function(card_of name arm9 arm7 defs)
         list(GET p 0 src)
         list(GET p 1 bin)
         list(GET p 2 arch)
-        run(${MC} --triple=${arch}-none-eabi -filetype=obj -o ${OUT}/${bin}.o ${SRC}/${src}.s)
+        run(${MC} --triple=${arch}-none-eabi -filetype=obj ${defs} -o ${OUT}/${bin}.o ${SRC}/${src}.s)
         run(${OBJCOPY} -O binary --only-section=.text ${OUT}/${bin}.o ${OUT}/${bin}.bin)
     endforeach()
     function(card crc)
@@ -48,6 +48,8 @@ function(card_of name arm9 arm7 defs)
     card(${crc})
 endfunction()
 card_of(arm7 card9 card7 "")
+# the same programs, the ARM9's with an SDK's module parameters: which ARM7 a mode runs (nds_sdk_card)
+card_of(sdk card9 card7 --defsym=SDK=1)
 card_of(rec rec9 rec7 --defsym=REC=1)
 # the window tests' card (tests/window/screens.cmake): a picture on each screen, show9.s; rec7.s's ARM7 waits
 card_of(show show9 rec7 --defsym=SHOW=1)
