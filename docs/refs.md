@@ -496,7 +496,25 @@ they belong to.
   SEND_SIGNALING_PCAS_B `0x02BC` with INVALIDATE and SCHEDULE, no
   PCAS2_B) and `classes/compute/clc3c0qmd.h` (SHA-256
   `761286640c931b8cea41e414dc8be5170bc60c50294b2b7b46ec1ed6c3db482b`,
-  version 2.2, which has the same bits for each field xspe writes).
+  version 2.2, which has the same bits for each field xspe writes). For
+  Pascal (`src/hostisa/nvrm/qmd1.lisp`):
+  `classes/compute/clc0c0qmd.h` (SHA-256
+  `babcdf57e09043bc5769ad7e8068c97f163a3b9087b169e749ca218d129502e2`,
+  `NVC0C0_QMDV02_01_`, the launch descriptor version 2.1 of
+  PASCAL_COMPUTE_A `0xC0C0`: the field bit ranges of the DEFNVRM-QMD :v21
+  layout; a GTX 1050 refuses the same file's version 1.7) and `classes/compute/clc1c0qmd.h` (SHA-256
+  `e271812ed966abe84056512d32973633ceaa876e6acdfa7bb8080c4b058073e7`,
+  the same v2.01 fields for PASCAL_COMPUTE_B `0xC1C0`);
+  `classes/compute/clc0c0.h` (SHA-256
+  `82d0f76e863236379d5cfb9ae8fafc37cb73b0059fdebb4afb3b18d40b88b319`,
+  `PASCAL_COMPUTE_A`) and `clc1c0.h` (SHA-256
+  `0d234edd90843da39448178e0613508a9832ac50bb70c16138d9d171e65fa3f2`,
+  `PASCAL_COMPUTE_B`): SEND_PCAS_A `0x02B4`, SEND_SIGNALING_PCAS_B
+  `0x02BC` (no PCAS2), SET_SPA_VERSION `0x0310` and
+  SET_PROGRAM_REGION_A/B `0x1608`/`0x160C`; `classes/host/clc06f.h`
+  (SHA-256
+  `cea2a527393a1f0bfbca2078ae6ce3d6bf4aa9e6477593df1f1c94432fa7c45f`,
+  PASCAL_CHANNEL_GPFIFO_A `0xC06F` and its 8-byte GPFIFO entry).
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
   OE4T keeps it, https://github.com/OE4T/linux-nvgpu, commit
   `7fbefcbf4b39643ab414454e6e4154865b333757` (tag `l4t/l4t-r32.7.6`,
@@ -981,11 +999,25 @@ they belong to.
   - `src/common/sdk/nvidia/inc/class/clc5c0.h` (SHA-256
     `7796e011aee08a186d18ca57433e1d3cde47d954b53efd77c203134521abcd82`:
     TURING_COMPUTE_A `0xC5C0`)
+  - `src/common/sdk/nvidia/inc/class/clc06f.h`:
+    PASCAL_CHANNEL_GPFIFO_A `0xC06F`
+  - `src/common/sdk/nvidia/inc/class/clc0c0.h` and `clc1c0.h`:
+    PASCAL_COMPUTE_A `0xC0C0` and PASCAL_COMPUTE_B `0xC1C0`
   - `src/common/sdk/nvidia/inc/ctrl/ctrl2080/ctrl2080fb.h` (SHA-256
     `e931c88093790f59aead181c853602e6701ddc70fc0758797aba944d046b5fee`:
     NV2080_CTRL_CMD_FB_GET_INFO_V2 `0x20801303`, its 128 {index, data}
     pairs, and NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE 7, the framebuffer in
     KiB; `nv_ioctl_card_info.fb_size` is the BAR1 aperture)
+- **[NVDRIVER]** QuixiAI / Eric Hartford. *nvdriver*, an open NVIDIA driver
+  for Linux, https://github.com/nvdriver/nvdriver, commit
+  `f7064f2245171317793a0bd6876c3f36d12ba0cf` (2026-12-20), MIT licence.
+  Read for facts only, not ported: `src/nvidia/src/rmapi/channel.rs`
+  (the Pascal classes PASCAL_CHANNEL_GPFIFO_A `0xC06F`,
+  PASCAL_COMPUTE_A `0xC0C0` and PASCAL_COMPUTE_B `0xC1C0`; the pre-Volta
+  BAR1 USERD, mapped from the channel handle), `src/nvidia/src/fifo.rs`
+  (USERD_GP_PUT `0x8C`), `src/nvidia/src/rmapi/providers/class_db.rs`
+  (GP100 -> compute `0xC0C0`, GP102/GP104/GP106 -> `0xC1C0`) and
+  `src/nvidia/src/rmapi/node.rs` (map of a Pascal channel handle).
 - **[MESATU]** The Mesa project. *Mesa 26.3.1*, the same release tarball as
   [MESAFD] (cpmfile `mesa`), MIT. Read for facts of NVIDIA Turing, not
   ported: `src/nouveau/compiler/nak/qmd.rs` (SHA-256
@@ -1014,6 +1046,14 @@ they belong to.
     `8a174473111c3f6af2a231e2412aa94c2f9ed190e45b86026518d3ffb6671a12`)
   - `src/common/sdk/nvidia/inc/ctrl/ctrlc36f.h` (SHA-256
     `43c9b91089a609e76f68965d516bae20bcf7d41a2c7a9e7b744e9baa2462141`)
+- **[DEKO3D]** fincs. *deko3d*, the homebrew GPU library of the Switch,
+  https://github.com/devkitPro/deko3d, commit
+  `373bfd43d8b2d805fa2eb7d406dbb823032df958` (2026-10-17), zlib licence.
+  Read for facts only, not ported: `source/maxwell/compute_qmd.h` (the
+  Maxwell QMD v1.07 struct, the same field bits as Pascal's) and
+  `source/maxwell/gpu_compute.cpp` (a constant buffer size aligned to 256
+  bytes in its 17-bit QMD field, and `program_offset` a 32-bit byte
+  address).
 
 ### GPU: AMD GCN (src/isa/gcn)
 
@@ -2278,7 +2318,10 @@ they belong to.
   Extraction harness for NVIDIA `nvdisasm` internal SIDL instruction
   descriptions (`sm_*_instructions.txt`) and scheduling latency/pipeline
   tables (`sm_*_latencies.txt`). Read for facts only (extracted outputs are
-  not committed; processed into Lisp tables): SM89 opcode verification,
+  not committed; processed into Lisp tables): the Pascal SM60/SM61 tables
+  (`src/isa/nvsass/gen/sidl-sm60.lisp`, `sidl-sm61.lisp`), extracted from
+  nvdisasm 12.9 (CUDA 12.9, `/opt/cuda`) in the legacy 88-bit field-table
+  format, SM89 opcode verification,
   Ada `QMMA` (`0x27A`) bitfield layout, and scheduling control-code bits
   105-125 (`src/isa/nvsass/gen/sm89-enc.lisp`, `sm89-state.lisp`), plus the SASS
   scheduling cost models and pairwise `TABLE_TRUE`/`TABLE_OUTPUT`/

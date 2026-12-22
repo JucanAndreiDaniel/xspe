@@ -201,7 +201,9 @@
 ;; written; the description has no scoreboard (each instruction writes its results when it runs), so the wait has no
 ;; effect on the lane. ScarletNX's translator takes both as instructions with no result ([SCARLETNX] forms.c,
 ;; shader_supported)
-(defsm53enc nop "0101000010110............................... pred-not:1 pred:3 ................")
+(nvsass-model-case
+ ((:sm60 :sm61) (defsm53enc nop "0101000010110............................... pred-not:1 pred:3 ... cc-test:5 ........"))
+ (t (defsm53enc nop "0101000010110............................... pred-not:1 pred:3 ................")))
 (defsm53enc depbar "1111000011110............................... pred-not:1 pred:3 ................")
 ;; VOTE.VTG (0x50E0..0x50E7): vertex/tessellation/geometry lane vote; single-lane
 ;; translator treats it as a no-op with no register or predicate write ([SCARLETNX] forms.c).

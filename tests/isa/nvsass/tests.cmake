@@ -4,13 +4,22 @@
 # sm86, and sm89, and the consolidated SM86/SM89 encodings, semantics,
 # assemblers, host/emitter layers, and GRV.
 set(nvsass_t ${CMAKE_CURRENT_LIST_DIR})
-foreach(_m sm53 sm75 sm80 sm86 sm87 sm89 sm90 sm90a sm100 sm103 sm110 sm120 sm121f)
+foreach(_m sm53 sm60 sm61 sm75 sm80 sm86 sm87 sm89 sm90 sm90a sm100 sm103 sm110 sm120 sm121f)
     string(TOUPPER ${_m} _M)
     xspe_eval_test(nvsass_${_m} ${XSPE_CORE} ${XSPE_NVSASS_${_M}} ${nvsass_t}/core.lisp)
 endforeach()
 xspe_eval_test(nvsass_all_costs ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_COSTS} ${nvsass_t}/all_costs.lisp)
 xspe_eval_test(nvsass_sidl ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl.lisp)
 xspe_eval_test(nvsass_sidl_api ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sidl_api.lisp)
+# Pascal (SM60/SM61), models of SM53's files: every encoding of SM53's that NVIDIA's table for the model has too, SM53's
+# own semantics, assembler and warp program under the model, and what SM61 adds
+foreach(_m 60 61)
+    xspe_eval_test(nvsass_sm${_m}_sidl ${XSPE_CORE} ${XSPE_NVSASS_SM${_m}} ${nvsass_t}/pascal_sidl.lisp)
+endforeach()
+xspe_eval_test(sm61_sem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm53_sem.lisp)
+xspe_eval_test(sm61_asm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm53_asm.lisp)
+xspe_eval_test(sm61_prog ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp ${nvsass_t}/sm53_run.lisp)
+xspe_lower_test(sm61 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp)
 xspe_eval_test(nvsass_sidl_isa ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl_isa.lisp)
 xspe_eval_test(sass128 ${XSPE_CORE} ${XSPE_NVSASS_SM90} ${nvsass_t}/sass128.lisp)
 

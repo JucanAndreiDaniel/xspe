@@ -1,10 +1,10 @@
-;;;; sidl-isa.lisp - Unified 128-bit NVIDIA SASS (DocumentSASS) SIDL definsn, encode & disasm bridge.
+;;;; sidl-isa.lisp - Unified NVIDIA SASS (DocumentSASS) SIDL definsn, encode & disasm bridge.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Bridges DocumentSASS SIDL instruction tables (sidl.lisp, gen/sidl-sm*.lisp) into a unified
-;;;; 128-bit core DEFISA (NVSASS-SIDL) parameterized over all 128-bit models (sm75..sm121f; sm53
-;;;; is 64-bit and skipped cleanly), with scheduling control-word helpers (bits 105..125),
-;;;; generic NVSASS-ENCODE, and generic NVSASS-DISASSEMBLE.
+;;;; core DEFISA (NVSASS-SIDL), 64-bit for sm60/sm61 and 128-bit for sm75..sm121f (sm53 has its own
+;;;; encoding path), with 128-bit scheduling control-word helpers (bits 105..125), generic
+;;;; NVSASS-ENCODE, and generic NVSASS-DISASSEMBLE.
 
 (in-package :isa.nvsass)
 
@@ -13,18 +13,46 @@
   (defconstant +nvsass-ctrl-mask+ (ash #x1FFFFF 105))
   (defconstant +nvsass-ctrl-clear-mask+ (logxor (1- (ash 1 128)) +nvsass-ctrl-mask+))
 
+  (defun nvsass-ctrl21-pack (&optional (stall 0) (yield 0) (wr-bar 7) (rd-bar 7) (wait-mask 0) (reuse 0))
+    "Pack 21-bit SASS scheduling control fields (shared by 64-bit control words and 128-bit bits 105..125)."
+    (declare (type (unsigned-byte 4) stall reuse)
+             (type (unsigned-byte 1) yield)
+             (type (unsigned-byte 3) wr-bar rd-bar)
+             (type (unsigned-byte 6) wait-mask))
+    (logior stall
+            (ash yield 4)
+            (ash wr-bar 5)
+            (ash rd-bar 8)
+            (ash wait-mask 11)
+            (ash reuse 17)))
+
+  (defun nvsass-ctrl21-unpack (ctrl21)
+    "Unpack a 21-bit SASS scheduling control slot into a plist."
+    (declare (type (unsigned-byte 21) ctrl21))
+    (list :stall (bit-field ctrl21 0 4)
+          :yield (bit-at ctrl21 4)
+          :wr-bar (bit-field ctrl21 5 3)
+          :rd-bar (bit-field ctrl21 8 3)
+          :wait-mask (bit-field ctrl21 11 6)
+          :reuse (bit-field ctrl21 17 4)))
+
+  (defun nvsass-ctrl64-pack (slot0 slot1 slot2)
+    "Pack three 21-bit Maxwell/Pascal scheduling control slots into one 64-bit control word."
+    (declare (type (unsigned-byte 21) slot0 slot1 slot2))
+    (logior slot0 (ash slot1 21) (ash slot2 42)))
+
+  (defun nvsass-ctrl64-slot (word64 slot)
+    "Extract the 21-bit scheduling control slot (0, 1, or 2) from 64-bit control word WORD64."
+    (declare (type (unsigned-byte 64) word64) (type (unsigned-byte 2) slot))
+    (ldb (byte 21 (* slot 21)) word64))
+
   (defun nvsass-ctrl-pack (&optional (stall 0) (yield 0) (wr-bar 7) (rd-bar 7) (wait-mask 0) (reuse 0))
     "Pack 128-bit SASS scheduling control fields into bits 105..125."
     (declare (type (unsigned-byte 4) stall reuse)
              (type (unsigned-byte 1) yield)
              (type (unsigned-byte 3) wr-bar rd-bar)
              (type (unsigned-byte 6) wait-mask))
-    (logior (ash stall 105)
-            (ash yield 109)
-            (ash wr-bar 110)
-            (ash rd-bar 113)
-            (ash wait-mask 116)
-            (ash reuse 122)))
+    (ash (nvsass-ctrl21-pack stall yield wr-bar rd-bar wait-mask reuse) 105))
 
   (defun nvsass-set-ctrl (word &key (stall 0) (yield 0) (wr-bar 7) (rd-bar 7) (wait-mask 0) (reuse 0))
     "Return 128-bit WORD with scheduling control bits 105..125 set."
@@ -69,12 +97,16 @@
                 do (push (list hi lo tok) spans))))
       (sort spans #'> :key #'first)))
 
+  (defun nvsass-insn-bits ()
+    "The instruction word width of the selected model: 64 (Maxwell/Pascal) or 128 (Volta and later)."
+    (nvsass-model-value :word-bits))
+
   (defun nvsass-sidl-bitstring (entry)
-    "Format a 128-bit MSB-first CORE:PARSE-ENCODING bitstring from SIDL ENTRY."
+    "Format an MSB-first CORE:PARSE-ENCODING bitstring of the model's instruction width from SIDL ENTRY."
     (let ((mask (logior (sidl-mask-lo entry) (ash (sidl-mask-hi entry) 64)))
           (val (logior (sidl-val-lo entry) (ash (sidl-val-hi entry) 64)))
           (spans (%sidl-field-spans entry))
-          (bit 127))
+          (bit (1- (nvsass-insn-bits))))
       (with-output-to-string (s)
         (loop while (>= bit 0) do
           (if (and spans (= bit (first (car spans))))
@@ -94,17 +126,18 @@
                     (string-upcase class-name))
             :isa.nvsass))
 
-  (defisa nvsass-sidl :width 128 :endian :little
-    :doc "Unified 128-bit NVIDIA SASS (SM75..SM121f) DocumentSASS SIDL encodings")
+  (defisa nvsass-sidl :width (nvsass-model-value :word-bits) :endian :little
+    :doc "Unified NVIDIA SASS (SM60/SM61 64-bit, SM75..SM121f 128-bit) DocumentSASS SIDL encodings")
 
   (defun define-nvsass-sidl-isa (&optional (arch (nvsass-sidl-arch)) (isa 'nvsass-sidl))
     "Register all DocumentSASS SIDL encodings of ARCH into CORE DEFISA ISA; return registered count."
     (when (null arch)
       (return-from define-nvsass-sidl-isa 0))
     (unless (gethash isa core::*isas*)
-      (setf (gethash isa core::*isas*)
-            (core::make-isa-info :name isa :width 128 :endian :little
-                                 :doc (format nil "Unified 128-bit NVIDIA SASS SIDL encodings (~A)" arch))))
+      (let ((w (nvsass-insn-bits)))
+        (setf (gethash isa core::*isas*)
+              (core::make-isa-info :name isa :width w :endian :little
+                                   :doc (format nil "Unified ~D-bit NVIDIA SASS SIDL encodings (~A)" w arch)))))
     (let ((count 0))
       (dolist (e (nvsass-sidl-entries arch) count)
         (let ((sym (nvsass-sidl-insn-symbol (sidl-class-name e) arch)))
@@ -125,7 +158,8 @@
   (defun %normalize-sidl-fields (fields)
     "Accept either an alist ((rd . 1) ...) or plist (:rd 1 ...) -> alist."
     (cond ((null fields) nil)
-          ((and (consp fields) (symbolp (car fields)))
+          ((consp (car fields)) fields)
+          ((symbolp (car fields))
            (loop for tail on fields by #'cddr collect (cons (first tail) (second tail))))
           (t fields)))
 
@@ -143,8 +177,9 @@
     "Encode SIDL CLASS-OR-MNEMONIC with FIELDS (alist or plist) and optional CTRL word/plist.
      Returns (values word128 lo64 hi64)."
     (let* ((entry (%resolve-sidl-entry class-or-mnemonic arch))
+           (width (nvsass-insn-bits))
            (word (logior (sidl-val-lo entry) (ash (sidl-val-hi entry) 64)))
-           (all128 (1- (ash 1 128))))
+           (all (1- (ash 1 width))))
       (dolist (pair (%normalize-sidl-fields fields))
         (let* ((key (string-downcase (symbol-name (car pair))))
                (fspec (find-if (lambda (f) (string-equal key (symbol-name (car f))))
@@ -153,9 +188,13 @@
             (error "nvsass-encode: ~A (~A) has no field ~S"
                    (sidl-class-name entry) (sidl-mnemonic entry) (car pair)))
           (multiple-value-bind (fval fmask) (%pack-sidl-spec (cdr fspec) (cdr pair))
-            (setq word (logior (logand word (logxor all128 fmask)) fval)))))
+            (setq word (logior (logand word (logxor all fmask)) fval)))))
       (when ctrl
-        (setq word (cond ((integerp ctrl)
+        (setq word (cond ((= width 64)
+                          (if (integerp ctrl)
+                              (logior (logand word #xFFFFFFFFFFFFFFFF) (ash ctrl 64))
+                              (error "nvsass-encode: 64-bit SASS ctrl is its control word, as an integer: ~S" ctrl)))
+                         ((integerp ctrl)
                           (logior (logand word +nvsass-ctrl-clear-mask+)
                                   (logand ctrl +nvsass-ctrl-mask+)))
                          ((consp ctrl)
@@ -172,7 +211,9 @@
           (values (format nil ".word #x~16,'0X~16,'0X" hi lo) nil nil nil)))
       (let* ((fields (nvsass-sidl-extract entry lo hi))
              (word (logior lo (ash hi 64)))
-             (ctrl (nvsass-ctrl-unpack word))
+             (ctrl (if (= (nvsass-insn-bits) 64)
+                       (list :control-word hi)
+                       (nvsass-ctrl-unpack word)))
              (pg (cdr (assoc 'pg fields)))
              (pg-not (cdr (assoc 'pg-not fields)))
              (text (with-output-to-string (s)

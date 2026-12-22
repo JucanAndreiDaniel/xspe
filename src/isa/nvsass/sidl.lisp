@@ -1,9 +1,10 @@
-;;;; sidl.lisp - Unified NVIDIA SASS (DocumentSASS) SIDL instruction encoding tables (SM75..SM121f).
+;;;; sidl.lisp - Unified NVIDIA SASS (DocumentSASS) SIDL instruction encoding tables (SM60..SM121f).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loads generated encoding descriptors from gen/sidl-sm*.lisp (one class table per base SM
-;;;; family) and provides O(1) class/mnemonic lookup, longest-prefix mask decoding over 128-bit
-;;;; (lo, hi) instruction words, and multi-range operand field extraction.
+;;;; family) and provides O(1) class/mnemonic lookup, longest-prefix mask decoding over 64-bit
+;;;; (SM60/SM61) and 128-bit (SM75..SM121f) (lo, hi) instruction words, and multi-range operand
+;;;; field extraction.
 
 (in-package :isa.nvsass)
 
@@ -26,7 +27,7 @@
     (by-mnemonic (make-hash-table :test #'equal)))
 
   (defvar *nvsass-sidl-tables* (make-hash-table :test #'eq)
-    "Map from SM keyword (:sm75 .. :sm120) to nvsass-sidl-table.")
+    "Map from SM keyword (:sm60, :sm61, :sm75 .. :sm120) to nvsass-sidl-table.")
 
   (defun %sidl-ensure-table (arch)
     (or (gethash arch *nvsass-sidl-tables*)
@@ -56,13 +57,18 @@
     `(register-nvsass-sidl ',arch ,class-name ,mnemonic ,opcode ,mask-lo ,mask-hi ,val-lo ,val-hi ',fields))
 
   (defun nvsass-sidl-arch (&optional (model (nvsass-model)))
-    "Base DocumentSASS SIDL keyword (:sm75 .. :sm120) for MODEL, or NIL (e.g. sm53)."
+    "Base DocumentSASS SIDL keyword (:sm60, :sm61, :sm75 .. :sm120) for MODEL, or NIL when MODEL has no
+SIDL table. The cost model's name gives the base SM family; a model without a cost model (sm53, sm60,
+sm61) gives its own name, SM<N>."
     (let ((cm (model-prop model :cost-model)))
-      (when (symbolp cm)
-        (let ((name (symbol-name cm)))
-          (when (and (>= (length name) 9)
-                     (string= "NVSASS-SM" name :end2 9))
-            (intern (subseq name 7) :keyword))))))
+      (if (and (symbolp cm)
+               (let ((name (symbol-name cm)))
+                 (and (>= (length name) 9) (string= "NVSASS-SM" name :end2 9))))
+          (intern (subseq (symbol-name cm) 7) :keyword)
+          (let ((name (symbol-name model)))
+            (when (and (>= (length name) 4) (string= "SM" name :end2 2)
+                       (every #'digit-char-p (subseq name 2)))
+              (intern name :keyword))))))
 
   (defun nvsass-sidl-entries (&optional (arch (nvsass-sidl-arch)))
     "Ordered list of SIDL class entries for ARCH."

@@ -19,6 +19,7 @@
   (format t "case=~A cost-model=~(~A~)~%"
           (nvsass-model-case
             (:sm53 "maxwell-64")
+            ((:sm60 :sm61) "pascal-64")
             (:sm75 "turing-128")
             ((:sm80 :sm86 :sm87) "ampere-128")
             (:sm89 "ada-128")

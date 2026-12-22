@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Unified NVIDIA SASS shader ISA family (src/isa/nvsass, package :isa.nvsass):
-# consolidates Maxwell (sm53), Turing (sm75), Ampere (sm80/sm86/sm87), Ada (sm89),
+# consolidates Maxwell (sm53), Pascal (sm60/sm61), Turing (sm75), Ampere (sm80/sm86/sm87), Ada (sm89),
 # Hopper (sm90/sm90a), and Blackwell (sm100..sm121f) as models selected by XSPE_NVSASS_MODEL.
 # Tests also load XSPE_NVSASS_<MODEL> and XSPE_NVSASS_ALL_COSTS directly.
 
@@ -14,7 +14,7 @@ endforeach()
 set(XSPE_PAIR_MODELS_nvsass ${xspe_nvsass_models})
 
 set(XSPE_NVSASS_MODEL sm86 CACHE STRING
-    "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm75..sm121f)")
+    "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm60..sm121f)")
 set_property(CACHE XSPE_NVSASS_MODEL PROPERTY STRINGS ${xspe_nvsass_models})
 if(NOT XSPE_NVSASS_MODEL IN_LIST xspe_nvsass_models)
     message(FATAL_ERROR "XSPE_NVSASS_MODEL=${XSPE_NVSASS_MODEL}: no such model (${xspe_nvsass_models})")
@@ -46,6 +46,10 @@ set(_xspe_nvsass_sm53_files
     ${CMAKE_CURRENT_LIST_DIR}/sm53-asm.lisp)
 set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 
+# Pascal is Maxwell's files and its own additions, with NVIDIA's encodings to check them
+set(_xspe_nvsass_pascal_files ${_xspe_nvsass_sm53_files})
+list(INSERT _xspe_nvsass_pascal_files 3 ${CMAKE_CURRENT_LIST_DIR}/pascal.lisp)
+
 set(_xspe_nvsass_sass128_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
@@ -66,6 +70,8 @@ foreach(_m ${xspe_nvsass_models})
         ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp)
     if(_m STREQUAL "sm53")
         list(APPEND _files ${_xspe_nvsass_sm53_files})
+    elseif(_m STREQUAL "sm60" OR _m STREQUAL "sm61")
+        list(APPEND _files ${_xspe_nvsass_pascal_files})
     else()
         list(APPEND _files
             ${CMAKE_CURRENT_LIST_DIR}/sass128-state.lisp
@@ -98,6 +104,8 @@ foreach(_m ${xspe_nvsass_models})
     list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sidl.lisp)
     if(_cm_line AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-${_cm_file}.lisp)
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-${_cm_file}.lisp)
+    elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-${_m}.lisp)
+        list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-${_m}.lisp)
     endif()
     if(NOT _m STREQUAL "sm53")
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sidl-isa.lisp)

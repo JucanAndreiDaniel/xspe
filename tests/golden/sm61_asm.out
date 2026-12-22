@@ -1,0 +1,34 @@
+exit                                 E30000000007000F
+sync                                 F0F800000007000F
+brk                                  E34000000007000F
+cont                                 E35000000007000F
+ret                                  E32000000007000F
+kil                                  E33000000007000F
+bra to itself (-8)                   E2400FFFFF87000F
+@!P2 bra +#x100                      E2400000100A000F
+bra.ne (test 5)                      E240000000070005
+ssy +#x20 (no guard)                 E290000002000000
+pbk +#x40                            E2A0000004000000
+pcnt +#x18                           E2B0000001800000
+cal +#x28                            E260000002800000
+pret +#x8                            E270000000800000
+jmp #x1230                           E21000012307000F
+jcal #x1230 (a guard, envytools)     E220000123070000
+brx r3 +#x10                         E25000000107030F
+words 8
+label top 1008
+label mid 1018
+label last 1038
+word 0: a scheduling word            0000000000000000
+word 4: a scheduling word            0000000000000000
+bra top from #x1028                  E2400FFFFD87000F
+0000000000000000 ?
+010000000017F001 mov32i imm32=1 pred=7 mask=15 rd=1
+1C00000000170101 iadd32i imm32=1 pred=7 ra=1 rd=1
+F0F800000007000F sync pred=7 cc-test=15
+0000000000000000 ?
+E2400FFFFD87000F bra target=16777176 pred=7 cc-test=15
+E30000000007000F exit pred=7 cc-test=15
+E30000000007000F exit pred=7 cc-test=15
+PASS
+[exit 0]

@@ -1,0 +1,320 @@
+iadd -1 + 5                      00000004
+iadd 5 - -1                      00000006
+iadd -1 - 5                      FFFFFFFA
+iadd.po 5 + 5 + 1                0000000B
+iadd.cc -1 + 5: CC               00000004
+iadd.cc max + 1: CC              0000000A
+iadd.x 5 + 5 + C                 0000000B
+iadd 5 + -1 (imm)                00000004
+iadd 5 + c[3][8]                 00000069
+iadd32i 5 + -2                   00000003
+iadd to RZ                       00000000
+iadd RZ + 5                      00000005
+9:5 - 4:3: high                  00000005
+9:5 - 4:3: low                   00000002
+9:3 - 4:5, a borrow: high        00000004
+9:3 - 4:5, a borrow: low         FFFFFFFE
+0:0 - 0:0: high                  00000000
+0:0 - 0:0: low                   00000000
+4:3 - 4:3: high                  00000000
+4:3 - 4:3: low                   00000000
+9:3 - 4:3, equal low: high       00000005
+9:3 - 4:3, equal low: low        00000000
+4:5 - 4:3, equal high: high      00000000
+4:5 - 4:3, equal high: low       00000002
+1:0 - 0:1: high                  00000000
+1:0 - 0:1: low                   FFFFFFFF
+0:0 - 0:1: high                  FFFFFFFF
+0:0 - 0:1: low                   FFFFFFFF
+-(4:3) + 9:5: high               00000005
+-(4:3) + 9:5: low                00000002
+-(4:5) + 9:3, a borrow: high     00000004
+-(4:5) + 9:3, a borrow: low      FFFFFFFE
+1:-1 + 2:1, no negation: high    00000004
+1:-1 + 2:1, no negation: low     00000000
+iadd32i.cc -3 + 5                00000002
+iadd32i.x -4 + 9, C 1            00000005
+iadd32i.cc -5 + 3                FFFFFFFE
+iadd32i.x -4 + 9, C 0            00000004
+1:0:0 - 0:0:1: low               FFFFFFFF
+1:0:0 - 0:0:1: middle            FFFFFFFF
+1:0:0 - 0:0:1: high              00000000
+iadd3 5 + 5 - 5                  00000005
+iadd3 hi(a) + lo(b)              00000004
+iadd3 (a << 16) + c              00010005
+lop.and                          00000005
+lop.xor                          80000000
+lop.and a & ~b                   00000000
+lop p0 = zero                    00000001
+lop.pass_b imm                   00001234
+lop32i.or                        000000F5
+lop3 0x96 = a ^ b ^ c            96969696
+lop3 0xE8 = majority             E8E8E8E8
+mov32i                           DEADBEEF
+mov mask 15                      00000005
+mov mask 3: not written          00000005
+sel PT: a                        FFFFFFFF
+sel !PT: b                       00000005
+isetp.lt.s32 -1 < 5              00000001
+isetp: the negation              00000000
+isetp.lt.u32 0xFFFFFFFF < 5      00000000
+iset.eq.bf 1.0                   3F800000
+imnmx min.s32 -1 5               FFFFFFFF
+imnmx min.u32 -1 5               00000005
+imnmx max.s32                    00000005
+shl by 40: 0                     00000000
+shl.w by 40 = 8                  00000500
+shr.s32 -1 by 40                 FFFFFFFF
+shr.u32 0x7FFFFFFF by 4          07FFFFFF
+shr.brev 5                       A0000000
+bfe.u32 8 bits at 4              00000067
+bfe.s32 8 bits at 4              00000067
+bfe.s32 4 bits at 8 (6)          00000006
+bfe.s32 1 at 28                  00000001
+bfe.s32 4 ones                   FFFFFFFF
+bfi 5 into 4 bits at 8           12345578
+bfi at 32: the base              12345678
+bfi at 64: the base              12345678
+bfi 32 bits at 0                 00000005
+bfi 0 bits at 8                  12345678
+bfi.r 5 into 4 bits at 8         12345578
+bfi.r at 64: the base            12345678
+iscadd (5 << 4) + 5              00000055
+iscadd32i (5 << 1) + 1           0000000B
+popc 0x12345678                  0000000D
+flo 0x12345678                   0000001C
+flo.sh 0x12345678                00000003
+flo 0: none                      FFFFFFFF
+flo.s32 -1: none                 FFFFFFFF
+stg: byte at #x2000              00000044
+ldg 32                           11223344
+ldg s8 of #x11                   00000011
+ldg s8 of #x80                   FFFFFF80
+ldg 32 at #x2001: no fault       00000000
+sts.u16 at 6, lds 32 at 4        ABCD0000
+lds.s16 at 6                     FFFFABCD
+stl.64, ldl the high word        00000009
+ldc.dyn c[2 + 1][8 + 4]          8899AABB
+ldc.s8 c[3][15]                  FFFFFF88
+ald.128 a[0x80]: R23             40800000
+ald a[R19 + 4]                   40000000
+ast.64 a[0x70]: a[0x74]          40000000
+ald.o a[0x70]                    3F800000
+ald of a vertex: refused         00000003
+ald past 0x3fc: refused          00000003
+ipa.constant a[0x88]             40400000
+ipa.multiply 4 x 2               41000000
+ipa.sat 2                        3F800000
+ipa.idx a[R19 + 8]               40400000
+ipa.sc: refused                  00000003
+out.emit: refused                00000003
+s2r laneid                       00000005
+s2r ltmask                       0000001F
+s2r gtmask                       FFFFFFC0
+s2r tid.x                        00000007
+pixld.covmask                    0000000F
+pixld.my_index                   00000002
+pixld 6: illegal                 00000001
+isberd R26 -> R25                DEAD1234
+imul lo                          242D2080
+imul.hi.u32                      0B00EA4E
+imul.hi.u32 0xFFFFFFFE * 3       00000002
+imul.hi.s32 -2 * 3               FFFFFFFF
+imul.hi.s32.u32                  FFFFFFFE
+imul32i * 7                      7F6E5D48
+imad a * b + c                   242D2468
+imad a * b - c                   242D1C98
+imad a * -b + c                  DBD2E368
+imad a * b + c + 1               242D2469
+imad.x a * b + c + C             242D2469
+xmad a.lo * b.lo                 4B4D2080
+xmad.mrg a.lo * b.hi, b.lo above DEF0B020
+xmad.psl.cbcc: the 32-bit product 242D2080
+xmad.s16 -2 * 3                  FFFFFFFA
+xmad + c.hi                      4B4DBB3C
+xmad imm16                       00056B68
+xmad.csfu: refused               00000003
+lea (5 << 4) + 1000              00000438
+lea -1 + 5                       00000004
+lea: the carry to P3             00000001
+lea.hi (1:0x80000000) << 1       00000003
+lea.hi of -((1:0x80000000) << 1) FFFFFFFD
+shf.l (c:a) << 8                 3456789A
+shf.r (c:a) >> 8                 F0123456
+shf.r.s64 by 40                  FF9ABCDE
+shf.r.u64 by 40                  009ABCDE
+shf.r.u32 by 40 clamps to 32     9ABCDEF0
+shf.r.w by 40 is by 8            F0123456
+shf.l imm 4                      23456789
+shf max-shift 1: refused         00000003
+shf.r.hi.s64 by 8                FF9ABCDE
+shf.r.hi.u64 by 8                009ABCDE
+shf.r.hi.s64 by 40               FFFFFFFF
+shf.r.hi.u64 by 40               00000000
+shf.r.hi of 32 bits: refused     00000003
+shf.l.hi: refused                00000003
+shf.r.x: refused                 00000003
+prmt 0x5140                      55114480
+prmt 0x8: the sign of byte 0     808080FF
+prmt.f4e 1                       44332211
+prmt.b4e 1                       66778011
+prmt.rc8 2                       22222222
+prmt.ecl 1                       33221111
+prmt.ecr 2                       22221180
+prmt.rc16 1                      33223322
+icmp.lt -1: a                    12345678
+icmp.lt 5: b                     9ABCDEF0
+icmp.lt.u32 0xFFFFFFFF: b        9ABCDEF0
+i2i.s32.s8 byte 1                FFFFFFF0
+i2i.u8.s32.sat -5                00000000
+i2i.s16.s32.sat 70000            00007FFF
+i2i.s8.s32.sat -200: -128        00000080
+i2i.abs -5                       00000005
+i2i.neg -5                       00000005
+i2i.s32.u32.sat                  7FFFFFFF
+i2i half at sel 1: refused       00000003
+pset P0 & P1                     00000000
+pset P0 | P1                     FFFFFFFF
+pset.bf P0 | P1                  3F800000
+psetp P0 & P1 to P2              00000000
+psetp !P0 & P1 to P3             00000001
+cset.eq with Z                   FFFFFFFF
+csetp.ne with Z                  00000000
+csetp: the negated test          00000001
+cset test 24: refused            00000003
+p2r P0-P6                        00000005
+p2r byte 1, mask 3               FFFFFDFF
+r2p byte 1 to P0-P6              000000AA
+r2p byte 1 to CC                 0000000A
+vadd.s8.s16 200->-56 + -2 + 5    FFFFFFCB
+vadd imm16 s16 sat.s32           FFFF8081
+vadd diff mrg.16h                00CA5678
+vabsdiff |-128 - 200| sat.u8     000000FF
+vset.lt.s8.u16.acc               00000006
+vshl.u32 << 32 sat.s32           7FFFFFFF
+vshl.wrap 5 << (40 & 31)         00000500
+vshr.s8 -128 >> 4                FFFFFFF8
+vsetp.lt.s8.u8 P1                00000001
+vsetp.lt.s8.u8 P2                00000000
+vmad 0x5678 * 0x1003 + 5         0568836D
+vmnmx.min.u32 sat -128 200       00000000
+vmnmx.max with c                 000000C8
+ide: no exc                      00000000
+txq.b width (comp 0)             00109003
+txq.b levels (comp 3)            30109003
+txq.b query 0: refused           00000003
+tld4 2d comp 2 (x)               01022011
+tld4 2d comp 2 (z)               21022011
+tld4.b 2d.array.dc comp 1        01615611
+tld4.b min-lod 1: refused        00000003
+tld4 aoffi 1: refused            00000003
+tld4 aoffi 3: illegal            00000001
+txd 2d (x)                       0102120F
+txd 2d (y)                       1102120F
+txd.b 2d.array (x)               0145454F
+txd aoffi 1: refused             00000003
+tmml 2d (x)                      01004211
+tmml 2d (y)                      11004211
+tmml.b cube (x)                  0300A511
+sust/suld 2d comp 0              CAFE0001
+sust/suld 2d comp 2              BEEF0002
+suatom.add old value             0000000A
+suld.d after suatom+sured        00000010
+suatom op 9: illegal             00000001
+sust.d raw: refused              00000003
+@P0 lane 0 (P0 true) runs        00000001
+@P0 lane 1 (P0 false) does not   00000000
+step moves pc                    00003010
+mask: lane 0 inactive            00000001
+mask: lane 1 runs                00000002
+fswzadd mode 2: a - b            BF800000
+fswzadd mode 3: b                40000000
+hadd2-r (1,2)+(3,4)              46004400
+hadd2-r.sat.mrg_h0               46003C00
+hadd2-c (1,2)+2.0f               44004200
+hadd2-i (1,2)+(1,-2)             00004000
+hadd2-32i (1,2)+(3,4)            46004400
+hmul2-r (1,2)*(3,4)              48004200
+hmul2-r.fmz 0*inf                48000000
+hmul2-c (1,2)*2.0f               44004000
+hmul2-i (1,2)*(2,2)              44004000
+hmul2-32i (1,2)*(3,4)            48004200
+hfma2-r (1,2)*(3,4)+(1,1)        48804400
+hfma2-r -> f32                   40800000
+hfma2-rc (1,2)*(3,4)+2           49004500
+hfma2-cr (1,2)*2+(3,4)           48004500
+hfma2-i (1,2)*2+(1,1)            45004200
+hfma2-32i (1,2)*(3,4)+rd         48804400
+hset2-r lt (1,2)<(3,1)           0000FFFF
+hset2-r.bf                       00003C00
+hset2-c gt 2.0f                  FFFF0000
+hset2-i eq (1,3)                 0000FFFF
+hsetp2-r P0                      00000001
+hsetp2-r P1                      00000000
+hsetp2-r.and P0                  00000000
+hsetp2-r.and P1                  00000001
+hsetp2-c P2                      00000000
+hsetp2-c P3                      00000001
+hsetp2-i.and P4                  00000001
+hsetp2-i.and P5                  00000000
+vote.all P0=1 mask               00000020
+vote.all P0=1 P1                 00000001
+vote.any !P0 mask                00000000
+vote.any !P0 P2                  00000000
+vote.eq !P0 P3                   00000001
+vote mode 3: refused             00000003
+shfl.idx imm: rd                 CAFE0001
+shfl.idx imm: P0                 00000001
+shfl.up reg oob: P1              00000000
+shfl.bfly reg mask: P2           00000001
+bar.sync 0: ok                   00000000
+bar.sync rz, rz: ok              00000000
+bar.sync r1, rz: refused         00000003
+bar.sync 1: refused              00000003
+cs2r clock lo                    12345678
+cs2r clock hi                    9ABCDEF0
+cs2r srz hi                      00000000
+membar.cta: ok                   00000000
+cctl: ok                         00000000
+cctll: ok                        00000000
+al2p #x100 + #x40                00000140
+al2p pred-d 0: refused           00000003
+atoms.add old                    0000000A
+atoms.add mem                    0000000F
+atoms.min.s32 mem                FFFFFFFE
+atoms.inc wrap mem               00000000
+atoms.dec wrap mem               00000002
+atoms.exch.u64 old lo            00000002
+atoms.exch.u64 old hi            22334455
+atoms.exch.u64 new hi            11223344
+atoms size 3: refused            00000003
+atoms.cas ok: old                00000042
+atoms.cas ok: mem                00000099
+atoms.cas miss: mem              00000099
+atoms.cas u64: refused           00000003
+atom.cas ok: old                 00000064
+atom.cas ok: mem                 0000BEEF
+atom.cas u64: refused            00000003
+red.and mem                      00000007
+red preserves rd                 00000007
+red.add.f32 1.5+2.25             40700000
+red u64: refused                 00000003
+atom.safeadd old                 00000014
+atom.safeadd mem                 00000019
+atom.exch old                    00000019
+atom.exch mem                    00001234
+lop.cc preserves C/O             0000000C
+lop.cc.x zf stays 0              0000000C
+lop32i.cc.x preserves C/O/ZF     0000000D
+lop3.cc preserves C/O            0000000C
+iset.cc clears C/O               00000002
+imnmx.cc clears C/O              00000002
+bfe.cc clears C/O                00000000
+bfi.cc clears C/O                00000000
+bfi.cc 32 bits zero clears C/O   00000001
+i2i.cc clears C/O                00000000
+pset.cc clears C/O               00000002
+cset.cc clears C/O               00000002
+257 encodings, 257 with semantics
+PASS
+[exit 0]

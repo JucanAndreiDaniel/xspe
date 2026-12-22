@@ -380,9 +380,10 @@ if(XSPE_T210_TRM)
         SETTINGS block=xusb PDFTEXT trm=${XSPE_T210_TRM})
 endif()
 
-# DocumentSASS SIDL instruction encodings for NVIDIA SASS SM75..SM121f (src/isa/nvsass/gen/sidl-sm*.lisp)
+# DocumentSASS SIDL instruction encodings for NVIDIA SASS SM60/SM61 and SM75..SM121f
+# (src/isa/nvsass/gen/sidl-sm*.lisp)
 if(XSPE_DOCUMENTSASS_DIR)
-    foreach(_sm 75 80 86 89 90 100 103 110 120)
+    foreach(_sm 60 61 75 80 86 89 90 100 103 110 120)
         xspe_isagen(nvsass_sidl_sm${_sm} SOURCE nvsass.lisp
             OUT ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sidl-sm${_sm}.lisp
             TARGET nvsass_sidl_gen
