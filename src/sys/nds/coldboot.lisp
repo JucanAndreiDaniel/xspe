@@ -51,23 +51,38 @@
 (def-load-image load-bios7 "ARM7 BIOS" "--bios7" +bios7-store+ #x4000)
 (def-load-image load-firmware "firmware" "--firmware" +flash-store+ #x40000)
 
+(defun secure-insert (area)
+  "the secure area at guest AREA as the card holds it: one that the image has decrypted (its ID destroyed, E7FFDEFFh
+   twice, or still \"encryObj\") is encrypted again, with the user's ARM7 BIOS's table -> 1 when it was, 0 when the
+   area is encrypted already, 2 when it is neither (a copy, decrypted, has no ID), which the firmware does not start"
+  (declare (type u32 area))
+  (let ((w0 (mem-read 32 area :le)) (w1 (mem-read 32 (+ area 4) :le)) (table (+ +bios7-store+ +key1-table-at+)))
+    (declare (type u32 w0 w1 table))
+    (if (or (and (= w0 +secure-destroyed+) (= w1 +secure-destroyed+)
+                 (/= (mem-read 32 (+ area 16) :le) +secure-destroyed+))
+            (and (= w0 #x72636E65) (= w1 #x6A624F79)))
+        (progn (key1-secure-encrypt area table *gamecode*) 1)
+        (let ((r 2))
+          (declare (type u32 r))
+          (guest-move +main-base+ area #x800)
+          (when (key1-secure-decrypt +main-base+ table *gamecode*) (setq r 0))
+          (guest-zero +main-base+ #x800)
+          r))))
+
 (defun insert-card (image)
-  "the card image of command-line argument IMAGE in the slot, as the card holds it: a secure area that the image has
-   decrypted (its ID destroyed, E7FFDEFFh twice, or still \"encryObj\") is encrypted again, with the user's ARM7
-   BIOS's table -> 0, or an error (said)"
+  "the card image of command-line argument IMAGE in the slot, its secure area as the card holds it -> 0, or an error
+   (said)"
   (declare (type u32 image))
   (let ((r (card-read image)))
     (if (/= r 0)
         r
-        (let* ((off (hdr32 #x20)) (area (+ +card-base+ off)))
-          (declare (type u32 off area))
+        (let ((off (hdr32 #x20)))
+          (declare (type u32 off))
           (setq *gamecode* (hdr32 #x0C) *chip-id* (chip-id-of *card-size*))
-          (when (and (>= off #x4000) (< off #x8000) (<= (+ off #x800) *card-size*))
-            (let ((w0 (mem-read 32 area :le)) (w1 (mem-read 32 (+ area 4) :le)))
-              (when (or (and (= w0 +secure-destroyed+) (= w1 +secure-destroyed+)
-                             (/= (mem-read 32 (+ area 16) :le) +secure-destroyed+))
-                        (and (= w0 #x72636E65) (= w1 #x6A624F79)))
-                (key1-secure-encrypt area (+ +bios7-store+ +key1-table-at+) *gamecode*))))
+          (when (and (>= off #x4000) (< off #x8000) (<= (+ off #x800) *card-size*)
+                     (= (secure-insert (+ +card-base+ off)) 2))
+            (say 0 "card: its secure area is neither encrypted nor decrypted (no ID in it): the firmware does not start"
+                 " this card"))
           0))))
 
 (defun nds-load-firmware (image bios9 bios7 firmware)

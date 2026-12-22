@@ -84,9 +84,12 @@
   "a card's block is there, the slot the ARM7's: the channels that wait for it take its words"
   (dotimes (ch 4)
     (loop while (and (dma7-waits ch 2) (>= *card-left* 4))
-          do (let ((units (if (logbitp 26 (aref *dma7-cnt* ch)) (ash *card-left* -2) (ash *card-left* -1))))
-               (declare (type u32 units))
-               (dma7-run ch (min units (aref *dma7-left* ch))))))
+          do (let ((units (if (logbitp 26 (aref *dma7-cnt* ch)) (ash *card-left* -2) (ash *card-left* -1)))
+                   (was *card-left*))
+               (declare (type u32 units was))
+               (dma7-run ch (min units (aref *dma7-left* ch)))
+               ;; a round that took nothing from the card (its source is elsewhere) is the last (dma.lisp's rule)
+               (when (= *card-left* was) (return)))))
   nil)
 
 (defun dma7-vblank ()

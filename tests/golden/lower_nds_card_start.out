@@ -19,3 +19,12 @@ the next 00000000
 IF after two 00080800
 the next C0009000
 DMA 7's control 65000100
+DMA from main memory 87654321
+the card's next word C0008000
+the ID destroyed 00000001
+  the card's bytes 00000001
+the ID there 00000001
+  the card's bytes 00000001
+encrypted 00000000
+  its word 2 0479EB5D
+zeros 00000002
