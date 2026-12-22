@@ -156,11 +156,7 @@
 (defun sd-file-write (path len ea n)
   "the N bytes at EA as the host-fs file named by the LEN bytes at PATH -> 0 or INTERNAL"
   (declare (type u64 path len ea n))
-  (let ((h (host-fs-open (wrap 32 path) (wrap 32 len) #o1101)) (r +sd-error-internal+))
-    (when (>= h 0)
-      (when (= (host-fs-write (wrap 32 h) (wrap 32 ea) n) n) (setq r 0))
-      (host-fs-close (wrap 32 h)))
-    r))
+  (if (= (file-write-whole (wrap 32 path) (wrap 32 len) (wrap 32 ea) n) 1) 0 +sd-error-internal+))
 
 (defun sd-sys-path (buf len file)
   "after the directory path at BUF (LEN bytes): \"/sce_sys\" (made), then FILE's name (0 param.bin, 1

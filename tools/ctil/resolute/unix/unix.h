@@ -124,6 +124,7 @@ int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen);
+int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen);
 int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max);
 int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len);
 uint32_t CTIL_N(host_fs_name_max)(void);

@@ -103,6 +103,12 @@ set_tests_properties(gba_eeprom PROPERTIES FIXTURES_REQUIRED gba_rom
 add_test(NAME gba_eeprom_file COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DROM=${gba_out}/eeprom.gba
     -DFS=${gba_out}/eeprom-fs -P ${gba_t}/savefile.cmake)
 set_tests_properties(gba_eeprom_file PROPERTIES FIXTURES_REQUIRED gba_rom)
+# gba_save_whole: a save that cannot be written stays as it was (savewhole.cmake)
+if(EXISTS /dev/full)
+    add_test(NAME gba_save_whole COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+        -DROM=${gba_out}/eeprom.gba -DFS=${gba_out}/whole-fs -P ${gba_t}/savewhole.cmake)
+    set_tests_properties(gba_save_whole PROPERTIES FIXTURES_REQUIRED gba_rom)
+endif()
 add_test(NAME gba_bioscalls COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 3
     --peek 0x03000000 ${gba_out}/bioscalls.gba)
 set_tests_properties(gba_bioscalls PROPERTIES FIXTURES_REQUIRED gba_rom

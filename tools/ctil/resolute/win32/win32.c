@@ -2725,9 +2725,9 @@ int32_t CTIL_N(host_fs_close)(uint32_t h)
 	int fd = fs_handle(h);
 	if (fd < 0)
 		return FS_EBADF;
-	_close(fd);
 	fs_fd_used[h] = 0;
-	return 0;
+	/* (a network folder or a quota may say only here that the bytes had no room) */
+	return _close(fd) == 0 ? 0 : fs_error(errno);
 }
 
 int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
@@ -2892,6 +2892,19 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 		return 0;
 	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
+}
+
+/* a save's new file FROM over the save TO (src/lib/savefile.lisp): _wrename refuses a file that is there */
+int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
+{
+	char f[4096], t[4096];
+	if (!fs_path(from, flen, f, sizeof f) || !fs_path(to, tlen, t, sizeof t))
+		return FS_EINVAL;
+	if (!win32_move_file_ex(f, t, MOVEFILE_REPLACE_EXISTING))
+		return FS_EIO;
+	fs_stamp_parent(f);
+	dir_cache_bump();
+	return 0;
 }
 
 static int dir_win32_stamp(const char *p, uint64_t *sec, uint64_t *nsec)

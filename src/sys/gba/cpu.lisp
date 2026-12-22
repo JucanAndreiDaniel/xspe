@@ -20,6 +20,7 @@
   nil)
 
 (defun board-say-summary ()
+  (save-files-last (saves-flush))
   (bios-say-summary)
   (say 1 "run: DMA units " (udec *dma-units*) "; sound samples mixed " (udec *snd-samples*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", cycles " (udec *cycles*)

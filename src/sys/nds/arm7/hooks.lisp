@@ -72,6 +72,7 @@
   nil)
 
 (defun arm7-say-summary ()
+  (save-files-last (saves-flush))
   (say 1 "arm7: requests " (udec *pxi-requests*) ", of unknown services " (udec *pxi-unknown*) ", save memory "
        (hex *save-size* 1) " bytes")
   (sound-say-summary)

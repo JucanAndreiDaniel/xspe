@@ -3331,9 +3331,9 @@ int32_t CTIL_N(host_fs_close)(uint32_t h)
 	int fd = fs_handle(h);
 	if (fd < 0)
 		return FS_EBADF;
-	close(fd);
 	fs_fd_used[h] = 0;
-	return 0;
+	/* (a network folder or a quota may say only here that the bytes had no room) */
+	return close(fd) == 0 || errno == EINTR ? 0 : fs_error(errno);
 }
 
 int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
@@ -3479,6 +3479,78 @@ int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);   /* POSIX allows either */
 }
 
+/* the bytes of the file F as the file T, made anew -> 0, or -1 with errno */
+static int fs_copy_file(const char *f, const char *t)
+{
+	char b[65536];
+	ssize_t n = 0, k, w;
+	int e, in = open(f, O_RDONLY), out = in < 0 ? -1 : open(t, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	while (out >= 0 && (n = read(in, b, sizeof b)) > 0)
+		for (k = 0; k < n; k += w)
+			if ((w = write(out, b + k, (size_t)(n - k))) <= 0) {
+				if (!w)
+					errno = ENOSPC;
+				n = -1;
+				goto end;
+			}
+end:
+	e = errno;
+	if (in >= 0)
+		close(in);
+	if (out >= 0 && close(out) != 0 && n == 0) {
+		e = errno;
+		n = -1;
+	}
+	errno = e;
+	return out < 0 || n < 0 ? -1 : 0;
+}
+
+/* the file F takes the name T. Where T is the user's symbolic link, the link stays and the file it names is the one
+ * replaced: from beside it, when it lies on another file system than F. A link to a file that is not there makes it
+ * there, or fails: its folder may be on a drive that is away */
+static int fs_rename_onto(const char *f, const char *t)
+{
+	struct stat a, b;
+	char real[PATH_MAX], part[PATH_MAX + 8];
+	int e, made = 0;
+	/* who may read the old save may read the new one, no one else */
+	if (stat(t, &b) == 0 && S_ISREG(b.st_mode))
+		(void)!chmod(f, b.st_mode & 0777);
+	if (lstat(f, &a) != 0 || !S_ISREG(a.st_mode) || lstat(t, &b) != 0 || !S_ISLNK(b.st_mode))
+		return rename(f, t);
+	if (stat(t, &b) != 0) {
+		int fd = open(t, O_WRONLY | O_CREAT, 0666);
+		if (fd < 0)
+			return -1;
+		close(fd);
+		made = 1;
+	}
+	if (!realpath(t, real) || stat(real, &b) != 0)
+		return -1;
+	if (!S_ISREG(b.st_mode)) {
+		if (fs_copy_file(f, real) != 0)
+			return -1;
+		unlink(f);
+		return 0;
+	}
+	if (rename(f, real) == 0)
+		return 0;
+	e = errno;
+	if (e == EXDEV) {
+		snprintf(part, sizeof part, "%s.new", real);
+		if (fs_copy_file(f, part) == 0 && chmod(part, b.st_mode & 0777) == 0 && rename(part, real) == 0) {
+			unlink(f);
+			return 0;
+		}
+		e = errno;
+		unlink(part);
+	}
+	if (made)
+		unlink(real);
+	errno = e;
+	return -1;
+}
+
 int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
 {
 	char f[4096], t[4096];
@@ -3491,6 +3563,19 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 		return 0;
 	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
+}
+
+/* a save's new file FROM over the save TO (src/lib/savefile.lisp): host_fs_rename, but a link the user made stays */
+int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
+{
+	char f[4096], t[4096];
+	if (!fs_path(from, flen, f, sizeof f) || !fs_path(to, tlen, t, sizeof t))
+		return FS_EINVAL;
+	if (fs_rename_onto(f, t) != 0)
+		return fs_error(errno);
+	fs_stamp_parent(f);
+	dir_cache_bump();
+	return 0;
 }
 
 static uint64_t dir_unix_nsec(const struct stat *st)

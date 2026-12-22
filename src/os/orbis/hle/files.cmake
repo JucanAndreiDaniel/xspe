@@ -28,6 +28,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/voice.lisp
     ${CMAKE_CURRENT_LIST_DIR}/imgcod.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/savedata.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sysserv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/equeue.lisp

@@ -287,4 +287,6 @@
     #:*kit-touch* #:kit-touch-set-mode #:kit-touch-mode #:kit-touch-visible-p #:kit-touch-active
     #:kit-touch-active-mask #:kit-touch-axis
     #:kit-touch-step #:kit-touch-poll #:kit-touch-pad-bits #:kit-pad-state
-    #:touch-draw-rgba #:touch-draw-rgba-sized #:touch-overlay-put))
+    #:touch-draw-rgba #:touch-draw-rgba-sized #:touch-overlay-put
+    ;; a save file written whole (savefile.lisp)
+    #:file-write-whole #:save-file-flush #:save-files-last #:*save-file-last*))

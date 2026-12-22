@@ -193,6 +193,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (save-files-last (n64-saves-flush))
   (when (= *opt-vi-shot* 1) (n64-vi-shot))
   (n64-show-close)
   (let ((virtual (virtual-usec)))

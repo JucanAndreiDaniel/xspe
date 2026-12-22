@@ -1447,9 +1447,9 @@ int32_t CTIL_N(host_fs_close)(uint32_t h)
 	int32_t fd = fs_handle(h);
 	if (fd < 0)
 		return FS_EBADF;
-	dos_sys(DOS_SYS_CLOSE, (uint32_t)fd, 0, 0, 0);
 	fs_used[h] = 0;
-	return 0;
+	/* (a network folder or a quota may say only here that the bytes had no room) */
+	return dos_sys(DOS_SYS_CLOSE, (uint32_t)fd, 0, 0, 0) < 0 ? FS_EIO : 0;
 }
 
 int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
@@ -1611,6 +1611,12 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 		lst_forget();
 	fs_unrecord(a);
 	return fs_record(b) < 0 ? FS_EIO : 0;
+}
+
+/* a save's new file FROM over the save TO (src/lib/savefile.lisp) */
+int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
+{
+	return CTIL_N(host_fs_rename)(from, flen, to, tlen);
 }
 
 static int32_t ls_entry(uint32_t index, uint32_t name, uint32_t max)

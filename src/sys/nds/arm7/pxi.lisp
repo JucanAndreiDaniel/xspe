@@ -47,7 +47,6 @@
 (defhost host-fs-open ((path u32) (len u32) (flags u32)) s32 -1)
 (defhost host-fs-close ((h u32)) s32 0)
 (defhost host-fs-read ((h u32) (ea u32) (n u64)) s64 0)
-(defhost host-fs-write ((h u32) (ea u32) (n u64)) s64 n)
 (defhost host-fs-mkdir ((path u32) (len u32)) s32 0)
 
 ;; a request's words as they come, 16 at most, for each of the services that take several
@@ -302,9 +301,6 @@
 
 (defun saves-flush ()
   (when (and (= *opt-saves* 1) (= *save-dirty* 1) (> *save-size* 0))
-    (let ((h (host-fs-open *save-path* (save-path) #o1101)))
-      (if (< h 0)
-          (say 0 "save: cannot write " (text *save-path* 13))
-          (progn (host-fs-write h +save-store+ *save-size*) (host-fs-close h))))
-    (setq *save-dirty* 0))
+    (let ((len (save-path)))
+      (setq *save-dirty* (save-file-flush 0 *save-path* len +save-store+ *save-size*))))
   nil)

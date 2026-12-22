@@ -57,13 +57,9 @@
   nil)
 
 (defun save-store (ext ea n)
-  "guest EA (N bytes) to file EXT"
+  "guest EA (N bytes) to file EXT -> its new dirty flag"
   (declare (type u8 ext) (type u32 ea n))
-  (let ((h (host-fs-open *save-path* (save-path ext) #o1101)))    ; write, create, truncate
-    (if (< h 0)
-        (say 0 "save: cannot write " (text *save-path* 17))
-        (progn (host-fs-write h ea n) (host-fs-close h))))
-  nil)
+  (let ((len (save-path ext))) (save-file-flush ext *save-path* len ea n)))
 
 (defun n64-saves-open ()
   "--saves: the saves from their files (after the reset, which erased them)"
@@ -81,7 +77,7 @@
 (defun n64-saves-flush ()
   "the saves that changed back to their files"
   (when (= *saves-on* 1)
-    (when (= *flash-dirty* 1) (save-store 0 +save-base+ +flash-size+) (setq *flash-dirty* 0))
-    (when (and (= *eeprom-dirty* 1) (> *eeprom-size* 0)) (save-store 1 +eeprom-mem+ *eeprom-size*) (setq *eeprom-dirty* 0))
-    (when (= (aref *mempak-dirty* 0) 1) (save-store 2 +mempak-mem+ +mempak-size+) (setf (aref *mempak-dirty* 0) 0)))
+    (when (= *flash-dirty* 1) (setq *flash-dirty* (save-store 0 +save-base+ +flash-size+)))
+    (when (and (= *eeprom-dirty* 1) (> *eeprom-size* 0)) (setq *eeprom-dirty* (save-store 1 +eeprom-mem+ *eeprom-size*)))
+    (when (= (aref *mempak-dirty* 0) 1) (setf (aref *mempak-dirty* 0) (save-store 2 +mempak-mem+ +mempak-size+))))
   nil)

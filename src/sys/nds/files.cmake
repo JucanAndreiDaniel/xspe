@@ -5,6 +5,7 @@
 # boot. The HLE BIOS (bios/) and the HLE ARM7 (arm7/) are their own areas; the entry (main.lisp) is
 # XSPE_MACHINE_MAIN.
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
