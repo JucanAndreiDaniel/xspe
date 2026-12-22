@@ -75,11 +75,14 @@
   nil)
 
 (defun dma-card-feed (ch)
-  "the card's words to channel CH as long as the card has them"
+  "the card's words to channel CH as long as the card has them, while the slot is the ARM9's: else a read takes none"
   (declare (type u8 ch))
-  (loop while (and (= (aref *dma-running* ch) 1) (>= *card-left* 4))
-        do (let ((words (ash *card-left* -2)))
-             (dma-run ch (min words (aref *dma-left* ch)))))
+  (loop while (and (= (aref *dma-running* ch) 1) (= (card-cpu) 0) (>= *card-left* 4))
+        do (let ((words (ash *card-left* -2)) (was *card-left*))
+             (declare (type u32 words was))
+             (dma-run ch (min words (aref *dma-left* ch)))
+             ;; a round that took nothing from the card (its source is elsewhere) is the last
+             (when (= *card-left* was) (return))))
   nil)
 
 (defun dma-gx-feed (ch)

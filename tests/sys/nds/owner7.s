@@ -30,6 +30,8 @@ start:
         ldr     r0, =0x08000010
         ldr     r0, [r0]
         str     r0, [r9, #0x0C]
+        ldr     r0, =0xA7000000         @ the chip ID once more, left unread
+        str     r0, [r8, #4]
         ldr     r3, =0x02300100
         mov     r0, #1
         str     r0, [r3]

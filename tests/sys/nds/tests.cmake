@@ -144,8 +144,8 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
         # slot theirs and not, and leave what they saw at 02300000h (owner9.s's header says what each word is)
         add_test(NAME nds_card_owner COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
             --frames 10 --peek 0x02300000 ${nds_out}/owner.nds)
-        set_tests_properties(nds_card_owner PROPERTIES FIXTURES_REQUIRED nds_card
-            PASS_REGULAR_EXPRESSION "peek 02300000 000100C2\npeek 02300004 00080000\npeek 02300008 0000E8FF\npeek 0230000C FFFFFFFF\npeek 02300010 00000000\npeek 02300014 00000000\npeek 02300018 0000E880\npeek 0230001C 000100C2\npeek 02300020 00080000\npeek 02300024 600D600D")
+        set_tests_properties(nds_card_owner PROPERTIES FIXTURES_REQUIRED nds_card TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "peek 02300000 000100C2\npeek 02300004 00080000\npeek 02300008 0000E8FF\npeek 0230000C FFFFFFFF\npeek 02300010 00000000\npeek 02300014 00000000\npeek 02300018 0000E880\npeek 0230001C 000100C2\npeek 02300020 00080000\npeek 02300024 600D600D\npeek 02300028 AF400001\npeek 0230002C 12345678\npeek 02300030 87654321")
     endif()
 endif()
 # lle: both CPUs from their reset vectors in two BIOSes of our own, with a firmware of our own (bios9.s, bios7.s,

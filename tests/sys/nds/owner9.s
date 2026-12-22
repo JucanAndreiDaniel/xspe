@@ -11,6 +11,10 @@
 @   18h  the ARM9's EXMEMCNT after the ARM7's write: E880h
 @   1Ch  the ARM9's, the slot its own: 000100C2h
 @   20h  the ARM9's IF bit 19 after it: 00080000h
+@   28h  the ARM9's DMA 0 on the card, repeat on, turned on while a word of the ARM7's waits there: still on, and
+@        nothing came, AF400001h (its destination fixed), then at 2Ch what its destination held, 12345678h
+@   30h  the same channel, the slot the ARM9's and a word of its own waiting there, from main memory: it came once,
+@        87654321h, and the channel ends its round with the word still there
 @   24h  600D600Dh: both came to their ends
         .syntax unified
         .arm
@@ -21,6 +25,19 @@ start:
 1:      ldr     r0, [r3]
         cmp     r0, #1
         bne     1b
+        ldr     r2, =0x040000B0         @ DMA 0
+        ldr     r0, =0x04100010
+        str     r0, [r2]
+        ldr     r0, =0x12345678
+        str     r0, [r9, #0x2C]
+        add     r0, r9, #0x2C
+        str     r0, [r2, #4]
+        ldr     r0, =0xAF400001
+        str     r0, [r2, #8]
+        ldr     r0, [r2, #8]
+        str     r0, [r9, #0x28]
+        mov     r0, #0
+        str     r0, [r2, #8]
         ldr     r8, =0x040001A0
         mov     lr, pc
         b       chip
@@ -35,6 +52,19 @@ start:
         b       chip
         str     r0, [r9, #0x1C]
         str     r1, [r9, #0x20]
+        ldr     r0, =0xA7000000         @ the chip ID once more, left unread
+        str     r0, [r8, #4]
+        ldr     r2, =0x040000B0
+        add     r0, r9, #0x34
+        str     r0, [r2]
+        ldr     r1, =0x87654321
+        str     r1, [r0]
+        sub     r0, r0, #4
+        str     r0, [r2, #4]
+        ldr     r0, =0xAF400001
+        str     r0, [r2, #8]
+        mov     r0, #0
+        str     r0, [r2, #8]
         ldr     r0, =0x600D600D
         str     r0, [r9, #0x24]
 2:      b       2b
