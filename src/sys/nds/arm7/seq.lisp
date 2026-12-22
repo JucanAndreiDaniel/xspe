@@ -747,7 +747,7 @@
 
 (defun calc-volume (vol)
   (declare (type s32 vol))
-  (let* ((v (max -723 (min 0 vol))) (r (aref *snd-swi-volume-table* (+ v 723)))
+  (let* ((v (max -723 (min 0 vol))) (r (aref *bios7-volume-table* (+ v 723)))
          (div (cond ((< v -240) 3) ((< v -120) 2) ((< v -60) 1) (t 0))))
     (logior (ash div 8) r)))
 
@@ -757,7 +757,7 @@
     (declare (type s32 f div))
     (loop while (< f 0) do (setq div (- div 1) f (+ f 768)))
     (loop while (>= f 768) do (setq div (+ div 1) f (- f 768)))
-    (let ((pitch (* (+ (aref *snd-swi-pitch-table* f) #x10000) base)))
+    (let ((pitch (* (+ (aref *bios7-pitch-table* f) #x10000) base)))
       (declare (type u64 pitch))
       (setq div (- div 16))
       (cond ((<= div 0) (setq pitch (ash pitch div)))

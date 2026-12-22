@@ -50,6 +50,13 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sndout.lisp)
     xspe_eval_test(nds_sound_out ${nds_sndo} ${nds_t}/runsndo.lisp)
     xspe_lower_test(nds_sound_out ${nds_sndo})
+    # the BIOS7's sound tables through its calls (bios7snd.lisp): the BIOSes that xspe answers for
+    if(XSPE_SERVICES)
+        set(nds_bios7_sound ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+            ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bios7snd.lisp)
+        xspe_eval_test(nds_bios7_sound ${nds_bios7_sound} ${nds_t}/runboot.lisp)
+        xspe_lower_test(nds_bios7_sound ${nds_bios7_sound})
+    endif()
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)

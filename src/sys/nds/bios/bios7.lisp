@@ -18,8 +18,11 @@
 ;;;;   (0Dh), BitUnPack (10h), the decompressors (11h-15h) are the board's
 ;;;;   (src/sys/gbads/bios.lisp), GetCRC16 (0Eh) the ARM9's (BIOS-CRC16),
 ;;;;   IsDebugger (0Fh) 0, SoundBias (08h) SOUNDBIAS at once (0 or 200h).
-;;;;   SoftReset, Sleep, the sound tables (1Ah-1Ch), GetBootProcs and the
-;;;;   numbers the BIOS7 does not have are said once each and return.
+;;;;   GetSineTable (1Ah), GetPitchTable (1Bh) and GetVolumeTable (1Ch), which
+;;;;   the SDK's sound driver plays by, give the entry R0 of their table
+;;;;   (bios7tab.lisp), 0 past its end *(unverified)*. SoftReset, Sleep,
+;;;;   GetBootProcs and the numbers the BIOS7 does not have are said once each
+;;;;   and return.
 
 (in-package :sys.nds)
 
@@ -113,6 +116,15 @@
 
 (defnds7-swi #x15 "BIOS7::RLUnCompVram" :ret :u32 :args ((src :addr) (dst :addr))
   (bios-run-length src dst 1) (setf (gr 0) (ash (cr32 src) -8)) 0)
+
+(defnds7-swi #x1A "BIOS7::GetSineTable" :ret :u32 :args ((index :u32))
+  (setf (gr 0) (if (< index 64) (aref *bios7-sine-table* index) 0)) 0)
+
+(defnds7-swi #x1B "BIOS7::GetPitchTable" :ret :u32 :args ((index :u32))
+  (setf (gr 0) (if (< index 768) (aref *bios7-pitch-table* index) 0)) 0)
+
+(defnds7-swi #x1C "BIOS7::GetVolumeTable" :ret :u32 :args ((index :u32))
+  (setf (gr 0) (if (< index 724) (aref *bios7-volume-table* index) 0)) 0)
 
 (defnds7-swi #x1F "BIOS7::CustomHalt" :ret :void :args ((r0 :u32) (r1 :u32) (haltcnt :u32))
   (when (= (ldb (byte 2 6) haltcnt) 2) (setq *arm7-halted* 1)) 0)
