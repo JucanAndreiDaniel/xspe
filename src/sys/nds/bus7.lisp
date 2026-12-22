@@ -13,9 +13,10 @@
 ;;;;              second (2), 32 KiB (3), mirrored to 037FFFFFh
 ;;;;   03800000h  its own work RAM, 64 KiB, mirrored to 03FFFFFFh
 ;;;;   04000000h  its registers (io7.lisp); 04800000h the Wi-Fi's: 0
+;;;;   08000000h  the GBA slot, to 0AFFFFFFh: empty (bus.lisp's SLOT-READ)
 ;;;;
-;;;; and nothing elsewhere (VRAM's banks C and D given to it, the GBA slot:
-;;;; not described): a read gives 0, a write is lost. Its bus drops a
+;;;; and nothing elsewhere (VRAM's banks C and D given to it: not
+;;;; described): a read gives 0, a write is lost. Its bus drops a
 ;;;; halfword's or a word's low address bits, as the ARM9's.
 ;;;;
 ;;;; Both CPUs reach memory through src/isa/a32/bus.lisp's ARM-BUS-READ8 ..
@@ -44,7 +45,7 @@
   (declare (type u8 width) (type u32 a))
   (if (= (ash a -24) 4)
       (io7-read width a)
-      (let ((g (mem7-addr a))) (plain-read width g))))
+      (let ((g (mem7-addr a))) (if (= g 0) (slot-read width a 1) (mem-rd width g)))))
 
 (defun bus7-write (width a v)
   "WIDTH bits of V at A as the ARM7 writes them"

@@ -18,8 +18,9 @@
 ;;;;   06000000h  VRAM as the banks are mapped (vram.lisp)
 ;;;;   07000000h  the OAM, 2 KiB, mirrored
 ;;;;   FFFF0000h  the BIOS: no image is read (the HLE BIOS is not code), its data reads 0
+;;;;   08000000h  the GBA slot, to 0AFFFFFFh: empty (SLOT-READ)
 ;;;;
-;;;; and nothing elsewhere (the GBA slot is empty): a read gives 0, a write
+;;;; and nothing elsewhere: a read gives 0, a write
 ;;;; is lost. The ARM946E-S's bus has no unaligned access: a halfword's or a
 ;;;; word's address drops its low bits here (the rotation of an unaligned LDR
 ;;;; is the CPU's, the model's). The ARM9's 8-bit writes to the palettes,
@@ -66,8 +67,26 @@
     (7 (+ +oam-base+ (logand a #x7FF)))
     (t 0)))
 
-(defmacro plain-read (width g)
-  `(if (= ,g 0) 0 (mem-rd ,width ,g)))
+(declaim (type u16 *exmemcnt*))
+(defparameter *exmemcnt* #xE880)         ; EXMEMCNT (io.lisp): bit 7 the GBA slot the ARM7's
+
+(defun slot-read (width a cpu)
+  "WIDTH bits at A, where CPU (0 the ARM9, 1 the ARM7) has no memory: the GBA slot, which is empty. Its ROM's bus
+   (08000000h-09FFFFFFh) keeps the address, each halfword A >> 1 ORed with what decays on the bus at the ROM's
+   wait time, EXMEMCNT's bits 2-3 (melonDS's SetGBASlotTimings, which takes the ARM7's from its own low 7 bits:
+   one register here); its save memory's (0A000000h) reads FFh; the CPU
+   EXMEMCNT's bit 7 does not give the slot reads 0 ([MELONDS]'s GBACartSlot, its NDS::ARM9Read and ARM7Read)"
+  (declare (type u8 width cpu) (type u32 a))
+  (cond ((/= (ldb (byte 1 7) *exmemcnt*) cpu) 0)
+        ((= (ash a -25) 4)
+         (let ((h (logand (ash a -1) #xFFFF)) (decay (case (ldb (byte 2 2) *exmemcnt*) (0 #xFE08) (3 #xFFFF) (t 0))))
+           (declare (type u32 h decay))
+           (case width
+             (8 (logand (let ((v (logior h decay))) (if (logbitp 0 a) (ash v -8) v)) #xFF))
+             (16 (logior h decay))
+             (t (logior h decay (ash (logior (logand (+ h 1) #xFFFF) decay) 16))))))
+        ((= (ash a -24) 10) (case width (8 #xFF) (16 #xFFFF) (t #xFFFFFFFF)))
+        (t 0)))
 
 ;;; ---- code for the recompiler's blocks (src/rec/a32x86.lisp, src/sys/gbads/cpu.lisp) ---------------------
 ;;; A block holds the ARM9's code from main memory's first mirror (02000000h-023FFFFFh) and the ITCM's first one
@@ -102,7 +121,7 @@
   (let ((t0 (tcm-addr a)))
     (cond ((/= t0 0) (mem-rd width t0))
           ((= (ash a -24) 4) (io-read width a))
-          (t (let ((g (mem-addr a))) (plain-read width g))))))
+          (t (let ((g (mem-addr a))) (if (= g 0) (slot-read width a 0) (mem-rd width g)))))))
 
 (defun peek (width a)
   "a read for a stop's report (src/sys/gbads/cpu.lisp): the ARM9's, as BUS-READ gives it"
@@ -166,7 +185,7 @@
   "WIDTH bits at A as a DMA channel or the ARM7 reads them: no TCM; below main memory 0"
   (declare (type u8 width) (type u32 a))
   (cond ((= (ash a -24) 4) (io-read width a))
-        (t (let ((g (mem-addr a))) (plain-read width g)))))
+        (t (let ((g (mem-addr a))) (if (= g 0) (slot-read width a 0) (mem-rd width g))))))
 
 (defun dma-write (width a v)
   (declare (type u8 width) (type u32 a v))

@@ -222,8 +222,7 @@
 
 ;;; ---- the rest -----------------------------------------------------------------------------------------
 
-(declaim (type u16 *exmemcnt*) (type u8 *postflg*) (type u64 *io-unknown*))
-(defparameter *exmemcnt* #xE880)
+(declaim (type u8 *postflg*) (type u64 *io-unknown*))
 (defparameter *postflg* 1)
 (defparameter *io-unknown* 0)
 

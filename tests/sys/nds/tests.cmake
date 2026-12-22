@@ -114,5 +114,11 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
                     TIMEOUT 300 SKIP_REGULAR_EXPRESSION "skipped" PASS_REGULAR_EXPRESSION "the same pixels")
             endforeach()
         endif()
+        # nds_gba_slot: slot.nds, whose two programs (slot9.s, slot7.s) read the empty GBA slot, each with and without
+        # it, and leave what they saw at 02300000h (slot9.s's header says what each word is)
+        add_test(NAME nds_gba_slot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
+            --peek 0x02300000 ${nds_out}/slot.nds)
+        set_tests_properties(nds_gba_slot PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 00000000\npeek 02300004 FE09FE08\npeek 02300008 00000009\npeek 0230000C FFFFFFFF\npeek 02300010 FFFFFFFF\npeek 02300014 00000000\npeek 02300018 FE09FE08\npeek 0230001C 600D600D")
     endif()
 endif()
