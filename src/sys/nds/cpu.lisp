@@ -53,6 +53,7 @@
     (5 (arm7-tick))
     (6 (arm7-alarm))
     (7 (ipc-event))
+    (12 (rtc-event))
     (t (timer-event (- slot 4) at)))         ; 8-11: the ARM7's timers, 4-7
   nil)
 

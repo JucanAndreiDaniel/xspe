@@ -78,6 +78,12 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX})
         endif()
         set_tests_properties(nds_sdk_card PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "${nds_sdk_lines}")
+        # nds_arm7_rtc: rtc.nds, whose ARM7 program (rtc7.s) sets the RTC's date, waits for its alarm over a month's
+        # end and counts its 16 Hz, and leaves what it saw at 02300000h (rtc7.s's header says what each word is)
+        add_test(NAME nds_arm7_rtc COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 200
+            --peek 0x02300000 ${nds_out}/rtc.nds)
+        set_tests_properties(nds_arm7_rtc PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 03280227\npeek 02300004 00585963\npeek 02300008 00000012\npeek 0230000C 04010327\npeek 02300010 00000000\npeek 02300014 00000002\npeek 02300018 00000001\npeek 0230001C 00010527\npeek 02300020 00010100\npeek 02300024 00000010\npeek 02300028 600D600D")
         # nds_rec: rec.nds (rec9.s, rec7.s), the ARM9's code the recompiler runs a block at a time (rec9.s's
         # header lists what it checks); nds_rec_same (a build whose ARM9 is recompiled): both cards run
         # interpreted and recompiled, the same lines and state hash (tests/sys/gba/same.cmake)

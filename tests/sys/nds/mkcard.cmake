@@ -52,6 +52,8 @@ card_of(arm7 card9 card7 "")
 card_of(dma rec7 dma7 "")
 # the same programs, the ARM9's with an SDK's module parameters: which ARM7 a mode runs (nds_sdk_card)
 card_of(sdk card9 card7 --defsym=SDK=1)
+# nds_arm7_rtc's: the RTC's interrupts and its date set, rtc7.s (rec7.s's loop as the ARM9's program)
+card_of(rtc rec7 rtc7 "")
 card_of(rec rec9 rec7 --defsym=REC=1)
 # the window tests' card (tests/window/screens.cmake): a picture on each screen, show9.s; rec7.s's ARM7 waits
 card_of(show show9 rec7 --defsym=SHOW=1)

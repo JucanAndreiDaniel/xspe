@@ -9,31 +9,34 @@
 ;;;; modelled). The event slots: the LCD (a line's horizontal blank, then its
 ;;;; end, lcd.lisp), the four timers' overflows (timers.lisp), and the ARM7's
 ;;;; three (the sound driver's tick and its alarms, which the HLE ARM7 sets,
-;;;; arm7/; the IPC word it takes); cpu.lisp's BOARD-EVENT runs them. A DMA
+;;;; arm7/; the IPC word it takes), the ARM7's own timers, and the RTC's
+;;;; interrupts; cpu.lisp's BOARD-EVENT runs them. A DMA
 ;;;; transfer, a card read and the divider take no time, as in [SCARLETNX-NDS].
 ;;;;
 ;;;; The ARM9's interrupt controller (GBATEK "DS Interrupts" *(unverified)*):
 ;;;; IME (04000208h, bit 0), IE (04000210h) and IF (04000214h, a 1 written
 ;;;; clears a bit). The bit numbers: 0 VBlank, 1 HBlank, 2 VCount, 3-6 the
-;;;; timers, 8-11 the DMA channels, 12 the keypad, 16 IPCSYNC, 17 the IPC send
+;;;; timers, 7 the RTC (the ARM7's), 8-11 the DMA channels, 12 the keypad, 16 IPCSYNC, 17 the IPC send
 ;;;; FIFO empty, 18 the IPC receive FIFO not empty, 19 the card's transfer done,
 ;;;; 20 the card's IREQ, 21 the geometry FIFO ([SCARLETNX-NDS] nds.h).
 
 (in-package :sys.nds)
 
-;;; ---- the event slots (base.lisp's +EV-COUNT+ is 8) -----------------------------------------------------
+;;; ---- the event slots (base.lisp's +EV-COUNT+ is 13) -----------------------------------------------------
 
 (defconstant +ev-lcd+ 0)
 (defconstant +ev-arm7-tick+ 5)           ; the HLE ARM7's sound driver's tick
 (defconstant +ev-arm7-alarm+ 6)          ; the first of its alarms due
 (defconstant +ev-ipc+ 7)                 ; the ARM7 takes the oldest word the ARM9 sent (io.lisp)
                                          ; 8-11: the ARM7's timers (base.lisp's +EV-TIMER7+)
+(defconstant +ev-rtc+ 12)                ; the RTC's interrupts, looked at each 32nd of a second (rtc.lisp)
 
 ;;; ---- the ARM9's interrupts' bits ----------------------------------------------------------------------------
 
 (defconstant +irq-vblank+ 0)
 (defconstant +irq-hblank+ 1)
 (defconstant +irq-vcount+ 2)
+(defconstant +irq-rtc+ 7)                ; the ARM7's alone: the RTC chip's
 (defconstant +irq-dma0+ 8)
 (defconstant +irq-keypad+ 12)
 (defconstant +irq-ipc-sync+ 16)

@@ -29,7 +29,7 @@ run in the mode `mle` (`-DXSPE_MODE=mle`). A port of [SCARLETNX-NDS]'s
 | | `ipc.lisp` | the IPC port's two sides for an ARM7 that runs its program ([MELONDS]'s): the sync registers, two FIFOs of 16 words, their interrupts and the error bit |
 | | `dma7.lisp` | the ARM7's four DMA channels, DMA 4-7 ([MELONDS]'s): at once and at the vertical blank, on the ARM7's bus |
 | | `arm7cpu.lisp`, `bus7.lisp`, `io7.lisp` | the ARM7 that runs its program: its steps on the model `arm7tdmi`, the build's second (an instruction a bus cycle), interrupts, HALTCNT and start state; its memory map (main memory, the shared WRAM by WRAMCNT, its own 64 KiB); its registers (DISPSTAT, the timers, the keys, the IPC side, IME/IE/IF, HALTCNT, POWCNT2, the sound; DMA 4-7 kept, nothing copied) |
-| | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
+| | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, its interrupts (the alarms, each minute, 1 to 16 Hz) and its date set, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
 | | `gpu.lisp`, `gpushow.lisp` | the display's glue: the board's calls to the 2D and 3D engines (src/isa/nds2d, src/isa/ndsgx), both screens to the presenter (gpushow.lisp is part of XSPE_MACHINE_MAIN) |
 | | `cpu.lisp`, `boot.lisp`, `main.lisp` | the CP15 hook (`arm-cp15-written`: the TCMs, the vectors, the wait for interrupt), the events the board's loop runs (a frame until line 192) and the run's summary, the direct boot, the program (options, frame hashes of the pixels, the state hash, `--watch ADDR`: the ARM9's writes to a word) |
 | `sys/nds/bios` (service: `hle`, `mle`) | `bios7.lisp` | the ARM7 BIOS, for an ARM7 that runs its program: the IRQ stub and waits at its places (the handler at 0380FFFCh), its SWIs (WaitByLoop, IntrWait, VBlankIntrWait, Halt, CustomHalt, SoundBias, IsDebugger, GetCRC16 shared with the ARM9's; Div, CpuSet, CpuFastSet, Sqrt, BitUnPack and the decompressors are `sys/gbads/bios.lisp`'s) |
@@ -45,7 +45,7 @@ The maintainer chose:
 
 - B (a): the card's save memory goes to a file only with `--saves`, as `FS-ROOT/nds/<game code>.sav`.
 - C (a): the clock (RTC) is the host's in UTC (the platform gives no time zone); `--deterministic`
-  starts it at 2026-01-01 00:00:00.
+  starts it at 2026-01-01 00:00:00. A date the ARM7's program writes to the RTC holds for the run.
 - D (a): the sound driver's commands 04h, 1Ah, 1Bh and 1Eh-20h stay described from the games'
   own arguments, marked *(unverified)* until a primary source says what they are.
 - E: VRAM banks mapped over one another read as their OR, and WRAMCNT=3 leaves the ARM9 no
@@ -62,9 +62,7 @@ The maintainer chose:
 - The BIOS and firmware run (an LLE boot).
 - In `mle`, the card's save memory (AUXSPI answers nothing; `--saves` says so).
 - The ARM7's DMA from the card slot, and at a wireless interrupt or from the GBA slot (such a channel is said
-  once and copies nothing: the ARM7 has none of the three yet), the RTC's alarm interrupts, a date or time the
-  program writes to the RTC (the clock stays the host's), the
-  wireless.
+  once and copies nothing: the ARM7 has none of the three yet), the RTC's 32 kHz output, the wireless.
 - The protection unit's checks, the caches, wait states (the cycle counts are flat).
 
 ## Inputs

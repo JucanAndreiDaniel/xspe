@@ -10,7 +10,7 @@
 ;;;;   100h-10Eh       its four timers (src/sys/gbads/timers.lisp: the
 ;;;;                   running CPU's, the board's second)
 ;;;;   130h KEYINPUT   the keys (io.lisp's), 132h KEYCNT its own, 134h RCNT
-;;;;                   kept, 136h EXTKEYIN X, Y, the pen, the hinge (io.lisp's)
+;;;;                   kept (it lets the RTC's interrupt through), 136h EXTKEYIN X, Y, the pen, the hinge (io.lisp's)
 ;;;;   138h RTC        the RTC chip's serial port (rtc.lisp)
 ;;;;   180h-188h       the IPC port's ARM7 side (ipc.lisp), 04100000h its
 ;;;;                   receive FIFO
@@ -29,9 +29,8 @@
 
 (in-package :sys.nds)
 
-(declaim (type u16 *keycnt7* *rcnt7* *powcnt2* *biosprot*) (type u8 *postflg7*) (type u64 *io7-unknown*))
+(declaim (type u16 *keycnt7* *powcnt2* *biosprot*) (type u8 *postflg7*) (type u64 *io7-unknown*))
 (defparameter *keycnt7* 0)
-(defparameter *rcnt7* #x8000)
 (defparameter *powcnt2* 0)
 (defparameter *biosprot* 0)
 (defparameter *postflg7* 1)
