@@ -1956,6 +1956,8 @@ include(${xspe_tests}/dos/tests.cmake)
 # Android (tests/android/tests.cmake): the level bands and host rows in script mode; the back ends built by the NDKs
 # of XSPE_TEST_ANDROID_NDKS
 include(${xspe_tests}/android/tests.cmake)
+# where the GUI keeps its state (tests/state/tests.cmake, tools/state)
+include(${xspe_tests}/state/tests.cmake)
 # Windows 98 (tests/win32/tests.cmake): the win32 resolute's Windows 98 forms, built by mingw-w64's gcc where it is
 include(${xspe_tests}/win32/tests.cmake)
 

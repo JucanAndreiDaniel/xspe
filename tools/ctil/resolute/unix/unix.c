@@ -75,6 +75,7 @@
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "chainrec.h"  /* the offsets of the record that recompiled blocks are given */
 #include "../dirent_cache.h"
+#include "../statedir.h"
 #if !defined(CTIL_AUDIO_HOST) && defined(CTIL_HAVE_SDL3)
 #define CTIL_AUDIO_SDL3 1   /* a build that names no audio host (a test's): SDL 3's, as before the option */
 #endif
@@ -2779,15 +2780,14 @@ int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea)
 
 /* where ScarletNX reads the Switch's keys files ([SCARLETNX] setup.c, snx_keys_found, and common.c,
  * snx_user_data_dir): its data folder ($XDG_DATA_HOME/scarletnx when that is absolute, else
- * ~/.local/share/scarletnx; ~/Library/Application Support/scarletnx on macOS), then ~/.switch. WHICH 0 is
+ * ~/.local/share/scarletnx; ~/Library/Application Support/scarletnx on macOS: ST_DATA's), then ~/.switch. WHICH 0 is
  * prod.keys, 1 title.keys -> the length of the first path that is a file, written at EA (at most MAX bytes), or
  * -1 (src/os/horizon/loader/keys.lisp) */
 int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 {
 	const char *name = which == 0 ? "prod.keys" : "title.keys";
-	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_HOME");
-	char path[4096];
-	(void)xdg;
+	const char *home = getenv("HOME");
+	char path[4096], base[4096];
 	struct stat st;
 	int k;
 	for (k = 0; k < 2; k++) {
@@ -2795,16 +2795,9 @@ int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 		if (k == 1) {
 			if (home && *home)
 				n = snprintf(path, sizeof path, "%s/.switch/%s", home, name);
+		} else if (state_base(ST_DATA, base, sizeof base) == 0) {
+			n = snprintf(path, sizeof path, "%s/scarletnx/%s", base, name);
 		}
-#if defined(__APPLE__)
-		else if (home && *home)
-			n = snprintf(path, sizeof path, "%s/Library/Application Support/scarletnx/%s", home, name);
-#else
-		else if (xdg && xdg[0] == '/')
-			n = snprintf(path, sizeof path, "%s/scarletnx/%s", xdg, name);
-		else if (home && *home)
-			n = snprintf(path, sizeof path, "%s/.local/share/scarletnx/%s", home, name);
-#endif
 		/* a path cut short would name another file */
 		if (n < 0 || (size_t)n >= sizeof path || (uint32_t)n > max || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
 			continue;
@@ -2896,10 +2889,8 @@ static int asset_dir_from_self(char *out, size_t size)
  * macOS), then REL itself against the current folder. */
 int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32_t max)
 {
-	char name[4096], dir[4096], path[4096];
-	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_HOME");
+	char name[4096], dir[4096], base[4096], path[4096];
 	struct stat st;
-	(void)xdg;
 	int has_dir, k;
 	if (rlen == 0 || !guest_string(rel, rlen, name, sizeof name))
 		return -1;
@@ -2911,16 +2902,8 @@ int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32
 				n = snprintf(path, sizeof path, "%s%s%s", dir,
 					     dir[0] == '/' && dir[1] == 0 ? "" : "/", name);
 		} else if (k == 1) {
-#if defined(__APPLE__)
-			if (home && *home)
-				n = snprintf(path, sizeof path, "%s/Library/Application Support/scarletnx/%s", home,
-					     name);
-#else
-			if (xdg && xdg[0] == '/')
-				n = snprintf(path, sizeof path, "%s/scarletnx/%s", xdg, name);
-			else if (home && *home)
-				n = snprintf(path, sizeof path, "%s/.local/share/scarletnx/%s", home, name);
-#endif
+			if (state_base(ST_DATA, base, sizeof base) == 0)
+				n = snprintf(path, sizeof path, "%s/scarletnx/%s", base, name);
 		} else {
 			n = snprintf(path, sizeof path, "%s", name);
 		}

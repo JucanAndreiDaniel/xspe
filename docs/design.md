@@ -9,6 +9,7 @@
   * [An address space declared, and the map searched](#an-address-space-declared-and-the-map-searched)
   * [The PS3 on a 32-bit host](#the-ps3-on-a-32-bit-host)
   * [The PS3 on 32-bit Windows](#the-ps3-on-32-bit-windows)
+* [Where state goes](#where-state-goes)
 * [Layout](#layout)
 
 xspe is a kit for emulators ([why.md](why.md) says what it is for,
@@ -385,6 +386,57 @@ an exception that nothing handles; a kit ended from outside (its process
 terminated) leaves them, and the next run is refused, naming what holds
 the region, until they are released. A state is not saved or loaded in
 the regions layout on Windows yet.
+
+## Where state goes
+
+The GUI (`tools/gui`) keeps a source clone, the build trees with their
+kits, a config and a log. `tools/state` says where, once.
+
+Portable is the default and the rule: the folder that the user extracted
+holds the app, the source and the builds, and deleting it removes them
+all. The platform's data folder takes the clone only where that folder
+cannot: it is read-only, or it is an app bundle, whose seal a single
+write breaks. The config is the one exception, a file of the user's that
+outlives the folder.
+
+`make FILE_SPEC_COMPLIANT=1` in `tools/gui` makes the spec build, which
+follows the platform's folders with no exception and writes nothing
+beside the program. It is a reference and a local build, not a release:
+its state outlives the folder it was extracted to. It is a constant of
+the compilation (`XSPE_FILE_SPEC_COMPLIANT`), with a row for macOS
+(#1800); elsewhere it is refused when it is compiled, until its row is
+there (Linux and the BSDs #1799, Windows #1801).
+
+| kind | portable | spec, on macOS [APPLEFS] |
+| --- | --- | --- |
+| the source clone | `src` beside the program, else `~/Library/Application Support/dev.xspe.gui/src` (Linux, the BSDs: `$XDG_DATA_HOME/xspe/src`, else `~/.local/share/xspe/src`) | `~/Library/Application Support/dev.xspe.gui/src` |
+| the build trees and kits | `SRC/build-kit/MACHINE.MODE` | `~/Library/Caches/dev.xspe.gui/build/HASH/MACHINE.MODE` |
+| the config | `$XDG_CONFIG_HOME/xspe/xmb.cfg`, else `~/.config/xspe/xmb.cfg` | `~/Library/Application Support/dev.xspe.gui/xmb.cfg` |
+| the log | `gui/log.txt` in the build tree | `~/Library/Logs/dev.xspe.gui/log.txt` |
+| temporary files | `$TMPDIR`, else `/tmp` | `$TMPDIR` |
+
+`dev.xspe.gui` is the GUI's bundle identifier, the name that Apple asks
+for. A tree that is there already wins over a place for a new one, and
+`--src` over both ([tools/gui/README.md](../tools/gui/README.md) has the
+order). `HASH` is the FNV-1a 64 of the source tree's path in 16 hex
+digits [FNV]: a build tree belongs to one source, as the portable one
+does by its place, so two clones do not share one.
+
+- A variable that is empty or not absolute counts as unset, and one that
+  names a file is refused, as is a path that would be cut short.
+- Folders are made with 0755. The mode of one that is there stays.
+- Nothing is written into an app bundle, by a clone, an update or a
+  build, whatever option names it: a path with `Contents/` in it, or
+  below a folder with an `Info.plist`, once its links are resolved.
+- Nothing is lost on an update, and nothing is deleted or moved. The
+  clone of the builds before the bundle identifier
+  (`~/Library/Application Support/xspe/src`) is used where it is, and
+  named on stderr. The spec build copies the portable config once.
+
+ScarletNX's folder, where the kit reads the Switch's keys, is on the same
+data base under its own name (`scarletnx`), in both builds. An Android
+app's folders are the system's, given at run time
+([android.md](android.md), "The app's folders").
 
 ## Layout
 
