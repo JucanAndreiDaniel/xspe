@@ -214,7 +214,7 @@
              ((> ,by (+ ,bx 24)) (logand ,x #x80000000))
              ;; the low D - 1 bits of the fraction cleared (D - 1 is 1 to 23 here: the exponent and sign
              ;; stay); the count's 5 bits are its width, for isel
-             (t (logand ,x (wrap 32 (ash #xFFFFFFFF (ldb (byte 5 0) (- ,by ,bx 1))))))))))
+             (t (logand ,x (wrap 32 (ash #xFFFFFFFF (ldb (byte 5 0) (- ,by (+ ,bx 1)))))))))))
 
 ;;; A sum below 2^-126 that is not a zero is not a zero either: the adder
 ;;; keeps its normalized significand's fraction with exponent 0, and U, as a

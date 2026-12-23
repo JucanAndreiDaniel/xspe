@@ -115,11 +115,13 @@
 ;;; between them, a console's results for random operands would.
 
 (defun-in-place fpu-fdiv (a b)
-  "A / B rounded to nearest; a zero operand as EE-FDIV"
+  "A / B rounded to nearest; by zero +-MAX with EF-D, or EF-I for 0 / 0"
   (declare (type (unsigned-byte 32) a b))
-  (if (or (ef-zero-p a) (ef-zero-p b))
-      (ee-fdiv a b)
-      (ee-pack-near (fdiv :f64 :rtz (ee-f64 a) (ee-f64 b)))))
+  (let ((sign (ash (logxor (ef-sign a) (ef-sign b)) 31)))
+    (declare (type (unsigned-byte 32) sign))
+    (cond ((ef-zero-p b) (logior sign +ee-max+ (ash (if (ef-zero-p a) +ef-i+ +ef-d+) 32)))
+          ((ef-zero-p a) sign)
+          (t (ee-pack-near (fdiv :f64 :rtz (ee-f64-nonzero-form a) (ee-f64-nonzero-form b)))))))
 
 (defun-in-place fpu-fsqrt (b)
   "the square root of B rounded to nearest; of the magnitude with EF-I
@@ -127,7 +129,7 @@
   (declare (type (unsigned-byte 32) b))
   (if (ef-zero-p b)
       0
-      (logior (ee-pack-near (fsqrt :f64 :rtz (fabs :f64 (ee-f64 b))))
+      (logior (ee-pack-near (fsqrt :f64 :rtz (fabs :f64 (ee-f64-nonzero-form b))))
               (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))
 
 (defun-in-place fpu-frsqrt (a b)
@@ -143,7 +145,9 @@
           ((ef-zero-p a) (logior (ash (ef-sign a) 31) flag))
           (t (let ((s (wrap 32 (fpu-fsqrt (logand b #x7FFFFFFF)))))
                (declare (type (unsigned-byte 32) s))
-               (logior (ee-pack (wrap 64 (+ (fdiv :f64 :rtz (ee-f64 a) (ee-f64 s)) (ash 1 27)))) flag))))))
+               ;; no root of a number that is not a zero is one (2^-63 at the least)
+               (logior (ee-pack (wrap 64 (+ (fdiv :f64 :rtz (ee-f64-nonzero-form a) (ee-f64-nonzero-form s)) (ash 1 27))))
+                       flag))))))
 
 ;;; ---- the multiplier ------------------------------------------------------------------
 ;;; On a console [PS2AUTOTESTS] (ee_fpu/muldiv) MUL.S does not commute: 1 *
@@ -161,72 +165,72 @@
 ;;; 1 * #x3FFFFFFF, 3 * #x3F317180 = #x4005151F. 0.16% of random significand
 ;;; pairs give a product one unit below the truncated one, never one above.
 
-(defun-in-place fpu-booth (a b k)
-  "partial product K (0 to 7) of the significand A for B's bits 2K-1 to 2K+1, recoded: its 32 bits, and the
-   bit its negation adds above them (bit 2K, at bit 32 and up)"
-  (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) k))
-  (let* ((test (logand (if (= k 0) (ash b 1) (ash b (- 1 (* 2 k)))) 7))
-         (x (wrap 32 (ash a (* 2 k))))
-         (x2 (if (or (= test 3) (= test 4)) (wrap 32 (* 2 x)) x))
-         (neg (if (and (>= test 4) (<= test 6)) #xFFFFFFFF 0))
-         (pos (wrap 32 (ash 1 (* 2 k))))
-         (x3 (logxor x2 (logand neg (wrap 32 (- pos)))))
-         (x4 (if (and (>= test 1) (<= test 6)) x3 0)))
-    (declare (type (unsigned-byte 32) test x x2 neg pos x3 x4))
-    (logior x4 (ash (logand neg pos) 32))))
+;;; Below its bit 15 the tree's two words are dropped, so bit 15 lacks the carry out of them: that is all that is
+;;; wrong with it. Bit 15 of a sum, a product or an and of words is a function of their low 16 bits alone, so the low
+;;; halves of the significands say what it is, and a word may hold anything above it. This is the tree of [PCSX2SF],
+;;; whose partial products are 32 bits recoded one by one: the same bit 15 for each of the 2^32 pairs of low halves.
 
-(defun-in-place fpu-add3 (a b c)
-  "a carry-save step of A, B and C (32 bits each): the sum's 32 bits, and the carries' (shifted) at bit 32 and up"
-  (declare (type (unsigned-byte 32) a b c))
-  (let ((u (logxor a b)))
-    (declare (type (unsigned-byte 32) u))
-    (logior (logxor u c) (ash (wrap 32 (ash (logior (logand u c) (logand a b)) 1)) 32))))
+(defmacro fpu-booth (a b neg k)
+  "partial product K (0 to 7) of A, radix 4: A times the digit -2 to 2 of B's bits 2K-1 to 2K+1, times 4^K, less the 1 a
+   negative digit owes at bit 2K (NEG's bit 2K: the tree adds it itself). A, B and NEG are variables"
+  (let ((k4 (ash 1 (* 2 k))))
+    `(wrap 32 (- (* ,a (wrap 32 (- (+ (logand (ash ,b 1) ,k4) (logand ,b ,k4)) (logand ,b ,(* 2 k4)))))
+                 (logand ,neg ,k4)))))
 
-(defun-in-place fpu-mul-significands (a b)
-  "the product of the 24-bit significands A and B as the FPU's multiplier gives it (48 bits)"
-  (declare (type (unsigned-byte 32) a b))
-  (let* ((full (* a b))
-         (p0 (fpu-booth a b 0)) (p1 (fpu-booth a b 1)) (p2 (fpu-booth a b 2)) (p3 (fpu-booth a b 3))
-         (p4 (fpu-booth a b 4)) (p5 (fpu-booth a b 5)) (p6 (fpu-booth a b 6)) (p7 (fpu-booth a b 7))
-         (d5 (wrap 32 p5))
-         ;; the first step: two sums; some adds the tree skips go in after
-         (t0 (fpu-add3 (wrap 32 p1) (wrap 32 p2) (wrap 32 p3)))
-         (t1 (fpu-add3 (logand (wrap 32 p4) (wrap 32 (lognot #x7FF))) (logand d5 (wrap 32 (lognot #xFFF)))
-                       (wrap 32 p6)))
-         (t1hi (logior (ash t1 -32) (ash p6 -32) (logand d5 #x800)))
-         (d7 (logior (wrap 32 p7) (wrap 32 (+ (logand d5 #x400) (ash p5 -32)))))
-         ;; the second, third and fourth steps
-         (t2 (fpu-add3 (wrap 32 p0) (wrap 32 t0) (ash t0 -32)))
-         (t3 (fpu-add3 d7 (wrap 32 t1) t1hi))
-         (t4 (fpu-add3 (ash t2 -32) (wrap 32 t3) (ash t3 -32)))
-         (t5 (fpu-add3 (wrap 32 t2) (wrap 32 t4) (ash t4 -32)))
-         ;; the low word, its bits below 15 dropped: its bit 15 is the product's
-         (lo (wrap 32 (+ (logand (wrap 32 t5) (wrap 32 (lognot #x7FFF)))
-                         (logand (wrap 32 (+ (ash t5 -32) (ash p7 -32))) (wrap 32 (lognot #x7FFF)))))))
-    (declare (type (unsigned-byte 64) full p0 p1 p2 p3 p4 p5 p6 p7 t0 t1 t2 t3 t4 t5)
-             (type (unsigned-byte 32) d5 t1hi d7 lo))
-    (- full (logand (logxor lo full) #x8000))))
+(defmacro fpu-carry-save (steps &body body)
+  "BODY with STEPS bound in order: (s c x y z), a carry-save step of the variables X, Y and Z, its sum S and its carries
+   C at their places; or (v form), a variable"
+  `(let* ,(loop for (s c . xyz) in steps
+                append (if (null xyz)
+                           `((,s ,c))
+                           (destructuring-bind (x y z) xyz
+                             (let ((u (gensym "U")))
+                               `((,u (logxor ,x ,y)) (,s (logxor ,u ,z))
+                                 (,c (wrap 32 (ash (logior (logand ,u ,z) (logand ,x ,y)) 1))))))))
+     ,@body))
+
+(defun-in-place fpu-mul-borrow (sa sb)
+  "what the FPU's multiplier takes from the exact product of the 24-bit significands SA and SB when the product's bit 15
+   is clear: #x8000 where the tree's bit 15 is set, else 0"
+  (declare (type (unsigned-byte 32) sa sb))
+  (fpu-carry-save ((a (wrap 16 sa)) (b (wrap 16 sb))
+                   ;; bit 2K: digit K is negative (B's bits 2K-1 to 2K+1 are 4, 5 or 6)
+                   (n (logand (ash b -1) (logxor (logand b (ash b 1)) #x5555) #x5555))
+                   ;; the first step: two sums; some adds the tree skips go in after
+                   (p1 (fpu-booth a b n 1)) (p2 (fpu-booth a b n 2)) (p3 (fpu-booth a b n 3))
+                   (s0 c0 p1 p2 p3)
+                   (p4 (fpu-booth a b n 4)) (p5 (fpu-booth a b n 5)) (p6 (fpu-booth a b n 6))
+                   (h4 (logand p4 #xF800)) (h5 (logand p5 #xF000))
+                   (s1 c1 h4 h5 p6)
+                   (d1 (logior c1 (logand n #x1000) (logand p5 #x800)))
+                   (p7 (fpu-booth a b n 7))
+                   (d7 (logior p7 (+ (logand p5 #x400) (logand n #x400))))
+                   ;; the second, third and fourth steps
+                   (p0 (fpu-booth a b n 0))
+                   (s2 c2 p0 s0 c0) (s3 c3 d7 s1 d1) (s4 c4 c2 s3 c3) (s5 c5 s2 s4 c4))
+    (logand (logxor s5 (+ c5 (logand n #x4000))) #x8000)))
 
 (defun-in-place fpu-fmul (a b)
-  "A * B by the FPU's multiplier (FPU-MUL-SIGNIFICANDS), truncated to 24 bits: +-MAX with EF-O above the range,
+  "A * B by the FPU's multiplier (FPU-MUL-BORROW), truncated to 24 bits: +-MAX with EF-O above the range,
    a zero of its sign with EF-U below 2^-126, a zero for a zero or a denormal operand"
   (declare (type (unsigned-byte 32) a b))
   (let ((sign (ash (logxor (ef-sign a) (ef-sign b)) 31)))
     (declare (type (unsigned-byte 32) sign))
-    (if (or (ef-zero-p a) (ef-zero-p b))
-        sign
-        (let* ((ma (logior (bit-field a 0 23) #x800000))
-               (mb (logior (bit-field b 0 23) #x800000))
-               (full (* ma mb))
-               ;; the tree changes only bit 15 and a borrow from it: with a bit of 15 to 22 set, not the bits kept
-               (p (if (= (logand full #x7F8000) 0) (fpu-mul-significands ma mb) full))
-               (top (>= p (ash 1 47)))
-               (m (if top (ash p -24) (ash p -23)))
-               (e (+ (ef-bexp a) (ef-bexp b) -127 (if top 1 0))))
-          (declare (type (unsigned-byte 32) ma mb) (type (unsigned-byte 64) full p m) (type (signed-byte 32) e))
-          (cond ((> e 255) (logior sign +ee-max+ (ash +ef-o+ 32)))
-                ((< e 1) (logior sign (ash +ef-u+ 32)))
-                (t (logior sign (ash e 23) (logand m #x7FFFFF))))))))
+    (cond ((ef-zero-p a) sign)
+          ((ef-zero-p b) sign)
+          (t (let* ((ma (logior (bit-field a 0 23) #x800000))
+                    (mb (logior (bit-field b 0 23) #x800000))
+                    (full (* ma mb))
+                    ;; the tree changes only bit 15 and a borrow from it: with a bit of 15 to 22 set, not the bits kept
+                    (p (wrap 64 (- full (if (= (logand full #x7F8000) 0) (fpu-mul-borrow ma mb) 0))))
+                    (top (>= p (ash 1 47)))
+                    (m (if top (ash p -24) (ash p -23)))
+                    ;; twice the bias above the exponent: the tests compare that, so that no value is negative
+                    (e (+ (+ (ef-bexp a) (ef-bexp b)) (if top 1 0))))
+               (declare (type (unsigned-byte 32) ma mb) (type (unsigned-byte 64) full p m) (type (unsigned-byte 32) e))
+               (cond ((> e 382) (logior sign +ee-max+ (ash +ef-o+ 32)))
+                     ((< e 128) (logior sign (ash +ef-u+ 32)))
+                     (t (logior sign (ash (wrap 32 (- e 127)) 23) (logand m #x7FFFFF)))))))))
 
 ;; ACC +- fs * ft: the product (FPU-FMUL) truncated first, its flags kept; the sum by
 ;; the adder, eefloat.lisp's EE-SUM (#x7F800001 - 1 * 1 = #x7F800001

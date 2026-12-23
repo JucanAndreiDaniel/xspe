@@ -134,6 +134,54 @@
   (let ((v (sext 32 x)))
     (wrap 32 (ref-fpack (if (< v 0) 1 0) (abs v) (- n)))))
 
+;;; The FPU's multiplier (fpu.lisp, FPU-MUL-BORROW) as [PCSX2SF] writes it, its partial products and its sums 32 bits
+;;; wide: fpu.lisp has 16 of them.
+
+(defun ref-booth (a b k)
+  "partial product K (0 to 7) of the significand A for B's bits 2K-1 to 2K+1, recoded: its 32 bits, and the
+   bit its negation adds above them (bit 2K, at bit 32 and up)"
+  (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) k))
+  (let* ((test (logand (if (= k 0) (ash b 1) (ash b (- 1 (* 2 k)))) 7))
+         (x (wrap 32 (ash a (* 2 k))))
+         (x2 (if (or (= test 3) (= test 4)) (wrap 32 (* 2 x)) x))
+         (neg (if (and (>= test 4) (<= test 6)) #xFFFFFFFF 0))
+         (pos (wrap 32 (ash 1 (* 2 k))))
+         (x3 (logxor x2 (logand neg (wrap 32 (- pos)))))
+         (x4 (if (and (>= test 1) (<= test 6)) x3 0)))
+    (declare (type (unsigned-byte 32) test x x2 neg pos x3 x4))
+    (logior x4 (ash (logand neg pos) 32))))
+
+(defun ref-add3 (a b c)
+  "a carry-save step of A, B and C (32 bits each): the sum's 32 bits, and the carries' (shifted) at bit 32 and up"
+  (declare (type (unsigned-byte 32) a b c))
+  (let ((u (logxor a b)))
+    (declare (type (unsigned-byte 32) u))
+    (logior (logxor u c) (ash (wrap 32 (ash (logior (logand u c) (logand a b)) 1)) 32))))
+
+(defun ref-mul-tree (a b)
+  "bit 15 of the tree that sums them, at its place"
+  (declare (type (unsigned-byte 32) a b))
+  (let* ((p0 (ref-booth a b 0)) (p1 (ref-booth a b 1)) (p2 (ref-booth a b 2)) (p3 (ref-booth a b 3))
+         (p4 (ref-booth a b 4)) (p5 (ref-booth a b 5)) (p6 (ref-booth a b 6)) (p7 (ref-booth a b 7))
+         (d5 (wrap 32 p5))
+         ;; the first step: two sums; some adds the tree skips go in after
+         (t0 (ref-add3 (wrap 32 p1) (wrap 32 p2) (wrap 32 p3)))
+         (t1 (ref-add3 (logand (wrap 32 p4) (wrap 32 (lognot #x7FF))) (logand d5 (wrap 32 (lognot #xFFF)))
+                       (wrap 32 p6)))
+         (t1hi (logior (ash t1 -32) (ash p6 -32) (logand d5 #x800)))
+         (d7 (logior (wrap 32 p7) (wrap 32 (+ (logand d5 #x400) (ash p5 -32)))))
+         ;; the second, third and fourth steps
+         (t2 (ref-add3 (wrap 32 p0) (wrap 32 t0) (ash t0 -32)))
+         (t3 (ref-add3 d7 (wrap 32 t1) t1hi))
+         (t4 (ref-add3 (ash t2 -32) (wrap 32 t3) (ash t3 -32)))
+         (t5 (ref-add3 (wrap 32 t2) (wrap 32 t4) (ash t4 -32)))
+         ;; the low word, its bits below 15 dropped: its bit 15 is the product's
+         (lo (wrap 32 (+ (logand (wrap 32 t5) (wrap 32 (lognot #x7FFF)))
+                         (logand (wrap 32 (+ (ash t5 -32) (ash p7 -32))) (wrap 32 (lognot #x7FFF)))))))
+    (declare (type (unsigned-byte 64) p0 p1 p2 p3 p4 p5 p6 p7 t0 t1 t2 t3 t4 t5)
+             (type (unsigned-byte 32) d5 t1hi d7 lo))
+    (logand lo #x8000)))
+
 ;;; ---- the comparison
 
 (defvar *seed* 12345)
@@ -165,6 +213,8 @@
 (same "add" 6000 (ee-fadd a b) (ref-fadd a b))
 (same "sub" 6000 (ee-fsub a b) (ref-fsub a b))
 (same "mul" 6000 (ee-fmul a b) (ref-fmul a b))
+(same "the FPU's product, bit 15" 6000 (fpu-mul-borrow (logior (bit-field a 0 23) #x800000) (logior (bit-field b 0 23) #x800000))
+      (ref-mul-tree (logior (bit-field a 0 23) #x800000) (logior (bit-field b 0 23) #x800000)))
 (same "div" 6000 (ee-fdiv a b) (ref-fdiv a b))
 (same "sqrt" 6000 (ee-fsqrt b) (ref-fsqrt b))
 (same "rsqrt" 6000 (ee-frsqrt a b) (ref-frsqrt a b))

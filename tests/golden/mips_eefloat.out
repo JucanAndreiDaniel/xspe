@@ -1,6 +1,7 @@
 add: 6000 samples
 sub: 6000 samples
 mul: 6000 samples
+the FPU's product, bit 15: 6000 samples
 div: 6000 samples
 sqrt: 6000 samples
 rsqrt: 6000 samples
