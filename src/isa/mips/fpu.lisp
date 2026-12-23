@@ -65,7 +65,7 @@
 (defmacro ef-sticky (f)
   `(logior (ash (bit-at ,f 0) 4) (ash (bit-at ,f 1) 3) (ash (bit-at ,f 2) 5) (ash (bit-at ,f 3) 6)))
 
-(defun ee-fcr31 (fcr flags track)
+(defun-in-place ee-fcr31 (fcr flags track)
   "FCR31 after an operation that raised FLAGS and updates the flags TRACK
    (both EF-... sets): TRACK's current flags replaced, sticky ones added"
   (declare (type (unsigned-byte 32) fcr) (type (unsigned-byte 4) flags track))
@@ -114,14 +114,14 @@
 ;;; SQRT.S 26%, RSQRT.S 31% of 20,000): the suite's lines do not choose
 ;;; between them, a console's results for random operands would.
 
-(defun fpu-fdiv (a b)
+(defun-in-place fpu-fdiv (a b)
   "A / B rounded to nearest; a zero operand as EE-FDIV"
   (declare (type (unsigned-byte 32) a b))
   (if (or (ef-zero-p a) (ef-zero-p b))
       (ee-fdiv a b)
       (ee-pack-near (fdiv :f64 :rtz (ee-f64 a) (ee-f64 b)))))
 
-(defun fpu-fsqrt (b)
+(defun-in-place fpu-fsqrt (b)
   "the square root of B rounded to nearest; of the magnitude with EF-I
    when B is negative; +0 for a zero of either sign"
   (declare (type (unsigned-byte 32) b))
@@ -130,7 +130,7 @@
       (logior (ee-pack-near (fsqrt :f64 :rtz (fabs :f64 (ee-f64 b))))
               (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))
 
-(defun fpu-frsqrt (a b)
+(defun-in-place fpu-frsqrt (a b)
   "A / sqrt(B): the root of B's magnitude rounded to nearest (FPU-FSQRT), A
    by it rounded to nearest at 25 bits and truncated to 24, which is a
    quarter of the last place (bit 27 of the double) added before EE-PACK's
@@ -161,7 +161,7 @@
 ;;; 1 * #x3FFFFFFF, 3 * #x3F317180 = #x4005151F. 0.16% of random significand
 ;;; pairs give a product one unit below the truncated one, never one above.
 
-(defun fpu-booth (a b k)
+(defun-in-place fpu-booth (a b k)
   "partial product K (0 to 7) of the significand A for B's bits 2K-1 to 2K+1, recoded: its 32 bits, and the
    bit its negation adds above them (bit 2K, at bit 32 and up)"
   (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) k))
@@ -175,14 +175,14 @@
     (declare (type (unsigned-byte 32) test x x2 neg pos x3 x4))
     (logior x4 (ash (logand neg pos) 32))))
 
-(defun fpu-add3 (a b c)
+(defun-in-place fpu-add3 (a b c)
   "a carry-save step of A, B and C (32 bits each): the sum's 32 bits, and the carries' (shifted) at bit 32 and up"
   (declare (type (unsigned-byte 32) a b c))
   (let ((u (logxor a b)))
     (declare (type (unsigned-byte 32) u))
     (logior (logxor u c) (ash (wrap 32 (ash (logior (logand u c) (logand a b)) 1)) 32))))
 
-(defun fpu-mul-significands (a b)
+(defun-in-place fpu-mul-significands (a b)
   "the product of the 24-bit significands A and B as the FPU's multiplier gives it (48 bits)"
   (declare (type (unsigned-byte 32) a b))
   (let* ((full (* a b))
@@ -207,7 +207,7 @@
              (type (unsigned-byte 32) d5 t1hi d7 lo))
     (- full (logand (logxor lo full) #x8000))))
 
-(defun fpu-fmul (a b)
+(defun-in-place fpu-fmul (a b)
   "A * B by the FPU's multiplier (FPU-MUL-SIGNIFICANDS), truncated to 24 bits: +-MAX with EF-O above the range,
    a zero of its sign with EF-U below 2^-126, a zero for a zero or a denormal operand"
   (declare (type (unsigned-byte 32) a b))

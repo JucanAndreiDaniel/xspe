@@ -80,11 +80,21 @@
 
 ;;; The helpers of the FMAC's operations are defined as macros, EE-F64-FORM, EE-PACK-FORM,
 ;;; EE-ALIGN-FORM, EE-PACK-SUM-FORM, EE-SUM-FORM, EE-DIFF-FORM and EE-FMUL-FORM (each binds its operands
-;;; once), and EE-F64, EE-PACK ... are functions of them. isel reads a body through a macro, as the
-;;; SPU's float helpers (src/isa/spu/float.lisp), not through a call (symexec takes a call for a value
-;;; it does not know): the VUs' micro FMAC instructions use the forms and are covered from them
-;;; (src/isel/vux86.lisp); the FPU and VU0's macro mode call the functions, so that their searches
-;;; (isel_r5900x86) stay what they were.
+;;; once), and EE-F64, EE-PACK ... are functions of them (DEFUN-EE): the interpreter calls the function, and
+;;; isel reads the form in the call's place, so that the FPU's and VU0's macro mode's instructions hide
+;;; nothing from it. The VUs' micro FMAC instructions use the forms themselves.
+
+(defmacro defun-ee (name &rest params)
+  "the function NAME of PARAMS (each a variable of 32 bits, or (variable bits)): the macro NAME-FORM's value on them,
+   which a tool reads where NAME is called (core's DEFUN-IN-PLACE does the same for a function with no macro yet)"
+  (let ((form (intern (concatenate 'string (symbol-name name) "-FORM") :isa.mips))
+        (params (mapcar (lambda (p) (if (consp p) p (list p 32))) params)))
+    `(progn
+       (defun ,name ,(mapcar #'first params)
+         (declare ,@(loop for (v bits) in params collect `(type (unsigned-byte ,bits) ,v)))
+         (,form ,@(mapcar #'first params)))
+       (setf (get ',name :in-place) ',form)
+       ',name)))
 
 (defmacro ee-f64-nonzero-form (x0)
   "EE-F64-FORM of an EE single X that is not a zero (exponent 1 to 255): a
@@ -134,15 +144,10 @@
    its sign with EF-U; the flags at bit 32"
   `(ee-pack-with-form ,r nil))
 
-(defun ee-f64 (x)
-  (declare (type (unsigned-byte 32) x))
-  (ee-f64-form x))
+(defun-ee ee-f64 x)
+(defun-ee ee-pack (r 64))
 
-(defun ee-pack (r)
-  (declare (type (unsigned-byte 64) r))
-  (ee-pack-form r))
-
-(defun ee-pack-near (r)
+(defun-in-place ee-pack-near (r)
   "the double R (not a zero) as an EE single rounded to nearest: half a
    unit of the single's last place (bit 28 of the double) added to the
    magnitude, then truncated by EE-PACK. For a quotient or a square root
@@ -161,9 +166,7 @@
   "negate EE single A (flips sign bit)"
   `(fneg :f32 ,a))
 
-(defun ee-fneg (a)
-  (declare (type (unsigned-byte 32) a))
-  (ee-fneg-form a))
+(defun-ee ee-fneg a)
 
 (defun ee-fsub (a b)
   "A - B"
@@ -225,13 +228,8 @@
    with exponent 0, and EF-U (a zero's fraction is 0: its sign alone, as EE-PACK)"
   `(ee-pack-with-form ,r t))
 
-(defun ee-align (x y)
-  (declare (type (unsigned-byte 32) x y))
-  (ee-align-form x y))
-
-(defun ee-pack-sum (r)
-  (declare (type (unsigned-byte 64) r))
-  (ee-pack-sum-form r))
+(defun-ee ee-align x y)
+(defun-ee ee-pack-sum (r 64))
 
 ;;; The adder's operands, aligned, sum exactly as doubles: the one of the larger exponent E is a multiple of its
 ;;; last place 2^(E-23), the other (EE-ALIGN) a multiple of the guard bit's 2^(E-24) (or a zero), and both are
@@ -262,20 +260,9 @@
   "A * B (exact as a double: truncated once, by EE-PACK)"
   `(ee-pack-form (ee-fmul-d-form ,a ,b)))
 
-(defun ee-sum (a b)
-  "A + B by the adder"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-sum-form a b))
-
-(defun ee-diff (a b)
-  "A - B by the adder"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-diff-form a b))
-
-(defun ee-fmul (a b)
-  "A * B (exact as a double: truncated once, by EE-PACK)"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-fmul-form a b))
+(defun-ee ee-sum a b)
+(defun-ee ee-diff a b)
+(defun-ee ee-fmul a b)
 
 ;;; The quotient and the roots as forms too (EE-FDIV-FORM, EE-FSQRT-FORM, EE-FRSQRT-FORM), for the VUs'
 ;;; micro DIV, SQRT and RSQRT; where an operand is not a zero they read its double as EE-F64-NONZERO-FORM.
@@ -326,10 +313,7 @@
     `(let ((,b ,b0))
        (if (ef-zero-p ,b) 0 (ee-pack-value-form (fsqrt :f64 :rtz (fabs :f64 (ee-f64-nonzero-form ,b))) nil)))))
 
-(defun ee-fdiv (a b)
-  "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-fdiv-form a b))
+(defun-ee ee-fdiv a b)
 
 (defun ee-fsqrt (b)
   "the square root of B; of the magnitude with EF-I when B is negative; a
@@ -337,7 +321,7 @@
   (declare (type (unsigned-byte 32) b))
   (ee-fsqrt-form b nil))
 
-(defun ee-fsqrt-pos (b)
+(defun-in-place ee-fsqrt-pos (b)
   "the VUs' square root: EE-FSQRT, but +0 for a zero of either sign.
    PCSX2 [PCSX2] takes the root of the magnitude (pcsx2/VUops.cpp _vuSQRT;
    pcsx2/x86/microVU_Lower.inl mVU_SQRT), so -0 gives +0 with no flag, as
@@ -345,18 +329,15 @@
   (declare (type (unsigned-byte 32) b))
   (ee-fsqrt-form b t))
 
-(defun ee-frsqrt (a b)
-  "A / sqrt(B), truncated once: EE-FRSQRT-FORM"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-frsqrt-form a b))
+(defun-ee ee-frsqrt a b)
 
-(defun ee-fcvt-sw (x)
+(defun-in-place ee-fcvt-sw (x)
   "the 32-bit signed integer X as a single, truncated (always an IEEE
    normal single: no flags)"
   (declare (type (unsigned-byte 32) x))
   (int-to-f :f32 :rtz (sext 32 x)))
 
-(defun ee-fcvt-ws (x)
+(defun-in-place ee-fcvt-ws (x)
   "single X as a 32-bit signed integer, truncated toward zero; beyond the
    range #x7FFFFFFF or #x80000000 by its sign"
   (declare (type (unsigned-byte 32) x))
@@ -396,15 +377,8 @@
     `(let ((,a (ee-sm-key-form ,a0)) (,b (ee-sm-key-form ,b0)))
        (ee-sm-key-form (if (< (sext 32 ,a) (sext 32 ,b)) ,a ,b)))))
 
-(defun ee-fmax (a b)
-  "the larger of A and B as the EE compares them (sign and magnitude, on
-   the bits as they are; PCSX2 fp_max)"
-  (declare (type (unsigned-byte 32) a b))
-  (ee-fmax-form a b))
-
-(defun ee-fmin (a b)
-  (declare (type (unsigned-byte 32) a b))
-  (ee-fmin-form a b))
+(defun-ee ee-fmax a b)
+(defun-ee ee-fmin a b)
 
 ;; FTOIn: "ft <- int(fs * 2^n)", truncated, saturated to the signed 32-bit
 ;; range; ITOFn: "ft <- float(fs) / 2^n", fs a signed 32-bit integer,
@@ -426,10 +400,5 @@
                    (ash (- (bit-field ,d 52 11) (+ 896 ,n)) 23)
                    (bit-field ,d 29 23))))))
 
-(defun ee-ftoi (x n)
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (ee-ftoi-form x n))
-
-(defun ee-itof (x n)
-  (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (ee-itof-form x n))
+(defun-ee ee-ftoi x (n 4))
+(defun-ee ee-itof x (n 4))

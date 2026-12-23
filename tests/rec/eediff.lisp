@@ -23,7 +23,10 @@
 ;; names the dropped block is emptied, or the old code runs). Then the multimedia programs: straight code of the
 ;; 128-bit instructions (*MMI-NAMES*: those that read and write both halves of their GPRs, the plans of a
 ;; build's 128-bit results, src/isel/front.lisp's GUEST-JOIN-WRITES, among them), with ADDU OR DSLL32 DSRA (a low
-;; half alone) and LQ and SQ at r29 drawn among them. Each line says how many times blocks were entered
+;; half alone) and LQ and SQ at r29 drawn among them. Then the FPU's programs (*FPU-NAMES*: its arithmetic, whose
+;; flags are FCR31's, its compares and conversions), on singles drawn near one another, near the ends of the range and
+;; at random (FPU-SINGLE), moved in from GPRs that change each round; the FPU's registers, ACC and FCR31 are compared
+;; too. Each line says how many times blocks were entered
 ;; from the run loop and how many of those runs went on into another block through a link. The last line counts
 ;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
 ;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
@@ -236,6 +239,47 @@
                             (isa.mips::mips-assemble :r5900 (list (list 'j org) '(sll 0 0 0))
                                                      (+ org (* 4 (- +rlen+ 2))))))))
 
+  ;; the FPU's programs: straight code of its instructions, with moves from the GPRs (new operands), of the results
+  ;; back and of FCR31, and integer ones that change the GPRs each round
+  (defconstant +nfpu+ 12)
+  (defparameter *fpu-names*
+    '("ADD.S" "SUB.S" "MUL.S" "DIV.S" "SQRT.S" "RSQRT.S" "ABS.S" "NEG.S" "ADDA.S" "SUBA.S" "MULA.S" "MADD.S" "MSUB.S"
+      "MADDA.S" "MSUBA.S" "MAX.S" "MIN.S" "MOV.S" "C.EQ.S" "C.LT.S" "C.LE.S" "CVT.S.W" "TRUNC.W.S"))
+  (defparameter *fpu-other-names* '("MTC1" "MTC1" "MTC1" "MTC1" "MFC1" "CFC1" "XOR" "ADDU"))
+
+  (defun random-fpu-insn ()
+    (let* ((names (if (= (lcg 3) 0) *fpu-other-names* *fpu-names*))
+           (insn (find-insn 'isa.mips::r5900 (intern (nth (lcg (length names)) names) :isa.mips)))
+           (cfc1 (string= (symbol-name (insn-name insn)) "CFC1")))
+      (apply #'isa-encode 'isa.mips::r5900 (insn-name insn)
+             (loop for (f nil w) in (insn-fields insn)
+                   for n = (symbol-name f)
+                   append (list (intern n :keyword)
+                                (cond ((and cfc1 (string= n "RD")) 31)
+                                      ((member n '("FD" "FS" "FT") :test #'string=) (lcg 12))
+                                      ((member n '("RS" "RT" "RD") :test #'string=) (1+ (lcg 25)))
+                                      (t (lcg (ash 1 w)))))))))
+
+  (defun fpu-programs ()
+    "straight code, then J back to its start and a NOP"
+    (loop for k below +nfpu+
+          collect (let ((org (program-org k)))
+                    (append (loop for i below (- +rlen+ 2) collect (random-fpu-insn))
+                            (isa.mips::mips-assemble :r5900 (list (list 'j org) '(sll 0 0 0))
+                                                     (+ org (* 4 (- +rlen+ 2))))))))
+
+  (defun fpu-single ()
+    "a single's bits: one of the ends of the range and the round numbers, one of an exponent near 1's, or any"
+    (case (lcg 4)
+      (0 (nth (lcg 14) '(0 #x80000000 #x3F800000 #xBF800000 #x7FFFFFFF #xFFFFFFFF #x7F800000 #x00800000 #x80800001
+                         #x007FFFFF #x3FFFFFFF #x3F800001 #x40490FDB #x01200000)))
+      ((1 2) (logior (ash (lcg 2) 31) (ash (+ 112 (lcg 32)) 23) (lcg (ash 1 23))))
+      (t (lcg (ash 1 32)))))
+
+  (defun random-singles (n)
+    "N programs' registers and their high halves, singles all (the FPU's own registers start as the high halves)"
+    (loop repeat (* 64 n) collect (fpu-single)))
+
   (defun random-registers (n)
     "N programs' registers (half of them sign-extended 32-bit values), then their high halves"
     (loop repeat (* 64 n)
@@ -248,7 +292,9 @@
   ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
   (let* ((progs (all-programs)) (init (random-registers (length progs)))
          (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
-         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops* *regjumps* *regjump-err* *slotmem*)))
+         (fpu (fpu-programs)) (fpu-init (random-singles +nfpu+))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) (apply #'append fpu)
+                        *noops* *regjumps* *regjump-err* *slotmem*)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -260,6 +306,9 @@
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
        (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
          "the multimedia programs' words")
+       (defconstant +fpu-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                                 (* +rlen+ +nmmi+))
+         "the FPU programs' words")
        (defconstant +noops-at+ ,(- (length words) (length *noops*) (length *regjumps*) (length *regjump-err*)
                                    (length *slotmem*))
          "the no-effect loop's words")
@@ -273,13 +322,13 @@
        (defconstant +regjump-err-len+ ,(length *regjump-err*))
        (defconstant +noops-len+ ,(length *noops*))
        (declaim (type (simple-array u32 (,(length words))) *words*)
-                (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+)))) *init*))
+                (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+ +nfpu+)))) *init*))
        (defparameter *words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
        ;; each program's 32 registers (half of them sign-extended 32-bit values) then their 32 high halves, the
-       ;; multimedia programs' last
+       ;; multimedia programs' and the FPU programs' last
        (defparameter *init*
-         (make-array ,(* 64 (+ (length progs) +nmmi+)) :element-type '(unsigned-byte 64)
-                     :initial-contents ',(append init mmi-init))))))
+         (make-array ,(* 64 (+ (length progs) +nmmi+ +nfpu+)) :element-type '(unsigned-byte 64)
+                     :initial-contents ',(append init mmi-init fpu-init))))))
 
 (define-programs)
 
@@ -301,7 +350,9 @@
           (isa.mips::mips-sa cpu) 0 (isa.mips::mips-retired cpu) 0)
     (dotimes (i 32)
       (setf (aref (isa.mips::mips-gpr cpu) i) (if (< k 0) 0 (aref *init* (+ (* 64 k) i)))
-            (aref (isa.mips::mips-gprhi cpu) i) (if (< k 0) 0 (aref *init* (+ (* 64 k) 32 i)))))
+            (aref (isa.mips::mips-gprhi cpu) i) (if (< k 0) 0 (aref *init* (+ (* 64 k) 32 i)))
+            (aref (isa.mips::mips-fpr cpu) i) (if (< k 0) 0 (wrap 32 (aref *init* (+ (* 64 k) 32 i))))))
+    (setf (isa.mips::mips-facc cpu) 0 (isa.mips::mips-fcr31 cpu) 0)
     (setf (aref (isa.mips::mips-gpr cpu) 0) 0 (aref (isa.mips::mips-gprhi cpu) 0) 0
           (aref (isa.mips::mips-gpr cpu) 26) #x30A00000
           (aref (isa.mips::mips-gpr cpu) 27) #x70000000
@@ -326,14 +377,16 @@
   (wrap 64 (+ (* h 31) (logxor x (ash h -17)))))
 
 ;; the state compared, a part a value: the CPU's registers, its other slots, the data
-(defconstant +parts+ 50)
-(declaim (type (simple-array u64 (50)) *got* *was*))
-(defparameter *got* (make-array 50 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *was* (make-array 50 :element-type '(unsigned-byte 64) :initial-element 0))
+;; (the FPU's three last, printed apart: SAY-FPU)
+(defconstant +parts+ 53)
+(declaim (type (simple-array u64 (53)) *got* *was*))
+(defparameter *got* (make-array 53 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *was* (make-array 53 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun state-parts ()
   "*GOT* = the state, a part a value: 0-31 the GPRs, then their high halves (one hash), hi lo hi1 lo1 sa pc npc nnpc
-   bd jmp exc, the instructions retired, the instructions run, the data, the scratchpad"
+   bd jmp exc, the instructions retired, the instructions run, the data, the scratchpad, epc, cause, the FPU's
+   registers (one hash), ACC and FCR31"
   (let ((cpu sys.ps2:*ee*) (h 0))
     (declare (type u64 h))
     (dotimes (i 32) (setf (aref *got* i) (aref (isa.mips::mips-gpr cpu) i)))
@@ -350,14 +403,17 @@
     (setf (aref *got* 46) h h 0)
     (dotimes (i 256) (setq h (mix h (isa.mips::mips-bus-read32 (+ #x70000000 (* 4 i))))))
     (setf (aref *got* 47) h)
-    (setf (aref *got* 48) (aref (isa.mips::mips-cop0 cpu) 14) (aref *got* 49) (aref (isa.mips::mips-cop0 cpu) 13)))
+    (setf (aref *got* 48) (aref (isa.mips::mips-cop0 cpu) 14) (aref *got* 49) (aref (isa.mips::mips-cop0 cpu) 13) h 0)
+    (dotimes (i 32) (setq h (mix h (aref (isa.mips::mips-fpr cpu) i))))
+    (setf (aref *got* 50) h (aref *got* 51) (isa.mips::mips-facc cpu) (aref *got* 52) (isa.mips::mips-fcr31 cpu)))
   nil)
 
 (defun parts-hash (a)
-  (declare (type (simple-array u64 (50)) a))
+  "the CPU's and the data's parts (the FPU's three apart: SAY-FPU)"
+  (declare (type (simple-array u64 (53)) a))
   (let ((h 0))
     (declare (type u64 h))
-    (dotimes (i +parts+) (setq h (mix h (aref a i))))
+    (dotimes (i 50) (setq h (mix h (aref a i))))
     h))
 
 (defun say-part (i)
@@ -370,7 +426,15 @@
         ((= i 41) (host-write-string "bd")) ((= i 42) (host-write-string "jmp")) ((= i 43) (host-write-string "exc"))
         ((= i 44) (host-write-string "retired")) ((= i 45) (host-write-string "ran")) ((= i 46) (host-write-string "data"))
         ((= i 47) (host-write-string "scratchpad")) ((= i 48) (host-write-string "epc"))
-        (t (host-write-string "cause")))
+        ((= i 49) (host-write-string "cause")) ((= i 50) (host-write-string "fpr")) ((= i 51) (host-write-string "facc"))
+        (t (host-write-string "fcr31")))
+  nil)
+
+(defun say-fpu ()
+  "the FPU's parts of the last program interpreted"
+  (host-write-string "  fpr ") (host-write-hex (aref *was* 50) 16)
+  (host-write-string ", ACC ") (host-write-hex (aref *was* 51) 8)
+  (host-write-string ", FCR31 ") (host-write-hex (aref *was* 52) 8)
   nil)
 
 (defun arm (pc from n k on)
@@ -441,6 +505,13 @@
   (dotimes (k +nmmi+)
     (host-write-string "multimedia prog ") (host-write-dec k)
     (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +mmi-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ k)))
+  (dotimes (k +nfpu+)
+    (host-write-string "FPU prog ") (host-write-dec k)
+    (let ((c0 *rec-calls-run*))
+      (declare (type u64 c0))
+      (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +fpu-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ +nmmi+ k))
+      (say-fpu)
+      (host-write-string ", interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline)))
   (host-write-string "instructions that write nothing")
   (let ((c0 *rec-calls-run*))
     (declare (type u64 c0))
