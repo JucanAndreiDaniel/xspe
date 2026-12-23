@@ -7,6 +7,7 @@
 #include "build.h"
 #include "cmk.h"
 #include "mach.h"
+#include "../state/state.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -205,16 +206,7 @@ void self_path(const char *argv0, char *out, size_t size)
 		snprintf(out, size, "%s", argv0);
 }
 
-int is_tree(const char *dir)
-{
-	char p[PATH_MAX];
-	snprintf(p, sizeof p, "%s/src/sys", dir);
-	struct stat st;
-	if (stat(p, &st) || !S_ISDIR(st.st_mode))
-		return 0;
-	snprintf(p, sizeof p, "%s/CMakeLists.txt", dir);
-	return !access(p, R_OK);
-}
+int is_tree(const char *dir) { return state_is_tree(dir); }
 
 int resolve_src_path(const char *path, char *out, size_t size)
 {
@@ -252,7 +244,24 @@ int resolve_src_path(const char *path, char *out, size_t size)
 	return 0;
 }
 
-/* the source tree when none is given: CWD or above, ./src, <exe>/src, GUI_SRC, else <exe>/src for auto-clone */
+#if XSPE_FILE_SPEC_COMPLIANT
+/* the source tree when none is given: GUI_SRC, else the platform's data folder. Never the working folder or the
+   executable's */
+void default_src_for(const char *self, char *out, size_t size)
+{
+	(void)self;
+	if (GUI_SRC[0] && is_tree(GUI_SRC)) {
+		snprintf(out, size, "%s", GUI_SRC);
+		return;
+	}
+	if (state_src(out, size) != 0) {
+		fprintf(stderr, "state: no folder for the source tree: HOME does not name one\n");
+		out[0] = 0;
+	}
+}
+#else
+/* the source tree when none is given: CWD or above, ./src, <exe>/src, GUI_SRC, else <exe>/src for auto-clone, and
+   the platform's data folder where the executable's cannot hold it (read-only, or an app bundle) */
 void default_src_for(const char *self, char *out, size_t size)
 {
 	char d[PATH_MAX], cand[PATH_MAX];
@@ -299,6 +308,12 @@ void default_src_for(const char *self, char *out, size_t size)
 		return;
 	}
 	if (exesrc[0]) {
+#if !GUI_PATH_DOS /* Windows' folder is #1801's */
+		char exedir[PATH_MAX];
+		snprintf(exedir, sizeof exedir, "%.*s", (int)(strlen(exesrc) - strlen("/src")), exesrc);
+		if (!state_holds(exedir) && state_src(out, size) == 0)
+			return;
+#endif
 		snprintf(out, size, "%s", exesrc);
 		return;
 	}
@@ -312,12 +327,14 @@ void default_src_for(const char *self, char *out, size_t size)
 	else
 		snprintf(out, size, "src");
 }
+#endif
 
 void default_src(char *out, size_t size) { default_src_for(NULL, out, size); }
 
 void default_out(const char *src, const char *machine, const char *mode, char *out, size_t size)
 {
-	snprintf(out, size, "%s/build-kit/%s.%s", src, machine, mode);
+	if (state_out(src, machine, mode, out, size) != 0)
+		out[0] = 0;
 }
 
 int ncpu(void)
@@ -386,6 +403,22 @@ static void kits_in(const char *dir, char ***paths, int *n)
 
 static int cmp_path(const void *x, const void *y) { return strcmp(*(char *const *)x, *(char *const *)y); }
 
+/* the kits in ROOT/<machine>.<mode>, the build folders of one source tree */
+static void kits_below(const char *root, char ***paths, int *n)
+{
+	DIR *k = opendir(root);
+	struct dirent *f;
+	while (k && (f = readdir(k)) != NULL) {
+		if (f->d_name[0] == '.')
+			continue;
+		char q[PATH_MAX + 256];
+		snprintf(q, sizeof q, "%s/%s", root, f->d_name);
+		kits_in(q, paths, n);
+	}
+	if (k)
+		closedir(k);
+}
+
 int kit_list(const char *src, char ***paths)
 {
 	int n = 0;
@@ -398,22 +431,17 @@ int kit_list(const char *src, char ***paths)
 		char p[PATH_MAX];
 		snprintf(p, sizeof p, "%s/%s", src, e->d_name);
 		kits_in(p, paths, &n);
-		if (!strcmp(e->d_name, "build-kit")) {
-			DIR *k = opendir(p);
-			struct dirent *f;
-			while (k && (f = readdir(k)) != NULL) {
-				if (f->d_name[0] == '.')
-					continue;
-				char q[PATH_MAX + 256];
-				snprintf(q, sizeof q, "%s/%s", p, f->d_name);
-				kits_in(q, paths, &n);
-			}
-			if (k)
-				closedir(k);
-		}
+		if (!strcmp(e->d_name, "build-kit"))
+			kits_below(p, paths, &n);
 	}
 	if (d)
 		closedir(d);
+#if XSPE_FILE_SPEC_COMPLIANT
+	/* the spec build's own are in the cache; those above are a portable build's and CMake's */
+	char root[PATH_MAX];
+	if (state_build_root(src, root, sizeof root) == 0)
+		kits_below(root, paths, &n);
+#endif
 	if (n > 1)
 		qsort(*paths, (size_t)n, sizeof **paths, cmp_path);
 	return n;
@@ -1048,7 +1076,7 @@ void fe_gdir_move(Fe *a, int i, int d)
 	fe_find_games(a);
 }
 
-/* the games folders are kept in the front end's file ($XDG_CONFIG_HOME/xspe/xmb.cfg) as "games.N=PATH" */
+/* the games folders are kept in the front end's file (tools/state's state_conf) as "games.N=PATH" */
 
 static int fe_conf_path(const Fe *a, char *out, size_t size, int dirs)
 {
@@ -1056,22 +1084,7 @@ static int fe_conf_path(const Fe *a, char *out, size_t size, int dirs)
 		snprintf(out, size, "%s", a->conf_file);
 		return 1;
 	}
-	const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-	char d[PATH_MAX];
-	if (x && x[0])
-		snprintf(d, sizeof d, "%s", x);
-	else if (h && h[0])
-		snprintf(d, sizeof d, "%s/.config", h);
-	else
-		return 0;
-	if (dirs)
-		mkdir(d, 0777);
-	size_t n = strlen(d);
-	snprintf(d + n, sizeof d - n, "/xspe");
-	if (dirs)
-		mkdir(d, 0777);
-	snprintf(out, size, "%s/%s.cfg", d, a->prog);
-	return 1;
+	return state_conf(a->prog, dirs, out, size) == 0;
 }
 
 const char *fe_conf_get(const Fe *a, const char *key)
@@ -1484,20 +1497,26 @@ void fe_build_start(Fe *a)
 	MachInfo *m = &a->machs[a->cur];
 	snprintf(a->bmode, sizeof a->bmode, "%s", fe_cur_mode(a));
 	default_out(a->src, m->name, a->bmode, a->bout, sizeof a->bout);
-	char jobs[16], gdir[PATH_MAX + 8], logp[PATH_MAX + 16];
+	char jobs[16], logp[PATH_MAX];
 	snprintf(jobs, sizeof jobs, "%d", a->jobs);
-	char bk[PATH_MAX + 16];
-	snprintf(bk, sizeof bk, "%s/build-kit", a->src);
-	mkdir(bk, 0777);
-	mkdir(a->bout, 0777);
-	snprintf(gdir, sizeof gdir, "%s/gui", a->bout);
-	mkdir(gdir, 0777);
-	snprintf(logp, sizeof logp, "%s/gui/log.txt", a->bout);
 	if (a->logf)
 		fclose(a->logf);
-	a->logf = fopen(logp, "w");
+	a->logf = NULL;
+	if (state_mkdir(a->bout) != 0) {
+		a->phase = B_FAILED;
+		a->bmach = a->cur;
+		snprintf(a->lastline, sizeof a->lastline, "the build folder cannot be made: %.400s", a->bout);
+		fe_log_add(a, a->lastline);
+		return;
+	}
+	if (state_log(a->bout, logp, sizeof logp) == 0)
+		a->logf = fopen(logp, "w");
+	else
+		snprintf(logp, sizeof logp, "%s", a->bout);
 	snprintf(a->logpath, sizeof a->logpath, "%s", logp);
 	a->log_failed = !a->logf;
+	if (!a->logf)
+		fe_log_add(a, "log.txt cannot be written: this build's messages are kept here only");
 	char key[64], gpu[48], ccdef[32] = "";
 	snprintf(key, sizeof key, "gpu.%s", m->name);
 	const char *g = fe_conf_get(a, key);
@@ -1903,9 +1922,13 @@ void fe_opts_request(Fe *a)
 	a->ngpu = 0, a->gpudef[0] = 0, a->oerr[0] = 0;
 	mopts_features_free(a->ofeat);
 	a->ofeat = NULL;
-	char out[PATH_MAX];
-	snprintf(out, sizeof out, "%s/xspe-%s-%ld-options", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", a->prog,
-		 (long)getpid());
+	char out[PATH_MAX], tmp[PATH_MAX], leaf[96];
+	snprintf(leaf, sizeof leaf, "xspe-%.32s-%ld-options", a->prog, (long)getpid());
+	if (state_base(ST_RUNTIME, tmp, sizeof tmp) != 0 || state_join(out, sizeof out, tmp, leaf) != 0) {
+		snprintf(a->oerr, sizeof a->oerr, "no folder for temporary files: TMPDIR does not name one");
+		a->ostate = 3;
+		return;
+	}
 	/* the GPU chosen and C compiler preference: the switches (@features) are those of the build that Make it starts */
 	char *argv[18];
 	int na = 0;

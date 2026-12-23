@@ -50,10 +50,10 @@ void self_path(const char *argv0, char *out, size_t size);
 int is_tree(const char *dir);
 /* resolve PATH to an absolute path even when its final folder does not exist yet (for auto-clone into src/) */
 int resolve_src_path(const char *path, char *out, size_t size);
-/* the source tree when none is given: CWD or above, ./src, <exe>/src, GUI_SRC, else <exe>/src for auto-clone */
+/* the source tree when none is given (front.c; docs/design.md, "Where state goes") */
 void default_src(char *out, size_t size);
 void default_src_for(const char *self, char *out, size_t size);
-/* SRC/build-kit/MACHINE.MODE */
+/* the build folder of SRC for MACHINE.MODE (tools/state): SRC/build-kit/MACHINE.MODE in the portable build */
 void default_out(const char *src, const char *machine, const char *mode, char *out, size_t size);
 int ncpu(void);
 
@@ -62,7 +62,7 @@ int is_kit(const char *dir, const char *name, char *path, size_t size);
 /* "machine mode" of a kit: from kit.<console>.<model>.<mode>, else from the XSPE_MACHINE and XSPE_MODE of the
    CMakeCache.txt beside it (a CMake build's kit is named kit) */
 void kit_machine(const char *path, char *out, size_t size);
-/* the kits already built: kit.* in SRC/build-kit/<console>.<mode>, kit and kit.* in CMake's SRC/build*. Their
+/* the kits already built: kit.* in SRC's build folders (default_out), kit and kit.* in CMake's SRC/build*. Their
    count, and their paths sorted into *PATHS (each malloc'd, and the array; NULL when none) */
 int kit_list(const char *src, char ***paths);
 

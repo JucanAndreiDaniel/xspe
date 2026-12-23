@@ -6,6 +6,7 @@
 #include "port.h"
 #include "mach.h"
 #include "cmk.h"
+#include "../state/state.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -171,16 +172,26 @@ static int cmp(const void *a, const void *b)
 	return strcmp(((const MachInfo *)a)->name, ((const MachInfo *)b)->name);
 }
 
+#define GEN_NAME "xspe-gui."
+
+/* a folder of its own for what the CMake files generate; where none can be made (MS-DOS's names), the temporary
+   folder itself, which rmgen leaves. With no temporary folder at all, a path that nothing can be written below */
 static char *tmpgen(void)
 {
-	char t[] = "/tmp/xspe-gui.XXXXXX";
-	char *d = mkdtemp(t);
-	return d ? xstrdup(d) : xstrdup("/tmp");
+	char tmp[4096], t[4096];
+	if (state_base(ST_RUNTIME, tmp, sizeof tmp) != 0) {
+		fprintf(stderr, "no folder for temporary files: TMPDIR does not name one\n");
+		return xstrdup("/dev/null/xspe");
+	}
+	state_mkdir(tmp);
+	char *d = state_join(t, sizeof t, tmp, GEN_NAME "XXXXXX") == 0 ? mkdtemp(t) : NULL;
+	return xstrdup(d ? d : tmp);
 }
 
 static void rmgen(char *d)
 {
-	if (strcmp(d, "/tmp")) {
+	const char *name = strrchr(d, '/');
+	if (name && !strncmp(name + 1, GEN_NAME, strlen(GEN_NAME))) {
 		DIR *dir = opendir(d);
 		struct dirent *e;
 		while (dir && (e = readdir(dir)) != NULL) {

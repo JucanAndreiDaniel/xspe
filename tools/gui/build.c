@@ -19,6 +19,7 @@
 #include "mach.h"
 #include "proc.h"
 #include "prog.h"
+#include "../state/state.h"
 
 #include <dirent.h>
 #include <ctype.h>
@@ -139,10 +140,10 @@ static void mkdirs(const char *path)
 	for (char *s = p + 1; *s; s++)
 		if (*s == '/') {
 			*s = 0;
-			mkdir(p, 0777);
+			mkdir(p, 0755);
 			*s = '/';
 		}
-	mkdir(p, 0777);
+	mkdir(p, 0755);
 	free(p);
 }
 
@@ -1452,12 +1453,25 @@ static void gpu_tested(const char *src, Strs *vals)
 	strs_free(&files);
 }
 
+/* OUT and its folder SUB, or the reason in conf_err */
+static int out_folder(const char *out, const char *sub)
+{
+	char d[PATH_MAX];
+	if (out[0] && state_join(d, sizeof d, out, sub) == 0 && state_mkdir(d) == 0)
+		return 0;
+	snprintf(conf_err, sizeof conf_err, "the build folder \"%.900s\" cannot be made", out);
+	return -1;
+}
+
 int kit_options(const BuildOpts *o, const char *format)
 {
-	mkdirs(o->out);
-	char gdir[PATH_MAX];
-	snprintf(gdir, sizeof gdir, "%s/CMakeFiles", o->out);
-	mkdirs(gdir);
+	if (out_folder(o->out, "CMakeFiles") != 0) {
+		if (!strcmp(format, "panel"))
+			printf("@error\t%s\n", conf_err);
+		else
+			fprintf(stderr, "error: %s\n", conf_err);
+		return 1;
+	}
 	fflush(stdout);
 	int keep = dup(1);
 	dup2(2, 1);
@@ -1571,13 +1585,11 @@ int kit_options(const BuildOpts *o, const char *format)
 
 int kit_build(const BuildOpts *o)
 {
-	mkdirs(o->out);
-	char gdir[PATH_MAX];
-	snprintf(gdir, sizeof gdir, "%s/gui", o->out);
-	mkdirs(gdir);
-	/* CMake's own folder, where cmake/hostcpu.cmake builds its probe */
-	snprintf(gdir, sizeof gdir, "%s/CMakeFiles", o->out);
-	mkdirs(gdir);
+	/* CMakeFiles: CMake's own folder, where cmake/hostcpu.cmake builds its probe */
+	if (out_folder(o->out, "gui") != 0 || out_folder(o->out, "CMakeFiles") != 0) {
+		printf("error: %s\n", conf_err);
+		return 1;
+	}
 	char *cc = NULL;
 	Cmk *m = configure(o, &cc);
 	if (!m)

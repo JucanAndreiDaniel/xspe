@@ -4,6 +4,7 @@
 #include "port.h"
 #include "xplat.h"
 #include "cli.h"
+#include "../state/state.h"
 #include "cmk.h"
 
 #include <errno.h>
@@ -52,10 +53,10 @@ static void usage(FILE *f, const char *prog, const char *screens, const char *di
 		"           keys in turn, then WAIT ms (400). --dump FILE: what the screen shows, as text\n"
 		"The source tree is --src (auto-cloned when libgit2 is built in and there is none).\n"
 		"The games folder is --games, else the ones chosen last time.\n"
-		"The choices are kept in --conf FILE, else $XDG_CONFIG_HOME/xspe/%s.cfg (~/.config/xspe/%s.cfg).\n"
+		"The choices are kept in --conf FILE, else %s.cfg in " STATE_CONF_TEXT ".\n"
 		"--shot reads them only from --conf, and writes them there only with --save.\n"
 		"The tools without a window:\n",
-		prog, xp_name, prog, screens, dialogs, prog, prog);
+		prog, xp_name, prog, screens, dialogs, prog);
 	cli_usage(f, prog);
 }
 

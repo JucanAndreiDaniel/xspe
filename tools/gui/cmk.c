@@ -1471,10 +1471,10 @@ static int mkdir_p(const char *path)
 	for (char *s = p + 1; *s; s++)
 		if (*s == '/') {
 			*s = 0;
-			mkdir(p, 0777);
+			mkdir(p, 0755);
 			*s = '/';
 		}
-	int rc = mkdir(p, 0777);
+	int rc = mkdir(p, 0755);
 	free(p);
 	return rc == 0 || errno == EEXIST ? 0 : -1;
 }

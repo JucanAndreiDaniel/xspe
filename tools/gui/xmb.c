@@ -21,6 +21,7 @@
 #include "proc.h"
 #include "cmk.h"
 #include "mach.h"
+#include "../state/state.h"
 #include "draw.h"
 #include "metro.h"
 #include "ftext.h"

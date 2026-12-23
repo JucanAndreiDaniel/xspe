@@ -35,6 +35,17 @@ The program finds the source tree in this order:
 5. Otherwise `<program>/src` (or `./src`), where the GUI can automatically
    clone `https://github.com/scarletnx/xspe.git` via `libgit2` when built
    with `libgit2` support (`--sync ensure|clone|update|status|branches`).
+   When `<program>` cannot be written or is an app bundle, the tree and the
+   clone are in the platform's data folder:
+   `~/Library/Application Support/dev.xspe.gui/src` on macOS, and
+   `$XDG_DATA_HOME/xspe/src` or `~/.local/share/xspe/src` on Linux and the
+   BSDs.
+
+The spec build (`make FILE_SPEC_COMPLIANT=1`, macOS, after `make clean`) takes
+1, then 4, then `~/Library/Application Support/dev.xspe.gui/src`, and writes
+nothing beside the program. Where each build keeps its files is in
+[docs/design.md](../../docs/design.md#where-state-goes); `tools/state` has the
+code, and `make check-state` tests both.
 
 The clone takes one branch (main, or Settings, Sources branch:
 `sync.branch` in the configuration) and its last commit only (a shallow

@@ -17,6 +17,7 @@
 * [Time](#time)
   * [The files a mode needs](#the-files-a-mode-needs)
 * [Settings: options and environment variables](#settings-options-and-environment-variables)
+* [Where the GUI's files are](#where-the-guis-files-are)
 * [The Switch's shared fonts](#the-switchs-shared-fonts)
 * [The firmware's flash](#the-firmwares-flash)
 * [Keys](#keys)
@@ -762,6 +763,24 @@ build time from the active declarations of the loaded subsystems (omitting
 settings of inactive back ends). One the resolutes read (`CTIL_ENV("NAME")`)
 and no declaration names — or a declaration no resolute reads — fails the test
 `docs_check`.
+
+## Where the GUI's files are
+
+A kit writes only the files that a run asks for. The GUI (`xmb`) keeps the
+sources, the builds, its choices and its log:
+
+- the builds, each with its kit and its `gui/log.txt`, are in `build-kit` of
+  the source tree. A release clones the sources to `src` beside the program,
+  or on macOS to `~/Library/Application Support/dev.xspe.gui/src` when the
+  program is in an app bundle or in a folder that cannot be written.
+- the choices are in `$XDG_CONFIG_HOME/xspe/xmb.cfg`, else
+  `~/.config/xspe/xmb.cfg`, or in the file that `--conf` names.
+
+The spec build for macOS (`make FILE_SPEC_COMPLIANT=1`) has its log at
+`~/Library/Logs/dev.xspe.gui/log.txt`, its choices in
+`~/Library/Application Support/dev.xspe.gui/xmb.cfg` and its builds under
+`~/Library/Caches/dev.xspe.gui/build`. [design.md](design.md#where-state-goes)
+has the whole table and the reasons.
 
 ## The Switch's shared fonts
 

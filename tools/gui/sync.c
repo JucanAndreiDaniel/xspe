@@ -2,6 +2,7 @@
    sync.c: source-tree clone of one branch and its update via libgit2 (sync.h). */
 #include "port.h"
 #include "sync.h"
+#include "../state/state.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -60,6 +61,19 @@ static void status_clear(SyncStatus *st)
 }
 
 #ifdef XSPE_HAVE_LIBGIT2
+
+/* a tree is never written into an app bundle: one write breaks its seal */
+static int bundle_refused(const char *what, const char *dir, SyncStatus *st)
+{
+	if (!state_in_bundle(dir))
+		return 0;
+	if (st) {
+		st->code = SYNC_ERR;
+		snprintf(st->msg, sizeof st->msg, "%s: %.300s is inside an app bundle, which is never written to", what,
+			 dir);
+	}
+	return 1;
+}
 
 typedef struct {
 	SyncProgressFn cb;
@@ -313,6 +327,8 @@ SyncResult xspe_sync_clone(const char *url, const char *dir, const char *branch,
 		}
 		return SYNC_ERR;
 	}
+	if (bundle_refused("clone", dir, st))
+		return SYNC_ERR;
 	if (sync_lib_init() < 0) {
 		set_git_err(st, "libgit2 init failed", -1);
 		return SYNC_ERR;
@@ -645,6 +661,8 @@ SyncResult xspe_sync_update(const char *dir, const char *branch, SyncProgressFn 
 		}
 		return SYNC_ERR;
 	}
+	if (bundle_refused("update", dir, st))
+		return SYNC_ERR;
 	if (sync_lib_init() < 0) {
 		set_git_err(st, "libgit2 init failed", -1);
 		return SYNC_ERR;

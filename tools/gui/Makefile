@@ -9,6 +9,7 @@
 #   make fonts      font.h again from the misc-fixed 5x8 PCF file (fontgen.c)
 #   make dos        xmb.exe, xmb on MS-DOS under a DPMI host (dosfe.c, the flat look), with DJGPP's cross compiler
 #   make xmbflat    xmb on SDL 3 with the flat look of MS-DOS and its 8x8 letters, to see that look without DOS
+#   make check-state  where the source clone and the builds go (tests/state.sh), a part of make check
 #   make check-xmb  the cross-bar GUI's tests (tests/xmb.sh), with SDL's offscreen driver
 #   make check-ui   xmb's Lisp logic (ui/*.lisp, lowered by ctil) against tests/ui.txt
 #   make xmb        the cross-bar GUI, ./xmb: SDL 3 and FreeType through pkg-config, fontconfig when it is there
@@ -17,14 +18,18 @@ CC = cc
 # the compiler of the programs that run during the build (ctil0): this machine's, also when CC is a cross compiler
 HOSTCC = cc
 GUI_VER_SH = git rev-list --count HEAD -- . >/dev/null 2>&1 && printf 'r%s-%s' "$$(git rev-list --count HEAD -- .)" "$$(git log -1 --format=%h -- .)" || echo unknown
-CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter
-CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o
+# where the source clone, the builds, the config and the log go (../state; docs/design.md, "Where state goes"): 0,
+# beside the program; 1, the platform's folders with no exception (macOS). make clean when it changes
+FILE_SPEC_COMPLIANT = 0
+CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -DXSPE_FILE_SPEC_COMPLIANT=$(FILE_SPEC_COMPLIANT)
+STATEH = ../state/state.h ../ctil/resolute/statedir.h
+CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o state.o
 # the tools of the command line (cli.c): xmb runs them before it opens its window
 CLIOBJS = cli.o isa.o
 # xmb on MS-DOS: the back end dosfe.c, the 8x8 letters of bfont.c, the flat look (XMB_FLAT); ui.c (ctil0 on this
 # machine) is compiled on its own, as ui.o is
 XMBDOSSRCS = xmb.c uihost.c xargs.c dosfe.c bfont.c ftlay.c draw.c metro.c icons.c wave.c front.c build.c cmk.c mach.c \
-	rx.c sexp.c mopts.c proc.c sync.c cli.c isa.c spawn.c
+	rx.c sexp.c mopts.c proc.c sync.c cli.c isa.c spawn.c ../state/state.c
 DJGPP = i586-pc-msdosdjgpp-gcc
 FONTDIR = /usr/local/share/fonts/misc
 PKG_CONFIG = pkg-config
@@ -49,11 +54,13 @@ UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bi
 
 all: xmb
 
-front.o: front.c port.h front.h sync.h build.h cmk.h mach.h spawn.h mopts.h proc.h
+front.o: front.c port.h front.h sync.h build.h cmk.h mach.h spawn.h mopts.h proc.h $(STATEH)
 	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -c front.c
-sync.o: sync.c port.h sync.h
+state.o: ../state/state.c $(STATEH)
+	$(CC) $(CFLAGS) -c ../state/state.c
+sync.o: sync.c port.h sync.h $(STATEH)
 	$(CC) $(CFLAGS) `test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(PKG_CONFIG) --cflags libgit2` -c sync.c
-build.o: build.c port.h build.h cmk.h mach.h proc.h
+build.o: build.c port.h build.h cmk.h mach.h proc.h $(STATEH)
 	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\" -c build.c
 cmk.o: cmk.c port.h cmk.h rx.h proc.h
 	$(CC) $(CFLAGS) -c cmk.c
@@ -61,7 +68,7 @@ draw.o: draw.c port.h draw.h font.h
 	$(CC) $(CFLAGS) -c draw.c
 rx.o: rx.c port.h rx.h
 	$(CC) $(CFLAGS) -c rx.c
-mach.o: mach.c port.h mach.h cmk.h
+mach.o: mach.c port.h mach.h cmk.h $(STATEH)
 	$(CC) $(CFLAGS) -c mach.c
 sexp.o: sexp.c port.h sexp.h cmk.h
 	$(CC) $(CFLAGS) -c sexp.c
@@ -84,12 +91,12 @@ xmbtools: $(XMBTOBJS)
 xmbflat: $(XMBFOBJS)
 	$(CC) $(CFLAGS) -o xmbflat $(XMBFOBJS) `$(PKG_CONFIG) --libs sdl3` \
 		`test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && $(PKG_CONFIG) --libs libgit2` -lm
-xmbflat.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h
+xmbflat.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h $(STATEH)
 	$(CC) $(CFLAGS) -DXMB_FLAT=1 -o xmbflat.o -c xmb.c
 
-xmb.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h
+xmb.o: xmb.c port.h front.h proc.h cmk.h mach.h draw.h metro.h ftext.h icons.h mopts.h xplat.h wave.h ui/xmbhost.h $(STATEH)
 	$(CC) $(CFLAGS) -c xmb.c
-xargs.o: xargs.c port.h xplat.h draw.h front.h cli.h cmk.h
+xargs.o: xargs.c port.h xplat.h draw.h front.h cli.h cmk.h $(STATEH)
 	$(CC) $(CFLAGS) -c xargs.c
 nofe.o: nofe.c port.h xplat.h draw.h front.h
 	$(CC) $(CFLAGS) -c nofe.c
@@ -114,7 +121,7 @@ pathtest: tests/pathtest.c port.h prog.h
 
 uitest: tests/uitest.c ui.o uihost.o
 	$(CC) $(CFLAGS) -I. -o uitest tests/uitest.c ui.o uihost.o -lm
-cli.o: cli.c port.h cli.h cmk.h front.h isa.h mach.h
+cli.o: cli.c port.h cli.h cmk.h front.h isa.h mach.h $(STATEH)
 	$(CC) $(CFLAGS) -c cli.c
 metro.o: metro.c port.h metro.h draw.h
 	$(CC) $(CFLAGS) -c metro.c
@@ -141,7 +148,7 @@ icons.o: icons.c port.h icons.h front.h ftext.h metro.h draw.h
 
 dos: xmb.exe
 
-xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h
+xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h $(STATEH)
 	$(DJGPP) -std=c99 -O2 -w -march=i486 -I$(CTILRT) -o uidos.o -c ui.c
 	$(DJGPP) $(CFLAGS) -U__STRICT_ANSI__ -march=i486 -DXMB_FLAT=1 -DGUI_VERSION=\"`$(GUI_VER_SH)`\" -o xmb.exe $(XMBDOSSRCS) uidos.o -lm
 
@@ -149,13 +156,13 @@ xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h
 # the POSIX headers that Windows' C library has not
 WINCC = x86_64-w64-mingw32-gcc
 WINPKG = x86_64-w64-mingw32-pkg-config
-WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c
+WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
 
 win-xmb: w64/xmb.exe
 
 # xspe_icon.h: Wimsy for the window's icon and the boot (sdlfe.c's xp_mark), drawn on this machine as sdlfe.o's
-w64/xmb.exe: xmb.c ui.c uihost.c xargs.c sdlfe.c draw.c metro.c ftext.c ftlay.c icons.c wave.c $(WINCORE) *.h win/*.h win/sys/*.h \
+w64/xmb.exe: xmb.c ui.c uihost.c xargs.c sdlfe.c draw.c metro.c ftext.c ftlay.c icons.c wave.c $(WINCORE) *.h win/*.h win/sys/*.h $(STATEH) \
 		xspe_icon.h
 	mkdir -p w64
 	$(WINCC) $(WINFLAGS) `$(WINPKG) --cflags sdl3 freetype2` `test -f xspe_icon.h && echo -DGUI_HAVE_ICON` \
@@ -172,7 +179,22 @@ fonts: fontgen
 	./fontgen small fontgen.s.pcf > font.h
 	rm -f fontgen.s.pcf
 
-check: xmbtools wavetest pathtest
+# xmbtools with no source tree of its own, as a release's: tests/state.sh, each layout this system has
+STATESRCS = front.c build.c cmk.c mach.c sync.c cli.c xargs.c xmb.c ../state/state.c
+STATEOBJS = rx.o sexp.o mopts.o proc.o isa.o ui.o uihost.o draw.o metro.o ftlay.o icons.o wave.o nofe.o bfont.o
+STATECC = $(CC) $(CFLAGS) -UXSPE_FILE_SPEC_COMPLIANT -DGUI_SRC=\"\" -DGUI_VERSION=\"state\" \
+	`test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(PKG_CONFIG) --cflags libgit2`
+STATELIBS = `test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && $(PKG_CONFIG) --libs libgit2` -lm
+
+check-state: $(STATESRCS) $(STATEOBJS) $(STATEH)
+	$(STATECC) -DXSPE_FILE_SPEC_COMPLIANT=0 -o xmbstate0 $(STATESRCS) $(STATEOBJS) $(STATELIBS)
+	rm -f xmbstate1
+	if test "`uname`" = Darwin; then \
+		$(STATECC) -DXSPE_FILE_SPEC_COMPLIANT=1 -o xmbstate1 $(STATESRCS) $(STATEOBJS) $(STATELIBS); fi
+	sh tests/state.sh ./xmbstate0 `test -f xmbstate1 && echo ./xmbstate1` && \
+		echo 'state: the clone and the builds go where docs/design.md says'
+
+check: xmbtools wavetest pathtest check-state
 	./wavetest
 	./pathtest
 	./xmbtools -P tests/regex.cmake 2>&1 | diff - tests/regex.txt && echo 'regex: the same as cmake'
@@ -210,5 +232,6 @@ check-ui: uitest
 	./uitest | diff -u tests/ui.txt - && echo 'ui: each entry gives what tests/ui.txt says'
 
 clean:
-	rm -f xmb.exe xmb xmbtools xmbflat fontgen xspe_icon.h *.o ui.c ctil0 uitest wavetest pathtest
+	rm -f xmb.exe xmb xmbtools xmbstate0 xmbstate1 xmbflat fontgen xspe_icon.h *.o ui.c ctil0 uitest wavetest pathtest
+	rm -rf xmbstate0.dSYM xmbstate1.dSYM
 	rm -rf w64

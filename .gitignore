@@ -5,6 +5,9 @@ build-*/
 tools/gui/*.o
 tools/gui/xmb
 tools/gui/xmbtools
+tools/gui/xmbstate0
+tools/gui/xmbstate1
+tools/gui/*.dSYM/
 tools/gui/xmbflat
 tools/gui/xmb.exe
 tools/gui/ctil0

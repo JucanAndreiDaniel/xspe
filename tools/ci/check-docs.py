@@ -99,6 +99,7 @@ OTHER_OPTIONS = {
     '--emit': 'ctil',
     '--enable-gpl': "FFmpeg's configure",
     '--enable-nonfree': "FFmpeg's configure",
+    '--conf': 'tools/gui',
     '--fw': 'tools/emummc',
     '--mariko': 'tools/emummc',
     '--exfat': 'tools/emummc',
