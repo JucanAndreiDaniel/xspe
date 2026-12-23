@@ -165,8 +165,10 @@
   (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
   (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
   (spr      #x70000000 #x00004000 :ram +spr-flat+)
-  (io       (:decode #x5F000000 #x10000000) :map io :before-read (ee-io-wait-quiet (logand a #x1FFFFFFF)))
-  (vu       (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
+  (io        (:decode #x5F000000 #x10000000) :map io :before-read (ee-io-wait-quiet (logand a #x1FFFFFFF)))
+  (vu1-micro (:decode #x5FFFC000 #x11008000) :mirror #x4000 :ram +vu1-micro+
+             :after-write (setq isa.vu::*vu-micro-written* 1))
+  (vu        (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
   (gs       (:decode #x5FFFE000 #x12000000)
             :mirror #x2000 :read ee-gs-read
             :write (with-time-bucket-void (:dev-exit)

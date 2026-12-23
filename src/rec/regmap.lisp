@@ -449,6 +449,11 @@
   (defvar *rec-note-slots* nil
     "state slots whose field writes and reads the emitters' count pass notes")
 
+  (defvar *rec-weakening-tests* nil
+    "((NAME . form) ...): the condition of each weakening (src/core/weaken.lisp) that a recompiler of the machine
+     tests, a run-time form, as a plan made under NAME asks for it (GEN-GUARD). A plan whose weakening has no row
+     is refused when the kit is built")
+
   (defun regmap-numbers (role) (mapcar #'host-reg-number (regmap role)))
   (defun regmap-numbers-opt (role) (mapcar #'host-reg-number (regmap-opt role)))
 

@@ -188,6 +188,10 @@
   :unknown ((setf (vif-unknown v) (wrap 32 (+ (vif-unknown v) 1))))
   :doc "the VIF codes: the interrupt bit, CMD, NUM, IMMEDIATE, [VUUM] ch. 6")
 
+;; whether micro memory was written since a recompiler last asked (src/rec/vu.lisp, VU-REC-STATUS-ASK)
+(declaim (type (unsigned-byte 8) *vu-micro-written*))
+(defparameter *vu-micro-written* 1)
+
 (defmacro num-or (n most) "a count whose 0 is MOST" `(if (= ,n 0) ,most ,n))
 
 (definsn vifcode nop      "- 0000000 -------- ----------------")
@@ -214,6 +218,7 @@
   (:doc "NUM instructions of two words into the micro memory")
   (:then (:times (* 2 (num-or num 256))
            (mem-write 32 (+ (vu-micro-base u) (logand (vif-addr v) (vu-micro-mask u))) (bswap 32 w))
+           (setq *vu-micro-written* 1)
            (setf (vif-addr v) (wrap 32 (+ (vif-addr v) 4)))))
   (setf (vif-addr v) (* 8 addr)))
 (definsn vifcode direct   "- 101000- -------- qwords:16"
