@@ -173,19 +173,6 @@
   (setf (ad-fill d) n)
   nil)
 
-(defun cdb (d i)
-  (declare (type atad d) (type u32 i))
-  (aref (ad-cdb d) i))
-
-(defun cdb32 (d i)
-  "the big-endian 32-bit field at byte I of the packet"
-  (declare (type atad d) (type u32 i))
-  (logior (ash (cdb d i) 24) (ash (cdb d (+ i 1)) 16) (ash (cdb d (+ i 2)) 8) (cdb d (+ i 3))))
-
-(defun cdb16 (d i)
-  (declare (type atad d) (type u32 i))
-  (logior (ash (cdb d i) 8) (cdb d (+ i 1))))
-
 ;;; ---- the disc ----------------------------------------------------------------------------------
 
 (defun disc-p (d)
@@ -216,41 +203,39 @@
   (if (= msf 1) (msf-put d off lba) (buf-put32be d off lba))
   nil)
 
-(defun read-toc (c d)
+(defun read-toc (c d msf fmt track alloc)
   "READ TOC/PMA/ATIP ([MMC5] 6.26): formats 0 and 1, fabricated for a single-session DVD-ROM (tables 482, 487)"
-  (declare (type ata c) (type atad d))
-  (let ((msf (logand (ash (cdb d 1) -1) 1)) (fmt (logand (cdb d 2) 15)) (track (cdb d 6)) (alloc (cdb16 d 7)))
-    (declare (type u32 msf fmt track alloc))
-    (cond ((and (= fmt 0) (or (<= track 1) (= track #xAA)))
-           (let ((at 4))
-             (declare (type u32 at))
-             (buf-clear d 20)
-             (buf-put d 2 1) (buf-put d 3 1)
-             (when (<= track 1)                                           ; track 1's descriptor
-               (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
-               (setq at 12))
-             (buf-put d (+ at 1) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
-             (toc-address d (+ at 4) (ad-blocks d) msf)
-             (buf-put d 1 (+ at 6))                                       ; TOC Data Length: the bytes after it
-             (packet-in c d (min alloc (+ at 8)) 0)))
-          ((= fmt 1)
-           (buf-clear d 12)
-           (buf-put d 1 #x0A) (buf-put d 2 1) (buf-put d 3 1)
-           (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
-           (packet-in c d (min alloc 12) 0))
-          (t (packet-check c d +sk-illegal+ #x24 0))))                    ; INVALID FIELD IN CDB
+  (declare (type ata c) (type atad d) (type u32 msf fmt track alloc))
+  (cond ((and (= fmt 0) (or (<= track 1) (= track #xAA)))
+         (let ((at 4))
+           (declare (type u32 at))
+           (buf-clear d 20)
+           (buf-put d 2 1) (buf-put d 3 1)
+           (when (<= track 1)                                           ; track 1's descriptor
+             (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
+             (setq at 12))
+           (buf-put d (+ at 1) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
+           (toc-address d (+ at 4) (ad-blocks d) msf)
+           (buf-put d 1 (+ at 6))                                       ; TOC Data Length: the bytes after it
+           (packet-in c d (min alloc (+ at 8)) 0)))
+        ((= fmt 1)
+         (buf-clear d 12)
+         (buf-put d 1 #x0A) (buf-put d 2 1) (buf-put d 3 1)
+         (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
+         (packet-in c d (min alloc 12) 0))
+        (t (packet-check c d +sk-illegal+ #x24 0)))                    ; INVALID FIELD IN CDB
   nil)
 
-(defun read-disc-info (c d)
+(defun read-disc-info (c d type alloc)
   "READ DISC INFORMATION ([MMC5] 6.22): data type 000b, the standard disc information of table 376"
-  (declare (type ata c) (type atad d))
-  (if (/= (logand (cdb d 1) 7) 0)
+  (declare (type ata c) (type atad d) (type u32 type alloc))
+  (if (/= type 0)
       (packet-check c d +sk-illegal+ #x24 0)                             ; INVALID FIELD IN CDB (6.22.2.1)
       (progn (buf-clear d 34)
              (buf-put d 1 32)                                             ; Disc Information Length
              (buf-put d 2 #x0E)                                           ; last session complete, disc complete
              (buf-put d 3 1) (buf-put d 4 1) (buf-put d 5 1) (buf-put d 6 1)
-             (packet-in c d (min (cdb16 d 7) 34) 0)))
+             (packet-in c d (min alloc 34) 0)))
   nil)
 
 (defun feature (d at code flags len)
@@ -266,11 +251,11 @@
   (declare (type u32 rt start code cur))
   (if (= rt 2) (= code start) (and (>= code start) (or (= rt 0) (= cur 1)))))
 
-(defun get-configuration (c d)
+(defun get-configuration (c d rt start alloc)
   "GET CONFIGURATION ([MMC5] 6.6): the Feature Header and the descriptors RT and the starting feature number ask for"
-  (declare (type ata c) (type atad d))
-  (let ((rt (logand (cdb d 1) 3)) (start (cdb16 d 2)) (disc (if (disc-p d) 1 0)) (at 8))
-    (declare (type u32 rt start disc at))
+  (declare (type ata c) (type atad d) (type u32 rt start alloc))
+  (let ((disc (if (disc-p d) 1 0)) (at 8))
+    (declare (type u32 disc at))
     (if (= rt 3)
         (packet-check c d +sk-illegal+ #x24 0)
         (progn
@@ -301,26 +286,26 @@
             (setq at (feature d at #x1F (logior 4 disc) 4))
             (setq at (+ at 4)))
           (buf-put32be d 0 (- at 4))                                      ; Data Length: the bytes after it
-          (packet-in c d (min (cdb16 d 7) at) 0))))
+          (packet-in c d (min alloc at) 0))))
   nil)
 
-(defun event-status (c d)
+(defun event-status (c d polled media alloc)
   "GET EVENT STATUS NOTIFICATION ([MMC5] 6.7), polled: the media class's event (tables 289-291), else NEA"
-  (declare (type ata c) (type atad d))
-  (cond ((not (logbitp 0 (cdb d 1)))
+  (declare (type ata c) (type atad d) (type u32 polled media alloc))
+  (cond ((= polled 0)
          (dev-refuse c +rf-gesn-async+ "atapi: GET EVENT STATUS NOTIFICATION with Polled 0 (asynchronous) is refused,"
                      " as an ATAPI drive refuses it (Morphing's ASYNC 0): INVALID FIELD IN CDB")
          (packet-check c d +sk-illegal+ #x24 0))
-        ((logbitp 4 (cdb d 4))
+        ((= media 1)
          (buf-clear d 8)
          (buf-put d 1 6) (buf-put d 2 4) (buf-put d 3 #x10)
          (buf-put d 4 (ad-mev d))
          (buf-put d 5 (logior (if (blk-present-p (ad-med d)) 2 0) (ad-tray d)))
          (setf (ad-mev d) 0)
-         (packet-in c d (min (cdb16 d 7) 8) 0))
+         (packet-in c d (min alloc 8) 0))
         (t (buf-clear d 4)
            (buf-put d 1 2) (buf-put d 2 #x80) (buf-put d 3 #x10)          ; NEA, the classes supported
-           (packet-in c d (min (cdb16 d 7) 4) 0)))
+           (packet-in c d (min alloc 4) 0)))
   nil)
 
 (defun read-blocks (c d lba n)
@@ -332,59 +317,55 @@
              (packet-in c d (* n 2048) 1)))
   nil)
 
-(defun start-stop (c d)
+(defun start-stop (c d pc loej start)
   "START STOP UNIT ([MMC5] 6.40): LoEj with Start clear opens the tray, with Start set closes it"
-  (declare (type ata c) (type atad d))
-  (let ((v (cdb d 4)))
-    (declare (type u32 v))
-    (cond ((/= (ash v -4) 0)
-           (dev-refuse c +rf-power-cond+ "atapi: START STOP UNIT with a power condition (" (hex (ash v -4) 1)
-                       "h) is refused: the drive's power states are not described (INVALID FIELD IN CDB)")
-           (packet-check c d +sk-illegal+ #x24 0))
-          ((not (logbitp 1 v)) (packet-good c d))                         ; Start alone: the drive reads at once
-          ((logbitp 0 v) (setf (ad-tray d) 0 (ad-mev d) 2) (packet-good c d))  ; load: the tray closes
-          ((= (ad-prevent d) 1) (packet-check c d +sk-illegal+ #x53 2))   ; MEDIUM REMOVAL PREVENTED
-          (t (setf (ad-tray d) 1) (packet-good c d))))
+  (declare (type ata c) (type atad d) (type u32 pc loej start))
+  (cond ((/= pc 0)
+         (dev-refuse c +rf-power-cond+ "atapi: START STOP UNIT with a power condition (" (hex pc 1)
+                     "h) is refused: the drive's power states are not described (INVALID FIELD IN CDB)")
+         (packet-check c d +sk-illegal+ #x24 0))
+        ((= loej 0) (packet-good c d))                         ; Start alone: the drive reads at once
+        ((= start 1) (setf (ad-tray d) 0 (ad-mev d) 2) (packet-good c d))  ; load: the tray closes
+        ((= (ad-prevent d) 1) (packet-check c d +sk-illegal+ #x53 2))   ; MEDIUM REMOVAL PREVENTED
+        (t (setf (ad-tray d) 1) (packet-good c d)))
   nil)
 
-(defun inquiry (c d)
+(defun inquiry (c d evpd page alloc)
   "INQUIRY ([MMC5] 6.9, table 320): the 36 bytes of standard data"
-  (declare (type ata c) (type atad d))
-  (if (or (logbitp 0 (cdb d 1)) (/= (cdb d 2) 0))
+  (declare (type ata c) (type atad d) (type u32 evpd page alloc))
+  (if (or (= evpd 1) (/= page 0))
       (packet-check c d +sk-illegal+ #x24 0)                             ; EVPD or a page: INVALID FIELD IN CDB
       (progn (buf-clear d 36)
              (buf-put d 0 5) (buf-put d 1 #x80) (buf-put d 2 5) (buf-put d 3 2) (buf-put d 4 31)
              (buf-ascii d 8 "xspe" 8)
              (buf-ascii d 16 "DVD-ROM" 16)
              (buf-ascii d 32 "1.0" 4)
-             (packet-in c d (min (cdb16 d 3) 36) 0)))
+             (packet-in c d (min alloc 36) 0)))
   nil)
 
-(defun request-sense (c d)
+(defun request-sense (c d alloc)
   "REQUEST SENSE: 18 bytes of fixed-format sense data; a unit attention pending first. Both cleared"
-  (declare (type ata c) (type atad d))
+  (declare (type ata c) (type atad d) (type u32 alloc))
   (buf-clear d 18)
   (buf-put d 0 #x70) (buf-put d 7 10)
   (if (/= (ad-ua d) 0)
       (progn (buf-put d 2 +sk-unit-attention+) (buf-put d 12 (ad-ua d)) (setf (ad-ua d) 0))
       (progn (buf-put d 2 (ad-sense d)) (buf-put d 12 (ad-asc d)) (buf-put d 13 (ad-ascq d))))
   (setf (ad-sense d) 0 (ad-asc d) 0 (ad-ascq d) 0)
-  (packet-in c d (min (cdb d 4) 18) 0))
+  (packet-in c d (min alloc 18) 0))
 
 ;;; ---- MODE SELECT (10) ------------------------------------------------------------------------
 
-(defun mode-select (c d)
+(defun mode-select (c d sp n)
   "MODE SELECT (10) ([MMC5] 6.12, [SPC3] 6.7, 6.8 table 96): the CDB checked, then the parameter list from the host"
-  (declare (type ata c) (type atad d))
-  (let ((n (cdb16 d 7)))
-    (declare (type u32 n))
-    (cond ((logbitp 0 (cdb d 1))                       ; SP: no saved pages ([SPC3] 6.7)
-           (packet-check c d +sk-illegal+ #x24 0))
-          ((> n +buf-size+)
-           (dev-refuse c +rf-mode-long+ "atapi: MODE SELECT (10) with a parameter list over 2048 bytes is refused:"
-                       " PARAMETER LIST LENGTH ERROR")
-           (packet-check c d +sk-illegal+ #x1A 0))
-          (t (packet-out c d n))))
+  (declare (type ata c) (type atad d) (type u32 sp n))
+  (cond ((= sp 1)                                    ; SP: no saved pages ([SPC3] 6.7)
+         (packet-check c d +sk-illegal+ #x24 0))
+        ((> n +buf-size+)
+         (dev-refuse c +rf-mode-long+ "atapi: MODE SELECT (10) with a parameter list over 2048 bytes is refused:"
+                     " PARAMETER LIST LENGTH ERROR")
+         (packet-check c d +sk-illegal+ #x1A 0))
+        (t (packet-out c d n)))
   nil)
 
 (defun vendor-page-p (d n)
@@ -395,78 +376,125 @@
        (= (buf-get d 6) 0) (= (buf-get d 7) 0)
        (= (logand (buf-get d 8) #x3F) (ad-vpage d)) (= (buf-get d 9) (ad-vlen d))))
 
-(defun mode-select-data (c d)
+(defun mode-select-data (c d pf n)
   "MODE SELECT (10)'s parameter list, its LEFT moved ([MMC5] 7.2): the header (8 bytes, the Block Descriptor Length
    0, 7.2.1), then the pages (7.2.3). A list that cuts the header or a page is PARAMETER LIST LENGTH ERROR ([SPC3]
    6.7); this drive has no mode page, so a page is INVALID FIELD IN PARAMETER LIST (7.2.3.2.2), said once with its
    code and length; a list of the header alone is GOOD"
-  (declare (type ata c) (type atad d))
-  (let ((n (cdb16 d 7)))
-    (declare (type u32 n))
-    (cond ((= n 0) (packet-good c d))
-          ((and (not (logbitp 4 (cdb d 1))) (vendor-page-p d n))
-           (dotimes (k (ad-vlen d)) (setf (aref (ad-vkept d) k) (buf-get d (+ 10 k))))
-           (dev-refuse c +rf-mode-vendor+ "atapi: MODE SELECT (10) with PF 0 sets the drive's vendor page "
-                       (hex (ad-vpage d) 2) "h: its " (udec (ad-vlen d)) " bytes kept, their effect not described;"
-                       " later ones not said")
-           (packet-good c d))
-          ((not (logbitp 4 (cdb d 1)))                 ; PF 0: a vendor specific list ([SPC3] 6.7)
-           (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of " (udec n)
-                       " bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24"
-                       " bytes " (hex (buf-be64 d 0 n) 16) " " (hex (buf-be64 d 8 n) 16) " " (hex (buf-be64 d 16 n) 16))
-           (packet-check c d +sk-illegal+ #x26 0))
-          ((< n 8) (packet-check c d +sk-illegal+ #x1A 0))
-          ((or (/= (buf-get d 6) 0) (/= (buf-get d 7) 0)) (packet-check c d +sk-illegal+ #x26 0))
-          ((= n 8) (packet-good c d))
-          ((< n 10) (packet-check c d +sk-illegal+ #x1A 0))
-          ((> (+ 10 (buf-get d 9)) n) (packet-check c d +sk-illegal+ #x1A 0))
-          (t (dev-refuse c +rf-mode-page+ "atapi: MODE SELECT (10) sends mode page " (hex (logand (buf-get d 8) #x3F) 2)
-                         "h of " (udec (buf-get d 9)) " bytes, which this drive does not describe: INVALID FIELD"
-                         " IN PARAMETER LIST")
-             (packet-check c d +sk-illegal+ #x26 0))))
+  (declare (type ata c) (type atad d) (type u32 pf n))
+  (cond ((= n 0) (packet-good c d))
+        ((and (= pf 0) (vendor-page-p d n))
+         (dotimes (k (ad-vlen d)) (setf (aref (ad-vkept d) k) (buf-get d (+ 10 k))))
+         (dev-refuse c +rf-mode-vendor+ "atapi: MODE SELECT (10) with PF 0 sets the drive's vendor page "
+                     (hex (ad-vpage d) 2) "h: its " (udec (ad-vlen d)) " bytes kept, their effect not described;"
+                     " later ones not said")
+         (packet-good c d))
+        ((= pf 0)                                    ; PF 0: a vendor specific list ([SPC3] 6.7)
+         (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of " (udec n)
+                     " bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24"
+                     " bytes " (hex (buf-be64 d 0 n) 16) " " (hex (buf-be64 d 8 n) 16) " " (hex (buf-be64 d 16 n) 16))
+         (packet-check c d +sk-illegal+ #x26 0))
+        ((< n 8) (packet-check c d +sk-illegal+ #x1A 0))
+        ((or (/= (buf-get d 6) 0) (/= (buf-get d 7) 0)) (packet-check c d +sk-illegal+ #x26 0))
+        ((= n 8) (packet-good c d))
+        ((< n 10) (packet-check c d +sk-illegal+ #x1A 0))
+        ((> (+ 10 (buf-get d 9)) n) (packet-check c d +sk-illegal+ #x1A 0))
+        (t (dev-refuse c +rf-mode-page+ "atapi: MODE SELECT (10) sends mode page " (hex (logand (buf-get d 8) #x3F) 2)
+                       "h of " (udec (buf-get d 9)) " bytes, which this drive does not describe: INVALID FIELD"
+                       " IN PARAMETER LIST")
+           (packet-check c d +sk-illegal+ #x26 0)))
   nil)
 
+;;; ---- the packet commands ---------------------------------------------------------------------
+;;; The 12-byte packet ([MMC5] each command's table; SPC-3's for INQUIRY and REQUEST SENSE). A new one but REQUEST
+;;; SENSE clears the sense data; a unit attention fails it but for INQUIRY, REQUEST SENSE, GET CONFIGURATION and GET
+;;; EVENT STATUS NOTIFICATION; what reads the disc needs one.
+
+(defmacro new-packet ((c d) &body body)
+  `(progn (setf (ad-sense ,d) 0 (ad-asc ,d) 0 (ad-ascq ,d) 0)
+          ,@body))
+
+(defmacro after-attention ((c d) &body body)
+  `(new-packet (,c ,d)
+     (if (/= (ad-ua ,d) 0)
+         (let ((ua (ad-ua ,d))) (setf (ad-ua ,d) 0) (packet-check ,c ,d +sk-unit-attention+ ua 0))
+         (progn ,@body))))
+
+(defmacro on-medium ((c d) &body body)
+  `(after-attention (,c ,d)
+     (if (disc-p ,d) (progn ,@body) (not-ready ,c ,d))))
+
+(defcommands atapi
+  :width 8 :state (ata c) :with ((d atad)) :items ((k) (aref (ad-cdb d) k))
+  :unknown ((after-attention (c d)
+              (setf (ata-unknown c) (+ (ata-unknown c) 1))
+              (dev-refuse c +rf-packet-cmd+ "atapi: the packet command " (hex (item 0) 2) "h is not described: ILLEGAL"
+                          " REQUEST, INVALID COMMAND OPERATION CODE; later ones counted")
+              (packet-check c d +sk-illegal+ #x20 0)))
+  :doc "an ATAPI DVD-ROM drive's packet commands")
+
+(definsn atapi test-unit-ready "00000000" (:doc "TEST UNIT READY")
+  (on-medium (c d) (packet-good c d)))
+(definsn atapi request-sense "00000011 -------- -------- -------- alloc:8" (:doc "REQUEST SENSE")
+  (request-sense c d alloc))
+(definsn atapi inquiry "00010010 ------- evpd:1 page:8 alloc:16" (:doc "INQUIRY")
+  (new-packet (c d) (inquiry c d evpd page alloc)))
+(definsn atapi start-stop-unit "00011011 -------- -------- -------- pc:4 -- loej:1 start:1" (:doc "START STOP UNIT")
+  (after-attention (c d) (start-stop c d pc loej start)))
+(definsn atapi prevent-allow "00011110 -------- -------- -------- ------- prevent:1"
+  (:doc "PREVENT ALLOW MEDIUM REMOVAL")
+  (after-attention (c d) (setf (ad-prevent d) prevent) (packet-good c d)))
+(definsn atapi read-capacity "00100101" (:doc "READ CAPACITY")
+  (on-medium (c d)
+    (buf-clear d 8)
+    (buf-put32be d 0 (wrap 32 (- (ad-blocks d) 1))) (buf-put32be d 4 2048)
+    (packet-in c d 8 0)))
+(definsn atapi read-10 "00101000 -------- lba:32 -------- length:16" (:doc "READ (10)")
+  (on-medium (c d) (read-blocks c d lba length)))
+(definsn atapi read-12 "10101000 -------- lba:32 length:32" (:doc "READ (12)")
+  (on-medium (c d) (read-blocks c d lba length)))
+(definsn atapi seek-10 "00101011 -------- lba:32" (:doc "SEEK (10)")
+  (on-medium (c d)
+    (if (>= lba (ad-blocks d))
+        (packet-check c d +sk-illegal+ #x21 0)
+        (packet-good c d))))
+(definsn atapi read-toc-pma-atip
+  "01000011 ------ msf:1 - ---- format:4 -------- -------- -------- track:8 alloc:16" (:doc "READ TOC/PMA/ATIP")
+  (on-medium (c d) (read-toc c d msf format track alloc)))
+(definsn atapi get-configuration "01000110 ------ rt:2 start:16 -------- -------- -------- alloc:16"
+  (:doc "GET CONFIGURATION")
+  (new-packet (c d) (get-configuration c d rt start alloc)))
+(definsn atapi get-event-status
+  "01001010 ------- polled:1 -------- -------- --- media:1 ---- -------- -------- alloc:16"
+  (:doc "GET EVENT STATUS NOTIFICATION")
+  (new-packet (c d) (event-status c d polled media alloc)))
+(definsn atapi read-disc-information
+  "01010001 ----- type:3 -------- -------- -------- -------- -------- alloc:16" (:doc "READ DISC INFORMATION")
+  (on-medium (c d) (read-disc-info c d type alloc)))
+(definsn atapi mode-select-10
+  "01010101 ------- sp:1 -------- -------- -------- -------- -------- length:16" (:doc "MODE SELECT (10)")
+  (after-attention (c d) (mode-select c d sp length)))
+(define-commands atapi :run atapi-command)
+
+(defcommands atapi-data
+  :width 8 :state (ata c) :with ((d atad)) :items ((k) (aref (ad-cdb d) k)) :unknown ((packet-good c d))
+  :doc "what ends the packet whose data moved: MODE SELECT (10) takes its parameter list, any other ends GOOD")
+(definsn atapi-data mode-select-10
+  "01010101 --- pf:1 ---- -------- -------- -------- -------- -------- length:16" (:doc "MODE SELECT (10)")
+  (mode-select-data c d pf length))
+(define-commands atapi-data :run atapi-data-end)
+
 (defun packet-end (c d)
-  "the data of a packet moved (ata.lisp's DATA-END, DMA-END): MODE SELECT (10) takes its parameter list, any other
-   ends GOOD"
+  "the data of a packet moved (ata.lisp's DATA-END, DMA-END): what its command does with it"
   (declare (type ata c) (type atad d))
-  (if (= (cdb d 0) #x55) (mode-select-data c d) (packet-good c d))
+  (atapi-data-end c d)
   nil)
 
 (defun packet-run (c d)
   "the packet received: its command"
   (declare (type ata c) (type atad d))
-  (let ((op (cdb d 0)))
-    (declare (type u32 op))
-    (setf (ad-phase d) +ph-idle+)
-    (unless (= op 3) (setf (ad-sense d) 0 (ad-asc d) 0 (ad-ascq d) 0))
-    (cond ((and (/= (ad-ua d) 0) (/= op #x12) (/= op 3) (/= op #x46) (/= op #x4A))
-           (let ((ua (ad-ua d))) (setf (ad-ua d) 0) (packet-check c d +sk-unit-attention+ ua 0)))
-          ((and (not (disc-p d)) (= (one-of op #x00 #x25 #x28 #xA8 #x2B #x43 #x51) 1)) (not-ready c d))
-          (t
-           (case op
-             (#x00 (packet-good c d))                                     ; TEST UNIT READY
-             (#x03 (request-sense c d))
-             (#x12 (inquiry c d))
-             (#x1B (start-stop c d))
-             (#x1E (setf (ad-prevent d) (logand (cdb d 4) 1)) (packet-good c d))   ; PREVENT ALLOW MEDIUM REMOVAL
-             (#x25 (buf-clear d 8)                                        ; READ CAPACITY
-              (buf-put32be d 0 (wrap 32 (- (ad-blocks d) 1))) (buf-put32be d 4 2048)
-              (packet-in c d 8 0))
-             (#x28 (read-blocks c d (cdb32 d 2) (cdb16 d 7)))             ; READ (10)
-             (#xA8 (read-blocks c d (cdb32 d 2) (cdb32 d 6)))             ; READ (12)
-             (#x2B (if (>= (cdb32 d 2) (ad-blocks d))                     ; SEEK (10)
-                       (packet-check c d +sk-illegal+ #x21 0)
-                       (packet-good c d)))
-             (#x43 (read-toc c d))
-             (#x46 (get-configuration c d))
-             (#x4A (event-status c d))
-             (#x51 (read-disc-info c d))
-             (#x55 (mode-select c d))
-             (t (setf (ata-unknown c) (+ (ata-unknown c) 1))
-                (dev-refuse c +rf-packet-cmd+ "atapi: the packet command " (hex op 2) "h is not described: ILLEGAL"
-                            " REQUEST, INVALID COMMAND OPERATION CODE; later ones counted")
-                (packet-check c d +sk-illegal+ #x20 0))))))
+  (setf (ad-phase d) +ph-idle+)
+  (atapi-command c d)
   nil)
 
 ;;; ---- the drive's ATA commands ------------------------------------------------------------------
