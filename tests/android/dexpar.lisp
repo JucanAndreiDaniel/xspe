@@ -448,7 +448,7 @@ class Kinds {
     static <X> X id(X x) { return x; }
     static <X> List<X> with(X x, Function<X, Integer> f) { return null; }
     static void take(List<Object> l) { }
-    static void a(Object o) { } static void a(String s) { } static void a(Number n) { }
+    static void a(Object o) { } static void a(String s) { } static void a(Number n) { } static void a(Integer n) { }
     static void c(Object o) { } static void c(Comparable<?> s) { }
     void raw(Raw h) { a(Raw.l.get(0)); a(Raw.get().get(1)); a(h.own.get(2)); }
     void wild(Num<?> n, Two<?> t) { a(n.get()); c(t.s); }
@@ -461,6 +461,8 @@ class Kinds {
         take(id(with(\"q\", x -> 2)));
         a(with(\"r\", x -> 3));
     }
+    static <X> X pick(X a, X b) { return a; }
+    void operands(boolean z, Integer i, Number n) { a(pick(i, z ? n : sup(() -> i))); }
 }
 ")
 (defparameter *kinds-say*
@@ -474,7 +476,8 @@ class Kinds {
     "(dex-invoke-static :self \"a\" \"(Ljava/lang/Object;)V\" (block switch-1"
     "(:method \"lambda$asks$1\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
     "(:method \"lambda$asks$2\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
-    "(:method \"lambda$asks$3\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"))
+    "(:method \"lambda$asks$3\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/Number;)V\" (dex-check-cast \"Ljava/lang/Number;\" (dex-invoke-static :self \"pick\""))
 
 ;; a generic method's own type into a primitive is its box, unboxed [JLS21] 18.5.2.1, in a condition too; < of two boxes
 ;; is one of numbers (15.20.1)
@@ -489,6 +492,8 @@ class Numbers {
     long yielded(int k) { return switch (k) { case 1: yield none(); default: yield 2; }; }
     boolean less(Integer a, Long b) { return a < b; }
     boolean same(Integer a, Integer b) { return a == b; }
+    static <R> R sup(java.util.function.Supplier<R> s) { return s.get(); }
+    long wider(java.util.List<Integer> l) { return sup(() -> l.get(0)); }
 }
 ")
 (defparameter *numbers-say*
@@ -497,7 +502,9 @@ class Numbers {
     "(when (dex-if-nez (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Boolean;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\"))"
     "(return-from switch-1 (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Long;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Long;\" \"longValue\" \"()J\"))"
     "(dex-if-ltz (dex-cmp-long (dex-int-to-long (dex-invoke-virtual a \"Ljava/lang/Integer;\" \"intValue\" \"()I\")) (dex-invoke-virtual b \"Ljava/lang/Long;\" \"longValue\" \"()J\")))"
-    "(java-return (b2i (dex-if-eq a b)))"))
+    "(java-return (b2i (dex-if-eq a b)))"
+    ;; what a lambda returns says it first
+    "(java-return (dex-int-to-long (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Integer;\" (dex-invoke-static :self \"sup\""))
 
 ;; what one group of a switch introduces and is no local of its own, a pattern variable or a class, the next groups do
 ;; not have [JLS21] 6.3; an enum's constant may have its enum's name before it (14.11.1)

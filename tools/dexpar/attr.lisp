@@ -705,6 +705,14 @@ one that A is given to: A is a generic call with a lambda or such a call as an a
         (:new (and (diamond-p (cadr a)) (some #'inner (caddr a))))
         (t nil)))))
 
+(defun operands (a)
+  "the expressions that the conditional or switch expression A may be, or A itself"
+  (case (car a)
+    (:paren (operands (cadr a)))
+    (:cond (append (operands (caddr a)) (operands (cadddr a))))
+    (:switch-expr (mapcan #'operands (copy-list (gethash a *switch-values*))))
+    (t (list a))))
+
 (defun finish-call (cand args types phase vars bound env target ret)
   "attribute the pending arguments with their instantiated types, and infer from them and TARGET;
    (values the return type, the bindings, whether the return type hangs on a target that there is not)"
@@ -729,10 +737,8 @@ one that A is given to: A is a generic call with a lambda or such a call as an a
                  (if (notany (lambda (v) (names-p p v)) vars)
                      (attr a env p)
                      (push (list a at (funcall formal i)) unsure))
-                 (setq bound (infer (funcall formal i) (ty a) vars bound)))))
-    ;; into a primitive: its box, when the arguments say nothing [JLS21] 18.5.2.1
-    (when (and target (primitive-p target) (member ret vars) (not (assoc ret bound)) (not (unboxed ret)))
-      (push (cons ret (box-type target)) bound))
+                 ;; a conditional has the types of its operands [JLS21] 18.2.1, not P
+                 (dolist (x (operands a)) (setq bound (infer (funcall formal i) (ty x) vars bound))))))
     (loop for a in args for at in types for i from 0
           do (unless at
                ;; what its parameters' types name is settled before it is typed [JLS21] 18.5.2.2
@@ -745,6 +751,9 @@ one that A is given to: A is a generic call with a lambda or such a call as an a
                  (multiple-value-bind (body-types sam-ret) (attr-functional a env p open)
                    (when sam-ret
                      (dolist (body-type body-types) (setq bound (infer sam-ret body-type vars bound))))))))
+    ;; into a primitive: its box, when the arguments say nothing [JLS21] 18.5.2.1
+    (when (and target (primitive-p target) (member ret vars) (not (assoc ret bound)) (not (unboxed ret)))
+      (push (cons ret (box-type target)) bound))
     (setq free-ret (and (null target)
                         (or (and (tv-p free-ret) (member free-ret vars) (not (assoc free-ret bound)))
                             (loop for a in args for i from 0
