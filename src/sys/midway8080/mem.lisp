@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Midway 8080 memory map, 16-bit barrel shifter, inputs, sound & watchdog I/O.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Memory map:
 ;;;;   0000h-1FFFh   8 KiB Program ROM (read-only)
@@ -61,58 +60,20 @@
         (setq *port2* p2)))
   nil)
 
-(defun mw-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x2000) (mem-read 8 (+ +rom+ addr)))
-    ((< addr #x6000) (mem-read 8 (+ +ram+ (logand addr #x1FFF))))
-    (t #xFF)))
+;;; ---- Z80/8080 bus (redefining src/isa/z80/bus.lisp) ------------------------------------------
 
-(defun mw-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (when (and (>= addr #x2000) (< addr #x6000))
-    (mem-write 8 (+ +ram+ (logand addr #x1FFF)) v))
-  nil)
+(defbusmap mw (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8)) :for ((isa.z80::z80-bus))
+               :rom-p isa.z80::z80-rec-code-p)
+  (rom #x0000 #x2000 :rom +rom+)
+  (ram #x2000 #x4000 :ram +ram+ :mirror #x2000))
 
-(defun mw-peek8 (addr)
-  (declare (type u16 addr))
-  (mw-read8 addr))
-
-;;; ---- Z80/8080 bus callbacks (redefining src/isa/z80/bus.lisp) --------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (mw-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (mw-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (case (logand port #xFF)
-    (0 *port0*)
-    (1 *port1*)
-    (2 *port2*)
-    (3 (logand (ash *shift-reg* (- (- 8 *shift-off*))) #xFF))
-    (t #xFF)))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (case (logand port #xFF)
-    (2 (setq *shift-off* (logand v 7)))
-    (3 (setq *sound1* v))
-    (4 (setq *shift-reg* (logior (ash v 8) (ash *shift-reg* -8))))
-    (5 (setq *sound2* v))
-    (6 (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1))))
-    (t nil))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (< (logand addr #xFFFF) #x2000))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (mem-read 8 (+ +rom+ (logand addr #x1FFF))))
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (port0 0 1 :value *port0* :access :ro)
+  (port1 1 1 :value *port1* :access :ro)
+  (port2 2 1 :value *port2* :access :ro)
+  (shift-offset 2 1 :value *shift-off* :store-mask 7 :access :wo)
+  (shift-result 3 1 :read (logand (ash *shift-reg* (- (- 8 *shift-off*))) #xFF))
+  (sound1 3 1 :value *sound1* :access :wo)
+  (shift-data 4 1 :write (setq *shift-reg* (logior (ash v 8) (ash *shift-reg* -8))))
+  (sound2 5 1 :value *sound2* :access :wo)
+  (watchdog 6 1 :write (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1)))))
