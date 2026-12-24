@@ -975,7 +975,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -985,6 +985,9 @@ function(xspe_lower_run test name)
     endif()
     if(run_ONLY)
         list(APPEND keep "-DONLY=${run_ONLY}")
+    endif()
+    if(run_DROP)
+        list(APPEND keep "-DDROP=${run_DROP}")
     endif()
     if(run_STDERR_DROP)
         list(APPEND keep "-DSTDERR_DROP=${run_STDERR_DROP}")

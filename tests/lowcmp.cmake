@@ -17,6 +17,7 @@
 # a run took) out of the golden comparison: each must match MEMBERS_OK, and
 # there must be MEMBERS_COUNT of them.
 # -DONLY=<regex> compares only the lines it matches (below).
+# -DDROP=<regex> takes the lines it matches out of the comparison, of any stream (below).
 # -DSTDERR_DROP=<regex> takes the stderr lines it matches out of the comparison: what the resolute says about
 # the host it runs on (its time-stamp counter's rate, an instruction it lacks), which differs between hosts.
 # -DRUN=<runner> runs the program under it (qemu-ppc64), for a CC that compiles for another computer: the golden file
@@ -628,6 +629,25 @@ if(ONLY)
     set(c_out "${kept}")
     set(c_err "")
 endif()
+# -DDROP=<regex> takes the lines it matches out of every stream: what follows the building CPU's plans, so that no
+# golden file can hold it
+function(drop_lines var)
+    set(rest "${${var}}")
+    set(kept "")
+    string(FIND "${rest}" "\n" at)
+    while(DROP AND NOT at EQUAL -1)
+        math(EXPR at "${at} + 1")
+        string(SUBSTRING "${rest}" 0 ${at} line)
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        if(NOT line MATCHES "${DROP}")
+            string(APPEND kept "${line}")
+        endif()
+        string(FIND "${rest}" "\n" at)
+    endwhile()
+    set(${var} "${kept}${rest}" PARENT_SCOPE)
+endfunction()
+drop_lines(c_out)
+drop_lines(c_err)
 if(NOT ECL)
     golden_check("${c_out}${c_err}" "${EXPECTED}")
     return()
@@ -639,6 +659,7 @@ execute_process(COMMAND ${ECL} --norc -q
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ecl failed (${rc}): ${ecl_err}")
 endif()
+drop_lines(ecl_out)
 if(NOT c_out STREQUAL ecl_out)
     file(WRITE ${OUT}/${NAME}.c.got "${c_out}")
     file(WRITE ${OUT}/${NAME}.ecl.got "${ecl_out}")
