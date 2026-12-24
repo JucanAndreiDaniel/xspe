@@ -1,0 +1,46 @@
+LBZ: 8 bits, r3 at (r4 or 0) + FFFFFFF9
+LBZU: 8 bits, r3 at r4 + FFFFFFF9 update
+LBZX: 8 bits, r3 at (r4 or 0) + r5
+LBZUX: 8 bits, r3 at r4 + r5 update
+LHZ: 16 bits, r3 at (r4 or 0) + FFFFFFF9
+LHZU: 16 bits, r3 at r4 + FFFFFFF9 update
+LHZX: 16 bits, r3 at (r4 or 0) + r5
+LHZUX: 16 bits, r3 at r4 + r5 update
+LHA: 16 bits signed, r3 at (r4 or 0) + FFFFFFF9
+LHAU: 16 bits signed, r3 at r4 + FFFFFFF9 update
+LHAX: 16 bits signed, r3 at (r4 or 0) + r5
+LHAUX: 16 bits signed, r3 at r4 + r5 update
+LWZ: 32 bits, r3 at (r4 or 0) + FFFFFFF9
+LWZU: 32 bits, r3 at r4 + FFFFFFF9 update
+LWZX: 32 bits, r3 at (r4 or 0) + r5
+LWZUX: 32 bits, r3 at r4 + r5 update
+LWAX: 32 bits signed, r3 at (r4 or 0) + r5
+LWAUX: 32 bits signed, r3 at r4 + r5 update
+LDX: 64 bits, r3 at (r4 or 0) + r5
+LDUX: 64 bits, r3 at r4 + r5 update
+STB: 8 bits store, r3 at (r4 or 0) + FFFFFFF9
+STBU: 8 bits store, r3 at r4 + FFFFFFF9 update
+STBX: 8 bits store, r3 at (r4 or 0) + r5
+STBUX: 8 bits store, r3 at r4 + r5 update
+STH: 16 bits store, r3 at (r4 or 0) + FFFFFFF9
+STHU: 16 bits store, r3 at r4 + FFFFFFF9 update
+STHX: 16 bits store, r3 at (r4 or 0) + r5
+STHUX: 16 bits store, r3 at r4 + r5 update
+STW: 32 bits store, r3 at (r4 or 0) + FFFFFFF9
+STWU: 32 bits store, r3 at r4 + FFFFFFF9 update
+STWX: 32 bits store, r3 at (r4 or 0) + r5
+STWUX: 32 bits store, r3 at r4 + r5 update
+LD: 64 bits, r3 at (r4 or 0) + FFFFFFE4
+LDU: 64 bits, r3 at r4 + FFFFFFE4 update
+LWA: 32 bits signed, r3 at (r4 or 0) + FFFFFFE4
+STD: 64 bits store, r3 at (r4 or 0) + FFFFFFE4
+STDU: 64 bits store, r3 at r4 + FFFFFFE4 update
+STDX: 64 bits store, r3 at (r4 or 0) + r5
+STDUX: 64 bits store, r3 at r4 + r5 update
+LHBRX: 16 bits swapped, r3 at (r4 or 0) + r5
+LWBRX: 32 bits swapped, r3 at (r4 or 0) + r5
+LDBRX: 64 bits swapped, r3 at (r4 or 0) + r5
+STHBRX: 16 bits store swapped, r3 at (r4 or 0) + r5
+STWBRX: 32 bits store swapped, r3 at (r4 or 0) + r5
+STDBRX: 64 bits store swapped, r3 at (r4 or 0) + r5
+[exit 0]

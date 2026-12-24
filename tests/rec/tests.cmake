@@ -534,17 +534,22 @@ if("a32" IN_LIST XSPE_GUESTS AND XSPE_HOST STREQUAL "x86")
 endif()
 
 # which of the Gekko's instructions only load, or only load and store, on the GameCube's bus (REC-ONLY-MEMORY-P,
-# guest.lisp): after one of these a machine's block goes on
+# guest.lisp): after one of these a machine's block goes on; and each access as an emitter gets it, the Cell's too
 if(XSPE_HOST STREQUAL "x86")
-    xspe_ppc_files(rec_onlymem_isa gekko ON)
-    set(rec_onlymem_lisp ${XSPE_CORE} ${rec_onlymem_isa} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
-        ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
-        ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
-    xspe_rec_auto_regmap(rec_onlymem_lisp "${rec_auto_gen}" ppc x86)
-    foreach(f hosts emit guest)
-        list(APPEND rec_onlymem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    foreach(m gekko cellhv)
+        xspe_ppc_files(rec_onlymem_isa ${m} ON)
+        set(rec_onlymem_lisp ${XSPE_CORE} ${rec_onlymem_isa} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+            ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
+        xspe_rec_auto_regmap(rec_onlymem_lisp "${rec_auto_gen}" ppc x86)
+        foreach(f hosts emit guest)
+            list(APPEND rec_onlymem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+        endforeach()
+        if(m STREQUAL "gekko")
+            xspe_eval_test(rec_onlymem ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
+        endif()
+        xspe_eval_test(rec_memfacts_${m} ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/memfacts.lisp)
     endforeach()
-    xspe_eval_test(rec_onlymem ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
 endif()
 # AArch32 blocks that end in a conditional branch, taken and not, against the interpreter (a32cond.lisp): the
 # condition is outside the branch's plan, so what the plan says of its target holds only where it is taken
