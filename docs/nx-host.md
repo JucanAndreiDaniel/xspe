@@ -100,7 +100,11 @@ takes the chunk from a thread that runs in it.
 
 `horizon_host_nro` builds the resolute with a main of its own (`tests/os/horizon/hzhost/fstest.c`) to an NRO.
 `kit_nx_horizon_host` runs it in a kit of the `nx` machine. `kit_nx_horizon_host_strict` runs it as a console does,
-where our emulator is kinder: the bss holds what the program before left there. The homebrew loader does not zero it.
+where our emulator is kinder:
+
+- The bss holds what the program before left there. The homebrew loader does not zero it.
+- Each SVC clears `x8` to `x17`, `v0` to `v7` and `v16` to `v31`. The console's kernel clears the vector registers when
+  it switched the thread during the SVC, which a request to a service does.
 
 The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with GNU cc does not register them, and
 `ctest` does not say so. There, `cmake -P tests/os/horizon/hzhost/build.cmake` makes the NROs (its first lines name the

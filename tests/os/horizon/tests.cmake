@@ -65,7 +65,8 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
             -P ${hz_t}/hzhost/build.cmake)
     set_tests_properties(horizon_host_nro PROPERTIES FIXTURES_SETUP horizon_host TIMEOUT 300)
     if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "nx" AND XSPE_SERVICES AND NOT XSPE_BOOT_DIRECT)
-        # strict: the same program with a bss that the loader did not zero (hzhost/build.cmake)
+        # strict: the same program with a bss that the loader did not zero, and with the registers cleared that a
+        # console clears in an SVC (hzhost/build.cmake)
         foreach(d root strict)
             string(REPLACE "_root" "" t kit_nx_horizon_host_${d})
             add_test(NAME ${t} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu

@@ -42,6 +42,14 @@
 
 (defun reg (n) (format nil "x~D" n))
 
+(defun lost-registers ()
+  "what an SVC does not give back: x0 to x17, and v0 to v7 and v16 to v31, which the kernel clears when it switched the
+   thread meanwhile [AMS]. A request to a service does switch it"
+  (let ((lost nil))
+    (dotimes (i 18) (push (reg i) lost))
+    (dotimes (i 32) (unless (<= 8 i 15) (push (format nil "v~D" i) lost)))
+    (reverse lost)))
+
 (defun emit-svc (name)
   (let ((d (os.horizon::svc-decl-by-name name)))
     (unless d (error "hzgen: src/os/horizon declares no SVC ~A" name))
@@ -60,7 +68,7 @@
         (setq outs (append outs (list (cons (reg (first (getf plist :ret64))) "return")))))
       (emit-trap :name (format nil "hz_svc_~A" name) :ret ret :params params :ins ins :outs outs
                  :insn (format nil "svc #~D" (first d))
-                 :clobbers (let ((c nil)) (dotimes (i 18 (reverse c)) (push (reg i) c)))))))
+                 :clobbers (lost-registers)))))
 
 ;;; ---- the declarations of the commands -----------------------------------------------------------
 

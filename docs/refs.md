@@ -8417,7 +8417,10 @@ code is never translated or copied. Cite the file and the commit.
   include/mesosphere/kern_k_address_arbiter.hpp (WaitForAddress's value has
   64 bits, in a 32-bit program R2 and R5; WaitIfEqual64 compares them all,
   the other types the low 32, signed): src/os/horizon/kernel/sync.lisp and
-  tools/isagen/svcgen.lisp.
+  tools/isagen/svcgen.lisp. Also source/arch/arm64/svc/kern_svc_handlers_asm.s
+  (SvcHandler64: X8 to X17 are zero after every SVC of a 64-bit program, and
+  V0 to V7 and V16 to V31 when the thread was switched during it; X18 and V8 to
+  V15 are kept): tools/horizon/hzgen.lisp.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch
   bootloader, and its BDK, https://github.com/CTCaer/hekate, GPL-2.0-only,
