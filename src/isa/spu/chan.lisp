@@ -127,52 +127,6 @@
            (2 (= done mask))                     ; all
            (t t)))))                             ; immediate
 
-(defun spu-chcnt (cpu ch)
-  "the count of channel CH"
-  (declare (type spu cpu) (type (unsigned-byte 7) ch))
-  (cond ((= ch +spu-rdeventstat+) (b2i (/= (spu-events cpu) 0)))
-        ((= ch +spu-rdsignotify1+) (spu-sig1-count cpu))
-        ((= ch +spu-rdsignotify2+) (spu-sig2-count cpu))
-        ((= ch +mfc-cmd+) (- 16 (spu-mfc-qcount cpu)))
-        ((= ch +mfc-rdtagstat+) (b2i (spu-tag-stat-ready cpu)))
-        ((= ch +mfc-rdliststallstat+) (b2i (/= (spu-mfc-stall-stat cpu) 0)))
-        ((= ch +mfc-rdatomicstat+) (spu-mfc-atomic-count cpu))
-        ((= ch +spu-wroutmbox+) (- 1 (spu-out-mbox-count cpu)))
-        ((= ch +spu-rdinmbox+) (spu-in-mbox-count cpu))
-        ((= ch +spu-wroutintrmbox+) (- 1 (spu-out-intr-mbox-count cpu)))
-        (t 1)))
-
-(defun spu-rdch (cpu ch)
-  "read channel CH (its count is nonzero)"
-  (declare (type spu cpu) (type (unsigned-byte 7) ch))
-  (cond ((= ch +spu-rdeventstat+) (spu-events cpu))
-        ((= ch +spu-rdsignotify1+)
-         (prog1 (spu-sig1 cpu) (setf (spu-sig1 cpu) 0 (spu-sig1-count cpu) 0)))
-        ((= ch +spu-rdsignotify2+)
-         (prog1 (spu-sig2 cpu) (setf (spu-sig2 cpu) 0 (spu-sig2-count cpu) 0)))
-        ((= ch +spu-rddec+) (spu-dec-value cpu))
-        ((= ch +spu-rdeventmask+) (spu-event-mask cpu))
-        ((= ch +spu-rdmachstat+) (spu-ie cpu))     ; bit 0: interrupts enabled
-        ((= ch +mfc-rdtagmask+) (spu-mfc-tag-mask cpu))
-        ((= ch +spu-rdsrr0+) (spu-srr0 cpu))
-        ((= ch +mfc-rdtagstat+)
-         ;; what a finished GET read comes before what follows; no PUT is ordered by it (mfc.lisp)
-         (order-accesses :ll :ls)
-         (setf (spu-mfc-tag-req cpu) 0)
-         (logand (spu-mfc-tag-mask cpu) (lognot (spu-mfc-tag-busy cpu))))
-        ((= ch +mfc-rdliststallstat+)
-         (prog1 (spu-mfc-stall-stat cpu) (setf (spu-mfc-stall-stat cpu) 0)))
-        ((= ch +mfc-rdatomicstat+)
-         (setf (spu-mfc-atomic-count cpu) 0)
-         (spu-mfc-atomic-stat cpu))
-        ((= ch +spu-rdinmbox+)
-         (let ((v (aref (spu-in-mbox cpu) 0)) (box (spu-in-mbox cpu)))
-           (setf (aref box 0) (aref box 1) (aref box 1) (aref box 2) (aref box 2) (aref box 3)
-                 (aref box 3) 0
-                 (spu-in-mbox-count cpu) (1- (spu-in-mbox-count cpu)))
-           v))
-        (t 0)))
-
 (defun spu-stall (cpu ch)
   "block on channel CH: the instruction is retried when the SPU resumes"
   (declare (type spu cpu) (type (unsigned-byte 7) ch))
@@ -188,46 +142,98 @@
        (spu-stall ,cpu ,ch)
        (progn ,@body)))
 
+;;; Two devices, a channel's number its word: what RDCH and WRCH do there, and the count (1 where nothing is said).
+;;; A channel's row says how it is reached. A read channel is not written, but the write waits as any other while the count
+;;; is 0. A write channel reads 0.
+(defdevice spu-ch :size #x200 :state (spu cpu :declared t) :rest-write ((when-writable cpu (ldb (byte 7 2) off) nil)))
+(defdevice spu-ch-count :size #x200 :state (spu cpu :declared t) :rest 1)
+(defmacro def-spu-ch (name (&optional count) &rest words)
+  "the channel NAME of the rows above: the form of its count, and its register's words"
+  (destructuring-bind (number access) (subseq (spu-channel name) 1 3)
+    `(progn
+       (defdevreg spu-ch ,name ,(* 4 number)
+         ,@(ecase access
+             (:read '(:access :ro))
+             (:read-blocks `(:access :ro :write ((when-writable cpu ,number nil))))
+             ((:write :write-blocks) '(:access :wo)))
+         ,@words)
+       ,@(when count `((defdevreg spu-ch-count ,name ,(* 4 number) :access :ro :read ,count))))))
+
+(def-spu-ch spu-rdeventstat ((b2i (/= (spu-events cpu) 0))) :read (spu-events cpu) :read-acts t)
+(def-spu-ch spu-wreventmask () :place (spu-event-mask cpu))
+(def-spu-ch spu-wreventack () :keep 0
+  ;; an underflow up to now is one of the events acknowledged
+  :write ((when (logtest (logior v (spu-event-mask cpu)) +spu-event-tm+) (spu-dec-collect cpu))
+          (setf (spu-event-stat cpu) (logand (spu-event-stat cpu) (lognot v)))
+          (when (and (logtest v +spu-event-tm+) (not (logtest (spu-event-mask cpu) +spu-event-tm+))
+                     (= (spu-dec-frozen cpu) 0))
+            (setf (spu-dec cpu) (spu-dec-value cpu) (spu-dec-frozen cpu) 1))))
+(def-spu-ch spu-rdsignotify1 ((spu-sig1-count cpu)) :read-acts t
+  :read (prog1 (spu-sig1 cpu) (setf (spu-sig1 cpu) 0 (spu-sig1-count cpu) 0)))
+(def-spu-ch spu-rdsignotify2 ((spu-sig2-count cpu)) :read-acts t
+  :read (prog1 (spu-sig2 cpu) (setf (spu-sig2 cpu) 0 (spu-sig2-count cpu) 0)))
+(def-spu-ch spu-wrdec () :keep 0
+  :write ((spu-dec-collect cpu)          ; an underflow of the old count is not lost
+          (setf (spu-dec cpu) v (spu-dec-tb cpu) (spu-timebase cpu) (spu-dec-frozen cpu) 0)))
+(def-spu-ch spu-rddec () :read (spu-dec-value cpu) :moves t)
+(def-spu-ch spu-rdeventmask () :read (spu-event-mask cpu))
+(def-spu-ch mfc-rdtagmask () :read (spu-mfc-tag-mask cpu))
+(def-spu-ch spu-rdmachstat () :read (spu-ie cpu))     ; bit 0: interrupts enabled
+(def-spu-ch spu-wrsrr0 () :keep 0 :write ((setf (spu-srr0 cpu) (logand v +spu-bmask+))))
+(def-spu-ch spu-rdsrr0 () :read (spu-srr0 cpu))
+(def-spu-ch mfc-lsa () :place (spu-mfc-lsa cpu))
+(def-spu-ch mfc-eah () :place (spu-mfc-eah cpu))
+(def-spu-ch mfc-eal () :place (spu-mfc-eal cpu))
+(def-spu-ch mfc-size () :place (spu-mfc-size cpu) :keep #xFFFF)
+(def-spu-ch mfc-tagid () :place (spu-mfc-tag cpu) :keep #x1F)
+(def-spu-ch mfc-cmd ((- 16 (spu-mfc-qcount cpu))) :keep 0
+  ;; a command the system wants made again later stalls before it is queued: nothing of it happened
+  :write ((if (mfc-later-p cpu v)
+              (spu-stall cpu +mfc-cmd+)
+              (when-writable cpu +mfc-cmd+
+                (mfc-enqueue cpu v) (mfc-drain cpu)
+                (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))))
+(def-spu-ch mfc-wrtagmask () :place (spu-mfc-tag-mask cpu))
+(def-spu-ch mfc-wrtagupdate () :place (spu-mfc-tag-update cpu) :keep 3 :write ((setf (spu-mfc-tag-req cpu) 1)))
+(def-spu-ch mfc-rdtagstat ((b2i (spu-tag-stat-ready cpu))) :read-acts t
+  ;; what a finished GET read comes before what follows; no PUT is ordered by it (mfc.lisp)
+  :read (progn (order-accesses :ll :ls)
+               (setf (spu-mfc-tag-req cpu) 0)
+               (logand (spu-mfc-tag-mask cpu) (lognot (spu-mfc-tag-busy cpu)))))
+(def-spu-ch mfc-rdliststallstat ((b2i (/= (spu-mfc-stall-stat cpu) 0))) :read-acts t
+  :read (prog1 (spu-mfc-stall-stat cpu) (setf (spu-mfc-stall-stat cpu) 0)))
+(def-spu-ch mfc-wrliststallack () :keep 0
+  :write ((mfc-stall-ack cpu (bit-field v 0 5))
+          (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))
+(def-spu-ch mfc-rdatomicstat ((spu-mfc-atomic-count cpu)) :read-acts t
+  :read (progn (setf (spu-mfc-atomic-count cpu) 0) (spu-mfc-atomic-stat cpu)))
+(def-spu-ch spu-wroutmbox ((- 1 (spu-out-mbox-count cpu))) :keep 0
+  :write ((when-writable cpu +spu-wroutmbox+ (setf (spu-out-mbox cpu) v (spu-out-mbox-count cpu) 1))))
+(def-spu-ch spu-rdinmbox ((spu-in-mbox-count cpu)) :read-acts t
+  :read (let ((v (aref (spu-in-mbox cpu) 0)) (box (spu-in-mbox cpu)))
+          (setf (aref box 0) (aref box 1) (aref box 1) (aref box 2) (aref box 2) (aref box 3)
+                (aref box 3) 0
+                (spu-in-mbox-count cpu) (1- (spu-in-mbox-count cpu)))
+          v))
+(def-spu-ch spu-wroutintrmbox ((- 1 (spu-out-intr-mbox-count cpu))) :keep 0
+  :write ((when-writable cpu +spu-wroutintrmbox+ (setf (spu-out-intr-mbox cpu) v (spu-out-intr-mbox-count cpu) 1))))
+(define-device-access spu-ch)
+(define-device-access spu-ch-count)
+
+(defun spu-chcnt (cpu ch)
+  "the count of channel CH"
+  (declare (type spu cpu) (type (unsigned-byte 7) ch))
+  (spu-ch-count-read cpu (ash ch 2)))
+
+(defun spu-rdch (cpu ch)
+  "read channel CH (its count is nonzero)"
+  (declare (type spu cpu) (type (unsigned-byte 7) ch))
+  (spu-ch-read cpu (ash ch 2)))
+
 (defun spu-wrch (cpu ch v)
   "write V to channel CH or stall until it has space"
   (declare (type spu cpu) (type (unsigned-byte 7) ch) (type (unsigned-byte 32) v))
-  (cond ((= ch +spu-wreventmask+) (setf (spu-event-mask cpu) v))
-        ((= ch +spu-wreventack+)
-         ;; an underflow up to now is one of the events acknowledged
-         (when (logtest (logior v (spu-event-mask cpu)) +spu-event-tm+) (spu-dec-collect cpu))
-         (setf (spu-event-stat cpu) (logand (spu-event-stat cpu) (lognot v)))
-         (when (and (logtest v +spu-event-tm+) (not (logtest (spu-event-mask cpu) +spu-event-tm+))
-                    (= (spu-dec-frozen cpu) 0))
-           (setf (spu-dec cpu) (spu-dec-value cpu) (spu-dec-frozen cpu) 1)))
-        ((= ch +spu-wrdec+)
-         (spu-dec-collect cpu)          ; an underflow of the old count is not lost
-         (setf (spu-dec cpu) v (spu-dec-tb cpu) (spu-timebase cpu) (spu-dec-frozen cpu) 0))
-        ((= ch +spu-wrsrr0+) (setf (spu-srr0 cpu) (logand v +spu-bmask+)))
-        ((= ch +mfc-lsa+) (setf (spu-mfc-lsa cpu) v))
-        ((= ch +mfc-eah+) (setf (spu-mfc-eah cpu) v))
-        ((= ch +mfc-eal+) (setf (spu-mfc-eal cpu) v))
-        ((= ch +mfc-size+) (setf (spu-mfc-size cpu) (bit-field v 0 16)))
-        ((= ch +mfc-tagid+) (setf (spu-mfc-tag cpu) (bit-field v 0 5)))
-        ((= ch +mfc-cmd+)
-         ;; a command the system wants made again later stalls before it is queued: nothing of it happened
-         (if (mfc-later-p cpu v)
-             (spu-stall cpu ch)
-             (when-writable cpu +mfc-cmd+
-               (mfc-enqueue cpu v) (mfc-drain cpu)
-               (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1)))))
-        ((= ch +mfc-wrtagmask+) (setf (spu-mfc-tag-mask cpu) v))
-        ((= ch +mfc-wrtagupdate+) (setf (spu-mfc-tag-update cpu) (bit-field v 0 2) (spu-mfc-tag-req cpu) 1))
-        ((= ch +mfc-wrliststallack+)
-         (mfc-stall-ack cpu (bit-field v 0 5))
-         (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1)))
-        ((= ch +spu-wroutmbox+)
-         (when-writable cpu +spu-wroutmbox+
-           (setf (spu-out-mbox cpu) v (spu-out-mbox-count cpu) 1)))
-        ((= ch +spu-wroutintrmbox+)
-         (when-writable cpu +spu-wroutintrmbox+
-           (setf (spu-out-intr-mbox cpu) v (spu-out-intr-mbox-count cpu) 1)))
-        ;; Preserve count and stall effects for writes to read channels.
-        (t (when-writable cpu ch nil)))
+  (spu-ch-write cpu (ash ch 2) v)
   nil)
 
 ;;; Declared call effects for SPU channel instructions ([SPUISA] section 10,
