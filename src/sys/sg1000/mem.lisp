@@ -1,6 +1,5 @@
 ;;;; mem.lisp - SG-1000 memory map, i8255 joystick ports, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 memory map:
 ;;;;   0000h-BFFFh  Cartridge ROM (up to 48 KiB; smaller ROMs mirror)
@@ -51,72 +50,20 @@
   (ppi-set-in 1 *sg-port-b*)
   nil)
 
-(defun sg1000-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #xC000)
-     (if (> *cart-size* 0)
-         (mem-read 8 (+ +cart+ (mod addr *cart-size*)))
-         #xFF))
-    (t (mem-read 8 (+ +ram+ (logand addr #x03FF))))))
+;;; ---- Z80 bus (src/isa/z80/bus.lisp): 64 KiB of memory, and the ports ------------------------------
 
-(defun sg1000-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (when (>= addr #xC000)
-    (mem-write 8 (+ +ram+ (logand addr #x03FF)) v))
-  nil)
+(defbusmap sg1000 (:bits 16 :sizes (8) :open #xFF :peek ((8 isa.z80::z80-rec-peek8))
+                   :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
+  (cart #x0000 #xC000 :rom +cart+ :wraps *cart-size* :when (> *cart-size* 0))
+  (ram  #xC000 #x4000 :ram +ram+ :mirror #x400))
 
 (defun sg1000-update-irq ()
   (setf (z80-irq *cpu*) (tms-irq-p))
   nil)
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (sg1000-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (sg1000-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((and (>= p #x80) (< p #xC0))
-       (if (logbitp 0 p)
-           (let ((s (tms-read-status)))
-             (declare (type u8 s))
-             (sg1000-update-irq)
-             s)
-           (tms-read-data)))
-      ((>= p #xC0)
-       (ppi-read (logand p 3)))
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((and (>= p #x40) (< p #x80))
-       (sn-write v))
-      ((and (>= p #x80) (< p #xC0))
-       (if (logbitp 0 p)
-           (progn (tms-write-ctrl v) (sg1000-update-irq))
-           (tms-write-data v)))
-      ((>= p #xC0)
-       (ppi-write (logand p 3) v))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (and (> *cart-size* 0) (< (logand addr #xFFFF) #xC000)))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (sg1000-read8 (logand addr #xFFFF)))
+;; 80h-BFh is the video chip (odd = status and control), C0h-FFh the 8255's four registers
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (psg (:decode #xC0 #x40) :write (sn-write v))
+  (vdp-data (:decode #xC1 #x80) :read (tms-read-data) :write (tms-write-data v))
+  (vdp-ctrl (:decode #xC1 #x81) :read (tms-read-status) :write (tms-write-ctrl v) :after (sg1000-update-irq))
+  (ppi (:decode #xC0 #xC0) :read (ppi-read (logand off 3)) :write (ppi-write (logand off 3) v)))
