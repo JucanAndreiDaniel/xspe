@@ -20,7 +20,10 @@ cmake_minimum_required(VERSION 3.28)
 set(triplet x86_64-pc-linux-gnu)
 # each compile and each run under a limit of its address space (ulimit -v, in KiB), so that one test that runs away
 # cannot take the machine's memory: xcc's own static stores take 2 GiB of it
-set(cap_compile sh -c "ulimit -v 6291456 && exec \"$@\"" sh)
+# The compiler's stack is named too: xcc's parser goes one call deeper for each "case" label in a row, and the 65537 of
+# compile/limits-caselabels.c take 6 to 7 MiB in a Release build. At the usual 8 it was the build that decided between
+# a crash and xcc's refusal
+set(cap_compile sh -c "ulimit -s 65536 && ulimit -v 6291456 && exec \"$@\"" sh)
 set(cap_run sh -c "ulimit -v 1048576 && exec \"$@\"" sh)
 # effective targets on x86_64-pc-linux-gnu, those that gcc.c-torture names
 set(et_yes int32plus int32 int128 lp64 ptr32plus size32plus size20plus longlong64 double64 double64plus label_values
