@@ -134,58 +134,76 @@
     (setf (aref (i8254-latched p) c) 1 (aref (i8254-latch p) c) (value p c now) (aref (i8254-rnext p) c) 0))
   nil)
 
+(defun control-write (p v now)
+  "a control word: it latches, reads back, or sets a counter's format and mode"
+  (declare (type i8254 p) (type u32 v) (type u64 now))
+  (let ((c (ash v -6)))
+    (declare (type u32 c))
+    (cond
+      ((= c 3)
+       ;; read-back: bit 5 clear latches the counts, bit 4 clear the status, of the counters in bits 3:1
+       (dotimes (k 3)
+         (when (logbitp (+ k 1) v)
+           (unless (logbitp 5 v) (latch-count p k now))
+           (unless (logbitp 4 v)
+             (setf (aref (i8254-slatched p) k) 1 (aref (i8254-status p) k) (status-byte p k now))))))
+      ((= (logand v #x30) 0) (latch-count p c now))
+      (t
+       (let ((m (logand (ash v -1) 7)))
+         (declare (type u32 m))
+         (when (> m 5) (setq m (- m 4)))           ; 6 and 7 are 2 and 3
+         (when (logbitp 0 v) (dev-refuse p +rf-bcd+ "i8254: BCD counting is not described"))
+         (when (or (= m 1) (= m 5))
+           (dev-refuse p +rf-mode+ "i8254: mode " (udec m) " (hardware triggered) is not described"))
+         (setf (aref (i8254-mode p) c) m (aref (i8254-rw p) c) (logand (ash v -4) 3)
+               (aref (i8254-armed p) c) 0 (aref (i8254-wnext p) c) 0 (aref (i8254-rnext p) c) 0
+               (aref (i8254-latched p) c) 0 (aref (i8254-seen p) c) 0)))))
+  nil)
+
+(defun counter-write (p c v now)
+  "a byte of counter C's count, in the order its format says; the last one starts the count"
+  (declare (type i8254 p) (type u32 c v) (type u64 now))
+  (let ((rw (aref (i8254-rw p) c)) (done 0) (n 0))
+    (declare (type u32 rw done n))
+    (cond ((= rw 1) (setq n (logand v #xFF) done 1))
+          ((= rw 2) (setq n (ash (logand v #xFF) 8) done 1))
+          ((= (aref (i8254-wnext p) c) 0) (setf (aref (i8254-wlow p) c) v (aref (i8254-wnext p) c) 1))
+          (t (setq n (logior (aref (i8254-wlow p) c) (ash (logand v #xFF) 8)) done 1)
+             (setf (aref (i8254-wnext p) c) 0)))
+    (when (= done 1)
+      (setf (aref (i8254-count p) c) (if (= n 0) 65536 n)
+            (aref (i8254-start p) c) now (aref (i8254-armed p) c) 1 (aref (i8254-seen p) c) 0)))
+  nil)
+
+(defun counter-read (p c now)
+  "counter C's read: a latched status first, else a byte of the latched or running count"
+  (declare (type i8254 p) (type u32 c) (type u64 now))
+  (if (= (aref (i8254-slatched p) c) 1)
+      (progn (setf (aref (i8254-slatched p) c) 0) (aref (i8254-status p) c))
+      (let* ((v (if (= (aref (i8254-latched p) c) 1) (aref (i8254-latch p) c) (value p c now)))
+             (rw (aref (i8254-rw p) c)) (msb 0))
+        (declare (type u32 v rw msb))
+        (cond ((= rw 1) (setq msb 0))
+              ((= rw 2) (setq msb 1))
+              (t (setq msb (aref (i8254-rnext p) c))
+                 (setf (aref (i8254-rnext p) c) (- 1 msb))))
+        (when (or (/= rw 3) (= msb 1)) (setf (aref (i8254-latched p) c) 0))
+        (if (= msb 1) (ldb (byte 8 8) v) (ldb (byte 8 0) v)))))
+
+;; 0-2 the counters' bytes, 3 the control word, which does not read
+(defdevice i8254-ports :size 4 :width 8 :state (i8254 p :declared t) :with ((now u64)) :rest #xFF)
+(defdevreg i8254-ports counter (0 :count 3) :keep 0 :read-acts t :moves t :read (counter-read p i now)
+  :write ((counter-write p i v now)))
+(defdevreg i8254-ports control 3 :access :wo :keep 0 :write ((control-write p v now)))
+(define-device-access i8254-ports :read i8254-ports-read :write i8254-ports-write)
+
 (defun i8254-write (p a v now)
   "a write of V at address A (0-3) at NOW"
   (declare (type i8254 p) (type u32 a v) (type u64 now))
-  (if (= a 3)
-      (let ((c (ash v -6)))
-        (declare (type u32 c))
-        (cond
-          ((= c 3)
-           ;; read-back: bit 5 clear latches the counts, bit 4 clear the status, of the counters in bits 3:1
-           (dotimes (k 3)
-             (when (logbitp (+ k 1) v)
-               (unless (logbitp 5 v) (latch-count p k now))
-               (unless (logbitp 4 v)
-                 (setf (aref (i8254-slatched p) k) 1 (aref (i8254-status p) k) (status-byte p k now))))))
-          ((= (logand v #x30) 0) (latch-count p c now))
-          (t
-           (let ((m (logand (ash v -1) 7)))
-             (declare (type u32 m))
-             (when (> m 5) (setq m (- m 4)))           ; 6 and 7 are 2 and 3
-             (when (logbitp 0 v) (dev-refuse p +rf-bcd+ "i8254: BCD counting is not described"))
-             (when (or (= m 1) (= m 5))
-               (dev-refuse p +rf-mode+ "i8254: mode " (udec m) " (hardware triggered) is not described"))
-             (setf (aref (i8254-mode p) c) m (aref (i8254-rw p) c) (logand (ash v -4) 3)
-                   (aref (i8254-armed p) c) 0 (aref (i8254-wnext p) c) 0 (aref (i8254-rnext p) c) 0
-                   (aref (i8254-latched p) c) 0 (aref (i8254-seen p) c) 0)))))
-      (let ((c (min a 2)) (rw (aref (i8254-rw p) (min a 2))) (done 0) (n 0))
-        (declare (type u32 c rw done n))
-        (cond ((= rw 1) (setq n (logand v #xFF) done 1))
-              ((= rw 2) (setq n (ash (logand v #xFF) 8) done 1))
-              ((= (aref (i8254-wnext p) c) 0) (setf (aref (i8254-wlow p) c) v (aref (i8254-wnext p) c) 1))
-              (t (setq n (logior (aref (i8254-wlow p) c) (ash (logand v #xFF) 8)) done 1)
-                 (setf (aref (i8254-wnext p) c) 0)))
-        (when (= done 1)
-          (setf (aref (i8254-count p) c) (if (= n 0) 65536 n)
-                (aref (i8254-start p) c) now (aref (i8254-armed p) c) 1 (aref (i8254-seen p) c) 0))))
+  (i8254-ports-write p now a (logand v #xFF))
   nil)
 
 (defun i8254-read (p a now)
-  "a read at address A (0-2) at NOW"
+  "a read at address A (0-3) at NOW"
   (declare (type i8254 p) (type u32 a) (type u64 now))
-  (if (= a 3)
-      #xFF
-      (let ((c a))
-        (declare (type u32 c))
-        (if (= (aref (i8254-slatched p) c) 1)
-            (progn (setf (aref (i8254-slatched p) c) 0) (aref (i8254-status p) c))
-            (let* ((v (if (= (aref (i8254-latched p) c) 1) (aref (i8254-latch p) c) (value p c now)))
-                   (rw (aref (i8254-rw p) c)) (msb 0))
-              (declare (type u32 v rw msb))
-              (cond ((= rw 1) (setq msb 0))
-                    ((= rw 2) (setq msb 1))
-                    (t (setq msb (aref (i8254-rnext p) c))
-                       (setf (aref (i8254-rnext p) c) (- 1 msb))))
-              (when (or (/= rw 3) (= msb 1)) (setf (aref (i8254-latched p) c) 0))
-              (if (= msb 1) (ldb (byte 8 8) v) (ldb (byte 8 0) v)))))))
+  (i8254-ports-read p now a))

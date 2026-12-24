@@ -79,12 +79,15 @@
 
 ;;; ---- the registers -------------------------------------------------------------------------------
 
+(defun clock (r)
+  "the time that runs, in seconds since 1970, whether SET holds it or not"
+  (declare (type rtc r))
+  (wrap 64 (+ (rtc-epoch r) (floor (rtc-now r) +rtc-hz+) (rtc-offset r))))
+
 (defun running (r)
   "the time now in seconds since 1970, as the program sees it"
   (declare (type rtc r))
-  (if (logbitp 7 (aref (rtc-ram r) #xB))
-      (rtc-held r)
-      (wrap 64 (+ (rtc-epoch r) (floor (rtc-now r) +rtc-hz+) (rtc-offset r)))))
+  (if (logbitp 7 (aref (rtc-ram r) #xB)) (rtc-held r) (clock r)))
 
 (defun enc (r v)
   "V in the data mode of register B: BCD or binary"
@@ -168,32 +171,30 @@
     (when (logbitp 4 b) (setq n (min n (- +rtc-hz+ (mod now +rtc-hz+)))))
     n))
 
-(defun rtc-read (r i)
-  "byte I (0-FFh) of the clock"
-  (declare (type rtc r) (type u32 i))
-  (cond ((or (= i 0) (= i 2) (= i 4) (and (>= i 6) (<= i 9)) (= i #x32)) (time-field r i))
-        ((= i #xA) (logand (aref (rtc-ram r) #xA) #x7F))
-        ((= i #xC) (prog1 (aref (rtc-ram r) #xC) (setf (aref (rtc-ram r) #xC) 0)))
-        ((= i #xD) #x80)
-        (t (aref (rtc-ram r) (logand i #xFF)))))
+;; an index of the 256 bytes of both banks; what has no name here is CMOS RAM (the alarm bytes' too)
+(defdevice mc146818 :size #x100 :width 8 :state (rtc r :declared t)
+  :rest (aref (rtc-ram r) off) :rest-write ((setf (aref (rtc-ram r) off) v)))
+(defdevreg mc146818 time  (#x00 :count 3 :stride 2) :keep 0 :read (time-field r (* 2 i))
+  :write ((when (logbitp 7 (aref (rtc-ram r) #xB)) (set-field r (* 2 i) v))))
+(defdevreg mc146818 alarm (#x01 :count 3 :stride 2) :place (aref (rtc-ram r) (+ 1 (* 2 i))))
+(defdevreg mc146818 date  (#x06 :count 4) :keep 0 :read (time-field r (+ 6 i))
+  :write ((when (logbitp 7 (aref (rtc-ram r) #xB)) (set-field r (+ 6 i) v))))
+(defdevreg mc146818 register-a #x0A :place (aref (rtc-ram r) #xA) :read (logand (aref (rtc-ram r) #xA) #x7F))   ; UIP: never
+(defdevreg mc146818 register-b #x0B :place (aref (rtc-ram r) #xB)
+  :write ((when (and (logbitp 7 v) (not (logbitp 7 old))) (setf (rtc-held r) (clock r)))
+          (when (and (logbitp 7 old) (not (logbitp 7 v)))
+            ;; the time set runs from now on
+            (setf (rtc-offset r) (- (rtc-held r) (+ (rtc-epoch r) (floor (rtc-now r) +rtc-hz+)))))
+          (when (logbitp 5 v) (dev-refuse r +rf-alarm+ "rtc: the alarm interrupt (register B " (hex v 2) ") is not described"))
+          (unless (logbitp 1 v) (dev-refuse r +rf-12h+ "rtc: the 12-hour mode (register B " (hex v 2) ") is not described"))))
+(defdevreg mc146818 register-c #x0C :access :ro :place (aref (rtc-ram r) #xC) :read-acts t
+  :read (prog1 (aref (rtc-ram r) #xC) (setf (aref (rtc-ram r) #xC) 0)))
+(defdevreg mc146818 register-d #x0D :access :ro :read #x80)                                           ; VRT
+(defdevreg mc146818 century #x32 :place (aref (rtc-ram r) #x32) :read (time-field r #x32)
+  :write ((when (logbitp 7 (aref (rtc-ram r) #xB)) (set-field r #x32 v))))
+(define-device-access mc146818 :read rtc-read :write rtc-byte-write)
 
 (defun rtc-write (r i v)
   "byte I (0-FFh) of the clock written V"
   (declare (type rtc r) (type u32 i v))
-  (cond ((or (= i 0) (= i 2) (= i 4) (and (>= i 6) (<= i 9)) (= i #x32))
-         (when (logbitp 7 (aref (rtc-ram r) #xB)) (set-field r i v))
-         (when (= i #x32) (setf (aref (rtc-ram r) i) (wrap 8 v))))
-        ((or (= i 1) (= i 3) (= i 5)) (setf (aref (rtc-ram r) i) (wrap 8 v)))
-        ((= i #xB)
-         (let ((old (aref (rtc-ram r) #xB)))
-           (declare (type u32 old))
-           (when (and (logbitp 7 v) (not (logbitp 7 old))) (setf (rtc-held r) (running r)))
-           (when (and (logbitp 7 old) (not (logbitp 7 v)))
-             ;; the time set runs from now on
-             (setf (rtc-offset r) (- (rtc-held r) (+ (rtc-epoch r) (floor (rtc-now r) +rtc-hz+)))))
-           (when (logbitp 5 v) (dev-refuse r +rf-alarm+ "rtc: the alarm interrupt (register B " (hex v 2) ") is not described"))
-           (unless (logbitp 1 v) (dev-refuse r +rf-12h+ "rtc: the 12-hour mode (register B " (hex v 2) ") is not described"))
-           (setf (aref (rtc-ram r) #xB) (wrap 8 v))))
-        ((or (= i #xC) (= i #xD)) nil)
-        (t (setf (aref (rtc-ram r) (logand i #xFF)) (wrap 8 v))))
-  nil)
+  (rtc-byte-write r i (logand v #xFF)))

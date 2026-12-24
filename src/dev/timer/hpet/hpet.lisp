@@ -110,72 +110,75 @@
   (declare (type hpet h))
   (logand (hpet-isr h) 7))
 
-(defun reg64 (h r)
-  "the 64-bit register at byte offset R (a multiple of 8)"
-  (declare (type hpet h) (type u32 r))
-  (cond ((= r #x000) (logior (ash 10000000 32) (ash #x8086 16) #x8000 #x2000 #x200 1))
-        ((= r #x010) (hpet-conf h))
-        ((= r #x020) (hpet-isr h))
-        ((= r #x0F0) (counter h))
-        ((and (>= r #x100) (< r #x160))
-         (let ((n (floor (- r #x100) #x20)) (k (logand r #x18)))
-           (declare (type u32 n k))
-           (case k
-             (0 (aref (hpet-tconf h) n))
-             (8 (if (logbitp 8 (aref (hpet-tconf h) n)) (wrap 32 (aref (hpet-cmp h) n)) (aref (hpet-cmp h) n)))
-             (otherwise 0))))
-        (t 0)))
+;; the writers of the registers whose value is computed: V is the word written, its other bits as the register reads
+(defun conf-write (h v)
+  (declare (type hpet h) (type u64 v))
+  (let ((was (running-p h)))
+    (when (and was (not (logbitp 0 v))) (setf (hpet-base h) (counter h)))
+    (when (and (not was) (logbitp 0 v)) (setf (hpet-start h) (hpet-now h)))
+    (setf (hpet-conf h) (logand v 3)))
+  nil)
+
+(defun counter-write (h v)
+  (declare (type hpet h) (type u64 v))
+  (setf (hpet-base h) v (hpet-start h) (hpet-now h))
+  nil)
+
+(defun tconf-write (h n v)
+  (declare (type hpet h) (type u32 n) (type u64 v))
+  (when (logbitp 14 v) (dev-refuse h +rf-fsb+ "hpet: FSB (MSI) delivery of timer " (udec n) " is not described"))
+  (let ((was32 (logbitp 8 (aref (hpet-tconf h) n))))
+    (setf (aref (hpet-tconf h) n)
+          (logior (logand (aref (hpet-tconf h) n) (lognot #x3F4E)) (logand v (if (= n 0) #x3F4E #x3F46))))
+    ;; into 32-bit mode: the comparator and the period lose their high halves
+    (when (and (not was32) (logbitp 8 v))
+      (setf (aref (hpet-cmp h) n) (due32 h (aref (hpet-cmp h) n))
+            (aref (hpet-period h) n) (wrap 32 (aref (hpet-period h) n)))))
+  nil)
+
+(defun comparator (h n)
+  (declare (type hpet h) (type u32 n))
+  (if (logbitp 8 (aref (hpet-tconf h) n)) (wrap 32 (aref (hpet-cmp h) n)) (aref (hpet-cmp h) n)))
+
+(defun comparator-write (h n value)
+  (declare (type hpet h) (type u32 n) (type u64 value))
+  (let* ((tc (aref (hpet-tconf h) n)) (v (if (logbitp 8 tc) (wrap 32 value) value)))
+    (declare (type u64 tc v))
+    ;; periodic: the value is the period, and the comparator too when bit 6 says so or the timer was not running;
+    ;; one-shot: the comparator
+    (if (and (logbitp 3 tc) (not (logbitp 6 tc)) (= (aref (hpet-armed h) n) 1))
+        (setf (aref (hpet-period h) n) v)
+        (setf (aref (hpet-cmp h) n) (if (logbitp 8 tc) (due32 h v) v)
+              (aref (hpet-period h) n) (if (logbitp 3 tc) v 0)))
+    (setf (aref (hpet-armed h) n) 1
+          (aref (hpet-tconf h) n) (logand (aref (hpet-tconf h) n) (lognot #x40))))
+  nil)
+
+(defun merged (old written mask)
+  "the 64 bits of a write of a part of a register that reads as OLD: the bits MASK from WRITTEN"
+  (declare (type u64 old written mask))
+  (logior (logand old (lognot mask)) written))
+
+;; 4 KiB of 64-bit registers, reached as 4 or 8 bytes. 000h: the period (10 ns in fs), the vendor, legacy capable,
+;; 64-bit counter, the last timer, the revision
+(defdevice hpet-regs :size #x1000 :width 64 :order :le :lanes t :state (hpet h :declared t))
+(defdevreg hpet-regs capabilities #x000 :access :ro :read (logior (ash 10000000 32) (ash #x8086 16) #x8000 #x2000 #x200 1))
+(defdevreg hpet-regs configuration #x010 :keep 0 :read (hpet-conf h) :write ((conf-write h (merged (hpet-conf h) written mask))))
+(defdevreg hpet-regs interrupt-status #x020 :place (hpet-isr h) :fields ((status 0 64 :w1c)))
+(defdevreg hpet-regs main-counter #x0F0 :keep 0 :read (counter h) :moves t :write ((counter-write h (merged (counter h) written mask))))
+(defdevreg hpet-regs timer-conf (#x100 :count 3 :stride #x20) :keep 0 :read (aref (hpet-tconf h) i)
+  :write ((tconf-write h i (merged (aref (hpet-tconf h) i) written mask))))
+(defdevreg hpet-regs timer-comparator (#x108 :count 3 :stride #x20) :keep 0 :read (comparator h i)
+  :write ((comparator-write h i (merged (comparator h i) written mask))))
+(define-device-access hpet-regs :read hpet-regs-read :write hpet-regs-write :parts (hpet-regs-read-part hpet-regs-write-part))
 
 (defun hpet-read (h off size)
   "SIZE (4 or 8) bytes at byte offset OFF"
   (declare (type hpet h) (type u32 off size))
-  (let ((v (reg64 h (logand off #xFF8))))
-    (declare (type u64 v))
-    (if (= size 8) v (ldb (byte 32 (* 8 (logand off 4))) v))))
-
-(defun write64 (h r v)
-  (declare (type hpet h) (type u32 r) (type u64 v))
-  (cond ((= r #x010)
-         (let ((was (running-p h)))
-           (when (and was (not (logbitp 0 v))) (setf (hpet-base h) (counter h)))
-           (when (and (not was) (logbitp 0 v)) (setf (hpet-start h) (hpet-now h)))
-           (setf (hpet-conf h) (logand v 3))))
-        ((= r #x020) (setf (hpet-isr h) (logand (hpet-isr h) (lognot v))))
-        ((= r #x0F0) (setf (hpet-base h) v (hpet-start h) (hpet-now h)))
-        ((and (>= r #x100) (< r #x160))
-         (let ((n (floor (- r #x100) #x20)) (k (logand r #x18)))
-           (declare (type u32 n k))
-           (case k
-             (0 (when (logbitp 14 v) (dev-refuse h +rf-fsb+ "hpet: FSB (MSI) delivery of timer " (udec n) " is not described"))
-                (let ((was32 (logbitp 8 (aref (hpet-tconf h) n))))
-                  (setf (aref (hpet-tconf h) n)
-                        (logior (logand (aref (hpet-tconf h) n) (lognot #x3F4E)) (logand v (if (= n 0) #x3F4E #x3F46))))
-                  ;; into 32-bit mode: the comparator and the period lose their high halves
-                  (when (and (not was32) (logbitp 8 v))
-                    (setf (aref (hpet-cmp h) n) (due32 h (aref (hpet-cmp h) n))
-                          (aref (hpet-period h) n) (wrap 32 (aref (hpet-period h) n))))))
-             (8 (let* ((tc (aref (hpet-tconf h) n)) (v (if (logbitp 8 tc) (wrap 32 v) v)))
-                  (declare (type u64 tc v))
-                  ;; periodic: the value is the period, and the comparator too when bit 6 says so or the timer
-                  ;; was not running; one-shot: the comparator
-                  (if (and (logbitp 3 tc) (not (logbitp 6 tc)) (= (aref (hpet-armed h) n) 1))
-                      (setf (aref (hpet-period h) n) v)
-                      (setf (aref (hpet-cmp h) n) (if (logbitp 8 tc) (due32 h v) v)
-                            (aref (hpet-period h) n) (if (logbitp 3 tc) v 0)))
-                  (setf (aref (hpet-armed h) n) 1
-                        (aref (hpet-tconf h) n) (logand (aref (hpet-tconf h) n) (lognot #x40)))))
-             (otherwise nil))))
-        (t nil))
-  nil)
+  (hpet-regs-read-part h (logand off (if (= size 8) #xFF8 #xFFC)) size))
 
 (defun hpet-write (h off size v)
   "SIZE (4 or 8) bytes at byte offset OFF written V"
   (declare (type hpet h) (type u32 off size) (type u64 v))
-  (let ((r (logand off #xFF8)))
-    (declare (type u32 r))
-    (if (= size 8)
-        (write64 h r v)
-        (let* ((old (if (= r #x020) 0 (reg64 h r))) (sh (* 8 (logand off 4))))
-          (declare (type u64 old) (type u32 sh))
-          (write64 h r (dpb (logand v #xFFFFFFFF) (byte 32 sh) old)))))
+  (hpet-regs-write-part h (logand off (if (= size 8) #xFF8 #xFFC)) size v)
   nil)

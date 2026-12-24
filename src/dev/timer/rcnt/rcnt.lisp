@@ -145,25 +145,31 @@
     (setf (rcnt-fired b) 0)
     f))
 
+;;; The counters' registers, 16 bytes apart as the PS1 lays them. How wide COUNT and TARGET are and which bits MODE keeps
+;;; is the bank's (RCNT-TOP, RCNT-WMASK), so a write's own form stores them
+(defdevice counter :size #x80 :width 32 :state (rcnt b :declared t))
+(defdevreg counter count (#x0 :count 6 :stride 16) :access :ro :place (aref (rcnt-count b) i)
+  :read (aref (rcnt-count b) i) :moves t
+  :write ((setf (aref (rcnt-count b) i) (logand v (aref (rcnt-top b) i)))))
+(defdevreg counter mode (#x4 :count 6 :stride 16) :access :ro :place (aref (rcnt-mode b) i) :read-acts t
+  :read (let ((m (aref (rcnt-mode b) i)))
+          (setf (aref (rcnt-mode b) i) (logand m (lognot #x1800)))  ; the reached-target and reached-top bits
+          m)
+  :write ((setf (aref (rcnt-mode b) i) (logior (logand v (aref (rcnt-wmask b) i)) #x400)
+                (aref (rcnt-count b) i) 0 (aref (rcnt-done b) i) 0 (aref (rcnt-frac b) i) 0)))
+(defdevreg counter target (#x8 :count 6 :stride 16) :access :ro :place (aref (rcnt-target b) i)
+  :write ((setf (aref (rcnt-target b) i) (logand v (aref (rcnt-top b) i)))))
+(define-device-access counter :read counter-read :write counter-write)
+
 (defun rcnt-reg-read (b i r)
   "counter I's register R (0 COUNT, 4 MODE, 8 TARGET), the counter brought up to its clock first"
   (declare (type rcnt b) (type (unsigned-byte 32) i r))
-  (case r
-    (0 (aref (rcnt-count b) i))
-    (4 (let ((m (aref (rcnt-mode b) i)))
-         (setf (aref (rcnt-mode b) i) (logand m (lognot #x1800)))
-         m))
-    (8 (aref (rcnt-target b) i))
-    (t 0)))
+  (if (= (logand r #xFFFFFFF3) 0) (counter-read b (wrap 32 (+ (ash i 4) r))) 0))
 
 (defun rcnt-reg-write (b i r v)
   "counter I's register R written with V, the counter brought up to its clock first"
   (declare (type rcnt b) (type (unsigned-byte 32) i r v))
-  (case r
-    (0 (setf (aref (rcnt-count b) i) (logand v (aref (rcnt-top b) i))))
-    (4 (setf (aref (rcnt-mode b) i) (logior (logand v (aref (rcnt-wmask b) i)) #x400)
-             (aref (rcnt-count b) i) 0 (aref (rcnt-done b) i) 0 (aref (rcnt-frac b) i) 0))
-    (8 (setf (aref (rcnt-target b) i) (logand v (aref (rcnt-top b) i)))))
+  (when (= (logand r #xFFFFFFF3) 0) (counter-write b (wrap 32 (+ (ash i 4) r)) v))
   nil)
 
 (defun rcnt-vblank-resets-p (b i)
