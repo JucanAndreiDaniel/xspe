@@ -6,6 +6,27 @@
 (defcxx "optional" (:clause "[optional]" :uses ("type_traits" "concepts" "utility" "memory" "exception"
                                                 "initializer_list" "functional" "compare"))
   (:namespace "std"
+    (:variable "__is_optional_v" :bool (:clause "[optional.ctor]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_optional_v" :bool
+      (:clause "[optional.ctor]" :template ((:type T)) :specializes (("optional" T)) :constexpr t) t)
+    ;; [optional.ctor] converts-from-any-cvref
+    (:variable "__converts_from_any_cvref" :bool
+      (:clause "[optional.ctor]" :template ((:type T) (:type W)) :constexpr t)
+      (or ("is_constructible_v" T (:ref W)) ("is_convertible_v" (:ref W) T)
+          ("is_constructible_v" T W) ("is_convertible_v" W T)
+          ("is_constructible_v" T (:ref (:const W))) ("is_convertible_v" (:ref (:const W)) T)
+          ("is_constructible_v" T (:const W)) ("is_convertible_v" (:const W) T)))
+    ;; [optional.assign]: T takes a whole optional W by assignment
+    (:variable "__assigns_from_optional" :bool
+      (:clause "[optional.assign]" :template ((:type T) (:type W)) :constexpr t)
+      (or ("is_assignable_v" (:ref T) (:ref W)) ("is_assignable_v" (:ref T) (:rref W))
+          ("is_assignable_v" (:ref T) (:ref (:const W))) ("is_assignable_v" (:ref T) (:rref (:const W)))))
+    ;; [optional.syn] is-derived-from-optional: the draft's lambda, said as a function that is never defined
+    (:function "__optional_probe" ((o (:ref (:const ("optional" U))))) :void
+      (:clause "[optional.syn]" :template ((:type U)) :unevaluated t))
+    (:concept "__is_derived_from_optional" (:clause "[optional.syn]" :template ((:type T)))
+      (requires ((o (:ref (:const T)))) (:expr ("__optional_probe" o))))
+
     (:class "nullopt_t" (:clause "[optional.nullopt]" :key :struct)
       (:ctor ((from_library :int)) (:constexpr t :explicit t) (progn)))
     (:variable "nullopt" "nullopt_t" (:clause "[optional.nullopt]" :inline t :constexpr t) (make "nullopt_t" 0))
@@ -14,6 +35,7 @@
         (ret (choice :cxx-bad-optional-text))))
 
     (:class "optional" (:clause "[optional.optional]" :template ((:type T)))
+      (:class "__from_call_t" (:key :struct))
       (:alias "value_type" () T)
       (:private
        (:class "storage" (:key :union)
@@ -46,9 +68,16 @@
          (:template ((:type U :default T)) :constexpr t :explicit (not ("is_convertible_v" U T))
           :requires (and ("is_constructible_v" T U)
                          (not ("is_same_v" ("remove_cvref_t" U) "in_place_t"))
-                         (not ("is_same_v" ("remove_cvref_t" U) "optional"))))
+                         (not ("is_same_v" ("remove_cvref_t" U) "optional"))
+                         (not (and ("is_same_v" ("remove_cv_t" T) :bool) ("__is_optional_v" ("remove_cvref_t" U))))))
          (mcall this "construct" (tcall "forward" (U) v)))
        (:dtor (:constexpr t) (mcall this "reset"))
+       ;; [optional.monadic] transform: the call's result is the value itself
+       (:ctor ((tag "__from_call_t") (f (:rref F)) (arg (:rref A)))
+         (:template ((:type F) (:type A)) :constexpr t :explicit t)
+         (new-at ("addressof" (field (@ "val_") "value_")) T
+                 (op "invoke" (tcall "forward" (F) f) (tcall "forward" (A) arg)))
+         (op "=" (@ "engaged_") t))
 
        (:method "operator=" ((n "nullopt_t")) (:ref "optional") (:constexpr t :noexcept t)
          (mcall this "reset")
@@ -61,7 +90,7 @@
          (ret (deref this)))
        (:method "operator=" ((rhs (:rref "optional"))) (:ref "optional")
          (:constexpr t
-          :noexcept (and ("is_nothrow_move_constructible_v" T) ("is_assignable_v" (:ref T) (:rref T)))
+          :noexcept (and ("is_nothrow_move_assignable_v" T) ("is_nothrow_move_constructible_v" T))
           :requires (and ("is_move_constructible_v" T) ("is_move_assignable_v" T)))
          (cond ((not (mcall rhs "has_value")) (mcall this "reset"))
                ((@ "engaged_") (op "=" (field (@ "val_") "value_") ("move" (deref rhs))))
@@ -74,9 +103,7 @@
          (ret (field (@ "val_") "value_")))
        (:method "swap" ((rhs (:ref "optional"))) :void
          (:constexpr t
-          :noexcept (and ("is_nothrow_move_constructible_v" T)
-                         (noexcept-p (adl "swap" (:using "std::swap")
-                                          (tcall "declval" ((:ref T))) (tcall "declval" ((:ref T)))))))
+          :noexcept (and ("is_nothrow_move_constructible_v" T) ("is_nothrow_swappable_v" T)))
          (cond ((and (@ "engaged_") (mcall rhs "has_value"))
                 (adl "swap" (:using "std::swap") (field (@ "val_") "value_") (deref rhs)))
                ((@ "engaged_")
@@ -96,6 +123,8 @@
          (ret (field (@ "val_") "value_")))
        (:method "operator*" () (:rref T) (:constexpr t :ref :rvalue :noexcept t)
          (ret ("move" (field (@ "val_") "value_"))))
+       (:method "operator*" () (:rref (:const T)) (:constexpr t :const t :ref :rvalue :noexcept t)
+         (ret ("move" (field (@ "val_") "value_"))))
        (:method "operator bool" () :bool (:constexpr t :explicit t :const t :noexcept t) (ret (@ "engaged_")))
        (:method "has_value" () :bool (:constexpr t :const t :noexcept t) (ret (@ "engaged_")))
        (:method "value" () (:ref T) (:constexpr t :ref :lvalue :throws ("bad_optional_access"))
@@ -105,6 +134,9 @@
          (unless (@ "engaged_") (throw (make "bad_optional_access")))
          (ret (field (@ "val_") "value_")))
        (:method "value" () (:rref T) (:constexpr t :ref :rvalue :throws ("bad_optional_access"))
+         (unless (@ "engaged_") (throw (make "bad_optional_access")))
+         (ret ("move" (field (@ "val_") "value_"))))
+       (:method "value" () (:rref (:const T)) (:constexpr t :const t :ref :rvalue :throws ("bad_optional_access"))
          (unless (@ "engaged_") (throw (make "bad_optional_access")))
          (ret ("move" (field (@ "val_") "value_"))))
        (:method "value_or" ((v (:rref U))) T (:constexpr t :template ((:type U)) :const t :ref :lvalue)
@@ -121,8 +153,8 @@
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref T)))))))
        (:method "transform" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :lvalue)
          (if (@ "engaged_")
-             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref T))))
-                        (op "invoke" (tcall "forward" (F) f) (field (@ "val_") "value_"))))
+             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref T)))) (make "__from_call_t")
+                        (tcall "forward" (F) f) (field (@ "val_") "value_")))
              (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref T))))))))
        (:method "or_else" ((f (:rref F))) "optional"
          (:constexpr t :template ((:type F)) :ref :rvalue
@@ -132,30 +164,39 @@
              (ret (op "invoke" (tcall "forward" (F) f)))))
        (:ctor ((rhs (:ref (:const ("optional" U)))))
          (:template ((:type U)) :constexpr t :explicit (not ("is_convertible_v" (:ref (:const U)) T))
-          :requires ("is_constructible_v" T (:ref (:const U))))
+          :requires (and ("is_constructible_v" T (:ref (:const U)))
+                         (or ("is_same_v" ("remove_cv_t" T) :bool)
+                             (not ("__converts_from_any_cvref" T ("optional" U))))))
          (when (mcall rhs "has_value") (mcall this "construct" (deref rhs))))
        (:method "operator=" ((rhs (:ref (:const ("optional" U))))) (:ref "optional")
          (:template ((:type U)) :constexpr t
-          :requires (and ("is_constructible_v" T (:ref (:const U))) ("is_assignable_v" (:ref T) (:ref (:const U)))))
+          :requires (and ("is_constructible_v" T (:ref (:const U))) ("is_assignable_v" (:ref T) (:ref (:const U)))
+                         (not ("__converts_from_any_cvref" T ("optional" U)))
+                         (not ("__assigns_from_optional" T ("optional" U)))))
          (cond ((not (mcall rhs "has_value")) (mcall this "reset"))
                ((@ "engaged_") (op "=" (field (@ "val_") "value_") (deref rhs)))
                (t (mcall this "construct" (deref rhs))))
          (ret (deref this)))
        (:ctor ((rhs (:rref ("optional" U))))
          (:template ((:type U)) :constexpr t :explicit (not ("is_convertible_v" U T))
-          :requires ("is_constructible_v" T U))
+          :requires (and ("is_constructible_v" T U)
+                         (or ("is_same_v" ("remove_cv_t" T) :bool)
+                             (not ("__converts_from_any_cvref" T ("optional" U))))))
          (when (mcall rhs "has_value") (mcall this "construct" ("move" (deref rhs)))))
        (:method "operator=" ((rhs (:rref ("optional" U)))) (:ref "optional")
          (:template ((:type U)) :constexpr t
-          :requires (and ("is_constructible_v" T U) ("is_assignable_v" (:ref T) U)))
+          :requires (and ("is_constructible_v" T U) ("is_assignable_v" (:ref T) U)
+                         (not ("__converts_from_any_cvref" T ("optional" U)))
+                         (not ("__assigns_from_optional" T ("optional" U)))))
          (cond ((not (mcall rhs "has_value")) (mcall this "reset"))
                ((@ "engaged_") (op "=" (field (@ "val_") "value_") ("move" (deref rhs))))
                (t (mcall this "construct" ("move" (deref rhs)))))
          (ret (deref this)))
        (:method "operator=" ((v (:rref U))) (:ref "optional")
          (:template ((:type U :default T)) :constexpr t
-          :requires (and (not ("is_same_v" ("remove_cvref_t" U) "optional")) ("is_constructible_v" T U)
-                         ("is_assignable_v" (:ref T) U)))
+          :requires (and (not ("is_same_v" ("remove_cvref_t" U) "optional"))
+                         (not (and ("is_scalar_v" T) ("is_same_v" T ("decay_t" U))))
+                         ("is_constructible_v" T U) ("is_assignable_v" (:ref T) U)))
          (if (@ "engaged_")
              (op "=" (field (@ "val_") "value_") (tcall "forward" (U) v))
              (mcall this "construct" (tcall "forward" (U) v)))
@@ -172,7 +213,8 @@
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref (:const T))))))))
        (:method "transform" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :lvalue)
          (if (@ "engaged_")
-             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T))))) (op "invoke" (tcall "forward" (F) f) (field (@ "val_") "value_"))))
+             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T))))) (make "__from_call_t")
+                        (tcall "forward" (F) f) (field (@ "val_") "value_")))
              (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T)))))))))
        (:method "and_then" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :rvalue)
          (if (@ "engaged_")
@@ -180,7 +222,8 @@
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref T)))))))
        (:method "transform" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :ref :rvalue)
          (if (@ "engaged_")
-             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref T)))) (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "val_") "value_")))))
+             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref T)))) (make "__from_call_t")
+                        (tcall "forward" (F) f) ("move" (field (@ "val_") "value_"))))
              (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref T))))))))
        (:method "and_then" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :rvalue)
          (if (@ "engaged_")
@@ -188,7 +231,8 @@
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref (:const T))))))))
        (:method "transform" ((f (:rref F))) :auto (:constexpr t :template ((:type F)) :const t :ref :rvalue)
          (if (@ "engaged_")
-             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T))))) (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "val_") "value_")))))
+             (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T))))) (make "__from_call_t")
+                        (tcall "forward" (F) f) ("move" (field (@ "val_") "value_"))))
              (ret (make ("optional" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T)))))))))
        (:method "or_else" ((f (:rref F))) "optional"
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
@@ -210,9 +254,9 @@
     (:function "operator==" ((x (:ref (:const ("optional" T)))) (n "nullopt_t")) :bool
       (:clause "[optional.nullops]" :template ((:type T)) :constexpr t :noexcept t)
       (ret (not (mcall x "has_value"))))
-    (:function "make_optional" ((v (:rref T))) ("optional" ("remove_cvref_t" T))
+    (:function "make_optional" ((v (:rref T))) ("optional" ("decay_t" T))
       (:clause "[optional.specalg]" :template ((:type T)) :constexpr t)
-      (ret (make ("optional" ("remove_cvref_t" T)) (tcall "forward" (T) v))))
+      (ret (make ("optional" ("decay_t" T)) (tcall "forward" (T) v))))
     (:function "operator!=" ((x (:ref (:const ("optional" T)))) (y (:ref (:const ("optional" U))))) :bool
       (:clause "[optional.relops]" :template ((:type T) (:type U)) :constexpr t)
       (cond ((/= (mcall x "has_value") (mcall y "has_value")) (ret t))
@@ -285,7 +329,8 @@
       (ret (op "<=>" (mcall x "has_value") nil)))
     (:function "operator<=>" ((x (:ref (:const ("optional" T)))) (v (:ref (:const U))))
         ("compare_three_way_result_t" T U)
-      (:clause "[optional.comp.with.t]" :template ((:type T) (:type U)) :constexpr t)
+      (:clause "[optional.comp.with.t]" :template ((:type T) (:type U)) :constexpr t
+       :requires (and (not ("__is_derived_from_optional" U)) ("three_way_comparable_with" T U)))
       (if (mcall x "has_value")
           (ret (op "<=>" (deref x) v))
           (ret "strong_ordering::less")))

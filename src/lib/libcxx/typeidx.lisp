@@ -26,4 +26,4 @@
        (:method "hash_code" () :size (:const t :noexcept t) (ret (mcall (deref (@ "target")) "hash_code")))
        (:method "name" () (:ptr (:const :char)) (:const t :noexcept t) (ret (mcall (deref (@ "target")) "name")))))
     (:class "hash" (:clause "[type.index.hash]" :specializes ("type_index") :key :struct)
-      (:method "operator()" ((index "type_index")) :size (:const t) (ret (mcall index "hash_code"))))))
+      (:method "operator()" ((index "type_index")) :size (:const t :noexcept t) (ret (mcall index "hash_code"))))))

@@ -1,6 +1,8 @@
 ;;;; ratio.lisp - <ratio>: compile-time rational arithmetic.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the synopsis, num and den,
+;;;; the four operations, the comparisons and the prefixes. ratio_equal is said by two comparisons of order, not by
+;;;; num and den; a zero denominator is excluded by a constraint where the draft makes the program ill-formed.
 ;;;;
 ;;;; An overflow or a zero denominator makes the constant evaluation, and so the program, ill-formed. The prefixes
 ;;;; that intmax_t may not hold (quecto to zepto, zetta to quetta) are not declared.

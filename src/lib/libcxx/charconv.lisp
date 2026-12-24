@@ -48,6 +48,8 @@
             (ret i))
           (setq i (+ i 1)))
         (ret base)))
+    (:function "to_chars" ((first (:ptr :char)) (last (:ptr :char)) (value :bool) (base :int :default 10)) "to_chars_result"
+      (:clause "[charconv.syn]" :deleted t))
     (:function "to_chars" ((first (:ptr :char)) (last (:ptr :char)) (value :char) (base :int :default 10)) "to_chars_result"
       (:clause "[charconv.to.chars]" :constexpr t)
       (when (< value 0)

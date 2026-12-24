@@ -1,6 +1,9 @@
 ;;;; compare.lisp - <compare>: the comparison categories, their concepts and the comparison algorithms.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the categories' members,
+;;;; the concepts, the traits, the six customisation points' steps and the clauses; compare_three_way against
+;;;; [comparisons.three.way] and __synth_three_way against synth-three-way. Not checked: the semantic requirements;
+;;;; that each customisation point's noexcept and constexpr follow "expression-equivalent" in each step.
 
 (in-package :libcxx)
 
@@ -168,9 +171,8 @@
            ("three_way_comparable" U Cat)
            ("__comparison_common_type_with" T U)
            ("three_way_comparable"
-             ("remove_cvref_t"
-               ("common_reference_t" (:ref (:const ("remove_reference_t" T)))
-                 (:ref (:const ("remove_reference_t" U))))) Cat)
+             ("common_reference_t" (:ref (:const ("remove_reference_t" T)))
+               (:ref (:const ("remove_reference_t" U)))) Cat)
            ("__weakly_equality_comparable_with" T U)
            ("__partially_ordered_with" T U)
            (requires ((t (:ref (:const ("remove_reference_t" T)))) (u (:ref (:const ("remove_reference_t" U)))))
@@ -330,7 +332,8 @@
            (and ("is_same_v" ("decay_t" E) ("decay_t" F))
            (not (requires ((a (:rref E)) (b (:rref F)))
                (:expr ("strong_order" (cast (:rref E) a) (cast (:rref F) b)))))
-               (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b)) (:expr (op "<" a b))))
+               (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b) :returns "__boolean_testable")
+                 (:expr (op "<" a b) :returns "__boolean_testable")))
          :noexcept
            (noexcept-p
            (if (op "==" a b) "strong_ordering::equal"
@@ -350,7 +353,8 @@
          :requires
            (and ("is_same_v" ("decay_t" E) ("decay_t" F))
            (not (requires ((a (:rref E)) (b (:rref F))) (:expr ("weak_order" (cast (:rref E) a) (cast (:rref F) b)))))
-           (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b)) (:expr (op "<" a b))))
+           (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b) :returns "__boolean_testable")
+                 (:expr (op "<" a b) :returns "__boolean_testable")))
          :noexcept
            (noexcept-p
            (if (op "==" a b) "weak_ordering::equivalent"
@@ -371,7 +375,8 @@
            (and ("is_same_v" ("decay_t" E) ("decay_t" F))
            (not (requires ((a (:rref E)) (b (:rref F)))
                (:expr ("partial_order" (cast (:rref E) a) (cast (:rref F) b)))))
-               (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b)) (:expr (op "<" a b))
+               (requires ((a (:rref E)) (b (:rref F))) (:expr (op "==" a b) :returns "__boolean_testable")
+                 (:expr (op "<" a b) :returns "__boolean_testable")
                  (:expr (op "<" b a))))
          :noexcept
            (noexcept-p

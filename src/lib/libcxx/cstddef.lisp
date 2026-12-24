@@ -1,6 +1,8 @@
 ;;;; cstddef.lisp - <cstddef>: the layout types and std::byte.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the synopsis, the byte
+;;;; operations' constraints and bodies and the clauses. offsetof and NULL follow C's <stddef.h>, which was not
+;;;; read.
 
 (in-package :libcxx)
 

@@ -1,6 +1,9 @@
 ;;;; corout.lisp - <coroutine>: coroutine_traits, coroutine_handle and the trivial awaitables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each member, its noexcept,
+;;;; constexpr and explicit, the operators, the hash and the no-op handle. The draft's constructor of the no-op
+;;;; handle is private and noop_coroutine reaches it; it is public here, since the form declares no friend without
+;;;; defining it.
 ;;;;
 ;;;; The frame and the transfer of control are the compiler's: each operation on a frame is an intrinsic.
 
@@ -13,12 +16,15 @@
                                 :specializes (R (:pack Args))
                                 :requires (requires () (:type (:dep R "promise_type"))))
       (:alias "promise_type" () (:dep R "promise_type")))
-    (:class "coroutine_handle" (:clause "[coroutine.handle]" :template ((:type Promise :default :void)))
+    (:class "coroutine_handle" (:clause "[coroutine.handle]" :template ((:type Promise :default :void)) :key :struct)
       (:private
        (:field "ptr_" (:ptr :void)))
       (:public
        (:ctor () (:constexpr t :noexcept t) (:init ("ptr_" (null-ptr))))
        (:ctor ((n :nullptr)) (:constexpr t :noexcept t) (:init ("ptr_" (null-ptr))))
+       (:method "operator=" ((n :nullptr)) (:ref "coroutine_handle") (:noexcept t)
+         (op "=" (@ "ptr_") (null-ptr))
+         (ret (deref this)))
        (:method "address" () (:ptr :void) (:const t :constexpr t :noexcept t) (ret (@ "ptr_")))
        (:method "from_address" ((a (:ptr :void))) "coroutine_handle" (:static t :constexpr t)
          (let ((h (make "coroutine_handle")))
@@ -32,17 +38,20 @@
        (:method "operator()" () :void (:const t) (mcall this "resume"))
        (:method "destroy" () :void (:const t) (intrinsic :coroutine-destroy (@ "ptr_")))
        (:method "from_promise" ((p (:ref Promise))) "coroutine_handle" (:static t)
-         (ret ("from_address" (intrinsic :coroutine-from-promise (addr p)))))
+         (ret ("from_address" (intrinsic :coroutine-from-promise (intrinsic :addressof p)))))
        (:method "promise" () (:ref Promise) (:const t)
          (ret (deref (cast (:ptr Promise) (intrinsic :coroutine-promise (@ "ptr_"))))))
        (:method "operator coroutine_handle<>" () ("coroutine_handle" :void) (:const t :constexpr t :noexcept t)
          (ret (scall ("coroutine_handle" :void) "from_address" (@ "ptr_"))))))
-    (:class "coroutine_handle" (:clause "[coroutine.handle]" :template () :specializes (:void))
+    (:class "coroutine_handle" (:clause "[coroutine.handle]" :template () :specializes (:void) :key :struct)
       (:private
        (:field "ptr_" (:ptr :void)))
       (:public
        (:ctor () (:constexpr t :noexcept t) (:init ("ptr_" (null-ptr))))
        (:ctor ((n :nullptr)) (:constexpr t :noexcept t) (:init ("ptr_" (null-ptr))))
+       (:method "operator=" ((n :nullptr)) (:ref "coroutine_handle") (:noexcept t)
+         (op "=" (@ "ptr_") (null-ptr))
+         (ret (deref this)))
        (:method "address" () (:ptr :void) (:const t :constexpr t :noexcept t) (ret (@ "ptr_")))
        (:method "from_address" ((a (:ptr :void))) "coroutine_handle" (:static t :constexpr t)
          (let ((h (make "coroutine_handle")))
@@ -69,7 +78,7 @@
 
     (:class "noop_coroutine_promise" (:clause "[coroutine.promise.noop]" :key :struct))
     (:class "coroutine_handle" (:clause "[coroutine.handle.noop]" :template ()
-                                :specializes ("noop_coroutine_promise"))
+                                :specializes ("noop_coroutine_promise") :key :struct)
       (:private
        (:field "ptr_" (:ptr :void)))
       (:public

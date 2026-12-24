@@ -1,6 +1,9 @@
 ;;;; new.lisp - <new>: the allocation functions over the C library's allocator, the new handler, launder.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each declaration of the
+;;;; synopsis, its noexcept and nodiscard, and each default behaviour. The draft declares nothrow `extern const`;
+;;;; it is inline here, since the form has no extern. launder's Mandates and what a replaced function owes are not
+;;;; said.
 ;;;;
 ;;;; The form cannot say that a program may replace an allocation function ([new.delete]). A request of 0 bytes
 ;;;; asks libc for 1, since the result is not to be null.
@@ -18,7 +21,7 @@
     (:enum "align_val_t" (:clause "[new.syn]" :scoped t :base :size))
     (:class "nothrow_t" (:clause "[new.syn]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
-    (:variable "nothrow" (:const "nothrow_t") (:clause "[new.syn]" :inline t :constexpr t) (make "nothrow_t"))
+    (:variable "nothrow" (:const "nothrow_t") (:clause "[new.syn]" :inline t) (make "nothrow_t"))
     (:class "destroying_delete_t" (:clause "[new.syn]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
     (:variable "destroying_delete" "destroying_delete_t" (:clause "[new.syn]" :inline t :constexpr t)

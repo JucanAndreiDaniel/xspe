@@ -1,6 +1,8 @@
 ;;;; limits.lisp - <limits>: numeric_limits.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the members, the primary's
+;;;; values, the rules for integers and bool. The draft gives float_round_style's enumerators the values -1 to 3,
+;;;; which the form cannot say.
 ;;;;
 ;;;; The integers' values follow from the type's least and greatest; a floating type's are the ABI's and the
 ;;;; target's. has_denorm and has_denorm_loss, deprecated ([depr.numeric.limits.has.denorm]), are not declared.

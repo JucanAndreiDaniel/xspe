@@ -1,7 +1,9 @@
 ;;;; concepts.lisp - <concepts>: the library's concepts, and ranges::swap.
 ;;;; A name that begins __ is one the draft gives for exposition only.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each concept's name,
+;;;; parameters, clause and requirements, and ranges::swap's three calls. Not checked: the semantic requirements
+;;;; ("only if"), which the form does not say.
 
 (in-package :libcxx)
 
@@ -84,10 +86,9 @@
       (and ("equality_comparable" T) ("equality_comparable" U)
            ("__comparison_common_type_with" T U)
            ("equality_comparable"
-             ("remove_cvref_t"
-             ("common_reference_t" (:ref (:const ("remove_reference_t" T))) (:ref (:const ("remove_reference_t" U))))))
+             ("common_reference_t" (:ref (:const ("remove_reference_t" T))) (:ref (:const ("remove_reference_t" U)))))
            ("__weakly_equality_comparable_with" T U)))
-    (:concept "__partially_ordered_with" (:clause "[concept.totallyordered]" :template ((:type T) (:type U)))
+    (:concept "__partially_ordered_with" (:clause "[cmp.concept]" :template ((:type T) (:type U)))
       (requires ((a (:ref (:const ("remove_reference_t" T)))) (b (:ref (:const ("remove_reference_t" U)))))
         (:expr (op "<" a b) :returns "__boolean_testable")
         (:expr (op ">" a b) :returns "__boolean_testable")
@@ -103,12 +104,11 @@
       (and ("totally_ordered" T) ("totally_ordered" U)
            ("equality_comparable_with" T U)
            ("totally_ordered"
-             ("remove_cvref_t"
-             ("common_reference_t" (:ref (:const ("remove_reference_t" T))) (:ref (:const ("remove_reference_t" U))))))
+             ("common_reference_t" (:ref (:const ("remove_reference_t" T))) (:ref (:const ("remove_reference_t" U)))))
            ("__partially_ordered_with" T U)))
     (:concept "invocable" (:clause "[concept.invocable]" :template ((:type F) (:pack Args)))
       (requires ((f (:rref F)) (args (:pack (:rref Args))))
-        (:expr (op "invoke" f (expand args)))))
+        (:expr (op "invoke" (cast (:rref F) f) (expand (cast (:rref Args) args))))))
     (:concept "regular_invocable" (:clause "[concept.regularinvocable]" :template ((:type F) (:pack Args)))
       ("invocable" F (:pack Args)))
     (:namespace "ranges"
@@ -141,10 +141,11 @@
         (:call ((a (:ref T)) (b (:ref T))) :void
           (:template ((:type T)) :constexpr t
            :requires (and ("move_constructible" T) ("assignable_from" (:ref T) T)
-                          (not (requires ((x (:ref T)) (y (:ref T)))
-                                 (:expr (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X))) x y)))))
-           :noexcept (and (noexcept-p (make T (cast (:rref T) a)))
-                          (noexcept-p (op "=" a (cast (:rref T) b)))))
+                          ;; the first call takes a class or an enumeration only
+                          (not (and (or (intrinsic :is-class T) (intrinsic :is-union T) (intrinsic :is-enum T))
+                                    (requires ((x (:ref T)) (y (:ref T)))
+                                      (:expr (adl "swap" (:template ((:type X)) :deleted ((:ref X) (:ref X))) x y))))))
+           :noexcept (and ("is_nothrow_move_constructible_v" T) ("is_nothrow_move_assignable_v" T)))
           (let ((tmp (cast (:rref T) a)))
             (declare (type T tmp))
             (op "=" a (cast (:rref T) b))

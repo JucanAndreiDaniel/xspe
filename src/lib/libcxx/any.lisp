@@ -11,13 +11,19 @@
       (:method "what" () (:ptr (:const :char)) (:const t :virtual t :override t :noexcept t)
         (ret (text "bad any cast"))))
 
-    ;; one object a type: its address tells the type, so no run-time type information is asked
+    (:variable "__is_in_place_type_v" :bool (:clause "[any.cons]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_in_place_type_v" :bool
+      (:clause "[any.cons]" :template ((:type T)) :specializes (("in_place_type_t" T)) :constexpr t) t)
+
+    ;; one object a type: its address tells the type, so any_cast asks no run-time type information. A type is
+    ;; keyed without const and volatile, as typeid reads it
     (:variable "__any_key" :uchar (:clause "[any.class]" :template ((:type T)) :inline t) 0)
 
     (:class "__any_holder" (:clause "[any.class]" :key :struct)
       (:dtor (:virtual t :defaulted t))
       (:method "clone" () (:ptr "__any_holder") (:const t :virtual t :pure t))
-      (:method "key" () (:ptr (:const :uchar)) (:const t :virtual t :pure t :noexcept t)))
+      (:method "key" () (:ptr (:const :uchar)) (:const t :virtual t :pure t :noexcept t))
+      (:method "type" () (:ref (:const "type_info")) (:const t :virtual t :pure t :noexcept t)))
     (:class "__any_value" (:clause "[any.class]" :template ((:type T)) :key :struct
                            :bases ((:public "__any_holder")))
       (:field "value" T)
@@ -27,7 +33,9 @@
       (:method "clone" () (:ptr "__any_holder") (:const t :override t :virtual t)
         (ret (tcall "__any_new" (T) (@ "value"))))
       (:method "key" () (:ptr (:const :uchar)) (:const t :override t :virtual t :noexcept t)
-        (ret (addr ("__any_key" T)))))
+        (ret (addr ("__any_key" T))))
+      (:method "type" () (:ref (:const "type_info")) (:const t :override t :virtual t :noexcept t)
+        (ret (typeid T))))
     ;; storage of its own for each value: the draft only advises that small ones need none
     (:function "__any_new" ((args (:pack (:rref Args)))) (:ptr "__any_holder")
       (:clause "[any.class]" :template ((:type T) (:pack Args)))
@@ -50,7 +58,8 @@
          (op "=" (field other "held_") (null-ptr)))
        (:ctor ((value (:rref T)))
          (:template ((:type T))
-          :requires (and (not ("is_same_v" ("decay_t" T) "any")) ("is_copy_constructible_v" ("decay_t" T))))
+          :requires (and (not ("is_same_v" ("decay_t" T) "any")) (not ("__is_in_place_type_v" ("decay_t" T)))
+                         ("is_copy_constructible_v" ("decay_t" T))))
          (op "=" (@ "held_") (tcall "__any_new" (("decay_t" T)) (tcall "forward" (T) value))))
        (:ctor ((tag ("in_place_type_t" T)) (args (:pack (:rref Args))))
          (:template ((:type T) (:pack Args)) :explicit t
@@ -58,7 +67,8 @@
          (op "=" (@ "held_") (tcall "__any_new" (("decay_t" T)) (expand (tcall "forward" (Args) args)))))
        (:ctor ((tag ("in_place_type_t" T)) (il ("initializer_list" U)) (args (:pack (:rref Args))))
          (:template ((:type T) (:type U) (:pack Args)) :explicit t
-          :requires ("is_copy_constructible_v" ("decay_t" T)))
+          :requires (and ("is_copy_constructible_v" ("decay_t" T))
+                         ("is_constructible_v" ("decay_t" T) (:ref ("initializer_list" U)) (:pack Args))))
          (op "=" (@ "held_") (tcall "__any_new" (("decay_t" T)) il (expand (tcall "forward" (Args) args)))))
        (:dtor () (mcall this "reset"))
 
@@ -71,15 +81,19 @@
        (:method "operator=" ((rhs (:rref T))) (:ref "any")
          (:template ((:type T))
           :requires (and (not ("is_same_v" ("decay_t" T) "any")) ("is_copy_constructible_v" ("decay_t" T))))
-         (mcall (make "any" (tcall "forward" (T) rhs)) "swap" (deref this))
+         (mcall (make "any" (make ("in_place_type_t" ("decay_t" T))) (tcall "forward" (T) rhs)) "swap" (deref this))
          (ret (deref this)))
        (:method "emplace" ((args (:pack (:rref Args)))) (:ref ("decay_t" T))
-         (:template ((:type T) (:pack Args)))
+         (:template ((:type T) (:pack Args))
+          :requires (and ("is_copy_constructible_v" ("decay_t" T))
+                         ("is_constructible_v" ("decay_t" T) (:pack Args))))
          (mcall this "reset")
          (op "=" (@ "held_") (tcall "__any_new" (("decay_t" T)) (expand (tcall "forward" (Args) args))))
          (ret (field (deref (cast (:ptr ("__any_value" ("decay_t" T))) (@ "held_"))) "value")))
        (:method "emplace" ((il ("initializer_list" U)) (args (:pack (:rref Args)))) (:ref ("decay_t" T))
-         (:template ((:type T) (:type U) (:pack Args)))
+         (:template ((:type T) (:type U) (:pack Args))
+          :requires (and ("is_copy_constructible_v" ("decay_t" T))
+                         ("is_constructible_v" ("decay_t" T) (:ref ("initializer_list" U)) (:pack Args))))
          (mcall this "reset")
          (op "=" (@ "held_") (tcall "__any_new" (("decay_t" T)) il (expand (tcall "forward" (Args) args))))
          (ret (field (deref (cast (:ptr ("__any_value" ("decay_t" T))) (@ "held_"))) "value")))
@@ -94,12 +108,15 @@
            (op "=" (@ "held_") (field rhs "held_"))
            (op "=" (field rhs "held_") p)))
        (:method "has_value" () :bool (:const t :noexcept t) (ret (not (nullp (@ "held_")))))
-       (:method "type" () (:ref (:const "type_info"))
-         (:const t :noexcept t :refused "the form has no word for typeid"))
+       (:method "type" () (:ref (:const "type_info")) (:const t :noexcept t)
+         (if (nullp (@ "held_"))
+             (ret (typeid :void))
+             (ret (mcall (deref (@ "held_")) "type"))))
        (:method "__cast" () (:ptr T) (:const t :template ((:type T)) :noexcept t)
-         (if (or (nullp (@ "held_")) (not (p= (mcall (deref (@ "held_")) "key") (addr ("__any_key" T)))))
+         (if (or (nullp (@ "held_"))
+                 (not (p= (mcall (deref (@ "held_")) "key") (addr ("__any_key" ("remove_cv_t" T))))))
              (ret (null-ptr))
-             (ret (addr (field (deref (cast (:ptr ("__any_value" T)) (@ "held_"))) "value")))))))
+             (ret (addr (field (deref (cast (:ptr ("__any_value" ("remove_cv_t" T))) (@ "held_"))) "value")))))))
 
     (:function "swap" ((x (:ref "any")) (y (:ref "any"))) :void (:clause "[any.nonmembers]" :noexcept t)
       (mcall x "swap" y))

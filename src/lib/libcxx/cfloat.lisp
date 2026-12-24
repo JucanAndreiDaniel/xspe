@@ -1,6 +1,7 @@
 ;;;; cfloat.lisp - <cfloat>: the characteristics of the floating types.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the macros' names. What
+;;;; each is comes from C's <float.h>, which was not read.
 ;;;;
 ;;;; The header defines macros only: what the ABI and the target say of a type is an intrinsic.
 

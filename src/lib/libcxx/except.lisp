@@ -1,6 +1,7 @@
 ;;;; except.lisp - <exception> and <stdexcept>: the exception classes, exception_ptr, terminate.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the declarations, their
+;;;; noexcept and explicit, and the behaviour of each.
 ;;;;
 ;;;; What belongs to the unwinder (the exception in flight, its count, a rethrow) is an intrinsic. The form has no
 ;;;; word for [[noreturn]].
@@ -83,17 +84,18 @@
       (:ctor ((x (:ref (:const U)))) (:explicit t) (:init (:base U x)))
       (:ctor ((x (:rref U))) (:explicit t) (:init (:base U (cast (:rref U) x)))))
     (:function "throw_with_nested" ((x (:rref T))) :void
-      (:clause "[except.nested]" :template ((:type T) (:type U :default ("decay_t" T)))
-       :throws (("__with_nested" U) U))
-      (if-constexpr (and ("is_class_v" U) (not ("is_final_v" U)) (not ("is_base_of_v" "nested_exception" U)))
-        (throw (make ("__with_nested" U) (cast (:rref T) x)))
-        (throw (make U (cast (:rref T) x)))))
+      (:clause "[except.nested]" :template ((:type T))
+       :throws (("__with_nested" ("decay_t" T)) ("decay_t" T)))
+      (if-constexpr (and ("is_class_v" ("decay_t" T)) (not ("is_final_v" ("decay_t" T)))
+                         (not ("is_base_of_v" "nested_exception" ("decay_t" T))))
+        (throw (make ("__with_nested" ("decay_t" T)) (cast (:rref T) x)))
+        (throw (make ("decay_t" T) (cast (:rref T) x)))))
     (:function "rethrow_if_nested" ((e (:ref (:const E)))) :void
       (:clause "[except.nested]" :template ((:type E)))
       (if-constexpr (and ("is_polymorphic_v" E)
                          (or (not ("is_base_of_v" "nested_exception" E))
                              ("is_convertible_v" (:ptr E) (:ptr "nested_exception"))))
-        (let ((p (dynamic-cast (:ptr (:const "nested_exception")) (addr e))))
+        (let ((p (dynamic-cast (:ptr (:const "nested_exception")) (intrinsic :addressof e))))
           (declare (type (:ptr (:const "nested_exception")) p))
           (unless (nullp p) (mcall (deref p) "rethrow_nested")))))))
 

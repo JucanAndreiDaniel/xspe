@@ -1,8 +1,10 @@
 ;;;; climits.lisp - <climits>: the limits of the integer types.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the macros' names and the
+;;;; note on their types. What each is comes from C's <limits.h>, which was not read.
 ;;;;
-;;;; The header defines macros only: the limits of the ABI's integer types.
+;;;; The header defines macros only: the limits of the ABI's integer types. A limit of a type below int has the
+;;;; promoted type, which the unary + gives.
 
 (in-package :libcxx)
 
@@ -10,22 +12,22 @@
   (:macro "CHAR_BIT" :constant (:clause "[climits.syn]")
     (intrinsic :char-bits))
   (:macro "SCHAR_MIN" :constant (:clause "[climits.syn]")
-    (min-of :signed-char))
+    (op "+" (min-of :signed-char)))
   (:macro "SCHAR_MAX" :constant (:clause "[climits.syn]")
-    (max-of :signed-char))
+    (op "+" (max-of :signed-char)))
   (:macro "UCHAR_MAX" :constant (:clause "[climits.syn]")
-    (max-of :uchar))
+    (op "+" (max-of :uchar)))
   (:macro "CHAR_MIN" :constant (:clause "[climits.syn]")
-    (min-of :char))
+    (op "+" (min-of :char)))
   (:macro "CHAR_MAX" :constant (:clause "[climits.syn]")
-    (max-of :char))
+    (op "+" (max-of :char)))
   (:macro "MB_LEN_MAX" :constant (:clause "[climits.syn]" :refused "system: the locales' longest multibyte character"))
   (:macro "SHRT_MIN" :constant (:clause "[climits.syn]")
-    (min-of :short))
+    (op "+" (min-of :short)))
   (:macro "SHRT_MAX" :constant (:clause "[climits.syn]")
-    (max-of :short))
+    (op "+" (max-of :short)))
   (:macro "USHRT_MAX" :constant (:clause "[climits.syn]")
-    (max-of :ushort))
+    (op "+" (max-of :ushort)))
   (:macro "INT_MIN" :constant (:clause "[climits.syn]")
     (min-of :int))
   (:macro "INT_MAX" :constant (:clause "[climits.syn]")

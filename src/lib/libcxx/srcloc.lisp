@@ -1,6 +1,7 @@
 ;;;; srcloc.lisp - <source_location>: source_location.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each member and its
+;;;; consteval, constexpr and noexcept. The private members' names are exposition only.
 
 (in-package :libcxx)
 

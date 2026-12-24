@@ -1,6 +1,9 @@
 ;;;; typetrt.lisp - <type_traits>: the categories, properties, relations and transformations of types.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; Written from memory of [N4950] and not checked against its text (unverified).
+;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each name of the synopsis,
+;;;; the parameters, the conditions of the tables that the language says, and Note A of common_type. Not checked:
+;;;; the preconditions on complete types and what each intrinsic must answer. common_reference and
+;;;; basic_common_reference are refused; is_implicit_lifetime has no intrinsic.
 ;;;;
 ;;;; A trait that the language can say is an expression or a specialisation; one that only the compiler can answer
 ;;;; is an intrinsic. An intrinsic that stands for a type answers a value of it, which decltype takes.
@@ -237,12 +240,12 @@
       :bases ((:public ("bool_constant" ("is_default_constructible_v" T))))))
     (:variable "is_copy_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_constructible_v" T (:ref (:const T))))
+      ("is_constructible_v" T ("add_lvalue_reference_t" (:const T))))
     (:class "is_copy_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_copy_constructible_v" T))))))
     (:variable "is_move_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_constructible_v" T (:rref T)))
+      ("is_constructible_v" T ("add_rvalue_reference_t" T)))
     (:class "is_move_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_move_constructible_v" T))))))
     (:variable "is_trivially_default_constructible_v" :bool
@@ -252,12 +255,12 @@
       :bases ((:public ("bool_constant" ("is_trivially_default_constructible_v" T))))))
     (:variable "is_trivially_copy_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_trivially_constructible_v" T (:ref (:const T))))
+      ("is_trivially_constructible_v" T ("add_lvalue_reference_t" (:const T))))
     (:class "is_trivially_copy_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_trivially_copy_constructible_v" T))))))
     (:variable "is_trivially_move_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_trivially_constructible_v" T (:rref T)))
+      ("is_trivially_constructible_v" T ("add_rvalue_reference_t" T)))
     (:class "is_trivially_move_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_trivially_move_constructible_v" T))))))
     (:variable "is_nothrow_default_constructible_v" :bool
@@ -267,12 +270,12 @@
       :bases ((:public ("bool_constant" ("is_nothrow_default_constructible_v" T))))))
     (:variable "is_nothrow_copy_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_nothrow_constructible_v" T (:ref (:const T))))
+      ("is_nothrow_constructible_v" T ("add_lvalue_reference_t" (:const T))))
     (:class "is_nothrow_copy_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_nothrow_copy_constructible_v" T))))))
     (:variable "is_nothrow_move_constructible_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
-      ("is_nothrow_constructible_v" T (:rref T)))
+      ("is_nothrow_constructible_v" T ("add_rvalue_reference_t" T)))
     (:class "is_nothrow_move_constructible" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_nothrow_move_constructible_v" T))))))
     (:variable "is_assignable_v" :bool
@@ -391,6 +394,11 @@
       ("is_nothrow_swappable_with_v" (:ref T) (:ref T)))
     (:class "is_nothrow_swappable" (:clause "[meta.unary.prop]" :template ((:type T))
       :bases ((:public ("bool_constant" ("is_nothrow_swappable_v" T))))))
+    (:variable "is_implicit_lifetime_v" :bool
+      (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t
+       :refused "no intrinsic answers it"))
+    (:class "is_implicit_lifetime" (:clause "[meta.unary.prop]" :template ((:type T))
+      :refused "no intrinsic answers it"))
     (:variable "has_virtual_destructor_v" :bool
       (:clause "[meta.unary.prop]" :template ((:type T)) :constexpr t :inline t)
       (intrinsic :has-virtual-destructor T))
@@ -491,7 +499,7 @@
     (:class "is_nothrow_invocable" (:clause "[meta.rel]" :template ((:type F) (:pack Args))
       :bases ((:public ("bool_constant" ("is_nothrow_invocable_v" F (:pack Args)))))))
     ;; the implicit conversion that INVOKE<R> asks for
-    (:function "__accept" ((x R)) :void (:clause "[func.require]" :template ((:type R)) :unevaluated t))
+    (:function "__accept" ((x R)) :void (:clause "[func.require]" :template ((:type R)) :noexcept t :unevaluated t))
     (:variable "is_invocable_r_v" :bool
       (:clause "[meta.rel]" :template ((:type R) (:type F) (:pack Args)) :constexpr t :inline t)
       nil)
@@ -583,9 +591,21 @@
     ;; [meta.trans.sign]: the other type of the pair, with the same cv-qualifiers
     (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)))
       (:alias "type" () (:decltype (intrinsic :signed-counterpart T))))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+      (:alias "type" () ("add_const_t" ("make_signed_t" T))))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+      (:alias "type" () ("add_volatile_t" ("make_signed_t" T))))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+      (:alias "type" () ("add_cv_t" ("make_signed_t" T))))
     (:alias "make_signed_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_signed" T) "type"))
     (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)))
       (:alias "type" () (:decltype (intrinsic :unsigned-counterpart T))))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+      (:alias "type" () ("add_const_t" ("make_unsigned_t" T))))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+      (:alias "type" () ("add_volatile_t" ("make_unsigned_t" T))))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+      (:alias "type" () ("add_cv_t" ("make_unsigned_t" T))))
     (:alias "make_unsigned_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_unsigned" T) "type"))
 
     ;; [meta.trans.arr]
@@ -639,7 +659,7 @@
       (:alias "__u" () ("remove_reference_t" T))
       (:alias "type" ()
         ("conditional_t" ("is_array_v" "__u")
-          (:ptr ("remove_extent_t" "__u"))
+          ("add_pointer_t" ("remove_extent_t" "__u"))
           ("conditional_t" ("is_function_v" "__u") ("add_pointer_t" "__u") ("remove_cv_t" "__u")))))
     (:alias "decay_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("decay" T) "type"))
     (:class "enable_if" (:clause "[meta.trans.other]" :template ((:value B :bool) (:type T :default :void))))
@@ -677,7 +697,7 @@
                                             (:expr (if (cast :bool 0) (tcall "__declval" ((:ref (:const V1))))
                                             (tcall "__declval" ((:ref (:const V2)))))))))
       (:alias "type" ()
-        ("remove_cvref_t"
+        ("decay_t"
         (:decltype
         (if (cast :bool 0) (tcall "__declval" ((:ref (:const V1)))) (tcall "__declval" ((:ref (:const V2)))))))))
     (:class "common_type" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type T3) (:pack R))
@@ -720,18 +740,22 @@
     (:alias "unwrap_ref_decay_t" (:clause "[meta.type.synop]" :template ((:type T)))
       (:dep ("unwrap_ref_decay" T) "type"))
 
+    (:alias "void_t" (:clause "[meta.type.synop]" :template ((:pack Ts))) :void)
+
     (:class "conjunction" (:clause "[meta.logical]" :template ((:pack B)) :key :struct :bases ((:public "true_type"))))
     (:class "conjunction" (:clause "[meta.logical]" :template ((:type H)) :specializes (H) :key :struct :bases ((:public H))))
     (:class "conjunction"
       (:clause "[meta.logical]" :template ((:type H) (:pack Rest)) :specializes (H (:pack Rest)) :key :struct
-       :requires (> (sizeof-pack Rest) 0) :bases ((:public ("conditional_t" (static H "value") ("conjunction" (:pack Rest)) H)))))
+       :requires (> (sizeof-pack Rest) 0)
+       :bases ((:public ("conditional_t" (cast :bool (static H "value")) ("conjunction" (:pack Rest)) H)))))
     (:variable "conjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t)
       (static ("conjunction" (:pack B)) "value"))
     (:class "disjunction" (:clause "[meta.logical]" :template ((:pack B)) :key :struct :bases ((:public "false_type"))))
     (:class "disjunction" (:clause "[meta.logical]" :template ((:type H)) :specializes (H) :key :struct :bases ((:public H))))
     (:class "disjunction"
       (:clause "[meta.logical]" :template ((:type H) (:pack Rest)) :specializes (H (:pack Rest)) :key :struct
-       :requires (> (sizeof-pack Rest) 0) :bases ((:public ("conditional_t" (static H "value") H ("disjunction" (:pack Rest)))))))
+       :requires (> (sizeof-pack Rest) 0)
+       :bases ((:public ("conditional_t" (cast :bool (static H "value")) H ("disjunction" (:pack Rest)))))))
     (:variable "disjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t)
       (static ("disjunction" (:pack B)) "value"))
     (:class "negation" (:clause "[meta.logical]" :template ((:type B)) :key :struct
@@ -740,12 +764,12 @@
       (static ("negation" B) "value"))
 
     ;; [meta.member]
-    (:function "is_pointer_interconvertible_with_class" ((mp M)) :bool
-      (:clause "[meta.member]" :template ((:type M)) :constexpr t :noexcept t
-       :refused "the form has no pointer-to-member type"))
-    (:function "is_corresponding_member" ((mp1 M1) (mp2 M2)) :bool
-      (:clause "[meta.member]" :template ((:type M1) (:type M2)) :constexpr t :noexcept t
-       :refused "the form has no pointer-to-member type"))
+    (:function "is_pointer_interconvertible_with_class" ((mp (:member-ptr S M))) :bool
+      (:clause "[meta.member]" :template ((:type S) (:type M)) :constexpr t :noexcept t
+       :refused "no intrinsic answers it"))
+    (:function "is_corresponding_member" ((mp1 (:member-ptr S1 M1)) (mp2 (:member-ptr S2 M2))) :bool
+      (:clause "[meta.member]" :template ((:type S1) (:type S2) (:type M1) (:type M2)) :constexpr t :noexcept t
+       :refused "no intrinsic answers it"))
     ;; [meta.const.eval]
     (:function "is_constant_evaluated" () :bool (:clause "[meta.const.eval]" :constexpr t :noexcept t)
       (ret (constant-evaluated-p)))))
