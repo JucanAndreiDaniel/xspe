@@ -238,28 +238,22 @@
 
 ;;; ---- the registers ----------------------------------------------------------------------------
 
-(defun port-index (o off)
-  "the port whose PORTSC is at byte offset OFF, or 15 when OFF is none's"
-  (declare (type ehci o) (type u32 off))
-  (usb-port-index off +r-port+ (ehci-ports o) 4 15))
-
-(defun command-write (o v)
-  "USBCMD written ([EHCI] 2.3.1): HCRESET resets; RS set starts the microframes"
-  (declare (type ehci o) (type u32 v))
+(defun command-write (o v was)
+  "USBCMD written over WAS ([EHCI] 2.3.1): HCRESET resets; RS set starts the microframes"
+  (declare (type ehci o) (type u32 v was))
   (if (logbitp 1 v)
       (ehci-reset o)
-      (let ((was (ehci-r o +r-cmd+)))
-        (declare (type u32 was))
+      (progn
         (setf (ehci-r o +r-cmd+) (logand v +c-writable+))
         (when (and (logbitp 0 v) (not (logbitp 0 was)))
           (setf (ehci-frame-left o) +ehci-uframe-ticks+ (ehci-itc-left o) (itc o)))
         (status-update o)))
   (irq-update o))
 
-(defun config-write (o v)
+(defun config-write (o v before)
   "CONFIGFLAG written ([EHCI] 2.3.8, 4.2): going to 1 gives every port to this controller, to 0 to the companion"
-  (declare (type ehci o) (type u32 v))
-  (let ((was (logand (ehci-r o +r-cf+) 1)) (now (logand v 1)))
+  (declare (type ehci o) (type u32 v before))
+  (let ((was (logand before 1)) (now (logand v 1)))
     (declare (type u32 was now))
     (setf (ehci-r o +r-cf+) now)
     (unless (= was now)
@@ -270,18 +264,42 @@
                 (if (= now 1) (logand (ehci-r o off) (lognot +p-po+)) (logior (ehci-r o off) +p-po+)))))))
   nil)
 
-(defun port-write (o i v)
+(defun port-write (o i v before)
   "PORTSC[I] written ([EHCI] 2.3.9), no device on the port: the change bits cleared by a 1, PR, PTC and the wake
    enables kept, Port Owner with CONFIGFLAG set"
-  (declare (type ehci o) (type u32 i v))
+  (declare (type ehci o) (type u32 i v before))
   (let* ((off (+ +r-port+ (* 4 i)))
-         (p (logand (ehci-r o off) (lognot (logand v +p-changes+)) (lognot +p-kept+))))
+         (p (logand before (lognot (logand v +p-changes+)) (lognot +p-kept+))))
     (declare (type u32 off p))
     (setq p (logior p (logand v +p-kept+)))
     (when (logbitp 0 (ehci-r o +r-cf+))
       (setq p (logior (logand p (lognot +p-po+)) (logand v +p-po+))))
     (setf (ehci-r o off) p))
   nil)
+
+;;; The registers ([EHCI] 2.2, 2.3). What is not writable here: the capabilities, CTRLDSSEGMENT and the reserved words
+;;; below the ports. A write is by byte lanes; V is the word that the lanes make of the old one, OLD.
+(defdevice ehci-regs :size #x4000 :lanes t :state (ehci o :declared t) :rest (ehci-r o off))
+(defdevreg ehci-regs caps    #x00 :access :ro :place (ehci-r o +r-caps+))
+(defdevreg ehci-regs hcs     #x04 :access :ro :place (ehci-r o +r-hcs+))
+(defdevreg ehci-regs hcc     #x08 :access :ro :place (ehci-r o +r-hcc+))
+(defdevreg ehci-regs usbcmd  #x20 :place (ehci-r o +r-cmd+) :write ((command-write o v old)))
+(defdevreg ehci-regs usbsts  #x24 :place (ehci-r o +r-sts+) :fields ((events 0 6 :w1c) (state 6 26 :ro))
+  :write ((irq-update o)))
+(defdevreg ehci-regs usbintr #x28 :place (ehci-r o +r-intr+) :fields ((enables 0 6) (other 6 26 :ro))
+  :write ((irq-update o)))
+;; FRINDEX is written only while the microframes are still
+(defdevreg ehci-regs frindex #x2C :access :wo :place (ehci-r o +r-frindex+) :fields ((index 0 14) (other 14 18 :ro))
+  :when (not (ehci-running-p o)))
+(defdevreg ehci-regs periodic-list #x34 :place (ehci-r o +r-plist+) :fields ((low 0 12 :ro) (base 12 20)))
+(defdevreg ehci-regs async-list    #x38 :place (ehci-r o +r-alist+) :fields ((low 0 5 :ro) (address 5 27)))
+(defdevreg ehci-regs configflag    #x60 :place (ehci-r o +r-cf+) :write ((config-write o v old)))
+;; PORTSC of the ports that there are; past them, and above, the words keep what is written
+(defdevreg ehci-regs portsc (#x64 :count 15) :place (ehci-r o (+ +r-port+ (* i 4))) :when (< i (ehci-ports o))
+  :write ((port-write o i v old)))
+(defdevreg ehci-regs no-port (#x64 :count 15) :place (ehci-r o (+ +r-port+ (* i 4))))
+(defdevreg ehci-regs above (#xA0 :count 4056) :place (ehci-r o (+ #xA0 (* i 4))))
+(define-device-access ehci-regs :read ehci-regs-read :write ehci-regs-write)
 
 (defun ehci-read (o off)
   "the register word at byte offset OFF"
@@ -291,16 +309,7 @@
 (defun ehci-write (o off v mask)
   "the lanes MASK selects of V to the register word at byte offset OFF"
   (declare (type ehci o) (type u32 off v mask))
-  (cond ((= off +r-cmd+) (command-write o (dev-merge (ehci-r o off) v mask)))
-        ((= off +r-sts+) (dev-w1c o off (logand v +s-events+) mask) (irq-update o))
-        ((= off +r-intr+) (dev-store o off v (logand mask +s-events+)) (irq-update o))
-        ((= off +r-frindex+) (unless (ehci-running-p o) (dev-store o off v (logand mask #x3FFF))))
-        ((= off +r-plist+) (dev-store o off v (logand mask #xFFFFF000)))
-        ((= off +r-alist+) (dev-store o off v (logand mask #xFFFFFFE0)))
-        ((= off +r-cf+) (config-write o (dev-merge (ehci-r o off) v mask)))
-        ((< (port-index o off) 15) (port-write o (port-index o off) (dev-merge (ehci-r o off) v mask)))
-        ((< off +r-port+) nil)             ; the capabilities, CTRLDSSEGMENT, the reserved words
-        (t (dev-store o off v mask)))
+  (ehci-regs-write o off v mask)
   nil)
 
 ;;; ---- the schedules ------------------------------------------------------------------------------

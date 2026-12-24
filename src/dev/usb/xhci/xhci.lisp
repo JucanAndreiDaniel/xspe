@@ -408,13 +408,12 @@
   (halt o)
   (irq-update o))
 
-(defun command-write (o v)
-  "USBCMD written ([XHCI] 5.4.1)"
-  (declare (type xhci o) (type u32 v))
+(defun command-write (o v was)
+  "USBCMD written over WAS ([XHCI] 5.4.1)"
+  (declare (type xhci o) (type u32 v was))
   (if (logbitp 1 v)
       (xhci-reset o)
-      (let ((was (xhci-r o +r-cmd+)))
-        (declare (type u32 was))
+      (progn
         (setf (xhci-r o +r-cmd+) (logand v +c-writable+))
         (when (logbitp 8 v) (dev-clear-bits o +r-sts+ +s-sre+))       ; CSS
         (when (logbitp 9 v) (dev-set-bits o +r-sts+ +s-sre+))         ; CRS: nothing saved
@@ -440,54 +439,59 @@
     (setf (xhci-r o +r-crcr+) 0 (xhci-r o +r-crcr-hi+) 0))
   nil)
 
-(defun port-index (o off)
-  "the port whose PORTSC is at byte offset OFF, or 255 when OFF is none's"
-  (declare (type xhci o) (type u32 off))
-  (usb-port-index off +r-port+ (xhci-ports o) 16 255))
+;;; The registers ([XHCI] 5.3-5.6). A write is by byte lanes; V is the word that the lanes make of the old one (OLD),
+;;; WRITTEN the bytes written. The capabilities, PAGESIZE and the reserved words are not writable.
+(defdevice xhci-regs :size #x4000 :lanes t :state (xhci o :declared t) :rest (xhci-r o off))
+(defdevreg xhci-regs caps    #x00 :access :ro :place (xhci-r o +r-caps+))
+(defdevreg xhci-regs hcsparams1 #x04 :access :ro :place (xhci-r o +r-hcs1+))
+(defdevreg xhci-regs hcsparams2 #x08 :access :ro :place (xhci-r o +r-hcs2+))
+(defdevreg xhci-regs hccparams1 #x10 :access :ro :place (xhci-r o +r-hcc1+))
+(defdevreg xhci-regs dboff   #x14 :access :ro :place (xhci-r o +r-dboff+))
+(defdevreg xhci-regs rtsoff  #x18 :access :ro :place (xhci-r o +r-rtsoff+))
+(defdevreg xhci-regs usbcmd  #x40 :place (xhci-r o +r-cmd+) :write ((command-write o v old)))
+(defdevreg xhci-regs usbsts  #x44 :place (xhci-r o +r-sts+)
+  :fields ((halted 0 2 :ro) (hse 2 1 :w1c) (eint 3 1 :w1c) (pcd 4 1 :w1c) (state 5 5 :ro) (sre 10 1 :w1c) (other 11 21 :ro))
+  :write ((irq-update o)))
+(defdevreg xhci-regs pagesize #x48 :access :ro :place (xhci-r o +r-pagesize+))
+(defdevreg xhci-regs dnctrl  #x54 :place (xhci-r o +r-dnctrl+) :fields ((notify 0 16) (other 16 16 :ro)))
+;; CRCR is written and reads as CRR alone; its high word takes the pointer
+(defdevreg xhci-regs crcr-low  #x58 :place (xhci-r o +r-crcr+) :read (if (= (xhci-crr o) 1) 8 0))
+(defdevreg xhci-regs crcr-high #x5C :place (xhci-r o +r-crcr-hi+) :read 0 :write ((crcr-write-hi o)))
+(defdevreg xhci-regs dcbaap-low  #x70 :place (xhci-r o +r-dcbaap+) :fields ((low 0 6 :ro) (base 6 26)))
+(defdevreg xhci-regs dcbaap-high #x74 :place (xhci-r o +r-dcbaap-hi+))
+(defdevreg xhci-regs config  #x78 :place (xhci-r o +r-config+) :fields ((slots 0 8) (other 8 24 :ro)))
+;; PORTSC of the ports that there are: a 1 to a change bit does nothing, none is set; the wake enables are kept
+(defdevreg xhci-regs portsc (#x440 :count 15 :stride 16) :place (xhci-r o (+ +r-port+ (* i 16)))
+  :fields ((low 0 25 :ro) (wake 25 3) (high 28 4 :ro)) :when (< i (xhci-ports o)))
+;; interrupter 0
+(defdevreg xhci-regs iman    #x1020 :place (xhci-r o +r-iman+) :fields ((ip 0 1 :w1c) (ie 1 1) (other 2 30 :ro))
+  :write ((irq-update o)))
+(defdevreg xhci-regs imod    #x1024 :place (xhci-r o +r-imod+) :write ((interrupter-update o)))
+(defdevreg xhci-regs erstsz  #x1028 :place (xhci-r o +r-erstsz+) :fields ((size 0 16) (other 16 16 :ro)))
+(defdevreg xhci-regs erstba-low  #x1030 :place (xhci-r o +r-erstba+) :fields ((low 0 6 :ro) (base 6 26)))
+(defdevreg xhci-regs erstba-high #x1034 :place (xhci-r o +r-erstba-hi+) :write ((event-ring-start o)))
+(defdevreg xhci-regs erdp-low  #x1038 :place (xhci-r o +r-erdp+) :fields ((desi 0 3) (ehb 3 1 :w1c) (pointer 4 28))
+  :write ((erdp-moved o)))
+(defdevreg xhci-regs erdp-high #x103C :place (xhci-r o +r-erdp-hi+) :write ((erdp-moved o)))
+;; the doorbells: the host's (a 0 rings the command ring), the slots' (which read 0 and are written by nothing here)
+(defdevreg xhci-regs doorbell0 #x2000 :keep 0 :read 0
+  :write ((when (and (= (logand written #xFF) 0) (xhci-running-p o))
+            (setf (xhci-crr o) 1)
+            (ring-commands o))))
+(defdevreg xhci-regs doorbells (#x2004 :count 32) :keep 0 :read 0)
+;; above them the words keep what is written
+(defdevreg xhci-regs above (#x2084 :count 2015) :place (xhci-r o (+ #x2084 (* i 4))))
+(define-device-access xhci-regs :read xhci-regs-read :write xhci-regs-write)
 
 (defun xhci-read (o off)
   "the register word at byte offset OFF"
   (declare (type xhci o) (type u32 off))
-  (cond ((= off +r-crcr+) (if (= (xhci-crr o) 1) 8 0))
-        ((= off +r-crcr-hi+) 0)
-        ((and (>= off +r-db+) (< off (+ +r-db+ (* 4 (+ +xhci-slots+ 1))))) 0)
-        (t (dev-read o off))))
+  (xhci-regs-read o off))
 
 (defun xhci-write (o off v mask)
   "the lanes MASK selects of V to the register word at byte offset OFF"
   (declare (type xhci o) (type u32 off v mask))
-  (cond ((< off +r-cmd+) nil)                                    ; the capabilities
-        ((= off +r-cmd+) (command-write o (dev-merge (xhci-r o off) v mask)))
-        ((= off +r-sts+) (dev-w1c o off (logand v +s-w1c+) mask) (irq-update o))
-        ((= off +r-dnctrl+) (dev-store o off v (logand mask #xFFFF)))
-        ((= off +r-crcr+) (dev-store o off v mask))
-        ((= off +r-crcr-hi+) (dev-store o off v mask) (crcr-write-hi o))
-        ((= off +r-dcbaap+) (dev-store o off v (logand mask #xFFFFFFC0)))
-        ((= off +r-dcbaap-hi+) (dev-store o off v mask))
-        ((= off +r-config+) (dev-store o off v (logand mask #xFF)))
-        ((< (port-index o off) 255)
-         (dev-store o off v (logand mask +p-wake+)))             ; a 1 to a change bit: none is set
-        ((< off +r-mfindex+) nil)                                ; PAGESIZE, the ports' other words, the reserved
-        ((= off +r-iman+)
-         (dev-w1c o off (logand v 1) mask)
-         (dev-store o off v (logand mask 2))
-         (irq-update o))
-        ((= off +r-imod+) (dev-store o off v mask) (interrupter-update o))
-        ((= off +r-erstsz+) (dev-store o off v (logand mask #xFFFF)))
-        ((= off +r-erstba+) (dev-store o off v (logand mask #xFFFFFFC0)))
-        ((= off +r-erstba-hi+) (dev-store o off v mask) (event-ring-start o))
-        ((= off +r-erdp+)
-         (dev-w1c o off (logand v 8) mask)
-         (dev-store o off v (logand mask #xFFFFFFF7))
-         (erdp-moved o))
-        ((= off +r-erdp-hi+) (dev-store o off v mask) (erdp-moved o))
-        ((= off +r-db+)
-         (when (and (= (logand v mask #xFF) 0) (xhci-running-p o))
-           (setf (xhci-crr o) 1)
-           (ring-commands o)))
-        ((and (> off +r-db+) (< off (+ +r-db+ (* 4 (+ +xhci-slots+ 1))))) nil)
-        ((< off +r-db+) nil)                                     ; MFINDEX, the other runtime words
-        (t (dev-store o off v mask)))
+  (xhci-regs-write o off v mask)
   (when (= (xhci-fault o) 1) (system-error o))
   nil)
 
