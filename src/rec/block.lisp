@@ -1134,6 +1134,8 @@
                       (return (+ *ref-chain-total* k)))
                (setq *ref-chain-native* (+ *ref-chain-native* (logcount (if (>= k 64) mask (logand mask (- (ash 1 k) 1)))))
                      *ref-chain-total* (+ *ref-chain-total* k) *ref-chain-left* (- *ref-chain-left* ,cost)))
+           ;; a block that ends with one of the guest's :no-chain has no cell: its exit returns
+           (when (= (aref *rec-cell* slot) +code-full+) (return *ref-chain-total*))
            (let* ((base (aref *rec-cell* slot)) (p ,pc)
                   (cell ,(if (rec-i386-p)
                              'base
