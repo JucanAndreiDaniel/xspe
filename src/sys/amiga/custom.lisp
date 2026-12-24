@@ -1,6 +1,5 @@
 ;;;; custom.lisp - Amiga 500 OCS custom chips at DFF000h: Agnus (Copper, Blitter), Denise (bitplanes, palette), Paula (DMACON, INTENA/INTREQ).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.amiga)
 
@@ -19,17 +18,12 @@
 (defparameter *intena* 0)
 (defparameter *intreq* 0)
 (defparameter *adkcon* 0)
-(defparameter *copcon* 0)
 (defparameter *cop1lc* 0)
 (defparameter *cop2lc* 0)
 (defparameter *cop-pc* 0)
 (defparameter *cop-halted* 1)
 (defparameter *cop-insns* 0)
 
-(defparameter *bltcon0* 0)
-(defparameter *bltcon1* 0)
-(defparameter *bltafwm* #xFFFF)
-(defparameter *bltalwm* #xFFFF)
 (defparameter *bltapt* 0)
 (defparameter *bltbpt* 0)
 (defparameter *bltcpt* 0)
@@ -38,36 +32,93 @@
 (defparameter *bltbmod* 0)
 (defparameter *bltcmod* 0)
 (defparameter *bltdmod* 0)
-(defparameter *bltadat* 0)
-(defparameter *bltbdat* 0)
-(defparameter *bltcdat* 0)
 (defparameter *blits-run* 0)
 
-(defparameter *bplcon0* 0)
-(defparameter *bplcon1* 0)
-(defparameter *bplcon2* 0)
 (defparameter *bpl1mod* 0)
 (defparameter *bpl2mod* 0)
-(defparameter *diwstrt* #x2C81)
-(defparameter *diwstop* #x2CC1)
-(defparameter *ddfstrt* #x0038)
-(defparameter *ddfstop* #x00D0)
-(defparameter *joy0dat* 0)
-(defparameter *joy1dat* 0)
 
 (defparameter *bplpt* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *color* (make-array 32 :element-type '(unsigned-byte 16) :initial-element 0))
 
+;;; ---- Custom registers (DFF000h..DFF1FEh): (CUSTOM-READ16 off), (CUSTOM-WRITE16 off v) -------
+;;; A register that is read is read at another offset than it is written; an offset with none reads 0.
+
+(defdevice custom :size #x200 :width 16)
+
+(defmacro def-chip-pointer (high low offset place)
+  "a chip RAM address of 21 bits, its high word at OFFSET and its low at OFFSET + 2"
+  `(progn
+     (defdevreg custom ,high ,offset :access :wo :keep 0
+       :write ((setf ,place (logior (ash (logand v #x1F) 16) (logand ,place #xFFFF)))))
+     (defdevreg custom ,low ,(+ offset 2) :access :wo :keep 0
+       :write ((setf ,place (logior (logand ,place #x1F0000) (logand v #xFFFE)))))))
+
+(defmacro def-modulo (name offset var)
+  "a modulo: a signed even number"
+  `(defdevreg custom ,name ,offset :access :wo :keep 0 :write ((setq ,var (sext 16 (logand v #xFFFE))))))
+
+(defmacro def-setclr (name offset var &rest then)
+  "bit 15 of the word written says whether its other 1s set or clear"
+  `(defdevreg custom ,name ,offset :access :wo :keep 0 :write ((setq ,var (setclr16 ,var v)) ,@then)))
+
+(defdevreg custom dmaconr  #x002 :access :ro :read (logand *dmacon* #x1FFF))        ; BBUSY = 0
+(defdevreg custom vposr    #x004 :access :ro :read (ash *scanline* -8))             ; bit 0 = V8
+(defdevreg custom vhposr   #x006 :access :ro :read (ash (logand *scanline* #xFF) 8))
+(defdevreg custom joy0dat  #x00A :var *joy0dat* :access :ro)
+(defdevreg custom joy1dat  #x00C :var *joy1dat* :access :ro)
+(defdevreg custom adkconr  #x010 :access :ro :read *adkcon*)
+(defdevreg custom intenar  #x01C :access :ro :read (logand *intena* #x7FFF))
+(defdevreg custom intreqr  #x01E :access :ro :read (logand *intreq* #x7FFF))
+(defdevreg custom copcon   #x02E :var *copcon* :access :wo)
+(defdevreg custom bltcon0  #x040 :var *bltcon0* :access :wo)
+(defdevreg custom bltcon1  #x042 :var *bltcon1* :access :wo)
+(defdevreg custom bltafwm  #x044 :var *bltafwm* :access :wo :reset #xFFFF)
+(defdevreg custom bltalwm  #x046 :var *bltalwm* :access :wo :reset #xFFFF)
+(def-chip-pointer bltcpth bltcptl #x048 *bltcpt*)
+(def-chip-pointer bltbpth bltbptl #x04C *bltbpt*)
+(def-chip-pointer bltapth bltaptl #x050 *bltapt*)
+(def-chip-pointer bltdpth bltdptl #x054 *bltdpt*)
+(defdevreg custom bltsize  #x058 :access :wo :keep 0 :write ((blitter-run v)))
+(def-modulo bltcmod #x060 *bltcmod*)
+(def-modulo bltbmod #x062 *bltbmod*)
+(def-modulo bltamod #x064 *bltamod*)
+(def-modulo bltdmod #x066 *bltdmod*)
+(defdevreg custom bltcdat  #x070 :var *bltcdat* :access :wo)
+(defdevreg custom bltbdat  #x072 :var *bltbdat* :access :wo)
+(defdevreg custom bltadat  #x074 :var *bltadat* :access :wo)
+(defdevreg custom deniseid #x07C :access :ro :read #x00FF)                          ; OCS
+(def-chip-pointer cop1lch cop1lcl #x080 *cop1lc*)
+(def-chip-pointer cop2lch cop2lcl #x084 *cop2lc*)
+(defdevreg custom copjmp1  #x088 :access :wo :keep 0 :write ((setq *cop-pc* *cop1lc* *cop-halted* 0)))
+(defdevreg custom copjmp2  #x08A :access :wo :keep 0 :write ((setq *cop-pc* *cop2lc* *cop-halted* 0)))
+(defdevreg custom diwstrt  #x08E :var *diwstrt* :access :wo :reset #x2C81)
+(defdevreg custom diwstop  #x090 :var *diwstop* :access :wo :reset #x2CC1)
+(defdevreg custom ddfstrt  #x092 :var *ddfstrt* :access :wo :reset #x0038)
+(defdevreg custom ddfstop  #x094 :var *ddfstop* :access :wo :reset #x00D0)
+(def-setclr dmacon #x096 *dmacon*)
+(def-setclr intena #x09A *intena* (paula-update-irq))
+(def-setclr intreq #x09C *intreq* (paula-update-irq))
+(def-setclr adkcon #x09E *adkcon*)
+(defdevreg custom bplpth   (#x0E0 :count 6 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *bplpt* i) (logior (ash (logand v #x1F) 16) (logand (aref *bplpt* i) #xFFFF)))))
+(defdevreg custom bplptl   (#x0E2 :count 6 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *bplpt* i) (logior (logand (aref *bplpt* i) #x1F0000) (logand v #xFFFE)))))
+(defdevreg custom bplcon0  #x100 :var *bplcon0* :access :wo)
+(defdevreg custom bplcon1  #x102 :var *bplcon1* :access :wo)
+(defdevreg custom bplcon2  #x104 :var *bplcon2* :access :wo)
+(def-modulo bpl1mod #x108 *bpl1mod*)
+(def-modulo bpl2mod #x10A *bpl2mod*)
+(defdevreg custom color    (#x180 :count 32 :stride 2) :access :wo :place (aref *color* i) :keep #x0FFF)
+
+(define-device-access custom :read custom-read16 :write custom-write16)
+
 (defun custom-reset ()
-  (setq *dmacon* 0 *intena* 0 *intreq* 0 *adkcon* 0 *copcon* 0
+  (custom-registers-reset)
+  (setq *dmacon* 0 *intena* 0 *intreq* 0 *adkcon* 0
         *cop1lc* 0 *cop2lc* 0 *cop-pc* 0 *cop-halted* 1 *cop-insns* 0
-        *bltcon0* 0 *bltcon1* 0 *bltafwm* #xFFFF *bltalwm* #xFFFF
         *bltapt* 0 *bltbpt* 0 *bltcpt* 0 *bltdpt* 0
-        *bltamod* 0 *bltbmod* 0 *bltcmod* 0 *bltdmod* 0
-        *bltadat* 0 *bltbdat* 0 *bltcdat* 0 *blits-run* 0
-        *bplcon0* 0 *bplcon1* 0 *bplcon2* 0 *bpl1mod* 0 *bpl2mod* 0
-        *diwstrt* #x2C81 *diwstop* #x2CC1 *ddfstrt* #x0038 *ddfstop* #x00D0
-        *joy0dat* 0 *joy1dat* 0)
+        *bltamod* 0 *bltbmod* 0 *bltcmod* 0 *bltdmod* 0 *blits-run* 0
+        *bpl1mod* 0 *bpl2mod* 0)
   (dotimes (i 6) (setf (aref *bplpt* i) 0))
   (dotimes (i 32) (setf (aref *color* i) 0))
   nil)
@@ -173,82 +224,6 @@
         (when use-d (setq *bltdpt* (logand (+ *bltdpt* (* sgn *bltdmod*)) #xFFFFE))))))
   (setq *blits-run* (+ *blits-run* 1))
   (paula-raise-irq #x0040)              ; BLIT IRQ (bit 6, Level 3)
-  nil)
-
-;;; ---- Custom register reads and writes (DFF000h..DFF1FEh) -----------------------------------
-
-(defun custom-read16 (off)
-  (declare (type u32 off))
-  (let ((a (logand off #x1FE)))
-    (declare (type u32 a))
-    (case a
-      (#x002 (logand *dmacon* #x1FFF))  ; DMACONR (BBUSY=0)
-      (#x004 (ash *scanline* -8))       ; VPOSR (bit 0 = V8)
-      (#x006 (ash (logand *scanline* #xFF) 8)) ; VHPOSR
-      (#x00A *joy0dat*)
-      (#x00C *joy1dat*)
-      (#x01C (logand *intena* #x7FFF))  ; INTENAR
-      (#x01E (logand *intreq* #x7FFF))  ; INTREQR
-      (#x010 *adkcon*)                  ; ADKCONR
-      (#x07C #x00FF)                    ; DENISEID (OCS = FFh)
-      (t 0))))
-
-(defun custom-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (let ((a (logand off #x1FE)))
-    (declare (type u32 a))
-    (cond
-      ((and (>= a #x180) (<= a #x1BE))
-       (setf (aref *color* (ash (- a #x180) -1)) (logand v #x0FFF)))
-      ((and (>= a #x0E0) (<= a #x0F6))
-       (let ((p (ash (- a #x0E0) -2)))
-         (declare (type u8 p))
-         (if (= (logand a 2) 0)
-             (setf (aref *bplpt* p) (logior (ash (logand v #x1F) 16) (logand (aref *bplpt* p) #xFFFF)))
-             (setf (aref *bplpt* p) (logior (logand (aref *bplpt* p) #x1F0000) (logand v #xFFFE))))))
-      (t
-       (case a
-         (#x02E (setq *copcon* v))
-         (#x040 (setq *bltcon0* v))
-         (#x042 (setq *bltcon1* v))
-         (#x044 (setq *bltafwm* v))
-         (#x046 (setq *bltalwm* v))
-         (#x048 (setq *bltcpt* (logior (ash (logand v #x1F) 16) (logand *bltcpt* #xFFFF))))
-         (#x04A (setq *bltcpt* (logior (logand *bltcpt* #x1F0000) (logand v #xFFFE))))
-         (#x04C (setq *bltbpt* (logior (ash (logand v #x1F) 16) (logand *bltbpt* #xFFFF))))
-         (#x04E (setq *bltbpt* (logior (logand *bltbpt* #x1F0000) (logand v #xFFFE))))
-         (#x050 (setq *bltapt* (logior (ash (logand v #x1F) 16) (logand *bltapt* #xFFFF))))
-         (#x052 (setq *bltapt* (logior (logand *bltapt* #x1F0000) (logand v #xFFFE))))
-         (#x054 (setq *bltdpt* (logior (ash (logand v #x1F) 16) (logand *bltdpt* #xFFFF))))
-         (#x056 (setq *bltdpt* (logior (logand *bltdpt* #x1F0000) (logand v #xFFFE))))
-         (#x058 (blitter-run v))
-         (#x060 (setq *bltcmod* (sext 16 (logand v #xFFFE))))
-         (#x062 (setq *bltbmod* (sext 16 (logand v #xFFFE))))
-         (#x064 (setq *bltamod* (sext 16 (logand v #xFFFE))))
-         (#x066 (setq *bltdmod* (sext 16 (logand v #xFFFE))))
-         (#x070 (setq *bltcdat* v))
-         (#x072 (setq *bltbdat* v))
-         (#x074 (setq *bltadat* v))
-         (#x080 (setq *cop1lc* (logior (ash (logand v #x1F) 16) (logand *cop1lc* #xFFFF))))
-         (#x082 (setq *cop1lc* (logior (logand *cop1lc* #x1F0000) (logand v #xFFFE))))
-         (#x084 (setq *cop2lc* (logior (ash (logand v #x1F) 16) (logand *cop2lc* #xFFFF))))
-         (#x086 (setq *cop2lc* (logior (logand *cop2lc* #x1F0000) (logand v #xFFFE))))
-         (#x088 (setq *cop-pc* *cop1lc* *cop-halted* 0))
-         (#x08A (setq *cop-pc* *cop2lc* *cop-halted* 0))
-         (#x08E (setq *diwstrt* v))
-         (#x090 (setq *diwstop* v))
-         (#x092 (setq *ddfstrt* v))
-         (#x094 (setq *ddfstop* v))
-         (#x096 (setq *dmacon* (setclr16 *dmacon* v)))
-         (#x09A (setq *intena* (setclr16 *intena* v)) (paula-update-irq))
-         (#x09C (setq *intreq* (setclr16 *intreq* v)) (paula-update-irq))
-         (#x09E (setq *adkcon* (setclr16 *adkcon* v)))
-         (#x100 (setq *bplcon0* v))
-         (#x102 (setq *bplcon1* v))
-         (#x104 (setq *bplcon2* v))
-         (#x108 (setq *bpl1mod* (sext 16 (logand v #xFFFE))))
-         (#x10A (setq *bpl2mod* (sext 16 (logand v #xFFFE))))
-         (t nil)))))
   nil)
 
 ;;; ---- Agnus Copper & Denise per-scanline renderer -------------------------------------------
