@@ -222,6 +222,7 @@
     (v810-store 32 a nw))
   nil)
 
+;;; BY HAND (#4508): a loop on a register's count
 (defun v810-do-bsearch (cpu target-bit dir-down)
   "Bit-string search (SCH{0,1}BS{U,D}): search r28 bits from (r30,r27) for TARGET-BIT.
 Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
@@ -255,6 +256,7 @@ Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
             (if (/= found 0) (logand psw #xFFFFFFFE) (logior psw +psw-z+)))))
   nil)
 
+;;; BY HAND (#4508): a loop on a register's count
 (defun v810-do-btransfer (cpu op)
   "Bit-string upward boolean transfer (0=or 1=and 2=xor 3=mov 4=orn 5=andn 6=xorn 7=not)."
   (declare (type v810 cpu) (type (unsigned-byte 8) op))
