@@ -464,7 +464,8 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/spv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp)
+    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvalloc.lisp)
 set(kernplan_spv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl.lisp)
 set(kernplan_isplans_args)
 if(DEFINED xspe_isplans_cache)
@@ -615,7 +616,6 @@ set(ctil_engine_lisp_kernplan
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
     ${kernplan_rdna_plans}
     ${kernplan_sm89_rt}
-    ${PROJECT_SOURCE_DIR}/src/core/grvalloc.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp
     ${kernplan_nv_plans}
     ${kernplan_adreno_rt}
