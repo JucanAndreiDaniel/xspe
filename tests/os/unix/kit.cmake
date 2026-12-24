@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # os_unix_kit: makes the header, compiles kit.c against it and the host's, and runs it.
+cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY ${OUT})
 execute_process(COMMAND ${CMAKE_COMMAND} -DCTIL=${CTIL} -DCTIL_OPTS=${CTIL_OPTS} "-DINPUT=${INPUT}"
     -DSETS=unix_system=linux-x86-64 -DOUT=${OUT}/linux_x86_64.h
