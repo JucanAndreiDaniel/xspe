@@ -482,6 +482,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             COMMENT "isel: bulk plans for ${XSPE_MACHINE_PATH} (${XSPE_HOST})"
             JOB_POOL isel_plan
             VERBATIM)
+        # the plans alone, without the kit: the tests that load one build them (tests/CMakeLists.txt)
+        add_custom_target(kit_plans DEPENDS ${kit_bulk_outs})
     endif()
     # the Voodoo's PCI and window (src/isa/voodoo/host.lisp): the dos resolute has them, on unix
     # the voodoo resolute
@@ -770,6 +772,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     if(TARGET texdec_spv AND "${XSPE_TEXDEC_SPV_LISP}" IN_LIST kit_lisp)
         add_dependencies(${XSPE_PREFIX} texdec_spv)
+    endif()
+    if(TARGET kit_plans)
+        add_dependencies(${XSPE_PREFIX} kit_plans)
     endif()
     if(XSPE_PLATFORM STREQUAL "android")
         xspe_android_kit(${XSPE_PREFIX})

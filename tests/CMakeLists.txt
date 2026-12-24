@@ -362,6 +362,7 @@ add_test(NAME isel_ppu_plans_build
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target isel_ppu_plans)
 set_tests_properties(isel_ppu_plans_build PROPERTIES
     FIXTURES_SETUP isel_ppu_plans_fix
+    RESOURCE_LOCK xspe_build
     PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
@@ -2376,6 +2377,35 @@ foreach(t IN LISTS xspe_be_tests)
             set_tests_properties(${t}_be PROPERTIES ${p} "${v}")
         endif()
     endforeach()
+endforeach()
+
+# A test that loads a file which the build writes (grv's plans, the texture decoders, the kit's plans) builds its
+# target first, so that it runs in a tree where only ctil is built. xspe_input_<test> holds its files (ctil_golden,
+# xspe_lower_run; a test added by hand sets it too). RESOURCE_LOCK: never two builds of the tree at once.
+get_property(xspe_all_tests DIRECTORY PROPERTY TESTS)
+set(xspe_made_texdec_grvspv_plans ${XSPE_GRVSPV_PLANS})
+set(xspe_made_texdec_spv ${XSPE_TEXDEC_SPV_LISP})
+set(xspe_made_kit_plans ${kit_bulk_outs})
+foreach(made texdec_grvspv_plans texdec_spv kit_plans)
+    if(NOT TARGET ${made})
+        continue()
+    endif()
+    set(readers)
+    foreach(t IN LISTS xspe_all_tests)
+        get_property(in GLOBAL PROPERTY xspe_input_${t})
+        foreach(f IN LISTS xspe_made_${made})
+            if("${f}" IN_LIST in)
+                list(APPEND readers ${t})
+                break()
+            endif()
+        endforeach()
+    endforeach()
+    if(readers)
+        add_test(NAME ${made}_build COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${made})
+        set_tests_properties(${made}_build PROPERTIES FIXTURES_SETUP ${made}_fix RESOURCE_LOCK xspe_build
+            PROCESSORS ${XSPE_CTIL_WORKERS})
+        set_property(TEST ${readers} APPEND PROPERTY FIXTURES_REQUIRED ${made}_fix)
+    endif()
 endforeach()
 
 # each test's ctil options (xspe_ctil_opts, above): the build's, then STOKE's chains pinned (8, whatever the build's
