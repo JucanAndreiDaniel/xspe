@@ -465,7 +465,7 @@ they belong to.
   "x86" and "x86_64": both have MMX, SSE to SSE3, SSSE3, SSE4.1, SSE4.2 and
   POPCNT (x86_64 also CMPXCHG16B and LAHF-SAHF). Content licence CC BY 2.5
   *(unverified)*. The CPU features of an x86 Android kit with none named
-  (cmake/hostcpu.cmake).
+  (cmake/hostcpu.cmake), and the flags of its C (cmake/androidapi.cmake).
 - **[I386PSABI]** H.J. Lu, M. Matz, J. Hubicka, A. Jaeger, M. Mitchell (eds.).
   *System V Application Binary Interface, Intel386 Architecture Processor
   Supplement*, version 1.1, https://gitlab.com/x86-psABIs/i386-ABI, chapter

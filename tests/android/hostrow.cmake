@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # hostrow.cmake: the host rows' platform tokens (cmake/hostrow.cmake) and the Android level bands
 # (cmake/androidapi.cmake), in script mode: each case its answer, and each refusal the words that say why.
-# cmake -DSRC=<source> -P hostrow.cmake
+# cmake -DSRC=<source> -DOUT=<dir> -P hostrow.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/cmake/hostrow.cmake)
 include(${SRC}/cmake/androidapi.cmake)
@@ -155,10 +155,25 @@ set(base_x64 "--target=x86_64-linux-android30;-DCTIL_ANDROID_API=30")
 xspe_android_cpu_flags(x86_64 "skylake" "${base_x64}" out err)
 want("x86_64 skylake err" "${err}" "")
 want("x86_64 skylake flags" "${out}" "${base_x64};-march=skylake")
-set(base_x86 "--target=i686-linux-android30;-DCTIL_ANDROID_API=30")
-xspe_android_cpu_flags(x86 "silvermont" "${base_x86}" out err)
-want("x86 silvermont err" "${err}" "")
-want("x86 silvermont flags" "${out}" "${base_x86};-march=silvermont")
+set(base_x86 "--target=i686-linux-android30;-msse4.2;-mpopcnt;-DCTIL_ANDROID_API=30")
+xspe_android_cpu_flags(x86 "" "${base_x86}" out err)
+want("x86 empty CPU flags" "${out}" "${base_x86}")
+xspe_android_cpu_flags(x86 "bonnell" "${base_x86}" out err)
+want("x86 bonnell err" "${err}" "")
+want("x86 bonnell flags" "${out}" "--target=i686-linux-android30;-DCTIL_ANDROID_API=30;-march=bonnell")
+# the flags that each ABI's C takes from xspe_android_cc: x86 names what its ABI has and the NDK's clang leaves out. A
+# folder of two empty files is a unified NDK to it
+set(ndk ${OUT}/ndk)
+file(WRITE ${ndk}/meta/platforms.json "")
+file(WRITE ${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang "")
+foreach(c "arm64-v8a|${base_arm64}" "armeabi-v7a|${base_v7}" "x86_64|${base_x64}" "x86|${base_x86}")
+    string(REGEX MATCH "^([^|]+)[|](.*)$" c "${c}")
+    set(abi "${CMAKE_MATCH_1}")
+    set(expect "${CMAKE_MATCH_2}")
+    xspe_android_cc(${ndk} 30 ${abi} cc flags err)
+    want("the NDK's clang for ${abi} err" "${err}" "")
+    want("the NDK's clang for ${abi} flags" "${flags}" "${expect}")
+endforeach()
 foreach(c "arm64-v8a|-mcpu=cortex-a76|no leading" "arm64-v8a|cortex-a76 -O3|no leading"
         "arm64-v8a|cortex-a76&id|no leading" "mips|cortex-a76|arm64-v8a, armeabi-v7a")
     string(REPLACE "|" ";" c "${c}")

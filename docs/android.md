@@ -50,9 +50,13 @@ cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android \
 xspe yet, so only the back ends build for them, not a kit.
 
 When `XSPE_ANDROID_CPU` is set, `cmake/androidapi.cmake` (`xspe_android_cpu_flags`) adds `-mcpu=<cpu>` on the ARM ABIs
-(dropping any baseline `-march`/`-mtune`) or `-march=<cpu>` on x86 and x86_64, and `cmake/android.cmake` checks it
+(dropping any baseline `-march`/`-mtune`) or `-march=<cpu>` on x86 and x86_64 (dropping x86's baseline), and `cmake/android.cmake` checks it
 against the NDK's clang at configure time so an unknown core fails before the build starts. Examples: `cortex-a73`
 (Snapdragon 662), `cortex-a76`, `oryon-1` (Snapdragon 8 Elite), `skylake` (`x86_64`), `silvermont` (`x86`).
+
+The C of an x86 kit is compiled with `-msse4.2 -mpopcnt`: the ABI has both [ANDROIDABI], and the NDK's clang turns on
+only SSSE3 by itself. For a device that falls short of the ABI, name its core and its features together:
+`-DXSPE_ANDROID_CPU=bonnell "-DXSPE_X86_FEATURES=sse;sse2;sse3;ssse3"`.
 
 SDL 3 and FFmpeg are off on Android (they are refused if given ON).
 

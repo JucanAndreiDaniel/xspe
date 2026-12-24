@@ -165,6 +165,8 @@ function(xspe_android_cc ndk api abi ccv flagsv errv)
         set(old_triple i686-none-linux-android)
         set(gcc x86-4.9)
         set(arch x86)
+        # the ABI has SSE4.2 and POPCNT [ANDROIDABI]; the NDK's clang stops at SSSE3 by itself (r30)
+        set(flags -msse4.2 -mpopcnt)
     else()
         set(triple x86_64-linux-android)
         set(old_triple x86_64-none-linux-android)
@@ -248,7 +250,8 @@ endfunction()
 
 # xspe_android_cpu_flags(<abi> <cpu> <in flags> <out flags var> <err var>): apply XSPE_ANDROID_CPU to an ABI's
 # compiler flags. ARM ABIs take -mcpu=<cpu> (replacing any baseline -march=armv* / -mtune=xscale so the chosen core
-# drives both architecture and tuning); x86 and x86_64 take -march=<cpu> (clang refuses -mcpu= on x86 targets).
+# drives both architecture and tuning); x86 and x86_64 take -march=<cpu> (clang refuses -mcpu= on x86 targets), and
+# x86 loses the ABI's -msse4.2 -mpopcnt, which would stay on beside a core that has neither (bonnell).
 function(xspe_android_cpu_flags abi cpu in_flags outv errv)
     set(flags "${in_flags}")
     set(err "")
@@ -260,6 +263,7 @@ function(xspe_android_cpu_flags abi cpu in_flags outv errv)
             list(REMOVE_ITEM flags -march=armv7-a -march=armv5te -mtune=xscale)
             list(APPEND flags -mcpu=${cpu})
         elseif(abi MATCHES "^(x86_64|x86)$")
+            list(REMOVE_ITEM flags -msse4.2 -mpopcnt)
             list(APPEND flags -march=${cpu})
         else()
             string(CONCAT err "XSPE_ANDROID_ABI=${abi}: arm64-v8a, armeabi-v7a, armeabi, x86 or x86_64")

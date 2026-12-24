@@ -3,7 +3,8 @@
 # XSPE_TEST_ANDROID_NDKS (a folder holding ndk-r10e, ndk-r14b, ndk-r23c, ndk-r30), the back ends built at the
 # representative levels and the static x86 probes run (tests/android/levels.cmake), and the configure refusals.
 add_test(NAME android_hostrow
-    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostrow
+        -P ${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
 set_tests_properties(android_hostrow PROPERTIES LABELS android)
 # the Vulkan of a kit for Android: the NDK's sysroot's, not the building system's (cmake/androidapi.cmake)
 add_test(NAME android_vulkan
