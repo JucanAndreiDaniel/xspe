@@ -215,30 +215,6 @@
 (defvoices nes-pulses (nes-pulse))
 (defvoices nes-triangle-noise (nes-triangle nes-noise))
 
-;;; BY HAND (#4131): the DMC's output unit and the console's nonlinear mix and high-pass filter. Wanted: a form of a mix
-;;; that is no sum.
-(defun sound-cycle ()
-  "one CPU cycle of the channels' timers, and a sample when one is due"
-  (when (not (get-cycle-p))
-    (nes-pulses))                       ; the pulses count APU cycles
-  (nes-triangle-noise)
-  (when (= *audio-on* 1)
-    (setq *snd-acc* (+ *snd-acc* 48000))
-    (when (>= *snd-acc* *cpu-hz*)
-      (setq *snd-acc* (- *snd-acc* *cpu-hz*))
-      (let* ((p (voices-level (nes-pulse)))
-             (pa (if (= p 0) 0.0 (/ 95.88 (+ (/ 8128.0 (float p 1.0)) 100.0))))
-             (tt (+ (/ (float (voices-level (nes-triangle)) 1.0) 8227.0)
-                    (/ (float (voices-level (nes-noise)) 1.0) 12241.0)
-                    (/ (float *dmc-out* 1.0) 22638.0)))
-             (tn (if (= tt 0.0) 0.0 (/ 159.79 (+ (/ 1.0 tt) 100.0))))
-             (x (+ pa tn))
-             (y (+ (- x *hp-x*) (* 0.99517 *hp-y*))))
-        (declare (type s32 p) (type single-float pa tt tn x y))
-        (setq *hp-x* x *hp-y* y)
-        (audio-put y y))))
-  nil)
-
 (defvoices quarter-frame (nes-envelope nes-linear))
 (defvoices half-frame (nes-length nes-sweep))
 
@@ -280,35 +256,66 @@
             *dmc-dma-at* (if (= (logand n 1) (if (= load 1) 0 1)) n (+ n 1)))))
   nil)
 
+(defvoice nes-dmc ()                    ; the DMC's timer counts APU cycles, which begin on get cycles; its output unit
+  (:while (get-cycle-p))                ; plays 8 bits of the shift register, refilled from the sample buffer
+  (:every (- (ash (aref *dmc-rates* (logand *dmc-ctrl* 15)) -1) 1) :through *dmc-timer*)
+  (:set *dmc-reload-at* *cycles*)
+  (:branch (:while (and (= *dmc-silent* 0) (logbitp 0 *dmc-shift*) (<= *dmc-out* 125))) (:set *dmc-out* (+ *dmc-out* 2)))
+  (:branch (:while (and (= *dmc-silent* 0) (not (logbitp 0 *dmc-shift*)) (>= *dmc-out* 2)))
+           (:set *dmc-out* (- *dmc-out* 2)))
+  (:set *dmc-shift* (ash *dmc-shift* -1))
+  (:set *dmc-bits* (- *dmc-bits* 1))
+  (:while (= *dmc-bits* 0))
+  (:set *dmc-bits* 8)
+  (:branch (:while (/= *dmc-buf-full* 1)) (:set *dmc-silent* 1))
+  (:branch (:while (= *dmc-buf-full* 1))
+           (:set *dmc-silent* 0)
+           (:set *dmc-shift* *dmc-buf*)
+           (:set *dmc-buf-full* 0))
+  ;; a reload that empties the shift register has the DMA halt the CPU on the next cycle, a put [ACCURACYCOIN
+  ;; "DMC Reload Timing"]
+  (:do (dmc-want 0))
+  ;; the sample ended or was stopped in the APU cycle before: the DMA starts all the same and is cut after its halt
+  ;; cycle ("explicit" and "implicit abort" [NESDEV "DMA"])
+  (:branch (:while (and (= *dmc-dma* 0) (= *dmc-buf-full* 0) (= *dmc-left* 0)
+                        (<= (- *cycles* *dmc-zero-at*) 2) (> *cycles* *dmc-zero-at*)))
+           (:set *dmc-dma* 1)
+           (:set *dmc-abort* 1)
+           (:set *dmc-dma-at* (+ *cycles* 1)))
+  (:level *dmc-out*))
+
+;; the mixer's two nonlinear sums and the console's high-pass filter, at 48 kHz of the CPU's clock
+(defvoice nes-output ()
+  (:while (= *audio-on* 1))
+  (:every *cpu-hz* :by 48000 *snd-acc*)
+  (:let (p s32 (voices-level (nes-pulse))))
+  (:let (pa single-float (if (= p 0) 0.0 (/ 95.88 (+ (/ 8128.0 (float p 1.0)) 100.0))))
+        (tt single-float (+ (/ (float (voices-level (nes-triangle)) 1.0) 8227.0)
+                            (/ (float (voices-level (nes-noise)) 1.0) 12241.0)
+                            (/ (float (voices-level (nes-dmc)) 1.0) 22638.0))))
+  (:let (tn single-float (if (= tt 0.0) 0.0 (/ 159.79 (+ (/ 1.0 tt) 100.0)))))
+  (:let (x single-float (+ pa tn)))
+  (:set *hp-y* (+ (- x *hp-x*) (* 0.99517 *hp-y*)))
+  (:set *hp-x* x)
+  (:do (audio-put *hp-y* *hp-y*)))
+
+(defvoices nes-dmc-unit (nes-dmc))
+(defvoices nes-output-clock (nes-output))
+
+(defun sound-cycle ()
+  "one CPU cycle of the channels' timers, and a sample when one is due"
+  (when (not (get-cycle-p))
+    (nes-pulses))                       ; the pulses count APU cycles
+  (nes-triangle-noise)
+  (nes-output-clock)
+  nil)
+
 (defun dmc-cycle ()
   "one CPU cycle of the DMC: a pending start, its timer, the output unit"
   (when (and (> *dmc-start-in* 0) (= (setq *dmc-start-in* (- *dmc-start-in* 1)) 0))
     (when (= *dmc-left* 0) (dmc-restart))
     (dmc-want 1))
-  ;; the timer counts APU cycles, which begin on get cycles, the rate table's CPU cycles halved; a reload
-  ;; that empties the shift register has the DMA halt the CPU on the next cycle, a put [ACCURACYCOIN "DMC Reload
-  ;; Timing"]
-  (when (get-cycle-p)
-  (if (> *dmc-timer* 0)
-      (setq *dmc-timer* (- *dmc-timer* 1))
-      (progn
-        (setq *dmc-timer* (- (ash (aref *dmc-rates* (logand *dmc-ctrl* 15)) -1) 1) *dmc-reload-at* *cycles*)
-        (when (= *dmc-silent* 0)
-          (if (logbitp 0 *dmc-shift*)
-              (when (<= *dmc-out* 125) (setq *dmc-out* (+ *dmc-out* 2)))
-              (when (>= *dmc-out* 2) (setq *dmc-out* (- *dmc-out* 2)))))
-        (setq *dmc-shift* (ash *dmc-shift* -1) *dmc-bits* (- *dmc-bits* 1))
-        (when (= *dmc-bits* 0)
-          (setq *dmc-bits* 8)
-          (if (= *dmc-buf-full* 1)
-              (setq *dmc-silent* 0 *dmc-shift* *dmc-buf* *dmc-buf-full* 0)
-              (setq *dmc-silent* 1))
-          (dmc-want 0)
-          ;; the sample ended or was stopped in the APU cycle before: the DMA starts all the same and is cut
-          ;; after its halt cycle ("explicit" and "implicit abort" [NESDEV "DMA"])
-          (when (and (= *dmc-dma* 0) (= *dmc-buf-full* 0) (= *dmc-left* 0)
-                     (<= (- *cycles* *dmc-zero-at*) 2) (> *cycles* *dmc-zero-at*))
-            (setq *dmc-dma* 1 *dmc-abort* 1 *dmc-dma-at* (+ *cycles* 1)))))))
+  (nes-dmc-unit)
   nil)
 
 (defun fc-flag-set (on)
