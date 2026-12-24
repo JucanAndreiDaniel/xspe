@@ -812,7 +812,7 @@ typedef struct spec {
 	uint32_t id;    /* from 1: its entries' owner in the type store */
 	char *code;
 	char *proto;
-	int pgtab;      /* its DEFINE-PAGED cache is declared (lw_call) */
+	int pgtab;      /* its DEFINE-PAGED cache is used (1, lw_call) and declared (2, pg_table) */
 	char *par;      /* the functions its independent loops' workers run (lw_independent), before it */
 	struct pfacts *facts; /* what its body does, counted as it was lowered (pf_..., lw_independent) */
 	int has_text_host;    /* directly calls text/diagnostic output hosts (*CTIL-TEXT-HOSTS* / format) */
@@ -4704,6 +4704,26 @@ static int pg_info(L fsym, int *arg, int *bits)
 	return 0;
 }
 
+/* S's table of its results by page, once: its return and its parameters are final */
+static void pg_table(spec *s)
+{
+	char *tab = fmt("pgt_%s", s->cname);
+	int pa, pb, i;
+	if (s->pgtab != 1 || !pg_info(s->sym, &pa, &pb) || s->ret->k != LT_INT || s->ret->bits > 64)
+		return; /* used by a discarded pass alone, when the return is no such integer */
+	s->pgtab |= 2;
+	sb_printf(&structs_out, "struct %s_e {\n\tuint64_t gen, key;\n\t%s val;\n", tab, lt_ctype(s->ret));
+	for (i = 0; i < s->nargs; i++)
+		if (i != pa)
+			sb_printf(&structs_out, "\t%s a%d;\n", lt_ctype(s->plt[i]), i);
+	if (ctil_opt.emit_parts > 1 && !lowering_engine) {
+		sb_printf(&structs_out, "};\nextern __thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+		sb_printf(&part0_defs, "__thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+	} else {
+		sb_printf(&structs_out, "};\nstatic __thread struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+	}
+}
+
 /* FSYM's scope: open (pgo_) while a loop that stores nothing runs, and its generation (pgg_) */
 static void pg_declare(L fsym)
 {
@@ -4923,19 +4943,10 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 					ctil_error(form, "DEFINE-PAGED %s: its argument %d and its result must be integers of "
 							 "64 bits or fewer", SYM_NAME(fsym), pa);
 				pg_declare(fsym);
-				if (!s->pgtab) {
-					s->pgtab = 1;
-					sb_printf(&structs_out, "struct %s_e {\n\tuint64_t gen, key;\n\t%s val;\n", tab, rt);
-					for (i = 0; i < n; i++)
-						if (i != pa)
-							sb_printf(&structs_out, "\t%s a%d;\n", lt_ctype(plt[i]), i);
-					if (ctil_opt.emit_parts > 1 && !lowering_engine) {
-						sb_printf(&structs_out, "};\nextern __thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
-						sb_printf(&part0_defs, "__thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
-					} else {
-						sb_printf(&structs_out, "};\nstatic __thread struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
-					}
-				}
+				/* the table holds the result: declared when no later pass can widen it */
+				s->pgtab |= 1;
+				if (s->state == 2)
+					pg_table(s);
 				an = ctil_alloc(sizeof(char *) * (size_t)n);
 				emit(c, "%s %s;", rt, t);
 				emit(c, "{");
@@ -11011,6 +11022,7 @@ static void lower_spec(spec *s)
 		m->state = 2;
 		if (m->ret->k == LT_BOT)
 			m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
+		pg_table(m);
 	} while (m != s);
 }
 

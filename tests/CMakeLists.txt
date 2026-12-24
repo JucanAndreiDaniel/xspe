@@ -1730,6 +1730,8 @@ xspe_ctil_opts(TESTS lower_recog_gate_c OPTS --recognise --indep-debug)
 # a DEFINE-PAGED function (src/core/host.lisp): its values as ECL's (lower_paged), and in the C the scope that
 # the loop that stores nothing opens, not the loop that changes the table (lower_paged_c)
 xspe_lower_test(paged ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paged.lisp)
+# the table of one that calls itself holds the whole value (lower_pagedrec)
+xspe_lower_test(pagedrec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/pagedrec.lisp)
 add_test(NAME lower_paged_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_paged_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=paged_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/paged.lisp"
