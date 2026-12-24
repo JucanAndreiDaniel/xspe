@@ -7,7 +7,7 @@ loader comes from [OPTN64] `dos/o64.asm`, translated to AT&T syntax
 
 | File | What it is |
 |------|------------|
-| dosload.S | The loader. AT&T syntax, `.code16` and `.code32` parts. The header comment gives the system calls. |
+| dosload.S | The loader. AT&T syntax, `.code16` and `.code32` parts. The header comment gives the system calls. INT 21h's numbers are `dos21.inc`, made from [src/os/dos](../../src/os/dos/README.md) (`tools/dos/inc.cmake`). |
 | dosload.ld | The ld.lld script: a flat .COM at 0x100. |
 | dosprog.cmake | `dos_program()`: compile and link a program for the loader. |
 | dos86.py | Run a program in 86Box under FreeDOS, headless. |

@@ -98,6 +98,9 @@
  * to "%fs:0x80" without a warning): an address past 64 KiB goes through a 32-bit register.
  */
 
+	/* INT 21h's numbers (DOS_<name>), made from src/os/dos by tools/dos/inc.cmake */
+	.include "dos21.inc"
+
 	.set SEL_C32, 0x08		/* loader code, base = load segment */
 	.set SEL_D32, 0x10		/* loader data, base = load segment */
 	.set SEL_FC, 0x18		/* flat code */
@@ -224,10 +227,10 @@ start:
 	movw $s_exit, %di		/* XSPEEXIT=1: the exit code to port 0xEA at the end */
 	call env_has
 	movb %al, exit_on
-	movb $0x4A, %ah			/* keep 64 KiB (a .COM owns all memory) */
+	movb $DOS_RESIZE, %ah		/* keep 64 KiB (a .COM owns all memory) */
 	movw $0x1000, %bx
 	int $0x21
-	movb $0x48, %ah			/* 128 KiB for a 64 KiB-aligned DMA buffer */
+	movb $DOS_ALLOC, %ah		/* 128 KiB for a 64 KiB-aligned DMA buffer */
 	movw $0x2000, %bx
 	int $0x21
 	jc 1f
@@ -236,7 +239,7 @@ start:
 	addl $0xFFFF, %eax
 	andl $~0xFFFF, %eax
 	movl %eax, dma_phys
-1:	movb $0x48, %ah			/* the evictable-page FIFO (64 KiB) */
+1:	movb $DOS_ALLOC, %ah		/* the evictable-page FIFO (64 KiB) */
 	movw $FIFO_N * 4 / 16, %bx
 	int $0x21
 	jc err_mem
@@ -607,7 +610,7 @@ seek:
 	movw %ax, %dx
 	shrl $16, %eax
 	movw %ax, %cx
-	movw $0x4200, %ax
+	movw $(DOS_SEEK << 8), %ax
 	int $0x21
 	popl %eax
 	jc err_file
@@ -616,7 +619,7 @@ seek:
 /* load_prog: the ELF's PT_LOAD segments as file regions (paged in) */
 load_prog:
 	movw prog_name, %dx
-	movw $0x3D00, %ax
+	movw $(DOS_OPEN << 8), %ax
 	int $0x21
 	jc err_file
 	MARK 0x67
@@ -624,7 +627,7 @@ load_prog:
 	movw %ax, %bx
 	movw $52, %cx
 	movw $iobuf, %dx
-	movb $0x3F, %ah
+	movb $DOS_READ, %ah
 	int $0x21
 	jc err_file
 	MARK 0x68
@@ -645,7 +648,7 @@ load_prog:
 	shlw $5, %cx
 	movw $phbuf, %dx
 	movw prog_fh, %bx
-	movb $0x3F, %ah
+	movb $DOS_READ, %ah
 	int $0x21
 	jc err_file
 	movw $phbuf, %si
@@ -1580,14 +1583,14 @@ rm_pread:
 	movw %ax, %dx
 	shrl $16, %eax
 	movw %ax, %cx
-	movw $0x4200, %ax
+	movw $(DOS_SEEK << 8), %ax
 	int $0x21
 	jc 1f
 rm_read:
 	movw rmc_fh, %bx
 	movw rmc_len, %cx
 	movw $iobuf, %dx
-	movb $0x3F, %ah
+	movb $DOS_READ, %ah
 	int $0x21
 	jc 1f
 	movzwl %ax, %eax
@@ -1601,7 +1604,7 @@ rm_write:
 	movw rmc_fh, %bx
 	movw rmc_len, %cx
 	movw $iobuf, %dx
-	movb $0x40, %ah
+	movb $DOS_WRITE, %ah
 	int $0x21
 	jc 1b
 	movzwl %ax, %eax
@@ -1613,14 +1616,14 @@ rm_open:
 	movw $iobuf, %dx
 	cmpl $1, rmc_mode
 	je 2f
-	movb $0x3D, %ah
+	movb $DOS_OPEN, %ah
 	movb rmc_mode, %al
 	int $0x21
 	jc 1b
 3:	movzwl %ax, %eax
 	movl %eax, rmc_ret
 	ret
-2:	movb $0x3C, %ah
+2:	movb $DOS_CREATE, %ah
 	xorw %cx, %cx
 	int $0x21
 	jc 1b
@@ -1629,7 +1632,7 @@ rm_open:
 /* rm_close: rmc_fh */
 rm_close:
 	movw rmc_fh, %bx
-	movb $0x3E, %ah
+	movb $DOS_CLOSE, %ah
 	int $0x21
 	jc 1b
 	movl $0, rmc_ret
@@ -1642,7 +1645,7 @@ rm_seek:
 	movw %ax, %dx
 	shrl $16, %eax
 	movw %ax, %cx
-	movb $0x42, %ah
+	movb $DOS_SEEK, %ah
 	movb rmc_mode, %al
 	int $0x21
 	jc 1b
@@ -1654,7 +1657,7 @@ rm_seek:
 /* rm_mkdir: the path in iobuf */
 rm_mkdir:
 	movw $iobuf, %dx
-	movb $0x39, %ah
+	movb $DOS_MKDIR, %ah
 	int $0x21
 	jc 1b
 	movl $0, rmc_ret
@@ -1663,7 +1666,7 @@ rm_mkdir:
 /* rm_dos: the DTA at iobuf + 256, then int 21h with ax the low half of rmc_off, cx its high
  * half, bx rmc_fh, DS:DX and DS:SI iobuf, ES:DI iobuf + 128 (X_DOS) */
 rm_dos:
-	movb $0x1A, %ah
+	movb $DOS_SET_DTA, %ah
 	movw $iobuf + 256, %dx
 	int $0x21
 	movw rmc_fh, %bx
@@ -1795,7 +1798,7 @@ rm_vbe:
 /* rm_dup: rmc_fh duplicated */
 rm_dup:
 	movw rmc_fh, %bx
-	movb $0x45, %ah
+	movb $DOS_DUP, %ah
 	int $0x21
 	jc 1b
 	jmp 3b
@@ -2716,10 +2719,10 @@ report:
 	addw $6, %si
 	jmp 2b
 5:	movw prog_fh, %bx
-	movb $0x3E, %ah
+	movb $DOS_CLOSE, %ah
 	int $0x21
 	call xms_free
-	movb $0x4C, %ah			/* the program's exit code, or 0x80 + the reason */
+	movb $DOS_EXIT, %ah		/* the program's exit code, or 0x80 + the reason */
 	movb r_code, %al
 	cmpl $R_EXIT, r_reason
 	je 6f
@@ -2809,7 +2812,7 @@ copy_lo:
 write_file:
 	pushl %esi
 	pushl %ecx
-	movb $0x3C, %ah
+	movb $DOS_CREATE, %ah
 	xorw %cx, %cx
 	int $0x21
 	popl %ecx
@@ -2831,14 +2834,14 @@ write_file:
 	pushl %edx
 	movw %dx, %cx
 	movw $iobuf, %dx
-	movb $0x40, %ah
+	movb $DOS_WRITE, %ah
 	int $0x21
 	popl %edx
 	popl %ecx
 	addl %edx, %esi
 	subl %edx, %ecx
 	jmp 1b
-3:	movb $0x3E, %ah
+3:	movb $DOS_CLOSE, %ah
 	int $0x21
 4:	ret
 
@@ -2859,7 +2862,7 @@ hex32:
 	je 3f
 	outb %al, $0xE9
 3:	movb %al, %dl
-	movb $2, %ah
+	movb $DOS_CHAR_OUT, %ah
 	int $0x21
 	popl %eax
 	loop 1b
@@ -2883,7 +2886,7 @@ print:
 	jmp 1b
 2:	popw %ax
 	popw %si
-3:	movb $9, %ah
+3:	movb $DOS_PUTS, %ah
 	int $0x21
 	ret
 
@@ -2925,7 +2928,7 @@ env_has:
 
 fail:	call print
 	call xms_free
-	movw $0x4C02, %ax
+	movw $(DOS_EXIT << 8 | 2), %ax
 	int $0x21
 err_usage:
 	movw $msg_usage, %dx

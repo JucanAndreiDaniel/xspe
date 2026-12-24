@@ -786,7 +786,10 @@ dos)
 	make -C "$gui" DJGPP="$cc" HOSTCC="$hostcc" dos
 	cp "$gui/xmb.exe" "$stage/XSPE.EXE"
 	echo "dist.sh: tools/dosload: XSPE.COM"
-	"$dosload_cc" --target=i386-unknown-none-elf -c "$tree/tools/dosload/dosload.S" -o "$work/dosload.o"
+	# INT 21h's numbers, from src/os/dos (ctil0: this machine's ctil)
+	make -C "$gui" HOSTCC="$hostcc" ctil0
+	cmake -DCTIL="$gui/ctil0" -DOUT="$work/dos21.inc" -P "$tree/tools/dos/inc.cmake"
+	"$dosload_cc" --target=i386-unknown-none-elf -I "$work" -c "$tree/tools/dosload/dosload.S" -o "$work/dosload.o"
 	"$dosload_lld" -m elf_i386 -T "$tree/tools/dosload/dosload.ld" "$work/dosload.o" -o "$stage/XSPE.COM"
 	;;
 android | ios)
