@@ -29,8 +29,8 @@
 (defmacro define-handle-tracker (&rest args) (declare (ignore args)) nil)
 (defmacro define-spv-translator (&rest args) (declare (ignore args)) nil)
 (defmacro define-sm86-translator (&rest args) (declare (ignore args)) nil)
-(defstruct mxspv-xl)
-(defstruct sm86spv-xl (code (make-array 1 :element-type '(unsigned-byte 32) :initial-element 0)))
+(defstruct mxspv-xl (ms-images 1))
+(defstruct sm86spv-xl (ms-images 1) (code (make-array 1 :element-type '(unsigned-byte 32) :initial-element 0)))
 
 (defpackage :isa.nvsass
   (:use :cl :core)
