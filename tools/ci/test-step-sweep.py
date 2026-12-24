@@ -11,11 +11,13 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write #:defsoundchip #:defvoices))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write #:defsoundchip #:defvoices #:defdevreg))
 (in-package :core)
 (defmacro defsoundchip (name &rest facts) (list 'quote (cons name facts)))
 (defmacro defvoices (name (counter period) &rest forms)
   (list 'defun name '() (list 'if (list '> counter 1) (list 'setq counter (list '- counter 1)) (cons 'progn (cons (list 'setq counter period) forms))) nil))
+(defmacro defdevreg (device name offset &key var keep)
+  (list 'progn (list 'declaim (list 'type '(unsigned-byte 8) var)) (list 'defparameter var 0)))
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
 (deftype u32 () '(unsigned-byte 32))
@@ -185,6 +187,15 @@ CASES = [
     ('a struct read here', CHIP.replace('(= *crystal* 9)', '(= (box-gain *box*) 9)'), [], [], 1, '*box* is read and not varied'),
 ]
 
+
+KNOB = """(in-package :board)
+(defdevreg toy knob 0 :var *knob* :keep 3)
+(defun knob-step () (if (= *knob* 2) 1 0))
+"""
+CASES += [
+    ('the variable of a register', KNOB, [], ['--every', '--shake', '*knob*'], 0, 'no difference'),
+    ('a fault behind it', KNOB, [('(= *knob* 2)', '(= *knob* 3)')], ['--shake', '*knob*'], 1, 'DIFFERENT'),
+]
 
 def main():
     ctil = Path(sys.argv[1])

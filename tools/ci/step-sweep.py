@@ -291,6 +291,11 @@ class Text:
                 self.chips.append(dict(zip([k.lower() for k in form[2::2]], form[3::2])) | {'name': bare(form[1])})
             elif head in ('defparameter', 'defvar', 'defglobal'):
                 self.declared.add(bare(form[1]))
+            elif head == 'defdevreg' and len(form) > 4 and isinstance(form[3], str):  # one register, not a row of them
+                o = {k.lower(): v for k, v in zip(form[4::2], form[5::2]) if isinstance(k, str)}
+                if ':var' in o and number(o.get(':keep')):  # its variable is as wide as the bits that a write keeps
+                    self.declared.add(bare(o[':var']))
+                    self.variables[bare(o[':var'])] = ['unsigned-byte', str(number(o[':keep']).bit_length())]
             elif head == 'defmacro':
                 self.macros.add(bare(form[1]))
             elif head == 'defconstant':
