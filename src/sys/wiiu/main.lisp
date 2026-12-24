@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.wiiu.main
-  (:use :cl :core :lib :isa.ppc :sys.wiiu :run))
+  (:use :cl :core :lib :isa.ppc :os.cafe :sys.wiiu :run))
 
 (in-package :sys.wiiu.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a Cafe OS RPX/RPL (.rpx/.rpl) or big-endian 32-bit PowerPC ELF (.elf)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the TV picture every N frames (default 0: never)"))
 
-(define-state :packages (:sys.wiiu))
+(define-state :packages (:sys.wiiu :os.cafe))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

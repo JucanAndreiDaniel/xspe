@@ -33,7 +33,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Nintendo 64 | `n64` | `src/sys/n64` |
 | Nintendo GameCube (a DOL as the IPL leaves one; `gx` described with a reference rasterizer) | `gc` | `src/sys/gc` |
 | Nintendo Wii (Broadway with 8 BATs, 64 MiB MEM2, Hollywood MMIO and minimal synchronous IOS HLE on `src/sys/gc`) | `wii` | `src/sys/wii`, `src/sys/gc` |
-| Nintendo Wii U (tri-core Espresso, MEM1/MEM2/MEM0, Latte/Hollywood MMIO, Cafe OS HLE and RPX/RPL + ELF32 loader) | `wiiu` | `src/sys/wiiu` |
+| Nintendo Wii U (tri-core Espresso, MEM1/MEM2/MEM0, Latte/Hollywood MMIO, Cafe OS HLE and RPX/RPL + ELF32 loader) | `wiiu` | `src/sys/wiiu`, `src/os/cafe` |
 | Nintendo DS | `nds` | `src/sys/nds` |
 | Nintendo Game Boy Advance | `gba` | `src/sys/gba` |
 | Nintendo Game Boy | `gb` | `src/sys/gb` |

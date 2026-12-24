@@ -7,11 +7,11 @@
 #   and a big-endian PowerPC ELF32 through the compiled kit.wiiu.espresso.hle binary.
 # The Wii U's loader staging (50000000h-53FFFFFFh) needs the whole 4 GiB guest memory: refused in a 1 GiB window.
 xspe_eval_test(wiiu_ownmem_1g ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
-    ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/wiiu/package.lisp
-    ${XSPE_CORE_BUSMAP} ${PROJECT_SOURCE_DIR}/src/sys/wiiu/bus.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/os/cafe/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/wiiu/package.lisp ${XSPE_CORE_BUSMAP} ${PROJECT_SOURCE_DIR}/src/sys/wiiu/bus.lisp)
 if(XSPE_MACHINE STREQUAL "wiiu")
     set(wiiu_t ${CMAKE_CURRENT_LIST_DIR})
-    set(wiiu_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_WIIU})
+    set(wiiu_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_CAFE} ${XSPE_WIIU})
     xspe_eval_test(wiiu_dev ${wiiu_lisp} ${wiiu_t}/dev.lisp)
     xspe_eval_test(wiiu_low ${wiiu_lisp} ${wiiu_t}/low.lisp ${wiiu_t}/run.lisp)
     xspe_lower_test(wiiu_low ${wiiu_lisp} ${wiiu_t}/low.lisp)

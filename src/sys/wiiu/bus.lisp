@@ -21,8 +21,6 @@
 (defconstant +code-size+ #x01F00000)
 (defconstant +mem0-base+ #x08000000)
 (defconstant +mem0-size+ #x00300000)
-(defconstant +hle-thunk-base+ #x03F00000)
-(defconstant +hle-thunk-size+ #x00010000)
 (defconstant +mem2-base+ #x10000000)
 (defconstant +mem2-size+ #x40000000)
 (defconstant +stage-base+ #x50000000)

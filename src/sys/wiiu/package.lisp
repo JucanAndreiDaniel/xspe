@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.wiiu
-  (:use :cl :core :lib :isa.ppc)
+  (:use :cl :core :lib :isa.ppc :os.cafe)
   (:export
     ;; machine state and clock (sched.lisp, loop.lisp)
     #:*core0* #:*core1* #:*core2* #:*core-id* #:cur-cpu
@@ -12,7 +12,7 @@
     ;; memory map (bus.lisp)
     #:+code-base+ #:+code-size+ #:+mem0-base+ #:+mem0-size+
     #:+mem1-base+ #:+mem1-size+ #:+mem2-base+ #:+mem2-size+
-    #:+hle-thunk-base+ #:+hle-thunk-size+ #:+stage-base+ #:+stage-size+
+    #:+stage-base+ #:+stage-size+
     #:wiiu-read8 #:wiiu-read16 #:wiiu-read32 #:wiiu-write8 #:wiiu-write16 #:wiiu-write32
     #:wiiu-peek32 #:*wiiu-unmapped*
     ;; Latte / Hollywood MMIO & display (latte.lisp)
@@ -22,9 +22,6 @@
     #:latte-read32 #:latte-write32 #:hollywood-read32 #:hollywood-write32
     ;; picture (present.lisp)
     #:wiiu-size #:tv-pixel #:wiiu-frame-hash #:wiiu-show #:wiiu-frame #:*hash-every*
-    ;; Cafe OS HLE (cafe.lisp)
-    #:cafe-reset #:cafe-register-import #:cafe-lookup-import #:cafe-thunk-addr
-    #:*cafe-calls* #:*os-report-len* #:*os-report-buf* #:*heap-ptr*
     ;; loader (loader.lisp)
     #:*wiiu-entry* #:*wiiu-image-kind* #:*wiiu-imports-bound*
     #:wiiu-load-bytes #:wiiu-load-file #:wiiu-boot))

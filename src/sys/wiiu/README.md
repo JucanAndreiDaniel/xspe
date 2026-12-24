@@ -17,7 +17,7 @@ The Wii U machine built on `src/isa/ppc` (model `espresso`, routed through `XSPE
   (`00000021h`), `LT_TIMER`, per-core interrupt status/mask registers (`LT_INTSR_PPC0..2` /
   `LT_INTMR_PPC0..2`), tri-core PPC/ARM IPC mailboxes (`LT_IPC_*`), and Latte GPU display
   controller & command processor registers (`D1GRPH_*`, `D2GRPH_*`, `CP_RB_*`, `VBL_COUNT`).
-- **Cafe OS HLE (`cafe.lisp`):** Declarative `defcafe` hooks (`src/core/hook.lisp`) generating
+- **Cafe OS HLE ([src/os/cafe](../../os/cafe/README.md); this machine's hooks in `cafehw.lisp`):** `defcafe` hooks generating
   import lookup and 8-byte `sc; blr` thunk dispatch covering core `coreinit.rpl`
   (`OSGetCoreId`, `OSGetCoreCount`, `OSGetTime`, `OSGetTick`, `OSReport`, `OSAllocFromSystem`,
   `MEMAllocFromDefaultHeapEx`, `OSScreen*`, `OSExitThread`, `_Exit`), `gx2.rpl` (`GX2Init`,
