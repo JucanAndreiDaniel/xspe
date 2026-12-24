@@ -21,6 +21,5 @@
 
 (define-fixed-host c12
   :registers ((:a isa.cdc12::gpr isa.cdc12:+ra+))
-  :beside ((isa.cdc12:cdc12-wait))              ; the wait flag is the step's
   :memory (:order :le :space-read c12-smem :space-write c12-sstore)
   :cost #'isa.cdc12:cdc12-insn-cost-units)

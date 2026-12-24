@@ -11,8 +11,7 @@
 (define-fixed-host agc
   :isa 'isa.agc:agc
   :registers ((:a isa.agc::a))
-  :functions ((isa.agc:agc-read 16) (isa.agc::add1c 16) (isa.agc::neg16 16) (isa.agc::correct 16)
-              (isa.agc::ovf16 16))
+  :functions ((isa.agc:agc-read 16) (isa.agc::add1c 16) (isa.agc::neg16 16) (isa.agc::correct 16))
   ;; the count of the MCTs and the extracode switch's reset are the step's
   :beside ((isa.agc:agc-mct) (isa.agc:agc-ext))
   :rewrites ((isa.agc:agc-write isa.agc:agc-read 16 19))

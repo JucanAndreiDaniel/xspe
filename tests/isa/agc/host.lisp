@@ -87,3 +87,13 @@
           (when (= (agc-run-items a mem prog) (agc-run-items a mem code)) (incf agree))))
       (format t "program: [~D MCT]~{ ~A~}, words~{ ~5,'0O~}; ~D/64 runs agree~%"
               cost (agc-octal code) (isa.agc:agc-assemble #o4000 code) agree))))
+
+;; the bits of a value that a function named in :functions gives, as the declaration says them: the most met
+(loop for (f . args) in '((isa.agc:agc-read :cpu 12) (isa.agc::add1c 16 16) (isa.agc::neg16 16) (isa.agc::correct 16))
+      for declared = (second (assoc f (getf *agc-fixed-host* :functions)))
+      do (let ((cpu (isa.agc:make-agc)) (most 0))
+           (dotimes (k 2000)
+             (setf (isa.agc:agc-a cpu) (agc-rnd 16) (isa.agc:agc-q cpu) (agc-rnd 16))
+             (isa.agc:agc-poke cpu 0 (+ #o100 (mod k 64)) (agc-rnd 15))
+             (setq most (max most (integer-length (apply f (mapcar (lambda (a) (if (eq a :cpu) cpu (agc-rnd a))) args))))))
+           (format t "~(~A~) gives ~D bits, declared ~A~%" f most declared)))

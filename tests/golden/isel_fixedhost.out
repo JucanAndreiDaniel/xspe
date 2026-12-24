@@ -1,0 +1,34 @@
+agc: 6 tiles
+ceva: 11 tiles
+c16: 15 tiles
+:costs for :cost: no tiles
+  no key :COSTS; the keys: :ISA :REGISTERS :COST :WIDTH :ASSUME :HOLDS :FUNCTIONS :BESIDE :REWRITES :MEMORY :BEFORE
+:hold for :holds: no tiles
+  no key :HOLD; the keys: :ISA :REGISTERS :COST :WIDTH :ASSUME :HOLDS :FUNCTIONS :BESIDE :REWRITES :MEMORY :BEFORE
+another flag in :holds: 5 tiles
+  :holds ((:FLAG ISA.CEVA:MOD0 ISA.CEVA::SATB) . 1): no tile has a use for it
+another function in :beside: 4 tiles
+  :functions (ISA.AGC::CORRECT 16): no tile has a use for it
+  :beside (ISA.AGC:AGC-INHINT): no tile has a use for it
+another function in :functions: 4 tiles
+  :functions (ISA.AGC::ADD2C 16): no tile has a use for it
+another function in :rewrites: 1 tiles
+  :functions (ISA.AGC::ADD1C 16): no tile has a use for it
+  :functions (ISA.AGC::NEG16 16): no tile has a use for it
+  :functions (ISA.AGC::CORRECT 16): no tile has a use for it
+  :beside (ISA.AGC:AGC-EXT): no tile has a use for it
+  :rewrites (ISA.AGC::AGC-WR ISA.AGC:AGC-READ 16 19): no tile has a use for it
+another field in :assume: 8 tiles
+  :assume ISA.CDC16::WW: no instruction has that field
+another field to hold in :assume: 8 tiles
+  :assume ISA.CDC16::W: no instruction with that field has ISA.CDC16::WJ
+another register: no tiles
+  :registers (:A ISA.AGC::L): no tile reads or writes it
+  :functions (ISA.AGC:AGC-READ 16): no tile has a use for it
+  :functions (ISA.AGC::ADD1C 16): no tile has a use for it
+  :functions (ISA.AGC::NEG16 16): no tile has a use for it
+  :functions (ISA.AGC::CORRECT 16): no tile has a use for it
+  :beside (ISA.AGC:AGC-MCT): no tile has a use for it
+  :beside (ISA.AGC:AGC-EXT): no tile has a use for it
+  :rewrites (ISA.AGC:AGC-WRITE ISA.AGC:AGC-READ 16 19): no tile has a use for it
+[exit 0]

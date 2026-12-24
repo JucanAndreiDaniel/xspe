@@ -8,4 +8,8 @@ tiles: ca cs ad mask msu su
 6 covered; 96/96 runs agree; not covered:
 CA 20 covered: NIL; CA 24 covered: T
 program: [9 MCT] (cs 100) (ad 101) (mask 102) (extend) (su 103), words 40100 60101 70102 00006 60103; 64/64 runs agree
+agc-read gives 16 bits, declared 16
+add1c gives 16 bits, declared 16
+neg16 gives 16 bits, declared 16
+correct gives 15 bits, declared 16
 [exit 0]

@@ -1,0 +1,34 @@
+;; DEFINE-FIXED-HOST (src/isel/host-acc.lisp) says what is wrong in a declaration: the three hosts whose
+;; declarations have every kind of line, as they are, then each with one slip.
+(in-package :isel)
+
+(defun slip-with (spec key value)
+  "SPEC with VALUE for KEY"
+  (loop for (k v) on spec by #'cddr append (list k (if (eq k key) value v))))
+
+(defun slip-key (spec key new)
+  "SPEC with NEW for the name KEY"
+  (loop for (k v) on spec by #'cddr append (list (if (eq k key) new k) v)))
+
+(defun slip-line (spec key from to)
+  "SPEC with TO for FROM in KEY's lines"
+  (slip-with spec key (subst to from (getf spec key))))
+
+(let ((*print-pretty* nil) (agc *agc-fixed-host*) (ceva *ceva-fixed-host*) (c16 *c16-fixed-host*))
+  (flet ((say (what spec isa)
+           (let ((faults (fixed-host-faults spec)))
+             (multiple-value-bind (tiles more) (if faults (values nil nil) (fixed-host-made spec isa))
+               (format t "~A: ~:[no tiles~;~:*~D tiles~]~%~{  ~A~%~}" what (and tiles (length tiles))
+                       (append faults more))))))
+    (say "agc" agc 'isa.agc:agc)
+    (say "ceva" ceva 'isa.ceva::ceva)
+    (say "c16" c16 'isa.cdc16::cdc1700)
+    (say ":costs for :cost" (slip-key agc :cost :costs) 'isa.agc:agc)
+    (say ":hold for :holds" (slip-key ceva :holds :hold) 'isa.ceva::ceva)
+    (say "another flag in :holds" (slip-line ceva :holds 'isa.ceva::sata 'isa.ceva::satb) 'isa.ceva::ceva)
+    (say "another function in :beside" (slip-line agc :beside 'isa.agc:agc-ext 'isa.agc:agc-inhint) 'isa.agc:agc)
+    (say "another function in :functions" (slip-line agc :functions 'isa.agc::add1c 'isa.agc::add2c) 'isa.agc:agc)
+    (say "another function in :rewrites" (slip-line agc :rewrites 'isa.agc:agc-write 'isa.agc::agc-wr) 'isa.agc:agc)
+    (say "another field in :assume" (slip-line c16 :assume 'isa.cdc16::w 'isa.cdc16::ww) 'isa.cdc16::cdc1700)
+    (say "another field to hold in :assume" (slip-line c16 :assume 'isa.cdc16::wi 'isa.cdc16::wj) 'isa.cdc16::cdc1700)
+    (say "another register" (slip-line agc :registers 'isa.agc::a 'isa.agc::l) 'isa.agc:agc)))
