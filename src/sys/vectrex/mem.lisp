@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Vectrex memory map, MOS 6522 VIA -> DAC/integrator & AY-3-8912 PSG bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.vectrex)
 
@@ -53,48 +52,11 @@
         (t (setq *beam-blank* (if (logbitp 7 (via-sr *via*)) 1 0))))))
   nil)
 
-(defun vec-peek8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x8000) (mem-read 8 (+ +cart+ addr)))
-    ((and (>= addr #xC800) (< addr #xD000))
-     (mem-read 8 (+ +ram+ (logand addr #x03FF))))
-    ((>= addr #xE000)
-     (mem-read 8 (+ +bios+ (- addr #xE000))))
-    (t #xFF)))
-
-(defun vec-bus-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x8000) (mem-read 8 (+ +cart+ addr)))
-    ((and (>= addr #xC800) (< addr #xD000))
-     (mem-read 8 (+ +ram+ (logand addr #x03FF))))
-    ((and (>= addr #xD000) (< addr #xD800))
-     (let ((v (via-read *via* (logand addr #x0F))))
-       (declare (type u8 v))
-       (vec-update-irq)
-       v))
-    ((>= addr #xE000)
-     (mem-read 8 (+ +bios+ (- addr #xE000))))
-    (t #xFF)))
-
-(defun vec-bus-write8 (addr val)
-  (declare (type u16 addr) (type u8 val))
-  (cond
-    ((and (>= addr #xC800) (< addr #xD000))
-     (mem-write 8 (+ +ram+ (logand addr #x03FF)) val))
-    ((and (>= addr #xD000) (< addr #xD800))
-     (via-write *via* (logand addr #x0F) val)
-     (vec-via-sync)
-     (vec-update-irq))
-    (t nil))
-  nil)
-
-(defun isa.m6809:m6809-bus-read8 (a)
-  (declare (type u32 a))
-  (vec-bus-read8 (logand a #xFFFF)))
-
-(defun isa.m6809:m6809-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (vec-bus-write8 (logand a #xFFFF) v)
-  nil)
+;; 6809 space. The 6522 answers in 16 bytes, again and again; reading or writing it moves the interrupt
+;; line, a write also reaches the DAC, the beam and the PSG
+(defbusmap vec-bus (:bits 16 :sizes (8) :open #xFF :peek ((8 vec-peek8)) :for ((isa.m6809::m6809-bus)))
+  (cart #x0000 #x8000 :rom +cart+)
+  (ram  #xC800 #x0800 :ram +ram+ :mirror #x400)
+  (via  #xD000 #x0800 :mirror #x10 :read (via-read *via* off) :write (via-write *via* off v)
+                      :after-write (vec-via-sync) :after (vec-update-irq))
+  (bios #xE000 #x2000 :rom +bios+))
