@@ -127,6 +127,45 @@
       (declare (type s32 rc))
       (say 0 "prg rc " (udec rc) " entry " (hex *prg-entry* 6)
            " reloc " (hex (st-ram-read32 #x010104) 6)
-           " bp_tbase " (hex (st-ram-read32 #x010008) 6)))))
+           " bp_tbase " (hex (st-ram-read32 #x010008) 6))))
+  (test-st-sound))
+
+;; 7. The YM2149 through the CPU's bus: a square of 2048 cycles, its period counted in the frames that the host gets, the
+;; same after a save and a load of the state in the middle of it, and silence at volume 0 (soundcatch.lisp keeps the frames)
+(defun caught-frames (n)
+  "the frames of N CPU cycles from an empty block on, as the bits of their left side"
+  (sound-frames-restart)
+  (setq lib::*got* nil)
+  (dotimes (i (floor n 64)) (st-cycles 64))
+  (mapcar #'car (reverse lib::*got*)))
+
+(defun heard (frames) (if (find-if-not #'zerop frames) 1 0))
+
+(defun test-st-sound ()
+  (st-power-on 1)
+  (say 0 "ym port a " (hex (progn (m68k-bus-write8 #xFF8800 14) (st-read8 #xFF8800)) 2))
+  (loop for (r v) in '((0 #x20) (1 0) (7 #x3E) (8 #x0F))   ; 32 x 64 cycles a period, 3.9 kHz; tone A alone, volume 15
+        do (m68k-bus-write8 #xFF8800 r)
+           (m68k-bus-write8 #xFF8802 v))
+  (let* ((frames (caught-frames 100032))
+         (rises (lib::sound-rises frames (lambda (bits) (logbitp 31 bits))))     ; from below 0
+         (periods (- (length rises) 1))
+         (span (- (car (last rises)) (first rises)))
+         (want (floor (* periods 2048 48000) 8021247)))
+    (format t "ym: ~D periods in ~D frames of ~D, the clock gives ~D: ~A~%"
+            periods span (length frames) want (if (<= (abs (- span want)) 1) "right" "wrong")))
+  (let* ((saved (lib::sound-state-save
+                 '(sys.st::*sound-phase* sys.st::*psg-clocks* dev.audio.ay8910:*ay-regs* dev.audio.ay8910::*ay-cnt*
+                   dev.audio.ay8910::*ay-out* dev.audio.ay8910::*ay-noise-cnt* dev.audio.ay8910::*ay-noise-out*
+                   dev.audio.ay8910::*ay-noise-lfsr* dev.audio.ay8910::*ay-env-cnt* dev.audio.ay8910::*ay-env-step*
+                   dev.audio.ay8910::*ay-env-holding*)))
+         (on (caught-frames 50048)))
+    (dev.audio.ay8910:ay-reset)
+    (lib::sound-state-load saved)
+    (let ((again (caught-frames 50048)))
+      (format t "ym: after the load heard ~D, the same ~A~%" (heard again) (if (equal on again) "yes" "no"))))
+  (m68k-bus-write8 #xFF8800 8)
+  (m68k-bus-write8 #xFF8802 0)
+  (format t "ym: volume 0 heard ~D~%" (heard (caught-frames 50048))))
 
 #+ctil (test-st-dev)

@@ -21,6 +21,7 @@
   (declare (type u32 n))
   (setq *cycles* (wrap 64 (+ *cycles* n)))
   (mfp-tick n)
+  (st-audio-advance n)
   (let ((lc (+ *line-cycle* n)))
     (declare (type u32 lc))
     (loop while (>= lc +cycles-per-line+) do

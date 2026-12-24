@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Atari ST machine (src/sys/st), in a build of it (XSPE_MACHINE=st):
 # - st_dev: 24-bit bus map & Bus Error exception, Shifter low/med/high planar video & palette,
-#   MC68901 MFP timers & vectored IRQs, YM2149 PSG stubs, and GEMDOS .PRG relocation;
+#   MC68901 MFP timers & vectored IRQs, the YM2149's tone through the bus and its state, and GEMDOS .PRG relocation;
 # - st_low / lower_st_low: boots a real 68000 GEMDOS .PRG with relocation fixups, draws
 #   4-plane pixels, runs MFP Timer B raster-split + VBlank IRQ handlers for 2 frames;
 # - st_kit: runs a generated .prg file through the st binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE STREQUAL "st")
     set(st_t ${CMAKE_CURRENT_LIST_DIR})
-    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_ST})
-    xspe_eval_test(st_dev ${st_lisp} ${st_t}/dev.lisp)
+    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_AY8910} ${XSPE_ST})
+    # with the kit's main.lisp, whose DEFINE-STATE the sound's test saves and loads by
+    xspe_eval_test(st_dev ${st_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/sys/st/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/st/main.lisp
+        ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${st_t}/dev.lisp)
     xspe_eval_test(st_low ${st_lisp} ${st_t}/low.lisp ${st_t}/run.lisp)
     xspe_lower_test(st_low ${st_lisp} ${st_t}/low.lisp)
 endif()

@@ -1,7 +1,7 @@
-;;;; ym2149.lisp - YM2149 Programmable Sound Generator and MC6850 ACIA stubs.
+;;;; ym2149.lisp - the YM2149's two places on the bus and MC6850 ACIA stubs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; YM2149 PSG ($FF8800-$FF88FF, decoded by address bits 1..0):
+;;;; YM2149 PSG ($FF8800-$FF88FF, decoded by address bits 1..0; the chip is src/dev/audio/ay8910):
 ;;;;   offset 0 write: select register (0..15)
 ;;;;   offset 0 read:  read selected register
 ;;;;   offset 2 write: write selected register
@@ -14,32 +14,31 @@
 
 (in-package :sys.st)
 
-(declaim (type u8 *ym-sel* *acia-kbd-ctrl* *acia-midi-ctrl*)
-         (type (simple-array u8 (16)) *ym-regs*))
+(declaim (type u8 *acia-kbd-ctrl* *acia-midi-ctrl*))
 
-(defparameter *ym-sel* 0)
-(defparameter *ym-regs* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *acia-kbd-ctrl* 0)
 (defparameter *acia-midi-ctrl* 0)
 
 (defun ym-power-on ()
-  (setq *ym-sel* 0 *acia-kbd-ctrl* 0 *acia-midi-ctrl* 0)
-  (dotimes (i 16) (setf (aref *ym-regs* i) 0))
-  ;; Port A defaults: floppy drive select lines deselected (bits 2..0 = 111)
-  (setf (aref *ym-regs* 14) #x07)
+  (setq *acia-kbd-ctrl* 0 *acia-midi-ctrl* 0)
+  (st-audio-power-on)
+  ;; Port A's latch: floppy drive select lines deselected (bits 2..0 = 111)
+  (ay-write-addr 14)
+  (ay-write-data #x07)
+  (ay-write-addr 0)
   nil)
 
 (defun ym-read8 (off)
   (declare (type u8 off))
   (if (= (logand off 2) 0)
-      (aref *ym-regs* *ym-sel*)
+      (ay-read-data)
       #xFF))
 
 (defun ym-write8 (off v)
   (declare (type u8 off v))
   (if (= (logand off 2) 0)
-      (setq *ym-sel* (logand v #x0F))
-      (setf (aref *ym-regs* *ym-sel*) v))
+      (ay-write-addr v)
+      (ay-write-data v))
   nil)
 
 (defun acia-read8 (off)

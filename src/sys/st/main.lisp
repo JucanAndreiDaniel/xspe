@@ -19,7 +19,9 @@
   (:number "--ram" *opt-ram* "KIB" "ST RAM size in KiB: 512, 1024, 2048 or 4096 (default 1024)")
   (:path "--tos" *opt-tos* "FILE" "optional 192 KiB or 256 KiB TOS ROM image"))
 
-(define-state :packages (:sys.st))
+;; Version 1 has the YM2149's state where the states before it have its registers alone
+(define-state :packages (:dev.audio.ay8910 :sys.st) :variables (*state-version*))
+(define-state-version 1)
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

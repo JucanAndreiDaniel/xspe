@@ -1,8 +1,8 @@
-;;;; package.lisp - the SYS.ST package: MC68000, ST Shifter, MC68901 MFP, YM2149 PSG, GEMDOS PRG loader.
+;;;; package.lisp - the SYS.ST package: MC68000, ST Shifter, MC68901 MFP, YM2149 PSG's sound, GEMDOS PRG loader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.st
-  (:use :cl :core :lib :isa.m68k)
+  (:use :cl :core :lib :isa.m68k :dev.audio.ay8910)
   (:export
     ;; CPU, clocks and run state (sched.lisp, loop.lisp)
     #:*cpu* #:*cycles* #:*insns* #:*frames* #:*st-stop* #:*frame-limit* #:*insn-limit*
@@ -15,7 +15,9 @@
     #:*vid-base* #:*vid-mode* #:*vid-sync* #:*vid-palette*
     #:shifter-read8 #:shifter-write8 #:shifter-read16 #:shifter-write16 #:shifter-rgb
     #:mfp-read8 #:mfp-write8 #:mfp-timer-b-pulse #:*mfp-regs*
-    #:ym-read8 #:ym-write8 #:*ym-regs* #:*ym-sel*
+    #:ym-read8 #:ym-write8
+    ;; sound (audio.lisp)
+    #:*audio-on* #:*audio-samples* #:*audio-nonzero*
     #:st-read8 #:st-read16 #:st-write8 #:st-write16 #:st-peek8 #:st-peek16
     ;; loaders (prg.lisp)
     #:prg-load #:prg-load-bytes #:tos-load #:tos-load-bytes

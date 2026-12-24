@@ -4,7 +4,7 @@
 Motorola 68000 at 8.021 MHz (`src/isa/m68k`, model `m68000` with `XSPE_M68K_BUS`), 512 KiB–4 MiB
 ST RAM, optional TOS ROM (`$FC0000` / `$E00000` with `$000000-$000007` reset-vector overlay),
 unmapped-address 68000 Bus Errors, ST Shifter planar video (low/medium/high resolutions),
-MC68901 MFP timers and vectored IRQs, YM2149 PSG and MC6850 ACIA stubs, and a GEMDOS `.PRG`/`.TOS`
+MC68901 MFP timers and vectored IRQs, the YM2149 PSG, MC6850 ACIA stubs, and a GEMDOS `.PRG`/`.TOS`
 executable loader with relocation fixups.
 
 ## Layout
@@ -15,9 +15,10 @@ executable loader with relocation fixups.
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.st` package and exports |
 | `sched.lisp` | PAL 8.021 MHz timing (512 cycles/line, 313 lines/frame) and guest memory layout |
+| `audio.lisp` | The YM2149 on a quarter of the CPU's clock, its samples to the host at 48 kHz |
 | `shifter.lisp` | ST Shifter (`$FF8200-$FF8263`): video base, 16-entry 9-bit palette, 320x200x16 / 640x200x4 / 640x400 mono renderer |
 | `mfp.lisp` | MC68901 MFP (`$FFFA01-$FFFA2F`): Timers A–D (delay and Timer B HBlank event-count), vectored IPL 6 IRQs |
-| `ym2149.lisp` | YM2149 PSG (`$FF8800-$FF88FF`) and MC6850 keyboard/MIDI ACIA (`$FFFC00-$FFFC07`) stubs |
+| `ym2149.lisp` | YM2149 PSG's two places (`$FF8800-$FF88FF`) and MC6850 keyboard/MIDI ACIA (`$FFFC00-$FFFC07`) stubs |
 | `mem.lisp` | 24-bit ST memory map, Bus Error generation on unmapped/ROM writes, cycle clock, and `m68k-bus` hooks |
 | `prg.lisp` | GEMDOS `.PRG`/`.TOS` loader (basepage + relocation table) and optional `--tos` ROM loader |
 | `present.lisp`, `show.lisp` | 640x400 picture hashing and presenter hook |
@@ -35,6 +36,10 @@ executable loader with relocation fixups.
 - **MC68901 MFP and interrupts:** Timers A–D with 2.4576 MHz delay prescalers, Timer B event-count
   mode clocked by active scanlines (for raster splits), IPR/ISR/IMR/IER/VR priority and software/auto
   EOI handling at IPL 6 via `m68k-bus-iack`, plus VBlank (IPL 4) and HBlank (IPL 2) autovectors.
+- **YM2149 (`src/dev/audio/ay8910`, `$FF8800-$FF88FF`):** three tone channels, noise and envelope at 2.005 MHz, heard
+  at 48 kHz; registers read back, ports A and B are latches (port A holds the drive select lines; no drive reads them
+  yet). Not verified: the YM2149's 32-step envelope and its volume curve (the description is the AY-3-8910's). The
+  STE's DMA sound is not there.
 - **GEMDOS `.PRG`/`.TOS` loader:** Parses the 28-byte `$601A` header, populates the 256-byte basepage
   at `$010000`, loads TEXT+DATA at `$010100`, zeroes BSS, and applies relocation fixups.
 
