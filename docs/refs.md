@@ -142,8 +142,8 @@
   * [Android arm64 HLE (src/os/android, src/sys/android/arm64)](#android-arm64-hle-srcosandroid-srcsysandroidarm64)
 * [The archives of the GUI (tools/dist)](#the-archives-of-the-gui-toolsdist)
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
-* [Where state goes (tools/state)](#where-state-goes-toolsstate)
 * [Unix and POSIX systems (src/os/unix, src/os/linux, src/os/freebsd)](#unix-and-posix-systems-srcosunix-srcoslinux-srcosfreebsd)
+* [Where state goes (tools/state)](#where-state-goes-toolsstate)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
