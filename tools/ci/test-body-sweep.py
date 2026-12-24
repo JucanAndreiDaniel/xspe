@@ -125,6 +125,21 @@ CASES += [
     ('that variable as it is', model, model_new, ['--fixed', '*model*'], 0, [' 0 differ', '(--fixed)', 'PASS']),
     ('a table with another number', OLD, NEW.replace("'(0 4 8 12)", "'(0 4 8 13)"), [], 1, ['differ', 'MAC']),
 ]
+# a vector outside the state that an instruction changes and reads
+LINES = """(defparameter *lines* (make-array 8 :element-type 'u8 :initial-element 0))
+(declaim (type (simple-array u8 (8)) *lines*))
+(definsn toy out "0101 a:3 b:3 ......"
+  (setf (toy-flag cpu) (aref *lines* b) (aref *lines* a) (logand 255 (aref (toy-regs cpu) b))))
+"""
+LINES_NEW = LINES.replace('(toy-regs cpu) b', '(toy-regs cpu) (logand b 7)')
+CASES += [
+    ('a vector that is set', OLD + LINES, NEW + LINES_NEW, [], 1, ['NO PASS: *LINES* is set', 'NO PASS: the instructions change *LINES*', 'FAIL']),
+    ('that vector as it is', OLD + LINES, NEW + LINES_NEW, ['--fixed', '*lines*'], 1, ['NO PASS: the instructions change *LINES*', 'FAIL']),
+    ('that vector drawn', OLD + LINES, NEW + LINES_NEW, ['--drawn', '*lines*'], 0, [' 0 differ', '*LINES*: drawn', "given: --drawn '*lines*'", 'PASS']),
+    ('another element of it', OLD + LINES, NEW + LINES_NEW.replace('*lines* a)', '*lines* (logxor a 1))'), ['--drawn', '*lines*'], 1, ['differ', 'OUT', '*LINES*']),
+    ('a number drawn', model, model_new, ['--drawn', '*model*:8'], 0, [' 0 differ', '*MODEL*: drawn', 'PASS']),
+    ('a number of no size drawn', model, model_new, ['--drawn', '*model*'], 2, ['say the bits, *MODEL*:16']),
+]
 rare = OLD.replace('(toy-put cpu n (aref (toy-regs cpu) b))', '(if (= (* (aref (toy-regs cpu) b) 3) #x1FFFFFFF7) (toy-put cpu n 5) (toy-put cpu n 6))')
 rare_new = NEW.replace('(toy-put cpu n (aref (toy-regs cpu) b))', '(if (= (* 3 (aref (toy-regs cpu) b)) #x1FFFFFFF7) (toy-put cpu n 5) (toy-put cpu n 6))')
 CASES += [

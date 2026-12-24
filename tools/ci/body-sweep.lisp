@@ -243,8 +243,24 @@
             (format t "other ~A~%" name)))))
   (setq *slots* (nreverse *slots*)))
 
+(defparameter *drawn* nil "((name bits) ...): the global variables that belong to the state; BITS nil: what the array's elements have")
+(defun read-drawn ()
+  "*SLOTS* with the variables of *DRAWN* that the code names"
+  (dolist (d *drawn*)
+    (let ((x (find (first d) *globals* :key #'symbol-name :test #'string-equal)))
+      (when x
+        (let* ((v (symbol-value x)) (array (and (arrayp v) t)))
+          (multiple-value-bind (w sg) (type-width (or (second d) (and array (array-element-type v))))
+            (unless (and w (if array (vectorp v) (integerp v)))
+              (error "body-sweep: --drawn ~A: say the bits, ~A:16; only a number and a vector of numbers can be drawn" x x))
+            (setq *slots* (append *slots* (list (list x x w array sg))))
+            (format t "drawn ~A~%" x)))))))
+
 (defun named-p (s) (or (gethash (symbol-name (first s)) *names*) (gethash (symbol-name (second s)) *names*)))
-(defun get-slot (cpu s) (funcall (symbol-function (second s)) cpu))
+(defun drawn-p (s) (eq (first s) (second s)))
+(defun getter (s) (if (drawn-p s) (lambda (cpu) (declare (ignore cpu)) (symbol-value (first s))) (symbol-function (second s))))
+(defun setter (s) (if (drawn-p s) (lambda (v cpu) (declare (ignore cpu)) (setf (symbol-value (first s)) v)) (fdefinition (list 'setf (second s)))))
+(defun get-slot (cpu s) (funcall (getter s) cpu))
 (defun typed (s v) (let ((v (ldb (byte (third s) 0) v))) (if (fifth s) (signed (third s) v) v)))
 (defun mix (h x)
   "the number H with X after it, 64 bits of X at a time, each through splitmix64's last steps: a bit's difference
@@ -300,7 +316,9 @@
   (dolist (a args) (setq *events* (mix *events* (if (integerp a) a (text-hash a))))))
 (defun loaded (n a)
   (event 'load n a)
-  (ldb (byte n 0) (logxor (mix (mix 11 *salt*) a) (ash (mix (mix 5 *salt*) a) 64))))
+  (case (ldb (byte 4 9) (mix (mix 7 *salt*) a))         ; five of sixteen are the edges themselves
+    (0 0) (1 (1- (ash 1 n))) (2 (ash 1 (1- n))) (3 1) (4 (1- (ash 1 (1- n))))
+    (t (ldb (byte n 0) (logxor (mix (mix 11 *salt*) a) (ash (mix (mix 5 *salt*) a) 64))))))
 
 (defun state-hash ()
   "a number of all that the instruction may have changed, and of its accesses"
@@ -308,6 +326,12 @@
     (loop for a in *arrays* for g in *getters*
           do (if a (dotimes (i (length a)) (setq h (mix h (aref a i)))) (setq h (mix h (funcall g *cpu*)))))
     h))
+(defun global-hashes ()
+  "a number of each variable that no state varies"
+  (loop for g in *globals* unless (find g *slots* :key #'first) collect (cons g (text-hash (symbol-value g)))))
+(defun tell-moved (before)
+  "the variables that the instructions changed since BEFORE: what a later case reads there an earlier one left"
+  (loop for (g . h) in before for (nil . now) in (global-hashes) do (unless (= h now) (format t "moved ~A~%" g))))
 (defun rest-hash ()
   "a number of the arrays that no state changes: the code does not name them"
   (let ((h 9))
@@ -524,6 +548,7 @@
   (scope isa)
   (dolist (n names) (reach (function-of isa n)))
   (read-slots (isa-state (find-isa isa)))
+  (read-drawn)
   (maphash (lambda (f b)
              ;; a slot's own accessor stays as it is
              (when (and (consp b) (not (find f *slots* :key #'second)))
@@ -537,8 +562,8 @@
     (dolist (s *slots*) (when (and (fourth s) (named-p s) (not (member s *varied*))) (format t "unvaried ~A~%" (first s)))))
   (setq *cpu* (funcall (symbol-function (intern (format nil "MAKE-~A" *type*) (symbol-package *type*)))))
   (setq *arrays* (mapcar (lambda (s) (and (fourth s) (get-slot *cpu* s))) *varied*)
-        *getters* (mapcar (lambda (s) (symbol-function (second s))) *varied*)
-        *setters* (mapcar (lambda (s) (fdefinition (list 'setf (second s)))) *varied*)
+        *getters* (mapcar #'getter *varied*)
+        *setters* (mapcar #'setter *varied*)
         *coordinates* (coordinates))
   (dolist (s *slots*)
     (unless (member s *varied*) (let ((a (get-slot *cpu* s))) (dotimes (i (length a)) (setf (aref a i) (typed s (* (+ i 3) 11400714819323198485)))))))
@@ -549,14 +574,15 @@
   (format t "varied~{ ~A~}~%" (mapcar #'first *varied*))
   (format t "numbers~{ ~D~}~%" (coerce *number-table* 'list))
   (format t "pattern~{ ~A~}~%" (mapcar #'first (remove-if (lambda (s) (member s *varied*)) *slots*)))
-  (dolist (g *globals*) (format t "global ~A ~X~%" g (text-hash (symbol-value g))))
+  (loop for (g . h) in (global-hashes) do (format t "global ~A ~X~%" g h))
   (dolist (u *undefined*) (format t "undefined ~A~%" u))
   (clear-probes))
 
 (defun find-cases (isa names count efforts seed0)
   (prepare isa names)
-  (let ((h (rest-hash)))
+  (let ((h (rest-hash)) (globals (global-hashes)))
     (dolist (n names) (sweep isa n count efforts seed0))
+    (tell-moved globals)
     (format t "rest ~A~%" (if (= h (rest-hash)) "same" "changed"))))
 
 (defun each-case (isa cases f)
@@ -567,8 +593,9 @@
 (defun replay (isa names numbers slots cases)
   "each of CASES, (name word seed changes): its line again"
   (prepare isa names numbers slots)
-  (let ((h (rest-hash)))
+  (let ((h (rest-hash)) (globals (global-hashes)))
     (each-case isa cases #'told-run)
+    (tell-moved globals)
     (format t "rest ~A~%" (if (= h (rest-hash)) "same" "changed"))))
 (defun show-cases (isa names numbers slots cases)
   (prepare isa names numbers slots)

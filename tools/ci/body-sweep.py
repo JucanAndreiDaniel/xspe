@@ -15,7 +15,7 @@ ISA is the CMake list of its files, XSPE_<ISA> of src/files.cmake; --machine, wh
 Which states: every number of the state's structure, and each element of the arrays that the code names, is at random, or
 small, or a number that the code compares with, or the end of a power of two, or two halves made so; the instruction's
 fields take every value of all together up to 10 bits, else each its own values in turn. Guest memory holds a number made
-of the address and the state's own number.
+of the address and the state's own number, and at five addresses of sixteen 0, 1, all ones, the sign alone or all but it.
 
 What was compared with what: each comparison in the code (<, =, MIN, the bounds in SATURATE, a CASE's keys ...) is found
 by reading it, macros expanded, and its two sides are watched. An order has to be met with a - b = -1, 0 and 1, an
@@ -37,6 +37,9 @@ What a reader of the result has to believe is an option, and the output repeats 
                               does with a larger one is not run
     --never 'GTE-DIVIDE 1'    comparison 1 of this function cannot be met at its edge. Say why where you use it
     --fixed '*model*'         this variable keeps its value
+    --drawn '*lines*'         this variable, a number or a vector of numbers, belongs to the state: drawn for each one, so
+                              that no case reads what another left, and compared after it. '*mode*:8': of 8 bits, which a
+                              number has to say and a vector that does not say its elements' type
 
 In parts, for machines side by side (15 minutes a part at most):
 
@@ -112,13 +115,34 @@ class Side:
         return r.stdout.splitlines()
 
 
+def forms(text, at):
+    """the forms of the list that is open at AT in TEXT, up to its end"""
+    out, start, depth = [], None, 0
+    for m in re.compile(r'"(?:[^"\\]|\\.)*"|#\\.[^\s()]*|\(|\)|[^\s()"]+', re.S).finditer(text, at):
+        if m[0] == ')' and depth == 0:
+            break
+        if depth == 0:
+            start = m.start()
+        depth += {'(': 1, ')': -1}.get(m[0], 0)
+        if depth == 0:
+            out.append(text[start:m.end()])
+    return out
+
+
 def assigned(files):
     """the global variables that a function of FILES sets, or an element of them"""
     out = set()
     for f in files:
         text = re.sub(r';[^\n]*', '', Path(f).read_text(encoding='utf-8'))
-        for m in re.finditer(r'\((?:setf|setq|incf|decf|push|pushnew|pop|replace|fill)\s+(?:\(\w+\s+)?[^\s()]*?(\*[^\s()]+\*)', text):
-            out.add(m.group(1).upper())
+        for m in re.finditer(r'\((setf|setq|psetq|incf|decf|push|pushnew|pop|replace|fill)\s', text):
+            args = forms(text, m.end())
+            places = args[::2] if m[1] in ('setf', 'setq', 'psetq') else args[1:2] if m[1] in ('push', 'pushnew') else args[:1]
+            for p in places:
+                while p.startswith('('):  # the place in the place: an element's array, the number that LDB has bits of
+                    head, *rest = forms(p, 1) or ['']
+                    p = (rest[-1] if head in ('ldb', 'the') else rest[0]) if rest else ''
+                if m := re.fullmatch(r'(?:[^\s()]*:)?(\*[^\s()]+\*)', p):
+                    out.add(m[1].upper())
     return out
 
 
@@ -226,6 +250,7 @@ def main() -> int:
     ap.add_argument('--small', action='append', default=[], metavar='SLOT.I-J=HEX')
     ap.add_argument('--never', action='append', default=[], metavar="'FUNCTION N'")
     ap.add_argument('--fixed', action='append', default=[], metavar='VARIABLE')
+    ap.add_argument('--drawn', action='append', default=[], metavar='VARIABLE[:BITS]')
     ap.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument('--keep', type=Path, help='a folder for the programs and their output')
     ap.add_argument('--lisp', type=Path, nargs='+', help='these files, in the order they load, in place of the ISA\'s')
@@ -310,7 +335,7 @@ def main() -> int:
                 return 2
             print(f'{total} instructions with other code than at {base[:9]}, of {", ".join(sorted(todo))}')
             options = {o: l for o, l in (('with', args.extra), ('stored', args.stored), ('small', args.small), ('skip', args.skip),
-                                         ('never', args.never), ('fixed', args.fixed)) if l}
+                                         ('never', args.never), ('fixed', args.fixed), ('drawn', args.drawn)) if l}
             if args.only:
                 if only[1] > total:
                     print(f'body-sweep: --only {args.only}: {total} instructions make at most {total} parts', file=sys.stderr)
@@ -330,7 +355,11 @@ def main() -> int:
             for w, small in [(w, '') for w in args.stored] + [(w, ' t') for w in args.small]:
                 m = re.fullmatch(r'([^.=]+)(?:\.(\d+)(?:-(\d+))?)?=([0-9A-Fa-f]+)', w) or ap.error(f'--{"small" if small else "stored"} {w}')
                 stored += [f'("{m[1]}" {i} #x{m[4]}{small})' for i in range(int(m[2] or 0), int(m[3] or m[2] or 0) + 1)]
-            setup = f"(setq *with* '({' '.join(extra)}) *stored* '({' '.join(stored)}))\n"
+            drawn = []
+            for w in args.drawn:
+                m = re.fullmatch(r'(\*[^\s:()"]+\*)(?::(\d+))?', w) or ap.error(f"--drawn {w}: '*name*' or '*name*:BITS'")
+                drawn.append(f'("{m[1]}"' + (f' (unsigned-byte {m[2]}))' if m[2] else ' nil)'))
+            setup = f"(setq *with* '({' '.join(extra)}) *stored* '({' '.join(stored)}) *drawn* '({' '.join(drawn)}))\n"
 
             # each side's cases, then the same cases on the other side, instructions shared out
             parts = []
@@ -374,7 +403,7 @@ def main() -> int:
                 differ += [(isa, made[(k, s)], x) for x, y in zip(a, b) if x != y]
                 for line in found[s] + again[t]:
                     word = line.split()
-                    if word[0] in ('undefined', 'unvaried', 'other', 'pattern', 'rest'):
+                    if word[0] in ('undefined', 'unvaried', 'other', 'pattern', 'rest', 'drawn', 'moved'):
                         told[s if line in found[s] else t][word[0]].update(word[1:])
                     elif word[0] == 'left':
                         told[s if line in found[s] else t]['left'].add(f'{word[1]} leaves {word[2]}')
@@ -440,6 +469,11 @@ def main() -> int:
         if 'changed' in told['old']['rest'] | told['new']['rest']:
             print('NO PASS: an array that the code does not name was changed')
             bad += 1
+        for name in sorted(told['old']['moved'] | told['new']['moved']):
+            print(f"NO PASS: the instructions change {name}, so a case reads what an earlier one left: --drawn '{name.lower()}'")
+            bad += 1
+        for name in sorted(told['old']['drawn'] | told['new']['drawn']):
+            print(f'{name}: drawn for each state, and compared after it')
         setters = assigned(new)
         for name in sorted({n for s in sides for n, _ in told[s]['global']}):
             values = {s: {v for n, v in told[s]['global'] if n == name} for s in sides}
