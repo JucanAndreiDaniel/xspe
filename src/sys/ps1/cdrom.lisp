@@ -301,91 +301,25 @@
     (setq *cd-lba* *cd-setloc* *cd-state* state *cd-report-n* 0
           *cd-next-sector* (+ *now* cd-ack-delay (cd-read-period state) (if far (cd-read-period state) 0)))))
 
-(defun cd-command (c)
-  "command C's first response (its acknowledgement time has come)"
-  (declare (type u8 c))
-  (say 3 "cdrom: command " (hex c 2) " params " (udec *cd-pcount*) " " (hex (aref *cd-param* 0) 2) " "
-       (hex (aref *cd-param* 1) 2) " " (hex (aref *cd-param* 2) 2) " at " (udec *now*))
-  (let ((np *cd-pcount*))
-    (setq *cd-pcount* 0)
-    (when (and (= *disc-open* 0) (case c ((1 #xA #xE #xF #x19 #x1C) nil) (t t)))
-      (cd-error #x80)
-      (return-from cd-command nil))
-    ;; [PSXSPX] "Init": it aborts every command, so the responses they still owe go (a Pause's INT2 1.1 M cycles
-    ;; on would come among the next commands' answers); "BUSYSTS flag": a command after Stop's first response drops
-    ;; Stop's second, while Pause's still comes
-    (if (= c #x0A)
-        (when (> *cd-npend* 0)
-          (say 3 "cdrom: Init aborts " (udec *cd-npend*) " pending interrupts, the first INT"
-               (udec (aref *cd-pend-type* 0)) " of command " (hex (aref *cd-pend-cmd* 0) 2))
-          (setq *cd-npend* 0))
-        (when (> (cd-drop 2 #x08) 0)
-          (say 3 "cdrom: command " (hex c 2) " drops Stop's INT2")))
-    (case c
-      (#x01 (cd-int-stat 3 0) (setq *cd-shell* 0))                        ; GetStat
-      (#x02 (setq *cd-setloc* (+ (* (+ (* (from-bcd (aref *cd-param* 0)) 60) (from-bcd (aref *cd-param* 1))) 75)
-                                 (from-bcd (aref *cd-param* 2)))
-                  *cd-setloc-new* 1)
-            (cd-int-stat 3 0))
-      (#x03 (when (and (= np 1) (/= (aref *cd-param* 0) 0))               ; Play (track)
-              (setq *cd-setloc* (disc-track-start (from-bcd (aref *cd-param* 0)))))
-            (cd-int-stat 3 0)
-            (cd-start-read 4))
-      ((#x04 #x05) (cd-int-stat 3 0))                                     ; Forward, Backward
-      ((#x06 #x1B) (cd-int-stat 3 0)                                      ; ReadN, ReadS
-       (setq *cd-motor* 1)
-       (cond ((= *cd-setloc-new* 1) (cd-start-read 1))
-             ((or (= *cd-state* 1) (= *cd-state* 2)) nil)
-             (t (setq *cd-setloc* (if (> *cd-lba* 0) (- *cd-lba* 1) 0)) (cd-start-read 1))))
-      (#x07 (setq *cd-motor* 1) (cd-int-stat 3 0) (cd-int-stat 2 cd-ack-delay)) ; MotorOn
-      (#x08 (cd-int-stat 3 0)                                             ; Stop
-            (setq *cd-state* 0 *cd-next-sector* ev-never *cd-motor* 0)
-            (cd-int-stat 2 (if (logbitp 7 *cd-mode*) 25845878 13863626)))
-      (#x09 (cd-int-stat 3 0)                                             ; Pause
-            (let ((was (/= *cd-state* 0)))
-              (setq *cd-state* 0 *cd-next-sector* ev-never)
-              ;; [PSXSPX] "Response Timings", Second Response: the averages measured on a console
-              (cd-int-stat 2 (if was (if (logbitp 7 *cd-mode*) #x10BD93 #x21181C) #x1DF2))))
-      (#x0A (setq *cd-mode* #x20 *cd-state* 0 *cd-next-sector* ev-never *cd-motor* 1)    ; Init
-            (cd-int-stat 3 0) (cd-int-stat 2 cd-init-delay))
-      (#x0B (setq *cd-mute* 1) (cd-int-stat 3 0))
-      (#x0C (setq *cd-mute* 0) (cd-int-stat 3 0))
-      (#x0D (setq *cd-filter-file* (aref *cd-param* 0) *cd-filter-chan* (aref *cd-param* 1))
-            (cd-int-stat 3 0))
-      (#x0E (setq *cd-mode* (aref *cd-param* 0)) (cd-int-stat 3 0))
-      (#x0F (let ((s (cd-queue 3 0)))                                     ; Getparam
-              (cd-push s (cd-stat)) (cd-push s *cd-mode*) (cd-push s 0)
-              (cd-push s *cd-filter-file*) (cd-push s *cd-filter-chan*)))
-      (#x10 (let ((s (cd-queue 3 0)) (h *cd-ready*))                ; GetlocL: header, subheader
-              (dotimes (k 8) (cd-push s (mem-read 8 (+ h 12 k))))))
-      (#x11 (let* ((s (cd-queue 3 0)) (lba *cd-lba*) (tr (cd-track-at lba))   ; GetlocP
-                   (rel (if (>= lba (disc-track-start tr)) (- lba (disc-track-start tr)) 0)))
-              (cd-push s (bcd tr)) (cd-push s 1)
-              (cd-push s (bcd (floor rel 4500))) (cd-push s (bcd (mod (floor rel 75) 60))) (cd-push s (bcd (mod rel 75)))
-              (cd-push s (bcd (floor lba 4500))) (cd-push s (bcd (mod (floor lba 75) 60))) (cd-push s (bcd (mod lba 75)))))
-      (#x12 (cd-int-stat 3 0) (cd-int-stat 2 cd-ack-delay))               ; SetSession
-      (#x13 (let ((s (cd-queue 3 0)))                                     ; GetTN
-              (cd-push s (cd-stat)) (cd-push s 1) (cd-push s (bcd *disc-tracks*))))
-      (#x14 (let* ((s (cd-queue 3 0)) (tr (from-bcd (aref *cd-param* 0)))  ; GetTD
-                   (lba (if (or (= tr 0) (> tr *disc-tracks*)) (disc-end-lba) (disc-track-start tr))))
-              (cd-push s (cd-stat)) (cd-push s (bcd (floor lba 4500))) (cd-push s (bcd (mod (floor lba 75) 60)))))
-      ;; the head stays on Setloc's sector, so a read after the seek starts there ([PSXSPX] "Seek Commands"), not at
-      ;; the sector before it as after a paused read
-      ((#x15 #x16) (cd-int-stat 3 0)                                      ; SeekL, SeekP
-       (setq *cd-lba* *cd-setloc* *cd-state* 0 *cd-next-sector* ev-never)
-       (cd-int-stat 2 (if (= c #x15) (cd-read-period 1) (cd-period))))
-      (#x19 (let ((s (cd-queue 3 0)))                                     ; Test
-              (case (aref *cd-param* 0)
-                (#x20 (cd-push s #x94) (cd-push s #x09) (cd-push s #x19) (cd-push s #xC0))
-                (t (cd-push s (cd-stat))))))
-      (#x1A (cd-int-stat 3 0)                                             ; GetID: Licensed:Mode2
-            (let ((s (cd-queue 2 cd-ack-delay)))
-              (cd-push s 2) (cd-push s 0) (cd-push s #x20) (cd-push s 0)
-              (cd-push s 83) (cd-push s 67) (cd-push s 69) (cd-push s (cd-region-letter))))
-      (#x1C (cd-int-stat 3 0) (setq *cd-state* 0 *cd-next-sector* ev-never *cd-mode* 0))  ; Reset
-      (#x1E (cd-int-stat 3 0) (cd-int-stat 2 cd-init-delay))              ; ReadTOC
-      (t (cd-error #x40))))
+;; [PSXSPX] "BUSYSTS flag": a command after Stop's first response drops Stop's second, while Pause's still comes
+(defun cd-overtake ()
+  "a command is taken: what Stop still owes goes"
+  (when (> (cd-drop 2 #x08) 0)
+    (say 3 "cdrom: command " (hex *cd-cmd* 2) " drops Stop's INT2"))
   nil)
+
+(defmacro cd-answer (type delay &rest bytes)
+  "interrupt TYPE, DELAY cycles from now, with BYTES"
+  (let ((slot (gensym "SLOT")))
+    `(let ((,slot (cd-queue ,type ,delay))) ,@(mapcar (lambda (b) `(cd-push ,slot ,b)) bytes) nil)))
+
+(defmacro cd-ack (&rest bytes)
+  "the command's first response, INT3 with BYTES"
+  `(progn (cd-overtake) (cd-answer 3 0 ,@bytes)))
+
+(defun cd-minute (n) (declare (type u32 n)) (bcd (floor n 4500)))
+(defun cd-second (n) (declare (type u32 n)) (bcd (mod (floor n 75) 60)))
+(defun cd-frame  (n) (declare (type u32 n)) (bcd (mod n 75)))
 
 (declaim (type u8 *cd-region*))
 (defparameter *cd-region* 0)
@@ -400,6 +334,112 @@
         (when (bytes= (+ b i) "Europe") (setq *cd-region* 69))
         (when (bytes= (+ b i) "America") (setq *cd-region* 65)))))
   *cd-region*)
+
+;;; [PSXSPX] "CDROM Controller Command Summary". Without a disc there are only those that need none, and any other is error 80h
+(defcommands cd
+  :width 8
+  :items ((k) (if (= k 0) *cd-cmd* (aref *cd-param* (- k 1))))
+  :unknown ((if (= *disc-open* 0) (cd-error #x80) (progn (cd-overtake) (cd-error #x40))))
+  :doc "the CD-ROM controller's commands, their parameters after them")
+
+(definsn cd getstat "00000001" (:doc "the status")
+  (cd-ack (cd-stat))
+  (setq *cd-shell* 0))
+(definsn cd setloc "00000010 minute:8 second:8 frame:8" (:doc "where the next read or seek goes") (:when (/= *disc-open* 0))
+  (setq *cd-setloc* (+ (* (+ (* (from-bcd minute) 60) (from-bcd second)) 75) (from-bcd frame)) *cd-setloc-new* 1)
+  (cd-ack (cd-stat)))
+(definsn cd play "00000011 track:8" (:doc "audio, from a track's start if one is given") (:when (/= *disc-open* 0))
+  (when (and (= *cd-pcount* 1) (/= track 0))
+    (setq *cd-setloc* (disc-track-start (from-bcd track))))
+  (cd-ack (cd-stat))
+  (cd-start-read 4))
+(definsn cd forward  "00000100" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)))
+(definsn cd backward "00000101" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)))
+
+(defun cd-read ()
+  "ReadN and ReadS: from Setloc's sector, or on from where the drive is"
+  (cd-ack (cd-stat))
+  (setq *cd-motor* 1)
+  (cond ((= *cd-setloc-new* 1) (cd-start-read 1))
+        ((or (= *cd-state* 1) (= *cd-state* 2)) nil)
+        (t (setq *cd-setloc* (if (> *cd-lba* 0) (- *cd-lba* 1) 0)) (cd-start-read 1)))
+  nil)
+(definsn cd readn "00000110" (:when (/= *disc-open* 0)) (cd-read))
+(definsn cd reads "00011011" (:when (/= *disc-open* 0)) (cd-read))
+
+(definsn cd motoron "00000111" (:when (/= *disc-open* 0))
+  (setq *cd-motor* 1)
+  (cd-ack (cd-stat))
+  (cd-int-stat 2 cd-ack-delay))
+(definsn cd stop "00001000" (:when (/= *disc-open* 0))
+  (cd-ack (cd-stat))
+  (setq *cd-state* 0 *cd-next-sector* ev-never *cd-motor* 0)
+  (cd-int-stat 2 (if (logbitp 7 *cd-mode*) 25845878 13863626)))
+(definsn cd pause "00001001" (:when (/= *disc-open* 0))
+  (cd-ack (cd-stat))
+  (let ((was (/= *cd-state* 0)))
+    (setq *cd-state* 0 *cd-next-sector* ev-never)
+    ;; [PSXSPX] "Response Timings", Second Response: the averages measured on a console
+    (cd-int-stat 2 (if was (if (logbitp 7 *cd-mode*) #x10BD93 #x21181C) #x1DF2))))
+;; [PSXSPX] "Init": it aborts every command, so the responses they still owe go (a Pause's INT2 1.1 M cycles on would come
+;; among the next commands' answers)
+(definsn cd init "00001010"
+  (when (> *cd-npend* 0)
+    (say 3 "cdrom: Init aborts " (udec *cd-npend*) " pending interrupts, the first INT"
+         (udec (aref *cd-pend-type* 0)) " of command " (hex (aref *cd-pend-cmd* 0) 2)))
+  (setq *cd-npend* 0 *cd-mode* #x20 *cd-state* 0 *cd-next-sector* ev-never *cd-motor* 1)
+  (cd-ack (cd-stat))
+  (cd-int-stat 2 cd-init-delay))
+(definsn cd mute   "00001011" (:when (/= *disc-open* 0)) (setq *cd-mute* 1) (cd-ack (cd-stat)))
+(definsn cd demute "00001100" (:when (/= *disc-open* 0)) (setq *cd-mute* 0) (cd-ack (cd-stat)))
+(definsn cd setfilter "00001101 file:8 channel:8" (:when (/= *disc-open* 0))
+  (setq *cd-filter-file* file *cd-filter-chan* channel)
+  (cd-ack (cd-stat)))
+(definsn cd setmode "00001110 mode:8" (setq *cd-mode* mode) (cd-ack (cd-stat)))
+(definsn cd getparam "00001111" (cd-ack (cd-stat) *cd-mode* 0 *cd-filter-file* *cd-filter-chan*))
+(definsn cd getlocl "00010000" (:doc "the last sector's header and subheader") (:when (/= *disc-open* 0))
+  (cd-overtake)
+  (let ((s (cd-queue 3 0)) (h *cd-ready*))
+    (dotimes (k 8) (cd-push s (mem-read 8 (+ h 12 k))))))
+(definsn cd getlocp "00010001" (:doc "the track, the index, the time in the track and on the disc") (:when (/= *disc-open* 0))
+  (let* ((lba *cd-lba*) (track (cd-track-at lba)) (start (disc-track-start track)) (in (if (>= lba start) (- lba start) 0)))
+    (cd-ack (bcd track) 1 (cd-minute in) (cd-second in) (cd-frame in) (cd-minute lba) (cd-second lba) (cd-frame lba))))
+(definsn cd setsession "00010010" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)) (cd-int-stat 2 cd-ack-delay))
+(definsn cd gettn "00010011" (:doc "the first and the last track") (:when (/= *disc-open* 0))
+  (cd-ack (cd-stat) 1 (bcd *disc-tracks*)))
+(definsn cd gettd "00010100 track:8" (:doc "where a track starts; 0, the disc's end") (:when (/= *disc-open* 0))
+  (let* ((tr (from-bcd track)) (lba (if (or (= tr 0) (> tr *disc-tracks*)) (disc-end-lba) (disc-track-start tr))))
+    (cd-ack (cd-stat) (cd-minute lba) (cd-second lba))))
+
+(defun cd-seek (delay)
+  "the head stays on Setloc's sector, so a read after the seek starts there ([PSXSPX] \"Seek Commands\"), not at the sector
+   before it as after a paused read"
+  (declare (type u64 delay))
+  (setq *cd-lba* *cd-setloc* *cd-state* 0 *cd-next-sector* ev-never)
+  (cd-int-stat 2 delay)
+  nil)
+(definsn cd seekl "00010101" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)) (cd-seek (cd-read-period 1)))
+(definsn cd seekp "00010110" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)) (cd-seek (cd-period)))
+(definsn cd test "00011001 function:8" (:doc "20h: the controller's date and version")
+  (if (= function #x20) (cd-ack #x94 #x09 #x19 #xC0) (cd-ack (cd-stat))))
+(definsn cd getid "00011010" (:doc "Licensed:Mode2, and \"SCEx\"") (:when (/= *disc-open* 0))
+  (cd-ack (cd-stat))
+  (cd-answer 2 cd-ack-delay 2 0 #x20 0 83 67 69 (cd-region-letter)))
+(definsn cd reset "00011100"
+  (cd-ack (cd-stat))
+  (setq *cd-state* 0 *cd-next-sector* ev-never *cd-mode* 0))
+(definsn cd readtoc "00011110" (:when (/= *disc-open* 0)) (cd-ack (cd-stat)) (cd-int-stat 2 cd-init-delay))
+
+(define-commands cd :run cd-run)
+
+(defun cd-command (c)
+  "command C's first response (its acknowledgement time has come)"
+  (declare (type u8 c))
+  (say 3 "cdrom: command " (hex c 2) " params " (udec *cd-pcount*) " " (hex (aref *cd-param* 0) 2) " "
+       (hex (aref *cd-param* 1) 2) " " (hex (aref *cd-param* 2) 2) " at " (udec *now*))
+  (cd-run)
+  (setq *cd-pcount* 0)
+  nil)
 
 ;;; ---- sectors --------------------------------------------------------------------------------
 
