@@ -7,5 +7,4 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/micro.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fpmode.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/window.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vif.lisp)
