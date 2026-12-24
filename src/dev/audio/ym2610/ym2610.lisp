@@ -35,7 +35,7 @@
          (type (simple-array s32 (6)) *opnb-aa-acc*)
          (type fm-timers *opnb-timers*)
          (type u8 *opnb-addr-a* *opnb-addr-b* *opnb-status0* *opnb-status1*
-               *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl*
+               *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl* *opnb-ssg-halves*
                *opnb-ab-on* *opnb-ab-rep* *opnb-ab-pan* *opnb-ab-vol* *opnb-ab-nib*)
          (type u16 *opnb-ab-deltan*)
          (type u32 *opnb-ab-pos* *opnb-ab-start* *opnb-ab-end* *opnb-ab-frac* *opnb-ab-step*)
@@ -83,6 +83,7 @@
 (defparameter *opnb-eg-div* 0)
 (defparameter *opnb-aa-div* 0)
 (defparameter *opnb-aa-tl* 0)
+(defparameter *opnb-ssg-halves* 0)
 
 ;; 1 ADPCM-B Delta-T channel
 (defparameter *opnb-ab-on* 0)
@@ -123,7 +124,7 @@
   (fm-timers-reset *opnb-timers*)
   (setq *opnb-addr-a* 0 *opnb-addr-b* 0 *opnb-status0* 0 *opnb-status1* 0
         *opnb-flag-mask* 0
-        *opnb-eg-div* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0
+        *opnb-eg-div* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0 *opnb-ssg-halves* 0
         *opnb-ab-on* 0 *opnb-ab-rep* 0 *opnb-ab-pan* 3 *opnb-ab-vol* 0
         *opnb-ab-nib* 0 *opnb-ab-deltan* 0 *opnb-ab-pos* 0 *opnb-ab-start* 0
         *opnb-ab-end* 0 *opnb-ab-frac* 0 *opnb-ab-step* 127 *opnb-ab-acc* 0
@@ -405,8 +406,14 @@
   (:fm out (opnb-fm ch))
   (:wave out (if (logbitp 7 (opnb-ch-reg ch #xB4)) 1 0) (if (logbitp 6 (opnb-ch-reg ch #xB4)) 1 0)))
 
+;; the SSG steps once in 32 of the chip's clocks and a sample is 144: 9 steps in 2 samples ([MAME]
+;; 3rdparty/ymfm/src/ymfm_opn.cpp:1795). The sample reads the level that the last step left: it is a level held, as
+;; every AY in the tree is read
+(defvoice opnb-ssg-clock ()
+  (:every 2 :by 9 *opnb-ssg-halves*)
+  (:do (ay-step)))
+
 (defvoice opnb-ssg ()                   ; the AY's three tones, halved, to both sides
-  (:do (ay-step))
   (:level (ash (ay-sample) -1) (ash (ay-sample) -1)))
 
 (defvoice opnb-aa-clock ()              ; ADPCM-A goes at a third of the FM's rate, and is heard in that step alone
@@ -436,5 +443,5 @@
 ;; one FM sample a step (~55555 Hz at 8 MHz)
 (defsoundchip ym2610 :divider 144 :reset (ym2610-reset) :step (ym2610-step)
   :out ((ym2610-sample-l) (ym2610-sample-r))
-  :voices (opnb-clocks opnb-channel opnb-ssg opnb-aa-clock opnb-adpcma opnb-adpcmb)
+  :voices (opnb-clocks opnb-channel opnb-ssg-clock opnb-ssg opnb-aa-clock opnb-adpcma opnb-adpcmb)
   :latch (*opnb-out-l* *opnb-out-r*))

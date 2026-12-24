@@ -40,6 +40,12 @@
   (let ((got (rises)))
     (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
 
+(defun ssg-pitch (name period want)
+  (ym2610-reset)
+  (wr-a 0 (logand period #xFF)) (wr-a 1 (ash period -8)) (wr-a 7 #x3E) (wr-a 8 #x0F)
+  (let ((got (rises)))
+    (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
+
 (defun run-tests ()
   (ym2610-reset)
   ;; 1. SSG register read/write & tone output (delegated to dev.audio.ay8910)
@@ -101,6 +107,9 @@
   ;;    FM ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:357-383): a period of 2^21 / (F-number << block) samples
   (fm-pitch "fm block 4 fnum 26Ah" #x22 #x6A 94)        ; 20000 * (618 << 4) / 2^21 = 94.3
   (fm-pitch "fm block 3 fnum 400h" #x1C #x00 78)        ; 20000 * (1024 << 3) / 2^21 = 78.1
+  ;;    SSG ([MAME] 3rdparty/ymfm/src/ymfm_ssg.cpp:131-144, ymfm_opn.cpp:1795): M / (64 TP) Hz
+  (ssg-pitch "ssg TP 125" 125 360)                      ; 20000 * 144 / (64 * 125)
+  (ssg-pitch "ssg TP 400" 400 112)                      ; 112.5
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
