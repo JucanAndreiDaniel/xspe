@@ -12,7 +12,8 @@
 (define-machine-options "IMAGE: a CPS1 bundle (68k + Z80 + GFX + ADPCM) or raw 68000 Program ROM"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.ym2151 :dev.audio.msm6295 :sys.cps1))
+(define-state :packages (:dev.audio.ym2151 :dev.audio.msm6295 :sys.cps1) :variables (*state-version*))
+(define-state-version 1)          ; 0: states without the count of the sound chip's envelopes
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
