@@ -40,7 +40,7 @@
     #:dx12/om-set-stencil-ref #:dx12/om-set-depth-bounds #:dx12/om-set-front-and-back-stencil-ref
     #:dx12/rs-set-depth-bias #:dx12/om-set-render-targets #:dx12/begin-render-pass #:dx12/end-render-pass
     #:dx12/set-descriptor-heaps #:dx12/set-graphics-root-descriptor-table
-    #:dx12/set-graphics-root-32bit-constants #:dx12/set-graphics-root-constant-buffer-view
+    #:dx12/set-graphics-root32bit-constants #:dx12/set-graphics-root-constant-buffer-view
     #:dx12/set-graphics-root-shader-resource-view #:dx12/clear-render-target-view
     #:dx12/clear-depth-stencil-view #:dx12/draw-instanced #:dx12/draw-indexed-instanced
     #:dx12/execute-indirect #:dx12/dispatch

@@ -344,7 +344,7 @@
     nil
   (dx12-trace-log "host_dx12_cmd_set_graphics_root_32bit_constants" cmd-list root-idx count p-data dest-offset)
   (when *dx12-reference-model*
-    (dx12/set-graphics-root-32bit-constants *dx12-reference-model* root-idx count p-data dest-offset))
+    (dx12/set-graphics-root32bit-constants *dx12-reference-model* root-idx count p-data dest-offset))
   (values))
 
 (define-dx12-host host-dx12-cmd-set-graphics-root-constant-buffer-view "host_dx12_cmd_set_graphics_root_constant_buffer_view"
