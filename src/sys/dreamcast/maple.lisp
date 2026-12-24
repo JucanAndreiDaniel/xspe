@@ -214,7 +214,226 @@
   nil)
 
 ;;; ---------------------------------------------------------------------------
-;;; 5. Maple DMA handler
+;;; 5. The units' commands: a frame's header word, its data words after it
+;;; ---------------------------------------------------------------------------
+
+(defun maple-frame (addr k)
+  "word K of the frame of the descriptor at ADDR, 0 the header"
+  (declare (type u32 addr k))
+  (mem-read 32 (+ +ram+ (logand (+ addr 8 (* 4 k)) #x00FFFFFF)) :le))
+
+;; ---- the main unit of a port: controller, keyboard or mouse ----------------
+
+(defun maple-main-info (recv source rsrc)
+  "the header and the zeroed words of a main unit's DeviceInfo"
+  (declare (type u32 recv source rsrc))
+  (maple-write-u32 recv (logior #x05 (ash source 8) (ash rsrc 16) (ash 28 24)))
+  (dotimes (i 27) (maple-write-u32 (+ recv 4 (* 4 i)) 0)))
+
+(defcommands maple-main
+  :width 32 :with ((addr u32) (recv u32) (rsrc u32) (kind u32) (pin u64)) :items ((k) (maple-frame addr k))
+  :unknown ((maple-write-u32 recv #xFFFFFFFC))        ; MDRE_UnknownCmd
+  :doc "a port's main unit: the frame header's command, to the controller, keyboard or mouse")
+
+(definsn maple-main device-info-keyboard "-------- source:8 -------- 00000001"
+  (:doc "DeviceRequest, a keyboard (func 40h, US 104-key, \"Keyboard\")") (:when (= kind 1))
+  (maple-main-info recv source rsrc)
+  (maple-write-u32 (+ recv 4)  #x40000000)
+  (maple-write-u32 (+ recv 8)  #x00000201)
+  (maple-write-u32 (+ recv 20) #x000000FF)
+  (maple-write-u32 (+ recv 24) #x6279654B)
+  (maple-write-u32 (+ recv 28) #x6472616F))
+(definsn maple-main device-info-mouse "-------- source:8 -------- 00000001"
+  (:doc "DeviceRequest, a mouse (func 200h, 3 buttons and 3 axes, \"Mouse\")") (:when (= kind 2))
+  (maple-main-info recv source rsrc)
+  (maple-write-u32 (+ recv 4)  #x00020000)
+  (maple-write-u32 (+ recv 8)  #x000E0100)
+  (maple-write-u32 (+ recv 20) #x000000FF)
+  (maple-write-u32 (+ recv 24) #x73756F4D)
+  (maple-write-u32 (+ recv 28) #x20202065))
+(definsn maple-main device-info "-------- source:8 -------- 00000001" (:doc "DeviceRequest, a standard controller")
+  (maple-main-info recv source rsrc)
+  (maple-write-u32 (+ recv 4)  #x01000000)
+  (maple-write-u32 (+ recv 8)  #xFE060F00)
+  (maple-write-u32 (+ recv 20) #x000000FF))
+(definsn maple-main device-reset "-------- source:8 -------- 00000011" (:doc "DeviceReset: ACK")
+  (maple-write-u32 recv (logior #x07 (ash source 8) (ash rsrc 16))))
+(definsn maple-main device-kill "-------- source:8 -------- 00000100" (:doc "DeviceKill: ACK")
+  (maple-write-u32 recv (logior #x07 (ash source 8) (ash rsrc 16))))
+(definsn maple-main get-condition-keyboard "-------- source:8 -------- 00001001"
+  (:doc "GetCondition, a keyboard: func, mod|leds|k0|k1, k2|k3|k4|k5") (:when (= kind 1))
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash rsrc 16) (ash 3 24)))
+  (maple-write-u32 (+ recv 4) #x40000000)
+  (maple-write-u32 (+ recv 8)
+    (logior (the u32 *maple-kbd-mod*) (ash (the u32 *maple-kbd-leds*) 8)
+            (ash (the u32 (aref *maple-kbd-keys* 0)) 16) (ash (the u32 (aref *maple-kbd-keys* 1)) 24)))
+  (maple-write-u32 (+ recv 12)
+    (logior (the u32 (aref *maple-kbd-keys* 2)) (ash (the u32 (aref *maple-kbd-keys* 3)) 8)
+            (ash (the u32 (aref *maple-kbd-keys* 4)) 16) (ash (the u32 (aref *maple-kbd-keys* 5)) 24))))
+(definsn maple-main get-condition-mouse "-------- source:8 -------- 00001001"
+  (:doc "GetCondition, a mouse: func, buttons, dx and dy biased by 200h, dz, two 200h words; the motion is taken")
+  (:when (= kind 2))
+  (let ((ax (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dx*)))))
+        (ay (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dy*)))))
+        (az (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dz*))))))
+    (declare (type u32 ax ay az))
+    (maple-write-u32 recv (logior #x08 (ash source 8) (ash rsrc 16) (ash 5 24)))
+    (maple-write-u32 (+ recv 4)  #x00020000)
+    (maple-write-u32 (+ recv 8)  (logior #xFFFFFF00 (the u32 *maple-mouse-btn*)))
+    (maple-write-u32 (+ recv 12) (logior ax (ash ay 16)))
+    (maple-write-u32 (+ recv 16) (logior az #x02000000))
+    (maple-write-u32 (+ recv 20) #x02000200)
+    (setq *maple-mouse-dx* 0 *maple-mouse-dy* 0 *maple-mouse-dz* 0)))
+(definsn maple-main get-condition "-------- source:8 -------- 00001001" (:doc "GetCondition, a controller")
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash rsrc 16) (ash 3 24)))
+  (maple-write-u32 (+ recv 4)  #x01000000)
+  (maple-write-u32 (+ recv 8)  (maple-pad-word0 pin))
+  (maple-write-u32 (+ recv 12) (maple-pad-word1 pin)))
+(define-commands maple-main :run maple-main-command)
+
+;; ---- port A's first sub-unit: the 128 KiB VMU ------------------------------
+
+(defun maple-ack (recv source destination)
+  "the ACK header of a sub-unit"
+  (declare (type u32 recv source destination))
+  (maple-write-u32 recv (logior #x07 (ash source 8) (ash destination 16))))
+
+(defcommands maple-vmu
+  :width 32 :with ((addr u32) (recv u32) (len-words u32)) :items ((k) (maple-frame addr k))
+  :unknown ((maple-write-u32 recv #xFFFFFFFC))
+  :doc "the VMU's commands: the frame header's command, the function (storage 2, LCD 4, clock 8), for a block the word
+of its number, and the data words")
+
+(definsn maple-vmu device-info "-------- source:8 destination:8 00000001"
+  (:doc "DeviceRequest: 28 words, storage, 48x32 LCD and clock, \"Visual Memory\"")
+  (maple-write-u32 recv (logior #x05 (ash source 8) (ash destination 16) (ash 28 24)))
+  (maple-write-u32 (+ recv 4)  #x0E000000)      ; Clock | LCD | Storage
+  (maple-write-u32 (+ recv 8)  #x7E7E3F40)      ; Clock func_data (highest bit = func_data[0])
+  (maple-write-u32 (+ recv 12) #x00101F2F)      ; LCD func_data (48x32 monochrome)
+  (maple-write-u32 (+ recv 16) #x00410F00)      ; Storage func_data (1 part, 512B/blk, 4w/1r)
+  (dotimes (i 24)
+    (maple-write-u32 (+ recv 20 (* 4 i)) 0))
+  (maple-write-u32 (+ recv 20) #x000000FF)
+  (maple-write-u32 (+ recv 24) #x75736956)
+  (maple-write-u32 (+ recv 28) #x4D206C61)
+  (maple-write-u32 (+ recv 32) #x726F6D65)
+  (maple-write-u32 (+ recv 36) #x20202079))
+(definsn maple-vmu device-reset "-------- source:8 destination:8 00000011" (:doc "DeviceReset: ACK")
+  (maple-ack recv source destination))
+(definsn maple-vmu device-kill "-------- source:8 destination:8 00000100" (:doc "DeviceKill: ACK")
+  (maple-ack recv source destination))
+(definsn maple-vmu get-condition "-------- source:8 destination:8 00001001 func:32" (:doc "GetCondition: the clock's buttons")
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 2 24)))
+  (maple-write-u32 (+ recv 4) func)
+  (maple-write-u32 (+ recv 8) #xFFFFFFFF))
+(definsn maple-vmu get-memory-info-lcd "-------- source:8 destination:8 00001010 func:32" (:doc "GetMemoryInfo, the LCD's geometry")
+  (:when (= func #x04000000))
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 2 24)))
+  (maple-write-u32 (+ recv 4) #x04000000)
+  (maple-write-u32 (+ recv 8) #x00101F2F))
+(definsn maple-vmu get-memory-info "-------- source:8 destination:8 00001010 --------------------------------" (:doc "GetMemoryInfo, the storage's geometry")
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 7 24)))
+  (maple-write-u32 (+ recv 4)  #x02000000)
+  (maple-write-u32 (+ recv 8)  #x000000FF)      ; max_blk=255, min_blk=0
+  (maple-write-u32 (+ recv 12) #x00FE00FF)      ; inf_pos=255, fat_pos=254
+  (maple-write-u32 (+ recv 16) #x00FD0001)      ; fat_sz=1, dir_pos=253
+  (maple-write-u32 (+ recv 20) #x0000000D)      ; dir_sz=13, icon_shape=0
+  (maple-write-u32 (+ recv 24) #x001F00C8)      ; user_blks=200, extra_blks=31
+  (maple-write-u32 (+ recv 28) 0))
+(definsn maple-vmu block-read-lcd "-------- source:8 destination:8 00001011 func:32" (:doc "BlockRead, the LCD's bitmap")
+  (:when (= func #x04000000))
+  (let ((where (item 2)))                       ; read before the answer, which may lie over the request
+    (declare (type u32 where))
+    (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 50 24)))
+    (maple-write-u32 (+ recv 4) func)
+    (maple-write-u32 (+ recv 8) where)
+    (dotimes (i 48)
+      (maple-write-u32 (+ recv 12 (* i 4)) (aref *vmu-lcd* i)))))
+(definsn maple-vmu block-read-clock "-------- source:8 destination:8 00001011 func:32"
+  (:doc "BlockRead, the clock: 1999-09-09 00:00:00 Thu") (:when (= func #x08000000))
+  (let ((where (item 2)))                       ; read before the answer, which may lie over the request
+    (declare (type u32 where))
+    (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 4 24)))
+    (maple-write-u32 (+ recv 4) func)
+    (maple-write-u32 (+ recv 8) where)
+    (maple-write-u32 (+ recv 12) #x090907CF)
+    (maple-write-u32 (+ recv 16) #x04000000)))
+(definsn maple-vmu block-read "-------- source:8 destination:8 00001011 func:32 block:8 -------- -------- --------"
+  (:doc "BlockRead, the storage: 128 words of block BLOCK")
+  (let ((woff (* block 128))
+        (where (item 2)))                      ; read before the answer, which may lie over the request
+    (declare (type u32 woff where))
+    (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 130 24)))
+    (maple-write-u32 (+ recv 4) func)
+    (maple-write-u32 (+ recv 8) where)
+    (dotimes (i 128)
+      (maple-write-u32 (+ recv 12 (* i 4)) (aref *vmu-ram* (+ woff i))))))
+(definsn maple-vmu block-write-lcd "-------- source:8 destination:8 00001100 func:32" (:doc "BlockWrite, the LCD's bitmap")
+  (:when (= func #x04000000))
+  (let ((nwords (if (> len-words 3) (min 48 (- len-words 3)) 0)))
+    (declare (type u32 nwords))
+    (dotimes (i nwords)
+      (setf (aref *vmu-lcd* i) (item (+ 3 i)))))
+  (maple-ack recv source destination))
+(definsn maple-vmu block-write "-------- source:8 destination:8 00001100 func:32 block:8 -------- phase:8 --------"
+  (:doc "BlockWrite, the storage: up to 32 words of phase PHASE of block BLOCK") (:when (= func #x02000000))
+  (let ((nwords (if (> len-words 3) (min 32 (- len-words 3)) 0))
+        (woff (+ (* block 128) (* (logand phase 3) 32))))
+    (declare (type u32 nwords woff))
+    (dotimes (i nwords)
+      (setf (aref *vmu-ram* (+ woff i)) (item (+ 3 i)))))
+  (maple-ack recv source destination))
+(definsn maple-vmu block-write-clock "-------- source:8 destination:8 00001100" (:doc "BlockWrite of anything else: ACK")
+  (maple-ack recv source destination))
+(definsn maple-vmu get-last-error "-------- source:8 destination:8 00001101 func:32 block:8 -------- -------- --------"
+  (:doc "GetLastError, the block's sync: the storage block goes to its file, ACK")
+  (when (= func #x02000000) (vmu-flush-block block))
+  (maple-ack recv source destination))
+(define-commands maple-vmu :run maple-vmu-command)
+
+;; ---- port A's second sub-unit: the Puru Puru (jump) pack --------------------
+
+(defcommands maple-puru
+  :width 32 :with ((addr u32) (recv u32)) :items ((k) (maple-frame addr k))
+  :unknown ((maple-write-u32 recv #xFFFFFFFC))
+  :doc "the vibration pack's commands: the frame header's command, the function (100h), the setting")
+
+(definsn maple-puru device-info "-------- source:8 destination:8 00000001"
+  (:doc "DeviceRequest: 28 words, vibration, \"Puru Puru Pack\"")
+  (maple-write-u32 recv (logior #x05 (ash source 8) (ash destination 16) (ash 28 24)))
+  (maple-write-u32 (+ recv 4)  #x00010000)      ; Vibration
+  (maple-write-u32 (+ recv 8)  #x01010000)      ; 1 source, 1 wave
+  (maple-write-u32 (+ recv 12) 0)
+  (maple-write-u32 (+ recv 16) 0)
+  (dotimes (i 24)
+    (maple-write-u32 (+ recv 20 (* 4 i)) 0))
+  (maple-write-u32 (+ recv 20) #x000000FF)
+  (maple-write-u32 (+ recv 24) #x75727550)
+  (maple-write-u32 (+ recv 28) #x72755020)
+  (maple-write-u32 (+ recv 32) #x61502075)
+  (maple-write-u32 (+ recv 36) #x20206B63))
+(definsn maple-puru device-reset "-------- source:8 destination:8 00000011" (:doc "DeviceReset: ACK")
+  (maple-ack recv source destination))
+(definsn maple-puru device-kill "-------- source:8 destination:8 00000100" (:doc "DeviceKill: ACK")
+  (maple-ack recv source destination))
+(definsn maple-puru get-last-error "-------- source:8 destination:8 00001101" (:doc "GetLastError: ACK")
+  (maple-ack recv source destination))
+(definsn maple-puru get-memory-info "-------- source:8 destination:8 00001010" (:doc "GetMemoryInfo")
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 2 24)))
+  (maple-write-u32 (+ recv 4) #x00010000)
+  (maple-write-u32 (+ recv 8) #x00000110))
+(definsn maple-puru get-condition "-------- source:8 destination:8 00001001 func:32" (:doc "GetCondition: the setting")
+  (maple-write-u32 recv (logior #x08 (ash source 8) (ash destination 16) (ash 2 24)))
+  (maple-write-u32 (+ recv 4) func)
+  (maple-write-u32 (+ recv 8) *rumble-cfg*))
+(definsn maple-puru set-condition "-------- source:8 destination:8 00001110 -------------------------------- setting:32"
+  (:doc "SetCondition: the vibration's pulse setting kept, ACK")
+  (setq *rumble-cfg* setting)
+  (maple-ack recv source destination))
+(define-commands maple-puru :run maple-puru-command)
+
+;;; ---------------------------------------------------------------------------
+;;; 6. Maple DMA handler
 ;;; ---------------------------------------------------------------------------
 
 (defun maple-dma-start ()
@@ -238,11 +457,9 @@
                 (let* ((recv      (mem-read 32 (+ +ram+ (logand (+ addr 4) #x00FFFFFF)) :le))
                        (len-words (+ (logand h1 #xFF) 1))
                        (port      (ldb (byte 2 16) h1))
-                       (mhdr      (mem-read 32 (+ +ram+ (logand (+ addr 8) #x00FFFFFF)) :le))
-                       (cmd       (logand mhdr #xFF))
-                       (dst       (ldb (byte 8 8) mhdr))
-                       (src       (ldb (byte 8 16) mhdr)))
-                  (declare (type u32 recv len-words port mhdr cmd dst src))
+                       (mhdr      (maple-frame addr 0))
+                       (dst       (ldb (byte 8 8) mhdr)))     ; the unit that the frame goes to
+                  (declare (type u32 recv len-words port mhdr dst))
 
                   ;; Ports 0..3 Controllers (dst bit 5 = 0x20), Port 0 Sub 1 VMU (0x01), Port 0 Sub 2 Jump Pack (0x02)
                   (cond
@@ -252,244 +469,17 @@
                             (rsrc (if (and (= port 0) (= kind 0)) (logior dst #x03) dst))
                             (pin (if (= port 0) *maple-in* (host-hid-sample port))))
                        (declare (type u8 kind) (type u32 rsrc) (type u64 pin))
-                       (cond
-                         ((= cmd #x01)
-                          (maple-write-u32 recv
-                            (logior #x05 (ash src 8) (ash rsrc 16) (ash 28 24)))
-                          (dotimes (i 27) (maple-write-u32 (+ recv 4 (* 4 i)) 0))
-                          (cond
-                            ((= kind 1) ; Keyboard (func 0x00000040 BE = #x40000000 LE)
-                             (maple-write-u32 (+ recv 4)  #x40000000)
-                             (maple-write-u32 (+ recv 8)  #x00000201) ; US 104-key
-                             (maple-write-u32 (+ recv 20) #x000000FF)
-                             (maple-write-u32 (+ recv 24) #x6279654B) ; "Keyb"
-                             (maple-write-u32 (+ recv 28) #x6472616F)) ; "oard"
-                            ((= kind 2) ; Mouse (func 0x00000200 BE = #x00020000 LE)
-                             (maple-write-u32 (+ recv 4)  #x00020000)
-                             (maple-write-u32 (+ recv 8)  #x000E0100) ; 3 buttons + 3 axes
-                             (maple-write-u32 (+ recv 20) #x000000FF)
-                             (maple-write-u32 (+ recv 24) #x73756F4D) ; "Mous"
-                             (maple-write-u32 (+ recv 28) #x20202065)) ; "e   "
-                            (t ; Standard Controller
-                             (maple-write-u32 (+ recv 4)  #x01000000)
-                             (maple-write-u32 (+ recv 8)  #xFE060F00)
-                             (maple-write-u32 (+ recv 20) #x000000FF))))
-
-                         ((or (= cmd #x03) (= cmd #x04))
-                          ;; DeviceReset / DeviceKill -> ACK header only
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash rsrc 16))))
-
-                         ((= cmd #x09)
-                          ;; MDCF_GetCondition
-                          (cond
-                            ((= kind 1) ; Keyboard: 3 words (func, mod|leds|k0|k1, k2|k3|k4|k5)
-                             (maple-write-u32 recv
-                               (logior #x08 (ash src 8) (ash rsrc 16) (ash 3 24)))
-                             (maple-write-u32 (+ recv 4) #x40000000)
-                             (maple-write-u32 (+ recv 8)
-                               (logior (the u32 *maple-kbd-mod*)
-                                       (ash (the u32 *maple-kbd-leds*) 8)
-                                       (ash (the u32 (aref *maple-kbd-keys* 0)) 16)
-                                       (ash (the u32 (aref *maple-kbd-keys* 1)) 24)))
-                             (maple-write-u32 (+ recv 12)
-                               (logior (the u32 (aref *maple-kbd-keys* 2))
-                                       (ash (the u32 (aref *maple-kbd-keys* 3)) 8)
-                                       (ash (the u32 (aref *maple-kbd-keys* 4)) 16)
-                                       (ash (the u32 (aref *maple-kbd-keys* 5)) 24))))
-                            ((= kind 2) ; Mouse: 5 words (func, buttons, dx|dy biased +0x200, dz|0x200, 0x200|0x200)
-                             (let ((ax (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dx*)))))
-                                   (ay (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dy*)))))
-                                   (az (wrap 32 (min 1023 (max 0 (+ 512 *maple-mouse-dz*))))))
-                               (declare (type u32 ax ay az))
-                               (maple-write-u32 recv
-                                 (logior #x08 (ash src 8) (ash rsrc 16) (ash 5 24)))
-                               (maple-write-u32 (+ recv 4)  #x00020000)
-                               (maple-write-u32 (+ recv 8)  (logior #xFFFFFF00 (the u32 *maple-mouse-btn*)))
-                               (maple-write-u32 (+ recv 12) (logior ax (ash ay 16)))
-                               (maple-write-u32 (+ recv 16) (logior az #x02000000))
-                               (maple-write-u32 (+ recv 20) #x02000200)
-                               (setq *maple-mouse-dx* 0 *maple-mouse-dy* 0 *maple-mouse-dz* 0)))
-                            (t ; Controller
-                             (maple-write-u32 recv
-                               (logior #x08 (ash src 8) (ash rsrc 16) (ash 3 24)))
-                             (maple-write-u32 (+ recv 4)  #x01000000)
-                             (maple-write-u32 (+ recv 8)  (maple-pad-word0 pin))
-                             (maple-write-u32 (+ recv 12) (maple-pad-word1 pin)))))
-
-                         (t
-                          ;; Unknown command -> MDRE_UnknownCmd
-                          (maple-write-u32 recv #xFFFFFFFC)))))
+                       (maple-main-command addr recv rsrc kind pin)))
 
                     ((and (= port 0) (= (logand dst #x1F) #x01))
                      ;; Port A Sub-device 1: 128 KiB VMU (Storage 0x02 + LCD 0x04 + Clock 0x08 = #x0E000000)
-                     (let ((req-func (mem-read 32 (+ +ram+ (logand (+ addr 12) #x00FFFFFF)) :le))
-                           (req-w2   (mem-read 32 (+ +ram+ (logand (+ addr 16) #x00FFFFFF)) :le)))
-                       (declare (type u32 req-func req-w2))
-                       (say 3 "dreamcast: VMU cmd=" (hex cmd 2) " dst=" (hex dst 2) " func=" (hex req-func 8) " w2=" (hex req-w2 8))
-                       (cond
-                         ((= cmd #x01)
-                          ;; DeviceRequest -> 28-word VMU info (Storage + 48x32 LCD + Clock)
-                          (maple-write-u32 recv
-                            (logior #x05 (ash src 8) (ash dst 16) (ash 28 24)))
-                          (maple-write-u32 (+ recv 4)  #x0E000000) ; Clock | LCD | Storage
-                          (maple-write-u32 (+ recv 8)  #x7E7E3F40) ; Clock func_data (highest bit = func_data[0])
-                          (maple-write-u32 (+ recv 12) #x00101F2F) ; LCD func_data (48x32 monochrome)
-                          (maple-write-u32 (+ recv 16) #x00410F00) ; Storage func_data (1 part, 512B/blk, 4w/1r)
-                          (dotimes (i 24)
-                            (maple-write-u32 (+ recv 20 (* 4 i)) 0))
-                          (maple-write-u32 (+ recv 20) #x000000FF)
-                          ;; Product name "Visual Memory"
-                          (maple-write-u32 (+ recv 24) #x75736956)
-                          (maple-write-u32 (+ recv 28) #x4D206C61)
-                          (maple-write-u32 (+ recv 32) #x726F6D65)
-                          (maple-write-u32 (+ recv 36) #x20202079))
-
-                         ((or (= cmd #x03) (= cmd #x04))
-                          ;; DeviceReset / DeviceKill -> ACK
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash dst 16))))
-
-                         ((= cmd #x09)
-                          ;; GetCondition -> Clock buttons/date or ACK
-                          (maple-write-u32 recv
-                            (logior #x08 (ash src 8) (ash dst 16) (ash 2 24)))
-                          (maple-write-u32 (+ recv 4) req-func)
-                          (maple-write-u32 (+ recv 8) #xFFFFFFFF))
-
-                         ((= cmd #x0D)
-                          ;; GetLastError / Block Sync -> persist completed storage block and reply ACK
-                          (when (= req-func #x02000000)
-                            (let ((blk (logand (logior (ash (ldb (byte 8 16) req-w2) 8)
-                                                       (ldb (byte 8 24) req-w2))
-                                               255)))
-                              (declare (type u32 blk))
-                              (vmu-flush-block blk)))
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash dst 16))))
-
-                         ((= cmd #x0A)
-                          ;; GetMemoryInfo -> Storage geometry (7 words) or LCD geometry (2 words)
-                          (if (= req-func #x04000000)
-                              (progn
-                                (maple-write-u32 recv
-                                  (logior #x08 (ash src 8) (ash dst 16) (ash 2 24)))
-                                (maple-write-u32 (+ recv 4) #x04000000)
-                                (maple-write-u32 (+ recv 8) #x00101F2F))
-                              (progn
-                                (maple-write-u32 recv
-                                  (logior #x08 (ash src 8) (ash dst 16) (ash 7 24)))
-                                (maple-write-u32 (+ recv 4)  #x02000000)
-                                (maple-write-u32 (+ recv 8)  #x000000FF) ; max_blk=255, min_blk=0
-                                (maple-write-u32 (+ recv 12) #x00FE00FF) ; inf_pos=255, fat_pos=254
-                                (maple-write-u32 (+ recv 16) #x00FD0001) ; fat_sz=1, dir_pos=253
-                                (maple-write-u32 (+ recv 20) #x0000000D) ; dir_sz=13, icon_shape=0
-                                (maple-write-u32 (+ recv 24) #x001F00C8) ; user_blks=200, extra_blks=31
-                                (maple-write-u32 (+ recv 28) 0))))
-
-                         ((= cmd #x0B)
-                          ;; BlockRead -> Storage (130 words), LCD (50 words), or Clock (4 words)
-                          (cond
-                            ((= req-func #x04000000)
-                             (maple-write-u32 recv
-                               (logior #x08 (ash src 8) (ash dst 16) (ash 50 24)))
-                             (maple-write-u32 (+ recv 4) req-func)
-                             (maple-write-u32 (+ recv 8) req-w2)
-                             (dotimes (i 48)
-                               (maple-write-u32 (+ recv 12 (* i 4)) (aref *vmu-lcd* i))))
-                            ((= req-func #x08000000)
-                             ;; 1999-09-09 00:00:00 Thu
-                             (maple-write-u32 recv
-                               (logior #x08 (ash src 8) (ash dst 16) (ash 4 24)))
-                             (maple-write-u32 (+ recv 4) req-func)
-                             (maple-write-u32 (+ recv 8) req-w2)
-                             (maple-write-u32 (+ recv 12) #x090907CF)
-                             (maple-write-u32 (+ recv 16) #x04000000))
-                            (t
-                             (let* ((blk (logand (logior (ash (ldb (byte 8 16) req-w2) 8)
-                                                         (ldb (byte 8 24) req-w2))
-                                                 255))
-                                    (woff (* blk 128)))
-                               (declare (type u32 blk woff))
-                               (maple-write-u32 recv
-                                 (logior #x08 (ash src 8) (ash dst 16) (ash 130 24)))
-                               (maple-write-u32 (+ recv 4) req-func)
-                               (maple-write-u32 (+ recv 8) req-w2)
-                               (dotimes (i 128)
-                                 (maple-write-u32 (+ recv 12 (* i 4)) (aref *vmu-ram* (+ woff i))))))))
-
-                         ((= cmd #x0C)
-                          ;; BlockWrite -> Storage (32-word phase), LCD (48-word bitmap), or Clock
-                          (cond
-                            ((= req-func #x04000000)
-                             (let ((nwords (if (> len-words 3) (min 48 (- len-words 3)) 0)))
-                               (declare (type u32 nwords))
-                               (dotimes (i nwords)
-                                 (setf (aref *vmu-lcd* i)
-                                       (mem-read 32 (+ +ram+ (logand (+ addr 20 (* i 4)) #x00FFFFFF)) :le)))))
-                            ((= req-func #x02000000)
-                             (let* ((phase (logand (ldb (byte 8 8) req-w2) 3))
-                                    (blk (logand (logior (ash (ldb (byte 8 16) req-w2) 8)
-                                                         (ldb (byte 8 24) req-w2))
-                                                 255))
-                                    (nwords (if (> len-words 3) (min 32 (- len-words 3)) 0))
-                                    (woff (+ (* blk 128) (* phase 32))))
-                               (declare (type u32 phase blk nwords woff))
-                               (dotimes (i nwords)
-                                 (setf (aref *vmu-ram* (+ woff i))
-                                       (mem-read 32 (+ +ram+ (logand (+ addr 20 (* i 4)) #x00FFFFFF)) :le))))))
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash dst 16))))
-
-                         (t
-                          (maple-write-u32 recv #xFFFFFFFC)))))
+                     (say 3 "dreamcast: VMU cmd=" (hex (logand mhdr #xFF) 2) " dst=" (hex dst 2)
+                          " func=" (hex (maple-frame addr 1) 8) " w2=" (hex (maple-frame addr 2) 8))
+                     (maple-vmu-command addr recv len-words))
 
                     ((and (= port 0) (= (logand dst #x1F) #x02))
                      ;; Port A Sub-device 2: Puru Puru Pack / Jump Pack (func 0x00000100 BE = #x00010000 LE)
-                     (let ((req-func (mem-read 32 (+ +ram+ (logand (+ addr 12) #x00FFFFFF)) :le))
-                           (req-w2   (mem-read 32 (+ +ram+ (logand (+ addr 16) #x00FFFFFF)) :le)))
-                       (declare (type u32 req-func req-w2))
-                       (cond
-                         ((= cmd #x01)
-                          (maple-write-u32 recv
-                            (logior #x05 (ash src 8) (ash dst 16) (ash 28 24)))
-                          (maple-write-u32 (+ recv 4)  #x00010000) ; Vibration
-                          (maple-write-u32 (+ recv 8)  #x01010000) ; 1 source, 1 wave
-                          (maple-write-u32 (+ recv 12) 0)
-                          (maple-write-u32 (+ recv 16) 0)
-                          (dotimes (i 24)
-                            (maple-write-u32 (+ recv 20 (* 4 i)) 0))
-                          (maple-write-u32 (+ recv 20) #x000000FF)
-                          ;; Product name "Puru Puru Pack"
-                          (maple-write-u32 (+ recv 24) #x75727550)
-                          (maple-write-u32 (+ recv 28) #x72755020)
-                          (maple-write-u32 (+ recv 32) #x61502075)
-                          (maple-write-u32 (+ recv 36) #x20206B63))
-
-                         ((or (= cmd #x03) (= cmd #x04) (= cmd #x0D))
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash dst 16))))
-
-                         ((= cmd #x0A)
-                          (maple-write-u32 recv
-                            (logior #x08 (ash src 8) (ash dst 16) (ash 2 24)))
-                          (maple-write-u32 (+ recv 4) #x00010000)
-                          (maple-write-u32 (+ recv 8) #x00000110))
-
-                         ((= cmd #x09)
-                          (maple-write-u32 recv
-                            (logior #x08 (ash src 8) (ash dst 16) (ash 2 24)))
-                          (maple-write-u32 (+ recv 4) req-func)
-                          (maple-write-u32 (+ recv 8) *rumble-cfg*))
-
-                         ((= cmd #x0E)
-                          ;; SetCondition -> store vibration pulse config and ACK
-                          (setq *rumble-cfg* req-w2)
-                          (maple-write-u32 recv
-                            (logior #x07 (ash src 8) (ash dst 16))))
-
-                         (t
-                          (maple-write-u32 recv #xFFFFFFFC)))))
+                     (maple-puru-command addr recv))
 
                     (t
                      ;; Unconnected port -> no response
