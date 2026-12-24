@@ -1,4 +1,5 @@
-;;;; onlymem.lisp - which instructions only load, and which only load or store (REC-ONLY-MEMORY-P, src/rec/guest.lisp)
+;;;; onlymem.lisp - which instructions only load, and which only load or store (REC-ONLY-MEMORY-P, src/rec/guest.lisp),
+;;;; and what access each of them is (REC-ACCESS-OF)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; After one of these a machine's block goes on, after any other instruction with an effect it is left. So a name too
@@ -18,3 +19,11 @@
 (dolist (n '("LFD" "PSQ_L" "STFD" "DCBZ" "DCBI" "ICBI" "SYNC" "LWARX" "STWCX." "MTMSR" "ADD" "B"))
   (let ((i (find n (isa-insn-list 'isa.ppc::ppu) :key (lambda (i) (symbol-name (insn-name i))) :test #'string=)))
     (format t "~A: ~A~%" n (if i (rec-only-memory-p i 'isa.ppc::ppu '(fpr ppu-ps1) :stores t) "no such instruction"))))
+
+;; the access as an emitter gets it: a fact wrong here is a wrong address or a wrong register in native code. LMW is
+;; many accesses, LFD's register is not of :gpr alone, ADD none
+(dolist (i (isa-insn-list 'isa.ppc::ppu))
+  (let ((a (rec-access-of i 'isa.ppc::ppu)))
+    (cond (a (format t "~A:~{ ~(~A~)~}~%" (insn-name i)
+                     (loop for (k v) on a by #'cddr when v append (if (eq v t) (list k) (list k v)))))
+          ((member (symbol-name (insn-name i)) '("LMW" "LFD" "ADD") :test #'string=) (format t "~A: no one access~%" (insn-name i))))))

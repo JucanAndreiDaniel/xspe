@@ -1270,7 +1270,92 @@
                         (mapc #'walk (cdr x)))
                        (t (mapc #'walk x)))))
         (walk (isel::insn-canon insn))
-        (and ok any)))))
+        (and ok any))))
+
+  (defun rec-access-of (insn state)
+    "the one access of memory that INSN is, by what it writes (GUEST-WRITES), nil for any other instruction:
+     (:width BITS :store S :signed S :swap S :value F :base F :base-zero Z :index F :disp FORM :update U).
+     The register of :value's field is loaded or stored, its low bits, extended by their sign with :signed, their bytes
+     the other way about with :swap. The address is :base's register, with :base-zero 0 where that field is 0, plus
+     :index's register or :disp, a form of the fields; with :update it goes to :base's register too"
+    (let* ((bus (or (core::mem-bus (gethash state core::*mems*) nil) (error "~A has no bus (DEFBUS)" state)))
+           (sizes '(8 16 32 64)) (reads (core::bus-names bus "READ" sizes)) (writes (core::bus-names bus "WRITE" sizes))
+           (raised (list (car (core::exct-place (find-exceptions state))) 'cpu))
+           (acts (let ((w (let ((isel::*pure-fns* (isel::guest-readers state))) (isel::guest-writes insn nil))))
+                   (if (rassoc :unknown w) nil w)))
+           (access (cdr (find-if (lambda (w) (and (eq (caar w) :effect) (or (member (cadar w) reads) (member (cadar w) writes))))
+                                 acts)))
+           (regs (remove-if-not (lambda (w) (eq (caar w) :reg)) acts)))
+      (labels ((bare (x) (if (and (consp x) (eq (car x) 'wrap)) (bare (third x)) x))
+               ;; what a register gets where the access raised nothing
+               (gets (w) (let ((x (bare (cdr w))))
+                           (if (and (consp x) (eq (car x) 'if) (equal (second x) `(= ,raised 0))) (bare (third x)) x)))
+               (reg-of (x) (and (consp x) (eq (car x) :reg) (symbolp (second x)) (second x)))
+               (static-p (x) (cond ((consp x) (and (not (member (car x) '(:reg :rf :slot))) (every #'static-p (cdr x))))
+                                   ((symbolp x) (assoc x (insn-fields insn)))
+                                   (t t)))
+               (one (op width x) (and (consp x) (eq (car x) op) (eql (second x) width))))
+        (let* ((sum (and (consp access) (bare (second access))))
+               (store (and access (member (car access) writes) t))
+               (width (and access (nth (position (car access) (if store writes reads)) sizes)))
+               (update (find-if (lambda (w) (equal (gets w) sum)) regs))
+               (value (find-if-not (lambda (w) (eq w update)) regs))
+               (base (and (consp sum) (eq (car sum) '+) (= (length sum) 3) (second sum)))
+               (zero (and (consp base) (eq (car base) 'if) (eql (third base) 0)
+                          (equal (second base) `(= ,(reg-of (fourth base)) 0))))
+               (field (reg-of (if zero (fourth base) base)))
+               (index (and field (reg-of (bare (third sum)))))
+               (x (if store (bare (third access)) (and value (gets value)))) (signed nil) (swap nil))
+          (when (and (not store) (one 'sext width x)) (setq signed t x (bare (third x))))
+          (when (one 'bswap width x) (setq swap t x (bare (third x))))
+          (and field (= (length acts) (+ 1 (length regs))) (= (length regs) (+ (if update 1 0) (if store 0 1)))
+               (or index (static-p (third sum)))
+               (if store (reg-of x) (equal x access))
+               (or (null update) (and (not zero) (eq (cadar update) field)))
+               (list :width width :store store :signed signed :swap swap
+                     :value (if store (reg-of x) (cadar value)) :base field :base-zero zero
+                     :index index :disp (if index 0 (third sum)) :update (and update t))))))))
+
+;;; (define-rec-access-emitter (NAME at i insn step-addr) ISA :decode D [:without (KEY ...)] [:when TEST] :temps N
+;;; EMIT ...): the machine's way to run an instruction that is one access of memory (REC-ACCESS-OF) as native code, for
+;;; DEFINE-REC-GUEST's :emit-mem; D is the ISA's decoder. EMIT writes it, at AT, for the instruction INSN, the I-th,
+;;; whose interpreter is at STEP-ADDR, with the access's facts bound: WIDTH, STORE SIGNED SWAP UPDATE BASE-ZERO INDEXED
+;;; (0 or 1), VALUE BASE INDEX (register numbers) and DISP (its low 32 bits). An access that has one of :without's facts,
+;;; and any while TEST is false, stays the interpreter's. N: the registers that EMIT asks for.
+
+(defmacro define-rec-access-emitter ((name at i insn step-addr) isa (&key decode without when temps) &body emit)
+  "NAME, the emitter of ISA's accesses of memory (above)"
+  (let ((cases nil) (state (isa-state (find-isa isa))))
+    (dolist (n (isa-insn-list isa))
+      (let ((a (and (rec-only-memory-p n state nil :stores t) (rec-access-of n state))))
+        (when (and a (notany (lambda (k) (getf a k)) without))
+          (flet ((field (f) (let ((d (assoc f (insn-fields n)))) `(ldb (byte ,(third d) ,(second d)) ,insn)))
+                 (bit (k) (if (getf a k) 1 0)))
+            (let ((facts `(setq width ,(getf a :width) store ,(bit :store) signed ,(bit :signed) swap ,(bit :swap)
+                                update ,(bit :update) base-zero ,(bit :base-zero) indexed ,(bit :index)
+                                value ,(field (getf a :value)) base ,(field (getf a :base))
+                                index ,(if (getf a :index) (field (getf a :index)) 0)
+                                disp ,(sublis (mapcar (lambda (d) (cons (first d) (field (first d)))) (insn-fields n))
+                                              (if (eql (getf a :disp) 0) 0 `(wrap 32 ,(getf a :disp)))))))
+              (let ((c (find facts cases :key #'second :test #'equal)))
+                (if c (push (insn-index n) (first c)) (push (list (list (insn-index n)) facts) cases))))))))
+    (unless cases (error "define-rec-access-emitter: no instruction of ~S is one access of memory without ~S" isa without))
+    `(defun ,name (,at ,i ,insn ,step-addr emit)
+       "the access of memory INSN as native code, or with EMIT nil the registers it takes; nil: not one of these"
+       (declare (type u64 ,at ,step-addr) (type u32 ,i ,insn))
+       (let ((width 0) (store 0) (signed 0) (swap 0) (update 0) (base-zero 0) (indexed 0) (value 0) (base 0) (index 0) (disp 0))
+         (declare (type u8 store signed swap update base-zero indexed value base index) (type u32 width disp)
+                  (ignorable signed swap indexed index))
+         ,@(if when
+               `((when ,when (case (,decode ,insn) ,@(nreverse cases) (t nil))))
+               `((case (,decode ,insn) ,@(nreverse cases) (t nil))))
+         (cond ((= width 0) nil)
+               (emit ,@emit t)
+               (t (unless (and (= base-zero 1) (= base 0)) (rec-count base))
+                  (when (= indexed 1) (rec-count index))
+                  (rec-count value)
+                  (rec-need-temps ,temps)
+                  t))))))
 
 (defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override step-pos)
   "GUEST's run loops and their reference (above)"

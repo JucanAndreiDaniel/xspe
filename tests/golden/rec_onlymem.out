@@ -12,3 +12,39 @@ STWCX.: NIL
 MTMSR: NIL
 ADD: NIL
 B: NIL
+ADD: no one access
+LBZ: width 8 value rt base ra base-zero disp (sext 16 d)
+LBZU: width 8 value rt base ra disp (sext 16 d) update
+LBZX: width 8 value rt base ra base-zero index rb disp 0
+LBZUX: width 8 value rt base ra index rb disp 0 update
+LHZ: width 16 value rt base ra base-zero disp (sext 16 d)
+LHZU: width 16 value rt base ra disp (sext 16 d) update
+LHZX: width 16 value rt base ra base-zero index rb disp 0
+LHZUX: width 16 value rt base ra index rb disp 0 update
+LHA: width 16 signed value rt base ra base-zero disp (sext 16 d)
+LHAU: width 16 signed value rt base ra disp (sext 16 d) update
+LHAX: width 16 signed value rt base ra base-zero index rb disp 0
+LHAUX: width 16 signed value rt base ra index rb disp 0 update
+LWZ: width 32 value rt base ra base-zero disp (sext 16 d)
+LWZU: width 32 value rt base ra disp (sext 16 d) update
+LWZX: width 32 value rt base ra base-zero index rb disp 0
+LWZUX: width 32 value rt base ra index rb disp 0 update
+STB: width 8 store value rs base ra base-zero disp (sext 16 d)
+STBU: width 8 store value rs base ra disp (sext 16 d) update
+STBX: width 8 store value rs base ra base-zero index rb disp 0
+STBUX: width 8 store value rs base ra index rb disp 0 update
+STH: width 16 store value rs base ra base-zero disp (sext 16 d)
+STHU: width 16 store value rs base ra disp (sext 16 d) update
+STHX: width 16 store value rs base ra base-zero index rb disp 0
+STHUX: width 16 store value rs base ra index rb disp 0 update
+STW: width 32 store value rs base ra base-zero disp (sext 16 d)
+STWU: width 32 store value rs base ra disp (sext 16 d) update
+STWX: width 32 store value rs base ra base-zero index rb disp 0
+STWUX: width 32 store value rs base ra index rb disp 0 update
+LHBRX: width 16 swap value rt base ra base-zero index rb disp 0
+LWBRX: width 32 swap value rt base ra base-zero index rb disp 0
+STHBRX: width 16 store swap value rs base ra base-zero index rb disp 0
+STWBRX: width 32 store swap value rs base ra base-zero index rb disp 0
+LMW: no one access
+LFD: no one access
+[exit 0]

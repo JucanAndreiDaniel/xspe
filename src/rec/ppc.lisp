@@ -125,67 +125,21 @@
 (rec-ppu-step-entry)
 
 (defmacro define-hw-mem-emitter ()
-  "inline native TLB-checked XDR RAM load/store emitter for PS3 LLE (cellhv), following the
-   define-rec-ram-read / define-rec-ram-write pattern in mips.lisp"
+  "the PS3 LLE's accesses of XDR RAM, native behind a look into the state's TLB"
   (when (rec-hw "HW-CPU-BLOCK")
-    (let* ((specs '((lbz    0  8 0 0 0 :d)  (lbzu   0  8 0 0 1 :d)  (lbzx   0  8 0 0 0 :x)  (lbzux  0  8 0 0 1 :x)
-                    (lhz    0 16 0 1 0 :d)  (lhzu   0 16 0 1 1 :d)  (lhzx   0 16 0 1 0 :x)  (lhzux  0 16 0 1 1 :x)
-                    (lha    0 16 1 1 0 :d)  (lhau   0 16 1 1 1 :d)  (lhax   0 16 1 1 0 :x)  (lhaux  0 16 1 1 1 :x)
-                    (lwz    0 32 0 1 0 :d)  (lwzu   0 32 0 1 1 :d)  (lwzx   0 32 0 1 0 :x)  (lwzux  0 32 0 1 1 :x)
-                    (lwa    0 32 1 1 0 :ds) (lwax   0 32 1 1 0 :x)  (lwaux  0 32 1 1 1 :x)
-                    (ld     0 64 0 1 0 :ds) (ldu    0 64 0 1 1 :ds) (ldx    0 64 0 1 0 :x)  (ldux   0 64 0 1 1 :x)
-                    (lhbrx  0 16 0 0 0 :x)  (lwbrx  0 32 0 0 0 :x)  (ldbrx  0 64 0 0 0 :x)
-                    (stb    1  8 0 0 0 :d)  (stbu   1  8 0 0 1 :d)  (stbx   1  8 0 0 0 :x)  (stbux  1  8 0 0 1 :x)
-                    (sth    1 16 0 1 0 :d)  (sthu   1 16 0 1 1 :d)  (sthx   1 16 0 1 0 :x)  (sthux  1 16 0 1 1 :x)
-                    (stw    1 32 0 1 0 :d)  (stwu   1 32 0 1 1 :d)  (stwx   1 32 0 1 0 :x)  (stwux  1 32 0 1 1 :x)
-                    (std    1 64 0 1 0 :ds) (stdu   1 64 0 1 1 :ds) (stdx   1 64 0 1 0 :x)  (stdux  1 64 0 1 1 :x)
-                    (sthbrx 1 16 0 0 0 :x)  (stwbrx 1 32 0 0 0 :x)  (stdbrx 1 64 0 0 0 :x)))
-           (lines (rec-hw "*HW-CODE-LINES*"))
-           (cases
-             (loop for (name st w sgn swp upd form) in specs
-                   for insn = (find-insn 'ppu (find-symbol (symbol-name name) :isa.ppc))
-                   when insn
-                   collect `(,(insn-index insn)
-                             (setq ok 1 is-store ,st width ,w sign ,sgn swap ,swp upd ,upd
-                                   ra-zero ,(if (= upd 0) 1 0)
-                                   has-rb ,(if (eq form :x) 1 0)
-                                   disp ,(ecase form
-                                           (:d  '(wrap 32 (sext 16 (ldb (byte 16 0) insn))))
-                                           (:ds '(wrap 32 (sext 16 (logand insn #xFFFC))))
-                                           (:x  0)))))))
-      `(progn
-         (defhost host-rec-lines-at ((lines (simple-array u8 (#x100000)))) u64
-           (declare (ignore lines))
-           0)
-         (defun rec-hw-mem (at i insn step-addr emit)
-           (declare (type u64 at step-addr) (type u32 i insn))
-           (if (not (rec-emit-tlb-mem-p))
-               nil
-               (let ((ok 0) (is-store 0) (width 0) (sign 0) (swap 0) (upd 0) (ra-zero 0) (has-rb 0) (disp 0))
-                 (declare (type u8 ok is-store sign swap upd ra-zero has-rb) (type u32 width disp))
-                 (case (ppu-decode insn)
-                   ,@cases
-                   (t nil))
-                 (if (= ok 0)
-                     nil
-                     (let ((rt (ldb (byte 5 21) insn))
-                           (ra (ldb (byte 5 16) insn))
-                           (rb (ldb (byte 5 11) insn)))
-                       (declare (type u8 rt ra rb))
-                       (if emit
-                           (rec-emit-tlb-mem at i insn step-addr is-store width sign swap upd ra-zero ra rb
-                                             has-rb disp rt
-                                             (slot-offset isa.ppc::ppu isa.ppc::msr)
-                                             (slot-offset isa.ppc::ppu isa.ppc::tlb-ea)
-                                             (slot-offset isa.ppc::ppu isa.ppc::tlb-pa)
-                                             #x10000000
-                                             (host-rec-lines-at ,lines))
-                           (progn
-                             (unless (and (= ra-zero 1) (= ra 0)) (rec-count ra))
-                             (when (= has-rb 1) (rec-count rb))
-                             (rec-count rt)
-                             (rec-need-temps 5)
-                             t)))))))))))
+    `(progn
+       (defhost host-rec-lines-at ((lines (simple-array u8 (#x100000)))) u64
+         (declare (ignore lines))
+         0)
+       (define-rec-access-emitter (rec-hw-mem at i insn step-addr) ppu (:decode ppu-decode :when (rec-emit-tlb-mem-p) :temps 5)
+         ;; the host's own order is little-endian: it swaps what the access does not
+         (rec-emit-tlb-mem at i insn step-addr store width signed (if (or (= swap 1) (= width 8)) 0 1) update base-zero
+                           base index indexed disp value
+                           (slot-offset isa.ppc::ppu isa.ppc::msr)
+                           (slot-offset isa.ppc::ppu isa.ppc::tlb-ea)
+                           (slot-offset isa.ppc::ppu isa.ppc::tlb-pa)
+                           #x10000000
+                           (host-rec-lines-at ,(rec-hw "*HW-CODE-LINES*")))))))
 
 (define-hw-mem-emitter)
 
@@ -195,115 +149,82 @@
    to STEP-ADDR on addresses outside MEM1 (80/C0), page/line crossings, GX GPU-owned pages, or marked
    code-line stores"
   (when (and (rec-gc "CPU-BLOCK") (fboundp 'rec-emit-window-access) (not (rec-i386-p)))
-    (let* ((specs '((lbz  0  8 0) (lbzu 0  8 1)
-                    (lhz  0 16 0) (lhzu 0 16 1)
-                    (lwz  0 32 0) (lwzu 0 32 1)
-                    (stb  1  8 0) (stbu 1  8 1)
-                    (sth  1 16 0) (sthu 1 16 1)
-                    (stw  1 32 0) (stwu 1 32 1)))
-           (lines (rec-gc "*CODE-LINES*"))
-           (gx    (rec-gc "*GX*"))
-           (mem1  (rec-gc "+MEM1-SIZE+"))
-           (cases
-             (loop for (name st w upd) in specs
-                   for insn = (find-insn 'ppu (find-symbol (symbol-name name) :isa.ppc))
-                   when insn
-                   collect `(,(insn-index insn)
-                             (setq ok 1 is-store ,st width ,w upd ,upd
-                                   ra-zero ,(if (= upd 0) 1 0)
-                                   disp (wrap 32 (sext 16 (ldb (byte 16 0) insn))))))))
-      (let ((nlines (symbol-value (rec-gc "+CODE-LINES+")))
-            (npages (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx)))
-            (gx-pages (find-symbol "FL-HOST-PAGES" :isa.gx)))
-        `(progn
-           (defhost host-rec-lines-at ((lines (simple-array u8 (,nlines)))) u64
-             (declare (ignore lines))
-             0)
-           (defhost host-lcode-bytes-at ((b (simple-array u8 (,npages)))) u64
-             (declare (ignore b))
-             0)
-           (defun rec-gc-mem (at i insn step-addr emit)
-             (declare (type u64 at step-addr) (type u32 i insn))
-             (let ((ok 0) (is-store 0) (width 0) (upd 0) (ra-zero 0) (disp 0))
-               (declare (type u8 ok is-store upd ra-zero) (type u32 width disp))
-               (case (ppu-decode insn)
-                 ,@cases
-                 (t nil))
-               (if (= ok 0)
-                   nil
-                   (let ((rt (ldb (byte 5 21) insn))
-                         (ra (ldb (byte 5 16) insn)))
-                     (declare (type u8 rt ra))
-                     (if emit
-                         (let* ((dirty0 *rec-dirty*)
-                                (ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
-                                (bytes (ash width -3))
-                                (o-range 0) (o-cross 0) (o-gx 0) (o-code 0))
-                           (declare (type u64 dirty0) (type u8 ea pa t1 t2)
-                                    (type u32 bytes o-range o-cross o-gx o-code))
-                           ;; 1. Compute 32-bit EA in ea (zero-extended to 64 bits)
-                           (if (and (= ra-zero 1) (= ra 0))
-                               (rec-mov-imm ea disp)
-                               (progn
-                                 (let ((ara (aref *rec-alias* ra)))
-                                   (declare (type u8 ara))
-                                   (if (/= ara +no-reg+)
-                                       (rec-mov-u32 ea ara)
-                                       (progn (rec-load-gpr ea ra) (rec-mov-u32 ea ea))))
-                                 (unless (= disp 0)
-                                   (rec-emit-stack-add ea disp)
-                                   (rec-mov-u32 ea ea))))
-                           ;; 2. Guard EA in 80000000h/C0000000h MEM1 and translate PA = EA & 3FFFFFFFh
-                           (setq o-range (rec-emit-range-guard pa ea #xBFFFFFFF #x80000000 (- ,mem1 bytes) 1))
-                           ;; 3. Guard against 256-byte code-line crossing (stores) or 4 KiB page crossing (loads)
-                           (when (> width 8)
-                             (if (= is-store 1)
-                                 (progn
-                                   (rec-emit-mask-u32 t1 pa #xFF)
-                                   (setq o-cross (rec-emit-cmp-u32-branch t1 (- #x100 bytes) 2)))
-                                 (progn
-                                   (rec-emit-mask-u32 t1 pa #xFFF)
-                                   (setq o-cross (rec-emit-cmp-u32-branch t1 (- #x1000 bytes) 2)))))
-                           ;; 4. Guard against GX GPU-owned 4 KiB pages (isa.gx:gx-touch)
-                           (setq o-gx (rec-emit-code-line-check
-                                        pa 0 12 (host-lcode-bytes-at (,gx-pages ,gx)) t1 t2))
-                           ;; 5. Stores: guard against marked 256-byte code lines (*code-lines*)
-                           (when (= is-store 1)
-                             (setq o-code (rec-emit-code-line-check
-                                            pa 0 8 (host-rec-lines-at ,lines) t1 t2)))
-                           ;; 6. Big-endian direct MEM1 access via [membase + pa] and GPR writeback
-                           (if (= is-store 0)
-                               (progn
-                                 (rec-emit-window-access 0 width t1 pa 0 1)
-                                 (rec-gpr-out rt t1)
-                                 (when (= upd 1) (rec-gpr-out ra ea)))
-                               (progn
-                                 (let ((ars (aref *rec-alias* rt)))
-                                   (declare (type u8 ars))
-                                   (if (/= ars +no-reg+)
-                                       (rec-mov-u32 t1 ars)
-                                       (rec-load-gpr t1 rt)))
-                                 (rec-emit-window-access 1 width t1 pa 0 1)
-                                 (when (= upd 1) (rec-gpr-out ra ea))))
-                           ;; 7. Skip slow path, then emit interpreter fallback for any guard miss
-                           (let ((dirty-fast *rec-dirty*)
-                                 (done (rec-emit-skip)))
-                             (declare (type u64 dirty-fast) (type u32 done))
-                             (rec-patch-rel32 o-range)
-                             (unless (= o-cross 0) (rec-patch-rel32 o-cross))
-                             (rec-patch-rel32 o-gx)
-                             (unless (= o-code 0) (rec-patch-rel32 o-code))
-                             (rec-begin-insn)
-                             (setq *rec-dirty* dirty0)
-                             (rec-emit-fallback at i insn step-addr)
-                             (setq *rec-dirty* dirty-fast)
-                             (rec-patch-rel32 done))
-                           t)
-                         (progn
-                           (unless (and (= ra-zero 1) (= ra 0)) (rec-count ra))
-                           (rec-count rt)
-                           (rec-need-temps 4)
-                           t)))))))))))
+    (let ((lines (rec-gc "*CODE-LINES*")) (gx (rec-gc "*GX*")) (mem1 (rec-gc "+MEM1-SIZE+"))
+          (nlines (symbol-value (rec-gc "+CODE-LINES+")))
+          (npages (symbol-value (find-symbol "+HOST-PAGES+" :isa.gx)))
+          (gx-pages (find-symbol "FL-HOST-PAGES" :isa.gx)))
+      `(progn
+         (defhost host-rec-lines-at ((lines (simple-array u8 (,nlines)))) u64
+           (declare (ignore lines))
+           0)
+         (defhost host-lcode-bytes-at ((b (simple-array u8 (,npages)))) u64
+           (declare (ignore b))
+           0)
+         (define-rec-access-emitter (rec-gc-mem at i insn step-addr) ppu
+             (:decode ppu-decode :without (:index :signed :swap) :temps 4)
+           (let* ((dirty0 *rec-dirty*)
+                  (ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
+                  (bytes (ash width -3))
+                  (o-range 0) (o-cross 0) (o-gx 0) (o-code 0))
+             (declare (type u64 dirty0) (type u8 ea pa t1 t2)
+                      (type u32 bytes o-range o-cross o-gx o-code))
+             ;; 1. Compute 32-bit EA in ea (zero-extended to 64 bits)
+             (if (and (= base-zero 1) (= base 0))
+                 (rec-mov-imm ea disp)
+                 (progn
+                   (let ((ara (aref *rec-alias* base)))
+                     (declare (type u8 ara))
+                     (if (/= ara +no-reg+)
+                         (rec-mov-u32 ea ara)
+                         (progn (rec-load-gpr ea base) (rec-mov-u32 ea ea))))
+                   (unless (= disp 0)
+                     (rec-emit-stack-add ea disp)
+                     (rec-mov-u32 ea ea))))
+             ;; 2. Guard EA in 80000000h/C0000000h MEM1 and translate PA = EA & 3FFFFFFFh
+             (setq o-range (rec-emit-range-guard pa ea #xBFFFFFFF #x80000000 (- ,mem1 bytes) 1))
+             ;; 3. Guard against 256-byte code-line crossing (stores) or 4 KiB page crossing (loads)
+             (when (> width 8)
+               (if (= store 1)
+                   (progn
+                     (rec-emit-mask-u32 t1 pa #xFF)
+                     (setq o-cross (rec-emit-cmp-u32-branch t1 (- #x100 bytes) 2)))
+                   (progn
+                     (rec-emit-mask-u32 t1 pa #xFFF)
+                     (setq o-cross (rec-emit-cmp-u32-branch t1 (- #x1000 bytes) 2)))))
+             ;; 4. Guard against GX GPU-owned 4 KiB pages (isa.gx:gx-touch)
+             (setq o-gx (rec-emit-code-line-check
+                          pa 0 12 (host-lcode-bytes-at (,gx-pages ,gx)) t1 t2))
+             ;; 5. Stores: guard against marked 256-byte code lines (*code-lines*)
+             (when (= store 1)
+               (setq o-code (rec-emit-code-line-check
+                              pa 0 8 (host-rec-lines-at ,lines) t1 t2)))
+             ;; 6. Big-endian direct MEM1 access via [membase + pa] and GPR writeback
+             (if (= store 0)
+                 (progn
+                   (rec-emit-window-access 0 width t1 pa 0 1)
+                   (rec-gpr-out value t1)
+                   (when (= update 1) (rec-gpr-out base ea)))
+                 (progn
+                   (let ((ars (aref *rec-alias* value)))
+                     (declare (type u8 ars))
+                     (if (/= ars +no-reg+)
+                         (rec-mov-u32 t1 ars)
+                         (rec-load-gpr t1 value)))
+                   (rec-emit-window-access 1 width t1 pa 0 1)
+                   (when (= update 1) (rec-gpr-out base ea))))
+             ;; 7. Skip slow path, then emit interpreter fallback for any guard miss
+             (let ((dirty-fast *rec-dirty*)
+                   (done (rec-emit-skip)))
+               (declare (type u64 dirty-fast) (type u32 done))
+               (rec-patch-rel32 o-range)
+               (unless (= o-cross 0) (rec-patch-rel32 o-cross))
+               (rec-patch-rel32 o-gx)
+               (unless (= o-code 0) (rec-patch-rel32 o-code))
+               (rec-begin-insn)
+               (setq *rec-dirty* dirty0)
+               (rec-emit-fallback at i insn step-addr)
+               (setq *rec-dirty* dirty-fast)
+               (rec-patch-rel32 done))))))))
 
 (define-gc-mem-emitter)
 
