@@ -90,20 +90,6 @@
 (defparameter *spu-samples* 0)
 (defparameter *audio-on* 1)
 
-(defun adpcm-step (i)
-  "the IMA-ADPCM step of index I (0-88)"
-  (declare (type u32 i))
-  ;; [SCARLETNX-NDS] spu.c's adpcm_table, the IMA ADPCM steps
-  (case i
-    (0 7) (1 8) (2 9) (3 10) (4 11) (5 12) (6 13) (7 14) (8 16) (9 17) (10 19) (11 21) (12 23)
-    (13 25) (14 28) (15 31) (16 34) (17 37) (18 41) (19 45) (20 50) (21 55) (22 60) (23 66) (24 73) (25 80)
-    (26 88) (27 97) (28 107) (29 118) (30 130) (31 143) (32 157) (33 173) (34 190) (35 209) (36 230) (37 253) (38 279)
-    (39 307) (40 337) (41 371) (42 408) (43 449) (44 494) (45 544) (46 598) (47 658) (48 724) (49 796) (50 876) (51 963)
-    (52 1060) (53 1166) (54 1282) (55 1411) (56 1552) (57 1707) (58 1878) (59 2066) (60 2272) (61 2499) (62 2749)
-    (63 3024) (64 3327) (65 3660) (66 4026) (67 4428) (68 4871) (69 5358) (70 5894) (71 6484) (72 7132) (73 7845)
-    (74 8630) (75 9493) (76 10442) (77 11487) (78 12635) (79 13899) (80 15289) (81 16818) (82 18500) (83 20350)
-    (84 22385) (85 24623) (86 27086) (87 29794) (t 32767)))
-
 (defmacro snd8 (a) `(mem-read 8 (main-at ,a)))
 
 (defun spu-start (i)
@@ -142,17 +128,9 @@
   (if (logbitp 0 (aref *ch-pos* i))
       (setf (aref *ch-byte* i) (ash (aref *ch-byte* i) -4))
       (setf (aref *ch-byte* i) (snd8 (+ (aref *ch-src* i) (ash (aref *ch-pos* i) -1)))))
-  (let* ((b (aref *ch-byte* i)) (step (adpcm-step (aref *ch-adi* i))) (diff (ash step -3)))
-    (declare (type u32 b step) (type s32 diff))
-    (when (logbitp 0 b) (setq diff (+ diff (ash step -2))))
-    (when (logbitp 1 b) (setq diff (+ diff (ash step -1))))
-    (when (logbitp 2 b) (setq diff (+ diff step)))
-    (setf (aref *ch-adv* i) (if (logbitp 3 b)
-                                (max -32767 (- (aref *ch-adv* i) diff))
-                                (min 32767 (+ (aref *ch-adv* i) diff))))
-    (setf (aref *ch-adi* i) (min 88 (max 0 (+ (aref *ch-adi* i) (case (logand b 7) (4 2) (5 4) (6 6) (7 8) (t -1))))))
-    (when (= (aref *ch-pos* i) (ash (aref *ch-loop* i) 1))
-      (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i))))
+  (adpcm-decode ima (aref *ch-byte* i) (aref *ch-adv* i) (aref *ch-adi* i))
+  (when (= (aref *ch-pos* i) (ash (aref *ch-loop* i) 1))
+    (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i)))
   (aref *ch-adv* i))
 
 (defvoice spu-pcm (i 16)                ; PCM8 and PCM16

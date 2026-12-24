@@ -9,6 +9,7 @@ after `src/core/callplan.lisp`.
 | File | Contents |
 |---|---|
 | `audio.lisp` | canonical enumerations (`defaudenum`, `aud-code`), voice banks (`defaudbank`), arithmetic (`aud-sat16`, `aud-q15`, `aud-f32-s16`), ADPCM predictors, interpolation/resampling (`aud-rs`, `aud-rs-feed`, `aud-rs-hold-ticks`), envelopes, pans, filters (`aud-one-pole`, `aud-biquad-step`), delays, reverb stages, I3DL2 parameters, and the event queue (`aud-evq`) |
+| `adpcm.lisp` | ADPCM with a step of its own: a kind is a row (`defadpcm`: its steps, moves, rounding and ends) and the decoder comes out of it (`adpcm-decode`); IMA's row, and in each chip's file that chip's |
 | `audfm.lisp` | FM voices: the OPL2/OPL3 (YM3812/YMF262) operator, envelope, waveform, LFO, rhythm, and connection rules (`aud-fm`, `aud-fm-write`, `aud-fm-sample`) |
 | `audmix.lisp` | multi-source mixing: streams at their own rates resampled into per-source FIFOs and summed saturated at the output rate (`aud-src`, `aud-src-push`, `aud-src-take`) |
 | `audwt.lisp` | wavetable voices: up to 64 voices over a sample bank, loops, volume ramps, LFOs, and note/instrument synthesis (`aud-wt`, `aud-wti`, `aud-wt-key-on`, `aud-wt-key-off`) |
@@ -16,6 +17,7 @@ after `src/core/callplan.lisp`.
 The output stage (`host-audio-*`, `aout-*`, `audio-put`) and synthesizer
 driver (`synchip.lisp`, `synth.lisp`) remain in [src/lib](../../lib/README.md).
 
-Tests: `core_audio` (`tests/core/audio.lisp`), `core_audrs`
+Tests: `core_audio` (`tests/core/audio.lisp`), `core_adpcm` and
+`core_adpcm_slips` (`tests/core/adpcm.lisp`, `adpcmslips.lisp`), `core_audrs`
 (`tests/core/audrs.lisp`), `lower_audfm` (`tests/core/audfm.lisp`), and
 `core_audwt` (`tests/core/audwt.lisp`).

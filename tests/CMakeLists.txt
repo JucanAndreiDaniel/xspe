@@ -556,6 +556,15 @@ xspe_eval_test(core_grv_peephole_derive ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tes
 xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvpack.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
+# the ADPCM kinds (src/core/audio/adpcm.lisp): the derived steps, each clause, long runs; and what they refuse
+xspe_eval_test(core_adpcm ${XSPE_CORE} ${xspe_tests}/core/adpcm.lisp)
+set(xspe_adpcm_files src/core/package.lisp src/core/types.lisp src/core/bits.lisp src/core/audio/adpcm.lisp)
+list(TRANSFORM xspe_adpcm_files PREPEND ${PROJECT_SOURCE_DIR}/)
+list(JOIN xspe_adpcm_files "|" xspe_adpcm_files)
+add_test(NAME core_adpcm_slips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${xspe_adpcm_files}" -DSLIPS=${xspe_tests}/core/adpcmslips.lisp
+    -DGOLDEN=${XSPE_GOLDEN_DIR}/core_adpcm_slips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/adpcmslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # the resampling rules evaluated and lowered (lower_audrs): the same frames' hashes
 xspe_eval_test(core_audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp ${xspe_tests}/core/run.lisp)
 # the FM voices (src/core/audio/audfm.lisp): the OPL's ROMs and scripts of register writes, lowered (77000 samples), each

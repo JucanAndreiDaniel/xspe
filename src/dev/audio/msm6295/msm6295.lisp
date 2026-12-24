@@ -13,9 +13,7 @@
 
 (in-package :dev.audio.msm6295)
 
-(declaim (type (simple-array u16 (49)) *msm-step-tab*)
-         (type (simple-array s16 (8)) *msm-idx-shift*)
-         (type (simple-array u16 (16)) *msm-vol-tab*)
+(declaim (type (simple-array u16 (16)) *msm-vol-tab*)
          (type (simple-array u8 (4)) *msm-active* *msm-nibble* *msm-step-idx* *msm-vol*)
          (type (simple-array u32 (4)) *msm-addr* *msm-end*)
          (type (simple-array s16 (4)) *msm-signal*)
@@ -24,20 +22,12 @@
          (type s32 *msm-out*)
          (type u64 *msm-writes*))
 
-;; Authentic 49-entry OKI MSM6295 ADPCM step-size table
-(defparameter *msm-step-tab*
-  (make-array 49 :element-type 'u16
-              :initial-contents
-              '(  16   17   19   21   23   25   28   31   34   37
-                  41   45   50   55   60   66   73   80   88   97
-                 107  118  130  143  157  173  190  209  230  253
-                 279  307  337  371  408  449  494  544  598  658
-                 724  796  876  963 1060 1166 1282 1411 1552)))
-
-;; Step index adjustment by 3-bit magnitude (nib & 7)
-(defparameter *msm-idx-shift*
-  (make-array 8 :element-type 's16
-              :initial-contents '(-1 -1 -1 -1 2 4 6 8)))
+;; OKI's 12 bits: 49 steps, each a tenth more than the one before
+(defadpcm oki
+  (:steps (16 11 10 49))
+  (:moves -1 -1 -1 -1 2 4 6 8)
+  (:delta :parts)
+  (:sample -2048 2047))
 
 ;; 9-level attenuation table (0dB..-24dB in 3dB steps, fixed-point 256 = 1.0)
 (defparameter *msm-vol-tab*
@@ -134,33 +124,11 @@
                (aref *msm-signal* ch) 0)))))
   nil)
 
-(defun msm-decode-nibble (ch nib)
-  "decode one 4-bit OKI ADPCM nibble NIB on channel CH"
-  (declare (type u8 ch nib))
-  (let* ((idx (aref *msm-step-idx* ch))
-         (ss (aref *msm-step-tab* idx))
-         (diff (ash ss -3)))
-    (declare (type u8 idx) (type u16 ss) (type s32 diff))
-    (when (logbitp 2 nib) (setq diff (+ diff ss)))
-    (when (logbitp 1 nib) (setq diff (+ diff (ash ss -1))))
-    (when (logbitp 0 nib) (setq diff (+ diff (ash ss -2))))
-    (let ((sig (if (logbitp 3 nib)
-                   (- (aref *msm-signal* ch) diff)
-                   (+ (aref *msm-signal* ch) diff)))
-          (nidx (+ idx (aref *msm-idx-shift* (logand nib 7)))))
-      (declare (type s32 sig nidx))
-      (when (> sig 2047) (setq sig 2047))
-      (when (< sig -2048) (setq sig -2048))
-      (when (< nidx 0) (setq nidx 0))
-      (when (> nidx 48) (setq nidx 48))
-      (setf (aref *msm-signal* ch) sig
-            (aref *msm-step-idx* ch) nidx)))
-  nil)
-
 (defvoice msm-channel (ch 4)
   (:while (= (aref *msm-active* ch) 1) :silent)
   (:let (b u8 (msm-rom-byte (aref *msm-addr* ch))))     ; two samples a byte, the high half first
-  (:sample (aref *msm-signal* ch) (msm-decode-nibble ch (if (= (aref *msm-nibble* ch) 0) (ash b -4) (logand b #x0F))))
+  (:sample (aref *msm-signal* ch)
+           (adpcm-decode oki (if (= (aref *msm-nibble* ch) 0) (ash b -4) b) (aref *msm-signal* ch) (aref *msm-step-idx* ch)))
   (:branch (:toggle (aref *msm-nibble* ch) :falling)
            (:set (aref *msm-addr* ch) (+ (aref *msm-addr* ch) 1))
            (:while (> (aref *msm-addr* ch) (aref *msm-end* ch)))

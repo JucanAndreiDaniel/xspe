@@ -358,6 +358,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gfx.lisp
     ${PROJECT_SOURCE_DIR}/src/core/callplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/audio/audio.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/audio/adpcm.lisp
     ${PROJECT_SOURCE_DIR}/src/core/audio/audfm.lisp
     ${PROJECT_SOURCE_DIR}/src/core/audio/audmix.lisp
     ${PROJECT_SOURCE_DIR}/src/core/audio/audwt.lisp

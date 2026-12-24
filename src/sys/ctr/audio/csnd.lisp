@@ -37,18 +37,9 @@
 (define-csnd-table u8 32 *ch-index* *ch-high* *ch-holding*)
 (define-csnd-table u16 2 *cap-cnt* *cap-timer*)
 (define-csnd-table u32 2 *cap-address* *cap-size*)
-(declaim (type u32 *csnd-channel-mask* *csnd-capture-mask*)
-         (type (simple-array s32 (89)) *ima-steps*) (type (simple-array s32 (8)) *ima-index*))
+(declaim (type u32 *csnd-channel-mask* *csnd-capture-mask*))
 (defparameter *csnd-channel-mask* 0)
 (defparameter *csnd-capture-mask* 0)
-(defparameter *ima-steps*
-  (make-array 89 :element-type 's32
-                 :initial-contents '(7 8 9 10 11 12 13 14 16 17 19 21 23 25 28 31 34 37 41 45 50 55 60 66 73 80 88 97
-                                     107 118 130 143 157 173 190 209 230 253 279 307 337 371 408 449 494 544 598 658
-                                     724 796 876 963 1060 1166 1282 1411 1552 1707 1878 2066 2272 2499 2749 3024 3327
-                                     3660 4026 4428 4871 5358 5894 6484 7132 7845 8630 9493 10442 11487 12635 13899
-                                     15289 16818 18500 20350 22385 24623 27086 29794 32767)))
-(defparameter *ima-index* (make-array 8 :element-type 's32 :initial-contents '(-1 -1 -1 -1 2 4 6 8)))
 
 (defun csnd-hw-reset ()
   (dotimes (c +csnd-channels+)
@@ -136,18 +127,11 @@
       (1 (let ((lo (phys-byte a)) (hi (phys-byte (+ a 1))))
            (setf (aref *ch-position* c) (+ (aref *ch-position* c) 2))
            (if (= lo #x100) 0 (sext 16 (logior lo (ash (logand hi #xFF) 8))))))
-      (2 (let* ((b (logand (phys-byte a) #xFF)) (nib (if (= (aref *ch-high* c) 1) (ash b -4) (logand b 15)))
-                (step (aref *ima-steps* (aref *ch-index* c))) (diff (ash step -3)) (p (aref *ch-predictor* c)))
-           (declare (type u32 b nib) (type s32 step diff p))
-           (when (= (aref *ch-high* c) 1) (setf (aref *ch-position* c) (+ (aref *ch-position* c) 1)))
-           (setf (aref *ch-high* c) (- 1 (aref *ch-high* c)))
-           (when (logbitp 0 nib) (setq diff (+ diff (ash step -2))))
-           (when (logbitp 1 nib) (setq diff (+ diff (ash step -1))))
-           (when (logbitp 2 nib) (setq diff (+ diff step)))
-           (setq p (if (logbitp 3 nib) (max (- p diff) -32767) (min (+ p diff) 32767)))
-           (setf (aref *ch-predictor* c) p
-                 (aref *ch-index* c) (max 0 (min 88 (+ (aref *ch-index* c) (aref *ima-index* (logand nib 7))))))
-           p))
+      (2 (let ((b (phys-byte a)) (high (aref *ch-high* c)))    ; two samples a byte, the low half first
+           (declare (type u32 b high))
+           (when (= high 1) (setf (aref *ch-position* c) (+ (aref *ch-position* c) 1)))
+           (setf (aref *ch-high* c) (- 1 high))
+           (adpcm-decode ima (if (= high 1) (ash b -4) b) (aref *ch-predictor* c) (aref *ch-index* c))))
       (t 0))))                                                 ; PSG and noise
 
 (defun ch-out (c)

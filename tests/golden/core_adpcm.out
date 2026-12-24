@@ -1,0 +1,15 @@
+ok steps: IMA has 89, the 9th, the 88th and the last
+ok steps: numbers and runs, a run's cap
+ok IMA: up, down, its parts rounded one by one
+ok IMA: bits above the code's four say nothing
+ok IMA: held at both ends, the index at the last step
+ok IMA: -32768 from outside stays on the way up
+ok whole and wrapping
+ok wrapping: past 2047 comes -2048
+ok a step that is multiplied
+ok a step held at both ends
+ok a step held below
+ok 20000 codes, IMA
+ok 20000 codes, whole and wrapping
+ok 20000 codes, a step that is multiplied
+[exit 0]
