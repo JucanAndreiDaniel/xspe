@@ -1,9 +1,10 @@
 ;;;; am3ddraw.lisp - the raw AMD 3D presenter (src/present/am3d.lisp) draws rsxscene.lisp's scene on this machine's card.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; amdgpu_draw_hw_gfx1033 (tests.cmake): skipped where the card is not of the test's model. The RSX's command buffer runs twice,
-;;;; once with the card and once with the processor, and the two pictures are compared. It counts the pixels that differ by more than
-;;;; one step of a colour: the card has its own rule for a pixel's colour, and rounds it by itself.
+;;;; amdgpu_draw_hw_gfx1033 and amdgpu_draw_hw_gfx902 (tests.cmake): skipped where the card is not of the test's model. The
+;;;; RSX's command buffer runs twice, once with the card and once with the processor, and the two pictures are compared. GFX10
+;;;; draws by its 3D queue, which has its own rule for a pixel's colour and rounds it by itself: there a pixel may differ by one
+;;;; step of a colour. On GFX9 the triangles are compute programs, and each pixel is the processor's.
 
 (defpackage :present-am3d-draw (:use :cl :core :isa.rsx :present :present-rsx-scene))
 (in-package :present-am3d-draw)
@@ -16,6 +17,8 @@
 (defmacro scene-end () (nth-value 1 (scene-memory)))
 (defmacro declaim-tables ()
   `(declaim (type (simple-array u32 (,(length (scene-memory)))) *at* *word*) (type (simple-array u32 (,(* +w+ +h+))) *card* *cpu*)))
+;; the draws by the 3D queue, of 160, and the pixels that may be one step off
+(defconstant +queued+ (if (>= (isa.rdna:rdna-gfx) 10) 160 0))
 (declaim-tables)
 (defvar *at* (scene-table :at))
 (defvar *word* (scene-table :word))
@@ -45,6 +48,7 @@
     most))
 
 (define-entry main "main" ()
+  (setq present::*am3d-gfx9-card* 1)
   (when (/= (present-open +w+ +h+ 2) 0) (host-write-string "no screen: amdgpu_draw_hw: FAIL") (host-newline) (return-from main nil))
   (when (= (present::present-am-gpu) 0) (host-write-string "SKIP: the card is not of this model") (host-newline) (present-close) (return-from main nil))
   (let ((other 0) (far 0) (most 0) (drawn 0) (hash 0) (same 0) (state 0) (queue 0) (queued 0) (cpu 0))
@@ -83,5 +87,6 @@
     (host-write-string ", the same in ") (host-write-udec same) (host-write-string " of 20; pixels that are not the processor's: ")
     (host-write-udec other) (host-write-string " of ") (host-write-udec (* +w+ +h+)) (host-write-string ", by more than one step ")
     (host-write-udec far) (host-write-string ", at most ") (host-write-udec most) (host-newline)
-    (host-write-string (if (and (= state 1) (= queue 1) (= drawn 160) (= queued 160) (= cpu 0) (= same 20) (= far 0)) "amdgpu_draw_hw: PASS" "amdgpu_draw_hw: FAIL")) (host-newline))
+    (host-write-string (if (and (= state 1) (= queue (if (> +queued+ 0) 1 0)) (= drawn 160) (= queued +queued+) (= cpu 0) (= same 20) (= far 0)
+                                (or (> +queued+ 0) (= other 0))) "amdgpu_draw_hw: PASS" "amdgpu_draw_hw: FAIL")) (host-newline))
   nil)

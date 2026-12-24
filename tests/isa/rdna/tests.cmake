@@ -326,6 +326,8 @@ set(rdna_grv_base ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/is
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 xspe_eval_test(isel_grvrdna ${rdna_grv_base} ${rdna_t}/grvk.lisp)
 xspe_eval_test(rdna_grvtheta ${rdna_grv_base} ${rdna_t}/grvtheta.lisp)
+# more conditions alive than there are SGPRs for them: the rest in lanes of VGPRs
+xspe_eval_test(rdna_masks ${rdna_grv_base} ${rdna_t}/masks.lisp)
 # tests/grv/kernels.lisp's 15 float kernels on rdnaexec against GRV-FOLD; fdiv (v_rcp_f32, v_mul_f32) to its stated bound
 xspe_eval_test(rdna_grvfk ${rdna_grv_base} ${rdna_t}/grvfk.lisp)
 xspe_lower_test(grvrdna ${rdna_grv_base} ${rdna_t}/grvlow.lisp)
@@ -428,6 +430,7 @@ set(rdna_gfx9_base ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE_DIR}/src/is
     ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 xspe_eval_test(rdna_gfx9_grv ${rdna_gfx9_base} ${rdna_t}/grv9.lisp)
+xspe_eval_test(rdna_masks_gfx9 ${rdna_gfx9_base} ${rdna_t}/masks.lisp)
 xspe_lower_test(grvrdna_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${XSPE_PRESENT_AMPKG} ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp

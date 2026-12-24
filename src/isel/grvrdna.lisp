@@ -30,7 +30,8 @@
 ;;;;   v246..v255 scratch VGPRs (5 even-aligned pairs for literals, 64-bit ops, and θ cycle-breaking)
 ;;;;   s0..s23  ABI (kernarg, wg-id, bindings 0..3, params 0..7)
 ;;;;   s24..s31 bindings 4..7 (when referenced)
-;;;;   s32..s79 allocated wave32 :bool lane-mask SGPRs (48 live booleans)
+;;;;   s32..s79 allocated wave32 :bool lane-mask SGPRs (RD-DEFINE-SGPR-LAYOUT has each generation's); masks that do not
+;;;;            fit are in lanes of VGPRs, 32 in each (core's DEFINE-GRV-RA-FEW)
 ;;;;   s80..s95 EXEC save stack (up to 16 nested γ/θ)
 ;;;;   s96..s105 scratch SGPRs (carry, compare temps, mask merge)
 ;;;;
@@ -174,12 +175,11 @@
 
 (declaim (type (simple-array (unsigned-byte 32) (65536)) *rd-reg*)
          (type (simple-array (unsigned-byte 8) (256)) *rd-vslot* *rd-vwait*)
-         (type (simple-array (unsigned-byte 8) (128)) *rd-sslot*)
-         (type (simple-array (unsigned-byte 32) (1024)) *rd-vact* *rd-sact*)
+         (type (simple-array (unsigned-byte 32) (1024)) *rd-vact*)
          (type (simple-array (unsigned-byte 32) (32768)) *rd-code*)
          (type (simple-array (unsigned-byte 32) (256)) *rd-tmps*)
          (type (simple-array (unsigned-byte 32) (17)) *rd-ps-out-node*)
-         (type u32 *rd-mode* *rd-p* *rd-pc* *rd-nvact* *rd-nsact* *rd-why*
+         (type u32 *rd-mode* *rd-p* *rd-pc* *rd-nvact* *rd-why*
                *rd-depth* *rd-maxv* *rd-maxs* *rd-vm-pending* *rd-vs-pending* *rd-need-hi-binds*
                *grvrdna-no-params* *grvrdna-why* *grvrdna-why-kind* *grvrdna-vgprs* *grvrdna-sgprs*
                *rd-ps-mode* *rd-ps-nvary* *rd-ps-flat-mask* *rd-ps-nopersp-mask*
@@ -192,9 +192,7 @@
 (defvar *rd-reg*      (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-vslot*    (make-array 256   :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *rd-vwait*    (make-array 256   :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *rd-sslot*    (make-array 128   :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *rd-vact*     (make-array 1024  :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *rd-sact*     (make-array 1024  :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-code*     (make-array 32768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-tmps*     (make-array 256   :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-ps-out-node* (make-array 17 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF))
@@ -202,7 +200,6 @@
 (defparameter *rd-p* 0)
 (defparameter *rd-pc* 0 "next dword offset in *RD-CODE*")
 (defparameter *rd-nvact* 0)
-(defparameter *rd-nsact* 0)
 (defparameter *rd-why* 0 "0 ok; 1 unsupported kind; 2 registers; 3 code size; 4 capacity; 5 unsupported node/arity; 6 no fragment back end on this generation (RDNA 4)")
 (defparameter *rd-depth* 0)
 (defparameter *rd-maxv* 1)
@@ -249,6 +246,7 @@
   (rd-refuse why))
 
 (defmacro rd-k (name) `(grv-kind ,name))
+(defmacro rd-note-s-bool (s) `(rd-note-s (+ ,s (- +rd-s-step+ 1))))
 
 ;;; ---- low-level dword emission & waitcnt ----------------------------------------------------------
 
@@ -513,15 +511,16 @@
     (rd-emit-sop1 (rd-op-bool-mov) sdst src8))
   nil)
 
-(defun rd-merge-s-bool (sdst src8)
-  "masked update of bool SGPR s[SDST] for active EXEC lanes only"
-  (declare (type u32 sdst src8))
+(defun rd-merge-s-bool (place sdst src8)
+  "masked update of the bool at PLACE, s[SDST] or its copy there, for active EXEC lanes only"
+  (declare (type u32 place sdst src8))
   (unless (= sdst src8)
     (rd-note-s-bool +rd-s-tmp0+)
     (rd-note-s-bool +rd-s-tmp1+)
     (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_andn2_b32) +rd-s-tmp0+ sdst +rd-s-exec+)
     (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_and_b32)   +rd-s-tmp1+ src8 +rd-s-exec+)
-    (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_or_b32)    sdst +rd-s-tmp0+ +rd-s-tmp1+))
+    (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_or_b32)    sdst +rd-s-tmp0+ +rd-s-tmp1+)
+    (rd-mask-put place sdst))
   nil)
 
 (defun rd-note-v (v)
@@ -533,8 +532,6 @@
   (declare (type u32 s))
   (when (and (< s +rd-s-limit+) (> (+ s 1) *rd-maxs*)) (setq *rd-maxs* (+ s 1)))
   nil)
-
-(defmacro rd-note-s-bool (s) `(rd-note-s (+ ,s (- +rd-s-step+ 1))))
 
 ;;; ---- 3. register allocation (outputs, aliases, and fusions are shared in grvpass.lisp) -----------
 
@@ -554,15 +551,7 @@
                                0))
             (progn (setf (aref *rd-vact* j) x) (setq j (+ j 1))))))
     (setq *rd-nvact* j))
-  (let ((j 0))
-    (declare (type u32 j))
-    (dotimes (i *rd-nsact*)
-      (let ((x (aref *rd-sact* i)))
-        (declare (type u32 x))
-        (if (< (aref *grv-p-end* x) *rd-p*)
-            (grv-p-slot-mark *rd-sslot* (aref *rd-reg* x) +rd-s-step+ 0)
-            (progn (setf (aref *rd-sact* j) x) (setq j (+ j 1))))))
-    (setq *rd-nsact* j))
+  (rd-mask-expire *rd-p*)
   nil)
 
 (defun rd-alloc-v ()
@@ -589,29 +578,25 @@
       (rd-note-v (+ v 3)))
     v))
 
-(defun rd-alloc-s ()
-  (let* ((hi (if (/= *rd-ps-uses-tmu* 0) 88 +rd-sgpr-hi+))
-         (s (grv-p-slot-find *rd-sslot* +rd-sgpr-lo+ hi +rd-s-step+ +rd-s-step+)))
-    (declare (type u32 hi s))
-    (unless (= s +grv-none+)
-      (grv-p-slot-mark *rd-sslot* s +rd-s-step+ 1)
-      (rd-note-s-bool s))
-    s))
+;; the masks: V_READLANE_B32 and V_WRITELANE_B32 move an SGPR whole and heed no EXEC; in wave64 a mask has two lanes
+(define-grv-ra-few rd-mask
+  :member ((x) (if (and (= (grv-p-valued-p x) 1) (= (grv-p-bool-p x) 1)) 1 0)) :reg ((x) (aref *rd-reg* x))
+  :lo +rd-sgpr-lo+ :hi (if (/= *rd-ps-uses-tmu* 0) 88 +rd-sgpr-hi+) :step +rd-s-step+ :per-reg 32 :take (() (rd-alloc-v))
+  :load ((d r s) (dotimes (h +rd-s-step+)
+                   (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_readlane_b32) (+ d h) (+ 256 r) (+ 128 (* s +rd-s-step+) h) 128 0)))
+  :store ((r s d) (dotimes (h +rd-s-step+)
+                    (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_writelane_b32) r (+ d h) (+ 128 (* s +rd-s-step+) h) 128 0)))
+  :copy ((d s) (rd-mov-s-bool d s)) :note ((d) (rd-note-s-bool d)) :refuse (() (rd-refuse 2)))
 
 (defun rd-def (x)
   "define value X: record position (walk 0) or allocate VGPR/VGPR-pair/SGPR (walk 1)"
   (declare (type u32 x))
   (if (= *rd-mode* 0)
-      (grv-p-def-pos x *rd-p*)
+      (progn (grv-p-def-pos x *rd-p*) (rd-mask-met x))
       (when (= (grv-p-valued-p x) 1)
         (rd-free-expired)
         (cond
-          ((= (grv-p-bool-p x) 1)
-           (let ((s (rd-alloc-s)))
-             (declare (type u32 s))
-             (if (or (= s +grv-none+) (>= *rd-nsact* 1024))
-                 (rd-refuse 2)
-                 (setf (aref *rd-reg* x) s (aref *rd-sact* *rd-nsact*) x *rd-nsact* (+ *rd-nsact* 1)))))
+          ((= (grv-p-bool-p x) 1) (rd-mask-own x))
           ((= (grv-p-wide-p x) 1)
            (let ((v (rd-alloc-vpair)))
              (declare (type u32 v))
@@ -695,16 +680,16 @@
           (rd-wait-vreg r) (rd-wait-vreg (+ r 1))
           r))))
 
-(defun rd-bool-src (ref)
-  "materialise wave32 :bool operand REF -> 8-bit scalar operand (SGPR, inline 0 = 128, or inline -1 = 193)"
-  (declare (type u64 ref))
+(defun rd-bool-src (ref n)
+  "materialise :bool operand REF, an instruction's N-th -> 8-bit scalar operand (SGPR, inline 0 = 128, or inline -1 = 193)"
+  (declare (type u64 ref) (type u32 n))
   (if (= (grv-p-ref-const-p ref) 1)
       (if (= (grv-p-ref-const-val ref) 0) 128 193)
       (let* ((x (aref *grv-p-alias* (wrap 32 ref))) (k (aref *grv-kind* x)))
         (declare (type u32 x k))
         (if (= k (rd-k "const"))
             (if (= (wrap 32 (aref *grv-imm* x)) 0) 128 193)
-            (aref *rd-reg* x)))))
+            (rd-mask-get (aref *rd-reg* x) n)))))
 
 (defun rd-mov-to-node-reg (dst-node src-node)
   "copy SRC-NODE's value into DST-NODE's allocated register (handles u32, u64, and wave32 bool)"
@@ -718,7 +703,7 @@
       (cond
         ((= ty +grv-state+) nil)
         ((= ty +grv-bool+)
-         (rd-merge-s-bool dr (rd-bool-src sn)))
+         (rd-merge-s-bool dr (rd-mask-get dr 0) (rd-bool-src sn 1)))
         ((= ty +grv-u64+)
          (let ((sr (rd-in-vpair sn +rd-v-tmp0+)))
            (declare (type u32 sr))
@@ -750,7 +735,7 @@
   (let* ((d (aref *rd-reg* x))
          (s0 (rd-vop-src r0 +rd-v-tmp0+ 0))
          (s1 (rd-vop-src r1 +rd-v-tmp1+ 0))
-         (s2 (rd-bool-src r2)))
+         (s2 (rd-bool-src r2 0)))
     (declare (type u32 d s0 s1 s2))
     (rd-emit-vop3-raw base d s0 s1 s2 0))
   nil)
@@ -768,8 +753,8 @@
 (defun rd-emit-salu-bool (base nargs x r0 r1)
   (declare (type u32 base nargs x) (type u64 r0 r1))
   (let* ((d (aref *rd-reg* x))
-         (s0 (rd-bool-src r0))
-         (s1 (if (>= nargs 2) (rd-bool-src r1) 0)))
+         (s0 (rd-bool-src r0 0))
+         (s1 (if (>= nargs 2) (rd-bool-src r1 1) 0)))
     (declare (type u32 d s0 s1))
     (if (= nargs 1)
         (rd-emit-sop1 base d s0)
@@ -1113,7 +1098,7 @@
        1))
     ((= k (rd-k "select64"))
      (let ((d (aref *rd-reg* x))
-           (sc (rd-bool-src (grv-arg-of x 0)))
+           (sc (rd-bool-src (grv-arg-of x 0) 0))
            (va (rd-in-vpair (grv-arg-of x 1) +rd-v-tmp0+))
            (vb (rd-in-vpair (grv-arg-of x 2) +rd-v-tmp1+)))
        (declare (type u32 d sc va vb))
@@ -1339,7 +1324,7 @@
         (rd-wait-vmcnt)
         (rd-note-s-bool s-save)
         ;; Save EXEC and enter then-lanes: s_save = EXEC; EXEC = EXEC & cond
-        (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_and_saveexec_b32) s-save (rd-bool-src p))
+        (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_and_saveexec_b32) s-save (rd-bool-src p 0))
         (setq br-then (rd-branch (rd-op-sopp isa.rdna::s_cbranch_execz))))
       (setq *rd-depth* (+ *rd-depth* 1) *rd-p* (+ *rd-p* 1))
       (rd-arm then)
@@ -1398,7 +1383,7 @@
         (rd-use p)
         (when (and (= *rd-mode* 1) (= pred-clob 1))
           (rd-note-s-bool +rd-s-tmp2+)
-          (rd-mov-s-bool +rd-s-tmp2+ (rd-bool-src p)))
+          (rd-mov-s-bool +rd-s-tmp2+ (rd-bool-src p 0)))
         ;; Parallel copy of loop-carried next values (break cycles when nx aliases another carried output)
         (dotimes (k 256) (setf (aref tmps k) +grv-none+))
         (dotimes (k (min n 255))
@@ -1411,10 +1396,8 @@
                   (declare (type u32 ty))
                   (cond
                     ((= ty +grv-bool+)
-                     (let ((st (rd-alloc-s)))
-                       (declare (type u32 st))
-                       (if (= st +grv-none+) (rd-refuse 2)
-                           (progn (rd-mov-s-bool st (rd-bool-src nx)) (setf (aref tmps k) st)))))
+                     (setf (aref tmps k) (rd-mask-hold))
+                     (rd-mask-put (aref tmps k) (rd-bool-src nx 0)))
                     ((= ty +grv-u64+)
                      (let ((vt (rd-alloc-vpair)))
                        (declare (type u32 vt))
@@ -1436,7 +1419,7 @@
                       (let ((ty (aref *grv-type* o)) (tr (aref tmps k)) (dr (aref *rd-reg* o)))
                         (declare (type u32 ty tr dr))
                         (cond
-                          ((= ty +grv-bool+) (rd-merge-s-bool dr tr) (grv-p-slot-mark *rd-sslot* tr +rd-s-step+ 0))
+                          ((= ty +grv-bool+) (rd-merge-s-bool dr (rd-mask-get dr 0) (rd-mask-get tr 1)) (rd-mask-release tr))
                           ((= ty +grv-u64+)  (rd-mov-v64 dr tr) (setf (aref *rd-vslot* tr) 0 (aref *rd-vslot* (+ tr 1)) 0))
                           (t                 (rd-mov-v-src dr (+ 256 tr)) (setf (aref *rd-vslot* tr) 0))))
                       (rd-mov-to-node-reg o nx)))))))
@@ -1445,13 +1428,13 @@
         (when (= *rd-mode* 1)
           (rd-wait-vmcnt)
           (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_and_b32) +rd-s-exec+ +rd-s-exec+
-                        (if (= pred-clob 1) +rd-s-tmp2+ (rd-bool-src p)))
+                        (if (= pred-clob 1) +rd-s-tmp2+ (rd-bool-src p 0)))
           (let ((b (rd-branch (rd-op-sopp isa.rdna::s_cbranch_execnz))))
             (declare (type u32 b))
             (rd-patch b top))
           (rd-emit-sop1 (rd-op-bool-mov) +rd-s-exec+ s-save)))
       (setq *rd-depth* (- *rd-depth* 1))
-      (when (= *rd-mode* 0) (grv-p-theta-extend th start *rd-p*))))
+      (when (= *rd-mode* 0) (rd-mask-loop th) (grv-p-theta-extend th start *rd-p*))))
   nil)
 
 ;;; ---- node dispatch -------------------------------------------------------------------------------
@@ -1579,7 +1562,7 @@
              (when (= *rd-mode* 0) (setq *rd-ps-has-kill* 1))
              (rd-use pred)
              (when (= *rd-mode* 1)
-               (let ((ps (rd-bool-src pred)))
+               (let ((ps (rd-bool-src pred 0)))
                  (declare (type u32 ps))
                  ;; Clear killed lanes from live EXEC and any enclosing gamma/theta saved EXEC masks
                  (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_andn2_b32) +rd-s-exec+ +rd-s-exec+ ps)
@@ -1630,13 +1613,15 @@
        (when (= *rd-mode* 1)
          (let ((f (aref *grv-p-fuse* x)))
            (declare (type u32 f))
+           (rd-mask-make x)
            (cond
              ((and (/= f 0) (= (aref *grv-p-absorbed* (grvrdna-fuse-inner x f)) 1))
               (grvrdna-fuse-emit x f))
              ((= (grvrdna-emit-kind x) 1) nil)
              ((= (rd-emit-own32 x k) 1) nil)
              ((= (rd-emit-wide x k) 1) nil)
-             (t (rd-refuse-kind x 1))))))))
+             (t (rd-refuse-kind x 1)))
+           (rd-mask-made x))))))
   nil)
 
 ;;; ---- top-level compiler entry point --------------------------------------------------------------
@@ -1655,13 +1640,15 @@
   (grv-p-liveness-reset)
   (dotimes (x *grv-n*) (setf (aref *rd-reg* x) 0))
   (setq *rd-mode* 0 *rd-p* 0 *rd-pc* 0 *rd-depth* 0)
+  (rd-mask-reset)
   (rd-region 0 0 *grv-n*)
   ;; Walk 1: register allocation & RDNA 2 code generation
   (dotimes (i 256) (setf (aref *rd-vslot* i) 0 (aref *rd-vwait* i) 0))
-  (dotimes (i 128) (setf (aref *rd-sslot* i) 0))
+  (rd-mask-plan)
   (setf (aref *rd-vslot* 0) 1) ; v0 reserved for local_id.x
-  (setq *rd-mode* 1 *rd-p* 0 *rd-pc* 0 *rd-nvact* 0 *rd-nsact* 0 *rd-depth* 0
+  (setq *rd-mode* 1 *rd-p* 0 *rd-pc* 0 *rd-nvact* 0 *rd-depth* 0
         *rd-maxv* 1 *rd-maxs* 24 *rd-vm-pending* 0 *rd-vs-pending* 0)
+  (rd-mask-start)
   ;; Prologue: load bindings 0..3 into s[8:15], params 0..7 into s[16:23] (unless *GRVRDNA-NO-PARAMS*), bindings 4..7 (if used) into s[24:31]
   (rd-emit-smem (rd-op-smem isa.rdna::s_load_dwordx8) 8  0 0)
   (when (= *grvrdna-no-params* 0)
@@ -1760,6 +1747,7 @@
     (grv-p-liveness-reset)
     (dotimes (x *grv-n*) (setf (aref *rd-reg* x) 0))
     (setq *rd-mode* 0 *rd-p* 0 *rd-pc* 0 *rd-depth* 0)
+    (rd-mask-reset)
     (rd-region 0 0 *grv-n*)
     ;; Extend output values' lifetimes to epilogue EXP
     (setq *rd-p* (+ *rd-p* 1))
@@ -1798,9 +1786,9 @@
         (setq ena (logior ena #x1000) hw-face hw-in hw-in (+ hw-in 1)))
       ;; Walk 1: register allocation & GFX10.3 PS code generation
       (dotimes (i 256) (setf (aref *rd-vslot* i) 0 (aref *rd-vwait* i) 0))
-      (dotimes (i 128) (setf (aref *rd-sslot* i) 0))
+      (rd-mask-plan)
       (setf (aref *rd-vslot* 0) 1 (aref *rd-vslot* 1) 1) ; v0,v1 = persp I/J
-      (setq *rd-mode* 1 *rd-p* 0 *rd-pc* 0 *rd-nvact* 0 *rd-nsact* 0 *rd-depth* 0
+      (setq *rd-mode* 1 *rd-p* 0 *rd-pc* 0 *rd-nvact* 0 *rd-depth* 0
             *rd-ps-tmu-unit* 255
             *rd-maxv* (max 2 hw-in) *rd-maxs* (if (/= *rd-ps-uses-mem* 0) 24 8)
             *rd-vm-pending* 0 *rd-vs-pending* 0)
@@ -1819,6 +1807,7 @@
           (when (/= hw-lin 0)  (setq *rd-ps-v-lin-i* (+ +rd-vgpr-lo+ (- hw-lin 2))))
           (when (/= hw-px 0)   (setq *rd-ps-v-px*    (+ +rd-vgpr-lo+ (- hw-px 2))))
           (when (/= hw-face 0) (setq *rd-ps-v-face*  (+ +rd-vgpr-lo+ (- hw-face 2))))))
+      (rd-mask-start)
       ;; Prologue: load M0 from prim_mask SGPR if any v_interp is used
       (when (/= *rd-ps-uses-interp* 0)
         (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-m0+ prim-sgpr))

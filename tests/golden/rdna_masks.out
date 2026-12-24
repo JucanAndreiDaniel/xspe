@@ -1,0 +1,2 @@
+masks: 90 conditions, waves of 32, 100 lanes: 0 wrong; 2 VGPRs of masks
+[exit 0]

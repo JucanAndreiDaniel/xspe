@@ -1283,13 +1283,17 @@ if(present_rsx)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amdgpu_clear_hw_${step} -P ${PROJECT_SOURCE_DIR}/tests/hostisa/gpu/hw.cmake)
         set_tests_properties(amdgpu_clear_hw_gfx902_${step} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     endforeach()
-    # the scene of present_ps3am on a Steam Deck's card, 160 x 120, against the processor's picture (am3ddraw.lisp)
-    add_test(NAME amdgpu_draw_hw_gfx1033
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/amdgpu_draw_hw_gfx1033.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
-            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=amdgpu_draw_hw "-DRES=amdgpu;screen"
-            "-DINPUT=${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_LIB};${XSPE_RSX};${XSPE_RDNA_GFX1033_KIT};${XSPE_ISEL_CORE};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp;${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp;${XSPE_PRESENT_AMPKG};${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp;${PROJECT_SOURCE_DIR}/src/present/amframe.lisp;${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp;${PROJECT_SOURCE_DIR}/src/present/swshade.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp;${PROJECT_SOURCE_DIR}/src/present/swraster.lisp;${PROJECT_SOURCE_DIR}/src/present/am3d.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp;${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp;${present_t}/rsxscene_big.lisp;${present_t}/rsxscene.lisp;${present_t}/am3ddraw.lisp"
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amdgpu_draw_hw_gfx1033 -P ${PROJECT_SOURCE_DIR}/tests/hostisa/gpu/hw.cmake)
-    set_tests_properties(amdgpu_draw_hw_gfx1033 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # the scene of present_ps3am on a Steam Deck's card and on a Vega's, 160 x 120,
+    # against the processor's picture (am3ddraw.lisp)
+    foreach(model gfx1033 gfx902)
+        string(TOUPPER ${model} MODEL)
+        add_test(NAME amdgpu_draw_hw_${model}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/amdgpu_draw_hw_${model}.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+                -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=amdgpu_draw_hw "-DRES=amdgpu;screen"
+                "-DINPUT=${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_LIB};${XSPE_RSX};${XSPE_RDNA_${MODEL}_KIT};${XSPE_ISEL_CORE};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp;${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp;${XSPE_PRESENT_AMPKG};${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp;${PROJECT_SOURCE_DIR}/src/present/amframe.lisp;${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp;${PROJECT_SOURCE_DIR}/src/present/swshade.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/rows.lisp;${PROJECT_SOURCE_DIR}/src/present/swraster.lisp;${PROJECT_SOURCE_DIR}/src/present/am3d.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp;${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp;${present_t}/rsxscene_big.lisp;${present_t}/rsxscene.lisp;${present_t}/am3ddraw.lisp"
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amdgpu_draw_hw_${model} -P ${PROJECT_SOURCE_DIR}/tests/hostisa/gpu/hw.cmake)
+        set_tests_properties(amdgpu_draw_hw_${model} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    endforeach()
     # RDNA 3D presenter (am3d.lisp) wired to core:gpustate (:rdna state-shadow, PM4/GTT dedup,
     # disjoint-bbox parallelism, fast-clear gpumeta, single fused IB, 0-pixel-diff parity)
     xspe_eval_test(present_am3d_gpustate ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
