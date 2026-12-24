@@ -21,6 +21,13 @@
     (setq *aud-ticks* *ticks*))
   nil)
 
+(defun towns-wave-write (off v)
+  "V at OFF of the PCM's wave RAM window"
+  (declare (type u32 off) (type u8 v))
+  (towns-audio-catch-up)
+  (rf5c68-mem-write off v)
+  nil)
+
 (defun towns-audio-power-on ()
   (setq *aud-ticks* 0)
   (towns-sound-power-on)

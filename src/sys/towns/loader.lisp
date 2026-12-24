@@ -106,9 +106,9 @@
               (let ((cp (min filesz (if (<= foff len) (- len foff) 0))))
                 (declare (type u32 cp))
                 (dotimes (k cp)
-                  (phys-wr8 (wrap 32 (+ vaddr k)) (stg-u8 base (+ foff k))))
+                  (phys-write8 (wrap 32 (+ vaddr k)) (stg-u8 base (+ foff k))))
                 (loop for k from cp below memsz do
-                  (phys-wr8 (wrap 32 (+ vaddr k)) 0))
+                  (phys-write8 (wrap 32 (+ vaddr k)) 0))
                 (setq loaded (+ loaded memsz))))))))
     (setq *entry-pc* entry *entry-sp* +default-sp+ *image-fmt* 3 *image-size* loaded))
   0)

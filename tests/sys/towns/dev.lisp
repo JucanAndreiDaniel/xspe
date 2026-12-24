@@ -12,7 +12,9 @@
 (defun check (name ok)
   (unless ok
     (setq *fails* (+ *fails* 1))
-    (format t "FAIL ~A~%" name))
+    (host-write-string "FAIL ")
+    (host-write-string name)
+    (host-newline))
   nil)
 
 (defun pcm (reg v) (hw-port-out (+ #x04F0 reg) 8 v))

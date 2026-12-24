@@ -8,7 +8,9 @@ set(XSPE_TOWNS
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/video.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/hw.lisp
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dos.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp

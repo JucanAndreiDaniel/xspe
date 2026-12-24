@@ -1,6 +1,5 @@
 ;;;; bus.lisp - FM Towns Marty physical memory map and IA-32 bus/paging hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Physical map:
 ;;;;   00000000h..003FFFFFh  4 MiB main RAM
@@ -32,66 +31,39 @@
   (when (= *code-gen* 0) (setq *code-gen* 1))
   nil)
 
-(defun phys-rd8 (pa)
-  (declare (type u32 pa))
-  (cond
-    ((< pa +ram-size+) (aref *ram* pa))
-    ((and (>= pa +vram-base+) (< pa (+ +vram-base+ +vram-size+)))
-     (aref *vram* (- pa +vram-base+)))
-    ((and (>= pa +sram-base+) (< pa (+ +sram-base+ +sram-size+)))
-     (aref *sram* (- pa +sram-base+)))
-    ((and (>= pa +font-base+) (< pa (+ +font-base+ +font-size+)))
-     (aref *font-rom* (- pa +font-base+)))
-    ((and (>= pa +cmos-base+) (< pa (+ +cmos-base+ +cmos-size+)))
-     (aref *cmos* (- pa +cmos-base+)))
-    ((or (= (logand pa #xFFFFF000) +wave-base+) (= (logand pa #xFFFFF000) +wave-marty-base+))
-     (rf5c68-mem-read (logand pa #xFFF)))
-    ((>= pa +sysrom-base+)
-     (aref *sys-rom* (- pa +sysrom-base+)))
-    (t
-     (setq *unmapped-reads* (+ *unmapped-reads* 1))
-     #xFF)))
-
-(defun phys-wr8 (pa v)
-  (declare (type u32 pa) (type u8 v))
-  (cond
-    ((< pa +ram-size+) (setf (aref *ram* pa) v))
-    ((and (>= pa +vram-base+) (< pa (+ +vram-base+ +vram-size+)))
-     (setf (aref *vram* (- pa +vram-base+)) v))
-    ((and (>= pa +sram-base+) (< pa (+ +sram-base+ +sram-size+)))
-     (setf (aref *sram* (- pa +sram-base+)) v))
-    ((and (>= pa +cmos-base+) (< pa (+ +cmos-base+ +cmos-size+)))
-     (setf (aref *cmos* (- pa +cmos-base+)) v))
-    ((or (= (logand pa #xFFFFF000) +wave-base+) (= (logand pa #xFFFFF000) +wave-marty-base+))
-     (towns-audio-catch-up)
-     (rf5c68-mem-write (logand pa #xFFF) v))
-    ((or (and (>= pa +font-base+) (< pa (+ +font-base+ +font-size+)))
-         (>= pa +sysrom-base+))
-     nil)
-    (t
-     (setq *unmapped-writes* (+ *unmapped-writes* 1))))
-  nil)
+;; bytes in Lisp arrays; a wider access is composed by PHYS-READ and PHYS-WRITE
+(defbusmap phys (:bits 32 :sizes (8)
+                 :default (:read (progn (setq *unmapped-reads* (+ *unmapped-reads* 1)) #xFF)
+                           :write (setq *unmapped-writes* (+ *unmapped-writes* 1))))
+  (ram    #x00000000 #x00400000 :value (aref *ram* off) :share 900000)
+  (vram   #x80000000 #x00080000 :value (aref *vram* off))
+  (sram   #x81000000 #x00020000 :value (aref *sram* off))
+  (font   #xC2000000 #x00040000 :value (aref *font-rom* off) :write :ignored)
+  (cmos   #xC2180000 #x00001000 :value (aref *cmos* off))
+  (wave   #xC2200000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
+  (wave24 #x00F80000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
+  (sysrom #xFFFC0000 #x00040000 :value (aref *sys-rom* off) :write :ignored))
 
 (defun phys-read (pa size)
   "Read SIZE bytes (1, 2 or 4, little-endian) from physical address PA."
   (declare (type u32 pa) (type u8 size))
   (cond
-    ((= size 1) (phys-rd8 pa))
-    ((= size 2) (logior (phys-rd8 pa) (ash (phys-rd8 (wrap 32 (+ pa 1))) 8)))
-    (t (logior (phys-rd8 pa)
-               (ash (phys-rd8 (wrap 32 (+ pa 1))) 8)
-               (ash (phys-rd8 (wrap 32 (+ pa 2))) 16)
-               (ash (phys-rd8 (wrap 32 (+ pa 3))) 24)))))
+    ((= size 1) (phys-read8 pa))
+    ((= size 2) (logior (phys-read8 pa) (ash (phys-read8 (wrap 32 (+ pa 1))) 8)))
+    (t (logior (phys-read8 pa)
+               (ash (phys-read8 (wrap 32 (+ pa 1))) 8)
+               (ash (phys-read8 (wrap 32 (+ pa 2))) 16)
+               (ash (phys-read8 (wrap 32 (+ pa 3))) 24)))))
 
 (defun phys-write (pa size v)
   "Write SIZE bytes (1, 2 or 4, little-endian) V to physical address PA."
   (declare (type u32 pa v) (type u8 size))
-  (phys-wr8 pa (logand v #xFF))
+  (phys-write8 pa (logand v #xFF))
   (when (>= size 2)
-    (phys-wr8 (wrap 32 (+ pa 1)) (logand (ash v -8) #xFF)))
+    (phys-write8 (wrap 32 (+ pa 1)) (logand (ash v -8) #xFF)))
   (when (= size 4)
-    (phys-wr8 (wrap 32 (+ pa 2)) (logand (ash v -16) #xFF))
-    (phys-wr8 (wrap 32 (+ pa 3)) (logand (ash v -24) #xFF)))
+    (phys-write8 (wrap 32 (+ pa 2)) (logand (ash v -16) #xFF))
+    (phys-write8 (wrap 32 (+ pa 3)) (logand (ash v -24) #xFF)))
   nil)
 
 (defun lin-read (a size)
@@ -104,7 +76,7 @@
           (let ((pa (i386-xlate *cpu* (wrap 32 (+ a i)) 0)))
             (declare (type u64 pa))
             (when (= pa +no-phys+) (return 0))
-            (setq v (logior v (ash (phys-rd8 (wrap 32 pa)) (* i 8)))))))
+            (setq v (logior v (ash (phys-read8 (wrap 32 pa)) (* i 8)))))))
       (phys-read (wrap 32 a) size)))
 
 (defun lin-write (a size v)
@@ -115,7 +87,7 @@
         (let ((pa (i386-xlate *cpu* (wrap 32 (+ a i)) +acc-write+)))
           (declare (type u64 pa))
           (when (= pa +no-phys+) (return))
-          (phys-wr8 (wrap 32 pa) (logand (ash v (- (* i 8))) #xFF))))
+          (phys-write8 (wrap 32 pa) (logand (ash v (- (* i 8))) #xFF))))
       (phys-write (wrap 32 a) size v))
   nil)
 
