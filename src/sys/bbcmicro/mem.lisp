@@ -1,6 +1,5 @@
 ;;;; mem.lisp - BBC Micro SHEILA I/O, IC32 slow bus (SN76489), dual 6522 VIAs & 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Memory map:
 ;;;;   0000h-7FFFh  32 KiB Main RAM
@@ -38,94 +37,29 @@
       (sn-write (via-out-a *sys-via*))))
   nil)
 
-(defun sheila-read (off)
-  (declare (type u8 off))
-  (cond
-    ((< off #x08) (if (logbitp 0 off) (crtc-read-data) 0))
-    ((and (>= off #x40) (< off #x60))
-     (let ((v (via-read *sys-via* (logand off #x0F))))
-       (declare (type u8 v))
-       (bbc-update-irq)
-       v))
-    ((and (>= off #x60) (< off #x80))
-     (let ((v (via-read *usr-via* (logand off #x0F))))
-       (declare (type u8 v))
-       (bbc-update-irq)
-       v))
-    (t #xFF)))
-
-(defun sheila-write (off v)
-  (declare (type u8 off v))
-  (cond
-    ((< off #x08)
-     (if (logbitp 0 off) (crtc-write-data v) (crtc-write-addr v)))
-    ((and (>= off #x20) (< off #x30))
-     (vula-write (logand off 1) v))
-    ((and (>= off #x30) (< off #x40))
-     (setq *romsel* (logand v #x0F)))
-    ((and (>= off #x40) (< off #x60))
-     (let ((reg (logand off #x0F)))
-       (declare (type u8 reg))
-       (via-write *sys-via* reg v)
-       (when (= reg 0)
-         (bbc-ic32-write (via-out-b *sys-via*)))
-       (bbc-update-irq)))
-    ((and (>= off #x60) (< off #x80))
-     (via-write *usr-via* (logand off #x0F) v)
-     (bbc-update-irq))
-    (t nil))
-  nil)
-
-(defun bbc-read8 (a)
-  (declare (type u16 a))
-  (cond
-    ((< a #x8000) (mem-read 8 (+ +ram+ a)))
-    ((< a #xC000)
-     (if (and (= *romsel* 15) (> *srom-size* 0))
-         (mem-read 8 (+ +srom+ (mod (- a #x8000) *srom-size*)))
-         (mem-read 8 (+ +ram+ a))))
-    ((and (>= a #xFE00) (< a #xFF00)) (sheila-read (logand a #xFF)))
-    ((and (>= a #xFC00) (< a #xFE00)) #xFF)
-    ((> *os-size* 0) (mem-read 8 (+ +osrom+ (mod (- a #xC000) *os-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
-
-(defun bbc-write8 (a v)
-  (declare (type u16 a) (type u8 v))
-  (cond
-    ((< a #x8000) (mem-write 8 (+ +ram+ a) v))
-    ((and (>= a #xFE00) (< a #xFF00)) (sheila-write (logand a #xFF) v))
-    ((and (= *os-size* 0) (or (< a #xFC00) (>= a #xFF00))) (mem-write 8 (+ +ram+ a) v))
-    (t nil))
-  nil)
-
-(defun bbc-peek8 (a)
-  (declare (type u16 a))
-  (cond
-    ((< a #x8000) (mem-read 8 (+ +ram+ a)))
-    ((< a #xC000)
-     (if (and (= *romsel* 15) (> *srom-size* 0))
-         (mem-read 8 (+ +srom+ (mod (- a #x8000) *srom-size*)))
-         (mem-read 8 (+ +ram+ a))))
-    ((and (>= a #xFC00) (< a #xFF00)) #xFF)
-    ((> *os-size* 0) (mem-read 8 (+ +osrom+ (mod (- a #xC000) *os-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
+;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
 (declaim (notinline bbc-tick-cycle))
 (defun bbc-tick-cycle () nil)
 
-;;; ---- 6502 bus callbacks (redefining src/isa/m6502/bus.lisp) ----------------------------------
-
-(defun isa.m6502::m6502-bus-read8 (a)
-  (declare (type u32 a))
-  (bbc-tick-cycle)
-  (bbc-read8 (logand a #xFFFF)))
-
-(defun isa.m6502::m6502-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (bbc-tick-cycle)
-  (bbc-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.m6502::m6502-bus-peek8 (a)
-  (declare (type u32 a))
-  (bbc-peek8 (logand a #xFFFF)))
+(defbusmap bbc (:bits 16 :sizes (8) :open #xFF :peek ((8 bbc-peek8) (8 isa.m6502::m6502-bus-peek8))
+                :for ((isa.m6502::m6502-bus :before (bbc-tick-cycle))))
+  (ram       #x0000 #x8000 :ram +ram+)
+  (srom      #x8000 #x4000 :rom +srom+ :wraps *srom-size* :when (and (= *romsel* 15) (> *srom-size* 0)))
+  ;; SHEILA.  The CRTC: the register's number at the even addresses (reads 0), its value at the odd ones
+  (crtc-data (:decode #xFFF9 #xFE01) :read (crtc-read-data) :write (crtc-write-data v))
+  (crtc-addr #xFE00 #x08   :read 0 :write (crtc-write-addr v))
+  (vula      #xFE20 #x10   :mirror 2 :write (vula-write off v))
+  (romsel    #xFE30 #x10   :value *romsel* :store-mask #x0F :access :wo)
+  ;; a write of the System VIA's port B goes on to the IC32 latch
+  (sys-orb   (:decode #xFFEF #xFE40) :read (via-read *sys-via* 0) :write (via-write *sys-via* 0 v)
+                           :after-write (bbc-ic32-write (via-out-b *sys-via*)) :after (bbc-update-irq))
+  (sys-via   #xFE40 #x20   :mirror #x10 :read (via-read *sys-via* off) :write (via-write *sys-via* off v)
+                           :after (bbc-update-irq))
+  (usr-via   #xFE60 #x20   :mirror #x10 :read (via-read *usr-via* off) :write (via-write *usr-via* off v)
+                           :after (bbc-update-irq))
+  ;; FRED, JIM and the rest of SHEILA
+  (io-gap    #xFC00 #x300  :read #xFF :write :ignored)
+  (under-os  #x8000 #x8000 :ram (+ +ram+ #x8000) :access :wo :when (= *os-size* 0))
+  (os        #xC000 #x4000 :rom +osrom+ :wraps *os-size* :when (> *os-size* 0))
+  (high      #x8000 #x8000 :ram (+ +ram+ #x8000) :access :ro))
