@@ -1,17 +1,13 @@
-;;;; dreamcast.lisp - Dreamcast binding to the shared SuperH recompiler (src/rec/sh.lisp).
+;;;; dreamcast.lisp - the Dreamcast's SH-4 recompiled: the machine's facts (guest.lisp, DEFINE-REC-MACHINE).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :rec)
 
-(define-rec-sh-machine
-  :machine :sys.dreamcast
-  :step sys.dreamcast::dreamcast-step
-  :step-block sys.dreamcast::dreamcast-step-block
-  :peek16 sys.dreamcast::dc-peek16
-  :run-events sys.dreamcast::run-events
-  :now sys.dreamcast::*now*
-  :next-event sys.dreamcast::*next-event*
-  :insns sys.dreamcast::*insns*
-  :insn-limit sys.dreamcast::*insn-limit*
-  :ram-base #x0C000000
-  :ram-end #x0D000000)
+(define-rec-machine :sys.dreamcast isa.sh::sh4
+  :step isa.sh::sh4-step :steps sys.dreamcast::dreamcast-step-block :insns sys.dreamcast::*insns*
+  :clock (:one sys.dreamcast::dreamcast-step :each cpi
+          :now sys.dreamcast::*now* :next-event sys.dreamcast::*next-event* :events sys.dreamcast::run-events
+          :limit sys.dreamcast::*insn-limit* :waits (= (isa.sh::sh-stop cpu) 1))
+  ;; a CPU that sleeps or stopped, a branch to take, a delay slot, addresses that are translated, an interrupt to take
+  :pending ((/= (isa.sh::sh-stop cpu) 0) (/= (isa.sh::sh-taken cpu) 0) isa.sh::sh-slot
+            (logbitp 0 (isa.sh::sh-mmucr cpu)) (rec-sh-irq-pending-p cpu)))

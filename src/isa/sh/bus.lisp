@@ -8,8 +8,8 @@
 
 (in-package :isa.sh)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun sh-bus-order ()
-    (if (eq (getf (find-model (first (sh-models))) :endian) :little) :le :be)))
+(defmacro sh-bus-order ()
+  "the machine's byte order, its first model's: a constant where a form reads the memory (MEM-ORDER-KEY)"
+  (if (eq (getf (find-model (first (sh-models))) :endian) :little) :le :be))
 
 (defbus sh-bus sh :order (sh-bus-order) :addr-width 32 :sizes (8 16 32))

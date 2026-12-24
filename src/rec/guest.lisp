@@ -2381,12 +2381,13 @@
                (define-rec-run-loops ,key :step ,step-fn :run-chain ,run-chain-fn
                  :key-fn ,key-fn :ib-override ,ib)))))))
 
-;;; ---- a machine whose clock is its instructions ---------------------------------------------------------------
-;;; (define-rec-machine MACHINE ISA :step S :run R :steps LOOP :insns N [:pending (P ...)] [:retired PLACE] [:hooks H]):
-;;; the machine's half of its recompiler, for a CPU that runs in slices of instructions. MACHINE is the package whose
-;;; DEFINE-CODE-WATCH says where its code lies and through which views; ISA's state has its DEFCONTROL and
-;;; DEFEXCEPTIONS. S steps one instruction, R interprets a slice, LOOP is the machine's own run loop, which is defined
-;;; again here; N counts all instructions, for the summary.
+;;; ---- a machine's half of its recompiler ------------------------------------------------------------------------
+;;; (define-rec-machine MACHINE ISA :step S :steps LOOP :insns N [:run R [:retired PLACE]] [:clock C]
+;;;                     [:pending (P ...)] [:hooks H]):
+;;; the machine's half of its recompiler, for a CPU whose instructions all take the same time. MACHINE is the package
+;;; whose DEFINE-CODE-WATCH says where its code lies and through which views; ISA's state has its DEFCONTROL and
+;;; DEFEXCEPTIONS. S steps one instruction, LOOP is the machine's own run function, which is defined again here; N
+;;; counts all instructions, for the summary.
 ;;;
 ;;; One list says when the interpreter alone may run: PENDING. A block neither starts while one of its forms (of CPU)
 ;;; holds, nor goes on after an interpreted instruction that made it hold. A symbol there names a place of DEFCONTROL's
@@ -2399,9 +2400,13 @@
 ;;;   REC-STEP            the interpreter for one instruction, called from a block: true when the block must be left
 ;;;   REC-MAY-RUN-P (cpu), REC-SUMMARY, the links' facts, and the reference for a Lisp, which runs no machine code
 ;;;
-;;; RETIRED: the state's count of instructions, right before each interpreted one. H: a machine with a second CPU
-;;; (DEFINE-REC-BY-CPU) takes REC-FETCH and REC-STEP-ADDRESS under H's name, and writes HOST-CODE-RUN-CHAIN itself.
-;;; A blocks' normal end leaves all that a start asks, so blocks link two ways and by the table.
+;;; The time is one of two. With R, the machine runs its CPU in slices of instructions, (LOOP cpu max), and R interprets
+;;; one (block.lisp, DEFINE-REC-SLICE-STEPS); RETIRED: the state's count of instructions, right before each interpreted
+;;; one. With C, its clock runs from event to event (DEFINE-REC-TIMED-STEP, below).
+;;;
+;;; H: a machine with a second CPU (DEFINE-REC-BY-CPU) takes REC-FETCH and REC-STEP-ADDRESS under H's name, and writes
+;;; HOST-CODE-RUN-CHAIN itself. A block's normal end leaves all that a start asks, so blocks link two ways and by the
+;;; table.
 
 (defmacro define-rec-code-views (machine isa &key (prefix 'rec) (fetch (rec-guest-name prefix "FETCH")) at (from 0))
   "P-PHYS and FETCH, from the code memory that MACHINE declares (DEFINE-CODE-WATCH). AT: where the CPU has that
@@ -2435,8 +2440,51 @@
            (,(or (find-symbol "CODE-MARK" pkg) (error "define-rec-code-views: ~S has no CODE-MARK" machine)) p)
            (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
 
-(defmacro define-rec-machine (machine isa &key step run steps insns pending retired hooks)
-  "MACHINE's half of its recompiler, for a clock that is its instructions (above)"
+;;; (define-rec-timed-step LOOP STATE :one ONE :insns N :limit L :each E :now NOW :next-event NEXT :events F
+;;;                        [:waits W]):
+;;; (LOOP cpu E), the machine's step: the blocks at the pc that end before the next event, else ONE's one instruction.
+;;; Each instruction takes E of the time that NOW counts, an interpreted one too; F runs the events that are due once
+;;; NOW reaches NEXT. N and L: the instructions so far and the run's limit (0: none). Where W holds after a run (SLEEP),
+;;; the CPU does nothing before the next event. A block that holds no native instruction is stepped. An interpreted
+;;; instruction in a block finds NOW right: (rec-account upto) charges the run's instructions up to it first.
+
+(defmacro define-rec-timed-step (name state &key one insns limit each now next-event events waits)
+  "NAME, a machine's step through blocks up to the next event (above)"
+  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)))
+    `(progn
+       (declaim (type u8 *rec-enabled*) (type u32 *rec-charged* *rec-each*))
+       (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
+       (defparameter *rec-charged* 0 "the running blocks' instructions charged so far")
+       (defparameter *rec-each* 1 "what each of them takes")
+       (defun rec-account (upto)
+         "charge the running blocks' instructions from *REC-CHARGED* to UPTO"
+         (declare (type u32 upto))
+         (when (> upto *rec-charged*)
+           (setq ,now (+ ,now (* (the u64 (- upto *rec-charged*)) (the u64 *rec-each*))) *rec-charged* upto))
+         nil)
+       (defun ,name (cpu ,each)
+         (declare (type ,state cpu) (type u32 ,each))
+         (let ((ran 0))
+           (declare (type u32 ran))
+           (if (rec-may-run-p cpu)
+               (let* ((pc ,pc) (slot (progn (rec-code-check) (rec-lookup pc))) (len (aref *rec-len* slot))
+                      (time (if (> ,next-event ,now) (floor (- ,next-event ,now) ,each) 0))
+                      (left (min #xFFFFFFFF (cond ((= ,limit 0) time) ((> ,limit ,insns) (min time (- ,limit ,insns))) (t 0)))))
+                 (declare (type u32 slot len) (type u64 time left))
+                 (rec-link-after pc slot len)
+                 (when (and (/= len 0) (/= (aref *rec-mask* slot) 0) (<= len left))
+                   (setq *rec-charged* 0 *rec-each* ,each)
+                   (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu left)))
+                     (declare (type u32 n))
+                     (rec-account n)
+                     (setq ran (rec-count-chain len n ,pc) ,insns (wrap 64 (+ ,insns ran))))
+                   ,@(when waits `((when (and ,waits (> ,next-event ,now)) (setq ,now ,next-event))))
+                   (when (>= ,now ,next-event) (,events)))))
+           (when (= ran 0) (rec-link-forget) (,one cpu ,each)))
+         nil))))
+
+(defmacro define-rec-machine (machine isa &key step run steps insns pending retired clock hooks)
+  "MACHINE's half of its recompiler (above)"
   (let* ((pkg (or (find-package machine) (error "define-rec-machine: no package ~S" machine)))
          (state (isa-state (find-isa isa)))
          (ctrl (find-control state))
@@ -2445,10 +2493,12 @@
          (aw (getf ctrl :addr-width)) (ib (getf ctrl :insn-bytes))
          (fetch (rec-guest-name (or hooks 'rec) "FETCH"))
          (address (rec-guest-name (or hooks 'rec) "STEP-ADDRESS"))
-         (args (if retired '(cpu insn pos) '(cpu insn)))
+         (pos (and (or retired clock) t)) (args (if pos '(cpu insn pos) '(cpu insn)))
          ;; the family's own parts, by its name: each instruction's own entry, and its line of the summary
          (own (find-symbol (format nil "DEFINE-~A-REC-STEPS" (symbol-name state)) :rec))
          (say (find-symbol (format nil "REC-SAY-~A-CODE" (symbol-name state)) :rec)))
+    (unless (if clock (not (or run retired)) run)
+      (error "define-rec-machine: ~S: :clock ~S, or :run ~S with :retired ~S: one of the two" machine clock run retired))
     (flet ((of (n) (or (find-symbol n pkg) (error "define-rec-machine: ~S has no ~A" machine n))))
       (dolist (p pending)
         (when (and (symbolp p) (not (member p (getf ctrl :carried) :key #'car)))
@@ -2464,7 +2514,9 @@
               ,@',(when retired
                     `((setf ,(rec-guest-place retired "retired" state) (wrap 64 (+ *rec-blk-retired* pos)))
                       (setq *rec-calls-run* (+ *rec-calls-run* 1))))
+              ,@',(when clock '((rec-account pos)))
               ,form
+              ,@',(when clock '((rec-account (+ pos 1))))
               (or (/= ,',exc 0) (/= ,',pc (wrap ,',aw (+ pc ,',ib)))
                   ;; a store into translated code: the next instruction may be new
                   (/= ,',(of "*CODE-NDIRTY*") 0) (/= ,',(of "*CODE-OVERFLOW*") 0)
@@ -2474,18 +2526,20 @@
            (declare (type ,state cpu) (type u32 ,@(cdr args)) (ignore insn))
            (rec-step-body (,step cpu)))
          ,(if own
-              `(,own ,(intern (symbol-name isa) :keyword) rec-step rec-step-body :pos ,(and retired t) :address ,address)
+              `(,own ,(intern (symbol-name isa) :keyword) rec-step rec-step-body :pos ,pos :address ,address)
               `(defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address rec-step)))
          (defun rec-links-p () t)
          (defun rec-link-ways () 2)
-         ,@(when retired '((defun rec-step-pos-p () t)))
+         ,@(when pos '((defun rec-step-pos-p () t)))
          ;; the table names a block by the pc alone for the first CPU only: a second one's key is more
          (defun rec-link-probe-p () ,(if hooks '(= *rec-cpu* 0) t))
-         (define-rec-reference-links ,state ,pc (rec-step cpu (,fetch ,pc) ,@(when retired '(n))))
+         (define-rec-reference-links ,state ,pc (rec-step cpu (,fetch ,pc) ,@(when pos '(n))))
          ,@(unless hooks
              `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
                  (rec-reference-links entry cpu left))))
-         (define-rec-slice-steps ,steps ,state :run ,run :step ,step ,@(when retired `(:retired ,retired)))
+         ,(if clock
+              `(define-rec-timed-step ,steps ,state :insns ,insns ,@clock)
+              `(define-rec-slice-steps ,steps ,state :run ,run :step ,step ,@(when retired `(:retired ,retired))))
          (define-rec-code-check ,machine ,state)
          (defun rec-may-run-p (cpu)
            "may a block run at the pc (above)?"
@@ -2501,8 +2555,8 @@
            (host-write-string ")")
            ,@(when retired '((host-write-string ", interpreter calls ") (host-write-udec *rec-calls-run*)))
            (host-write-string ", stepped ") (host-write-udec (- ,insns (rec-ran)))
-           (host-write-string " (a block too long for the slice's rest ") (host-write-udec *rec-fit-steps*)
-           (host-write-string ")")
+           ,@(when run '((host-write-string " (a block too long for the slice's rest ") (host-write-udec *rec-fit-steps*)
+                         (host-write-string ")")))
            (host-newline)
            nil)))))
 
