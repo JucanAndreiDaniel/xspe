@@ -154,7 +154,9 @@ set(ctil_engine_lisp_holecore
 set(ctil_engine_lisp_stokecore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/bits.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/par.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/stokecore.lisp)
 set(ctil_engine_lisp_mcacore

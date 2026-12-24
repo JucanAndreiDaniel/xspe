@@ -724,6 +724,9 @@ xspe_eval_test(isel_matchnative ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_L
 # STOKE's chains (stokecore.lisp) as ctil runs their lowered C, against their Lisp; and the checks of the C test
 # they replace
 xspe_eval_test(isel_stokenative ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/stokenative.lisp)
+# the chains' runs test by test: values, the bad shifts of each test, costs and searches as the run of one test at a
+# time gave them (the golden is its output), C and Lisp alike
+xspe_eval_test(isel_stokelanes ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/stokelanes.lisp)
 # STOKE's chains (src/isel/port.lisp, ISEL-STOKE-CHAINS): the tests' pin is there, a pin that is no count is an error
 # naming it and the range, the option's default with no calibration or budget, and the solve against every count
 # tried (isel_stokepin); searches in a WORKER-MAP, pinned and solved, with one calibration file: the same output with

@@ -1476,3 +1476,33 @@
                                         (ash (wrap 32 ,c) ,(- bits))))
                       out))))
         (nreverse out)))))
+
+(defun width-mask64 (width)
+  "the mask of WIDTH bits of a 64-bit word: 0 for a width of 0 or less, all 64 from a width of 64"
+  (declare (type (signed-byte 32) width))
+  (cond ((<= width 0) 0)
+        ((>= width 64) #xFFFFFFFFFFFFFFFF)
+        (t (ldb (byte width 0) #xFFFFFFFFFFFFFFFF))))
+
+(defun exp-neg-q16 (d)
+  "floor(exp(-D / 65536) * 2^32) in integers only: D * log2(e) split into 2^-K and 2^-F, 2^-F as
+   exp(-F ln 2) by its Taylor series to x^5 (ucas src/stoch.c [UCAS])"
+  (declare (type u32 d))
+  (cond ((= d 0) #xFFFFFFFF)
+        ((>= d 1441792) 0)              ; 22.0: exp(-22) < 2^-31.7
+        (t
+         (let* ((q (ash (* d 94548) -16)) ; log2(e) * 65536 = 94548
+                (k (ash q -16)))
+           (declare (type u32 q k))
+           (if (>= k 32)
+               0
+               (let* ((f (logand q #xFFFF))
+                      (x (ash (* f 45426) -16)) ; ln(2) * 65536 = 45426
+                      (x2 (ash (* x x) -16)) (x3 (ash (* x2 x) -16))
+                      (x4 (ash (* x3 x) -16)) (x5 (ash (* x4 x) -16))
+                      (val (wrap 32 (+ (- 65536 x) (ash x2 -1) (- (floor x3 6)) (floor x4 24)
+                                       (- (floor x5 120))))))
+                 (declare (type u32 f x x2 x3 x4 x5 val))
+                 (if (= k 0)
+                     (if (>= val 65536) #xFFFFFFFF (wrap 32 (ash val 16)))
+                     (wrap 32 (ash (wrap 32 (ash val 15)) (- (- k 1)))))))))))

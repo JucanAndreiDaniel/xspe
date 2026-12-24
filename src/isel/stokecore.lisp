@@ -39,6 +39,14 @@
 (defconstant +stk-maxhits+ 16 "hits kept")
 (defconstant +stk-maxpool+ 24 "constants of the pool")
 (defconstant +stk-nop+ 20 "opcodes, UNUSED included")
+;; A run's values lie in rows of +STK-MAXT+ lanes, test T in lane T, so that an instruction is one loop over the tests.
+;; Rows 0 to 3 are the inputs, row 4 the tests' outputs, then each chain's: its slots', and the constant operands of the
+;; instruction at hand
+(defconstant +stk-row-out+ 4 "the row of the tests' outputs")
+(defconstant +stk-row-chain+ 5 "chain 0's first row")
+(defconstant +stk-chain-rows+ 15 "a chain's rows: +STK-MAXLEN+ slots and 3 constant operands")
+(defconstant +stk-lanes+ (* 4096 64) "the rows' lanes: 5 + 257 chains' rows are 3860 of the 4096")
+
 ;; The chains, which the C allocated: measured with the C on the isel tests that use STOKE (stoke:
 ;; 9 searches, port: 122) and the PPU -> x86-64 search (21), at most 16 chains and 25 tests in one
 ;; search. PASSPLAN-LOOP-COUNT picks up to 256 chains from the pass's effort budget and runtime
@@ -47,7 +55,7 @@
 (defconstant +stk-progs+ (+ 2 16 (* 3 256)) "programs: the start, the scratch, the hits, 3 of each chain")
 (defconstant +stk-slots+ (* (+ 2 16 (* 3 256)) 12) "their slots")
 (defconstant +stk-chain-slots+ (* (+ 256 1) 12) "a chain's scratch slots, and the collection's")
-(defconstant +stk-tin+ (* 64 4) "the tests' inputs")
+(defconstant +stk-bad-lanes+ (* (+ 256 1) 64) "each chain's lanes of badness, and the collection's")
 
 ;;; ---- codes ----------------------------------------------------------------------------------
 
@@ -106,8 +114,6 @@
   (seed nil (unsigned-byte 64))
   (bmi1) (cmp) (has-start)
   (op-cost +stk-nop+)                   ; ticks
-  (tin +stk-tin+ (unsigned-byte 64))    ; test T's input P at 4 T + P
-  (tout +stk-maxt+ (unsigned-byte 64))
   ;; what STKK-PREPARE makes of it
   (mask nil (unsigned-byte 64))
   (nops) (ops +stk-nop+ (unsigned-byte 8))
@@ -120,10 +126,12 @@
   (p-b +stk-slots+ (unsigned-byte 64))
   (p-kc +stk-slots+ (unsigned-byte 8)) (p-ic +stk-slots+ (unsigned-byte 8))
   (p-c +stk-slots+ (unsigned-byte 64))
-  ;; each chain's own: its PRNG state, a run's slot values and badness, the live slots, and what
+  ;; the rows of lanes (+STK-ROW-...+), and each chain's lanes of badness: not 0 when a shift was by the width or more
+  (lane +stk-lanes+ (unsigned-byte 64))
+  (lbad +stk-bad-lanes+ (unsigned-byte 64))
+  ;; each chain's own: its PRNG state, the last test's badness, the live slots, and what
   ;; the last STKK-COST found (the collection uses the slots of chain +STK-CHAINS+)
   (rng +stk-chains+ (unsigned-byte 64))
-  (tmp +stk-chain-slots+ (unsigned-byte 64))
   (bad +stk-chains+)
   (live +stk-chain-slots+ (unsigned-byte 8)) (lmap +stk-chain-slots+ (unsigned-byte 8))
   (c-dist +stk-chains+) (c-perf +stk-chains+) (c-live +stk-chains+)
@@ -149,32 +157,6 @@
   `(logand +stk-m32+ ,x))
 
 ;;; ---- helpers (stoke.c's) ------------------------------------------------------------------
-
-(defun stkk-wmask (width)
-  "ctil_stoke_wmask: the mask of WIDTH bits"
-  (declare (type (signed-byte 32) width))
-  (cond ((<= width 0) 0)
-        ((>= width 64) +stk-m64+)
-        (t (ldb (byte width 0) +stk-m64+))))
-
-(defun stkk-sext (v width)
-  "ctil_stoke_sext as 64 bits: V of WIDTH bits, sign-extended, modulo 2^64"
-  (declare (type u64 v) (type (signed-byte 32) width))
-  (let ((m (stkk-wmask width)) (x (logand v (stkk-wmask width))))
-    (declare (type u64 m x))
-    (when (and (> width 0) (< width 64) (logbitp (- width 1) x))
-      (setq x (logior x (stkk-u64 (lognot m)))))
-    x))
-
-(defun stkk-sar (a sh width)
-  "A (masked to WIDTH bits) shifted right by SH (below WIDTH) with its sign, masked: the C's
-   arithmetic shift of the sign-extended value"
-  (declare (type u64 a) (type u32 sh) (type (signed-byte 32) width))
-  (let ((m (stkk-wmask width)))
-    (declare (type u64 m))
-    (if (and (> width 0) (logbitp (- width 1) a))
-        (logior (ash a (- sh)) (logand m (stkk-u64 (lognot (ash m (- sh))))))
-        (ash a (- sh)))))
 
 (defun stkk-arity (op)
   "ctil_stoke_op_arity"
@@ -203,36 +185,6 @@
   (declare (type u32 cid))
   (ash (stkk-xorshift cid) -32))
 
-(defun stkk-exp-neg (d)
-  "ctil_stoke_exp_neg_u32: floor(exp(-D / 65536) * 2^32) in integers only: D * log2(e) split into
-   2^-K and 2^-F, 2^-F as exp(-F ln 2) by its Taylor series to x^5"
-  (declare (type u32 d))
-  (cond ((= d 0) +stk-m32+)
-        ((>= d 1441792) 0)              ; 22.0: exp(-22) < 2^-31.7
-        (t
-         (let* ((q (ash (* d 94548) -16)) ; log2(e) * 65536 = 94548
-                (k (ash q -16)))
-           (declare (type u32 q k))
-           (if (>= k 32)
-               0
-               (let* ((f (logand q #xFFFF))
-                      (x (ash (* f 45426) -16)) ; ln(2) * 65536 = 45426
-                      (x2 (ash (* x x) -16)) (x3 (ash (* x2 x) -16))
-                      (x4 (ash (* x3 x) -16)) (x5 (ash (* x4 x) -16))
-                      (val (stkk-u32 (+ (- 65536 x) (ash x2 -1) (- (floor x3 6)) (floor x4 24)
-                                        (- (floor x5 120))))))
-                 (declare (type u32 f x x2 x3 x4 x5 val))
-                 (if (= k 0)
-                     (if (>= val 65536) +stk-m32+ (stkk-u32 (ash val 16)))
-                     (stkk-u32 (ash (stkk-u32 (ash val 15)) (- (- k 1)))))))))))
-
-(defun stkk-popcount (v)
-  (declare (type u64 v))
-  (let ((n 0))
-    (declare (type u32 n))
-    (loop while (/= v 0)
-          do (setq v (logand v (stkk-u64 (- v 1))) n (+ n 1)))
-    n))
 
 ;;; ---- slots and operands -------------------------------------------------------------------
 
@@ -294,62 +246,100 @@
 
 ;;; ---- running, liveness, cost --------------------------------------------------------------
 
-(defun stkk-opnd-val (cid s q tst)
-  "st_opnd_val: operand Q of pool slot S, on test TST, with chain CID's slot values"
-  (declare (type u32 cid s q tst))
-  (let ((kind (stkk-kind s q)))
-    (declare (type u32 kind))
-    (cond ((= kind +stkv-in+) (stks tin (+ (* tst +stk-maxp+) (stkk-ix s q))))
-          ((= kind +stkv-tmp+) (stks tmp (+ (* cid +stk-maxlen+) (min (stkk-ix s q) (- +stk-maxlen+ 1)))))
-          (t (stkk-k s q)))))
+(defmacro stkk-lane (row tst &optional (lanes '(stks-lane *stks*)))
+  "lane TST of row ROW; LANES names the array where the caller holds it, so that a loop over tests calls nothing"
+  ;; the masks bound the index by the array's size, so that no check stays in a loop over tests
+  `(aref ,lanes (+ (* (logand ,row 4095) +stk-maxt+) (logand ,tst 63))))
 
-(defun stkk-shift-bad (cid b width)
-  "B >= WIDTH: a shift that is bad, said in chain CID's BAD"
-  (declare (type u32 cid) (type u64 b) (type (signed-byte 32) width))
-  (if (>= b width) (progn (setf (stks bad cid) 1) t) nil))
+(defmacro stkk-row (cid r)
+  "chain CID's row R"
+  `(+ +stk-row-chain+ (* ,cid +stk-chain-rows+) ,r))
 
-(defun stkk-run (cid p tst)
-  "ctil_stoke_run: program P (+STK-MAXLEN+ slots, LEN run) on test TST, with chain CID's slot values
-   and BAD (set when a shift is by the width or more) -> the last slot's value"
-  (declare (type u32 cid p tst))
-  (let ((m (stks mask)) (width (stks width)) (out 0) (t0 (* cid +stk-maxlen+)))
-    (declare (type u64 m out) (type (signed-byte 32) width) (type u32 t0))
+(defmacro stkk-lanes (form)
+  "row DST becomes FORM, masked, on tests 0 to N-1, with A, B and C the operands of the test TST"
+  `(dotimes (tst (min n +stk-maxt+))
+     (declare (independent :lanes))
+     (let ((a (logand (stkk-lane ra tst lanes) m))
+           (b (logand (stkk-lane rb tst lanes) m))
+           (c (logand (stkk-lane rc tst lanes) m)))
+       (declare (type u64 a b c) (ignorable a b c))
+       (setf (stkk-lane dst tst lanes) (logand ,form m)))))
+
+(defmacro stkk-shift-lanes (form)
+  "STKK-LANES of a shift of A by SH: 0, and the test bad, when B is the width or more"
+  `(progn
+     (dotimes (tst (min n +stk-maxt+))
+       (declare (independent :lanes))
+       (when (>= (logand (stkk-lane rb tst lanes) m) uwidth)
+         (setf (aref bads (+ (* cid +stk-maxt+) tst)) 1)))
+     (stkk-lanes (let ((sh (logand b 63)))
+                   (declare (type u64 sh))
+                   (if (>= b uwidth) 0 ,form)))))
+
+(defun stkk-run (cid p n)
+  "ctil_stoke_run on tests 0 to N-1 at once: program P (+STK-MAXLEN+ slots, LEN run), each instruction on every test
+   before the next; slot I's values into chain CID's row I, and its lanes of badness (not 0: a shift by the width or more)
+   -> the row of the program's value: the last slot's that is not UNUSED (slot 0's, of zeros, when none is)"
+  (declare (type u32 cid p n))
+  (let* ((m (stks mask)) (width (stks width)) (uwidth (stkk-u64 width))
+         (sign (if (> width 0) (stkk-u64 (ash 1 (the (unsigned-byte 6) (- width 1)))) 0))
+         (lanes (stks-lane *stks*)) (bads (stks-lbad *stks*)) (out (stkk-row cid 0)))
+    (declare (type u64 m uwidth sign) (type (signed-byte 32) width) (type u32 out))
+    (dotimes (tst (min n +stk-maxt+))
+      (declare (independent :lanes))
+      (setf (aref bads (+ (* cid +stk-maxt+) tst)) 0))
     (dotimes (i (stks len))
-      (let* ((s (+ (* p +stk-maxlen+) i)) (op (stks p-op s)))
-        (declare (type u32 s op))
+      (let* ((s (+ (* p +stk-maxlen+) i)) (op (stks p-op s)) (dst (stkk-row cid i)))
+        (declare (type u32 s op dst))
         (if (= op +stko-unused+)
-            (setf (stks tmp (+ t0 i)) 0)
-            (let ((a (logand (stkk-opnd-val cid s 0 tst) m))
-                  (b (logand (stkk-opnd-val cid s 1 tst) m))
-                  (c (logand (stkk-opnd-val cid s 2 tst) m)))
-              (declare (type u64 a b c))
-              (setq a
-                    (case op
-                      (1 (stkk-u64 (+ a b)))
-                      (2 (stkk-u64 (- a b)))
-                      (3 (stkk-u64 (* a b)))
-                      (4 (logand a b))
-                      (5 (logior a b))
-                      (6 (logxor a b))
-                      (7 (if (stkk-shift-bad cid b width) 0 (stkk-u64 (ash a (the (unsigned-byte 6) b)))))
-                      (8 (if (stkk-shift-bad cid b width) 0 (ash a (- (the (unsigned-byte 6) b)))))
-                      (9 (if (stkk-shift-bad cid b width) 0 (stkk-sar a (the (unsigned-byte 6) b) width)))
-                      (10 (stkk-u64 (lognot a)))
-                      (11 (stkk-u64 (- a)))
-                      (12 (logand (stkk-u64 (lognot a)) b))
-                      (13 (logand a (stkk-u64 (- a 1))))
-                      (14 (logand a (stkk-u64 (- a))))
-                      (15 (logxor a (stkk-u64 (- a 1))))
-                      (16 (if (< a b) 1 0))
-                      (17 (if (< (logxor (stkk-sext a width) #x8000000000000000)
-                                 (logxor (stkk-sext b width) #x8000000000000000))
-                              1 0))
-                      (18 (if (= a b) 1 0))
-                      (19 (if (/= a 0) b c))
-                      (t 0)))
-              (setq out (logand a m))
-              (setf (stks tmp (+ t0 i)) out)))))
-    (logand out m)))
+            (dotimes (tst (min n +stk-maxt+))
+              (declare (independent :lanes))
+              (setf (stkk-lane dst tst lanes) 0))
+            (let ((ra 0) (rb 0) (rc 0))
+              (declare (type u32 ra rb rc))
+              ;; an operand's row: an input's or an earlier slot's own, or the chain's constant row Q filled with the
+              ;; constant. A slot that is not earlier reads 0, as STKK-LIVE has it
+              (dotimes (q 3)
+                (let ((kind (stkk-kind s q)) (ix (stkk-ix s q)) (row 0))
+                  (declare (type u32 kind ix row))
+                  (cond ((= kind +stkv-in+) (setq row (min ix (- +stk-maxp+ 1))))
+                        ((and (= kind +stkv-tmp+) (< ix i)) (setq row (stkk-row cid ix)))
+                        (t (let ((k (if (= kind +stkv-tmp+) 0 (stkk-k s q))))
+                             (declare (type u64 k))
+                             (setq row (stkk-row cid (+ +stk-maxlen+ q)))
+                             (dotimes (tst (min n +stk-maxt+))
+                               (declare (independent :lanes))
+                               (setf (stkk-lane row tst lanes) k)))))
+                  (case q (0 (setq ra row)) (1 (setq rb row)) (t (setq rc row)))))
+              (setq out dst)
+              (case op
+                (1 (stkk-lanes (stkk-u64 (+ a b))))
+                (2 (stkk-lanes (stkk-u64 (- a b))))
+                (3 (stkk-lanes (stkk-u64 (* a b))))
+                (4 (stkk-lanes (logand a b)))
+                (5 (stkk-lanes (logior a b)))
+                (6 (stkk-lanes (logxor a b)))
+                (7 (stkk-shift-lanes (stkk-u64 (ash a (the (unsigned-byte 6) sh)))))
+                (8 (stkk-shift-lanes (ash a (- (the (unsigned-byte 6) sh)))))
+                ;; SAR: A's sign at the width fills the bits the shift leaves
+                (9 (stkk-shift-lanes
+                    (logior (ash a (- (the (unsigned-byte 6) sh)))
+                            (if (/= (logand a sign) 0)
+                                (logand m (stkk-u64 (lognot (ash m (- (the (unsigned-byte 6) sh))))))
+                                0))))
+                (10 (stkk-lanes (stkk-u64 (lognot a))))
+                (11 (stkk-lanes (stkk-u64 (- a))))
+                (12 (stkk-lanes (logand (stkk-u64 (lognot a)) b)))
+                (13 (stkk-lanes (logand a (stkk-u64 (- a 1)))))
+                (14 (stkk-lanes (logand a (stkk-u64 (- a)))))
+                (15 (stkk-lanes (logxor a (stkk-u64 (- a 1)))))
+                (16 (stkk-lanes (if (< a b) 1 0)))
+                ;; LTS: the order of signed values is the unsigned order with the sign bit turned over
+                (17 (stkk-lanes (if (< (logxor a sign) (logxor b sign)) 1 0)))
+                (18 (stkk-lanes (if (= a b) 1 0)))
+                (19 (stkk-lanes (if (/= a 0) b c)))
+                (t (stkk-lanes 0)))))))
+    out))
 
 (defun stkk-mark (p lb)
   "ctil_stoke_live's first half: the live slots of program P (LEN of them) into LIVE from LB, those
@@ -393,14 +383,15 @@
    distance per test (rounded up) in units: the 8 units cancel between two programs of a distance
    above 0, and favor a distance of 0"
   (declare (type u32 cid p))
-  (let ((d 0) (d-ticks 0) (perf 0) (width (stks width)))
-    (declare (type u32 d d-ticks perf) (type (signed-byte 32) width))
-    (dotimes (tst (stks nt))
-      (setf (stks bad cid) 0)
-      (let ((got (stkk-run cid p tst)))
-        (declare (type u64 got))
-        (setq d (stkk-u32 (+ d (stkk-popcount (logxor got (stks tout tst))))))
-        (when (/= (stks bad cid) 0) (setq d (stkk-u32 (+ d width))))))
+  (let ((d 0) (d-ticks 0) (perf 0) (width (stks width)) (nt (stks nt)))
+    (declare (type u32 d d-ticks perf nt) (type (signed-byte 32) width))
+    (when (> nt 0)
+      (let ((last (stkk-run cid p nt)))
+        (declare (type u32 last))
+        (dotimes (tst nt)
+          (setq d (stkk-u32 (+ d (logcount (logxor (stkk-lane last tst) (stkk-lane +stk-row-out+ tst))))))
+          (when (/= (stks lbad (+ (* cid +stk-maxt+) tst)) 0) (setq d (stkk-u32 (+ d width))))))
+      (setf (stks bad cid) (if (/= (stks lbad (+ (* cid +stk-maxt+) (- nt 1))) 0) 1 0)))
     (setq perf (stkk-perf cid p))
     (when (> d 0)
       (let ((nt (if (> (stks nt) 0) (stks nt) 1)))
@@ -419,8 +410,7 @@
         (stks np) (if (and (>= np 1) (<= np +stk-maxp+)) np 1)
         (stks nt) 0 (stks len) 6 (stks steps) 4000 (stks nchains) 8 (stks beta) 1024
         (stks seed) #x570CE123456789AB (stks bmi1) 1 (stks cmp) 0 (stks has-start) 0)
-  (dotimes (i (* +stk-maxt+ +stk-maxp+)) (setf (stks tin i) 0))
-  (dotimes (i +stk-maxt+) (setf (stks tout i) 0))
+  (dotimes (i (* (+ +stk-row-out+ 1) +stk-maxt+)) (setf (stks lane i) 0))
   (stkk-zero-prog +stkp-start+)
   (dotimes (i +stk-nop+) (setf (stks op-cost i) +stk-unit+))
   (setf (stks op-cost +stko-unused+) 0
@@ -446,7 +436,7 @@
           (stks len) (min +stk-maxlen+ (max 1 (stks len))))
     (when (< (stks nchains) 1) (setf (stks nchains) 1))
     (when (= (stks beta) 0) (setf (stks beta) 1024))
-    (setf (stks mask) (stkk-wmask (stks width)))
+    (setf (stks mask) (width-mask64 (stks width)))
     (loop for i from +stko-add+ to +stko-neg+ do (setf (stks ops n) i n (+ n 1)))
     (when (/= (stks bmi1) 0)
       (loop for i from +stko-andn+ to +stko-blsmsk+ do (setf (stks ops n) i n (+ n 1))))
@@ -456,8 +446,8 @@
     (dotimes (i 22) (setf (stks pool i) (logand (stkk-pool-at i) (stks mask))))
     (dotimes (i (stks nt))
       (dotimes (p (stks np))
-        (setf (stks tin (+ (* i +stk-maxp+) p)) (logand (stks tin (+ (* i +stk-maxp+) p)) (stks mask))))
-      (setf (stks tout i) (logand (stks tout i) (stks mask))))
+        (setf (stkk-lane p i) (logand (stkk-lane p i) (stks mask))))
+      (setf (stkk-lane +stk-row-out+ i) (logand (stkk-lane +stk-row-out+ i) (stks mask))))
     0))
 
 ;;; ---- proposals ----------------------------------------------------------------------------
@@ -584,7 +574,7 @@
             (let* ((diff (- cprop ccur))
                    (dq (if (> diff #xFFFF) +stk-m32+ (stkk-u32 (* diff (stks beta))))))
               (declare (type u32 diff dq))
-              (setq accept (< (stkk-rng32 cid) (stkk-exp-neg dq)))))
+              (setq accept (< (stkk-rng32 cid) (exp-neg-q16 dq)))))
         (when accept
           (setf (stks o-acc cid) (stkk-u32 (+ (stks o-acc cid) 1)))
           (stkk-copy-prog cur prop len)
@@ -763,7 +753,7 @@
 (stk-entry stkc-test-in "test_in" (tst p v)
   "input P of test TST"
   (declare (type u32 tst p) (type u64 v))
-  (setf (stks tin (+ (* (min tst (- +stk-maxt+ 1)) +stk-maxp+) (min p (- +stk-maxp+ 1)))) v)
+  (setf (stkk-lane (min p (- +stk-maxp+ 1)) (min tst (- +stk-maxt+ 1))) v)
   0)
 
 (stk-entry stkc-test-out "test_out" (tst v)
@@ -771,7 +761,7 @@
   (declare (type u32 tst) (type u64 v))
   (let ((i (min tst (- +stk-maxt+ 1))))
     (declare (type u32 i))
-    (setf (stks tout i) v (stks nt) (+ i 1)))
+    (setf (stkk-lane +stk-row-out+ i) v (stks nt) (+ i 1)))
   0)
 
 (stk-entry stkc-start-op "start_op" (i op)
@@ -807,7 +797,11 @@
   (if (= (stkc-prepare) 0)
       0
       (progn
-        (dotimes (cid (stks nchains)) (stkk-chain-item cid))
+        ;; declared: a chain writes only its own rows and slots (STKK-CHAIN-ITEM), which the recogniser cannot prove of
+        ;; rows that an operand picks
+        (dotimes (cid (stks nchains))
+          (declare (independent))
+          (stkk-chain-item cid))
         (stkk-collect)
         (stks nhits))))
 
@@ -854,13 +848,17 @@
 (stk-entry stkc-exp-neg "exp_neg" (d)
   "floor(exp(-D / 65536) * 2^32), as the chains' acceptance test has it"
   (declare (type u32 d))
-  (stkk-exp-neg d))
+  (exp-neg-q16 d))
 
 (stk-entry stkc-run-start "run_start" (tst)
   "the start program on test TST, after STKC-PREPARE, with chain 0's scratch -> its value"
   (declare (type u32 tst))
-  (setf (stks bad 0) 0)
-  (stkk-run 0 +stkp-start+ (min tst (- +stk-maxt+ 1))))
+  (let ((tt (min tst (- +stk-maxt+ 1))))
+    (declare (type u32 tt))
+    (let ((row (stkk-run 0 +stkp-start+ (+ tt 1))))
+      (declare (type u32 row))
+      (setf (stks bad 0) (if (/= (stks lbad tt) 0) 1 0))
+      (stkk-lane row tt))))
 
 (stk-entry stkc-cost-start "cost_start" (k)
   "the start program's cost in ticks (K 0), with chain 0's scratch; then its distance (1), price
