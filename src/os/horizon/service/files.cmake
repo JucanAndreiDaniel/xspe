@@ -8,6 +8,7 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../fs/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/layout.lisp
     ${CMAKE_CURRENT_LIST_DIR}/syscommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rand.lisp

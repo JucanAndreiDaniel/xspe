@@ -91,6 +91,18 @@
 (defconstant vi-slots 64)                          ; BufferQueueDefs::NUM_BUFFER_SLOTS
 (defconstant vi-gbuf #x16C)                        ; the flattened NvGraphicBuffer
 (defconstant vi-qbi 84)                            ; QueueBufferInput
+;; a parcel: its header, then the data; a request's data begins with the interface's token
+(deflayout parcel-head 16 (data-bytes 0) (data-at 4) (object-bytes 8) (object-at 12))
+(defclient-string bq-interface "android.gui.IGraphicBufferProducer")
+(defconstant parcel-strict-mode #x100)
+;; NvGraphicBuffer (libnx's nvidia/graphic_buffer.h): the fields that a frame is shown by. STRIDE is in pixels, PITCH
+;; in bytes. A console's program writes more of them, which are not declared here
+(deflayout nv-gbuf 364 (width 4) (height 8) (stride #x0C) (format #x10) (nvmap-id #x2C) (layout #x6C) (pitch #x70)
+  (offset #x78) (block-height-log2 #x80))
+(defconstant nv-gbuf-rgba8888 1)                   ; FORMAT's
+(defconstant nv-gbuf-pitch-linear 1)               ; LAYOUT's
+;; QueueBufferInput: CROP is left, top, right and bottom; then up to four fences of (id, value)
+(deflayout bq-qbi-head 84 (crop 12) (transform 32) (swap 44) (fence-count 48) (fences 52))
 (defconstant vi-fence 36)                          ; android::Fence: a count and four NvFences
 (defconstant vi-width 1280)
 (defconstant vi-height 720)
@@ -274,7 +286,7 @@
   (let ((n (if (= at 0) 0 (min size #x10000))))
     (declare (type (unsigned-byte 32) n))
     (setq *vi-in* at *vi-in-size* n *vi-out-n* 0)
-    (let ((off (if (>= n 16) (wr32 (+ at 4)) 0)))
+    (let ((off (if (>= n parcel-head-bytes) (wr32 (+ at parcel-head-data-at-at)) 0)))
       (declare (type (unsigned-byte 32) off))
       (setq *vi-in-pos* (min off n))
       (when (<= (+ *vi-in-pos* 8) n)
@@ -315,13 +327,14 @@
 (defun parcel-reply (at size)
   "the reply parcel into the buffer AT of SIZE bytes: a header, the data, no objects"
   (declare (type (unsigned-byte 64) at size))
-  (let ((n (+ 16 *vi-out-n*)))
+  (let ((n (+ parcel-head-bytes *vi-out-n*)))
     (declare (type (unsigned-byte 32) n))
     (if (or (= at 0) (> n size))
         (when (ipc-say-once #x56490003)
           (ipc-say 1 "vi: a binder reply of " (hex n 4) " bytes does not fit the program's " (hex size 4)))
-        (progn (ww32 at *vi-out-n*) (ww32 (+ at 4) 16) (ww32 (+ at 8) 0) (ww32 (+ at 12) n)
-               (dotimes (i *vi-out-n*) (ww8 (+ at 16 i) (aref *vi-out* i)))))
+        (progn (ww32 (+ at parcel-head-data-bytes-at) *vi-out-n*) (ww32 (+ at parcel-head-data-at-at) parcel-head-bytes)
+               (ww32 (+ at parcel-head-object-bytes-at) 0) (ww32 (+ at parcel-head-object-at-at) n)
+               (dotimes (i *vi-out-n*) (ww8 (+ at parcel-head-bytes i) (aref *vi-out* i)))))
     nil))
 
 ;; a flattened object: present, its size as Flattenable's length and fd count, then its bytes
@@ -395,15 +408,17 @@
   "queued slot K's NvGraphicBuffer resolved through nvmap to MX-SHOW-BUFFER -> 1 when a GPU target or guest frame
    buffer was shown, else 0 (ported from ScarletNX's QueueBuffer and vi_show_buffer, [SCARLETNX])"
   (declare (type (unsigned-byte 32) k))
-  (let* ((w (gb32 k 4)) (h (gb32 k 8)) (fmt (gb32 k #x10)) (nvmap (gb32 k #x2C))
-         (layout (gb32 k #x6C)) (pitch (gb32 k #x70)) (off (gb32 k #x78)) (bhl (gb32 k #x80))
+  (let* ((w (gb32 k nv-gbuf-width-at)) (h (gb32 k nv-gbuf-height-at)) (fmt (gb32 k nv-gbuf-format-at))
+         (nvmap (gb32 k nv-gbuf-nvmap-id-at))
+         (layout (gb32 k nv-gbuf-layout-at)) (pitch (gb32 k nv-gbuf-pitch-at)) (off (gb32 k nv-gbuf-offset-at))
+         (bhl (gb32 k nv-gbuf-block-height-log2-at))
          (cpu (nvh-cpu-addr nvmap off))
          (limit (nvh-cpu-limit nvmap off))
          (cpu-bytes (if (and (/= cpu 0) (> limit 0) (vm-mapped cpu limit)) limit 0)))
     (declare (type (unsigned-byte 32) w h fmt nvmap layout pitch off bhl limit cpu-bytes)
              (type (unsigned-byte 64) cpu))
     (when (= pitch 0)
-      (let ((stride (gb32 k #x0C))
+      (let ((stride (gb32 k nv-gbuf-stride-at))
             (bpp (if (and (>= fmt 4) (<= fmt 7) (/= fmt 5)) 2 4)))
         (declare (type (unsigned-byte 32) stride bpp))
         (setq pitch (wrap 32 (* stride bpp)))))
@@ -449,15 +464,15 @@
     (setf (aref *vi-transform* k) 0 (aref *vi-nfences* k) 0)
     (dotimes (i 4) (setf (aref *vi-crop* (+ (* k 4) i)) 0))
     (when (/= q 0)
-      (dotimes (i 4) (setf (aref *vi-crop* (+ (* k 4) i)) (wr32 (+ q 12 (* 4 i)))))
-      (setf (aref *vi-transform* k) (wr32 (+ q 32)))
-      (let ((w (wr32 (+ q 44)))) (setq swap (if (logbitp 31 w) (- w #x100000000) w)))
+      (dotimes (i 4) (setf (aref *vi-crop* (+ (* k 4) i)) (wr32 (+ q bq-qbi-head-crop-at (* 4 i)))))
+      (setf (aref *vi-transform* k) (wr32 (+ q bq-qbi-head-transform-at)))
+      (let ((w (wr32 (+ q bq-qbi-head-swap-at)))) (setq swap (if (logbitp 31 w) (- w #x100000000) w)))
       (let ((n 0))
         (declare (type (unsigned-byte 32) n))
-        (dotimes (i (min 4 (wr32 (+ q 48))))
-          (let ((id (wr32 (+ q 52 (* 8 i)))))
+        (dotimes (i (min 4 (wr32 (+ q bq-qbi-head-fence-count-at))))
+          (let ((id (wr32 (+ q bq-qbi-head-fences-at (* 8 i)))))
             (when (/= id #xFFFFFFFF)
-              (setf (aref *vi-fence-id* (+ (* k 4) n)) id (aref *vi-fence-val* (+ (* k 4) n)) (wr32 (+ q 56 (* 8 i))))
+              (setf (aref *vi-fence-id* (+ (* k 4) n)) id (aref *vi-fence-val* (+ (* k 4) n)) (wr32 (+ q bq-qbi-head-fences-at 4 (* 8 i))))
               (setq n (+ n 1)))))
         (setf (aref *vi-nfences* k) n)))
     ;; the SDK's intervals are 0 to 4; less is a frame rate mod's (ScarletNX's vi_queue)

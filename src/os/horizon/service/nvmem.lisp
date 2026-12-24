@@ -83,10 +83,23 @@
 (defun sd64 (o v) (declare (type u32 o) (type u64 v)) (sd32 o (ldb (byte 32 0) v)) (sd32 (+ o 4) (ldb (byte 32 32) v)))
 
 ;; an ioctl's number: the command in bits 7:0, its group in 15:8, its argument's size in 29:16, the direction in 31:30
-(defmacro nv-ioctl-cmd (c) `(ldb (byte 8 0) ,c))
-(defmacro nv-ioctl-group (c) `(ldb (byte 8 8) ,c))
-(defmacro nv-ioctl-length (c) `(ldb (byte 14 16) ,c))
-(defmacro nv-ioctl-dir (c) `(ldb (byte 2 30) ,c))
+(defconstant nv-ioc-nr-at 0)                       ; where each part of an ioctl's number lies
+(defconstant nv-ioc-group-at 8)
+(defconstant nv-ioc-size-at 16)
+(defconstant nv-ioc-dir-at 30)
+(defmacro nv-ioctl-cmd (c) `(ldb (byte 8 nv-ioc-nr-at) ,c))
+(defmacro nv-ioctl-group (c) `(ldb (byte 8 nv-ioc-group-at) ,c))
+(defmacro nv-ioctl-length (c) `(ldb (byte 14 nv-ioc-size-at) ,c))
+(defmacro nv-ioctl-dir (c) `(ldb (byte 2 nv-ioc-dir-at) ,c))
+
+;; nvmap's ioctls: its group, the numbers and the arguments of those a kit makes too
+(defconstant nvmap-ioc-group 1)
+(defconstant nvmap-ioc-create 1)
+(defconstant nvmap-ioc-alloc 4)
+(defconstant nvmap-ioc-get-id #xE)
+(deflayout nvmap-create-args 8 (size 0) (handle 4))
+(deflayout nvmap-alloc-args 32 (handle 0) (heap-mask 4) (flags 8) (align 12) (kind 16) (addr 24))
+(deflayout nvmap-id-args 8 (id 0) (handle 4))
 
 (declaim (type u32 *nv-said*))
 (defparameter *nv-said* 0)
@@ -179,11 +192,11 @@
           ((> *nvh-nfree* 0)
            (setq h (aref *nvh-free* 0) *nvh-nfree* (- *nvh-nfree* 1))
            (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (+ i 1))))))
-    (sd32 4 h)
+    (sd32 nvmap-create-args-handle-at h)
     (if (= h 0)
         (progn (when (nv-say-once 0) (say 0 "nvdrv: nvmap has no handle left (" (udec nvmap-handles) " in all)"))
                nv-insufficient-memory)
-        (progn (setf (aref *nvh-size* h) (d32 0) (aref *nvh-refs* h) 1 (aref *nvh-pins* h) 0 (aref *nvh-alive* h) 1
+        (progn (setf (aref *nvh-size* h) (d32 nvmap-create-args-size-at) (aref *nvh-refs* h) 1 (aref *nvh-pins* h) 0 (aref *nvh-alive* h) 1
                      (aref *nvh-alloc* h) 0 (aref *nvh-heap* h) 0 (aref *nvh-flags* h) 0 (aref *nvh-align* h) 0
                      (aref *nvh-kind* h) 0 (aref *nvh-addr* h) 0)
                nv-ok))))
@@ -196,13 +209,15 @@
         nv-not-implemented)))
 
 (defun nvmap-alloc ()
-  (let ((h (d32 0)) (addr (d64 24)))
+  (let ((h (d32 nvmap-alloc-args-handle-at)) (addr (d64 nvmap-alloc-args-addr-at)))
     (declare (type u32 h) (type u64 addr))
     (cond ((not (nvh-live-p h)) nv-not-implemented)
           ((or (= (aref *nvh-size* h) 0) (not (page-aligned-p addr)) (not (cpu-ok-p addr (aref *nvh-size* h))))
            nv-bad-parameter)
-          (t (setf (aref *nvh-heap* h) (d32 4) (aref *nvh-flags* h) (d32 8) (aref *nvh-align* h) (d32 12)
-                   (aref *nvh-kind* h) (d8 16) (aref *nvh-addr* h) addr (aref *nvh-alloc* h) 1)
+          (t (setf (aref *nvh-heap* h) (d32 nvmap-alloc-args-heap-mask-at)
+                   (aref *nvh-flags* h) (d32 nvmap-alloc-args-flags-at)
+                   (aref *nvh-align* h) (d32 nvmap-alloc-args-align-at)
+                   (aref *nvh-kind* h) (d8 nvmap-alloc-args-kind-at) (aref *nvh-addr* h) addr (aref *nvh-alloc* h) 1)
              nv-ok))))
 
 (defun nvmap-free ()
@@ -237,9 +252,9 @@
     r))
 
 (defun nvmap-get-id ()
-  (let ((h (d32 4)))
+  (let ((h (d32 nvmap-id-args-handle-at)))
     (declare (type u32 h))
-    (if (nvh-live-p h) (progn (sd32 0 h) nv-ok) nv-not-implemented)))
+    (if (nvh-live-p h) (progn (sd32 nvmap-id-args-id-at h) nv-ok) nv-not-implemented)))
 
 (defun ioctl-nvmap (cmd)
   (declare (type u32 cmd))
