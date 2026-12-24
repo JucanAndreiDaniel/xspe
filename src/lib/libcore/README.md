@@ -3,7 +3,7 @@
 Package `LIBCORE` (uses `CL` and `CORE`). Each module of `core` is one `defcore`
 form: what the module declares and what each function does, after [RUSTSTD] and
 [RUSTREF], in our own words. It is the Rust half of
-[libc/README.md](../libc/README.md), and the same rules hold: a declaration
+`src/lib/libc`, and the same rules hold: a declaration
 names no ISA, host, word size, byte order or representation and has no variant
 for a target.
 
