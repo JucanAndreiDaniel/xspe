@@ -84,23 +84,40 @@
   (let ((at (+ (* #x100 fn) #x10)))
     (logior (aref (sd-io-regs c) at) (ash (aref (sd-io-regs c) (+ at 1)) 8))))
 
-(defun sdio-common-read (c addr)
-  (declare (type sdcard c) (type u32 addr))
-  (cond ((< addr 2048) (aref (sd-io-regs c) addr))
-        ((and (>= addr +io-cis+) (< addr +io-cis-end+)) (sdio-cis c addr))
-        (t 0)))
+;; Function 0's registers, one byte each.  An offset with no declaration is kept as written below 800h; the
+;; description reads from 1000h
+(defdevice sdio-common :size #x20000 :width 8 :state (sdcard c :declared t)
+  :rest (cond ((< off 2048) (aref (sd-io-regs c) off))
+              ((and (>= off +io-cis+) (< off +io-cis-end+)) (sdio-cis c off))
+              (t 0))
+  :rest-write ((when (< off 2048) (setf (aref (sd-io-regs c) off) v))))
 
-(defun sdio-common-write (c addr v)
-  (declare (type sdcard c) (type u32 addr) (type u8 v))
-  (let ((all (logand (- (ash 2 (sd-io c)) 2) #xFE)))
-    (declare (type u32 all))
-    (cond ((= addr 2) (setf (aref (sd-io-regs c) 2) (logand v all) (aref (sd-io-regs c) 3) (logand v all))
-                      (sdio-enable c (logand v all)))
-          ((= addr 6) (if (logbitp 3 v) (sdio-reset c) (setf (sd-io-left c) 0 (sd-src c) +sd-src-none+)))
-          ((or (= addr 0) (= addr 1) (= addr 3) (= addr 5) (= addr 8) (and (>= addr 9) (<= addr 11)) (>= addr 2048)) nil)
-          ((and (>= addr #x100) (>= (logand addr #xFF) 9) (<= (logand addr #xFF) 11)) nil)
-          (t (setf (aref (sd-io-regs c) addr) v))))
+(defun sdio-io-enable (c v)
+  "02: the functions that the card has and V enables, ready at once (03)"
+  (declare (type sdcard c) (type u32 v))
+  (let ((on (logand v (logand (- (ash 2 (sd-io c)) 2) #xFE))))
+    (declare (type u32 on))
+    (setf (aref (sd-io-regs c) 2) on (aref (sd-io-regs c) 3) on)
+    (sdio-enable c on))
   nil)
+
+(defun sdio-io-abort (c v)
+  "06: with its bit 3 the IO part reset, else the transfer aborted"
+  (declare (type sdcard c) (type u32 v))
+  (if (logbitp 3 v) (sdio-reset c) (setf (sd-io-left c) 0 (sd-src c) +sd-src-none+))
+  nil)
+
+;; the versions, 03, 05 and the capabilities, and every function's block of 09-0B: a write does nothing
+(defdevreg sdio-common revisions    (#x00 :count 2) :access :ro :place (aref (sd-io-regs c) i))
+(defdevreg sdio-common io-enable    #x02 :keep 0 :read (aref (sd-io-regs c) 2) :write ((sdio-io-enable c v)))
+(defdevreg sdio-common io-ready     #x03 :access :ro :place (aref (sd-io-regs c) 3))
+(defdevreg sdio-common int-pending  #x05 :access :ro :place (aref (sd-io-regs c) 5))
+(defdevreg sdio-common io-abort     #x06 :keep 0 :read (aref (sd-io-regs c) 6) :write ((sdio-io-abort c v)))
+(defdevreg sdio-common capability   (#x08 :count 4) :access :ro :place (aref (sd-io-regs c) (+ 8 i)))
+(defdevreg sdio-common cis-pointer  (#x109 :count (3 7) :stride (1 #x100)) :access :ro
+  :place (aref (sd-io-regs c) (+ #x109 (* #x100 i1) i0)))
+
+(define-device-access sdio-common :read sdio-common-read :write sdio-common-write)
 
 (defun sdio-move (c fn addr ea n rising write)
   "N bytes of function FN at the flat EA"

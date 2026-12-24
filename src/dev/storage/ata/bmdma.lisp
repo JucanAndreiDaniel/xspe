@@ -121,31 +121,18 @@
                               (setf (ata-prd c) (wrap 32 (+ p 8)) (ata-prdoff c) 0))))))))))))
   nil)
 
-(defun ata-bm-read (c off)
-  "the bus master's register word at byte offset OFF (0 or 4)"
-  (declare (type ata c) (type u32 off))
-  (if (or (= off 0) (= off 4)) (dev-reg c off) 0))
-
-(defun ata-bm-write (c off v mask)
-  "the lanes MASK selects of V to the bus master's register word at byte offset OFF (0 or 4); the status lane
-   before the command's, so a write of both clears what is left of the last transfer first"
-  (declare (type ata c) (type u32 off v mask))
-  (cond ((= off 4) (dev-store c 4 v (logand mask #xFFFFFFFC)))
-        ((= off 0)
-         (let ((old (dev-reg c 0)))
-           (declare (type u32 old))
-           (dev-store c 0 v (logand mask #xFF00FF00))                     ; the device specific bytes
-           (when (/= (logand mask #xFF0000) 0)                            ; status
-             (setf (dev-reg c 0)
-                   (logior (logand (dev-reg c 0) (lognot #x660000))
-                           (logand v #x600000)                            ; DMA capable, kept as written
-                           (logand (dev-reg c 0) #x060000 (lognot (logand v #x060000))))))   ; Interrupt, Error
-           (when (/= (logand mask #xFF) 0)                                ; command
-             (setf (dev-reg c 0) (logior (logand (dev-reg c 0) (lognot #xFF)) (logand v #x09)))
-             (cond ((and (logbitp 0 v) (not (logbitp 0 old)))
-                    (setf (dev-reg c 0) (logior (dev-reg c 0) +bm-act+)
-                          (ata-prd c) (logand (dev-reg c 4) #xFFFFFFFC) (ata-prdoff c) 0)
-                    (bm-run c))
-                   ((and (not (logbitp 0 v)) (logbitp 0 old))
-                    (setf (dev-reg c 0) (logand (dev-reg c 0) (lognot +bm-act+)))))))))
-  nil)
+;; a channel's two register words (0 and 4), in the baseline device's registers
+(defdevice bmdma :size #x10 :lanes t :state (ata c :declared t))
+(defdevreg bmdma command-status 0 :place (dev-reg c 0)
+  :fields ((start 0) (to-memory 3) (specific-1 8 8)
+           (active 16 1 :ro) (err 17 1 :w1c) (interrupt 18 1 :w1c) (dma-capable 21 2) (specific-3 24 8))
+  ;; the status lane is stored before this, so a write of both clears what is left of the last transfer first
+  :write ((cond ((and (logbitp 0 v) (not (logbitp 0 old)))
+                 (setf (dev-reg c 0) (logior (dev-reg c 0) +bm-act+)
+                       (ata-prd c) (logand (dev-reg c 4) #xFFFFFFFC) (ata-prdoff c) 0)
+                 (bm-run c))
+                ((and (not (logbitp 0 v)) (logbitp 0 old))
+                 (setf (dev-reg c 0) (logand (dev-reg c 0) (lognot +bm-act+)))))))
+(defdevreg bmdma prd-table 4 :place (dev-reg c 4) :keep #xFFFFFFFC)
+;; ATA-BM-READ (c off) and ATA-BM-WRITE (c off v mask), OFF the byte offset 0 or 4
+(define-device-access bmdma :read ata-bm-read :write ata-bm-write)

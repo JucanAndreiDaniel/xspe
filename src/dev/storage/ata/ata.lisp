@@ -1,6 +1,5 @@
 ;;;; ata.lisp - an ATA channel: its task file, two devices, the PIO and DMA data phases, an ATA disk over an image file.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [ATA6] (T13/1410D revision 3a, ATA/ATAPI-6), the sections named below;
 ;;;; IDENTIFY DEVICE's words were checked against [FBSDATA] (sys/ata.h's
@@ -920,79 +919,74 @@
 
 ;;; ---- the registers -----------------------------------------------------------------------------
 
-(defun tf-read (c d reg)
-  "register REG (1-8) of device D, which answers"
-  (declare (type ata c) (type atad d) (type u32 reg))
-  (let ((hob (logbitp 7 (ata-ctl c))))
-    (cond ((= reg 8) (ad-status d))
-          ((= reg 7)
-           (unless (busy-p d)
-             (setf (ad-intpend d) 0)
-             (irq-update c))
-           (ad-status d))
-          ((busy-p d) (ad-status d))                                    ; [ATA6] table 16
-          ((= reg 1) (ad-err d))
-          ((= reg 2) (if hob (ad-countp d) (ad-count d)))
-          ((= reg 3) (if hob (ad-lba0p d) (ad-lba0 d)))
-          ((= reg 4) (if hob (ad-lba1p d) (ad-lba1 d)))
-          ((= reg 5) (if hob (ad-lba2p d) (ad-lba2 d)))
-          (t (ad-devr d)))))
-
-(defun reg-read (c reg)
-  "register REG (1-8) as the channel answers it"
-  (declare (type ata c) (type u32 reg))
-  (let* ((u (ata-sel c)) (d (dv c u)) (d0 (ata-d0 c)))
-    (cond ((/= (ad-kind d) +ata-none+) (tf-read c d reg))
-          ;; Device 1 selected and absent: Device 0 answers for it ([ATA6] 9.16.1, table 18)
-          ((and (= u 1) (/= (ad-kind d0) +ata-none+))
-           (cond ((or (= (ad-kind d0) +ata-drive+) (>= reg 7)) 0)
-                 ((= reg 6) (logior (ad-devr d0) #x10))
-                 (t (tf-read c d0 reg))))
-          (t 0))))
-
-(defun ata-read (c reg size)
-  "a read of SIZE bytes (1, 2, 4) at register offset REG"
-  (declare (type ata c) (type u32 reg size))
+(defun dropping-p (c)
+  "is the selected device there and busy, or with DRQ set: a write of the task file is lost ([ATA6] table 16)"
+  (declare (type ata c))
   (let ((d (dv c (ata-sel c))))
-    (cond ((= reg 0)
-           (cond ((= (ad-kind d) +ata-none+) 0)
-                 ((= size 2) (data-read c d))
-                 ((= size 4) (let ((lo (data-read c d))) (declare (type u32 lo)) (logior lo (ash (data-read c d) 16))))
-                 (t (dev-refuse c +rf-data8+ "ata: an 8-bit access of the Data register is refused: it reads 0, a"
-                                " write is dropped")
-                    0)))
-          ((and (<= reg 8) (= size 1)) (reg-read c reg))
-          (t (dev-refuse c +rf-reg+ "ata: a register access of " (udec size) " bytes at offset " (udec reg)
-                         " is refused (registers 1-8 take 8-bit accesses; offset 9, the Device Address register, is"
-                         " obsolete): it reads 0, a write is dropped")
-             0))))
+    (and (/= (ad-kind d) +ata-none+) (or (busy-p d) (drq-p d)))))
 
-(defun tf-write (c reg v)
-  "V to register REG (1-6) of both devices; each takes it unless busy or, selected, with DRQ set ([ATA6] 7.1,
-   tables 15 and 16). A write of the Device register that the selected device takes moves the selection"
-  (declare (type ata c) (type u32 reg v))
+(defun answering (c)
+  "the device that a read of registers 1-6 is answered by: the selected one, Device 0's disk for an absent Device 1
+   ([ATA6] 9.16.1, table 18)"
+  (declare (type ata c))
+  (if (and (= (ata-sel c) 1) (= (ad-kind (ata-d1 c)) +ata-none+) (= (ad-kind (ata-d0 c)) +ata-disk+))
+      (ata-d0 c)
+      (dv c (ata-sel c))))
+
+(defun tf-answer (c v)
+  "V, what the answering device's register holds, or its Status while it is busy ([ATA6] table 16), 0 where there is none"
+  (declare (type ata c) (type u32 v))
+  (let ((d (answering c)))
+    (cond ((= (ad-kind d) +ata-none+) 0) ((busy-p d) (ad-status d)) (t v))))
+
+(defun device-answer (c)
+  "the Device register; Device 0 gives an absent Device 1's, busy or not"
+  (declare (type ata c))
+  (let ((d (answering c)))
+    (if (= (ad-kind (dv c (ata-sel c))) (ad-kind d)) (tf-answer c (ad-devr d)) (logior (ad-devr d) #x10))))
+
+(defun status-answer (c)
+  "the selected device's Status, 0 where there is none"
+  (declare (type ata c))
+  (let ((d (dv c (ata-sel c))))
+    (if (= (ad-kind d) +ata-none+) 0 (ad-status d))))
+
+(defun status-take (c)
+  "a read of Status: it ends the pending interrupt of a device that is not busy ([ATA6] 7.15)"
+  (declare (type ata c))
+  (let ((d (dv c (ata-sel c))))
+    (unless (or (= (ad-kind d) +ata-none+) (busy-p d))
+      (setf (ad-intpend d) 0)
+      (irq-update c)))
+  (status-answer c))
+
+(defun tf-takers (c reg)
+  "the devices that take a write of register REG (1-6), a bit each: those there, unless busy or, selected, with DRQ set
+   ([ATA6] 7.1, tables 15 and 16). What the selected one loses is refused; HOB goes to 0"
+  (declare (type ata c) (type u32 reg))
   (setf (ata-ctl c) (logand (ata-ctl c) (lognot +ctl-hob+)))
-  (let ((dropped 0))
-    (declare (type u32 dropped))
+  (let ((takers 0))
+    (declare (type u32 takers))
     (dotimes (u 2)
       (let ((d (dv c u)))
-        (unless (= (ad-kind d) +ata-none+)
-          (if (or (busy-p d) (and (= u (ata-sel c)) (drq-p d)))
-              (when (= u (ata-sel c)) (setq dropped 1))
-              (case reg
-                (1 (setf (ad-featp d) (ad-feat d) (ad-feat d) v))
-                (2 (setf (ad-countp d) (ad-count d) (ad-count d) v))
-                (3 (setf (ad-lba0p d) (ad-lba0 d) (ad-lba0 d) v))
-                (4 (setf (ad-lba1p d) (ad-lba1 d) (ad-lba1 d) v))
-                (5 (setf (ad-lba2p d) (ad-lba2 d) (ad-lba2 d) v))
-                (t (setf (ad-devr d) v)))))))
-    (if (= dropped 1)
-        (dev-refuse c +rf-tf-busy+ "ata: a write of register " (udec reg) " while the selected device is busy or has"
-                    " DRQ set is dropped ([ATA6] table 16: a malfunction of the host)")
-        (when (= reg 6)
-          (setf (ata-sel c) (logand (ash v -4) 1))
-          (irq-update c))))
-  nil)
+        (unless (or (= (ad-kind d) +ata-none+) (busy-p d) (and (= u (ata-sel c)) (drq-p d)))
+          (setq takers (logior takers (ash 1 u))))))
+    (when (dropping-p c)
+      (dev-refuse c +rf-tf-busy+ "ata: a write of register " (udec reg) " while the selected device is busy or has"
+                  " DRQ set is dropped ([ATA6] table 16: a malfunction of the host)"))
+    takers))
+
+(defmacro tf-held (now before)
+  "register NOW of the answering device, or its previous content BEFORE while HOB is set ([ATA6] 6.20)"
+  `(tf-answer c (if (logbitp 7 (ata-ctl c)) (,before (answering c)) (,now (answering c)))))
+
+(defmacro tf-store (reg now before)
+  "V to register NOW, number REG, of each device that takes it, what it held to BEFORE"
+  `(let ((takers (tf-takers c ,reg)))
+     (declare (type u32 takers))
+     (dotimes (u 2)
+       (when (logbitp u takers)
+         (let ((d (dv c u))) (setf (,before d) (,now d) (,now d) v))))))
 
 (defun command-write (c v)
   "a write of the Command register ([ATA6] 7.4): the selected device's command, EXECUTE DEVICE DIAGNOSTIC both's"
@@ -1014,6 +1008,50 @@
              (if (= (ad-kind d) +ata-disk+) (disk-command c d v) (drive-command c d v)))))
   nil)
 
+;; the 8-bit registers of the channel; the Data register's 16 bits stand below
+(defdevice ata :size 16 :width 8 :state (ata c :declared t))
+(defdevreg ata err 1 :access :ro :read (tf-answer c (ad-err (answering c))))
+(defdevreg ata feat 1 :access :wo :keep 0 :write ((tf-store 1 ad-feat ad-featp)))
+(defdevreg ata count 2 :keep 0 :read (tf-held ad-count ad-countp) :write ((tf-store 2 ad-count ad-countp)))
+(defdevreg ata lba0 3 :keep 0 :read (tf-held ad-lba0 ad-lba0p) :write ((tf-store 3 ad-lba0 ad-lba0p)))
+(defdevreg ata lba1 4 :keep 0 :read (tf-held ad-lba1 ad-lba1p) :write ((tf-store 4 ad-lba1 ad-lba1p)))
+(defdevreg ata lba2 5 :keep 0 :read (tf-held ad-lba2 ad-lba2p) :write ((tf-store 5 ad-lba2 ad-lba2p)))
+;; a write that the selected device takes moves the selection
+(defdevreg ata device 6 :keep 0 :read (device-answer c)
+  :write ((tf-store 6 ad-devr ad-devr)
+          (unless (dropping-p c)
+            (setf (ata-sel c) (ldb (byte 1 4) v))
+            (irq-update c))))
+(defdevreg ata status 7 :access :ro :read (status-take c) :read-acts t)
+(defdevreg ata command 7 :access :wo :keep 0 :write ((command-write c v)))
+(defdevreg ata altstatus 8 :access :ro :read (status-answer c))
+(defdevreg ata control 8 :access :wo :place (ata-ctl c) :keep #x86 :write ((srst c v old) (irq-update c)))
+(define-device-access ata :read tf-read :write tf-write)
+
+(defun reg-refuse (c reg size)
+  (declare (type ata c) (type u32 reg size))
+  (dev-refuse c +rf-reg+ "ata: a register access of " (udec size) " bytes at offset " (udec reg)
+              " is refused (registers 1-8 take 8-bit accesses; offset 9, the Device Address register, is"
+              " obsolete): it reads 0, a write is dropped")
+  nil)
+
+(defun data8-refuse (c)
+  (declare (type ata c))
+  (dev-refuse c +rf-data8+ "ata: an 8-bit access of the Data register is refused: it reads 0, a write is dropped")
+  nil)
+
+(defun ata-read (c reg size)
+  "a read of SIZE bytes (1, 2, 4) at register offset REG"
+  (declare (type ata c) (type u32 reg size))
+  (let ((d (dv c (ata-sel c))))
+    (cond ((= reg 0)
+           (cond ((= (ad-kind d) +ata-none+) 0)
+                 ((= size 2) (data-read c d))
+                 ((= size 4) (let ((lo (data-read c d))) (declare (type u32 lo)) (logior lo (ash (data-read c d) 16))))
+                 (t (data8-refuse c) 0)))
+          ((and (<= reg 8) (= size 1)) (tf-read c reg))
+          (t (reg-refuse c reg size) 0))))
+
 (defun ata-write (c reg size v)
   "a write of SIZE bytes (1, 2, 4) of V at register offset REG"
   (declare (type ata c) (type u32 reg size v))
@@ -1022,21 +1060,7 @@
            (cond ((= (ad-kind d) +ata-none+) nil)
                  ((= size 2) (data-write c d (logand v #xFFFF)))
                  ((= size 4) (data-write c d (logand v #xFFFF)) (data-write c d (ash v -16)))
-                 (t (dev-refuse c +rf-data8+ "ata: an 8-bit access of the Data register is refused: it reads 0, a"
-                                " write is dropped"))))
-          ((/= size 1)
-           (dev-refuse c +rf-reg+ "ata: a register access of " (udec size) " bytes at offset " (udec reg)
-                       " is refused (registers 1-8 take 8-bit accesses; offset 9, the Device Address register, is"
-                       " obsolete): it reads 0, a write is dropped"))
-          ((= reg 8)                                                          ; Device Control: both devices
-           (let ((old (ata-ctl c)))
-             (declare (type u32 old))
-             (setf (ata-ctl c) (logand v #x86))
-             (srst c v old)
-             (irq-update c)))
-          ((= reg 7) (command-write c (logand v #xFF)))
-          ((<= reg 6) (tf-write c reg (logand v #xFF)))
-          (t (dev-refuse c +rf-reg+ "ata: a register access of " (udec size) " bytes at offset " (udec reg)
-                         " is refused (registers 1-8 take 8-bit accesses; offset 9, the Device Address register, is"
-                         " obsolete): it reads 0, a write is dropped"))))
+                 (t (data8-refuse c))))
+          ((and (<= reg 8) (= size 1)) (tf-write c reg (logand v #xFF)))
+          (t (reg-refuse c reg size))))
   nil)

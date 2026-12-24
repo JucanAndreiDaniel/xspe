@@ -1,6 +1,5 @@
 ;;;; ahci.lisp - an AHCI SATA host bus adapter: its registers, ports, command lists, received FISes, PRDTs, interrupts.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [AHCI131] (Serial ATA AHCI 1.3.1), the sections named below; the FISes'
 ;;;; bytes as [FBSDAHCI] (FreeBSD's dev/storage/ahci/ahci.c, ahci_setup_fis and the
@@ -676,78 +675,84 @@
   (declare (type ahci h) (type u32 p k path len rw))
   (ata-store (ahci-port h p) 0 k path len rw))
 
-;;; ---- the registers ------------------------------------------------------------------------------
+;;; ---- what a write does ---------------------------------------------------------------------------
 
-(defun port-read (h p r)
-  (declare (type ahci h) (type u32 p r))
-  (cond ((= r +pcmd+)
-         (let ((v (preg h p +pcmd+)))
-           (declare (type u32 v))
-           (logior (logand v (wrap 32 (lognot (logior +cmd-cr+ +cmd-fr+))))
-                   (if (and (logbitp 0 v) (not (logbitp p (ahci-stopped h)))) +cmd-cr+ 0)
-                   (if (logbitp 4 v) +cmd-fr+ 0))))
-        ((>= r #x40) 0)                                             ; FBS, DEVSLP, vendor: none
-        (t (preg h p r))))
-
-(defun ahci-read (h off)
-  "the ABAR word at byte offset OFF"
-  (declare (type ahci h) (type u32 off))
-  (cond ((not (bar-on-p h)) #xFFFFFFFF)
-        ((< off #x2C) (dev-reg h off))
-        ((< off +p0+) 0)
-        ((< off (+ +p0+ (* #x80 +ahci-ports+)))
-         (port-read h (ash (- off +p0+) -7) (logand off #x7C)))
-        (t 0)))
-
-(defun cmd-write (h p v)
-  "PxCMD written: ST, FRE, CLO and the kept bits ([AHCI131] 3.3.7)"
-  (declare (type ahci h) (type u32 p v))
-  (let* ((old (preg h p +pcmd+)) (new (logior (logand old (wrap 32 (lognot +cmd-rw+))) (logand v +cmd-rw+))))
-    (declare (type u32 old new))
-    (when (and (logbitp 0 old) (not (logbitp 0 new)))                 ; ST 1 to 0: PxCI, PxSACT, CCS cleared
-      (setf (preg h p +pci+) 0 (preg h p +psact+) 0 (ahci-stopped h) (logand (ahci-stopped h) (wrap 32 (lognot (ash 1 p)))))
-      (setq new (logand new (wrap 32 (lognot #x1F00)))))
-    (setf (preg h p +pcmd+) new)
-    (when (logbitp 3 v)                                               ; CLO: BSY and DRQ cleared
-      (set-tfd h p (logand (preg h p +ptfd+) (wrap 32 (lognot (logior +st-bsy+ +st-drq+)))) (ash (preg h p +ptfd+) -8)))
-    (when (and (logbitp 0 new) (not (logbitp 0 old))) (port-run h p)))
+(defun cmd-written (h p old v)
+  "PxCMD written, V stored over OLD: what ST and CLO do ([AHCI131] 3.3.7)"
+  (declare (type ahci h) (type u32 p old v))
+  (when (and (logbitp 0 old) (not (logbitp 0 v)))                     ; ST 1 to 0: PxCI, PxSACT, CCS cleared
+    (setf (preg h p +pci+) 0 (preg h p +psact+) 0 (ahci-stopped h) (logand (ahci-stopped h) (wrap 32 (lognot (ash 1 p)))))
+    (setf (preg h p +pcmd+) (logand (preg h p +pcmd+) (wrap 32 (lognot #x1F00)))))
+  (when (logbitp 3 v)                                                 ; CLO: BSY and DRQ cleared
+    (set-tfd h p (logand (preg h p +ptfd+) (wrap 32 (lognot (logior +st-bsy+ +st-drq+)))) (ash (preg h p +ptfd+) -8)))
+  (when (and (logbitp 0 v) (not (logbitp 0 old))) (port-run h p))
   nil)
 
-(defun sctl-write (h p v)
+(defun sctl-written (h p old v)
   "PxSCTL written: DET 1 starts a COMRESET (PxTFD.STS 7Fh, no link), 0 from 1 ends it, 4 takes the port offline"
-  (declare (type ahci h) (type u32 p v))
-  (let ((was (logand (preg h p +psctl+) 15)) (det (logand v 15)))
+  (declare (type ahci h) (type u32 p old v))
+  (let ((was (logand old 15)) (det (logand v 15)))
     (declare (type u32 was det))
-    (setf (preg h p +psctl+) (logand v #xFFF))
     (cond ((= det 1) (setf (ahci-offline h) (logior (ahci-offline h) (ash 1 p))
                            (preg h p +pssts+) 0 (preg h p +ptfd+) #x7F))
           ((= det 4) (setf (ahci-offline h) (logior (ahci-offline h) (ash 1 p)) (preg h p +pssts+) 4))
           ((and (= det 0) (/= was 0)) (comreset h p))))
   nil)
 
-(defun port-write (h p r v mask)
-  (declare (type ahci h) (type u32 p r v mask))
-  (let ((m (dev-merge (port-read h p r) v mask)))
-    (declare (type u32 m))
-    (case r
-      (#x00 (setf (preg h p +pclb+) (logand m #xFFFFFC00)))
-      (#x04 (setf (preg h p +pclbu+) m))
-      (#x08 (setf (preg h p +pfb+) (logand m #xFFFFFF00)))
-      (#x0C (setf (preg h p +pfbu+) m))
-      (#x10 (setf (preg h p +pis+) (logand (preg h p +pis+) (wrap 32 (lognot (logand v mask +is-rwc+)))))
-       (irq-update h))
-      (#x14 (setf (preg h p +pie+) (logand m +ie-rw+)) (irq-update h))
-      (#x18 (cmd-write h p m))
-      (#x2C (sctl-write h p m))
-      (#x30 (setf (preg h p +pserr+) (logand (preg h p +pserr+) (wrap 32 (lognot (logand v mask)))))
-       (serr-to-is h p))
-      (#x34 (setf (preg h p +psact+) (logior (preg h p +psact+) (logand v mask))))
-      (#x38 (when (logbitp 0 (preg h p +pcmd+))
-              (setf (preg h p +pci+) (logior (preg h p +pci+) (logand v mask)))
-              (port-run h p)))
-      (#x3C (setf (preg h p +psntf+) (logand (preg h p +psntf+) (wrap 32 (lognot (logand v mask))))))
-      (t nil)))
-  nil)
+;;; ---- the registers ------------------------------------------------------------------------------
+
+;; the ABAR (3.1), its words kept in the HBA's register file; 0x100 + 0x80 x P is port P's set (3.3)
+(defdevice abar :size #x1000 :lanes t :state (ahci h :declared t))
+(defdevreg abar cap 0 :access :ro :place (dev-reg h 0))
+(defdevreg abar ghc 4 :access :ro :place (dev-reg h 4)        ; IE kept, AE reads 1 (SAM), HR reads 0 at once
+  :write ((setf (dev-reg h 4) (logior #x80000000 (logand v 2)))
+          (if (logbitp 0 written) (hba-reset h) (irq-update h))))
+(defdevreg abar is 8 :place (dev-reg h 8) :fields ((ips 0 32 :w1c)) :write ((irq-update h)))
+(defdevreg abar pi #xC :access :ro :place (dev-reg h #xC))
+(defdevreg abar vs #x10 :access :ro :place (dev-reg h #x10))
+;; CCC_CTL, CCC_PORTS, EM_LOC, EM_CTL, CAP2, BOHC: none of their features
+(defdevreg abar unused (#x14 :count 6) :access :ro :place (dev-reg h (+ #x14 (* 4 i))))
+
+(defdevreg abar pclb (#x100 :count 6 :stride #x80) :place (preg h i +pclb+) :keep #xFFFFFC00)
+(defdevreg abar pclbu (#x104 :count 6 :stride #x80) :place (preg h i +pclbu+))
+(defdevreg abar pfb (#x108 :count 6 :stride #x80) :place (preg h i +pfb+) :keep #xFFFFFF00)
+(defdevreg abar pfbu (#x10C :count 6 :stride #x80) :place (preg h i +pfbu+))
+(defdevreg abar pis (#x110 :count 6 :stride #x80) :place (preg h i +pis+)
+  :fields ((dhrs 0 1 :w1c) (pss 1 1 :w1c) (dss 2 1 :w1c) (sdbs 3 1 :w1c) (ufs 4 1 :ro) (dps 5 1 :w1c) (pcs 6 1 :ro)
+           (dmps 7 1 :w1c) (b8 8 14 :ro) (prcs 22 1 :ro) (ipms 23 1 :w1c) (ofs 24 1 :w1c) (b25 25 1 :ro) (infs 26 1 :w1c)
+           (ifs 27 1 :w1c) (hbds 28 1 :w1c) (hbfs 29 1 :w1c) (tfes 30 1 :w1c) (cpds 31 1 :w1c))
+  :write ((irq-update h)))
+(defdevreg abar pie (#x114 :count 6 :stride #x80) :place (preg h i +pie+) :keep #xFDC000FF :write ((irq-update h)))
+(defdevreg abar pcmd (#x118 :count 6 :stride #x80) :place (preg h i +pcmd+)
+  ;; CR follows ST and the port not stopped, FR follows FRE
+  :fields ((st 0) (b1 1 3 :ro) (fre 4) (b5 5 19 :ro) (icc 24 8))
+  :read (let ((v (preg h i +pcmd+)))
+          (declare (type u32 v))
+          (logior (logand v (wrap 32 (lognot (logior +cmd-cr+ +cmd-fr+))))
+                  (if (and (logbitp 0 v) (not (logbitp i (ahci-stopped h)))) +cmd-cr+ 0)
+                  (if (logbitp 4 v) +cmd-fr+ 0)))
+  :write ((cmd-written h i old v)))
+(defdevreg abar p1c (#x11C :count 6 :stride #x80) :access :ro :place (preg h i #x1C))   ; reserved
+(defdevreg abar ptfd (#x120 :count 6 :stride #x80) :access :ro :place (preg h i +ptfd+))
+(defdevreg abar psig (#x124 :count 6 :stride #x80) :access :ro :place (preg h i +psig+))
+(defdevreg abar pssts (#x128 :count 6 :stride #x80) :access :ro :place (preg h i +pssts+))
+(defdevreg abar psctl (#x12C :count 6 :stride #x80) :place (preg h i +psctl+) :keep #xFFF :write ((sctl-written h i old v)))
+(defdevreg abar pserr (#x130 :count 6 :stride #x80) :place (preg h i +pserr+) :fields ((diag-err 0 32 :w1c))
+  :write ((serr-to-is h i)))
+(defdevreg abar psact (#x134 :count 6 :stride #x80) :place (preg h i +psact+) :fields ((ds 0 32 :w1s)))
+(defdevreg abar pci (#x138 :count 6 :stride #x80) :access :ro :place (preg h i +pci+)   ; stored only while ST is set
+  :write ((when (logbitp 0 (preg h i +pcmd+))
+            (setf (preg h i +pci+) (logior old written))
+            (port-run h i))))
+(defdevreg abar psntf (#x13C :count 6 :stride #x80) :place (preg h i +psntf+) :fields ((pmn 0 32 :w1c)))
+(define-device-access abar)
+
+(defun ahci-read (h off)
+  "the ABAR word at byte offset OFF"
+  (declare (type ahci h) (type u32 off))
+  (cond ((not (bar-on-p h)) #xFFFFFFFF)
+        ((< off #x1000) (abar-read h off))
+        (t 0)))
 
 (defun ahci-write (h off v mask)
   "the ABAR word at byte offset OFF written V in the byte lanes MASK"
@@ -755,14 +760,5 @@
   (cond ((not (bar-on-p h))
          (dev-refuse h +rf-bar-off+ "ahci: a write of the ABAR with memory space off or the function in D3hot is"
                      " dropped"))
-        ((= off 4)                                                    ; GHC: IE, HR; AE stays 1
-         (setf (dev-reg h 4) (logior #x80000000 (logand (dev-merge (dev-reg h 4) v mask) 2)))
-         (if (and (logbitp 0 v) (logbitp 0 mask)) (hba-reset h) (irq-update h)))
-        ((= off 8)                                                    ; IS: RWC
-         (setf (dev-reg h 8) (logand (dev-reg h 8) (wrap 32 (lognot (logand v mask)))))
-         (irq-update h))
-        ((< off +p0+) nil)                                            ; read only, or none
-        ((< off (+ +p0+ (* #x80 +ahci-ports+)))
-         (port-write h (ash (- off +p0+) -7) (logand off #x7C) v mask))
-        (t nil))
+        ((< off #x1000) (abar-write h off v mask)))
   nil)

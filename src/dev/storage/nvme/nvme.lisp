@@ -718,15 +718,52 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------------
 
+;;; BAR0's registers. Every register reads its word of BAR0 (BREG), but where one says otherwise; the MSI-X table and
+;;; pending bits are the interrupt's own windows (nvme-read, nvme-write).
+(defun intm-write (o off v)
+  "INTMS (a 1 masks) or INTMC (a 1 unmasks) written V"
+  (declare (type nvme o) (type u32 off v))
+  (if (msix-enabled-p o)
+      (dev-refuse o +rf-intm-msix+ "nvme: INTMS or INTMC (" (hex off 2) ") written " (hex v 8)
+                  " with MSI-X enabled (undefined, 3.1.3): dropped")
+      (progn (setf (nvme-intm o) (if (= off +r-intms+) (logior (nvme-intm o) v)
+                                     (logand (nvme-intm o) (wrap 32 (lognot v)))))
+             (irq-update o)))
+  nil)
+
+(defun aq-write (o off v keep)
+  "AQA, ASQ or ACQ written V, of which KEEP is stored: not while CC.EN is 1"
+  (declare (type nvme o) (type u32 off v keep))
+  (if (logbitp 0 (breg o +r-cc+))
+      (dev-refuse o +rf-aq-enabled+ "nvme: AQA, ASQ or ACQ (" (hex off 4) ") written " (hex v 8)
+                  " while CC.EN is 1: dropped, it keeps " (hex (breg o off) 8))
+      (setf (breg o off) (logand v keep)))
+  nil)
+
+(defdevice nvme-bar :size #x4000 :state (nvme o :declared t) :rest (breg o off))
+(defdevreg nvme-bar intms  #x000C :keep 0 :read (nvme-intm o) :write ((intm-write o +r-intms+ v)))
+(defdevreg nvme-bar intmc  #x0010 :keep 0 :read (nvme-intm o) :write ((intm-write o +r-intmc+ v)))
+(defdevreg nvme-bar cc     #x0014 :keep 0 :read (breg o +r-cc+) :write ((cc-write o v)))
+(defdevreg nvme-bar aqa    #x0024 :keep 0 :read (breg o +r-aqa+) :write ((aq-write o +r-aqa+ v #x0FFF0FFF)))
+(defdevreg nvme-bar asq    #x0028 :keep 0 :read (breg o +r-asq+) :write ((aq-write o +r-asq+ v #xFFFFF000)))
+(defdevreg nvme-bar asq-hi #x002C :keep 0 :read (breg o +r-asq-hi+) :write ((aq-write o +r-asq-hi+ v #xFFFFFFFF)))
+(defdevreg nvme-bar acq    #x0030 :keep 0 :read (breg o +r-acq+) :write ((aq-write o +r-acq+ v #xFFFFF000)))
+(defdevreg nvme-bar acq-hi #x0034 :keep 0 :read (breg o +r-acq-hi+) :write ((aq-write o +r-acq-hi+ v #xFFFFFFFF)))
+;; the doorbells of the 17 queue pairs, and what lies past the last one's
+(defdevreg nvme-bar doorbells (#x1000 :count 34) :keep 0 :read 0 :write ((doorbell o (+ +r-db+ (* i 4)) v)))
+(defdevreg nvme-bar past-doorbells (#x1088 :count 990) :keep 0 :read 0
+  :write ((dev-refuse o +rf-db-queue+ "nvme: the doorbell at " (hex (+ +r-db-end+ (* i 4)) 4)
+                      " is past the last queue's (16): " (hex v 8) " dropped")
+          (bad-doorbell o 0)))
+(define-device-access nvme-bar :read nvme-bar-read :write nvme-bar-write)
+
 (defun nvme-read (o off)
   "the BAR0 word at byte offset OFF"
   (declare (type nvme o) (type u32 off))
   (cond ((not (bar-on-p o)) #xFFFFFFFF)
-        ((or (= off +r-intms+) (= off +r-intmc+)) (nvme-intm o))
-        ((and (>= off +r-db+) (< off +r-msix+)) 0)
         ((and (>= off +r-msix+) (< off +r-msix-end+)) (pci-irq-table-read (nvme-irq o) (- off +r-msix+)))
         ((and (>= off +r-pba+) (< off #x4000)) (pci-irq-pba-read (nvme-irq o) (- off +r-pba+)))
-        (t (breg o off))))
+        (t (nvme-bar-read o off))))
 
 (defun nvme-write (o off v mask)
   "the BAR0 word at byte offset OFF written V in the byte lanes MASK"
@@ -740,25 +777,5 @@
         ((/= mask #xFFFFFFFF)
          (dev-refuse o +rf-narrow+ "nvme: BAR0 written at " (hex off 4) " in byte lanes " (hex mask 8)
                      ": the registers take aligned 32-bit accesses; dropped"))
-        ((or (= off +r-intms+) (= off +r-intmc+))
-         (if (msix-enabled-p o)
-             (dev-refuse o +rf-intm-msix+ "nvme: INTMS or INTMC (" (hex off 2) ") written " (hex v 8)
-                         " with MSI-X enabled (undefined, 3.1.3): dropped")
-             (progn (setf (nvme-intm o) (if (= off +r-intms+) (logior (nvme-intm o) v)
-                                            (logand (nvme-intm o) (wrap 32 (lognot v)))))
-                    (irq-update o))))
-        ((= off +r-cc+) (cc-write o v))
-        ((and (>= off +r-aqa+) (< off #x38))
-         (if (logbitp 0 (breg o +r-cc+))
-             (dev-refuse o +rf-aq-enabled+ "nvme: AQA, ASQ or ACQ (" (hex off 4) ") written " (hex v 8)
-                         " while CC.EN is 1: dropped, it keeps " (hex (breg o off) 8))
-             (setf (breg o off) (cond ((= off +r-aqa+) (logand v #x0FFF0FFF))
-                                     ((or (= off +r-asq+) (= off +r-acq+)) (logand v #xFFFFF000))
-                                     (t v)))))
-        ((and (>= off +r-db+) (< off +r-db-end+)) (doorbell o off v))
-        ((and (>= off +r-db-end+) (< off +r-msix+))
-         (dev-refuse o +rf-db-queue+ "nvme: the doorbell at " (hex off 4) " is past the last queue's (16): "
-                     (hex v 8) " dropped")
-         (bad-doorbell o 0))
-        (t nil))
+        (t (nvme-bar-write o off v)))
   nil)
