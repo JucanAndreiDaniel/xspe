@@ -86,7 +86,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defcommands define-commands item command-set command-word command-of command-case))
+  (export '(defcommands define-commands command-set command-word command-of command-case))
 
   (defvar *command-sets* (make-hash-table :test 'eq) "NAME -> DEFCOMMANDS's options, a plist")
 
@@ -312,9 +312,10 @@
 
   (defun command-macros (set body)
     "BODY, a list of forms, with ITEM and the ISA in scope"
-    (if (names-p body 'item)
-        `(macrolet ((item (k) (command-item ',set k))) ,@body)
-        (if (cdr body) `(progn ,@body) (first body))))
+    (let ((item (command-symbol set "ITEM")))
+      (if (names-p body item)
+          `(macrolet ((,item (k) (command-item ',set k))) ,@body)
+          (if (cdr body) `(progn ,@body) (first body)))))
 
   (defun command-value (set forms)
     "a body's: what it gives in a set that answers, else NIL"
