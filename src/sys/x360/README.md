@@ -24,7 +24,7 @@ The Xbox 360 machine built on `src/isa/ppc` (model `xenon`, 64-bit big-endian Po
     (`compression_type >= 2`) are refused cleanly by name.
   - **ELF64 / flat binary:** Loads big-endian 64-bit PowerPC ELF64 (`EM_PPC64`) `PT_LOAD`
     segments or a raw big-endian PPC64 binary at `82000000h`.
-- **Kernel & XAM HLE (`krnl.lisp`):** Ordinal-indexed HLE dispatch for `xboxkrnl.exe` and
+- **Kernel & XAM HLE ([src/os/x360krnl](../../os/x360krnl/README.md); this machine's hooks in `krnlhw.lisp`):** Ordinal-indexed HLE dispatch for `xboxkrnl.exe` and
   `xam.xex` via `hletrap <slot>; blr` thunks and direct `sc` syscalls: physical and virtual
   memory allocation/query/free (`MmAllocatePhysicalMemory*`, `MmFreePhysicalMemory`,
   `MmGetPhysicalAddress`, `MmQueryAllocationSize`, `MmQueryStatistics`,

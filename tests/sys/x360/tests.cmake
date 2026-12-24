@@ -8,7 +8,7 @@
 #   imports) and a big-endian PPC64 ELF64 through the compiled kit.x360.xenon.hle binary.
 if(XSPE_MACHINE STREQUAL "x360")
     set(x360_t ${CMAKE_CURRENT_LIST_DIR})
-    set(x360_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_X360})
+    set(x360_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_X360KRNL} ${XSPE_X360})
     xspe_eval_test(x360_dev ${x360_lisp} ${x360_t}/dev.lisp)
     xspe_eval_test(x360_low ${x360_lisp} ${x360_t}/low.lisp ${x360_t}/run.lisp)
     xspe_lower_test(x360_low ${x360_lisp} ${x360_t}/low.lisp)

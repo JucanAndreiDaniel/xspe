@@ -84,7 +84,7 @@ checks that it does). Replace both when the machine's first area is written.
 | NEC PC-FX (V810 with separate memory/I/O bus, 2 MiB RAM, dual HuC6270 VDCs, HuC6261 YUV compositor, HuC6272 KING KRAM, priority ICU/Timer, BIOS/ELF32/flat loader) | `pcfx` | `src/sys/pcfx` |
 | Nintendo Virtual Boy (V810 VUE at 20 MHz, 64 KiB WRAM, 64 KiB SRAM, VIP stereo 384x224 dual-eye Worlds/BGs/Affine/OBJ, VSU 6-ch wavetable+noise audio, Timer, dual-D-pad controller, `.vb` ROM loader) | `vb` | `src/sys/vb` |
 | Microsoft Xbox (the machine, the XBE loader and the kernel's exports, mle; the guest stops at IA-32 forms not described yet; NV2A not connected) | `xbox` | `src/sys/xbox` |
-| Microsoft Xbox 360 (tri-core IBM Xenon `xenon`, 512 MiB unified big-endian memory, XEX2/ELF64 loader, `xboxkrnl.exe`/`xam.xex` ordinal HLE, `VdSwap` display scan-out) | `x360` | `src/sys/x360` |
+| Microsoft Xbox 360 (tri-core IBM Xenon `xenon`, 512 MiB unified big-endian memory, XEX2/ELF64 loader, `xboxkrnl.exe`/`xam.xex` ordinal HLE, `VdSwap` display scan-out) | `x360` | `src/sys/x360`, `src/os/x360krnl` |
 | Fujitsu FM Towns Marty (IA-32 system mode, 4 MiB RAM, two-layer GRB555/paletted VRAM, 16x16 sprites, RF5C68 sound, I/O ports, Towns OS/Phar Lap `.EXP`/ELF32 HLE) | `towns` | `src/sys/towns` |
 | Java (JVM) | `jvm` | `src/sys/jvm` |
 | Adobe Flash Player (AVM1 and AVM2) | `flash` | `src/sys/flash` |

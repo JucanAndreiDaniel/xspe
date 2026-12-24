@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.x360.main
-  (:use :cl :core :lib :isa.ppc :sys.x360 :run))
+  (:use :cl :core :lib :isa.ppc :os.x360krnl :sys.x360 :run))
 
 (in-package :sys.x360.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: an uncompressed XEX2 (.xex), big-endian PPC64 ELF64 (.elf) or flat PPC64 binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the display picture every N frames (default 0: never)"))
 
-(define-state :packages (:sys.x360))
+(define-state :packages (:sys.x360 :os.x360krnl))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

@@ -23,7 +23,7 @@
   (setq *now* 0 *insns* 0 *frames* 0 *x360-stop* 0 *frame-done* 0
         *exit-code* 0 *last-exc* 0 *last-exc-pc* 0)
   (sched-reset)
-  (mem-reset)
+  (x360-mm-reset)
   (display-reset)
   (krnl-reset)
   (init-xenon-thread *thr0* 0)
