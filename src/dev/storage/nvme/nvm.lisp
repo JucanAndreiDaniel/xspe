@@ -135,16 +135,21 @@
              (dotimes (k n) (blk-write (nvme-med o) (+ slba k) (nvme-buf o)))
              +sc-ok+))))
 
+;; the NVM commands, by their opcode
+(defcommands nvme-io
+  :width 8 :state (nvme o) :answers u32
+  :unknown ((setf (nvme-unknown o) (+ (nvme-unknown o) 1))
+            (dev-refuse o +rf-io-op+ "nvme: NVM command " (hex insn 2) " is not described: Invalid Command Opcode")
+            +sc-opcode+))
+(definsn nvme-io flush "00000000" (ns-check o 1))
+(definsn nvme-io write "00000001" (read-write o 1))
+(definsn nvme-io read "00000010" (read-write o 0))
+(definsn nvme-io write-zeroes "00001000" (write-zeroes o))
+(define-commands nvme-io :run io-run)
+
 (defun io-command (o)
   "the NVM command in CDW -> its status"
   (declare (type nvme o))
   (let ((opc (ldb (byte 8 0) (aref (nvme-cdw o) 0))))
     (declare (type u32 opc))
-    (case opc
-      (#x00 (ns-check o 1))
-      (#x01 (read-write o 1))
-      (#x02 (read-write o 0))
-      (#x08 (write-zeroes o))
-      (t (setf (nvme-unknown o) (+ (nvme-unknown o) 1))
-         (dev-refuse o +rf-io-op+ "nvme: NVM command " (hex opc 2) " is not described: Invalid Command Opcode")
-         +sc-opcode+))))
+    (io-run o opc)))
