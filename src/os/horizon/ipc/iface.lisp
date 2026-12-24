@@ -311,6 +311,11 @@ native_window and native_window_size)"
           ((logtest attr #x04) (if in :a :b))
           (t (if in :x :c))))
 
+  (defun ipc-buffer-map-flags (attr)
+    "the flags of the A or B descriptor of a buffer with ATTR: 1 allows memory that is not secure, 3 memory that is no
+     device's, 0 neither"
+    (cond ((logtest attr #x40) 1) ((logtest attr #x80) 3) (t 0)))
+
   (defun ipc-command-entry (iface id name plist)
     "the table's entry of the declaration (DEFIPC-COMMAND IFACE ID NAME . PLIST), laid out as the SDK's service
      framework lays it out (iface.lisp's header)"

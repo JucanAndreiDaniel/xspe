@@ -63,15 +63,15 @@ HZ_CONST(hbl-key-argv);
 HZ_CONST(hbl-key-syscall-hint);
 HZ_CONST(hbl-key-applet-type);
 HZ_CONST(hbl-key-process-handle);
-
-#define FSP_PATH_BYTES 0x301
+HZ_CONST(path-max);
+HZ_CONST(+heap-unit+);
 
 uint8_t *CTIL_N(mem);
 uint8_t *hz_code_source;
 uint32_t hz_process_handle;
 
 static uint32_t sd_fs; /* the SD card's IFileSystem, 0: none */
-static char self_dir[FSP_PATH_BYTES] = "/switch";
+static char self_dir[HZ_PATH_MAX] = "/switch";
 static uint64_t tick_hz;
 static int32_t exit_status;
 static int has_return; /* the loader goes on when the program returns */
@@ -139,7 +139,7 @@ static int64_t gfs_readdir(uint64_t dir, char name[256], int *is_dir);
 static void gfs_closedir(uint64_t dir);
 
 #define CON_SYSTEM "Horizon"
-#define CON_PATH_BYTES FSP_PATH_BYTES
+#define CON_PATH_BYTES HZ_PATH_MAX
 static void con_fatal(const char *what, const char *where) { hz_fatal(what, where); }
 static void con_tty(int err, const char *buf, unsigned n)
 {
@@ -205,14 +205,14 @@ static int64_t hz_fs_result(uint32_t rc, const char *what, int32_t quiet)
 
 /* a path as fsp-srv takes it: a whole buffer, the rest zeros */
 struct fsp_path {
-	char s[FSP_PATH_BYTES];
+	char s[HZ_PATH_MAX];
 };
 
 static struct fsp_path fsp_path(const char *p)
 {
 	struct fsp_path out = { { 0 } };
 	size_t n = strlen(p);
-	memcpy(out.s, p, n < FSP_PATH_BYTES - 1 ? n : FSP_PATH_BYTES - 1);
+	memcpy(out.s, p, n < HZ_PATH_MAX - 1 ? n : HZ_PATH_MAX - 1);
 	return out;
 }
 
@@ -528,14 +528,15 @@ uint32_t hz_config_refused(const void *config)
 
 /* ---- memory: the guest's window is the heap ---- */
 
-#define HEAP_UNIT 0x200000ull /* svcSetHeapSize takes whole 2 MiB [SWITCHBREW] */
+/* N bytes up to the units that svcSetHeapSize takes */
+static uint64_t heap_whole(uint64_t n) { return (n + HZ_HEAP_UNIT - 1) / HZ_HEAP_UNIT * HZ_HEAP_UNIT; }
 
 static void mem_init(const void *config)
 {
-	uint64_t window = (CTIL_MEM_SIZE + HEAP_UNIT - 1) & ~(HEAP_UNIT - 1), want, v[2], at = 0;
+	uint64_t window = heap_whole(CTIL_MEM_SIZE), want, v[2], at = 0;
 	uint32_t rc;
 #ifdef CTIL_HZ_CODE_MIB
-	want = (window + HZ_CODE_HEAP + HEAP_UNIT - 1) & ~(HEAP_UNIT - 1);
+	want = heap_whole(window + HZ_CODE_HEAP);
 	if (config_entry(config, HZ_HBL_KEY_PROCESS_HANDLE, v))
 		hz_process_handle = (uint32_t)v[0];
 #else

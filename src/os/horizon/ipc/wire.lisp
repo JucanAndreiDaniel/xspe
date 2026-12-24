@@ -36,6 +36,9 @@
   (let ((f (wire-field name)))
     `(ash ,value ,(second f))))
 
+;; the message buffer's bytes, a thread's and the server's: the data and every reply fit in it
+(defconstant +msg-size+ #x100)
+
 ;; the CMIF headers' magic ("SFCI", "SFCO") and the message types that a client sends
 (defconstant +sfci+ #x49434653)
 (defconstant +sfco+ #x4F434653)

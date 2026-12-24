@@ -155,6 +155,7 @@
   (dolist (f os.horizon.ipc::*wire-fields*)
     (let ((n (string-upcase (c-name (first f)))))
       (format t "#define HZ_WIRE_~A_AT ~D~%#define HZ_WIRE_~A_BITS ~D~%" n (second f) n (third f))))
+  (format t "#define HZ_MESSAGE_BYTES ~Du~%" os.horizon.ipc::+msg-size+)
   (format t "#define HZ_SFCI 0x~Xu~%#define HZ_SFCO 0x~Xu~%#define HZ_TYPE_CLOSE ~Du~%#define HZ_TYPE_REQUEST ~Du~%"
           os.horizon.ipc::+sfci+ os.horizon.ipc::+sfco+ os.horizon.ipc::+type-close+ os.horizon.ipc::+type-request+))
 
@@ -188,7 +189,9 @@
              (ndata (ceil (+ 16 16 in-size) 4)))
         (when (or (> (getf p :in-objs) 0) (> (getf p :nosig 0) 0))
           (error "hzgen: ~A ~A: an object in or unknown arguments are not described yet" iface command))
-        (when (> (+ raw 16 in-size) #x100) (error "hzgen: ~A ~A: the message holds #x100 bytes" iface command))
+        (when (> (+ raw 16 in-size) os.horizon.ipc::+msg-size+)
+          (error "hzgen: ~A ~A: ~D bytes, and a message holds ~D" iface command (+ raw 16 in-size)
+                 os.horizon.ipc::+msg-size+))
         (flet ((param (fmt &rest a) (setq params (append params (list (apply #'format nil fmt a)))))
                (line (fmt &rest a) (push (apply #'format nil fmt a) body))
                (then (fmt &rest a) (push (apply #'format nil fmt a) after)))
@@ -228,7 +231,7 @@
                             (line "hz_desc_x(m + ~D, ~Du, ~A, ~A_size);" (floor (+ desc (* 8 i)) 4) i cname cname)
                             (line "hz_desc_map(m + ~D, ~A, ~A_size, ~Du);"
                                   (floor (+ desc (* 8 nx) (* 12 (+ i (if (eq list :b) na 0)))) 4) cname cname
-                                  (cond ((logtest attr #x40) 1) ((logtest attr #x80) 3) (t 0))))))))
+                                  (os.horizon.ipc::ipc-buffer-map-flags attr)))))))
                   (t
                    (ecase kind
                      ((:int :bool :float)

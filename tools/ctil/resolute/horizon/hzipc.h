@@ -8,8 +8,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#define HZ_MESSAGE_BYTES 0x100
-
 /* what tools/horizon/hzgen.lisp reads at the start of a line: nothing for C */
 #define HZ_SVC(name) _Static_assert(1, "asked")
 #define HZ_IPC(name, interface, command) _Static_assert(1, "asked")

@@ -37,7 +37,6 @@
 
 (in-package :os.horizon.ipc)
 
-(defconstant +msg-size+ #x100)            ; the server's message buffer: the data and every reply fit in it
 (defconstant +process-id+ #x51)           ; the process's id, the kernel's answer for a pid ([SCARLETNX] kernel.h)
 (defconstant +as-size+ (ash 1 +aspace-bits+))
 

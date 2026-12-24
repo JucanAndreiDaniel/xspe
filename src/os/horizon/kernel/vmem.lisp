@@ -493,13 +493,15 @@
     (host-newline))
   nil)
 
-;; svcSetHeapSize
+;; svcSetHeapSize: a heap of whole units
+(defconstant +heap-unit+ #x200000)
+
 (defsvc set-heap-size
   (let ((fixed (+ *vm-code* *vm-stack*))
         (hsize (aspace-heap-size))
         (hmax (if (= *npdm-is64* 0) (aspace-heap-size) +heap-size-max+)))
     (declare (type (unsigned-byte 64) fixed hsize hmax))
-    (cond ((or (/= (logand size #x1FFFFF) 0) (>= size hmax)) rc-invalid-size)
+    (cond ((or (/= (logand size (1- +heap-unit+)) 0) (>= size hmax)) rc-invalid-size)
           ((or (> fixed hsize) (> size (- hsize fixed))) rc-out-of-memory)
           (t (let ((r (vm-heap-set size)))
                (declare (type (unsigned-byte 32) r))
