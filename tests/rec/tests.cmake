@@ -421,6 +421,16 @@ if(XSPE_MACHINE STREQUAL "dreamcast" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_6
     set_tests_properties(lower_rec_sh4_dreamcast PROPERTIES ${xspe_rec_props})
     xspe_ctil_opts(TESTS lower_rec_sh4_dreamcast OPTS --workers ${xspe_rec_workers})
 endif()
+# The GameCube's Gekko recompiled onto x86-64 (src/rec/ppc.lisp, gc.lisp) against its interpreter on the machine itself
+# (src/sys/gc), in a GameCube build on an x86-64 machine: programs drawn from the description, with the VI's and the
+# decrementer's interrupts, system calls, BATs switched and stores into their own code (gcdiff.lisp)
+if(XSPE_MACHINE STREQUAL "gc" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    xspe_lower_test(rec_ppu_gc ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP}
+        ${XSPE_GC} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_REC}
+        ${CMAKE_CURRENT_LIST_DIR}/gcdiff.lisp)
+    set_tests_properties(lower_rec_ppu_gc PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS lower_rec_ppu_gc OPTS --workers ${xspe_rec_workers})
+endif()
 # The PSP's Allegrex recompiled onto x86-64 (src/rec/mips.lisp, psp.lisp, mipsx86m.lisp) against its interpreter on
 # the PSP machine itself (src/sys/psp), in a PSP build on an x86-64 machine: random programs run by the machine's
 # CPU-STEPS with the recompiler off and on end in the same state (alxdiff.lisp; the build alxpsp.lisp describes)
