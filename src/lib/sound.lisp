@@ -6,10 +6,9 @@
 ;;;;
 ;;;;   (define-machine-sound PREFIX
 ;;;;     (:clock HZ)                   ; what ADVANCE counts. (:clock HZ (COND HZ2)): HZ2 while COND holds (a region's crystal).
-;;;;                                   ; (:clock :line): it counts lines, and the chips are clocked :per line
 ;;;;     (:chips (NAME CHIP KEY...) ...)
 ;;;;     (:frames RATE [:at NAME])     ; RATE frames a second for the host, 48000. :at NAME: they are taken at that chip's steps,
-;;;;                                   ; else at the machine's clock. (:frames :step :at NAME): each step of it is a frame
+;;;;                                   ; else at the machine's clock
 ;;;;     (:mix [:saturate] SOURCE...)  ; NAME, or (NAME :shift N) for its level times 2^N, floored; without it: every chip,
 ;;;;                                   ; with it each of them once. :saturate, also alone, keeps the sum to 16 bits
 ;;;;     (:full LEVEL [BIAS])          ; the level that is 1.0 for the host, and what is added after the division (0.0)
@@ -22,7 +21,6 @@
 ;;;;   :hz HZ          its input has a crystal of its own, a number or a constant form. A step that is a whole number of the
 ;;;;                   machine's clocks is counted, another is the fraction, in whole Hz
 ;;;;   :every N        a step every N of the machine's clocks, where the emulated board departs from HZ
-;;;;   :per N          N steps for each of the machine's clocks (a line)
 ;;;;   :with :frame    a step before each frame, where nobody has said what clocks it
 ;;;;
 ;;;; and there are two sources without a chip: (NAME :level FORM), a bit or a DAC that a register holds, and (NAME :voice VOICE),
@@ -132,9 +130,7 @@
         (error "~A: ~S is no clause of it" who c))
       (when (/= 1 (count (first c) clauses :key #'first)) (error "~A: ~S is there twice" who (first c)))
       (unless (case (first c)
-                (:clock (if (eq (second c) :line)
-                            (null (cddr c))
-                            (every (lambda (h) (and (consp h) (= (length h) 2))) (cddr c))))
+                (:clock (every (lambda (h) (and (consp h) (= (length h) 2))) (cddr c)))
                 (:full (and (<= (length c) 3) (every #'numberp (cddr c))))
                 (:tick (and (= (length c) 2) (second c) (symbolp (second c))))
                 (t (rest c)))
@@ -144,14 +140,13 @@
            (whole-of (entry key) (let ((n (getf (cddr entry) key))) (when n (sound-count (format nil "~A, ~A" who (first entry)) n))))
            (name (fmt &rest args) (intern (string-upcase (apply #'format nil fmt args)) *package*)))
       (let* ((clock (needed :clock))
-             (line (eq (first clock) :line))
-             (hzs (unless line (cons (sound-number who (first clock))
-                                     (mapcar (lambda (c) (sound-number who (second c))) (rest clock)))))
+             (hzs (cons (sound-number who (first clock))
+                        (mapcar (lambda (c) (sound-number who (second c))) (rest clock))))
              (conds (mapcar #'first (rest clock)))
-             (hz (unless line (sound-choice hzs conds)))
+             (hz (sound-choice hzs conds))
              (frames (needed :frames))
              (at (getf (rest frames) :at))
-             (rate (unless (eq (first frames) :step) (sound-number who (first frames))))
+             (rate (sound-number who (first frames)))
              (full (float (sound-number who (first (needed :full))) 1.0))
              (bias (or (second (needed :full)) 0.0))
              (phase (name "*SOUND-PHASE*")) (on (name "*AUDIO-ON*"))
@@ -159,7 +154,6 @@
              (advance (name "~A-ADVANCE" prefix)) (frame (name "~A-FRAME" prefix)))
         (sound-words who '(:at) (rest frames))
         (when (and at (not (assoc at (needed :chips)))) (error "~A: frames at ~S, which is no chip of it" who at))
-        (unless (or at (and rate (not line))) (error "~A: frames need a rate and a clock in Hz, or :at a chip" who))
         (dolist (entry (needed :chips))
           (when (/= 1 (count (first entry) (needed :chips) :key #'first))
             (error "~A: two chips are named ~S" who (first entry)))
@@ -174,9 +168,9 @@
                       (push (list (first entry) level) sources)
                       (setq withs (append withs (voice-sound (third entry) level))))))
               (let* ((props (cddr entry)) (c (sound-chip (second entry))) (step (getf c :step)) (paces (eq (first entry) at))
-                     (every-n (whole-of entry :every)) (div (or (whole-of entry :div) 1)) (per (whole-of entry :per))
+                     (every-n (whole-of entry :every)) (div (or (whole-of entry :div) 1))
                      (var (name "*~A-CLOCKS*" (first entry))) (run nil))
-                (sound-words (format nil "~A, ~A" who (first entry)) '(:hz :div :every :per :with) props)
+                (sound-words (format nil "~A, ~A" who (first entry)) '(:hz :div :every :with) props)
                 (when (> (length props) 2) (error "~A: ~S has more than one clock" who (first entry)))
                 (push (cons (first entry) (getf c :out)) sources)
                 (when (getf c :reset) (push (getf c :reset) resets))
@@ -187,10 +181,6 @@
                    (when (or paces at)
                      (error "~A: ~S goes :with :frame, where the frames have a clock of their own" who (first entry)))
                    (setq withs (append withs (list step))))
-                  (per
-                   (when (and paces rate) (error "~A: ~D frames at steps of no known rate" who rate))
-                   (setq run `((dotimes (i (* clocks ,per)) ,step ,@(when paces `((,frame)))))))
-                  (line (error "~A: ~S is to be clocked :per line" who (first entry)))
                   (t
                    ;; a step is every P/Q of the machine's clocks
                    (let* ((q (if (getf props :hz) (sound-number who (getf props :hz)) 1))
@@ -198,9 +188,8 @@
                           (wholes (mapcar (lambda (h p) (floor (+ (* 2 h q) p) (* 2 p))) hzs ps))
                           (whole (sound-choice wholes conds))
                           (body (cons step (when paces
-                                             (if rate
-                                                 (progn (push `(,phase u64) state) (sound-due phase rate whole `((,frame))))
-                                                 `((,frame)))))))
+                                             (push `(,phase u64) state)
+                                             (sound-due phase rate whole `((,frame)))))))
                      (when (member 0 wholes) (error "~A: ~S would step less than once in two seconds" who (first entry)))
                      (cond ((every (lambda (p) (= p q)) ps) (setq run `((dotimes (i clocks) ,@body))))
                            ((every (lambda (p) (= (mod p q) 0)) ps)

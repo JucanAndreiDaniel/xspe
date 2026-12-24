@@ -64,10 +64,10 @@
   DEFINE-MACHINE-SOUND M: :FULL is missing
 (define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100 :at b) (:full 1))
   DEFINE-MACHINE-SOUND M: frames at B, which is no chip of it
-(define-machine-sound m (:clock :line) (:chips (a beep :per 3)) (:frames 100) (:full 1))
-  DEFINE-MACHINE-SOUND M: frames need a rate and a clock in Hz, or :at a chip
-(define-machine-sound m (:clock :line) (:chips (a beep)) (:frames :step :at a) (:full 1))
-  DEFINE-MACHINE-SOUND M: A is to be clocked :per line
+(define-machine-sound m (:clock :line) (:chips (a beep)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: :LINE is no positive number known here
+(define-machine-sound m (:clock 1000) (:chips (a beep :per 3)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A has no word :PER (:HZ :DIV :EVERY :WITH)
 (define-machine-sound m (:clock 1000) (:chips (a beep :hz 3 :div 2)) (:frames 100) (:full 1))
   DEFINE-MACHINE-SOUND M: A has more than one clock
 (define-machine-sound m (:clock 1000) (:chips (a beep :with :line)) (:frames 100) (:full 1))
