@@ -18,20 +18,22 @@ KINDS = (1, 1, 1, 1, 0, 7, 0x60000001, 0x60000002)
 FLAGS = (5, 6, 0x00400004, 0x00600006, 0x06600006, 4, 0, 0)
 
 
-def elf(kinds=KINDS, machine=21, entry=0x10000000, least=0x400):
+def elf(kinds=KINDS, machine=21, entry=0x10000000, least=0x400, bss=0):
     """a program of the headers KINDS: code, data, the constants with the entry's descriptor, data, the empty segment as
-    the linker leaves it, the thread-local image, the two parameters; LEAST bytes of the constants are in the file"""
+    the linker leaves it, the thread-local image, the two parameters; LEAST bytes of the constants are in the file; BSS
+    extra zero-filled bytes are added to the last data segment"""
     code = struct.pack('>II', 0x38600000, 0x4E800020)       # li r3,0; blr
     params = struct.pack('>IIIIiIII', 0x20, 0x13BCC5F6, 0x9000, 0x192001, 1001, 0x100000, 0x100000, 0)
     prx = struct.pack('>IIIIIIIIHHI', 0x28, 0x1B434CEC, 2, 0, 0, 0, 0, 0, 0x101, 0, 0)
-    place = {1: iter(((0, 0x10000, 0x800), (0x1000, 0x20000, 0x400), (0x2000, 0x10000000, least),
-                      (0x3000, 0x10010000, 0x400))), 0: iter(((0, 0, 0),)), 7: iter(((0x1400, 0x20400, 0),)),
-             0x60000001: iter(((0x320, 0x10320, 0x20),)), 0x60000002: iter(((0x340, 0x10340, 0x28),))}
+    place = {1: iter(((0, 0x10000, 0x800, 0x800), (0x1000, 0x20000, 0x400, 0x400),
+                      (0x2000, 0x10000000, least, least), (0x3000, 0x10010000, 0x400, 0x400 + bss))),
+             0: iter(((0, 0, 0, 0),)), 7: iter(((0x1400, 0x20400, 0, 8),)),
+             0x60000001: iter(((0x320, 0x10320, 0x20, 0x20),)), 0x60000002: iter(((0x340, 0x10340, 0x28, 0x28),))}
     heads = b''
     for k in kinds:
-        off, at, size = next(place[k])
-        heads += struct.pack('>IIQQQQQQ', k, FLAGS[KINDS.index(k)] if k != 1 else 5, off, at, at, size,
-                             8 if k == 7 else size, 8 if k in (7, 0) else 0x10000)
+        off, at, fsize, msize = next(place[k])
+        heads += struct.pack('>IIQQQQQQ', k, FLAGS[KINDS.index(k)] if k != 1 else 5, off, at, at, fsize,
+                             msize, 8 if k in (7, 0) else 0x10000)
     head = b'\x7fELF\x02\x02\x01' + bytes(9)
     head += struct.pack('>HHIQQQIHHHHHH', 2, machine, 1, entry, 0x40, 0, 2, 0x40, 56, len(kinds), 0x40, 0, 0)
     text = (head + heads).ljust(0x300, b'\0') + code
@@ -61,6 +63,18 @@ def main(pack, out):
             bad.append(what)
 
     pkg = ('pkg', '--id', 'XSPE00001', '--title', 'A test')
+    src_chk = os.path.join(out, 'check.elf')
+    with open(src_chk, 'wb') as f:
+        f.write(elf())
+    rc_chk = subprocess.run([sys.executable, pack, 'check', src_chk], capture_output=True, text=True)
+    check(rc_chk.returncode == 0 and 'of 213 MiB' in rc_chk.stdout,
+          f'check: status {rc_chk.returncode}, out "{rc_chk.stdout.strip()}", err "{rc_chk.stderr.strip()}"')
+    src_big = os.path.join(out, 'toobig.elf')
+    with open(src_big, 'wb') as f:
+        f.write(elf(bss=214 << 20))
+    rc_big = subprocess.run([sys.executable, pack, 'check', src_big], capture_output=True, text=True)
+    check(rc_big.returncode == 1 and '80010004' in rc_big.stderr and 'past the 213 MiB' in rc_big.stderr,
+          f'check toobig: status {rc_big.returncode}, err "{rc_big.stderr.strip()}"')
     rc, err, s = run('self', elf(), 'self')
     check(rc == 0, f'self: {err}')
     if rc == 0:
@@ -90,6 +104,8 @@ def main(pack, out):
             ('five', elf(kinds=(1, 1, 1) + KINDS[6:]), ('self',), 'table at 0x1f0 of the SELF, and 0x200 is the least'),
             ('five', elf(kinds=(1, 1, 1) + KINDS[6:]), pkg, '5 program headers'),
             ('small', elf(least=0x3FF), ('self',), 'at 0x10000000 has 0x3ff bytes in the file, and 0x400 is the least'),
+            ('toobig', elf(bss=214 << 20), ('self',), 'past the 213 MiB LV2 gives a program (80010004 CELL_ENOMEM)'),
+            ('toobigpkg', elf(bss=214 << 20), pkg, 'past the 213 MiB LV2 gives a program (80010004 CELL_ENOMEM)'),
             ('noentry', elf(entry=0x20000000), ('self',), 'the entry 0x20000000'),
             ('badid', elf(), ('pkg', '--id', 'xspe1', '--title', 'A test'), '--id xspe1'),
             ('longtitle', elf(), ('pkg', '--id', 'XSPE00001', '--title', 'x' * 128), 'room for 128'),

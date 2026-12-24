@@ -6,8 +6,8 @@
   lv2pack.py self PROGRAM.elf OUT.self
   lv2pack.py pkg --id XSPE00001 --title TITLE [--icon ICON0.PNG] [--file NAME=PATH]... PROGRAM.elf OUT.pkg
 
-check: says nothing of a program that a console takes, and why not of another; self and pkg refuse the same ones.
-self: a debug SELF, the ELF in the clear behind a header that says so (revision bit 0x8000). It is not signed and
+check: says the loaded segments' memory of a program that a console takes, and why not of another; self and pkg refuse
+the same ones. self: a debug SELF, the ELF in the clear behind a header that says so (revision bit 0x8000). It is not signed and
 needs no key; there is none here. pkg: the package that installs the program on the home menu as TITLE, its folder
 /dev_hdd0/game/ID, with PARAM.SFO, the icon and each --file as USRDIR/NAME. Its EBOOT.BIN is a debug SELF of the kind
 packages hold (NPDRM, free). The same input gives the same bytes: no date and nothing random is in them.
@@ -34,6 +34,11 @@ NPD_FREE = 3
 # six of them or more. One went off as it loaded a program of five. And it reads 0x400 bytes of a segment, whatever its
 # size (modules_patching).
 SEGMENTS_AT_LEAST, SEGMENTS_AT_ALSO, SEGMENT_LEAST = 0x200, 0x130, 0x400
+# GameOS maps each PT_LOAD segment in 64 KiB pages out of a program's ~213 MiB user memory budget (0x0D500000 in
+# src/sys/ps3/space.lisp); a program whose segments exceed it is refused before its first instruction with 80010004
+# (CELL_ENOMEM, #4709).
+PAGE_SIZE = 0x10000
+MAX_MEM = 213 << 20
 # the first digest of a SELF's file digest header, the same for every program ([PSL1GHT] tools/fself)
 DIGEST_CONSTANT = bytes.fromhex('627cb1808ab938e32c8c091708726a579e2586e4')
 
@@ -55,7 +60,20 @@ def segments_at(count):
     return align(0x90 + 0x40 + 56 * count, 16)
 
 
-def program(elf):
+def segment_memory(heads):
+    """(code_bytes, data_bytes) of all non-empty PT_LOAD segments, rounded up to 64 KiB LV2 pages"""
+    code = data = 0
+    for t, flags, _, vaddr, _, _, memsz, _ in heads:
+        if t == PT_LOAD and memsz:
+            span = align((vaddr & (PAGE_SIZE - 1)) + memsz, PAGE_SIZE)
+            if flags & 1:
+                code += span
+            else:
+                data += span
+    return code, data
+
+
+def program(elf, max_mem=MAX_MEM):
     """ELF checked to be a program LV2 loads -> its bytes with the header a PS3's program has, its program headers"""
     if elf[:6] != b'\x7fELF\x02\x02' or len(elf) < 0x40:
         raise Refused('no 64-bit big-endian ELF')
@@ -83,6 +101,13 @@ def program(elf):
                       'is the least: under it PS3HEN leaves its patches in LV2 while the program loads')
     if not any(h[0] == PT_LOAD and h[3] <= entry <= h[3] + h[5] - 8 for h in heads):
         raise Refused(f'the entry {entry:#x} is no descriptor in a loaded segment')
+    code, data = segment_memory(heads)
+    total = code + data
+    if total > max_mem:
+        mib = 1 << 20
+        raise Refused(
+            f'loaded segments want {total / mib:.1f} MiB ({code / mib:.1f} code, {data / mib:.1f} data), '
+            f'past the {max_mem // mib} MiB LV2 gives a program (80010004 CELL_ENOMEM)')
     out = bytearray(elf)
     out[7] = 0x66                                   # the OS/ABI: LV2
     struct.pack_into('>I', out, 0x30, 1)            # the entry is a descriptor, whatever ABI is behind it
@@ -215,7 +240,11 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         if a.what == 'check':
-            program(read(a.elf))
+            _, heads = program(read(a.elf))
+            code, data = segment_memory(heads)
+            mib = 1 << 20
+            print(f'lv2pack.py: {a.elf}: {(code + data) / mib:.1f} MiB '
+                  f'({code / mib:.1f} code, {data / mib:.1f} data) of {MAX_MEM // mib} MiB')
             return 0
         if a.what == 'self':
             out = debug_self(read(a.elf))
