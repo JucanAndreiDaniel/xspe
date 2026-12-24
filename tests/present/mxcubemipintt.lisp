@@ -102,4 +102,25 @@
                             (logior (ash 2 16) (ash 1 32) (ash 2 34))))
            (s (spv-stats (isel::mxspv-words isa.nvsass::*mx-xl*) n)))
       (format t "spv int fs tex+rt: ok ~D v4u ~D out-i ~D img-u ~D img-i ~D bitcasts ~D~%"
-              (if (> n 0) 1 0) (nth 0 s) (nth 4 s) (nth 5 s) (nth 6 s) (nth 7 s)))))
+              (if (> n 0) 1 0) (nth 0 s) (nth 4 s) (nth 5 s) (nth 6 s) (nth 7 s)))
+    ;; A fetch that names a sample, of unit 0 UINT, through the build's own translator with the last program's interface:
+    ;; the presenter's images have one sample, so no image type says MS and the fetch reads level 0 (isel_spvms has the rest)
+    (let* ((x isa.nvsass::*mx-xl*) (key (ash 1 32)) (n 0) (images 0) (ms 0) (sample 0) (lod 0)
+           (prog (isa.nvsass::sm53-program '((isa.nvsass::tld :rd 0 :ra 4 :rb 6 :ttype 1 :ms 1 :mask 15 :offset 0)
+                                             (isa.nvsass::exit)))))
+      (loop for w across prog for i from 0 do (setf (aref (isel::mxspv-code x) i) w))
+      (setf (aref (isel::mxspv-part-end x) 0) (length prog)
+            n (isel::mxspv-translate-parts x 0))
+      (when (/= n 0)
+        (setq n (present:present-spv-adapt-interface (isel::mxspv-sh x) (gfx-code shade-stage fragment) key
+                                                     (isel::mxspv-unit-base x) (isel::mxspv-unit-count x)
+                                                     (isel::mxspv-words x) n)))
+      (loop with words = (isel::mxspv-words x) and at = 5 while (< at n)
+            for op = (logand (aref words at) #xFFFF)
+            do (when (= op (isa.spirv::spv-opcode OpTypeImage))
+                 (incf images) (incf ms (aref words (+ at 6))))
+               (when (= op (isa.spirv::spv-opcode OpImageFetch))
+                 (case (aref words (+ at 5)) (2 (incf lod)) (#x40 (incf sample))))
+               (incf at (ash (aref words at) -16)))
+      (format t "spv fetch of a sample: ok ~D images ~D with MS ~D, fetches by Lod ~D by Sample ~D~%"
+              (if (> n 0) 1 0) images ms lod sample))))

@@ -1,0 +1,37 @@
+tlds-2dms-float-samples: MS 1, fetch Sample
+tlds-2dms-uint-samples: MS 1, fetch Sample
+tlds-2dms-sint-samples: MS 1, fetch Sample
+tld-2dms-float-samples: MS 1, fetch Sample
+tld-2dms-uint-samples: MS 1, fetch Sample
+tld-2dms-sint-samples: MS 1, fetch Sample
+tld-2dms-offset-float-samples: MS 1, fetch Sample
+tld-2dms-offset-uint-samples: MS 1, fetch Sample
+tld-2dms-offset-sint-samples: MS 1, fetch Sample
+tld-2dms-array-float-samples: MS 1, fetch Sample
+tld-2dms-array-uint-samples: MS 1, fetch Sample
+tld-2dms-array-sint-samples: MS 1, fetch Sample
+tld-2d-and-2dms-float-samples: MS 0 1, fetch Lod Sample
+tld-2d-and-2dms-uint-samples: MS 0 1, fetch Lod Sample
+tld-2d-and-2dms-sint-samples: MS 0 1, fetch Lod Sample
+txq-of-2dms-float-samples: MS 1 1, fetch Sample
+txq-of-2dms-uint-samples: MS 1 1, fetch Sample
+txq-of-2dms-sint-samples: MS 1 1, fetch Sample
+tlds-2dms-float-one: MS 0, fetch Lod
+tlds-2dms-uint-one: MS 0, fetch Lod
+tlds-2dms-sint-one: MS 0, fetch Lod
+tld-2dms-float-one: MS 0, fetch Lod
+tld-2dms-uint-one: MS 0, fetch Lod
+tld-2dms-sint-one: MS 0, fetch Lod
+tld-2dms-offset-float-one: MS 0, fetch Lod
+tld-2dms-offset-uint-one: MS 0, fetch Lod
+tld-2dms-offset-sint-one: MS 0, fetch Lod
+tld-2dms-array-float-one: MS 0, fetch Lod
+tld-2dms-array-uint-one: MS 0, fetch Lod
+tld-2dms-array-sint-one: MS 0, fetch Lod
+tld-2d-and-2dms-float-one: MS 0 0, fetch Lod Lod
+tld-2d-and-2dms-uint-one: MS 0 0, fetch Lod Lod
+tld-2d-and-2dms-sint-one: MS 0 0, fetch Lod Lod
+txq-of-2dms-float-one: MS 0 0, fetch Lod
+txq-of-2dms-uint-one: MS 0 0, fetch Lod
+txq-of-2dms-sint-one: MS 0 0, fetch Lod
+[exit 0]

@@ -1466,6 +1466,15 @@ xspe_ctil_opts(TESTS isel_sm53spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_sm53spv_f64 ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53spvf64.lisp)
 xspe_eval_test(isel_spvxl_modes ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvxlmodes.lisp)
+# the fetch of one sample (TLDS, TLD) through that translator and the presenter's rewrite for integer textures
+# (src/present/spvadapt.lisp): each module's image type and its fetch agree on MS, and spirv-val takes each
+set(spvms_lisp ${sm53spv_lisp} ${grvspv_xl_lisp} ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/package.lisp ${PROJECT_SOURCE_DIR}/src/present/spvadapt.lisp)
+xspe_eval_test(isel_spvms ${spvms_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvms.lisp)
+add_test(NAME isel_spvms_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} ${XSPE_CC_ARG} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_spvms_val.rsp -DVAL=${XSPE_SPIRV_VAL}
+        -DSPV_ENV=vulkan1.2 "-DINPUT=${spvms_lisp};${CMAKE_CURRENT_LIST_DIR}/spvms.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spvms -P ${CMAKE_CURRENT_LIST_DIR}/usseval.cmake)
 # the generated run-time translator (src/isel/grvxl.lisp -> core:grv -> src/isel/grvspv.lisp) on SM53 (sm53xl.lisp):
 # straight code, branches that diverge, loops, BRX, calls and dynamic CRS; lowered to C, its modules'
 # hashes and each reason it refuses (sm53low.lisp); its modules valid for Vulkan 1.2 (spirv-val); and on the

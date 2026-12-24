@@ -61,5 +61,6 @@
   (unless (find-package :sm86vk)
     `(progn
        (declaim (type isel::mxspv-xl *mx-xl*))
-       (defvar *mx-xl* (isel::make-mxspv-xl)))))
+       ;; src/present makes every texture's image with one sample
+       (defvar *mx-xl* (isel::make-mxspv-xl :ms-images 0)))))
 (mx-define-sm53-xl)

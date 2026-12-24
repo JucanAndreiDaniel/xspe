@@ -50,12 +50,12 @@
    :type (simple-array (unsigned-byte 32) (20)))
   (unit-vt (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (20)))
-  (cache-img (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (cache-si (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (cache-pt (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16))))
+  (cache-img (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (cache-si (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (cache-pt (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32))))
 
 (declaim (type spv-adapt-state *spv-adapt-state*))
 (defvar *spv-adapt-state* (make-spv-adapt-state))
@@ -87,7 +87,7 @@
     (dotimes (u 20)
       (setf (aref (spa-unit-var st) u) 0 (aref (spa-unit-img st) u) 0
             (aref (spa-unit-si st) u) 0 (aref (spa-unit-pt st) u) 0 (aref (spa-unit-vt st) u) 0))
-    (dotimes (k 16)
+    (dotimes (k 32)
       (setf (aref (spa-cache-img st) k) 0 (aref (spa-cache-si st) k) 0 (aref (spa-cache-pt st) k) 0))
     (when (= stage (gfx-code shade-stage vertex))
       (dotimes (s 32)
@@ -212,8 +212,9 @@
             (let* ((nk (aref (spa-unit-vt st) u))
                    (dim (aref (sif-sampler-dim f) u))
                    (arrayed (if (logtest (aref (sif-sampler-flags f) u) +shade-sample-array+) 1 0))
-                   (ck (+ (* (- nk 1) 8) (* arrayed 4) (min dim 3))))
-              (declare (type (unsigned-byte 32) nk dim arrayed ck))
+                   (ms (if (logtest (aref (sif-sampler-flags f) u) 8) 1 0)) ; a fetch names its Sample: MS stays 1
+                   (ck (+ (* ms 16) (* (- nk 1) 8) (* arrayed 4) (min dim 3))))
+              (declare (type (unsigned-byte 32) nk dim arrayed ms ck))
               (when (= (aref (spa-cache-img st) ck) 0)
                 (when (> (+ tn 16) 16384) (return-from present-spv-adapt-interface 0))
                 (let ((elem (if (= nk 1) (isa.spirv::sps-t-u32 sh) (isa.spirv::sps-t-i32 sh)))
@@ -226,7 +227,7 @@
                   (declare (type (unsigned-byte 32) elem spv-dim ity sty pty))
                   (setf (aref tbuf tn) (logior (ash 9 16) (isa.spirv::spv-opcode OpTypeImage))
                         (aref tbuf (+ tn 1)) ity (aref tbuf (+ tn 2)) elem (aref tbuf (+ tn 3)) spv-dim
-                        (aref tbuf (+ tn 4)) 0 (aref tbuf (+ tn 5)) arrayed (aref tbuf (+ tn 6)) 0
+                        (aref tbuf (+ tn 4)) 0 (aref tbuf (+ tn 5)) arrayed (aref tbuf (+ tn 6)) ms
                         (aref tbuf (+ tn 7)) 1 (aref tbuf (+ tn 8)) (isa.spirv::spv-enum ImageFormat Unknown)
                         (aref tbuf (+ tn 9)) (logior (ash 3 16) (isa.spirv::spv-opcode OpTypeSampledImage))
                         (aref tbuf (+ tn 10)) sty (aref tbuf (+ tn 11)) ity

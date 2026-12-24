@@ -542,6 +542,8 @@
                      (gfx-ref gfx texture u samples) ms)
                (when (and (= nz 1) (= buf 1) (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d-buffer)))
                  (setf (gfx-ref gfx texture u kind) (gfx-code texture-kind buffer))))))))
+    (when (and (= ok 1) (> ms 1) (dev.gpu.nvgpu:mx-say-once 29))
+      (lib:say 0 "maxwell: a texture of " (udec ms) " samples is kept with 1, so a fetch reads the same texel for each of them"))
     (if (= ok 1)
         (let ((pre-kind (gfx-ref gfx texture u kind)))
           (declare (type (unsigned-byte 8) pre-kind))

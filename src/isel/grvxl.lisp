@@ -957,6 +957,9 @@
                      ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count (if spv-p 16 20))
                      (flush-missing 0 :type u1)
                      (harness 0 :type u1) (dry 0 :type u1) (any-dynamic 0 :type u1) (guard-node 0 :type u32)
+                     ;; 0: the presenter makes its images with one sample whatever the texture's header says; a fetch that names a
+                     ;; sample is then a fetch at level 0 (a module may declare MS only for an image that has samples)
+                     (ms-images ,(if spv-p 1 0) :type u1)
                      ,(gpuxl-arr-slot 'gpr-used :u8 gcount) ,(gpuxl-arr-slot 'gpr-wr :u8 gcount)
                      ,(gpuxl-arr-slot 'uf-used :u8 (max uf-count 1)) ,(gpuxl-arr-slot 'uf-wr :u8 (max uf-count 1))
                      ,(gpuxl-arr-slot 'slot-used :u8 (max nslots 1)) ,(gpuxl-arr-slot 'slot-wr :u8 (max nslots 1))
@@ -1336,6 +1339,9 @@
                    (defun ,(s "TEX") (x what dim mode flags comp u a b c d e a6 a7 a8 a9)
                      "Emit or reuse component COMP of core:grv sample node WHAT on 1-based unit U -> encoded ref."
                      (declare (type ,(s "XL") x) (type u32 what dim mode flags comp u a b c d e a6 a7 a8 a9))
+                     (when (and (= what 1) (logtest flags 8) (= (,(s "MS-IMAGES") x) 0))
+                       (setq flags (logand flags (lognot 8)))
+                       (when (= (,(s "DRY") x) 0) (setq d (grv "const" :imm 0))))
                      (when (= (,(s "DRY") x) 1)
                        (return-from ,(s "TEX") (,(s "TEX-NOTE") x what dim mode flags u)))
                      (when (or (= u 0) (> u 20))
