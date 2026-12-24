@@ -40,7 +40,7 @@
   "the running transfer's next byte"
   (let ((a (+ *dma-src* *dma-pos*)))
     (declare (type u16 a))
-    (setq *dma-byte* (dma-source-read (if (>= a #xE000) (- a #x2000) a)))
+    (setq *dma-byte* (gb-raw-read8 (if (>= a #xE000) (- a #x2000) a)))
     (mem-write 8 (+ +oam+ *dma-pos*) *dma-byte*)
     (setq *dma-pos* (+ *dma-pos* 1)))
   nil)
@@ -56,10 +56,3 @@
       (setq *dma-active* 1 *dma-pos* 0 *dma-src* *dma-next*)
       (dma-copy)))
   nil)
-
-(defun dma-bus-p (a)
-  "address A is on the bus the running transfer reads: the video bus for a source in VRAM, else the external one"
-  (declare (type u16 a))
-  (if (and (>= *dma-src* #x8000) (< *dma-src* #xA000))
-      (and (>= a #x8000) (< a #xA000))
-      (or (< a #x8000) (and (>= a #xA000) (< a #xFE00)))))

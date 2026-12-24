@@ -12,6 +12,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_GB_MODEL}
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
+    ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/cart.lisp
     ${CMAKE_CURRENT_LIST_DIR}/timer.lisp
     ${CMAKE_CURRENT_LIST_DIR}/joypad.lisp

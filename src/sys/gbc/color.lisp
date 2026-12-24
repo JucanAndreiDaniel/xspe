@@ -1,6 +1,5 @@
 ;;;; color.lisp - the Game Boy Color on the Game Boy's area: its speed switch, banks, palette registers, HDMA.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PANDOCS "CGB Registers", "Palettes", "VRAM Banks", "VRAM Tile Data", "LCDC.0", "Object Attributes",
 ;;;; "Drawing priority", "HDMA", "CPU speed switch"]. Loaded after src/sys/gb's files, this file defines again the
@@ -30,27 +29,65 @@
 ;;;; The screen holds RGB555 colours (present.lisp converts each 5-bit component as (c << 3) | (c >> 2)).
 (in-package :sys.gb)
 
-(declaim (type u8 *key1* *bcps* *ocps* *hdma-src-hi* *hdma-src-lo* *hdma-dst-hi* *hdma-dst-lo*
-               *hdma-left* *hdma-on* *ff72* *ff73* *ff74* *ff75*))
-(defparameter *key1* 0)                 ; bit 0: the speed switch asked for
-(defparameter *bcps* 0)
-(defparameter *ocps* 0)
-(defparameter *hdma-src-hi* 0)
-(defparameter *hdma-src-lo* 0)
-(defparameter *hdma-dst-hi* 0)
-(defparameter *hdma-dst-lo* 0)
-(defparameter *hdma-left* 0)            ; HBlank DMA: the blocks left less 1
+(declaim (type u8 *hdma-left* *hdma-on*))
+(defparameter *hdma-left* 0)            ; HBlank DMA: the blocks left less 1; 0 until power on sets #x7F
 (defparameter *hdma-on* 0)              ; 1: an HBlank DMA runs
-(defparameter *ff72* 0)                 ; $FF72-$FF75: registers that only keep what is written
-(defparameter *ff73* 0)
-(defparameter *ff74* 0)
-(defparameter *ff75* 0)
+
+;;; ---- the registers ------------------------------------------------------------------------------------
+;; Offsets in the $FF00 page. Most are the Color's alone: in the Game Boy's mode nothing is there.
+
+(defun cgb-pal-put (pal index v)
+  "V into palette memory PAL at INDEX (BCPS or OCPS), which mode 3 loses -> the index after it"
+  (declare (type (simple-array u8 (64)) pal) (type u8 index v))
+  (unless (vram-blocked-p) (setf (aref pal (logand index 63)) v))
+  (if (logbitp 7 index) (logior #x80 (logand (+ index 1) 63)) index))
+
+(defdevice cgb :size #x100 :width 8 :rest #xFF)
+;; bit 7 the speed (*DOUBLE*)
+(defdevreg cgb key1 #x4D :var *key1* :reset 0 :keep #x01 :when (= *cgb* 1)
+  :read (logior (ash *double* 7) #x7E (logand *key1* 1)))
+(defdevreg cgb vbk #x4F :place *vbk* :keep #x01 :ones #xFE :when (= *cgb* 1))
+(defdevreg cgb hdma1 #x51 :var *hdma-src-hi* :reset 0 :access :wo :when (= *cgb* 1))
+(defdevreg cgb hdma2 #x52 :var *hdma-src-lo* :reset 0 :keep #xF0 :access :wo :when (= *cgb* 1))
+(defdevreg cgb hdma3 #x53 :var *hdma-dst-hi* :reset 0 :keep #x1F :access :wo :when (= *cgb* 1))
+(defdevreg cgb hdma4 #x54 :var *hdma-dst-lo* :reset 0 :keep #xF0 :access :wo :when (= *cgb* 1))
+(defdevreg cgb hdma5 #x55 :keep 0 :when (= *cgb* 1)
+  :read (logior (if (= *hdma-on* 1) 0 #x80) (logand *hdma-left* #x7F))
+  :write ((hdma-write v)))
+(defdevreg cgb bcps #x68 :var *bcps* :reset 0 :keep #xBF :ones #x40 :when (= *cgb* 1))
+(defdevreg cgb bcpd #x69 :keep 0 :when (= *cgb* 1)
+  :read (if (vram-blocked-p) #xFF (aref *bg-pal* (logand *bcps* 63)))
+  :write ((setq *bcps* (cgb-pal-put *bg-pal* *bcps* v))))
+(defdevreg cgb ocps #x6A :var *ocps* :reset 0 :keep #xBF :ones #x40 :when (= *cgb* 1))
+(defdevreg cgb ocpd #x6B :keep 0 :when (= *cgb* 1)
+  :read (if (vram-blocked-p) #xFF (aref *obj-pal* (logand *ocps* 63)))
+  :write ((setq *ocps* (cgb-pal-put *obj-pal* *ocps* v))))
+(defdevreg cgb opri #x6C :place *opri* :keep #x01 :ones #xFE :when (= *cgb* 1))
+;; 0 means bank 1
+(defdevreg cgb svbk #x70 :place *svbk* :keep #x07 :ones #xF8 :when (= *cgb* 1)
+  :write ((when (= *svbk* 0) (setq *svbk* 1))))
+;; $FF72-$FF75 only keep what is written; all but $FF74 in either mode
+(defdevreg cgb ff72 #x72 :var *ff72* :reset 0)
+(defdevreg cgb ff73 #x73 :var *ff73* :reset 0)
+(defdevreg cgb ff74 #x74 :var *ff74* :reset 0 :when (= *cgb* 1))
+(defdevreg cgb ff75 #x75 :var *ff75* :reset 0 :keep #x70 :ones #x8F)
+(define-device-access cgb)
+
+(defun io-read-more (a)
+  "the Color's registers ($FF4C-$FF7F); in the Game Boy's mode only those its hardware keeps"
+  (declare (type u16 a))
+  (cgb-read (logand a #xFF)))
+
+(defun io-write-more (a v)
+  (declare (type u16 a) (type u8 v))
+  (cgb-write (logand a #xFF) v)
+  nil)
 
 (defun color-power-on ()
   "the Color's registers at power on; in the Game Boy's mode the compatibility palettes (a choice: no boot ROM
    table of games)"
-  (setq *key1* 0 *bcps* 0 *ocps* 0 *opri* (if (= *cgb* 1) 0 1) *hdma-src-hi* 0 *hdma-src-lo* 0 *hdma-dst-hi* 0
-        *hdma-dst-lo* 0 *hdma-left* #x7F *hdma-on* 0 *ff72* 0 *ff73* 0 *ff74* 0 *ff75* 0)
+  (cgb-registers-reset)
+  (setq *opri* (if (= *cgb* 1) 0 1) *hdma-left* #x7F *hdma-on* 0)
   (dotimes (i 64) (setf (aref *bg-pal* i) #xFF (aref *obj-pal* i) #xFF))
   (when (= *cgb* 0)
     (dotimes (p 3)
@@ -61,53 +98,6 @@
               (setf (aref *bg-pal* (* 2 k)) (logand c #xFF) (aref *bg-pal* (+ (* 2 k) 1)) (ash c -8))
               (setf (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k))) (logand c #xFF)
                     (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k) 1)) (ash c -8)))))))
-  nil)
-
-;;; ---- the registers ------------------------------------------------------------------------------------
-
-(defun io-read-more (a)
-  "the Color's registers ($FF4C-$FF7F); in the Game Boy's mode only those its hardware keeps"
-  (declare (type u16 a))
-  (cond ((= a #xFF4D) (if (= *cgb* 1) (logior (ash *double* 7) #x7E (logand *key1* 1)) #xFF))
-        ((= a #xFF4F) (if (= *cgb* 1) (logior #xFE *vbk*) #xFF))
-        ((= a #xFF55) (if (= *cgb* 1) (logior (if (= *hdma-on* 1) 0 #x80) (logand *hdma-left* #x7F)) #xFF))
-        ((= a #xFF68) (if (= *cgb* 1) (logior *bcps* #x40) #xFF))
-        ((= a #xFF69) (if (or (= *cgb* 0) (vram-blocked-p)) #xFF (aref *bg-pal* (logand *bcps* 63))))
-        ((= a #xFF6A) (if (= *cgb* 1) (logior *ocps* #x40) #xFF))
-        ((= a #xFF6B) (if (or (= *cgb* 0) (vram-blocked-p)) #xFF (aref *obj-pal* (logand *ocps* 63))))
-        ((= a #xFF6C) (if (= *cgb* 1) (logior #xFE *opri*) #xFF))
-        ((= a #xFF70) (if (= *cgb* 1) (logior #xF8 *svbk*) #xFF))
-        ((= a #xFF72) *ff72*)
-        ((= a #xFF73) *ff73*)
-        ((= a #xFF74) (if (= *cgb* 1) *ff74* #xFF))
-        ((= a #xFF75) (logior *ff75* #x8F))
-        (t #xFF)))
-
-(defun io-write-more (a v)
-  (declare (type u16 a) (type u8 v))
-  (cond ((= *cgb* 0)
-         (cond ((= a #xFF72) (setq *ff72* v)) ((= a #xFF73) (setq *ff73* v)) ((= a #xFF75) (setq *ff75* (logand v #x70)))
-               (t nil)))
-        ((= a #xFF4D) (setq *key1* (logand v 1)))
-        ((= a #xFF4F) (setq *vbk* (logand v 1)))
-        ((= a #xFF51) (setq *hdma-src-hi* v))
-        ((= a #xFF52) (setq *hdma-src-lo* (logand v #xF0)))
-        ((= a #xFF53) (setq *hdma-dst-hi* (logand v #x1F)))
-        ((= a #xFF54) (setq *hdma-dst-lo* (logand v #xF0)))
-        ((= a #xFF55) (hdma-write v))
-        ((= a #xFF68) (setq *bcps* (logand v #xBF)))
-        ((= a #xFF69) (unless (vram-blocked-p) (setf (aref *bg-pal* (logand *bcps* 63)) v))
-                      (when (logbitp 7 *bcps*) (setq *bcps* (logior #x80 (logand (+ *bcps* 1) 63)))))
-        ((= a #xFF6A) (setq *ocps* (logand v #xBF)))
-        ((= a #xFF6B) (unless (vram-blocked-p) (setf (aref *obj-pal* (logand *ocps* 63)) v))
-                      (when (logbitp 7 *ocps*) (setq *ocps* (logior #x80 (logand (+ *ocps* 1) 63)))))
-        ((= a #xFF6C) (setq *opri* (logand v 1)))
-        ((= a #xFF70) (setq *svbk* (max 1 (logand v 7))))
-        ((= a #xFF72) (setq *ff72* v))
-        ((= a #xFF73) (setq *ff73* v))
-        ((= a #xFF74) (setq *ff74* v))
-        ((= a #xFF75) (setq *ff75* (logand v #x70)))
-        (t nil))
   nil)
 
 ;;; ---- HDMA --------------------------------------------------------------------------------------------

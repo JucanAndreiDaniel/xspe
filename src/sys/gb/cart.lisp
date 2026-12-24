@@ -70,11 +70,6 @@
 (defparameter *cart-name* 0)            ; the image's file name (staging) and its length, for the save's name
 (defparameter *cart-name-len* 0)
 
-(defun rom-byte (o)
-  "the ROM's byte at offset O, wrapped to the image's size"
-  (declare (type u32 o))
-  (if (= *cart-rom-size* 0) #xFF (mem-read 8 (+ +cart-rom+ (mod o *cart-rom-size*)))))
-
 (defun rom-banks () (max 2 (floor *cart-rom-size* #x4000)))
 
 (defun bank-mask (n)
@@ -95,70 +90,74 @@
     (5 (bank-mask (logand *mbc-rom-bank* #x1FF)))
     (t 1)))
 
-(defun cart-ram-offset (a)
-  "the RAM's offset for bus address A ($A000-$BFFF), wrapped to its size"
-  (declare (type u16 a))
-  (let ((bank (case *cart-mbc*
-                (1 (if (= *mbc1-mode* 1) *mbc1-hi* 0))
-                ((3 5) *mbc-ram-bank*)
-                (t 0))))
-    (mod (+ (* bank #x2000) (logand a #x1FFF)) (max 1 *cart-ram-size*))))
+(defun cart-ram-bank ()
+  "the RAM bank $A000-$BFFF shows"
+  (case *cart-mbc*
+    (1 (if (= *mbc1-mode* 1) *mbc1-hi* 0))
+    ((3 5) *mbc-ram-bank*)
+    (t 0)))
 
-(defun cart-read (a)
-  "a read of the cartridge's space: ROM ($0000-$7FFF) or its RAM ($A000-$BFFF)"
-  (declare (type u16 a))
-  (cond ((< a #x4000) (rom-byte (+ (* (cart-bank0) #x4000) a)))
-        ((< a #x8000) (rom-byte (+ (* (cart-bankx) #x4000) (- a #x4000))))
-        ((= *ram-on* 0) #xFF)
-        ((= *cart-mbc* +mbc2+) (logior #xF0 (logand (mem-read 8 (+ +cart-ram+ (logand a #x1FF))) #x0F)))
-        ((and (= *cart-mbc* +mbc3+) (>= *mbc-ram-bank* 8))
-         (if (<= *mbc-ram-bank* #x0C) (aref *rtc-latched* (- *mbc-ram-bank* 8)) #xFF))
-        ((= *cart-ram-size* 0) #xFF)
-        (t (mem-read 8 (+ +cart-ram+ (cart-ram-offset a))))))
+;; MBC3's clock registers [PANDOCS "MBC3"]: a write sets the counter and the copy that the program reads
+(defdevice gb-clock :size 8 :width 8)
+(defdevreg gb-clock seconds   0 :place (aref *rtc* 0) :keep #x3F
+  :write ((setf (aref *rtc-latched* 0) (aref *rtc* 0)) (setq *rtc-dots* 0)))
+(defdevreg gb-clock minutes   1 :place (aref *rtc* 1) :keep #x3F :write ((setf (aref *rtc-latched* 1) (aref *rtc* 1))))
+(defdevreg gb-clock hours     2 :place (aref *rtc* 2) :keep #x1F :write ((setf (aref *rtc-latched* 2) (aref *rtc* 2))))
+(defdevreg gb-clock days-low  3 :place (aref *rtc* 3) :write ((setf (aref *rtc-latched* 3) (aref *rtc* 3))))
+(defdevreg gb-clock days-high 4 :place (aref *rtc* 4) :keep #xC1 :write ((setf (aref *rtc-latched* 4) (aref *rtc* 4))))
+(define-device-access gb-clock :write clock-write)
 
 (defun rtc-write (r v)
   "a write to clock register R (0 S, 1 M, 2 H, 3 DL, 4 DH): the counter and the latched copy"
   (declare (type u8 r v))
-  (let ((v (case r ((0 1) (logand v #x3F)) (2 (logand v #x1F)) (4 (logand v #xC1)) (t v))))
-    (setf (aref *rtc* r) v (aref *rtc-latched* r) v)
-    (when (= r 0) (setq *rtc-dots* 0)))
+  (clock-write r v)
   (setq *cart-dirty* 1)
   nil)
 
-(defun cart-write (a v)
-  "a write to the cartridge's space: the controller's registers ($0000-$7FFF) or its RAM"
-  (declare (type u16 a) (type u8 v))
-  (cond ((>= a #xA000)
-         (when (= *ram-on* 1)
-           (cond ((= *cart-mbc* +mbc2+) (mem-write 8 (+ +cart-ram+ (logand a #x1FF)) (logand v #x0F)) (setq *cart-dirty* 1))
-                 ((and (= *cart-mbc* +mbc3+) (>= *mbc-ram-bank* 8))
-                  (when (<= *mbc-ram-bank* #x0C) (rtc-write (- *mbc-ram-bank* 8) v)))
-                 ((> *cart-ram-size* 0) (mem-write 8 (+ +cart-ram+ (cart-ram-offset a)) v) (setq *cart-dirty* 1)))))
-        ((= *cart-mbc* +mbc-none+) nil)
-        ((= *cart-mbc* +mbc2+)
-         (when (< a #x4000)
-           (if (logbitp 8 a)
-               (setq *mbc-rom-bank* (logand v #x0F))
-               (setq *ram-on* (if (= (logand v #x0F) #x0A) 1 0)))))
-        ((< a #x2000) (setq *ram-on* (if (= (logand v #x0F) #x0A) 1 0)))
-        ((< a #x4000)
-         (case *cart-mbc*
-           (1 (setq *mbc-rom-bank* (logand v #x1F)))
-           (3 (setq *mbc-rom-bank* (logand v #x7F)))
-           (5 (if (< a #x3000)
-                         (setq *mbc-rom-bank* (logior (logand *mbc-rom-bank* #x100) v))
-                         (setq *mbc-rom-bank* (logior (logand *mbc-rom-bank* #xFF) (ash (logand v 1) 8)))))))
-        ((< a #x6000)
-         (case *cart-mbc*
-           (1 (setq *mbc1-hi* (logand v 3)))
-           (3 (setq *mbc-ram-bank* (logand v #x0F)))
-           (5 (setq *mbc-ram-bank* (logand v #x0F)))))
-        (t
-         (case *cart-mbc*
-           (1 (setq *mbc1-mode* (logand v 1)))
-           (3 (when (and (= *rtc-latch* 0) (= v 1)) (dotimes (i 5) (setf (aref *rtc-latched* i) (aref *rtc* i))))
-                     (setq *rtc-latch* v)))))
-  nil)
+;; the controllers' registers, each over a range of the ROM's space; MBC2's two are picked by address bit 8, which the
+;; cartridge's map turns into the ranges of the others
+(defdevice gb-mbc :size #x10000 :width 8)
+(defdevreg gb-mbc ram-enable (#x0000 :count #x2000) :access :wo :keep 0 :when (/= *cart-mbc* +mbc-none+)
+  :write ((setq *ram-on* (if (= (logand v #x0F) #x0A) 1 0))))
+(defdevreg gb-mbc mbc1-bank (#x2000 :count #x2000) :access :wo :place *mbc-rom-bank* :keep #x1F :when (= *cart-mbc* +mbc1+))
+(defdevreg gb-mbc mbc2-bank (#x2000 :count #x2000) :access :wo :place *mbc-rom-bank* :keep #x0F :when (= *cart-mbc* +mbc2+))
+(defdevreg gb-mbc mbc3-bank (#x2000 :count #x2000) :access :wo :place *mbc-rom-bank* :keep #x7F :when (= *cart-mbc* +mbc3+))
+;; MBC5: the low 8 bits below $3000, the 9th from there on
+(defdevreg gb-mbc mbc5-bank (#x2000 :count #x2000) :access :wo :keep 0 :when (= *cart-mbc* +mbc5+)
+  :write ((setq *mbc-rom-bank* (if (< i #x1000)
+                                   (logior (logand *mbc-rom-bank* #x100) v)
+                                   (logior (logand *mbc-rom-bank* #xFF) (ash (logand v 1) 8))))))
+(defdevreg gb-mbc mbc1-upper (#x4000 :count #x2000) :access :wo :place *mbc1-hi* :keep #x03 :when (= *cart-mbc* +mbc1+))
+(defdevreg gb-mbc ram-bank (#x4000 :count #x2000) :access :wo :place *mbc-ram-bank* :keep #x0F
+  :when (or (= *cart-mbc* +mbc3+) (= *cart-mbc* +mbc5+)))
+(defdevreg gb-mbc mbc1-mode (#x6000 :count #x2000) :access :wo :place *mbc1-mode* :keep #x01 :when (= *cart-mbc* +mbc1+))
+;; MBC3's latch: a write of 0 then 1 copies the clock
+(defdevreg gb-mbc mbc3-latch (#x6000 :count #x2000) :access :wo :keep 0 :when (= *cart-mbc* +mbc3+)
+  :write ((when (and (= *rtc-latch* 0) (= v 1)) (dotimes (k 5) (setf (aref *rtc-latched* k) (aref *rtc* k))))
+          (setq *rtc-latch* v)))
+(define-device-access gb-mbc :write mbc-write)
+
+;;; ---- the cartridge's space: ROM at $0000-$7FFF, its RAM at $A000-$BFFF ------------------------------
+
+(defbusmap cart (:bits 16 :sizes (8) :open #xFF :peek (8))
+  (bank0       #x0000 #x4000 :rom +cart-rom+ :from (* (cart-bank0) #x4000) :wraps *cart-rom-size*
+               :when (> *cart-rom-size* 0))
+  (bankx       #x4000 #x4000 :rom +cart-rom+ :from (* (cart-bankx) #x4000) :wraps *cart-rom-size*
+               :when (> *cart-rom-size* 0))
+  ;; a write there is the controller's; MBC2 tells its two registers apart by address bit 8
+  (mbc2-enable (:decode #xC100 #x0000) :write (mbc-write #x0000 v) :when (= *cart-mbc* +mbc2+))
+  (mbc2-select (:decode #xC100 #x0100) :write (mbc-write #x2000 v) :when (= *cart-mbc* +mbc2+))
+  (mbc         #x0000 #x8000 :write (mbc-write off v))
+  ;; MBC2's half-bytes, their high nibble 1
+  (halves      #xA000 #x2000 :mirror #x200 :read (logior #xF0 (logand (mem-read 8 (+ +cart-ram+ off)) #x0F))
+               :write (mem-write 8 (+ +cart-ram+ off) (logand v #x0F)) :after-write (setq *cart-dirty* 1) :quiet t
+               :when (and (= *ram-on* 1) (= *cart-mbc* +mbc2+)))
+  ;; MBC3's clock in the RAM's place: the register that the bank names, and nothing past the five
+  (clock       #xA000 #x2000 :value (aref *rtc-latched* (- *mbc-ram-bank* 8)) :write (rtc-write (- *mbc-ram-bank* 8) v)
+               :when (and (= *ram-on* 1) (= *cart-mbc* +mbc3+) (<= 8 *mbc-ram-bank* #x0C)))
+  (no-clock    #xA000 #x2000 :read #xFF :write :ignored :when (and (= *cart-mbc* +mbc3+) (> *mbc-ram-bank* #x0C)))
+  (ram         #xA000 #x2000 :ram +cart-ram+ :from (* (cart-ram-bank) #x2000) :wraps *cart-ram-size*
+               :after-write (setq *cart-dirty* 1) :when (and (= *ram-on* 1) (> *cart-ram-size* 0))))
 
 (defun rtc-second ()
   "one second more on the clock's counters, with their carries; the day counter's carry stays until written"

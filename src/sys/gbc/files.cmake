@@ -3,4 +3,5 @@
 # XSPE_MACHINE_BASE): its registers, banks, palettes, HDMA, speed switch and line (color.lisp), which define again
 # the hooks the Game Boy's files leave for it.
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/color.lisp)
