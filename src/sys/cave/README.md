@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # CAVE 1st-Generation Arcade Board (`src/sys/cave`)
 
-CAVE 1st-Generation 68000 arcade hardware (`package :sys.cave`): a 16 MHz Motorola 68000 paired with an OKI MSM6295 4-channel ADPCM voice chip (`src/dev/audio/msm6295`), 320×240, one scrolling tilemap, 256 hardware 16×16 sprites, and 16384-entry RGB555 palette RAM.
+CAVE 1st-Generation 68000 arcade hardware (`package :sys.cave`): a 14 MHz Motorola 68000 paired with an OKI MSM6295 4-channel ADPCM voice chip (`src/dev/audio/msm6295`), 320×240, one scrolling tilemap, 256 hardware 16×16 sprites, and 16384-entry RGB555 palette RAM.
 
 ## Hardware Map
 
 | Component | Description |
 |---|---|
-| Main CPU | Motorola 68000 at 16 MHz (`src/isa/m68k`, model `m68000`), Level-1 VBlank autovector IRQ at line 240 |
+| Main CPU | Motorola 68000 at 14 MHz (`src/isa/m68k`, model `m68000`), Level-1 VBlank autovector IRQ at line 240 |
 | Sound Chip | OKI MSM6295 ADPCM (`src/dev/audio/msm6295`, `800001h`) at 1 MHz, pin 7 high (MAME marks both "not verified"), mono, 48 kHz |
 | 68000 Memory | `000000h–07FFFFh` 512 KiB Program ROM, `100000h–10FFFFh` Work RAM, `200000h–20FFFFh` Sprite RAM, `300000h–307FFFh` Layer 0, `400000h–400005h` Layer 0 control, `500000h–50FFFFh` Palette RAM, `600000h`/`600002h` inputs, `800001h` MSM6295 |
 | Video | 320×240: one scrolling 64×64 8×8 4-bpp tilemap layer + 256 16×16 4-bpp sprites + 16384-colour RGB555 palette |

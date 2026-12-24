@@ -1,11 +1,12 @@
-;;;; sched.lisp - CAVE 1st-Gen clocks (16 MHz 68000) and flat guest memory regions.
+;;;; sched.lisp - CAVE 1st-Gen clocks (14 MHz 68000) and flat guest memory regions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.cave)
 
-(defconstant +master-hz+      16000000)
-(defconstant +bus-clocks+            4) ; 4 cycles of 16 MHz 68000
-(defconstant +line-clocks+        1018) ; 262 lines/frame -> ~59.99 Hz
+;; 28 MHz / 2 ([MAME-ARCADE] (docs/refs.md) src/mame/atlus/cave.cpp, line 2829)
+(defconstant +master-hz+      14000000)
+(defconstant +bus-clocks+            4) ; 4 cycles of 14 MHz 68000
+(defconstant +line-clocks+         891) ; 262 lines/frame -> ~59.97 Hz
 (defconstant +lines-per-frame+     262)
 (defconstant +screen-w+            320)
 (defconstant +screen-h+            240)
@@ -54,7 +55,7 @@
 (define-event-slots ev-count 1 cave-dispatch-event)
 
 (defun cave-clock-usec ()
-  (floor *now* 16))
+  (floor *now* 14))
 
 (defun cave-cycles (n)
   (declare (type u64 n))

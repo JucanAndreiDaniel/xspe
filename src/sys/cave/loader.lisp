@@ -10,10 +10,15 @@
           (ash (mem-read 8 (+ buf off 2)) 16)
           (ash (mem-read 8 (+ buf off 3)) 24)))
 
-(defmacro cave-fits (name n max)
-  "true when a ROM of N bytes is not longer than the MAX that the board has room for; else a word about it"
-  `(cond ((<= ,n ,max) t)
-         (t (say 0 ,(format nil "cave: the ~A ROM is " name) (udec ,n) ,(format nil " bytes, the board holds ~D" max)) nil)))
+(defmacro cave-fits (name n room &optional (board room))
+  "true when a ROM of N bytes is not longer than the ROOM this emulator has for it (the BOARD's has BOARD bytes); else a
+   word about it"
+  `(cond ((<= ,n ,room) t)
+         (t (say 0 ,(format nil "cave: the ~A ROM is " name) (udec ,n)
+                 ,(if (= room board)
+                      (format nil " bytes, the board holds ~D" board)
+                      (format nil " bytes, this emulator has room for ~D (the board holds ~D)" room board)))
+            nil)))
 
 (defun rom-load-bytes (buf n)
   "load a flat 68000 P-ROM or 'CAVE' bundle (68K + Tile GFX + Sprite GFX + ADPCM ROM)"
@@ -34,8 +39,8 @@
              (ladp (cave-rd-le32 buf 16))
              (p (+ buf 20)))
         (declare (type u32 l68k ltil lspr ladp p))
-        (unless (and (cave-fits "68K" l68k #x80000) (cave-fits "tile" ltil #x10000) (cave-fits "sprite" lspr #x10000)
-                     (cave-fits "ADPCM" ladp #x10000) (>= n (+ 20 l68k ltil lspr ladp)))
+        (unless (and (cave-fits "68K" l68k #x80000) (cave-fits "tile" ltil #x10000 #x80000)
+                     (cave-fits "sprite" lspr #x10000 #x100000) (cave-fits "ADPCM" ladp #x10000 #x40000) (>= n (+ 20 l68k ltil lspr ladp)))
           (return-from rom-load-bytes -1))
         (dotimes (i l68k) (mem-write 8 (+ +prom+ i) (mem-read 8 (+ p i))))
         (setq p (+ p l68k) *prom-size* l68k)

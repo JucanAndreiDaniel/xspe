@@ -48,7 +48,7 @@
   nil)
 
 (defun tp1-sound-reset ()
-  "the 68000's write at 1D0001h: the Z80 and the YM3812 reset"
+  "the 68000's write of 0 at 1D0001h: the Z80 and the YM3812 reset"
   (z80-catch-up)
   (z80-reset *z80*)
   (ym3812-reset)

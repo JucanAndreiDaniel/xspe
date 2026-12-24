@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CAVE 1st-Generation 68000 arcade board (src/sys/cave/README.md): Motorola 68000
-# at 16 MHz (src/isa/m68k, model m68000, XSPE_M68K_BUS), OKI MSM6295 4-ch ADPCM
+# at 14 MHz (src/isa/m68k, model m68000, XSPE_M68K_BUS), OKI MSM6295 4-ch ADPCM
 # (src/dev/audio/msm6295), 320x240, one scrolling tilemap + 256 16x16 sprites + RGB555
 # palette, inputs, and flat / CAVE multi-ROM bundle loader.
 set(XSPE_MACHINE_NAME "CAVE 1st Gen")

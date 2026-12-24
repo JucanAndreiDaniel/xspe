@@ -53,13 +53,15 @@
     (chk "audio-nz" (if (> *audio-nonzero* 0) 1 0) 1)
     (chk "tone moves" (if (> changes 20) 1 0) 1))
 
-  ;; 5. Timer 1 raises the IRQ (FFh: one step, every 4 samples); the sound reset takes it and the tone away
+  ;; 5. Timer 1 raises the IRQ (FFh: one step, every 4 samples); the sound reset (a 0 only) takes it and the tone away
   (isa.z80::z80-io-write8 #x60 #x02) (isa.z80::z80-io-write8 #x61 #xFF)
   (isa.z80::z80-io-write8 #x60 #x04) (isa.z80::z80-io-write8 #x61 #x01)
   (tp1-audio-advance +line-clocks+)
   (tp1-audio-advance +line-clocks+)
   (chk "irq" (ym3812-irq-p) 1)
   (chk "status" (isa.z80::z80-io-read8 #x60) #xC6)
+  (tp1-write8 #x1D0001 1)
+  (chk "no reset by 1" (ym3812-irq-p) 1)
   (tp1-write8 #x1D0001 0)
   (chk "reset irq" (ym3812-irq-p) 0)
   (tp1-audio-advance +line-clocks+)

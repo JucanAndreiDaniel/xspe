@@ -1,4 +1,4 @@
 cave: the 68K ROM is 524289 bytes, the board holds 524288
-cave: the tile ROM is 65537 bytes, the board holds 65536
+cave: the tile ROM is 65537 bytes, this emulator has room for 65536 (the board holds 524288)
 cave_dev: 0 failures
 [exit 0]

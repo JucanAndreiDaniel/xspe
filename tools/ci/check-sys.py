@@ -312,6 +312,7 @@ STATE_LEFT_OUT = {
     ('nx', 'soc.tegra'): _NX,
     ('nx', 'storage.blk'): _BLK,
     ('ounce', 'gpu.nvgpu'): _NX,
+    ('q35', 'audio.opl'): 'no state: the one global is the chip of a board (ym3812.lisp), which this machine does not use',
     ('q35', 'audio.sb16'): 'no state: tables; the card is a struct in the machine',
     ('q35', 'bus.pci'): _PCI,
     ('q35', 'input.ps2'): _KBC,

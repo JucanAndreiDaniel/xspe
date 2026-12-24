@@ -10,7 +10,7 @@
 ;;;;   140000h-1407FFh    2 KiB Sprite RAM (128 sprites)
 ;;;;   180000h-180FFFh    4 KiB The 2 KiB RAM shared with the Z80, on the odd (low) bytes
 ;;;;   1C0000h-1C001Fh   32 B   Scroll registers
-;;;;   1D0001h                  Sound reset (W): the Z80 and the YM3812
+;;;;   1D0001h                  Sound reset (W, a 0 only): the Z80 and the YM3812
 ;;;;
 ;;;; The shared RAM and the sound reset are the board's ([MAME-ARCADE], docs/refs.md, src/mame/toaplan/toaplan1.cpp,
 ;;;; lines 986-996); the inputs are on the Z80's ports (z80bus.lisp). Work RAM's size, the palette, tile and
@@ -73,7 +73,7 @@
        (when (= (logand addr 1) 1)
          (z80-catch-up)
          (mem-write 8 (+ +shram+ (ash (- addr #x180000) -1)) v)))
-      ((= addr #x1D0001) (tp1-sound-reset))
+      ((= addr #x1D0001) (when (= v 0) (tp1-sound-reset)))        ; only a 0 resets ([MAME-ARCADE] toaplan1.cpp:957-961)
       ((and (>= addr #x1C0000) (< addr #x1C0020))
        (let* ((idx (ash (logand addr #x1F) -1))
               (cur (aref *vid-regs* idx)))
