@@ -5,21 +5,17 @@
 
 ;;; ---- Workspace Register Helpers ----------------------------------------------------------
 
-(defun tms-reg-addr (cpu r)
-  (declare (type tms9900 cpu) (type u32 r))
-  (logand (+ (tms9900-wp cpu) (ash (logand r #x0F) 1)) #xFFFE))
+(defsemantics tms9900 tms-reg-addr ((r u32))
+  (logand (+ (reg wp) (ash (logand r #x0F) 1)) #xFFFE))
 
-(defun tms9900-reg-read (cpu r)
-  (declare (type tms9900 cpu) (type u32 r))
+(defsemantics tms9900 tms9900-reg-read ((r u32))
   (tms9900-read16 (tms-reg-addr cpu r)))
 
-(defun tms9900-reg-write (cpu r v)
-  (declare (type tms9900 cpu) (type u32 r) (type u16 v))
+(defsemantics tms9900 tms9900-reg-write ((r u32) (v u16))
   (tms9900-write16 (tms-reg-addr cpu r) v)
   nil)
 
-(defun tms-fetch16 (cpu)
-  (declare (type tms9900 cpu))
+(defsemantics tms9900 tms-fetch16 ()
   (let* ((pc (logand (tms9900-pc cpu) #xFFFE))
          (w (tms9900-read16 pc)))
     (declare (type u32 pc) (type u16 w))
@@ -28,7 +24,8 @@
 
 ;;; ---- Status Flag Helpers -----------------------------------------------------------------
 
-(defun tms-odd-parity8 (b)
+(defun-in-place tms-odd-parity8 (b)
+  "1 when the byte B has an odd number of set bits"
   (declare (type u8 b))
   (let* ((x (logxor b (ash b -4)))
          (y (logxor x (ash x -2)))
@@ -36,60 +33,53 @@
     (declare (type u32 x y z))
     (logand z 1)))
 
-(defun tms-set-cmp16 (cpu a b)
+(defsemantics tms9900 tms-set-cmp16 ((a u16) (b u16))
   "set L>, A>, EQ from comparing 16-bit A against B"
-  (declare (type tms9900 cpu) (type u16 a b))
-  (let* ((st (logand (tms9900-st cpu) (logxor (logior +st-lgt+ +st-agt+ +st-eq+) #xFFFF)))
+  (let* ((st (logand (reg st) (logxor (logior +st-lgt+ +st-agt+ +st-eq+) #xFFFF)))
          (sa (logand (ash a -15) 1))
          (sb (logand (ash b -15) 1))
          (lgt (if (> a b) +st-lgt+ 0))
          (agt (if (if (= sa sb) (> a b) (= sa 0)) +st-agt+ 0))
          (eqf (if (= a b) +st-eq+ 0)))
     (declare (type u32 st sa sb lgt agt eqf))
-    (setf (tms9900-st cpu) (logior st lgt agt eqf)))
+    (set-reg st (logior st lgt agt eqf)))
   nil)
 
-(defun tms-set-cmp8 (cpu a b)
+(defsemantics tms9900 tms-set-cmp8 ((a u8) (b u8))
   "set L>, A>, EQ from comparing 8-bit A against B"
-  (declare (type tms9900 cpu) (type u8 a b))
-  (let* ((st (logand (tms9900-st cpu) (logxor (logior +st-lgt+ +st-agt+ +st-eq+) #xFFFF)))
+  (let* ((st (logand (reg st) (logxor (logior +st-lgt+ +st-agt+ +st-eq+) #xFFFF)))
          (sa (logand (ash a -7) 1))
          (sb (logand (ash b -7) 1))
          (lgt (if (> a b) +st-lgt+ 0))
          (agt (if (if (= sa sb) (> a b) (= sa 0)) +st-agt+ 0))
          (eqf (if (= a b) +st-eq+ 0)))
     (declare (type u32 st sa sb lgt agt eqf))
-    (setf (tms9900-st cpu) (logior st lgt agt eqf)))
+    (set-reg st (logior st lgt agt eqf)))
   nil)
 
-(defun tms-set-op (cpu b)
+(defsemantics tms9900 tms-set-op ((b u8))
   "set Odd Parity (OP) from byte B"
-  (declare (type tms9900 cpu) (type u8 b))
-  (let ((st (logand (tms9900-st cpu) (logxor +st-op+ #xFFFF))))
+  (let ((st (logand (reg st) (logxor +st-op+ #xFFFF))))
     (declare (type u32 st))
-    (setf (tms9900-st cpu) (if (/= (tms-odd-parity8 b) 0) (logior st +st-op+) st)))
+    (set-reg st (if (/= (tms-odd-parity8 b) 0) (logior st +st-op+) st)))
   nil)
 
-(defun tms-set-c-ov (cpu carry ovf)
-  (declare (type tms9900 cpu) (type u8 carry ovf))
-  (let ((st (logand (tms9900-st cpu) (logxor (logior +st-c+ +st-ov+) #xFFFF))))
+(defsemantics tms9900 tms-set-c-ov ((carry u8) (ovf u8))
+  (let ((st (logand (reg st) (logxor (logior +st-c+ +st-ov+) #xFFFF))))
     (declare (type u32 st))
-    (setf (tms9900-st cpu)
-          (logior st (if (/= carry 0) +st-c+ 0) (if (/= ovf 0) +st-ov+ 0))))
+    (set-reg st (logior st (if (/= carry 0) +st-c+ 0) (if (/= ovf 0) +st-ov+ 0))))
   nil)
 
-(defun tms-set-eq (cpu bit)
-  (declare (type tms9900 cpu) (type u8 bit))
-  (let ((st (logand (tms9900-st cpu) (logxor +st-eq+ #xFFFF))))
+(defsemantics tms9900 tms-set-eq ((bit u8))
+  (let ((st (logand (reg st) (logxor +st-eq+ #xFFFF))))
     (declare (type u32 st))
-    (setf (tms9900-st cpu) (if (/= bit 0) (logior st +st-eq+) st)))
+    (set-reg st (if (/= bit 0) (logior st +st-eq+) st)))
   nil)
 
 ;;; ---- General Operand Effective Address (Ts=0..3) -----------------------------------------
 
-(defun tms-ea (cpu mode reg inc)
+(defsemantics tms9900 tms-ea ((mode u32) (reg u32) (inc u32))
   "resolve TMS9900 addressing mode (0=Rn, 1=*Rn, 2=@sym/@idx(Rn), 3=*Rn+ with INC=1 or 2)"
-  (declare (type tms9900 cpu) (type u32 mode reg inc))
   (cond
     ((= mode 0) (tms-reg-addr cpu reg))
     ((= mode 1) (tms9900-reg-read cpu reg))
@@ -107,16 +97,15 @@
 
 ;;; ---- Context Switch (BLWP / XOP / IRQ) ---------------------------------------------------
 
-(defun tms-context-switch (cpu new-wp new-pc)
-  (declare (type tms9900 cpu) (type u16 new-wp new-pc))
-  (let ((old-wp (tms9900-wp cpu))
+(defsemantics tms9900 tms-context-switch ((new-wp u16) (new-pc u16))
+  (let ((old-wp (reg wp))
         (old-pc (tms9900-pc cpu))
-        (old-st (tms9900-st cpu))
+        (old-st (reg st))
         (wp (logand new-wp #xFFFE))
         (pc (logand new-pc #xFFFE)))
     (declare (type u16 old-wp old-pc old-st wp pc))
-    (setf (tms9900-wp cpu) wp
-          (tms9900-pc cpu) pc)
+    (progn (set-reg wp wp)
+         (setf (tms9900-pc cpu) pc))
     (tms9900-reg-write cpu 13 old-wp)
     (tms9900-reg-write cpu 14 old-pc)
     (tms9900-reg-write cpu 15 old-st))
@@ -124,8 +113,7 @@
 
 ;;; ---- ALU Helpers -------------------------------------------------------------------------
 
-(defun tms-add16 (cpu dst src)
-  (declare (type tms9900 cpu) (type u16 dst src))
+(defsemantics tms9900 tms-add16 ((dst u16) (src u16))
   (let* ((sum (+ dst src))
          (res (logand sum #xFFFF))
          (cy (if (>= sum #x10000) 1 0))
@@ -139,9 +127,8 @@
     (tms-set-c-ov cpu cy ov)
     res))
 
-(defun tms-sub16 (cpu dst src)
+(defsemantics tms9900 tms-sub16 ((dst u16) (src u16))
   "compute DST - SRC = DST + (~SRC & FFFF) + 1 with TMS9900 carry and overflow"
-  (declare (type tms9900 cpu) (type u16 dst src))
   (let* ((inv (logxor src #xFFFF))
          (sum (+ dst inv 1))
          (res (logand sum #xFFFF))
@@ -156,8 +143,7 @@
     (tms-set-c-ov cpu cy ov)
     res))
 
-(defun tms-add8 (cpu dst src)
-  (declare (type tms9900 cpu) (type u8 dst src))
+(defsemantics tms9900 tms-add8 ((dst u8) (src u8))
   (let* ((sum (+ dst src))
          (res (logand sum #xFF))
          (cy (if (>= sum #x100) 1 0))
@@ -172,8 +158,7 @@
     (tms-set-op cpu res)
     res))
 
-(defun tms-sub8 (cpu dst src)
-  (declare (type tms9900 cpu) (type u8 dst src))
+(defsemantics tms9900 tms-sub8 ((dst u8) (src u8))
   (let* ((inv (logxor src #xFF))
          (sum (+ dst inv 1))
          (res (logand sum #xFF))
@@ -238,23 +223,20 @@
 
 ;;; ---- Shift / Branch / CRU Helpers --------------------------------------------------------
 
-(defun tms-shift-count (cpu c0)
-  (declare (type tms9900 cpu) (type u32 c0))
+(defsemantics tms9900 tms-shift-count ((c0 u32))
   (if (/= c0 0)
       c0
       (let ((r0c (logand (tms9900-reg-read cpu 0) #x0F)))
         (declare (type u32 r0c))
         (if (/= r0c 0) r0c 16))))
 
-(defun tms-set-c (cpu carry)
-  (declare (type tms9900 cpu) (type u8 carry))
-  (let ((st (logand (tms9900-st cpu) (logxor +st-c+ #xFFFF))))
+(defsemantics tms9900 tms-set-c ((carry u8))
+  (let ((st (logand (reg st) (logxor +st-c+ #xFFFF))))
     (declare (type u32 st))
-    (setf (tms9900-st cpu) (if (/= carry 0) (logior st +st-c+) st)))
+    (set-reg st (if (/= carry 0) (logior st +st-c+) st)))
   nil)
 
-(defun tms-branch (cpu disp take)
-  (declare (type tms9900 cpu) (type u32 disp) (type u8 take))
+(defsemantics tms9900 tms-branch ((disp u32) (take u8))
   (if (/= take 0)
       (let ((sdisp (if (>= disp #x80) (- disp 256) disp)))
         (declare (type s32 sdisp))
@@ -262,8 +244,7 @@
         10)
       8))
 
-(defun tms-cru-bit-addr (cpu disp)
-  (declare (type tms9900 cpu) (type u32 disp))
+(defsemantics tms9900 tms-cru-bit-addr ((disp u32))
   (let* ((sdisp (if (>= disp #x80) (- disp 256) disp))
          (base (ash (tms9900-reg-read cpu 12) -1)))
     (declare (type s32 sdisp) (type u32 base))
@@ -939,8 +920,7 @@
 
 ;;; ---- Decoder & Executor ------------------------------------------------------------------
 
-(defun tms9900-illegal (cpu insn)
-  (declare (type tms9900 cpu) (type (unsigned-byte 16) insn) (ignore insn))
+(defsemantics tms9900 tms9900-illegal ((insn (unsigned-byte 16)))
   (setf (tms9900-exc cpu) +exc-refused+
         (tms9900-refused cpu) 1)
   6)
