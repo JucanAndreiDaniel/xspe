@@ -62,4 +62,16 @@ save: the card's save memory is taken as 8192 bytes of EEPROM, as --save-size sa
 protect 0C: 0C FF FF unchanged
 save: the card's save memory is taken as 8192 bytes of EEPROM, as --save-size says
 status write with no enable, then with no byte: 00 02
+save: the card's save memory is taken as 8192 bytes of EEPROM, as --save-size says
+8192 after 0A: 02
+save: the card's save memory is taken as 8192 bytes of EEPROM, as --save-size says
+8192 after DB: 02
+save: the card's save memory is taken as 8192 bytes of EEPROM, as --save-size says
+8192 after D8: 02
+save: the card's save memory is taken as 262144 bytes of flash, as --save-size says
+262144 after 0A: 00
+save: the card's save memory is taken as 262144 bytes of flash, as --save-size says
+262144 after DB: 00
+save: the card's save memory is taken as 262144 bytes of flash, as --save-size says
+262144 after D8: 00
 no card: 00
