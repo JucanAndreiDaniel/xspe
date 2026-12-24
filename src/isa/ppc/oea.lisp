@@ -247,22 +247,41 @@
           (setq pa (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))))
       (setq i (+ i 1)))))
 
+;;; what turns the BATs on and where they are, by FETCH: MSR's bit, the first of four pairs of SPRs (upper, lower), and of
+;;; the four more that a model with :high-bats has while HID4[SBE] is set
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *bats* '((0 +msr-dr+ +spr-dbat0u+ +spr-dbat4u+) (1 +msr-ir+ +spr-ibat0u+ +spr-ibat4u+)))
+
+  (defun bat-reads (fetch cpu)
+    "the u32 forms, of the variable CPU, that PPC-TRANSLATE's answers rest on for this FETCH (a recompiler keeps its
+     blocks while they stay)"
+    (destructuring-bind (on first high) (rest (assoc fetch *bats*))
+      `((logand (ppu-msr ,cpu) ,(logior (ash 1 (symbol-value on)) (ash 1 (symbol-value '+msr-pr+))))
+        ,@(loop for i below 8 collect `(aref (ppu-spr ,cpu) ,(+ (symbol-value first) i)))
+        ,@(when (ppu-model-has :high-bats)
+            `((logand (aref (ppu-spr ,cpu) +spr-hid4+) ,(ash 1 (symbol-value '+hid4-sbe+)))
+              ,@(loop for i below 8 collect `(aref (ppu-spr ,cpu) ,(+ (symbol-value high) i)))))))))
+
+(defmacro bat-row (fetch column)
+  "by FETCH, a value: the COLUMN of its row in *BATS*"
+  `(if (= ,fetch 1) ,(nth column (assoc 1 *bats*)) ,(nth column (assoc 0 *bats*))))
+
 (defun ppc-translate (cpu ea fetch)
   "the physical address of EA (FETCH 1: an instruction's, through the IBATs; 0: data, the DBATs),
    EA itself in real mode, or +ppc-no-bat+ when no BAT maps it; checks BATs 4-7 when :high-bats
    and HID4[SBE] is set"
   (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 1) fetch))
   (let ((msr (ppu-msr cpu)))
-    (if (= (ldb (byte 1 (if (= fetch 1) +msr-ir+ +msr-dr+)) msr) 0)
+    (if (= (ldb (byte 1 (bat-row fetch 1)) msr) 0)
         ea
         (let* ((valid-bit (if (= (ldb (byte 1 +msr-pr+) msr) 1) 0 1))
-               (pa (ppc-bat-lookup cpu ea (if (= fetch 1) +spr-ibat0u+ +spr-dbat0u+) valid-bit)))
+               (pa (ppc-bat-lookup cpu ea (bat-row fetch 2) valid-bit)))
           (with-isa (ppu)
             (feature-case
               (:high-bats
                (if (and (= pa +ppc-no-bat+)
                         (= (ldb (byte 1 +hid4-sbe+) (aref (ppu-spr cpu) +spr-hid4+)) 1))
-                   (ppc-bat-lookup cpu ea (if (= fetch 1) +spr-ibat4u+ +spr-dbat4u+) valid-bit)
+                   (ppc-bat-lookup cpu ea (bat-row fetch 3) valid-bit)
                    pa))
               (t pa)))))))
 
