@@ -11,20 +11,20 @@
     (:needs :class "va_list" (:header "cstdarg" :clause "[cstdarg.syn]"))
     (:needs :class "wint_t" (:header "cwctype" :clause "[cwctype.syn]"))
     (:class "mbstate_t" (:clause "[cwchar.syn]" :refused "an object type of the implementation"))
-    (:function "fwprintf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar)))) :int
+    (:function "fwprintf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar))) :ellipsis) :int
       (:clause "[cwchar.syn]" :refused
-       "a C variadic function: the form has no ellipsis, and libc declares no fwprintf"))
-    (:function "fwscanf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no fwscanf"))
-    (:function "swprintf" ((a0 (:ptr :wchar)) (a1 :size) (a2 (:ptr (:const :wchar)))) :int
+       "libc: libc declares no fwprintf"))
+    (:function "fwscanf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar))) :ellipsis) :int
+      (:clause "[cwchar.syn]" :refused "libc: libc declares no fwscanf"))
+    (:function "swprintf" ((a0 (:ptr :wchar)) (a1 :size) (a2 (:ptr (:const :wchar))) :ellipsis) :int
       (:clause "[cwchar.syn]" :refused
-       "a C variadic function: the form has no ellipsis, and libc declares no swprintf"))
-    (:function "swscanf" ((a0 (:ptr (:const :wchar))) (a1 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no swscanf"))
-    (:function "wprintf" ((a0 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no wprintf"))
-    (:function "wscanf" ((a0 (:ptr (:const :wchar)))) :int
-      (:clause "[cwchar.syn]" :refused "a C variadic function: the form has no ellipsis, and libc declares no wscanf"))
+       "libc: libc declares no swprintf"))
+    (:function "swscanf" ((a0 (:ptr (:const :wchar))) (a1 (:ptr (:const :wchar))) :ellipsis) :int
+      (:clause "[cwchar.syn]" :refused "libc: libc declares no swscanf"))
+    (:function "wprintf" ((a0 (:ptr (:const :wchar))) :ellipsis) :int
+      (:clause "[cwchar.syn]" :refused "libc: libc declares no wprintf"))
+    (:function "wscanf" ((a0 (:ptr (:const :wchar))) :ellipsis) :int
+      (:clause "[cwchar.syn]" :refused "libc: libc declares no wscanf"))
     (:function "vfwprintf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar))) (a2 "va_list")) :int
       (:clause "[cwchar.syn]" :refused "libc declares no vfwprintf"))
     (:function "vfwscanf" ((a0 (:ptr "FILE")) (a1 (:ptr (:const :wchar))) (a2 "va_list")) :int

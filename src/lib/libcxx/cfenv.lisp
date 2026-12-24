@@ -7,17 +7,6 @@
   (:namespace "std"
     (:class "fenv_t" (:clause "[cfenv.syn]" :refused "system: the floating-point environment"))
     (:class "fexcept_t" (:clause "[cfenv.syn]" :refused "system: the floating-point flags"))
-    (:variable "FE_ALL_EXCEPT" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_DIVBYZERO" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_INEXACT" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_INVALID" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_OVERFLOW" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_UNDERFLOW" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_DOWNWARD" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_TONEAREST" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_TOWARDZERO" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_UPWARD" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
-    (:variable "FE_DFL_ENV" :int (:clause "[cfenv.syn]" :refused "form: a macro"))
     (:function "feclearexcept" ((excepts :int)) :int
       (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
     (:function "fegetexceptflag" ((flagp (:ptr "fexcept_t")) (excepts :int)) :int
@@ -39,4 +28,15 @@
     (:function "fesetenv" ((envp (:ptr (:const "fenv_t")))) :int
       (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
     (:function "feupdateenv" ((envp (:ptr (:const "fenv_t")))) :int
-      (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))))
+      (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment")))
+  (:macro "FE_ALL_EXCEPT" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_DIVBYZERO" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_INEXACT" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_INVALID" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_OVERFLOW" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_UNDERFLOW" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_DOWNWARD" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_TONEAREST" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_TOWARDZERO" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_UPWARD" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment"))
+  (:macro "FE_DFL_ENV" :constant (:clause "[cfenv.syn]" :refused "system: the processor's floating-point environment")))

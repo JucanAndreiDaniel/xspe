@@ -7,21 +7,6 @@
   (:namespace "std"
     (:class "FILE" (:clause "[cstdio.syn]" :refused "system: a stream of the system"))
     (:class "fpos_t" (:clause "[cstdio.syn]" :refused "system: a stream's position"))
-    (:variable "_IOFBF" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "_IOLBF" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "_IONBF" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "BUFSIZ" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "EOF" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "FOPEN_MAX" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "FILENAME_MAX" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "L_tmpnam" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "SEEK_CUR" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "SEEK_END" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "SEEK_SET" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "TMP_MAX" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "stderr" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "stdin" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
-    (:variable "stdout" :int (:clause "[cstdio.syn]" :refused "form: a macro"))
     (:function "remove" ((filename (:ptr (:const :char)))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no remove"))
     (:function "rename" ((from (:ptr (:const :char))) (to (:ptr (:const :char)))) :int
@@ -85,27 +70,27 @@
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no ferror"))
     (:function "perror" ((s (:ptr (:const :char)))) :void
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no perror"))
-    (:function "fprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char)))) :int
+    (:function "fprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "fscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "fscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "printf" ((format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "printf" ((format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "scanf" ((format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "scanf" ((format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "snprintf" ((s (:ptr :char)) (n :size) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "snprintf" ((s (:ptr :char)) (n :size) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "sprintf" ((s (:ptr :char)) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "sprintf" ((s (:ptr :char)) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
-    (:function "sscanf" ((s (:ptr (:const :char))) (format (:ptr (:const :char)))) :int
+               :refused "libc: libc declares none of the formatted functions"))
+    (:function "sscanf" ((s (:ptr (:const :char))) (format (:ptr (:const :char))) :ellipsis) :int
       (:clause "[cstdio.syn]"
-               :refused "form: the ellipsis cannot be said; libc declares none of the formatted functions"))
+               :refused "libc: libc declares none of the formatted functions"))
     (:function "vfprintf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) (arg "va_list")) :int
       (:clause "[cstdio.syn]" :refused "libc: libc declares no vfprintf"))
     (:function "vfscanf" ((stream (:ptr "FILE")) (format (:ptr (:const :char))) (arg "va_list")) :int
@@ -119,4 +104,19 @@
     (:function "vsprintf" ((s (:ptr :char)) (format (:ptr (:const :char))) (arg "va_list")) :int
       (:clause "[cstdio.syn]" :refused "libc: libc declares no vsprintf"))
     (:function "vsscanf" ((s (:ptr (:const :char))) (format (:ptr (:const :char))) (arg "va_list")) :int
-      (:clause "[cstdio.syn]" :refused "libc: libc declares no vsscanf"))))
+      (:clause "[cstdio.syn]" :refused "libc: libc declares no vsscanf")))
+  (:macro "_IOFBF" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "_IOLBF" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "_IONBF" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "BUFSIZ" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "EOF" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "FOPEN_MAX" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "FILENAME_MAX" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "L_tmpnam" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "SEEK_CUR" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "SEEK_END" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "SEEK_SET" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "TMP_MAX" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "stderr" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "stdin" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "stdout" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's")))

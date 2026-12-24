@@ -20,7 +20,7 @@
        (:dtor (:virtual t :override t :defaulted t))
        (:class "sentry" (:clause "[istream.sentry]")
          (:ctor ((is (:ref "basic_istream")) (noskipws :bool :default nil)) (:explicit t
-           :refused "catch: skipping white space reads the buffer, which can throw"))
+           :refused "not drafted: skipping white space reads the buffer, which can throw"))
          (:method "operator bool" () :bool (:explicit t :const t) (ret (@ "ok_")))
          (:ctor ((s (:ref (:const "sentry")))) (:deleted t))
          (:method "operator=" ((s (:ref (:const "sentry")))) (:ref "sentry") (:deleted t))
@@ -38,40 +38,40 @@
          (ret (deref this)))
        (:method "operator>>" ((n (:ref :bool))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :short))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :ushort))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :int))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :uint))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :long))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :ulong))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :llong))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :ullong))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :float))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :double))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref :ldouble))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((n (:ref "float16_t"))) (:ref "basic_istream")
                 (:refused "not drafted: <stdfloat> names are group 1's"))
        (:method "operator>>" ((n (:ref "float32_t"))) (:ref "basic_istream")
@@ -84,67 +84,67 @@
                 (:refused "not drafted: <stdfloat> names are group 1's"))
        (:method "operator>>" ((p (:ref (:ptr :void)))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator>>" ((sb (:ptr ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "gcount" () "streamsize" (:const t) (ret (@ "gcount_")))
        (:method "get" () "int_type"
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "get" ((c (:ref "char_type"))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "get" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "get" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "get" ((sb (:ref ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "get" ((sb (:ref ("basic_streambuf" "char_type" traits))) (delim "char_type"))
                 (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "getline" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "getline" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "ignore" ((n "streamsize" :default 1) (delim "int_type"
-                :default (mcall (make traits) "eof"))) (:ref "basic_istream")
+                :default (scall traits "eof"))) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "peek" () "int_type"
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "read" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "readsome" ((s (:ptr "char_type")) (n "streamsize")) "streamsize"
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "putback" ((c "char_type")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "unget" () (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "sync" ()
                 :int (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "tellg" () "pos_type"
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "seekg" ((pos "pos_type")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        (:method "seekg" ((off "off_type") (dir "ios_base::seekdir")) (:ref "basic_istream")
                 (:refused
-                "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
        )
       (:protected
        (:ctor ((is (:ref (:const "basic_istream")))) (:deleted t))
@@ -165,30 +165,30 @@
     (:function "operator>>" ((in (:ref ("basic_istream" charT traits))) (c (:ref charT)))
              (:ref ("basic_istream" charT traits))
       (:clause "[istream.extractors]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((in (:ref ("basic_istream" charT traits))) (s (:ref (:array charT n))))
              (:ref ("basic_istream" charT traits))
       (:clause "[istream.extractors]" :template ((:type charT) (:type traits) (:value n :size))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c (:ref :uchar))) (:ref ("basic_istream"
              :char traits))
       (:clause "[istream.extractors]" :template ((:type traits))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (s (:ref (:array :uchar n))))
              (:ref ("basic_istream" :char traits))
       (:clause "[istream.extractors]" :template ((:type traits) (:value n :size))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c
              (:ref :signed-char))) (:ref ("basic_istream" :char traits))
       (:clause "[istream.extractors]" :template ((:type traits))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (s (:ref (:array :signed-char n))))
              (:ref ("basic_istream" :char traits))
       (:clause "[istream.extractors]" :template ((:type traits) (:value n :size))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "ws" ((is (:ref ("basic_istream" charT traits)))) (:ref ("basic_istream" charT traits))
       (:clause "[istream.manip]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator>>" ((is (:rref Istream)) (x (:rref T))) (:rref Istream)
       (:clause "[istream.rvalue]" :template ((:type Istream) (:type T))
        :requires (requires ((i (:ref Istream)) (v (:ref T))) (:expr (op ">>" i v))))

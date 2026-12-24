@@ -41,6 +41,7 @@ header can name, itself included, through the headers it uses.
 | alias | `(:alias name attributes type)` |
 | enumeration | `(:enum name attributes enumerator...)` |
 | deduction guide | `(:guide class params result attributes)` |
+| macro | `(:macro name params attributes body...)`, outside every namespace; `params` is `:constant` or names |
 | function object (customisation point, algorithm object, adaptor) | `(:object name attributes (:call params result attributes body...)...)` |
 | a libc function in `std` | `(:using-c name attributes)`; libc must declare it |
 | a promise of another header | `(:needs kind name (:header h :arity n :clause c))` |
@@ -50,7 +51,7 @@ body...)`, `(:method name params result attributes body...)`, `(:friend declarat
 the groups `(:public member...)`, `(:private ...)`, `(:protected ...)`. An operator's name is `"operator="`,
 `"operator bool"`. Bases: `:bases ((:public type) ...)`.
 
-`params` are `((name type [:default e]) ...)`; a pack is `(args (:pack (:rref Args)))`. The reader folds case, so
+`params` are `((name type [:default e]) ...)`, which `:ellipsis` can end; a pack is `(args (:pack (:rref Args)))`. The reader folds case, so
 `args` and `Args` are one symbol; types and values are looked up apart.
 
 Attributes: `:clause` (each entity of a namespace has one; a member can take its class's), `:template`,
@@ -59,14 +60,15 @@ Attributes: `:clause` (each entity of a namespace has one; a member can take its
 `:rvalue`), `:virtual`, `:override`, `:inline`, `:specializes` (the arguments of a partial or full
 specialisation), `:adaptor` (usable with `|`). A function has a body or exactly one of `:defaulted`, `:deleted`,
 `:pure`, `:unevaluated` (never defined: `declval`), `:intrinsic name`, `:refused "reason"`. Use `:refused` for what
-the form or the drafting cannot say yet, and name the reason.
+the form or the drafting cannot say yet, and name the reason. A concept, alias or guide can be `:refused` and have
+no definition. Two specialisations differ by their arguments, parameters or `:requires`.
 
 Template parameters: `(:type T [:is concept] [:default type])`, `(:pack Ts)`, `(:value N type [:default e])`,
 `(:value-pack Is type)`. `:is "c"` or `:is ("c" type...)` is a type constraint.
 
 Types: a keyword (`:void :bool :char :int :size :ptrdiff :auto :decltype-auto` and the rest of
 `*cxx-fundamental*`), a parameter, `"name"`, `("template" argument...)`, `(:const x)`, `(:volatile x)`,
-`(:ptr x)`, `(:ref x)`, `(:rref x)`, `(:array x [n])`, `(:fn result argument...)`, `(:pack x)`,
+`(:ptr x)`, `(:member-ptr class x)`, `(:ref x)`, `(:rref x)`, `(:array x [n])`, `(:fn result argument...)`, `(:pack x)`,
 `(:dep x "name" [argument...])` for `typename X::name` of a dependent `X`, `(:decltype e)`.
 
 ## Bodies and constraints
@@ -98,6 +100,13 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
   `(allocate-aligned n a)`, `(deallocate p)`, `(expand pattern)`.
 * `(throw x)`, `(rethrow)`, `(on-unwind body cleanup...)`: the cleanup runs when the body leaves by an exception,
   which goes on.
+* `(try body (:catch (name type) form...)... (:catch :all form...))` handles an exception; the body is one form.
+  `(terminate-on-throw form...)` calls `std::terminate` when an exception leaves the forms ([algorithms.parallel]).
+* `(static type "name")` is a static data member and `(scall type "name" argument...)` a call of a static member
+  function, of a dependent type too. Do not construct an object to reach a static member.
+* `(draft n)` is a number over 255 that the clause states itself. A limit of the target still comes from the ABI.
+  `(decimal "3.25" type)` is a floating literal and `(character "a" type)` a character literal.
+* `(dynamic-cast type x)`, `(const-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack.
 * `(if-constexpr c a b)`, `(constant-evaluated-p)`, `(noexcept-p e)`, `(requires params (:expr e [:returns
   concept])... (:type t)... (:nested e)...)`, `(sizeof t)`, `(alignof t)`, `(max-of t)`, `(min-of t)`,
   `(sizeof-pack args)`, `(choice :name)`, `(intrinsic :name argument...)`, `(text "...")`.
@@ -108,7 +117,7 @@ The checker refuses: an unknown kind, attribute, type, name, operator, variable,
 function, choice or intrinsic; a name that the header does not use; a wrong number of template arguments; a missing
 or ill-formed clause; a duplicate (an overload set differs by parameters, template, constraint or qualifiers); no
 definition and no reason, or both; `noexcept` with a `throw` of its own; a `throw` that `:throws` does not list; a
-number over 255; a promise that its definition does not keep. It cannot check `(field object ...)`, `(mcall
+number over 255 outside `draft`; a promise that its definition does not keep. It cannot check `(field object ...)`, `(mcall
 object ...)` on another object, `(:dep ...)` or an overload's choice.
 
 ## Drafting in parallel

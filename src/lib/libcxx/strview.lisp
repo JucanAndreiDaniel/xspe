@@ -129,28 +129,10 @@
       (:method "eof" () :ulong (:static t :constexpr t :noexcept t) (ret (cast :ulong (max-of :ulong))))
       (:method "not_eof" ((c :ulong)) :ulong (:static t :constexpr t :noexcept t)
         (if (op "==" c ("eof")) (ret (cast :ulong (op "!" ("eof")))) (ret c))))
-    ;; Traits itself: the form cannot name a static member of a template parameter, so its members are named through
-    ;; a class that inherits them
-    (:class "__traits_of" (:clause "[char.traits.require]" :template ((:type Traits)) :key :struct
-                            :bases ((:public Traits)))
-      (:method "compare" ((a (:ptr (:const (:dep Traits "char_type")))) (b (:ptr (:const (:dep Traits "char_type"))))
-                          (n :size)) :int (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "length" ((s (:ptr (:const (:dep Traits "char_type"))))) :size
-       (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "find" ((s (:ptr (:const (:dep Traits "char_type")))) (n :size)
-                       (a (:ref (:const (:dep Traits "char_type"))))) (:ptr (:const (:dep Traits "char_type")))
-                         (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "copy" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size))
-       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "move" ((d (:ptr (:dep Traits "char_type"))) (s (:ptr (:const (:dep Traits "char_type")))) (n :size))
-       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member"))
-      (:method "assign" ((d (:ptr (:dep Traits "char_type"))) (n :size) (a (:dep Traits "char_type")))
-       (:ptr (:dep Traits "char_type")) (:static t :constexpr t :refused "is Traits' own member")))
 
     (:class "basic_string_view" (:clause "[string.view.template]"
                                  :template ((:type CharT) (:type Traits :default ("char_traits" CharT))))
       (:alias "traits_type" () Traits)
-      (:alias "tr" () ("__traits_of" Traits))
       (:alias "value_type" () CharT)
       (:alias "pointer" () (:ptr CharT))
       (:alias "const_pointer" () (:ptr (:const CharT)))
@@ -172,7 +154,7 @@
       (:public
        (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((x (:ref (:const "basic_string_view")))) (:constexpr t :noexcept t :defaulted t))
-       (:ctor ((s "const_pointer")) (:constexpr t) (:init ("data_" s) ("size_" ("tr::length" s))))
+       (:ctor ((s "const_pointer")) (:constexpr t) (:init ("data_" s) ("size_" (scall Traits "length" s))))
        (:ctor ((s "const_pointer") (n "size_type")) (:constexpr t) (:init ("data_" s) ("size_" n)))
        (:ctor ((n :nullptr)) (:deleted t))
        (:ctor ((first It) (last End)) (:constexpr t :template ((:type It :is "contiguous_iterator") (:type End)))
@@ -217,7 +199,7 @@
          (let ((len (- (@ "size_") pos)))
            (declare (type :size len))
            (when (< n len) (setq len n))
-           ("tr::copy" s (p+ (@ "data_") pos) len)
+           (scall Traits "copy" s (p+ (@ "data_") pos) len)
            (ret len)))
        (:method "substr" ((pos "size_type" :default 0) (n "size_type" :default "npos")) "basic_string_view"
          (:constexpr t :const t :throws ("out_of_range"))
@@ -230,7 +212,7 @@
          (let ((n (@ "size_")))
            (declare (type :size n))
            (when (< (mcall s "size") n) (setq n (mcall s "size")))
-           (let ((r ("tr::compare" (@ "data_") (mcall s "data") n)))
+           (let ((r (scall Traits "compare" (@ "data_") (mcall s "data") n)))
              (declare (type :int r))
              (when (/= r 0) (ret r))
              (when (< (@ "size_") (mcall s "size")) (ret -1))
@@ -249,14 +231,14 @@
          (:constexpr t :const t)
          (ret (mcall this "compare" pos1 n1 (make "view" s n2))))
        (:method "starts_with" ((x "view")) :bool (:constexpr t :const t :noexcept t)
-         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare" (@ "data_") (mcall x "data")
+         (ret (and (>= (@ "size_") (mcall x "size")) (= (scall Traits "compare" (@ "data_") (mcall x "data")
                                                          (mcall x "size")) 0))))
        (:method "starts_with" ((c "value_type")) :bool (:constexpr t :const t :noexcept t)
          (ret (mcall this "starts_with" (make "view" (addr c) 1))))
        (:method "starts_with" ((s "const_pointer")) :bool (:constexpr t :const t)
          (ret (mcall this "starts_with" (make "view" s))))
        (:method "ends_with" ((x "view")) :bool (:constexpr t :const t :noexcept t)
-         (ret (and (>= (@ "size_") (mcall x "size")) (= ("tr::compare"
+         (ret (and (>= (@ "size_") (mcall x "size")) (= (scall Traits "compare"
                                                          (p+ (@ "data_") (- (@ "size_") (mcall x "size")))
                                                            (mcall x "data") (mcall x "size")) 0))))
        (:method "ends_with" ((c "value_type")) :bool (:constexpr t :const t :noexcept t)
@@ -273,7 +255,7 @@
          (let ((i pos))
            (declare (type :size i))
            (loop while (and (<= (mcall v "size") (@ "size_")) (<= i (- (@ "size_") (mcall v "size")))) do
-             (when (= ("tr::compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
+             (when (= (scall Traits "compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
        (:method "rfind" ((v "view") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
@@ -282,7 +264,7 @@
            (declare (type :size i))
            (when (< pos i) (setq i pos))
            (loop while t do
-             (when (= ("tr::compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
+             (when (= (scall Traits "compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
              (when (= i 0) (ret "npos"))
              (setq i (- i 1)))
            (ret "npos")))
@@ -291,7 +273,7 @@
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
-             (when (not (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
        (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
@@ -301,14 +283,14 @@
            (when (< pos i) (setq i (+ pos 1)))
            (loop while (> i 0) do
              (setq i (- i 1))
-             (when (not (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i)))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i)))
            (ret "npos")))
        (:method "find_first_not_of" ((v "view") (pos "size_type" :default 0)) "size_type"
         (:constexpr t :const t :noexcept t)
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
-             (when (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i))
+             (when (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
        (:method "find_last_not_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
@@ -318,7 +300,7 @@
            (when (< pos i) (setq i (+ pos 1)))
            (loop while (> i 0) do
              (setq i (- i 1))
-             (when (nullp ("tr::find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i)))
+             (when (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i)))
            (ret "npos")))
        (:method "find" ((c "value_type") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
          (ret (mcall this "find" (make "view" (addr c) 1) pos)))

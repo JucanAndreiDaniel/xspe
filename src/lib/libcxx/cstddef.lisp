@@ -61,8 +61,8 @@
       (:clause "[support.types.byteops]" :template ((:type I)) :constexpr t :noexcept t
        :requires ("is_integral_v" I))
       (ret (cast I b))))
-  (:variable "NULL" :nullptr (:clause "[support.types.nullptr]"
-    :refused "a macro: the form has no macro declaration"))
   ;; offsetof is a function-like macro
-  (:variable "offsetof" :size (:clause "[support.types.layout]"
-    :refused "a macro: the form has no macro declaration")))
+  (:macro "NULL" :constant (:clause "[support.types.nullptr]")
+    (null-ptr))
+  (:macro "offsetof" (type member) (:clause "[support.types.layout]")
+    (intrinsic :offsetof type member)))

@@ -35,7 +35,7 @@
          ("construct_at" ("addressof" (tcall "__vget" (I) (@ "store_"))) (expand (tcall "forward" (Args) args)))
          (op "=" (@ "index_") I))
        (:method "__destroy_at" () :void (:constexpr t :template ((:value I :size)))
-         (if-constexpr (< I ("__count_v" (:pack Types)))
+         (if-constexpr (< I (sizeof-pack Types))
            (if (= (@ "index_") I)
                ("destroy_at" ("addressof" (tcall "__vget" (I) (@ "store_"))))
                (tcall "__destroy_at" ((+ I 1))))))
@@ -45,13 +45,13 @@
            (op "=" (@ "index_") "variant_npos")))
        (:method "__copy_from" ((from (:ref V))) :void
          (:constexpr t :template ((:value I :size) (:type V :default :void)))
-         (if-constexpr (< I ("__count_v" (:pack Types)))
+         (if-constexpr (< I (sizeof-pack Types))
            (if (= (mcall from "index") I)
                (tcall "__construct" (I) (tcall "__vget" (I) (mcall from "__store")))
                (tcall "__copy_from" ((+ I 1)) from))))
        (:method "__move_from" ((from (:ref V))) :void
          (:constexpr t :template ((:value I :size) (:type V :default :void)))
-         (if-constexpr (< I ("__count_v" (:pack Types)))
+         (if-constexpr (< I (sizeof-pack Types))
            (if (= (mcall from "index") I)
                (tcall "__construct" (I) ("move" (tcall "__vget" (I) (mcall from "__store"))))
                (tcall "__move_from" ((+ I 1)) from)))))
@@ -119,7 +119,7 @@
        (:method "index" () :size (:const t :constexpr t :noexcept t) (ret (@ "index_")))
        (:method "__swap_same" ((rhs (:ref V))) :void
          (:constexpr t :template ((:value I :size) (:type V :default :void)))
-         (if-constexpr (< I ("__count_v" (:pack Types)))
+         (if-constexpr (< I (sizeof-pack Types))
            (if (= (@ "index_") I)
                (adl "swap" (:using "std::swap") (tcall "__vget" (I) (@ "store_")) (tcall "__vget" (I) (mcall rhs "__store")))
                (tcall "__swap_same" ((+ I 1)) rhs))))
@@ -140,15 +140,11 @@
 
     (:class "variant_size" (:clause "[variant.helper]" :template ((:type T)) :key :struct))
     (:class "variant_size" (:clause "[variant.helper]" :template ((:pack Types)) :specializes (("variant" (:pack Types)))
-                            :key :struct :bases ((:public ("integral_constant" :size ("__count_v" (:pack Types)))))))
+                            :key :struct :bases ((:public ("integral_constant" :size (sizeof-pack Types))))))
     (:class "variant_size" (:clause "[variant.helper]" :template ((:type T)) :specializes ((:const T)) :key :struct
                             :bases ((:public ("integral_constant" :size ("variant_size_v" T))))))
-    (:variable "variant_size_v" :size (:clause "[variant.helper]" :template ((:type T)) :inline t :constexpr t
-                                       :refused "variant_size<T>::value: no word for a dependent static member"))
-    (:variable "variant_size_v" :size
-      (:clause "[variant.helper]" :template ((:pack Types)) :specializes (("variant" (:pack Types))) :inline t
-       :constexpr t)
-      ("__count_v" (:pack Types)))
+    (:variable "variant_size_v" :size (:clause "[variant.helper]" :template ((:type T)) :inline t :constexpr t)
+      (static ("variant_size" T) "value"))
     (:class "variant_alternative" (:clause "[variant.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "variant_alternative" (:clause "[variant.helper]" :template ((:value I :size) (:type H) (:pack Rest))
                                    :specializes (I ("variant" H (:pack Rest))) :key :struct)

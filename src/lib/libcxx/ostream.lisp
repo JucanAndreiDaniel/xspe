@@ -26,7 +26,7 @@
            (if (mcall os "good")
                (op "=" (@ "ok_") t)
                (mcall os "setstate" "ios_base::failbit")))
-         (:dtor (:refused "catch: a flush for unitbuf whose exception must not leave"))
+         (:dtor (:refused "not drafted: a flush for unitbuf whose exception must not leave"))
          (:method "operator bool" () :bool (:explicit t :const t) (ret (@ "ok_")))
          (:ctor ((s (:ref (:const "sentry")))) (:deleted t))
          (:method "operator=" ((s (:ref (:const "sentry")))) (:ref "sentry") (:deleted t))
@@ -45,46 +45,46 @@
          (ret (deref this)))
        (:method "operator<<" ((val :bool)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :short)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :ushort)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :int)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :uint)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :long)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :ulong)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :llong)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :ullong)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :float)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :double)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val :ldouble)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val (:ptr (:const :void)))) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val (:ptr (:const (:volatile :void))))) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((val "float16_t")) (:ref "basic_ostream")
                 (:refused "not drafted: <stdfloat> names are group 1's"))
        (:method "operator<<" ((val "float32_t")) (:ref "basic_ostream")
@@ -97,19 +97,19 @@
                 (:refused "not drafted: <stdfloat> names are group 1's"))
        (:method "operator<<" ((p :nullptr)) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "operator<<" ((sb (:ptr ("basic_streambuf" "char_type" traits)))) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "put" ((c "char_type")) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "write" ((s (:ptr (:const "char_type"))) (n "streamsize")) (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "flush" () (:ref "basic_ostream")
                 (:refused
-                "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+                "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
        (:method "tellp" () "pos_type" ()
          (if (mcall this "fail")
              (ret (make "pos_type" (- 0 1)))
@@ -138,35 +138,35 @@
     (:function "operator<<" ((out (:ref ("basic_ostream" charT traits))) (c charT))
              (:ref ("basic_ostream" charT traits))
       (:clause "[ostream.inserters.character]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" charT traits))) (s (:ptr (:const charT))))
              (:ref ("basic_ostream" charT traits))
       (:clause "[ostream.inserters.character]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" charT traits))) (c
              :char)) (:ref ("basic_ostream" charT traits))
       (:clause "[ostream.inserters.character]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" charT traits))) (s
              (:ptr (:const :char)))) (:ref ("basic_ostream" charT traits))
       (:clause "[ostream.inserters.character]" :template ((:type charT) (:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" :char traits))) (c :signed-char)) (:ref ("basic_ostream"
              :char traits))
       (:clause "[ostream.inserters.character]" :template ((:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" :char traits))) (s
              (:ptr (:const :signed-char)))) (:ref ("basic_ostream" :char traits))
       (:clause "[ostream.inserters.character]" :template ((:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" :char traits))) (c :uchar)) (:ref ("basic_ostream"
              :char traits))
       (:clause "[ostream.inserters.character]" :template ((:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" :char traits))) (s
              (:ptr (:const :uchar)))) (:ref ("basic_ostream" :char traits))
       (:clause "[ostream.inserters.character]" :template ((:type traits))
-       :refused "catch: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
+       :refused "not drafted: an exception of the output sets badbit, and is rethrown only if exceptions() has it"))
     (:function "operator<<" ((out (:ref ("basic_ostream" :char traits))) (c :char8)) (:ref ("basic_ostream"
              :char traits))
       (:clause "[ostream.inserters.character]" :template ((:type traits)) :deleted t))
@@ -240,7 +240,7 @@
     (:function "vprint_unicode" ((os (:ref "ostream")) (fmt "string_view") (args "format_args")) :void
       (:clause "[ostream.formatted.print]" :refused "system: a terminal's native Unicode writing"))
     (:function "vprint_nonunicode" ((os (:ref "ostream")) (fmt "string_view") (args "format_args")) :void
-      (:clause "[ostream.formatted.print]" :refused "catch: a formatted output function of the stream"))
+      (:clause "[ostream.formatted.print]" :refused "not drafted: a formatted output function of the stream"))
     (:function "print" ((os (:ref "ostream")) (fmt ("format_string" (:pack Args))) (args (:pack (:rref Args))))
              :void
       (:clause "[ostream.formatted.print]" :template ((:pack Args)))

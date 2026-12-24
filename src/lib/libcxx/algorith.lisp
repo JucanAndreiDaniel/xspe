@@ -23,8 +23,8 @@
       (ret t))
     (:function "all_of" ((exec (:rref EP)) (first I) (last I) (pred Pred)) :bool
       (:clause "[alg.all.of]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::all_of" first last pred))))
     (:function "any_of" ((first I) (last I) (pred Pred)) :bool
       (:clause "[alg.any.of]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -33,8 +33,8 @@
       (ret nil))
     (:function "any_of" ((exec (:rref EP)) (first I) (last I) (pred Pred)) :bool
       (:clause "[alg.any.of]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::any_of" first last pred))))
     (:function "none_of" ((first I) (last I) (pred Pred)) :bool
       (:clause "[alg.none.of]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -43,8 +43,8 @@
       (ret t))
     (:function "none_of" ((exec (:rref EP)) (first I) (last I) (pred Pred)) :bool
       (:clause "[alg.none.of]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::none_of" first last pred))))
     (:function "for_each" ((first I) (last I) (f F)) F
       (:clause "[alg.foreach]" :template ((:type I) (:type F)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -53,8 +53,8 @@
       (ret ("std::move" f)))
     (:function "for_each" ((exec (:rref EP)) (first I) (last I) (f F)) :void
       (:clause "[alg.foreach]" :template ((:type EP) (:type I) (:type F))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::for_each" first last f)))
     (:function "for_each_n" ((first I) (n Size) (f F)) I
       (:clause "[alg.foreach]" :template ((:type I) (:type Size) (:type F)) :constexpr t)
       (loop while (op ">" n 0) do
@@ -64,32 +64,32 @@
       (ret first))
     (:function "for_each_n" ((exec (:rref EP)) (first I) (n Size) (f F)) I
       (:clause "[alg.foreach]" :template ((:type EP) (:type I) (:type Size) (:type F))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::for_each_n" first n f))))
     (:function "find" ((first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.find]" :template ((:type I) (:type T)) :constexpr t)
       (loop while (and (op "!=" first last) (not (op "==" (deref first) value))) do (op "++" first))
       (ret first))
     (:function "find" ((exec (:rref EP)) (first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.find]" :template ((:type EP) (:type I) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find" first last value))))
     (:function "find_if" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.find]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first last) (not (op "invoke" pred (deref first)))) do (op "++" first))
       (ret first))
     (:function "find_if" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.find]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_if" first last pred))))
     (:function "find_if_not" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.find]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first last) (op "invoke" pred (deref first))) do (op "++" first))
       (ret first))
     (:function "find_if_not" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.find]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_if_not" first last pred))))
     (:function "find_end" ((first I) (last I) (s_first I2) (s_last I2)) I
       (:clause "[alg.find.end]" :template ((:type I) (:type I2)) :constexpr t)
       (when (op "==" s_first s_last) (ret last))
@@ -102,8 +102,8 @@
           (op "++" first))))
     (:function "find_end" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2)) I
       (:clause "[alg.find.end]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_end" first last s_first s_last))))
     (:function "find_end" ((first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.find.end]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (when (op "==" s_first s_last) (ret last))
@@ -116,8 +116,8 @@
           (op "++" first))))
     (:function "find_end" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.find.end]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_end" first last s_first s_last pred))))
     (:function "find_first_of" ((first I) (last I) (s_first I2) (s_last I2)) I
       (:clause "[alg.find.first.of]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -130,8 +130,8 @@
       (ret first))
     (:function "find_first_of" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2)) I
       (:clause "[alg.find.first.of]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_first_of" first last s_first s_last))))
     (:function "find_first_of" ((first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.find.first.of]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -144,8 +144,8 @@
       (ret first))
     (:function "find_first_of" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.find.first.of]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::find_first_of" first last s_first s_last pred))))
     (:function "adjacent_find" ((first I) (last I)) I
       (:clause "[alg.adjacent.find]" :template ((:type I)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -159,8 +159,8 @@
         (ret after)))
     (:function "adjacent_find" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[alg.adjacent.find]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::adjacent_find" first last))))
     (:function "adjacent_find" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.adjacent.find]" :template ((:type I) (:type Pred)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -174,8 +174,8 @@
         (ret after)))
     (:function "adjacent_find" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.adjacent.find]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::adjacent_find" first last pred))))
     (:function "count" ((first I) (last I) (value (:ref (:const T)))) ("iter_difference_t" I)
       (:clause "[alg.count]" :template ((:type I) (:type T)) :constexpr t)
       (let ((n 0))
@@ -186,8 +186,8 @@
         (ret n)))
     (:function "count" ((exec (:rref EP)) (first I) (last I) (value (:ref (:const T)))) ("iter_difference_t" I)
       (:clause "[alg.count]" :template ((:type EP) (:type I) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::count" first last value))))
     (:function "count_if" ((first I) (last I) (pred Pred)) ("iter_difference_t" I)
       (:clause "[alg.count]" :template ((:type I) (:type Pred)) :constexpr t)
       (let ((n 0))
@@ -198,8 +198,8 @@
         (ret n)))
     (:function "count_if" ((exec (:rref EP)) (first I) (last I) (pred Pred)) ("iter_difference_t" I)
       (:clause "[alg.count]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::count_if" first last pred))))
     (:function "mismatch" ((first1 I) (last1 I) (first2 I2)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "==" (deref first1) (deref first2))) do
@@ -208,8 +208,8 @@
       (ret (make ("pair" I I2) first1 first2)))
     (:function "mismatch" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::mismatch" first1 last1 first2))))
     (:function "mismatch" ((first1 I) (last1 I) (first2 I2) (pred Pred)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "invoke" pred (deref first1) (deref first2))) do
@@ -218,8 +218,8 @@
       (ret (make ("pair" I I2) first1 first2)))
     (:function "mismatch" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (pred Pred)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::mismatch" first1 last1 first2 pred))))
     (:function "mismatch" ((first1 I) (last1 I) (first2 I2) (last2 I2)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2) (op "==" (deref first1) (deref first2))) do
@@ -228,8 +228,8 @@
       (ret (make ("pair" I I2) first1 first2)))
     (:function "mismatch" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::mismatch" first1 last1 first2 last2))))
     (:function "mismatch" ((first1 I) (last1 I) (first2 I2) (last2 I2) (pred Pred)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2) (op "invoke" pred (deref first1) (deref first2)))
@@ -239,8 +239,8 @@
       (ret (make ("pair" I I2) first1 first2)))
     (:function "mismatch" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (pred Pred)) ("pair" I I2)
       (:clause "[mismatch]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::mismatch" first1 last1 first2 last2 pred))))
     (:function "equal" ((first1 I) (last1 I) (first2 I2)) :bool
       (:clause "[alg.equal]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (op "!=" first1 last1) do
@@ -250,8 +250,8 @@
       (ret t))
     (:function "equal" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2)) :bool
       (:clause "[alg.equal]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::equal" first1 last1 first2))))
     (:function "equal" ((first1 I) (last1 I) (first2 I2) (pred Pred)) :bool
       (:clause "[alg.equal]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while (op "!=" first1 last1) do
@@ -261,8 +261,8 @@
       (ret t))
     (:function "equal" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (pred Pred)) :bool
       (:clause "[alg.equal]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::equal" first1 last1 first2 pred))))
     (:function "equal" ((first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
       (:clause "[alg.equal]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -272,8 +272,8 @@
       (ret (and (op "==" first1 last1) (op "==" first2 last2))))
     (:function "equal" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
       (:clause "[alg.equal]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::equal" first1 last1 first2 last2))))
     (:function "equal" ((first1 I) (last1 I) (first2 I2) (last2 I2) (pred Pred)) :bool
       (:clause "[alg.equal]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -283,8 +283,8 @@
       (ret (and (op "==" first1 last1) (op "==" first2 last2))))
     (:function "equal" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (pred Pred)) :bool
       (:clause "[alg.equal]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::equal" first1 last1 first2 last2 pred))))
     (:function "is_permutation" ((first1 I) (last1 I) (first2 I2)) :bool
       (:clause "[alg.is.permutation]" :template ((:type I) (:type I2)) :constexpr t)
       (let ((last2 first2))
@@ -362,8 +362,8 @@
           (op "++" first))))
     (:function "search" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2)) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::search" first last s_first s_last))))
     (:function "search" ((first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.search]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
       (loop while t do
@@ -377,8 +377,8 @@
           (op "++" first))))
     (:function "search" ((exec (:rref EP)) (first I) (last I) (s_first I2) (s_last I2) (pred Pred)) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type I2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::search" first last s_first s_last pred))))
     (:function "search" ((first I) (last I) (searcher (:ref (:const Searcher)))) I
       (:clause "[alg.search]" :template ((:type I) (:type Searcher)) :constexpr t)
       (ret (field (op "invoke" searcher first last) "first")))
@@ -398,8 +398,8 @@
       (ret first))
     (:function "search_n" ((exec (:rref EP)) (first I) (last I) (count Size) (value (:ref (:const T)))) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type Size) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::search_n" first last count value))))
     (:function "search_n" ((first I) (last I) (count Size) (value (:ref (:const T))) (pred Pred)) I
       (:clause "[alg.search]" :template ((:type I) (:type Size) (:type T) (:type Pred)) :constexpr t)
       (when (op "<=" count 0) (ret first))
@@ -416,8 +416,8 @@
       (ret first))
     (:function "search_n" ((exec (:rref EP)) (first I) (last I) (count Size) (value (:ref (:const T))) (pred Pred)) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type Size) (:type T) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::search_n" first last count value pred))))
     (:function "copy" ((first I) (last I) (result O)) O
       (:clause "[alg.copy]" :template ((:type I) (:type O)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -427,8 +427,8 @@
       (ret result))
     (:function "copy" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[alg.copy]" :template ((:type EP) (:type I) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::copy" first last result))))
     (:function "copy_n" ((first I) (n Size) (result O)) O
       (:clause "[alg.copy]" :template ((:type I) (:type Size) (:type O)) :constexpr t)
       (loop while (op ">" n 0) do
@@ -440,8 +440,8 @@
       (ret result))
     (:function "copy_n" ((exec (:rref EP)) (first I) (n Size) (result O)) O
       (:clause "[alg.copy]" :template ((:type EP) (:type I) (:type Size) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::copy_n" first n result))))
     (:function "copy_if" ((first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.copy]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -452,8 +452,8 @@
       (ret result))
     (:function "copy_if" ((exec (:rref EP)) (first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.copy]" :template ((:type EP) (:type I) (:type O) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::copy_if" first last result pred))))
     (:function "copy_backward" ((first I) (last I) (result O)) O
       (:clause "[alg.copy]" :template ((:type I) (:type O)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -470,8 +470,8 @@
       (ret result))
     (:function "move" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[alg.move]" :template ((:type EP) (:type I) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::move" first last result))))
     (:function "move_backward" ((first I) (last I) (result O)) O
       (:clause "[alg.move]" :template ((:type I) (:type O)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -488,8 +488,8 @@
       (ret first2))
     (:function "swap_ranges" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2)) I2
       (:clause "[alg.swap]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::swap_ranges" first1 last1 first2))))
     (:function "iter_swap" ((a I) (b I2)) :void
       (:clause "[alg.swap]" :template ((:type I) (:type I2)) :constexpr t)
       (adl "swap" (:using "std::swap") (deref a) (deref b)))
@@ -502,8 +502,8 @@
       (ret result))
     (:function "transform" ((exec (:rref EP)) (first I) (last I) (result O) (op F)) O
       (:clause "[alg.transform]" :template ((:type EP) (:type I) (:type O) (:type F))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform" first last result op))))
     (:function "transform" ((first1 I) (last1 I) (first2 I2) (result O) (binary_op F)) O
       (:clause "[alg.transform]" :template ((:type I) (:type I2) (:type O) (:type F)) :constexpr t)
       (loop while (op "!=" first1 last1) do
@@ -514,8 +514,8 @@
       (ret result))
     (:function "transform" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (result O) (binary_op F)) O
       (:clause "[alg.transform]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type F))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform" first1 last1 first2 result binary_op))))
     (:function "replace" ((first I) (last I) (old_value (:ref (:const T))) (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type I) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -524,8 +524,8 @@
     (:function "replace" ((exec (:rref EP)) (first I) (last I) (old_value (:ref (:const T)))
             (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::replace" first last old_value new_value)))
     (:function "replace_if" ((first I) (last I) (pred Pred) (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type I) (:type Pred) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -533,8 +533,8 @@
         (op "++" first)))
     (:function "replace_if" ((exec (:rref EP)) (first I) (last I) (pred Pred) (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type Pred) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::replace_if" first last pred new_value)))
     (:function "replace_copy" ((first I) (last I) (result O) (old_value (:ref (:const T)))
             (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type I) (:type O) (:type T)) :constexpr t)
@@ -548,8 +548,8 @@
     (:function "replace_copy" ((exec (:rref EP)) (first I) (last I) (result O) (old_value (:ref (:const T)))
             (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type O) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::replace_copy" first last result old_value new_value))))
     (:function "replace_copy_if" ((first I) (last I) (result O) (pred Pred) (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type I) (:type O) (:type Pred) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -562,8 +562,8 @@
     (:function "replace_copy_if" ((exec (:rref EP)) (first I) (last I) (result O) (pred Pred)
             (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type O) (:type Pred) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::replace_copy_if" first last result pred new_value))))
     (:function "fill" ((first I) (last I) (value (:ref (:const T)))) :void
       (:clause "[alg.fill]" :template ((:type I) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -571,8 +571,8 @@
         (op "++" first)))
     (:function "fill" ((exec (:rref EP)) (first I) (last I) (value (:ref (:const T)))) :void
       (:clause "[alg.fill]" :template ((:type EP) (:type I) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::fill" first last value)))
     (:function "fill_n" ((first O) (n Size) (value (:ref (:const T)))) O
       (:clause "[alg.fill]" :template ((:type O) (:type Size) (:type T)) :constexpr t)
       (loop while (op ">" n 0) do
@@ -582,8 +582,8 @@
       (ret first))
     (:function "fill_n" ((exec (:rref EP)) (first O) (n Size) (value (:ref (:const T)))) O
       (:clause "[alg.fill]" :template ((:type EP) (:type O) (:type Size) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::fill_n" first n value))))
     (:function "generate" ((first I) (last I) (gen G)) :void
       (:clause "[alg.generate]" :template ((:type I) (:type G)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -591,8 +591,8 @@
         (op "++" first)))
     (:function "generate" ((exec (:rref EP)) (first I) (last I) (gen G)) :void
       (:clause "[alg.generate]" :template ((:type EP) (:type I) (:type G))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::generate" first last gen)))
     (:function "generate_n" ((first O) (n Size) (gen G)) O
       (:clause "[alg.generate]" :template ((:type O) (:type Size) (:type G)) :constexpr t)
       (loop while (op ">" n 0) do
@@ -602,8 +602,8 @@
       (ret first))
     (:function "generate_n" ((exec (:rref EP)) (first O) (n Size) (gen G)) O
       (:clause "[alg.generate]" :template ((:type EP) (:type O) (:type Size) (:type G))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::generate_n" first n gen))))
     (:function "remove" ((first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.remove]" :template ((:type I) (:type T)) :constexpr t)
       (loop while (and (op "!=" first last) (not (op "==" (deref first) value))) do (op "++" first))
@@ -619,8 +619,8 @@
         (ret first)))
     (:function "remove" ((exec (:rref EP)) (first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.remove]" :template ((:type EP) (:type I) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::remove" first last value))))
     (:function "remove_if" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.remove]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first last) (not (op "invoke" pred (deref first)))) do (op "++" first))
@@ -636,8 +636,8 @@
         (ret first)))
     (:function "remove_if" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.remove]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::remove_if" first last pred))))
     (:function "remove_copy" ((first I) (last I) (result O) (value (:ref (:const T)))) O
       (:clause "[alg.remove]" :template ((:type I) (:type O) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -648,8 +648,8 @@
       (ret result))
     (:function "remove_copy" ((exec (:rref EP)) (first I) (last I) (result O) (value (:ref (:const T)))) O
       (:clause "[alg.remove]" :template ((:type EP) (:type I) (:type O) (:type T))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::remove_copy" first last result value))))
     (:function "remove_copy_if" ((first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.remove]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -660,8 +660,8 @@
       (ret result))
     (:function "remove_copy_if" ((exec (:rref EP)) (first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.remove]" :template ((:type EP) (:type I) (:type O) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::remove_copy_if" first last result pred))))
     (:function "unique" ((first I) (last I)) I
       (:clause "[alg.unique]" :template ((:type I)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -677,8 +677,8 @@
         (ret result)))
     (:function "unique" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[alg.unique]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::unique" first last))))
     (:function "unique" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.unique]" :template ((:type I) (:type Pred)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -694,8 +694,8 @@
         (ret result)))
     (:function "unique" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.unique]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::unique" first last pred))))
     (:function "unique_copy" ((first I) (last I) (result O)) O
       (:clause "[alg.unique]" :template ((:type I) (:type O)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -714,8 +714,8 @@
         (ret result)))
     (:function "unique_copy" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[alg.unique]" :template ((:type EP) (:type I) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::unique_copy" first last result))))
     (:function "unique_copy" ((first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.unique]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -734,8 +734,8 @@
         (ret result)))
     (:function "unique_copy" ((exec (:rref EP)) (first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.unique]" :template ((:type EP) (:type I) (:type O) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::unique_copy" first last result pred))))
     (:function "reverse" ((first I) (last I)) :void
       (:clause "[alg.reverse]" :template ((:type I)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -745,8 +745,8 @@
         (op "++" first)))
     (:function "reverse" ((exec (:rref EP)) (first I) (last I)) :void
       (:clause "[alg.reverse]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::reverse" first last)))
     (:function "reverse_copy" ((first I) (last I) (result O)) O
       (:clause "[alg.reverse]" :template ((:type I) (:type O)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -756,8 +756,8 @@
       (ret result))
     (:function "reverse_copy" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[alg.reverse]" :template ((:type EP) (:type I) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::reverse_copy" first last result))))
     (:function "rotate" ((first I) (middle I) (last I)) I
       (:clause "[alg.rotate]" :template ((:type I)) :constexpr t)
       (when (op "==" first middle) (ret last))
@@ -773,15 +773,15 @@
         (ret write)))
     (:function "rotate" ((exec (:rref EP)) (first I) (middle I) (last I)) I
       (:clause "[alg.rotate]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::rotate" first middle last))))
     (:function "rotate_copy" ((first I) (middle I) (last I) (result O)) O
       (:clause "[alg.rotate]" :template ((:type I) (:type O)) :constexpr t)
       (ret ("std::copy" first middle ("std::copy" middle last result))))
     (:function "rotate_copy" ((exec (:rref EP)) (first I) (middle I) (last I) (result O)) O
       (:clause "[alg.rotate]" :template ((:type EP) (:type I) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::rotate_copy" first middle last result))))
     (:function "sample" ((first I) (last I) (out O) (n Distance) (g (:rref G))) O
       (:clause "[alg.random.sample]" :template ((:type I) (:type O) (:type Distance) (:type G)))
       (if-constexpr ("derived_from" (:dep ("iterator_traits" I) "iterator_category") "forward_iterator_tag")
@@ -837,8 +837,8 @@
         (ret ("std::move" middle last first))))
     (:function "shift_left" ((exec (:rref EP)) (first I) (last I) (n ("iter_difference_t" I))) I
       (:clause "[alg.shift]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::shift_left" first last n))))
     (:function "shift_right" ((first I) (last I) (n ("iter_difference_t" I))) I
       (:clause "[alg.shift]" :template ((:type I)) :constexpr t :requires ("bidirectional_iterator" I))
       (when (= n 0) (ret first))
@@ -854,8 +854,8 @@
        :refused "the forward iterator form is not drafted"))
     (:function "shift_right" ((exec (:rref EP)) (first I) (last I) (n ("iter_difference_t" I))) I
       (:clause "[alg.shift]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::shift_right" first last n))))
     (:function "__sift_down" ((first I) (count ("iter_difference_t" I)) (hole ("iter_difference_t" I))) :void
       (:clause "[alg.sorting]" :template ((:type I)) :constexpr t)
       (loop while t do
@@ -1051,8 +1051,8 @@
         ("std::__sort_heap" first count)))
     (:function "sort" ((exec (:rref EP)) (first I) (last I)) :void
       (:clause "[sort]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::sort" first last)))
     (:function "sort" ((first I) (last I) (comp Compare)) :void
       (:clause "[sort]" :template ((:type I) (:type Compare)) :constexpr t)
       (let ((count (op "-" last first)))
@@ -1061,22 +1061,22 @@
         ("std::__sort_heap" first count comp)))
     (:function "sort" ((exec (:rref EP)) (first I) (last I) (comp Compare)) :void
       (:clause "[sort]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::sort" first last comp)))
     (:function "stable_sort" ((first I) (last I)) :void
       (:clause "[stable.sort]" :template ((:type I)) :constexpr t)
       ("std::__stable_sort" first (op "-" last first)))
     (:function "stable_sort" ((exec (:rref EP)) (first I) (last I)) :void
       (:clause "[stable.sort]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::stable_sort" first last)))
     (:function "stable_sort" ((first I) (last I) (comp Compare)) :void
       (:clause "[stable.sort]" :template ((:type I) (:type Compare)) :constexpr t)
       ("std::__stable_sort" first (op "-" last first) comp))
     (:function "stable_sort" ((exec (:rref EP)) (first I) (last I) (comp Compare)) :void
       (:clause "[stable.sort]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::stable_sort" first last comp)))
     (:function "partial_sort" ((first I) (middle I) (last I)) :void
       (:clause "[partial.sort]" :template ((:type I)) :constexpr t)
       (let ((count (op "-" middle first)) (i middle))
@@ -1091,8 +1091,8 @@
         ("std::__sort_heap" first count)))
     (:function "partial_sort" ((exec (:rref EP)) (first I) (middle I) (last I)) :void
       (:clause "[partial.sort]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::partial_sort" first middle last)))
     (:function "partial_sort" ((first I) (middle I) (last I) (comp Compare)) :void
       (:clause "[partial.sort]" :template ((:type I) (:type Compare)) :constexpr t)
       (let ((count (op "-" middle first)) (i middle))
@@ -1107,8 +1107,8 @@
         ("std::__sort_heap" first count comp)))
     (:function "partial_sort" ((exec (:rref EP)) (first I) (middle I) (last I) (comp Compare)) :void
       (:clause "[partial.sort]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::partial_sort" first middle last comp)))
     (:function "partial_sort_copy" ((first I) (last I) (out I2) (out_last I2)) I2
       (:clause "[partial.sort.copy]" :template ((:type I) (:type I2)) :constexpr t)
       (let ((count 0) (room (op "-" out_last out)))
@@ -1128,8 +1128,8 @@
         (ret (op "+" out count))))
     (:function "partial_sort_copy" ((exec (:rref EP)) (first I) (last I) (out I2) (out_last I2)) I2
       (:clause "[partial.sort.copy]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::partial_sort_copy" first last out out_last))))
     (:function "partial_sort_copy" ((first I) (last I) (out I2) (out_last I2) (comp Compare)) I2
       (:clause "[partial.sort.copy]" :template ((:type I) (:type I2) (:type Compare)) :constexpr t)
       (let ((count 0) (room (op "-" out_last out)))
@@ -1149,22 +1149,22 @@
         (ret (op "+" out count))))
     (:function "partial_sort_copy" ((exec (:rref EP)) (first I) (last I) (out I2) (out_last I2) (comp Compare)) I2
       (:clause "[partial.sort.copy]" :template ((:type EP) (:type I) (:type I2) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::partial_sort_copy" first last out out_last comp))))
     (:function "is_sorted" ((first I) (last I)) :bool
       (:clause "[is.sorted]" :template ((:type I)) :constexpr t)
       (ret (op "==" ("std::is_sorted_until" first last) last)))
     (:function "is_sorted" ((exec (:rref EP)) (first I) (last I)) :bool
       (:clause "[is.sorted]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_sorted" first last))))
     (:function "is_sorted" ((first I) (last I) (comp Compare)) :bool
       (:clause "[is.sorted]" :template ((:type I) (:type Compare)) :constexpr t)
       (ret (op "==" ("std::is_sorted_until" first last comp) last)))
     (:function "is_sorted" ((exec (:rref EP)) (first I) (last I) (comp Compare)) :bool
       (:clause "[is.sorted]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_sorted" first last comp))))
     (:function "is_sorted_until" ((first I) (last I)) I
       (:clause "[is.sorted]" :template ((:type I)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -1178,8 +1178,8 @@
         (ret after)))
     (:function "is_sorted_until" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[is.sorted]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_sorted_until" first last))))
     (:function "is_sorted_until" ((first I) (last I) (comp Compare)) I
       (:clause "[is.sorted]" :template ((:type I) (:type Compare)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -1193,22 +1193,22 @@
         (ret after)))
     (:function "is_sorted_until" ((exec (:rref EP)) (first I) (last I) (comp Compare)) I
       (:clause "[is.sorted]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_sorted_until" first last comp))))
     (:function "nth_element" ((first I) (nth I) (last I)) :void
       (:clause "[alg.nth.element]" :template ((:type I)) :constexpr t)
       (unless (op "==" nth last) ("std::__select" first nth last)))
     (:function "nth_element" ((exec (:rref EP)) (first I) (nth I) (last I)) :void
       (:clause "[alg.nth.element]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::nth_element" first nth last)))
     (:function "nth_element" ((first I) (nth I) (last I) (comp Compare)) :void
       (:clause "[alg.nth.element]" :template ((:type I) (:type Compare)) :constexpr t)
       (unless (op "==" nth last) ("std::__select" first nth last comp)))
     (:function "nth_element" ((exec (:rref EP)) (first I) (nth I) (last I) (comp Compare)) :void
       (:clause "[alg.nth.element]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::nth_element" first nth last comp)))
     (:function "lower_bound" ((first I) (last I) (value (:ref (:const T)))) I
       (:clause "[lower.bound]" :template ((:type I) (:type T)) :constexpr t)
       (let ((count ("std::distance" first last)))
@@ -1296,8 +1296,8 @@
       (ret t))
     (:function "is_partitioned" ((exec (:rref EP)) (first I) (last I) (pred Pred)) :bool
       (:clause "[alg.partitions]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_partitioned" first last pred))))
     (:function "partition" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.partitions]" :template ((:type I) (:type Pred)) :constexpr t)
       (loop while (and (op "!=" first last) (op "invoke" pred (deref first))) do (op "++" first))
@@ -1313,8 +1313,8 @@
         (ret first)))
     (:function "partition" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.partitions]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::partition" first last pred))))
     (:function "__stable_partition" ((first I) (count ("iter_difference_t" I)) (pred (:ref Pred))) I
       (:clause "[alg.partitions]" :template ((:type I) (:type Pred)) :constexpr t)
       (when (= count 1)
@@ -1333,8 +1333,8 @@
       (ret ("std::__stable_partition" first ("std::distance" first last) pred)))
     (:function "stable_partition" ((exec (:rref EP)) (first I) (last I) (pred Pred)) I
       (:clause "[alg.partitions]" :template ((:type EP) (:type I) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::stable_partition" first last pred))))
     (:function "partition_copy" ((first I) (last I) (out_true O) (out_false O2) (pred Pred)) ("pair" O O2)
       (:clause "[alg.partitions]" :template ((:type I) (:type O) (:type O2) (:type Pred)) :constexpr t)
       (loop while (op "!=" first last) do
@@ -1346,8 +1346,8 @@
     (:function "partition_copy" ((exec (:rref EP)) (first I) (last I) (out_true O) (out_false O2) (pred Pred))
       ("pair" O O2)
       (:clause "[alg.partitions]" :template ((:type EP) (:type I) (:type O) (:type O2) (:type Pred))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::partition_copy" first last out_true out_false pred))))
     (:function "partition_point" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.partitions]" :template ((:type I) (:type Pred)) :constexpr t)
       (let ((count ("std::distance" first last)))
@@ -1376,8 +1376,8 @@
       (ret result))
     (:function "merge" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[alg.merge]" :template ((:type EP) (:type I) (:type I2) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::merge" first1 last1 first2 last2 result))))
     (:function "merge" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[alg.merge]" :template ((:type I) (:type I2) (:type O) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1391,22 +1391,22 @@
       (ret result))
     (:function "merge" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[alg.merge]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::merge" first1 last1 first2 last2 result comp))))
     (:function "inplace_merge" ((first I) (middle I) (last I)) :void
       (:clause "[alg.merge]" :template ((:type I)) :constexpr t)
       ("std::__merge_in_place" first middle last ("std::distance" first middle) ("std::distance" middle last)))
     (:function "inplace_merge" ((exec (:rref EP)) (first I) (middle I) (last I)) :void
       (:clause "[alg.merge]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::inplace_merge" first middle last)))
     (:function "inplace_merge" ((first I) (middle I) (last I) (comp Compare)) :void
       (:clause "[alg.merge]" :template ((:type I) (:type Compare)) :constexpr t)
       ("std::__merge_in_place" first middle last ("std::distance" first middle) ("std::distance" middle last) comp))
     (:function "inplace_merge" ((exec (:rref EP)) (first I) (middle I) (last I) (comp Compare)) :void
       (:clause "[alg.merge]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw ("std::inplace_merge" first middle last comp)))
     (:function "includes" ((first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
       (:clause "[includes]" :template ((:type I) (:type I2)) :constexpr t)
       (loop while (op "!=" first2 last2) do
@@ -1416,8 +1416,8 @@
       (ret t))
     (:function "includes" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
       (:clause "[includes]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::includes" first1 last1 first2 last2))))
     (:function "includes" ((first1 I) (last1 I) (first2 I2) (last2 I2) (comp Compare)) :bool
       (:clause "[includes]" :template ((:type I) (:type I2) (:type Compare)) :constexpr t)
       (loop while (op "!=" first2 last2) do
@@ -1427,8 +1427,8 @@
       (ret t))
     (:function "includes" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (comp Compare)) :bool
       (:clause "[includes]" :template ((:type EP) (:type I) (:type I2) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::includes" first1 last1 first2 last2 comp))))
     (:function "set_union" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.union]" :template ((:type I) (:type I2) (:type O)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1444,8 +1444,8 @@
       (ret result))
     (:function "set_union" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.union]" :template ((:type EP) (:type I) (:type I2) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_union" first1 last1 first2 last2 result))))
     (:function "set_union" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[set.union]" :template ((:type I) (:type I2) (:type O) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1461,8 +1461,8 @@
       (ret result))
     (:function "set_union" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[set.union]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_union" first1 last1 first2 last2 result comp))))
     (:function "set_intersection" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.intersection]" :template ((:type I) (:type I2) (:type O)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1472,8 +1472,8 @@
       (ret result))
     (:function "set_intersection" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.intersection]" :template ((:type EP) (:type I) (:type I2) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_intersection" first1 last1 first2 last2 result))))
     (:function "set_intersection" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[set.intersection]" :template ((:type I) (:type I2) (:type O) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1484,8 +1484,8 @@
     (:function "set_intersection" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)
             (comp Compare)) O
       (:clause "[set.intersection]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_intersection" first1 last1 first2 last2 result comp))))
     (:function "set_difference" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.difference]" :template ((:type I) (:type I2) (:type O)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1498,8 +1498,8 @@
       (ret result))
     (:function "set_difference" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.difference]" :template ((:type EP) (:type I) (:type I2) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_difference" first1 last1 first2 last2 result))))
     (:function "set_difference" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[set.difference]" :template ((:type I) (:type I2) (:type O) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1513,8 +1513,8 @@
     (:function "set_difference" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)
             (comp Compare)) O
       (:clause "[set.difference]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_difference" first1 last1 first2 last2 result comp))))
     (:function "set_symmetric_difference" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.symmetric.difference]" :template ((:type I) (:type I2) (:type O)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1530,8 +1530,8 @@
       (ret result))
     (:function "set_symmetric_difference" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
       (:clause "[set.symmetric.difference]" :template ((:type EP) (:type I) (:type I2) (:type O))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_symmetric_difference" first1 last1 first2 last2 result))))
     (:function "set_symmetric_difference" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O) (comp Compare)) O
       (:clause "[set.symmetric.difference]" :template ((:type I) (:type I2) (:type O) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1548,8 +1548,8 @@
     (:function "set_symmetric_difference" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2) (result O)
             (comp Compare)) O
       (:clause "[set.symmetric.difference]" :template ((:type EP) (:type I) (:type I2) (:type O) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::set_symmetric_difference" first1 last1 first2 last2 result comp))))
     (:function "push_heap" ((first I) (last I)) :void
       (:clause "[push.heap]" :template ((:type I)) :constexpr t)
       ("std::__push_heap" first (op "-" last first)))
@@ -1579,15 +1579,15 @@
       (ret (op "==" ("std::is_heap_until" first last) last)))
     (:function "is_heap" ((exec (:rref EP)) (first I) (last I)) :bool
       (:clause "[is.heap]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_heap" first last))))
     (:function "is_heap" ((first I) (last I) (comp Compare)) :bool
       (:clause "[is.heap]" :template ((:type I) (:type Compare)) :constexpr t)
       (ret (op "==" ("std::is_heap_until" first last comp) last)))
     (:function "is_heap" ((exec (:rref EP)) (first I) (last I) (comp Compare)) :bool
       (:clause "[is.heap]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_heap" first last comp))))
     (:function "is_heap_until" ((first I) (last I)) I
       (:clause "[is.heap]" :template ((:type I)) :constexpr t)
       (let ((count (op "-" last first)) (i 1))
@@ -1598,8 +1598,8 @@
         (ret last)))
     (:function "is_heap_until" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[is.heap]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_heap_until" first last))))
     (:function "is_heap_until" ((first I) (last I) (comp Compare)) I
       (:clause "[is.heap]" :template ((:type I) (:type Compare)) :constexpr t)
       (let ((count (op "-" last first)) (i 1))
@@ -1610,8 +1610,8 @@
         (ret last)))
     (:function "is_heap_until" ((exec (:rref EP)) (first I) (last I) (comp Compare)) I
       (:clause "[is.heap]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::is_heap_until" first last comp))))
     (:function "min" ((a (:ref (:const T))) (b (:ref (:const T)))) (:ref (:const T))
       (:clause "[alg.min.max]" :template ((:type T)) :constexpr t)
       (if (op "<" b a) (ret b) (ret a)))
@@ -1669,8 +1669,8 @@
         (ret best)))
     (:function "min_element" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[alg.min.max]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::min_element" first last))))
     (:function "min_element" ((first I) (last I) (comp Compare)) I
       (:clause "[alg.min.max]" :template ((:type I) (:type Compare)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -1683,8 +1683,8 @@
         (ret best)))
     (:function "min_element" ((exec (:rref EP)) (first I) (last I) (comp Compare)) I
       (:clause "[alg.min.max]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::min_element" first last comp))))
     (:function "max_element" ((first I) (last I)) I
       (:clause "[alg.min.max]" :template ((:type I)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -1697,8 +1697,8 @@
         (ret best)))
     (:function "max_element" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[alg.min.max]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::max_element" first last))))
     (:function "max_element" ((first I) (last I) (comp Compare)) I
       (:clause "[alg.min.max]" :template ((:type I) (:type Compare)) :constexpr t)
       (when (op "==" first last) (ret first))
@@ -1711,8 +1711,8 @@
         (ret best)))
     (:function "max_element" ((exec (:rref EP)) (first I) (last I) (comp Compare)) I
       (:clause "[alg.min.max]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::max_element" first last comp))))
     (:function "minmax_element" ((first I) (last I)) ("pair" I I)
       (:clause "[alg.min.max]" :template ((:type I)) :constexpr t)
       (let ((low first) (high first))
@@ -1737,8 +1737,8 @@
         (ret (make ("pair" I I) low high))))
     (:function "minmax_element" ((exec (:rref EP)) (first I) (last I)) ("pair" I I)
       (:clause "[alg.min.max]" :template ((:type EP) (:type I))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::minmax_element" first last))))
     (:function "minmax_element" ((first I) (last I) (comp Compare)) ("pair" I I)
       (:clause "[alg.min.max]" :template ((:type I) (:type Compare)) :constexpr t)
       (let ((low first) (high first))
@@ -1763,8 +1763,8 @@
         (ret (make ("pair" I I) low high))))
     (:function "minmax_element" ((exec (:rref EP)) (first I) (last I) (comp Compare)) ("pair" I I)
       (:clause "[alg.min.max]" :template ((:type EP) (:type I) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::minmax_element" first last comp))))
     (:function "clamp" ((v (:ref (:const T))) (lo (:ref (:const T))) (hi (:ref (:const T)))) (:ref (:const T))
       (:clause "[alg.clamp]" :template ((:type T)) :constexpr t)
       (cond ((op "<" v lo) (ret lo))
@@ -1786,8 +1786,8 @@
       (ret (and (op "==" first1 last1) (op "!=" first2 last2))))
     (:function "lexicographical_compare" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
       (:clause "[alg.lex.comparison]" :template ((:type EP) (:type I) (:type I2))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::lexicographical_compare" first1 last1 first2 last2))))
     (:function "lexicographical_compare" ((first1 I) (last1 I) (first2 I2) (last2 I2) (comp Compare)) :bool
       (:clause "[alg.lex.comparison]" :template ((:type I) (:type I2) (:type Compare)) :constexpr t)
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
@@ -1799,8 +1799,8 @@
     (:function "lexicographical_compare" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (last2 I2)
             (comp Compare)) :bool
       (:clause "[alg.lex.comparison]" :template ((:type EP) (:type I) (:type I2) (:type Compare))
-       :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+       :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::lexicographical_compare" first1 last1 first2 last2 comp))))
     (:function "lexicographical_compare_three_way" ((first1 I) (last1 I) (first2 I2) (last2 I2) (comp Cmp))
       (:decltype (op "invoke" comp (deref first1) (deref first2)))
       (:clause "[alg.three.way]" :template ((:type I) (:type I2) (:type Cmp)) :constexpr t)

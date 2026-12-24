@@ -49,24 +49,24 @@
          (:init ("store_")))
        (:ctor ((args (:pack (:ref (:const Types)))))
          (:constexpr t :explicit (not (fold "&&" ("is_convertible_v" (:ref (:const (:pack Types))) (:pack Types))))
-          :requires (and (>= ("__count_v" (:pack Types)) 1) (fold "&&" ("is_copy_constructible_v" (:pack Types)))))
+          :requires (and (>= (sizeof-pack Types) 1) (fold "&&" ("is_copy_constructible_v" (:pack Types)))))
          (:init ("store_" (expand args))))
        (:ctor ((args (:pack (:rref UTypes))))
          (:template ((:pack UTypes)) :constexpr t
           :explicit (not (fold "&&" ("is_convertible_v" (:pack UTypes) (:pack Types))))
-          :requires (and (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types))) (>= ("__count_v" (:pack Types)) 1)
+          :requires (and (= (sizeof-pack UTypes) (sizeof-pack Types)) (>= (sizeof-pack Types) 1)
                          (fold "&&" ("is_constructible_v" (:pack Types) (:pack UTypes)))))
          (:init ("store_" (expand (tcall "forward" (UTypes) args)))))
        (:ctor ((tu (:ref (:const "tuple")))) (:defaulted t))
        (:ctor ((tu (:rref "tuple"))) (:defaulted t))
        (:ctor ((other (:rref ("tuple" (:pack UTypes)))))
          (:template ((:pack UTypes)) :constexpr t
-          :requires (and (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types)))
+          :requires (and (= (sizeof-pack UTypes) (sizeof-pack Types))
                          (fold "&&" ("is_constructible_v" (:pack Types) (:pack UTypes)))))
          (:init ("(delegate)" (make "__from_tuple_t") ("move" other) (make ("index_sequence_for" (:pack Types))))))
        (:ctor ((other (:ref (:const ("tuple" (:pack UTypes))))))
          (:template ((:pack UTypes)) :constexpr t
-          :requires (and (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types)))
+          :requires (and (= (sizeof-pack UTypes) (sizeof-pack Types))
                          (fold "&&" ("is_constructible_v" (:pack Types) (:ref (:const (:pack UTypes)))))))
          (:init ("(delegate)" (make "__from_tuple_t") other (make ("index_sequence_for" (:pack Types))))))
        (:ctor ((tag "__from_tuple_t") (other (:rref Tu)) (seq ("index_sequence" (expand I))))
@@ -76,11 +76,11 @@
          (:template ((:type U1) (:type U2)) :constexpr t
           :explicit (or (not ("is_convertible_v" U1 (:dep ("tuple_element" 0 "tuple") "type")))
                         (not ("is_convertible_v" U2 (:dep ("tuple_element" 1 "tuple") "type"))))
-          :requires (= ("__count_v" (:pack Types)) 2))
+          :requires (= (sizeof-pack Types) 2))
          (:init ("store_" (tcall "forward" (U1) (field p "first")) (tcall "forward" (U2) (field p "second")))))
        (:ctor ((tag "allocator_arg_t") (a (:ref (:const Alloc))) (args (:pack (:rref UTypes))))
          (:template ((:type Alloc) (:pack UTypes)) :constexpr t
-         :requires (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types))))
+         :requires (= (sizeof-pack UTypes) (sizeof-pack Types)))
          (:init ("store_" (expand (tcall "make_obj_using_allocator" (Types) a (tcall "forward" (UTypes) args))))))
 
        (:method "operator=" ((tu (:ref (:const "tuple")))) (:ref "tuple")
@@ -93,11 +93,11 @@
          ("__chain_assign" (@ "store_") ("move" (field tu "store_")))
          (ret (deref this)))
        (:method "operator=" ((other (:rref ("tuple" (:pack UTypes))))) (:ref "tuple")
-         (:template ((:pack UTypes)) :constexpr t :requires (= ("__count_v" (:pack UTypes)) ("__count_v" (:pack Types))))
+         (:template ((:pack UTypes)) :constexpr t :requires (= (sizeof-pack UTypes) (sizeof-pack Types)))
          ("__chain_assign" (@ "store_") ("move" (mcall other "__store")))
          (ret (deref this)))
        (:method "operator=" ((p (:rref ("pair" U1 U2)))) (:ref "tuple")
-         (:template ((:type U1) (:type U2)) :constexpr t :requires (= ("__count_v" (:pack Types)) 2))
+         (:template ((:type U1) (:type U2)) :constexpr t :requires (= (sizeof-pack Types) 2))
          (op "=" (tcall "__chain_get" (0) (@ "store_")) (tcall "forward" (U1) (field p "first")))
          (op "=" (tcall "__chain_get" (1) (@ "store_")) (tcall "forward" (U2) (field p "second")))
          (ret (deref this)))
@@ -136,22 +136,11 @@
     ;; [tuple.helper]
     (:class "tuple_size" (:clause "[tuple.helper]" :template ((:type T)) :key :struct))
     (:class "tuple_size" (:clause "[tuple.helper]" :template ((:pack Types)) :specializes (("tuple" (:pack Types)))
-                          :key :struct :bases ((:public ("integral_constant" :size ("__count_v" (:pack Types)))))))
+                          :key :struct :bases ((:public ("integral_constant" :size (sizeof-pack Types))))))
     (:class "tuple_size" (:clause "[tuple.helper]" :template ((:type T)) :specializes ((:const T)) :key :struct
                           :bases ((:public ("integral_constant" :size ("tuple_size_v" T))))))
-    ;; a program's own tuple_size is not seen: the form has no word for a dependent static member, X::value
-    (:variable "tuple_size_v" :size (:clause "[tuple.helper]" :template ((:type T)) :inline t :constexpr t
-                                     :refused "tuple_size<T>::value: no word for a dependent static member"))
-    (:variable "tuple_size_v" :size
-      (:clause "[tuple.helper]" :template ((:pack Types)) :specializes (("tuple" (:pack Types))) :inline t
-       :constexpr t)
-      ("__count_v" (:pack Types)))
-    (:variable "tuple_size_v" :size
-      (:clause "[pair.astuple]" :template ((:type T1) (:type T2)) :specializes (("pair" T1 T2)) :inline t :constexpr t)
-      2)
-    (:variable "tuple_size_v" :size
-      (:clause "[tuple.helper]" :template ((:type T)) :specializes ((:const T)) :inline t :constexpr t)
-      ("tuple_size_v" T))
+    (:variable "tuple_size_v" :size (:clause "[tuple.helper]" :template ((:type T)) :inline t :constexpr t)
+      (static ("tuple_size" T) "value"))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type H) (:pack Rest))
                              :specializes (I ("tuple" H (:pack Rest))) :key :struct)
@@ -211,7 +200,7 @@
     (:function "operator==" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         :bool
       (:clause "[tuple.rel]" :template ((:pack TTypes) (:pack UTypes)) :constexpr t
-       :requires (= ("__count_v" (:pack TTypes)) ("__count_v" (:pack UTypes))))
+       :requires (= (sizeof-pack TTypes) (sizeof-pack UTypes)))
       (ret ("__chain_equal" (mcall x "__store") (mcall y "__store"))))
     (:function "__chain_order" ((a (:ref (:const A))) (b (:ref (:const B)))) R
       (:clause "[tuple.rel]" :template ((:type R) (:type A :default :void) (:type B :default :void)) :constexpr t)
@@ -225,7 +214,7 @@
     (:function "operator<=>" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         ("common_comparison_category_t" (:pack ("__synth_three_way_result" TTypes UTypes)))
       (:clause "[tuple.rel]" :template ((:pack TTypes) (:pack UTypes)) :constexpr t
-       :requires (= ("__count_v" (:pack TTypes)) ("__count_v" (:pack UTypes))))
+       :requires (= (sizeof-pack TTypes) (sizeof-pack UTypes)))
       (ret (tcall "__chain_order" (("common_comparison_category_t" (:pack ("__synth_three_way_result" TTypes UTypes))))
                   (mcall x "__store") (mcall y "__store"))))
 

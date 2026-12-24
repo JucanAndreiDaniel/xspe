@@ -1,8 +1,9 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-10570 declarations, 2143 refused
+10560 declarations, 1849 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
+any: std::s: duplicate name std::s<(X) ((:TYPE X)) ("is_same_v" X :CHAR)> (also in any)
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function
@@ -31,4 +32,19 @@ any: std::adl_pill_type: unknown type parameter X
 any: std::adl_pill_type: unknown type parameter X
 any: std::adl_pill_arity: the deleted swap takes 1 arguments, the call gives 2
 any: std::v: a variable has no attribute :COLOUR
+any: std::static_member: plain has no member gone
+any: std::static_dependent: undeclared variable Z
+any: std::static_args: (static type name) takes no argument: say scall
+any: std::numbers: (draft n) is for a number over 255 that the draft states: 5
+any: std::numbers: the number 5489: a limit comes from the ABI, a policy from a choice
+any: std::literals: a floating literal is (decimal "digits.digits" type): "3"
+any: std::literals: a character literal is one character: "ab"
+any: std::PLANTED_NAMESPACE: a macro has no namespace
+any: std::ellipsis_first: :ellipsis ends a parameter list
+any: std::half_caught: noexcept, and throws bad_optional_access
+any: std::half_caught: throws bad_optional_access, which :throws does not list
+any: std::no_handler: a try needs a (:catch ...)
+any: std::two_types: a body and a status
+any: std::one_argument: defaulted takes 1 to 2 template arguments, given 3
+any: PLANTED_MACRO: undeclared operator FROB
 [exit 0]

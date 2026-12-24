@@ -79,11 +79,11 @@
            (op "=" (@ "rep_") (op "%" (@ "rep_") (mcall d "count")))
            (ret (deref this)))
          (:method "zero" () "duration" (:static t :constexpr t :noexcept t)
-           (ret (make "duration" (mcall (make ("duration_values" "rep")) "zero"))))
+           (ret (make "duration" (scall ("duration_values" "rep") "zero"))))
          (:method "min" () "duration" (:static t :constexpr t :noexcept t)
-           (ret (make "duration" (mcall (make ("duration_values" "rep")) "min"))))
+           (ret (make "duration" (scall ("duration_values" "rep") "min"))))
          (:method "max" () "duration" (:static t :constexpr t :noexcept t)
-           (ret (make "duration" (mcall (make ("duration_values" "rep")) "max")))))
+           (ret (make "duration" (scall ("duration_values" "rep") "max")))))
         (:private
          (:field "rep_" "rep")))
       (:function "operator+" ((lhs (:ref (:const ("duration" Rep1 Period1)))) (rhs
@@ -190,11 +190,9 @@
           (declare (type ("common_type_t" (:dep ToDuration "rep") Rep :llong) c))
           ;; multiply by the ratio of the periods, the numerator first; a factor of 1 is no operation
           (ret (make ToDuration (cast (:dep ToDuration "rep")
-                                      (op "/" (op "*" c (field (make ("ratio_divide" Period (:dep ToDuration
-                                               "period")))
-                                                              "num"))
-                                          (field (make ("ratio_divide" Period (:dep ToDuration "period")))
-                                                   "den")))))))
+                                      (op "/" (op "*" c (static ("ratio_divide" Period (:dep ToDuration
+                                               "period")) "num"))
+                                          (static ("ratio_divide" Period (:dep ToDuration "period")) "den")))))))
       (:function "floor" ((d (:ref (:const ("duration" Rep Period))))) ToDuration
         (:clause "[time.duration.alg]" :template ((:type ToDuration) (:type Rep) (:type Period))
          :constexpr t :nodiscard t)
@@ -221,20 +219,19 @@
                   (t (ret t1))))))
       (:function "abs" ((d ("duration" Rep Period))) ("duration" Rep Period)
         (:clause "[time.duration.alg]" :template ((:type Rep) (:type Period)) :constexpr t
-         :requires (field (make ("numeric_limits" Rep)) "is_signed"))
+         :requires (static ("numeric_limits" Rep) "is_signed"))
         (if (op ">=" d (mcall d "zero")) (ret d) (ret (op "-" d))))
       (:alias "nanoseconds" (:clause "[time.syn]") ("duration" :llong "std::nano"))
       (:alias "microseconds" (:clause "[time.syn]") ("duration" :llong "std::micro"))
       (:alias "milliseconds" (:clause "[time.syn]") ("duration" :llong "std::milli"))
       (:alias "seconds" (:clause "[time.syn]") ("duration" :llong))
       (:alias "minutes" (:clause "[time.syn]") ("duration" :llong ("std::ratio" 60)))
-      (:alias "hours" (:clause "[time.syn]") ("duration" :llong ("std::ratio" (* 60 60))))
+      (:alias "hours" (:clause "[time.syn]") ("duration" :llong ("std::ratio" (draft 3600))))
       (:alias "days" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" 24)
                (:dep "hours" "period"))))
       (:alias "weeks" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" 7) (:dep "days"
                "period"))))
-      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (+
-               (* 4 100 5 73) 97) (* 4 100)) (:dep "days" "period"))))
+      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (draft 146097) (draft 400)) (:dep "days" "period"))))
       (:alias "months" (:clause "[time.syn]") ("duration" :llong ("std::ratio_divide" (:dep "years" "period")
                ("std::ratio" 12))))
 
@@ -245,7 +242,7 @@
          (:alias "duration" () Duration)
          (:alias "rep" () (:dep Duration "rep"))
          (:alias "period" () (:dep Duration "period"))
-         (:ctor () (:constexpr t) (:init ("d_" (mcall (make "duration") "zero"))) (progn))
+         (:ctor () (:constexpr t) (:init ("d_" (scall "duration" "zero"))) (progn))
          (:ctor ((d (:ref (:const "duration")))) (:constexpr t :explicit t) (:init ("d_" d)) (progn))
          (:ctor ((pt (:ref (:const ("time_point" "clock" Duration2)))))
            (:constexpr t :template ((:type Duration2)) :requires ("is_convertible_v" Duration2 "duration"))
@@ -270,9 +267,9 @@
            (op "-=" (@ "d_") d)
            (ret (deref this)))
          (:method "min" () "time_point" (:static t :constexpr t :noexcept t)
-           (ret (make "time_point" (mcall (make "duration") "min"))))
+           (ret (make "time_point" (scall "duration" "min"))))
          (:method "max" () "time_point" (:static t :constexpr t :noexcept t)
-           (ret (make "time_point" (mcall (make "duration") "max")))))
+           (ret (make "time_point" (scall "duration" "max")))))
         (:private
          (:field "d_" "duration")))
       (:function "operator==" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
@@ -498,7 +495,7 @@
          (:ctor ((v :int)) (:explicit t :constexpr t :noexcept t) (:init ("y_" (cast :short v))) (progn))
          (:method "operator int" () :int (:explicit t :constexpr t :const t :noexcept t) (ret (@ "y_")))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
-          (ret (and (>= (@ "y_") (- 0 (* 7 31 151))) (<= (@ "y_") (* 7 31 151)))))
+          (ret (and (>= (@ "y_") (draft -32767)) (<= (@ "y_") (draft 32767)))))
          (:method "operator++" () (:ref "year") (:constexpr t :noexcept t) (op "++" (@ "y_")) (ret (deref this)))
          (:method "operator++" ((postfix :int)) "year" (:constexpr t :noexcept t)
           (let ((old (deref this)))
@@ -520,9 +517,9 @@
          (:method "operator+" () "year" (:constexpr t :const t :noexcept t) (ret (deref this)))
          (:method "operator-" () "year" (:constexpr t :const t :noexcept t) (ret (make "year" (- 0 (@ "y_")))))
          (:method "is_leap" () :bool (:constexpr t :const t :noexcept t)
-          (ret (and (= (rem (@ "y_") 4) 0) (or (/= (rem (@ "y_") 100) 0) (= (rem (@ "y_") (* 4 100)) 0)))))
-         (:method "min" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (- 0 (* 7 31 151)))))
-         (:method "max" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (* 7 31 151)))))
+          (ret (and (= (rem (@ "y_") 4) 0) (or (/= (rem (@ "y_") 100) 0) (= (rem (@ "y_") (draft 400)) 0)))))
+         (:method "min" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (draft -32767))))
+         (:method "max" () "year" (:static t :constexpr t :noexcept t) (ret (make "year" (draft 32767)))))
         (:private
          (:field "y_" :short)))
       (:function "operator==" ((x (:ref (:const "year"))) (y (:ref (:const "year")))) :bool
@@ -836,7 +833,7 @@
       (:class "hh_mm_ss" (:clause "[time.hms]" :template ((:type Duration)))
         (:public
          (:alias "precision" () Duration)
-         (:ctor () (:constexpr t :noexcept t) (:init ("(delegate)" (mcall (make Duration) "zero"))) (progn))
+         (:ctor () (:constexpr t :noexcept t) (:init ("(delegate)" (scall Duration "zero"))) (progn))
          (:ctor ((d Duration)) (:constexpr t :explicit t
                                 :refused "not drafted: fractional_width of the period"))
          (:method "is_negative" () :bool (:constexpr t :const t :noexcept t) (ret (@ "neg_")))

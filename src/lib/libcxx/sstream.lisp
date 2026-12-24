@@ -51,9 +51,9 @@
       (:protected
        (:method "underflow" () "int_type" (:override t
                 :refused "not drafted: the get and put pointers over the string, which the draft leaves open"))
-       (:method "pbackfail" ((c "int_type" :default (mcall (make traits) "eof"))) "int_type" (:override t
+       (:method "pbackfail" ((c "int_type" :default (scall traits "eof"))) "int_type" (:override t
                 :refused "not drafted: the get and put pointers over the string, which the draft leaves open"))
-       (:method "overflow" ((c "int_type" :default (mcall (make traits) "eof"))) "int_type" (:override t
+       (:method "overflow" ((c "int_type" :default (scall traits "eof"))) "int_type" (:override t
                 :refused "not drafted: the get and put pointers over the string, which the draft leaves open"))
        (:method "setbuf" ((s (:ptr "char_type")) (n "streamsize")) (:ptr ("basic_streambuf" charT traits))
                 (:override t)

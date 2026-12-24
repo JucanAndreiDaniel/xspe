@@ -196,11 +196,13 @@
         (ret (op "^" (tcall "forward" (T) t_) (tcall "forward" (U) u)))))
     (:class "bit_not" (:clause "[bitwise.operations.not]" :template ((:type T :default :void)) :key :struct)
       (:method "operator()" ((x (:ref (:const T)))) T
-        (:const t :constexpr t :refused "no operator ~ in the form")))
+        (:const t :constexpr t)
+        (ret (op "~" x))))
     (:class "bit_not" (:clause "[bitwise.operations.not]" :specializes (:void) :key :struct)
       (:alias "is_transparent" () :void)
       (:method "operator()" ((x (:rref T))) :auto
-        (:template ((:type T)) :const t :constexpr t :refused "no operator ~ in the form")))
+        (:template ((:type T)) :const t :constexpr t)
+        (ret (op "~" (tcall "forward" (T) x)))))
     (:class "identity" (:clause "[func.identity]" :key :struct)
       (:alias "is_transparent" () :void)
       (:method "operator()" ((x (:rref T))) (:rref T) (:template ((:type T)) :const t :constexpr t :noexcept t)
@@ -291,10 +293,10 @@
                                   :bases ((:public "false_type"))))
     (:class "is_placeholder" (:clause "[func.bind.isplace]" :template ((:type T)) :key :struct
                               :bases ((:public ("integral_constant" :int 0)))))
-    (:variable "is_bind_expression_v" :bool (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t
-                                             :refused "a dependent static member, ::value, has no word"))
-    (:variable "is_placeholder_v" :int (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t
-                                        :refused "a dependent static member, ::value, has no word"))
+    (:variable "is_bind_expression_v" :bool (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_bind_expression" T) "value"))
+    (:variable "is_placeholder_v" :int (:clause "[function.objects]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_placeholder" T) "value"))
     (:function "bind" ((f (:rref F)) (bound_args (:pack (:rref BoundArgs)))) :auto
       (:clause "[func.bind.bind]" :template ((:type F) (:pack BoundArgs)) :constexpr t
        :refused "each bound argument is rewritten by its kind, a pack of per-element choices"))
@@ -446,9 +448,9 @@
     (:needs :function "next" (:header "iterator" :clause "[iterator.operations]"))
     (:needs :function "distance" (:header "iterator" :clause "[iterator.operations]"))
     (:class "boyer_moore_searcher" (:clause "[func.search.bm]" :template ((:type It) (:pack Rest))
-                                    :refused "its tables need unordered_map, of a later group"))
+                                    :refused "not drafted: the searcher's tables"))
     (:class "boyer_moore_horspool_searcher" (:clause "[func.search.bmh]" :template ((:type It) (:pack Rest))
-                                             :refused "its tables need unordered_map, of a later group"))
+                                             :refused "not drafted: the searcher's tables"))
 
     ;; [unord.hash]: the value is the integer's; what a pointer's or a floating value's representation gives is not said
     (:class "hash" (:clause "[unord.hash]" :template ((:type T)) :key :struct))

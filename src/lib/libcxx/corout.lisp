@@ -36,7 +36,7 @@
        (:method "promise" () (:ref Promise) (:const t)
          (ret (deref (cast (:ptr Promise) (intrinsic :coroutine-promise (@ "ptr_"))))))
        (:method "operator coroutine_handle<>" () ("coroutine_handle" :void) (:const t :constexpr t :noexcept t)
-         (ret (mcall (make ("coroutine_handle" :void)) "from_address" (@ "ptr_"))))))
+         (ret (scall ("coroutine_handle" :void) "from_address" (@ "ptr_"))))))
     (:class "coroutine_handle" (:clause "[coroutine.handle]" :template () :specializes (:void))
       (:private
        (:field "ptr_" (:ptr :void)))
@@ -76,7 +76,7 @@
        ;; only noop_coroutine makes one
        (:ctor ((from_library :int)) (:explicit t :noexcept t) (:init ("ptr_" (intrinsic :noop-coroutine))))
        (:method "operator coroutine_handle<>" () ("coroutine_handle" :void) (:const t :constexpr t :noexcept t)
-         (ret (mcall (make ("coroutine_handle" :void)) "from_address" (@ "ptr_"))))
+         (ret (scall ("coroutine_handle" :void) "from_address" (@ "ptr_"))))
        (:method "operator bool" () :bool (:explicit t :const t :constexpr t :noexcept t) (ret t))
        (:method "done" () :bool (:const t :constexpr t :noexcept t) (ret nil))
        (:method "operator()" () :void (:const t :constexpr t :noexcept t) (progn))

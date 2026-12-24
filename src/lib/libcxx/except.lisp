@@ -46,8 +46,8 @@
     (:function "rethrow_exception" ((p "exception_ptr")) :void (:clause "[propagation]")
       (intrinsic :rethrow-exception (field p "ptr_")))
     (:function "make_exception_ptr" ((e E)) "exception_ptr"
-      (:clause "[propagation]" :template ((:type E)) :noexcept t
-       :refused "the form has no try and catch"))
+      (:clause "[propagation]" :template ((:type E)) :noexcept t)
+      (try (throw e) (:catch :all (ret ("current_exception")))))
     (:function "uncaught_exceptions" () :int (:clause "[uncaught.exceptions]" :noexcept t)
       (ret (intrinsic :uncaught-exceptions)))
 
@@ -89,7 +89,13 @@
         (throw (make ("__with_nested" U) (cast (:rref T) x)))
         (throw (make U (cast (:rref T) x)))))
     (:function "rethrow_if_nested" ((e (:ref (:const E)))) :void
-      (:clause "[except.nested]" :template ((:type E)) :refused "the form has no dynamic_cast"))))
+      (:clause "[except.nested]" :template ((:type E)))
+      (if-constexpr (and ("is_polymorphic_v" E)
+                         (or (not ("is_base_of_v" "nested_exception" E))
+                             ("is_convertible_v" (:ptr E) (:ptr "nested_exception"))))
+        (let ((p (dynamic-cast (:ptr (:const "nested_exception")) (addr e))))
+          (declare (type (:ptr (:const "nested_exception")) p))
+          (unless (nullp p) (mcall (deref p) "rethrow_nested")))))))
 
 (defcxx "stdexcept" (:clause "[std.exceptions]" :uses ("exception"))
   (:namespace "std"

@@ -30,11 +30,11 @@
                                        :bases ((:public "false_type"))))
     (:class "is_error_condition_enum" (:clause "[system.error.syn]" :specializes ("errc") :key :struct
                                        :bases ((:public "true_type"))))
-    (:variable "is_error_code_enum_v" :bool (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t
-                                             :refused "a dependent static member, ::value, has no word"))
+    (:variable "is_error_code_enum_v" :bool (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_error_code_enum" T) "value"))
     (:variable "is_error_condition_enum_v" :bool
-      (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t
-       :refused "a dependent static member, ::value, has no word"))
+      (:clause "[system.error.syn]" :template ((:type T)) :inline t :constexpr t)
+      (static ("is_error_condition_enum" T) "value"))
 
     (:class "error_category" (:clause "[syserr.errcat]")
       (:public
@@ -61,7 +61,7 @@
       (:public
        (:method "name" () (:ptr (:const :char)) (:const t :virtual t :override t :noexcept t) (ret (text "generic")))
        (:method "message" ((ev :int)) "std::string" (:const t :virtual t :override t
-                                                    :refused "libc declares no strerror, and std::string is not drafted"))))
+                                                    :refused "libc: libc declares no strerror"))))
     (:variable "__generic_category_object" "__generic_category" (:clause "[syserr.errcat.objects]" :inline t)
       (make "__generic_category"))
     (:function "generic_category" () (:ref (:const "error_category")) (:clause "[syserr.errcat.objects]" :noexcept t)
@@ -70,7 +70,7 @@
       (:public
        (:method "name" () (:ptr (:const :char)) (:const t :virtual t :override t :noexcept t) (ret (text "system")))
        (:method "message" ((ev :int)) "std::string" (:const t :virtual t :override t
-                                                    :refused "libc declares no strerror, and std::string is not drafted"))
+                                                    :refused "libc: libc declares no strerror"))
        (:method "default_error_condition" ((ev :int)) "error_condition" (:const t :virtual t :override t :noexcept t
                                                                           :refused "which values are POSIX errno values is the system's table"))))
     (:variable "__system_category_object" "__system_category" (:clause "[syserr.errcat.objects]" :inline t)
@@ -102,7 +102,7 @@
        (:method "default_error_condition" () "error_condition" (:const t :noexcept t)
          (ret (mcall (mcall this "category") "default_error_condition" (mcall this "value"))))))
     (:variable "__is_error_code_enum_v" :bool (:clause "[syserr.errcode.overview]" :template ((:type E)) :constexpr t)
-      (field (make ("is_error_code_enum" E)) "value"))
+      (static ("is_error_code_enum" E) "value"))
     (:class "error_condition" (:clause "[syserr.errcondition.overview]")
       (:private
        (:field "val_" :int)
@@ -126,7 +126,7 @@
          (ret (mcall (mcall this "category") "message" (mcall this "value"))))
        (:method "operator bool" () :bool (:const t :explicit t :noexcept t) (ret (/= (@ "val_") 0)))))
     (:variable "__is_error_condition_enum_v" :bool (:clause "[syserr.errcondition.overview]" :template ((:type E)) :constexpr t)
-      (field (make ("is_error_condition_enum" E)) "value"))
+      (static ("is_error_condition_enum" E) "value"))
     (:function "make_error_code" ((e "errc")) "error_code"
       (:clause "[syserr.errcode.nonmembers]" :noexcept t)
       (ret (make "error_code" (cast :int e) ("generic_category"))))
@@ -171,17 +171,17 @@
       (:private (:field "ec_" "error_code"))
       (:public
        (:ctor ((ec "error_code") (what_arg (:ref (:const "std::string"))))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:ctor ((ec "error_code") (what_arg (:ptr (:const :char))))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:ctor ((ec "error_code"))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:ctor ((ev :int) (ecat (:ref (:const "error_category"))) (what_arg (:ref (:const "std::string"))))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:ctor ((ev :int) (ecat (:ref (:const "error_category"))) (what_arg (:ptr (:const :char))))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:ctor ((ev :int) (ecat (:ref (:const "error_category"))))
-         (:refused "what() joins what_arg with the code's message: std::string is not drafted"))
+         (:refused "not drafted: what() joins what_arg with the code's message"))
        (:method "code" () (:ref (:const "error_code")) (:const t :noexcept t) (ret (@ "ec_")))
        (:method "what" () (:ptr (:const :char)) (:const t :virtual t :override t :noexcept t
                                                  :refused "the joined text needs std::string"))))))

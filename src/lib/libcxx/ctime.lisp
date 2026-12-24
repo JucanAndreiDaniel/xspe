@@ -10,8 +10,6 @@
     (:class "tm" (:clause "[ctime.syn]"
              :refused "not drafted: the broken-down time's members are libc's to declare"))
     (:class "timespec" (:clause "[ctime.syn]" :refused "not drafted: time_t is the system's type"))
-    (:variable "CLOCKS_PER_SEC" :int (:clause "[ctime.syn]" :refused "form: a macro"))
-    (:variable "TIME_UTC" :int (:clause "[ctime.syn]" :refused "form: a macro"))
     (:function "clock" () "clock_t"
       (:clause "[ctime.syn]" :refused "system: the processor time used"))
     (:function "time" ((timer (:ptr "time_t"))) "time_t"
@@ -32,4 +30,6 @@
       (:clause "[ctime.syn]" :refused "system: the local time zone"))
     (:function "strftime" ((s (:ptr :char)) (maxsize :size) (format (:ptr (:const :char))) (timeptr
              (:ptr (:const "tm")))) :size
-      (:clause "[ctime.syn]" :refused "libc: libc declares no strftime"))))
+      (:clause "[ctime.syn]" :refused "libc: libc declares no strftime")))
+  (:macro "CLOCKS_PER_SEC" :constant (:clause "[ctime.syn]" :refused "system: the clock's units are libc's"))
+  (:macro "TIME_UTC" :constant (:clause "[ctime.syn]" :refused "system: the clock's units are libc's")))

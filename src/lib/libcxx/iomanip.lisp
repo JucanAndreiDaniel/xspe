@@ -86,16 +86,16 @@
       (ret s))
     (:function "get_money" ((mon (:ref MoneyT)) (intl :bool :default nil)) :auto
       (:clause "[ext.manip]" :template ((:type MoneyT))
-               :refused "catch: applied by a formatted function, through the money facets"))
+               :refused "not drafted: applied by a formatted function, through the money facets"))
     (:function "put_money" ((mon (:ref (:const MoneyT))) (intl :bool :default nil)) :auto
       (:clause "[ext.manip]" :template ((:type MoneyT))
-               :refused "catch: applied by a formatted function, through the money facets"))
+               :refused "not drafted: applied by a formatted function, through the money facets"))
     (:function "get_time" ((tmb (:ptr "tm")) (fmt (:ptr (:const charT)))) :auto
       (:clause "[ext.manip]" :template ((:type charT))
-               :refused "catch: applied by a formatted function, through the time facets"))
+               :refused "not drafted: applied by a formatted function, through the time facets"))
     (:function "put_time" ((tmb (:ptr (:const "tm"))) (fmt (:ptr (:const charT)))) :auto
       (:clause "[ext.manip]" :template ((:type charT))
-               :refused "catch: applied by a formatted function, through the time facets"))
+               :refused "not drafted: applied by a formatted function, through the time facets"))
     (:function "quoted" ((s (:ptr (:const charT))) (delim charT :default (cast charT (deref (text "\""))))
              (escape charT :default (cast charT (deref (text "\\"))))) :auto
       (:clause "[quoted.manip]" :template ((:type charT))

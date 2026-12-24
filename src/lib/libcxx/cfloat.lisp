@@ -2,88 +2,87 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Written from memory of [N4950] and not checked against its text (unverified).
 ;;;;
-;;;; The header defines macros only, which the form cannot declare: each is named and refused.
+;;;; The header defines macros only: what the ABI and the target say of a type is an intrinsic.
 
 (in-package :libcxx)
 
 (defcxx "cfloat" (:clause "[cfloat.syn]")
-  (:variable "FLT_ROUNDS" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_EVAL_METHOD" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_RADIX" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DECIMAL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_HAS_SUBNORM" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MANT_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_DECIMAL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MIN_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MIN_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MAX_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MAX_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MAX" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_EPSILON" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "FLT_TRUE_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_HAS_SUBNORM" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MANT_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_DECIMAL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MIN_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MIN_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MAX_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MAX_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MAX" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_EPSILON" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "DBL_TRUE_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_HAS_SUBNORM" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MANT_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_DECIMAL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_DIG" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MIN_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MIN_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MAX_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MAX_10_EXP" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MAX" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_EPSILON" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "LDBL_TRUE_MIN" :int (:clause "[cfloat.syn]"
-    :refused "a macro: the form has no macro declaration")))
+  (:macro "FLT_ROUNDS" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "round_style")))
+  (:macro "FLT_EVAL_METHOD" :constant (:clause "[cfloat.syn]" :refused "the evaluation method is the ABI's"))
+  (:macro "FLT_RADIX" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "radix")))
+  (:macro "DECIMAL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "decimal_dig")))
+  (:macro "FLT_HAS_SUBNORM" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "has_denorm")))
+  (:macro "FLT_MANT_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "mant_dig")))
+  (:macro "FLT_DECIMAL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "decimal_dig")))
+  (:macro "FLT_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "dig")))
+  (:macro "FLT_MIN_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "min_exp")))
+  (:macro "FLT_MIN_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "min_10_exp")))
+  (:macro "FLT_MAX_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "max_exp")))
+  (:macro "FLT_MAX_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "max_10_exp")))
+  (:macro "FLT_MAX" :constant (:clause "[cfloat.syn]")
+    (max-of :float))
+  (:macro "FLT_EPSILON" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "epsilon")))
+  (:macro "FLT_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "min")))
+  (:macro "FLT_TRUE_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :float (text "denorm_min")))
+  (:macro "DBL_HAS_SUBNORM" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "has_denorm")))
+  (:macro "DBL_MANT_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "mant_dig")))
+  (:macro "DBL_DECIMAL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "decimal_dig")))
+  (:macro "DBL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "dig")))
+  (:macro "DBL_MIN_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "min_exp")))
+  (:macro "DBL_MIN_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "min_10_exp")))
+  (:macro "DBL_MAX_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "max_exp")))
+  (:macro "DBL_MAX_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "max_10_exp")))
+  (:macro "DBL_MAX" :constant (:clause "[cfloat.syn]")
+    (max-of :double))
+  (:macro "DBL_EPSILON" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "epsilon")))
+  (:macro "DBL_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "min")))
+  (:macro "DBL_TRUE_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :double (text "denorm_min")))
+  (:macro "LDBL_HAS_SUBNORM" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "has_denorm")))
+  (:macro "LDBL_MANT_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "mant_dig")))
+  (:macro "LDBL_DECIMAL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "decimal_dig")))
+  (:macro "LDBL_DIG" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "dig")))
+  (:macro "LDBL_MIN_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "min_exp")))
+  (:macro "LDBL_MIN_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "min_10_exp")))
+  (:macro "LDBL_MAX_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "max_exp")))
+  (:macro "LDBL_MAX_10_EXP" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "max_10_exp")))
+  (:macro "LDBL_MAX" :constant (:clause "[cfloat.syn]")
+    (max-of :ldouble))
+  (:macro "LDBL_EPSILON" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "epsilon")))
+  (:macro "LDBL_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "min")))
+  (:macro "LDBL_TRUE_MIN" :constant (:clause "[cfloat.syn]")
+    (intrinsic :float-limit :ldouble (text "denorm_min"))))

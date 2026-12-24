@@ -4,7 +4,7 @@
 (in-package :libcxx)
 
 (defcxx "thread" (:clause "[thread.threads]" :uses ("thread" "type_traits" "utility" "stop_token" "chrono"
-                                                    "ostream" "iosfwd" "memory"))
+                                                    "ostream" "iosfwd" "memory" "exception"))
   (:namespace "std"
     (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
@@ -20,13 +20,16 @@
          (:template ((:type F) (:pack Args)) :explicit t :throws ("system_error")
           :requires (not ("is_same_v" ("remove_cvref_t" F) "thread"))
           :refused "system: create a thread that invokes decayed copies"))
-       (:dtor (:refused "form: std::terminate is group 1's and is not yet declared"))
+       (:dtor () (when (mcall this "joinable") ("std::terminate")))
        (:ctor ((other (:ref (:const "thread")))) (:deleted t))
        (:ctor ((other (:rref "thread"))) (:noexcept t)
          (:init ("id_" ("std::exchange" (field other "id_") (make "id")))))
        (:method "operator=" ((other (:ref (:const "thread")))) (:ref "thread") (:deleted t))
        (:method "operator=" ((other (:rref "thread"))) (:ref "thread")
-         (:noexcept t :refused "form: std::terminate is group 1's and is not yet declared"))
+         (:noexcept t)
+         (when (mcall this "joinable") ("std::terminate"))
+         (op "=" (@ "id_") ("std::exchange" (field other "id_") (make "id")))
+         (ret (deref this)))
        (:method "swap" ((other (:ref "thread"))) :void (:noexcept t)
          ("std::swap" (@ "id_") (field other "id_")))
        (:method "joinable" () :bool (:const t :noexcept t) (ret (op "!=" (mcall this "get_id") (make "id"))))

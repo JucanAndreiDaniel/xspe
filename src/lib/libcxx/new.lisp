@@ -50,8 +50,8 @@
           (when (nullp h) (throw (make "std::bad_alloc")))
           (call h)))))
   (:function "operator new" ((n :size) (nt (:ref (:const "std::nothrow_t")))) (:ptr :void)
-    (:clause "[new.delete.single]" :nodiscard t :noexcept t
-     :refused "the form has no try and catch"))
+    (:clause "[new.delete.single]" :nodiscard t :noexcept t)
+    (try (ret ("operator new" n)) (:catch :all (ret (null-ptr)))))
   (:function "operator delete" ((p (:ptr :void))) :void (:clause "[new.delete.single]" :noexcept t)
     (deallocate p))
   (:function "operator delete" ((p (:ptr :void)) (n :size)) :void (:clause "[new.delete.single]" :noexcept t)
@@ -72,8 +72,8 @@
           (when (nullp h) (throw (make "std::bad_alloc")))
           (call h)))))
   (:function "operator new" ((n :size) (al "std::align_val_t") (nt (:ref (:const "std::nothrow_t")))) (:ptr :void)
-    (:clause "[new.delete.single]" :nodiscard t :noexcept t
-     :refused "the form has no try and catch"))
+    (:clause "[new.delete.single]" :nodiscard t :noexcept t)
+    (try (ret ("operator new" n al)) (:catch :all (ret (null-ptr)))))
   (:function "operator delete" ((p (:ptr :void)) (al "std::align_val_t")) :void
     (:clause "[new.delete.single]" :noexcept t)
     (deallocate p))
@@ -87,8 +87,8 @@
     (:clause "[new.delete.array]" :nodiscard t)
     (ret ("operator new" n)))
   (:function "operator new[]" ((n :size) (nt (:ref (:const "std::nothrow_t")))) (:ptr :void)
-    (:clause "[new.delete.array]" :nodiscard t :noexcept t
-     :refused "the form has no try and catch"))
+    (:clause "[new.delete.array]" :nodiscard t :noexcept t)
+    (try (ret ("operator new[]" n)) (:catch :all (ret (null-ptr)))))
   (:function "operator delete[]" ((p (:ptr :void))) :void (:clause "[new.delete.array]" :noexcept t)
     ("operator delete" p))
   (:function "operator delete[]" ((p (:ptr :void)) (n :size)) :void (:clause "[new.delete.array]" :noexcept t)
@@ -100,8 +100,8 @@
     (:clause "[new.delete.array]" :nodiscard t)
     (ret ("operator new" n al)))
   (:function "operator new[]" ((n :size) (al "std::align_val_t") (nt (:ref (:const "std::nothrow_t")))) (:ptr :void)
-    (:clause "[new.delete.array]" :nodiscard t :noexcept t
-     :refused "the form has no try and catch"))
+    (:clause "[new.delete.array]" :nodiscard t :noexcept t)
+    (try (ret ("operator new[]" n al)) (:catch :all (ret (null-ptr)))))
   (:function "operator delete[]" ((p (:ptr :void)) (al "std::align_val_t")) :void
     (:clause "[new.delete.array]" :noexcept t)
     ("operator delete" p al))

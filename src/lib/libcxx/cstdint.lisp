@@ -36,125 +36,121 @@
     (:alias "uintmax_t" (:clause "[cstdint.syn]") ("make_unsigned_t" "intmax_t"))
     (:alias "intptr_t" (:clause "[cstdint.syn]") (:decltype (intrinsic :signed-of-pointer)))
     (:alias "uintptr_t" (:clause "[cstdint.syn]") ("make_unsigned_t" "intptr_t")))
-  (:variable "INT8_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT16_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT32_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT64_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST8_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_LEAST8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST16_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_LEAST16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST32_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_LEAST32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST64_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_LEAST64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_LEAST64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST8_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_FAST8_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST16_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_FAST16_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST32_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_FAST32_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST64_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT_FAST64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT_FAST64_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INTPTR_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INTPTR_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINTPTR_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INTMAX_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INTMAX_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINTMAX_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "PTRDIFF_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "PTRDIFF_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "SIZE_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "SIG_ATOMIC_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "SIG_ATOMIC_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "WCHAR_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "WCHAR_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "WINT_MIN" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "WINT_MAX" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT8_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT16_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT32_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INT64_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "INTMAX_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT8_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT16_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT32_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINT64_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration"))
-  (:variable "UINTMAX_C" :int (:clause "[cstdint.syn]"
-    :refused "a macro: the form has no macro declaration")))
+  (:macro "INT8_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int8_t"))
+  (:macro "INT8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int8_t"))
+  (:macro "UINT8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint8_t"))
+  (:macro "INT16_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int16_t"))
+  (:macro "INT16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int16_t"))
+  (:macro "UINT16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint16_t"))
+  (:macro "INT32_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int32_t"))
+  (:macro "INT32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int32_t"))
+  (:macro "UINT32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint32_t"))
+  (:macro "INT64_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int64_t"))
+  (:macro "INT64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int64_t"))
+  (:macro "UINT64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint64_t"))
+  (:macro "INT_LEAST8_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_least8_t"))
+  (:macro "INT_LEAST8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_least8_t"))
+  (:macro "UINT_LEAST8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_least8_t"))
+  (:macro "INT_LEAST16_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_least16_t"))
+  (:macro "INT_LEAST16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_least16_t"))
+  (:macro "UINT_LEAST16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_least16_t"))
+  (:macro "INT_LEAST32_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_least32_t"))
+  (:macro "INT_LEAST32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_least32_t"))
+  (:macro "UINT_LEAST32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_least32_t"))
+  (:macro "INT_LEAST64_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_least64_t"))
+  (:macro "INT_LEAST64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_least64_t"))
+  (:macro "UINT_LEAST64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_least64_t"))
+  (:macro "INT_FAST8_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_fast8_t"))
+  (:macro "INT_FAST8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_fast8_t"))
+  (:macro "UINT_FAST8_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_fast8_t"))
+  (:macro "INT_FAST16_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_fast16_t"))
+  (:macro "INT_FAST16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_fast16_t"))
+  (:macro "UINT_FAST16_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_fast16_t"))
+  (:macro "INT_FAST32_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_fast32_t"))
+  (:macro "INT_FAST32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_fast32_t"))
+  (:macro "UINT_FAST32_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_fast32_t"))
+  (:macro "INT_FAST64_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::int_fast64_t"))
+  (:macro "INT_FAST64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::int_fast64_t"))
+  (:macro "UINT_FAST64_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uint_fast64_t"))
+  (:macro "INTPTR_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::intptr_t"))
+  (:macro "INTPTR_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::intptr_t"))
+  (:macro "UINTPTR_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uintptr_t"))
+  (:macro "INTMAX_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of "std::intmax_t"))
+  (:macro "INTMAX_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::intmax_t"))
+  (:macro "UINTMAX_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of "std::uintmax_t"))
+  (:macro "PTRDIFF_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of :ptrdiff))
+  (:macro "PTRDIFF_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of :ptrdiff))
+  (:macro "SIZE_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of :size))
+  (:macro "SIG_ATOMIC_MIN" :constant (:clause "[cstdint.syn]" :refused "system: sig_atomic_t is the system's type"))
+  (:macro "SIG_ATOMIC_MAX" :constant (:clause "[cstdint.syn]" :refused "system: sig_atomic_t is the system's type"))
+  (:macro "WCHAR_MIN" :constant (:clause "[cstdint.syn]")
+    (min-of :wchar))
+  (:macro "WCHAR_MAX" :constant (:clause "[cstdint.syn]")
+    (max-of :wchar))
+  (:macro "WINT_MIN" :constant (:clause "[cstdint.syn]" :refused "libc: libc declares no wint_t"))
+  (:macro "WINT_MAX" :constant (:clause "[cstdint.syn]" :refused "libc: libc declares no wint_t"))
+  (:macro "INT8_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::int_least8_t" value))
+  (:macro "INT16_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::int_least16_t" value))
+  (:macro "INT32_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::int_least32_t" value))
+  (:macro "INT64_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::int_least64_t" value))
+  (:macro "INTMAX_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::intmax_t" value))
+  (:macro "UINT8_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::uint_least8_t" value))
+  (:macro "UINT16_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::uint_least16_t" value))
+  (:macro "UINT32_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::uint_least32_t" value))
+  (:macro "UINT64_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::uint_least64_t" value))
+  (:macro "UINTMAX_C" (value) (:clause "[cstdint.syn]")
+    (cast "std::uintmax_t" value)))

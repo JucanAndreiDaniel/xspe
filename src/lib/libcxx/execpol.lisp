@@ -8,7 +8,7 @@
     (:class "is_execution_policy" (:clause "[execpol.type]" :template ((:type T)) :key :struct
                                    :bases ((:public ("bool_constant" nil)))))
     (:variable "is_execution_policy_v" :bool (:clause "[execution.syn]" :template ((:type T)) :inline t :constexpr t)
-      (field (make ("is_execution_policy" T)) "value"))
+      (static ("is_execution_policy" T) "value"))
     (:namespace "execution"
       (:class "sequenced_policy" (:clause "[execpol.seq]"))
       (:variable "seq" "sequenced_policy" (:clause "[execpol.objects]" :inline t :constexpr t)

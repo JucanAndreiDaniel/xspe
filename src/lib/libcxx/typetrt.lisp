@@ -720,22 +720,24 @@
     (:alias "unwrap_ref_decay_t" (:clause "[meta.type.synop]" :template ((:type T)))
       (:dep ("unwrap_ref_decay" T) "type"))
 
-    ;; [meta.logical]: B::value of a dependent B is not an expression of the form
+    (:class "conjunction" (:clause "[meta.logical]" :template ((:pack B)) :key :struct :bases ((:public "true_type"))))
+    (:class "conjunction" (:clause "[meta.logical]" :template ((:type H)) :specializes (H) :key :struct :bases ((:public H))))
     (:class "conjunction"
-      (:clause "[meta.logical]" :template ((:pack B)) :refused
-      "no expression names a static member of a dependent type (B::value)"))
-    (:variable "conjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t
-      :refused "no expression names a static member of a dependent type (B::value)"))
+      (:clause "[meta.logical]" :template ((:type H) (:pack Rest)) :specializes (H (:pack Rest)) :key :struct
+       :requires (> (sizeof-pack Rest) 0) :bases ((:public ("conditional_t" (static H "value") ("conjunction" (:pack Rest)) H)))))
+    (:variable "conjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t)
+      (static ("conjunction" (:pack B)) "value"))
+    (:class "disjunction" (:clause "[meta.logical]" :template ((:pack B)) :key :struct :bases ((:public "false_type"))))
+    (:class "disjunction" (:clause "[meta.logical]" :template ((:type H)) :specializes (H) :key :struct :bases ((:public H))))
     (:class "disjunction"
-      (:clause "[meta.logical]" :template ((:pack B)) :refused
-      "no expression names a static member of a dependent type (B::value)"))
-    (:variable "disjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t
-      :refused "no expression names a static member of a dependent type (B::value)"))
-    (:class "negation"
-      (:clause "[meta.logical]" :template ((:type B)) :refused
-      "no expression names a static member of a dependent type (B::value)"))
-    (:variable "negation_v" :bool (:clause "[meta.logical]" :template ((:type B)) :constexpr t :inline t
-      :refused "no expression names a static member of a dependent type (B::value)"))
+      (:clause "[meta.logical]" :template ((:type H) (:pack Rest)) :specializes (H (:pack Rest)) :key :struct
+       :requires (> (sizeof-pack Rest) 0) :bases ((:public ("conditional_t" (static H "value") H ("disjunction" (:pack Rest)))))))
+    (:variable "disjunction_v" :bool (:clause "[meta.logical]" :template ((:pack B)) :constexpr t :inline t)
+      (static ("disjunction" (:pack B)) "value"))
+    (:class "negation" (:clause "[meta.logical]" :template ((:type B)) :key :struct
+                        :bases ((:public ("bool_constant" (not (static B "value")))))))
+    (:variable "negation_v" :bool (:clause "[meta.logical]" :template ((:type B)) :constexpr t :inline t)
+      (static ("negation" B) "value"))
 
     ;; [meta.member]
     (:function "is_pointer_interconvertible_with_class" ((mp M)) :bool

@@ -150,13 +150,9 @@
       (:clause "[utility.underlying]" :template ((:type T)) :constexpr t :noexcept t :nodiscard t)
       (ret (cast ("underlying_type_t" T) value)))
     (:function "unreachable" () :void
-      (:clause "[utility.unreachable]" :refused "the form has no word for behaviour that is undefined"))
+      (:clause "[utility.unreachable]")
+      (unreachable))
 
-    ;; the elements of a type pack counted: the form has sizeof... of a value pack only
-    (:variable "__count_v" :size (:clause "[intseq.make]" :template ((:pack Ts)) :inline t :constexpr t) 0)
-    (:variable "__count_v" :size
-      (:clause "[intseq.make]" :template ((:type H) (:pack Rest)) :specializes (H (:pack Rest)) :inline t :constexpr t)
-      (+ 1 ("__count_v" (:pack Rest))))
     ;; [intseq]
     (:class "integer_sequence" (:clause "[intseq.intseq]" :template ((:type T) (:value-pack I T)) :key :struct)
       (:alias "value_type" () T)
@@ -173,7 +169,7 @@
     (:alias "make_index_sequence" (:clause "[utility.syn]" :template ((:value N :size)))
       ("make_integer_sequence" :size N))
     (:alias "index_sequence_for" (:clause "[utility.syn]" :template ((:pack Ts)))
-      ("make_index_sequence" ("__count_v" (:pack Ts))))
+      ("make_index_sequence" (sizeof-pack Ts)))
 
     (:class "in_place_t" (:clause "[utility.syn]")
       (:ctor () (:explicit t :defaulted t)))

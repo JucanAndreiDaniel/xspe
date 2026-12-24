@@ -39,8 +39,8 @@
         (ret acc)))
     (:function "transform_reduce" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (init T)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type I2) (:type T)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_reduce" first1 last1 first2 init))))
     (:function "adjacent_difference" ((first I) (last I) (result O)) O
       (:clause "[adjacent.difference]" :template ((:type I) (:type O)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -59,8 +59,8 @@
         (ret result)))
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::adjacent_difference" first last result))))
     (:function "partial_sum" ((first I) (last I) (result O)) O
       (:clause "[partial.sum]" :template ((:type I) (:type O)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -110,8 +110,8 @@
     (:function "transform_reduce" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (init T) (binary_op1 BinaryOp1)
             (binary_op2 BinaryOp2)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type I2) (:type T) (:type BinaryOp1)
-              (:type BinaryOp2)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+              (:type BinaryOp2)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_reduce" first1 last1 first2 init binary_op1 binary_op2))))
     (:function "adjacent_difference" ((first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[adjacent.difference]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -130,8 +130,8 @@
         (ret result)))
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::adjacent_difference" first last result binary_op))))
     (:function "partial_sum" ((first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[partial.sum]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -150,23 +150,23 @@
       (:clause "[reduce]" :template ((:type I)) :constexpr t)
       (ret ("std::reduce" first last (make ("iter_value_t" I)) (make ("plus" :void)))))
     (:function "reduce" ((exec (:rref EP)) (first I) (last I)) ("iter_value_t" I)
-      (:clause "[reduce]" :template ((:type EP) (:type I)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+      (:clause "[reduce]" :template ((:type EP) (:type I)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::reduce" first last))))
     (:function "reduce" ((first I) (last I) (init T)) T
       (:clause "[reduce]" :template ((:type I) (:type T)) :constexpr t)
       (ret ("std::reduce" first last ("std::move" init) (make ("plus" :void)))))
     (:function "reduce" ((exec (:rref EP)) (first I) (last I) (init T)) T
       (:clause "[reduce]" :template ((:type EP) (:type I) (:type T)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::reduce" first last init))))
     (:function "reduce" ((first I) (last I) (init T) (binary_op BinaryOp)) T
       (:clause "[reduce]" :template ((:type I) (:type T) (:type BinaryOp)) :constexpr t)
       ;; one of the groupings that the generalised sum allows
       (ret ("std::accumulate" first last ("std::move" init) binary_op)))
     (:function "reduce" ((exec (:rref EP)) (first I) (last I) (init T) (binary_op BinaryOp)) T
       (:clause "[reduce]" :template ((:type EP) (:type I) (:type T) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::reduce" first last init binary_op))))
     (:function "transform_reduce" ((first I) (last I) (init T) (binary_op BinaryOp) (unary_op UnaryOp)) T
       (:clause "[transform.reduce]" :template ((:type I) (:type T) (:type BinaryOp) (:type UnaryOp)) :constexpr t)
       (let ((acc ("std::move" init)))
@@ -178,15 +178,15 @@
     (:function "transform_reduce" ((exec (:rref EP)) (first I) (last I) (init T) (binary_op BinaryOp)
             (unary_op UnaryOp)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type T) (:type BinaryOp) (:type UnaryOp))
-        :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_reduce" first last init binary_op unary_op))))
     (:function "inclusive_scan" ((first I) (last I) (result O)) O
       (:clause "[inclusive.scan]" :template ((:type I) (:type O)) :constexpr t)
       (ret ("std::inclusive_scan" first last result (make ("plus" :void)))))
     (:function "inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[inclusive.scan]" :template ((:type EP) (:type I) (:type O)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::inclusive_scan" first last result))))
     (:function "inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
@@ -203,8 +203,8 @@
         (ret result)))
     (:function "inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::inclusive_scan" first last result binary_op))))
     (:function "inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (init T)) O
       (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type T)) :constexpr t)
       (let ((acc ("std::move" init)))
@@ -217,15 +217,15 @@
         (ret result)))
     (:function "inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp) (init T)) O
       (:clause "[inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp) (:type T)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::inclusive_scan" first last result binary_op init))))
     (:function "exclusive_scan" ((first I) (last I) (result O) (init T)) O
       (:clause "[exclusive.scan]" :template ((:type I) (:type O) (:type T)) :constexpr t)
       (ret ("std::exclusive_scan" first last result ("std::move" init) (make ("plus" :void)))))
     (:function "exclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (init T)) O
       (:clause "[exclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type T)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::exclusive_scan" first last result init))))
     (:function "exclusive_scan" ((first I) (last I) (result O) (init T) (binary_op BinaryOp)) O
       (:clause "[exclusive.scan]" :template ((:type I) (:type O) (:type T) (:type BinaryOp)) :constexpr t)
       (let ((acc ("std::move" init)))
@@ -241,8 +241,8 @@
         (ret result)))
     (:function "exclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (init T) (binary_op BinaryOp)) O
       (:clause "[exclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type T) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::exclusive_scan" first last result init binary_op))))
     (:function "transform_exclusive_scan" ((first I) (last I) (result O) (init T) (binary_op BinaryOp)
             (unary_op UnaryOp)) O
       (:clause "[transform.exclusive.scan]" :template ((:type I) (:type O) (:type T) (:type BinaryOp) (:type UnaryOp))
@@ -261,8 +261,8 @@
     (:function "transform_exclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (init T)
             (binary_op BinaryOp) (unary_op UnaryOp)) O
       (:clause "[transform.exclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type T) (:type BinaryOp)
-              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_exclusive_scan" first last result init binary_op unary_op))))
     (:function "transform_inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (unary_op UnaryOp)) O
       (:clause "[transform.inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type UnaryOp))
         :constexpr t)
@@ -281,8 +281,8 @@
     (:function "transform_inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)
             (unary_op UnaryOp)) O
       (:clause "[transform.inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)
-              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_inclusive_scan" first last result binary_op unary_op))))
     (:function "transform_inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (unary_op UnaryOp)
             (init T)) O
       (:clause "[transform.inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type UnaryOp) (:type T))
@@ -298,8 +298,8 @@
     (:function "transform_inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)
             (unary_op UnaryOp) (init T)) O
       (:clause "[transform.inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp) (:type UnaryOp)
-              (:type T)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP))
-       :refused "parallel: an exception calls terminate, which no word says"))
+              (:type T)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+      (terminate-on-throw (ret ("std::transform_inclusive_scan" first last result binary_op unary_op init))))
     (:function "iota" ((first I) (last I) (value T)) :void
       (:clause "[numeric.iota]" :template ((:type I) (:type T)) :constexpr t)
       (loop while (op "!=" first last) do

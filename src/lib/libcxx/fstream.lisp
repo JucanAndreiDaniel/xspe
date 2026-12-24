@@ -42,9 +42,9 @@
        (:method "showmanyc" () "streamsize" (:override t :refused "system: a file of the system"))
        (:method "underflow" () "int_type" (:override t :refused "system: a file of the system"))
        (:method "uflow" () "int_type" (:override t :refused "system: a file of the system"))
-       (:method "pbackfail" ((c "int_type" :default (mcall (make traits) "eof"))) "int_type" (:override t
+       (:method "pbackfail" ((c "int_type" :default (scall traits "eof"))) "int_type" (:override t
                 :refused "system: a file of the system"))
-       (:method "overflow" ((c "int_type" :default (mcall (make traits) "eof"))) "int_type" (:override t
+       (:method "overflow" ((c "int_type" :default (scall traits "eof"))) "int_type" (:override t
                 :refused "system: a file of the system"))
        (:method "setbuf" ((s (:ptr "char_type")) (n "streamsize")) (:ptr ("basic_streambuf" charT traits))
          (:override t :refused "system: a file of the system"))

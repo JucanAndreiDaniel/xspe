@@ -49,11 +49,13 @@
           :dtor (append common function '(:virtual :override :pure))
           :method (append common function '(:static :const :ref :virtual :override :pure))
           :class (append common '(:specializes :bases :key :final :refused))
-          :concept common
+          :concept (append common '(:refused))
+          ;; a macro of the headers: no namespace, parameters with no types
+          :macro '(:clause :refused)
           :variable (append common '(:constexpr :inline :static :specializes :intrinsic :refused))
-          :alias common
+          :alias (append common '(:refused))
           :enum (append common '(:scoped :base))
-          :guide (append common '(:explicit))
+          :guide (append common '(:explicit :refused))
           :object (append common '(:adaptor))
           :using-c '(:clause)
           :needs '(:clause :header :arity))))
@@ -64,6 +66,8 @@
   '(:is-class :is-union :is-enum :is-same :is-base-of :is-convertible :is-constructible :is-nothrow-constructible
     :is-assignable :is-trivially-constructible :is-trivially-destructible :is-trivially-copyable :is-empty
     :underlying-type :launder :addressof :constant-evaluated
+    ;; [support.runtime]: the variable arguments and a member's offset, which the ABI defines; CHAR_BIT
+    :va-start :va-arg :va-end :va-copy :offsetof :char-bits
     ;; <type_traits> ([meta]): properties of a class or a type that no expression of the language asks for
     :is-trivial :is-standard-layout :is-polymorphic :is-abstract :is-final :is-aggregate :is-scoped-enum
     :is-member-object-pointer :is-member-function-pointer :is-destructible :is-nothrow-destructible
@@ -92,7 +96,7 @@
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
   '("=" "+=" "-=" "*=" "/=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
-    "&" "|" "^" "<<" ">>" "invoke"))
+    "&" "|" "^" "~" "<<" ">>" "invoke"))
 
 ;; an operator of a body or a constraint, and the shape of its operands:
 ;;   :args all expressions    :type the first a type, the rest expressions    :special the checker's own rule
@@ -108,8 +112,9 @@
     (allocate-aligned :args)
     ;; C++'s own
     (deallocate :args) (deref :args) (addr :args) (destroy! :args) (rethrow :args) (throw :args) (expand :args)
-    (noexcept-p :args) (on-unwind :args) (call :args) (constant-evaluated-p :args)
-    (make :type) (cast :type) (bit-cast :type) (new-at :special)
+    (noexcept-p :args) (on-unwind :args) (terminate-on-throw :args) (typeid :special) (unreachable :args)
+    (try :special) (static :special) (scall :special) (draft :special) (decimal :special) (character :special) (call :args) (constant-evaluated-p :args)
+    (make :type) (cast :type) (bit-cast :type) (dynamic-cast :type) (const-cast :type) (new-at :special)
     (sizeof :type) (alignof :type) (max-of :type) (min-of :type) (sizeof-pack :args)
     (let :special) (let* :special) (setq :special) (loop :special) (cond :special)
     (op :special) (adl :special) (fold :special) (field :special) (@ :special) (mcall :special) (tcall :special) (requires :special)
