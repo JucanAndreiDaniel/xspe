@@ -110,6 +110,14 @@ CASES += [
     ('an edge that nothing meets', never, never_new, [], 1, [' 0 differ', 'NO PASS: TOY/LIM 0', 'FAIL']),
     ('that edge taken as given', never, never_new, ['--never', 'TOY/LIM 0'], 0, ['taken as given', "given: --never 'TOY/LIM 0'", 'PASS']),
 ]
+CASES += [
+    ('a flag that keeps to its bits', OLD, NEW, ['--stored', 'FLAG=3'], 0, [' 0 differ', "given: --stored 'FLAG=3'", 'PASS']),
+    ('a flag that leaves its bits', OLD, NEW, ['--stored', 'FLAG=1'], 1, [' 0 differ', 'NO PASS: other bits than --stored says, new:', 'leaves FLAG.0=', 'FAIL']),
+]
+CASES += [
+    ('a small count, that the instruction makes larger', OLD, NEW, ['--small', 'FLAG=1'], 0, [' 0 differ', "given: --small 'FLAG=1'", 'PASS']),
+    ('an instruction left out', OLD, NEW.replace('((0 1) (setf', '((0) (setf'), ['--skip', 'put'], 0, [' 0 differ', "given: --skip 'put'", 'PASS']),
+]
 model = OLD.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 model_new = NEW.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 CASES += [
@@ -145,6 +153,44 @@ CASES += [
     ('a bit of both halves', wide_old, halves(wide_new), [], 1, ['differ', 'VEC 0']),
 ]
 
+# in parts: LOW never comes near TOY-SAT's bounds, which MAC meets; TOY/LIM's edge in NEVER is met by nobody
+LOW = """(definsn toy low "0111 a:3 ........."
+  (setf (toy-acc cpu) (wrap 32 (toy-sat cpu (logand 255 (aref (toy-regs cpu) a))))))
+"""
+PARTS = [('parts', OLD + LOW, NEW + LOW, 4), ('parts of what has an edge that nothing meets', never, never_new, 3)]
+
+
+def join_cases(sweep, tmp):
+    """what --join makes of the parts' output, as CASES"""
+    out = []
+    for name, old, new, n in PARTS:
+        there = [sweep(f'{name} {i}', old, new, ['--only', f'{i}/{n}']) for i in range(1, n + 1)]
+        for i, (code, text) in enumerate(there, 1):
+            if code or f'part {i}/{n} ran' not in text or 'PASS' in text:
+                out.append(f'{name}, part {i}/{n}: exit {code}\n{text}')
+        texts = [t for _, t in there]
+        joins = [(name, texts, 0, ['4 instructions', 'PASS'])] if n == 4 else [(name, texts, 1, ['NO PASS: TOY/LIM 0', 'FAIL'])]
+        if n == 4:
+            if 'open: TOY-SAT' not in ''.join(texts):
+                out.append(f'{name}: no part has an open edge of TOY-SAT')
+            other = sweep('another text', old, new.replace('(min #x12345678 x)', '(min x #x12345678)'), ['--only', f'2/{n}'])[1]
+            joins += [
+                ('a part missing', texts[:1] + texts[2:], 2, ['part 2/4 is missing', 'NO VERDICT']),
+                ('a part twice', texts + texts[:1], 2, ['part 1/4 is there 2 times', 'NO VERDICT']),
+                ('a part of another text', [texts[0], other, *texts[2:]], 2, ['part 2/4 is missing', 'NO VERDICT']),
+                ('a part that failed', [t.replace('"bad": 0', '"bad": 1') if k == 2 else t for k, t in enumerate(texts)], 1, ['part 3/4 FAILED', 'FAIL']),
+                ('no part', ['nothing'], 2, ['no part in']),
+            ]
+        for what, parts, code, says in joins:
+            f = tmp / 'joined.txt'
+            f.write_text('\n'.join(reversed(parts)), encoding='utf-8')
+            r = subprocess.run([sys.executable, str(HERE / 'body-sweep.py'), '--join', str(f)], capture_output=True, text=True, timeout=60)
+            text = r.stdout + r.stderr
+            missing = [s for s in says if s not in text]
+            if r.returncode != code or missing:
+                out.append(f'joined, {what}: exit {r.returncode}, not {code}; missing {missing}\n{text}')
+    return out, sum(6 if n == 4 else 1 for *_, n in PARTS)
+
 
 def main() -> int:
     ctil = Path(sys.argv[1]).resolve()
@@ -155,22 +201,27 @@ def main() -> int:
         tmp = Path(tmp)
         core = [f for f in tool.isa_files(tool.ROOT, 'ixp', 'sms', tmp) if '/src/core/' in f]
 
-        def run(k):
-            name, old, new, options, code, says = CASES[k]
-            there = tmp / str(k)
+        def sweep(folder, old, new, options):
+            there = tmp / folder
             (there / 'was').mkdir(parents=True)
             (there / 'toy.lisp').write_text(new, encoding='utf-8')
             (there / 'was/toy.lisp').write_text(old, encoding='utf-8')
             r = subprocess.run([sys.executable, str(HERE / 'body-sweep.py'), 'toy', '--ctil', str(ctil), '--jobs', '1', '--count', '300',
                                 '--was', str(there / 'was/toy.lisp'), *options, '--lisp', *core, str(there / 'toy.lisp')],
                                capture_output=True, text=True, timeout=900)
-            out = r.stdout + r.stderr
+            return r.returncode, r.stdout + r.stderr
+
+        def run(k):
+            name, old, new, options, code, says = CASES[k]
+            got, out = sweep(str(k), old, new, options)
             missing = [s for s in says if s not in out]
-            return None if r.returncode == code and not missing else f'{name}: exit {r.returncode}, not {code}; missing {missing}\n{out}'
+            return None if got == code and not missing else f'{name}: exit {got}, not {code}; missing {missing}\n{out}'
 
         with concurrent.futures.ThreadPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 4) as pool:
             wrong = [w for w in pool.map(run, range(len(CASES))) if w]
-    print('\n'.join(wrong) if wrong else f'OK, {len(CASES)} cases')
+        joined, n = join_cases(sweep, tmp)
+        wrong += joined
+    print('\n'.join(wrong) if wrong else f'OK, {len(CASES) + n} cases')
     return 1 if wrong else 0
 
 

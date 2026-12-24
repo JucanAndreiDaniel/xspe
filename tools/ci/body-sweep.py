@@ -32,16 +32,29 @@ What a reader of the result has to believe is an option, and the output repeats 
     --with 'rtps COP2C.26=F015 COP2C.7=780B'   states with these elements (hex) are run too, and the search has an edge
                               less to find by itself
     --stored COP2D.16-19=FFFF only these bits of the elements 16 to 19 are ever set: what writes them masks them. See who
+                              else writes them; an instruction that is run and leaves another bit there is NO PASS
+    --small R.0=3F            the states hold only these bits there: a loop's count, that would take hours. What the code
+                              does with a larger one is not run
     --never 'GTE-DIVIDE 1'    comparison 1 of this function cannot be met at its edge. Say why where you use it
     --fixed '*model*'         this variable keeps its value
 
-Exit code 0: no difference and no NO PASS. 1: a difference, the first ones shown, or NO PASS. 2: could not run.
+In parts, for machines side by side (15 minutes a part at most):
+
+    tools/ci/body-sweep.py ixp --only 2/9         every ninth of the instructions, from the second on. An edge that they do
+                              not meet is open, not NO PASS: another part's may meet it. So a part never says PASS
+    tools/ci/body-sweep.py --join FILE...         the verdict, from what all the parts printed, in any order: one of each
+                              part, of the same code and options, or it refuses
+
+Exit code 0: no difference and no NO PASS (a part: none but open edges). 1: a difference, the first ones shown, or NO
+PASS. 2: could not run, or parts that do not belong together.
 """
 
 import argparse
 import collections
 import concurrent.futures
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -114,19 +127,87 @@ def missing_keys(met):
     return set.intersection(*((set() if x[4] == '-' else set(x[4].strip('()').split())) for x in met))
 
 
-def met_all(op, met):
-    """was each edge of a comparison met by some instruction? The bits are NOTE's"""
+def edge(op, by):
+    """what the instructions BY (name -> met, bits, nearest a - b on both sides, keys) met of a comparison together:
+    (NOTE's bits, the keys that none met, one of the instructions, its nearest a - b)"""
     bits = 0
-    for x in met:
+    for x in by.values():
         bits |= x[1]
+    name, (_, _, below, above, _) = next(iter(by.items()))
+    return bits, sorted(missing_keys(by.values()), key=lambda k: (len(k), k)) if op == 'CASE' else [], name, below, above
+
+
+def met_all(op, bits, missing):
+    """was each edge of a comparison met?"""
     if op == 'CASE':
-        return not missing_keys(met)
+        return not missing
     if op in ('=', '/=', 'EQL', 'ZEROP'):
         return bool(bits & 2 and bits & 29)
     return bits & 7 == 7
 
 
+def edge_line(verdict, key, e):
+    (fn, n, op, form), (bits, missing, name, below, above) = key, e
+    near = ' '.join(str(d) for d, b in ((-1, 1), (0, 2), (1, 4)) if bits & b)
+    return (f'  {verdict}: {fn} {n} {form} met with a - b = {near or "none of -1 0 1"}'
+            + (f', keys missing {" ".join(missing)}' if op == 'CASE' else f'; in {name} else from {below} to {above}'))
+
+
+def join(files) -> int:
+    """the verdict of the parts whose output FILES hold"""
+    runs = collections.defaultdict(list)
+    for f in files:
+        for line in Path(f).read_text(encoding='utf-8').splitlines():
+            if line.startswith('part: '):
+                p = json.loads(line[6:])
+                runs[json.dumps(p['of'], sort_keys=True)].append(p)
+    if not runs:
+        print(f'body-sweep: no part in {" ".join(map(str, files))}', file=sys.stderr)
+        return 2
+    worst = 0
+    for of, parts in runs.items():
+        of = json.loads(of)
+        n = of['parts']
+        print(f'{of["isa"]}, {of["instructions"]} instructions with other code than at {of["base"][:9]}, in {n} parts')
+        count = collections.Counter(p['part'] for p in parts)
+        wrong = [f'part {k}/{n} is missing' for k in range(1, n + 1) if not count[k]]
+        wrong += [f'part {k}/{n} is there {c} times' for k, c in sorted(count.items()) if c > 1]
+        if not wrong and sum(len(p['names']) for p in parts) != of['instructions']:
+            wrong = [f'the parts have {sum(len(p["names"]) for p in parts)} instructions, not {of["instructions"]}']
+        if wrong:
+            print('  ' + '\n  '.join(wrong) + '\nNO VERDICT')
+            worst = 2
+            continue
+        bad = 0
+        for p in sorted(parts, key=lambda p: p['part']):
+            if p['bad']:
+                print(f'  part {p["part"]}/{n} FAILED: read its output')
+                bad += 1
+        print(f'{sum(p["cases"] for p in parts)} cases, each on both')
+        never = {tuple(x.upper().split()) for x in of['options'].get('never', [])}
+        for s in ('old', 'new'):
+            edges = {}
+            for p in parts:
+                for *key, bits, missing, name, below, above in p['edges'][s]:
+                    e = edges.get(tuple(key))
+                    edges[tuple(key)] = (bits | e[0], [k for k in e[1] if k in missing], *e[2:]) if e else (bits, missing, name, below, above)
+            unmet = [k for k, e in edges.items() if not met_all(k[2], *e[:2])]
+            print(f'{s}: {len(edges)} comparisons, {len(edges) - len(unmet)} met at every edge')
+            for k in unmet:
+                believed = (k[0].upper(), str(k[1])) in never
+                print(edge_line('taken as given (--never)' if believed else 'NO PASS', k, edges[k]))
+                bad += not believed
+        for o, l in of['options'].items():
+            for x in l:
+                print(f'given: --{o} {x!r}')
+        print('PASS' if not bad else 'FAIL')
+        worst = max(worst, bool(bad))
+    return int(worst)
+
+
 def main() -> int:
+    if sys.argv[1:2] == ['--join']:
+        return join(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('isa')
     ap.add_argument('--ctil', required=True, type=Path)
@@ -135,11 +216,14 @@ def main() -> int:
     ap.add_argument('--machine', default='sms', help='whose build says which models the files describe')
     ap.add_argument('--model', action='append', default=[], help='only this ISA of the files (ISA.MIPS::R3000A)')
     ap.add_argument('--insn', action='append', default=[], help='only this instruction')
+    ap.add_argument('--skip', action='append', default=[], metavar='INSN', help='not this instruction: it has its own run')
+    ap.add_argument('--only', metavar='I/N', help='part I of N of the instructions; --join has the verdict')
     ap.add_argument('--count', type=int, default=600, help='states an instruction, before the search')
     ap.add_argument('--efforts', type=int, default=60, help='searches for an edge, at most')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--with', dest='extra', action='append', default=[], metavar="'INSN SLOT.I=HEX ...'")
     ap.add_argument('--stored', action='append', default=[], metavar='SLOT.I-J=HEX')
+    ap.add_argument('--small', action='append', default=[], metavar='SLOT.I-J=HEX')
     ap.add_argument('--never', action='append', default=[], metavar="'FUNCTION N'")
     ap.add_argument('--fixed', action='append', default=[], metavar='VARIABLE')
     ap.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
@@ -148,6 +232,10 @@ def main() -> int:
     ap.add_argument('--was', type=Path, action='append', default=[], help='an old version of the --lisp file of that name')
     args = ap.parse_args()
     root = args.root.resolve()
+    only = re.fullmatch(r'(\d+)/(\d+)', args.only or '1/1') or ap.error(f'--only {args.only}: I/N wanted')
+    only = int(only[1]), int(only[2])
+    if not 1 <= only[0] <= only[1]:
+        ap.error(f'--only {args.only}: part 1 to {only[1]} wanted')
     if not args.ctil.is_file():
         print(f'body-sweep: no ctil at {args.ctil}', file=sys.stderr)
         return 2
@@ -211,6 +299,8 @@ def main() -> int:
                     continue
                 if args.insn and name.rsplit(':', 1)[-1].lower() not in (i.lower() for i in args.insn):
                     continue
+                if name.rsplit(':', 1)[-1].lower() in (i.lower() for i in args.skip):
+                    continue
                 if key not in seen:
                     seen.add(key)
                     todo[isa].append(lisp_symbol(isa, name))
@@ -219,6 +309,17 @@ def main() -> int:
                 print(f'body-sweep: the code of no instruction differs from {base[:9]}: nothing to compare', file=sys.stderr)
                 return 2
             print(f'{total} instructions with other code than at {base[:9]}, of {", ".join(sorted(todo))}')
+            options = {o: l for o, l in (('with', args.extra), ('stored', args.stored), ('small', args.small), ('skip', args.skip),
+                                         ('never', args.never), ('fixed', args.fixed)) if l}
+            if args.only:
+                if only[1] > total:
+                    print(f'body-sweep: --only {args.only}: {total} instructions make at most {total} parts', file=sys.stderr)
+                    return 2
+                of = {'isa': args.isa, 'base': base, 'parts': only[1], 'instructions': total, 'options': options,
+                      'states': [args.count, args.efforts, args.seed], 'code': hashlib.sha256(repr(sorted(seen)).encode()).hexdigest()[:16]}
+                mine = [(isa, name) for isa, names in todo.items() for name in names][only[0] - 1::only[1]]
+                todo = {isa: [n for i, n in mine if i == isa] for isa in dict.fromkeys(i for i, _ in mine)}
+                print(f'part {args.only}: {" ".join(n.rsplit(":", 1)[-1] for _, n in mine)}')
 
             extra = []
             for w in args.extra:
@@ -226,9 +327,9 @@ def main() -> int:
                 extra.append(f'("{name}"' + ''.join(
                     f' ({m[1]} {int(m[2] or 0)} #x{m[3]})' for m in (re.fullmatch(r'([^.=]+)(?:\.(\d+))?=([0-9A-Fa-f]+)', p) for p in places)) + ')')
             stored = []
-            for w in args.stored:
-                m = re.fullmatch(r'([^.=]+)(?:\.(\d+)(?:-(\d+))?)?=([0-9A-Fa-f]+)', w) or ap.error(f'--stored {w}')
-                stored += [f'("{m[1]}" {i} #x{m[4]})' for i in range(int(m[2] or 0), int(m[3] or m[2] or 0) + 1)]
+            for w, small in [(w, '') for w in args.stored] + [(w, ' t') for w in args.small]:
+                m = re.fullmatch(r'([^.=]+)(?:\.(\d+)(?:-(\d+))?)?=([0-9A-Fa-f]+)', w) or ap.error(f'--{"small" if small else "stored"} {w}')
+                stored += [f'("{m[1]}" {i} #x{m[4]}{small})' for i in range(int(m[2] or 0), int(m[3] or m[2] or 0) + 1)]
             setup = f"(setq *with* '({' '.join(extra)}) *stored* '({' '.join(stored)}))\n"
 
             # each side's cases, then the same cases on the other side, instructions shared out
@@ -275,6 +376,8 @@ def main() -> int:
                     word = line.split()
                     if word[0] in ('undefined', 'unvaried', 'other', 'pattern', 'rest'):
                         told[s if line in found[s] else t][word[0]].update(word[1:])
+                    elif word[0] == 'left':
+                        told[s if line in found[s] else t]['left'].add(f'{word[1]} leaves {word[2]}')
                     elif word[0] == 'global':
                         told[s if line in found[s] else t]['global'].add((word[1], word[2]))
                 for line in found[s]:
@@ -299,21 +402,21 @@ def main() -> int:
                     for x in [x for x in rows[s] if x not in rows[t]][:8]:
                         print(f'    {s} {x.strip()}')
         never = {tuple(n.upper().split()) for n in args.never}
+        opened = 0
         for s in sides:
-            unmet = [(k, v) for k, v in edges[s].items() if not met_all(k[2], v.values())]
-            met = len(edges[s]) - len(unmet)
-            print(f'{s}: {len(edges[s])} comparisons, {met} met at every edge')
-            for (fn, n, op, form), by in unmet:
-                believed = (fn.upper(), str(n)) in never
-                name, (_, near, below, above, keys) = next(iter(by.items()))
-                near = [str(d) for d, b in ((-1, 1), (0, 2), (1, 4)) if any(x[1] & b for x in by.values())]
-                keys = ' '.join(sorted(missing_keys(by.values()), key=lambda k: (len(k), k)))
-                print(f'  {"taken as given (--never)" if believed else "NO PASS"}: {fn} {n} {form} met with a - b = {" ".join(near) or "none of -1 0 1"}'
-                      + (f', keys missing {keys}' if op == 'CASE' else f'; in {name} else from {below} to {above}'))
-                bad += not believed
+            all_met = {k: edge(k[2], by) for k, by in edges[s].items()}
+            unmet = [k for k, e in all_met.items() if not met_all(k[2], *e[:2])]
+            print(f'{s}: {len(all_met)} comparisons, {len(all_met) - len(unmet)} met at every edge')
+            for k in unmet:
+                believed = (k[0].upper(), str(k[1])) in never
+                print(edge_line('taken as given (--never)' if believed else 'open' if args.only else 'NO PASS', k, all_met[k]))
+                if args.only:
+                    opened += not believed
+                else:
+                    bad += not believed
             some = collections.defaultdict(list)
             for (fn, n, op, form), by in edges[s].items():
-                if met_all(op, by.values()):
+                if (fn, n, op, form) not in unmet:
                     for name, x in by.items():
                         if not x[0]:
                             some[name].append(f'{fn} {n} ({x[2]} .. {x[3]})' if op != 'CASE' else f'{fn} {n} (keys {x[4]})')
@@ -330,6 +433,10 @@ def main() -> int:
         for s, t in (('old', 'new'), ('new', 'old')):
             if told[s]['unvaried']:
                 print(f"only the {s} code names {' '.join(sorted(told[s]['unvaried']))}: the {t} side's own states do not vary it, the {s} side's do")
+        for s in sides:
+            if told[s]['left']:
+                print(f'NO PASS: other bits than --stored says, {s}: {", ".join(sorted(told[s]["left"]))}')
+                bad += 1
         if 'changed' in told['old']['rest'] | told['new']['rest']:
             print('NO PASS: an array that the code does not name was changed')
             bad += 1
@@ -345,10 +452,15 @@ def main() -> int:
             else:
                 print(f'{name}: a constant to this code, {"the same on both sides" if values["old"] == values["new"] else "read on one side only"}'
                       + (' (--fixed)' if name in setters else ''))
-        for o, l in (('--with', args.extra), ('--stored', args.stored), ('--never', args.never), ('--fixed', args.fixed)):
+        for o, l in options.items():
             for x in l:
-                print(f'given: {o} {x!r}')
-        print('PASS' if not bad else 'FAIL')
+                print(f'given: --{o} {x!r}')
+        if args.only:
+            print('part: ' + json.dumps({'part': only[0], 'of': of, 'names': [n for _, n in mine], 'cases': cases, 'bad': bad, 'edges': {
+                s: [[*k, *edge(k[2], by)] for k, by in edges[s].items()] for s in sides}}))
+            print(f'part {args.only} {"FAILED" if bad else "ran"}, {opened} open edges: --join has the verdict')
+        else:
+            print('PASS' if not bad else 'FAIL')
         return 1 if bad else 0
 
 

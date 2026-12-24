@@ -265,7 +265,7 @@
 (defparameter *setters* nil)
 (defparameter *salt* 0 "what guest memory holds depends on it")
 
-(defparameter *stored* nil "((slot index bits) ...): the only bits of an element that are ever set")
+(defparameter *stored* nil "((slot index bits [small]) ...): the only bits of an element that are ever set; SMALL: that the states set")
 (defun masked (s i v)
   "V as the element I of the slot S may hold it"
   (dolist (m *stored* (typed s v))
@@ -349,8 +349,21 @@
       (loop for f in (third *insn*) for j from 0
             collect (if (< k (ash 1 (min 10 (third f)))) (mod (+ k (* j 7)) (ash 1 (third f))) (value (third f))))))
 
+(defparameter *left* nil "((instruction slot index) ...): what is told already")
+(defun check-stored ()
+  "what the instruction leaves in an element that *STORED* names has to be within its bits as well: then these bits stay
+   the only ones, whatever runs after what"
+  (dolist (m (remove-if #'fourth *stored*))
+    (let ((j (position (first m) *varied* :key (lambda (s) (symbol-name (first s))) :test #'string-equal)))
+      (when j
+        (let* ((a (nth j *arrays*)) (v (if a (aref a (second m)) (funcall (nth j *getters*) *cpu*))) (key (list (first *insn*) (first m) (second m))))
+          (unless (or (= v (typed (nth j *varied*) (logand v (third m)))) (member key *left* :test #'equal))
+            (push key *left*)
+            (format t "left ~A ~A.~D=~X~%" (first *insn*) (string-upcase (first m)) (second m) v)))))))
+
 (defun told-run (word seed changes)
   (run-case word seed changes)
+  (check-stored)
   (format t "c ~A ~X ~D ~A ~X~%" (first *insn*) word seed (or changes "()") (state-hash)))
 
 (defparameter *coordinates* nil "((slot-number index position width) ...): each word of the state that the code names, and its halves")
