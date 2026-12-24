@@ -1,6 +1,5 @@
 ;;;; sio2.lisp - the IOP's SIO2, the serial port of the pads and the memory cards, at 1F808200h.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PS2TEK] "SIO2 Registers", [PS2SDK] sio2man.c and mx4sio's sio2regs.h:
 ;;;;   1F808200h+4*N  SEND3, a queue of 16 transfers: bits 0-1 the port, 4
@@ -42,26 +41,16 @@
 (defconstant +sio2-line+ 17)
 (defconstant +sio2-fifo+ 4096)
 
-(declaim (type (simple-array (unsigned-byte 32) (16)) *sio2-send3*)
-         (type (simple-array (unsigned-byte 32) (8)) *sio2-sendp*)
-         (type (simple-array (unsigned-byte 8) (4096)) *sio2-tx* *sio2-rx* *sio2-din* *sio2-dout*)
+(declaim (type (simple-array (unsigned-byte 8) (4096)) *sio2-tx* *sio2-rx* *sio2-din* *sio2-dout*)
          (type (simple-array (unsigned-byte 8) (512)) *sio2-cmd* *sio2-ans*)
-         (type (unsigned-byte 32) *sio2-ctrl* *sio2-recv1* *sio2-r78* *sio2-r7c* *sio2-istat* *sio2-tx-n*
-               *sio2-tx-at* *sio2-rx-n* *sio2-rx-at* *sio2-din-n* *sio2-din-block* *sio2-dout-n*
-               *sio2-dout-slots* *sio2-out-wait*))
-(defparameter *sio2-send3* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sio2-sendp* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+         (type (unsigned-byte 32) *sio2-tx-n* *sio2-tx-at* *sio2-rx-n* *sio2-rx-at* *sio2-din-n* *sio2-din-block*
+               *sio2-dout-n* *sio2-dout-slots* *sio2-out-wait*))
 (defparameter *sio2-tx* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))   ; DATA_OUT's
 (defparameter *sio2-rx* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))   ; DATA_IN's
 (defparameter *sio2-din* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))  ; SIO2in's blocks
 (defparameter *sio2-dout* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)) ; for SIO2out
 (defparameter *sio2-cmd* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))   ; a transfer's bytes
 (defparameter *sio2-ans* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))   ; and its answer
-(defparameter *sio2-ctrl* 0)
-(defparameter *sio2-recv1* 0)
-(defparameter *sio2-r78* 0)
-(defparameter *sio2-r7c* 0)
-(defparameter *sio2-istat* 0)
 (defparameter *sio2-tx-n* 0)              ; bytes in DATA_OUT's FIFO, the next one's place
 (defparameter *sio2-tx-at* 0)
 (defparameter *sio2-rx-n* 0)              ; bytes in DATA_IN's FIFO, the next one's place
@@ -72,18 +61,43 @@
 (defparameter *sio2-dout-slots* 0)
 (defparameter *sio2-out-wait* 0)          ; 1: SIO2out started before the answers came
 
+;; the registers: the window's offsets are from 1F808200h
+(defdevice sio2 :size #x100)
+(defdevreg sio2 send3    (#x00 :count 16) :var *sio2-send3*)
+(defdevreg sio2 sendp    (#x40 :count 8)  :var *sio2-sendp*)
+(defdevreg sio2 data-out #x60 :access :wo :write ((sio2-tx-push (logand v #xFF))))
+(defdevreg sio2 data-in  #x64 :access :ro :read (sio2-rx-pop) :read-acts t)
+;; bit 0 starts the queue, bits 2 and 3 reset the state and the FIFOs; the three read back clear
+(defdevreg sio2 ctrl     #x68 :var *sio2-ctrl* :keep #xFFFFFFF2
+  :write ((unless (= (logand v #xC) 0) (sio2-fifos-reset))
+          (when (logbitp 0 v) (sio2-run))))
+(defdevreg sio2 recv1    #x6C :var *sio2-recv1* :access :ro)
+(defdevreg sio2 recv2    #x70 :access :ro :read #xF)
+(defdevreg sio2 recv3    #x74 :access :ro
+  :read (wrap 32 (logior (- *sio2-tx-n* *sio2-tx-at*) (ash (- *sio2-rx-n* *sio2-rx-at*) 16))))
+(defdevreg sio2 r78      #x78 :var *sio2-r78*)
+(defdevreg sio2 r7c      #x7C :var *sio2-r7c*)
+(defdevreg sio2 istat    #x80 :var *sio2-istat* :fields ((flags 0 32 :w1c)))
+(define-device-access sio2 :read sio2-read32 :write sio2-write32)
+
 (defun sio2-fifos-reset ()
   (setq *sio2-tx-n* 0 *sio2-tx-at* 0 *sio2-rx-n* 0 *sio2-rx-at* 0 *sio2-din-n* 0 *sio2-dout-n* 0
         *sio2-dout-slots* 0)
   nil)
 
-(defun sio2-reset ()
-  (dotimes (i 16) (setf (aref *sio2-send3* i) 0))
-  (dotimes (i 8) (setf (aref *sio2-sendp* i) 0))
-  (setq *sio2-ctrl* 0 *sio2-recv1* 0 *sio2-r78* 0 *sio2-r7c* 0 *sio2-istat* 0 *sio2-din-block* 0 *sio2-out-wait* 0)
-  (sio2-fifos-reset)
-  (ds2-reset)
+(defun sio2-tx-push (b)
+  "a byte into DATA_OUT's FIFO"
+  (declare (type (unsigned-byte 8) b))
+  (when (< *sio2-tx-n* +sio2-fifo+)
+    (setf (aref *sio2-tx* *sio2-tx-n*) b)
+    (setq *sio2-tx-n* (+ *sio2-tx-n* 1)))
   nil)
+
+(defun sio2-rx-pop ()
+  "the next byte of DATA_IN's FIFO, 0 when it is empty"
+  (if (< *sio2-rx-at* *sio2-rx-n*)
+      (let ((b (aref *sio2-rx* *sio2-rx-at*))) (setq *sio2-rx-at* (+ *sio2-rx-at* 1)) b)
+      0))
 
 (declaim (notinline sio2-device)) ; a test plugs in its own (tests/sys/ps2/sio2.lisp)
 (defun sio2-device (port n)
@@ -158,36 +172,9 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------
 
-(defun sio2-read32 (p)
-  (declare (type (unsigned-byte 32) p))
-  (cond ((< p #x1F808240) (aref *sio2-send3* (ash (- p #x1F808200) -2)))
-        ((< p #x1F808260) (aref *sio2-sendp* (ash (- p #x1F808240) -2)))
-        (t (case p
-             (#x1F808264 (if (< *sio2-rx-at* *sio2-rx-n*)
-                             (let ((b (aref *sio2-rx* *sio2-rx-at*))) (setq *sio2-rx-at* (+ *sio2-rx-at* 1)) b)
-                             0))
-             (#x1F808268 *sio2-ctrl*)
-             (#x1F80826C *sio2-recv1*)
-             (#x1F808270 #xF)
-             (#x1F808274 (wrap 32 (logior (- *sio2-tx-n* *sio2-tx-at*) (ash (- *sio2-rx-n* *sio2-rx-at*) 16))))
-             (#x1F808278 *sio2-r78*)
-             (#x1F80827C *sio2-r7c*)
-             (#x1F808280 *sio2-istat*)
-             (t 0)))))
-
-(defun sio2-write32 (p v)
-  (declare (type (unsigned-byte 32) p v))
-  (cond ((< p #x1F808240) (setf (aref *sio2-send3* (ash (- p #x1F808200) -2)) v))
-        ((< p #x1F808260) (setf (aref *sio2-sendp* (ash (- p #x1F808240) -2)) v))
-        (t (case p
-             (#x1F808260 (when (< *sio2-tx-n* +sio2-fifo+)
-                           (setf (aref *sio2-tx* *sio2-tx-n*) (logand v #xFF))
-                           (setq *sio2-tx-n* (+ *sio2-tx-n* 1))))
-             (#x1F808268 (setq *sio2-ctrl* (logand v (lognot #xD)))
-                         (unless (= (logand v #xC) 0) (sio2-fifos-reset))
-                         (when (logbitp 0 v) (sio2-run)))
-             (#x1F808278 (setq *sio2-r78* v))
-             (#x1F80827C (setq *sio2-r7c* v))
-             (#x1F808280 (setq *sio2-istat* (logand *sio2-istat* (lognot v))))
-             (t nil))))
+(defun sio2-reset ()
+  (sio2-registers-reset)
+  (setq *sio2-din-block* 0 *sio2-out-wait* 0)
+  (sio2-fifos-reset)
+  (ds2-reset)
   nil)

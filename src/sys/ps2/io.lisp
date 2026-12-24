@@ -1,6 +1,5 @@
 ;;;; io.lisp - the EE's registers at #x10000000: INTC, timers, GIF, VIF and DMAC registers, FIFOs, SIF, the debug console.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [EEUM] "Register Map", ps2tek [PS2TEK] "EE Registers". The registers
 ;;;; are words in *IO* (the 64 KiB from #x10000000), read and written as
@@ -45,12 +44,9 @@
 (in-package :sys.ps2)
 
 (declaim (type (simple-array (unsigned-byte 32) (16384)) *io*)
-         (type (unsigned-byte 32) *intc-stat* *intc-mask*)
          (type (unsigned-byte 64) *ee-cycles*)
          (type gsm *gsm*))
 (defparameter *io* (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *intc-stat* 0)
-(defparameter *intc-mask* 0)
 (defparameter *ee-cycles* 0)            ; the virtual clock: EE cycles since the reset, at the run's start
 (defconstant +ee-cpi+ 2)                ; the cycles each instruction counts (run.lisp)
 (declaim (type (unsigned-byte 64) *ee-retired-mark* *cop0-synced*))
@@ -67,6 +63,51 @@
 (defparameter *hsync-cycles* +hsync-ntsc+)
 
 (defmacro io-reg (p) `(aref *io* (ldb (byte 14 2) ,p)))
+
+;; SMFLAG once the IOP is up: SIF_STAT_SIFINIT, which the IOP's sifman sets, CMDINIT, which its sifcmd sets
+;; and the EE's sceSifInitCmd waits for, and BOOTEND ([PS2SDK] sifman.c, sifcmd.c; [PLAY]'s reset value has the
+;; last two). The EE's writes that clear them before an IOP reset are not kept: the IOP here is up again at once.
+(defconstant +sif-smflg+ #x70000)
+
+;;; ---- the registers ---------------------------------------------------------------------------
+
+;; timer n's set of 800h bytes from 10000000h; an access ignores the low four bits of the address
+(defdevice eetimer :size #x2000)
+(defdevreg eetimer count (#x000 :count 4 :stride #x800) :access :ro :moves t
+  :read (logand (tm-count (wrap 8 i)) #xFFFF) :write ((tm-rebase (wrap 8 i) v)))
+(defdevreg eetimer mode (#x010 :count 4 :stride #x800) :var *tm-mode* :access :ro   ; stored by the write below
+  :write ((tm-mode-written (wrap 8 i) v)))
+(defdevreg eetimer comp (#x020 :count 4 :stride #x800) :var *tm-comp* :keep #xFFFF)
+(defdevreg eetimer hold (#x030 :count 4 :stride #x800) :var *tm-hold* :keep #xFFFF)
+(define-device-access eetimer :read tm-reg-read :write tm-reg-write)
+
+;; the rest of the 64 KiB from 10000000h: a word is kept in *IO* as written where no register is
+(defdevice ee :size #x10000 :rest (io-reg off) :rest-write ((setf (io-reg off) v)))
+(defdevreg ee gif-stat #x3020 :access :ro :read (gif-stat))
+(defdevreg ee intc-stat #xF000 :var *intc-stat* :fields ((lines 0 32 :w1c))
+  :read (progn (when (intc-waiting-p) (setq *intc-due* *ee-cycles*))   ; the read saw the line: INT0 follows it
+               *intc-stat*)
+  :read-acts t)
+(defdevreg ee intc-mask #xF010 :var *intc-mask* :access :ro     ; a 1 written turns a line's bit over
+  :write ((setq *intc-mask* (logand (logxor old v) #x7FFF))))
+(defdevreg ee kputchar #xF180 :access :wo :keep 0 :write ((kputchar (ldb (byte 8 0) v))))
+(defdevreg ee sif-smflg #xF230 :access :ro :read +sif-smflg+)   ; what is written is kept, and read by nobody
+(defdevreg ee sif-smflg-written #xF230 :access :wo :place (io-reg #x1000F230))
+(defdevreg ee d-enabler #xF520 :access :ro :read (io-reg #x1000F590))
+(defdevreg ee d-enabler-written #xF520 :access :wo :place (io-reg #x1000F520))
+(defdevreg ee d-enablew #xF590 :place (io-reg #x1000F590) :write ((dmac-kick-all)))
+(define-device-access ee :read ee-reg-read :write ee-reg-write)
+
+;; the registers are words: any other address is plain memory
+(defun ee-read (p)
+  (declare (type u32 p))
+  (if (= (logand p 3) 0) (ee-reg-read (logand p #xFFFF)) (io-reg p)))
+
+(defun ee-write (p v)
+  (declare (type u32 p v))
+  (if (= (logand p 3) 0) (ee-reg-write (logand p #xFFFF) v) (setf (io-reg p) v))
+  nil)
+
 
 ;; INTC's interrupt (INT0) and a program polling I_STAT. A program may poll I_STAT for a line whose handler
 ;; is installed and enabled (libgraph's sceGsSyncV without a callback waits so for VBLANK start, interrupts
@@ -121,12 +162,9 @@
 ;;; ---- timers -------------------------------------------------------------------------------
 
 (declaim (type (simple-array (unsigned-byte 64) (4)) *tm-base-cycle*)
-         (type (simple-array (unsigned-byte 32) (4)) *tm-base-count* *tm-mode* *tm-comp* *tm-hold*))
+         (type (simple-array (unsigned-byte 32) (4)) *tm-base-count*))
 (defparameter *tm-base-cycle* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *tm-base-count* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *tm-mode* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *tm-comp* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *tm-hold* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun tm-div (n)
   "EE cycles per count of timer N"
@@ -185,26 +223,12 @@
 (defun timers-next-event ()
   (min (tm-next-event 0) (tm-next-event 1) (tm-next-event 2) (tm-next-event 3)))
 
-(defun timer-read (p)
-  (declare (type (unsigned-byte 32) p))
-  (let ((n (ldb (byte 2 11) p)))
-    (case (logand p #x7F0)
-      (#x000 (logand (tm-count n) #xFFFF))
-      (#x010 (aref *tm-mode* n))
-      (#x020 (aref *tm-comp* n))
-      (#x030 (aref *tm-hold* n))
-      (t 0))))
-
-(defun timer-write (p v)
-  (declare (type (unsigned-byte 32) p v))
-  (let ((n (ldb (byte 2 11) p)))
-    (case (logand p #x7F0)
-      (#x000 (tm-rebase n v))
-      (#x010 (tm-rebase n (logand (tm-count n) #xFFFF))
-             (setf (aref *tm-mode* n) (logand (logior (logand v #x3FF) (logand (aref *tm-mode* n) #xC00))
-                                              (lognot (logand v #xC00)))))
-      (#x020 (setf (aref *tm-comp* n) (logand v #xFFFF)))
-      (#x030 (setf (aref *tm-hold* n) (logand v #xFFFF)))))
+(defun tm-mode-written (n v)
+  "timer N's MODE written: the count goes on from here; EQUF and OVFF (bits 10 and 11) are cleared by a 1"
+  (declare (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
+  (tm-rebase n (logand (tm-count n) #xFFFF))
+  (setf (aref *tm-mode* n) (logand (logior (logand v #x3FF) (logand (aref *tm-mode* n) #xC00))
+                                   (lognot (logand v #xC00))))
   nil)
 
 ;;; ---- the debug console ----------------------------------------------------------------------
@@ -228,62 +252,4 @@
            (setq *kputchar-n* 0))
          (mem-write 8 (+ *kputchar-buf* *kputchar-n*) c)
          (setq *kputchar-n* (+ *kputchar-n* 1))))
-  nil)
-
-;;; ---- reads and writes ------------------------------------------------------------------------
-
-;; SMFLAG once the IOP is up: SIF_STAT_SIFINIT, which the IOP's sifman sets, CMDINIT, which its sifcmd sets
-;; and the EE's sceSifInitCmd waits for, and BOOTEND ([PS2SDK] sifman.c, sifcmd.c; [PLAY]'s reset value has the
-;; last two). The EE's writes that clear them before an IOP reset are not kept: the IOP here is up again at once.
-(defconstant +sif-smflg+ #x70000)
-
-(defun io-read32 (p)
-  "a 32-bit read of the EE register at physical P"
-  (declare (type (unsigned-byte 32) p))
-  (cond ((< p #x10002000) (timer-read p))
-        ((< p #x10002100) (ipu-read32 p))
-        ((= p #x10003020) (gif-stat))
-        ((and (>= p #x10003800) (< p #x10004000)) (vif-reg-read p))
-        ((and (>= p #x10008000) (< p #x1000E000)) (dmac-reg-read p))
-        ((= p #x1000F000)
-         (when (intc-waiting-p) (setq *intc-due* *ee-cycles*))   ; the read saw the line: INT0 follows it
-         *intc-stat*)
-        ((= p #x1000F010) *intc-mask*)
-        ((= p #x1000F230) +sif-smflg+)
-        ((= p #x1000F520) (io-reg #x1000F590))
-        ((< p #x10010000) (io-reg p))
-        (t 0)))
-
-(defun io-read64 (p)
-  (declare (type (unsigned-byte 32) p))
-  (if (or (= (logand p #xFFFFF000) #x10005000))
-      (vif1-fifo-read64)
-      (logior (io-read32 p) (ash (io-read32 (+ p 4)) 32))))
-
-(defun io-write32 (p v)
-  "a 32-bit write of V to the EE register at physical P"
-  (declare (type (unsigned-byte 32) p v))
-  (cond ((< p #x10002000) (timer-write p v))
-        ((< p #x10002100) (ipu-write32 p v))
-        ((and (>= p #x10003000) (< p #x10003800)) (gif-reg-write p v))
-        ((and (>= p #x10003800) (< p #x10004000)) (vif-reg-write p v))
-        ((and (>= p #x10008000) (< p #x1000F000)) (dmac-reg-write p v))
-        ((= p #x1000F000) (setq *intc-stat* (logand *intc-stat* (lognot v))))
-        ((= p #x1000F010) (setq *intc-mask* (logand (logxor *intc-mask* v) #x7FFF)))
-        ((= p #x1000F180) (kputchar (ldb (byte 8 0) v)))
-        ((= p #x1000F590) (setf (io-reg p) v) (dmac-kick-all))
-        ((< p #x10010000) (setf (io-reg p) v))
-        (t nil))
-  nil)
-
-(defun io-write128 (p lo hi)
-  "a 128-bit write: the FIFOs take a quadword; elsewhere four words"
-  (declare (type (unsigned-byte 32) p) (type (unsigned-byte 64) lo hi))
-  (case (logand p #xFFFFF000)
-    (#x10004000 (vif-fifo-qword 0 lo hi))
-    (#x10005000 (vif-fifo-qword 1 lo hi) (path3-flush))
-    (#x10006000 (gif-path-qword 3 lo hi))
-    (#x10007000 (when (= (logand p #xFF0) #x010) (ipu-fifo-write lo hi)))
-    (t (io-write32 p (ldb (byte 32 0) lo)) (io-write32 (+ p 4) (ldb (byte 32 32) lo))
-       (io-write32 (+ p 8) (ldb (byte 32 0) hi)) (io-write32 (+ p 12) (ldb (byte 32 32) hi))))
   nil)

@@ -1,6 +1,5 @@
 ;;;; dmac.lisp - the EE's DMA controller: channels, source and destination chains, tags, interrupts; the GIF's paths.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [EEUM] ch. 6 "DMA Controller", ps2tek "EE DMAC" [PS2TEK]. Ten
 ;;;; channels: 0 VIF0, 1 VIF1, 2 GIF, 3 fromIPU, 4 toIPU, 5 SIF0, 6 SIF1,
@@ -42,13 +41,6 @@
   (declare (type (unsigned-byte 8) ch))
   (case ch (0 #x10008000) (1 #x10009000) (2 #x1000A000) (3 #x1000B000) (4 #x1000B400)
         (5 #x1000C000) (6 #x1000C400) (7 #x1000C800) (8 #x1000D000) (t #x1000D400)))
-
-(defun dma-ch-of (p)
-  "the channel whose registers include physical P, or 255"
-  (declare (type (unsigned-byte 32) p))
-  (let ((b (logand p #xFFFFFC00)))
-    (case b (#x10008000 0) (#x10009000 1) (#x1000A000 2) (#x1000B000 3) (#x1000B400 4)
-          (#x1000C000 5) (#x1000C400 6) (#x1000C800 7) (#x1000D000 8) (#x1000D400 9) (t 255))))
 
 (defmacro dreg (ch off) `(io-reg (+ (dma-ch-base ,ch) ,off)))
 (defmacro d-chcr (ch) `(dreg ,ch #x00))
@@ -261,22 +253,35 @@
   (declare (type (unsigned-byte 32) p))
   (io-reg p))
 
+;;; ---- the registers a write does something at -----------------------------------------------
+;; the rest of the DMAC's words are kept in *IO* as written. CHCR's STR (bit 8) starts the channel
+
+(defdevice dmac :size #x10000 :rest (io-reg off) :rest-write ((setf (io-reg off) v)))
+(defdevreg dmac chcr-vif0    #x8000 :place (io-reg #x10008000) :write ((when (logbitp 8 v) (dma-start 0))))
+(defdevreg dmac chcr-vif1    #x9000 :place (io-reg #x10009000) :write ((when (logbitp 8 v) (dma-start 1))))
+(defdevreg dmac chcr-gif     #xA000 :place (io-reg #x1000A000) :write ((when (logbitp 8 v) (dma-start 2))))
+(defdevreg dmac chcr-fromipu #xB000 :place (io-reg #x1000B000) :write ((when (logbitp 8 v) (dma-start 3))))
+(defdevreg dmac chcr-toipu   #xB400 :place (io-reg #x1000B400) :write ((ipu-dma-chcr-write) (when (logbitp 8 v) (dma-start 4))))
+(defdevreg dmac chcr-sif0    #xC000 :place (io-reg #x1000C000) :write ((when (logbitp 8 v) (dma-start 5))))
+(defdevreg dmac chcr-sif1    #xC400 :place (io-reg #x1000C400) :write ((when (logbitp 8 v) (dma-start 6))))
+(defdevreg dmac chcr-sif2    #xC800 :place (io-reg #x1000C800) :write ((when (logbitp 8 v) (dma-start 7))))
+(defdevreg dmac chcr-fromspr #xD000 :place (io-reg #x1000D000) :write ((when (logbitp 8 v) (dma-start 8))))
+(defdevreg dmac chcr-tospr   #xD400 :place (io-reg #x1000D400) :write ((when (logbitp 8 v) (dma-start 9))))
+(defdevreg dmac d-ctrl #xE000 :place (d-ctrl)
+  :write ((when (>= (ldb (byte 2 2) v) 2)
+            (gif-say-once 1 "dmac: D_CTRL's MFD " (udec (ldb (byte 2 2) v))
+                          " (2 VIF1, 3 GIF): the MFIFO is not modelled, the channel runs as a plain chain (said once)"))
+          (dmac-kick-all)))
+;; CIS: a 1 written clears; CIM: a 1 written turns the bit over
+(defdevreg dmac d-stat #xE010 :place (d-stat) :fields ((cis 0 16 :w1c) (cim 16 16 :w1t)))
+(define-device-access dmac :read dmac-word-read :write dmac-word-write)
+
+;; a register is a word: a write to any other address is plain memory
 (defun dmac-reg-write (p v)
   (declare (type (unsigned-byte 32) p v))
-  (cond ((= p #x1000E010)              ; D_STAT: CIS write 1 clears, CIM write 1 toggles
-         (setf (d-stat) (logxor (logand (d-stat) (lognot (logand v #xFFFF))) (logand v #xFFFF0000))))
-        ((= p #x1000E000)
-         (setf (d-ctrl) v)
-         (when (>= (ldb (byte 2 2) v) 2)
-           (gif-say-once 1 "dmac: D_CTRL's MFD " (udec (ldb (byte 2 2) v))
-                         " (2 VIF1, 3 GIF): the MFIFO is not modelled, the channel runs as a plain chain (said once)"))
-         (dmac-kick-all))
-        (t
-         (setf (io-reg p) v)
-         (when (= p #x1000B400) (ipu-dma-chcr-write))
-         (let ((ch (dma-ch-of p)))
-           (when (and (/= ch 255) (= (logand p #xFF) 0) (logbitp 8 v))
-             (dma-start ch)))))
+  (if (= (logand p 3) 0)
+      (dmac-word-write (logand p #xFFFF) v)
+      (setf (io-reg p) v))
   (dmac-cpcond0)
   nil)
 
@@ -438,16 +443,28 @@
               (logior #x40 (ash (gif-channel-qwords 16) 24))
               0)))
 
-(defun gif-reg-write (p v)
-  (declare (type (unsigned-byte 32) p v))
-  (when (and (= p #x10003010) (logbitp 0 (io-reg p)) (not (logbitp 0 v)) (= *m3p* 0) (logbitp 8 (d-chcr 2)))
+(defun gif-mode-written (old v)
+  "GIF_MODE written V over OLD"
+  (declare (type (unsigned-byte 32) old v))
+  (when (and (logbitp 0 old) (not (logbitp 0 v)) (= *m3p* 0) (logbitp 8 (d-chcr 2)))
     (gif-say-once 4 "gif: GIF_MODE's M3R cleared with the GIF channel waiting: the channel runs to its end at once, "
                   "so a mask set again holds none of its packets back (said once)"))
-  (setf (io-reg p) v)
-  (when (and (= p #x10003000) (logbitp 0 v))
-    (gif-reset *gif1*) (gif-reset *gif2*) (gif-reset *gif3*))
-  (when (= p #x10003010)
-    (when (logbitp 2 v)
-      (gif-say-once 2 "gif: GIF_MODE's IMT: intermittent mode is not modelled, a PATH3 packet goes whole (said once)"))
-    (path3-unmasked))
+  (when (logbitp 2 v)
+    (gif-say-once 2 "gif: GIF_MODE's IMT: intermittent mode is not modelled, a PATH3 packet goes whole (said once)"))
+  (path3-unmasked)
+  nil)
+
+;; the GIF's words from 10003000h are kept in *IO*; GIF_CTRL's RST and GIF_MODE do something
+(defdevice gif :size #x800 :rest (io-reg (+ #x3000 off)) :rest-write ((setf (io-reg (+ #x3000 off)) v)))
+(defdevreg gif ctrl #x00 :place (io-reg #x10003000)
+  :write ((when (logbitp 0 v)
+            (gif-reset *gif1*) (gif-reset *gif2*) (gif-reset *gif3*))))
+(defdevreg gif mode #x10 :place (io-reg #x10003010) :write ((gif-mode-written old v)))
+(define-device-access gif :read gif-word-read :write gif-word-write)
+
+(defun gif-reg-write (p v)
+  (declare (type (unsigned-byte 32) p v))
+  (if (= (logand p 3) 0)
+      (gif-word-write (logand p #x7FF) v)
+      (setf (io-reg p) v))
   nil)

@@ -106,7 +106,7 @@
            '(1459 1 1 #x80000000))
     (line-clear)
     ;; the EE writes the next quadword to the FIFO itself: the command ends
-    (io-write128 #x10007010 #x0807060504030201 #x100F0E0D0C0B0A09)
+    (io-write128 #x10007010 (logior #x0807060504030201 (ash #x100F0E0D0C0B0A09 64)))
     (check "a quadword written to the FIFO: the command ends with the stream's last 14 bits and the quadword's first 18"
            (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31) (ipu-line))
            (list (logior (ash (ldb (byte 14 0) (stream-bits (- 1536 32))) 18) (ash #x010203 -6)) 0 1)))
@@ -142,7 +142,7 @@
            (let ((lo 0) (hi 0))
              (dotimes (k 8) (setq lo (logior lo (ash (stream-byte (+ from k)) (* 8 k)))
                                   hi (logior hi (ash (stream-byte (+ from 8 k)) (* 8 k)))))
-             (io-write128 #x10007010 lo hi))))
+             (io-write128 #x10007010 (logior lo (ash hi 64))))))
     (fifo 100) (fifo 116)
     (io-write32 #x10002000 #x50000000)
     (check "SETIQ with 32 of its 64 bytes: the unit waits, the 32 taken"
@@ -178,7 +178,7 @@
                (let ((lo 0) (hi 0))
                  (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
                                       hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
-                 (io-write128 #x10007010 lo hi)))))
+                 (io-write128 #x10007010 (logior lo (ash hi 64)))))))
          (vdec (table) (io-write32 #x10002000 (logior #x30000000 (ash table 26))) (io-read32 #x10002000))
          (ecd () (ldb (byte 1 14) (io-read32 #x10002010))))
     (io-write32 #x10002010 0)
@@ -208,7 +208,7 @@
     (io-write32 #x10002000 0)
     (io-write32 #x10002000 #x30000000)
     (check "VDEC with no stream: the unit waits" (list (ash (io-read32 #x10002010) -31) (ash (io-read32 #x10002004) -31)) '(1 1))
-    (io-write128 #x10007010 #xFF #x0)
+    (io-write128 #x10007010 #xFF)
     (check "the stream came: the code read, the unit free" (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31)) '(#x10001 0)))
   ;; BDEC: a macroblock from the stream, out by DMA channel 3 as 384 16-bit samples (Y 16 x 16, Cb, Cr)
   (labels ((feed (bits)
@@ -222,7 +222,7 @@
                  (let ((lo 0) (hi 0))
                    (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
                                         hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
-                   (io-write128 #x10007010 lo hi)))))
+                   (io-write128 #x10007010 (logior lo (ash hi 64)))))))
            (out-start ()
              "channel 3 to #xB0000, 48 quadwords"
              (dotimes (i 768) (mem-write 8 (+ #xB0000 i) #xEE))
@@ -252,9 +252,9 @@
     ;; a coefficient: SETIQ's matrix of 16s, quantiser step 8 (scale 16): run 0, level 1 after the DC is 16 at the
     ;; block's second place; the samples are the inverse DCT's, within 1 of the real one
     (io-write32 #x10002000 0)
-    (dotimes (q 4) (io-write128 #x10007010 #x1010101010101010 #x1010101010101010))
+    (dotimes (q 4) (io-write128 #x10007010 (logior #x1010101010101010 (ash #x1010101010101010 64))))
     (io-write32 #x10002000 #x50000000)
-    (dotimes (q 4) (io-write128 #x10007010 #x1010101010101010 #x1010101010101010))
+    (dotimes (q 4) (io-write128 #x10007010 (logior #x1010101010101010 (ash #x1010101010101010 64))))
     (io-write32 #x10002000 #x58000000)                 ; and the non-intra one
     (feed "100 110 10  100 10  100 10  100 10  00 10  00 10")
     (out-start)
@@ -480,7 +480,7 @@
                  (let ((lo 0) (hi 0))
                    (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
                                         hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
-                   (io-write128 #x10007010 lo hi)))
+                   (io-write128 #x10007010 (logior lo (ash hi 64)))))
                (line-clear)))
            (out (qwc)
              "channel 3 to #xD0000, QWC quadwords"

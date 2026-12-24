@@ -70,7 +70,7 @@
 (defun iop-spu2-write16 (off v)
   (declare (type (unsigned-byte 32) off v))
   (iop-spu2-sync)
-  (spu2-write16 *spu2* off v)
+  (spu2-write16 *spu2* off (wrap 16 v))
   (iop-spu2-sync)
   nil)
 

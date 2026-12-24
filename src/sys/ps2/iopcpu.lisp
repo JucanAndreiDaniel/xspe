@@ -1,6 +1,5 @@
 ;;;; iopcpu.lisp - the IOP's R3000A in the machine: its memory map, its interrupt controller, the kernel's call traps, its exceptions, its run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The IOP is the PS1's CPU family: the r3000a model of src/isa/mips (its
 ;;;; load delay, cop0r3k.lisp's coprocessor 0), which the PS1 machine runs
@@ -115,48 +114,71 @@
         ((and (>= p #x1F800000) (< p #x1F800400)) (+ +iop-spr-flat+ (- p #x1F800000)))
         (t 0)))
 
+;; the SPU2's registers are halfwords: a byte is a lane of one, a word is two
+(defun iop-spu2-read-lanes (off bytes)
+  (declare (type (unsigned-byte 32) off bytes))
+  (case bytes
+    (2 (iop-spu2-read16 off))
+    (1 (ldb (byte 8 (* 8 (logand off 1))) (iop-spu2-read16 (logand off #xFFFFFFFE))))
+    (t (logior (iop-spu2-read16 off) (ash (iop-spu2-read16 (+ off 2)) 16)))))
+
+(defun iop-spu2-write-lanes (off bytes v)
+  (declare (type (unsigned-byte 32) off bytes v))
+  (case bytes
+    (2 (iop-spu2-write16 off v))
+    (1 (let* ((a (logand off #xFFFFFFFE)) (old (iop-spu2-read16 a)))
+         (iop-spu2-write16 a (dpb (logand v #xFF) (byte 8 (* 8 (logand off 1))) old))))
+    (t (iop-spu2-write16 off (logand v #xFFFF))
+       (iop-spu2-write16 (+ off 2) (ash v -16))))
+  nil)
+
+;; the I/O registers are words: a narrower write reads one and writes it back with its lanes changed
+(defun iop-io-write-lanes (off bytes v)
+  (declare (type (unsigned-byte 32) off bytes v))
+  (let ((p (+ #x1F801000 off)))
+    (declare (type (unsigned-byte 32) p))
+    (if (= bytes 4)
+        (iop-io-write32 p v)
+        (let* ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
+          (iop-io-write32 a (dpb v (byte (* 8 bytes) sh) (iop-io-read32 a))))))
+  nil)
+
+;; the USB controller takes a narrower write by its byte lanes (usb.lisp): a word read and written back would
+;; clear or set what its set and clear registers hold
+(defun iop-usb-write-lanes (off bytes v)
+  (declare (type (unsigned-byte 32) off bytes v))
+  (let ((p (+ #x1F801600 off)))
+    (declare (type (unsigned-byte 32) p))
+    (if (= bytes 4)
+        (iop-usb-write32 p v #xFFFFFFFF)
+        (let ((sh (* 8 (logand p 3))))
+          (iop-usb-write32 (logand p #xFFFFFFFC) (wrap 32 (ash v sh))
+                           (wrap 32 (ash (if (= bytes 1) #xFF #xFFFF) sh))))))
+  nil)
+
+;; by physical address (the top three bits are not decoded); a CPU access is aligned. What no line has is said and
+;; counted as a register not modelled
+(defbusmap iop-map (:bits 29 :order :le :sizes (8 16 32) :aligned t
+                    :default (:read (progn (iop-io-unmodelled a 0) 0) :write (iop-io-unmodelled a 1)))
+  (ram  #x00000000 #x800000 :ram +iop-flat+ :mirror #x200000)
+  (spr  #x1F800000 #x400    :ram +iop-spr-flat+)
+  (usb  #x1F801600 #x5C     :write iop-usb-write-lanes :share 100)
+  (io   #x1F801000 #xF000   :read (ash (iop-io-read32 (logand a #x1FFFFFFC)) (- (* 8 (logand a 3))))
+                            :write iop-io-write-lanes :share 1000)
+  (spu2 #x1F900000 #x800    :read iop-spu2-read-lanes :write iop-spu2-write-lanes :share 100))
+
 (defun iop-bus-read (bits va)
   "a read of BITS (8, 16, 32) at the IOP's VA, little-endian"
   (declare (type (unsigned-byte 8) bits) (type (unsigned-byte 32) va))
-  (let* ((p (logand va #x1FFFFFFF)) (f (iop-flat p)))
-    (cond ((/= f 0) (case bits (8 (mem-read 8 f)) (16 (bswap 16 (mem-read 16 f))) (t (bswap 32 (mem-read 32 f)))))
-          ((and (>= p #x1F801000) (< p #x1F810000))
-           (ldb (byte bits (* 8 (logand p 3))) (iop-io-read32 (logand p #xFFFFFFFC))))
-          ((and (>= p #x1F900000) (< p #x1F900800))
-           (case bits
-             (16 (iop-spu2-read16 (- p #x1F900000)))
-             (8 (ldb (byte 8 (* 8 (logand p 1))) (iop-spu2-read16 (- (logand p #xFFFFFFFE) #x1F900000))))
-             (t (logior (iop-spu2-read16 (- p #x1F900000)) (ash (iop-spu2-read16 (- (+ p 2) #x1F900000)) 16)))))
-          ;; outside the RAM and the registers described: said and counted as a register not modelled
-          (t (iop-io-unmodelled p 0) 0))))
+  (case bits (8 (iop-map-read8 va)) (16 (iop-map-read16 va)) (t (iop-map-read32 va))))
 
 (defun iop-bus-write (bits va v)
   "a write of BITS of V at the IOP's VA"
   (declare (type (unsigned-byte 8) bits) (type (unsigned-byte 32) va v))
-  (let* ((p (logand va #x1FFFFFFF)) (f (iop-flat p)))
-    (cond ((/= f 0) (case bits
-                      (8 (mem-write 8 f (logand v #xFF)))
-                      (16 (mem-write 16 f (bswap 16 (logand v #xFFFF))))
-                      (t (mem-write 32 f (bswap 32 v)))))
-          ;; the USB controller takes a narrower write by its byte lanes (usb.lisp): a word read and written back
-          ;; would clear or set what its set and clear registers hold
-          ((and (>= p #x1F801600) (< p #x1F80165C) (/= bits 32))
-           (let ((sh (* 8 (logand p 3))))
-             (iop-usb-write32 (logand p #xFFFFFFFC) (wrap 32 (ash (ldb (byte bits 0) v) sh))
-                              (wrap 32 (ash (if (= bits 8) #xFF #xFFFF) sh)))))
-          ((and (>= p #x1F801000) (< p #x1F810000))
-           (if (= bits 32)
-               (iop-io-write32 p v)
-               (let* ((a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
-                 (iop-io-write32 a (dpb (ldb (byte bits 0) v) (byte bits sh) (iop-io-read32 a))))))
-          ((and (>= p #x1F900000) (< p #x1F900800))
-           (case bits
-             (16 (iop-spu2-write16 (- p #x1F900000) v))
-             (8 (let* ((a (- (logand p #xFFFFFFFE) #x1F900000)) (old (iop-spu2-read16 a)))
-                  (iop-spu2-write16 a (dpb (logand v #xFF) (byte 8 (* 8 (logand p 1))) old))))
-             (t (iop-spu2-write16 (- p #x1F900000) (logand v #xFFFF))
-                (iop-spu2-write16 (- (+ p 2) #x1F900000) (ash v -16)))))
-          (t (iop-io-unmodelled p 1))))
+  (case bits
+    (8 (iop-map-write8 va (logand v #xFF)))
+    (16 (iop-map-write16 va (logand v #xFFFF)))
+    (t (iop-map-write32 va v)))
   nil)
 
 ;;; ---- the interrupt controller and the other registers ------------------------------------------

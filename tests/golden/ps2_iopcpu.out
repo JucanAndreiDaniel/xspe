@@ -26,4 +26,7 @@ iop: DMA channel 8 started: no device takes it yet, it stays started (said once)
 ok channel 8 (DEV9) started with no device to take it: it stays started, said
 iop: a jump to 00000000, under the exception vector where no code is, after the code from 00025008 (thread 0, ra 00000040, sp 80040000): the IOP stops
 ok a jump to 0: the IOP stops there, the jump's delay slot named, no exception taken
+ok a store of 8 bits over translated code: its line queued once, the line before it not
+ok a store of 16 bits over translated code: its line queued once, the line before it not
+ok a store of 32 bits over translated code: its line queued once, the line before it not
 [exit 0]

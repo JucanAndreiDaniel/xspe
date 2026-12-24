@@ -20,7 +20,9 @@
 ;;;; line does not reach the CPU; a line with no handler is acknowledged,
 ;;;; nothing called; a handler's 0 leaves its line masked, 1 puts it back;
 ;;;; the DMA controller's registers keep what is written; a jump to 0 stops the
-;;;; IOP there with the instruction before it named.
+;;;; IOP there with the instruction before it named. A store of each size
+;;;; into a line that a recompiled block holds code of tells the recompiler,
+;;;; through the RAM's mirrors too; one into another line does not.
 
 (in-package :sys.ps2)
 
@@ -138,6 +140,15 @@
     (iop-run 50)
     (check "a jump to 0: the IOP stops there, the jump's delay slot named, no exception taken"
            (list *iop-halt* (logand (mips-pc *iop*) #x1FFFFFFF) *iop-prev-pc* (- *iop-intrs* intrs)) (list 1 0 #x25008 0)))
+  ;; the recompiler's code lines: line 260h of the IOP's RAM (mem.lisp)
+  (dolist (at '((8 #x80026003) (16 #x00226002) (32 #xA0626000)))
+    (setq sys.ps2.iopram::*code-ndirty* 0)
+    (sys.ps2.iopram::code-mark (+ +iop-flat+ #x26000))
+    (iop-bus-write (first at) (- (second at) #x100) 0)
+    (let ((beside sys.ps2.iopram::*code-ndirty*))
+      (iop-bus-write (first at) (second at) 0)
+      (check (format nil "a store of ~D bits over translated code: its line queued once, the line before it not" (first at))
+             (list beside sys.ps2.iopram::*code-ndirty* (aref sys.ps2.iopram::*code-dirty* 0)) '(0 1 #x260))))
   nil)
 
 (iopcpu-main)

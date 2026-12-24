@@ -63,6 +63,8 @@ if(xspe_ps2_show MATCHES "/show\\.lisp$")
         ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${xspe_ps2_show} ${ps2_t}/gsdecline.lisp)
 endif()
 xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
+# a store over code that a recompiler has read, by either CPU's bus
+xspe_eval_test(ps2_codewatch ${ps2_files} ${ps2_t}/codewatch.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
 # the IOP's R3000A on its memory map, a program assembled in the test
 xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)

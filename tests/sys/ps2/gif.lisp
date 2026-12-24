@@ -22,7 +22,7 @@
 
 (defun vif1-codes (a b c d)
   "four VIF codes into VIF1's FIFO, as the EE writes them"
-  (io-write128 #x10005000 (logior a (ash b 32)) (logior c (ash d 32))))
+  (io-write128 #x10005000 (logior (logior a (ash b 32)) (ash (logior c (ash d 32)) 64))))
 
 (defun test1 () (aref (isa.gs:gsm-reg *gsm*) #x47))
 
@@ -302,7 +302,7 @@
     (io-write32 #x1000E010 2)
     (io-write32 #x1000F000 (io-read32 #x1000F000)))
   ;; VIF0 has no MSKPATH3
-  (io-write128 #x10004000 #x06008000 0)
+  (io-write128 #x10004000 #x06008000)
   (check "VIF0's code #x06 masks nothing" (io-read32 #x10003020) 0)
   ;; PATH3 bulk IMAGE DMA: 16x4 PSMCT32 texture via DMA channel 2 -> GIF3 IMAGE mode -> GS local memory
   (isa.gs:gs-write *gsm* #x50 (logior (ash 256 32) (ash 1 48) (ash isa.gs:+psmct32+ 56)))
@@ -344,8 +344,8 @@
   (let ((prims *gs-traced*))
     (setq *gif-trace* 1 *gs-trace-until* (+ *vblanks* 1))
     (gif-packet #x1234) (gif-dma)
-    (vif1-codes 0 0 0 #x50000001) (io-write128 #x10005000 (logior 1 (ash 1 15) (ash 1 60)) #xE)
-    (vif1-codes 0 0 0 #x50000001) (io-write128 #x10005000 #x5678 #x47)
+    (vif1-codes 0 0 0 #x50000001) (io-write128 #x10005000 (logior (logior 1 (ash 1 15) (ash 1 60)) (ash #xE 64)))
+    (vif1-codes 0 0 0 #x50000001) (io-write128 #x10005000 (logior #x5678 (ash #x47 64)))
     ;; an IMAGE packet over PATH3, which goes in bulk when nothing is traced: 8 x 1 pixels
     (isa.gs:gs-write *gsm* #x50 (logior (ash 256 32) (ash 1 48) (ash isa.gs:+psmct32+ 56)))
     (isa.gs:gs-write *gsm* #x51 0) (isa.gs:gs-write *gsm* #x52 (logior 8 (ash 1 32))) (isa.gs:gs-write *gsm* #x53 0)

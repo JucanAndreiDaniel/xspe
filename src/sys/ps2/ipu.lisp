@@ -1,6 +1,5 @@
 ;;;; ipu.lisp - the EE's IPU, the image processing unit at 10002000h: its registers, input FIFO and bit stream.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PS2TEK] "Image Processing Unit (IPU)" and [PCSX2] pcsx2/IPU (IPU.cpp,
 ;;;; IPU.h, IPU_Fifo.cpp, IPUdma.cpp). The IPU decodes MPEG-1 and MPEG-2
@@ -124,11 +123,10 @@
 
 (declaim (type (simple-array (unsigned-byte 8) (128)) *ipu-fifo*)
          (type (simple-array (unsigned-byte 8) (32)) *ipu-buf*)
-         (type (unsigned-byte 32) *ipu-ctrl* *ipu-cmd* *ipu-data* *ipu-th* *ipu-ifc* *ipu-fifo-at* *ipu-fp* *ipu-bp*
+         (type (unsigned-byte 32) *ipu-cmd* *ipu-data* *ipu-th* *ipu-ifc* *ipu-fifo-at* *ipu-fp* *ipu-bp*
                *ipu-busy* *ipu-wait* *ipu-request* *ipu-dma-on* *ipu-dma-end* *ipu-said*))
 (defparameter *ipu-fifo* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)) ; 8 quadwords, a ring
 (defparameter *ipu-buf* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))   ; the two being read
-(defparameter *ipu-ctrl* 0)             ; the bits the EE sets, and ECD, SCD
 (defparameter *ipu-cmd* #xFFFFFFFF)     ; the command written last; #xFFFFFFFF none
 (defparameter *ipu-data* 0)             ; IPU_CMD's read
 (defparameter *ipu-th* 0)               ; SETTH's thresholds
@@ -142,6 +140,23 @@
 (defparameter *ipu-dma-on* 0)           ; the DMAC has started the channel since its CHCR was last written
 (defparameter *ipu-dma-end* 0)          ; the channel ends with the quadwords it has left
 (defparameter *ipu-said* 0)             ; the commands with no description already said, a bit a code
+
+(defdevice ipu :size #x100)
+(defdevreg ipu cmd      #x00 :place *ipu-cmd* :read (ipu-cmd-read) :read-acts t :write ((ipu-cmd-write v)))
+(defdevreg ipu cmd-busy #x04 :access :ro :read (ash *ipu-wait* 31))
+;; what the EE sets, and ECD and SCD, which the unit alone does; the counts are read from the unit
+(defdevreg ipu ctrl     #x10 :var *ipu-ctrl*
+  :fields ((ecd 14 1 :ro) (scd 15 1 :ro) (idp 16 2) (as 20) (ivf 21) (qst 22) (mp1 23) (pct 24 3) (rst 30))
+  :read (logior (logand *ipu-ctrl* #x47F3C000) *ipu-ifc* (ash (min *ipu-out-n* 8) 4) (ash *ipu-cbp* 8)
+                (ash *ipu-busy* 31))
+  :write ((when (= (ldb (byte 2 16) *ipu-ctrl*) 3)
+            (say 0 "ipu: IPU_CTRL's IDP 3 is no intra DC precision: it is 1 (9 bits), and 3 was given")
+            (set-devfield ipu ctrl idp 1))
+          (when (logbitp 30 v) (ipu-soft-reset))))
+(defdevreg ipu bp       #x20 :access :ro :read (logior (logand *ipu-bp* #x7F) (ash *ipu-ifc* 8) (ash *ipu-fp* 16)))
+(defdevreg ipu top      #x30 :access :ro :read (if (ipu-fill 32) (ipu-bits32) 0) :read-acts t)
+(defdevreg ipu top-busy #x34 :access :ro :read (if (ipu-fill 32) 0 #x80000000) :read-acts t)
+(define-device-access ipu :read ipu-read32 :write ipu-write32)
 
 (declaim (type (simple-array (unsigned-byte 8) (64)) *ipu-iq* *ipu-niq*)
          (type (simple-array (unsigned-byte 8) (32)) *ipu-vq*)
@@ -953,35 +968,12 @@
 
 ;;; ---- the registers ----------------------------------------------------------------------------------
 
-(defun ipu-read32 (p)
-  "a 32-bit read at physical P, 10002000h-100020FFh"
-  (declare (type (unsigned-byte 32) p))
-  (case (logand p #xFF)
-    (#x00 (let ((code (ldb (byte 4 28) *ipu-cmd*)))
-            ;; no FDEC or VDEC: the stream's next 32 bits, when it has them
-            (when (and (or (= *ipu-cmd* #xFFFFFFFF) (and (/= code 3) (/= code 4))) (ipu-fill 32))
-              (setq *ipu-data* (ipu-bits32))))
-          *ipu-data*)
-    (#x04 (ash *ipu-wait* 31))
-    (#x10 (logior (logand *ipu-ctrl* #x47F3C000) *ipu-ifc* (ash (min *ipu-out-n* 8) 4) (ash *ipu-cbp* 8)
-                  (ash *ipu-busy* 31)))
-    (#x20 (logior (logand *ipu-bp* #x7F) (ash *ipu-ifc* 8) (ash *ipu-fp* 16)))
-    (#x30 (if (ipu-fill 32) (ipu-bits32) 0))
-    (#x34 (if (ipu-fill 32) 0 #x80000000))
-    (t 0)))
-
-(defun ipu-write32 (p v)
-  "a 32-bit write at physical P, 10002000h-100020FFh"
-  (declare (type (unsigned-byte 32) p v))
-  (case (logand p #xFF)
-    (#x00 (ipu-cmd-write v))
-    (#x10 (setq *ipu-ctrl* (logior (logand v #x47F30000) (logand *ipu-ctrl* #xC000)))
-          (when (= (ldb (byte 2 16) *ipu-ctrl*) 3)
-            (say 0 "ipu: IPU_CTRL's IDP 3 is no intra DC precision: it is 1 (9 bits), and 3 was given")
-            (setq *ipu-ctrl* (dpb 1 (byte 2 16) *ipu-ctrl*)))
-          (when (logbitp 30 v) (ipu-soft-reset)))
-    (t nil))
-  nil)
+(defun ipu-cmd-read ()
+  "IPU_CMD's read: with no FDEC or VDEC, the stream's next 32 bits, when it has them"
+  (let ((code (ldb (byte 4 28) *ipu-cmd*)))
+    (when (and (or (= *ipu-cmd* #xFFFFFFFF) (and (/= code 3) (/= code 4))) (ipu-fill 32))
+      (setq *ipu-data* (ipu-bits32))))
+  *ipu-data*)
 
 (defun ipu-fifo-write (lo hi)
   "the EE's write of a quadword to the input FIFO (10007010h): dropped when the FIFO is full"

@@ -1,4 +1,4 @@
-;;;; dmac.lisp - tests of the DMAC in the machine: CPCOND0, which BC0T and BC0F test.
+;;;; dmac.lisp - tests of the DMAC in the machine: CPCOND0, which BC0T and BC0F test, and D_STAT's two halves.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Through the registers the EE writes: the DMAC is enabled at boot, as the
@@ -38,6 +38,19 @@
   (check "held by CPND: not done, 0" (list (ldb (byte 1 8) (io-read32 #x10008000)) (cpcond0)) '(1 0))
   (io-write32 #x1000F590 0)
   (check "CPND cleared: the transfer ran, 1" (list (ldb (byte 1 8) (io-read32 #x10008000)) (cpcond0)) '(0 1))
+  ;; D_STAT ([EEUM] "D_STAT"): a 1 written clears a channel's CIS, and turns its CIM over
+  (io-write32 #x1000E010 #x3FF)
+  (check "D_STAT: every CIS cleared, no CIM touched" (io-read32 #x1000E010) 0)
+  (io-write32 #x1000E010 #x30000)
+  (check "D_STAT: two CIM turned on" (io-read32 #x1000E010) #x30000)
+  (io-write32 #x1000E010 #x50000)
+  (check "D_STAT: one turned off again, a third on, the second kept" (io-read32 #x1000E010) #x60000)
+  (io-write32 #x1000E010 #x60000)
+  (check "D_STAT: both off" (io-read32 #x1000E010) 0)
+  ;; a channel's registers end before +100h: STR's bit there starts nothing
+  (io-write32 #x10008010 #x80000) (io-write32 #x10008020 1)
+  (io-write32 #x10008100 #x101)
+  (check "a word 100h past VIF0's CHCR: the channel stands, its QWC kept" (list (io-read32 #x1000E010) (io-read32 #x10008020)) '(0 1))
   nil)
 
 (dmac-main)

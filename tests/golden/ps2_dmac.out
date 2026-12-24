@@ -7,4 +7,9 @@ ok back to VIF0 alone: 1
 ok VIF0's CIS cleared: 0
 ok held by CPND: not done, 0
 ok CPND cleared: the transfer ran, 1
+ok D_STAT: every CIS cleared, no CIM touched
+ok D_STAT: two CIM turned on
+ok D_STAT: one turned off again, a third on, the second kept
+ok D_STAT: both off
+ok a word 100h past VIF0's CHCR: the channel stands, its QWC kept
 [exit 0]

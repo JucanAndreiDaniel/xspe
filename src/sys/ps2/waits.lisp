@@ -11,8 +11,8 @@
 ;;;; where the EE's store starts it, and a turn holds no store. So the turns are counted up to the slice's end and never past
 ;;;; it, and every slice ends where it ended before: the IOP catches up at the same moments, the run is the same.
 ;;;;
-;;;; A read of a device ends the proof (mem.lisp, EE-DEVICE-READ): the PS2's registers are not declared (core/devreg.lisp), so
-;;;; none is known to stand still. No block says that it may wait: the run loop looks once a slice, at the pc where it begins
+;;;; A read of a device ends the proof (mem.lisp, EE-IO-READ and EE-GS-READ): of none of its registers is it told here
+;;;; that it stands still. No block says that it may wait: the run loop looks once a slice, at the pc where it begins
 ;;;; (WAIT-PLACE-WORTH-P), and only when the slice before ran to its end: a slice that a kernel's call ended was no such
 ;;;; loop's, and a program may make one every few instructions. So one that does not wait pays a few compares a slice.
 
@@ -28,9 +28,9 @@
 (defun ee-wait-word (cpu)
   "the word at the pc when it is RAM's; FFFFFFFFh, a store, for another place"
   (declare (type mips cpu))
-  (let ((m (ee-map (mips-pc cpu))))
-    (declare (type (unsigned-byte 64) m))
-    (if (< m +ram-size+) (ram-read32 (logand m #x1FFFFFC)) #xFFFFFFFF)))
+  (let ((f (ee-flat (mips-pc cpu))))
+    (declare (type (unsigned-byte 32) f))
+    (if (< f +ram-size+) (ram-read32 (logand f #x1FFFFFC)) #xFFFFFFFF)))
 
 ;; NNPC is the branch's while its slot is due, and else what an earlier instruction left there, which nothing reads
 (define-wait-turn ee-wait-turn (cpu mips) isa.mips::r5900 :files (gpr gprhi hi lo hi1 lo1 sa)

@@ -56,26 +56,49 @@
   "a read of the VIF1 FIFO: the GS's local -> host transfer"
   (gs-xfer-read *gsm*))
 
+;;; The VIF's registers, 16 bytes apart ([VUUM] "VIF registers"), a word each in the VIF's REGS
+(defdevice vif :size #x200 :width 32 :state (isa.vu:vif vif :declared t))
+(defdevreg vif stat  #x00 :access :ro :place (aref (isa.vu:vif-regs vif) 0))
+(defdevreg vif fbrst #x10 :access :ro :place (aref (isa.vu:vif-regs vif) 1) :write ((vif-fbrst vif v)))
+(defdevreg vif err   #x20 :place (aref (isa.vu:vif-regs vif) 2) :keep #x00000007)
+(defdevreg vif mark  #x30 :place (aref (isa.vu:vif-regs vif) 3))
+(defdevreg vif cycle #x40 :access :ro :place (aref (isa.vu:vif-regs vif) 4))
+(defdevreg vif mode  #x50 :access :ro :place (aref (isa.vu:vif-regs vif) 5))
+(defdevreg vif num   #x60 :access :ro :place (aref (isa.vu:vif-regs vif) 6))
+(defdevreg vif mask  #x70 :access :ro :place (aref (isa.vu:vif-regs vif) 7))
+(defdevreg vif code  #x80 :access :ro :place (aref (isa.vu:vif-regs vif) 8))
+(defdevreg vif itops #x90 :access :ro :place (aref (isa.vu:vif-regs vif) 9))
+(defdevreg vif base  #xA0 :access :ro :place (aref (isa.vu:vif-regs vif) 10))
+(defdevreg vif ofst  #xB0 :access :ro :place (aref (isa.vu:vif-regs vif) 11))
+(defdevreg vif tops  #xC0 :access :ro :place (aref (isa.vu:vif-regs vif) 12))
+(defdevreg vif itop  #xD0 :access :ro :place (aref (isa.vu:vif-regs vif) 13))
+(defdevreg vif top   #xE0 :access :ro :place (aref (isa.vu:vif-regs vif) 14))
+(defdevreg vif reg-f #xF0 :access :ro :place (aref (isa.vu:vif-regs vif) 15))
+;; R0-R3, C0-C3 and the eight words after them take a write as it is
+(defdevreg vif row    (#x100 :count 4 :stride #x10) :place (aref (isa.vu:vif-regs vif) (+ 16 i)))
+(defdevreg vif column (#x140 :count 4 :stride #x10) :place (aref (isa.vu:vif-regs vif) (+ 20 i)))
+(defdevreg vif reg-18 (#x180 :count 8 :stride #x10) :place (aref (isa.vu:vif-regs vif) (+ 24 i)))
+(define-device-access vif :read vif-register-read :write vif-register-write)
+
+(defun vif-fbrst (vif v)
+  "FBRST written: RST (bit 0) resets the VIF; STC (bit 3) cancels its stall, and its DMA channel, stopped there,
+   goes on (dmac.lisp)"
+  (declare (type isa.vu:vif vif) (type (unsigned-byte 32) v))
+  (let ((n (isa.vu:vif-id vif)))
+    (when (logbitp 0 v) (isa.vu:vif-reset vif))
+    (when (and (logbitp 3 v) (= (isa.vu:vif-cancel-stall vif (if (= n 0) *vu0* *vu1*)) 1))
+      (dma-vif-resume n))
+    (when (= n 1) (path3-flush)))
+  nil)
+
 (defun vif-reg-read (p)
   (declare (type (unsigned-byte 32) p))
-  (let ((i (isa.vu:vif-reg-index (logand p #x3FF))))
-    (if (< p #x10003C00)
-        (aref (isa.vu:vif-regs *vif0*) i)
-        (aref (isa.vu:vif-regs *vif1*) i))))
+  (vif-register-read (if (< p #x10003C00) *vif0* *vif1*) (logand p #x1F0)))
 
 (defun vif-reg-write (p v)
-  "VIF registers: FBRST's RST (bit 0) resets the VIF; STC (bit 3) cancels its stall, and its DMA channel, stopped
-   there, goes on (dmac.lisp); ERR (its 3 bits), MARK, the row and column registers are writable"
+  "VIF registers: FBRST, and ERR (its 3 bits), MARK, the row and column registers are writable"
   (declare (type (unsigned-byte 32) p v))
-  (let* ((i (isa.vu:vif-reg-index (logand p #x3FF))) (n (if (< p #x10003C00) 0 1)) (vif (if (= n 0) *vif0* *vif1*)))
-    (cond ((= i 1)
-           (when (logbitp 0 v) (isa.vu:vif-reset vif))
-           (when (and (logbitp 3 v) (= (isa.vu:vif-cancel-stall vif (if (= n 0) *vu0* *vu1*)) 1))
-             (dma-vif-resume n))
-           (when (= n 1) (path3-flush)))
-          ((= i 2) (setf (aref (isa.vu:vif-regs vif) i) (logand v 7)))
-          ((or (= i 3) (>= i 16)) (setf (aref (isa.vu:vif-regs vif) i) v))
-          (t nil)))
+  (vif-register-write (if (< p #x10003C00) *vif0* *vif1*) (logand p #x1F0) v)
   nil)
 
 ;;; ---- the ISA's hooks ----------------------------------------------------------------------

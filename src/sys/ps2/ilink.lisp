@@ -36,36 +36,48 @@
   (dotimes (i 16) (setf (aref *ilink-phy* i) 0))
   nil)
 
+;;; A word each, kept as written in *ILINK-REG* except where a line says otherwise
+(defdevice ilink :size #x200 :width 32)
+(defdevreg ilink node-id #x00 :place (aref *ilink-reg* 0) :read #xFFC00001)
+(defdevreg ilink reg-04 #x04 :place (aref *ilink-reg* 1))
+(defdevreg ilink control0 #x08 :place (aref *ilink-reg* 2) :keep #xFF7FFFFF)  ; bit 23, bus reset, reads 0 again
+(defdevreg ilink reg-0c #x0C :place (aref *ilink-reg* 3))
+(defdevreg ilink control2 #x10 :access :ro :place (aref *ilink-reg* 4) :write ((setf (aref *ilink-reg* 4) 8)))  ; SCLK OK
+(defdevreg ilink phy-access #x14 :access :ro :place (aref *ilink-reg* 5) :write ((ilink-phy-access v)))
+(defdevreg ilink reg-18 (#x18 :count 2) :place (aref *ilink-reg* (+ 6 i)))
+(defdevreg ilink intr0 #x20 :place (aref *ilink-reg* 8) :fields ((bits 0 32 :w1c)))
+(defdevreg ilink intr0-mask #x24 :place (aref *ilink-reg* 9))
+(defdevreg ilink intr1 #x28 :place (aref *ilink-reg* 10) :fields ((bits 0 32 :w1c)))
+(defdevreg ilink reg-2c #x2C :place (aref *ilink-reg* 11))
+(defdevreg ilink intr2 #x30 :place (aref *ilink-reg* 12) :fields ((bits 0 32 :w1c)))
+(defdevreg ilink reg-34 (#x34 :count 18) :place (aref *ilink-reg* (+ 13 i)))
+(defdevreg ilink reg-7c #x7C :place (aref *ilink-reg* 31) :read #x10000001)  ; *(unverified)* what it is
+(defdevreg ilink reg-80 (#x80 :count 52) :place (aref *ilink-reg* (+ 32 i)))
+(define-device-access ilink :read ilink-reg-read :write ilink-reg-write)
+
+(defun ilink-phy-access (v)
+  "the PHY access register written with V: bit 30 writes a PHY register, bit 31 reads one"
+  (declare (type (unsigned-byte 32) v))
+  (cond ((logbitp 30 v)
+         (setf (aref *ilink-phy* (ldb (byte 4 8) v)) (ldb (byte 8 0) v))
+         (setf (aref *ilink-reg* 5) (logand v (lognot #x4000FFFF))))
+        ((logbitp 31 v)
+         (let ((r (ldb (byte 4 24) v)))
+           (setf (aref *ilink-reg* 5)
+                 (logior (logand v (lognot #x80000000)) (aref *ilink-phy* r) (ash r 8))))
+         (when (logbitp 30 (aref *ilink-reg* 9))
+           (setf (aref *ilink-reg* 8) (logior (aref *ilink-reg* 8) #x40000000))
+           (iop-intc-raise +ilink-line+)))
+        (t (setf (aref *ilink-reg* 5) v)))
+  nil)
+
 (defun ilink-read32 (p)
   "the word of the controller's register at physical P"
   (declare (type (unsigned-byte 32) p))
-  (let ((o (- p +ilink-base+)))
-    (declare (type (unsigned-byte 32) o))
-    (case o
-      (#x00 #xFFC00001)
-      (#x7C #x10000001)
-      (t (aref *ilink-reg* (ash o -2))))))
+  (ilink-reg-read (- p +ilink-base+)))
 
 (defun ilink-write32 (p v)
   "a word V to the controller's register at physical P"
   (declare (type (unsigned-byte 32) p v))
-  (let* ((o (- p +ilink-base+)) (i (ash o -2)))
-    (declare (type (unsigned-byte 32) o i))
-    (case o
-      (#x08 (setf (aref *ilink-reg* i) (logand v (lognot #x800000))))
-      (#x10 (setf (aref *ilink-reg* i) 8))
-      (#x14
-       (cond ((logbitp 30 v)
-              (setf (aref *ilink-phy* (ldb (byte 4 8) v)) (ldb (byte 8 0) v))
-              (setf (aref *ilink-reg* i) (logand v (lognot #x4000FFFF))))
-             ((logbitp 31 v)
-              (let ((r (ldb (byte 4 24) v)))
-                (setf (aref *ilink-reg* i)
-                      (logior (logand v (lognot #x80000000)) (aref *ilink-phy* r) (ash r 8))))
-              (when (logbitp 30 (aref *ilink-reg* 9))
-                (setf (aref *ilink-reg* 8) (logior (aref *ilink-reg* 8) #x40000000))
-                (iop-intc-raise +ilink-line+)))
-             (t (setf (aref *ilink-reg* i) v))))
-      ((#x20 #x28 #x30) (setf (aref *ilink-reg* i) (logand (aref *ilink-reg* i) (lognot v))))
-      (t (setf (aref *ilink-reg* i) v))))
+  (ilink-reg-write (- p +ilink-base+) v)
   nil)
