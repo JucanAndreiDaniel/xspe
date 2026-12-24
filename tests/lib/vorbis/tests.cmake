@@ -17,7 +17,7 @@ else()
     target_compile_definitions(vbcmp PRIVATE VBCMP_NO_REFERENCE)
     target_link_libraries(vbcmp PRIVATE m)
 endif()
-set(vorbis_args -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
+set(vorbis_args -DCTIL=$<TARGET_FILE:ctil> "${xspe_test_caches}" -DPREFIX=${XSPE_PREFIX} "${XSPE_CC_ARG}"
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DVBCMP=$<TARGET_FILE:vbcmp>)
 set(vorbis_input ${vorbis_lisp} ${CMAKE_CURRENT_LIST_DIR}/decode.lisp)
 function(xspe_vorbis_test name)
