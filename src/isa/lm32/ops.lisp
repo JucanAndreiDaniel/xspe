@@ -250,7 +250,16 @@
   (set-reg gpr r2 (lm32-csr-read cpu csr)))
 
 (deflm32 wcsr (:asm "wcsr" csr r1) (:doc "Write Control and Status Register")
-  (lm32-csr-write cpu csr (reg gpr r1)))
+  (let ((v (reg gpr r1)))
+    (case (logand csr 31)
+      (0 (set-reg csr 0 (logand v 7)))                          ; IE[2:0]
+      (2 (set-reg csr 2 (logand (reg csr 2) (logxor v #xFFFFFFFF)))) ; IP write-1-to-clear
+      (5 nil)                                                   ; CC read-only
+      (6 nil)                                                   ; CFG read-only
+      (7 (set-reg csr 7 (logand v #xFFFFFF00)))                 ; EBA 256B-aligned
+      (9 (set-reg csr 9 (logand v #xFFFFFF00)))                 ; DEBA 256B-aligned
+      (10 nil)                                                  ; CFG2 read-only
+      (t (set-reg csr (logand csr 31) v)))))
 
 (deflm32 break (:asm "break") (:doc "Breakpoint Exception")
   (lm32-enter-exception cpu 1)

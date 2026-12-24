@@ -80,19 +80,3 @@
     (if (= i +csr-cfg+)
         (lm32-cfg-word)
         (aref (lm32-csr cpu) i))))
-
-(defun lm32-csr-write (cpu idx val)
-  (declare (type lm32 cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
-  (let ((i (logand idx 31))
-        (v (wrap 32 val)))
-    (case i
-      (0 (setf (aref (lm32-csr cpu) 0) (logand v 7)))                  ; IE[2:0]
-      (2 (setf (aref (lm32-csr cpu) 2) (logand (aref (lm32-csr cpu) 2) ; IP write-1-to-clear
-                                               (logxor v #xFFFFFFFF))))
-      (5 nil)                                                          ; CC read-only
-      (6 nil)                                                          ; CFG read-only
-      (7 (setf (aref (lm32-csr cpu) 7) (logand v #xFFFFFF00)))         ; EBA 256B-aligned
-      (9 (setf (aref (lm32-csr cpu) 9) (logand v #xFFFFFF00)))         ; DEBA 256B-aligned
-      (10 nil)                                                         ; CFG2 read-only
-      (t (setf (aref (lm32-csr cpu) i) v))))
-  nil)
