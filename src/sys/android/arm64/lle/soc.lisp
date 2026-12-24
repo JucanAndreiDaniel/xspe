@@ -1,6 +1,5 @@
 ;;;; soc.lisp - Android arm64 scoped SoC LLE mode: EL1-EL3, 4 KiB MMU, GICv2, Generic Timer PPIs, PL011 UART and boot chain.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Loaded in XSPE_MODE=lle (XSPE_DEVICES=ON) with the AArch64 a57 model (:el2 :el3 :mmu) and
 ;;;; shared GICv2 controller (src/dev/irq/gic). Connects ISA.A64 physical bus accesses
@@ -52,7 +51,7 @@
 (declaim (type gic *lle-gic*)
          (type (simple-array u8 (4096)) *lle-uart-buf*)
          (type (simple-array u32 (8)) *lle-uart-regs*)
-         (type u32 *lle-uart-len* *lle-fb-lo* *lle-fb-hi*)
+         (type u32 *lle-uart-len*)
          (type u8 *lle-timer-lines* *lle-start-el* *lle-image-linux* *lle-prev-irq*)
          (type u64 *lle-entry* *lle-irq-count*))
 
@@ -60,8 +59,6 @@
 (defvar *lle-uart-buf* (make-array +lle-uart-cap+ :element-type 'u8 :initial-element 0))
 (defvar *lle-uart-regs* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *lle-uart-len* 0)
-(defparameter *lle-fb-lo* 0)
-(defparameter *lle-fb-hi* 0)
 (defparameter *lle-timer-lines* 0)
 (defparameter *lle-start-el* 3)
 (defparameter *lle-image-linux* 0)
@@ -71,66 +68,41 @@
 
 ;;; ---- PL011 UART0 & SoC Control MMIO ---------------------------------------------------------------
 
-(defun lle-uart-read (off)
-  (declare (type u32 off))
-  (case (logand off #xFFC)
-    (#x000 0)                                     ; UARTDR (RX empty)
-    (#x018 #x90)                                  ; UARTFR: TXFE=1, RXFE=1
-    (#x024 (aref *lle-uart-regs* 0))              ; UARTIBRD
-    (#x028 (aref *lle-uart-regs* 1))              ; UARTFBRD
-    (#x02C (aref *lle-uart-regs* 2))              ; UARTLCR_H
-    (#x030 (aref *lle-uart-regs* 3))              ; UARTCR
-    (#x038 (aref *lle-uart-regs* 4))              ; UARTIMSC
-    (#xFE0 #x11) (#xFE4 #x10) (#xFE8 #x14) (#xFEC #x00) ; PL011 PeriphID0..3
-    (otherwise 0)))
+;;; PL011; DR's RX is empty, FR says TXFE and RXFE. PeriphID3 reads 0.
+(defdevice lle-uart :size #x1000 :width 32)
+(defdevreg lle-uart dr #x000 :keep 0
+  :write ((let ((b (logand v #xFF)))
+            (declare (type u8 b))
+            (when (< *lle-uart-len* +lle-uart-cap+)
+              (setf (aref *lle-uart-buf* *lle-uart-len*) b)
+              (setq *lle-uart-len* (+ *lle-uart-len* 1))))))
+(defdevreg lle-uart fr    #x018 :access :ro :read #x90)
+(defdevreg lle-uart ibrd  #x024 :place (aref *lle-uart-regs* 0))
+(defdevreg lle-uart fbrd  #x028 :place (aref *lle-uart-regs* 1))
+(defdevreg lle-uart lcr-h #x02C :place (aref *lle-uart-regs* 2))
+(defdevreg lle-uart cr    #x030 :place (aref *lle-uart-regs* 3))
+(defdevreg lle-uart imsc  #x038 :place (aref *lle-uart-regs* 4))
+(defdevreg lle-uart periph-id0 #xFE0 :access :ro :read #x11)
+(defdevreg lle-uart periph-id1 #xFE4 :access :ro :read #x10)
+(defdevreg lle-uart periph-id2 #xFE8 :access :ro :read #x14)
+(define-device-access lle-uart :read lle-uart-read :write lle-uart-write)
 
-(defun lle-uart-write (off val)
-  (declare (type u32 off val))
-  (case (logand off #xFFC)
-    (#x000
-     (let ((b (logand val #xFF)))
-       (declare (type u8 b))
-       (when (< *lle-uart-len* +lle-uart-cap+)
-         (setf (aref *lle-uart-buf* *lle-uart-len*) b)
-         (setq *lle-uart-len* (+ *lle-uart-len* 1)))))
-    (#x024 (setf (aref *lle-uart-regs* 0) val))
-    (#x028 (setf (aref *lle-uart-regs* 1) val))
-    (#x02C (setf (aref *lle-uart-regs* 2) val))
-    (#x030 (setf (aref *lle-uart-regs* 3) val))
-    (#x038 (setf (aref *lle-uart-regs* 4) val))
-    (otherwise nil))
-  nil)
-
-(defun lle-soc-read (off)
-  (declare (type u32 off))
-  (case (logand off #xFFC)
-    (#x000 +lle-soc-magic+)
-    (#x004 *exit-code*)
-    (#x008 *lle-fb-lo*)
-    (#x00C *lle-fb-hi*)
-    (#x010 *fb-w*)
-    (#x014 *fb-h*)
-    (#x018 *fb-enabled*)
-    (otherwise 0)))
-
-(defun lle-soc-write (off val)
-  (declare (type u32 off val))
-  (case (logand off #xFFC)
-    (#x004
-     (when (= (ash val -16) #x5555)
-       (setq *exit-code* (logand val #xFF)
-             *android-stop* 2)))
-    (#x008 (setq *lle-fb-lo* val *fb-addr* (logior (ash *lle-fb-hi* 32) val)))
-    (#x00C (setq *lle-fb-hi* val *fb-addr* (logior (ash val 32) *lle-fb-lo*)))
-    (#x010 (setq *fb-w* val *fb-stride* (* val 4)))
-    (#x014 (setq *fb-h* val))
-    (#x018
-     (setq *fb-enabled* (logand val 1))
-     (when (/= (logand val 2) 0)
-       (setq *present-count* (+ *present-count* 1))
-       (android-frame)))
-    (otherwise nil))
-  nil)
+;;; SoC control. A write of 5555h in the high half of SHUTDOWN stops the machine with the low byte.
+(defdevice lle-soc :size #x1000 :width 32)
+(defdevreg lle-soc magic #x000 :access :ro :read +lle-soc-magic+)
+(defdevreg lle-soc shutdown #x004 :keep 0 :read *exit-code*
+  :write ((when (= (ash v -16) #x5555)
+            (setq *exit-code* (logand v #xFF)
+                  *android-stop* 2))))
+(defdevreg lle-soc fb-lo #x008 :var *lle-fb-lo* :write ((setq *fb-addr* (logior (ash *lle-fb-hi* 32) v))))
+(defdevreg lle-soc fb-hi #x00C :var *lle-fb-hi* :write ((setq *fb-addr* (logior (ash v 32) *lle-fb-lo*))))
+(defdevreg lle-soc fb-w  #x010 :place *fb-w* :write ((setq *fb-stride* (* v 4))))
+(defdevreg lle-soc fb-h  #x014 :place *fb-h*)
+(defdevreg lle-soc fb-ctrl #x018 :place *fb-enabled*
+  :fields ((enable 0)
+           (present 1 1 :act ((setq *present-count* (+ *present-count* 1))
+                              (android-frame)))))
+(define-device-access lle-soc :read lle-soc-read :write lle-soc-write)
 
 ;;; ---- Physical SoC bus (redefines ISA.A64:A64-BUS-READ*/WRITE* for a57 MMU) ------------------------
 

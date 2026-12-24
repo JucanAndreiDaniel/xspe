@@ -31,7 +31,7 @@ endif()
 # runs in every build (uses XSPE_A64_A57 + src/dev/irq/gic + src/sys/android/arm64/lle/soc.lisp)
 if(XSPE_A64_A57)
     set(android_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A64_A57}
-        ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
         ${PROJECT_SOURCE_DIR}/src/os/android/package.lisp ${PROJECT_SOURCE_DIR}/src/os/android/mem.lisp
         ${PROJECT_SOURCE_DIR}/src/os/android/present.lisp ${PROJECT_SOURCE_DIR}/src/os/android/apk.lisp
@@ -43,6 +43,7 @@ if(XSPE_A64_A57)
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/sched.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/abi.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/loop.lisp
+        ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/sys/android/arm64/lle/soc.lisp)
     xspe_eval_test(android_lle ${android_lle_lisp} ${CMAKE_CURRENT_LIST_DIR}/lle.lisp)
 endif()
