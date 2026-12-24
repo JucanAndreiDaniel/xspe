@@ -101,7 +101,7 @@
   (declare (type u32 vec-pa k))
   (let ((pa (ipc-vec-ptr vec-pa k)))
     (declare (type u32 pa))
-    (if (or (= pa 0) (< (ipc-vec-len vec-pa k) 4)) +title-none+ (gc-read32 pa))))
+    (if (or (= pa 0) (< (ipc-vec-len vec-pa k) 4)) +title-none+ (pa-read32 pa))))
 
 (defun es-shared-sums (pa room)
   "the SHA-1 of as many shared contents as ROOM bytes at PA take: TITLE-SHARED's walk to its end leaves them all"
@@ -131,7 +131,7 @@
                  (with-title (&body body)
                    `(if (/= in-len 8)
                         +ipc-einval+
-                        (let ((r (es-title-load word (gc-read32 (+ in 4)))))
+                        (let ((r (es-title-load word (pa-read32 (+ in 4)))))
                           (declare (type u32 r))
                           (if (= r 0) (progn ,@body) r)))))
         (case ioctl
@@ -140,7 +140,7 @@
                     (progn (ios-es-sync-disc-title) (es-title-open *es-title-id-hi* *es-title-id-lo* word))))
           (#x24 (if (or (/= in-len 8) (/= (ipc-vec-len vec-pa 2) 4) (= (ipc-vec-ptr vec-pa 2) 0))
                     +ipc-einval+
-                    (es-title-open word (gc-read32 (+ in 4)) (es-in-word vec-pa 2))))
+                    (es-title-open word (pa-read32 (+ in 4)) (es-in-word vec-pa 2))))
           (#x0A (with-content (es-title-read word out out-len)))
           (#x0B (with-content (setf (aref *es-cfd-open* word) 0) 0))
           (#x23 (if (or (< (ipc-vec-len vec-pa 1) 4) (< (ipc-vec-len vec-pa 2) 4) (= (ipc-vec-ptr vec-pa 1) 0)

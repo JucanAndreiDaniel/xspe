@@ -95,12 +95,13 @@ if(XSPE_MACHINE STREQUAL "wii")
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/wii_keystate -P ${wii_t}/keystate.cmake)
     set_tests_properties(wii_keystate PROPERTIES FIXTURES_REQUIRED wii_keystate)
     if(XSPE_MODE STREQUAL "lle")
-        set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII}
+        set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII} ${XSPE_CORE_DEVREG}
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/package.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/mmu.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/starlet.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
+            ${XSPE_CORE_DEVREG}
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/package.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/core.lisp
             ${PROJECT_SOURCE_DIR}/src/dev/usb/core/hidkbd.lisp

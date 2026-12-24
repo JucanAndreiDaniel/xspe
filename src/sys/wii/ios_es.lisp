@@ -165,8 +165,8 @@
                          (aref *es-cfd-pos* i) 0
                          (aref *es-cfd-size* i) 0
                          (aref *es-cfd-idx* i) 0))
-                 (setq *es-title-id-hi* (gc-read32 in0-pa)
-                       *es-title-id-lo* (gc-read32 (+ in0-pa 4)))
+                 (setq *es-title-id-hi* (pa-read32 in0-pa)
+                       *es-title-id-lo* (pa-read32 (+ in0-pa 4)))
                  (ios-es-build-tmd)
                  (ios-fs-ensure-title-dirs *es-title-id-hi* *es-title-id-lo*)
                  0)
@@ -215,8 +215,8 @@
                    +ipc-einval+
                    (progn
                      (ios-es-sync-disc-title)
-                     (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
-                           (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
+                     (let ((tid-hi (if (> in-cnt 0) (pa-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                           (tid-lo (if (> in-cnt 0) (pa-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
                        (declare (type u32 tid-hi tid-lo))
                        (dotimes (i +es-tikview-size+) (gc-write8 (+ out0-pa i) 0))
                        (gc-write32 (+ out0-pa #x10) tid-hi)
@@ -239,8 +239,8 @@
                    +ipc-einval+
                    (progn
                      (ios-es-sync-disc-title)
-                     (let ((tid-hi (if (and (= ioctl #x15) (> in-cnt 0)) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
-                           (tid-lo (if (and (= ioctl #x15) (> in-cnt 0)) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*))
+                     (let ((tid-hi (if (and (= ioctl #x15) (> in-cnt 0)) (pa-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                           (tid-lo (if (and (= ioctl #x15) (> in-cnt 0)) (pa-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*))
                            (n (if (< out0-len +es-tmd-view-size+) out0-len +es-tmd-view-size+)))
                        (declare (type u32 tid-hi tid-lo n))
                        (dotimes (i n) (gc-write8 (+ out0-pa i) 0))
@@ -286,8 +286,8 @@
                    +ipc-einval+
                    (progn
                      (ios-es-sync-disc-title)
-                     (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
-                           (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
+                     (let ((tid-hi (if (> in-cnt 0) (pa-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                           (tid-lo (if (> in-cnt 0) (pa-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
                        (declare (type u32 tid-hi tid-lo))
                        (es-write-ascii out0-pa "/title/")
                        (es-write-hex8 (+ out0-pa 7) tid-hi)

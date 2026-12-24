@@ -270,63 +270,52 @@
 
 ;; the two full-speed USB controllers; the lle kit has the shared OHCI in their place (lle/usb.lisp)
 (declaim (notinline hw-ohci-read hw-ohci-write))
+(defun hw-ohci-command (i v)
+  "HcCommandStatus written: HCR (bit 0) self-clears and resets controller I's state"
+  (declare (type u32 i v))
+  (cond ((/= (logand v 1) 0)
+         (setf (aref *hw-ohci-ctrl* i) 0
+               (aref *hw-ohci-cmdsts* i) 0
+               (aref *hw-ohci-intsts* i) 0
+               (aref *hw-ohci-intena* i) 0
+               (aref *hw-ohci-hcca* i) 0
+               (aref *hw-ohci-fminterval* i) 0
+               (aref *hw-ohci-rhstatus* i) 0
+               (aref *hw-ohci-rhport* (ash i 1)) 0
+               (aref *hw-ohci-rhport* (+ (ash i 1) 1)) 0)
+         (hw-ohci-update-irq i))
+        (t (setf (aref *hw-ohci-cmdsts* i) v)))
+  nil)
+
+;; the registers of either full-speed controller, HC 0 or 1 (UNVERIFIED live)
+(defdevice hw-ohci-regs :size #x10000 :aligned t :with ((hc u32))
+  :rest (progn (io-unknown +dev-hw+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-hw+ off 32 1 v)))
+(defdevreg hw-ohci-regs revision   #x00 :access :ro :read #x00000010) ; 1.0
+(defdevreg hw-ohci-regs control    #x04 :place (aref *hw-ohci-ctrl* hc))
+(defdevreg hw-ohci-regs cmdstatus  #x08 :place (aref *hw-ohci-cmdsts* hc) :access :ro :write ((hw-ohci-command hc v)))
+(defdevreg hw-ohci-regs intstatus  #x0C :place (aref *hw-ohci-intsts* hc) :fields ((causes 0 32 :w1c))
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs intenable  #x10 :place (aref *hw-ohci-intena* hc) :fields ((causes 0 32 :w1s))
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs intdisable #x14 :place (aref *hw-ohci-intena* hc) :fields ((causes 0 32 :w1c)) ; reads as intenable
+  :write ((hw-ohci-update-irq hc)))
+(defdevreg hw-ohci-regs hcca       #x18 :place (aref *hw-ohci-hcca* hc))
+(defdevreg hw-ohci-regs fminterval #x34 :place (aref *hw-ohci-fminterval* hc))
+(defdevreg hw-ohci-regs rhdesca    #x48 :access :ro :read #x00000002) ; 2 ports
+(defdevreg hw-ohci-regs rhstatus   #x50 :place (aref *hw-ohci-rhstatus* hc))
+(defdevreg hw-ohci-regs rhport     (#x54 :count 2) :place (aref *hw-ohci-rhport* (+ (ash hc 1) i)))
+(define-device-access hw-ohci-regs)
+
 (defun hw-ohci-read (off)
   "minimal OHCI registers (UNVERIFIED live)"
   (declare (type u32 off))
-  (let ((i (if (< off #x60000) 0 1))
-        (r (logand off #xFFFF)))
-    (declare (type u32 i r))
-    (cond ((= r #x00) #x00000010) ; HcRevision 1.0
-          ((= r #x04) (aref *hw-ohci-ctrl* i))
-          ((= r #x08) (aref *hw-ohci-cmdsts* i))
-          ((= r #x0C) (aref *hw-ohci-intsts* i))
-          ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
-          ((= r #x18) (aref *hw-ohci-hcca* i))
-          ((= r #x34) (aref *hw-ohci-fminterval* i))
-          ((= r #x48) #x00000002) ; HcRhDescriptorA (2 ports)
-          ((= r #x50) (aref *hw-ohci-rhstatus* i))
-          ((or (= r #x54) (= r #x58))
-           (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))))
-          (t (io-unknown +dev-hw+ off 32 0 0) 0))))
+  (hw-ohci-regs-read (if (< off #x60000) 0 1) off))
 
 (defun hw-ohci-write (off v)
   "minimal OHCI registers (UNVERIFIED live)"
   (declare (type u32 off v))
-  (let ((i (if (< off #x60000) 0 1))
-        (r (logand off #xFFFF)))
-    (declare (type u32 i r))
-    (cond ((= r #x00) nil)       ; HcRevision is read-only
-          ((= r #x04) (setf (aref *hw-ohci-ctrl* i) v))
-          ((= r #x08)
-           (cond ((/= (logand v 1) 0) ; HCR self-clears and resets controller state
-                  (setf (aref *hw-ohci-ctrl* i) 0
-                        (aref *hw-ohci-cmdsts* i) 0
-                        (aref *hw-ohci-intsts* i) 0
-                        (aref *hw-ohci-intena* i) 0
-                        (aref *hw-ohci-hcca* i) 0
-                        (aref *hw-ohci-fminterval* i) 0
-                        (aref *hw-ohci-rhstatus* i) 0
-                        (aref *hw-ohci-rhport* (ash i 1)) 0
-                        (aref *hw-ohci-rhport* (+ (ash i 1) 1)) 0)
-                  (hw-ohci-update-irq i))
-                 (t (setf (aref *hw-ohci-cmdsts* i) v))))
-          ((= r #x0C)            ; HcInterruptStatus is W1C
-           (setf (aref *hw-ohci-intsts* i) (logandc2 (aref *hw-ohci-intsts* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x10)            ; HcInterruptEnable is W1S
-           (setf (aref *hw-ohci-intena* i) (logior (aref *hw-ohci-intena* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x14)            ; HcInterruptDisable is W1C on enable mask
-           (setf (aref *hw-ohci-intena* i) (logandc2 (aref *hw-ohci-intena* i) v))
-           (hw-ohci-update-irq i))
-          ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
-          ((= r #x34) (setf (aref *hw-ohci-fminterval* i) v))
-          ((= r #x48) nil)       ; HcRhDescriptorA is read-only
-          ((= r #x50) (setf (aref *hw-ohci-rhstatus* i) v))
-          ((or (= r #x54) (= r #x58))
-           (setf (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))) v))
-          (t (io-unknown +dev-hw+ off 32 1 v))))
-  nil)
+  (hw-ohci-regs-write (if (< off #x60000) 0 1) off v))
 
 (defun hw-di-irq (on)
   "assert +HW-IRQ-DI+ (bit 2) in *HW-ARM-IRQ-FLAG* when DI raises an interrupt (UNVERIFIED live)"
@@ -351,29 +340,6 @@
               *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* bit)))
     (hw-update-irqs))
   nil)
-
-(defun hw-sdhc-read32 (ch reg)
-  "read 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
-  (declare (type u32 ch reg))
-  (let ((base (if (= ch 0) 0 16)))
-    (declare (type u32 base))
-    (cond ((= reg #x00) (aref *hw-sdhc* (+ base 0)))
-          ((= reg #x04) (aref *hw-sdhc* (+ base 1)))
-          ((= reg #x08) (aref *hw-sdhc* (+ base 2)))
-          ((= reg #x0C) (aref *hw-sdhc* (+ base 3)))
-          ((= reg #x10) (aref *hw-sdhc* (+ base 4)))
-          ((= reg #x14) (aref *hw-sdhc* (+ base 5)))
-          ((= reg #x18) (aref *hw-sdhc* (+ base 6)))
-          ((= reg #x1C) (aref *hw-sdhc* (+ base 7)))
-          ((= reg #x24) (aref *hw-sdhc* (+ base 8)))
-          ((= reg #x28) (aref *hw-sdhc* (+ base 9)))
-          ((= reg #x2C) (aref *hw-sdhc* (+ base 10)))
-          ((= reg #x30) (aref *hw-sdhc* (+ base 11)))
-          ((= reg #x34) (aref *hw-sdhc* (+ base 12)))
-          ((= reg #x38) (aref *hw-sdhc* (+ base 13)))
-          ((= reg #x40) +sdhc-caps+)
-          ((= reg #xFC) 0)
-          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 0 0) 0))))
 
 (defun hw-sdhc-dma (ch v)
   "execute SDHC0/SDHC1 block SDMA transfer for TRANSFER_MODE_COMMAND value V (UNVERIFIED live)"
@@ -408,60 +374,66 @@
             (logior (aref *hw-sdhc* (+ base 11)) #x02))))
   nil)
 
-(defun hw-sdhc-write32 (ch reg v)
-  "write 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
-  (declare (type u32 ch reg v))
-  (let ((base (if (= ch 0) 0 16)))
-    (declare (type u32 base))
-    (cond ((= reg #x00) (setf (aref *hw-sdhc* (+ base 0)) v))
-          ((= reg #x04) (setf (aref *hw-sdhc* (+ base 1)) v))
-          ((= reg #x08) (setf (aref *hw-sdhc* (+ base 2)) v))
-          ((= reg #x0C)
-           (setf (aref *hw-sdhc* (+ base 3)) v)
-           (let ((cmd (ldb (byte 6 24) v))
-                 (arg (aref *hw-sdhc* (+ base 2))))
-             (declare (type u32 cmd arg))
-             ;; Populate RESPONSE0..3 (CMD8 SEND_IF_COND echoes voltage/check pattern in R7).
-             (setf (aref *hw-sdhc* (+ base 4)) (if (= cmd 8) (logand arg #x0FFF) 0)
-                   (aref *hw-sdhc* (+ base 5)) 0
-                   (aref *hw-sdhc* (+ base 6)) 0
-                   (aref *hw-sdhc* (+ base 7)) 0)
-             ;; Latch COMMAND_COMPLETE (bit 0) when enabled in INT_STATUS_EN.
-             (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
-               (setf (aref *hw-sdhc* (+ base 11))
-                     (logior (aref *hw-sdhc* (+ base 11)) #x01)))
-             ;; Execute SDMA block transfer when DATA_PRESENT (bit 21) and DMA_EN (bit 0) are set.
-             (when (and (/= (logand v #x00200000) 0)
-                        (/= (logand v #x00000001) 0))
-               (hw-sdhc-dma ch v))
-             (hw-sdhc-update-irq ch)))
-          ((and (>= reg #x10) (<= reg #x1C)) nil)  ; RESP0..3 are read-only
-          ((= reg #x24) nil)                       ; PRESENT_STATE is read-only
-          ((= reg #x28) (setf (aref *hw-sdhc* (+ base 9)) v))
-          ((= reg #x2C)
-           (if (/= (logand v #x01000000) 0)
-               (progn
-                 (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
-                 (hw-sdhc-update-irq ch))
-               (let ((nv (logandc2 v #x07000000)))
-                 (declare (type u32 nv))
-                 (setq nv (if (/= (logand nv #x01) 0)
-                              (logior nv #x02)
-                              (logandc2 nv #x02)))
-                 (setf (aref *hw-sdhc* (+ base 10)) nv))))
-          ((= reg #x30)
-           (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) v))
-           (hw-sdhc-update-irq ch))
-          ((= reg #x34)
-           (setf (aref *hw-sdhc* (+ base 12)) v)
-           (hw-sdhc-update-irq ch))
-          ((= reg #x38)
-           (setf (aref *hw-sdhc* (+ base 13)) v)
-           (hw-sdhc-update-irq ch))
-          ((= reg #x40) nil)                       ; CAPABILITIES is read-only
-          ((= reg #xFC) nil)                       ; HOST_VER is read-only
-          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 1 v))))
+(defun hw-sdhc-command (ch v)
+  "TRANSFER_MODE_COMMAND written on controller CH: the response, COMMAND_COMPLETE and the transfer that V asks for"
+  (declare (type u32 ch v))
+  (let* ((base (ash ch 4))
+         (cmd (ldb (byte 6 24) v))
+         (arg (aref *hw-sdhc* (+ base 2))))
+    (declare (type u32 base cmd arg))
+    ;; Populate RESPONSE0..3 (CMD8 SEND_IF_COND echoes voltage/check pattern in R7).
+    (setf (aref *hw-sdhc* (+ base 4)) (if (= cmd 8) (logand arg #x0FFF) 0)
+          (aref *hw-sdhc* (+ base 5)) 0
+          (aref *hw-sdhc* (+ base 6)) 0
+          (aref *hw-sdhc* (+ base 7)) 0)
+    ;; Latch COMMAND_COMPLETE (bit 0) when enabled in INT_STATUS_EN.
+    (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
+      (setf (aref *hw-sdhc* (+ base 11))
+            (logior (aref *hw-sdhc* (+ base 11)) #x01)))
+    ;; Execute SDMA block transfer when DATA_PRESENT (bit 21) and DMA_EN (bit 0) are set.
+    (when (and (/= (logand v #x00200000) 0)
+               (/= (logand v #x00000001) 0))
+      (hw-sdhc-dma ch v))
+    (hw-sdhc-update-irq ch))
   nil)
+
+(defun hw-sdhc-clock-write (ch v)
+  "CLOCK_CONTROL and SOFTWARE_RESET written: reset all (bit 24) clears the controller; the clock is stable as soon as enabled"
+  (declare (type u32 ch v))
+  (let ((base (ash ch 4)))
+    (declare (type u32 base))
+    (if (/= (logand v #x01000000) 0)
+        (progn
+          (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
+          (hw-sdhc-update-irq ch))
+        (let ((nv (logandc2 v #x07000000)))
+          (declare (type u32 nv))
+          (setq nv (if (/= (logand nv #x01) 0)
+                       (logior nv #x02)
+                       (logandc2 nv #x02)))
+          (setf (aref *hw-sdhc* (+ base 10)) nv))))
+  nil)
+
+;; the two SD host controllers' 32-bit registers, CH 0 at 0D070000h and 1 at 0D080000h (UNVERIFIED live); CH's are the
+;; sixteen words of *HW-SDHC* from 16 CH on
+(defdevice hw-sdhc :size #x1000 :aligned t :with ((ch u32))
+  :rest (progn (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) off) 32 0 0) 0)
+  :rest-write ((io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) off) 32 1 v)))
+(defdevreg hw-sdhc sysaddr  #x00 :place (aref *hw-sdhc* (ash ch 4)))
+(defdevreg hw-sdhc block    #x04 :place (aref *hw-sdhc* (+ (ash ch 4) 1)))
+(defdevreg hw-sdhc argument #x08 :place (aref *hw-sdhc* (+ (ash ch 4) 2)))
+(defdevreg hw-sdhc command  #x0C :place (aref *hw-sdhc* (+ (ash ch 4) 3)) :write ((hw-sdhc-command ch v)))
+(defdevreg hw-sdhc response (#x10 :count 4) :place (aref *hw-sdhc* (+ (ash ch 4) 4 i)) :access :ro)
+(defdevreg hw-sdhc present  #x24 :place (aref *hw-sdhc* (+ (ash ch 4) 8)) :access :ro)
+(defdevreg hw-sdhc hostctl  #x28 :place (aref *hw-sdhc* (+ (ash ch 4) 9)))
+(defdevreg hw-sdhc clockctl #x2C :place (aref *hw-sdhc* (+ (ash ch 4) 10)) :access :ro :write ((hw-sdhc-clock-write ch v)))
+(defdevreg hw-sdhc intsts   #x30 :place (aref *hw-sdhc* (+ (ash ch 4) 11)) :fields ((causes 0 32 :w1c))
+  :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc intsten  #x34 :place (aref *hw-sdhc* (+ (ash ch 4) 12)) :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc intsigen #x38 :place (aref *hw-sdhc* (+ (ash ch 4) 13)) :write ((hw-sdhc-update-irq ch)))
+(defdevreg hw-sdhc caps     #x40 :access :ro :read +sdhc-caps+)
+(defdevreg hw-sdhc version  #xFC :access :ro :read 0)
+(define-device-access hw-sdhc :read hw-sdhc-read32 :write hw-sdhc-write32)
 
 (defun hw-gpiob-in ()
   "effective HW_GPIOB_IN: output pins from OUT (0), input pins from *HW-GPIOB-EXT-IN* (UNVERIFIED live)"
@@ -652,37 +624,21 @@
 (defun hw-reset ()
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *starlet-ipc-lle* 0
-        *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
-        *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
-        *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-arm-fiq-mask* 0 *hw-iop-int-sts* 0
-        *hw-srnprot* #xFFFFFFFF *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0
-        *hw-usb-frc-rst* 0 *hw-gpiob-ext-in* 0
+        *hw-timer-off* 0 *hw-alarm-armed* 0 *hw-gpiob-ext-in* 0
         *hw-seeprom-state* 0 *hw-seeprom-bits* 0 *hw-seeprom-clk* 0
         *hw-seeprom-miso* 0 *hw-seeprom-ewen* 0
-        *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0
-        *hw-spare0* 0 *hw-di-flags* 0 *hw-spare1* 0
-        *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
-        *hw-pll-ai-ext* 0 *hw-pll-ai* 0
-        *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
-        *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
-        *hw-sha-ctrl* 0 *hw-sha-src* 0
-        *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
-        *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
+        *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0 *hw-otp-at* 32
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
         *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
   (dotimes (i 16)
-    (setf (aref *hw-gpio* i) 0
-          (aref *ipc-reply-q* i) 0
+    (setf (aref *ipc-reply-q* i) 0
           (aref *ipc-reply-cmd-q* i) 0
           (aref *ipc-reply-res-q* i) 0
           (aref *hw-aes-key* i) 0
           (aref *hw-aes-iv* i) 0
           (aref *hw-aes-cur-iv* i) 0))
-  (dotimes (i 5)
-    (setf (aref *hw-sha-h* i) 0))
   (dotimes (i 2)
     (setf (aref *hw-ohci-ctrl* i) 0
           (aref *hw-ohci-cmdsts* i) 0
@@ -692,20 +648,13 @@
           (aref *hw-ohci-fminterval* i) 0
           (aref *hw-ohci-rhstatus* i) 0))
   (dotimes (i 4)
-    (setf (aref *hw-ehci-portsc* i) 0
-          (aref *hw-ohci-rhport* i) 0))
+    (setf (aref *hw-ohci-rhport* i) 0))
   ;; Deterministic stub OTP contents (word 9 = NG ID #x04030201; UNVERIFIED live)
   (dotimes (i 32)
     (setf (aref *hw-sdhc* i) 0
           (aref *hw-otp* i) (if (= i 9) #x04030201 (wrap 32 (+ #x57494900 i)))))
   (dotimes (i 16384)
     (setf (aref *hw-sdhc-data* i) 0))
-  ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live):
-  ;; clear all 256 words and mark DDR init/calibration ready at 0D8B4220h & 0D8B4288h.
-  (dotimes (i 256)
-    (setf (aref *hw-mem-ddr* i) 0))
-  (setf (aref *hw-mem-ddr* #x88) 1       ; 0D8B4220h MEM_DDR_INIT ready
-        (aref *hw-mem-ddr* #xA2) 1)      ; 0D8B4288h DDR PHY status ready
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -713,6 +662,16 @@
           (aref *ios-fd-pos* i) 0))
   (dotimes (i +hw-seeprom-words+)
     (setf (aref *hw-seeprom* i) 0))
+  (hw-aes-registers-reset)
+  (hw-sha-registers-reset)
+  (hw-ehci-registers-reset)
+  (hw-gpio-registers-reset)
+  (hw-ctl-registers-reset)
+  (hw-prot-registers-reset)
+  (hw-irq-registers-reset)
+  (hw-timer-registers-reset)
+  (hw-ipc-registers-reset)
+  (hw-ddr-registers-reset)
   (flash-reset)
   (ios-fs-reset)
   (ios-es-reset)
@@ -731,17 +690,17 @@
     `(let ((,a ,pa))
        (declare (type u32 ,a))
        (and ,@(loop for i from 0 below (length s)
-                    collect `(= (gc-read8 (+ ,a ,i)) ,(char-code (char s i))))
-            (= (gc-read8 (+ ,a ,(length s))) 0)))))
+                    collect `(= (pa-read8 (+ ,a ,i)) ,(char-code (char s i))))
+            (= (pa-read8 (+ ,a ,(length s))) 0)))))
 
 (defun ios-path-dev-p (pa)
   "1 if NUL-terminated path at PA begins with \"/dev/\", else 0"
   (declare (type u32 pa))
-  (if (and (= (gc-read8 pa) 47)
-           (= (gc-read8 (+ pa 1)) 100)
-           (= (gc-read8 (+ pa 2)) 101)
-           (= (gc-read8 (+ pa 3)) 118)
-           (= (gc-read8 (+ pa 4)) 47))
+  (if (and (= (pa-read8 pa) 47)
+           (= (pa-read8 (+ pa 1)) 100)
+           (= (pa-read8 (+ pa 2)) 101)
+           (= (pa-read8 (+ pa 3)) 118)
+           (= (pa-read8 (+ pa 4)) 47))
       1
       0))
 
@@ -803,7 +762,7 @@
               (when (= kind +ios-dev-usbv5+)
                 (ios-usbv5-on-open slot))
               (ios-alloc-fd kind slot (logand mode #xFF)))))
-      (if (= (gc-read8 path-pa) 47)
+      (if (= (pa-read8 path-pa) 47)
           (let ((slot (ios-fs-open-file path-pa)))
             (declare (type u32 slot))
             (if (= slot #xFFFFFFFF)
@@ -846,8 +805,8 @@
             (setq *di-error* +di-err-out-of-range+) 2)))
     (#x71                               ; DVDLowRead (decrypted from open Wii partition)
      (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
-         (let* ((n (gc-read32 (+ in-pa 4)))
-                (log-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+         (let* ((n (pa-read32 (+ in-pa 4)))
+                (log-off (ash (the u64 (pa-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 log-off))
            (if (and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
                (progn (setq *di-error* +di-err-none+) 1)
@@ -892,8 +851,8 @@
      1)
     (#x8D                               ; DVDLowUnencryptedRead (raw disc read)
      (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
-         (let* ((n (gc-read32 (+ in-pa 4)))
-                (disc-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+         (let* ((n (pa-read32 (+ in-pa 4)))
+                (disc-off (ash (the u64 (pa-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 disc-off))
            (if (and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
                (progn (setq *di-error* +di-err-none+) 1)
@@ -917,7 +876,7 @@
      1)
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
-              (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))
+              (<= (ash (the u64 (pa-read32 (+ in-pa 4))) 2) *di-size*))
          (progn (setq *di-error* +di-err-none+) 1)
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
     (#xDA                               ; DVDLowReadDiskBca
@@ -957,7 +916,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-led-mode* (gc-read32 in-pa))
+               (setq *stm-led-mode* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x3001                         ; IOCTL_STM_GET_IDLEMODE
@@ -973,7 +932,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-vi-dim* (gc-read32 in-pa))
+               (setq *stm-vi-dim* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x5002                         ; IOCTL_STM_GET_VIDIMMING
@@ -984,7 +943,7 @@
          (if (or (= in-pa 0) (< in-len 4))
              +ipc-einval+
              (progn
-               (setq *stm-led-flash* (gc-read32 in-pa))
+               (setq *stm-led-flash* (pa-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x7001                         ; IOCTL_STM_READVER
@@ -1014,7 +973,7 @@
             (if (/= *stm-eh-pending* 0)
                 +ipc-einval+
                 (progn
-                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
+                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (pa-read32 req-pa))
                   +ipc-pending+)))
            (t
             (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
@@ -1049,14 +1008,14 @@
           (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       #x80                              ; DI::BadArgument (128)
       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
-          (let* ((in0-pa (gc-read32 vec-pa))
-                 (in0-len (gc-read32 (+ vec-pa 4)))
+          (let* ((in0-pa (pa-read32 vec-pa))
+                 (in0-len (pa-read32 (+ vec-pa 4)))
                  (out0-off (* 8 in-cnt))
-                 (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
-                 (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
+                 (out0-pa (if (> out-cnt 0) (pa-read32 (+ vec-pa out0-off)) 0))
+                 (out0-len (if (> out-cnt 0) (pa-read32 (+ vec-pa out0-off 4)) 0)))
             (declare (type u32 in0-pa in0-len out0-off out0-pa out0-len))
             (if (and (/= in0-pa 0) (>= in0-len 8))
-                (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
+                (let ((part-off (ash (the u64 (pa-read32 (+ in0-pa 4))) 2)))
                   (declare (type u64 part-off))
                   (if (= (wii-open-partition part-off) 0)
                       (progn
@@ -1067,8 +1026,8 @@
                             (di-dma-read *wii-part-tmd-off* out0-pa n)))
                         (when (> out-cnt 1)
                           (let* ((out1-off (* 8 (+ in-cnt 1)))
-                                 (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                                 (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                                 (out1-pa (pa-read32 (+ vec-pa out1-off)))
+                                 (out1-len (pa-read32 (+ vec-pa out1-off 4))))
                             (declare (type u32 out1-off out1-pa out1-len))
                             (when (and (/= out1-pa 0) (>= out1-len 4))
                               (gc-write32 out1-pa 0))))
@@ -1120,7 +1079,7 @@
   :extra-params ((req-pa u32) (fd u32) (kind u8))
   :arg-type u32
   :return-value t
-  :reg-form (lambda (idx) `(gc-read32 (+ req-pa ,(+ 12 (* 4 idx))))))
+  :reg-form (lambda (idx) `(pa-read32 (+ req-pa ,(+ 12 (* 4 idx))))))
 
 (defwii-ios 1 "IOS_Open" :ret :i32 :args ((path-pa :addr) (mode :u32))
   (ios-open path-pa mode))
@@ -1184,8 +1143,8 @@
   "process the 32-byte IOS IPC command block at physical REQ-PA and return its result (or +IPC-PENDING+)"
   (declare (type u32 req-pa))
   (setq *ipc-requests* (+ *ipc-requests* 1))
-  (let* ((cmd (gc-read32 req-pa))
-         (fd (gc-read32 (+ req-pa 8)))
+  (let* ((cmd (pa-read32 req-pa))
+         (fd (pa-read32 (+ req-pa 8)))
          (kind (if (< fd +ios-max-fds+) (aref *ios-fd-kind* fd) +ios-dev-none+)))
     (declare (type u32 cmd fd) (type u8 kind))
     (wii-ios-dispatch cmd req-pa fd kind)))
@@ -1234,7 +1193,7 @@
     (loop while (= (ios-bt-has-ready-acl) 1)
           do (let ((bt-req (ios-bt-complete-acl-req)))
                (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
+               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -1247,7 +1206,7 @@
     (loop while (= (ios-bt-has-ready-intr) 1)
           do (let ((bt-req (ios-bt-complete-intr-req)))
                (declare (type u32 bt-req))
-               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
+               (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -1259,8 +1218,8 @@
     (let ((req *kbd-wait*))
       (declare (type u32 req))
       (setq *kbd-wait* 0)
-      (ios-kbd-read (gc-read32 (+ req 24)) (gc-read32 (+ req 28)))
-      (ipc-push-reply req (gc-read32 req) 0)
+      (ios-kbd-read (pa-read32 (+ req 24)) (pa-read32 (+ req 28)))
+      (ipc-push-reply req (pa-read32 req) 0)
       (hw-update-irqs)))
   nil)
 
@@ -1287,357 +1246,357 @@
         (aref arr 15) (logand v #xFF))
   nil)
 
-(defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
-  (declare (type u32 off))
-  (cond ((= off #x000) *ipc-ppcmsg*)
-        ((= off #x004) *ipc-ppcctrl*)
-        ((= off #x008) *ipc-armmsg*)
-        ((= off #x00C) (if (= *starlet-ipc-lle* 0) *ipc-armctrl* (logior *ipc-armctrl* (hw-ipc-swap (logand *ipc-ppcctrl* #x0F)))))
-        ((= off #x010) (hw-check-alarm) (hw-timer-now))
-        ((= off #x014) *hw-alarm*)
-        ((= off #x030) (hw-check-alarm) *hw-ppc-irq-flag*)
-        ((= off #x034) *hw-ppc-irq-mask*)
-        ((= off #x038) (hw-check-alarm) *hw-arm-irq-flag*)
-        ((= off #x03C) *hw-arm-irq-mask*)
-        ((= off #x040) *hw-arm-fiq-mask*)
-        ((= off #x044) *hw-iop-int-sts*)
-        ((= off #x060) *hw-srnprot*)
-        ((= off #x064) *hw-ahbprot*)
-        ((= off #x070) *hw-aipprot*)
-        ((= off #x088) *hw-usb-frc-rst*)
-        ((and (>= off #x0C0) (< off #x100))
-         (let ((i (ash (- off #x0C0) -2)))
-           (declare (type u32 i))
-           (cond ((= i 2) (hw-gpiob-in))
-                 ((= i 10)
-                  (let* ((dir (aref *hw-gpio* 9))
-                         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
-                                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
-                    (declare (type u32 dir ext))
-                    (logior (logand (aref *hw-gpio* 8) dir)
-                            (logandc2 ext dir))))
-                 (t (aref *hw-gpio* i)))))
-        ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
-        ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
-        ((= off #x188) *hw-spare1*)      ; HW_SPARE1 (UNVERIFIED live)
-        ;; bits 0 to 3 say 9 once the bus stands still for a flush, asked for with bit 25 of 188h *(inferred: [MINI]
-        ;; memory.c _ahb_flush_to asks for it so and waits for a 9; what the number means is not known)*
-        ((= off #x18C) (if (logbitp 25 *hw-spare1*) (logior (logandc2 *hw-boot0* 15) 9) *hw-boot0*))
-        ((= off #x190) *hw-clocks*)
-        ((= off #x194) *hw-resets*)
-        ((= off #x198) *hw-compat*)
-        ((= off #x1CC) *hw-pll-ai-ext*)  ; HW_PLLAIEXT (UNVERIFIED live)
-        ((= off #x1D0) *hw-pll-ai*)      ; HW_PLLAI (UNVERIFIED live)
-        ((= off #x1EC) *hw-otp-cmd*)
-        ((= off #x1F0) (if (< *hw-otp-at* 32) (aref *hw-otp* *hw-otp-at*) 0))
-        ((= off #x214) #x00000021)      ; Hollywood revision 2.1
-        ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
-        ((and (>= off #x6000) (< off #x6040)) (di-read32 (- off #x6000)))
-        ;; Hollywood SI MMIO window (0D806400h-0D8064FFh / 0D006400h-0D0064FFh)
-        ((and (>= off #x6400) (< off #x6500)) (si-read32 (- off #x6400)))
-        ;; Hollywood EXI MMIO window (0D806800h-0D80683Fh / 0D006800h-0D00683Fh)
-        ((and (>= off #x6800) (< off #x6840)) (exi-read32 (- off #x6800)))
-        ((and (>= off #x6840) (< off #x6880)) (aref *hw-boot-code* (ash (- off #x6840) -2)))
-        ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)
-        ((and (>= off #x6C00) (< off #x6C10)) (ai-read32 (- off #x6C00)))
-        ;; the flash's controller (flash.lisp)
-        ((= off #x10000) *hw-nand-ctrl*)
-        ((= off #x10004) *hw-nand-conf*)
-        ((= off #x10008) *hw-nand-addr0*)
-        ((= off #x1000C) *hw-nand-addr1*)
-        ((= off #x10010) *hw-nand-databuf*)
-        ((= off #x10014) *hw-nand-eccbuf*)
-        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
-        ((= off #x20000) *hw-aes-ctrl*)
-        ((= off #x20004) *hw-aes-src*)
-        ((= off #x20008) *hw-aes-dst*)
-        ((and (>= off #x2000C) (<= off #x2001C)) 0)
-        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
-        ((= off #x30000) *hw-sha-ctrl*)
-        ((= off #x30004) *hw-sha-src*)
-        ((and (>= off #x30008) (<= off #x30018))
-         (aref *hw-sha-h* (ash (- off #x30008) -2)))
-        ((= off #x3001C) 0)
-        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
-        ((= off #x40000) #x01000010)    ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
-        ((= off #x40004) #x00001114)    ; HCSPARAMS (4 ports)
-        ((= off #x40008) #x00000006)    ; HCCPARAMS
-        ((= off #x40010) *hw-ehci-cmd*)
-        ((= off #x40014)
-         (logior (logand *hw-ehci-sts* #x3F)
-                 (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))) ; HCHalted when RS=0
-        ((= off #x40018) *hw-ehci-intr*)
-        ((= off #x4001C) *hw-ehci-frindex*)
-        ((= off #x40024) *hw-ehci-pbase*)
-        ((= off #x40028) *hw-ehci-abase*)
-        ((= off #x40050) *hw-ehci-cfgflag*)
-        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
-         (aref *hw-ehci-portsc* (ash (- off #x40054) -2)))
-        ;; the two full-speed USB controllers, 0D050000h and 0D060000h
-        ((and (>= off #x50000) (< off #x70000)) (hw-ohci-read off))
-        ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
-        ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-read32 0 (logand off #xFFC)))
-        ((and (>= off #x80000) (< off #x81000)) (hw-wlan-read32 (logand off #xFFC)))
-        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
-        ;; 0D8B4228h: the upper half asks for a flush, the lower one says which are done: at once here, no write waits
-        ;; ([MINI] memory.c ahb_flush_from, hollywood.h MEM_FLUSHREQ, MEM_FLUSHACK)
-        ((= off #xB4228)
-         (let ((asked (ash (aref *hw-mem-ddr* #x8A) -16)))
-           (declare (type u32 asked))
-           (logior (ash asked 16) asked)))
-        ((and (>= off #xB4000) (< off #xB4400))
-         (aref *hw-mem-ddr* (ash (- off #xB4000) -2)))
-        (t (io-unknown +dev-hw+ off 32 0 0) 0)))
+;; every block of Hollywood's registers is a device of its own, its offsets those of the whole window
+(defmacro hw-device (name)
+  `(defdevice ,name :size #x100000000 :aligned t
+     :rest (progn (io-unknown +dev-hw+ off 32 0 0) 0)
+     :rest-write ((io-unknown +dev-hw+ off 32 1 v))))
 
-(defun hw-write32 (off v)
-  "write 32-bit Hollywood register at offset OFF (000h-FFCh)"
-  (declare (type u32 off v))
-  (cond ((= off #x000) (setq *ipc-ppcmsg* v))
-        ((= off #x004)
-         (if (/= *starlet-ipc-lle* 0)
-             ;; LLE IPC mode: real dual-CPU Hollywood doorbell (no HLE ios-dispatch).
-             ;; Y2 (bit 1) and Y1 (bit 2) are W1C; X1 (bit 0) and X2 (bit 3) are W1S; IY1/IY2 (bits 4..5) are R/W.
-             (progn
-               (setq *ipc-ppcctrl* (logior (logandc2 (logand *ipc-ppcctrl* #x0F) (logand v #x06)) (logand v #x39)))
-               (hw-ipc-lines)
-               (hw-update-irqs))
-             ;; HLE IPC mode (default): IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
-             (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
-                                 (logand v #x30))))
-               (declare (type u32 ctrl))
-               (setq *ipc-ppcctrl* ctrl)
-               ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
-               (when (= (logand v 1) 1)
-                 (let* ((req-pa *ipc-ppcmsg*)
-                        (cmd (gc-read32 req-pa))
-                        (res (ios-dispatch req-pa)))
-                   (declare (type u32 req-pa cmd res))
-                   ;; Always acknowledge request (Y2)
-                   (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
-                   (when (/= (logand *ipc-ppcctrl* #x20) 0)
-                     (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
-                   ;; Synchronous reply (anything other than +IPC-PENDING+)
-                   (when (/= res +ipc-pending+)
-                     (ipc-push-reply req-pa cmd res))
-                   ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
-                   (when (= *stm-eh-pending* 2)
-                     (let* ((eh-req *stm-eh-req*)
-                            (eh-cmd *stm-eh-cmd*)
-                            (eh-out (gc-read32 (+ eh-req 24)))
-                            (eh-olen (gc-read32 (+ eh-req 28))))
-                       (declare (type u32 eh-req eh-cmd eh-out eh-olen))
-                       (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
-                       (when (and (/= eh-out 0) (>= eh-olen 4))
-                         (gc-write32 eh-out 0))
-                       (ipc-push-reply eh-req eh-cmd 0)))
-                   ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
-                   (loop while (= (ios-bt-has-ready-intr) 1)
-                         do (let ((bt-req (ios-bt-complete-intr-req)))
-                              (declare (type u32 bt-req))
-                              (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))
-                   ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
-                   (loop while (= (ios-bt-has-ready-acl) 1)
-                         do (let ((bt-req (ios-bt-complete-acl-req)))
-                              (declare (type u32 bt-req))
-                              (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))))
-               ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
-               (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
-                 (ipc-pop-next-reply))
-               ;; Level-enable check: assert IPC IRQ if (Y1 & IY1) or (Y2 & IY2) is non-zero
-               (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
-                         (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
-                 (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
-               (hw-update-irqs))))
-        ((= off #x008) (setq *ipc-armmsg* v))
-        ((= off #x00C)
-         (if (= *starlet-ipc-lle* 0) (setq *ipc-armctrl* v) (hw-ipc-arm-write v)))
-        ((= off #x010)
-         (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5))))
-         (hw-check-alarm))
-        ((= off #x014)
-         (setq *hw-alarm* v
-               *hw-alarm-armed* (if (/= v 0) 1 0))
-         (hw-check-alarm))
-        ((= off #x030)
-         (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
-         (hw-ipc-lines)
-         (hw-lines-again)
-         (hw-update-irqs))
-        ((= off #x034)
-         (setq *hw-ppc-irq-mask* v)
-         (hw-update-irqs))
-        ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)) (hw-ipc-lines) (hw-lines-again))
-        ((= off #x03C) (setq *hw-arm-irq-mask* v))
-        ((= off #x040) (setq *hw-arm-fiq-mask* v))
-        ((= off #x044) (setq *hw-iop-int-sts* v))
-        ((= off #x060) (setq *hw-srnprot* v))
-        ((= off #x064) (setq *hw-ahbprot* v))
-        ((= off #x070) (setq *hw-aipprot* v))
-        ((= off #x088) (setq *hw-usb-frc-rst* v))
-        ((and (>= off #x0C0) (< off #x100))
-         (let ((i (ash (- off #x0C0) -2)))
-           (declare (type u32 i))
-           (cond ((= i 2) nil)          ; HW_GPIOB_IN is read-only
-                 ((= i 4)               ; HW_GPIOB_INTFLAG is W1C
-                  (setf (aref *hw-gpio* 4) (logandc2 (aref *hw-gpio* 4) v))
-                  (hw-gpiob-update-irq))
-                 ((= i 5)               ; HW_GPIOB_INTMASK
-                  (setf (aref *hw-gpio* 5) v)
-                  (hw-gpiob-update-irq))
-                 ((= i 8)               ; HW_GPIO_OUT (drives 93C56 SEEPROM bit-bang)
-                  (setf (aref *hw-gpio* 8) v)
-                  (hw-seeprom-step v))
-                 ((= i 12)              ; HW_GPIO_INTFLAG is W1C
-                  (setf (aref *hw-gpio* 12) (logandc2 (aref *hw-gpio* 12) v)))
-                 (t (setf (aref *hw-gpio* i) v)))))
-        ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
-        ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
-        ((= off #x188) (setq *hw-spare1* v))   ; HW_SPARE1 (UNVERIFIED live)
-        ((= off #x18C)                  ; HW_BOOT0: bit 12 (boot0 disable) is sticky-1
-         (setq *hw-boot0* (logior v (logand *hw-boot0* #x1000))))
-        ((= off #x190) (setq *hw-clocks* v))
-        ((= off #x194)
-         (let ((held (hw-ppc-in-reset-p)))
-           (setq *hw-resets* v)
-           (when (and held (not (hw-ppc-in-reset-p))) (hw-ppc-start))))
-        ((= off #x198) (setq *hw-compat* v))
-        ((= off #x1CC) (setq *hw-pll-ai-ext* v)) ; HW_PLLAIEXT (UNVERIFIED live)
-        ((= off #x1D0) (setq *hw-pll-ai* v))     ; HW_PLLAI (UNVERIFIED live)
-        ((= off #x1EC)                  ; HW_OTP_CMD: bit 31 latches *hw-otp*[v & 31] (UNVERIFIED live)
-         (setq *hw-otp-cmd* v)
-         (when (/= (logand v #x80000000) 0)
-           (setq *hw-otp-at* (logand v #x1F))))
-        ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
-        ((= off #x214) nil)             ; HW_VERSION is read-only
-        ;; the flash's controller (flash.lisp)
-        ((= off #x10000)
-         (when (= (flash-ctrl-write v) 1)
-           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
-                 *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
-           (hw-update-irqs)))
-        ((= off #x10004) (setq *hw-nand-conf* v))
-        ((= off #x10008) (setq *hw-nand-addr0* v))
-        ((= off #x1000C) (setq *hw-nand-addr1* v))
-        ((= off #x10010) (setq *hw-nand-databuf* v))
-        ((= off #x10014) (setq *hw-nand-eccbuf* v))
-        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
-        ((= off #x20000)
-         (setq *hw-aes-ctrl* (logandc2 v #x80000000))
-         (when (/= (logand v #x80000000) 0)
-           (let ((nbytes (ash (+ 1 (logand v #xFFF)) 4)))
-             (declare (type u32 nbytes))
-             (if (/= (logand v #x10000000) 0)
-                 (progn
-                   (let ((iv-src (if (= (logand v #x04000000) 0) *hw-aes-iv* *hw-aes-cur-iv*)))
-                     (dotimes (i 16)
-                       (setf (aref *hw-aes-save-key* i) (aref *ios-aes-key* i)
-                             (aref *hw-aes-save-iv* i) (aref *ios-aes-iv* i)
-                             (aref *ios-aes-key* i) (aref *hw-aes-key* i)
-                             (aref *ios-aes-iv* i) (aref iv-src i))))
-                   (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
-                                *hw-aes-src*
-                                *hw-aes-dst*
-                                nbytes)
-                   (dotimes (i 16)
-                     (setf (aref *hw-aes-cur-iv* i) (aref *ios-aes-iv* i)
-                           (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
-                           (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
-                 (dotimes (i nbytes)
-                   (hw-dma-write8 (wrap 32 (+ *hw-aes-dst* i))
-                                  (hw-dma-read8 (wrap 32 (+ *hw-aes-src* i))))))
-             (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
-                   *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
-           (when (/= (logand v #x40000000) 0)
-             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
-                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))
-             (hw-update-irqs))))
-        ((= off #x20004) (setq *hw-aes-src* v))
-        ((= off #x20008) (setq *hw-aes-dst* v))
-        ((= off #x2000C) (hw-aes-fifo-push *hw-aes-key* v))
-        ((= off #x20010) (hw-aes-fifo-push *hw-aes-iv* v))
-        ((and (>= off #x20014) (<= off #x2001C)) nil)
-        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
-        ;; EXEC (bit 31) compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC*
-        ;; into *HW-SHA-H* and advances *HW-SHA-SRC*.
-        ((= off #x30000)
-         (setq *hw-sha-ctrl* (logandc2 v #x80000000))
-         (when (/= (logand v #x80000000) 0)
-           (let ((blocks (+ 1 (logand v #x3FF)))
-                 (s0 (aref *ios-sha-h* 0))
-                 (s1 (aref *ios-sha-h* 1))
-                 (s2 (aref *ios-sha-h* 2))
-                 (s3 (aref *ios-sha-h* 3))
-                 (s4 (aref *ios-sha-h* 4)))
-             (declare (type u32 blocks s0 s1 s2 s3 s4))
-             (let ((nbytes (ash blocks 6)))
-               (declare (type u32 nbytes))
-               (dotimes (i 5)
-                 (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
-               (ios-sha-compress-guest *hw-sha-src* nbytes)
-               (dotimes (i 5)
-                 (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
-               (setf (aref *ios-sha-h* 0) s0
-                     (aref *ios-sha-h* 1) s1
-                     (aref *ios-sha-h* 2) s2
-                     (aref *ios-sha-h* 3) s3
-                     (aref *ios-sha-h* 4) s4)
-               (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes)))))
-           (when (/= (logand v #x40000000) 0)
-             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
-                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))
-             (hw-update-irqs))))
-        ((= off #x30004) (setq *hw-sha-src* v))
-        ((and (>= off #x30008) (<= off #x30018))
-         (setf (aref *hw-sha-h* (ash (- off #x30008) -2)) v))
-        ((= off #x3001C) nil)
-        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
-        ((or (= off #x40000) (= off #x40004) (= off #x40008)) nil) ; RO capability registers
-        ((= off #x40010)
-         (cond ((/= (logand v 2) 0)     ; HCRESET self-clears and resets operational state
-                (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
-                      *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
-                (dotimes (p 4)
-                  (setf (aref *hw-ehci-portsc* p) 0))
-                (hw-ehci-update-irq))
-               (t (setq *hw-ehci-cmd* v))))
-        ((= off #x40014)                ; USBSTS bits 0..5 are W1C
-         (setq *hw-ehci-sts* (logandc2 *hw-ehci-sts* (logand v #x3F)))
+;; the flash's controller (flash.lisp has its storage and resets it)
+(hw-device hw-nand)
+(defdevreg hw-nand ctrl    #x10000 :place *hw-nand-ctrl* :access :ro
+  :write ((when (= (flash-ctrl-write v) 1)
+            (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
+                  *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
+            (hw-update-irqs))))
+(defdevreg hw-nand conf    #x10004 :place *hw-nand-conf*)
+(defdevreg hw-nand addr0   #x10008 :place *hw-nand-addr0*)
+(defdevreg hw-nand addr1   #x1000C :place *hw-nand-addr1*)
+(defdevreg hw-nand databuf #x10010 :place *hw-nand-databuf*)
+(defdevreg hw-nand eccbuf  #x10014 :place *hw-nand-eccbuf*)
+(define-device-access hw-nand)
+
+(defun hw-aes-ctrl-write (v)
+  "HW_AES_CTRL written: bit 31 runs the engine over (v & FFFh) + 1 blocks, bit 30 asks for the interrupt"
+  (declare (type u32 v))
+  (setq *hw-aes-ctrl* (logandc2 v #x80000000))
+  (when (/= (logand v #x80000000) 0)
+    (let ((nbytes (ash (+ 1 (logand v #xFFF)) 4)))
+      (declare (type u32 nbytes))
+      (if (/= (logand v #x10000000) 0)
+          (progn
+            (let ((iv-src (if (= (logand v #x04000000) 0) *hw-aes-iv* *hw-aes-cur-iv*)))
+              (dotimes (i 16)
+                (setf (aref *hw-aes-save-key* i) (aref *ios-aes-key* i)
+                      (aref *hw-aes-save-iv* i) (aref *ios-aes-iv* i)
+                      (aref *ios-aes-key* i) (aref *hw-aes-key* i)
+                      (aref *ios-aes-iv* i) (aref iv-src i))))
+            (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
+                         *hw-aes-src*
+                         *hw-aes-dst*
+                         nbytes)
+            (dotimes (i 16)
+              (setf (aref *hw-aes-cur-iv* i) (aref *ios-aes-iv* i)
+                    (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
+                    (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
+          (dotimes (i nbytes)
+            (hw-dma-write8 (wrap 32 (+ *hw-aes-dst* i))
+                           (hw-dma-read8 (wrap 32 (+ *hw-aes-src* i))))))
+      (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
+            *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
+    (when (/= (logand v #x40000000) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))
+      (hw-update-irqs))))
+
+;; the AES engine (0D020000h-0D02001Ch; UNVERIFIED live): the key and the IV are FIFOs written a word at a time
+(hw-device hw-aes)
+(defdevreg hw-aes ctrl #x20000 :place *hw-aes-ctrl* :reset 0 :access :ro :write ((hw-aes-ctrl-write v)))
+(defdevreg hw-aes src  #x20004 :place *hw-aes-src* :reset 0)
+(defdevreg hw-aes dst  #x20008 :place *hw-aes-dst* :reset 0)
+(defdevreg hw-aes key  #x2000C :access :ro :read 0 :write ((hw-aes-fifo-push *hw-aes-key* v)))
+(defdevreg hw-aes iv   #x20010 :access :ro :read 0 :write ((hw-aes-fifo-push *hw-aes-iv* v)))
+(defdevreg hw-aes none (#x20014 :count 3) :access :ro :read 0)
+(define-device-access hw-aes)
+
+(defun hw-sha-ctrl-write (v)
+  "HW_SHA_CTRL written: bit 31 compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC* into *HW-SHA-H* and advances
+   *HW-SHA-SRC*; bit 30 asks for the interrupt"
+  (declare (type u32 v))
+  (setq *hw-sha-ctrl* (logandc2 v #x80000000))
+  (when (/= (logand v #x80000000) 0)
+    (let ((blocks (+ 1 (logand v #x3FF)))
+          (s0 (aref *ios-sha-h* 0))
+          (s1 (aref *ios-sha-h* 1))
+          (s2 (aref *ios-sha-h* 2))
+          (s3 (aref *ios-sha-h* 3))
+          (s4 (aref *ios-sha-h* 4)))
+      (declare (type u32 blocks s0 s1 s2 s3 s4))
+      (let ((nbytes (ash blocks 6)))
+        (declare (type u32 nbytes))
+        (dotimes (i 5)
+          (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
+        (ios-sha-compress-guest *hw-sha-src* nbytes)
+        (dotimes (i 5)
+          (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
+        (setf (aref *ios-sha-h* 0) s0
+              (aref *ios-sha-h* 1) s1
+              (aref *ios-sha-h* 2) s2
+              (aref *ios-sha-h* 3) s3
+              (aref *ios-sha-h* 4) s4)
+        (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes)))))
+    (when (/= (logand v #x40000000) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))
+      (hw-update-irqs))))
+
+;; the SHA-1 engine (0D030000h-0D03001Ch; UNVERIFIED live)
+(hw-device hw-sha)
+(defdevreg hw-sha ctrl #x30000 :place *hw-sha-ctrl* :reset 0 :access :ro :write ((hw-sha-ctrl-write v)))
+(defdevreg hw-sha src  #x30004 :place *hw-sha-src* :reset 0)
+(defdevreg hw-sha h    (#x30008 :count 5) :place (aref *hw-sha-h* i) :reset 0)
+(defdevreg hw-sha none #x3001C :access :ro :read 0)
+(define-device-access hw-sha)
+
+(defun hw-ehci-cmd-write (v)
+  "USBCMD written: HCRESET (bit 1) self-clears and resets the operational state"
+  (declare (type u32 v))
+  (cond ((/= (logand v 2) 0)
+         (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
+               *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
+         (dotimes (p 4)
+           (setf (aref *hw-ehci-portsc* p) 0))
          (hw-ehci-update-irq))
-        ((= off #x40018)
-         (setq *hw-ehci-intr* v)
-         (hw-ehci-update-irq))
-        ((= off #x4001C) (setq *hw-ehci-frindex* (logand v #x3FFF)))
-        ((= off #x40024) (setq *hw-ehci-pbase* v))
-        ((= off #x40028) (setq *hw-ehci-abase* v))
-        ((= off #x40050) (setq *hw-ehci-cfgflag* v))
-        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
-         (setf (aref *hw-ehci-portsc* (ash (- off #x40054) -2)) v))
-        ;; the two full-speed USB controllers, 0D050000h and 0D060000h
-        ((and (>= off #x50000) (< off #x70000)) (hw-ohci-write off v))
-        ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
-        ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
-        ;; Hollywood SI MMIO window (0D806400h-0D8064FFh / 0D006400h-0D0064FFh)
-        ((and (>= off #x6400) (< off #x6500)) (si-write32 (- off #x6400) v))
-        ;; Hollywood EXI MMIO window (0D806800h-0D80683Fh / 0D006800h-0D00683Fh)
-        ((and (>= off #x6800) (< off #x6840)) (exi-write32 (- off #x6800) v))
-        ((and (>= off #x6840) (< off #x6880)) (setf (aref *hw-boot-code* (ash (- off #x6840) -2)) v))
-        ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)
-        ((and (>= off #x6C00) (< off #x6C10)) (ai-write32 (- off #x6C00) v))
-        ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
-        ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-write32 0 (logand off #xFFC) v))
-        ((and (>= off #x80000) (< off #x81000)) (hw-wlan-write32 (logand off #xFFC) v))
-        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
-        ;; 0D8B4220h (MEM_DDR_INIT) & 0D8B4288h (DDR PHY status) retain bit 0 ready.
-        ((and (>= off #xB4000) (< off #xB4400))
-         (let ((idx (ash (- off #xB4000) -2)))
-           (declare (type u32 idx))
-           (setf (aref *hw-mem-ddr* idx)
-                 (if (or (= idx #x88) (= idx #xA2))
-                     (logior v 1)
-                     v))))
-        (t (io-unknown +dev-hw+ off 32 1 v)))
+        (t (setq *hw-ehci-cmd* v)))
   nil)
+
+;; the high-speed USB controller's EHCI registers (0D040000h-0D040060h; UNVERIFIED live)
+(hw-device hw-ehci)
+(defdevreg hw-ehci caplength #x40000 :access :ro :read #x01000010) ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
+(defdevreg hw-ehci hcsparams #x40004 :access :ro :read #x00001114) ; 4 ports
+(defdevreg hw-ehci hccparams #x40008 :access :ro :read #x00000006)
+(defdevreg hw-ehci usbcmd    #x40010 :place *hw-ehci-cmd* :reset 0 :access :ro :write ((hw-ehci-cmd-write v)))
+;; HCHalted (bit 12) while USBCMD's run bit is 0; bits 0 to 5 are cleared by a 1
+(defdevreg hw-ehci usbsts    #x40014 :place *hw-ehci-sts* :reset 0 :fields ((causes 0 6 :w1c))
+  :read (logior (logand *hw-ehci-sts* #x3F) (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))
+  :write ((hw-ehci-update-irq)))
+(defdevreg hw-ehci usbintr   #x40018 :place *hw-ehci-intr* :reset 0 :write ((hw-ehci-update-irq)))
+(defdevreg hw-ehci frindex   #x4001C :place *hw-ehci-frindex* :reset 0 :keep #x3FFF)
+(defdevreg hw-ehci periodic  #x40024 :place *hw-ehci-pbase* :reset 0)
+(defdevreg hw-ehci async     #x40028 :place *hw-ehci-abase* :reset 0)
+(defdevreg hw-ehci cfgflag   #x40050 :place *hw-ehci-cfgflag* :reset 0)
+(defdevreg hw-ehci portsc    (#x40054 :count 4) :place (aref *hw-ehci-portsc* i) :reset 0)
+(define-device-access hw-ehci)
+
+(defun hw-gpio-in ()
+  "HW_GPIO_IN: the output pins from HW_GPIO_OUT, the input pins as they are driven, the SEEPROM's DO among them"
+  (let* ((dir (aref *hw-gpio* 9))
+         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
+                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
+    (declare (type u32 dir ext))
+    (logior (logand (aref *hw-gpio* 8) dir)
+            (logandc2 ext dir))))
+
+;; the GPIO: HW_GPIOB_* at 0C0h, Broadway's view, and HW_GPIO_* at 0E0h, Starlet's (UNVERIFIED live); word N of *HW-GPIO*
+;; is the register at 0C0h + 4 N
+(hw-device hw-gpio)
+(defdevreg hw-gpio gpiob-out     #x0C0 :place (aref *hw-gpio* 0) :reset 0)
+(defdevreg hw-gpio gpiob-dir     #x0C4 :place (aref *hw-gpio* 1) :reset 0)
+(defdevreg hw-gpio gpiob-in      #x0C8 :place (aref *hw-gpio* 2) :reset 0 :access :ro :read (hw-gpiob-in))
+(defdevreg hw-gpio gpiob-intlvl  #x0CC :place (aref *hw-gpio* 3) :reset 0)
+(defdevreg hw-gpio gpiob-intflag #x0D0 :place (aref *hw-gpio* 4) :reset 0 :fields ((pins 0 32 :w1c))
+  :write ((hw-gpiob-update-irq)))
+(defdevreg hw-gpio gpiob-intmask #x0D4 :place (aref *hw-gpio* 5) :reset 0 :write ((hw-gpiob-update-irq)))
+(defdevreg hw-gpio gpiob-straps  #x0D8 :place (aref *hw-gpio* 6) :reset 0)
+(defdevreg hw-gpio gpiob-owner   #x0DC :place (aref *hw-gpio* 7) :reset 0)
+;; a write of GPIO_OUT clocks the 93C56 SEEPROM
+(defdevreg hw-gpio gpio-out      #x0E0 :place (aref *hw-gpio* 8) :reset 0 :write ((hw-seeprom-step v)))
+(defdevreg hw-gpio gpio-dir      #x0E4 :place (aref *hw-gpio* 9) :reset 0)
+(defdevreg hw-gpio gpio-in       #x0E8 :place (aref *hw-gpio* 10) :reset 0 :read (hw-gpio-in))
+(defdevreg hw-gpio gpio-intlvl   #x0EC :place (aref *hw-gpio* 11) :reset 0)
+(defdevreg hw-gpio gpio-intflag  #x0F0 :place (aref *hw-gpio* 12) :reset 0 :fields ((pins 0 32 :w1c)))
+(defdevreg hw-gpio gpio-intmask  #x0F4 :place (aref *hw-gpio* 13) :reset 0)
+(defdevreg hw-gpio gpio-straps   #x0F8 :place (aref *hw-gpio* 14) :reset 0)
+(defdevreg hw-gpio gpio-owner    #x0FC :place (aref *hw-gpio* 15) :reset 0)
+(define-device-access hw-gpio)
+
+(defun hw-resets-write (v)
+  "HW_RESETS written: Broadway starts when its reset is let go"
+  (declare (type u32 v))
+  (let ((held (hw-ppc-in-reset-p)))
+    (setq *hw-resets* v)
+    (when (and held (not (hw-ppc-in-reset-p))) (hw-ppc-start)))
+  nil)
+
+;; the system's control registers, 180h to 214h
+(hw-device hw-ctl)
+(defdevreg hw-ctl spare0   #x180 :place *hw-spare0* :reset 0)     ; spare / VISOLID (UNVERIFIED live)
+(defdevreg hw-ctl diflags  #x184 :place *hw-di-flags* :reset 0)   ; (UNVERIFIED live)
+(defdevreg hw-ctl spare1   #x188 :place *hw-spare1* :reset 0)     ; (UNVERIFIED live)
+;; bit 12 (boot0 disabled) stays once set. Bits 0 to 3 say 9 once the bus stands still for a flush, asked for with bit 25
+;; of 188h *(inferred: [MINI] memory.c _ahb_flush_to asks for it so and waits for a 9; what the number means is not known)*
+(defdevreg hw-ctl boot0    #x18C :place *hw-boot0* :reset 0 :fields ((low 0 12) (boot0-off 12 1 :w1s) (high 13 19))
+  :read (if (logbitp 25 *hw-spare1*) (logior (logandc2 *hw-boot0* 15) 9) *hw-boot0*))
+(defdevreg hw-ctl clocks   #x190 :place *hw-clocks* :reset 0)     ; (UNVERIFIED)
+(defdevreg hw-ctl resets   #x194 :place *hw-resets* :reset #xFFFFFFFF :access :ro :write ((hw-resets-write v)))
+(defdevreg hw-ctl compat   #x198 :place *hw-compat* :reset 0)     ; (UNVERIFIED)
+(defdevreg hw-ctl pllaiext #x1CC :place *hw-pll-ai-ext* :reset 0) ; (UNVERIFIED live)
+(defdevreg hw-ctl pllai    #x1D0 :place *hw-pll-ai* :reset 0)     ; (UNVERIFIED live)
+;; bit 31 latches the word of the OTP that bits 0 to 4 name (UNVERIFIED live)
+(defdevreg hw-ctl otpcmd   #x1EC :place *hw-otp-cmd* :reset 0
+  :write ((when (/= (logand v #x80000000) 0)
+            (setq *hw-otp-at* (logand v #x1F)))))
+(defdevreg hw-ctl otpdata  #x1F0 :access :ro :read (if (< *hw-otp-at* 32) (aref *hw-otp* *hw-otp-at*) 0))
+(defdevreg hw-ctl version  #x214 :access :ro :read #x00000021)    ; Hollywood revision 2.1
+(define-device-access hw-ctl)
+
+;; the protections and resets that are kept as written (UNVERIFIED live but the two protections)
+(hw-device hw-prot)
+(defdevreg hw-prot srnprot   #x060 :place *hw-srnprot* :reset #xFFFFFFFF)
+(defdevreg hw-prot ahbprot   #x064 :place *hw-ahbprot* :reset #xFFFFFFFF)
+(defdevreg hw-prot aipprot   #x070 :place *hw-aipprot* :reset 0)
+(defdevreg hw-prot usbfrcrst #x088 :place *hw-usb-frc-rst* :reset 0)
+(define-device-access hw-prot)
+
+;; the interrupt controllers of the two processors. A read of a flag register looks at the alarm first; a 1 written clears
+;; its flag, which comes back at once while its line is up
+(hw-device hw-irq)
+(defdevreg hw-irq ppcirqflag #x030 :place *hw-ppc-irq-flag* :reset 0 :fields ((causes 0 32 :w1c)) :read-acts t :moves t
+  :read (progn (hw-check-alarm) *hw-ppc-irq-flag*)
+  :write ((hw-ipc-lines) (hw-lines-again) (hw-update-irqs)))
+(defdevreg hw-irq ppcirqmask #x034 :place *hw-ppc-irq-mask* :reset 0 :write ((hw-update-irqs)))
+(defdevreg hw-irq armirqflag #x038 :place *hw-arm-irq-flag* :reset 0 :fields ((causes 0 32 :w1c)) :read-acts t :moves t
+  :read (progn (hw-check-alarm) *hw-arm-irq-flag*)
+  :write ((hw-ipc-lines) (hw-lines-again)))
+(defdevreg hw-irq armirqmask #x03C :place *hw-arm-irq-mask* :reset 0)
+(defdevreg hw-irq armfiqmask #x040 :place *hw-arm-fiq-mask* :reset 0) ; (UNVERIFIED live)
+(defdevreg hw-irq iopintsts  #x044 :place *hw-iop-int-sts* :reset 0)  ; (UNVERIFIED live)
+(define-device-access hw-irq)
+
+(defun hw-ipc-ppcctrl-write (v)
+  "Broadway writes HW_IPC_PPCCTRL: the doorbell, to Starlet or to the IOS of this file"
+  (declare (type u32 v))
+  (if (/= *starlet-ipc-lle* 0)
+      ;; LLE IPC mode: real dual-CPU Hollywood doorbell (no HLE ios-dispatch).
+      ;; Y2 (bit 1) and Y1 (bit 2) are W1C; X1 (bit 0) and X2 (bit 3) are W1S; IY1/IY2 (bits 4..5) are R/W.
+      (progn
+        (setq *ipc-ppcctrl* (logior (logandc2 (logand *ipc-ppcctrl* #x0F) (logand v #x06)) (logand v #x39)))
+        (hw-ipc-lines)
+        (hw-update-irqs))
+      ;; HLE IPC mode (default): IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
+      (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
+                          (logand v #x30))))
+        (declare (type u32 ctrl))
+        (setq *ipc-ppcctrl* ctrl)
+        ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
+        (when (= (logand v 1) 1)
+          (let* ((req-pa *ipc-ppcmsg*)
+                 (cmd (pa-read32 req-pa))
+                 (res (ios-dispatch req-pa)))
+            (declare (type u32 req-pa cmd res))
+            ;; Always acknowledge request (Y2)
+            (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
+            (when (/= (logand *ipc-ppcctrl* #x20) 0)
+              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+            ;; Synchronous reply (anything other than +IPC-PENDING+)
+            (when (/= res +ipc-pending+)
+              (ipc-push-reply req-pa cmd res))
+            ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
+            (when (= *stm-eh-pending* 2)
+              (let* ((eh-req *stm-eh-req*)
+                     (eh-cmd *stm-eh-cmd*)
+                     (eh-out (pa-read32 (+ eh-req 24)))
+                     (eh-olen (pa-read32 (+ eh-req 28))))
+                (declare (type u32 eh-req eh-cmd eh-out eh-olen))
+                (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
+                (when (and (/= eh-out 0) (>= eh-olen 4))
+                  (gc-write32 eh-out 0))
+                (ipc-push-reply eh-req eh-cmd 0)))
+            ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
+            (loop while (= (ios-bt-has-ready-intr) 1)
+                  do (let ((bt-req (ios-bt-complete-intr-req)))
+                       (declare (type u32 bt-req))
+                       (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4)))))
+            ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
+            (loop while (= (ios-bt-has-ready-acl) 1)
+                  do (let ((bt-req (ios-bt-complete-acl-req)))
+                       (declare (type u32 bt-req))
+                       (ipc-push-reply bt-req (pa-read32 (+ bt-req 8)) (pa-read32 (+ bt-req 4)))))))
+        ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
+        (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
+          (ipc-pop-next-reply))
+        ;; Level-enable check: assert IPC IRQ if (Y1 & IY1) or (Y2 & IY2) is non-zero
+        (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
+                  (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
+          (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+        (hw-update-irqs))))
+
+;; the timer (243 MHz / 128) and its alarm
+(hw-device hw-timer)
+(defdevreg hw-timer timer #x010 :access :ro :read-acts t :moves t
+  :read (progn (hw-check-alarm) (hw-timer-now))
+  :write ((setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5))))
+          (hw-check-alarm)))
+(defdevreg hw-timer alarm #x014 :place *hw-alarm* :reset 0
+  :write ((setq *hw-alarm-armed* (if (/= v 0) 1 0))
+          (hw-check-alarm)))
+(define-device-access hw-timer)
+
+;; the mailbox between the two processors: a message's address each way, and each side's view of the four flags
+(hw-device hw-ipc)
+(defdevreg hw-ipc ppcmsg  #x000 :place *ipc-ppcmsg* :reset 0)
+(defdevreg hw-ipc ppcctrl #x004 :place *ipc-ppcctrl* :reset 0 :access :ro :write ((hw-ipc-ppcctrl-write v)))
+(defdevreg hw-ipc armmsg  #x008 :place *ipc-armmsg* :reset 0)
+(defdevreg hw-ipc armctrl #x00C :place *ipc-armctrl* :reset 0 :access :ro
+  :read (if (= *starlet-ipc-lle* 0) *ipc-armctrl* (logior *ipc-armctrl* (hw-ipc-swap (logand *ipc-ppcctrl* #x0F))))
+  :write ((if (= *starlet-ipc-lle* 0) (setq *ipc-armctrl* v) (hw-ipc-arm-write v))))
+(define-device-access hw-ipc)
+
+;; the MEM2/DDR controller's 256 words (0D8B4000h-0D8B43FFh; UNVERIFIED live): kept as written, but that the DDR's init
+;; (0D8B4220h) and its PHY (0D8B4288h) stay ready. 0D8B4228h: the upper half asks for a flush, the lower one says which are
+;; done: at once here, no write waits ([MINI] memory.c ahb_flush_from, hollywood.h MEM_FLUSHREQ, MEM_FLUSHACK)
+(hw-device hw-ddr)
+(defdevreg hw-ddr low      (#xB4000 :count #x88) :place (aref *hw-mem-ddr* i) :reset 0)
+(defdevreg hw-ddr init     #xB4220 :place (aref *hw-mem-ddr* #x88) :reset 1
+  :write ((setf (aref *hw-mem-ddr* #x88) (logior v 1))))
+(defdevreg hw-ddr below    #xB4224 :place (aref *hw-mem-ddr* #x89) :reset 0)
+(defdevreg hw-ddr flushreq #xB4228 :place (aref *hw-mem-ddr* #x8A) :reset 0
+  :read (let ((asked (ash (aref *hw-mem-ddr* #x8A) -16)))
+          (declare (type u32 asked))
+          (logior (ash asked 16) asked)))
+(defdevreg hw-ddr middle   (#xB422C :count #x17) :place (aref *hw-mem-ddr* (+ #x8B i)) :reset 0)
+(defdevreg hw-ddr phy      #xB4288 :place (aref *hw-mem-ddr* #xA2) :reset 1
+  :write ((setf (aref *hw-mem-ddr* #xA2) (logior v 1))))
+(defdevreg hw-ddr high     (#xB428C :count #x5D) :place (aref *hw-mem-ddr* (+ #xA3 i)) :reset 0)
+(define-device-access hw-ddr)
+
+(defun hw-unknown-read (off)
+  "a read where Hollywood has no register: counted, it gives 0"
+  (declare (type u32 off))
+  (io-unknown +dev-hw+ off 32 0 0)
+  0)
+
+;; Hollywood's window (0D000000h, mirrored at 0D800000h): HW-READ32 and HW-WRITE32, in place of BUS.LISP's. OFF is a
+;; multiple of 4; each device takes the offset in the whole window. A map with 32 bits has 16 and 8 too: HW-READ16 and
+;; the other narrow functions that it makes have no caller
+(defbusmap hw (:bits 32 :sizes (8 16 32) :order :be :aligned t :peek ()
+               :default (:read (hw-unknown-read a) :write (io-unknown +dev-hw+ a 32 1 v)))
+  (ipc       #x00000 #x10   :read (hw-ipc-read a)   :write (hw-ipc-write a v))
+  (timer     #x00010 #x08   :read (hw-timer-read a) :write (hw-timer-write a v))
+  (irq       #x00030 #x18   :read (hw-irq-read a)   :write (hw-irq-write a v))
+  (srnahb    #x00060 #x08   :read (hw-prot-read a)  :write (hw-prot-write a v))
+  (aipprot   #x00070 #x04   :read (hw-prot-read a)  :write (hw-prot-write a v))
+  (usbfrcrst #x00088 #x04   :read (hw-prot-read a)  :write (hw-prot-write a v))
+  (gpio      #x000C0 #x40   :read (hw-gpio-read a)  :write (hw-gpio-write a v))
+  (ctl       #x00180 #x1C   :read (hw-ctl-read a)   :write (hw-ctl-write a v))
+  (pll       #x001CC #x08   :read (hw-ctl-read a)   :write (hw-ctl-write a v))
+  (otp       #x001EC #x08   :read (hw-ctl-read a)   :write (hw-ctl-write a v))
+  (version   #x00214 #x04   :read (hw-ctl-read a)   :write (hw-ctl-write a v))
+  ;; the disc, serial, expansion and audio interfaces, the GameCube's
+  (di        #x06000 #x40   :read (di-read32 off)   :write (di-write32 off v))
+  (si        #x06400 #x100  :read (si-read32 off)   :write (si-write32 off v))
+  (exi       #x06800 #x40   :read (exi-read32 off)  :write (exi-write32 off v))
+  ;; the words that Broadway starts with (GC-FETCH-OTHER)
+  (boot-code #x06840 #x40   :value (aref *hw-boot-code* (ash off -2)))
+  (ai        #x06C00 #x10   :read (ai-read32 off)   :write (ai-write32 off v))
+  (nand      #x10000 #x18   :read (hw-nand-read a)  :write (hw-nand-write a v))
+  (aes       #x20000 #x20   :read (hw-aes-read a)   :write (hw-aes-write a v))
+  (sha       #x30000 #x20   :read (hw-sha-read a)   :write (hw-sha-write a v))
+  (ehci      #x40000 #x64   :read (hw-ehci-read a)  :write (hw-ehci-write a v))
+  (ohci      #x50000 #x20000 :read (hw-ohci-read a) :write (hw-ohci-write a v))
+  (sdhc0     #x70000 #x1000 :read (hw-sdhc-read32 0 (logand off #xFFC)) :write (hw-sdhc-write32 0 (logand off #xFFC) v))
+  (sdhc1     #x80000 #x1000 :read (hw-wlan-read32 (logand off #xFFC))   :write (hw-wlan-write32 (logand off #xFFC) v))
+  (ddr       #xB4000 #x400  :read (hw-ddr-read a)   :write (hw-ddr-write a v)))
 
 ;;; ---- Broadway boot setup (hooked from src/sys/gc/dol.lisp) -----------------------------------
 

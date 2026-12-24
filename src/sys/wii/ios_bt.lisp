@@ -260,6 +260,14 @@
         (aref *bt-tmp* (+ off 5)) #x00)
   nil)
 
+(defun bt-put-addr (off cmd-pa cmd-len)
+  "the BD_ADDR that the command at CMD-PA begins with, or virtual Wiimote 1's if it is too short, into *BT-TMP* at OFF"
+  (declare (type u32 off cmd-pa cmd-len))
+  (if (>= cmd-len 9)
+      (dotimes (i 6) (setf (aref *bt-tmp* (+ off i)) (pa-read8 (+ cmd-pa 3 i))))
+      (bt-write-wiimote-addr off))
+  nil)
+
 (defmacro bt-tmp-put-ascii (off s)
   `(progn
      ,@(loop for i from 0 below (length s)
@@ -269,7 +277,7 @@
   "execute an HCI command from guest RAM CMD-PA and enqueue its HCI event(s)"
   (declare (type u32 cmd-pa cmd-len))
   (when (and (/= cmd-pa 0) (>= cmd-len 3))
-    (let ((opcode (logior (gc-read8 cmd-pa) (ash (gc-read8 (+ cmd-pa 1)) 8))))
+    (let ((opcode (logior (pa-read8 cmd-pa) (ash (pa-read8 (+ cmd-pa 1)) 8))))
       (declare (type u16 opcode))
       (cond
         ((= opcode #x0C03)              ; HCI_Reset
@@ -360,17 +368,15 @@
                (aref *bt-tmp* 2) 0      ; status = OK
                (aref *bt-tmp* 3) (logand +bt-conn-handle+ #xFF)
                (aref *bt-tmp* 4) (logand (ash +bt-conn-handle+ -8) #xFF))
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 5))
+         (bt-put-addr 5 cmd-pa cmd-len)
          (setf (aref *bt-tmp* 11) #x01  ; link_type = ACL
                (aref *bt-tmp* 12) #x00) ; encryption = disabled
          (bt-evt-push 13))
         ((= opcode #x0406)              ; HCI_Disconnect
          (setq *bt-connected* 0)
          (bt-reset-wm-link)
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (bt-push-cmd-status #x0406 0)
            (setf (aref *bt-tmp* 0) #x05 ; Disconnection Complete
@@ -386,14 +392,12 @@
          (setf (aref *bt-tmp* 0) #x07   ; Remote Name Request Complete
                (aref *bt-tmp* 1) 255    ; 1 status + 6 bdaddr + 248 name bytes
                (aref *bt-tmp* 2) 0)
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 3))
+         (bt-put-addr 3 cmd-pa cmd-len)
          (bt-tmp-put-ascii 9 "Nintendo RVL-CNT-01")
          (bt-evt-push 257))
         ((= opcode #x0C1A)              ; HCI_Write_Scan_Enable
          (bt-push-cmd-complete #x0C1A 0)
-         (let ((scan (if (>= cmd-len 4) (gc-read8 (+ cmd-pa 3)) 0)))
+         (let ((scan (if (>= cmd-len 4) (pa-read8 (+ cmd-pa 3)) 0)))
            (declare (type u8 scan))
            (when (and (/= (logand scan #x02) 0) (= *bt-connected* 0))
              ;; Incoming Connection Request (0x04) from paired controller
@@ -413,16 +417,14 @@
                (aref *bt-tmp* 2) 0      ; status = OK
                (aref *bt-tmp* 3) (logand +bt-conn-handle+ #xFF)
                (aref *bt-tmp* 4) (logand (ash +bt-conn-handle+ -8) #xFF))
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 5))
+         (bt-put-addr 5 cmd-pa cmd-len)
          (setf (aref *bt-tmp* 11) #x01  ; link_type = ACL
                (aref *bt-tmp* 12) #x00) ; encryption = disabled
          (bt-evt-push 13)
          ;; Initiate outbound L2CAP Connection Request for HID Control (PSM 0x0011)
          (bt-l2cap-send-conn-req #x0011 +bt-cid-ctrl+))
         ((= opcode #x040A)              ; HCI_Reject_Connection_Request
-         (let ((reason (if (>= cmd-len 10) (gc-read8 (+ cmd-pa 9)) #x0F)))
+         (let ((reason (if (>= cmd-len 10) (pa-read8 (+ cmd-pa 9)) #x0F)))
            (declare (type u8 reason))
            (bt-push-cmd-status #x040A 0)
            (setf (aref *bt-tmp* 0) #x03 ; Connection Complete (rejected)
@@ -430,9 +432,7 @@
                  (aref *bt-tmp* 2) reason
                  (aref *bt-tmp* 3) 0
                  (aref *bt-tmp* 4) 0)
-           (if (>= cmd-len 9)
-               (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
-               (bt-write-wiimote-addr 5))
+           (bt-put-addr 5 cmd-pa cmd-len)
            (setf (aref *bt-tmp* 11) #x01
                  (aref *bt-tmp* 12) #x00)
            (bt-evt-push 13)))
@@ -443,13 +443,11 @@
                (aref *bt-tmp* 3) (logand opcode #xFF)
                (aref *bt-tmp* 4) (logand (ash opcode -8) #xFF)
                (aref *bt-tmp* 5) 0)     ; status = OK
-         (if (>= cmd-len 9)
-             (dotimes (i 6) (setf (aref *bt-tmp* (+ 6 i)) (gc-read8 (+ cmd-pa 3 i))))
-             (bt-write-wiimote-addr 6))
+         (bt-put-addr 6 cmd-pa cmd-len)
          (bt-evt-push 12))
         ((= opcode #x0411)              ; HCI_Authentication_Requested
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (bt-push-cmd-status #x0411 0)
            (setf (aref *bt-tmp* 0) #x06 ; Authentication Complete
@@ -459,9 +457,9 @@
                  (aref *bt-tmp* 4) h-hi)
            (bt-evt-push 5)))
         ((= opcode #x0413)              ; HCI_Set_Connection_Encryption
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0))
-               (enc  (if (>= cmd-len 6) (gc-read8 (+ cmd-pa 5)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0))
+               (enc  (if (>= cmd-len 6) (pa-read8 (+ cmd-pa 5)) 0)))
            (declare (type u8 h-lo h-hi enc))
            (bt-push-cmd-status #x0413 0)
            (setf (aref *bt-tmp* 0) #x08 ; Encryption Change
@@ -472,8 +470,8 @@
                  (aref *bt-tmp* 5) enc)
            (bt-evt-push 6)))
         ((= opcode #x041F)              ; HCI_Read_Clock_Offset
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (bt-push-cmd-status #x041F 0)
            (setf (aref *bt-tmp* 0) #x1C ; Read Clock Offset Complete
@@ -485,8 +483,8 @@
                  (aref *bt-tmp* 6) 0)
            (bt-evt-push 7)))
         ((or (= opcode #x0803) (= opcode #x0804)) ; HCI_Sniff_Mode / HCI_Exit_Sniff_Mode
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0))
                (mode (if (= opcode #x0803) 2 0)))
            (declare (type u8 h-lo h-hi mode))
            (bt-push-cmd-status opcode 0)
@@ -500,20 +498,18 @@
                  (aref *bt-tmp* 7) 0)
            (bt-evt-push 8)))
         ((= opcode #x080B)              ; HCI_Switch_Role
-         (let ((role (if (>= cmd-len 10) (gc-read8 (+ cmd-pa 9)) 0)))
+         (let ((role (if (>= cmd-len 10) (pa-read8 (+ cmd-pa 9)) 0)))
            (declare (type u8 role))
            (bt-push-cmd-status #x080B 0)
            (setf (aref *bt-tmp* 0) #x12 ; Role Change
                  (aref *bt-tmp* 1) 8
                  (aref *bt-tmp* 2) 0)
-           (if (>= cmd-len 9)
-               (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
-               (bt-write-wiimote-addr 3))
+           (bt-put-addr 3 cmd-pa cmd-len)
            (setf (aref *bt-tmp* 9) role)
            (bt-evt-push 10)))
         ((= opcode #x080D)              ; HCI_Write_Link_Policy_Settings
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (setf (aref *bt-tmp* 0) #x0E
                  (aref *bt-tmp* 1) 6
@@ -556,8 +552,8 @@
                (aref *bt-tmp* 20) #x3F)
          (bt-evt-push 70))
         ((= opcode #x041B)              ; HCI_Read_Remote_Supported_Features
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (bt-push-cmd-status #x041B 0)
            (setf (aref *bt-tmp* 0) #x0B
@@ -571,8 +567,8 @@
                  (aref *bt-tmp* 11) #x00 (aref *bt-tmp* 12) #x00)
            (bt-evt-push 13)))
         ((= opcode #x041D)              ; HCI_Read_Remote_Version_Info
-         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
-               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+         (let ((h-lo (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (pa-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
            (bt-push-cmd-status #x041D 0)
            (setf (aref *bt-tmp* 0) #x0C
@@ -587,7 +583,7 @@
         ((= opcode #x0C0D)              ; HCI_Read_Stored_Link_Key: the adapter keeps one key, the remote's
          ;; The program's stack takes a remote it finds no key for as a stranger and refuses its channels
          ;; ([DOLPHIN] USB/Bluetooth/BTEmu.cpp CommandReadStoredLinkKey)
-         (let ((n (if (and (>= cmd-len 10) (= (gc-read8 (+ cmd-pa 9)) 1)) 1 0))) ; 1: all keys, not one address's
+         (let ((n (if (and (>= cmd-len 10) (= (pa-read8 (+ cmd-pa 9)) 1)) 1 0))) ; 1: all keys, not one address's
            (declare (type u8 n))
            (when (= n 1)
              (setf (aref *bt-tmp* 0) #x15 ; Return Link Keys: one address and its 16-byte key
@@ -1105,11 +1101,11 @@
   "process a Wiimote HID output report at PAY-PA (header 0x52 or 0xA2)"
   (declare (type u32 pay-pa pay-len))
   (when (>= pay-len 2)
-    (let ((hdr (gc-read8 pay-pa))
-          (rpt (gc-read8 (+ pay-pa 1))))
+    (let ((hdr (pa-read8 pay-pa))
+          (rpt (pa-read8 (+ pay-pa 1))))
       (declare (type u8 hdr rpt))
       (when (or (= hdr #x52) (= hdr #xA2))
-        (let ((b2 (if (>= pay-len 3) (gc-read8 (+ pay-pa 2)) 0)))
+        (let ((b2 (if (>= pay-len 3) (pa-read8 (+ pay-pa 2)) 0)))
           (declare (type u8 b2))
           (setq *wm-rumble* (logand b2 1))
           (cond
@@ -1120,7 +1116,7 @@
             ((= rpt #x12)               ; Data Reporting Mode
              (when (>= pay-len 4)
                (setq *wm-cont* (if (/= (logand b2 #x04) 0) 1 0)
-                     *wm-mode* (gc-read8 (+ pay-pa 3))))
+                     *wm-mode* (pa-read8 (+ pay-pa 3))))
              (bt-send-ack #x12 0)
              (bt-push-input-report-raw *wm-buttons*))
             ((or (= rpt #x13) (= rpt #x1A)) ; IR Camera Enable 1/2
@@ -1138,10 +1134,10 @@
              (bt-send-status))
             ((= rpt #x16)               ; Write Memory / Registers
              (when (>= pay-len 7)
-               (let ((addr (logior (ash (gc-read8 (+ pay-pa 3)) 16)
-                                   (ash (gc-read8 (+ pay-pa 4)) 8)
-                                   (gc-read8 (+ pay-pa 5))))
-                     (sz (gc-read8 (+ pay-pa 6))))
+               (let ((addr (logior (ash (pa-read8 (+ pay-pa 3)) 16)
+                                   (ash (pa-read8 (+ pay-pa 4)) 8)
+                                   (pa-read8 (+ pay-pa 5))))
+                     (sz (pa-read8 (+ pay-pa 6))))
                  (declare (type u32 addr) (type u8 sz))
                  (let ((n (if (> sz 16) 16 sz)))
                    (declare (type u32 n))
@@ -1150,11 +1146,11 @@
                          (when (and (< (+ addr i) +wm-eeprom-size+)
                                     (< (+ 7 i) pay-len))
                            (setf (aref *wm-eeprom* (+ addr i))
-                                 (gc-read8 (+ pay-pa 7 i)))))
+                                 (pa-read8 (+ pay-pa 7 i)))))
                        (dotimes (i n)
                          (when (< (+ 7 i) pay-len)
                            (let ((off (+ addr i))
-                                 (val (gc-read8 (+ pay-pa 7 i))))
+                                 (val (pa-read8 (+ pay-pa 7 i))))
                              (declare (type u32 off) (type u8 val))
                              (cond
                                ((and (>= off #xA40000) (< off #xA50000))
@@ -1179,11 +1175,11 @@
              (bt-send-ack #x16 0))
             ((= rpt #x17)               ; Read Memory / Registers
              (when (>= pay-len 8)
-               (let ((addr (logior (ash (gc-read8 (+ pay-pa 3)) 16)
-                                   (ash (gc-read8 (+ pay-pa 4)) 8)
-                                   (gc-read8 (+ pay-pa 5))))
-                     (sz (logior (ash (gc-read8 (+ pay-pa 6)) 8)
-                                 (gc-read8 (+ pay-pa 7)))))
+               (let ((addr (logior (ash (pa-read8 (+ pay-pa 3)) 16)
+                                   (ash (pa-read8 (+ pay-pa 4)) 8)
+                                   (pa-read8 (+ pay-pa 5))))
+                     (sz (logior (ash (pa-read8 (+ pay-pa 6)) 8)
+                                 (pa-read8 (+ pay-pa 7)))))
                  (declare (type u32 addr sz))
                  (bt-handle-wm-read b2 addr sz))))
             (t nil))
@@ -1197,14 +1193,14 @@
   "process an L2CAP signaling command on CID 0x0001 at PAY-PA"
   (declare (type u32 pay-pa pay-len))
   (when (>= pay-len 4)
-    (let ((code (gc-read8 pay-pa))
-          (ident (gc-read8 (+ pay-pa 1))))
+    (let ((code (pa-read8 pay-pa))
+          (ident (pa-read8 (+ pay-pa 1))))
       (declare (type u8 code ident))
       (cond
         ((= code #x02)                  ; Connection Request
          (when (>= pay-len 8)
-           (let* ((psm (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
-                  (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8)))
+           (let* ((psm (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8)))
+                  (scid (logior (pa-read8 (+ pay-pa 6)) (ash (pa-read8 (+ pay-pa 7)) 8)))
                   (dcid 0)
                   (res 2))
              (declare (type u16 psm scid dcid res))
@@ -1227,9 +1223,9 @@
              (bt-acl-send-l2cap #x0001 12))))
         ((= code #x03)                  ; Connection Response (from host)
          (when (>= pay-len 12)
-           (let ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
-                 (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8)))
-                 (res  (logior (gc-read8 (+ pay-pa 8)) (ash (gc-read8 (+ pay-pa 9)) 8))))
+           (let ((dcid (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8)))
+                 (scid (logior (pa-read8 (+ pay-pa 6)) (ash (pa-read8 (+ pay-pa 7)) 8)))
+                 (res  (logior (pa-read8 (+ pay-pa 8)) (ash (pa-read8 (+ pay-pa 9)) 8))))
              (declare (type u16 dcid scid res))
              (when (= res 0)
                (cond
@@ -1243,7 +1239,7 @@
                  (t nil))))))
         ((= code #x04)                  ; Configuration Request
          (when (>= pay-len 8)
-           (let* ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
+           (let* ((dcid (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8)))
                   (scid (cond ((= dcid +bt-cid-ctrl+) *bt-ctrl-scid*)
                               ((= dcid +bt-cid-intr+) *bt-intr-scid*)
                               (t dcid))))
@@ -1264,12 +1260,12 @@
              (bt-l2cap-send-cfg-req scid dcid))))
         ((= code #x05)                  ; Configuration Response
          (when (>= pay-len 6)
-           (let ((scid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8))))
+           (let ((scid (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8))))
              (declare (type u16 scid))
              (when (= scid +bt-cid-intr+)
                (bt-send-status)))))
         ((= code #x08)                  ; Echo Request -> Echo Response (0x09)
-         (let* ((echo-len (logior (gc-read8 (+ pay-pa 2)) (ash (gc-read8 (+ pay-pa 3)) 8)))
+         (let* ((echo-len (logior (pa-read8 (+ pay-pa 2)) (ash (pa-read8 (+ pay-pa 3)) 8)))
                 (avail (- pay-len 4))
                 (n (if (< echo-len avail) echo-len avail))
                 (max-n (- +bt-acl-max+ 12)))
@@ -1280,12 +1276,12 @@
                  (aref *bt-acl-tmp* 10) (logand n #xFF)
                  (aref *bt-acl-tmp* 11) (logand (ash n -8) #xFF))
            (dotimes (i n)
-             (setf (aref *bt-acl-tmp* (+ 12 i)) (gc-read8 (+ pay-pa 4 i))))
+             (setf (aref *bt-acl-tmp* (+ 12 i)) (pa-read8 (+ pay-pa 4 i))))
            (bt-acl-send-l2cap #x0001 (+ 4 n))))
         ((= code #x06)                  ; Disconnection Request
          (when (>= pay-len 8)
-           (let ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
-                 (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8))))
+           (let ((dcid (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8)))
+                 (scid (logior (pa-read8 (+ pay-pa 6)) (ash (pa-read8 (+ pay-pa 7)) 8))))
              (declare (type u16 dcid scid))
              (when (= dcid +bt-cid-ctrl+) (setq *bt-ctrl-scid* 0 *bt-cfg-sent* (logand *bt-cfg-sent* 2)))
              (when (= dcid +bt-cid-intr+) (setq *bt-intr-scid* 0 *bt-cfg-sent* (logand *bt-cfg-sent* 1)))
@@ -1300,7 +1296,7 @@
              (bt-acl-send-l2cap #x0001 8))))
         ((= code #x0A)                  ; Information Request
          (when (>= pay-len 6)
-           (let ((info-type (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8))))
+           (let ((info-type (logior (pa-read8 (+ pay-pa 4)) (ash (pa-read8 (+ pay-pa 5)) 8))))
              (declare (type u16 info-type))
              (if (= info-type #x0002)
                  (progn
@@ -1334,9 +1330,9 @@
   "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA and return ACL TX credit"
   (declare (type u32 data-pa data-len))
   (when (and (/= data-pa 0) (>= data-len 8))
-    (let* ((handle (logand (logior (gc-read8 data-pa) (ash (gc-read8 (+ data-pa 1)) 8)) #x0FFF))
-           (l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
-           (dcid (logior (gc-read8 (+ data-pa 6)) (ash (gc-read8 (+ data-pa 7)) 8)))
+    (let* ((handle (logand (logior (pa-read8 data-pa) (ash (pa-read8 (+ data-pa 1)) 8)) #x0FFF))
+           (l2cap-len (logior (pa-read8 (+ data-pa 4)) (ash (pa-read8 (+ data-pa 5)) 8)))
+           (dcid (logior (pa-read8 (+ data-pa 6)) (ash (pa-read8 (+ data-pa 7)) 8)))
            (avail (- data-len 8))
            (pay-len (if (< avail l2cap-len) avail l2cap-len)))
       (declare (type u32 l2cap-len avail pay-len) (type u16 handle dcid))
@@ -1386,7 +1382,7 @@
                (declare (type u32 ep-pa ep-len data-pa data-len))
                (if (or (= ep-pa 0) (= ep-len 0) (= data-pa 0))
                    +ios-einval+
-                   (let ((ep (gc-read8 ep-pa)))
+                   (let ((ep (pa-read8 ep-pa)))
                      (declare (type u8 ep))
                      (cond
                        ((= ep #x82)
@@ -1397,7 +1393,7 @@
                                 (let ((slot *bt-acl-pend-tail*))
                                   (declare (type u32 slot))
                                   (setf (aref *bt-acl-pend-req* slot) req-pa
-                                        (aref *bt-acl-pend-cmd* slot) (gc-read32 req-pa)
+                                        (aref *bt-acl-pend-cmd* slot) (pa-read32 req-pa)
                                         (aref *bt-acl-pend-pa* slot) data-pa
                                         (aref *bt-acl-pend-max* slot) data-len)
                                   (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
@@ -1422,7 +1418,7 @@
                            (let ((slot *bt-intr-pend-tail*))
                              (declare (type u32 slot))
                              (setf (aref *bt-intr-pend-req* slot) req-pa
-                                   (aref *bt-intr-pend-cmd* slot) (gc-read32 req-pa)
+                                   (aref *bt-intr-pend-cmd* slot) (pa-read32 req-pa)
                                    (aref *bt-intr-pend-pa* slot) out-pa
                                    (aref *bt-intr-pend-len* slot) out-len)
                              (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)

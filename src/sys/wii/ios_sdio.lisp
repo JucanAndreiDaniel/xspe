@@ -100,9 +100,9 @@
   (case ioctl
     (#x01                               ; IOCTL_SDIO_WRITEHCREG
      (if (and (/= in-pa 0) (>= in-len 20))
-         (let ((reg (gc-read32 in-pa))
-               (width (gc-read32 (+ in-pa 12)))
-               (val (gc-read32 (+ in-pa 16))))
+         (let ((reg (pa-read32 in-pa))
+               (width (pa-read32 (+ in-pa 12)))
+               (val (pa-read32 (+ in-pa 16))))
            (declare (type u32 reg width val))
            (if (and (or (= width 1) (= width 2) (= width 4))
                     (<= width 256)
@@ -114,8 +114,8 @@
          +ipc-einval+))
     (#x02                               ; IOCTL_SDIO_READHCREG
      (if (and (/= in-pa 0) (>= in-len 16) (/= out-pa 0) (>= out-len 4))
-         (let ((reg (gc-read32 in-pa))
-               (width (gc-read32 (+ in-pa 12))))
+         (let ((reg (pa-read32 in-pa))
+               (width (pa-read32 (+ in-pa 12))))
            (declare (type u32 reg width))
            (if (and (or (= width 1) (= width 2) (= width 4))
                     (<= width 256)
@@ -135,14 +135,14 @@
      (if (or (= in-pa 0) (< in-len 4))
          +ipc-einval+
          (progn
-           (setq *sdio-clk* (gc-read32 in-pa))
+           (setq *sdio-clk* (pa-read32 in-pa))
            +ipc-ok+)))
     (#x07                               ; IOCTL_SDIO_SENDCMD
      +sdio-no-card+)
     (#x08                               ; IOCTL_SDIO_SETBUSWIDTH (#x09 is READREG)
      (if (or (= in-pa 0) (< in-len 4))
          +ipc-einval+
-         (let ((bw (gc-read32 in-pa)))
+         (let ((bw (pa-read32 in-pa)))
            (declare (type u32 bw))
            (if (or (= bw 1) (= bw 4))
                (progn
@@ -279,16 +279,16 @@
         (#x00                           ; USBV0_GETDEVLIST
          (when (> out-cnt 0)
            (let* ((out0-off (* 8 in-cnt))
-                  (out0-pa (gc-read32 (+ vec-pa out0-off)))
-                  (out0-len (gc-read32 (+ vec-pa out0-off 4))))
+                  (out0-pa (pa-read32 (+ vec-pa out0-off)))
+                  (out0-len (pa-read32 (+ vec-pa out0-off 4))))
              (declare (type u32 out0-off out0-pa out0-len))
              (when (/= out0-pa 0)
                (cond ((>= out0-len 4) (gc-write32 out0-pa 0))
                      ((>= out0-len 1) (gc-write8 out0-pa 0))))))
          (when (> out-cnt 1)
            (let* ((out1-off (* 8 (+ in-cnt 1)))
-                  (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                  (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                  (out1-pa (pa-read32 (+ vec-pa out1-off)))
+                  (out1-len (pa-read32 (+ vec-pa out1-off 4))))
              (declare (type u32 out1-off out1-pa out1-len))
              (when (/= out1-pa 0)
                (cond ((>= out1-len 4) (gc-write32 out1-pa 0))
@@ -365,7 +365,7 @@
   (case cmd
     (#x00
      (cond ((and (/= in-pa 0) (>= in-len 1)) ; set LEDs
-            (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
+            (setq *kbd-leds* (logand (pa-read8 in-pa) #xFF))
             0)
            ;; The next message ([DOLPHIN] IOS/USB/USB_KBD.cpp IOCtl). A program asks again as soon as it is answered, so
            ;; the request stays open until there is one

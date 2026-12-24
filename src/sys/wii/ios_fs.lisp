@@ -67,12 +67,12 @@
 (defun ipc-vec-ptr (vec-pa idx)
   "physical pointer of IOS_Ioctlv vector IDX at VEC-PA"
   (declare (type u32 vec-pa idx))
-  (gc-read32 (+ vec-pa (* idx 8))))
+  (pa-read32 (+ vec-pa (* idx 8))))
 
 (defun ipc-vec-len (vec-pa idx)
   "byte length of IOS_Ioctlv vector IDX at VEC-PA"
   (declare (type u32 vec-pa idx))
-  (gc-read32 (+ vec-pa (* idx 8) 4)))
+  (pa-read32 (+ vec-pa (* idx 8) 4)))
 
 (defun ipc-write-reply (req-pa cmd res)
   "write the 3-word IOS IPC reply header at REQ-PA (cmd=8 IPC_REPLY, result=RES, prev-cmd=CMD)"
@@ -91,7 +91,7 @@
     (declare (type u32 n) (type u8 done))
     (dotimes (i 63)
       (if (= done 0)
-          (let ((b (gc-read8 (+ pa i))))
+          (let ((b (pa-read8 (+ pa i))))
             (declare (type u8 b))
             (if (= b 0)
                 (progn (setf (aref *nand-path-a* i) 0) (setq done 1))
@@ -110,7 +110,7 @@
     (declare (type u32 n) (type u8 done))
     (dotimes (i 63)
       (if (= done 0)
-          (let ((b (gc-read8 (+ pa i))))
+          (let ((b (pa-read8 (+ pa i))))
             (declare (type u8 b))
             (if (= b 0)
                 (progn (setf (aref *nand-path-b* i) 0) (setq done 1))
@@ -519,7 +519,7 @@
             (let ((base (+ (aref *nand-off* slot) pos)))
               (declare (type u32 base))
               (dotimes (i len)
-                (setf (aref *nand-pool* (+ base i)) (gc-read8 (+ buf-pa i))))
+                (setf (aref *nand-pool* (+ base i)) (pa-read8 (+ buf-pa i))))
               (when (> end (aref *nand-size* slot))
                 (setf (aref *nand-size* slot) end))
               len)))))
@@ -589,12 +589,12 @@
                           (aref *nand-off* slot) 0
                           (aref *nand-size* slot) 0
                           (aref *nand-cap* slot) 0
-                          (aref *nand-uid* slot) (gc-read32 in-pa)
-                          (aref *nand-gid* slot) (gc-read16 (+ in-pa 4))
-                          (aref *nand-owner-perm* slot) (gc-read8 (+ in-pa 70))
-                          (aref *nand-group-perm* slot) (gc-read8 (+ in-pa 71))
-                          (aref *nand-other-perm* slot) (gc-read8 (+ in-pa 72))
-                          (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
+                          (aref *nand-uid* slot) (pa-read32 in-pa)
+                          (aref *nand-gid* slot) (pa-read16 (+ in-pa 4))
+                          (aref *nand-owner-perm* slot) (pa-read8 (+ in-pa 70))
+                          (aref *nand-group-perm* slot) (pa-read8 (+ in-pa 71))
+                          (aref *nand-other-perm* slot) (pa-read8 (+ in-pa 72))
+                          (aref *nand-attr* slot) (pa-read8 (+ in-pa 73)))
                     0)))))))
 
 (defun ios-fs-ioctl (ioctl in-pa in-len out-pa out-len)
@@ -628,12 +628,12 @@
              (if (= slot #xFFFFFFFF)
                  +fs-enoent+
                  (progn
-                   (setf (aref *nand-uid* slot) (gc-read32 in-pa)
-                         (aref *nand-gid* slot) (gc-read16 (+ in-pa 4))
-                         (aref *nand-owner-perm* slot) (gc-read8 (+ in-pa 70))
-                         (aref *nand-group-perm* slot) (gc-read8 (+ in-pa 71))
-                         (aref *nand-other-perm* slot) (gc-read8 (+ in-pa 72))
-                         (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
+                   (setf (aref *nand-uid* slot) (pa-read32 in-pa)
+                         (aref *nand-gid* slot) (pa-read16 (+ in-pa 4))
+                         (aref *nand-owner-perm* slot) (pa-read8 (+ in-pa 70))
+                         (aref *nand-group-perm* slot) (pa-read8 (+ in-pa 71))
+                         (aref *nand-other-perm* slot) (pa-read8 (+ in-pa 72))
+                         (aref *nand-attr* slot) (pa-read8 (+ in-pa 73)))
                    0))))))
     ((= ioctl #x06)                     ; ISFS_GETATTR
      (if (or (= in-pa 0) (= out-pa 0) (< out-len 74))
@@ -739,7 +739,7 @@
                                (declare (type u32 max-pa max-len))
                                (if (or (= max-pa 0) (< max-len 4))
                                    +fs-einval+
-                                   (let ((max-cnt (gc-read32 max-pa))
+                                   (let ((max-cnt (pa-read32 max-pa))
                                          (buf-pa (ipc-vec-ptr vec-pa in-cnt))
                                          (buf-len (ipc-vec-len vec-pa in-cnt))
                                          (cnt-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))

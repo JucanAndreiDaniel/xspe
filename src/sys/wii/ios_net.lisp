@@ -167,7 +167,7 @@
                      (let ((n (if (< in0-len 256) in0-len 256)))
                        (declare (type u32 n))
                        (dotimes (i n)
-                         (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))
+                         (setf (aref *ncd-cfg* i) (pa-read8 (+ in0-pa i))))
                        (when (> out-cnt 0) (gc-write32 out0-pa 0))
                        +ipc-ok+)))))
           (#x05                         ; NCD_GET_LINK_STATUS (0 = offline)
@@ -259,8 +259,8 @@
          (progn
            (if (= ioctl #x15)
                (setq *kd-utc-diff*
-                     (wrap 64 (- (logior (ash (the u64 (gc-read32 in-pa)) 32) (gc-read32 (+ in-pa 4))) (utc-now))))
-               (setq *kd-rtc-counter* (gc-read32 in-pa)))
+                     (wrap 64 (- (logior (ash (the u64 (pa-read32 in-pa)) 32) (pa-read32 (+ in-pa 4))) (utc-now))))
+               (setq *kd-rtc-counter* (pa-read32 in-pa)))
            (when (/= out-len 0) (gc-write32 out-pa 0))
            +ipc-ok+)))
     (#x19                               ; KD_GET_TIME_ENABLED
@@ -316,9 +316,9 @@
      (if (or (= in-pa 0) (< in-len 12))
          +so-einval+
          (let ((fd (so-alloc-fd))
-               (domain (gc-read32 in-pa))
-               (stype (gc-read32 (+ in-pa 4)))
-               (proto (gc-read32 (+ in-pa 8))))
+               (domain (pa-read32 in-pa))
+               (stype (pa-read32 (+ in-pa 4)))
+               (proto (pa-read32 (+ in-pa 8))))
            (declare (type u32 fd domain stype proto))
            (if (= fd +so-emfile+)
                +so-emfile+
@@ -331,7 +331,7 @@
                        (aref *so-port* fd) 0)
                  fd)))))
     (#x03                               ; SO_CLOSE
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (setf (aref *so-used* fd) 0
@@ -343,20 +343,20 @@
               0)
              (t +so-ebadf+))))
     (#x02                               ; SO_BIND
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (when (>= in-len 12)
                 (setf (aref *so-port* fd)
-                      (logior (ash (gc-read8 (+ in-pa 10)) 8)
-                              (gc-read8 (+ in-pa 11)))))
+                      (logior (ash (pa-read8 (+ in-pa 10)) 8)
+                              (pa-read8 (+ in-pa 11)))))
               0)
              (t +so-ebadf+))))
     (#x04 +so-enetdown+)                ; SO_CONNECT (offline)
     (#x05                               ; SO_FCNTL
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 in-pa) +so-ebadf+))
-           (cmd (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 4)) 0))
-           (arg (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 8)) 0)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 12)) (pa-read32 in-pa) +so-ebadf+))
+           (cmd (if (and (/= in-pa 0) (>= in-len 12)) (pa-read32 (+ in-pa 4)) 0))
+           (arg (if (and (/= in-pa 0) (>= in-len 12)) (pa-read32 (+ in-pa 8)) 0)))
        (declare (type u32 fd cmd arg))
        (cond ((so-valid-fd-p fd)
               (cond ((= cmd +so-f-getfl+)
@@ -367,20 +367,20 @@
                     (t 0)))
              (t +so-ebadf+))))
     (#x0A                               ; SO_LISTEN
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (if (so-valid-fd-p fd) 0 +so-ebadf+)))
     (#x0B 0)                            ; SO_POLL (no descriptors ready offline)
     (#x0D                               ; SO_SHUTDOWN
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (if (so-valid-fd-p fd) 0 +so-ebadf+)))
     (#x06                               ; SO_GETPEERNAME (offline, not connected)
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (if (so-valid-fd-p fd) +so-enotconn+ +so-ebadf+)))
     (#x07                               ; SO_GETSOCKNAME
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (when (and (/= out-pa 0) (> out-len 0))
@@ -396,7 +396,7 @@
               0)
              (t +so-ebadf+))))
     ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
-     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (pa-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (when (and (/= out-pa 0) (> out-len 0))
@@ -413,8 +413,8 @@
      0)
     (#x12                               ; SO_SETRESOLVER
      (when (and (/= in-pa 0) (>= in-len 8))
-       (setq *so-dns1* (gc-read32 in-pa)
-             *so-dns2* (gc-read32 (+ in-pa 4))))
+       (setq *so-dns1* (pa-read32 in-pa)
+             *so-dns2* (pa-read32 (+ in-pa 4))))
      0)
     (t +so-enetdown+)))
 
@@ -457,7 +457,7 @@
   "read 32-bit word from in0 when present and >= 4 bytes, else 0"
   (declare (type u32 in0-pa in0-len))
   (if (and (/= in0-pa 0) (>= in0-len 4))
-      (gc-read32 in0-pa)
+      (pa-read32 in0-pa)
       0))
 
 (defun ios-ssl-ioctlv (ioctl in-cnt out-cnt vec-pa)
@@ -545,7 +545,7 @@
      +ipc-ok+)
     (#x1005                             ; WD_SetConfig
      (when (and (/= in-pa 0) (>= in-len 4))
-       (let ((cfg (gc-read32 in-pa)))
+       (let ((cfg (pa-read32 in-pa)))
          (declare (type u32 cfg))
          (setq *wd-mode* cfg)
          (let ((ch (logand cfg #xFFFF)))

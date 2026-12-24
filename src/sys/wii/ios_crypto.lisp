@@ -60,7 +60,7 @@
 (defun hw-dma-read8 (pa)
   "read 1 byte from DMA-accessible physical address PA"
   (declare (type u32 pa))
-  (gc-read8 pa))
+  (pa-read8 pa))
 
 (defun hw-dma-write8 (pa val)
   "write 1 byte VAL to DMA-accessible physical address PA"
@@ -124,8 +124,8 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
               (and (> src-len 0) (or (= src-pa 0) (= dst-pa 0) (< dst-len src-len))))
       (return-from ios-aes-ioctlv +ios-einval+))
     (dotimes (i 16)
-      (setf (aref *ios-aes-key* i) (gc-read8 (wrap 32 (+ key-pa i)))
-            (aref *ios-aes-iv* i) (gc-read8 (wrap 32 (+ iv-pa i)))))
+      (setf (aref *ios-aes-key* i) (pa-read8 (wrap 32 (+ key-pa i)))
+            (aref *ios-aes-iv* i) (pa-read8 (wrap 32 (+ iv-pa i)))))
     (ios-aes-run (if (= ioctl +aes-ioctlv-encrypt+) 1 0) src-pa dst-pa src-len)
     ;; Write back the updated chaining IV (final ciphertext block) into out1
     (dotimes (i 16)
@@ -138,9 +138,9 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
   "load 5-word big-endian SHA-1 state from guest CTX-PA into *IOS-SHA-H*, returning 64-bit bit_count"
   (declare (type u32 ctx-pa))
   (dotimes (i 5)
-    (setf (aref *ios-sha-h* i) (gc-read32 (+ ctx-pa (* i 4)))))
-  (logior (ash (the u64 (gc-read32 (+ ctx-pa 20))) 32)
-          (the u64 (gc-read32 (+ ctx-pa 24)))))
+    (setf (aref *ios-sha-h* i) (pa-read32 (+ ctx-pa (* i 4)))))
+  (logior (ash (the u64 (pa-read32 (+ ctx-pa 20))) 32)
+          (the u64 (pa-read32 (+ ctx-pa 24)))))
 
 (defun ios-sha-store-ctx (ctx-pa bits)
   "store *IOS-SHA-H* and 64-bit bit_count BITS into 28-byte big-endian guest context at CTX-PA"
