@@ -1,6 +1,5 @@
 ;;;; mem.lisp - TKG4 Z80 64 KiB memory map, i8255A PPI, controls, DIPs and latches.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.dkong)
 
@@ -9,64 +8,27 @@
   (setq *in-p1* p1 *in-p2* p2 *in-sys* sys *in-dip* dip)
   nil)
 
-(defun dk-peek8 (a)
-  (declare (type u16 a))
-  (cond
-    ((< a #x4000) (if (> *zrom-size* 0) (mem-read 8 (+ +zrom+ (mod a *zrom-size*))) 0))
-    ((and (>= a #x6000) (< a #x7000)) (mem-read 8 (+ +wram+ (- a #x6000))))
-    ((and (>= a #x7000) (< a #x7400)) (mem-read 8 (+ +oam+ (logand a #x3FF))))
-    ((and (>= a #x7400) (< a #x7800)) (mem-read 8 (+ +vram+ (logand a #x3FF))))
-    ((and (>= a #x7800) (< a #x7804)) (ppi-read (logand a 3)))
-    ((= a #x7C00) *in-p1*)
-    ((= a #x7C80) *in-p2*)
-    ((= a #x7D00) *in-sys*)
-    ((= a #x7D80) *in-dip*)
-    (t #xFF)))
+;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
-;;; ---- Z80 Bus Callbacks (redefining src/isa/z80/bus.lisp) ---------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (dk-peek8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((and (>= z #x6000) (< z #x7000)) (mem-write 8 (+ +wram+ (- z #x6000)) v))
-      ((and (>= z #x7000) (< z #x7400)) (mem-write 8 (+ +oam+ (logand z #x3FF)) v))
-      ((and (>= z #x7400) (< z #x7800)) (mem-write 8 (+ +vram+ (logand z #x3FF)) v))
-      ((and (>= z #x7800) (< z #x7804))
-       (ppi-write (logand z 3) v)
-       (when (= (logand z 3) 0) (dk-sound-latch v)))
-      ((= z #x7C00) (dk-sound-latch v))
-      ((and (>= z #x7D00) (<= z #x7D07))
-       (dk-discrete-trigger (if (/= (logand v 1) 0) (ash 1 (logand z 7)) 0))
-       (when (= z #x7D05) (setf (mcs48-t0 *mcu*) (logand v 1))))
-      ((= z #x7D82) (setq *flip-screen* (logand v 1)))
-      ((= z #x7D84) (setq *nmi-en* (logand v 1)))
-      ((or (= z #x7D85) (= z #x7D86) (= z #x7D87))
-       (setq *pal-bank* (logand v 3)))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port) (ignore port))
-  #xFF)
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v) (ignore port v))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (and (> *zrom-size* 0) (< (logand addr #xFFFF) #x4000)))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #x3FFF)))
-    (declare (type u16 a))
-    (if (> *zrom-size* 0)
-        (mem-read 8 (+ +zrom+ (mod a *zrom-size*)))
-        #xFF)))
+(defbusmap dk (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8)) :for ((isa.z80::z80-bus))
+               :rom-p isa.z80::z80-rec-code-p)
+  (rom    #x0000 #x4000 :rom +zrom+ :wraps *zrom-size* :when (> *zrom-size* 0))
+  (no-rom #x0000 #x4000 :read 0 :quiet t)
+  (wram   #x6000 #x1000 :ram +wram+)
+  (oam    #x7000 #x0400 :ram +oam+)
+  (vram   #x7400 #x0400 :ram +vram+)
+  ;; a write to port A is the sound latch too
+  (ppi-a  #x7800 1 :write (ppi-write 0 v) :after-write (dk-sound-latch v))
+  (ppi    #x7800 4 :read (ppi-read off) :write (ppi-write off v) :quiet t)
+  (p1     #x7C00 1 :value *in-p1* :access :ro)
+  (sound  #x7C00 1 :write (dk-sound-latch v))
+  (p2     #x7C80 1 :value *in-p2* :access :ro)
+  (sys    #x7D00 1 :value *in-sys* :access :ro)
+  (dip    #x7D80 1 :value *in-dip* :access :ro)
+  ;; eight trigger lines, one address each; the sixth is the sound CPU's T0 pin too
+  (t0     #x7D05 1 :write (dk-discrete-trigger (ash (logand v 1) 5))
+          :after-write (setf (mcs48-t0 *mcu*) (logand v 1)))
+  (discrete #x7D00 8 :write (dk-discrete-trigger (ash (logand v 1) off)))
+  (flip   #x7D82 1 :value *flip-screen* :store-mask 1 :access :wo)
+  (nmi-en #x7D84 1 :value *nmi-en* :store-mask 1 :access :wo)
+  (palette #x7D85 3 :value *pal-bank* :store-mask 3 :access :wo))

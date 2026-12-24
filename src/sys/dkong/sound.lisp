@@ -37,33 +37,17 @@
                   (setq *mcu-accum* 0))))))))
   nil)
 
-;;; ---- MCS-48 Harvard Bus Callbacks (redefining src/isa/mcs48/bus.lisp) ---------------------------
+;;; ---- MCS-48 Harvard bus (src/isa/mcs48/bus.lisp): three spaces ----------------------------------
 
-(defun isa.mcs48::mcs48-rom-read8 (a)
-  (declare (type u32 a))
-  (if (> *srom-size* 0)
-      (mem-read 8 (+ +srom+ (mod (logand a #xFFF) *srom-size*)))
-      0))
+(defbusmap isa.mcs48::mcs48-rom (:bits 12 :sizes (8) :access :ro :open 0)
+  (rom #x000 #x1000 :rom +srom+ :wraps *srom-size* :when (> *srom-size* 0)))
 
-(defun isa.mcs48::mcs48-xram-read8 (a)
-  (declare (type u32 a) (ignore a))
-  *sound-latch*)
+;; every external address is the sound command latch
+(defbusmap isa.mcs48::mcs48-xram (:bits 8 :sizes (8) :open #xFF)
+  (latch #x00 #x100 :value *sound-latch* :access :ro))
 
-(defun isa.mcs48::mcs48-xram-write8 (a v)
-  (declare (type u32 a) (type u8 v) (ignore a v))
-  nil)
-
-(defun isa.mcs48::mcs48-io-read8 (port)
-  (declare (type u8 port))
-  (case port
-    (0 *sound-latch*)
-    (1 *dac-out*)
-    (2 (mcs48-p2 *mcu*))
-    (t #xFF)))
-
-(defun isa.mcs48::mcs48-io-write8 (port v)
-  (declare (type u8 port) (type u8 v))
-  (when (= port 1)
-    ;; Port 1 drives the 8-bit R-2R audio DAC
-    (setq *dac-out* v))
-  nil)
+;; port 1 drives the 8-bit R-2R audio DAC
+(defbusmap isa.mcs48::mcs48-io (:bits 8 :sizes (8) :open #xFF)
+  (latch 0 1 :value *sound-latch* :access :ro)
+  (dac   1 1 :value *dac-out*)
+  (p2    2 1 :read (mcs48-p2 *mcu*)))
