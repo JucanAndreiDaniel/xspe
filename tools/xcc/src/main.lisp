@@ -333,7 +333,12 @@
   (defparameter *taken*
     '("-O" "-O0" "-O1" "-O2" "-O3" "-Os" "-ffp-contract=off" "-fPIC" "-fpic" "-fPIE" "-fpie" "-fno-PIC"
       "-fno-pic" "-fno-PIE" "-fno-pie" "-fno-strict-aliasing" "-fno-common" "-no-pie" "-pipe"
-      "-fwrapv" "-fno-strict-overflow"))
+      "-fwrapv" "-fno-strict-overflow"
+      ;; GCC's own optimiser passes, on or off: no correct program computes another result for them
+      "-fno-inline" "-fno-inline-functions" "-fno-early-inlining" "-fno-tree-dse" "-fno-tree-loop-distribute-patterns"
+      "-fno-tracer" "-fno-ipa-ra" "-funroll-loops" "-funroll-all-loops" "-fno-trapping-math"
+      ;; what GCC lets a program break with a warning, xcc still refuses by name: an accepted one is the same
+      "-fpermissive"))
   ;; main.c's cc_refused: flag, prefix, why
   (defparameter *refused*
     '(("-S" 0 "assembly text: xcc makes C bitcode, and writes no assembly")
