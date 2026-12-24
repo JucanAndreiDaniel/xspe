@@ -1463,6 +1463,7 @@ foreach(area
         sys/ps4
         sys/ps5
         os/orbis
+        os/hurd
         os/unix
         os/dragonfly
         os/dos
