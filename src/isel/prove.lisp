@@ -429,7 +429,7 @@
           (when hit
             (incf *prove-mul-hits*)
             (return-from bv-mul (if exact (bv-sext hit n) hit)))
-          (let* ((w (if exact full n))
+          (let* ((exact (<= (max (length ta) (length tb)) n)) (w (if exact full n)) ; whole factors: one exact product
                  (raw (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
                  ;; Exact product of wa-bit and wb-bit signed operands is +2^(w-2) iff both are min-neg,
                  ;; else strictly within [-2^(w-2)+2^(min-1), +2^(w-2)-2^(min-1)].

@@ -1,0 +1,7 @@
+exact, then modulo 2^32: 1 product, 1 hit, low 32 bits the same T
+  the real product is allowed: T
+  another factor: 2 products
+modulo 2^32, then exact: 1 product, 1 hit, low 32 bits the same T
+  the real product is allowed: T
+  another factor: 2 products
+[exit 0]
