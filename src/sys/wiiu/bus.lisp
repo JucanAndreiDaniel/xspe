@@ -86,6 +86,7 @@
 (defbusmap wiiu (:sizes (8 16 32) :order :be :aligned t
                  ;; where a physical address's memory lies: the picture and Cafe OS ask
                  :flat (ram-backing-addr #xFFFFFFFF)
+                 :for ((isa.ppc::ppc-bus :sizes (8 16 32 64) :width 32 :translate ((translate-ea a 0))))
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
   (mem1-phys   #x00000000 #x02000000 :ram +mem1-base+)
@@ -111,44 +112,7 @@
     (declare (type u32 ba))
     (if (/= ba #xFFFFFFFF) (mem-read 32 ba) (wiiu-read32 (translate-ea ea 0)))))
 
-;;; ---- XSPE_PPC_BUS hooks (redefine ISA.PPC:PPC-BUS-*) ---------------------------------------
-
-(defun ppc-bus-read8 (ea)
-  (declare (type u32 ea))
-  (wiiu-read8 (translate-ea ea 0)))
-
-(defun ppc-bus-read16 (ea)
-  (declare (type u32 ea))
-  (wiiu-read16 (translate-ea ea 0)))
-
-(defun ppc-bus-read32 (ea)
-  (declare (type u32 ea))
-  (wiiu-read32 (translate-ea ea 0)))
-
-(defun ppc-bus-read64 (ea)
-  (declare (type u32 ea))
-  (let ((hi (wiiu-read32 (translate-ea ea 0)))
-        (lo (wiiu-read32 (translate-ea (wrap 32 (+ ea 4)) 0))))
-    (declare (type u32 hi lo))
-    (logior (ash hi 32) lo)))
-
-(defun ppc-bus-write8 (ea v)
-  (declare (type u32 ea) (type u8 v))
-  (wiiu-write8 (translate-ea ea 0) v))
-
-(defun ppc-bus-write16 (ea v)
-  (declare (type u32 ea) (type u16 v))
-  (wiiu-write16 (translate-ea ea 0) v))
-
-(defun ppc-bus-write32 (ea v)
-  (declare (type u32 ea v))
-  (wiiu-write32 (translate-ea ea 0) v))
-
-(defun ppc-bus-write64 (ea v)
-  (declare (type u32 ea) (type u64 v))
-  (wiiu-write32 (translate-ea ea 0) (ldb (byte 32 32) v))
-  (wiiu-write32 (translate-ea (wrap 32 (+ ea 4)) 0) (ldb (byte 32 0) v))
-  nil)
+;;; ---- the fetch; the CPU's other accesses are the map's :for ---------------------------------------
 
 (defun ppc-bus-fetch32 (ea)
   (declare (type u32 ea))
