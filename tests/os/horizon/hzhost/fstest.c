@@ -56,6 +56,10 @@ static int64_t stat_of(const char *name) { return CTIL_N(host_fs_stat)(NAME, put
 
 static int32_t entry(const char *dir, uint32_t i) { return CTIL_N(host_fs_dirent)(NAME, put(NAME, dir), i, BACK, 32); }
 
+/* addresses kept in data: the program moved itself there (start.c) */
+static void (*volatile stored)(void) = CTIL_N(main);
+static const char *volatile words[2] = { "one", "two" };
+
 void CTIL_N(main)(void)
 {
 	int32_t h;
@@ -122,6 +126,8 @@ void CTIL_N(main)(void)
 		CTIL_N(host_sleep_usec)(2000);
 		CHECK(CTIL_N(host_real_usec)() >= a + 2000);
 	}
+
+	CHECK(stored == CTIL_N(main) && !strcmp(words[1], "two"));
 
 	n = put(DATA, "fstest: all checks passed\n");
 	CTIL_N(host_write_bytes)(DATA, n);

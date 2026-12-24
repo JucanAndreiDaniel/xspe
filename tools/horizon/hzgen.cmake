@@ -37,7 +37,7 @@ endfunction()
 # link, so the link is Linux's, of which nothing else is taken
 function(xspe_horizon_flags cflags ldflags top lld)
     set(${cflags} --target=aarch64-none-elf -march=armv8-a -mtune=cortex-a57 -U__STDC_HOSTED__ -D__STDC_HOSTED__=0
-        -Wno-builtin-macro-redefined -nostdlibinc -fPIE -fvisibility=hidden -fno-stack-protector
+        -Wno-builtin-macro-redefined -nostdlibinc -fPIE -fvisibility=hidden -fdirect-access-external-data -fno-stack-protector
         -fno-asynchronous-unwind-tables -fno-unwind-tables -ftls-model=local-exec -mno-outline-atomics
         -fno-math-errno -O2 -g0 -Wall -Wextra PARENT_SCOPE)
     set(${ldflags} --target=aarch64-unknown-linux-gnu -nostdlib --ld-path=${lld} -pie

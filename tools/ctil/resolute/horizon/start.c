@@ -65,8 +65,10 @@ __attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_stack[HZ_STA
 /* this thread's block: AArch64's variant 1, the thread pointer 16 bytes before the first variable */
 static _Alignas(64) uint8_t tls_block[0x4000];
 
+/* (reached without the GOT: -fdirect-access-external-data, xspe_horizon_flags. The GOT holds nothing until the loop
+ * below has run, and a linker need not take each read of it away) */
 extern const uint8_t __rela_start[], __rela_end[], __tdata_start[], __tdata_end[];
-extern const uint8_t __tbss_size[]; /* the symbol's address is the size */
+extern const uint32_t __tbss_bytes; /* .tbss's size */
 
 struct rela {
 	uint64_t offset, info;
@@ -84,7 +86,7 @@ __attribute__((used, visibility("hidden"))) int hz_start(const void *config, uin
 	__asm__ __volatile__("" : : : "memory"); /* from here on the addresses in data are right */
 	tdata = (size_t)(__tdata_end - __tdata_start);
 	/* (more than the block: hz_main says so and ends, for nothing here can speak) */
-	if (16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_size <= sizeof tls_block)
+	if (16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_bytes <= sizeof tls_block)
 		memcpy(tls_block + 16, __tdata_start, tdata);
 	else
 		base = NULL;

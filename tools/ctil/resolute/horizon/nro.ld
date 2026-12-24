@@ -49,6 +49,9 @@ SECTIONS
 		LONG(0)
 		LONG(0)
 		LONG(0)
+		/* .tbss's size, for start.c: a word of its own, for a symbol that is a size has no address */
+		__tbss_bytes = .;
+		LONG(SIZEOF(.tbss))
 	} :rodata
 	.dynsym : { *(.dynsym) } :rodata
 	.dynstr : { *(.dynstr) } :rodata
@@ -65,8 +68,7 @@ SECTIONS
 	.data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) } :data
 	.tdata : ALIGN(16) { __tdata_start = .; *(.tdata .tdata.*) __tdata_end = .; } :data :tls
 	.tbss : ALIGN(16) { *(.tbss .tbss.* .tcommon) } :data :tls
-	__tbss_size = SIZEOF(.tbss);
-	.init_array : {
+		.init_array : {
 		__init_array_start = .;
 		KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
 		KEEP(*(.init_array))
