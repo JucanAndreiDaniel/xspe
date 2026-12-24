@@ -348,50 +348,108 @@
     (dotimes (i bytes) (save-put (+ a i) #xFF)))
   nil)
 
-(defun save-byte (v)
-  "the byte V of a command after its first -> the chip's answer"
+;; a byte of an address, the most significant first; after the last one (HIGH: the half a one-byte address's chip reads
+;; or writes) the chip is asked whether it reaches there
+(defun save-address (v)
   (declare (type u8 v))
-  (let* ((c *save-cmd*) (flash (> *save-chip* #x20000)) (tiny (= *save-chip* #x200)) (pos *save-pos*)
-         (abytes (cond (tiny 1) ((> *save-chip* #x10000) 3) (t 2)))
-         (read (or (= c #x03) (and (= c #x0B) (or flash tiny))))
-         (write (or (= c #x02) (and (= c #x0A) (or flash tiny))))
-         (erase (and flash (or (= c #xDB) (= c #xD8)))))
-    (declare (type u8 c abytes) (type u32 pos))
-    (cond ((= c #x05) (if tiny (logior *save-status* #xF0) *save-status*))
-          ((and (= c #x01) (not flash))
-           (when (and (= pos 1) (logbitp 1 *save-status*))
-             (setq *save-status* (logior (logand *save-status* 3) (logand v #x0C))))
-           0)
-          ((not (or read write erase)) #xFF)
-          ((<= pos abytes)
-           (setq *save-addr* (logior (wrap 32 (ash *save-addr* 8)) v))
-           (when (= pos abytes)
-             (when (and tiny (>= c #x0A)) (setq *save-addr* (+ *save-addr* #x100)))
-             (save-past-end *save-addr*)
-             (when erase (save-erase *save-addr* (if (= c #xDB) #x100 #x10000))))
-           0)
-          (erase 0)
-          ;; a flash's fast read: a byte before the first
-          ((and flash (= c #x0B) (= pos 4)) 0)
-          (read (let ((a *save-addr*))
-                  (declare (type u32 a))
-                  (setq *save-addr* (wrap 32 (+ a 1)))
-                  (mem-read 8 (save-at a))))
-          ;; a write: the next address is in the same page
-          (t (let ((a *save-addr*) (in (- (save-page) 1)))
-               (declare (type u32 a in))
-               (setq *save-addr* (logior (logand a (lognot in)) (logand (+ a 1) in)))
-               (save-put a (if (and flash (= c #x02)) (logand v (mem-read 8 (save-at a))) v))
-               0)))))
+  (setq *save-addr* (logior (wrap 32 (ash *save-addr* 8)) v))
+  0)
+
+(defun save-address-end (v high)
+  (declare (type u8 v) (type u32 high))
+  (save-address v)
+  (unless (= high 0) (setq *save-addr* (+ *save-addr* high)))
+  (save-past-end *save-addr*)
+  0)
+
+(defmacro save-flash-p () '(> *save-chip* #x20000))
+(defmacro save-tiny-p () '(= *save-chip* #x200))
+(defmacro save-address-bytes () '(cond ((save-tiny-p) 1) ((> *save-chip* #x10000) 3) (t 2)))
+
+(defun save-read-next ()
+  "a read goes on into the next page"
+  (let ((a *save-addr*))
+    (declare (type u32 a))
+    (setq *save-addr* (wrap 32 (+ a 1)))
+    (mem-read 8 (save-at a))))
+
+(defun save-write-next (v)
+  "a write's byte: the next address is in the same page"
+  (declare (type u8 v))
+  (let ((a *save-addr*) (in (- (save-page) 1)))
+    (declare (type u32 a in))
+    (setq *save-addr* (logior (logand a (lognot in)) (logand (+ a 1) in)))
+    (save-put a v)
+    0))
+
+;; the chip's commands: the byte that says which, then what is answered to each byte that follows. One that only reads or
+;; writes where the chip is a flash, or has one address byte, is unknown to another; an unknown one reads FFh.
+(defmacro save-write-over ()
+  "a write ends, and with it the write enable"
+  '(setq *save-status* (logand *save-status* #xFD)))
+
+(defcommands save-chip
+  :width 8 :step *save-pos* :word *save-cmd* :item v :answers u8
+  :unknown ((when (= *save-pos* 1) (setq *save-addr* 0)) #xFF)
+  :doc "the card's save chip")
+
+(definsn save-chip write-disable "00000100"
+  (setq *save-status* (logand *save-status* #xFD)) 0)
+(definsn save-chip write-enable "00000110"
+  (setq *save-status* (logior *save-status* 2)) 0)
+(definsn save-chip status-read "00000101"
+  (:then (:times t (if (save-tiny-p) (logior *save-status* #xF0) *save-status*)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip status-write "00000001" (:when (not (save-flash-p)))
+  (:then ((when (logbitp 1 *save-status*)
+            (setq *save-status* (logior (logand *save-status* 3) (logand v #x0C))))
+          0)
+         (:times t 0)
+         (:end (when (> i 0) (save-write-over))))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip read "00000011"
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v 0))
+         (:times t (save-read-next)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip read-high "00001011" (:when (or (save-flash-p) (save-tiny-p)))
+  (:doc "a one-byte address's upper half, a flash's fast read: a byte before the first")
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v (if (save-tiny-p) #x100 0)))
+         (:times (if (save-flash-p) 1 0) 0)
+         (:times t (save-read-next)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip program "00000010" (:doc "an EEPROM's write; a flash's program, which clears bits only")
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v 0))
+         (:times t (save-write-next (if (save-flash-p) (logand v (mem-read 8 (save-at *save-addr*))) v)))
+         (:end (save-write-over)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip write-high "00001010" (:when (or (save-flash-p) (save-tiny-p)))
+  (:doc "a one-byte address's upper half, a flash's write")
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v (if (save-tiny-p) #x100 0)))
+         (:times t (save-write-next v))
+         (:end (save-write-over)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip page-erase "11011011" (:when (save-flash-p))
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v 0) (save-erase *save-addr* #x100) 0)
+         (:times t 0)
+         (:end (save-write-over)))
+  (setq *save-addr* 0) #xFF)
+(definsn save-chip sector-erase "11011000" (:when (save-flash-p))
+  (:then (:times (- (save-address-bytes) 1) (save-address v))
+         ((save-address-end v 0) (save-erase *save-addr* #x10000) 0)
+         (:times t 0)
+         (:end (save-write-over)))
+  (setq *save-addr* 0) #xFF)
+(define-commands save-chip :take save-command :release save-command-end)
 
 (defun save-release ()
-  "the chip select goes up: a write that was under way ends, and with it the write enable"
-  (when (or (and (> *save-pos* 0)
-                 (or (= *save-cmd* #x02) (= *save-cmd* #x0A) (= *save-cmd* #xDB) (= *save-cmd* #xD8)))
-            ;; an EEPROM's status write, once its byte is in
-            (and (= *save-cmd* #x01) (> *save-pos* 1) (<= *save-chip* #x20000)))
-    (setq *save-status* (logand *save-status* #xFD)))
-  (setq *save-pos* 0 *save-cmd* 0)
+  "the chip select goes up: the command ends, and what it does then is done"
+  (save-command-end)
+  (setq *save-cmd* 0)
   nil)
 
 (defun save-exchange (v)
@@ -401,11 +459,7 @@
   (when (and (= *save-pos* 0)
              (or (= *save-chip* 0) (and (= *save-sure* 0) (= *save-wrote* 0) (/= (save-named) 0))))
     (save-chip-pick))
-  (cond ((/= *save-pos* 0)
-         (let ((r (save-byte v))) (declare (type u8 r)) (setq *save-pos* (+ *save-pos* 1)) r))
-        ((= v #x04) (setq *save-status* (logand *save-status* #xFD)) 0)
-        ((= v #x06) (setq *save-status* (logior *save-status* 2)) 0)
-        (t (setq *save-cmd* v *save-addr* 0 *save-pos* 1) #xFF)))
+  (save-command v))
 
 ;;; ---- its bus ---------------------------------------------------------------------------------------------
 

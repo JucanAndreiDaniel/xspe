@@ -19,7 +19,9 @@
 ;;;; an EEPROM's block protect bits, each value: the status, the bytes below
 ;;;; and at the protected part (at 3, its first and last) and whether the save
 ;;;; changed; the status after a status write with no write enable, and after
-;;;; one with no byte (the enable stays). Last an empty slot.
+;;;; one with no byte (the enable stays). Then the codes that only a flash knows, on both kinds: the status after the
+;;;; release keeps bit 1 on an EEPROM (inferred: a chip ignores an instruction that it does not know; no datasheet
+;;;; was read) and not on a flash. Last an empty slot.
 
 (in-package :sys.nds)
 
@@ -124,6 +126,21 @@
   (host-newline)
   nil)
 
+(defun t-not-known (size code)
+  "a chip of SIZE bytes: writes on, the code CODE and a byte, and the status after the chip select's release"
+  (declare (type u32 size) (type u8 code))
+  (setq *opt-save-size* size)
+  (save-reset)
+  (t-byte #x06 0)
+  (t-byte code 1) (t-byte 0 0)
+  (host-write-udec size)
+  (host-write-string " after")
+  (t-show code)
+  (host-write-string ":")
+  (t-status)
+  (host-newline)
+  nil)
+
 (define-entry main "main" ()
   (setq *fmt-verbose* 0)
   (board-power-on)
@@ -182,6 +199,13 @@
   (t-byte #x06 0) (t-byte #x01 0)
   (t-status)
   (host-newline)
+  ;; 0Ah, DBh, D8h: an EEPROM does not know them and keeps its write enable, a flash writes or erases and drops it
+  (t-not-known 8192 #x0A)
+  (t-not-known 8192 #xDB)
+  (t-not-known 8192 #xD8)
+  (t-not-known 262144 #x0A)
+  (t-not-known 262144 #xDB)
+  (t-not-known 262144 #xD8)
   (setq *card-size* 0)
   (save-reset)
   (host-write-string "no card:")
