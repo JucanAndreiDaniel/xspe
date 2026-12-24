@@ -463,8 +463,20 @@
   (:wave *opnb-ab-acc* (if (logbitp 1 *opnb-ab-pan*) *opnb-ab-vol* 0) (if (logbitp 0 *opnb-ab-pan*) *opnb-ab-vol* 0)
          :shift -10))
 
-;; one FM sample a step (~55555 Hz at 8 MHz)
+;; one FM sample a step (~55555 Hz at 8 MHz). The FM's and both ADPCMs' sum is held within 16 bits, and the SSG goes
+;; out beside it ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191)
+(defun ym2610-step ()
+  "one sample"
+  (let ((l 0) (r 0))
+    (declare (type s32 l r))
+    (voices-sound (opnb-clocks opnb-channel opnb-aa-clock opnb-adpcma opnb-adpcmb) l r)
+    (setq l (max -32768 (min 32767 l)) r (max -32768 (min 32767 r)))
+    (voices-sound (opnb-ssg-clock opnb-ssg) l r)
+    (setq *opnb-out-l* l *opnb-out-r* r))
+  nil)
+
+(defun ym2610-sample-l () *opnb-out-l*)
+(defun ym2610-sample-r () *opnb-out-r*)
+
 (defsoundchip ym2610 :divider 144 :reset (ym2610-reset) :step (ym2610-step)
-  :out ((ym2610-sample-l) (ym2610-sample-r))
-  :voices (opnb-clocks opnb-channel opnb-ssg-clock opnb-ssg opnb-aa-clock opnb-adpcma opnb-adpcmb)
-  :latch (*opnb-out-l* *opnb-out-r*))
+  :out ((ym2610-sample-l) (ym2610-sample-r)))

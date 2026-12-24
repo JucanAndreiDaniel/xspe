@@ -31,6 +31,32 @@
               (low (setq n (+ n 1) low nil)))))
     n))
 
+(defun peaks ()
+  "the highest and the lowest left level in 3000 samples, FM at full volume on its four channels and ADPCM-A on its six"
+  (let ((hi 0) (lo 0))
+    (dotimes (i 3000)
+      (ym2610-step)
+      (setq hi (max hi (ym2610-sample-l)) lo (min lo (ym2610-sample-l))))
+    (values hi lo)))
+
+(defun full-volume ()
+  (ym2610-reset)
+  (dolist (bank '(0 1))
+    (dotimes (c 2)
+      (let ((ch (+ c 1)))
+        (dotimes (s 4)
+          (let ((w (if (= bank 0) #'wr-a #'wr-b)))
+            (funcall w (+ #x30 (* 4 s) ch) 1) (funcall w (+ #x40 (* 4 s) ch) 0) (funcall w (+ #x50 (* 4 s) ch) #x1F)
+            (funcall w (+ #x60 (* 4 s) ch) 0) (funcall w (+ #x70 (* 4 s) ch) 0) (funcall w (+ #x80 (* 4 s) ch) #x0F)))
+        (let ((w (if (= bank 0) #'wr-a #'wr-b)))
+          (funcall w (+ #xA4 ch) #x22) (funcall w (+ #xA0 ch) #x6A) (funcall w (+ #xB0 ch) #x07)
+          (funcall w (+ #xB4 ch) #xC0)))))
+  (wr-a #x28 #xF1) (wr-a #x28 #xF2) (wr-a #x28 #xF5) (wr-a #x28 #xF6)
+  (wr-b #x01 #x3F)
+  (dotimes (ch 6) (wr-b (+ 8 ch) #xDF) (wr-b (+ #x20 ch) #xFF))
+  (wr-b #x00 #x3F)
+  nil)
+
 (defun fm-pitch (name hi lo want)
   (ym2610-reset)
   (wr-a #x31 #x01) (wr-a #x41 0) (wr-a #x45 #x7F) (wr-a #x49 #x7F) (wr-a #x4D #x7F) ; one operator alone, MUL 1
@@ -133,6 +159,18 @@
   (chk "ksr-rate" (dev.audio.ym2610::opnb-rate 8 16) 16)
   (chk "ksr-rate-0" (dev.audio.ym2610::opnb-rate 0 16) 0)
   (chk "ksr-release" (dev.audio.ym2610::opnb-release 7 0) 7)
+
+  ;; 7. the FM and ADPCM sum is held within 16 bits ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191), and the SSG
+  ;;    goes out beside it
+  (full-volume)
+  (multiple-value-bind (hi lo) (peaks)
+    (chk "clamp-hi" hi 32767)
+    (chk "clamp-lo" lo -32768))
+  (full-volume)
+  (wr-a 7 #x3F) (wr-a 8 15) (wr-a 9 15) (wr-a 10 15)    ; the three SSG channels held at their level
+  (multiple-value-bind (hi lo) (peaks)
+    (declare (ignore lo))
+    (chk "clamp-then-ssg" hi 36862))                    ; 32767 and the SSG's 4095
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))

@@ -8,4 +8,6 @@
   (:clock +master-hz+)
   (:chips (opnb ym2610 :hz 8000000))
   (:frames 48000 :at opnb)
-  (:full 102354))              ; measured: 4 FM, 3 SSG, 6 ADPCM-A at its 12-bit top and ADPCM-B, all at full volume
+  ;; the FM's and ADPCM's 16 bits and the 4095 that the chip's three SSG channels add at full volume. The board mixes
+  ;; the SSG at 0.84 and the rest at 0.98 (src/mame/snk/neogeo.cpp:1969-1972); the chip gives one sum, so not applied
+  (:full 36863))
