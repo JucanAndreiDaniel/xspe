@@ -1,6 +1,5 @@
 ;;;; bus.lisp - the CPU's memory map: the BIOS, the work RAMs, the registers, the palette, VRAM, the OAM, the cartridge; each access's cycles.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Every load, store and fetch of the CPU comes here (the a32-bus switch,
 ;;;; src/isa/a32/bus.lisp: ARM-BUS-READ8 .. ARM-BUS-WRITE64 defined again).
@@ -76,10 +75,9 @@
 ;; WAITCNT: bits 0-1 the save memory's waits, 2-3 and 4 the cartridge's first window's, 5-6 and 7 the second's, 8-9
 ;; and 10 the third's. The save memory's bus is 8 bits wide, and a wider access of it moves one byte, once
 (define-access-costs (waitcnt-set v)
-  ((0 1 3 4 7 16) :bus 32 :first 0                 :next 0
-   :memory ((3 +iwram-base+ +iwram-size+ :writes :code) (7 +oam-base+ #x400))) ; the OAM: a byte written is lost
-  ((2)            :bus 16 :first 2                 :next 2 :memory ((2 +ewram-base+ +ewram-size+ :writes :code)))
-  ((5 6)          :bus 16 :first 0                 :next 0 :memory ((5 +pal-base+ #x400))) ; a byte is written twice
+  ((0 1 3 4 7 16) :bus 32 :first 0                 :next 0)
+  ((2)            :bus 16 :first 2                 :next 2)
+  ((5 6)          :bus 16 :first 0                 :next 0)
   ((8 9)          :bus 16 :first (2 2 (4 3 2 8))   :next (4 1 (2 1))  :window #x20000)
   ((10 11)        :bus 16 :first (5 2 (4 3 2 8))   :next (7 1 (4 1))  :window #x20000)
   ((12 13)        :bus 16 :first (8 2 (4 3 2 8))   :next (10 1 (8 1)) :window #x20000)
@@ -188,7 +186,7 @@
   nil)
 
 (defmacro charge (width al)
-  "the CPU's access of WIDTH bits at AL (aligned, a variable) counted: its cycles, sequential after the access before it"
+  "the CPU's access of WIDTH bits at AL (aligned; asked for several times) counted: its cycles, sequential after the access before it"
   `(if (or (< ,al #x08000000) (= *unit-on* 0))
        (progn (count-access ,width ,al) (setq *fetching* 0))
        (unit-charge ,width ,al)))
@@ -360,12 +358,15 @@
            (let ((o (logand a (- +rom-max+ 1)))) (or (< o #xC4) (>= o #xCA))))
           (t nil))))
 
+(defmacro ewram-line (off) `(ash (logand ,off (- +ewram-size+ 1)) (- +code-line-shift+)))
+(defmacro iwram-line (off) `(+ +code-ewram-lines+ (ash (logand ,off (- +iwram-size+ 1)) (- +code-line-shift+))))
+
 (defun code-line (a)
   "the line of *CODE-LINES* of A in EWRAM (the first ones) or IWRAM, at any mirror; +CODE-LINES+ elsewhere"
   (declare (type u32 a))
   (case (page-of a)
-    (2 (ash (logand a (- +ewram-size+ 1)) (- +code-line-shift+)))
-    (3 (+ +code-ewram-lines+ (ash (logand a (- +iwram-size+ 1)) (- +code-line-shift+))))
+    (2 (ewram-line a))
+    (3 (iwram-line a))
     (t +code-lines+)))
 
 (defun code-line-address (ln)
@@ -375,58 +376,41 @@
       (+ +ewram-base+ (ash ln +code-line-shift+))
       (+ +iwram-base+ (ash (- ln +code-ewram-lines+) +code-line-shift+))))
 
-;;; ---- the memories --------------------------------------------------------------------------------
+;;; ---- the cartridge's ROM ---------------------------------------------------------------------------
+;;; What the cartridge's 25 address lines reach (GBA-CART, no write): the GPIO port's registers once it was written
+;;; (gpio.lisp), the image, a 1 MiB image three times more, and past them the address that the cartridge latched.
 
-(defconstant +no-vram+ #xFFFFFFFF)
-
-(defun vram-offset (a)
-  "VRAM's offset of A in its window, or +NO-VRAM+ where the bitmap modes leave none"
-  (declare (type u32 a))
-  (let ((o (logand a #x1FFFF)))
-    (declare (type u32 o))
-    (cond ((and (>= (bg-mode) 3) (= (logand o #x1C000) #x18000)) +no-vram+)
-          ((>= o #x18000) (- o #x8000))
-          (t o))))
-
-(defun rom-half (o)
-  "the ROM's halfword at offset O (even): the image's over its extent, past it the address the cartridge latched;
-   the GPIO port's registers once it was written (gpio.lisp)"
-  (declare (type u32 o))
-  (cond ((and (= *gp-touched* 1) (>= o #xC4) (< o #xCA)) (logior (gpio-view o) (ash (gpio-view (+ o 1)) 8)))
-        ((< o *rom-size*) (mem-read 16 (+ +rom-base+ o) :le))
-        ((< o *rom-extent*) (mem-read 16 (+ +rom-base+ (mod o *rom-size*)) :le)) ; a 1 MiB image's mirrors
-        (t (logand (ash o -1) #xFFFF))))
+(defbusmap gba-cart (:bits 25 :order :le :sizes (8 16 32) :aligned t :access :ro :default (:read 0))
+  (gpio-port   #xC4 6         :when (= *gp-touched* 1) :width 8 :read (gpio-view a))
+  (image       #x0 #x2000000  :rom +rom-base+ :limit *rom-size*)
+  (image-again #x0 #x400000   :when (= *rom-size* #x100000) :rom +rom-base+ :mirror #x100000)
+  (latch       #x0 #x2000000  :width 16 :part t :read (ash a -1)))
 
 (defun rom-read (width a)
   (declare (type u8 width) (type u32 a))
-  (let ((o (logand a (- +rom-max+ 1))))
-    (declare (type u32 o))
-    (case width
-      (8 (bit-field (rom-half (logand o (lognot 1))) (* 8 (logand o 1)) 8))
-      (16 (rom-half o))
-      (t (logior (rom-half o) (ash (rom-half (+ o 2)) 16))))))
+  (case width (8 (gba-cart-read8 a)) (16 (gba-cart-read16 a)) (t (gba-cart-read32 a))))
 
 ;;; ---- the open bus --------------------------------------------------------------------------------
 
-(defun peek (width a)
-  "WIDTH bits of memory at A with no cycles and no register read: the open bus's look at the code"
-  (declare (type u8 width) (type u32 a))
-  (plain-memory-case ((if (>= a #x10000000) 16 (ash a -24)) :read width a)
-    (0 *bios-op*)
-    (6 (let ((o (vram-offset a))) (if (= o +no-vram+) 0 (mem-rd width (+ +vram-base+ o)))))
-    ((8 9 10 11 12 13) (rom-read width a))
-    (t 0)))
+(defmacro store-twice (base off v)
+  "the byte V in both halves of its halfword"
+  `(mem-write 16 (+ ,base (logand ,off #x1FFFE)) (* ,v #x0101) :le))
+
+(defmacro lane-of (word width a)
+  "the WIDTH bits of WORD, one that the bus still holds, that a read at A takes"
+  `(bit-field ,word (* 8 (logand ,a (if (= ,width 8) 3 2))) ,width))
 
 (defun open-bus-word ()
   "the word the CPU fetched last while the instruction at its pc runs ([SCARLETNX-AGB] cpu.c, from mGBA's
    GBALoadBad): A32 the word at pc + 8; Thumb the halfword at pc + 4 in both halves, but from the BIOS and
    the OAM the halfword at pc + 4 above the one at pc + 2, and from IWRAM above or below it by pc + 4's
    place in its word"
-  (let* ((pc (arm-pc *cpu*)) (next (wrap 32 (+ pc 4))) (region (ash next -24)))
-    (declare (type u32 pc next region))
+  (let* ((pc (arm-pc *cpu*)) (second (wrap 32 (+ pc 2))) (next (wrap 32 (+ pc 4))) (region (ash next -24)))
+    (declare (type u32 pc second next region))
     (if (= (bit-at (arm-cpsr *cpu*) 5) 0)
         (peek 32 (wrap 32 (+ pc 8)))
-        (let ((h2 (peek 16 (wrap 32 (+ pc 2)))) (h4 (peek 16 next)))
+        ;; the BIOS's latch is here the whole word for a halfword too
+        (let ((h2 (if (< second #x01000000) *bios-op* (peek 16 second))) (h4 (if (= region 0) *bios-op* (peek 16 next))))
           (declare (type u32 h2 h4))
           (if (or (= region 0) (= region 7) (and (= region 3) (= (bit-at next 1) 1)))
               (logior (ash h4 16) h2)
@@ -435,103 +419,81 @@
 (defun open-bus (width a)
   "a read of WIDTH bits at A where nothing answers: the open bus's lane"
   (declare (type u8 width) (type u32 a))
-  (bit-field (open-bus-word) (* 8 (logand a (if (= width 8) 3 2))) width))
+  (lane-of (open-bus-word) width a))
 
-;;; ---- the accesses ----------------------------------------------------------------------------------
+;;; ---- the map ---------------------------------------------------------------------------------------
+;;; GBA-MEM is the map of the file's head, with no cycles counted, as the DMA uses it; the CPU's ARM-BUS functions count
+;;; each access's first (CHARGE).
 
-(defmacro aligned (width a) `(logand ,a (case ,width (8 #xFFFFFFFF) (16 #xFFFFFFFE) (t #xFFFFFFFC))))
+(defmacro bitmap-mode-p () '(>= (bg-mode) 3))
+(defmacro eeprom-p () '(>= *save-kind* +save-eeprom+))
 
-(defun bus-load (width a)
-  "WIDTH (8, 16, 32) bits at A, no cycles counted: A's low bits dropped for the width, but on the save memory's
-   8-bit bus, which reads the byte A names"
+(defbusmap gba-mem (:bits 32 :order :le :sizes (8 16 32) :aligned :own :peek (8 16 32)
+                    :default (:read (open-bus (* 8 bytes) given) :write nil :peek 0)
+                    :for ((isa.a32::arm-bus :before (charge (* 8 bytes) a))))
+  (bios           #x00000000 #x00004000 :read (lane-of *bios-op* (* 8 bytes) given) :peek (ldb (byte 32 0) *bios-op*))
+  (past-the-bios  #x00004000 #x00FFC000 :read (open-bus (* 8 bytes) given) :peek (ldb (byte 32 0) *bios-op*))
+  (ewram          #x02000000 #x01000000 :ram +ewram-base+ :mirror #x40000 :before-write (code-store (ewram-line off)))
+  (iwram          #x03000000 #x01000000 :ram +iwram-base+ :mirror #x8000 :before-write (code-store (iwram-line off)))
+  ;; the sound's FIFOs take each access whole: a word, a halfword or a byte pushes a word
+  (fifos          #x040000A0 8 :before-write (run-events) :write (apu-fifo-write (logand a #xFFFFFF) (* 8 bytes) v))
+  (registers      #x04000000 #x01000000 :read (io-read (* 8 bytes) a) :write (io-write (* 8 bytes) a v))
+  (palette-byte   #x05000000 #x01000000 :sizes (8) :write (store-twice +pal-base+ (logand off #x3FF) v))
+  (palette        #x05000000 #x01000000 :ram +pal-base+ :mirror #x400)
+  ;; the bitmap modes leave the 16 KiB at 18000h of each window without memory
+  (vram-gap       (:decode #xFF01C000 #x06018000) :when (bitmap-mode-p) :value 0 :write :ignored)
+  (vram-byte      (:decode #xFF010000 #x06000000) :sizes (8) :write (store-twice +vram-base+ (logand off #xFFFF) v))
+  (vram-byte-more (:decode #xFF01C000 #x06010000) :sizes (8) :when (bitmap-mode-p)
+                  :write (store-twice +vram-base+ (+ #x10000 (logand off #x3FFF)) v))
+  (vram-byte-lost #x06000000 #x01000000 :sizes (8) :write :ignored)
+  (vram-again     (:decode #xFF018000 #x06018000) :ram (+ +vram-base+ #x10000) :mirror #x8000)
+  (vram           #x06000000 #x01000000 :ram +vram-base+ :mirror #x20000)
+  (oam-byte-lost  #x07000000 #x01000000 :sizes (8) :write :ignored)
+  (oam            #x07000000 #x01000000 :ram +oam-base+ :mirror #x400)
+  (gpio           #x080000C4 6 :count 3 :stride #x02000000 :sizes (16) :write (gpio-write a v))
+  ;; the CPU's store to the EEPROM is a transfer of one halfword
+  (eeprom         #x0DFFFF00 #x100 :when (eeprom-p) :read (eeprom-read) :write (eeprom-write v 1)
+                  :peek (rom-read (* 8 bytes) (logand a #x1FFFFFF)))
+  (eeprom-small   #x0D000000 #x01000000 :when (and (eeprom-p) (<= *rom-size* #x1000000)) :read (eeprom-read) :write (eeprom-write v 1)
+                  :peek (rom-read (* 8 bytes) (logand a #x1FFFFFF)))
+  (cartridge      #x08000000 #x06000000 :read (rom-read (* 8 bytes) (logand a #x1FFFFFF)) :quiet t)
+  ;; a bus of 8 bits: a wider read gives the byte that GIVEN names in every lane, a wider store puts down that lane's
+  (save           #x0E000000 #x02000000 :read (* (save-read given) (logand #x01010101 (- (ash 1 (* 8 bytes)) 1)))
+                  :write (save-write given (ldb (byte 8 (* 8 (logand given (- bytes 1)))) v))))
+
+(defun peek (width a)
+  "WIDTH bits of memory at A with no cycles and no register read: the open bus's look at the code"
   (declare (type u8 width) (type u32 a))
-  (let ((al (aligned width a)))
-    (declare (type u32 al))
-    (plain-memory-case ((page-of a) :read width al)
-      (0 (if (< al +bios-size+) (bit-field *bios-op* (* 8 (logand a (if (= width 8) 3 2))) width) (open-bus width a)))
-      (4 (io-read width al))
-      (6 (let ((o (vram-offset al))) (if (= o +no-vram+) 0 (mem-rd width (+ +vram-base+ o)))))
-      ((8 9 10 11 12) (rom-read width al))
-      (13 (if (eeprom-at-p al) (eeprom-read) (rom-read width al)))
-      ;; a wider read of the save memory gives the byte A names in every lane
-      ((14 15) (let ((b (save-read a))) (case width (8 b) (16 (* b #x0101)) (t (* b #x01010101)))))
-      (t (open-bus width a)))))
-
+  (case width (8 (gba-mem-peek8 a)) (16 (gba-mem-peek16 a)) (t (gba-mem-peek32 a))))
+(defun bus-load (width a)
+  "WIDTH (8, 16, 32) bits at A, no cycles counted"
+  (declare (type u8 width) (type u32 a))
+  (case width (8 (gba-mem-read8 a)) (16 (gba-mem-read16 a)) (t (gba-mem-read32 a))))
 (defun bus-store (width a v)
-  "WIDTH bits of V at A, no cycles counted; A as BUS-LOAD takes it"
+  "WIDTH bits of V at A, no cycles counted"
   (declare (type u8 width) (type u32 a v))
-  (let ((al (aligned width a)))
-    (declare (type u32 al))
-    (plain-memory-case ((page-of a) :write width al v)
-      (4 (io-write width al v))
-      (5 (if (= width 8)
-             (mem-write 16 (+ +pal-base+ (logand al #x3FE)) (* (logand v #xFF) #x0101) :le)
-             (mem-wr width (+ +pal-base+ (logand al #x3FF)) v)))
-      (6 (let ((o (vram-offset al)))
-           (declare (type u32 o))
-           (cond ((= o +no-vram+) nil)
-                 ((= width 8)
-                  (when (< o (if (>= (bg-mode) 3) #x14000 #x10000))
-                    (mem-write 16 (+ +vram-base+ (logand o (lognot 1))) (* (logand v #xFF) #x0101) :le)))
-                 (t (mem-wr width (+ +vram-base+ o) v)))))
-      (7 (unless (= width 8) (mem-wr width (+ +oam-base+ (logand al #x3FF)) v)))
-      ;; the cartridge's GPIO port (gpio.lisp)
-      ((8 10 12) (when (and (= width 16) (gpio-write-p al)) (gpio-write al v)))
-      ;; the CPU's store to the EEPROM is a transfer of one halfword
-      (13 (when (eeprom-at-p al) (eeprom-write v 1)))
-      ;; a wider store to the save memory puts down the byte of the lane A names
-      ((14 15) (save-write a (bit-field v (* 8 (logand a (case width (8 0) (16 1) (t 3)))) 8)))
-      (t nil)))
+  (case width (8 (gba-mem-write8 a (logand v #xFF))) (16 (gba-mem-write16 a (logand v #xFFFF))) (t (gba-mem-write32 a v)))
   nil)
 
-(defmacro bus-read (width a)
-  "WIDTH bits (8, 16 or 32, written out) at the variable A as the CPU reads them, their cycles counted. A halfword or a
-   word of the cartridge's image is read here, most of the fetches: in the windows ROM-READ alone answers
-   (08000000h-0CFFFFFFh), past the GPIO port's registers (C4h-C9h) and below the image's end, as BUS-LOAD reads it. A
-   macro: an interpreted step's fetch is a good part of it, and a width known beforehand halves it"
-  (if (= width 8)
-      `(let ((al ,a))
-         (declare (type u32 al))
-         (charge 8 al)
-         (bus-load 8 al))
-      `(let ((al (aligned ,width ,a)))
-         (declare (type u32 al))
-         (if (and (>= al #x08000000) (< al #x0D000000))
-             (let ((o (logand al (- +rom-max+ 1))))
-               (declare (type u32 o))
-               (if (= *unit-on* 0) (count-access ,width al (ash al -24)) (unit-charge ,width al))
-               (if (and (>= o #xCA) (< (+ o 2) *rom-size*)) (mem-read ,width (+ +rom-base+ o) :le) (bus-load ,width ,a)))
-             (progn (charge ,width al) (bus-load ,width ,a))))))
+;;; ---- the CPU's accesses: the map's, and a doubleword is two words ------------------------------------------
 
-(defun bus-write (width a v)
-  "WIDTH bits of V at A as the CPU writes them, their cycles counted"
-  (declare (type u8 width) (type u32 a v))
-  (let ((al (aligned width a)))
-    (declare (type u32 al))
-    (charge width al))
-  (bus-store width a v)
-  nil)
-
-(defun arm-bus-read8 (a) (declare (type u32 a)) (bus-read 8 a))
-(defun arm-bus-read16 (a) (declare (type u32 a)) (bus-read 16 a))
-(defun arm-bus-read32 (a) (declare (type u32 a)) (bus-read 32 a))
 (defun arm-bus-read64 (a)
   (declare (type u32 a))
   (let ((w (logand a #xFFFFFFFC)))
     (declare (type u32 w))
     (logior (arm-bus-read32 w) (ash (arm-bus-read32 (wrap 32 (+ w 4))) 32))))
-(defun arm-bus-write8 (a v) (declare (type u32 a) (type u8 v)) (bus-write 8 a v) nil)
-(defun arm-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (bus-write 16 a v) nil)
-(defun arm-bus-write32 (a v) (declare (type u32 a) (type u32 v)) (bus-write 32 a v) nil)
 (defun arm-bus-write64 (a v)
   (declare (type u32 a) (type u64 v))
   (let ((w (logand a #xFFFFFFFC)))
-    (bus-write 32 w (ldb (byte 32 0) v))
-    (bus-write 32 (wrap 32 (+ w 4)) (ldb (byte 32 32) v)))
+    (arm-bus-write32 w (ldb (byte 32 0) v))
+    (arm-bus-write32 (wrap 32 (+ w 4)) (ldb (byte 32 32) v)))
   nil)
 
 ;; the CPU's view, for the HLE BIOS, which runs on it
 (defun cpu-read (width a)
   (declare (type u8 width) (type u32 a))
   (case width (8 (arm-bus-read8 a)) (16 (arm-bus-read16 a)) (t (arm-bus-read32 a))))
-(defun cpu-write (width a v) (declare (type u8 width) (type u32 a v)) (bus-write width a v) nil)
+(defun cpu-write (width a v)
+  (declare (type u8 width) (type u32 a v))
+  (case width (8 (arm-bus-write8 a (logand v #xFF))) (16 (arm-bus-write16 a (logand v #xFFFF))) (t (arm-bus-write32 a v)))
+  nil)

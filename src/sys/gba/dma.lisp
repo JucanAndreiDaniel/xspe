@@ -1,6 +1,5 @@
 ;;;; dma.lisp - the four DMA channels: 040000B0h-040000DFh.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
 ;;;; DMAxSAD, DMAxDAD, DMAxCNT_L (the units: 14 bits on DMA0-2, 16 on DMA3, 0
@@ -103,43 +102,50 @@
     (when (logbitp 14 c) (board-irq-raise (+ +irq-dma0+ ch))))
   nil)
 
+;;; ---- the registers --------------------------------------------------------------------------------
+;; 12 bytes a channel from 040000B0h. GBADMA reads what was last written, which a byte's write merges into;
+;; GBADMA-READ is what the console's read gives: DMAxCNT_H, the others nothing.
+
+(defun dma-control-written (ch was v)
+  "DMAxCNT_H written V over WAS: the addresses are taken; bit 15's rise takes the count and may start at once"
+  (declare (type u8 ch) (type u16 was v))
+  (setf (aref *dma-at-src* ch) (aref *dma-src* ch) (aref *dma-at-dst* ch) (aref *dma-dst* ch))
+  (when (and (not (logbitp 15 was)) (logbitp 15 v))
+    (setf (aref *dma-left* ch) (dma-units ch))
+    (when (= (dma-timing v) +dma-now+) (dma-run ch 0)))
+  nil)
+
+(defdevice gbadma :size #x40 :width 16)
+(defdevreg gbadma sad-low  (0 :count 4 :stride 12) :place (ldb (byte 16 0) (aref *dma-src* i)))
+;; the addresses' widths: DMA0 reads 27 bits, the others 28; DMA3 writes 28, the others 27
+(defdevreg gbadma sad-high (2 :count 4 :stride 12) :place (ldb (byte 16 16) (aref *dma-src* i)) :keep #x0FFF
+  :write ((when (= i 0) (setf (aref *dma-src* 0) (logand (aref *dma-src* 0) #x07FFFFFF)))))
+(defdevreg gbadma dad-low  (4 :count 4 :stride 12) :place (ldb (byte 16 0) (aref *dma-dst* i)))
+(defdevreg gbadma dad-high (6 :count 4 :stride 12) :place (ldb (byte 16 16) (aref *dma-dst* i)) :keep #x0FFF
+  :write ((when (< i 3) (setf (aref *dma-dst* i) (logand (aref *dma-dst* i) #x07FFFFFF)))))
+(defdevreg gbadma cnt-l (8  :count 4 :stride 12) :place (aref *dma-count* i))
+(defdevreg gbadma cnt-h (10 :count 4 :stride 12) :place (aref *dma-control* i) :write ((dma-control-written i old v)))
+(define-device-access gbadma)
+
+(defdevice gbadma-read :size #x40 :width 16)
+(defdevreg gbadma-read cnt-h (10 :count 4 :stride 12) :access :ro :place (aref *dma-control* i))
+(define-device-access gbadma-read)
+
 (defun dma-write (byte v)
   "the DMA register at BYTE (B0h-DEh) written"
   (declare (type u32 byte) (type u16 v))
-  (let* ((at (- byte #xB0)) (ch (floor at 12)) (part (mod at 12))
-         (smask (if (= ch 0) #x07FFFFFF #x0FFFFFFF)) (dmask (if (= ch 3) #x0FFFFFFF #x07FFFFFF)))
-    (declare (type u32 at part smask dmask) (type u8 ch))
-    (case part
-      (0 (setf (aref *dma-src* ch) (logand (logior (logand (aref *dma-src* ch) #xFFFF0000) v) smask)))
-      (2 (setf (aref *dma-src* ch) (logand (logior (logand (aref *dma-src* ch) #xFFFF) (ash v 16)) smask)))
-      (4 (setf (aref *dma-dst* ch) (logand (logior (logand (aref *dma-dst* ch) #xFFFF0000) v) dmask)))
-      (6 (setf (aref *dma-dst* ch) (logand (logior (logand (aref *dma-dst* ch) #xFFFF) (ash v 16)) dmask)))
-      (8 (setf (aref *dma-count* ch) v))
-      (t (let ((was (logbitp 15 (aref *dma-control* ch))))
-           (setf (aref *dma-control* ch) v (aref *dma-at-src* ch) (aref *dma-src* ch)
-                 (aref *dma-at-dst* ch) (aref *dma-dst* ch))
-           (when (and (not was) (logbitp 15 v))
-             (setf (aref *dma-left* ch) (dma-units ch))
-             (when (= (dma-timing v) +dma-now+) (dma-run ch 0)))))))
+  (gbadma-write (- byte #xB0) v)
   nil)
 
 (defun dma-written (byte)
   "the DMA register at BYTE as last written (a byte's write merges into it)"
   (declare (type u32 byte))
-  (let* ((at (- byte #xB0)) (ch (floor at 12)) (part (mod at 12)))
-    (declare (type u32 at part) (type u8 ch))
-    (case part
-      (0 (logand (aref *dma-src* ch) #xFFFF))
-      (2 (ash (aref *dma-src* ch) -16))
-      (4 (logand (aref *dma-dst* ch) #xFFFF))
-      (6 (ash (aref *dma-dst* ch) -16))
-      (8 (aref *dma-count* ch))
-      (t (aref *dma-control* ch)))))
+  (gbadma-read (- byte #xB0)))
 
 (defun dma-read (byte)
   "the DMA register at BYTE as a read gives it: DMAxCNT_H (the others read 0 or the open bus, io.lisp)"
   (declare (type u32 byte))
-  (if (= (mod (- byte #xB0) 12) 10) (aref *dma-control* (floor (- byte #xB0) 12)) 0))
+  (gbadma-read-read (- byte #xB0)))
 
 (defun dma-trigger (what)
   "every channel on that waits for WHAT (+DMA-VBLANK+, +DMA-HBLANK+, +DMA-SPECIAL+: the video capture, or a

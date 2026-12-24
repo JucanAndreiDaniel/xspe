@@ -147,21 +147,27 @@
     (declare (type u32 o))
     (and (>= o #xC4) (<= o #xC8))))
 
+;;; The port's registers. A cartridge without the clock keeps the pins and their directions (a rumble cartridge's
+;;; motor) and its ROM is read as it is: its control register takes no write, so no read finds the port.
+(defun gp-written ()
+  "a cartridge with the clock: the port was written, the pins take what the console drives, the clock sees them"
+  (unless (= *gp-rtc* 0)
+    (setq *gp-touched* 1
+          *gp-pins* (logior (logand *gp-pins* (logxor *gp-dir* 15)) (logand *gp-latch* *gp-dir*)))
+    (rtc-pins))
+  nil)
+
+(defdevice gba-gpio :size #x2000000 :width 16)
+(defdevreg gba-gpio data      #xC4 :place *gp-latch* :keep 15 :read *gp-pins* :write ((gp-written)))
+(defdevreg gba-gpio direction #xC6 :place *gp-dir* :keep 15 :write ((gp-written)))
+(defdevreg gba-gpio control   #xC8 :access :ro :read 1
+  :write ((unless (= *gp-rtc* 0) (setq *gp-touched* 1 *gp-readable* (logand v 1)))))
+(define-device-access gba-gpio :read gp-read :write gp-write)
+
 (defun gpio-write (a v)
   "the port's register at A written with the halfword V"
   (declare (type u32 a v))
-  (let ((o (logand a (- +rom-max+ 1))))
-    (declare (type u32 o))
-    (if (= *gp-rtc* 0)
-        ;; a cartridge without the clock: the pins kept (a rumble cartridge's motor), its ROM read as it is
-        (cond ((= o #xC4) (setq *gp-latch* (logand v 15)))
-              ((= o #xC6) (setq *gp-dir* (logand v 15))))
-        (progn
-          (setq *gp-touched* 1)
-          (cond ((= o #xC8) (setq *gp-readable* (logand v 1)))
-                (t (if (= o #xC4) (setq *gp-latch* (logand v 15)) (setq *gp-dir* (logand v 15)))
-                   (setq *gp-pins* (logior (logand *gp-pins* (logxor *gp-dir* 15)) (logand *gp-latch* *gp-dir*)))
-                   (rtc-pins))))))
+  (gp-write (logand a (- +rom-max+ 1)) (wrap 16 v))
   nil)
 
 (defun gpio-view (o)
@@ -169,7 +175,7 @@
   (declare (type u32 o))
   (if (= *gp-readable* 0)
       0
-      (case o (#xC4 *gp-pins*) (#xC6 *gp-dir*) (#xC8 1) (t 0))))
+      (logand (ash (gp-read o) (- (* 8 (logand o 1)))) #xFF)))
 
 (defun gpio-reset ()
   "the port as the cartridge was inserted: the clock when the ROM carries its tag, in its 24-hour mode"

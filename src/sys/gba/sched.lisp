@@ -37,11 +37,10 @@
 (defconstant +irq-keypad+ 12)
 (defconstant +irq-cart+ 13)
 
-;;; ---- the cartridge's image (cart.lisp loads it): its size, the extent the ROM's window holds it over ----
+;;; ---- the cartridge's image (cart.lisp loads it): its size ----------------------------------------------
 
-(declaim (type u32 *rom-size* *rom-extent*))
+(declaim (type u32 *rom-size*))
 (defparameter *rom-size* 0)
-(defparameter *rom-extent* 0)
 
 ;;; ---- the BIOS's last fetched opcode ---------------------------------------------------------------
 ;;; The BIOS can be read only by code in the BIOS; a read from anywhere else gives the opcode the BIOS

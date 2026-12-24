@@ -33,15 +33,6 @@
     (setq *dispstat* (logior (logand *dispstat* (lognot 4)) (ash m 2))))
   nil)
 
-(defun dispstat-write (v mask)
-  "DISPSTAT written: its interrupts asked for and VCOUNT's match line (bits 3-5, 8-15); the flags are read only"
-  (declare (type u16 v mask))
-  (let ((m (logand mask #xFF38)))
-    (declare (type u16 m))
-    (setq *dispstat* (logior (logand *dispstat* (lognot m)) (logand v m))))
-  (vcount-match)
-  nil)
-
 (defun lcd-reset (line dot)
   "the display at line LINE, DOT cycles into it (the place the BIOS's boot leaves it; *CYCLES* is DOT or more)"
   (declare (type u16 line) (type u32 dot))

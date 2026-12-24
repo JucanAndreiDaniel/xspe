@@ -42,8 +42,7 @@
           (t (unless (= sum said)
                (say 0 "cart: the header's complement check (BDh) is " (hex said 2) " and its bytes A0h-BCh give "
                     (hex sum 2) ": taken as it is (the console's BIOS would not start it)"))
-             (setq *gamecode* (mem-read 32 (+ +rom-base+ #xAC) :le)
-                   *rom-extent* (if (= *rom-size* #x100000) #x400000 *rom-size*))
+             (setq *gamecode* (mem-read 32 (+ +rom-base+ #xAC) :le))
              fmt-ok))))
 
 (defun gba-load-cart (image-arg)
