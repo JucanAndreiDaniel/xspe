@@ -1,6 +1,5 @@
 ;;;; bus.lisp - Atari Jaguar 24-bit memory map and m68k bus hooks (XSPE_M68K_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.jaguar)
 
@@ -13,73 +12,57 @@
   (setq *jag-unmapped* 0)
   nil)
 
+;; what nothing decodes: counted, and a read gives 0
+(defun jag-unmapped ()
+  (setq *jag-unmapped* (+ *jag-unmapped* 1))
+  0)
+
+;; the GPU's and DSP's SRAM take a byte of their own; a word there, and a byte elsewhere in TOM or JERRY, is a word
+;; of the chip (a byte with the other half zero)
+(defun jag-gpu-write (off bytes v)
+  (declare (type u32 off bytes) (type u16 v))
+  (if (= bytes 1) (gpu-sram-w8 off v) (tom-write16 (+ #x3000 off) v))
+  nil)
+
+(defun jag-dsp-write (off bytes v)
+  (declare (type u32 off bytes) (type u16 v))
+  (if (= bytes 1) (jerry-sram-w8 off v) (jerry-write16 (+ #xB000 off) v))
+  nil)
+
+;; the DRAM is +DRAM-SIZE+ long, cartridge and boot ROM lie where their memory does; TOM's and JERRY's words give
+;; a byte its half by the address
+(defbusmap jag-map (:bits 24 :sizes (8 16) :order :be :aligned :even :peek ((16 jag-map-peek16))
+                    :default (:read (jag-unmapped) :write (jag-unmapped) :peek (jag-read16 a)))
+  (overlay #x000000 #x020000 :rom +boot-base+ :when (and (= (logand *memcon1* 1) 0) (= *boot-loaded* 1)))
+  (dram    #x000000 #x200000 :ram +dram-base+)
+  (cart    #x800000 #x600000 :rom +cart-base+)
+  (cart-w  #x800000 #x600000 :write :ignored)
+  (boot    #xE00000 #x020000 :rom +boot-base+)
+  (boot-w  #xE00000 #x020000 :write :ignored)
+  (gpu     #xF03000 #x001000 :read (ash (tom-read16 (logand a #xFFFE)) (- (* 8 (- 2 bytes (logand a 1)))))
+                             :write jag-gpu-write)
+  (dsp     #xF1B000 #x002000 :read (ash (jerry-read16 (logand a #xFFFE)) (- (* 8 (- 2 bytes (logand a 1)))))
+                             :write jag-dsp-write)
+  (tom     #xF00000 #x010000 :read (ash (tom-read16 (logand a #xFFFE)) (- (* 8 (- 2 bytes (logand a 1)))))
+                             :write (tom-write16 (logand a #xFFFE) (ash v (* 8 (- 2 bytes (logand a 1))))))
+  (jerry   #xF10000 #x010000 :read (ash (jerry-read16 (logand a #xFFFE)) (- (* 8 (- 2 bytes (logand a 1)))))
+                             :write (jerry-write16 (logand a #xFFFE) (ash v (* 8 (- 2 bytes (logand a 1)))))))
+
 (defun jag-read8 (addr)
   (declare (type u32 addr))
-  (let ((a (logand addr #xFFFFFF)))
-    (declare (type u32 a))
-    (cond
-      ((and (< a +boot-size+) (= (logand *memcon1* 1) 0) (= *boot-loaded* 1))
-       (mem-read 8 (+ +boot-base+ a)))
-      ((< a +dram-size+) (mem-read 8 (+ +dram-base+ a)))
-      ((and (>= a +cart-base+) (< a (+ +cart-base+ +cart-size+)))
-       (mem-read 8 a))
-      ((and (>= a +boot-base+) (< a (+ +boot-base+ +boot-size+)))
-       (mem-read 8 a))
-      ((and (>= a #xF00000) (< a #xF10000))
-       (let ((w (tom-read16 (logand a #xFFFE))))
-         (declare (type u16 w))
-         (if (= (logand a 1) 0) (ldb (byte 8 8) w) (ldb (byte 8 0) w))))
-      ((and (>= a #xF10000) (< a #xF20000))
-       (let ((w (jerry-read16 (logand a #xFFFE))))
-         (declare (type u16 w))
-         (if (= (logand a 1) 0) (ldb (byte 8 8) w) (ldb (byte 8 0) w))))
-      (t (setq *jag-unmapped* (+ *jag-unmapped* 1)) 0))))
+  (jag-map-read8 addr))
 
 (defun jag-write8 (addr v)
   (declare (type u32 addr) (type u8 v))
-  (let ((a (logand addr #xFFFFFF)))
-    (declare (type u32 a))
-    (cond
-      ((< a +dram-size+) (mem-write 8 (+ +dram-base+ a) v))
-      ((and (>= a +cart-base+) (< a (+ +cart-base+ +cart-size+))) nil) ; Cart ROM read-only
-      ((and (>= a +boot-base+) (< a (+ +boot-base+ +boot-size+))) nil) ; Boot ROM read-only
-      ((and (>= a #xF03000) (< a #xF04000)) (gpu-sram-w8 (- a #xF03000) v))
-      ((and (>= a #xF1B000) (< a #xF1D000)) (jerry-sram-w8 (- a #xF1B000) v))
-      ((and (>= a #xF00000) (< a #xF10000))
-       (tom-write16 (logand a #xFFFE) (if (= (logand a 1) 0) (ash v 8) v)))
-      ((and (>= a #xF10000) (< a #xF20000))
-       (jerry-write16 (logand a #xFFFE) (if (= (logand a 1) 0) (ash v 8) v)))
-      (t (setq *jag-unmapped* (+ *jag-unmapped* 1)))))
-  nil)
+  (jag-map-write8 addr v))
 
 (defun jag-read16 (addr)
   (declare (type u32 addr))
-  (let ((a (logand addr #xFFFFFE)))
-    (declare (type u32 a))
-    (cond
-      ((and (< a +boot-size+) (= (logand *memcon1* 1) 0) (= *boot-loaded* 1))
-       (mem-read 16 (+ +boot-base+ a)))
-      ((< a +dram-size+) (mem-read 16 (+ +dram-base+ a)))
-      ((and (>= a +cart-base+) (< a (+ +cart-base+ +cart-size+)))
-       (mem-read 16 a))
-      ((and (>= a +boot-base+) (< a (+ +boot-base+ +boot-size+)))
-       (mem-read 16 a))
-      ((and (>= a #xF00000) (< a #xF10000)) (tom-read16 (- a #xF00000)))
-      ((and (>= a #xF10000) (< a #xF20000)) (jerry-read16 (- a #xF10000)))
-      (t (setq *jag-unmapped* (+ *jag-unmapped* 1)) 0))))
+  (jag-map-read16 addr))
 
 (defun jag-write16 (addr v)
   (declare (type u32 addr) (type u16 v))
-  (let ((a (logand addr #xFFFFFE)))
-    (declare (type u32 a))
-    (cond
-      ((< a +dram-size+) (mem-write 16 (+ +dram-base+ a) v))
-      ((and (>= a +cart-base+) (< a (+ +cart-base+ +cart-size+))) nil)
-      ((and (>= a +boot-base+) (< a (+ +boot-base+ +boot-size+))) nil)
-      ((and (>= a #xF00000) (< a #xF10000)) (tom-write16 (- a #xF00000) v))
-      ((and (>= a #xF10000) (< a #xF20000)) (jerry-write16 (- a #xF10000) v))
-      (t (setq *jag-unmapped* (+ *jag-unmapped* 1)))))
-  nil)
+  (jag-map-write16 addr v))
 
 (defun jag-read32 (addr)
   (declare (type u32 addr))
@@ -93,15 +76,7 @@
 
 (defun jag-peek16 (addr)
   (declare (type u32 addr))
-  (let ((a (logand addr #xFFFFFE)))
-    (declare (type u32 a))
-    (cond
-      ((and (< a +boot-size+) (= (logand *memcon1* 1) 0) (= *boot-loaded* 1))
-       (mem-read 16 (+ +boot-base+ a)))
-      ((< a +dram-size+) (mem-read 16 (+ +dram-base+ a)))
-      ((and (>= a +cart-base+) (< a (+ +cart-base+ +cart-size+))) (mem-read 16 a))
-      ((and (>= a +boot-base+) (< a (+ +boot-base+ +boot-size+))) (mem-read 16 a))
-      (t (jag-read16 a)))))
+  (jag-map-peek16 addr))
 
 (defun jag-peek32 (addr)
   (declare (type u32 addr))
