@@ -229,37 +229,37 @@
 
   (defun fixed-host-table (spec isa &optional (name (symbol-name isa)))
     "the host table (tile.lisp) of ISA: INSN-HOST's, with an operand kind for each of :registers"
-    (let ((regs (fixed-host-registers spec isa)))
-      ;; is EXPR the register REG as the guest left it: itself, or its low bits when no more of it is read?
-      (flet ((as-left-p (reg expr)
-               (or (equal expr (second reg))
-                   (and (consp expr) (eq (car expr) 'wrap) (>= (second expr) (fourth reg))
-                        (equal (third expr) (second reg))))))
-        (apply #'insn-host isa
-               :tiles (lambda () (fixed-host-tiles spec isa name))
-               :leaf-p (lambda (expr kind fields)
-                         (let ((r (assoc kind regs)))
-                           (if r (as-left-p r expr) (insn-leaf-p expr kind fields))))
-               :operand (lambda (kind x)
-                          (let ((r (assoc kind regs)))
-                            (if r `(wrap ,(fourth r) ,x) (insn-operand-value kind x))))
-               :bind-target (lambda (tile var kind sub)
-                              (let ((r (assoc kind regs)))
-                                (if (and r (not (as-left-p r sub)))
-                                    ;; the host's registers and functions in SUB are as wide as they are declared
-                                    (let* ((outer *uwidth-leaf*)
-                                           (*uwidth-leaf*
-                                             (lambda (x)
-                                               (or (fourth (find x regs :key #'second :test #'equal))
-                                                   (and (consp x) (second (assoc (car x) (getf spec :functions))))
-                                                   (and outer (funcall outer x))))))
-                                      (funcall (width-bind-target (fourth r)) tile var :i64 sub))
-                                    sub)))
-               (append (let ((cost (getf spec :cost)) (model (intern (symbol-name isa) :keyword)))
-                         (and cost (list :cost (lambda (op kind)
-                                                 (declare (ignore kind))
-                                                 (or (funcall cost model op) (error "~S: no :cost of ~S" isa op))))))
-                       (and (getf spec :memory) (list :memory (getf spec :memory))))))))
+    (let ((regs (fixed-host-registers spec isa))
+          ;; is EXPR the register REG as the guest left it: itself, or its low bits when no more of it is read?
+          (as-left-p (lambda (reg expr)
+                       (or (equal expr (second reg))
+                           (and (consp expr) (eq (car expr) 'wrap) (>= (second expr) (fourth reg))
+                                (equal (third expr) (second reg)))))))
+      (apply #'insn-host isa
+             :tiles (lambda () (fixed-host-tiles spec isa name))
+             :leaf-p (lambda (expr kind fields)
+                       (let ((r (assoc kind regs)))
+                         (if r (funcall as-left-p r expr) (insn-leaf-p expr kind fields))))
+             :operand (lambda (kind x)
+                        (let ((r (assoc kind regs)))
+                          (if r `(wrap ,(fourth r) ,x) (insn-operand-value kind x))))
+             :bind-target (lambda (tile var kind sub)
+                            (let ((r (assoc kind regs)))
+                              (if (and r (not (funcall as-left-p r sub)))
+                                  ;; the host's registers and functions in SUB are as wide as they are declared
+                                  (let* ((outer *uwidth-leaf*)
+                                         (*uwidth-leaf*
+                                           (lambda (x)
+                                             (or (fourth (find x regs :key #'second :test #'equal))
+                                                 (and (consp x) (second (assoc (car x) (getf spec :functions))))
+                                                 (and outer (funcall outer x))))))
+                                    (funcall (width-bind-target (fourth r)) tile var :i64 sub))
+                                  sub)))
+             (append (let ((cost (getf spec :cost)) (model (intern (symbol-name isa) :keyword)))
+                       (and cost (list :cost (lambda (op kind)
+                                               (declare (ignore kind))
+                                               (or (funcall cost model op) (error "~S: no :cost of ~S" isa op))))))
+                     (and (getf spec :memory) (list :memory (getf spec :memory)))))))
 
   (defun fixed-host-code (spec plan)
     "PLAN's instructions in the order they run: ((op operand ...) ...), an operand a field's leaf (a guest's
