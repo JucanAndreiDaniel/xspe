@@ -20,6 +20,19 @@
 (check-eq "x0 == hbl-config-base" (aref (a64-x (aref *k-cpu* 0)) 0) +hbl-config-base+)
 (check-eq "x1 == #xFFFFFFFFFFFFFFFF" (aref (a64-x (aref *k-cpu* 0)) 1) #xFFFFFFFFFFFFFFFF)
 
+;; x30 = where the loader goes on: an ExitProcess that says what the program left open, but not the loader's own two
+(check-eq "x30 == the loader's return" (aref (a64-x (aref *k-cpu* 0)) 30) +hbl-return-base+)
+(check-eq "the loader's return is svc #7" (wr32 +hbl-return-base+) #xD40000E1)
+(check-eq "the loader's handles" *k-loader-handles* 2)
+(defun exit-from (pc)
+  (setf (aref *k-svc-pc* 0) pc)
+  (setq *thr-current* 0)
+  (svc-exit-process (aref *k-cpu* 0)))
+(exit-from +hbl-return-base+)
+(handle-new-kind handle-process 0)
+(exit-from +hbl-return-base+)
+(exit-from #x08000000)
+
 ;; Entry 0 (+0x00): MainThreadHandle, key=1, val0=main-handle
 (check-eq "entry0 key" (wr32 (+ +hbl-config-base+ #x00)) 1)
 (check-eq "entry0 flags" (wr32 (+ +hbl-config-base+ #x04)) 0)

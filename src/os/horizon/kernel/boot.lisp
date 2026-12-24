@@ -44,6 +44,7 @@
 (defparameter *horizon-ran* 0)
 
 (defconstant +hbl-config-base+ #x05FF0000)
+(defconstant +hbl-return-base+ #x05FF1000)   ; the page where the loader goes on
 ;; the loader's config entries (the homebrew loader's ABI [SWITCHBREW]): key u32, flags u32, two u64 values. A program
 ;; that does not know the key of an entry with the flag hbl-flag-mandatory ends with the result of the module
 ;; hbl-rc-module and the description hbl-rc-key-base + the key
@@ -96,8 +97,14 @@
     (declare (type (unsigned-byte 32) process))
     (hbl-put-entry (+ +hbl-config-base+ #x60) hbl-key-process-handle 0 process 0))
   (hbl-put-entry (+ +hbl-config-base+ #x78) hbl-key-end 0 0 0)
+  (vm-change +hbl-return-base+ #x1000 7 ms-code perm-rw ma-all 0)
+  (host-wmem-zero +hbl-return-base+ #x1000)
+  (ww32 +hbl-return-base+ #xD40000E1)     ; svc #7, ExitProcess
+  (vm-change +hbl-return-base+ #x1000 7 ms-code perm-rx ma-all 0)
   (setf (aref *k-arg* 0) +hbl-config-base+
-        *k-hbl* 1)
+        *k-hbl* 1
+        *k-return* +hbl-return-base+
+        *k-loader-handles* (handle-count))
   nil)
 
 (defun horizon-boot (entry dir len stack)

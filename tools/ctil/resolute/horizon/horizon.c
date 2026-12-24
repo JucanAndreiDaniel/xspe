@@ -70,7 +70,13 @@ uint8_t *CTIL_N(mem);
 uint8_t *hz_code_source;
 uint32_t hz_process_handle;
 
+static uint32_t fsp;   /* fsp-srv, 0: none */
 static uint32_t sd_fs; /* the SD card's IFileSystem, 0: none */
+#define HZ_FILES 64u
+static struct {
+	uint32_t session;
+	int64_t pos;
+} hz_files[HZ_FILES];
 static char self_dir[HZ_PATH_MAX] = "/switch";
 static uint64_t tick_hz;
 static int32_t exit_status;
@@ -106,11 +112,28 @@ static void code_back(void)
 #endif
 }
 
+/* The loader's process goes on, so what is open stays open there: a file for writing would be locked for the next
+ * program. Each way out comes by here, a trap's too, whose guest's files nobody has closed. (The save that such a file
+ * was to be is not put in its place: that is host_fs_close's) */
+static void sessions_close(void)
+{
+	uint32_t h;
+	for (h = 0; h < HZ_FILES; h++)
+		if (hz_files[h].session)
+			hz_session_close(hz_files[h].session);
+	if (sd_fs)
+		hz_session_close(sd_fs);
+	if (fsp)
+		hz_session_close(fsp);
+}
+
 static __attribute__((noreturn)) void hz_end(int status)
 {
 	code_back();
-	if (has_return)
+	if (has_return) {
+		sessions_close();
 		hz_return(status);
+	}
 	for (;;)
 		hz_svc_ExitProcess();
 }
@@ -216,12 +239,6 @@ static struct fsp_path fsp_path(const char *p)
 	memcpy(out.s, p, n < HZ_PATH_MAX - 1 ? n : HZ_PATH_MAX - 1);
 	return out;
 }
-
-#define HZ_FILES 64u
-static struct {
-	uint32_t session;
-	int64_t pos;
-} hz_files[HZ_FILES];
 
 static int64_t gfs_open(const char *path, uint32_t flags)
 {
@@ -404,7 +421,7 @@ static void sd_init(void)
 	static const char sm_name[] = "sm:";
 	/* a service's name is its 8 bytes */
 	static const char fsp_name[8] = "fsp-srv";
-	uint32_t sm = 0, fsp = 0, rc;
+	uint32_t sm = 0, rc;
 	rc = hz_svc_ConnectToNamedPort(&sm, (uintptr_t)sm_name);
 	if (!rc)
 		rc = hz_sm_register(sm);

@@ -1,6 +1,10 @@
 fs: an NRO has no game folder: no RomFS
 ok: x0 == hbl-config-base
 ok: x1 == #xFFFFFFFFFFFFFFFF
+ok: x30 == the loader's return
+ok: the loader's return is svc #7
+ok: the loader's handles
+nx: the program returned to its loader with 1 handles open
 ok: entry0 key
 ok: entry0 flags
 ok: entry0 val0 == handle

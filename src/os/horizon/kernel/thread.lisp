@@ -109,7 +109,8 @@
          (type (simple-array (unsigned-byte 32) (16384)) *k-wait-objs*)
          (type (simple-array (unsigned-byte 8) (256)) *k-closed* *k-main* *k-cancel*)
          (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended* *k-in-exc*)
-         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo* *k-hbl*))
+         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo* *k-hbl*)
+         (type (unsigned-byte 64) *k-return*) (type (unsigned-byte 32) *k-loader-handles*))
 (defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-arg* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -136,6 +137,8 @@
 (defparameter *k-cancel* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: a CancelSynchronization waits for the next wait
 (defparameter *k-exit* 0)        ; 1: the process asked to end (ExitProcess)
 (defparameter *k-hbl* 0)         ; 1: standalone NRO boot passes HBL LoaderConfig (X1 = -1)
+(defparameter *k-return* 0)      ; with *k-hbl*: X30, where the loader goes on when the program returns, an ExitProcess
+(defparameter *k-loader-handles* 0) ; the handles open when the loader starts the program: its own
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
 (defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
 (defparameter *k-in-exc* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -441,6 +444,12 @@
       (setq *h-next* (if (>= *h-next* #x7FFF) 1 (+ *h-next* 1)))
       (return (logior (ash (aref *h-serial* i) 15) i)))))
 
+(defun handle-count ()
+  "how many handles are open"
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i handle-max n) (when (= (aref *h-used* i) 1) (incf n)))))
+
 (defun handle-new (slot)
   "a handle to thread SLOT -> the handle, or 0 when the table is full"
   (declare (type (unsigned-byte 32) slot))
@@ -603,7 +612,8 @@
   (codemem-reset)
   (info-reset)
   (ksess-reset)
-  (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-next-id* #x50))
+  (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-return* 0 *k-loader-handles* 0
+        *k-next-id* #x50))
 
 (defun kernel-boot (entry arg stack prio core)
   "the process's main thread, ready at ENTRY with ARG in X0, its handle in
@@ -641,7 +651,8 @@
               (a64-nzcv cpu) 0 (a64-exc cpu) 0 (a64-excl-on cpu) 0
               (a64-tpidr cpu) 0 (a64-tpidrro cpu) (aref *k-tls* slot))
         (when (= (aref *k-main* slot) 1)
-          (setf (aref (a64-x cpu) 1) (if (= *k-hbl* 1) #xFFFFFFFFFFFFFFFF (aref *k-handle* slot))))
+          (setf (aref (a64-x cpu) 1) (if (= *k-hbl* 1) #xFFFFFFFFFFFFFFFF (aref *k-handle* slot))
+                (aref (a64-x cpu) 30) *k-return*))
         nil)))
 
 (defun os-call-p (slot)
@@ -1142,7 +1153,10 @@
 (defsvc close-handle
   (handle-close handle))
 
+;; A console's loader goes on after its program, so what the program left open stays open there: a file would stay locked
 (defsvc exit-process
+  (when (and (/= *k-return* 0) (= (aref *k-svc-pc* *thr-current*) *k-return*) (> (handle-count) *k-loader-handles*))
+    (say 0 "nx: the program returned to its loader with " (udec (- (handle-count) *k-loader-handles*)) " handles open"))
   (setq *k-exit* 1)
   (sched-kill-all))
 
