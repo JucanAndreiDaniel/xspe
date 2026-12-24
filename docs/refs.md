@@ -10256,6 +10256,20 @@ code is never translated or copied. Cite the file and the commit.
 - **[DFLYTRAP]** DragonFlyBSD at the same commit, facts only: `syscall2` of
   `sys/platform/pc64/x86_64/trap.c` (4-clause BSD; the carry flag, the errno, the arguments past six on the stack),
   the `syscall` entry of `exception.S` there (`r10` is the fourth argument) and `lib/libc/x86_64/SYS.h`.
+- **[OSGEN-NETBSD]** The NetBSD Foundation. NetBSD src, 10.2 (commit a8869c4b7f2de2a7043b4d444ea785787a0c88d1 of
+  github.com/NetBSD/src), read 2026-12-24. BSD-licensed (the headers' notices are in src/os/netbsd/gen): the numbers,
+  names and argument counts of `sys/kern/syscalls.master`, the constants of the `sys/sys` headers, and the layout of
+  `sys/sys/stat.h` (src/os/netbsd/struct.lisp). Each file's URL and SHA-512 are in cpmfile.json (`osgen-netbsd:*`).
+- **[NETBSDTRAP]** NetBSD src at the same commit, facts only: `sys/arch/x86/x86/syscall.c`,
+  `sys/arch/aarch64/aarch64/syscall.c` and `lib/libc/arch/aarch64/SYS.h` (the registers of a system call, the SVC
+  immediate as its number, the carry flag and the errno).
+- **[OSGEN-OPENBSD]** The OpenBSD Project. src, 8.0 (commit 58ef3138855e39db066749e3b8e95b21b7471144 of
+  github.com/openbsd/src, "leave -beta"), read 2026-12-24. BSD-licensed (the headers' notices are in
+  src/os/openbsd/gen): the same facts as [OSGEN-NETBSD] from its own files (`osgen-openbsd:*`).
+- **[OPENBSDTRAP]** OpenBSD src at the same commit, facts only: `syscall` of `sys/arch/amd64/amd64/trap.c`,
+  `svc_handler` of `sys/arch/arm64/arm64/syscall.c`, and `SYSTRAP` of `lib/libc/arch/{amd64,aarch64}/SYS.h`.
+- **[OPENBSDPIN]** OpenBSD src at the same commit, facts only: `lib/libc/sys/pinsyscalls.2`, `pin_check` of
+  `sys/sys/syscall_mi.h`, and `elf_read_pintable` and `PT_OPENBSD_SYSCALLS` of `sys/kern/exec_elf.c`.
 - **[MANSYSCALL]** Linux man-pages 6.20 (2026-02-02), syscall(2), "Architecture calling conventions":
   https://man7.org/linux/man-pages/man2/syscall.2.html, read 2026-12-24. Facts only.
 

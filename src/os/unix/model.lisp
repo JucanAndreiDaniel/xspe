@@ -95,9 +95,11 @@
      ',numbering))
 
 (defmacro define-unix-conv (name &rest plist)
-  "a system call's entry on one ISA. Its registers are ABI's ISA's, checked here"
+  "a system call's entry on one ISA. Its registers are ABI's ISA's, checked here. :number :immediate is a number
+  that the instruction has"
   (let ((abi (getf plist :abi)))
-    (dolist (r (append (list (getf plist :number) (getf plist :result)) (getf plist :args)))
+    (dolist (r (append (unless (eq (getf plist :number) :immediate) (list (getf plist :number)))
+                       (list (getf plist :result)) (getf plist :args)))
       (abi-reg-number abi r)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *unix-convs* (acons ',name ',plist (remove ',name *unix-convs* :key #'car)))

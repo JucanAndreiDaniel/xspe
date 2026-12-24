@@ -824,5 +824,77 @@
         "package": "Osgen-dragonfly-sys-sys-stat-h",
         "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/stat.h",
         "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-netbsd:sys/kern/syscalls.master": {
+        "hash": "ff3771ae34524fdca39bd42d44e5e57a1f57e497743a8e90a633b07677c752ef2794128d180280bf26c073185f2d3a7fa41b89c8b05df632d0d8c87c92109e8e",
+        "package": "Osgen-netbsd-sys-kern-syscalls-master",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/kern/syscalls.master",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-netbsd:sys/sys/errno.h": {
+        "hash": "3f873ab5f5873de691d8140a5e66ff8d3053f5995fabe18196e65ff8a319a6fcb2495f66ec0be94022621a6b7da6487592dbead44c75a79055b8b95214a82d21",
+        "package": "Osgen-netbsd-sys-sys-errno-h",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/sys/errno.h",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-netbsd:sys/sys/fcntl.h": {
+        "hash": "1918b79fdce2f4845a0e28abe79a81634eae3f5ba27a77d311bfc612d157d0370659104b98590afa4b11a5b73a907c412ec8dd0924e9006edca6173b5952e841",
+        "package": "Osgen-netbsd-sys-sys-fcntl-h",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/sys/fcntl.h",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-netbsd:sys/sys/mman.h": {
+        "hash": "9fa55f5fc34d92702b7838c06b86f73c2e0c78b7cef13198e8e88d91dc17b59ac501d8effed5174dacf3fe7ae24e857c8898c9dd04231052e07b2b7c0a62dba4",
+        "package": "Osgen-netbsd-sys-sys-mman-h",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/sys/mman.h",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-netbsd:sys/sys/signal.h": {
+        "hash": "2eecda5695845d64c80e60bff61024729debade75074485106fdd8dda9a5cc263d96a827f71b1406882276b08052419fa715a019eb627d707ddc8791c00809ae",
+        "package": "Osgen-netbsd-sys-sys-signal-h",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/sys/signal.h",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-netbsd:sys/sys/stat.h": {
+        "hash": "321ccbd41032ae7133f9d93ab432eb00a5695fdee5aa1e4a5b7c815c95108af25d82573aa2897c6155070476e43c19777277d0c41720a89c2a08eee5f4df9e9c",
+        "package": "Osgen-netbsd-sys-sys-stat-h",
+        "url": "https://raw.githubusercontent.com/NetBSD/src/a8869c4b7f2de2a7043b4d444ea785787a0c88d1/sys/sys/stat.h",
+        "version": "a8869c4b7f2de2a7043b4d444ea785787a0c88d1"
+    },
+    "osgen-openbsd:sys/kern/syscalls.master": {
+        "hash": "03353beab407de25018efa85094e45b035295e7c862372208a4decb8193455d057fc96b6db61ff46da78e58c06e349910d0b45ff3d7123a8fdd2a01f38e3abbf",
+        "package": "Osgen-openbsd-sys-kern-syscalls-master",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/kern/syscalls.master",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
+    },
+    "osgen-openbsd:sys/sys/errno.h": {
+        "hash": "89c9cfef88af622b9e589f047e984a1bf984bf7d7ee668e97a3221f22a063e376362b418971cc94f56ee737674f2572980c5702836f6bfd187e666d2cfc66851",
+        "package": "Osgen-openbsd-sys-sys-errno-h",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/sys/errno.h",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
+    },
+    "osgen-openbsd:sys/sys/fcntl.h": {
+        "hash": "276ac38a72168888c9e09fe27644d630b90d47dc88f2629bca42c058d43f3847d593874dfd9e633914e40e1a9270308bcfb367f45e241f9c71bcb250ae61a5d4",
+        "package": "Osgen-openbsd-sys-sys-fcntl-h",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/sys/fcntl.h",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
+    },
+    "osgen-openbsd:sys/sys/mman.h": {
+        "hash": "21ffda53f35a1e0b623d5ad64da3298c5b206698054ae50964afc99d092c2d5c88e741f85e237f6d466318a6de246186d18761c458dd6ee65f7803f2fcb9be6c",
+        "package": "Osgen-openbsd-sys-sys-mman-h",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/sys/mman.h",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
+    },
+    "osgen-openbsd:sys/sys/signal.h": {
+        "hash": "dbd738557c3adcd45da4e610a58299153da90fba68bb962f306812e5393ac53d570020283c5f539bd229ecd0f16d138034292187b1f16e109f27517e8294a332",
+        "package": "Osgen-openbsd-sys-sys-signal-h",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/sys/signal.h",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
+    },
+    "osgen-openbsd:sys/sys/stat.h": {
+        "hash": "ad3205837ecf8a9dbbba08f4b57e19f2b28753eeb20f1f9f57675933cca629bc57848088248bc1b194300cbb0901d10b5718beecb5fb41cd8e6a0ac9710aab30",
+        "package": "Osgen-openbsd-sys-sys-stat-h",
+        "url": "https://raw.githubusercontent.com/openbsd/src/58ef3138855e39db066749e3b8e95b21b7471144/sys/sys/stat.h",
+        "version": "58ef3138855e39db066749e3b8e95b21b7471144"
     }
 }

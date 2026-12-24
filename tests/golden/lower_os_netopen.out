@@ -1,0 +1,19 @@
+write: hi-> 2 (host flags 000000)
+exit: 1 7
+open: 3
+-> -9 (host flags 001101)
+-> 3 (host flags 000100)
+netbsd-x86-64: call __fstat50 (440) is declared but not served
+-> -78 (host flags 000000)
+netbsd-a64: call mmap (197) is declared but not served
+-> -78 (host flags 000000)
+netbsd-x86-64: call mmap (197) is declared but not served
+-> -78 (host flags 000000)
+netbsd-x86-64: call __stat50 (439) is not described
+-> -78 (host flags 000000)
+netbsd-x86-64: no call number 62
+-> -78 (host flags 000000)
+openbsd-x86-64: no call number 198
+-> -78 (host flags 000000)
+openbsd-a64: call fork (2) is declared but not served
+-> -78 (host flags 000000)

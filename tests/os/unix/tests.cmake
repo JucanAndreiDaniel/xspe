@@ -28,3 +28,5 @@ if(XSPE_REGEN)
     add_test(NAME os_unix_regen COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/osgen/osgen.py
         --src ${CMAKE_BINARY_DIR}/osgen-src --fetch --check)
 endif()
+# NetBSD and OpenBSD
+include(${CMAKE_CURRENT_LIST_DIR}/netopen.cmake)

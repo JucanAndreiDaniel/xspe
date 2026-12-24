@@ -15,6 +15,7 @@ What is taken (docs/refs.md):
 - freebsd: from sys/kern/syscalls.master, a call's number, name and argument count; from the headers, the same
   constants. BSD-licensed: the files' copyright lines go into the output.
 - dragonfly: as freebsd, with DragonFly's form of syscalls.master (DRAGONFLY_ENTRY).
+- netbsd, openbsd: the same as freebsd, from their own syscalls.master and headers.
 A run on the same inputs writes the same files. A system is added as a function of SYSTEMS."""
 
 import argparse
@@ -232,10 +233,58 @@ def dragonfly(src):
            constants([src(h) for h in heads]))
 
 
+# ---- NetBSD and OpenBSD ----------------------------------------------------------------------------------------------
+
+def netbsd_master(text):
+    """(number, name, argument count) of each STD and NOERR entry of NetBSD's syscalls.master (the other types define
+    no call of a new program). A version makes the name __<name><version> (__fstat50), a name after the prototype
+    replaces it, as makesyscalls.sh gives SYS_<name>"""
+    calls = []
+    entry = re.compile(r'^(\d+)\s+(?:STD|NOERR)\b[^{}\n]*(?:\\\n[^{}\n]*)?\{(.*?)\}[ \t]*(\w*)', re.M | re.S)
+    for number, proto, alias in entry.findall(re.sub(r'^\s*[;%#].*$', '', text, flags=re.M)):
+        m = re.search(r'\|\w*\|(\d*)\|(\w+)\s*\((.*)\)\s*;', proto, re.S)
+        if not m:
+            raise SystemExit('osgen: syscalls.master: entry %s has no prototype' % number)
+        version, name, args = m.group(1), m.group(2), m.group(3).strip()
+        name = alias or ('__%s%s' % (name, version) if version else name)
+        calls.append((int(number), name, 0 if args == 'void' else args.count(',') + 1))
+    return calls
+
+
+def openbsd_master(text):
+    """(number, name, argument count) of each STD entry of OpenBSD's syscalls.master"""
+    calls = []
+    entry = re.compile(r'^(\d+)\s+STD\b[^{}\n]*\{(.*?)\}[ \t]*(\w*)', re.M | re.S)
+    for number, proto, alias in entry.findall(re.sub(r'^\s*[;%#].*$', '', text, flags=re.M)):
+        m = re.search(r'\bsys_(\w+)\s*\((.*)\)\s*;', proto, re.S)
+        if not m:
+            raise SystemExit('osgen: syscalls.master: entry %s has no prototype' % number)
+        args = m.group(2).strip()
+        calls.append((int(number), alias or m.group(1), 0 if args == 'void' else args.count(',') + 1))
+    return calls
+
+
+def bsd_notice(project, texts):
+    """every comment of the inputs that has a copyright line, whole (an RCS identification comes before it)"""
+    found = [c for text in texts for c in re.findall(r'/\*.*?\*/', text, re.S)[:3] if 'Copyright' in c]
+    return freebsd_notice(found, project)
+
+
+def bsd(numbering, master_calls):
+    def tables(src):
+        master = 'sys/kern/syscalls.master'
+        heads = ['sys/sys/errno.h', 'sys/sys/fcntl.h', 'sys/sys/mman.h', 'sys/sys/signal.h']
+        yield ('tables', numbering, [master] + heads, master_calls(src(master)),
+               constants([src(h) for h in heads]))
+    return tables
+
+
 SYSTEMS = {
     'linux': (linux, lambda src, inputs: LINUX_NOTICE),
     'freebsd': (freebsd, lambda src, inputs: freebsd_notice([src(i) for i in inputs])),
     'dragonfly': (dragonfly, lambda src, inputs: freebsd_notice([src(i) for i in inputs], 'DragonFly BSD')),
+    'netbsd': (bsd('netbsd', netbsd_master), lambda src, inputs: bsd_notice('NetBSD', [src(i) for i in inputs])),
+    'openbsd': (bsd('openbsd', openbsd_master), lambda src, inputs: bsd_notice('OpenBSD', [src(i) for i in inputs])),
 }
 
 

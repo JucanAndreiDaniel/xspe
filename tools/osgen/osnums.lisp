@@ -31,6 +31,8 @@
                   (member (string-downcase (symbol-name conv)) '("linux-x86-64" "linux-a64" "linux-rv64")
                           :test #'string=))))
   (format t "/* made by tools/osgen/osnums.lisp for ~A: do not edit. */~%#include <stdint.h>~%" wanted)
+  (when (eq (os.unix:unix-conv-fact conv :from) :libc)
+    (format t "#define XSPE_SYSCALL_FROM_LIBC 1 /* the kernel refuses a trap outside libc */~%"))
   (dolist (set os.unix::*unix-constants*)
     (when (string= (symbol-name (first set)) (symbol-name numbering))
       (dolist (c (cddr set))
