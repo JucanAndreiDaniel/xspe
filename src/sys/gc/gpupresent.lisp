@@ -155,7 +155,7 @@
     (declare (type u32 at))
     (when (= at #xFFFFFFFF) (return-from gv-data 0))
     (dotimes (k 21) (present-replay-put32 (+ at (* 4 k)) (isa.gx:gx-draw-word g k)))
-    (present-vkgfx-bind-gcn at)
+    (present-vkgfx-bind-programs *vkgfx* 0 0 at)
     1))
 
 (defun gv-draw (g)

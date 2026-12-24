@@ -60,7 +60,6 @@ set(XSPE_PRESENT_VK
     ${XSPE_TEXDEC_SPV_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/texup.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/vkgfx.lisp)
     ${CMAKE_CURRENT_LIST_DIR}/vkgfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_VD

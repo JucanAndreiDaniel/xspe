@@ -230,7 +230,7 @@
     #:present-vkgfx-compile-stage-cache
     #:present-vkgfx-disk-backend #:present-vkgfx-disk-limits #:present-vkgfx-spv-to-payload
     #:present-vkgfx-payload-to-spv #:present-vkgfx-disk-load-spv #:present-vkgfx-stage-cache-load
-    #:present-vkgfx-bc-codec #:present-vkgfx-rtt-view-format
+    #:present-vkgfx-bc-codec #:present-vkgfx-rtt-view-format #:present-vkgfx-bind-programs
     #:present-vkgfx-vk-fields #:present-vkgfx-lower-writes #:present-vkgfx-direct-open #:present-vkgfx-direct-close
     #:present-vkgfx-direct-set-target #:present-vkgfx-direct-flush #:present-vkgfx-direct-end-frame
     #:present-vkgfx-define-compute-shader #:present-vkgfx-dispatch-spv
@@ -261,7 +261,7 @@
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
-    #:present-replay-overwritten
+    #:present-replay-invalidate-rect #:present-rows-overlap #:present-targets #:present-replay-overwritten
     #:present-replay-dummy #:present-replay-sampler-normalized #:present-replay-swizzle-word
     #:present-replay-tex-finish-upload #:present-replay-texture-decoded #:present-replay-texture-key
     #:present-replay-texture-no-format #:present-replay-texture-target #:present-replay-upload-gfx-level

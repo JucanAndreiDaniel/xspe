@@ -185,7 +185,7 @@
       (block dc-tex-out
         (pair-texture-ensure
           (pc p address key (+ (pr-frames p) 1) image sl
-           :vkfmt (vk-value VK_FORMAT_R8G8B8A8_UNORM) :w tw :h th :levels levels
+           :format (vk-value VK_FORMAT_R8G8B8A8_UNORM) :w tw :h th :levels levels
            :hash-form (dc-tex-hash tsp tcw tw th)
            :on-upload-hit (when (= (dc-tex-decode p image tsp tcw tw th levels) 0)
                             (setf (aref (pc-tex-hash pc) sl) 0))

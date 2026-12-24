@@ -3,6 +3,7 @@
 ;;;;
 ;;;; src/core/gfx/pairtab.lisp and src/core/gfx/replay.lisp name no host: they ask through the RH-* forms. Each host
 ;;;; defines them all, as macros, so a form costs what the call under it does.
+;;; BY HAND (#4373): a host's forms, one macro each. Wanted: each form from the description of the host's calls.
 
 (in-package :present)
 
