@@ -12,6 +12,11 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/os.lisp
     ${CMAKE_CURRENT_LIST_DIR}/light.lisp
     ${CMAKE_CURRENT_LIST_DIR}/alloc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/libc/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/libc/form.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/libcbind.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/libc/string.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/libc/posix.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libcstr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libcnum.lisp
