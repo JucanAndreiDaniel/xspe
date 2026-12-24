@@ -850,30 +850,31 @@ weak_worker:
         svc     #0xa
 
 // Exercise all 6 weak SVCs 200 times for thread index X0 (0..3); store 1 at res + 4*X0 if all pass,
-// and return the thread's GetThreadId(+pseudo-thread+) in X0.
+// and return the thread's GetThreadId(+pseudo-thread+) in X0. An SVC leaves 0 in x8 to x17: what the loop keeps is
+// in x21, x22 and x26 to x28, which its callers do not use then.
 weak_svc_loop:
-        mov     x11, x0
-        mov     w12, #1                 // ok flag
-        mov     w13, #200               // rounds
-        mov     x14, #0                 // last tid
+        mov     x27, x0
+        mov     w28, #1                 // ok flag
+        mov     w21, #200               // rounds
+        mov     x22, #0                 // last tid
 1:      svc     #0x10                   // GetCurrentProcessorNumber -> 0..2
         cmp     w0, #3
         b.lo    2f
-        mov     w12, #0
+        mov     w28, #0
 2:      mov     w1, #-32768             // +pseudo-thread+ = 0xFFFF8000
         svc     #0x25                   // GetThreadId(self)
         cbnz    w0, 3f
         cbz     x1, 3f
-        mov     x14, x1
+        mov     x22, x1
         b       4f
-3:      mov     w12, #0
-4:      mrs     x9, tpidrro_el0
+3:      mov     w28, #0
+4:      mrs     x26, tpidrro_el0
         mov     w10, #0xbeef
-        strh    w10, [x9, #0x102]
+        strh    w10, [x26, #0x102]
         svc     #0x36                   // SynchronizePreemptionState
-        ldrh    w10, [x9, #0x102]
+        ldrh    w10, [x26, #0x102]
         cbz     w10, 5f
-        mov     w12, #0
+        mov     w28, #0
 5:      mov     w0, #0
         mov     x1, #0
         mov     x2, #0
@@ -886,13 +887,13 @@ weak_svc_loop:
         mov     x2, #0
         svc     #0x5d                   // InvalidateProcessDataCache
         cbz     w0, 6f
-        mov     w12, #0
-6:      subs    w13, w13, #1
+        mov     w28, #0
+6:      subs    w21, w21, #1
         b.ne    1b
-        adrp    x9, res
-        add     x9, x9, :lo12:res
-        str     w12, [x9, w11, uxtw #2]
-        mov     x0, x14
+        adrp    x26, res
+        add     x26, x26, :lo12:res
+        str     w28, [x26, w27, uxtw #2]
+        mov     x0, x22
         ret
 
 // ---- 8: SetThreadCoreMask while worker loops on weak svc #0x10 --------------------------
@@ -927,15 +928,15 @@ t_weak_core_move:
         svc     #0x7
 
 weak_move_worker:
-        adrp    x10, res
-        add     x10, x10, :lo12:res
+        adrp    x21, res
+        add     x21, x21, :lo12:res
         svc     #0x10                   // confirm on core 1 before signalling ready
         cmp     w0, #1
         b.ne    1f
-        add     x11, x10, #16
+        add     x11, x21, #16
         mov     w9, #1
         stlr    w9, [x11]
-        mov     x12, #0
+        mov     x22, #0
 // 8-count loop calling only weak svc #0x10 so turns end on pure guest instructions: 7 instructions, and the
 // call counts once more. 8 divides a turn's 100000; at 9 a turn ends on the SVC after nine turns at most, and
 // the worker leaves its old core without the scheduler's check of the mask
@@ -943,11 +944,11 @@ weak_move_worker:
         nop
         nop
         nop
-        add     x12, x12, #1
+        add     x22, x22, #1
         cmp     w0, #2
         b.ne    2b
         mov     w9, #1
-        str     w9, [x10, #4]
+        str     w9, [x21, #4]
 1:      svc     #0x0a
 
 // ---- 9: SetThreadActivity pause/resume while worker loops on weak svc #0x10 -------------
@@ -1001,16 +1002,16 @@ t_weak_pause:
 weak_pause_worker:
         adrp    x10, res
         add     x10, x10, :lo12:res
-        add     x11, x10, #16           // ready
-        add     x12, x10, #20           // stop
-        add     x13, x10, #24           // counter
-        mov     w14, #0
+        add     x21, x10, #16           // ready
+        add     x22, x10, #20           // stop
+        add     x23, x10, #24           // counter
+        mov     w24, #0
         mov     w9, #1
-        stlr    w9, [x11]
+        stlr    w9, [x21]
 1:      svc     #0x10                   // weak SVC only
-        add     w14, w14, #1
-        stlr    w14, [x13]
-        ldar    w9, [x12]
+        add     w24, w24, #1
+        stlr    w24, [x23]
+        ldar    w9, [x22]
         cbz     w9, 1b
         svc     #0x0a
 

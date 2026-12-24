@@ -101,12 +101,12 @@ transact:
         svc     #0x21
         ret
 // copy X2 doublewords from X1 to the message buffer and send it on W0
-send:   mov     x16, x30
+send:   mov     x29, x30
         mov     w9, w0
         bl      copy
         mov     w0, w9
         svc     #0x21
-        ret     x16
+        ret     x29
 // copy X2 doublewords from X1 to the message buffer
 copy:   mov     x3, x21
 1:      ldr     x4, [x1]

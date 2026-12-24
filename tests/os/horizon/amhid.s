@@ -201,7 +201,7 @@ start:  adrp    x20, res
 // a request with no argument: command W1 on handle W0 -> w0 the SVC's
 // result, w1 the reply's (a reply with a special header has its out header
 // at 0x10 too, as one or two handles fit before it)
-plain:  mov     x16, x30
+plain:  mov     x29, x30
         mov     w9, w0
         mov     w11, w1
         adr     x1, m_plain
@@ -211,17 +211,17 @@ plain:  mov     x16, x30
         mov     w0, w9
         svc     #0x21
         ldr     w1, [x21, #24]
-        ret     x16
+        ret     x29
 // copy X2 doublewords from X1 to the message buffer and send it on W0
-send:   mov     x16, x30
+send:   mov     x29, x30
         mov     w9, w0
         bl      copy
         mov     w0, w9
         svc     #0x21
         ldr     w1, [x21, #24]
-        ret     x16
+        ret     x29
 // as send, with the X descriptor of the 12 bytes of ids at res + 0xf0
-send_x: mov     x16, x30
+send_x: mov     x29, x30
         mov     w9, w0
         bl      copy
         add     x3, x20, #0xf0
@@ -229,7 +229,7 @@ send_x: mov     x16, x30
         mov     w0, w9
         svc     #0x21
         ldr     w1, [x21, #24]
-        ret     x16
+        ret     x29
 
 // copy X2 doublewords from X1 to the message buffer
 copy:   mov     x3, x21
