@@ -83,6 +83,8 @@
 
 ;;; ---- the equipment's entries, by kind ----------------------------------------------------------
 
+;;; BY HAND (#4131): the equipment on a channel, dispatched by its kind in code. Wanted: a declared list of the
+;;; equipment and its functions.
 (defun eq-function (ch code)
   "offer function CODE to channel CH's equipment -> +fc-...+"
   (declare (type u32 ch code))

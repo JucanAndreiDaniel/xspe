@@ -79,22 +79,25 @@
 
 ;;; ---- Station Processor Channel MMIO (virtual byte 0xF0000..0xF0FFF) -------
 
+;; 32-bit registers at multiples of 4: an offset between them reads 0 and writes nothing (CY205-IO-READ)
+(defdevice cy205-con :size #x100 :state (cy200 cpu :declared t))
+(defdevreg cy205-con data-in #x00 :access :ro :read-acts t
+  :read (let ((c (cy205-con-getc))) (if (< c 0) 0 (wrap 32 c))))
+(defdevreg cy205-con data-out #x00 :access :wo :keep 0 :write ((cy205-con-emit (wrap 8 v))))
+;; bit 0: TX ready; bit 1: RX ready
+(defdevreg cy205-con status #x04 :access :ro :read (logior 1 (if (< *con-in-pos* *con-in-len*) 2 0)))
+(defdevreg cy205-con ident #x08 :access :ro :read #x02050018) ; station channel ID
+(define-device-access cy205-con)
+
 (defun cy205-io-read (cpu off)
-  "Read 32-bit station processor channel register at byte offset OFF."
-  (declare (type cy200 cpu) (type u32 off) (ignore cpu))
-  (case (logand off #xFF)
-    (#x00 (let ((c (cy205-con-getc)))
-            (if (< c 0) 0 (wrap 32 c))))
-    (#x04 (logior 1 (if (< *con-in-pos* *con-in-len*) 2 0))) ; bit0=TX ready, bit1=RX available
-    (#x08 #x02050018)                                        ; Cyber 205 18-bit station channel ID
-    (t 0)))
+  "Read 32-bit console channel register at byte offset OFF."
+  (declare (type cy200 cpu) (type u32 off))
+  (if (logtest off 3) 0 (cy205-con-read cpu off)))
 
 (defun cy205-io-write (cpu off val)
-  "Write 32-bit station processor channel register at byte offset OFF."
-  (declare (type cy200 cpu) (type u32 off val) (ignore cpu))
-  (case (logand off #xFF)
-    (#x00 (cy205-con-emit (wrap 8 val)))
-    (t nil))
+  "Write 32-bit console channel register at byte offset OFF."
+  (declare (type cy200 cpu) (type u32 off val))
+  (unless (logtest off 3) (cy205-con-write cpu off val))
   nil)
 
 ;;; ---- Monitor Exchange Jump (EXJ) Dispatcher (codes 1..4) ------------------

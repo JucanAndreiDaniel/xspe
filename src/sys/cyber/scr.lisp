@@ -80,6 +80,7 @@
           (t nil)))
   nil)
 
+;;; BY HAND (#4131): the descriptor word's eight functions, dispatched in code. Wanted: declared commands.
 (defun scr-execute (r d)
   "descriptor D on register R -> the answer"
   (declare (type u32 r d))
