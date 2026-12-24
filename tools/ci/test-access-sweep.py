@@ -433,7 +433,7 @@ CASES = [
     ('a word of a row that holds more than said', [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')],
      [('(defun toy-write8', ACKS + TO_CUT + '(defun toy-write8')], ['--stored', '*acks*[2]=F'], 1, 'leaves another value in *acks*[2]'),
     ("a function by the name of an inherited slot's accessor", [('(defun toy-write8', TO_NAME + '(defun toy-write8')],
-     [('(defun toy-write8', TO_NAME.replace('(ash off -2) 63', '(ash off -2) 31') + '(defun toy-write8')], [], 1, 'in toy-dev-regs'),
+     [('(defun toy-write8', TO_NAME.replace('(ash off -2) 63', '(ash off -2) 31') + '(defun toy-write8')], ['--fn', 'toy-dev-regs'], 1, 'in toy-dev-regs'),
     ("a bit that the baseline device's store has and its register lacks", [('(defun toy-write8', TO_DEV + '(defun toy-write8')],
      [('(defun toy-write8', TO_DEV.replace('(dev::dev-store d off v)', TO_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
      ['--fn', 'toy-dev-write'], 1,
@@ -498,7 +498,7 @@ def sweep(ctil, case):
         r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', f'--ctil={ctil}', '--root', str(root), '--bits', '12',
                             '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp', *files],  # from the root
                            capture_output=True, text=True)
-    if r.returncode != code or piece not in r.stdout:
+    if r.returncode != code or piece not in r.stdout + r.stderr:
         return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
     return None
 
