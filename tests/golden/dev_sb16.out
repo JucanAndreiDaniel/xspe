@@ -34,6 +34,18 @@ ok D9h then D6h: the last block's IRQ: 00000001
 ok the DSP's frames made at 8000 Hz in 24 ms (paused too): 000000C0
 ok 75h: 62 samples of 4-bit ADPCM, FNV-1a: 8DE302FD
 ok 75h: the IRQ at the transfer's end: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
+ok one byte of ADPCM: the next IRQ is one tick away: 00000064
+ok one byte of ADPCM: the IRQ: 00000001
 ok 80h: IRQ 5: 000000F2
 ok 81h: DMA 1 and 5: 00000022
 ok 22h's left nibble F is 30h's level 31: 000000F8

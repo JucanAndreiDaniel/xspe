@@ -351,7 +351,8 @@
         ((and (= (sb-en8 b) 1) (= (sb-pause8 b) 0))
          (let ((f (sb-fmt8 b)) (n (+ (sb-len8 b) 1)))
            (declare (type u32 f) (type s32 n))
-           (if (= (sb-out8 b) 0) n (by-format f :pcm pcm-ticks :adpcm adpcm-ticks))))
+           ;; a block shorter than what its start took (ADPCM's reference and first code byte) ends at the next tick
+           (max 1 (if (= (sb-out8 b) 0) n (by-format f :pcm pcm-ticks :adpcm adpcm-ticks)))))
         ((and (= (sb-en16 b) 1) (= (sb-pause16 b) 0))
          (if (= (sb-stereo16 b) 1) (ash (+ (sb-len16 b) 2) -1) (+ (sb-len16 b) 1)))
         (t #xFFFFFFFF)))

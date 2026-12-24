@@ -75,6 +75,19 @@
 
 (defun reset-dsp () (wr #x226 1) (wr #x226 0))
 
+(defun short-adpcm (c auto)
+  "command C (auto-initialised: AUTO) with a block of one byte, at 10000 Hz"
+  (declare (type u32 c auto))
+  (card +sb-16+)
+  (reset-dsp) (dsp-rd)
+  (fill-mem #x30000 64 11)
+  (dma8 1 (if (= auto 1) #x58 #x48) #x30000 31)
+  (dsp #x40) (dsp 156)
+  (if (= auto 1) (progn (dsp #x48) (dsp 0) (dsp 0) (dsp c)) (progn (dsp c) (dsp 0) (dsp 0)))
+  (chk "one byte of ADPCM: the next IRQ is one tick away" (sb-next *b* *now*) 100)
+  (at 100)
+  (chk "one byte of ADPCM: the IRQ" (sb-line *b*) 1))
+
 (defun main ()
   ;; ---- reset, identification
   (card +sb-16+)
@@ -176,6 +189,9 @@
     (chk "75h: 62 samples of 4-bit ADPCM, FNV-1a" h #x8DE302FD))
   (at 100) (at 100)
   (chk "75h: the IRQ at the transfer's end" (sb-line *b*) 1)
+  ;; ---- ADPCM's shortest block: one byte, the reference, by the three formats, single and auto-initialised
+  (short-adpcm #x75 0) (short-adpcm #x77 0) (short-adpcm #x17 0)
+  (short-adpcm #x7D 1) (short-adpcm #x7F 1) (short-adpcm #x1F 1)
   ;; ---- the mixer
   (wr #x224 #x80)
   (chk "80h: IRQ 5" (rd #x225) #xF2)
