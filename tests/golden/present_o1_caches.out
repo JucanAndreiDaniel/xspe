@@ -37,6 +37,7 @@ ok target chain 0
 ok target chain 1
 ok target chain 2
 ok target drawn chain new flags
+128 live: probes total/max: target-at 196/6, find 196/6, image 211/10
 ok target o1 live lookups ok
 ok target-at avg probes <= 2
 ok target-at max probes <= 16
@@ -49,6 +50,11 @@ ok target close reset probe-steps
 ok target close reset clears target-at
 ok target close reset clears find-slot
 ok target close reset clears has-image
+ok newest: the second shape
+ok newest: the first shape drawn to again
+ok newest: the depth target
+ok newest: the colour target under it
+ok newest: 4000 stores, uses and forgets
 ok view full count
 ok view initial emits
 ok view all 2048 hit

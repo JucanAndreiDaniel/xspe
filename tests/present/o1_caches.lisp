@@ -184,6 +184,8 @@
               (let ((d (- (pr-target-probe-steps p2) b0)))
                 (incf sum-img d)
                 (when (> d max-img) (setq max-img d))))))
+        (format t "~D live: probes total/max: target-at ~D/~D, find ~D/~D, image ~D/~D~%"
+                live sum-at max-at sum-find max-find sum-img max-img)
         (o1-check "target o1 live lookups ok" ok t)
         (o1-check "target-at avg probes <= 2" (<= sum-at (* 2 live)) t)
         (o1-check "target-at max probes <= 16" (<= max-at 16) t)
@@ -198,6 +200,50 @@
       (o1-check "target close reset clears target-at" (present-target-at p2 #x200000) 0)
       (o1-check "target close reset clears find-slot" (present-target-find-slot p2 #x200000 64 64 1) -1)
       (o1-check "target close reset clears has-image" (present-has-target-image-p p2 1000) nil))))
+
+;; a guest renders to an address anew with another shape: what is read there is the newest, never the one that stood
+;; there first; every mix of stores, uses and forgets against the plain answer
+(defun o1-newest (p address colour)
+  "the answer by walking every slot: 1 + the slot at ADDRESS with the newest use, colour targets alone with COLOUR"
+  (let ((best 0) (age 0))
+    (dotimes (i (pr-target-count p) best)
+      (when (and (= (aref (pr-target-address p) i) address) (/= (aref (pr-target-image p) i) 0)
+                 (or (not colour) (= (present-surface-depth-p (aref (pr-target-format p) i)) 0)))
+        (let ((a (wrap 32 (- (pr-target-stamp p) (aref (pr-target-use p) i)))))
+          (when (or (= best 0) (< a age)) (setq best (+ i 1) age a)))))))
+
+(defun o1-test-target-newest ()
+  ;; the core registers no depth format (each machine brings its own), so two codes stand for one of each kind
+  (setf (symbol-function 'present-surface-depth-p) (lambda (code) (if (= code 2) 1 0)))
+  (let ((p (make-present)) (colour 1) (depth 2))
+    (present-reset-common p)
+    (present-target-store p #x50000 64 64 colour 401)
+    (present-target-store p #x50000 128 128 colour 402)
+    (o1-check "newest: the second shape" (present-target-at p #x50000) 2)
+    (present-target-layers p #x50000 64 64 colour 1)
+    (o1-check "newest: the first shape drawn to again" (present-target-at p #x50000) 1)
+    (present-target-store p #x50000 64 64 depth 403)
+    (o1-check "newest: the depth target" (present-target-at p #x50000) 3)
+    (o1-check "newest: the colour target under it" (present-color-target-at p #x50000) 1)
+    ;; random: 12 addresses, 2 shapes, 2 formats, so that chains mix and slots move; the stamp passes 2^32
+    (present-targets-reset p)
+    (setf (pr-target-stamp p) #xFFFFFF00)
+    (let ((seed 1) (wrong 0))
+      (flet ((rnd (n) (setq seed (logand (+ (* seed 1103515245) 12345) #x7FFFFFFF)) (mod (ash seed -8) n)))
+        (dotimes (step 4000)
+          (let ((address (+ #x100000 (* #x10000 (rnd 12))))
+                (size (if (= (rnd 2) 0) 64 128))
+                (format (if (= (rnd 4) 0) depth colour)))
+            (cond ((= (rnd 8) 0) (present-target-forget p address))
+                  ((>= (present-target-find-slot p address size size format) 0)
+                   (present-target-layers p address size size format 1))
+                  (t (present-target-store p address size size format (+ 1000 step)))))
+          (dotimes (k 12)
+            (let ((a (+ #x100000 (* #x10000 k))))
+              (unless (and (= (present-target-at p a) (o1-newest p a nil))
+                           (= (present-color-target-at p a) (o1-newest p a t)))
+                (incf wrong))))))
+      (o1-check "newest: 4000 stores, uses and forgets" wrong 0))))
 
 (defun o1-test-pair-views ()
   (let ((p (make-present))
@@ -313,6 +359,7 @@
 
 (o1-test-pipelines)
 (o1-test-targets)
+(o1-test-target-newest)
 (o1-test-pair-views)
 (o1-test-pair-textures)
 (if (= *o1-fail* 0)
