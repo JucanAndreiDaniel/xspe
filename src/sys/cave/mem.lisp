@@ -1,6 +1,5 @@
 ;;;; mem.lisp - CAVE 68000 24-bit memory map: ROM, RAM, video memories, inputs and the MSM6295.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; One board's map ([MAME-ARCADE], docs/refs.md, src/mame/atlus/cave.cpp, line 1104; facts only):
 ;;;;   000000h-07FFFFh  512 KiB Program ROM
@@ -28,65 +27,22 @@
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
-(defun cave-prom-read8 (off)
-  (declare (type u32 off))
-  (if (> *prom-size* 0)
-      (mem-read 8 (+ +prom+ (mod off *prom-size*)))
-      0))
-
-(defun cave-read8 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr #x080000) (cave-prom-read8 addr))
-      ((and (>= addr #x100000) (< addr #x110000)) (mem-read 8 (+ +ram+ (- addr #x100000))))
-      ((and (>= addr #x200000) (< addr #x210000)) (mem-read 8 (+ +sprram+ (- addr #x200000))))
-      ((and (>= addr #x300000) (< addr #x308000)) (mem-read 8 (+ +tmap+ (- addr #x300000))))
-      ((and (>= addr #x500000) (< addr #x510000)) (mem-read 8 (+ +palram+ (- addr #x500000))))
-      ((and (>= addr #x600000) (< addr #x600004))
-       (let ((w (if (< addr #x600002) *in0* *in1*)))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      ((= addr #x800001) (msm-read-status))
-      (t #xFF))))
-
-(defun cave-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (logior (ash (cave-read8 addr) 8) (cave-read8 (+ addr 1)))))
-
-(defun cave-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (>= addr #x100000) (< addr #x110000))
-       (let ((off (- addr #x100000)))
-         (declare (type u32 off))
-         (mem-write 8 (+ +ram+ off) v)
-         (code-line-check addr)))
-      ((and (>= addr #x200000) (< addr #x210000)) (mem-write 8 (+ +sprram+ (- addr #x200000)) v))
-      ((and (>= addr #x300000) (< addr #x308000)) (mem-write 8 (+ +tmap+ (- addr #x300000)) v))
-      ((and (>= addr #x400000) (< addr #x400006))
-       (let* ((idx (ash (logand addr #x7) -1))
-              (cur (aref *vid-regs* idx)))
-         (setf (aref *vid-regs* idx)
-               (if (= (logand addr 1) 0)
-                   (logior (ash (the u16 v) 8) (logand cur #xFF))
-                   (logior (logand cur #xFF00) v)))))
-      ((and (>= addr #x500000) (< addr #x510000)) (mem-write 8 (+ +palram+ (- addr #x500000)) v))
-      ((= addr #x800001) (msm-write v))
-      (t nil)))
-  nil)
-
-(defun cave-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cave-write8 addr (ash v -8))
-    (cave-write8 (+ addr 1) (logand v #xFF)))
-  nil)
+;; layer 0's control and the inputs are words, their high byte at the even address.  A word drops A0 and is its two
+;; bytes, the even one first
+(defbusmap cave (:bits 24 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF)
+  (prom    #x000000 #x80000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
+  (no-prom #x000000 #x80000 :read 0)
+  (ram     #x100000 #x10000 :ram +ram+ :after-write (code-line-check a))
+  (sprram  #x200000 #x10000 :ram +sprram+)
+  (tmap    #x300000 #x08000 :ram +tmap+)
+  (vid-hi  #x400000 1 :count 3 :stride 2 :value (ldb (byte 8 8) (aref *vid-regs* i)) :access :wo)
+  (vid-lo  #x400001 1 :count 3 :stride 2 :value (ldb (byte 8 0) (aref *vid-regs* i)) :access :wo)
+  (palram  #x500000 #x10000 :ram +palram+)
+  (in0-hi  #x600000 1 :value (ldb (byte 8 8) *in0*) :access :ro)
+  (in0-lo  #x600001 1 :value (ldb (byte 8 0) *in0*) :access :ro)
+  (in1-hi  #x600002 1 :value (ldb (byte 8 8) *in1*) :access :ro)
+  (in1-lo  #x600003 1 :value (ldb (byte 8 0) *in1*) :access :ro)
+  (msm     #x800001 1 :read (msm-read-status) :write (msm-write v)))
 
 (defun cave-peek16 (a)
   (declare (type u32 a))
