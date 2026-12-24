@@ -5,7 +5,7 @@
 
 ;;; ---- Branch Condition Evaluation (PM0044) ----
 
-(defun stm8-cond-p (prefix op cc)
+(defun-in-place stm8-cond-p (prefix op cc)
   "Evaluate STM8 conditional jump condition for PREFIX (0 or #x90), OP (#x20..#x2F), and CC."
   (declare (type u8 prefix op cc))
   (let ((c  (if (/= (logand cc +cc-c+)  0) 1 0))
@@ -46,8 +46,7 @@
 
 ;;; ---- 8-bit ALU & Shift Helpers ----
 
-(defun stm8-add8 (cpu a b cin update-hc)
-  (declare (type stm8-cpu cpu) (type u8 a b cin update-hc))
+(defsemantics stm8 stm8-add8 ((a u8) (b u8) (cin u8) (update-hc u8))
   (let* ((cc (logand cin 1))
          (sum (+ (the u16 a) (the u16 b) (the u16 cc)))
          (res (logand sum #xFF))
@@ -62,12 +61,11 @@
                        (if (/= update-hc 0) +cc-h+ 0)))
          (bits (logior vf nf zf cf (if (/= update-hc 0) hf 0))))
     (declare (type u16 sum) (type u8 cc res hf vf nf zf cf mask bits))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask)) bits))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask)) bits))
     res))
 
-(defun stm8-sub8 (cpu a b bin)
+(defsemantics stm8 stm8-sub8 ((a u8) (b u8) (bin u8))
   "Compute A - B - BIN, updating V, N, Z, C."
-  (declare (type stm8-cpu cpu) (type u8 a b bin))
   (let* ((bb (logand bin 1))
          (diff (- (the (signed-byte 32) a) (the (signed-byte 32) b) (the (signed-byte 32) bb)))
          (res (logand diff #xFF))
@@ -79,12 +77,11 @@
          (cf (if (< diff 0) +cc-c+ 0))
          (mask (logior +cc-v+ +cc-n+ +cc-z+ +cc-c+)))
     (declare (type (signed-byte 32) diff) (type u8 bb res vf nf zf cf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf nf zf cf)))
     res))
 
-(defun stm8-neg8 (cpu v)
-  (declare (type stm8-cpu cpu) (type u8 v))
+(defsemantics stm8 stm8-neg8 ((v u8))
   (let* ((res (logand (- 256 (the u16 v)) #xFF))
          (vf (if (= v #x80) +cc-v+ 0))
          (cf (if (/= res 0) +cc-c+ 0))
@@ -92,46 +89,42 @@
          (zf (if (= res 0) +cc-z+ 0))
          (mask (logior +cc-v+ +cc-n+ +cc-z+ +cc-c+)))
     (declare (type u8 res vf cf nf zf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf nf zf cf)))
     res))
 
-(defun stm8-cpl8 (cpu v)
-  (declare (type stm8-cpu cpu) (type u8 v))
+(defsemantics stm8 stm8-cpl8 ((v u8))
   (let ((res (logxor v #xFF)))
     (declare (type u8 res))
     (stm8-set-cc-nz cpu res 0)
     (stm8-set-cc-flag cpu +cc-c+ 1)
     res))
 
-(defun stm8-inc8 (cpu v)
-  (declare (type stm8-cpu cpu) (type u8 v))
+(defsemantics stm8 stm8-inc8 ((v u8))
   (let* ((res (logand (1+ (the u16 v)) #xFF))
          (vf (if (= v #x7F) +cc-v+ 0))
          (nf (if (/= (logand res #x80) 0) +cc-n+ 0))
          (zf (if (= res 0) +cc-z+ 0))
          (mask (logior +cc-v+ +cc-n+ +cc-z+)))
     (declare (type u8 res vf nf zf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf nf zf)))
     res))
 
-(defun stm8-dec8 (cpu v)
-  (declare (type stm8-cpu cpu) (type u8 v))
+(defsemantics stm8 stm8-dec8 ((v u8))
   (let* ((res (logand (1- (the (signed-byte 16) v)) #xFF))
          (vf (if (= v #x80) +cc-v+ 0))
          (nf (if (/= (logand res #x80) 0) +cc-n+ 0))
          (zf (if (= res 0) +cc-z+ 0))
          (mask (logior +cc-v+ +cc-n+ +cc-z+)))
     (declare (type u8 res vf nf zf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf nf zf)))
     res))
 
-(defun stm8-shift8 (cpu sub v)
+(defsemantics stm8 stm8-shift8 ((sub u8) (v u8))
   "Execute unary shift/rotate SUB (#x4 srl, #x6 rrc, #x7 sra, #x8 sll, #x9 rlc) on 8-bit V."
-  (declare (type stm8-cpu cpu) (type u8 sub v))
-  (let ((cin (if (/= (logand (stm8-cpu-cc cpu) +cc-c+) 0) 1 0))
+  (let ((cin (if (/= (logand (reg cc) +cc-c+) 0) 1 0))
         (cout 0)
         (res 0))
     (declare (type u8 cin cout res))
@@ -146,9 +139,8 @@
     (stm8-set-cc-flag cpu +cc-c+ cout)
     res))
 
-(defun stm8-rmw8 (cpu sub v)
+(defsemantics stm8 stm8-rmw8 ((sub u8) (v u8))
   "Execute unary RMW op SUB (low nibble 0..F) on 8-bit V; return (u8 result)."
-  (declare (type stm8-cpu cpu) (type u8 sub v))
   (case sub
     (#x0 (stm8-neg8 cpu v))
     (#x3 (stm8-cpl8 cpu v))
@@ -165,8 +157,7 @@
 
 ;;; ---- 16-bit ALU & Shift Helpers ----
 
-(defun stm8-addw (cpu a b)
-  (declare (type stm8-cpu cpu) (type u16 a b))
+(defsemantics stm8 stm8-addw ((a u16) (b u16))
   (let* ((sum (+ (the u32 a) (the u32 b)))
          (res (logand sum #xFFFF))
          (hf (if (> (+ (logand a #xFF) (logand b #xFF)) #xFF) +cc-h+ 0))
@@ -178,12 +169,11 @@
          (cf (if (> sum #xFFFF) +cc-c+ 0))
          (mask (logior +cc-v+ +cc-h+ +cc-n+ +cc-z+ +cc-c+)))
     (declare (type u32 sum) (type u16 res) (type u8 hf vf nf zf cf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf hf nf zf cf)))
     res))
 
-(defun stm8-subw (cpu a b)
-  (declare (type stm8-cpu cpu) (type u16 a b))
+(defsemantics stm8 stm8-subw ((a u16) (b u16))
   (let* ((diff (- (the (signed-byte 32) a) (the (signed-byte 32) b)))
          (res (logand diff #xFFFF))
          (hf (if (< (logand a #xFF) (logand b #xFF)) +cc-h+ 0))
@@ -195,14 +185,13 @@
          (cf (if (< diff 0) +cc-c+ 0))
          (mask (logior +cc-v+ +cc-h+ +cc-n+ +cc-z+ +cc-c+)))
     (declare (type (signed-byte 32) diff) (type u16 res) (type u8 hf vf nf zf cf mask))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                     (logior vf hf nf zf cf)))
     res))
 
-(defun stm8-rmw16 (cpu sub v)
+(defsemantics stm8 stm8-rmw16 ((sub u8) (v u16))
   "Execute 16-bit unary op SUB (#x0..#xF) on X/Y value V."
-  (declare (type stm8-cpu cpu) (type u8 sub) (type u16 v))
-  (let ((cin (if (/= (logand (stm8-cpu-cc cpu) +cc-c+) 0) 1 0)))
+  (let ((cin (if (/= (logand (reg cc) +cc-c+) 0) 1 0)))
     (declare (type u8 cin))
     (case sub
       (#x0 (let* ((res (logand (- 65536 (the u32 v)) #xFFFF))
@@ -212,7 +201,7 @@
                   (zf (if (= res 0) +cc-z+ 0))
                   (mask (logior +cc-v+ +cc-n+ +cc-z+ +cc-c+)))
              (declare (type u16 res) (type u8 vf cf nf zf mask))
-             (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) (logxor #xFF mask))
+             (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
                                              (logior vf nf zf cf)))
              res))
       (#x3 (let ((res (logxor v #xFFFF)))
