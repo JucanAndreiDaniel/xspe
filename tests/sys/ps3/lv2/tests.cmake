@@ -3,6 +3,20 @@
 # sysPrxForUser, the libraries. Each checks itself (an error shows in the
 # golden output as the exit status).
 set(hle_tests ${CMAKE_CURRENT_LIST_DIR})
+# The kit's --watch refuses a malformed value, naming it.
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
+    add_test(NAME kit_watch_cli
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${hle_tests}/watchcli.cmake)
+    # the scheduler a run picks: host threads, or with --deterministic the deterministic one
+    add_test(NAME kit_threads
+        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DHOST=${XSPE_THREADS_HOST} -DMODE=${XSPE_MODE}
+            -P ${hle_tests}/threadsopt.cmake)
+endif()
+
+# All below load LV2's libraries, which an lle build does not have (src/sys/ps3/machine.cmake).
+if(XSPE_MODE STREQUAL "lle")
+    return()
+endif()
 foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgdec mmap rtc net nodevice np osk spurs spurswkl codec flash statecheck lsnotify liblv2 rec vsh)
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
@@ -17,16 +31,6 @@ xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${X
 # The watch on guest memory: a PPU thread's stores, an SPU's DMA put, a write beside the range.
 xspe_eval_test(hle_watch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/schedprg.lisp ${hle_tests}/watch.lisp)
-# The kit's --watch refuses a malformed value, naming it.
-if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
-    add_test(NAME kit_watch_cli
-        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -P ${hle_tests}/watchcli.cmake)
-    # the scheduler a run picks: host threads, or with --deterministic the deterministic one
-    add_test(NAME kit_threads
-        COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DHOST=${XSPE_THREADS_HOST} -DMODE=${XSPE_MODE}
-            -P ${hle_tests}/threadsopt.cmake)
-endif()
-
 # Atomic increments of four threads with lwarx and stwcx. (casprg.lisp), and
 # with an SPU's getllar and putllc on the same line (spucas.lisp).
 xspe_eval_test(hle_cas ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp

@@ -4,16 +4,19 @@
 # the RTTI reader fed from an executable's symbols (rtti).
 # Each checks itself; ctil --eval prints its golden output.
 set(ldr_tests ${CMAKE_CURRENT_LIST_DIR})
-foreach(t crypto elf self iso prx mle edat pup pkg rtti)
-    xspe_eval_test(loader_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER}
-        ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
-endforeach()
-# the same programs booted by an mle build (mlebuild.lisp, the model before the sources): the process enters
-# through the flash's liblv2.sprx, the tests' own (mkelf.lisp), and the firmware's modules load as such
-foreach(t elf prx mle)
-    xspe_eval_test(loader_${t}_mle ${XSPE_CORE} ${ldr_tests}/mlebuild.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
-        ${XSPE_LV2} ${XSPE_LOADER} ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
-endforeach()
+# They load LV2's libraries and the loader's, which an lle build does not have (src/sys/ps3/machine.cmake).
+if(NOT XSPE_MODE STREQUAL "lle")
+    foreach(t crypto elf self iso prx mle edat pup pkg rtti)
+        xspe_eval_test(loader_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER}
+            ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
+    endforeach()
+    # the same programs booted by an mle build (mlebuild.lisp, the model before the sources): the process enters
+    # through the flash's liblv2.sprx, the tests' own (mkelf.lisp), and the firmware's modules load as such
+    foreach(t elf prx mle)
+        xspe_eval_test(loader_${t}_mle ${XSPE_CORE} ${ldr_tests}/mlebuild.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
+            ${XSPE_LV2} ${XSPE_LOADER} ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
+    endforeach()
+endif()
 
 # The real disc, when there is one: the emulator binary boots it headless
 # and runs it to its frame loop: the game run gamerun_kit_disc (kitdisc.cmake),
