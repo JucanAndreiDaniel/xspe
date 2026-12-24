@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the Atari 2600's memory map: the 6507's bus cycles, the 13-bit decode and the floating bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The functions of src/isa/m6502/bus.lisp (the XSPE_M6502_BUS switch) are
 ;;;; defined again here, as src/isa/mips/bus.lisp's are for the N64:
@@ -64,55 +63,32 @@
     (setf (m6502-rdy *cpu*) 1))
   nil)
 
-;;; ---- the decode's access ---------------------------------------------------------------------------
+;;; ---- the decode --------------------------------------------------------------------------------------
 
-(defun a2600-read (a)
-  "a read cycle's access at A: the byte on the data lines, the residue's bookkeeping"
-  (declare (type u16 a))
-  (let ((v (cond ((logbitp 12 a) (setq *residue* (cart-byte a)))  ; the cartridge drives all eight lines
-                 ((not (logbitp 7 a)) (tia-read a))               ; the TIA only some of them (tia.lisp)
-                 ((not (logbitp 9 a)) (setq *residue* (riot-ram-byte a)))
-                 (t (setq *residue* (riot-io-read a))))))
-    (declare (type u8 v))
-    (cart-snoop-bus a v 0)
-    v))
-
-(defun a2600-write (a v)
-  "a write cycle's access at A: the byte the CPU drives on the data lines becomes the residue"
+(defun write-seen (a v)
+  "what follows a write of V at A: the cartridge sees it, and the byte that the CPU drove on the data lines is the residue"
   (declare (type u16 a) (type u8 v))
-  (cond ((logbitp 12 a) (cart-write a v))
-        ((not (logbitp 7 a)) (tia-write a v))
-        ((not (logbitp 9 a)) (riot-ram-write a v))
-        (t (riot-io-write a v)))
   (cart-snoop-bus a v 1)
   (setq *residue* v)
   nil)
 
-;;; ---- the cycle functions (bus.lisp's) ----------------------------------------------------------------
-
-(defun m6502-bus-read8 (a)
-  "a read cycle: the cycle's clocks, then the access (one WSYNC holds with RDY: the CPU repeats it)"
-  (declare (type u16 a))
-  (a2600-cycle)
-  (a2600-read a))
-
-(defun m6502-bus-write8 (a v)
-  "a write cycle: the cycle's clocks, then the access. RDY never holds a write, so the cycle
-   after a WSYNC always completes"
-  (declare (type u16 a) (type u8 v))
-  (a2600-cycle)
-  (a2600-write a v)
-  nil)
-
-(defun m6502-bus-peek8 (a)
-  "the byte at A with no cycle and no effect: the instruction word's read-ahead (exec.lisp).
-   A part that gives only some of the lines gives its own bits here, for the fetch's cycles
-   read them again on the bus"
-  (declare (type u16 a))
-  (cond ((logbitp 12 a) (cart-peek a))
-        ((not (logbitp 7 a)) (tia-peek a))
-        ((not (logbitp 9 a)) (riot-ram-byte a))
-        (t (riot-io-peek a))))
+;; the three lines that select a chip, in the header's table.  The peek gives the byte with no cycle and no effect, for
+;; the instruction word's read-ahead (exec.lisp): a part that gives only some of the lines gives its own bits here, for
+;; the fetch's cycles read them again on the bus
+(defbusmap a2600-decode (:bits 16 :sizes (8) :open 0 :peek ((8 m6502-bus-peek8))
+                         ;; a cycle's clocks come before its access (one WSYNC holds a read with RDY: the CPU repeats it. RDY
+                         ;; never holds a write, so the cycle after a WSYNC always completes); the cartridge sees every
+                         ;; access, whichever chip it selects, after the chip's own
+                         :for ((isa.m6502::m6502-bus :before (a2600-cycle) :after-read (cart-snoop-bus a v 0)
+                                                     :after-write (write-seen a v))))
+  ;; the cartridge drives all eight lines
+  (cart (:decode #x1000 #x1000) :read (setq *residue* (cart-byte a)) :write (cart-write a v) :peek (cart-peek a))
+  ;; the TIA only some of them (tia.lisp)
+  (tia  (:decode #x1080 #x0000) :read (tia-read a) :write (tia-write (logand a #x3F) v) :peek (tia-peek a))
+  (ram  (:decode #x1280 #x0080) :read (setq *residue* (riot-ram-byte a)) :write (riot-ram-write a v)
+                                :peek (riot-ram-byte a))
+  (io   (:decode #x1280 #x0280) :read (setq *residue* (riot-io-read a)) :write (riot-io-write a v)
+                                :peek (riot-io-peek a)))
 
 (defun m6502-bus-idle ()
   "an internal cycle with no access: the NMOS core makes none [src/isa/m6502/cycle.lisp]"

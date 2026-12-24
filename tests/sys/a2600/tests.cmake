@@ -14,7 +14,7 @@ if(XSPE_MACHINE STREQUAL "a2600")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(a2600_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_TIASOUND}
         ${PROJECT_SOURCE_DIR}/src/sys/a2600/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/a2600/sched.lisp
-        ${PROJECT_SOURCE_DIR}/src/sys/a2600/cart.lisp ${PROJECT_SOURCE_DIR}/src/sys/a2600/riot.lisp
+        ${XSPE_CORE_BUSMAP} ${PROJECT_SOURCE_DIR}/src/sys/a2600/cart.lisp ${PROJECT_SOURCE_DIR}/src/sys/a2600/riot.lisp
         ${XSPE_HID_PROVE} ${a2600_t}/hidpad.lisp)
 endif()
 

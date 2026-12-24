@@ -581,7 +581,7 @@
   ;; [MISSINGNO counter.rs]
   (setq *hclk* 100)
   (setf (aref *pcnt* 0) 39 (aref *cph* 0) 3 (aref *cpending* 0) 0)
-  (tia-reset-write 0 1)                          ; a strobe's level rises (RESP0)
+  (tia-reset-write 0)                            ; a strobe's level rises (RESP0)
   (tia-tick)                                      ; the wrap lands on this MOTCK edge, held
   (check "a wrap held by a strobe's level does not count" (aref *pcnt* 0) 39)
   (check "a wrap held by a strobe's level does not retime the latch" (aref *cpending* 0) 0)
@@ -593,7 +593,7 @@
   (setf (aref *pcnt* 0) 39 (aref *cph* 0) 3 (aref *cpending* 0) 1)
   (tia-tick)                                      ; the wrap delivers, and a scan starts
   (check "the wrap's START started a scan" (aref *pscn* 0) 1)
-  (tia-reset-write 0 1)                           ; the strobe's grip takes it back
+  (tia-reset-write 0)                             ; the strobe's grip takes it back
   (check "a START delivered on the write's own clock is taken back"
          (aref *cpending* 0) 1)
   (check "the scan that START started does not run" (aref *pscn* 0) 0)
@@ -603,7 +603,7 @@
   (tia-tick)                                      ; the ball's wrap delivers its START
   (check "the ball's wrap delivers a START" (aref *cpending* 4) 1)
   (check "the ball's gate opens on that START" (aref *gleft* 4) 1)
-  (tia-reset-write 4 1)                           ; RESBL: no grip takes it back
+  (tia-reset-write 4)                             ; RESBL: no grip takes it back
   (check "the ball's START is not taken back" (aref *cpending* 4) 1)
   (check "the ball's gate stays open" (aref *gleft* 4) 1)
   nil)

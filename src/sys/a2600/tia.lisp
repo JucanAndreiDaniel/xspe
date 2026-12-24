@@ -52,8 +52,6 @@
 (defconstant +blank-end+ 68)      ; the line's horizontal blank [TIAHWNOTES]
 (defconstant +blank-late+ 76)     ; and with the HMOVE comb: eight clocks more [VCSFACTS tia.md]
 
-(defconstant +tia-regs+ #x2D)         ; the write registers $00 to $2C
-
 ;; the picture: one pixel a row, 160 across, the region's window's rows (README.md, a
 ;; choice; the TIA has no frame buffer of its own, this one is ours, for the presenter)
 (defconstant +win-w+ 160)
@@ -756,34 +754,26 @@
 
 ;;; ---- the reads -------------------------------------------------------------------------------------
 
-(defun collision-byte (r)
-  "collision read register R (0 to 7) as its latched byte"
-  (declare (type u8 r))
-  (aref *cx* r))
+;; each register drives only its lines, the collisions D7 and D6, the inputs D7, $0E and $0F none: the rest keep BUS,
+;; the last byte on the data bus [VCSFACTS bus.md]. A4 to A6 are not decoded for a read
+(defdevice tia-rd :size 16 :width 8 :with ((bus u8)) :rest bus)
+(defdevreg tia-rd cx    (#x0 :count 8) :access :ro :read (logior (logand (aref *cx* i) #xC0) (logand bus #x3F)))
+(defdevreg tia-rd inpt  (#x8 :count 4) :access :ro :read (logior (ash (inpt-port i) 7) (logand bus #x7F)))
+(defdevreg tia-rd fire  (#xC :count 2) :access :ro :read (logior (ash (inpt-fire (+ 4 i)) 7) (logand bus #x7F)))
+(define-device-access tia-rd)
 
 (defun tia-read (a)
-  "a TIA read: the register the low four address lines name (A4 to A6 are not decoded for a
-   read), driving only its lines; the data bus keeps the last byte on the rest [VCSFACTS
-   bus.md]. $0E and $0F drive nothing"
+  "a TIA read: what the register drives over the bus's last byte, which it is from now on"
   (declare (type u16 a))
-  (let ((r (logand a #x0F)) (v 0) (mask 0))
-    (declare (type u8 r v) (type u16 mask))
-    (cond ((< r 8) (setq v (collision-byte r) mask #xC0))
-          ((< r 12) (setq v (ash (inpt-port (logand r #x03)) 7) mask #x80))
-          ((< r 14) (setq v (ash (inpt-fire (+ 4 (logand r #x01))) 7) mask #x80))
-          (t (setq v 0 mask 0)))
-    (setq *residue* (wrap 8 (logior (logand v mask)
-                                    (logand *residue* (wrap 8 (lognot mask))))))
-    *residue*))
+  (setq *residue* (tia-rd-read *residue* a))
+  *residue*)
+
+(defun tia-peek (a)
+  "what a TIA read register drives, with no cycle and no effect: its bits on the lines it drives, nothing on the rest"
+  (declare (type u16 a))
+  (tia-rd-read 0 a))
 
 ;;; ---- the writes ------------------------------------------------------------------------------------
-
-;; the frame's edges and the input bits: VSYNC D1, VBLANK D7, D6 and D1
-(defconstant +tia-vsync+ 0)
-(defconstant +tia-vblank+ 1)
-(defconstant +tia-wsync+ 2)
-(defconstant +tia-rsync+ 3)
-(defconstant +tia-cxclr+ #x2C)
 
 (defun tia-vsync-write (v)
   "VSYNC: D1 starts vertical sync and D1 0 ends it, and the frame ends with it"
@@ -809,14 +799,14 @@
   (tia-pins-update)
   nil)
 
-(defun tia-reset-write (i player)
+(defun tia-reset-write (i)
   "a reset strobe for object I: its level grips the START decode from the write's bus cycle,
    and its release two clocks later kills an unshown gate and plants the counter. A wrap that
    ran on the bus cycle's first or second colour clock is taken back: its catch is not retimed
    and its START is not delivered. The ball has no such grip, because RESBL's write itself
    starts a fresh ball scan [VCSFACTS tia.md, section 12; MISSINGNO player.rs reset_rise, whose
    console.rs match lists no RESBL; the suite's collision/merge-delivery and resbl-kill]"
-  (declare (type u8 i player))
+  (declare (type u8 i))
   (setf (aref *rpend* i) 2)
   (when (/= i 4) (setf (aref *chold* i) 1))
   ;; the strobe's decoded level rises at the write's bus cycle's first colour clock, two
@@ -865,24 +855,33 @@
 (defparameter *wval* 0)               ; and the byte it drives
 (defparameter *wdelay* 0)             ; and the clocks until the commit
 
-(defun tia-write (a v)
-  "a TIA write: A0 to A5 name the register, so each appears at $xx00 and $xx40 of its window;
-   a strobe acts on any write, its data ignored [SPG 2.0]. The commit is on a grid fixed to
-   the register: the colour registers land on the write's own clock, their latches transparent
-   to the output mux, the playfield's two clocks later and the rest one, and a strobe's plant
-   one clock after its level rises [MISSINGNO]"
-  (declare (type u16 a) (type u8 v))
-  (let ((r (logand a #x3F)))
-    (declare (type u8 r))
-    (cond ((>= r +tia-regs+) nil)
-          ((< r #x0A) (if (= r +tia-vblank+) (setq *wreg* r *wval* v *wdelay* 2)
-                        (tia-write-commit r v)))
-          ((< r #x0D) (setq *wreg* r *wval* v *wdelay* 2))   ; CTRLPF, REFP0, REFP1
-          ((< r #x10) (setq *wreg* r *wval* v *wdelay* 3))   ; PF0, PF1, PF2
-          ((< r #x15) (tia-reset-write (- r #x10) (if (< r #x12) 1 0)))
-          ((= r #x2A) (tia-write-commit r v))      ; HMOVE's SEC latches on the strobe's rise
-          (t (setq *wreg* r *wval* v *wdelay* 2))))
+(defun tia-write-later (r v clocks)
+  "register R takes V at the commit CLOCKS clocks on (TIA-WRITE-APPLY)"
+  (declare (type u8 r v clocks))
+  (setq *wreg* r *wval* v *wdelay* clocks)
   nil)
+
+;; when each register takes a write's byte: the commit is on a grid fixed to the register. The colour registers land on
+;; the write's own clock, their latches transparent to the output mux, the playfield's two clocks later and the rest
+;; one, and a strobe's plant one clock after its level rises [MISSINGNO]. A strobe acts on any write, its data ignored;
+;; A0 to A5 name the register (mem.lisp gives no more), so each appears at $xx00 and $xx40 of its window [SPG 2.0]
+(defdevice tia-grid :size 64 :width 8)
+(defdevreg tia-grid vsync     #x00             :access :wo :keep 0 :write ((tia-write-commit off v)))
+(defdevreg tia-grid vblank    #x01             :access :wo :keep 0 :write ((tia-write-later off v 2)))
+;; WSYNC, RSYNC, NUSIZ0 and 1, the colours
+(defdevreg tia-grid colours   (#x02 :count 8)  :access :wo :keep 0 :write ((tia-write-commit off v)))
+;; CTRLPF, REFP0 and 1; PF0, PF1 and PF2
+(defdevreg tia-grid control   (#x0A :count 3)  :access :wo :keep 0 :write ((tia-write-later off v 2)))
+(defdevreg tia-grid playfield (#x0D :count 3)  :access :wo :keep 0 :write ((tia-write-later off v 3)))
+;; RESP0, RESP1, RESM0, RESM1 and RESBL
+(defdevreg tia-grid resets    (#x10 :count 5)  :access :wo :keep 0 :write ((tia-reset-write i)))
+;; from AUDC0 to RESMP1
+(defdevreg tia-grid objects   (#x15 :count 21) :access :wo :keep 0 :write ((tia-write-later off v 2)))
+;; HMOVE's SEC latches on the strobe's rise
+(defdevreg tia-grid hmove     #x2A             :access :wo :keep 0 :write ((tia-write-commit off v)))
+;; HMCLR, CXCLR
+(defdevreg tia-grid clears    (#x2B :count 2)  :access :wo :keep 0 :write ((tia-write-later off v 2)))
+(define-device-access tia-grid :write tia-write)
 
 (defun tia-write-apply ()
   "the write whose commit clock is now: its register takes the byte and its own edges run"
@@ -892,38 +891,63 @@
       (tia-write-commit *wreg* *wval*)))
   nil)
 
-(defun tia-write-commit (r v)
-  (declare (type u8 r v))
-  (let ((old (aref *tia-r* r)))
-    (declare (type u8 old))
-    (setf (aref *tia-r* r) v)
-    (cond ((= r +tia-vsync+) (tia-vsync-write v))
-              ((= r +tia-vblank+) (tia-vblank-write v old))
-              ;; RDY low until the line's colour clock 0 (mem.lisp releases it); written on clock 0, it holds nothing
-              ((= r +tia-wsync+) (unless (= *hclk* 0) (setq *wsync* 1) (setf (m6502-rdy *cpu*) 0)))
-              ((= r +tia-rsync+) (tia-rsync))
-              ((and (>= r #x15) (<= r #x1A)) (tia-audio-write r v))
-              ((= r +tia-cxclr+) (dotimes (i 8)
-                                   (declare (type u8 i))
-                                   (setf (aref *cx* i) 0)))
-              ((= r #x1B) (setq *grp1o* (aref *tia-r* #x1C)))
-              ((= r #x1C) (setq *grp0o* (aref *tia-r* #x1B)
-                               *enablo* (logand (ash (aref *tia-r* #x1F) -1) 1)))
-              ((= r #x20) (setf (aref *mhm* 0) v))
-              ((= r #x21) (setf (aref *mhm* 1) v))
-              ((= r #x22) (setf (aref *mhm* 2) v))
-              ((= r #x23) (setf (aref *mhm* 3) v))
-              ((= r #x24) (setf (aref *mhm* 4) v))
-              ((= r #x28) (when (and (= (logand old 2) 2) (= (logand v 2) 0))
-                            (tia-resmp-release 0)))
-              ((= r #x29) (when (and (= (logand old 2) 2) (= (logand v 2) 0))
-                            (tia-resmp-release 1)))
-              ((= r #x2A) (tia-hmove-strobe))
-              ((= r #x2B) (dotimes (i 5)
-                            (declare (type u8 i))
-                            (setf (aref *mhm* i) 0)))
-              (t nil)))
-  nil)
+;; the 45 registers a write reaches, by their names [SPG 2.0]; what each does as it takes its byte
+(defdevice tia-wr :size 64 :width 8)
+(defdevreg tia-wr vsync  #x00 :place (aref *tia-r* #x00)
+  :write ((tia-vsync-write v)))
+(defdevreg tia-wr vblank #x01 :place (aref *tia-r* #x01)
+  :write ((tia-vblank-write v old)))
+;; RDY low until the line's colour clock 0 (mem.lisp releases it); written on clock 0, it holds nothing
+(defdevreg tia-wr wsync  #x02 :place (aref *tia-r* #x02)
+  :write ((unless (= *hclk* 0) (setq *wsync* 1) (setf (m6502-rdy *cpu*) 0))))
+(defdevreg tia-wr rsync  #x03 :place (aref *tia-r* #x03)
+  :write ((tia-rsync)))
+(defdevreg tia-wr nusiz0 #x04 :place (aref *tia-r* #x04))
+(defdevreg tia-wr nusiz1 #x05 :place (aref *tia-r* #x05))
+(defdevreg tia-wr colup0 #x06 :place (aref *tia-r* #x06))
+(defdevreg tia-wr colup1 #x07 :place (aref *tia-r* #x07))
+(defdevreg tia-wr colupf #x08 :place (aref *tia-r* #x08))
+(defdevreg tia-wr colubk #x09 :place (aref *tia-r* #x09))
+(defdevreg tia-wr ctrlpf #x0A :place (aref *tia-r* #x0A))
+(defdevreg tia-wr refp0  #x0B :place (aref *tia-r* #x0B))
+(defdevreg tia-wr refp1  #x0C :place (aref *tia-r* #x0C))
+(defdevreg tia-wr pf0    #x0D :place (aref *tia-r* #x0D))
+(defdevreg tia-wr pf1    #x0E :place (aref *tia-r* #x0E))
+(defdevreg tia-wr pf2    #x0F :place (aref *tia-r* #x0F))
+(defdevreg tia-wr resp0  #x10 :place (aref *tia-r* #x10))
+(defdevreg tia-wr resp1  #x11 :place (aref *tia-r* #x11))
+(defdevreg tia-wr resm0  #x12 :place (aref *tia-r* #x12))
+(defdevreg tia-wr resm1  #x13 :place (aref *tia-r* #x13))
+(defdevreg tia-wr resbl  #x14 :place (aref *tia-r* #x14))
+;; AUDC0, AUDC1, AUDF0, AUDF1, AUDV0, AUDV1
+(defdevreg tia-wr aud    (#x15 :count 6) :place (aref *tia-r* (+ #x15 i))
+  :write ((tia-audio-write (+ #x15 i) v)))
+(defdevreg tia-wr grp0   #x1B :place (aref *tia-r* #x1B)
+  :write ((setq *grp1o* (aref *tia-r* #x1C))))
+(defdevreg tia-wr grp1   #x1C :place (aref *tia-r* #x1C)
+  :write ((setq *grp0o* (aref *tia-r* #x1B) *enablo* (logand (ash (aref *tia-r* #x1F) -1) 1))))
+(defdevreg tia-wr enam0  #x1D :place (aref *tia-r* #x1D))
+(defdevreg tia-wr enam1  #x1E :place (aref *tia-r* #x1E))
+(defdevreg tia-wr enabl  #x1F :place (aref *tia-r* #x1F))
+;; HMP0, HMP1, HMM0, HMM1, HMBL
+(defdevreg tia-wr hm     (#x20 :count 5) :place (aref *tia-r* (+ #x20 i))
+  :write ((setf (aref *mhm* i) v)))
+(defdevreg tia-wr vdelp0 #x25 :place (aref *tia-r* #x25))
+(defdevreg tia-wr vdelp1 #x26 :place (aref *tia-r* #x26))
+(defdevreg tia-wr vdelbl #x27 :place (aref *tia-r* #x27))
+;; RESMP0, RESMP1: released as D1 falls
+(defdevreg tia-wr resmp  (#x28 :count 2) :place (aref *tia-r* (+ #x28 i))
+  :write ((when (and (= (logand old 2) 2) (= (logand v 2) 0))
+            (tia-resmp-release i))))
+(defdevreg tia-wr hmove  #x2A :place (aref *tia-r* #x2A)
+  :write ((tia-hmove-strobe)))
+(defdevreg tia-wr hmclr  #x2B :place (aref *tia-r* #x2B)
+  :write ((dotimes (k 5)
+            (setf (aref *mhm* k) 0))))
+(defdevreg tia-wr cxclr  #x2C :place (aref *tia-r* #x2C)
+  :write ((dotimes (k 8)
+            (setf (aref *cx* k) 0))))
+(define-device-access tia-wr :write tia-write-commit)
 
 ;;; ---- power on ---------------------------------------------------------------------------------------
 
@@ -957,16 +981,3 @@
   (tia-audio-power-on)
   (read-pads)
   nil)
-
-;;; ---- the peek (mem.lisp) ---------------------------------------------------------------------------
-
-(defun tia-peek (a)
-  "what a TIA read register drives, with no cycle and no effect: its bits on the lines it
-   drives, nothing on the rest"
-  (declare (type u16 a))
-  (let ((r (logand a #x0F)))
-    (declare (type u8 r))
-    (cond ((< r 8) (logand (collision-byte r) #xC0))
-          ((< r 12) (ash (inpt-port (logand r #x03)) 7))
-          ((< r 14) (ash (inpt-fire (+ 4 (logand r #x01))) 7))
-          (t 0))))

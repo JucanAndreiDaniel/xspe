@@ -290,16 +290,6 @@
   (wrap 8 (logior (logand *orb* *ddrb*)
                   (logand (wrap 8 (lognot *ddrb*)) (wrap 8 (lognot (pb-drive)))))))
 
-(defun riot-ports-write (a v)
-  "a port register write: ORA and ORB store all eight bits whatever the directions [MCS6532]"
-  (declare (type u16 a) (type u8 v))
-  (case (logand a 3)
-    (0 (setq *ora* v))
-    (1 (setq *ddra* v))
-    (2 (setq *orb* v))
-    (t (setq *ddrb* v)))
-  nil)
-
 ;;; ---- the chip's decode ---------------------------------------------------------------------------
 
 (defun riot-ram-byte (a)
@@ -312,25 +302,43 @@
   (setf (aref *riot-ram* (logand a #x7F)) v)
   nil)
 
+;; A2 0: the four port registers, A0 and A1
+(defdevice riot-port :size 4 :width 8)
+(defdevreg riot-port swcha  0 :place *ora* :read (riot-pa-read))
+(defdevreg riot-port swacnt 1 :place *ddra*)
+(defdevreg riot-port swchb  2 :place *orb* :read (riot-pb-read))
+(defdevreg riot-port swbcnt 3 :place *ddrb*)
+(define-device-access riot-port)
+
+;; A2 1, a read: A0 picks INTIM or TIMINT, and INTIM's A3 sets or clears the timer's interrupt enable (A1 is not decoded)
+(defdevice riot-timer :size 16 :width 8)
+(defdevreg riot-timer intim      (#x4 :count 2 :stride 2) :access :ro :read-acts t :read (riot-tim-read 0))
+(defdevreg riot-timer intim-irq  (#xC :count 2 :stride 2) :access :ro :read-acts t :read (riot-tim-read 8))
+(defdevreg riot-timer timint     (#x5 :count 2 :stride 2) :access :ro :read-acts t :read (riot-tim-int-read))
+(defdevreg riot-timer timint-irq (#xD :count 2 :stride 2) :access :ro :read-acts t :read (riot-tim-int-read))
+(define-device-access riot-timer)
+
+;; A2 1, a write: A4 0 is PA7's edge control, A4 1 an interval (A0, A1: TIM1T, TIM8T, TIM64T, T1024T); A3 is the interrupt enable
+(defdevice riot-interval :size 32 :width 8)
+(defdevreg riot-interval edge       (#x04 :count 4) :access :wo :keep 0 :write ((riot-edge-write i)))
+(defdevreg riot-interval edge-high  (#x0C :count 4) :access :wo :keep 0 :write ((riot-edge-write i)))
+(defdevreg riot-interval tim        (#x14 :count 4) :access :wo :keep 0 :write ((riot-tim-write i v)))
+(defdevreg riot-interval tim-irq    (#x1C :count 4) :access :wo :keep 0 :write ((riot-tim-write (+ 8 i) v)))
+(define-device-access riot-interval)
+
 (defun riot-io-read (a)
-  "the I/O and timer half's read (the chip selected, RS high): the four port registers
-   (A2 0), INTIM (A2 1, A0 0) or TIMINT (A2 1, A0 1)"
+  "the I/O and timer half's read (the chip selected, RS high)"
   (declare (type u16 a))
-  (if (not (logbitp 2 a))
-      (case (logand a 3)
-        (0 (riot-pa-read))
-        (1 *ddra*)
-        (2 (riot-pb-read))
-        (t *ddrb*))
-      (if (not (logbitp 0 a)) (riot-tim-read a) (riot-tim-int-read))))
+  (if (logbitp 2 a)
+      (riot-timer-read (logand a 15))
+      (riot-port-read (logand a 3))))
 
 (defun riot-io-write (a v)
-  "the I/O and timer half's write: the port registers (A2 0), PA7's edge control (A2 1, A4 0)
-   or an interval (A2 1, A4 1)"
+  "the I/O and timer half's write"
   (declare (type u16 a) (type u8 v))
-  (if (not (logbitp 2 a))
-      (riot-ports-write a v)
-      (if (not (logbitp 4 a)) (riot-edge-write a) (riot-tim-write a v)))
+  (if (logbitp 2 a)
+      (riot-interval-write (logand a 31) v)
+      (riot-port-write (logand a 3) v))
   nil)
 
 ;;; ---- the peek (mem.lisp) ---------------------------------------------------------------------------
@@ -340,9 +348,5 @@
    the peek gives the registers as they stand"
   (declare (type u16 a))
   (if (not (logbitp 2 a))
-      (case (logand a 3)
-        (0 (riot-pa-read))
-        (1 *ddra*)
-        (2 (riot-pb-read))
-        (t *ddrb*))
+      (riot-port-read (logand a 3))
       (if (not (logbitp 0 a)) *tim-count* (logior (ash *tim-flag* 7) (ash *pa7-flag* 6)))))

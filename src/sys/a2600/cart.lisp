@@ -66,9 +66,6 @@
 
 ;;; cartridge RAM: 2 KiB covers CV (1 KiB), SuperChip (128 B), FA (256 B), and E7 (2 KiB)
 (defconstant +cart-ram-cells+ 2048)
-(defconstant +cart-cv-read-lo+ #x1000)     ; the read port, $F000
-(defconstant +cart-cv-rom-lo+ #x1800)      ; the ROM, $F800
-(defconstant +cart-cv-write-lo+ #x1400)    ; the write port, $F400
 
 (declaim (type (simple-array (unsigned-byte 8) (2048)) *cart-ram*))
 (defparameter *cart-ram* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -141,58 +138,32 @@
                   (setq ok 0))))))
         ok)))
 
-(defun cart-offset (a)
-  "the byte at bus address A (13 bits) in the board's image: A11 does not reach a 2 KiB board,
-   and a CV board's image is wired at the window's upper half, so A11 is its own chip select"
-  (declare (type u16 a))
-  (cond ((= *cart-kind* +cart-cv+) (logand a #x07FF))
-        ((= *cart-kind* +cart-2k+) (logand a #x07FF))
-        ((or (= *cart-kind* +cart-f8+) (= *cart-kind* +cart-f6+)
-             (= *cart-kind* +cart-f4+) (= *cart-kind* +cart-fa+)
-             (= *cart-kind* +cart-fe+))
-         (+ (ash (the u32 *cart-bank*) 12) (logand a #x0FFF)))
-        ((= *cart-kind* +cart-e0+)
-         (let ((slot (logand (ash a -10) 3)))
-           (declare (type u8 slot))
-           (+ (ash (the u32 (aref *cart-slot* slot)) 10) (logand a #x03FF))))
-        ((= *cart-kind* +cart-3f+)
-         (if (< a #x1800)
-             (+ (ash (the u32 *cart-bank*) 11) (logand a #x07FF))
-             (+ (- *cart-size* 2048) (logand a #x07FF))))
-        ((= *cart-kind* +cart-e7+)
-         (if (< a #x1800)
-             (+ (ash (the u32 *cart-bank*) 11) (logand a #x07FF))
-             (+ (- *cart-size* 2048) (logand a #x07FF))))
-        (t (logand a #x0FFF))))
-
-(defun cart-hotspot (a v)
-  "update bank state on a cartridge window access at A (13 bits) with bus data V"
-  (declare (type u16 a) (type u8 v))
-  (cond ((= *cart-kind* +cart-f8+)
-         (when (or (= a #x1FF8) (= a #x1FF9))
-           (setq *cart-bank* (wrap 8 (- a #x1FF8)))))
-        ((= *cart-kind* +cart-f6+)
-         (when (and (>= a #x1FF6) (<= a #x1FF9))
-           (setq *cart-bank* (wrap 8 (- a #x1FF6)))))
-        ((= *cart-kind* +cart-f4+)
-         (when (and (>= a #x1FF4) (<= a #x1FFB))
-           (setq *cart-bank* (wrap 8 (- a #x1FF4)))))
-        ((= *cart-kind* +cart-fa+)
-         (when (and (>= a #x1FF8) (<= a #x1FFA) (logbitp 0 v))
-           (setq *cart-bank* (wrap 8 (- a #x1FF8)))))
-        ((= *cart-kind* +cart-e0+)
-         (cond ((and (>= a #x1FE0) (<= a #x1FE7))
-                (setf (aref *cart-slot* 0) (wrap 8 (- a #x1FE0))))
-               ((and (>= a #x1FE8) (<= a #x1FEF))
-                (setf (aref *cart-slot* 1) (wrap 8 (- a #x1FE8))))
-               ((and (>= a #x1FF0) (<= a #x1FF7))
-                (setf (aref *cart-slot* 2) (wrap 8 (- a #x1FF0))))))
-        ((= *cart-kind* +cart-e7+)
-         (cond ((and (>= a #x1FE0) (<= a #x1FE7))
-                (setq *cart-bank* (wrap 8 (- a #x1FE0))))
-               ((and (>= a #x1FE8) (<= a #x1FEB))
-                (setq *cart-ram-bank* (wrap 8 (- a #x1FE8)))))))
+(defun cart-fa-select (bank v)
+  "FA switches only with bit 0 of the data bus set"
+  (declare (type u8 bank v))
+  (when (logbitp 0 v) (setq *cart-bank* bank))
   nil)
+
+;; the bank switches: an access to one of these addresses of the window selects the bank by the address
+(defbusmap cart-hot (:bits 13 :sizes (8) :open #xFF)
+  (f8      #x1FF8 2 :when (= *cart-kind* +cart-f8+)
+           :write (setq *cart-bank* off))
+  (f6      #x1FF6 4 :when (= *cart-kind* +cart-f6+)
+           :write (setq *cart-bank* off))
+  (f4      #x1FF4 8 :when (= *cart-kind* +cart-f4+)
+           :write (setq *cart-bank* off))
+  (fa      #x1FF8 3 :when (= *cart-kind* +cart-fa+)
+           :write (cart-fa-select off v))
+  (e0-low  #x1FE0 8 :when (= *cart-kind* +cart-e0+)
+           :write (setf (aref *cart-slot* 0) off))
+  (e0-mid  #x1FE8 8 :when (= *cart-kind* +cart-e0+)
+           :write (setf (aref *cart-slot* 1) off))
+  (e0-high #x1FF0 8 :when (= *cart-kind* +cart-e0+)
+           :write (setf (aref *cart-slot* 2) off))
+  (e7-bank #x1FE0 8 :when (= *cart-kind* +cart-e7+)
+           :write (setq *cart-bank* off))
+  (e7-ram  #x1FE8 4 :when (= *cart-kind* +cart-e7+)
+           :write (setq *cart-ram-bank* off)))
 
 (defun cart-snoop-bus (a v is-write)
   "snoop every bus cycle for boards that watch the bus (3F accesses below $40, FE stack at $01FE)"
@@ -216,64 +187,59 @@
            (setq *cart-fe-arm* 1))))
   nil)
 
-(defun cart-ram-read (a do-write)
-  "read on-cart RAM at bus address A -> byte, or -1 if A is ROM. When DO-WRITE is 1,
-   a load from a write port latches *RESIDUE* into the cell (destructive read)."
-  (declare (type u16 a) (type u8 do-write))
-  (let ((cell #xFFFF) (wport 0))
-    (declare (type u16 cell) (type u8 wport))
-    (cond ((and (= *cart-kind* +cart-cv+) (< a +cart-cv-rom-lo+))
-           (setq cell (logand a #x03FF) wport (if (>= a +cart-cv-write-lo+) 1 0)))
-          ((and (= *cart-sc* 1) (< a #x1100))
-           (setq cell (logand a #x7F) wport (if (< a #x1080) 1 0)))
-          ((and (= *cart-kind* +cart-fa+) (< a #x1200))
-           (setq cell (logand a #xFF) wport (if (< a #x1100) 1 0)))
-          ((and (= *cart-kind* +cart-e7+) (= *cart-bank* 7) (< a #x1800))
-           (setq cell (logand a #x03FF) wport (if (< a #x1400) 1 0)))
-          ((and (= *cart-kind* +cart-e7+) (>= a #x1800) (< a #x1A00))
-           (setq cell (+ 1024 (ash (the u16 *cart-ram-bank*) 8) (logand a #xFF))
-                 wport (if (< a #x1900) 1 0))))
-    (cond ((= cell #xFFFF) -1)
-          ((= wport 1)
-           (when (= do-write 1) (setf (aref *cart-ram* cell) *residue*))
-           *residue*)
-          (t (aref *cart-ram* cell)))))
+;;; ---- the boards' windows -------------------------------------------------------------------------------
+
+(defun cart-latch (cell)
+  "a load from a write port: the board takes it for a store and latches the bus residue into the cell"
+  (declare (type u16 cell))
+  (setf (aref *cart-ram* cell) *residue*)
+  *residue*)
+
+(defbusmap cart (:bits 13 :sizes (8) :open 0 :peek ((8 cart-peek)))
+  ;; the RAM: a port that reads its cells and one that stores into them, told apart by the address alone
+  (cv-cells   #x1000 #x0400 :value (aref *cart-ram* off) :access :ro :when (= *cart-kind* +cart-cv+))
+  (cv-store   #x1400 #x0400 :value (aref *cart-ram* off) :read (cart-latch off) :peek (values *residue*)
+              :when (= *cart-kind* +cart-cv+))
+  (sc-store   #x1000 #x0080 :value (aref *cart-ram* off) :read (cart-latch off) :peek (values *residue*)
+              :when (= *cart-sc* 1))
+  (sc-cells   #x1080 #x0080 :value (aref *cart-ram* off) :access :ro :when (= *cart-sc* 1))
+  (fa-store   #x1000 #x0100 :value (aref *cart-ram* off) :read (cart-latch off) :peek (values *residue*)
+              :when (= *cart-kind* +cart-fa+))
+  (fa-cells   #x1100 #x0100 :value (aref *cart-ram* off) :access :ro :when (= *cart-kind* +cart-fa+))
+  ;; E7: 1 KiB in the place of the ROM's bank 7, and one of four pages of 256 bytes above it
+  (e7-store   #x1000 #x0400 :value (aref *cart-ram* off) :read (cart-latch off) :peek (values *residue*)
+              :when (and (= *cart-kind* +cart-e7+) (= *cart-bank* 7)))
+  (e7-cells   #x1400 #x0400 :value (aref *cart-ram* off) :access :ro
+              :when (and (= *cart-kind* +cart-e7+) (= *cart-bank* 7)))
+  (page-store #x1800 #x0100 :value (aref *cart-ram* (+ 1024 (* *cart-ram-bank* 256) off))
+              :read (cart-latch (+ 1024 (* *cart-ram-bank* 256) off)) :peek (values *residue*)
+              :when (= *cart-kind* +cart-e7+))
+  (page-cells #x1900 #x0100 :value (aref *cart-ram* (+ 1024 (* *cart-ram-bank* 256) off)) :access :ro
+              :when (= *cart-kind* +cart-e7+))
+  ;; the ROM: A11 does not reach a board of 2 KiB (a CV's image is wired at the window's upper half)
+  (rom-2k     #x1000 #x1000 :rom +cart-base+ :mirror #x800
+              :when (or (= *cart-kind* +cart-2k+) (= *cart-kind* +cart-cv+)))
+  (rom-4k     #x1000 #x1000 :rom +cart-base+ :when (= *cart-kind* +cart-4k+))
+  (rom-slot   #x1000 #x0400 :count 4 :rom +cart-base+ :from (* (aref *cart-slot* i) #x400)
+              :when (= *cart-kind* +cart-e0+))
+  (rom-half   #x1000 #x0800 :rom +cart-base+ :from (* *cart-bank* #x800)
+              :when (or (= *cart-kind* +cart-3f+) (= *cart-kind* +cart-e7+)))
+  (rom-last   #x1800 #x0800 :rom +cart-base+ :from (- *cart-size* #x800)
+              :when (or (= *cart-kind* +cart-3f+) (= *cart-kind* +cart-e7+)))
+  ;; F8, F6, F4, FA and FE switch the whole window
+  (rom-bank   #x1000 #x1000 :rom +cart-base+ :from (* *cart-bank* #x1000) :when (/= *cart-kind* +cart-none+)))
 
 (defun cart-byte (a)
-  "the byte the bus address A reads: handles hotspots, on-cart RAM, and banked ROM"
+  "the byte the bus address A reads: the bank switches see the access first, FA's with the byte of the bank before"
   (declare (type u16 a))
-  (let ((pre (if (= *cart-kind* +cart-fa+) (mem-read 8 (+ +cart-base+ (cart-offset a))) 0)))
-    (declare (type u8 pre))
-    (cart-hotspot a pre))
-  (if (= *cart-kind* +cart-none+)
-      0
-      (let ((r (cart-ram-read a 1)))
-        (declare (type s32 r))
-        (if (>= r 0) (wrap 8 r) (mem-read 8 (+ +cart-base+ (cart-offset a)))))))
-
-(defun cart-peek (a)
-  "the byte at bus address A with no cycle and no effect"
-  (declare (type u16 a))
-  (if (= *cart-kind* +cart-none+)
-      0
-      (let ((r (cart-ram-read a 0)))
-        (declare (type s32 r))
-        (if (>= r 0) (wrap 8 r) (mem-read 8 (+ +cart-base+ (cart-offset a)))))))
+  (cart-hot-write8 a (if (= *cart-kind* +cart-fa+) (cart-peek a) 0))
+  (cart-read8 a))
 
 (defun cart-write (a v)
-  "a write into the window: triggers hotspots and latches on-cart RAM write ports"
+  "a write into the window: the bank switches first, then the RAM's write ports"
   (declare (type u16 a) (type u8 v))
-  (cart-hotspot a v)
-  (cond ((and (= *cart-kind* +cart-cv+) (>= a +cart-cv-write-lo+) (< a +cart-cv-rom-lo+))
-         (setf (aref *cart-ram* (logand a #x03FF)) v))
-        ((and (= *cart-sc* 1) (< a #x1080))
-         (setf (aref *cart-ram* (logand a #x7F)) v))
-        ((and (= *cart-kind* +cart-fa+) (< a #x1100))
-         (setf (aref *cart-ram* (logand a #xFF)) v))
-        ((and (= *cart-kind* +cart-e7+) (= *cart-bank* 7) (< a #x1400))
-         (setf (aref *cart-ram* (logand a #x03FF)) v))
-        ((and (= *cart-kind* +cart-e7+) (>= a #x1800) (< a #x1900))
-         (setf (aref *cart-ram* (+ 1024 (ash (the u16 *cart-ram-bank*) 8) (logand a #xFF))) v)))
+  (cart-hot-write8 a v)
+  (cart-write8 a v)
   nil)
 
 (defun cart-entry ()
