@@ -46,6 +46,7 @@ OLD = HEAD + """
 (definsn toy mac "0001 a:3 b:3 sh:2 ...." (toy-mac cpu a b sh))
 (definsn toy put "0010 n:3 b:3 ......" (toy-put cpu n (aref (toy-regs cpu) b)))
 (definsn toy lim "0011 a:3 b:3 ......"
+  (declare (ignore b))
   (setf (toy-acc cpu) (min #x12345678 (aref (toy-regs cpu) a))))
 (definsn toy nop "0100 ............" nil)
 """
@@ -67,6 +68,7 @@ NEW = HEAD + """
     (t (setf (aref (toy-regs cpu) n) v))))
 (definsn toy put "0010 n:3 b:3 ......" (toy-put cpu n (aref (toy-regs cpu) b)))
 (definsn toy lim "0011 a:3 b:3 ......"
+  (declare (ignore b))
   (let ((x (aref (toy-regs cpu) a))) (setf (toy-acc cpu) (min #x12345678 x))))
 (definsn toy nop "0100 ............" nil)
 """

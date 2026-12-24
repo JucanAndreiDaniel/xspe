@@ -100,7 +100,7 @@
                ((dotimes dolist) (list* op (list* (first (second x)) (walk-all (rest (second x)))) (walk-body (cddr x))))
                ((do do*) (list* op (mapcar #'walk-binding (second x)) (walk-all (third x)) (walk-body (cdddr x))))
                ((flet labels) (list* op (mapcar (lambda (f) (list* (first f) (second f) (walk-body (cddr f)))) (second x)) (walk-body (cddr x))))
-               (macrolet (let ((*local-macros* (append (second x) *local-macros*))) (cons 'progn (walk-body (cddr x)))))
+               (macrolet (let ((*local-macros* (append (second x) *local-macros*))) (cons 'locally (walk-body (cddr x)))))
                (the (list 'the (second x) (walk (third x))))
                ((block return-from) (list* op (second x) (walk-all (cddr x))))
                ((case ecase)
