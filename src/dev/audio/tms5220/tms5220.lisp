@@ -6,7 +6,7 @@
 ;;;;
 ;;;; Features:
 ;;;;   - 16-byte host-fed FIFO with TS (bit 7), BL (bit 6, <=8 B), BE (bit 5, 0 B) status flags
-;;;;   - Commands: NOP (00h), SPEAK EXTERNAL (60h), RESET (70h), READ/LOAD stubs
+;;;;   - Commands: TMS5220-COMMAND, below
 ;;;;   - LSB-first LPC-10 bit-stream decoder (energy, repeat, pitch, K1..K10, STOP=15)
 ;;;;   - 10-stage fixed-point Q9 LPC lattice filter (voiced chirp + 13-bit LFSR unvoiced) at 8 kHz
 
@@ -170,6 +170,26 @@
                     *tms5220-fifo-count* (- *tms5220-fifo-count* 1)))))
         val)))
 
+(defcommands tms5220-command :width 8
+  ;; the speech ROM's commands (read a byte, read and branch, load its address, speak): there is no ROM here
+  :unknown (nil)
+  :doc "a byte written while no external speech runs")
+(definsn tms5220-command tms5220-nop "- 000 ----" nil)
+(definsn tms5220-command tms5220-speak-external "- 110 ----"
+  (:doc "the bytes written from now on are speech; the empty FIFO asks for them")
+  (tms5220-clear-fifo)
+  (tms5220-clear-filter)
+  (setq *tms5220-speak-ext* 1
+        *tms5220-talking* 1
+        *tms5220-irq* 1))
+(definsn tms5220-command tms5220-stop "- 111 ----" (:doc "RESET")
+  (tms5220-clear-fifo)
+  (tms5220-clear-filter)
+  (setq *tms5220-speak-ext* 0
+        *tms5220-talking* 0
+        *tms5220-irq* 0))
+(define-commands tms5220-command :run tms5220-run-command)
+
 (defun tms5220-write (val)
   "host write to TMS5220: FIFO data byte during SPEAK EXTERNAL, else command byte"
   (declare (type u8 val))
@@ -179,23 +199,7 @@
         (setf (aref *tms5220-fifo* *tms5220-fifo-tail*) val)
         (setq *tms5220-fifo-tail* (logand (+ *tms5220-fifo-tail* 1) 15)
               *tms5220-fifo-count* (+ *tms5220-fifo-count* 1)))
-      (let ((cmd (logand val #x70)))
-        (declare (type u8 cmd))
-        (cond
-          ((= cmd #x60) ; SPEAK EXTERNAL
-           (tms5220-clear-fifo)
-           (tms5220-clear-filter)
-           (setq *tms5220-speak-ext* 1
-                 *tms5220-talking* 1
-                 *tms5220-irq* 1)) ; Buffer Low / Empty triggers IRQ
-          ((= cmd #x70) ; RESET
-           (tms5220-clear-fifo)
-           (tms5220-clear-filter)
-           (setq *tms5220-speak-ext* 0
-                 *tms5220-talking* 0
-                 *tms5220-irq* 0))
-          (t ; NOP (00h) or VSM ROM commands (10h/30h/40h/50h)
-           nil))))
+      (tms5220-run-command val))
   nil)
 
 (defun tms5220-read-status ()

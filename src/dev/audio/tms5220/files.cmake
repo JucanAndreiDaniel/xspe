@@ -3,4 +3,5 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/tms5220.lisp)
