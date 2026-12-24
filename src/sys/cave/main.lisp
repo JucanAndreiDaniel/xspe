@@ -12,7 +12,8 @@
 (define-machine-options "IMAGE: a CAVE 68000 P-ROM or CAVE multi-ROM bundle"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.msm6295 :sys.cave))
+(define-state :packages (:dev.audio.msm6295 :sys.cave) :variables (*state-version*))
+(define-state-version 1)          ; 0: states with a YM2413 and a 16 MHz clock
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

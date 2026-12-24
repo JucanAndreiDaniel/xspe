@@ -12,7 +12,8 @@
 (define-machine-options "IMAGE: a Toaplan 1 68000 P-ROM or TP1! multi-ROM bundle"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.opl :sys.toaplan1))
+(define-state :packages (:dev.audio.opl :sys.toaplan1) :variables (*state-version*))
+(define-state-version 2)          ; 0, 1: states with a YM2151
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
