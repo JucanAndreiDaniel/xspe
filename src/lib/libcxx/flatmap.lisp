@@ -5,7 +5,7 @@
 
 (defcxx "flat_map" (:clause "[container.adaptors]"
               :uses ("type_traits" "concepts" "utility" "initializer_list" "iterator" "ranges" "compare" "functional"
-                     "vector" "algorithm" "stdexcept"))
+                     "vector" "algorithm" "stdexcept" "tuple"))
   (:namespace "std"
     (:needs :class "less" (:header "functional" :clause "[comparisons.less]"))
     (:needs :function "lower_bound" (:header "algorithm" :clause "[lower.bound]"))
@@ -16,6 +16,8 @@
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
     (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :variable "uses_allocator_v" (:header "memory" :clause "[allocator.uses.trait]"))
+    (:needs :class "uses_allocator" (:header "memory" :clause "[allocator.uses.trait]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
     (:needs :class "sorted_unique_t" (:header "flat_set" :clause "[flat.map.syn]"))
@@ -63,6 +65,23 @@
         (:method "operator+=" ((n :ptrdiff)) (:ref "basic_iterator") ()
           (op "=" (@ "at_") (+ (@ "at_") n))
           (ret (deref this)))
+        (:method "operator++" ((post :int)) "basic_iterator" ()
+          (let ((old (deref this)))
+            (declare (type "basic_iterator" old))
+            (op "++" (deref this))
+            (ret old)))
+        (:method "operator--" ((post :int)) "basic_iterator" ()
+          (let ((old (deref this)))
+            (declare (type "basic_iterator" old))
+            (op "--" (deref this))
+            (ret old)))
+        (:method "operator-=" ((n :ptrdiff)) (:ref "basic_iterator") ()
+          (op "=" (@ "at_") (- (@ "at_") n))
+          (ret (deref this)))
+        (:method "operator-" ((n :ptrdiff)) "basic_iterator" (:const t)
+          (ret (make "basic_iterator" (@ "map_") (- (@ "at_") n))))
+        (:friend (:function "operator+" ((n :ptrdiff) (x "basic_iterator")) "basic_iterator" ()
+                   (ret (op "+" x n))))
         (:method "operator+" ((n :ptrdiff)) "basic_iterator" (:const t)
           (ret (make "basic_iterator" (@ "map_") (+ (@ "at_") n))))
         (:method "operator-" ((x (:ref (:const "basic_iterator")))) :ptrdiff (:const t)
@@ -79,6 +98,15 @@
       (:class "containers" (:clause "[flat.map.overview]" :key :struct)
         (:field "keys" "key_container_type")
         (:field "values" "mapped_container_type"))
+      (:class "value_compare" (:clause "[flat.map.overview]")
+        (:private
+         (:field "comp" Compare))
+        (:public
+         (:ctor ((c Compare)) () (:init ("comp" c)))
+         (:method "operator()" ((x (:ref (:const ("pair" (:ref (:const Key)) (:ref (:const T))))))
+                                (y (:ref (:const ("pair" (:ref (:const Key)) (:ref (:const T)))))))
+             :bool (:const t)
+           (ret (op "invoke" (@ "comp") (field x "first") (field y "first"))))))
       (:private
        (:field "keys_" KeyContainer)
        (:field "values_" MappedContainer)
@@ -155,14 +183,177 @@
                         (mcall this "put" i ("move" (field x "first")) ("move" (field x "second"))) t)))))
        (:method "insert" ((first I) (last I)) :void (:template ((:type I :is "input_iterator"))
                                                     :refused "needs a zip view to meet the complexity"))
+       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
+        (:template ((:pack Args)))
+         (ret (field (mcall this "emplace" (expand (tcall "forward" (Args) args))) "first")))
+       (:method "insert" ((x (:rref P))) ("pair" "iterator" :bool)
+         (:template ((:type P)) :requires ("is_constructible_v" ("pair" Key T) (:rref P)))
+         (ret (mcall this "emplace" (tcall "forward" (P) x))))
+       (:method "insert" ((position "const_iterator") (x (:rref P))) "iterator"
+         (:template ((:type P)) :requires ("is_constructible_v" ("pair" Key T) (:rref P)))
+         (ret (field (mcall this "emplace" (tcall "forward" (P) x)) "first")))
+       (:method "erase" ((position "iterator")) "iterator" ()
+         (ret (mcall this "erase" (make "const_iterator" position))))
+       (:method "erase" ((k (:rref K))) "size_type"
+         (:template ((:type K)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
+                                           (not ("is_convertible_v" (:rref K) "iterator"))
+                                           (not ("is_convertible_v" (:rref K) "const_iterator"))))
+         (let ((i (mcall this "lower" k)) (j (mcall this "upper" k)))
+           (declare (type :size i j))
+           (mcall this "erase" (make "const_iterator" this i) (make "const_iterator" this j))
+           (ret (- j i))))
+       (:method "value_comp" () "value_compare" (:const t) (ret (make "value_compare" (@ "comp_"))))
+       (:method "try_emplace" ((hint "const_iterator") (k (:ref (:const "key_type"))) (args (:pack (:rref Args))))
+        "iterator"
+         (:template ((:pack Args)))
+         (ret (field (mcall this "try_emplace" k (expand (tcall "forward" (Args) args))) "first")))
+       (:method "insert_or_assign" ((hint "const_iterator") (k (:ref (:const "key_type"))) (obj (:rref M))) "iterator"
+        (:template ((:type M)))
+         (ret (field (mcall this "insert_or_assign" k (tcall "forward" (M) obj)) "first")))
+       (:method "try_emplace" ((hint "const_iterator") (k (:rref "key_type")) (args (:pack (:rref Args)))) "iterator"
+         (:template ((:pack Args)))
+         (ret (field (mcall this "try_emplace" ("move" k) (expand (tcall "forward" (Args) args))) "first")))
+       (:method "insert_or_assign" ((hint "const_iterator") (k (:rref "key_type")) (obj (:rref M))) "iterator"
+        (:template ((:type M)))
+         (ret (field (mcall this "insert_or_assign" ("move" k) (tcall "forward" (M) obj)) "first")))
+       (:method "try_emplace" ((k (:rref K)) (args (:pack (:rref Args)))) ("pair" "iterator" :bool)
+         (:template ((:type K) (:pack Args)) :requires (and (and (requires () (:type (:dep Compare "is_transparent")))
+                                                             ("is_constructible_v" "key_type" (:rref K)))
+                                                        (not ("is_convertible_v" (:rref K) "iterator"))
+                                                        (not ("is_convertible_v" (:rref K) "const_iterator"))))
+         (let ((i (mcall this "lower" k)))
+           (declare (type :size i))
+           (when (/= i (mcall this "upper" k)) (ret (make ("pair" "iterator" :bool) (make "iterator" this i) nil)))
+           (ret (make ("pair" "iterator" :bool) (mcall this "put" i (make Key (tcall "forward" (K) k))
+                                                 (expand (tcall "forward" (Args) args))) t))))
+       (:method "try_emplace" ((hint "const_iterator") (k (:rref K)) (args (:pack (:rref Args)))) "iterator"
+         (:template ((:type K) (:pack Args)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
+                                                        ("is_constructible_v" "key_type" (:rref K))))
+         (ret (field (mcall this "try_emplace" (tcall "forward" (K) k) (expand (tcall "forward" (Args) args)))
+               "first")))
+       (:method "insert_or_assign" ((k (:rref K)) (obj (:rref M))) ("pair" "iterator" :bool)
+         (:template ((:type K) (:type M)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
+                                                     ("is_constructible_v" "key_type" (:rref K))))
+         (let ((i (mcall this "lower" k)))
+           (declare (type :size i))
+           (when (/= i (mcall this "upper" k))
+             (op "=" (op "[]" (@ "values_") i) (tcall "forward" (M) obj))
+             (ret (make ("pair" "iterator" :bool) (make "iterator" this i) nil)))
+           (ret (make ("pair" "iterator" :bool)
+                      (mcall this "put" i (make Key (tcall "forward" (K) k)) (tcall "forward" (M) obj)) t))))
+       (:method "insert_or_assign" ((hint "const_iterator") (k (:rref K)) (obj (:rref M))) "iterator"
+         (:template ((:type K) (:type M)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
+                                                     ("is_constructible_v" "key_type" (:rref K))))
+         (ret (field (mcall this "insert_or_assign" (tcall "forward" (K) k) (tcall "forward" (M) obj)) "first")))
+       (:method "operator[]" ((k (:rref K))) (:ref T) (:template ((:type K)) :requires
+                                                       (requires () (:type (:dep Compare "is_transparent"))))
+         (ret (field (op "*" (field (mcall this "try_emplace" (tcall "forward" (K) k)) "first")) "second")))
+       (:method "at" ((k (:ref (:const K)))) (:ref T) (:template ((:type K)) :requires
+                                                       (requires () (:type (:dep Compare "is_transparent"))) :throws
+                                                       ("out_of_range"))
+         (let ((i (mcall this "lower" k)))
+           (declare (type :size i))
+           (when (= i (mcall this "upper" k)) (throw (make "out_of_range" (text "flat_map::at"))))
+           (ret (op "[]" (@ "values_") i))))
+       (:method "at" ((k (:ref (:const K)))) (:ref (:const T))
+        (:template ((:type K)) :requires (requires () (:type (:dep Compare "is_transparent"))) :const t :throws
+         ("out_of_range"))
+         (let ((i (mcall this "lower" k)))
+           (declare (type :size i))
+           (when (= i (mcall this "upper" k)) (throw (make "out_of_range" (text "flat_map::at"))))
+           (ret (op "[]" (@ "values_") i))))
+       (:method "insert" ((s "sorted_unique_t") (first I) (last I)) :void
+         (:template ((:type I :is "input_iterator")) :refused "needs a zip view to meet the complexity"))
+       (:method "insert" ((il ("initializer_list" "value_type"))) :void
+        (:refused "needs a zip view to meet the complexity"))
+       (:method "insert" ((s "sorted_unique_t") (il ("initializer_list" "value_type"))) :void
+         (:refused "needs a zip view to meet the complexity"))
+       (:method "insert_range" ((rg (:rref R))) :void
+         (:template ((:type R :is ("__container_compatible_range" "value_type"))) :refused
+          "needs a zip view to meet the complexity"))
+       (:method "operator=" ((il ("initializer_list" "value_type"))) (:ref "flat_map")
+         (:refused "needs a zip view to meet the complexity"))
+       (:ctor ((a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :explicit t)
+         (:init ("keys_" (make KeyContainer a)) ("values_" (make MappedContainer a)) ("comp_")))
+       (:ctor ((comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer a)) ("values_" (make MappedContainer a)) ("comp_" comp)))
+       (:ctor ((first I) (last I) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((tag "from_range_t") (rg (:rref R)) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type R :is ("__container_compatible_range" "value_type")) (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((il ("initializer_list" "value_type")) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (first I) (last I) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (il ("initializer_list" "value_type")) (comp (:ref (:const Compare)))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (keys (:ref (:const "key_container_type")))
+               (values (:ref (:const "mapped_container_type"))) (comp (:ref (:const Compare)))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer keys a)) ("values_" (make MappedContainer values a)) ("comp_" comp)))
+       (:ctor ((keys (:ref (:const "key_container_type"))) (values (:ref (:const "mapped_container_type")))
+               (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to sort the two containers together"))
+       (:ctor ((first I) (last I) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((tag "from_range_t") (rg (:rref R)) (a (:ref (:const Alloc))))
+         (:template ((:type R :is ("__container_compatible_range" "value_type")) (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((il ("initializer_list" "value_type")) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (first I) (last I) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (il ("initializer_list" "value_type")) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_unique_t") (keys (:ref (:const "key_container_type")))
+               (values (:ref (:const "mapped_container_type"))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer keys a)) ("values_" (make MappedContainer values a)) ("comp_")))
+       (:ctor ((keys (:ref (:const "key_container_type"))) (values (:ref (:const "mapped_container_type")))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to sort the two containers together"))
        (:method "extract" () "containers" (:ref :rvalue)
-         (let ((r (make "containers" ("move" (@ "keys_")) ("move" (@ "values_")))))
-           (declare (type "containers" r))
-           (mcall this "clear")
-           (ret r)))
+         (on-unwind
+           (let ((r (make "containers" ("move" (@ "keys_")) ("move" (@ "values_")))))
+             (declare (type "containers" r))
+             (mcall this "clear")
+             (ret r))
+           (mcall this "clear")))
        (:method "replace" ((keys (:rref "key_container_type")) (values (:rref "mapped_container_type"))) :void ()
-         (op "=" (@ "keys_") ("move" keys))
-         (op "=" (@ "values_") ("move" values)))
+         (on-unwind
+           (progn (op "=" (@ "keys_") ("move" keys)) (op "=" (@ "values_") ("move" values)))
+           (mcall this "clear")))
        (:method "erase" ((first "const_iterator") (last "const_iterator")) "iterator" ()
          (let ((i (field first "at_")) (j (field last "at_")))
            (declare (type :size i j))
@@ -326,6 +517,51 @@
               (setq i (mcall c "erase" i))
               (op "++" i)))
         (ret (- n (mcall c "size")))))
+    (:guide "flat_map" ((keys KeyContainer) (values MappedContainer) (comp Compare :default (make Compare)))
+        ("flat_map" (:dep KeyContainer "value_type") (:dep MappedContainer "value_type") Compare KeyContainer
+         MappedContainer)
+      (:clause "[flat.map.overview]" :template ((:type KeyContainer) (:type MappedContainer)
+                                                (:type Compare :default ("less" (:dep KeyContainer "value_type"))))))
+    (:guide "flat_map" ((first I) (last I) (comp Compare :default (make Compare)))
+        ("flat_map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         Compare)
+      (:clause "[flat.map.overview]" :template ((:type I :is "input_iterator")
+                                                (:type Compare :default
+                                                 ("less" ("remove_const_t"
+                                                          ("tuple_element_t" 0 ("iter_value_t" I))))))))
+    (:guide "flat_map" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare)))
+        ("flat_map" Key T Compare)
+      (:clause "[flat.map.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)))))
+    (:guide "flat_map" ((s "sorted_unique_t") (keys KeyContainer) (values MappedContainer)
+                        (comp Compare :default (make Compare)))
+        ("flat_map" (:dep KeyContainer "value_type") (:dep MappedContainer "value_type") Compare KeyContainer
+         MappedContainer)
+      (:clause "[flat.map.overview]" :template ((:type KeyContainer) (:type MappedContainer)
+                                                (:type Compare :default ("less" (:dep KeyContainer "value_type"))))))
+    (:guide "flat_map" ((s "sorted_unique_t") (first I) (last I) (comp Compare :default (make Compare)))
+        ("flat_map" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I))) ("tuple_element_t" 1 ("iter_value_t" I))
+         Compare)
+      (:clause "[flat.map.overview]" :template ((:type I :is "input_iterator")
+                                                (:type Compare :default
+                                                 ("less" ("remove_const_t"
+                                                          ("tuple_element_t" 0 ("iter_value_t" I))))))))
+    (:guide "flat_map" ((s "sorted_unique_t") (il ("initializer_list" ("pair" Key T)))
+                        (comp Compare :default (make Compare)))
+        ("flat_map" Key T Compare)
+      (:clause "[flat.map.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)))))
+    (:guide "flat_map" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare)))
+        ("flat_map" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare)
+      (:clause "[flat.map.overview]" :template ((:type R :is "ranges::input_range")
+                                                (:type Compare :default
+                                                 ("less" ("remove_const_t"
+                                                          ("tuple_element_t" 0 ("ranges::range_value_t" R))))))))
+    (:class "uses_allocator" (:clause "[flat.map.overview]" :template
+                              ((:type Key) (:type T) (:type Compare) (:type KeyContainer) (:type MappedContainer)
+                               (:type Alloc))
+                              :specializes (("flat_map" Key T Compare KeyContainer MappedContainer) Alloc) :key :struct)
+      (:variable "value" (:const :bool) (:static t :constexpr t)
+       (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc))))
     (:class "flat_multimap" (:clause "[flat.multimap.overview]" :template
                              ((:type Key) (:type T) (:type Compare :default ("less" Key))
                                                        (:type KeyContainer :default ("vector" Key))
@@ -364,6 +600,23 @@
         (:method "operator+=" ((n :ptrdiff)) (:ref "basic_iterator") ()
           (op "=" (@ "at_") (+ (@ "at_") n))
           (ret (deref this)))
+        (:method "operator++" ((post :int)) "basic_iterator" ()
+          (let ((old (deref this)))
+            (declare (type "basic_iterator" old))
+            (op "++" (deref this))
+            (ret old)))
+        (:method "operator--" ((post :int)) "basic_iterator" ()
+          (let ((old (deref this)))
+            (declare (type "basic_iterator" old))
+            (op "--" (deref this))
+            (ret old)))
+        (:method "operator-=" ((n :ptrdiff)) (:ref "basic_iterator") ()
+          (op "=" (@ "at_") (- (@ "at_") n))
+          (ret (deref this)))
+        (:method "operator-" ((n :ptrdiff)) "basic_iterator" (:const t)
+          (ret (make "basic_iterator" (@ "map_") (- (@ "at_") n))))
+        (:friend (:function "operator+" ((n :ptrdiff) (x "basic_iterator")) "basic_iterator" ()
+                   (ret (op "+" x n))))
         (:method "operator+" ((n :ptrdiff)) "basic_iterator" (:const t)
           (ret (make "basic_iterator" (@ "map_") (+ (@ "at_") n))))
         (:method "operator-" ((x (:ref (:const "basic_iterator")))) :ptrdiff (:const t)
@@ -380,6 +633,15 @@
       (:class "containers" (:clause "[flat.multimap.overview]" :key :struct)
         (:field "keys" "key_container_type")
         (:field "values" "mapped_container_type"))
+      (:class "value_compare" (:clause "[flat.multimap.overview]")
+        (:private
+         (:field "comp" Compare))
+        (:public
+         (:ctor ((c Compare)) () (:init ("comp" c)))
+         (:method "operator()" ((x (:ref (:const ("pair" (:ref (:const Key)) (:ref (:const T))))))
+                                (y (:ref (:const ("pair" (:ref (:const Key)) (:ref (:const T)))))))
+             :bool (:const t)
+           (ret (op "invoke" (@ "comp") (field x "first") (field y "first"))))))
       (:private
        (:field "keys_" KeyContainer)
        (:field "values_" MappedContainer)
@@ -452,14 +714,118 @@
              (ret (mcall this "put" i ("move" (field x "first")) ("move" (field x "second")))))))
        (:method "insert" ((first I) (last I)) :void (:template ((:type I :is "input_iterator"))
                                                     :refused "needs a zip view to meet the complexity"))
+       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
+        (:template ((:pack Args)))
+         (ret (mcall this "emplace" (expand (tcall "forward" (Args) args)))))
+       (:method "insert" ((x (:rref P))) "iterator"
+         (:template ((:type P)) :requires ("is_constructible_v" ("pair" Key T) (:rref P)))
+         (ret (mcall this "emplace" (tcall "forward" (P) x))))
+       (:method "insert" ((position "const_iterator") (x (:rref P))) "iterator"
+         (:template ((:type P)) :requires ("is_constructible_v" ("pair" Key T) (:rref P)))
+         (ret (mcall this "emplace" (tcall "forward" (P) x))))
+       (:method "erase" ((position "iterator")) "iterator" ()
+         (ret (mcall this "erase" (make "const_iterator" position))))
+       (:method "erase" ((k (:rref K))) "size_type"
+         (:template ((:type K)) :requires (and (requires () (:type (:dep Compare "is_transparent")))
+                                           (not ("is_convertible_v" (:rref K) "iterator"))
+                                           (not ("is_convertible_v" (:rref K) "const_iterator"))))
+         (let ((i (mcall this "lower" k)) (j (mcall this "upper" k)))
+           (declare (type :size i j))
+           (mcall this "erase" (make "const_iterator" this i) (make "const_iterator" this j))
+           (ret (- j i))))
+       (:method "value_comp" () "value_compare" (:const t) (ret (make "value_compare" (@ "comp_"))))
+       (:method "insert" ((s "sorted_equivalent_t") (first I) (last I)) :void
+         (:template ((:type I :is "input_iterator")) :refused "needs a zip view to meet the complexity"))
+       (:method "insert" ((il ("initializer_list" "value_type"))) :void
+        (:refused "needs a zip view to meet the complexity"))
+       (:method "insert" ((s "sorted_equivalent_t") (il ("initializer_list" "value_type"))) :void
+         (:refused "needs a zip view to meet the complexity"))
+       (:method "insert_range" ((rg (:rref R))) :void
+         (:template ((:type R :is ("__container_compatible_range" "value_type"))) :refused
+          "needs a zip view to meet the complexity"))
+       (:method "operator=" ((il ("initializer_list" "value_type"))) (:ref "flat_multimap")
+         (:refused "needs a zip view to meet the complexity"))
+       (:ctor ((a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :explicit t)
+         (:init ("keys_" (make KeyContainer a)) ("values_" (make MappedContainer a)) ("comp_")))
+       (:ctor ((comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer a)) ("values_" (make MappedContainer a)) ("comp_" comp)))
+       (:ctor ((first I) (last I) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((tag "from_range_t") (rg (:rref R)) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type R :is ("__container_compatible_range" "value_type")) (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((il ("initializer_list" "value_type")) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (first I) (last I) (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (il ("initializer_list" "value_type")) (comp (:ref (:const Compare)))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (keys (:ref (:const "key_container_type")))
+               (values (:ref (:const "mapped_container_type"))) (comp (:ref (:const Compare)))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer keys a)) ("values_" (make MappedContainer values a)) ("comp_" comp)))
+       (:ctor ((keys (:ref (:const "key_container_type"))) (values (:ref (:const "mapped_container_type")))
+               (comp (:ref (:const Compare))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to sort the two containers together"))
+       (:ctor ((first I) (last I) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((tag "from_range_t") (rg (:rref R)) (a (:ref (:const Alloc))))
+         (:template ((:type R :is ("__container_compatible_range" "value_type")) (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((il ("initializer_list" "value_type")) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (first I) (last I) (a (:ref (:const Alloc))))
+         (:template ((:type I :is "input_iterator") (:type Alloc)) :requires
+          (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (il ("initializer_list" "value_type")) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to meet the complexity"))
+       (:ctor ((s "sorted_equivalent_t") (keys (:ref (:const "key_container_type")))
+               (values (:ref (:const "mapped_container_type"))) (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)))
+         (:init ("keys_" (make KeyContainer keys a)) ("values_" (make MappedContainer values a)) ("comp_")))
+       (:ctor ((keys (:ref (:const "key_container_type"))) (values (:ref (:const "mapped_container_type")))
+               (a (:ref (:const Alloc))))
+         (:template ((:type Alloc)) :requires (and ("uses_allocator_v" KeyContainer Alloc)
+                                               ("uses_allocator_v" MappedContainer Alloc)) :refused
+          "needs a zip view to sort the two containers together"))
        (:method "extract" () "containers" (:ref :rvalue)
-         (let ((r (make "containers" ("move" (@ "keys_")) ("move" (@ "values_")))))
-           (declare (type "containers" r))
-           (mcall this "clear")
-           (ret r)))
+         (on-unwind
+           (let ((r (make "containers" ("move" (@ "keys_")) ("move" (@ "values_")))))
+             (declare (type "containers" r))
+             (mcall this "clear")
+             (ret r))
+           (mcall this "clear")))
        (:method "replace" ((keys (:rref "key_container_type")) (values (:rref "mapped_container_type"))) :void ()
-         (op "=" (@ "keys_") ("move" keys))
-         (op "=" (@ "values_") ("move" values)))
+         (on-unwind
+           (progn (op "=" (@ "keys_") ("move" keys)) (op "=" (@ "values_") ("move" values)))
+           (mcall this "clear")))
        (:method "erase" ((first "const_iterator") (last "const_iterator")) "iterator" ()
          (let ((i (field first "at_")) (j (field last "at_")))
            (declare (type :size i j))
@@ -579,4 +945,52 @@
               (setq i (mcall c "erase" i))
               (op "++" i)))
         (ret (- n (mcall c "size")))))
+    (:guide "flat_multimap" ((keys KeyContainer) (values MappedContainer) (comp Compare :default (make Compare)))
+        ("flat_multimap" (:dep KeyContainer "value_type") (:dep MappedContainer "value_type") Compare KeyContainer
+         MappedContainer)
+      (:clause "[flat.multimap.overview]" :template ((:type KeyContainer) (:type MappedContainer)
+                                                     (:type Compare :default
+                                                      ("less" (:dep KeyContainer "value_type"))))))
+    (:guide "flat_multimap" ((first I) (last I) (comp Compare :default (make Compare)))
+        ("flat_multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))
+         ("tuple_element_t" 1 ("iter_value_t" I)) Compare)
+      (:clause "[flat.multimap.overview]" :template ((:type I :is "input_iterator")
+                                                     (:type Compare :default
+                                                      ("less" ("remove_const_t"
+                                                               ("tuple_element_t" 0 ("iter_value_t" I))))))))
+    (:guide "flat_multimap" ((il ("initializer_list" ("pair" Key T))) (comp Compare :default (make Compare)))
+        ("flat_multimap" Key T Compare)
+      (:clause "[flat.multimap.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)))))
+    (:guide "flat_multimap" ((s "sorted_equivalent_t") (keys KeyContainer) (values MappedContainer)
+                             (comp Compare :default (make Compare)))
+        ("flat_multimap" (:dep KeyContainer "value_type") (:dep MappedContainer "value_type") Compare KeyContainer
+         MappedContainer)
+      (:clause "[flat.multimap.overview]" :template ((:type KeyContainer) (:type MappedContainer)
+                                                     (:type Compare :default
+                                                      ("less" (:dep KeyContainer "value_type"))))))
+    (:guide "flat_multimap" ((s "sorted_equivalent_t") (first I) (last I) (comp Compare :default (make Compare)))
+        ("flat_multimap" ("remove_const_t" ("tuple_element_t" 0 ("iter_value_t" I)))
+         ("tuple_element_t" 1 ("iter_value_t" I)) Compare)
+      (:clause "[flat.multimap.overview]" :template ((:type I :is "input_iterator")
+                                                     (:type Compare :default
+                                                      ("less" ("remove_const_t"
+                                                               ("tuple_element_t" 0 ("iter_value_t" I))))))))
+    (:guide "flat_multimap" ((s "sorted_equivalent_t") (il ("initializer_list" ("pair" Key T)))
+                             (comp Compare :default (make Compare)))
+        ("flat_multimap" Key T Compare)
+      (:clause "[flat.multimap.overview]" :template ((:type Key) (:type T) (:type Compare :default ("less" Key)))))
+    (:guide "flat_multimap" ((tag "from_range_t") (rg (:rref R)) (comp Compare :default (make Compare)))
+        ("flat_multimap" ("remove_const_t" ("tuple_element_t" 0 ("ranges::range_value_t" R)))
+         ("tuple_element_t" 1 ("ranges::range_value_t" R)) Compare)
+      (:clause "[flat.multimap.overview]" :template ((:type R :is "ranges::input_range")
+                                                     (:type Compare :default
+                                                      ("less" ("remove_const_t"
+                                                               ("tuple_element_t" 0 ("ranges::range_value_t" R))))))))
+    (:class "uses_allocator" (:clause "[flat.multimap.overview]" :template
+                              ((:type Key) (:type T) (:type Compare) (:type KeyContainer) (:type MappedContainer)
+                               (:type Alloc))
+                              :specializes (("flat_multimap" Key T Compare KeyContainer MappedContainer) Alloc) :key
+                              :struct)
+      (:variable "value" (:const :bool) (:static t :constexpr t)
+       (and ("uses_allocator_v" KeyContainer Alloc) ("uses_allocator_v" MappedContainer Alloc))))
     ))

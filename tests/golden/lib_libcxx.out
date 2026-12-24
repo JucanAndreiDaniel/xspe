@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-12341 declarations, 1879 refused
+11109 declarations, 1855 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments

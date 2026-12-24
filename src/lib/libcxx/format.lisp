@@ -109,6 +109,30 @@
     (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT) (:type Traits) (:type Allocator))
                          :specializes (("basic_string" CharT Traits Allocator) CharT) :key :struct
                          :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         (:uchar CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         (:short CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         (:ushort CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         (:long CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         (:ulong CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         ((:ptr :char) CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         ((:ptr :void) CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
+    (:class "formatter" (:clause "[format.formatter.spec]" :template ((:type CharT)) :specializes
+                         ((:ptr (:const :void)) CharT) :key :struct
+                         :refused "needs the standard format specification parser"))
     (:concept "formattable" (:clause "[format.formattable]" :template ((:type T) (:type CharT)))
       (requires ((f ("formatter" ("remove_cvref_t" T) CharT)) (pc (:ref ("basic_format_parse_context" CharT))))
         (:expr (mcall f "parse" pc))))
@@ -118,11 +142,16 @@
                                 :refused "a variant with a type-erasing handle"))
     (:class "basic_format_args" (:clause "[format.args]" :template ((:type Context))
                                  :refused "views the argument store"))
-    (:alias "format_args" (:clause "[format.syn]") ("basic_format_args"
-                                                    ("basic_format_context" ("back_insert_iterator" "string") :char)))
-    (:alias "wformat_args" (:clause "[format.syn]") ("basic_format_args"
-                                                     ("basic_format_context"
-                                                      ("back_insert_iterator" "wstring") :wchar)))
+    (:alias "format_context" (:clause "[format.syn]")
+      ("basic_format_context" ("back_insert_iterator" "string") :char))
+    (:alias "wformat_context" (:clause "[format.syn]")
+      ("basic_format_context" ("back_insert_iterator" "wstring") :wchar))
+    (:alias "format_args" (:clause "[format.syn]") ("basic_format_args" "format_context"))
+    (:alias "wformat_args" (:clause "[format.syn]") ("basic_format_args" "wformat_context"))
+    (:enum "range_format" (:clause "[format.range.fmtkind]" :scoped t)
+      "disabled" "map" "set" "sequence" "string" "debug_string")
+    (:class "range_formatter" (:clause "[format.range.formatter]" :template ((:type T) (:type CharT :default :char))
+                               :refused "needs the standard format specification parser"))
     (:function "vformat" ((fmt "string_view") (args "format_args")) "string"
       (:clause "[format.functions]" :refused "needs the format string parser and the argument store"))
     (:function "vformat_to" ((out Out) (fmt "string_view") (args "format_args")) Out
@@ -184,10 +213,10 @@
        "needs a counting output iterator over the formatting"))
     (:function "format" ((fmt ("wformat_string" (:pack Args))) (args (:pack (:rref Args)))) "wstring"
       (:clause "[format.functions]" :template ((:pack Args)))
-      (ret ("vformat" (mcall fmt "get") ("make_format_args" (expand args)))))
+      (ret ("vformat" (mcall fmt "get") ("make_wformat_args" (expand args)))))
     (:function "format_to" ((out Out) (fmt ("wformat_string" (:pack Args))) (args (:pack (:rref Args)))) Out
       (:clause "[format.functions]" :template ((:type Out :is ("output_iterator" (:ref (:const :wchar)))) (:pack Args)))
-      (ret ("vformat_to" ("std::move" out) (mcall fmt "get") ("make_format_args" (expand args)))))
+      (ret ("vformat_to" ("std::move" out) (mcall fmt "get") ("make_wformat_args" (expand args)))))
     (:function "format_to_n" ((out Out) (n ("iter_difference_t" Out)) (fmt ("wformat_string" (:pack Args)))
                               (args (:pack (:rref Args))))
         ("format_to_n_result" Out)
@@ -199,11 +228,11 @@
     (:function "format" ((loc (:ref (:const "locale"))) (fmt ("wformat_string" (:pack Args)))
                          (args (:pack (:rref Args)))) "wstring"
       (:clause "[format.functions]" :template ((:pack Args)))
-      (ret ("vformat" loc (mcall fmt "get") ("make_format_args" (expand args)))))
+      (ret ("vformat" loc (mcall fmt "get") ("make_wformat_args" (expand args)))))
     (:function "format_to" ((out Out) (loc (:ref (:const "locale"))) (fmt ("wformat_string" (:pack Args)))
                             (args (:pack (:rref Args)))) Out
       (:clause "[format.functions]" :template ((:type Out :is ("output_iterator" (:ref (:const :wchar)))) (:pack Args)))
-      (ret ("vformat_to" ("std::move" out) loc (mcall fmt "get") ("make_format_args" (expand args)))))
+      (ret ("vformat_to" ("std::move" out) loc (mcall fmt "get") ("make_wformat_args" (expand args)))))
     (:function "format_to_n" ((out Out) (n ("iter_difference_t" Out)) (loc (:ref (:const "locale")))
                               (fmt ("wformat_string" (:pack Args))) (args (:pack (:rref Args))))
         ("format_to_n_result" Out)
@@ -216,9 +245,10 @@
     (:class "format_to_n_result" (:clause "[format.syn]" :template ((:type Out)) :key :struct)
       (:field "out" Out)
       (:field "size" ("iter_difference_t" Out)))
-    (:function "make_format_args" ((fmt_args (:pack (:ref Args)))) :auto
-      (:clause "[format.arg.store]" :template ((:pack Args)) :refused "makes the exposition-only argument store"))
-    (:function "make_wformat_args" ((args (:pack (:ref Args)))) :auto
+    (:function "make_format_args" ((fmt_args (:pack (:rref Args)))) :auto
+      (:clause "[format.arg.store]" :template ((:type Context :default "format_context") (:pack Args))
+       :refused "makes the exposition-only argument store"))
+    (:function "make_wformat_args" ((args (:pack (:rref Args)))) :auto
       (:clause "[format.arg.store]" :template ((:pack Args)) :refused "makes the exposition-only argument store"))
     (:function "visit_format_arg" ((vis (:rref Visitor)) (arg ("basic_format_arg" Context))) :decltype-auto
       (:clause "[format.arg]" :template ((:type Visitor) (:type Context)) :refused "visits the argument's variant"))))

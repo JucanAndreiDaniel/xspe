@@ -81,19 +81,23 @@
            (loop while (< i len) do
              (let ((c (op "[]" str (+ pos i))))
                (declare (type CharT c))
-               (unless (or (op "==" c zero) (op "==" c one)) (throw (make "invalid_argument" (text "bitset")))))
+               (unless (or (scall Traits "eq" c zero) (scall Traits "eq" c one))
+                (throw (make "invalid_argument" (text "bitset")))))
              (setq i (+ i 1)))
            (when (< N len) (setq len N))
            (setq i 0)
            (loop while (< i len) do
-             (when (op "==" (op "[]" str (+ pos (- (- len 1) i))) one) (mcall this "set" i))
+             (when (scall Traits "eq" (op "[]" str (+ pos (- (- len 1) i))) one) (mcall this "set" i))
              (setq i (+ i 1)))))
        (:ctor ((str (:ptr (:const CharT))) (n :size :default (max-of :size))
                (zero CharT :default (cast CharT (deref (text "0"))))
                (one CharT :default (cast CharT (deref (text "1")))))
          (:constexpr t :explicit t :template ((:type CharT)) :throws ("invalid_argument"))
-         (:init ("(delegate)" (make ("basic_string" CharT ("char_traits" CharT)
-                                     ("allocator" CharT)) str) 0 n zero one)))
+         ;; N characters of STR are read at most, so STR need not end before them
+         (:init ("(delegate)" (if (= n (max-of :size))
+                                  (make ("basic_string" CharT) str)
+                                  (make ("basic_string" CharT) str n))
+                              0 n zero one)))
 
        (:method "operator&=" ((rhs (:ref (:const "bitset")))) (:ref "bitset") (:constexpr t :noexcept t)
          (let ((i 0))
@@ -262,4 +266,10 @@
        :refused "needs the stream's locale to widen the characters"))
     (:class "hash" (:clause "[bitset.hash]" :template ((:value N :size)) :specializes (("bitset" N)) :key :struct)
       (:method "operator()" ((x (:ref (:const ("bitset" N))))) :size
-       (:const t :noexcept t :refused "needs the words of the bitset, which are private")))))
+       (:const t :noexcept t)
+        (let ((h 0) (i 0))
+          (declare (type :size h i))
+          (loop while (< i N) do
+            (setq h (+ (* h 31) (if (op "[]" x i) 1 0)))
+            (setq i (+ i 1)))
+          (ret h))))))

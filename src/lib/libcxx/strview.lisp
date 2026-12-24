@@ -14,11 +14,15 @@
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))
     (:needs :alias "streamoff" (:header "iosfwd" :clause "[stream.types]"))
     (:needs :class "strong_ordering" (:header "compare" :clause "[cmp.strongord]"))
+    (:needs :class "weak_ordering" (:header "compare" :clause "[cmp.weakord]"))
+    (:needs :concept "sized_sentinel_for" (:header "iterator" :clause "[iterator.concept.sizedsentinel]"))
+    (:needs :alias "iter_value_t" (:header "iterator" :clause "[iterator.synopsis]"))
     (:needs :concept "contiguous_iterator" (:header "iterator" :clause "[iterator.concept.contiguous]"))
     (:needs :function "to_address" (:header "memory" :clause "[pointer.conversion]"))
     (:needs :alias "type_identity_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:namespace "ranges"
       (:needs :concept "contiguous_range" (:header "ranges" :clause "[range.refinements]"))
+      (:needs :concept "sized_range" (:header "ranges" :arity 1 :clause "[range.sized]"))
       (:needs :object "data" (:header "ranges" :clause "[range.prim.data]")))
     (:class "char_traits" (:clause "[char.traits.specializations]" :template ((:type CharT)) :key :struct
                            :refused "the draft gives no definition of the primary template"))
@@ -62,14 +66,23 @@
             (setq i (+ i 1)))
           (ret d)))
       (:method "move" ((d (:ptr CharT)) (s (:ptr (:const CharT))) (n :size)) (:ptr CharT) (:static t :constexpr t)
-        (if (and (> (cast (:ptr (:const CharT)) d) s) (< (cast (:ptr (:const CharT)) d) (p+ s n)))
-            (let ((i n))
-              (declare (type :size i))
-              (loop while (> i 0) do
-                (setq i (- i 1))
-                (op "=" (deref (p+ d i)) (deref (p+ s i)))))
-            ("copy" d s n))
-        (ret d))
+        (let ((back nil))
+          (declare (type :bool back))
+          (if (constant-evaluated-p)
+              (let ((i 1))
+                (declare (type :size i))
+                (loop while (< i n) do
+                  (when (p= (p+ s i) d) (setq back t))
+                  (setq i (+ i 1))))
+              (setq back (and (> (cast (:ptr (:const CharT)) d) s) (< (cast (:ptr (:const CharT)) d) (p+ s n)))))
+          (if back
+              (let ((i n))
+                (declare (type :size i))
+                (loop while (> i 0) do
+                  (setq i (- i 1))
+                  (op "=" (deref (p+ d i)) (deref (p+ s i)))))
+              ("copy" d s n))
+          (ret d)))
       (:method "assign" ((d (:ptr CharT)) (n :size) (a CharT)) (:ptr CharT) (:static t :constexpr t)
         (let ((i 0))
           (declare (type :size i))
@@ -86,6 +99,7 @@
       (:method "eof" () :int (:static t :constexpr t :noexcept t) (ret -1))
       (:method "not_eof" ((c :int)) :int (:static t :constexpr t :noexcept t)
         (if (op "==" c ("eof")) (ret (cast :int (op "!" ("eof")))) (ret c)))
+      (:method "to_int_type" ((c :char)) :int (:static t :constexpr t :noexcept t) (ret (cast :int (cast :uchar c))))
       (:method "lt" ((a :char) (b :char)) :bool (:static t :constexpr t :noexcept t)
         (ret (< (cast :uchar a) (cast :uchar b))))
       (:method "compare" ((a (:ptr (:const :char))) (b (:ptr (:const :char))) (n :size)) :int (:static t :constexpr t)
@@ -107,10 +121,10 @@
             (ret (lc-strlen s)))))
 
     (:class "char_traits" (:clause "[char.traits.specializations]" :specializes (:wchar) :key :struct
-                           :bases ((:public ("__char_loop" :wchar :long))))
-      (:method "eof" () :long (:static t :constexpr t :noexcept t) (ret (cast :long (max-of :long))))
-      (:method "not_eof" ((c :long)) :long (:static t :constexpr t :noexcept t)
-        (if (op "==" c ("eof")) (ret (cast :long (op "!" ("eof")))) (ret c))))
+                           :bases ((:public ("__char_loop" :wchar :uint))))
+      (:method "eof" () :uint (:static t :constexpr t :noexcept t) (ret (cast :uint (max-of :uint))))
+      (:method "not_eof" ((c :uint)) :uint (:static t :constexpr t :noexcept t)
+        (if (op "==" c ("eof")) (ret (cast :uint (op "!" ("eof")))) (ret c))))
 
     (:class "char_traits" (:clause "[char.traits.specializations]" :specializes (:char8) :key :struct
                            :bases ((:public ("__char_loop" :char8 :uint))))
@@ -119,16 +133,19 @@
         (if (op "==" c ("eof")) (ret (cast :uint (op "!" ("eof")))) (ret c))))
 
     (:class "char_traits" (:clause "[char.traits.specializations]" :specializes (:char16) :key :struct
-                           :bases ((:public ("__char_loop" :char16 :uint))))
+                           :bases ((:public ("__char_loop" :char16 :ushort))))
+      (:method "eof" () :ushort (:static t :constexpr t :noexcept t) (ret (cast :ushort (max-of :ushort))))
+      ;; U+FFFF is no character: it reads as U+FFFD, so that it is not eof()
+      (:method "to_int_type" ((c :char16)) :ushort (:static t :constexpr t :noexcept t)
+        (if (op "==" (cast :ushort c) ("eof")) (ret (cast :ushort (- (max-of :ushort) 2))) (ret (cast :ushort c))))
+      (:method "not_eof" ((c :ushort)) :ushort (:static t :constexpr t :noexcept t)
+        (if (op "==" c ("eof")) (ret (cast :ushort (op "!" ("eof")))) (ret c))))
+
+    (:class "char_traits" (:clause "[char.traits.specializations]" :specializes (:char32) :key :struct
+                           :bases ((:public ("__char_loop" :char32 :uint))))
       (:method "eof" () :uint (:static t :constexpr t :noexcept t) (ret (cast :uint (max-of :uint))))
       (:method "not_eof" ((c :uint)) :uint (:static t :constexpr t :noexcept t)
         (if (op "==" c ("eof")) (ret (cast :uint (op "!" ("eof")))) (ret c))))
-
-    (:class "char_traits" (:clause "[char.traits.specializations]" :specializes (:char32) :key :struct
-                           :bases ((:public ("__char_loop" :char32 :ulong))))
-      (:method "eof" () :ulong (:static t :constexpr t :noexcept t) (ret (cast :ulong (max-of :ulong))))
-      (:method "not_eof" ((c :ulong)) :ulong (:static t :constexpr t :noexcept t)
-        (if (op "==" c ("eof")) (ret (cast :ulong (op "!" ("eof")))) (ret c))))
 
     (:class "basic_string_view" (:clause "[string.view.template]"
                                  :template ((:type CharT) (:type Traits :default ("char_traits" CharT))))
@@ -157,9 +174,16 @@
        (:ctor ((s "const_pointer")) (:constexpr t) (:init ("data_" s) ("size_" (scall Traits "length" s))))
        (:ctor ((s "const_pointer") (n "size_type")) (:constexpr t) (:init ("data_" s) ("size_" n)))
        (:ctor ((n :nullptr)) (:deleted t))
-       (:ctor ((first It) (last End)) (:constexpr t :template ((:type It :is "contiguous_iterator") (:type End)))
+       (:ctor ((first It) (last End)) (:constexpr t :template ((:type It :is "contiguous_iterator") (:type End))
+                                               :requires (and ("sized_sentinel_for" End It)
+                                                          ("is_same_v" ("iter_value_t" It) CharT)
+                                                              (not ("is_convertible_v" End "size_type"))))
          (:init ("data_" ("to_address" first)) ("size_" (cast "size_type" (op "-" last first)))))
-       (:ctor ((r (:rref R))) (:constexpr t :explicit t :template ((:type R :is "ranges::contiguous_range")))
+       (:ctor ((r (:rref R))) (:constexpr t :explicit t :template ((:type R :is "ranges::contiguous_range"))
+                                        :requires (and ("ranges::sized_range" R)
+                                                       (not ("is_same_v" ("remove_cvref_t" R) "basic_string_view"))
+                                                       ("is_same_v" ("ranges::range_value_t" R) CharT)
+                                                       (not ("is_convertible_v" R (:ptr (:const CharT))))))
          (:init ("data_" ("ranges::data" r)) ("size_" (cast "size_type" ("ranges::size" r)))))
        (:method "operator=" ((x (:ref (:const "basic_string_view")))) (:ref "basic_string_view")
          (:constexpr t :noexcept t :defaulted t))
@@ -273,7 +297,8 @@
          (let ((i pos))
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
-             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
+              (ret i))
              (setq i (+ i 1)))
            (ret "npos")))
        (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
@@ -283,7 +308,8 @@
            (when (< pos i) (setq i (+ pos 1)))
            (loop while (> i 0) do
              (setq i (- i 1))
-             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i))))) (ret i)))
+             (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
+              (ret i)))
            (ret "npos")))
        (:method "find_first_not_of" ((v "view") (pos "size_type" :default 0)) "size_type"
         (:constexpr t :const t :noexcept t)
@@ -351,12 +377,19 @@
         (:constexpr t :const t)
          (ret (mcall this "find_last_not_of" (make "view" s) pos)))
        ))
+    (:guide "basic_string_view" ((first It) (last End)) ("basic_string_view" ("iter_value_t" It))
+      (:clause "[string.view.deduct]" :template ((:type It :is "contiguous_iterator") (:type End))
+       :requires ("sized_sentinel_for" End It)))
+    (:guide "basic_string_view" ((r (:rref R))) ("basic_string_view" ("ranges::range_value_t" R))
+      (:clause "[string.view.deduct]" :template ((:type R :is "ranges::contiguous_range"))))
     (:function "operator==" ((x ("basic_string_view" CharT Traits)) (y ("basic_string_view" CharT Traits))) :bool
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (= (mcall x "compare" y) 0)))
     (:function "operator<=>" ((x ("basic_string_view" CharT Traits)) (y ("basic_string_view" CharT Traits))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
-      (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
+      (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
+        (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
+        (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))
     (:function "operator==" ((x ("basic_string_view" CharT Traits))
                              (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :bool
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
@@ -364,7 +397,9 @@
     (:function "operator<=>" ((x ("basic_string_view" CharT Traits))
                               (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
-      (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
+      (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
+        (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
+        (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))
     (:function "operator==" ((x ("type_identity_t" ("basic_string_view" CharT Traits)))
                              (y ("basic_string_view" CharT Traits))) :bool
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
@@ -372,7 +407,9 @@
     (:function "operator<=>" ((x ("type_identity_t" ("basic_string_view" CharT Traits)))
                               (y ("basic_string_view" CharT Traits))) :auto
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
-      (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0))))
+      (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
+        (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
+        (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))
     (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (str ("basic_string_view" CharT Traits)))
      (:ref ("basic_ostream" CharT Traits))
       (:clause "[string.view.io]" :template ((:type CharT) (:type Traits)) :refused
@@ -430,19 +467,19 @@
     (:namespace "literals"
       (:namespace "string_view_literals"
         (:function "operator\"\"sv" ((str (:ptr (:const :char))) (len :size)) "string_view"
-          (:clause "[string.view.literals]" :constexpr t)
+          (:clause "[string.view.literals]" :constexpr t :noexcept t)
           (ret (make "string_view" str len)))
         (:function "operator\"\"sv" ((str (:ptr (:const :char8))) (len :size)) "u8string_view"
-          (:clause "[string.view.literals]" :constexpr t)
+          (:clause "[string.view.literals]" :constexpr t :noexcept t)
           (ret (make "u8string_view" str len)))
         (:function "operator\"\"sv" ((str (:ptr (:const :char16))) (len :size)) "u16string_view"
-          (:clause "[string.view.literals]" :constexpr t)
+          (:clause "[string.view.literals]" :constexpr t :noexcept t)
           (ret (make "u16string_view" str len)))
         (:function "operator\"\"sv" ((str (:ptr (:const :char32))) (len :size)) "u32string_view"
-          (:clause "[string.view.literals]" :constexpr t)
+          (:clause "[string.view.literals]" :constexpr t :noexcept t)
           (ret (make "u32string_view" str len)))
         (:function "operator\"\"sv" ((str (:ptr (:const :wchar))) (len :size)) "wstring_view"
-          (:clause "[string.view.literals]" :constexpr t)
+          (:clause "[string.view.literals]" :constexpr t :noexcept t)
           (ret (make "wstring_view" str len)))
         ))
     (:namespace "ranges"

@@ -4,6 +4,7 @@
 (in-package :libcxx)
 
 (defcxx "cwctype" (:clause "[cwctype.syn]" :uses ())
+  (:macro "WEOF" :constant (:clause "[cwctype.syn]" :refused "libc: libc declares no wint_t"))
   (:namespace "std"
     (:class "wint_t" (:clause "[cwctype.syn]" :refused "an integer type of the ABI"))
     (:class "wctrans_t" (:clause "[cwctype.syn]" :refused "an ABI type"))
