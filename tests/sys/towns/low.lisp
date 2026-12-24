@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :tests.towns.low
-  (:use :cl :core :lib :isa.i386 :sys.towns))
+  (:use :cl :core :lib :isa.i386 :os.townsos :sys.towns))
 
 (in-package :tests.towns.low)
 

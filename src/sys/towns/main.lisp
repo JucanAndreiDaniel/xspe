@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.towns.main
-  (:use :cl :core :lib :isa.i386 :dev.audio.rf5c68 :sys.towns :run))
+  (:use :cl :core :lib :isa.i386 :dev.audio.rf5c68 :os.townsos :sys.towns :run))
 
 (in-package :sys.towns.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a Phar Lap .EXP (MP/P3), IA-32 ELF32 (.elf) or raw flat 32-bit binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the 320x240 display every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.rf5c68 :sys.towns) :variables (*state-version*))
+(define-state :packages (:dev.audio.rf5c68 :sys.towns :os.townsos) :variables (*state-version*))
 (define-state-version 1)
 
 (defun apply-options ()

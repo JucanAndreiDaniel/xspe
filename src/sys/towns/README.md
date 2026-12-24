@@ -31,7 +31,7 @@ the unified IA-32 system-level CPU in `src/isa/x86/ia32` (`XSPE_I386_BUS`, `XSPE
 - **Sound (`audio.lisp`, `src/dev/audio/rf5c68`):** the RF5C68's eight PCM voices over 64 KiB of wave RAM, 48 kHz
   stereo, at 8 MHz / 384 (the pinned source marks the clock as not verified). Not heard or not built: the YM2612,
   the PCM's interrupt and its masks (`04E9h..04EBh`), the mute and volume ports (`04D5h`, `04E0h..04E3h`), CD audio.
-- **Towns OS / Phar Lap HLE (`dos.lisp`, `loader.lisp`):**
+- **Towns OS / Phar Lap HLE ([src/os/townsos](../../os/townsos/README.md); this machine's hooks in `doshw.lisp`; `loader.lisp`):**
   - Loaders for Phar Lap `.EXP` (`MP` and `P3`), IA-32 `ELF32`, and raw flat 32-bit binaries.
   - Real IDT trap gates dispatching declarative `src/core/hook.lisp` (`deftowns-int` / `hook-syscalls`)
     handlers for `INT 21h` (console output, time, DOS/Towns OS version, heap allocation, clean exit)

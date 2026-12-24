@@ -22,10 +22,6 @@
 (defconstant +wave-marty-base+ #x00F80000)
 (defconstant +sysrom-base+ #xFFFC0000)
 
-;; Trap page for IDT HLE interrupt gates (256 vectors x 4 bytes at FFFE0000h)
-(defconstant +trap-base+   #xFFFE0000)
-(defconstant +trap-count+  256)
-
 (declaim (type i386 *cpu*)
          (type u64 *ticks* *insns* *frames* *vblanks* *int-calls*
                *frame-limit* *insn-limit* *hash-every* *next-vblank*

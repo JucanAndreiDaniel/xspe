@@ -2,13 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.towns
-  (:use :cl :core :lib :isa.i386 :dev.audio.rf5c68)
+  (:use :cl :core :lib :isa.i386 :dev.audio.rf5c68 :os.townsos)
   (:export
    ;; constants & memory map
    #:+cpu-hz+ #:+frame-hz+ #:+frame-ticks+
    #:+ram-size+ #:+vram-size+ #:+sram-size+ #:+font-size+ #:+sysrom-size+ #:+cmos-size+
    #:+vram-base+ #:+sram-base+ #:+font-base+ #:+cmos-base+ #:+sysrom-base+ #:+wave-base+ #:+wave-marty-base+
-   #:+trap-base+ #:+trap-count+
    #:+screen-w+ #:+screen-h+ #:+screen-pixels+
    ;; scheduler & state
    #:*cpu* #:*ticks* #:*insns* #:*frames* #:*vblanks* #:*int-calls*
@@ -29,9 +28,6 @@
    #:hw-reset #:hw-port-in #:hw-port-out #:hw-set-pad
    ;; bus
    #:bus-reset #:phys-read #:phys-write #:lin-read #:lin-write #:towns-peek32
-   ;; Towns OS / Phar Lap HLE
-   #:*heap-ptr* #:*gdt-base* #:*idt-base*
-   #:dos-reset #:dos-setup-pmode #:dos-handle-int
    ;; loader
    #:+stage-base+ #:*entry-pc* #:*entry-sp* #:*image-fmt* #:*image-size*
    #:towns-load-staged #:towns-load-bytes #:towns-load-file
