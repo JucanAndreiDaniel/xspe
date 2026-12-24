@@ -55,8 +55,6 @@
                                               (aud-f32-s16 2.0) (aud-f32-s16 -0.00001))
        '(32767 -32767 7 32767 0))
 (check "the clock: the PS1's sample at 768 x 1000 cycles" (aud-clock-sample (* 768 1000) 33868800 44100) 1000)
-(check "adpcm: filter 1 on 64" (aud-adpcm-predict 0 64 0 1) 60)
-(check "adpcm: saturated" (aud-adpcm-predict 30000 32767 0 4) 32767)
 ;; envelopes and pan
 (check "linear envelope: up to its target" (list (aud-env-linear 100 50 120) (aud-env-linear 100 -50 80) (aud-env-linear 0 8 100))
        '(120 80 8))

@@ -6,7 +6,7 @@
   (:export
     ;; the abstract audio state (audio/audio.lisp), shared by the machines' sound and the audio hosts
     #:defaudenum #:aud-code #:*aud-enums* #:aud-enum-code #:aud-sat16 #:aud-q15 #:aud-f32-s16 #:aud-s16-s8 #:aud-s16-u8 #:aud-clock-sample
-    #:defadpcm #:adpcm-decode #:adpcm-last #:aud-adpcm-pos #:aud-adpcm-neg #:aud-adpcm-predict #:*aud-gauss-spu* #:aud-gauss4 #:*aud-sinc* #:*aud-pan*
+    #:defadpcm #:adpcm-decode #:adpcm-last #:with-adpcm #:adpcm-next #:*aud-gauss-spu* #:aud-gauss4 #:*aud-sinc* #:*aud-pan*
     #:aud-env-linear #:aud-env-exp #:aud-pan-gain #:aud-one-pole
     #:aud-biquad #:make-aud-biquad #:aud-biquad-step #:aud-bq-b0 #:aud-bq-b1 #:aud-bq-b2 #:aud-bq-a1 #:aud-bq-a2
     #:aud-delay #:make-aud-delay #:aud-dl-len #:aud-delay-step #:aud-echo-step

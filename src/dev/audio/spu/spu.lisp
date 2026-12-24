@@ -42,7 +42,7 @@
 ;;;; calls SPUV-DECODE.
 ;;;;
 ;;;; In the audio state (src/core/audio/audio.lisp) the bank is a DEFAUDBANK of
-;;;; format SPU-ADPCM (decoded by core's AUD-ADPCM-PREDICT), interpolation
+;;;; format SPU-ADPCM (decoded by core's ADPCM row SPU), interpolation
 ;;;; GAUSS-SPU (core's table, AUD-GAUSS4), envelope SPU-ADSR (ENV-STEP below,
 ;;;; the law of the PS chips), pan Q15-PAIR, the mix clamped SAT16.
 
@@ -76,20 +76,14 @@
   "the block in SPUV-BLOCK, read at the chip's address A, into voice V's buffer (the last 3 samples kept before it)"
   (declare (type spu-voices b) (type u8 v) (type u32 a))
   (let* ((o (* 32 v)) (blk (spuv-block b)) (buf (spuv-buf b))
-         (hdr (aref blk 0)) (shift (logand hdr 15)) (filter (logand (ash hdr -4) 7))
-         (shift2 (if (> shift 12) 9 shift))
-         (p1 (aref (spuv-prev1 b) v)) (p2 (aref (spuv-prev2 b) v)))
+         (hdr (aref blk 0)) (p1 (aref (spuv-prev1 b) v)) (p2 (aref (spuv-prev2 b) v)))
     (declare (type s32 p1 p2))
     (setf (aref (spuv-flags b) v) (aref blk 1))
     (dotimes (k 3) (setf (aref buf (+ o k)) (aref buf (+ o 28 k))))
-    (dotimes (i 28)
-      (let* ((byte (aref blk (+ 2 (ash i -1))))
-             (nib (if (logbitp 0 i) (ash byte -4) (logand byte 15)))
-             (s (* (sext 4 nib) (wrap 32 (ash 1 (logand (- 12 shift2) 15)))))
-             (x (aud-adpcm-predict s p1 p2 filter)))
-        (declare (type s32 s x))
-        (setf (aref buf (+ o 3 i)) x)
-        (setq p2 p1 p1 x)))
+    (with-adpcm (spu hdr (logand (ash hdr -4) 7)) (p1 p2)
+      (dotimes (i 28)
+        (let ((byte (aref blk (+ 2 (ash i -1)))))
+          (setf (aref buf (+ o 3 i)) (adpcm-next (if (logbitp 0 i) (ash byte -4) byte))))))
     (setf (aref (spuv-prev1 b) v) p1 (aref (spuv-prev2 b) v) p2)
     ;; "Loop Start: Copy current address to [1F801C0Eh+N*10h]"
     (when (logbitp 2 (aref (spuv-flags b) v))

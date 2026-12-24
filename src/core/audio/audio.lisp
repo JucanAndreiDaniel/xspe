@@ -123,18 +123,6 @@
   (declare (type u64 cycles) (type u32 hz rate))
   (floor (* cycles rate) hz))
 
-;;; ---- formats: the ADPCM kinds core decodes --------------------------------------------------------
-
-;; [PSXSPX] "SPU ADPCM Samples": the four filters' coefficients, /64 (XA-ADPCM's are the same four, "CDROM XA
-;; Audio ADPCM Compression"; 5 to 7 of a SPU block are filter 4's)
-(defun aud-adpcm-pos (f) (declare (type u32 f)) (case f (0 0) (1 60) (2 115) (3 98) (t 122)))
-(defun aud-adpcm-neg (f) (declare (type u32 f)) (case f (0 0) (1 0) (2 -52) (3 -55) (t -60)))
-
-(defmacro aud-adpcm-predict (s p1 p2 filter)
-  "a SPU-ADPCM or XA-ADPCM sample: the shifted nibble S plus the FILTER's prediction from the two samples before
-   (P1 the last), rounded (+32, then floored /64), saturated"
-  `(aud-sat16 (+ ,s (ash (+ (* ,p1 (aud-adpcm-pos ,filter)) (* ,p2 (aud-adpcm-neg ,filter)) 32) -6))))
-
 ;;; ---- interpolation tables -------------------------------------------------------------------------
 
 ;; [PSXSPX] "4-Point Gaussian Interpolation": the 512 entries of the PS SPU's table

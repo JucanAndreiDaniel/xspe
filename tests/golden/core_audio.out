@@ -20,8 +20,6 @@ ok q15 floors
 ok sat16
 ok f32 to s16: x 32767, truncated
 ok the clock: the PS1's sample at 768 x 1000 cycles
-ok adpcm: filter 1 on 64
-ok adpcm: saturated
 ok linear envelope: up to its target
 ok exponential envelope: an eighth of the way
 ok equal power: left, middle, right

@@ -24,6 +24,42 @@
   DEFADPCM K: (16 11 10) is no step and no run (FIRST N D COUNT [MOST])
 (defadpcm k (:steps 1 2) (:moves -1 -1 -1 -1 2 4 6 1.5) (:delta :parts) (:sample -8 7))
   DEFADPCM K: it has :steps with eight :moves, or a :step LOW HIGH with a shift and eight :times
+(defadpcm k (:filters 6 (60 0) (115 -52)) (:range :down) (:sample -8 7) (:delta :parts))
+  DEFADPCM K: (:DELTA :PARTS) is no clause of it
+(defadpcm k (:filters 6 (60 0) (115)) (:range :down) (:sample -8 7))
+  DEFADPCM K: :filters has a point (1 to 15), then filters of as many weights of 16 bits each, or how many each block brings; not (6 (60 0) (115))
+(defadpcm k (:filters 6) (:range :down) (:sample -8 7))
+  DEFADPCM K: :filters has a point (1 to 15), then filters of as many weights of 16 bits each, or how many each block brings; not (6)
+(defadpcm k (:filters 6 (32768 0)) (:range :down) (:sample -8 7))
+  DEFADPCM K: :filters has a point (1 to 15), then filters of as many weights of 16 bits each, or how many each block brings; not (6 (32768 0))
+(defadpcm k (:filters 16 2) (:range :down) (:sample -8 7))
+  DEFADPCM K: :filters has a point (1 to 15), then filters of as many weights of 16 bits each, or how many each block brings; not (16 2)
+(defadpcm k (:filters 6 2 (60 0)) (:range :down) (:sample -8 7))
+  DEFADPCM K: :filters has a point (1 to 15), then filters of as many weights of 16 bits each, or how many each block brings; not (6 2 (60 0))
+(defadpcm k (:filters 6 2) (:round 32 1) (:range :down) (:sample -8 7))
+  DEFADPCM K: its :round is a number, not (32 1)
+(defadpcm k (:filters 6 2) (:range :down 9 12) (:sample -8 7))
+  DEFADPCM K: its :range is :up, :down, :down MOST ELSE or :down :fraction, not (:DOWN 9 12)
+(defadpcm k (:filters 6 2) (:range :up :fraction) (:sample -8 7))
+  DEFADPCM K: its :range is :up, :down, :down MOST ELSE or :down :fraction, not (:UP :FRACTION)
+(defadpcm k (:filters 6 2) (:range :down 12 9 :fraction) (:sample -8 7))
+  DEFADPCM K: its :range is :up, :down, :down MOST ELSE or :down :fraction, not (:DOWN 12 9 :FRACTION)
+(defadpcm k (:filters 6 2) (:sample -8 7))
+  DEFADPCM K: its :range is :up, :down, :down MOST ELSE or :down :fraction, not NIL
+(defadpcm k (:filters 6 2) (:range :down))
+  DEFADPCM K: it needs :sample LOW HIGH
+(defadpcm k (:filters 6 2) (:range :down) (:sample 7 -8))
+  DEFADPCM K: it needs :sample LOW HIGH
+(let ((p 0) (q 0)) (with-adpcm (ima 0 0) (p q) (adpcm-next 1)))
+  the kind of ADPCM IMA has no :FILTERS
+(let ((p 0)) (with-adpcm (spu 0 0) (p) (adpcm-next 1)))
+  WITH-ADPCM SPU: the kind has 2 weights a filter, here are 0 and the samples (P)
+(let ((p 0) (q 0)) (with-adpcm (dsp 0 0) (p q) (adpcm-next 1)))
+  WITH-ADPCM DSP: the kind has 2 weights a filter, here are 0 and the samples (P Q)
+(let ((v 0) (i 0)) (adpcm-decode spu 1 v i))
+  the kind of ADPCM SPU has no :DELTA
+(adpcm-last dsp)
+  the kind of ADPCM DSP has no :STEPS
 (let ((v 0) (i 0)) (adpcm-decode nobody 1 v i))
   no kind of ADPCM NOBODY (DEFADPCM)
 (adpcm-last nobody)

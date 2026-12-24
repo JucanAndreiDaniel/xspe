@@ -154,17 +154,13 @@
            (setq l (sext 16 (rd16 (+ va (* k ch 2))))
                  rt (if (= ch 2) (sext 16 (rd16 (+ va (* k 4) 2))) l)))
           (t
-           ;; GC-ADPCM: 8-byte frames of a header (scale 0-3, coefficient pair 4-6) and 14 nibbles, high first;
-           ;; y = x * scale + c1 y1 + c2 y2, 11 fractional bits, rounded
-           (let* ((f (+ va (* 8 (floor k 14)))) (j (mod k 14)) (header (rd8 f))
-                  (b (rd8 (+ f 1 (ash j -1)))) (nib (sext 4 (if (= (logand j 1) 0) (ash b -4) (logand b 15))))
-                  (pair (* 2 (logand (ash header -4) 7)))
-                  (c1 (aref *s-coeffs* (+ (* 16 i) pair))) (c2 (aref *s-coeffs* (+ (* 16 i) pair 1)))
-                  (sum (+ (* nib (ash 1 (logand header 15)) 2048) #x400 (* c1 (aref *s-yn1* i)) (* c2 (aref *s-yn2* i))))
-                  (y (clamp16 (ash sum -11))))
-             (declare (type u32 f j header b pair) (type s32 nib c1 c2) (type s64 sum y))
-             (setf (aref *s-yn2* i) (aref *s-yn1* i) (aref *s-yn1* i) y)
-             (setq l y rt y))))
+           ;; DSP-ADPCM: 8-byte frames of a header (scale 0-3, coefficient pair 4-6) and 14 nibbles, high first
+           (let* ((f (+ va (* 8 (floor k 14)))) (j (mod k 14)) (header (rd8 f)) (b (rd8 (+ f 1 (ash j -1))))
+                  (pair (+ (* 16 i) (* 2 (logand (ash header -4) 7)))))
+             (declare (type u32 f j header b pair))
+             (with-adpcm (dsp header ((aref *s-coeffs* pair) (aref *s-coeffs* (+ pair 1))))
+                 ((aref *s-yn1* i) (aref *s-yn2* i))
+               (setq l (adpcm-next (if (= (logand j 1) 0) (ash b -4) b)) rt l)))))
     (setf (aref *s-ring* r) l (aref *s-ring* (+ r 1)) rt))
   nil)
 

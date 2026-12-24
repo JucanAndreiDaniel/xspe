@@ -56,7 +56,7 @@ name)` at transpile time).
 
 | Kind | Names | What |
 |---|---|---|
-| `aud-format` | `s16le s16be s8 u8 s32le f32le f32be spu-adpcm xa-adpcm level` | a voice's or a stream's samples. Core decodes the ADPCM kinds (`aud-adpcm-predict`: the four filters of [PSXSPX] "SPU ADPCM Samples", XA's the same). `level`: a value held between events, which the output samples (the Game Boy's channels) |
+| `aud-format` | `s16le s16be s8 u8 s32le f32le f32be spu-adpcm xa-adpcm level` | a voice's or a stream's samples. Core decodes the ADPCM kinds (`src/core/audio/adpcm.lisp`: a kind is a row of `defadpcm`, and `spu` is this one's and XA's). `level`: a value held between events, which the output samples (the Game Boy's channels) |
 | `aud-interp` | `hold nearest linear gauss-spu sinc` | the resampling rules ([Resampling](#resampling)) |
 | `aud-env` | `none linear exponential spu-adsr psg-step` | an envelope segment's law: `aud-env-linear`, `aud-env-exp`; `spu-adsr` is dev/audio/spu's `env-step` ([PSXSPX] "Envelope Operation"), `psg-step` dev/audio/psg's |
 | `aud-pan` | `q15-pair equal-power` | a volume's law: a Q15 gain a side (`aud-q15`), or a pan position through a cosine table baked at transpile time (`aud-pan-gain`) |

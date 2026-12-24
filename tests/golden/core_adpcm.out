@@ -12,4 +12,18 @@ ok a step held below
 ok 20000 codes, IMA
 ok 20000 codes, whole and wrapping
 ok 20000 codes, a step that is multiplied
+ok SPU: the code at the top of 16 bits, 12 ranges down
+ok SPU: ranges 13 to 15 are 9
+ok SPU: bits above the code's and the range's say nothing
+ok SPU: filter 1, rounded
+ok SPU: filter 2, two samples back
+ok SPU: filters 5 to 7 are 4
+ok SPU: held at both ends
+ok XA: codes of 8 bits, rounded down
+ok DSP: the code times 2^range, and the block's weights
+ok DSP: weights and samples at their ends
+ok a fraction counts in the sum
+ok three samples back, past 16 bits, held
+ok 28000 samples, SPU
+ok 28000 samples, DSP
 [exit 0]
