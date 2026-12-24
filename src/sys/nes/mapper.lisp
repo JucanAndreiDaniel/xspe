@@ -163,11 +163,6 @@
          (4 (and (logbitp 7 *mmc3-ram*) (or (= write 0) (not (logbitp 6 *mmc3-ram*)))))
          (t t))))
 
-(defun cart-drives-p (a)
-  "the cartridge drives the CPU's data bus at A (its PRG ROM, its PRG RAM while on); $4000-$5FFF are nobody's here"
-  (declare (type u16 a))
-  (or (>= a #x8000) (and (>= a #x6000) (prg-ram-on-p 0))))
-
 (defun cart-read (a open)
   "the CPU's read at A ($4020-$FFFF): the cartridge's byte, or OPEN, the data bus, where it drives nothing"
   (declare (type u16 a) (type u8 open))

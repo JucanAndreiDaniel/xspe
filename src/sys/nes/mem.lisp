@@ -122,27 +122,32 @@
   (cycle-end (- *cpu-div* *write-at*))
   nil)
 
-;;; BY HAND (#1259): a second master's reads, decoded by its own address and the halted CPU's together.
-;;; Wanted: a map with two masters.
+;; what drives the external data bus while a DMA reads: the 2A03's registers are not on it
+(defbusmap nes-outside (:bits 16 :sizes (8) :access :ro :open 0)
+  (registers #x4000 #x20 :value *bus*)
+  (others    #x0000 #x10000 :map nes-bus))
+
+;; a DMA's read, the CPU halted at a read of its own: bits 31-16 are the CPU's address, 15-0 the DMA's. The 2A03 decodes its
+;; registers from the CPU's bits 15-5 and the DMA's 4-0. With the CPU in $4000-$401F the register at $4000 | (D & $1F)
+;; answers as well: $4015 inside the 2A03, its value taken where nothing outside drives D, and a controller port with its
+;; bits 0-4 over the byte's 5-7. With the CPU elsewhere $4000-$401F are open bus to the DMA [ACCURACYCOIN "APU Register
+;; Activation", "DMC DMA Bus Conflicts"; NESDEV "DMA"]
+(defbusmap nes-dma (:bits 32 :sizes (8) :access :ro :open 0)
+  (status-rom (:decode #xFFE0801F #x40008015) :map nes-outside :after-read (apu-status))
+  (status-ram (:decode #xFFE0E01F #x40006015) :when (prg-ram-on-p 0) :map nes-outside :after-read (apu-status))
+  (status     (:decode #xFFE0001F #x40000015) :before-read (nes-outside-read8 a)
+              :read (logior (apu-status) (logand *ibus* #x20)))
+  (pad-0      (:decode #xFFE0001F #x40000016) :read (logior (logand (nes-outside-read8 a) #xE0) (pad-read 0)))
+  (pad-1      (:decode #xFFE0001F #x40000017) :read (logior (logand (nes-outside-read8 a) #xE0) (pad-read 1)))
+  (outside    #x00000000 #x100000000 :map nes-outside))
+
 (defun dma-read-cycle (d a)
-  "a DMA's read cycle at D, the CPU halted at its read of A. The 2A03 decodes its registers from the CPU's bits
-   15-5 and the DMA's bits 4-0: with A in $4000-$401F the register at $4000 | (D & $1F) answers as well, $4015 inside
-   the 2A03 (its value taken where nothing outside drives D, a byte from outside staying on the bus) and a
-   controller port with its bits 0-4 over the byte's 5-7; with A elsewhere, $4000-$401F are open bus to the DMA. The
-   internal data bus keeps the CPU's byte [ACCURACYCOIN \"APU Register Activation\", \"DMC DMA Bus Conflicts\",
-   \"Internal Data Bus\"; NESDEV \"DMA\"]"
+  "a DMA's read cycle at D, the CPU halted at its read of A. A byte from outside stays on the bus; the internal data bus
+   keeps the CPU's byte [ACCURACYCOIN \"Internal Data Bus\"]"
   (declare (type u16 d a))
   (cycle-begin *read-at*)
-  (let ((v (if (= (logand d #xFFE0) #x4000) *bus* (nes-read8 d))))
+  (let ((v (nes-dma-read8 (logior (ash a 16) d))))
     (declare (type u8 v))
-    (when (= (logand a #xFFE0) #x4000)
-      (case (logand d #x1F)
-        (#x15 (let ((s (logior (apu-status) (logand *ibus* #x20))))
-                (declare (type u8 s))
-                (unless (cart-drives-p d) (setq v s))))
-        (#x16 (setq v (logior (pad-read 0) (logand v #xE0))))
-        (#x17 (setq v (logior (pad-read 1) (logand v #xE0))))
-        (t nil)))
     (setq *bus* v)
     (cycle-end (- *cpu-div* *read-at*))
     v))
