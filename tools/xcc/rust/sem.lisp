@@ -233,10 +233,15 @@
 ;; each name's slot, so that a new source clears only what the last one used
 (def-u32s +sym-cap+ *sym-slot*)
 
+;; how many names core has: they stay
+(declaim (type (unsigned-byte 32) *nsym0*))
+(defvar *nsym0* 0)
+
 (defun names-reset ()
-  (dotimes (i *nsym*)
-    (setf (aref *sym-hash* (aref *sym-slot* (+ i 1))) 0))
-  (setq *nsym* 0))
+  ;; open addressing: what came last can be taken off, and what came before is found as it was
+  (loop for i from (+ *nsym0* 1) to *nsym*
+        do (setf (aref *sym-hash* (aref *sym-slot* i)) 0))
+  (setq *nsym* *nsym0*))
 
 (defun same-text (a b n)
   (declare (type (unsigned-byte 32) a b n))

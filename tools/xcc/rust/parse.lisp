@@ -13,7 +13,7 @@
 (defvar *root* 0 "the file's node after RS-PARSE gave +RS-OK+")
 
 (defun tree-reset ()
-  (setq *pos* 0 *failed* 0 *fail-pos* 0 *fail-id* 0 *refused* 0 *refused-tok* 0 *nnodes* 1 *nlst* 0 *sp* 0
+  (setq *pos* *ntk-base* *failed* 0 *fail-pos* 0 *fail-id* 0 *refused* 0 *refused-tok* 0 *nnodes* *nnodes-base* *nlst* *nlst-base* *sp* 0
         *nmk* 0 *ncx* 0 *cx* 0 *stmt-start* +no-stmt+ *stmt-end* 0 *ictx* 0 *depth* 0 *root* 0)
   (setf (aref *nd-kind* 0) +n-none+ (aref *nd-n* 0) 0 (aref *nd-t0* 0) 0 (aref *nd-t1* 0) 0
         (aref *nd-flags* 0) 0))

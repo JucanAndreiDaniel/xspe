@@ -333,8 +333,8 @@
     (declare (type (unsigned-byte 32) more))
     (loop while (= more 1)
           do (setq more 0)
-             (dotimes (i *nitems*)
-               (let ((d (aref *items* i)))
+             (loop for i from *nitems0* below *nitems*
+                   do (let ((d (aref *items* i)))
                  (declare (type (unsigned-byte 32) d))
                  (when (or (= (dk d) +d-struct+) (= (dk d) +d-enum+))
                    (dotimes (j (aref *df-ngens* d))
@@ -348,8 +348,8 @@
                          (when (= found 1)
                            (setf (aref *df-state* p) 1)
                            (setq more 1)))))))))
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
       (declare (type (unsigned-byte 32) d))
       (when (or (= (dk d) +d-struct+) (= (dk d) +d-enum+))
         (dotimes (j (aref *df-ngens* d))
@@ -417,8 +417,8 @@
 
 (defun check-types ()
   "the structs, the enums and the statics as a whole"
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
       (declare (type (unsigned-byte 32) d))
       (when (and (= *bad* 0) (or (= (dk d) +d-struct+) (= (dk d) +d-enum+)))
         (setq *fuel* 4096)
@@ -519,9 +519,9 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
 
 (defun check-overlap ()
   (setq *nenv* 0)
-  (dotimes (i *nimpls*)
-    (dotimes (j i)
-      (let ((a (aref *impls* j)) (b (aref *impls* i)))
+  (loop for i from *nimpls0* below *nimpls*
+        do (dotimes (j i)
+             (let ((a (aref *impls* j)) (b (aref *impls* i)))
         (declare (type (unsigned-byte 32) a b))
         (when (and (= *bad* 0) (= (aref *df-trait* a) (aref *df-trait* b)) (impl-pair a b))
           (if (= (aref *df-trait* a) 0)
@@ -530,7 +530,7 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
                   (declare (type (unsigned-byte 32) m))
                   (when (/= (member-named a (aref *df-sym* m)) 0)
                     (check-fail-name +r-dup-method+ (aref *df-node* m) (aref *df-sym* m)))))
-              ;; core's impls come last: the user's is the one to report
+              ;; the later impl is the source's: it is the one to report
               (check-fail (if (and (= (aref *df-nbnd* a) 0) (= (aref *df-nbnd* b) 0)) +r-dup-impl+ +r-overlap+)
                           (aref *df-node* (if (core-p b) a b)))))))))
 
@@ -680,18 +680,18 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
         (check-copy im)))))
 
 (defun check-impls ()
-  (dotimes (i *ntraits*)
-    (when (= *bad* 0) (trait-cycle (aref *traits* i) 0)))
-  (dotimes (i *nimpls*)
-    (when (= *bad* 0)
+  (loop for i from *ntraits0* below *ntraits*
+        do (when (= *bad* 0) (trait-cycle (aref *traits* i) 0)))
+  (loop for i from *nimpls0* below *nimpls*
+        do (when (= *bad* 0)
       (let ((im (aref *impls* i)))
         (declare (type (unsigned-byte 32) im))
         (impl-constrains im)
         (when (and (= *bad* 0) (not (core-p im))) (orphan im)))))
   (when (= *bad* 0) (check-overlap))
-  (dotimes (i *nimpls*)
-    (when (and (= *bad* 0) (/= (aref *df-trait* (aref *impls* i)) 0))
-      (check-trait-impl (aref *impls* i))))
+  (loop for i from *nimpls0* below *nimpls*
+        do (when (and (= *bad* 0) (/= (aref *df-trait* (aref *impls* i)) 0))
+             (check-trait-impl (aref *impls* i))))
   (setq *body* 0))
 
 (defun check-written ()
@@ -718,65 +718,93 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
 ;;; ---- the entry ----------------------------------------------------------------------------------
 
 (declaim (type (unsigned-byte 32) *high*))
+;;; ---- core, once ---------------------------------------------------------------------------------
+
+;; core's text is at the end of *SRC*, above any source that is taken, and core is checked before the
+;; first source. Its tree and tables stay: a source is added after them, and the next source's reset
+;; takes it off. Nothing that the check of a source writes is below the marks, but the root's bindings.
+(declaim (type (unsigned-byte 32) *core-ready* *nbn0* *high*))
+(defvar *core-ready* 0)
+(defvar *nbn0* 0 "core's bounds")
 (defvar *high* 0 "the most nodes that a source had")
 
 (defun check-reset ()
+  "drop what the last source added"
   (dotimes (i (+ *ndef* 1)) (setf (aref *sub-of* i) 0 (aref *mark* i) 0))
   (resolve-reset)
   (types-reset)
   (when (> *nnodes* *high*) (setq *high* *nnodes*))
-  (dotimes (i *high*)
-    (setf (aref *nt* i) 0 (aref *nr* i) 0 (aref *na* i) 0 (aref *ng* i) 0 (aref *ns* i) 0 (aref *nd-def* i) 0))
-  (setq *nbn* 0 *nenv* 0 *nwf* 0 *nlc* 0 *ngs* 0 *nls* 0 *nob* 0 *neq* 0 *body* 0 *proj-depth* 0))
+  (loop for i from (if (= *core-ready* 0) 0 *nnodes-base*) below *high*
+        do (setf (aref *nt* i) 0 (aref *nr* i) 0 (aref *na* i) 0 (aref *ng* i) 0 (aref *ns* i) 0
+                 (aref *nd-def* i) 0))
+  (setq *nbn* *nbn0* *nenv* 0 *nwf* 0 *nlc* 0 *ngs* 0 *nls* 0 *nob* 0 *neq* 0 *body* 0 *proj-depth* 0))
 
 (defun check-crate ()
+  "what the parser added last: core, or a source after it"
   (collect-crate *root*)
   (when (= *bad* 0) (resolve-imports))
-  (when (= *bad* 0) (lang-items))
+  (when (and (= *bad* 0) (= *ndef0* 0)) (lang-items))
   (when (= *bad* 0) (signatures))
   ;; which parameters a type uses, before what constrains an impl's
   (when (= *bad* 0) (used-params))
   (when (= *bad* 0) (check-impls))
   (when (= *bad* 0) (check-types))
   (when (= *bad* 0) (check-written))
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
-      (declare (type (unsigned-byte 32) d))
-      (when (and (= *bad* 0) (not (df-is d +df-foreign+)))
-        (cond ((= (dk d) +d-fn+) (check-fn d))
-              ((or (= (dk d) +d-const+) (= (dk d) +d-static+)) (check-const d))
-              (t nil)))))
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
-      (declare (type (unsigned-byte 32) d))
-      (when (and (= *bad* 0) (= (dk d) +d-const+)) (const-cycle d 0)))))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
+             (declare (type (unsigned-byte 32) d))
+             (when (and (= *bad* 0) (not (df-is d +df-foreign+)))
+               (cond ((= (dk d) +d-fn+) (check-fn d))
+                     ((or (= (dk d) +d-const+) (= (dk d) +d-static+)) (check-const d))
+                     (t nil)))))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
+             (declare (type (unsigned-byte 32) d))
+             (when (and (= *bad* 0) (= (dk d) +d-const+)) (const-cycle d 0)))))
 
-(defun parse-with-core ()
-  "parse the user's source, then it and core's text after it"
-  (setq *core-at* *nsrc*)
-  (let ((r (rs-parse)))
-    (declare (type (unsigned-byte 32) r))
-    (if (or (/= r +rs-ok+) (> (+ *nsrc* 1 +core-len+) +src-cap+))
-        r
-        (let ((n *nsrc*))
-          (declare (type (unsigned-byte 32) n))
-          (setf (aref *src* n) 10)
-          (dotimes (i +core-len+)
-            (setf (aref *src* (+ n 1 i)) (aref *core-text* i)))
-          (setq *nsrc* (+ n 1 +core-len+))
-          (setq r (rs-parse))
-          (setq *nsrc* n)
-          r))))
+(defun marks-clear ()
+  "no core: the next check makes it"
+  (setq *core-ready* 0 *lex-at* 0 *ntk-base* 0 *nnodes-base* 1 *nlst-base* 0 *nsym0* 0 *nty0* 0 *npool0* 1
+        *ndef0* 0 *nbind0* 0 *nim0* 0 *nunder0* 0 *nimpls0* 0 *ntraits0* 0 *nitems0* 0 *nbn0* 0
+        *root-bind0* 0))
+
+(defun core-load ()
+  "parse and check core, and mark where it ends -> 1, or 0 with its reason in *BAD*"
+  (let ((n *nsrc*) (at (- +src-cap+ +core-len+)))
+    (declare (type (unsigned-byte 32) n at))
+    (marks-clear)
+    (dotimes (i +core-len+)
+      (setf (aref *src* (+ at i)) (aref *core-text* i)))
+    (setq *lex-at* at *core-at* at *nsrc* +src-cap+ *bad* 0)
+    (if (= (rs-parse) +rs-ok+)
+        (progn (check-reset) (check-crate))
+        (setq *bad* +r-full+ *bad-tok* 0))
+    (setq *lex-at* 0 *nsrc* n)
+    (if (/= *bad* 0)
+        0
+        (progn (setq *ntk-base* *ntk* *nnodes-base* *nnodes* *nlst-base* *nlst* *nsym0* *nsym* *nty0* *nty*
+                     *npool0* *npool* *ndef0* *ndef* *nbind0* *nbind* *nim0* *nim* *nunder0* *nunder*
+                     *nimpls0* *nimpls* *ntraits0* *ntraits* *nitems0* *nitems* *nbn0* *nbn*
+                     *root-bind0* (aref *df-first-bind* *root-mod*) *core-ready* 1)
+               1))))
 
 (defun rs-check ()
   "parse and type the source -> +CK-OK+, +CK-ERROR+, +CK-REFUSED+ or +CK-SYNTAX+"
-  (if (/= (parse-with-core) +rs-ok+)
-      +ck-syntax+
-      (progn (check-reset)
-             (check-crate)
-             (cond ((= *bad* 0) +ck-ok+)
-                   ((= (reason-code *bad*) 0) +ck-refused+)
-                   (t +ck-error+)))))
+  (cond
+    ;; a source this long is over core's text, or would be
+    ((>= *nsrc* (- +src-cap+ +core-len+))
+     (marks-clear)
+     ;; the report names the source's first byte: no token of it was lexed
+     (setf (aref *tk-start* 0) 0)
+     (setq *bad* +r-full+ *bad-tok* 0 *bad-sym* 0 *ntk* 1)
+     +ck-refused+)
+    ((and (= *core-ready* 0) (= (core-load) 0)) +ck-refused+)
+    ((/= (rs-parse) +rs-ok+) +ck-syntax+)
+    (t (check-reset)
+       (check-crate)
+       (cond ((= *bad* 0) +ck-ok+)
+             ((= (reason-code *bad*) 0) +ck-refused+)
+             (t +ck-error+)))))
 
 ;;; ---- the report ---------------------------------------------------------------------------------
 

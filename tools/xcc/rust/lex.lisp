@@ -132,6 +132,10 @@
 (defvar *tk-len* (make-array +tk-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *tk-flags* (make-array +tk-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *ntk* 0)
+;; where the source starts, and the first token it may use: after core's (check.lisp)
+(declaim (type (unsigned-byte 32) *lex-at* *ntk-base*))
+(defvar *lex-at* 0)
+(defvar *ntk-base* 0)
 (defvar *at* 0 "the lexer's byte")
 (defvar *why* 0 "0, or why the source is refused (the first reason)")
 (defvar *why-pos* 0 "the byte of the source where")
@@ -534,8 +538,8 @@
                  (loop while (and (< (ch 0) 256) (/= (ch 0) 10)) do (skip 1)))))))
 
 (defun lex ()
-  "the tokens of the *NSRC* bytes of *SRC*; after the last one, *NTK* names the end"
-  (setq *at* 0 *ntk* 0)
+  "the tokens of *SRC* from *LEX-AT* to *NSRC*, numbered from *NTK-BASE*; *NTK* names the end"
+  (setq *at* *lex-at* *ntk* *ntk-base*)
   (when (and (= (ch 0) #xEF) (= (ch 1) #xBB) (= (ch 2) #xBF)) (skip 3))
   (skip-shebang)
   (loop while (and (= *why* 0) (< *at* *nsrc*))

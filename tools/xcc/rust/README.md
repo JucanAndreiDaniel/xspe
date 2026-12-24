@@ -99,8 +99,11 @@ error.
 ## `core`
 
 `core` is declared in Lisp ([src/lib/libcore](../../../src/lib/libcore/README.md))
-and built into the checker. `rs-check` puts it after the user's source as a
-module that only `core::` and the prelude reach. The checker knows these items
+and built into the checker, as a module that only `core::` and the prelude
+reach. `rs-check` parses and checks it one time, before the first source, with
+its bodies. Its text is at the end of `*src*`. Its tree and tables stay, and
+each source adds after them. The next check takes off what a source added. A
+source that would reach core's text is refused. The checker knows these items
 of it:
 
 | Item | What the checker does with it |

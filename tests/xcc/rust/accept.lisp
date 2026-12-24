@@ -233,3 +233,7 @@ fn f() -> u8 { W(W(3u16)).show() }")
 (check "use core::ops::{Shl, BitOr}; struct B; impl Shl<u32> for B { type Output = B; fn shl(self, n: u32) -> B { B } } impl BitOr for B { type Output = B; fn bitor(self, o: B) -> B { B } } fn f() -> B { (B << 3) | B }")
 (check "use core::ops::Add; struct W<T>(T); impl<T: Add<Output = T>> Add for W<T> { type Output = W<T>; fn add(self, o: W<T>) -> W<T> { W(self.0 + o.0) } } fn f() -> u32 { (W(1) + W(2)).0 }")
 (check "use core::ops::Add; fn g<T: Add<Output = T> + Copy>(x: &[T; 3]) -> T { let mut a = x[0]; for &v in x { a = a + v; } a } fn f() -> u8 { g(&[1, 2, 3]) }")
+
+;;; ---- a source leaves nothing behind: the same impls of core's traits are taken two times
+(check "struct S(u8); impl Clone for S { fn clone(&self) -> S { S(self.0) } } impl Copy for S {} fn f(a: S) -> u8 { let b = a; a.0 + b.0 }")
+(check "struct S(u8); impl Clone for S { fn clone(&self) -> S { S(self.0) } } impl Copy for S {} fn f(a: S) -> u8 { let b = a; a.0 + b.0 }")

@@ -1342,4 +1342,20 @@ fn f() -> u8 { W(W(3u16)).show() }
     adjust x: deref
   f: fn() -> u8
     g::<u8>
+%% struct S(u8); impl Clone for S { fn clone(&self) -> S { S(self.0) } } impl Copy for S {} fn f(a: S) -> u8 { let b = a; a.0 + b.0 }
+  = typed, not borrow checked
+  S::clone: fn(&S) -> S
+    self: &S
+    adjust self: deref
+  f: fn(S) -> u8
+    a: S
+    b: S
+%% struct S(u8); impl Clone for S { fn clone(&self) -> S { S(self.0) } } impl Copy for S {} fn f(a: S) -> u8 { let b = a; a.0 + b.0 }
+  = typed, not borrow checked
+  S::clone: fn(&S) -> S
+    self: &S
+    adjust self: deref
+  f: fn(S) -> u8
+    a: S
+    b: S
 [exit 0]

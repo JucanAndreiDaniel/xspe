@@ -13,3 +13,10 @@
         (progn (host-write-string (if (= s +ck-ok+) "  = " "  ! "))
                (rs-check-report s)
                (when (= s +ck-ok+) (rs-check-dump))))))
+
+(defun check-over-long ()
+  "a source that leaves core no room is refused (the next CHECK then makes core again)"
+  (setq *nsrc* (- +src-cap+ +core-len+))
+  (format t "%% (a source over the room that core leaves)~%")
+  (host-write-string "  ! ")
+  (rs-check-report (rs-check)))

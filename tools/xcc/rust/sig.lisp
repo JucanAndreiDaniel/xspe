@@ -1135,17 +1135,17 @@
 
 (defun signatures ()
   "every item's parameters, then every item's signature"
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
-      (declare (type (unsigned-byte 32) d))
-      (unless (df-is d +df-foreign+)
-        (when (= (dk d) +d-trait+) (trait-self d))
-        (when (and (/= (dk d) +d-const+) (/= (dk d) +d-static+))
-          (declare-generics d)))))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
+             (declare (type (unsigned-byte 32) d))
+             (unless (df-is d +df-foreign+)
+               (when (= (dk d) +d-trait+) (trait-self d))
+               (when (and (/= (dk d) +d-const+) (/= (dk d) +d-static+))
+                 (declare-generics d)))))
   ;; the impls' headers give their members' Self
-  (dotimes (i *nimpls*)
-    (when (= *bad* 0) (impl-header (aref *impls* i))))
-  (dotimes (i *nitems*)
-    (let ((d (aref *items* i)))
-      (declare (type (unsigned-byte 32) d))
-      (when (and (= *bad* 0) (/= (dk d) +d-impl+)) (item-signature d)))))
+  (loop for i from *nimpls0* below *nimpls*
+        do (when (= *bad* 0) (impl-header (aref *impls* i))))
+  (loop for i from *nitems0* below *nitems*
+        do (let ((d (aref *items* i)))
+             (declare (type (unsigned-byte 32) d))
+             (when (and (= *bad* 0) (/= (dk d) +d-impl+)) (item-signature d)))))

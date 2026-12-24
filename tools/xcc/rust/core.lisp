@@ -1,8 +1,9 @@
 ;;;; core.lisp - core as the checker reads it: src/lib/libcore's forms, as Rust text made at build time
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The text goes after the user's source, so no position of the user's moves. It is checked as any
-;;;; module is, so a declaration that does not type fails each test of the checker.
+;;;; The text goes to the end of *SRC*, above the source, so no position of the source's moves. It is
+;;;; checked as any module is, one time (check.lisp), so a declaration that does not type fails each test
+;;;; of the checker.
 
 (in-package :xcc.rust)
 

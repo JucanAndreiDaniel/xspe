@@ -676,4 +676,9 @@
   ! 1:18: error E0308: mismatched types
 %% use core::ops::Add; fn g<T: Add<u8>>() {} fn f() { g::<u8>(); g::<u16>(); }
   ! 1:63: not checked: an impl of core that libcore does not declare
+%% (a source over the room that core leaves)
+  ! 1:1: not checked: the program is too large for the checker's tables
+%% fn f() {}
+  = typed, not borrow checked
+  f: fn() -> ()
 [exit 0]

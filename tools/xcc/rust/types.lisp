@@ -110,15 +110,21 @@
     (tmp-push x)
     (mk-type kind a from)))
 
+;; how many types core has: they stay
+(declaim (type (unsigned-byte 32) *nty0*))
+(defvar *nty0* 0)
+
 (defun types-reset ()
-  "the types of the fixed numbers, in their order"
-  (dotimes (i *nty*) (setf (aref *ty-hash* (aref *ty-slot* (+ i 1))) 0))
-  (setq *nty* 0 *nvar* 0 *ntrail* 0)
-  (mk0 +ty-error+ 0)
-  (mk0 +ty-bool+ 0)
-  (mk0 +ty-char+ 0)
-  (mk0 +ty-str+ 0)
-  (mk0 +ty-never+ 0))
+  "core's types, or else the types of the fixed numbers, in their order"
+  (loop for i from (+ *nty0* 1) to *nty*
+        do (setf (aref *ty-hash* (aref *ty-slot* i)) 0))
+  (setq *nty* *nty0* *nvar* 0 *ntrail* 0)
+  (when (= *nty0* 0)
+    (mk0 +ty-error+ 0)
+    (mk0 +ty-bool+ 0)
+    (mk0 +ty-char+ 0)
+    (mk0 +ty-str+ 0)
+    (mk0 +ty-never+ 0)))
 
 (defun unit () (mk0 +ty-tuple+ 0))
 (defun int-ty (code) (declare (type (unsigned-byte 32) code)) (mk0 +ty-int+ code))

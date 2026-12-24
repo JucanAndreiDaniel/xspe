@@ -109,6 +109,10 @@
 (defarray *cx-arm* 4096)
 (defvar *nnodes* 0)
 (defvar *nlst* 0)
+;; the parser adds after these: node 0 is none, and check.lisp keeps core's tree below them
+(declaim (type (unsigned-byte 32) *nnodes-base* *nlst-base*))
+(defvar *nnodes-base* 1)
+(defvar *nlst-base* 0)
 (defvar *sp* 0)
 (defvar *nmk* 0)
 (defvar *ncx* 0)

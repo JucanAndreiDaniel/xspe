@@ -243,18 +243,19 @@
 
 ;;; ---- core ---------------------------------------------------------------------------------------
 
-;; core's module is the last item of the source (core.lisp puts its text there) and is bound in no module:
-;; a path reaches it as core::, and its prelude is below each module
-(declaim (type (unsigned-byte 32) *core-mod* *prelude-mod* *core-def* *core-at*))
+;; core's module is in the root that check.lisp makes before a source's, bound in no module: a path
+;; reaches it as core::, and its prelude is below each module
+(declaim (type (unsigned-byte 32) *core-mod* *prelude-mod* *core-def* *core-at* *ndef0*))
 (defvar *core-mod* 0)
 (defvar *prelude-mod* 0)
-(defvar *core-def* 0 "the first definition of core: the user's are below it")
-(defvar *core-at* 0 "the length of the user's source: core's text starts there")
+(defvar *core-def* 0 "the first definition of core")
+(defvar *core-at* 0 "where core's text starts in *SRC*: the source is below it")
+(defvar *ndef0* 0 "the last definition of core once core is checked, else 0")
 
 (defun core-p (d)
   "is the definition D one of core's"
   (declare (type (unsigned-byte 32) d))
-  (and (/= *core-def* 0) (>= d *core-def*)))
+  (and (/= *core-def* 0) (>= d *core-def*) (or (= *ndef0* 0) (<= d *ndef0*))))
 
 (defmacro core-def (module name)
   "the type, trait or function NAME of core::MODULE (both literals), or 0"
@@ -678,10 +679,23 @@
         ((or (= k +n-ident+) (= k +n-lit+) (= k +n-tt+)) nil)
         (t (walk-children n m))))))
 
+;; how much of each table is core's (check.lisp): a source adds after it, and its reset keeps it
+(declaim (type (unsigned-byte 32) *nbind0* *nim0* *nunder0* *nimpls0* *ntraits0* *nitems0* *npool0* *root-bind0*))
+(defvar *nbind0* 0)
+(defvar *nim0* 0)
+(defvar *nunder0* 0)
+(defvar *nimpls0* 0)
+(defvar *ntraits0* 0)
+(defvar *nitems0* 0)
+(defvar *npool0* 1)
+(defvar *root-bind0* 0 "the root's bindings before a source adds its own")
+
 (defun collect-crate (file)
   (declare (type (unsigned-byte 32) file))
-  (setq *root-mod* (new-def +d-mod+ 0 0 0 file 0 0))
-  (setf (aref *df-vis* *root-mod*) *root-mod*)
+  (if (= *ndef0* 0)
+      (progn (setq *root-mod* (new-def +d-mod+ 0 0 0 file 0 0))
+             (setf (aref *df-vis* *root-mod*) *root-mod*))
+      (setf (aref *df-node* *root-mod*) file))
   (dotimes (i (nn file))
     (let ((c (kid file i)))
       (declare (type (unsigned-byte 32) c))
@@ -870,13 +884,18 @@ enum. FINAL 1 reports why"
     (loop while (and (= *changed* 1) (= *bad* 0))
           do (setq *changed* 0 pass (+ pass 1))
              (when (> pass 256) (setq *bad* +r-deep+))
-             (dotimes (i *nim*)
-               (when (= *bad* 0) (run-import i)))))
-  (dotimes (i *nim*)
-    (when (= *bad* 0) (check-import i))))
+             (loop for i from *nim0* below *nim*
+                   do (when (= *bad* 0) (run-import i)))))
+  (loop for i from *nim0* below *nim*
+        do (when (= *bad* 0) (check-import i))))
 
 (defun resolve-reset ()
-  (dotimes (i *nbind*) (setf (aref *bd-hash* (aref *bd-slot* (+ i 1))) 0))
+  "drop each definition and binding after core's"
+  (loop for i from (+ *nbind0* 1) to *nbind*
+        do (setf (aref *bd-hash* (aref *bd-slot* i)) 0))
   (names-reset)
-  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *npool* 1 *ntmp* 0 *ndef* 0 *nbind* 0 *nim* 0
-        *nunder* 0 *nimpls* 0 *ntraits* 0 *nitems* 0 *core-mod* 0 *prelude-mod* 0 *core-def* 0))
+  (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *npool* *npool0* *ntmp* 0 *ndef* *ndef0* *nbind* *nbind0*
+        *nim* *nim0* *nunder* *nunder0* *nimpls* *nimpls0* *ntraits* *ntraits0* *nitems* *nitems0*)
+  (if (= *ndef0* 0)
+      (setq *core-mod* 0 *prelude-mod* 0 *core-def* 0)
+      (setf (aref *df-first-bind* *root-mod*) *root-bind0*)))

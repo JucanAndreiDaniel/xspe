@@ -353,3 +353,7 @@
 (check "fn f(a: &u8, b: &u8) -> u8 { a + b }")
 (check "fn f() { let x = 1u8 + 2u16; }")
 (check "use core::ops::Add; fn g<T: Add<u8>>() {} fn f() { g::<u8>(); g::<u16>(); }")
+
+;;; ---- the room that core leaves
+(check-over-long)
+(check "fn f() {}")
