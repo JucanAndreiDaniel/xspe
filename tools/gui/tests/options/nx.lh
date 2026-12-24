@@ -130,6 +130,8 @@ XSPE_FR_MODEL:STRING
 XSPE_FT32_MODEL:STRING
 // Fetch SingleStepTests/sm83 for the gbsm83_sst tests
 XSPE_GBSM83_SST:BOOL
+// fetch GCC's release and add xcc's gcc.c-torture tests (tests/xcc)
+XSPE_GCC_TORTURE:BOOL
 // the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), nvrm (Linux NVIDIA RM /dev/nvidia*: raw compute, the pictures drawn by the CPU's software rasterizer), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno, rsx or agx
 XSPE_GPU:STRING
 // the slots of the build's work, the first GPU presents: auto (sw and every GPU of this machine), or HOST[:MODEL][@DDDD:BB:DD.F][=COST] each (docs/multigpu.md)
