@@ -252,6 +252,7 @@ uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out)
 		if (map("the RSX host presenter IO arena", HOST_IO_BYTES) != 0)
 			return 0;
 		host_io_idx = areas;
+		used = area[host_io_idx - 1].bytes;
 	}
 	*offset_out = area[host_io_idx - 1].offset;
 	*bytes_out = area[host_io_idx - 1].bytes;
