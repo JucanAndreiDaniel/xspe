@@ -24,6 +24,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/lcd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ipc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/spi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rtc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/wifi.lisp

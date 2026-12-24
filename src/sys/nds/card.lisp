@@ -418,27 +418,54 @@
   `(logior (ash (aref *card-cmd* ,i) 24) (ash (aref *card-cmd* ,(+ i 1)) 16) (ash (aref *card-cmd* ,(+ i 2)) 8)
            (aref *card-cmd* ,(+ i 3))))
 
+;;; the eight command bytes, the first of them says which command: the card's start takes plain ones, then KEY1's (their
+;;; decrypted high word says which), a started game's the others
+(defcommands card-plain
+  :width 8 :items ((k) (aref *card-cmd* k))
+  :doc "the card's commands at its start, plain ([MELONDS] src/NDSCart/CartCommon.cpp's ROMCommandStart)")
+(definsn card-plain dummy "10011111"
+  (setq *card-kind* 0))
+(definsn card-plain header "00000000 -------------------- addr:12"
+  (setq *card-kind* 1 *card-addr* addr))
+(definsn card-plain chip-id "10010000"
+  (setq *card-kind* 2))
+(definsn card-plain key1-on "00111100"
+  (key1-init (+ +bios7-store+ +key1-table-at+) *gamecode* 2) (setq *card-mode* 1))
+(define-commands card-plain :run card-plain-command)
+
+(defcommands card-key1
+  :width 32
+  :doc "KEY1's commands, the high word after decryption")
+(definsn card-key1 chip-id "0001 ----------------------------"
+  (setq *card-kind* 2))
+;; a 4 KiB block of the secure area
+(definsn card-key1 secure-area "0010 ------------ block:4 ------------"
+  (setq *card-kind* 1 *card-addr* (ash block 12)))
+(definsn card-key1 game-mode "1010 ----------------------------"
+  (setq *card-mode* 2))
+(define-commands card-key1 :run card-key1-command)    ; 4: KEY2 on, which the console's hardware does and undoes
+
+(defcommands card-game
+  :width 8 :items ((k) (aref *card-cmd* k))
+  :doc "a started game's commands")
+(definsn card-game read "10110111 addr:32" (:doc "below 8000h the card gives the 512 bytes at 8000h again")
+  (setq *card-kind* 1 *card-addr* (if (< addr #x8000) (+ #x8000 (logand addr #x1FF)) addr)))
+(definsn card-game chip-id "10111000"
+  (setq *card-kind* 2))
+(definsn card-game chip-id-again "10010000"
+  (setq *card-kind* 2))
+(define-commands card-game :run card-game-command)
+
 (defun card-start-command ()
-  "lle: a command of the card's start, *CARD-MODE* 0 or 1 ([MELONDS] src/NDSCart/CartCommon.cpp's ROMCommandStart)"
+  "lle: a command of the card's start, *CARD-MODE* 0 or 1"
   (setq *card-kind* 3)
   (cond ((= *card-size* 0) (setq *card-kind* 0))   ; no card: the bus reads FFh
         ((not (logbitp 29 *romctrl*)) nil)     ; held in its reset
-        ((= *card-mode* 0)
-         (case (aref *card-cmd* 0)
-           (#x9F (setq *card-kind* 0))
-           (#x00 (setq *card-kind* 1 *card-addr* (logand (cmd32 1) #xFFF)))
-           (#x90 (setq *card-kind* 2))
-           (#x3C (key1-init (+ +bios7-store+ +key1-table-at+) *gamecode* 2) (setq *card-mode* 1))
-           (t nil)))
+        ((= *card-mode* 0) (card-plain-command))
         (t
          (setq *k1-x* (cmd32 4) *k1-y* (cmd32 0))
          (key1-decrypt)
-         (case (ldb (byte 4 28) *k1-y*)
-           (1 (setq *card-kind* 2))
-           ;; a 4 KiB block of the secure area, by its number in the bits 12-15 of the command
-           (2 (setq *card-kind* 1 *card-addr* (logand *k1-y* #xF000)))
-           (#xA (setq *card-mode* 2))
-           (t nil))))                          ; 4: KEY2 on, which the console's hardware does and undoes
+         (card-key1-command *k1-y*)))
   nil)
 
 (defun card-romctrl-write (v)
@@ -446,15 +473,10 @@
   (declare (type u32 v))
   (setq *romctrl* (logior (logand v #x7F7FFFFF) (logand *romctrl* #xA0800000)))
   (when (logbitp 31 v)
-    (let* ((code (ldb (byte 3 24) v)) (bytes (case code (0 0) (7 4) (t (ash #x100 code)))) (c0 (aref *card-cmd* 0)))
+    (let* ((code (ldb (byte 3 24) v)) (bytes (case code (0 0) (7 4) (t (ash #x100 code)))))
       (declare (type u32 bytes))
       (setq *card-kind* 0 *card-commands* (+ *card-commands* 1))
-      (cond ((/= *card-mode* 2) (card-start-command))
-            ((= c0 #xB7)
-             (let ((a (cmd32 1)))
-               (declare (type u32 a))
-               (setq *card-kind* 1 *card-addr* (if (< a #x8000) (+ #x8000 (logand a #x1FF)) a))))
-            ((or (= c0 #xB8) (= c0 #x90)) (setq *card-kind* 2)))
+      (if (/= *card-mode* 2) (card-start-command) (card-game-command))
       (setq *card-left* bytes *romctrl* (logior *romctrl* #x80000000))
       (if (= bytes 0)
           (card-done)
