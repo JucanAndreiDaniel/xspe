@@ -379,6 +379,18 @@
   :block-step 8 :mask #xFFFFF :fetch (voice-block s b v)
   :silent (voice-silent-p b v) :fetch-silent (voice-block-silent s b v))
 
+;; behind a core's voices: their sums, clamped, are the core's dry and wet mix and go into its capture areas
+(defvoice spu2-core-sums ()
+  (:set (spu2-mixl s) (clamp16 suml))
+  (:set (spu2-mixr s) (clamp16 sumr))
+  (:set (spu2-wetl s) (clamp16 wetl))
+  (:set (spu2-wetr s) (clamp16 wetr))
+  (:let (a u32 (+ (if (= core 0) #x1000 #x1800) cap)))
+  (:set (aref ram a) (logand (spu2-mixl s) #xFFFF))
+  (:set (aref ram (+ a #x200)) (logand (spu2-mixr s) #xFFFF))
+  (:set (aref ram (+ a #x400)) (logand (spu2-wetl s) #xFFFF))
+  (:set (aref ram (+ a #x600)) (logand (spu2-wetr s) #xFFFF)))
+
 (defun core-voices (s core b)
   "a sample of CORE's 24 voices (bank B): their mixes, dry into MIXL and MIXR, wet into WETL and WETR; the outputs of
    voices 1 and 3 captured"
@@ -395,15 +407,7 @@
     (declare (type (unsigned-byte 32) base attr pmon non vmixl vmixr vmixel vmixer cap)
              (type (signed-byte 32) suml sumr wetl wetr))
     (spuv-noise-step b (bit-field attr 10 4) (+ 4 (bit-field attr 8 2)))
-    (voices-sound (spu2-voice) suml sumr wetl wetr)
-    (let ((ml (clamp16 suml)) (mr (clamp16 sumr)) (wl (clamp16 wetl)) (wr (clamp16 wetr))
-          (a (+ (if (= core 0) #x1000 #x1800) cap)))
-      (declare (type (signed-byte 32) ml mr wl wr) (type (unsigned-byte 32) a))
-      (setf (spu2-mixl s) ml (spu2-mixr s) mr (spu2-wetl s) wl (spu2-wetr s) wr
-            (aref ram a) (logand ml #xFFFF)
-            (aref ram (+ a #x200)) (logand mr #xFFFF)
-            (aref ram (+ a #x400)) (logand wl #xFFFF)
-            (aref ram (+ a #x600)) (logand wr #xFFFF))))
+    (voices-sound (spu2-voice spu2-core-sums) suml sumr wetl wetr))
   nil)
 
 (defun core-input (s core)
@@ -423,38 +427,45 @@
                 (spu2-inr s) (ash (* (sext 16 (aref (spu2-ram s) (+ a #x200))) (sext 16 (spu2-reg s (+ v 1)))) -15)))))
   nil)
 
-(defun core-mix (s core ext right)
-  "CORE's output this sample, left or RIGHT (1): its voices' dry mix, its sound data input and the external input
-   EXT, each as MMIX lets it through, clamped, times the master volume"
-  (declare (type spu2 s) (type (unsigned-byte 32) core right) (type (signed-byte 32) ext))
-  (let ((mmix (spu2-reg s (+ (* core #x200) +r-mmix+))) (sum 0))
-    (declare (type (unsigned-byte 32) mmix) (type (signed-byte 32) sum))
-    (when (logbitp (- 11 right) mmix) (setq sum (+ sum (if (= right 1) (spu2-mixr s) (spu2-mixl s)))))
-    (when (logbitp (- 7 right) mmix) (setq sum (+ sum (if (= right 1) (spu2-inr s) (spu2-inl s)))))
-    (when (logbitp (- 3 right) mmix) (setq sum (+ sum ext)))
-    (ash (* (clamp16 sum) (spu-volume-level (spu2-reg s (+ +r-mvol+ (* core #x14) right)))) -15)))
+;; a core's output: its voices' dry mix, its sound data input and the external input EXT-L EXT-R, each side of each as
+;; MMIX lets it through, then, clamped, the master volume; OUT-L OUT-R take it
+(defvoice spu2-mmix ()
+  (:let (mmix u32 (spu2-reg s (+ (* core #x200) +r-mmix+))))
+  (:branch (:while (logbitp 11 mmix)) (:send sum-l (spu2-mixl s)))
+  (:branch (:while (logbitp 10 mmix)) (:send sum-r (spu2-mixr s)))
+  (:branch (:while (logbitp 7 mmix)) (:send sum-l (spu2-inl s)))
+  (:branch (:while (logbitp 6 mmix)) (:send sum-r (spu2-inr s)))
+  (:branch (:while (logbitp 3 mmix)) (:send sum-l ext-l))
+  (:branch (:while (logbitp 2 mmix)) (:send sum-r ext-r)))
+
+(defvoice spu2-mvol ()
+  (:set out-l (ash (* (clamp16 sum-l) (spu-volume-level (spu2-reg s (+ +r-mvol+ (* core #x14))))) -15))
+  (:set out-r (ash (* (clamp16 sum-r) (spu-volume-level (spu2-reg s (+ +r-mvol+ (* core #x14) 1)))) -15)))
 
 (defun spu2-sample (s)
   "a sample of both cores: core 0's output, captured, times AVOL is core 1's external input; core 1's is a frame of
    SPU2-OUT; then the capture areas' position a sample on"
   (declare (type spu2 s))
-  (let ((cap (spu2-cap s)) (ram (spu2-ram s)))
-    (declare (type (unsigned-byte 32) cap))
+  (let ((cap (spu2-cap s)) (ram (spu2-ram s))
+        (core 0) (ext-l 0) (ext-r 0) (out-l 0) (out-r 0))
+    (declare (type (unsigned-byte 32) cap core) (type (signed-byte 32) ext-l ext-r out-l out-r))
     (capture-touch s cap 1)
     (core-voices s 0 (spu2-voices0 s))
     (core-input s 0)
-    (let ((l0 (core-mix s 0 0 0)) (r0 (core-mix s 0 0 1)))
-      (declare (type (signed-byte 32) l0 r0))
-      (setf (aref ram (+ #x800 cap)) (logand l0 #xFFFF)
-            (aref ram (+ #xA00 cap)) (logand r0 #xFFFF))
-      (core-voices s 1 (spu2-voices1 s))
-      (core-input s 1)
-      (let ((l (clamp16 (core-mix s 1 (ash (* l0 (sext 16 (spu2-reg s (+ +r-mvol+ #x14 4)))) -15) 0)))
-            (r (clamp16 (core-mix s 1 (ash (* r0 (sext 16 (spu2-reg s (+ +r-mvol+ #x14 5)))) -15) 1)))
-            (n (spu2-out-n s)))
-        (declare (type (signed-byte 32) l r) (type (unsigned-byte 32) n))
-        (when (< n 256)
-          (setf (aref (spu2-out s) (* 2 n)) l (aref (spu2-out s) (+ (* 2 n) 1)) r (spu2-out-n s) (+ n 1)))))
+    (voices-sound (spu2-mmix spu2-mvol))
+    (setf (aref ram (+ #x800 cap)) (logand out-l #xFFFF)
+          (aref ram (+ #xA00 cap)) (logand out-r #xFFFF))
+    (core-voices s 1 (spu2-voices1 s))
+    (core-input s 1)
+    (setq core 1
+          ext-l (ash (* out-l (sext 16 (spu2-reg s (+ +r-mvol+ #x14 4)))) -15)
+          ext-r (ash (* out-r (sext 16 (spu2-reg s (+ +r-mvol+ #x14 5)))) -15))
+    (voices-sound (spu2-mmix spu2-mvol))
+    (let ((n (spu2-out-n s)))
+      (declare (type (unsigned-byte 32) n))
+      (when (< n 256)
+        (setf (aref (spu2-out s) (* 2 n)) (clamp16 out-l) (aref (spu2-out s) (+ (* 2 n) 1)) (clamp16 out-r)
+              (spu2-out-n s) (+ n 1))))
     (setf (spu2-cap s) (logand (+ cap 1) #x1FF)))
   nil)
 
