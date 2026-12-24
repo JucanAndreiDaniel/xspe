@@ -1,4 +1,6 @@
-;; What an SVC leaves of the registers (src/os/horizon/kernel/thread.lisp, SVC-X-GONE and SVC-VECTORS-GONE):
+;;;; svcregs.lisp - what an SVC leaves of the registers (src/os/horizon/kernel/thread.lisp, SVC-REGISTERS-GONE).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; svcregs.nro (svcregs.s, made by mkfix.cmake) run to its ExitProcess, and the words that it wrote for each call.
 ;; The values to check by hand are the console's kernel's [AMS, kern_svc_handlers_asm.s]: x8 to x17 are 0 after each
 ;; call, v0 to v7 and v16 to v31 (FFFF00FF) after one that switched the thread, and the others are as before.
@@ -23,14 +25,15 @@
 
 ;; in the program's exception handler the kernel gives every vector register back, and x8 to x17 are 0 all the same;
 ;; ReturnFromException gives x0 to x8 back from the frame
-(defun one-call (n in-handler)
-  "SVC N on thread 0 with 5A in each register -> x9, v0 and v8 after it"
+(defun one-call (n in-handler &optional (switch 0))
+  "SVC N on thread 0 with 5A in each register, the scheduler to pick again when SWITCH is 1 -> x8, x9, v0 and v8
+   after it"
   (let ((cpu (aref os.horizon.kernel::*k-cpu* 0)))
     (kernel-reset)
     (os.horizon.kernel::vm-reset)
     (os.horizon.kernel::vm-change #x10000000 #x2000 7 os.horizon.kernel::ms-normal os.horizon.kernel::perm-rw
                                   os.horizon.kernel::ma-all 0)
-    (setq *thr-current* 0 *sched-switch* 0 *npdm-is64* 1)
+    (setq *thr-current* 0 *sched-switch* switch *npdm-is64* 1)
     (dotimes (i 9) (ww64 (+ #x10001000 (* 8 i)) (+ #x900 i)))
     (dotimes (i 32) (setf (aref (isa.a64:a64-x cpu) i) #x5A (aref (isa.a64:a64-v cpu) i) #x5A))
     (ww32 #x10000000 (logior #xD4000001 (ash n 5)))
@@ -43,5 +46,8 @@
           (aref (isa.a64:a64-v cpu) 8))))
 (format t "~%x8, x9, v0 and v8 after a yield, in an exception handler and not: ~{~{~X ~X ~X ~X~}~^, ~}~%"
         (list (one-call #x0B 1) (one-call #x0B 0)))
-(let ((r (one-call #x28 1)))
-  (format t "x8, v0 and v8 after ReturnFromException: ~X ~X ~X~%" (first r) (third r) (fourth r)))
+(dolist (switch '(0 1))
+  (format t "x8, x9, v0 and v8 after ReturnFromException~:[~;, the thread switched~]: ~{~X ~X ~X ~X~}~%" (= switch 1)
+          (one-call #x28 1 switch)))
+;; a light request blocks when the kernel takes it, so one that it refuses keeps the vectors (handle 0)
+(format t "x8, x9, v0 and v8 after a refused SendSyncRequestLight: ~{~X ~X ~X ~X~}~%" (one-call #x20 0))

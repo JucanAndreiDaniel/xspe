@@ -8433,7 +8433,15 @@ code is never translated or copied. Cite the file and the commit.
   tools/isagen/svcgen.lisp. Also source/arch/arm64/svc/kern_svc_handlers_asm.s
   (SvcHandler64: X8 to X17 are zero after every SVC of a 64-bit program, and
   V0 to V7 and V16 to V31 when the thread was switched during it; X18 and V8 to
-  V15 are kept): tools/horizon/hzgen.lisp. And source/arch/arm64/
+  V15 are kept): tools/horizon/hzgen.lisp. The same file, read 2026-12-24:
+  SvcHandler32 (R8 to R14 are kept, D0 to D7 and D16 to D31 are zero after a
+  switch) and the flag of a thread in its exception handler, which gets every
+  vector register back and X8 to X17 as zero all the same;
+  kern_svc_exception_asm.s (RestoreContext: ReturnFromException gives back all
+  of the frame and never clears); libvapours' svc/codegen/impl/
+  svc_codegen_impl_layout_conversion.hpp (the wrapper of an SVC clears the
+  argument registers that the SVC answers nothing in, but keeps those of R4 to
+  R7 that it does not take): src/os/horizon/kernel/thread.lisp. And source/arch/arm64/
   kern_exception_handlers.cpp with libvapours' svc_types_common.hpp
   (ExceptionInfo's fields, the handler's X0 and X1, its SP in the process's
   local region, and that the result NotHandled ends the process):

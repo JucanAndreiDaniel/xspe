@@ -82,6 +82,10 @@ host mode; both print the results the parts wrote, with golden files. Part
 priority runs before StartThread returns, a thread behind one that spins
 moves to an idle core of its mask, and a mutex's owner runs at its waiter's
 priority, then at its own after the handover.
+`horizon_svc_regs` reads every register after an SVC, which leaves what the
+console leaves (`svc-registers-gone` in `thread.lisp`): x8 to x17 are 0. The
+vector registers that a function need not keep are 0 after a switch.
+`kit_nx_svc_regs` runs the same program in a kit.
 `horizon_vmem` calls the memory SVCs and OutputDebugString on a thread's
 registers, on a map with a module, the main stack and the TLS blocks, each
 answer against ScarletNX's; then the physical memory, the GPU's attributes,

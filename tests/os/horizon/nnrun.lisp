@@ -38,3 +38,30 @@
       (show-word "putchar" (wr32 (+ res 8)))
       (show-word "calls of GetCurrentCoreNumber" (aref *hook-calls* (entry-of core)))
       (show-word "calls of ThreadManagerImplByHorizon's" (aref *hook-calls* (entry-of impl)))))
+
+;; What an SVC and a hook leave of the registers. A guest function that a hook calls gets the console's answer from an
+;; SVC (x9 is 0 after each one, v1 after a yield), and a hooked function is no SVC: it keeps both.
+(kernel-reset)
+(os.horizon.kernel::vm-reset)
+(os.horizon.kernel::vm-change #x10000000 #x1000 7 os.horizon.kernel::ms-normal os.horizon.kernel::perm-rx
+                              os.horizon.kernel::ma-all 0)
+(let ((cpu (aref os.horizon.kernel::*k-cpu* 0)))
+  (defun guest-call (&rest words)
+    "the answer of the guest function of WORDS, called as a hook calls one"
+    (let ((pc #x10000000)) (dolist (w words) (ww32 pc w) (setq pc (+ pc 4))))
+    (setq *thr-current* 0 *sched-switch* 0 *npdm-is64* 1 *hook-depth* 1 *hook-on-kcpu* 1)
+    (setf (aref *thr-state* 0) thread-ready)
+    (let ((ok (hook-call-guest #x10000000 0 0 0 0)))
+      (setq *hook-depth* 0 *hook-on-kcpu* 0)
+      (if (= ok 1) (aref (isa.a64:a64-x cpu) 0) "no return")))
+  ;; movz x9, #0x5A ; svc #0x1E (GetSystemTick) ; mov x0, x9 ; ret
+  (format t "a function that a hook calls: x9 after GetSystemTick ~X~%"
+          (guest-call #xD2800B49 #xD40003C1 #xAA0903E0 #xD65F03C0))
+  ;; movz x9, #0x5A ; fmov d1, x9 ; svc #0x1E, or #0x0B with x0 = 0 (SleepThread, a yield) ; fmov x0, d1 ; ret
+  (format t "  v1 after GetSystemTick ~X, after a yield ~X~%"
+          (guest-call #xD2800B49 #x9E670121 #xD40003C1 #x9E660020 #xD65F03C0)
+          (guest-call #xD2800B49 #x9E670121 #xD4000161 #x9E660020 #xD65F03C0))
+  (setf (isa.a64:a64-pc cpu) (aref *hook-site-addr* 0) (aref (isa.a64:a64-x cpu) 30) #x10000000
+        (aref (isa.a64:a64-x cpu) 9) #x5A (aref (isa.a64:a64-v cpu) 1) #x5A *sched-switch* 1)
+  (format t "a hooked function: stop ~D, at ~X, x9 ~X, v1 ~X~%" (os-call 0) (isa.a64:a64-pc cpu)
+          (aref (isa.a64:a64-x cpu) 9) (aref (isa.a64:a64-v cpu) 1)))

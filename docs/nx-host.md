@@ -110,7 +110,8 @@ where our emulator is kinder:
 - The bss holds what the program before left there. The homebrew loader does not zero it.
 - Each SVC clears `v0` to `v7` and `v16` to `v31`, as well as `x8` to `x17`. The console's kernel always clears the
   second group. It clears the first when it switched the thread during the SVC, and that can be any SVC. Our kernel
-  switches the thread in some SVCs only (`src/os/horizon/kernel/thread.lisp`, `svc-switched-p`).
+  switches the thread in some SVCs only (`src/os/horizon/kernel/thread.lisp`, `svc-switched-p`). It counts each
+  request to a service as a switch, also one that it refuses. The console does not switch for a refused one.
 
 `kit_nx_horizon_host_trap` and `kit_nx_horizon_host_exception` stop the program with files open, one of them to
 write. The `nx` machine gives an NRO a return address as a loader does, and says how many handles stay open there.

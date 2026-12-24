@@ -381,8 +381,8 @@
   nil)
 
 ;;; ---- Part 4: what an SVC leaves of the registers ----------------------------------------------
-;;; [AMS] kern_svc_handlers_asm.s, SvcHandler32: r1 to r14 come back; d0 to d7 and d16 to d31 are 0 when the thread was
-;;; switched during the call.
+;;; [AMS] kern_svc_handlers_asm.s, SvcHandler32: r8 to r14 come back; d0 to d7 and d16 to d31 are 0 when the thread was
+;;; switched during the call. Its SVCs' wrapper keeps those of r4 to r7 that the SVC does not take, as these two do.
 
 (defun chk-a32-registers (name n switched)
   "SVC N with 5A in each register: r4 to r12 keep it, d8 to d15 too, the other d registers unless SWITCHED"

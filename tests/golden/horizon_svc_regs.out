@@ -9,5 +9,7 @@ CloseHandle 0              0000E401 00000000 00000000 00000000
 SendSyncRequest            00000000 00000000 FFFF00FF 00000000
 
 x8, x9, v0 and v8 after a yield, in an exception handler and not: 0 0 5A 5A, 0 0 0 5A
-x8, v0 and v8 after ReturnFromException: 908 5A 5A
+x8, x9, v0 and v8 after ReturnFromException: 908 5A 5A 5A
+x8, x9, v0 and v8 after ReturnFromException, the thread switched: 908 5A 5A 5A
+x8, x9, v0 and v8 after a refused SendSyncRequestLight: 0 0 5A 5A
 [exit 0]

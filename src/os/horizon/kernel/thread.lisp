@@ -750,8 +750,9 @@
 ;; What an SVC leaves of the registers that a function need not keep [AMS, kern_svc_handlers_asm.s at 3e89150]. A
 ;; 64-bit program finds 0 in x8 to x17 after each one, but not after ReturnFromException, which gives back the frame.
 ;; When the thread was switched meanwhile, v0 to v7 and v16 to v31 are 0 too (d0 to d7 and d16 to d31 of a 32-bit
-;; program, whose other registers all come back), but not in its exception handler. Another thread's turn can come in
-;; any SVC there, so a program that needs these values is wrong on the console
+;; program, whose r8 to r14 come back), but not in its exception handler. Another thread's turn can come in any SVC
+;; there, so a program that needs these values is wrong on the console. Not done here: the console also clears x0 to
+;; x7 (r0 to r3, and those of r4 to r7 that the SVC took) where the SVC answers nothing
 (declaim (inline svc-x-gone))
 (defun svc-x-gone (cpu)
   "x8 to x17 of CPU, after an SVC of a 64-bit program"
@@ -760,11 +761,11 @@
   nil)
 
 (defun svc-switched-p (slot n)
-  "T when thread SLOT was switched during its SVC N: it waits or ended, the scheduler is to pick again, or N is a
-   request (SendSyncRequestLight, SendSyncRequest, its WithUserBuffer), which the server's thread answers there and
-   most services here do at once"
+  "T when thread SLOT was switched during its SVC N: it waits or ended, the scheduler is to pick again, or N is
+   SendSyncRequest or its WithUserBuffer, which the server's thread answers there and most services here do at once.
+   One that the kernel refuses (a bad handle, a closed session) counts too: the console would not switch then"
   (declare (type (unsigned-byte 32) slot n))
-  (or (/= (aref *thr-state* slot) thread-ready) (= *sched-switch* 1) (<= #x20 n #x22)))
+  (or (/= (aref *thr-state* slot) thread-ready) (= *sched-switch* 1) (<= #x21 n #x22)))
 
 (defun svc-vectors-gone (slot cpu)
   "the vector registers of thread SLOT (CPU) after an SVC during which it was switched"
@@ -772,6 +773,24 @@
   (cond ((= (aref *k-in-exc* slot) 1) nil)
         ((proc32-p) (k-arm-vectors-gone slot))
         (t (dotimes (i 32 nil) (when (or (< i 8) (>= i 16)) (setf (aref (a64-v cpu) i) 0))))))
+
+(defun svc-registers-gone (slot cpu n)
+  "the registers of thread SLOT (CPU) after its SVC N, wherever its code ran; ReturnFromException left the frame's"
+  (declare (type (unsigned-byte 32) slot n) (type a64 cpu))
+  (when (/= n #x28)
+    (unless (proc32-p) (svc-x-gone cpu))
+    (when (svc-switched-p slot n) (svc-vectors-gone slot cpu)))
+  nil)
+
+(declaim (inline os-call-weak-done))
+(defun os-call-weak-done (slot cpu pc base which)
+  "the end of call WHICH of OS-CALL-WEAK's six, at PC: past the SVC, counted from BASE on -> 0"
+  (declare (type (unsigned-byte 32) slot base which) (type a64 cpu) (type (unsigned-byte 64) pc))
+  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+        (aref *k-late* slot) 0
+        (aref *k-weak-calls* (+ base which)) (wrap 64 (+ (aref *k-weak-calls* (+ base which)) 1)))
+  (svc-x-gone cpu)
+  0)
 
 (defun os-call-weak (slot)
   "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure and
@@ -791,36 +810,31 @@
         (if (= (aref *k-hook-weak-ok* slot) 1)
             (hook-trap-weak slot cpu pc n)
             os-call-not-weak)))
-    (flet ((done (which)
-             (declare (type (unsigned-byte 32) which))
-             (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
-                   (aref *k-late* slot) 0
-                   (aref *k-weak-calls* (+ base which)) (wrap 64 (+ (aref *k-weak-calls* (+ base which)) 1)))
-             (svc-x-gone cpu)
-             0))
-      (case n
-        (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
-              ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
-              ; core until the current unlocked turn ends (one turn at most), when sched-host-core-keep-p
-              ; sees the held core is outside sched-host-core-mask and releases it.
-         (let ((core (aref *thr-held-core* slot)))
-           (declare (type (signed-byte 32) core))
-           (cond ((< core 0) os-call-not-weak)
-                 (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (done 0)))))
-        (#x25 ; svcGetThreadId(+pseudo-thread+)
-         (cond ((/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+) os-call-not-weak)
-               (t (setf (aref (a64-x cpu) 0) rc-ok (aref (a64-x cpu) 1) (aref *k-id* slot)) (done 1))))
-        (#x36 ; svcSynchronizePreemptionState
-         (let ((tls (aref *k-tls* slot)))
-           (declare (type (unsigned-byte 64) tls))
-           (unless (= tls 0)
-             (ww8 (+ tls +tls-interrupt-flag+) 0)
-             (ww8 (+ tls +tls-interrupt-flag+ 1) 0))
-           (done 2)))
-        (#x3C (done 3))                          ; svcKernelDebug
-        (#x3D (done 4))                          ; svcChangeKernelTraceState
-        (#x5D (setf (aref (a64-x cpu) 0) rc-ok) (done 5))        ; svcInvalidateProcessDataCache
-        (otherwise os-call-not-weak)))))
+    (case n
+      (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
+            ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
+            ; core until the current unlocked turn ends (one turn at most), when sched-host-core-keep-p
+            ; sees the held core is outside sched-host-core-mask and releases it.
+       (let ((core (aref *thr-held-core* slot)))
+         (declare (type (signed-byte 32) core))
+         (cond ((< core 0) os-call-not-weak)
+               (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (os-call-weak-done slot cpu pc base 0)))))
+      (#x25 ; svcGetThreadId(+pseudo-thread+)
+       (cond ((/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+) os-call-not-weak)
+             (t (setf (aref (a64-x cpu) 0) rc-ok (aref (a64-x cpu) 1) (aref *k-id* slot))
+                (os-call-weak-done slot cpu pc base 1))))
+      (#x36 ; svcSynchronizePreemptionState
+       (let ((tls (aref *k-tls* slot)))
+         (declare (type (unsigned-byte 64) tls))
+         (unless (= tls 0)
+           (ww8 (+ tls +tls-interrupt-flag+) 0)
+           (ww8 (+ tls +tls-interrupt-flag+ 1) 0))
+         (os-call-weak-done slot cpu pc base 2)))
+      (#x3C (os-call-weak-done slot cpu pc base 3))       ; svcKernelDebug
+      (#x3D (os-call-weak-done slot cpu pc base 4))       ; svcChangeKernelTraceState
+      (#x5D (setf (aref (a64-x cpu) 0) rc-ok)              ; svcInvalidateProcessDataCache
+       (os-call-weak-done slot cpu pc base 5))
+      (otherwise os-call-not-weak))))
 
 (defun os-call (slot)
   "the SVC thread SLOT stopped on -> 0, or the SCHED-STOP- code that ends the run"
@@ -851,10 +865,7 @@
                 ((or (= r 1) (= *k-todo* 1)) sched-stop-syscall-todo)
                 ((= r 2) sched-stop-syscall-unknown)
                 ((and (not (proc32-p)) (>= n +hook-trap+)) 0)     ; a function of the SDK, no SVC
-                (t
-                 (unless (or (proc32-p) (= n #x28)) (svc-x-gone cpu))
-                 (when (svc-switched-p slot n) (svc-vectors-gone slot cpu))
-                 0))))))
+                (t (svc-registers-gone slot cpu n) 0))))))
 
 ;; A thread's A64 code: until an exception, a jump to 0 or MAX instructions -> how many ran. The
 ;; interpreter runs them; the recompiler (src/rec/a64x86.lisp, loaded after this) redefines it to run

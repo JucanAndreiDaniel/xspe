@@ -12,4 +12,7 @@ ThreadManagerImplByHorizon's                 00000002
 putchar                                      0000004F
 calls of GetCurrentCoreNumber                00000001
 calls of ThreadManagerImplByHorizon's        00000001
+a function that a hook calls: x9 after GetSystemTick 0
+  v1 after GetSystemTick 5A, after a yield 0
+a hooked function: stop 0, at 10000000, x9 5A, v1 5A
 [exit 0]

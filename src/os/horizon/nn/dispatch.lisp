@@ -948,6 +948,7 @@
                            (setf (a64-exc cpu) +exc-none+ (a64-pc cpu) (wrap 64 (+ pc 4)))
                            (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
                              (declare (type (unsigned-byte 32) r))
+                             (when (and (= r 0) (< n +hook-trap+)) (svc-registers-gone slot cpu n))
                              (when host-thr (sched-host-spawn))
                              (cond ((or (/= r 0) (/= *k-exit* 0))
                                     (setq done 1))
