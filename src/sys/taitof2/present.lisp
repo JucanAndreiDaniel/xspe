@@ -24,7 +24,7 @@
 
 (defun tf2-line-event ()
   (z80-catch-up)
-  (tf2-audio-line)
+  (tf2-audio-advance +line-clocks+)
   (setq *vline* (+ *vline* 1))
   (when (= *vline* 224)
     (setf (m68k-irq *cpu*) 4))
