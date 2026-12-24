@@ -281,13 +281,37 @@
 (defdevreg nds-rtc free #x70 :place *rtc-free*)
 (define-device-access nds-rtc :read rtc-reg-read :write rtc-reg-write)
 
+;; the registers, by the command's bits 4-6: how many bytes a read gives, and what a read latches
+(defcommands rtc-register
+  :width 8
+  :doc "the RTC's registers")
+(definsn rtc-register rtc-status1 "- 000 ----" (:takes 1))
+(definsn rtc-register rtc-alarm1 "- 001 ----" (:takes (if (logbitp 2 *rtc-status2*) 3 1)))
+(definsn rtc-register rtc-date "- 010 ----" (:takes 7)
+  (clock-date (ldb (byte 1 1) *rtc-status1*)))
+(definsn rtc-register rtc-adjust "- 011 ----" (:takes 1))
+(definsn rtc-register rtc-status2 "- 100 ----" (:takes 1))
+(definsn rtc-register rtc-alarm2 "- 101 ----" (:takes 3))
+(definsn rtc-register rtc-time "- 110 ----" (:takes 3)
+  (clock-date (ldb (byte 1 1) *rtc-status1*)))
+(definsn rtc-register rtc-free "- 111 ----" (:takes 1))
+(define-commands rtc-register :run rtc-latch :takes rtc-length)
+
 (defun rtc-command-read ()
   "a read command: its bytes into *RTC-OUT*"
-  (let* ((c (logand *rtc-cmd* #x70))
-         (n (case c (#x20 7) (#x60 3) (#x50 3) (#x10 (if (logbitp 2 *rtc-status2*) 3 1)) (t 1))))
-    (when (or (= c #x20) (= c #x60)) (clock-date (ldb (byte 1 1) *rtc-status1*)))
-    (dotimes (i n) (setf (aref *rtc-out* i) (rtc-reg-read (+ c i)))))
+  (let ((c (logand *rtc-cmd* #x70)))
+    (rtc-latch *rtc-cmd*)
+    (dotimes (i (rtc-length *rtc-cmd*)) (setf (aref *rtc-out* i) (rtc-reg-read (+ c i)))))
   nil)
+
+;; the first byte: 0110, the register's 3 bits and the read bit; or that byte with its bits reversed, 0110 first
+(defcommands rtc-first
+  :width 8
+  :unknown ((setq *rtc-cmd* insn))
+  :doc "the RTC's command byte")
+(definsn rtc-first rtc-reversed "0110 bit4:1 bit5:1 bit6:1 read:1"
+  (setq *rtc-cmd* (logior (ash read 7) (ash bit6 6) (ash bit5 5) (ash bit4 4) 6)))
+(define-commands rtc-first :run rtc-command-byte)
 
 (defun rtc-command-write (v)
   "byte *RTC-IN-POS* (from 1) of a write command"
@@ -300,11 +324,7 @@
   (declare (type u8 v))
   (if (= *rtc-in-pos* 0)
       (progn
-        ;; 0110 first: the command's bits reversed (bit 0 the read bit)
-        (setq *rtc-cmd* (if (= (logand v #xF0) #x60)
-                            (logior (ash (ldb (byte 1 0) v) 7) (ash (ldb (byte 1 1) v) 6) (ash (ldb (byte 1 2) v) 5)
-                                    (ash (ldb (byte 1 3) v) 4) 6)
-                            v))
+        (rtc-command-byte v)
         ;; a date being written starts from the clock's: its time alone keeps the day
         (clock-date (ldb (byte 1 1) *rtc-status1*))
         (dotimes (i 7) (setf (aref *rtc-date* i) (aref *clock-bytes* i)))
