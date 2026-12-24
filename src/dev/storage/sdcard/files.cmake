@@ -5,6 +5,7 @@
 # host controller (src/dev/storage/sdhci) drives it.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/sdcard.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/sdio.lisp)

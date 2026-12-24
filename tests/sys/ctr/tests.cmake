@@ -42,7 +42,7 @@ xspe_eval_test(ctr_alias ${ctr_alias} ${ctr_t}/aliasr.lisp)
 xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
 # 3DS LLE tests (src/sys/ctr/lle): hardware units, dual ARM11/ARM9 + CEVA DSP FIRM lowering, and kit boot
 if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
-    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA}
+    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA} ${XSPE_CORE_COMMANDS}
         ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp

@@ -6,17 +6,12 @@
 ;;;; SDIO-ATTACH and defines SDIO-IO, which moves the bytes of the functions, and SDIO-CIS, which gives the card's own
 ;;;; description of itself.
 ;;;;
-;;;; The commands ([LINUXSDIO] include/linux/mmc/sdio.h, drivers/mmc/core/sdio.c, sdio_ops.c):
-;;;;   CMD5   the voltage, as ACMD41 for a memory card -> R4: ready (31), how many functions (30-28), no memory (27 clear), the
-;;;;          window (23-0). With no voltage asked it only answers. It is ready at once, asked or not *(a driver was seen to
-;;;;          ask with none until it is)*.
-;;;;   CMD3   a new address, R6; CMD7 selects the card by it. Its R1 has the state 15, which says that the card is of IO alone,
-;;;;          and not ready for data (00001E00h) *(a driver was seen to give up on any other)*
-;;;;   CMD52  a byte: write (31), the function (30-28), read after write (27), the address (25-9), the byte (7-0) -> R5
-;;;;   CMD53  many: write, the function, blocks (27), a rising address (26), the address, how many bytes or blocks (8-0; 0 is
-;;;;          512 bytes, or blocks until function 0's abort) -> R5 and the data
-;;;; R5 has the card's state (13-12: 1 waits for a command, 2 moves data), a wrong function (9), an address or a count out of
-;;;; range (8), and CMD52's byte (7-0). A memory card's commands get no response.
+;;;; The commands ([LINUXSDIO] include/linux/mmc/sdio.h, drivers/mmc/core/sdio.c, sdio_ops.c) are declared below.
+;;;; CMD5 is ready at once, asked a voltage or not *(a driver was seen to ask with none until it is)*. After CMD3 and
+;;;; CMD7 R1 has the state 15, which says that the card is of IO alone, and not ready for data (00001E00h) *(a driver
+;;;; was seen to give up on any other)*. R5 has the card's state (13-12: 1 waits for a command, 2 moves data), a wrong
+;;;; function (9), an address or a count out of range (8), and CMD52's byte (7-0). A memory card's commands get no
+;;;; response.
 ;;;;
 ;;;; Function 0: the common registers from 0, those of function N from N x 100h, the description from 1000h. What is not here
 ;;;; as an effect is kept as it was written:
@@ -139,37 +134,36 @@
   (setf (aref (sd-resp c) 0) (logior #x1000 flags byte))
   +sd-rsp-48+)
 
-(defun sdio-direct (c arg)
+(defun sdio-direct (c write fn raw addr v)
   "CMD52"
-  (declare (type sdcard c) (type u32 arg))
-  (let ((fn (ldb (byte 3 28) arg)) (addr (ldb (byte 17 9) arg)) (v (ldb (byte 8 0) arg)) (ea (sd-io-ea c)))
-    (declare (type u32 fn addr v ea))
+  (declare (type sdcard c) (type u32 write fn raw addr v))
+  (let ((ea (sd-io-ea c)))
+    (declare (type u32 ea))
     (if (> fn (sd-io c))
         (sdio-r5 c +r5-function+ 0)
         (progn
-          (when (logbitp 31 arg)
+          (when (= write 1)
             (mem-write 8 ea v)
             (sdio-move c fn addr ea 1 0 1))
-          (when (or (not (logbitp 31 arg)) (logbitp 27 arg))
+          (when (or (= write 0) (= raw 1))
             (sdio-move c fn addr ea 1 0 0)
             (setq v (mem-read 8 ea)))
           (sdio-r5 c 0 v)))))
 
-(defun sdio-extended (c arg)
+(defun sdio-extended (c write fn blocks rising addr count)
   "CMD53: the data's place kept for the controller's pulls"
-  (declare (type sdcard c) (type u32 arg))
-  (let* ((fn (ldb (byte 3 28) arg)) (count (ldb (byte 9 0) arg)) (blocks (ldb (byte 1 27) arg))
-         (size (if (= blocks 1) (sdio-block-size c (min fn 7)) (if (= count 0) 512 count))))
-    (declare (type u32 fn count blocks size))
+  (declare (type sdcard c) (type u32 write fn blocks rising addr count))
+  (let ((size (if (= blocks 1) (sdio-block-size c (min fn 7)) (if (= count 0) 512 count))))
+    (declare (type u32 size))
     (cond ((> fn (sd-io c)) (sdio-r5 c +r5-function+ 0))
           ((or (= size 0) (> size 512))
            (unless (logbitp 1 (sd-said c))
              (setf (sd-said c) (logior (sd-said c) 2))
              (say 0 "sdcard: IO blocks of " (udec size) " bytes are refused: 1 to 512 are described"))
            (sdio-r5 c +r5-range+ 0))
-          (t (setf (sd-io-fn c) fn (sd-io-at c) (ldb (byte 17 9) arg) (sd-io-rising c) (ldb (byte 1 26) arg) (sd-io-size c) size
+          (t (setf (sd-io-fn c) fn (sd-io-at c) addr (sd-io-rising c) rising (sd-io-size c) size
                    (sd-io-left c) (if (= blocks 1) (if (= count 0) #xFFFFFFFF count) 1)
-                   (sd-src c) (if (logbitp 31 arg) +sd-src-io-write+ +sd-src-io-read+))
+                   (sd-src c) (if (= write 1) +sd-src-io-write+ +sd-src-io-read+))
              (sdio-r5 c 0 0)))))
 
 (defun sdio-chunk (c ea write)
@@ -186,31 +180,45 @@
           (when (= (sd-io-left c) 0) (setf (sd-src c) +sd-src-none+))
           n))))
 
+;; a command is two items: its index and its argument
+(defcommands sdio-card
+  :width 32 :state (sdcard c) :with ((cmd u32) (arg u32)) :items ((k) (if (= k 0) cmd arg)) :answers u32
+  :unknown (+sd-rsp-none+)
+  :doc "the commands of an SD card of IO functions alone")
+
+(definsn sdio-card io-send-op-cond "00000000000000000000000000000101 -------- window:9 ---------------" (:doc "CMD5")
+  (if (> (sd-state c) +sd-ready+)
+      +sd-rsp-none+
+      (progn
+        (when (/= window 0) (setf (sd-state c) +sd-ready+))
+        (setf (sd-ocr c) +sd-ocr-busy+)
+        ;; R4: ready (31), how many functions (30-28), no memory (27 clear), the window (23-0)
+        (setf (aref (sd-resp c) 0) (logior (sd-ocr c) (ash (sd-io c) 28) +sd-ocr-window+))
+        +sd-rsp-48+)))
+(definsn sdio-card send-relative-addr "00000000000000000000000000000011" (:doc "CMD3: a new address, R6")
+  (if (or (= (sd-state c) +sd-ready+) (= (sd-state c) +sd-stby+))
+      (progn
+        (setf (sd-rca c) (if (= (sd-rca c) 0) 1 (wrap 16 (+ (sd-rca c) 1))) (sd-state c) +sd-stby+
+              (aref (sd-resp c) 0) (ash (sd-rca c) 16))
+        +sd-rsp-48+)
+      +sd-rsp-none+))
+(definsn sdio-card select-card "00000000000000000000000000000111 rca:16 ----------------" (:doc "CMD7")
+  (cond ((or (< (sd-state c) +sd-stby+) (/= rca (sd-rca c)))
+         (when (= (sd-state c) +sd-tran+) (setf (sd-state c) +sd-stby+))
+         +sd-rsp-none+)
+        (t (setf (sd-state c) +sd-tran+ (aref (sd-resp c) 0) #x1E00) +sd-rsp-48+)))
+(definsn sdio-card io-rw-direct
+  "00000000000000000000000000110100 write:1 fn:3 raw:1 - addr:17 - data:8" (:doc "CMD52: a byte")
+  (:when (= (sd-state c) +sd-tran+))
+  (sdio-direct c write fn raw addr data))
+(definsn sdio-card io-rw-extended
+  "00000000000000000000000000110101 write:1 fn:3 blocks:1 rising:1 addr:17 count:9"
+  (:doc "CMD53: bytes, or blocks (a count of 0: 512 bytes, or blocks until function 0's abort)")
+  (:when (= (sd-state c) +sd-tran+))
+  (sdio-extended c write fn blocks rising addr count))
+(define-commands sdio-card :run sdio-run)
+
 (defun sdio-command (c cmd arg)
   "a command to a card of IO functions alone -> its response"
   (declare (type sdcard c) (type u32 cmd arg))
-  (let ((st (sd-state c)))
-    (declare (type u32 st))
-    (cond ((= cmd 5)
-           (if (> st +sd-ready+)
-               +sd-rsp-none+
-               (progn
-                 (when (/= (logand arg +sd-ocr-window+) 0) (setf (sd-state c) +sd-ready+))
-                 (setf (sd-ocr c) +sd-ocr-busy+)
-                 (setf (aref (sd-resp c) 0) (logior (sd-ocr c) (ash (sd-io c) 28) +sd-ocr-window+))
-                 +sd-rsp-48+)))
-          ((= cmd 3)
-           (if (or (= st +sd-ready+) (= st +sd-stby+))
-               (progn
-                 (setf (sd-rca c) (if (= (sd-rca c) 0) 1 (wrap 16 (+ (sd-rca c) 1))) (sd-state c) +sd-stby+
-                       (aref (sd-resp c) 0) (ash (sd-rca c) 16))
-                 +sd-rsp-48+)
-               +sd-rsp-none+))
-          ((= cmd 7)
-           (cond ((or (< st +sd-stby+) (/= (ldb (byte 16 16) arg) (sd-rca c)))
-                  (when (= st +sd-tran+) (setf (sd-state c) +sd-stby+))
-                  +sd-rsp-none+)
-                 (t (setf (sd-state c) +sd-tran+ (aref (sd-resp c) 0) #x1E00) +sd-rsp-48+)))
-          ((and (= cmd 52) (= st +sd-tran+)) (sdio-direct c arg))
-          ((and (= cmd 53) (= st +sd-tran+)) (sdio-extended c arg))
-          (t +sd-rsp-none+))))
+  (sdio-run c cmd arg))
