@@ -76,26 +76,30 @@
 
 (in-package :dev.storage.nvme)
 
+;; the Admin commands, by their opcode ([NVME14] figure 139)
+(defcommands nvme-admin
+  :width 8 :state (nvme o) :answers u32
+  :unknown ((setf (nvme-unknown o) (+ (nvme-unknown o) 1))
+            (dev-refuse o +rf-admin-op+ "nvme: admin command " (hex insn 2) " is not described: Invalid Command Opcode")
+            +sc-opcode+))
+(definsn nvme-admin delete-io-sq "00000000" (delete-sq o))
+(definsn nvme-admin create-io-sq "00000001" (create-sq o))
+(definsn nvme-admin get-log-page "00000010" (get-log-page o))
+(definsn nvme-admin delete-io-cq "00000100" (delete-cq o))
+(definsn nvme-admin create-io-cq "00000101" (create-cq o))
+(definsn nvme-admin identify "00000110" (identify o))
+(definsn nvme-admin abort "00001000" (abort-command o))
+(definsn nvme-admin set-features "00001001" (set-features o))
+(definsn nvme-admin get-features "00001010" (get-features o))
+(definsn nvme-admin async-event-request "00001100" (async-event-request o))
+(define-commands nvme-admin :run admin-run)
+
 (defun admin-command (o)
   "the admin command in CDW -> its status"
   (declare (type nvme o))
   (let ((opc (ldb (byte 8 0) (aref (nvme-cdw o) 0))))
     (declare (type u32 opc))
-    (case opc
-      (#x00 (delete-sq o))
-      (#x01 (create-sq o))
-      (#x02 (get-log-page o))
-      (#x04 (delete-cq o))
-      (#x05 (create-cq o))
-      (#x06 (identify o))
-      (#x08 (abort-command o))
-      (#x09 (set-features o))
-      (#x0A (get-features o))
-      (#x0C (async-event-request o))
-      (t (setf (nvme-unknown o) (+ (nvme-unknown o) 1))
-         (dev-refuse o +rf-admin-op+ "nvme: admin command " (hex opc 2)
-                     " is not described: Invalid Command Opcode")
-         +sc-opcode+))))
+    (admin-run o opc)))
 
 ;;; ---- queues ([NVME14] 5.3-5.6) ----------------------------------------------------------------------------
 
@@ -216,73 +220,97 @@
     (declare (type u32 ns))
     (or (= ns 1) (= ns #xFFFFFFFF))))
 
+;; the features by their identifier, the value set from V ([NVME14] 5.21.1)
+(defcommands nvme-set-feature
+  :width 8 :state (nvme o) :with ((v u32)) :answers u32 :unknown (+sc-field+))
+(definsn nvme-set-feature arbitration "00000001"
+  (setf (nvme-f-arb o) (logand v #xFFFFFF07))
+  +sc-ok+)
+(definsn nvme-set-feature power-management "00000010"
+  (if (/= (ldb (byte 5 0) v) 0) +sc-field+ (progn (setf (nvme-f-pm o) (logand v #xFF)) +sc-ok+)))
+(definsn nvme-set-feature temperature-threshold "00000100"
+  (let ((sel (ldb (byte 4 16) v)) (th (ldb (byte 2 20) v)))
+    (declare (type u32 sel th))
+    (cond
+      ((or (> th 1) (not (or (= sel 0) (= sel 15)))) +sc-field+)
+      ((= sel 15) +sc-ok+)            ; every implemented sensor: none is
+      (t
+        (let ((was (logand (nvme-warn o) (nvme-f-aec o))))
+          (declare (type u32 was))
+          (if (= th 0)
+              (setf (nvme-f-tover o) (ldb (byte 16 0) v))
+              (setf (nvme-f-tunder o) (ldb (byte 16 0) v)))
+          (temperature-check o was)
+          +sc-ok+)))))
+(definsn nvme-set-feature error-recovery "00000101"
+  (cond ((not (ns-feature-p o)) +sc-namespace+)
+        ((logbitp 16 v) +sc-field+)
+        (t (setf (nvme-f-errrec o) (ldb (byte 16 0) v)) +sc-ok+)))
+(definsn nvme-set-feature number-of-queues "00000111"
+  (cond ((= (nvme-created o) 1) +sc-sequence+)
+        ((or (= (ldb (byte 16 0) v) #xFFFF) (= (ldb (byte 16 16) v) #xFFFF)) +sc-field+)
+        (t (setf (nvme-dw0 o) (logior (- +nvme-io-max+ 1) (ash (- +nvme-io-max+ 1) 16))) +sc-ok+)))
+(definsn nvme-set-feature interrupt-coalescing "00001000"
+  (setf (nvme-f-coal o) (logand v #xFFFF))
+  +sc-ok+)
+(definsn nvme-set-feature interrupt-vector "00001001"
+  (let ((iv (ldb (byte 16 0) v)) (on 0))
+    (declare (type u32 iv on))
+    (dotimes (q +nvme-queues+)
+      (when (and (>= q 1) (logbitp q (nvme-cqs o)) (= (aref (nvme-cq-iv o) q) iv)) (setq on 1)))
+    (if (= on 0)
+        +sc-field+
+        (progn (setf (nvme-f-ivcd o) (if (logbitp 16 v) (logior (nvme-f-ivcd o) (ash 1 iv))
+                                         (logand (nvme-f-ivcd o) (wrap 32 (lognot (ash 1 iv))))))
+               +sc-ok+))))
+(definsn nvme-set-feature write-atomicity "00001010"
+  (setf (nvme-f-wan o) (logand v 1))
+  +sc-ok+)
+(definsn nvme-set-feature asynchronous-event-configuration "00001011"
+  (if (logbitp 14 v)
+      +sc-field+
+      (let ((was (logand (nvme-warn o) (nvme-f-aec o))))
+        (declare (type u32 was))
+        (setf (nvme-f-aec o) (logand v #x3FFF))
+        (temperature-check o was)
+        +sc-ok+)))
+(define-commands nvme-set-feature :run feature-set)
+
 (defun set-features (o)
   (declare (type nvme o))
   (let* ((c (nvme-cdw o)) (fid (ldb (byte 8 0) (aref c 10))) (v (aref c 11)))
     (declare (type u32 fid v))
     (cond ((not (feature-p fid)) (feature-refused o fid))
           ((logbitp 31 (aref c 10)) +sc-not-saveable+)
-          (t
-           (case fid
-             (1 (setf (nvme-f-arb o) (logand v #xFFFFFF07)) +sc-ok+)
-             (2 (if (/= (ldb (byte 5 0) v) 0) +sc-field+ (progn (setf (nvme-f-pm o) (logand v #xFF)) +sc-ok+)))
-             (4 (let ((sel (ldb (byte 4 16) v)) (th (ldb (byte 2 20) v)))
-                  (declare (type u32 sel th))
-                  (cond
-                    ((or (> th 1) (not (or (= sel 0) (= sel 15)))) +sc-field+)
-                    ((= sel 15) +sc-ok+)            ; every implemented sensor: none is
-                    (t
-                      (let ((was (logand (nvme-warn o) (nvme-f-aec o))))
-                        (declare (type u32 was))
-                        (if (= th 0)
-                            (setf (nvme-f-tover o) (ldb (byte 16 0) v))
-                            (setf (nvme-f-tunder o) (ldb (byte 16 0) v)))
-                        (temperature-check o was)
-                        +sc-ok+)))))
-             (5 (cond ((not (ns-feature-p o)) +sc-namespace+)
-                      ((logbitp 16 v) +sc-field+)
-                      (t (setf (nvme-f-errrec o) (ldb (byte 16 0) v)) +sc-ok+)))
-             (7 (cond ((= (nvme-created o) 1) +sc-sequence+)
-                      ((or (= (ldb (byte 16 0) v) #xFFFF) (= (ldb (byte 16 16) v) #xFFFF)) +sc-field+)
-                      (t (setf (nvme-dw0 o) (logior (- +nvme-io-max+ 1) (ash (- +nvme-io-max+ 1) 16))) +sc-ok+)))
-             (8 (setf (nvme-f-coal o) (logand v #xFFFF)) +sc-ok+)
-             (9 (let ((iv (ldb (byte 16 0) v)) (on 0))
-                  (declare (type u32 iv on))
-                  (dotimes (q +nvme-queues+)
-                    (when (and (>= q 1) (logbitp q (nvme-cqs o)) (= (aref (nvme-cq-iv o) q) iv)) (setq on 1)))
-                  (if (= on 0)
-                      +sc-field+
-                      (progn (setf (nvme-f-ivcd o) (if (logbitp 16 v) (logior (nvme-f-ivcd o) (ash 1 iv))
-                                                       (logand (nvme-f-ivcd o) (wrap 32 (lognot (ash 1 iv))))))
-                             +sc-ok+))))
-             (10 (setf (nvme-f-wan o) (logand v 1)) +sc-ok+)
-             (t (if (logbitp 14 v)
-                    +sc-field+
-                    (let ((was (logand (nvme-warn o) (nvme-f-aec o))))
-                      (declare (type u32 was))
-                      (setf (nvme-f-aec o) (logand v #x3FFF))
-                      (temperature-check o was)
-                      +sc-ok+))))))))
+          (t (feature-set o v fid)))))
 
-(defun feature-value (o fid dflt)
-  "feature FID's current value, or its default when DFLT is 1 -> its Dword 0 (Invalid Field left to the caller)"
-  (declare (type nvme o) (type u32 fid dflt))
-  (let ((v (aref (nvme-cdw o) 11)))
-    (declare (type u32 v))
-    (case fid
-      (1 (if (= dflt 1) 7 (nvme-f-arb o)))
-      (2 (if (= dflt 1) 0 (nvme-f-pm o)))
-      (4 (if (= (ldb (byte 2 20) v) 0)
-             (if (= dflt 1) +nvme-wctemp+ (nvme-f-tover o))
-             (if (= dflt 1) 0 (nvme-f-tunder o))))
-      (5 (if (= dflt 1) 0 (nvme-f-errrec o)))
-      (7 (logior (- +nvme-io-max+ 1) (ash (- +nvme-io-max+ 1) 16)))
-      (8 (if (= dflt 1) 0 (nvme-f-coal o)))
-      (9 (let ((iv (ldb (byte 16 0) v)))
-           (declare (type u32 iv))
-           (logior iv (if (or (= iv 0) (and (= dflt 0) (logbitp iv (nvme-f-ivcd o)))) #x10000 0))))
-      (10 (if (= dflt 1) 0 (nvme-f-wan o)))
-      (t (if (= dflt 1) 0 (nvme-f-aec o))))))
+;; a feature's current value, or its default when DFLT is 1, by its identifier: Get Features' Dword 0, Invalid Field
+;; left to the caller ([NVME14] 5.13)
+(defcommands nvme-feature-value
+  :width 8 :state (nvme o) :with ((v u32) (dflt u32)) :answers u32 :unknown (0))
+(definsn nvme-feature-value arbitration "00000001"
+  (if (= dflt 1) 7 (nvme-f-arb o)))
+(definsn nvme-feature-value power-management "00000010"
+  (if (= dflt 1) 0 (nvme-f-pm o)))
+(definsn nvme-feature-value temperature-threshold "00000100"
+  (if (= (ldb (byte 2 20) v) 0)
+      (if (= dflt 1) +nvme-wctemp+ (nvme-f-tover o))
+      (if (= dflt 1) 0 (nvme-f-tunder o))))
+(definsn nvme-feature-value error-recovery "00000101"
+  (if (= dflt 1) 0 (nvme-f-errrec o)))
+(definsn nvme-feature-value number-of-queues "00000111"
+  (logior (- +nvme-io-max+ 1) (ash (- +nvme-io-max+ 1) 16)))
+(definsn nvme-feature-value interrupt-coalescing "00001000"
+  (if (= dflt 1) 0 (nvme-f-coal o)))
+(definsn nvme-feature-value interrupt-vector "00001001"
+  (let ((iv (ldb (byte 16 0) v)))
+    (declare (type u32 iv))
+    (logior iv (if (or (= iv 0) (and (= dflt 0) (logbitp iv (nvme-f-ivcd o)))) #x10000 0))))
+(definsn nvme-feature-value write-atomicity "00001010"
+  (if (= dflt 1) 0 (nvme-f-wan o)))
+(definsn nvme-feature-value asynchronous-event-configuration "00001011"
+  (if (= dflt 1) 0 (nvme-f-aec o)))
+(define-commands nvme-feature-value :run feature-value)
 
 (defun get-features (o)
   (declare (type nvme o))
@@ -296,13 +324,17 @@
           ((and (= fid 5) (not (ns-feature-p o))) +sc-namespace+)
           ((and (= fid 9) (>= (ldb (byte 16 0) v) +nvme-vectors+)) +sc-field+)
           ((= sel 3) (setf (nvme-dw0 o) (if (= fid 5) 6 4)) +sc-ok+)
-          (t (setf (nvme-dw0 o) (feature-value o fid (if (= sel 0) 0 1))) +sc-ok+))))
+          (t (setf (nvme-dw0 o) (feature-value o (aref c 11) (if (= sel 0) 0 1) fid)) +sc-ok+))))
 
 ;;; ---- log pages ([NVME14] 5.14) ---------------------------------------------------------------------------
 
-(defun log-size (lid)
-  (declare (type u32 lid))
-  (case lid (1 (* 64 (+ +nvme-elpe+ 1))) (2 512) (3 512) (t 0)))
+;; the log pages' bytes, by their identifier; 0: none such
+(defcommands nvme-log-size
+  :width 8 :answers u32 :unknown (0))
+(definsn nvme-log-size error-information "00000001" (* 64 (+ +nvme-elpe+ 1)))
+(definsn nvme-log-size smart-health "00000010" 512)
+(definsn nvme-log-size firmware-slot "00000011" 512)
+(define-commands nvme-log-size :run log-size)
 
 (defun build-error-log (o)
   (declare (type nvme o))
@@ -345,6 +377,15 @@
   (put-ascii o 8 "1.0" 8)
   nil)
 
+;; the log page built in the buffer, by its identifier: only 1, 2 and 3 come here, LOG-SIZE gives the others 0 and
+;; none of them is built
+(defcommands nvme-log
+  :width 8 :state (nvme o))
+(definsn nvme-log error-information "00000001" (build-error-log o))
+(definsn nvme-log smart-health "00000010" (build-smart-log o))
+(definsn nvme-log firmware-slot "00000011" (build-firmware-log o))
+(define-commands nvme-log :run build-log)
+
 (defun get-log-page (o)
   (declare (type nvme o))
   (let* ((c (nvme-cdw o)) (lid (ldb (byte 8 0) (aref c 10))) (rae (ldb (byte 1 15) (aref c 10)))
@@ -363,7 +404,7 @@
              (if (/= st 0)
                  st
                  (progn
-                   (case lid (1 (build-error-log o)) (2 (build-smart-log o)) (t (build-firmware-log o)))
+                   (build-log o lid)
                    (to-host o (+ (nvme-buf o) off) (min (* 4 numd) (- size off)))
                    (when (= rae 0)
                      (cond ((= lid 1) (clear-event o 0))
@@ -458,27 +499,41 @@
                       " its identification descriptor list is empty"))))
   nil)
 
+;; Identify, by its CNS ([NVME14] 5.15.1): the status the namespace ID and the namespace give it, and the page
+(defcommands nvme-identify
+  :width 8 :state (nvme o) :with ((ns u32)) :answers u32
+  :unknown ((setf (nvme-unknown o) (+ (nvme-unknown o) 1))
+            (dev-refuse o +rf-cns+ "nvme: Identify's CNS " (hex insn 2) " is not supported: Invalid Field in Command")
+            +sc-field+))
+(definsn nvme-identify namespace-page "00000000" (if (/= ns 1) +sc-namespace+ +sc-ok+))
+(definsn nvme-identify controller "00000001" +sc-ok+)
+(definsn nvme-identify active-namespace-list "00000010" (if (>= ns #xFFFFFFFE) +sc-namespace+ +sc-ok+))
+(definsn nvme-identify descriptor-list "00000011"
+  (cond ((/= ns 1) +sc-namespace+)
+        ((= (nvme-blocks o) 0) +sc-field+)
+        (t +sc-ok+)))
+(define-commands nvme-identify :run identify-status)
+
+(defcommands nvme-identify-page
+  :width 8 :state (nvme o) :with ((ns u32)))
+(definsn nvme-identify-page namespace-page "00000000"
+  (if (> (nvme-blocks o) 0) (build-identify-namespace o) (buf-zero o 4096)))
+(definsn nvme-identify-page controller "00000001"
+  (build-identify-controller o))
+(definsn nvme-identify-page active-namespace-list "00000010"
+  (buf-zero o 4096)
+  (when (and (> (nvme-blocks o) 0) (= ns 0)) (put32 o 0 1)))
+(definsn nvme-identify-page descriptor-list "00000011"
+  (build-descriptors o))
+(define-commands nvme-identify-page :run identify-page)
+
 (defun identify (o)
   (declare (type nvme o))
-  (let* ((c (nvme-cdw o)) (cns (ldb (byte 8 0) (aref c 10))) (ns (aref c 1)) (active (if (> (nvme-blocks o) 0) 1 0))
-         (st (cond ((> cns 3)
-                    (setf (nvme-unknown o) (+ (nvme-unknown o) 1))
-                    (dev-refuse o +rf-cns+ "nvme: Identify's CNS " (hex cns 2) " is not supported: Invalid Field in"
-                                " Command")
-                    +sc-field+)
-                   ((= cns 1) +sc-ok+)
-                   ((= cns 2) (if (>= ns #xFFFFFFFE) +sc-namespace+ +sc-ok+))
-                   ((/= ns 1) +sc-namespace+)
-                   ((and (= cns 3) (= active 0)) +sc-field+)
-                   (t +sc-ok+))))
-    (declare (type u32 cns ns active st))
+  (let* ((c (nvme-cdw o)) (cns (ldb (byte 8 0) (aref c 10))) (ns (aref c 1)) (st (identify-status o ns cns)))
+    (declare (type u32 cns ns st))
     (when (= st +sc-ok+)
       (setq st (prp-map o 4096))
       (when (= st +sc-ok+)
-        (case cns
-          (0 (if (= active 1) (build-identify-namespace o) (buf-zero o 4096)))
-          (1 (build-identify-controller o))
-          (2 (buf-zero o 4096) (when (and (= active 1) (= ns 0)) (put32 o 0 1)))
-          (t (build-descriptors o)))
+        (identify-page o ns cns)
         (reply o 4096)))
     st))
