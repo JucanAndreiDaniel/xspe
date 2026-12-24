@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Toaplan 1 68000 24-bit memory map, video/sound/JAMMA wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 memory map:
 ;;;;   000000h-07FFFFh  512 KiB Program ROM
@@ -25,72 +24,19 @@
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
-(defun tp1-prom-read8 (off)
-  (declare (type u32 off))
-  (if (> *prom-size* 0)
-      (mem-read 8 (+ +prom+ (mod off *prom-size*)))
-      0))
-
-(defun tp1-read8 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr #x080000) (tp1-prom-read8 addr))
-      ((and (>= addr #x080000) (< addr #x090000)) (mem-read 8 (+ +ram+ (- addr #x080000))))
-      ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-read 8 (+ +palram+ (- addr #x0C0000))))
-      ((and (>= addr #x100000) (< addr #x110000)) (mem-read 8 (+ +tmap+ (- addr #x100000))))
-      ((and (>= addr #x140000) (< addr #x140800)) (mem-read 8 (+ +sprram+ (- addr #x140000))))
-      ((and (>= addr #x180000) (< addr #x181000))
-       (if (= (logand addr 1) 0)
-           #xFF
-           (progn (z80-catch-up) (mem-read 8 (+ +shram+ (ash (- addr #x180000) -1))))))
-      ((and (>= addr #x1C0000) (< addr #x1C0020))
-       (let ((w (aref *vid-regs* (ash (logand addr #x1F) -1))))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      (t #xFF))))
-
-(defun tp1-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (logior (ash (tp1-read8 addr) 8) (tp1-read8 (+ addr 1)))))
-
-(defun tp1-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (>= addr #x080000) (< addr #x090000))
-       (let ((off (- addr #x080000)))
-         (declare (type u32 off))
-         (mem-write 8 (+ +ram+ off) v)
-         (code-line-check addr)))
-      ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-write 8 (+ +palram+ (- addr #x0C0000)) v))
-      ((and (>= addr #x100000) (< addr #x110000)) (mem-write 8 (+ +tmap+ (- addr #x100000)) v))
-      ((and (>= addr #x140000) (< addr #x140800)) (mem-write 8 (+ +sprram+ (- addr #x140000)) v))
-      ((and (>= addr #x180000) (< addr #x181000))
-       (when (= (logand addr 1) 1)
-         (z80-catch-up)
-         (mem-write 8 (+ +shram+ (ash (- addr #x180000) -1)) v)))
-      ((= addr #x1D0001) (when (= v 0) (tp1-sound-reset)))        ; only a 0 resets ([MAME-ARCADE] toaplan1.cpp:957-961)
-      ((and (>= addr #x1C0000) (< addr #x1C0020))
-       (let* ((idx (ash (logand addr #x1F) -1))
-              (cur (aref *vid-regs* idx)))
-         (setf (aref *vid-regs* idx)
-               (if (= (logand addr 1) 0)
-                   (logior (ash (the u16 v) 8) (logand cur #xFF))
-                   (logior (logand cur #xFF00) v)))))
-      (t nil)))
-  nil)
-
-(defun tp1-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (tp1-write8 addr (ash v -8))
-    (tp1-write8 (+ addr 1) (logand v #xFF)))
-  nil)
+;; the scroll registers are words, their high byte at the even address.  A word drops A0 and is its two bytes, the even
+;; one first.  The Z80 catches up with the 68000 before an access to the RAM that they share
+(defbusmap tp1 (:bits 24 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF)
+  (prom    #x000000 #x80000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
+  (no-prom #x000000 #x80000 :read 0)
+  (ram     #x080000 #x10000 :ram +ram+ :after-write (code-line-check a))
+  (palram  #x0C0000 #x00800 :ram +palram+)
+  (tmap    #x100000 #x10000 :ram +tmap+)
+  (sprram  #x140000 #x00800 :ram +sprram+)
+  (shram   #x180000 #x01000 :lane (1 2) :ram +shram+ :before (z80-catch-up))
+  (vid-hi  (:decode #xFFFFE1 #x1C0000) :value (ldb (byte 8 8) (aref *vid-regs* (ash off -1))))
+  (vid-lo  (:decode #xFFFFE1 #x1C0001) :value (ldb (byte 8 0) (aref *vid-regs* (ash off -1))))
+  (snd-rst #x1D0001 1 :write (tp1-sound-reset-write v)))
 
 (defun tp1-peek16 (a)
   (declare (type u32 a))

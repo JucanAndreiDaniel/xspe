@@ -54,40 +54,30 @@
   (ym3812-reset)
   nil)
 
+(defun tp1-sound-reset-write (v)
+  "the 68000's byte at 1D0001h: only a 0 resets ([MAME-ARCADE] toaplan1.cpp:957-961)"
+  (declare (type u8 v))
+  (when (= v 0) (tp1-sound-reset))
+  nil)
+
 (defun z80-srom-read (off)
   (declare (type u32 off))
   (if (> *srom-size* 0)
       (mem-read 8 (+ +srom+ (mod off *srom-size*)))
       #x76))
 
-;;; ---- Z80 Bus Callbacks (redefining src/isa/z80/bus.lisp) ---------------------------------------
+;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((< z #x8000) (z80-srom-read z))
-      ((and (>= z #x8000) (< z #x8800)) (mem-read 8 (+ +shram+ (- z #x8000))))
-      (t #xFF))))
+(defbusmap isa.z80::z80-bus (:bits 16 :sizes (8) :open #xFF)
+  (rom     #x0000 #x8000 :read (z80-srom-read off))
+  (shared  #x8000 #x0800 :ram +shram+))
 
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (when (and (>= z #x8000) (< z #x8800)) (mem-write 8 (+ +shram+ (- z #x8000)) v)))
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (case (logand port #xFF)
-    (#x00 *in-p1*) (#x10 *in-p2*) (#x20 *in-sys*) (#x40 *dsw-a*) (#x50 *dsw-b*) (#x70 *jumpers*)
-    (#x60 (ym3812-read-status))
-    (t #xFF)))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (case (logand port #xFF)
-    (#x60 (ym3812-write-addr v))
-    (#x61 (ym3812-write-data v) (setf (z80-irq *z80*) (ym3812-irq-p))))
-  nil)
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (p1      #x00 1 :value *in-p1* :access :ro)
+  (p2      #x10 1 :value *in-p2* :access :ro)
+  (sys     #x20 1 :value *in-sys* :access :ro)
+  (dsw-a   #x40 1 :value *dsw-a* :access :ro)
+  (dsw-b   #x50 1 :value *dsw-b* :access :ro)
+  (opl-adr #x60 1 :read (ym3812-read-status) :write (ym3812-write-addr v))
+  (opl-dat #x61 1 :write (ym3812-write-data v) :after-write (setf (z80-irq *z80*) (ym3812-irq-p)))
+  (jumpers #x70 1 :value *jumpers* :access :ro))
