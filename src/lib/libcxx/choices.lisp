@@ -12,3 +12,7 @@
 (libc-choose :cxx-vector-growth 2)
 ;; what bad_optional_access::what() answers ([optional.bad.access] leaves the text open)
 (libc-choose :cxx-bad-optional-text "bad optional access")
+;; monotonic_buffer_resource ([mem.res.monotonic.buffer]): the first buffer's size where none is given, and the
+;; factor of each next one (the draft asks only for a geometric growth)
+(libc-choose :cxx-monotonic-first 128)
+(libc-choose :cxx-monotonic-growth 2)

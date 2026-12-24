@@ -55,4 +55,6 @@
         (:needs :class "optional" (:clause "[any]" :header "optional" :arity 2))
         (:variable "v" :int (:clause "[any]" :colour t) 0))))))
 
-(dolist (e (cxx-check (append *cxx-headers* *planted*))) (format t "~A~%" e))
+;; the planted header takes the name <any>, so the library's own <any> stands aside
+(dolist (e (cxx-check (append (remove "any" *cxx-headers* :key #'first :test #'string=) *planted*)))
+  (format t "~A~%" e))
