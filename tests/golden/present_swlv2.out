@@ -1,0 +1,16 @@
+OK color-words-const
+OK color-array-len
+OK depth-words-const
+OK depth-array-len
+OK stencil-array-len
+OK max-vert-const
+OK vert-array-len
+OK max-tri-const
+OK tri-array-len
+OK vp-idx-len
+OK vp-vremap-len
+OK machine-color-fits
+OK machine-depth-fits
+OK desktop-color-refused
+swlv2: 0 fail
+[exit 0]

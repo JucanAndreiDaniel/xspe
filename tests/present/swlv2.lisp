@@ -1,0 +1,30 @@
+;;;; swlv2.lisp - verify software rasterizer target and vertex pools follow machine picture size on LV2.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(let ((bad 0))
+  (flet ((chk (name got want)
+           (if (eql got want)
+               (format t "OK ~A~%" name)
+               (progn (incf bad) (format t "FAIL ~A: got ~S want ~S~%" name got want)))))
+    (chk "color-words-const" +sw-color-words+ 1228800)
+    (chk "color-array-len" (length *sw-color*) 1228800)
+    (chk "depth-words-const" +sw-depth-words+ 307200)
+    (chk "depth-array-len" (length *sw-depth*) 307200)
+    (chk "stencil-array-len" (length *sw-stencil*) 307200)
+    (chk "max-vert-const" +sw-max-vert+ 4096)
+    (chk "vert-array-len" (length *sw-vert*) 278528)
+    (chk "max-tri-const" +sw-max-tri+ 4096)
+    (chk "tri-array-len" (length *sw-ta*) 4096)
+    (chk "vp-idx-len" (length *sw-vp-idx-buf*) 16384)
+    (chk "vp-vremap-len" (length *sw-vp-vuniq*) 4096)
+    ;; Machine-sized 640x480 colour and depth surfaces fit; a 2048x2048 desktop target is refused
+    (let ((cs (sw-surface #x100000 640 480 1 0))
+          (ds (sw-surface #x200000 640 480 2 1))
+          (big (sw-surface #x300000 2048 2048 1 0)))
+      (chk "machine-color-fits" (< cs +sw-surfaces+) t)
+      (chk "machine-depth-fits" (< ds +sw-surfaces+) t)
+      (chk "desktop-color-refused" (= big +sw-surfaces+) t)))
+  (format t "swlv2: ~D fail~%" bad)
+  (when (> bad 0) (error "present_swlv2 failed")))

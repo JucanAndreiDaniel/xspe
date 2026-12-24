@@ -59,12 +59,38 @@
 (in-package :present)
 
 (defconstant +sw-tile+ 32 "a tile's side, pixels")
-(defconstant +sw-max-vert+ 65536)
-(defconstant +sw-max-tri+ 65536)
 (defconstant +sw-vrec+ 68 "a vertex record: the clip position, 16 varyings")
-(defconstant +sw-color-words+ 67108864 "the colour surfaces' memory: floats, 4 a pixel")
-(defconstant +sw-depth-words+ 8388608 "the depth surfaces' memory: a word a pixel")
 (defconstant +sw-surfaces+ 64)
+
+;; On LV2 (213 MiB program memory budget, #4709) size the software rasterizer's surface, vertex and triangle pools
+;; to what the machine's pictures need (:picture-pixels in build.lisp): one colour target when the RSX takes draws
+;; (CPU fallback only) and two when the software rasterizer draws all frames, one depth/stencil target, and 4096
+;; vertices/triangles per draw. Other hosts keep the full desktop pools.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sw-build-prop (key default)
+    (let ((m (core:find-model 'core::build nil)))
+      (if m (getf m key default) default)))
+  (defun sw-lv2-p ()
+    (eq (sw-build-prop :platform :unix) :lv2))
+  (defun sw-lv2-rsx-p ()
+    (and (sw-lv2-p) (member :gpu-rsx (sw-build-prop :features nil))))
+  (defun sw-color-words-cap ()
+    (if (sw-lv2-p) (* (sw-build-prop :picture-pixels 307200) (if (sw-lv2-rsx-p) 4 8)) 67108864))
+  (defun sw-depth-words-cap ()
+    (if (sw-lv2-p) (sw-build-prop :picture-pixels 307200) 8388608))
+  (defun sw-max-vert-cap () (if (sw-lv2-p) 4096 65536))
+  (defun sw-max-tri-cap () (if (sw-lv2-p) 4096 65536))
+  (defun sw-vp-max-idx-cap () (if (sw-lv2-p) 16384 262144))
+  (defun sw-vp-vremap-cap () (if (sw-lv2-p) 4096 65536))
+  (defun sw-vp-max-vuniq-cap () (if (sw-lv2-p) 3072 49152)))
+
+(defmacro define-sw-pool-constants ()
+  `(progn
+     (defconstant +sw-max-vert+ ,(sw-max-vert-cap))
+     (defconstant +sw-max-tri+ ,(sw-max-tri-cap))
+     (defconstant +sw-color-words+ ,(sw-color-words-cap) "the colour surfaces' memory: floats, 4 a pixel")
+     (defconstant +sw-depth-words+ ,(sw-depth-words-cap) "the depth surfaces' memory: a word a pixel")))
+(define-sw-pool-constants)
 
 ;;; ---- the formats a target holds --------------------------------------------------------------------
 ;;; Channel c (r g b a) of a colour format: its field's bits and kind, or the constant the format says
@@ -144,13 +170,17 @@
   (*sw-sf-pitch* u32)                                   ; the guest's bytes from row to row (0: packed)
   (*sw-sf-stamp* u32))                                  ; LRU use counter
 
-(declaim (type (simple-array single-float (67108864)) *sw-color*)
-         (type (simple-array u32 (8388608)) *sw-depth*)
-         (type (simple-array u8 (8388608)) *sw-stencil*)
-         (type u32 *sw-color-next* *sw-depth-next* *sw-sf-turn* *sw-sf-tick*))
-(defvar *sw-color* (make-array 67108864 :element-type 'single-float :initial-element 0.0))
-(defvar *sw-depth* (make-array 8388608 :element-type 'u32 :initial-element 0))
-(defvar *sw-stencil* (make-array 8388608 :element-type 'u8 :initial-element 0))
+(defmacro define-sw-surface-pools ()
+  (let ((cw (sw-color-words-cap)) (dw (sw-depth-words-cap)))
+    `(progn
+       (declaim (type (simple-array single-float (,cw)) *sw-color*)
+                (type (simple-array u32 (,dw)) *sw-depth*)
+                (type (simple-array u8 (,dw)) *sw-stencil*)
+                (type u32 *sw-color-next* *sw-depth-next* *sw-sf-turn* *sw-sf-tick*))
+       (defvar *sw-color* (make-array ,cw :element-type 'single-float :initial-element 0.0))
+       (defvar *sw-depth* (make-array ,dw :element-type 'u32 :initial-element 0))
+       (defvar *sw-stencil* (make-array ,dw :element-type 'u8 :initial-element 0)))))
+(define-sw-surface-pools)
 (defparameter *sw-color-next* 0)
 (defparameter *sw-depth-next* 0)
 (defparameter *sw-sf-turn* 0)
@@ -335,46 +365,52 @@
 
 ;;; ---- vertices and triangles -------------------------------------------------------------------------
 
-(declaim (type (simple-array single-float (4456448)) *sw-vert*)    ; 65536 records of 68
-         (type u32 *sw-nvert* *sw-ntri*))
-(defvar *sw-vert* (make-array 4456448 :element-type 'single-float :initial-element 0.0))
-(defparameter *sw-nvert* 0)
-(defparameter *sw-ntri* 0)
-
-;; shared indexed vertex deduplication & primitive-restart topology assembly for GPU-VP raw backends
-(defconstant +sw-vp-max-idx+ 262144 "maximum 32-bit list indices per prepared GPU-VP draw")
-(defconstant +sw-vp-vremap-size+ 65536 "O(1) open-addressed vertex deduplication table size (power of 2)")
-(defconstant +sw-vp-max-vuniq+ 49152 "maximum unique vertices compacted per indexed GPU-VP draw")
-
-(declaim (type u32 *sw-vp-vremap-cur* *sw-vp-nverts* *sw-vp-nidx* *sw-vp-dedup-saved*)
-         (type u8 *sw-vp-indexed*)
-         (type (simple-array (unsigned-byte 32) (262144)) *sw-vp-idx-buf* *sw-vp-raw-idx*)
-         (type (simple-array u32 (65536)) *sw-vp-vuniq* *sw-vp-vremap-gen* *sw-vp-vremap-key* *sw-vp-vremap-id*))
-(defparameter *sw-vp-vremap-cur* 0)
-(defparameter *sw-vp-nverts* 0)
-(defparameter *sw-vp-nidx* 0)
-(defparameter *sw-vp-indexed* 0)
-(defparameter *sw-vp-dedup-saved* 0 "redundant vertex shadings eliminated by shared indexed deduplication")
-(defvar *sw-vp-idx-buf* (make-array +sw-vp-max-idx+ :element-type '(unsigned-byte 32) :initial-element 0)
-  "32-bit list index buffer prepared for GPU-VP indexed draws across all raw backends")
-(defvar *sw-vp-raw-idx* (make-array +sw-vp-max-idx+ :element-type '(unsigned-byte 32) :initial-element 0)
-  "scratch remapped indices (or #xFFFFFFFF for primitive restart sentinels)")
-(defvar *sw-vp-vuniq* (make-array +sw-vp-vremap-size+ :element-type 'u32 :initial-element 0)
-  "deduplicated guest vertex numbers for indexed GPU-VP draws")
-(defvar *sw-vp-vremap-gen* (make-array +sw-vp-vremap-size+ :element-type 'u32 :initial-element 0))
-(defvar *sw-vp-vremap-key* (make-array +sw-vp-vremap-size+ :element-type 'u32 :initial-element 0))
-(defvar *sw-vp-vremap-id* (make-array +sw-vp-vremap-size+ :element-type 'u32 :initial-element 0))
+(defmacro define-sw-vert-pools ()
+  (let ((vw (* (sw-max-vert-cap) +sw-vrec+))
+        (midx (sw-vp-max-idx-cap))
+        (vrm (sw-vp-vremap-cap))
+        (vun (sw-vp-max-vuniq-cap)))
+    `(progn
+       (declaim (type (simple-array single-float (,vw)) *sw-vert*)
+                (type u32 *sw-nvert* *sw-ntri*))
+       (defvar *sw-vert* (make-array ,vw :element-type 'single-float :initial-element 0.0))
+       (defparameter *sw-nvert* 0)
+       (defparameter *sw-ntri* 0)
+       ;; shared indexed vertex deduplication & primitive-restart topology assembly for GPU-VP raw backends
+       (defconstant +sw-vp-max-idx+ ,midx "maximum 32-bit list indices per prepared GPU-VP draw")
+       (defconstant +sw-vp-vremap-size+ ,vrm "O(1) open-addressed vertex deduplication table size (power of 2)")
+       (defconstant +sw-vp-max-vuniq+ ,vun "maximum unique vertices compacted per indexed GPU-VP draw")
+       (declaim (type u32 *sw-vp-vremap-cur* *sw-vp-nverts* *sw-vp-nidx* *sw-vp-dedup-saved*)
+                (type u8 *sw-vp-indexed*)
+                (type (simple-array (unsigned-byte 32) (,midx)) *sw-vp-idx-buf* *sw-vp-raw-idx*)
+                (type (simple-array u32 (,vrm)) *sw-vp-vuniq* *sw-vp-vremap-gen* *sw-vp-vremap-key* *sw-vp-vremap-id*))
+       (defparameter *sw-vp-vremap-cur* 0)
+       (defparameter *sw-vp-nverts* 0)
+       (defparameter *sw-vp-nidx* 0)
+       (defparameter *sw-vp-indexed* 0)
+       (defparameter *sw-vp-dedup-saved* 0 "redundant vertex shadings eliminated by shared indexed deduplication")
+       (defvar *sw-vp-idx-buf* (make-array ,midx :element-type '(unsigned-byte 32) :initial-element 0)
+         "32-bit list index buffer prepared for GPU-VP indexed draws across all raw backends")
+       (defvar *sw-vp-raw-idx* (make-array ,midx :element-type '(unsigned-byte 32) :initial-element 0)
+         "scratch remapped indices (or #xFFFFFFFF for primitive restart sentinels)")
+       (defvar *sw-vp-vuniq* (make-array ,vrm :element-type 'u32 :initial-element 0)
+         "deduplicated guest vertex numbers for indexed GPU-VP draws")
+       (defvar *sw-vp-vremap-gen* (make-array ,vrm :element-type 'u32 :initial-element 0))
+       (defvar *sw-vp-vremap-key* (make-array ,vrm :element-type 'u32 :initial-element 0))
+       (defvar *sw-vp-vremap-id* (make-array ,vrm :element-type 'u32 :initial-element 0)))))
+(define-sw-vert-pools)
 
 (defmacro sw-v (r k) `(aref *sw-vert* (+ (* +sw-vrec+ ,r) ,k)))
 
 ;; a triangle: its vertex records (a b c, ordered so that the edge functions are positive inside) and the
 ;; provoking one, fixed-point window x y (1/256 pixel), the bounding box, z and 1/w at each vertex, facing
 (defmacro define-sw-tri-arrays (&rest specs)
-  `(progn
-     ,@(loop for (name type) in specs
-             nconc `((declaim (type (simple-array ,type (65536)) ,name))
-                     (defvar ,name (make-array 65536 :element-type ',type
-                                                     :initial-element ,(if (eq type 'single-float) 0.0 0)))))))
+  (let ((nt (sw-max-tri-cap)))
+    `(progn
+       ,@(loop for (name type) in specs
+               nconc `((declaim (type (simple-array ,type (,nt)) ,name))
+                       (defvar ,name (make-array ,nt :element-type ',type
+                                                     :initial-element ,(if (eq type 'single-float) 0.0 0))))))))
 
 (define-sw-tri-arrays
   (*sw-ta* u32) (*sw-tb* u32) (*sw-tc* u32) (*sw-tp* u32)

@@ -38,6 +38,7 @@ set(XSPE_MACHINE_ABI aapcs32)
 set(XSPE_MACHINE_MEM_WINDOW 268435456)
 set(XSPE_MACHINE_MEM_PARTS 0x00000000+1 0x02000000+1 0x03000000+1 0x05000000+1 0x06000000+1 0x07000000+1
     0x08000000+32 0x0E000000+1 0x0F000000+2)
+set(XSPE_MACHINE_PICTURE_PIXELS 38400)
 # the binary only: the screen through the presenter, the entry
 # the area the GBA shares with the DS (src/sys/gbads), before the machine's own files, with the GBA's
 # parameters of it; its run interface's functions after the machine's entry. The Game Boy's four sound
