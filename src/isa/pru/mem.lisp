@@ -88,7 +88,27 @@
 (defpru mvix "001 0110 rdmode:2 rs1mode:2 --- len:2 rs1sel:3 rs1:5 rdsel:3 rd:5"
   (:asm "mvix" rd rdsel rdmode rs1 rs1sel rs1mode len)
   (:doc "Move register-indirect byte/word/dword (MVIB/MVIW/MVID) with pre-dec / post-inc")
-  (pru-mvi cpu len rdmode rs1mode rd rdsel rs1 rs1sel))
+  ;; MVIB (len=0), MVIW (len=1), MVID (len=2 and 3)
+  (let* ((nbytes (if (= len 0) 1 (if (= len 1) 2 4)))
+         (sval (pru-read-slice cpu rs1 rs1sel))
+         (dval (pru-read-slice cpu rd rdsel))
+         (sidx (if (= rs1mode 0) (* (logand rs1 31) 4)
+                   (if (= rs1mode 3) (wrap 32 (- sval nbytes)) sval)))
+         (didx (if (= rdmode 0) (* (logand rd 31) 4)
+                   (if (= rdmode 3) (wrap 32 (- dval nbytes)) dval))))
+    (declare (type (unsigned-byte 32) nbytes sval dval sidx didx))
+    (when (= rs1mode 3)
+      (pru-write-slice cpu rs1 rs1sel sidx))
+    (when (= rdmode 3)
+      (pru-write-slice cpu rd rdsel didx))
+    (dotimes (i 4)                      ; NBYTES of them
+      (when (< i nbytes)
+        (pru-reg-byte-set cpu (wrap 32 (+ didx i)) (pru-reg-byte-get cpu (wrap 32 (+ sidx i))))))
+    (when (= rs1mode 2)
+      (pru-write-slice cpu rs1 rs1sel (wrap 32 (+ sval nbytes))))
+    (when (= rdmode 2)
+      (pru-write-slice cpu rd rdsel (wrap 32 (+ dval nbytes))))
+    0))
 
 (defpru xfr "001 0111 xop:2 wba:8 - xlen:7 rdb:2 rd:5"
   (:asm "xfr" xop wba rd rdb xlen)
