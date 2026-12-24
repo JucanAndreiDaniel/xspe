@@ -23,9 +23,9 @@
   ("android/os/" "Bundle" "CancellationSignal" "Handler" "Parcel" "Parcelable$Creator")
   ("android/util/" "Pair")
   ("java/io/" "Closeable" "File")
-  ("java/lang/" "CharSequence" "Double" "Float" "IllegalArgumentException" "IllegalStateException" "Integer"
-    "Iterable" "Long" "Math" "Number" "NumberFormatException" "Object" "Runnable" "RuntimeException" "Short"
-    "String" "StringBuilder" "System" "Throwable")
+  ("java/lang/" "Boolean" "CharSequence" "Double" "Float" "IllegalArgumentException" "IllegalStateException"
+    "Integer" "Iterable" "Long" "Math" "Number" "NumberFormatException" "Object" "Runnable" "RuntimeException"
+    "Short" "String" "StringBuilder" "System" "Throwable")
   ("java/nio/charset/" "Charset" "StandardCharsets")
   ("java/util/" "ArrayList" "Arrays" "Collection" "List" "Locale" "Set")
   ("java/util/concurrent/locks/" "ReentrantLock")
@@ -1281,9 +1281,12 @@
                               (if (java-instance n "~Number;" a)
                                 (dex-invoke-static "~SQLite;" "bindLong" "(JIJ)V" s (dex-add-int i 1)
                                   (dex-invoke-virtual n "~Number;" "longValue" "()J"))
-                                (if (java-instance b-2 "Ljava/lang/Boolean;" a)
+                                (if (java-instance b-2 "~Boolean;" a)
                                   (dex-invoke-static "~SQLite;" "bindLong" "(JIJ)V" s (dex-add-int i 1)
-                                    (dex-int-to-long (if (dex-if-nez b-2) 1 0)))
+                                    (dex-int-to-long (if (dex-if-nez (dex-invoke-virtual b-2 "~Boolean;"
+                                                                       "booleanValue" "()Z"))
+                                                       1
+                                                       0)))
                                   (dex-invoke-static "~SQLite;" "bindString" "(JI~String;)V" s
                                     (dex-add-int i 1) (dex-invoke-virtual a "~Object;" "toString" "()~String;")))))))))))
                 (java-return (dex-invoke-interface use "~SQLiteDatabase$Use;" "on" "(J)~Object;" s)))

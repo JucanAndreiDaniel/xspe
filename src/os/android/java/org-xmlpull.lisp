@@ -117,7 +117,9 @@
   (:method "getFeature" "(~String;)Z" (name) (:public)
     (let ((value (dex-check-cast "~Boolean;"
                    (dex-invoke-interface (java-field "features") "~Map;" "get" "(~Object;)~Object;" name))))
-      (java-return (b2i (and (dex-if-nez value) (dex-if-nez value))))))
+      (java-return (b2i (and
+                          (dex-if-nez value)
+                          (dex-if-nez (dex-invoke-virtual value "~Boolean;" "booleanValue" "()Z")))))))
   (:method "setNamespaceAware" "(Z)V" (awareness) (:public)
     (dex-check-cast "~Boolean;"
       (dex-invoke-interface (java-field "features") "~Map;" "put" "(~Object;~Object;)~Object;"
@@ -142,8 +144,10 @@
       (java-for-each (e "~Set;" (dex-invoke-interface (java-field "features") "~Map;" "entrySet" "()~Set;")
                        :as "~Map$Entry;")
         (when (and
-                (dex-if-nez (dex-check-cast "~Boolean;"
-                              (dex-invoke-interface e "~Map$Entry;" "getValue" "()~Object;")))
+                (dex-if-nez (dex-invoke-virtual
+                              (dex-check-cast "~Boolean;"
+                                (dex-invoke-interface e "~Map$Entry;" "getValue" "()~Object;")) "~Boolean;"
+                              "booleanValue" "()Z"))
                 (not (dex-if-nez (dex-invoke-virtual
                                    (dex-check-cast "~String;"
                                      (dex-invoke-interface e "~Map$Entry;" "getKey" "()~Object;")) "~String;"

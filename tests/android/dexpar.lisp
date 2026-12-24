@@ -256,6 +256,25 @@ class Boxes {
     "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Byte;\" \"valueOf\" \"(B)Ljava/lang/Byte;\" (if (dex-if-nez z) b k))))"
     "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" (if (dex-if-nez z) b k))))"))
 
+;; a Boolean that is a condition is unboxed, for Boolean.FALSE is an object [JLS21] 5.1.8
+(defparameter *truths*
+  "package t;
+class Truths {
+    Boolean own;
+    int name(Boolean a) { if (a) return 1; return 0; }
+    int not(Boolean a) { return !a ? 1 : 0; }
+    boolean both(Object[] o) { return (Boolean) o[0] && own; }
+    int call(String s) { while (Boolean.valueOf(s)) s = null; return 0; }
+    boolean set(Boolean a) { return (own = a) || a != null; }
+}
+")
+(defparameter *truths-say*
+  '("(when (dex-if-nez (dex-invoke-virtual a \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\")) (java-return 1)) (java-return 0)"
+    "(java-return (if (not (dex-if-nez (dex-invoke-virtual a \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\"))) 1 0))"
+    "(java-return (b2i (and (dex-if-nez (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Boolean;\" (dex-aget-object o 0)) \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\")) (dex-if-nez (dex-invoke-virtual (java-field \"own\" \"Ljava/lang/Boolean;\") \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\")))))"
+    "(java-loop ((dex-if-nez (dex-invoke-virtual (dex-invoke-static \"Ljava/lang/Boolean;\" \"valueOf\" \"(Ljava/lang/String;)Ljava/lang/Boolean;\" s) \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\")))"
+    "(java-return (b2i (or (dex-if-nez (dex-invoke-virtual (let ((%value-1 a)) (java-set-field \"own\" \"Ljava/lang/Boolean;\" %value-1) %value-1) \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\")) (dex-if-nez a))))"))
+
 ;; a reference that is no box, cast to a primitive type, is cast to its box and unboxed [JLS21] 5.5; each value of a
 ;; switch expression is made its type (15.28.1)
 (defparameter *made*
@@ -679,6 +698,7 @@ class " n " { class In { In(int i) { } } java.util.function.Function<Integer, Ob
 (fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
+(fix-test "truths" (list (cons "t/Truths.java" *truths*)) *truths-say*)
 (fix-test "made" (list (cons "d/Made.java" *made*)) *made-say*)
 (fix-test "order" (list (cons "o/Order.java" *order*)) *order-say*)
 (fix-test "cases" (list (cons "k/Cases.java" *cases*)) *cases-say*)

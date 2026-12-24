@@ -856,7 +856,9 @@
                                     (or
                                       (dex-if-nez (dex-invoke-virtual u "~String;" "equals" "(~Object;)Z" r))
                                       (and
-                                        (dex-if-nez (dex-check-cast "~Boolean;" (dex-aget-object o 1)))
+                                        (dex-if-nez (dex-invoke-virtual
+                                                      (dex-check-cast "~Boolean;" (dex-aget-object o 1))
+                                                      "~Boolean;" "booleanValue" "()Z"))
                                         (dex-if-nez (dex-invoke-virtual u "~String;" "startsWith"
                                                       "(~String;)Z" (if (dex-if-nez (dex-invoke-virtual r
                                                                                       "~String;" "endsWith"
@@ -1056,9 +1058,10 @@
           (java-return (if (java-instance s "~CharSequence;" v)
                          (dex-invoke-static "~Boolean;" "valueOf" "(Z)~Boolean;"
                            (b2i (or
-                                  (dex-if-nez (dex-invoke-static "~Boolean;" "valueOf" "(~String;)~Boolean;"
-                                                (dex-invoke-interface s "~CharSequence;" "toString"
-                                                  "()~String;")))
+                                  (dex-if-nez (dex-invoke-virtual
+                                                (dex-invoke-static "~Boolean;" "valueOf" "(~String;)~Boolean;"
+                                                  (dex-invoke-interface s "~CharSequence;" "toString"
+                                                    "()~String;")) "~Boolean;" "booleanValue" "()Z"))
                                   (dex-if-nez (dex-invoke-virtual (dex-const-string "1") "~String;" "equals"
                                                 "(~Object;)Z" (dex-invoke-interface s "~CharSequence;"
                                                                 "toString" "()~String;"))))))

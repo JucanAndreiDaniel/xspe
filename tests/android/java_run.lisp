@@ -36,4 +36,88 @@
                     (dex-invoke-static "Landroid/icu/text/PluralRules;" "holds" "(Ljava/lang/String;[D)Z" (car c)
                                        (coerce (mapcar #'dex-int-to-double '(21 21 2 0 10 0)) 'vector)))))
 
+;;; a Boolean that is a condition is unboxed [JLS21] 5.1.8: Boolean.FALSE is an object and still not true
+(defparameter *java-told* nil "what the methods of other classes were called with, the last first")
+(defun java-told (thunk) (setq *java-told* nil) (funcall thunk) (reverse *java-told*))
+(defun java-made (class &rest fields) (list* :object class fields))
+(defun java-boolean (z) (list :box "Ljava/lang/Boolean;" z))
+
+(defjdk "Lsnx/android/db/SQLite;" "prepare" "(JLjava/lang/String;)J" (:static db sql) 7)
+(defjdk "Lsnx/android/db/SQLite;" "bindLong" "(JIJ)V" (:static s i x) (push (list i x) *java-told*))
+(defjdk "Lsnx/android/db/SQLite;" "finalizeStatement" "(J)V" (:static s) s)
+(defjdk "Landroid/database/sqlite/SQLiteDatabase$Use;" "on" "(J)Ljava/lang/Object;" (this s) 0)
+(java-check-run "a bound FALSE and TRUE" '((1 0) (2 1))
+                (lambda ()
+                  (java-told (lambda ()
+                               (dex-invoke-virtual
+                                (java-made "Landroid/database/sqlite/SQLiteDatabase;" (cons "handle" 1))
+                                "Landroid/database/sqlite/SQLiteDatabase;" "withStatement"
+                                "(Ljava/lang/String;[Ljava/lang/Object;Landroid/database/sqlite/SQLiteDatabase$Use;)Ljava/lang/Object;"
+                                "insert" (vector (java-boolean 0) (java-boolean 1))
+                                (java-made "Landroid/database/sqlite/SQLiteDatabase$Use;"))))))
+
+(dolist (c '(("false" 0) ("0" 0) ("true" 1) ("1" 1)))
+  (java-check-run (format nil "getAsBoolean of ~S" (car c)) (java-boolean (cadr c))
+                  (lambda ()
+                    (let ((v (dex-new-instance "Landroid/content/ContentValues;"))
+                          (map (dex-new-instance "Ljava/util/HashMap;")))
+                      (dex-invoke-direct map "Ljava/util/HashMap;" "<init>" "()V")
+                      (dex-invoke-virtual map "Ljava/util/HashMap;" "put"
+                                          "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" "k" (car c))
+                      (dex-iput v nil "values" nil map)
+                      (dex-invoke-virtual v "Landroid/content/ContentValues;" "getAsBoolean"
+                                          "(Ljava/lang/String;)Ljava/lang/Boolean;" "k")))))
+
+;; an observer registered without the descendants of its address hears nothing of them
+(defjdk "Landroid/net/Uri;" "toString" "()Ljava/lang/String;" (this) this)
+(defjdk "Landroid/database/ContentObserver;" "dispatchChange" "(ZLandroid/net/Uri;)V" (this self uri)
+  (push (list (dex-iget this nil "name" nil) uri) *java-told*))
+(java-check-run "the observers of an address below theirs" '(("with" "content://a/b"))
+                (lambda ()
+                  (let ((r (java-made "Landroid/content/ContentResolver;")) (class "Landroid/content/ContentResolver;")
+                        (all (dex-new-instance "Ljava/util/ArrayList;")))
+                    (dex-invoke-direct all "Ljava/util/ArrayList;" "<init>" "()V")
+                    (push (cons (list class "observers") all) *java-statics*)
+                    (dolist (o '(("without" 0) ("with" 1)))
+                      (dex-invoke-virtual r class "registerContentObserver"
+                                          "(Landroid/net/Uri;ZLandroid/database/ContentObserver;)V" "content://a"
+                                          (cadr o) (java-made "Landroid/database/ContentObserver;" (cons "name" (car o)))))
+                    (java-told (lambda ()
+                                 (dex-invoke-virtual r class "notifyChange"
+                                                     "(Landroid/net/Uri;Landroid/database/ContentObserver;I)V"
+                                                     "content://a/b" 0 0))))))
+
+(dolist (c '((0 "no") (1 "yes")))
+  (java-check-run (format nil "a document that says standalone ~D" (car c))
+                  (concatenate 'string "<?xml version='1.0' encoding='UTF-8' standalone='" (cadr c) "' ?>")
+                  (lambda ()
+                    (let ((out (java-made "Ljava/io/Writer;" (cons "all" ""))))
+                      (dex-invoke-virtual (java-made "Landroid/util/Xml$TextSerializer;" (cons "out" out))
+                                          "Landroid/util/Xml$TextSerializer;" "startDocument"
+                                          "(Ljava/lang/String;Ljava/lang/Boolean;)V" 0 (java-boolean (car c)))
+                      (java-all out)))))
+
+(let ((class "Lorg/xmlpull/v1/XmlPullParserFactory;") (factory nil))
+  (defjdk "Landroid/util/Xml;" "newPullParser" "()Lorg/xmlpull/v1/XmlPullParser;" (:static)
+    (java-made "Lorg/xmlpull/v1/XmlPullParser;"))
+  (defjdk "Lorg/xmlpull/v1/XmlPullParser;" "setFeature" "(Ljava/lang/String;Z)V" (this name z)
+    (push (list name z) *java-told*))
+  (flet ((feature (name z)
+           (dex-invoke-virtual factory class "setFeature" "(Ljava/lang/String;Z)V" name z)))
+    (java-check-run "a feature that is set, one that is not, one unknown" '(1 0 0)
+                    (lambda ()
+                      (setq factory (dex-new-instance class))
+                      (dex-invoke-direct factory class "<init>" "()V")
+                      (feature "on" 1)
+                      (feature "off" 0)
+                      (mapcar (lambda (name)
+                                (dex-invoke-virtual factory class "getFeature" "(Ljava/lang/String;)Z" name))
+                              '("on" "off" "none"))))
+    (java-check-run "the features of a new parser"
+                    '(("http://xmlpull.org/v1/doc/features.html#process-namespaces" 0) ("on" 1))
+                    (lambda ()
+                      (java-told (lambda ()
+                                   (dex-invoke-virtual factory class "newPullParser"
+                                                       "()Lorg/xmlpull/v1/XmlPullParser;")))))))
+
 (format t "android_java_run: ~D runs, ~D failures~%" *java-run-count* *java-run-fail*)

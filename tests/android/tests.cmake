@@ -41,8 +41,11 @@ set(xspe_android_java_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB}
 xspe_eval_test(android_java_short ${xspe_android_java_lisp} ${CMAKE_CURRENT_LIST_DIR}/java_short.lisp)
 # methods of those classes run, what they give against [JLS21]
 xspe_eval_test(android_java_run ${xspe_android_java_lisp} ${CMAKE_CURRENT_LIST_DIR}/java_dex.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/android/java/android-content.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/android/java/android-database.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/android/java/android-icu.lisp
     ${PROJECT_SOURCE_DIR}/src/os/android/java/android-util.lisp
-    ${PROJECT_SOURCE_DIR}/src/os/android/java/android-icu.lisp ${CMAKE_CURRENT_LIST_DIR}/java_run.lisp)
+    ${PROJECT_SOURCE_DIR}/src/os/android/java/org-xmlpull.lisp ${CMAKE_CURRENT_LIST_DIR}/java_run.lisp)
 set(xspe_dexpar)
 foreach(f package lex parse types enter jdk attr emit lower main forms)
     list(APPEND xspe_dexpar ${PROJECT_SOURCE_DIR}/tools/dexpar/${f}.lisp)

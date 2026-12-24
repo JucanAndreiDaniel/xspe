@@ -569,7 +569,7 @@ classes being looked at, which may make themselves"
   (and (eq (car x) :unary) (member (cadr x) '("++pre" "--pre" "++post" "--post") :test #'string=)))
 
 (defun cond-form (b e)
-  "a test: a Lisp predicate over DEX values"
+  "a test: a Lisp predicate over DEX values; a Boolean is unboxed [JLS21] 5.1.8"
   (let ((e (strip e)))
     (case (car e)
       (:binary (let ((op (cadr e)))
@@ -578,15 +578,15 @@ classes being looked at, which may make themselves"
                        ((string= op "||")
                         (let ((x (cond-form b (caddr e)))) (L "or" x (cond-form b (cadddr e)))))
                        ((member op '("<" ">" "<=" ">=" "==" "!=") :test #'string=) (compare b e))
-                       (t (L "dex-if-nez" (value b e nil))))))
+                       (t (L "dex-if-nez" (value b e :boolean))))))
       (:unary (if (string= (cadr e) "!")
                   (L "not" (cond-form b (caddr e)))
-                  (L "dex-if-nez" (value b e nil))))
+                  (L "dex-if-nez" (value b e :boolean))))
       (:lit (if (eq (cadr e) :boolean)
                 (if (caddr e) "t" "nil")
-                (L "dex-if-nez" (value b e nil))))
+                (L "dex-if-nez" (value b e :boolean))))
       (:instanceof (instance-of b e))
-      (t (L "dex-if-nez" (value b e nil))))))
+      (t (L "dex-if-nez" (value b e :boolean))))))
 
 (defun instance-of (b e)
   (destructuring-bind (x type binding) (cdr e)

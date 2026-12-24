@@ -2748,7 +2748,8 @@
         ("~String;" (if (dex-if-nez encoding) encoding (dex-const-string "UTF-8"))) "'"
         ("~String;" (if (dex-if-nez standalone)
                       (java-string " standalone='"
-                        ("~String;" (if (dex-if-nez standalone)
+                        ("~String;" (if (dex-if-nez (dex-invoke-virtual standalone "~Boolean;" "booleanValue"
+                                                      "()Z"))
                                       (dex-const-string "yes")
                                       (dex-const-string "no"))) "'")
                       (dex-const-string ""))) " ?>"))
