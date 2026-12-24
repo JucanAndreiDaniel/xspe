@@ -1,26 +1,23 @@
 ;;;; code.lisp - the lines of MEM1 the GameCube's recompiler holds code of (src/sys/gc/bus.lisp), on hand-made cases.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The recompiler's code read marks a line; a store to it through the bus, or a GX copy over it
-;;;; (src/isa/gx/copy.lisp, GX-COPIED), queues it once for CODE-DIRTY-NEXT, which gives each queued line's
-;;;; physical address, then FFFFFFFFh (none), or FFFFFFFEh (every block) when more were queued than it holds.
-;;;; Each value is checked by hand in the comment beside the case.
+;;;; The recompiler's fetch marks a line (CODE-MARK); a store to it through the bus, or a GX copy over it
+;;;; (src/isa/gx/copy.lisp, GX-COPIED), queues it once (*CODE-DIRTY*); when more are stored to than the queue holds,
+;;;; every block is to go (*CODE-OVERFLOW*). Each value is checked by hand in the comment beside the case.
 
 (in-package :sys.gc)
 
 (defun drain ()
-  "every address CODE-DIRTY-NEXT gives, through its first FFFFFFFFh"
-  (loop
-    (let ((a (code-dirty-next)))
-      (format t " ~8,'0X" a)
-      (when (= a +code-none+) (return))))
-  (terpri))
+  "the physical address of every line queued, then whether there were more; none are queued any more"
+  (dotimes (i *code-ndirty*) (format t " ~8,'0X" (ash (aref *code-dirty* i) 8)))
+  (format t "~A~%" (if (= *code-overflow* 1) " and more" ""))
+  (setq *code-ndirty* 0 *code-overflow* 0))
 
 (gc-reset)
 
-;; a code read at 80001000h marks line 10h; a store to 1004h queues it, a second store to it does not
-;; (unmarked by the first); a store to 2000h (no code read there) queues nothing: 00001000 FFFFFFFF
-(code-read #x80001000)
+;; code read at 1000h marks line 10h; a store to 1004h queues it, a second store to it does not
+;; (unmarked by the first); a store to 2000h (no code read there) queues nothing: 00001000
+(code-mark #x1000)
 (format t "line 10h after the code read: ~D~%" (aref *code-lines* #x10))
 (gc-write32 #x00001004 0)
 (gc-write32 #x00001008 0)
@@ -28,17 +25,19 @@
 (format t "stores:")
 (drain)
 
-;; the uncached mirror reads the same line: a code read at C0003000h, a halfword store at 30FEh: 00003000 FFFFFFFF
-(code-read #xC0003000)
+;; a halfword store to a line's last bytes, at 30FEh, and one before the line: 00003000
+(code-mark #x3000)
+(gc-write16 #x00002FFE 0)
 (gc-write16 #x000030FE 0)
-(format t "mirror:")
+(format t "its ends:")
 (drain)
 
-;; more lines stored to than the queue holds (64): every block, then none: FFFFFFFE FFFFFFFF
-(dotimes (i 65) (code-read (+ #x80100000 (* i 256))))
-(dotimes (i 65) (gc-write32 (+ #x00100000 (* i 256)) 0))
-(format t "65 lines:")
-(drain)
+;; as many lines stored to as the queue holds (64), and one more, which is not in it: 64, 0, then 64, 1
+(dotimes (n 2)
+  (dotimes (i (+ 64 n)) (code-mark (+ #x00100000 (* i 256))))
+  (dotimes (i (+ 64 n)) (gc-write32 (+ #x00100000 (* i 256)) 0))
+  (format t "~D lines: ~D queued, more ~D~%" (+ 64 n) *code-ndirty* *code-overflow*)
+  (setq *code-ndirty* 0 *code-overflow* 0))
 
 ;; a copy's bytes from its destination (COPY-SPAN):
 ;; - RGB565 (16 bits), 8 x 8, rows of tiles 2 units apart: texel (7, 7) in tile (1, 1) at 32 * (1 * 2 + 1) +
@@ -53,10 +52,10 @@
         (isa.gx::copy-span *gx* #x4000 640 2 0 40) (isa.gx::copy-span *gx* #x4000 1 2 0 40))
 
 ;; a GX copy, RGB565 8 x 8 to 1FC0h (its 128 bytes through 203Fh), over lines 1Fh and 20h, code read in both
-;; and in 21h: 1Fh and 20h queued, 21h kept: 00001F00 00002000 FFFFFFFF, line 21h 1
-(code-read #x80001F00)
-(code-read #x80002000)
-(code-read #x80002100)
+;; and in 21h: 1Fh and 20h queued, 21h kept: 00001F00 00002000, line 21h 1
+(code-mark #x1F00)
+(code-mark #x2000)
+(code-mark #x2100)
 (let ((bp (isa.gx:fl-bp *gx*)))
   (setf (aref bp #x49) 0 (aref bp #x4A) (logior 7 (ash 7 10)) (aref bp #x4B) (ash #x1FC0 -5) (aref bp #x4D) 2
         (aref bp #x52) #x40))

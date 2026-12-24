@@ -47,9 +47,10 @@
 ;; run's own of them, state.lisp says. Version 1 puts ARAM at 02000000h and the locked cache at 03000000h; version 2 has the
 ;; addresses of the disc's reader with the memory they are of, and where the stage ended.
 ;; Version 3 has the Wii's other CPU, Starlet, in the lle kit (no other build has that package), and what it leaves Broadway;
-;; version 4 which flash it was made with; version 5 has no key of a disc, nor of the console's one-time memory.
+;; version 4 which flash it was made with; version 5 has no key of a disc, nor of the console's one-time memory; version 6
+;; no lines of code of a recompiler (DEFINE-CODE-WATCH).
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
-(defconstant gc-state-version 5)
+(defconstant gc-state-version 6)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -125,6 +126,10 @@
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " pc " (hex (wrap 32 (ppu-pc *cpu*)) 8)
        " msr " (hex (ppu-msr *cpu*) 8) " pi " (hex *pi-cause* 8) "/" (hex *pi-mask* 8)))
 
+(defmacro gc-rec-summary ()
+  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
+    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((virtual (virtual-usec)))
@@ -132,7 +137,7 @@
          ", unmapped accesses " (udec *gc-unmapped*) ", UART bytes " (udec *uart-bytes*))
     (say-run-times virtual real-us *frames* *insns*)
     (rec-say-summary)
-    (cpu-block-say)
+    (gc-rec-summary)
     (gc-say-other)
     ;; GX: what the transform of its vertices cost the host, a frame (the CPU's side: src/isa/gx/vtx.lisp)
     (let ((g *gx*))

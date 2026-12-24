@@ -1,8 +1,9 @@
 line 10h after the code read: 1
-stores: 00001000 FFFFFFFF
-mirror: 00003000 FFFFFFFF
-65 lines: FFFFFFFE FFFFFFFF
+stores: 00001000
+its ends: 00003000
+64 lines: 64 queued, more 0
+65 lines: 64 queued, more 1
 spans: 128 64 32 128 2560 0
-copy: 00001F00 00002000 FFFFFFFF
+copy: 00001F00 00002000
 line 21h after the copy: 1
 [exit 0]

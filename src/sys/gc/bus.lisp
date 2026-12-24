@@ -98,91 +98,26 @@
 (defmacro mem1-p (pa n) `(<= (+ ,pa ,(floor n 8)) +mem1-size+))
 (defmacro mem2-p (pa n)
   `(and (= +gc-wii+ 1) (>= ,pa +mem2-base+) (<= (+ ,pa ,(floor n 8)) (+ +mem2-base+ +mem2-size+))))
-;;; ---- code for the recompiler's blocks (src/rec/ppcx86.lisp, loop.lisp) ------------------------------------
+;;; ---- code for the recompiler's blocks (src/rec/gc.lisp) -----------------------------------------------------
 ;;; A block holds the Gekko's code where its fetch is translated as the IPL leaves the BATs, MEM1 at 80000000h
-;;; (cached) and C0000000h (uncached): an effective address whose physical one is its low 30 bits, in MEM1
-;;; (CODE-BLOCK-P), so a block keyed by its effective address holds the same code whatever BATs map it so; code in
-;;; real mode or mapped otherwise is interpreted. A block ends at a 128 KiB boundary, a BAT's smallest block. The
-;;; recompiler marks the 256-byte lines of MEM1 it read code from (*CODE-LINES*); a store to one (the CPU, a DSP or
-;;; EXI DMA, all through MEM1-WRITE) unmarks it and queues it (*CODE-DIRTY*), and the recompiler drops the blocks
-;;; at both its effective addresses before it runs another (CODE-DIRTY-NEXT), every block when more lines were
-;;; stored to than the queue holds, as the N64's RDRAM does (src/sys/n64/rdram.lisp). GX's copies into MEM1, which
-;;; a GPU host may keep in its own images, say the memory they cover when they run (ISA.GX:GX-COPIED, below). A
-;;; build whose CPU runs in its interpreter only (the interp switch) marks and drops nothing.
-
-(defconstant +code-lines+ (ash +mem1-size+ -8))
-(defconstant +code-queue+ 64)
-(defconstant +code-none+ #xFFFFFFFF)     ; CODE-DIRTY-NEXT: no line of code was stored to
-(defconstant +code-all+ #xFFFFFFFE)      ; more were than the queue holds: every block dropped
-;;; BY HAND (#1294): the lines of code the recompiler read. Wanted: DEFINE-CODE-WATCH that also stops the running block.
-(defmacro define-code-lines ()
-  `(progn
-     (declaim (type (simple-array u8 (,+code-lines+)) *code-lines*)
-              (type (simple-array u32 (,+code-queue+)) *code-dirty*))
-     (defparameter *code-lines* (make-array ,+code-lines+ :element-type 'u8 :initial-element 0)
-       "1 for each 256-byte line of MEM1 a block holds code of")
-     (defparameter *code-dirty* (make-array ,+code-queue+ :element-type 'u32 :initial-element 0)
-       "the marked lines stored to since the recompiler last looked")))
-(define-code-lines)
-(declaim (type u8 *code-ndirty* *code-taken* *code-overflow* *code-stored*))
-(defparameter *code-ndirty* 0)
-(defparameter *code-taken* 0 "the queued lines CODE-DIRTY-NEXT gave since the last store to a marked one")
-(defparameter *code-overflow* 0 "1: more lines were stored to than *CODE-DIRTY* holds")
-(defparameter *code-stored* 0 "1 once a store reached a line of code, until the recompiler drops its blocks")
-
-(defun code-block-p (ea)
-  "may a block hold the Gekko's instruction at EA? Its fetch translated to EA's low 30 bits, in MEM1 (above)"
-  (declare (type u32 ea))
-  (let ((pa (logand ea #x3FFFFFFF)))
-    (and (>= ea #x80000000) (< pa +mem1-size+) (= (ppc-translate *cpu* ea 1) pa))))
-
-(defun code-read (ea)
-  "the instruction word at EA, a block's (CODE-BLOCK-P), as the fetch reads it from MEM1; its line marked"
-  (declare (type u32 ea))
-  (let ((pa (logand ea #x3FFFFFFF)))
-    (declare (type u32 pa))
-    (when (< pa +mem1-size+)
-      (setf (aref *code-lines* (ash pa -8)) 1)
-      (isa.gx:gx-touch *gx* pa 4))
-    (mem-read 32 pa)))
-
-(defun code-stored (pa)
-  "a store at PA in MEM1: a line a block holds code of unmarked and queued"
-  (declare (type u32 pa))
-  (let ((ln (ash pa -8)))
-    (when (and (< ln +code-lines+) (/= (aref *code-lines* ln) 0))
-      (setf (aref *code-lines* ln) 0)
-      (if (< *code-ndirty* +code-queue+)
-          (setf (aref *code-dirty* *code-ndirty*) ln *code-ndirty* (+ *code-ndirty* 1))
-          (setq *code-overflow* 1))
-      (setq *code-stored* 1)))
-  nil)
+;;; (cached) and C0000000h (uncached): an effective address whose physical one is its low 30 bits, in MEM1, so a block
+;;; keyed by its effective address holds the same code whatever BATs map it so; code in real mode or mapped otherwise
+;;; is interpreted. A store to a line that a block holds code of (the CPU, a DSP or EXI DMA, all through the bus's MEM1)
+;;; queues it. GX's copies into MEM1, which a GPU host may keep in its own images, say the memory they cover when they
+;;; run (ISA.GX:GX-COPIED, below). A build whose CPU runs in its interpreter only (the interp switch) marks and drops
+;;; nothing.
+(define-code-watch :base 0 :bytes #x01800000 :views (#x80000000 #xC0000000)) ; +MEM1-SIZE+
 
 (defun isa.gx:gx-copied (g pa bytes)
-  "GX copied BYTES from PA (src/isa/gx/copy.lisp): the lines of code there stored to (CODE-STORED)"
+  "GX copied BYTES from PA (src/isa/gx/copy.lisp): the lines of code there stored to"
   (declare (type isa.gx:flipper g) (type u32 pa bytes) (ignorable g pa bytes))
   (build-case
     (:interp nil)
-    (t (unless (= bytes 0)
-         (loop for ln of-type u32 from (ash pa -8) to (ash (+ pa bytes -1) -8)
-               while (< ln +code-lines+)
-               do (code-stored (ash ln 8))))))
+    (t (code-range-check pa bytes)))
   nil)
 
-(defun code-dirty-next ()
-  "the physical address of the next line of code a store reached since the last call, +CODE-NONE+ when none,
-   +CODE-ALL+ when every block is to be dropped"
-  (cond ((= *code-overflow* 1)
-         (setq *code-overflow* 0 *code-ndirty* 0 *code-taken* 0)
-         +code-all+)
-        ((< *code-taken* *code-ndirty*)
-         (let ((ln (aref *code-dirty* *code-taken*)))
-           (setq *code-taken* (+ *code-taken* 1))
-           (ash ln 8)))
-        (t (setq *code-ndirty* 0 *code-taken* 0) +code-none+)))
-
 ;; a store to a line of code is queued for the recompiler (above)
-(defmacro code-store (pa) `(build-case (:interp nil) (t (code-stored ,pa))))
+(defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))
 
 ;;; physical accesses (the DMAs' too). GX's copies of MEM1 and MEM2 kept on the GPU are written back before an access to
 ;;; them. A memory answers an access that lies in it whole; no other one is cut at a line's end. The CPU's own come through
