@@ -100,3 +100,7 @@ the form:
 
 The line names the issue that takes it away and what it is to become. `git grep 'BY HAND ('` is the list. No script can tell handwork from facts, so
 somebody reads what landed since the last group, with each group.
+
+What a script can do is count. `tools/ci/check-by-hand.py` (test `by_hand_check`) has the number of places for each issue and refuses more. Known places
+that have no line yet are in `tools/ci/by-hand-untagged.txt` and count too; who describes one takes it out, and `--update` writes the lower number. A
+number goes up for a place that was there before and that nobody had named, and the commit names it. New code by hand is no reason.

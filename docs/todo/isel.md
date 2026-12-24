@@ -14,10 +14,8 @@ map's window inline in every access.
    build with no bus on the cDSP interpreter, and a full decode adds each device's compare at every access site.
    Proposal: do not inline the decode with a fixed limit. Let the solver price the window alone against the full
    decode for each map, with the host's cost model, and choose.
-2. **The hand-written buses that are plain maps, on `defbusmap`.** The buses of the PS1, PS2, PSP, N64, GBA, DS,
-   GameCube and Mega Drive are hand-written, so their accesses are always calls and get no inline window. Port the
-   ones that are a plain map. The PS1's mirrors, bus errors and lanes do not fit `defbusmap` today: describe what
-   they need first.
+2. **The window inline for every map.** `defbusmap` describes mirrors, bus errors, lanes and moving windows, but only a map
+   with `:state` (the DSPs, the Mega Drive's Z80) is compared in place. The others' accesses are always calls, main memory's too.
 3. **The MIPS recompiler and the window.** The recompiler's symbolic execution (`src/isel/guest-mips.lisp`,
    `src/rec/mips.lisp`) takes `(mips-bus-readN va)` as an effect it cannot see into. Teach it to read the
    window's `if` before a MIPS machine (the PS1, PS2, PSP, N64) gets a `defbusmap`; without it, a MIPS map

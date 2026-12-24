@@ -2541,6 +2541,10 @@ if(Python3_Interpreter_FOUND)
     # "No getenv"): the tree against the reads still to remove (tools/ci/getenv-left.txt), and the check on small trees
     add_test(NAME getenv_ban COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-getenv.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_getenv COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-getenv.py)
+    # what is still written by hand only gets less (tools/ci/check-by-hand.py, docs/landing.md "Written by hand"): the
+    # BY HAND lines and the places without one against a number for each issue, and the check on small trees
+    add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
     # the one-sided plan golden files (tools/ci/goldplan.py, tests/goldcmp.cmake): fake golden pairs, cheaper and
     # gained passing, dearer and lost failing, through goldplan.py and through goldcmp.cmake in cmake -P
     add_test(NAME ci_goldplan COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-goldplan.py

@@ -1,0 +1,93 @@
+ok audio: the gain after a reset
+ok audio: a sample in two bytes is the whole one
+ok audio: and reads as nothing
+ok audio: a step mixes it
+ok audio: done, and the line is up
+ok audio: a write beside it clears nothing
+ok audio: a 1 written clears it and the line falls
+ok bus: each window goes to its slot
+sample-bus: nothing at 00001100
+ok bus: nothing past a window
+ok bus: the address that was missed
+ok bus: which software cannot write
+ok bus: a window that moved
+ok coproc: the job's answer, in the register and in memory
+ok coproc: the answer is the device's alone
+ok coproc: done, and the line is up
+ok coproc: a write beside it clears nothing
+ok coproc: a 1 written clears it and the line falls
+ok crypto: the block of FIPS 197
+ok crypto: done, and the line is up
+ok crypto: a write beside it clears nothing
+ok crypto: a 1 written clears it and the line falls
+ok gpu: a clear is no draw
+ok gpu: one draw
+ok gpu: done, and the line is up
+ok gpu: a write beside it clears nothing
+ok gpu: a 1 written clears it and the line falls
+ok input: the buttons are the device's alone
+ok input: and so is the bit that says connected
+ok input: done, and the line is up
+ok input: a write beside it clears nothing
+ok input: a 1 written clears it and the line falls
+ok io: an output pin reads what is driven, an input pin what comes
+ok io: the rising edges of the inputs
+ok io: done, and the line is up
+ok io: a write beside it clears nothing
+ok io: a 1 written clears it and the line falls
+ok io: the other edge stays
+ok irq: a line that is not enabled
+ok irq: enabled
+ok irq: the claim gives the line plus 1, and once
+ok irq: line 0 is claimed beside it
+ok irq: a write beside the low byte ends no line
+ok irq: the end of line 3, still pending, raises it again
+ok irq: pending is the device's alone
+ok mem: inside the aperture
+ok mem: no fault yet
+sample-mem: address 00001100 outside aperture
+ok mem: outside it
+ok mem: the address that was refused
+ok mem: done, and the line is up
+ok mem: a write beside it clears nothing
+ok mem: a 1 written clears it and the line falls
+ok misc: another slot
+ok misc: the slot that the selector names
+sample-misc: selector 00000010 out of range
+ok misc: a selector past the slots
+ok misc: the name
+ok net: the link is the device's alone
+ok net: the link comes up
+ok net: nothing to send
+ok net: a frame went
+ok net: done, and the line is up
+ok net: a write beside it clears nothing
+ok net: a 1 written clears it and the line falls
+ok net: the link stays
+ok soc: the first block's name
+ok soc: each window goes to its block
+ok soc: which has it itself
+ok soc: a block's line is the SoC's
+ok storage: a sector goes out and comes back
+ok storage: done, and the line is up
+ok storage: a write beside it clears nothing
+ok storage: a 1 written clears it and the line falls
+sample-storage: unknown cmd 00000003
+ok storage: a command that there is not does nothing
+ok timer: the count goes down with time alone
+ok timer: and the table says so
+ok timer: a periodic one starts again
+ok timer: done, and the line is up
+ok timer: a write beside it clears nothing
+ok timer: a 1 written clears it and the line falls
+ok usb: a doorbell of a controller that does not run
+ok usb: the doorbell is no bit that stays
+ok usb: done, and the line is up
+ok usb: a write beside it clears nothing
+ok usb: a 1 written clears it and the line falls
+ok video: off, no picture
+ok video: a picture
+ok video: done, and the line is up
+ok video: a write beside it clears nothing
+ok video: a 1 written clears it and the line falls
+[exit 0]
