@@ -176,6 +176,8 @@ int state_src(char *out, size_t size)
 static int copy_atomic(const char *from, const char *to)
 {
 	char tmp[PATH_MAX], buf[8192];
+	struct stat st;
+	int have_st = stat(from, &st) == 0;
 	int t = snprintf(tmp, sizeof tmp, "%s.tmp.%ld", to, (long)getpid());
 	if (t < 0 || (size_t)t >= sizeof tmp)
 		return -1;
@@ -192,6 +194,8 @@ static int copy_atomic(const char *from, const char *to)
 	ok = !ferror(in) && ok;
 	fclose(in);
 	ok = fclose(out) == 0 && ok;
+	if (ok && have_st && chmod(tmp, st.st_mode & 0777) != 0)
+		ok = 0;
 	if (ok && rename(tmp, to) == 0)
 		return 0;
 	remove(tmp);

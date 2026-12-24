@@ -304,8 +304,11 @@ static void config(void)
 	OK(mode(CONF) == 0755 && !there(one));
 	dir("home/.config/xspe");
 	file("home/.config/xspe/xmb.cfg", "old");
+	chmod(at("home/.config/xspe/xmb.cfg"), 0600);
 	IS(state_conf("xmb", 0, p, sizeof p), want);
 	OK(holds(want, "old") && holds("home/.config/xspe/xmb.cfg", "old"));
+	if (SPEC)
+		OK(mode(want) == 0600);
 	file(want, "new");
 	IS(state_conf("xmb", 1, p, sizeof p), want);
 	OK(holds(want, "new")); /* copied once */

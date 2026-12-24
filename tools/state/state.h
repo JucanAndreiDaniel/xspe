@@ -39,8 +39,8 @@ int state_is_tree(const char *dir);
    Application Support/xspe, used where it is and named once on stderr, else the path to clone to */
 int state_src(char *out, size_t size);
 
-/* PROG's config file, its folder made when CREATE. The spec build copies the portable build's file once, when it has
-   none of its own; the old file stays */
+/* PROG's config file, its folder made when CREATE or when the spec build copies an older file. The spec build copies
+   the portable build's file once, when it has none of its own; the old file stays */
 int state_conf(const char *prog, int create, char *out, size_t size);
 
 /* the FNV-1a 64 of a source tree's path, which names its folder in the spec build's cache [FNV] */
