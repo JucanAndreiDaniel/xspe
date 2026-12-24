@@ -14,5 +14,6 @@ case 12 (#4515: colour/depth same-address overlap, consistent fresh GET_REPORT):
 case 13 (#4547: unknown surface overlap, NV0039 local writes, unbound depth copy, coherent depth draws, tex WAR, dual copy): ok
 case 14 (#4563: uncached :sampled-mem WAR, non-integer size reset, post-flip caches, resource assumptions, in-batch refusal): ok
 case 15 (#4577: caller wait copy WAR, non-integer depth/stencil/blend, wait+clear, assumptions, stage-local sampled-tex): ok
+case 16 (#4603: bounded copied-in-local on WAIT_FOR_IDLE, cyclic batch wait refuses): ok
 rsx_effects: ok
 [exit 0]

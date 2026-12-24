@@ -390,4 +390,25 @@
                   (eq (car (cmdplan-verify :test-dev ord :context ctx)) :ok))))))
 (format t "issue #4563 core regressions (synthesized barrier initial state): ok~%")
 
+;; 12. Issue #4603 core regression: cyclic command dependencies refuse through *cmdplan-refuse-tag* (not raw error)
+;;     DEV_FLUSH_WB sits inside one DEV_BEGIN..DEV_END scope between a writer draw and a reader draw:
+;;     dependencies force DEV_DRAW 1 < DEV_FLUSH_WB < DEV_DRAW 2 while scope atomicity forces DEV_FLUSH_WB
+;;     outside the scope, forming a cycle that must go through cmdplan-refuse.
+(let* ((cyclic-items
+        (list '(DEV_BIND_OBJ 1) '(DEV_BIND_DMA #x100) '(DEV_SET_TARGET #x8000) '(DEV_SET_BLEND 0)
+              '(DEV_PROG_LOAD 0) '(DEV_PROG_WORD #x1111)
+              '(DEV_BEGIN 1)
+              (cmd-tagged '(DEV_DRAW 1) :mem-writes '(:c-mem) :cache-dirties '(:wb-color))
+              '(DEV_FLUSH_WB 0)
+              (cmd-tagged '(DEV_DRAW 2) :mem-reads '(:c-mem))
+              '(DEV_END 0)))
+       (res (let ((*cmdplan-refuse-tag* 'test-refused))
+              (catch 'test-refused
+                (cmdplan-solve :test-dev cyclic-items :complete-context t)))))
+  (check "cyclic command dependencies refuse cleanly through *cmdplan-refuse-tag*"
+         (and (consp res)
+              (eq (car res) :refused)
+              (search "cyclic command dependencies" (second res)))))
+(format t "issue #4603 core regressions (cyclic dependencies go through cmdplan-refuse): ok~%")
+
 (format t "core_cmdplan: ok~%")

@@ -748,7 +748,7 @@
 
   (defun cmd-topo-sort (n adj indeg effs)
     "Deterministic topological sort of 0..N-1. Breaks ties between DAG-independent nodes by role-rank, then index.
-     Signals an error naming the cycle if the dependency graph has a cycle."
+     Refuses through cmdplan-refuse naming the cycle if the dependency graph has a cycle."
     (let ((deg (copy-seq indeg))
           (ready nil)
           (order nil))
@@ -766,7 +766,7 @@
             (when (= (aref deg v) 0) (push v ready)))))
       (unless (= (length order) n)
         (let ((stuck (loop for i below n when (> (aref deg i) 0) collect (getf (aref effs i) :name))))
-          (error "cmdplan: cyclic command dependencies among ~S" stuck)))
+          (cmdplan-refuse "cmdplan: cyclic command dependencies among ~S" stuck)))
       (nreverse order)))
 
   (defun cmd-insert-at (lst pos new-items)

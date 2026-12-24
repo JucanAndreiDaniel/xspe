@@ -1822,4 +1822,59 @@
 
 (format t "case 15 (#4577: caller wait copy WAR, non-integer depth/stencil/blend, wait+clear, assumptions, stage-local sampled-tex): ok~%")
 
+;; 16. Issue #4603 regressions: copied-in-local cleared on settled WAIT_FOR_IDLE (not semaphore release),
+;;     and WAIT_FOR_IDLE inside a single draw batch refuses cleanly instead of signalling raw error.
+(let* ((mk-copy (lambda (off)
+                  `((NV0039_SET_OBJECT #x31337303)
+                    (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                    (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                    (NV0039_OFFSET_IN ,off) (NV0039_OFFSET_OUT #x20000)
+                    (NV0039_PITCH_IN 256) (NV0039_PITCH_OUT 256)
+                    (NV0039_LINE_LENGTH_IN 256) (NV0039_LINE_COUNT 16)
+                    (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0))))
+       (stages-wfi (list (append (make-draw-goal :surface #x1000000 :size 64)
+                                 (funcall mk-copy #x1000000)
+                                 '((NV4097_WAIT_FOR_IDLE 0)))
+                         (append (funcall mk-copy #x1010000)
+                                 '((NV4097_WAIT_FOR_IDLE 0)))
+                         (append (funcall mk-copy #x1020000)
+                                 '((NV4097_WAIT_FOR_IDLE 0)))))
+       (stages-sem (list (append (make-draw-goal :surface #x1000000 :size 64)
+                                 (funcall mk-copy #x1000000)
+                                 '((NV4097_SET_SEMAPHORE_OFFSET #x10)
+                                   (NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE 1))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages-wfi :complete-context t)
+    (declare (ignore all reps))
+    (check "settled WAIT_FOR_IDLE clears copied-in-local so multi-frame copies stay bounded"
+           (null (getf (core::cmd-ctx-props ctx) :copied-in-local))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages-sem :complete-context t)
+    (declare (ignore all reps))
+    (check "BACK_END_WRITE_SEMAPHORE_RELEASE preserves copied-in-local (does not drain :dma)"
+           (not (null (getf (core::cmd-ctx-props ctx) :copied-in-local))))))
+
+(let* ((st-cyc (append (make-draw-goal :surface #x1000000 :size 64)
+                       '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                         ((NV4097_SET_TEXTURE_FORMAT 0) #x0001A529)
+                         ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+                         ((NV4097_SET_TEXTURE_CONTROL3 0) 256)
+                         ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                         (NV4097_SET_BEGIN_END 5)
+                         (NV4097_DRAW_ARRAYS #x02000000)
+                         (NV4097_WAIT_FOR_IDLE 0)
+                         (NV4097_DRAW_ARRAYS #x02000003)
+                         (NV4097_SET_BEGIN_END 0))))
+       (res (let ((*cmdplan-refuse-tag* 'rsx-refused))
+              (catch 'rsx-refused
+                (rsx-plan-order st-cyc :complete-context t)))))
+  (check "WAIT_FOR_IDLE between two draws in one batch refuses cleanly through *cmdplan-refuse-tag*"
+         (and (consp res)
+              (eq (car res) :refused)
+              (search "cyclic command dependencies" (second res)))))
+
+(format t "case 16 (#4603: bounded copied-in-local on WAIT_FOR_IDLE, cyclic batch wait refuses): ok~%")
+
 (format t "rsx_effects: ok~%")

@@ -1117,10 +1117,13 @@
                    (setq vtx-attr-seen t))
                   ((or (string= nm "NV4097_WAIT_FOR_IDLE")
                        (string= nm "NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE"))
-                   ;; Leave copied-in-local intact (a later clear/draw must still observe copy WAR so the
-                   ;; planner never moves a clear before an earlier copy), and leave stage-dirty-color/depth
-                   ;; intact in planner mode so a caller's own wait cannot be reordered after an aliasing clear.
-                   (setq dirty-color nil dirty-depth nil))
+                   ;; In planner mode, leave copied-in-local intact so a later clear/draw still observes copy WAR,
+                   ;; and leave stage-dirty-color/depth intact so a caller's own wait cannot move after an aliasing clear.
+                   ;; In verify mode (settled order), NV4097_WAIT_FOR_IDLE drains :dma so copied-in-local clears
+                   ;; (not BACK_END_WRITE_SEMAPHORE_RELEASE, which does not drain :dma).
+                   (setq dirty-color nil dirty-depth nil)
+                   (when (and verify-p (string= nm "NV4097_WAIT_FOR_IDLE"))
+                     (setq copied-in-local nil)))
                   ((string= nm "NV4097_ZCULL_SYNC")
                    (setq dirty-depth nil))
                   ((string= nm "NV4097_INVALIDATE_L2")
