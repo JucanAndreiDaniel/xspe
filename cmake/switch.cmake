@@ -1525,7 +1525,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # CI / non-native Linux: poll covers every Linux kernel and glibc (epoll_pwait2 needs Linux 5.11 / glibc 2.35)
         set(xspe_wait_auto =poll,select)
     endif()
-elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin)$")
+elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly|NetBSD|OpenBSD|Darwin|iOS)$")
     set(xspe_wait_auto =kevent,poll,select)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(SunOS)$")
     set(xspe_wait_auto =port,devpoll,poll,select)
@@ -1585,7 +1585,7 @@ endforeach()
 xspe_host_option(XSPE_WAIT_HOST auto
     "the run loop's deadline wait (the default: auto, the platform's best)"
     ROWS
-    "kevent|unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD,unix:Darwin|kqueue's kevent: the fds' EVFILT_READ changes and the wait in one call, the deadline its timeout"
+    "kevent|unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD,unix:Darwin,unix:iOS|kqueue's kevent: the fds' EVFILT_READ changes and the wait in one call, the deadline its timeout"
     "epoll|unix:Linux,android>=35|epoll_pwait2 with a timespec deadline (bionic has it from API 35)"
     "io_uring|unix:Linux,android|io_uring: the fds' POLL_ADD and an absolute TIMEOUT for the deadline in one io_uring_enter, completions from the CQ ring (Android's auto leaves it out: its app seccomp filter refuses it)"
     "poll|unix,android|poll(2) with a millisecond timeout, the last millisecond slept by clock_nanosleep: the portable floor"

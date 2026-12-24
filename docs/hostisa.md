@@ -812,8 +812,8 @@ swapchain's property (the window state's present want).
 ## Wait hosts (XSPE_WAIT_HOST)
 
 One a build (`cmake/switch.cmake`), `auto` the platform's best: Linux
-io_uring, epoll, poll; the BSDs and macOS kevent, poll; Solaris port,
-devpoll, poll; AIX pollset, poll; elsewhere poll, select. Windows keeps
+io_uring, epoll, poll; the BSDs, macOS and iOS kevent, poll; Solaris
+port, devpoll, poll; AIX pollset, poll; elsewhere poll, select. Windows keeps
 its waits and DOS its polling (`native`). Written: kevent, io_uring,
 epoll, poll, select (`tests/hostisa/framewait.c` checks each one this
 host builds: `hostisa_framewait_<host>`). Declared only (refused at

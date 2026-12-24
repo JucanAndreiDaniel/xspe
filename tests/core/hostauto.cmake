@@ -174,10 +174,12 @@ check_hosts(mac-native-mtl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
     "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=kevent")
 
-# macOS without SDL3: falls back cleanly to none (never ends the build)
-check_hosts(mac-native-nosdl
-    "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
-    "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
+# macOS and iOS without SDL3: fall back cleanly to none (never end the build); kevent waits on both
+foreach(s Darwin iOS)
+    check_hosts(apple-${s}-nosdl
+        "-DTEST_SYS=${s};-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
+        "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
+endforeach()
 
 # arm64 Apple has 16 KiB pages: no shared-memory alias by default, on iOS as on macOS
 foreach(s Darwin iOS)
@@ -214,4 +216,4 @@ check_hosts(linux-kitcc-xcc-raw
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")
 endif()
-message(STATUS "cmake_host_auto: all 18 platform/model cases and 4 refusals passed")
+message(STATUS "cmake_host_auto: every platform and model case and every refusal passed")
