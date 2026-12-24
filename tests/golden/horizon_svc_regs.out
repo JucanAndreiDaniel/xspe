@@ -1,0 +1,13 @@
+nx: [program] svcregs: each call left the registers as the console does
+stop 6
+                             answer   x8-x17    v = 0  changed
+GetSystemTick                     - 00000000 00000000 00000000
+GetCurrentProcessorNumber  00000000 00000000 00000000 00000000
+SleepThread 1 ms           000F4240 00000000 FFFF00FF 00000000
+SleepThread 0              00000000 00000000 FFFF00FF 00000000
+CloseHandle 0              0000E401 00000000 00000000 00000000
+SendSyncRequest            00000000 00000000 FFFF00FF 00000000
+
+x8, x9, v0 and v8 after a yield, in an exception handler and not: 0 0 5A 5A, 0 0 0 5A
+x8, v0 and v8 after ReturnFromException: 908 5A 5A
+[exit 0]

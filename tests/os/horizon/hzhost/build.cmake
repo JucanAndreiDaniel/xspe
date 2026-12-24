@@ -2,7 +2,7 @@
 # build.cmake: fstest.nro, the horizon resolute with fstest.c's main, and the SD card's folder it runs in, below
 # OUT/root (a kit's --fs-root). OUT/strict is such a folder too, with the program as a console runs it: its bss holds
 # what the program before left there, where our loader gives zeros, and each SVC clears the registers that the console's
-# kernel clears when it switched the thread meanwhile, where ours gives them back.
+# kernel clears when it switched the thread meanwhile. There that can be any SVC, in our kernel it is some of them.
 # -DCTIL, -DCC, -DLD, -DOBJCOPY, -DTOP (the source folder), -DOUT.
 cmake_minimum_required(VERSION 3.28)
 include(${TOP}/tools/horizon/hzgen.cmake)

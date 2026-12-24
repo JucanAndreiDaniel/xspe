@@ -380,9 +380,36 @@
   (chk-wait-address "wait-equal-64, -1" 3 #xFFFFFFFFFFFFFFFF #xFFFFFFFF #xFFFFFFFF #xEA01 #xFFFFFFFFFFFFFFFF)
   nil)
 
+;;; ---- Part 4: what an SVC leaves of the registers ----------------------------------------------
+;;; [AMS] kern_svc_handlers_asm.s, SvcHandler32: r1 to r14 come back; d0 to d7 and d16 to d31 are 0 when the thread was
+;;; switched during the call.
+
+(defun chk-a32-registers (name n switched)
+  "SVC N with 5A in each register: r4 to r12 keep it, d8 to d15 too, the other d registers unless SWITCHED"
+  (declare (type u32 n switched))
+  (let* ((arm (aref *k-arm* 0)) (r (isa.a32::arm-r arm)) (d (isa.a32::arm-d arm)) (left 0) (gone 0))
+    (declare (type u64 left gone))
+    (dotimes (i 15) (setf (aref r i) #x5A))
+    (dotimes (i 32) (setf (aref d i) #x5A))
+    (setf (aref r 0) 0 (aref r 1) 0 (isa.a32::arm-pc arm) #x10000000 (isa.a32::arm-cpsr arm) #x10
+          (aref *thr-state* 0) thread-ready *sched-switch* 0)
+    (ww32 #x10000000 (a32-svc n))
+    (os-call 0)
+    (loop for i from 4 below 13 do (when (= (aref r i) #x5A) (setq left (+ left 1))))
+    (dotimes (i 32) (when (= (aref d i) 0) (setq gone (logior gone (ash 1 i)))))
+    (chk name left 9)
+    (chk name gone (if (= switched 1) #xFFFF00FF 0)))
+  nil)
+
+(defun test-a32-registers ()
+  (chk-a32-registers "registers after GetSystemTick" #x1E 0)
+  (chk-a32-registers "registers after a yield" #x0B 1)
+  nil)
+
 (test-a32-process)
 (test-elf32-mod0-reloc)
 (test-a32-wait-for-address)
+(test-a32-registers)
 (if (= *fail* 0)
     (say 0 "PASS nx_a32proc")
     (say 0 "FAIL nx_a32proc (" (udec *fail*) " failures)"))
