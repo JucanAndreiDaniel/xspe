@@ -160,44 +160,68 @@
       (pcfx-update-irq)))
   nil)
 
+;;; HuC6270: the registers that AR selects, at 64 * VDC + 2 * AR (I the VDC). An AR with no name keeps its word.
+(defdevice huc6270 :size #x80 :width 16
+  :rest (aref *vdc-regs* (ash off -1)) :rest-write ((setf (aref *vdc-regs* (ash off -1)) (wrap 16 v))))
+(defdevreg huc6270 mawr   (#x00 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x00)))
+(defdevreg huc6270 marr (#x02 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x01))
+  :write ((setf (aref *vdc-read-buf* i) (vram-r16 i v))))
+;; VRR / VWR: the data port of VRAM, at MARR for a read and MAWR for a write
+(defdevreg huc6270 vrr (#x04 :count 2 :stride #x40) :access :ro :read-acts t
+  :read (let ((val (aref *vdc-read-buf* i))
+              (marr (logand (+ (vdc-reg i 1) (vdc-inc-step i)) #x7FFF)))
+          (declare (type u16 val marr))
+          (vdc-set-reg i 1 marr)
+          (setf (aref *vdc-read-buf* i) (vram-r16 i marr))
+          val))
+(defdevreg huc6270 vwr (#x04 :count 2 :stride #x40) :access :wo :keep 0
+  :write ((let ((mawr (vdc-reg i 0)))
+            (declare (type u16 mawr))
+            (vram-w16 i mawr v)
+            (vdc-set-reg i 0 (logand (+ mawr (vdc-inc-step i)) #x7FFF)))))
+(defdevreg huc6270 cr     (#x0A :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x05)))
+(defdevreg huc6270 rcr    (#x0C :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x06)))
+(defdevreg huc6270 bxr    (#x0E :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x07)))
+(defdevreg huc6270 byr    (#x10 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x08)))
+(defdevreg huc6270 mwr    (#x12 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x09)))
+(defdevreg huc6270 hsr    (#x14 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0A)))
+(defdevreg huc6270 hdr    (#x16 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0B)))
+(defdevreg huc6270 vpr    (#x18 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0C)))
+(defdevreg huc6270 vdw    (#x1A :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0D)))
+(defdevreg huc6270 vcr    (#x1C :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0E)))
+(defdevreg huc6270 dcr    (#x1E :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x0F)))
+(defdevreg huc6270 sour   (#x20 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x10)))
+(defdevreg huc6270 desr   (#x22 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x11)))
+(defdevreg huc6270 lenr (#x24 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x12))
+  :write ((vdc-run-vram-dma i)))
+(defdevreg huc6270 dvssr (#x26 :count 2 :stride #x40) :place (aref *vdc-regs* (+ (* i 32) #x13))
+  :write ((vdc-run-satb-dma i)))
+(define-device-access huc6270 :read huc6270-read :write huc6270-write)
+
+;;; The two ports of each VDC, at 8 * VDC: the status when read and AR when written, and the data
+(defdevice vdc-port :size #x10)
+(defdevreg vdc-port status (#x0 :count 2 :stride 8) :access :ro :read-acts t
+  :read (let ((sr (aref *vdc-sr* i)))
+          (declare (type u8 sr))
+          (setf (aref *vdc-sr* i) 0
+                (aref *vdc-irq-line* i) 0)
+          (pcfx-update-irq)
+          sr))
+(defdevreg vdc-port ar   (#x0 :count 2 :stride 8) :access :wo :place (aref *vdc-ar* i) :keep #x1F)
+(defdevreg vdc-port data (#x4 :count 2 :stride 8) :keep 0 :read-acts t
+  :read (huc6270-read (+ (* i 64) (* 2 (logand (aref *vdc-ar* i) #x1F))))
+  :write ((huc6270-write (+ (* i 64) (* 2 (logand (aref *vdc-ar* i) #x1F))) (wrap 16 v))))
+(define-device-access vdc-port :read vdc-port-read :write vdc-port-write)
+
 (defun vdc-read16 (idx off)
   "16-bit HuC6270 VDC read (off 0 = SR, off 4 = Data)."
   (declare (type u8 idx) (type u32 off))
-  (case (logand off 4)
-    (0 (let ((sr (aref *vdc-sr* idx)))
-         (declare (type u8 sr))
-         (setf (aref *vdc-sr* idx) 0
-               (aref *vdc-irq-line* idx) 0)
-         (pcfx-update-irq)
-         sr))
-    (t (let ((ar (aref *vdc-ar* idx)))
-         (declare (type u8 ar))
-         (if (= ar 2)
-             (let ((val (aref *vdc-read-buf* idx))
-                   (marr (logand (+ (vdc-reg idx 1) (vdc-inc-step idx)) #x7FFF)))
-               (declare (type u16 val marr))
-               (vdc-set-reg idx 1 marr)
-               (setf (aref *vdc-read-buf* idx) (vram-r16 idx marr))
-               val)
-             (vdc-reg idx ar))))))
+  (vdc-port-read (+ (* idx 8) (logand off 4))))
 
 (defun vdc-write16 (idx off val)
   "16-bit HuC6270 VDC write (off 0 = AR, off 4 = Data)."
   (declare (type u8 idx) (type u32 off) (type u16 val))
-  (case (logand off 4)
-    (0 (setf (aref *vdc-ar* idx) (logand val #x1F)))
-    (t (let ((ar (aref *vdc-ar* idx)))
-         (declare (type u8 ar))
-         (if (= ar 2)
-             (let ((mawr (vdc-reg idx 0)))
-               (declare (type u16 mawr))
-               (vram-w16 idx mawr val)
-               (vdc-set-reg idx 0 (logand (+ mawr (vdc-inc-step idx)) #x7FFF)))
-             (progn
-               (vdc-set-reg idx ar val)
-               (cond ((= ar #x01) (setf (aref *vdc-read-buf* idx) (vram-r16 idx val)))
-                     ((= ar #x12) (vdc-run-vram-dma idx))
-                     ((= ar #x13) (vdc-run-satb-dma idx))))))))
+  (vdc-port-write (+ (* idx 8) (logand off 4)) val)
   nil)
 
 ;;; ---- HuC6261 VCE (512 x 16-bit YUV844 palette & priority compositor) ------------------------
@@ -220,39 +244,43 @@
     (declare (type (signed-byte 32) y u v) (type u8 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
+;;; HuC6261: the registers that AR selects, at 2 * AR: the colour table's address, and its data
+(defdevice huc6261 :size #x20 :width 16
+  :rest (aref *vce-regs* (ash off -1)) :rest-write ((setf (aref *vce-regs* (ash off -1)) (wrap 16 v))))
+(defdevreg huc6261 cta #x02 :place (aref *vce-regs* 1) :keep #x1FF)
+(defdevreg huc6261 ctw #x04 :access :ro :read (aref *vce-pal* (logand (aref *vce-regs* 1) #x1FF)))
+(defdevreg huc6261 ctw-write #x04 :access :wo :keep 0
+  :write ((let ((idx (logand (aref *vce-regs* 1) #x1FF)))
+            (declare (type u16 idx))
+            (setf (aref *vce-pal* idx) (wrap 16 v)
+                  (aref *vce-regs* 1) (logand (+ idx 1) #x1FF)))))
+(defdevreg huc6261 ctr #x06 :place (aref *vce-regs* 3) :read-acts t
+  :read (let* ((idx (logand (aref *vce-regs* 1) #x1FF))
+               (val (aref *vce-pal* idx)))
+          (declare (type u16 idx val))
+          (setf (aref *vce-regs* 1) (logand (+ idx 1) #x1FF))
+          val))
+(define-device-access huc6261 :read huc6261-read :write huc6261-write)
+
+(defdevice vce-port :size 8)
+(defdevreg vce-port status #x0 :access :ro
+  :read (logior (logand *scanline* #x1FF)
+                (if (>= *scanline* +screen-h+) #x4000 0)))
+(defdevreg vce-port ar   #x0 :access :wo :place *vce-ar* :keep #x0F)
+(defdevreg vce-port data #x4 :keep 0 :read-acts t
+  :read (huc6261-read (* 2 (logand *vce-ar* #x0F)))
+  :write ((huc6261-write (* 2 (logand *vce-ar* #x0F)) (wrap 16 v))))
+(define-device-access vce-port :read vce-port-read :write vce-port-write)
+
 (defun vce-read16 (off)
   "16-bit HuC6261 VCE read (off 0 = scanline/status, off 4 = selected register)."
   (declare (type u32 off))
-  (case (logand off 4)
-    (0 (logior (logand *scanline* #x1FF)
-               (if (>= *scanline* +screen-h+) #x4000 0)))
-    (t (let ((ar *vce-ar*))
-         (declare (type u8 ar))
-         (cond ((= ar #x02)
-                (aref *vce-pal* (logand (aref *vce-regs* 1) #x1FF)))
-               ((= ar #x03)
-                (let* ((idx (logand (aref *vce-regs* 1) #x1FF))
-                       (val (aref *vce-pal* idx)))
-                  (declare (type u16 idx val))
-                  (setf (aref *vce-regs* 1) (logand (+ idx 1) #x1FF))
-                  val))
-               (t (aref *vce-regs* ar)))))))
+  (vce-port-read off))
 
 (defun vce-write16 (off val)
   "16-bit HuC6261 VCE write (off 0 = AR, off 4 = Data)."
   (declare (type u32 off) (type u16 val))
-  (case (logand off 4)
-    (0 (setq *vce-ar* (logand val #x0F)))
-    (t (let ((ar *vce-ar*))
-         (declare (type u8 ar))
-         (cond ((= ar #x01)
-                (setf (aref *vce-regs* 1) (logand val #x1FF)))
-               ((= ar #x02)
-                (let ((idx (logand (aref *vce-regs* 1) #x1FF)))
-                  (declare (type u16 idx))
-                  (setf (aref *vce-pal* idx) val
-                        (aref *vce-regs* 1) (logand (+ idx 1) #x1FF))))
-               (t (setf (aref *vce-regs* ar) val))))))
+  (vce-port-write off val)
   nil)
 
 ;;; ---- HuC6272 KING (512 KiB KRAM, SCSI/CD-ROM & BG/ADPCM register bank) ----------------------
@@ -262,71 +290,81 @@
   (declare (type u32 addr-reg))
   (ldb (byte 10 18) addr-reg))
 
+;;; HuC6272: the registers that AR selects, at 4 * AR; three of them are KRAM's mode and addresses, one its data
+(defdevice huc6272 :size #x200
+  :rest (aref *king-regs* (ash off -2)) :rest-write ((setf (aref *king-regs* (ash off -2)) v)))
+(defdevreg huc6272 kram-mode          #x20 :place *king-kram-mode*)
+(defdevreg huc6272 kram-read-address  #x24 :place *king-kram-ra*)
+(defdevreg huc6272 kram-write-address #x28 :place *king-kram-wa*)
+(defdevreg huc6272 kram-read #x2C :access :ro :read-acts t
+  :read (let* ((waddr (logand *king-kram-ra* #x3FFFF))
+               (step (king-kram-step *king-kram-ra*))
+               (lo (kram-r16 waddr))
+               (hi (kram-r16 (+ waddr 1))))
+          (declare (type u32 waddr step) (type u16 lo hi))
+          (setq *king-kram-ra*
+                (logior (logand *king-kram-ra* #xFFFC0000)
+                        (logand (+ waddr (if (= step 0) 0 step)) #x3FFFF)))
+          (logior lo (ash hi 16))))
+(defdevreg huc6272 kram-write #x2C :access :wo :keep 0
+  :write ((let ((waddr (logand *king-kram-wa* #x3FFFF))
+                (step (king-kram-step *king-kram-wa*)))
+            (declare (type u32 waddr step))
+            (kram-w16 waddr (logand v #xFFFF))
+            (setq *king-kram-wa*
+                  (logior (logand *king-kram-wa* #xFFFC0000)
+                          (logand (+ waddr step) #x3FFFF))))))
+(define-device-access huc6272 :read huc6272-read :write huc6272-write)
+
+(defdevice king-port :size 8)
+(defdevreg king-port status #x0 :access :ro :read 0) ; idle: no SCSI or DMA error pending
+(defdevreg king-port ar     #x0 :access :wo :place *king-ar* :keep #x7F)
+(defdevreg king-port data   #x4 :keep 0 :read-acts t
+  :read (huc6272-read (* 4 (logand *king-ar* #x7F)))
+  :write ((huc6272-write (* 4 (logand *king-ar* #x7F)) v)))
+(define-device-access king-port :read king-port-read :write king-port-write)
+
 (defun king-read32 (off)
   "32-bit HuC6272 KING read (off 0 = status, off 4 = data)."
   (declare (type u32 off))
-  (case (logand off 4)
-    (0 #x00000000)                      ; idle status (no pending SCSI/DMA error)
-    (t (let ((ar *king-ar*))
-         (declare (type u8 ar))
-         (cond ((= ar #x08) *king-kram-mode*)
-               ((= ar #x09) *king-kram-ra*)
-               ((= ar #x0A) *king-kram-wa*)
-               ((= ar #x0B)
-                (let* ((waddr (logand *king-kram-ra* #x3FFFF))
-                       (step (king-kram-step *king-kram-ra*))
-                       (lo (kram-r16 waddr))
-                       (hi (kram-r16 (+ waddr 1))))
-                  (declare (type u32 waddr step) (type u16 lo hi))
-                  (setq *king-kram-ra*
-                        (logior (logand *king-kram-ra* #xFFFC0000)
-                                (logand (+ waddr (if (= step 0) 0 step)) #x3FFFF)))
-                  (logior lo (ash hi 16))))
-               (t (aref *king-regs* ar)))))))
+  (king-port-read off))
 
 (defun king-write32 (off val)
   "32-bit HuC6272 KING write (off 0 = AR, off 4 = data)."
   (declare (type u32 off) (type u32 val))
-  (case (logand off 4)
-    (0 (setq *king-ar* (logand val #x7F)))
-    (t (let ((ar *king-ar*))
-         (declare (type u8 ar))
-         (cond ((= ar #x08) (setq *king-kram-mode* val))
-               ((= ar #x09) (setq *king-kram-ra* val))
-               ((= ar #x0A) (setq *king-kram-wa* val))
-               ((= ar #x0B)
-                (let ((waddr (logand *king-kram-wa* #x3FFFF))
-                      (step (king-kram-step *king-kram-wa*)))
-                  (declare (type u32 waddr step))
-                  (kram-w16 waddr (logand val #xFFFF))
-                  (setq *king-kram-wa*
-                        (logior (logand *king-kram-wa* #xFFFC0000)
-                                (logand (+ waddr step) #x3FFFF)))))
-               (t (setf (aref *king-regs* ar) val))))))
+  (king-port-write off val)
   nil)
 
 ;;; ---- HuC6271 RAINBOW & HuC6230 SoundBox register stubs --------------------------------------
 
+(defdevice rainbow-port :size 8)
+(defdevreg rainbow-port status #x0 :access :ro :read 0)
+(defdevreg rainbow-port ar     #x0 :access :wo :place *rainbow-ar* :keep #x0F)
+(defdevreg rainbow-port data   #x4 :keep 0
+  :read (aref *rainbow-regs* *rainbow-ar*)
+  :write ((setf (aref *rainbow-regs* *rainbow-ar*) (wrap 16 v))))
+(define-device-access rainbow-port :read rainbow-port-read :write rainbow-port-write)
+
+(defdevice soundbox :size #x20 :width 8)
+(defdevreg soundbox reg (#x00 :count 32) :place (aref *soundbox-regs* i))
+(define-device-access soundbox :read soundbox-reg-read :write soundbox-reg-write)
+
 (defun rainbow-read16 (off)
   (declare (type u32 off))
-  (case (logand off 4)
-    (0 #x0000)
-    (t (aref *rainbow-regs* *rainbow-ar*))))
+  (rainbow-port-read off))
 
 (defun rainbow-write16 (off val)
   (declare (type u32 off) (type u16 val))
-  (case (logand off 4)
-    (0 (setq *rainbow-ar* (logand val #x0F)))
-    (t (setf (aref *rainbow-regs* *rainbow-ar*) val)))
+  (rainbow-port-write off val)
   nil)
 
 (defun soundbox-read8 (off)
   (declare (type u32 off))
-  (aref *soundbox-regs* (logand off #x1F)))
+  (soundbox-reg-read off))
 
 (defun soundbox-write8 (off val)
   (declare (type u32 off) (type u8 val))
-  (setf (aref *soundbox-regs* (logand off #x1F)) val)
+  (soundbox-reg-write off val)
   nil)
 
 ;;; ---- Per-scanline Dual-VDC + HuC6261 Priority Compositor (256x240) --------------------------
