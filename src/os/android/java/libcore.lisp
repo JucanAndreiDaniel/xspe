@@ -129,8 +129,6 @@
           (dex-add-long db (dex-int-to-long dst-offset)) byte-count))))
   (:method "unused" "(~ByteOrder;)Z" (order) (:private :static) (java-return (java-static "swapped" order)))
   (:method "<clinit>" "()V" () (:static :constructor)
-    (java-sput "BIG" (b2i (dex-if-eq (dex-invoke-static "~ByteOrder;" "nativeOrder" "()~ByteOrder;")
-                            (dex-sget-object "~ByteOrder;" "BIG_ENDIAN" "~ByteOrder;"))))
     (dex-try
       (let ((f (dex-invoke-virtual (dex-const-class "~Unsafe;") "~Class;" "getDeclaredField"
                  "(~String;)~Field;" (dex-const-string "theUnsafe"))))
@@ -138,4 +136,6 @@
         (java-sput "U" (dex-check-cast "~Unsafe;"
                          (dex-invoke-virtual f "~Field;" "get" "(~Object;)~Object;" 0))))
       (:catch ("Ljava/lang/ReflectiveOperationException;") e
-        (dex-throw (java-new "Ljava/lang/ExceptionInInitializerError;" "(Ljava/lang/Throwable;)V" e))))))
+        (dex-throw (java-new "Ljava/lang/ExceptionInInitializerError;" "(Ljava/lang/Throwable;)V" e))))
+    (java-sput "BIG" (b2i (dex-if-eq (dex-invoke-static "~ByteOrder;" "nativeOrder" "()~ByteOrder;")
+                            (dex-sget-object "~ByteOrder;" "BIG_ENDIAN" "~ByteOrder;"))))))

@@ -7143,7 +7143,6 @@
                            (dex-invoke-static "~Integer;" "parseInt" "(~String;)I"
                              (dex-invoke-static "~System;" "getProperty" "(~String;~String;)~String;"
                                (dex-const-string "snx.android.key_frames") (dex-const-string "4")))))
-    (java-sput "refreshing" (java-new "~AtomicBoolean;" "()V"))
     (let ((keys (dex-invoke-static "~System;" "getProperty" "(~String;)~String;"
                   (dex-const-string "snx.android.type"))))
       (let ((parts (if (and
@@ -7200,6 +7199,7 @@
                           (:invoke-static :self "lambda$static$2" "()V")) (dex-const-string "snx-script"))))
         (dex-invoke-virtual follower "~Thread;" "setDaemon" "(Z)V" 1)
         (dex-invoke-virtual follower "~Thread;" "start" "()V")))
+    (java-sput "refreshing" (java-new "~AtomicBoolean;" "()V"))
     (let ((end (dex-int-to-long 0)))
       (java-for-each (f "[J" (java-sget "tapFrames"))
         (setq end (dex-invoke-static "~Math;" "max" "(JJ)J" end (dex-add-long f (dex-int-to-long 3)))))

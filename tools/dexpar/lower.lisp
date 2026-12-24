@@ -142,18 +142,32 @@
     (do ((r x (cdr r))) ((not (consp r)))
       (walk-nodes f (car r)))))
 
-(defun free-locals (tree)
-  "the local variables TREE reads and does not declare, in the order of their first use"
+(defun local-class-made (x)
+  "the local class whose constructor the node X calls, by itself or for the superclass part, or NIL"
+  (let ((e (el x)) (d (gethash x *decl*)))
+    (cond ((and (mth-p e) (string= (mth-name e) "<init>")) (local-class-p (mth-cls e)))
+          ((and (cls-p d) (cls-super d)) (local-class-p (ct-cls (cls-super d)))))))
+
+(defun local-class-p (c) (and (eq (cls-nest c) :local) c))
+
+(defun free-locals (tree &optional super path)
+  "the local variables that TREE, or a local class that it makes, reads and does not declare, in the order of their
+first use: an instance is made with what its class captures. SUPER: the superclass, when TREE is a class; PATH: the
+classes being looked at, which may make themselves"
   (let ((declared (make-hash-table :test 'eq))
         (seen (make-hash-table :test 'eq))
         (used nil))
-    (walk-nodes (lambda (x)
-                  (let ((d (gethash x *decl*)) (e (el x)))
-                    (when (lv-p d) (setf (gethash d declared) t))
-                    (when (and (eq (car x) :name) (lv-p e) (not (gethash e seen)))
-                      (setf (gethash e seen) t)
-                      (push e used))))
-                tree)
+    (flet ((use (v) (unless (gethash v seen) (setf (gethash v seen) t) (push v used))))
+      (flet ((made (c)
+               (unless (member c path)
+                 (mapc #'use (free-locals (cls-ast c) (cls-super c) (cons c path))))))
+        (when (and super (local-class-p (ct-cls super))) (made (ct-cls super)))
+        (walk-nodes (lambda (x)
+                      (let ((d (gethash x *decl*)) (c (local-class-made x)))
+                        (when (lv-p d) (setf (gethash d declared) t))
+                        (when (and (eq (car x) :name) (lv-p (el x))) (use (el x)))
+                        (when c (made c))))
+                    tree)))
     (remove-if (lambda (v) (gethash v declared)) (nreverse used))))
 
 ;;; ---- the classes' outer instances and captures ----------------------------------------------
@@ -164,15 +178,17 @@
               (eq (cls-kind c) :class)
               (member (cls-kind (cls-encl c)) '(:class :enum)))
          (setf (cls-outer c) (cls-encl c)))
-        ((and (member (cls-nest c) '(:local :anon)) (not (env-static (cls-env c))))
+        ;; a local enum, record or interface is static [JLS21] 8.9, 8.10, 9.1.1.3
+        ((and (member (cls-nest c) '(:local :anon)) (eq (cls-kind c) :class) (not (env-static (cls-env c))))
          (setf (cls-outer c) (cls-encl c))))
   (when (member (cls-nest c) '(:local :anon))
-    (setf (cls-captures c) (free-locals (cls-ast c)))))
+    (setf (cls-captures c) (free-locals (cls-ast c) (cls-super c) (list c)))))
 
 ;;; ---- a method body --------------------------------------------------------------------------
 
 (defstruct body ci me static (names (make-hash-table :test 'eq)) (used (list "this"))
-  (locals (make-hash-table :test 'eq)) (bindings nil) (loops nil) (n 0) (ret nil))
+  (locals (make-hash-table :test 'eq)) (bindings nil) (loops nil) (n 0) (ret nil)
+  (shared (make-hash-table :test 'eq))) ; the locals that a switch binds for its later case groups
 
 (defstruct lp label brk cont far result)
 
@@ -259,6 +275,9 @@
                     (declare-local b v)
                     (let* ((init (if (third d) (value b (third d) (lv-type v)) "0"))
                            (name (vname b v)))
+                      (when (gethash v (body-shared b))
+                        (when (third d) (push (L "setq" name init) out))
+                        (return (nconc (nreverse out) (block-forms b (cdr r)))))
                       (return (nconc (nreverse out)
                                      (list (list* "let" (L (L name init)) (block-forms b (cdr r)))))))))
           (:localclass)
@@ -478,22 +497,17 @@
     (and (string= op "-") (eq (car x) :lit) (member (cadr x) '(:int :long))
          (decimal (wrap-int (- (caddr x)) (if (eq (cadr x) :int) 32 64))))))
 
-(defun const-key (e)
-  "the integer a case constant says, when javac gives it as one, or NIL"
-  (let ((x (strip e)))
-    (cond ((and (eq (car x) :lit) (member (cadr x) '(:int :long :char))) (decimal (caddr x)))
-          ((and (eq (car x) :unary) (negative-literal x)))
-          ((fld-p (el x))
-           (let ((v (fld-constant (el x))))
-             (and (not (eq v :none)) (integerp v) (not (member (fld-type (el x)) '(:float :double)))
-                  (decimal v))))
-          (t nil))))
-
-(defun string-key (lab)
-  (let ((x (strip lab)))
-    (cond ((and (eq (car x) :lit) (eq (cadr x) :string)) (caddr x))
-          ((fld-p (el x)) (let ((v (fld-constant (el x)))) (and (vectorp v) v)))
-          (t nil))))
+(defun shared-locals (cases)
+  "the locals that a group of CASES declares and a later one names: their scope is the rest of the switch [JLS21] 6.3"
+  (let ((declared nil) (shared nil))
+    (dolist (c cases (nreverse shared))
+      (let ((statements (cadddr c)))
+        (walk-nodes (lambda (x)
+                      (when (and (eq (car x) :name) (member (el x) declared)) (pushnew (el x) shared)))
+                    statements)
+        (dolist (s statements)
+          (when (eq (car s) :local)
+            (dolist (d (cadddr s)) (push (gethash d *decl*) declared))))))))
 
 (defun switch-form (b sel cases result)
   "RESULT: a switch expression's type, which each of its values is made [JLS21] 15.28.1; NIL for a statement"
@@ -506,7 +520,11 @@
            (enump (and (ct-p st) (enum-p (ct-cls st))))
            (boxed (and (ct-p st) (not stringp) (not enump)))
            (v (fresh b "%switch"))
-           (selector (value b sel nil)))
+           (selector (value b sel nil))
+           (shared (and cases (not (caddr (car cases))) (shared-locals cases))))
+      (dolist (l shared)
+        (declare-local b l)
+        (setf (gethash l (body-shared b)) t))
       (cond (enump (setq selector (L "dex-invoke-virtual" selector (q sd) (q "ordinal") (q "()I")))
                    (unless (source-p (ct-cls st)) (foreign-method sd "ordinal" "()I")))
             (boxed (setq selector (unbox selector sd))))
@@ -522,9 +540,8 @@
                       ((and (eq (car lab) :lit) (eq (cadr lab) :null)) (push ":null" keys))
                       (enump (let ((f (el lab)))
                                (push (decimal (ordinal (fld-cls f) f)) keys)))
-                      (stringp (let ((sv (string-key lab)))
-                                 (push (if sv (str-lit sv) (value b lab nil)) keys)))
-                      (t (push (or (const-key lab) (value b lab nil)) keys))))
+                      (stringp (push (str-lit (gethash lab *case-constants*)) keys))
+                      (t (push (decimal (gethash lab *case-constants*)) keys))))
               (setq keys (nreverse keys))
               (when defaultp (setq def tag))
               (when keys (push (L keys tag) keys-tags))
@@ -543,7 +560,7 @@
                                   (L (L ":default" (or def end))))))
             (pop (body-loops b))
             (L "block" brk
-               (L "let" (L (L v selector))
+               (L "let" (cons (L v selector) (mapcar (lambda (l) (L (vname b l) "0")) shared))
                   (append (L "tagbody" dispatch) (nreverse tags) (and end (list end)))))))))))
 
 ;;; ---- expressions ----------------------------------------------------------------------------
@@ -701,6 +718,7 @@
               (:double (L "dex-const-double" (hex x)))
               (:string (L "dex-const-string" (str-lit x))))))
     (:this (if (cadr e) (receiver-for b (ct-cls (ty e))) "this"))
+    (:super "this")
     (:name (name-value b e))
     (:select (select-value b e))
     (:class-lit (L "dex-const-class" (q (desc (ty (cadr e))))))
@@ -785,7 +803,6 @@
                                    ((member pd '("J" "F" "D" "C" "Z" "Ljava/lang/String;" "Ljava/lang/CharSequence;")
                                             :test #'string=)
                                     pd)
-                                   ((prefixp "[C" pd) "[C")
                                    (t "Ljava/lang/Object;"))))
                     (string-part ad (value b p nil))))
                 parts)))
@@ -866,6 +883,13 @@
         (L (concatenate 'string "dex-sget" (slot-suffix fd)) (q od) (q (fld-name f)) (q fd))
         (iget b (or obj (receiver-for b owner)) od (fld-name f) fd))))
 
+(defun after-target (b target form)
+  "FORM, a static member's, after the expression TARGET that it is named through, whose value is not used
+[JLS21] 15.11.1, 15.12.4.1"
+  (if (or (null target) (cls-p (el target)) (member (car (strip target)) '(:name :this :super)))
+      form
+      (L "progn" (value b target nil) form)))
+
 (defun select-value (b e)
   (let* ((target (cadr e))
          (name (caddr e))
@@ -873,7 +897,7 @@
          (x (el e)))
     (cond ((and (at-p tt) (string= name "length")) (L "dex-array-length" (value b target nil)))
           ((fld-p x) (if (mod-p :static (fld-mods x))
-                         (field-get b x nil)
+                         (after-target b target (field-get b x nil))
                          (field-get b x (value b target nil))))
           (t (todo-form (format nil "select ~A" name))))))
 
@@ -894,7 +918,9 @@
                   (fd (desc (fld-type x))))
              (unless (source-p owner) (foreign-field od fname fd))
              (if (mod-p :static (fld-mods x))
-                 (make-place :get (L (concatenate 'string "dex-sget" (slot-suffix fd)) (q od) (q fname) (q fd))
+                 (make-place :binds (let ((target (and (eq (car e) :select) (after-target b (cadr e) nil))))
+                                     (and target (L (L (fresh b "%target") (cadr target)))))
+                             :get (L (concatenate 'string "dex-sget" (slot-suffix fd)) (q od) (q fname) (q fd))
                              :set (lambda (v)
                                     (L (concatenate 'string "dex-sput" (slot-suffix fd)) (q od) (q fname) (q fd) v)))
                  (let ((obj (if (eq (car e) :select) (value b (cadr e) nil) (receiver-for b owner)))
@@ -1097,6 +1123,7 @@
               (foreign-if-needed qd name md))
             (let ((f (append (list op) (and recv (list recv)) (L (q qd) (q name) (q md)) actual))
                   (rt (ty e)))
+              (when staticp (setq f (after-target b r f)))
               ;; a generic method's result, erased, is cast back where javac casts it
               (if (and rt (not (primitive-p rt)) (not (eq rt :void))
                        (let ((erased (desc (mth-ret m))))
@@ -1272,6 +1299,8 @@
                  (bound nil)
                  (kind nil))
             (unless (source-p owner) (foreign-method od mname md))
+            (when (and (string= mname "<init>") (or (cls-outer owner) (cls-captures owner)))
+              (cannot "a reference to the constructor of ~A, which takes an outer instance or locals" (cls-name owner)))
             (cond ((string= mname "<init>") (setq kind ":new-instance"))
                   ((mod-p :static (mth-mods m)) (setq kind ":invoke-static"))
                   (t (setq kind (if (interface-p owner) ":invoke-interface" ":invoke-virtual"))
@@ -1349,6 +1378,16 @@
                  (setq forms (block-forms b stmts)))
              (append f (wrap-body b forms)))))))))
 
+(defun text-order (c items)
+  "ITEMS, fields and initializers of the class C, in the order of the text [JLS21] 12.4.2, 12.5"
+  (let ((place (make-hash-table :test 'eq)) (n 0))
+    (dolist (m (nth 7 (cls-ast c)))
+      (case (car m)
+        (:field (dolist (d (cadddr m)) (setf (gethash d place) (incf n))))
+        (:init (setf (gethash (caddr m) place) (incf n)))
+        (t (setf (gethash m place) (incf n)))))
+    (sort items #'< :key (lambda (i) (gethash (if (fld-p i) (fld-ast i) i) place)))))
+
 (defun emit-class (ci)
   (incf *nclasses*)
   (let ((options nil)
@@ -1368,7 +1407,11 @@
          (unless (member ":abstract" acc :test #'string=) (setq acc (append acc (L ":abstract"))))
          (setq acc (append acc (L ":interface")))
          (when (eq kind :annotation) (setq acc (append acc (L ":annotation")))))
-        (:enum (setq acc (append acc (L ":enum")))))
+        (:enum
+         ;; one with an abstract method, which its constants' bodies have [JLS21] 8.9.1
+         (when (and (enum-p ci) (abstract-methods ci))
+           (setq acc (append acc (L ":abstract"))))
+         (setq acc (append acc (L ":enum")))))
       (when acc (setq options (append options (L ":access" acc)))))
     (setq options (append options (L ":source" (q (cls-file ci)))))
     (when (eq (cls-nest ci) :member)
@@ -1398,7 +1441,7 @@
         (if (cadr m)
             (push (caddr m) clinit)
             (push (caddr m) instance-init))))
-    (setq clinit (nreverse clinit) instance-init (nreverse instance-init))
+    (setq clinit (text-order ci clinit) instance-init (text-order ci instance-init))
     (when isenum
       (push (L ":field" (q "$VALUES") (q (concatenate 'string "[" desc)) (L ":private" ":static" ":final" ":synthetic"))
             members))

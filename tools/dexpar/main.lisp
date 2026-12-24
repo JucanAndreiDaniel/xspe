@@ -56,6 +56,14 @@
         (enter-unit (parse-string (concatenate 'string "package " pkg ";
 " text) *file*) *file* nil)))))
 
+(defun one-class (tree)
+  "the compilation unit TREE, refused when it has no class: a file cut short before its first one"
+  (unless (or (cadddr tree)
+              (member (subseq *file* (1+ (or (position #\/ *file* :from-end t) -1)))
+                      '("package-info.java" "module-info.java") :test #'string=))
+    (cannot "no class in the file"))
+  tree)
+
 ;; with keep=1 each file that is not parsed and each class that is not attributed or not lowered is said, and the run
 ;; stops after the last, with no file written
 (defun parse-units (src files)
@@ -63,7 +71,7 @@
   (loop for f in (sort (copy-list files) #'string<)
         for tree = (catch 'class
                      (let ((*file* f))
-                       (parse-file (concatenate 'string src "/" f))))
+                       (one-class (parse-file (concatenate 'string src "/" f)))))
         when tree collect (cons f tree)))
 
 (defun compile-units (units)

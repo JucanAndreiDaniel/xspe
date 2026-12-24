@@ -1052,6 +1052,8 @@ when its type is the method's own type parameter, a conditional when one of its 
     (and (not (eq v :none)) (eq vt :int)
          (case ty (:byte (<= -128 v 127)) (:short (<= -32768 v 32767)) (:char (<= 0 v 65535))))))
 
+(defvar *case-constants* (make-hash-table :test 'eq) "the value of a case label that is no enum constant")
+
 (defun attr-switch (selector cases env expr-target node)
   "attribute the switch of SELECTOR; the value's type when NODE, a switch expression"
   (let* ((st (attr selector env))
@@ -1066,7 +1068,11 @@ when its type is the method's own type parameter, a conditional when one of its 
                 (let ((f (find-field ec (cadr (strip l)))))
                   (unless f (cannot "~A has no constant ~A" (cls-name ec) (cadr (strip l))))
                   (note l st f))
-                (attr l e))))
+                (progn (attr l e)
+                       (unless (and (eq (car (strip l)) :lit) (eq (cadr (strip l)) :null))
+                         (let ((v (const-eval l e)))
+                           (when (eq v :none) (cannot "a case label that is no constant"))
+                           (setf (gethash l *case-constants*) v)))))))
         (cond ((not arrow) (let ((cell (list nil)))
                              (setq e (attr-stmt-list body e cell))
                              (setq values-seen (append (cdr cell) values-seen))))
@@ -1098,7 +1104,11 @@ when its type is the method's own type parameter, a conditional when one of its 
     (:this (note node (if (cadr node)
                           (let ((c (resolve-class (cadr node) env))) (class-type c (cls-tparams c)))
                           (class-type (env-cls env) (cls-tparams (env-cls env))))))
-    (:super (note node (cls-super (if (cadr node) (resolve-class (cadr node) env) (env-cls env)))))
+    (:super (let ((c (if (cadr node) (resolve-class (cadr node) env) (env-cls env))))
+              (cond ((interface-p c) (cannot "~A.super, a superinterface's method" (cls-name c)))
+                    ((not (eq c (env-cls env)))
+                     (cannot "~A.super, the superclass's member of an outer instance" (cls-name c)))
+                    (t (note node (cls-super c))))))
     (:class-lit (let ((tt (resolve-type (cadr node) env)))
                   (note (cadr node) tt)
                   (note node (named-type "java.lang.Class"

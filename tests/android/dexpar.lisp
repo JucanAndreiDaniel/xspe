@@ -273,6 +273,66 @@ class Made {
     "case-3 (return-from switch-1 (dex-int-to-double 5)) case-4 (return-from switch-1 (dex-int-to-double k))"
     "case-3 (return-from switch-1 (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" k)) case-4 (return-from switch-1 0)"))
 
+;; field initializers and initializer blocks run in the order of the text [JLS21] 12.4.2, 12.5
+(defparameter *order*
+  "package o;
+class Order {
+    static int a = 1; static { b = 2; } static int b = 3;
+    int x = 1; { y = 2; } int y = x;
+}
+")
+(defparameter *order-say*
+  '("(dex-sput :self \"a\" \"I\" 1) (dex-sput :self \"b\" \"I\" 2) (dex-sput :self \"b\" \"I\" 3)"
+    "(java-set-field \"x\" \"I\" 1) (java-set-field \"y\" \"I\" 2) (java-set-field \"y\" \"I\" (java-field \"x\" \"I\"))"))
+
+;; a local of one case group is in scope in the next ones (6.3), a case label is a constant expression (15.29)
+(defparameter *cases*
+  "package k;
+class Cases {
+    static final int A = 4;
+    static final String S = \"s\";
+    int shared(int k) { switch (k) { case 1: int v = 5; int w = 1; return v + w; case 2: v = 7; return v; } return 0; }
+    int folded(int k) { final int l = 9; switch (k) { case A + 1: return 1; case (A << 2) | 1: return 2; case l: return 3; } return 0; }
+    int strings(String s) { switch (s) { case S + \"x\": return 1; case S: return 2; } return 0; }
+    int locals(char k, String s) {
+        final char c = 'c'; final byte b = 3; final String t = \"t\";
+        switch (s) { case t: return 1; case t + \"u\": return 2; }
+        return switch (k) { case c -> 1; case b, 4 -> 5; default -> 2; };
+    }
+}
+")
+(defparameter *cases-say*
+  '("(let ((%switch-2 k) (v 0)) (tagbody (dex-sparse-switch %switch-2 ((1) case-3) ((2) case-4) (:default end-5)) case-3 (setq v 5) (let ((w 1)) (java-return (dex-add-int v w))) case-4 (setq v 7) (java-return v)"
+    "((5) case-3) ((17) case-4) ((9) case-5)"
+    "(dex-string-switch %switch-2 ((\"sx\") case-3) ((\"s\") case-4)"
+    "((\"t\") case-3) ((\"tu\") case-4)" "((99) case-8) ((3 4) case-9)"))
+
+;; a local class is made with what it, its local superclass and the local classes that it makes capture (8.1.3); a
+;; local enum or record is static (8.9, 8.10)
+(defparameter *captures*
+  "package q;
+class Locals {
+    interface Make { Object get(); }
+    Object f(int a) {
+        class L { int v() { return a; } L again() { return new L(); } }
+        class M extends L { }
+        class N { Object o() { int in = 1; class P { int q() { return in; } } new P(); return new M(); } }
+        Make m = () -> new M();
+        return new N();
+    }
+    Object g(int a) { enum E { X } record R(int n) { } return new Object[] { E.X, new R(a) }; }
+}
+")
+(defparameter *captures-say*
+  '("\"lambda$f$0\" \"(I)Ljava/lang/Object;\") this a)"
+    "(:method \"lambda$f$0\" \"(I)Ljava/lang/Object;\" (a) (:private :synthetic) (java-return (java-new \"Lq/Locals$1M;\" \"(Lq/Locals;I)V\" this a)))"
+    "(java-return (java-new \"Lq/Locals$1N;\" \"(Lq/Locals;I)V\" this a))"
+    "(dex-invoke-direct this \"Lq/Locals$1L;\" \"<init>\" \"(Lq/Locals;I)V\" (java-field \"this$0\" \"Lq/Locals;\") (java-field \"val$a\" \"I\"))"
+    "(java-return (java-new \"Lq/Locals$1M;\" \"(Lq/Locals;I)V\" (java-field \"this$0\" \"Lq/Locals;\") (java-field \"val$a\" \"I\")))"
+    "(java-class \"Lq/Locals$1E;\" (:super \"Ljava/lang/Enum;\" :access (:static :final :enum)"
+    "(java-new :self \"(Ljava/lang/String;I)V\" (dex-const-string \"X\") 0)"
+    "(java-new \"Lq/Locals$1R;\" \"(I)V\" a)"))
+
 ;; a member of package access is inherited in its package alone (8.2), a protected constructor is for super(...) and
 ;; new C(...) { } anywhere (6.6.2.2)
 (defparameter *packages*
@@ -352,6 +412,33 @@ class Infer {
     "(:method \"lambda$f$1\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"
     "(:method \"lambda$f$2\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
     "(dex-invoke-static \"Ljava/lang/Double;\" \"valueOf\" \"(D)Ljava/lang/Double;\" (if (dex-if-nez z) (dex-int-to-double (block switch-1"))
+
+;; an array in a string is what its toString gives (5.1.11); the expression that a static member is named through is
+;; evaluated (15.11.1, 15.12.4.1); super.x is this one's; an enum with an abstract method is abstract (8.9.1)
+(defparameter *members*
+  "package n;
+class Members {
+    static int s;
+    int x;
+    static int sm() { return 1; }
+    Members it() { return this; }
+    String text(char[] c) { return \"x\" + c; }
+    int call(Members m) { return it().sm() + m.sm(); }
+    int read() { return it().s; }
+    void write() { it().s = 1; }
+    static class Sub extends Members { int up() { return super.x; } }
+    enum Op { ADD { int f() { return 1; } }; abstract int f(); }
+    enum Run implements Runnable { X { public void run() { } } }
+}
+")
+(defparameter *members-say*
+  '("(java-return (java-string \"x\" (\"Ljava/lang/Object;\" c)))"
+    "(dex-add-int (progn (dex-invoke-virtual this :self \"it\" \"()Ln/Members;\") (dex-invoke-static :self \"sm\" \"()I\")) (dex-invoke-static :self \"sm\" \"()I\"))"
+    "(java-return (progn (dex-invoke-virtual this :self \"it\" \"()Ln/Members;\") (dex-sget :self \"s\" \"I\")))"
+    "(let* ((%target-1 (dex-invoke-virtual this :self \"it\" \"()Ln/Members;\"))) (dex-sput :self \"s\" \"I\" 1))"
+    "(java-return (dex-iget this \"Ln/Members;\" \"x\" \"I\"))"
+    "(java-class \"Ln/Members$Op;\" (:super \"Ljava/lang/Enum;\" :access (:static :abstract :enum)"
+    "(java-class \"Ln/Members$Run;\" (:super \"Ljava/lang/Enum;\" :interfaces (\"Ljava/lang/Runnable;\") :access (:static :abstract :enum)"))
 
 ;; a class's own and inherited fields and member classes hide the locals of the method around it [JLS21] 6.4.1
 (defparameter *hidden*
@@ -552,6 +639,10 @@ class Least {
     int f() { return Thread.NOWHERE; } }")
     ("lines" . "class B {
     int f(java.util.List<String> l) { return l.nothing(); } }")
+    ("upper" . "class B { class C { int f() { return B.super.hashCode(); } } }")
+    ("iface" . "class B { interface I { default int g() { return 1; } } class C implements I { int f() { return I.super.g(); } } }")
+    ("label" . "class B { int f(int k, int j) { switch (k) { case j: return 1; } return 0; } }")
+    ("empty" . "")
     ("open" . "class B { static <X> X none() { return null; } static void a(Object o) { } static void a(String o) { }
 void f() { a(none()); } }")
     ("several" . "class B { Object f(boolean z, int k) { return z ? switch (k) { case 1 -> 1; default -> 2.5; } : 3; } }")
@@ -565,9 +656,23 @@ void f() { a(none()); } }")
     (let ((path (concatenate 'string (car b) "/B.java")))
       (catch 'class
         (let* ((*file* path)
-               (tree (parse-string (concatenate 'string "package " (car b) "; " (cdr b)) path)))
+               (tree (one-class (parse-string (concatenate 'string "package " (car b) "; " (cdr b)) path))))
           (compile-units (list (cons path tree))))))
     (check (> *keep* 0) (format nil "~A is not refused" (car b))))
+  ;; what the lowering refuses is said for each class, and the others are lowered
+  (setq *keep* 0)
+  (let ((libs (lower-classes
+                (compile-units
+                  (mapcar (lambda (n)
+                            (let ((path (concatenate 'string "low/" n ".java")))
+                              (cons path (parse-string (concatenate 'string "package low;
+class " n " { class In { In(int i) { } } java.util.function.Function<Integer, Object> f() { return "
+                                                                    (if (string= n "Good") "null" "In::new") "; } }")
+                                                       path))))
+                          '("Bad" "Good" "Worse"))))))
+    (check (= *keep* 2) (format nil "~D of 2 refusals of the lowering" *keep*))
+    (check (search "low/Good" (library-text "low" (cdr (assoc "low" libs :test #'string=)) "a test" t))
+           "Good is not lowered"))
   (setq *keep* nil))
 
 (compile-test)
@@ -575,8 +680,12 @@ void f() { a(none()); } }")
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
 (fix-test "made" (list (cons "d/Made.java" *made*)) *made-say*)
+(fix-test "order" (list (cons "o/Order.java" *order*)) *order-say*)
+(fix-test "cases" (list (cons "k/Cases.java" *cases*)) *cases-say*)
+(fix-test "captures" (list (cons "q/Locals.java" *captures*)) *captures-say*)
 (fix-test "infer" (list (cons "u/Infer.java" *infer*)) *infer-say*)
 (fix-test "packages" *packages* *packages-say*)
+(fix-test "members" (list (cons "n/Members.java" *members*)) *members-say*)
 (fix-test "protected" *protected* '("(dex-invoke-direct this \"Lpa/One;\" \"<init>\" \"(I)V\" x)"))
 (fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
 (fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
