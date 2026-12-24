@@ -34,9 +34,13 @@ set(XSPE_LV2_RAM_MIB 200 CACHE STRING "LV2: the MiB of main memory to reckon wit
 if(NOT XSPE_LV2_RAM_MIB MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "XSPE_LV2_RAM_MIB=${XSPE_LV2_RAM_MIB}: a number of MiB")
 endif()
-# the kit itself takes about 12 (its code and data, the recompiler's tables; 11.4 for the N64's, measured); 32 more stay free, for its threads' stacks,
+# the kit itself takes about 12 (its code and data, the recompiler's tables; 11.4 for the N64's, measured), or ~36 with
+# the RSX presenter (grv, rsxraster and the fallback swraster pools); 32 more stay free, for its threads' stacks,
 # the buffers of the picture and the sound, and what GameOS takes of its own accord
 set(xspe_lv2_kit_mib 12)
+if(XSPE_GPU STREQUAL "rsx")
+    set(xspe_lv2_kit_mib 36)
+endif()
 set(xspe_lv2_free_mib 32)
 math(EXPR xspe_lv2_code_mib "${XSPE_LV2_RAM_MIB} - ${xspe_lv2_mib} - ${xspe_lv2_kit_mib} - ${xspe_lv2_free_mib}")
 # 64 hold about as many blocks as the tables do (32768, src/rec/hosts.lisp; a block takes 2.5 KiB of PowerPC code)
