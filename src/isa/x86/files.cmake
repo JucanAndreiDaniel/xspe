@@ -57,6 +57,7 @@ set(xspe_x86_shared
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flags.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fpmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/x87.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defx86.lisp
