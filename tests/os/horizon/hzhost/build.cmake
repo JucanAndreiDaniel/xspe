@@ -21,7 +21,7 @@ xspe_hzgen_decls(decls ${TOP})
 list(JOIN decls "," decls)
 list(JOIN inputs "|" inputs)
 run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
-    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
+    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c,${rt}/horizon/disphz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
     -P ${TOP}/tools/isagen/buildgen.cmake)
 
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
@@ -32,7 +32,7 @@ set(incs -I${rt}/horizon -I${rt}/console -I${rt}/common -I${rt}/unix -I${rt}/scr
 # NRO, the program with the hzsys.h of the folder GEN; its objects lie there too
 function(program gen nro)
     set(objs)
-    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c ${rt}/horizon/threadhz.c
+    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c ${rt}/horizon/threadhz.c ${rt}/horizon/disphz.c
             ${CMAKE_CURRENT_LIST_DIR}/fstest.c)
         get_filename_component(n ${src} NAME_WE)
         set(f)

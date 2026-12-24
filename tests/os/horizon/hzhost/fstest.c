@@ -182,6 +182,19 @@ static void threads(void)
 	CHECK(CTIL_N(host_rec_count)(3) == (WORKERS + 40u) * (uint64_t)ROUNDS);
 }
 
+/* the display's layer: its buffer queue's id, again after a close */
+static void display(void)
+{
+	struct hz_layer l;
+	uint32_t i;
+	for (i = 0; i < 2; i++) {
+		CHECK(hz_layer_open(&l) == 0);
+		CHECK(l.relay != 0 && l.binder == 1);
+		hz_layer_close(&l);
+		CHECK(l.binder == 0 && l.relay == 0);
+	}
+}
+
 /* addresses kept in data: the program moved itself there (start.c) */
 static uint32_t (*volatile stored)(uint32_t) = block;
 static const char *volatile words[2] = { "one", "two" };
@@ -283,6 +296,7 @@ void CTIL_N(main)(void)
 	config();
 	code();
 	threads();
+	display();
 
 	n = put(DATA, "fstest: all checks passed\n");
 	CTIL_N(host_write_bytes)(DATA, n);

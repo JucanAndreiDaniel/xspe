@@ -234,11 +234,11 @@
                           (error "hzgen: ~A ~A: a buffer of list ~A is not described yet" iface command list))
                         (param "~:[const ~;~]void *~A" (eq list :b) cname)
                         (if (> fixed 0)
-                            (line "uint64_t ~A_size = ~Du;" cname fixed)
-                            (param "uint64_t ~A_size" cname))
+                            (line "uint64_t ~A_bytes = ~Du;" cname fixed)
+                            (param "uint64_t ~A_bytes" cname))
                         (if (eq list :x)
-                            (line "hz_desc_x(m + ~D, ~Du, ~A, ~A_size);" (floor (+ desc (* 8 i)) 4) i cname cname)
-                            (line "hz_desc_map(m + ~D, ~A, ~A_size, ~Du);"
+                            (line "hz_desc_x(m + ~D, ~Du, ~A, ~A_bytes);" (floor (+ desc (* 8 i)) 4) i cname cname)
+                            (line "hz_desc_map(m + ~D, ~A, ~A_bytes, ~Du);"
                                   (floor (+ desc (* 8 nx) (* 12 (+ i (if (eq list :b) na 0)))) 4) cname cname
                                   (os.horizon.ipc::ipc-buffer-map-flags attr)))))))
                   (t

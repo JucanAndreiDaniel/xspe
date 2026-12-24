@@ -100,6 +100,10 @@
 (defconstant vi-interval-min -3)
 (defconstant vi-park-tag 2)                        ; the top byte of a parked DEQUEUE's word (nvdrv's is 1)
 (defconstant vi-refresh-60 #x42700000)             ; 60.0f
+;; the native window that OpenLayer and CreateStrayLayer write, a parcel with one flattened binder: its bytes, and
+;; where the binder's id stands (a kit that shows its picture reads it, tools/ctil/resolute/horizon/disphz.c)
+(defconstant vi-window-bytes #x3C)
+(defconstant vi-window-binder-at #x18)
 
 (defconstant slot-free 0)
 (defconstant slot-dequeued 1)
@@ -252,13 +256,13 @@
   "the native window of BINDER into the buffer OUT of SIZE bytes -> the result; its size is always 0x3C"
   (declare (type (unsigned-byte 64) out size) (type (unsigned-byte 32) binder))
   (cond ((= binder 0) rc-vi-operation-failed)
-        ((or (= out 0) (< size #x3C))
+        ((or (= out 0) (< size vi-window-bytes))
          (when (ipc-say-once #x56490002)
            (ipc-say 1 "vi: the native window's buffer has " (hex size 4) " bytes, 0x3C are needed"))
          rc-ok)
         (t (dotimes (i (min size #x100)) (ww8 (+ out i) 0))
            (ww32 out #x28) (ww32 (+ out 4) #x10) (ww32 (+ out 8) 4) (ww32 (+ out 12) #x38)
-           (ww32 (+ out #x10) 2) (ww32 (+ out #x14) 1) (ww64 (+ out #x18) binder)
+           (ww32 (+ out #x10) 2) (ww32 (+ out #x14) 1) (ww64 (+ out vi-window-binder-at) binder)
            (ww64 (+ out #x28) #x0076726470736964)           ; "dispdrv"
            rc-ok)))
 
