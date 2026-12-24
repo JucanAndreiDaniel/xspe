@@ -58,7 +58,12 @@ if(XSPE_MACHINE STREQUAL "n64")
         ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
         ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
     # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
-    xspe_eval_test(n64_idle ${n64_lisp} ${n64_t}/idle.lisp)
+    # Its case of a boot that the graphics HLE takes runs only with that in the build: without it, its own golden
+    if(XSPE_HLE AND XSPE_N64_GFX_HLE)
+        xspe_eval_test(n64_idle ${n64_lisp} ${n64_t}/idle.lisp)
+    else()
+        xspe_eval_test(n64_idle_nogfx ${n64_lisp} ${n64_t}/idle.lisp)
+    endif()
     # a loop that only waits for a device (core/waitturn.lisp): one turn proved and the others counted, against each one run;
     # and loops of which no turn may be counted
     xspe_eval_test(n64_waits ${n64_lisp} ${n64_t}/waits.lisp)

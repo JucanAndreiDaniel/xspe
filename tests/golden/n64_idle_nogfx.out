@@ -1,0 +1,21 @@
+beq: insns 100001 100001
+beq: the same pc, cycles, Count, retired, time, frames and R1: 1
+beq: batches ended early 1 0; instructions counted without running 1 0
+jalr: insns 100001 100001
+jalr: the same pc, cycles, Count, retired, time, frames and R1: 1
+jalr: batches ended early 0 0; instructions counted without running 0 0
+rsp break-even: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp break-odd: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp silent-halt: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp dp-mid-task: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp long-rsp: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp dma-selfmod-even: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp dma-selfmod-odd: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp jalr-rsp: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
+rsp cpi2-dp: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp dpc-clock: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp dma-confirm: same=1 rsp-skips=0/0 rsp-idle-insns=0/0 bd=0
+rsp dma-confirm-slot: same=1 rsp-skips=0/0 rsp-idle-insns=0/0 bd=0
+rsp turns cpi=1: same=1 rsp-insns=13334/13334 idle-skips=1/0 rsp-skips=0/0
+rsp turns cpi=2: same=1 rsp-insns=26668/26668 idle-skips=1/0 rsp-skips=0/0
+[exit 0]

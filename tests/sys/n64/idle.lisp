@@ -197,8 +197,9 @@
 (rsp-idle-case "cpi2-dp"      #x1000FFFF 0 80  :cpi 2 :limit 2000 :dp-sync t :dma-addr #x200000)
 ;; 8. DPC_CLOCK read and clear by RSP after a loop (#4193)
 (rsp-idle-case "dpc-clock"    #x1000FFFF 0 100 :limit 2000 :read-dpc-clock t)
-;; 9. Watched HLE boot takes task after 158 RSP steps; Count at finish IRQ must match (#4193)
-(rsp-idle-case "hle-boot"     #x1000FFFF 0 100 :limit 2500 :hle-steps 158)
+;; 9. Watched HLE boot takes task after 158 RSP steps; Count at finish IRQ must match (#4193). The RSP asks
+;; only in a build with the graphics HLE (src/sys/n64/sp.lisp)
+(build-case (:n64-gfx (rsp-idle-case "hle-boot"     #x1000FFFF 0 100 :limit 2500 :hle-steps 158)))
 ;; 10. RSP DMA overwrites branch at #x1000 during the confirming branch (step 3) and delay slot (step 4, cpi=16, #4193)
 (rsp-idle-case "dma-confirm"      #x1000FFFF 0 4 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)
 (rsp-idle-case "dma-confirm-slot" #x1000FFFF 0 6 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)
