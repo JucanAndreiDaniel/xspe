@@ -47,4 +47,12 @@ STHBRX: width 16 store swap value rs base ra base-zero index rb disp 0
 STWBRX: width 32 store swap value rs base ra base-zero index rb disp 0
 LMW: no one access
 LFD: no one access
+CUT-NOTHING: one access
+CUT-LOADED: no one access
+CUT-STORED: no one access
+CUT-SWAPPED: no one access
+CUT-ADDRESS: no one access
+CUT-INDEX: no one access
+CUT-UPDATE: no one access
+CUT-SIGN: no one access
 [exit 0]

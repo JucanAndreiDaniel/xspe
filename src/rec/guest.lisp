@@ -1277,25 +1277,28 @@
      (:width BITS :store S :signed S :swap S :value F :base F :base-zero Z :index F :disp FORM :update U).
      The register of :value's field is loaded or stored, its low bits, extended by their sign with :signed, their bytes
      the other way about with :swap. The address is :base's register, with :base-zero 0 where that field is 0, plus
-     :index's register or :disp, a form of the fields; with :update it goes to :base's register too"
+     :index's register or :disp, a form of the fields; with :update it goes to :base's register too. A body that cuts
+     bits off an address or a value has none of these facts"
     (let* ((bus (or (core::mem-bus (gethash state core::*mems*) nil) (error "~A has no bus (DEFBUS)" state)))
            (sizes '(8 16 32 64)) (reads (core::bus-names bus "READ" sizes)) (writes (core::bus-names bus "WRITE" sizes))
            (raised (list (car (core::exct-place (find-exceptions state))) 'cpu))
+           (ea-bits (getf (find-mem state) :addr-width))
            (acts (let ((w (let ((isel::*pure-fns* (isel::guest-readers state))) (isel::guest-writes insn nil))))
                    (if (rassoc :unknown w) nil w)))
            (access (cdr (find-if (lambda (w) (and (eq (caar w) :effect) (or (member (cadar w) reads) (member (cadar w) writes))))
                                  acts)))
            (regs (remove-if-not (lambda (w) (eq (caar w) :reg)) acts)))
-      (labels ((bare (x) (if (and (consp x) (eq (car x) 'wrap)) (bare (third x)) x))
+      (labels ((bare (x bits)           ; X without the wraps that keep its low BITS
+                 (if (and (consp x) (eq (car x) 'wrap) (integerp (second x)) (>= (second x) bits)) (bare (third x) bits) x))
                ;; what a register gets where the access raised nothing
-               (gets (w) (let ((x (bare (cdr w))))
-                           (if (and (consp x) (eq (car x) 'if) (equal (second x) `(= ,raised 0))) (bare (third x)) x)))
+               (gets (w) (let ((x (bare (cdr w) ea-bits)))
+                           (if (and (consp x) (eq (car x) 'if) (equal (second x) `(= ,raised 0))) (bare (third x) ea-bits) x)))
                (reg-of (x) (and (consp x) (eq (car x) :reg) (symbolp (second x)) (second x)))
                (static-p (x) (cond ((consp x) (and (not (member (car x) '(:reg :rf :slot))) (every #'static-p (cdr x))))
                                    ((symbolp x) (assoc x (insn-fields insn)))
                                    (t t)))
                (one (op width x) (and (consp x) (eq (car x) op) (eql (second x) width))))
-        (let* ((sum (and (consp access) (bare (second access))))
+        (let* ((sum (and (consp access) (bare (second access) ea-bits)))
                (store (and access (member (car access) writes) t))
                (width (and access (nth (position (car access) (if store writes reads)) sizes)))
                (update (find-if (lambda (w) (equal (gets w) sum)) regs))
@@ -1304,10 +1307,10 @@
                (zero (and (consp base) (eq (car base) 'if) (eql (third base) 0)
                           (equal (second base) `(= ,(reg-of (fourth base)) 0))))
                (field (reg-of (if zero (fourth base) base)))
-               (index (and field (reg-of (bare (third sum)))))
-               (x (if store (bare (third access)) (and value (gets value)))) (signed nil) (swap nil))
-          (when (and (not store) (one 'sext width x)) (setq signed t x (bare (third x))))
-          (when (one 'bswap width x) (setq swap t x (bare (third x))))
+               (index (and field (reg-of (bare (third sum) ea-bits))))
+               (x (if store (bare (third access) width) (and value (gets value)))) (signed nil) (swap nil))
+          (when (and (not store) (one 'sext width x)) (setq signed t x (bare (third x) width)))
+          (when (one 'bswap width x) (setq swap t x (bare (third x) width)))
           (and field (= (length acts) (+ 1 (length regs))) (= (length regs) (+ (if update 1 0) (if store 0 1)))
                (or index (static-p (third sum)))
                (if store (reg-of x) (equal x access))

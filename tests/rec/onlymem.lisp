@@ -27,3 +27,25 @@
     (cond (a (format t "~A:~{ ~(~A~)~}~%" (insn-name i)
                      (loop for (k v) on a by #'cddr when v append (if (eq v t) (list k) (list k v)))))
           ((member (symbol-name (insn-name i)) '("LMW" "LFD" "ADD") :test #'string=) (format t "~A: no one access~%" (insn-name i))))))
+;; bodies that cut bits off an address or a value: no fact says so, so none of them is one access, but the first is, which
+;; cuts nothing off
+(defmacro define-cuts (&rest bodies)
+  `(progn ,@(loop for (name . body) in bodies for k from 0
+                  collect `(isa.ppc::defppu ,name ((1 6) "rt:5 ra:5 rb:5" (,k 11)) (:asm ,(string-downcase (symbol-name name)) rt ra rb)
+                             (:doc "a body of this test") ,@body))))
+(in-package :isa.ppc)
+(rec::define-cuts
+  (cut-nothing (set-reg gpr rt (wrap 32 (mem 32 (wrap 32 (+ (reg gpr ra) (reg gpr rb)))))))
+  (cut-loaded (set-reg gpr rt (wrap 8 (mem 32 (wrap 32 (+ (reg gpr ra) (reg gpr rb)))))))
+  (cut-stored (set-mem 32 (wrap 32 (+ (reg gpr ra) (reg gpr rb))) (wrap 8 (reg gpr rt))))
+  (cut-swapped (set-mem 32 (wrap 32 (+ (reg gpr ra) (reg gpr rb))) (bswap 32 (wrap 8 (reg gpr rt)))))
+  (cut-address (set-reg gpr rt (mem 32 (wrap 16 (+ (reg gpr ra) (reg gpr rb))))))
+  (cut-index (set-reg gpr rt (mem 32 (wrap 32 (+ (reg gpr ra) (wrap 16 (reg gpr rb)))))))
+  (cut-update (let ((ea (wrap 32 (+ (reg gpr ra) (reg gpr rb)))))
+                (set-reg gpr rt (mem 32 ea))
+                (set-reg gpr ra (wrap 16 ea))))
+  (cut-sign (set-reg gpr rt (wrap 24 (sext 16 (mem 16 (wrap 32 (+ (reg gpr ra) (reg gpr rb)))))))))
+(in-package :rec)
+(dolist (n '(cut-nothing cut-loaded cut-stored cut-swapped cut-address cut-index cut-update cut-sign))
+  (format t "~A: ~:[no one access~;one access~]~%" n
+          (rec-access-of (find-insn 'isa.ppc::ppu (intern (symbol-name n) :isa.ppc)) 'isa.ppc::ppu)))
