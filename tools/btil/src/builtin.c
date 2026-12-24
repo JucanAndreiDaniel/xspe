@@ -2510,19 +2510,29 @@ DEF(p_chars_to_string)
 	return r;
 }
 
+/* a string designator and its length, which counts a NUL in a string or a character */
+static const char *str_arg_n(L x, L form, size_t *n)
+{
+	const char *s = str_arg(x, form);
+	*n = STRP(x) ? STR_N(x) : KIND(x) == K_CHR ? 1 : strlen(s);
+	return s;
+}
+
 DEF(p_string_concat)
 {
 	size_t n = 0;
 	L a;
 	char *buf, *p;
 	L r;
-	for (a = args; CONSP(a); a = CDR(a))
-		n += strlen(str_arg(CAR(a), form));
+	size_t l;
+	for (a = args; CONSP(a); a = CDR(a)) {
+		str_arg_n(CAR(a), form, &l);
+		n += l;
+	}
 	buf = malloc(n + 1);
 	p = buf;
 	for (a = args; CONSP(a); a = CDR(a)) {
-		const char *s = str_arg(CAR(a), form);
-		size_t l = strlen(s);
+		const char *s = str_arg_n(CAR(a), form, &l);
 		memcpy(p, s, l);
 		p += l;
 	}
