@@ -1,0 +1,24 @@
+== syntax.cpp
+syntax.cpp:1:11: the brackets do not match
+[exit 1]
+== modules.cpp
+modules.cpp:1:15: modules and module declarations are not supported
+[exit 1]
+== body.cpp
+body.cpp:1:44: no rule takes n, expected ;
+[exit 1]
+== fold.cpp
+fold.cpp:1:46: the operand of a fold expression needs parentheses
+[exit 1]
+== notype.cpp
+notype.cpp:1:1: no rule takes x
+[exit 1]
+== delims.cpp
+delims.cpp:1:9: the brackets do not match
+[exit 1]
+== literal.cpp
+literal.cpp:1:17: a character that starts no token
+[exit 1]
+== badchar.cpp
+badchar.cpp:1:11: a character that starts no token
+[exit 1]

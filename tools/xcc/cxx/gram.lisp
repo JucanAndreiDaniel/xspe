@@ -342,9 +342,9 @@ offset-path = IDENT <leaf> { '.' IDENT <leaf> | '[' expr ']' } ;
 
 paren-expr  = '(' <o-prev> <cx-free> paren-body <cx-pop> ')' ;
 paren-body  = ? at-lbrace ? compound <n-stmt-expr>
-            | '...' fold-op <op> assign-expr <n-fold>
+            | '...' fold-op <op> assign-expr <fold-check> <n-fold>
             | expr paren-rest ;
-paren-rest  = ? at-fold ? <fold-check> fold-op <op> '...' [ fold-op assign-expr ] <n-fold-right>
+paren-rest  = ? at-fold ? <fold-check> fold-op <op> '...' [ fold-op assign-expr <fold-check> ] <n-fold-right>
             | <n-paren-expr> ;
 fold-op     = binop | '=' | compound-op | ? at-comma-op ? ',' ;
 
