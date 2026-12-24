@@ -436,9 +436,6 @@
   (:every 2 :by 9 *opnb-ssg-halves*)
   (:do (ay-step)))
 
-(defvoice opnb-ssg ()                   ; the AY's three tones, halved, to both sides
-  (:level (ash (ay-sample) -1) (ash (ay-sample) -1)))
-
 (defvoice opnb-aa-clock ()              ; ADPCM-A goes at a third of the FM's rate, and is heard in that step alone
   (:every 3 :up *opnb-aa-div*)
   (:pulse opnb-aa))
@@ -463,20 +460,21 @@
   (:wave *opnb-ab-acc* (if (logbitp 1 *opnb-ab-pan*) *opnb-ab-vol* 0) (if (logbitp 0 *opnb-ab-pan*) *opnb-ab-vol* 0)
          :shift -10))
 
-;; one FM sample a step (~55555 Hz at 8 MHz). The FM's and both ADPCMs' sum is held within 16 bits, and the SSG goes
-;; out beside it ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191)
+;; one FM sample a step (~55555 Hz at 8 MHz), left and right: the FM's and both ADPCMs' sum, held within 16 bits
+;; ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191). The SSG is an output of its own, which each board weighs
 (defun ym2610-step ()
   "one sample"
   (let ((l 0) (r 0))
     (declare (type s32 l r))
-    (voices-sound (opnb-clocks opnb-channel opnb-aa-clock opnb-adpcma opnb-adpcmb) l r)
-    (setq l (max -32768 (min 32767 l)) r (max -32768 (min 32767 r)))
-    (voices-sound (opnb-ssg-clock opnb-ssg) l r)
-    (setq *opnb-out-l* l *opnb-out-r* r))
+    (voices-sound (opnb-clocks opnb-ssg-clock opnb-channel opnb-aa-clock opnb-adpcma opnb-adpcmb) l r)
+    (setq *opnb-out-l* (max -32768 (min 32767 l)) *opnb-out-r* (max -32768 (min 32767 r))))
   nil)
 
 (defun ym2610-sample-l () *opnb-out-l*)
 (defun ym2610-sample-r () *opnb-out-r*)
+;; the SSG's three channels summed, times 2/3 of the source's amplitudes, up to 32760 against its 32764 ([MAME]
+;; 3rdparty/ymfm/src/ymfm_opn.cpp:488-500): the AY's levels are a quarter of that
+(defun ym2610-ssg () (ash (ay-sample) 2))
 
 (defsoundchip ym2610 :divider 144 :reset (ym2610-reset) :step (ym2610-step)
   :out ((ym2610-sample-l) (ym2610-sample-r)))

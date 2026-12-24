@@ -21,12 +21,12 @@
 (defun wr-a (r v) (ym2610-write 0 r) (ym2610-write 1 v))
 (defun wr-b (r v) (ym2610-write 2 r) (ym2610-write 3 v))
 
-(defun rises ()
-  "how often the left side comes up through zero, or out of it, in 20000 samples"
+(defun rises (sample)
+  "how often SAMPLE comes up through zero, or out of it, in 20000 samples"
   (let ((n 0) (low nil))
     (dotimes (i 20000)
       (ym2610-step)
-      (let ((v (ym2610-sample-l)))
+      (let ((v (funcall sample)))
         (cond ((<= v 0) (setq low t))
               (low (setq n (+ n 1) low nil)))))
     n))
@@ -63,13 +63,13 @@
   (wr-a #x51 #x1F) (wr-a #x81 #x0F)
   (wr-a #xA5 hi) (wr-a #xA1 lo) (wr-a #xB1 #x07) (wr-a #xB5 #xC0)
   (wr-a #x28 #xF1)
-  (let ((got (rises)))
+  (let ((got (rises #'ym2610-sample-l)))
     (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
 
 (defun ssg-pitch (name period want)
   (ym2610-reset)
   (wr-a 0 (logand period #xFF)) (wr-a 1 (ash period -8)) (wr-a 7 #x3E) (wr-a 8 #x0F)
-  (let ((got (rises)))
+  (let ((got (rises #'ym2610-ssg)))
     (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
 
 (defun run-tests ()
@@ -161,16 +161,16 @@
   (chk "ksr-release" (dev.audio.ym2610::opnb-release 7 0) 7)
 
   ;; 7. the FM and ADPCM sum is held within 16 bits ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191), and the SSG
-  ;;    goes out beside it
+  ;;    is an output of its own, the three channels at full volume 32760 (ymfm_opn.cpp:488-500 gives 32764)
   (full-volume)
   (multiple-value-bind (hi lo) (peaks)
     (chk "clamp-hi" hi 32767)
     (chk "clamp-lo" lo -32768))
-  (full-volume)
+  (ym2610-reset)
   (wr-a 7 #x3F) (wr-a 8 15) (wr-a 9 15) (wr-a 10 15)    ; the three SSG channels held at their level
-  (multiple-value-bind (hi lo) (peaks)
-    (declare (ignore lo))
-    (chk "clamp-then-ssg" hi 36862))                    ; 32767 and the SSG's 4095
+  (dotimes (i 8) (ym2610-step))
+  (chk "ssg-full" (ym2610-ssg) 32760)
+  (chk "ssg-not-in-fm" (ym2610-sample-l) 0)
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))

@@ -11,4 +11,5 @@
     #:ym2610-adpcma-read #:ym2610-adpcmb-read
     ;; 4-port host interface & synthesis
     #:ym2610-reset #:ym2610-read #:ym2610-write
-    #:ym2610-irq-p #:ym2610-step #:ym2610-sample-l #:ym2610-sample-r))
+    #:ym2610-irq-p #:ym2610-step #:ym2610-sample-l #:ym2610-sample-r
+    #:ym2610-ssg))
