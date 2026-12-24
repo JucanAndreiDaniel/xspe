@@ -28,15 +28,6 @@
 (in-package :sys.cyber)
 
 (defconstant +chan-count+ 32)
-(defconstant +eq-none+ 0)
-(defconstant +eq-panel+ 1)
-(defconstant +eq-console+ 2)
-(defconstant +eq-mt679+ 3)
-(defconstant +eq-clock+ 4)
-(defconstant +eq-dd844+ 5)
-(defconstant +eq-scr+ 6)
-(defconstant +eq-mt669+ 7)
-(defconstant +eq-mch+ 8)
 
 (defconstant +fc-declined+ 0)
 (defconstant +fc-accepted+ 1)
@@ -81,46 +72,41 @@
 (declaim (type u64 *usec*))
 (defparameter *usec* 0 "the machine's time: rounds of the barrel, a microsecond each")
 
-;;; ---- the equipment's entries, by kind ----------------------------------------------------------
+;;; ---- the equipment, by kind ----------------------------------------------------------------------
 
-;;; BY HAND (#4131): the equipment on a channel, dispatched by its kind in code. Wanted: a declared list of the
-;;; equipment and its functions.
-(defun eq-function (ch code)
-  "offer function CODE to channel CH's equipment -> +fc-...+"
-  (declare (type u32 ch code))
-  (let ((k (aref *ch-eq* ch)))
-    (the u32 (cond ((= k +eq-console+) (dsp-function ch code))
-                   ((= k +eq-mt679+) (mt-function ch code))
-                   ((= k +eq-mt669+) (mt9-function ch code))
-                   ((= k +eq-dd844+) (dd-function ch code))
-                   ((= k +eq-scr+) +fc-accepted+)
-                   ((= k +eq-mch+) (mch-function ch code))
-                   (t +fc-declined+)))))
+(defmacro define-equipment (&rest kinds)
+  "each of KINDS is (NAME NUMBER ...): +EQ-NAME+, what stands in *CH-EQ* and, connected, in *CH-SEL*, and what it does there
+   on channel CH: :FUNCTION, function CODE offered to it -> +fc-...+ (none: declined); :IO, its part while it is connected, an
+   output word taken or an input word put; :DISCONNECT, the channel let go"
+  (flet ((arms (key) (loop for (nil number . does) in kinds
+                           when (getf does key) collect (list number (getf does key)))))
+    `(progn
+       ,@(loop for (name number) in kinds collect `(defconstant ,(intern (format nil "+EQ-~A+" name)) ,number))
+       (defun eq-function (ch code)
+         "offer function CODE to channel CH's equipment -> +fc-...+"
+         (declare (type u32 ch code))
+         (the u32 (case (aref *ch-eq* ch) ,@(arms :function) (t +fc-declined+))))
+       (defun chan-io (ch)
+         "the connected equipment's part on channel CH: take an output word, put an input word"
+         (declare (type u32 ch))
+         (when (= (aref *ch-active* ch) 1) (case (aref *ch-sel* ch) ,@(arms :io) (t nil)))
+         nil)
+       (defun chan-disconnect-eq (ch)
+         "channel CH let go: its connected equipment's part"
+         (declare (type u32 ch))
+         (case (aref *ch-sel* ch) ,@(arms :disconnect) (t nil))
+         nil))))
 
-(defun chan-io (ch)
-  "the connected equipment's part on channel CH: take an output word, put an input word"
-  (declare (type u32 ch))
-  (when (= (aref *ch-active* ch) 1)
-    (let ((k (aref *ch-sel* ch)))
-      (cond ((= k +eq-panel+) (panel-io ch))
-            ((= k +eq-console+) (dsp-io ch))
-            ((= k +eq-mt679+) (mt-io ch))
-            ((= k +eq-mt669+) (mt9-io ch))
-            ((= k +eq-dd844+) (dd-io ch))
-            ((= k +eq-scr+) (scr-io ch))
-            ((= k +eq-mch+) (mch-io ch))
-            (t nil))))
-  nil)
-
-(defun chan-disconnect-eq (ch)
-  (declare (type u32 ch))
-  (let ((k (aref *ch-sel* ch)))
-    (cond ((= k +eq-mt679+) (mt-disconnect ch))
-          ((= k +eq-mt669+) (mt9-disconnect ch))
-          ((= k +eq-dd844+) (dd-disconnect ch))
-          ((= k +eq-none+) (setf (aref *ch-full* ch) 0))
-          (t nil)))
-  nil)
+(define-equipment
+  (none 0 :disconnect (setf (aref *ch-full* ch) 0))
+  (panel 1 :io (panel-io ch))
+  (console 2 :function (dsp-function ch code) :io (dsp-io ch))
+  (mt679 3 :function (mt-function ch code) :io (mt-io ch) :disconnect (mt-disconnect ch))
+  (clock 4)
+  (dd844 5 :function (dd-function ch code) :io (dd-io ch) :disconnect (dd-disconnect ch))
+  (scr 6 :function +fc-accepted+ :io (scr-io ch))
+  (mt669 7 :function (mt9-function ch code) :io (mt9-io ch) :disconnect (mt9-disconnect ch))
+  (mch 8 :function (mch-function ch code) :io (mch-io ch)))
 
 (defun chan-reset ()
   "every channel inactive and empty, nothing connected"

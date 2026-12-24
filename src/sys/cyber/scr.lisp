@@ -80,29 +80,34 @@
           (t nil)))
   nil)
 
-;;; BY HAND (#4131): the descriptor word's eight functions, dispatched in code. Wanted: declared commands.
-(defun scr-execute (r d)
-  "descriptor D on register R -> the answer"
-  (declare (type u32 r d))
-  (let ((f (logand (ash d -9) 7)) (bit (logand d #o377)))
-    (the u32
-         (cond ((= f 0) (let ((w (logand d #o37)))
-                          (if (< w +scr-words+)
-                              (progn (scr-live r w) (aref *scr-reg* (+ (* r +scr-words+) w)))
-                              0)))
-               ((= f 6) (dotimes (i +scr-words+) (setf (aref *scr-reg* (+ (* r +scr-words+) i)) 0)) 0)
-               ((= f 7) (let ((base (* r +scr-words+)))
-                          (if (or (/= (aref *scr-reg* base) 0) (/= (aref *scr-reg* (+ base 1)) 0)
-                                  (/= (aref *scr-reg* (+ base 2)) 0) (/= (logand (aref *scr-reg* (+ base 3)) #o17) 0))
-                              1 0)))
-               ((>= bit (* 12 +scr-words+)) 0)
-               (t (scr-live r (floor bit 12))
-                  (let ((old (scr-bit r bit)))
-                    (cond ((= f 1) old)
-                          ((= f 2) (scr-bit-set r bit 0) 0)
-                          ((= f 3) (scr-bit-set r bit 0) old)
-                          ((= f 4) (scr-bit-set r bit 1) 0)
-                          (t (scr-bit-set r bit 1) old))))))))
+(defun scr-seen (r bit)
+  "bit BIT of register R as the machine stands"
+  (declare (type u32 r bit))
+  (scr-live r (floor bit 12))
+  (scr-bit r bit))
+
+(defcommands scr-descriptor
+  :width 12 :with ((r u32)) :answers u32 :unknown (0)
+  :doc "the descriptor word on register R -> the answer; a word or a bit that the register has not answers 0")
+
+(definsn scr-descriptor read-word "000 ---- word:5" (:when (< word +scr-words+))
+  (scr-live r word) (aref *scr-reg* (+ (* r +scr-words+) word)))
+(definsn scr-descriptor test "001 - bit:8" (:when (< bit (* 12 +scr-words+))) (scr-seen r bit))
+(definsn scr-descriptor clear "010 - bit:8" (:when (< bit (* 12 +scr-words+))) (scr-seen r bit) (scr-bit-set r bit 0) 0)
+(definsn scr-descriptor test-clear "011 - bit:8" (:when (< bit (* 12 +scr-words+)))
+  (let ((old (scr-seen r bit))) (scr-bit-set r bit 0) old))
+(definsn scr-descriptor set "100 - bit:8" (:when (< bit (* 12 +scr-words+))) (scr-seen r bit) (scr-bit-set r bit 1) 0)
+(definsn scr-descriptor test-set "101 - bit:8" (:when (< bit (* 12 +scr-words+)))
+  (let ((old (scr-seen r bit))) (scr-bit-set r bit 1) old))
+(definsn scr-descriptor clear-all "110 ---------"
+  (dotimes (i +scr-words+) (setf (aref *scr-reg* (+ (* r +scr-words+) i)) 0)) 0)
+(definsn scr-descriptor any-error "111 ---------" (:doc "1 when one of bits 0 to 47 (octal) is set")
+  (let ((base (* r +scr-words+)))
+    (if (or (/= (aref *scr-reg* base) 0) (/= (aref *scr-reg* (+ base 1)) 0)
+            (/= (aref *scr-reg* (+ base 2)) 0) (/= (logand (aref *scr-reg* (+ base 3)) #o17) 0))
+        1 0)))
+
+(define-commands scr-descriptor :run scr-execute)
 
 (defun scr-io (ch)
   "a descriptor on the channel: its answer in its place"
