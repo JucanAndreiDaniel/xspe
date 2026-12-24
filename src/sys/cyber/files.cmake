@@ -6,6 +6,7 @@
 # those it calls, but for the equipment's entries, which chan.lisp calls by name.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${XSPE_CYBER_MODEL}
     ${CMAKE_CURRENT_LIST_DIR}/chan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/console.lisp

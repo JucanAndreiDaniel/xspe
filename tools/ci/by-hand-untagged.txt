@@ -3,7 +3,6 @@
 commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
-commands src/sys/cyber/console.lisp
 commands src/sys/cyber/mt679.lisp
 commands src/sys/dreamcast/gdrom.lisp
 commands src/sys/dreamcast/maple.lisp

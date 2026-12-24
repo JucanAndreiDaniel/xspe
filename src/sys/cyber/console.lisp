@@ -80,18 +80,24 @@
 (defparameter *dsp-frames* 0)
 (defparameter *key-in* 0 "a key's display code waiting for the keyboard function, 0 none")
 
+(defcommands dd60
+  :width 12 :answers u32 :unknown (+fc-declined+)
+  :doc "the 6612's function codes -> +fc-...+")
+
+(definsn dd60 characters "11100 right:1 0000 size:2"
+  (:doc "7000-7002, 7100-7102: characters on a screen, 64, 32 or 16 a line")
+  (:when (/= size 3))
+  (setq *dsp-screen* right *dsp-dots* 0 *dsp-size* (ash 8 size)) +fc-accepted+)
+(definsn dd60 dots "11100 right:1 001000" (:doc "7010, 7110: dots on a screen")
+  (setq *dsp-screen* right *dsp-dots* 1) +fc-accepted+)
+(definsn dd60 keyboard "111000010000" (:doc "7020: one keyboard character in")
+  +fc-accepted+)
+(define-commands dd60 :run dsp-code)
+
 (defun dsp-function (ch code)
   (declare (type u32 ch code))
   (setf (aref *ch-fcode* ch) code)
-  (the u32
-       (cond ((or (= code #o7000) (= code #o7001) (= code #o7002))
-              (setq *dsp-screen* 0 *dsp-dots* 0 *dsp-size* (ash 8 (- code #o7000))) +fc-accepted+)
-             ((or (= code #o7100) (= code #o7101) (= code #o7102))
-              (setq *dsp-screen* 1 *dsp-dots* 0 *dsp-size* (ash 8 (- code #o7100))) +fc-accepted+)
-             ((= code #o7010) (setq *dsp-screen* 0 *dsp-dots* 1) +fc-accepted+)
-             ((= code #o7110) (setq *dsp-screen* 1 *dsp-dots* 1) +fc-accepted+)
-             ((= code #o7020) +fc-accepted+)
-             (t +fc-declined+))))
+  (dsp-code (wrap 12 code)))
 
 (defun dsp-plot (x y)
   "light the screen's point X, Y (Y up)"
@@ -121,23 +127,30 @@
     (setq *dsp-x* (wrap 9 (+ *dsp-x* *dsp-size*))))
   nil)
 
+(defcommands dd60-word
+  :width 12
+  :doc "the output words of the 6612: a coordinate, or two characters")
+
+(definsn dd60-word set-y "111 y:9" (:doc "70-77: Y, and in dot mode a dot at X, Y")
+  (setq *dsp-y* y)
+  (when (= *dsp-dots* 1) (dsp-plot *dsp-x* *dsp-y*)))
+(definsn dd60-word set-x "110 x:9" (:doc "60-67: X")
+  (setq *dsp-x* x))
+(definsn dd60-word characters "left:6 right:6" (:doc "two characters of display code; nothing in dot mode")
+  (:when (= *dsp-dots* 0))
+  (dsp-char left) (dsp-char right))
+(define-commands dd60-word :run dsp-word)
+
 (defun dsp-io (ch)
   (declare (type u32 ch))
-  (let ((f (aref *ch-fcode* ch)))
-    (cond ((= f #o7020)
-           (when (= (aref *ch-full* ch) 0)
-             (setf (aref *ch-data* ch) *key-in* (aref *ch-full* ch) 1 (aref *ch-fcode* ch) 0)
-             (setq *key-in* 0)))
-          ((= (aref *ch-full* ch) 1)
-           (let* ((w (aref *ch-data* ch)) (hi (logand (ash w -6) #o77)))
-             (setf (aref *ch-full* ch) 0)
-             (cond ((>= hi #o70)
-                    (setq *dsp-y* (logand w #o777))
-                    (when (= *dsp-dots* 1) (dsp-plot *dsp-x* *dsp-y*)))
-                   ((>= hi #o60) (setq *dsp-x* (logand w #o777)))
-                   ((= *dsp-dots* 0) (dsp-char hi) (dsp-char (logand w #o77)))
-                   (t nil))))
-          (t nil)))
+  (cond ((= (aref *ch-fcode* ch) #o7020)        ; the function code that the keyboard command left there
+         (when (= (aref *ch-full* ch) 0)
+           (setf (aref *ch-data* ch) *key-in* (aref *ch-full* ch) 1 (aref *ch-fcode* ch) 0)
+           (setq *key-in* 0)))
+        ((= (aref *ch-full* ch) 1)
+         (setf (aref *ch-full* ch) 0)
+         (dsp-word (wrap 12 (aref *ch-data* ch))))
+        (t nil))
   nil)
 
 (defun dsp-frame-end ()
