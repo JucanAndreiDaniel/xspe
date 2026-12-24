@@ -9,7 +9,10 @@ berr count 1 pc 002000 faddr 200000
 st: GEMDOS PRG loaded at $010100 (text 4, data 4, bss 4)
 prg rc 0 entry 010100 reloc 010102 bp_tbase 010100
 ym port a FF
-ym: 41 periods in 503 frames of 512, the clock gives 502: right
+ym by words r11 34FF
+ym by a long r12 78FF
+ym by odd bytes r12 78 odd FF
+ym: 40 periods in 490 frames of 512, the clock gives 490: right
 ym: after the load heard 1, the same yes
 ym: volume 0 heard 0
 [exit 0]

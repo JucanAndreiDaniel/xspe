@@ -144,6 +144,13 @@
 (defun test-st-sound ()
   (st-power-on 1)
   (say 0 "ym port a " (hex (progn (m68k-bus-write8 #xFF8800 14) (st-read8 #xFF8800)) 2))
+  ;; the chip is on the upper half of the bus: a word or a long write is one byte to each of its places, an odd address none
+  (m68k-bus-write16 #xFF8800 #x0B12) (m68k-bus-write16 #xFF8802 #x3456)
+  (say 0 "ym by words r11 " (hex (st-read16 #xFF8800) 4))
+  (m68k-bus-write32 #xFF8800 #x0C007800)
+  (say 0 "ym by a long r12 " (hex (st-read16 #xFF8800) 4))
+  (m68k-bus-write8 #xFF8801 11) (m68k-bus-write8 #xFF8803 #x55)
+  (say 0 "ym by odd bytes r12 " (hex (st-read8 #xFF8800) 2) " odd " (hex (st-read8 #xFF8801) 2))
   (loop for (r v) in '((0 #x20) (1 0) (7 #x3E) (8 #x0F))   ; 32 x 64 cycles a period, 3.9 kHz; tone A alone, volume 15
         do (m68k-bus-write8 #xFF8800 r)
            (m68k-bus-write8 #xFF8802 v))

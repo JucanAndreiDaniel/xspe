@@ -36,6 +36,7 @@ I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`)
 - **SID (`src/dev/audio/sid`, `$D400-$D7FF`):** three voices, their envelopes and the filter, a step a CPU cycle
   (985,248 Hz), heard at 48 kHz; OSC3 and ENV3 read voice 3, the paddle inputs read FFh. Not verified: the 6581's and
   the 8580's analogue filter curves (the chip's description has one linear filter); a resonance can pass full scale.
+  Missing: samples played by writes to the volume (D418h) are silent, for a real chip's mix has an offset and ours is 0.
 - **PRG loader:** Loads 2-byte little-endian load-address `.prg` executables directly into RAM and
   auto-detects BASIC `SYS nnnn` stubs at `$0801`.
 

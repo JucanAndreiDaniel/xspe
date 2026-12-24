@@ -38,7 +38,8 @@ executable loader with relocation fixups.
   EOI handling at IPL 6 via `m68k-bus-iack`, plus VBlank (IPL 4) and HBlank (IPL 2) autovectors.
 - **YM2149 (`src/dev/audio/ay8910`, `$FF8800-$FF88FF`):** three tone channels, noise and envelope at 2.005 MHz, heard
   at 48 kHz; registers read back, ports A and B are latches (port A holds the drive select lines; no drive reads them
-  yet). Not verified: the YM2149's 32-step envelope and its volume curve (the description is the AY-3-8910's). The
+  yet). The chip is on the upper half of the bus: a word or a long write gives it the upper byte of each word, an odd address
+  reads FFh. Not verified: the YM2149's 32-step envelope and its volume curve (the description is the AY-3-8910's). The
   STE's DMA sound is not there.
 - **GEMDOS `.PRG`/`.TOS` loader:** Parses the 28-byte `$601A` header, populates the 256-byte basepage
   at `$010000`, loads TEXT+DATA at `$010100`, zeroes BSS, and applies relocation fixups.
@@ -63,7 +64,7 @@ executable (or from an optional local TOS ROM via `--tos`).
 
 ## Gaps
 
-- YM2149 audio synthesis, IKBD HD6301 keyboard/mouse protocol, WD1772 floppy controller, ACSI DMA,
+- The STE's DMA sound, IKBD HD6301 keyboard/mouse protocol, WD1772 floppy controller, ACSI DMA,
   and GEMDOS/BIOS/XBIOS trap HLE are not described yet.
 - 68000 timing uses bus-cycle granularity rather than per-instruction cycle tables.
 

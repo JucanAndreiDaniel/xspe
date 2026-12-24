@@ -5,6 +5,8 @@
 ;;;;   offset 0 write: select register (0..15)
 ;;;;   offset 0 read:  read selected register
 ;;;;   offset 2 write: write selected register
+;;;;   odd offsets are not the chip's, which is on the upper half of the bus [MAME src/mame/atari/atarist.cpp:816-817]: a
+;;;;   word or a long write gives it the upper byte of each word
 ;;;;
 ;;;; MC6850 ACIA ($FFFC00-$FFFC07):
 ;;;;   $FFFC00 keyboard ACIA control/status (bit 1 = TDRE ready)
@@ -30,15 +32,15 @@
 
 (defun ym-read8 (off)
   (declare (type u8 off))
-  (if (= (logand off 2) 0)
+  (if (= (logand off 3) 0)
       (ay-read-data)
       #xFF))
 
 (defun ym-write8 (off v)
   (declare (type u8 off v))
-  (if (= (logand off 2) 0)
-      (ay-write-addr v)
-      (ay-write-data v))
+  (case (logand off 3)
+    (0 (ay-write-addr v))
+    (2 (ay-write-data v)))
   nil)
 
 (defun acia-read8 (off)
