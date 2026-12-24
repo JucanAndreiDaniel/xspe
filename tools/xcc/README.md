@@ -1025,6 +1025,41 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   the inputs that are not C (`.s`, `.so`, `.m`, a native `.o`, an archive
   member that xcc did not write).
 
+## GCC's torture tests
+
+`-DXSPE_GCC_TORTURE=ON` (with `-DXSPE_ENABLE_TESTING=ON`, x86-64 Linux)
+fetches GCC 16.2.0's release (107 MB, `cpmfile.json`, [GCC-TORTURE]),
+unpacks `gcc.c-torture` into the build folder and adds the tests of the
+label `torture`. Nothing of GCC goes into git.
+
+```sh
+ctest --test-dir build -j4 -L torture
+```
+
+`tests/xcc/torture.cmake` runs four sets for `x86_64-sysv`: `compile` (every
+function parsed and lowered, `-k --bitcode`; `-c` alone stops after the
+preprocessor) and `execute`, `ieee` and `builtins` (linked with xcc's
+library and run). It honours the `dg-` directives and `.x` flags of the
+suite, at one level of optimisation (`XSPE_GCC_TORTURE_LEVEL`, `-O2`) and in
+`gnu23`, GCC 16's default, where a test names no standard. It does not match
+diagnostics (`UNSUPPORTED`) or scan dumps (`UNCHECKED`). The one test of
+`unsorted/` is not run.
+Each compile runs under `ulimit -v` of 6 GiB and each test program under
+1 GiB, so that one test cannot take the machine's memory. The same harness
+with system gcc in xcc's place passes every test that it runs (GCC 16.2.1,
+2026-12-24), so a failure is xcc's and not the harness's.
+
+`tests/golden/xcc_torture_<set>.out` holds the counts, the causes of failure
+ranked, and each test that does not pass. A regression and a repair both fail
+the set's test until `-DXSPE_ACCEPT=ON` writes the file again. One test by
+hand:
+
+```sh
+cmake -DXCC=build/tools/xcc/xcc -DROOT=build/gcc-torture/gcc-16.2.0/gcc/testsuite/gcc.c-torture \
+    -DSET=execute -DSHARD=0 -DSHARDS=1 -DOUT=build/t -DLEVEL=-O2 '-DONLY=^20000112-1\.c$' \
+    -P tests/xcc/torture.cmake
+```
+
 ## xcc in Lisp
 
 xcc is written in Lisp (`src/`), in the static subset (`docs/lisp.md`), lowered to C by `ctil` and built as the

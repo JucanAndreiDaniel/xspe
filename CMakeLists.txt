@@ -37,6 +37,8 @@ include(cmake/deps.cmake)
 include(cmake/opus.cmake)
 # the Vorbis decoder's sample streams, with XSPE_VORBIS_VECTORS (FFmpeg's FATE suite)
 include(cmake/vorbis.cmake)
+# xcc's gcc.c-torture tests, with XSPE_GCC_TORTURE (GCC's release, [GCC-TORTURE])
+include(cmake/torture.cmake)
 
 # what the build knows of its host: native (probed here), a baseline or dynamic, per family
 # (XSPE_BUILD_MODEL, XSPE_CPU_MODEL, XSPE_GPU_MODEL, XSPE_WINDOW_MODEL; docs/build-models.md)

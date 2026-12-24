@@ -1,4 +1,10 @@
 {
+    "gcc-testsuite": {
+        "hash": "c51c30ca7422d0cbecf504b2e0f33c3aca31e0f90a76b65217f465163fa6fa17b3f5de39e145c47e5bab90ac0ce7fff3b03c8d553ae36e01faaea5a50f8648d1",
+        "package": "GCCTestsuite",
+        "url": "https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz",
+        "version": "16.2.0"
+    },
     "azahar-shared-font": {
         "hash": "8cbbee9b953efa265b3a296fb3c84978cf28d60307a0a47bf4f6104783037c40d5f8eb15b2eed5532e7faa57699721a82098384ee68c329466e4333322d456ed",
         "package": "AzaharSharedFont",

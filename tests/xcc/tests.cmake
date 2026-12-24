@@ -899,6 +899,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     add_custom_target(xcc_run_images ALL DEPENDS ${cc_images})
 endif()
+# GCC's torture tests (XSPE_GCC_TORTURE)
+include(${CMAKE_CURRENT_LIST_DIR}/torture-tests.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/kitc.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/kitcc.cmake)
 # the EBNF parser generator of xcc's front ends (tools/xcc/ebnf), which needs only ctil: small grammars run in

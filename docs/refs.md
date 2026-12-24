@@ -10124,3 +10124,10 @@ code is never translated or copied. Cite the file and the commit.
   and `pipeline_xmb_ribbon_simple.glsl.frag.h`, the height of the strip (`iqhash`, `noise`) and its colour
   0.05. No asset of RetroArch or of libretro/retroarch-assets is used:
   the icons are drawn in code, and the font is the system's.
+- **[GCC-TORTURE]** Free Software Foundation. GCC 16.2.0,
+  `gcc/testsuite/gcc.c-torture` with the files of `gcc.dg` and `gcc.target`
+  that its tests include, and the `dg-` directives as its `.exp` files run
+  them; https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz
+  (cpmfile.json `gcc-testsuite`, its SHA-512, that of the release's
+  `sha512.sum`; fetched 2026-12-24). GPL-3.0-or-later. Test data only: never
+  in git, and no code from it in xspe (tests/xcc/torture.cmake).
