@@ -1,6 +1,5 @@
 ;;;; bus.lisp - PC Engine 21-bit physical memory map, HuC6280 hardware I/O page (bank FFh) and m6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 21-bit physical address space (MPR bank = bits 20..13, offset = bits 12..0):
 ;;;;   000000h..0FFFFFh  HuCard ROM (banks 00h..7Fh, up to 1 MiB, mirrored for smaller ROMs)
@@ -83,109 +82,95 @@
            (setq *scanline* 0))))
   nil)
 
-(defun rom-offset (pa)
-  "Map physical ROM address PA (< 100000h) into loaded HuCard ROM (supporting 384 KiB & pow2)."
-  (declare (type u32 pa))
-  (let ((sz *rom-size*))
-    (declare (type u32 sz))
-    (cond ((= sz 0) 0)
-          ((= sz #x60000)               ; 384 KiB split HuCard: 0..3FFFFh -> 0..3FFFFh, 40000h+ -> 40000h..5FFFFh
-           (if (< pa #x40000) pa (+ #x40000 (logand pa #x1FFFF))))
-          (t (mod pa sz)))))
+;;; ---- the hardware page's registers that are more than a place -----------------------------------
 
-(defun hw-read8 (off)
-  (declare (type u32 off))
-  (cond ((< off #x0400) (vdc-read8 off))
-        ((< off #x0800) (vce-read8 off))
-        ((< off #x0C00) *io-latch*)     ; PSG write-only returns I/O latch
-        ((< off #x1000) (logior (logand *io-latch* #x80) (logand *timer-counter* #x7F)))
-        ((< off #x1400)
-         (let ((nib (if (/= (logand *joy-sel* 1) 0)
-                        (logand *joy-pad* #xF)
-                        (ash *joy-pad* -4))))
-           (declare (type u8 nib))
-           (logior #x30 nib)))          ; region bit 6=0 (JP/PCE), CD=1
-        ((< off #x1800)
-         (case (logand off 3)
-           (2 (logior (logand *io-latch* #xF8) (logand *irq-disable* 7)))
-           (3 (logior (logand *io-latch* #xF8)
-                      (if (/= *vdc-irq-line* 0) 2 0)
-                      (logand *irq-status* 5)))
-           (t *io-latch*)))
-        (t #xFF)))
-
-(defun hw-write8 (off v)
-  (declare (type u32 off) (type u8 v))
-  (cond ((< off #x0400) (vdc-write8 off v))
-        ((< off #x0800) (vce-write8 off v))
-        ((< off #x0C00)
-         (setq *io-latch* v)
-         (setf (aref *psg-regs* (logand off #xF)) v))
-        ((< off #x1000)
-         (setq *io-latch* v)
-         (if (= (logand off 1) 0)
-             (setq *timer-reload* (logand v #x7F))
-             (let ((en (logand v 1)))
-               (declare (type u8 en))
-               (when (and (= *timer-enable* 0) (= en 1))
-                 (setq *timer-counter* *timer-reload* *timer-prescale* 0))
-               (setq *timer-enable* en))))
-        ((< off #x1400)
-         (setq *io-latch* v *joy-sel* (logand v 3)))
-        ((< off #x1800)
-         (setq *io-latch* v)
-         (case (logand off 3)
-           (2 (setq *irq-disable* (logand v 7)) (pce-update-irq))
-           (3 (setq *irq-status* (logand *irq-status* #xFB)) (pce-update-irq)))))
+(defun pce-psg-write (reg v)
+  (declare (type u32 reg) (type u8 v))
+  (setq *io-latch* v)
+  (setf (aref *psg-regs* (logand reg #xF)) v)
   nil)
 
-(defun pce-read8 (pa)
-  "Read byte at 21-bit physical address PA."
-  (declare (type u32 pa))
-  (let ((a (logand pa #x1FFFFF)))
-    (declare (type u32 a))
-    (cond ((< a #x100000) (mem-read 8 (+ +rom-base+ (rom-offset a))))
-          ((and (>= a #x1F0000) (< a #x1F8000)) (mem-read 8 (+ +ram-base+ (logand a #x1FFF))))
-          ((and (>= a #x1EE000) (< a #x1F0000)) (mem-read 8 (+ +bram-base+ (logand a #x1FFF))))
-          ((>= a #x1FE000) (hw-read8 (- a #x1FE000)))
-          (t (setq *pce-unmapped* (+ *pce-unmapped* 1)) #xFF))))
-
-(defun pce-write8 (pa v)
-  "Write byte V at 21-bit physical address PA."
-  (declare (type u32 pa) (type u8 v))
-  (let ((a (logand pa #x1FFFFF)))
-    (declare (type u32 a))
-    (cond ((and (>= a #x1F0000) (< a #x1F8000)) (mem-write 8 (+ +ram-base+ (logand a #x1FFF)) v))
-          ((and (>= a #x1EE000) (< a #x1F0000)) (mem-write 8 (+ +bram-base+ (logand a #x1FFF)) v))
-          ((>= a #x1FE000) (hw-write8 (- a #x1FE000) v))
-          ((< a #x100000) nil)          ; ROM write ignored
-          (t (setq *pce-unmapped* (+ *pce-unmapped* 1)))))
+(defun pce-timer-reload-write (v)
+  (declare (type u8 v))
+  (setq *io-latch* v *timer-reload* (logand v #x7F))
   nil)
 
-(defun pce-peek8 (pa)
-  "Side-effect-free peek at 21-bit physical address PA (used by instruction fetch look-ahead and --peek)."
-  (declare (type u32 pa))
-  (let ((a (logand pa #x1FFFFF)))
-    (declare (type u32 a))
-    (cond ((< a #x100000) (mem-read 8 (+ +rom-base+ (rom-offset a))))
-          ((and (>= a #x1F0000) (< a #x1F8000)) (mem-read 8 (+ +ram-base+ (logand a #x1FFF))))
-          ((and (>= a #x1EE000) (< a #x1F0000)) (mem-read 8 (+ +bram-base+ (logand a #x1FFF))))
-          (t #xFF))))
+(defun pce-timer-enable-write (v)
+  (declare (type u8 v))
+  (setq *io-latch* v)
+  (let ((en (logand v 1)))
+    (declare (type u8 en))
+    (when (and (= *timer-enable* 0) (= en 1))
+      (setq *timer-counter* *timer-reload* *timer-prescale* 0))
+    (setq *timer-enable* en))
+  nil)
+
+(defun pce-joypad-read ()
+  (let ((nib (if (/= (logand *joy-sel* 1) 0)
+                 (logand *joy-pad* #xF)
+                 (ash *joy-pad* -4))))
+    (declare (type u8 nib))
+    (logior #x30 nib)))                 ; region bit 6=0 (JP/PCE), CD=1
+
+(defun pce-joypad-write (v)
+  (declare (type u8 v))
+  (setq *io-latch* v *joy-sel* (logand v 3))
+  nil)
+
+(defun pce-irq-mask-write (v)
+  (declare (type u8 v))
+  (setq *io-latch* v *irq-disable* (logand v 7))
+  (pce-update-irq))
+
+(defun pce-irq-status-read ()
+  (logior (logand *io-latch* #xF8)
+          (if (/= *vdc-irq-line* 0) 2 0)
+          (logand *irq-status* 5)))
+
+(defun pce-irq-ack (v)
+  (declare (type u8 v))
+  (setq *io-latch* v *irq-status* (logand *irq-status* #xFB))
+  (pce-update-irq))
+
+(defun pce-unmapped-read ()
+  (setq *pce-unmapped* (+ *pce-unmapped* 1))
+  #xFF)
+
+(defun pce-unmapped-write ()
+  (setq *pce-unmapped* (+ *pce-unmapped* 1))
+  nil)
+
+;;; ---- the map: PCE-READ8, -WRITE8, -PEEK8, and the HuC6280's cycles over it -----------------------
+
+;; a 384 KiB HuCard is split: its first 256 KiB at 0, its last 128 KiB from 40000h up. Each access of the CPU is a
+;; cycle, the devices moved after it
+(defbusmap pce (:bits 21 :sizes (8) :peek (8)
+                :default (:read (pce-unmapped-read) :write (pce-unmapped-write) :peek #xFF)
+                :for ((isa.m6502::m6502-bus :sizes (8) :after (pce-tick-cycles 1))))
+  (rom384-lo    #x000000 #x040000 :rom +rom-base+ :when (= *rom-size* #x60000) :share 100000)
+  (rom384-hi    #x040000 #x0C0000 :rom +rom-base+ :from #x40000 :mirror #x20000 :when (= *rom-size* #x60000)
+                :share 100000)
+  (rom          #x000000 #x100000 :rom +rom-base+ :wraps *rom-size* :when (> *rom-size* 0) :share 600000)
+  (no-rom       #x000000 #x100000 :rom +rom-base+ :mirror 1 :share 1)
+  (rom-write    #x000000 #x100000 :write :ignored :access :wo :share 1)
+  (bram         #x1EE000 #x002000 :ram +bram-base+ :share 1000)
+  (ram          #x1F0000 #x008000 :ram +ram-base+ :mirror #x2000 :share 250000)
+  ;; the hardware page, bank FFh
+  (vdc          #x1FE000 #x000400 :read (vdc-read8 off) :write (vdc-write8 off v))
+  (vce          #x1FE400 #x000400 :read (vce-read8 (logand a #x1FFF)) :write (vce-write8 (logand a #x1FFF) v))
+  ;; the sound chip is write only: a read gives the I/O latch
+  (psg          #x1FE800 #x000400 :value *io-latch* :write (pce-psg-write off v) :peek #xFF)
+  (timer        #x1FEC00 #x000400 :read (logior (logand *io-latch* #x80) (logand *timer-counter* #x7F)))
+  (timer-reload (:decode #x1FFC01 #x1FEC00) :write (pce-timer-reload-write v))
+  (timer-enable (:decode #x1FFC01 #x1FEC01) :write (pce-timer-enable-write v))
+  (joypad       #x1FF000 #x000400 :read (pce-joypad-read) :write (pce-joypad-write v))
+  (irq-mask     (:decode #x1FFC03 #x1FF402) :read (logior (logand *io-latch* #xF8) (logand *irq-disable* 7))
+                :write (pce-irq-mask-write v))
+  (irq-status   (:decode #x1FFC03 #x1FF403) :read (pce-irq-status-read) :write (pce-irq-ack v))
+  (irq          #x1FF400 #x000400 :value *io-latch* :peek #xFF)
+  (no-io        #x1FF800 #x000800 :read #xFF :write :ignored))
 
 ;;; ---- XSPE_M6502_BUS hooks (cycle-by-cycle) -------------------------------------------------
-
-(defun m6502-bus-read8 (pa)
-  (declare (type u32 pa))
-  (let ((v (pce-read8 pa)))
-    (declare (type u8 v))
-    (pce-tick-cycles 1)
-    v))
-
-(defun m6502-bus-write8 (pa v)
-  (declare (type u32 pa) (type u8 v))
-  (pce-write8 pa v)
-  (pce-tick-cycles 1)
-  nil)
 
 (defun m6502-bus-peek8 (pa)
   (declare (type u32 pa))
