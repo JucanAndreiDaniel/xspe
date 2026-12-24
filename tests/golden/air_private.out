@@ -1,2 +1,11 @@
 air private: module 2157 bytes, failed 0
+add: 0 BINOP
+fadd: 0 FOP
+fsub: 1 FOP
+fmul: 2 FOP
+fdiv: 4 FOP
+icmp.eq: 32 ICMP
+fcmp.oeq: 1 FCMP
+bitcast: 11 CAST
+fneg: 0 UNOP
 [exit 0]

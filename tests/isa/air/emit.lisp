@@ -88,6 +88,18 @@
     (ais-ret sh 0))
   (ais-finish sh))
 
+(defun build-ref-private (sh)
+  ;; Compute kernel: out[tid] = a private i32 that 7 was stored to. An alloca's record has the element's type, the
+  ;; size's type, the size and the packed alignment ([LLVMBC]); air_val reads it back with llvm-dis
+  (ais-begin-compute sh)
+  (let* ((pout (ais-add-param sh +ap-buf-dev-rw+ +aty-ptr-i32-dev+ 0 0))
+         (tid (ais-add-param sh +ap-tid+ +aty-i32+ 0 0))
+         (p (ais-alloca sh +aty-i32+ +aty-ptr-i32-priv+ 4)))
+    (ais-store sh p (ais-const-i32 sh 7) 4)
+    (ais-buffer-store sh pout +aty-i32+ +aty-ptr-i32-dev+ tid (ais-load sh +aty-i32+ p 4) 4)
+    (ais-ret sh 0))
+  (ais-finish sh))
+
 (let ((sh (make-air-shader)))
   (let ((vs-len (build-ref-vertex sh)))
     (show-mtlb "vs" sh vs-len)
@@ -104,4 +116,8 @@
   (let ((tw-len (build-ref-tex-write sh)))
     (show-mtlb "tw" sh tw-len)
     (when *air-out-dir*
-      (write-metallib-file "tw.metallib" sh tw-len))))
+      (write-metallib-file "tw.metallib" sh tw-len)))
+  (let ((pv-len (build-ref-private sh)))
+    (show-mtlb "pv" sh pv-len)
+    (when *air-out-dir*
+      (write-metallib-file "pv.metallib" sh pv-len))))
