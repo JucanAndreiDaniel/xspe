@@ -139,7 +139,7 @@
    the refusals (MX-REFUSE-ONCE), 17 the GMMU's refused access, 18 and 19 compute.lisp's (the GA10F's), 20 to 23
    macro-mme2.lisp's, 24 to 27 report.lisp's, 28 and 29 tic.lisp's, 32 to 41, 47 and 61 draw.lisp's, 42 to 44 blit.lisp's,
    45 compute.lisp's, 46 and 56 to 60 src/sys/nx/gpudraw.lisp's, 48 to 55 tic.lisp's,
-   62 and 63 src/sys/nx/raster.lisp's, 29 src/isel/mxgfx.lisp's"
+   62 and 63 src/sys/nx/raster.lisp's, 30 src/isel/mxgfx.lisp's"
   (declare (type (unsigned-byte 8) bit))
   (if (logbitp bit *mx-said*) nil (progn (setq *mx-said* (logior *mx-said* (ash 1 bit))) t)))
 
