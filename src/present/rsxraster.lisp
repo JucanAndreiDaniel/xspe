@@ -19,6 +19,10 @@
 
 (in-package :present)
 
+(defmacro rsxr-if-lv2 (lv2-form other-form)
+  "Expand to LV2-FORM on XSPE_PLATFORM=lv2, otherwise OTHER-FORM (zero-cost build choice)."
+  (if (eq (getf (find-model 'build nil) :platform :unix) :lv2) lv2-form other-form))
+
 ;;; ---- Platform RSX resolute (tools/ctil/resolute/rsx/rsx.c) ----------------------------------------
 
 (defhost host-rsx-open () s32 -1)
@@ -75,8 +79,6 @@
                *rsxr-fp-next* *rsxr-tex-next* *rsxr-sf-next* *rsxr-df-next*
                *rsxr-nprogs* *rsxr-ntex* *rsxr-draws* *rsxr-clears*
                *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*)
-         (type (simple-array u32 (4194304)) *rsxr-ref-vram*)
-         (type (simple-array u32 (524288)) *rsxr-ref-io*)
          (type (simple-array u32 (4096)) *rsxr-fifo* *rsxr-banks*)
          (type (simple-array u32 (10)) *rsxr-refuse-n*)
          (type (simple-array u8 (10)) *rsxr-refuse-said*)
@@ -100,21 +102,7 @@
          (type (simple-array u32 (128)) *rsxr-tc-off* *rsxr-tc-w* *rsxr-tc-h* *rsxr-tc-pitch*)
          ;; Per-draw scratch
          (type (simple-array u8 (16)) *rsxr-cur-slot-of*)
-         (type (simple-array u8 (10)) *rsxr-cur-vary*)
-         (type (simple-array u32 (2176)) *rsxr-ref-fp-buf* *rsxr-ref-vp*)
-         (type (simple-array u32 (2048)) *rsxr-ref-regs*)
-         (type (simple-array u32 (16)) *rsxr-ref-va-off* *rsxr-ref-va-fmt*)
-         (type (simple-array u32 (1872)) *rsxr-ref-vp-consts*)
-         (type (simple-array single-float (256)) *rsxr-ref-vout*)
-         (type u32 *rsxr-ref-vp-load* *rsxr-ref-vp-start* *rsxr-ref-fp-off* *rsxr-ref-fp-ctl*
-               *rsxr-ref-surf-off* *rsxr-ref-surf-pitch* *rsxr-ref-depth-off* *rsxr-ref-depth-pitch*
-               *rsxr-ref-clip-w* *rsxr-ref-clip-h* *rsxr-ref-sc-x* *rsxr-ref-sc-y* *rsxr-ref-sc-w* *rsxr-ref-sc-h*
-               *rsxr-ref-clr-x* *rsxr-ref-clr-y* *rsxr-ref-clr-w* *rsxr-ref-clr-h*
-               *rsxr-ref-clr-col* *rsxr-ref-clr-z* *rsxr-ref-cmask*
-               *rsxr-ref-den* *rsxr-ref-dwr* *rsxr-ref-dfunc*
-               *rsxr-ref-ben* *rsxr-ref-bsf* *rsxr-ref-bdf* *rsxr-ref-beq* *rsxr-ref-topo*)
-         (type single-float *rsxr-ref-vox* *rsxr-ref-voy* *rsxr-ref-voz*
-               *rsxr-ref-vsx* *rsxr-ref-vsy* *rsxr-ref-vsz*))
+         (type (simple-array u8 (10)) *rsxr-cur-vary*))
 
 (defparameter *rsxr-open* 0)
 (defparameter *rsxr-hw* 0 "1: LV2 hardware RSX, 0: in-process reference RSX")
@@ -138,8 +126,6 @@
 (defparameter *rsxr-tex-hits* 0)
 (defparameter *rsxr-patch-next* 0)
 
-(defvar *rsxr-ref-vram* (make-array 4194304 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-io*   (make-array 524288  :element-type 'u32 :initial-element 0))
 (defvar *rsxr-fifo*     (make-array 4096    :element-type 'u32 :initial-element 0))
 (defvar *rsxr-banks*    (make-array 4096    :element-type 'u32 :initial-element 0))
 (defvar *rsxr-refuse-n*    (make-array 10 :element-type 'u32 :initial-element 0))
@@ -182,52 +168,73 @@
 (defvar *rsxr-cur-slot-of* (make-array 16 :element-type 'u8 :initial-element 255))
 (defvar *rsxr-cur-vary*    (make-array 10 :element-type 'u8 :initial-element 255))
 
-;; In-process reference RSX execution state
-(defvar *rsxr-ref-fp-buf*    (make-array 2176 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-vp*        (make-array 2176 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-regs*      (make-array 2048 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-va-off*    (make-array 16   :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-va-fmt*    (make-array 16   :element-type 'u32 :initial-element 2))
-(defvar *rsxr-ref-vp-consts* (make-array 1872 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-ref-vout*      (make-array 256  :element-type 'single-float :initial-element 0.0))
-(defparameter *rsxr-ref-shade* (make-shade))
-(declaim (type shade *rsxr-ref-shade*))
+;; In-process reference RSX execution state (omitted on XSPE_PLATFORM=lv2, where 18 MiB exceeds the kit budget)
+(rsxr-if-lv2
+  nil
+  (progn
+    (declaim (type (simple-array u32 (4194304)) *rsxr-ref-vram*)
+             (type (simple-array u32 (524288)) *rsxr-ref-io*)
+             (type (simple-array u32 (2176)) *rsxr-ref-fp-buf* *rsxr-ref-vp*)
+             (type (simple-array u32 (2048)) *rsxr-ref-regs*)
+             (type (simple-array u32 (16)) *rsxr-ref-va-off* *rsxr-ref-va-fmt*)
+             (type (simple-array u32 (1872)) *rsxr-ref-vp-consts*)
+             (type (simple-array single-float (256)) *rsxr-ref-vout*)
+             (type u32 *rsxr-ref-vp-load* *rsxr-ref-vp-start* *rsxr-ref-fp-off* *rsxr-ref-fp-ctl*
+                   *rsxr-ref-surf-off* *rsxr-ref-surf-pitch* *rsxr-ref-depth-off* *rsxr-ref-depth-pitch*
+                   *rsxr-ref-clip-w* *rsxr-ref-clip-h* *rsxr-ref-sc-x* *rsxr-ref-sc-y* *rsxr-ref-sc-w* *rsxr-ref-sc-h*
+                   *rsxr-ref-clr-x* *rsxr-ref-clr-y* *rsxr-ref-clr-w* *rsxr-ref-clr-h*
+                   *rsxr-ref-clr-col* *rsxr-ref-clr-z* *rsxr-ref-cmask*
+                   *rsxr-ref-den* *rsxr-ref-dwr* *rsxr-ref-dfunc*
+                   *rsxr-ref-ben* *rsxr-ref-bsf* *rsxr-ref-bdf* *rsxr-ref-beq* *rsxr-ref-topo*)
+             (type single-float *rsxr-ref-vox* *rsxr-ref-voy* *rsxr-ref-voz*
+                   *rsxr-ref-vsx* *rsxr-ref-vsy* *rsxr-ref-vsz*))
+    (defvar *rsxr-ref-vram*    (make-array 4194304 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-io*      (make-array 524288  :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-fp-buf*    (make-array 2176 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-vp*        (make-array 2176 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-regs*      (make-array 2048 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-va-off*    (make-array 16   :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-va-fmt*    (make-array 16   :element-type 'u32 :initial-element 2))
+    (defvar *rsxr-ref-vp-consts* (make-array 1872 :element-type 'u32 :initial-element 0))
+    (defvar *rsxr-ref-vout*      (make-array 256  :element-type 'single-float :initial-element 0.0))
+    (defparameter *rsxr-ref-shade* (make-shade))
+    (declaim (type shade *rsxr-ref-shade*))
 
-(defparameter *rsxr-ref-vp-load* 0)
-(defparameter *rsxr-ref-vp-start* 0)
-(defparameter *rsxr-ref-fp-off* 0)
-(defparameter *rsxr-ref-fp-ctl* #x40)
-(defparameter *rsxr-ref-surf-off* 0)
-(defparameter *rsxr-ref-surf-pitch* 256)
-(defparameter *rsxr-ref-depth-off* 0)
-(defparameter *rsxr-ref-depth-pitch* 256)
-(defparameter *rsxr-ref-clip-w* 64)
-(defparameter *rsxr-ref-clip-h* 64)
-(defparameter *rsxr-ref-sc-x* 0)
-(defparameter *rsxr-ref-sc-y* 0)
-(defparameter *rsxr-ref-sc-w* 64)
-(defparameter *rsxr-ref-sc-h* 64)
-(defparameter *rsxr-ref-clr-x* 0)
-(defparameter *rsxr-ref-clr-y* 0)
-(defparameter *rsxr-ref-clr-w* 64)
-(defparameter *rsxr-ref-clr-h* 64)
-(defparameter *rsxr-ref-clr-col* #xFF000000)
-(defparameter *rsxr-ref-clr-z* #xFFFFFF00)
-(defparameter *rsxr-ref-cmask* #x01010101)
-(defparameter *rsxr-ref-den* 0)
-(defparameter *rsxr-ref-dwr* 0)
-(defparameter *rsxr-ref-dfunc* #x201)
-(defparameter *rsxr-ref-ben* 0)
-(defparameter *rsxr-ref-bsf* #x00010001)
-(defparameter *rsxr-ref-bdf* 0)
-(defparameter *rsxr-ref-beq* #x80068006)
-(defparameter *rsxr-ref-topo* 5)
-(defparameter *rsxr-ref-vox* 32.0)
-(defparameter *rsxr-ref-voy* 32.0)
-(defparameter *rsxr-ref-voz* 0.5)
-(defparameter *rsxr-ref-vsx* 32.0)
-(defparameter *rsxr-ref-vsy* 32.0)
-(defparameter *rsxr-ref-vsz* 0.5)
+    (defparameter *rsxr-ref-vp-load* 0)
+    (defparameter *rsxr-ref-vp-start* 0)
+    (defparameter *rsxr-ref-fp-off* 0)
+    (defparameter *rsxr-ref-fp-ctl* #x40)
+    (defparameter *rsxr-ref-surf-off* 0)
+    (defparameter *rsxr-ref-surf-pitch* 256)
+    (defparameter *rsxr-ref-depth-off* 0)
+    (defparameter *rsxr-ref-depth-pitch* 256)
+    (defparameter *rsxr-ref-clip-w* 64)
+    (defparameter *rsxr-ref-clip-h* 64)
+    (defparameter *rsxr-ref-sc-x* 0)
+    (defparameter *rsxr-ref-sc-y* 0)
+    (defparameter *rsxr-ref-sc-w* 64)
+    (defparameter *rsxr-ref-sc-h* 64)
+    (defparameter *rsxr-ref-clr-x* 0)
+    (defparameter *rsxr-ref-clr-y* 0)
+    (defparameter *rsxr-ref-clr-w* 64)
+    (defparameter *rsxr-ref-clr-h* 64)
+    (defparameter *rsxr-ref-clr-col* #xFF000000)
+    (defparameter *rsxr-ref-clr-z* #xFFFFFF00)
+    (defparameter *rsxr-ref-cmask* #x01010101)
+    (defparameter *rsxr-ref-den* 0)
+    (defparameter *rsxr-ref-dwr* 0)
+    (defparameter *rsxr-ref-dfunc* #x201)
+    (defparameter *rsxr-ref-ben* 0)
+    (defparameter *rsxr-ref-bsf* #x00010001)
+    (defparameter *rsxr-ref-bdf* 0)
+    (defparameter *rsxr-ref-beq* #x80068006)
+    (defparameter *rsxr-ref-topo* 5)
+    (defparameter *rsxr-ref-vox* 32.0)
+    (defparameter *rsxr-ref-voy* 32.0)
+    (defparameter *rsxr-ref-voz* 0.5)
+    (defparameter *rsxr-ref-vsx* 32.0)
+    (defparameter *rsxr-ref-vsy* 32.0)
+    (defparameter *rsxr-ref-vsz* 0.5)))
 
 ;;; ---- Refusal reporting ----------------------------------------------------------------------------
 
@@ -259,49 +266,64 @@
 (defun rsxr-vram-write32 (off val)
   "Write 32-bit VAL at VRAM offset OFF (relative to *RSXR-VRAM-BASE*)."
   (declare (type u32 off val))
-  (if (= *rsxr-hw* 1)
-      (host-rsx-vram-write32 (wrap 32 (+ *rsxr-vram-base* off)) val)
-      (let ((w (ash off -2)))
-        (declare (type u32 w))
-        (when (< w 4194304)
-          (setf (aref *rsxr-ref-vram* w) val))))
+  (rsxr-if-lv2
+    (host-rsx-vram-write32 (wrap 32 (+ *rsxr-vram-base* off)) val)
+    (if (= *rsxr-hw* 1)
+        (host-rsx-vram-write32 (wrap 32 (+ *rsxr-vram-base* off)) val)
+        (let ((w (ash off -2)))
+          (declare (type u32 w))
+          (when (< w 4194304)
+            (setf (aref *rsxr-ref-vram* w) val)))))
   nil)
 
 (defun rsxr-vram-read32 (off)
   "Read 32-bit word at VRAM offset OFF (relative to *RSXR-VRAM-BASE*)."
   (declare (type u32 off))
-  (if (= *rsxr-hw* 1)
-      (host-rsx-vram-read32 (wrap 32 (+ *rsxr-vram-base* off)))
-      (let ((w (ash off -2)))
-        (declare (type u32 w))
-        (if (< w 4194304) (aref *rsxr-ref-vram* w) 0))))
+  (rsxr-if-lv2
+    (host-rsx-vram-read32 (wrap 32 (+ *rsxr-vram-base* off)))
+    (if (= *rsxr-hw* 1)
+        (host-rsx-vram-read32 (wrap 32 (+ *rsxr-vram-base* off)))
+        (let ((w (ash off -2)))
+          (declare (type u32 w))
+          (if (< w 4194304) (aref *rsxr-ref-vram* w) 0)))))
 
 (defun rsxr-io-write32 (off val)
   "Write 32-bit VAL at IO offset OFF (relative to *RSXR-IO-BASE*)."
   (declare (type u32 off val))
-  (if (= *rsxr-hw* 1)
-      (host-rsx-io-write32 (wrap 32 (+ *rsxr-io-base* off)) val)
-      (let ((w (ash off -2)))
-        (declare (type u32 w))
-        (when (< w 524288)
-          (setf (aref *rsxr-ref-io* w) val))))
+  (rsxr-if-lv2
+    (host-rsx-io-write32 (wrap 32 (+ *rsxr-io-base* off)) val)
+    (if (= *rsxr-hw* 1)
+        (host-rsx-io-write32 (wrap 32 (+ *rsxr-io-base* off)) val)
+        (let ((w (ash off -2)))
+          (declare (type u32 w))
+          (when (< w 524288)
+            (setf (aref *rsxr-ref-io* w) val)))))
   nil)
 
 (defun rsxr-io-read32 (off)
   "Read 32-bit word at IO offset OFF (relative to *RSXR-IO-BASE*)."
   (declare (type u32 off))
-  (if (= *rsxr-hw* 1)
-      (host-rsx-io-read32 (wrap 32 (+ *rsxr-io-base* off)))
-      (let ((w (ash off -2)))
-        (declare (type u32 w))
-        (if (< w 524288) (aref *rsxr-ref-io* w) 0))))
+  (rsxr-if-lv2
+    (host-rsx-io-read32 (wrap 32 (+ *rsxr-io-base* off)))
+    (if (= *rsxr-hw* 1)
+        (host-rsx-io-read32 (wrap 32 (+ *rsxr-io-base* off)))
+        (let ((w (ash off -2)))
+          (declare (type u32 w))
+          (if (< w 524288) (aref *rsxr-ref-io* w) 0)))))
 
 (defun rsxr-align64 (n)
   (declare (type u32 n))
   (logand (wrap 32 (+ n 63)) (lognot 63)))
 
-;;; ---- In-process reference RSX FIFO decoder & rasterizer (*RSXR-HW* = 0) ---------------------------
+(defun rsxr-clamp01 (x)
+  (declare (type single-float x))
+  (cond ((< x 0.0) 0.0) ((> x 1.0) 1.0) (t x)))
 
+;;; ---- In-process reference RSX FIFO decoder & rasterizer (*RSXR-HW* = 0, non-LV2 builds) -----------
+
+(rsxr-if-lv2
+  nil
+  (progn
 (defun rsxr-ref-cmp-p (func a b)
   "Evaluate RSX/GL compare op FUNC (#x200..#x207) on 24-bit depth integers A, B."
   (declare (type u32 func a b))
@@ -346,13 +368,9 @@
     (#x8008 (max sv dv))
     (otherwise (+ sv dv))))
 
-(defun rsxr-ref-clamp01 (x)
-  (declare (type single-float x))
-  (cond ((< x 0.0) 0.0) ((> x 1.0) 1.0) (t x)))
-
 (defun rsxr-ref-u8 (x)
   (declare (type single-float x))
-  (let ((c (rsxr-ref-clamp01 x)))
+  (let ((c (rsxr-clamp01 x)))
     (declare (type single-float c))
     (min 255 (the u32 (truncate (+ (* c 255.0) 0.5))))))
 
@@ -519,7 +537,7 @@
                                (z (+ (* l0 sz0) (* l1 sz1) (* l2 sz2)))
                                (iw (+ (* l0 iw0) (* l1 iw1) (* l2 iw2)))
                                (w-rec (if (/= iw 0.0) (/ 1.0 iw) 1.0))
-                               (z24 (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-ref-clamp01 z) 16777215.0) 0.5)))))
+                               (z24 (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 z) 16777215.0) 0.5)))))
                                (zoff (+ *rsxr-ref-depth-off* (* py *rsxr-ref-depth-pitch*) (* px 4)))
                                (zold (rsxr-vram-read32 zoff))
                                (zpass (if (= *rsxr-ref-den* 1)
@@ -671,34 +689,46 @@
               (declare (type u32 m))
               (rsxr-ref-method m (aref *rsxr-fifo* i)))
             (incf i))))))
-  0)
+  0)))
 
 (defun rsxr-submit (count)
   "Submit COUNT words from *RSXR-FIFO* to the LV2 hardware RSX or the in-process reference RSX -> 0 on success."
   (declare (type u32 count))
   (when (= count 0) (return-from rsxr-submit 0))
-  (if (= *rsxr-hw* 1)
-      (progn
-        (dotimes (i count)
-          (rsxr-io-write32 (+ +rsxr-fifo-io+ (* 4 i)) (aref *rsxr-fifo* i)))
-        (host-rsx-submit (wrap 32 (+ *rsxr-io-base* +rsxr-fifo-io+)) count))
-      (rsxr-ref-exec count)))
+  (rsxr-if-lv2
+    (if (= *rsxr-hw* 1)
+        (progn
+          (dotimes (i count)
+            (rsxr-io-write32 (+ +rsxr-fifo-io+ (* 4 i)) (aref *rsxr-fifo* i)))
+          (host-rsx-submit (wrap 32 (+ *rsxr-io-base* +rsxr-fifo-io+)) count))
+        -1)
+    (if (= *rsxr-hw* 1)
+        (progn
+          (dotimes (i count)
+            (rsxr-io-write32 (+ +rsxr-fifo-io+ (* 4 i)) (aref *rsxr-fifo* i)))
+          (host-rsx-submit (wrap 32 (+ *rsxr-io-base* +rsxr-fifo-io+)) count))
+        (rsxr-ref-exec count))))
 
 ;;; ---- Device open & one-time init ------------------------------------------------------------------
 
 (defun rsxr-open ()
-  (when (= *rsxr-open* 1) (return-from rsxr-open 1))
+  (when (= *rsxr-open* 1) (return-from rsxr-open *rsxr-inited*))
   (if (= (host-rsx-open) 0)
       (setq *rsxr-hw* 1
             *rsxr-vram-base* (host-rsx-vram-offset)
             *rsxr-vram-len* (host-rsx-vram-bytes)
             *rsxr-io-base* (host-rsx-io-offset)
             *rsxr-io-len* (host-rsx-io-bytes))
-      (setq *rsxr-hw* 0
-            *rsxr-vram-base* 0
-            *rsxr-vram-len* +rsxr-vram-size+
-            *rsxr-io-base* 0
-            *rsxr-io-len* +rsxr-io-size+))
+      (rsxr-if-lv2
+        (progn
+          (setq *rsxr-open* 1 *rsxr-hw* 0 *rsxr-inited* 0)
+          (rsxr-why +rsxr-r-off+)
+          (return-from rsxr-open 0))
+        (setq *rsxr-hw* 0
+              *rsxr-vram-base* 0
+              *rsxr-vram-len* +rsxr-vram-size+
+              *rsxr-io-base* 0
+              *rsxr-io-len* +rsxr-io-size+)))
   (setq *rsxr-open* 1
         *rsxr-inited* 0
         *rsxr-fp-next* +rsxr-fp-base+
@@ -1007,7 +1037,7 @@
     (dotimes (i npix)
       (let* ((raw (aref *sw-depth* (+ base i)))
              (z24 (if (= *sw-dfloat* 1)
-                      (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-ref-clamp01 (bits-f32 raw)) 16777215.0) 0.5))))
+                      (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 (bits-f32 raw)) 16777215.0) 0.5))))
                       (if (= *sw-dbits* 16)
                           (logior (ash (ldb (byte 16 0) raw) 8) (ldb (byte 8 8) raw))
                           (ldb (byte 24 0) raw)))))
@@ -1211,7 +1241,7 @@
                       (ash (sw-unorm-int (gs clear g) 8) 8)
                       (sw-unorm-int (gs clear b) 8))
               isa.rsx:*rsx-hd-clear-zstencil*
-              (ash (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-ref-clamp01 (gs clear depth)) 16777215.0) 0.5)))) 8)
+              (ash (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 (gs clear depth)) 16777215.0) 0.5)))) 8)
               isa.rsx:*rsx-hd-clear-mask*
               (logior (if (< cslot 64) (ash (logand wmask 15) 4) 0) (if (< zslot 64) 1 0)))
         (let ((n (isa.rsx:rsx-hd-emit-clear *rsxr-fifo* 0)))
@@ -1358,7 +1388,7 @@
   "Print RSX host presenter draw, clear, program, texture, and refusal counts."
   (when (= *rsxr-open* 1)
     (host-write-string "present: rsx (")
-    (host-write-string (if (= *rsxr-hw* 1) "LV2 hardware" "reference"))
+    (host-write-string (if (= *rsxr-hw* 1) "LV2 hardware" (rsxr-if-lv2 "unavailable" "reference")))
     (host-write-string "): draws=") (host-write-udec *rsxr-draws*)
     (host-write-string " clears=") (host-write-udec *rsxr-clears*)
     (host-write-string " fp=") (host-write-udec *rsxr-fp-compiled*)

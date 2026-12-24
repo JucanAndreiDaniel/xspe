@@ -1166,6 +1166,14 @@ set(present_rsxrast_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} $
 list(REMOVE_DUPLICATES present_rsxrast_lisp)
 xspe_eval_test(present_rsxrast ${present_rsxrast_lisp})
 set_tests_properties(present_rsxrast PROPERTIES LABELS "golden;build:grvrsx_plans")
+# XSPE_GPU=rsx on XSPE_PLATFORM=lv2 omits the 18 MiB software reference and falls back to CPU tiles when no RSX opens (#4676)
+set(present_rsxlv2_lisp ${XSPE_CORE} ${present_t}/rsxlv2b.lisp ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
+    ${XSPE_PRESENT_RSX} ${present_t}/rsxlv2.lisp)
+list(REMOVE_DUPLICATES present_rsxlv2_lisp)
+xspe_eval_test(present_rsxlv2 ${present_rsxlv2_lisp})
+set_tests_properties(present_rsxlv2 PROPERTIES LABELS "golden;build:grvrsx_plans")
 # a value from 0 to 1 as an unorm: to nearest, 1.0 never past the format (no GPU needed)
 xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
