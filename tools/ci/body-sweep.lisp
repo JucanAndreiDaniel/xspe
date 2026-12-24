@@ -372,6 +372,13 @@
       (mapcar (lambda (f) (prog1 (ldb (byte (third f) 0) k) (setq k (ash k (- (third f)))))) (third *insn*))
       (loop for f in (third *insn*) for j from 0
             collect (if (< k (ash 1 (min 10 (third f)))) (mod (+ k (* j 7)) (ash 1 (third f))) (value (third f))))))
+(defun field-ends ()
+  "the values of more fields than one at their ends together, which no field's own turn gives (an immediate in two
+   halves): all 0, all ones, and each 1 or all ones with the others 0"
+  (let ((ones (mapcar (lambda (f) (1- (ash 1 (third f)))) (third *insn*))))
+    (list* (mapcar (constantly 0) ones) ones
+           (loop for o in ones for j from 0
+                 append (loop for v in (list 1 o) collect (loop for i below (length ones) collect (if (= i j) v 0)))))))
 
 (defparameter *left* nil "((instruction slot index) ...): what is told already")
 (defun check-stored ()
@@ -497,6 +504,9 @@
   (dotimes (k (max count (if (<= (field-bits) 10) (* 2 (ash 1 (field-bits))) 0)))
     (setq *r* (+ seed0 k))
     (let ((word (word-of (field-values k)))) (told-run word (+ seed0 k) nil)))
+  (when (> (field-bits) 10)
+    (loop for v in (field-ends) for k from 0
+          do (dotimes (j 4) (told-run (word-of v) (+ seed0 50000 (* 4 k) j) nil))))
   (loop for (n . l) in *with* for k from 0
         do (when (string-equal n (symbol-name name))
              (let ((c (named-changes l)))

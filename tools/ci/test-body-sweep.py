@@ -118,6 +118,17 @@ CASES += [
     ('a small count, that the instruction makes larger', OLD, NEW, ['--small', 'FLAG=1'], 0, [' 0 differ', "given: --small 'FLAG=1'", 'PASS']),
     ('an instruction left out', OLD, NEW.replace('((0 1) (setf', '((0) (setf'), ['--skip', 'put'], 0, [' 0 differ', "given: --skip 'put'", 'PASS']),
 ]
+# an immediate in two halves, 0 only where both are: no half's own turn gives it, and here no case is at random
+IMM = """(definsn toy imm "0101 hi:6 lo:6" ({}))"""
+IMM_OLD = OLD + IMM.format('toy-imm cpu hi lo').replace('(definsn', """(defun toy-imm (cpu hi lo)
+  (declare (type toy cpu) (type (unsigned-byte 6) hi lo))
+  (setf (toy-flag cpu) (if (= (logior (ash hi 6) lo) 0) 1 0)))
+(definsn""")
+IMM_NEW = NEW + IMM.format('setf (toy-flag cpu) (if (= (logior (ash hi 6) lo) 0) 1 0)')
+CASES += [
+    ('both halves 0', IMM_OLD, IMM_NEW, ['--insn', 'imm', '--count', '60'], 0, [' 0 differ', 'PASS']),
+    ('both halves 0, the other flag', IMM_OLD, IMM_NEW.replace('0) 1 0)', '0) 0 0)'), ['--insn', 'imm', '--count', '60'], 1, ['differ', 'IMM']),
+]
 model = OLD.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 model_new = NEW.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 CASES += [

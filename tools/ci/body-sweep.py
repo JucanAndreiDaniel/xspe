@@ -14,7 +14,8 @@ ISA is the CMake list of its files, XSPE_<ISA> of src/files.cmake; --machine, wh
 
 Which states: every number of the state's structure, and each element of the arrays that the code names, is at random, or
 small, or a number that the code compares with, or the end of a power of two, or two halves made so; the instruction's
-fields take every value of all together up to 10 bits, else each its own values in turn. Guest memory holds a number made
+fields take every value of all together up to 10 bits, else each its own values in turn, and 0, 1 and all ones with the
+others 0. Guest memory holds a number made
 of the address and the state's own number, and at five addresses of sixteen 0, 1, all ones, the sign alone or all but it.
 
 What was compared with what: each comparison in the code (<, =, MIN, the bounds in SATURATE, a CASE's keys ...) is found
