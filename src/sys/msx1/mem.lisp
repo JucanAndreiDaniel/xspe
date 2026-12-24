@@ -1,6 +1,5 @@
 ;;;; mem.lisp - MSX1 primary slot banking, keyboard/joystick I/O, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Primary slot register (i8255 Port A, port A8h):
 ;;;;   bits 1..0 -> Page 0 (0000h-3FFFh)
@@ -31,6 +30,23 @@
 ;; Active-low 11-row MSX keyboard matrix (padded to 16 rows)
 (defparameter *msx-keys* (make-array 16 :element-type 'u8 :initial-element #xFF))
 
+;; PSG register 15's bit 6 selects the joystick that port A reads, PPI port C the keyboard row of port B
+(defun msx1-joy-latch ()
+  (ay-set-port-a (aref *msx-joy* (ldb (byte 1 6) (ay-port-b-out))))
+  nil)
+
+(defun msx1-kbd-latch ()
+  (ppi-set-in 1 (aref *msx-keys* (logand (ppi-out-c) #x0F)))
+  nil)
+
+(defun msx1-psg-read ()
+  (msx1-joy-latch)
+  (ay-read-data))
+
+(defun msx1-kbd-read ()
+  (msx1-kbd-latch)
+  (ppi-read 1))
+
 (defun msx1-io-power-on ()
   (setf (aref *msx-joy* 0) #xFF (aref *msx-joy* 1) #xFF)
   (dotimes (i 16) (setf (aref *msx-keys* i) #xFF))
@@ -51,136 +67,62 @@
     (when (logbitp 0 mask) (setq j (logand j #xEF))) ; Trigger A
     (when (logbitp 1 mask) (setq j (logand j #xDF))) ; Trigger B
     (setf (aref *msx-joy* p) j)
-    (let ((sel (if (logbitp 6 (ay-port-b-out)) 1 0)))
-      (declare (type u8 sel))
-      (ay-set-port-a (aref *msx-joy* sel))))
+    (msx1-joy-latch))
   nil)
 
 (defun msx1-key-row-set (row mask)
   "set active-low keyboard matrix byte MASK for MSX keyboard row ROW (0..15)"
   (declare (type u8 row mask))
   (setf (aref *msx-keys* (logand row #x0F)) mask)
-  (ppi-set-in 1 (aref *msx-keys* (logand (ppi-out-c) #x0F)))
+  (msx1-kbd-latch)
   nil)
 
-(defun msx1-slot-of (addr)
-  "primary slot number (0..3) selected for 16-bit address ADDR via i8255 Port A"
-  (declare (type u16 addr))
-  (let ((page (ash addr -14)))
-    (declare (type u8 page))
-    (logand (ash (ppi-out-a) (- (* page 2))) 3)))
+;;; ---- Z80 bus (src/isa/z80/bus.lisp): 64 KiB of slots, and the ports -------------------------------
 
-(defun msx1-cart-read (addr)
-  "read byte from Cartridge ROM (Slot 1) at 16-bit address ADDR"
-  (declare (type u16 addr))
-  (cond
-    ((= *cart-size* 0) #xFF)
-    ((<= *cart-size* #x8000)
-     ;; Standard 8/16/32 KiB MSX cartridge lives in pages 1..2 (4000h-BFFFh)
-     (if (and (>= addr #x4000) (< addr #xC000))
-         (let ((off (- addr #x4000)))
-           (declare (type u32 off))
-           (mem-read 8 (+ +cart+ (mod off *cart-size*))))
-         #xFF))
-    (t
-     ;; 48/64 KiB ROM mapped linearly from 0000h
-     (if (< addr *cart-size*)
-         (mem-read 8 (+ +cart+ addr))
-         #xFF))))
-
-(defun msx1-read8 (addr)
-  "read one byte from MSX1 64 KiB slotted address space"
-  (declare (type u16 addr))
-  (let ((slot (msx1-slot-of addr)))
-    (declare (type u8 slot))
-    (case slot
-      (0 (if (and (> *bios-size* 0) (< addr *bios-size*))
-             (mem-read 8 (+ +bios+ addr))
-             #xFF))
-      (1 (msx1-cart-read addr))
-      (3 (mem-read 8 (+ +ram+ addr)))
-      (t #xFF))))
-
-(defun msx1-write8 (addr v)
-  "write one byte to MSX1 64 KiB slotted address space (Slot 3 RAM is writable)"
-  (declare (type u16 addr) (type u8 v))
-  (when (= (msx1-slot-of addr) 3)
-    (mem-write 8 (+ +ram+ addr) v))
-  nil)
-
-(defun msx1-peek8 (addr)
-  "side-effect-free read of MSX1 memory (reads Slot 3 Main RAM when addr is in RAM)"
-  (declare (type u16 addr))
-  (msx1-read8 addr))
+;; Each page has the slot that two bits of PPI port A name. A cartridge of up to 32 KiB (cartN) stands in pages
+;; 1 and 2, a longer one (romN) from 0000h on.
+(defbusmap msx1 (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8))
+                 :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
+  ;; page 0
+  (bios0 #x0000 #x4000 :rom +bios+ :from #x0000 :limit *bios-size* :when (= (ldb (byte 2 0) (ppi-out-a)) 0))
+  (rom0 #x0000 #x4000 :rom +cart+ :from #x0000 :limit *cart-size*
+        :when (and (= (ldb (byte 2 0) (ppi-out-a)) 1) (> *cart-size* #x8000)))
+  (ram0 #x0000 #x4000 :ram (+ +ram+ #x0000) :when (= (ldb (byte 2 0) (ppi-out-a)) 3))
+  ;; page 1
+  (bios1 #x4000 #x4000 :rom +bios+ :from #x4000 :limit *bios-size* :when (= (ldb (byte 2 2) (ppi-out-a)) 0))
+  (cart1 #x4000 #x4000 :rom +cart+ :from #x0000 :wraps *cart-size*
+         :when (and (= (ldb (byte 2 2) (ppi-out-a)) 1) (< 0 *cart-size* #x8001)))
+  (rom1 #x4000 #x4000 :rom +cart+ :from #x4000 :limit *cart-size*
+        :when (and (= (ldb (byte 2 2) (ppi-out-a)) 1) (> *cart-size* #x8000)))
+  (ram1 #x4000 #x4000 :ram (+ +ram+ #x4000) :when (= (ldb (byte 2 2) (ppi-out-a)) 3))
+  ;; page 2
+  (bios2 #x8000 #x4000 :rom +bios+ :from #x8000 :limit *bios-size* :when (= (ldb (byte 2 4) (ppi-out-a)) 0))
+  (cart2 #x8000 #x4000 :rom +cart+ :from #x4000 :wraps *cart-size*
+         :when (and (= (ldb (byte 2 4) (ppi-out-a)) 1) (< 0 *cart-size* #x8001)))
+  (rom2 #x8000 #x4000 :rom +cart+ :from #x8000 :limit *cart-size*
+        :when (and (= (ldb (byte 2 4) (ppi-out-a)) 1) (> *cart-size* #x8000)))
+  (ram2 #x8000 #x4000 :ram (+ +ram+ #x8000) :when (= (ldb (byte 2 4) (ppi-out-a)) 3))
+  ;; page 3
+  (bios3 #xC000 #x4000 :rom +bios+ :from #xC000 :limit *bios-size* :when (= (ldb (byte 2 6) (ppi-out-a)) 0))
+  (rom3 #xC000 #x4000 :rom +cart+ :from #xC000 :limit *cart-size*
+        :when (and (= (ldb (byte 2 6) (ppi-out-a)) 1) (> *cart-size* #x8000)))
+  (ram3 #xC000 #x4000 :ram (+ +ram+ #xC000) :when (= (ldb (byte 2 6) (ppi-out-a)) 3)))
 
 (defun msx1-update-irq ()
   "drive Z80 maskable IRQ line from TMS9918A VBlank interrupt"
   (setf (z80-irq *cpu*) (tms-irq-p))
   nil)
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (msx1-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (msx1-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((= p #x98) (tms-read-data))
-      ((= p #x99)
-       (let ((s (tms-read-status)))
-         (declare (type u8 s))
-         (msx1-update-irq)
-         s))
-      ((= p #xA2)
-       (let ((sel (if (logbitp 6 (ay-port-b-out)) 1 0)))
-         (declare (type u8 sel))
-         (ay-set-port-a (aref *msx-joy* sel))
-         (ay-read-data)))
-      ((and (>= p #xA8) (<= p #xAB))
-       (when (= p #xA9)
-         (ppi-set-in 1 (aref *msx-keys* (logand (ppi-out-c) #x0F))))
-       (ppi-read (- p #xA8)))
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((= p #x98) (tms-write-data v))
-      ((= p #x99)
-       (tms-write-ctrl v)
-       (msx1-update-irq))
-      ((= p #xA0) (ay-write-addr v))
-      ((= p #xA1)
-       (ay-write-data v)
-       (let ((sel (if (logbitp 6 (ay-port-b-out)) 1 0)))
-         (declare (type u8 sel))
-         (ay-set-port-a (aref *msx-joy* sel))))
-      ((and (>= p #xA8) (<= p #xAB))
-       (ppi-write (- p #xA8) v)
-       (when (or (= p #xA8) (= p #xAB)) (isa.z80::z80-rec-invalidate))
-       (ppi-set-in 1 (aref *msx-keys* (logand (ppi-out-c) #x0F))))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (let* ((a (logand addr #xFFFF))
-         (slot (msx1-slot-of a)))
-    (declare (type u16 a) (type u8 slot))
-    (or (and (= slot 0) (> *bios-size* 0) (< a *bios-size*))
-        (and (= slot 1) (> *cart-size* 0)))))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (msx1-peek8 (logand addr #xFFFF)))
+;; a write to the PPI's port A or control may change the slots: the recompiled blocks are dropped
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (vdp-data #x98 1 :read (tms-read-data) :write (tms-write-data v))
+  (vdp-ctrl #x99 1 :read (tms-read-status) :write (tms-write-ctrl v) :after (msx1-update-irq))
+  (psg-addr #xA0 1 :write (ay-write-addr v))
+  (psg-write #xA1 1 :write (ay-write-data v) :after-write (msx1-joy-latch))
+  (psg-read #xA2 1 :read (msx1-psg-read))
+  (ppi-a #xA8 1 :read (ppi-read 0) :write (ppi-write 0 v)
+         :after-write (progn (isa.z80::z80-rec-invalidate) (msx1-kbd-latch)))
+  (ppi-b #xA9 1 :read (msx1-kbd-read) :write (ppi-write 1 v) :after-write (msx1-kbd-latch))
+  (ppi-c #xAA 1 :read (ppi-read 2) :write (ppi-write 2 v) :after-write (msx1-kbd-latch))
+  (ppi-ctrl #xAB 1 :read (ppi-read 3) :write (ppi-write 3 v)
+            :after-write (progn (isa.z80::z80-rec-invalidate) (msx1-kbd-latch))))
