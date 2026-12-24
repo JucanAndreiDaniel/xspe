@@ -263,6 +263,7 @@ void CTIL_N(main)(void)
 		CHECK((uint32_t)CTIL_N(host_hid_sample)(1) == 0 && CTIL_N(host_hid_sample)(1) >> 32 == 0);
 		CTIL_N(host_write_bytes)(DATA, put(DATA, "fstest: the pads answered\n"));
 		CTIL_N(host_exit_status)(7);
+		return;
 	}
 
 	/* the options' file: --first with its value, and second */
