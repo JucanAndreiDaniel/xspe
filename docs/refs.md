@@ -9743,9 +9743,11 @@ code is never translated or copied. Cite the file and the commit.
 - **[N4950]** ISO/IEC JTC1/SC22/WG21 N4950 (2023-05-10), *Working Draft, Programming Languages - C++*,
   the draft that C++23 was balloted from, https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2023/n4950.pdf
   (SHA-256 `2a2fdee7eb4271263451468ff689d6fd3bbb377d7c6e45375796badfb60d50a2`). The grammar, the name rules and
-  the section names that tools/xcc/cxx follows *(unverified: from memory, not checked against the text)*. The GNU
-  extensions there are those of the GCC manual, "Extensions to the C Language Family" and "Extensions to the C++
-  Language", GCC 16, and the built-in trait names those of `gcc/cp/cp-trait.def` at `releases/gcc-16.1.0` (names only).
+  the section names that tools/xcc/cxx follows *(unverified: from memory, not checked against the text)*; facts only
+  (names, signatures, effects, by its stable clause names such as `[pairs.pair]`, no text copied) in `src/lib/libcxx`.
+  The GNU extensions in `tools/xcc/cxx` are those of the GCC manual, "Extensions to the C Language Family" and
+  "Extensions to the C++ Language", GCC 16, and the built-in trait names those of `gcc/cp/cp-trait.def` at
+  `releases/gcc-16.1.0` (names only).
 - **[C23]** ISO/IEC 9899:2024, *Programming languages - C*, as its last public
   working draft N3220 (2024-02-22), https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf.
   6.3.1.3 (conversions of integers), 6.5.5 to 6.5.12 (the operators): what each

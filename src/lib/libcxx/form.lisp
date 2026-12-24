@@ -1,0 +1,92 @@
+;;;; form.lisp - DEFCXX: the declarations of one header of the C++23 library, as data.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; (defcxx "header" (:clause "[stable.name]" :uses ("header" ...)) declaration...) records what a header of
+;;;; [N4950] declares and what each function does. It names no ISA, host, word size or representation, and no part
+;;;; of a front end. Nothing is evaluated: the form is a constant, which the checker (check.lisp) reads now and a
+;;;; compiler that is built with these files reads later. No file is read when that compiler runs.
+;;;;
+;;;; The grammar, the words of a body and the rules of the checker: README.md.
+
+(in-package :libcxx)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *cxx-headers* '() "((\"header\" attributes declarations) ...), in the order they were made"))
+
+(defmacro defcxx (header (&rest attributes) &body declarations)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *cxx-headers* (append *cxx-headers* (list (list ,header ',attributes ',declarations))))))
+
+;; [headers], tables [tab:headers.cpp] and [tab:headers.cpp.c]: a header can use or promise one that no file here
+;; declares yet, and no other name
+(defparameter *cxx-standard-headers*
+  '("algorithm" "any" "array" "atomic" "barrier" "bit" "bitset" "charconv" "chrono" "codecvt" "compare" "complex"
+    "concepts" "condition_variable" "coroutine" "deque" "exception" "execution" "expected" "filesystem" "flat_map"
+    "flat_set" "format" "forward_list" "fstream" "functional" "future" "generator" "initializer_list" "iomanip"
+    "ios" "iosfwd" "iostream" "istream" "iterator" "latch" "limits" "list" "locale" "map" "mdspan" "memory"
+    "memory_resource" "mutex" "new" "numbers" "numeric" "optional" "ostream" "print" "queue" "random" "ranges"
+    "ratio" "regex" "scoped_allocator" "semaphore" "set" "shared_mutex" "source_location" "span" "spanstream"
+    "sstream" "stack" "stacktrace" "stdexcept" "stdfloat" "stop_token" "streambuf" "string" "string_view"
+    "strstream" "syncstream" "system_error" "thread" "tuple" "type_traits" "typeindex" "typeinfo" "unordered_map"
+    "unordered_set" "utility" "valarray" "variant" "vector" "version"
+    "cassert" "cctype" "cerrno" "cfenv" "cfloat" "cinttypes" "climits" "clocale" "cmath" "csetjmp" "csignal"
+    "cstdarg" "cstddef" "cstdint" "cstdio" "cstdlib" "cstring" "ctime" "cuchar" "cwchar" "cwctype"))
+
+;;; ---- the words of the form -------------------------------------------------------------------------------------
+
+(defparameter *cxx-fundamental*
+  '(:void :bool :char :signed-char :uchar :wchar :char8 :char16 :char32 :short :ushort :int :uint :long :ulong
+    :llong :ullong :float :double :ldouble :nullptr :size :ptrdiff :auto :decltype-auto)
+  "the types that are no library entity; :size, :int, :uint and :uchar are libc's")
+
+;; the attributes that each kind of declaration can have
+(defparameter *cxx-attributes*
+  (let ((common '(:clause :template :requires))
+        (function '(:constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
+                    :defaulted :deleted :intrinsic :unevaluated :refused)))
+    (list :function (append common function)
+          :ctor (append common function)
+          :dtor (append common function '(:virtual :override :pure))
+          :method (append common function '(:static :const :ref :virtual :override :pure))
+          :class (append common '(:specializes :bases :key :final :refused))
+          :concept common
+          :variable (append common '(:constexpr :inline :static :specializes :intrinsic :refused))
+          :alias common
+          :enum (append common '(:scoped :base))
+          :guide (append common '(:explicit))
+          :object (append common '(:adaptor))
+          :using-c '(:clause)
+          :needs '(:clause :header :arity))))
+
+;; what an intrinsic answers cannot be written in the language: the compiler that is built with the library says
+;; it. Each name is a debt of the front end, so the list is closed and short.
+(defparameter *cxx-intrinsics*
+  '(:is-class :is-union :is-enum :is-same :is-base-of :is-convertible :is-constructible :is-nothrow-constructible
+    :is-assignable :is-trivially-constructible :is-trivially-destructible :is-trivially-copyable :is-empty
+    :underlying-type :launder :addressof :constant-evaluated))
+
+;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
+(defparameter *cxx-op-names*
+  '("=" "+=" "-=" "*=" "/=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
+    "&" "|" "^" "<<" ">>" "invoke"))
+
+;; an operator of a body or a constraint, and the shape of its operands:
+;;   :args all expressions    :type the first a type, the rest expressions    :special the checker's own rule
+(defparameter *cxx-operators*
+  '((progn :args) (ret :args) (when :args) (unless :args) (if :args) (if-constexpr :args)
+    (and :args) (or :args) (not :args)
+    (+ :args) (- :args) (* :args) (truncate :args) (rem :args)
+    (< :args) (<= :args) (> :args) (>= :args) (= :args) (/= :args)
+    ;; libc's words over bytes (form.lisp there)
+    (uc :args) (set-uc :args) (to-uc :args) (p+ :args) (p- :args) (p= :args) (null-ptr :args) (nullp :args)
+    (allocate :args)
+    ;; storage of a stated alignment, which libc's ALLOCATE does not have
+    (allocate-aligned :args)
+    ;; C++'s own
+    (deallocate :args) (deref :args) (addr :args) (destroy! :args) (rethrow :args) (throw :args) (expand :args)
+    (noexcept-p :args) (on-unwind :args) (call :args) (constant-evaluated-p :args)
+    (make :type) (cast :type) (bit-cast :type) (new-at :special)
+    (sizeof :type) (alignof :type) (max-of :type) (min-of :type) (sizeof-pack :args)
+    (let :special) (let* :special) (setq :special) (loop :special) (cond :special)
+    (op :special) (adl :special) (fold :special) (field :special) (@ :special) (mcall :special) (tcall :special) (requires :special)
+    (choice :special) (intrinsic :special) (text :special)))

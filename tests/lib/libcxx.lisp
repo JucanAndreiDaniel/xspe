@@ -1,0 +1,58 @@
+;;;; libcxx.lisp - the checker of src/lib/libcxx: the library's declarations pass it, and each planted fault is
+;;;; refused with its reason.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :libcxx)
+
+(multiple-value-bind (errors promises) (cxx-check)
+  (dolist (e errors) (format t "~A~%" e))
+  (format t "~A headers, ~A refusals, ~A names promised and not yet declared~%" (length *cxx-headers*)
+          (length errors) promises))
+(multiple-value-bind (all refused) (cxx-count)
+  (format t "~A declarations, ~A refused~%" all refused))
+
+;; one header more, each declaration with one fault
+(defparameter *planted*
+  '(("any" (:clause "[any]" :uses ("optional"))
+     ((:namespace "std"
+        (:function "unknown_type" ((x "no_such_type")) :void (:clause "[any]") (ret x))
+        (:function "no_clause" () :void () (ret))
+        (:function "twice" ((x :int)) :void (:clause "[any]") (ret))
+        (:function "twice" ((x :int)) :void (:clause "[any]") (ret))
+        (:function "twice" ((x :size)) :void (:clause "[any]") (ret))
+        (:class "pair" (:clause "[any]"))
+        (:function "no_entity" ((x :int)) :void (:clause "[any]") ("no_such_function" x))
+        (:function "no_operator" ((x :int)) :void (:clause "[any]") (frobnicate x))
+        (:function "no_overload" ((x :int)) :void (:clause "[any]") (op "@@" x))
+        (:function "no_variable" () :int (:clause "[any]") (ret y))
+        (:function "no_libc" ((x :int)) :void (:clause "[any]") (lc-sprintf x))
+        (:function "no_choice" () :int (:clause "[any]") (ret (choice :nothing)))
+        (:function "not_used" ((x ("vector" :int))) :void (:clause "[any]") (ret))
+        (:function "arity" ((x ("optional" :int :int))) :void (:clause "[any]") (ret))
+        (:function "no_parameter" ((x T)) :void (:clause "[any]") (ret))
+        (:function "no_definition" () :void (:clause "[any]"))
+        (:function "quiet" () :void (:clause "[any]" :noexcept t :throws ("bad_optional_access"))
+          (throw (make "bad_optional_access")))
+        (:function "unlisted" () :void (:clause "[any]") (throw (make "bad_optional_access")))
+        (:function "number" () :int (:clause "[any]") (ret 65535))
+        (:class "c" (:clause "[any]")
+          (:field "a" :int)
+          (:method "f" () :void () (ret (@ "b"))))
+        (:function "adl_qualified" ((x :int)) :void (:clause "[any]") (adl "std::swap" () x x))
+        (:function "adl_shape" ((x :int)) :void (:clause "[any]") (adl "swap" x))
+        (:function "adl_no_argument" () :void (:clause "[any]") (adl "swap" ()))
+        (:function "adl_option" ((x :int)) :void (:clause "[any]") (adl "swap" (:from "std::swap") x x))
+        (:function "adl_using_unknown" ((x :int)) :void (:clause "[any]")
+          (adl "swap" (:using "std::no_swap") x x))
+        (:function "adl_using_other" ((x :int)) :void (:clause "[any]")
+          (adl "swap" (:using "std::make_optional") x x))
+        (:function "adl_pill_template" ((x :int)) :void (:clause "[any]")
+          (adl "swap" (:template ((:type X))) x x))
+        (:function "adl_pill_type" ((x :int)) :void (:clause "[any]")
+          (adl "swap" (:deleted ((:ref X) (:ref X))) x x))
+        (:function "adl_pill_arity" ((x :int)) :void (:clause "[any]")
+          (adl "swap" (:template ((:type X)) :deleted ((:ref X))) x x))
+        (:needs :class "optional" (:clause "[any]" :header "optional" :arity 2))
+        (:variable "v" :int (:clause "[any]" :colour t) 0))))))
+
+(dolist (e (cxx-check (append *cxx-headers* *planted*))) (format t "~A~%" e))

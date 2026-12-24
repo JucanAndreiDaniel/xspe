@@ -9,6 +9,7 @@ uses it and adds what is its own.
 |---|---|
 | `libc/` | package `LIBC`: the C library's `<string.h>` declared once ([libc/README.md](libc/README.md)), for xcc's programs and the HLE hooks |
 | `libcore/` | package `LIBCORE`: the lang items of Rust's `core` declared once ([libcore/README.md](libcore/README.md)), for xcc's Rust front end |
+| `libcxx/` | package `LIBCXX`: the C++23 library declared as data ([libcxx/README.md](libcxx/README.md)), for xcc's own libcxx; not in `XSPE_LIB` |
 | `surface.lisp` | package `LIB.SURFACE`: the standard tile offsets (modes 1, 5, 9: `std-tile-offset`), the DXGI element bytes, the swizzle block and the padded size of a 2D surface; the one copy that `isa.rdna`, `isa.dx12` and `src/os/xbox/hle` (`xgtile.lisp`) call |
 | `amdsrc.lisp` | package `LIB.AMDSRC`: a source operand's code in GCN's and RDNA's shaders: the constants by what reads them (`amd-src-const`), which sources are 64 bits wide, and the codes that are refused, by name; the one copy that `src/isa/rdna/rdnaexec.lisp` and `src/isel/amdgrv.lisp` read |
 | `util.lisp` | `FMT-E-` status codes, `say` (the log, `*fmt-verbose*`), the staging area (a bump allocator in guest memory), guest byte helpers (`guest-move`, `le32`, `bytes=`, `cstr-len`, ...) |

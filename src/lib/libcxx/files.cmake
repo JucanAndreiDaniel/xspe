@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The C++ library's declarations (README.md) in load order, after XSPE_CORE: libc's words and choices first, then the
+# form, its checker and the headers. Not in XSPE_LIB: no machine loads them.
+# one line for each group of headers (README.md, "Drafting in parallel"), so that each group adds to its own
+set(libc ../libc/package ../libc/form ../libc/glibc ../libc/string ../libc/strsys ../libc/posix)
+set(form package choices form check)
+set(g1 typetrt concepts except new initlist)
+set(g2 utility memory optional)
+set(g3 iterator ranges algorith)
+set(g4 vector cstring)
+set(g5)
+set(XSPE_LIBCXX)
+foreach(f ${libc} ${form} ${g1} ${g2} ${g3} ${g4} ${g5})
+    cmake_path(ABSOLUTE_PATH f BASE_DIRECTORY ${CMAKE_CURRENT_LIST_DIR} NORMALIZE OUTPUT_VARIABLE p)
+    list(APPEND XSPE_LIBCXX ${p}.lisp)
+endforeach()

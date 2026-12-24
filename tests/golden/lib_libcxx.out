@@ -1,0 +1,34 @@
+14 headers, 0 refusals, 4 names promised and not yet declared
+375 declarations, 13 refused
+any: std::twice: duplicate FUNCTION std::twice (also in any)
+any: std::pair: duplicate name std::pair (also in utility)
+any: std::optional: std::optional is needed with 2 template arguments
+any: std::unknown_type: unknown name no_such_type
+any: std::no_clause: no clause
+any: std::no_entity: unknown name no_such_function
+any: std::no_operator: undeclared operator FROBNICATE
+any: std::no_overload: no operator @@
+any: std::no_variable: undeclared variable Y
+any: std::no_libc: libc declares no LC-SPRINTF
+any: std::no_choice: no choice NOTHING
+any: std::not_used: std::vector is in header vector, which any does not use
+any: std::arity: optional takes 1 to 1 template arguments, given 2
+any: std::no_parameter: unknown type parameter T
+any: std::no_definition: no body and no reason (:defaulted, :deleted, :refused ...)
+any: std::quiet: noexcept, and throws bad_optional_access
+any: std::unlisted: throws bad_optional_access, which :throws does not list
+any: std::number: the number 65535: a limit comes from the ABI, a policy from a choice
+any: std::c::f: the class has no member b
+any: std::adl_qualified: an adl call names std::swap unqualified
+any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
+any: std::adl_no_argument: an adl call of swap needs an argument
+any: std::adl_option: an adl call has no option :FROM
+any: std::adl_using_unknown: unknown name std::no_swap
+any: std::adl_using_unknown: :using std::no_swap does not name swap
+any: std::adl_using_other: :using std::make_optional does not name swap
+any: std::adl_pill_template: :template with no :deleted declaration
+any: std::adl_pill_type: unknown type parameter X
+any: std::adl_pill_type: unknown type parameter X
+any: std::adl_pill_arity: the deleted swap takes 1 arguments, the call gives 2
+any: std::v: a variable has no attribute :COLOUR
+[exit 0]

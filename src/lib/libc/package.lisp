@@ -4,6 +4,9 @@
 (defpackage :libc
   (:use :cl :core)
   (:export #:deflibc #:libc-choose #:libc-choice #:*libc-table*
+           ;; the words of a body and the choices, which src/lib/libcxx's declarations say too
+           #:*libc-choices* #:uc #:set-uc #:vset-uc #:to-uc #:char-of #:p+ #:p- #:p= #:null-ptr #:nullp
+           #:inside-p #:place-get #:place-set #:allocate #:ret #:cc
            #:libc-size #:libc-int #:libc-uint #:libc-uchar #:libc-obj #:libc-str #:libc-place
            ;; the functions, where a binding makes them
            #:lc-memcpy #:lc-memccpy #:lc-memmove #:lc-strcpy #:lc-strncpy #:lc-strcat #:lc-strncat #:lc-memcmp

@@ -597,3 +597,7 @@ set(lib_libc6 ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/lib/libc/packag
     ${CMAKE_CURRENT_LIST_DIR}/libc6.lisp)
 xspe_eval_test(lib_libc6 ${lib_libc6})
 xspe_lower_run(lower_lib_libc6 lib_libc6 ${lib_libc6})
+# the declarations of the C++ library (src/lib/libcxx) under its checker, and planted faults it must refuse. Data
+# read when a compiler is built: no run-time code, so no lowered run
+include(${PROJECT_SOURCE_DIR}/src/lib/libcxx/files.cmake)
+xspe_eval_test(lib_libcxx ${XSPE_CORE} ${XSPE_LIBCXX} ${CMAKE_CURRENT_LIST_DIR}/libcxx.lisp)
