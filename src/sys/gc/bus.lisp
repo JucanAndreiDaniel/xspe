@@ -184,8 +184,11 @@
 (defmacro code-store (pa) `(build-case (:interp nil) (t (code-stored ,pa))))
 
 ;;; physical accesses (the DMAs' too). GX's copies of MEM1 and MEM2 kept on the GPU are written back before an access to
-;;; them. A memory answers an access that lies in it whole; no other one is cut at a line's end
+;;; them. A memory answers an access that lies in it whole; no other one is cut at a line's end. The CPU's own come through
+;;; the BATs (DATA-PA, below); one that misses them reads 0, and a write goes nowhere
+(defconstant +no-pa+ #xFFFFFFFF)
 (defbusmap gc (:order :be :sizes (8 16 32 64) :aligned t :flat (gc-flat #xFFFFFFFF)
+               :for ((isa.ppc::ppc-bus :translate ((data-pa a) +no-pa+)))
                :default (:read (progn (unmapped a (* 8 bytes) 0 0) 0) :write (unmapped a (* 8 bytes) 1 v)))
   (mem1 #x00000000 #x01800000 :ram 0 :limit +mem1-size+ :share 900000
         :before (isa.gx:gx-touch *gx* a bytes) :after-write (code-store a))
@@ -226,8 +229,6 @@
 
 ;;; the CPU's accesses: translated first
 
-(defconstant +no-pa+ #xFFFFFFFF)       ; a miss: reads 0, writes go nowhere
-
 (defun bat-miss (ea fetch)
   "EA maps through no BAT: said once, the run stops"
   (declare (type u32 ea) (type u8 fetch))
@@ -246,25 +247,6 @@
   (let ((pa (ppc-translate *cpu* ea 0)))
     (declare (type u64 pa))
     (if (= pa +ppc-no-bat+) (bat-miss ea 0) pa)))
-
-;;; BY HAND (#1259): an effective address goes through the BATs before the map. Wanted: a :for of DEFBUSMAP whose
-;;; address is translated first, with what a miss gives.
-(defun ppc-bus-read8 (a) (declare (type u32 a)) (let ((pa (data-pa a))) (if (= pa +no-pa+) 0 (gc-read8 pa))))
-(defun ppc-bus-read16 (a) (declare (type u32 a)) (let ((pa (data-pa a))) (if (= pa +no-pa+) 0 (gc-read16 pa))))
-(defun ppc-bus-read32 (a) (declare (type u32 a)) (let ((pa (data-pa a))) (if (= pa +no-pa+) 0 (gc-read32 pa))))
-(defun ppc-bus-read64 (a) (declare (type u32 a)) (let ((pa (data-pa a))) (if (= pa +no-pa+) 0 (gc-read64 pa))))
-(defun ppc-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((pa (data-pa a))) (unless (= pa +no-pa+) (gc-write8 pa v))) nil)
-(defun ppc-bus-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((pa (data-pa a))) (unless (= pa +no-pa+) (gc-write16 pa v))) nil)
-(defun ppc-bus-write32 (a v)
-  (declare (type u32 a) (type u32 v))
-  (let ((pa (data-pa a))) (unless (= pa +no-pa+) (gc-write32 pa v))) nil)
-(defun ppc-bus-write64 (a v)
-  (declare (type u32 a) (type u64 v))
-  (let ((pa (data-pa a))) (unless (= pa +no-pa+) (gc-write64 pa v))) nil)
 
 ;; a machine's own memory that code is fetched from, beside the ones below: the word at PA, or 100000000h for none
 (declaim (notinline gc-fetch-other))
