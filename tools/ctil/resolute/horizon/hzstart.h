@@ -4,9 +4,9 @@
 
 #include <stdint.h>
 
-/* the program: the loader's config or NULL, the main thread's handle, and whether the thread's storage did not fit
- * -> the exit status */
-int hz_main(const void *config, uint64_t handle, int no_tls);
+/* the program: the loader's config or NULL, the main thread's handle, and what the start found wrong or NULL -> the
+ * exit status */
+int hz_main(const void *config, uint64_t handle, const char *wrong);
 
 /* the processor stopped the program: said in the log, then left to the system, which ends the process and reports the
  * registers. TYPE is the kernel's kind of exception, FRAME what it kept, BASE where the program lies */

@@ -76,9 +76,10 @@ static uint64_t place_find(uint64_t bytes)
 		if (state == HZ_MS_FREE) {
 			/* (a chunk's gap on each side keeps the view apart from its neighbours) */
 			uint64_t from = at + CHUNK;
-			for (i = 0; i < 2; i++)
-				if (from < skip[i][0] + skip[i][1] && from + bytes + CHUNK > skip[i][0])
-					from = skip[i][0] + skip[i][1] + CHUNK;
+			/* (each region twice: past the second it can be in the first) */
+			for (i = 0; i < 4; i++)
+				if (from < skip[i & 1][0] + skip[i & 1][1] && from + bytes + CHUNK > skip[i & 1][0])
+					from = skip[i & 1][0] + skip[i & 1][1] + CHUNK;
 			if (from + bytes + CHUNK <= next && from + bytes <= end)
 				return from;
 		}

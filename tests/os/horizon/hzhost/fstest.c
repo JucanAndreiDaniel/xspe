@@ -141,6 +141,10 @@ void CTIL_N(main)(void)
 	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/d")) == CON_FS_EEXIST);
 	CHECK(stat_of("/d") == CON_FS_EISDIR);
 	CHECK(stat_of("/d/save") == CON_FS_ENOENT);
+	/* a name that climbs is refused, with a backslash too; two dots within a name are a name */
+	CHECK(stat_of("/d/../d") == CON_FS_EINVAL && stat_of("..") == CON_FS_EINVAL);
+	CHECK(stat_of("/d\\..\\d") == CON_FS_EINVAL && stat_of("/d/..\\d") == CON_FS_EINVAL);
+	CHECK(stat_of("/d/..x") == CON_FS_ENOENT && stat_of("/d/x..") == CON_FS_ENOENT);
 
 	/* a save made anew, then made anew again: the second takes the first's place, though Horizon renames onto no
 	 * file that is there */

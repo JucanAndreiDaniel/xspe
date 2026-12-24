@@ -98,22 +98,26 @@ struct rela {
 	uint64_t offset, info;
 	int64_t addend;
 };
+#define R_AARCH64_NONE 0u
 #define R_AARCH64_RELATIVE 1027u
 
 __attribute__((used, visibility("hidden"))) int hz_start(const void *config, uint64_t handle, uint8_t *base)
 {
 	const struct rela *r;
 	size_t tdata;
+	int other = 0, fits;
 	for (r = (const struct rela *)__rela_start; r < (const struct rela *)__rela_end; r++)
 		if ((uint32_t)r->info == R_AARCH64_RELATIVE)
 			*(uint64_t *)(base + r->offset) = (uint64_t)(base + r->addend);
+		else if ((uint32_t)r->info != R_AARCH64_NONE)
+			other = 1;
 	__asm__ __volatile__("" : : : "memory"); /* from here on the addresses in data are right */
 	tdata = (size_t)(__tdata_end - __tdata_start);
-	/* (more than the block: hz_main says so and ends, for nothing here can speak) */
-	if (16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_bytes <= sizeof tls_block)
+	/* (nothing here can speak: hz_main says what is wrong and ends) */
+	fits = 16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_bytes <= sizeof tls_block;
+	if (fits)
 		memcpy(tls_block + 16, __tdata_start, tdata);
-	else
-		base = NULL;
 	__asm__ __volatile__("msr tpidr_el0, %0" : : "r"(tls_block));
-	return hz_main(base ? config : NULL, handle, base == NULL);
+	return hz_main(config, handle, !fits ? "the thread's storage does not fit"
+			: other ? "the program has a relocation that is not RELATIVE" : NULL);
 }

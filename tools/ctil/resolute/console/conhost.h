@@ -383,6 +383,8 @@ static void make_folders(const char *path)
 		}
 }
 
+static int con_slash(char c) { return c == '/' || c == '\\'; }
+
 /* the host's path of the guest's LEN bytes at EA, in BUF -> 0, or -1: too long, or one that climbs (..) */
 static int fs_path(uint32_t ea, uint32_t len, char *buf)
 {
@@ -398,12 +400,10 @@ static int fs_path(uint32_t ea, uint32_t len, char *buf)
 	}
 	if (guest_string(ea, len, g))
 		return -1;
-	for (p = g; p; p = strchr(p, '/')) {
-		while (*p == '/')
-			p++;
-		if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || !p[2]))
+	/* (a backslash parts names too: a system's file service may take it for a slash) */
+	for (p = g; *p; p++)
+		if ((p == g || con_slash(p[-1])) && p[0] == '.' && p[1] == '.' && (!p[2] || con_slash(p[2])))
 			return -1;
-	}
 	for (p = g; *p == '/'; p++)
 		;
 	return path_join(buf, fs_root, p);

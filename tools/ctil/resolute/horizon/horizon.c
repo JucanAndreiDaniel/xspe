@@ -272,7 +272,9 @@ static struct fsp_path fsp_path(const char *p)
 {
 	struct fsp_path out = { { 0 } };
 	size_t n = strlen(p);
-	memcpy(out.s, p, n < HZ_PATH_MAX - 1 ? n : HZ_PATH_MAX - 1);
+	if (n >= HZ_PATH_MAX)
+		hz_fatal("a path is longer than Horizon takes (HZ_PATH_MAX):", p);
+	memcpy(out.s, p, n);
 	return out;
 }
 
@@ -678,7 +680,7 @@ uint64_t CTIL_N(hid_clock_ns)(void) { return tick_hz ? hz_usec() * 1000u : 0; }
 extern void (*__init_array_start[])(void);
 extern void (*__init_array_end[])(void);
 
-int hz_main(const void *config, uint64_t handle, int no_tls)
+int hz_main(const void *config, uint64_t handle, const char *wrong)
 {
 	void (**f)(void);
 	uint64_t v[2], freq;
@@ -699,8 +701,8 @@ int hz_main(const void *config, uint64_t handle, int no_tls)
 		if (word)
 			self_find(word);
 	}
-	if (no_tls)
-		hz_fatal("the thread's storage does not fit (start.c)", "hz_start");
+	if (wrong)
+		hz_fatal(wrong, "start.c");
 	for (f = __init_array_start; f < __init_array_end; f++)
 		(*f)();
 	sd_init();
