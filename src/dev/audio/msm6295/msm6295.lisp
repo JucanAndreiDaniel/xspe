@@ -4,12 +4,8 @@
 ;;;; Shared arcade voice chip used by CPS-1/CPS-2, Data East, Toaplan, Taito,
 ;;;; Psikyo, Cave, Raizing and many 16-bit arcade PCBs.
 ;;;;
-;;;; Command protocol:
-;;;;   Write with bit 7 = 1: latch 7-bit phrase index (0..127); next write gives
-;;;;     bits 7..4 = channel mask (ch 0..3), bits 3..0 = attenuation (0..8).
-;;;;     Phrase header at ROM[phrase*8 .. +5]: 3-byte big-endian start & end addresses.
-;;;;   Write with bit 7 = 0: stop channels selected by bits 6..3 (bit 3=ch0..bit 6=ch3).
-;;;;   Read status: bits 3..0 = active channel busy flags (1 = playing).
+;;;; Commands: MSM-COMMAND, below. Phrase header at ROM[phrase*8 .. +5]: 3-byte big-endian start & end addresses.
+;;;; Read status: bits 3..0 = active channel busy flags (1 = playing).
 
 (in-package :dev.audio.msm6295)
 
@@ -18,7 +14,8 @@
          (type (simple-array u32 (4)) *msm-addr* *msm-end*)
          (type (simple-array s16 (4)) *msm-signal*)
          (type u32 *msm-rom-base* *msm-rom-size*)
-         (type u8 *msm-cmd-pending* *msm-phrase*)
+         (type (simple-array u8 (2)) *msm-cmd*)
+         (type u32 *msm-cmd-pending* *msm-cmd-at*)
          (type s32 *msm-out*)
          (type u64 *msm-writes*))
 
@@ -44,8 +41,10 @@
 
 (defparameter *msm-rom-base* 0)
 (defparameter *msm-rom-size* 0)
+;; a command's bytes, how many are still to come, and the next one's number
+(defparameter *msm-cmd* (make-array 2 :element-type 'u8 :initial-element 0))
 (defparameter *msm-cmd-pending* 0)
-(defparameter *msm-phrase* 0)
+(defparameter *msm-cmd-at* 0)
 (defparameter *msm-out* 0)
 (defparameter *msm-writes* 0)
 
@@ -59,7 +58,8 @@
           (aref *msm-addr* ch) 0
           (aref *msm-end* ch) 0
           (aref *msm-signal* ch) 0))
-  (setq *msm-cmd-pending* 0 *msm-phrase* 0 *msm-out* 0 *msm-writes* 0)
+  (dotimes (k 2) (setf (aref *msm-cmd* k) 0))
+  (setq *msm-cmd-pending* 0 *msm-cmd-at* 0 *msm-out* 0 *msm-writes* 0)
   nil)
 
 (defun msm-set-rom (base size)
@@ -85,43 +85,43 @@
         (setq s (logior s (ash 1 ch)))))
     s))
 
+(defun msm-rom-address (at)
+  "the sample address in the three bytes at AT of the ROM, the high one first"
+  (declare (type u32 at))
+  (logand (logior (ash (msm-rom-byte at) 16) (ash (msm-rom-byte (+ at 1)) 8) (msm-rom-byte (+ at 2))) #x3FFFF))
+
+(defcommands msm-command
+  :width 8 :word (aref *msm-cmd* 0) :left *msm-cmd-pending* :at *msm-cmd-at* :items ((k) (aref *msm-cmd* k))
+  :doc "the bytes written to the chip")
+
+(definsn msm-command play "1 phrase:7 channels:4 attenuation:4"
+  (:doc "each of the CHANNELS that is silent plays the phrase; ATTENUATION is 0 to 8")
+  (let ((start (msm-rom-address (* phrase 8))) (end (msm-rom-address (+ (* phrase 8) 3))))
+    (declare (type u32 start end))
+    (when (and (> *msm-rom-size* 0) (< start end))
+      (dotimes (ch 4)
+        (when (and (logbitp ch channels) (= (aref *msm-active* ch) 0))
+          (setf (aref *msm-active* ch) 1
+                (aref *msm-addr* ch) start
+                (aref *msm-end* ch) end
+                (aref *msm-nibble* ch) 0
+                (aref *msm-signal* ch) 0
+                (aref *msm-step-idx* ch) 0
+                (aref *msm-vol* ch) attenuation))))))
+
+(definsn msm-command stop "0 channels:4 ---" (:doc "the CHANNELS stop")
+  (dotimes (ch 4)
+    (when (logbitp ch channels)
+      (setf (aref *msm-active* ch) 0
+            (aref *msm-signal* ch) 0))))
+
+(define-commands msm-command :take msm-take)
+
 (defun msm-write (v)
   "write command or parameter byte V to MSM6295"
   (declare (type u8 v))
   (setq *msm-writes* (+ *msm-writes* 1))
-  (cond
-    ((= *msm-cmd-pending* 1)
-     (setq *msm-cmd-pending* 0)
-     (let* ((ch-mask (logand (ash v -4) #x0F))
-            (vol (logand v #x0F))
-            (hdr (* *msm-phrase* 8))
-            (start (logand (logior (ash (msm-rom-byte hdr) 16)
-                                   (ash (msm-rom-byte (+ hdr 1)) 8)
-                                   (msm-rom-byte (+ hdr 2)))
-                           #x3FFFF))
-            (end (logand (logior (ash (msm-rom-byte (+ hdr 3)) 16)
-                                 (ash (msm-rom-byte (+ hdr 4)) 8)
-                                 (msm-rom-byte (+ hdr 5)))
-                         #x3FFFF)))
-       (declare (type u8 ch-mask vol) (type u32 hdr start end))
-       (when (and (> *msm-rom-size* 0) (< start end))
-         (dotimes (ch 4)
-           (when (and (logbitp ch ch-mask) (= (aref *msm-active* ch) 0))
-             (setf (aref *msm-active* ch) 1
-                   (aref *msm-addr* ch) start
-                   (aref *msm-end* ch) end
-                   (aref *msm-nibble* ch) 0
-                   (aref *msm-signal* ch) 0
-                   (aref *msm-step-idx* ch) 0
-                   (aref *msm-vol* ch) vol))))))
-    ((logbitp 7 v)
-     (setq *msm-phrase* (logand v #x7F)
-           *msm-cmd-pending* 1))
-    (t
-     (dotimes (ch 4)
-       (when (logbitp (+ ch 3) v)
-         (setf (aref *msm-active* ch) 0
-               (aref *msm-signal* ch) 0)))))
+  (msm-take v)
   nil)
 
 (defvoice msm-channel (ch 4)
