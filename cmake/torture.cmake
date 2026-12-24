@@ -24,8 +24,16 @@ if(XSPE_GCC_TORTURE)
                     gcc.dg/tree-ssa/pr109986.c gcc.dg/tree-ssa/pr30314.c gcc.target/powerpc/ppc-switch-2.c)
                 list(APPEND xspe_torture_patterns "${xspe_torture_suite}/${f}")
             endforeach()
-            file(ARCHIVE_EXTRACT INPUT ${xspe_torture_tar} DESTINATION ${xspe_torture_dir}
-                PATTERNS ${xspe_torture_patterns})
+            # a process of its own, in a UTF-8 locale: the release has file names that are not ASCII, and in the C locale
+            # CMake refuses the whole archive at the first of them
+            file(MAKE_DIRECTORY ${xspe_torture_dir})
+            execute_process(COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C.UTF-8 ${CMAKE_COMMAND} -E tar xf ${xspe_torture_tar}
+                    -- ${xspe_torture_patterns}
+                WORKING_DIRECTORY ${xspe_torture_dir} RESULT_VARIABLE xspe_torture_rc ERROR_VARIABLE xspe_torture_err)
+            if(NOT xspe_torture_rc EQUAL 0 OR NOT EXISTS ${xspe_torture_dir}/${xspe_torture_suite}/gcc.c-torture)
+                message(FATAL_ERROR "${xspe_torture_tar} could not be unpacked into ${xspe_torture_dir} "
+                    "(${xspe_torture_rc}): ${xspe_torture_err}")
+            endif()
             file(TOUCH ${xspe_torture_stamp})
         endif()
         set(XSPE_GCC_TORTURE_ROOT ${xspe_torture_dir}/${xspe_torture_suite}/gcc.c-torture)
