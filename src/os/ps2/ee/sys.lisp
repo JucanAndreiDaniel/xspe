@@ -93,11 +93,20 @@
     (say 0 "sc " (dec n) " a0 " (hex (arg 0) 8) " a1 " (hex (arg 1) 8) " a2 " (hex (arg 2) 8)
          " pc " (hex (mips-pc *ee*) 8) " thread " (udec *cur*))))
 
+(defmacro say-ee-call (prefix n)
+  "PREFIX, syscall N's number (negative: an i-variant) and its declared name"
+  `(progn
+     (say-on 0 ,prefix (dec ,n))
+     (case (abs ,n)
+       ,@(loop for d in os.ps2:*svc-decls* collect `((,(first d)) (say-on 0 " " ,(third d))))
+       (t nil))))
+
 (defun kern-todo (n)
   (declare (type (signed-byte 32) n))
   (setq *kern-todo* (+ *kern-todo* 1))
   (when (>= *kern-log* 1)
-    (say 0 "kern: TODO syscall " (dec n) " at " (hex (mips-pc *ee*) 8)))
+    (say-ee-call "kern: TODO syscall " n)
+    (say 0 " at " (hex (mips-pc *ee*) 8)))
   nil)
 
 ;;; ---- threads (sc_CreateThread ... sc_EndOfHeap) ---------------------------------------------
@@ -211,7 +220,7 @@
 
 ;;; ---- declarative EE syscall hooks (:mips-eabi64, src/core/hook.lisp) ------------------------
 
-(define-swi-hook-macro defps2-sc
+(define-swi-hook-macro %defps2-sc
   :abi :mips-eabi64
   :at #x80000180
   :selector :imm
@@ -226,61 +235,75 @@
   :stack-form (lambda (off) `(peek32 (+ (gpr32 ,(abi-number mips-eabi64 :sp)) ,off)))
   :ret-form (lambda (place expr) (declare (ignore place)) `(set-v0 ,expr)))
 
-;; Zero-returning stubs and unimplemented syscall families
-(defps2-sc (1 5 8 9 #x0B #x0D #x0E #x0F #x27 #x28 #x4A #x4C #x4D #x4E #x4F
-            #x60 #x61 #x62 #x64 #x66 #x68 #x6A #x6B #x6C #x6D #x6E #x72 #x75 #x7B #x7D #x7E)
-  "ps2::Stub0" :ret :i32 :args () 0)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun svc-args (plist)
+    "a declaration's :args, the argument names as this package's symbols"
+    (loop for (name type) in (getf plist :args)
+          collect (list (intern (symbol-name name) :sys.ps2) type))))
 
-(defps2-sc (6 #x0A #x50 #x51 #x52 #x53) "ps2::TodoSyscall" :ret :i32 :args ()
+(defmacro defps2-sc (names &rest body)
+  "the body of the syscall(s) NAMES: the numbers and the prototype are the declaration's (os/ps2/svc.lisp)"
+  (multiple-value-bind (more forms) (hook-split body)
+    (let ((decls (loop for name in names
+                       collect (or (os.ps2:svc-decl-by-name name)
+                                   (error "defps2-sc ~S: not declared in os/ps2/svc.lisp" name)))))
+      `(%defps2-sc ,(mapcar #'first decls) ,(format nil "ps2::~{~A~^/~}" names)
+         :ret ,(getf (fourth (first decls)) :ret) :args ,(svc-args (fourth (first decls)))
+         ,@more ,@forms))))
+
+;; Zero-returning stubs and unimplemented syscall families
+(defps2-sc ("ResetEE" "ResumeIntrDispatch" "ResumeT3IntrDispatch" "RFU009" "RemoveSbusIntcHandler" "SetVTLBRefillHandler" "SetVCommonHandler" "SetVInterruptHandler" "DisableDispatchThread" "EnableDispatchThread" "SetOsdConfigParam" "GetGsHParam" "GetGsVParam" "SetGsHParam" "SetGsVParam" "KSeg0" "EnableCache" "DisableCache" "FlushCache" "CpuConfig" "iFlushCache" "iCpuConfig" "sceSifStopDma" "SetCPUTimerHandler" "SetCPUTimer" "SetOsdConfigParam2" "SetPgifHandler" "_print" "_ExecOSD" "PSMode" "MachineType") 0)
+
+(defps2-sc ("_LoadExecPS2" "AddSbusIntcHandler" "CreateEventFlag" "DeleteEventFlag" "SetEventFlag" "iSetEventFlag")
   (kern-todo n)
   0)
 
-(defps2-sc 2 "ps2::SetGsCrt" :ret :i32 :args ((interlace :u32) (mode :u32) (field :u32))
+(defps2-sc ("SetGsCrt")
   (gs-priv-write *gsm* #x20 (logior (if (= interlace 0) 0 1) (if (= field 0) 0 2)) 64)
   (video-mode-set (logand mode #xFF))
   0)
 
-(defps2-sc 4 "ps2::Exit" :ret :void :args () :outcomes (:go :ended)
+(defps2-sc ("KExit") :outcomes (:go :ended)
   (setq *kern-exit* 1))
 
-(defps2-sc 7 "ps2::ExecPS2" :ret :void :args ((entry :u32) (gp :u32) (argc :u32) (argv :addr))
+(defps2-sc ("_ExecPS2")
   (sc-exec-ps2 entry gp argc argv))
 
-(defps2-sc #x10 "ps2::AddIntcHandler" :ret :i32 :args ((cause :u32) (handler :addr) (next :u32) (arg :u32))
+(defps2-sc ("AddIntcHandler")
   (handler-add 1 cause handler next arg))
 
-(defps2-sc #x12 "ps2::AddDmacHandler" :ret :i32 :args ((cause :u32) (handler :addr) (next :u32) (arg :u32))
+(defps2-sc ("AddDmacHandler")
   (handler-add 2 cause handler next arg))
 
-(defps2-sc (#x11 #x13) "ps2::RemoveHandler" :ret :i32 :args ((cause :u32) (h :u32))
+(defps2-sc ("RemoveIntcHandler" "RemoveDmacHandler")
   (when (and (> h 0) (< h +max-handlers+)) (setf (aref *h-kind* h) 0))
   0)
 
-(defps2-sc (#x14 #x1A) "ps2::EnableIntc" :ret :i32 :args ((cause :u32))
+(defps2-sc ("_EnableIntc" "_iEnableIntc")
   (let* ((m (ash 1 (logand cause 15)))
          (prev (if (= (logand *intc-mask* m) 0) 1 0)))
     (setq *intc-mask* (logior *intc-mask* m))
     prev))
 
-(defps2-sc (#x15 #x1B) "ps2::DisableIntc" :ret :i32 :args ((cause :u32))
+(defps2-sc ("_DisableIntc" "_iDisableIntc")
   (let* ((m (ash 1 (logand cause 15)))
          (prev (if (= (logand *intc-mask* m) 0) 0 1)))
     (setq *intc-mask* (logand *intc-mask* (lognot m)))
     prev))
 
-(defps2-sc (#x16 #x1C) "ps2::EnableDmac" :ret :i32 :args ((cause :u32))
+(defps2-sc ("_EnableDmac" "_iEnableDmac")
   (let* ((m (ash 1 (+ 16 (logand cause 15))))
          (prev (if (= (logand (d-stat) m) 0) 1 0)))
     (setf (d-stat) (logior (d-stat) m))
     prev))
 
-(defps2-sc (#x17 #x1D) "ps2::DisableDmac" :ret :i32 :args ((cause :u32))
+(defps2-sc ("_DisableDmac" "_iDisableDmac")
   (let* ((m (ash 1 (+ 16 (logand cause 15))))
          (prev (if (= (logand (d-stat) m) 0) 0 1)))
     (setf (d-stat) (logand (d-stat) (lognot m)))
     prev))
 
-(defps2-sc (#x18 #x1E #xFC #xFD) "ps2::SetAlarm" :ret :i32 :args ((hsyncs :u32) (handler :addr) (arg :u32))
+(defps2-sc ("_SetAlarm" "_iSetAlarm" "SetAlarm" "iSetAlarm")
   (let ((i 0) (found nil))
     (dotimes (k 64) (when (and (not found) (= (aref *alarm-used* k) 0)) (setq i k found t)))
     (if (not found)
@@ -291,20 +314,20 @@
                 (aref *alarm-time* i) hsyncs)
           (+ i 1)))))
 
-(defps2-sc (#x19 #x1F #xFE #xFF) "ps2::ReleaseAlarm" :ret :i32 :args ((id :u32))
+(defps2-sc ("_ReleaseAlarm" "_iReleaseAlarm" "ReleaseAlarm" "iReleaseAlarm")
   (let ((i (- id 1)))
     (if (and (< i 64) (= (aref *alarm-used* i) 1))
         (progn (setf (aref *alarm-used* i) 0) 0)
         -1)))
 
-(defps2-sc #x20 "ps2::CreateThread" :ret :i32 :args ((p :addr)) (sc-create-thread p))
+(defps2-sc ("CreateThread") (sc-create-thread p))
 
-(defps2-sc #x21 "ps2::DeleteThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("DeleteThread")
   (if (and (thr-valid id) (/= id *cur*) (= (aref *thr-status* id) 16))
       (progn (setf (aref *thr-status* id) 0) id)
       -1))
 
-(defps2-sc #x22 "ps2::StartThread" :ret :i32 :args ((id :u32) (arg :u32))
+(defps2-sc ("StartThread")
   (if (and (thr-valid id) (= (aref *thr-status* id) 16))
       (progn (ctx-fresh id (aref *thr-entry* id) arg)
              (setf (aref *thr-prio* id) (aref *thr-init-prio* id))
@@ -312,22 +335,22 @@
              id)
       -1))
 
-(defps2-sc #x23 "ps2::ExitThread" :ret :void :args () :outcomes (:go :ended)
+(defps2-sc ("ExitThread") :outcomes (:go :ended)
   (let ((c *cur*))
     (unless (= c 0)
       (setf (aref *thr-status* c) 16 (aref *thr-wait* c) 0))))
 
-(defps2-sc #x24 "ps2::ExitDeleteThread" :ret :void :args () :outcomes (:go :ended)
+(defps2-sc ("ExitDeleteThread") :outcomes (:go :ended)
   (let ((c *cur*))
     (unless (= c 0)
       (setf (aref *thr-status* c) 0 (aref *thr-wait* c) 0))))
 
-(defps2-sc (#x25 #x26) "ps2::TerminateThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("TerminateThread" "iTerminateThread")
   (if (and (thr-valid id) (/= id *cur*))
       (progn (setf (aref *thr-status* id) 16 (aref *thr-wait* id) 0) id)
       -1))
 
-(defps2-sc (#x29 #x2A) "ps2::ChangeThreadPriority" :ret :i32 :args ((id :u32) (prio :u32))
+(defps2-sc ("ChangeThreadPriority" "iChangeThreadPriority")
   (let ((tid (if (= id 0) *cur* id)))
     (if (thr-valid tid)
         (let ((old (aref *thr-prio* tid)))
@@ -336,7 +359,7 @@
           old)
         -1)))
 
-(defps2-sc (#x2B #x2C) "ps2::RotateThreadReadyQueue" :ret :i32 :args ((prio :u32))
+(defps2-sc ("RotateThreadReadyQueue" "_iRotateThreadReadyQueue")
   (let ((p (logand prio 127)) (first1 0))
     (declare (type (unsigned-byte 32) first1))
     (loop for id from 1 below +max-thr+ do
@@ -346,28 +369,28 @@
     (unless (= first1 0) (thr-ready first1))
     p))
 
-(defps2-sc (#x2D #x2E) "ps2::ReleaseWaitThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("ReleaseWaitThread" "iReleaseWaitThread")
   (if (and (thr-valid id) (or (= (aref *thr-status* id) 4) (= (aref *thr-status* id) 12)))
       (progn (thr-wake id #xFFFFFFFE) id)
       -1))
 
-(defps2-sc #x2F "ps2::GetThreadId" :ret :i32 :args () *cur*)
-(defps2-sc (#x30 #x31) "ps2::ReferThreadStatus" :ret :i32 :args ((id :u32) (p :addr)) (sc-refer-thread id p))
+(defps2-sc ("GetThreadId") *cur*)
+(defps2-sc ("ReferThreadStatus" "iReferThreadStatus") (sc-refer-thread id p))
 
-(defps2-sc #x32 "ps2::SleepThread" :ret :void :args () :outcomes (:go :blocked)
+(defps2-sc ("SleepThread") :outcomes (:go :blocked)
   (let ((c *cur*))
     (if (> (aref *thr-wakeups* c) 0)
         (progn (setf (aref *thr-wakeups* c) (- (aref *thr-wakeups* c) 1)) (set-v0 c))
         (progn (set-v0 c) (thr-block 1 0)))))
 
-(defps2-sc (#x33 #x34) "ps2::WakeupThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("WakeupThread" "_iWakeupThread")
   (cond ((not (thr-valid id)) -1)
         ((and (= (aref *thr-wait* id) 1)
               (or (= (aref *thr-status* id) 4) (= (aref *thr-status* id) 12)))
          (thr-wake id id) id)
         (t (setf (aref *thr-wakeups* id) (+ (aref *thr-wakeups* id) 1)) id)))
 
-(defps2-sc (#x35 #x36) "ps2::CancelWakeupThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("CancelWakeupThread" "iCancelWakeupThread")
   (let ((tid (if (= id 0) *cur* id)))
     (if (thr-valid tid)
         (let ((old (aref *thr-wakeups* tid)))
@@ -375,29 +398,29 @@
           old)
         -1)))
 
-(defps2-sc (#x37 #x38) "ps2::SuspendThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("SuspendThread" "_iSuspendThread")
   (cond ((not (thr-valid id)) -1)
         ((= (aref *thr-status* id) 1) (setf (aref *thr-status* id) 8) id)
         ((= (aref *thr-status* id) 4) (setf (aref *thr-status* id) 12) id)
         (t -1)))
 
-(defps2-sc (#x39 #x3A) "ps2::ResumeThread" :ret :i32 :args ((id :u32))
+(defps2-sc ("ResumeThread" "iResumeThread")
   (cond ((not (thr-valid id)) -1)
         ((= (aref *thr-status* id) 8) (thr-ready id) id)
         ((= (aref *thr-status* id) 12) (setf (aref *thr-status* id) 4) id)
         (t -1)))
 
-(defps2-sc #x3C "ps2::SetupThread" :ret :i32 :args ((gp :u32) (stack :u32) (size :u32) (args :addr))
+(defps2-sc ("SetupThread")
   (sc-setup-thread gp stack size args))
 
-(defps2-sc #x3D "ps2::SetupHeap" :ret :i32 :args ((base :u32) (size :u32))
+(defps2-sc ("SetupHeap")
   (let ((c (max 1 *cur*)))
     (setf (aref *thr-heap* c) (if (= size #xFFFFFFFF) (aref *thr-stack* c) (wrap 32 (+ base size))))
     (aref *thr-heap* c)))
 
-(defps2-sc #x3E "ps2::EndOfHeap" :ret :i32 :args () (aref *thr-heap* (max 1 *cur*)))
+(defps2-sc ("EndOfHeap") (aref *thr-heap* (max 1 *cur*)))
 
-(defps2-sc #x40 "ps2::CreateSema" :ret :i32 :args ((p :addr))
+(defps2-sc ("CreateSema")
   (let ((id 0))
     (loop for s from 1 below +max-sema+ do
       (when (= (aref *sema-used* s) 0) (setq id s) (return)))
@@ -410,15 +433,15 @@
                      (aref *sema-attr* id) (peek32 (+ p 16)) (aref *sema-option* id) (peek32 (+ p 20)))
                id))))
 
-(defps2-sc (#x41 #x49) "ps2::DeleteSema" :ret :i32 :args ((id :u32))
+(defps2-sc ("DeleteSema" "iDeleteSema")
   (if (sema-ok id)
       (progn (loop (let ((w (sema-waiter id))) (when (= w 0) (return)) (thr-wake w #xFFFFFFFF)))
              (setf (aref *sema-used* id) 0) id)
       -1))
 
-(defps2-sc (#x42 #x43) "ps2::SignalSema" :ret :i32 :args ((id :u32)) (sc-signal-sema id))
+(defps2-sc ("SignalSema" "iSignalSema") (sc-signal-sema id))
 
-(defps2-sc #x44 "ps2::WaitSema" :ret :void :args ((id :u32)) :outcomes (:go :blocked)
+(defps2-sc ("WaitSema") :outcomes (:go :blocked)
   (cond ((not (sema-ok id)) (set-v0 -1))
         ((> (aref *sema-count* id) 0)
          (setf (aref *sema-count* id) (- (aref *sema-count* id) 1))
@@ -426,12 +449,12 @@
         ((= *in-irq* 1) (set-v0 -1))
         (t (set-v0 id) (thr-block 2 id))))
 
-(defps2-sc (#x45 #x46) "ps2::PollSema" :ret :i32 :args ((id :u32))
+(defps2-sc ("PollSema" "iPollSema")
   (if (and (sema-ok id) (> (aref *sema-count* id) 0))
       (progn (setf (aref *sema-count* id) (- (aref *sema-count* id) 1)) id)
       -1))
 
-(defps2-sc (#x47 #x48) "ps2::ReferSemaStatus" :ret :i32 :args ((id :u32) (p :addr))
+(defps2-sc ("ReferSemaStatus" "iReferSemaStatus")
   (if (sema-ok id)
       (progn (unless (= p 0)
                (poke32 p (aref *sema-count* id)) (poke32 (+ p 4) (aref *sema-max* id))
@@ -440,57 +463,57 @@
              id)
       -1))
 
-(defps2-sc #x4B "ps2::GetOsdConfigParam" :ret :i32 :args ((p :addr))
+(defps2-sc ("GetOsdConfigParam")
   (unless (= p 0) (poke32 p (osd-config-word)))
   0)
 
-(defps2-sc #x6F "ps2::GetOsdConfigParam2" :ret :i32 :args ((p :addr) (len :u32))
+(defps2-sc ("GetOsdConfigParam2")
   (unless (= p 0) (dotimes (i len) (ram-write8 (ee-addr (+ p i)) 0)))
   0)
 
-(defps2-sc (#x5C #x5E) "ps2::EnableHandler" :ret :i32 :args ((cause :u32) (h :u32))
+(defps2-sc ("EnableIntcHandler" "EnableDmacHandler")
   (when (and (> h 0) (< h +max-handlers+)) (setf (aref *h-on* h) 1))
   0)
 
-(defps2-sc (#x5D #x5F) "ps2::DisableHandler" :ret :i32 :args ((cause :u32) (h :u32))
+(defps2-sc ("DisableIntcHandler" "DisableDmacHandler")
   (when (and (> h 0) (< h +max-handlers+)) (setf (aref *h-on* h) 0))
   0)
 
-(defps2-sc (#x63 #x67) "ps2::GetCop0" :ret :i32 :args ((reg :u32))
+(defps2-sc ("GetCop0" "iGetCop0")
   (sext 32 (aref (mips-cop0 *ee*) (logand reg 31))))
 
-(defps2-sc #x70 "ps2::GsGetIMR" :ret :u32 :args () (wrap 32 (gsm-imr *gsm*)))
+(defps2-sc ("GsGetIMR") (wrap 32 (gsm-imr *gsm*)))
 
-(defps2-sc #x71 "ps2::GsPutIMR" :ret :u32 :args ((imr :u32))
+(defps2-sc ("GsPutIMR")
   (let ((old (gsm-imr *gsm*)))
     (gs-priv-write *gsm* #x1010 imr 32)
     (wrap 32 old)))
 
-(defps2-sc #x73 "ps2::SetVSyncFlag" :ret :i32 :args ((flag :addr) (csr :addr))
+(defps2-sc ("SetVSyncFlag")
   (setq *vsync-flag* flag *vsync-csr* csr)
   0)
 
-(defps2-sc #x74 "ps2::SetSyscall" :ret :i32 :args ((k :u32) (fn :addr))
+(defps2-sc ("SetSyscall")
   (cond ((< k 256) (ram-write32 (+ +custom-table+ (* 4 k)) fn))
         ((= k #x12C)                ; Timer 3's INTC handler (Play!: a libcdvd's trick)
          (handler-add 1 12 fn 0 0)
          (setq *intc-mask* (logior *intc-mask* (ash 1 12)))))
   0)
 
-(defps2-sc #x76 "ps2::SifDmaStat" :ret :i32 :args () -1)
+(defps2-sc ("sceSifDmaStat") -1)
 
-(defps2-sc #x77 "ps2::SifSetDma" :ret :i32 :args ((p :addr) (cnt :u32))
+(defps2-sc ("sceSifSetDma")
   (let ((count (max 1 cnt)))
     (dotimes (i count)
       (let ((x (+ p (* 16 i))))
         (sif-dma (peek32 x) (peek32 (+ x 4)) (peek32 (+ x 8)) (peek32 (+ x 12))))))
   1)
 
-(defps2-sc #x78 "ps2::SifSetDChain" :ret :i32 :args () (sif-packet-processed) 0)
-(defps2-sc #x79 "ps2::SifSetReg" :ret :i32 :args ((reg :u32) (val :u32)) (sif-set-reg reg val) 0)
-(defps2-sc #x7A "ps2::SifGetReg" :ret :u32 :args ((reg :u32)) (sif-get-reg reg))
-(defps2-sc #x7C "ps2::Deci2Call" :ret :i32 :args ((fn :u32) (args :addr)) (deci2-call fn args))
-(defps2-sc #x7F "ps2::GetMemorySize" :ret :u32 :args () +ram-size+)
+(defps2-sc ("sceSifSetDChain") (sif-packet-processed) 0)
+(defps2-sc ("sceSifSetReg") (sif-set-reg reg val) 0)
+(defps2-sc ("sceSifGetReg") (sif-get-reg reg))
+(defps2-sc ("Deci2Call") (deci2-call fn args))
+(defps2-sc ("GetMemorySize") +ram-size+)
 
 (define-swi-dispatch ps2-syscall-dispatch
   :abi :mips-eabi64

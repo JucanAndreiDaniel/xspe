@@ -517,6 +517,21 @@
              0)
       -2))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rpc-fn-number (server name)
+    "the number of SERVER's RPC function NAME (os/ps2/rpcsvc.lisp)"
+    (logand (first (or (os.ps2.rpc:svc-decl-by-name (concatenate 'string server "::" name))
+                       (error "~A::~A: not declared in os/ps2/rpcsvc.lisp" server name)))
+            #xFFFF)))
+
+(defmacro rpc-fn (server name) (rpc-fn-number server name))
+
+(defmacro rpc-case (server fn &body clauses)
+  "CASE on an RPC function's number, each key the declared name (or a list of names)"
+  `(case ,fn
+     ,@(loop for (key . forms) in clauses
+             collect (cons (if (eq key t) t (mapcar (lambda (name) (rpc-fn-number server name)) key)) forms))))
+
 (defun iop-fileio (fn args ret ret-size)
   "FILEIO (#x80000001). #xFF, its initialisation, answers the module's version as text, which the EE's library
    compares with its own; the version picks the protocol of the other functions (Play!'s Iop_FileIo.cpp): from
@@ -528,31 +543,31 @@
    dopen(name), 10 dclose(fd), 11 dread(fd, ee io_dirent) -> 1 (answered)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (cond
-    ((= fn #xFF)
+    ((= fn (rpc-fn "fileio" "init"))
      (unless (= ret 0) (fileio-say-version ret ret-size))
      (when (>= *iop-fileio-version* 2200) (setq *fio-reply* (ee-addr (a32 0)))))
     ((>= *iop-fileio-version* 2200) (iop-fileio-2200 fn args ret ret-size))
     (t
-     (case fn
-       (0 (let ((name (+ args (if (>= *iop-fileio-version* 2100) 8 4))))
+     (rpc-case "fileio" fn
+       (("FIO_F_OPEN") (let ((name (+ args (if (>= *iop-fileio-version* 2100) 8 4))))
             (r32 0 (if (< (fio-mc-slot name) 2) (fio-mc-open (a32 0) name 0) (fio-open name)))))
-       (1 (let ((fd (logand (a32 0) 31)))
+       (("FIO_F_CLOSE") (let ((fd (logand (a32 0) 31)))
             (if (>= (aref *fd-used* fd) 4)
                 (r32 0 (fio-mc-close fd))
                 (progn (setf (aref *fd-used* fd) 0) (r32 0 0)))))
-       (2 (r32 0 (fio-read (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
-       (3 (r32 0 (fio-write (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
-       (4 (r32 0 (fio-seek (logand (a32 0) 31) (sext 32 (a32 1)) (a32 2))))
-       (12 (r32 0 (if (< (fio-mc-slot (+ args 4)) 2)
+       (("FIO_F_READ") (r32 0 (fio-read (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
+       (("FIO_F_WRITE") (r32 0 (fio-write (logand (a32 0) 31) (ee-addr (a32 1)) (a32 2))))
+       (("FIO_F_LSEEK") (r32 0 (fio-seek (logand (a32 0) 31) (sext 32 (a32 1)) (a32 2))))
+       (("FIO_F_GETSTAT") (r32 0 (if (< (fio-mc-slot (+ args 4)) 2)
                       (if (fio-mc-card (fio-mc-slot (+ args 4)) (+ args 4))
                           (mcfs-ioerr (mcfs-getstat (fio-mc-slot (+ args 4)) (+ args 8) (ee-addr (a32 0))))
                           -6)
                       (fio-getstat (ee-addr (a32 0)) 64 (+ args 4)))))
-       ((6 7 8) (r32 0 (if (< (fio-mc-slot args) 2) (fio-mc-path args (- fn 6)) 0)))
-       (9 (r32 0 (if (< (fio-mc-slot args) 2) (fio-mc-open 0 args 1) -2)))
-       (10 (let ((fd (logand (a32 0) 31)))
+       (("FIO_F_REMOVE" "FIO_F_MKDIR" "FIO_F_RMDIR") (r32 0 (if (< (fio-mc-slot args) 2) (fio-mc-path args (- fn 6)) 0)))
+       (("FIO_F_DOPEN") (r32 0 (if (< (fio-mc-slot args) 2) (fio-mc-open 0 args 1) -2)))
+       (("FIO_F_DCLOSE") (let ((fd (logand (a32 0) 31)))
              (r32 0 (if (= (aref *fd-used* fd) 5) (fio-mc-close fd) -9))))
-       (11 (r32 0 (fio-mc-dread (logand (a32 0) 31) (ee-addr (a32 1)))))
+       (("FIO_F_DREAD") (r32 0 (fio-mc-dread (logand (a32 0) 31) (ee-addr (a32 1)))))
        (t (r32 0 0)))))
   1)
 
@@ -570,24 +585,24 @@
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (let* ((reply *fio-reply*)
          (result
-           (case fn
-             (0 (if (< (fio-mc-slot (+ args 20)) 2)
+           (rpc-case "fileio" fn
+             (("FIO_F_OPEN") (if (< (fio-mc-slot (+ args 20)) 2)
                     (fio-mc-open (a32 3) (+ args 20) 0)
                     (fio-open (+ args 20))))
-             (1 (let ((fd (logand (a32 3) 31)))
+             (("FIO_F_CLOSE") (let ((fd (logand (a32 3) 31)))
                   (if (>= (aref *fd-used* fd) 4)
                       (fio-mc-close fd)
                       (progn (setf (aref *fd-used* fd) 0) 0))))
-             (2 (fio-read (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
-             (3 (fio-write (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
-             (4 (fio-seek (logand (a32 3) 31) (sext 32 (a32 4)) (a32 5)))
-             ((6 8) (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-path (+ args 12) (- fn 6)) 0))
-             (7 (if (< (fio-mc-slot (+ args 16)) 2) (fio-mc-path (+ args 16) 1) 0))
-             (9 (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-open 0 (+ args 12) 1) -2))
-             (10 (let ((fd (logand (a32 3) 31)))
+             (("FIO_F_READ") (fio-read (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
+             (("FIO_F_WRITE") (fio-write (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
+             (("FIO_F_LSEEK") (fio-seek (logand (a32 3) 31) (sext 32 (a32 4)) (a32 5)))
+             (("FIO_F_REMOVE" "FIO_F_RMDIR") (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-path (+ args 12) (- fn 6)) 0))
+             (("FIO_F_MKDIR") (if (< (fio-mc-slot (+ args 16)) 2) (fio-mc-path (+ args 16) 1) 0))
+             (("FIO_F_DOPEN") (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-open 0 (+ args 12) 1) -2))
+             (("FIO_F_DCLOSE") (let ((fd (logand (a32 3) 31)))
                    (if (= (aref *fd-used* fd) 5) (fio-mc-close fd) -9)))
-             (11 (fio-mc-dread-ex (logand (a32 3) 31) (if (= reply 0) 0 (+ reply 24)) 64))
-             (12 (let ((slot (fio-mc-slot (+ args 16))))
+             (("FIO_F_DREAD") (fio-mc-dread-ex (logand (a32 3) 31) (if (= reply 0) 0 (+ reply 24)) 64))
+             (("FIO_F_GETSTAT") (let ((slot (fio-mc-slot (+ args 16))))
                    (declare (type (unsigned-byte 32) slot))
                    (if (< slot 2)
                        (if (fio-mc-card slot (+ args 16))
@@ -784,33 +799,33 @@
   (cond
     ((= sid #x80000001) (iop-fileio fn args ret ret-size))
     ((= sid #x80000003)                                    ; the IOP heap, sysmem's blocks (iopk.lisp), its functions
-     (case fn                                              ; as [PLAY] Iop_Sysmem.cpp's Invoke numbers them
-       (1 (r32 0 (iop-alloc 0 (a32 0) 0)))                 ; alloc(size)
-       (2 (r32 0 (iop-free (a32 0))))                      ; free(address)
+     (rpc-case "heap" fn                                              ; as [PLAY] Iop_Sysmem.cpp's Invoke numbers them
+       (("alloc") (r32 0 (iop-alloc 0 (a32 0) 0)))                 ; alloc(size)
+       (("free") (r32 0 (iop-free (a32 0))))                      ; free(address)
        ;; AllocSysMemory by the EE, the size first: a game's sound driver takes its stream buffers here, and
        ;; reads the disc into the address it is answered
-       (4 (r32 0 (iop-alloc (a32 1) (a32 0) (logand (a32 2) #x1FFFFF))))
-       (5 (r32 0 +iop-size+))                              ; QueryMemSize
-       (6 (r32 0 (iop-free-sizes 1)))                      ; QueryMaxFreeMemSize
-       (7 (r32 0 (iop-free-sizes 0)))                      ; QueryTotalFreeMemSize
+       (("AllocSysMemory") (r32 0 (iop-alloc (a32 1) (a32 0) (logand (a32 2) #x1FFFFF))))
+       (("QueryMemSize") (r32 0 +iop-size+))                              ; QueryMemSize
+       (("QueryMaxFreeMemSize") (r32 0 (iop-free-sizes 1)))                      ; QueryMaxFreeMemSize
+       (("QueryTotalFreeMemSize") (r32 0 (iop-free-sizes 0)))                      ; QueryTotalFreeMemSize
        (t (say 0 "iop: the heap's function " (udec fn) " has no HLE: it answers 0")
           (r32 0 0)))
      1)
     ((= sid #x80000006)                                    ; LOADFILE: 0 load module (Play!'s Loadcore)
-     (if (= fn #xFF)
+     (if (= fn (rpc-fn "loadfile" "LF_F_GET_VERSION"))
          ;; its initialisation answers the module's version, four digits, which the EE's library
          ;; compares with its own: the version of the image an IOP reset loaded; before one, the
          ;; console's own, here "2710", the release of Vib-Ripple's libraries (TODO: the console's;
          ;; Play!'s CLoadcore::Initialize answers "2020" or "2000" by game, else "....")
          (r32 0 (if (= *iop-loadfile-version* 0) #x30313732 (version-word *iop-loadfile-version*)))
          (progn
-           (when (= fn 6)                                  ; a module in IOP memory (SifExecModuleBuffer)
+           (when (= fn (rpc-fn "loadfile" "LF_F_MOD_BUF_LOAD"))   ; a module in IOP memory (SifExecModuleBuffer)
              (setq *iop-modules* (+ *iop-modules* 1))
              (let ((r (iop-loadfile-buffer args ret ret-size)))
                (declare (type (signed-byte 32) r))
                (cond ((= r 0) (return-from iop-rpc 0))
                      ((< r 0) (r32 0 r) (r32 1 0) (return-from iop-rpc 1)))))
-           (when (= fn 0)
+           (when (= fn (rpc-fn "loadfile" "LF_F_MOD_LOAD"))
              (setq *iop-modules* (+ *iop-modules* 1))
              (unless (= *iop-last-module* 0)
                (setq *iop-last-module-len* (cstr-len (+ args 8) 96))

@@ -3,7 +3,7 @@
 ;;;;
 ;;;; A small EE program, assembled from the R5900's DEFMIPS encodings, run by
 ;;;; the machine's loop (src/sys/ps2/run.lisp) with the kernel of
-;;;; src/sys/ps2/sys.lisp:
+;;;; src/os/ps2/ee/sys.lisp:
 ;;;;  - main lowers its priority to 10, creates a semaphore and a thread of
 ;;;;    priority 1 that waits on it, then calls iSignalSema (-#x43), as a
 ;;;;    thread does with interrupts disabled, and writes a mark;

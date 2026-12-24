@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Small EE programs, assembled from the R5900's DEFMIPS encodings, run by
 ;;;; the machine's loop (src/sys/ps2/run.lisp) with the kernel of
-;;;; src/sys/ps2/kern.lisp and sys.lisp:
+;;;; src/os/ps2/ee/kern.lisp and sys.lisp:
 ;;;;  - main lowers its priority to 10, creates a semaphore and a thread of priority 1
 ;;;;    (higher priority), starts it (it runs at once: it preempts main) and
 ;;;;    waits on the semaphore; the thread stores 6 * its argument, signals,

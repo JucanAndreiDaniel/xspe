@@ -98,10 +98,60 @@
 (defparameter *iop-mem-next* +iop-mem-base+)   ; (unused since sysmem)
 (defparameter *iop-mod-starting* 0)       ; the module whose entry runs (its id), 0: none
 
-(defmacro iop-not-there (lib fn)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun iop-export (lib name)
+    "the declaration of LIB's export NAME (os/ps2/iopsvc.lisp)"
+    (or (os.ps2.iop:svc-decl-by-name (concatenate 'string lib "::" name))
+        (error "~A::~A: not declared in os/ps2/iopsvc.lisp" lib name))))
+
+(defmacro define-iop-refusal (fn-name lib lib-id)
+  "(FN-NAME fn): the refusal of LIB's export FN, by its declared name where it has one"
+  `(defun ,fn-name (fn)
+     (declare (type (unsigned-byte 16) fn))
+     (say-on 0 "iop: " ,lib "'s function " (udec fn))
+     (case fn
+       ,@(loop for d in os.ps2.iop:*svc-decls*
+               when (= (ash (first d) -16) lib-id)
+                 collect `((,(logand (first d) #xFFFF))
+                           (say-on 0 " " ,(subseq (third d) (+ 2 (position #\: (third d)))))))
+       (t nil))
+     (say 0 " has no HLE: it returns -1")))
+
+(define-iop-refusal say-missing-loadcore "loadcore" 1)
+(define-iop-refusal say-missing-sysclib "sysclib" 2)
+(define-iop-refusal say-missing-thbase "thbase" 3)
+(define-iop-refusal say-missing-thsemap "thsemap" 4)
+(define-iop-refusal say-missing-thevent "thevent" 5)
+(define-iop-refusal say-missing-intrman "intrman" 6)
+(define-iop-refusal say-missing-sysmem "sysmem" 7)
+(define-iop-refusal say-missing-stdio "stdio" 8)
+(define-iop-refusal say-missing-sifcmd "sifcmd" 9)
+(define-iop-refusal say-missing-sifman "sifman" 10)
+(define-iop-refusal say-missing-dmacman "dmacman" 11)
+(define-iop-refusal say-missing-vblank "vblank" 12)
+(define-iop-refusal say-missing-thfpool "thfpool" 13)
+(define-iop-refusal say-missing-modload "modload" 14)
+(define-iop-refusal say-missing-secrman "secrman" 15)
+(define-iop-refusal say-missing-timrman "timrman" 16)
+(define-iop-refusal say-missing-cdvdman "cdvdman" 17)
+(define-iop-refusal say-missing-ioman "ioman" 18)
+(define-iop-refusal say-missing-thmsgbx "thmsgbx" 19)
+(define-iop-refusal say-missing-thvpool "thvpool" 20)
+
+(defmacro iop-not-there (lib fn say-missing)
+  (declare (ignore lib))
   `(progn (setq *iop-hle-missing* (+ *iop-hle-missing* 1))
-          (say 0 "iop: " ,lib "'s function " (udec ,fn) " has no HLE: it returns -1")
+          (,say-missing ,fn)
           (iop-return #xFFFFFFFF)))
+
+(defmacro iop-case (lib fn &body clauses)
+  "CASE on an export's number, each key the export's declared name (or a list of names)"
+  `(case ,fn
+     ,@(loop for (key . forms) in clauses
+             collect (cons (if (eq key t)
+                               t
+                               (mapcar (lambda (name) (logand (first (iop-export lib name)) #xFFFF)) key))
+                           forms))))
 
 (declaim (type (unsigned-byte 32) *iop-hle-missing*))
 (defparameter *iop-hle-missing* 0)        ; calls of kernel functions without HLE
@@ -124,6 +174,17 @@
     (ecase (first place)
       (:r `(iop-gpr ,(abi-reg-number 'mips-o32 (nth (second place) (abi-args 'mips-o32 :int)))))
       (:stack `(iop-mem32 (+ (iop-gpr ,(abi-number mips-o32 :sp)) ,(second place)))))))
+
+(defmacro defiop (lib names &rest body)
+  "the body of the export(s) NAMES of LIB: the numbers and the prototype are the declaration's (os/ps2/iopsvc.lisp)"
+  (multiple-value-bind (more forms) (hook-split body)
+    (let* ((decls (mapcar (lambda (name) (iop-export lib name)) names))
+           (plist (fourth (first decls))))
+      `(defiop-fn ,(ash (first (first decls)) -16) ,(mapcar (lambda (d) (logand (first d) #xFFFF)) decls)
+         ,(format nil "~A::~{~A~^/~}" lib names)
+         :ret ,(getf plist :ret) :args ,(svc-args plist)
+         ,@(and (getf plist :variadic) `(:variadic ,(getf plist :variadic)))
+         ,@more ,@forms))))
 
 (defmacro defiop-fn (lib nums name &rest proto-and-body)
   "Declare IOP kernel HLE export(s) NUMS of library LIB on src/core/hook.lisp (:mips-o32).
@@ -162,7 +223,7 @@
        :num-sym nil
        :num-expr fn
        :extra-params ((fn (unsigned-byte 16)))
-       :otherwise ((iop-not-there ,lib-name fn)))))
+       :otherwise ((iop-not-there ,lib-name fn ,(intern (format nil "SAY-MISSING-~:@(~A~)" lib-name) :sys.ps2))))))
 
 (defun iop-lib-add (n0 n1 ver table count hle)
   "a library in the kernel's list -> its index, or -1 when the list is full"
@@ -585,12 +646,12 @@
       (iop-mem-write32 #x3F4 dst)))
   nil)
 
-(defiop-fn 1 (4 5) "loadcore::FlushCache" :ret :i32 :args () 0)
-(defiop-fn 1 6 "loadcore::RegisterLibraryEntries" :ret :i32 :args ((table :addr))
+(defiop "loadcore" ("FlushIcache" "FlushDcache") 0)
+(defiop "loadcore" ("RegisterLibraryEntries")
   (iop-register-library table))
-(defiop-fn 1 12 "loadcore::QueryBootMode" :ret :addr :args ((mode :u32))
+(defiop "loadcore" ("QueryBootMode")
   (iop-bootmode-query mode))
-(defiop-fn 1 13 "loadcore::RegisterBootMode" :ret :i32 :args ((b :addr))
+(defiop "loadcore" ("RegisterBootMode")
   (iop-bootmode-register b) 0)
 
 (define-iop-lib-dispatch iop-loadcore 1 "loadcore")
@@ -706,26 +767,25 @@
   (iop-intrman-dma)
   nil)
 
-(defiop-fn 6 4 "intrman::RegisterIntrHandler" :ret :i32
-  :args ((irq :u32) (mode :u32) (handler :addr) (arg :u32))
+(defiop "intrman" ("RegisterIntrHandler")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
         ((> irq #x2D) -101)
         ((or (= irq +iop-kernel-timer-line+) (/= (aref *iop-intr-func* irq) 0)) -104)
         (t (setf (aref *iop-intr-func* irq) handler (aref *iop-intr-arg* irq) arg) 0)))
 
-(defiop-fn 6 5 "intrman::ReleaseIntrHandler" :ret :i32 :args ((irq :u32))
+(defiop "intrman" ("ReleaseIntrHandler")
   (cond ((> irq #x2D) -101)
         ((= (aref *iop-intr-func* irq) 0) -105)
         (t (setf (aref *iop-intr-func* irq) 0) 0)))
 
-(defiop-fn 6 6 "intrman::EnableIntr" :ret :i32 :args ((irq :u32))
+(defiop "intrman" ("EnableIntr")
   (if (> (logand irq #xFF) 31)
       (iop-dma-intr-enable irq)
       (progn (setq *iop-imask* (logior *iop-imask* (ash 1 (logand irq #xFF))))
              (iop-intc-update)
              0)))
 
-(defiop-fn 6 7 "intrman::DisableIntr" :ret :void :args ((irq :u32) (res :addr))
+(defiop "intrman" ("DisableIntr")
   (let ((line (logand irq #xFF)))
     (if (> line 31)
         (iop-dma-intr-disable line res)
@@ -735,43 +795,43 @@
           (unless (= res 0) (iop-mem-write32 res (if was line (wrap 32 -103))))
           (iop-return (if was 0 (wrap 32 -103)))))))
 
-(defiop-fn 6 (8 17) "intrman::CpuSuspendIntr" :ret :i32 :args ((state :addr))
+(defiop "intrman" ("CpuDisableIntr" "CpuSuspendIntr")
   (let ((old *iop-ictrl*))
     (setq *iop-ictrl* 0)
     (iop-intc-update)
     (when (and (= fn 17) (/= state 0)) (iop-mem-write32 state old))
     (if (= old 0) +ke-cpudi+ 0)))
 
-(defiop-fn 6 9 "intrman::CpuEnableIntr" :ret :i32 :args ()
+(defiop "intrman" ("CpuEnableIntr")
   (setq *iop-ictrl* 1) (iop-intc-update) 0)
 
-(defiop-fn 6 18 "intrman::CpuResumeIntr" :ret :i32 :args ((state :u32))
+(defiop "intrman" ("CpuResumeIntr")
   (setq *iop-ictrl* (logand state 1)) (iop-intc-update) 0)
 
-(defiop-fn 6 23 "intrman::QueryIntrContext" :ret :u32 :args ()
+(defiop "intrman" ("QueryIntrContext")
   *iop-in-intr*)
 
 (define-iop-lib-dispatch iop-intrman 6 "intrman")
 
-(defiop-fn 7 4 "sysmem::AllocSysMemory" :ret :addr :args ((mode :u32) (size :u32) (addr :addr))
+(defiop "sysmem" ("AllocSysMemory")
   (iop-alloc mode size (logand addr #x1FFFFF)))
 
-(defiop-fn 7 5 "sysmem::FreeSysMemory" :ret :i32 :args ((addr :addr))
+(defiop "sysmem" ("FreeSysMemory")
   (iop-free (logand addr #x1FFFFF)))
 
-(defiop-fn 7 6 "sysmem::QueryMemSize" :ret :u32 :args () +iop-size+)
-(defiop-fn 7 7 "sysmem::QueryMaxFreeMemSize" :ret :u32 :args () (iop-free-sizes 1))
-(defiop-fn 7 8 "sysmem::QueryTotalFreeMemSize" :ret :u32 :args () (iop-free-sizes 0))
-(defiop-fn 7 14 "sysmem::Kprintf" :ret :i32 :args () :variadic 1 (iop-printf 0 1) 0)
+(defiop "sysmem" ("QueryMemSize") +iop-size+)
+(defiop "sysmem" ("QueryMaxFreeMemSize") (iop-free-sizes 1))
+(defiop "sysmem" ("QueryTotalFreeMemSize") (iop-free-sizes 0))
+(defiop "sysmem" ("Kprintf") (iop-printf 0 1) 0)
 
 (define-iop-lib-dispatch iop-sysmem 7 "sysmem")
 
-(defiop-fn 8 4 "stdio::printf" :ret :i32 :args () :variadic 1 (iop-printf 0 1))
-(defiop-fn 8 6 "stdio::putchar" :ret :i32 :args ((ch :u32))
+(defiop "stdio" ("printf") (iop-printf 0 1))
+(defiop "stdio" ("putchar")
   (let ((b (logand ch #xFF)))
     (iop-tty-byte b)
     b))
-(defiop-fn 8 7 "stdio::puts" :ret :i32 :args ((s :addr))
+(defiop "stdio" ("puts")
   (dotimes (k (cstr-len (iop-cstr s) 4096)) (iop-tty-byte (iop-bus-read 8 (+ s k))))
   (iop-tty-byte 10)
   0)
@@ -994,72 +1054,67 @@
   (declare (type (unsigned-byte 8) i))
   (case i (0 31) (1 29) (2 30) (11 28) (t (+ 13 i))))
 
-(defiop-fn 2 4 "sysclib::setjmp" :ret :i32 :args ((env :addr))
+(defiop "sysclib" ("setjmp")
   (dotimes (i 12) (iop-mem-write32 (+ env (* 4 i)) (iop-gpr (iop-jmpbuf-reg i))))
   0)
 
-(defiop-fn 2 5 "sysclib::longjmp" :ret :i32 :args ((env :addr) (val :i32)) :clobbers :all
+(defiop "sysclib" ("longjmp") :clobbers :all
   (dotimes (i 12) (iop-set-gpr (iop-jmpbuf-reg i) (iop-mem32 (+ env (* 4 i)))))
   val)
 
-(defiop-fn 2 6 "sysclib::toupper" :ret :i32 :args ((c :u32))
+(defiop "sysclib" ("_toupper")
   (upcase8 (logand c #xFF)))
 
-(defiop-fn 2 7 "sysclib::tolower" :ret :i32 :args ((c :u32))
+(defiop "sysclib" ("_tolower")
   (let ((b (logand c #xFF)))
     (if (and (>= b 65) (<= b 90)) (+ b 32) b)))
 
-(defiop-fn 2 8 "sysclib::look_ctype_table" :ret :u32 :args ((c :u32))
+(defiop "sysclib" ("look_ctype_table")
   (iop-ctype (logand c #xFF)))
 
-(defiop-fn 2 10 "sysclib::memchr" :ret :addr :args ((s :addr) (c :u32) (n :u32))
+(defiop "sysclib" ("memchr")
   (let ((r 0))
     (declare (type (unsigned-byte 32) r))
     (dotimes (k n) (when (and (= r 0) (= (iop-bus-read 8 (+ s k)) (logand c #xFF))) (setq r (+ s k))))
     r))
 
-(defiop-fn 2 (11 15) "sysclib::memcmp" :ret :i32 :args ((a :addr) (b :addr) (n :u32))
+(defiop "sysclib" ("memcmp" "bcmp")
   (let ((r 0))
     (declare (type (signed-byte 32) r))
     (dotimes (k n) (when (= r 0) (setq r (- (iop-bus-read 8 (+ a k)) (iop-bus-read 8 (+ b k))))))
     r))
 
-(defiop-fn 2 12 "sysclib::memcpy" :ret :addr :args ((dst :addr) (src :addr) (n :u32))
-  :effects ((:writes dst n) (:reads src n))
+(defiop "sysclib" ("memcpy") :effects ((:writes dst n) (:reads src n))
   (guest-move (iop-cstr dst) (iop-cstr src) n)
   dst)
 
-(defiop-fn 2 13 "sysclib::memmove" :ret :addr :args ((dst :addr) (src :addr) (n :u32))
-  :effects ((:writes dst n) (:reads src n))
+(defiop "sysclib" ("memmove") :effects ((:writes dst n) (:reads src n))
   (let ((tmp +iop-sink-flat+))
     (guest-move tmp (iop-cstr src) (min n #x10000))
     (guest-move (iop-cstr dst) tmp (min n #x10000))
     dst))
 
-(defiop-fn 2 14 "sysclib::memset" :ret :addr :args ((dst :addr) (c :u32) (n :u32))
-  :effects ((:writes dst n))
+(defiop "sysclib" ("memset") :effects ((:writes dst n))
   (dotimes (i n) (iop-bus-write 8 (+ dst i) (logand c #xFF)))
   dst)
 
-(defiop-fn 2 16 "sysclib::bcopy" :ret :i32 :args ((src :addr) (dst :addr) (n :u32))
-  :effects ((:writes dst n) (:reads src n))
+(defiop "sysclib" ("bcopy") :effects ((:writes dst n) (:reads src n))
   (guest-move (iop-cstr dst) (iop-cstr src) n)
   0)
 
-(defiop-fn 2 17 "sysclib::bzero" :ret :i32 :args ((dst :addr) (n :u32))
-  :effects ((:writes dst n))
+(defiop "sysclib" ("bzero") :effects ((:writes dst n))
   (dotimes (k n) (iop-bus-write 8 (+ dst k) 0))
   0)
 
-(defiop-fn 2 19 "sysclib::sprintf" :ret :i32 :args () :variadic 1
+(defiop "sysclib" ("sprintf")
   (iop-printf 1 2))
 
-(defiop-fn 2 20 "sysclib::strcat" :ret :addr :args ((dst :addr) (src :addr))
+(defiop "sysclib" ("strcat")
   (let ((n (cstr-len (iop-cstr dst) #x100000)) (m (cstr-len (iop-cstr src) #x100000)))
     (guest-move (+ (iop-cstr dst) n) (iop-cstr src) (+ m 1))
     dst))
 
-(defiop-fn 2 (21 25) "sysclib::strchr" :ret :addr :args ((s :addr) (ch :u32))
+(defiop "sysclib" ("strchr" "index")
   (let ((r 0) (k 0))
     (declare (type (unsigned-byte 32) r k))
     (loop (let ((c (iop-bus-read 8 (+ s k))))
@@ -1068,15 +1123,15 @@
             (setq k (+ k 1))))
     r))
 
-(defiop-fn 2 22 "sysclib::strcmp" :ret :i32 :args ((a :addr) (b :addr))
+(defiop "sysclib" ("strcmp")
   (iop-strcmp a b))
 
-(defiop-fn 2 23 "sysclib::strcpy" :ret :addr :args ((dst :addr) (src :addr))
+(defiop "sysclib" ("strcpy")
   (let ((n (cstr-len (iop-cstr src) #x100000)))
     (guest-move (iop-cstr dst) (iop-cstr src) (+ n 1))
     dst))
 
-(defiop-fn 2 (26 32) "sysclib::strrchr" :ret :addr :args ((s :addr) (ch :u32))
+(defiop "sysclib" ("rindex" "strrchr")
   (let ((r 0) (k 0))
     (declare (type (unsigned-byte 32) r k))
     (loop (let ((c (iop-bus-read 8 (+ s k))))
@@ -1085,10 +1140,10 @@
             (setq k (+ k 1))))
     r))
 
-(defiop-fn 2 27 "sysclib::strlen" :ret :u32 :args ((s :addr))
+(defiop "sysclib" ("strlen")
   (cstr-len (iop-cstr s) #x100000))
 
-(defiop-fn 2 29 "sysclib::strncmp" :ret :i32 :args ((a :addr) (b :addr) (n :u32))
+(defiop "sysclib" ("strncmp")
   (let ((r 0) (k 0))
     (declare (type (signed-byte 32) r) (type (unsigned-byte 32) k))
     (loop while (< k n) do
@@ -1098,19 +1153,19 @@
         (setq k (+ k 1))))
     r))
 
-(defiop-fn 2 30 "sysclib::strncpy" :ret :addr :args ((dst :addr) (src :addr) (n :u32))
+(defiop "sysclib" ("strncpy")
   (let ((m (cstr-len (iop-cstr src) n)))
     (guest-move (iop-cstr dst) (iop-cstr src) m)
     (loop for k from m below n do (iop-bus-write 8 (+ dst k) 0))
     dst))
 
-(defiop-fn 2 35 "sysclib::strtok" :ret :addr :args ((s :addr) (delim :addr))
+(defiop "sysclib" ("strtok")
   (iop-strtok s delim))
 
-(defiop-fn 2 36 "sysclib::strtol" :ret :i32 :args ((s :addr) (endp :addr) (base :u32))
+(defiop "sysclib" ("strtol")
   (iop-strtol s endp base))
 
-(defiop-fn 2 42 "sysclib::vsprintf" :ret :i32 :args ((buf :addr) (fmt :addr) (ap :addr))
+(defiop "sysclib" ("vsprintf")
   (setq *iop-out-mode* 1 *iop-out-n* 0 *iop-out* buf *iop-fmt-va* ap)
   (iop-format fmt)
   (iop-bus-write 8 (+ buf *iop-out-n*) 0)

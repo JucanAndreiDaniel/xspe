@@ -460,22 +460,22 @@
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (a2 (iop-gpr 6)) (a3 (iop-gpr 7)))
     (declare (type (unsigned-byte 32) a0 a1 a2 a3))
-    (case fn
-      ((4 5 14) (iop-return 0))                                             ; InitCmd, ExitCmd, InitRpc
-      (6 (iop-return (aref *sif-sreg* (logand a0 7))))                      ; GetSreg
-      (7 (setf (aref *sif-sreg* (logand a0 7)) a1) (iop-return 0))          ; SetSreg
+    (iop-case "sifcmd" fn
+      (("sceSifInitCmd" "sceSifExitCmd" "sceSifInitRpc") (iop-return 0))                                             ; InitCmd, ExitCmd, InitRpc
+      (("sceSifGetSreg") (iop-return (aref *sif-sreg* (logand a0 7))))                      ; GetSreg
+      (("sceSifSetSreg") (setf (aref *sif-sreg* (logand a0 7)) a1) (iop-return 0))          ; SetSreg
       ;; SetCmdBuffer(table, size) -> the table it replaces, which a module that sets its own copies over so the
       ;; commands of the modules before it still come
-      (8 (say 1 "iop: sifcmd's table of user commands now at " (hex a0 8) ", " (udec a1) " of them")
+      (("sceSifSetCmdBuffer") (say 1 "iop: sifcmd's table of user commands now at " (hex a0 8) ", " (udec a1) " of them")
          (let ((old *sif-usr-table*))
            (setq *sif-usr-table* a0 *sif-usr-n* a1)
            (iop-return old)))
-      (9 (iop-sif-say-once 2 "iop: a module moves sifcmd's table of system commands to its own (SetSysCmdBuffer): "
+      (("sceSifSetSysCmdBuffer") (iop-sif-say-once 2 "iop: a module moves sifcmd's table of system commands to its own (SetSysCmdBuffer): "
                            "the kit keeps its own")
          (iop-return 0))
-      (10 (iop-sif-set-handler a0 a1 a2) (iop-return 0))                    ; AddCmdHandler(cid, func, harg)
-      (11 (iop-sif-set-handler a0 0 0) (iop-return 0))                      ; RemoveCmdHandler(cid)
-      ((12 13) (let ((size (iop-mem32 (+ (iop-gpr 29) 20))) (dst (iop-mem32 (+ (iop-gpr 29) 16))))   ; SendCmd(cid, pkt,
+      (("sceSifAddCmdHandler") (iop-sif-set-handler a0 a1 a2) (iop-return 0))                    ; AddCmdHandler(cid, func, harg)
+      (("sceSifRemoveCmdHandler") (iop-sif-set-handler a0 0 0) (iop-return 0))                      ; RemoveCmdHandler(cid)
+      (("sceSifSendCmd" "isceSifSendCmd") (let ((size (iop-mem32 (+ (iop-gpr 29) 20))) (dst (iop-mem32 (+ (iop-gpr 29) 16))))   ; SendCmd(cid, pkt,
                  ;; psize, src, dest, size): the data first, then the packet with its cid
                  (unless (or (= size 0) (= dst 0) (= (ee-addr dst) 0))
                    (guest-move (ee-addr dst) (iop-cstr a3) size))
@@ -484,7 +484,7 @@
                    (setf (aref s 0) (logior (logand a2 #xFF) (ash size 8)) (aref s 1) dst (aref s 2) a0)
                    (sifq-push n))
                  (iop-return 1)))
-      (17 (let ((qi (iop-queue-index (iop-mem32 (+ (iop-gpr 29) 24)))) (sd a0))   ; RegisterRpc(sd, sid, func,
+      (("sceSifRegisterRpc") (let ((qi (iop-queue-index (iop-mem32 (+ (iop-gpr 29) 24)))) (sd a0))   ; RegisterRpc(sd, sid, func,
             (declare (type (signed-byte 32) qi))                                   ; buf, cfunc, cbuf, qd)
             (cond ((< qi 0)
                    (say 0 "iop: sceSifRegisterRpc of " (hex a1 8) " with a queue never set: no server")
@@ -501,7 +501,7 @@
                        (iop-mem-write32 (+ sd 64) (iop-mem32 (+ (iop-gpr 29) 24)))
                        (when (>= *kern-log* 1) (say 0 "iop: RPC server " (hex a1 8) " registered"))
                        (iop-return 0))))))
-      (15 (iop-mem-write32 (+ a0 16) 0) (iop-mem-write32 (+ a0 36) 0)       ; BindRpc(cd, sid, mode)
+      (("sceSifBindRpc") (iop-mem-write32 (+ a0 16) 0) (iop-mem-write32 (+ a0 36) 0)       ; BindRpc(cd, sid, mode)
           (let ((k (iop-rpcc-alloc a0 1)))
             (if (= k +cli-max+)
                 (iop-return #xFFFFFFFF)
@@ -509,7 +509,7 @@
                   (dotimes (i 16) (setf (aref s i) 0))
                   (setf (aref s 8) a1)
                   (iop-rpcc-send k #x80000009 0 0 (logand a2 1))))))
-      (16 (let* ((sp (iop-gpr 29)) (ssize (iop-mem32 (+ sp 16))) (recv (iop-mem32 (+ sp 20)))   ; CallRpc(cd, number,
+      (("sceSifCallRpc") (let* ((sp (iop-gpr 29)) (ssize (iop-mem32 (+ sp 16))) (recv (iop-mem32 (+ sp 20)))   ; CallRpc(cd, number,
                  (rsize (iop-mem32 (+ sp 24))) (ef (iop-mem32 (+ sp 28))) (ep (iop-mem32 (+ sp 32)))  ; mode, send, ssize,
                  (buf (iop-mem32 (+ a0 20))) (k (iop-rpcc-alloc a0 2)))      ; recv, rsize, end_function, end_param)
             (declare (type (unsigned-byte 32) sp ssize recv rsize ef ep buf k))
@@ -523,15 +523,15 @@
                   (setf (aref s 8) a1 (aref s 9) ssize (aref s 10) recv (aref s 11) rsize
                         (aref s 12) (if (or (= (logand a2 1) 0) (/= ef 0)) 1 0) (aref s 13) (iop-mem32 (+ a0 36)))
                   (iop-rpcc-send k #x8000000A buf ssize (logand a2 1))))))
-      (18 (iop-return (iop-rpcc-check a0)))                                 ; CheckStatRpc(cd)
-      (19 (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
+      (("sceSifCheckStatRpc") (iop-return (iop-rpcc-check a0)))                                 ; CheckStatRpc(cd)
+      (("sceSifSetRpcQueue") (if (>= (iop-queue-index a0) 0)                                   ; SetRpcQueue(qd, thread)
               (progn (setf (aref *rq-thread* (iop-queue-index a0)) a1) (iop-return 0))
               (if (>= *rqs* 32)
                   (progn (say 0 "iop: more than 32 RPC queues") (iop-return 0))
                   (progn (setf (aref *rq-qd* *rqs*) a0 (aref *rq-thread* *rqs*) a1)
                          (iop-mem-write32 a0 a1) (iop-mem-write32 (+ a0 4) 0)
                          (setq *rqs* (+ *rqs* 1)) (iop-return 0)))))
-      (20 (let ((qi (iop-queue-index a0)))                                  ; GetNextRequest(qd) -> sd or 0
+      (("sceSifGetNextRequest") (let ((qi (iop-queue-index a0)))                                  ; GetNextRequest(qd) -> sd or 0
             (declare (type (signed-byte 32) qi))
             (if (< qi 0)
                 (iop-return 0)
@@ -541,7 +541,7 @@
                       (progn (setf (aref *call-used* k) 3)                  ; taken, kept for ExecRequest
                              (iop-mem-write32 (+ (aref *srv-sd* (aref *call-srv* k)) 36) (aref *call-fn* k))
                              (iop-return (aref *srv-sd* (aref *call-srv* k)))))))))
-      (21 (let ((srv (iop-server-of-sd a0)) (k 32))                         ; ExecRequest(sd)
+      (("sceSifExecRequest") (let ((srv (iop-server-of-sd a0)) (k 32))                         ; ExecRequest(sd)
             (declare (type (signed-byte 32) srv) (type (unsigned-byte 32) k))
             (dotimes (j 32) (when (and (= (aref *call-used* j) 3) (= (aref *call-srv* j) srv)) (setq k j)))
             (if (or (< srv 0) (= k 32))
@@ -554,14 +554,14 @@
                   (setf (aref *ithr-rpc-ra* th) (iop-gpr 31))
                   (iop-rpc-start-func th k +iop-trap-exec-return+)
                   (iop-thr-load th)))))
-      (22 (let ((qi (iop-queue-index a0)))                                  ; RpcLoop(qd): never returns
+      (("sceSifRpcLoop") (let ((qi (iop-queue-index a0)))                                  ; RpcLoop(qd): never returns
             (declare (type (signed-byte 32) qi))
             (if (< qi 0)
                 (progn (say 0 "iop: sceSifRpcLoop on a queue never set: the thread waits for nothing")
                        (iop-wait +tsw-rpc+ 31 0))
                 (iop-rpc-loop qi (iop-gpr 29)))))
-      ((24 25) (iop-return 0))                                              ; RemoveRpc, RemoveRpcQueue
-      (t (iop-not-there "sifcmd" fn))))
+      (("sceSifRemoveRpc" "sceSifRemoveRpcQueue") (iop-return 0))                                              ; RemoveRpc, RemoveRpcQueue
+      (t (iop-not-there "sifcmd" fn say-missing-sifcmd))))
   nil)
 
 (defun iop-exec-returned ()
@@ -576,9 +576,9 @@
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)))
     (declare (type (unsigned-byte 32) a0 a1))
-    (case fn
-      ((4 5) (iop-return 0))                                                ; Dma2Init, Init
-      ((7 9 32) (let ((n (if (= fn 9) 1 a1)) (f (iop-gpr 6)))                ; SetDma(dmat, count), SetOneDma,
+    (iop-case "sifman" fn
+      (("sceSifDma2Init" "sceSifInit") (iop-return 0))                                                ; Dma2Init, Init
+      (("sceSifSetDma" "sceSifSetOneDma" "sceSifSetDmaIntr") (let ((n (if (= fn 9) 1 a1)) (f (iop-gpr 6)))                ; SetDma(dmat, count), SetOneDma,
                (dotimes (i n)                                                ; SetDmaIntr(dmat, count, func, data)
                  (let* ((d (+ a0 (* 16 i))) (src (iop-mem32 d)) (dst (iop-mem32 (+ d 4))) (size (iop-mem32 (+ d 8))))
                    (unless (= (ee-addr dst) 0)
@@ -592,13 +592,13 @@
                ;; the transfers end at once: SIF0's channel interrupt
                (iop-dma-done 9)
                (iop-return 1)))
-      (8 (iop-return #xFFFFFFFF))                                           ; DmaStat: done
-      ((10 11) (iop-return 0))                                              ; SendSync, IsSending
-      (21 (iop-return (aref *sif-sreg* 0)))                                 ; GetMSFlag
-      (23 (iop-return +sif-smflg+))                                         ; GetSMFlag
-      ((22 24) (iop-return 0))
-      (25 (iop-return *sif-mainaddr*))                                      ; GetMainAddr
-      (26 (iop-return +sif-cmd-buf+))                                       ; GetSubAddr
-      (29 (iop-return 1))                                                   ; CheckInit
-      (t (iop-not-there "sifman" fn))))
+      (("sceSifDmaStat") (iop-return #xFFFFFFFF))                                           ; DmaStat: done
+      (("sceSifSendSync" "sceSifIsSending") (iop-return 0))                                              ; SendSync, IsSending
+      (("sceSifGetMSFlag") (iop-return (aref *sif-sreg* 0)))                                 ; GetMSFlag
+      (("sceSifGetSMFlag") (iop-return +sif-smflg+))                                         ; GetSMFlag
+      (("sceSifSetMSFlag" "sceSifSetSMFlag") (iop-return 0))
+      (("sceSifGetMainAddr") (iop-return *sif-mainaddr*))                                      ; GetMainAddr
+      (("sceSifGetSubAddr") (iop-return +sif-cmd-buf+))                                       ; GetSubAddr
+      (("sceSifCheckInit") (iop-return 1))                                                   ; CheckInit
+      (t (iop-not-there "sifman" fn say-missing-sifman))))
   nil)

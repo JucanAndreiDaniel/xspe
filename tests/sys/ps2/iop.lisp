@@ -1,7 +1,7 @@
 ;;;; iop.lisp - tests of the IOP's HLE at the SIF level: FILEIO's answers, by its protocols.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The RPC servers of src/sys/ps2/iop.lisp called as a SIF call would call
+;;;; The RPC servers of src/os/ps2/iop/iop.lisp called as a SIF call would call
 ;;;; them, their arguments and answers in EE RAM, on a small ISO 9660 image
 ;;;; made here: FILEIO's initialisation answers its version as text (Play!'s
 ;;;; Iop_FileIo.cpp); the version picks the protocol: the old one, 2100's

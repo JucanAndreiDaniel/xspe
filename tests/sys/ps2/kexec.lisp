@@ -3,7 +3,7 @@
 ;;;;
 ;;;; A small EE program, assembled from the R5900's DEFMIPS encodings, run by
 ;;;; the machine's loop (src/sys/ps2/run.lisp) with the kernel of
-;;;; src/sys/ps2/sys.lisp:
+;;;; src/os/ps2/ee/sys.lisp:
 ;;;;  - main creates a thread of a lower priority and starts it (it never
 ;;;;    runs before ExecPS2), adds and enables an INTC handler, then calls
 ;;;;    ExecPS2(second, gp #x1234, 2, {"a1", "bcd"});

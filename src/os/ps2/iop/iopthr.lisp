@@ -560,80 +560,80 @@
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)) (c *iop-cur*))
     (declare (type (unsigned-byte 32) a0 a1 c))
-    (case fn
-      (4 (iop-return (wrap 32 (iop-create-thread a0))))
-      (5 (let ((t0 (iop-thr-id a0)))                                   ; DeleteThread
+    (iop-case "thbase" fn
+      (("CreateThread") (iop-return (wrap 32 (iop-create-thread a0))))
+      (("DeleteThread") (let ((t0 (iop-thr-id a0)))                                   ; DeleteThread
            (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))
                  ((= a0 0) (iop-return (wrap 32 +ke-illegal-thid+)))
                  ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                  ((/= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-not-dormant+)))
                  (t (iop-free (aref *ithr-stack* t0)) (setf (aref *ithr-status* t0) 0) (iop-return 0)))))
-      (6 (let ((t0 (iop-thr-id a0)))                                   ; StartThread
+      (("StartThread") (let ((t0 (iop-thr-id a0)))                                   ; StartThread
            (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))
                  ((= a0 0) (iop-return (wrap 32 +ke-illegal-thid+)))
                  ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                  ((/= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-not-dormant+)))
                  (t (iop-start-thread t0 a1 +iop-trap-thread-exit+) (iop-start-frame t0 a1) (iop-return 0)
                     (iop-preempt)))))
-      (8 (iop-thread-ended 0))                                         ; ExitThread
-      (9 (iop-thread-ended 1))                                         ; ExitDeleteThread
-      (10 (let ((t0 (iop-thr-id a0)))                                  ; TerminateThread
+      (("ExitThread") (iop-thread-ended 0))                                         ; ExitThread
+      (("ExitDeleteThread") (iop-thread-ended 1))                                         ; ExitDeleteThread
+      (("TerminateThread") (let ((t0 (iop-thr-id a0)))                                  ; TerminateThread
             (cond ((or (= a0 0) (= t0 0) (= t0 c)) (iop-return (wrap 32 +ke-illegal-thid+)))
                   ((= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-dormant+)))
                   (t (setf (aref *ithr-status* t0) +ths-dormant+ (aref *ithr-wtype* t0) 0) (iop-next-wake-update)
                      (iop-return 0)))))
-      ((14 15) (iop-change-priority a0 a1))
-      ((16 17) (let ((p (if (= a0 0) (aref *ithr-prio* c) a0)))          ; RotateThreadReadyQueue
+      (("ChangeThreadPriority" "iChangeThreadPriority") (iop-change-priority a0 a1))
+      (("RotateThreadReadyQueue" "iRotateThreadReadyQueue") (let ((p (if (= a0 0) (aref *ithr-prio* c) a0)))          ; RotateThreadReadyQueue
                  (iop-return 0)
                  (when (and (/= c 0) (= p (aref *ithr-prio* c)))
                    (let ((b (iop-best-ready)))
                      (when (and (/= b 0) (<= (aref *ithr-prio* b) p))
                        (iop-thr-save c) (iop-ready c 0) (iop-schedule))))))
-      ((18 19) (let ((t0 (iop-thr-id a0)))                              ; ReleaseWaitThread, iReleaseWaitThread
+      (("ReleaseWaitThread" "iReleaseWaitThread") (let ((t0 (iop-thr-id a0)))                              ; ReleaseWaitThread, iReleaseWaitThread
                  (cond ((/= *iop-in-intr* (- fn 18)) (iop-return (wrap 32 +ke-illegal-context+)))
                        ((or (= a0 0) (and (= fn 18) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
                        ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                        ((/= (aref *ithr-status* t0) +ths-wait+) (iop-return (wrap 32 +ke-not-wait+)))
                        (t (iop-release t0 (wrap 32 +ke-release-wait+)) (iop-next-wake-update) (iop-return 0)
                           (when (= fn 18) (iop-preempt))))))
-      (20 (iop-return (if (= *iop-in-intr* 1) (wrap 32 +ke-illegal-context+) c)))   ; GetThreadId
-      ((22 23) (iop-return (wrap 32 (iop-refer-thread a0 a1))))
-      (24 (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+))) ; SleepThread
+      (("GetThreadId") (iop-return (if (= *iop-in-intr* 1) (wrap 32 +ke-illegal-context+) c)))   ; GetThreadId
+      (("ReferThreadStatus" "iReferThreadStatus") (iop-return (wrap 32 (iop-refer-thread a0 a1))))
+      (("SleepThread") (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+))) ; SleepThread
                 ((> (aref *ithr-wakeups* c) 0)
                  (setf (aref *ithr-wakeups* c) (- (aref *ithr-wakeups* c) 1)) (iop-return 0))
                 (t (iop-wait +tsw-sleep+ 0 0))))
       ;; WakeupThread, iWakeupThread ([PS2SDK] thbase.c): the calling thread cannot wake itself; an interrupt's
       ;; handler has no calling thread, and may wake the thread it interrupted, which then counts a wakeup
-      ((25 26) (let ((t0 (iop-thr-id a0)))
+      (("WakeupThread" "iWakeupThread") (let ((t0 (iop-thr-id a0)))
                  (cond ((or (= a0 0) (and (= fn 25) (= t0 c))) (iop-return (wrap 32 +ke-illegal-thid+)))
                        ((= t0 0) (iop-return (wrap 32 +ke-unknown-thid+)))
                        ((= (aref *ithr-status* t0) +ths-dormant+) (iop-return (wrap 32 +ke-dormant+)))
                        ((and (= (aref *ithr-status* t0) +ths-wait+) (= (aref *ithr-wtype* t0) +tsw-sleep+))
                         (iop-release t0 0) (iop-return 0) (when (= fn 25) (iop-preempt)))
                        (t (setf (aref *ithr-wakeups* t0) (+ (aref *ithr-wakeups* t0) 1)) (iop-return 0)))))
-      ((27 28) (let ((t0 (iop-thr-id a0)))                              ; CancelWakeupThread
+      (("CancelWakeupThread" "iCancelWakeupThread") (let ((t0 (iop-thr-id a0)))                              ; CancelWakeupThread
                  (if (= t0 0)
                      (iop-return (wrap 32 +ke-unknown-thid+))
                      (let ((n (aref *ithr-wakeups* t0))) (setf (aref *ithr-wakeups* t0) 0) (iop-return n)))))
-      (33 (if (= *iop-in-intr* 1)                                        ; DelayThread
+      (("DelayThread") (if (= *iop-in-intr* 1)                                        ; DelayThread
               (iop-return (wrap 32 +ke-illegal-context+))
               (progn (setf (aref *ithr-wake* c) (+ *iop-cycles* (usec-to-sysclock a0)))
                      (iop-wait +tsw-delay+ 0 0)
                      (iop-next-wake-update))))
-      (34 (iop-mem-write32 a0 (ldb (byte 32 0) *iop-cycles*))             ; GetSystemTime
+      (("GetSystemTime") (iop-mem-write32 a0 (ldb (byte 32 0) *iop-cycles*))             ; GetSystemTime
           (iop-mem-write32 (+ a0 4) (ldb (byte 32 32) *iop-cycles*)) (iop-return 0))
-      (43 (iop-return (ldb (byte 32 0) *iop-cycles*)))                      ; GetSystemTimeLow
-      ((35 36) (iop-set-alarm fn a0 a1 (iop-gpr 6)))                     ; SetAlarm, iSetAlarm
-      ((37 38) (iop-cancel-alarm fn a0 a1))                              ; CancelAlarm, iCancelAlarm
-      (39 (let ((c64 (* a0 36864)))                                       ; USec2SysClock(usec, clock)
+      (("GetSystemTimeLow") (iop-return (ldb (byte 32 0) *iop-cycles*)))                      ; GetSystemTimeLow
+      (("SetAlarm" "iSetAlarm") (iop-set-alarm fn a0 a1 (iop-gpr 6)))                     ; SetAlarm, iSetAlarm
+      (("CancelAlarm" "iCancelAlarm") (iop-cancel-alarm fn a0 a1))                              ; CancelAlarm, iCancelAlarm
+      (("USec2SysClock") (let ((c64 (* a0 36864)))                                       ; USec2SysClock(usec, clock)
             (setq c64 (floor c64 1000))
             (iop-mem-write32 a1 (ldb (byte 32 0) c64)) (iop-mem-write32 (+ a1 4) (ldb (byte 32 32) c64))
             (iop-return 0)))
-      (40 (let* ((c64 (logior (iop-mem32 a0) (ash (iop-mem32 (+ a0 4)) 32)))  ; SysClock2USec(clock, sec, usec)
+      (("SysClock2USec") (let* ((c64 (logior (iop-mem32 a0) (ash (iop-mem32 (+ a0 4)) 32)))  ; SysClock2USec(clock, sec, usec)
                  (us (floor (* c64 1000) 36864)))
             (iop-mem-write32 a1 (floor us 1000000)) (iop-mem-write32 (iop-gpr 6) (mod us 1000000))
             (iop-return 0)))
-      (t (iop-not-there "thbase" fn))))
+      (t (iop-not-there "thbase" fn say-missing-thbase))))
   nil)
 
 ;;; ---- thsemap ---------------------------------------------------------------------------------
@@ -646,8 +646,8 @@
     (declare (type (unsigned-byte 32) a0 a1))
     (if (and (= *iop-in-intr* 1) (not (or (= fn 7) (= fn 12))))
         (iop-return (wrap 32 +ke-illegal-context+))
-        (case fn
-          (4 (let ((attr (iop-mem32 a0)) (id 0))                         ; CreateSema(param)
+        (iop-case "thsemap" fn
+          (("CreateSema") (let ((attr (iop-mem32 a0)) (id 0))                         ; CreateSema(param)
                (declare (type (unsigned-byte 32) attr id))
                (loop for i from 1 below 128 do (when (= (aref *isem-used* i) 0) (setq id i) (return)))
                (cond ((/= (logand attr (lognot #x201)) 0) (iop-return (wrap 32 +ke-illegal-attr+)))
@@ -656,7 +656,7 @@
                               (aref *isem-count* id) (iop-mem32 (+ a0 8)) (aref *isem-init* id) (iop-mem32 (+ a0 8))
                               (aref *isem-max* id) (iop-mem32 (+ a0 12)))
                         (iop-return id)))))
-          (5 (if (not (iop-sem-ok a0))                                   ; DeleteSema
+          (("DeleteSema") (if (not (iop-sem-ok a0))                                   ; DeleteSema
                  (iop-return (wrap 32 +ke-unknown-semid+))
                  (let ((n 0))
                    (declare (type (unsigned-byte 32) n))
@@ -667,21 +667,21 @@
                    (setf (aref *isem-used* a0) 0)
                    (iop-return 0)
                    (unless (= n 0) (iop-preempt)))))
-          ((6 7) (if (not (iop-sem-ok a0))                               ; SignalSema, iSignalSema
+          (("SignalSema" "iSignalSema") (if (not (iop-sem-ok a0))                               ; SignalSema, iSignalSema
                      (iop-return (wrap 32 +ke-unknown-semid+))
                      (let ((w (iop-first-waiter +tsw-sema+ a0 (logand (aref *isem-attr* a0) 1))))
                        (cond ((/= w 0) (iop-release w 0) (iop-return 0) (when (= fn 6) (iop-preempt)))
                              ((>= (sext 32 (aref *isem-count* a0)) (sext 32 (aref *isem-max* a0)))
                               (iop-return (wrap 32 +ke-sema-ovf+)))
                              (t (setf (aref *isem-count* a0) (wrap 32 (+ (aref *isem-count* a0) 1))) (iop-return 0))))))
-          (8 (cond ((not (iop-sem-ok a0)) (iop-return (wrap 32 +ke-unknown-semid+)))   ; WaitSema
+          (("WaitSema") (cond ((not (iop-sem-ok a0)) (iop-return (wrap 32 +ke-unknown-semid+)))   ; WaitSema
                    ((> (sext 32 (aref *isem-count* a0)) 0)
                     (setf (aref *isem-count* a0) (- (aref *isem-count* a0) 1)) (iop-return 0))
                    (t (iop-wait +tsw-sema+ a0 0))))
-          (9 (cond ((not (iop-sem-ok a0)) (iop-return (wrap 32 +ke-unknown-semid+)))   ; PollSema
+          (("PollSema") (cond ((not (iop-sem-ok a0)) (iop-return (wrap 32 +ke-unknown-semid+)))   ; PollSema
                    ((<= (sext 32 (aref *isem-count* a0)) 0) (iop-return (wrap 32 +ke-sema-zero+)))
                    (t (setf (aref *isem-count* a0) (- (aref *isem-count* a0) 1)) (iop-return 0))))
-          ((11 12) (if (not (iop-sem-ok a0))                              ; ReferSemaStatus
+          (("ReferSemaStatus" "iReferSemaStatus") (if (not (iop-sem-ok a0))                              ; ReferSemaStatus
                        (iop-return (wrap 32 +ke-unknown-semid+))
                        (let ((waiters 0))
                          (declare (type (unsigned-byte 32) waiters))
@@ -693,7 +693,7 @@
                          (iop-mem-write32 (+ a1 8) (aref *isem-init* a0)) (iop-mem-write32 (+ a1 12) (aref *isem-max* a0))
                          (iop-mem-write32 (+ a1 16) (aref *isem-count* a0)) (iop-mem-write32 (+ a1 20) waiters)
                          (iop-return 0))))
-          (t (iop-not-there "thsemap" fn)))))
+          (t (iop-not-there "thsemap" fn say-missing-thsemap)))))
   nil)
 
 ;;; ---- thevent ---------------------------------------------------------------------------------
@@ -720,8 +720,8 @@
     (declare (type (unsigned-byte 32) a0 a1 a2 a3))
     (if (and (= *iop-in-intr* 1) (not (or (= fn 7) (= fn 9) (= fn 14))))
         (iop-return (wrap 32 +ke-illegal-context+))
-        (case fn
-          (4 (let ((id 0))                                               ; CreateEventFlag(param)
+        (iop-case "thevent" fn
+          (("CreateEventFlag") (let ((id 0))                                               ; CreateEventFlag(param)
                (declare (type (unsigned-byte 32) id))
                (loop for i from 1 below 128 do (when (= (aref *ievf-used* i) 0) (setq id i) (return)))
                (if (= id 0)
@@ -730,7 +730,7 @@
                                 (aref *ievf-option* id) (iop-mem32 (+ a0 4)) (aref *ievf-bits* id) (iop-mem32 (+ a0 8))
                                 (aref *ievf-init* id) (iop-mem32 (+ a0 8)))
                           (iop-return id)))))
-          (5 (if (not (iop-evf-ok a0))                                   ; DeleteEventFlag
+          (("DeleteEventFlag") (if (not (iop-evf-ok a0))                                   ; DeleteEventFlag
                  (iop-return (wrap 32 +ke-unknown-evfid+))
                  (let ((n 0))
                    (declare (type (unsigned-byte 32) n))
@@ -741,7 +741,7 @@
                    (setf (aref *ievf-used* a0) 0)
                    (iop-return 0)
                    (unless (= n 0) (iop-preempt)))))
-          ((6 7) (if (not (iop-evf-ok a0))                               ; SetEventFlag, iSetEventFlag
+          (("SetEventFlag" "iSetEventFlag") (if (not (iop-evf-ok a0))                               ; SetEventFlag, iSetEventFlag
                      (iop-return (wrap 32 +ke-unknown-evfid+))
                      (let ((n 0))
                        (declare (type (unsigned-byte 32) n))
@@ -763,10 +763,10 @@
                            (setf (aref *ithr-wtype* i) +tsw-evf+)))
                        (iop-return 0)
                        (when (and (= fn 6) (/= n 0)) (iop-preempt)))))
-          ((8 9) (if (not (iop-evf-ok a0))                               ; ClearEventFlag: bits AND a1
+          (("ClearEventFlag" "iClearEventFlag") (if (not (iop-evf-ok a0))                               ; ClearEventFlag: bits AND a1
                      (iop-return (wrap 32 +ke-unknown-evfid+))
                      (progn (setf (aref *ievf-bits* a0) (logand (aref *ievf-bits* a0) a1)) (iop-return 0))))
-          ((10 11) (cond ((/= (logand a2 (lognot #x11)) 0) (iop-return (wrap 32 +ke-illegal-mode+)))  ; Wait, Poll
+          (("WaitEventFlag" "PollEventFlag") (cond ((/= (logand a2 (lognot #x11)) 0) (iop-return (wrap 32 +ke-illegal-mode+)))  ; Wait, Poll
                          ((= a1 0) (iop-return (wrap 32 +ke-evf-ilpat+)))
                          ((not (iop-evf-ok a0)) (iop-return (wrap 32 +ke-unknown-evfid+)))
                          ((and (= (logand (aref *ievf-attr* a0) 2) 0) (> (iop-evf-waiters a0) 0))
@@ -778,13 +778,13 @@
                          ((= fn 11) (iop-return (wrap 32 +ke-evf-cond+)))
                          (t (setf (aref *ithr-evbits* *iop-cur*) a1 (aref *ithr-evmode* *iop-cur*) a2)
                             (iop-wait +tsw-evf+ a0 0))))
-          ((13 14) (if (not (iop-evf-ok a0))                              ; ReferEventFlagStatus
+          (("ReferEventFlagStatus" "iReferEventFlagStatus") (if (not (iop-evf-ok a0))                              ; ReferEventFlagStatus
                        (iop-return (wrap 32 +ke-unknown-evfid+))
                        (progn (iop-mem-write32 a1 (aref *ievf-attr* a0)) (iop-mem-write32 (+ a1 4) (aref *ievf-option* a0))
                               (iop-mem-write32 (+ a1 8) (aref *ievf-init* a0)) (iop-mem-write32 (+ a1 12) (aref *ievf-bits* a0))
                               (iop-mem-write32 (+ a1 16) (iop-evf-waiters a0))
                               (iop-return 0))))
-          (t (iop-not-there "thevent" fn)))))
+          (t (iop-not-there "thevent" fn say-missing-thevent)))))
   nil)
 
 (defun iop-first-evf-waiter (id)
@@ -862,12 +862,12 @@
   (declare (type (unsigned-byte 16) fn))
   (let ((a0 (iop-gpr 4)) (a1 (iop-gpr 5)))
     (declare (type (unsigned-byte 32) a0 a1))
-    (case fn
-      ((4 5 6 7 8 9 11 12)
+    (iop-case "thmsgbx" fn
+      (("CreateMbx" "DeleteMbx" "SendMbx" "iSendMbx" "ReceiveMbx" "PollMbx" "ReferMbxStatus" "iReferMbxStatus")
        (if (/= (if (or (= fn 7) (= fn 12)) 1 0) *iop-in-intr*)
            (iop-return (wrap 32 +ke-illegal-context+))
-           (case fn
-             (4 (let ((attr (iop-mem32 a0)) (id 0))                     ; CreateMbx(param {attr, option})
+           (iop-case "thmsgbx" fn
+             (("CreateMbx") (let ((attr (iop-mem32 a0)) (id 0))                     ; CreateMbx(param {attr, option})
                   (declare (type (unsigned-byte 32) attr id))
                   (loop for i from 1 below 128 do (when (= (aref *imbx-used* i) 0) (setq id i) (return)))
                   (cond ((/= (logand attr (lognot 5)) 0) (iop-return (wrap 32 +ke-illegal-attr+)))
@@ -876,7 +876,7 @@
                                  (aref *imbx-option* id) (iop-mem32 (+ a0 4))
                                  (aref *imbx-newest* id) 0 (aref *imbx-count* id) 0)
                            (iop-return id)))))
-             (5 (if (not (iop-mbx-ok a0))                               ; DeleteMbx
+             (("DeleteMbx") (if (not (iop-mbx-ok a0))                               ; DeleteMbx
                     (iop-return (wrap 32 +ke-unknown-mbxid+))
                     (let ((n 0))
                       (declare (type (unsigned-byte 32) n))
@@ -887,8 +887,8 @@
                       (setf (aref *imbx-used* a0) 0)
                       (iop-return 0)
                       (unless (= n 0) (iop-preempt)))))
-             ((6 7) (iop-mbx-send fn a0 a1))
-             ((8 9) (cond ((not (iop-mbx-ok a1)) (iop-return (wrap 32 +ke-unknown-mbxid+)))   ; Receive, Poll(msgvar, id)
+             (("SendMbx" "iSendMbx") (iop-mbx-send fn a0 a1))
+             (("ReceiveMbx" "PollMbx") (cond ((not (iop-mbx-ok a1)) (iop-return (wrap 32 +ke-unknown-mbxid+)))   ; Receive, Poll(msgvar, id)
                           ((> (aref *imbx-count* a1) 0) (iop-mem-write32 a0 (iop-mbx-take a1)) (iop-return 0))
                           ((= fn 9) (iop-return (wrap 32 +ke-mbox-nomsg+)))
                           (t (iop-wait +tsw-mbx+ a1 0))))
@@ -899,5 +899,5 @@
                       (iop-mem-write32 (+ a1 8) (iop-mbx-waiters a0)) (iop-mem-write32 (+ a1 12) (aref *imbx-count* a0))
                       (iop-mem-write32 (+ a1 16) (if (= last 0) 0 (iop-mem32 last)))
                       (iop-return 0)))))))
-      (t (iop-not-there "thmsgbx" fn))))
+      (t (iop-not-there "thmsgbx" fn say-missing-thmsgbx))))
   nil)

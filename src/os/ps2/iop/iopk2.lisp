@@ -93,24 +93,23 @@
   (declare (type (unsigned-byte 32) ch))
   (cond ((< ch 7) (* 4 ch)) ((< ch 13) (* 4 (- ch 7))) ((< ch 16) (* 4 (- ch 13))) ((= ch 67) 28) ((= ch 85) 24) (t 0)))
 
-(defiop-fn 11 (4 6 8 10) "dmacman::SetChannelReg" :ret :i32 :args ((ch :u32) (val :u32))
+(defiop "dmacman" ("dmac_ch_set_madr" "dmac_ch_set_bcr" "dmac_ch_set_chcr" "dmac_ch_set_tadr")
   (let ((i (iop-dma-ch-reg ch (ash (- fn 4) -1))))
     (unless (= i 65) (iop-dma-write i val))
     0))
 
-(defiop-fn 11 (5 7 9 11) "dmacman::GetChannelReg" :ret :u32 :args ((ch :u32))
+(defiop "dmacman" ("dmac_ch_get_madr" "dmac_ch_get_bcr" "dmac_ch_get_chcr" "dmac_ch_get_tadr")
   (let ((i (iop-dma-ch-reg ch (ash (- fn 5) -1))))
     (if (= i 65) 0 (aref *iop-dma* i))))
 
-(defiop-fn 11 (14 16 18 20 22 24 26) "dmacman::SetCtrlReg" :ret :i32 :args ((val :u32))
+(defiop "dmacman" ("dmac_set_dpcr" "dmac_set_dpcr2" "dmac_set_dpcr3" "dmac_set_dicr" "dmac_set_dicr2" "dmac_set_BF80157C" "dmac_set_BF801578")
   (iop-dma-write (case fn (14 28) (16 60) (18 64) (20 29) (22 61) (24 63) (t 62)) val)
   0)
 
-(defiop-fn 11 (15 17 19 21 23 25 27) "dmacman::GetCtrlReg" :ret :u32 :args ()
+(defiop "dmacman" ("dmac_get_dpcr" "dmac_get_dpcr2" "dmac_get_dpcr3" "dmac_get_dicr" "dmac_get_dicr2" "dmac_get_BF80157C" "dmac_get_BF801578")
   (aref *iop-dma* (case fn (15 28) (17 60) (19 64) (21 29) (23 61) (25 63) (t 62))))
 
-(defiop-fn 11 28 "dmacman::sceSetSliceDMA" :ret :i32
-  :args ((ch :u32) (addr :addr) (size :u32) (count :u32) (dir :u32))
+(defiop "dmacman" ("sceSetSliceDMA")
   (if (or (>= ch 13) (= ch 6))
       0
       (progn (iop-dma-write (iop-dma-ch-reg ch 0) (logand addr #xFFFFFF))
@@ -118,12 +117,12 @@
              (iop-dma-write (iop-dma-ch-reg ch 2) (logior (logand dir 1) #x200 (if (= dir 0) #x40000000 0)))
              1)))
 
-(defiop-fn 11 32 "dmacman::sceStartDMA" :ret :i32 :args ((ch :u32))
+(defiop "dmacman" ("sceStartDMA")
   (let ((i (iop-dma-ch-reg ch 2)))
     (unless (= i 65) (iop-dma-write i (logior (aref *iop-dma* i) #x1000000)))
     0))
 
-(defiop-fn 11 (33 34 35) "dmacman::SetDmaPriorityEnable" :ret :i32 :args ((ch :u32) (prio :u32))
+(defiop "dmacman" ("sceSetDMAPriority" "sceEnableDMAChannel" "sceDisableDMAChannel")
   (let ((r (iop-dma-nibble-reg ch)) (sh (iop-dma-nibble-shift ch)))
     (unless (= r 65)
       (let ((v (aref *iop-dma* r)))
@@ -253,17 +252,16 @@
       (setq *vbl-pos* (+ *vbl-pos* 1)))
   (iop-vblank-step))
 
-(defiop-fn 12 (4 5 6 7) "vblank::WaitVblank" :ret :void :args () :outcomes (:go :blocked)
+(defiop "vblank" ("WaitVblankStart" "WaitVblankEnd" "WaitVblank" "WaitNonVblank") :outcomes (:go :blocked)
   (cond ((= *iop-in-intr* 1) (iop-return (wrap 32 +ke-illegal-context+)))
         ;; WaitVblank in a VBLANK, WaitNonVblank after one: its event flag's bit is set, no wait
         ((or (and (= fn 6) (= *vbl-level* 1)) (and (= fn 7) (= *vbl-level* 2))) (iop-return 0))
         (t (iop-wait +tsw-vblank+ (if (or (= fn 4) (= fn 6)) 0 1) 0))))
 
-(defiop-fn 12 8 "vblank::RegisterVblankHandler" :ret :i32
-  :args ((edge :u32) (prio :u32) (func :addr) (arg :u32))
+(defiop "vblank" ("RegisterVblankHandler")
   (iop-vblank-register edge prio func arg))
 
-(defiop-fn 12 9 "vblank::ReleaseVblankHandler" :ret :i32 :args ((edge :u32) (func :addr))
+(defiop "vblank" ("ReleaseVblankHandler")
   (iop-vblank-release edge func))
 
 (define-iop-lib-dispatch iop-vblank 12 "vblank")
@@ -285,7 +283,7 @@
     (setf (aref *fpl-tail* k) block (aref *fpl-free* k) (+ (aref *fpl-free* k) 1)))
   nil)
 
-(defiop-fn 13 4 "thfpool::CreateFpl" :ret :i32 :args ((param :addr))
+(defiop "thfpool" ("CreateFpl")
   (if (= *iop-in-intr* 1)
       +ke-illegal-context+
       (let* ((attr (iop-mem32 param)) (bs (iop-mem32 (+ param 8))) (n (iop-mem32 (+ param 12)))
@@ -305,12 +303,12 @@
                          (dotimes (b n) (iop-fpl-give k (+ mem (* b bsize))))
                          (+ k 1)))))))))
 
-(defiop-fn 13 5 "thfpool::DeleteFpl" :ret :i32 :args ((id :u32))
+(defiop "thfpool" ("DeleteFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
         ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
         (t (iop-free (aref *fpl-mem* (- id 1))) (setf (aref *fpl-used* (- id 1)) 0) 0)))
 
-(defiop-fn 13 7 "thfpool::pAllocateFpl" :ret :addr :args ((id :u32))
+(defiop "thfpool" ("pAllocateFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
         ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
         (t (let* ((k (- id 1)) (tail (aref *fpl-tail* k)))
@@ -323,7 +321,7 @@
                    (setf (aref *fpl-free* k) (- (aref *fpl-free* k) 1))
                    head))))))
 
-(defiop-fn 13 9 "thfpool::FreeFpl" :ret :i32 :args ((id :u32) (block :addr))
+(defiop "thfpool" ("FreeFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
         ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
         (t (let ((k (- id 1)))
@@ -507,7 +505,7 @@
   (declare (type (unsigned-byte 32) id))
   (if (and (>= id 1) (<= id 32) (= (aref *vpl-used* (- id 1)) 1)) id 0))
 
-(defiop-fn 20 4 "thvpool::CreateVpl" :ret :i32 :args ((param :addr))
+(defiop "thvpool" ("CreateVpl")
   (if (/= *iop-in-intr* 0)
       +ke-illegal-context+
       (let ((attr (iop-mem32 param)) (size (iop-mem32 (+ param 8))) (j 32))
@@ -521,7 +519,7 @@
                          (aref *vpl-option* j) (iop-mem32 (+ param 4)) (aref *vpl-size* j) (heap-free-size h))
                    (+ j 1)))))))
 
-(defiop-fn 20 5 "thvpool::DeleteVpl" :ret :void :args ((id :u32))
+(defiop "thvpool" ("DeleteVpl")
   (let ((k (iop-vpl-valid id)))
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* 0) (iop-return (wrap 32 +ke-illegal-context+)))
@@ -537,8 +535,7 @@
                (iop-return 0)
                (unless (= n 0) (iop-preempt)))))))
 
-(defiop-fn 20 (6 7 8) "thvpool::AllocateVpl" :ret :void :args ((id :u32) (size :u32))
-  :outcomes (:go :blocked)
+(defiop "thvpool" ("AllocateVpl" "pAllocateVpl" "ipAllocateVpl") :outcomes (:go :blocked)
   (let ((k (iop-vpl-valid id)))
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* (if (= fn 8) 1 0)) (iop-return (wrap 32 +ke-illegal-context+)))
@@ -552,7 +549,7 @@
                      ;; it waits for a FreeVpl, the size it asks for in its v0 meanwhile
                      (t (iop-wait +tsw-vpl+ k size))))))))
 
-(defiop-fn 20 9 "thvpool::FreeVpl" :ret :void :args ((id :u32) (block :addr))
+(defiop "thvpool" ("FreeVpl")
   (let ((k (iop-vpl-valid id)))
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* 0) (iop-return (wrap 32 +ke-illegal-context+)))
@@ -566,7 +563,7 @@
                    (declare (type (unsigned-byte 32) m))
                    (unless (= m 0) (iop-release w m) (iop-preempt)))))))))
 
-(defiop-fn 20 (11 12) "thvpool::ReferVplStatus" :ret :i32 :args ((id :u32) (info :addr))
+(defiop "thvpool" ("ReferVplStatus" "iReferVplStatus")
   (let ((k (iop-vpl-valid id)))
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* (if (= fn 12) 1 0)) +ke-illegal-context+)
@@ -607,12 +604,12 @@
     (unless (= countp 0) (iop-mem-write32 countp n))
     (min n size)))
 
-(defiop-fn 14 13 "modload::SetCheckKelfPathCallback" :ret :i32 :args () 0)
+(defiop "modload" ("SetCheckKelfPathCallback") 0)
 
-(defiop-fn 14 16 "modload::GetModuleIdList" :ret :u32 :args ((buf :addr) (size :u32) (countp :addr))
+(defiop "modload" ("GetModuleIdList")
   (iop-mod-ids 0 buf size countp))
 
-(defiop-fn 14 17 "modload::ReferModuleStatus" :ret :i32 :args ((id :u32) (status :addr))
+(defiop "modload" ("ReferModuleStatus")
   (if (or (= id 0) (> id *iop-mods*) (= (logand (aref *iop-mod-start* (- id 1)) 3) 1))
       -202
       (let ((i (- id 1)))
@@ -626,11 +623,10 @@
         (iop-mem-write32 (+ status 88) 0) (iop-mem-write32 (+ status 92) 0)
         0)))
 
-(defiop-fn 14 18 "modload::GetModuleIdListByName" :ret :u32
-  :args ((name :addr) (buf :addr) (size :u32) (countp :addr))
+(defiop "modload" ("GetModuleIdListByName")
   (iop-mod-ids name buf size countp))
 
-(defiop-fn 14 22 "modload::SearchModuleByName" :ret :i32 :args ((name :addr))
+(defiop "modload" ("SearchModuleByName")
   (let ((r 0))
     (declare (type (unsigned-byte 32) r))
     (dotimes (i *iop-mods*)
@@ -643,8 +639,8 @@
 
 ;;; ---- secrman ---------------------------------------------------------------------------------
 
-(defiop-fn 15 (4 5) "secrman::SetMcCommandHandler" :ret :i32 :args () 0)
-(defiop-fn 15 6 "secrman::SecrAuthCard" :ret :i32 :args () 1)
+(defiop "secrman" ("SecrSetMcCommandHandler" "SecrSetMcDevIDHandler") 0)
+(defiop "secrman" ("SecrAuthCard") 1)
 
 (define-iop-lib-dispatch iop-secrman 15 "secrman")
 
@@ -742,11 +738,11 @@
   (icnt-write k 4 (logand mode #xFFFF))
   nil)
 
-(defiop-fn 16 3 "timrman::GetTimersTable" :ret :addr :args ()
+(defiop "timrman" ("GetTimersTable")
   (iop-tim-sync-table)
   +iop-tim-table+)
 
-(defiop-fn 16 4 "timrman::AllocHardTimer" :ret :i32 :args ((source :u32) (size :u32) (prescale :u32))
+(defiop "timrman" ("AllocHardTimer")
   (if (= *iop-in-intr* 1)
       +ke-illegal-context+
       (let ((k 6))
@@ -764,8 +760,7 @@
                          (aref *tim-handler* k) 0 (aref *tim-ovfl-flags* k) 0 (aref *tim-ovfl-handler* k) 0)
                    (iop-tim-id k))))))
 
-(defiop-fn 16 5 "timrman::ReferHardTimer" :ret :i32
-  :args ((source :u32) (size :u32) (mode :u32) (modemask :u32))
+(defiop "timrman" ("ReferHardTimer")
   (if (= *iop-in-intr* 1)
       +ke-illegal-context+
       (let ((k 6))
@@ -781,7 +776,7 @@
             (progn (setf (aref *tim-users* k) (+ (aref *tim-users* k) 1))
                    (iop-tim-id k))))))
 
-(defiop-fn 16 6 "timrman::FreeHardTimer" :ret :i32 :args ((id :u32))
+(defiop "timrman" ("FreeHardTimer")
   (let ((k (iop-tim-index id)))
     (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
           ((or (= k 6) (= (aref *tim-users* k) 0)) -151)
@@ -794,34 +789,34 @@
                      (aref *tim-ovfl-flags* k) 0 (aref *tim-ovfl-handler* k) 0))
              0))))
 
-(defiop-fn 16 7 "timrman::SetTimerMode" :ret :i32 :args ((id :u32) (mode :u32))
+(defiop "timrman" ("SetTimerMode")
   (let ((k (iop-tim-index id)))
     (unless (= k 6) (iop-tim-set-mode k mode)))
   0)
 
-(defiop-fn 16 8 "timrman::GetTimerStatus" :ret :u32 :args ((id :u32))
+(defiop "timrman" ("GetTimerStatus")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (icnt-read k 4))))
 
-(defiop-fn 16 9 "timrman::SetTimerCounter" :ret :i32 :args ((id :u32) (count :u32))
+(defiop "timrman" ("SetTimerCounter")
   (let ((k (iop-tim-index id)))
     (unless (= k 6) (icnt-write k 0 count)))
   0)
 
-(defiop-fn 16 10 "timrman::GetTimerCounter" :ret :u32 :args ((id :u32))
+(defiop "timrman" ("GetTimerCounter")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (icnt-read k 0))))
 
-(defiop-fn 16 11 "timrman::SetTimerCompare" :ret :i32 :args ((id :u32) (compare :u32))
+(defiop "timrman" ("SetTimerCompare")
   (let ((k (iop-tim-index id)))
     (unless (= k 6) (icnt-write k 8 compare)))
   0)
 
-(defiop-fn 16 12 "timrman::GetTimerCompare" :ret :u32 :args ((id :u32))
+(defiop "timrman" ("GetTimerCompare")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (icnt-read k 8))))
 
-(defiop-fn 16 13 "timrman::SetHoldMode" :ret :i32 :args ((holdnum :u32) (mode :u32))
+(defiop "timrman" ("SetHoldMode")
   (when (< holdnum 4)
     (let ((sh (* holdnum 4)))
       (declare (type (unsigned-byte 32) sh))
@@ -830,26 +825,25 @@
                     (ash (logand mode #xF) sh)))))
   0)
 
-(defiop-fn 16 14 "timrman::GetHoldMode" :ret :u32 :args ((holdnum :u32))
+(defiop "timrman" ("GetHoldMode")
   (if (< holdnum 4) (logand (ash *icnt-hold-mode* (- (* holdnum 4))) #xF) 0))
 
-(defiop-fn 16 15 "timrman::GetHoldReg" :ret :u32 :args ((holdnum :u32))
+(defiop "timrman" ("GetHoldReg")
   (if (< holdnum 4) (aref *icnt-hold-reg* holdnum) 0))
 
-(defiop-fn 16 16 "timrman::GetHardTimerIntrCode" :ret :i32 :args ((id :u32))
+(defiop "timrman" ("GetHardTimerIntrCode")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (icnt-line k))))
 
-(defiop-fn 16 17 "timrman::GetTimerMode" :ret :u32 :args ((id :u32))
+(defiop "timrman" ("GetTimerMode")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (aref *tim-mode* k))))
 
-(defiop-fn 16 18 "timrman::GetTimerReadFunc" :ret :addr :args ((id :u32))
+(defiop "timrman" ("GetTimerReadFunc")
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (+ +iop-tim-read-funcs+ (* 16 k)))))
 
-(defiop-fn 16 20 "timrman::SetTimerHandler" :ret :i32
-  :args ((id :u32) (compare :u32) (handler :addr) (arg :u32))
+(defiop "timrman" ("SetTimerHandler")
   (let ((k (iop-tim-index id)))
     (cond ((= k 6) -151)
           ((/= (aref *tim-mode* k) 0) -156)
@@ -858,8 +852,7 @@
                    (aref *tim-flags* k) (if (= handler 0) 0 #x58))
              0))))
 
-(defiop-fn 16 21 "timrman::SetOverflowHandler" :ret :i32
-  :args ((id :u32) (handler :addr) (arg :u32))
+(defiop "timrman" ("SetOverflowHandler")
   (let ((k (iop-tim-index id)))
     (cond ((= k 6) -151)
           ((/= (aref *tim-mode* k) 0) -156)
@@ -868,8 +861,7 @@
                    (aref *tim-ovfl-flags* k) (if (= handler 0) 0 #x60))
              0))))
 
-(defiop-fn 16 22 "timrman::SetupHardTimer" :ret :i32
-  :args ((id :u32) (source :u32) (mode :u32) (prescale :u32))
+(defiop "timrman" ("SetupHardTimer")
   (let ((k (iop-tim-index id)) (pre 0))
     (declare (type (unsigned-byte 32) pre))
     (setq pre (case prescale
@@ -893,7 +885,7 @@
                             (logior mode #x80000000 pre (if (= source 1) 0 #x100)))
                       0))))))
 
-(defiop-fn 16 23 "timrman::StartHardTimer" :ret :i32 :args ((id :u32))
+(defiop "timrman" ("StartHardTimer")
   (let ((k (iop-tim-index id)))
     (cond ((= k 6) -151)
           ((/= (aref *tim-mode* k) 0) -154)
@@ -906,7 +898,7 @@
                (iop-intc-update))
              0))))
 
-(defiop-fn 16 24 "timrman::StopHardTimer" :ret :i32 :args ((id :u32))
+(defiop "timrman" ("StopHardTimer")
   (let ((k (iop-tim-index id)))
     (cond ((= k 6) -151)
           ((= (aref *tim-mode* k) 0) -156)
@@ -982,51 +974,51 @@
   (mips-reset *iop* +iop-trap-return+)
   nil)
 
-(defiop-fn 17 6 "cdvdman::sceCdRead" :ret :i32 :args ((lsn :u32) (sectors :u32) (buf :addr))
+(defiop "cdvdman" ("sceCdRead")
   (if (< (cd-read lsn sectors (iop-cstr buf)) 0)
       (progn (say 0 "iop: sceCdRead of " (udec sectors) " sectors at " (udec lsn) " failed: it answers 0")
              0)
       ;; read at once; its end is the CDVD line's interrupt
       (progn (setq *cd-cmdfunc* 1) (iop-intc-raise +iop-cdvd-line+) 1)))
 
-(defiop-fn 17 (8 11) "cdvdman::sceCdSync" :ret :i32 :args () 0)
+(defiop "cdvdman" ("sceCdGetError" "sceCdSync") 0)
 
-(defiop-fn 17 10 "cdvdman::sceCdSearchFile" :ret :i32 :args ((file :addr) (namep :addr))
+(defiop "cdvdman" ("sceCdSearchFile")
   (let ((name (iop-cstr namep)))
     (if (= (cd-lookup name (cstr-len name 256)) 0)
         (progn (iop-mem-write32 file *iso-file-lba*) (iop-mem-write32 (+ file 4) *iso-file-size*) 1)
         0)))
 
-(defiop-fn 17 12 "cdvdman::sceCdGetDiskType" :ret :u32 :args () *disc-type*)
-(defiop-fn 17 13 "cdvdman::sceCdDiskReady" :ret :i32 :args () 2)
+(defiop "cdvdman" ("sceCdGetDiskType") *disc-type*)
+(defiop "cdvdman" ("sceCdDiskReady") 2)
 
 ;; sceCdTrayReq(param, traychk): a check (2) gives "not changed" (0: the disc stays in, no tray here,
 ;; cdvdman.c's mediactl); open (0) and close (1) answer done, the disc still in (unverified)
-(defiop-fn 17 14 "cdvdman::sceCdTrayReq" :ret :i32 :args ((param :u32) (traychk :addr))
+(defiop "cdvdman" ("sceCdTrayReq")
   (when (= param 2) (iop-mem-write32 traychk 0))
   1)
 
-(defiop-fn 17 (15 39) "cdvdman::sceCdStop" :ret :i32 :args () 1)
+(defiop "cdvdman" ("sceCdStop" "sceCdBreak") 1)
 
 ;; sceCdRI(buffer, status): S-command #x12, the console's i.LINK ID, 8 bytes ([PS2SDK] cdvdman.c), and status
 ;; 0. The kit's own fixed ID: 08 00 46 (Sony's IEEE OUI, unverified), then 00 00 00 00 01
-(defiop-fn 17 22 "cdvdman::sceCdRI" :ret :i32 :args ((buf :addr) (status :addr))
+(defiop "cdvdman" ("sceCdRI")
   (dotimes (i 8) (iop-bus-write 8 (+ buf i) (case i (0 #x08) (2 #x46) (7 1) (t 0))))
   (iop-mem-write32 status 0)
   1)
 
-(defiop-fn 17 24 "cdvdman::sceCdReadClock" :ret :i32 :args ((clock :addr))
+(defiop "cdvdman" ("sceCdReadClock")
   (iop-cd-clock clock)
   1)
 
-(defiop-fn 17 28 "cdvdman::sceCdStatus" :ret :u32 :args () #x0A)
+(defiop "cdvdman" ("sceCdStatus") #x0A)
 
-(defiop-fn 17 37 "cdvdman::sceCdCallback" :ret :addr :args ((cb :addr))
+(defiop "cdvdman" ("sceCdCallback")
   (let ((old *cd-callback*))
     (setq *cd-callback* cb)
     old))
 
-(defiop-fn 17 50 "cdvdman::sceCdSC" :ret :i32 :args ((code :u32))
+(defiop "cdvdman" ("sceCdSC")
   (cond ((/= code #xFFFFFFF7)
          (setq *iop-hle-missing* (+ *iop-hle-missing* 1))
          (say 0 "iop: cdvdman's sceCdSC of code " (hex code 8) " has no HLE: it returns -1")
@@ -1041,7 +1033,7 @@
 ;; sceCdRM(buffer, status): the console's model name, 16 bytes ([PS2SDK] cdvdman.c, S-command #x17 twice).
 ;; The kit's: "SCPH-7000" and the region's digit (J 0, A 1, E 4, H 6, C 9), zeros after, status 0, as a
 ;; console of ROMVER's 2.20 would be (unverified)
-(defiop-fn 17 64 "cdvdman::sceCdRM" :ret :i32 :args ((buf :addr) (status :addr))
+(defiop "cdvdman" ("sceCdRM")
   (let ((d (case (boot-region) (74 48) (65 49) (69 52) (72 54) (t 57))))
     (dotimes (i 16)
       (iop-bus-write 8 (+ buf i) (case i (0 83) (1 67) (2 80) (3 72) (4 45) (5 55) ((6 7 8) 48) (9 d) (t 0))))
@@ -1066,7 +1058,7 @@
 (declaim (type (unsigned-byte 32) *ioman-refused*))
 (defparameter *ioman-refused* 0)          ; opens of a device ioman does not reach
 
-(defiop-fn 18 4 "ioman::open" :ret :i32 :args ((namep :addr))
+(defiop "ioman" ("io_open")
   (let ((name (iop-cstr namep)))
     (if (or (bytes= name "cdrom") (bytes= name "rom0:ROMVER"))
         (fio-open name)
@@ -1077,20 +1069,20 @@
                       " counted)"))
                -19))))
 
-(defiop-fn 18 5 "ioman::close" :ret :i32 :args ((fd :u32))
+(defiop "ioman" ("io_close")
   (setf (aref *fd-used* (logand fd 31)) 0)
   0)
 
-(defiop-fn 18 6 "ioman::read" :ret :i32 :args ((fd :u32) (buf :addr) (n :u32))
+(defiop "ioman" ("io_read")
   (fio-read (logand fd 31) (iop-cstr buf) n))
 
-(defiop-fn 18 7 "ioman::write" :ret :i32 :args ((fd :u32) (buf :addr) (n :u32))
+(defiop "ioman" ("io_write")
   n)
 
-(defiop-fn 18 8 "ioman::lseek" :ret :i32 :args ((fd :u32) (offset :i32) (whence :u32))
+(defiop "ioman" ("io_lseek")
   (fio-seek (logand fd 31) (sext 32 offset) whence))
 
-(defiop-fn 18 20 "ioman::AddDrv" :ret :i32 :args ((dev :addr))
+(defiop "ioman" ("io_AddDrv")
   (if (>= *iodrvs* 16)
       #xFFFFFFFF
       (progn (setf (aref *iodrv-table* *iodrvs*) dev) (setq *iodrvs* (+ *iodrvs* 1))
@@ -1098,6 +1090,6 @@
                (say 1 "iop: device " (text n (cstr-len n 32)) " added; its files are not reached yet"))
              0)))
 
-(defiop-fn 18 21 "ioman::DelDrv" :ret :i32 :args () 0)
+(defiop "ioman" ("io_DelDrv") 0)
 
 (define-iop-lib-dispatch iop-ioman 18 "ioman")

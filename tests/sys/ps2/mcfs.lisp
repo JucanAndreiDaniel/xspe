@@ -1,4 +1,4 @@
-;;;; mcfs.lisp - tests of the memory card's file system as MCMAN keeps it (src/sys/ps2/mcfs.lisp).
+;;;; mcfs.lisp - tests of the memory card's file system as MCMAN keeps it (src/os/ps2/iop/mcfs.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A card formatted in memory (no file behind it) and used through MCMAN's calls, each answer the one [PS2SDK]
