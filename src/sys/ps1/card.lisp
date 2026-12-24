@@ -148,45 +148,40 @@
 (defparameter *mc-chk* 0)
 (defparameter *mc-port* 0)
 
+(defmacro card-byte (i) "byte I of the frame that the address bytes named"
+  `(aref *card-data* (+ (* port card-bytes) (* 128 (logand *mc-addr* #x3FF)) ,i)))
+
+(defcommands card
+  :width 8 :with ((port u8)) :item b :answers u32 :more #x100 :unknown (#xFF)
+  :doc "a memory card's commands, the byte after the address: the answer to each byte that follows, 100h when acknowledged")
+
+(definsn card read "01010010" (:doc "\"R\": a frame")
+  (:then #x5A #x5D
+         ((setq *mc-addr* (ash (logand b 3) 8)) 0)
+         ((setq *mc-addr* (logior *mc-addr* b)) (ash *mc-addr* -8))
+         #x5C #x5D
+         ((setq *mc-chk* (logxor (ash *mc-addr* -8) (logand *mc-addr* #xFF))) (ash *mc-addr* -8))
+         ((logand *mc-addr* #xFF))
+         (:times 128 (setq *mc-chk* (logxor *mc-chk* (card-byte i))) (card-byte i))
+         *mc-chk*
+         (:times t #x47)))
+(definsn card write "01010111" (:doc "\"W\": a frame, kept whatever its checksum says")
+  (:then #x5A #x5D
+         ((setq *mc-addr* (ash (logand b 3) 8) *mc-chk* b) 0)
+         ((setq *mc-addr* (logior *mc-addr* b) *mc-chk* (logxor *mc-chk* b)) 0)
+         (:times 128 (setf (card-byte i) b *mc-chk* (logxor *mc-chk* b)) 0)
+         ((setq *mc-chk* (logxor *mc-chk* b)) 0)
+         #x5C #x5D
+         (:times t (setf (aref *card-flag* port) 0)
+                 (card-save-frame port (logand *mc-addr* #x3FF))
+                 (if (= *mc-chk* 0) #x47 #x4E))))
+(definsn card id "01010011" (:doc "\"S\"")
+  (:then #x5A #x5D #x5C #x5D 4 0 0 (:times t #x80)))
+(define-commands card :item card-item)
+
 (defun card-answer (port step b)
   "card PORT's answer to byte B at STEP (1: the command) of its sequence ->
    the byte + 256 when it acknowledges"
   (declare (type u8 port) (type u32 step b))
-  (let ((base (* port card-bytes)))
-    (if (= step 1)
-        (progn (setq *mc-cmd* b *mc-port* port) (+ 256 (aref *card-flag* port)))
-        (case *mc-cmd*
-          (#x52                                   ; read
-           (cond ((= step 2) (+ 256 #x5A))
-                 ((= step 3) (+ 256 #x5D))
-                 ((= step 4) (setq *mc-addr* (ash (logand b 3) 8)) (+ 256 0))
-                 ((= step 5) (setq *mc-addr* (logior *mc-addr* b)) (+ 256 (ash *mc-addr* -8)))
-                 ((= step 6) (+ 256 #x5C))
-                 ((= step 7) (+ 256 #x5D))
-                 ((= step 8) (setq *mc-chk* (logxor (ash *mc-addr* -8) (logand *mc-addr* #xFF)))
-                  (+ 256 (ash *mc-addr* -8)))
-                 ((= step 9) (+ 256 (logand *mc-addr* #xFF)))
-                 ((< step 138) (let ((d (aref *card-data* (+ base (* 128 (logand *mc-addr* #x3FF)) (- step 10)))))
-                                 (setq *mc-chk* (logxor *mc-chk* d))
-                                 (+ 256 d)))
-                 ((= step 138) (+ 256 *mc-chk*))
-                 (t #x47)))
-          (#x57                                   ; write
-           (cond ((= step 2) (+ 256 #x5A))
-                 ((= step 3) (+ 256 #x5D))
-                 ((= step 4) (setq *mc-addr* (ash (logand b 3) 8) *mc-chk* b) (+ 256 0))
-                 ((= step 5) (setq *mc-addr* (logior *mc-addr* b) *mc-chk* (logxor *mc-chk* b)) (+ 256 0))
-                 ((< step 134) (setf (aref *card-data* (+ base (* 128 (logand *mc-addr* #x3FF)) (- step 6))) b)
-                  (setq *mc-chk* (logxor *mc-chk* b))
-                  (+ 256 0))
-                 ((= step 134) (setq *mc-chk* (logxor *mc-chk* b)) (+ 256 0))
-                 ((= step 135) (+ 256 #x5C))
-                 ((= step 136) (+ 256 #x5D))
-                 (t (setf (aref *card-flag* port) 0)
-                    (card-save-frame port (logand *mc-addr* #x3FF))
-                    (if (= *mc-chk* 0) #x47 #x4E))))
-          (#x53                                   ; get ID
-           (case step
-             (2 (+ 256 #x5A)) (3 (+ 256 #x5D)) (4 (+ 256 #x5C)) (5 (+ 256 #x5D))
-             (6 (+ 256 4)) (7 (+ 256 0)) (8 (+ 256 0)) (t #x80)))
-          (t #xFF)))))
+  (cond ((= step 1) (setq *mc-cmd* b *mc-port* port) (+ 256 (aref *card-flag* port)))
+        (t (card-item port (wrap 8 *mc-cmd*) (- step 2) (wrap 8 b)))))
