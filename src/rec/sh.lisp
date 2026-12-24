@@ -359,13 +359,3 @@
          t)
         ((= *rec-sh-br* 4) t)
         (t nil)))
-
-(defun rec-sh-irq-pending-p (cpu)
-  "True when SH-4 will accept an interrupt before the next instruction (src/isa/sh/exc.lisp)."
-  (declare (type isa.sh::sh cpu))
-  (let ((nmi (isa.sh::sh-nmi cpu))
-        (lvl (isa.sh::sh-irq cpu))
-        (sr  (isa.sh::sh-sr cpu)))
-    (declare (type u8 nmi lvl) (type u32 sr))
-    (and (= (ldb (byte 1 28) sr) 0)
-         (or (= nmi 1) (> lvl (ldb (byte 4 4) sr))))))

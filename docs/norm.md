@@ -353,6 +353,11 @@ status bits) stays the ISA's step-level code (MIPS's
 `r3000a-take-exception`, the R5900's), which reads the pending code: an
 instruction raises, the step or the machine delivers.
 
+`:interrupts ((:nmi condition) (:irq condition))` says when the CPU takes an
+interrupt before its next instruction. `(interrupt-p)` asks for any of them,
+`(interrupt-p :nmi)` for one: the ISA's step and its recompiler
+(`define-rec-machine`) read the same condition.
+
 ### Precise state, stated once
 
 **An instruction that raises writes nothing else**, except what `:record`

@@ -60,13 +60,12 @@
   nil)
 
 (defun rec-z80-pending-event-p (cpu)
-  "true when NMI rising edge, maskable IRQ, EI delay, HALT, or exception prevents entering a block"
+  "true when an interrupt, EI delay, HALT, or exception prevents entering a block"
   (declare (type isa.z80::z80 cpu))
   (or (/= (isa.z80::z80-halt cpu) 0)
       (/= (isa.z80::z80-eidelay cpu) 0)
       (/= (isa.z80::z80-exc cpu) 0)
-      (and (= (isa.z80::z80-nmi cpu) 1) (= (isa.z80::z80-nmilast cpu) 0))
-      (and (= (isa.z80::z80-irq cpu) 1) (= (isa.z80::z80-iff1 cpu) 1))))
+      (with-isa (isa.z80::z80) (interrupt-p))))
 
 (defun isa.z80::z80-step-block-dt (cpu budget room &optional (min-cycles 0))
   "run a recompiled Z80 block at CPU's PC when eligible, else one interpreted step;

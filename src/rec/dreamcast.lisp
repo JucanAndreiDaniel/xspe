@@ -8,6 +8,6 @@
   :clock (:one sys.dreamcast::dreamcast-step :each cpi
           :now sys.dreamcast::*now* :next-event sys.dreamcast::*next-event* :events sys.dreamcast::run-events
           :limit sys.dreamcast::*insn-limit* :waits (= (isa.sh::sh-stop cpu) 1))
-  ;; a CPU that sleeps or stopped, a branch to take, a delay slot, addresses that are translated, an interrupt to take
+  ;; a CPU that sleeps or stopped, a branch to take, a delay slot, addresses that are translated
   :pending ((/= (isa.sh::sh-stop cpu) 0) (/= (isa.sh::sh-taken cpu) 0) isa.sh::sh-slot
-            (logbitp 0 (isa.sh::sh-mmucr cpu)) (rec-sh-irq-pending-p cpu)))
+            (logbitp 0 (isa.sh::sh-mmucr cpu))))

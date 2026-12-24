@@ -949,7 +949,7 @@ interpreter can go on from.
 
 | Form | Says | Used by |
 |---|---|---|
-| `define-rec-machine` | the machine's step and run function, its count of instructions, its clock, and one list, `:pending`: no block starts while an entry of it holds, and none goes on after an interpreted instruction that made it hold | PSP, PS2 (EE), Dreamcast, PS1 |
+| `define-rec-machine` | the machine's step and run function, its count of instructions, its clock, and one list, `:pending`: no block starts while an entry of it holds, and none goes on after an interpreted instruction that made it hold; an interrupt that the CPU would take is one by itself (`defexceptions` :interrupts) | PSP, PS2 (EE), Dreamcast, PS1 |
 | `define-rec-code-views` | `rec-phys` and `rec-fetch` from the machine's `define-code-watch` and the state's `defcontrol`; `define-rec-machine` has it inside | the same |
 | `define-rec-timed-step` | the machine's step where each instruction takes one price and the clock runs up to the next event (`:clock`) | Dreamcast |
 | `define-rec-costed-step` | the machine's step where each instruction takes its own time (`:costs`): what a fetch takes, what a load adds, what a wait for a unit may add. Which instructions load, their semantics say. Native instructions are charged after they ran, and a block runs only when its worst case ends before the next event | PS1 |

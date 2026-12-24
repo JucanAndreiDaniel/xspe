@@ -2394,7 +2394,7 @@
 ;;; holds, nor goes on after an interpreted instruction that made it hold. A symbol there names a place of DEFCONTROL's
 ;;; :carried that an instruction inside a block may set (the others are the branch's own): no block starts on any of
 ;;; :carried anyhow. What every machine has is not listed: an exception, a pc elsewhere, a store into code that a block
-;;; holds.
+;;; holds, and an interrupt that the CPU would take, where its ISA says when (DEFEXCEPTIONS :interrupts).
 ;;;
 ;;;   REC-PHYS (pc)       the physical address where a block may start: aligned, in a view, a whole block before the end
 ;;;   REC-FETCH (addr)    the word there, its line marked
@@ -2946,6 +2946,8 @@
     (when (and takes (not (or second costs)))
       (error "define-rec-machine: ~S: :takes ~S is a :second CPU's, or with :costs" machine takes))
     (when second (setq *rec-second* (list second running)))
+    (when (core::exct-interrupts (find-exceptions state))
+      (setq pending (append pending `((with-isa (,isa) (interrupt-p))))))
     (flet ((of (n) (or (find-symbol n pkg) (error "define-rec-machine: ~S has no ~A" machine n))))
       (dolist (p pending)
         (when (and (symbolp p) (not (member p (getf ctrl :carried) :key #'car)))

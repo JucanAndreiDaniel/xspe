@@ -15,14 +15,6 @@
 
 (define-rec-auto-guest :m68k :x86)
 
-(defun rec-irq-pending-p (cpu)
-  "true when an interrupt will be taken before the next instruction (exec.lisp)"
-  (declare (type isa.m68k::m68k cpu))
-  (let ((lvl (isa.m68k::m68k-irq cpu))
-        (ipl (ldb (byte 3 8) (isa.m68k::m68k-sr cpu))))
-    (declare (type u8 lvl ipl))
-    (and (> lvl 0) (or (> lvl ipl) (and (= lvl 7) (/= (isa.m68k::m68k-irqlast cpu) 7))))))
-
 (defmacro define-rec-m68k-machine (&key step step-block peek16 cycles bus-clocks
                                         now next-event insns insn-limit
                                         machine rom-size rom-max extra-code-p
@@ -72,7 +64,7 @@
          (if (or (= *rec-enabled* 0)
                  (/= (isa.m68k::m68k-stop cpu) 0)
                  (/= (ldb (byte 1 15) (isa.m68k::m68k-sr cpu)) 0)  ; SR.T1 trace
-                 (rec-irq-pending-p cpu)
+                 (with-isa (isa.m68k::m68000) (interrupt-p))
                  (not (rec-code-p pc))
                  ;; Only enter a block when a plan takes the first instruction
                  (not (rec-native-p (logior (ash (,peek16 a) 16)
