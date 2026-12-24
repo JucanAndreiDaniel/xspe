@@ -155,7 +155,7 @@
         do (m68k-bus-write8 #xFF8800 r)
            (m68k-bus-write8 #xFF8802 v))
   (let* ((frames (caught-frames 100032))
-         (rises (lib::sound-rises frames (lambda (bits) (logbitp 31 bits))))     ; from below 0
+         (rises (lib::sound-rises frames (lambda (bits) (zerop (logand bits #x7FFFFFFF)))))     ; from 0
          (periods (- (length rises) 1))
          (span (- (car (last rises)) (first rises)))
          (want (floor (* periods 2048 48000) 8021247)))
