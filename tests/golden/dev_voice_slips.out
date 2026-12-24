@@ -16,6 +16,18 @@
   DEFVOICE V: a :ramp that can stop needs :stopped FLAG
 (progn (defvoice v () (:choose *a* (t :triangle *b*))) (defvoices f (v)))
   DEFVOICE V: :choose knows no wave (T :TRIANGLE *B*)
+(progn (defvoice v () (:and *a* (t 3))) (defvoices f (v)))
+  DEFVOICE V: :and wants (COND KIND FORM), not (T 3)
+(progn (defvoice v () (:and *a* (t :triangle 3))) (defvoices f (v)))
+  DEFVOICE V: :and wants (COND KIND FORM), not (T :TRIANGLE 3)
+(defvoice v () (:send bus))
+  DEFVOICE V: (:SEND BUS) has too much, too little or a word that is not one of its own
+(defvoice v () (:send bus 1 2))
+  DEFVOICE V: (:SEND BUS 1 2) has too much, too little or a word that is not one of its own
+(defvoice v () (:send bus 1 :clip))
+  DEFVOICE V: (:SEND BUS 1 :CLIP) has too much, too little or a word that is not one of its own
+(defvoice v () (:send bus 1 :clip 1))
+  DEFVOICE V: (:SEND BUS 1 :CLIP 1) has too much, too little or a word that is not one of its own
 (progn (defvoice v () (:envelope *a* (1 (setq *b* 1) :unless t))) (defvoices f (v)))
   V, phase 1 has no word :UNLESS (:UNTIL :NEXT :CLEAR)
 (progn (defvoice v () (:keep *a*) (:toggle *b*)) (defvoices f (v)))

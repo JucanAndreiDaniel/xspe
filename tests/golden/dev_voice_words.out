@@ -34,6 +34,39 @@ keeper to 4: 7, the next at 6
 keeper to 8: -7, the next at 9
 keeper to 12: -7, the next at 15
 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 100 100 100 100 100 100 -100 -100 -100 -100 -100 -100 -100 -100 -100 steps #(1 0 10), together 3
+bus: wet 0 sum 0 lane 0
+bus: wet 50 sum 50 lane 0
+bus: wet 10 sum 73 lane 5
+bus: wet 105 sum 105 lane 5
+bus: wet 52 sum 52 lane 5
+bus: wet 161 sum 224 lane 7
+bus: wet 80 sum 80 lane 7
+bus: wet 240 sum 240 lane 7
+bus in DEFVOICES: wet 105
+driven by 0: 0
+driven by 1: 12
+driven by 2: 10
+driven by 3: 8
+DRIVEN
+  :KINDS (((LOGBITP 0 *SELECT*) :RAMP) ((LOGBITP 1 *SELECT*) :NOISE))
+  :NUM 1
+  :DEN 1
+  :CLOCK ((T 1))
+  :AMP (1)
+SENDER
+  :INDEX (I 2)
+  :NUM 1
+  :DEN (MAX 1 (+ I 2))
+  :SENDS ((BUS (* 100 (AREF *STEPS* I))) (BUS -30) (TIGHT 90) (TIGHT 90) ((AREF *LANE* I) 5))
+  :CLOCK ((T 1))
+  :HIDDEN (:KINDS)
+FILTER
+  :KINDS ((T :DAC))
+  :NUM 1
+  :DEN 1
+  :CLOCK ((T 1))
+  :WITH (SENDER)
+  :HIDDEN (:AMP)
 PITCHED
   :KINDS ((T :SQUARE))
   :NUM 30
