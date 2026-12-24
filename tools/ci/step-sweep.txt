@@ -61,6 +61,32 @@ ctr --file src/sys/ctr/audio/out.lisp
     --rows 1500 --steps out-frame --steps audio-frame --steps audio-csnd-frame
     --object 'frame=(make-array 320 :element-type (quote (signed-byte 16)))'
 dkong
+# the AICA: three of the 64 channels sound (the first two and the last), one by one in ch too. Their registers, states and
+# the disc's and DSP's take the values each condition turns on; a cutoff past 1fff overflows the old text's shift. *AICA-ARM-RST*
+# is a register (DEFDEVREG), which the sweep does not set: the ARM7 stays stopped. AOUT-START is made up as 1. The cutoff is
+# never below 0, its state never above 2 (MIN 3 ST), and *CDDA-POS* is below 588 after a sector is read
+dreamcast --file src/sys/dreamcast/aica.lisp
+    --among ch=0,1,3f --shake '*aica-ch-active*[0-1]=0,1' --shake '*aica-ch-active*[3f-3f]=0,1'
+    --shake '*aica-ch-regs*[0-3f]' --shake '*aica-ch-regs*[7e0-7ff]'
+    --shake '*aica-ch-phase*[0-1]=0,10000,20000,7ff0000' --shake '*aica-ch-phase*[3f-3f]=0,10000,30000'
+    --shake '*aica-ef-regs*[0-f]=0,100,f1f,f0f,50f' --shake '*aica-dsp-efreg*[0-f]' --shake '*aica-dsp-active*=0,1'
+    --shake '*aica-out*=0,1,2' --shake '*cdda-playing*=0,1,2,3' --shake '*cdda-pos*=24c' --shake '*cdda-fad*=0,1,100'
+    --shake '*cdda-end*=0,1,100' --shake '*cdda-repeat*=0,1,e,f' --shake '*cdda-buf*=0,1000'
+    --shake '*aica-dsp-exts*[0-1]' --shake '*aica-dsp-mixs*[0-f]=0,7ffff'
+    --shake '*aica-ch-regs*[0-0]=200,280,300,380,0,80' --shake '*aica-ch-regs*[20-20]=0,80,100,180,200,280,300,380'
+    --shake '*aica-ch-regs*[7e0-7e0]=0,80,100,180,200,280,300,380' --shake '*aica-ch-regs*[2-3]=0,1,2,ffff'
+    --shake '*aica-ch-regs*[22-23]=0,1,2,ffff' --shake '*aica-ch-regs*[7e2-7e3]=0,1,2,ffff'
+    --shake '*aica-ch-regs*[8-9]=0,f0,f00,f10,100,1f0f,ff' --never '(= *aica-arm-rst* 0)'
+    --never '(= (aout-start 44100) 1)' --shake '*aica-eg-state*[0-1]=0,1,2,3' --shake '*aica-eg-state*[3f-3f]=0,3'
+    --shake '*aica-eg-val*[0-1]=0,3fe,3ff' --shake '*aica-eg-val*[3f-3f]=0,3fe,3ff'
+    --shake '*aica-feg-state*[0-1]=0,1,2,3' --shake '*aica-feg-state*[3f-3f]=0,1,2,3'
+    --shake '*aica-feg-val*[0-1]=0,1,ff,200,800,1000,1fef,1ff0,1ff8,1fff,3000' --shake '*aica-feg-val*[3f-3f]=0,1ff8'
+    --shake '*aica-ch-regs*[a-a]=0,20,100,ff00' --shake '*aica-ch-regs*[c-11]=0,1,1fff,1ff0,800,1f1f'
+    --never '(< *cdda-pos* 588)' --shake '*aica-ch-regs*[2a-2a]=0,20,100,ff00'
+    --shake '*aica-ch-regs*[7ea-7ea]=0,20,100,ff00' --shake '*aica-ch-regs*[8-8]=0,f0,ff'
+    --shake '*aica-ch-regs*[28-28]=0,f0,ff' --shake '*aica-ch-regs*[b-f]=0,1,1fff,800'
+    --shake '*aica-ch-regs*[2b-2f]=0,1,1fff,800' --never '(max 0 fv)' --never '(min 3 st)'
+    --object '*aica-rs*=(make-aud-rs)'
 galaxian
 # the four channels' state set from outside: a counter from a trigger would take too long to run out
 gb --file src/dev/audio/psg/psg.lisp

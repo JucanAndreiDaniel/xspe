@@ -126,7 +126,6 @@ sound src/dev/audio/ym2203/ym2203.lisp
 sound src/dev/audio/ym2413/ym2413.lisp
 sound src/dev/audio/ym2610/ym2610.lisp
 sound src/sys/ctr/audio/csnd.lisp
-sound src/sys/dreamcast/aica.lisp
 sound src/sys/gb/apu.lisp
 sound src/sys/gba/apu.lisp
 sound src/sys/md/ym.lisp
