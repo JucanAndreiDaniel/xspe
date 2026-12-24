@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/cia.lisp
     ${CMAKE_CURRENT_LIST_DIR}/custom.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp

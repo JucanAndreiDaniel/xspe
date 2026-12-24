@@ -233,43 +233,48 @@
     (setq *cop-pc* *cop1lc* *cop-halted* 0))
   nil)
 
+(defun copper-on (bytes)
+  "an instruction is done, the next one is BYTES on"
+  (declare (type u32 bytes))
+  (setq *cop-pc* (logand (+ *cop-pc* bytes) #xFFFFE)
+        *cop-insns* (+ *cop-insns* 1))
+  nil)
+
+(defun copper-reached-p (vpos vp ve)
+  "is line VPOS at VP or below it, in the bits of the line that VE looks at, and bit 7 always?"
+  (declare (type u32 vpos) (type u8 vp ve))
+  (let ((vm (logior #x80 ve)))
+    (declare (type u32 vm))
+    (>= (logand vpos vm) (logand vp vm))))
+
+;;; The Copper's instructions, two words each, on line VPOS; the answer: does the next one come on the same line?
+(defcommands copper :width 32 :with ((vpos u32)) :answers u32)
+(definsn copper move "------- reg:8 0 data:16" (:doc "DATA into a chip register; the lowest ones only with COPCON's CDANG, else it stops")
+  (cond ((and (< reg #x20) (= (logand *copcon* 2) 0)) (setq *cop-halted* 1) 0)
+        ;; first on, then the write: it may be COPJMP's
+        (t (copper-on 4) (custom-write16 (* 2 reg) data) 1)))
+(definsn copper wait "vp:8 hp:7 1 bfd:1 ve:7 he:7 0" (:doc "until the beam is there")
+  (cond ((copper-reached-p vpos vp ve) (copper-on 4) 1)
+        (t 0)))
+(definsn copper skip "vp:8 hp:7 1 bfd:1 ve:7 he:7 1" (:doc "the next instruction not, if the beam is there")
+  (copper-on (if (copper-reached-p vpos vp ve) 8 4))
+  1)
+(definsn copper end "1111111111111111 1111111111111110" (:doc "a WAIT for what never comes: the list's end")
+  (setq *cop-halted* 1)
+  0)
+(define-commands copper :run copper-run)
+
 (defun copper-step-line (vpos)
-  "Run Copper instructions up to scanline VPOS (MOVE, WAIT, SKIP)."
+  "Run Copper instructions up to scanline VPOS."
   (declare (type u32 vpos))
   (when (and (= *cop-halted* 0) (= (logand *dmacon* #x0280) #x0280))
     (let ((steps 0))
       (declare (type u32 steps))
       (loop while (and (= *cop-halted* 0) (< steps 128)) do
-        (let* ((pc (logand *cop-pc* #xFFFFE))
-               (w1 (mem-read 16 pc))
-               (w2 (mem-read 16 (logand (+ pc 2) #xFFFFE))))
-          (declare (type u32 pc) (type u16 w1 w2))
-          (cond
-            ((= (logand w1 1) 0)        ; MOVE
-             (let ((reg (logand w1 #x1FE)))
-               (declare (type u32 reg))
-               (if (and (< reg #x40) (= (logand *copcon* 2) 0))
-                   (setq *cop-halted* 1)
-                   (progn
-                     (setq *cop-pc* (logand (+ pc 4) #xFFFFE)
-                           *cop-insns* (+ *cop-insns* 1))
-                     (custom-write16 reg w2)))))
-            ((and (= w1 #xFFFF) (= w2 #xFFFE)) ; End-of-list WAIT
-             (setq *cop-halted* 1))
-            ((= (logand w2 1) 0)        ; WAIT
-             (let ((vp (ldb (byte 8 8) w1))
-                   (vm (logior #x80 (ldb (byte 8 8) w2))))
-               (declare (type u8 vp vm))
-               (if (>= (logand vpos vm) (logand vp vm))
-                   (setq *cop-pc* (logand (+ pc 4) #xFFFFE)
-                         *cop-insns* (+ *cop-insns* 1))
-                   (return))))
-            (t                          ; SKIP
-             (let ((vp (ldb (byte 8 8) w1))
-                   (vm (logior #x80 (ldb (byte 8 8) w2))))
-               (declare (type u8 vp vm))
-               (setq *cop-pc* (logand (+ pc (if (>= (logand vpos vm) (logand vp vm)) 8 4)) #xFFFFE)
-                     *cop-insns* (+ *cop-insns* 1))))))
+        (let ((pc (logand *cop-pc* #xFFFFE)))
+          (declare (type u32 pc))
+          (when (= (copper-run vpos (logior (ash (mem-read 16 pc) 16) (mem-read 16 (logand (+ pc 2) #xFFFFE)))) 0)
+            (return)))
         (setq steps (+ steps 1)))))
   nil)
 
