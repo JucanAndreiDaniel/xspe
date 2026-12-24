@@ -1,0 +1,5 @@
+# fstest.c --pads: held from the start
+0 press cross
+0 press circle
+0 press start
+0 stick L 0.5 -1

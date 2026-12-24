@@ -246,6 +246,25 @@ void CTIL_N(main)(void)
 			CTIL_N(host_sleep_usec)(1000);
 	}
 
+	/* the pads, with a script's input that the kit's hid gives: hzhost/pads.txt presses the bottom and the right
+	 * face button and Start, and holds the left stick right and up */
+	if (CTIL_N(host_arg)(0, BACK, 32) > 0 && back_is(BACK, "--pads")) {
+		uint64_t s = 0;
+		int i;
+		for (i = 0; i < 1000 && !(uint32_t)s; i++) {
+			s = CTIL_N(host_hid_sample)(0);
+			CTIL_N(host_sleep_usec)(2000);
+		}
+		CHECK(s == (1ull << 32 | 1u << 3 | 1u << 13 | 1u << 14));
+		/* (the stick's travel is a byte in the script) */
+		CHECK(CTIL_N(host_hid_axis)(0, 0) > 15000 && CTIL_N(host_hid_axis)(0, 0) < 17500);
+		CHECK(CTIL_N(host_hid_axis)(0, 1) < -32000);
+		CHECK(CTIL_N(host_hid_axis)(0, 2) == 0 && CTIL_N(host_hid_axis)(0, 3) == 0);
+		CHECK((uint32_t)CTIL_N(host_hid_sample)(1) == 0 && CTIL_N(host_hid_sample)(1) >> 32 == 0);
+		CTIL_N(host_write_bytes)(DATA, put(DATA, "fstest: the pads answered\n"));
+		CTIL_N(host_exit_status)(7);
+	}
+
 	/* the options' file: --first with its value, and second */
 	CHECK(CTIL_N(host_arg)(0, BACK, 32) == 7 && back_is(BACK, "--first"));
 	CHECK(CTIL_N(host_arg)(1, BACK, 32) == 7 && back_is(BACK, "one two"));

@@ -125,9 +125,25 @@ static void code_back(void)
 /* The loader's process goes on, so what is open stays open there: a file for writing would be locked for the next
  * program. Each way out comes by here, a trap's too, whose guest's files nobody has closed. (The save that such a file
  * was to be is not put in its place: that is host_fs_close's) */
+static void (*closers[4])(void);
+
+void hz_closer(void (*close)(void))
+{
+	uint32_t i;
+	for (i = 0; i < sizeof closers / sizeof closers[0]; i++)
+		if (!closers[i] || closers[i] == close) {
+			closers[i] = close;
+			return;
+		}
+	CTIL_N(trap)("more files hold handles than there is room for", "horizon.c");
+}
+
 static void sessions_close(void)
 {
 	uint32_t h;
+	for (h = 0; h < sizeof closers / sizeof closers[0]; h++)
+		if (closers[h])
+			closers[h]();
 	for (h = 0; h < HZ_FILES; h++)
 		if (hz_files[h].session)
 			hz_session_close(hz_files[h].session);

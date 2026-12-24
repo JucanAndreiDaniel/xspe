@@ -13,7 +13,7 @@ endfunction()
 
 function(xspe_hzgen_decls out top)
     set(h ${top}/src/os/horizon)
-    set(${out} ${h}/service/sm.lisp ${h}/service/fsp.lisp ${h}/service/vi.lisp ${h}/service/nvdrv.lisp ${h}/service/nvmem.lisp ${h}/fs/files.lisp ${h}/fs/path.lisp ${h}/kernel/boot.lisp ${h}/kernel/info.lisp
+    set(${out} ${h}/service/sm.lisp ${h}/service/fsp.lisp ${h}/service/vi.lisp ${h}/service/nvdrv.lisp ${h}/service/nvmem.lisp ${h}/service/hid.lisp ${h}/service/hidlay.lisp ${top}/src/lib/hid.lisp ${h}/fs/files.lisp ${h}/fs/path.lisp ${h}/kernel/boot.lisp ${h}/kernel/info.lisp
         ${h}/kernel/vmem.lisp
         ${h}/kernel/codemem.lisp ${h}/kernel/sync.lisp ${h}/kernel/thread.lisp ${top}/src/core/sched/table.lisp
         PARENT_SCOPE)

@@ -12,6 +12,8 @@
 ;;;;                 -> #define HZ_RC_FS_PATH_NOT_FOUND, from the DEFCONSTANT of that name
 ;;;;               HZ_LAYOUT(nv-gbuf);
 ;;;;                 -> #define HZ_NV_GBUF_BYTES and HZ_NV_GBUF_<FIELD>_AT, from the DEFLAYOUT of that name
+;;;;               HZ_PADMAP(nx-pad);
+;;;;                 -> #define HZ_NX_PAD_MAP, from that DEFHID-PAD and *HID-CONTROLS*
 ;;;;               HZ_STRING(bq-interface);
 ;;;;                 -> #define HZ_BQ_INTERFACE "...", from the DEFCLIENT-STRING of that name
 ;;;;   decls     the files that have the commands and the constants (src/os/horizon/service/*.lisp, fs/*.lisp,
@@ -143,9 +145,23 @@
 
 ;;; ---- the constants -----------------------------------------------------------------------------
 
+(defun declared-value (name)
+  "the DEFHIDLAY of NAME, at the start of a line of a declaring file -> its value, NIL none"
+  (let ((open (format nil "(defhidlay ~A " (string-downcase name))))
+    (dolist (path (split (need-setting "decls") ",") nil)
+      (let* ((s (file-string path)) (at (search open s)))
+        (when (and at (or (= at 0) (char= (char s (1- at)) #\Newline)))
+          (multiple-value-bind (cname i) (element s (+ at (length open)))
+            (declare (ignore cname))
+            (return (element s i))))))))
+
 (defun emit-const (name)
   "the DEFCONSTANT of NAME, at the start of a line of a declaring file, as a C macro"
   (let ((open (format nil "(defconstant ~A " (string-downcase name))))
+    (let ((v (declared-value name)))
+      (when v
+        (format t "#define HZ_~A ~Du~%" (c-macro name) v)
+        (return-from emit-const)))
     (dolist (path (split (need-setting "decls") ",") (error "hzgen: no DEFCONSTANT of ~A" name))
       (let* ((s (file-string path)) (at (search open s)))
         (loop while (and at (> at 0) (char/= (char s (1- at)) #\Newline))
@@ -189,6 +205,35 @@
     (when (find-if (lambda (c) (or (char= c #\") (char= c #\\))) string)
       (error "hzgen: the string ~A holds a quote or a backslash" name))
     (format t "#define HZ_~A \"~A\"~%" (c-macro name) string)))
+
+;;; ---- a pad's buttons ----------------------------------------------------------------------------
+
+(defun abstract-controls ()
+  "*HID-CONTROLS* (src/lib/hid.lisp): (name kind reads usage place [role]) each"
+  (let ((open "(defparameter *hid-controls*"))
+    (dolist (path (split (need-setting "decls") ",") (error "hzgen: no *HID-CONTROLS*"))
+      (let* ((s (file-string path)) (at (search open s)))
+        (when at
+          (return (element s (1+ (position #\' s :start at)))))))))
+
+(defun emit-padmap (name)
+  "the buttons of the DEFHID-PAD NAME as HZ_<NAME>_MAP { its bit, the abstract bit }: a control is the abstract button
+of its place (and of its role where a stick shares a place), as HID-SOLVE assigns a pad of the same places"
+  (let ((abstract (abstract-controls)) (out nil))
+    (dolist (c (declared-form (format nil "(defhid-pad ~A" name)))
+      (destructuring-bind (cname kind &rest plist) c
+        (when (string= (symbol-name kind) "BUTTON")
+          (let* ((place (getf plist :place)) (role (getf plist :role))
+                 (a (find-if (lambda (e)
+                               (and (member (symbol-name (second e)) '("BUTTON" "TRIGGER") :test #'string=)
+                                    (equal (fifth e) place)
+                                    (or (not (eq role :press)) (eq (sixth e) :press))))
+                             abstract)))
+            (unless a (error "hzgen: ~A: no abstract button at ~A's place" name cname))
+            (push (format nil "{ ~Du, ~Du }" (getf plist :bit)
+                          (if (integerp (third a)) (third a) (car (third a))))
+                  out)))))
+    (format t "#define HZ_~A_MAP { ~{~A~^, ~} }~%" (c-macro name) (reverse out))))
 
 ;;; ---- the commands ------------------------------------------------------------------------------
 
@@ -327,6 +372,8 @@
   (emit-layout (first a)))
 (dolist (a (asked "HZ_STRING" "callers"))
   (emit-string (first a)))
+(dolist (a (asked "HZ_PADMAP" "callers"))
+  (emit-padmap (first a)))
 (format t "~%#include \"hzipc.h\"~%")
 (dolist (a (asked "HZ_SVC" "callers"))
   (emit-svc (first a)))

@@ -14,6 +14,7 @@
 #define HZ_CONST(name) _Static_assert(1, "asked")
 #define HZ_LAYOUT(name) _Static_assert(1, "asked")
 #define HZ_STRING(name) _Static_assert(1, "asked")
+#define HZ_PADMAP(name) _Static_assert(1, "asked")
 
 /* the field NAME holding V, at its place; the field NAME of the word W */
 #define HZ_PUT(name, v) \

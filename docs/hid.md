@@ -309,6 +309,7 @@ its code is compiled in:
 | `rawinput_xinput_dll` | Windows | the same plus dynamically loaded XInput gamepads (`xinput1_4.dll` → `xinput1_3.dll` → `xinput9_1_0.dll`) with Guide button support (`CTIL_XINPUT_DLL`, below) |
 | `winmm` | Windows, Windows 98 (`win32`) | the win_gdi or win_raw window's keystroke and mouse button messages, and winmm's joysticks in slots 0 and 1: Windows 95's calls (`win32/hidmsg.c`, below) |
 | `lv2_pad` | lv2 (a PS3's GameOS) | the console's pads through the firmware's `cellPad`, player K in slot K, the sticks, L2 and R2 as triggers where the pad has the press mode; the XMB's menu takes them and lets their buttons go (`lv2/padlv2.c`) |
+| `horizon_pad` | horizon (the Switch) | the console's pads from hid's shared memory, player K in slot K, the handheld controls in slot 0, the buttons by their places (`horizon/padhz.c`; not run on a console) |
 | `none` | unix, dos, android, win32 | nothing connected but slot 0, nothing pressed: tests and headless runs; the pad script still drives slot 0 |
 | `sdl` | | an alias: `sdl3` |
 | `android` | | an alias: `ainput` in an app, `evdev` rooted |

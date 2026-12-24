@@ -1495,6 +1495,8 @@ elseif(XSPE_PLATFORM STREQUAL "android")
     set(xspe_input_auto =ainput,evdev,none)
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_input_auto =lv2_pad,none)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_input_auto =horizon_pad,none)
 else()
     set(xspe_input_auto =none)
 endif()
@@ -1527,6 +1529,7 @@ xspe_host_option(XSPE_INPUT_HOST auto
     "android|=ainput,evdev|Android's input: the app's queue, or evdev when rooted"
     "x11|=x11_raw,x11_xinput,x11_core|the X11 window's own connection: x11_raw with the raw window, else XI2 through XCB, else XCB's core events"
     "lv2_pad|lv2|the PS3's pads through the firmware's cellPad (tools/ctil/resolute/lv2/padlv2.c)"
+    "horizon_pad|horizon|the Switch's pads from hid's shared memory (tools/ctil/resolute/horizon/padhz.c)"
     "none|unix,dos,android,win32,lv2,horizon|no device: slot 0 a pad with nothing pressed, the pad script still driving the state")
 foreach(xspe_ih ${XSPE_INPUT_HOST_NAMES})
     string(TOUPPER ${xspe_ih} xspe_ih_u)

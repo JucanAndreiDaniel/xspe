@@ -21,18 +21,18 @@ xspe_hzgen_decls(decls ${TOP})
 list(JOIN decls "," decls)
 list(JOIN inputs "|" inputs)
 run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
-    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c,${rt}/horizon/disphz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
+    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c,${rt}/horizon/disphz.c,${rt}/horizon/placehz.c,${rt}/horizon/padhz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
     -P ${TOP}/tools/isagen/buildgen.cmake)
 
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
 set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_WINDOW_NO_VULKAN
-    -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_FILE_HORIZON_FS -DCTIL_HZ_CODE_MIB=1)
+    -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_HORIZON_PAD -DCTIL_INPUT_EXTERN -DCTIL_FILE_HORIZON_FS -DCTIL_HZ_CODE_MIB=1)
 set(incs -I${rt}/horizon -I${rt}/console -I${rt}/common -I${rt}/unix -I${rt}/screen -I${rt}/window -isystem ${rt}/common/inc)
 
 # NRO, the program with the hzsys.h of the folder GEN; its objects lie there too
 function(program gen nro)
     set(objs)
-    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c ${rt}/horizon/threadhz.c ${rt}/horizon/disphz.c
+    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c ${rt}/horizon/threadhz.c ${rt}/horizon/disphz.c ${rt}/horizon/placehz.c ${rt}/horizon/padhz.c
             ${CMAKE_CURRENT_LIST_DIR}/fstest.c)
         get_filename_component(n ${src} NAME_WE)
         set(f)
@@ -56,6 +56,10 @@ program(${OUT}/gen ${OUT}/root/nx/sdmc/switch/fstest.nro)
 file(WRITE ${OUT}/root/nx/sdmc/switch/fstest.txt "# the test's options\n--first one two\nsecond\n")
 # frames: a folder of its own for the run that dumps what the display shows (the program makes folders in it, once)
 file(COPY ${OUT}/root/ DESTINATION ${OUT}/frames)
+# pads: the program reads its pad, and pads.txt is the kit's script
+file(MAKE_DIRECTORY ${OUT}/pads/nx/sdmc/switch)
+file(COPY ${OUT}/root/nx/sdmc/switch/fstest.nro DESTINATION ${OUT}/pads/nx/sdmc/switch)
+file(WRITE ${OUT}/pads/nx/sdmc/switch/fstest.txt "--pads\n")
 # owner: a second thread runs a recompiled block
 file(MAKE_DIRECTORY ${OUT}/owner/nx/sdmc/switch)
 file(COPY ${OUT}/root/nx/sdmc/switch/fstest.nro DESTINATION ${OUT}/owner/nx/sdmc/switch)

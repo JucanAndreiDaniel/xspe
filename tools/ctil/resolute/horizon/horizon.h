@@ -24,6 +24,12 @@
 /* 0, or the result a program ends with whose loader's CONFIG has a mandatory entry that it does not know */
 uint32_t hz_config_refused(const void *config);
 
+/* placehz.c: a free range of BYTES of addresses that a mapping may go to -> its address, 0 none */
+uint64_t hz_place_find(uint64_t bytes);
+
+/* horizon.c: CLOSE runs before the program returns to its loader, for a file that holds handles */
+void hz_closer(void (*close)(void));
+
 /* disphz.c: a layer of the display, which vi gives. BINDER is its buffer queue's id */
 struct hz_layer {
 	uint32_t root, display_service, relay; /* sessions, 0: not open */

@@ -107,7 +107,8 @@ are host threads needs `--interp` or `--deterministic` here.
 | Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`); one host thread runs blocks. No speed was measured |
 | Host threads | asked for with `XSPE_THREADS_HOST=ON`; off by default. The `n64` kit ran with them on our test ROM; no other machine's did |
 | Display | frames of the program's memory reach the display through `vi:u`, `nvdrv`'s nvmap and the buffer queue (`horizon/disphz.c`, in the test program alone; the nx kit shows its three frames byte for byte). Not on a console: the buffers are pitch linear, the graphic buffer has the fields of `service/layout.lisp`'s declarations alone, and no `am` applet layer is made. No kit presents through it |
-| Pads, sound | not built: `XSPE_WINDOW_HOST`, `XSPE_INPUT_HOST` and `XSPE_AUDIO_HOST` are `none` |
+| Pads | `XSPE_INPUT_HOST=horizon_pad`, the default (`horizon/padhz.c`): hid's shared memory, player K in slot K and the handheld controls in slot 0. No applet resource id is sent, the triggers have no travel, and there is no touch or keyboard |
+| Sound | not built: `XSPE_AUDIO_HOST` is `none`, as is `XSPE_WINDOW_HOST` |
 | Raw GPU | none |
 | Date | not read: no time service is described. A run says so |
 | Applet mode | the memory there is small *(unverified)* |
