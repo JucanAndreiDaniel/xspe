@@ -2379,20 +2379,30 @@ foreach(t IN LISTS xspe_be_tests)
     endforeach()
 endforeach()
 
-# A test that loads a file which the build writes (grv's plans, the texture decoders, the kit's plans) builds its
-# target first, so that it runs in a tree where only ctil is built. xspe_input_<test> holds its files (ctil_golden,
-# xspe_lower_run; a test added by hand sets it too). RESOURCE_LOCK: never two builds of the tree at once.
+# A test that loads a file which the build writes (grv's plans, the texture decoders, the host's and the kit's
+# plans, the Voodoo2's table) builds its target first, so that it runs in a tree where only ctil is built. xspe_input_<test> holds the
+# files of a ctil_golden or xspe_lower_run test. A test added by hand keeps no list, so it builds grv's plans and
+# the texture decoders, which the presenter's lists name (seconds). RESOURCE_LOCK: never two builds of the tree at once.
 get_property(xspe_all_tests DIRECTORY PROPERTY TESTS)
 set(xspe_made_texdec_grvspv_plans ${XSPE_GRVSPV_PLANS})
 set(xspe_made_texdec_spv ${XSPE_TEXDEC_SPV_LISP})
+set(xspe_made_hosthw_plans ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_SHAHW_PLANS} ${XSPE_CRCHW_PLANS}
+    ${XSPE_ADLERHW_PLANS} ${XSPE_DECOMPHW_PLANS} ${XSPE_AESGCM_PLANS})
 set(xspe_made_kit_plans ${kit_bulk_outs})
-foreach(made texdec_grvspv_plans texdec_spv kit_plans)
+set(xspe_made_vdgfx_keys ${vdgfx_keys})
+foreach(made texdec_grvspv_plans texdec_spv hosthw_plans kit_plans vdgfx_keys)
     if(NOT TARGET ${made})
         continue()
     endif()
     set(readers)
     foreach(t IN LISTS xspe_all_tests)
         get_property(in GLOBAL PROPERTY xspe_input_${t})
+        if(NOT in AND made MATCHES "^texdec_")
+            get_property(setup TEST ${t} PROPERTY FIXTURES_SETUP)
+            if(NOT setup)
+                list(APPEND readers ${t})
+            endif()
+        endif()
         foreach(f IN LISTS xspe_made_${made})
             if("${f}" IN_LIST in)
                 list(APPEND readers ${t})

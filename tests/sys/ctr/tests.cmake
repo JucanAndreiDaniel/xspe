@@ -13,7 +13,6 @@ if(XSPE_MACHINE STREQUAL "ctr")
                 "-DINPUT=${ctr_ipc_in};${CMAKE_CURRENT_LIST_DIR}/ipclist.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}
                 -P ${PROJECT_SOURCE_DIR}/tests/os/horizon/ipclist.cmake)
         set_tests_properties(ctr_ipclist PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
-        set_property(GLOBAL PROPERTY xspe_input_ctr_ipclist "${ctr_ipc_in}")
         # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
         xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
         # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
