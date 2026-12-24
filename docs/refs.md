@@ -2586,8 +2586,8 @@ they belong to.
   and its result, ProcessHandle as key 10), "SVC" (SetHeapSize's 2 MiB units,
   what SetProcessMemoryPermission refuses), libnx's jit.c (the order of the
   calls of both JIT ways) and result.h (InvalidCmifOutHeader), and nx-hbloader's
-  main.c (the entries that it gives: OverrideHeap alone is mandatory). Facts
-  only, no code. That applet mode's memory is small is from memory
+  main.c (the entries that it gives: OverrideHeap alone is mandatory; the bss is
+  a part of its heap that it does not zero). Facts only, no code. That applet mode's memory is small is from memory
   *(unverified)*.
   The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"

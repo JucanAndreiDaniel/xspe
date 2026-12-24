@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # build.cmake: fstest.nro, the horizon resolute with fstest.c's main, and the SD card's folder it runs in, below
-# OUT/root (a kit's --fs-root). -DCTIL, -DCC, -DLD, -DOBJCOPY, -DTOP (the source folder), -DOUT.
+# OUT/root (a kit's --fs-root). OUT/strict is such a folder too, with the program as a console starts it: its bss holds
+# what the program before left there, where an emulator's loader gives zeros. -DCTIL, -DCC, -DLD, -DOBJCOPY, -DTOP (the source folder), -DOUT.
 cmake_minimum_required(VERSION 3.28)
 include(${TOP}/tools/horizon/hzgen.cmake)
 function(run)
@@ -39,3 +40,7 @@ endforeach()
 run(${CC} ${ldflags} ${objs} -o ${OUT}/fstest.elf)
 run(${OBJCOPY} -O binary ${OUT}/fstest.elf ${OUT}/root/nx/sdmc/switch/fstest.nro)
 file(WRITE ${OUT}/root/nx/sdmc/switch/fstest.txt "# the test's options\n--first one two\nsecond\n")
+
+file(COPY ${OUT}/root/ DESTINATION ${OUT}/strict)
+run(${CC} -std=c99 -O1 -o ${OUT}/nxpack ${CMAKE_CURRENT_LIST_DIR}/../nxpack.c)
+run(${OUT}/nxpack dirty ${OUT}/root/nx/sdmc/switch/fstest.nro ${OUT}/strict/nx/sdmc/switch/fstest.nro)

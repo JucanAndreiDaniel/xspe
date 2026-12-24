@@ -1,10 +1,11 @@
 /* start.c - where the homebrew loader starts the kit: the NRO's header, the entry, the relocations, the thread's
  * storage, main and the way back. SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The loader maps text, rodata, data and zeroed bss at one address and enters the first word [SWITCHBREW] ("NRO",
+ * The loader maps text, rodata, data and bss at one address and enters the first word [SWITCHBREW] ("NRO",
  * "Homebrew ABI"): x0 the loader's config entries, or 0 for a program started alone; x1 the main thread's handle, or
- * -1 with a config; x30 where the loader goes on. Compiled with -fno-builtin and no stack protector: hz_start runs
- * before the addresses in data are right.
+ * -1 with a config; x30 where the loader goes on. The bss is the loader's heap, with what the program before left
+ * there: the entry zeroes it. Compiled with -fno-builtin and no stack protector: hz_start runs before the addresses in
+ * data are right.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -21,9 +22,17 @@ __asm__(".pushsection .text.nro_start,\"ax\",%progbits\n"
 	"	b hz_entry\n"
 	".popsection\n");
 
-/* the callee's registers and the loader's stack kept for the way back, then the program's own stack */
+/* the bss zeroed (whole pages, nro.ld) before anything is kept there; the callee's registers and the loader's stack
+ * kept for the way back, then the program's own stack */
 __asm__(".pushsection .text.hz_entry,\"ax\",%progbits\n"
 	"hz_entry:\n"
+	"	adrp x9, __bss_start\n"
+	"	add x9, x9, :lo12:__bss_start\n"
+	"	adrp x10, __bss_end\n"
+	"	add x10, x10, :lo12:__bss_end\n"
+	"1:	stp xzr, xzr, [x9], #16\n"
+	"	cmp x9, x10\n"
+	"	b.lo 1b\n"
 	"	adrp x9, hz_back\n"
 	"	add x9, x9, :lo12:hz_back\n"
 	"	stp x19, x20, [x9, #0]\n"

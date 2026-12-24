@@ -11,6 +11,9 @@
  *   nxpack npdm2 OUT.npdm        the same with a Switch 2 ACID: a signature
  *                                and a key of 0x180 bytes each, its magic at
  *                                0x300 ([SCARLETNX] src/nx/loader/ounce.h)
+ *   nxpack dirty IN.nro OUT.nro  the NRO with its bss as bytes of its data, 0xA5
+ *                                each: a loader that zeroes no bss, whose heap
+ *                                holds what the program before left there
  *
  * The ELF's three PT_LOADs are the text, the read-only data and the data
  * (module.ld), from address 0, each on a page boundary. The formats are
@@ -292,8 +295,25 @@ int main(int argc, char **argv)
 		spit(argv[2], npdm, 0xC0 + magic + 0x40);
 		return 0;
 	}
+	if (argc == 4 && !strcmp(argv[1], "dirty")) {
+		size_t n;
+		uint8_t *in = slurp(argv[2], &n), *out;
+		uint32_t bss = n >= 0x80 ? ld32(in + 0x38) : 0;
+		if (!bss || memcmp(in + 0x10, "NRO0", 4) || ld32(in + 0x18) != n || (size_t)ld32(in + 0x30) + ld32(in + 0x34) != n) {
+			fprintf(stderr, "nxpack: %s: no NRO with a bss after its data\n", argv[2]);
+			return 1;
+		}
+		out = malloc(n + bss);
+		memcpy(out, in, n);
+		memset(out + n, 0xA5, bss);
+		st32(out + 0x18, (uint32_t)n + bss);
+		st32(out + 0x34, ld32(in + 0x34) + bss);
+		st32(out + 0x38, 0);
+		spit(argv[3], out, n + bss);
+		return 0;
+	}
 	if (argc != 4 || (strcmp(argv[1], "nro") && strcmp(argv[1], "nso") && strcmp(argv[1], "nso-zbic"))) {
-		fprintf(stderr, "usage: nxpack nro|nso|nso-zbic IN.elf OUT | nxpack npdm|npdm2 OUT\n");
+		fprintf(stderr, "usage: nxpack nro|nso|nso-zbic IN.elf OUT | nxpack npdm|npdm2 OUT | nxpack dirty IN.nro OUT\n");
 		return 1;
 	}
 	read_elf(argv[2], &m);

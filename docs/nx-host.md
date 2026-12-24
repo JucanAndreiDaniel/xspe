@@ -2,6 +2,17 @@
 
 # The Switch as a host
 
+## Index
+
+* [Build](#build)
+* [The calls come from the descriptions](#the-calls-come-from-the-descriptions)
+* [The shared layer of a console](#the-shared-layer-of-a-console)
+* [The recompiler's code](#the-recompilers-code)
+* [What a run does](#what-a-run-does)
+* [What is left](#what-is-left)
+* [Tests](#tests)
+* [Not verified on a console](#not-verified-on-a-console)
+
 A build with `-DXSPE_PLATFORM=horizon` makes a kit that runs on the Switch's Horizon as homebrew: `<kit>.nro`. The
 build uses clang, `ld.lld` and `llvm-objcopy` only. It needs no SDK.
 
@@ -84,6 +95,16 @@ takes the chunk from a thread that runs in it.
 | Raw GPU | none |
 | Date | not read: no time service is described. A run says so |
 | Applet mode | the memory there is small *(unverified)* |
+
+## Tests
+
+`horizon_host_nro` builds the resolute with a main of its own (`tests/os/horizon/hzhost/fstest.c`) to an NRO.
+`kit_nx_horizon_host` runs it in a kit of the `nx` machine. `kit_nx_horizon_host_strict` runs it as a console does,
+where our emulator is kinder: the bss holds what the program before left there. The homebrew loader does not zero it.
+
+The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with GNU cc does not register them, and
+`ctest` does not say so. There, `cmake -P tests/os/horizon/hzhost/build.cmake` makes the NROs (its first lines name the
+`-D` values), and any `nx` kit runs them.
 
 ## Not verified on a console
 
