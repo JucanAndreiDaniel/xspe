@@ -8,6 +8,10 @@
  * -> the exit status */
 int hz_main(const void *config, uint64_t handle, int no_tls);
 
+/* the processor stopped the program: said in the log, then left to the system, which ends the process and reports the
+ * registers. TYPE is the kernel's kind of exception, FRAME what it kept, BASE where the program lies */
+__attribute__((noreturn)) void hz_exception(uint32_t type, const uint8_t *frame, const uint8_t *base);
+
 /* back to the loader with STATUS (only when it gave a return address) */
 __attribute__((noreturn)) void hz_return(int status);
 

@@ -3,7 +3,8 @@
  *
  * The loader maps text, rodata, data and bss at one address and enters the first word [SWITCHBREW] ("NRO",
  * "Homebrew ABI"): x0 the loader's config entries, or 0 for a program started alone; x1 the main thread's handle, or
- * -1 with a config; x30 where the loader goes on. The bss is the loader's heap, with what the program before left
+ * -1 with a config; x30 where the loader goes on. With x0 not 0 and x1 not -1 it is no start: the kernel hands the
+ * program an exception, x0 its kind and x1 its frame. The bss is the loader's heap, with what the program before left
  * there: the entry zeroes it. Compiled with -fno-builtin and no stack protector: hz_start runs before the addresses in
  * data are right.
  */
@@ -14,6 +15,7 @@
 #include "hzstart.h"
 
 #define HZ_STACK_BYTES 0x100000
+#define HZ_EXCEPTION_STACK_BYTES 0x4000
 
 /* the image's first word; the rest of the header is nro.ld's, which knows the sizes */
 __asm__(".pushsection .text.nro_start,\"ax\",%progbits\n"
@@ -22,10 +24,22 @@ __asm__(".pushsection .text.nro_start,\"ax\",%progbits\n"
 	"	b hz_entry\n"
 	".popsection\n");
 
-/* the bss zeroed (whole pages, nro.ld) before anything is kept there; the callee's registers and the loader's stack
+/* an exception to hz_exception, on a stack of its own; else a start: the bss zeroed (whole pages, nro.ld) before anything is kept there; the callee's registers and the loader's stack
  * kept for the way back, then the program's own stack */
 __asm__(".pushsection .text.hz_entry,\"ax\",%progbits\n"
 	"hz_entry:\n"
+	"	cbz x0, 2f\n"
+	"	cmn x1, #1\n"
+	"	b.eq 2f\n"
+	"	adrp x9, hz_exception_stack\n" /* the kernel's sp has some 300 bytes below it */
+	"	add x9, x9, :lo12:hz_exception_stack\n"
+	"	add x9, x9, #0x4, lsl #12\n" /* HZ_EXCEPTION_STACK_BYTES */
+	"	mov sp, x9\n"
+	"	mov x29, #0\n"
+	"	adrp x2, __nro_start\n"
+	"	add x2, x2, :lo12:__nro_start\n"
+	"	bl hz_exception\n"
+	"2:\n"
 	"	adrp x9, __bss_start\n"
 	"	add x9, x9, :lo12:__bss_start\n"
 	"	adrp x10, __bss_end\n"
@@ -70,6 +84,7 @@ __asm__(".pushsection .text.hz_entry,\"ax\",%progbits\n"
 
 __attribute__((used, visibility("hidden"))) uint64_t hz_back[13];
 __attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_stack[HZ_STACK_BYTES];
+__attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_exception_stack[HZ_EXCEPTION_STACK_BYTES];
 
 /* this thread's block: AArch64's variant 1, the thread pointer 16 bytes before the first variable */
 static _Alignas(64) uint8_t tls_block[0x4000];

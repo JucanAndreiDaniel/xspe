@@ -18,6 +18,7 @@
 
 HZ_SVC(SetHeapSize);
 HZ_SVC(ExitProcess);
+HZ_SVC(ReturnFromException);
 HZ_SVC(SleepThread);
 HZ_SVC(ConnectToNamedPort);
 HZ_SVC(OutputDebugString);
@@ -65,6 +66,10 @@ HZ_CONST(hbl-key-applet-type);
 HZ_CONST(hbl-key-process-handle);
 HZ_CONST(path-max);
 HZ_CONST(+heap-unit+);
+HZ_CONST(rc-not-handled);
+HZ_CONST(exc-frame-lr);
+HZ_CONST(exc-frame-pc);
+HZ_CONST(exc-frame-far);
 
 uint8_t *CTIL_N(mem);
 uint8_t *hz_code_source;
@@ -191,9 +196,10 @@ void hz_say_result(const char *what, uint32_t rc)
 	con_putc('\n');
 }
 
+static int dying;
+
 static __attribute__((noreturn)) void hz_fatal(const char *what, const char *where)
 {
-	static int dying;
 	if (dying++)
 		hz_end(70);
 	CTIL_N(host_console_error)(1);
@@ -211,6 +217,36 @@ static __attribute__((noreturn)) void log_end_and_go(int status)
 	code_back(); /* before the log's end, which can say what fails */
 	log_end(status);
 	hz_end(status);
+}
+
+static uint64_t frame_word(const uint8_t *frame, uint32_t at)
+{
+	uint64_t v;
+	memcpy(&v, frame + at, sizeof v);
+	return v;
+}
+
+/* (the kernel takes a fault in here for the process's end) */
+void hz_exception(uint32_t type, const uint8_t *frame, const uint8_t *base)
+{
+	if (!dying++) {
+		CTIL_N(host_console_error)(1);
+		CTIL_N(host_fresh_line)();
+		text_puts(CTIL_NAME ": the processor stopped the program: exception ");
+		put_num(type, 16, 4);
+		text_puts(" at ");
+		put_num(frame_word(frame, HZ_EXC_FRAME_PC), 16, 10);
+		text_puts(", called from ");
+		put_num(frame_word(frame, HZ_EXC_FRAME_LR), 16, 10);
+		text_puts(", address ");
+		put_num(frame_word(frame, HZ_EXC_FRAME_FAR), 16, 10);
+		text_puts("; the program lies at ");
+		put_num((uintptr_t)base, 16, 10);
+		con_putc('\n');
+		log_end(70);
+	}
+	for (;;)
+		hz_svc_ReturnFromException(HZ_RC_NOT_HANDLED);
 }
 
 static int64_t hz_fs_result(uint32_t rc, const char *what, int32_t quiet)

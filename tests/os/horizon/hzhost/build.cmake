@@ -71,7 +71,7 @@ run(${CC} -std=c99 -O1 -o ${OUT}/nxpack ${CMAKE_CURRENT_LIST_DIR}/../nxpack.c)
 run(${OUT}/nxpack dirty ${OUT}/genstrict/fstest.nro ${OUT}/strict/nx/sdmc/switch/fstest.nro)
 
 # the same program that stops itself with files open
-foreach(way trap)
+foreach(way trap exception)
     file(COPY ${OUT}/strict/ DESTINATION ${OUT}/${way})
     file(WRITE ${OUT}/${way}/nx/sdmc/switch/fstest.txt "stop-${way}\n")
 endforeach()

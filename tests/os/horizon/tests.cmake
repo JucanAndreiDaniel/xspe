@@ -67,15 +67,17 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
     set_tests_properties(horizon_host_nro PROPERTIES FIXTURES_SETUP horizon_host TIMEOUT 300)
     if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "nx" AND XSPE_SERVICES AND NOT XSPE_BOOT_DIRECT)
         # strict: the same program with a bss that the loader did not zero, and with the registers cleared that a
-        # console clears in an SVC (hzhost/build.cmake). trap: it stops itself with files open, which a
+        # console clears in an SVC (hzhost/build.cmake). trap, exception: it stops itself with files open, which a
         # console's loader would keep; the kernel says so
-        foreach(d root strict trap)
+        foreach(d root strict trap exception)
             string(REPLACE "_root" "" t kit_nx_horizon_host_${d})
             add_test(NAME ${t} COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
                 --fs-root ${hz_host}/${d} ${hz_host}/${d}/nx/sdmc/switch/fstest.nro)
             set(hz_says "3 words of options from /switch/fstest.txt.*fstest: all checks passed.*exit status 7")
             if(d STREQUAL "trap")
                 set(hz_says "trap:.*stopped as asked at fstest.c.*exit status 70.*nx: the process exited")
+            elseif(d STREQUAL "exception")
+                set(hz_says "the processor stopped the program: exception 0101 at .*exit status 70.*nx: unhandled exception at pc ")
             endif()
             set_tests_properties(${t} PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
                 PASS_REGULAR_EXPRESSION "${hz_says}" FAIL_REGULAR_EXPRESSION "returned to its loader with [0-9]+ handles")

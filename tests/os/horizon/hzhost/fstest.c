@@ -1,6 +1,6 @@
 /* fstest.c - the horizon resolute's calls under a main of the test's own: the options, the guest's files with a save
  * made anew over the old one, renames, listings and host files, and the recompiler's code memory with blocks of the
- * test's own. With the option stop-trap it opens files and stops there. SPDX-License-Identifier: GPL-3.0-or-later
+ * test's own. With the option stop-trap or stop-exception it opens files and stops there. SPDX-License-Identifier: GPL-3.0-or-later
  *
  * A check that fails traps with its line.
  */
@@ -120,11 +120,14 @@ void CTIL_N(main)(void)
 	uint32_t n, m;
 
 	/* the ways out of a program that something stops: with files open, one of them for writing */
-	if (CTIL_N(host_arg)(0, BACK, 32) == 9 && back_is(BACK, "stop-trap")) {
+	if (CTIL_N(host_arg)(0, BACK, 32) > 5 && back_is(BACK, "stop-")) {
+		int trap = back_is(BACK, "stop-trap");
 		CHECK(CTIL_N(setting_put)("FS_ROOT", "--fs-root", "/new/saves") == 0);
 		h = CTIL_N(host_fs_open)(NAME, put(NAME, "/left"), CON_O_WRONLY | CON_O_CREATE | CON_O_EMPTY);
 		CHECK(h >= 0 && CTIL_N(host_file_open)(NAME, put(NAME, "fstest.txt")) >= 0);
-		CTIL_N(trap)("stopped as asked", "fstest.c");
+		if (trap)
+			CTIL_N(trap)("stopped as asked", "fstest.c");
+		__asm__ __volatile__("udf #0");
 	}
 
 	/* the options' file: --first with its value, and second */

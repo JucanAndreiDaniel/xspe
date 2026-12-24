@@ -8420,7 +8420,11 @@ code is never translated or copied. Cite the file and the commit.
   tools/isagen/svcgen.lisp. Also source/arch/arm64/svc/kern_svc_handlers_asm.s
   (SvcHandler64: X8 to X17 are zero after every SVC of a 64-bit program, and
   V0 to V7 and V16 to V31 when the thread was switched during it; X18 and V8 to
-  V15 are kept): tools/horizon/hzgen.lisp.
+  V15 are kept): tools/horizon/hzgen.lisp. And source/arch/arm64/
+  kern_exception_handlers.cpp with libvapours' svc_types_common.hpp
+  (ExceptionInfo's fields, the handler's X0 and X1, its SP in the process's
+  local region, and that the result NotHandled ends the process):
+  src/os/horizon/kernel/thread.lisp, tools/ctil/resolute/horizon/start.c.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch
   bootloader, and its BDK, https://github.com/CTCaer/hekate, GPL-2.0-only,

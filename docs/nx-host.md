@@ -85,6 +85,8 @@ takes the chunk from a thread that runs in it.
 - The guest's files are below `fs/` there, or `--fs-root`.
 - The program returns to the loader when the loader gave a return address. Else it calls `svcExitProcess`. The
   loader's process goes on, so each way back closes the files and the services first, a trap's too.
+- An exception of the processor (a wrong instruction, a wrong address) comes in at the NRO's first word. The log says
+  its kind, its address and where the program lies. Then the system ends the process and reports the registers.
 - The kit opens no applet service: it does not answer the system's request to close, and no pad can stop it. Start the
   menu over an application, not from the album, for the memory. Close a program that does not end from the system.
 
@@ -109,7 +111,8 @@ where our emulator is kinder:
 - Each SVC clears `x8` to `x17`, `v0` to `v7` and `v16` to `v31`. The console's kernel clears the vector registers when
   it switched the thread during the SVC, which a request to a service does.
 
-`kit_nx_horizon_host_trap` stops the program with files open, one of them to write. The `nx` machine gives an NRO a return address as a loader does, and says how many handles stay open there.
+`kit_nx_horizon_host_trap` and `kit_nx_horizon_host_exception` stop the program with files open, one of them to
+write. The `nx` machine gives an NRO a return address as a loader does, and says how many handles stay open there.
 
 The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with GNU cc does not register them, and
 `ctest` does not say so. There, `cmake -P tests/os/horizon/hzhost/build.cmake` makes the NROs (its first lines name the

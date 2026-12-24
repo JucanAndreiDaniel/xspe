@@ -55,6 +55,7 @@
 (defconstant rc-not-found #xF201)              ; 121
 (defconstant rc-busy #xF401)                   ; 122
 (defconstant rc-session-closed #xF601)         ; 123
+(defconstant rc-not-handled #xF801)            ; 124: a program's answer to an exception that it leaves to the kernel
 (defconstant rc-invalid-state #xFA01)          ; 125
 (defconstant rc-thread-limit-reached #x10801)  ; 132 (LimitReached)
 (defconstant rc-message-too-large #x20801)     ; 260
@@ -855,6 +856,17 @@
   (declare (type (unsigned-byte 64) a size) (ignorable a size))
   nil)
 
+;; what the kernel keeps of a 64-bit program at an exception, by offset (the frame, x1 of its handler): x0 to x8 from
+;; 0 on, then these, 32 bits each from pstate to esr [AMS]. A kit on Horizon reads them (tools/ctil/resolute/horizon)
+(defconstant exc-frame-lr #x48)
+(defconstant exc-frame-sp #x50)
+(defconstant exc-frame-pc #x58)
+(defconstant exc-frame-pstate #x60)
+(defconstant exc-frame-afsr0 #x64)
+(defconstant exc-frame-afsr1 #x68)
+(defconstant exc-frame-esr #x6C)
+(defconstant exc-frame-far #x70)
+
 ;; UNVERIFIED: Horizon userland exception delivery on guest stack + ReturnFromException restore
 ;; (verified against [SWITCHBREW] "SVC" ("Exception handling"), libnx __libnx_exception_entry, and Horizon
 ;; ExceptionType; +exc-illegal+ -> #x101, +exc-breakpoint+ (BRK) -> #x105 ExceptionInstruction instead of
@@ -885,14 +897,14 @@
               (let ((pc (a64-pc cpu)))
                 (declare (type (unsigned-byte 64) pc))
                 (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
-                (ww64 (+ ctx #x48) (aref (a64-x cpu) 30))
-                (ww64 (+ ctx #x50) orig-sp)
-                (ww64 (+ ctx #x58) pc)
-                (ww32 (+ ctx #x60) (ash (a64-nzcv cpu) 28))
-                (ww32 (+ ctx #x64) 0)
-                (ww32 (+ ctx #x68) 0)
-                (ww32 (+ ctx #x6C) 0)
-                (ww64 (+ ctx #x70) pc)
+                (ww64 (+ ctx exc-frame-lr) (aref (a64-x cpu) 30))
+                (ww64 (+ ctx exc-frame-sp) orig-sp)
+                (ww64 (+ ctx exc-frame-pc) pc)
+                (ww32 (+ ctx exc-frame-pstate) (ash (a64-nzcv cpu) 28))
+                (ww32 (+ ctx exc-frame-afsr0) 0)
+                (ww32 (+ ctx exc-frame-afsr1) 0)
+                (ww32 (+ ctx exc-frame-esr) 0)
+                (ww64 (+ ctx exc-frame-far) pc)
                 (setf (aref *k-in-exc* slot) 1
                       (aref *k-exc-ctx* slot) ctx
                       (aref (a64-x cpu) 0) exc-type
@@ -1395,18 +1407,18 @@
       (let ((ctx (aref *k-exc-ctx* *thr-current*)))
         (declare (type (unsigned-byte 64) ctx))
         (dotimes (i 9) (setf (aref (a64-x cpu) i) (wr64 (+ ctx (* 8 i)))))
-        (setf (aref (a64-x cpu) 30) (wr64 (+ ctx #x48))
-              (aref (a64-x cpu) 31) (wr64 (+ ctx #x50))
-              (a64-pc cpu) (wr64 (+ ctx #x58))
-              (a64-npc cpu) (wr64 (+ ctx #x58))
-              (a64-nzcv cpu) (bit-field (wr32 (+ ctx #x60)) 28 4)
+        (setf (aref (a64-x cpu) 30) (wr64 (+ ctx exc-frame-lr))
+              (aref (a64-x cpu) 31) (wr64 (+ ctx exc-frame-sp))
+              (a64-pc cpu) (wr64 (+ ctx exc-frame-pc))
+              (a64-npc cpu) (wr64 (+ ctx exc-frame-pc))
+              (a64-nzcv cpu) (bit-field (wr32 (+ ctx exc-frame-pstate)) 28 4)
               (aref *k-in-exc* *thr-current*) 0
               (aref *k-exc-ctx* *thr-current*) 0))
       (progn
         (when (= (aref *k-in-exc* *thr-current*) 1)
           (let* ((ctx (aref *k-exc-ctx* *thr-current*))
-                 (fpc (wr64 (+ ctx #x58)))
-                 (flr (wr64 (+ ctx #x48)))
+                 (fpc (wr64 (+ ctx exc-frame-pc)))
+                 (flr (wr64 (+ ctx exc-frame-lr)))
                  (fx0 (wr64 ctx)))
             (declare (type (unsigned-byte 64) ctx fpc flr fx0))
             (host-write-string "nx: unhandled exception at pc ") (host-write-hex fpc 10) (say-module-at fpc)
