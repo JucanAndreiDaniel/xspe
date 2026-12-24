@@ -290,9 +290,8 @@
     (setf (aref (rx-r cpu) rd) (ldb (byte 32 0) prod)
           (aref (rx-r cpu) (logand (+ rd 1) 15)) (ldb (byte 32 32) prod))))
 
-(defun rx-do-div (cpu rd divisor)
+(defrxsem rx-do-div ((rd (unsigned-byte 4)) (divisor (unsigned-byte 32)))
   "signed 32-bit division R[rd] / DIVISOR; sets O=1 on /0 or MIN_INT/-1"
-  (declare (type rx cpu) (type u8 rd) (type u32 divisor))
   (let ((num (sext 32 (aref (rx-r cpu) rd)))
         (den (sext 32 divisor)))
     (declare (type s64 num den))
@@ -303,9 +302,8 @@
           (rx-set-flag cpu +psw-o+ 0))))
   0)
 
-(defun rx-do-divu (cpu rd divisor)
+(defrxsem rx-do-divu ((rd (unsigned-byte 4)) (divisor (unsigned-byte 32)))
   "unsigned 32-bit division R[rd] / DIVISOR; sets O=1 on /0"
-  (declare (type rx cpu) (type u8 rd) (type u32 divisor))
   (if (= divisor 0)
       (rx-set-flag cpu +psw-o+ 1)
       (progn
@@ -331,8 +329,7 @@
 
 ;;; ---- Shifts and Rotates ----
 
-(defun rx-do-shll (cpu rd val cnt)
-  (declare (type rx cpu) (type u8 rd cnt) (type u32 val))
+(defrxsem rx-do-shll ((rd (unsigned-byte 4)) (val (unsigned-byte 32)) (cnt (unsigned-byte 5)))
   (let ((n (logand cnt 31)))
     (declare (type u8 n))
     (if (= n 0)
@@ -349,8 +346,7 @@
           (rx-set-czso cpu res c o))))
   0)
 
-(defun rx-do-shlr (cpu rd val cnt)
-  (declare (type rx cpu) (type u8 rd cnt) (type u32 val))
+(defrxsem rx-do-shlr ((rd (unsigned-byte 4)) (val (unsigned-byte 32)) (cnt (unsigned-byte 5)))
   (let ((n (logand cnt 31)))
     (declare (type u8 n))
     (if (= n 0)
@@ -364,8 +360,7 @@
           (rx-set-czso cpu res c 0))))
   0)
 
-(defun rx-do-shar (cpu rd val cnt)
-  (declare (type rx cpu) (type u8 rd cnt) (type u32 val))
+(defrxsem rx-do-shar ((rd (unsigned-byte 4)) (val (unsigned-byte 32)) (cnt (unsigned-byte 5)))
   (let ((n (logand cnt 31)))
     (declare (type u8 n))
     (if (= n 0)
