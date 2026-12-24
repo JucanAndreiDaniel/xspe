@@ -7,8 +7,8 @@
 HZ_SVC(SendSyncRequest);
 HZ_SVC(CloseHandle);
 
-/* a result of the kit's own for a reply that is none: module 345 (libnx's), description 2 [SWITCHBREW] */
-#define HZ_RC_BAD_REPLY 0x559u
+/* a result of the kit's own for a reply that is none: libnx's module and its InvalidCmifOutHeader [SWITCHBREW] */
+#define HZ_RC_BAD_REPLY HZ_RC(345, 47)
 
 /* the message M sent on SESSION -> the server's result, with the reply's parts in R */
 static inline uint32_t hz_send(uint32_t session, uint32_t *m, struct hz_reply *r)

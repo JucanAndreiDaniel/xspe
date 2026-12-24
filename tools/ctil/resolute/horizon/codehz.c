@@ -117,12 +117,16 @@ static uint32_t chunk_unmap(uint32_t c)
 }
 
 /* a program that returns to its loader leaves no view behind: the loader needs its heap back */
-void hz_code_end(void)
+uint32_t hz_code_end(void)
 {
-	uint32_t c;
+	uint32_t c, rc = 0;
 	for (c = 0; c < CHUNKS; c++)
-		if (mapped[c])
-			chunk_unmap(c);
+		if (mapped[c]) {
+			uint32_t r = chunk_unmap(c);
+			if (r)
+				rc = r;
+		}
+	return rc;
 }
 
 /* the cache line's bytes of data and of instructions (CTR_EL0) */

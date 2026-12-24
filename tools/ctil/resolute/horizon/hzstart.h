@@ -19,8 +19,8 @@ __attribute__((noreturn)) void hz_return(int status);
 extern uint8_t *hz_code_source;     /* HZ_CODE_HEAP bytes of the heap, behind guest memory's window */
 extern uint32_t hz_process_handle;  /* the loader's handle to this process, 0: none */
 void hz_say_result(const char *what, uint32_t rc);
-/* codehz.c's, in a build that recompiles: its views unmapped */
-void hz_code_end(void);
+/* codehz.c's, in a build that recompiles: its views unmapped -> 0, or the last result of one that stays */
+uint32_t hz_code_end(void);
 
 /* the registers kept at the entry: hz_back[11] is the loader's return address, 0 for none */
 extern uint64_t hz_back[13];

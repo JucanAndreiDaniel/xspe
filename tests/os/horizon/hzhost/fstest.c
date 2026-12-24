@@ -95,6 +95,20 @@ static void code(void)
 	CHECK(a == 0 && CTIL_N(host_code_run)(a, NULL) == 15 && s() == 3);
 }
 
+/* a loader's config: an entry with a key that nobody knows is passed over, but when it is marked mandatory the program
+ * ends with module 346 and 100 + the key; a key that the program knows may be marked so */
+static void config(void)
+{
+	struct entry {
+		uint32_t key, flags;
+		uint64_t value[2];
+	} e[3] = { { 5, 1, { 0, 0 } }, { 77, 0, { 0, 0 } }, { 0, 0, { 0, 0 } } };
+	CHECK(hz_config_refused(NULL) == 0);
+	CHECK(hz_config_refused(e) == 0);
+	e[1].flags = 1;
+	CHECK(hz_config_refused(e) == (346u | (100u + 77u) << 9));
+}
+
 /* addresses kept in data: the program moved itself there (start.c) */
 static uint32_t (*volatile stored)(uint32_t) = block;
 static const char *volatile words[2] = { "one", "two" };
@@ -167,6 +181,7 @@ void CTIL_N(main)(void)
 	}
 
 	CHECK(stored == block && !strcmp(words[1], "two"));
+	config();
 	code();
 
 	n = put(DATA, "fstest: all checks passed\n");

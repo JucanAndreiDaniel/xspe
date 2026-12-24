@@ -44,8 +44,13 @@
 (defparameter *horizon-ran* 0)
 
 (defconstant +hbl-config-base+ #x05FF0000)
-;; the loader's config entries (the homebrew loader's ABI [SWITCHBREW]): key u32, flags u32, two u64 values
+;; the loader's config entries (the homebrew loader's ABI [SWITCHBREW]): key u32, flags u32, two u64 values. A program
+;; that does not know the key of an entry with the flag hbl-flag-mandatory ends with the result of the module
+;; hbl-rc-module and the description hbl-rc-key-base + the key
 (defconstant hbl-entry-size #x18)
+(defconstant hbl-flag-mandatory 1)
+(defconstant hbl-rc-module 346)
+(defconstant hbl-rc-key-base 100)
 (defconstant hbl-key-end 0)
 (defconstant hbl-key-main-thread 1)
 (defconstant hbl-key-override-heap 3)

@@ -21,6 +21,9 @@
 #define HZ_GET(name, w) \
 	(((uint32_t)(w) >> HZ_WIRE_##name##_AT) & (uint32_t)((1ull << HZ_WIRE_##name##_BITS) - 1))
 
+/* the result of MODULE with DESCRIPTION, as Horizon packs one */
+#define HZ_RC(module, description) ((uint32_t)(module) | (uint32_t)(description) << 9)
+
 /* the thread's message buffer: the start of its local storage region, cleared */
 static inline uint32_t *hz_message(void)
 {

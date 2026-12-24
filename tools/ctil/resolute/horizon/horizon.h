@@ -21,6 +21,9 @@
 
 #include "../window/window.h"
 
+/* 0, or the result a program ends with whose loader's CONFIG has a mandatory entry that it does not know */
+uint32_t hz_config_refused(const void *config);
+
 /* the kit's machine, which hz_main (horizon.c) runs */
 void CTIL_N(main)(void);
 

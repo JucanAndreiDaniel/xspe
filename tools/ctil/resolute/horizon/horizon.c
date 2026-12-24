@@ -53,9 +53,15 @@ HZ_CONST(fs-open-append);
 HZ_CONST(fs-list-directories);
 HZ_CONST(fs-list-files);
 HZ_CONST(hbl-entry-size);
+HZ_CONST(hbl-flag-mandatory);
+HZ_CONST(hbl-rc-module);
+HZ_CONST(hbl-rc-key-base);
 HZ_CONST(hbl-key-end);
+HZ_CONST(hbl-key-main-thread);
 HZ_CONST(hbl-key-override-heap);
 HZ_CONST(hbl-key-argv);
+HZ_CONST(hbl-key-syscall-hint);
+HZ_CONST(hbl-key-applet-type);
 HZ_CONST(hbl-key-process-handle);
 
 #define FSP_PATH_BYTES 0x301
@@ -88,13 +94,21 @@ static uint64_t hz_usec(void)
 
 /* ---- the end ---- */
 
+/* the code's views given back to the heap. A loader cannot go on with a heap that is still lent: then the process ends */
+static void code_back(void)
+{
+#ifdef CTIL_HZ_CODE_MIB
+	uint32_t rc = has_return ? hz_code_end() : 0;
+	if (rc) {
+		has_return = 0;
+		hz_say_result("the heap under the code does not come back, so the process ends and not only the program", rc);
+	}
+#endif
+}
+
 static __attribute__((noreturn)) void hz_end(int status)
 {
-	static int ending;
-#ifdef CTIL_HZ_CODE_MIB
-	if (!ending++)
-		hz_code_end();
-#endif
+	code_back();
 	if (has_return)
 		hz_return(status);
 	for (;;)
@@ -170,6 +184,7 @@ static __attribute__((noreturn)) void hz_fatal(const char *what, const char *whe
 
 static __attribute__((noreturn)) void log_end_and_go(int status)
 {
+	code_back(); /* before the log's end, which can say what fails */
 	log_end(status);
 	hz_end(status);
 }
@@ -485,6 +500,32 @@ static int config_entry(const void *config, uint32_t key, uint64_t value[2])
 	}
 }
 
+uint32_t hz_config_refused(const void *config)
+{
+	const uint8_t *e;
+	if (!config)
+		return 0;
+	for (e = config;; e += HZ_HBL_ENTRY_SIZE) {
+		uint32_t key, flags;
+		memcpy(&key, e, 4);
+		memcpy(&flags, e + 4, 4);
+		switch (key) {
+		case HZ_HBL_KEY_END:
+			return 0;
+		case HZ_HBL_KEY_MAIN_THREAD:
+		case HZ_HBL_KEY_OVERRIDE_HEAP:
+		case HZ_HBL_KEY_ARGV:
+		case HZ_HBL_KEY_SYSCALL_HINT:
+		case HZ_HBL_KEY_APPLET_TYPE:
+		case HZ_HBL_KEY_PROCESS_HANDLE:
+			break;
+		default:
+			if (flags & HZ_HBL_FLAG_MANDATORY)
+				return HZ_RC(HZ_HBL_RC_MODULE, HZ_HBL_RC_KEY_BASE + key);
+		}
+	}
+}
+
 /* ---- memory: the guest's window is the heap ---- */
 
 #define HEAP_UNIT 0x200000ull /* svcSetHeapSize takes whole 2 MiB [SWITCHBREW] */
@@ -584,6 +625,8 @@ int hz_main(const void *config, uint64_t handle, int no_tls)
 {
 	void (**f)(void);
 	uint64_t v[2], freq;
+	uint32_t refused;
+	size_t argv_n = 0;
 	char *rest = NULL, *word;
 	(void)handle;
 	has_return = config && hz_back[11];
@@ -591,8 +634,9 @@ int hz_main(const void *config, uint64_t handle, int no_tls)
 	tick_hz = freq;
 	usec_start = hz_usec();
 	if (config_entry(config, HZ_HBL_KEY_ARGV, v) && v[1]) {
-		size_t n = strlen((const char *)(uintptr_t)v[1]);
-		memcpy(argv_text, (const char *)(uintptr_t)v[1], n < ARGS_TEXT - 1 ? n : ARGS_TEXT - 1);
+		argv_n = strlen((const char *)(uintptr_t)v[1]);
+		/* (one that does not fit is refused below, once the log is open in the folder that its first word names) */
+		memcpy(argv_text, (const char *)(uintptr_t)v[1], argv_n < ARGS_TEXT ? argv_n : ARGS_TEXT - 1);
 		rest = argv_text;
 		word = argv_word(&rest);
 		if (word)
@@ -608,6 +652,15 @@ int hz_main(const void *config, uint64_t handle, int no_tls)
 	text_puts(CTIL_NAME ": the program's folder is ");
 	text_puts(self_dir);
 	con_putc('\n');
+	refused = hz_config_refused(config);
+	if (refused) {
+		text_puts(CTIL_NAME ": the loader's config has an entry that a program must know, and this one does not: key ");
+		put_num((refused >> 9) - HZ_HBL_RC_KEY_BASE, 10, 1);
+		con_putc('\n');
+		log_end_and_go((int)refused);
+	}
+	if (argv_n >= ARGS_TEXT)
+		hz_fatal("the loader's command line has 4096 bytes or more, and 4095 fit", "hz_main");
 	if (sd_fs)
 		args_file();
 	while (rest && (word = argv_word(&rest)))
@@ -618,6 +671,5 @@ int hz_main(const void *config, uint64_t handle, int no_tls)
 	CTIL_N(main)();
 	con_flush();
 	fs_close_all();
-	log_end(exit_status);
-	hz_end(exit_status);
+	log_end_and_go(exit_status);
 }
