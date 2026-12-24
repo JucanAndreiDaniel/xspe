@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Apple II soft-switches (C000h-C0FFh), Language Card, and 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.apple2)
 
@@ -61,52 +60,17 @@
      0)
     (t #xFF)))
 
-(defun apple2-read8 (a)
-  (declare (type u16 a))
-  (cond
-    ((< a #xC000) (mem-read 8 (+ +ram+ a)))
-    ((< a #xC100) (a2-softswitch (logand a #xFF) 0))
-    ((< a #xD000) #xFF)
-    ((and (= *lc-read-ram* 0) (> *rom-size* 0))
-     (mem-read 8 (+ +rom+ (mod (- a #xD000) *rom-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
-
-(defun apple2-write8 (a v)
-  (declare (type u16 a) (type u8 v))
-  (cond
-    ((< a #xC000) (mem-write 8 (+ +ram+ a) v))
-    ((< a #xC100) (a2-softswitch (logand a #xFF) 1))
-    ((and (>= a #xD000) (= *lc-write-ram* 1))
-     (mem-write 8 (+ +ram+ a) v))
-    (t nil))
-  nil)
-
-(defun apple2-peek8 (a)
-  "side-effect-free read for 6502 decoder look-ahead and --peek"
-  (declare (type u16 a))
-  (cond
-    ((< a #xC000) (mem-read 8 (+ +ram+ a)))
-    ((< a #xD000) (if (= a #xC000) *kbd-latch* #xFF))
-    ((and (= *lc-read-ram* 0) (> *rom-size* 0))
-     (mem-read 8 (+ +rom+ (mod (- a #xD000) *rom-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
-
 (declaim (notinline apple2-tick-cycle))
 (defun apple2-tick-cycle () nil)
+;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
-;;; ---- 6502 bus callbacks (redefining src/isa/m6502/bus.lisp) ----------------------------------
-
-(defun isa.m6502::m6502-bus-read8 (a)
-  (declare (type u32 a))
-  (apple2-tick-cycle)
-  (apple2-read8 (logand a #xFFFF)))
-
-(defun isa.m6502::m6502-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (apple2-tick-cycle)
-  (apple2-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.m6502::m6502-bus-peek8 (a)
-  (declare (type u32 a))
-  (apple2-peek8 (logand a #xFFFF)))
+(defbusmap apple2 (:bits 16 :sizes (8) :open #xFF :peek ((8 apple2-peek8) (8 isa.m6502::m6502-bus-peek8))
+                   :for ((isa.m6502::m6502-bus :before (apple2-tick-cycle))))
+  (ram   #x0000 #xC000 :ram +ram+)
+  ;; C000h apart: the keyboard latch is read without effect, so a peek may
+  (kbd   #xC000 1      :value *kbd-latch* :write :ignored)
+  (io    #xC000 #x100  :read (a2-softswitch off 0) :write (a2-softswitch off 1))
+  ;; the Language Card: what a read and what a write reach are two switches
+  (rom   #xD000 #x3000 :rom +rom+ :wraps *rom-size* :when (and (= *lc-read-ram* 0) (> *rom-size* 0)))
+  (lc-wr #xD000 #x3000 :ram (+ +ram+ #xD000) :access :wo :when (= *lc-write-ram* 1))
+  (lc-rd #xD000 #x3000 :ram (+ +ram+ #xD000) :access :ro))
