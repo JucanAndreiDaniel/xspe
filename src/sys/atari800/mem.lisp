@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Atari 800 memory map: GTIA, POKEY, MC6821 PIA, ANTIC, RAM/Cart/OS & 6502 bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.atari800)
 
@@ -52,74 +51,27 @@
     (t nil))
   nil)
 
-(defun a8-read8 (a)
-  (declare (type u16 a))
-  (cond
-    ((and (>= a #x8000) (< a #xC000) (> *cart-size* 0))
-     (let ((cbase (- #xC000 *cart-size*)))
-       (declare (type u32 cbase))
-       (if (>= a cbase)
-           (mem-read 8 (+ +cart-rom+ (- a cbase)))
-           (mem-read 8 (+ +ram+ a)))))
-    ((< a #xC000) (mem-read 8 (+ +ram+ a)))
-    ((and (>= a #xD000) (< a #xD100)) (gtia-read (logand a #x1F)))
-    ((and (>= a #xD200) (< a #xD300)) (pokey-read (logand a #x0F)))
-    ((and (>= a #xD300) (< a #xD400))
-     ;; Atari 800 PIA maps D300=PA(0), D301=PB(2), D302=CRA(1), D303=CRB(3)
-     (let* ((rs (logior (ash (logand a 1) 1) (ash (logand a 2) -1)))
-            (v (pia-read *pia* rs)))
-       (declare (type u8 rs v))
-       (a8-update-irq)
-       v))
-    ((and (>= a #xD400) (< a #xD500)) (antic-read (logand a #x0F)))
-    ((and (>= a #xD800) (> *os-size* 0))
-     (mem-read 8 (+ +os-rom+ (mod (- a #xD800) *os-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
-
-(defun a8-write8 (a v)
-  (declare (type u16 a) (type u8 v))
-  (cond
-    ((and (>= a #x8000) (< a #xC000) (> *cart-size* 0) (>= a (- #xC000 *cart-size*)))
-     nil) ; cartridge ROM is read-only
-    ((< a #xC000) (mem-write 8 (+ +ram+ a) v))
-    ((and (>= a #xD000) (< a #xD100)) (gtia-write (logand a #x1F) v))
-    ((and (>= a #xD200) (< a #xD300))
-     (pokey-write (logand a #x0F) v)
-     (a8-update-irq))
-    ((and (>= a #xD300) (< a #xD400))
-     (let ((rs (logior (ash (logand a 1) 1) (ash (logand a 2) -1))))
-       (declare (type u8 rs))
-       (pia-write *pia* rs v)
-       (a8-update-irq)))
-    ((and (>= a #xD400) (< a #xD500)) (antic-write (logand a #x0F) v))
-    ((and (>= a #xD800) (= *os-size* 0)) (mem-write 8 (+ +ram+ a) v))
-    (t nil))
-  nil)
-
-(defun a8-peek8 (a)
-  (declare (type u16 a))
-  (cond
-    ((and (>= a #x8000) (< a #xC000) (> *cart-size* 0) (>= a (- #xC000 *cart-size*)))
-     (mem-read 8 (+ +cart-rom+ (- a (- #xC000 *cart-size*)))))
-    ((and (>= a #xD000) (< a #xD800)) #xFF)
-    ((and (>= a #xD800) (> *os-size* 0))
-     (mem-read 8 (+ +os-rom+ (mod (- a #xD800) *os-size*))))
-    (t (mem-read 8 (+ +ram+ a)))))
+;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
 (declaim (notinline a8-tick-cycle))
 (defun a8-tick-cycle () nil)
 
-(defun isa.m6502::m6502-bus-read8 (a)
-  (declare (type u32 a))
-  (a8-tick-cycle)
-  (a8-read8 (logand a #xFFFF)))
-
-(defun isa.m6502::m6502-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (a8-tick-cycle)
-  (a8-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.m6502::m6502-bus-peek8 (a)
-  (declare (type u32 a))
-  (a8-peek8 (logand a #xFFFF)))
+(defbusmap a8 (:bits 16 :sizes (8) :open #xFF :peek ((8 a8-peek8) (8 isa.m6502::m6502-bus-peek8))
+               :for ((isa.m6502::m6502-bus :before (a8-tick-cycle))))
+  ;; a cartridge ends at C000h, whatever its size (the loader takes 16 KiB at most): the RAM stops where it begins
+  (under-cart #x8000 #x4000 :ram (+ +ram+ #x8000) :limit (- #x4000 *cart-size*) :when (> *cart-size* 0))
+  (cart       #x8000 #x4000 :rom (- (+ +cart-rom+ *cart-size*) #x4000) :when (> *cart-size* 0))
+  (cart-wr    #x8000 #x4000 :write :ignored :when (> *cart-size* 0))
+  (ram        #x0000 #xC000 :ram +ram+)
+  (gtia       #xD000 #x100  :mirror #x20 :read (gtia-read off) :write (gtia-write off v))
+  (pokey      #xD200 #x100  :mirror #x10 :read (pokey-read off) :write (pokey-write off v) :after-write (a8-update-irq))
+  ;; D300h PA, D301h PB, D302h CRA, D303h CRB: the PIA's register select takes the two address bits crossed
+  (pia        #xD300 #x100  :read (pia-read *pia* (logior (ash (logand a 1) 1) (ash (logand a 2) -1)))
+                            :write (pia-write *pia* (logior (ash (logand a 1) 1) (ash (logand a 2) -1)) v)
+                            :after (a8-update-irq))
+  (antic      #xD400 #x100  :mirror #x10 :read (antic-read off) :write (antic-write off v))
+  ;; the rest of D000h-D7FFh reads the RAM below, which a peek does not see (FFh)
+  (d-gaps     #xD000 #x800  :read (mem-read 8 (+ +ram+ a)))
+  (os         #xD800 #x2800 :rom +os-rom+ :wraps *os-size* :when (> *os-size* 0))
+  (under-os   #xD800 #x2800 :ram (+ +ram+ #xD800) :access :wo :when (= *os-size* 0))
+  (high       #xC000 #x4000 :ram (+ +ram+ #xC000) :access :ro))
