@@ -189,6 +189,7 @@ typedef struct {
 	int min_args;     /* required args (nreq) */
 	int nopt;         /* number of &optional args */
 	int ret_kind;     /* VK_INT, VK_F32, VK_F64 */
+	unsigned taken;   /* the kinds that callers were compiled with, a bit each (take_ret_kind) */
 	size_t word_idx;  /* start word index in code[] */
 	int compiled;
 	/* Non-capturing local helper (flet/labels/lambda) overrides */
@@ -302,6 +303,8 @@ typedef struct {
 	/* functions */
 	cbc_fn *fns;
 	int nfns, cap_fns;
+	const int *seed;  /* each function's return kind as the round before compiled it (lower_program_cbc) */
+	int nseed;
 
 	/* globals */
 	cbc_global *globs;
@@ -1472,6 +1475,13 @@ static void parse_lambda_list_counts(L params, int *out_nreq, int *out_nopt, L f
 	*out_nopt = nopt;
 }
 
+/* the return kind that a call of FI is compiled with: the callee's, or a guess while it is not compiled */
+static int take_ret_kind(cbc_mod *m, int fi)
+{
+	m->fns[fi].taken |= 1u << m->fns[fi].ret_kind;
+	return m->fns[fi].ret_kind;
+}
+
 static int find_or_add_fn(cbc_mod *m, L sym, const char *cname, int is_entry)
 {
 	int i;
@@ -1504,7 +1514,7 @@ static int find_or_add_fn(cbc_mod *m, L sym, const char *cname, int is_entry)
 	m->fns[i].nargs = nreq + nopt;
 	m->fns[i].min_args = nreq;
 	m->fns[i].nopt = nopt;
-	m->fns[i].ret_kind = infer_fn_ret_kind(m, sym, fn);
+	m->fns[i].ret_kind = i < m->nseed ? m->seed[i] : infer_fn_ret_kind(m, sym, fn);
 	return i;
 }
 
@@ -1550,7 +1560,7 @@ static int add_local_fn(cbc_mod *m, L sym, L params, L raw_body, L fenv, L pkg,
 	decls = augment_decls_with_opt_defaults(m, params, decls);
 	for (p = body; CONSP(p); p = CDR(p))
 		last = CAR(p);
-	m->fns[i].ret_kind = infer_expr_kind_static(m, last, decls, 0);
+	m->fns[i].ret_kind = i < m->nseed ? m->seed[i] : infer_expr_kind_static(m, last, decls, 0);
 	return i;
 }
 
@@ -4436,7 +4446,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			int fi = lf->fn_idx;
 			emit_call_common(fc, 0, fi, fc->m->fns[fi].min_args, fc->m->fns[fi].nargs,
 					 fc->m->fns[fi].nopt > 0, CDR(form), dst, depth, form);
-			return fc->m->fns[fi].ret_kind;
+			return take_ret_kind(fc->m, fi);
 		}
 	}
 
@@ -5747,7 +5757,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 					int fi = lf->fn_idx;
 					emit_call_common(fc, 0, fi, fc->m->fns[fi].min_args, fc->m->fns[fi].nargs,
 							 fc->m->fns[fi].nopt > 0, CDR(args), dst, depth, form);
-					return fc->m->fns[fi].ret_kind;
+					return take_ret_kind(fc->m, fi);
 				}
 				{
 					L hentry = lookup_defhost(fnref);
@@ -5762,7 +5772,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 					int fi = find_or_add_fn(fc->m, fnref, NULL, 0);
 					emit_call_common(fc, 0, fi, fc->m->fns[fi].min_args, fc->m->fns[fi].nargs,
 							 fc->m->fns[fi].nopt > 0, CDR(args), dst, depth, form);
-					return fc->m->fns[fi].ret_kind;
+					return take_ret_kind(fc->m, fi);
 				}
 			}
 		}
@@ -5812,7 +5822,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		int fi = find_or_add_fn(fc->m, op, NULL, 0);
 		emit_call_common(fc, 0, fi, fc->m->fns[fi].min_args, fc->m->fns[fi].nargs,
 				 fc->m->fns[fi].nopt > 0, args, dst, depth, form);
-		return fc->m->fns[fi].ret_kind;
+		return take_ret_kind(fc->m, fi);
 	}
 
 	ctil_error(form, "cbc: unsupported form or undefined function %s", SYM_NAME(op));
@@ -6036,12 +6046,46 @@ static L cbc_program_entries(void)
 	return SYM_VALUE(var);
 }
 
+static void cbc_mod_free(cbc_mod *m)
+{
+	int fi;
+	size_t i;
+	for (fi = 0; fi < m->nfns; fi++) {
+		free(m->fns[fi].cname);
+		free(m->fns[fi].init_local_fns);
+	}
+	free(m->fns);
+	free(m->globs);
+	for (fi = 0; fi < m->nstructs; fi++)
+		free(m->structs[fi].fields);
+	free(m->structs);
+	free(m->tls_data);
+	for (fi = 0; fi < m->nhosts; fi++) {
+		free(m->hosts[fi].cname);
+		free(m->hosts[fi].sig);
+	}
+	free(m->hosts);
+	free(m->crelocs);
+	free(m->drelocs);
+	free(m->frelocs);
+	free(m->dfrelocs);
+	free(m->dprelocs);
+	for (i = 0; i < m->nsyms; i++) {
+		free(m->syms[i].name);
+		free(m->syms[i].sig);
+	}
+	free(m->syms);
+	free(m->code);
+	free(m->data);
+}
+
 void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 {
 	cbc_mod m;
 	L entries, e;
-	int main_idx = -1;
-	int has_stub = 0;
+	int main_idx, has_stub;
+	int *seed = NULL;
+	int nseed = 0, round;
 	int fi;
 	size_t i;
 	uint64_t data_base, host_table_addr = 0;
@@ -6052,36 +6096,61 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 	uint64_t img_base = native_mode ? 0x10000000ULL : CBC_BASE;
 
 	(void)resolutes;
-	memset(&m, 0, sizeof m);
-	m.native_mode = native_mode;
+	/* A caller compiled before its callee (a later function, or one of a cycle) guesses the callee's
+	 * return kind: compile the module again, seeded with what each one ended with, until every call was
+	 * compiled with it */
+	for (round = 0;; round++) {
+		int wrong = 0;
+		memset(&m, 0, sizeof m);
+		m.native_mode = native_mode;
+		m.seed = seed;
+		m.nseed = nseed;
+		main_idx = -1;
+		has_stub = 0;
 
-	entries = cbc_program_entries();
+		entries = cbc_program_entries();
 
-	/* Collect all entry points */
-	for (e = entries; CONSP(e); e = CDR(e)) {
-		L pair = CAR(e);
-		L sym = car(pair);
-		L cname_obj = cdr(pair);
-		const char *cname = STRP(cname_obj) ? STR_P(cname_obj) : SYM_NAME(sym);
-		int idx = find_or_add_fn(&m, sym, cname, 1);
-		if (strcmp(cname, "main") == 0)
-			main_idx = idx;
+		/* Collect all entry points */
+		for (e = entries; CONSP(e); e = CDR(e)) {
+			L pair = CAR(e);
+			L sym = car(pair);
+			L cname_obj = cdr(pair);
+			const char *cname = STRP(cname_obj) ? STR_P(cname_obj) : SYM_NAME(sym);
+			int idx = find_or_add_fn(&m, sym, cname, 1);
+			if (strcmp(cname, "main") == 0)
+				main_idx = idx;
+		}
+		if (main_idx < 0 && m.nfns > 0)
+			main_idx = 0;
+
+		/* Emit _start stub (call main; halt) if main accepts 0 args */
+		if (main_idx >= 0 && m.fns[main_idx].min_args == 0) {
+			has_stub = 1;
+			if (m.fns[main_idx].nopt > 0)
+				emit_const64(&m, REG_ARGC, 0);
+			emit_call_fn(&m, main_idx);
+			emit_word(&m, enc_none(OP_HALT));
+		}
+
+		/* Compile all reachable functions */
+		for (fi = 0; fi < m.nfns; fi++)
+			compile_function(&m, fi);
+
+		for (fi = 0; fi < m.nfns; fi++)
+			if (m.fns[fi].taken & ~(1u << m.fns[fi].ret_kind))
+				wrong = fi + 1;
+		if (!wrong)
+			break;
+		if (round == 32)
+			ctil_error(m.fns[wrong - 1].fn, "cbc: the return kind of %s does not settle",
+				   SYMBOLP(m.fns[wrong - 1].sym) ? SYM_NAME(m.fns[wrong - 1].sym) : "lambda");
+		seed = xrealloc(seed, (size_t)m.nfns * sizeof *seed);
+		nseed = m.nfns;
+		for (fi = 0; fi < m.nfns; fi++)
+			seed[fi] = m.fns[fi].ret_kind;
+		cbc_mod_free(&m);
 	}
-	if (main_idx < 0 && m.nfns > 0)
-		main_idx = 0;
-
-	/* Emit _start stub (call main; halt) if main accepts 0 args */
-	if (main_idx >= 0 && m.fns[main_idx].min_args == 0) {
-		has_stub = 1;
-		if (m.fns[main_idx].nopt > 0)
-			emit_const64(&m, REG_ARGC, 0);
-		emit_call_fn(&m, main_idx);
-		emit_word(&m, enc_none(OP_HALT));
-	}
-
-	/* Compile all reachable functions */
-	for (fi = 0; fi < m.nfns; fi++)
-		compile_function(&m, fi);
+	free(seed);
 
 	/* Compute data_base (page-aligned in native_mode, contiguous otherwise) */
 	if (native_mode) {
@@ -6239,32 +6308,5 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 		}
 	}
 
-	/* Cleanup */
-	for (fi = 0; fi < m.nfns; fi++) {
-		free(m.fns[fi].cname);
-		free(m.fns[fi].init_local_fns);
-	}
-	free(m.fns);
-	free(m.globs);
-	for (fi = 0; fi < m.nstructs; fi++)
-		free(m.structs[fi].fields);
-	free(m.structs);
-	free(m.tls_data);
-	for (fi = 0; fi < m.nhosts; fi++) {
-		free(m.hosts[fi].cname);
-		free(m.hosts[fi].sig);
-	}
-	free(m.hosts);
-	free(m.crelocs);
-	free(m.drelocs);
-	free(m.frelocs);
-	free(m.dfrelocs);
-	free(m.dprelocs);
-	for (i = 0; i < m.nsyms; i++) {
-		free(m.syms[i].name);
-		free(m.syms[i].sig);
-	}
-	free(m.syms);
-	free(m.code);
-	free(m.data);
+	cbc_mod_free(&m);
 }

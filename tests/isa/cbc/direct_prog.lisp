@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Exercises arithmetic, bitwise ops, conditionals, loops (dotimes, loop,
-;;;; block/return-from), recursion, global scalars, global 1D arrays, and
-;;;; local 1D arrays. Expected return value from main: 595.
+;;;; block/return-from), recursion, global scalars, global 1D arrays,
+;;;; local 1D arrays, and float returns through calls. Expected return value
+;;;; from main: 670.
 
 (defpackage :cbc.direct.test
   (:use :cl :core))
@@ -67,10 +68,25 @@
 (defun cond-test-all ()
   (+ (classify -3) (classify 0) (classify 5) (classify 20)))
 
+;; float returns through calls of functions compiled after their callers, one
+;; of them a cycle: each caller was compiled with an integer return guessed
+(defun half-of (n)
+  (half-through n))
+
+(defun half-through (n)
+  (if (= n 0)
+      0.5
+      (half-of (- n 1))))
+
+(defun float-rets ()
+  (+ (truncate (* (half-of 3) 100.0))
+     (truncate (+ (half-through 0) 24.75))))
+
 (define-entry main "main" ()
   (+ (fib 10)
      (sum-loop 10)
      (early-exit 5)
      (arith-bits)
      (array-and-globals)
-     (cond-test-all)))
+     (cond-test-all)
+     (float-rets)))

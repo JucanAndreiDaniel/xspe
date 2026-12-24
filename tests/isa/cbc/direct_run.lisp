@@ -7,7 +7,7 @@
 (defconstant +direct-head+ 112)
 (defconstant +direct-stack+ #x3FF00000)
 (defconstant +direct-stop+ #x8000)
-(defconstant +direct-expected+ 595)
+(defconstant +direct-expected+ 670)
 
 (defun read-le64 (s)
   (let ((v 0))
