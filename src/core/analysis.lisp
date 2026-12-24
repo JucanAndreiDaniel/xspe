@@ -291,6 +291,40 @@
                        (t (cons (car y) (mapcar (lambda (z) (walk z facts)) (cdr y)))))))
         (walk x nil))))
 
+  (defun mask-and-not (x)
+    "X with each (logandc2 Y C), C a constant, inside a (wrap W ...) as the mask (logand Y M), M the bits below
+     W that C leaves: the form a cover may find tiles for where the and-not has none. The low W bits pass
+     through the bitwise operations and an IF's arms"
+    (let ((memos (make-hash-table)))
+      (labels ((under (x w) ; the width W of the wrap around X, or NIL; a memo for each, as the answer depends on both
+                 (if (atom x) x
+                     (dag-rewrite
+                      (lambda (y walk)
+                        (cond ((and (eq (car y) 'wrap) (integerp (second y)) (= (length y) 3)
+                                    (not (eql (second y) w)))
+                                (let ((z (under (third y) (second y))))
+                                  (values (if (eq z (third y)) y (list 'wrap (second y) z)) t)))
+                              ((consp (car y)) ; a LET's bindings, a COND's clause: the head is a part as well
+                               (let ((parts (mapcar (lambda (z) (under z nil)) y)))
+                                 (values (if (every #'eq parts y) y parts) t)))
+                              ((or (null w) (member (car y) '(logior logand logxor))
+                                   (and (eq (car y) 'wrap) (eql (second y) w)))
+                               (values nil nil))
+                              ((and (eq (car y) 'logandc2) (= (length y) 3) (integerp (third y)))
+                               (values (list 'logand (funcall walk (second y))
+                                             (logand (lognot (third y)) (1- (ash 1 w)))) t))
+                              ((and (eq (car y) 'if) (= (length y) 4))
+                               (let ((c (under (second y) nil))
+                                     (a (funcall walk (third y)))
+                                     (b (funcall walk (fourth y))))
+                                 (values (if (and (eq c (second y)) (eq a (third y)) (eq b (fourth y)))
+                                             y (list 'if c a b)) t)))
+                              (t (values (under y nil) t))))
+                      x
+                      (or (gethash w memos)
+                          (setf (gethash w memos) (make-hash-table :test 'eq)))))))
+        (under x nil))))
+
   (defun decide-comparison-from-bounds (op l1 h1 l2 h2)
     "Decide comparison OP (< <= > >= = /=) between possibly one-sided bounds [L1, H1] and [L2, H2]; returns t, nil, or :unknown."
     (case op
