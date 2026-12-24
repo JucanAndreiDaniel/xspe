@@ -30,7 +30,8 @@
 ;;;; memory. One that reads a code, another register or the state's record is none.
 ;;;;
 ;;;; A slip in the declaration would lose tiles or change their prices in silence, so FIXED-HOST-FAULTS says it:
-;;;; an unknown key, and a line that no tile has a use for, as one with a wrong name.
+;;;; an unknown key, a :cost left out, two registers under one kind, and a line that no tile has a use for, as one
+;;;; with a wrong name.
 
 (in-package :isel)
 
@@ -56,6 +57,9 @@
      (loop for (k) on spec by #'cddr
            unless (member k +fixed-host-keys+)
              collect (format nil "no key ~S; the keys: ~{~S~^ ~}" k +fixed-host-keys+))
+     (loop for k in '(:registers :cost) unless (getf spec k) collect (format nil "no ~S" k))
+     (loop for ((kind . place) . more) on (getf spec :registers)
+           when (assoc kind more) collect (format nil ":registers ~S: that kind stands for ~S too" (cons kind place) (cdr (assoc kind more))))
      (when isa
        (flet ((fields (i) (mapcar #'first (insn-fields i))))
          (append

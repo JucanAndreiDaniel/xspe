@@ -3,6 +3,9 @@ ceva: 11 tiles
 c16: 15 tiles
 :costs for :cost: no tiles
   no key :COSTS; the keys: :ISA :REGISTERS :COST :WIDTH :ASSUME :HOLDS :FUNCTIONS :BESIDE :REWRITES :MEMORY :BEFORE
+  no :COST
+no :cost: no tiles
+  no :COST
 :hold for :holds: no tiles
   no key :HOLD; the keys: :ISA :REGISTERS :COST :WIDTH :ASSUME :HOLDS :FUNCTIONS :BESIDE :REWRITES :MEMORY :BEFORE
 another flag in :holds: 5 tiles
@@ -31,4 +34,6 @@ another register: no tiles
   :beside (ISA.AGC:AGC-MCT): no tile has a use for it
   :beside (ISA.AGC:AGC-EXT): no tile has a use for it
   :rewrites (ISA.AGC:AGC-WRITE ISA.AGC:AGC-READ 16 19): no tile has a use for it
+a kind for two registers: no tiles
+  :registers (:A ISA.AGC::A): that kind stands for (ISA.AGC::L) too
 [exit 0]
