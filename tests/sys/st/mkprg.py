@@ -7,6 +7,33 @@ import sys
 out_path = sys.argv[1]
 os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
+# "sound": the image of st_tone and st_statesnd (tests/run/tone.cmake, statesnd.cmake). Tone A of the YM2149 plays
+# 441 Hz, TP = 284 at 2005312 Hz, its registers written by longs; its volume register is copied to 800h at each frame,
+# and after thirty frames the volume goes to 0
+sound = bytes([
+    0x46, 0xFC, 0x27, 0x00,                          # move.w #$2700,sr
+    0x41, 0xF8, 0x88, 0x00,                          # lea $FFFF8800.w,a0
+    0x43, 0xFA, 0x00, 0x38,                          # lea vblank(pc),a1
+    0x21, 0xC9, 0x00, 0x70,                          # move.l a1,$70.w
+    0x20, 0xBC, 0x00, 0x00, 0x1C, 0x00,              # move.l #$00001C00,(a0): register 0 = 1Ch
+    0x20, 0xBC, 0x01, 0x00, 0x01, 0x00,              # register 1 = 1: TP = 11Ch
+    0x20, 0xBC, 0x07, 0x00, 0x3E, 0x00,              # register 7 = 3Eh: tone A alone
+    0x20, 0xBC, 0x08, 0x00, 0x0F, 0x00,              # register 8 = 15, A's volume
+    0x7E, 0x1E,                                      # moveq #30,d7
+    0x4E, 0x72, 0x23, 0x00,                          # frame: stop #$2300
+    0x10, 0xBC, 0x00, 0x08,                          # move.b #8,(a0)
+    0x11, 0xD0, 0x08, 0x00,                          # move.b (a0),$800.w
+    0x53, 0x07,                                      # subq.b #1,d7
+    0x66, 0xF0,                                      # bne frame
+    0x20, 0xBC, 0x08, 0x00, 0x00, 0x00,              # register 8 = 0
+    0x60, 0xE8,                                      # bra frame
+    0x4E, 0x73,                                      # vblank: rte
+])
+if sys.argv[2:] == ["sound"]:
+    with open(out_path, "wb") as f:                  # the header, the text, and no relocation
+        f.write(bytes([0x60, 0x1A, 0, 0, 0, len(sound)]) + bytes(22) + sound + bytes(4))
+    sys.exit()
+
 prg = bytes([
     # GEMDOS header (28 bytes): magic $601A, tsize=$B4, dsize=8, bsize=0, ssize=0, absflag=0
     0x60, 0x1A, 0x00, 0x00, 0x00, 0xB4, 0x00, 0x00, 0x00, 0x08,
