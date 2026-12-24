@@ -14,5 +14,5 @@
   :seen "Amberlith intmath on Adreno 610, 2026-11-11 (bans.h line 86)")
 
 (defdeparture isa.spirv "OpSRem" (a b)
-  :driver "nvidia" :versions ">= 621.1.0" :off t
-  :seen "xspe #769, RTX 4090 driver 621.01 (bans.h)")
+  :driver "nvidia" :versions ">= 620.85.2" :off t
+  :seen "xspe #769, RTX 4090 driver 621.01, RTX 3060 Ti driver 620.85.02 (bans.h)")

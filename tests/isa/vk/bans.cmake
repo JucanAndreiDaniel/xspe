@@ -40,6 +40,7 @@ function(check_holding label drv ver sys expected)
 endfunction()
 
 check_holding("nvidia 621.01 windows" nvidia 621.01 windows "vkCmdClearAttachments:warn OpSRem:off")
+check_holding("nvidia 620.85.02 linux" nvidia 620.85.02 linux "vkCmdClearAttachments:warn OpSRem:off")
 check_holding("nvidia 580.105 freebsd" nvidia 580.105 freebsd "vkCmdClearAttachments:warn")
 check_holding("turnip 26.2.99 android" turnip 26.2.99 android
     "OpConvertSToF:off OpConvertUToF:off Fma:warn OpImageSampleExplicitLod:warn VK_EXT_custom_border_color:warn")

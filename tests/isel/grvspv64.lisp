@@ -118,9 +118,10 @@
   (when (boundp '*grvspv-dir*)
     (gst-write-words (format nil "~A/int64_raw_srem.spv" (symbol-value '*grvspv-dir*)) *gs-words* n)))
 
-;; Data-driven bans.h selection from runtime %GPU-SLOTS (zero hardcoded device IDs)
-(when (and (fboundp '%gpu-slots)
-           (some (lambda (s) (and (not (getf s :shadowed)) (getf s :ban-srem))) (%gpu-slots)))
+;; the driver's bans: bans.h's (grvspv.cmake's LIMITS), or %GPU-SLOTS' where there are slots
+(when (or (core:driver-banned :spirv "OpSRem")
+          (and (fboundp '%gpu-slots)
+               (some (lambda (s) (and (not (getf s :shadowed)) (getf s :ban-srem))) (%gpu-slots))))
   (setq *gs-ban-srem* 1))
 
 (setq *gst-cases* "")

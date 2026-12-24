@@ -204,6 +204,8 @@
           (when (boundp '*grvspv-dir*) (gst-write-case name n))))))
 
 (defparameter *gst-cases* "" "gpurun.c's lines of cases")
+;; a driver that gets OpSRem wrong (bans.h; grvspv.cmake's LIMITS)
+(when (core:driver-banned :spirv "OpSRem") (setq *gs-ban-srem* 1))
 
 (gst-case "int" 0 0)
 (gst-case "gamma" 1 0)

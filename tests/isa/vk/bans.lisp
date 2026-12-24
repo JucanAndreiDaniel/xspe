@@ -179,7 +179,7 @@
                "turnip should drop OpConvertUToF")
         (check (find "OpSRem" tt :key (lambda (x) (getf x :op)) :test #'equal)
                "turnip should keep OpSRem"))
-      ;; NVIDIA >= 621.1.0 drops OpSRem; NVIDIA 620.0.0 keeps OpSRem
+      ;; NVIDIA >= 620.85.2 drops OpSRem; NVIDIA 620.0.0 keeps OpSRem
       (let ((nt-new (apply-departures-to-tiles 'isa.spirv sample-tiles :driver "nvidia" :version "621.47.00"))
             (nt-old (apply-departures-to-tiles 'isa.spirv sample-tiles :driver "nvidia" :version "620.0.0")))
         (check (= (length nt-new) 3) "nvidia 621.47.00 should drop OpSRem, got ~D" (length nt-new))

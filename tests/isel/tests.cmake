@@ -392,7 +392,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
             ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
             -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvspv_in_exact}" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspvgpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
+            -DLIMITS=${XSPE_VK_LIMITS_LISP} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspvgpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
     set_tests_properties(isel_grvspv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 xspe_lower_test(grvspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
@@ -414,7 +414,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
             -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvspv64_in};${CMAKE_CURRENT_LIST_DIR}/grvspv64.lisp"
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspv64gpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
+            -DLIMITS=${XSPE_VK_LIMITS_LISP} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspv64gpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
     set_tests_properties(isel_grvspv64_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 # Generalized flat-array cover-search batch UNIFY (src/core/grvcover.lisp): spirv-val + CPU/grvrun/GPU parity

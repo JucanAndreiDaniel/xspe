@@ -3,9 +3,10 @@
 # file PLANS (cmake/grvspv.lisp's, one of INPUT), its listing and PLANS' header (the kinds of no plan) compared with
 # the golden file EXPECTED, every module validated by spirv-val (Vulkan 1.2: float controls), then, with -DRUNNER
 # (and CC, VKINC, VKLIB), gpurun.c runs each module on the Vulkan device against grvrun.lisp's reference, bit for
-# bit. Prints "SKIP: ..." without a device.
+# bit. Prints "SKIP: ..." without a device. LIMITS, the build's vklimits.lisp, has the bans of that device's driver:
+# the modules keep off what it gets wrong, as a kit's do.
 # cmake -DCTIL=... -DVAL=<spirv-val> -DPLANS=file "-DINPUT=files" -DOUT=dir [-DEXPECTED=... [-DACCEPT=ON]]
-#       [-DRUNNER=gpurun.c -DCC=... -DVKINC=... -DVKLIB=... [-DICD=<Vulkan driver's json>]
+#       [-DRUNNER=gpurun.c -DCC=... -DVKINC=... -DVKLIB=... [-DLIMITS=<vklimits.lisp>] [-DICD=<Vulkan driver's json>]
 #        [-DDIFFER=<regex of the cases that must differ> [-DANY=<of those that may>]]] -P grvspv.cmake
 cmake_minimum_required(VERSION 3.28)
 # ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
@@ -17,6 +18,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../goldcmp.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 file(WRITE ${OUT}/dir.lisp "(defvar isel::*grvspv-dir* \"${OUT}\")\n")
+if(LIMITS)
+    file(STRINGS ${LIMITS} bans REGEX "^\\(driver-ban ")
+    list(JOIN bans "\n" bans)
+    file(APPEND ${OUT}/dir.lisp "(in-package :core)\n${bans}\n")
+endif()
 list(POP_BACK INPUT test)
 execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${INPUT} ${OUT}/dir.lisp ${test}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
