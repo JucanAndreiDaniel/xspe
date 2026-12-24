@@ -24,7 +24,7 @@ A changed file the configure step reads (CMakeLists.txt, a .cmake file, cpmfile.
 or layout alone reaches nothing; any other reaches the tests that are new, or whose command line, build inputs
 or configure-written files differ from a tree configured from the merge base (suite-set.py's comparison). That
 tree is made by this script in DIR/affected-base (a detached worktree and a configure-only build, with DIR's
-cache keys) and kept for the next run; --base-build names one instead. When DIR's XSPE_MACHINE has no
+cache keys but those the change declares anew) and kept for the next run; --base-build names one instead. When DIR's XSPE_MACHINE has no
 src/sys/<machine>/machine.cmake at the merge base, that configure is skipped and every test of DIR is new. A changed file no test reads and the
 configure step does not read is said, with the tests that run its folder's targets in another configuration
 (a generator's regen tests under XSPE_REGEN=ON).
@@ -189,15 +189,22 @@ def code_of(text):
     return [t for _, t in cmake_tokens(text)]
 
 
-def cache_keys_declared(text):
-    """the cache variables TEXT declares (option(K ...), set(K ... CACHE ...))"""
-    keys = set()
-    for name, _, args, _ in cmake_commands(text):
-        if name == 'option' and args:
-            keys.add(unquote(args[0]))
-        elif name == 'set' and 'CACHE' in args[1:]:
-            keys.add(unquote(args[0]))
+def cache_declarations(text):
+    """the cache variables TEXT declares (option(K ...), set(K ... CACHE ...)): K -> its declarations' arguments and
+    conditions, in order"""
+    keys = {}
+    for name, _, args, conds in cmake_commands(text):
+        if (name == 'option' and args) or (name == 'set' and 'CACHE' in args[1:]):
+            keys.setdefault(unquote(args[0]), []).append((args[1:], conds))
     return keys
+
+
+def cache_keys_changed(old, new):
+    """the cache variables whose default may differ between two texts of a file: those declared in another way, and
+    those whose default names a variable (its value can change where the declaration does not)"""
+    a, b = cache_declarations(old), cache_declarations(new)
+    return {k for k in a.keys() | b.keys()
+            if a.get(k) != b.get(k) or any('$' in t for args, _ in b[k] for t in args)}
 
 
 # --- the trees
@@ -806,7 +813,9 @@ class Range:
 
 def base_keys(head, declared):
     """-D arguments for a base tree from HEAD's cache: the user's keys and the build's, paths moved to the base's
-    trees later; the keys DECLARED in a changed configure file stay out (the base takes its own default)"""
+    trees later; the keys DECLARED anew by a changed configure file (cache_keys_changed) stay out (the base takes its
+    own default). One that the change leaves alone goes along: a tree of another machine than the default's is
+    compared with a base of that machine"""
     keys, left = {}, []
     for k, (typ, val) in sorted(head.cache.items()):
         if typ in ('INTERNAL', 'STATIC'):
@@ -1439,7 +1448,7 @@ def answer(a):
                 continue
             cfg_changed.append(path)
             if cmake_lang:
-                declared |= cache_keys_declared(old) | cache_keys_declared(new)
+                declared |= cache_keys_changed(old, new)
         elif st == 'M' and path.endswith('.lisp') and path not in head.ctil_inputs:
             old, new = rng.text(rng.base, path), rng.text(rng.b, path)
             changed_syms = lisp_changed_defs(old, new)

@@ -139,9 +139,13 @@ if at.code_of('set(a  1)\n# new\n') != at.code_of('set(a 1)'):
 if at.ctest_regex(['a.b', 'c+d']) != r'^(a\.b|c\+d)$':
     bad += 1
     print('FAIL ctest_regex: %s' % at.ctest_regex(['a.b', 'c+d']))
-if at.cache_keys_declared('option(K "k" ON)\nset(L 1 CACHE STRING "l")\nset(M 2)\n') != {'K', 'L'}:
-    bad += 1
-    print('FAIL cache_keys_declared')
+decl = 'option(K "k" ON)\nset(L 1 CACHE STRING "l")\nset(M 2)\nset(N ${M} CACHE STRING "n")\n'
+for new, want in ((decl + 'set(O 3)\n', {'N'}), (decl.replace('ON', 'OFF'), {'K', 'N'}),
+                  (decl.replace('set(L 1', 'set(L 2'), {'L', 'N'}), (decl.replace('option(K "k" ON)\n', ''), {'K', 'N'}),
+                  (decl + 'option(P "p" ON)\n', {'N', 'P'}), ('if(M)\n' + decl + 'endif()\n', {'K', 'L', 'N'})):
+    if at.cache_keys_changed(decl, new) != want:
+        bad += 1
+        print('FAIL cache_keys_changed: %s, want %s' % (sorted(at.cache_keys_changed(decl, new)), sorted(want)))
 # a test with no command in one tree (in neither ctest's list nor CTestTestfile.cmake): nothing to compare, so no
 # "command line changed"; one with a command in both is compared
 class FakeReads:
@@ -336,6 +340,15 @@ with tempfile.TemporaryDirectory() as tmp:
     case('new machine with kept affected-base', tool('--build', build_flash, 'HEAD~1..HEAD'),
          has=['reached: 8 of 8 tests; 0 reach none of the changed files',
               'base tree not configured: XSPE_MACHINE=flash has no src/sys/flash/machine.cmake'])
+    # a change in the file that declares XSPE_MACHINE, its declaration left alone: the base tree is of the tree's machine
+    # too, not of the default one, where t_flash is not and would count as new
+    commit(repo, 'flash test', src__sys__flash__machine_dot_cmake='add_test(NAME t_flash COMMAND ${CMAKE_COMMAND} -E true)\n')
+    commit(repo, 'beside the machine', CMakeLists_dot_txt=lists_mach.replace('enable_testing()', 'enable_testing()\nset(BESIDE 1)'))
+    configure(repo, build_flash)
+    case("base of the tree's machine", tool('--build', build_flash, 'HEAD~1..HEAD'),
+         has=["-R '^(t_py|t_x)$'", 'configure: CMakeLists.txt changed; base tree configured'],
+         hasnot=['t_flash:', 'XSPE_MACHINE is'])
+    sh('git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(build_flash, 'affected-base', 'src'))
     sh('git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(build, 'affected-base', 'src'))
 
     # --targets flag: maps affected tests to their minimal CMake build targets, and Windows-style path parity
