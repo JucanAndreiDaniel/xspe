@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The PS1 BIOS's Kanji font (src/sys/ps1/bios/kanji.lisp: B(51h) Krom2RawAdd's glyphs in the ROM): no BIOS image's,
+# The PS1 BIOS's Kanji font (src/os/ps1/bios/kanji.lisp: B(51h) Krom2RawAdd's glyphs in the ROM): no BIOS image's,
 # but the open one OpenBIOS carries (docs/refs.md [OPENBIOSFONT]), its two files pinned in cpmfile.json
 # (openbios-font1, openbios-font2) and fetched at configure time into the package cache (cmake/cpmfile.cmake).
 # <build>/gen/ps1font.lisp gives the kit their paths. Without one (no network, no cache) the HLE BIOS says so at boot

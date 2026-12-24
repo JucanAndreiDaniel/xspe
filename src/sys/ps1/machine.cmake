@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The PlayStation (PS1): the R3000A (src/isa/mips, model r3000a) and its
 # GTE, the GPU (src/isa/psxgpu); the hardware around them
-# (src/sys/ps1/files.cmake), the HLE BIOS (sys/ps1/bios). The R3000A runs
+# (src/sys/ps1/files.cmake), the HLE BIOS (src/os/ps1). The R3000A runs
 # in recompiled blocks on x86-64 by default (src/rec/mips.lisp and
 # ps1.lisp, mipsx86m.lisp's map; --interp or the interp switch interprets
 # it; IA-32 has no map for it: interpreted), the GPU in its interpreter;
@@ -26,8 +26,8 @@ set(XSPE_MIPS_BUS ON)
 # the root counters, a bank of the shared description (src/dev/timer/rcnt); the
 # SPU's voices, a bank of the sound chips' (src/dev/audio/spu)
 set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu)
-set(XSPE_MACHINE_AREAS sys/ps1/bios)
-set(XSPE_MACHINE_HLE_AREAS sys/ps1/bios)
+set(XSPE_MACHINE_AREAS os/ps1/bios)
+set(XSPE_MACHINE_HLE_AREAS os/ps1/bios)
 # the binary only: the picture shown through the presenter, the entry
 # the GPU hosts it is described for: Vulkan, the Voodoo (its pictures and draws through
 # the presenter's planner, src/present/vd*.lisp), and the 3DS's PICA200 (src/present/pc*.lisp)

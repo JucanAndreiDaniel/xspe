@@ -1,4 +1,4 @@
-;;;; kanji.lisp - the BIOS's Kanji font (src/sys/ps1/bios/kanji.lisp): the glyphs the boot puts in the ROM and the
+;;;; kanji.lisp - the BIOS's Kanji font (src/os/ps1/bios/kanji.lisp): the glyphs the boot puts in the ROM and the
 ;;;; addresses B(51h) Krom2RawAdd gives for them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;

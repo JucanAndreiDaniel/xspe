@@ -38,7 +38,7 @@
       (:r (list 'reg (list '+ 'r-a0 (second place))))
       (:stack (list 'rd32 (list '+ (list 'reg 'r-sp) (second place)))))))
 
-(defmacro defbios (table numbers name &rest proto-and-body)
+(defmacro %defbios (table numbers name &rest proto-and-body)
   "declare the BIOS function NAME, number(s) NUMBERS of TABLE's entry (header), and define its body"
   (multiple-value-bind (plist body) (hook-split proto-and-body)
     (let* ((nums (if (listp numbers) numbers (list numbers)))
@@ -57,6 +57,42 @@
            (macrolet (,@(and blocks `((blocked () '(return-from ,h ,(second (assoc :blocked *bios-outcome-codes*)))))))
              ,@body))
          ,(second (assoc :go *bios-outcome-codes*))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun bios-decls (table names)
+    "the declarations of the functions NAMES (one, or a list) in TABLE's entry, os/ps1/svc.lisp"
+    (let ((base (ash (third (assoc table *bios-entries*)) 8)))
+      (loop for name in (if (listp names) names (list names))
+            append (or (remove-if-not (lambda (d) (and (= (logandc2 (first d) #xFF) base) (string= (third d) name)))
+                                      os.ps1:*svc-decls*)
+                       (error "defbios ~S ~S: not declared in os/ps1/svc.lisp" table name)))))
+
+  (defun bios-proto (plist)
+    "a declaration's :ret, :args and :variadic, the argument names as this package's symbols"
+    (list* :ret (getf plist :ret)
+           :args (loop for (name type) in (getf plist :args)
+                       collect (list (intern (symbol-name name) :sys.ps1.bios) type))
+           (and (getf plist :variadic) (list :variadic (getf plist :variadic))))))
+
+(defmacro defbios (table names &rest body)
+  "the body of the BIOS function(s) NAMES of TABLE's entry: the numbers and the prototype are the declaration's"
+  (multiple-value-bind (more forms) (hook-split body)
+    (let* ((decls (bios-decls table names))
+           (label (format nil "~{~A~^/~}" (remove-duplicates (mapcar #'third decls) :test #'string= :from-end t))))
+      `(%defbios ,table ,(mapcar (lambda (d) (logand (first d) #xFF)) decls) ,label
+         ,@(bios-proto (fourth (first decls))) ,@more ,@forms))))
+
+(defmacro define-bios-refusal (name)
+  "(NAME table n): the call, by its declared name where it has one, of those no body answers"
+  `(defun ,name (table n)
+     (declare (type u32 table n))
+     (case (logior (ash table 8) n)
+       ,@(loop for d in os.ps1:*svc-decls*
+               when (and (>= (first d) #xA00) (not (getf (fourth d) :ret)))
+                 collect (let ((v (first d)))
+                           `((,v) (say-on 0 "bios: no "
+                                          ,(format nil "~X(~2,'0X) ~A" (ash v -8) (logand v #xFF) (third d))))))
+       (t (say-on 0 "bios: no " (hex table 1) "(" (hex n 2) ")")))))
 
 (defmacro define-bios-dispatch ()
   "CALL-A, CALL-B, CALL-C: the declared function for a number, UNKNOWN-CALL for the others (header)"

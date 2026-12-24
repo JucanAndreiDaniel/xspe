@@ -3,7 +3,7 @@
 The PS1 as a machine of the kit (`-DXSPE_MACHINE=ps1`): its CPU is the
 R3000A of `src/isa/mips` (model `r3000a`, with the GTE), its GPU the ISA of
 `src/isa/psxgpu`; this area is the hardware around them, and
-`src/sys/ps1/bios` its BIOS, high-level emulated. Facts from [PSXSPX] (the
+[src/os/ps1](../../os/ps1/README.md) its BIOS, high-level emulated. Facts from [PSXSPX] (the
 pinned psx-spx, docs/refs.md), chapter by chapter in each file; behaviour
 compared with [XPS1EMU] (xps1emu, built on the host).
 
@@ -15,11 +15,11 @@ build-ps1/kit.ps1.r3000a.hle "/tank/ps1/Vib Ribbon (Europe) (En,Fr,De,Es,It)/Vib
 ([docs/run.md](../../../docs/run.md), "The PS1", has the options.)
 
 Package `SYS.PS1` (uses `CL`, `CORE`, `LIB`, `ISA.MIPS`, `ISA.PSXGPU`);
-the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
+the BIOS is `SYS.PS1.BIOS` (src/os/ps1/bios), the binary's entry `SYS.PS1.MAIN`.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | the build: guests `mips` and `psxgpu`, mode `hle` only, the switches `interp` and `mips-bus` (docs/design.md, "Build switches"), the BIOS area (an HLE area), `main.lisp` |
+| `machine.cmake` | the build: guests `mips` and `psxgpu`, mode `hle` only, the switches `interp` and `mips-bus` (docs/design.md, "Build switches"), the BIOS area `os/ps1/bios` (an HLE area), `main.lisp` |
 | `package.lisp` | the package and its exports |
 | `hosts.lisp` | the host interfaces it calls: pads, audio, the Vulkan device layer (declared again: the PS3's areas and the RSX presenter are not loaded) |
 | `sched.lisp` | the clock (CPU cycles), device events, video timing (lines, hblank, vblank), the interrupt controller, the run loop and the HLE trap range |
@@ -34,7 +34,6 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
 | `bus.lisp` | the memory map as three tables (`defbusmap`): the CPU's loads and stores (RAM mirrors, scratchpad, the BIOS ROM, bus errors, cache isolation, what each region costs), its fetches, the I/O ports; Memory Control, the interrupt controller and the GPU's ports |
 | `present.lisp` | showing the display area of VRAM through Vulkan at each vblank; frame hashes |
 | `main.lisp` | the emulator binary's entry: options, boot, the run, the summary |
-| `bios/` | the HLE BIOS (below) |
 
 ## The machine
 
@@ -102,42 +101,10 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
   with `--dump-frames`; with `--width`/`--height` the display's size, they
   are its exact pixels).
 
-## The HLE BIOS (`bios/`)
+## The HLE BIOS
 
-No BIOS image is needed. The kernel's RAM (0000h-FFFFh) is laid out as the
-real one's ([PSXSPX] "BIOS Memory Map"): vectors at 80h/A0h/B0h/C0h jump
-into a trap range of the ROM's addresses (BFC10000h-BFC1FFFFh) that the run
-loop hands to the HLE; the A, B and C tables in RAM point there (games
-patch them). Functions are Lisp (`calls.lisp`): the C library (strings,
-memory, numbers, heap, printf to the console), files on the disc's ISO
-9660 (cdrom: paths), PS-X EXE loading and Exec, events (EvCBs in RAM:
-open, enable, test, wait, deliver), threads (TCBs), root counters, the
-pads (InitPAD/StartPAD buffers at vblank), the GPU helpers, interrupt
-chains (SysEnqIntRP), SetCustomExitFromException, memory cards
-(_card_info and the sector functions on the cards of `--cards`, and their
-files on "bu00:" and "bu10:": open and make, read, write, lseek, close,
-firstfile2/nextfile, erase, rename, format, `bu.lisp`), and the exception
-handler (interrupts, syscalls 1-3, breaks). `--bios FILE` runs a real
-BIOS image instead (untried: no image at hand).
-
-The ROM's Kanji font, which Japanese programs draw their text from
-(B(51h) Krom2RawAdd gives a Shift-JIS code's glyph address): charsets 2
-and 3 at BFC66000h and BFC69D68h as [PSXSPX] "BIOS Character Sets" places
-them, with OpenBIOS's glyphs, the public domain Shinonome 14-dot font in
-the BIOS's 16x15 format ([OPENBIOSFONT]), which `cmake/ps1.cmake` fetches
-at configure time; the boot puts them there (`kanji.lisp`). A build that
-could not fetch them says so at boot, and Krom2RawAdd answers -1. The
-8x15 charsets past them (ASCII, BFC7F8DEh) are not there.
-
-Guest functions the BIOS calls (event callbacks, interrupt handlers,
-qsort's comparison) run on the machine as the real BIOS's do: the HLE sets
-the CPU up to call one with its return address at BFC1FFF0h, and resumes
-from a continuation frame when it returns (`kernel.lisp`); the host never
-recurses into the machine.
-
-The boot: the hardware as the BIOS leaves it, SYSTEM.CNF's BOOT, TCB, EVENT
-and STACK, the executable loaded and started in kernel mode with
-interrupts off. `--exe` side-loads a PS-X EXE instead.
+No BIOS image is needed: the BIOS is high-level emulated in [src/os/ps1](../../os/ps1/README.md), which also declares
+its calls. `--bios FILE` runs a real BIOS image instead (untried: no image at hand).
 
 ## State
 

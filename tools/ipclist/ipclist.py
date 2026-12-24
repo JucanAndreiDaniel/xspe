@@ -38,9 +38,10 @@ prototype (src/os/xbox/gen/exports.lisp):
   (defxdll "DLL" ("NAME" ORDINAL :ret TYPE :args (...)) ...)
   (defxhle "DLL" "NAME" [:ret TYPE :args (...)] BODY...)   (defxhle ("DLL" ...) "NAME" ...)   (defxhle-todo "DLL" ...)
 
-and the PS1 BIOS's (src/sys/ps1/bios/decl.lisp), ABI :mips-o32, via :address (syscall-like: entry and number):
+and the PS1 BIOS's (src/os/ps1), ABI :mips-o32, via :address (syscall-like: entry and number), the prototype in
+svc.lisp and the body in bios/:
 
-  (defbios :a|:b|:c NUMBER-OR-NUMBERS "NAME" :ret TYPE :args (...) BODY...)
+  (defsvc-decl NUMBER lisp-name "NAME" :ret TYPE :args (...))   (defbios :a|:b|:c NAME-OR-NAMES BODY...)
 
 (the older forms, (defhle LIB NAME (PARAMS) ...), give :u64 arguments and result; a defhle-todo name with no
 prototype is not a declaration).
@@ -253,6 +254,7 @@ def collect(dirs):
     hooks = []
     hle = []
     xtable, xpending = {}, []
+    ps1decls, ps1bodies = {}, []
 
     def hle_decl(abi, name, p, default_ret, default_via):
         if "args" not in p:
@@ -346,10 +348,14 @@ def collect(dirs):
                                 p, rest = plist(items[i:])
                                 i = len(items) - len(rest)
                                 hle_decl(":win64", name, p, None, Sym(":IMPORT"))
-                    elif head == "DEFBIOS" and len(form) > 3 and isinstance(form[3], str):
-                        # the PS1 BIOS (src/sys/ps1/bios/decl.lisp): table, number(s), name, prototype
+                    elif head == "DEFSVC-DECL" and len(form) > 3 and os.path.basename(root) == "ps1":
+                        # the PS1 BIOS's declarations (src/os/ps1/svc.lisp): #xTnn, table T and number nn
                         p, _ = plist(form[4:])
-                        hle_decl(":mips-o32", form[3], p, None, Sym(":ADDRESS"))
+                        ps1decls[(form[1] >> 8, str(form[3]))] = p
+                    elif head == "DEFBIOS" and len(form) > 2:
+                        # their bodies (src/os/ps1/bios): table, name or names
+                        names = form[2] if isinstance(form[2], list) else [form[2]]
+                        ps1bodies.append((form[1], [str(n) for n in names]))
                     elif head in ("DEFVHLE", "DEFVHLE-NID"):
                         name, rest = (form[1], form[2:]) if head == "DEFVHLE" else (form[2], form[3:])
                         if not isinstance(name, str) or isinstance(name, Sym):
@@ -361,6 +367,9 @@ def collect(dirs):
                             params = rest[0] if rest and isinstance(rest[0], list) else []
                             hle_decl(":aapcs32", name, {"ret": Sym(":U32"), "args": [[x, Sym(":U32")] for x in params]},
                                      None, Sym(":IMPORT"))
+    for table, names in ps1bodies:
+        base = {":A": 0xA, ":B": 0xB, ":C": 0xC}[str(table)]
+        hle_decl(":mips-o32", "/".join(dict.fromkeys(names)), ps1decls[(base, names[0])], None, Sym(":ADDRESS"))
     for dlls, name, p in xpending:
         # a form with no :ret takes the table's prototype (src/os/xbox/hle/hle.lisp)
         if "ret" not in p:

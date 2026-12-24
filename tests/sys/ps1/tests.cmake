@@ -48,7 +48,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
     find_program(XSPE_PYTHON3 python3)
     add_test(NAME ps1_hookdecl
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/ps1_hookdecl.rsp -DPYTHON=${XSPE_PYTHON3}
-            -DIPCLIST=${PROJECT_SOURCE_DIR}/tools/ipclist/ipclist.py -DDIR=${PROJECT_SOURCE_DIR}/src/sys/ps1/bios
+            -DIPCLIST=${PROJECT_SOURCE_DIR}/tools/ipclist/ipclist.py -DDIR=${PROJECT_SOURCE_DIR}/src/os/ps1
             "-DINPUT=${ps1_lisp};${XSPE_BIOS};${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.lisp;${ps1_t}/hookdecl.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.cmake)
     set_tests_properties(ps1_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")

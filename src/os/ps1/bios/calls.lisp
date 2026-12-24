@@ -13,11 +13,14 @@
 
 (in-package :sys.ps1.bios)
 
+(define-bios-refusal say-bios-call)
+
 (defun unknown-call (table n)
   (declare (type u32 table n))
   (setq *bios-unknown* (+ *bios-unknown* 1))
   (when (>= *bios-log* 2)
-    (say 0 "bios: no " (hex table 1) "(" (hex n 2) ") ra " (hex (reg r-ra) 8)))
+    (say-bios-call table n)
+    (say 0 " ra " (hex (reg r-ra) 8)))
   (ret 0))
 
 (defun card-slot (port) (declare (type u32 port)) (if (logbitp 4 port) 1 0))
@@ -207,91 +210,91 @@
 
 (defun rcnt-io (n r) (declare (type u32 n r)) (+ #x1F801100 (* n 16) r))
 
-(defbios :a #x00 "open" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "open"
   (ret (f-open a0 a1)))
 
-(defbios :a #x01 "lseek" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "lseek"
   (ret (f-lseek a0 a1 a2)))
 
-(defbios :a #x02 "read" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "read"
   (ret (f-read a0 a1 a2)))
 
-(defbios :a #x03 "write" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "write"
   (ret (f-write a0 a1 a2)))
 
-(defbios :a #x04 "close" :ret :u32 :args ((a0 :u32))
+(defbios :a "close"
   (ret (f-close a0)))
 
-(defbios :a #x05 "ioctl" :ret :u32 :args ()
+(defbios :a "ioctl"
   (ret 0))
 
-(defbios :a (#x06 #x3A) "exit" :ret :void :args ((a0 :u32))
+(defbios :a "exit"
   (say 1 "bios: the program exited (" (dec (sext 32 a0)) ")")
   (set-pc trap-exit))
 
-(defbios :a #x08 "getc" :ret :u32 :args ()
+(defbios :a "getc"
   (ret #xFFFFFFFF))
 
-(defbios :a #x09 "putc" :ret :u32 :args ((a0 :u32))
+(defbios :a "putc"
   (tty-char a0) (ret a0))
 
-(defbios :a #x0A "todigit" :ret :u32 :args ((a0 :u32))
+(defbios :a "todigit"
   (let ((c (logand a0 #xFF)))
     (ret (cond ((and (>= c 48) (<= c 57)) (- c 48))
                ((and (>= c 97) (<= c 122)) (- c 87))
                ((and (>= c 65) (<= c 90)) (- c 55))
                (t 9999999)))))
 
-(defbios :a (#x0C #x0D) "strtoul/strtol" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a ("strtoul" "strtol")
   (let ((v (g-strtol a0 a2)))
     (unless (= a1 0) (wr32 a1 *strtol-end*))
     (ret v)))
 
-(defbios :a (#x0E #x0F) "abs/labs" :ret :u32 :args ((a0 :u32))
+(defbios :a ("abs" "labs")
   (ret (if (logbitp 31 a0) (wrap 32 (- a0)) a0)))
 
-(defbios :a (#x10 #x11) "atoi/atol" :ret :u32 :args ((a0 :u32))
+(defbios :a ("atoi" "atol")
   (ret (g-strtol a0 10)))
 
-(defbios :a #x12 "atob" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "atob"
   (let ((v (g-strtol a0 10))) (wr32 a1 v) (ret *strtol-end*)))
 
-(defbios :a #x13 "setjmp" :ret :u32 :args ((a0 :u32))
+(defbios :a "setjmp"
   (wr32 a0 (reg r-ra)) (wr32 (+ a0 4) (reg r-sp)) (wr32 (+ a0 8) (reg r-fp))
   (dotimes (i 8) (wr32 (+ a0 12 (* 4 i)) (reg (+ r-s0 i))))
   (wr32 (+ a0 #x2C) (reg r-gp))
   (ret 0))
 
-(defbios :a #x14 "longjmp" :ret :u32 :args ((a0 :u32) (a1 :u32)) :clobbers :all
+(defbios :a "longjmp" :clobbers :all
   (set-reg r-ra (rd32 a0)) (set-reg r-sp (rd32 (+ a0 4))) (set-reg r-fp (rd32 (+ a0 8)))
   (dotimes (i 8) (set-reg (+ r-s0 i) (rd32 (+ a0 12 (* 4 i)))))
   (set-reg r-gp (rd32 (+ a0 #x2C)))
   (ret a1))
 
-(defbios :a #x15 "strcat" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strcat"
   (let ((d (+ a0 (g-strlen a0))) (s a1))
     (loop (let ((c (rd8 s))) (wr8 d c) (setq d (+ d 1) s (+ s 1)) (when (= c 0) (return))))
     (ret a0)))
 
-(defbios :a #x16 "strncat" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "strncat"
   (let ((d (+ a0 (g-strlen a0))) (s a1) (k a2))
     (loop while (> k 0) do
       (let ((c (rd8 s))) (when (= c 0) (return)) (wr8 d c) (setq d (+ d 1) s (+ s 1) k (- k 1))))
     (wr8 d 0)
     (ret a0)))
 
-(defbios :a #x17 "strcmp" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strcmp"
   (ret (g-strncmp a0 a1 #xFFFFFFFF)))
 
-(defbios :a #x18 "strncmp" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "strncmp"
   (ret (g-strncmp a0 a1 a2)))
 
-(defbios :a #x19 "strcpy" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strcpy"
   (let ((d a0) (s a1))
     (loop (let ((c (rd8 s))) (wr8 d c) (setq d (+ d 1) s (+ s 1)) (when (= c 0) (return))))
     (ret a0)))
 
-(defbios :a #x1A "strncpy" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "strncpy"
   (let ((i 0))
     (declare (type u32 i))
     (loop while (< i a2) do
@@ -299,16 +302,16 @@
     (loop while (< i a2) do (wr8 (+ a0 i) 0) (setq i (+ i 1)))
     (ret a0)))
 
-(defbios :a #x1B "strlen" :ret :u32 :args ((a0 :u32))
+(defbios :a "strlen"
   (ret (g-strlen a0)))
 
-(defbios :a (#x1C #x1E) "index/strchr" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a ("index" "strchr")
   (ret (g-strchr a0 a1)))
 
-(defbios :a (#x1D #x1F) "rindex/strrchr" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a ("rindex" "strrchr")
   (ret (g-strrchr a0 a1)))
 
-(defbios :a #x20 "strpbrk" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strpbrk"
   (let ((s a0) (r 0))
     (declare (type u32 s r))
     (loop while (/= (rd8 s) 0) do
@@ -316,13 +319,13 @@
       (setq s (+ s 1)))
     (ret r)))
 
-(defbios :a (#x21 #x22) "strspn/strcspn" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a ("strspn" "strcspn")
   (let ((s a0))
     (declare (type u32 s))
     (loop while (and (/= (rd8 s) 0) (if (= n #x21) (g-in-set a1 (rd8 s)) (not (g-in-set a1 (rd8 s))))) do (setq s (+ s 1)))
     (ret (- s a0))))
 
-(defbios :a #x23 "strtok" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strtok"
   (let ((s (if (= a0 0) *strtok-save* a0)))
     (declare (type u32 s))
     (if (= s 0)
@@ -338,7 +341,7 @@
                     (setq *strtok-save* 0))
                 (ret tok)))))))
 
-(defbios :a #x24 "strstr" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "strstr"
   (let ((nl (g-strlen a1)) (s a0) (r 0))
     (declare (type u32 s r))
     (if (= nl 0)
@@ -349,19 +352,19 @@
             (setq s (+ s 1)))
           (ret r)))))
 
-(defbios :a #x25 "toupper" :ret :u32 :args ((a0 :u32))
+(defbios :a "toupper"
   (ret (upcase8 (logand a0 #xFF))))
 
-(defbios :a #x26 "tolower" :ret :u32 :args ((a0 :u32))
+(defbios :a "tolower"
   (let ((c (logand a0 #xFF))) (ret (if (and (>= c 65) (<= c 90)) (+ c 32) c))))
 
-(defbios :a #x27 "bcopy" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "bcopy"
   (g-memmove a1 a0 a2) (ret a1))
 
-(defbios :a #x28 "bzero" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "bzero"
   (dotimes (i a1) (wr8 (+ a0 i) 0)) (ret a0))
 
-(defbios :a (#x29 #x2D) "bcmp/memcmp" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a ("bcmp" "memcmp")
   (let ((r 0))
     (declare (type u32 r))
     (dotimes (i a2)
@@ -369,198 +372,198 @@
         (unless (= d 0) (setq r (wrap 32 d)) (return))))
     (ret r)))
 
-(defbios :a #x2A "memcpy" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "memcpy"
   (dotimes (i a2) (wr8 (+ a0 i) (rd8 (+ a1 i)))) (ret a0))
 
-(defbios :a #x2B "memset" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "memset"
   (dotimes (i a2) (wr8 (+ a0 i) a1)) (ret a0))
 
-(defbios :a #x2C "memmove" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "memmove"
   (g-memmove a0 a1 a2) (ret a0))
 
-(defbios :a #x2E "memchr" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "memchr"
   (let ((r 0))
     (declare (type u32 r))
     (dotimes (i a2) (when (= (rd8 (+ a0 i)) (logand a1 #xFF)) (setq r (+ a0 i)) (return)))
     (ret r)))
 
-(defbios :a #x2F "rand" :ret :u32 :args ()
+(defbios :a "rand"
   (setq *rand-seed* (wrap 32 (+ (* *rand-seed* 1103515245) 12345)))
   (ret (logand (ash *rand-seed* -16) #x7FFF)))
 
-(defbios :a #x30 "srand" :ret :void :args ((a0 :u32))
+(defbios :a "srand"
   (setq *rand-seed* a0) (ret-void))
 
 ;; qsort(base, n, size, cmp)
-(defbios :a #x31 "qsort" :ret :void :args ((a0 :u32) (a1 :u32) (a2 :u32) (a3 :u32)) :clobbers :all
+(defbios :a "qsort" :clobbers :all
   (if (or (< a1 2) (/= (fr-push fr-qsort) 0))
       (ret-void)
       (progn
         (setf (fr 1) a0 (fr 2) a1 (fr 3) a2 (fr 4) (reg r-a3) (fr 5) 1 (fr 6) 1 (fr 7) (reg r-ra))
         (qsort-compare))))
 
-(defbios :a #x33 "malloc" :ret :u32 :args ((a0 :u32))
+(defbios :a "malloc"
   (ret (heap-malloc a0)))
 
-(defbios :a #x34 "free" :ret :void :args ((a0 :u32))
+(defbios :a "free"
   (heap-free a0) (ret-void))
 
-(defbios :a #x37 "calloc" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "calloc"
   (let* ((sz (wrap 32 (* a0 a1))) (p (heap-malloc sz)))
     (unless (= p 0) (dotimes (i sz) (wr8 (+ p i) 0)))
     (ret p)))
 
-(defbios :a #x38 "realloc" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "realloc"
   (cond ((= a0 0) (ret (heap-malloc a1)))
         ((= a1 0) (heap-free a0) (ret 0))
         (t (let ((old (- (logand (rd32 (- a0 4)) #xFFFFFFFC) 4)) (p (heap-malloc a1)))
              (unless (= p 0) (g-memmove p a0 (min old a1)) (heap-free a0))
              (ret p)))))
 
-(defbios :a #x39 "InitHeap" :ret :void :args ((a0 :u32) (a1 :u32))
+(defbios :a "InitHeap"
   (heap-init a0 a1) (ret-void))
 
-(defbios :a #x3B "getchar" :ret :u32 :args ()
+(defbios :a "getchar"
   (ret #xFFFFFFFF))
 
-(defbios :a #x3C "putchar" :ret :u32 :args ((a0 :u32))
+(defbios :a "putchar"
   (tty-char a0) (ret a0))
 
-(defbios :a #x3D "gets" :ret :u32 :args ()
+(defbios :a "gets"
   (ret 0))
 
-(defbios :a #x3E "puts" :ret :u32 :args ((a0 :u32))
+(defbios :a "puts"
   (tty-puts a0) (ret 0))
 
-(defbios :a #x3F "printf" :ret :u32 :args ((a0 :u32)) :variadic 1
+(defbios :a "printf"
   (ret (g-printf a0 1)))
 
-(defbios :a #x40 "SystemErrorUnresolvedException" :ret :void :args ()
+(defbios :a "SystemErrorUnresolvedException"
   (say 1 "bios: SystemErrorUnresolvedException ra " (hex (reg r-ra) 8)) (ret-void))
 
-(defbios :a #x41 "LoadExeHeader" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "LoadExeHeader"
   (if (= (find-file a0) 0)
       (progn (iso-read *iso-file-lba* 2048 *file-buf*) (to-ram a1 (+ *file-buf* #x10) #x3C) (ret 1))
       (ret 0)))
 
-(defbios :a #x42 "LoadExeFile" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "LoadExeFile"
   (ret (load-exe a0 a1)))
 
-(defbios :a #x43 "DoExecute" :ret :void :args ((a0 :u32) (a1 :u32) (a2 :u32)) :clobbers :all
+(defbios :a "DoExecute" :clobbers :all
   (hle-exec a0 a1 a2))
 
 ;; FlushCache: every line of the instruction cache empty
-(defbios :a #x44 "FlushCache" :ret :void :args ()
+(defbios :a "FlushCache"
   (r3k-icache-flush *itag*) (ret-void))
 
-(defbios :a #x45 "init_a0_b0_c0_vectors" :ret :void :args ()
+(defbios :a "init_a0_b0_c0_vectors"
   (ret-void))
 
-(defbios :a (#x46 #x47) "GPU_dw/gpu_send_dma" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32) (a3 :u32) (a4 :u32))
+(defbios :a ("GPU_dw" "gpu_send_dma")
   (gpu-upload a0 a1 a2 (reg r-a3) (arg 4)) (ret 0))
 
-(defbios :a #x48 "SendGP1Command" :ret :u32 :args ((a0 :u32))
+(defbios :a "SendGP1Command"
   (io-write32 #x1F801814 a0) (ret 0))
 
-(defbios :a #x49 "GPU_cw" :ret :u32 :args ((a0 :u32))
+(defbios :a "GPU_cw"
   (io-write32 #x1F801810 a0) (ret 0))
 
-(defbios :a #x4A "GPU_cwp" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "GPU_cwp"
   (dotimes (i a1) (io-write32 #x1F801810 (rd32 (+ a0 (* 4 i))))) (ret 0))
 
-(defbios :a #x4B "send_gpu_linked_list" :ret :u32 :args ((a0 :u32))
+(defbios :a "send_gpu_linked_list"
   (gpu-linked-list a0) (ret 0))
 
-(defbios :a #x4C "gpu_abort_dma" :ret :void :args ()
+(defbios :a "gpu_abort_dma"
   (ret-void))
 
-(defbios :a #x4D "GetGPUStatus" :ret :u32 :args ()
+(defbios :a "GetGPUStatus"
   (ret (io-read32 #x1F801814)))
 
-(defbios :a #x4E "gpu_sync" :ret :u32 :args ()
+(defbios :a "gpu_sync"
   (ret 0))
 
-(defbios :a #x51 "LoadAndExecute" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32)) :clobbers :all
+(defbios :a "LoadAndExecute" :clobbers :all
   (let ((hdr (logior k-exehdr #x80000000)))
     (if (= (load-exe a0 hdr) 0)
         (ret 0)
         (progn (wr32 (+ hdr xh-saddr) a1) (wr32 (+ hdr xh-ssize) a2) (hle-exec hdr 1 0)))))
 
 ;; _96_init: the CD-ROM's IRQ handler (kernel.lisp)
-(defbios :a (#x54 #x71) "_96_init" :ret :u32 :args ()
+(defbios :a "_96_init"
   (cd-intr-install) (ret 1))
 
-(defbios :a (#x55 #x70) "_bu_init" :ret :u32 :args ()
+(defbios :a "_bu_init"
   (ret 1))
 
 ;; _96_remove: only as the chain's first
-(defbios :a (#x56 #x72) "_96_remove" :ret :void :args ()
+(defbios :a "_96_remove"
   (cd-intr-remove) (ret-void))
 
-(defbios :a #x9C "SetConf" :ret :void :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "SetConf"
   (wr32 k-boot-conf a1) (wr32 (+ k-boot-conf 4) a0) (wr32 (+ k-boot-conf 8) a2)
   (ret-void))
 
-(defbios :a #x9D "GetConf" :ret :void :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "GetConf"
   (wr32 a0 (rd32 (+ k-boot-conf 4))) (wr32 a1 (rd32 k-boot-conf))
   (wr32 a2 (rd32 (+ k-boot-conf 8)))
   (ret-void))
 
-(defbios :a #x9F "SetMemSize" :ret :void :args ()
+(defbios :a "SetMemSize"
   (ret-void))
 
-(defbios :a #xA2 "EnqueueCdIntr" :ret :u32 :args ()
+(defbios :a "EnqueueCdIntr"
   (cd-intr-install) (ret 0))
 
 ;; DequeueCdIntr: only as the chain's first
-(defbios :a #xA3 "DequeueCdIntr" :ret :u32 :args ()
+(defbios :a "DequeueCdIntr"
   (cd-intr-remove) (ret 0))
 
 ;; CdromGetInt5errCode(dst1, dst2)
-(defbios :a #x94 "CdromGetInt5errCode" :ret :void :args ((a0 :u32) (a1 :u32))
+(defbios :a "CdromGetInt5errCode"
   (wr8 a0 *cd-err1*) (wr8 a1 *cd-err2*) (ret-void))
 
 ;; SetCdromIrqAutoAbort(type, flag) -> the old flag
-(defbios :a #x9E "SetCdromIrqAutoAbort" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :a "SetCdromIrqAutoAbort"
   (let ((old (aref *cd-autoack* (logand a0 1))))
     (setf (aref *cd-autoack* (logand a0 1)) (if (= a1 0) 0 1))
     (ret old)))
 
 ;; CdReadSector(count, sector, buffer)
-(defbios :a #xA5 "CdReadSector" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :a "CdReadSector"
   (dotimes (i a0)
     (iso-read (+ a1 i) 2048 *file-buf*)
     (to-ram (+ a2 (* i 2048)) *file-buf* 2048))
   (cd-bios-read (+ a1 150) a0)                       ; the drive as its reads leave it
   (ret a0))
 
-(defbios :a #xA6 "CdGetStatus" :ret :u32 :args ()
+(defbios :a "CdGetStatus"
   (ret 0))
 
-(defbios :a (#xAB #xAC) "_card_info/_card_async_load_directory" :ret :u32 :args ((a0 :u32))
+(defbios :a ("_card_info" "_card_async_load_directory")
   (card-done a0) (ret 1))
 
-(defbios :a #xAD "set_card_auto_format" :ret :void :args ()
+(defbios :a "set_card_auto_format"
   (ret-void))
 
-(defbios :a #xAF "card_write_test" :ret :u32 :args ()
+(defbios :a "card_write_test"
   (ret 1))
 
-(defbios :a #xB4 "GetSystemInfo" :ret :u32 :args ()
+(defbios :a "GetSystemInfo"
   (ret 0))
 
 
-(defbios :b #x00 "alloc_kernel_memory" :ret :u32 :args ((a0 :u32))
+(defbios :b "alloc_kernel_memory"
   (let ((sz (logand (+ a0 3) #xFFFFFFFC)))
     (if (> (+ *kheap-ptr* sz) *kheap-end*)
         (ret 0)
         (progn (ret *kheap-ptr*) (setq *kheap-ptr* (wrap 32 (+ *kheap-ptr* sz)))))))
 
-(defbios :b #x01 "free_kernel_memory" :ret :u32 :args ()
+(defbios :b "free_kernel_memory"
   (ret 0))
 
 ;; SetRCnt(spec, target, flags)
-(defbios :b #x02 "SetRCnt" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "SetRCnt"
   (let ((tm (logand a0 #xFFFF)) (mode #x48))
     (declare (type u32 tm mode))
     ;; [PSXSPX] "B(02h) init_timer": MODE 48h (reset at the target, repeat), flags bit 4 the gate, bit 12
@@ -578,27 +581,27 @@
           (io-write16 (rcnt-io tm 4) mode)
           (ret 1)))))
 
-(defbios :b #x03 "GetRCnt" :ret :u32 :args ((a0 :u32))
+(defbios :b "GetRCnt"
   (ret (if (= (logand a0 3) 3) 0 (io-read16 (rcnt-io (logand a0 3) 0)))))
 
-(defbios :b #x04 "StartRCnt" :ret :u32 :args ((a0 :u32))
+(defbios :b "StartRCnt"
   (let ((tm (logand a0 3)))
     (io-write32 #x1F801074 (logior (io-read32 #x1F801074) (if (= tm 3) 1 (ash 1 (+ tm 4)))))
     (ret 1)))
 
-(defbios :b #x05 "StopRCnt" :ret :u32 :args ((a0 :u32))
+(defbios :b "StopRCnt"
   (let ((tm (logand a0 3)))
     (io-write32 #x1F801074 (logand (io-read32 #x1F801074) (lognot (if (= tm 3) 1 (ash 1 (+ tm 4))))))
     (ret 1)))
 
-(defbios :b #x06 "ResetRCnt" :ret :u32 :args ((a0 :u32))
+(defbios :b "ResetRCnt"
   (unless (= (logand a0 3) 3) (io-write16 (rcnt-io (logand a0 3) 0) 0)) (ret 1))
 
-(defbios :b #x07 "DeliverEvent" :ret :void :args ((a0 :u32) (a1 :u32)) :clobbers :all
+(defbios :b "DeliverEvent" :clobbers :all
   (deliver-event a0 a1 (reg r-ra)))
 
 ;; OpenEvent(class, spec, mode, func)
-(defbios :b #x08 "OpenEvent" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32) (a3 :u32))
+(defbios :b "OpenEvent"
   (let ((h #xFFFFFFFF))
     (declare (type u32 h))
     (dotimes (i (evcb-count))
@@ -611,12 +614,12 @@
     (when (= h #xFFFFFFFF) (say 1 "bios: OpenEvent: no EvCB left"))
     (ret h)))
 
-(defbios :b #x09 "CloseEvent" :ret :u32 :args ((a0 :u32))
+(defbios :b "CloseEvent"
   (let ((s (ev-slot a0)))
     (when (>= s 0) (wr32 (+ (evcb s) 4) evst-free))
     (ret 1)))
 
-(defbios :b (#x0A #x0B) "WaitEvent/TestEvent" :ret :u32 :args ((a0 :u32)) :outcomes (:blocked)
+(defbios :b ("WaitEvent" "TestEvent") :outcomes (:blocked)
   (let ((s (ev-slot a0)))
     (if (< s 0)
         (ret 0)
@@ -629,14 +632,14 @@
                  (blocked))
                 (t (ret 0)))))))
 
-(defbios :b (#x0C #x0D) "EnableEvent/DisableEvent" :ret :u32 :args ((a0 :u32))
+(defbios :b ("EnableEvent" "DisableEvent")
   (let ((s (ev-slot a0)))
     (when (and (>= s 0) (/= (rd32 (+ (evcb s) 4)) evst-free))
       (wr32 (+ (evcb s) 4) (if (= n #x0C) evst-enabled evst-disabled)))
     (ret 1)))
 
 ;; OpenThread(pc, sp, gp)
-(defbios :b #x0E "OpenThread" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "OpenThread"
   (let ((h #xFFFFFFFF))
     (declare (type u32 h))
     (dotimes (i (tcb-count))
@@ -649,12 +652,12 @@
           (return))))
     (ret h)))
 
-(defbios :b #x0F "CloseThread" :ret :u32 :args ((a0 :u32))
+(defbios :b "CloseThread"
   (when (< (logand a0 #xFFFF) (tcb-count))
     (wr32 (tcb-at (logand a0 #xFFFF)) tcb-free))
   (ret 1))
 
-(defbios :b #x10 "ChangeThread" :ret :u32 :args ((a0 :u32)) :clobbers :all
+(defbios :b "ChangeThread" :clobbers :all
   (if (>= (logand a0 #xFFFF) (tcb-count))
       (ret #xFFFFFFFF)
       (let ((from (cur-tcb)) (to (tcb-at (logand a0 #xFFFF))))
@@ -665,14 +668,14 @@
         (restore-context to))))
 
 ;; InitPAD(buf1, siz1, buf2, siz2)
-(defbios :b #x12 "InitPAD" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "InitPAD"
   (say 1 "bios: InitPAD")
   (setq *pad-buf-old* 0 *pad-buf1* a0 *pad-buf2* a2)
   (unless (= a0 0) (wr8 a0 #xFF) (wr8 (+ a0 1) #xFF))
   (unless (= a2 0) (wr8 a2 #xFF) (wr8 (+ a2 1) #xFF))
   (ret 1))
 
-(defbios :b #x13 "StartPAD" :ret :u32 :args ()
+(defbios :b "StartPAD"
   (say 1 "bios: StartPAD")
   (setq *pad-started* 1)
   (io-write32 #x1F801074 (logior (io-read32 #x1F801074) 1))
@@ -680,11 +683,11 @@
   (irq-update)
   (ret 1))
 
-(defbios :b #x14 "StopPAD" :ret :void :args ()
+(defbios :b "StopPAD"
   (setq *pad-started* 0) (ret-void))
 
 ;; PAD_init(type, buf)
-(defbios :b #x15 "PAD_init" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :b "PAD_init"
   (if (and (/= a0 #x20000000) (/= a0 #x20000001))
       (ret 0)
       (progn
@@ -695,20 +698,20 @@
         (irq-update)
         (ret 2))))
 
-(defbios :b #x16 "PAD_dr" :ret :u32 :args ()
+(defbios :b "PAD_dr"
   (ret #xFFFFFFFF))
 
-(defbios :b #x17 "ReturnFromException" :ret :void :args () :clobbers :all
+(defbios :b "ReturnFromException" :clobbers :all
   (return-from-exception))
 
-(defbios :b #x18 "ResetEntryInt" :ret :void :args ()
+(defbios :b "ResetEntryInt"
   (setq *custom-exit* 0) (ret-void))
 
-(defbios :b #x19 "HookEntryInt" :ret :void :args ((a0 :u32))
+(defbios :b "HookEntryInt"
   (setq *custom-exit* a0) (ret-void))
 
 ;; UnDeliverEvent(class, spec)
-(defbios :b #x20 "UnDeliverEvent" :ret :void :args ((a0 :u32) (a1 :u32))
+(defbios :b "UnDeliverEvent"
   (dotimes (i (evcb-count))
     (let ((e (evcb i)))
       (when (and (= (rd32 (+ e 4)) evst-ready) (= (rd32 e) a0) (= (rd32 (+ e 8)) a1)
@@ -716,132 +719,132 @@
         (wr32 (+ e 4) evst-enabled))))
   (ret-void))
 
-(defbios :b #x32 "open" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :b "open"
   (ret (f-open a0 a1)))
 
-(defbios :b #x33 "lseek" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "lseek"
   (ret (f-lseek a0 a1 a2)))
 
-(defbios :b #x34 "read" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "read"
   (ret (f-read a0 a1 a2)))
 
-(defbios :b #x35 "write" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "write"
   (ret (f-write a0 a1 a2)))
 
-(defbios :b #x36 "close" :ret :u32 :args ((a0 :u32))
+(defbios :b "close"
   (ret (f-close a0)))
 
-(defbios :b #x37 "ioctl" :ret :u32 :args ()
+(defbios :b "ioctl"
   (ret 0))
 
-(defbios :b #x38 "exit" :ret :void :args ((a0 :u32))
+(defbios :b "exit"
   (say 1 "bios: the program exited (" (dec (sext 32 a0)) ")") (set-pc trap-exit))
 
-(defbios :b #x39 "FileGetDeviceFlag" :ret :u32 :args ()
+(defbios :b "FileGetDeviceFlag"
   (ret 0))
 
-(defbios :b #x3A "getc" :ret :u32 :args ()
+(defbios :b "getc"
   (ret #xFFFFFFFF))
 
-(defbios :b #x3B "putc" :ret :u32 :args ((a0 :u32))
+(defbios :b "putc"
   (tty-char a0) (ret a0))
 
-(defbios :b #x3C "getchar" :ret :u32 :args ()
+(defbios :b "getchar"
   (ret #xFFFFFFFF))
 
-(defbios :b #x3D "putchar" :ret :u32 :args ((a0 :u32))
+(defbios :b "putchar"
   (tty-char a0) (ret a0))
 
-(defbios :b #x3E "gets" :ret :u32 :args ()
+(defbios :b "gets"
   (ret 0))
 
-(defbios :b #x3F "puts" :ret :u32 :args ((a0 :u32))
+(defbios :b "puts"
   (tty-puts a0) (ret 0))
 
-(defbios :b #x40 "cd" :ret :u32 :args ()
+(defbios :b "cd"
   (ret 1))
 
-(defbios :b #x41 "format" :ret :u32 :args ((a0 :u32))
+(defbios :b "format"
   (ret (bu-format a0)))
 
-(defbios :b #x42 "firstfile" :ret :u32 :args ((a0 :u32) (a1 :u32)) :clobbers :all
+(defbios :b "firstfile" :clobbers :all
   (dev-first a0 a1))
 
 ;; nextfile: the disc's names match one file
-(defbios :b #x43 "nextfile" :ret :u32 :args ((a0 :u32)) :clobbers :all
+(defbios :b "nextfile" :clobbers :all
   (dev-next a0))
 
-(defbios :b #x44 "rename" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :b "rename"
   (ret (bu-rename a0 a1)))
 
-(defbios :b #x45 "erase" :ret :u32 :args ((a0 :u32))
+(defbios :b "erase"
   (ret (bu-erase a0)))
 
 ;; undelete: fails
-(defbios :b #x46 "undelete" :ret :u32 :args ()
+(defbios :b "undelete"
   (ret 0))
 
-(defbios :b (#x47 #x48 #x49 #x4A #x4B #x4C) "AddDevice/RemoveDevice/PrintInstalledDevices/InitCARD/StartCARD/StopCARD" :ret :u32 :args ()
+(defbios :b ("AddDevice" "RemoveDevice" "PrintInstalledDevices" "InitCARD" "StartCARD" "StopCARD")
   (ret 1))
 
-(defbios :b #x4D "_card_info_subfunc" :ret :u32 :args ((a0 :u32))
+(defbios :b "_card_info_subfunc"
   (card-done a0) (ret 1))
 
 ;; write_card_sector(port, sector, src)
-(defbios :b #x4E "write_card_sector" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "write_card_sector"
   (ret (card-sector a0 a1 a2 1)))
 
 ;; read_card_sector(port, sector, dst)
-(defbios :b #x4F "read_card_sector" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
+(defbios :b "read_card_sector"
   (ret (card-sector a0 a1 a2 0)))
 
-(defbios :b #x50 "allow_new_card" :ret :void :args ()
+(defbios :b "allow_new_card"
   (ret-void))
 
-(defbios :b #x51 "Krom2RawAdd" :ret :u32 :args ((a0 :u32))
+(defbios :b "Krom2RawAdd"
   (ret (krom2-raw-add a0)))
 
-(defbios :b #x53 "Krom2Offset" :ret :u32 :args ((a0 :u32))
+(defbios :b "Krom2Offset"
   (ret (krom2-offset a0)))
 
-(defbios :b #x54 "_get_errno" :ret :u32 :args ()
+(defbios :b "_get_errno"
   (ret *file-errno*))
 
 ;; _get_error(fd)
-(defbios :b #x55 "_get_error" :ret :u32 :args ((a0 :u32))
+(defbios :b "_get_error"
   (ret (if (or (>= a0 max-fds) (= (aref *fd-used* a0) 0)) #xFFFFFFFF (aref *fd-err* a0))))
 
-(defbios :b #x56 "GetC0Table" :ret :u32 :args ()
+(defbios :b "GetC0Table"
   (ret k-table-c0))
 
-(defbios :b #x57 "GetB0Table" :ret :u32 :args ()
+(defbios :b "GetB0Table"
   (ret k-table-b0))
 
-(defbios :b (#x58 #x59) "get_bu_callback_port/testdevice" :ret :u32 :args ()
+(defbios :b ("get_bu_callback_port" "testdevice")
   (ret 0))
 
-(defbios :b #x5B "ChangeClearPad" :ret :void :args ((a0 :u32))
+(defbios :b "ChangeClearPad"
   (setq *clear-pad* a0) (ret-void))
 
 ;; _card_status(slot), _card_wait(slot): never busy
-(defbios :b (#x5C #x5D) "_card_status/_card_wait" :ret :u32 :args ((a0 :u32))
+(defbios :b ("_card_status" "_card_wait")
   (ret (aref *card-status* (logand a0 1))))
 
 
-(defbios :c #x00 "EnqueueTimerAndVblankIrqs" :ret :u32 :args ()
+(defbios :c "EnqueueTimerAndVblankIrqs"
   (dotimes (i 4) (setf (aref *autoack* i) 1)) (ret 0))
 
-(defbios :c #x01 "EnqueueSyscallHandler" :ret :u32 :args ()
+(defbios :c "EnqueueSyscallHandler"
   (ret 0))
 
 ;; SysEnqIntRP(prio, elem)
-(defbios :c #x02 "SysEnqIntRP" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :c "SysEnqIntRP"
   (let ((head (excb-head a0)))
     (wr32 a1 (rd32 head))
     (wr32 head a1)
     (ret 0)))
 
-(defbios :c #x03 "SysDeqIntRP" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :c "SysDeqIntRP"
   (let* ((prev (excb-head a0)) (cur (rd32 prev)) (guard 0))
     (declare (type u32 prev cur guard))
     (loop while (and (/= cur 0) (< guard 64)) do
@@ -849,38 +852,38 @@
       (setq prev cur cur (rd32 cur) guard (+ guard 1)))
     (ret 0)))
 
-(defbios :c #x04 "get_free_EvCB_slot" :ret :u32 :args ()
+(defbios :c "get_free_EvCB_slot"
   (let ((r #xFFFFFFFF))
     (declare (type u32 r))
     (dotimes (i (evcb-count)) (when (= (rd32 (+ (evcb i) 4)) evst-free) (setq r i) (return)))
     (ret r)))
 
-(defbios :c #x05 "get_free_TCB_slot" :ret :u32 :args ()
+(defbios :c "get_free_TCB_slot"
   (let ((r #xFFFFFFFF))
     (declare (type u32 r))
     (dotimes (i (tcb-count)) (when (= (rd32 (tcb-at i)) tcb-free) (setq r i) (return)))
     (ret r)))
 
-(defbios :c #x06 "ExceptionHandler" :ret :void :args () :clobbers :all
+(defbios :c "ExceptionHandler" :clobbers :all
   (hle-exception))
 
 ;; SysInitMemory(addr, size)
-(defbios :c #x08 "SysInitMemory" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :c "SysInitMemory"
   (setq *kheap-ptr* a0 *kheap-end* (wrap 32 (+ a0 a1))) (ret 0))
 
-(defbios :c (#x07 #x09) "InstallExceptionHandlers/SysInitErrorHandler" :ret :u32 :args ()
+(defbios :c ("InstallExceptionHandlers" "SysInitErrorHandler")
   (ret 0))
 
 ;; ChangeClearRCnt(t, flag)
-(defbios :c #x0A "ChangeClearRCnt" :ret :u32 :args ((a0 :u32) (a1 :u32))
+(defbios :c "ChangeClearRCnt"
   (let ((old (aref *autoack* (logand a0 3))))
     (setf (aref *autoack* (logand a0 3)) a1)
     (ret old)))
 
-(defbios :c (#x0C #x0D) "InitDefInt/SetIrqAutoAck" :ret :u32 :args ()
+(defbios :c ("InitDefInt" "SetIrqAutoAck")
   (ret 0))
 
-(defbios :c #x1C "AdjustA0Table" :ret :void :args ()
+(defbios :c "AdjustA0Table"
   (ret-void))
 
 (define-bios-dispatch)

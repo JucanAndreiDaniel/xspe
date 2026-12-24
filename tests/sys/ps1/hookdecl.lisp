@@ -1,4 +1,4 @@
-;;;; hookdecl.lisp - the PS1 BIOS's syscall-like hooks in core's table (src/sys/ps1/bios/decl.lisp), for ps1_hookdecl.
+;;;; hookdecl.lisp - the PS1 BIOS's syscall-like hooks in core's table (src/os/ps1/bios/decl.lisp), for ps1_hookdecl.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; After tests/os/orbis/hookdecl.lisp's lines: each entry's count of numbers, and the static binding a

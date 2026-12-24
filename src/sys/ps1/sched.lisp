@@ -243,7 +243,7 @@
 
 ;;; ---- the run loop --------------------------------------------------------------------------------
 
-;; The HLE BIOS (src/sys/ps1/bios) lives at addresses in the BIOS ROM's
+;; The HLE BIOS (src/os/ps1/bios) lives at addresses in the BIOS ROM's
 ;; range that no ROM code uses: a pc in BFC10000h-BFC1FFFFh is a call into
 ;; it. PS1-HLE-TRAP (defined again by the BIOS) runs the call -> 0 go on,
 ;; 1 blocked (the CPU idles until an event, then the call runs again), 2
@@ -253,7 +253,7 @@
 ;; The HLE never runs the machine itself: a BIOS function that calls guest
 ;; functions (interrupt handlers, event callbacks) sets the CPU up to call
 ;; one with its return address at +HLE-TRAP-RET+ and goes on from there
-;; when it returns (src/sys/ps1/bios/kernel.lisp, "continuations").
+;; when it returns (src/os/ps1/bios/kernel.lisp, "continuations").
 
 (declaim (notinline ps1-hle-trap))
 (defun ps1-hle-trap () 2)
