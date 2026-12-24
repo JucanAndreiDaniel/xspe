@@ -12,16 +12,16 @@ include(${CMAKE_CURRENT_LIST_DIR}/cputopo.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/gpudefault.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/nvrmsm.cmake)
 
-set(XSPE_GPU auto CACHE STRING "the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), nvrm (Linux NVIDIA RM /dev/nvidia*: raw compute, the pictures drawn by the CPU's software rasterizer), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno or agx")
-set_property(CACHE XSPE_GPU PROPERTY STRINGS auto vk mtl vk-cuda cuda vk-cuda-rop vk-rocm rocm d3dkmt_nv nvrm voodoo sgx pica dx12 i915 amdgpu sw dx8 adreno agx)
+set(XSPE_GPU auto CACHE STRING "the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), nvrm (Linux NVIDIA RM /dev/nvidia*: raw compute, the pictures drawn by the CPU's software rasterizer), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno, rsx or agx")
+set_property(CACHE XSPE_GPU PROPERTY STRINGS auto vk mtl vk-cuda cuda vk-cuda-rop vk-rocm rocm d3dkmt_nv nvrm voodoo sgx pica dx12 i915 amdgpu sw dx8 adreno rsx agx)
 set(XSPE_GPUS auto CACHE STRING
     "the slots of the build's work, the first GPU presents: auto (sw and every GPU of this machine), or HOST[:MODEL][@DDDD:BB:DD.F][=COST] each (docs/multigpu.md)")
 set(XSPE_GPU_MULTI OFF)
 set(XSPE_GPU_SLOT_FILES)
 set(XSPE_GPU_SLOT_ISAS)
 # the hosts of XSPE_GPU (src/files.cmake's), and the raw GPUs among them: a build's GPUs are all raw or all not
-set(xspe_gpu_hosts vk mtl vk-cuda cuda vk-cuda-rop vk-rocm rocm d3dkmt_nv nvrm voodoo sgx pica dx12 i915 amdgpu sw dx8 adreno)
-set(xspe_raw_re "^(voodoo|sgx|pica|i915|amdgpu|d3dkmt_nv|nvrm|adreno)$")
+set(xspe_gpu_hosts vk mtl vk-cuda cuda vk-cuda-rop vk-rocm rocm d3dkmt_nv nvrm voodoo sgx pica dx12 i915 amdgpu sw dx8 adreno rsx)
+set(xspe_raw_re "^(voodoo|sgx|pica|i915|amdgpu|d3dkmt_nv|nvrm|adreno|rsx)$")
 # a raw host's PCI vendor: auto gives it only the devices it drives
 set(xspe_raw_vendor_amdgpu 0x1002)
 set(xspe_raw_vendor_i915 0x8086)

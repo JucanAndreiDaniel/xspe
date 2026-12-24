@@ -25,5 +25,10 @@ uint32_t lv2win_picture(uint32_t bytes);
 void lv2win_scale(uint32_t picture, uint32_t w, uint32_t h, const uint32_t rect[4]);
 /* 1 once the flip asked last is done */
 int lv2win_flipped(void);
+/* shared RSX host presenter hooks (XSPE_GPU=rsx on LV2): VRAM above the display buffers, a mapped IO region,
+ * and FIFO submission on the same RSX context with a back-end semaphore wait */
+uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out);
+uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out);
+int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count);
 
 #endif

@@ -41,7 +41,7 @@
             *rsx-hd-va-en* *rsx-hd-va-off* *rsx-hd-va-fmt* *rsx-hd-va-dirty*
             *rsx-hd-topology* *rsx-hd-first* *rsx-hd-count*
             *rsx-hd-plans*
-            rsx-hd-reset rsx-hd-reset-hw rsx-hd-set-viewport rsx-hd-set-scissor rsx-hd-set-va
+            rsx-hd-reset rsx-hd-reset-hw rsx-hd-set-viewport rsx-hd-set-scissor rsx-hd-set-va rsx-hd-set-tex-u
             rsx-hd-emit-init rsx-hd-emit-clear rsx-hd-emit-draw rsx-hd-emit-copy)
           :isa.rsx))
 
@@ -230,6 +230,16 @@
              (aref ,buf (+ ,pos 1)) (wrap 32 ,val))
        (incf ,pos 2))))
 
+(defmacro rsx-hd-m1-idx (buf pos method idx val)
+  "Emit a 1-argument RSX method packet at runtime unit IDX using compile-time base and stride."
+  (let* ((info (or (rsx-find-method method) (error "rsx-hd-m1-idx: unknown RSX method ~S" method)))
+         (base (rmi-base info))
+         (stride (rmi-stride info)))
+    `(progn
+       (setf (aref ,buf ,pos) (logior ,(ash 1 18) (+ ,base (* ,idx ,stride)))
+             (aref ,buf (+ ,pos 1)) (wrap 32 ,val))
+       (incf ,pos 2))))
+
 (defmacro rsx-hd-mn (buf pos method idx &rest vals)
   "Emit an incrementing N-argument RSX method packet into BUF at POS."
   (let ((off (rsx-item-address (if (= idx 0) method (list method idx))))
@@ -412,7 +422,12 @@
                *rsx-hd-dc-off* *rsx-hd-dc-span*
                *rsx-hd-dd-off* *rsx-hd-dd-span*
                *rsx-hd-st-off* *rsx-hd-st-span*
-               *rsx-hd-stm-off* *rsx-hd-stm-span*))
+               *rsx-hd-stm-off* *rsx-hd-stm-span*)
+         (type (simple-array u8 (4)) *rsx-hd-tex-u-en*)
+         (type (simple-array u32 (4)) *rsx-hd-tex-u-off* *rsx-hd-tex-u-loc* *rsx-hd-tex-u-fmt*
+               *rsx-hd-tex-u-w* *rsx-hd-tex-u-h* *rsx-hd-tex-u-pitch* *rsx-hd-tex-u-min* *rsx-hd-tex-u-mag*
+               *rsx-hd-tex-u-wrap-s* *rsx-hd-tex-u-wrap-t* *rsx-hd-tex-u-levels* *rsx-hd-tex-u-border*
+               *rsx-hd-tex-u-remap*))
 
 (defparameter *rsx-hd-refusals* 0)
 (defparameter *rsx-hd-err-logged* 0)
@@ -421,6 +436,22 @@
 (defvar *rsx-hd-va-en* (make-array 16 :element-type 'u8 :initial-element 0))
 (defvar *rsx-hd-va-off* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *rsx-hd-va-fmt* (make-array 16 :element-type 'u32 :initial-element 2))
+
+(defvar *rsx-hd-tex-u-en* (make-array 4 :element-type 'u8 :initial-element 0))
+(defvar *rsx-hd-tex-u-off* (make-array 4 :element-type 'u32 :initial-element #x30000))
+(defvar *rsx-hd-tex-u-loc* (make-array 4 :element-type 'u32 :initial-element 1))
+(defvar *rsx-hd-tex-u-fmt* (make-array 4 :element-type 'u32 :initial-element #xA5))
+(defvar *rsx-hd-tex-u-w* (make-array 4 :element-type 'u32 :initial-element 8))
+(defvar *rsx-hd-tex-u-h* (make-array 4 :element-type 'u32 :initial-element 8))
+(defvar *rsx-hd-tex-u-pitch* (make-array 4 :element-type 'u32 :initial-element 32))
+(defvar *rsx-hd-tex-u-min* (make-array 4 :element-type 'u32 :initial-element 1))
+(defvar *rsx-hd-tex-u-mag* (make-array 4 :element-type 'u32 :initial-element 1))
+(defvar *rsx-hd-tex-u-wrap-s* (make-array 4 :element-type 'u32 :initial-element 3))
+(defvar *rsx-hd-tex-u-wrap-t* (make-array 4 :element-type 'u32 :initial-element 3))
+(defvar *rsx-hd-tex-u-levels* (make-array 4 :element-type 'u32 :initial-element 1))
+(defvar *rsx-hd-tex-u-border* (make-array 4 :element-type 'u32 :initial-element 0))
+(defvar *rsx-hd-tex-u-remap* (make-array 4 :element-type 'u32
+                                         :initial-element (rsx-word NV4097_SET_TEXTURE_CONTROL1 :sources #xE4 :choices #xAA)))
 
 (defvar *rsx-hd-dc-off* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *rsx-hd-dc-span* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -539,6 +570,18 @@
       (declare (type u64 p))
       (if (> p #xFFFFFFFF) #xFFFFFFFF (wrap 32 p)))))
 
+(defun rsx-hd-tex-span-u (u)
+  "Conservative byte span of texture unit U (1..3)."
+  (declare (type u32 u))
+  (let* ((pitch (aref *rsx-hd-tex-u-pitch* u))
+         (w (aref *rsx-hd-tex-u-w* u))
+         (h (aref *rsx-hd-tex-u-h* u))
+         (levels (aref *rsx-hd-tex-u-levels* u))
+         (base (if (> pitch 0) (rsx-hd-mul-span pitch h) (rsx-hd-mul-span (rsx-hd-mul-span w h) 4)))
+         (span (if (> levels 1) (rsx-hd-mul-span base 2) base)))
+    (declare (type u32 pitch w h levels base span))
+    span))
+
 (defun rsx-hd-tex-span ()
   "Conservative byte span of texture unit 0, matching RSX-TEXTURE-BYTE-SPAN in effects.lisp."
   (let* ((base (if (> *rsx-hd-tex-pitch* 0)
@@ -573,48 +616,78 @@
       (let* ((c-span (rsx-hd-mul-span *rsx-hd-surf-pitch* *rsx-hd-surf-h*))
              (z-span (rsx-hd-mul-span *rsx-hd-depth-pitch* *rsx-hd-surf-h*))
              (t-span (if (= *rsx-hd-tex-en* 1) (rsx-hd-tex-span) 0))
-             (z-active (if (or (= *rsx-hd-depth-en* 1) (= *rsx-hd-depth-write* 1)) 1 0)))
-        (declare (type u32 c-span z-span t-span z-active))
-        (if (or (= *rsx-hd-dma-pending* 1)
-                (= (rsx-hd-range-hits-p *rsx-hd-dd-off* *rsx-hd-dd-span*
-                                        *rsx-hd-dd-n* *rsx-hd-dd-all*
-                                        *rsx-hd-surf-off* c-span) 1)
-                (and (= z-active 1)
-                     (= (rsx-hd-range-hits-p *rsx-hd-dc-off* *rsx-hd-dc-span*
-                                             *rsx-hd-dc-n* *rsx-hd-dc-all*
-                                             *rsx-hd-depth-off* z-span) 1))
-                (and (= *rsx-hd-tex-en* 1)
-                     (or (= (rsx-hd-range-hits-p *rsx-hd-dc-off* *rsx-hd-dc-span*
-                                                 *rsx-hd-dc-n* *rsx-hd-dc-all*
-                                                 *rsx-hd-tex-off* t-span) 1)
-                         (= (rsx-hd-range-hits-p *rsx-hd-dd-off* *rsx-hd-dd-span*
-                                                 *rsx-hd-dd-n* *rsx-hd-dd-all*
-                                                 *rsx-hd-tex-off* t-span) 1))))
-            1 0))))
+             (z-active (if (or (= *rsx-hd-depth-en* 1) (= *rsx-hd-depth-write* 1)) 1 0))
+             (hit (if (or (= *rsx-hd-dma-pending* 1)
+                          (= (rsx-hd-range-hits-p *rsx-hd-dd-off* *rsx-hd-dd-span*
+                                                  *rsx-hd-dd-n* *rsx-hd-dd-all*
+                                                  *rsx-hd-surf-off* c-span) 1)
+                          (and (= z-active 1)
+                               (= (rsx-hd-range-hits-p *rsx-hd-dc-off* *rsx-hd-dc-span*
+                                                       *rsx-hd-dc-n* *rsx-hd-dc-all*
+                                                       *rsx-hd-depth-off* z-span) 1))
+                          (and (= *rsx-hd-tex-en* 1)
+                               (or (= (rsx-hd-range-hits-p *rsx-hd-dc-off* *rsx-hd-dc-span*
+                                                           *rsx-hd-dc-n* *rsx-hd-dc-all*
+                                                           *rsx-hd-tex-off* t-span) 1)
+                                   (= (rsx-hd-range-hits-p *rsx-hd-dd-off* *rsx-hd-dd-span*
+                                                           *rsx-hd-dd-n* *rsx-hd-dd-all*
+                                                           *rsx-hd-tex-off* t-span) 1))))
+                      1 0)))
+        (declare (type u32 c-span z-span t-span z-active hit))
+        (loop for u from 1 to 3 do
+          (when (= (aref *rsx-hd-tex-u-en* u) 1)
+            (let ((uoff (aref *rsx-hd-tex-u-off* u))
+                  (uspan (rsx-hd-tex-span-u u)))
+              (declare (type u32 uoff uspan))
+              (when (or (= (rsx-hd-range-hits-p *rsx-hd-dc-off* *rsx-hd-dc-span*
+                                                *rsx-hd-dc-n* *rsx-hd-dc-all* uoff uspan) 1)
+                        (= (rsx-hd-range-hits-p *rsx-hd-dd-off* *rsx-hd-dd-span*
+                                                *rsx-hd-dd-n* *rsx-hd-dd-all* uoff uspan) 1))
+                (setq hit 1)))))
+        hit)))
 
 (defun rsx-hd-draw-needs-l2-p ()
   "Non-zero when RSX-HD-EMIT-DRAW requires the planner-synthesized NV4097_INVALIDATE_L2."
-  (if (= *rsx-hd-tex-en* 0)
-      0
-      (if (or (= *rsx-hd-tex-dirty* 1)
-              (and (> *rsx-hd-count* 0)
-                   (let ((span (rsx-hd-tex-span)))
-                     (declare (type u32 span))
-                     (or (and (/= *rsx-hd-tex-loc* 2)
-                              (= (rsx-hd-range-hits-p *rsx-hd-st-off* *rsx-hd-st-span*
-                                                      *rsx-hd-st-n* *rsx-hd-st-all*
-                                                      *rsx-hd-tex-off* span) 1))
-                         (and (/= *rsx-hd-tex-loc* 1)
-                              (= (rsx-hd-range-hits-p *rsx-hd-stm-off* *rsx-hd-stm-span*
-                                                      *rsx-hd-stm-n* *rsx-hd-stm-all*
-                                                      *rsx-hd-tex-off* span) 1))))))
-          1 0)))
+  (let ((any-en (if (= *rsx-hd-tex-en* 1) 1 0))
+        (stale-hit 0))
+    (declare (type u32 any-en stale-hit))
+    (when (and (= *rsx-hd-tex-en* 1) (> *rsx-hd-count* 0))
+      (let ((span (rsx-hd-tex-span)))
+        (declare (type u32 span))
+        (when (or (and (/= *rsx-hd-tex-loc* 2)
+                       (= (rsx-hd-range-hits-p *rsx-hd-st-off* *rsx-hd-st-span*
+                                               *rsx-hd-st-n* *rsx-hd-st-all*
+                                               *rsx-hd-tex-off* span) 1))
+                  (and (/= *rsx-hd-tex-loc* 1)
+                       (= (rsx-hd-range-hits-p *rsx-hd-stm-off* *rsx-hd-stm-span*
+                                               *rsx-hd-stm-n* *rsx-hd-stm-all*
+                                               *rsx-hd-tex-off* span) 1)))
+          (setq stale-hit 1))))
+    (loop for u from 1 to 3 do
+      (when (= (aref *rsx-hd-tex-u-en* u) 1)
+        (setq any-en 1)
+        (when (> *rsx-hd-count* 0)
+          (let ((uloc (aref *rsx-hd-tex-u-loc* u))
+                (uoff (aref *rsx-hd-tex-u-off* u))
+                (uspan (rsx-hd-tex-span-u u)))
+            (declare (type u32 uloc uoff uspan))
+            (when (or (and (/= uloc 2)
+                           (= (rsx-hd-range-hits-p *rsx-hd-st-off* *rsx-hd-st-span*
+                                                   *rsx-hd-st-n* *rsx-hd-st-all*
+                                                   uoff uspan) 1))
+                      (and (/= uloc 1)
+                           (= (rsx-hd-range-hits-p *rsx-hd-stm-off* *rsx-hd-stm-span*
+                                                   *rsx-hd-stm-n* *rsx-hd-stm-all*
+                                                   uoff uspan) 1)))
+              (setq stale-hit 1))))))
+    (if (and (= any-en 1) (or (= *rsx-hd-tex-dirty* 1) (= stale-hit 1))) 1 0)))
 
 (defun rsx-hd-draw-word-count (need-wait need-l2 need-vc)
   "Exact u32 word count emitted by RSX-HD-EMIT-DRAW for current state and barrier flags."
   (declare (type u32 need-wait need-l2 need-vc))
   (let* ((base 112) ; 35 fixed m1 (70) + 2 mn4 viewport (10) + 2 bulk16 VA (34) - 2 tex0-control0 accounted below = 112
          (tex-w (if (= *rsx-hd-tex-en* 1) 18 2))
+         (tex-u-w 0)
          (vp-w (if (> *rsx-hd-vp-nwords* 0)
                    (+ 2 *rsx-hd-vp-nwords* (ash (+ *rsx-hd-vp-nwords* 31) -5))
                    0))
@@ -626,8 +699,11 @@
                    (* 2 (ash (+ *rsx-hd-count* 255) -8))
                    0))
          (bar-w (* 2 (+ need-wait need-l2 need-vc))))
-    (declare (type u32 base tex-w vp-w vc-chunks vc-w da-w bar-w))
-    (+ base tex-w vp-w vc-w da-w bar-w)))
+    (declare (type u32 base tex-w tex-u-w vp-w vc-chunks vc-w da-w bar-w))
+    (loop for u from 1 to 3 do
+      (when (= (aref *rsx-hd-tex-u-en* u) 1)
+        (incf tex-u-w 18)))
+    (+ base tex-w tex-u-w vp-w vc-w da-w bar-w)))
 
 ;;; ---- State configuration helpers ------------------------------------------------------------------
 
@@ -637,6 +713,28 @@
   (rsx-hd-reset-scalars)
   (dotimes (i 16)
     (setf (aref *rsx-hd-va-en* i) 0 (aref *rsx-hd-va-off* i) 0 (aref *rsx-hd-va-fmt* i) 2))
+  (dotimes (u 4)
+    (setf (aref *rsx-hd-tex-u-en* u) 0))
+  nil)
+
+(defun rsx-hd-set-tex-u (u en loc off fmt remap w h pitch levels min mag wrap-s wrap-t border)
+  "Configure texture unit U (0..3); unit 0 also updates the unit-0 scalar state."
+  (declare (type u32 u en loc off fmt remap w h pitch levels min mag wrap-s wrap-t border))
+  (when (< u 4)
+    (setf (aref *rsx-hd-tex-u-en* u) (logand en 1)
+          (aref *rsx-hd-tex-u-loc* u) loc (aref *rsx-hd-tex-u-off* u) off
+          (aref *rsx-hd-tex-u-fmt* u) fmt (aref *rsx-hd-tex-u-remap* u) remap
+          (aref *rsx-hd-tex-u-w* u) w (aref *rsx-hd-tex-u-h* u) h
+          (aref *rsx-hd-tex-u-pitch* u) pitch (aref *rsx-hd-tex-u-levels* u) levels
+          (aref *rsx-hd-tex-u-min* u) min (aref *rsx-hd-tex-u-mag* u) mag
+          (aref *rsx-hd-tex-u-wrap-s* u) wrap-s (aref *rsx-hd-tex-u-wrap-t* u) wrap-t
+          (aref *rsx-hd-tex-u-border* u) border)
+    (when (= u 0)
+      (setq *rsx-hd-tex-en* (logand en 1) *rsx-hd-tex-loc* loc *rsx-hd-tex-off* off
+            *rsx-hd-tex-fmt* fmt *rsx-hd-tex-remap* remap *rsx-hd-tex-w* w *rsx-hd-tex-h* h
+            *rsx-hd-tex-pitch* pitch *rsx-hd-tex-levels* levels *rsx-hd-tex-min* min
+            *rsx-hd-tex-mag* mag *rsx-hd-tex-wrap-s* wrap-s *rsx-hd-tex-wrap-t* wrap-t
+            *rsx-hd-tex-border* border)))
   nil)
 
 (defun rsx-hd-reset-hw ()
@@ -915,7 +1013,35 @@
                                        :wrap-t *rsx-hd-tex-wrap-t* :wrap-r *rsx-hd-tex-wrap-s*)
                              0)))
                (((NV4097_SET_TEXTURE_BORDER_COLOR 0) 0)
-                (when (= *rsx-hd-tex-en* 1) (rsx-hd-m1 buf pos NV4097_SET_TEXTURE_BORDER_COLOR *rsx-hd-tex-border* 0)))
+                (when (= *rsx-hd-tex-en* 1) (rsx-hd-m1 buf pos NV4097_SET_TEXTURE_BORDER_COLOR *rsx-hd-tex-border* 0))
+                (loop for u from 1 to 3 do
+                  (when (= (aref *rsx-hd-tex-u-en* u) 1)
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_OFFSET u (aref *rsx-hd-tex-u-off* u))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_FORMAT u
+                                   (rsx-word NV4097_SET_TEXTURE_FORMAT
+                                             :location (aref *rsx-hd-tex-u-loc* u) :borderless 1 :dimension 2
+                                             :format (aref *rsx-hd-tex-u-fmt* u) :levels (aref *rsx-hd-tex-u-levels* u)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_CONTROL1 u (aref *rsx-hd-tex-u-remap* u))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_IMAGE_RECT u
+                                   (rsx-word NV4097_SET_TEXTURE_IMAGE_RECT
+                                             :width (aref *rsx-hd-tex-u-w* u) :height (aref *rsx-hd-tex-u-h* u)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_CONTROL3 u
+                                   (rsx-word NV4097_SET_TEXTURE_CONTROL3 :depth 1 :pitch (aref *rsx-hd-tex-u-pitch* u)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_CONTROL0 u
+                                   (rsx-word NV4097_SET_TEXTURE_CONTROL0
+                                             :enable 1
+                                             :max-lod (if (> (aref *rsx-hd-tex-u-levels* u) 1)
+                                                          (ash (- (aref *rsx-hd-tex-u-levels* u) 1) 8)
+                                                          0)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_FILTER u
+                                   (rsx-word NV4097_SET_TEXTURE_FILTER :convolution 1
+                                             :min (aref *rsx-hd-tex-u-min* u) :mag (aref *rsx-hd-tex-u-mag* u)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_ADDRESS u
+                                   (rsx-word NV4097_SET_TEXTURE_ADDRESS
+                                             :wrap-s (aref *rsx-hd-tex-u-wrap-s* u)
+                                             :wrap-t (aref *rsx-hd-tex-u-wrap-t* u)
+                                             :wrap-r (aref *rsx-hd-tex-u-wrap-s* u)))
+                    (rsx-hd-m1-idx buf pos NV4097_SET_TEXTURE_BORDER_COLOR u (aref *rsx-hd-tex-u-border* u)))))
                ;; Vertex program & constants
                ((NV4097_SET_TRANSFORM_PROGRAM_LOAD 0)
                 (when (> *rsx-hd-vp-nwords* 0) (rsx-hd-m1 buf pos NV4097_SET_TRANSFORM_PROGRAM_LOAD *rsx-hd-vp-start*)))
@@ -1017,13 +1143,7 @@
                               (if (> line-bytes (- #xFFFFFFFF stride)) #xFFFFFFFF (+ stride line-bytes))))))
           (declare (type u32 out-span))
           (if (= dst-dma *rsx-hd-local-dma*)
-              (progn
-                (rsx-hd-add-st dst-off out-span)
-                (setq *rsx-hd-va-dirty* 1))
-              (progn
-                (rsx-hd-add-stm dst-off out-span)
-                (dotimes (i 16)
-                  (when (and (= (aref *rsx-hd-va-en* i) 1)
-                             (/= (logand (aref *rsx-hd-va-off* i) #x80000000) 0))
-                    (setq *rsx-hd-va-dirty* 1))))))
+              (rsx-hd-add-st dst-off out-span)
+              (rsx-hd-add-stm dst-off out-span))
+          (setq *rsx-hd-va-dirty* 1))
         pos)))

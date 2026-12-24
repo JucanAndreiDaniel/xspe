@@ -1,0 +1,10 @@
+ok    depth test (green near, blue mid, red far): FF00FF00 FFFF0000 FF00FF00 FFFF0000
+ok    blend + top-half scissor: D63333FF D6FF3333 FF0000FF FFFF0000
+ok    textured quad (mod 1.0): FF0000FF FF00FF00 FFFF0000 FFFFFFFF
+ok    textured quad (cached FP, mod 0.5): FF000080 FF008000 FF800000 FF808080
+present: rsx: unsupported raster state (stencil, alpha test, or logic op): CPU tiles draw it
+ok    refused alpha-test fallback preserves left half: FF000080 FF00FFFF FF800000 FF00FFFF
+present: rsx (reference): draws=7 clears=3 fp=2 fp-hits=5 tex=1 tex-hits=1
+present: rsx refused[4]=1
+present_rsxrast: all checks passed
+[exit 0]

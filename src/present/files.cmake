@@ -156,6 +156,11 @@ set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
+# on the RSX (XSPE_GPU=rsx): the software rasterizer's assembled triangles drawn by the RSX (rsxraster.lisp),
+# using the declarative FIFO builder (src/isa/rsx/hostdraw.lisp) and grvrsx-compiled VP/FP programs
+set(XSPE_PRESENT_RSX
+    ${XSPE_PRESENT_SW}
+    ${CMAKE_CURRENT_LIST_DIR}/rsxraster.lisp)
 # a machine's programs as the CPU's vector code on the software rasterizer's lanes (swlanes.lisp): its pair appends it
 # after its programs' grv translator, where the build has the CPU back end (XSPE_GRVX64), and defines its hooks
 set(XSPE_PRESENT_SWLANES ${CMAKE_CURRENT_LIST_DIR}/swlanes.lisp)
@@ -227,6 +232,12 @@ elseif(XSPE_GPU STREQUAL "amdgpu")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_AM})
 elseif(XSPE_GPU STREQUAL "sw")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_SW})
+elseif(XSPE_GPU STREQUAL "rsx")
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp
+        ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX})
 elseif(XSPE_GPU STREQUAL "adreno")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_A8}
         ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
@@ -259,7 +270,7 @@ set(XSPE_PRESENT_SWRASTER OFF)
 set(XSPE_PRESENT_GRV_FP OFF)
 set(XSPE_PRESENT_CLEARS_ONLY OFF)
 set(XSPE_PRESENT_GUEST_MEMORY OFF)
-if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915|nvrm|d3dkmt_nv)$")
+if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|rsx|i915|nvrm|d3dkmt_nv)$")
     set(XSPE_PRESENT_SWRASTER ON)
 endif()
 if(XSPE_GPU_DRAWS_GRV)

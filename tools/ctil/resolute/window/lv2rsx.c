@@ -53,6 +53,11 @@ enum {
 	IO_BYTES = 0x100000, PAGE_1M = 0x400,   /* main memory is mapped for the RSX by the MiB */
 	COMMANDS = 0x1000,                      /* where the commands start in it, as libgcm_sys's do */
 	SLOT_BYTES = 0x200,                     /* a flip's commands, and the jump to the other slot */
+	HOST_FIFO_BASE = 0x2000,                /* host presenter FIFO slice inside the first MiB (56 KiB) */
+	HOST_FIFO_WORDS = 14336,
+	HOST_LABEL_OFF = 0x40,                  /* label slot 4 (offsets 0x00/0x10 are heads 0/1, 0x30 display) */
+	HOST_VRAM_OFF = 0x1000000,              /* 16 MiB above the display buffers */
+	HOST_IO_BYTES = 0x200000,               /* 2 MiB IO arena for host presenter vertices/readback */
 	PICTURES = 0x10000,                     /* where the pictures start in the first MiB */
 	AREAS = 8, BUFFERS = 2
 };
@@ -62,7 +67,9 @@ enum {
 /* the context's words that LV2 keeps for the program (src/sys/ps3/lv2/gcmsys.lisp, RsxDriverInfo) */
 enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYTES = 0x40, INFO_FLIP_FLAGS = 8 };
 
-static uint32_t context, info, control, io, slot;
+static uint32_t context, info, control, io, slot, local_base, host_io_idx, host_fence;
+static uint32_t reports_base;
+static int host_timed_out;
 
 /* main memory mapped for the RSX, at ADDRESS for the processor and at OFFSET for the RSX; the first is of the commands */
 static struct { uint32_t address, offset, bytes; } area[AREAS];
@@ -107,6 +114,8 @@ uint32_t lv2win_open(uint32_t *bytes)
 		return 0;
 	info = (uint32_t)driver;
 	control = (uint32_t)dma + 0x40; /* put, get, the reference */
+	local_base = (uint32_t)local;
+	reports_base = (uint32_t)report;
 	if (word(info + INFO_VERSION) != DRIVER_VERSION) {
 		lv2_puts("window: the RSX driver's version is ");
 		CTIL_N(host_write_udec)(word(info + INFO_VERSION));
@@ -224,4 +233,69 @@ int lv2win_flip(uint32_t k)
 int lv2win_flipped(void)
 {
 	return (word(info + INFO_HEADS + HEAD * INFO_HEAD_BYTES + INFO_FLIP_FLAGS) & FLIP_DONE) != 0;
+}
+
+uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out)
+{
+	if (!local_base || LOCAL_BYTES <= HOST_VRAM_OFF)
+		return 0;
+	*offset_out = HOST_VRAM_OFF;
+	*bytes_out = LOCAL_BYTES - HOST_VRAM_OFF;
+	return local_base + HOST_VRAM_OFF;
+}
+
+uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out)
+{
+	if (!io)
+		return 0;
+	if (!host_io_idx) {
+		if (map("the RSX host presenter IO arena", HOST_IO_BYTES) != 0)
+			return 0;
+		host_io_idx = areas;
+	}
+	*offset_out = area[host_io_idx - 1].offset;
+	*bytes_out = area[host_io_idx - 1].bytes;
+	return area[host_io_idx - 1].address;
+}
+
+int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
+{
+	const uint32_t cur = COMMANDS + slot * SLOT_BYTES;
+	const uint32_t next = COMMANDS + (slot ^ 1) * SLOT_BYTES;
+	uint32_t k, fence, waited;
+	volatile uint32_t *to, *slot_p, *label_p;
+	if (host_timed_out)
+		return -2;
+	if (!io || !reports_base || count == 0 || count + 12 > HOST_FIFO_WORDS)
+		return -1;
+	fence = ++host_fence;
+	if (!fence)
+		fence = ++host_fence;
+	label_p = (volatile uint32_t *)(uintptr_t)(reports_base + HOST_LABEL_OFF);
+	*label_p = 0;
+	to = (volatile uint32_t *)(uintptr_t)(io + HOST_FIFO_BASE);
+	for (k = 0; k < count; k++)
+		to[k] = words[k];
+	/* Back-end semaphore release on label slot 4 (bind NV4097_SET_CONTEXT_DMA_SEMAPHORE = 0x01A4 first),
+	 * then jump to the next flip slot. NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE (0x1D70) swaps bytes 0 and 2. */
+	to[k++] = COMMAND(0x01A4);
+	to[k++] = LABELS;
+	to[k++] = COMMAND(0x1D6C);
+	to[k++] = HOST_LABEL_OFF;
+	to[k++] = COMMAND(0x1D70);
+	to[k++] = ((fence & 0xFFu) << 16) | (fence & 0xFF00FF00u) | ((fence >> 16) & 0xFFu);
+	to[k++] = JUMP(next);
+	slot_p = (volatile uint32_t *)(uintptr_t)(io + cur);
+	slot_p[0] = JUMP(HOST_FIFO_BASE);
+	__asm__ __volatile__("sync" : : : "memory");
+	*(volatile uint32_t *)(uintptr_t)control = next;
+	slot ^= 1;
+	for (waited = 0; waited < 500000u; waited++) {
+		if (*label_p == fence)
+			return 0;
+		LV2_SC(sys_timer_usleep, 2);
+	}
+	/* Latch the timeout so no later submit overwrites HOST_FIFO_BASE while the RSX may still read it (#4622). */
+	host_timed_out = 1;
+	return -2;
 }

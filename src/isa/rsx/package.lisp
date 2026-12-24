@@ -47,7 +47,7 @@
     #:vp-src-bits #:vp-assemble #:vp-disassemble #:vp-encode-words #:vp-decode-words
     ;; the fragment program (fp.lisp)
     #:rsx-fp #:fp-decode #:fp-execute #:fp-fetch #:fp-fetch-word #:fp-opcode #:fp-has-constant #:fp-length
-    #:fp-flow-p #:fp-run #:fp-encoding
+    #:fp-flow-p #:fp-run #:fp-run-words #:fp-encoding
     #:fp-src-bits #:fp-assemble #:fp-disassemble #:fp-constant #:fp-swap-word #:fp-memory-words
     #:fp-encode-words #:fp-decode-words
     ;; the command processor (fifo.lisp, dispatch.lisp)

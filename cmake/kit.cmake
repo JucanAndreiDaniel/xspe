@@ -125,6 +125,10 @@ elseif(XSPE_GPU STREQUAL "pica")
     # the PICA200 (tools/ctil/resolute/pica: no GPU on unix) and screen, as on the Voodoo
     set(xspe_gpu_resolutes pica,screen)
     set(xspe_dos_gpu_resolutes "")
+elseif(XSPE_GPU STREQUAL "rsx")
+    # the PS3's RSX (tools/ctil/resolute/rsx: LV2 hardware via lv2rsx.c, reference RSX elsewhere) and screen
+    set(xspe_gpu_resolutes rsx,screen)
+    set(xspe_dos_gpu_resolutes "")
 elseif(XSPE_GPU STREQUAL "mtl")
     if(XSPE_WITH_METAL AND NOT APPLE)
         message(FATAL_ERROR "XSPE_GPU=mtl with XSPE_WITH_METAL=ON requires an Apple platform")
@@ -199,7 +203,7 @@ string(REGEX REPLACE ",$" "" xspe_resolutes "${xspe_resolutes}")
 if(XSPE_HOST_MISSING)
     # src/files.cmake warned what the host lacks
     message(STATUS "XSPE_HOST=${XSPE_HOST} is incomplete: the emulator binary is not built")
-elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "dx12" OR (XSPE_GPU STREQUAL "mtl" AND (APPLE OR NOT XSPE_WITH_METAL)) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
+elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "rsx" OR XSPE_GPU STREQUAL "dx12" OR (XSPE_GPU STREQUAL "mtl" AND (APPLE OR NOT XSPE_WITH_METAL)) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
     set(kit_c ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.c)
     set(kit_lisp ${XSPE_LISP})
     # All of the kit's build-time plans (host tiles, every pair onto the CPU host, kit grv back-end plans,
@@ -274,6 +278,29 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvadrenoplans})
+    endif()
+    # grv's plans on the RSX's VP and FP (unsafe float model: queued after exact-float sections)
+    if(XSPE_GPU STREQUAL "rsx")
+        set(kit_grvrsxplans ${XSPE_GEN_DIR}/grvrsxpl.lisp)
+        set(kit_rsx_files)
+        foreach(f ${kit_lisp})
+            if(f MATCHES "/src/isa/rsx/")
+                list(APPEND kit_rsx_files ${f})
+            endif()
+        endforeach()
+        xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrsxplans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrsx.lisp"
+            RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
+            LOAD ${PROJECT_SOURCE_DIR}/src/core/cmdplan.lisp ${kit_rsx_files} ${XSPE_ISEL_CORE}
+                 ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+                 ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+                 ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+        list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp at)
+        if(at LESS 0)
+            message(FATAL_ERROR "kit.cmake: no src/isel/grvrsx.lisp in XSPE_LISP")
+        endif()
+        math(EXPR at "${at} + 1")
+        list(INSERT kit_lisp ${at} ${kit_grvrsxplans})
     endif()
     # grv's plans on RDNA (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "amdgpu")
@@ -516,7 +543,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/none.lisp)
     elseif(XSPE_GPU STREQUAL "dx12")
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/dx12body.lisp)
-    elseif(NOT XSPE_GPU MATCHES "^(voodoo|sgx|i915|sw|amdgpu|adreno|pica|dx8|mtl|d3dkmt_nv|nvrm)$")
+    elseif(NOT XSPE_GPU MATCHES "^(voodoo|sgx|i915|sw|amdgpu|adreno|rsx|pica|dx8|mtl|d3dkmt_nv|nvrm)$")
         list(APPEND xspe_host_layers ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/vkbody.lisp)
     endif()
     # a second host of the recompiler (src/rec/files.cmake): its ISA before the selector's files, and the recompiler's own
@@ -692,6 +719,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(xspe_gpu_rt ${xspe_rt}/adreno/adreno.c)
     elseif(XSPE_GPU STREQUAL "pica")
         set(xspe_gpu_rt ${xspe_rt}/pica/pica.c ${xspe_rt}/screen/screen.c)
+    elseif(XSPE_GPU STREQUAL "rsx")
+        set(xspe_gpu_rt ${xspe_rt}/rsx/rsx.c ${xspe_rt}/screen/screen.c)
     elseif(XSPE_GPU STREQUAL "dx8")
         set(xspe_gpu_rt ${xspe_rt}/dx8/dx8.c ${xspe_rt}/screen/screen.c)
     elseif(XSPE_GPU STREQUAL "mtl")
@@ -843,7 +872,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         "CTIL_HOST_H=\"${XSPE_PREFIX}_host.h\"")
     target_include_directories(${XSPE_PREFIX} PRIVATE ${CMAKE_BINARY_DIR} ${xspe_rt_inc}/common ${xspe_rt_inc}/unix ${xspe_rt_inc}/android ${xspe_rt_inc}/win32
         ${xspe_rt_inc}/vulkan ${xspe_rt_inc}/dx12 ${xspe_rt_inc}/metal ${xspe_rt_inc}/voodoo ${xspe_rt_inc}/screen
-        ${xspe_rt_inc}/pica ${xspe_rt_inc}/dx8 ${xspe_rt_inc}/hsa ${xspe_rt_inc}/d3dkmt ${xspe_rt_inc}/amdgpu ${xspe_rt_inc}/d3dkmt_nv ${xspe_rt_inc}/nvrm ${xspe_rt_inc}/adreno
+        ${xspe_rt_inc}/pica ${xspe_rt_inc}/rsx ${xspe_rt_inc}/dx8 ${xspe_rt_inc}/hsa ${xspe_rt_inc}/d3dkmt ${xspe_rt_inc}/amdgpu ${xspe_rt_inc}/d3dkmt_nv ${xspe_rt_inc}/nvrm ${xspe_rt_inc}/adreno
         ${xspe_rt_inc}/window ${XSPE_GEN_DIR})
     if(xspe_rocm_rt)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_ROCM_DIR}/include)
@@ -855,7 +884,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             -P ${PROJECT_SOURCE_DIR}/cmake/commit.cmake
         BYPRODUCTS ${XSPE_GEN_DIR}/xspe_commit.h VERBATIM)
     add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_commit)
-    if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "dx12"
+    if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "rsx" OR XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "dx12"
             OR xspe_gpu_none)
         # the window without a Vulkan surface (also with no presenter at all: XSPE_WITH_VULKAN=OFF) (tools/ctil/resolute/sdl3/sdl3.c, tools/ctil/resolute/window)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_SDL3_NO_VULKAN CTIL_WINDOW_NO_VULKAN)
@@ -884,7 +913,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
     elseif(XSPE_GPU STREQUAL "dx12")
         target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12 dxgi dxguid)
-    elseif(XSPE_WITH_VULKAN AND NOT XSPE_GPU STREQUAL "voodoo" AND NOT XSPE_GPU STREQUAL "sgx" AND NOT XSPE_GPU STREQUAL "pica" AND NOT XSPE_GPU STREQUAL "i915" AND NOT XSPE_GPU STREQUAL "amdgpu" AND NOT XSPE_GPU STREQUAL "d3dkmt_nv" AND NOT XSPE_GPU STREQUAL "nvrm" AND NOT XSPE_GPU STREQUAL "sw" AND NOT XSPE_GPU STREQUAL "dx8" AND NOT XSPE_GPU STREQUAL "adreno")
+    elseif(XSPE_WITH_VULKAN AND NOT XSPE_GPU STREQUAL "voodoo" AND NOT XSPE_GPU STREQUAL "sgx" AND NOT XSPE_GPU STREQUAL "pica" AND NOT XSPE_GPU STREQUAL "i915" AND NOT XSPE_GPU STREQUAL "amdgpu" AND NOT XSPE_GPU STREQUAL "d3dkmt_nv" AND NOT XSPE_GPU STREQUAL "nvrm" AND NOT XSPE_GPU STREQUAL "sw" AND NOT XSPE_GPU STREQUAL "dx8" AND NOT XSPE_GPU STREQUAL "adreno" AND NOT XSPE_GPU STREQUAL "rsx")
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_LIB})
     endif()
     if(WIN32 OR (XSPE_PLATFORM STREQUAL "win32" AND NOT XSPE_NET_HOST_IS STREQUAL "none"))

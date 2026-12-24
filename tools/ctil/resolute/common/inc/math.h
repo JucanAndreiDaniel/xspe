@@ -34,6 +34,8 @@ double trunc(double x);
 float truncf(float x);
 double floor(double x);
 float floorf(float x);
+double ceil(double x);
+float ceilf(float x);
 double modf(double x, double *ip);
 double sqrt(double x);
 float sqrtf(float x);

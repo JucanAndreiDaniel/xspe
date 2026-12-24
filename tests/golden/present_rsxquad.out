@@ -7,5 +7,5 @@ rsx hostdraw: refused vertex program exceeding 2048 words
 rsx hostdraw: refused vertex constants exceeding 256 words
 rsx hostdraw: refused surface dimension outside 1..4095
 rsx hostdraw: refused vertex attribute index outside 0..15
-present_rsxquad: 76 checks passed, 4 draws, 4 clears, 1 transfers
+present_rsxquad: 78 checks passed, 4 draws, 4 clears, 1 transfers
 [exit 0]

@@ -296,7 +296,24 @@
         (rq-assert (= (count-decoded-method dec "NV4097_WAIT_FOR_IDLE") 2)
                    "main-memory texture copy -> sample emits WAIT_FOR_IDLE for copy and draw")
         (rq-assert (= (count-decoded-method dec "NV4097_INVALIDATE_L2") 1)
-                   "main-memory texture copy -> sample emits INVALIDATE_L2 before second draw")))))
+                   "main-memory texture copy -> sample emits INVALIDATE_L2 before second draw")))
+
+    ;; 10. (#4643) Vertices at main X, draw, rsx-hd-reset, copy into main X, array at main X, draw:
+    ;;     every copy marks *rsx-hd-va-dirty* so the second draw emits INVALIDATE_VERTEX_CACHE_FILE
+    ;;     even when no main-memory vertex array was enabled at the moment of the copy.
+    (rsx-hd-reset-hw)
+    (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
+      (setq *rsx-hd-vp-nwords* 4 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
+      (rsx-hd-set-va 0 (logior #x80000000 #x20000) 2 4 16)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (rsx-hd-reset)
+      (setq pos (rsx-hd-emit-copy fifo pos #xFEED0000 #xFEED0001 #x00000 #x20000 96 96 96 1))
+      (setq *rsx-hd-vp-nwords* 0 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
+      (rsx-hd-set-va 0 (logior #x80000000 #x20000) 2 4 16)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (let ((dec (decode-and-verify-fifo "main-memory VA -> rsx-hd-reset -> copy -> VA -> draw (#4643)" fifo pos)))
+        (rq-assert (= (count-decoded-method dec "NV4097_INVALIDATE_VERTEX_CACHE_FILE") 1)
+                   "main-memory copy before VA reassignment emits INVALIDATE_VERTEX_CACHE_FILE before draw")))))
 
 (defun verify-emitter-limits ()
   "Verify buffer capacity, VP word/const caps, surface dimension caps, and VA index checks refuse cleanly."

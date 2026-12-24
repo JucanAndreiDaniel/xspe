@@ -849,4 +849,17 @@ int32_t CTIL_N(host_file_close)(uint32_t h)
 }
 #endif
 
+/* ---- serial fallback for independent loops (unix.h: host_par_for / host_par_worker) ---- */
+
+#ifndef CON_NO_HOST_PAR
+void CTIL_N(host_par_for)(ctil_par_fn fn, void *ctx, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++)
+		fn(ctx, i);
+}
+
+uint32_t CTIL_N(host_par_worker)(void) { return 0; }
+#endif
+
 #endif

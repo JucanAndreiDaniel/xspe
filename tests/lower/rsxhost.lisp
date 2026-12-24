@@ -15,7 +15,7 @@
     (setq *rsx-hd-tex-en* 1 *rsx-hd-tex-dirty* 1 *rsx-hd-va-dirty* 1 *rsx-hd-count* 6)
     (setq n2 (rsx-hd-emit-draw *test-fifo* n1))
     (setq n3 (rsx-hd-emit-copy *test-fifo* n2 #xFEED0000 #xFEED0001 0 #x20000 256 256 256 64))
-    ;; Frame 2 clear after copy emits +2 words (WAIT_FOR_IDLE); RTT draw sampling surface 0 emits +4 (WFI + L2)
+    ;; Frame 2 clear after copy emits +2 words (WAIT_FOR_IDLE); RTT draw sampling surface 0 emits +6 (WFI + L2 + VC)
     (setq n4 (rsx-hd-emit-clear *test-fifo* n3))
     (setq *rsx-hd-surf-off* #x40000 *rsx-hd-tex-off* 0 *rsx-hd-tex-dirty* 0)
     (setq n5 (rsx-hd-emit-draw *test-fifo* n4))

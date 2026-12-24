@@ -593,6 +593,44 @@
       (setf (sh-ip sh) (sh-next sh))))
   (sh-steps sh))
 
+(defun fp-fetch-array-word (words nwords idx)
+  "word IDX of a memory-order FP array WORDS (length NWORDS), 16-bit halves swapped back"
+  (declare (type (simple-array u32 (2176)) words) (type u32 nwords idx))
+  (if (< idx nwords)
+      (let ((w (aref words idx)))
+        (declare (type u32 w))
+        (logior (ash (ldb (byte 16 0) w) 16) (ldb (byte 16 16) w)))
+      0))
+
+(defun fp-fetch-array (words nwords slot)
+  "the 128-bit slot SLOT of a memory-order FP array WORDS (length NWORDS)"
+  (declare (type (simple-array u32 (2176)) words) (type u32 nwords slot))
+  (let ((i (* 4 slot)))
+    (declare (type u32 i))
+    (logior (ash (fp-fetch-array-word words nwords i) 96)
+            (ash (fp-fetch-array-word words nwords (+ i 1)) 64)
+            (ash (fp-fetch-array-word words nwords (+ i 2)) 32)
+            (fp-fetch-array-word words nwords (+ i 3)))))
+
+(defun fp-run-words (sh words nwords limit)
+  "run the memory-order fragment program in WORDS (length NWORDS) on SH without touching guest memory"
+  (declare (type shade sh) (type (simple-array u32 (2176)) words) (type u32 nwords limit))
+  (setf (sh-ip sh) 0 (sh-base sh) 0)
+  (loop
+    (fp-structure sh)
+    (when (or (= (sh-done sh) 1) (>= (sh-steps sh) limit) (>= (* 4 (sh-ip sh)) nwords))
+      (return))
+    (let ((insn (fp-fetch-array words nwords (sh-ip sh))))
+      (when (= (fp-has-constant insn) 1)
+        (shade-set-const sh (logand (+ (sh-ip sh) 1) 511) (fp-fetch-array words nwords (+ (sh-ip sh) 1))))
+      (setf (sh-next sh) (+ (sh-ip sh) 1 (fp-has-constant insn)) (sh-src-taint sh) 0)
+      (fp-execute sh insn)
+      (setf (sh-steps sh) (+ (sh-steps sh) 1))
+      (when (= (ldb (byte 1 96) insn) 1)
+        (setf (sh-done sh) 1))
+      (setf (sh-ip sh) (sh-next sh))))
+  (sh-steps sh))
+
 ;;; ---- assembling and listing (compile time: tests, harnesses, docs) -------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
