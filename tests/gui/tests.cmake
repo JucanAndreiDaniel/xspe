@@ -71,10 +71,11 @@ add_test(NAME gui_panels_same
 if(NOT WIN32)
     xspe_lower_run(lower_gui_making gui_making ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/making.lisp NO_ECL)
-    # the sources' update and the branches, by a builder that is a shell script
+    # the sources' update and the branches, by a builder that is a shell script. Apart, for its first case is a menu that finds
+    # no sources in its folder and above, and a build folder may be inside them
     xspe_lower_run(lower_gui_sources gui_sources ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/cases.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/sources.lisp NO_ECL)
+        ${CMAKE_CURRENT_LIST_DIR}/sources.lisp NO_ECL APART)
     # the C menu's cases in which an emulator runs, beside the menu
     xspe_lower_run(lower_gui_runs gui_runs ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/cases.lisp
