@@ -17,8 +17,8 @@
 (defmacro scene-end () (nth-value 1 (scene-memory)))
 (defmacro declaim-tables ()
   `(declaim (type (simple-array u32 (,(length (scene-memory)))) *at* *word*) (type (simple-array u32 (,(* +w+ +h+))) *card* *cpu*)))
-;; the draws by the 3D queue, of 160, and the pixels that may be one step off
-(defconstant +queued+ (if (>= (isa.rdna:rdna-gfx) 10) 160 0))
+;; the draws by the 3D queue, of 160, and the pixels that may be one step off (GFX10/11 only, matching am3d.lisp)
+(defconstant +queued+ (if (or (= (isa.rdna:rdna-gfx) 10) (= (isa.rdna:rdna-gfx) 11)) 160 0))
 (declaim-tables)
 (defvar *at* (scene-table :at))
 (defvar *word* (scene-table :word))

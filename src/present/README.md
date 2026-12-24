@@ -460,7 +460,7 @@ used in place, buffers shared with the screen, card memory that the processor wr
 - The 3D wave32 compute rasterizer (`am3d.lisp`): mirrors `a8raster.lisp`'s architecture over
   `swraster.lisp`, executing colour/depth clears directly in VRAM and splicing each fragment program
   (the pair's grv graph, through `swshade.lisp`'s `present-grv-fp-*` hooks: the PS3's are
-  `src/sys/ps3/rastergrv.lisp`) into a fused RDNA 2 / RDNA 4 wave32 compute
+  `src/sys/ps3/rastergrv.lisp`) into a fused GFX9 (wave64) or RDNA 2 / RDNA 4 (wave32) compute
   triangle rasterizer compiled by `grvrdna.lisp` (exact 1/256 subpixel top-left edge tests,
   perspective/flat/noperspective interpolation, 2D nearest/bilinear textures, kill, alpha test, depth
   test/write, blending, write mask, and 64x64 coarse tile binning for large meshes), with seamless

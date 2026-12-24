@@ -584,6 +584,8 @@ xspe_eval_test(core_grv_peephole ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/cor
 xspe_eval_test(core_grv_peephole_derive ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole_derive.lisp)
 # host-neutral cost-searched four-component register and vector packer (src/core/grvpack.lisp, #3422)
 xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvpack.lisp)
+# host-neutral DEFINE-GRV-RA-FEW refusal and boundary guards (src/core/grvalloc.lisp)
+xspe_eval_test(core_grvfew ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvfew.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the ADPCM kinds (src/core/audio/adpcm.lisp): the derived steps, each clause, long runs; and what they refuse
