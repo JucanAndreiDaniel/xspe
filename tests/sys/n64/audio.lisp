@@ -32,7 +32,7 @@
     (setf (aref *aud-in* i) (logior (ash (logand tri #xFFFF) 16) (logand noise #xFFFF)))
     (mem-write 32 (+ #x10000 (* 4 i)) (aref *aud-in* i))))
 
-(defun wr32 (p v) (bus-write32 p v #xFFFFFFFF))
+(defun wr32 (p v) (mips-bus-write32 p v))
 (defun advance (cycles) (setq *now* (+ *now* cycles)) (run-events))
 
 (let ((per (floor 48681812 32000)))

@@ -11,7 +11,7 @@
 
 (in-package :sys.n64)
 
-(defun put32 (p v) (declare (type u32 p v)) (bus-write32 p v #xFFFFFFFF))
+(defun put32 (p v) (declare (type u32 p v)) (mips-bus-write32 p v))
 
 (defun low-rom ()
   "a cartridge of 16 KiB: a header, a picture of 64 x 48 32-bit pixels at 1000h"

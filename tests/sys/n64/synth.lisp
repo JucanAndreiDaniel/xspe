@@ -15,7 +15,7 @@
 (n64-reset)
 (setq *audio-on* 1)
 
-(defun wr32 (p v) (bus-write32 p v #xFFFFFFFF))
+(defun wr32 (p v) (mips-bus-write32 p v))
 (defun advance (cycles) (setq *now* (+ *now* cycles)) (run-events))
 
 ;; 12 buffers of 1024 frames: 4 of the sine, 4 of the chord, 4 of silence (a buffer 32 ms)

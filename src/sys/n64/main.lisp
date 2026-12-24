@@ -105,7 +105,7 @@
 (defun machine-title-id () (and (>= *rom-size* #x40) (title-bytes (+ +rom-base+ #x3B) 4)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
                          :loaded ((apply-options) (sys.n64::saves-loaded) (picture-loaded)))
-(defun machine-peek (address) (declare (type u32 address)) (bus-read32 (logand address #x1FFFFFFC)))
+(defun machine-peek (address) (declare (type u32 address)) (mips-bus-read32 (logand address #x1FFFFFFC)))
 
 ;; the Voodoo2 adapter (src/sys/n64/rdppair.lisp) or host-neutral core:grv adapter (src/sys/n64/rdpgrv.lisp):
 ;; their packages are in the build only with their switches, so their functions and counts are found by name

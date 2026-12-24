@@ -153,9 +153,9 @@
   (when dma-word
     (mem-write 32 +dmem+ dma-word)
     (mem-write 32 (+ +dmem+ 4) 0))
-  (bus-write32 #x04080000 0 #xFFFFFFFF)                        ; SP_PC = 0
-  (bus-write32 #x0430000C (if dp-sync #x802 #x002) #xFFFFFFFF) ; MI_MASK: SP (+ DP)
-  (bus-write32 #x04040010 (if sp-irq #x101 #x001) #xFFFFFFFF)  ; SP_STATUS: unhalt (+ intr on BREAK)
+  (mips-bus-write32 #x04080000 0)                        ; SP_PC = 0
+  (mips-bus-write32 #x0430000C (if dp-sync #x802 #x002)) ; MI_MASK: SP (+ DP)
+  (mips-bus-write32 #x04040010 (if sp-irq #x101 #x001))  ; SP_STATUS: unhalt (+ intr on BREAK)
   (when (> hle-steps 0) (setq *rsp-hle* 2))
   (setq *frame-limit* 0 *insn-limit* limit *cpi* cpi
         *idle-skip* skip *idle-skips* 0 *idle-insns* 0

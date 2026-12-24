@@ -24,8 +24,8 @@
   (setq *now* (+ *now* cycles))
   (run-events))
 
-(defun rd32 (p) (bus-read32 p))
-(defun wr32 (p v) (bus-write32 p v #xFFFFFFFF))
+(defun rd32 (p) (mips-bus-read32 p))
+(defun wr32 (p v) (mips-bus-write32 p v))
 (defun irq-p (line) (if (logbitp line *mi-intr*) 1 0))
 
 (defun make-rom (size entry country)

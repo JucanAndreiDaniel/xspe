@@ -13,7 +13,7 @@
     #:mi-raise #:mi-clear #:+mi-sp+ #:+mi-si+ #:+mi-ai+ #:+mi-vi+ #:+mi-pi+ #:+mi-dp+ #:*mi-intr* #:*mi-mask*
     #:*mi-mode*
     ;; memory (rdram.lisp, bus.lisp)
-    #:*rdram-size* #:+dmem+ #:+imem+ #:+rom-base+ #:+pif-rom+ #:+pif-ram+ #:bus-read32 #:bus-write32
+    #:*rdram-size* #:+dmem+ #:+imem+ #:+rom-base+ #:+pif-rom+ #:+pif-ram+
     ;; the cartridge (cart.lisp)
     #:cart-load #:*rom-size* #:*cic* #:*tv* #:*save-type* #:cart-crc1 #:cart-entry #:cart-say
     #:cart-resolve

@@ -55,7 +55,7 @@
   (set-dmem32 dm-othermode0 #xEF000000)
   (set-dmem32 dm-othermode1 0)
   ;; the RSP halted at the microcode's start; a BREAK raises SP's interrupt
-  (bus-write32 #x04040010 #x2B06 #xFFFFFFFF)          ; SET_HALT, CLR_BROKE, SET_INTR_BREAK, CLR_SIG0 SIG1 SIG2
+  (isa.mips::mips-bus-write32 #x04040010 #x2B06)          ; SET_HALT, CLR_BROKE, SET_INTR_BREAK, CLR_SIG0 SIG1 SIG2
   (dotimes (n 32) (setf (aref (mips-gpr *rsp*) n) 0)))
 
 (defun test-passthrough ()
@@ -104,7 +104,7 @@
   (wr t-dl #xFA000000 #x11223344)
   (wr (+ t-dl 8) #xDF000000 0)
   (dotimes (i #x180) (mem-write 64 (+ t-yield (* 8 i)) 0))
-  (bus-write32 #x04040010 #x400 #xFFFFFFFF)           ; SET_SIG0
+  (isa.mips::mips-bus-write32 #x04040010 #x400)           ; SET_SIG0
   (gfx-task 0)
   (check "yield: no command run" *gfx-cmds* 0)
   (check "yield: the display list's place saved (DMA to RDRAM)" (mem-read 32 (+ t-yield #xBF8)) t-dl)
@@ -149,7 +149,7 @@
   (fresh-task)
   (setq *rsp-hle* 2 *gfx-lle-tasks* 0)
   (rsp-set-pc *rsp* #x080)
-  (bus-write32 #x04040010 #x1 #xFFFFFFFF)             ; CLR_HALT: running
+  (isa.mips::mips-bus-write32 #x04040010 #x1)             ; CLR_HALT: running
   (setq *rsp-hle* 2)
   (check "boot: 0x07C to 0x080 goes on" (rsp-hle-booted #x07C) 0)
   (check "boot: still watched" *rsp-hle* 2)

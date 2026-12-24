@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${XSPE_CORE_UNIT}
     ${XSPE_CORE_UNIT_WINDOWS}
     ${XSPE_CORE_WAITTURN}

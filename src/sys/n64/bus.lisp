@@ -1,6 +1,5 @@
 ;;;; bus.lisp - the N64's physical memory map: RDRAM, the RCP's devices, the cartridge, the PIF; the CPU's and RSP's accesses.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; From [AETHER64] src/memory/bus.c, include/aether64/bus.h and
 ;;;; src/cpu/r4300.c (the cartridge bus's narrow loads, the ebus test
@@ -22,14 +21,14 @@
 ;;;;   1FD0_0000h  the cartridge: domain 1 address 3
 ;;;;
 ;;;; Anything else reads 0; writes there are dropped. The RCP's side is word
-;;;; oriented: a device sees an aligned 32-bit word and, for a write, the
-;;;; mask of the bytes written (big-endian: byte 0 is the most
-;;;; significant). A CPU's SB or SH drives its register on all 32 data
-;;;; lines (MIPS-BUS-WRITE8 below): RDRAM takes the access's lanes, the
-;;;; devices the whole word. RDRAM is read and written directly in the
-;;;; core's guest memory (big-endian, at the physical address). The cartridge bus is 16 bits wide and the PI fetches two
-;;;; halfwords from the even address it is given: a byte or halfword load
-;;;; at offset 2 or 3 of a word returns data of the next halfword pair.
+;;;; oriented: a device sees an aligned 32-bit word (big-endian: byte 0 is
+;;;; the most significant). A CPU's SB or SH drives its register on all 32
+;;;; data lines: RDRAM takes the access's lanes, the devices the whole word.
+;;;; RDRAM is read and written directly in the core's guest memory
+;;;; (big-endian, at the physical address). The cartridge bus is 16 bits
+;;;; wide and the PI fetches two halfwords from the even address it is given:
+;;;; a byte or halfword load at offset 2 or 3 of a word returns data of the
+;;;; next halfword pair.
 ;;;;
 ;;;; The functions of src/isa/mips/bus.lisp are defined again here: every
 ;;;; load, store and fetch of the VR4300 comes here with a PHYSICAL address
@@ -67,59 +66,11 @@
     (setq *wait-at* at))
   nil)
 
-;;; ---- the RCP's side: words with a byte mask ------------------------------------------------------
-
-(defun bus-read32 (p)
-  "the word at physical P (aligned)"
-  (declare (type u32 p))
-  (if (< p #x03F00000)
-      (if (< p *rdram-size*) (mem-read 32 p) 0)
-      (case (progn (device-read-noted p) (ash p -20))
-        (#x3F (rdram-reg-read p))
-        ;; what the RSP shares: its window first ends (rspunit.lisp, RSP-SYNC)
-        (#x40 (rsp-sync) (cond ((< p #x04040000) (sp-mem-read p)) ((< p #x04080000) (sp-read p)) (t (sp-pc-read p))))
-        (#x41 (rsp-sync) (dpc-read p))
-        (#x42 (rsp-sync) (dp-span-read p))
-        (#x43 (rsp-sync) (mi-read p))
-        (#x44 (vi-read p))
-        (#x45 (ai-read p))
-        (#x46 (pi-read p))
-        (#x47 (ri-read p))
-        (#x48 (si-read p))
-        (t (cond ((and (>= p +pif-rom+) (< p (+ +pif-rom+ #x800))) (pif-read p))
-                 ((>= p #x05000000) (pi-cart-read p))
-                 (t 0))))))
-
-(defun bus-write32 (p v mask)
-  "the bytes MASK selects of word V to physical P (aligned)"
-  (declare (type u32 p v mask))
-  (if (< p #x03F00000)
-      (when (< p *rdram-size*)
-        (code-write p)
-        (mem-write 32 p (if (= mask #xFFFFFFFF) v (logior (logand (mem-read 32 p) (lognot mask)) (logand v mask)))))
-      (case (ash p -20)
-        (#x3F (rdram-reg-write p v mask))
-        (#x40 (rsp-sync) (cond ((< p #x04040000) (sp-mem-write p v mask)) ((< p #x04080000) (sp-write p v)) (t (sp-pc-write p v))))
-        (#x41 (rsp-sync) (dpc-write p v))
-        (#x42 (rsp-sync) (dp-span-write p v))
-        (#x43 (rsp-sync) (mi-write p v))
-        (#x44 (vi-write p v mask))
-        (#x45 (ai-write p v))
-        (#x46 (pi-write p v))
-        (#x47 (ri-write p v mask))
-        (#x48 (si-write p v))
-        (t (cond ((and (>= p +pif-rom+) (< p (+ +pif-rom+ #x800))) (pif-write p v mask))
-                 ((>= p #x05000000) (pi-cart-write p v mask))
-                 (t nil)))))
-  nil)
-
 ;;; ---- the CPU's accesses ----------------------------------------------------------------------------
 
-(defmacro on-cart-bus-p (p) `(and (>= ,p #x05000000) (< ,p +pif-rom+)))
-
-(defmacro ebus-test-p (p)
-  "MI_MODE's ebus test mode on, and P in RDRAM: a read answers with the hidden bits"
-  `(build-case (:hle nil) (t (and (= 1 (devfield mi mode ebus-test)) (< ,p *rdram-size*)))))
+(defmacro ebus-test-p ()
+  "MI_MODE's ebus test mode is on: a read of RDRAM answers with the hidden bits"
+  '(build-case (:hle nil) (t (= 1 (devfield mi mode ebus-test)))))
 
 (defun ebus-read (p size)
   "the hidden bits as a SIZE-byte read at P sees them in the ebus test mode"
@@ -129,34 +80,6 @@
     (cond ((= size 4) bits)
           ((= size 8) (logior (ash bits 32) (rdp-hidden-read32 *rdp* (+ p 4))))
           (t (logand (ash bits (- (* 8 (- 4 size (logand p 3))))) (- (ash 1 (* 8 size)) 1))))))
-
-(defun mips-bus-read8 (a)
-  (declare (type u32 a))
-  (cond ((ebus-test-p a) (ebus-read a 1))
-        ((< a *rdram-size*) (mem-read 8 a))
-        ((on-cart-bus-p a) (logand (ash (pi-cart-read (logand a #xFFFFFFFE)) (- (* 8 (- 3 (logand a 3))))) #xFF))
-        (t (logand (ash (bus-read32 (logand a #xFFFFFFFC)) (- (* 8 (- 3 (logand a 3))))) #xFF))))
-
-(defun mips-bus-read16 (a)
-  (declare (type u32 a))
-  (cond ((ebus-test-p a) (ebus-read a 2))
-        ((< a *rdram-size*) (mem-read 16 a))
-        ((on-cart-bus-p a) (logand (ash (pi-cart-read a) (- (* 8 (- 2 (logand a 2))))) #xFFFF))
-        (t (logand (ash (bus-read32 (logand a #xFFFFFFFC)) (- (* 8 (- 2 (logand a 2))))) #xFFFF))))
-
-(defun mips-bus-read32 (a)
-  (declare (type u32 a))
-  (cond ((ebus-test-p a) (ebus-read a 4))
-        ((< a *rdram-size*) (mem-read 32 a))
-        (t (bus-read32 (logand a #xFFFFFFFC)))))
-
-(defun mips-bus-read64 (a)
-  (declare (type u32 a))
-  (cond ((ebus-test-p a) (ebus-read a 8))
-        ((< a *rdram-size*) (mem-read 64 a))
-        (t (logior (ash (bus-read32 a) 32) (bus-read32 (+ a 4))))))
-
-(defun mips-bus-read128 (a) (declare (type u32 a) (ignore a)) 0)
 
 (defmacro hidden-write (a word mask)
   ;; LLE: the ninth bits a CPU write drives (only the boot ROM and test programs read them back)
@@ -192,51 +115,67 @@
     (set-devfield mi mode init-mode 0))
   nil)
 
-;; SB and SH: LINES is the word the CPU drives on the 32 data lines, the
-;; register shifted to the access's byte lanes (src/isa/mips/bus.lisp).
-;; RDRAM writes only those lanes (and their ninth bits); a repeat write
-;; repeats the whole word; every other device latches all 32 lines, so an
-;; SB or SH to SP memory, PIF RAM, the cartridge or a register writes the
-;; whole word ([AETHER64] r4300.c phys_store8, phys_store16: "outside
-;; RDRAM the bus cannot write part of a word"; [N64SYSTEMTEST] pif_memory,
-;; sp_memory, cart_memory/write.rs, mi/repeat.rs, measured on the console)
-(defun mips-bus-write8 (a lines)
-  (declare (type u32 a lines))
-  (let ((s (* 8 (- 3 (logand a 3)))))
-    (cond ((and (repeat-armed-p) (< a #x03F00000)) (rdram-repeat a lines 0))
-          ((< a *rdram-size*) (mem-write 8 a (ldb (byte 8 s) lines)) (hidden-write a lines (ash #xFF s)) (code-write a))
-          ((< a #x03F00000) nil)
-          (t (bus-write32 (logand a #xFFFFFFFC) lines #xFFFFFFFF))))
-  nil)
+(defmacro rdram-written (a bytes lines)
+  "a store of BYTES at A of RDRAM, LINES on the data lines: the ninth bits of its lanes, and the recompiler's code"
+  (case bytes
+    (8 `(progn (code-write ,a)
+               (hidden-write ,a (wrap 32 (ash ,lines -32)) #xFFFFFFFF)
+               (hidden-write (+ ,a 4) (wrap 32 ,lines) #xFFFFFFFF)))
+    (4 `(progn (hidden-write ,a ,lines #xFFFFFFFF) (code-write ,a)))
+    (t (let ((m (- 4 bytes)))
+         `(progn (hidden-write ,a ,lines (ash ,(1- (ash 1 (* 8 bytes))) (* 8 (- ,m (logand ,a ,m)))))
+                 (code-write ,a))))))
 
-(defun mips-bus-write16 (a lines)
-  (declare (type u32 a lines))
-  (let ((s (* 8 (- 2 (logand a 2)))))
-    (cond ((and (repeat-armed-p) (< a #x03F00000)) (rdram-repeat a lines 0))
-          ((< a *rdram-size*) (mem-write 16 a (ldb (byte 16 s) lines)) (hidden-write a lines (ash #xFFFF s)) (code-write a))
-          ((< a #x03F00000) nil)
-          (t (bus-write32 (logand a #xFFFFFFFC) lines #xFFFFFFFF))))
-  nil)
+;; the CPU's accesses. SB and SH drive the register, shifted to the access's lanes, on the 32 data lines (LINES,
+;; src/isa/mips/bus.lisp): RDRAM writes only those lanes (and their ninth bits), a repeat write repeats the whole word, and
+;; every other device latches all 32 lines, so an SB or SH to SP memory, PIF RAM, the cartridge or a register writes the
+;; whole word ([AETHER64] r4300.c phys_store8, phys_store16: "outside RDRAM the bus cannot write part of a word";
+;; [N64SYSTEMTEST] pif_memory, sp_memory, cart_memory/write.rs, mi/repeat.rs, measured on the console). A read notes the
+;; device for a program that waits (DEVICE-READ-NOTED); what the RSP shares waits for its window (rspunit.lisp, RSP-SYNC)
+(defbusmap isa.mips::mips-bus (:bits 32 :sizes (8 16 32 64) :order :be :aligned t :open 0)
+  (repeat-64  #x00000000 #x03F00000 :sizes (64) :write (rdram-repeat a v 1) :when (repeat-armed-p))
+  (repeat     #x00000000 #x03F00000 :write (rdram-repeat a lines 0) :when (repeat-armed-p))
+  (ebus       #x00000000 #x00800000 :window (0 *rdram-size*) :read (ebus-read a bytes) :when (ebus-test-p))
+  (rdram      #x00000000 #x00800000 :ram 0 :limit *rdram-size* :after-write (rdram-written a bytes lines))
+  ;; a device sees one 32-bit write of a 64-bit one, the upper word ([AETHER64] r4300.c phys_store64)
+  (upper      #x03F00000 #xFC100000 :sizes (64) :write (mips-bus-write32 a (ldb (byte 32 32) v)))
+  (rdram-regs #x03F00000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (rdram-reg-read a) :write (rdram-reg-write a v #xFFFFFFFF))
+  (sp-mem     #x04000000 #x00040000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (sp-mem-read a) :write (sp-mem-write a v #xFFFFFFFF))
+  (sp         #x04040000 #x00040000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (sp-read a) :write (sp-write a v))
+  (sp-pc      #x04080000 #x00080000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (sp-pc-read a) :write (sp-pc-write a v))
+  (dpc        #x04100000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (dpc-read a) :write (dpc-write a v))
+  (dp-span    #x04200000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (dp-span-read a) :write (dp-span-write a v))
+  (mi         #x04300000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a) :before (rsp-sync)
+              :read (mi-read a) :write (mi-write a v))
+  (vi         #x04400000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (vi-read a) :write (vi-write a v #xFFFFFFFF))
+  (ai         #x04500000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (ai-read a) :write (ai-write a v))
+  (pi         #x04600000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (pi-read a) :write (pi-write a v))
+  (ri         #x04700000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (ri-read a) :write (ri-write a v #xFFFFFFFF))
+  (si         #x04800000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (si-read a) :write (si-write a v))
+  (nothing    #x04900000 #x00700000 :width 32 :part :lines :before-read (device-read-noted a) :read 0 :write :ignored)
+  (pif        #x1FC00000 #x00000800 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (pif-read a) :write (pif-write a v #xFFFFFFFF))
+  ;; the cartridge's bus is 16 bits wide: a narrow read has the two halfwords from the even address on, and takes its bytes
+  ;; where a word's would be
+  (cart-8     #x05000000 #x1AC00000 :sizes (8)
+              :read (ash (pi-cart-read (logand a #xFFFFFFFE)) (- (* 8 (- 3 (logand a 3))))))
+  (cart-16    #x05000000 #x1AC00000 :sizes (16) :read (ash (pi-cart-read a) (- (* 8 (- 2 (logand a 2))))))
+  (cart       #x05000000 #xFB000000 :width 32 :part :lines :before-read (device-read-noted a)
+              :read (pi-cart-read a) :write (pi-cart-write a v #xFFFFFFFF)))
 
-(defun mips-bus-write32 (a v)
-  (declare (type u32 a v))
-  (cond ((and (repeat-armed-p) (< a #x03F00000)) (rdram-repeat a v 0))
-        ((< a *rdram-size*) (mem-write 32 a v) (hidden-write a v #xFFFFFFFF) (code-write a))
-        (t (bus-write32 (logand a #xFFFFFFFC) v #xFFFFFFFF)))
-  nil)
-
-(defun mips-bus-write64 (a v)
-  (declare (type u32 a) (type u64 v))
-  (cond ((and (repeat-armed-p) (< a #x03F00000)) (rdram-repeat a v 1))
-        ((< a *rdram-size*)
-         (mem-write 64 a v)
-         (code-write a)
-         (hidden-write a (wrap 32 (ash v -32)) #xFFFFFFFF)
-         (hidden-write (+ a 4) (wrap 32 v) #xFFFFFFFF))
-        ;; a device sees one 32-bit write: the upper word ([AETHER64] r4300.c phys_store64)
-        (t (bus-write32 a (wrap 32 (ash v -32)) #xFFFFFFFF)))
-  nil)
-
+;; the VR4300 has no 128-bit accesses
+(defun mips-bus-read128 (a) (declare (type u32 a) (ignore a)) 0)
 (defun mips-bus-write128 (a v) (declare (type u32 a) (type u128 v) (ignore a v)) nil)
 
 ;;; ---- the RSP's COP0: the SP and DP registers -------------------------------------------------------

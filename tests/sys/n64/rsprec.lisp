@@ -98,9 +98,9 @@
   (dotimes (i 6) (mem-write 32 (+ #x1000 (* 4 i)) (aref *rsprec-cpu* i)))
   (mips-reset *cpu* #x80001000)
   (setf (aref (mips-gpr *cpu*) 8) 0 (aref (mips-gpr *cpu*) 9) 0 (aref (mips-gpr *cpu*) 10) 37)
-  (bus-write32 #x04080000 0 #xFFFFFFFF)               ; SP_PC 0
-  (bus-write32 #x0430000C #x802 #xFFFFFFFF)           ; MI_MASK: the SP's and the DP's lines
-  (bus-write32 #x04040010 #x101 #xFFFFFFFF)           ; SP_STATUS: run, interrupt on BREAK
+  (mips-bus-write32 #x04080000 0)               ; SP_PC 0
+  (mips-bus-write32 #x0430000C #x802)           ; MI_MASK: the SP's and the DP's lines
+  (mips-bus-write32 #x04040010 #x101)           ; SP_STATUS: run, interrupt on BREAK
   (setq *cpi* 997 *frame-limit* 0 *insn-limit* 400)
   (n64-run)
   (setf (aref *rsprec-seen* 0) *rsp-insns*

@@ -70,10 +70,10 @@
   (mips-reset *cpu* #x80001000)
   (dotimes (r 32) (setf (aref (mips-gpr *cpu*) r) 0))
   (setf (aref (mips-cop0 *cpu*) 12) #x401)            ; Status: the RCP's interrupt taken
-  (bus-write32 #x04400018 #x20D #xFFFFFFFF)           ; VI_V_SYNC: NTSC's 525 half lines
-  (bus-write32 #x0440001C #xC15 #xFFFFFFFF)           ; VI_H_SYNC
-  (bus-write32 #x04080000 0 #xFFFFFFFF)               ; SP_PC 0
-  (bus-write32 #x0430000C #x2 #xFFFFFFFF)             ; MI_MASK: the SP's line
+  (mips-bus-write32 #x04400018 #x20D)           ; VI_V_SYNC: NTSC's 525 half lines
+  (mips-bus-write32 #x0440001C #xC15)           ; VI_H_SYNC
+  (mips-bus-write32 #x04080000 0)               ; SP_PC 0
+  (mips-bus-write32 #x0430000C #x2)             ; MI_MASK: the SP's line
   (setq *cpi* cpi *frame-limit* 0 *n64-stop* 0)
   nil)
 
@@ -81,7 +81,7 @@
   "the RSP's instructions after 120 of the CPU's, a field among them, while it still runs"
   (declare (type u8 turns) (type u32 region))
   (turns-start turns region 16400)
-  (bus-write32 #x04040010 #x101 #xFFFFFFFF)           ; SP_STATUS: run, interrupt on BREAK
+  (mips-bus-write32 #x04040010 #x101)           ; SP_STATUS: run, interrupt on BREAK
   (setq *insn-limit* 120)
   (n64-run)
   (host-write-string (if (= turns 0) "in step:" "in turns:"))
@@ -94,7 +94,7 @@
   "in turns: when the RSP's interrupt reached the CPU, as Count and how far the CPU was"
   (declare (type u32 region))
   (turns-start 1 region 997)
-  (bus-write32 #x04040010 #x101 #xFFFFFFFF)
+  (mips-bus-write32 #x04040010 #x101)
   (setq *insn-limit* 2800)
   (n64-run)
   (host-write-string (if (= region 2048) "in turns, 2 KiB of code:" "in turns:"))
