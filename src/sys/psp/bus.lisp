@@ -1,6 +1,5 @@
 ;;;; bus.lisp - the PSP's memory map under the Allegrex's loads, stores and fetches (XSPE_MIPS_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Every access drops the address's kernel and uncached bits (31 and 30,
 ;;;; and 29: the 0x2000_0000 mirror) and lands in the core's flat memory at
@@ -40,56 +39,24 @@
        ,@(when (> bits 8) `((code-write (wrap 32 (+ ,q ,(1- (ash bits -3)))))))
        (mem-write ,bits ,q ,v ,@order))))
 
-;; the address A lands at, or #xFFFFFFFF when none
-(defun psp-map (a)
-  (declare (type u32 a))
-  (let ((p (logand a #x1FFFFFFF)))
-    (cond ((and (>= p +ram-base+) (< p +ram-end+)) p)
-          ((and (>= p +vram-base+) (< p #x04800000)) (logand p #x041FFFFF))
-          ((and (>= p +scratch-base+) (< p +scratch-end+)) p)
-          (t #xFFFFFFFF))))
-
 (defun bus-error (a)
   "a bus error on a data access of the CPU at A"
   (declare (type u32 a))
   (setf (mips-exc *cpu*) +exc-dbe+ *bus-fault-addr* a)
   0)
-
-(defmacro define-bus-read (name bits)
-  `(defun ,name (a)
-     (declare (type u32 a))
-     (let ((p (psp-map a)))
-       (if (= p #xFFFFFFFF) (bus-error a) (mem-read ,bits p :le)))))
-(define-bus-read mips-bus-read8 8)
-(define-bus-read mips-bus-read16 16)
-(define-bus-read mips-bus-read32 32)
-(define-bus-read mips-bus-read64 64)
-(define-bus-read mips-bus-read128 128)
-
-(defun mips-bus-fetch32 (a)
+(defun fetch-error (a)
+  "a bus error on an instruction's fetch of the CPU at A"
   (declare (type u32 a))
-  (let ((p (psp-map a)))
-    (if (= p #xFFFFFFFF)
-        (progn (setf (mips-exc *cpu*) +exc-ibe+ *bus-fault-addr* a) 0)
-        (mem-read 32 p :le))))
+  (setf (mips-exc *cpu*) +exc-ibe+ *bus-fault-addr* a)
+  0)
 
-;; a narrow store takes its own lanes of the data lines (src/isa/mips/bus.lisp)
-(defun mips-bus-write8 (a lines)
-  (declare (type u32 a lines))
-  (let ((p (psp-map a)))
-    (if (= p #xFFFFFFFF) (bus-error a) (progn (code-write p) (mem-write 8 p (ldb (byte 8 (* 8 (logand a 3))) lines)))))
-  nil)
-(defun mips-bus-write16 (a lines)
-  (declare (type u32 a lines))
-  (let ((p (psp-map a)))
-    (if (= p #xFFFFFFFF) (bus-error a) (progn (code-write p) (mem-write 16 p (ldb (byte 16 (* 8 (logand a 2))) lines) :le))))
-  nil)
-(defmacro define-bus-write (name bits type)
-  `(defun ,name (a v)
-     (declare (type u32 a) (type ,type v))
-     (let ((p (psp-map a)))
-       (if (= p #xFFFFFFFF) (bus-error a) (progn (code-write p) (mem-write ,bits p v :le))))
-     nil))
-(define-bus-write mips-bus-write32 32 u32)
-(define-bus-write mips-bus-write64 64 u64)
-(define-bus-write mips-bus-write128 128 u128)
+;; the CPU's loads and stores; the top three bits are not decoded, and a bus error keeps the address as it was
+(defbusmap isa.mips::mips-bus (:order :le :sizes (8 16 32 64 128) :aligned t
+                               :default (:read (bus-error a) :write (bus-error a))
+                               :fetch (isa.mips::mips-bus-fetch32 32 :default (fetch-error a))
+                               ;; where the HLE finds what a program's address names: FFFFFFFFh is no memory
+                               :flat (psp-map #xFFFFFFFF))
+  (ram     (:decode #x1E000000 #x08000000) :ram +ram-base+ :mirror #x2000000 :after-write (code-write (+ +ram-base+ off)))
+  (vram    (:decode #x1F800000 #x04000000) :ram +vram-base+ :mirror #x200000 :after-write (code-write (+ +vram-base+ off)))
+  (scratch (:decode #x1FFFC000 #x00010000) :ram +scratch-base+ :mirror #x4000
+           :after-write (code-write (+ +scratch-base+ off))))
