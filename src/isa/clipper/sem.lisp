@@ -21,8 +21,7 @@
 ;; the value and the write of PSW (the host's tiles, src/isel/clipper.lisp)
 (defmacro cvzn (c v z n)
   "PSW's C, V, Z and N (bits 3 to 0) set to C V Z N"
-  `(setf (clipper-psw cpu)
-         (logior (logandc2 (clipper-psw cpu) 15) (ash ,c 3) (ash ,v 2) (ash ,z 1) ,n)))
+  `(set-reg-fields psw c ,c v ,v z ,z n ,n))
 
 (defmacro logic-flags (x)
   "the flags 00**: C and V cleared, Z and N from the word X"
@@ -370,9 +369,9 @@
 (defclip ori32 "10001111 0011 r2:4 lo:16 hi:16" (:asm "ori" lo hi r2) (:doc "R2 <- R2 or the immediate")
   (let ((v (logior (r r2) (logior (ash hi 16) lo)))) (setr r2 v) (logic-flags v)))
 (defclip addwc "10010000 r1:4 r2:4" (:asm "addwc" r1 r2) (:doc "R2 <- R2 + R1 + C")
-  (setr r2 (add-cc (r r2) (r r1) (bit-at (clipper-psw cpu) 3))))
+  (setr r2 (add-cc (r r2) (r r1) (reg-field psw c))))
 (defclip subwc "10010001 r1:4 r2:4" (:asm "subwc" r1 r2) (:doc "R2 <- R2 - R1 - C")
-  (setr r2 (sub-cc (r r2) (r r1) (bit-at (clipper-psw cpu) 3))))
+  (setr r2 (sub-cc (r r2) (r r1) (reg-field psw c))))
 (defclip negw "10010011 r1:4 r2:4" (:asm "negw" r1 r2) (:doc "R2 <- -R1: C when R1 /= 0, V for -2^31 ([IS85] 2-74)")
   (setr r2 (sub-cc 0 (r r1) 0)))
 
