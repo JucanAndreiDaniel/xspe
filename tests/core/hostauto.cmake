@@ -199,7 +199,7 @@ check_hosts(lv2-native "${lv2}"
     "HOSTS: win=lv2_rsx in=lv2_pad aud=lv2_audio med=lisp net=none file=lv2_fs wait=native")
 check_refused(lv2-threads "${lv2};-DXSPE_THREADS_HOST=ON" "XSPE_PLATFORM=lv2 has no host threads yet")
 check_refused(lv2-cpu "${lv2};-DTEST_CPU=x86" "XSPE_PLATFORM=lv2 needs XSPE_HOST=ppc.*not x86")
-check_refused(lv2-gpu "${lv2};-DTEST_GPU=vk" "XSPE_PLATFORM=lv2 needs XSPE_GPU=sw, not vk")
+check_refused(lv2-gpu "${lv2};-DTEST_GPU=vk" "XSPE_PLATFORM=lv2 needs XSPE_GPU=sw or rsx, not vk")
 check_refused(lv2-parts "${lv2};-DTEST_NO_PARTS=1" "does not say which parts of guest memory the machine uses")
 
 # Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): self-contained hosts (pure-Lisp media!), and raw X11, as the raw Wayland

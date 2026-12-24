@@ -757,8 +757,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         target_link_libraries(xcc_nodirs PRIVATE m Threads::Threads)
         add_test(NAME xcc_nocc
             COMMAND ${CMAKE_COMMAND} -DNODIRS=$<TARGET_FILE:xcc_nodirs> -DCBCAOT=$<TARGET_FILE:cbcaot>
-                -DRUNTIME=$<TARGET_FILE:cbcaot_exe> -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
-                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_nocc -P ${cc_t}/nocc.cmake)
+                -DRUNTIME=$<TARGET_FILE:cbcaot_exe> -DCC=${CMAKE_C_COMPILER} -DCPU=${CMAKE_SYSTEM_PROCESSOR}
+                -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_nocc -P ${cc_t}/nocc.cmake)
         set_tests_properties(xcc_nocc PROPERTIES TIMEOUT 900)
     endif()
     # -march, -mtune, -mcpu, -m32 and -m64 (tools/xcc/README.md, "The CPU of the link"): each level's macros, the

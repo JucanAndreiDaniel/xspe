@@ -7,7 +7,8 @@
 #   -fno-strict-overflow;
 # - cmake/hostcpu.cmake with CMAKE_C_COMPILER_ID XCC (xcc --host-cpu) gives the vendor, family, model, features and
 #   core that it gives with the build's C compiler (CC), which compiles and runs cmake/hostcpu.c.
-# cmake -DNODIRS=... -DCBCAOT=... -DRUNTIME=<cbcaot_exe> -DCC=... -DSRC=<the source tree> -DOUT=dir -P nocc.cmake
+# cmake -DNODIRS=... -DCBCAOT=... -DRUNTIME=<cbcaot_exe> -DCC=... -DCPU=<CMAKE_SYSTEM_PROCESSOR, which -P does not set>
+#   -DSRC=<the source tree> -DOUT=dir -P nocc.cmake
 cmake_minimum_required(VERSION 3.28)
 set(t ${SRC}/tests/xcc)
 set(dist ${OUT}/dist)
@@ -67,8 +68,9 @@ foreach(way XCC CC)
         set(cc ${CC})
         set(id GNU)
     endif()
-    execute_process(COMMAND ${CMAKE_COMMAND} -DCMAKE_C_COMPILER=${cc} -DCMAKE_C_COMPILER_ID=${id} -DSRC=${SRC}
-        -DOUT=${OUT}/${way} -P ${OUT}/hostcpu-run.cmake OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    execute_process(COMMAND ${CMAKE_COMMAND} -DCMAKE_C_COMPILER=${cc} -DCMAKE_C_COMPILER_ID=${id}
+        -DCMAKE_SYSTEM_PROCESSOR=${CPU} -DSRC=${SRC} -DOUT=${OUT}/${way}
+        -P ${OUT}/hostcpu-run.cmake OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     set(${way}_facts "")
     set(${way}_cost "")
     if(e MATCHES "facts ([^\n]*)")
