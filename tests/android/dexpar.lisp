@@ -690,6 +690,15 @@ class Least {
       (dolist (e says)
         (check (search e flat) (format nil "~A: no ~A" name e))))))
 
+;; an anonymous class's constructor has the type arguments of its superclass put in, and new calls that one
+(defparameter *passed*
+  "package y;
+class Passed { static class G<X> { G(X x) { } } Object f(String s) { return new G<>(s) { }; } }
+")
+(defparameter *passed-say*
+  '("(java-return (java-new \"Ly/Passed$1;\" \"(Ly/Passed;Ljava/lang/String;)V\" this s))"
+    "(:method \"<init>\" \"(Ly/Passed;Ljava/lang/String;)V\" (%outer x) (:constructor)"))
+
 ;;;; ---- bridge methods [JLS21] 15.12.4.5: javac's own for these sources, no more and no fewer ----
 
 (defparameter *base*
@@ -921,6 +930,7 @@ class " (car c) " { " (cdr c) " }") path))))
 (fix-test "members" (list (cons "n/Members.java" *members*)) *members-say*)
 (fix-test "protected" *protected* '("(dex-invoke-direct this \"Lpa/One;\" \"<init>\" \"(I)V\" x)"))
 (fix-test "stubs" (list (cons "w/Stubs.java" *stubs*)) *stubs-say*)
+(fix-test "passed" (list (cons "y/Passed.java" *passed*)) *passed-say*)
 (fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
 (fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
 (fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)

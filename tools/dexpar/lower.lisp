@@ -1139,8 +1139,9 @@ CLASS is of the sources"
         (bodyf (cadddr e))
         (outer (nth 4 e)))
     (setq *line* (nth 5 e))
-    (let* ((ctor (el e))
-           (cls (if bodyf (gethash e *anon*) (ct-cls (as-ct (ty e)))))
+    (let* ((cls (if bodyf (gethash e *anon*) (ct-cls (as-ct (ty e)))))
+           ;; an anonymous class has its own, whose parameters may be type arguments of its superclass
+           (ctor (and (el e) (if bodyf (find "<init>" (cls-methods cls) :key #'mth-name :test #'string=) (el e))))
            (cd (cls-desc cls))
            (params (if ctor (mth-params ctor) nil))
            (varargs (and ctor (mth-varargs ctor)))
