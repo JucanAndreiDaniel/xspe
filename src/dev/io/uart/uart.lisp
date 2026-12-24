@@ -1,6 +1,5 @@
 ;;;; uart.lisp - a 16550 UART: the divisor latch, IER, IIR and FCR, LCR, MCR with loopback, LSR, MSR, the scratch register.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; From [PC16550D] (National Semiconductor's PC16550D datasheet): eight
 ;;;; registers at offsets 0-7, the divisor latch at 0 and 1 while LCR's
@@ -25,12 +24,6 @@
   (rx (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
   (rxn 0 :type u32) (rxh 0 :type u32)
   (chars 0 :type u64))        ; bytes sent
-
-(defun uart-reset (u)
-  (declare (type uart u))
-  (setf (uart-ier u) 0 (uart-lcr u) 0 (uart-mcr u) 0 (uart-scr u) 0 (uart-fcr u) 0 (uart-dll u) 12 (uart-dlm u) 0
-        (uart-thri u) 0 (uart-sent u) 0 (uart-rxn u) 0 (uart-rxh u) 0)
-  nil)
 
 (defun uart-receive (u b)
   "byte B arrives on the receive line -> 1, or 0 when the FIFO is full (the byte is lost: an overrun)"
@@ -67,51 +60,54 @@
         (logior (ash (logand m 1) 5) (ash (logand m 2) 3) (ash (logand m 4) 4) (ash (logand m 8) 4)))
       #xB0))
 
-(defun uart-read (u off)
-  "the register at offset OFF (0-7)"
-  (declare (type uart u) (type u32 off))
-  (let ((dlab (logbitp 7 (uart-lcr u))))
-    (case off
-      (0 (if dlab
-             (uart-dll u)
-             (if (= (uart-rxn u) 0)
-                 0
-                 (prog1 (aref (uart-rx u) (uart-rxh u))
-                   (setf (uart-rxh u) (logand (+ (uart-rxh u) 1) 15) (uart-rxn u) (- (uart-rxn u) 1))))))
-      (1 (if dlab (uart-dlm u) (uart-ier u)))
-      (2 (let ((id (iir u)))
-           (declare (type u32 id))
-           (when (= id 2) (setf (uart-thri u) 0))
-           (logior id (if (logbitp 0 (uart-fcr u)) #xC0 0))))
-      (3 (uart-lcr u))
-      (4 (uart-mcr u))
-      (5 (logior #x60 (if (> (uart-rxn u) 0) 1 0)))
-      (6 (msr u))
-      (otherwise (uart-scr u)))))
+;;; ---- the registers --------------------------------------------------------------------------------
 
-(defun uart-write (u off v)
-  "the register at offset OFF (0-7) written V"
-  (declare (type uart u) (type u32 off v))
-  (let ((dlab (logbitp 7 (uart-lcr u))) (b (wrap 8 v)))
-    (declare (type u8 b))
-    (case off
-      (0 (if dlab
-             (setf (uart-dll u) b)
-             (progn
-               (if (logbitp 4 (uart-mcr u))
-                   (uart-receive u b)
-                   (setf (uart-sent u) (+ b 256) (uart-chars u) (+ (uart-chars u) 1)))
-               (setf (uart-thri u) 1))))
-      (1 (if dlab
-             (setf (uart-dlm u) b)
-             (progn
-               ;; enabling the THR-empty interrupt with THR empty raises it ([PC16550D], IER)
-               (when (and (logbitp 1 b) (not (logbitp 1 (uart-ier u)))) (setf (uart-thri u) 1))
-               (setf (uart-ier u) (logand b 15)))))
-      (2 (setf (uart-fcr u) b)
-         (when (logbitp 1 b) (setf (uart-rxn u) 0 (uart-rxh u) 0)))
-      (3 (setf (uart-lcr u) b))
-      (4 (setf (uart-mcr u) (logand b #x1F)))
-      (7 (setf (uart-scr u) b))
-      (otherwise nil)))
+(defun uart-rx-take (u)
+  "the oldest byte of the receive FIFO, or 0 when it is empty"
+  (declare (type uart u))
+  (if (= (uart-rxn u) 0)
+      0
+      (prog1 (aref (uart-rx u) (uart-rxh u))
+        (setf (uart-rxh u) (logand (+ (uart-rxh u) 1) 15) (uart-rxn u) (- (uart-rxn u) 1)))))
+
+(defun uart-iir-take (u)
+  "IIR as a read gives it: one that reports THR empty clears that interrupt"
+  (declare (type uart u))
+  (let ((id (iir u)))
+    (declare (type u32 id))
+    (when (= id 2) (setf (uart-thri u) 0))
+    (logior id (if (logbitp 0 (uart-fcr u)) #xC0 0))))
+
+(defun uart-send (u b)
+  "B written to THR: sent, or looped back to the receiver"
+  (declare (type uart u) (type u8 b))
+  (if (logbitp 4 (uart-mcr u))
+      (uart-receive u b)
+      (setf (uart-sent u) (+ b 256) (uart-chars u) (+ (uart-chars u) 1)))
+  (setf (uart-thri u) 1)
+  nil)
+
+(defdevice uart :size 8 :width 8 :state (uart u :declared t))
+;; 0 and 1: the divisor latch while DLAB is set
+(defdevreg uart dll 0 :reset 12 :when (logbitp 7 (uart-lcr u)))
+(defdevreg uart rbr 0 :access :ro :read (uart-rx-take u) :read-acts t)
+(defdevreg uart thr 0 :access :wo :keep 0 :write ((uart-send u v)))
+(defdevreg uart dlm 1 :reset 0 :when (logbitp 7 (uart-lcr u)))
+;; enabling the THR-empty interrupt with THR empty raises it ([PC16550D], IER)
+(defdevreg uart ier 1 :reset 0 :keep #x0F
+  :write ((when (and (logbitp 1 v) (not (logbitp 1 old))) (setf (uart-thri u) 1))))
+(defdevreg uart iir 2 :access :ro :read (uart-iir-take u) :read-acts t)
+(defdevreg uart fcr 2 :access :wo :reset 0
+  :write ((when (logbitp 1 v) (setf (uart-rxn u) 0 (uart-rxh u) 0))))
+(defdevreg uart lcr 3 :reset 0)
+(defdevreg uart mcr 4 :reset 0 :keep #x1F)
+(defdevreg uart lsr 5 :access :ro :read (logior #x60 (if (> (uart-rxn u) 0) 1 0)))
+(defdevreg uart msr 6 :access :ro :read (msr u))
+(defdevreg uart scr 7 :reset 0)
+(define-device-access uart)
+
+(defun uart-reset (u)
+  (declare (type uart u))
+  (uart-registers-reset u)
+  (setf (uart-thri u) 0 (uart-sent u) 0 (uart-rxn u) 0 (uart-rxh u) 0)
   nil)

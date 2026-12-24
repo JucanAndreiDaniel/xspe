@@ -140,37 +140,19 @@
       (pia-update-irqs p)))
   nil)
 
-(defun pia-read (p reg)
-  "read MC6821 PIA register REG (0..3)"
-  (declare (type pia p) (type u8 reg))
-  (case (logand reg 3)
-    (0 (if (logbitp 2 (pia-cra p))
-           (progn
-             (setf (pia-cra p) (logand (pia-cra p) #x3F))
-             (pia-update-irqs p)
-             (pia-out-a p))
-           (pia-ddra p)))
-    (1 (pia-cra p))
-    (2 (if (logbitp 2 (pia-crb p))
-           (progn
-             (setf (pia-crb p) (logand (pia-crb p) #x3F))
-             (pia-update-irqs p)
-             (pia-out-b p))
-           (pia-ddrb p)))
-    (t (pia-crb p))))
-
-(defun pia-write (p reg val)
-  "write VAL to MC6821 PIA register REG (0..3)"
-  (declare (type pia p) (type u8 reg val))
-  (case (logand reg 3)
-    (0 (if (logbitp 2 (pia-cra p))
-           (setf (pia-ora p) val)
-           (setf (pia-ddra p) val)))
-    (1 (setf (pia-cra p) (logior (logand (pia-cra p) #xC0) (logand val #x3F)))
-       (pia-update-irqs p))
-    (2 (if (logbitp 2 (pia-crb p))
-           (setf (pia-orb p) val)
-           (setf (pia-ddrb p) val)))
-    (t (setf (pia-crb p) (logior (logand (pia-crb p) #xC0) (logand val #x3F)))
-       (pia-update-irqs p)))
-  nil)
+;; RS1:RS0. Offsets 0 and 2 are the output register while control bit 2 is set, else the direction; a read of the output
+;; register clears its side's two interrupt flags (control bits 7:6, which a write keeps)
+(defdevice m6821 :size 4 :width 8 :state (pia p :declared t))
+(defdevreg m6821 ora  0 :when (logbitp 2 (pia-cra p)) :read-acts t
+  :read (progn (setf (pia-cra p) (logand (pia-cra p) #x3F))
+               (pia-update-irqs p)
+               (pia-out-a p)))
+(defdevreg m6821 ddra 0)
+(defdevreg m6821 cra  1 :fields ((irq 6 2 :ro) (control 0 6)) :write ((pia-update-irqs p)))
+(defdevreg m6821 orb  2 :when (logbitp 2 (pia-crb p)) :read-acts t
+  :read (progn (setf (pia-crb p) (logand (pia-crb p) #x3F))
+               (pia-update-irqs p)
+               (pia-out-b p)))
+(defdevreg m6821 ddrb 2)
+(defdevreg m6821 crb  3 :fields ((irq 6 2 :ro) (control 0 6)) :write ((pia-update-irqs p)))
+(define-device-access m6821 :read pia-read :write pia-write)

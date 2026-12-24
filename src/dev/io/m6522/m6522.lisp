@@ -1,6 +1,5 @@
 ;;;; m6522.lisp - MOS 6522 Versatile Interface Adapter (VIA).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Multi-instance VIA chip used by BBC Micro (System VIA + User VIA),
 ;;;; Commodore VIC-20, Apple Macintosh, Acorn Electron/Atom, Vectrex, and
@@ -113,83 +112,56 @@
       (via-update-irq v)))
   nil)
 
-(defun via-read (v reg)
-  "read MOS 6522 register REG (0..15)"
-  (declare (type via v) (type u8 reg))
-  (case (logand reg #x0F)
-    (0 (setf (via-ifr v) (logand (via-ifr v) #xE7)) ; clear CB1/CB2
-       (via-update-irq v)
-       (via-out-b v))
-    (1 (setf (via-ifr v) (logand (via-ifr v) #xFC)) ; clear CA1/CA2
-       (via-update-irq v)
-       (via-out-a v))
-    (2 (via-ddrb v))
-    (3 (via-ddra v))
-    (4 (setf (via-ifr v) (logand (via-ifr v) #xBF)) ; clear T1 flag
-       (via-update-irq v)
-       (logand (via-t1c v) #xFF))
-    (5 (logand (ash (via-t1c v) -8) #xFF))
-    (6 (logand (via-t1l v) #xFF))
-    (7 (logand (ash (via-t1l v) -8) #xFF))
-    (8 (setf (via-ifr v) (logand (via-ifr v) #xDF)) ; clear T2 flag
-       (via-update-irq v)
-       (logand (via-t2c v) #xFF))
-    (9 (logand (ash (via-t2c v) -8) #xFF))
-    (10 (setf (via-ifr v) (logand (via-ifr v) #xFB))
-        (via-update-irq v)
-        (via-sr v))
-    (11 (via-acr v))
-    (12 (via-pcr v))
-    (13 (let ((raw (logand (via-ifr v) #x7F)))
-          (declare (type u8 raw))
-          (if (= (via-irq v) 1) (logior raw #x80) raw)))
-    (14 (logior #x80 (logand (via-ier v) #x7F)))
-    (t (via-out-a v))))
+;;; ---- the registers ------------------------------------------------------------------------------
+;; The interrupt flags that the accesses clear (IFR): CA2 0, CA1 1, shift 2, CB2 3, CB1 4, T2 5, T1 6.
 
-(defun via-write (v reg val)
-  "write VAL to MOS 6522 register REG (0..15)"
-  (declare (type via v) (type u8 reg val))
-  (case (logand reg #x0F)
-    (0 (setf (via-orb v) val
-             (via-ifr v) (logand (via-ifr v) #xE7))
-       (via-update-irq v))
-    (1 (setf (via-ora v) val
-             (via-ifr v) (logand (via-ifr v) #xFC))
-       (via-update-irq v))
-    (2 (setf (via-ddrb v) val))
-    (3 (setf (via-ddra v) val))
-    (4 (setf (via-t1l v) (logior (logand (via-t1l v) #xFF00) val)))
-    (5 (let ((nl (logior (logand (via-t1l v) #x00FF) (ash val 8))))
-         (declare (type u16 nl))
-         (setf (via-t1l v) nl
-               (via-t1c v) nl
-               (via-t1-active v) 1
-               (via-ifr v) (logand (via-ifr v) #xBF))
-         (via-update-irq v)))
-    (6 (setf (via-t1l v) (logior (logand (via-t1l v) #xFF00) val)))
-    (7 (setf (via-t1l v) (logior (logand (via-t1l v) #x00FF) (ash val 8))
-             (via-ifr v) (logand (via-ifr v) #xBF))
-       (via-update-irq v))
-    (8 (setf (via-t2l-lo v) val))
-    (9 (setf (via-t2c v) (logior (via-t2l-lo v) (ash val 8))
-             (via-t2-active v) 1
-             (via-ifr v) (logand (via-ifr v) #xDF))
-       (via-update-irq v))
-    (10 (setf (via-sr v) val
-              (via-ifr v) (logand (via-ifr v) #xFB))
-        (via-update-irq v))
-    (11 (setf (via-acr v) val))
-    (12 (setf (via-pcr v) val))
-    (13 (setf (via-ifr v) (logand (via-ifr v) (logxor #x7F (logand val #x7F))))
-        (via-update-irq v))
-    (14 (let ((bits (logand val #x7F)))
-          (declare (type u8 bits))
-          (if (logbitp 7 val)
-              (setf (via-ier v) (logior (via-ier v) bits))
-              (setf (via-ier v) (logand (via-ier v) (logxor #x7F bits))))
-          (via-update-irq v)))
-    (t (setf (via-ora v) val)))
+(defun via-ack (via mask)
+  "keep of IFR the flags of MASK, and recompute the line"
+  (declare (type via via) (type u8 mask))
+  (setf (via-ifr via) (logand (via-ifr via) mask))
+  (via-update-irq via)
   nil)
+
+(defdevice via :size 16 :width 8 :state (via via :declared t))
+(defdevreg via orb 0 :reset 0 :read (progn (via-ack via #xE7) (via-out-b via)) :read-acts t
+  :write ((via-ack via #xE7)))
+(defdevreg via ora 1 :reset 0 :read (progn (via-ack via #xFC) (via-out-a via)) :read-acts t
+  :write ((via-ack via #xFC)))
+(defdevreg via ddrb 2 :reset 0)
+(defdevreg via ddra 3 :reset 0)
+(defdevreg via t1c-low  4 :access :ro :read (progn (via-ack via #xBF) (logand (via-t1c via) #xFF)) :read-acts t)
+(defdevreg via t1l-low-4 4 :access :wo :place (ldb (byte 8 0) (via-t1l via)))
+(defdevreg via t1c-high 5 :access :ro :read (logand (ash (via-t1c via) -8) #xFF))
+(defdevreg via t1-start 5 :access :wo :place (ldb (byte 8 8) (via-t1l via))
+  :write ((setf (via-t1c via) (via-t1l via) (via-t1-active via) 1)
+          (via-ack via #xBF)))
+(defdevreg via t1l-low  6 :reset #xFF :place (ldb (byte 8 0) (via-t1l via)))
+(defdevreg via t1l-high 7 :reset #xFF :place (ldb (byte 8 8) (via-t1l via))
+  :write ((via-ack via #xBF)))
+(defdevreg via t2c-low  8 :access :ro :read (progn (via-ack via #xDF) (logand (via-t2c via) #xFF)) :read-acts t)
+(defdevreg via t2l-low  8 :access :wo :reset #xFF :place (via-t2l-lo via))
+(defdevreg via t2c-high 9 :access :ro :read (logand (ash (via-t2c via) -8) #xFF))
+(defdevreg via t2-start 9 :access :wo :keep 0
+  :write ((setf (via-t2c via) (logior (via-t2l-lo via) (ash v 8)) (via-t2-active via) 1)
+          (via-ack via #xDF)))
+(defdevreg via sr 10 :reset 0 :read (progn (via-ack via #xFB) (via-sr via)) :read-acts t
+  :write ((via-ack via #xFB)))
+(defdevreg via acr 11 :reset 0)
+(defdevreg via pcr 12 :reset 0)
+;; bit 7 reads 1 while the line is up; a 1 written clears a flag
+(defdevreg via ifr 13 :keep 0
+  :read (logior (logand (via-ifr via) #x7F) (if (= (via-irq via) 1) #x80 0))
+  :write ((via-ack via (logxor #x7F (logand v #x7F)))))
+;; a write with bit 7 sets the other bits that it has at 1, without it clears them
+(defdevreg via ier 14 :keep 0
+  :read (logior #x80 (logand (via-ier via) #x7F))
+  :write ((setf (via-ier via) (if (logbitp 7 v)
+                                  (logior (via-ier via) (logand v #x7F))
+                                  (logand (via-ier via) (logxor #x7F (logand v #x7F)))))
+          (via-update-irq via)))
+;; port A without the CA1/CA2 handshake
+(defdevreg via ora-nh 15 :place (via-ora via) :read (via-out-a via))
+(define-device-access via)
 
 (defun via-step (v cycles)
   "advance MOS 6522 Timer 1 and Timer 2 by CYCLES phi2 clocks"

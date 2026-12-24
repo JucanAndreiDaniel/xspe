@@ -41,28 +41,21 @@
 (defun ppi-out-b () *ppi-b*)
 (defun ppi-out-c () *ppi-c*)
 
-(defun ppi-read (port)
-  "read 8255A port (0=A, 1=B, 2=C, 3=Control)"
-  (declare (type u8 port))
-  (case (logand port 3)
-    (0 (if (logbitp 4 *ppi-ctrl*) *ppi-a-in* *ppi-a*))
-    (1 (if (logbitp 1 *ppi-ctrl*) *ppi-b-in* *ppi-b*))
-    (2 (logior (if (logbitp 3 *ppi-ctrl*) (logand *ppi-c-in* #xF0) (logand *ppi-c* #xF0))
-               (if (logbitp 0 *ppi-ctrl*) (logand *ppi-c-in* #x0F) (logand *ppi-c* #x0F))))
-    (t *ppi-ctrl*)))
-
-(defun ppi-write (port v)
-  "write V to 8255A port (0=A, 1=B, 2=C, 3=Control / Port C BSR)"
-  (declare (type u8 port v))
-  (case (logand port 3)
-    (0 (setq *ppi-a* v))
-    (1 (setq *ppi-b* v))
-    (2 (setq *ppi-c* v))
-    (t (if (logbitp 7 v)
-           (setq *ppi-ctrl* v *ppi-a* 0 *ppi-b* 0 *ppi-c* 0)
-           (let ((bit (logand (ash v -1) 7)))
-             (declare (type u8 bit))
-             (if (logbitp 0 v)
-                 (setq *ppi-c* (logior *ppi-c* (ash 1 bit)))
-                 (setq *ppi-c* (logand *ppi-c* (logxor #xFF (ash 1 bit)))))))))
-  nil)
+;; ports A, B, C and the control word; a port that the control word makes an input reads its pins
+(defdevice i8255 :size 4 :width 8)
+(defdevreg i8255 port-a 0 :place *ppi-a* :read (if (logbitp 4 *ppi-ctrl*) *ppi-a-in* *ppi-a*))
+(defdevreg i8255 port-b 1 :place *ppi-b* :read (if (logbitp 1 *ppi-ctrl*) *ppi-b-in* *ppi-b*))
+(defdevreg i8255 port-c 2 :place *ppi-c*        ; bits 3 and 0: the upper and the lower half are inputs
+  :read (logior (if (logbitp 3 *ppi-ctrl*) (logand *ppi-c-in* #xF0) (logand *ppi-c* #xF0))
+                (if (logbitp 0 *ppi-ctrl*) (logand *ppi-c-in* #x0F) (logand *ppi-c* #x0F))))
+(defdevreg i8255 control 3 :access :ro :place *ppi-ctrl*)
+;; bit 7 set: a mode word, which clears the three latches; clear: bits 3..1 pick a bit of port C, bit 0 is its value
+(defdevreg i8255 command 3 :access :wo :keep 0
+  :write ((if (logbitp 7 v)
+              (setq *ppi-ctrl* v *ppi-a* 0 *ppi-b* 0 *ppi-c* 0)
+              (let ((bit (logand (ash v -1) 7)))
+                (declare (type u8 bit))
+                (if (logbitp 0 v)
+                    (setq *ppi-c* (logior *ppi-c* (ash 1 bit)))
+                    (setq *ppi-c* (logand *ppi-c* (logxor #xFF (ash 1 bit)))))))))
+(define-device-access i8255 :read ppi-read :write ppi-write)
