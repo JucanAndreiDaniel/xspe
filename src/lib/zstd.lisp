@@ -486,7 +486,10 @@
     (zf-need-loc bits nbits in end err 4)
     (setq al (wrap 32 (+ 5 (wrap 32 (logand bits 15))))
           bits (ash bits -4) nbits (wrap 32 (- nbits 4))
-          remaining (ash 1 al))
+          ;; A log past the table's own is refused before a count is read: a count of 2^15 and more passes 16 bits.
+          ;; MAX-AL is 9, 8 and 9 for literal lengths, offsets and match lengths [RFC8878] 3.1.1.3.2.1, and 6 for
+          ;; Huffman weights, 4.2.1.2
+          remaining (if (> al max-al) 0 (ash 1 al)))
     (loop while (and (> remaining 0) (<= s max-sym) (= err 0)) do
       (let* ((n (integer-length (+ remaining 1))) (lower (wrap 32 (- (ash 1 (wrap 32 (- n 1))) 1)))
              (threshold (- (the (signed-byte 32) (ash 1 n)) 1 (+ remaining 1))) (v 0))

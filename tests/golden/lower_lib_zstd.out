@@ -14,6 +14,7 @@ by hand: RLE literals, a tree of direct weights, then the tree again: 129 bytes,
 a skippable frame: 0 bytes, 12 taken ok
 ZBIC Huffman literals in 1 stream, FSE tables, checksum: 5373 bytes, 1007 taken, SHA-256 80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706 ok
 ZBIC FSE sequence tables with -1 counts: 8 bytes, 32 taken, SHA-256 3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1 ok
+by hand: a table whose accuracy log is 20: -2 ok
 a checksum that is not the content's: -4 ok
 a dictionary: -7 ok
 a frame cut short: -2 ok
