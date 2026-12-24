@@ -26,3 +26,11 @@
 (define-state :packages (:stateopts-test))
 (format t "and by a define-state after them: ~{~A~^ ~}~%"
         (sort (mapcar #'symbol-name (remove-duplicates *ctil-state-except*)) #'string<))
+;; a version: DEFINE-STATE has to have its variable, or no build (stateslips.lisp); with it the state that the machine
+;; saves is its own, and one from before it had a version is refused
+(define-state :packages (:stateopts-test) :variables (*state-version*))
+(define-state-version 3)
+(machine-before-save)
+(format t "saved as version ~D: ~D~%" *state-version* (machine-state-check 0))
+(machine-before-load)
+(format t "a file without a version: ~D~%" (machine-state-check 0))

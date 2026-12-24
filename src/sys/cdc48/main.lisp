@@ -46,7 +46,7 @@
 (defconstant +text-buf+ #x01000000)       ; a file's bytes, above core
 (defconstant +text-room+ #x00F00000)
 
-(define-state :packages (:sys.cdc48 :sys.cdc48.main))
+(define-state :packages (:sys.cdc48 :sys.cdc48.main) :variables (*state-version*))
 (define-state-version 1)          ; 0: the states of the three machines when each had its own package
 
 (defun apply-options ()

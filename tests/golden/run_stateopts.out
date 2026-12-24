@@ -1,3 +1,6 @@
 left out: *MACHINE* *OPT-FILE* *OPT-FLAG* *OPT-N*
 and by a define-state after them: *CODE-DIRTY* *CODE-LINES* *CODE-NDIRTY* *CODE-OVERFLOW* *OPT-FILE* *OPT-FLAG* *OPT-N*
+saved as version 3: 0
+run: the state was saved by another version of this machine's kit and is not loaded; the save files of the game are not touched (it is of version 0, this kit loads version 3)
+a file without a version: -4
 [exit 0]

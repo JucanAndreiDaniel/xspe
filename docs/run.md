@@ -1140,7 +1140,7 @@ mode goes on, its open files as they were, and the game's own save files are not
 have a version of its own too (`define-state-version`, `src/run/machine.lisp`):
 it raises it when its states gain or lose a part of the machine, and a state of
 another version, or from before it had one, is refused with both said, and the run ends,
-for the state is in by then. The Game
+for the state is in by then. Its `define-state` names `*state-version*`, or the kit is not built. The Game
 Boy, the Game Boy Advance, the Mega Drive and the Atari 2600 are at version 2,
 the first that holds their sound devices (`tests/run/statesnd.cmake`). The DS is at
 version 1: its 2D engines say which kind they are. The PS3 is at

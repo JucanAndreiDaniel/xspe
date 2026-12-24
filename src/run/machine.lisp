@@ -703,8 +703,8 @@
 ;; (define-state-version N): what the machine's states hold is of version N, and a state of another one is refused.
 ;; A machine raises N when a state gains or loses a part of the machine: the loader reports a global that the file
 ;; lacks and keeps the booted value (docs/run.md, "Save states"), which for a device's registers is a wrong machine.
-;; DEFINE-STATE's :variables names *STATE-VERSION*. It is 0 while a state loads, so a file from before the machine
-;; had a version leaves 0.
+;; DEFINE-STATE, which comes before it, names *STATE-VERSION* in its :variables; without it no build. It is 0 while a state
+;; loads, so a file from before the machine had a version leaves 0.
 (defconstant +state-refused+ -4)   ; machine-state-check refused the globals loaded: the machine cannot go on
 (declaim (type u32 *state-version*))
 (defparameter *state-version* 0)
@@ -721,6 +721,9 @@
 
 (defmacro define-state-version (version &key before-load)
   "BEFORE-LOAD: forms for the machine that a state is about to replace"
+  (unless (member '*state-version* *ctil-state*)
+    (error "DEFINE-STATE-VERSION ~S: no DEFINE-STATE before it has *STATE-VERSION* in its :variables, and the machine would ~
+            refuse every state, as one of version 0" version))
   `(progn
      (defun machine-before-save () (setq *state-version* ,version) nil)
      (defun machine-before-load () ,@before-load (setq *state-version* 0) nil)

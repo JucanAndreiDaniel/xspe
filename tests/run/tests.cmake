@@ -62,6 +62,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # a machine's options are in no save state of it (define-machine-options, define-run-variables)
     xspe_eval_test(run_stateopts ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
         ${CMAKE_CURRENT_LIST_DIR}/stateopts.lisp)
+    # a version that the state would not hold is refused when the kit is built, by its reason
+    list(JOIN XSPE_CORE "|" xspe_stateslips_files)
+    foreach(area LIB SPIRV VK PRESENT RUN)
+        list(JOIN XSPE_${area} "|" files)
+        string(APPEND xspe_stateslips_files "|${files}")
+    endforeach()
+    add_test(NAME run_stateslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        "-DFILES=${xspe_stateslips_files}" -DSLIPS=${CMAKE_CURRENT_LIST_DIR}/stateslips.lisp
+        -DGOLDEN=${XSPE_GOLDEN_DIR}/run_stateslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stateslips
+        -P ${PROJECT_SOURCE_DIR}/tests/core/devregslips.cmake)
     add_test(NAME run_control
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/run_control.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}

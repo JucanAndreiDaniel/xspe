@@ -23,7 +23,7 @@
   (:path "--crom" *opt-crom* "FILE" "optional Sprite C-ROM")
   (:path "--mrom" *opt-mrom* "FILE" "optional Z80 M1 sound ROM"))
 
-(define-state :packages (:dev.audio.ay8910 :dev.audio.ym2610 :sys.neogeo))
+(define-state :packages (:dev.audio.ay8910 :dev.audio.ym2610 :sys.neogeo) :variables (*state-version*))
 (define-state-version 1)          ; 0: states without the sound chip
 
 (defun apply-options ()

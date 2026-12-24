@@ -1,0 +1,4 @@
+(run:define-state-version 1)
+  DEFINE-STATE-VERSION 1: no DEFINE-STATE before it has *STATE-VERSION* in its :variables, and the machine would refuse every state, as one of version 0
+(progn (define-state :packages (:sys.toy)) (run:define-state-version 2))
+  DEFINE-STATE-VERSION 2: no DEFINE-STATE before it has *STATE-VERSION* in its :variables, and the machine would refuse every state, as one of version 0
