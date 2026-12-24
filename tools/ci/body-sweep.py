@@ -77,18 +77,22 @@ def git(*args, cwd):
 
 
 def isa_files(root: Path, isa: str, machine: str, work: Path):
-    """the core's files and those of the list XSPE_<ISA>, in the order they load"""
+    """the core's files and those of the list XSPE_<ISA>, in the order they load; between them the library's, where the
+    ISA's package uses it"""
     spec = importlib.util.spec_from_file_location('check_machines', root / 'tools/ci/check-machines.py')
     cm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cm)
     script = work / 'resolve.cmake'
     name = f'XSPE_{isa.upper()}'
     listed = work / 'isa.txt'
-    script.write_text(cm.RESOLVE_CMAKE + f'\nfile(WRITE "{listed}" "${{XSPE_CORE}};${{{name}}}")\n', encoding='utf-8')
+    script.write_text(cm.RESOLVE_CMAKE + f'\nfile(WRITE "{listed}" "${{XSPE_CORE}}|${{XSPE_LIB}}|${{{name}}}")\n', encoding='utf-8')
     _, _, why = cm.resolve(root, 'cmake', work, script, machine, 'sw', 120)
     if why:
         sys.exit(f'body-sweep: {why}')
-    files = [f for f in dict.fromkeys(listed.read_text(encoding='utf-8').split(';')) if f.endswith('.lisp')]
+    core, lib, own = ([f for f in part.split(';') if f.endswith('.lisp')] for part in listed.read_text(encoding='utf-8').split('|'))
+    if not any(re.search(r'\(:use\b[^)]*:lib\b', Path(f).read_text(encoding='utf-8'), re.I) for f in own if f.endswith('package.lisp')):
+        lib = []
+    files = list(dict.fromkeys(core + lib + own))
     if not any('/isa/' in f for f in files):
         sys.exit(f'body-sweep: no list {name} (src/files.cmake) in the build of {machine}')
     return files
@@ -107,13 +111,22 @@ class Side:
     def run(self, what, text, timeout=1800):
         path = self.work / f'{what}-{self.name}.lisp'
         path.write_text('(in-package :body-sweep)\n' + text, encoding='utf-8')
-        r = subprocess.run(
-            [str(self.ctil), '--eval', '-P', str(self.prelude), *map(str, self.files), str(LISP), str(path)],
-            capture_output=True, text=True, timeout=timeout)
-        path.with_suffix('.out').write_text(r.stdout, encoding='utf-8')
-        if r.returncode:
-            raise RuntimeError(f'{self.name}, {what}: {(r.stderr or r.stdout).strip()[-600:]}')
-        return r.stdout.splitlines()
+        out = path.with_suffix('.out')
+        with open(out, 'w', encoding='utf-8') as to:
+            try:
+                r = subprocess.run(
+                    [str(self.ctil), '--eval', '-P', str(self.prelude), *map(str, self.files), str(LISP), str(path)],
+                    stdout=to, stderr=subprocess.PIPE, text=True, timeout=timeout)
+                why = r.stderr.strip()[-600:] if r.returncode else None
+            except subprocess.TimeoutExpired:
+                why = f'not done after {timeout} s: run it in more parts (--only), or give a loop a small count (--small)'
+        lines = out.read_text(encoding='utf-8').splitlines()
+        if why is not None:
+            # where it stopped: the instruction, and its last case that ran
+            at = next((x for x in reversed(lines) if x.startswith(('in ', 'c '))), None)
+            at = '' if at is None else f'in {at[3:]}, its first case' if at.startswith('in ') else f'after the case {at[2:].rsplit(" ", 1)[0]}'
+            raise RuntimeError(f'{self.name}, {what}: {at + ": " if at else ""}{why or lines[-3:]}')
+        return lines
 
 
 def forms(text, at):
@@ -267,7 +280,7 @@ def main() -> int:
         return 2
     prelude = root / 'tools/ctil/lisp/prelude.lisp'
 
-    with tempfile.TemporaryDirectory(prefix='body-sweep-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='body-sweep-', ignore_cleanup_errors=True) as tmp:
         work = args.keep.resolve() if args.keep else Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
         new = [Path(f).resolve() for f in (args.lisp or isa_files(root, args.isa, args.machine, work))]
@@ -386,7 +399,7 @@ def main() -> int:
                 return isa, k, found, again
 
             results = list(pool.map(part, range(len(parts))))
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
+        except RuntimeError as e:
             print(f'body-sweep: {e}', file=sys.stderr)
             return 2
 
@@ -403,7 +416,7 @@ def main() -> int:
                     return 2
                 differ += [(isa, made[(k, s)], x) for x, y in zip(a, b) if x != y]
                 for line in found[s] + again[t]:
-                    word = line.split()
+                    word = line.split() or ['']
                     if word[0] in ('undefined', 'unvaried', 'other', 'pattern', 'rest', 'drawn', 'moved'):
                         told[s if line in found[s] else t][word[0]].update(word[1:])
                     elif word[0] == 'left':

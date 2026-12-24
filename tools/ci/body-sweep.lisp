@@ -25,7 +25,8 @@
 (defparameter *walking* nil "the function that is read")
 (defparameter *calls* nil)
 (defparameter *names* (make-hash-table :test 'equal) "each symbol's name in the code")
-(defparameter *sites* (make-array 4096 :initial-element nil) "a comparison -> (function number-in-it operator form)")
+(defparameter *sites* (make-array 65536 :initial-element nil) "a comparison -> (function number-in-it operator form)")
+(defparameter *in-function* (make-hash-table :test 'eq) "a function -> how many comparisons of it are read")
 (defparameter *nsites* 0)
 
 (defun body-of (f)
@@ -44,7 +45,8 @@
   "a new comparison of the function that is read"
   (let ((n *nsites*))
     (when (>= n (length *sites*)) (error "body-sweep: more than ~D comparisons" (length *sites*)))
-    (setf (aref *sites* n) (list *walking* (count *walking* *sites* :key #'first :end n) op form) *nsites* (1+ n))
+    (setf (aref *sites* n) (list *walking* (gethash *walking* *in-function* 0) op form) *nsites* (1+ n))
+    (incf (gethash *walking* *in-function* 0))
     n))
 
 (defun probed (op form args)
@@ -501,6 +503,7 @@
    less, those of *WITH*, then up to EFFORTS searches for each edge that no state met"
   (read-insn isa name)
   (clear-probes)
+  (format t "in ~A~%" name)
   (dotimes (k (max count (if (<= (field-bits) 10) (* 2 (ash 1 (field-bits))) 0)))
     (setq *r* (+ seed0 k))
     (let ((word (word-of (field-values k)))) (told-run word (+ seed0 k) nil)))

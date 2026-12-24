@@ -129,6 +129,11 @@ CASES += [
     ('both halves 0', IMM_OLD, IMM_NEW, ['--insn', 'imm', '--count', '60'], 0, [' 0 differ', 'PASS']),
     ('both halves 0, the other flag', IMM_OLD, IMM_NEW.replace('0) 1 0)', '0) 0 0)'), ['--insn', 'imm', '--count', '60'], 1, ['differ', 'IMM']),
 ]
+# a table of 4 read with an index up to 7: where it stopped is said
+TAB = '(definsn toy tab "0110 a:3 ........." (setf (toy-acc cpu) (aref *shift* a)))'
+TAB_OLD = OLD + '(defun toy-tab (cpu a) (declare (type toy cpu) (type (unsigned-byte 3) a)) (setf (toy-acc cpu) (aref *shift* a)))' + TAB.replace(
+    '(setf (toy-acc cpu) (aref *shift* a))', '(toy-tab cpu a)')
+CASES += [('a state that the code cannot take', TAB_OLD, NEW + TAB, ['--insn', 'tab'], 2, ['find0: after the case TAB ', 'out of range'])]
 model = OLD.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 model_new = NEW.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
 CASES += [
