@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# sound.cmake: run KIT on ROOT's fstest.nro (--sound) and compare the sound that the kit writes (--audio-out: s16
+# little endian, stereo, 48 kHz, no header) with the program's ramp: 6144 frames, frame i left 8i mod 30000 + 1 and
+# right its negative, of which the nx machine's mix takes 1 off each (its gain is just below one). -DKIT, -DROOT.
+cmake_minimum_required(VERSION 3.28)
+set(wav ${ROOT}/heard.pcm)
+file(REMOVE ${wav})
+execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --audio-out ${wav} --fs-root ${ROOT}
+    ${ROOT}/nx/sdmc/switch/fstest.nro OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
+if(NOT out MATCHES "fstest: the sound played" OR out MATCHES "a check failed")
+    message(FATAL_ERROR "the program did not pass (${rc}):\n${out}")
+endif()
+if(out MATCHES "returned to its loader with [0-9]+ handles")
+    message(FATAL_ERROR "the program left handles open:\n${out}")
+endif()
+
+function(le16 out v)
+    math(EXPR h "0x10000 + (${v} & 0xFFFF)" OUTPUT_FORMAT HEXADECIMAL)
+    string(SUBSTRING ${h} 3 2 high)
+    string(SUBSTRING ${h} 5 2 low)
+    set(${out} ${low}${high} PARENT_SCOPE)
+endfunction()
+set(expected)
+foreach(frame RANGE 6143)
+    math(EXPR left "${frame} * 8 % 30000")
+    math(EXPR right "-(${left})")
+    le16(l ${left})
+    le16(r ${right})
+    string(APPEND expected ${l}${r})
+endforeach()
+file(READ ${wav} heard HEX)
+if(NOT heard STREQUAL expected)
+    string(LENGTH "${heard}" n)
+    math(EXPR n "${n} / 8")
+    message(FATAL_ERROR "${wav} holds ${n} frames that are not the program's 6144, in order:\n${out}")
+endif()

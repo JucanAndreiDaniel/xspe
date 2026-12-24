@@ -266,6 +266,24 @@ void CTIL_N(main)(void)
 		return;
 	}
 
+	/* the sound: 6 periods of a ramp, more than the output holds at once, so the last waits for room. Frame i is
+	 * left 8i + 1, right its negative */
+	if (CTIL_N(host_arg)(0, BACK, 32) > 0 && back_is(BACK, "--sound")) {
+		uint32_t period, i, p, frame = 0;
+		CHECK(CTIL_N(host_audio_open)(0, 48000) == 1);
+		period = CTIL_N(host_audio_info)(2);
+		for (p = 0; p < 6; p++) {
+			CTIL_N(host_audio_begin)(frame, period);
+			for (i = 0; i < period; i++, frame++)
+				CTIL_N(host_audio_store)(i, (int32_t)(frame * 8 % 30000) + 1, -(int32_t)(frame * 8 % 30000) - 1);
+			CTIL_N(host_audio_commit)(0, period, frame);
+		}
+		CHECK(CTIL_N(host_audio_wait)(frame) == frame);
+		CTIL_N(host_write_bytes)(DATA, put(DATA, "fstest: the sound played\n"));
+		CTIL_N(host_exit_status)(7);
+		return;
+	}
+
 	/* the options' file: --first with its value, and second */
 	CHECK(CTIL_N(host_arg)(0, BACK, 32) == 7 && back_is(BACK, "--first"));
 	CHECK(CTIL_N(host_arg)(1, BACK, 32) == 7 && back_is(BACK, "one two"));

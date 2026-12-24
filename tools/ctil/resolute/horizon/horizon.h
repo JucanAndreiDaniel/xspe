@@ -17,6 +17,12 @@
 #undef CTIL_SOFT_ALIAS
 #define CTIL_SOFT_ALIAS 0
 
+/* the sound's frames are stored in the output's own buffers (unix.h has the stubs of a build that has none) */
+#ifdef CTIL_AUDIO_HORIZON_AUDOUT
+#define CTIL_AUDIO_STORE 1
+#include "audhz.h"
+#endif
+
 #include "unix.h"
 
 #include "../window/window.h"

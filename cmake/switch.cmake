@@ -699,8 +699,8 @@ elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_pcm_plats =lv2_audio,none)
     set(xspe_audio_auto =lv2_audio,none)
 elseif(XSPE_PLATFORM STREQUAL "horizon")
-    set(xspe_pcm_plats =none)
-    set(xspe_audio_auto =none)
+    set(xspe_pcm_plats =horizon_audout,none)
+    set(xspe_audio_auto =horizon_audout,none)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly)$")
     set(xspe_pcm_plats =oss,pipewire,pulse,alsa,sdl3,none)
     if(xspe_host_native)
@@ -764,6 +764,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "opensles|android+app|ring|an OpenSL ES buffer queue (Android 5.0 to 7.1 in an app, where AAudio is not): each period enqueued from the ring in place (android/opensles.c)"
     "tinyalsa|android+root,unix:Linux|ring|an ALSA PCM through the kernel's ioctls alone, no alsa-lib (tinyalsa's way): the hw device's buffer mapped as the ring, its position read from the mapped status page (unix/tinyalsa.c)"
     "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
+    "horizon_audout|horizon|store|an audio output of the Switch's audout, stereo s16 at 48 kHz: each period a buffer of the program's, stored into (tools/ctil/resolute/horizon/audhz.c)"
     "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
 foreach(xspe_ah opl2 opl3 speaker sdl3 oss alsa pulse pipewire wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)

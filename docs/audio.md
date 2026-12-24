@@ -258,6 +258,7 @@ table says the platforms each value builds on.
 | `waveout` | Windows, `win32` | Windows Multimedia `waveOut` ring/double buffers (`waveout.c`, `winmm` alone, `CALLBACK_EVENT`): minimal legacy floor for `XSPE_PLATFORM=win32` and desktop Windows, kept by the host ([MS-WAVEOUT]) |
 | `asio` | Windows | an ASIO driver (the win32 resolute's `asio.c`), its double buffers the ring, kept by the host ([ASIO](#asio)) |
 | `lv2_audio` | the PS3's GameOS | a stereo port of the firmware's `cellAudio` (the lv2 resolute's `audlv2.c`): 16 blocks of floats in the program's memory, which hold the ring of 8, kept by the host |
+| `horizon_audout` | horizon (the Switch): an audout output, each period a buffer stored into, four of 1024 frames; not run on a console |
 | `sb`, `gus` | DOS | that card alone ([Synth hosts](#synth-hosts)) |
 | `opl2`, `opl3`, `speaker` | DOS | a sound chip playing the audio state as partials on its voices ([Synth hosts](#synth-hosts)) |
 | `aaudio` | Android 8.0 (API 26) and later, an app | an AAudio stream (`android/aaudio.c`), exclusive and low latency, MMAP NOIRQ where the HAL has it; its data callback reads the ring ([docs/android.md](android.md#audio)) |

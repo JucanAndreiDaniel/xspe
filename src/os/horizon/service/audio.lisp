@@ -114,6 +114,9 @@
 (defconstant audio-volume-one #x3F800000)               ; 1.0f
 (defconstant audio-device-events 5)
 (defconstant audout-rate 48000)                         ; 48 kHz PCM output
+;; AudioOutParameter, and AudioOutBuffer: the samples' address, the room there and the bytes to play ([SWITCHBREW])
+(deflayout audout-params 8 (rate 0) (channels 4))
+(deflayout audout-buffer #x28 (samples 8) (capacity 16) (data-size 24))
 (defconstant audout-pcm-int16 2)                        ; nn::audio::SampleFormat::PcmInt16
 (defconstant audout-buffers 64)                         ; queued + released buffers per IAudioOut
 (defconstant audout-max 32)                             ; max open IAudioOut sessions
@@ -852,7 +855,7 @@
         (when (= o obj-max)
           (event-unref e)
           (return-from audout-open rc-out-of-handles))
-        (let* ((req-ch (audio-r16 (+ params 4)))
+        (let* ((req-ch (audio-r16 (+ params audout-params-channels-at)))
                (ch (case req-ch ((1 2 4 6) req-ch) (otherwise 2))))
           (declare (type (unsigned-byte 32) req-ch ch))
           (setf (aref *obj-data* o) slot
@@ -883,9 +886,9 @@
   (let ((samples 0) (cap 0) (dsize 0))
     (declare (type (unsigned-byte 64) samples cap dsize))
     (when (>= buf-size #x20)
-      (setq samples (wr64 (+ buf 8))
-            cap (wr64 (+ buf 16))
-            dsize (wr64 (+ buf 24))))
+      (setq samples (wr64 (+ buf audout-buffer-samples-at))
+            cap (wr64 (+ buf audout-buffer-capacity-at))
+            dsize (wr64 (+ buf audout-buffer-data-size-at))))
     ;; AudioOutBuffer's data_offset at +0x20 is left uninitialized by SetAudioOutBufferInfo: always play from samples
     (let* ((now (clock-now))
            (ch (aref *ao-channels* s))
