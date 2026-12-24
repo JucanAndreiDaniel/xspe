@@ -113,7 +113,7 @@ static int entries(const char *name)
 
 static void tree(const char *name)
 {
-	char s[256];
+	char s[512];
 	snprintf(s, sizeof s, "%s/src/sys", name);
 	dir(s);
 	snprintf(s, sizeof s, "%s/CMakeLists.txt", name);
