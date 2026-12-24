@@ -68,23 +68,7 @@
 
 (in-package :rec)
 
-(defun rec-phys (pc)
-  "the physical address of PC when a block may start there: aligned code in
-   RAM's first 2 MiB through KUSEG, KSEG0 or KSEG1, a whole block's length
-   (+rec-max-insns+ words) before its end, else #xFFFFFFFF"
-  (declare (type u64 pc))
-  (let ((seg (logand pc #xE0000000)) (p (logand pc #x1FFFFFFF)))
-    (if (and (or (= seg 0) (= seg #x80000000) (= seg #xA0000000))
-             (< p (- #x200000 (* 4 +rec-max-insns+))) (= (logand pc 3) 0))
-        p
-        #xFFFFFFFF)))
-
-(defun rec-fetch (addr)
-  "the instruction word at ADDR (a block's: RAM, REC-PHYS); its line marked"
-  (declare (type u64 addr))
-  (let ((p (logand addr #x1FFFFC)))
-    (sys.ps1::code-mark p)
-    (sys.ps1::ram-read32 p)))
+(define-rec-code-views :sys.ps1 isa.mips::r3000a)
 
 ;;; A load from RAM. The machine's map (src/sys/ps1/bus.lisp): an address
 ;;; below C0000000h whose physical one (AND 1FFFFFFFh) is below 800000h is

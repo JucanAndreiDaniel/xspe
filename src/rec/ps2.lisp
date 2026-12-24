@@ -55,24 +55,6 @@
     "does this build make blocks of the IOP's code?"
     (and (member 'isa.mips::r3000a (cdr (rec-mips-isas))) t)))
 
-(defun rec-phys (pc)
-  "the physical address of PC when a block may start there: aligned code in
-   RAM through 00000000h or 80000000h (no mirror), a whole block's length
-   (+rec-max-insns+ words) before its end, else #xFFFFFFFF"
-  (declare (type u64 pc))
-  (let ((p (logand pc #x7FFFFFFF)))
-    (if (and (or (< pc #x2000000) (and (>= pc #x80000000) (< pc #x82000000)))
-             (< p (- #x2000000 (* 4 +rec-max-insns+))) (= (logand pc 3) 0))
-        p
-        #xFFFFFFFF)))
-
-(defun ee-fetch (addr)
-  "the EE's instruction word at ADDR (a block's: RAM, REC-PHYS); its line marked"
-  (declare (type u64 addr))
-  (let ((p (logand addr #x1FFFFFC)))
-    (sys.ps2::code-mark p)
-    (bswap 32 (mem-read 32 p))))
-
 ;;; A load from RAM. The machine's map (src/sys/ps2/mem.lisp): an address of
 ;;; the segments 00000000h and 20000000h (bits 31, 30 and 28 clear) is RAM,
 ;;; mirrored every 32 MiB, at guest memory's host address + the address AND
@@ -90,83 +72,16 @@
 (define-rec-lines-at :sys.ps2)
 (define-rec-ram-write-of ee :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF) (:code :sys.ps2))
 
-;;; ---- the step entry ----------------------------------------------------------------------------------
-
-(declaim (type u64 *rec-blk-retired*))
-(defparameter *rec-blk-retired* 0 "mips-retired as the running run of blocks started")
+;;; ---- the machine ---------------------------------------------------------------------------------------
 
 (defmacro rec-vu0-waits-p (cpu)
   "is a VU0 program started by VCALLMS waiting for the next read of the bus (sys.ps2's MIPS-BUS-READ32)?"
   `(logbitp 0 (aref (isa.mips::mips-cop2c ,cpu) 29)))
 
-;; the interpreter for one instruction, called from recompiled code: FORM, a
-;; step of it at (mips-pc cpu) (pc, npc and nnpc made exact by the block),
-;; the instructions retired before it counted, POS of them in the run
-;; (header); true when the block must be left: an exception, the
-;; instruction went elsewhere than the next one, it wrote translated code,
-;; or it started a VU0 program
-(defmacro ee-step-body (form)
-  `(let ((pc (isa.mips::mips-pc cpu)))
-     (declare (type u32 pc))
-     (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
-     (setq *rec-calls-run* (+ *rec-calls-run* 1))
-     ,form
-     (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-         ;; a store into translated code (the next instruction may be new)
-         (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)
-         (rec-vu0-waits-p cpu))))
-
-;; the whole step, which fetches INSN again and decodes it: for a word no
-;; instruction decodes, and for the reference (below)
-(define-entry rec-step "rec_step" (cpu insn pos)
-  (declare (type isa.mips::mips cpu) (type u32 insn pos) (ignore insn))
-  (ee-step-body (isa.mips::r5900-step cpu)))
-
-;; each instruction's own entry, its word decoded when the block was made
-;; (mips.lisp, DEFINE-MIPS-REC-STEPS: no fetch, no decoding switch)
-(define-mips-rec-steps :r5900 rec-step ee-step-body :address ee-step-address)
-
-;; a block of R5900 code: uint32_t (*)(mips *cpu, uint8_t *mem, chain *c) ->
-;; the instructions run (hosts.lisp). The blocks link (the header), and an
-;; interpreted instruction's entry takes its place in the run. A Lisp runs
-;; no machine code: the reference interprets the instructions the blocks
-;; were made from, with their exit rules.
-(defun rec-links-p () t)
-(defun rec-link-ways () 2)
-(defun rec-step-pos-p () t)
-;; a jump through a register whose cells name other blocks goes on through the table (the table probe,
-;; hosts.lisp): the run loop's key is the pc, its budget instructions, and a normal end leaves what a block's
-;; start asks, so it would enter any block the table holds there. The IOP's keys are more than the pc: none
-(defun rec-link-probe-p () (= *rec-cpu* 0))
-
-(define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu)
-  (rec-step cpu (ee-fetch (isa.mips::mips-pc cpu)) n))
-
-;;; ---- the PS2's run loop ------------------------------------------------------------------------
-
-;; sys.ps2's CPU-STEPS: blocks one after another, and those they link to, while they fit in MAX, else one
-;; step, until an exception -> the instructions run (block.lisp, DEFINE-REC-SLICE-STEPS)
-(define-rec-slice-steps sys.ps2::cpu-steps isa.mips::mips :run isa.mips::r5900-run :step isa.mips::r5900-step :retired (isa.mips::mips-retired cpu))
-
-;; the drop of the blocks of a written code line, from the machine's DEFINE-CODE-WATCH (block.lisp)
-(define-rec-code-check :sys.ps2 isa.mips::mips)
-
-(defun rec-may-run-p (cpu)
-  "may a block run at the pc (header)?"
-  (declare (type isa.mips::mips cpu))
-  (and (= *rec-enabled* 1) (rec-boundary-clear-p isa.mips::mips cpu) (not (rec-vu0-waits-p cpu))
-       (/= (rec-phys (isa.mips::mips-pc cpu)) #xFFFFFFFF)))
-
-(defun rec-summary ()
-  "the EE's recompiler's counts, after the run's summary"
-  (rec-say-blocks) (rec-say-mips-code)
-  (host-write-string "; ") (rec-say-chains)
-  (host-write-string "), interpreter calls ") (host-write-udec *rec-calls-run*)
-  (host-write-string ", stepped ") (host-write-udec (- sys.ps2::*ee-insns* (rec-ran)))
-  (host-write-string " (a block too long for the slice's rest ") (host-write-udec *rec-fit-steps*)
-  (host-write-string ")")
-  (host-newline)
-  nil)
+(define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
+  :step isa.mips::r5900-step :run isa.mips::r5900-run
+  :steps sys.ps2::cpu-steps :insns sys.ps2::*ee-insns*
+  :retired (isa.mips::mips-retired cpu) :pending ((rec-vu0-waits-p cpu)))
 
 ;;; ---- the IOP's R3000A --------------------------------------------------------------------------
 ;;;
@@ -196,24 +111,8 @@
     '(progn
        (defconstant +iop-key+ #x100000000 "the IOP's bit in a block's key (REC-KEY-CPU)")
 
-       (defun iop-phys (pc)
-         "the RAM address of the IOP's PC when a block may start there (above), else #xFFFFFFFF"
-         (declare (type u32 pc))
-         (let ((seg (logand pc #xE0000000)) (p (logand pc #x1FFFFFFF)))
-           (declare (type u32 seg p))
-           (if (and (or (= seg 0) (= seg #x80000000) (= seg #xA0000000))
-                    (>= p sys.ps2::+iop-trap-end+) (< p (- sys.ps2::+iop-size+ (* 4 +rec-max-insns+)))
-                    (= (logand pc 3) 0))
-               p
-               #xFFFFFFFF)))
-
-       (defun iop-fetch (addr)
-         "the IOP's instruction word at ADDR (a block's: RAM, IOP-PHYS); its line marked"
-         (declare (type u64 addr))
-         (let ((p (+ sys.ps2::+iop-flat+ (logand addr #x1FFFFC))))
-           (declare (type u32 p))
-           (sys.ps2.iopram::code-mark p)
-           (bswap 32 (mem-read 32 p))))
+       ;; its traps are addresses in the kernel's own part, which the run loop dispatches: no block starts there
+       (define-rec-code-views :sys.ps2.iopram isa.mips::r3000a :prefix iop :at 0 :from sys.ps2::+iop-trap-end+)
 
        ;; the RAM is #x1C000000 into guest memory (sys.ps2's +IOP-FLAT+): the offset is the physical address and that
        (define-rec-ram-read-of iop :align (:range #x1FFFFFFF #xE4000000 #x1C200000))

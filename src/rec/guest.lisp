@@ -2380,3 +2380,128 @@
                  (rec-reference-chain entry cpu left))
                (define-rec-run-loops ,key :step ,step-fn :run-chain ,run-chain-fn
                  :key-fn ,key-fn :ib-override ,ib)))))))
+
+;;; ---- a machine whose clock is its instructions ---------------------------------------------------------------
+;;; (define-rec-machine MACHINE ISA :step S :run R :steps LOOP :insns N [:pending (P ...)] [:retired PLACE] [:hooks H]):
+;;; the machine's half of its recompiler, for a CPU that runs in slices of instructions. MACHINE is the package whose
+;;; DEFINE-CODE-WATCH says where its code lies and through which views; ISA's state has its DEFCONTROL and
+;;; DEFEXCEPTIONS. S steps one instruction, R interprets a slice, LOOP is the machine's own run loop, which is defined
+;;; again here; N counts all instructions, for the summary.
+;;;
+;;; One list says when the interpreter alone may run: PENDING. A block neither starts while one of its forms (of CPU)
+;;; holds, nor goes on after an interpreted instruction that made it hold. A symbol there names a place of DEFCONTROL's
+;;; :carried that an instruction inside a block may set (the others are the branch's own): no block starts on any of
+;;; :carried anyhow. What every machine has is not listed: an exception, a pc elsewhere, a store into code that a block
+;;; holds.
+;;;
+;;;   REC-PHYS (pc)       the physical address where a block may start: aligned, in a view, a whole block before the end
+;;;   REC-FETCH (addr)    the word there, its line marked
+;;;   REC-STEP            the interpreter for one instruction, called from a block: true when the block must be left
+;;;   REC-MAY-RUN-P (cpu), REC-SUMMARY, the links' facts, and the reference for a Lisp, which runs no machine code
+;;;
+;;; RETIRED: the state's count of instructions, right before each interpreted one. H: a machine with a second CPU
+;;; (DEFINE-REC-BY-CPU) takes REC-FETCH and REC-STEP-ADDRESS under H's name, and writes HOST-CODE-RUN-CHAIN itself.
+;;; A blocks' normal end leaves all that a start asks, so blocks link two ways and by the table.
+
+(defmacro define-rec-code-views (machine isa &key (prefix 'rec) (fetch (rec-guest-name prefix "FETCH")) at (from 0))
+  "P-PHYS and FETCH, from the code memory that MACHINE declares (DEFINE-CODE-WATCH). AT: where the CPU has that
+   memory, when guest memory holds it elsewhere; FROM: how many bytes at its start are no blocks' code (a constant)"
+  (let* ((pkg (or (find-package machine) (error "define-rec-code-views: no package ~S" machine)))
+         (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
+                (error "define-rec-code-views: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
+         (state (isa-state (find-isa isa)))
+         (base (getf w :base)) (bytes (getf w :bytes)) (at (or at base))
+         (ib (getf (find-control state) :insn-bytes)))
+    (unless (integerp ib)
+      (error "define-rec-code-views: ~S's instructions have no one size (DEFCONTROL :insn-bytes ~S)" state ib))
+    (unless (and (= (logcount bytes) 1) (= (mod base bytes) 0) (= (mod at bytes) 0))
+      (error "define-rec-code-views: ~S's code memory, ~D bytes from ~X (the CPU's ~X), is no power of two at a multiple of it"
+             machine bytes base at))
+    `(progn
+       (defun ,(rec-guest-name prefix "PHYS") (pc)
+         "the physical address of PC when a block may start there (above), else #xFFFFFFFF"
+         (declare (type u64 pc))
+         (if (and (= (logand pc ,(1- ib)) 0)
+                  (or ,@(loop for v in (getf w :views)
+                              for start = (logior v at)
+                              collect `(< (wrap 32 (- pc ,(if (eql from 0) start `(+ ,start ,from))))
+                                          (- ,bytes ,@(unless (eql from 0) (list from)) (* ,ib +rec-max-insns+))))))
+             (logior ,at (logand pc ,(1- bytes)))
+             #xFFFFFFFF))
+       (defun ,fetch (addr)
+         "the instruction word at ADDR (a block's); its line marked"
+         (declare (type u64 addr))
+         (let ((p (logior ,base (logand addr ,(- bytes ib)))))
+           (,(or (find-symbol "CODE-MARK" pkg) (error "define-rec-code-views: ~S has no CODE-MARK" machine)) p)
+           (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
+
+(defmacro define-rec-machine (machine isa &key step run steps insns pending retired hooks)
+  "MACHINE's half of its recompiler, for a clock that is its instructions (above)"
+  (let* ((pkg (or (find-package machine) (error "define-rec-machine: no package ~S" machine)))
+         (state (isa-state (find-isa isa)))
+         (ctrl (find-control state))
+         (pc (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
+         (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state))
+         (aw (getf ctrl :addr-width)) (ib (getf ctrl :insn-bytes))
+         (fetch (rec-guest-name (or hooks 'rec) "FETCH"))
+         (address (rec-guest-name (or hooks 'rec) "STEP-ADDRESS"))
+         (args (if retired '(cpu insn pos) '(cpu insn)))
+         ;; the family's own parts, by its name: each instruction's own entry, and its line of the summary
+         (own (find-symbol (format nil "DEFINE-~A-REC-STEPS" (symbol-name state)) :rec))
+         (say (find-symbol (format nil "REC-SAY-~A-CODE" (symbol-name state)) :rec)))
+    (flet ((of (n) (or (find-symbol n pkg) (error "define-rec-machine: ~S has no ~A" machine n))))
+      (dolist (p pending)
+        (when (and (symbolp p) (not (member p (getf ctrl :carried) :key #'car)))
+          (error "define-rec-machine: :pending ~S is no place of ~S's DEFCONTROL :carried ~S" p state (getf ctrl :carried))))
+      `(progn
+         (define-rec-code-views ,machine ,isa :fetch ,fetch)
+         ,@(when retired
+             `((declaim (type u64 *rec-blk-retired*))
+               (defparameter *rec-blk-retired* 0 "the instructions retired as the running run of blocks started")))
+         (defmacro rec-step-body (form)
+           `(let ((pc ,',pc))
+              (declare (type (unsigned-byte ,',aw) pc))
+              ,@',(when retired
+                    `((setf ,(rec-guest-place retired "retired" state) (wrap 64 (+ *rec-blk-retired* pos)))
+                      (setq *rec-calls-run* (+ *rec-calls-run* 1))))
+              ,form
+              (or (/= ,',exc 0) (/= ,',pc (wrap ,',aw (+ pc ,',ib)))
+                  ;; a store into translated code: the next instruction may be new
+                  (/= ,',(of "*CODE-NDIRTY*") 0) (/= ,',(of "*CODE-OVERFLOW*") 0)
+                  ,@',(mapcar (lambda (p) (if (symbolp p) `(/= (,p cpu) 0) p)) pending))))
+         ;; the whole step, which fetches and decodes: for a word that no instruction decodes, and for the reference
+         (define-entry rec-step "rec_step" ,args
+           (declare (type ,state cpu) (type u32 ,@(cdr args)) (ignore insn))
+           (rec-step-body (,step cpu)))
+         ,(if own
+              `(,own ,(intern (symbol-name isa) :keyword) rec-step rec-step-body :pos ,(and retired t) :address ,address)
+              `(defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address rec-step)))
+         (defun rec-links-p () t)
+         (defun rec-link-ways () 2)
+         ,@(when retired '((defun rec-step-pos-p () t)))
+         ;; the table names a block by the pc alone for the first CPU only: a second one's key is more
+         (defun rec-link-probe-p () ,(if hooks '(= *rec-cpu* 0) t))
+         (define-rec-reference-links ,state ,pc (rec-step cpu (,fetch ,pc) ,@(when retired '(n))))
+         ,@(unless hooks
+             `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
+                 (rec-reference-links entry cpu left))))
+         (define-rec-slice-steps ,steps ,state :run ,run :step ,step ,@(when retired `(:retired ,retired)))
+         (define-rec-code-check ,machine ,state)
+         (defun rec-may-run-p (cpu)
+           "may a block run at the pc (above)?"
+           (declare (type ,state cpu))
+           (and (= *rec-enabled* 1) (rec-boundary-clear-p ,state cpu)
+                ,@(loop for p in pending unless (symbolp p) collect `(not ,p))
+                (/= (rec-phys ,pc) #xFFFFFFFF)))
+         (defun rec-summary ()
+           "the recompiler's counts, after the run's summary"
+           (rec-say-blocks)
+           ,@(when say `((,say)))
+           (host-write-string "; ") (rec-say-chains)
+           (host-write-string ")")
+           ,@(when retired '((host-write-string ", interpreter calls ") (host-write-udec *rec-calls-run*)))
+           (host-write-string ", stepped ") (host-write-udec (- ,insns (rec-ran)))
+           (host-write-string " (a block too long for the slice's rest ") (host-write-udec *rec-fit-steps*)
+           (host-write-string ")")
+           (host-newline)
+           nil)))))
