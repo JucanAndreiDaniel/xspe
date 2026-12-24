@@ -142,7 +142,7 @@
   "Push 16-bit (2 bytes) or 20-bit (4 bytes) value onto SP."
   (declare (type msp430 cpu) (type (unsigned-byte 8) bits) (type (unsigned-byte 32) val))
   (let* ((dec (if (= bits 20) 4 2))
-         (sp (msp430-addr-mask (- (aref (msp430-r cpu) 1) dec))))
+         (sp (msp430-addr-mask (wrap 32 (- (aref (msp430-r cpu) 1) dec)))))
     (setf (aref (msp430-r cpu) 1) (logand sp #xFFFFE))
     (if (= bits 20)
         (msp430-mem-write 20 sp val)

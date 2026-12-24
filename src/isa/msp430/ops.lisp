@@ -247,7 +247,7 @@ Returns (logior (ash carry 24) result)."
             (c (bit-at sr 0)) (z (bit-at sr 1)) (n (bit-at sr 2)) (v (bit-at sr 8)))
        (declare (ignorable c z n v))
        (when ,cond-expr
-         (let ((tgt (msp430-addr-mask (+ (msp430-npc cpu) (ash (sext 10 disp10) 1)))))
+         (let ((tgt (msp430-addr-mask (wrap 32 (+ (msp430-npc cpu) (ash (sext 10 disp10) 1))))))
            (msp430-rset cpu 0 tgt))))))
 
 (defmsp430-jmp jnz "jnz" "Jump if Not Zero (Z=0)"             (= z 0))
@@ -285,7 +285,7 @@ Returns (logior (ash carry 24) result)."
 
 (defmsp430 mova-idx-r (:asm "mova-idx-r" rs rd) (:doc "MOVA disp16(Rs), Rd")
   (let* ((disp (sext 16 (msp430-fetch-word cpu)))
-         (addr (msp430-addr-mask (+ (msp430-rget cpu rs) disp))))
+         (addr (msp430-addr-mask (wrap 32 (+ (msp430-rget cpu rs) disp)))))
     (msp430-rset cpu rd (msp430-mem-read 20 addr))))
 
 (defmsp430 mova-r-abs (:asm "mova-r-abs" rs ext4) (:doc "MOVA Rs, &abs20")
@@ -294,7 +294,7 @@ Returns (logior (ash carry 24) result)."
 
 (defmsp430 mova-r-idx (:asm "mova-r-idx" rs rd) (:doc "MOVA Rs, disp16(Rd)")
   (let* ((disp (sext 16 (msp430-fetch-word cpu)))
-         (addr (msp430-addr-mask (+ (msp430-rget cpu rd) disp))))
+         (addr (msp430-addr-mask (wrap 32 (+ (msp430-rget cpu rd) disp)))))
     (msp430-mem-write 20 addr (msp430-rget cpu rs))))
 
 (defmsp430 mova-imm (:asm "mova-imm" ext4 rd) (:doc "MOVA #imm20, Rd")
