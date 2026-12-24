@@ -35,6 +35,7 @@ lines.
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
+| `rust/` | The Rust front end: lexer, grammar and tree, parsing only ([rust/README.md](rust/README.md)) |
 | `libc/` | xcc's C library (`start.c`, `stdio.c`, `scanf.c`, `sys.c`, `malloc.c`, `string.c`, `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`, `proc.c`, `pthread.c`) |
 
 The preprocessor and the parser come from ucas's cfront ([UCAS-CFRONT] in

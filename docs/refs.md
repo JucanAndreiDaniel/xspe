@@ -8015,6 +8015,10 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   the quotient's square taken away, at most one correction when that goes
   below zero. src/isel/grvexp.lisp's `fsqrt` (a root of 16 bits, then 9
   more by one division).
+- **[RUSTREF]** The Rust Project Developers. *The Rust Reference*, edition
+  2024, commit `e88e83147c199adbf35ebf3619278fb20d310037`
+  (github.com/rust-lang/reference). MIT or Apache-2.0. The lexical structure and
+  the grammar that `tools/xcc/rust` follows.
 - **[ISO14977]** ISO/IEC 14977:1996, *Information technology — Syntactic
   metalanguage — Extended BNF*. The syntax of the grammars of
   tools/xcc/ebnf (read.lisp): `=`, `;`, `|`, `[ ]`, `{ }`, `( )`, `(* *)`
