@@ -1,0 +1,82 @@
+1: sum 00000030, left 0, at 0, done 2, unknown 0
+2: sum 00000130, left 3, at 1, done 2, unknown 0
+3: sum 00000333, left 1, at 3, done 2, unknown 0
+4: sum F0000337, left 0, at 4, done 3, unknown 0
+5: sum FF000337, left 0, at 0, done 4, unknown 0
+6: sum F000033C, left 0, at 1, done 260, unknown 0
+7: sum F000033C, left 1, at 1, done 260, unknown 0
+8: sum 1239723F, left 0, at 2, done 261, unknown 0
+9: sum 1239723F, left 1, at 3, done 261, unknown 0
+10: sum 00001234, left 0, at 4, done 517, unknown 0
+11: sum 00001234, left 0, at 0, done 774, unknown 2
+items: 11 2 2 0
+12: sum 0000000F, left 0, at 0, done 774, unknown 2
+21: 07E, step 1, address 000000
+21: 007, step 2, address 000000
+21: 008, step 3, address 000000
+21: 009, step 4, address 000000
+22: 000, step 1, address 000000
+22: 1C2, step 2, address 000000
+22: 120, step 3, address 000000
+22: 008, step 4, address 000007
+22: 0FF, step 5, address 000007
+23: 000, step 1, address 000000
+23: 100, step 2, address 000012
+23: 100, step 3, address 001234
+23: 034, step 4, address 001234
+23: 035, step 5, address 001234
+24: 055, step 0, address 000000
+24: 055, step 0, address 000000
+25: 000, step 1, address 000000
+25: 100, step 2, address 000012
+25: 100, step 3, address 001234
+25: 100, step 4, address 123456
+25: 056, step 5, address 123456
+25: 057, step 6, address 123456
+26: 066, step 0, address 000000
+26: 055, step 0, address 000000
+27: 002, step 1, address 000000
+27: 110, step 2, address 000000
+27: 111, step 3, address 000000
+27: 005, step 4, address 000000
+27: 0FF, step 5, address 000000
+28: 000, step 1, address 000000
+28: 005, step 2, address 000000
+28: 0FF, step 3, address 000000
+29: 000, step 1, address 000000
+29: 0FF, step 2, address 000000
+29: 0A5, step 3, address 00A500
+29: 0FF, step 4, address 00A500
+30: 0FF, step 1, address 000000
+30: 0FF, step 2, address 000000
+30: 0FF, step 3, address 000000
+31: 000, step 1, address 000000
+31: 000, step 2, address 000012
+31: 000, step 3, address 000312
+31: 000, step 4, address 000712
+31: 000, step 0, address 730712
+32: 000, step 1, address 730712
+32: 000, step 2, address 000012
+32: 000, step 0, address 000012
+33: 001, step 1, address 000012
+33: 000, step 0, address 000005
+34: 001, step 1, address 000005
+34: 0FF, step 2, address 000005
+34: 000, step 0, address 00001A
+35: 0FF, step 1, address 00001A
+35: 0FF, step 2, address 00001A
+35: 000, step 0, address 00001A
+36: 002, step 0, address 000000
+36: 000, step 0, address 000000
+37: 000, step 0, address 000000
+packet: 70014345
+packet: 070F7D9A
+packet: 00000000
+halves: 1234567F
+halves: 0000DEAD
+words: 03000002 00000000
+read: few n 7 nil
+which: 107 105 1000 2000 2000
+wide: 1 99 13 99 101 107
+wide's decoder: a tree
+[exit 0]

@@ -640,6 +640,12 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
 # registers that go by the access: ports of several sizes, rows of rows, a register in two halves
 xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
+# a unit's commands, each declared once (src/core/commands.lisp): a stream of words, an exchange of bytes, a packet; each slip
+xspe_eval_test(core_commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp ${xspe_tests}/core/run.lisp)
+add_test(NAME core_commandslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${core_devreg_files}|${XSPE_CORE_COMMANDS}|${xspe_tests}/core/commands.lisp" -DSLIPS=${xspe_tests}/core/commandslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_commandslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/commandslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # what lies where in an address space and the searched map to a host's (src/core/addrspace.lisp): the PS3's on each host,
 # refusals, slips and wrong plans; and each map found put to the SAT solver
 set(core_addrspace_files ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
@@ -1857,6 +1863,7 @@ xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busw
 xspe_lower_test(buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
 xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
+xspe_lower_test(commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)

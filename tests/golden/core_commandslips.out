@@ -1,0 +1,70 @@
+(defcommands bad :width 8 :order :middle)
+  DEFCOMMANDS BAD: :order :MIDDLE is not :be or :le
+(defcommands bad :width 8 :items (aref *cp* k))
+  DEFCOMMANDS BAD: :items (AREF *CP* K) is not ((K) PLACE)
+(defcommands bad :width 8 :more #x100)
+  DEFCOMMANDS BAD: :more 256 is added to an answer, and there is no :answers
+(defcommands bad :width 8 :word *cs-word* :left *cs-step* :at *cs-addr* :step *cs-step*)
+  DEFCOMMANDS BAD: :step beside :left and :at
+(defcommands bad :width 8 :word *cs-word* :left *cs-step*)
+  DEFCOMMANDS BAD: :left and :at go together
+(defcommands bad :width 8 :left *cs-step* :at *cs-addr*)
+  DEFCOMMANDS BAD: a stream's items come one by one, so :word says where the command is kept
+(definsn cs-chip odd "1010101")
+  CS-CHIP ODD: the encoding "1010101" has 7 bits, and an item 8
+(definsn cs-chip odd "10101010 x:12")
+  CS-CHIP ODD: the encoding "10101010 x:12" has 20 bits, and an item 8
+(definsn cs-chip odd "1010 x:8 1010")
+  the encoding "1010 x:8 1010" has no end at bit 8, its first item's
+(definsn cs-chip odd "10101010 0101 x:4")
+  CS-CHIP ODD: the encoding "10101010 0101 x:4" has fixed bits after its first item, which decodes alone; say them with :when
+(definsn cs-chip odd "10101010" (:count 3) 0)
+  CS-CHIP ODD: the option (:COUNT 3); a command has :doc, :asm, :when, :takes and :then
+(definsn cs-chip odd "10101010" (:takes 3 4) 0)
+  CS-CHIP ODD: (:TAKES 3 4) is one form
+(definsn cs-chip odd "10101010 x:8" (:takes 1) 0)
+  CS-CHIP ODD: the encoding says that 1 items follow, and :takes says it again
+(definsn cs-chip odd "10101010 x:8" (:then 1) 0)
+  CS-CHIP ODD: its items are operands ("10101010 x:8") and :then rows at once
+(definsn cs-chip odd "10101010" (:takes 1) (:then 1) 0)
+  CS-CHIP ODD: :takes beside :then, whose rows count
+(progn (definsn cq-code odd "- 0001000 ------------------------" (:then #x5A)) (define-commands cq-code :take cq-other))
+  CQ-CODE ODD: the row 90 is an answer, and the set answers nothing
+(progn (definsn cs-chip odd "10101010" (:then (:times t 1) 2) 0) (define-commands cs-chip :take cs-other))
+  CS-CHIP ODD: a row after the one that takes all that come
+(progn (definsn cs-chip odd "10101010" (:then (:end 1) 2) 0) (define-commands cs-chip :take cs-other))
+  CS-CHIP ODD: a row after :end
+(progn (definsn cs-chip odd "10101010" (:then (:after 2 1)) 0) (define-commands cs-chip :take cs-other))
+  CS-CHIP ODD: the row (:AFTER 2 1); there are :times and :end
+(progn (definsn cs-chip odd "10101010" (:then 2 (:end 1)) 0) (define-commands cs-chip :take cs-other))
+  DEFINE-COMMANDS CS-CHIP: ODD has an :end, and without :left or a :release nobody knows it
+(progn (definsn cs-chip odd "10011111" 0) (define-commands cs-chip :take cs-other))
+  CS-CHIP: ID and ODD have one encoding, and only a :when tells such commands apart
+(progn (definsn cq-code odd "- 0001000 ------------------------" (:then (:times t (setf (cq-sum q) v)))) (define-commands cq-code :take cq-other))
+  CQ-CODE ODD: a row takes all that come, so its items have no number
+(progn (definsn ch-half odd "00000011 slot:8 mid:24 --------" slot) (define-commands ch-half :run ch-other))
+  CH-HALF: the field MID lies in several items and not in whole ones, and :le does not say how
+(define-commands cp-packet :take cp-other)
+  DEFINE-COMMANDS CP-PACKET: :take needs to know where a stream is: :left and :at, or :step
+(define-commands no-such-set :run no-run)
+  no command set NO-SUCH-SET is declared (DEFCOMMANDS)
+(progn (defcommands bare :width 8 :answers u32) (definsn bare two "00000001 x:8" x) (define-commands bare :run bare-run))
+  BARE has no :items, so nothing keeps item 1 of a command
+(progn (defcommands bare :width 8 :word *cs-word* :step *cs-step*) (definsn bare one "00000001") (define-commands bare :take bare-take))
+  DEFINE-COMMANDS BARE: a set with :step answers each item (:answers)
+(progn (defcommands bare :width 8 :word *cs-word* :step *cs-step* :answers u32 :done ((setq *cs-addr* 0))) (definsn bare one "00000001" 1) (define-commands bare :take bare-take))
+  DEFINE-COMMANDS BARE: :done is after the last item, and without :left nobody counts them
+(define-commands cq-code :take cq-other :release cq-gone)
+  DEFINE-COMMANDS CQ-CODE: :release ends a command that has a :step, and there is none
+(progn (definsn cr-chip odd "10101010" (:then (:end (setq *cs-addr* 1))) 0) (define-commands cr-chip :take cr-other))
+  DEFINE-COMMANDS CR-CHIP: WRITE has an :end, and without :left or a :release nobody knows it
+(command-word cq-code few (m 1))
+  COMMAND-WORD CQ-CODE FEW: no field M
+(command-case cq-code 0 ((lots) 1) (t 2))
+  unknown instruction LOTS in ISA CQ-CODE
+(command-case cq-code 0 ((few nop) 1) (nop 2))
+  COMMAND-CASE CQ-CODE: NOP stands there twice
+(command-case cq-code 0 (t 2) (nop 1))
+  COMMAND-CASE CQ-CODE: a clause after the one of all others
+(command-case cs-chip 0 ((wren) 1) (t 2))
+  COMMAND-CASE CS-CHIP: WREN has a :when, which only the unit can ask
