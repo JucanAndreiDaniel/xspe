@@ -59,13 +59,13 @@
 
 ;;; ---- 24-bit Big-Endian Memory & PC Fetch Helpers ----
 
-(defun stm8-rd8 (addr)
+(defun-in-place stm8-rd8 (addr)
   "Read unsigned byte at 24-bit ADDR."
   (declare (type u32 addr))
   (with-isa (stm8)
     (mem 8 (logand addr #xFFFFFF))))
 
-(defun stm8-rd16 (addr)
+(defun-in-place stm8-rd16 (addr)
   "Read big-endian 16-bit word at 24-bit ADDR."
   (declare (type u32 addr))
   (with-isa (stm8)
@@ -74,7 +74,7 @@
       (declare (type u8 hi lo))
       (logior (ash (the u16 hi) 8) (the u16 lo)))))
 
-(defun stm8-rd24 (addr)
+(defun-in-place stm8-rd24 (addr)
   "Read big-endian 24-bit extended address at ADDR."
   (declare (type u32 addr))
   (with-isa (stm8)
@@ -84,14 +84,14 @@
       (declare (type u8 b2 b1 b0))
       (logior (ash (the u32 b2) 16) (ash (the u32 b1) 8) (the u32 b0)))))
 
-(defun stm8-wr8 (addr val)
+(defun-in-place stm8-wr8 (addr val)
   "Write low 8 bits of VAL to 24-bit ADDR."
   (declare (type u32 addr) (type u8 val))
   (with-isa (stm8)
     (set-mem 8 (logand addr #xFFFFFF) val))
   0)
 
-(defun stm8-wr16 (addr val)
+(defun-in-place stm8-wr16 (addr val)
   "Write big-endian 16-bit VAL at 24-bit ADDR."
   (declare (type u32 addr) (type u16 val))
   (with-isa (stm8)
@@ -99,27 +99,24 @@
     (set-mem 8 (logand (1+ addr) #xFFFFFF) (logand val #xFF)))
   0)
 
-(defun stm8-fetch8 (cpu)
+(defsemantics stm8 stm8-fetch8 ()
   "Fetch next instruction byte at PC and advance PC by 1."
-  (declare (type stm8-cpu cpu))
   (let* ((pc (stm8-cpu-pc cpu))
          (v (stm8-rd8 pc)))
     (declare (type u32 pc) (type u8 v))
     (setf (stm8-cpu-pc cpu) (logand (1+ pc) #xFFFFFF))
     v))
 
-(defun stm8-fetch16 (cpu)
+(defsemantics stm8 stm8-fetch16 ()
   "Fetch next big-endian 16-bit word at PC and advance PC by 2."
-  (declare (type stm8-cpu cpu))
   (let* ((pc (stm8-cpu-pc cpu))
          (v (stm8-rd16 pc)))
     (declare (type u32 pc) (type u16 v))
     (setf (stm8-cpu-pc cpu) (logand (+ pc 2) #xFFFFFF))
     v))
 
-(defun stm8-fetch24 (cpu)
+(defsemantics stm8 stm8-fetch24 ()
   "Fetch next big-endian 24-bit address at PC and advance PC by 3."
-  (declare (type stm8-cpu cpu))
   (let* ((pc (stm8-cpu-pc cpu))
          (v (stm8-rd24 pc)))
     (declare (type u32 pc v))
@@ -128,59 +125,52 @@
 
 ;;; ---- Stack Helpers (post-decrement push, pre-increment pop) ----
 
-(defun stm8-push8 (cpu v)
-  (declare (type stm8-cpu cpu) (type u8 v))
-  (let ((sp (stm8-cpu-sp cpu)))
+(defsemantics stm8 stm8-push8 ((v u8))
+  (let ((sp (reg sp)))
     (declare (type u16 sp))
     (stm8-wr8 sp v)
-    (setf (stm8-cpu-sp cpu) (logand (1- sp) #xFFFF)))
+    (set-reg sp (logand (1- sp) #xFFFF)))
   0)
 
-(defun stm8-pop8 (cpu)
-  (declare (type stm8-cpu cpu))
-  (let ((sp (logand (1+ (stm8-cpu-sp cpu)) #xFFFF)))
+(defsemantics stm8 stm8-pop8 ()
+  (let ((sp (logand (1+ (reg sp)) #xFFFF)))
     (declare (type u16 sp))
-    (setf (stm8-cpu-sp cpu) sp)
+    (set-reg sp sp)
     (stm8-rd8 sp)))
 
-(defun stm8-push16 (cpu v)
-  (declare (type stm8-cpu cpu) (type u16 v))
+(defsemantics stm8 stm8-push16 ((v u16))
   (stm8-push8 cpu (logand v #xFF))
   (stm8-push8 cpu (logand (ash v -8) #xFF))
   0)
 
-(defun stm8-pop16 (cpu)
-  (declare (type stm8-cpu cpu))
+(defsemantics stm8 stm8-pop16 ()
   (let* ((hi (stm8-pop8 cpu))
          (lo (stm8-pop8 cpu)))
     (declare (type u8 hi lo))
     (logior (ash (the u16 hi) 8) (the u16 lo))))
 
-(defun stm8-push24 (cpu v)
-  (declare (type stm8-cpu cpu) (type u32 v))
+(defsemantics stm8 stm8-push24 ((v u32))
   (stm8-push8 cpu (logand v #xFF))
   (stm8-push8 cpu (logand (ash v -8) #xFF))
   (stm8-push8 cpu (logand (ash v -16) #xFF))
   0)
 
-(defun stm8-pop24 (cpu)
-  (declare (type stm8-cpu cpu))
+(defsemantics stm8 stm8-pop24 ()
   (let* ((b2 (stm8-pop8 cpu))
          (b1 (stm8-pop8 cpu))
          (b0 (stm8-pop8 cpu)))
     (declare (type u8 b2 b1 b0))
     (logior (ash (the u32 b2) 16) (ash (the u32 b1) 8) (the u32 b0))))
 
-(defun stm8-sign8 (b)
+(defun-in-place stm8-sign8 (b)
   "Sign-extend unsigned byte B to signed 64-bit integer."
   (declare (type u8 b))
   (if (/= (logand b #x80) 0)
       (- (the (signed-byte 64) b) 256)
       (the (signed-byte 64) b)))
 
-(defun stm8-set-cc-nz (cpu val is16)
+(defsemantics stm8 stm8-set-cc-nz ((val u16) (is16 u8))
   "Update N and Z bits in CC for VAL (8-bit or 16-bit)."
-  (declare (type stm8-cpu cpu) (type u16 val) (type u8 is16))
   (let* ((mask (if (/= is16 0) #xFFFF #xFF))
          (sign (if (/= is16 0) #x8000 #x80))
          (v (logand val mask))
@@ -188,13 +178,12 @@
                      (if (/= (logand v sign) 0) +cc-n+ 0)))
          (clr (logxor #xFF (logior +cc-z+ +cc-n+))))
     (declare (type u16 mask sign v) (type u8 nz clr))
-    (setf (stm8-cpu-cc cpu) (logior (logand (stm8-cpu-cc cpu) clr) nz)))
+    (set-reg cc (logior (logand (reg cc) clr) nz)))
   0)
 
-(defun stm8-set-cc-flag (cpu bit val)
+(defsemantics stm8 stm8-set-cc-flag ((bit u8) (val u8))
   "Set or clear single CC bit mask BIT according to nonzero VAL."
-  (declare (type stm8-cpu cpu) (type u8 bit val))
   (if (/= val 0)
-      (setf (stm8-cpu-cc cpu) (logior (stm8-cpu-cc cpu) bit))
-      (setf (stm8-cpu-cc cpu) (logand (stm8-cpu-cc cpu) (logxor #xFF bit))))
+      (set-reg cc (logior (reg cc) bit))
+      (set-reg cc (logand (reg cc) (logxor #xFF bit))))
   0)
