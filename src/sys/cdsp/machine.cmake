@@ -14,4 +14,4 @@ set(XSPE_MACHINE_MODES lle)
 # the DSP's devices in the physical address space: its accesses through the memory map (src/isa/hexagon/bus.lisp)
 set(XSPE_HEXAGON_BUS ON)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../adsp/pkg.lisp ${CMAKE_CURRENT_LIST_DIR}/params.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../adsp/main.lisp ${XSPE_CORE_BUSMAP} ${CMAKE_CURRENT_LIST_DIR}/../adsp/dev.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/../adsp/main.lisp ${XSPE_CORE_BUSMAP} ${XSPE_CORE_DEVREG} ${CMAKE_CURRENT_LIST_DIR}/../adsp/dev.lisp)

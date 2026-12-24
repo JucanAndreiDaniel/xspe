@@ -113,13 +113,13 @@
 
 ;; 16-bit address space (inherits :addr-mask #xFFFF from isa.z80's defbus); unmapped regions
 ;; (6100h-7EFFh) read #xFF and ignore writes via :default.
-(defbusmap isa.z80::z80-bus z80 :order :le :sizes (8)
-  :default (:read z80-unmapped-read :write z80-unmapped-write)
-  :devices ((zram   #x0000 #x4000 :read z80-ram-read      :write z80-ram-write      :share 800000)
-            (ym2612 #x4000 #x2000 :read z80-ym-read       :write z80-ym-write       :share 50000)
-            (bank   #x6000 #x0100 :read z80-unmapped-read :write z80-bank-dev-write :share 5000)
-            (psg    #x7F00 #x0100 :read z80-unmapped-read :write z80-psg-write      :share 10000)
-            (m68k   #x8000 #x8000 :read z80-m68k-read     :write z80-m68k-write     :share 135000)))
+(defbusmap isa.z80::z80-bus (:state z80 :order :le :sizes (8)
+                             :default (:read z80-unmapped-read :write z80-unmapped-write))
+  (zram   #x0000 #x4000 :read z80-ram-read      :write z80-ram-write      :share 800000)
+  (ym2612 #x4000 #x2000 :read z80-ym-read       :write z80-ym-write       :share 50000)
+  (bank   #x6000 #x0100 :read z80-unmapped-read :write z80-bank-dev-write :share 5000)
+  (psg    #x7F00 #x0100 :read z80-unmapped-read :write z80-psg-write      :share 10000)
+  (m68k   #x8000 #x8000 :read z80-m68k-read     :write z80-m68k-write     :share 135000))
 
 (defun z80-io-read8 (port)
   (declare (type u32 port) (ignore port))

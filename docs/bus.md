@@ -80,26 +80,43 @@ the ISA's again (`p_mips__a` for `p_core__a`). Nothing else of their C changed.
 
 ## DEFBUSMAP: a machine's map
 
-A machine defines the bus functions again by hand (the PS1's `src/sys/ps1/bus.lisp`: mirrors, bus
-errors, lanes, a cost a word), or from its map, declared once:
+A machine's bus is one table, memory and devices in it (`src/core/busmap.lisp`, whose header is the reference; the
+PS1's `src/sys/ps1/bus.lisp` is one with mirrors, bus errors, byte lanes and a cost for each region):
 
 ```lisp
-(defbusmap PREFIX STATE :order ORDER :sizes SIZES
-  [:addr-mask MASK] [:default (:read DRFN :write DWFN)]
-  :devices ((NAME BASE SIZE :read RFN :write WFN [:share S]) ...))
+(defbusmap PREFIX (:bits 16 :sizes (8 16) :order :le :open #xFF)
+  (boot  #x0000 #x100   :rom +boot+ :when *boot-on*)       ; the first line that answers
+  (cart  #x0000 #x8000  :rom +cart+ :from (* #x4000 *bank*) :wraps *cart-size*)
+  (ram   #xC000 #x4000  :ram +ram+ :mirror #x2000)
+  (latch (:decode #xE001 #x8000) :value *latch* :access :wo)
+  (video #x8800 #x10    :read video-read :write video-write :width 8))
 ```
 
-`(RFN offset bytes)` gives the value, `(WFN offset bytes value)` writes. RAM that the map names
-among its devices is `(NAME BASE SIZE :ram t)`: the flat memory, with no device call (the DSPs'
-VTCM, 2 MiB at `09c00000h` between the fast L2VIC and the other devices). Optional `:addr-mask`
-masks the bus address before decode (defaulting to the ISA's `defbus` `:addr-mask`, such as
-`#xFFFF` for 16-bit buses), and elides the outer window compare when the device window covers the
-entire masked address space. Optional `:default (:read DRFN :write DWFN)` handles addresses outside
-all devices and `:ram` entries instead of falling back to the flat memory. The bus functions
-compare the window of all the devices (the RAM aside), then each device's range, and call the
-device, `:default`, or the flat path that `defbus` declared. The maps on `defbusmap` so far are
-the aDSP's and cDSP's (`src/sys/adsp/dev.lisp`) and the Mega Drive's Z80
-(`src/sys/md/z80bus.lisp`).
+It makes `PREFIX-READn`, `PREFIX-WRITEn` and, where asked, `PREFIX-PEEKn`, a test for ROM and the place of a byte in memory.
+A line is memory, a register kept in a place, or a device. Its other words say when it is there (`:when`, `:window` for one
+that a register moves), how wide it is (`:width`, `:part`, `:lane`), and what comes before and after an access. An access
+over the end of a line is split as the hardware does it, or not, by `:aligned`. `:for` names the CPU buses that reach the
+map, with what comes with each of their accesses (the cycles, a chip that sees them all). `:fetch` makes the instruction's
+fetch, with its own bus error, and `:flat` the question of an HLE: where in the guest memory does this address lie. A CPU
+that drives its whole register on the data lines at a narrow store (the MIPS's `SB` and `SH`) gives a device those 32 lines
+(`LINES`, `:part :lines`), and memory the lanes of the access. A bus whose writes come as a word and a mask of the bits
+written has `:lanes t`, as its devices do. Lines that two processors share stand in one map, and each processor's has a
+line `:map` for it. A `:read` or `:write` that decides with IF
+or COND is refused: a decision about the address is a line, one about the state a `:when`, one about the device is the
+device's own.
+
+A device's registers are declared the same way, once each, with `DEFDEVICE` and `DEFDEVREG` (`src/core/devreg.lisp`): storage,
+reset, the bits that are kept, write-1-to-clear, what a read or a write does. The table's line calls the reader and the
+writer that they make.
+
+`tools/ci/access-sweep.py` compares a table or a device with the code that it replaces, over addresses, sizes and states, in
+the evaluator. It says that both answer the same. That the machine builds with it is `tools/ci/check-machines.py`'s to say.
+`git grep '(defbusmap'` lists the maps. What is by hand yet has a line that says so ([landing.md](landing.md#written-by-hand)).
+
+With `:state STATE` among the options the map is for a CPU whose accesses compare the devices' window in place (below). Its
+lines are `(NAME BASE SIZE :read FN :write FN [:share S])`, `(FN offset bytes)` and `(FN offset bytes value)`, and
+`(NAME BASE SIZE :ram t)`: the flat memory under its own address, with no device call (the DSPs' VTCM, 2 MiB at `09c00000h`
+between the fast L2VIC and the other devices). An address of no line is that memory too, or the option `:default`'s.
 
 ## The window inline
 
@@ -145,12 +162,7 @@ the bus function (`:window`) or inlines the whole device dispatch (`:inline`) is
 
 The result is the call's, as the bus function compares the same window first. An expansion before
 the map is known is the call. ECL compiles each file as it loads, so the ECL oracle runs the calls,
-with the same results. A machine that defines its bus by hand has no map, and its accesses stay
-calls: the PS1, PS2, PSP and N64 (MIPS), the GBA and DS (`a32`: waitstates, mirrors, byte-lane
-quirks, dynamic CP15 TCM / dual-CPU switching, and `src/rec/a32.lisp` pure-load detection), the
-GameCube (`ppc`), the Mega Drive's 68000 (`m68k`: per-cycle bus timing, 32-bit splitting, mirrors,
-and byte-lane quirks), the NES and Atari 2600 (`m6502`), the Game Boy (`gbsm83`), the Xbox and Q35
-(`i386`), the Switch (`a64`, `a32`).
+with the same results. A map without `:state` is not compared in place: its accesses stay calls.
 
 ## The MMIO mechanism
 
@@ -211,7 +223,7 @@ No recompiler uses a map yet ("Not done"), so no recompiled path was measured.
 
 ## Not done
 
-* No machine with a recompiler has a `defbusmap`: their buses are by hand. The MIPS recompiler
+* No recompiler reads a machine's `defbusmap`; the map's functions are calls to it. The MIPS recompiler
   (`src/rec/mips.lisp`, `src/isel/guest-mips.lisp`) reads a bus read as an effect, `(mips-bus-readN
   va)`. With a map, an access would be the window's `if` around the call, which the pair would need
   to read.

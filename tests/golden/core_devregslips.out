@@ -17,7 +17,7 @@
 (defdevreg box other #x34 :fields ((a 0) (a 1)))
   defdevreg BOX OTHER: two fields are called A
 (defdevreg box other #x34 :fields ((a 0 1 :rw1)))
-  defdevreg BOX OTHER: the field A has the kind :RW1; there are :ro, :w1c, :clear-by, :clear-set, :is and :act
+  defdevreg BOX OTHER: the field A has the kind :RW1; there are :ro, :w1c, :w1s, :w1t, :w0c, :clear-by, :clear-set, :is and :act
 (defdevreg box other #x34 :fields ((a 31 2)))
   defdevreg BOX OTHER: the field A is at bits 31, width 2, of a word of 32
 (defdevreg box other #x34 :keep 0 :reset 1)
@@ -34,6 +34,8 @@
   defdevice THIRD :include BOX: both need :state, as one struct holds both devices' registers
 (defdevice third :size #x30)
   defdevice THIRD: :size 30 is no power of two
+(defdevice third :size #x10 :rest-write ((setq nothing mask)))
+  defdevice THIRD: :rest-write ((SETQ NOTHING MASK)) names MASK, and a device without :lanes writes whole words
 (devreg box length)
   BOX's register LENGTH keeps nothing: it is no place
 (devreg box nothing)
@@ -58,7 +60,41 @@
   defdevreg BOX OTHER: the field A is changed by the bits from 31 of a word of 32
 (defdevreg box other #x34 :read-acts t)
   defdevreg BOX OTHER: :read-acts, and no :read says what a read does
-(defdevreg box other #x34 :moves t)
-  defdevreg BOX OTHER: :moves, and nothing computes what a read gives
 (defdevreg box other #x34 :access :wo :moves t)
-  defdevreg BOX OTHER: :moves, and nothing computes what a read gives
+  defdevreg BOX OTHER: :moves, and a :wo register reads the device's :rest (:rest-moves)
+(defdevice third :size #x10 :width 12)
+  defdevice THIRD: :width 12, and 8, 16, 32 and 64 are built
+(defdevice third :size #x10 :order :middle)
+  defdevice THIRD: :order :MIDDLE is not :be or :le
+(defdevice third :size #x10 :state (box b :made t))
+  defdevice THIRD: :state (BOX B :MADE T) is not (STRUCT VAR) or (STRUCT VAR :declared t)
+(defdevreg box other #x34 :var *a* :place *b*)
+  defdevreg BOX OTHER: :var *A* names the global made for it, so it goes with no :place and no :state
+(defdevreg box other #x34 :ones #x100000000)
+  defdevreg BOX OTHER: :ones 4294967296 is no mask of a word of 32
+(defdevreg box other #x34 :ones 1 :read 0)
+  defdevreg BOX OTHER: :ones is for the stored value and the fields, and :read or :wo is in their place
+(defdevreg box other #x34 :access :wo :ones 1)
+  defdevreg BOX OTHER: :ones is for the stored value and the fields, and :read or :wo is in their place
+(defdevreg box other (#x34 :count 2) :when t)
+  defdevreg BOX OTHER: the register PAIRS shares only some of its offsets (38)
+(define-device-access port :parts (get))
+  define-device-access PORT: :parts (GET) is not (READ WRITE)
+(defdevice third :size #x10 :lanes :all)
+  defdevice THIRD: :lanes :ALL is not t or :both
+(defdevice third :size #x10 :ports t :lanes t)
+  defdevice THIRD: :ports has no words, so no :lanes
+(defdevice third :size #x10 :with ((off u32)))
+  defdevice THIRD: :with OFF, and that is a name of the access's own
+(defdevice third :size #x10 :state (crate p) :include port :with ((now u64)))
+  defdevice THIRD: :with, :lanes and :ports are not PORT's
+(defdevreg box other #x34 :sizes (4))
+  defdevreg BOX OTHER: :sizes (4) are some of 1, 2, 4 and 8 bytes, no more than its word, for a device with :ports
+(defdevreg box other (#x34 :count (3 2) :stride (4 8)))
+  defdevreg BOX OTHER: :count (3 2) :stride (4 8) are no rows, each a multiple of the one before and no shorter
+(defdevreg box other (#x34 :count (2 2) :stride (4)))
+  defdevreg BOX OTHER: :count (2 2) :stride (4) are no rows, each a multiple of the one before and no shorter
+(defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
+  defdevreg BOX OTHER: its rows from 52 leave a window of 40 bytes
+(defdevice box :size #x40)
+  defdevice BOX: the package CORE has a device of this name already, of 64 bytes and with 12 registers of its own: the later one would take its place

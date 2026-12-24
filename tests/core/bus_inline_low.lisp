@@ -36,10 +36,10 @@
 
 ;; 2 devices + 1 in-window RAM hole with high share (50,000 / 1M): solver selects :inline
 ;; on every host CPU model, emitting full multi-device decode inline at each mem/set-mem site.
-(defbusmap bil-bus bil-cpu :order :le :sizes (8 16 32)
-  :devices ((d0   #x10000000 #x1000 :read bil-d0-read :write bil-d0-write :share 25000)
-            (ram0 #x10002000 #x1000 :ram t)
-            (d1   #x10004000 #x1000 :read bil-d1-read :write bil-d1-write :share 25000)))
+(defbusmap bil-bus (:state bil-cpu :order :le :sizes (8 16 32))
+  (d0   #x10000000 #x1000 :read bil-d0-read :write bil-d0-write :share 25000)
+  (ram0 #x10002000 #x1000 :ram t)
+  (d1   #x10004000 #x1000 :read bil-d1-read :write bil-d1-write :share 25000))
 
 (defun bil-read32 (a)
   (declare (type u32 a))
@@ -56,13 +56,13 @@
 (defmem biw-cpu :order :le :addr-width 32)
 (defbus biw-bus biw-cpu :order :le :addr-width 32 :sizes (8 16 32))
 
-(defbusmap biw-bus biw-cpu :order :le :sizes (8 16 32)
-  :devices ((d0   #x10000000 #x1000 :read bil-d0-read :write bil-d0-write :share 10)
-            (ram0 #x10002000 #x1000 :ram t)
-            (d1   #x10004000 #x1000 :read bil-d1-read :write bil-d1-write :share 10)
-            (d2   #x10005000 #x1000 :read bil-d0-read :write bil-d0-write)
-            (d3   #x10006000 #x1000 :read bil-d1-read :write bil-d1-write)
-            (d4   #x10007000 #x1000 :read bil-d0-read :write bil-d0-write)))
+(defbusmap biw-bus (:state biw-cpu :order :le :sizes (8 16 32))
+  (d0   #x10000000 #x1000 :read bil-d0-read :write bil-d0-write :share 10)
+  (ram0 #x10002000 #x1000 :ram t)
+  (d1   #x10004000 #x1000 :read bil-d1-read :write bil-d1-write :share 10)
+  (d2   #x10005000 #x1000 :read bil-d0-read :write bil-d0-write)
+  (d3   #x10006000 #x1000 :read bil-d1-read :write bil-d1-write)
+  (d4   #x10007000 #x1000 :read bil-d0-read :write bil-d0-write))
 
 (defun biw-read32 (a)
   (declare (type u32 a))
@@ -107,11 +107,11 @@
   (setq *bim-def-ops* (wrap 32 (+ *bim-def-ops* 1)))
   nil)
 
-(defbusmap bim-bus bim-cpu :order :le :sizes (8)
-  :default (:read bim-def-read :write bim-def-write)
-  :devices ((lo   #x0000 #x4000 :read bim-lo-read :write bim-lo-write :share 25000)
-            (ram0 #x4000 #x2000 :ram t)
-            (hi   #x8000 #x8000 :read bim-hi-read :write bim-hi-write :share 25000)))
+(defbusmap bim-bus (:state bim-cpu :order :le :sizes (8)
+                    :default (:read bim-def-read :write bim-def-write))
+  (lo   #x0000 #x4000 :read bim-lo-read :write bim-lo-write :share 25000)
+  (ram0 #x4000 #x2000 :ram t)
+  (hi   #x8000 #x8000 :read bim-hi-read :write bim-hi-write :share 25000))
 
 (defun bim-read8 (a)
   (declare (type u32 a))

@@ -670,6 +670,9 @@ set(present_mx_dev_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK} ${XSPE_PRESENT}
     ${XSPE_ISEL_GRVXL} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudraw.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-prog.lisp)
+# two areas may each name the file of a form that both use (xspe_area_added)
+list(REMOVE_DUPLICATES present_mx_lisp)
+list(REMOVE_DUPLICATES present_mx_dev_lisp)
 # Shared ctil --eval fixture for the 5 reference-model trace tests (mxtrace, mxdrawt, mxcleart, mxinput, mxreadytrace):
 # evaluates present_mx_lisp (Maxwell/mxgfx/gpuvk) once and splits per-case outputs for golden comparison.
 set(present_mx_trace_kit_dir ${CMAKE_CURRENT_BINARY_DIR}/mx-trace-kit)

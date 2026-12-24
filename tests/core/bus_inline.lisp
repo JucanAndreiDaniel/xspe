@@ -150,10 +150,10 @@
 
 ;; 2 devices + 1 in-window RAM hole between them, moderate share (2,000 / 1M):
 ;; znver5 selects :inline, skl selects :window!
-(defbusmap bi-bus bi-cpu :order :le :sizes (8 16 32)
-  :devices ((d0   #x10000000 #x1000 :read bi-d0-read :write bi-d0-write :share 1000)
-            (ram0 #x10002000 #x1000 :ram t)
-            (d1   #x10004000 #x1000 :read bi-d1-read :write bi-d1-write :share 1000)))
+(defbusmap bi-bus (:state bi-cpu :order :le :sizes (8 16 32))
+  (d0   #x10000000 #x1000 :read bi-d0-read :write bi-d0-write :share 1000)
+  (ram0 #x10002000 #x1000 :ram t)
+  (d1   #x10004000 #x1000 :read bi-d1-read :write bi-d1-write :share 1000))
 
 ;; Verify macroexpansion follows *COST-CPU* with zero fixed device-count limit
 (let* ((m (find-mem 'bi-cpu))
@@ -239,10 +239,10 @@
 (defun bi16-def-w (off bytes v) (declare (type u32 off bytes) (type u64 v) (ignore off bytes v)) (incf *bi16-def-ops*) nil)
 
 ;; Full 16-bit masked space [0000h..FFFFh] with an unmapped gap [4000h..7FFFh] handled by :default
-(defbusmap bi16-bus bi16-cpu :order :le :sizes (8)
-  :default (:read bi16-def-r :write bi16-def-w)
-  :devices ((lo #x0000 #x4000 :read bi16-lo-r :write bi16-lo-w :share 1000)
-            (hi #x8000 #x8000 :read bi16-hi-r :write bi16-hi-w :share 1000)))
+(defbusmap bi16-bus (:state bi16-cpu :order :le :sizes (8)
+                     :default (:read bi16-def-r :write bi16-def-w))
+  (lo #x0000 #x4000 :read bi16-lo-r :write bi16-lo-w :share 1000)
+  (hi #x8000 #x8000 :read bi16-hi-r :write bi16-hi-w :share 1000))
 
 (let* ((m (find-mem 'bi16-cpu))
        (exp-win (let ((*cost-cpu* 'bi-host-tight-fe))  (bus-access-form m nil 'bi16-bus 8 'addr)))
@@ -282,12 +282,12 @@
 (defmem bip-cpu :order :le :addr-width 32)
 (defbus bip-bus bip-cpu :order :le :addr-width 32 :sizes (32))
 
-(defbusmap bip-bus bip-cpu :order :le :sizes (32)
-  :default (:read bi16-def-r :write bi16-def-w)
-  :devices ((ram-out #x00000000 #x1000 :ram t)
-            (d0      #x00004000 #x1000 :read bi-d0-read :write bi-d0-write :share 1000)
-            (ram-in  #x00005000 #x1000 :ram t)
-            (d1      #x00006000 #x1000 :read bi-d1-read :write bi-d1-write :share 1000)))
+(defbusmap bip-bus (:state bip-cpu :order :le :sizes (32)
+                    :default (:read bi16-def-r :write bi16-def-w))
+  (ram-out #x00000000 #x1000 :ram t)
+  (d0      #x00004000 #x1000 :read bi-d0-read :write bi-d0-write :share 1000)
+  (ram-in  #x00005000 #x1000 :ram t)
+  (d1      #x00006000 #x1000 :read bi-d1-read :write bi-d1-write :share 1000))
 
 (let ((m (find-mem 'bip-cpu)))
   (flet ((probe (rd wr)

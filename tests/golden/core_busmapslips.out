@@ -1,0 +1,130 @@
+(defbusmap t1 (:bits 16 :sizes (8)) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: say what an address gives that no line has: :open or :default
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram #xFF00 #x200 :ram 0))
+  DEFBUSMAP T1: RAM lies at 65280, 512 bytes, in 16 address bits
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :bank 3))
+  DEFBUSMAP T1: RAM has no word :BANK (:RAM :ROM :MAP :VALUE :STORE-MASK :READ :WRITE :ACCESS :MIRROR :FROM :WRAPS :LIMIT :WHEN :ALSO :WIDTH :PART :BEFORE-READ :BEFORE-WRITE :BEFORE :AFTER-READ :AFTER-WRITE :AFTER :QUIET :PEEK :SHARE :LANE :SIZES :WINDOW :COUNT :STRIDE :WIDE :FLAT :FETCH)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :read (foo off)))
+  DEFBUSMAP T1: RAM is one of :ram, :rom, :map, and a :value with :read and :write, not (:RAM :DEVICE)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :mirror 100))
+  DEFBUSMAP T1: RAM mirrors 100 bytes, no power of two
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :from 4))
+  DEFBUSMAP T1: DEV is a device and has a memory's :FROM
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (if (= off 4) 1 (foo off))))
+  DEFBUSMAP T1: DEV's :READ decides with IF: write a line, a :when, or the device's own function
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :when (< a #x80)))
+  DEFBUSMAP T1: DEV's :when reads the access's A: an address is decoded by lines
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0) (late 0 #x80 :ram #x100))
+  DEFBUSMAP T1: LATE never answers: the lines before it cover it
+(defbusmap t1 (:bits 8 :sizes (8) :open 0) (port (:decode #xC0 #x81) :read (foo off)))
+  DEFBUSMAP T1: PORT decodes 129 under 192, in 8 address bits
+(defbusmap t1 (:bits 16 :sizes (8 32) :order :be :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: an access of 32 bits is made in halves somewhere (an edge, a narrower device), and there is none of 16
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read *tb-latch*))
+  DEFBUSMAP T1: DEV's :READ is the variable *TB-LATCH*: that is :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 0 #x100 :lane (2 2) :read (foo off)))
+  DEFBUSMAP T1: CHIP's :lane (2 2) is not (K N), byte K of each N, a power of two
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (chip 1 #x100 :lane (1 2) :read (foo off)))
+  DEFBUSMAP T1: CHIP has a :lane: from a multiple of 2 to another, with no :width
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (chip 0 #x100 :lane (1 2) :ram 0 :width 8))
+  DEFBUSMAP T1: CHIP has a :lane: from a multiple of 2 to another, with no :width
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :sizes (8 12) :read (foo off)))
+  DEFBUSMAP T1: DEV's :sizes (8 12) are no sizes of an access
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :aligned :odd) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :aligned :ODD is not t, :even or :own
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat t1-flat) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :flat T1-FLAT is not (FN MISS)
+(let ((*package* (find-package :cl-user))) (bus-table-map 'u16 '((ram 0 #x100 :ram 0)) :bits 16 :sizes '(8) :order :be :open 0))
+  DEFBUSMAP CORE:U16: the name is CORE's, so its functions would be: call it U16-MAP
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (foo)))
+  DEFBUSMAP T1: RAM's :window (FOO) is not (BASE BYTES)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window (a #x10)))
+  DEFBUSMAP T1: RAM's :window reads the access's A
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :window ((foo) #x10) :also t))
+  DEFBUSMAP T1: RAM lies where a :window says: no :decode or :also
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :count 3 :stride #x80))
+  DEFBUSMAP T1: RAM :count 3 :stride 128: two or more, each past the one before
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :part t))
+  DEFBUSMAP T1: DEV :part T is t, :read or :lines, of a device with :width 16, 32 or 64 and a :read or :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 0 #x100 :write (foo off v) :width 32 :part t))
+  DEFBUSMAP T1: DEV :part T is t, :read or :lines, of a device with :width 16, 32 or 64 and a :read or :value
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (dev 2 #x100 :read (foo off) :width 32 :part :read))
+  DEFBUSMAP T1: DEV has words of 32 bits and does not begin and end at one
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :before (foo v)))
+  DEFBUSMAP T1: RAM's :BEFORE has V, and nothing is read yet
+(defbusmap t1 (:bits 61 :sizes (8) :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: 61 address bits, and 1 to 60 are built
+(defbusmap t1 (:bits 40 :sizes (8) :open 0) (ram 0 #x200000000 :ram 0))
+  DEFBUSMAP T1: RAM has 200000000 bytes, more than the flat 4 GiB: :wide
+(defbusmap t1 (:bits 40 :sizes (8) :open 0) (dev 0 #x100 :read (foo off) :wide t))
+  DEFBUSMAP T1: DEV is :wide and no memory
+(defbusmap t1 (:bits 16 :sizes (8 16) :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:bits 16 :sizes (8) :peek (8 16) :open 0) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:state t1 :sizes (8 16)) (dev 0 #x100 :read foo :write foo))
+  DEFBUSMAP T1: say :order :be or :le: it has accesses of more than a byte
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :when (logbitp 0 given)))
+  DEFBUSMAP T1: RAM's :when reads the access's GIVEN: an address is decoded by lines
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (part 0 1 :value (ldb (byte 8 *low*) *word*)))
+  DEFBUSMAP: the :value (LDB (BYTE 8 *LOW*) *WORD*) is at bits that are no numbers
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (ram 0 #x100 :ram 0 :flat off))
+  DEFBUSMAP T1: RAM is memory, and the map knows where its bytes lie: no :flat
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (rows 0 #x100 :read 0 :flat off))
+  DEFBUSMAP T1: ROWS has a :flat, and the map makes no function of it
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (rows 0 #x100 :read 0 :flat (if (= a 0) 1 2)))
+  DEFBUSMAP T1: ROWS's :FLAT decides with IF: write a line, a :when, or the device's own function
+(progn (define-code-watch :base #x4000 :bytes #x400 :views (#x10000)) (defbusmap t1 (:bits 24 :sizes (8) :open 0) (rom #x4000 #x400 :rom 0) (low 0 #x4000 :ram 0) (ram #x14000 #x100 :ram 0 :after-read (foo a))))
+  DEFBUSMAP T1: RAM writes memory that a recompiler reads code from (DEFINE-CODE-WATCH): :after-write (code-line-check ...), or :after-write nil where another tells it
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (dev 0 #x100 :read (foo lines) :write (foo v)))
+  DEFBUSMAP T1: DEV's :READ has LINES, and only a write has them
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (dev 0 #x100 :write (foo v) :width 16 :part :lines))
+  DEFBUSMAP T1: DEV :part :lines and :width 16: the data lines (LINES) are 32
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (ram 0 #x100 :ram 0 :after (foo lines)))
+  DEFBUSMAP: T1-READ8: a form has LINES, and only a write has them
+(progn (defmem t1cpu) (defbus t1-bus t1cpu :sizes (8) :lanes (:sizes (8) :shift t1-shift)) (defbusmap t1 (:sizes (8 16) :order :be :open 0) (ram 0 #x100 :ram 0)))
+  DEFBUSMAP T1: say :aligned: a write of 8 bits gives the data lines (DEFBUS :lanes), and one that crosses them has none
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0 :fetch nil) (dev #x100 4 :read 0 :fetch t))
+  DEFBUSMAP T1: DEV has a :fetch, and the map makes no function of it
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch t1-fetch) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :fetch T1-FETCH is not (FN BITS :default FORM :before FORM :after FORM)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch (t1-fetch 16)) (dev 0 #x100 :read 0 :width 8 :fetch t))
+  DEFBUSMAP T1: a fetch of 16 bits from a narrower device
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :before (foo v)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: what T2-BUS does before a read has V, and nothing is read yet
+(defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :for ((t2-bus :width 16))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: T2-BUS has 32 bits, :width 16 and no access of 16
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :befor (foo a)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS has no word :BEFOR
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none (16 0)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS's :none (16 0) is not ((BITS ..) FORM)
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :none ((8 16) 0)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS has accesses of 8 bits and has none (:none)
+(defbusmap t1 (:bits 16 :sizes (8 32) :order :be :open 0 :lanes t) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :lanes t with :sizes (8 32): a mask goes with one size, the bus's word
+(defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :lanes t :for ((t2-bus))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :lanes t, and a CPU's bus (T2-BUS) gives no mask
+(defbusmap t1 (:bits 16 :sizes (32) :order :be :open 0 :aligned t :lanes t) (dev 0 #x100 :read 0 :width 64 :part t))
+  DEFBUSMAP T1: DEV: :lanes t gives a line the whole word and its mask, :part and :lane a part of it
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t9))
+  no bus map T9 (DEFBUSMAP)
+(progn (defbusmap t2 (:bits 16 :sizes (8 16) :order :be :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :le :open 0) (sub 0 #x100 :map t2)))
+  DEFBUSMAP T1: SUB: T1 is :LE and T2 is :BE
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :be :open 0) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, and that has no read of 16 bits
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :read 5)))
+  DEFBUSMAP T1: SUB is one of :ram, :rom, :map, and a :value with :read and :write, not (:MAP :DEVICE)
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (sub 0 #x100 :map t2 :mirror 16)))
+  DEFBUSMAP T1: SUB gives the access as it is to another map, and has a :MIRROR
+(progn (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (ram 0 #x200 :ram 0)))
+  DEFBUSMAP T1: declared already, with 1 lines and not alike: the later one would take its functions' names
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat 0)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, which has a line with :RAM or :ROM or :FLAT and no :FLAT of its own to ask
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :flat (t2-flat 0)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :flat (t1-flat #xFFFFFFFF)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, whose :flat says 0 where there is no memory, and here it is 4294967295
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :peek (8)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, which has a line with :RAM or :ROM or :PEEK or :QUIET and no :PEEK of its own to ask
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0 :fetch (t2-fetch 16)) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :fetch (t1-fetch 8)) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, whose :fetch has 16 bits, and here it has 8
+(defbusmap t1 (:bits 16 :sizes (8 16) :order :le :open 0) (low 0 1 :read 0) (pair 0 1 :sizes (16) :read 1))
+  DEFBUSMAP T1: PAIR has 1 bytes and answers :sizes (16) alone, which cross its end: no access reaches it

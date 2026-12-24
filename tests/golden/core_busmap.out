@@ -1,0 +1,26 @@
+1 00000024 clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+2 000000FF clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+3 00000010 clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+4 000000EE clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+5 00000012 clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+6 00000011 clocks 0 dev 00 irq 00 latch 00 watch 0000 lost 000000
+7 000000A7 clocks 0 dev 00 irq 00 latch 07 watch FFFE lost 000000
+8 00005A5A clocks 0 dev 00 irq 00 latch 07 watch FFFE lost 000000
+9 00000000 clocks 0 dev 61 irq 61 latch 07 watch FFFE lost 000000
+10 00000014 clocks 0 dev 62 irq 62 latch 07 watch FFFE lost 000000
+11 0000FF5A clocks 0 dev 62 irq 62 latch 07 watch FFFE lost 000000
+12 000000FF clocks 0 dev 62 irq 62 latch 07 watch FFFE lost 000000
+13 00000024 clocks 3 dev 62 irq 62 latch 07 watch FFFE lost 000000
+14 00000005 clocks 3 dev 62 irq 62 latch 07 watch FFFE lost 000000
+15 00000026 clocks 3 dev 62 irq 62 latch 07 watch FFFE lost 000000
+16 00000033 clocks 3 dev 62 irq 62 latch 33 watch FFFE lost 000000
+17 00000000 clocks 3 dev 22 irq 62 latch 33 watch FFFE lost 000000
+18 11223344 clocks 19 dev 22 irq 62 latch 33 watch FFFE lost 000000
+19 00003344 clocks 23 dev 22 irq 62 latch 33 watch FFFE lost 000000
+20 00000022 clocks 23 dev 23 irq 62 latch 33 watch FFFE lost 000000
+21 00001213 clocks 23 dev 25 irq 62 latch 33 watch FFFE lost 000000
+22 00001F10 clocks 23 dev 27 irq 62 latch 33 watch FFFE lost 000000
+23 00000000 clocks 31 dev 27 irq 62 latch 33 watch FFFE lost 001000
+24 00000000 clocks 35 dev 27 irq 62 latch 33 watch FFFE lost 001000
+25 00551415 clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+[exit 0]

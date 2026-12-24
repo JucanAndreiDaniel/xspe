@@ -122,38 +122,41 @@
         ((= (l2-bit +l2-type+ irq) 0) (l2-set +l2-pending+ irq 0)))
   (l2-update irq))
 
-;; the register ranges, 0x80 bytes each, by OFFSET >> 7: the bitmap, -1 none
-(defun l2-range-map (r)
-  (declare (type u32 r))
-  (case r (2 +l2-enable+) (3 +l2-enable+) (4 +l2-enable+) (5 +l2-type+) (7 +l2-status+) (8 +l2-status+)
-          (9 +l2-pending+) (10 +l2-pending+) (12 (+ +l2-grp+ 0)) (13 (+ +l2-grp+ 1)) (14 (+ +l2-grp+ 2))
-          (15 (+ +l2-grp+ 3)) (t 255)))
+;; a range of 32 words (0x80 bytes) for each bitmap and each way of writing it; ENABLE_CLEAR, ENABLE_SET,
+;; INT_CLEAR and SOFT_INT are write-only. A write anywhere in 0x100-0x7FF looks for an interrupt to deliver
+(defdevice l2vic-regs :size #x1000
+  :rest-write ((when (and (>= off #x100) (< off #x800)) (l2-update-all))))
+(defdevreg l2vic-regs vid-group (#x000 :count 4) :access :ro :place (aref *l2-vidg* i))
+(defdevreg l2vic-regs enable       (#x100 :count 32) :place (aref *l2* (+ (* +l2-enable+ 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs enable-clear (#x180 :count 32) :place (aref *l2* (+ (* +l2-enable+ 32) i)) :access :wo :fields ((bits 0 32 :w1c)) :write ((l2-update-all)))
+(defdevreg l2vic-regs enable-set   (#x200 :count 32) :place (aref *l2* (+ (* +l2-enable+ 32) i)) :access :wo :fields ((bits 0 32 :w1s)) :write ((l2-update-all)))
+(defdevreg l2vic-regs type         (#x280 :count 32) :place (aref *l2* (+ (* +l2-type+ 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs status       (#x380 :count 32) :place (aref *l2* (+ (* +l2-status+ 32) i)) :access :ro)
+(defdevreg l2vic-regs status-write (#x380 :count 32) :access :wo :keep 0 :write ((l2-update-all)))
+(defdevreg l2vic-regs int-clear    (#x400 :count 32) :place (aref *l2* (+ (* +l2-status+ 32) i)) :access :wo :fields ((bits 0 32 :w1c)) :write ((l2-update-all)))
+(defdevreg l2vic-regs soft-int (#x480 :count 32) :access :wo :keep 0
+  :write ((setf (l2-word +l2-pending+ i) (logior (l2-word +l2-pending+ i) (logand v (l2-word +l2-type+ i))))
+          (l2-update-all)))
+(defdevreg l2vic-regs pending      (#x500 :count 32) :place (aref *l2* (+ (* +l2-pending+ 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs group0       (#x600 :count 32) :place (aref *l2* (+ (* (+ +l2-grp+ 0) 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs group1       (#x680 :count 32) :place (aref *l2* (+ (* (+ +l2-grp+ 1) 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs group2       (#x700 :count 32) :place (aref *l2* (+ (* (+ +l2-grp+ 2) 32) i)) :write ((l2-update-all)))
+(defdevreg l2vic-regs group3       (#x780 :count 32) :place (aref *l2* (+ (* (+ +l2-grp+ 3) 32) i)) :write ((l2-update-all)))
+(define-device-access l2vic-regs :read l2vic-reg-read :write l2vic-reg-write)
 
 (defun l2vic-read (off bytes)
-  "a read of the L2VIC at OFF: VID_GRP_0-3, then a range's word (0 for a write-only range)"
+  "a read of the L2VIC at OFF: 32 bits"
   (declare (type u32 off bytes))
-  (cond ((/= bytes 4) 0)
-        ((<= off #xC) (aref *l2-vidg* (ash off -2)))
-        ((>= off #x800) 0)
-        (t (let* ((r (ash off -7)) (k (l2-range-map r)))
-             ;; ENABLE_CLEAR, ENABLE_SET, INT_CLEAR, SOFT_INT are write-only
-             (if (or (= k 255) (= r 3) (= r 4) (= r 8) (= r 9))
-                 0
-                 (l2-word k (ldb (byte 5 2) off)))))))
+  ;; (0xD-0xF are in VID_GRP_3's word and are not it)
+  (if (or (/= bytes 4) (>= off #x1000) (and (> off #xC) (< off #x10)))
+      0
+      (l2vic-reg-read off)))
 
 (defun l2vic-write (off bytes v)
-  "a write of the L2VIC at OFF: a range's write, clear or set; SOFT_INT pends its edge-triggered interrupts"
+  "a write of the L2VIC at OFF: 32 bits"
   (declare (type u32 off bytes) (type u64 v))
-  (when (and (= bytes 4) (>= off #x100) (< off #x800))
-    (let* ((r (ash off -7)) (k (l2-range-map r)) (w (ldb (byte 5 2) off)) (x (ldb (byte 32 0) v)))
-      (cond ((= k 255))
-            ((or (= r 3) (= r 8)) (setf (l2-word k w) (logandc2 (l2-word k w) x)))     ; ENABLE_CLEAR, INT_CLEAR
-            ((= r 4) (setf (l2-word k w) (logior (l2-word k w) x)))                     ; ENABLE_SET
-            ((or (= r 7) (= r 9)))                                                      ; STATUS, SOFT_INT
-            (t (setf (l2-word k w) x)))
-      (when (= r 9)
-        (setf (l2-word +l2-pending+ w) (logior (l2-word +l2-pending+ w) (logand x (l2-word +l2-type+ w)))))
-      (l2-update-all)))
+  (when (and (< off #x1000) (= bytes 4))
+    (l2vic-reg-write off (ldb (byte 32 0) v)))
   nil)
 
 ;; the fast L2VIC: a write at 0, bits 17-16 the command (0 enable, 1 disable, 2 a soft interrupt),
@@ -235,74 +238,68 @@
 
 (defun qt-rearm (k) (declare (type u32 k)) (setf (aref *qt-armed* k) (logand (aref *qt-ctl* k) 1)) 0)
 
+;; the access-control frame
+(defdevice qtimer-ac-regs :size #x1000)
+(defdevreg qtimer-ac-regs cntfrq  #x000 :keep 0 :read *qt-freq* :write ((unless (= v 0) (setq *qt-freq* v))))
+(defdevreg qtimer-ac-regs cntsr   #x004 :keep 0 :read *qt-secure* :write ((when (<= v #xFF) (setq *qt-secure* v))))
+(defdevreg qtimer-ac-regs cnttid  #x008 :access :ro :read #x111)     ; frames 0-2, one view each
+(defdevreg qtimer-ac-regs cntacr (#x040 :count 3) :place (aref *qt-acr* i))
+(defdevreg qtimer-ac-regs version #xFD0 :access :ro :read +qt-version+)
+(define-device-access qtimer-ac-regs :read qtimer-ac-reg-read :write qtimer-ac-reg-write)
+
+(defun qtimer-ac-decodes (off)
+  "a register answers at its own offset alone; CNTACR's also at the bytes after it"
+  (declare (type u32 off))
+  (or (= (logand off 3) 0) (and (> off #x40) (< off #x5C))))
+
 (defun qtimer-ac-read (off bytes)
   "the access-control frame: CNTFRQ, CNTSR, CNTTID, the frames' CNTACR, the version"
   (declare (type u32 off bytes))
-  (cond ((/= bytes 4) 0)
-        ((= off 0) *qt-freq*)
-        ((= off 4) *qt-secure*)
-        ((= off 8) #x111)                       ; frames 0-2, one view each
-        ((= off #x108) 0)
-        ((and (>= off #x40) (<= off #x5C)) (let ((f (ash (- off #x40) -2))) (if (< f +qt-frames+) (aref *qt-acr* f) 0)))
-        ((= off #xFD0) +qt-version+)
-        (t 0)))
+  (if (and (< off #x1000) (= bytes 4) (qtimer-ac-decodes off)) (qtimer-ac-reg-read off) 0))
 
 (defun qtimer-ac-write (off bytes v)
   (declare (type u32 off bytes) (type u64 v))
-  (when (= bytes 4)
-    (let ((x (ldb (byte 32 0) v)))
-      (cond ((= off 0) (unless (= x 0) (setq *qt-freq* x)))
-            ((= off 4) (when (<= x #xFF) (setq *qt-secure* x)))
-            ((and (>= off #x40) (<= off #x5C))
-             (let ((f (ash (- off #x40) -2))) (when (< f +qt-frames+) (setf (aref *qt-acr* f) x)))))))
+  (when (and (< off #x1000) (= bytes 4) (qtimer-ac-decodes off))
+    (qtimer-ac-reg-write off (ldb (byte 32 0) v)))
   nil)
 
-(defun qt-access-ok (k reg)
-  "CNTACR's gate of frame K's register REG (access_ok, view 0)"
-  (declare (type u32 k reg))
-  (let ((acr (aref *qt-acr* k)))
-    (cond ((= reg #x10) (logbitp 2 acr))
-          ((or (= reg 0) (= reg 4)) (logbitp 0 acr))
-          ((or (= reg #x20) (= reg #x24) (= reg #x28) (= reg #x2C)) (logbitp 5 acr))
-          (t t))))
+;; the three timer frames, 4 KiB each, I the frame. CNTACR's gate of the frame (view 0) says which registers it has:
+;; bit 0 the count, bit 2 CNTFRQ, bit 5 the timer
+(defdevice qt-frame :size #x4000)
+(defdevreg qt-frame cntpct-low  (#x000 :count 3 :stride #x1000) :access :ro :when (logbitp 0 (aref *qt-acr* i))
+  :read (ldb (byte 32 0) (qt-count)))
+(defdevreg qt-frame cntpct-high (#x004 :count 3 :stride #x1000) :access :ro :when (logbitp 0 (aref *qt-acr* i))
+  :read (ldb (byte 24 32) (qt-count)))
+(defdevreg qt-frame cntfrq      (#x010 :count 3 :stride #x1000) :access :ro :when (logbitp 2 (aref *qt-acr* i))
+  :read *qt-freq*)
+(defdevreg qt-frame pl0acr      (#x014 :count 3 :stride #x1000) :place (aref *qt-pl0acr* i) :write ((qt-update i)))
+(defdevreg qt-frame cval-low    (#x020 :count 3 :stride #x1000) :place (ldb (byte 32 0) (aref *qt-cval* i))
+  :when (logbitp 5 (aref *qt-acr* i))
+  :write ((setf (aref *qt-level* i) 0) (qt-rearm i) (qt-update i)))
+(defdevreg qt-frame cval-high   (#x024 :count 3 :stride #x1000) :place (ldb (byte 24 32) (aref *qt-cval* i))
+  :when (logbitp 5 (aref *qt-acr* i))
+  :write ((setf (aref *qt-level* i) 0 (aref *qt-cval* i) (logand (aref *qt-cval* i) +qt-mask+))
+          (qt-rearm i) (qt-update i)))
+;; TVAL: CVAL = the count + TVAL, signed
+(defdevreg qt-frame tval        (#x028 :count 3 :stride #x1000) :keep 0 :when (logbitp 5 (aref *qt-acr* i))
+  :read (ldb (byte 32 0) (- (aref *qt-cval* i) (qt-count)))
+  :write ((setf (aref *qt-level* i) 0 (aref *qt-cval* i) (logand (+ (qt-count) (sext 32 v)) +qt-mask+))
+          (qt-rearm i) (qt-update i)))
+;; ISTAT (bit 2) is read-only
+(defdevreg qt-frame ctl         (#x02C :count 3 :stride #x1000) :place (aref *qt-ctl* i) :keep #xFFFFFFFB
+  :when (logbitp 5 (aref *qt-acr* i))
+  :read (logior (aref *qt-ctl* i) (ash (logand (aref *qt-level* i) 1) 2))
+  :write ((qt-rearm i) (qt-update i)))
+(defdevreg qt-frame version     (#xFD0 :count 3 :stride #x1000) :access :ro :read +qt-version+)
+(define-device-access qt-frame :read qt-reg-read :write qt-reg-write)
 
 (defun qt-read32 (off)
   (declare (type u32 off))
-  (let ((k (ash off -12)) (reg (logand off #xFFF)))
-    (if (or (>= k +qt-frames+) (not (qt-access-ok k reg)))
-        0
-        (cond ((= reg #x10) *qt-freq*)
-              ((= reg #x20) (ldb (byte 32 0) (aref *qt-cval* k)))
-              ((= reg #x24) (ldb (byte 24 32) (aref *qt-cval* k)))
-              ((= reg 0) (ldb (byte 32 0) (qt-count)))
-              ((= reg 4) (ldb (byte 24 32) (qt-count)))
-              ((= reg #x28) (ldb (byte 32 0) (- (aref *qt-cval* k) (qt-count))))
-              ((= reg #x2C) (logior (aref *qt-ctl* k) (ash (logand (aref *qt-level* k) 1) 2)))
-              ((= reg #x14) (aref *qt-pl0acr* k))
-              ((= reg #xFD0) +qt-version+)
-              (t 0)))))
+  (if (and (< off #x3000) (= (logand off 3) 0)) (qt-reg-read off) 0))   ; three frames
 
 (defun qt-write32 (off x)
   (declare (type u32 off x))
-  (let ((k (ash off -12)) (reg (logand off #xFFF)))
-    (when (and (< k +qt-frames+) (qt-access-ok k reg)
-               (or (= reg #x20) (= reg #x24) (= reg #x2C) (= reg #x28) (= reg #x14)))
-      (cond ((= reg #x20)
-             (setf (aref *qt-level* k) 0 (aref *qt-cval* k) (dpb x (byte 32 0) (aref *qt-cval* k)))
-             (qt-rearm k))
-            ((= reg #x24)
-             (setf (aref *qt-level* k) 0 (aref *qt-cval* k) (logand (dpb x (byte 24 32) (aref *qt-cval* k)) +qt-mask+))
-             (qt-rearm k))
-            ((= reg #x2C)
-             ;; ISTAT (bit 2) is read-only
-             (setf (aref *qt-ctl* k) (logandc2 x 4))
-             (qt-rearm k))
-            ((= reg #x28)
-             ;; CVAL = the count + TVAL, TVAL signed
-             (setf (aref *qt-level* k) 0 (aref *qt-cval* k) (logand (+ (qt-count) (sext 32 x)) +qt-mask+))
-             (qt-rearm k))
-            (t (setf (aref *qt-pl0acr* k) x)))
-      (qt-update k)))
+  (when (and (< off #x3000) (= (logand off 3) 0)) (qt-reg-write off x))
   0)
 
 (defun qtimer-read (off bytes)
@@ -354,10 +351,10 @@
 ;; the physical map, declared once; the build chooses the mechanism (src/core/bus.lisp). :share is
 ;; the devices' accesses a million memory accesses, an estimate: a timer tick's handler's few
 ;; register accesses among a slice's loads and stores
-(defbusmap isa.hexagon::hex-bus hexagon :order :le :sizes (8 16 32 64)
-  :devices ((fastl2vic #x099e0000 #x10000 :read fastl2vic-read :write fastl2vic-write)
-            (vtcm #x09c00000 #x200000 :ram t)
-            (ss-csr #x0a380000 #x10000 :read dev-none-read :write dev-none-write)
-            (l2vic #x0a390000 #x1000 :read l2vic-read :write l2vic-write :share 10)
-            (qtimer-ac #x0a3a0000 #x1000 :read qtimer-ac-read :write qtimer-ac-write)
-            (qtimer #x0a3a1000 #x3000 :read qtimer-read :write qtimer-write :share 10)))
+(defbusmap isa.hexagon::hex-bus (:state hexagon :order :le :sizes (8 16 32 64))
+  (fastl2vic #x099e0000 #x10000 :read fastl2vic-read :write fastl2vic-write)
+  (vtcm #x09c00000 #x200000 :ram t)
+  (ss-csr #x0a380000 #x10000 :read dev-none-read :write dev-none-write)
+  (l2vic #x0a390000 #x1000 :read l2vic-read :write l2vic-write :share 10)
+  (qtimer-ac #x0a3a0000 #x1000 :read qtimer-ac-read :write qtimer-ac-write)
+  (qtimer #x0a3a1000 #x3000 :read qtimer-read :write qtimer-write :share 10))

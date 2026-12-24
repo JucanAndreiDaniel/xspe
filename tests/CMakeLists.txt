@@ -365,6 +365,7 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
     RESOURCE_LOCK xspe_build
     PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
+    list(REMOVE_DUPLICATES ARGN) # two areas may each name the file of a form that both use (xspe_area_added)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
@@ -534,6 +535,16 @@ xspe_eval_test(core_bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver5.lisp
     ${xspe_tests}/core/bus_inline.lisp)
 xspe_eval_test(core_bus_inline_low ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp ${xspe_tests}/core/run.lisp)
+# a machine's whole table of memory and devices (src/core/busmap.lisp): each word of it, and what it refuses
+xspe_eval_test(core_busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp ${xspe_tests}/core/run.lisp)
+list(JOIN XSPE_CORE "|" core_busmap_files)
+add_test(NAME core_busmapslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${core_busmap_files}|${XSPE_CORE_BUSMAP}" -DSLIPS=${xspe_tests}/core/busmapslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_busmapslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/busmapslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/lib/texfmt/bc.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${xspe_tests}/core/bc.lisp)
 # BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/lib/texfmt/bc.lisp), cross-checked against ScarletNX bcn.c
@@ -605,6 +616,10 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
+# devices of 8 and 16 bits, two registers at one offset, accesses of a part of a word
+xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
+# registers that go by the access: ports of several sizes, rows of rows, a register in two halves
+xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
 # what lies where in an address space and the searched map to a host's (src/core/addrspace.lisp): the PS3's on each host,
 # refusals, slips and wrong plans; and each map found put to the SAT solver
 set(core_addrspace_files ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
@@ -976,6 +991,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
     cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    list(REMOVE_DUPLICATES run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -1052,6 +1068,7 @@ function(xspe_search_fixture fixture)
     if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
         set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
+    list(REMOVE_DUPLICATES fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
         get_property(in GLOBAL PROPERTY xspe_input_${t})
@@ -1321,6 +1338,7 @@ foreach(area
         dev/net/bt
         dev/net/c3705
         dev/net/wlan
+        dev/samples
         dev/soc/tegra
         dev/storage/ahci
         dev/storage/ata
@@ -1813,6 +1831,12 @@ xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
 xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)
 xspe_lower_test(pt_sparse_mt ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_mt.lisp ${xspe_tests}/core/pt_sparse_mt.h ${xspe_tests}/core/pt_sparse_mt.c)
 xspe_lower_test(bus_inline ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/bus_inline_low.lisp)
+xspe_lower_test(busmap ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busmap.lisp)
+xspe_lower_test(buswords ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswords.lisp)
+xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buswide.lisp)
+xspe_lower_test(buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp)
+xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
+xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp)
@@ -2561,6 +2585,14 @@ if(Python3_Interpreter_FOUND)
         endforeach()
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)
+        # the hash by which these sweeps compare keeps every difference, and the evaluator that they keep loaded
+        add_test(NAME ci_sweep_hash COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-hash.py $<TARGET_FILE:ctil>)
+        add_test(NAME ci_sweep_side COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-side.py $<TARGET_FILE:ctil>)
+        # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
+        add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)
         # the sweep that compares instructions' old functions with their new bodies, on a toy ISA with planted faults
         add_test(NAME ci_body_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-body-sweep.py $<TARGET_FILE:ctil>)

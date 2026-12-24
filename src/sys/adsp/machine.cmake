@@ -19,4 +19,4 @@ set(XSPE_MACHINE_MODES lle)
 set(XSPE_HEXAGON_BUS ON)
 # the DSP machines' package, this machine's facts, their shared main (src/sys/cdsp uses it too)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/pkg.lisp ${CMAKE_CURRENT_LIST_DIR}/params.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/main.lisp ${XSPE_CORE_BUSMAP} ${CMAKE_CURRENT_LIST_DIR}/dev.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/main.lisp ${XSPE_CORE_BUSMAP} ${XSPE_CORE_DEVREG} ${CMAKE_CURRENT_LIST_DIR}/dev.lisp)

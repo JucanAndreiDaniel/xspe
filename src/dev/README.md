@@ -13,7 +13,9 @@
   functional category, with its Lisp package named `:dev.<category>.<chip>`, its file list in `files.cmake`, and its
   unit tests mirrored under `tests/dev/<category>/<chip>/`. Each approved category also carries an instructional
   `src/dev/<category>/sample/` template (`README.md`, `files.cmake`, `package.lisp`, `sample.lisp`) showing how to
-  model a device in that category over `:dev` and `core`/`lib` abstract interfaces.
+  model a device in that category over `:dev` and `core`/`lib` abstract interfaces. Its registers are declared
+  (`defdevice`, a `defdevreg` line each, `define-device-access`; `bus/sample` a `defbusmap`): copy that, not a `case`
+  on the offset.
 
 ### Approved categories
 

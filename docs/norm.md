@@ -568,8 +568,8 @@ its bus: `(defmem mips :order :le :addr-width 32 :bus mips-bus)` makes
 return values already in the ISA's order; MIPS's `bus.lisp`). An ISA's
 `bus.lisp` is one form of core's `defbus` (`src/core/bus.lisp`, shared by
 every ISA): the functions with the flat memory as their default, and the
-`defmem` again. A machine defines them again by hand or declares its map
-once with `defbusmap`; how a device access reaches the device (a bus call
+`defmem` again. A machine declares its map once with `defbusmap`
+(`src/core/busmap.lisp`), which defines them again; how a device access reaches the device (a bus call
 an access, or a host fault on a protected page) is chosen at build time
 for the guest/host pair from its costs (`bus-mmio-mechanism`).
 

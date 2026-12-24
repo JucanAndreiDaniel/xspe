@@ -4,7 +4,7 @@
 
 Exercises:
   1. cmake/machine.cmake resolution (1-level, 2-level, unique short alias, ambiguous alias
-     rejection, 3-level/traversal rejection, xspe_discover_machines, xspe_os_dir).
+     rejection, 3-level/traversal rejection, xspe_discover_machines, xspe_os_dir, xspe_area_added).
   2. tools/ci/check-sys.py layout and src/os/ validation (mixed 1-level + 2-level + src/os/,
      family containers not flagged as skeletons, empty skeletons rejected, 3-level nesting
      rejected, unqualified duplicate board names rejected, src/os/ README and boundary checks).
@@ -185,6 +185,26 @@ def test_cmake_machine(cmake_exe, bad):
             )
             if rc == 0 or want not in out:
                 bad.append(f'cmake xspe_os_dir {label}: expected {want!r}, got rc={rc} out={out!r}')
+
+
+def test_cmake_area_added(cmake_exe, bad):
+    """what an area added: its own files, and the form that it names though an area before it did"""
+    head = f'include("{MACHINE_CMAKE.as_posix()}")\n'
+    for name, before, appended, want in (
+        ('the first that names it', 'core', 'pkg;form;a', 'pkg;form;a'),
+        ('one after it', 'core;form;a', 'pkg;form;b', 'form;pkg;b'),
+        ('one that does not name it', 'core;form;a', 'pkg;b', 'pkg;b'),
+        ('another file twice is the first area\'s', 'core;save;form', 'save;b', 'b'),
+        ('both forms', 'core;form;map', 'map;form;b', 'form;map;b'),
+        ('nothing', 'core;form', '', ''),
+    ):
+        rc, out = run_cmake_probe(
+            cmake_exe,
+            head + f'set(before "{before}")\nset(now ${{before}})\nlist(APPEND now {appended.replace(";", " ")})\n'
+            'xspe_area_added(added before now map form)\nmessage("KV:ADDED=${added}")\n',
+        )
+        if rc != 0 or parse_kv(out).get('ADDED') != want:
+            bad.append(f'xspe_area_added, {name}: rc={rc}, want {want!r}, out={out!r}')
 
 
 def test_check_sys_layout(bad):
@@ -474,6 +494,7 @@ def main():
     cmake_exe = sys.argv[1] if len(sys.argv) > 1 else 'cmake'
     bad = []
     test_cmake_machine(cmake_exe, bad)
+    test_cmake_area_added(cmake_exe, bad)
     test_check_sys_layout(bad)
     test_check_docs_2level(bad)
     test_suite_set_2level(bad)

@@ -151,3 +151,24 @@ function(xspe_os_dir out_var os_name)
     endif()
     set(${out_var} "${_dir}" PARENT_SCOPE)
 endfunction()
+
+# xspe_area_added(<out_var> <before_var> <now_var> <form>...)
+#
+# The files that an area appended to the list <before_var>, which is <now_var> since: those that no area before it had,
+# and each <form> that it names (the file of a form that many areas use: src/core/devreg.lisp), also when an area before
+# it named that one too. A test loads core and one area, and needs the form then.
+function(xspe_area_added out_var before_var now_var)
+    set(_added ${${now_var}})
+    list(REMOVE_ITEM _added ${${before_var}})
+    list(LENGTH ${before_var} _had)
+    list(LENGTH ${now_var} _has)
+    if(_has GREATER _had)
+        list(SUBLIST ${now_var} ${_had} -1 _named)
+        foreach(_form ${ARGN})
+            if(_form IN_LIST _named AND NOT _form IN_LIST _added)
+                list(PREPEND _added ${_form})
+            endif()
+        endforeach()
+    endif()
+    set(${out_var} ${_added} PARENT_SCOPE)
+endfunction()
