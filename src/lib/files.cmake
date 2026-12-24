@@ -22,6 +22,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/hidpath.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audout.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sound.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/audio/audwt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synchip.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media.lisp

@@ -198,6 +198,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
         set(dos_synout_in ${XSPE_CORE} ${xspe_tests}/lib/aud${model}.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
             ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
             ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/audout.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/soundchip.lisp ${PROJECT_SOURCE_DIR}/src/core/audio/audwt.lisp
             ${PROJECT_SOURCE_DIR}/src/lib/synchip.lisp ${PROJECT_SOURCE_DIR}/src/lib/synth.lisp
             ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/synout.lisp)
         if(card)

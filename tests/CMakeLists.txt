@@ -607,7 +607,8 @@ add_test(NAME lower_audfm
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_audfm PROPERTIES LABELS golden)
 # the wavetable voices (src/core/audio/audwt.lisp): gains, pitch, loops, ramps, notes, each by its rule
-xspe_eval_test(core_audwt ${XSPE_CORE} ${xspe_tests}/core/audwt.lisp)
+xspe_eval_test(core_audwt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/soundchip.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/audio/audwt.lisp ${xspe_tests}/core/audwt.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     add_test(NAME core_bcn_scarletnx
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${xspe_tests}/core/bcref.c

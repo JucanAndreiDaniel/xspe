@@ -125,6 +125,7 @@
   (base-step (wt-arr u32 0) :type (simple-array u32 (64)))
   (env (wt-arr u8 0) :type (simple-array u8 (64)))
   (inst (wt-arr u32 0) :type (simple-array u32 (64)))
+  (both 0 :type u32)               ; the last frame: left in the low 16 bits, right in the high
   (irq-wave 0 :type u64)
   (irq-vol 0 :type u64)
   (last (wt-arr s32 0) :type (simple-array s32 (64))))   ; each voice's last sample (a test's view)
@@ -200,95 +201,98 @@
           (if (= f 0) s0
               (ash (+ (* s0 (- 512 f)) (* (aud-wt-fetch w v (+ i 1)) f)) -9))))))
 
-(declaim (type u32 *wt-mode* *wt-hit*))
-(defparameter *wt-mode* 0)   ; WT-BOUNDS's new mode bits
-(defparameter *wt-hit* 0)    ; 1: it met an end
-
-(defun wt-bounds (pos start end mode)
-  "a move past START or END by the loop rule: -> the new position; *WT-MODE* the new mode bits"
+;;; The loop rule, for a voice's position and for a ramp's level alike (the same mode bits): a move past the end
+;;; (backward: the start) loops, the overshoot taken from the other end, or turns back (bidi), or stops the voice or
+;;; the ramp there.
+(defun wt-hit (pos start end mode)
+  "1: POS is at the end it moves to, or past it"
   (declare (type (signed-byte 56) pos start end) (type u32 mode))
-  (let ((m mode))
-    (declare (type u32 m))
-    (cond ((/= (logand m +wt-back+) 0)
-           (if (> pos start)
-               (progn (setq *wt-hit* 0) pos)
-               (let ((diff (- start pos)))
-                 (declare (type (signed-byte 57) diff))
-                 (setq *wt-hit* 1)
-                 (cond ((/= (logand m +wt-loop+) 0)
-                        (when (/= (logand m +wt-bidi+) 0) (setq m (logxor m +wt-back+)))
-                        (setq *wt-mode* m)
-                        (if (/= (logand m +wt-back+) 0) (- end diff) (+ start diff)))
-                       (t (setq *wt-mode* (logand m (lognot +wt-on+))) start)))))
-          ((< pos end) (setq *wt-hit* 0) pos)
-          (t (let ((diff (- pos end)))
-               (declare (type (signed-byte 57) diff))
-               (setq *wt-hit* 1)
-               (cond ((/= (logand m +wt-loop+) 0)
-                      (when (/= (logand m +wt-bidi+) 0) (setq m (logxor m +wt-back+)))
-                      (setq *wt-mode* m)
-                      (if (/= (logand m +wt-back+) 0) (- end diff) (+ start diff)))
-                     (t (setq *wt-mode* (logand m (lognot +wt-on+))) end)))))))
+  (if (if (/= (logand mode +wt-back+) 0) (<= pos start) (>= pos end)) 1 0))
 
-(defun aud-wt-advance (w v)
-  "voice V's position moved by its step (and its LFO), its loop rule at the ends"
-  (declare (type aud-wt w) (type u32 v))
-  (let* ((m (aref (aud-wt-mode w) v))
-         (dp (aud-wt-lfo-value w v (aref (aud-wt-lpitch w) v)))
-         (st (if (= dp 0) (aref (aud-wt-step w) v) (aud-wt-bend (aref (aud-wt-step w) v) dp)))
-         (p (ldb (byte 48 0) (aref (aud-wt-pos w) v)))
-         (np (if (/= (logand m +wt-back+) 0) (- p st) (+ p st))))
-    (declare (type u32 m st) (type s32 dp) (type (unsigned-byte 48) p) (type (signed-byte 56) np))
-    (setq *wt-mode* m)
-    (let ((q (wt-bounds np (ldb (byte 48 0) (aref (aud-wt-start w) v))
-                        (ldb (byte 48 0) (aref (aud-wt-end w) v)) m)))
-      (declare (type (signed-byte 58) q))
-      (setf (aref (aud-wt-pos w) v) (max 0 q) (aref (aud-wt-mode w) v) *wt-mode*)
-      (when (and (= *wt-hit* 1) (/= (logand m +wt-irq+) 0))
-        (setf (aud-wt-irq-wave w) (logior (aud-wt-irq-wave w) (ash 1 (ldb (byte 6 0) v)))))))
-  nil)
+(defun wt-turn (mode)
+  "the mode bits after MODE met an end: it loops (bidi: the other way), or it is off"
+  (declare (type u32 mode))
+  (cond ((= (logand mode +wt-loop+) 0) (logand mode (lognot +wt-on+)))
+        ((/= (logand mode +wt-bidi+) 0) (logxor mode +wt-back+))
+        (t mode)))
 
-(defun aud-wt-ramp (w v)
-  "voice V's volume ramp: its increment every PERIOD frames, toward its end, the loop rule there"
-  (declare (type aud-wt w) (type u32 v))
-  (let ((m (aref (aud-wt-vmode w) v)))
-    (declare (type u32 m))
-    (when (/= (logand m +wtr-on+) 0)
-      (if (> (aref (aud-wt-vcount w) v) 1)
-          (setf (aref (aud-wt-vcount w) v) (- (aref (aud-wt-vcount w) v) 1))
-          (let* ((inc (aref (aud-wt-vinc w) v)) (l (aref (aud-wt-vol w) v))
-                 (nl (if (/= (logand m +wtr-back+) 0) (- l inc) (+ l inc))))
-            (declare (type s32 inc l nl))
-            (setf (aref (aud-wt-vcount w) v) (aref (aud-wt-vperiod w) v))
-            (setq *wt-mode* m)
-            (let ((q (wt-bounds nl (aref (aud-wt-vstart w) v) (aref (aud-wt-vend w) v) m)))
-              (declare (type s64 q))
-              (setf (aref (aud-wt-vol w) v) q (aref (aud-wt-vmode w) v) *wt-mode*)
-              (when (= *wt-hit* 1)
-                (when (/= (logand m +wtr-irq+) 0)
-                  (setf (aud-wt-irq-vol w) (logior (aud-wt-irq-vol w) (ash 1 v))))
-                (aud-wt-env-next w v)))))))
-  nil)
+(defun wt-bounce (pos start end mode)
+  "where a move to POS is by the rule"
+  (declare (type (signed-byte 56) pos start end) (type u32 mode))
+  (if (= (wt-hit pos start end mode) 0)
+      pos
+      (let ((back (/= (logand mode +wt-back+) 0)))
+        (if (= (logand mode +wt-loop+) 0)
+            (if back start end)
+            (let ((over (if back (- start pos) (- pos end))))
+              (declare (type (signed-byte 57) over))
+              (if (/= (logand (wt-turn mode) +wt-back+) 0) (- end over) (+ start over)))))))
+
+;;; One voice, a frame: its sample to the sides, its position moved by its step (and its LFO), its volume's ramp, its
+;;; LFO's phase. V is the voice, 0..63.
+(defvoice aud-wt-voice (v 64)
+  (:let (m u32 (aref (aud-wt-mode w) v)))
+  (:branch (:while (/= (logand m +wt-on+) 0))
+           (:let (s s32 (aud-wt-voice-sample w v)))
+           (:let (g s32 (aud-q15 s (aud-wt-gain w v))))
+           (:set (aref (aud-wt-last w) v) s)
+           (:send wt-left (aud-q15 g (aref (aud-wt-gl w) v)))
+           (:send wt-right (aud-q15 g (aref (aud-wt-gr w) v)))
+           ;; the position, the loop rule at the ends, the IRQ flag
+           (:let (dp s32 (aud-wt-lfo-value w v (aref (aud-wt-lpitch w) v))))
+           (:let (st u32 (if (= dp 0) (aref (aud-wt-step w) v) (aud-wt-bend (aref (aud-wt-step w) v) dp))))
+           (:let (p (unsigned-byte 48) (ldb (byte 48 0) (aref (aud-wt-pos w) v))))
+           (:let (np (signed-byte 56) (if (/= (logand m +wt-back+) 0) (- p st) (+ p st)))
+                 (from (unsigned-byte 48) (ldb (byte 48 0) (aref (aud-wt-start w) v)))
+                 (to (unsigned-byte 48) (ldb (byte 48 0) (aref (aud-wt-end w) v))))
+           (:let (hit u32 (wt-hit np from to m)))
+           (:set (aref (aud-wt-pos w) v) (max 0 (if (= hit 1) (wt-bounce np from to m) np)))
+           (:set (aref (aud-wt-mode w) v) (if (= hit 1) (wt-turn m) m))
+           (:branch (:while (and (= hit 1) (/= (logand m +wt-irq+) 0)))
+                    (:set (aud-wt-irq-wave w) (logior (aud-wt-irq-wave w) (ash 1 (ldb (byte 6 0) v))))))
+  ;; the volume's ramp: its increment every PERIOD frames, toward its end, the same rule there
+  (:let (r u32 (aref (aud-wt-vmode w) v)))
+  (:branch (:while (/= (logand r +wtr-on+) 0))
+           ;; its step every PERIOD frames
+           (:every (aref (aud-wt-vperiod w) v) :down (aref (aud-wt-vcount w) v))
+           (:let (inc s32 (aref (aud-wt-vinc w) v)) (l s32 (aref (aud-wt-vol w) v)))
+           (:let (nl s32 (if (/= (logand r +wtr-back+) 0) (- l inc) (+ l inc)))
+                 (from s32 (aref (aud-wt-vstart w) v))
+                 (to s32 (aref (aud-wt-vend w) v)))
+           (:let (hit u32 (wt-hit nl from to r)))
+           (:set (aref (aud-wt-vol w) v) (if (= hit 1) (wt-bounce nl from to r) nl))
+           (:set (aref (aud-wt-vmode w) v) (if (= hit 1) (wt-turn r) r))
+           (:branch (:while (and (= hit 1) (/= (logand r +wtr-irq+) 0)))
+                    (:set (aud-wt-irq-vol w) (logior (aud-wt-irq-vol w) (ash 1 v))))
+           ;; the ADSR, at its ramp's end: attack -> decay -> sustain; the release's end stops the voice
+           (:let (env u32 (if (= hit 1) (aref (aud-wt-env w) v) +wt-env-off+)))
+           (:branch (:while (= env +wt-env-attack+))
+                    (:set (aref (aud-wt-env w) v) +wt-env-decay+)
+                    (:set (aref (aud-wt-vmode w) v) (logior +wtr-on+ +wtr-back+)))
+           (:branch (:while (= env +wt-env-decay+))
+                    (:set (aref (aud-wt-env w) v) +wt-env-sustain+)
+                    (:set (aref (aud-wt-vmode w) v) 0))
+           (:branch (:while (= env +wt-env-release+))
+                    (:set (aref (aud-wt-env w) v) +wt-env-off+)
+                    (:set (aref (aud-wt-vmode w) v) 0)
+                    (:set (aref (aud-wt-mode w) v) (logand (aref (aud-wt-mode w) v) (lognot +wt-on+)))))
+  ;; the LFO
+  (:branch (:while (/= (aref (aud-wt-lrate w) v) 0))
+           (:set (aref (aud-wt-lphase w) v)
+                 (logand (+ (aref (aud-wt-lphase w) v) (aref (aud-wt-lrate w) v)) #xFFFF))))
+
+;;; the sides' sums, each saturated once
+(defvoice aud-wt-out ()
+  (:set (aud-wt-both w) (logior (logand (aud-sat16 wt-left) #xFFFF) (ash (logand (aud-sat16 wt-right) #xFFFF) 16))))
+
+(defvoices aud-wt-run ((aud-wt-voice 0 (aud-wt-voices w)) aud-wt-out) :args ((w aud-wt)))
 
 (defun aud-wt-frame (w)
   "one frame of the bank at its rate: every running voice mixed (-> left in the low 16 bits, right in the high),
    then moved"
   (declare (type aud-wt w))
-  (let ((l 0) (r 0))
-    (declare (type s32 l r))
-    (dotimes (v (aud-wt-voices w))
-      (let ((m (aref (aud-wt-mode w) v)))
-        (declare (type u32 m))
-        (when (/= (logand m +wt-on+) 0)
-          (let* ((s (aud-wt-voice-sample w v)) (g (aud-q15 s (aud-wt-gain w v))))
-            (declare (type s32 s g))
-            (setf (aref (aud-wt-last w) v) s)
-            (setq l (+ l (aud-q15 g (aref (aud-wt-gl w) v))) r (+ r (aud-q15 g (aref (aud-wt-gr w) v))))
-            (aud-wt-advance w v)))
-        (aud-wt-ramp w v)
-        (unless (= (aref (aud-wt-lrate w) v) 0)
-          (setf (aref (aud-wt-lphase w) v) (logand (+ (aref (aud-wt-lphase w) v) (aref (aud-wt-lrate w) v)) #xFFFF)))))
-    (logior (logand (aud-sat16 l) #xFFFF) (ash (logand (aud-sat16 r) #xFFFF) 16))))
+  (aud-wt-run w)
+  (aud-wt-both w))
 
 ;;; ---- the note-level part -----------------------------------------------------------------------------------
 
@@ -306,18 +310,6 @@
   "the step of a sample of RATE frames a second played CENTS above its root, at the bank's rate"
   (declare (type aud-wt w) (type u32 rate) (type s32 cents))
   (aud-wt-bend (floor (ash rate +wt-frac+) (aud-wt-rate w)) cents))
-
-(defun aud-wt-env-next (w v)
-  "voice V's ADSR after its ramp reached its end: attack -> decay -> sustain; the release's end stops the voice"
-  (declare (type aud-wt w) (type u32 v))
-  (case (aref (aud-wt-env w) v)
-    (1 (setf (aref (aud-wt-env w) v) +wt-env-decay+
-             (aref (aud-wt-vmode w) v) (logior +wtr-on+ +wtr-back+)))
-    (2 (setf (aref (aud-wt-env w) v) +wt-env-sustain+ (aref (aud-wt-vmode w) v) 0))
-    (4 (setf (aref (aud-wt-env w) v) +wt-env-off+ (aref (aud-wt-vmode w) v) 0
-             (aref (aud-wt-mode w) v) (logand (aref (aud-wt-mode w) v) (lognot +wt-on+))))
-    (t nil))
-  nil)
 
 (defun aud-wt-key-on (w v wti i note velocity bend)
   "voice V plays instrument I of WTI at NOTE (MIDI numbering), VELOCITY (0-127, scales the ADSR's levels
