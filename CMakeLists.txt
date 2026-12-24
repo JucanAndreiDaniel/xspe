@@ -136,7 +136,7 @@ include(cmake/ps3.cmake)
 include(cmake/plfont.cmake)
 # the C compiler to the C bitcode (tools/xcc): built by default on native hosts (off on cross/DOS/LV2/XCC builds).
 # Before the kit, which has a twin by it
-if(CMAKE_CROSSCOMPILING OR XSPE_PLATFORM STREQUAL "dos" OR XSPE_PLATFORM STREQUAL "lv2" OR CMAKE_C_COMPILER_ID STREQUAL "XCC")
+if(CMAKE_CROSSCOMPILING OR XSPE_PLATFORM MATCHES "^(dos|lv2|horizon)$" OR CMAKE_C_COMPILER_ID STREQUAL "XCC")
     set(xspe_build_xcc_default OFF)
 else()
     set(xspe_build_xcc_default ON)

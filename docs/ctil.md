@@ -1158,6 +1158,7 @@ The resolutes, each described in the comment at the top of its header:
 | `win32` | the same interfaces on Windows |
 | `dos` | the same interfaces on MS-DOS, under the loader `XSPE.COM` (`tools/dosload`), with guest memory as one window |
 | `lv2` | the same interfaces on the PS3's GameOS, by its syscalls and firmware modules with no SDK (`tools/lv2`, [ps3-host.md](ps3-host.md)), guest memory a window |
+| `horizon` | the same interfaces on the Switch's Horizon as an NRO, its SVCs and IPC requests made from `src/os/horizon` (`tools/horizon`, [nx-host.md](nx-host.md)), guest memory a window |
 | `vulkan` | Vulkan commands as host interfaces, the presenter's device layer and the driver table |
 | `metal` | Metal 4 commands and the presenter's device layer |
 | `dx12` | Direct3D 12 commands and the presenter's device layer |

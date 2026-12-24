@@ -16,6 +16,8 @@ if(XSPE_PLATFORM STREQUAL "android")
     endif()
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_default_cpu_host ppc) # the PS3's PPU
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_default_cpu_host a64) # the Switch's Cortex-A57
 endif()
 # the CPU hosts: the ISAs with a cpuhost.cmake, their facts (cmake/hostdefault.cmake)
 xspe_cpu_hosts(xspe_cpu_hosts)

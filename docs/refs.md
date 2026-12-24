@@ -2580,7 +2580,11 @@ they belong to.
   (2026-12-10): the Switch's newest firmware first, the Switch 2's first for
   a Switch 2-only command (`:layout` names the dump; `:note` gives where the
   two firmwares differ). Not tracked either.
-- **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki, the pages
+- **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki. For the Switch as
+  a host (docs/nx-host.md, tools/ctil/resolute/horizon) the facts "Homebrew
+  ABI", applet mode's memory, SetHeapSize's 2 MiB units and the result of a
+  reply that is none are from memory *(unverified)*, not from a dated read.
+  The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"
   and "Error codes" as of 2026-12-03, "Rtld" as of 2026-12-06, and "NRR"
   (the header and the certification's layout) and "RO services" (the

@@ -49,6 +49,7 @@ repository, shows how much of each ISA and machine is described.
 | [docs/build-models.md](docs/build-models.md) | What a build knows of its host: native (probed), a baseline (x86-64-v2, vk-1.3-desktop ...) or dynamic (checked at run time), per family (`XSPE_BUILD_MODEL`, `XSPE_CPU_MODEL`, `XSPE_GPU_MODEL`, `XSPE_WINDOW_MODEL`) |
 | [docs/android.md](docs/android.md) | Android as a host (`XSPE_PLATFORM=android`): API levels, ABIs, rooted kits and APKs, window/audio/input back ends and raw GPU present |
 | [docs/ps3-host.md](docs/ps3-host.md) | PS3 (Cell PPU/RSX/SPU) as a host (`XSPE_PLATFORM=lv2`, auto `XSPE_HOST=ppc`): zero-SDK LV2 resolute, big-endian audit, declarative PPC64 JIT/`cbcaot_ppc64`, and raw RSX/SPU roadmap |
+| [docs/nx-host.md](docs/nx-host.md) | The Switch as a host (`XSPE_PLATFORM=horizon`, `XSPE_HOST=a64`): an NRO with no SDK, its SVCs and IPC requests made from `src/os/horizon`, what runs and what is left |
 | [docs/window.md](docs/window.md) | The abstract window state: per-window state, events, wants, screen multiplexing and the window back ends (`XSPE_WINDOW_HOST`) |
 | [docs/gfx.md](docs/gfx.md) | The abstract graphics state: one model of rasterization the RSX, the PS1 GPU, the GS and Vulkan write; combining, texels, formats and layouts, rasterization rules, exactness |
 | [docs/draw-facts.md](docs/draw-facts.md) | What repeats from draw to draw, as ScarletNX counted it, and 25 ideas for a cheaper draw that were measured and gained nothing |

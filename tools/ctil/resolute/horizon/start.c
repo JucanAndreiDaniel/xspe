@@ -1,0 +1,93 @@
+/* start.c - where the homebrew loader starts the kit: the NRO's header, the entry, the relocations, the thread's
+ * storage, main and the way back. SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The loader maps text, rodata, data and zeroed bss at one address and enters the first word [SWITCHBREW] ("NRO",
+ * "Homebrew ABI"): x0 the loader's config entries, or 0 for a program started alone; x1 the main thread's handle, or
+ * -1 with a config; x30 where the loader goes on. Compiled with -fno-builtin and no stack protector: hz_start runs
+ * before the addresses in data are right.
+ */
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "hzstart.h"
+
+#define HZ_STACK_BYTES 0x100000
+
+/* the image's first word; the rest of the header is nro.ld's, which knows the sizes */
+__asm__(".pushsection .text.nro_start,\"ax\",%progbits\n"
+	".global _start\n"
+	"_start:\n"
+	"	b hz_entry\n"
+	".popsection\n");
+
+/* the callee's registers and the loader's stack kept for the way back, then the program's own stack */
+__asm__(".pushsection .text.hz_entry,\"ax\",%progbits\n"
+	"hz_entry:\n"
+	"	adrp x9, hz_back\n"
+	"	add x9, x9, :lo12:hz_back\n"
+	"	stp x19, x20, [x9, #0]\n"
+	"	stp x21, x22, [x9, #16]\n"
+	"	stp x23, x24, [x9, #32]\n"
+	"	stp x25, x26, [x9, #48]\n"
+	"	stp x27, x28, [x9, #64]\n"
+	"	stp x29, x30, [x9, #80]\n"
+	"	mov x10, sp\n"
+	"	str x10, [x9, #96]\n"
+	"	adrp x10, hz_stack\n"
+	"	add x10, x10, :lo12:hz_stack\n"
+	"	add x10, x10, #0x100, lsl #12\n" /* HZ_STACK_BYTES */
+	"	mov sp, x10\n"
+	"	mov x29, #0\n"
+	"	adrp x2, __nro_start\n"
+	"	add x2, x2, :lo12:__nro_start\n"
+	"	bl hz_start\n"
+	"	b hz_return\n"
+	/* back to the loader with STATUS */
+	".global hz_return\n"
+	"hz_return:\n"
+	"	adrp x9, hz_back\n"
+	"	add x9, x9, :lo12:hz_back\n"
+	"	ldp x19, x20, [x9, #0]\n"
+	"	ldp x21, x22, [x9, #16]\n"
+	"	ldp x23, x24, [x9, #32]\n"
+	"	ldp x25, x26, [x9, #48]\n"
+	"	ldp x27, x28, [x9, #64]\n"
+	"	ldp x29, x30, [x9, #80]\n"
+	"	ldr x10, [x9, #96]\n"
+	"	mov sp, x10\n"
+	"	ret\n"
+	".popsection\n");
+
+__attribute__((used, visibility("hidden"))) uint64_t hz_back[13];
+__attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_stack[HZ_STACK_BYTES];
+
+/* this thread's block: AArch64's variant 1, the thread pointer 16 bytes before the first variable */
+static _Alignas(64) uint8_t tls_block[0x4000];
+
+extern const uint8_t __rela_start[], __rela_end[], __tdata_start[], __tdata_end[];
+extern const uint8_t __tbss_size[]; /* the symbol's address is the size */
+
+struct rela {
+	uint64_t offset, info;
+	int64_t addend;
+};
+#define R_AARCH64_RELATIVE 1027u
+
+__attribute__((used, visibility("hidden"))) int hz_start(const void *config, uint64_t handle, uint8_t *base)
+{
+	const struct rela *r;
+	size_t tdata;
+	for (r = (const struct rela *)__rela_start; r < (const struct rela *)__rela_end; r++)
+		if ((uint32_t)r->info == R_AARCH64_RELATIVE)
+			*(uint64_t *)(base + r->offset) = (uint64_t)(base + r->addend);
+	__asm__ __volatile__("" : : : "memory"); /* from here on the addresses in data are right */
+	tdata = (size_t)(__tdata_end - __tdata_start);
+	/* (more than the block: hz_main says so and ends, for nothing here can speak) */
+	if (16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_size <= sizeof tls_block)
+		memcpy(tls_block + 16, __tdata_start, tdata);
+	else
+		base = NULL;
+	__asm__ __volatile__("msr tpidr_el0, %0" : : "r"(tls_block));
+	return hz_main(base ? config : NULL, handle, base == NULL);
+}

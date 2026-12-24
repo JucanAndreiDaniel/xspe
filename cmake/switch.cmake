@@ -244,10 +244,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
 # tools/dosload; cmake/dosplat.cmake), android (Android: the unix resolute and the android back
 # ends, the kit alone compiled by the NDK's clang; cmake/android.cmake, docs/android.md) or win32 (Windows: the
 # win32 resolute, the kit alone compiled by mingw-w64's gcc; cmake/win32plat.cmake), or lv2 (the PS3's GameOS: the
-# lv2 resolute, the kit alone compiled freestanding for the PPU; cmake/lv2plat.cmake). DOS has no threads: a
+# lv2 resolute, the kit alone compiled freestanding for the PPU; cmake/lv2plat.cmake) or horizon (the Switch: the
+# horizon resolute, the kit alone compiled freestanding for AArch64 as an NRO; cmake/horizonplat.cmake). DOS has no threads: a
 # dos build carries the deterministic scheduler alone, whatever the machine says.
-set(XSPE_PLATFORM unix CACHE STRING "the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake) or lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake)")
-set_property(CACHE XSPE_PLATFORM PROPERTY STRINGS unix dos android win32 lv2)
+set(XSPE_PLATFORM unix CACHE STRING "the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake) lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake) or horizon (the Switch, XSPE_HOST=a64; cmake/horizonplat.cmake)")
+set_property(CACHE XSPE_PLATFORM PROPERTY STRINGS unix dos android win32 lv2 horizon)
 # XSPE_KIT_RUNS: the kit is a binary of the building system, so the tests run it (not on dos, android, win32 or lv2:
 # the loader under 86Box, a device, a Windows machine, or a PS3)
 if(XSPE_PLATFORM STREQUAL "unix")
@@ -295,8 +296,24 @@ elseif(XSPE_PLATFORM STREQUAL "lv2")
         message(FATAL_ERROR "XSPE_PLATFORM=lv2 has no host threads yet: -DXSPE_THREADS_HOST=OFF or leave it out")
     endif()
     set(XSPE_THREADS_HOST OFF)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    if(NOT XSPE_HOST STREQUAL "a64")
+        message(FATAL_ERROR "XSPE_PLATFORM=horizon needs XSPE_HOST=a64 (the Switch's Cortex-A57), not ${XSPE_HOST}")
+    endif()
+    if(NOT XSPE_GPU STREQUAL "sw")
+        message(FATAL_ERROR "XSPE_PLATFORM=horizon needs XSPE_GPU=sw, not ${XSPE_GPU}: the Maxwell is no GPU host "
+            "yet (docs/nx-host.md)")
+    endif()
+    if(NOT XSPE_MACHINE_INTERP)
+        message(FATAL_ERROR "XSPE_PLATFORM=horizon has no code memory for the recompiler yet: "
+            "-DXSPE_MACHINE_INTERP=ON (docs/nx-host.md)")
+    endif()
+    if(DEFINED CACHE{XSPE_THREADS_HOST} AND "$CACHE{XSPE_THREADS_HOST}")
+        message(FATAL_ERROR "XSPE_PLATFORM=horizon has no host threads yet: -DXSPE_THREADS_HOST=OFF or leave it out")
+    endif()
+    set(XSPE_THREADS_HOST OFF)
 elseif(NOT XSPE_PLATFORM STREQUAL "unix")
-    message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: unix, dos, android, win32 or lv2")
+    message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: unix, dos, android, win32, lv2 or horizon")
 endif()
 # the kit runs on Windows: a build by a Windows toolchain (WIN32), or the win32 platform's cross build
 if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
@@ -535,7 +552,7 @@ endif()
 xspe_host_option(XSPE_NET_HOST auto
     "the host's network under --net lan and host (the default: auto)"
     ROWS
-    "none|unix,android,dos,win32,lv2|no host network: a run has --net loop and off alone"
+    "none|unix,android,dos,win32,lv2,horizon|no host network: a run has --net loop and off alone"
     "sockets|unix|BSD sockets, non-blocking, polled on the machine's tick (src/hostisa/netbody.lisp)"
     "io_uring_raw|unix:Linux|the sockets' polls on io_uring's rings, by the raw system calls (src/hostisa/netbody.lisp)"
     "io_uring|=io_uring_raw|io_uring: the raw system calls"
@@ -572,6 +589,8 @@ if(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_file_auto =iocp,pread)
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_file_auto =lv2_fs)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_file_auto =horizon_fs)
 elseif(xspe_host_native)
     set(xspe_file_auto =io_uring_raw,iocp,mmap,pread,int21)
 else()
@@ -588,6 +607,7 @@ xspe_host_option(XSPE_FILE_HOST auto
     "iocp|unix:Windows,win32>=600|the image overlapped, its pieces issued together, completions from one I/O completion port (GetQueuedCompletionStatusEx: Windows Vista)"
     "int21|dos|DOS's own reads (dos/dos.c)"
     "lv2_fs|lv2|LV2's file system calls, sys_fs_lseek and sys_fs_read (lv2/lv2.c)"
+    "horizon_fs|horizon|Horizon's fsp-srv, IFile Read at an offset (horizon/horizon.c)"
     "auto|${xspe_file_auto}|the platform's best that builds")
 # The audio host (docs/audio.md, "Hosts" and "Synth hosts"): one a build, chosen here and never at run time, as
 # the GPU host is; only its code is compiled into the kit (cmake/kit.cmake, cmake/dosplat.cmake), and the
@@ -677,6 +697,9 @@ elseif(XSPE_PLATFORM STREQUAL "android")
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_pcm_plats =lv2_audio,none)
     set(xspe_audio_auto =lv2_audio,none)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_pcm_plats =none)
+    set(xspe_audio_auto =none)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly)$")
     set(xspe_pcm_plats =oss,pipewire,pulse,alsa,sdl3,none)
     if(xspe_host_native)
@@ -735,7 +758,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "opensles|android+app|ring|an OpenSL ES buffer queue (Android 5.0 to 7.1 in an app, where AAudio is not): each period enqueued from the ring in place (android/opensles.c)"
     "tinyalsa|android+root,unix:Linux|ring|an ALSA PCM through the kernel's ioctls alone, no alsa-lib (tinyalsa's way): the hw device's buffer mapped as the ring, its position read from the mapped status page (unix/tinyalsa.c)"
     "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
-    "none|unix,dos,android,win32,lv2|ring|no audio device: KIT_AUDIO_OUT's file alone")
+    "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
 foreach(xspe_ah opl2 opl3 speaker sdl3 oss alsa pulse pipewire asio aaudio opensles tinyalsa none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)
     if(DEFINED CACHE{XSPE_AUDIO_${xspe_ah_u}})
@@ -813,10 +836,10 @@ xspe_host_option(XSPE_MEDIA_HOST auto
     "the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg is explicit opt-in)"
     ROWS
     "auto|${xspe_media_auto}|the platform's default media host (i915 when building for an i915 GPU, else pure-Lisp lisp, none on DOS, never ffmpeg)"
-    "lisp|unix,dos,android,win32,lv2|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
+    "lisp|unix,dos,android,win32,lv2,horizon|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
     "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake, explicit opt-in for oracle/benchmarking)"
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
-    "none|unix,dos,android,win32,lv2|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
+    "none|unix,dos,android,win32,lv2,horizon|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
     string(TOUPPER ${xspe_mh} xspe_mh_u)
     if(XSPE_MEDIA_HOST_IS STREQUAL xspe_mh)
@@ -1178,6 +1201,8 @@ elseif(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_window_auto =win_gdi,none)
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_window_auto =lv2_rsx,none)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_window_auto =none)
 elseif(WIN32)
     if(XSPE_GPU STREQUAL "dx12")
         set(xspe_window_auto =win_raw,sdl3,none)
@@ -1226,7 +1251,7 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "android_kms|android>=21+root|the display through atomic KMS, SurfaceFlinger stopped: dumb buffers as pictures and scanout buffers, non-blocking commits, the flip event read in the pump (window/winkms.c)"
     "android_fbdev|android+root|the display's framebuffer, /dev/graphics/fb0, mapped, two pages panned (window/winkms.c)"
     "lv2_rsx|lv2|the PS3's TV through LV2's sys_rsx calls and the RSX's own commands, no firmware module for the RSX: pictures in memory, scaled by the RSX (window/winlv2.c, window/lv2rsx.c)"
-    "none|unix,dos,android,win32,lv2|no window system: offscreen (--headless, --shot, --dump-frames), or the platform's direct display (MS-DOS: VESA)"
+    "none|unix,dos,android,win32,lv2,horizon|no window system: offscreen (--headless, --shot, --dump-frames), or the platform's direct display (MS-DOS: VESA)"
     "sdl|=sdl3|SDL's window: the newest SDL there is"
     "x11|=x11_raw,x11_xcb,x11_xlib|an X11 window: our own wire protocol, else XCB, else Xlib"
     "wayland|=wayland_raw|a Wayland window: our own wire protocol"
@@ -1425,7 +1450,7 @@ xspe_host_option(XSPE_INPUT_HOST auto
     "android|=ainput,evdev|Android's input: the app's queue, or evdev when rooted"
     "x11|=x11_raw,x11_xinput,x11_core|the X11 window's own connection: x11_raw with the raw window, else XI2 through XCB, else XCB's core events"
     "lv2_pad|lv2|the PS3's pads through the firmware's cellPad (tools/ctil/resolute/lv2/padlv2.c)"
-    "none|unix,dos,android,win32,lv2|no device: slot 0 a pad with nothing pressed, the pad script still driving the state")
+    "none|unix,dos,android,win32,lv2,horizon|no device: slot 0 a pad with nothing pressed, the pad script still driving the state")
 foreach(xspe_ih ${XSPE_INPUT_HOST_NAMES})
     string(TOUPPER ${xspe_ih} xspe_ih_u)
     if(DEFINED CACHE{XSPE_INPUT_${xspe_ih_u}})
@@ -1491,7 +1516,7 @@ xspe_switch(window-mux VAR XSPE_WINDOW_MUXED DOC "a window a screen (XSPE_WINDOW
 # never a run-time switch; each row a command table src/hostisa/wait/<host>.lisp the frame's solver prices.
 # Implemented here: kevent, io_uring, epoll, poll, select (tools/ctil/resolute/unix/framewait.h); the others are
 # declared rows (their tables), refused until written. Windows keeps its waits (win32.c), DOS its polling (dos.c).
-if(XSPE_PLATFORM STREQUAL "dos" OR XSPE_PLATFORM STREQUAL "lv2" OR XSPE_ON_WINDOWS)
+if(XSPE_PLATFORM MATCHES "^(dos|lv2|horizon)$" OR XSPE_ON_WINDOWS)
     set(xspe_wait_auto =native)
 elseif(XSPE_PLATFORM STREQUAL "android")
     # io_uring left out: Android's app seccomp filter refuses it (Android 13 and later), and a run it refuses loses
@@ -1572,7 +1597,7 @@ xspe_host_option(XSPE_WAIT_HOST auto
     "port|unix:SunOS|Solaris and illumos event ports: port_associate, port_getn with a timespec (declared)"
     "devpoll|unix:SunOS|Solaris's /dev/poll: DP_POLL with a millisecond timeout (declared)"
     "pollset|unix:AIX|AIX's pollset_poll (declared)"
-    "native|dos,unix:Windows,win32,lv2|the platform's own: DOS polls the clock and the retrace, Windows its waitable timer and WaitForMultipleObjectsEx, the PS3 sys_timer_usleep"
+    "native|dos,unix:Windows,win32,lv2,horizon|the platform's own: DOS polls the clock and the retrace, Windows its waitable timer and WaitForMultipleObjectsEx, the PS3 sys_timer_usleep"
     "nt_raw|unix:Windows,win32>=500|raw ntdll.dll NtWaitForMultipleObjects with waitable timer (Windows NT)"
     "auto|${xspe_wait_auto}|the platform's best that builds")
 if(XSPE_PLATFORM STREQUAL "android" AND XSPE_WAIT_HOST STREQUAL "auto")
@@ -1629,7 +1654,7 @@ xspe_host_option(XSPE_SYNC_HOST auto
     ROWS
     "ntsync|unix:Linux,unix:FreeBSD|/dev/ntsync atomic multi-object wait-any and wait-all alongside futex"
     "nt_raw|unix:Windows,win32>=500|raw ntdll.dll sync (NtAlertThreadByThreadId, NtWaitForAlertByThreadId, NtWaitForMultipleObjects)"
-    "futex|unix,android,win32,dos,lv2|futex and condvar alone (no kernel multi-object syncpoint)"
+    "futex|unix,android,win32,dos,lv2,horizon|futex and condvar alone (no kernel multi-object syncpoint)"
     "auto|${xspe_sync_auto}|the platform's best that builds")
 if(XSPE_SYNC_HOST_IS MATCHES "^(ntsync|nt_raw)$" AND XSPE_THREADS_HOST)
     set(XSPE_SYNC_NTSYNC ON)
@@ -1694,9 +1719,13 @@ if(XSPE_HOST STREQUAL "i386" AND XSPE_PLATFORM STREQUAL "win32" AND XSPE_MACHINE
 endif()
 set(XSPE_HOST_MEM ${xspe_host_mem_default} CACHE STRING "an i386 host's guest memory: window, lines or regions (cmake/i386host.cmake); a PS3 host's is a window")
 set_property(CACHE XSPE_HOST_MEM PROPERTY STRINGS window lines regions)
-# 1 GiB, or on LV2 what the machine asks for: the PS3 as a host has little room for addresses (docs/ps3-host.md)
+# 1 GiB, or on a console what the machine asks for: the PS3 as a host has little room for addresses (docs/ps3-host.md).
+# A Switch program in applet mode gets about 400 MiB in all [SWITCHBREW], so its window is 256 MiB by default
 set(xspe_host_mem_window_default 1073741824)
-if(XSPE_PLATFORM STREQUAL "lv2" AND XSPE_MACHINE_MEM_WINDOW)
+if(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_host_mem_window_default 268435456)
+endif()
+if(XSPE_PLATFORM MATCHES "^(lv2|horizon)$" AND XSPE_MACHINE_MEM_WINDOW)
     set(xspe_host_mem_window_default ${XSPE_MACHINE_MEM_WINDOW})
 endif()
 set(XSPE_HOST_MEM_WINDOW ${xspe_host_mem_window_default} CACHE STRING "XSPE_HOST_MEM=window: its bytes (a power of two)")
@@ -1786,11 +1815,12 @@ if(XSPE_HOST_MEM_PLACE)
     message(STATUS "XSPE_HOST_MEM_PLACE=${XSPE_HOST_MEM_PLACE}: regions ${XSPE_HOST_MEM_REGIONS} placed")
 endif()
 # :mem-regions, the mask of the 256 MiB regions of offsets that are memory (the window's, the regions', all 16)
-# the PS3 as the host has a window too, 1 GiB by default: a 64-bit CPU, but 256 MiB of RAM (cmake/lv2plat.cmake)
-if(XSPE_PLATFORM STREQUAL "lv2" AND NOT XSPE_HOST_MEM STREQUAL "window")
-    message(FATAL_ERROR "XSPE_PLATFORM=lv2: guest memory is a window (XSPE_HOST_MEM=window), not ${XSPE_HOST_MEM}")
+# a console as the host has a window too, 1 GiB by default: a 64-bit CPU, but little RAM (cmake/lv2plat.cmake,
+# cmake/horizonplat.cmake)
+if(XSPE_PLATFORM MATCHES "^(lv2|horizon)$" AND NOT XSPE_HOST_MEM STREQUAL "window")
+    message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: guest memory is a window (XSPE_HOST_MEM=window), not ${XSPE_HOST_MEM}")
 endif()
-if((XSPE_HOST STREQUAL "i386" OR XSPE_PLATFORM STREQUAL "lv2") AND XSPE_HOST_MEM STREQUAL "window")
+if((XSPE_HOST STREQUAL "i386" OR XSPE_PLATFORM MATCHES "^(lv2|horizon)$") AND XSPE_HOST_MEM STREQUAL "window")
     set(xspe_mem_size ${XSPE_HOST_MEM_WINDOW})
     math(EXPR xspe_mem_regions "(1 << ((${XSPE_HOST_MEM_WINDOW} + 268435455) / 268435456)) - 1" OUTPUT_FORMAT HEXADECIMAL)
 elseif(XSPE_HOST STREQUAL "i386" AND XSPE_HOST_MEM STREQUAL "regions")
@@ -2117,6 +2147,8 @@ elseif(XSPE_ON_WINDOWS)
     set(xspe_os_lisp win32)
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_os_lisp lv2)
+elseif(XSPE_PLATFORM STREQUAL "horizon")
+    set(xspe_os_lisp horizon)
 else()
     set(xspe_os_lisp unix)
 endif()

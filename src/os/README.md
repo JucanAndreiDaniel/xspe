@@ -18,6 +18,10 @@
 `svcdef.lisp` is what the layers share: `defsvc-decl`, the form that declares a system's call once, for the kernel that
 answers it and for a kit that makes it; `define-svc-table` gives each system a table of its own.
 
+A kit that runs on a system takes its calls from the same declarations: `tools/horizon/hzgen.lisp` writes C from
+`horizon/`'s SVCs, IPC commands, wire fields and constants ([docs/nx-host.md](../../docs/nx-host.md)). Its trap
+functions (`tools/ostrap/trapc.lisp`) name no system.
+
 Each OS layer lives in a single folder `src/os/<os>/` and follows these rules (checked by
 `tools/ci/check-sys.py` and `tools/ci/check-docs.py`):
 
