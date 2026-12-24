@@ -7,16 +7,18 @@
 ;;;; #xBnn is B(nn) by 00B0h, #xCnn C(nn) by 00C0h, and #x00n SYS(n), a SYSCALL instruction with n in R4. Arguments
 ;;;; are o32's: R4 to R7, then the stack from +10h; the result is R2 ([PSXSPX] "BIOS Function Summary"). The names
 ;;;; are [PSXSPX]'s, or those this HLE had. A type is one of the shared hook grammar's (src/core/hook.lisp).
+;;;; SYS(n)'s own number is its first argument (R4), so SYS(3) declares it before the thread's block in R5.
 ;;;; A declaration with no :ret names a call that no one answers yet: the HLE refuses it by name.
 
 (in-package :os.ps1)
 
 (os:define-svc-table)
 
-(defsvc-decl #x000 sys-no-function "NoFunction")
-(defsvc-decl #x001 sys-enter-critical-section "EnterCriticalSection")
-(defsvc-decl #x002 sys-exit-critical-section "ExitCriticalSection")
-(defsvc-decl #x003 sys-change-thread-sub-function "ChangeThreadSubFunction")
+(defsvc-decl #x000 sys-no-function "NoFunction" :ret :void :args ())
+(defsvc-decl #x001 sys-enter-critical-section "EnterCriticalSection" :ret :u32 :args ())
+(defsvc-decl #x002 sys-exit-critical-section "ExitCriticalSection" :ret :void :args ())
+(defsvc-decl #x003 sys-change-thread-sub-function "ChangeThreadSubFunction"
+  :ret :u32 :args ((fn :u32) (tcb-ptr :addr)))
 (defsvc-decl #xA00 a-open "open" :ret :u32 :args ((a0 :u32) (a1 :u32)))
 (defsvc-decl #xA01 a-lseek "lseek" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32)))
 (defsvc-decl #xA02 a-read "read" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32)))

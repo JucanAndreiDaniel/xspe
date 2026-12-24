@@ -369,6 +369,8 @@ def collect(dirs):
                                      None, Sym(":IMPORT"))
     for table, names in ps1bodies:
         base = {":A": 0xA, ":B": 0xB, ":C": 0xC}[str(table)]
+        if (base, names[0]) not in ps1decls:
+            sys.exit(f"ipclist: defbios {table} {names[0]!r}: no declaration read (give src/os/ps1, which has svc.lisp)")
         hle_decl(":mips-o32", "/".join(dict.fromkeys(names)), ps1decls[(base, names[0])], None, Sym(":ADDRESS"))
     for dlls, name, p in xpending:
         # a form with no :ret takes the table's prototype (src/os/xbox/hle/hle.lisp)

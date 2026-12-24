@@ -10,7 +10,8 @@ once, so that a kit which runs on a PS1 can take the same declarations. No kit d
   with no `:ret` names a call that nothing answers yet.
 - `files.cmake`: the declarations alone.
 - `bios/` (package `SYS.PS1.BIOS`, the sub-area that the machine selects with `os/ps1/bios`): the HLE BIOS, described
-  below. A body takes its numbers and prototype from the declaration: `(defbios :a "memcpy" body...)`.
+  below. A body takes its numbers and prototype from the declaration: `(defbios :a "memcpy" body...)`, and
+  `(defps1-sc "EnterCriticalSection" body...)` for `SYS(n)`.
 
 A call that nothing answers returns 0, is counted, and is named at `--log 2`: `bios: no A(07) isatty ra ...`.
 

@@ -184,5 +184,11 @@ events waiting after 17 posted                               00000010
 after InitHeap: the words at its address as they were        00000000
 malloc(10h): the block past its header                       80060008
 its header: 14h, in use                                      00000015
+bios: no A(07) isatty ra 80001234
+A(07h) isatty, declared without a body                       00000000
+bios: no B(FF) ra 80001234
+B(FFh), not declared                                         00000000
+A(07h) at --log 0: nothing said                              00000000
+the calls counted                                            00000003
 0 wrong
 [exit 0]

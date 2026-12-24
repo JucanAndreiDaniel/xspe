@@ -3,8 +3,8 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/kernel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/decl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/kernel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libc.lisp
     ${XSPE_PS1_FONT_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/kanji.lisp

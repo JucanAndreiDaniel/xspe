@@ -6,13 +6,13 @@
 ;;;; B0h, C0h ([PSXSPX] "BIOS Function Summary"); each function is a
 ;;;; :via :address declaration keyed by (entry, number):
 ;;;;
-;;;;   (defbios :a #x2A "memcpy" :ret :u32 :args ((a0 :u32) (a1 :u32) (a2 :u32))
-;;;;     body)
+;;;;   (defbios :a "memcpy" body)
 ;;;;
-;;;; TABLE :a :b :c names the entry (*BIOS-ENTRIES*), the numbers are one or a
-;;;; list (functions that share a body; the body reads the number as N), the
-;;;; prototype is the shared grammar's in the ABI mips-o32, the arguments
-;;;; bound by HOOK-LAYOUT. A body returns to the caller itself (RET,
+;;;; TABLE :a :b :c names the entry (*BIOS-ENTRIES*), the names are one or a
+;;;; list (functions that share a body; the body reads the number as N). The
+;;;; numbers and the prototype are those of the declaration
+;;;; (src/os/ps1/svc.lisp) in the ABI mips-o32, the arguments bound by
+;;;; HOOK-LAYOUT. A body returns to the caller itself (RET,
 ;;;; RET-VOID; kernel.lisp) or ends otherwise (a jump, a guest call it
 ;;;; starts), and its outcome for the machine's loop is :go; one that waits
 ;;;; declares :outcomes (:blocked) and says (BLOCKED). :ended is the
@@ -60,12 +60,12 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun bios-decls (table names)
-    "the declarations of the functions NAMES (one, or a list) in TABLE's entry, os/ps1/svc.lisp"
-    (let ((base (ash (third (assoc table *bios-entries*)) 8)))
+    "the declarations of the functions NAMES (one, or a list) in TABLE's entry (:sys: SYSCALL's), os/ps1/svc.lisp"
+    (let ((base (if (eq table :sys) 0 (ash (third (assoc table *bios-entries*)) 8))))
       (loop for name in (if (listp names) names (list names))
             append (or (remove-if-not (lambda (d) (and (= (logandc2 (first d) #xFF) base) (string= (third d) name)))
                                       os.ps1:*svc-decls*)
-                       (error "defbios ~S ~S: not declared in os/ps1/svc.lisp" table name)))))
+                       (error "~S ~S: not declared in os/ps1/svc.lisp" table name)))))
 
   (defun bios-proto (plist)
     "a declaration's :ret, :args and :variadic, the argument names as this package's symbols"

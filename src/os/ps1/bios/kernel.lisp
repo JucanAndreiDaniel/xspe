@@ -548,7 +548,7 @@
         (return-from-exception)))
   0)
 
-(define-swi-hook-macro defps1-sc
+(define-swi-hook-macro %defps1-sc
   :abi :mips-o32
   :at #x00000080
   :selector :imm
@@ -562,16 +562,21 @@
   :stack-form (lambda (off) `(rd32 (+ (rd32 (+ tcb 8 (* 4 r-sp))) ,off)))
   :ret-form (lambda (place expr) (declare (ignore place)) `(wr32 (+ tcb 8 (* 4 r-v0)) ,expr)))
 
-(defps1-sc 0 "NoFunction" :ret :void :args () nil)
+(defmacro defps1-sc (name &rest body)
+  "the body of the system call NAME: its number and prototype are the declaration's (os/ps1/svc.lisp)"
+  (let ((d (first (bios-decls :sys name))))
+    `(%defps1-sc ,(first d) ,(third d) ,@(bios-proto (fourth d)) ,@body)))
 
-(defps1-sc 1 "EnterCriticalSection" :ret :u32 :args ()
+(defps1-sc "NoFunction" nil)
+
+(defps1-sc "EnterCriticalSection"
   (wr32 (+ tcb #x94) (logand sr (lognot #x404)))
   (if (= (logand sr #x404) #x404) 1 0))
 
-(defps1-sc 2 "ExitCriticalSection" :ret :void :args ()
+(defps1-sc "ExitCriticalSection"
   (wr32 (+ tcb #x94) (logior sr #x404)))
 
-(defps1-sc 3 "ChangeThreadSubFunction" :ret :u32 :args ((fn :u32) (tcb-ptr :addr))
+(defps1-sc "ChangeThreadSubFunction"
   (wr32 (logand (rd32 k-process) #x1FFFFF) tcb-ptr)
   1)
 
