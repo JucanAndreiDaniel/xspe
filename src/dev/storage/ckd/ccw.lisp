@@ -173,30 +173,48 @@
       (setf (uf avail u) size))
     +ok+))
 
-(defun op-seek (u code count)
-  "Seek (07h), Seek Cylinder (0Bh), Seek Head (1Bh): the BBCCHH in *CKD-BUF*"
-  (declare (type u32 u code count))
+(defun seek-argument (u count head-only)
+  "the BBCCHH in *CKD-BUF* sought, its cylinder the one the unit is on when HEAD-ONLY is 1 -> the status"
+  (declare (type u32 u count head-only))
   (block op
-    (when (in-domain u) (return-from op (reject u 2)))
-    (when (and (= (cu-of u) +cu-2107+) (= code #x1B) (not (flag u +f-seek+)) (not (flag u +f-recal+))
-               (not (flag u +f-rdipl+)))
-      (return-from op (reject u 2)))
-    (let ((sk (logand (uf fmask u) +fm-skctl+)))
-      (declare (type u32 sk))
-      (when (or (and (= code #x07) (/= sk 0))
-                (and (= code #x0B) (/= sk 0) (/= sk +fm-cylhd+))
-                (and (= code #x1B) (= sk +fm-inhsmt+)))
-        (return-from op (check1 u +s1-fp+))))
     (take count 6)
     (when (< count 6) (return-from op (reject u 3)))
     (let ((bin (logior (ash (get8 0) 8) (get8 1))) (cyl (logior (ash (get8 2) 8) (get8 3)))
           (head (logior (ash (get8 4) 8) (get8 5))))
       (declare (type u32 bin cyl head))
-      (when (= code #x1B) (setq cyl (uf cyl u)))
+      (when (= head-only 1) (setq cyl (uf cyl u)))
       (when (or (/= bin 0) (>= cyl (uf cyls u)) (>= head (uf heads u))) (return-from op (reject u 4)))
       (try (seek u cyl head)))
     (flag-set u +f-seek+)
     +ok+))
+
+(defun seek-control (u)
+  "the file mask's seek control"
+  (declare (type u32 u))
+  (logand (uf fmask u) +fm-skctl+))
+
+(defun op-seek (u count)
+  "Seek, 07h"
+  (declare (type u32 u count))
+  (cond ((in-domain u) (reject u 2))
+        ((/= (seek-control u) 0) (check1 u +s1-fp+))
+        (t (seek-argument u count 0))))
+
+(defun op-seek-cylinder (u count)
+  "Seek Cylinder, 0Bh"
+  (declare (type u32 u count))
+  (cond ((in-domain u) (reject u 2))
+        ((and (/= (seek-control u) 0) (/= (seek-control u) +fm-cylhd+)) (check1 u +s1-fp+))
+        (t (seek-argument u count 0))))
+
+(defun op-seek-head (u count)
+  "Seek Head, 1Bh: on a 2107 only after a seek, a recalibrate or a Read IPL"
+  (declare (type u32 u count))
+  (cond ((in-domain u) (reject u 2))
+        ((and (= (cu-of u) +cu-2107+) (not (flag u +f-seek+)) (not (flag u +f-recal+)) (not (flag u +f-rdipl+)))
+         (reject u 2))
+        ((= (seek-control u) +fm-inhsmt+) (check1 u +s1-fp+))
+        (t (seek-argument u count 1))))
 
 (defun op-recalibrate (u)
   "Recalibrate, 13h: cylinder 0 head 0; a 3390 has it no more"
@@ -234,17 +252,29 @@
     (flag-set u +f-setfm+)
     +ok+))
 
-(defun op-sector (u code count)
-  "Read Sector (22h: sector 0) and Set Sector (23h), on a disk with rotational position sensing"
-  (declare (type u32 u code count))
+(defun sector-absent (u)
+  "a disk without rotational position sensing, or in a domain: the status of the reject, else 0"
+  (declare (type u32 u))
+  (cond ((= (dv (uf row u) +dv-sectors+) 0) (reject u 1))
+        ((in-domain u) (reject u 2))
+        (t 0)))
+
+(defun op-read-sector (u count)
+  "Read Sector, 22h: sector 0"
+  (declare (type u32 u count))
   (block op
-    (when (= (dv (uf row u) +dv-sectors+) 0) (return-from op (reject u 1)))
-    (when (in-domain u) (return-from op (reject u 2)))
-    (if (= code #x22)
-        (progn (take count 1) (setf (uf avail u) 1) (put8 0 0))
-        (progn (try (chaining u))
-               (take count 1)
-               (when (< count 1) (return-from op (reject u 3)))))
+    (try (sector-absent u))
+    (take count 1) (setf (uf avail u) 1) (put8 0 0)
+    +ok+))
+
+(defun op-set-sector (u count)
+  "Set Sector, 23h"
+  (declare (type u32 u count))
+  (block op
+    (try (sector-absent u))
+    (try (chaining u))
+    (take count 1)
+    (when (< count 1) (return-from op (reject u 3)))
     +ok+))
 
 (defun compare (a from n)
@@ -262,9 +292,10 @@
   (declare (type u32 code rc))
   (if (or (and (logbitp 5 code) (= rc 0)) (and (logbitp 6 code) (= rc 1))) (logior +ok+ +st-sm+) +ok+))
 
-(defun op-search-key (u code count)
-  "Search Key Equal (29h), High (49h), Equal or High (69h), and their multitrack forms: the next record's key"
-  (declare (type u32 u code count))
+(defun op-search-key (u code count equal)
+  "Search Key Equal (29h), High (49h), Equal or High (69h), and their multitrack forms: the next record's key;
+   EQUAL 1 for Search Key Equal, which Write Data may follow"
+  (declare (type u32 u code count equal))
   (block op
     (try (chaining u))
     (when (in-domain u) (return-from op (reject u 2)))
@@ -275,13 +306,13 @@
       (when (= (uf kl u) 0) (return-from op +ok+))
       (let ((rc (compare *kpos* 0 n)))
         (declare (type u32 rc))
-        (if (and (= rc 0) (= n (uf kl u)) (= (logand code #x7F) #x29)) (flag-set u +f-kyeq+) (flag-clear u +f-kyeq+))
+        (if (and (= rc 0) (= n (uf kl u)) (= equal 1)) (flag-set u +f-kyeq+) (flag-clear u +f-kyeq+))
         (matched code rc)))))
 
-(defun op-search-id (u code count)
+(defun op-search-id (u code count equal)
   "Search ID Equal (31h), High (51h), Equal or High (71h), and their multitrack forms: the next count's CCHHR, R0's
-   too"
-  (declare (type u32 u code count))
+   too; EQUAL 1 for Search ID Equal"
+  (declare (type u32 u code count equal))
   (block op
     (try (chaining u))
     (when (in-domain u) (return-from op (reject u 2)))
@@ -296,7 +327,7 @@
               ((> c0 (get8 0)) (setq rc 1))
               ((< c0 (get8 0)) (setq rc 2))
               (t (setq rc (compare (+ at 1) 1 (- n 1))))))
-      (if (and (= rc 0) (= n 5) (= (logand code #x7F) #x31)) (flag-set u +f-ideq+) (flag-clear u +f-ideq+))
+      (if (and (= rc 0) (= n 5) (= equal 1)) (flag-set u +f-ideq+) (flag-clear u +f-ideq+))
       (matched code rc))))
 
 (defun op-search-ha (u code count)
@@ -313,23 +344,35 @@
       (if (and (= rc 0) (= n 4)) (flag-set u +f-haeq+) (flag-clear u +f-haeq+))
       (if (= rc 0) (logior +ok+ +st-sm+) +ok+))))
 
-(defun op-write-data (u code count)
-  "Write Data (05h) and Write Key and Data (0Dh): the record a Search ID Equal (or, for Write Data, a Search Key
-   Equal) found"
-  (declare (type u32 u code count))
+(defun write-barred (u)
+  "no write here: past the disk, a file mask that inhibits writes or a Read IPL's domain -> the reject, else 0"
+  (declare (type u32 u))
+  (if (or (= (logand (uf fmask u) +fm-wrctl+) +fm-inhwrt+) (in-domain u)) (reject u 2) 0))
+
+(defun op-write-data (u count)
+  "Write Data, 05h: the record a Search ID Equal or a Search Key Equal found"
+  (declare (type u32 u count))
   (block op
     (when (>= (uf cyl u) (uf cyls u)) (return-from op (reject u 2)))
-    (when (and (not (in-domain u)) (not (flag u +f-ideq+)) (or (= code #x0D) (not (flag u +f-kyeq+))))
-      (return-from op (reject u 2)))
-    (when (= (logand (uf fmask u) +fm-wrctl+) +fm-inhwrt+) (return-from op (reject u 2)))
-    (when (in-domain u) (return-from op (reject u 2)))   ; a Read IPL's domain reads only
+    (when (and (not (in-domain u)) (not (flag u +f-ideq+)) (not (flag u +f-kyeq+))) (return-from op (reject u 2)))
+    (try (write-barred u))
     (when (= (uf dl u) 0) (return-from op (logior +ok+ +st-ux+)))
-    (if (= code #x05)
-        (progn (take count (uf dl u)) (try (write-data u (min count (uf dl u)))))
-        (let ((n (+ (uf kl u) (uf dl u))))
-          (declare (type u32 n))
-          (take count n)
-          (try (write-kd u (min count n)))))
+    (take count (uf dl u))
+    (try (write-data u (min count (uf dl u))))
+    +ok+))
+
+(defun op-write-kd (u count)
+  "Write Key and Data, 0Dh: the record a Search ID Equal found"
+  (declare (type u32 u count))
+  (block op
+    (when (>= (uf cyl u) (uf cyls u)) (return-from op (reject u 2)))
+    (when (and (not (in-domain u)) (not (flag u +f-ideq+))) (return-from op (reject u 2)))
+    (try (write-barred u))
+    (when (= (uf dl u) 0) (return-from op (logior +ok+ +st-ux+)))
+    (let ((n (+ (uf kl u) (uf dl u))))
+      (declare (type u32 n))
+      (take count n)
+      (try (write-kd u (min count n))))
     +ok+))
 
 (defun op-erase (u count)
@@ -346,26 +389,36 @@
     (try (erase u count))
     +ok+))
 
-(defun op-write-ckd (u code count)
-  "Write R0 (15h), after a Search HA Equal or a Write HA, or Write Count Key and Data (1Dh), after a Search ID or Key
-   Equal, a Write R0 or another Write CKD"
-  (declare (type u32 u code count))
+(defun write-ckd-record (u count)
+  "the record of *CKD-BUF* written after the one the unit is at -> the status"
+  (declare (type u32 u count))
   (block op
-    (when (>= (uf cyl u) (uf cyls u)) (return-from op (reject u 2)))
-    (if (= code #x15)
-        (progn
-          (when (and (not (in-domain u)) (not (flag u +f-haeq+)) (not (flag u +f-wrha+))) (return-from op (reject u 2)))
-          (when (/= (logand (uf fmask u) +fm-wrctl+) +fm-allwrt+) (return-from op (reject u 2))))
-        (let ((w (logand (uf fmask u) +fm-wrctl+)))
-          (declare (type u32 w))
-          (when (and (not (in-domain u)) (not (flag u +f-ideq+)) (not (flag u +f-kyeq+)) (not (flag u +f-wckd+)))
-            (return-from op (reject u 2)))
-          (when (and (/= w +fm-allwrt+) (/= w 0)) (return-from op (reject u 2)))))
     (when (in-domain u) (return-from op (reject u 2)))
     (try (write-ckd u count))
     (take count (+ 8 (uf kl u) (uf dl u)))
     (if (in-domain u) (flag-clear u +f-wckd+) (flag-set u +f-wckd+))
     +ok+))
+
+(defun op-write-r0 (u count)
+  "Write R0, 15h: after a Search HA Equal or a Write HA"
+  (declare (type u32 u count))
+  (block op
+    (when (>= (uf cyl u) (uf cyls u)) (return-from op (reject u 2)))
+    (when (and (not (in-domain u)) (not (flag u +f-haeq+)) (not (flag u +f-wrha+))) (return-from op (reject u 2)))
+    (when (/= (logand (uf fmask u) +fm-wrctl+) +fm-allwrt+) (return-from op (reject u 2)))
+    (write-ckd-record u count)))
+
+(defun op-write-ckd (u count)
+  "Write Count Key and Data, 1Dh: after a Search ID or Key Equal, a Write R0 or another Write CKD"
+  (declare (type u32 u count))
+  (block op
+    (when (>= (uf cyl u) (uf cyls u)) (return-from op (reject u 2)))
+    (let ((w (logand (uf fmask u) +fm-wrctl+)))
+      (declare (type u32 w))
+      (when (and (not (in-domain u)) (not (flag u +f-ideq+)) (not (flag u +f-kyeq+)) (not (flag u +f-wckd+)))
+        (return-from op (reject u 2)))
+      (when (and (/= w +fm-allwrt+) (/= w 0)) (return-from op (reject u 2))))
+    (write-ckd-record u count)))
 
 (defun op-write-ha (u count)
   "Write Home Address, 19h: the home address of the track is not written (a 5-byte one, Hercules' track header,
@@ -392,16 +445,24 @@
     (dotimes (i 32) (sense-put u i 0)))
   +ok+)
 
-(defun op-reserve (u code count chained)
-  "Device Reserve (B4h), Unconditional Reserve (14h, where the device has it) and Device Release (94h): one drive
-   and one system here, so each is the Sense it also is"
-  (declare (type u32 u code count chained))
-  (cond ((and (= code #x14) (not (or (= (devt u) #x3375) (= (devt u) #x3380) (= (devt u) #x3390)))) (reject u 1))
-        ((and (/= code #x94) (or (in-domain u) (= chained 1))) (reject u 2))
-        ((and (= code #x94) (or (in-domain u) (flag u +f-xtdef+) (flag u +f-setfm+)
-                                (and (flag u +f-rdipl+) (= (devt u) #x3390))))
-         (reject u 2))
+(defun op-unconditional-reserve (u count chained)
+  "Unconditional Reserve, 14h, where the device has it: one drive and one system here, so it is the Sense it also is"
+  (declare (type u32 u count chained))
+  (cond ((not (or (= (devt u) #x3375) (= (devt u) #x3380) (= (devt u) #x3390))) (reject u 1))
+        ((or (in-domain u) (= chained 1)) (reject u 2))
         (t (sense-out u count))))
+
+(defun op-reserve (u count chained)
+  "Device Reserve, B4h: the Sense it also is"
+  (declare (type u32 u count chained))
+  (if (or (in-domain u) (= chained 1)) (reject u 2) (sense-out u count)))
+
+(defun op-release (u count)
+  "Device Release, 94h: the Sense it also is"
+  (declare (type u32 u count))
+  (if (or (in-domain u) (flag u +f-xtdef+) (flag u +f-setfm+) (and (flag u +f-rdipl+) (= (devt u) #x3390)))
+      (reject u 2)
+      (sense-out u count)))
 
 (defun op-sense-id (u count)
   "Sense ID, E4h"
@@ -445,51 +506,114 @@
                    " 5Bh, 87h, AFh, F7h, FAh) are not described: command reject")))
   (reject u 1))
 
-(defun op (u code count chained)
-  "the command CODE on unit U -> its unit status"
-  (declare (type u32 u code count chained))
-  (case code
-    (#x02 (op-read-ipl u count))
-    (#x03 (if (and (in-domain u) (/= (uf prev u) #x02)) (reject u 2) +ok+))
-    (#x04 (if (in-domain u) (reject u 2) (sense-out u count)))
-    ((#x05 #x0D) (op-write-data u code count))
-    ((#x06 #x86) (op-read-data u code count))
-    ((#x07 #x0B #x1B) (op-seek u code count))
-    ((#x0E #x8E) (op-read-kd u code count))
-    (#x11 (op-erase u count))
-    ((#x12 #x92) (op-read-count u code count))
-    (#x13 (op-recalibrate u))
-    ((#x14 #x94 #xB4) (op-reserve u code count chained))
-    ((#x15 #x1D) (op-write-ckd u code count))
-    ((#x16 #x96) (op-read-ckd u code count 1))
-    (#x17 (op-restore u))
-    (#x19 (op-write-ha u count))
-    ((#x1A #x9A) (op-read-ha u code count))
-    ((#x1E #x9E) (op-read-ckd u code count 0))
-    (#x1F (op-set-file-mask u count))
-    ((#x22 #x23) (op-sector u code count))
-    ((#x29 #xA9 #x49 #xC9 #x69 #xE9) (op-search-key u code count))
-    ((#x31 #xB1 #x51 #xD1 #x71 #xF1) (op-search-id u code count))
-    ((#x39 #xB9) (op-search-ha u code count))
-    (#x5E (op-read-multiple u count))
-    (#x64 (op-rdc u count))
-    (#xA4 (op-buffered-log u count chained))
-    (#xE4 (op-sense-id u count))
-    ((#x47 #x4B #x63 #xE7 #xDE #x9D #x85 #x8D #xA5 #xB5 #xA6 #xB6) (refuse u +rf-eckd+))
-    (#x01 (refuse u +rf-overflow+))
-    (#x0F (refuse u +rf-space+))
-    ((#x0A #xF3) (refuse u +rf-diag+))
-    ((#x27 #x34 #x3E #x44 #x4E #x54 #x5B #x87 #xAF #xF7 #xFA) (refuse u +rf-subsys+))
-    (t (reject u 1))))                                   ; not a command of a DASD
+(defcommands ckd-command
+  :width 8 :with ((u u32) (count u32) (chained u32)) :answers u32 :unknown ((reject u 1))
+  :doc "the commands of a CKD DASD -> the unit status")
 
-(defun xmark-kept-p (code)
-  "the index marker stays over command CODE: a search, a Read Count (12h) or a Read Sector"
-  (declare (type u32 code))
-  (cond ((= (logand code 15) 4) nil)                                  ; sense
-        ((= (logand code 3) 3) nil)                                   ; control
-        ((= (logand code 3) 1) (search-code-p code))                  ; write
-        ((= (logand code 3) 2) (or (= code #x12) (= (logand code #x7F) #x22))) ; read
-        (t t)))
+(definsn ckd-command read-ipl "00000010" (op-read-ipl u count))
+(definsn ckd-command no-operation "00000011" (:doc "03 NOP: in a domain only right after a Read IPL")
+  (if (and (in-domain u) (/= (uf prev u) #x02)) (reject u 2) +ok+))
+(definsn ckd-command sense "00000100" (if (in-domain u) (reject u 2) (sense-out u count)))
+(definsn ckd-command write-data "00000101" (op-write-data u count))
+(definsn ckd-command write-kd "00001101" (op-write-kd u count))
+(definsn ckd-command read-data "- 0000110" (op-read-data u insn count))
+(definsn ckd-command seek "00000111" (op-seek u count))
+(definsn ckd-command seek-cylinder "00001011" (op-seek-cylinder u count))
+(definsn ckd-command seek-head "00011011" (op-seek-head u count))
+(definsn ckd-command read-kd "- 0001110" (op-read-kd u insn count))
+(definsn ckd-command erase "00010001" (op-erase u count))
+(definsn ckd-command read-count "- 0010010" (op-read-count u insn count))
+(definsn ckd-command recalibrate "00010011" (op-recalibrate u))
+(definsn ckd-command unconditional-reserve "00010100" (op-unconditional-reserve u count chained))
+(definsn ckd-command release "10010100" (op-release u count))
+(definsn ckd-command reserve "10110100" (op-reserve u count chained))
+(definsn ckd-command write-r0 "00010101" (op-write-r0 u count))
+(definsn ckd-command write-ckd "00011101" (op-write-ckd u count))
+(definsn ckd-command read-r0 "- 0010110" (op-read-ckd u insn count 1))
+(definsn ckd-command restore "00010111" (op-restore u))
+(definsn ckd-command write-ha "00011001" (op-write-ha u count))
+(definsn ckd-command read-ha "- 0011010" (op-read-ha u insn count))
+(definsn ckd-command read-ckd "- 0011110" (op-read-ckd u insn count 0))
+(definsn ckd-command set-file-mask "00011111" (op-set-file-mask u count))
+(definsn ckd-command read-sector "00100010" (op-read-sector u count))
+(definsn ckd-command set-sector "00100011" (op-set-sector u count))
+(definsn ckd-command search-key-equal "- 0101001" (op-search-key u insn count 1))
+(definsn ckd-command search-key-high "- 1001001" (op-search-key u insn count 0))
+(definsn ckd-command search-key-equal-high "- 1101001" (op-search-key u insn count 0))
+(definsn ckd-command search-id-equal "- 0110001" (op-search-id u insn count 1))
+(definsn ckd-command search-id-high "- 1010001" (op-search-id u insn count 0))
+(definsn ckd-command search-id-equal-high "- 1110001" (op-search-id u insn count 0))
+(definsn ckd-command search-ha "- 0111001" (op-search-ha u insn count))
+(definsn ckd-command read-multiple "01011110" (op-read-multiple u count))
+(definsn ckd-command read-characteristics "01100100" (op-rdc u count))
+(definsn ckd-command read-buffered-log "10100100" (op-buffered-log u count chained))
+(definsn ckd-command sense-id "11100100" (op-sense-id u count))
+;; refused by name (the head)
+(definsn ckd-command eckd-85 "10000101" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-8d "10001101" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-47 "01000111" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-4b "01001011" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-63 "01100011" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-e7 "11100111" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-de "11011110" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-9d "10011101" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-a5 "10100101" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-b5 "10110101" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-a6 "10100110" (refuse u +rf-eckd+))
+(definsn ckd-command eckd-b6 "10110110" (refuse u +rf-eckd+))
+(definsn ckd-command overflow "00000001" (refuse u +rf-overflow+))
+(definsn ckd-command space-count "00001111" (refuse u +rf-space+))
+(definsn ckd-command diagnostic-0a "00001010" (refuse u +rf-diag+))
+(definsn ckd-command diagnostic-f3 "11110011" (refuse u +rf-diag+))
+(definsn ckd-command subsystem-27 "00100111" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-34 "00110100" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-3e "00111110" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-44 "01000100" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-4e "01001110" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-54 "01010100" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-5b "01011011" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-87 "10000111" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-af "10101111" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-f7 "11110111" (refuse u +rf-subsys+))
+(definsn ckd-command subsystem-fa "11111010" (refuse u +rf-subsys+))
+(define-commands ckd-command :run ckd-run)
+
+(defconstant +keep-xmark+ 1)
+(defconstant +keep-haeq+ 2)
+(defconstant +keep-ideq+ 4)
+(defconstant +keep-kyeq+ 8)
+(defconstant +keep-wckd+ 16)
+(defconstant +immediate+ 32)          ; no keep: channel end at initiation
+
+;;; which of the chain's marks stay over a command: the index marker (over a search, a Read Count, a Read Sector and
+;;; a code of no read, write, control or sense) and what a write needs from before (Hercules keeps them by the code,
+;;; the multitrack bit aside, so over some codes that are no command too)
+(defcommands ckd-keeps
+  :width 8 :answers u32 :unknown (0)
+  :doc "the marks of the channel program that stay over a command, and +immediate+")
+
+(definsn ckd-keeps no-operation "00000011" +immediate+)
+
+(definsn ckd-keeps search-ha "- 0111001" +keep-haeq+)
+(definsn ckd-keeps write-ha "- 0011001" +keep-haeq+)
+(definsn ckd-keeps search-id-equal "- 0110001" (logior +keep-xmark+ +keep-ideq+))
+(definsn ckd-keeps search-id-high "- 1010001" +keep-xmark+)
+(definsn ckd-keeps search-id-equal-high "- 1110001" +keep-xmark+)
+(definsn ckd-keeps search-key-equal "- 0101001" (logior +keep-xmark+ +keep-kyeq+))
+(definsn ckd-keeps search-key-high "- 1001001" +keep-xmark+)
+(definsn ckd-keeps search-key-equal-high "- 1101001" +keep-xmark+)
+(definsn ckd-keeps read-kd "- 0001110" +keep-ideq+)
+(definsn ckd-keeps write-kd "- 0001101" +keep-ideq+)
+(definsn ckd-keeps read-data "- 0000110" (logior +keep-ideq+ +keep-kyeq+))
+(definsn ckd-keeps write-data "- 0000101" (logior +keep-ideq+ +keep-kyeq+))
+(definsn ckd-keeps write-r0 "00010101" +keep-wckd+)
+(definsn ckd-keeps write-ckd "00011101" +keep-wckd+)
+(definsn ckd-keeps read-count "00010010" +keep-xmark+)
+(definsn ckd-keeps read-sector "- 0100010" +keep-xmark+)
+(definsn ckd-keeps test-io "---- 0000" +keep-xmark+)
+(definsn ckd-keeps tic "---- 1000" +keep-xmark+)
+(definsn ckd-keeps read-backward "---- 1100" +keep-xmark+)
+(define-commands ckd-keeps :run ckd-keeps-of)
 
 (defun ckd-ccw (u code count chained)
   "the channel command CODE of COUNT bytes on unit U, CHAINED 1 when command-chained from the previous command of its
@@ -505,27 +629,27 @@
           (progn (build-sense u +s0-ir+ 0 0 0 0)             ; no image: intervention required, at the start
                  (logior +check+ (ash (min count #xFFFF) 8) #x2000000))
           +check+)
-      (let ((st 0) (c (logand code #xFF)) (n (min count #xFFFF)))
+      (let ((st 0) (c (wrap 8 code)) (n (min count #xFFFF)))
         (declare (type u32 st c n))
         (setf (uf avail u) 0)
         (when (= chained 0) (chain-reset u))
-        (unless (xmark-kept-p c) (flag-clear u +f-xmark+))
-        (setq st (op u c n chained))
-        ;; the flags a write needs hold only over the commands that keep them
-        (unless (or (= (logand c #x7F) #x39) (= (logand c #x7F) #x19)) (flag-clear u +f-haeq+))
-        (let ((c7 (logand c #x7F)))
-          (declare (type u32 c7))
-          (unless (or (= c7 #x31) (= c7 #x0E) (= c7 #x0D) (= c7 #x06) (= c7 #x05)) (flag-clear u +f-ideq+))
-          (unless (or (= c7 #x29) (= c7 #x06) (= c7 #x05)) (flag-clear u +f-kyeq+)))
-        (unless (or (= c #x15) (= c #x1D)) (flag-clear u +f-wckd+))
-        (when (in-domain u) (setf (uf lcount u) (- (uf lcount u) 1)))
-        (setf (uf prev u) c)
-        (flush u)
-        ;; a unit check before the command gave or took data: nothing moved, the whole count is left. A command
-        ;; reject (sense byte 0 bit 80h) is one at the command's start: it leaves the count too ([S370POP] 13-77,
-        ;; "Termination on command chaining by ... unit check: the original count"), and the channel takes it as it
-        ;; takes an immediate command (13-29, 6; 13-70: no incorrect length)
-        (let* ((check (/= (logand st 2) 0)) (rejected (and check (/= (logand (sense-get u 0) #x80) 0))))
-          (when (and check (or rejected (= *took* 0))) (setq *res* n))
-          (logior st (ash (min *res* #xFFFF) 8)
-                  (if (or rejected (and (= c #x03) (not check))) #x2000000 0))))))
+        (let ((keep (ckd-keeps-of c)))
+          (declare (type u32 keep))
+          (when (= (logand keep +keep-xmark+) 0) (flag-clear u +f-xmark+))
+          (setq st (ckd-run u n chained c))
+          ;; the flags a write needs hold only over the commands that keep them
+          (when (= (logand keep +keep-haeq+) 0) (flag-clear u +f-haeq+))
+          (when (= (logand keep +keep-ideq+) 0) (flag-clear u +f-ideq+))
+          (when (= (logand keep +keep-kyeq+) 0) (flag-clear u +f-kyeq+))
+          (when (= (logand keep +keep-wckd+) 0) (flag-clear u +f-wckd+))
+          (when (in-domain u) (setf (uf lcount u) (- (uf lcount u) 1)))
+          (setf (uf prev u) c)
+          (flush u)
+          ;; a unit check before the command gave or took data: nothing moved, the whole count is left. A command
+          ;; reject (sense byte 0 bit 80h) is one at the command's start: it leaves the count too ([S370POP] 13-77,
+          ;; "Termination on command chaining by ... unit check: the original count"), and the channel takes it as it
+          ;; takes an immediate command (13-29, 6; 13-70: no incorrect length)
+          (let* ((check (/= (logand st 2) 0)) (rejected (and check (/= (logand (sense-get u 0) #x80) 0))))
+            (when (and check (or rejected (= *took* 0))) (setq *res* n))
+            (logior st (ash (min *res* #xFFFF) 8)
+                    (if (or rejected (and (/= (logand keep +immediate+) 0) (not check))) #x2000000 0)))))))

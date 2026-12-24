@@ -6,6 +6,7 @@
 # it). The S/370 machine's channel (src/sys/s390) calls it.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/tab.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ckd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ccw.lisp)
