@@ -231,15 +231,7 @@
 ;;;; MX29L1100), told apart by use: the chip is SRAM until the game writes
 ;;;; its first FlashRAM command to +10000h, FlashRAM from then on. Both keep
 ;;;; their bytes in the same 128 KiB, so a save file is the same either
-;;;; way. The commands (the top byte of a 32-bit write to +10000h):
-;;;;
-;;;;   4Bh  select page (low 16 bits; 128 bytes) for an erase
-;;;;   78h  arm the erase of that page        3Ch  arm a chip erase
-;;;;   D2h  run the armed erase               B4h  write mode: the next PI
-;;;;   A5h  program the page buffer into the       DMA fills the page buffer
-;;;;        page of the low 16 bits (flash only clears bits)
-;;;;   E1h  status mode: reads return the status register
-;;;;   F0h  read mode: PI DMA reads the array
+;;;; way. The commands, 32-bit writes to +10000h, are FLASH-CHIP's below.
 ;;;;
 ;;;; In read mode the PI's address is a halfword offset (a DMA reads from
 ;;;; twice it). The status register's high word reports the last operation
@@ -288,32 +280,45 @@
       (ash *flash-status* -32)
       0))
 
+(defun flash-page-at (page)
+  (declare (type u32 page))
+  (mod (* page 128) +flash-size+))
+
+(defcommands flash-chip :width 32 :unknown ((say 2 "flash: unknown command " (hex insn 8))))
+(definsn flash-chip select "01001011 -------- page:16" (:doc "the page of 128 bytes for an erase")
+  (setq *flash-erase-at* (flash-page-at page)))
+(definsn flash-chip arm-page "01111000 ------------------------" (:doc "the erase of that page is armed")
+  (setq *flash-mode* fl-erase)
+  (flash-status-low 8))
+(definsn flash-chip arm-chip "00111100 ------------------------" (:doc "the whole chip's erase is armed")
+  (setq *flash-mode* fl-erase *flash-erase-at* #xFFFFFFFF)
+  (flash-status-low 8))
+(definsn flash-chip erase "11010010 ------------------------" (:doc "the armed erase runs")
+  (when (= *flash-mode* fl-erase)
+    (if (= *flash-erase-at* #xFFFFFFFF)
+        (dotimes (i (ash +flash-size+ -3)) (mem-write 64 (+ +save-base+ (* 8 i)) #xFFFFFFFFFFFFFFFF))
+        (dotimes (i 16) (mem-write 64 (+ +save-base+ *flash-erase-at* (* 8 i)) #xFFFFFFFFFFFFFFFF)))
+    (setq *flash-dirty* 1))
+  (setq *flash-mode* fl-read))
+(definsn flash-chip fill "10110100 ------------------------" (:doc "write mode: the next PI DMA fills the page buffer")
+  (setq *flash-mode* fl-write))
+(definsn flash-chip program "10100101 -------- page:16" (:doc "the page buffer into the page; flash only clears bits")
+  (let ((at (+ +save-base+ (flash-page-at page))))
+    (dotimes (i 128)
+      (mem-write 8 (+ at i) (logand (mem-read 8 (+ at i)) (mem-read 8 (+ +flash-page+ i))))))
+  (setq *flash-dirty* 1)
+  (flash-status-low 4))
+(definsn flash-chip status "11100001 ------------------------" (:doc "status mode: reads return the status register")
+  (setq *flash-mode* fl-status))
+(definsn flash-chip read "11110000 ------------------------" (:doc "read mode: PI DMA reads the array")
+  (setq *flash-mode* fl-read))
+(define-commands flash-chip :run flash-command)
+
 (defun flash-write32 (off v)
   (declare (type u32 off v))
   (when (>= off #x10000)                ; writes to the array's window are ignored
     (setq *flash-is* 1)                 ; only FlashRAM has a command register
-    (let ((page (logand v #xFFFF)))
-      (case (ash v -24)
-        (#x4B (setq *flash-erase-at* (mod (* page 128) +flash-size+)))
-        (#x78 (setq *flash-mode* fl-erase) (flash-status-low 8))
-        (#x3C (setq *flash-mode* fl-erase *flash-erase-at* #xFFFFFFFF) (flash-status-low 8))
-        (#xD2
-         (when (= *flash-mode* fl-erase)
-           (if (= *flash-erase-at* #xFFFFFFFF)
-               (dotimes (i (ash +flash-size+ -3)) (mem-write 64 (+ +save-base+ (* 8 i)) #xFFFFFFFFFFFFFFFF))
-               (dotimes (i 16) (mem-write 64 (+ +save-base+ *flash-erase-at* (* 8 i)) #xFFFFFFFFFFFFFFFF)))
-           (setq *flash-dirty* 1))
-         (setq *flash-mode* fl-read))
-        (#xB4 (setq *flash-mode* fl-write))
-        (#xA5
-         (let ((at (+ +save-base+ (mod (* page 128) +flash-size+))))
-           (dotimes (i 128)
-             (mem-write 8 (+ at i) (logand (mem-read 8 (+ at i)) (mem-read 8 (+ +flash-page+ i))))))
-         (setq *flash-dirty* 1)
-         (flash-status-low 4))
-        (#xE1 (setq *flash-mode* fl-status))
-        (#xF0 (setq *flash-mode* fl-read))
-        (t (say 2 "flash: unknown command " (hex v 8))))))
+    (flash-command v))
   nil)
 
 (defun flash-dma-read (off dst n)
