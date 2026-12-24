@@ -5,6 +5,7 @@
 # dev/dev and dev/bus/pci before it, and a virtio device's package after it.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/types.lisp
     ${CMAKE_CURRENT_LIST_DIR}/virtio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ring.lisp
