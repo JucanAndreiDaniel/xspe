@@ -7,7 +7,7 @@
 (declaim (type (simple-array u32 (32)) *ga-hw-rgb*)
          (type (simple-array u8 (17)) *ga-ink*)
          (type (simple-array u32 (128000)) *cpc-fb*)
-         (type u8 *ga-pen* *ga-rmr* *ga-mmr* *ga-irq-cnt* *ga-irq-req* *ga-prev-vsync*))
+         (type u8 *ga-pen* *ga-irq-cnt* *ga-irq-req* *ga-prev-vsync*))
 
 ;; Authentic Amstrad CPC 32-entry hardware colour lookup (#x00RRGGBB, 27 unique colours)
 (defparameter *ga-hw-rgb*
@@ -22,8 +22,6 @@
 (defparameter *cpc-fb* (make-array 128000 :element-type 'u32 :initial-element 0))
 
 (defparameter *ga-pen* 0)
-(defparameter *ga-rmr* #x01)            ; Mode 1 (320x200 4-colour), ROMs enabled
-(defparameter *ga-mmr* 0)               ; RAM banking config 0 (linear 64 KiB)
 (defparameter *ga-irq-cnt* 0)
 (defparameter *ga-irq-req* 0)
 (defparameter *ga-prev-vsync* 0)
@@ -41,17 +39,20 @@
         *ga-irq-cnt* 0 *ga-irq-req* 0 *ga-prev-vsync* 0)
   nil)
 
+;; bits 7..6 of the byte written to 7Fxx say which of the four it is for (GA-WRITE)
+(defdevice ga-reg :size 4 :width 8)
+(defdevreg ga-reg pen  0 :access :wo :keep 0 :write ((setq *ga-pen* (if (logbitp 4 v) 16 (logand v #x0F)))))
+(defdevreg ga-reg ink  1 :access :wo :keep #x1F :place (aref *ga-ink* *ga-pen*))
+;; reset: mode 1 (320x200, 4 colours), ROMs enabled
+(defdevreg ga-reg rmr  2 :access :wo :var *ga-rmr* :reset #x01 :keep #x0F
+  :write ((when (logbitp 4 v) (setq *ga-irq-cnt* 0))))
+(defdevreg ga-reg mmr  3 :access :wo :var *ga-mmr* :keep #x3F) ; RAM banking: 0 is the linear 64 KiB
+(define-device-access ga-reg)
+
 (defun ga-write (v)
   "write byte V to Gate Array (I/O 7Fxx): bits 7..6 select Pen/Ink/Mode-ROM/RAM-bank"
   (declare (type u8 v))
-  (case (ash v -6)
-    (0 (setq *ga-pen* (if (logbitp 4 v) 16 (logand v #x0F))))
-    (1 (setf (aref *ga-ink* *ga-pen*) (logand v #x1F)))
-    (2 (setq *ga-rmr* (logand v #x0F))
-       (when (logbitp 4 v)
-         (setq *ga-irq-cnt* 0)))
-    (t (setq *ga-mmr* (logand v #x3F))))
-  nil)
+  (ga-reg-write (ash v -6) v))
 
 (defun ga-tick-line ()
   "advance Gate Array 52-line HSync interrupt divider by one scanline"

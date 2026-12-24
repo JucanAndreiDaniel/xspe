@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Amstrad CPC 128 KiB RAM/ROM banking, PPI/PSG bridge, and Z80 I/O decode.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 I/O decode (high-byte address lines):
 ;;;;   A15=0, A14=1 (7Fxx): Gate Array write
@@ -45,39 +44,22 @@
       (setf (aref *cpc-keys* 9) j)))
   nil)
 
-(defun cpc-ram-phys (addr)
-  "map 16-bit Z80 address ADDR into 128 KiB RAM according to Gate Array *GA-MMR* bits 2..0"
-  (declare (type u16 addr))
-  (let ((bank (ash addr -14))
-        (off (logand addr #x3FFF))
-        (cfg (logand *ga-mmr* 7)))
-    (declare (type u8 bank cfg) (type u32 off))
-    (let ((pbank
-            (case cfg
-              (0 bank)
-              (1 (if (= bank 3) 7 bank))
-              (2 (+ 4 bank))
-              (3 (case bank (1 3) (3 7) (t bank)))
-              (4 (if (= bank 1) 4 bank))
-              (5 (if (= bank 1) 5 bank))
-              (6 (if (= bank 1) 6 bank))
-              (t (if (= bank 1) 7 bank)))))
-      (declare (type u8 pbank))
-      (+ (ash pbank 14) off))))
+;;; ---- the Gate Array's RAM banking --------------------------------------------------------------
 
-(defun cpc-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((and (< addr #x4000) (not (logbitp 2 *ga-rmr*)) (> *lrom-size* 0))
-     (mem-read 8 (+ +lrom+ (mod addr *lrom-size*))))
-    ((and (>= addr #xC000) (not (logbitp 3 *ga-rmr*)) (= *cpc-urom-sel* 0) (> *urom-size* 0))
-     (mem-read 8 (+ +urom+ (mod (- addr #xC000) *urom-size*))))
-    (t (mem-read 8 (+ +ram+ (cpc-ram-phys addr))))))
-
-(defun cpc-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (mem-write 8 (+ +ram+ (cpc-ram-phys addr)) v)
-  nil)
+(defun cpc-ram-page (bank)
+  "the 16 KiB page of the 128 KiB RAM that the CPU's window BANK (0..3) shows, under *GA-MMR* bits 2..0"
+  (declare (type u8 bank))
+  (let ((cfg (logand *ga-mmr* 7)))
+    (declare (type u8 cfg))
+    (case cfg
+      (0 bank)
+      (1 (if (= bank 3) 7 bank))
+      (2 (+ 4 bank))
+      (3 (case bank (1 3) (3 7) (t bank)))
+      (4 (if (= bank 1) 4 bank))
+      (5 (if (= bank 1) 5 bank))
+      (6 (if (= bank 1) 6 bank))
+      (t (if (= bank 1) 7 bank)))))
 
 (defun cpc-psg-bus-update ()
   "service AY-3-8912 bus control driven by PPI Port C bits 7..6 (BDIR, BC1)"
@@ -97,70 +79,55 @@
   (setf (z80-irq *cpu*) *ga-irq-req*)
   nil)
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
+;;; ---- the memory map: CPC-READ8, -WRITE8, the Z80's bus, the recompiler's view ------------------
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (cpc-read8 (logand a #xFFFF)))
+;; a ROM lies over the RAM for reads only: a write goes to the RAM under it
+(defbusmap cpc (:bits 16 :sizes (8) :open #xFF :peek ((8 isa.z80::z80-rec-peek8)) :rom-p isa.z80::z80-rec-code-p
+                :for ((isa.z80::z80-bus)))
+  (lower #x0000 #x4000 :rom +lrom+ :wraps *lrom-size* :when (and (not (logbitp 2 *ga-rmr*)) (> *lrom-size* 0)))
+  (upper #xC000 #x4000 :rom +urom+ :wraps *urom-size*
+         :when (and (not (logbitp 3 *ga-rmr*)) (= *cpc-urom-sel* 0) (> *urom-size* 0)))
+  (ram0  #x0000 #x4000 :ram +ram+ :from (* (cpc-ram-page 0) #x4000))
+  (ram1  #x4000 #x4000 :ram +ram+ :from (* (cpc-ram-page 1) #x4000))
+  (ram2  #x8000 #x4000 :ram +ram+ :from (* (cpc-ram-page 2) #x4000))
+  (ram3  #xC000 #x4000 :ram +ram+ :from (* (cpc-ram-page 3) #x4000)))
 
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (cpc-write8 (logand a #xFFFF) v)
+;;; ---- the Z80's ports, decoded by the high address lines ----------------------------------------
+
+(defun cpc-ga-write (v)
+  (declare (type u8 v))
+  (ga-write v)
+  (when (logbitp 7 v) (isa.z80::z80-rec-invalidate))
   nil)
 
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((hi (logand (ash port -8) #xFF)))
-    (declare (type u8 hi))
-    (cond
-      ;; MC6845 CRTC read (A14=0, A9..A8 = 10/11 -> BExx/BFxx)
-      ((and (not (logbitp 6 hi)) (logbitp 1 hi))
-       (crtc-read-data))
-      ;; Intel 8255A PPI read (A11=0 -> F4xx..F7xx)
-      ((not (logbitp 3 hi))
-       (let ((p (logand hi 3)))
-         (declare (type u8 p))
-         (when (= p 1)
-           (ppi-set-in 1 (logior #xFE (crtc-vsync-p))))
-         (when (= p 0)
-           (cpc-psg-bus-update))
-         (ppi-read p)))
-      (t #xFF))))
+(defun cpc-urom-select (v)
+  (declare (type u8 v))
+  (setq *cpc-urom-sel* v)
+  (isa.z80::z80-rec-invalidate)
+  nil)
 
-(defun isa.z80::z80-io-write8 (port v)
+(defun cpc-ppi-a-read ()
+  (cpc-psg-bus-update)
+  (ppi-read 0))
+
+(defun cpc-ppi-b-read ()
+  (ppi-set-in 1 (logior #xFE (crtc-vsync-p)))
+  (ppi-read 1))
+
+(defun cpc-ppi-write (port v)
+  "a write of the PPI's port A, C or control: the sound chip's bus is served after it"
   (declare (type u32 port) (type u8 v))
-  (let ((hi (logand (ash port -8) #xFF)))
-    (declare (type u8 hi))
-    ;; Gate Array (A15=0, A14=1 -> 7Fxx)
-    (when (and (not (logbitp 7 hi)) (logbitp 6 hi))
-      (ga-write v)
-      (when (logbitp 7 v) (isa.z80::z80-rec-invalidate)))
-    ;; MC6845 CRTC write (A14=0 -> BCxx addr, BDxx data)
-    (when (not (logbitp 6 hi))
-      (let ((sel (logand hi 3)))
-        (declare (type u8 sel))
-        (cond ((= sel 0) (crtc-write-addr v))
-              ((= sel 1) (crtc-write-data v)))))
-    ;; Upper ROM select (A13=0 -> DFxx)
-    (when (not (logbitp 5 hi))
-      (setq *cpc-urom-sel* v)
-      (isa.z80::z80-rec-invalidate))
-    ;; Intel 8255A PPI write (A11=0 -> F4xx..F7xx)
-    (when (not (logbitp 3 hi))
-      (let ((p (logand hi 3)))
-        (declare (type u8 p))
-        (ppi-write p v)
-        (when (or (= p 0) (= p 2) (= p 3))
-          (cpc-psg-bus-update)))))
-  nil)
+  (ppi-write port v)
+  (cpc-psg-bus-update))
 
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #xFFFF)))
-    (declare (type u16 a))
-    (or (and (< a #x4000) (not (logbitp 2 *ga-rmr*)) (> *lrom-size* 0))
-        (and (>= a #xC000) (not (logbitp 3 *ga-rmr*)) (= *cpc-urom-sel* 0) (> *urom-size* 0)))))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (cpc-read8 (logand addr #xFFFF)))
+;; one port can select several chips: a write reaches each (:also), a read the first
+(defbusmap isa.z80::z80-io (:bits 16 :sizes (8) :open #xFF)
+  (gate-array (:decode #xC000 #x4000) :write (cpc-ga-write v) :also t)
+  (crtc-addr  (:decode #x4300 #x0000) :write (crtc-write-addr v) :also t)
+  (crtc-data  (:decode #x4300 #x0100) :write (crtc-write-data v) :also t)
+  (crtc-read  (:decode #x4200 #x0200) :read (crtc-read-data))
+  (upper-rom  (:decode #x2000 #x0000) :write (cpc-urom-select v) :also t)
+  (ppi-b      (:decode #x0B00 #x0100) :read (cpc-ppi-b-read) :write (ppi-write 1 v))
+  (ppi-a      (:decode #x0B00 #x0000) :read (cpc-ppi-a-read) :write (cpc-ppi-write 0 v))
+  (ppi-c-ctl  (:decode #x0800 #x0000) :read (ppi-read (logand (ash a -8) 3))
+              :write (cpc-ppi-write (logand (ash a -8) 3) v)))
