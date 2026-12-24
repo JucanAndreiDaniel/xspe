@@ -659,8 +659,9 @@ instructions do changes. `tools/ci/body-sweep.py` shows it in `ctil`'s evaluator
 tools/ci/body-sweep.py mips --machine ps1 --ctil build/tools/ctil/ctil      # against origin/main
 ```
 
-It finds the instructions whose code differs, their own or that of a function they reach, and runs both revisions on the
-same states: every slot afterwards and each access to guest memory are compared. It also reads every comparison in that
+It finds the instructions whose code differs, their own, that of a function they reach, or a constant or a table that one
+of them reads, and runs both revisions on the same states: every slot afterwards, each access to guest memory and what the
+instruction's function returns are compared (a step may read that as cycles; `--no-value` says that none does). It also reads every comparison in that
 code and looks for states on its edge (`a - b` = -1, 0 and 1, each key of a `CASE`), since a limit that is off by one shows
 nowhere else. An edge that no state meets is no pass, and so is a variable that some function sets. What a reader then has
 to take as given is an option, repeated in the output (`--never`, `--fixed`, `--stored`), and `--with` names a state.

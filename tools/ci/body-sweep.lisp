@@ -340,16 +340,18 @@
     (dolist (s *slots* h) (unless (member s *varied*) (let ((a (get-slot *cpu* s))) (dotimes (i (length a)) (setq h (mix h (aref a i)))))))))
 
 (defparameter *insn* nil "(name function fields match)")
+(defparameter *value* t "compare what the instruction's function returns? (--no-value: no)")
+(defun value-of (v) (cond ((integerp v) v) ((null v) 'nothing) (t 'something)))
 (defun run-case (word seed changes)
   (set-state seed changes)
   (setq *events* 1 *run* (list word seed changes))
-  (funcall (second *insn*) *cpu* word))
+  (let ((v (funcall (second *insn*) *cpu* word))) (when *value* (event 'value (value-of v)))))
 
 (defun show-case (word seed changes)
   (set-state seed changes)
   (let ((before (mapcar (lambda (a g) (if a (copy-seq a) (funcall g *cpu*))) *arrays* *getters*)) (*show* t))
     (setq *events* 1)
-    (funcall (second *insn*) *cpu* word)
+    (let ((v (value-of (funcall (second *insn*) *cpu* word)))) (when *value* (format t "  value ~A~%" v)))
     (loop for s in *varied* for b in before for a in *arrays* for g in *getters*
           do (if a
                  (dotimes (i (length a)) (unless (= (aref a i) (aref b i)) (format t "  ~A ~D: ~X -> ~X~%" (first s) i (aref b i) (aref a i))))
@@ -541,10 +543,20 @@
   "X with its uninterned symbols (GENSYM) by one name"
   (cond ((symbolp x) (if (or (null x) (symbol-package x)) x :g)) ((atom x) x) (t (cons (plain (car x)) (plain (cdr x))))))
 
+(defun held-by (x held)
+  "a number of what the constants and variables in the code X hold: another number in a DEFCONSTANT or a table changes no
+   letter of the functions that read it. HELD: the numbers found so far"
+  (cond ((consp x) (logand (+ (held-by (car x) held) (held-by (cdr x) held)) +64+))
+        ((not (and (symbolp x) (ours-p x) (boundp x))) 0)
+        ((gethash x held))
+        (t (setf (gethash x held)
+                 (let ((text (let ((*print-pretty* nil)) (format nil "~S" (list x (symbol-value x))))))
+                   (if (search "#<" text) 0 (text-hash text))))))) ; an object's print is no two times the same
+
 (defun list-code (isa)
   "a line for each instruction of ISA: its name, its function's own, and a number of all the code that it reaches"
   (scope isa)
-  (let ((own (make-hash-table :test 'eq)))
+  (let ((own (make-hash-table :test 'eq)) (held (make-hash-table :test 'eq)))
     (dolist (i (isa-insn-list isa))
       (let ((f (function-of isa (insn-name i))))
         (reach f)
@@ -552,7 +564,8 @@
                 (reduce (lambda (a b) (logand (+ a b) +64+))
                         (mapcar (lambda (g)
                                   (or (gethash g own)
-                                      (setf (gethash g own) (text-hash (plain (list g (if (consp (gethash g *seen*)) (cdr (gethash g *seen*)))))))))
+                                      (let ((body (if (consp (gethash g *seen*)) (cdr (gethash g *seen*)))))
+                                        (setf (gethash g own) (logand (+ (text-hash (plain (list g body))) (held-by body held)) +64+)))))
                                 (closure-of f))))))))
 
 (defun prepare (isa names &optional numbers slots)

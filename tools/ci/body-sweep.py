@@ -3,9 +3,10 @@
 """body-sweep.py ISA - do an ISA's instructions still do what they did?
 
 For somebody who turns a DEFUN behind instructions into a DEFSEMANTICS (src/core/isa.lisp) or moves its body into the
-DEFINSN. Each instruction whose code changed since --base (default origin/main), its own or that of a function that it
-reaches, runs with both revisions on the same states, and all that it may change is compared: every slot of the state,
-and its accesses to guest memory in their order (not the value of the instruction's own function, which nobody reads). No kit, no C, no configured build: ctil's evaluator.
+DEFINSN. Each instruction whose code changed since --base (default origin/main), its own, that of a function that it
+reaches, or a constant or a table that they read, runs with both revisions on the same states, and all that it may change
+is compared: every slot of the state, its accesses to guest memory in their order, and what its function returns, which a
+step may read as cycles. No kit, no C, no configured build: ctil's evaluator.
 
     tools/ci/body-sweep.py mips --machine ps1 --ctil PATH
     tools/ci/body-sweep.py ixp --ctil PATH --insn ALU_SHF --keep /some/folder
@@ -37,6 +38,7 @@ What a reader of the result has to believe is an option, and the output repeats 
     --small R.0=3F            the states hold only these bits there: a loop's count, that would take hours. What the code
                               does with a larger one is not run
     --never 'GTE-DIVIDE 1'    comparison 1 of this function cannot be met at its edge. Say why where you use it
+    --no-value                no step reads what the instructions' functions return
     --fixed '*model*'         this variable keeps its value
     --drawn '*lines*'         this variable, a number or a vector of numbers, belongs to the state: drawn for each one, so
                               that no case reads what another left, and compared after it. '*mode*:8': of 8 bits, which a
@@ -237,7 +239,7 @@ def join(files) -> int:
                 bad += not believed
         for o, l in of['options'].items():
             for x in l:
-                print(f'given: --{o} {x!r}')
+                print(f'given: --{o}' + ('' if x is True else f' {x!r}'))
         print('PASS' if not bad else 'FAIL')
         worst = max(worst, bool(bad))
     return int(worst)
@@ -265,6 +267,7 @@ def main() -> int:
     ap.add_argument('--never', action='append', default=[], metavar="'FUNCTION N'")
     ap.add_argument('--fixed', action='append', default=[], metavar='VARIABLE')
     ap.add_argument('--drawn', action='append', default=[], metavar='VARIABLE[:BITS]')
+    ap.add_argument('--no-value', action='store_true', help="no step reads what the instructions' functions return")
     ap.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument('--keep', type=Path, help='a folder for the programs and their output')
     ap.add_argument('--lisp', type=Path, nargs='+', help='these files, in the order they load, in place of the ISA\'s')
@@ -349,7 +352,8 @@ def main() -> int:
                 return 2
             print(f'{total} instructions with other code than at {base[:9]}, of {", ".join(sorted(todo))}')
             options = {o: l for o, l in (('with', args.extra), ('stored', args.stored), ('small', args.small), ('skip', args.skip),
-                                         ('never', args.never), ('fixed', args.fixed), ('drawn', args.drawn)) if l}
+                                         ('never', args.never), ('fixed', args.fixed), ('drawn', args.drawn),
+                                         ('no-value', [True] if args.no_value else [])) if l}
             if args.only:
                 if only[1] > total:
                     print(f'body-sweep: --only {args.only}: {total} instructions make at most {total} parts', file=sys.stderr)
@@ -373,7 +377,7 @@ def main() -> int:
             for w in args.drawn:
                 m = re.fullmatch(r'(\*[^\s:()"]+\*)(?::(\d+))?', w) or ap.error(f"--drawn {w}: '*name*' or '*name*:BITS'")
                 drawn.append(f'("{m[1]}"' + (f' (unsigned-byte {m[2]}))' if m[2] else ' nil)'))
-            setup = f"(setq *with* '({' '.join(extra)}) *stored* '({' '.join(stored)}) *drawn* '({' '.join(drawn)}))\n"
+            setup = f"(setq *with* '({' '.join(extra)}) *stored* '({' '.join(stored)}) *drawn* '({' '.join(drawn)}) *value* {'nil' if args.no_value else 't'})\n"
 
             # each side's cases, then the same cases on the other side, instructions shared out
             parts = []
@@ -502,7 +506,7 @@ def main() -> int:
                       + (' (--fixed)' if name in setters else ''))
         for o, l in options.items():
             for x in l:
-                print(f'given: --{o} {x!r}')
+                print(f'given: --{o}' + ('' if x is True else f' {x!r}'))
         if args.only:
             print('part: ' + json.dumps({'part': only[0], 'of': of, 'names': [n for _, n in mine], 'cases': cases, 'bad': bad, 'edges': {
                 s: [[*k, *edge(k[2], by)] for k, by in edges[s].items()] for s in sides}}))

@@ -141,6 +141,29 @@ CASES += [
     ('that variable as it is', model, model_new, ['--fixed', '*model*'], 0, [' 0 differ', '(--fixed)', 'PASS']),
     ('a table with another number', OLD, NEW.replace("'(0 4 8 12)", "'(0 4 8 13)"), [], 1, ['differ', 'MAC']),
 ]
+# a constant and a table whose readers keep every letter: who reads them runs all the same
+HELD = """(defconstant +mask+ 255)
+(defparameter *row* (make-array 4 :element-type 'u8 :initial-contents '(1 2 3 4)))
+(declaim (type (simple-array u8 (4)) *row*))
+(defun toy-held (cpu a) (declare (type toy cpu) (type (unsigned-byte 2) a)) (setf (toy-flag cpu) (logand +mask+ (toy-acc cpu)) (toy-acc cpu) (aref *row* a)))
+(definsn toy held "0111 a:2 .........." (toy-held cpu a))
+"""
+CASES += [
+    ('a constant and a table as they were', OLD + HELD, OLD + HELD, [], 2, ['nothing to compare']),
+    ('a constant with another number', OLD + HELD, OLD + HELD.replace('+mask+ 255', '+mask+ 127'), [], 1, ['1 instructions', 'differ', 'HELD', 'FLAG']),
+    ('a table with another number, its reader untouched', OLD + HELD, OLD + HELD.replace('(1 2 3 4)', '(1 2 3 5)'), [], 1, ['1 instructions', 'differ', 'HELD', 'ACC']),
+]
+# what the instruction's function returns: cycles, to a step that adds them up
+TOOK = """(defun toy-took (cpu a) (declare (type toy cpu) (type (unsigned-byte 3) a)) (setf (toy-acc cpu) a) (if (= a 5) 3 2))
+(definsn toy took "0101 a:3 ........." (toy-took cpu a))
+"""
+TOOK_NEW = '(definsn toy took "0101 a:3 ........." (setf (toy-acc cpu) a) (if (= a 5) 3 2))\n'
+CASES += [
+    ('the cycles as they were', OLD + TOOK, NEW + TOOK_NEW, ['--insn', 'took'], 0, [' 0 differ', 'PASS']),
+    ('a cycle more', OLD + TOOK, NEW + TOOK_NEW.replace(' 3 2)', ' 4 2)'), ['--insn', 'took'], 1, ['differ', 'TOOK', 'old value 3', 'new value 4']),
+    ('a cycle more that nobody reads', OLD + TOOK, NEW + TOOK_NEW.replace(' 3 2)', ' 4 2)'), ['--insn', 'took', '--no-value'], 0,
+     [' 0 differ', 'given: --no-value\n', 'PASS']),
+]
 # a vector outside the state that an instruction changes and reads
 LINES = """(defparameter *lines* (make-array 8 :element-type 'u8 :initial-element 0))
 (declaim (type (simple-array u8 (8)) *lines*))
