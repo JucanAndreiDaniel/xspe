@@ -36,7 +36,8 @@ if(TEST isel_r5900x86)
         INPUT ${isel_r5900_search_lisp})
 endif()
 set(rec_auto_gen ${CMAKE_CURRENT_BINARY_DIR}/gen/rec)
-# the tests below that read src/rec/files.cmake name their machine's one CPU themselves: not this tree's second (the PS2's)
+# the tests below that read src/rec/files.cmake name their machine and its one CPU themselves: not this tree's second (the
+# PS2's), nor the machine that this tree's is built on (XSPE_MACHINE_BASE, the Wii's)
 set(XSPE_MACHINE_REC_ALSO_IS)
 # The VR4300 recompiled onto IA-32 (src/rec/mips.lisp, n64.lisp, mipsi386m.lisp) against its interpreter, in any build: lowered
 # to C with -m32 -march=i486 where the compiler can (XSPE_HAVE_I486, tests/CMakeLists.txt), so the blocks
@@ -130,6 +131,7 @@ block(PROPAGATE rec_n64_a64_rec)
     set(XSPE_LISP)
     set(XSPE_HOST a64)
     set(XSPE_MACHINE n64)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec a64 vr4300 mips)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
@@ -150,6 +152,7 @@ block(PROPAGATE rec_r3k_ppc_rec)
     set(XSPE_LISP)
     set(XSPE_HOST ppc)
     set(XSPE_MACHINE ps1)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec ppc r3000a mips)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
@@ -169,6 +172,7 @@ block(PROPAGATE rec_n64_ppc_rec)
     set(XSPE_LISP)
     set(XSPE_HOST ppc)
     set(XSPE_MACHINE n64)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec ppc vr4300 mips)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
@@ -188,6 +192,7 @@ block(PROPAGATE rec_r59_ppc_rec)
     set(XSPE_LISP)
     set(XSPE_HOST ppc)
     set(XSPE_MACHINE ps2)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec ppc r5900 mips)
     include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
@@ -881,6 +886,7 @@ block(PROPAGATE rec_x86)
     set(XSPE_LISP)
     set(XSPE_HOST x86)
     set(XSPE_MACHINE ps3)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${rec_core} x86 cell ppc spu)
     include(${rec_core}/files.cmake)
@@ -983,6 +989,7 @@ block(PROPAGATE rec_a64)
     set(XSPE_LISP)
     set(XSPE_HOST a64)
     set(XSPE_MACHINE ps3)
+    set(XSPE_MACHINE_BASE)
     set(XSPE_MACHINE_INTERP OFF)
     xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${rec_core} a64 cell ppc spu)
     include(${rec_core}/files.cmake)
@@ -1157,7 +1164,12 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # what the kit loads before the recompiler: the plans it makes ahead, then src/isel/recplans.lisp, which keeps
     # them and searches the SPU's
     set(rec_isel ${XSPE_CORE} ${rec_build} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS})
-    set(rec_lisp_build ${rec_isel} ${XSPE_REC})
+    # the kit's recompiler but for the machine's half (src/rec/gc.lisp), whose machine these tests do not load
+    set(rec_kit ${XSPE_REC})
+    if(XSPE_REC_MACHINE)
+        list(REMOVE_ITEM rec_kit ${XSPE_REC_MACHINE})
+    endif()
+    set(rec_lisp_build ${rec_isel} ${rec_kit})
     # the plans recplans.lisp keeps, which the recompiler's call takes as they are, with no second search
     if(XSPE_ISEL_RECPLANS)
         xspe_eval_test(rec_recplans ${rec_isel} ${rec_t}/recplans.lisp)
@@ -1172,12 +1184,12 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # each with its fixture
     if(XSPE_REC_BYTES)
         set(rec_bytes_isel ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86_BYTES} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${XSPE_ISEL_RECPLANS})
-        xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_isel} ${XSPE_REC} ${rec_t}/bytes.lisp
+        xspe_lower_run(rec_bytes_ppu rec_bytes_ppu NO_ECL ONLY "^bytes " ${rec_bytes_isel} ${rec_kit} ${rec_t}/bytes.lisp
             ${rec_t}/needs.lisp ${rec_t}/diff.lisp)
         if(XSPE_ISEL_RECPLANS)
             xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel})
         else()
-            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${XSPE_REC})
+            xspe_search_fixture(rec_bytes_ppu_search TESTS rec_bytes_ppu INPUT ${rec_bytes_isel} ${rec_kit})
         endif()
         xspe_lower_run(rec_bytes_spu rec_bytes_spu NO_ECL ONLY "^bytes " ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BYTES} ${rec_spu}
             ${rec_t}/bytes.lisp ${rec_t}/spuvec.lisp)
@@ -1196,14 +1208,14 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     endif()
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
-    xspe_lower_run(rec_ppccodegone rec_ppccodegone ${rec_isel} ${rec_t}/ppclv2.lisp ${XSPE_REC} ${rec_t}/ppccodegone.lisp)
+    xspe_lower_run(rec_ppccodegone rec_ppccodegone ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit} ${rec_t}/ppccodegone.lisp)
     # PPU guarded devirtualisation (src/rec/devirt.lisp, src/rec/guest.lisp, ppcdevirtfold.lisp):
     # ppc64-elf OPD virtual calls (proven direct, guarded on vptr with match & mismatch, guarded on
     # slot with match & mismatch, code invalidation, link-cell exhaustion) against the PPU interpreter
-    set(rec_ppc_devirt_lisp ${rec_isel} ${rec_t}/ppclv2.lisp ${XSPE_REC})
+    set(rec_ppc_devirt_lisp ${rec_isel} ${rec_t}/ppclv2.lisp ${rec_kit})
     list(FIND rec_ppc_devirt_lisp ${rec_core}/ppc.lisp _rec_ppc_at)
     if(_rec_ppc_at LESS 0)
-        message(FATAL_ERROR "rec_ppc_devirt: XSPE_REC has no src/rec/ppc.lisp to put the fold before")
+        message(FATAL_ERROR "rec_ppc_devirt: rec_kit has no src/rec/ppc.lisp to put the fold before")
     endif()
     list(INSERT rec_ppc_devirt_lisp ${_rec_ppc_at} ${rec_t}/ppcdevirtfold.lisp)
     xspe_lower_run(rec_ppc_devirt rec_ppc_devirt NO_ECL ${rec_ppc_devirt_lisp} ${rec_t}/ppcdevirt.lisp)
@@ -1218,16 +1230,16 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         # the PPU's commands, PUT, GET and semaphores against the RSX's command processor
         xspe_lower_run(rec_order_rsx rec_order_rsx NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
             ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start}
-            ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/rsxorder.lisp
+            ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/rsxorder.lisp
             ${rec_t}/threads.h ${rec_t}/threads.c)
         xspe_lower_run(rec_order rec_order NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
             ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
-            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/order.lisp ${rec_t}/threads.h
+            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/order.lisp ${rec_t}/threads.h
             ${rec_t}/threads.c)
         # the same with an SPU's DMA for one of the two: the MFC's barriers, fence and barrier bits, GETLLAR
         xspe_lower_run(rec_order_spu rec_order_spu NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
             ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
-            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/spuorder.lisp ${rec_t}/threads.h
+            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${rec_kit} ${rec_t}/spuorder.lisp ${rec_t}/threads.h
             ${rec_t}/threads.c)
     endif()
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
@@ -1293,7 +1305,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/disc
             "-DDISC=${XSPE_TEST_DISC}"
-            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_SPIRV};${XSPE_X86_BUILD};${XSPE_RSX};${XSPE_LV2};${XSPE_LOADER};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_X86};${XSPE_ISEL_PPCX86};${XSPE_ISEL_SPUX86};${rec_plans};${XSPE_REC};${rec_t}/disc.lisp"
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_SPIRV};${XSPE_X86_BUILD};${XSPE_RSX};${XSPE_LV2};${XSPE_LOADER};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_X86};${XSPE_ISEL_PPCX86};${XSPE_ISEL_SPUX86};${rec_plans};${rec_kit};${rec_t}/disc.lisp"
             -P ${rec_t}/disc.cmake
         DEPENDS ctil USES_TERMINAL VERBATIM)
     endif()
