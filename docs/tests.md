@@ -664,6 +664,8 @@ same states: every slot afterwards and each access to guest memory are compared.
 code and looks for states on its edge (`a - b` = -1, 0 and 1, each key of a `CASE`), since a limit that is off by one shows
 nowhere else. An edge that no state meets is no pass, and so is a variable that some function sets. What a reader then has
 to take as given is an option, repeated in the output (`--never`, `--fixed`, `--stored`), and `--with` names a state.
+It does not look for the entries of a table: an index that is off by one passed it once. A function that reads a table
+gets a run of its own over every entry.
 The script's head has the rest.
 
 | Test | |
