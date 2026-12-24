@@ -10,7 +10,7 @@
   (when (= clear-ram 1)
     (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0)))
   (dotimes (i #x400) (mem-write 8 (+ +cram+ i) 14))  ; light blue default text colour
-  (dotimes (i 32) (setf (aref *sid-regs* i) 0))
+  (c64-audio-power-on)
   (when (= *chargen-size* 0)
     (font-init-default))
   (cia-power-on)

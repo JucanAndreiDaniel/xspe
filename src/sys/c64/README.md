@@ -3,7 +3,7 @@
 
 MOS 6510 (`src/isa/m6502`, model `mos6510`, cycle-by-cycle `XSPE_M6502_BUS` and built-in `$0000`/`$0001`
 I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`), dual MOS 6526 CIAs
-(CIA1 IRQ + CIA2 NMI & VIC bank select), SID register stubs, and a `.prg` loader.
+(CIA1 IRQ + CIA2 NMI & VIC bank select), the SID, and a `.prg` loader.
 
 ## Layout
 
@@ -13,10 +13,11 @@ I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`)
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.c64` package and exports |
 | `sched.lisp` | PAL 985,248 Hz timing (63 cycles/line, 312 lines/frame) and guest memory layout |
+| `audio.lisp` | The SID on the CPU's clock, its samples to the host at 48 kHz |
 | `font.lisp` | Original 8x8 fallback screen-code font when no external character ROM is loaded |
 | `cia.lisp` | MOS 6526 CIA1 (`$DC00`, CPU IRQ, joystick ports) and CIA2 (`$DD00`, CPU NMI, VIC bank) |
 | `vic.lisp` | VIC-II 6569: 16-colour palette, text/multicolour/bitmap/sprite scanline renderer, raster IRQ |
-| `mem.lisp` | 6510 `$0000`/`$0001` PLA banking, SID stubs, Color RAM, and `m6502-bus` callbacks |
+| `mem.lisp` | 6510 `$0000`/`$0001` PLA banking, the SID, Color RAM, and `m6502-bus` callbacks |
 | `prg.lisp` | `.prg` loader (with BASIC `SYS` stub auto-detection) and optional `--basic`/`--kernal`/`--chargen` loaders |
 | `present.lisp`, `show.lisp` | 384x272 picture hashing and presenter hook |
 | `loop.lisp`, `main.lisp` | Power-on reset, frame loop, and CLI options |
@@ -32,12 +33,15 @@ I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`)
 - **CIA1 & CIA2 (6526):** Timers A & B (continuous, one-shot, and Timer B cascading Timer A underflows),
   ICR flag/mask logic driving CPU IRQ (CIA1) and falling-edge NMI (CIA2), joystick ports, and CIA2 PRA
   bits 1..0 VIC-II 16 KiB bank selection.
+- **SID (`src/dev/audio/sid`, `$D400-$D7FF`):** three voices, their envelopes and the filter, a step a CPU cycle
+  (985,248 Hz), heard at 48 kHz; OSC3 and ENV3 read voice 3, the paddle inputs read FFh. Not verified: the 6581's and
+  the 8580's analogue filter curves (the chip's description has one linear filter); a resonance can pass full scale.
 - **PRG loader:** Loads 2-byte little-endian load-address `.prg` executables directly into RAM and
   auto-detects BASIC `SYS nnnn` stubs at `$0801`.
 
 ## Gaps
 
-- VIC-II bad-line cycle stealing (`RDY` stalls), SID audio synthesis, keyboard matrix scanning, and
+- VIC-II bad-line cycle stealing (`RDY` stalls), keyboard matrix scanning, and
   1541 disk drive (`IEC` serial bus) are not described yet.
 
 ## Tests

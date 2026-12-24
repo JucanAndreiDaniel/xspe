@@ -46,7 +46,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Atari 2600 | `a2600` | `src/sys/a2600` |
 | Atari ST (MC68000 with 24-bit bus errors, ST Shifter low/med/high planar video, MC68901 MFP timers/IRQs, YM2149 stubs, GEMDOS `.PRG` loader) | `st` | `src/sys/st` |
 | Atari Jaguar (MC68000 at 13.295 MHz, 2 MiB DRAM, Tom Object Processor RGB16/CRY16 320x240, Blitter, VI/PIT IRQs, Jerry timers/joypad, JRISC GPU/DSP clean refusal, Cartridge/ABS/binary loader) | `jaguar` | `src/sys/jaguar` |
-| Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, PRG loader) | `c64` | `src/sys/c64` |
+| Commodore 64 (MOS 6510 with PLA banking, VIC-II text/bitmap/sprites and raster IRQ, CIA1/CIA2, SID sound, PRG loader) | `c64` | `src/sys/c64` |
 | Commodore Amiga (500, OCS: 68000, Agnus Copper/Blitter, Denise bitplanes/RGB444, Paula IRQs, CIA-A/B, Hunk loader) | `amiga` | `src/sys/amiga` |
 | Apple Macintosh Quadra 800 (MC68040, 8 MiB DRAM, ROM overlay, DAFB 1/8/16/32bpp video & RAMDAC CLUT, dual 6522 VIA1/VIA2) | `mac/quadra800` (`quadra800`) | `src/sys/mac/quadra800` |
 | Sega Mega Drive / Genesis | `md` | `src/sys/md` |

@@ -21,7 +21,9 @@
   (:path "--kernal" *opt-kernal* "FILE" "optional 8 KiB KERNAL ROM")
   (:path "--chargen" *opt-chargen* "FILE" "optional 4 KiB Character ROM"))
 
-(define-state :packages (:sys.c64))
+;; Version 1 has the SID's state, which the states before it lack
+(define-state :packages (:dev.audio.sid :sys.c64) :variables (*state-version*))
+(define-state-version 1)
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Commodore 64 machine (src/sys/c64), in a build of it (XSPE_MACHINE=c64):
-# - c64_dev: 6510 $00/$01 PLA banking, CIA1/CIA2 timers & IRQ/NMI, VIC-II bank select and text/bitmap modes;
+# - c64_dev: 6510 $00/$01 PLA banking, CIA1/CIA2 timers & IRQ/NMI, VIC-II bank select and text/bitmap modes,
+#   the SID's tone through the bus and its state;
 # - c64_low / lower_c64_low: boots a real 6502 .prg (BASIC SYS 2064 stub), draws text + raster-split border via VIC-II IRQ;
 # - c64_kit: runs a generated .prg file through the c64 binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE STREQUAL "c64")
     set(c64_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_C64})
-    xspe_eval_test(c64_dev ${c64_lisp} ${c64_t}/dev.lisp)
+    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_SID} ${XSPE_C64})
+    # with the kit's main.lisp, whose DEFINE-STATE the sound's test saves and loads by
+    xspe_eval_test(c64_dev ${c64_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/sys/c64/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/c64/main.lisp
+        ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${c64_t}/dev.lisp)
     xspe_eval_test(c64_low ${c64_lisp} ${c64_t}/low.lisp ${c64_t}/run.lisp)
     xspe_lower_test(c64_low ${c64_lisp} ${c64_t}/low.lisp)
 endif()

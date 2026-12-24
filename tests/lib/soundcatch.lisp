@@ -29,3 +29,20 @@
             name (length frames) (floor count 256) (reverse *got-periods*) bad (and (> bad 0) first))
     (setq *got* nil *got-periods* nil))
   nil)
+;;; For a machine's sound test through its bus (tests/sys/{c64,st}/dev.lisp), after the kit's main.lisp: a tone's periods
+;;; in the frames, and a save and a load of what its DEFINE-STATE holds
+
+(defun sound-rises (frames low-p)
+  "the frames at which FRAMES (the bits of one side) stop being LOW-P"
+  (loop for (a b) on frames for k from 1
+        when (and b (funcall low-p a) (not (funcall low-p b))) collect k))
+
+(defun sound-state-save (globals)
+  "those of GLOBALS that the machine's DEFINE-STATE holds, by their package or by name, each with a copy of its value"
+  (loop for s in globals
+        when (or (member s core::*ctil-state*)
+                 (member (package-name (symbol-package s)) core::*ctil-state* :test #'equal))
+          collect (cons s (let ((v (symbol-value s))) (if (arrayp v) (copy-seq v) v)))))
+
+(defun sound-state-load (saved)
+  (dolist (s saved) (setf (symbol-value (car s)) (cdr s))))
