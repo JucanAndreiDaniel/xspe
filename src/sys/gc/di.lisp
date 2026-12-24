@@ -363,6 +363,32 @@
   (wbfs-open h size)
   *wbfs-integrity-flags*)
 
+;; (no offset wraps: an offset with no register is counted)
+(defdevice di :size #x100000000 :aligned t
+  :rest (progn (io-unknown +dev-di+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-di+ off 32 1 v)))
+(defdevreg di disr #x00 :place (aref *di-regs* 0)
+  :fields ((brk 0 1 :act ((setf (aref *di-regs* 0) (logior (aref *di-regs* 0) +di-sr-brk-int+)
+                                (aref *di-regs* 7) (logandc2 (aref *di-regs* 7) 1))))
+           (deintmask 1) (deint 2 1 :w1c) (tcintmask 3) (tcint 4 1 :w1c) (brkintmask 5) (brkint 6 1 :w1c))
+  :write ((di-update-irq)))
+;; CVR is the drive's cover as a write finds it
+(defdevreg di dicvr #x04 :place (aref *di-regs* 1) :reset +di-cvr-open+
+  :fields ((cvr 0 1 :ro) (cvrintmask 1) (cvrint 2 1 :w1c))
+  :write ((setf (aref *di-regs* 1) (logior (logandc2 (aref *di-regs* 1) +di-cvr-open+)
+                                           (if (di-disc-present-p) 0 +di-cvr-open+)))
+          (di-update-irq)))
+(defdevreg di dicmdbuf0 #x08 :place (aref *di-regs* 2))
+(defdevreg di dicmdbuf1 #x0C :place (aref *di-regs* 3))
+(defdevreg di dicmdbuf2 #x10 :place (aref *di-regs* 4))
+(defdevreg di dimar     #x14 :place (aref *di-regs* 5) :access :ro
+  :write ((setf (aref *di-regs* 5) (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))))
+(defdevreg di dilength  #x18 :place (aref *di-regs* 6) :keep #xFFFFFFE0)
+(defdevreg di dicr      #x1C :place (aref *di-regs* 7) :keep #x7 :write ((when (logbitp 0 v) (di-exec-cmd))))
+(defdevreg di diimmbuf  #x20 :place (aref *di-regs* 8))
+(defdevreg di dicfg     #x24 :place (aref *di-regs* 9) :access :ro :reset 1)     ; hardware default
+(define-device-access di :read di-read32 :write di-write32)
+
 (defun di-disc-present-p ()
   "is a disc image currently mounted in the drive?"
   (>= *di-fh* 0))
@@ -385,8 +411,7 @@
     (host-file-close (wrap 32 *di-fh*))
     (setq *di-fh* -1 *di-size* 0 *rvz-stride* 0))
   (dotimes (i 10) (setf (aref *di-regs* i) 0))
-  (setf (aref *di-regs* 1) +di-cvr-open+
-        (aref *di-regs* 9) 1)            ; DICFG: hardware default
+  (di-registers-reset)
   (setq *di-error* 0 *di-said* 0)
   (wii-disc-reset)
   (when (= *di-buf* 0) (setq *di-buf* (stage-alloc +di-buf-size+)))
@@ -786,41 +811,3 @@
            (di-finish-err +di-err-invalid-cmd+)))))
   nil)
 
-(defun di-read32 (off)
-  (declare (type u32 off))
-  (if (and (< off #x28) (= (mod off 4) 0))
-      (aref *di-regs* (ash off -2))
-      (progn (io-unknown +dev-di+ off 32 0 0) 0)))
-
-(defun di-write32 (off v)
-  (declare (type u32 off v))
-  (cond ((or (>= off #x28) (/= (mod off 4) 0)) (io-unknown +dev-di+ off 32 1 v))
-        ((= off #x00)
-         (let* ((old (aref *di-regs* 0))
-                (masks (logand v (logior +di-sr-de-mask+ +di-sr-tc-mask+ +di-sr-brk-mask+)))
-                (kept (logandc2 (logand old (logior +di-sr-de-int+ +di-sr-tc-int+ +di-sr-brk-int+))
-                                (logand v (logior +di-sr-de-int+ +di-sr-tc-int+ +di-sr-brk-int+)))))
-           (declare (type u32 old masks kept))
-           (when (logbitp 0 v)
-             (setq kept (logior kept +di-sr-brk-int+))
-             (setf (aref *di-regs* 7) (logandc2 (aref *di-regs* 7) 1)))
-           (setf (aref *di-regs* 0) (logior masks kept))
-           (di-update-irq)))
-        ((= off #x04)
-         ;; bit 0 is read-only cover state (0 closed when disc present, 1 open); bit 1 mask; bit 2 W1C
-         (let ((cover (if (di-disc-present-p) 0 +di-cvr-open+)))
-           (declare (type u32 cover))
-           (setf (aref *di-regs* 1)
-                 (logior cover (logand v +di-cvr-mask+)
-                         (logandc2 (logand (aref *di-regs* 1) +di-cvr-int+) (logand v +di-cvr-int+))))
-           (di-update-irq)))
-        ((= off #x14)
-         (setf (aref *di-regs* 5) (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
-        ((= off #x18)
-         (setf (aref *di-regs* 6) (logand v #xFFFFFFE0)))
-        ((= off #x1C)
-         (setf (aref *di-regs* 7) (logand v 7))
-         (when (logbitp 0 v) (di-exec-cmd)))
-        ((= off #x24) nil)               ; DICFG is read-only
-        (t (setf (aref *di-regs* (ash off -2)) v)))
-  nil)

@@ -1,6 +1,5 @@
 ;;;; pi.lisp - the processor interface: the interrupt cause and mask, the CPU's FIFO registers, the console's revision.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; From [DOLPHIN] Source/Core/Core/HW/ProcessorInterface.cpp and .h. The
 ;;;; registers at 0C003000h, 32 bits each:
@@ -37,21 +36,43 @@
 (defconstant +int-acr+ #x4000)          ; Hollywood ACR/IPC interrupt line (src/sys/wii)
 (defconstant +rsw-up+ #x10000)        ; the reset switch's state: not pressed
 
-(declaim (type u32 *pi-cause* *pi-mask* *pi-fifo-base* *pi-fifo-end* *pi-fifo-wptr* *pi-reset-code*
-               *pi-error-cause* *pi-unknown* *pi-bus-strength*))
-(defparameter *pi-cause* 0)
-(defparameter *pi-mask* 0)
-(defparameter *pi-fifo-base* 0)
-(defparameter *pi-fifo-end* 0)
-(defparameter *pi-fifo-wptr* 0)
-(defparameter *pi-reset-code* 0)
-(defparameter *pi-error-cause* 0)
-(defparameter *pi-unknown* #x1FF)
-(defparameter *pi-bus-strength* #x02492492)
+;; the FIFO's addresses: 32-byte aligned, and as far as the console's memory goes
+(defmacro pi-fifo-mask () `(if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))
+
+;; (no offset wraps: an offset with no register, and one inside a word, is counted)
+(defdevice pi :size #x100000000 :aligned t
+  :rest (progn (io-unknown +dev-pi+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-pi+ off 32 1 v)))
+;; after a write the devices whose causes it named raise them again if they still hold them
+(defdevreg pi intsr       #x00 :var *pi-cause* :fields ((causes 0 32 :w1c))
+  :write ((setq *pi-cause* (logior *pi-cause* +rsw-up+))
+          (when (/= (logand v +int-di+) 0) (di-update-irq))
+          (when (/= (logand v +int-si+) 0) (si-update-interrupts))
+          (when (/= (logand v +int-exi+) 0) (exi-update-interrupts))
+          (when (/= (logand v +int-ai+) 0) (ai-update-interrupts))
+          (when (/= (logand v +int-dsp+) 0) (dsp-update-interrupts))
+          (when (/= (logand v +int-mi+) 0) (mi-update-irq))
+          (when (/= (logand v +int-vi+) 0) (vi-update-interrupts))
+          (when (/= (logand v (logior +int-pe-token+ +int-pe-finish+)) 0) (pe-lines))
+          (when (/= (logand v +int-cp+) 0) (cp-lines))
+          (when (/= (logand v #x4000) 0) (hw-update-irqs))))
+(defdevreg pi intmr       #x04 :var *pi-mask*)
+(defdevreg pi fifo-base   #x0C :var *pi-fifo-base* :access :ro :write ((setq *pi-fifo-base* (logand v (pi-fifo-mask)))))
+(defdevreg pi fifo-end    #x10 :var *pi-fifo-end* :access :ro :write ((setq *pi-fifo-end* (logand v (pi-fifo-mask)))))
+(defdevreg pi fifo-wptr   #x14 :var *pi-fifo-wptr* :access :ro
+  :write ((setq *pi-fifo-wptr* (logand v (pi-fifo-mask))) (gx-wgp-reset)))
+(defdevreg pi fifo-reset  #x18 :access :wo :keep 0 :write ((when (= (logand v 1) 1) (gx-fifo-reset))))
+(defdevreg pi error-cause #x1C :var *pi-error-cause* :keep #x7)
+(defdevreg pi error-addr  #x20 :access :ro :read 0 :write ((io-unknown +dev-pi+ #x20 32 1 v)))
+(defdevreg pi reset-code  #x24 :var *pi-reset-code*)
+(defdevreg pi unknown     #x28 :var *pi-unknown* :reset #x1FF)
+(defdevreg pi revision    #x2C :access :ro :read #x246500B1)
+(defdevreg pi bus-strength #x30 :var *pi-bus-strength* :reset #x02492492)
+(define-device-access pi :read pi-read32 :write pi-write32)
 
 (defun pi-reset ()
-  (setq *pi-cause* (logior +rsw-up+ +int-vi+) *pi-mask* 0 *pi-fifo-base* 0 *pi-fifo-end* 0 *pi-fifo-wptr* 0
-        *pi-reset-code* 0 *pi-error-cause* 0 *pi-unknown* #x1FF *pi-bus-strength* #x02492492)
+  (pi-registers-reset)
+  (setq *pi-cause* (logior +rsw-up+ +int-vi+)) ; as the IPL leaves them
   (gx-wgp-reset)
   nil)
 
@@ -62,47 +83,3 @@
   nil)
 
 (defmacro pi-pending-p () `(/= (logand *pi-cause* *pi-mask* #xFFFF) 0))
-
-(defun pi-read32 (off)
-  (declare (type u32 off))
-  (case off
-    (#x00 *pi-cause*)
-    (#x04 *pi-mask*)
-    (#x0C *pi-fifo-base*)
-    (#x10 *pi-fifo-end*)
-    (#x14 *pi-fifo-wptr*)
-    (#x1C *pi-error-cause*)
-    (#x20 0)
-    (#x24 *pi-reset-code*)
-    (#x28 *pi-unknown*)
-    (#x2C #x246500B1)
-    (#x30 *pi-bus-strength*)
-    (t (io-unknown +dev-pi+ off 32 0 0) 0)))
-
-(defun pi-write32 (off v)
-  (declare (type u32 off v))
-  (case off
-    (#x00 (setq *pi-cause* (logior (logandc2 *pi-cause* v) +rsw-up+))
-          (when (/= (logand v +int-di+) 0) (di-update-irq))
-          (when (/= (logand v +int-si+) 0) (si-update-interrupts))
-          (when (/= (logand v +int-exi+) 0) (exi-update-interrupts))
-          (when (/= (logand v +int-ai+) 0) (ai-update-interrupts))
-          (when (/= (logand v +int-dsp+) 0) (dsp-update-interrupts))
-          (when (/= (logand v +int-mi+) 0) (mi-update-irq))
-          (when (/= (logand v +int-vi+) 0) (vi-update-interrupts))
-          (when (/= (logand v (logior +int-pe-token+ +int-pe-finish+)) 0) (pe-lines))
-          (when (/= (logand v +int-cp+) 0) (cp-lines))
-          (when (/= (logand v #x4000) 0) (hw-update-irqs)))
-    (#x04 (setq *pi-mask* v))
-    (#x0C (setq *pi-fifo-base* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
-    (#x10 (setq *pi-fifo-end* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
-    (#x14 (setq *pi-fifo-wptr* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
-          (gx-wgp-reset))
-    (#x18 (when (= (logand v 1) 1) (gx-fifo-reset)))
-    (#x1C (setq *pi-error-cause* (logand v 7)))
-    (#x24 (setq *pi-reset-code* v))
-    (#x28 (setq *pi-unknown* v))
-    (#x2C nil)
-    (#x30 (setq *pi-bus-strength* v))
-    (t (io-unknown +dev-pi+ off 32 1 v)))
-  nil)

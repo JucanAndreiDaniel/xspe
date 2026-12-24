@@ -46,6 +46,51 @@
 (defmacro vi-reg (off) `(aref *vi-regs* (ash ,off -1)))
 (defmacro vi-reg32 (off) `(logior (ash (vi-reg ,off) 16) (vi-reg (+ ,off 2))))
 
+(defun vi-beam-sample ()
+  "the beam's sample on its line, from 1"
+  (let* ((hlw (max 1 (vi-hlw)))
+         (v (+ 1 (floor (* hlw (- *now* *vi-line-start*)) (vi-ticks-per-half-line)))))
+    (declare (type u64 v))
+    (min (max v 1) (* 2 hlw))))
+
+;; (no offset wraps: an offset with no register is counted). Below 80h a halfword that has no register here is kept
+;; as written.
+(defdevice vi :size #x100000000 :aligned t :width 16
+  :rest (if (< off #x80) (vi-reg off) (progn (io-unknown +dev-vi+ off 16 0 0) 0))
+  :rest-write ((cond ((>= off #x80) (io-unknown +dev-vi+ off 16 1 v))
+               (t (setf (vi-reg off) v)
+                  (when (and (>= off #x30) (<= off #x3E)) (vi-update-interrupts))))))
+(defdevreg vi vtr   #x00 :place (vi-reg #x00) :reset 6)
+(defdevreg vi dcr   #x02 :place (vi-reg #x02) :reset 1 :keep #xFFFD
+  ;; RST clears every display interrupt and reads 0 ([DOLPHIN] VI_CONTROL_REGISTER)
+  :write ((when (logbitp 1 v)
+            (dotimes (i 8) (setf (vi-reg (+ #x30 (* 2 i))) 0))
+            (vi-update-interrupts))))
+(defdevreg vi htr0  #x04 :place (vi-reg #x04) :reset (logior (ash 71 8) 105))
+(defdevreg vi htr1  #x06 :place (vi-reg #x06) :reset 429)
+(defdevreg vi vto-h #x0C :place (vi-reg #x0C) :reset 5)
+(defdevreg vi vto-l #x0E :place (vi-reg #x0E) :reset 502)
+(defdevreg vi vte-h #x10 :place (vi-reg #x10) :reset 4)
+(defdevreg vi vte-l #x12 :place (vi-reg #x12) :reset 503)
+(defdevreg vi tfbl-h #x1C :place (vi-reg #x1C))
+(defdevreg vi tfbl-l #x1E :place (vi-reg #x1E))
+(defdevreg vi bfbl-h #x24 :place (vi-reg #x24))
+(defdevreg vi bfbl-l #x26 :place (vi-reg #x26))
+(defdevreg vi vct #x2C :access :ro :read (+ 1 (ash *vi-half-line* -1)) :moves t
+  :write ((io-unknown +dev-vi+ #x2C 16 1 v)))
+(defdevreg vi hct #x2E :access :ro :read (vi-beam-sample) :moves t :write ((io-unknown +dev-vi+ #x2E 16 1 v)))
+(defdevreg vi di0-h #x30 :place (vi-reg #x30) :reset (logior #x1000 263) :write ((vi-update-interrupts)))
+(defdevreg vi di0-l #x32 :place (vi-reg #x32) :reset 430 :write ((vi-update-interrupts)))
+(defdevreg vi di1-h #x34 :place (vi-reg #x34) :reset (logior #x1000 1) :write ((vi-update-interrupts)))
+(defdevreg vi di1-l #x36 :place (vi-reg #x36) :reset 1 :write ((vi-update-interrupts)))
+(defdevreg vi di2-h #x38 :place (vi-reg #x38) :write ((vi-update-interrupts)))
+(defdevreg vi di2-l #x3A :place (vi-reg #x3A) :write ((vi-update-interrupts)))
+(defdevreg vi di3-h #x3C :place (vi-reg #x3C) :write ((vi-update-interrupts)))
+(defdevreg vi di3-l #x3E :place (vi-reg #x3E) :write ((vi-update-interrupts)))
+(defdevreg vi picture #x48 :place (vi-reg #x48) :reset (logior (ash 40 8) 40))  ; WPL, STD
+(defdevreg vi clock   #x6C :place (vi-reg #x6C) :reset 1)                      ; 1: 54 MHz
+(define-device-access vi :read vi-read16 :write vi-write16)
+
 (defun vi-equ () (logand (vi-reg #x00) #xF))
 (defun vi-acv () (logand (ash (vi-reg #x00) -4) #x3FF))
 (defun vi-hlw () (logand (vi-reg32 #x04) #x3FF))
@@ -100,16 +145,7 @@
 (defun vi-reset ()
   "the registers as an NTSC console's IPL leaves them ([DOLPHIN] VideoInterface.cpp Preset)"
   (dotimes (i 64) (setf (aref *vi-regs* i) 0))
-  (setf (vi-reg #x00) 6                                   ; EQU 6, ACV 0
-        (vi-reg #x02) 1                                   ; ENB, NTSC
-        (vi-reg #x04) (logior (ash 71 8) 105)             ; HTR0: HCS 71 (bits 24-30), HCE 105 (16-22)
-        (vi-reg #x06) 429                                 ; HLW (0-9)
-        (vi-reg #x0C) 5 (vi-reg #x0E) 502                 ; VTO: PSB 5, PRB 502
-        (vi-reg #x10) 4 (vi-reg #x12) 503                 ; VTE: PSB 4, PRB 503
-        (vi-reg #x30) (logior #x1000 263) (vi-reg #x32) 430  ; DI0: IR_MASK, VCT 263, HCT 430
-        (vi-reg #x34) (logior #x1000 1) (vi-reg #x36) 1      ; DI1: IR_MASK, VCT 1, HCT 1
-        (vi-reg #x48) (logior (ash 40 8) 40)              ; WPL 40, STD 40
-        (vi-reg #x6C) 1)                                  ; 54 MHz
+  (vi-registers-reset)
   (setq *vi-half-line* 0 *vi-line-start* *now* *vi-said* 0)
   (sched-in ev-vi (vi-ticks-per-half-line))
   (vi-update-interrupts)
@@ -134,33 +170,6 @@
             (setf (vi-reg off) (logior hi #x8000))))))
     (vi-update-interrupts)
     (sched-in ev-vi (vi-ticks-per-half-line)))
-  nil)
-
-(defun vi-read16 (off)
-  (declare (type u32 off))
-  (cond ((= off #x2C) (+ 1 (ash *vi-half-line* -1)))
-        ((= off #x2E)
-         (let* ((hlw (max 1 (vi-hlw)))
-                (v (+ 1 (floor (* hlw (- *now* *vi-line-start*)) (vi-ticks-per-half-line)))))
-           (declare (type u64 v))
-           (min (max v 1) (* 2 hlw))))
-        ((< off #x80) (vi-reg off))
-        (t (io-unknown +dev-vi+ off 16 0 0) 0)))
-
-(defun vi-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (cond ((= off #x02)
-         ;; RST clears every display interrupt and reads 0 ([DOLPHIN] VI_CONTROL_REGISTER)
-         (setf (vi-reg #x02) (logandc2 v 2))
-         (when (logbitp 1 v)
-           (dotimes (i 8) (setf (vi-reg (+ #x30 (* 2 i))) 0))
-           (vi-update-interrupts)))
-        ((or (= off #x2C) (= off #x2E)) (io-unknown +dev-vi+ off 16 1 v))
-        ((and (>= off #x30) (<= off #x3E))
-         (setf (vi-reg off) v)
-         (vi-update-interrupts))
-        ((< off #x80) (setf (vi-reg off) v))
-        (t (io-unknown +dev-vi+ off 16 1 v)))
   nil)
 
 ;;; the XFB the VI shows (present.lisp)

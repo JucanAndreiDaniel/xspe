@@ -19,20 +19,35 @@
 
 (in-package :sys.gc)
 
-(declaim (type u32 *aicr* *aivr* *aiscnt* *aiit*) (type u64 *ai-start*))
-(defparameter *aicr* 0)
-(defparameter *aivr* 0)
+(declaim (type u32 *aiscnt*) (type u64 *ai-start*))
 (defparameter *aiscnt* 0)              ; the count when the stream last started or was read
-(defparameter *aiit* 0)
 (defparameter *ai-start* 0)            ; the cycle *AISCNT* was taken at
+
+;; (no offset wraps: an offset with no register is counted)
+(defdevice ai :size #x100000000 :aligned t
+  :rest (progn (io-unknown +dev-ai+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-ai+ off 32 1 v)))
+(defdevreg ai aicr #x00 :var *aicr*
+  :fields ((pstat 0) (aisfr 1) (aiintmsk 2) (aiint 3 1 :w1c) (aiintvld 4) (screset 5 1 :act ((setq *aiscnt* 0))) (aidfr 6))
+  :write ((unless (logbitp 5 v) (setq *aiscnt* (ai-count-of old)))
+          (setq *ai-start* *now*)
+          (ai-schedule)
+          (ai-update-interrupts)))
+(defdevreg ai aivr #x04 :var *aivr*)
+(defdevreg ai aiscnt #x08 :access :ro :read (ai-count) :moves t)
+(defdevreg ai aiit #x0C :var *aiit* :write ((ai-schedule)))
+(define-device-access ai :read ai-read32 :write ai-write32)
 
 (defun ai-rate () (if (logbitp 1 *aicr*) 48000 32000))
 
-(defun ai-count ()
-  "the sample counter now"
-  (if (logbitp 0 *aicr*)
-      (wrap 32 (+ *aiscnt* (floor (* (- *now* *ai-start*) (ai-rate)) +cpu-hz+)))
+(defun ai-count-of (cr)
+  "the sample counter now, as the control register CR runs it"
+  (declare (type u32 cr))
+  (if (logbitp 0 cr)
+      (wrap 32 (+ *aiscnt* (floor (* (- *now* *ai-start*) (if (logbitp 1 cr) 48000 32000)) +cpu-hz+)))
       *aiscnt*))
+
+(defun ai-count () (ai-count-of *aicr*))
 
 (defun ai-schedule ()
   "the event at the cycle the counter reaches AIIT, while it plays"
@@ -51,31 +66,8 @@
   nil)
 
 (defun ai-reset ()
-  (setq *aicr* 0 *aivr* 0 *aiscnt* 0 *aiit* 0 *ai-start* *now*)
+  (ai-registers-reset)
+  (setq *aiscnt* 0 *ai-start* *now*)
   (sched-cancel ev-ai)
   nil)
 
-(defun ai-read32 (off)
-  (declare (type u32 off))
-  (case off
-    (#x00 *aicr*)
-    (#x04 *aivr*)
-    (#x08 (ai-count))
-    (#x0C *aiit*)
-    (t (io-unknown +dev-ai+ off 32 0 0) 0)))
-
-(defun ai-write32 (off v)
-  (declare (type u32 off v))
-  (case off
-    (#x00
-     (let ((count (ai-count)))
-       (declare (type u32 count))
-       (setq *aiscnt* (if (logbitp 5 v) 0 count) *ai-start* *now*
-             *aicr* (logior (logand v (logior 1 2 4 16 64)) (if (logbitp 3 v) 0 (logand *aicr* 8))))
-       (ai-schedule)
-       (ai-update-interrupts)))
-    (#x04 (setq *aivr* v))
-    (#x08 nil)
-    (#x0C (setq *aiit* v) (ai-schedule))
-    (t (io-unknown +dev-ai+ off 32 1 v)))
-  nil)

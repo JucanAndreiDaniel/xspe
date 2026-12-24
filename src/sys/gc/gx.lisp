@@ -161,12 +161,6 @@
                 1 0))
     nil))
 
-(defun cp-read16 (off)
-  (declare (type u32 off))
-  (cond ((= off 0) (logior (aref *cp-regs* 0) #xC))
-        ((< off #x80) (aref *cp-regs* (ash off -1)))
-        (t (io-unknown +dev-cp+ off 16 0 0) 0)))
-
 (defun cp-set-status (v)
   "internal helper to set CP_SR status bits and update the PI CP interrupt line"
   (declare (type u16 v))
@@ -174,50 +168,58 @@
   (cp-lines)
   nil)
 
-(defun cp-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (cond ((= off #x00) nil) ; CP_SR is read-only on hardware
-        ((= off #x02)
-         (let ((old-link (logbitp 4 (aref *cp-regs* 1))))
-           (setf (aref *cp-regs* 1) v)
-           (when (not (logbitp 1 v))
-             (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) #x10)))
-           (when (not (eq old-link (logbitp 4 v)))
-             (gx-wgp-reset)))
-         (cp-lines)
-         (cp-fifo-drain))
-        ((= off #x04)
-         ;; CP_CLEAR: bit 0 clears FIFO overflow, bit 1 clears FIFO underflow in CP_SR
-         (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3)))
-         (cp-lines))
-        ((< off #x80)
-         (setf (aref *cp-regs* (ash off -1)) v)
-         (cond ((or (= off #x32) (= off #x36) (= off #x3E))
-                (cp-fifo-drain))
-               ((or (= off #x30) (= off #x34) (= off #x3C))
-                (let* ((amask (logior (wgp-mask) #x1F))
-                       (wptr (logand (cp-reg32 26) amask))
-                       (rptr (logand (cp-reg32 28) amask)))
-                  (declare (type u32 amask wptr rptr))
-                  (when (and (not (logbitp 4 (aref *cp-regs* 1)))
-                             (>= wptr rptr))
-                    (cp-fifo-drain))))))
-        (t (io-unknown +dev-cp+ off 16 1 v)))
-  nil)
+;;; the command processor's and the pixel engine's registers
 
-(defun pe-read16 (off)
-  (declare (type u32 off))
-  (if (< off #x80) (aref *pe-regs* (ash off -1)) (progn (io-unknown +dev-pe+ off 16 0 0) 0)))
+(defun cp-write-cr (v)
+  (declare (type u16 v))
+  (let ((old-link (logbitp 4 (aref *cp-regs* 1))))
+    (setf (aref *cp-regs* 1) v)
+    (when (not (logbitp 1 v))
+      (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) #x10)))
+    (when (not (eq old-link (logbitp 4 v)))
+      (gx-wgp-reset)))
+  (cp-lines)
+  (cp-fifo-drain))
 
-(defun pe-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (cond ((= off #x0A)
-         ;; the enables as written; a status written 1 is cleared
-         (setf (aref *pe-regs* 5) (logior (logand v 3) (logand (aref *pe-regs* 5) (logand (lognot v) #xC))))
-         (pe-lines))
-        ((< off #x80) (setf (aref *pe-regs* (ash off -1)) v))
-        (t (io-unknown +dev-pe+ off 16 1 v)))
-  nil)
+(defun cp-drain-unlinked ()
+  (let* ((amask (logior (wgp-mask) #x1F))
+         (wptr (logand (cp-reg32 26) amask))
+         (rptr (logand (cp-reg32 28) amask)))
+    (declare (type u32 amask wptr rptr))
+    (when (and (not (logbitp 4 (aref *cp-regs* 1)))
+               (>= wptr rptr))
+      (cp-fifo-drain))))
+
+;; (no offset wraps: an offset with no register is counted). Below 80h a halfword that has no register here is kept
+;; as written.
+(defdevice cp :size #x100000000 :aligned t :width 16
+  :rest (if (< off #x80) (aref *cp-regs* (ash off -1)) (progn (io-unknown +dev-cp+ off 16 0 0) 0))
+  :rest-write ((if (< off #x80) (setf (aref *cp-regs* (ash off -1)) v) (io-unknown +dev-cp+ off 16 1 v))))
+(defdevreg cp sr #x00 :place (aref *cp-regs* 0) :access :ro :read (logior (aref *cp-regs* 0) #xC))
+(defdevreg cp cr #x02 :place (aref *cp-regs* 1) :access :ro :write ((cp-write-cr v)))
+;; CP_CLEAR: bit 0 clears FIFO overflow, bit 1 clears FIFO underflow in CP_SR
+(defdevreg cp clear #x04 :place (aref *cp-regs* 2) :access :ro
+  :write ((setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3)))
+          (cp-lines)))
+;; the FIFO's pointers, low and high halves: base 20h, end 24h, watermarks 28h and 2Ch, distance 30h, write 34h, read
+;; 38h, breakpoint 3Ch. A write of the high half of the distance, write pointer or breakpoint drains; a write
+;; of a low half drains while the CP is not linked and the write pointer is not behind.
+(defdevreg cp distance-lo #x30 :place (aref *cp-regs* 24) :write ((cp-drain-unlinked)))
+(defdevreg cp distance-hi #x32 :place (aref *cp-regs* 25) :write ((cp-fifo-drain)))
+(defdevreg cp wptr-lo     #x34 :place (aref *cp-regs* 26) :write ((cp-drain-unlinked)))
+(defdevreg cp wptr-hi     #x36 :place (aref *cp-regs* 27) :write ((cp-fifo-drain)))
+(defdevreg cp bp-lo       #x3C :place (aref *cp-regs* 30) :write ((cp-drain-unlinked)))
+(defdevreg cp bp-hi       #x3E :place (aref *cp-regs* 31) :write ((cp-fifo-drain)))
+(define-device-access cp :read cp-read16 :write cp-write16)
+
+(defdevice pe :size #x100000000 :aligned t :width 16
+  :rest (if (< off #x80) (aref *pe-regs* (ash off -1)) (progn (io-unknown +dev-pe+ off 16 0 0) 0))
+  :rest-write ((if (< off #x80) (setf (aref *pe-regs* (ash off -1)) v) (io-unknown +dev-pe+ off 16 1 v))))
+;; the enables as written; a status written 1 is cleared
+(defdevreg pe interrupt #x0A :place (aref *pe-regs* 5)
+  :fields ((token-enable 0) (finish-enable 1) (token 2 1 :w1c) (finish 3 1 :w1c))
+  :write ((pe-lines)))
+(define-device-access pe :read pe-read16 :write pe-write16)
 
 (defun gx-fifo-write (bytes v)
   "BYTES (1, 2, 4 or 8) bytes V written to the write-gather pipe"

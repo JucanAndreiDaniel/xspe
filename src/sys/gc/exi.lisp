@@ -54,6 +54,27 @@
 
 (defmacro exi-reg (ch r) `(aref *exi-regs* (+ (* 5 ,ch) ,r)))
 
+;; (no offset wraps: an offset with no register is counted)
+(defdevice exi :size #x100000000 :aligned t
+  :rest (progn (io-unknown +dev-exi+ off 32 0 0) 0)
+  :rest-write ((io-unknown +dev-exi+ off 32 1 v)))
+;; the masks, CLK and CS as written, a status bit written 1 cleared; EXT (bit 12) reads 0: nothing is in a slot
+(defdevreg exi csr (#x00 :count 3 :stride #x14) :place (exi-reg i 0) :read (logandc2 (exi-reg i 0) #x1000)
+  :fields ((exiintmsk 0) (exiint 1 1 :w1c) (tcintmsk 2) (tcint 3 1 :w1c) (clk 4 3) (cs 7 3) (extintmsk 10) (extint 11 1 :w1c)
+           (romdis 13))
+  ;; a device deselected: its command ends ([DOLPHIN] CEXIIPL::SetCS); the UART's line goes on, its bytes one
+  ;; stream across transfers. Channel 2 has no slot's mask, and ROMDIS is channel 0's alone.
+  :write ((when (and (= i 0) (logbitp 8 old) (not (logbitp 8 v)))
+            (setq *ipl-got* 0 *ipl-cursor* 0 *ipl-command* 0))
+          (setf (exi-reg i 0) (logandc2 (exi-reg i 0) (case i (0 0) (1 #x2000) (t #x2400))))
+          (exi-update-interrupts)))
+(defdevreg exi mar    (#x04 :count 3 :stride #x14) :place (exi-reg i 1))
+(defdevreg exi length (#x08 :count 3 :stride #x14) :place (exi-reg i 2))
+(defdevreg exi cr     (#x0C :count 3 :stride #x14) :place (exi-reg i 3)
+  :write ((when (logbitp 0 v) (exi-transfer (wrap 8 i)))))
+(defdevreg exi data   (#x10 :count 3 :stride #x14) :place (exi-reg i 4))
+(define-device-access exi :read exi-read32 :write exi-write32)
+
 (defun sram-reset ()
   "[DOLPHIN]'s template: flags #x2C at 19, the checksum (#x2C) and its inverse (#xFFD0) at 0 and 2"
   (dotimes (i 64) (setf (aref *sram* i) 0))
@@ -189,35 +210,3 @@
     (exi-update-interrupts))
   nil)
 
-(defun exi-read32 (off)
-  (declare (type u32 off))
-  (let ((ch (floor off #x14)) (r (floor (mod off #x14) 4)))
-    (declare (type u32 ch r))
-    (if (and (< ch 3) (= (mod off 4) 0))
-        (if (= r 0)
-            (logandc2 (exi-reg ch 0) #x1000)          ; EXT 0: nothing in a slot
-            (exi-reg ch r))
-        (progn (io-unknown +dev-exi+ off 32 0 0) 0))))
-
-(defun exi-write32 (off v)
-  (declare (type u32 off v))
-  (let ((ch (floor off #x14)) (r (floor (mod off #x14) 4)))
-    (declare (type u32 ch r))
-    (cond ((or (>= ch 3) (/= (mod off 4) 0)) (io-unknown +dev-exi+ off 32 1 v))
-          ((= r 0)
-           (let* ((old (exi-reg ch 0))
-                  ;; the masks, CLK, CS and (channel 0) ROMDIS as written; a status bit written 1 cleared
-                  (keep (logior #x5 (ash 7 4) (ash 7 7) (if (< ch 2) #x400 0) (if (= ch 0) #x2000 0)))
-                  (status (logandc2 (logand old (logior #x2 #x8 #x800)) (logand v (logior #x2 #x8 #x800)))))
-             (declare (type u32 old keep status))
-             ;; a device deselected: its command ends ([DOLPHIN] CEXIIPL::SetCS); the UART's line goes on,
-             ;; its bytes one stream across transfers
-             (when (and (= ch 0) (logbitp 8 old) (not (logbitp 8 v)))
-               (setq *ipl-got* 0 *ipl-cursor* 0 *ipl-command* 0))
-             (setf (exi-reg ch 0) (logior (logand v keep) status))
-             (exi-update-interrupts)))
-          ((= r 3)
-           (setf (exi-reg ch 3) v)
-           (when (logbitp 0 v) (exi-transfer ch)))
-          (t (setf (exi-reg ch r) v))))
-  nil)
