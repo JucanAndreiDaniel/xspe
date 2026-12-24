@@ -1,6 +1,5 @@
 ;;;; tmio.lisp - Nintendo 3DS ARM9 TMIO SDMMC/eMMC NAND controller (#x10006000 / #x10007000).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 
@@ -627,105 +626,112 @@
           (tmio-update-irq idx)))))
   nil)
 
-(defun tmio-read16 (idx off)
-  (declare (type u8 idx) (type u32 off))
-  (cond
-    ((= off #x00) (aref *tmio-cmd* idx))
-    ((= off #x02) (aref *tmio-portsel* idx))
-    ((= off #x04) (aref *tmio-arg0* idx))
-    ((= off #x06) (aref *tmio-arg1* idx))
-    ((= off #x08) (aref *tmio-stop* idx))
-    ((= off #x0A) (aref *tmio-blkcnt* idx))
-    ((and (>= off #x0C) (< off #x1C))
-     (aref *tmio-resp* (+ (* idx 8) (ash (- off #x0C) -1))))
-    ((= off #x1C) (aref *tmio-stat0* idx))
-    ((= off #x1E) (aref *tmio-stat1* idx))
-    ((= off #x20) (aref *tmio-mask0* idx))
-    ((= off #x22) (aref *tmio-mask1* idx))
-    ((= off #x24) (aref *tmio-clkctl* idx))
-    ((= off #x26) (aref *tmio-blklen* idx))
-    ((= off #x28) (aref *tmio-option* idx))
-    ((= off #x30)
-     (let ((b0 (tmio-fifo-read-byte idx))
-           (b1 (tmio-fifo-read-byte idx)))
-       (declare (type u8 b0 b1))
-       (logior b0 (ash b1 8))))
-    ((= off #xE0) (aref *tmio-swrst* idx))
-    ((= off #x100) (logand (tmio-d32-status idx) #xFFFF))
-    ((= off #x104) (logand (aref *tmio-d32-blklen* idx) #xFFFF))
-    ((= off #x108) (logand (aref *tmio-d32-blkcnt* idx) #xFFFF))
-    (t 0)))
+;; the 16-bit FIFO port and the 32-bit one move two and four bytes of the transfer
+(defun tmio-fifo-read16 (idx)
+  (declare (type u8 idx))
+  (let ((b0 (tmio-fifo-read-byte idx))
+        (b1 (tmio-fifo-read-byte idx)))
+    (declare (type u8 b0 b1))
+    (logior b0 (ash b1 8))))
 
-(defun tmio-write16 (idx off val)
-  (declare (type u8 idx) (type u32 off val))
-  (let ((v (logand val #xFFFF)))
-    (declare (type u16 v))
-    (cond
-      ((= off #x00)
-       (setf (aref *tmio-cmd* idx) v)
-       (tmio-exec-cmd idx v))
-      ((= off #x02)
-       (setf (aref *tmio-portsel* idx) v)
-       (tmio-refresh-live-stat0 idx))
-      ((= off #x04) (setf (aref *tmio-arg0* idx) v))
-      ((= off #x06) (setf (aref *tmio-arg1* idx) v))
-      ((= off #x08)
-       (setf (aref *tmio-stop* idx) (logand v #x0100))
-       (when (and (logbitp 0 v) (/= (aref *tmio-data-mode* idx) 0))
-         (tmio-cache-flush idx)
-         (setf (aref *tmio-data-mode* idx) 0
-               (aref *tmio-data-rem* idx) 0
-               (aref *tmio-data-src* idx) 0
-               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
-               (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
-         (tmio-update-irq idx)))
-      ((= off #x0A) (setf (aref *tmio-blkcnt* idx) v))
-      ((= off #x1C)
-       (setf (aref *tmio-stat0* idx) (logand (aref *tmio-stat0* idx) v))
-       (tmio-refresh-live-stat0 idx))
-      ((= off #x1E) (setf (aref *tmio-stat1* idx) (logand (aref *tmio-stat1* idx) v)))
-      ((= off #x20) (setf (aref *tmio-mask0* idx) v) (tmio-update-irq idx))
-      ((= off #x22) (setf (aref *tmio-mask1* idx) v) (tmio-update-irq idx))
-      ((= off #x24) (setf (aref *tmio-clkctl* idx) v))
-      ((= off #x26) (setf (aref *tmio-blklen* idx) v))
-      ((= off #x28) (setf (aref *tmio-option* idx) v))
-      ((= off #x30)
-       (tmio-fifo-write-byte idx (logand v #xFF))
-       (tmio-fifo-write-byte idx (logand (ash v -8) #xFF)))
-      ((= off #xE0)
-       (setf (aref *tmio-swrst* idx) v)
-       (when (= (logand v 1) 0)
-         (tmio-cache-flush idx)
-         (setf (aref *tmio-data-mode* idx) 0
-               (aref *tmio-data-rem* idx) 0
-               (aref *tmio-data-src* idx) 0
-               (aref *tmio-app-cmd* idx) 0
-               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
-               (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
-         (tmio-refresh-live-stat0 idx)))
-      ((= off #x100) (setf (aref *tmio-d32-ctl* idx) (logandc2 v #x0300)))
-      ((= off #x104) (setf (aref *tmio-d32-blklen* idx) v))
-      ((= off #x108) (setf (aref *tmio-d32-blkcnt* idx) v))))
+(defun tmio-fifo-read32 (idx)
+  (declare (type u8 idx))
+  (let ((low (tmio-fifo-read16 idx))
+        (high (tmio-fifo-read16 idx)))
+    (declare (type u32 low high))
+    (logior low (ash high 16))))
+
+(defun tmio-fifo-write16 (idx v)
+  (declare (type u8 idx) (type u32 v))
+  (tmio-fifo-write-byte idx (logand v #xFF))
+  (tmio-fifo-write-byte idx (logand (ash v -8) #xFF)))
+
+(defun tmio-fifo-write32 (idx v)
+  (declare (type u8 idx) (type u32 v))
+  (tmio-fifo-write16 idx (logand v #xFFFF))
+  (tmio-fifo-write16 idx (ash v -16)))
+
+(defun tmio-stop-written (idx v)
+  "STOP written V: bit 0 ends the transfer"
+  (declare (type u8 idx) (type u32 v))
+  (when (and (logbitp 0 v) (/= (aref *tmio-data-mode* idx) 0))
+    (tmio-cache-flush idx)
+    (setf (aref *tmio-data-mode* idx) 0
+          (aref *tmio-data-rem* idx) 0
+          (aref *tmio-data-src* idx) 0
+          (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
+          (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
+    (tmio-update-irq idx))
   nil)
+
+(defun tmio-soft-reset (idx v)
+  "SOFT_RESET written V: bit 0 clear resets the controller"
+  (declare (type u8 idx) (type u32 v))
+  (when (= (logand v 1) 0)
+    (tmio-cache-flush idx)
+    (setf (aref *tmio-data-mode* idx) 0
+          (aref *tmio-data-rem* idx) 0
+          (aref *tmio-data-src* idx) 0
+          (aref *tmio-app-cmd* idx) 0
+          (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
+          (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
+    (tmio-refresh-live-stat0 idx))
+  nil)
+
+;; the 16-bit registers of controller IDX; 104h-108h are reached here only by the halves of a 32-bit access
+(defdevice tmio-regs :size #x400 :width 16 :order :le :aligned t :with ((idx u8)))
+(defdevreg tmio-regs cmd #x00 :place (aref *tmio-cmd* idx) :write ((tmio-exec-cmd idx v)))
+(defdevreg tmio-regs portsel #x02 :place (aref *tmio-portsel* idx) :write ((tmio-refresh-live-stat0 idx)))
+(defdevreg tmio-regs cmdarg0 #x04 :place (aref *tmio-arg0* idx))
+(defdevreg tmio-regs cmdarg1 #x06 :place (aref *tmio-arg1* idx))
+(defdevreg tmio-regs stop #x08 :place (aref *tmio-stop* idx) :keep #x0100 :write ((tmio-stop-written idx v)))
+(defdevreg tmio-regs blkcount #x0A :place (aref *tmio-blkcnt* idx))
+(defdevreg tmio-regs resp (#x0C :count 8 :stride 2) :access :ro :read (aref *tmio-resp* (+ (* idx 8) i)))
+(defdevreg tmio-regs irq-status0 #x1C :place (aref *tmio-stat0* idx) :fields ((events 0 16 :w0c))
+  :write ((tmio-refresh-live-stat0 idx)))
+(defdevreg tmio-regs irq-status1 #x1E :place (aref *tmio-stat1* idx) :fields ((events 0 16 :w0c)))
+(defdevreg tmio-regs irq-mask0 #x20 :place (aref *tmio-mask0* idx) :write ((tmio-update-irq idx)))
+(defdevreg tmio-regs irq-mask1 #x22 :place (aref *tmio-mask1* idx) :write ((tmio-update-irq idx)))
+(defdevreg tmio-regs clkctl #x24 :place (aref *tmio-clkctl* idx))
+(defdevreg tmio-regs blklen #x26 :place (aref *tmio-blklen* idx))
+(defdevreg tmio-regs option #x28 :place (aref *tmio-option* idx))
+(defdevreg tmio-regs fifo16 #x30 :keep 0 :read-acts t :read (tmio-fifo-read16 idx) :write ((tmio-fifo-write16 idx v)))
+(defdevreg tmio-regs softreset #xE0 :place (aref *tmio-swrst* idx) :write ((tmio-soft-reset idx v)))
+(defdevreg tmio-regs data32-irq #x100 :place (aref *tmio-d32-ctl* idx) :keep #xFCFF
+  :read (logand (tmio-d32-status idx) #xFFFF))
+(defdevreg tmio-regs data32-blklen #x104 :place (aref *tmio-d32-blklen* idx))
+(defdevreg tmio-regs data32-blkcount #x108 :place (aref *tmio-d32-blkcnt* idx))
+(define-device-access tmio-regs :read tmio-regs-read :write tmio-regs-write)
+
+;; the 32-bit block at 100h: an access of any width at one of these offsets reaches the whole word
+(defdevice tmio-data32 :size 16 :width 32 :order :le :aligned t :with ((idx u8)))
+(defdevreg tmio-data32 data32-irq #x0 :place (aref *tmio-d32-ctl* idx) :keep #xFFFFFCFF :read (tmio-d32-status idx))
+(defdevreg tmio-data32 data32-blklen #x4 :place (aref *tmio-d32-blklen* idx) :keep #xFFFF)
+(defdevreg tmio-data32 data32-blkcount #x8 :place (aref *tmio-d32-blkcnt* idx) :keep #xFFFF)
+(defdevreg tmio-data32 fifo32 #xC :keep 0 :read-acts t :read (tmio-fifo-read32 idx) :write ((tmio-fifo-write32 idx v)))
+(define-device-access tmio-data32 :read tmio-data32-read :write tmio-data32-write)
+
+(defun tmio-data32-p (r)
+  "R is a register of the 32-bit block"
+  (declare (type u32 r))
+  (and (>= r #x100) (< r #x110) (= (logand r 3) 0)))
+
+(defun tmio-read16 (idx off)
+  "the RESP words answer at their odd bytes too"
+  (declare (type u8 idx) (type u32 off))
+  (tmio-regs-read idx (if (and (>= off #x0C) (< off #x1C)) (logand off #x3FE) off)))
 
 (defun tmio-read (idx off width)
   (declare (type u8 idx width) (type u32 off))
   (let ((r (logand off #x1FF)))
     (declare (type u32 r))
     (cond
-      ((= r #x10C)
-       (let ((b0 (tmio-fifo-read-byte idx))
-             (b1 (tmio-fifo-read-byte idx))
-             (b2 (tmio-fifo-read-byte idx))
-             (b3 (tmio-fifo-read-byte idx)))
-         (declare (type u8 b0 b1 b2 b3))
-         (logior b0 (ash b1 8) (ash b2 16) (ash b3 24))))
-      ((= r #x100) (tmio-d32-status idx))
-      ((= r #x104) (aref *tmio-d32-blklen* idx))
-      ((= r #x108) (aref *tmio-d32-blkcnt* idx))
+      ((tmio-data32-p r) (tmio-data32-read idx (- r #x100)))
       ((= width 4)
-       (logior (tmio-read16 idx r)
-               (ash (tmio-read16 idx (+ r 2)) 16)))
+       (let ((low (tmio-read16 idx r))
+             (high (tmio-read16 idx (+ r 2))))
+         (declare (type u32 low high))
+         (logior low (ash high 16))))
       (t (tmio-read16 idx r)))))
 
 (defun tmio-write (idx off val width)
@@ -733,16 +739,9 @@
   (let ((r (logand off #x1FF)))
     (declare (type u32 r))
     (cond
-      ((= r #x10C)
-       (tmio-fifo-write-byte idx (logand val #xFF))
-       (tmio-fifo-write-byte idx (logand (ash val -8) #xFF))
-       (tmio-fifo-write-byte idx (logand (ash val -16) #xFF))
-       (tmio-fifo-write-byte idx (logand (ash val -24) #xFF)))
-      ((= r #x100) (setf (aref *tmio-d32-ctl* idx) (logandc2 val #x0300)))
-      ((= r #x104) (setf (aref *tmio-d32-blklen* idx) (logand val #xFFFF)))
-      ((= r #x108) (setf (aref *tmio-d32-blkcnt* idx) (logand val #xFFFF)))
+      ((tmio-data32-p r) (tmio-data32-write idx (- r #x100) val))
       ((= width 4)
-       (tmio-write16 idx r (logand val #xFFFF))
-       (tmio-write16 idx (+ r 2) (logand (ash val -16) #xFFFF)))
-      (t (tmio-write16 idx r val))))
+       (tmio-regs-write idx r (logand val #xFFFF))
+       (tmio-regs-write idx (+ r 2) (logand (ash val -16) #xFFFF)))
+      (t (tmio-regs-write idx r (logand val #xFFFF)))))
   nil)

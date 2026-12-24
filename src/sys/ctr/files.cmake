@@ -18,6 +18,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/loader/dlc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/boot.lisp
+    ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/gpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpulcd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/y2r.lisp)

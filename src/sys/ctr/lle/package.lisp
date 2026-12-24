@@ -14,13 +14,13 @@
    #:*lle-insns* #:*lle-arm9-insns* #:*lle-dsp-insns*
    #:*lle-frames* #:*lle-ticks* #:*lle-stop* #:*lle-fault* #:*lle-unmapped*
    ;; CFG / IRQ / PXI / Crypto / DSP / IO / Bus
-   #:cfg-read #:cfg-write
+
    #:lle-irq9 #:lle-irq11 #:lle-timer9-tick #:lle-priv-timer-tick #:lle-wake-arm11-1 #:*irq9-ie* #:*irq9-if*
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
-   #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
+   #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
-   #:io-read #:io-write #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump
+   #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
@@ -34,7 +34,7 @@
    #:tmio-sd-set-inserted #:tmio-sd-set-absent-quiet
    #:*tmio-sd-len* #:*tmio-sd-fh* #:*tmio-sd-size* #:*tmio-sd-inserted*
    #:tmio-read-sector #:tmio-write-sector
-   #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
+   #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop
 #:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-load-firm-mem

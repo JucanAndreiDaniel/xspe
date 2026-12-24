@@ -19,7 +19,7 @@
 ;;;; here; the others go to the PICA200's (ctr-gx-run, gpu.lisp), which
 ;;;; gives the interrupts they raise. Those are queued
 ;;;; and the thread's event signaled. The GPU's registers (WriteHWRegs and
-;;;; ReadHWRegs, at #x1EB00000 + their offset) go to ctr-gpu-io-write and
+;;;; ReadHWRegs, at #x1EB00000 + their offset) go to ctr-gpu-io-write32 and
 ;;;; -read when they are the GPU's (#x1EF00000-#x1EF01FFF); the others (the
 ;;;; LCDs', the memory fills' as registers) are counted and said once.
 ;;;;
@@ -67,8 +67,8 @@
 (defun reg-write (a v mask)
   (declare (type u32 a v mask))
   (if (gpu-reg-p a)
-      (ctr-gpu-io-write a (if (= mask #xFFFFFFFF) v
-                              (logior (logand v mask) (logand (ctr-gpu-io-read a) (lognot mask)))))
+      (ctr-gpu-io-write32 a (if (= mask #xFFFFFFFF) v
+                              (logior (logand v mask) (logand (ctr-gpu-io-read32 a) (lognot mask)))))
       (other-reg))
   nil)
 
@@ -102,7 +102,7 @@
         (progn
           (dotimes (k (floor size 4))
             (let ((a (+ base (* 4 k))))
-              (wr32 (+ to (* 4 k)) (if (gpu-reg-p a) (ctr-gpu-io-read a) (progn (other-reg) 0)))))
+              (wr32 (+ to (* 4 k)) (if (gpu-reg-p a) (ctr-gpu-io-read32 a) (progn (other-reg) 0)))))
           (out 0 #x00040042) (out 1 0) (out 2 (logior (ash size 14) 2)) (out 3 to))))
   nil)
 (eval-when (:compile-toplevel :load-toplevel :execute)

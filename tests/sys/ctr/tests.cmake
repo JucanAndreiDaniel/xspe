@@ -25,7 +25,8 @@ endif()
 set(ctr_t ${CMAKE_CURRENT_LIST_DIR})
 set(ctr_src ${PROJECT_SOURCE_DIR}/src/sys/ctr)
 xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
-    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
+    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
+    ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
 # The Y2R engine (src/sys/ctr/y2r.lisp) on pictures of our own: the input formats, the layouts, the rotations,
 # an output with gaps, a stream it refuses.
@@ -42,16 +43,17 @@ xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
 # 3DS LLE tests (src/sys/ctr/lle): hardware units, dual ARM11/ARM9 + CEVA DSP FIRM lowering, and kit boot
 if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
     set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA}
-        ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/blk.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdcard.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdio.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/sdhci.lisp
-        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${XSPE_CORE_DEVREG}
+        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
         ${ctr_t}/lcdfix.lisp
-        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp
+        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_BUSMAP}
         ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
         ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${ctr_src}/lle/cfg.lisp
         ${ctr_src}/lle/irq.lisp ${ctr_src}/lle/pxi.lisp ${ctr_src}/lle/crypto.lisp

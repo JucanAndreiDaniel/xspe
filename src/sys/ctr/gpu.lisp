@@ -5,7 +5,7 @@
 ;;;; functions agreed between the ctr and pica branches (this file and
 ;;;; gpulcd.lisp replaced the ctr branch's stand-ins, gpustub.lisp):
 ;;;;
-;;;;   (ctr-gpu-io-read addr), (ctr-gpu-io-write addr value): a GPU register
+;;;;   (ctr-gpu-io-read32 addr), (ctr-gpu-io-write32 addr value): a GPU register
 ;;;;     at physical #x1EF00000-#x1EF01FFF: the PICA's 0x300 internal
 ;;;;     registers from #x1EF01000 (a write acts as a command list's would; a
 ;;;;     write of CMDBUF_TRIGGER runs that channel's list), the memory fill and
@@ -43,9 +43,6 @@
 (defparameter *gx-copies* 0)
 (defparameter *gx-lists* 0)
 (defparameter *gx-refused* 0)            ; transfers of a mode not described (scaled linear input, scale 3)
-
-(defconstant +gpu-io+ #x1EF00000)
-(defconstant +gpu-pica-io+ #x1EF01000)
 
 (defun gpu ()
   "the PICA, set up at its first use"
@@ -245,67 +242,86 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------
 
-(defun ctr-gpu-io-read (addr)
-  "the GPU register at physical ADDR"
-  (declare (type u32 addr))
-  (cond ((and (>= addr +gpu-pica-io+) (< addr (+ +gpu-pica-io+ (* 4 #x300))))
-         (aref (isa.pica:pg-regs (gpu)) (ash (- addr +gpu-pica-io+) -2)))
-        ((and (>= addr +gpu-io+) (< addr +gpu-pica-io+))
-         (aref *gpu-ext* (ash (- addr +gpu-io+) -2)))
-        (t 0)))
+;; The external registers, 1024 words from #x1EF00000: each keeps what is written. Two fill engines and the transfer
+;; engine run by their last word, with the addresses in units of 8 bytes [3DBREW] *(unverified)*.
+(defdevice gpu-ext :size #x1000 :rest (aref *gpu-ext* (ash off -2))
+  :rest-write ((setf (aref *gpu-ext* (ash off -2)) v)))
+(defdevreg gpu-ext fill-start   (#x010 :count 2 :stride 16) :place (aref *gpu-ext* (+ 4 (* i 4))))
+(defdevreg gpu-ext fill-end     (#x014 :count 2 :stride 16) :place (aref *gpu-ext* (+ 5 (* i 4))))
+(defdevreg gpu-ext fill-value   (#x018 :count 2 :stride 16) :place (aref *gpu-ext* (+ 6 (* i 4))))
+(defdevreg gpu-ext fill-control (#x01C :count 2 :stride 16) :place (aref *gpu-ext* (+ 7 (* i 4)))
+  :write ((gpu-ext-fill i)))
+(defdevreg gpu-ext transfer-in       #xC00 :place (aref *gpu-ext* #x300))
+(defdevreg gpu-ext transfer-out      #xC04 :place (aref *gpu-ext* #x301))
+(defdevreg gpu-ext transfer-out-size #xC08 :place (aref *gpu-ext* #x302))
+(defdevreg gpu-ext transfer-in-size  #xC0C :place (aref *gpu-ext* #x303))
+(defdevreg gpu-ext transfer-flags    #xC10 :place (aref *gpu-ext* #x304))
+(defdevreg gpu-ext transfer-trigger  #xC18 :place (aref *gpu-ext* #x306) :write ((gpu-ext-transfer)))
+(defdevreg gpu-ext copy-size         #xC20 :place (aref *gpu-ext* #x308))
+(defdevreg gpu-ext copy-in-line      #xC24 :place (aref *gpu-ext* #x309))
+(defdevreg gpu-ext copy-out-line     #xC28 :place (aref *gpu-ext* #x30A))
+(define-device-access gpu-ext :read gpu-ext-read :write gpu-ext-write)
 
-(defun gpu-ext-act (i)
-  "what a write of external register I does: the fill engines' controls (#x1EF00010 + 16 n + 12) and the
-   transfer engine's trigger (#x1EF00C18) run them [3DBREW] *(unverified)*"
+(defun gpu-ext-fill (i)
+  "fill engine I from its registers, when bit 0 of its control starts it"
   (declare (type u32 i))
-  (cond
-    ((or (= i 7) (= i 11))
-     (let* ((b (- i 3)) (control (aref *gpu-ext* i))
-            (start-pa (wrap 32 (* 8 (aref *gpu-ext* b))))
-            (end-pa (wrap 32 (* 8 (aref *gpu-ext* (+ b 1)))))
-            (start-va (ctr-paddr->vaddr start-pa))
-            (end-va (if (and (/= start-va 0) (> end-pa start-pa))
-                        (wrap 32 (+ start-va (- end-pa start-pa)))
-                        (ctr-paddr->vaddr end-pa))))
-       (declare (type u32 b control start-pa end-pa start-va end-va))
-       (gpu-fill start-va end-va (aref *gpu-ext* (+ b 2)) control)
-       (when (logbitp 0 control)
-         (setf (aref *gpu-ext* i) (logior (logand control (lognot 1)) 2)) ; finished
-         (setq *gpu-io-irq* (logior *gpu-io-irq* (if (= i 7) 1 2))))))
-    ((= i #x306)
-     (when (logbitp 0 (aref *gpu-ext* i))
-       (let ((in (ctr-paddr->vaddr (* 8 (aref *gpu-ext* #x300)))) (out (ctr-paddr->vaddr (* 8 (aref *gpu-ext* #x301))))
-             (flags (aref *gpu-ext* #x304)))
-         (declare (type u32 in out flags))
-         (if (logbitp 3 flags)
-             (gpu-texture-copy in out (aref *gpu-ext* #x308) (aref *gpu-ext* #x309) (aref *gpu-ext* #x30A))
-             (gpu-display-transfer in out (aref *gpu-ext* #x303) (aref *gpu-ext* #x302) flags))
-         (setf (aref *gpu-ext* i) 0)
-         (setq *gpu-io-irq* (logior *gpu-io-irq* #x10))))))
+  (let* ((control (devreg gpu-ext fill-control i))
+         (start-pa (wrap 32 (* 8 (devreg gpu-ext fill-start i))))
+         (end-pa (wrap 32 (* 8 (devreg gpu-ext fill-end i))))
+         (start-va (ctr-paddr->vaddr start-pa))
+         (end-va (if (and (/= start-va 0) (> end-pa start-pa))
+                     (wrap 32 (+ start-va (- end-pa start-pa)))
+                     (ctr-paddr->vaddr end-pa))))
+    (declare (type u32 control start-pa end-pa start-va end-va))
+    (gpu-fill start-va end-va (devreg gpu-ext fill-value i) control)
+    (when (logbitp 0 control)
+      (setf (devreg gpu-ext fill-control i) (logior (logand control (lognot 1)) 2)) ; finished
+      (setq *gpu-io-irq* (logior *gpu-io-irq* (ash 1 i)))))                         ; PSC0, PSC1
   nil)
 
-(defun ctr-gpu-io-write (addr value)
-  "VALUE to the GPU register at physical ADDR"
-  (declare (type u32 addr value))
-  (cond ((and (>= addr +gpu-pica-io+) (< addr (+ +gpu-pica-io+ (* 4 #x300))))
-         (let* ((g (gpu)) (id (ash (- addr +gpu-pica-io+) -2)))
-           (declare (type u32 id))
-           (setf (isa.pica:pg-irq g) 0)
-           (isa.pica:pica-reg-write g id value 15)
-           (when (/= (isa.pica:pg-irq g) 0)
-             (setq *gpu-io-irq* (logior *gpu-io-irq* (isa.pica:pg-irq g))))
-           ;; a trigger outside a list runs its channel's list
-           (when (or (= id #x23C) (= id #x23D))
-             (let ((ch (- id #x23C)))
-               (setq *gpu-io-irq*
-                     (logior *gpu-io-irq*
-                             (gpu-run-list (* 8 (ldb (byte 28 0) (aref (isa.pica:pg-regs g) (+ #x23A ch))))
-                                           (* 8 (ldb (byte 20 0) (aref (isa.pica:pg-regs g) (+ #x238 ch)))))))))))
-        ((and (>= addr +gpu-io+) (< addr +gpu-pica-io+))
-         (let ((i (ash (- addr +gpu-io+) -2)))
-           (setf (aref *gpu-ext* i) value)
-           (gpu-ext-act i))))
+(defun gpu-ext-transfer ()
+  "the transfer engine from its registers, when its trigger's bit 0 starts it: a texture copy with bit 3 of the flags"
+  (when (logbitp 0 (devreg gpu-ext transfer-trigger))
+    (let ((in (ctr-paddr->vaddr (* 8 (devreg gpu-ext transfer-in))))
+          (out (ctr-paddr->vaddr (* 8 (devreg gpu-ext transfer-out))))
+          (flags (devreg gpu-ext transfer-flags)))
+      (declare (type u32 in out flags))
+      (if (logbitp 3 flags)
+          (gpu-texture-copy in out (devreg gpu-ext copy-size) (devreg gpu-ext copy-in-line)
+                            (devreg gpu-ext copy-out-line))
+          (gpu-display-transfer in out (devreg gpu-ext transfer-in-size) (devreg gpu-ext transfer-out-size) flags))
+      (setf (devreg gpu-ext transfer-trigger) 0)
+      (setq *gpu-io-irq* (logior *gpu-io-irq* #x10))))                              ; PPF
   nil)
+
+;; The PICA's own 768 registers, from #x1EF01000: a write acts as a command list's would. Outside a list a write of
+;; CMDBUF_TRIGGER, whatever the value, runs its channel's list too, by CMDBUF_ADDR and CMDBUF_SIZE in units of 8 bytes.
+(defmacro pica-word (id) "register ID of the PICA" `(aref (isa.pica:pg-regs (gpu)) ,id))
+(defdevice gpu-pica :size #x1000 :rest (pica-word (ash off -2)) :rest-write ((pica-word-write (ash off -2) v)))
+(defdevreg gpu-pica cmdbuf-trigger (#x8F0 :count 2) :keep 0 :read (pica-word (+ #x23C i))
+  :write ((pica-word-write (+ #x23C i) v) (pica-channel-run i)))
+(define-device-access gpu-pica)
+
+(defun pica-word-write (id value)
+  "VALUE to register ID of the PICA; an interrupt that this raises waits for CTR-GPU-TAKE-IRQ"
+  (declare (type u32 id value))
+  (let ((g (gpu)))
+    (setf (isa.pica:pg-irq g) 0)
+    (isa.pica:pica-reg-write g id value 15)
+    (setq *gpu-io-irq* (logior *gpu-io-irq* (isa.pica:pg-irq g))))
+  nil)
+
+(defun pica-channel-run (channel)
+  "the command list of CHANNEL, 0 or 1, from CMDBUF_ADDR and CMDBUF_SIZE"
+  (declare (type u32 channel))
+  (setq *gpu-io-irq* (logior *gpu-io-irq* (gpu-run-list (* 8 (ldb (byte 28 0) (pica-word (+ #x23A channel))))
+                                                        (* 8 (ldb (byte 20 0) (pica-word (+ #x238 channel)))))))
+  nil)
+
+;; the GPU's registers by physical address
+(defbusmap ctr-gpu-io (:bits 32 :sizes (32) :order :le :aligned :own :open 0)
+  (external #x1EF00000 #x1000 :read (gpu-ext-read off) :write (gpu-ext-write off v))
+  (internal #x1EF01000 #xC00  :read (gpu-pica-read off) :write (gpu-pica-write off v)))
 
 (defun ctr-gpu-reset ()
   "reset external GPU registers, pending IRQ mask, and mark PICA for re-initialization"
