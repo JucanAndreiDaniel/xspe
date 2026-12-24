@@ -671,7 +671,7 @@ def main() -> int:
     )
     ap.add_argument('--part', type=parse_part, default=(1, 1), metavar='K/N', help='the Kth of N parts of the cases')
     ap.add_argument('--unloaded', action='store_true', help='list the Lisp files of src and tools that no default case loads')
-    ap.add_argument('cases', nargs='*', help='Optional machine[:gpu] filters (default: representative matrix)')
+    ap.add_argument('cases', nargs='*', help='Optional machine[:gpu] filters (default: the default cases, above)')
     args = ap.parse_args()
 
     root = args.root.resolve()

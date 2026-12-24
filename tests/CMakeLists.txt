@@ -2520,20 +2520,29 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ci_check_x86_gen COMMAND ${Python3_EXECUTABLE}
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-x86-gen.py)
     # light multi-machine ctil syntax/macro/type/lowering check (tools/ci/check-machines.py):
-    # reuses this build's ctil binary across representative machine/GPU combinations (no extra build trees,
-    # no C compilation) to catch invalid runtime types (e.g. i64) and missing packages across machines; a case a
-    # recompiler pair with a few of its plans; and first every Lisp file through ctil's reader (check-reads.py).
-    # Then each check on what it must refuse
+    # reuses this build's ctil binary (no extra build trees, no C compilation) to catch invalid runtime types
+    # (e.g. i64) and missing packages across machines. Five tests: the cards and platforms, with every Lisp file
+    # through ctil's reader first (check-reads.py); a case a recompiler pair with a few of its plans; and every
+    # machine in every mode, in three parts. Then each check on what it must refuse
     if(TARGET ctil AND (CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32))
         set(_cm_cache_args)
         if(xspe_ctil_cache)
             set(_cm_cache_args --cache ${xspe_ctil_cache} --cache-max ${XSPE_CTIL_CACHE_MAX})
         endif()
-        add_test(NAME ci_check_machines COMMAND ${Python3_EXECUTABLE}
-            ${PROJECT_SOURCE_DIR}/tools/ci/check-machines.py
-            --ctil $<TARGET_FILE:ctil> --cmake ${CMAKE_COMMAND}
-            --work-dir ${PROJECT_BINARY_DIR}/check-machines
-            --jobs ${XSPE_CTIL_WORKERS} ${_cm_cache_args})
+        foreach(_cm_part plain rec modes_1 modes_2 modes_3)
+            set(_cm_name ci_check_machines_${_cm_part})
+            set(_cm_which ${_cm_part})
+            if(_cm_part STREQUAL "plain")
+                set(_cm_name ci_check_machines)
+            elseif(_cm_part MATCHES "^modes_([0-9])$")
+                set(_cm_which modes --part ${CMAKE_MATCH_1}/3)
+            endif()
+            add_test(NAME ${_cm_name} COMMAND ${Python3_EXECUTABLE}
+                ${PROJECT_SOURCE_DIR}/tools/ci/check-machines.py --which ${_cm_which}
+                --ctil $<TARGET_FILE:ctil> --cmake ${CMAKE_COMMAND}
+                --work-dir ${PROJECT_BINARY_DIR}/check-machines/${_cm_part}
+                --jobs ${XSPE_CTIL_WORKERS} ${_cm_cache_args})
+        endforeach()
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)
         # the sweep that compares instructions' old functions with their new bodies, on a toy ISA with planted faults
