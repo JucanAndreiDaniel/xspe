@@ -256,7 +256,7 @@
     (when (= rdmode 3)
       (pru-write-slice cpu rd rdsel didx))
     (loop while (< i nbytes) do
-      (pru-reg-byte-set cpu (+ didx i) (pru-reg-byte-get cpu (+ sidx i)))
+      (pru-reg-byte-set cpu (wrap 32 (+ didx i)) (pru-reg-byte-get cpu (wrap 32 (+ sidx i))))
       (setq i (+ i 1)))
     (when (= rs1mode 2)
       (pru-write-slice cpu rs1 rs1sel (wrap 32 (+ sval nbytes))))
