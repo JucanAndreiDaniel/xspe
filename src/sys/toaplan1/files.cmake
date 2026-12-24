@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Toaplan 1 arcade board (src/sys/toaplan1/README.md):
-# clocks & flat memory map (sched.lisp), YM2151 48 kHz stereo mixer (audio.lisp),
-# Z80 sound CPU & shared RAM/YM2151 bus (z80bus.lisp), 320x240 4-layer tilemap &
+# clocks & flat memory map (sched.lisp), YM3812 48 kHz mono output (audio.lisp),
+# Z80 sound CPU: shared RAM, inputs and YM3812 ports (z80bus.lisp), 320x240 4-layer tilemap &
 # 128-sprite renderer (video.lisp), 68000 memory map & JAMMA inputs (mem.lisp),
 # flat / TP1! bundle loader (loader.lisp), picture hash (present.lisp), and loop (loop.lisp).
 list(APPEND XSPE_LISP

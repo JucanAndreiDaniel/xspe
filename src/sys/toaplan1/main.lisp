@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.toaplan1.main
-  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.ym2151 :sys.toaplan1 :run))
+  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.opl :sys.toaplan1 :run))
 
 (in-package :sys.toaplan1.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a Toaplan 1 68000 P-ROM or TP1! multi-ROM bundle"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.ym2151 :sys.toaplan1))
+(define-state :packages (:dev.audio.opl :sys.toaplan1))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

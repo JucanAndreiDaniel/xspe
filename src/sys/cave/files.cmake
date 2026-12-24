@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CAVE 1st-Generation arcade board (src/sys/cave/README.md):
-# clocks & flat memory layout (sched.lisp), YM2413 + MSM6295 48 kHz mixer (audio.lisp),
-# 320x240 3-layer tilemap & 256-sprite renderer (video.lisp), 68000 memory map &
+# clocks & flat memory layout (sched.lisp), MSM6295 48 kHz output (audio.lisp),
+# 320x240 tilemap & 256-sprite renderer (video.lisp), 68000 memory map &
 # JAMMA inputs (mem.lisp), flat / CAVE bundle loader (loader.lisp), picture hash
 # (present.lisp), and deterministic frame loop (loop.lisp).
 list(APPEND XSPE_LISP

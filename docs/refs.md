@@ -5793,6 +5793,18 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   the host interface for a later resolute; nothing in the tree drives the
   card yet. *(unverified: read from memory.)*
 
+### Two arcade boards' maps (src/sys/toaplan1, src/sys/cave)
+
+- **[MAME-ARCADE]** MAME (the commit of [MAME]), BSD-3-Clause, facts only,
+  no text taken. `src/mame/toaplan/toaplan1.cpp`: one board's 68000 map (line
+  986: the RAM shared with the Z80 at 180000h, the sound reset at 1D0001h),
+  its Z80's memory and I/O maps (1072, 1078: the inputs and the YM3812 at
+  ports 60h and 61h) and its machine (1893: the Z80 and the YM3812 at
+  28 MHz / 8, the chip's IRQ to the Z80); the reset of both (922).
+  `src/mame/atlus/cave.cpp`: one board's 68000 map (line 1104) and its sound
+  (2905: one MSM6295 at 28 MHz / 28 with pin 7 high, both marked "not
+  verified" there).
+
 ### Vintage PC sound (src/core/audio/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)
 
 - **[NUKED-OPL3]** Nuke.YKT, *Nuked OPL3* 1.8, https://github.com/nukeykt/Nuked-OPL3

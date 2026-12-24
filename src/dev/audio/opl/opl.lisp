@@ -24,7 +24,7 @@
 ;;;;               an OPL3, [86BOX])
 ;;;;
 ;;;; Time: the chip makes a sample each 288 cycles of its 14.31818 MHz clock
-;;;; (+OPL-RATE+, 49716 Hz). OPL-CATCH-UP makes the samples up to the
+;;;; (+OPL-RATE+, 49716 Hz; a board with another crystal: ym3812.lisp). OPL-CATCH-UP makes the samples up to the
 ;;;; machine's time before each access, so a write takes effect between
 ;;;; samples as on the chip; each sample's outputs A and B (an OPL2's one
 ;;;; output on both sides) go into the chip's source (OPL-SRC), which the
@@ -106,22 +106,30 @@
         (setf (aref (opl-count o) k) c)))
   nil)
 
+;; The chip makes its samples one at a time; who paces it chooses the rate: OPL-CATCH-UP the PC's cards, a board
+;; with a crystal of its own DEFINE-MACHINE-SOUND (ym3812.lisp). The timers count samples.
+(defun opl-sample (o)
+  "one sample: the timers, then the voices into AUD-FM-OUTS (nothing when a host's real chip plays)"
+  (declare (type opl o))
+  (let ((m (opl-made o)))
+    (declare (type u64 m))
+    (when (and (logbitp 0 (opl-ctl o)) (= (logand m 3) 3)) (timer-tick o 0))
+    (when (and (logbitp 1 (opl-ctl o)) (= (logand m 15) 15)) (timer-tick o 1))
+    (unless (= (opl-real o) 1) (aud-fm-sample (opl-fm o) (if (= (opl-model o) 3) 36 18)))
+    (setf (opl-made o) (+ m 1)))
+  nil)
+
 (defun opl-catch-up (o upto)
   "the chip's samples made up to its sample UPTO (the machine's time at +OPL-RATE+)"
   (declare (type opl o) (type u64 upto))
-  (let ((fm (opl-fm o)) (n (if (= (opl-model o) 3) 36 18)))
-    (declare (type aud-fm fm) (type u32 n))
+  (let ((fm (opl-fm o)))
+    (declare (type aud-fm fm))
     (loop while (< (opl-made o) upto) do
-      (let ((m (opl-made o)))
-        (declare (type u64 m))
-        (when (and (logbitp 0 (opl-ctl o)) (= (logand m 3) 3)) (timer-tick o 0))
-        (when (and (logbitp 1 (opl-ctl o)) (= (logand m 15) 15)) (timer-tick o 1))
-        (cond ((= (opl-real o) 1) (aud-src-frame (opl-src o) 0 0))
-              (t (aud-fm-sample fm n)
-                 (if (= (opl-model o) 3)
-                     (aud-src-frame (opl-src o) (aref (aud-fm-outs fm) 0) (aref (aud-fm-outs fm) 1))
-                     (aud-src-frame (opl-src o) (aref (aud-fm-outs fm) 0) (aref (aud-fm-outs fm) 0)))))
-        (setf (opl-made o) (+ m 1)))))
+      (opl-sample o)
+      (cond ((= (opl-real o) 1) (aud-src-frame (opl-src o) 0 0))
+            ((= (opl-model o) 3)
+             (aud-src-frame (opl-src o) (aref (aud-fm-outs fm) 0) (aref (aud-fm-outs fm) 1)))
+            (t (aud-src-frame (opl-src o) (aref (aud-fm-outs fm) 0) (aref (aud-fm-outs fm) 0))))))
   nil)
 
 (defun opl-status (o)

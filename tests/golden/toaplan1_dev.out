@@ -1,2 +1,3 @@
+opl: the YM3812 plays by the YMF262's rules in its OPL2 mode (its own envelope mute, late channel parameters and DAC are not described)
 toaplan1_dev: 0 failures
 [exit 0]

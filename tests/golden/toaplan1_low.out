@@ -1,6 +1,7 @@
 rom rc 0
+opl: the YM3812 plays by the YMF262's rules in its OPL2 mode (its own envelope mute, late channel parameters and DAC are not described)
 frame 1 hash 4035B5C92B491325 size 320x240
 frame 2 hash 4035B5C92B491325 size 320x240
-frames 2, sentinel 7A01, irqs 2, z80 1, audio-nz 1
+frames 2, sentinel 7A01, irqs 2, z80 1, audio-nz 1, shared FF5A FF5A FF05
 pixels tile FF0000 spr 00FF00 bg 000000
 [exit 0]

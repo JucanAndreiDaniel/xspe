@@ -5,7 +5,7 @@
 
 (defconstant +master-hz+      20000000)
 (defconstant +bus-clocks+            8) ; 4 cycles of 10 MHz 68000 = 8 master clocks
-(defconstant +z80-clocks+            6) ; ~3.33 MHz Z80
+(defconstant +z80-sevenths+         40) ; a clock of the 3.5 MHz Z80 is 40/7 master clocks
 (defconstant +line-clocks+        1270) ; 262 lines/frame -> ~60.1 Hz
 (defconstant +lines-per-frame+     262)
 (defconstant +screen-w+            320)
@@ -17,7 +17,7 @@
 (defconstant +palram+ #x090000) ;   2 KiB RGB555 Palette RAM (1024 x u16)
 (defconstant +tmap+   #x0A0000) ;  64 KiB 4 x 16 KiB Tilemap Layers (64x64 x 4 B)
 (defconstant +sprram+ #x0B0000) ;   2 KiB Sprite RAM (128 sprites x 8 B)
-(defconstant +shram+  #x0C0000) ;   2 KiB Shared 68000/Z80 Sound RAM
+(defconstant +shram+  #x0C0000) ;   2 KiB RAM shared by the 68000 and the Z80
 (defconstant +srom+   #x0D0000) ;  64 KiB Z80 Sound ROM
 (defconstant +tchr+   #x0E0000) ;  64 KiB 4-bpp 8x8 Tile GFX ROM
 (defconstant +schr+   #x0F0000) ;  64 KiB 4-bpp 16x16 Sprite GFX ROM

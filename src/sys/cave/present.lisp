@@ -23,7 +23,7 @@
   nil)
 
 (defun cave-line-event ()
-  (cave-audio-line)
+  (cave-audio-advance +line-clocks+)
   (setq *vline* (+ *vline* 1))
   (when (= *vline* 240)
     (setf (m68k-irq *cpu*) 1))

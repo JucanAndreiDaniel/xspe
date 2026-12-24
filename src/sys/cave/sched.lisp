@@ -11,11 +11,11 @@
 (defconstant +screen-h+            240)
 
 ;; Flat guest memory regions
-(defconstant +prom+   #x000000) ; 1 MiB 68000 Program ROM
+(defconstant +prom+   #x000000) ; 512 KiB 68000 Program ROM (the region has 1 MiB)
 (defconstant +ram+    #x100000) ; 64 KiB 68000 Work RAM
-(defconstant +palram+ #x110000) ; 32 KiB RGB555 Palette RAM (16384 x u16)
-(defconstant +tmap+   #x120000) ; 48 KiB 3 x 16 KiB Tilemap Layers (64x64 x 4 B)
-(defconstant +sprram+ #x130000) ;  4 KiB Sprite RAM (256 sprites x 16 B)
+(defconstant +palram+ #x110000) ; 64 KiB RGB555 Palette RAM
+(defconstant +tmap+   #x120000) ; 32 KiB Layer 0 (64x64 x 4 B in its first 16 KiB)
+(defconstant +sprram+ #x130000) ; 64 KiB Sprite RAM (256 sprites x 16 B in its first 4 KiB)
 (defconstant +tchr+   #x140000) ; 64 KiB 4-bpp 8x8 Tile GFX ROM
 (defconstant +schr+   #x150000) ; 64 KiB 4-bpp 16x16 Sprite GFX ROM
 (defconstant +adpcm+  #x160000) ; 64 KiB OKI MSM6295 ADPCM Sample ROM

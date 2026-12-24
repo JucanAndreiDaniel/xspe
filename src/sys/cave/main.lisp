@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.cave.main
-  (:use :cl :core :lib :isa.m68k :dev.audio.ym2413 :dev.audio.msm6295 :sys.cave :run))
+  (:use :cl :core :lib :isa.m68k :dev.audio.msm6295 :sys.cave :run))
 
 (in-package :sys.cave.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a CAVE 68000 P-ROM or CAVE multi-ROM bundle"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-(define-state :packages (:dev.audio.ym2413 :dev.audio.msm6295 :sys.cave))
+(define-state :packages (:dev.audio.msm6295 :sys.cave))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

@@ -24,7 +24,7 @@
 
 (defun tp1-line-event ()
   (z80-catch-up)
-  (tp1-audio-line)
+  (tp1-audio-advance +line-clocks+)
   (setq *vline* (+ *vline* 1))
   (when (= *vline* 240)
     (setf (m68k-irq *cpu*) 4))

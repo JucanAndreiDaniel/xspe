@@ -1,28 +1,27 @@
-;;;; low.lisp - CAVE 68000 + YM2413 OPLL + MSM6295 evaluated & lowered to C99.
+;;;; low.lisp - CAVE 68000 + MSM6295 evaluated & lowered to C99.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.cave)
 
-(declaim (type (simple-array u16 (74)) *cave-68k*))
+(declaim (type (simple-array u16 (62)) *cave-68k*))
 
 (defparameter *cave-68k*
-  (make-array 74 :element-type 'u16 :initial-contents
-    '(;; 0100h: Palette 1=Red, 2=Green, 3=Blue
-      #x33FC #x7C00 #x0020 #x0002
-      #x33FC #x03E0 #x0020 #x0004
-      #x33FC #x001F #x0020 #x0006
-      ;; BG0 (0,0) = tile 1, pal 0 (300000h)
+  (make-array 62 :element-type 'u16 :initial-contents
+    '(;; 0100h: Palette 1=Red, 2=Green, 3=Blue (500000h)
+      #x33FC #x7C00 #x0050 #x0002
+      #x33FC #x03E0 #x0050 #x0004
+      #x33FC #x001F #x0050 #x0006
+      ;; Layer 0 (0,0) = tile 1, pal 0 (300000h)
       #x33FC #x0000 #x0030 #x0000
       #x33FC #x0001 #x0030 #x0002
-      ;; Sprite 0 = pal 0, code 1, x=48, y=24 (400000h)
-      #x33FC #x0000 #x0040 #x0000
-      #x33FC #x0001 #x0040 #x0002
-      #x33FC #x0030 #x0040 #x0004
-      #x33FC #x0018 #x0040 #x0006
-      ;; YM2413 OPLL Ch0 Piano note (500001h=addr, 500003h=data)
-      #x13FC #x0030 #x0050 #x0001 #x13FC #x0030 #x0050 #x0003
-      #x13FC #x0010 #x0050 #x0001 #x13FC #x00AC #x0050 #x0003
-      #x13FC #x0020 #x0050 #x0001 #x13FC #x0018 #x0050 #x0003
+      ;; Sprite 0 = pal 0, code 1, x=48, y=24 (200000h)
+      #x33FC #x0000 #x0020 #x0000
+      #x33FC #x0001 #x0020 #x0002
+      #x33FC #x0030 #x0020 #x0004
+      #x33FC #x0018 #x0020 #x0006
+      ;; MSM6295 (800001h): phrase 1 on channel 0, full volume
+      #x13FC #x0081 #x0080 #x0001
+      #x13FC #x0010 #x0080 #x0001
       ;; Sentinel CA7Eh -> 100000h, IRQ counter 0 -> 100002h
       #x33FC #xCA7E #x0010 #x0000
       #x33FC #x0000 #x0010 #x0002
@@ -42,13 +41,18 @@
     (mem-write 8 (+ buf 8) 64)                                ; 64 B Tile GFX
     (mem-write 8 (+ buf 12) #x00) (mem-write 8 (+ buf 13) #x01) ; 256 B Sprite GFX
     (mem-write 8 (+ buf 16) 64)                               ; 64 B ADPCM
+    ;; phrase 1 (header at 8): 000010h to 00003Fh, eight samples up and eight down
+    (let ((a (+ buf 20 512 64 256)))
+      (declare (type u32 a))
+      (mem-write 8 (+ a 10) #x10) (mem-write 8 (+ a 13) #x3F)
+      (dotimes (i 48) (mem-write 8 (+ a 16 i) (if (< (logand i 7) 4) #x77 #xFF))))
     ;; 68K vectors: SSP=0010F000, PC=00000100, Level 1 (064h)=000001C0
     (let ((p (+ buf 20)))
       (declare (type u32 p))
       (mem-write 8 (+ p 1) #x10) (mem-write 8 (+ p 2) #xF0)
       (mem-write 8 (+ p 6) #x01) (mem-write 8 (+ p 7) #x00)
       (mem-write 8 (+ p #x66) #x01) (mem-write 8 (+ p #x67) #xC0)
-      (dotimes (i 74)
+      (dotimes (i 62)
         (let ((w (aref *cave-68k* i)))
           (mem-write 8 (+ p #x100 (* i 2)) (ash w -8))
           (mem-write 8 (+ p #x100 (* i 2) 1) (logand w #xFF))))

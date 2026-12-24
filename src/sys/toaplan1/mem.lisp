@@ -8,22 +8,20 @@
 ;;;;   0C0000h-0C07FFh    2 KiB RGB555 Palette RAM (1024 entries)
 ;;;;   100000h-10FFFFh   64 KiB 4-layer Tilemap RAM
 ;;;;   140000h-1407FFh    2 KiB Sprite RAM (128 sprites)
-;;;;   180000h-18001Fh   32 B   Scroll & Video Control Registers
-;;;;   1C0000h-1C07FFh    2 KiB Shared 68000/Z80 Sound RAM
-;;;;   1E0000h-1E000Fh   16 B   JAMMA Inputs & DIP switches
+;;;;   180000h-180FFFh    4 KiB The 2 KiB RAM shared with the Z80, on the odd (low) bytes
+;;;;   1C0000h-1C001Fh   32 B   Scroll registers
+;;;;   1D0001h                  Sound reset (W): the Z80 and the YM3812
+;;;;
+;;;; The shared RAM and the sound reset are the board's ([MAME-ARCADE], docs/refs.md, src/mame/toaplan/toaplan1.cpp,
+;;;; lines 986-996); the inputs are on the Z80's ports (z80bus.lisp). Work RAM's size, the palette, tile and
+;;;; sprite RAM and the scroll registers are NOT the board's: it has video controllers there, not written yet.
 
 (in-package :sys.toaplan1)
 
-(declaim (type u16 *jamma-p1* *jamma-p2* *jamma-sys* *jamma-dip*))
-(defparameter *jamma-p1* #xFFFF)
-(defparameter *jamma-p2* #xFFFF)
-(defparameter *jamma-sys* #xFFFF)
-(defparameter *jamma-dip* #xFFFF)
 ;; Work RAM
 (define-code-watch :base #x080000 :bytes #x10000 :views (0))
 
 (defun tp1-mem-power-on ()
-  (setq *jamma-p1* #xFFFF *jamma-p2* #xFFFF *jamma-sys* #xFFFF *jamma-dip* #xFFFF)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
@@ -43,14 +41,12 @@
       ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-read 8 (+ +palram+ (- addr #x0C0000))))
       ((and (>= addr #x100000) (< addr #x110000)) (mem-read 8 (+ +tmap+ (- addr #x100000))))
       ((and (>= addr #x140000) (< addr #x140800)) (mem-read 8 (+ +sprram+ (- addr #x140000))))
-      ((and (>= addr #x180000) (< addr #x180020))
+      ((and (>= addr #x180000) (< addr #x181000))
+       (if (= (logand addr 1) 0)
+           #xFF
+           (progn (z80-catch-up) (mem-read 8 (+ +shram+ (ash (- addr #x180000) -1))))))
+      ((and (>= addr #x1C0000) (< addr #x1C0020))
        (let ((w (aref *vid-regs* (ash (logand addr #x1F) -1))))
-         (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-      ((and (>= addr #x1C0000) (< addr #x1C0800))
-       (z80-catch-up)
-       (mem-read 8 (+ +shram+ (- addr #x1C0000))))
-      ((and (>= addr #x1E0000) (< addr #x1E0010))
-       (let ((w (case (logand addr #x0E) (0 *jamma-p1*) (2 *jamma-p2*) (4 *jamma-sys*) (t *jamma-dip*))))
          (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
       (t #xFF))))
 
@@ -73,16 +69,18 @@
       ((and (>= addr #x0C0000) (< addr #x0C0800)) (mem-write 8 (+ +palram+ (- addr #x0C0000)) v))
       ((and (>= addr #x100000) (< addr #x110000)) (mem-write 8 (+ +tmap+ (- addr #x100000)) v))
       ((and (>= addr #x140000) (< addr #x140800)) (mem-write 8 (+ +sprram+ (- addr #x140000)) v))
-      ((and (>= addr #x180000) (< addr #x180020))
+      ((and (>= addr #x180000) (< addr #x181000))
+       (when (= (logand addr 1) 1)
+         (z80-catch-up)
+         (mem-write 8 (+ +shram+ (ash (- addr #x180000) -1)) v)))
+      ((= addr #x1D0001) (tp1-sound-reset))
+      ((and (>= addr #x1C0000) (< addr #x1C0020))
        (let* ((idx (ash (logand addr #x1F) -1))
               (cur (aref *vid-regs* idx)))
          (setf (aref *vid-regs* idx)
                (if (= (logand addr 1) 0)
                    (logior (ash (the u16 v) 8) (logand cur #xFF))
                    (logior (logand cur #xFF00) v)))))
-      ((and (>= addr #x1C0000) (< addr #x1C0800))
-       (z80-catch-up)
-       (mem-write 8 (+ +shram+ (- addr #x1C0000)) v))
       (t nil)))
   nil)
 

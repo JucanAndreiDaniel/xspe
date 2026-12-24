@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.cave
-  (:use :cl :core :lib :isa.m68k :dev.audio.ym2413 :dev.audio.msm6295)
+  (:use :cl :core :lib :isa.m68k :dev.audio.msm6295)
   (:export
     #:*cpu* #:*insns* #:*frames* #:*frame-limit* #:*insn-limit*
     #:*cave-stop* #:*hash-every* #:*audio-on* #:*audio-samples* #:*audio-nonzero*

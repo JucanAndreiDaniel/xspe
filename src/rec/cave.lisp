@@ -15,4 +15,4 @@
   :insn-limit sys.cave::*insn-limit*
   :machine :sys.cave
   :rom-size sys.cave::*prom-size*
-  :rom-max #x100000)
+  :rom-max #x080000)

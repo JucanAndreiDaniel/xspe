@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.toaplan1
-  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.ym2151)
+  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.opl)
   (:export
     #:*cpu* #:*z80* #:*insns* #:*z80-insns* #:*frames* #:*frame-limit* #:*insn-limit*
     #:*tp1-stop* #:*hash-every* #:*audio-on* #:*audio-samples* #:*audio-nonzero*
