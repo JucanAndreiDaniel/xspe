@@ -10,7 +10,7 @@
     #:aud-env-linear #:aud-env-exp #:aud-pan-gain #:aud-one-pole
     #:aud-biquad #:make-aud-biquad #:aud-biquad-step #:aud-bq-b0 #:aud-bq-b1 #:aud-bq-b2 #:aud-bq-a1 #:aud-bq-a2
     #:aud-delay #:make-aud-delay #:aud-dl-len #:aud-delay-step #:aud-echo-step
-    #:aud-rv-refl #:aud-rv-apf-in #:aud-rv-apf-out #:aud-i3dl2 #:make-aud-i3dl2 #:aud-i3dl2-refused #:defaudbank
+    #:aud-i3dl2 #:make-aud-i3dl2 #:aud-i3dl2-refused #:defaudbank
     #:aud-evq #:make-aud-evq #:aud-evq-n #:aud-evq-refused #:aud-ev-post #:aud-ev-due
     #:aud-rs #:make-aud-rs #:aud-rs-set #:aud-rs-in #:aud-rs-out #:aud-rs-interp #:aud-rs-hold-ticks #:aud-rs-feed
     #:aud-rs-tap

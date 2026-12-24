@@ -8,8 +8,4 @@
     #:spuv-block #:spuv-endx #:spuv-noise #:spuv-noise-timer #:spuv-counter #:spuv-flags
     #:spuv-reset #:spuv-key-on #:spuv-key-off #:spuv-decode #:spuv-next-address
     #:define-spu-voice #:spuv-noise-step
-    #:spu-volume-level #:clamp16 #:spu-reverb-net
-    ;; the reverb's registers, by [PSXSPX]'s names (SPU-REVERB-NET's PARAM)
-    #:vlin #:vrin #:viir #:vwall #:vcomb1 #:vcomb2 #:vcomb3 #:vcomb4 #:vapf1 #:vapf2 #:vlout #:vrout
-    #:mlsame #:mrsame #:dlsame #:drsame #:mldiff #:mrdiff #:dldiff #:drdiff #:mlcomb1 #:mlcomb2 #:mlcomb3 #:mlcomb4
-    #:mrcomb1 #:mrcomb2 #:mrcomb3 #:mrcomb4 #:mlapf1 #:mlapf2 #:mrapf1 #:mrapf2 #:dapf1 #:dapf2))
+    #:spu-volume-level #:clamp16))

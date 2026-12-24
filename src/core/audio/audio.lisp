@@ -22,8 +22,8 @@
 ;;;;   DEFAUDBANK makes a chip's bank of them, the core fields first.
 ;;;; - Buses: sums of voices with a level and a clamp rule (AUD-CLAMP), and
 ;;;;   effects as described operations (AUD-FX): a one-pole and a biquad
-;;;;   filter, a delay and an echo, reverb as a network of the stages below
-;;;;   (the PS SPU's network, dev/audio/spu; I3DL2's parameters, not rendered yet).
+;;;;   filter, a delay and an echo, reverb as a chip's network (the PS1's SPU: a voice
+;;;;   of DEFVOICE, sys/ps1; I3DL2's parameters, not rendered yet).
 ;;;; - Streams: frames at a rate, the simplest producer: lib's AUDIO-PUT is
 ;;;;   one, a 48 kHz stereo f32 stream.
 ;;;; - The output: its rate, channels, period and ring are the host's choice
@@ -297,19 +297,6 @@
     (declare (type s32 dl))
     (aud-delay-step d (+ x (aud-q15 dl feedback)))
     (aud-sat16 (+ x (aud-q15 dl mix)))))
-
-;; Reverb is a network of these stages over a work memory the chip owns (its reads and writes are the chip's,
-;; masked as its hardware masks them). The PS SPU's network ([PSXSPX] "SPU Reverb Formula") is written with them
-;; in dev/audio/spu (SPU-REVERB-NET).
-(defmacro aud-rv-refl (in wall prev vwall viir)
-  "a reflection: the input IN plus the WALL sample times VWALL, less the PREVious one, times VIIR, plus PREV"
-  `(+ (aud-q15 (- (+ ,in (aud-q15 ,wall ,vwall)) ,prev) ,viir) ,prev))
-(defmacro aud-rv-apf-in (x vapf delayed)
-  "an all-pass stage's write: X less its DELAYED sample times VAPF"
-  `(- ,x (aud-q15 ,vapf ,delayed)))
-(defmacro aud-rv-apf-out (w vapf delayed)
-  "an all-pass stage's output: its write W times VAPF plus the DELAYED sample"
-  `(+ (aud-q15 ,w ,vapf) ,delayed))
 
 ;; I3DL2 [I3DL2]: the listener's reverb as the Xbox's DirectSound and OpenAL's EFX give it. The parameters are
 ;; described (millibels, seconds, percent, Hz); no network renders them yet: a machine that asks for one is

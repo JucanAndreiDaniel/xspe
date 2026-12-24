@@ -76,16 +76,17 @@ attack, decay, sustain, release, `out`), then the chip's own. The PS SPU's
 bank (`src/dev/audio/spu`) is one, of format `spu-adpcm`, interpolation
 `gauss-spu`, envelope `spu-adsr`.
 
-Reverb is a network of stages over a work memory the chip owns (its reads
-and writes masked as its hardware masks them): `aud-rv-refl` (a
-reflection), `aud-rv-apf-in` and `aud-rv-apf-out` (an all-pass stage, its
-output reading its delayed sample again after its write). The PS SPU's
-network ([PSXSPX] "SPU Reverb Formula") is dev/audio/spu's `spu-reverb-net`: the
-chip names its registers by [PSXSPX]'s names and gives its work area's
-accessors, so the PS2's SPU2 can make the same network. I3DL2's listener
-reverb ([I3DL2], the Xbox's DirectSound, OpenAL's EFX) has its parameters
-described (`aud-i3dl2`) and no network yet: a machine that asks for one is
-refused with the name `aud-i3dl2-refused`, not given a wrong reverb.
+Reverb is a network of stages over a work memory the chip owns. A chip
+says it as a voice (`src/core/soundchip.lisp`): `defdelay` is the work
+memory as a delay line, `:taps` its sums, `:reflect` a reflection and
+`:allpass` an all-pass stage, whose output reads its delayed sample again
+after its write. The PS1's network ([PSXSPX] "SPU Reverb Formula") is
+`spu1-reverb-net` in `src/sys/ps1/spu.lisp`, over the chip's registers by
+[PSXSPX]'s names. The PS2's effects are not rendered yet: its wet mix is
+captured and goes no further. I3DL2's listener reverb ([I3DL2], the Xbox's
+DirectSound, OpenAL's EFX) has its parameters described (`aud-i3dl2`) and no
+network yet: a machine that asks for one is refused with the name
+`aud-i3dl2-refused`, not given a wrong reverb.
 
 ## Time and events
 
@@ -997,7 +998,7 @@ On the audio state:
 
 * **The PS1** (`src/sys/ps1/spu.lisp`, `src/dev/audio/spu`): the voices as a
   `defaudbank` with core's ADPCM, Gaussian table and dev/audio/spu's ADSR law;
-  the reverb as `spu-reverb-net`; the mix at 44.1 kHz to the ring by the
+  the reverb as `spu1-reverb-net`; the mix at 44.1 kHz to the ring by the
   host's rule. Bit for bit: Vib-Ribbon's 3000 frames give the same samples
   as before, the old step from s16 to the file (f32 x 32767, truncated)
   aside, which lost a value in two (`gamerun_ps1_audio_*`, `ps1_reverb`).

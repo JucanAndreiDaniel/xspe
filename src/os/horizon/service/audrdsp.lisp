@@ -1270,6 +1270,8 @@
   nil)
 
 ;;; ---- the effects in a frame (ScarletNX's effect_*, from Eden's renderer/command/effect) ---------------------
+;; the reverbs stay by hand: two positions a line, registers rounded to a float and back between the stages, another
+;; path at six channels. It is this service's program, not a circuit that DEFVOICE's network words say
 
 (defun ard-effect-said (type)
   "an effect of TYPE that is not rendered: said one time, its buffers stay as they are"

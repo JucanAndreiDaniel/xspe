@@ -34,10 +34,7 @@
 ;;;; - A volume register's level (SPU-VOLUME-LEVEL): the fixed mode; a
 ;;;;   sweep is taken at its target end (approximate).
 ;;;;
-;;;; - The reverb (SPU-REVERB-NET, "SPU Reverb Formula"): the network of
-;;;;   reflections, combs and all-pass filters over the chip's work area,
-;;;;   spelled in the audio state's stages; the chip gives its registers by
-;;;;   name and its work area's reads and writes.
+;;;; - The reverb is the chip's: the PS1's is a declared voice (sys/ps1's SPU1-REVERB-NET), the PS2's is not rendered.
 ;;;;
 ;;;; DEFINE-SPU-VOICE puts them in order for one voice and one sample: the
 ;;;; sample and its level's sides, the envelope, the pitch counter, and at a
@@ -238,37 +235,3 @@
   (unless (= (aref (spuv-phase b) v) 0)
     (setf (aref (spuv-phase b) v) 4 (aref (spuv-envctr b) v) 0))
   nil)
-
-;;; ---- the reverb ----------------------------------------------------------------------------------
-
-;; (spu-reverb-net (LIN RIN) PARAM READ WRITE OUTL OUTR): a step of [PSXSPX]'s "SPU Reverb Formula" with the input
-;; LIN RIN, its output set into the places OUTL OUTR. (PARAM name) is the chip's form for each register by its
-;; [PSXSPX] name: the volumes (vLIN vRIN vIIR vWALL vCOMB1-4 vAPF1-2 vLOUT vROUT, signed Q15) and the work area's
-;; offsets in bytes (mLSAME mRSAME dLSAME dRSAME mLDIFF mRDIFF dLDIFF dRDIFF mLCOMB1-4 mRCOMB1-4 mLAPF1-2 mRAPF1-2
-;; dAPF1-2); (READ off) reads the work area OFF bytes from its current address, (WRITE off v) writes it as the chip
-;; does. The stages are the audio state's (AUD-RV-REFL, AUD-RV-APF-IN, AUD-RV-APF-OUT), in the formula's order:
-;; an all-pass stage's output reads its delayed sample again after its write.
-(defmacro spu-reverb-net ((lin rin) param read write outl outr)
-  (labels ((p (name) (list param name))
-           (rd (x) (list read x))
-           (wr (x v) (list write x v))
-           (named (fmt k) (intern (format nil fmt k) :dev.audio.spu))
-           (comb (side)
-             `(+ ,@(loop for k from 1 to 4
-                         collect `(aud-q15 ,(p (named "VCOMB~D" k)) ,(rd (p (named side k))))))))
-    (let ((l (gensym "L")) (r (gensym "R")) (lo (gensym "LO")) (ro (gensym "RO")))
-      `(let* ((,l (aud-q15 ,lin ,(p 'vlin))) (,r (aud-q15 ,rin ,(p 'vrin))))
-         (declare (type s32 ,l ,r))
-         ;; same side and different side reflections
-         ,@(loop for (m d in) in `((mlsame dlsame ,l) (mrsame drsame ,r) (mldiff drdiff ,l) (mrdiff dldiff ,r))
-                 collect (wr (p m) `(aud-rv-refl ,in ,(rd (p d)) ,(rd `(- ,(p m) 2)) ,(p 'vwall) ,(p 'viir))))
-         ;; the combs
-         (let ((,lo ,(comb "MLCOMB~D")) (,ro ,(comb "MRCOMB~D")))
-           (declare (type s32 ,lo ,ro))
-           ;; the all-pass filters
-           ,@(loop for (x m d v) in `((,lo mlapf1 dapf1 vapf1) (,ro mrapf1 dapf1 vapf1)
-                                      (,lo mlapf2 dapf2 vapf2) (,ro mrapf2 dapf2 vapf2))
-                   append `((setq ,x (aud-rv-apf-in ,x ,(p v) ,(rd `(- ,(p m) ,(p d)))))
-                            ,(wr (p m) x)
-                            (setq ,x (aud-rv-apf-out ,x ,(p v) ,(rd `(- ,(p m) ,(p d)))))))
-           (setq ,outl (aud-q15 (clamp16 ,lo) ,(p 'vlout)) ,outr (aud-q15 (clamp16 ,ro) ,(p 'vrout))))))))

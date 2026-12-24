@@ -28,6 +28,30 @@
   DEFVOICE V: (:SEND BUS 1 :CLIP) has too much, too little or a word that is not one of its own
 (defvoice v () (:send bus 1 :clip 1))
   DEFVOICE V: (:SEND BUS 1 :CLIP 1) has too much, too little or a word that is not one of its own
+(progn (defvoice early () (:do (f mix))) (defvoice v () (:send mix 1)) (defvoices f (early v)))
+  DEFVOICE EARLY: reads the bus MIX before V has sent to it, so before its sum is whole
+(progn (defvoice v () (:send mix 1)) (defvoices f (v)))
+  DEFVOICE V: nothing reads the bus MIX after it, and it is no SUM of VOICES-SOUND
+(progn (defvoice v () (:let (mix s32 1)) (:send mix mix)) (defvoices f (v)))
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, its index, a :pulse)
+(progn (defvoice v () (:send *a* 1)) (defvoices f (v)))
+  DEFVOICE V: the bus *A* is a global variable; a bus is a name of no variable, its sum 0 at each step
+(defvoice v () (:gain mul) (:gain mul))
+  DEFVOICE V: more than one :gain
+(defvoice v () (:taps w (1 (d 0))) (:gain mul))
+  DEFVOICE V: :gain stands before :taps, :reflect and :allpass
+(defvoice v () (:gain mul) (:taps w (1)))
+  DEFVOICE V: :taps wants (GAIN AT) each, not (:TAPS W (1))
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 1) :in *a* :wall 1))
+  DEFVOICE V: (:REFLECT (D 0) :FROM (D 1) :IN *A* :WALL 1) has too much, too little or a word that is not one of its own
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 1) :in *a* :wall 1 :iir 2 :damp 3))
+  DEFVOICE V: :REFLECT has no word :DAMP (:FROM :IN :WALL :IIR :BACK)
+(defvoice v () (:gain mul) (:allpass w 1 :at (d 0) :at (d 1)))
+  DEFVOICE V: (:ALLPASS W 1 :AT (D 0) :AT (D 1)) wants :DELAY
+(defdelay d :type s32 :at *a* :step 0 :in (*b* 0) :length 8)
+  DEFDELAY D: :type S32, and only s16 is read and written
+(defdelay d :type s16 :at *a* :in (*b* 0) :length 8)
+  DEFDELAY D: :at VARIABLE, :step FORM, :length L and :in (ARRAY BASE) are needed
 (progn (defvoice v () (:envelope *a* (1 (setq *b* 1) :unless t))) (defvoices f (v)))
   V, phase 1 has no word :UNLESS (:UNTIL :NEXT :CLEAR)
 (progn (defvoice v () (:keep *a*) (:toggle *b*)) (defvoices f (v)))

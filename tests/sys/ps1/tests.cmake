@@ -26,7 +26,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
 
     # the SPU's voices through its ports: every sample of the two captured voices, hashed
     xspe_eval_test(ps1_spuvoice ${ps1_lisp} ${ps1_t}/spuvoice.lisp)
-    # the reverb as dev/audio/spu's network on the audio state's stages, against the formula as spu.lisp spelled it before
+    # the declared reverb (SPU1-REVERB-NET over RV-WORK), against the formula as spu.lisp spelled it before
     xspe_eval_test(ps1_reverb ${ps1_lisp} ${ps1_t}/reverb.lisp)
     # the CPU's instruction fetches through the memory map: the scratchpad, a port, nothing
     xspe_eval_test(ps1_fetch ${ps1_lisp} ${ps1_t}/fetch.lisp)
