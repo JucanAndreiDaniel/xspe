@@ -3548,8 +3548,8 @@ static void prop_put(Map *p, const char *name, int how, const Strs *v, size_t k)
 		buf_puts(&b, add);
 		map_put(p, name, buf_str(&b));
 		free(b.p);
-	} else
-		map_put(p, name, *old ? old : add);
+	} else if (!*old) /* else the old value stays: OLD is the entry's own text, which map_put frees first */
+		map_put(p, name, add);
 	free(add);
 }
 
