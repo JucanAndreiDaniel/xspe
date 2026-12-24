@@ -740,7 +740,7 @@
       (setf (breg o off) (logand v keep)))
   nil)
 
-(defdevice nvme-bar :size #x4000 :state (nvme o :declared t) :rest (breg o off))
+(defdevice nvme-bar :size #x4000 :aligned t :state (nvme o :declared t) :rest (breg o off))
 (defdevreg nvme-bar intms  #x000C :keep 0 :read (nvme-intm o) :write ((intm-write o +r-intms+ v)))
 (defdevreg nvme-bar intmc  #x0010 :keep 0 :read (nvme-intm o) :write ((intm-write o +r-intmc+ v)))
 (defdevreg nvme-bar cc     #x0014 :keep 0 :read (breg o +r-cc+) :write ((cc-write o v)))

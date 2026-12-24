@@ -441,7 +441,7 @@
 
 ;;; The registers ([XHCI] 5.3-5.6). A write is by byte lanes; V is the word that the lanes make of the old one (OLD),
 ;;; WRITTEN the bytes written. The capabilities, PAGESIZE and the reserved words are not writable.
-(defdevice xhci-regs :size #x4000 :lanes t :state (xhci o :declared t) :rest (xhci-r o off))
+(defdevice xhci-regs :size #x4000 :lanes t :aligned t :state (xhci o :declared t) :rest (xhci-r o off))
 (defdevreg xhci-regs caps    #x00 :access :ro :place (xhci-r o +r-caps+))
 (defdevreg xhci-regs hcsparams1 #x04 :access :ro :place (xhci-r o +r-hcs1+))
 (defdevreg xhci-regs hcsparams2 #x08 :access :ro :place (xhci-r o +r-hcs2+))

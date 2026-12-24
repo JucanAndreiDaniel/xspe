@@ -446,6 +446,7 @@
   (w #xC 1)
   (chk "3.1.3 INTMS masks vector 0: INTA# down, STS.IS clear" (logior (ash (line) 32) (r #xC) (cr 4))
        #x00100007)
+  (chk "a read at no multiple of 4 has no register: the word, which INTMS does not keep" (r #xD) 0)
   (w #x10 1)
   (chk "3.1.4 INTMC unmasks it" (logior (ash (line) 32) (r #xC)) #x100000000)
   (cw 4 #x406)

@@ -23,9 +23,11 @@ ok 5.4.1 RS set: HCHalted clear, a microframe of 500 ticks due
 ok 499 ticks: MFINDEX 0
 ok 5.5.1 2001 more: MFINDEX 5
 ok 5.4.1 RS clear: HCHalted, MFINDEX holds
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 ok 5.5.1 16383 microframes: MFINDEX 3FFFh, no event
 ok 6.4.2.8 MFINDEX wraps with EWE: an MFINDEX Wrap Event, Success; IP, EINT, the line
 ok the event taken: IP clear, the line down
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 ok 4.9.3 a command written, the doorbell not rung: nothing
 ok 4.6.2 No Op: a Command Completion Event, Success, the command's address
 ok 4.17 IP and EHB set, EINT, the line; CRR, the pointer reading 0
@@ -42,11 +44,13 @@ ok the ring started again: the command at the dequeue pointer
 ok 5.4.5 CRCR written while the ring runs, without CS or CA: nothing
 ok 5.6 doorbell 0's target 5, a slot's doorbell: nothing (the next event's TRB still the first lap's, cycle 1)
 ok 5.4.1 RS clear: CRR 0, a doorbell does nothing
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: an event with the event ring full is lost
 ok 4.9.4 ERDP at the start: 14 events, then an Event Ring Full Error, then the event lost
 ok 5.5.2.3.3 ERDP to the full error's TRB, EHB cleared: an event left past it, IP again
 ok 5.5.2.3.3 ERDP at the enqueue pointer: nothing left, no IP
 ok 6.5 the segment's end: the cycle state toggles, the next event at its start with cycle bit 0
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 ok 4.17.2 IMODC 0: IP at once, IMODC loaded with IMODI
 ok 4.17.2 IMODC 100: the event pending, no IP, 100 ticks to it
 ok 99 ticks: still no IP
@@ -54,18 +58,24 @@ ok 4.17.2 IMODC 0: IP, the line, IMODC loaded again
 ok 4.17.2 EHB still set: an event holds no IP
 ok 5.5.2.3.3 EHB cleared, ERDP short of the enqueue pointer: IP
 ok 4.17 INTE clear: the line down, IP kept
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there
 ok Address Device with BSR set: refused, the ring stopped there, running
 ok and again at the next doorbell
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there
 ok Get Port Bandwidth: refused, no event
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: the command ring still has TRBs after 16384: its service stops there
 ok a command ring of one Link TRB to itself: refused after 16384 TRBs, nothing else
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: an event ring segment of fewer than 16 or more than 4096 TRBs is refused: no event ring
 xhci: an event with no event ring is lost (ERSTBA not written, or its segment's size refused)
 ok an event ring segment of 8 TRBs: refused, no event ring; the event lost
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 xhci: an event with ERDP outside the event ring's segment is lost
 ok ERDP outside the segment: the event lost
+ok a read at no multiple of 4 has no register: the word kept, not CRCR's answer
 ok 5.4.2 the command ring outside the memory: HSE, RS clear, halted, the line (HSEE)
 ok no microframe until a reset
 ok a 1 written clears HSE: the line down

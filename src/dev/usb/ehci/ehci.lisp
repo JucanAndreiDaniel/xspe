@@ -279,7 +279,7 @@
 
 ;;; The registers ([EHCI] 2.2, 2.3). What is not writable here: the capabilities, CTRLDSSEGMENT and the reserved words
 ;;; below the ports. A write is by byte lanes; V is the word that the lanes make of the old one, OLD.
-(defdevice ehci-regs :size #x4000 :lanes t :state (ehci o :declared t) :rest (ehci-r o off))
+(defdevice ehci-regs :size #x4000 :lanes t :aligned t :state (ehci o :declared t) :rest (ehci-r o off))
 (defdevreg ehci-regs caps    #x00 :access :ro :place (ehci-r o +r-caps+))
 (defdevreg ehci-regs hcs     #x04 :access :ro :place (ehci-r o +r-hcs+))
 (defdevreg ehci-regs hcc     #x08 :access :ro :place (ehci-r o +r-hcc+))

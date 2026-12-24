@@ -10,6 +10,7 @@ ok 2.3.6, 2.3.7 PERIODICLISTBASE's 12 low bits and ASYNCLISTADDR's 5 read 0
 ok 2.3.2 USBSTS written all ones: nothing to clear, HCHalted the controller's
 ok a byte written to PERIODICLISTBASE's lane 2: that byte
 ok a byte written to USBCMD's lane 2: ITC
+ok a write at no multiple of 4 has no register: USBCMD keeps its ITC
 ok 2.3.9 Port Owner written 0 with CONFIGFLAG 0: still the companion's
 ok 2.3.8, 4.2 CONFIGFLAG going to 1 (bit 0 only): every port this controller's
 ok 2.3.9 all ones to a port with no device: PR, PTC, the wake enables, Port Owner; not PE, Suspend, FPR, PP's 1 kept

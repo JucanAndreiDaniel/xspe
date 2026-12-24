@@ -82,6 +82,8 @@
   (check "a byte written to PERIODICLISTBASE's lane 2: that byte" (r #x34) #xFF34F000)
   (ehci-write *o* #x20 #xFFFFFFFF #x00FF0000)
   (check "a byte written to USBCMD's lane 2: ITC" (r #x20) #xFF0000)
+  (ehci-write *o* #x21 0 #x00FF0000)
+  (check "a write at no multiple of 4 has no register: USBCMD keeps its ITC" (r #x20) #xFF0000)
   (w #x20 #x80000)
   ;; ---- CONFIGFLAG and the ports (2.3.8, 2.3.9, 4.2)
   (w #x64 0)

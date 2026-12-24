@@ -136,6 +136,7 @@ ok read back: 10001
 ok vector 5 of no I/O queue: Invalid Field: 6002
 ok 7.5.1 INTA# up: 01
 ok 3.1.3 INTMS masks vector 0: INTA# down, STS.IS clear: 100007
+ok a read at no multiple of 4 has no register: the word, which INTMS does not keep: 00
 ok 3.1.4 INTMC unmasks it: 100000000
 ok 2.1.2 CMD.ID: INTA# down, STS.IS still set: 180406
 ok acknowledged: 00
