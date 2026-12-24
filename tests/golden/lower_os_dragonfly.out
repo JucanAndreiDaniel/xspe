@@ -1,0 +1,16 @@
+write: hi-> 2 (host flags 000000)
+-> 3 (host flags 001101)
+-> 4 (host flags 000000)
+unix: openat below a directory's descriptor is not described
+-> -78 (host flags 000000)
+-> -22 (host flags 000000)
+dragonfly-x86-64: call mmap (197) is declared but not served
+-> -78 (host flags 000000)
+dragonfly-x86-64: call fstat (476) is declared but not served
+-> -78 (host flags 000000)
+dragonfly-x86-64: call break (17) is not described
+-> -78 (host flags 000000)
+dragonfly-x86-64: no call number 4095
+-> -78 (host flags 000000)
+word 0000000000000009 flag 1
+exit: 1 7

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # src/os/unix: what the Unix and POSIX systems share
 
-Package `OS.UNIX`. A system's own folder (`src/os/linux`, `src/os/freebsd`) gives the data; this folder gives
+Package `OS.UNIX`. A system's own folder (`src/os/linux`, `src/os/freebsd`, `src/os/dragonfly`) gives the data; this folder gives
 the meaning, once. The same declarations answer a guest's calls and make the calls of a kit that runs on the system.
 
 | File | What |
@@ -20,7 +20,8 @@ the meaning, once. The same declarations answer a guest's calls and make the cal
 2. In `src/os/<system>/`: `README.md`, `files.cmake` (include `../unix/files.cmake`), `package.lisp` (a package for
    each numbering), the conventions (`define-unix-conv`), the systems (`define-unix-system`) and the layouts.
 3. Declare each difference: `:calls` maps the system's own name to the shared call, `:refused` names a call and
-   the reason. Do not test the system or the ISA at run time, and do not write a special case in `serve.lisp`.
+   the reason, `:pads` names the argument words that mean nothing. Do not test the system or the ISA at run time,
+   and do not write a special case in `serve.lisp`.
 4. Add a shared call to `calls.lisp` only when its meaning is that of every system that has it.
 
 ## Refusals

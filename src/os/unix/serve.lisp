@@ -131,7 +131,7 @@
   `(unix-open-at ,system ,path ,flags))
 
 (defunix-serve "openat" (system dirfd path flags mode)
-  `(if (= (sext 32 ,dirfd) ,(unix-const system :at "AT_FDCWD"))
+  `(if (= (wrap 32 ,dirfd) ,(wrap 32 (unix-const system :at "AT_FDCWD"))) ; 32 bits, however the header spells it
        (unix-open-at ,system ,path ,flags)
        (progn (say 0 "unix: openat below a directory's descriptor is not described")
               (unix-neg ,system "ENOSYS"))))
@@ -176,11 +176,12 @@
              (why (second (assoc own refused :test #'string=))))
         (push (list number
                     (cond (server
-                           (let ((argc (length (getf (cdr (assoc (third d) *unix-calls* :test #'string=)) :args))))
+                           (let* ((at (unix-call-words system own (third d)))
+                                  (argc (+ (length at) (length (unix-pads system own)))))
                              ;; arguments on a stack are not read
                              (if (> argc (length (unix-conv-fact (unix-system-fact system :conv) :args)))
                                  `(unix-refuse ,system ,number ,own "takes arguments on the stack: not described")
-                                 `(,server ,system ,@(subseq words 0 argc)))))
+                                 `(,server ,system ,@(mapcar (lambda (i) (nth i words)) at)))))
                           (why `(unix-refuse ,system ,number ,own ,(format nil "is refused: ~A" why)))
                           (d `(unix-refuse ,system ,number ,own "is declared but not served"))
                           (t `(unix-refuse ,system ,number ,own "is not described"))))

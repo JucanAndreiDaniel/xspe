@@ -14,6 +14,7 @@ What is taken (docs/refs.md):
   names. No comment, declaration or other text of the kernel is copied; the output is this generator's own.
 - freebsd: from sys/kern/syscalls.master, a call's number, name and argument count; from the headers, the same
   constants. BSD-licensed: the files' copyright lines go into the output.
+- dragonfly: as freebsd, with DragonFly's form of syscalls.master (DRAGONFLY_ENTRY).
 A run on the same inputs writes the same files. A system is added as a function of SYSTEMS."""
 
 import argparse
@@ -176,13 +177,18 @@ LINUX_NOTICE = (';;;; Facts of Linux\'s binary interface only, call numbers, nam
 
 # ---- FreeBSD ---------------------------------------------------------------------------------------------------------
 
-def freebsd_master(text):
+# one entry of a syscalls.master: number, type, prototype, the call's other name where the file gives one. FreeBSD
+# has an audit column and closes a prototype on its own line
+FREEBSD_ENTRY = r'^(\d+)\s+\S+\s+([A-Z0-9_|]+)\s*\{(.*?)^\s*\}()'
+
+
+def freebsd_master(text, entry_form=FREEBSD_ENTRY):
     """(number, name, argument count) of each call a new program can make: the STD entries of syscalls.master. A
     COMPAT, OBSOL, UNIMPL or RESERVED entry has no line"""
     calls = []
-    entry = re.compile(r'^(\d+)\s+\S+\s+([A-Z0-9_|]+)\s*\{(.*?)^\s*\}', re.M | re.S)
+    entry = re.compile(entry_form, re.M | re.S)
     text = re.sub(r'^\s*[;%#].*$', '', text, flags=re.M)
-    for number, kind, proto in entry.findall(text):
+    for number, kind, proto, other in entry.findall(text.replace('\\\n', ' ')):
         kinds = kind.split('|')
         if any(k.startswith(('COMPAT', 'OBSOL', 'UNIMPL', 'RESERVED', 'NOTSTATIC')) for k in kinds):
             continue
@@ -190,11 +196,11 @@ def freebsd_master(text):
         if not m:
             raise SystemExit('osgen: syscalls.master: entry %s has no prototype' % number)
         args = m.group(2).strip()
-        calls.append((int(number), m.group(1), 0 if args in ('', 'void') else args.count(',') + 1))
+        calls.append((int(number), other or m.group(1), 0 if args in ('', 'void') else args.count(',') + 1))
     return calls
 
 
-def freebsd_notice(texts):
+def freebsd_notice(texts, project='FreeBSD'):
     """the inputs' copyright, licence and disclaimer comments, whole, as BSD's terms keep them in source"""
     blocks = []
     for text in texts:
@@ -202,7 +208,7 @@ def freebsd_notice(texts):
         if m and 'Copyright' in m.group(1) and m.group(1) not in blocks:
             blocks.append(m.group(1))
     lines = [re.sub(r'^\s*\* ?', '', line).rstrip() for block in blocks for line in block.strip('\n').splitlines()]
-    return (';;;; BSD-licensed inputs (FreeBSD, docs/refs.md). Their copyright and licence notices:\n;;;;\n'
+    return (';;;; BSD-licensed inputs (%s, docs/refs.md). Their copyright and licence notices:\n;;;;\n' % project
             + ''.join((';;;;   %s' % line).rstrip() + '\n' for line in lines if line.strip() != '*') + ';;;;\n')
 
 
@@ -213,9 +219,23 @@ def freebsd(src):
            constants([src(h) for h in heads]))
 
 
+# ---- DragonFly BSD ---------------------------------------------------------------------------------------------------
+
+# no audit column; a prototype closes on its own line or not, and SYS_<name> takes the name after it, when there is one
+DRAGONFLY_ENTRY = r'^(\d+)[ \t]+([A-Z]+)[ \t]*\{([^}]*)\}[ \t]*(\w*)'
+
+
+def dragonfly(src):
+    master = 'sys/kern/syscalls.master'
+    heads = ['sys/sys/errno.h', 'sys/sys/fcntl.h', 'sys/sys/mman.h', 'sys/sys/signal.h']
+    yield ('tables', 'dragonfly', [master] + heads, freebsd_master(src(master), DRAGONFLY_ENTRY),
+           constants([src(h) for h in heads]))
+
+
 SYSTEMS = {
     'linux': (linux, lambda src, inputs: LINUX_NOTICE),
     'freebsd': (freebsd, lambda src, inputs: freebsd_notice([src(i) for i in inputs])),
+    'dragonfly': (dragonfly, lambda src, inputs: freebsd_notice([src(i) for i in inputs], 'DragonFly BSD')),
 }
 
 

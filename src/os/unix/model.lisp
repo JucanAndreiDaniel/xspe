@@ -8,7 +8,8 @@
 ;;;;   (define-unix-constants NUMBERING :group ("NAME" value) ...)  generated: its constants
 ;;;;   (define-unix-conv CONV :abi ABI :number "REG" :args ("REG" ...) :result "REG" :error how :insn "text"
 ;;;;                     :clobbers ("reg" ...) :ref "[CITE]")       how a call enters the kernel on one ISA
-;;;;   (define-unix-system NAME :numbers N :conv C :calls (("its" "shared") ...) :refused (("its" "why") ...))
+;;;;   (define-unix-system NAME :numbers N :conv C :calls (("its" "shared") ...) :refused (("its" "why") ...)
+;;;;                       :pads (("its" position ...) ...))         argument words of its calls that mean nothing
 ;;;;
 ;;;; define-unix-system is in the system's package, after (os:define-svc-table), and gives it DEFSVC-DECL's
 ;;;; declaration of each call of its numbering that is declared: the system's own name maps to the shared one.
@@ -44,6 +45,16 @@
       (second (or (assoc name (cddr set) :test #'string=)
                   (error "os.unix: ~A has no ~(~A~) constant ~A" system group name)))))
 
+  (defun unix-pads (system own)
+    "the positions, from 0, of the padding words among the arguments of SYSTEM's call OWN"
+    (cdr (assoc own (unix-system-fact system :pads) :test #'string=)))
+
+  (defun unix-call-words (system own shared)
+    "the positions of the words of SYSTEM's call OWN that are SHARED's arguments, in order"
+    (let ((pads (unix-pads system own))
+          (n (length (getf (cdr (assoc shared *unix-calls* :test #'string=)) :args))))
+      (loop for i from 0 below (+ n (length pads)) unless (member i pads) collect i)))
+
   (defun unix-declared (system)
     "((number \"its name\" \"shared name\") ...): the calls of SYSTEM's numbering that are declared. A table that
      gives an argument count which the declaration does not have is an error"
@@ -51,7 +62,7 @@
           (refused (unix-system-fact system :refused))
           (numbers (unix-numbers system))
           (out nil))
-      (dolist (r (append renames refused))
+      (dolist (r (append renames refused (unix-system-fact system :pads)))
         (unless (find (first r) numbers :key #'second :test #'string=)
           (error "os.unix: ~A names the call ~A, which its numbering has not" system (first r))))
       (dolist (n numbers (nreverse out))
@@ -59,9 +70,10 @@
                (shared (or (second (assoc own renames :test #'string=)) own))
                (call (assoc shared *unix-calls* :test #'string=)))
           (when (and call (not (assoc own refused :test #'string=)))
-            (when (and (third n) (/= (third n) (length (getf (cdr call) :args))))
-              (error "os.unix: ~A's ~A has ~D arguments, the declaration of ~A ~D" system own (third n) shared
-                     (length (getf (cdr call) :args))))
+            (let ((argc (+ (length (getf (cdr call) :args)) (length (unix-pads system own)))))
+              (when (and (third n) (/= (third n) argc))
+                (error "os.unix: ~A's ~A has ~D arguments, the declaration of ~A ~D" system own (third n) shared
+                       argc)))
             (push (list (first n) own shared) out)))))))
 
 (defmacro defunix-call (name &key ret args)

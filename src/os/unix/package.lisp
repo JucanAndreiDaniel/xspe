@@ -6,7 +6,7 @@
   (:export
     ;; declarations (model.lisp): the shared calls, a numbering's tables, a system
     #:defunix-call #:define-unix-numbers #:define-unix-constants #:define-unix-conv #:define-unix-system
-    #:unix-const #:unix-system-fact #:unix-conv-fact #:unix-declared
+    #:unix-const #:unix-system-fact #:unix-conv-fact #:unix-declared #:unix-pads
     ;; serving (serve.lisp)
     #:define-unix-dispatch #:defunix-serve #:unix-result-word #:unix-result-flag #:unix-reset
     #:*unix-stopped* #:*unix-status* #:unix-path-open))

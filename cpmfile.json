@@ -788,5 +788,41 @@
         "package": "Osgen-freebsd-sys-sys-stat-h",
         "url": "https://raw.githubusercontent.com/freebsd/freebsd-src/7aedc8de6446ad5a10d553b926423c689f0a3363/sys/sys/stat.h",
         "version": "7aedc8de6446ad5a10d553b926423c689f0a3363"
+    },
+    "osgen-dragonfly:sys/kern/syscalls.master": {
+        "hash": "4eb1a675be946ba09c9a5f8070c0d8a29b8c24bd9fe9e01c0fccbb937d79c6a26e38656a73b35082c52bab9d4e63aa7fd77d94dce9f60b6cb3acc1ec5cac182c",
+        "package": "Osgen-dragonfly-sys-kern-syscalls-master",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/kern/syscalls.master",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-dragonfly:sys/sys/errno.h": {
+        "hash": "8a7b592febe8acc7bed1253a96333e8f44c6e3b4a8d75a66c2fae9a8f5335735f660e92a545dc673a39e130ed867aeeed363cb2898cc2f2d09e07d5aed0b0a9c",
+        "package": "Osgen-dragonfly-sys-sys-errno-h",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/errno.h",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-dragonfly:sys/sys/fcntl.h": {
+        "hash": "5afddd81fec0d3d1b25786dce843307623544eb621c0ed0054ed70c59a015a243a84e0421c5e841ce6e8f14bc71bae2d6c7bedb247e2d5c7911492cbe8516ea8",
+        "package": "Osgen-dragonfly-sys-sys-fcntl-h",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/fcntl.h",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-dragonfly:sys/sys/mman.h": {
+        "hash": "5de06454b7b10c2526a55611a066a506811f08b3907cc0f7039bbf0eebd948fd716dea2f81213bb2cdc80e853e67f2ab7dc32950f9b59fbd39b830cbeb56e2ad",
+        "package": "Osgen-dragonfly-sys-sys-mman-h",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/mman.h",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-dragonfly:sys/sys/signal.h": {
+        "hash": "15cd19ae9aba1e3715f4d61394fe07634907101f0dd9e4a7dff6b24809ac5ed5a2c7a6548579efea403208691955754e36277c29c3cc0b2a1d4f74fa0f45ea3d",
+        "package": "Osgen-dragonfly-sys-sys-signal-h",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/signal.h",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
+    },
+    "osgen-dragonfly:sys/sys/stat.h": {
+        "hash": "e531b0bfdd98fd1f5ad01788dd5c6829b52bb4042935a0f08c9348897140f1b1063f7878c8fde2bdcb1840fc91d55ec52842a714c4831a13b54a68a70071cc57",
+        "package": "Osgen-dragonfly-sys-sys-stat-h",
+        "url": "https://raw.githubusercontent.com/DragonFlyBSD/DragonFlyBSD/54d7118100cb99b741fe92cfd8d542c623b6f8d0/sys/sys/stat.h",
+        "version": "54d7118100cb99b741fe92cfd8d542c623b6f8d0"
     }
 }

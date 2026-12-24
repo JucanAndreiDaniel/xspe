@@ -10248,6 +10248,14 @@ code is never translated or copied. Cite the file and the commit.
 - **[FREEBSDTRAP]** freebsd-src at the same commit, BSD-2-Clause, facts only: `cpu_fetch_syscall_args` and
   `cpu_set_syscall_retval` of `sys/amd64/amd64/{trap,vm_machdep}.c` and `sys/arm64/arm64/{trap,vm_machdep}.c`
   (the registers of a system call, the carry flag and the errno).
+- **[OSGEN-DRAGONFLY]** The DragonFly Project. DragonFlyBSD, tag v6.4.2 (commit
+  54d7118100cb99b741fe92cfd8d542c623b6f8d0), read 2026-12-24. BSD-3-Clause (the headers, whose notices are in
+  src/os/dragonfly/gen) and the tree's BSD licence (`sys/kern/syscalls.master`): the numbers, names, argument
+  counts and constants, and the layouts of `sys/sys/stat.h` and `_timespec.h` with the types of `types.h`
+  (src/os/dragonfly/struct.lisp). Each input's URL and SHA-512 are in cpmfile.json (`osgen-dragonfly:*`).
+- **[DFLYTRAP]** DragonFlyBSD at the same commit, facts only: `syscall2` of
+  `sys/platform/pc64/x86_64/trap.c` (4-clause BSD; the carry flag, the errno, the arguments past six on the stack),
+  the `syscall` entry of `exception.S` there (`r10` is the fourth argument) and `lib/libc/x86_64/SYS.h`.
 - **[MANSYSCALL]** Linux man-pages 6.20 (2026-02-02), syscall(2), "Architecture calling conventions":
   https://man7.org/linux/man-pages/man2/syscall.2.html, read 2026-12-24. Facts only.
 

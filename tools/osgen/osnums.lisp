@@ -44,7 +44,7 @@
     (let* ((number (first d))
            (own (second d))
            (call (assoc (third d) os.unix::*unix-calls* :test #'string=))
-           (argc (length (getf (cdr call) :args))))
+           (argc (+ (length (getf (cdr call) :args)) (length (os.unix:unix-pads system own)))))
       (format t "#define XSPE_NR_~A ~D~%#define XSPE_ARGS_~A ~D~%" own number own argc)
       (when (and trap (<= argc (length regs)))
         (let* ((number-reg (string-downcase (os.unix:unix-conv-fact conv :number)))
