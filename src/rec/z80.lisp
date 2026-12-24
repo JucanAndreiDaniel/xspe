@@ -1,5 +1,6 @@
 ;;;; z80.lisp - shared Z80 recompiler glue: single-byte 4 T-state blocks, R/cycle accounting, run entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1283): an instruction's price, a form here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Shared by every machine whose machine.cmake sets XSPE_MACHINE_REC z80.
 ;;;; Uses the zero-file automatic pair (XSPE_AUTO_PAIR_z80x86 / z80a64 in

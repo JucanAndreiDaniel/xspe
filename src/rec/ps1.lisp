@@ -1,5 +1,6 @@
 ;;;; ps1.lisp - the PS1's R3000A recompiled: its code and RAM in the map, the time that its instructions take.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1283): what a fetch, a load and a busy unit take, functions here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; The machine's part of the R3000A's recompiler (the MIPS glue is mips.lisp, loaded before this). A recompiled run is
 ;;;; the interpreter's run instruction for instruction, its time too (src/sys/ps1/sched.lisp): DEFINE-REC-MACHINE's

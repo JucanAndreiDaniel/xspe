@@ -1,6 +1,5 @@
 ;;;; ps2.lisp - the PS2's R5900 and its IOP's R3000A recompiled: their code and RAM in the map, the step entries, the run loops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4379): a machine's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The machine's part of the EE's recompiler (the MIPS glue is mips.lisp,
 ;;;; loaded before this). The EE's time is its instructions (sys.ps2's

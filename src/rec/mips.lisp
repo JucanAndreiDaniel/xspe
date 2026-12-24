@@ -1127,12 +1127,9 @@
 
 ;;; ---- the load delay ---------------------------------------------------------------------------------
 
-(declaim (type u8 *rec-ld*) (type u64 *rec-load-mask*))
+(declaim (type u8 *rec-ld*))
 (defparameter *rec-ld* 0
   "32 + the GPR the instruction just translated put a value in flight to (r0 too), 0 when it put none (REC-INFLIGHT)")
-(defparameter *rec-load-mask* 0
-  "the instructions of the block being written that are loads with a native way (bit i: the i-th): a machine
-   that charges their time keeps it")
 
 (defun rec-land (prev insn)
   "INSN, native, ran with a value in flight (PREV: 32 + its GPR, 0 none,
@@ -1253,7 +1250,7 @@
              (declare (type u64 key) (ignore key))
              ,@(when cpu `((setq *rec-cpu* ,(position isa (rec-mips-isas)))))
              ,@(mips-rec-context map mask)
-             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0 *rec-load-mask* 0)
+             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0)
              ,@(when cpu '((rec-stack-begin)))
              ;; the fold (DEFINE-MIPS-FOLD) and the call's record start again (the first pass's)
              ,@(when cpu '((setq *rec-kn* 1 *rec-cnt-state* 0 *rec-cnt-slot-native* 0 *rec-sys-state* 0)))
@@ -1409,9 +1406,7 @@
                                  `(if (,access-p insn)
                                       ;; a load or store with a native way: its slow way is the interpreter's
                                       ;; slot (REC-ACCESS-FALLBACK)
-                                      (progn (when (/= (rec-load-bits insn) 0)
-                                               (setq *rec-load-mask* (logior *rec-load-mask* (ash 1 i))))
-                                             (,emit-access at i insn prev)
+                                      (progn (,emit-access at i insn prev)
                                              (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
                                       (progn (,slot-state)
                                              (rec-emit-fallback at i insn (,step-address insn))
@@ -1420,10 +1415,7 @@
                                          (rec-emit-fallback at i insn (,step-address insn))
                                          nil))))
                        ((/= (,kind insn) 0) (,emit-branch at i insn prev))
-                       ((,access-p insn)
-                        ,@(when cpu '((when (/= (rec-load-bits insn) 0)
-                                        (setq *rec-load-mask* (logior *rec-load-mask* (ash 1 i))))))
-                        (,emit-access at i insn prev))
+                       ((,access-p insn) (,emit-access at i insn prev))
                        ((,native insn t) ,@(funcall land 'prev) t)
                        (t (rec-emit-fallback at i insn (,step-address insn)) nil)))
                ;; the value this instruction put in flight, natively or not: the next lands it

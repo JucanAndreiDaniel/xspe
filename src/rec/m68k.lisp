@@ -1,5 +1,6 @@
 ;;;; m68k.lisp - shared 68000 recompiler glue for machines using the auto pair.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1283): an instruction's price, a form here. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Loaded automatically by src/rec/files.cmake for every machine naming
 ;;;; XSPE_MACHINE_REC m68k. Keeps the shared bus-cycle accounting, prefix-exit
