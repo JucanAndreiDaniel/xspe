@@ -119,9 +119,10 @@ int state_holds(const char *dir)
 
 /* ---- folders ---- */
 
-int state_mkdir(const char *path)
+static int mkdir_mode(const char *path, mode_t mode)
 {
 	char p[PATH_MAX];
+	(void)mode;
 	if (!path || !path[0] || state_copy(p, sizeof p, path) != 0)
 		return -1;
 	if (state_in_bundle(path)) {
@@ -133,11 +134,24 @@ int state_mkdir(const char *path)
 	for (char *s = p + 1; *s; s++)
 		if (*s == '/') {
 			*s = 0;
-			mkdir(p, 0755);
+			mkdir(p, mode);
 			*s = '/';
 		}
-	mkdir(p, 0755);
+	mkdir(p, mode);
 	return state_is_dir(p) ? 0 : -1;
+}
+
+int state_mkapp(enum state_kind kind)
+{
+	char base[PATH_MAX], app[PATH_MAX];
+	if (state_base(kind, base, sizeof base) != 0 || state_app(kind, app, sizeof app) != 0)
+		return -1;
+	return mkdir_mode(base, 0755) == 0 && mkdir_mode(app, 0700) == 0 ? 0 : -1;
+}
+
+int state_mkdir(const char *path)
+{
+	return mkdir_mode(path, 0700);
 }
 
 /* ---- the source tree ---- */
@@ -210,7 +224,7 @@ int state_conf(const char *prog, int create, char *out, size_t size)
 	if (n < 0 || (size_t)n >= sizeof name || state_app(ST_CONFIG, dir, sizeof dir) != 0
 	    || state_join(file, sizeof file, dir, name) != 0)
 		return -1;
-	if (create && state_mkdir(dir) != 0)
+	if (create && state_mkapp(ST_CONFIG) != 0)
 		return -1;
 #if XSPE_FILE_SPEC_COMPLIANT
 	/* a copy that fails answers no file: a new one would hide the old choices for good */
@@ -219,7 +233,7 @@ int state_conf(const char *prog, int create, char *out, size_t size)
 	if (access(file, F_OK) != 0 && state_portable_config(base, sizeof base) == 0
 	    && state_join(old, sizeof old, base, "xspe/") == 0 && strlen(old) + strlen(name) < sizeof old
 	    && stat(strcat(old, name), &st) == 0 && S_ISREG(st.st_mode)
-	    && (state_mkdir(dir) != 0 || copy_atomic(old, file) != 0)) {
+	    && (state_mkapp(ST_CONFIG) != 0 || copy_atomic(old, file) != 0)) {
 		fprintf(stderr, "state: %s cannot be copied to %s: %s\n", old, file, strerror(errno));
 		return -1;
 	}
@@ -271,11 +285,12 @@ int state_log(const char *build, char *out, size_t size)
 	char dir[PATH_MAX];
 #if XSPE_FILE_SPEC_COMPLIANT
 	(void)build;
-	if (state_app(ST_LOG, dir, sizeof dir) != 0)
+	if (state_app(ST_LOG, dir, sizeof dir) != 0 || state_mkapp(ST_LOG) != 0)
 		return -1;
+	return state_join(out, size, dir, "log.txt");
 #else
 	if (state_join(dir, sizeof dir, build, "gui") != 0)
 		return -1;
-#endif
 	return state_mkdir(dir) == 0 ? state_join(out, size, dir, "log.txt") : -1;
+#endif
 }

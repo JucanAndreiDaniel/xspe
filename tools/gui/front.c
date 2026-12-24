@@ -1502,7 +1502,11 @@ void fe_build_start(Fe *a)
 	if (a->logf)
 		fclose(a->logf);
 	a->logf = NULL;
+#if XSPE_FILE_SPEC_COMPLIANT
+	if (state_mkapp(ST_CACHE) != 0 || state_mkdir(a->bout) != 0) {
+#else
 	if (state_mkdir(a->bout) != 0) {
+#endif
 		a->phase = B_FAILED;
 		a->bmach = a->cur;
 		snprintf(a->lastline, sizeof a->lastline, "the build folder cannot be made: %.400s", a->bout);

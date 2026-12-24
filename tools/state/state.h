@@ -22,7 +22,11 @@
 /* the app's own folder of KIND: "xspe" on the platform's base, "dev.xspe.gui" on macOS (the portable config: xspe) */
 int state_app(enum state_kind kind, char *out, size_t size);
 
-/* PATH and its missing parents made with 0755; an existing folder keeps its mode. A path in an app bundle is
+/* create the platform's base folder for KIND with 0755 and the app's own folder with 0700; an existing folder
+   keeps its mode. A path in an app bundle is refused by name. 0 when the app's folder is a folder at the end */
+int state_mkapp(enum state_kind kind);
+
+/* PATH and its missing parents made with 0700; an existing folder keeps its mode. A path in an app bundle is
    refused by name. 0 when PATH is a folder at the end */
 int state_mkdir(const char *path);
 

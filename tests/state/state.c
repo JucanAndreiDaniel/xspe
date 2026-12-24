@@ -228,10 +228,14 @@ static void variables(void)
 static void folders(void)
 {
 	OK(state_mkdir(at("home/a/b/c")) == 0);
-	OK(mode("home/a") == 0755 && mode("home/a/b/c") == 0755);
-	chmod(at("home/a/b"), 0700);
+	OK(mode("home/a") == 0700 && mode("home/a/b/c") == 0700);
+	chmod(at("home/a/b"), 0755);
 	OK(state_mkdir(at("home/a/b")) == 0 && state_mkdir(at("home/a/b/d/")) == 0);
-	OK(mode("home/a/b") == 0700);
+	OK(mode("home/a/b") == 0755 && mode("home/a/b/d") == 0700);
+	OK(state_mkapp(ST_DATA) == 0);
+	OK(mode(MAC ? LIB "Application Support" : "home/.local/share") == 0755 && mode(DATA) == 0700);
+	chmod(at(DATA), 0750);
+	OK(state_mkapp(ST_DATA) == 0 && mode(DATA) == 0750);
 	file("home/f", "");
 	OK(state_mkdir(at("home/f")) == -1 && state_mkdir(at("home/f/g")) == -1);
 	OK(state_mkdir("") == -1);
@@ -301,7 +305,7 @@ static void config(void)
 	IS(state_conf("xmb", 0, p, sizeof p), want);
 	OK(entries("home") == 0); /* a read makes nothing */
 	IS(state_conf("one", 1, p, sizeof p), one);
-	OK(mode(CONF) == 0755 && !there(one));
+	OK(mode(SPEC ? LIB "Application Support" : "home/.config") == 0755 && mode(CONF) == 0700 && !there(one));
 	dir("home/.config/xspe");
 	file("home/.config/xspe/xmb.cfg", "old");
 	chmod(at("home/.config/xspe/xmb.cfg"), 0600);
@@ -350,7 +354,9 @@ static void builds(void)
 		OK(!strcmp(p, "/s/foobar/build-kit/ps3.hle"));
 	OK(state_build_root("", p, sizeof p) == -1);
 	IS(state_log(at("b"), p, sizeof p), SPEC ? LIB "Logs/dev.xspe.gui/log.txt" : "b/gui/log.txt");
-	OK(there(SPEC ? LIB "Logs/dev.xspe.gui" : "b/gui"));
+	OK(mode(SPEC ? LIB "Logs/dev.xspe.gui" : "b/gui") == 0700);
+	if (SPEC)
+		OK(mode(LIB "Logs") == 0755);
 	OK(there("b") == !SPEC);
 }
 

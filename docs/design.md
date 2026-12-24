@@ -424,7 +424,8 @@ does by its place, so two clones do not share one.
 
 - A variable that is empty or not absolute counts as unset, and one that
   names a file is refused, as is a path that would be cut short.
-- Folders are made with 0755. The mode of one that is there stays.
+- Platform base folders are made with 0755 and the app's own folders
+  with 0700. The mode of one that is there stays.
 - Nothing is written into an app bundle, by a clone, an update or a
   build, whatever option names it: a path with `Contents/` in it, or
   below a folder with an `Info.plist`, once its links are resolved.

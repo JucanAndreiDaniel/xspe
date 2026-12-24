@@ -140,10 +140,10 @@ static void mkdirs(const char *path)
 	for (char *s = p + 1; *s; s++)
 		if (*s == '/') {
 			*s = 0;
-			mkdir(p, 0755);
+			mkdir(p, 0700);
 			*s = '/';
 		}
-	mkdir(p, 0755);
+	mkdir(p, 0700);
 	free(p);
 }
 
@@ -1457,6 +1457,16 @@ static void gpu_tested(const char *src, Strs *vals)
 static int out_folder(const char *out, const char *sub)
 {
 	char d[PATH_MAX];
+#if XSPE_FILE_SPEC_COMPLIANT
+	char cache[PATH_MAX];
+	if (state_app(ST_CACHE, cache, sizeof cache) == 0) {
+		size_t n = strlen(cache);
+		if (!strncmp(out, cache, n) && (out[n] == '/' || !out[n]) && state_mkapp(ST_CACHE) != 0) {
+			snprintf(conf_err, sizeof conf_err, "the build folder \"%.900s\" cannot be made", out);
+			return -1;
+		}
+	}
+#endif
 	if (out[0] && state_join(d, sizeof d, out, sub) == 0 && state_mkdir(d) == 0)
 		return 0;
 	snprintf(conf_err, sizeof conf_err, "the build folder \"%.900s\" cannot be made", out);
