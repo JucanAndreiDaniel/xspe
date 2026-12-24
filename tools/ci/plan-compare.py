@@ -10,8 +10,8 @@ set's plans is counted by instruction, and by the conditions of its variants (in
   new               conditions, or an instruction, that only NEW has (its conditions are named when it has one variant)
   lost              an instruction, or conditions with none new beside them, that only OLD has; also a file or a set that NEW lacks
   refused           an instruction without a plan on both sides, for another reason; or one with plans, less refused than before
-  not judged        everything else that differs, by name: conditions cut otherwise, another body at the same price, a
-                    body that leaves cases out now, an instruction with plans of which something else is refused, one that is
+  not judged        everything else that differs, by name: conditions cut otherwise, another body at the same price, another
+                    body that leaves cases out, an instruction with plans of which something else is refused, one that is
                     no longer searched, a tile that changed or is gone and still in use, each file that is
                     no list of an instruction set's plans
 
@@ -136,8 +136,8 @@ def nodes(x):
 
 
 def gaps(body):
-    """the choices in BODY, (... :static TEST THEN ELSE), of which one branch is no plan"""
-    return {x for x in nodes(body) if isinstance(x, tuple) and ':STATIC' in x and NIL in x[x.index(':STATIC') + 2:]}
+    """whether a choice in BODY, (... :static TEST THEN ELSE), has a branch that is no plan"""
+    return any(isinstance(x, tuple) and ':STATIC' in x and NIL in x[x.index(':STATIC') + 2:] for x in nodes(body))
 
 
 def variants(a, b):
@@ -151,8 +151,8 @@ def variants(a, b):
         p, q = collections.Counter(new[k]) - collections.Counter(old[k]), collections.Counter(old[k]) - collections.Counter(new[k])
         if {x for x, _ in p} & {x for x, _ in q}:
             said.append(('not judged', 'another body at the same price'))
-        if set().union(*(gaps(x) for _, x in p)) - set().union(*(gaps(x) for _, x in q)):
-            said.append(('not judged', 'a body that leaves cases out now'))
+        if any(gaps(x) for _, x in p if x not in [y for _, y in q]):
+            said.append(('not judged', 'another body, and one that leaves cases out'))
         p, q = sorted(x for x, _ in new[k]), sorted(x for x, _ in old[k])
         up += [(x - y, y, x) for x, y in zip(p, q) if x > y]
         cheaper = cheaper or any(x < y for x, y in zip(p, q))
@@ -174,13 +174,13 @@ def variants(a, b):
 
 def differences(new, old):
     """{kind: [text]} between the PARTS of two files"""
-    d = collections.defaultdict(list)
+    d, count = collections.defaultdict(list), collections.Counter    # refusals in another order are the same
     for i in sorted(set(new[0]) | set(old[0]) | set(new[1]) | set(old[1])):
         name = i[0].split(':')[-1].lower() + (' (%s)' % i[1].split(':')[-1].lower() if i[1] else '')
         if i in new[0] and i in old[0]:
             for kind, text in dict.fromkeys(variants(new[0][i], old[0][i])) if new[0][i] != old[0][i] else ():
                 d[kind].append(text + '\t' + name if kind in WHY else name + text)
-            if new[1].get(i, []) != old[1].get(i, []):
+            if count(new[1].get(i)) != count(old[1].get(i)):
                 more = [x for x in new[1].get(i, []) if x not in old[1].get(i, [])]
                 d['not judged' if more else 'refused'].append('%s\t%s' % (
                     'refused in part: ' + reason(more[0]) if more else 'refused in part before, and not now', name))
@@ -191,7 +191,7 @@ def differences(new, old):
             d['lost'].append(name)
         elif i not in new[1]:
             d['not judged'].append('refused before, and not searched now\t' + name)
-        elif new[1][i] != old[1].get(i):
+        elif count(new[1][i]) != count(old[1].get(i)):
             d['refused'].append('%s\t%s' % (reason(new[1][i][0]), name))
     if new[2] != old[2]:
         used, tiles = nodes(tuple(v[2] for e in new[0].values() for v in e)), set(new[2])
@@ -298,4 +298,8 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as e:    # a folder that may not be listed
+        print('plan-compare.py: %s' % e, file=sys.stderr)
+        sys.exit(2)

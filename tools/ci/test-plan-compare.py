@@ -21,6 +21,7 @@ ADD = '(ISA.T::ADD (504 ((= ISA.T::RC 0) (/= ISA.T::RD 0)) (((:GPR ISA.T::RD) :O
 SUB = '(ISA.T::SUB (252 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 0)) NIL) (756 ((= ISA.T::RC 1)) (((:GPR ISA.T::RD) :LEAF 1)) NIL))'
 MUL = '(ISA.T::MUL (100 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 0)) NIL) (200 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 1)) NIL))'
 PICK = '(ISA.T::SEL (504 NIL (((:GPR ISA.T::RD) :STATIC (= ISA.T::RC 0) (:LEAF 0) (:LEAF 1))) NIL))'
+DEEP = PICK.replace('(:LEAF 1))', '(:STATIC (= ISA.T::RD 0) NIL (:LEAF 1)))')
 BASE = file(ADD + ' ' + SUB)
 # the same with labels, a shared tail and a condition that stands twice, in another order
 SHARED = file('(ISA.T::ADD . #1=((504 ((/= ISA.T::RD . #2=(0)) (= ISA.T::RC . #2#) (/= ISA.T::RD 0)) (((:GPR . #3=(ISA.T::RD)) '
@@ -52,15 +53,19 @@ CASES = [  # what, NEW, OLD, exit, words that must stand in what it prints, word
     ('another body beside a cheaper variant', BASE.replace(':LEAF 1)', ':LEAF NIL)').replace('(252 ', '(1 '), BASE, 3,
      ['**Cheaper**', 'another body at the same price: sub'], [FINE]),
     ('cheaper, and a case left out', file(PICK.replace('(504 ', '(252 ').replace('(:LEAF 1))', 'NIL)')), file(PICK), 3,
-     ['**Cheaper**', 'a body that leaves cases out now: sel'], [FINE]),
+     ['**Cheaper**', 'another body, and one that leaves cases out: sel'], [FINE]),
     ('cheaper, and the case was out before', file(PICK.replace('(504 ', '(252 ').replace('(:LEAF 1))', 'NIL)')), file(PICK.replace('(:LEAF 1))', 'NIL)')), 0,
      ['**Cheaper**', FINE], []),
+    ('cheaper, and more cases reach the gap', file(DEEP.replace('(504 ', '(252 ').replace('RC 0', 'RC 9')), file(DEEP), 3,
+     ['**Cheaper**', 'another body, and one that leaves cases out: sel'], [FINE]),
     ('a case refused beside a plan', file(ADD, '((ISA.T::ADD "no covering of one of its cases"))'), file(ADD, 'NIL'), 3,
      ['refused in part: no covering of one of its cases: add', 'Not judged'], [FINE]),
     ('and refused no more', file(ADD, 'NIL'), file(ADD, '((ISA.T::ADD "no covering of one of its cases"))'), 0, ['refused in part before, and not now: add', FINE], []),
     ('variants in another order', file(MUL), file('(ISA.T::MUL ' + ' '.join(reversed(['(100' + MUL.split('(100')[1].split(' (200')[0],
                                                                                     '(200' + MUL.split('(200')[1][:-1]])) + ')'), 3, ['in another order: mul'], [FINE]),
     ('refused for another reason', file(ADD, '((ISA.T::HALT "past the budget"))'), file(ADD), 0, ['**Refused**', 'past the budget: halt', FINE], []),
+    ('refusals in another order', file(ADD, '((ISA.T::ADD "b") (ISA.T::ADD "a"))'), file(ADD, '((ISA.T::ADD "a") (ISA.T::ADD "b"))'), 0,
+     ['1 same plans', FINE], ['**Refused**']),
     ('refused before, not searched now', file(ADD, 'NIL'), file(ADD), 3, ['not searched now: halt'], [FINE]),
     ('a tile more', file(ADD, tiles=TILES[:-1] + ' (ISA.X::NEG :OP 3))'), file(ADD), 0, [FINE], []),
     ('a tile gone that no plan uses', file(ADD, tiles='((ISA.X::ADD :OP 1))'), file(ADD), 0, [FINE], []),
@@ -75,7 +80,7 @@ CASES = [  # what, NEW, OLD, exit, words that must stand in what it prints, word
     ('no text', BASE.encode() + b'\xff', BASE, 2, ['cannot be read', 'a.lisp in s:'], [FINE]),
     ('a price that is none', BASE.replace('(756 ', '(X '), BASE, 2, ['SUB has a variant that is no (price'], [FINE]),
 ]
-SHUT = None    # a file that nobody may read
+SHUT = None    # a file, or a planfiles/, that nobody may read
 TREES = [  # what, NEW, OLD, each {set: {file: text}}, arguments, then as above
     ('no set in common', {'s': {'a.lisp': BASE}}, {'t': {'a.lisp': BASE}}, [], 2, ['no set * in common'], []),
     ('a file new', {'s': {'a.lisp': BASE, 'b.lisp': BASE}}, {'s': {'a.lisp': BASE}}, [], 0, ['Only in NEW: `b.lisp`', FINE], []),
@@ -86,6 +91,7 @@ TREES = [  # what, NEW, OLD, each {set: {file: text}}, arguments, then as above
     ('but not asked for', {'s': {'a.lisp': BASE}}, {'s': {'a.lisp': BASE}, 't': {'a.lisp': BASE}}, ['--kits', 's*'], 0, [FINE], ['only OLD']),
     ('each lost name', {'s': {'a.lisp': file('')}}, {'s': {'a.lisp': BASE}}, ['--names', '1'], 1, ['add, in 1', 'sub, in 1'], ['more']),
     ('a file that cannot be opened', {'s': {'a.lisp': SHUT}}, {'s': {'a.lisp': BASE}}, [], 2, ['cannot be read', 'a.lisp in s:'], [FINE]),
+    ('a folder that cannot be listed', {'s': SHUT}, {'s': {'a.lisp': BASE}}, [], 2, ['plan-compare.py: ', 'planfiles'], [FINE]),
     ('the first of the others', {'s': {'a.lisp': BASE}}, {'s': {'a.lisp': file('')}}, ['--names', '1'], 0, ['and 1 more', FINE], []),
 ]
 
@@ -94,16 +100,20 @@ def run(new, old, args):
     with tempfile.TemporaryDirectory() as d:
         for side, sets in (('new', new), ('old', old)):
             for s, files in sets.items():
-                os.makedirs(os.path.join(d, side, s, 'planfiles'))
-                for f, text in files.items():
-                    path = os.path.join(d, side, s, 'planfiles', f)
-                    with open(path, 'wb') as o:
+                folder = os.path.join(d, side, s, 'planfiles')
+                os.makedirs(folder)
+                shut = [folder] if files is SHUT else [os.path.join(folder, f) for f, text in files.items() if text is SHUT]
+                for f, text in (files or {}).items():
+                    with open(os.path.join(folder, f), 'wb') as o:
                         o.write(text if isinstance(text, bytes) else (text or '').encode())
-                    if text is SHUT:
-                        os.chmod(path, 0)
-                        if os.access(path, os.R_OK):    # root may read it all the same
-                            return None
+                for path in shut:
+                    os.chmod(path, 0)
+                    if os.access(path, os.R_OK):    # root may read it all the same
+                        return None
         r = subprocess.run([sys.executable, SCRIPT, os.path.join(d, 'new'), os.path.join(d, 'old')] + args, capture_output=True, text=True, timeout=60)
+        for s, files in new.items():
+            if files is SHUT:
+                os.chmod(os.path.join(d, 'new', s, 'planfiles'), 0o700)    # so that it can go
         return r.returncode, r.stdout + r.stderr
 
 
