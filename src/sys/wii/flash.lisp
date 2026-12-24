@@ -190,33 +190,51 @@
     (say 1 "wii: the flash command " (hex cmd 2) " without " (hex first 2) " right before it: nothing is done"))
   nil)
 
+;;; the commands: LEN, IN, OUT and ECC are NAND_CTRL's, FIRST one more than the first half that waited
+(defcommands nand
+  :width 8 :with ((v u32) (len u32) (in boolean) (out boolean) (ecc boolean) (first u8))
+  :unknown ((when (= (logand *flash-said* 2) 0)
+              (setq *flash-said* (logior *flash-said* 2))
+              (say 1 "wii: the flash command " (hex insn 2) " (NAND_CTRL " (hex v 8) ") is not described: nothing is done")))
+  :doc "the NAND chip's commands")
+(definsn nand read-id "10010000" (:doc "its maker and kind: a 512 MiB chip *(unverified)*")
+  (when in (flash-answer len #xEC #xDC #x10 #x95)))
+;; ready, not write-protected, no error, for as long as it is read *(unverified)*; a pair that waits still waits
+(definsn nand status "01110000"
+  (setq *flash-first* first)
+  (when in (dotimes (i len) (flash-store8 (wrap 32 (+ *hw-nand-databuf* i)) #xE0))))
+(definsn nand reset "11111111" (:doc "nothing to move")
+  nil)
+(definsn nand read-first "00000000"
+  (flash-address insn))
+(definsn nand erase-first "01100000"
+  (flash-address insn))
+(definsn nand program-first "10000000"
+  (flash-address insn)
+  (dotimes (i +flash-row+) (setf (aref *flash-row* i) #xFF))
+  (when out (flash-from-memory len) (when ecc (flash-ecc-to-memory))))
+(definsn nand program-more "10000101" (:doc "more data for the page of 80h, to another byte of it")
+  (if (= first #x81)
+      (progn (setq *flash-first* first *flash-column* (min *hw-nand-addr0* +flash-row+)) (when out (flash-from-memory len)))
+      (flash-alone insn #x80)))
+(definsn nand read-second "00110000"
+  (if (= first #x01)
+      (progn (flash-load *flash-target*) (when in (flash-to-memory len) (when ecc (flash-ecc-to-memory))))
+      (flash-alone insn #x00)))
+(definsn nand program-second "00010000"
+  (if (= first #x81) (flash-program *flash-target*) (flash-alone insn #x80)))
+(definsn nand erase-second "11010000"
+  (if (= first #x61) (flash-erase *flash-target*) (flash-alone insn #x60)))
+(define-commands nand :run nand-command)
+
 (defun flash-start (v)
   "NAND_CTRL written with its start bit"
   (declare (type u32 v))
   (let ((cmd (logand (ash v -16) #xFF)) (len (logand v #xFFF)) (in (logbitp 13 v)) (out (logbitp 14 v))
         (ecc (logbitp 12 v)) (first *flash-first*))
     (declare (type u32 cmd len) (type u8 first))
-    (when (/= cmd #x70) (setq *flash-first* 0))
-    (case cmd
-      (#x90 (when in (flash-answer len #xEC #xDC #x10 #x95))) ; its maker and kind: a 512 MiB chip *(unverified)*
-      (#x70 (when in (dotimes (i len) (flash-store8 (wrap 32 (+ *hw-nand-databuf* i)) #xE0)))) ; ready, not
-                                        ; write-protected, no error, for as long as it is read *(unverified)*
-      (#xFF nil)                        ; a reset: nothing to move
-      ((#x00 #x60) (flash-address cmd))
-      (#x80 (flash-address cmd)
-            (dotimes (i +flash-row+) (setf (aref *flash-row* i) #xFF))
-            (when out (flash-from-memory len) (when ecc (flash-ecc-to-memory))))
-      (#x85 (if (= first #x81)          ; more data for the page of 80h, to another byte of it
-                (progn (setq *flash-first* first *flash-column* (min *hw-nand-addr0* +flash-row+)) (when out (flash-from-memory len)))
-                (flash-alone cmd #x80)))
-      (#x30 (if (= first #x01)
-                (progn (flash-load *flash-target*) (when in (flash-to-memory len) (when ecc (flash-ecc-to-memory))))
-                (flash-alone cmd #x00)))
-      (#x10 (if (= first #x81) (flash-program *flash-target*) (flash-alone cmd #x80)))
-      (#xD0 (if (= first #x61) (flash-erase *flash-target*) (flash-alone cmd #x60)))
-      (t (when (= (logand *flash-said* 2) 0)
-           (setq *flash-said* (logior *flash-said* 2))
-           (say 1 "wii: the flash command " (hex cmd 2) " (NAND_CTRL " (hex v 8) ") is not described: nothing is done")))))
+    (setq *flash-first* 0)              ; a first half stands right before its second
+    (nand-command v len in out ecc first cmd))
   nil)
 
 (defun flash-ctrl-write (v)
