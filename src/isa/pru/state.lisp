@@ -56,7 +56,8 @@
     (model-has-all (isa-model 'pru) (list feature))))
 
 (defregs pru
-  (gpr :count 32 :width 32 :role :gpr :slot pru-r))
+  (gpr :count 32 :width 32 :role :gpr :slot pru-r)
+  (carry :width 1 :storage 8 :role :flags :codes (c) :fields ((c 0)) :slot pru-carry))
 
 (defcontrol pru
   :pc (pru-pc cpu)

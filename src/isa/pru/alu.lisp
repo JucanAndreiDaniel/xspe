@@ -45,14 +45,14 @@
          (let ((res ,body-r)
                (c ,carry-r))
            (set-reg gpr rd res)
-           (setf (pru-carry cpu) c)))
+           (set-reg-field carry c c)))
        (defpru ,name-i ,(format nil "000 ~A 1 imm8:8 111 rs1:5 111 rd:5" subop-bits)
          (:asm ,(string-downcase name-i) rd rs1 imm8)
          (:doc ,doc-i)
          (let ((res ,body-i)
                (c ,carry-i))
            (set-reg gpr rd res)
-           (setf (pru-carry cpu) c)))
+           (set-reg-field carry c c)))
        (defpru ,sname-r ,(format nil "000 ~A 0 rs2sel:3 rs2:5 rs1sel:3 rs1:5 rdsel:3 rd:5" subop-bits)
          (:asm ,(string-downcase sname-r) rd rdsel rs1 rs1sel rs2 rs2sel)
          (:doc ,(concatenate 'string doc-r " (sliced)"))
@@ -62,7 +62,7 @@
                 (res ,sbody-r)
                 (c ,scarry-r))
            (pru-write-slice cpu rd rdsel res)
-           (setf (pru-carry cpu) c)))
+           (set-reg-field carry c c)))
        (defpru ,sname-i ,(format nil "000 ~A 1 imm8:8 rs1sel:3 rs1:5 rdsel:3 rd:5" subop-bits)
          (:asm ,(string-downcase sname-i) rd rdsel rs1 rs1sel imm8)
          (:doc ,(concatenate 'string doc-i " (sliced)"))
@@ -72,7 +72,7 @@
                 (res ,sbody-r)
                 (c ,scarry-r))
            (pru-write-slice cpu rd rdsel res)
-           (setf (pru-carry cpu) c))))))
+           (set-reg-field carry c c))))))
 
 ;;; Arithmetic with carry/borrow (0000..0011, 0110..0111)
 (def-pru-alu-carry add addi add_s addi_s "0000"
@@ -84,8 +84,8 @@
 (def-pru-alu-carry adc adci adc_s adci_s "0001"
   "Add registers with carry: rd = rs1 + rs2 + carry"
   "Add imm8 with carry: rd = rs1 + imm8 + carry"
-  (wrap 32 (+ %a %b (pru-carry cpu)))
-  (logand (ash (+ %a %b (pru-carry cpu)) (- %w)) 1))
+  (wrap 32 (+ %a %b (reg-field carry c)))
+  (logand (ash (+ %a %b (reg-field carry c)) (- %w)) 1))
 
 (def-pru-alu-carry sub subi sub_s subi_s "0010"
   "Subtract registers and update carry (1=no borrow): rd = rs1 - rs2"
@@ -96,8 +96,8 @@
 (def-pru-alu-carry suc suci suc_s suci_s "0011"
   "Subtract with borrow: rd = rs1 - rs2 - !carry"
   "Subtract imm8 with borrow: rd = rs1 - imm8 - !carry"
-  (wrap 32 (- %a %b (logxor (pru-carry cpu) 1)))
-  (logxor (logand (ash (- %a %b (logxor (pru-carry cpu) 1)) (- %w)) 1) 1))
+  (wrap 32 (- %a %b (logxor (reg-field carry c) 1)))
+  (logxor (logand (ash (- %a %b (logxor (reg-field carry c) 1)) (- %w)) 1) 1))
 
 (def-pru-alu-carry rsb rsbi rsb_s rsbi_s "0110"
   "Reverse subtract registers: rd = rs2 - rs1"
@@ -108,8 +108,8 @@
 (def-pru-alu-carry rsc rsci rsc_s rsci_s "0111"
   "Reverse subtract with borrow: rd = rs2 - rs1 - !carry"
   "Reverse subtract imm8 with borrow: rd = imm8 - rs1 - !carry"
-  (wrap 32 (- %b %a (logxor (pru-carry cpu) 1)))
-  (logxor (logand (ash (- %b %a (logxor (pru-carry cpu) 1)) (- %w)) 1) 1))
+  (wrap 32 (- %b %a (logxor (reg-field carry c) 1)))
+  (logxor (logand (ash (- %b %a (logxor (reg-field carry c) 1)) (- %w)) 1) 1))
 
 ;;; Shifts, logic, min/max, bit clr/set (0100..0101, 1000..1111)
 (def-pru-alu-plain lsl lsli lsl_s lsli_s "0100"
