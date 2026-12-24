@@ -33,25 +33,49 @@
 (progn (defvoice v () (:send mix 1)) (defvoices f (v)))
   DEFVOICE V: nothing reads the bus MIX after it, and it is no SUM of VOICES-SOUND
 (progn (defvoice v () (:let (mix s32 1)) (:send mix mix)) (defvoices f (v)))
-  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, its index, a :pulse)
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, its index, a :pulse)
 (progn (defvoice v () (:send *a* 1)) (defvoices f (v)))
   DEFVOICE V: the bus *A* is a global variable; a bus is a name of no variable, its sum 0 at each step
 (defvoice v () (:gain mul) (:gain mul))
   DEFVOICE V: more than one :gain
 (defvoice v () (:taps w (1 (d 0))) (:gain mul))
   DEFVOICE V: :gain stands before :taps, :reflect and :allpass
+(defvoice v () (:branch (:gain mul)) (:taps w (1 (d 0))))
+  DEFVOICE V: :gain inside a :branch; the lines after it would not have it
 (defvoice v () (:gain mul) (:taps w (1)))
   DEFVOICE V: :taps wants (GAIN AT) each, not (:TAPS W (1))
-(defvoice v () (:gain mul) (:reflect (d 0) :from (d 1) :in *a* :wall 1))
-  DEFVOICE V: (:REFLECT (D 0) :FROM (D 1) :IN *A* :WALL 1) has too much, too little or a word that is not one of its own
-(defvoice v () (:gain mul) (:reflect (d 0) :from (d 1) :in *a* :wall 1 :iir 2 :damp 3))
+(defvoice v () (:gain mul) (:taps w (1 (d 0)) (2 d)))
+  DEFVOICE V: (:TAPS W (1 (D 0)) (2 D)) has D for a place of a delay line, (NAME OFFSET)
+(defvoice v () (:gain mul) (:taps w (1 (d 0)) (2 (d 3))))
+  DEFVOICE V: (:TAPS W (1 (D 0)) (2 (D 3))) has the offset 3; an s16 stands at an even byte
+(progn (defvoice v () (:gain mul) (:taps mix (1 (d 0))) (:send mix mix)) (defvoices f (v)))
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, its index, a :pulse)
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :back 2))
+  DEFVOICE V: (:REFLECT (D 0) :FROM (D 8) :IN *A* :WALL 1 :BACK 2) wants :IIR
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :iir 2))
+  DEFVOICE V: (:REFLECT (D 0) :FROM (D 8) :IN *A* :WALL 1 :IIR 2) wants :BACK
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :iir 2 :back 1))
+  DEFVOICE V: (:REFLECT (D 0) :FROM (D 8) :IN *A* :WALL 1 :IIR 2 :BACK 1) has the offset 1; an s16 stands at an even byte
+(defvoice v () (:gain mul) (:reflect (d 1) :from (d 8) :in *a* :wall 1 :iir 2 :back 2))
+  DEFVOICE V: (:REFLECT (D 1) :FROM (D 8) :IN *A* :WALL 1 :IIR 2 :BACK 2) has the offset 1; an s16 stands at an even byte
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 7) :in *a* :wall 1 :iir 2 :back 2))
+  DEFVOICE V: (:REFLECT (D 0) :FROM (D 7) :IN *A* :WALL 1 :IIR 2 :BACK 2) has the offset 7; an s16 stands at an even byte
+(defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :iir 2 :damp 3))
   DEFVOICE V: :REFLECT has no word :DAMP (:FROM :IN :WALL :IIR :BACK)
-(defvoice v () (:gain mul) (:allpass w 1 :at (d 0) :at (d 1)))
-  DEFVOICE V: (:ALLPASS W 1 :AT (D 0) :AT (D 1)) wants :DELAY
+(defvoice v () (:gain mul) (:allpass w 1 :at (d 0) :at (d 2)))
+  DEFVOICE V: (:ALLPASS W 1 :AT (D 0) :AT (D 2)) wants :DELAY
+(defvoice v () (:gain mul) (:allpass w 1 :at (d 5) :delay 2))
+  DEFVOICE V: (:ALLPASS W 1 :AT (D 5) :DELAY 2) has the offset 5; an s16 stands at an even byte
+(defvoice v () (:gain mul) (:allpass w 1 :at (d 4) :delay 3))
+  DEFVOICE V: (:ALLPASS W 1 :AT (D 4) :DELAY 3) has the offset 3; an s16 stands at an even byte
 (defdelay d :type s32 :at *a* :step 0 :in (*b* 0) :length 8)
   DEFDELAY D: :type S32, and only s16 is read and written
 (defdelay d :type s16 :at *a* :in (*b* 0) :length 8)
   DEFDELAY D: :at VARIABLE, :step FORM, :length L and :in (ARRAY BASE) are needed
+(defdelay d :type s16 :at *a* :step 0 :in (*b* 0) :length 0)
+  DEFDELAY D: :length 0; a line of s16 has an even number of bytes, 2 or more
+(defdelay d :type s16 :at *a* :step 0 :in (*b* 0) :length 7)
+  DEFDELAY D: :length 7; a line of s16 has an even number of bytes, 2 or more
 (progn (defvoice v () (:envelope *a* (1 (setq *b* 1) :unless t))) (defvoices f (v)))
   V, phase 1 has no word :UNLESS (:UNTIL :NEXT :CLEAR)
 (progn (defvoice v () (:keep *a*) (:toggle *b*)) (defvoices f (v)))

@@ -6,6 +6,8 @@
 ;;;; it out before (its macros renamed), from [PSXSPX] "SPU Reverb Formula". Both
 ;;;; run from the same SPU RAM and registers, random but for ESA, on random
 ;;;; inputs; the work area and the outputs must be the same after each step.
+;;;; ESA is also 0 and FFFFh, the longest and the shortest area, and in every
+;;;; second case the address stands so near 7FFFEh that the steps go over it.
 
 (in-package :sys.ps1)
 
@@ -78,19 +80,22 @@
 
 (defparameter *fails* 0)
 (defparameter *nonzero* 0)
+(defparameter *round* 0)
 (defvar *seed* 12345)
 (defun rnd (n) (setq *seed* (ldb (byte 32 0) (+ (* *seed* 1103515245) 12345))) (mod (ash *seed* -8) n))
 
 (defun snapshot () (list *rv-outl* *rv-outr* *rv-cur* (copy-seq *spu-ram*)))
 
+(dotimes (i #x80000) (setf (aref *spu-ram* i) (rnd 256)))
 (dotimes (case 200)
   (dotimes (i #x40) (setf (sreg (+ #x1C0 (* 2 i))) (rnd 65536)))
   (setf (sreg #x184) (rnd 65536) (sreg #x186) (rnd 65536))
-  (setf (sreg #x1A2) (+ #xE000 (rnd #x1000)) (sreg #x1AA) (if (= (rnd 4) 0) 0 #x80))
+  (setf (sreg #x1A2) (case (mod case 5) (0 0) (1 #xFFFF) (t (+ #xE000 (rnd #x1000)))) (sreg #x1AA) (if (= (rnd 4) 0) 0 #x80))
   (dotimes (i 2048) (setf (aref *spu-ram* (- #x7FFFF i)) (rnd 256) (aref *spu-ram* (+ #x70000 i)) (rnd 256)))
-  (setq *rv-cur* (logand (* 8 (sreg #x1A2)) #x7FFFE))
+  (setq *rv-cur* (if (oddp case) (- #x7FFFE (* 2 (rnd 4))) (logand (* 8 (sreg #x1A2)) #x7FFFE)))
   (let ((ram (copy-seq *spu-ram*)) (cur *rv-cur*) (lin (- (rnd 65536) 32768)) (rin (- (rnd 65536) 32768)))
     (dotimes (k 4) (old-spu-reverb lin rin))
+    (when (< *rv-cur* cur) (setq *round* (+ *round* 1)))
     (let ((old (snapshot)))
       (replace *spu-ram* ram) (setq *rv-cur* cur)
       (dotimes (k 4) (spu-reverb lin rin))
@@ -98,5 +103,5 @@
       (unless (equalp old (snapshot))
         (setq *fails* (+ *fails* 1))
         (format t "case ~D: BAD~%" case)))))
-(format t "the reverb network against the formula: 200 cases of 4 steps (~D with an output not 0), ~D differ~%"
-        *nonzero* *fails*)
+(format t "the reverb network against the formula: 200 cases of 4 steps (~D with an output not 0, ~D over the area's end), ~D differ~%"
+        *nonzero* *round* *fails*)

@@ -147,6 +147,22 @@
 (setf (toy 4) 7)
 (format t "held: ~D ~D, gate off: ~D~%" (toy 0) (toy 2) (toy 4))
 
+;; a line inside a larger memory, at bytes 16 to 47 of 64: from each place, a sample at each offset two lines to both sides
+;; reads back, and no byte outside the line changes
+(defparameter *ram* (make-array 64 :element-type 'u8 :initial-element #xAA))
+(defparameter *here* 16)
+(declaim (type s32 *here*))
+(defdelay inner :type s16 :at *here* :step (if (= *here* 46) 16 (+ *here* 2)) :in (*ram* 16) :length 32)
+(let ((lost 0) (outside 0) (went 0))
+  (dotimes (n 16)
+    (loop for off from -64 to 64 by 2 do
+      (setf (inner off) (- (* 257 n) (* 91 off)))
+      (unless (= (inner off) (- (* 257 n) (* 91 off))) (setq lost (+ lost 1))))
+    (inner-step)
+    (setq went (+ went 1)))
+  (dotimes (i 64) (unless (or (<= 16 i 47) (= (aref *ram* i) #xAA)) (setq outside (+ outside 1))))
+  (format t "inner: ~D places, back at ~D, ~D samples lost, ~D bytes changed outside~%" went *here* lost outside))
+
 (dolist (v '(driven sender filter pitched timed enveloped timer either several spoken echoing))
   (format t "~S~%" v)
   (loop for (word value) on (voice-facts v) by #'cddr when value do (format t "  ~S ~S~%" word value)))

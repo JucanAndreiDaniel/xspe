@@ -1024,7 +1024,7 @@ Not yet, and what each needs:
 | NES (`sys/nes/apu.lisp`) | `audio-put` | its channels as a held level over the CPU clock (as the Game Boy), its non-linear mixer as a rule |
 | Mega Drive (`sys/md/ym.lisp`) | `audio-put` | the YM2612's operators as voices (an FM law in core), the PSG as a held level |
 | Atari 2600 (`sys/a2600/audio.lisp`) | f32 blocks | the TIA's two channels as a held level |
-| PS2 (`sys/ps2/spu2io.lisp`, `dev/audio/spu2`) | f32 blocks | the two cores' banks are dev/audio/spu's already: the mix and its reverb as the PS1's (`spu-reverb-net` on the SPU2's registers) |
+| PS2 (`sys/ps2/spu2io.lisp`, `dev/audio/spu2`) | f32 blocks | the two cores' banks are dev/audio/spu's already: the mix as the PS1's, and its reverb as the PS1's network (`spu1-reverb-net` in `sys/ps1/spu.lisp`) on the SPU2's registers |
 | DS (`sys/nds/spu.lisp`) | f32 blocks | 16 voices (PCM8, PCM16, IMA-ADPCM: a core format to add, PSG) with their capture units: read back, so the reference |
 | 3DS (`sys/ctr/audio`) | f32 blocks | the DSP's voices (its firmware's mixer) as voices, its effects as the state's |
 | PS3 (`sys/ps3/lv2/audio.lisp`) | ports as f32 blocks, mixed by the platform | each port an f32 stream: open-loop, so the OS mixer can take it whole |

@@ -92,11 +92,12 @@
 ;;;;   (:keep PLACE)             PLACE is the voice's level now (its left one), for a mixer that comes later
 ;;;;   (:do FORM)                what the rest of the chip is told, as an interrupt
 ;;;; A network, as a reverb's, is a voice too. Its AT and D are places of a delay line (DEFDELAY below), (NAME OFFSET):
-;;;; (NAME (- OFFSET N)) is the place N before it. The lines after :gain write (g X K) as well:
+;;;; (NAME (- OFFSET N)) is the place N before it, in bytes and so even, as OFFSET is. The lines after :gain write (g X K) as
+;;;; well:
 ;;;;   (:gain MUL)               (g X K) is (MUL X K), a sample X by a gain K, for these words; one a voice, before them
 ;;;;   (:taps V (K AT) ...)      V, s32, is the sum of the samples at each AT by its K; V is read by the lines after it
-;;;;   (:reflect AT :from D :in X :wall W :iir K [:back N])     [PSXSPX]'s reflection: the sample at AT takes X and the
-;;;;                             sample at D by W, against the one N (1) before AT, by K, and that one
+;;;;   (:reflect AT :from D :in X :wall W :iir K :back N)       [PSXSPX]'s reflection: the sample at AT takes X and the
+;;;;                             sample at D by W, against the one N before AT, by K, and that one
 ;;;;   (:allpass V K :at AT :delay D)    an all-pass through the line at AT, D long, on V: V takes what comes out
 ;;;; The level, one line; RIGHT is the right side's, for a chip with two of :out. Lines after it come when the level has been
 ;;;; taken, with gates of their own:
@@ -131,7 +132,9 @@
 ;;;; that the chip has already, as a reverb's work area in its sound RAM: s16, little-endian, in the byte array ARRAY, a
 ;;;; ring of L bytes from BASE, both forms read at each access. (NAME AT) is the sample AT bytes from the variable
 ;;;; POSITION, to read, and to write with SETF: a write is saturated to s16, and dropped unless GATE holds. (NAME-STEP)
-;;;; moves POSITION to FORM, once a step of the network.
+;;;; moves POSITION to FORM, once a step of the network. AT, L and POSITION's distance from BASE are even and L is 2 or more,
+;;;; so that both bytes of a sample are inside: an AT or L that is a constant is refused else, one out of the chip's registers
+;;;; is so by how the chip counts them (in units of 8 bytes, say).
 ;;;;
 ;;;; Loaded with src/lib and by each chip (soundchip.cmake); no plan search reads it.
 
@@ -206,7 +209,7 @@
     '((:while 1 2) (:from 1) (:held 3 3) (:toggle 1 2) (:shift 4 4) (:add 3 4) (:ramp 4) (:choose 2) (:and 2) (:fm 2 2) (:call 2 2)
       (:sample 2 2) (:envelope 2) (:lasts 2 2) (:set 2 2) (:let 1) (:branch 1) (:pulse 1 2) (:send 2 2) (:keep 1 1) (:do 1 1)
       (:down 3 3) (:through 3 3) (:up 3 3) (:match 4 4) (:less 4 4) (:by 4 5) (:at 4 4)
-      (:square 2) (:on-off 2) (:wave 2) (:level 1) (:gain 1 1) (:taps 2) (:reflect 9 11) (:allpass 6 6))
+      (:square 2) (:on-off 2) (:wave 2) (:level 1) (:gain 1 1) (:taps 2) (:reflect 9) (:allpass 6 6))
     "(WORD FEWEST [MOST]): how much stands after each word of a line, or after :every by the way it counts, but for the last :while
 of :by and :at, the :shift of :wave and the :clip of :send")
 
@@ -224,6 +227,16 @@ of :by and :at, the :shift of :wave and the :clip of :send")
     "the place N before the place AT, (NAME OFFSET)"
     (append (butlast at) (list `(- ,(car (last at)) ,n))))
 
+  (defun voice-places (who line places &rest offsets)
+    "PLACES of LINE are (NAME OFFSET) of a delay line; what is constant of their offsets and of OFFSETS is even: at an odd
+one a sample would be half of two, and at the line's end half outside it"
+    (dolist (place places)
+      (unless (and (consp place) (= (length place) 2) (symbolp (first place)))
+        (error "DEFVOICE ~S: ~S has ~S for a place of a delay line, (NAME OFFSET)" who line place)))
+    (dolist (off (append (mapcar #'second places) offsets))
+      (when (and (constantp off) (not (and (integerp (eval off)) (evenp (eval off)))))
+        (error "DEFVOICE ~S: ~S has the offset ~S; an s16 stands at an even byte" who line off))))
+
   (defun voice-check (who lines)
     "each of LINES has what its word needs and no more: what is left over would be dropped without a word"
     (dolist (l lines)
@@ -239,10 +252,13 @@ of :by and :at, the :shift of :wave and the :clip of :send")
                      (or (not (eq way :let)) (every (lambda (v) (and (consp v) (= (length v) 3))) args)))
           (error "DEFVOICE ~S: ~S has too much, too little or a word that is not one of its own" who l))
         (case way
-          (:reflect (voice-named who l (rest args) '(:from :in :wall :iir) '(:back)))
-          (:allpass (voice-named who l (cddr args) '(:at :delay) nil))
+          (:reflect (voice-named who l (rest args) '(:from :in :wall :iir :back) nil)
+           (voice-places who l (list (first args) (getf (rest args) :from)) (getf (rest args) :back)))
+          (:allpass (voice-named who l (cddr args) '(:at :delay) nil)
+           (voice-places who l (list (getf (cddr args) :at)) (getf (cddr args) :delay)))
           (:taps (unless (every (lambda (tap) (and (consp tap) (= (length tap) 2))) (rest args))
-                   (error "DEFVOICE ~S: :taps wants (GAIN AT) each, not ~S" who l))))
+                   (error "DEFVOICE ~S: :taps wants (GAIN AT) each, not ~S" who l))
+           (voice-places who l (mapcar #'second (rest args)))))
         (when (eq way :branch) (voice-check who args)))))
 
   (defun voice-clock (who lines)
@@ -344,7 +360,7 @@ of :by and :at, the :shift of :wave and the :clip of :send")
                          (declare (type s32 ,a))
                          ,@then))))
             (:reflect
-             (destructuring-bind (at &key from in wall iir (back 1)) args
+             (destructuring-bind (at &key from in wall iir back) args
                (let ((g (voice-g who)) (old (voice-before at back)))
                  `((setf ,at (+ (,g (- (+ ,in (,g ,from ,wall)) ,old) ,iir) ,old)) ,@then))))
             (:allpass
@@ -465,9 +481,9 @@ VOICES go into"
             (when (and (sends-to v bus)
                        (or (member bus (voice-wires (voice-lines v)))
                            (eq bus (first (first (voice-of v))))
-                           (some (lambda (l) (and (eq (first l) :let) (assoc bus (rest l))))
+                           (some (lambda (l) (case (first l) (:let (assoc bus (rest l))) (:taps (eq bus (second l))) (t nil)))
                                  (voice-flat (voice-lines v)))))
-              (error "DEFVOICE ~S: sends to the bus ~S, a name that it binds itself (a :let, its index, a :pulse)" v bus)))
+              (error "DEFVOICE ~S: sends to the bus ~S, a name that it binds itself (a :let, a :taps, its index, a :pulse)" v bus)))
           (dolist (v voices)
             (let ((level (find-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of v))))
                   (reads nil) (sends nil))
@@ -688,6 +704,8 @@ VOICES go into"
   (let ((words (mapcar #'first (voice-flat lines))))
     (when (> (count :gain words) 1)
       (error "DEFVOICE ~S: more than one :gain" name))
+    (when (and (member :gain words) (not (assoc :gain lines)))
+      (error "DEFVOICE ~S: :gain inside a :branch; the lines after it would not have it" name))
     (unless (subsetp (subseq words 0 (or (position :gain words) (length words))) (set-difference words '(:taps :reflect :allpass)))
       (error "DEFVOICE ~S: :gain stands before :taps, :reflect and :allpass" name)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -701,6 +719,8 @@ VOICES go into"
     (error "DEFDELAY ~S: :type ~S, and only s16 is read and written" name type))
   (unless (and at (symbolp at) step length (consp in) (= (length in) 2))
     (error "DEFDELAY ~S: :at VARIABLE, :step FORM, :length L and :in (ARRAY BASE) are needed" name))
+  (when (and (constantp length) (not (and (integerp (eval length)) (evenp (eval length)) (>= (eval length) 2))))
+    (error "DEFDELAY ~S: :length ~S; a line of s16 has an even number of bytes, 2 or more" name length))
   (destructuring-bind (array base) in
     (let ((off (gensym "OFF")) (v (gensym "V")) (a (gensym "A")) (x (gensym "X"))
           (put (intern (format nil "~A-SET" name) (symbol-package name)))

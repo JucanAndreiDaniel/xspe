@@ -88,6 +88,7 @@ echo 37: out -137, at 0 -95
 echo 38: out 191, at 0 64
 echo 39: out -40, at 0 108
 held: 32767 -32768, gate off: 235
+inner: 16 places, back at 16, 0 samples lost, 0 bytes changed outside
 DRIVEN
   :KINDS (((LOGBITP 0 *SELECT*) :RAMP) ((LOGBITP 1 *SELECT*) :NOISE))
   :NUM 1

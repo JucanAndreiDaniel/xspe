@@ -38,7 +38,10 @@
 ;;;; Disable"), which with a work area not cleared gives noise this keeps
 ;;;; out (approximate).
 ;;;;
-;;;; Not modelled yet: sweep phase inversion; vIIR's -8000h quirk.
+;;;; Not modelled yet: sweep phase inversion; vIIR's -8000h quirk. The reverb
+;;;; saturates where it writes the work area and at its output, as [PSXSPX]
+;;;; says; [BEETLEPSX] saturates to 16 bits between its steps too (the
+;;;; reflections' inputs, the all-pass filters' sums), which is not done here.
 ;;;;
 ;;;; The SPU runs a sample every 768 CPU cycles (44.1 kHz, the audio
 ;;;; state's clock), in batches at its event; the stereo mix goes to the
@@ -199,7 +202,8 @@
   nil)
 
 ;; the reverb's work area in the SPU RAM, ESA up to 7FFFEh: its offsets are bytes from the current address, and it is
-;; written only with ATTR.7. "BufferAddress = MAX(ESA, (BufferAddress+2) AND 7FFFEh)"
+;; written only with ATTR.7. ESA and the offsets count 8 bytes, so all are even and the area has 2 bytes at least.
+;; "BufferAddress = MAX(ESA, (BufferAddress+2) AND 7FFFEh)"
 (defmacro rv-base () '(logand (* 8 (devreg spu esa)) #x7FFFE))
 (defdelay rv-work :type s16 :at *rv-cur* :step (max (rv-base) (logand (+ *rv-cur* 2) #x7FFFE))
   :in (*spu-ram* (rv-base)) :length (- #x80000 (rv-base)) :when (logbitp 7 (devreg spu attr)))

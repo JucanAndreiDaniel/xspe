@@ -90,7 +90,7 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
 * **SPU.** Voices, envelopes, noise, pitch modulation, the CD input, the
   capture buffers (CD left/right, voices 1 and 3, with their IRQ: what
   Vib-Ribbon builds its levels from), reverb (at 22050 Hz, without the
-  FIR resampling; silent without ATTR.7; dev/audio/spu's network), the main
+  FIR resampling; silent without ATTR.7; a declared network, `spu1-reverb-net`), the main
   volume. Output: the audio state's (docs/audio.md): the 44.1 kHz mix to
   the host's ring at `--audio-rate` by `--audio-resample`'s rule, in
   place (`--audio-out` writes it raw; 44100 gives the SPU's own frames).
