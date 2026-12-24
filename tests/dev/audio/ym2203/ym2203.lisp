@@ -12,6 +12,18 @@
 
 (defun wr (r v) (ym2203-write-addr r) (ym2203-write-data v))
 
+(defun ssg-rises (period)
+  "how often channel A's tone of PERIOD comes up in 20000 samples"
+  (ym2203-reset)
+  (wr 0 (logand period #xFF)) (wr 1 (ash period -8)) (wr 7 #x3E) (wr 8 #x0F)
+  (let ((n 0) (low nil))
+    (dotimes (i 20000)
+      (ym2203-step)
+      (if (<= (ym2203-sample) 0)
+          (setq low t)
+          (when low (setq n (+ n 1) low nil))))
+    n))
+
 (defun run ()
   (ym2203-reset)
   ;; 1. Integrated SSG register readback & Port A input
@@ -45,6 +57,10 @@
   (chk "timer-a-irq"  (= (ym2203-irq-p) 1))
   (wr #x27 #x10) ; Reset Timer A flag
   (chk "timer-a-clr" (= (ym2203-irq-p) 0))
+  ;; 3. the SSG's clock: a tone at M / (32 TP) Hz, a sample every 72 clocks of M ([MAME] 3rdparty/ymfm/src/
+  ;;    ymfm_opn.cpp:452 and 914, ymfm_ssg.cpp:131-144)
+  (chk "ssg-tp125" (<= 359 (ssg-rises 125) 361))        ; 20000 * 72 / (32 * 125) = 360
+  (chk "ssg-tp400" (<= 112 (ssg-rises 400) 113))        ; 112.5
   (format t "dev-ym2203: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

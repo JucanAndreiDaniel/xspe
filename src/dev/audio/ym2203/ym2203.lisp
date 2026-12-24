@@ -19,7 +19,7 @@
          (type fm-timers *opn-timers*)
          (type u8 *opn-addr* *opn-status* *opn-eg-div* *opn-ssg-ncnt* *opn-ssg-nout*
                *opn-ssg-estep* *opn-ssg-eatk* *opn-ssg-ehold* *opn-ssg-ealt*
-               *opn-ssg-econt* *opn-ssg-eholding* *opn-port-a-in* *opn-port-b-in*)
+               *opn-ssg-econt* *opn-ssg-eholding* *opn-ssg-halves* *opn-port-a-in* *opn-port-b-in*)
          (type u16 *opn-ssg-ecnt*)
          (type u32 *opn-ssg-lfsr*)
          (type s32 *opn-out*)
@@ -62,6 +62,7 @@
 (defparameter *opn-ssg-ealt* 0)
 (defparameter *opn-ssg-econt* 0)
 (defparameter *opn-ssg-eholding* 0)
+(defparameter *opn-ssg-halves* 0)
 (defparameter *opn-port-a-in* #xFF)
 (defparameter *opn-port-b-in* #xFF)
 (defparameter *opn-out* 0)
@@ -81,7 +82,7 @@
   (setq *opn-addr* 0 *opn-status* 0 *opn-eg-div* 0
         *opn-ssg-ncnt* 0 *opn-ssg-nout* 1 *opn-ssg-lfsr* 1
         *opn-ssg-ecnt* 0 *opn-ssg-estep* 0 *opn-ssg-eatk* 0 *opn-ssg-ehold* 0
-        *opn-ssg-ealt* 0 *opn-ssg-econt* 0 *opn-ssg-eholding* 0
+        *opn-ssg-ealt* 0 *opn-ssg-econt* 0 *opn-ssg-eholding* 0 *opn-ssg-halves* 0
         *opn-port-a-in* #xFF *opn-port-b-in* #xFF *opn-out* 0 *opn-writes* 0)
   nil)
 
@@ -217,9 +218,20 @@
          ((= *opn-ssg-ealt* 1) :turn)
          (t :again)))
 
-(defvoice opn-tone (ch 3)
+(defvoice opn-tone-clock (ch 3)
   (:every (opn-period (* ch 2) #x0F) :up (aref *opn-ssg-cnt* ch))
-  (:toggle (aref *opn-ssg-out* ch))
+  (:toggle (aref *opn-ssg-out* ch)))
+
+;; the SSG runs on half the chip's clock and steps once in 8 of its own: 16 clocks of the chip, where a sample is 72,
+;; 9 steps in 2 samples ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:452 and 914). The sample reads the level that the
+;; last step left
+(defvoices opn-ssg-step (opn-noise opn-envelope opn-tone-clock))
+
+(defvoice opn-ssg-clock ()
+  (:every 2 :by 9 *opn-ssg-halves*)
+  (:do (opn-ssg-step)))
+
+(defvoice opn-tone (ch 3)
   (:square (and (or (logbitp ch (aref *opn-regs* 7)) (= (aref *opn-ssg-out* ch) 1))
                 (or (logbitp (+ ch 3) (aref *opn-regs* 7)) (= *opn-ssg-nout* 1)))
            (let ((volume (aref *opn-regs* (+ 8 ch))))
@@ -232,4 +244,4 @@
 
 ;; a step is one sample; the SSG's three tones are added and halved, then the FM's channels
 (defsoundchip ym2203 :divider 72 :reset (ym2203-reset) :step (ym2203-step) :out ((ym2203-sample))
-  :voices (opn-clocks opn-noise opn-envelope (:shift -1 opn-tone) opn-channel) :latch *opn-out* :clip 16)
+  :voices (opn-clocks opn-ssg-clock (:shift -1 opn-tone) opn-channel) :latch *opn-out* :clip 16)
