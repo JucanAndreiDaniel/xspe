@@ -2626,6 +2626,9 @@ if(Python3_Interpreter_FOUND)
         # the sweep that compares a machine's decode with the one it replaces, on a toy machine with planted faults
         add_test(NAME ci_access_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-access-sweep.py $<TARGET_FILE:ctil>)
+        # the same for a unit's commands
+        add_test(NAME ci_command_sweep COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/ci/test-command-sweep.py $<TARGET_FILE:ctil>)
         # the sweep that compares instructions' old functions with their new bodies, on a toy ISA with planted faults
         add_test(NAME ci_body_sweep COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-body-sweep.py $<TARGET_FILE:ctil>)
