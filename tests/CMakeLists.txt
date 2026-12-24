@@ -1886,6 +1886,8 @@ endif()
 # roundings get wrong (tests/lower/x87.lisp), lowered and run here and as a 32-bit i486 program; and the
 # programs of lower_fltdir and lower_fltdiff as i486 programs, against their golden files.
 xspe_lower_test(x87 ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/x87.lisp)
+# the sign of 0.0 minus a number that is never -0.0, which GCC before 17 gets wrong (tests/lower/zerominus.lisp)
+xspe_lower_test(zerominus ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/zerominus.lisp)
 # host-mem-hash: the resolute's word-at-a-time hash against the reference's, every length and alignment,
 # and ranges past the top of the memory (tests/lower/memhash.lisp)
 xspe_lower_test(memhash ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/memhash.lisp)

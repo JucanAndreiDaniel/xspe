@@ -5001,12 +5001,28 @@ static cv to_flt(cv v, int k)
 	return CV(fmt("((%s)(%s))", k == LT_F64 ? "double" : "float", v.e), lt_k(k));
 }
 
+/* is the C text S a zero as FLT_LIT writes it, in brackets or not? */
+static int flt_zero_p(const char *s)
+{
+	char *end;
+	while (*s == '(')
+		s++;
+	if (strtod(s, &end) != 0 || end == s)
+		return 0;
+	end += *end == 'f';
+	return end[strspn(end, ")")] == 0;
+}
+
 /* (x op y) of floats of kind K, rounded to K once (ctilrt.h's rf32, rf64, dmul and ddiv: the identity but
    on the x87, where a result is held at another precision until it is stored) */
 static char *flt_op(int k, char op, const char *x, const char *y)
 {
 	if (k == LT_F64 && (op == '*' || op == '/'))
 		return fmt(PFX "%s(%s, %s)", op == '*' ? "dmul" : "ddiv", x, y);
+	/* 0.0 - y is no negation (0.0 - 0.0 is +0.0), but GCC before 17 makes it one where it sees that y is never -0.0, a
+	   converted integer or an absolute value, and 0.0 + -y too (GCC PR 126467): not through a function's parameters */
+	if ((op == '-' && flt_zero_p(x)) || (op == '+' && (flt_zero_p(x) || flt_zero_p(y))))
+		return fmt(PFX "%s%d(%s, %s)", op == '-' ? "zsub" : "zadd", k == LT_F64 ? 64 : 32, x, y);
 	return fmt(PFX "rf%d((%s) %c (%s))", k == LT_F64 ? 64 : 32, x, op, y);
 }
 

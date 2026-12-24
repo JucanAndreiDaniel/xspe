@@ -792,6 +792,13 @@ CTIL_INLINE uint64_t CTIL_N(tiny64)(uint64_t a, uint64_t b, int mul) { return (v
 #define CTIL_XFMA CTIL_N(xfma)
 #endif
 
+/* x + y and x - y where one of them is written as 0.0. As parameters they are nothing that the compiler knows the sign
+   of: GCC before 17 makes 0.0 - y a negation where it sees that y is never -0.0 (GCC PR 126467) */
+CTIL_INLINE float CTIL_N(zadd32)(float x, float y) { return CTIL_N(rf32)(x + y); }
+CTIL_INLINE float CTIL_N(zsub32)(float x, float y) { return CTIL_N(rf32)(x - y); }
+CTIL_INLINE double CTIL_N(zadd64)(double x, double y) { return CTIL_N(rf64)(x + y); }
+CTIL_INLINE double CTIL_N(zsub64)(double x, double y) { return CTIL_N(rf64)(x - y); }
+
 /* ---- the IEEE primitives in round to nearest even (src/core/float.lisp) -----
  * (fadd :f32 :rne a b) is CTIL_N(fadd32)(a, b): the host operation on the
  * bits; a NaN result is the kit's default NaN (sign 0, the quiet bit only),

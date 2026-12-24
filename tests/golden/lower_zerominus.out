@@ -1,0 +1,9 @@
+0 - integer 00000000
+0 - |x| 00000000
+0 - either integer 00000000
+0 + -integer 00000000
+-integer + 0 00000000
+0 - x 00000000
+0 - integer, double 0000000000000000
+0 - |x|, double 0000000000000000
+-integer 80000000
