@@ -335,7 +335,9 @@
      (:fpr n) (:flag F f [i]), a call (funcall %state name n) of the state
      reader %STATE; a read of the pc (DEFCONTROL's :pc place, which a
      guest's address can read: AArch32's literal loads) the variable PC,
-     the sample's pc, preserving eq-sharing across the DAG"
+     the sample's pc, preserving eq-sharing across the DAG. A canonical
+     (smem-read n a bits) becomes a call of VERIFY-SMEM-READ (the macro
+     SMEM-READ takes the state's slot first)"
     (let ((gpr (let ((f (gpr-file isa nil))) (and f (core::rf-name f))))
           (pc-place (getf (find-control isa nil) :pc))
           (memo (make-hash-table :test 'eq)))
@@ -357,6 +359,8 @@
                                         (multiple-value-bind (w pos) (field-position isa y)
                                           (unless w (error "~S declares no field ~S" isa y))
                                           `(ldb (byte ,w ,(walk pos)) (funcall %state ',(second y) 0))))
+                                       ((and (eq (car y) 'smem-read) (integerp (second y)) (consp (cddr y)) (integerp (fourth y)))
+                                        (list 'verify-smem-read (second y) (walk (third y)) (fourth y)))
                                        (t (mapcar #'walk y)))))))))
         (walk x))))
 
@@ -379,14 +383,15 @@
                            (unless (eq (car y) 'quote)
                              (let ((a (scan (car y)))
                                    (b (scan (cdr y))))
-                               (setf (gethash y impure)
-                                     (or (member (car y) '(throw setq setf mem-write wmem-write smem-write le-store word-store))
-                                         a b)))))))))
+                               (setf (gethash y impure) ; :TRAPS: pure, but by zero, or shifted too far, it traps, so it stays below its test
+                                     (cond ((or (eq a t) (eq b t) (member (car y) '(throw setq setf mem-write wmem-write smem-write le-store word-store))) t)
+                                           ((or a b (member (car y) '(floor ceiling truncate round mod rem))
+                                                (and (eq (car y) 'ash) (consp (cdr y)) (consp (cddr y)) (not (integerp (third y))))) :traps))))))))))
                (hoistable-p (y env expr-p)
                  (and expr-p (null env) (consp y) (symbolp (car y))
                       (not (member (car y) '(quote byte function declare defun throw setq setf)))
-                      (not (gethash y impure))
-                      (or (eq (car y) '%plan-node) (>= (gethash y counts 0) 2))))
+                      (not (eq (gethash y impure) t))
+                      (or (eq (car y) '%plan-node) (and (>= (gethash y counts 0) 2) (not (gethash y impure))))))
                (walk (y env expr-p)
                  (cond ((atom y) y)
                        ((and expr-p (null env) (gethash y memo)) (gethash y memo))
@@ -435,23 +440,13 @@
      sample left them, alike for the guest and the plans)"
     (if *verify-space-read* (funcall *verify-space-read* n (ldb (byte bits 0) a) bits) 0))
 
-  (defun verify-smem-forms (x)
-    "X with its canonical secondary-space reads, (smem-read n a bits) with N
-     and BITS integers, as VERIFY-SMEM-READ calls (the macro SMEM-READ takes
-     the state's slot first)"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((and (eq (car x) 'smem-read) (integerp (second x)) (consp (cddr x)) (integerp (fourth x)))
-           (list 'verify-smem-read (second x) (verify-smem-forms (third x)) (fourth x)))
-          (t (cons (car x) (mapcar #'verify-smem-forms (cdr x))))))
-
   (defun state-function (x isa args)
     "X, an expression of ISA's state and of the variables ARGS, as a function
-     of a state reader (name n) and ARGS' values; :none where X throws
-     UNCOVERED (a static choice no plan covers)"
+     of a state reader (name n) and ARGS' values; :none where X throws UNCOVERED (a static choice no
+     plan covers). X can come as a tree, 5,800 times its different lists (MUL.S): its equal lists are one again"
     (eval `(function (lambda (%state ,@args)
                        (declare (ignorable %state ,@args))
-                       (catch 'uncovered ,(share-dag (state-reads (verify-smem-forms x) isa)))))))
+                       (catch 'uncovered ,(share-dag (state-reads (core::equal-lists-once x) isa)))))))
 
   ;; how a host's verification functions read and write the guest's
   ;; declared secondary space (DEFMEM :space, :slot): VERIFY-PLANS binds them

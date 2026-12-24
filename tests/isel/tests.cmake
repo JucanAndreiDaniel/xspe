@@ -1083,6 +1083,11 @@ add_test(NAME isel_verify_join
         ${isel_r5900_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyjoin.lisp)
 set_tests_properties(isel_verify_join PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 set_property(GLOBAL PROPERTY xspe_input_isel_verify_join "${isel_r5900_search_lisp};${CMAKE_CURRENT_LIST_DIR}/verifyjoin.lisp")
+add_test(NAME isel_verify_dag
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_verify_dag.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${isel_eebus} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/verifydag.lisp)
+set_tests_properties(isel_verify_dag PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+set_property(GLOBAL PROPERTY xspe_input_isel_verify_dag "${XSPE_CORE};${isel_eebus};${XSPE_ISEL_CORE};${CMAKE_CURRENT_LIST_DIR}/verifydag.lisp")
 # Allegrex -> x86-64, a PSP build's: the R3000A's terms with no load delay; every plan proved, each load's address
 # error against the block's alignment test
 xspe_mips_files(isel_alxbus allegrex ON)
