@@ -107,7 +107,8 @@
 ;;;;   (:level FORM [RIGHT])     a DAC: signed
 ;;;; With VOICES-SOUND there may be more sides than two, as the dry and the wet ones of a chip with a reverb.
 ;;;;
-;;;; Of equal voices (VOICE N) is one, in DEFVOICES and VOICES-SOUND.
+;;;; Of equal voices (VOICE N) is one, and (VOICE FROM BELOW) those from FROM below BELOW, forms: in DEFVOICES and
+;;;; VOICES-SOUND, for a chip whose order of work is part of its sound.
 ;;;;
 ;;;; The lines are data. (VOICE-FACTS NAME) reads off them what a synthesizer, an OPL's voice among them, needs to play the
 ;;;; same note, as forms over the chip's registers: a list of
@@ -380,10 +381,15 @@ one a sample would be half of two, and at the line's end half outside it"
     (rest (or (assoc (if (consp name) (first name) name) *sound-voices*) (error "no voice ~S (DEFVOICE)" name))))
 
   (defun voice-each (name forms)
-    "FORMS for each of the voices NAME, or for the one that (NAME N) says"
+    "FORMS for each of the voices NAME, or for the one that (NAME N) says, or those of (NAME FROM BELOW)"
     (let ((index (first (voice-of name))))
-      (cond ((consp name)
-             (unless (and index (= (length name) 2)) (error "DEFVOICE ~S: (VOICE N) is for one of equal voices" name))
+      (cond ((and (consp name) index (= (length name) 3))
+             (let ((i (gensym "I")))
+               `((loop for ,i from ,(second name) below ,(third name)
+                       do (let ((,(first index) ,i)) (declare (type u32 ,(first index))) ,@forms)))))
+            ((consp name)
+             (unless (and index (= (length name) 2))
+               (error "DEFVOICE ~S: (VOICE N) and (VOICE FROM BELOW) are for equal voices" name))
              `((let ((,(first index) ,(second name))) (declare (type u32 ,(first index))) ,@forms)))
             (index `((dotimes ,index ,@forms)))
             (t forms))))

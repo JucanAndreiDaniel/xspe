@@ -109,6 +109,8 @@
 ;; a modulation source: an operator's output (0-35), its feedback (+FM-FB+ + operator), or none
 (defconstant +fm-none+ 255)
 (defconstant +fm-fb+ 64)
+;; the chip's order: a side's sum is taken after this many of its bank's 18 operators
+(defconstant +fm-left-after+ 15)
 
 (defmacro fm-arr (type n init) `(make-array ,n :element-type ',type :initial-element ,init))
 
@@ -160,15 +162,17 @@
   (mix (fm-arr s32 4 0) :type (simple-array s32 (4)))       ; the sums A C (left side) and B D (right)
   (outs (fm-arr s32 4 0) :type (simple-array s32 (4))))     ; the last sample: A B C D, clipped
 
-;; operator S's channel (0..35 -> 0..17), and channel C's first operator (the second is 3 on)
+;; operator S's channel: a bank is 18 slots and 9 channels, 6 slots are 3 channels, a channel's second operator 3 on
+(defmacro aud-fm-slot-chan-literal ()
+  `(make-array 36 :element-type '(unsigned-byte 8)
+                  :initial-contents ',(loop for s below 36
+                                            collect (+ (* 9 (floor s 18)) (* 3 (floor (mod s 18) 6)) (mod s 3)))))
 (declaim (type (simple-array (unsigned-byte 8) (36)) *aud-fm-slot-chan*))
-(defparameter *aud-fm-slot-chan*
-  (make-array 36 :element-type '(unsigned-byte 8)
-                 :initial-contents '(0 1 2 0 1 2  3 4 5 3 4 5  6 7 8 6 7 8
-                                     9 10 11 9 10 11  12 13 14 12 13 14  15 16 17 15 16 17)))
+(defparameter *aud-fm-slot-chan* (aud-fm-slot-chan-literal))
 (defun aud-fm-slot-chan (s)
   (declare (type u32 s))
   (aref *aud-fm-slot-chan* s))
+;; and channel C's first operator
 (defun aud-fm-chan-slot (c)
   (declare (type u32 c))
   (let ((bank (if (>= c 9) 18 0)) (r (mod c 9)))
@@ -427,99 +431,6 @@
       (declare (type s32 v))
       (if (= neg 1) (- -1 v) v))))
 
-(defun aud-fm-envelope (fm s)
-  "operator S's envelope a sample: its attenuation for this sample, then its level and phase stepped"
-  (declare (type aud-fm fm) (type u32 s))
-  (let* ((c (aud-fm-slot-chan s))
-         (rout (aref (aud-fm-eg-rout fm) s)) (gen (aref (aud-fm-eg-gen fm) s)) (key (aref (aud-fm-key fm) s))
-         (reset 0) (reg-rate 0))
-    (declare (type u32 c rout gen key reset reg-rate))
-    (setf (aref (aud-fm-eg-out fm) s)
-          (+ rout (* 4 (aref (aud-fm-tl fm) s))
-             (ldb (byte 32 (ldb (byte 4 0) (aud-fm-ksl-shift (aref (aud-fm-ksl fm) s)))) (aref (aud-fm-eg-ksl fm) s))
-             (if (= (aref (aud-fm-am fm) s) 1) (aud-fm-tremolo fm) 0)))
-    (if (and (/= key 0) (= gen +fm-release+))
-        (setq reset 1 reg-rate (aref (aud-fm-ar fm) s))
-        (setq reg-rate (case gen
-                         (0 (aref (aud-fm-ar fm) s))
-                         (1 (aref (aud-fm-dr fm) s))
-                         (2 (if (= (aref (aud-fm-egt fm) s) 0) (aref (aud-fm-rr fm) s) 0))
-                         (t (aref (aud-fm-rr fm) s)))))
-    (setf (aref (aud-fm-pg-reset fm) s) reset)
-    (let* ((ks (if (= (aref (aud-fm-ksr fm) s) 0) (ash (aref (aud-fm-ksv fm) c) -2) (aref (aud-fm-ksv fm) c)))
-           (rate (+ ks (* 4 reg-rate))) (rate-hi (ash rate -2)) (rate-lo (logand rate 3))
-           (shift 0) (inc 0) (off 0) (r rout))
-      (declare (type u32 ks rate rate-hi rate-lo shift off r) (type s32 inc))
-      (when (logbitp 4 rate-hi) (setq rate-hi 15))
-      (when (/= reg-rate 0)
-        (if (< rate-hi 12)
-            (when (= (aud-fm-eg-state fm) 1)
-              (case (+ rate-hi (aud-fm-eg-add fm))
-                (12 (setq shift 1))
-                (13 (setq shift (logand (ash rate-lo -1) 1)))
-                (14 (setq shift (logand rate-lo 1)))
-                (t nil)))
-            (progn
-              (setq shift (+ (logand rate-hi 3) (aud-fm-incstep rate-lo (aud-fm-eg-timer-lo fm))))
-              (when (logbitp 2 shift) (setq shift 3))
-              (when (= shift 0) (setq shift (aud-fm-eg-state fm))))))
-      ;; an attack at rate 15 is instant
-      (when (and (= reset 1) (= rate-hi 15)) (setq r 0))
-      (when (= (logand rout #x1F8) #x1F8) (setq off 1))
-      (when (and (/= gen +fm-attack+) (= reset 0) (= off 1)) (setq r #x1FF))
-      (case gen
-        (0 (cond ((= rout 0) (setf (aref (aud-fm-eg-gen fm) s) +fm-decay+))
-                 ((and (/= key 0) (> shift 0) (/= rate-hi 15))
-                  (setq inc (sext 32 (ldb (byte 32 (ldb (byte 3 0) (- 4 shift))) (- -1 rout)))))
-                 (t nil)))
-        (1 (cond ((= (ash rout -4) (aref (aud-fm-sl fm) s)) (setf (aref (aud-fm-eg-gen fm) s) +fm-sustain+))
-                 ((and (= off 0) (= reset 0) (> shift 0)) (setq inc (ash 1 (ldb (byte 2 0) (- shift 1)))))
-                 (t nil)))
-        (t (when (and (= off 0) (= reset 0) (> shift 0)) (setq inc (ash 1 (ldb (byte 2 0) (- shift 1)))))))
-      (setf (aref (aud-fm-eg-rout fm) s) (logand (+ r inc) #x1FF))
-      (when (= reset 1) (setf (aref (aud-fm-eg-gen fm) s) +fm-attack+))
-      (when (= key 0) (setf (aref (aud-fm-eg-gen fm) s) +fm-release+))))
-  nil)
-
-(defun aud-fm-phase (fm s)
-  "operator S's phase a sample, with the rhythm's phases of the hi-hat (13), snare (16) and cymbal (17)"
-  (declare (type aud-fm fm) (type u32 s))
-  (let* ((c (aud-fm-slot-chan s)) (f (aref (aud-fm-fnum fm) c)))
-    (declare (type u32 c f))
-    (when (= (aref (aud-fm-vib fm) s) 1)
-      (let ((range (logand (ash f -7) 7)) (pos (aud-fm-vibpos fm)))
-        (declare (type u32 range pos))
-        (cond ((= (logand pos 3) 0) (setq range 0))
-              ((logbitp 0 pos) (setq range (ash range -1))))
-        (setq range (ldb (byte 32 (ldb (byte 5 0) (aud-fm-vibshift fm))) range))
-        (setq f (if (logbitp 2 pos) (- f range) (+ f range)))))
-    (let* ((base (ash (ash (ldb (byte 16 0) f) (ldb (byte 3 0) (aref (aud-fm-block fm) c))) -1))
-           (phase (logand (ash (aref (aud-fm-pg-phase fm) s) -9) #xFFFF))
-           (noise (aud-fm-noise fm)))
-      (declare (type u32 base phase noise))
-      (when (= (aref (aud-fm-pg-reset fm) s) 1) (setf (aref (aud-fm-pg-phase fm) s) 0))
-      (setf (aref (aud-fm-pg-phase fm) s)
-            (wrap 32 (+ (aref (aud-fm-pg-phase fm) s) (ash (* base (aud-fm-mult2 (aref (aud-fm-mult fm) s))) -1))))
-      (setf (aref (aud-fm-pg-out fm) s) phase)
-      (when (= s 13)
-        (setf (aud-fm-hh-bits fm) (logior (ldb (byte 1 2) phase) (ash (ldb (byte 1 3) phase) 1)
-                                          (ash (ldb (byte 1 7) phase) 2) (ash (ldb (byte 1 8) phase) 3))))
-      (when (and (logbitp 5 (aud-fm-rhy fm)) (or (= s 13) (= s 16) (= s 17)))
-        (when (= s 17)
-          (setf (aud-fm-tc-bits fm) (logior (ldb (byte 1 3) phase) (ash (ldb (byte 1 5) phase) 1))))
-        (let* ((hh (aud-fm-hh-bits fm)) (tc (aud-fm-tc-bits fm))
-               (h2 (ldb (byte 1 0) hh)) (h3 (ldb (byte 1 1) hh)) (h7 (ldb (byte 1 2) hh)) (h8 (ldb (byte 1 3) hh))
-               (t3 (ldb (byte 1 0) tc)) (t5 (ldb (byte 1 1) tc))
-               (x (logior (logxor h2 h7) (logxor h3 t5) (logxor t3 t5))))
-          (declare (type u32 hh tc h2 h3 h7 h8 t3 t5 x))
-          (case s
-            (13 (setf (aref (aud-fm-pg-out fm) s)
-                      (logior (ash x 9) (if (= (logxor x (logand noise 1)) 1) #xD0 #x34))))
-            (16 (setf (aref (aud-fm-pg-out fm) s) (logior (ash h8 9) (ash (logxor h8 (logand noise 1)) 8))))
-            (t  (setf (aref (aud-fm-pg-out fm) s) (logior (ash x 9) #x80))))))
-      (setf (aud-fm-noise fm) (logior (ash noise -1) (ash (logand (logxor (ash noise -14) noise) 1) 22)))))
-  nil)
-
 (defun aud-fm-mod-value (fm src)
   "a modulation source's value now: an operator's output, its feedback, or 0"
   (declare (type aud-fm fm) (type u32 src))
@@ -527,80 +438,178 @@
         ((and (>= src +fm-fb+) (< src (+ +fm-fb+ 36))) (aref (aud-fm-fbmod fm) (- src +fm-fb+)))
         (t 0)))
 
-(defun aud-fm-slot (fm s)
-  "operator S's sample, in the chip's order: its feedback from its last two outputs, its envelope, its phase, its
-   output"
-  (declare (type aud-fm fm) (type u32 s))
-  (let ((fb (aref (aud-fm-fb fm) (aud-fm-slot-chan s))))
-    (declare (type u32 fb))
-    (setf (aref (aud-fm-fbmod fm) s)
-          (if (= fb 0) 0
-              (sext 32 (ldb (byte 32 (ldb (byte 4 0) (- 9 fb))) (+ (aref (aud-fm-prout fm) s) (aref (aud-fm-out fm) s))))))
-    (setf (aref (aud-fm-prout fm) s) (aref (aud-fm-out fm) s)))
-  (aud-fm-envelope fm s)
-  (aud-fm-phase fm s)
-  (setf (aref (aud-fm-out fm) s)
-        (aud-fm-wave (aref (aud-fm-wf fm) s)
-                     (wrap 16 (+ (aref (aud-fm-pg-out fm) s) (aud-fm-mod-value fm (aref (aud-fm-mod fm) s))))
-                     (aref (aud-fm-eg-out fm) s)))
-  nil)
-
 (defun aud-fm-chan-sum (fm c)
   "channel C's four summed outputs now"
   (declare (type aud-fm fm) (type u32 c))
   (+ (aud-fm-mod-value fm (fm-cho fm c 0)) (aud-fm-mod-value fm (fm-cho fm c 1))
      (aud-fm-mod-value fm (fm-cho fm c 2)) (aud-fm-mod-value fm (fm-cho fm c 3))))
 
-(defun aud-fm-mix-side (fm side)
-  "the sums of the left (SIDE 0: outputs A and C) or right (1: B and D) side over the 18 channels, now"
-  (declare (type aud-fm fm) (type u32 side))
-  (let ((m0 0) (m1 0))
-    (declare (type s32 m0 m1))
-    (dotimes (c 18)
-      (let ((a (aud-fm-chan-sum fm c)) (o (aref (aud-fm-chan-out fm) c)))
-        (declare (type s32 a) (type u32 o))
-        (when (logbitp side o) (setq m0 (+ m0 a)))
-        (when (logbitp (+ side 2) o) (setq m1 (+ m1 a)))))
-    (setf (aref (aud-fm-mix fm) side) m0 (aref (aud-fm-mix fm) (+ side 2)) m1))
-  nil)
+(defun aud-fm-rhythm-x (fm)
+  "the bit that the hi-hat's and the cymbal's phases share, of the hi-hat's and the cymbal's kept phase bits"
+  (declare (type aud-fm fm))
+  (let* ((hh (aud-fm-hh-bits fm)) (tc (aud-fm-tc-bits fm))
+         (h2 (ldb (byte 1 0) hh)) (h3 (ldb (byte 1 1) hh)) (h7 (ldb (byte 1 2) hh))
+         (t3 (ldb (byte 1 0) tc)) (t5 (ldb (byte 1 1) tc)))
+    (declare (type u32 hh tc h2 h3 h7 t3 t5))
+    (logior (logxor h2 h7) (logxor h3 t5) (logxor t3 t5))))
 
-(defun aud-fm-sample (fm nslots)
-  "one sample of the chip (NSLOTS 36 an OPL3, 18 an OPL2): AUD-FM-OUTS takes A B C D, each saturated to 16 bits,
-   the right side's the sample before's (the chip's order: see the file's head)"
-  (declare (type aud-fm fm) (type u32 nslots))
-  (setf (aref (aud-fm-outs fm) 1) (aud-sat16 (aref (aud-fm-mix fm) 1))
-        (aref (aud-fm-outs fm) 3) (aud-sat16 (aref (aud-fm-mix fm) 3)))
-  (dotimes (s 15) (aud-fm-slot fm s))
-  (aud-fm-mix-side fm 0)
-  (loop for s from 15 below 18 do (aud-fm-slot fm s))
-  (setf (aref (aud-fm-outs fm) 0) (aud-sat16 (aref (aud-fm-mix fm) 0))
-        (aref (aud-fm-outs fm) 2) (aud-sat16 (aref (aud-fm-mix fm) 2)))
-  (when (= nslots 36) (loop for s from 18 below 33 do (aud-fm-slot fm s)))
-  (aud-fm-mix-side fm 1)
-  (when (= nslots 36) (loop for s from 33 below 36 do (aud-fm-slot fm s)))
-  ;; the LFOs
-  (when (= (logand (aud-fm-timer fm) #x3F) #x3F)
-    (setf (aud-fm-tremolopos fm) (mod (+ (aud-fm-tremolopos fm) 1) 210)))
-  (setf (aud-fm-tremolo fm)
+;;; One operator, a sample: its feedback from its last two outputs, its envelope (the attenuation for this sample is
+;;; taken before the level moves), its phase, its output. S is the operator's slot, 0..35.
+(defvoice aud-fm-op (s 36)
+  (:let (c u32 (aud-fm-slot-chan s)))
+  (:let (fb u32 (aref (aud-fm-fb fm) c)) (rout u32 (aref (aud-fm-eg-rout fm) s)) (gen u32 (aref (aud-fm-eg-gen fm) s))
+        (key u32 (aref (aud-fm-key fm) s)))
+  (:set (aref (aud-fm-fbmod fm) s)
+        (if (= fb 0) 0
+            (sext 32 (ldb (byte 32 (ldb (byte 4 0) (- 9 fb))) (+ (aref (aud-fm-prout fm) s) (aref (aud-fm-out fm) s))))))
+  (:set (aref (aud-fm-prout fm) s) (aref (aud-fm-out fm) s))
+  ;; the envelope: the attenuation heard now (the level, TL, the key scale level and the tremolo) ...
+  (:set (aref (aud-fm-eg-out fm) s)
+        (+ rout (* 4 (aref (aud-fm-tl fm) s))
+           (ldb (byte 32 (ldb (byte 4 0) (aud-fm-ksl-shift (aref (aud-fm-ksl fm) s)))) (aref (aud-fm-eg-ksl fm) s))
+           (if (= (aref (aud-fm-am fm) s) 1) (aud-fm-tremolo fm) 0)))
+  ;; ... then the rate of its stage (a key while released starts the attack again), 4 x the register + the key scale,
+  (:let (reset u32 (if (and (/= key 0) (= gen +fm-release+)) 1 0)))
+  (:let (reg-rate u32 (if (= reset 1)
+                          (aref (aud-fm-ar fm) s)
+                          (case gen
+                            (0 (aref (aud-fm-ar fm) s))
+                            (1 (aref (aud-fm-dr fm) s))
+                            (2 (if (= (aref (aud-fm-egt fm) s) 0) (aref (aud-fm-rr fm) s) 0))
+                            (t (aref (aud-fm-rr fm) s))))))
+  (:set (aref (aud-fm-pg-reset fm) s) reset)
+  (:let (rate u32 (+ (if (= (aref (aud-fm-ksr fm) s) 0) (ash (aref (aud-fm-ksv fm) c) -2) (aref (aud-fm-ksv fm) c))
+                     (* 4 reg-rate))))
+  (:let (rate-hi u32 (if (logbitp 4 (ash rate -2)) 15 (ash rate -2))) (rate-lo u32 (logand rate 3)))
+  ;; the step of this sample: below rate 48 by the 36-bit counter, above it at every sample
+  (:let (shift u32 (cond ((= reg-rate 0) 0)
+                         ((< rate-hi 12)
+                          (if (= (aud-fm-eg-state fm) 1)
+                              (case (+ rate-hi (aud-fm-eg-add fm))
+                                (12 1)
+                                (13 (logand (ash rate-lo -1) 1))
+                                (14 (logand rate-lo 1))
+                                (t 0))
+                              0))
+                         (t (let ((x (+ (logand rate-hi 3) (aud-fm-incstep rate-lo (aud-fm-eg-timer-lo fm)))))
+                              (declare (type u32 x))
+                              (cond ((logbitp 2 x) 3) ((= x 0) (aud-fm-eg-state fm)) (t x)))))))
+  ;; an attack at rate 15 is instant; a level that is all but silent is silent, outside the attack
+  (:let (off u32 (if (= (logand rout #x1F8) #x1F8) 1 0)))
+  (:let (r u32 (cond ((and (= reset 1) (= rate-hi 15)) 0)
+                     ((and (/= gen +fm-attack+) (= reset 0) (= off 1)) #x1FF)
+                     (t rout)))
+        (inc s32 0))
+  ;; the four stages
+  (:branch (:while (= gen +fm-attack+))
+           (:branch (:while (= rout 0)) (:set (aref (aud-fm-eg-gen fm) s) +fm-decay+))
+           (:branch (:while (and (/= rout 0) (/= key 0) (> shift 0) (/= rate-hi 15)))
+                    (:set inc (sext 32 (ldb (byte 32 (ldb (byte 3 0) (- 4 shift))) (- -1 rout))))))
+  (:branch (:while (= gen +fm-decay+))
+           (:branch (:while (= (ash rout -4) (aref (aud-fm-sl fm) s)))
+                    (:set (aref (aud-fm-eg-gen fm) s) +fm-sustain+))
+           (:branch (:while (and (/= (ash rout -4) (aref (aud-fm-sl fm) s)) (= off 0) (= reset 0) (> shift 0)))
+                    (:set inc (ash 1 (ldb (byte 2 0) (- shift 1))))))
+  (:branch (:while (and (>= gen +fm-sustain+) (= off 0) (= reset 0) (> shift 0)))   ; sustain and release
+           (:set inc (ash 1 (ldb (byte 2 0) (- shift 1)))))
+  (:set (aref (aud-fm-eg-rout fm) s) (logand (+ r inc) #x1FF))
+  (:branch (:while (= reset 1)) (:set (aref (aud-fm-eg-gen fm) s) +fm-attack+))
+  (:branch (:while (= key 0)) (:set (aref (aud-fm-eg-gen fm) s) +fm-release+))
+  ;; the phase: the F-number, moved by the vibrato, << the block >> 1, x the multiple, added to 32 bits
+  (:let (fnum u32 (aref (aud-fm-fnum fm) c)) (pos u32 (aud-fm-vibpos fm)))
+  (:let (depth u32 (cond ((= (logand pos 3) 0) 0)
+                         ((logbitp 0 pos) (ash (logand (ash fnum -7) 7) -1))
+                         (t (logand (ash fnum -7) 7)))))
+  (:let (vib u32 (ldb (byte 32 (ldb (byte 5 0) (aud-fm-vibshift fm))) depth)))
+  (:let (f u32 (if (= (aref (aud-fm-vib fm) s) 1) (if (logbitp 2 pos) (- fnum vib) (+ fnum vib)) fnum)))
+  (:let (base u32 (ash (ash (ldb (byte 16 0) f) (ldb (byte 3 0) (aref (aud-fm-block fm) c))) -1))
+        (phase u32 (logand (ash (aref (aud-fm-pg-phase fm) s) -9) #xFFFF))
+        (noise u32 (aud-fm-noise fm)))
+  (:branch (:while (= (aref (aud-fm-pg-reset fm) s) 1)) (:set (aref (aud-fm-pg-phase fm) s) 0))
+  (:set (aref (aud-fm-pg-phase fm) s)
+        (wrap 32 (+ (aref (aud-fm-pg-phase fm) s) (ash (* base (aud-fm-mult2 (aref (aud-fm-mult fm) s))) -1))))
+  (:set (aref (aud-fm-pg-out fm) s) phase)
+  ;; the rhythm: the hi-hat (slot 13), snare (16) and cymbal (17) take their phases from phase bits and the noise
+  (:branch (:while (= s 13))
+           (:set (aud-fm-hh-bits fm) (logior (ldb (byte 1 2) phase) (ash (ldb (byte 1 3) phase) 1)
+                                             (ash (ldb (byte 1 7) phase) 2) (ash (ldb (byte 1 8) phase) 3))))
+  (:branch (:while (and (logbitp 5 (aud-fm-rhy fm)) (= s 13)))
+           (:let (x u32 (aud-fm-rhythm-x fm)))
+           (:set (aref (aud-fm-pg-out fm) s) (logior (ash x 9) (if (= (logxor x (logand noise 1)) 1) #xD0 #x34))))
+  (:branch (:while (and (logbitp 5 (aud-fm-rhy fm)) (= s 16)))
+           (:let (h8 u32 (ldb (byte 1 3) (aud-fm-hh-bits fm))))
+           (:set (aref (aud-fm-pg-out fm) s) (logior (ash h8 9) (ash (logxor h8 (logand noise 1)) 8))))
+  (:branch (:while (and (logbitp 5 (aud-fm-rhy fm)) (= s 17)))
+           (:set (aud-fm-tc-bits fm) (logior (ldb (byte 1 3) phase) (ash (ldb (byte 1 5) phase) 1)))
+           (:set (aref (aud-fm-pg-out fm) s) (logior (ash (aud-fm-rhythm-x fm) 9) #x80)))
+  (:set (aud-fm-noise fm) (logior (ash noise -1) (ash (logand (logxor (ash noise -14) noise) 1) 22)))
+  ;; the output: the waveform at the phase, moved by its modulator
+  (:set (aref (aud-fm-out fm) s)
+        (aud-fm-wave (aref (aud-fm-wf fm) s)
+                     (wrap 16 (+ (aref (aud-fm-pg-out fm) s) (aud-fm-mod-value fm (aref (aud-fm-mod fm) s))))
+                     (aref (aud-fm-eg-out fm) s))))
+
+;;; The sums. MIX keeps them: the right side's (1, 3) are read by the next sample, its outputs; the left's (0, 2) are
+;;; kept so that the state is the same.
+(defvoice aud-fm-right-before ()
+  (:set (aref (aud-fm-outs fm) 1) (aud-sat16 (aref (aud-fm-mix fm) 1)))
+  (:set (aref (aud-fm-outs fm) 3) (aud-sat16 (aref (aud-fm-mix fm) 3))))
+
+(defvoice aud-fm-left (c 18)
+  (:let (a s32 (aud-fm-chan-sum fm c)) (o u32 (aref (aud-fm-chan-out fm) c)))
+  (:branch (:while (logbitp 0 o)) (:send left-a a))
+  (:branch (:while (logbitp 2 o)) (:send left-c a)))
+
+(defvoice aud-fm-left-out ()
+  (:set (aref (aud-fm-mix fm) 0) left-a)
+  (:set (aref (aud-fm-mix fm) 2) left-c)
+  (:set (aref (aud-fm-outs fm) 0) (aud-sat16 left-a))
+  (:set (aref (aud-fm-outs fm) 2) (aud-sat16 left-c)))
+
+(defvoice aud-fm-right (c 18)
+  (:let (a s32 (aud-fm-chan-sum fm c)) (o u32 (aref (aud-fm-chan-out fm) c)))
+  (:branch (:while (logbitp 1 o)) (:send right-b a))
+  (:branch (:while (logbitp 3 o)) (:send right-d a)))
+
+(defvoice aud-fm-right-keep ()
+  (:set (aref (aud-fm-mix fm) 1) right-b)
+  (:set (aref (aud-fm-mix fm) 3) right-d))
+
+;;; The LFOs, by the chip's sample counter: the tremolo a triangle of 210 steps, one every 64 samples; the vibrato 8
+;;; steps, one every 1024.
+(defvoice aud-fm-tremolo-lfo ()
+  (:branch (:while (= (logand (aud-fm-timer fm) #x3F) #x3F))
+           (:set (aud-fm-tremolopos fm) (mod (+ (aud-fm-tremolopos fm) 1) 210)))
+  (:set (aud-fm-tremolo fm)
         (ldb (byte 32 (ldb (byte 5 0) (aud-fm-tremoloshift fm)))
-             (if (< (aud-fm-tremolopos fm) 105) (aud-fm-tremolopos fm) (- 210 (aud-fm-tremolopos fm)))))
-  (when (= (logand (aud-fm-timer fm) #x3FF) #x3FF)
-    (setf (aud-fm-vibpos fm) (logand (+ (aud-fm-vibpos fm) 1) 7)))
-  (setf (aud-fm-timer fm) (logand (+ (aud-fm-timer fm) 1) #xFFFF))
-  ;; the envelope's clock: every second sample, the counter's lowest set bit chooses the rates that step
-  (when (= (aud-fm-eg-state fm) 1)
-    (let* ((tm (ldb (byte 36 0) (aud-fm-eg-timer fm))) (shift (ctz 13 tm)))
-      (declare (type u32 shift) (type (unsigned-byte 36) tm))
-      (setf (aud-fm-eg-add fm) (if (> shift 12) 0 (+ shift 1))
-            (aud-fm-eg-timer-lo fm) (logand tm 3))))
-  (when (or (= (aud-fm-eg-timerrem fm) 1) (= (aud-fm-eg-state fm) 1))
-    (let ((tm (ldb (byte 36 0) (aud-fm-eg-timer fm))))
-      (declare (type (unsigned-byte 36) tm))
-      (if (= tm #xFFFFFFFFF)
-          (setf (aud-fm-eg-timer fm) 0 (aud-fm-eg-timerrem fm) 1)
-          (setf (aud-fm-eg-timer fm) (+ tm 1) (aud-fm-eg-timerrem fm) 0))))
-  (setf (aud-fm-eg-state fm) (logxor (aud-fm-eg-state fm) 1))
-  nil)
+             (if (< (aud-fm-tremolopos fm) 105) (aud-fm-tremolopos fm) (- 210 (aud-fm-tremolopos fm))))))
+
+(defvoice aud-fm-vibrato-lfo ()
+  (:while (= (logand (aud-fm-timer fm) #x3FF) #x3FF))
+  (:set (aud-fm-vibpos fm) (logand (+ (aud-fm-vibpos fm) 1) 7)))
+
+;;; The envelope's clock: every second sample, the 36-bit counter's lowest set bit chooses the rates that step.
+(defvoice aud-fm-eg-clock ()
+  (:set (aud-fm-timer fm) (logand (+ (aud-fm-timer fm) 1) #xFFFF))
+  (:branch (:while (= (aud-fm-eg-state fm) 1))
+           (:let (tm (unsigned-byte 36) (ldb (byte 36 0) (aud-fm-eg-timer fm))))
+           (:let (low u32 (ctz 13 tm)))
+           (:set (aud-fm-eg-add fm) (if (> low 12) 0 (+ low 1)))
+           (:set (aud-fm-eg-timer-lo fm) (logand tm 3)))
+  (:branch (:while (or (= (aud-fm-eg-timerrem fm) 1) (= (aud-fm-eg-state fm) 1)))
+           (:let (tm (unsigned-byte 36) (ldb (byte 36 0) (aud-fm-eg-timer fm))))
+           (:branch (:while (= tm #xFFFFFFFFF)) (:set (aud-fm-eg-timer fm) 0) (:set (aud-fm-eg-timerrem fm) 1))
+           (:branch (:while (/= tm #xFFFFFFFFF)) (:set (aud-fm-eg-timer fm) (+ tm 1)) (:set (aud-fm-eg-timerrem fm) 0)))
+  (:set (aud-fm-eg-state fm) (logxor (aud-fm-eg-state fm) 1)))
+
+;;; One sample of the chip (NSLOTS 36 an OPL3, 18 an OPL2), in the chip's order: AUD-FM-OUTS takes A B C D, each
+;;; saturated to 16 bits, the right side's the sample before's (see the file's head).
+(defvoices aud-fm-sample (aud-fm-right-before
+                          (aud-fm-op 0 +fm-left-after+) aud-fm-left (aud-fm-op +fm-left-after+ 18) aud-fm-left-out
+                          (aud-fm-op 18 (min (+ 18 +fm-left-after+) nslots)) aud-fm-right aud-fm-right-keep
+                          (aud-fm-op (+ 18 +fm-left-after+) nslots)
+                          aud-fm-tremolo-lfo aud-fm-vibrato-lfo aud-fm-eg-clock)
+  :args ((fm aud-fm) (nslots u32)))
 
 ;;; ---- the registers of the OPL family --------------------------------------------------------------------
 ;;; The register file is the chip's (src/dev/audio/opl decodes the ports); its fields are written here, so a host that

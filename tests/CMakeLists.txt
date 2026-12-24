@@ -602,7 +602,7 @@ xspe_eval_test(core_audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp ${xspe_test
 add_test(NAME lower_audfm
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_audfm.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-        "-DINPUT=${XSPE_CORE};${xspe_tests}/core/audfm.lisp"
+        "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/core/soundchip.lisp;${PROJECT_SOURCE_DIR}/src/core/audio/audfm.lisp;${xspe_tests}/core/audfm.lisp"
         -DNAME=audfm -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_audfm.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_audfm PROPERTIES LABELS golden)

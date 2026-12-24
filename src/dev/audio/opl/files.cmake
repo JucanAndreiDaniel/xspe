@@ -4,6 +4,7 @@
 # DEFINE-MACHINE-SOUND.
 include(${CMAKE_CURRENT_LIST_DIR}/../../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/../../../core/audio/audfm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/opl.lisp
