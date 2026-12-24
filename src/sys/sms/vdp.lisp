@@ -27,16 +27,33 @@
 (defparameter *vdp-line-irq* 0)
 (defparameter *vdp-line-cnt* #xFF)
 
+;; the registers that the control port's second byte writes (code 2)
+(defdevice vdp-regs :size 16 :width 8)
+(defdevreg vdp-regs mode-1        0 :place (aref *vdp-regs* 0) :reset #x04) ; mode 4
+(defdevreg vdp-regs mode-2        1 :place (aref *vdp-regs* 1))
+(defdevreg vdp-regs name-table    2 :place (aref *vdp-regs* 2) :reset #x0E) ; 3800h
+(defdevreg vdp-regs reg-3         3 :place (aref *vdp-regs* 3))
+(defdevreg vdp-regs reg-4         4 :place (aref *vdp-regs* 4))
+(defdevreg vdp-regs sprite-table  5 :place (aref *vdp-regs* 5) :reset #x7E) ; 3F00h
+(defdevreg vdp-regs sprite-tiles  6 :place (aref *vdp-regs* 6))
+(defdevreg vdp-regs backdrop      7 :place (aref *vdp-regs* 7))
+(defdevreg vdp-regs hscroll       8 :place (aref *vdp-regs* 8))
+(defdevreg vdp-regs vscroll       9 :place (aref *vdp-regs* 9))
+(defdevreg vdp-regs line-count   10 :place (aref *vdp-regs* 10) :reset #xFF)
+(defdevreg vdp-regs reg-11       11 :place (aref *vdp-regs* 11))
+(defdevreg vdp-regs reg-12       12 :place (aref *vdp-regs* 12))
+(defdevreg vdp-regs reg-13       13 :place (aref *vdp-regs* 13))
+(defdevreg vdp-regs reg-14       14 :place (aref *vdp-regs* 14))
+(defdevreg vdp-regs reg-15       15 :place (aref *vdp-regs* 15))
+(define-device-access vdp-regs)
+
 (defun vdp-reset ()
   "reset Sega 315-5124 VDP VRAM, CRAM, registers, IRQ state and framebuffer"
   (dotimes (i 16384) (setf (aref *vdp-vram* i) 0))
   (dotimes (i 32) (setf (aref *vdp-cram* i) 0))
   (dotimes (i 16) (setf (aref *vdp-regs* i) 0))
   (dotimes (i 49152) (setf (aref *vdp-fb* i) 0))
-  (setf (aref *vdp-regs* 0) #x04  ; Mode 4
-        (aref *vdp-regs* 2) #x0E  ; Name table = 3800h
-        (aref *vdp-regs* 5) #x7E  ; SAT = 3F00h
-        (aref *vdp-regs* 10) #xFF)
+  (vdp-regs-registers-reset)
   (setq *vdp-addr* 0 *vdp-code* 0 *vdp-latch* 0 *vdp-second* 0
         *vdp-buf* 0 *vdp-status* 0 *vdp-line-irq* 0 *vdp-line-cnt* #xFF)
   nil)
@@ -67,7 +84,7 @@
           ((= code 2)
            (let ((reg (logand v #x0F)))
              (declare (type u8 reg))
-             (setf (aref *vdp-regs* reg) *vdp-latch*))))))
+             (vdp-regs-write reg *vdp-latch*))))))
   nil)
 
 (defun vdp-write-data (v)

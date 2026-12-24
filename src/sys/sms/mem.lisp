@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Sega Master System memory map, Sega mapper, joypads and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.sms)
 
@@ -41,105 +40,37 @@
         (setq *pad-dc* dc *pad-dd* dd)))
   nil)
 
-(defun sms-rom-read (bank off)
-  (declare (type u8 bank) (type u16 off))
-  (if (= *cart-size* 0)
-      #xFF
-      (let* ((pages (max 1 (ash (+ *cart-size* #x3FFF) -14)))
-             (p (mod bank pages))
-             (pos (+ (ash p 14) off)))
-        (declare (type u32 pages p pos))
-        (if (< pos *cart-size*)
-            (mem-read 8 (+ +cart+ pos))
-            #xFF))))
-
-(defun sms-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x0400) (sms-rom-read 0 addr))
-    ((< addr #x4000) (sms-rom-read *bank0* addr))
-    ((< addr #x8000) (sms-rom-read *bank1* (logand addr #x3FFF)))
-    ((< addr #xC000)
-     (if (logbitp 3 *ram-ctrl*)
-         (let ((sb (if (logbitp 2 *ram-ctrl*) #x4000 0)))
-           (declare (type u32 sb))
-           (mem-read 8 (+ +sram+ sb (logand addr #x3FFF))))
-         (sms-rom-read *bank2* (logand addr #x3FFF))))
-    (t (mem-read 8 (+ +ram+ (logand addr #x1FFF))))))
-
-(defun sms-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (cond
-    ((and (>= addr #x8000) (< addr #xC000) (logbitp 3 *ram-ctrl*))
-     (let ((sb (if (logbitp 2 *ram-ctrl*) #x4000 0)))
-       (declare (type u32 sb))
-       (mem-write 8 (+ +sram+ sb (logand addr #x3FFF)) v)))
-    ((>= addr #xC000)
-     (mem-write 8 (+ +ram+ (logand addr #x1FFF)) v)
-     (case addr
-       (#xFFFC (setq *ram-ctrl* v) (isa.z80::z80-rec-invalidate))
-       (#xFFFD (setq *bank0* v) (isa.z80::z80-rec-invalidate))
-       (#xFFFE (setq *bank1* v) (isa.z80::z80-rec-invalidate))
-       (#xFFFF (setq *bank2* v) (isa.z80::z80-rec-invalidate)))))
-  nil)
-
 (defun sms-update-irq ()
   (setf (z80-irq *cpu*) (vdp-irq-p))
   nil)
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
+;;; ---- the bus (Z80, src/isa/z80/bus.lisp) -------------------------------------------------------
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (sms-read8 (logand a #xFFFF)))
+(defun sms-bank (bank)
+  "where the 16 KiB page BANK begins in the cartridge, whose pages repeat past its last"
+  (declare (type u8 bank))
+  (ash (mod bank (max 1 (ash (+ *cart-size* #x3FFF) -14))) 14))
 
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (sms-write8 (logand a #xFFFF) v)
-  nil)
+;; the first KiB is page 0 whatever slot 0 shows; the mapper's registers listen to the writes of the RAM's last bytes
+(defbusmap sms (:bits 16 :sizes (8) :open #xFF :peek ((8 isa.z80::z80-rec-peek8)) :rom-p isa.z80::z80-rec-code-p
+                :for ((isa.z80::z80-bus)))
+  (first    #x0000 #x0400 :rom +cart+ :limit *cart-size*)
+  (slot0    #x0400 #x3C00 :rom +cart+ :from (+ (sms-bank *bank0*) #x400) :limit *cart-size*)
+  (slot1    #x4000 #x4000 :rom +cart+ :from (sms-bank *bank1*) :limit *cart-size*)
+  (sram     #x8000 #x4000 :ram +sram+ :from (* (ldb (byte 1 2) *ram-ctrl*) #x4000) :when (logbitp 3 *ram-ctrl*))
+  (slot2    #x8000 #x4000 :rom +cart+ :from (sms-bank *bank2*) :limit *cart-size*)
+  (ram      #xC000 #x4000 :ram +ram+ :mirror #x2000 :also t)
+  (ram-ctrl #xFFFC 1 :value *ram-ctrl* :after-write (isa.z80::z80-rec-invalidate))
+  (bank0    #xFFFD 1 :value *bank0* :after-write (isa.z80::z80-rec-invalidate))
+  (bank1    #xFFFE 1 :value *bank1* :after-write (isa.z80::z80-rec-invalidate))
+  (bank2    #xFFFF 1 :value *bank2* :after-write (isa.z80::z80-rec-invalidate)))
 
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((and (>= p #x40) (< p #x80))
-       (if (logbitp 0 p)
-           (logand (ash *line-cycles* -1) #xFF) ; H-counter
-           (logand *scanline* #xFF)))           ; V-counter
-      ((and (>= p #x80) (< p #xC0))
-       (if (logbitp 0 p)
-           (let ((s (vdp-read-status)))
-             (declare (type u8 s))
-             (sms-update-irq)
-             s)
-           (vdp-read-data)))
-      ((>= p #xC0)
-       (if (logbitp 0 p) *pad-dd* *pad-dc*))
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((and (>= p #x40) (< p #x80))
-       (sn-write v))
-      ((and (>= p #x80) (< p #xC0))
-       (if (logbitp 0 p)
-           (progn (vdp-write-ctrl v) (sms-update-irq))
-           (vdp-write-data v)))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #xFFFF)))
-    (declare (type u16 a))
-    (and (> *cart-size* 0)
-         (or (< a #x8000)
-             (and (< a #xC000) (not (logbitp 3 *ram-ctrl*)))))))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (sms-read8 (logand addr #xFFFF)))
+;; the board decodes A7, A6 and A0
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (psg       (:decode #xC0 #x40) :write (sn-write v))
+  (v-counter (:decode #xC1 #x40) :read (logand *scanline* #xFF))
+  (h-counter (:decode #xC1 #x41) :read (logand (ash *line-cycles* -1) #xFF))
+  (vdp-data  (:decode #xC1 #x80) :read (vdp-read-data) :write (vdp-write-data v))
+  (vdp-ctrl  (:decode #xC1 #x81) :read (vdp-read-status) :write (vdp-write-ctrl v) :after (sms-update-irq))
+  (pad-dc    (:decode #xC1 #xC0) :value *pad-dc* :access :ro)
+  (pad-dd    (:decode #xC1 #xC1) :value *pad-dd* :access :ro))
