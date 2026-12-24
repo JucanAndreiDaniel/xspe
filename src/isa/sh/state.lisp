@@ -207,7 +207,10 @@
           (:initial-write +exc-initial-write+)
           (:fpu-disable +exc-fpu-disable+) (:slot-fpu-disable +exc-slot-fpu-disable+)
           (:float +exc-fpu+) (:tlb-multi +exc-tlb-multi+)
-          (:not-described +exc-refused+)))
+          (:not-described +exc-refused+))
+  ;; none while SR.BL is 1, which level 1 and 2 have not
+  :interrupts ((:nmi (and (= (sh-nmi cpu) 1) (prop-case :level ((1 2) t) (t (= (reg-field sr bl) 0)))))
+               (:irq (and (> (sh-irq cpu) (reg-field sr imask)) (prop-case :level ((1 2) t) (t (= (reg-field sr bl) 0)))))))
 
 ;; refuse what is not described yet: WHAT (a +refused-...+) recorded,
 ;; the step stops; never a silent wrong result (CLAUDE.md)

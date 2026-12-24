@@ -234,7 +234,10 @@
           (:fp-disabled +exc-fp-disabled+)
           (:mmu-config +exc-mmu-config+) (:mmu-illegal +exc-mmu-illegal+) (:mmu-level +exc-mmu-level+)
           (:unimplemented-ea +exc-unimp-ea+) (:unimplemented-int +exc-unimp-int+)
-          (:not-described +exc-refused+)))
+          (:not-described +exc-refused+))
+  ;; a level above the IPL's; level 7, which nothing masks, once as it comes
+  :interrupts ((:irq (and (> (m68k-irq cpu) 0)
+                          (or (> (m68k-irq cpu) (reg-field sr ipl)) (and (= (m68k-irq cpu) 7) (/= (m68k-irqlast cpu) 7)))))))
 
 ;; refuse what is not described yet: WHAT (a +refused-...+) recorded,
 ;; the step stops; never a silent wrong result (CLAUDE.md)

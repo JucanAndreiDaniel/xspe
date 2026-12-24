@@ -62,7 +62,10 @@
   (ix :width 16) (iy :width 16) (sp :width 16))
 
 (defexceptions z80 :place (z80-exc cpu) :exit (return-from z80-sem 0)
-  :kinds ((:not-described +exc-refused+)))
+  :kinds ((:not-described +exc-refused+))
+  ;; NMI on its edge; IRQ by its level, with IFF1 set and not right after EI
+  :interrupts ((:nmi (and (= (z80-nmi cpu) 1) (= (z80-nmilast cpu) 0)))
+               (:irq (and (= (z80-irq cpu) 1) (= (z80-iff1 cpu) 1) (= (z80-eidelay cpu) 0)))))
 
 (defcontrol z80 :pc (z80-pc cpu) :npc (z80-npc cpu) :addr-width 16 :insn-bytes 1 :rel-base :pc)
 

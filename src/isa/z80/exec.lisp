@@ -443,15 +443,12 @@
 (defun z80-step (cpu)
   "execute one Z80 instruction (or serve NMI/IRQ, or 4 T-states halted)"
   (declare (type z80 cpu))
-  ;; NMI rising edge
-  (let ((nmi (z80-nmi cpu)) (last (z80-nmilast cpu)))
-    (declare (type u8 nmi last))
-    (setf (z80-nmilast cpu) nmi)
-    (when (and (= nmi 1) (= last 0))
+  (let ((nmi (with-isa (z80) (interrupt-p :nmi))))
+    (setf (z80-nmilast cpu) (z80-nmi cpu))
+    (when nmi
       (z80-serve-nmi cpu)
       (return-from z80-step 0)))
-  ;; Maskable IRQ (level-triggered, when IFF1=1 and not right after EI)
-  (when (and (= (z80-irq cpu) 1) (= (z80-iff1 cpu) 1) (= (z80-eidelay cpu) 0))
+  (when (with-isa (z80) (interrupt-p :irq))
     (z80-serve-irq cpu)
     (return-from z80-step 0))
   ;; HALT: 4 T-states of NOP until an interrupt wakes it

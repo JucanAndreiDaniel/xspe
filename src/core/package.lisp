@@ -206,7 +206,7 @@
     ;; flags as registers (regs.lisp): docs/norm.md, topic 2
     #:reg-field #:set-reg-field #:set-reg-fields #:rf-field
     ;; exceptions and traps (exc.lisp): docs/norm.md, topic 3
-    #:raise #:defexceptions #:find-exceptions #:exception-kinds #:exception-code #:*exception-kinds*
+    #:raise #:interrupt-p #:defexceptions #:find-exceptions #:exception-kinds #:exception-code #:*exception-kinds*
     ;; control flow and delay slots (flow.lisp): docs/norm.md, topic 4
     #:defstack #:find-stack #:push-token #:pop-token
     #:defcontrol #:find-control #:defpredicate #:find-predicate #:defspecifiers #:find-specifier #:find-mode-field #:insn-pc #:branch-to #:pc-rel #:link-address #:nullify #:branch-now

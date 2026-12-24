@@ -113,12 +113,11 @@
                             #x400 #x100)))))))
   0)
 
-;; an interrupt the machine asserts, when the CPU accepts it (header);
+;; an interrupt the machine asserts, when the CPU accepts it (state.lisp, :interrupts);
 ;; -> 1 when one was taken
 (defshfn (interrupt (unsigned-byte 8)) ()
   (let ((nmi (sh-nmi cpu)) (lvl (sh-irq cpu)))
-    (if (and (or (= nmi 1) (> lvl (reg-field sr imask)))
-             (prop-case :level ((1 2) t) (t (= (reg-field sr bl) 0))))
+    (if (interrupt-p)
         (progn
           (setf (sh-stop cpu) 0)
           (prop-case :level

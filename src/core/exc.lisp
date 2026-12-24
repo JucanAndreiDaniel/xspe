@@ -22,6 +22,15 @@
 ;;;; when the ISA has one (x86's form family leaves its body). Delivering it
 ;;;; (vectors, saved pc, cause registers) is the ISA's step-level code.
 ;;;;
+;;;; An interrupt comes between two instructions. When the CPU would take one,
+;;;; the ISA says once too, a condition over CPU for each line,
+;;;;
+;;;;     :interrupts ((:nmi (= (sh-nmi cpu) 1)) (:irq (> (sh-irq cpu) (reg-field sr imask))))
+;;;;
+;;;; and (interrupt-p) is true when one of them holds, (interrupt-p :nmi ...)
+;;;; one of those named: the step asks it before it runs an instruction, and a
+;;;; recompiler before it runs a block (src/rec/guest.lisp).
+;;;;
 ;;;; Precise state: an instruction that raises writes nothing else but what
 ;;;; :record lists; a body is written (if TEST (raise ...) BODY), all of its
 ;;;; effects in BODY. isel reads that shape as a trap condition for every ISA
@@ -41,7 +50,8 @@
     place          ; the place the pending code goes to
     record         ; ((key place width [pos]) ...): what an argument records
     exit           ; a form run after the code is written, or nil
-    kinds)         ; ((kind code) | (kind (access code) ...) ...)
+    kinds          ; ((kind code) | (kind (access code) ...) ...)
+    interrupts)    ; ((line condition) ...): when the CPU would take one
 
   (defvar *exceptions* (make-hash-table :test 'eq) "state type -> its exception table")
 
@@ -64,11 +74,15 @@
     "the kinds KEY's ISA raises"
     (mapcar #'car (exct-kinds (find-exceptions key)))))
 
-(defmacro defexceptions (state &key place record exit kinds)
-  "declare how the ISA of state type STATE raises each kind (see the header)"
+(defmacro defexceptions (state &key place record exit kinds interrupts)
+  "declare how the ISA of state type STATE raises each kind, and when it takes an interrupt (see the header)"
+  (loop for (l . more) on interrupts
+        do (unless (and (consp l) (keywordp (first l)) (= (length l) 2)) (error "defexceptions ~S: ~S is no (LINE CONDITION)" state l))
+           (when (assoc (first l) more) (error "defexceptions ~S: the interrupt line ~S comes twice" state (first l))))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',state *exceptions*)
-           (make-exc-table :place ',place :record ',record :exit ',exit :kinds ',kinds))
+           (make-exc-table :place ',place :record ',record :exit ',exit :kinds ',kinds
+                           :interrupts ',interrupts))
      ',state))
 
 (defmacro raise (kind &rest args &key address access unit &environment env)
@@ -85,3 +99,10 @@
        (setf ,(exct-place table) ,code)
        ,@(when (exct-exit table) (list (exct-exit table)))
        nil)))
+
+(defmacro interrupt-p (&rest lines &environment env)
+  "would CPU take an interrupt of LINES (of any, with none named) before its next instruction? (DEFEXCEPTIONS :interrupts)"
+  (let* ((isa (isa-in-scope env '(interrupt-p))) (all (exct-interrupts (find-exceptions isa))))
+    (unless all (error "interrupt-p: ~S declares no :interrupts (DEFEXCEPTIONS)" isa))
+    `(or ,@(mapcar (lambda (n) (second (or (assoc n all) (error "interrupt-p: ~S is no interrupt line of ~S: ~S" n isa (mapcar #'car all)))))
+                   (or lines (mapcar #'car all))))))

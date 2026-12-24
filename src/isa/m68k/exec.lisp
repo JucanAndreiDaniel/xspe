@@ -82,10 +82,10 @@
          (cond
            ((>= (m68k-stop cpu) 2) 0)
            (t
-            (let ((lvl (m68k-irq cpu)) (last (m68k-irqlast cpu)))
+            (let ((lvl (m68k-irq cpu)) (taken (interrupt-p)))
               (setf (m68k-irqlast cpu) lvl)
               (cond
-                ((and (> lvl 0) (or (> lvl (reg-field sr ipl)) (and (= lvl 7) (/= last 7))))
+                (taken
                  (mcall interrupt lvl)
                  (stacking-check 0))
                 ((= (m68k-stop cpu) 1) 0)
