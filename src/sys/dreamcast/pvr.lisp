@@ -24,10 +24,12 @@
          (type (simple-array u8 (512)) *ta-yuv-buf*)
          (type u32 *ta-yuv-pos* *ta-yuv-cnt* *ta-yuv-mbx* *ta-yuv-mby*)
          (type (simple-array single-float (307200)) *pvr-zbuf*)
-         (type u8 *ta-pos* *ta-list* *ta-list-open* *ta-want64* *ta-vtx-64* *ta-is-sprite* *ta-textured* *ta-col-type* *ta-vol* *ta-uv16* *ta-offset-en* *ta-clip-en*)
+         (type u8 *ta-pos* *ta-list* *ta-list-open* *ta-vtx-64* *ta-is-sprite* *ta-textured* *ta-col-type* *ta-vol*
+                  *ta-uv16* *ta-offset-en* *ta-clip-en*)
          (type u32 *ta-strip-count* *ta-tri-count* *ta-poly-pcw* *ta-poly-isp* *ta-poly-tsp* *ta-poly-tcw*
                    *ta-sprite-col* *ta-sprite-off* *ta-face-col* *ta-face-off*
                    *ta-clip-x0* *ta-clip-y0* *ta-clip-x1* *ta-clip-y1*)
+         (type u32 *ta-pcw* *ta-left*)
          (type (simple-array single-float (3)) *ta-v-x* *ta-v-y* *ta-v-z* *ta-v-u* *ta-v-v*)
          (type (simple-array u32 (3)) *ta-v-c* *ta-v-o*)
          (type (simple-array single-float (49152)) *ta-tri-x* *ta-tri-y* *ta-tri-z* *ta-tri-u* *ta-tri-v*)
@@ -45,10 +47,11 @@
 (defparameter *ta-yuv-cnt* 0)
 (defparameter *ta-yuv-mbx* 0)
 (defparameter *ta-yuv-mby* 0)
-(defparameter *ta-pos* 0)
+(defparameter *ta-pos* 0)          ; the word of the parameter that comes next, 0 the control word
+(defparameter *ta-pcw* 0)          ; the control word, while the others come
+(defparameter *ta-left* 0)         ; how many are still to come
 (defparameter *ta-list* 0)
 (defparameter *ta-list-open* 0)
-(defparameter *ta-want64* 0)
 (defparameter *ta-vtx-64* 0)
 (defparameter *ta-is-sprite* 0)
 (defparameter *ta-textured* 0)
@@ -183,7 +186,7 @@
     (setf (aref *ta-v-x* i) 0.0 (aref *ta-v-y* i) 0.0 (aref *ta-v-z* i) 0.0
           (aref *ta-v-u* i) 0.0 (aref *ta-v-v* i) 0.0 (aref *ta-v-c* i) #xFFFFFFFF
           (aref *ta-v-o* i) 0))
-  (setq *ta-pos* 0 *ta-list* 0 *ta-list-open* 0 *ta-want64* 0 *ta-vtx-64* 0 *ta-is-sprite* 0
+  (setq *ta-pos* 0 *ta-pcw* 0 *ta-left* 0 *ta-list* 0 *ta-list-open* 0 *ta-vtx-64* 0 *ta-is-sprite* 0
         *ta-textured* 0 *ta-col-type* 0 *ta-vol* 0 *ta-uv16* 0 *ta-offset-en* 0 *ta-clip-en* 0
         *ta-clip-x0* 0 *ta-clip-y0* 0 *ta-clip-x1* 640 *ta-clip-y1* 480
         *ta-strip-count* 0 *ta-tri-count* 0)
@@ -228,224 +231,206 @@
           *ta-poly-count* (+ *ta-poly-count* 1)))
   nil)
 
-(defun ta-process-packet ()
-  (let* ((pcw (aref *ta-buf* 0))
-         (ptype (ldb (byte 3 29) pcw)))
-    (declare (type u32 pcw ptype))
-    (cond
-      ((= ptype 0)
-       (say 3 "dreamcast: TA EOL list=" (udec *ta-list*) " pcw=" (hex pcw 8) " tris=" (udec *ta-tri-count*))
-       (case *ta-list*
-         (0 (holly-raise-nrm +ist-opaque+))
-         (1 (holly-raise-nrm +ist-opaquemod+))
-         (2 (holly-raise-nrm +ist-trans+))
-         (3 (holly-raise-nrm +ist-transmod+))
-         (4 (holly-raise-nrm +ist-punchthru+))
-         (t (holly-raise-nrm +ist-opaque+)))
-       (setq *ta-list-open* 0 *ta-strip-count* 0))
-      ((= ptype 1)
-       ;; User Tile Clip: words 4..7 hold inclusive 32x32 tile bounds (xmin, ymin, xmax, ymax)
-       (setq *ta-clip-x0* (min 640 (* (logand (aref *ta-buf* 4) #x3F) 32))
-             *ta-clip-y0* (min 480 (* (logand (aref *ta-buf* 5) #x3F) 32))
-             *ta-clip-x1* (min 640 (* (+ (logand (aref *ta-buf* 6) #x3F) 1) 32))
-             *ta-clip-y1* (min 480 (* (+ (logand (aref *ta-buf* 7) #x3F) 1) 32))))
-      ((= ptype 4)
-       (let* ((lt (if (= *ta-list-open* 0) (ldb (byte 3 24) pcw) *ta-list*))
-              (col-type (ldb (byte 2 4) pcw))
-              (vol (ldb (byte 1 6) pcw))
-              (tex (ldb (byte 1 3) pcw))
-              (off (ldb (byte 1 2) pcw))
-              (uv16 (ldb (byte 1 0) pcw)))
-         (declare (type u8 lt col-type vol tex off uv16))
-         (setq *ta-list* lt
-               *ta-list-open* 1
-               *ta-is-sprite* 0
-               *ta-textured* tex
-               *ta-col-type* col-type
-               *ta-vol* vol
-               *ta-uv16* uv16
-               *ta-offset-en* off
-               *ta-clip-en* (if (= (ldb (byte 2 16) pcw) 2) 1 0)
-               *ta-poly-pcw* pcw
-               *ta-poly-isp* (aref *ta-buf* 1)
-               *ta-poly-tsp* (aref *ta-buf* 2)
-               *ta-poly-tcw* (aref *ta-buf* 3)
-               ;; CLX2 64-byte vertices: modifier volumes (lt 1/3), textured float color (Type 5/6),
-               ;; or textured two-volume polygons (Types 11-14). Untextured two-volume (Types 9/10) are 32B.
-               *ta-vtx-64* (if (or (= lt 1) (= lt 3) (and (= tex 1) (or (= vol 1) (= col-type 1)))) 1 0)
-               *ta-strip-count* 0)
-         (when (= col-type 2)
-           (cond
-             ((= vol 1)
-              (setq *ta-face-col* (pack-argb-f32 (aref *ta-buf* 8) (aref *ta-buf* 9)
-                                                 (aref *ta-buf* 10) (aref *ta-buf* 11))
-                    *ta-face-off* 0))
-             ((= off 1)
-              (setq *ta-face-col* (pack-argb-f32 (aref *ta-buf* 8) (aref *ta-buf* 9)
-                                                 (aref *ta-buf* 10) (aref *ta-buf* 11))
-                    *ta-face-off* (pack-argb-f32 (aref *ta-buf* 12) (aref *ta-buf* 13)
-                                                 (aref *ta-buf* 14) (aref *ta-buf* 15))))
-             (t
-              (setq *ta-face-col* (pack-argb-f32 (aref *ta-buf* 4) (aref *ta-buf* 5)
-                                                 (aref *ta-buf* 6) (aref *ta-buf* 7))
-                    *ta-face-off* 0))))))
-      ((= ptype 5)
-       ;; Sprite global parameter: followed by 64-byte quad vertices (4 corners)
-       (when (= *ta-list-open* 0)
-         (setq *ta-list* (ldb (byte 3 24) pcw) *ta-list-open* 1))
-       (setq *ta-is-sprite* 1
-             *ta-textured* (ldb (byte 1 3) pcw)
-             *ta-col-type* 0
-             *ta-uv16* 1
-             *ta-offset-en* (ldb (byte 1 2) pcw)
-             *ta-clip-en* (if (= (ldb (byte 2 16) pcw) 2) 1 0)
-             *ta-poly-pcw* pcw
-             *ta-poly-isp* (aref *ta-buf* 1)
-             *ta-poly-tsp* (aref *ta-buf* 2)
-             *ta-poly-tcw* (aref *ta-buf* 3)
-             *ta-sprite-col* (aref *ta-buf* 4)
-             *ta-sprite-off* (aref *ta-buf* 5)
-             *ta-vtx-64* 1
-             *ta-strip-count* 0))
-      ((= ptype 7)
-       (if (= *ta-is-sprite* 1)
-           ;; 64-byte sprite quad: A=(w1,w2,w3), B=(w4,w5,w6), C=(w7,w8,w9), D=(w10,w11,w3)
-           ;; 16-bit f32-high UVs in w13 (A), w14 (B), w15 (C); D UV = A + C - B
-           (let* ((ax (bits-f32 (aref *ta-buf* 1)))
-                  (ay (bits-f32 (aref *ta-buf* 2)))
-                  (az (bits-f32 (aref *ta-buf* 3)))
-                  (bx (bits-f32 (aref *ta-buf* 4)))
-                  (by (bits-f32 (aref *ta-buf* 5)))
-                  (bz (bits-f32 (aref *ta-buf* 6)))
-                  (cx (bits-f32 (aref *ta-buf* 7)))
-                  (cy (bits-f32 (aref *ta-buf* 8)))
-                  (cz (bits-f32 (aref *ta-buf* 9)))
-                  (dx (bits-f32 (aref *ta-buf* 10)))
-                  (dy (bits-f32 (aref *ta-buf* 11)))
-                  (uva (aref *ta-buf* 13))
-                  (uvb (aref *ta-buf* 14))
-                  (uvc (aref *ta-buf* 15))
-                  (au (bits-f32 (logand uva #xFFFF0000)))
-                  (av (bits-f32 (ash (logand uva #xFFFF) 16)))
-                  (bu (bits-f32 (logand uvb #xFFFF0000)))
-                  (bv (bits-f32 (ash (logand uvb #xFFFF) 16)))
-                  (cu (bits-f32 (logand uvc #xFFFF0000)))
-                  (cv (bits-f32 (ash (logand uvc #xFFFF) 16)))
-                  (du (- (+ au cu) bu))
-                  (dv (- (+ av cv) bv))
-                  (col *ta-sprite-col*))
-             (declare (type single-float ax ay az bx by bz cx cy cz dx dy au av bu bv cu cv du dv)
-                      (type u32 uva uvb uvc col))
-             (setf (aref *ta-v-x* 0) ax (aref *ta-v-y* 0) ay (aref *ta-v-z* 0) az
-                   (aref *ta-v-u* 0) au (aref *ta-v-v* 0) av (aref *ta-v-c* 0) col (aref *ta-v-o* 0) *ta-sprite-off*
-                   (aref *ta-v-x* 1) bx (aref *ta-v-y* 1) by (aref *ta-v-z* 1) bz
-                   (aref *ta-v-u* 1) bu (aref *ta-v-v* 1) bv (aref *ta-v-c* 1) col (aref *ta-v-o* 1) *ta-sprite-off*
-                   (aref *ta-v-x* 2) cx (aref *ta-v-y* 2) cy (aref *ta-v-z* 2) cz
-                   (aref *ta-v-u* 2) cu (aref *ta-v-v* 2) cv (aref *ta-v-c* 2) col (aref *ta-v-o* 2) *ta-sprite-off*)
-             (ta-push-tri 0 1 2)
-             (setf (aref *ta-v-x* 1) cx (aref *ta-v-y* 1) cy (aref *ta-v-z* 1) cz
-                   (aref *ta-v-u* 1) cu (aref *ta-v-v* 1) cv
-                   (aref *ta-v-x* 2) dx (aref *ta-v-y* 2) dy (aref *ta-v-z* 2) az
-                   (aref *ta-v-u* 2) du (aref *ta-v-v* 2) dv)
-             (ta-push-tri 0 1 2))
-           (if (or (= *ta-list* 1) (= *ta-list* 3))
-               ;; 64-byte modifier volume packet: one complete triangle A=(w1..3), B=(w4..6), C=(w7..9)
-               (progn
-                 (setf (aref *ta-v-x* 0) (bits-f32 (aref *ta-buf* 1))
-                       (aref *ta-v-y* 0) (bits-f32 (aref *ta-buf* 2))
-                       (aref *ta-v-z* 0) (bits-f32 (aref *ta-buf* 3))
-                       (aref *ta-v-x* 1) (bits-f32 (aref *ta-buf* 4))
-                       (aref *ta-v-y* 1) (bits-f32 (aref *ta-buf* 5))
-                       (aref *ta-v-z* 1) (bits-f32 (aref *ta-buf* 6))
-                       (aref *ta-v-x* 2) (bits-f32 (aref *ta-buf* 7))
-                       (aref *ta-v-y* 2) (bits-f32 (aref *ta-buf* 8))
-                       (aref *ta-v-z* 2) (bits-f32 (aref *ta-buf* 9))
-                       (aref *ta-v-c* 0) #xFFFFFFFF (aref *ta-v-c* 1) #xFFFFFFFF (aref *ta-v-c* 2) #xFFFFFFFF
-                       (aref *ta-v-o* 0) 0 (aref *ta-v-o* 1) 0 (aref *ta-v-o* 2) 0)
-                 (ta-push-tri 0 1 2))
-               (let* ((vx (bits-f32 (aref *ta-buf* 1)))
-                    (vy (bits-f32 (aref *ta-buf* 2)))
-                    (vz (bits-f32 (aref *ta-buf* 3)))
-                    (vu (if (= *ta-textured* 1)
-                            (if (= *ta-uv16* 1)
-                                (bits-f32 (logand (aref *ta-buf* 4) #xFFFF0000))
-                                (bits-f32 (aref *ta-buf* 4)))
-                            0.0))
-                    (vv (if (= *ta-textured* 1)
-                            (if (= *ta-uv16* 1)
-                                (bits-f32 (ash (logand (aref *ta-buf* 4) #xFFFF) 16))
-                                (bits-f32 (aref *ta-buf* 5)))
-                            0.0))
-                    (vcol (cond
-                            ((= *ta-col-type* 0)
-                             (aref *ta-buf* (if (and (= *ta-vol* 1) (= *ta-textured* 0)) 4 6)))
-                            ((= *ta-col-type* 1)
-                             (if (= *ta-textured* 1)
-                                 (pack-argb-f32 (aref *ta-buf* 8) (aref *ta-buf* 9)
-                                                (aref *ta-buf* 10) (aref *ta-buf* 11))
-                                 (pack-argb-f32 (aref *ta-buf* 4) (aref *ta-buf* 5)
-                                                (aref *ta-buf* 6) (aref *ta-buf* 7))))
-                            (t (scale-argb-f32 *ta-face-col*
-                                               (aref *ta-buf* (if (and (= *ta-vol* 1) (= *ta-textured* 0)) 4 6))))))
-                    (voff (if (= *ta-offset-en* 0)
-                              0
-                              (cond
-                                ((= *ta-col-type* 0) (aref *ta-buf* 7))
-                                ((= *ta-col-type* 1)
-                                 (if (= *ta-textured* 1)
-                                     (pack-argb-f32 (aref *ta-buf* 12) (aref *ta-buf* 13)
-                                                    (aref *ta-buf* 14) (aref *ta-buf* 15))
-                                     0))
-                                (t (scale-argb-f32 *ta-face-off* (aref *ta-buf* 7))))))
-                    (idx (mod *ta-strip-count* 3)))
-               (declare (type single-float vx vy vz vu vv) (type u32 vcol voff idx))
-               (setf (aref *ta-v-x* idx) vx
-                     (aref *ta-v-y* idx) vy
-                     (aref *ta-v-z* idx) vz
-                     (aref *ta-v-u* idx) vu
-                     (aref *ta-v-v* idx) vv
-                     (aref *ta-v-c* idx) vcol
-                     (aref *ta-v-o* idx) voff)
-               (when (>= *ta-strip-count* 2)
-                 (if (= (logand *ta-strip-count* 1) 0)
-                     (ta-push-tri (mod (+ idx 1) 3) (mod (+ idx 2) 3) idx)
-                     (ta-push-tri (mod (+ idx 2) 3) (mod (+ idx 1) 3) idx)))
-               (setq *ta-strip-count* (+ *ta-strip-count* 1))
-               (when (= (ldb (byte 1 28) pcw) 1)
-                 (setq *ta-strip-count* 0))))))))
-  nil)
+;; ---- the parameters ------------------------------------------------------------------------
+;; Eight or sixteen words, the first the parameter control word, whose bits 31-29 are the parameter's type. A vertex
+;; is what the last global parameter and its list made it.
 
-(defun ta-needs-64-p (pcw)
-  "Return 1 if the TA packet starting with PCW is 64 bytes (16 u32 words), else 0."
-  (declare (type u32 pcw))
-  (let ((ptype (ldb (byte 3 29) pcw)))
-    (declare (type u8 ptype))
-    (cond
-      ((= ptype 7) *ta-vtx-64*)
-      ((= ptype 4)
-       (let ((col-type (ldb (byte 2 4) pcw))
-             (vol (ldb (byte 1 6) pcw))
-             (off (ldb (byte 1 2) pcw)))
-         (declare (type u8 col-type vol off))
-         ;; CLX2 Global Param: only Type 2 (col-type=2, off=1) and Type 4 (col-type=2, vol=1) are 64B.
-         (if (and (= col-type 2) (or (= off 1) (= vol 1))) 1 0)))
-      (t 0))))
+(defcommands ta-parameter
+  :width 32 :word *ta-pcw* :left *ta-left* :at *ta-pos* :items ((k) (aref *ta-buf* k))
+  :doc "the tile accelerator's parameters")
+
+(definsn ta-parameter end-of-list "000 -----------------------------" (:doc "the list is closed and its interrupt raised")
+  (:takes 7)
+  (say 3 "dreamcast: TA EOL list=" (udec *ta-list*) " pcw=" (hex *ta-pcw* 8) " tris=" (udec *ta-tri-count*))
+  (case *ta-list*
+    (0 (holly-raise-nrm +ist-opaque+))
+    (1 (holly-raise-nrm +ist-opaquemod+))
+    (2 (holly-raise-nrm +ist-trans+))
+    (3 (holly-raise-nrm +ist-transmod+))
+    (4 (holly-raise-nrm +ist-punchthru+))
+    (t (holly-raise-nrm +ist-opaque+)))
+  (setq *ta-list-open* 0 *ta-strip-count* 0))
+(definsn ta-parameter user-tile-clip
+    "001 ----------------------------- -------------------------------- -------------------------------- -------------------------------- -------------------------- xmin:6 -------------------------- ymin:6 -------------------------- xmax:6 -------------------------- ymax:6"
+  (:doc "the clip's inclusive bounds in 32x32 tiles")
+  (setq *ta-clip-x0* (min 640 (* xmin 32))
+        *ta-clip-y0* (min 480 (* ymin 32))
+        *ta-clip-x1* (min 640 (* (+ xmax 1) 32))
+        *ta-clip-y1* (min 480 (* (+ ymax 1) 32))))
+(definsn ta-parameter object-list-set "010 -----------------------------" (:doc "eight words, nothing done") (:takes 7))
+(definsn ta-parameter reserved-3 "011 -----------------------------" (:doc "eight words, nothing done") (:takes 7))
+(definsn ta-parameter reserved-6 "110 -----------------------------" (:doc "eight words, nothing done") (:takes 7))
+(definsn ta-parameter polygon
+    "100 - - list-type:3 - --- -- clip:2 -------- - volume:1 col-type:2 texture:1 offset:1 - uv16:1"
+  (:doc "a polygon's or modifier volume's global parameter: ISP, TSP and TCW in words 1 to 3; 16 words with face colours
+(colour type 2) beside an offset colour or two volumes")
+  (:takes (if (and (= col-type 2) (or (= offset 1) (= volume 1))) 15 7))
+  (let ((lt (if (= *ta-list-open* 0) list-type *ta-list*)))
+    (declare (type u8 lt))
+    (setq *ta-list* lt
+          *ta-list-open* 1
+          *ta-is-sprite* 0
+          *ta-textured* texture
+          *ta-col-type* col-type
+          *ta-vol* volume
+          *ta-uv16* uv16
+          *ta-offset-en* offset
+          *ta-clip-en* (if (= clip 2) 1 0)
+          *ta-poly-pcw* *ta-pcw*
+          *ta-poly-isp* (item 1)
+          *ta-poly-tsp* (item 2)
+          *ta-poly-tcw* (item 3)
+          ;; CLX2 64-byte vertices: modifier volumes (lt 1/3), textured float color (Type 5/6),
+          ;; or textured two-volume polygons (Types 11-14). Untextured two-volume (Types 9/10) are 32B.
+          *ta-vtx-64* (if (or (= lt 1) (= lt 3) (and (= texture 1) (or (= volume 1) (= col-type 1)))) 1 0)
+          *ta-strip-count* 0)
+    (when (= col-type 2)
+      (cond
+        ((= volume 1)
+         (setq *ta-face-col* (pack-argb-f32 (item 8) (item 9) (item 10) (item 11))
+               *ta-face-off* 0))
+        ((= offset 1)
+         (setq *ta-face-col* (pack-argb-f32 (item 8) (item 9) (item 10) (item 11))
+               *ta-face-off* (pack-argb-f32 (item 12) (item 13) (item 14) (item 15))))
+        (t
+         (setq *ta-face-col* (pack-argb-f32 (item 4) (item 5) (item 6) (item 7))
+               *ta-face-off* 0))))))
+(definsn ta-parameter sprite
+    "101 - - list-type:3 - --- -- clip:2 -------- - - -- texture:1 offset:1 - -"
+  (:doc "a sprite's global parameter: ISP, TSP, TCW, base and offset colour; its vertices are 64-byte quads")
+  (:takes 7)
+  (when (= *ta-list-open* 0)
+    (setq *ta-list* list-type *ta-list-open* 1))
+  (setq *ta-is-sprite* 1
+        *ta-textured* texture
+        *ta-col-type* 0
+        *ta-uv16* 1
+        *ta-offset-en* offset
+        *ta-clip-en* (if (= clip 2) 1 0)
+        *ta-poly-pcw* *ta-pcw*
+        *ta-poly-isp* (item 1)
+        *ta-poly-tsp* (item 2)
+        *ta-poly-tcw* (item 3)
+        *ta-sprite-col* (item 4)
+        *ta-sprite-off* (item 5)
+        *ta-vtx-64* 1
+        *ta-strip-count* 0))
+(definsn ta-parameter sprite-vertex "111 - ----------------------------"
+  (:doc "a quad's four corners, A=(w1,w2,w3), B=(w4,w5,w6), C=(w7,w8,w9), D=(w10,w11,w3), the 16-bit UVs of A, B, C in
+w13 to w15; D's UV is A + C - B")
+  (:when (= *ta-is-sprite* 1))
+  (:takes (if (= *ta-vtx-64* 1) 15 7))
+  (let* ((ax (bits-f32 (item 1)))
+         (ay (bits-f32 (item 2)))
+         (az (bits-f32 (item 3)))
+         (bx (bits-f32 (item 4)))
+         (by (bits-f32 (item 5)))
+         (bz (bits-f32 (item 6)))
+         (cx (bits-f32 (item 7)))
+         (cy (bits-f32 (item 8)))
+         (cz (bits-f32 (item 9)))
+         (dx (bits-f32 (item 10)))
+         (dy (bits-f32 (item 11)))
+         (uva (item 13))
+         (uvb (item 14))
+         (uvc (item 15))
+         (au (bits-f32 (logand uva #xFFFF0000)))
+         (av (bits-f32 (ash (logand uva #xFFFF) 16)))
+         (bu (bits-f32 (logand uvb #xFFFF0000)))
+         (bv (bits-f32 (ash (logand uvb #xFFFF) 16)))
+         (cu (bits-f32 (logand uvc #xFFFF0000)))
+         (cv (bits-f32 (ash (logand uvc #xFFFF) 16)))
+         (du (- (+ au cu) bu))
+         (dv (- (+ av cv) bv))
+         (col *ta-sprite-col*))
+    (declare (type single-float ax ay az bx by bz cx cy cz dx dy au av bu bv cu cv du dv)
+             (type u32 uva uvb uvc col))
+    (setf (aref *ta-v-x* 0) ax (aref *ta-v-y* 0) ay (aref *ta-v-z* 0) az
+          (aref *ta-v-u* 0) au (aref *ta-v-v* 0) av (aref *ta-v-c* 0) col (aref *ta-v-o* 0) *ta-sprite-off*
+          (aref *ta-v-x* 1) bx (aref *ta-v-y* 1) by (aref *ta-v-z* 1) bz
+          (aref *ta-v-u* 1) bu (aref *ta-v-v* 1) bv (aref *ta-v-c* 1) col (aref *ta-v-o* 1) *ta-sprite-off*
+          (aref *ta-v-x* 2) cx (aref *ta-v-y* 2) cy (aref *ta-v-z* 2) cz
+          (aref *ta-v-u* 2) cu (aref *ta-v-v* 2) cv (aref *ta-v-c* 2) col (aref *ta-v-o* 2) *ta-sprite-off*)
+    (ta-push-tri 0 1 2)
+    (setf (aref *ta-v-x* 1) cx (aref *ta-v-y* 1) cy (aref *ta-v-z* 1) cz
+          (aref *ta-v-u* 1) cu (aref *ta-v-v* 1) cv
+          (aref *ta-v-x* 2) dx (aref *ta-v-y* 2) dy (aref *ta-v-z* 2) az
+          (aref *ta-v-u* 2) du (aref *ta-v-v* 2) dv)
+    (ta-push-tri 0 1 2)))
+(definsn ta-parameter volume-vertex "111 - ----------------------------"
+  (:doc "a modifier volume's triangle, A=(w1..3), B=(w4..6), C=(w7..9)")
+  (:when (or (= *ta-list* 1) (= *ta-list* 3)))
+  (:takes (if (= *ta-vtx-64* 1) 15 7))
+  (setf (aref *ta-v-x* 0) (bits-f32 (item 1))
+        (aref *ta-v-y* 0) (bits-f32 (item 2))
+        (aref *ta-v-z* 0) (bits-f32 (item 3))
+        (aref *ta-v-x* 1) (bits-f32 (item 4))
+        (aref *ta-v-y* 1) (bits-f32 (item 5))
+        (aref *ta-v-z* 1) (bits-f32 (item 6))
+        (aref *ta-v-x* 2) (bits-f32 (item 7))
+        (aref *ta-v-y* 2) (bits-f32 (item 8))
+        (aref *ta-v-z* 2) (bits-f32 (item 9))
+        (aref *ta-v-c* 0) #xFFFFFFFF (aref *ta-v-c* 1) #xFFFFFFFF (aref *ta-v-c* 2) #xFFFFFFFF
+        (aref *ta-v-o* 0) 0 (aref *ta-v-o* 1) 0 (aref *ta-v-o* 2) 0)
+  (ta-push-tri 0 1 2))
+(definsn ta-parameter vertex "111 end:1 ----------------------------" (:doc "a strip's vertex, END the strip's last")
+  (:takes (if (= *ta-vtx-64* 1) 15 7))
+  (let* ((vx (bits-f32 (item 1)))
+         (vy (bits-f32 (item 2)))
+         (vz (bits-f32 (item 3)))
+         (vu (if (= *ta-textured* 1)
+                 (if (= *ta-uv16* 1)
+                     (bits-f32 (logand (item 4) #xFFFF0000))
+                     (bits-f32 (item 4)))
+                 0.0))
+         (vv (if (= *ta-textured* 1)
+                 (if (= *ta-uv16* 1)
+                     (bits-f32 (ash (logand (item 4) #xFFFF) 16))
+                     (bits-f32 (item 5)))
+                 0.0))
+         (vcol (cond
+                 ((= *ta-col-type* 0)
+                  (item (if (and (= *ta-vol* 1) (= *ta-textured* 0)) 4 6)))
+                 ((= *ta-col-type* 1)
+                  (if (= *ta-textured* 1)
+                      (pack-argb-f32 (item 8) (item 9)
+                                     (item 10) (item 11))
+                      (pack-argb-f32 (item 4) (item 5)
+                                     (item 6) (item 7))))
+                 (t (scale-argb-f32 *ta-face-col*
+                                    (item (if (and (= *ta-vol* 1) (= *ta-textured* 0)) 4 6))))))
+         (voff (if (= *ta-offset-en* 0)
+                   0
+                   (cond
+                     ((= *ta-col-type* 0) (item 7))
+                     ((= *ta-col-type* 1)
+                      (if (= *ta-textured* 1)
+                          (pack-argb-f32 (item 12) (item 13)
+                                         (item 14) (item 15))
+                          0))
+                     (t (scale-argb-f32 *ta-face-off* (item 7))))))
+         (idx (mod *ta-strip-count* 3)))
+    (declare (type single-float vx vy vz vu vv) (type u32 vcol voff idx))
+    (setf (aref *ta-v-x* idx) vx
+          (aref *ta-v-y* idx) vy
+          (aref *ta-v-z* idx) vz
+          (aref *ta-v-u* idx) vu
+          (aref *ta-v-v* idx) vv
+          (aref *ta-v-c* idx) vcol
+          (aref *ta-v-o* idx) voff)
+    (when (>= *ta-strip-count* 2)
+      (if (= (logand *ta-strip-count* 1) 0)
+          (ta-push-tri (mod (+ idx 1) 3) (mod (+ idx 2) 3) idx)
+          (ta-push-tri (mod (+ idx 2) 3) (mod (+ idx 1) 3) idx)))
+    (setq *ta-strip-count* (+ *ta-strip-count* 1))
+    (when (= end 1)
+      (setq *ta-strip-count* 0))))
+(define-commands ta-parameter :take ta-word)
 
 (defun ta-fifo-write32 (pa v)
   (declare (type u32 pa v) (ignore pa))
   (setq *ta-writes* (+ *ta-writes* 1))
-  (setf (aref *ta-buf* *ta-pos*) v)
-  (setq *ta-pos* (+ *ta-pos* 1))
-  (cond
-    ((and (= *ta-pos* 8) (= *ta-want64* 0))
-     (if (= (ta-needs-64-p (aref *ta-buf* 0)) 1)
-         (setq *ta-want64* 1)
-         (progn
-           (setq *ta-pos* 0)
-           (ta-process-packet))))
-    ((= *ta-pos* 16)
-     (setq *ta-pos* 0 *ta-want64* 0)
-     (ta-process-packet)))
+  (ta-word v)
   nil)
 
 (defun ta-yuv-reset ()

@@ -3,7 +3,6 @@
 commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
-commands src/sys/dreamcast/pvr.lisp
 commands src/sys/gba/save.lisp
 commands src/sys/gbads/savemem.lisp
 commands src/sys/gc/di.lisp
