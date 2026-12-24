@@ -3,17 +3,7 @@
 ;;;;
 ;;;; The pusher reads the current channel's push buffer through the DMA object
 ;;;; at CACHE1_DMA_INSTANCE, from DMA_GET to DMA_PUT ([XEMU] pfifo.c). A word
-;;;; with no method pending is a header:
-;;;;
-;;;;   (w & #xE0000003) = #x20000000   old jump: GET := w & #x1FFFFFFF
-;;;;   (w & 3) = 1                     jump: GET := w & ~3
-;;;;   (w & 3) = 2                     call: SUBROUTINE := GET (the next word), GET := w & ~3;
-;;;;                                   a call within a call is error CALL
-;;;;   w = #x00020000                  return: GET := SUBROUTINE; without a call, error RETURN
-;;;;   (w & #xE0030003) = 0            COUNT words to METHOD (w & #x1FFC), SUBCHANNEL (w >> 13) & 7,
-;;;;                                   COUNT (w >> 18) & #x7FF; the method goes up by 4 a word
-;;;;   (w & #xE0030003) = #x40000000   the same, every word to one method (non-increasing)
-;;;;   anything else                   error RESERVED_CMD
+;;;; with no method pending is a header, one of NV2A-PUSHER's below.
 ;;;;
 ;;;; An error is kept in DMA_STATE bits 29-31 and suspends the pusher
 ;;;; (DMA_PUSH STATUS, bit 12) until the CPU clears it. The puller gives each
@@ -155,6 +145,32 @@
         (nreg pfifo-dma-push) (logior (nreg pfifo-dma-push) #x1000))
   nil)
 
+;;; The push buffer's headers, NEXT the DMA offset of the word after: 1 when the pusher goes on, 0 when an error stopped it
+(defcommands nv2a-pusher :width 32 :state (nv2a nv2a) :with ((next u32)) :answers u32
+  :unknown ((setf (nreg pfifo-dma-get) next) (nv2a-dma-error nv2a +dma-error-reserved+) 0))
+(definsn nv2a-pusher old-jump "001 target:27 00"
+  (setf (nreg pfifo-get-jmp-shadow) next (nreg pfifo-dma-get) (ash target 2))
+  1)
+(definsn nv2a-pusher jump "target:30 01"
+  (setf (nreg pfifo-get-jmp-shadow) next (nreg pfifo-dma-get) (ash target 2))
+  1)
+(definsn nv2a-pusher call "target:30 10" (:doc "a call within a call is an error, and GET stays")
+  (cond ((/= (logand (nreg pfifo-dma-subroutine) 1) 0) (nv2a-dma-error nv2a +dma-error-call+) 0)
+        (t (setf (nreg pfifo-dma-subroutine) (logior next 1) (nreg pfifo-dma-get) (ash target 2)) 1)))
+(definsn nv2a-pusher return "00000000000000100000000000000000" (:doc "to the word after the call, else an error")
+  (cond ((= (logand (nreg pfifo-dma-subroutine) 1) 0)
+         (setf (nreg pfifo-dma-get) next) (nv2a-dma-error nv2a +dma-error-return+) 0)
+        (t (setf (nreg pfifo-dma-get) (logand (nreg pfifo-dma-subroutine) #xFFFFFFFC)
+                 (nreg pfifo-dma-subroutine) (logand (nreg pfifo-dma-subroutine) #xFFFFFFFE))
+           1)))
+(definsn nv2a-pusher methods "0 ni:1 0 count:11 00 sub:3 method:11 00"
+  (:doc "COUNT words to METHOD of subchannel SUB, 4 up a word unless NI; DMA_STATE keeps them while the words come")
+  (setf (nreg pfifo-dma-state) (logior (ash method 2) (ash sub 13) (ash count 18) ni)
+        (nreg pfifo-dma-dcount) 0
+        (nreg pfifo-dma-get) next)
+  1)
+(define-commands nv2a-pusher :run nv2a-header)
+
 (defun nv2a-pusher-step (nv2a budget)
   "run the DMA pusher for at most BUDGET push buffer words: the words it took"
   (declare (type nv2a nv2a) (type u32 budget))
@@ -189,34 +205,10 @@
                               (setq used (+ used 1))
                               (setf (nv2a-words nv2a) (wrap 64 (+ (nv2a-words nv2a) 1)))))))
                      (t
-                      (let ((w (nv2a-ram-read32 (logand (+ base get) #x07FFFFFF)))
-                            (next (wrap 32 (+ get 4))))
-                        (declare (type u32 w next))
+                      (let ((w (nv2a-ram-read32 (logand (+ base get) #x07FFFFFF))))
+                        (declare (type u32 w))
                         (setf (nreg pfifo-rsvd-shadow) w)
-                        (cond
-                          ((= (logand w #xE0000003) #x20000000)
-                           (setf (nreg pfifo-get-jmp-shadow) next (nreg pfifo-dma-get) (logand w #x1FFFFFFF)))
-                          ((= (logand w 3) 1)
-                           (setf (nreg pfifo-get-jmp-shadow) next (nreg pfifo-dma-get) (logand w #xFFFFFFFC)))
-                          ((= (logand w 3) 2)
-                           (if (/= (logand (nreg pfifo-dma-subroutine) 1) 0)
-                               (progn (nv2a-dma-error nv2a +dma-error-call+) (setq go 0))
-                               (setf (nreg pfifo-dma-subroutine) (logior next 1)
-                                     (nreg pfifo-dma-get) (logand w #xFFFFFFFC))))
-                          ((= w #x00020000)
-                           (if (= (logand (nreg pfifo-dma-subroutine) 1) 0)
-                               (progn (setf (nreg pfifo-dma-get) next)
-                                      (nv2a-dma-error nv2a +dma-error-return+) (setq go 0))
-                               (setf (nreg pfifo-dma-get) (logand (nreg pfifo-dma-subroutine) #xFFFFFFFC)
-                                     (nreg pfifo-dma-subroutine) (logand (nreg pfifo-dma-subroutine) #xFFFFFFFE))))
-                          ((or (= (logand w #xE0030003) 0) (= (logand w #xE0030003) #x40000000))
-                           (setf (nreg pfifo-dma-state)
-                                 (logior (logand w #x1FFC) (ash (bit-field w 13 3) 13) (ash (bit-field w 18 11) 18)
-                                         (if (= (logand w #x40000000) 0) 0 1))
-                                 (nreg pfifo-dma-dcount) 0
-                                 (nreg pfifo-dma-get) next))
-                          (t (setf (nreg pfifo-dma-get) next)
-                             (nv2a-dma-error nv2a +dma-error-reserved+) (setq go 0)))
+                        (setq go (nv2a-header nv2a (wrap 32 (+ get 4)) w))
                         (when (= go 1)
                           (setq used (+ used 1))
                           (setf (nv2a-words nv2a) (wrap 64 (+ (nv2a-words nv2a) 1)))))))))))
@@ -266,10 +258,10 @@
         (dolist (item items (nreverse out))
           (unless (symbolp item)
             (case (car item)
-              (:jump (push (logior (target (second item)) 1) out))
-              (:call (push (logior (target (second item)) 2) out))
-              (:return (push #x00020000 out))
+              (:jump (push (isa-encode 'nv2a-pusher 'jump :target (ash (target (second item)) -2)) out))
+              (:call (push (isa-encode 'nv2a-pusher 'call :target (ash (target (second item)) -2)) out))
+              (:return (push (isa-encode 'nv2a-pusher 'return) out))
               (:word (push (second item) out))
               (t (destructuring-bind (sub address args ni) (nv2a-item-parts item)
-                   (push (logior (if ni #x40000000 0) (ash (length args) 18) (ash sub 13) address) out)
+                   (push (isa-encode 'nv2a-pusher 'methods :ni (if ni 1 0) :count (length args) :sub sub :method (ash address -2)) out)
                    (dolist (a args) (push (nv2a-item-arg a) out)))))))))))

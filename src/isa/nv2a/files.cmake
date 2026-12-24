@@ -10,6 +10,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defkel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/kelvin.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/pfifo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/combine.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ffvp.lisp)
