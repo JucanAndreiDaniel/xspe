@@ -1810,9 +1810,9 @@
           (when (op "!=" order 0) (ret order)))
         (op "++" first1)
         (op "++" first2))
-      (cond ((op "!=" first1 last1) (ret (field "std::strong_ordering" "greater")))
-            ((op "!=" first2 last2) (ret (field "std::strong_ordering" "less")))
-            (t (ret (field "std::strong_ordering" "equal")))))
+      (cond ((op "!=" first1 last1) (ret "std::strong_ordering::greater"))
+            ((op "!=" first2 last2) (ret "std::strong_ordering::less"))
+            (t (ret "std::strong_ordering::equal"))))
     (:function "lexicographical_compare_three_way" ((first1 I) (last1 I) (first2 I2) (last2 I2)) :auto
       (:clause "[alg.three.way]" :template ((:type I) (:type I2)) :constexpr t)
       (ret ("std::lexicographical_compare_three_way" first1 last1 first2 last2 (make "compare_three_way"))))

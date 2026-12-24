@@ -7,7 +7,7 @@
                    :uses ("type_traits" "concepts" "utility" "memory" "initializer_list" "iterator" "ranges" "algorithm"
                           "compare" "functional" "optional" "tuple" "stdexcept" "memory_resource"))
   (:namespace "std"
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "equal_to" (:header "functional" :clause "[comparisons.equal.to]"))
     (:needs :function "is_permutation" (:header "algorithm" :clause "[alg.is.permutation]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))

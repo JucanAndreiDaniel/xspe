@@ -15,6 +15,11 @@
     (:needs :function "ref" (:header "functional" :clause "[refwrap.helpers]"))
     (:needs :function "cref" (:header "functional" :clause "[refwrap.helpers]"))
     (:needs :function "to_address" (:header "memory" :clause "[pointer.conversion]"))
+    ;; the tag of the constructors that take a range
+    (:class "from_range_t" (:clause "[range.utility.conv.general]" :key :struct)
+      (:ctor () (:explicit t :defaulted t)))
+    (:variable "from_range" "from_range_t" (:clause "[range.utility.conv.general]" :constexpr t :inline t)
+      (make "from_range_t"))
     ;; the decayed copy of the draft's auto(e)
     (:function "__decay_copy" ((x (:rref T))) ("decay_t" T)
       (:clause "[expos.only.entity]" :template ((:type T)) :constexpr t)
@@ -170,8 +175,14 @@
         (and ("range" R)
              (or ("is_lvalue_reference_v" R) ("enable_borrowed_range" ("remove_cvref_t" R)))))
       (:class "view_base" (:clause "[range.view]" :key :struct))
+      ;; is-derived-from-view-interface: deduction finds the one view_interface<U> base, and fails for two
+      (:function "__view_interface_of" ((v (:ptr (:const (:volatile ("view_interface" U)))))) :void
+        (:clause "[range.view]" :template ((:type U)) :unevaluated t))
+      (:variable "enable_view" :bool (:clause "[range.view]" :template ((:type T)) :inline t :constexpr t)
+        (or ("derived_from" T "view_base")
+            (requires ((p (:ptr T))) (:expr ("__view_interface_of" p)))))
       (:concept "view" (:clause "[range.view]" :template ((:type V)))
-        (and ("range" V) ("movable" V) ("derived_from" V "view_base")))
+        (and ("range" V) ("movable" V) ("enable_view" V)))
       (:concept "input_range" (:clause "[range.refinements]" :template ((:type R)))
         (and ("range" R) ("input_iterator" ("iterator_t" R))))
       (:concept "forward_range" (:clause "[range.refinements]" :template ((:type R)))

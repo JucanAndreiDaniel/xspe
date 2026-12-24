@@ -8,7 +8,7 @@
   (:namespace "std"
     (:needs :function "popcount" (:header "bit" :clause "[bit.count]"))
     (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "invalid_argument" (:header "stdexcept" :clause "[invalid.argument]"))
     (:needs :class "overflow_error" (:header "stdexcept" :clause "[overflow.error]"))
     (:needs :class "basic_ostream" (:header "ostream" :clause "[ostream]"))

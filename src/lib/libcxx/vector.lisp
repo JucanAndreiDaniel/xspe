@@ -13,7 +13,7 @@
     (:needs :function "remove_if" (:header "algorithm" :clause "[alg.remove]"))
     (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :class "hash" (:header "functional" :clause "[unord.hash]"))
+    (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
     (:namespace "ranges"
       (:needs :object "distance" (:header "ranges" :clause "[range.iter.op.distance]")))

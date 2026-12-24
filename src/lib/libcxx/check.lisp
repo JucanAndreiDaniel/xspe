@@ -43,12 +43,16 @@
     (:needs (values (third d) (fourth d) '()))
     (t (values nil nil nil))))
 
+;; what follows a template parameter's name: (:value N type options...) has its type before them
+(defun cxx-parameter-options (p)
+  (if (member (first p) '(:value :value-pack)) (cdddr p) (cddr p)))
+
 (defun cxx-arity (template)
   (let ((min 0) (max 0) (pack nil))
     (dolist (p template)
       (cond ((member (first p) '(:pack :value-pack)) (setq pack t))
             (t (setq max (+ max 1))
-               (unless (getf (cddr p) :default) (setq min (+ min 1))))))
+               (unless (getf (cxx-parameter-options p) :default) (setq min (+ min 1))))))
     (values min (if pack nil max))))
 
 ;;; ---- the table --------------------------------------------------------------------------------------------------
@@ -394,7 +398,7 @@
       (cond ((not (and sort (symbolp (second p)))) (cxx-refuse "not a template parameter: ~S" p))
             (t (when (member sort '(:value :value-pack)) (cxx-type (third p) vars))
                (setq vars (cons (cons (second p) sort) vars))
-               (let ((more (if (member sort '(:value :value-pack)) (cdddr p) (cddr p))))
+               (let ((more (cxx-parameter-options p)))
                  (when (getf more :is)
                    (let* ((is (getf more :is))
                           (name (if (consp is) (first is) is))

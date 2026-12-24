@@ -5,7 +5,7 @@
 
 (defcxx "random" (:clause "[rand]" :uses ("concepts" "type_traits" "utility" "initializer_list"))
   (:namespace "std"
-    (:needs :class "string" (:header "string" :clause "[string.classes]"))
+    (:needs :alias "string" (:header "string" :clause "[string.classes]"))
     (:needs :concept "unsigned_integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
     (:needs :concept "invocable" (:header "concepts" :clause "[concept.invocable]"))
     (:needs :alias "uint_fast32_t" (:header "cstdint" :clause "[cstdint.syn]"))
