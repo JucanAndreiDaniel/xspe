@@ -267,6 +267,12 @@
   (put32 (+ #x360000 32 4) 0)
   (put32 (+ #x352000 36) (logior 1 (ash 1 20)))
   (textured "level 1 of no memory" #x1000 1 1 8)
+  ;; two programs of one stage, of a texture each: the second's units stand behind the first's
+  (put32 (+ #x352000 36) (logior 2 (ash 1 20)))
+  (let* ((a (dev.gpu.nvgpu::nxsw-textures-take *mx-gfx* #x300C00 4 0 16 0)) (first (aref dev.gpu.nvgpu::*nxsw-tx-handle* 0))
+         (b (dev.gpu.nvgpu::nxsw-textures-take *mx-gfx* #x301000 4 0 16 a)))
+    (format t "two programs of a stage: ~D unit, then ~D; the first's is kept ~A, the second's is another ~A~%" a b
+            (= first (aref dev.gpu.nvgpu::*nxsw-tx-handle* 0)) (/= first (aref dev.gpu.nvgpu::*nxsw-tx-handle* 1))))
   ;; a header past the pool's end: nothing is read, the texture is empty
   (put32 (+ #x352000 36) (logior 9 (ash 1 20)))
   (textured "past the pool" #xC00 0 0 16)

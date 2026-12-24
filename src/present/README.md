@@ -439,7 +439,7 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   `present-sw-layout-p`, `present-sw-levels-p` and `present-sw-texture-back`.
 - **Named gaps**, each said once and counted in the closing summary: the implicit level of detail
   (a quad's derivatives: the interpreters run one fragment at a time; the compiled programs will
-  run quads in lanes), cube and 3D textures, BC4 to BC7 and other codecs, other layouts, instances
+  run quads in lanes), texture arrays, cube and 3D textures but the Switch's, BC4 to BC7 and other codecs, other layouts, instances
   after the first, depth bias, the RSX's signed blend operations, MSAA; not in the abstract state,
   so drawn without: smooth points, lines and polygons, polygon stipple, point sprites.
 

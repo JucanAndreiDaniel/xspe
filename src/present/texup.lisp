@@ -236,6 +236,8 @@
                (= vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT))))
       1 0))
 
+(declaim (type u8 *present-srgb-target-said*))
+(defparameter *present-srgb-target-said* 0 "1 when it was said")
 (defun present-resolve-tex-format (p code taddr image srgb-flag d24s8-alias-p)
   "Resolve Vulkan format for guest texture format CODE at TADDR / IMAGE with SRGB-FLAG and optional
    D24S8-ALIAS-P (1 allows aliasing a D24_UNORM_S8_UINT render target) -> (values vkf depth has-stencil)."
@@ -253,6 +255,9 @@
          (has-stencil (or (= vkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))
                           (= vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT)))))
     (declare (type u32 vkf0 vkf1 target rt-img tvkf srgb-cand srgb vkf2 vkf))
+    (when (and (/= srgb-cand 0) (= srgb 0) (= *present-srgb-target-said* 0))
+      (setq *present-srgb-target-said* 1)
+      (host-write-string "present: a colour target that is no sRGB one, read as an sRGB texture: shown as it is") (host-newline))
     (values vkf depth has-stencil)))
 
 (defun present-corner-put (data-at u w h rw rh)

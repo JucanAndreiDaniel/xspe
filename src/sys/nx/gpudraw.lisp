@@ -377,6 +377,7 @@
                      layer-stride total-bytes))
       (when (and (/= (gs texture u srgb) 0) (= dec-kind 0) (/= vkf 0) (not (present:present-format-srgb-p vkf)))
         (mx-srgb-as-it-is (present::present-texture-name code)))
+      (when (/= (gs texture u base-level) 0) (mx-view-from-level-0))
       (cond ((or (= host-vkf 0)
                  (and (= vkf 0) (= dec-kind 0))
                  (and (/= vkf 0) (/= tx-mode 0) (or (= bpp 0) (= host-bpp 0)))

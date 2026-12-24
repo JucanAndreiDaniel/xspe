@@ -730,6 +730,7 @@
                  (type (unsigned-byte 64) gva layer-stride size))
         (when (and (/= srgb-bit 0) (= dec-kind 0) (/= host-dxf 0) (= host-dxf (mx-dx12-tex-dxf code comps 0)))
           (mx-srgb-as-it-is (present::present-texture-name code)))
+        (when (/= (gs texture u base-level) 0) (mx-view-from-level-0))
         (cond ((or (not (mx-dx12-valid-va-p gva)) (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0) (= size 0)
                    (> size (- +mxgfx-va-limit+ gva))
                    (not (gfx-tex-dims-valid-p w h d layers levels (if d3 1 0) (if (and is-cube (= layers 6)) 1 0) 16384 2048 2048 15))

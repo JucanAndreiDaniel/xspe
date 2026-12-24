@@ -14,6 +14,7 @@ integers: 4 of 1024, pixel 5 3 FF000000
 programs 1, units of the vertex program 0, of the pixel program 1
 a depth beside a stencil: 1024 of 1024
 level 1 of no memory: 0 of 1024, pixel 5 3 00000000
+two programs of a stage: 1 unit, then 2; the first's is kept T, the second's is another T
 past the pool: 0 of 1024, pixel 5 3 00000000
 flip 1, from the surface 1, a surface at a buffer not drawn 0
 [exit 0]

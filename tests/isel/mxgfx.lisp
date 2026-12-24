@@ -554,7 +554,23 @@
   (dotimes (i 8) (gput (+ +tic-pool+ (* 4 32) (* i 4)) (aref tw i)))
   (chk "tex-cube-array-shadow" (and (= (mxgfx-sync-texture +ch+ *g* 2 (logior 4 (ash 4 20))) 1)
                                     (= (gfx-ref *g* texture 2 kind) (gfx-code texture-kind cube-array-shadow))
-                                    (= (gfx-ref *g* texture 2 layers) 12))))
+                                    (= (gfx-ref *g* texture 2 layers) 12)))
+  ;; 10922 cubes are the most that 16 bits of layers count, and one more is refused. What the header says of the levels
+  ;; and nothing reads is said once: bit 29 for a last level of its own, 54 for a clamp or a bias
+  (flet ((again () (dotimes (i 8) (gput (+ +tic-pool+ (* 4 32) (* i 4)) (aref tw i))) (mxgfx-sync-texture +ch+ *g* 2 (logior 4 (ash 4 20)))))
+    (macrolet ((h (f) `(dev.gpu.nvgpu::mxt :tic-bl tw ,(intern (string f) :dev.gpu.nvgpu)))
+               (said (bit) `(logbitp ,bit dev.gpu.nvgpu::*mx-said*)))
+      (setf (h depth-minus-one) 10921)
+      (chk "tex-cube-array-most" (and (= (again) 1) (= (gfx-ref *g* texture 2 layers) 65532)))
+      (setf (h depth-minus-one) 10922)
+      (chk "tex-cube-array-past" (and (= (again) 0) (= (gfx-ref *g* texture 2 enable) 0)))
+      (setf (h depth-minus-one) 1 (h max-mip-level) 2 (h res-view-max-mip-level) 2 (h min-lod-clamp) 0 (h mip-lod-bias) 0)
+      (setq dev.gpu.nvgpu::*mx-said* 0)
+      (chk "tex-view-whole" (and (= (again) 1) (not (said 29)) (not (said 54))))
+      (setf (h res-view-max-mip-level) 1)
+      (chk "tex-view-last-level" (and (= (again) 1) (said 29) (not (said 54))))
+      (setf (h mip-lod-bias) 256)
+      (chk "tex-view-bias" (and (= (again) 1) (said 54))))))
 
 ;; Wave 2 compute dispatch & dispatch-indirect
 (mxgfx-dispatch *g* 8 4 2 64 2 1 4096 1 0 0)

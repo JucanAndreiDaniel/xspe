@@ -40,7 +40,7 @@
 ;;;; and "Texel Filtering". The level of detail is the program's (an explicit level, gradients) or,
 ;;;; for the implicit one, 0 plus the biases: the quad's derivatives come with the compiled programs.
 ;;;;
-;;;; Named gaps (counted by SW-REFUSE, said once): cube and 3D textures, the implicit level of
+;;;; Named gaps (counted by SW-REFUSE, said once): texture arrays, cube and 3D textures but the Switch's, the implicit level of
 ;;;; detail, formats with no canonical texel and no decoder here (BC4 to BC7, ASTC), the convolution
 ;;;; filter.
 
@@ -58,7 +58,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sw-reasons*
     '((+sw-r-mips+ "a texture's levels other than the base: the base level sampled (a level's place is the guest's)")
-      (+sw-r-dim+ "a cube or 3D texture: not sampled, (0 0 0 1)")
+      (+sw-r-dim+ "a texture array, or a cube or 3D texture that the machine's pair does not sample: (0 0 0 1)")
       (+sw-r-codec+ "a texture whose format is not read on the CPU, or none: not sampled, (0 0 0 1)")
       (+sw-r-lod+ "an implicit level of detail: 0 plus the biases (no quad derivatives in the interpreters)")
       (+sw-r-topology+ "a topology with adjacency or patches: not drawn")

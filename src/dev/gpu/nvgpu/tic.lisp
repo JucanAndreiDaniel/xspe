@@ -200,6 +200,23 @@
     (host-write-string ", which has no sRGB form on this host: it and others like it are shown as they are") (host-newline))
   nil)
 
+(defun mx-view-unread (tic levels)
+  "say once each what the header TIC of a texture of LEVELS levels asks for that nothing here does: a last level of its own,
+   and a clamp or a bias of the level of detail beside the sampler's"
+  (declare (type (simple-array (unsigned-byte 32) (8)) tic) (type (unsigned-byte 32) levels))
+  (when (> levels 1)
+    (when (and (< (mxt :tic-bl tic res-view-max-mip-level) (- levels 1)) (mx-say-once 29))
+      (say 0 "maxwell: a texture view that ends before the texture's last level: the levels behind it are sampled too"))
+    (when (and (/= (logior (mxt :tic-bl tic min-lod-clamp) (mxt :tic-bl tic mip-lod-bias)) 0) (mx-say-once 54))
+      (say 0 "maxwell: a texture header with a clamp or a bias of the level of detail: only the sampler's are taken")))
+  nil)
+
+(defun mx-view-from-level-0 ()
+  "say once that a view which starts at a level above 0 is sampled from level 0 on this host"
+  (when (mx-say-once 0)
+    (say 0 "maxwell: a texture view that starts above level 0: this host samples it from level 0, too large and too sharp"))
+  nil)
+
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
   (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tic))
@@ -285,6 +302,7 @@
          (declare (type (unsigned-byte 32) width height raw-d depth layers levels base-lvl))
          (when (or (> width #xFFFF) (> layers #xFFFF))
            (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
+         (when bl (mx-view-unread tic levels)) ; (a texture of rows has one level)
          (setf (gs texture u enable) 1
                (gs texture u kind) (mx-tic-kind type)
                (gs texture u format) code
