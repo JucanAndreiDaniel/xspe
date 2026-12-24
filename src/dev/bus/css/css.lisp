@@ -278,6 +278,33 @@
       #xFFFFFFFFFFFFFFFF
       (mem-read 64 a :be)))
 
+(defconstant +ccw-write+ 1)             ; data from storage to the device
+(defconstant +ccw-control+ 2)           ; so are a control command's, for the device
+(defconstant +ccw-read+ 3)              ; data from the device to storage
+(defconstant +ccw-no-operation+ 4)      ; a control command that no chain of idle ones is reset by
+(defconstant +ccw-tic+ 5)               ; the channel's own: TRANSFER IN CHANNEL
+(defconstant +ccw-invalid+ 6)
+
+(defcommands ccw-code
+  :width 8 :answers u32
+  :doc "a CCW's command byte as the channel takes it, by its low bits ([S370POP] 13-36)")
+
+(definsn ccw-code invalid "---- 0000" +ccw-invalid+)
+(definsn ccw-code transfer-in-channel "---- 1000" +ccw-tic+)
+(definsn ccw-code sense "---- 0100" +ccw-read+)
+(definsn ccw-code read-backward "---- 1100" +ccw-read+)
+(definsn ccw-code write "------ 01" +ccw-write+)
+(definsn ccw-code read "------ 10" +ccw-read+)
+(definsn ccw-code no-operation "00000011" +ccw-no-operation+)
+(definsn ccw-code control "------ 11" +ccw-control+)
+(define-commands ccw-code :run ccw-class)
+
+(defcommands ccw
+  :width 64
+  :doc "a channel command word; what its command byte asks is CCW-CODE's, and CSS-RUN goes from one to the next")
+
+(definsn ccw format-0 "cmd:8 data:24 flags:8 -------- count:16" (:doc "[S370POP] 13-36"))
+
 (defun css-run (s ccwa first)
   "run slot S's program from the CCW at CCWA until it ends or its device waits; FIRST, when not zero, is the
    first CCW itself (the IPL's implied CCW)"
@@ -291,16 +318,15 @@
         (setq implied 0)
         (when (= w #xFFFFFFFFFFFFFFFF)
           (return-from css-run (css-end s (+ a 8) 0 +cs-prog+ 0)))
-        (let ((cmd (bit-field w 56 8)) (data (bit-field w 32 24)) (count (bit-field w 0 16)))
-          (declare (type u8 cmd) (type u32 data count))
+        (command-case ccw w ((format-0)
           (cond
             ;; TRANSFER IN CHANNEL: not the first CCW, nor after another TIC (12-33)
-            ((= (logand cmd #x0F) 8)
+            ((= (ccw-class cmd) +ccw-tic+)
              (when (or (= prev-tic 1) (= a ccwa) (/= (logand data 7) 0))
                (return-from css-run (css-end s (+ a 8) 0 +cs-prog+ 0)))
              (setq prev-tic 1 a data))
             ;; bits 38 and 39 must be zero (no suspend function; 13-38, 13-71)
-            ((or (= (logand cmd #x0F) 0) (= count 0) (/= (bit-field w 24 2) 0))
+            ((or (= (ccw-class cmd) +ccw-invalid+) (= count 0) (/= (logand flags 3) 0))
              (return-from css-run (css-end s (+ a 8) 0 +cs-prog+ 0)))
             ((>= turn *css-turn*)
              (setf (aref *css-busy* s) +busy-turn+ (aref *css-ccwa* s) a)
@@ -308,7 +334,7 @@
             (t
              (setq prev-tic 0 turn (+ turn 1))
              ;; the data chain: this CCW and each after it while CD is one (12-30)
-             (let ((nseg 0) (total 0) (next (+ a 8)) (fl (bit-field w 24 8)) (tic 0))
+             (let ((nseg 0) (total 0) (next (+ a 8)) (fl flags) (tic 0))
                (declare (type u32 nseg total next) (type u8 fl tic))
                (setf (aref *seg-addr* 0) data (aref *seg-count* 0) count (aref *seg-flags* 0) fl
                      (aref *seg-ccw* 0) next)
@@ -318,25 +344,28 @@
                           (declare (type u64 v))
                           (when (= v #xFFFFFFFFFFFFFFFF)
                             (return-from css-run (css-end s (+ next 8) 0 +cs-prog+ 0)))
-                          (if (= (bit-field v 56 4) 8)
-                              (progn
-                                ;; not two after each other here either (13-53)
-                                (when (= tic 1) (return-from css-run (css-end s (+ next 8) 0 +cs-prog+ 0)))
-                                (setq tic 1 next (bit-field v 32 24)))
-                              (progn
-                                (when (or (>= nseg +css-max-segs+) (= (bit-field v 0 16) 0) (/= (bit-field v 24 2) 0)
-                                          (> (+ total (bit-field v 0 16)) 65535))
-                                  (return-from css-run (css-end s (+ next 8) 0 +cs-prog+ 0)))
-                                (setq fl (bit-field v 24 8) tic 0)
-                                (setf (aref *seg-addr* nseg) (bit-field v 32 24)
-                                      (aref *seg-count* nseg) (bit-field v 0 16)
-                                      (aref *seg-flags* nseg) fl
-                                      (aref *seg-ccw* nseg) (+ next 8))
-                                (setq nseg (+ nseg 1) total (+ total (bit-field v 0 16)) next (+ next 8))))))
+                          (command-case ccw v ((format-0)
+                            (if (= (ccw-class cmd) +ccw-tic+)
+                                (progn
+                                  ;; not two after each other here either (13-53)
+                                  (when (= tic 1) (return-from css-run (css-end s (+ next 8) 0 +cs-prog+ 0)))
+                                  (setq tic 1 next data))
+                                (progn
+                                  (when (or (>= nseg +css-max-segs+) (= count 0) (/= (logand flags 3) 0)
+                                            (> (+ total count) 65535))
+                                    (return-from css-run (css-end s (+ next 8) 0 +cs-prog+ 0)))
+                                  (setq fl flags tic 0)
+                                  (setf (aref *seg-addr* nseg) data
+                                        (aref *seg-count* nseg) count
+                                        (aref *seg-flags* nseg) fl
+                                        (aref *seg-ccw* nseg) (+ next 8))
+                                  (setq nseg (+ nseg 1) total (+ total count) next (+ next 8))))))))
                (dotimes (i nseg)
                  (when (/= (logand (aref *seg-flags* i) +f-pci+) 0) (setq pci 1)))
-               (let ((write (if (= (logand cmd 3) 1) 1 0))
-                     (control (= (logand cmd 3) 3)))
+               (let* ((class (ccw-class cmd))
+                      (write (if (= class +ccw-write+) 1 0))
+                      (control (or (= class +ccw-control+) (= class +ccw-no-operation+))))
+                 (declare (type u32 class write))
                  ;; a write's data from storage (a control command's too: its data are the device's)
                  (when (or (= write 1) control)
                    (let ((off 0))
@@ -381,7 +410,7 @@
                      (when (and (not immed) (or (/= moved past) (= (bit-at r 24) 1))
                                 (or (< (+ cur 1) nseg) (= (logand fl +f-sli+) 0)))
                        (setq cs (logior cs +cs-il+)))
-                     (setq idle (if (and (> moved 0) (/= cmd #x03)) 0 (+ idle 1)))    ; 03: no operation
+                     (setq idle (if (and (> moved 0) (/= class +ccw-no-operation+)) 0 (+ idle 1)))
                      (if (and (= (logand (if immed (aref *seg-flags* 0) fl) (logior +f-cc+ +f-cd+)) +f-cc+)
                               (= (logand us (logior +us-uc+ +us-ue+)) 0)
                               (= (logand cs +cs-il+) 0)
@@ -395,7 +424,7 @@
                          (progn
                            ;; the first command immediate, nothing chained: START I/O stores the status
                            (when (and immed (= (aref *css-chained* s) 0)) (setq *css-immed-end* 1))
-                           (return-from css-run (css-end s (aref *seg-ccw* cur) us cs (- past moved)))))))))))))))
+                           (return-from css-run (css-end s (aref *seg-ccw* cur) us cs (- past moved))))))))))))))))
   nil)
 
 ;;; ---- initial program loading ------------------------------------------------------------------
