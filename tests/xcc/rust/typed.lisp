@@ -6,7 +6,7 @@
 (defun check (text)
   "check TEXT: the verdict, and for a typed program its functions and locals"
   (load-source text)
-  (format t "~A~%" text)
+  (format t "%% ~A~%" text)
   (let ((s (rs-check)))
     (if (= s +ck-syntax+)
         (progn (host-write-string "  ! syntax ") (rs-report (rs-parse)))

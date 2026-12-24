@@ -1,0 +1,124 @@
+;;;; accept.lisp - the Rust checker: programs that it accepts, with their types
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :xcc.rust)
+
+;;; ---- accepted
+(check "mod a { pub mod b { pub fn f() -> u32 { 1 } } pub use b::f as g; }
+use a::g; use a::b::{self, f};
+pub fn h() -> u32 { g() + f() + b::f() + crate::a::g() + self::a::b::f() }")
+(check "mod a { pub struct X(pub u8); pub enum E { P, Q(u8), R { v: i64 } } }
+mod c { use super::a::*; use super::a::E::{self, *}; pub fn k(e: E) -> i64 { match e { P => 0, Q(n) => n as i64, E::R { v } => v } } }")
+(check "mod m { pub(super) fn f() {} pub mod n { pub(crate) const C: u8 = 3; pub(in crate::m) fn g() {} pub fn h() { super::f(); g() } } fn z() { n::g() } }
+pub fn u() -> u8 { m::f(); m::n::C }")
+(check "mod a { pub use super::b::*; pub fn x() {} } mod b { pub use super::a::*; pub fn y() {} } fn f() { a::x(); a::y(); b::x(); b::y() }")
+(check "fn f() -> u8 { fn g() -> u8 { 1 } use inner::K; mod inner { pub const K: u8 = 2; } g() + K }")
+(check "fn f() { let a = 1; let b = a + 2u64; let c = 1.5; let d = c * 2.0f32; let e = 'x'; let s = \"hi\"; let t = (a, b, true); let u = [1u8, 2, 3]; let n = u[1]; let v = -5i8; let w = !0usize; let x = -128i8; let by = b\"ab\\n\"; }")
+(check "fn f(x: i32) -> i32 { let mut acc = 0; let mut i = 0; while i < x { if i % 2 == 0 { acc += i; } else { acc ^= i << 1; } i += 1; } acc }")
+(check "fn f() -> u32 { let mut n = 0; let v = loop { n += 1; if n > 3 { break n * 2; } }; 'o: loop { loop { break 'o; } } v }")
+(check "fn f(c: bool) -> i32 { let x = if c { return 1 } else { 2 }; x }
+fn g() -> ! { loop {} }
+fn h(c: bool) -> u8 { if c { g() } else { 3 } }")
+(check "fn f() { let a = [0u8; 4]; let s: &[u8] = &a; let r = &&a; let t: &[u8; 4] = r; let mut m = [1, 2]; let ms: &mut [i64] = &mut m; ms[0] = 1; }")
+(check "fn f(x: u8) -> u8 { let y: u16 = x as u16; let c = x as char; let n = c as u32; let p = &x as *const u8; let q = p as usize; let z = 1.5 as i32; let b = true as u8; y as u8 }")
+(check "fn f(p: *mut u8) -> u8 { unsafe { *p = 1; *p } }
+pub unsafe fn g(p: *const u8) -> u8 { *p }
+unsafe extern \"C\" { fn puts(s: *const u8) -> i32; pub safe fn abs(x: i32) -> i32; }
+fn h() { let s = b\"hi\\0\"; unsafe { puts(s as *const u8); } abs(-1); }")
+(check "fn add(a: u8, b: u8) -> u8 { a + b }
+fn f() -> u8 { let g: fn(u8, u8) -> u8 = add; let h = add; let v = if true { g } else { add }; g(1, 2) + h(3, 4) + v(5, 6) }")
+(check "pub struct P { x: i32, y: i32 }
+impl P { pub fn new(x: i32) -> Self { Self { x, y: 0 } } fn sum(self) -> i32 { let P { x, y: why } = self; x + why }
+  fn bump(&mut self) { self.x += 1; } }
+pub fn f() -> i32 { let mut p = P::new(1); p.bump(); P::bump(&mut p); let q = P { y: 2, ..p }; q.sum() }")
+(check "pub enum Shape { Dot, Line(u32), Box { w: u32, h: u32 } }
+impl Shape { pub fn area(&self) -> u32 { match self { Shape::Dot => 0, Shape::Line(n) => *n, Self::Box { w, h } => *w * *h } } }
+pub fn f() -> u32 { let s = Shape::Box { w: 2, h: 3 }; let l = Shape::Line(4); s.area() + l.area() + Shape::Dot.area() }")
+(check "enum E { A(u8), B(u8), C }
+fn f(e: &mut E) { match e { E::A(_) | E::B(1..=3) => {} E::B(n) => {} E::C => {} } }")
+(check "enum E { A(bool, u8), B }
+fn f(e: E, p: (bool, bool)) -> u8 { let a = match e { E::A(true, n @ 0..=9) => n, E::A(true, _) => 1, E::A(false, n) => n, E::B => 0 };
+  let b = match p { (true, true) => 1, (true, false) => 2, (false, _) => 3 }; a + b }")
+(check "fn f(x: u8, y: i8, c: char, s: &str, r: &(u8, bool)) { match x { 0..=127 => {} 128..=255 => {} } match y { -128..0 => {} 0 => {} 1.. => {} }
+  match c { '\\0'..='\\u{D7FF}' => {} '\\u{E000}'..='\\u{10FFFF}' => {} } match s { \"a\" => {} _ => {} }
+  match r { &(0, b) => {} (n, true) => {} &(_, false) => {} } }")
+(check "const ZERO: u8 = 0; const LIMIT: usize = 4; static mut COUNT: u32 = 0; static NAME: &str = \"x\";
+pub struct B { d: [u8; LIMIT] } const B0: B = B { d: [ZERO; LIMIT] };
+fn f(n: u8) -> u32 { match n { ZERO => 1, _ => unsafe { COUNT += 1; COUNT } } }")
+(check "enum E { A, B = 5, C } fn f() -> i32 { E::C as i32 + E::A as i32 }")
+(check "enum E { A(u8), B } fn f(e: E) -> u8 { let E::A(x) = e else { return 0; }; if let E::B = E::B { x } else { 1 } }")
+(check "pub struct W<T> { v: T }
+impl<T> W<T> { pub fn new(v: T) -> W<T> { W { v } } pub fn get(&self) -> &T { &self.v } pub fn into<U>(self, u: U) -> (T, U) { (self.v, u) } }
+pub enum Opt<T> { N, S(T) }
+fn id<T>(t: T) -> T { t }
+fn f() -> u8 { let w = W::new(id(1u8)); let x = *w.get(); let p = w.into::<i64>(2); let o: Opt<W<u8>> = Opt::N; let s = Opt::S(x); let n = Opt::<u8>::N; let g = id::<bool>(true); match s { Opt::S(v) => v, Opt::N => 0 } }")
+(check "fn first<'a, T>(s: &'a [T]) -> &'a T { &s[0] }
+struct Holder<'a> { r: &'a u8 }
+fn f<'a>(h: &Holder<'a>) -> &'a u8 { h.r }
+fn g() { let a = [1u8, 2]; let h = Holder { r: first(&a) }; let x = f(&h); }")
+(check "type Pair<T> = (T, T); type Id = u32;
+fn f(p: Pair<Id>) -> Id { p.0 + p.1 }")
+(check "pub trait Area { fn area(&self) -> u32; fn twice(&self) -> u32 { self.area() * 2 } fn unit() -> u32; }
+pub struct Sq(u32);
+impl Area for Sq { fn area(&self) -> u32 { self.0 * self.0 } fn unit() -> u32 { 1 } }
+fn total<T: Area>(a: &T, b: &T) -> u32 { a.area() + b.twice() + T::unit() }
+pub fn f() -> u32 { total(&Sq(2), &Sq(3)) + Sq::unit() }")
+(check "pub trait Area { fn area(&self) -> u32; fn twice(&self) -> u32 { self.area() * 2 } fn unit() -> u32; }
+pub struct Sq(u32);
+impl Area for Sq { fn area(&self) -> u32 { self.0 * self.0 } fn unit() -> u32 { 1 } }
+fn total<T: Area>(a: &T, b: &T) -> u32 { a.area() + b.twice() + T::unit() }
+pub fn f() -> u32 { let s = Sq(1); total(&Sq(2), &Sq(3)) + Sq::unit() + Area::area(&s) + s.twice() }")
+(check "mod m { pub trait Tr { fn m(&self) -> u8; } impl Tr for u8 { fn m(&self) -> u8 { *self } } impl<T> Tr for (T, T) { fn m(&self) -> u8 { 2 } } }
+use m::Tr as _;
+fn f() -> u8 { 5u8.m() + (true, false).m() }")
+(check "trait Base { fn b(&self) -> u8; } trait Derived: Base { fn d(&self) -> u8 { self.b() } }
+struct S; impl Base for S { fn b(&self) -> u8 { 1 } } impl Derived for S {}
+fn g<T: Derived>(t: T) -> u8 { t.b() + t.d() }
+fn f() -> u8 { g(S) }")
+(check "trait Conv<T> { fn conv(&self) -> T; }
+struct S; impl Conv<u8> for S { fn conv(&self) -> u8 { 1 } } impl Conv<bool> for S { fn conv(&self) -> bool { true } }
+fn use_it<A: Conv<B>, B>(a: &A) -> B { a.conv() }
+fn f() -> u8 { let x: bool = use_it(&S); let y: u8 = S.conv(); y }")
+(check "trait Show { fn show(&self) -> u8; } struct W<T>(T);
+impl Show for u16 { fn show(&self) -> u8 { 2 } }
+impl<T: Show> Show for W<T> { fn show(&self) -> u8 { self.0.show() + 1 } }
+fn f() -> u8 { W(W(3u16)).show() }")
+(check "struct C; impl C { const K: u8 = 3; fn k() -> u8 { Self::K } } fn f() -> u8 { C::K + C::k() }")
+(check "fn main(x: u8) {}")
+(check "trait T {} impl T for u8 {} fn g<A: T>(a: A) {} fn f() { g(1) }")
+(check "trait T {} impl T for f32 {} fn g<A: T>(a: A) {} fn f() { g(1.0) }")
+(check "struct W(u8); fn f() { let c: fn(u8) -> W = W; let w = c(1); }")
+(check "fn f() { let a: [u8; 0] = []; let b = [[0u8; 2]; 2]; }")
+(check "enum E { A } use E::A; fn f(e: E) { match e { A => {} } }")
+(check "struct S<T>(T); impl S<u8> { fn a(&self) {} } impl S<u16> { fn a(&self) {} } fn g(s: S<u8>) { s.a(); }")
+(check "trait Tr { fn m(self) -> u8; } impl Tr for u8 { fn m(self) -> u8 { self } } fn f(r: &u8) -> u8 { r.m() }")
+(check "struct S; impl S { fn m(&self) {} } fn f(s: &&mut S) { s.m() }")
+(check "struct S; impl S { fn m(&mut self) {} } fn f(s: &mut S) { s.m() }")
+(check "struct A { b: u8 } fn f(a: &mut A) -> &mut u8 { &mut a.b }")
+(check "fn f() { let x: u8 = return; }")
+(check "fn f() -> u8 { loop { return 1; } }")
+(check "fn f(c: bool) -> u8 { match c { true => return 1, false => return 2 } }")
+(check "fn f(c: bool) -> u8 { if c { return 1; } else { return 2; } }")
+(check "fn f(x: usize) { match x { 0.. => {} } }")
+(check "fn f() { let x: i64 = -9223372036854775808; let y = -2147483648; }")
+(check "mod m { pub fn a() {} pub mod a {} } use m::a; fn f() { a() }")
+(check "trait Tr { fn a(&self) -> Self; } fn f<T: Tr>(t: &T) -> T { t.a() }")
+(check "enum Never {} fn f(n: Never) -> u8 { match n {} }")
+(check "trait Tr {} struct S; impl Tr for &S {} fn g<T: Tr>(t: T) {} fn f(s: &S) { g(s) }")
+(check "struct S(u8, u16); fn f(s: S) -> u16 { let S(.., b) = s; b }")
+(check "fn f() -> u8 { let t = (1, 2, 3); match t { (a, .., c) => a + c } }")
+(check "enum E { A(u8, u8, u8) } fn f(e: E) { match e { E::A(.., 0) => {} E::A(..) => {} } }")
+(check "enum E { A(u8), B { x: bool } } fn f(e: &E) -> bool { match e { E::A(x) => { let y: &u8 = x; *y == 0 } E::B { x, .. } => *x } }")
+(check "fn f(o: &mut (u8, u8)) { let (a, b) = o; *a = 1; *b += 1; }")
+(check "fn f() { let mut x = 1; let y = &mut x; *y += 1; let z = x as u64 + 2; }")
+(check "fn f(a: u32) -> bool { a < 3 && a > 1 || !(a == 2) }")
+(check "fn f(a: &u32, b: &u32) -> bool { a == b && *a < *b }")
+(check "fn f(a: u32, s: u8) -> u32 { a << s >> 1 }")
+(check "fn f() { let v = { let a = 1; a }; let () = (); let _ = v; }")
+(check "fn f(x: u8) { let y = if x > 0 { &x } else { &0 }; }")
+(check "struct S { a: u8 } impl S { fn f(Self { a }: Self) -> u8 { a } }")
+(check "fn f<T>(a: T, b: T) -> T { if true { a } else { b } } fn g() -> u64 { f(1, 2) }")
+(check "fn f<T>(v: &[T]) -> &T { &v[1] } fn g() { let x: u8 = *f(&[1, 2, 3]); }")
+(check "mod a { struct P; pub fn leak() -> P { P } }")
+(check "struct P; pub fn leak() -> P { P }")
+(check "fn f(x: &mut u8) -> &mut u8 { x }")

@@ -1,0 +1,36 @@
+typed, not borrow checked
+  S::get: fn(&S) -> i32
+    self: &S
+    adjust self: deref
+  main: fn() -> ()
+    mut s: S
+    y: i32
+    .get = S::get Self=S : i32
+    adjust s: &
+typed, not borrow checked
+  Area::area: fn(&Self) -> u32
+  Area::twice: fn(&Self) -> u32
+    self: &Self
+    .area = Area::area Self=Self : u32
+  Sq::area: fn(&Sq) -> u32
+    self: &Sq
+    adjust self: deref
+    adjust self: deref
+  total: fn(&T) -> u32
+    a: &T
+    .twice = Area::twice Self=T : u32
+  f: fn() -> u32
+    total::<Sq>
+typed, not borrow checked
+  f: fn(E) -> u8
+    e: E
+    n: u8
+    n: u8
+1:30: error E0004: non-exhaustive patterns
+1:22: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+1:13: error E0277: a trait bound is not satisfied `Tr`
+1:10: not checked: a macro (macros are not expanded)
+typed, not borrow checked
+  f: fn() -> ()
+    x: u8
+    y: u8

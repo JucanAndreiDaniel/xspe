@@ -1,0 +1,367 @@
+%% fn f() -> u8 { true }
+  ! 1:16: error E0308: mismatched types
+%% fn f() { let x: u8 = 256; }
+  ! 1:22: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+%% fn f() { let x = -129i8; }
+  ! 1:19: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+%% fn f(a: u8, b: u16) { let c = a + b; }
+  ! 1:31: error E0308: mismatched types
+%% fn f() { g(); }
+  ! 1:10: error E0425: cannot find this name `g`
+%% fn f(x: Foo) {}
+  ! 1:9: error E0425: cannot find this type `Foo`
+%% mod m { fn p() {} } fn f() { m::p() }
+  ! 1:33: error E0603: this item is private `p`
+%% mod m { pub struct S { a: u8 } } fn f(s: m::S) -> u8 { s.a }
+  ! 1:56: error E0616: this field is private `a`
+%% mod m { pub struct S { a: u8 } } fn f() { let s = m::S { a: 1 }; }
+  ! 1:58: error E0451: a field of this struct is private `a`
+%% mod m { pub struct S(u8); } fn f() { let s = m::S(1); }
+  ! 1:49: error E0603: this item is private `S`
+%% mod m { pub struct S; impl S { fn p(&self) {} } } fn f() { m::S.p() }
+  ! 1:60: error E0624: this method is private `p`
+%% use nothing::x;
+  ! 1:14: error E0432: unresolved import `nothing`
+%% mod m { fn p() {} } pub use m::p;
+  ! 1:32: error E0603: this item is private `p`
+%% fn f() {} fn f() {}
+  ! 1:11: error E0428: this name is defined twice `f`
+%% struct S { a: u8, a: u8 }
+  ! 1:19: error E0124: this field is declared twice `a`
+%% mod a { pub fn x() {} } mod b { pub fn x() {} } use a::*; use b::*; fn f() { x() }
+  ! 1:78: error E0659: this name is ambiguous between glob imports `x`
+%% fn f(a: u8, a: u8) {}
+  ! 1:13: error E0415: a parameter name is bound twice `a`
+%% fn f() { let (a, a) = (1, 2); }
+  ! 1:18: error E0416: a name is bound twice in one pattern `a`
+%% fn f() { let x = 1; x = 2; }
+  ! 1:21: error E0384: cannot assign twice to an immutable variable
+%% fn f() { let x = 1; let r = &mut x; }
+  ! 1:29: error E0596: cannot borrow an immutable place as mutable
+%% fn f(r: &u8) { *r = 2; }
+  ! 1:16: error E0594: cannot assign through an immutable place
+%% struct S { a: u8 } fn f(s: &S) { s.a = 2; }
+  ! 1:34: error E0594: cannot assign through an immutable place
+%% struct S; impl S { fn m(&mut self) {} } fn f() { let s = S; s.m() }
+  ! 1:61: error E0596: cannot borrow an immutable place as mutable
+%% fn f() { 1 = 2; }
+  ! 1:10: error E0070: this cannot be assigned to
+%% fn f(p: *const u8) -> u8 { *p }
+  ! 1:28: error E0133: this needs an unsafe block
+%% static mut C: u8 = 0; fn f() -> u8 { C }
+  ! 1:38: error E0133: this needs an unsafe block
+%% unsafe fn g() {} fn f() { g() }
+  ! 1:27: error E0133: this needs an unsafe block
+%% fn f() { let x = 5; x.pow(2); }
+  ! 1:21: error E0689: a method call on a number of no decided type
+%% fn f() { let x = 5; x.zzz; }
+  ! 1:21: error E0610: this type has no fields
+%% struct S; fn f() { S.go() }
+  ! 1:20: error E0599: no such method or associated item `go`
+%% fn f() { let x: u8 = 1; let y = x.0; }
+  ! 1:33: error E0610: this type has no fields
+%% fn f(a: u8) { a(); }
+  ! 1:15: error E0618: this is not a function
+%% fn g(a: u8) {} fn f() { g(1, 2) }
+  ! 1:25: error E0061: the number of arguments is wrong
+%% fn g<T>() {} fn f() { g::<u8, u8>() }
+  ! 1:26: error E0107: the number of generic arguments is wrong
+%% fn g<T>() {} fn f() { g() }
+  ! 1:23: error E0282: type annotations needed
+%% struct S; fn f(s: S<u8>) {}
+  ! 1:19: error E0107: the number of generic arguments is wrong
+%% fn f() { let s = *"a"; }
+  ! 1:14: error E0277: the size of this type is not known
+%% fn f(x: str) {}
+  ! 1:6: error E0277: the size of this type is not known
+%% struct S { r: &u8 }
+  ! 1:15: error E0106: missing lifetime specifier
+%% fn f() -> &u8 { loop {} }
+  ! 1:11: error E0106: missing lifetime specifier
+%% fn f(a: &u8, b: &u8) -> &u8 { a }
+  ! 1:25: error E0106: missing lifetime specifier
+%% fn f(x: &'a u8) {}
+  ! 1:10: error E0261: undeclared lifetime `'a`
+%% fn f() { break; }
+  ! 1:10: error E0268: break or continue outside a loop
+%% fn f() { while true { break 1; } }
+  ! 1:23: error E0571: break with a value outside loop
+%% fn f() { loop { break 'x; } }
+  ! 1:17: error E0426: use of an undeclared label `'x`
+%% enum E { A, B } fn f(e: E) { match e { E::A => {} } }
+  ! 1:30: error E0004: non-exhaustive patterns
+%% fn f(x: (bool, bool)) { match x { (true, _) => {} (_, true) => {} } }
+  ! 1:25: error E0004: non-exhaustive patterns
+%% fn f(x: u8) { match x { 0..=100 => {} 102..=255 => {} } }
+  ! 1:15: error E0004: non-exhaustive patterns
+%% fn f(x: (u8, u8)) { let (a, 0) = x; }
+  ! 1:25: error E0005: a refutable pattern in a let or a parameter
+%% enum E { A, B } fn f(e: &E, g: bool) { match e { E::A => {} E::B if g => {} } }
+  ! 1:40: error E0004: non-exhaustive patterns
+%% enum E { A(u8) } fn f() { let E::A(x) = E::A(1) else { }; }
+  ! 1:54: error E0308: the else block of let ... else must diverge
+%% enum E { A = 1, B = 1 }
+  ! 1:17: error E0081: two variants have the same discriminant
+%% struct S { s: S }
+  ! 1:1: error E0072: a recursive type has infinite size `S`
+%% struct A { b: B } struct B { a: (A, u8) }
+  ! 1:1: error E0072: a recursive type has infinite size `A`
+%% struct S<T> { a: u8 }
+  ! 1:10: error E0392: a parameter is not used `T`
+%% struct S<T> { p: *const S<T> }
+  ! 1:10: error E0392: a parameter is not used `T`
+%% const A: u8 = B; const B: u8 = A;
+  ! 1:1: error E0391: a cycle in a definition
+%% fn g() -> u8 { 1 } const A: u8 = g();
+  ! 1:34: error E0015: this is not a constant expression
+%% static P: *const u8 = 0 as *const u8;
+  ! 1:1: error E0277: a trait bound is not satisfied
+%% fn f() { let x = 1 as fn(); }
+  ! 1:18: error E0605: a non-primitive cast
+%% fn f(x: f32) { let y = x as char; }
+  ! 1:24: error E0604: only u8 can be cast to char
+%% fn f() { let x = 1u8; let y = -x; }
+  ! 1:31: error E0600: this unary operator does not take this type
+%% fn f() { let x = true + false; }
+  ! 1:18: error E0369: this operator does not take these types
+%% fn f() { let x = 1.0 & 2.0; }
+  ! 1:18: error E0369: this operator does not take these types
+%% fn f() { let v = (); v[0]; }
+  ! 1:22: error E0608: this type cannot be indexed
+%% trait T { fn a(&self); fn b(&self); } struct S; impl T for S { fn a(&self) {} }
+  ! 1:49: error E0046: not all trait items are implemented `b`
+%% trait T { fn a(&self); } struct S; impl T for S { fn a(&self) {} fn z(&self) {} }
+  ! 1:66: error E0407: this is not an item of the trait `z`
+%% trait T { fn a(&self); } struct S; impl T for S { fn a(&mut self) {} }
+  ! 1:51: error E0053: a method does not match the trait
+%% trait T { fn a(&self, x: u8); } struct S; impl T for S { fn a(&self) {} }
+  ! 1:58: error E0050: a method has the wrong number of parameters for the trait
+%% trait T { fn a<U>(&self); } struct S; impl T for S { fn a(&self) {} }
+  ! 1:54: error E0049: a method has the wrong number of generics for the trait
+%% trait Q {} trait T { fn a<U>(&self); } struct S; impl T for S { fn a<U: Q>(&self) {} }
+  ! 1:65: error E0276: an impl has a stricter bound than the trait
+%% trait T {} struct S; impl T for S {} impl T for S {}
+  ! 1:38: error E0119: conflicting implementations of a trait
+%% struct S; impl S { fn a(&self) {} } impl S { fn a(&self) {} }
+  ! 1:46: error E0592: a method is defined twice `a`
+%% impl u8 { fn z(&self) {} }
+  ! 1:1: error E0390: an inherent impl for a type that is not this crate's
+%% struct S; impl<T> S {}
+  ! 1:16: error E0207: an impl parameter is not constrained `T`
+%% trait T {} fn g<A: T>() {} fn f() { g::<u8>() }
+  ! 1:37: error E0277: a trait bound is not satisfied `T`
+%% trait T {} struct W<A: T>(A); fn f(w: W<u8>) {}
+  ! 1:31: error E0277: a trait bound is not satisfied `T`
+%% trait B {} trait D: B {} struct S; impl D for S {}
+  ! 1:36: error E0277: a trait bound is not satisfied `B`
+%% trait A { fn m(&self) {} } trait B { fn m(&self) {} } struct S; impl A for S {} impl B for S {} fn f() { S.m() }
+  ! 1:106: error E0034: multiple applicable items `m`
+%% fn f(u: ()) { let x: [u8; 2] = [1, 2, 3]; }
+  ! 1:32: error E0308: mismatched types
+%% struct S { a: u8 } fn f() { let s = S { }; }
+  ! 1:37: error E0063: a field is missing
+%% struct S { a: u8 } fn f() { let s = S { a: 1, b: 2 }; }
+  ! 1:47: error E0560: no such field in this struct
+%% struct S { a: u8, b: u8 } fn f(s: S) { let S { a } = s; }
+  ! 1:44: error E0027: the pattern does not name every field
+%% fn f() -> u8 { let x = 1u8; }
+  ! 1:14: error E0308: mismatched types
+%% fn f(c: bool) { let x = if c { 1u8 } else { 2u16 }; }
+  ! 1:43: error E0308: mismatched types
+%% fn f(c: bool) -> u8 { if c { 1 } }
+  ! 1:23: error E0317: an if without else must be ()
+%% fn f() { let x = 1u8; let &ref mut a = &x; }
+  ! 1:28: error E0596: cannot borrow an immutable place as mutable
+%% trait T {} impl T for u8 {} impl T for u16 {} fn g<A: T>(a: A) {} fn f() { g(1) }
+  ! 1:76: error E0277: a trait bound is not satisfied `T`
+%% struct S; fn f() { let v = S; v.clone(); }
+  ! 1:31: error E0599: no such method or associated item `clone`
+%% trait T { fn t(self) {} }
+  ! 1:16: error E0277: the size of this type is not known
+%% struct S<'a> { x: u8 }
+  ! 1:1: error E0392: a parameter is not used `'a`
+%% trait A: B {} trait B: A {}
+  ! 1:1: error E0391: a cycle in a definition
+%% fn f() { 'a: { continue 'a; } }
+  ! 1:16: error E0696: continue names a labelled block
+%% fn f<T>(x: T) { let y: i32 = x; }
+  ! 1:30: error E0308: mismatched types
+%% enum E { A, B } fn f(e: E) { match e { A => {} B => {} } }
+  ! 1:40: error E0170: a binding has the name of a variant (deny lint bindings_with_variant_name) `A`
+%% struct S { x: u8 } fn f() { let s = S; }
+  ! 1:37: error E0423: expected a value `S`
+%% fn g<T>(a: T, b: T) {} fn f() { g(&[1], &[1, 2]) }
+  ! 1:41: error E0308: mismatched types
+%% fn f(s: &[u8]) { let a = *s; }
+  ! 1:22: error E0277: the size of this type is not known
+%% fn f(s: &str, t: &mut str) { *t = *s; }
+  ! 1:30: error E0277: the size of this type is not known
+%% struct W(u8); fn f() { let w = W(1); w.0 = 2; }
+  ! 1:38: error E0594: cannot assign through an immutable place
+%% fn f() { let a = []; }
+  ! 1:18: error E0282: type annotations needed
+%% unsafe trait U {} struct S; impl U for S {}
+  ! 1:29: error E0200: an unsafe trait needs an unsafe impl
+%% trait U {} struct S; unsafe impl U for S {}
+  ! 1:22: error E0199: an unsafe impl of a safe trait
+%% type A = B; type B = A;
+  ! 1:1: error E0391: a cycle in a definition
+%% struct S; impl S { fn f<T>(&self) {} } fn g(s: S) { s.f(); }
+  ! 1:53: error E0282: type annotations needed
+%% struct S<T>(T); impl S<u8> { fn a(&self) -> u8 { self.0 } } impl S<u16> { fn a(&self) -> u16 { self.0 } } fn g() -> u16 { S(1).a() }
+  ! 1:123: error E0034: multiple applicable items `a`
+%% trait Tr {} struct S<T: Tr>(T); fn f() { let s = S(1u8); }
+  ! 1:50: error E0277: a trait bound is not satisfied `Tr`
+%% trait Tr {} struct S<T: Tr>(T); impl<T> S<T> {}
+  ! 1:33: error E0277: a trait bound is not satisfied `Tr`
+%% trait Tr { fn m(&self) {} } struct S; impl Tr for &S {} fn f() { S.m() }
+  ! 1:66: error E0599: no such method or associated item `m`
+%% trait Tr { fn m(self) {} } struct S; impl Tr for &S {} fn f(s: S) { s.m() }
+  ! 1:17: error E0277: the size of this type is not known
+%% struct S; impl S { fn m(&mut self) {} } fn f(s: &&mut S) { s.m() }
+  ! 1:60: error E0596: cannot borrow an immutable place as mutable
+%% struct A { b: u8 } fn f(a: &A) -> &mut u8 { &mut a.b }
+  ! 1:45: error E0596: cannot borrow an immutable place as mutable
+%% fn f(v: &mut [u8; 2], w: &[u8]) { v[0] = 1; w[0] = 1; }
+  ! 1:45: error E0594: cannot assign through an immutable place
+%% fn f(x: u8) { let (mut a, b) = (x, x); a = 2; b = 3; }
+  ! 1:47: error E0384: cannot assign twice to an immutable variable
+%% fn f() -> u8 { loop { break; } }
+  ! 1:23: error E0308: mismatched types
+%% fn f(c: bool) -> u8 { while c { return 1; } }
+  ! 1:23: error E0308: mismatched types
+%% fn f() { let x: i32 = 2147483648; }
+  ! 1:23: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+%% fn f() { let y = 2147483648; }
+  ! 1:18: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+%% mod m { pub struct S; impl S { pub(super) fn a() {} fn b() {} } } fn f() { m::S::a(); m::S::b(); }
+  ! 1:87: error E0624: this method is private `b`
+%% mod m { enum P { A } pub fn f() -> u8 { 0 } } fn f() { m::P::A; }
+  ! 1:59: error E0603: this item is private `P`
+%% pub mod m { pub struct S; } use m::S; use m::S;
+  ! 1:46: error E0252: this name is imported twice `S`
+%% trait Tr { fn a(self) {} }
+  ! 1:17: error E0277: the size of this type is not known
+%% struct S; fn f() { let S = 1; }
+  ! 1:24: error E0308: mismatched types
+%% trait Tr {} struct A(S<u8>); struct S<T: Tr>(T);
+  ! 1:13: error E0277: a trait bound is not satisfied `Tr`
+%% trait Tr {} struct S<'a>(&'a u8); impl Tr for S {}
+  ! 1:47: error E0726: a path in an impl header elides its lifetime
+%% struct S; fn g(s: &mut S) {} fn f(s: &&mut S) { g(s) }
+  ! 1:51: error E0308: mismatched types
+%% struct S; fn g(s: &mut S) {} fn f(s: &&mut S) { g(*s) }
+  ! 1:51: error E0596: cannot borrow an immutable place as mutable
+%% fn g(s: &mut u8) {} fn f(s: &&mut u8) { let r: &mut u8 = s; }
+  ! 1:58: error E0308: mismatched types
+%% struct S { a: u8 } fn f(s: &&mut S) { s.a = 1; }
+  ! 1:39: error E0594: cannot assign through an immutable place
+%% struct S { a: [u8; 2] } fn f(s: &&mut S) { s.a[0] = 1; }
+  ! 1:44: error E0594: cannot assign through an immutable place
+%% fn f(x: usize) { match x { 0..10 => {} } }
+  ! 1:18: error E0004: non-exhaustive patterns
+%% fn f(o: &(u8, u8)) { let (a, b) = o; *a = 1; }
+  ! 1:38: error E0594: cannot assign through an immutable place
+%% fn f() { let mut x = 1u8; x <<= 2u64; x += 1u32; }
+  ! 1:39: error E0308: mismatched types
+%% mod a { pub mod b { pub(in crate::a) struct S; pub fn m() -> u8 { 1 } } } fn f() { a::b::S; }
+  ! 1:90: error E0603: this item is private `S`
+%% struct S; fn f(s: &&mut S) { let r: &mut S = *s; }
+  ! 1:46: error E0596: cannot borrow an immutable place as mutable
+%% struct S; fn f(s: &&mut S) -> &mut S { s }
+  ! 1:31: error E0106: missing lifetime specifier
+%% struct S; fn f<'a>(s: &&'a mut S) -> &'a mut S { *s }
+  ! 1:50: error E0596: cannot borrow an immutable place as mutable
+%% struct S; struct W<'a> { r: &'a mut S } fn f(w: &W) { let v = W { r: w.r }; }
+  ! 1:70: error E0596: cannot borrow an immutable place as mutable
+%% struct S; fn f(s: &&mut S) { let t: (&mut S, u8) = (*s, 1); }
+  ! 1:53: error E0596: cannot borrow an immutable place as mutable
+%% struct S; fn g(s: &mut S) {} fn f(s: &&mut S, c: bool) { g(if c { *s } else { *s }) }
+  ! 1:67: error E0596: cannot borrow an immutable place as mutable
+%% struct S; fn g(s: &mut S) {} fn f(s: &&mut S) { g({ *s }) }
+  ! 1:53: error E0596: cannot borrow an immutable place as mutable
+%% fn f(x: i32) { match x { ..0 => {} 1.. => {} } }
+  ! 1:26: not checked: this literal
+%% fn f(o: Option<u8>) {}
+  ! 1:9: not checked: a name of core or std (they are not in xcc yet) `Option`
+%% mod m { pub trait Tr { fn m(&self) {} } impl Tr for u8 {} } fn f() { 1u8.m() }
+  ! 1:70: not checked: a method that is not in this crate (core is not in xcc yet) `m`
+%% fn f() { let v = [1, 2]; let x = v.len(); }
+  ! 1:34: not checked: a method that is not in this crate (core is not in xcc yet) `len`
+%% fn f() { let x = _; }
+  ! 1:18: not checked: a destructuring assignment
+%% fn f() { println!("x"); }
+  ! 1:10: not checked: a macro (macros are not expanded)
+%% #[derive(Clone)] struct S;
+  ! 1:1: not checked: this attribute (it can change the program)
+%% #[cfg(test)] fn f() {}
+  ! 1:1: not checked: this attribute (it can change the program)
+%% fn f() { let c = |x| x; }
+  ! 1:18: not checked: a closure
+%% fn f() { for i in 0..3 {} }
+  ! 1:10: not checked: a for loop (it needs core's IntoIterator)
+%% fn f(x: &dyn Tr) {}
+  ! 1:10: not checked: a trait object (dyn)
+%% fn f() { let x; x = 1; }
+  ! 1:10: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+%% async fn f() {}
+  ! 1:1: not checked: async and await
+%% use std::fmt;
+  ! 1:10: not checked: a name of core or std (they are not in xcc yet) `std`
+%% fn f() { let v = Vec::new(); }
+  ! 1:18: not checked: a name of core or std (they are not in xcc yet) `Vec`
+%% struct S; fn f() { let a = [S, S]; let b = S == S; }
+  ! 1:44: not checked: an operator on these types (it needs core's operator traits)
+%% struct P; fn f(a: P, b: P) { a + b; }
+  ! 1:30: not checked: an operator on these types (it needs core's operator traits)
+%% trait T { type A; }
+  ! 1:11: not checked: an associated type
+%% const fn f() {}
+  ! 1:1: not checked: a const fn
+%% const A: u32 = 1 + 2;
+  ! 1:16: not checked: this constant expression (there is no constant evaluator)
+%% fn f() { let (mut a, b) = &(1, 2); }
+  ! 1:15: not checked: `mut`, `ref` or `&` under a default binding mode
+%% mod other;
+  ! 1:1: not checked: a module in another file
+%% trait T {} impl<A> T for A where Vec<A>: T {}
+  ! 1:34: not checked: a name of core or std (they are not in xcc yet) `Vec`
+%% trait T {} trait U {} impl<A: U> T for A {} struct S; impl T for S {}
+  ! 1:55: not checked: implementations that may overlap (negative reasoning is not done)
+%% fn f() { let a = [1, 2]; let x = a[2]; }
+  ! 1:36: not checked: an operation that always panics (rustc's deny lints)
+%% fn f(x: u8) -> u8 { x / 0 }
+  ! 1:21: not checked: an operation that always panics (rustc's deny lints)
+%% fn f(x: u8) -> u8 { x << 8 }
+  ! 1:21: not checked: an operation that always panics (rustc's deny lints)
+%% enum E { A(u8), B(u8) } fn f(e: E) { match e { E::A(n) | E::B(n) => {} } }
+  ! 1:48: not checked: an or-pattern that binds
+%% trait T { fn u(); } struct S; impl T for S { fn u() {} } fn f() { <S as T>::u() }
+  ! 1:67: not checked: a qualified path <T as Trait>
+%% struct S<T: Copy>(T);
+  ! 1:13: not checked: a name of core or std (they are not in xcc yet) `Copy`
+%% fn f(x: u64) { match x { 0..=18446744073709551615 => {} } }
+  ! 1:26: not checked: a pattern value of more than 63 bits
+%% fn f() { let x = 1e400; }
+  ! 1:18: not checked: this literal
+%% struct S { a: [u8] }
+  ! 1:12: not checked: an unsized field
+%% fn f(x: usize) { match x { 0..=9223372036854775807 => {} } }
+  ! 1:32: not checked: this literal
+%% fn f(x: isize) { match x { ..0 => {} 0.. => {} } }
+  ! 1:28: not checked: this literal
+%% fn f(x: (u8, u8)) { let (a, b) = x; let c: u8 = a + b; let [d] = 1; }
+  ! 1:60: not checked: a slice pattern
+%% fn f(o: &(u8, u8)) -> u8 { let (a, b) = o; *a + b }
+  ! 1:44: not checked: an operator on these types (it needs core's operator traits)
+%% fn f() { let a: [u8; 3] = [1, 2, 3]; let s: &[u8] = &a[..]; }
+  ! 1:56: not checked: a range expression (it needs core's Range types)
+%% fn f() { let x: i32 = -1; let y = x.abs(); }
+  ! 1:35: not checked: a method that is not in this crate (core is not in xcc yet) `abs`
+%% fn f(a: u32) { let b = a < 3 < 4; }
+  ! syntax 1:30: no rule takes <, expected ;
+%% fn f(a: &u32) -> u32 { a + 1 }
+  ! 1:24: not checked: an operator on these types (it needs core's operator traits)
+%% fn f() -> impl Sized { 1 }
+  ! 1:11: not checked: impl Trait
+[exit 0]

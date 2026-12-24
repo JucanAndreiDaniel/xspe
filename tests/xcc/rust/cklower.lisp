@@ -1,0 +1,32 @@
+;;;; cklower.lisp - the Rust checker lowered to C and run (lower_xcc_rust_check)
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The checker is in the static subset: ctil lowers it, and the program checks some of accept.lisp's and
+;;;; reject.lisp's sources, one after another.
+
+(in-package :xcc.rust)
+
+(defmacro check-lit (text)
+  "check TEXT (ASCII), then write the verdict and the types"
+  `(progn
+     ,@(loop for c across text for i from 0 collect `(setf (aref *src* ,i) ,(char-code c)))
+     (setq *nsrc* ,(length text))
+     (verdict (rs-check))))
+
+(defun verdict (s)
+  (declare (type (unsigned-byte 32) s))
+  (cond ((= s +ck-syntax+) (rs-report (rs-parse)))
+        (t (rs-check-report s)
+           (when (= s +ck-ok+) (rs-check-dump)))))
+
+(define-entry main "main" ()
+  (check-lit "mod m { pub struct S { pub a: i32 } impl S { pub fn get(&self) -> i32 { self.a } } } use m::S; fn main() { let mut s = S { a: 1 }; s.a += 2; let y = s.get(); }")
+  (check-lit "trait Area { fn area(&self) -> u32; fn twice(&self) -> u32 { self.area() * 2 } } struct Sq(u32); impl Area for Sq { fn area(&self) -> u32 { self.0 * self.0 } } fn total<T: Area>(a: &T) -> u32 { a.twice() } fn f() -> u32 { total(&Sq(2)) }")
+  (check-lit "enum E { A(bool, u8), B } fn f(e: E) -> u8 { match e { E::A(true, n @ 0..=9) => n, E::A(true, _) => 1, E::A(false, n) => n, E::B => 0 } }")
+  (check-lit "enum E { A, B } fn f(e: E) { match e { E::A => {} } }")
+  (check-lit "fn f() { let x: u8 = 256; }")
+  (check-lit "trait Tr {} struct A(S<u8>); struct S<T: Tr>(T);")
+  (check-lit "fn f() { println!(\"x\"); }")
+  (check-lit "fn f() { let x = 1u8; let y = x + 2; }"))
+
+#-ctil (main)
