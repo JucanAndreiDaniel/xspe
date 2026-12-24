@@ -110,6 +110,7 @@ OTHER_OPTIONS = {
     '--stored': 'tools/ci/body-sweep.py',
     '--fixed': 'tools/ci/body-sweep.py',
     '--never': 'tools/ci/body-sweep.py',
+    '--no-value': 'tools/ci/body-sweep.py',
     '--runs': 'tools/ci/cache-verify.py',
     '--budget': 'tools/ci/cache-verify.py',
     '--max-run': 'tools/ci/cache-verify.py',

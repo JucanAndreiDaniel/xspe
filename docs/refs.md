@@ -69,6 +69,7 @@
   * [Sega Mega Drive / Genesis (src/sys/md)](#sega-mega-drive--genesis-srcsysmd)
   * [The SN76489 PSG and Sega's (src/dev/audio/sn76489)](#the-sn76489-psg-and-segas-srcdevaudiosn76489)
   * [The flattened devicetree (src/lib/fdt, tools/fdt)](#the-flattened-devicetree-srclibfdt-toolsfdt)
+  * [Two arcade boards' maps (src/sys/toaplan1, src/sys/cave)](#two-arcade-boards-maps-srcsystoaplan1-srcsyscave)
   * [Vintage PC sound (src/core/audio/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)](#vintage-pc-sound-srccoreaudioaudfmlisp-srcdevbusisa-srcdevaudioopl-srcdevaudiosb16-srcdevaudiogus)
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
   * [Uxn and Varvara (src/isa/uxn, src/sys/varvara, src/isel/uxn.lisp)](#uxn-and-varvara-srcisauxn-srcsysvarvara-srciseluxnlisp)
