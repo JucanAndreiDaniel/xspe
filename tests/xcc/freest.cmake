@@ -66,6 +66,26 @@ check(ldbl-x87 0 "ld 64" -t x86_64-sysv -E ld.c)
 check(ldbl-quad 0 "ld 113" -t aarch64-aapcs -E ld.c)
 check(ldbl-double 0 "ld 53" -t x86_64-win64 -E ld.c)
 
+# LLP64 (x86_64-win64): built-in <string.h> uses 64-bit size_t (unsigned long long), not 32-bit unsigned int
+file(WRITE ${OUT}/win64sz.c "#include <string.h>\n\
+size_t len_big(const char *s, size_t n) { return strnlen(s, n); }\n\
+void *mv_big(void *d, const void *s, size_t n) { return memmove(d, s, n); }\n\
+int main(void) { char b[8] = \"hello\"; mv_big(b + 1, b, 5); return (int)len_big(b, (size_t)1 << 32); }\n")
+execute_process(COMMAND ${XCC} -t x86_64-win64 --bitcode win64sz.c WORKING_DIRECTORY ${OUT}
+    OUTPUT_VARIABLE w64_out ERROR_VARIABLE w64_err RESULT_VARIABLE w64_rc)
+if(NOT w64_rc EQUAL 0)
+    string(APPEND bad "win64-size-t: xcc exited ${w64_rc}\n${w64_out}${w64_err}\n")
+else()
+    string(REGEX MATCH "\nstrnlen:\n[^:]*" w64_strnlen "\n${w64_out}")
+    if(NOT w64_strnlen MATCHES "ltu64" OR w64_strnlen MATCHES "ltu32")
+        string(APPEND bad "win64-size-t: strnlen did not use 64-bit size_t:\n${w64_strnlen}\n")
+    endif()
+    string(REGEX MATCH "\nmemmove:\n[^:]*" w64_memmove "\n${w64_out}")
+    if(NOT w64_memmove MATCHES "ltu64" OR w64_memmove MATCHES "ltu32")
+        string(APPEND bad "win64-size-t: memmove did not use 64-bit size_t:\n${w64_memmove}\n")
+    endif()
+endif()
+
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()
